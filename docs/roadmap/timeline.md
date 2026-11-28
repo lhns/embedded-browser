@@ -4,7 +4,7 @@
 
 [Back to the page](../roadmap.md)
 
-Generated on 2026-11-28. Open bars end on that date.
+Generated on 2026-11-29. Open bars end on that date.
 
 <!-- BEGIN GENERATED: timeline -->
 ```mermaid
@@ -21,6 +21,7 @@ gantt
     M1 render slice :eng_m1_render, 2026-11-27, 2026-11-27
     M1 touch, events and forms :eng_m1_touch_events_forms, 2026-11-28, 2026-11-28
     M1 scroll strip cache :eng_m1_scroll_strip_cache, 2026-11-28, 2026-11-28
+    Fix Blitz rendering gaps in fork :eng_m1_blitz_fork_gaps, 2026-11-28, 2026-11-28
     Heap on text-heavy pages :eng_m1_heap_text_pages, 2026-11-28, 2026-11-28
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
