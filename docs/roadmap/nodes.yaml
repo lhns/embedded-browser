@@ -358,7 +358,7 @@
   kind: feature
   state: done
   outcome: unrated
-  evidence: ["https://github.com/lhns/blitz/tree/embedded-browser-patches", "docs/adr/0009-blitz-fork.md", "docs/m1/side-by-side.md", "testpages/golden"]
+  evidence: ["https://github.com/lhns/embedded-browser/pull/16", "https://github.com/lhns/blitz/tree/embedded-browser-patches", "docs/adr/0009-blitz-fork.md", "docs/m1/side-by-side.md", "testpages/golden"]
   verdict_quote: ""
   headline: "Captions, placeholders and input width fixed in our Blitz fork; gradient is RGB565 banding"
   depends_on: [eng-m1-render]

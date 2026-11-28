@@ -93,7 +93,7 @@ flowchart TB
 | `eng-m1-scroll-strip-cache` | M1 scroll strip cache | feature | host | next | unrated |  |  | eng-m1-render |  |  |  |  |
 | `eng-m1-onscreen-keyboard` | M1 on-screen keyboard | feature | host | blocked | unrated |  |  | eng-m1-touch-events-forms |  |  |  |  |
 | `eng-m1-side-by-side-review` | M1 side-by-side review | owner-decision | owner | next | n/a |  |  | eng-m1-render |  |  |  |  |
-| `eng-m1-blitz-fork-gaps` | Fix Blitz rendering gaps in fork | feature | host | done | unrated | 2026-11-28 | 2026-11-28 | eng-m1-render |  |  | Captions, placeholders and input width fixed in our Blitz fork; gradient is RGB565 banding | https://github.com/lhns/blitz/tree/embedded-browser-patches; docs/adr/0009-blitz-fork.md; docs/m1/side-by-side.md; testpages/golden |
+| `eng-m1-blitz-fork-gaps` | Fix Blitz rendering gaps in fork | feature | host | done | unrated | 2026-11-28 | 2026-11-28 | eng-m1-render |  |  | Captions, placeholders and input width fixed in our Blitz fork; gradient is RGB565 banding | https://github.com/lhns/embedded-browser/pull/16; https://github.com/lhns/blitz/tree/embedded-browser-patches; docs/adr/0009-blitz-fork.md; docs/m1/side-by-side.md; testpages/golden |
 | `eng-shadow-dom-upstream` | Shadow DOM in Blitz | feature | host | parked | unrated |  |  |  |  |  |  |  |
 | `eng-fork-atomic-u64` | Fork fix for 64-bit atomics | feature | owner | parked | unrated |  |  | eng-blitz-builds-esp |  |  |  |  |
 | `eng-fork-memmap-shim` | Fork fix for font file mapping | feature | owner | parked | unrated |  |  | eng-blitz-builds-esp |  |  |  |  |
