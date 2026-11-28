@@ -375,6 +375,8 @@ impl Engine {
                 .extend(restyled.iter().filter_map(|id| self.bounds.get(*id)));
         }
         doc.resolve(now);
+        // Before `collect_bounds`, so the slack is gone before the new bounds are built.
+        compact_text(doc);
         let bounds = collect_bounds(doc);
         if track {
             self.damage
@@ -383,7 +385,6 @@ impl Engine {
             self.damage.retain(|r| !r.is_empty());
         }
         self.bounds = bounds;
-        compact_text(doc);
         self.dirty = doc.is_animating();
     }
 
@@ -557,7 +558,9 @@ fn box_owner(doc: &BaseDocument, mut id: NodeId) -> NodeId {
 /// that simple text never fills, so about half of each layout is slack (docs/m1/heap.md).
 /// A clone has exact-size buffers. `TextLayout::text` is rebuilt with every layout and
 /// shrunk here, so a text whose capacity exceeds its length marks a layout not yet
-/// compacted. A list item's marker is rebuilt with its box and compacted alongside.
+/// compacted; a fresh text that happens to fill its capacity is skipped, which only
+/// leaves that layout's slack. A list item's marker is rebuilt with its box and
+/// compacted alongside.
 fn compact_text(doc: &mut BaseDocument) {
     use blitz_dom::node::ListItemLayoutPosition;
     let fresh: Vec<NodeId> = doc

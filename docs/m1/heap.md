@@ -5,30 +5,34 @@ Date: 2026-11-28. Roadmap node `eng-m1-heap-text-pages`. All numbers are wasm32-
 ## Verdict
 
 - **P4, 12 MB:** short real articles and app-style pages fit; medium and long articles do not.
-  - **Fits:** roughly 6 k DOM nodes, under about 1000 laid-out text blocks and 40 KB of text, under about 1500 CSS rules, and under 2 MB of decoded images.
-  - **Short article fits:** the fetched Wikipedia "Home automation" article peaks at 10.39 MB, which leaves 0.8-1.1 MB under the cap once allocator overhead (0.5-0.8 MB) is added.
-  - **Medium article does not fit:** "ESP32" (7.7 k nodes, 1075 text blocks, 33 KB of text) peaks at 12.75 MB even with the levers below.
+  - **The budget:** about 11.2 MB once allocator overhead (0.5-0.8 MB) is set aside.
+    - A Wikipedia-style page (about 1200 CSS rules, 2 MB of decoded images, raster) spends about 4.3 MB before any DOM or text.
+    - That leaves about 7 MB for 0.55 KB per DOM node (its share of boxes and markers included) + 2.5 KB per text block + 52 B per character (rule of thumb below).
+  - **Fits:** about 6 k nodes with up to about 500 text blocks and 30 KB of text.
+    - The fetched Wikipedia "Home automation" article (6.1 k nodes, 325 blocks, 26 KB) uses 5.5 MB of that and peaks at 10.16 MB.
+    - A page with little CSS and no images fits up to about 1200 blocks and 50 KB of text at 4 k nodes.
+  - **Medium article does not fit:** "ESP32" (7.7 k nodes, 1075 text blocks, 33 KB of text) would need 8.6 MB of the 7. It peaks at 12.50 MB even with the levers below.
   - **Long article is out of reach:** "Albert Einstein" (28 k nodes, 182 KB of text) needs about 44 MB, 34 MB of it without its images (`heap-attr`, no engine limits).
 - **S3, 4 MB:** dashboards, link lists and small articles only (1.3-3.2 MB). No Wikipedia-style page fits: their DOM, CSS and images alone take 4-6 MB.
 - **Pages that fit:** the Blitz fork changes below would let medium articles fit on the P4. Long articles need lazy text layout and a smaller DOM; they stay out of scope for 12 MB.
 
 ## Gate numbers, before and after
 
-Measured with `measure heap-cap` (the CI gate: core API, load, settle, one screen in 32 px bands). Fetched pages come from `testpages/fetch.sh`, plus two locally fetched articles (ESP32, Albert Einstein) that are not committed.
+Measured with `measure heap-cap` (the CI gate: core API, load, settle, one screen in 32 px bands). Fetched pages come from `testpages/fetch.sh`. Two more articles were fetched the same way but are not committed: https://en.wikipedia.org/wiki/ESP32 and https://en.wikipedia.org/wiki/Albert_Einstein (2026-11-28; change the two `fetch` lines in a copy of the script).
 
 | page | DOM nodes | text blocks / text KB | before MB | after MB | live after load, before → after MB |
 |---|---|---|---|---|---|
 | dashboard | 299 | — | 1.37 | 1.29 | — |
-| article | 607 | — | 3.90 | 3.20 | — |
+| article | 607 | — | 3.90 | 3.17 | — |
 | links | 848 | — | 1.91 | 1.66 | — |
 | hn-front (fetched) | 1216 | — | 2.37 | 2.20 | 1.83 → 1.66 |
-| bigpage | 2548 | 549 / 30 | 11.45 | 10.59 | 10.59 → 9.25 |
-| wikipedia-home-automation (fetched) | 6113 | 325 / 26 | 11.04 | 10.39 | 10.38 → 9.51 |
-| **textpage** (new, informational) | 5846 | 1981 / 71 | 14.34 | 13.91 | 13.88 → 9.17 |
-| wikipedia-esp32 (local) | 7656 | 1075 / 33 | 13.55 | 12.75 | 12.74 → 10.88 |
+| bigpage | 2548 | 549 / 30 | 11.45 | 10.54 | 10.59 → 9.25 |
+| wikipedia-home-automation (fetched) | 6113 | 325 / 26 | 11.04 | 10.16 | 10.38 → 9.51 |
+| **textpage** (new, informational) | 5846 | 1981 / 71 | 14.34 | 13.71 | 13.88 → 9.17 |
+| wikipedia-esp32 (local) | 7656 | 1075 / 33 | 13.55 | 12.50 | 12.74 → 10.88 |
 | wikipedia-einstein (local) | 28 043 | 1460 / 182 | 13.61 (parse, then rejected) | 13.61 | — |
 
-- **Einstein:** it is over the 20 k `dom_nodes` limit, so the engine shows a placeholder. The limit is checked after a full parse, and the parse alone peaks at 13.6 MB.
+- **Einstein, a defect:** it is over the 20 k `dom_nodes` limit, so the engine shows a placeholder. But the limit is checked after a full parse, and the parse alone peaks at 13.6 MB. A 1.9 MB document within `Limits::default()` thus goes over the 12 MB cap before it is rejected (roadmap `eng-defect-parse-before-node-limit`).
 - **textpage:** a new committed page (`testpages/textpage.html`, generated) with 6 k nodes of paragraphs, lists and tables and a 1 KB stylesheet. `heap-cap` reports it but never fails on it. The gate stays at 12 MB for the other pages.
 
 ## Where the heap goes
@@ -43,7 +47,7 @@ Measured with `measure heap-cap` (the CI gate: core API, load, settle, one scree
 | Stylo per-element data | 0.01 | 0.21 | 0.56 | 0.33 |
 | DOM, stylist, rule tree, CSS, decoded images, contexts | 2.81 | 6.52 | 6.05 | 6.43 |
 | of which decoded images (from the images phase) | 0 | 1.72 | 1.82 | 1.83 |
-| of which CSS (2541 rules on bigpage; from a variant without them) | ~0 | 2.79 | ~1.2 | ~1.3 |
+| of which CSS | ~0 | 2.79 (measured: variant without its 2541 rules) | ~1.3 (derived: 1161 rule blocks × 1.1 KB) | ~1.3 (derived, same sheet) |
 | total retained | 13.68 | 10.48 | 10.17 | 12.55 |
 
 The phases tell the same story. textpage spends 2.0 MB in parse, 0.1 MB in style and 11.5 MB in layout. bigpage spends 4.3 MB in parse (1.9 MB without its CSS), 0.6 MB in style, 1.7 MB in images and 3.8 MB in layout.
@@ -66,8 +70,13 @@ The phases tell the same story. textpage spends 2.0 MB in parse, 0.1 MB in style
 ## Why Wikipedia was 10.5 MB and the 6 k-node pages 20-27 MB
 
 - **Node count is the wrong measure.** The fetched article has 6.1 k nodes but only 325 laid-out text blocks and 26 KB of text. Most of its nodes are inline markup, references and hidden menus: `display: none` elements get no layout.
-- **The synthetic pages were text-heavy.** PR #13's 6 k-node pages had about 2000 blocks and 70-220 KB of text. At 2.5 KB per block plus 52 B per character, textpage reaches 14.3 MB, and the same page with 3x the text reaches 22.0 MB, the range PR #13 saw. On 64-bit, textpage grows from 14.3 to 16.8 MB.
-- **The fetched page is still the same page:** 6113 nodes and 10.53 MB on M0's `heap` path. The gate path is 0.5 MB higher because each image arrival triggers another resolve.
+- **Text-heavy pages of that size cost far more.** PR #13's pages were not committed, so they could not be re-measured. Pages of the shape it describes (6 k nodes of tables, lists and paragraphs) were rebuilt here:
+  - textpage (about 2000 blocks, 71 KB of text) peaks at 14.3 MB;
+  - the same page with 3x the text peaks at 22.0 MB;
+  - 27 MB was not reproduced.
+
+  At 2.5 KB per block plus 52 B per character, that range follows from the text alone. On 64-bit, textpage grows from 14.3 to 16.8 MB.
+- **The fetched page is still the same page:** 6113 nodes and 10.53 MB on M0's `heap` path. The gate path, which runs through the engine, read 11.04 MB before this work.
 - **It is not representative of Wikipedia:** it is a short article. ESP32 peaks at 13.55 MB and Einstein needs about 44 MB.
 
 **Rule of thumb (32-bit, at peak):**
@@ -82,10 +91,10 @@ Savings are at the gate peak unless marked "live", which means the live heap aft
 
 | # | lever | where | saves | invasiveness |
 |---|---|---|---|---|
-| 1 | Compact Parley layouts after each resolve (swap in an exact-size clone) | our code, **done** | peak 0.4-0.9 MB; live 1.3 MB (bigpage), 1.9 MB (ESP32), 4.7 MB (textpage) | low: 14 ms per 2000 layouts (wasm under Node on the host), only for layouts rebuilt since the last resolve |
+| 1 | Compact Parley layouts right after each `resolve()` (swap in an exact-size clone) | our code, **done** | peak 0.6-1.05 MB (with lever 2); live 1.3 MB (bigpage), 1.9 MB (ESP32), 4.7 MB (textpage) | low: 14 ms per 2000 layouts (wasm under Node on the host), only for layouts rebuilt since the last resolve |
 | 2 | Bound vello_cpu's image cache to the current band | our code, **done** | 0.1-0.3 MB while scrolling (`heap-attr --scroll`); about 0.07 MB on the first screen | low: images are converted again when they come back into view |
 | 3 | Lower `Limits::dom_nodes` toward the heap (about 8 k), with a cheap tag count before parsing | our code, not done (limit is an owner call) | avoids the 13.6 MB parse peak on pages that are rejected anyway | low |
-| 4 | 16 px bands instead of 32 px | our code (config) | est. 0.1 MB | low; more per-band overhead |
+| 4 | Band height | our code (config) | measured: 0 at the peak for 16 px, since the render no longer sets the peak; 64 px adds 0.24 MB on Home automation | keep 32 px |
 | 5 | Shrink Parley buffers as they are built, so the peak drops too, not only the live heap | Blitz fork (clone after build and after line breaking), or a Parley fork with `shrink_to_fit` and no per-character glyph reserve | est. 4.0 MB (textpage), 2.0 MB (ESP32), 1.2 MB (bigpage), 0.9 MB (home automation) | low to medium |
 | 6 | Shared or shape-drawn list markers instead of a Parley layout per `li` | Blitz fork | 1.1 MB (textpage), 0.3 MB (ESP32), 1.7 MB (Einstein), measured as the marker share | medium |
 | 7 | Lazy text layout: keep each block's measured size, drop its Parley layout off-screen, rebuild near the viewport | Blitz fork | est. most of Parley: 7.5 MB (textpage), 4 MB (ESP32) | high: layout, paint, hit testing and selection all read the layout |
@@ -95,7 +104,8 @@ Savings are at the gate peak unless marked "live", which means the live heap aft
 | 11 | Decode images at display size | Blitz fork | small on Wikipedia (thumbnails are 1x); large for oversized images | medium |
 
 - **Lever 1 cannot move the peak of the first resolve.** Parley's slack exists from the moment Blitz builds the layout until `resolve()` returns.
-  - It still lowers the gate peak, because painting and later resolves (image arrivals) happen after compaction.
+  - It still lowers the gate peak, because the engine's per-box bounds, painting and later resolves (image arrivals) all happen after compaction.
+  - It runs before the bounds are collected. Running it after them gave 0.05-0.25 MB higher peaks.
   - It frees 1.3-4.7 MB of live heap.
   - Lever 5 is the same saving taken at the peak.
 - **No Blitz feature flag helps:** the build already runs without system fonts, ICU, SVG, a11y and the rest (docs/m0/host-results.md).
@@ -117,11 +127,11 @@ Savings are at the gate peak unless marked "live", which means the live heap aft
 ## What was implemented
 
 - **`crates/embedded-browser/src/engine.rs`**, both levers measured above:
-  - `compact_text` runs after every resolve. It recognises a fresh layout by its text's spare capacity.
+  - `compact_text` runs right after every `doc.resolve()`. It recognises a fresh layout by its text's spare capacity, and misses the rare fresh text that exactly fills its buffer.
   - `new_renderer` gives vello_cpu an image cache with no byte budget.
 - **`tools/measure`:**
   - `heap-attr` (with `--scroll`), plus `style` and `layout` allocator phases.
-  - `heap-cap-page` also prints `settled_peak` and `settled_live`.
+  - `heap-cap-page` also prints `settled_peak` and `settled_live`, and takes `--band`.
   - `heap-cap` runs textpage as an informational case under a 64 MB cap.
 - **`testpages/textpage.html`:** generated by `generate.py`. The other pages are unchanged byte for byte. No golden, no reference.
 

@@ -615,7 +615,7 @@
   folded: []
   overview: false
   plain: "Found where the memory goes on pages with a lot of text, cut some of it in our own code, and worked out which real pages fit on each board."
-  notes: "Done when: the 32-bit heap is attributed by owner on a 6k-node text page and bigpage, the Wikipedia vs synthetic gap is explained, levers are ranked and measured, our-code levers are implemented, and a text-heavy page is reported (not gated) by heap-cap. Result: Parley costs about 2.5 KB per text block plus 52 B per character, about half of it buffer slack; markers 2.4 KB per li; CSS about 1.1 KB per rule. Wikipedia's 6k nodes hold only 325 text blocks. Compacting layouts after resolve and bounding vello_cpu's image cache cut gate peaks by 0.4-0.9 MB and live heap after load by up to 4.7 MB. ESP32 (medium article) still peaks at 12.75 MB; Blitz-fork changes (build-time compaction, shared markers, lazy text layout) are specified."
+  notes: "Done when: the 32-bit heap is attributed by owner on a 6k-node text page and bigpage, the Wikipedia vs synthetic gap is explained, levers are ranked and measured, our-code levers are implemented, and a text-heavy page is reported (not gated) by heap-cap. Result: Parley costs about 2.5 KB per text block plus 52 B per character, about half of it buffer slack; markers 2.4 KB per li; CSS about 1.1 KB per rule. Wikipedia's 6k nodes hold only 325 text blocks. Compacting layouts after resolve and bounding vello_cpu's image cache cut gate peaks by 0.6-1.05 MB and live heap after load by up to 4.7 MB. ESP32 (medium article) still peaks at 12.50 MB; Blitz-fork changes (build-time compaction, shared markers, lazy text layout) are specified."
 
 - id: eng-fork-text-heap
   title: "Fork: cut text layout heap"
@@ -635,3 +635,22 @@
   overview: false
   plain: "Change our Blitz (and if needed Parley) fork so text takes about half the memory, which lets medium-size articles fit on the P4."
   notes: "Done when: build-time Parley compaction and shared or shape-drawn list markers are in lhns/blitz (lhns/parley if shrink_to_fit is needed), the gate is re-measured, and wikipedia-esp32 is measured against 12 MB. Spec: docs/m1/heap.md, fork changes 1 and 2; lazy text layout (change 3) is a separate decision."
+
+- id: eng-defect-parse-before-node-limit
+  title: "Node limit checked after parse"
+  track: eng
+  kind: defect
+  state: next
+  outcome: unrated
+  evidence: ["docs/m1/heap.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-m1-heap-text-pages]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "A large page that will be refused for having too many elements first uses more memory than the P4 has while it is being read."
+  notes: "Found 2026-11-28: the Albert Einstein article (1.9 MB HTML, 28k nodes, within the 2 MB document limit) peaks at 13.6 MB during parse before Limits::dom_nodes (20k) rejects it. Done when: oversized documents are rejected before the parse can pass the cap (e.g. a cheap tag count before parsing, or a dom_nodes default consistent with 12 MB, an owner call), with a heap-cap case."

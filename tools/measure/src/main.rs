@@ -10,7 +10,7 @@
 //!   heap-attr <page>                                    peak by phase, retained heap by owner
 //!   heap-cap [--wasm m.wasm] [--cap-mb 12] [--s3-mb 4] [pages..]
 //!                                                       core API under a capped heap (CI gate)
-//!   heap-cap-page <page> --cap-mb N                     one page of `heap-cap`
+//!   heap-cap-page <page> --cap-mb N [--band H]          one page of `heap-cap`
 
 mod alloc;
 mod attr;

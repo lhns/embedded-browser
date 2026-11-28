@@ -24,7 +24,10 @@ const INFORMATIONAL_CAP_MB: f64 = 64.0;
 pub fn page(args: &[String]) {
     let page = PathBuf::from(args.first().expect("page"));
     let cap_mb: f64 = opt(args, "--cap-mb").map_or(12.0, |c| c.parse().expect("cap"));
-    let config = Config::default();
+    let mut config = Config::default();
+    if let Some(b) = opt(args, "--band") {
+        config.band_height = b.parse().expect("band height");
+    }
     let (w, h) = (usize::from(config.width), usize::from(config.height));
     let mut fb = vec![0u16; w * h];
     let abs = std::path::absolute(&page).expect("absolute path");

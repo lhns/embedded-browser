@@ -24,6 +24,7 @@ flowchart TB
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
     eng_fork_memmap_shim["⏸ Fork fix for font<br/>file mapping"]
     eng_fork_text_heap["○ Fork: cut text<br/>layout heap"]
+    eng_defect_parse_before_node_limit>"⚠ Node limit checked<br/>after parse"]
     eng_std_only_esp_idf ~~~ eng_raster_estimate
     eng_blitz_builds_esp ~~~ eng_m0_go_no_go
     eng_peak_heap ~~~ eng_m0_go_no_go
@@ -38,7 +39,7 @@ flowchart TB
     eng_m1_scroll_strip_cache ~~~ eng_fork_atomic_u64
     eng_m1_onscreen_keyboard ~~~ eng_fork_memmap_shim
     eng_shadow_dom_upstream ~~~ eng_fork_text_heap
-    eng_fork_atomic_u64 ~~~ eng_fork_text_heap
+    eng_fork_atomic_u64 ~~~ eng_defect_parse_before_node_limit
     eng_blitz_builds_esp --> eng_m0_go_no_go
     eng_peak_heap --> eng_m0_go_no_go
     eng_m0_go_no_go --> eng_m1_host_mvp
@@ -54,6 +55,7 @@ flowchart TB
     eng_blitz_builds_esp --> eng_fork_atomic_u64
     eng_blitz_builds_esp --> eng_fork_memmap_shim
     eng_m1_heap_text_pages --> eng_fork_text_heap
+    eng_m1_heap_text_pages --> eng_defect_parse_before_node_limit
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -76,6 +78,7 @@ flowchart TB
     class eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_fork_text_heap next
     class eng_m1_onscreen_keyboard blocked
     class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim parked
+    class eng_defect_parse_before_node_limit finding
 ```
 <!-- END GENERATED: track-eng -->
 
@@ -100,6 +103,7 @@ flowchart TB
 | `eng-fork-memmap-shim` | Fork fix for font file mapping | feature | owner | parked | unrated |  |  | eng-blitz-builds-esp |  |  |  |  |
 | `eng-m1-heap-text-pages` | Heap on text-heavy pages | experiment | host | done | unrated | 2026-11-28 | 2026-11-28 | eng-m1-render |  |  | Short articles fit the P4's 12 MB, medium and long ones do not; Parley text layout is the biggest owner | docs/m1/heap.md; tools/measure/src/attr.rs; testpages/textpage.html |
 | `eng-fork-text-heap` | Fork: cut text layout heap | feature | host | next | unrated |  |  | eng-m1-heap-text-pages |  |  |  |  |
+| `eng-defect-parse-before-node-limit` | Node limit checked after parse | defect | host | next | unrated |  |  | eng-m1-heap-text-pages |  |  |  | docs/m1/heap.md |
 
 ### Details per node
 
@@ -119,6 +123,7 @@ flowchart TB
 | `eng-shadow-dom-upstream` | Shadow DOM in Blitz |  |  | Contribute shadow DOM support to Blitz, the path to running Home Assistant on the device. Tracked, not planned. | Done when: Blitz upstream supports shadow DOM and custom elements well enough for Home Assistant's frontend. |  |  |  |  |
 | `eng-fork-atomic-u64` | Fork fix for 64-bit atomics |  |  | blitz-dom and anyrender use 64-bit atomics everywhere; patching our own fork of them would let us drop the custom target specs. | Done when: blitz-dom (src/tree.rs) and anyrender (src/pattern.rs) in our fork (git fork + [patch.crates-io], fixed revision) build on targets without 64-bit atomics and the max-atomic-width target specs are removed. Nothing is filed upstream (owner decision 2026-11-27). Only worth doing if the target specs cause trouble. |  |  |  |  |
 | `eng-fork-memmap-shim` | Fork fix for font file mapping |  |  | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. | Done when: our fork of fontique works without memmap2 on ESP-IDF and boards/patches/memmap2 is removed. Nothing is filed upstream (owner decision 2026-11-27). Only worth doing if the stand-in causes trouble. |  |  |  |  |
-| `eng-m1-heap-text-pages` | Heap on text-heavy pages |  | Short articles fit the P4's 12 MB, medium and long ones do not; Parley text layout is the biggest owner | Found where the memory goes on pages with a lot of text, cut some of it in our own code, and worked out which real pages fit on each board. | Done when: the 32-bit heap is attributed by owner on a 6k-node text page and bigpage, the Wikipedia vs synthetic gap is explained, levers are ranked and measured, our-code levers are implemented, and a text-heavy page is reported (not gated) by heap-cap. Result: Parley costs about 2.5 KB per text block plus 52 B per character, about half of it buffer slack; markers 2.4 KB per li; CSS about 1.1 KB per rule. Wikipedia's 6k nodes hold only 325 text blocks. Compacting layouts after resolve and bounding vello_cpu's image cache cut gate peaks by 0.4-0.9 MB and live heap after load by up to 4.7 MB. ESP32 (medium article) still peaks at 12.75 MB; Blitz-fork changes (build-time compaction, shared markers, lazy text layout) are specified. |  |  |  |  |
+| `eng-m1-heap-text-pages` | Heap on text-heavy pages |  | Short articles fit the P4's 12 MB, medium and long ones do not; Parley text layout is the biggest owner | Found where the memory goes on pages with a lot of text, cut some of it in our own code, and worked out which real pages fit on each board. | Done when: the 32-bit heap is attributed by owner on a 6k-node text page and bigpage, the Wikipedia vs synthetic gap is explained, levers are ranked and measured, our-code levers are implemented, and a text-heavy page is reported (not gated) by heap-cap. Result: Parley costs about 2.5 KB per text block plus 52 B per character, about half of it buffer slack; markers 2.4 KB per li; CSS about 1.1 KB per rule. Wikipedia's 6k nodes hold only 325 text blocks. Compacting layouts after resolve and bounding vello_cpu's image cache cut gate peaks by 0.6-1.05 MB and live heap after load by up to 4.7 MB. ESP32 (medium article) still peaks at 12.50 MB; Blitz-fork changes (build-time compaction, shared markers, lazy text layout) are specified. |  |  |  |  |
 | `eng-fork-text-heap` | Fork: cut text layout heap |  |  | Change our Blitz (and if needed Parley) fork so text takes about half the memory, which lets medium-size articles fit on the P4. | Done when: build-time Parley compaction and shared or shape-drawn list markers are in lhns/blitz (lhns/parley if shrink_to_fit is needed), the gate is re-measured, and wikipedia-esp32 is measured against 12 MB. Spec: docs/m1/heap.md, fork changes 1 and 2; lazy text layout (change 3) is a separate decision. |  |  |  |  |
+| `eng-defect-parse-before-node-limit` | Node limit checked after parse |  |  | A large page that will be refused for having too many elements first uses more memory than the P4 has while it is being read. | Found 2026-11-28: the Albert Einstein article (1.9 MB HTML, 28k nodes, within the 2 MB document limit) peaks at 13.6 MB during parse before Limits::dom_nodes (20k) rejects it. Done when: oversized documents are rejected before the parse can pass the cap (e.g. a cheap tag count before parsing, or a dom_nodes default consistent with 12 MB, an owner call), with a heap-cap case. |  |  |  |  |
 <!-- END GENERATED: table-eng -->
