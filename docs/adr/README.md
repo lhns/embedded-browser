@@ -8,6 +8,7 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0002](0002-blitz-engine-stack.md) | Blitz as the engine stack | Accepted |
 | [0003](0003-core-api-single-dom-thread.md) | Core API on a single DOM thread | Proposed |
 | [0004](0004-js-hybrid-strategy.md) | Hybrid JavaScript strategy | Proposed |
-| [0005](0005-licensing.md) | Licensing and corpus policy | Accepted |
+| [0005](0005-licensing.md) | Licensing and corpus policy | Accepted (deny part superseded by 0008) |
 | [0006](0006-build-in-docker.md) | Build firmware in Docker | Accepted |
 | [0007](0007-xtensa-fork-and-soft-atomics.md) | Xtensa: fearless_simd fork and software atomics | Accepted |
+| [0008](0008-licence-exceptions-and-fork-sources.md) | Licence exceptions and fork sources | Accepted |
