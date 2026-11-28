@@ -9,8 +9,13 @@
 //!   resolve also diffs each box's absolute bounds against the previous resolve.
 //! - **Raster:** each band is painted by scrolling the viewport to the band and painting
 //!   a band-sized scene (`paint_scene`'s offsets only add, see docs/m0/host-results.md).
-//!   Blitz culls to the band. Known limit: `position: fixed` children of the root cancel
-//!   the viewport scroll, so they would repeat in every band.
+//!   Blitz culls to the band. Bands are page-aligned and kept in the strip cache; scrolling
+//!   copies rows from it.
+//! - **Fixed:** `position: fixed` boxes cancel the viewport scroll, so a band scene would
+//!   paint them at the same place in every band. Strips are painted with them moved out of
+//!   the scene, and each render paints them again in screen space, on top of the blit
+//!   (their layout offset is shifted so that the band canvas origin lands on the screen
+//!   region).
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -38,6 +43,7 @@ use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, Sourc
 
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
 use crate::net::{Method, Net, NetError, ReqId, Request, Response};
+use crate::strips::Strips;
 use crate::{Config, DamageRects, Rect};
 
 type Queue = Arc<Mutex<Vec<(BlitzRequest, Box<dyn NetHandler>)>>>;
@@ -113,8 +119,8 @@ impl Bounds {
         self.0[s] = Some((id, r));
     }
 
-    /// Rects of boxes that appeared, disappeared, moved or resized.
-    fn diff(&self, new: &Bounds, out: &mut Vec<PageRect>) {
+    /// Rects of boxes that appeared, disappeared, moved or resized, with their node.
+    fn diff(&self, new: &Bounds, out: &mut Vec<(NodeId, PageRect)>) {
         let n = self.0.len().max(new.0.len());
         for s in 0..n {
             let a = self.0.get(s).copied().flatten();
@@ -122,20 +128,40 @@ impl Bounds {
             match (a, b) {
                 (Some((ia, ra)), Some((ib, rb))) if ia == ib => {
                     if ra != rb {
-                        out.extend([ra, rb]);
+                        out.extend([(ia, ra), (ib, rb)]);
                     }
                 }
-                _ => out.extend(a.into_iter().chain(b).map(|(_, r)| r)),
+                _ => out.extend(a.into_iter().chain(b)),
             }
         }
     }
 }
 
-/// A finger that is down: a tap until it moves more than `Config::tap_slop`.
+/// A finger that is down: a tap until it moves more than `Config::tap_slop`, then a drag
+/// that scrolls the page.
 struct Touch {
     start: Point,
+    last: Point,
     dragged: bool,
+    /// Down while a fling was running: it stopped the fling, so it is not a tap.
+    swallowed: bool,
+    /// Recent `(ms, y)` positions, for the fling velocity.
+    samples: Vec<(f64, i32)>,
 }
+
+/// Scrolling that goes on after the finger lifted.
+struct Fling {
+    /// Pixels per millisecond, positive scrolls down.
+    velocity: f64,
+    last_ms: f64,
+}
+
+/// Fling velocity decays by e every this many milliseconds.
+const FLING_DECAY_MS: f64 = 325.0;
+/// A fling slower than this (px/ms) stops.
+const FLING_MIN: f64 = 0.02;
+/// A drag whose last sample is older than this (ms) does not fling.
+const FLING_WINDOW_MS: f64 = 100.0;
 
 pub(crate) struct Engine {
     config: Config,
@@ -147,8 +173,21 @@ pub(crate) struct Engine {
     history: Vec<String>,
     nav: Arc<Mutex<Vec<NavigationOptions>>>,
     touch: Option<Touch>,
-    /// Targets of events since the last resolve. Their boxes are damaged because input
-    /// can repaint a box (caret, checkmark) without restyling or resizing it.
+    fling: Option<Fling>,
+    strips: Strips,
+    /// The scroll row the panel shows after the last render.
+    shown_scroll: i64,
+    /// Visible bands that tick rasterized while scrolling; the next render blits them.
+    ready: Vec<u32>,
+    /// A fixed box changed: redraw the fixed overlay.
+    fixed_dirty: bool,
+    /// Direction of the last scroll, for choosing what to prefetch.
+    scroll_dir: f64,
+    #[cfg(test)]
+    clock: Option<f64>,
+    /// Targets of events since the last resolve. Those that are form controls are damaged
+    /// because input can repaint a control (caret, checkmark) without restyling or
+    /// resizing it.
     touched: Vec<NodeId>,
     queue: Queue,
     pending: HashMap<ReqId, Pending>,
@@ -170,13 +209,24 @@ pub(crate) struct Engine {
 impl Engine {
     pub fn new(config: Config) -> Self {
         Self {
-            config,
+            config: config.clone(),
             doc: None,
             url: None,
             current: None,
             history: Vec::new(),
             nav: Arc::default(),
             touch: None,
+            fling: None,
+            strips: Strips::new(
+                usize::from(config.width),
+                usize::from(config.band_height.max(1)),
+            ),
+            shown_scroll: 0,
+            ready: Vec::new(),
+            fixed_dirty: false,
+            scroll_dir: 1.0,
+            #[cfg(test)]
+            clock: None,
             touched: Vec::new(),
             queue: Arc::default(),
             pending: HashMap::new(),
@@ -201,7 +251,10 @@ impl Engine {
     }
 
     pub fn is_idle(&self) -> bool {
-        self.pending.is_empty() && lock(&self.queue).is_empty() && !self.dirty
+        self.pending.is_empty()
+            && lock(&self.queue).is_empty()
+            && !self.dirty
+            && self.fling.is_none()
     }
 
     pub fn invalidate(&mut self) {
@@ -283,6 +336,7 @@ impl Engine {
     }
 
     pub fn tick(&mut self, net: &mut dyn Net) -> bool {
+        self.step_fling();
         let mut delivered = false;
         while let Some((id, result)) = net.poll() {
             match self.pending.remove(&id) {
@@ -306,12 +360,18 @@ impl Engine {
         if self.dirty {
             self.resolve();
         }
+        self.prefetch();
         self.has_damage()
     }
 
     fn has_damage(&self) -> bool {
         let Some(doc) = &self.doc else { return false };
-        !doc.has_pending_critical_resources() && (self.full || !self.damage.is_empty())
+        !doc.has_pending_critical_resources()
+            && (self.full
+                || !self.damage.is_empty()
+                || self.fixed_dirty
+                || !self.ready.is_empty()
+                || self.scroll_row(doc) != self.shown_scroll)
     }
 
     /// Hand Blitz's queued requests to the `Net`. Returns whether any completed inline
@@ -449,7 +509,12 @@ impl Engine {
         self.doc = Some(doc);
         self.current = Some(url.to_owned());
         self.touch = None;
+        self.fling = None;
         self.touched.clear();
+        self.strips.clear();
+        self.shown_scroll = 0;
+        self.ready.clear();
+        self.fixed_dirty = false;
         lock(&self.nav).clear();
         self.subresources = 0;
         self.dirty = true;
@@ -473,15 +538,30 @@ impl Engine {
         let now = self.start.elapsed().as_secs_f64();
         let track = !self.full;
         let touched = std::mem::take(&mut self.touched);
+        let fixed = fixed_boxes(doc);
         let mut restyled = Vec::new();
         if track {
             doc.resolve_stylist(now);
-            for (id, node) in doc.tree().iter() {
-                if node.damage().is_some_and(|d| !d.is_empty()) {
+            // Only controls repaint without a restyle or resize (caret, checkmark); a
+            // tap on the page itself must not damage the whole body.
+            let mut candidates: Vec<NodeId> = touched
+                .iter()
+                .copied()
+                .filter(|&id| is_control(doc, box_owner(doc, id)))
+                .collect();
+            candidates.extend(
+                doc.tree()
+                    .iter()
+                    .filter(|(_, n)| n.damage().is_some_and(|d| !d.is_empty()))
+                    .map(|(id, _)| id),
+            );
+            for id in candidates {
+                if in_fixed(doc, &fixed, id) {
+                    self.fixed_dirty = true;
+                } else {
                     restyled.push(box_owner(doc, id));
                 }
             }
-            restyled.extend(touched.iter().map(|&id| box_owner(doc, id)));
             self.damage
                 .extend(restyled.iter().filter_map(|id| self.bounds.get(*id)));
         }
@@ -490,7 +570,15 @@ impl Engine {
         if track {
             self.damage
                 .extend(restyled.iter().filter_map(|id| bounds.get(*id)));
-            self.bounds.diff(&bounds, &mut self.damage);
+            let mut moved = Vec::new();
+            self.bounds.diff(&bounds, &mut moved);
+            for (id, r) in moved {
+                if in_fixed(doc, &fixed, id) {
+                    self.fixed_dirty = true;
+                } else {
+                    self.damage.push(r);
+                }
+            }
             self.damage.retain(|r| !r.is_empty());
         }
         self.bounds = bounds;
@@ -510,37 +598,162 @@ impl Engine {
         event: TouchEvent,
     ) {
         let Some(doc) = self.doc.as_ref() else { return };
-        let scroll = doc.viewport_scroll();
+        let (TouchEvent::Down(at) | TouchEvent::Move(at) | TouchEvent::Up(at)) = event;
+        // A fixed box does not scroll, but Blitz hit-tests it at its scrolled position:
+        // a touch on one is a touch on the unscrolled page.
+        let over_fixed = fixed_rects(
+            doc,
+            &fixed_boxes(doc),
+            self.config.width,
+            self.config.height,
+        )
+        .iter()
+        .any(|r| {
+            (r.x..r.x.saturating_add(r.width)).contains(&(at.x as u16))
+                && (r.y..r.y.saturating_add(r.height)).contains(&(at.y as u16))
+        });
+        let scroll = if over_fixed && at.x >= 0 && at.y >= 0 {
+            blitz_dom::Point { x: 0.0, y: 0.0 }
+        } else {
+            doc.viewport_scroll()
+        };
+        let now = self.now_ms();
         match event {
             TouchEvent::Down(p) => {
+                let swallowed = self.fling.take().is_some();
                 self.touch = Some(Touch {
                     start: p,
+                    last: p,
                     dragged: false,
+                    swallowed,
+                    samples: vec![(now, p.y)],
                 });
-                let ev = UiEvent::PointerDown(pointer(p, scroll, true));
-                self.send(net, sink, ev);
-            }
-            TouchEvent::Move(p) => {
-                let slop = i32::from(self.config.tap_slop);
-                let Some(t) = self.touch.as_mut().filter(|t| !t.dragged) else {
-                    return;
-                };
-                let (dx, dy) = (p.x - t.start.x, p.y - t.start.y);
-                if dx * dx + dy * dy > slop * slop {
-                    t.dragged = true;
-                    let ev = UiEvent::PointerCancel(pointer(p, scroll, false));
+                if !swallowed {
+                    let ev = UiEvent::PointerDown(pointer(p, scroll, true));
                     self.send(net, sink, ev);
                 }
             }
+            TouchEvent::Move(p) => {
+                let slop = i32::from(self.config.tap_slop);
+                let Some(t) = self.touch.as_mut() else { return };
+                let mut cancel = false;
+                if !t.dragged {
+                    let (dx, dy) = (p.x - t.start.x, p.y - t.start.y);
+                    if dx * dx + dy * dy <= slop * slop {
+                        return;
+                    }
+                    t.dragged = true;
+                    cancel = !t.swallowed;
+                }
+                let dy = t.last.y - p.y;
+                t.last = p;
+                t.samples.push((now, p.y));
+                if t.samples.len() > 8 {
+                    t.samples.remove(0);
+                }
+                if cancel {
+                    let ev = UiEvent::PointerCancel(pointer(p, scroll, false));
+                    self.send(net, sink, ev);
+                }
+                self.scroll_by(f64::from(dy));
+            }
             TouchEvent::Up(p) => {
-                if let Some(t) = self.touch.take()
-                    && !t.dragged
-                {
+                let Some(t) = self.touch.take() else { return };
+                if t.dragged {
+                    self.start_fling(&t.samples, now);
+                } else if !t.swallowed {
                     let ev = UiEvent::PointerUp(pointer(p, scroll, false));
                     self.send(net, sink, ev);
                 }
             }
         }
+    }
+
+    /// Whether a finger is dragging the page or a fling is running.
+    fn scrolling(&self) -> bool {
+        self.fling.is_some() || self.touch.as_ref().is_some_and(|t| t.dragged)
+    }
+
+    fn now_ms(&self) -> f64 {
+        #[cfg(test)]
+        if let Some(t) = self.clock {
+            return t;
+        }
+        self.start.elapsed().as_secs_f64() * 1000.0
+    }
+
+    fn start_fling(&mut self, samples: &[(f64, i32)], now: f64) {
+        let Some(&(t1, y1)) = samples.last() else {
+            return;
+        };
+        // A finger that rested before lifting does not fling.
+        if now - t1 > FLING_WINDOW_MS {
+            return;
+        }
+        let Some(&(t0, y0)) = samples.iter().find(|s| t1 - s.0 <= FLING_WINDOW_MS) else {
+            return;
+        };
+        if t1 <= t0 {
+            return;
+        }
+        let velocity = (f64::from(y0 - y1) / (t1 - t0)).clamp(-5.0, 5.0);
+        if velocity.abs() >= 0.05 {
+            self.fling = Some(Fling {
+                velocity,
+                last_ms: now,
+            });
+        }
+    }
+
+    fn step_fling(&mut self) {
+        let now = self.now_ms();
+        let Some(f) = self.fling.as_mut() else { return };
+        let dt = (now - f.last_ms).clamp(0.0, 100.0);
+        f.last_ms = now;
+        let step = f.velocity * dt;
+        f.velocity *= (-dt / FLING_DECAY_MS).exp();
+        let slow = f.velocity.abs() < FLING_MIN;
+        let moved = self.scroll_by(step);
+        if slow || !moved && step != 0.0 {
+            self.fling = None;
+        }
+    }
+
+    /// The largest scroll offset: content height less the screen, never negative.
+    fn max_scroll(&self, doc: &BaseDocument) -> f64 {
+        f64::from((content_height(doc) - f32::from(self.config.height)).max(0.0))
+    }
+
+    /// The row of the page at the top of the screen.
+    fn scroll_row(&self, doc: &BaseDocument) -> i64 {
+        scroll_row_of(&self.config, doc)
+    }
+
+    /// Scroll the page by `dy` pixels (positive moves the content up), within the page.
+    /// Returns whether the position changed.
+    pub fn scroll_by(&mut self, dy: f64) -> bool {
+        let Some(doc) = self.doc.as_ref() else {
+            return false;
+        };
+        let max = self.max_scroll(doc);
+        let scroll = doc.viewport_scroll();
+        let y = (scroll.y + dy).clamp(0.0, max);
+        if y == scroll.y {
+            return false;
+        }
+        if dy != 0.0 {
+            self.scroll_dir = dy.signum();
+        }
+        if let Some(doc) = self.doc.as_mut() {
+            doc.set_viewport_scroll(blitz_dom::Point { x: scroll.x, y });
+        }
+        true
+    }
+
+    pub fn scroll_y(&self) -> u32 {
+        self.doc
+            .as_ref()
+            .map_or(0, |doc| self.scroll_row(doc).max(0) as u32)
     }
 
     pub fn text_input(&mut self, net: &mut dyn Net, sink: Option<&mut dyn EventSink>, text: &str) {
@@ -581,18 +794,14 @@ impl Engine {
     /// the navigation they asked for.
     fn send(&mut self, net: &mut dyn Net, sink: Option<&mut dyn EventSink>, event: UiEvent) {
         let Some(doc) = self.doc.as_mut() else { return };
-        let before = doc.viewport_scroll();
         let handler = Adapter {
             sink,
             touched: &mut self.touched,
         };
         EventDriver::new(doc, handler).handle_ui_event(event);
-        // Blitz's `request_redraw` goes nowhere here: restyle on the next tick.
+        // Blitz's `request_redraw` goes nowhere here: restyle on the next tick. A scroll
+        // (a fragment link) shows up as a changed scroll row at the next render.
         self.dirty = true;
-        if doc.viewport_scroll() != before {
-            // A fragment link scrolled the page.
-            self.full = true;
-        }
         let peers: Vec<NodeId> = self
             .touched
             .iter()
@@ -639,68 +848,300 @@ impl Engine {
         self.node(h)?.element_data()?.checkbox_input_checked()
     }
 
-    /// Re-raster the damaged screen area band by band, passing each written rect and its
-    /// RGB565 pixels (row-major, `rect.width` per row) to `sink`.
+    /// Rasterize one missing band of the cache window: a visible one first, then the
+    /// nearest, ahead of the scroll direction before behind. One band per tick keeps a
+    /// tick short while the page scrolls.
+    fn prefetch(&mut self) {
+        let Some(doc) = self.doc.as_mut() else { return };
+        if self.dirty || self.full || doc.has_pending_critical_resources() {
+            return;
+        }
+        let scroll = scroll_row_of(&self.config, doc);
+        let (lo, hi) = window(&self.config, scroll);
+        let (vlo, vhi) = visible(&self.config, scroll);
+        self.strips.retain_window(lo, hi);
+        let bh = u32::from(self.config.band_height.max(1));
+        let content = content_height(doc).ceil() as u32;
+        let limit = hi.min(content.div_ceil(bh).max(vhi));
+        let down = self.scroll_dir > 0.0;
+        let next = (lo..limit)
+            .filter(|b| !self.strips.contains(*b))
+            .min_by_key(|&b| {
+                let dist = if b < vlo {
+                    vlo - b
+                } else if b >= vhi {
+                    b - vhi + 1
+                } else {
+                    0
+                };
+                (dist > 0, (b < vlo) == down, dist)
+            });
+        let Some(band) = next else { return };
+        let fixed = fixed_boxes(doc);
+        let r = PRect {
+            x: 0,
+            y: band * bh,
+            w: self.config.width,
+            h: bh as u16,
+        };
+        raster(
+            doc,
+            &mut self.renderer,
+            &mut self.rgba,
+            &mut self.px,
+            &fixed,
+            r,
+        );
+        self.strips.insert(band, &self.px);
+        if (vlo..vhi).contains(&band) {
+            self.ready.push(band);
+        }
+    }
+
+    /// Bring the screen up to date, writing only what changed to `sink` as screen
+    /// rects with their RGB565 pixels (row-major, `rect.width` per row).
+    ///
+    /// - Damage re-rasters the damaged part of each cached band and writes that.
+    /// - A scroll (or a full redraw) writes the whole screen, copied from the strips.
+    ///   Strips that are not ready show the background while scrolling, and are
+    ///   rasterized here when the page is at rest.
+    /// - Fixed boxes are painted last, over whatever was written.
     pub fn render<E>(
         &mut self,
         mut sink: impl FnMut(Rect, &[u16]) -> Result<(), E>,
     ) -> Result<DamageRects, E> {
         let mut out = DamageRects::default();
+        let scrolling = self.scrolling();
         let Some(doc) = self.doc.as_mut() else {
             return Ok(out);
         };
         if doc.has_pending_critical_resources() {
             return Ok(out);
         }
-        let (w, h) = (f32::from(self.config.width), f32::from(self.config.height));
-        let scroll = doc.viewport_scroll();
-        let screen = PageRect {
-            x0: 0.0,
-            y0: 0.0,
-            x1: w,
-            y1: h,
-        };
-        let regions: Vec<PageRect> = if self.full {
-            vec![screen]
-        } else {
-            self.damage
-                .iter()
-                .map(|r| PageRect {
-                    x0: r.x0 - scroll.x as f32,
-                    y0: r.y0 - scroll.y as f32,
-                    x1: r.x1 - scroll.x as f32,
-                    y1: r.y1 - scroll.y as f32,
-                })
-                .collect()
-        };
-        self.full = false;
-        self.damage.clear();
+        let (w, h) = (
+            usize::from(self.config.width),
+            usize::from(self.config.height),
+        );
+        let bh = usize::from(self.config.band_height.max(1));
+        let scroll = scroll_row_of(&self.config, doc);
+        let full_out = self.full || scroll != self.shown_scroll;
+        if self.full {
+            self.strips.clear();
+            self.damage.clear();
+        }
+        let (lo, hi) = window(&self.config, scroll);
+        let (vlo, vhi) = visible(&self.config, scroll);
+        self.strips.retain_window(lo, hi);
+        let fixed = fixed_boxes(doc);
+        let regions = std::mem::take(&mut self.damage);
+        let fixed_dirty = std::mem::take(&mut self.fixed_dirty);
+        let ready = std::mem::take(&mut self.ready);
 
-        let band = self.config.band_height.max(1);
-        let mut result = Ok(());
-        for y0 in (0..self.config.height).step_by(band.into()) {
-            let y1 = (y0 + band).min(self.config.height);
-            let Some(r) = band_span(&regions, y0, y1, self.config.width) else {
-                continue;
-            };
-            raster(
-                doc,
-                &mut self.renderer,
-                &mut self.rgba,
-                &mut self.px,
-                scroll,
-                r,
-            );
-            if let Err(e) = sink(r, &self.px) {
+        // Screen rows of band `b`: (first row in the band, one past the last, screen y).
+        let rows = |b: u32| -> Option<(usize, usize, usize)> {
+            let top = b as i64 * bh as i64;
+            let (a, z) = (top.max(scroll), (top + bh as i64).min(scroll + h as i64));
+            (z > a).then(|| {
+                (
+                    (a - top) as usize,
+                    (z - top) as usize,
+                    (a - scroll) as usize,
+                )
+            })
+        };
+
+        let result: Result<(), E> = (|| {
+            // 1. Damage: re-raster inside the cached bands.
+            if !regions.is_empty() {
+                for b in lo..hi {
+                    let top = b as usize * bh;
+                    let Some(r) = band_span(&regions, top, top + bh, self.config.width) else {
+                        continue;
+                    };
+                    if !self.strips.contains(b) {
+                        continue;
+                    }
+                    if !(vlo..vhi).contains(&b) {
+                        self.strips.remove(b);
+                        continue;
+                    }
+                    raster(
+                        doc,
+                        &mut self.renderer,
+                        &mut self.rgba,
+                        &mut self.px,
+                        &fixed,
+                        r,
+                    );
+                    let strip = self.strips.get_mut(b).expect("cached");
+                    let (rx, rw) = (usize::from(r.x), usize::from(r.w));
+                    for (i, src) in self.px.chunks_exact(rw).enumerate() {
+                        let row = r.y as usize - top + i;
+                        strip[row * w + rx..row * w + rx + rw].copy_from_slice(src);
+                    }
+                    if !full_out {
+                        // Visible rows of the rect only.
+                        let (y0, y1) = (r.y as i64, r.y as i64 + i64::from(r.h));
+                        let (a, z) = (y0.max(scroll), y1.min(scroll + h as i64));
+                        if z > a {
+                            let rect = Rect {
+                                x: r.x,
+                                y: (a - scroll) as u16,
+                                width: r.w,
+                                height: (z - a) as u16,
+                            };
+                            let px = &self.px[(a - y0) as usize * rw..(z - y0) as usize * rw];
+                            sink(rect, px)?;
+                            out.push(rect);
+                        }
+                    }
+                }
+            }
+            // 2. Visible bands that are missing: rasterize them now unless the page is
+            //    being scrolled, in which case `tick` fills them one at a time.
+            if !scrolling {
+                for b in vlo..vhi {
+                    if self.strips.contains(b) {
+                        continue;
+                    }
+                    let r = PRect {
+                        x: 0,
+                        y: b * bh as u32,
+                        w: self.config.width,
+                        h: bh as u16,
+                    };
+                    raster(
+                        doc,
+                        &mut self.renderer,
+                        &mut self.rgba,
+                        &mut self.px,
+                        &fixed,
+                        r,
+                    );
+                    self.strips.insert(b, &self.px);
+                    if !full_out && let Some((r0, r1, y)) = rows(b) {
+                        let rect = Rect {
+                            x: 0,
+                            y: y as u16,
+                            width: self.config.width,
+                            height: (r1 - r0) as u16,
+                        };
+                        sink(rect, &self.px[r0 * w..r1 * w])?;
+                        out.push(rect);
+                    }
+                }
+            }
+            // 3. Bands that tick finished while scrolling.
+            if !full_out {
+                for b in ready {
+                    if let (Some(strip), Some((r0, r1, y))) = (self.strips.get(b), rows(b)) {
+                        let rect = Rect {
+                            x: 0,
+                            y: y as u16,
+                            width: self.config.width,
+                            height: (r1 - r0) as u16,
+                        };
+                        sink(rect, &strip[r0 * w..r1 * w])?;
+                        out.push(rect);
+                    }
+                }
+            }
+            // 4. The whole screen from the strips.
+            if full_out {
+                for b in vlo..vhi {
+                    let Some((r0, r1, y)) = rows(b) else { continue };
+                    let rect = Rect {
+                        x: 0,
+                        y: y as u16,
+                        width: self.config.width,
+                        height: (r1 - r0) as u16,
+                    };
+                    match self.strips.get(b) {
+                        Some(strip) => sink(rect, &strip[r0 * w..r1 * w])?,
+                        None => {
+                            self.px.clear();
+                            self.px.resize((r1 - r0) * w, BACKGROUND);
+                            sink(rect, &self.px)?;
+                        }
+                    }
+                    out.push(rect);
+                }
+            }
+            // 5. Fixed boxes, painted in screen space over the strips.
+            if !fixed.is_empty() && (full_out || fixed_dirty || !out.is_empty()) {
+                for rect in fixed_rects(doc, &fixed, self.config.width, self.config.height) {
+                    let (x, y) = (f64::from(rect.x), f64::from(rect.y));
+                    let at = blitz_dom::Point {
+                        x,
+                        y: scroll as f64 + y,
+                    };
+                    raster_at(
+                        doc,
+                        &mut self.renderer,
+                        &mut self.rgba,
+                        &mut self.px,
+                        &fixed,
+                        (-(rect.x as f32), -(rect.y as f32)),
+                        at,
+                        (rect.width, rect.height),
+                    );
+                    sink(rect, &self.px)?;
+                    out.push(rect);
+                }
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {
+                self.full = false;
+                self.shown_scroll = scroll;
+                Ok(out)
+            }
+            Err(e) => {
                 // The target is now partly stale; redraw everything next time.
                 self.full = true;
-                result = Err(e);
-                break;
+                Err(e)
             }
-            out.push(r);
         }
-        doc.set_viewport_scroll(scroll);
-        result.map(|()| out)
+    }
+
+    /// Bytes held by the strip cache.
+    pub fn cache_bytes(&self) -> usize {
+        self.strips.allocated_bytes()
+    }
+
+    #[cfg(test)]
+    pub fn cached_bands(&self) -> usize {
+        self.strips.len()
+    }
+
+    #[cfg(test)]
+    pub fn set_clock(&mut self, ms: f64) {
+        self.clock = Some(ms);
+    }
+
+    /// A full-screen paint at the current scroll in one canvas, which Blitz gets right
+    /// for fixed boxes; the reference for the strip composite.
+    #[cfg(test)]
+    pub fn reference_frame(&mut self) -> Vec<u16> {
+        let doc = self.doc.as_mut().expect("document");
+        let scroll = doc.viewport_scroll();
+        let scroll = blitz_dom::Point {
+            x: scroll.x,
+            y: scroll.y.round(),
+        };
+        let (w, h) = (self.config.width, self.config.height);
+        raster_at(
+            doc,
+            &mut self.renderer,
+            &mut self.rgba,
+            &mut self.px,
+            &[],
+            (0.0, 0.0),
+            scroll,
+            (w, h),
+        );
+        self.px.clone()
     }
 
     #[cfg(test)]
@@ -710,10 +1151,42 @@ impl Engine {
     }
 }
 
-/// The part of band `y0..y1` covered by `regions`: one rect spanning the union of their
-/// x ranges, clipped to the band and the screen.
-fn band_span(regions: &[PageRect], y0: u16, y1: u16, width: u16) -> Option<Rect> {
-    let (fy0, fy1) = (f32::from(y0), f32::from(y1));
+/// The bands of the cache window around `scroll`: one screen above to one below.
+fn window(config: &Config, scroll: i64) -> (u32, u32) {
+    let (h, bh) = (
+        i64::from(config.height),
+        i64::from(config.band_height.max(1)),
+    );
+    let lo = (scroll - h).max(0) / bh;
+    let hi = (scroll + 2 * h + bh - 1) / bh;
+    (lo as u32, hi as u32)
+}
+
+/// The bands that intersect the screen.
+fn visible(config: &Config, scroll: i64) -> (u32, u32) {
+    let (h, bh) = (
+        i64::from(config.height),
+        i64::from(config.band_height.max(1)),
+    );
+    ((scroll / bh) as u32, ((scroll + h + bh - 1) / bh) as u32)
+}
+
+/// A rectangle in page pixels. `y` can pass `u16::MAX` on a long page.
+#[derive(Clone, Copy, Debug)]
+struct PRect {
+    x: u16,
+    y: u32,
+    w: u16,
+    h: u16,
+}
+
+/// What a band shows where the strip is not ready: white, as rasters composite over white.
+const BACKGROUND: u16 = 0xffff;
+
+/// The part of band `y0..y1` (page rows) covered by `regions`: one rect spanning the
+/// union of their x ranges, clipped to the band and the page width.
+fn band_span(regions: &[PageRect], y0: usize, y1: usize, width: u16) -> Option<PRect> {
+    let (fy0, fy1) = (y0 as f32, y1 as f32);
     let mut span: Option<(f32, f32, f32, f32)> = None;
     for r in regions {
         if r.y1 <= fy0 || r.y0 >= fy1 || r.x1 <= 0.0 || r.x0 >= f32::from(width) {
@@ -728,30 +1201,80 @@ fn band_span(regions: &[PageRect], y0: u16, y1: u16, width: u16) -> Option<Rect>
     let (x0, sy0, x1, sy1) = span?;
     let x0 = x0.floor() as u16;
     let x1 = (x1.ceil() as u16).min(width);
-    let sy0 = sy0.floor() as u16;
-    let sy1 = (sy1.ceil() as u16).min(y1);
-    (x1 > x0 && sy1 > sy0).then_some(Rect {
+    let sy0 = sy0.floor() as u32;
+    let sy1 = (sy1.ceil() as u32).min(y1 as u32);
+    (x1 > x0 && sy1 > sy0).then_some(PRect {
         x: x0,
         y: sy0,
-        width: x1 - x0,
-        height: sy1 - sy0,
+        w: x1 - x0,
+        h: (sy1 - sy0) as u16,
     })
 }
 
-/// Paint screen rect `r` into `px` as RGB565, composited over white.
+/// Paint page rect `r` into `px` as RGB565, composited over white, with the fixed boxes
+/// moved out of the scene (they are painted in screen space, see the module docs).
 fn raster(
     doc: &mut BaseDocument,
     renderer: &mut Option<(u16, u16, VelloCpuImageRenderer)>,
     rgba: &mut Vec<u8>,
     px: &mut Vec<u16>,
-    scroll: blitz_dom::Point<f64>,
-    r: Rect,
+    fixed: &[NodeId],
+    r: PRect,
 ) {
-    let (w, h) = (r.width, r.height);
-    doc.set_viewport_scroll(blitz_dom::Point {
-        x: scroll.x + f64::from(r.x),
-        y: scroll.y + f64::from(r.y),
-    });
+    #[cfg(test)]
+    RASTERS.with(|c| c.set(c.get() + 1));
+    let base = doc.viewport_scroll();
+    let at = blitz_dom::Point {
+        x: base.x + f64::from(r.x),
+        y: f64::from(r.y),
+    };
+    raster_at(
+        doc,
+        renderer,
+        rgba,
+        px,
+        fixed,
+        (0.0, HIDDEN),
+        at,
+        (r.w, r.h),
+    );
+}
+
+// Strip rasters on this thread (not fixed overlays), for tests of the cache.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static RASTERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Where fixed boxes go to be culled.
+const HIDDEN: f32 = -1.0e6;
+
+/// Paint a `size` canvas with the viewport scrolled to `scroll`, after moving the fixed
+/// boxes by `shift`. A fixed box lands at its layout position in the canvas whatever the
+/// scroll is, so shifting it by minus the canvas origin puts it right.
+#[allow(clippy::too_many_arguments)]
+fn raster_at(
+    doc: &mut BaseDocument,
+    renderer: &mut Option<(u16, u16, VelloCpuImageRenderer)>,
+    rgba: &mut Vec<u8>,
+    px: &mut Vec<u16>,
+    fixed: &[NodeId],
+    shift: (f32, f32),
+    scroll: blitz_dom::Point<f64>,
+    (w, h): (u16, u16),
+) {
+    let saved_scroll = doc.viewport_scroll();
+    let saved: Vec<(NodeId, f32, f32)> = fixed
+        .iter()
+        .filter_map(|&id| {
+            let layout = doc.get_node_mut(id)?.final_layout_mut();
+            let (x, y) = (layout.location.x, layout.location.y);
+            layout.location.x = x + shift.0;
+            layout.location.y = y + shift.1;
+            Some((id, x, y))
+        })
+        .collect();
+    doc.set_viewport_scroll(scroll);
     let renderer = match renderer {
         Some((rw, rh, rend)) if *rw == w && *rh == h => rend,
         slot => {
@@ -774,6 +1297,81 @@ fn raster(
         let over = |c: u8| u32::from(c) + 255 - u32::from(p[3]);
         to_rgb565(over(p[0]), over(p[1]), over(p[2]))
     }));
+    for (id, x, y) in saved {
+        if let Some(node) = doc.get_node_mut(id) {
+            let layout = node.final_layout_mut();
+            layout.location.x = x;
+            layout.location.y = y;
+        }
+    }
+    doc.set_viewport_scroll(saved_scroll);
+}
+
+/// The page height in pixels.
+fn content_height(doc: &BaseDocument) -> f32 {
+    doc.try_root_element().map_or(0.0, |root| {
+        root.final_layout().size.height.max(root.scroll_height())
+    })
+}
+
+fn scroll_row_of(config: &Config, doc: &BaseDocument) -> i64 {
+    let max = (content_height(doc) - f32::from(config.height)).max(0.0);
+    doc.viewport_scroll().y.clamp(0.0, f64::from(max)).round() as i64
+}
+
+/// The fixed boxes that cancel the viewport scroll: those Blitz paints from the root.
+fn fixed_boxes(doc: &BaseDocument) -> Vec<NodeId> {
+    let Some(root) = doc.try_root_element() else {
+        return Vec::new();
+    };
+    let children = root.paint_children.borrow();
+    let Some(children) = children.as_ref() else {
+        return Vec::new();
+    };
+    children
+        .iter()
+        .copied()
+        .filter(|&id| {
+            doc.get_node(id)
+                .is_some_and(|n| n.taffy_position() == taffy::Position::Fixed)
+        })
+        .collect()
+}
+
+/// Whether `id` is a fixed box or inside one.
+fn in_fixed(doc: &BaseDocument, fixed: &[NodeId], mut id: NodeId) -> bool {
+    if fixed.is_empty() {
+        return false;
+    }
+    loop {
+        if fixed.contains(&id) {
+            return true;
+        }
+        match doc.get_node(id).and_then(|n| n.parent) {
+            Some(p) => id = p,
+            None => return false,
+        }
+    }
+}
+
+/// Screen rects of the fixed boxes, clipped to the screen.
+fn fixed_rects(doc: &BaseDocument, fixed: &[NodeId], width: u16, height: u16) -> Vec<Rect> {
+    fixed
+        .iter()
+        .filter_map(|&id| {
+            let r = visual_rect(doc.get_node(id)?);
+            let x0 = r.x0.max(0.0).floor();
+            let y0 = r.y0.max(0.0).floor();
+            let x1 = r.x1.min(f32::from(width)).ceil();
+            let y1 = r.y1.min(f32::from(height)).ceil();
+            (x1 > x0 && y1 > y0).then_some(Rect {
+                x: x0 as u16,
+                y: y0 as u16,
+                width: (x1 - x0) as u16,
+                height: (y1 - y0) as u16,
+            })
+        })
+        .collect()
 }
 
 fn to_rgb565(r: u32, g: u32, b: u32) -> u16 {
@@ -996,6 +1594,22 @@ fn pointer(p: Point, scroll: blitz_dom::Point<f64>, down: bool) -> BlitzPointerE
         element: Default::default(),
         active_pointers: Default::default(),
     }
+}
+
+/// Form controls, whose state is painted by the engine rather than by styles.
+fn is_control(doc: &BaseDocument, id: NodeId) -> bool {
+    use blitz_dom::local_name;
+    doc.get_node(id)
+        .and_then(Node::element_data)
+        .is_some_and(|el| {
+            [
+                local_name!("input"),
+                local_name!("textarea"),
+                local_name!("select"),
+                local_name!("button"),
+            ]
+            .contains(&el.name.local)
+        })
 }
 
 /// The other radio buttons of `id`'s group when `id` is a named radio button: toggling one

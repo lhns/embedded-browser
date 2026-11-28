@@ -17,7 +17,7 @@ flowchart TB
     eng_m1_host_mvp["↷ M1 host MVP"]
     eng_m1_render["✔ M1 render slice"]
     eng_m1_touch_events_forms["✔ M1 touch, events and<br/>forms"]
-    eng_m1_scroll_strip_cache["○ M1 scroll strip<br/>cache"]
+    eng_m1_scroll_strip_cache["✔ M1 scroll strip<br/>cache"]
     eng_m1_onscreen_keyboard["⛔ M1 on-screen<br/>keyboard"]
     eng_shadow_dom_upstream["⏸ Shadow DOM in Blitz"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
@@ -67,8 +67,7 @@ flowchart TB
     class eng_blitz_builds_esp,eng_raster_estimate mixed
     class eng_peak_heap succ
     class eng_m1_host_mvp dead
-    class eng_m1_render,eng_m1_touch_events_forms unrated
-    class eng_m1_scroll_strip_cache next
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache unrated
     class eng_m1_onscreen_keyboard blocked
     class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim parked
 ```
@@ -87,7 +86,7 @@ flowchart TB
 | `eng-m1-host-mvp` | M1 host MVP | feature | host | abandoned | superseded | 2026-11-27 | 2026-11-27 | eng-m0-go-no-go | eng-m1-render, eng-m1-touch-events-forms, eng-m1-scroll-strip-cache, eng-m1-onscreen-keyboard |  | Split into slices with one verdict each |  |
 | `eng-m1-render` | M1 render slice | feature | host | done | unrated | 2026-11-27 | 2026-11-27 | eng-m0-go-no-go |  |  | Corpus renders in damage-limited bands; heap under the P4 cap | docs/adr/0003-core-api-single-dom-thread.md; docs/m1/side-by-side.md; crates/embedded-browser; testpages/golden |
 | `eng-m1-touch-events-forms` | M1 touch, events and forms | feature | host | done | unrated | 2026-11-28 | 2026-11-28 | eng-m1-render |  |  | Taps follow links, submit forms and edit fields; press damage stays small | docs/adr/0003-core-api-single-dom-thread.md; crates/embedded-browser/src/events.rs; crates/embedded-browser/src/input_tests.rs; crates/embedded-browser-sim/tests/headless.rs |
-| `eng-m1-scroll-strip-cache` | M1 scroll strip cache | feature | host | next | unrated |  |  | eng-m1-render |  |  |  |  |
+| `eng-m1-scroll-strip-cache` | M1 scroll strip cache | feature | host | done | unrated | 2026-11-28 | 2026-11-28 | eng-m1-render |  |  | Drag and fling scroll by blitting cached strips; fixed boxes painted over them | docs/adr/0003-core-api-single-dom-thread.md; crates/embedded-browser/src/strips.rs; crates/embedded-browser/src/scroll_tests.rs; testpages/scroll.html |
 | `eng-m1-onscreen-keyboard` | M1 on-screen keyboard | feature | host | blocked | unrated |  |  | eng-m1-touch-events-forms |  |  |  |  |
 | `eng-m1-side-by-side-review` | M1 side-by-side review | owner-decision | owner | next | n/a |  |  | eng-m1-render |  |  |  |  |
 | `eng-shadow-dom-upstream` | Shadow DOM in Blitz | feature | host | parked | unrated |  |  |  |  |  |  |  |
@@ -106,7 +105,7 @@ flowchart TB
 | `eng-m1-host-mvp` | M1 host MVP | Split eng-m1-host-mvp if the slicing makes that cleaner, following the tech-tree granularity rules: one verdict per node. | Split into slices with one verdict each | The core engine and simulator render the test pages on a PC, and taps follow links. Split into rendering, input, scrolling and keyboard slices. | Done when: the core and simulator render the corpus, taps navigate, the capped-heap test passes, and each page has a reference screenshot from a real browser at the same viewport with JS off. Split on 2026-11-27 into eng-m1-render, eng-m1-touch-events-forms, eng-m1-scroll-strip-cache and eng-m1-onscreen-keyboard. |  |  |  |  |
 | `eng-m1-render` | M1 render slice |  | Corpus renders in damage-limited bands; heap under the P4 cap | The core library and the PC simulator load and draw the test pages, redrawing only what changed, within the memory budget. | Done when: the core API (Config, Limits, non-blocking Net, Browser load/tick/render/render_raw, DamageRects) renders the corpus in RGB565 bands with damage-limited, x-clipped re-raster; goldens pass in cargo test; reference screenshots from headless Chromium are committed; the heap-cap CI job passes at 12 MB on wasm32. |  |  |  |  |
 | `eng-m1-touch-events-forms` | M1 touch, events and forms |  | Taps follow links, submit forms and edit fields; press damage stays small | Tapping the screen follows links, presses buttons and focuses form fields; the simulator turns mouse clicks into taps. | Done when: touch hit-testing with :active/focus, an EventSink with default actions after dispatch (ADR 0003), link navigation, form submit and checkboxes work in the simulator with the mouse, with tests. |  |  |  |  |
-| `eng-m1-scroll-strip-cache` | M1 scroll strip cache |  |  | Dragging scrolls the page smoothly by copying from pre-drawn strips, drawing new strips a little at a time. | Done when: drag scroll blits from a cache of rasterized strips (about one screen above and below), new strips are rasterized one band per tick, position:fixed elements no longer repeat per band, and the cache size is counted in the heap-cap test. |  |  |  |  |
+| `eng-m1-scroll-strip-cache` | M1 scroll strip cache |  | Drag and fling scroll by blitting cached strips; fixed boxes painted over them | Dragging scrolls the page smoothly by copying from pre-drawn strips, drawing new strips a little at a time. | Done when: drag scroll blits from a cache of rasterized strips (about one screen above and below), new strips are rasterized one band per tick, position:fixed elements no longer repeat per band, and the cache size is counted in the heap-cap test. |  |  |  |  |
 | `eng-m1-onscreen-keyboard` | M1 on-screen keyboard |  |  | A small keyboard drawn on the screen lets you type into text fields. | Done when: focusing a text input shows a Rust-drawn keyboard overlay, typing edits the field, and the edit re-rasters only the damaged area. |  |  |  |  |
 | `eng-m1-side-by-side-review` | M1 side-by-side review |  |  | The owner compares our rendering with a real browser and signs off. | Done when: the owner has reviewed engine and reference screenshots side by side and signed off; the goldens are then frozen for regression. |  |  |  |  |
 | `eng-shadow-dom-upstream` | Shadow DOM in Blitz |  |  | Contribute shadow DOM support to Blitz, the path to running Home Assistant on the device. Tracked, not planned. | Done when: Blitz upstream supports shadow DOM and custom elements well enough for Home Assistant's frontend. |  |  |  |  |

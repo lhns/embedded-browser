@@ -299,16 +299,16 @@
   title: "M1 scroll strip cache"
   track: eng
   kind: feature
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence: ["docs/adr/0003-core-api-single-dom-thread.md", "crates/embedded-browser/src/strips.rs", "crates/embedded-browser/src/scroll_tests.rs", "testpages/scroll.html"]
   verdict_quote: ""
-  headline: ""
+  headline: "Drag and fling scroll by blitting cached strips; fixed boxes painted over them"
   depends_on: [eng-m1-render]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-11-28
+  end: 2026-11-28
   folded: []
   overview: false
   plain: "Dragging scrolls the page smoothly by copying from pre-drawn strips, drawing new strips a little at a time."

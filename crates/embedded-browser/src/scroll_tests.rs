@@ -1,0 +1,344 @@
+//! Scrolling with the strip cache (slice 3): offsets against a full render, cache hits and
+//! misses, the memory bound, drag, fling and fixed boxes.
+
+use embedded_graphics_core::prelude::Point;
+
+use crate::engine::RASTERS;
+use crate::*;
+
+const W: usize = 1024;
+const H: usize = 600;
+
+fn page_url(name: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testpages")
+        .join(name);
+    url::Url::from_file_path(std::path::absolute(path).unwrap())
+        .unwrap()
+        .to_string()
+}
+
+fn settle(b: &mut Browser<FileNet>) {
+    for _ in 0..1000 {
+        b.tick();
+        if b.is_idle() {
+            return;
+        }
+    }
+    panic!("page did not settle");
+}
+
+/// A page open and painted once, as a panel framebuffer.
+fn open(name: &str) -> (Browser<FileNet>, Vec<u16>) {
+    let mut b = Browser::new(Config::default(), FileNet::default());
+    b.load(&page_url(name));
+    settle(&mut b);
+    let mut fb = vec![0u16; W * H];
+    b.render_raw(&mut fb, W);
+    (b, fb)
+}
+
+fn rasters() -> usize {
+    RASTERS.with(|c| c.get())
+}
+
+/// What a full-screen paint at the current scroll gives.
+fn reference(b: &mut Browser<FileNet>) -> Vec<u16> {
+    b.engine.reference_frame()
+}
+
+fn assert_same(fb: &[u16], expected: &[u16], what: &str) {
+    let bad: Vec<_> = (0..W * H)
+        .filter(|&i| fb[i] != expected[i])
+        .map(|i| (i % W, i / W))
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "{what}: {} pixels differ, first at {:?}",
+        bad.len(),
+        bad.first()
+    );
+}
+
+fn at(ms: f64, b: &mut Browser<FileNet>) {
+    b.engine.set_clock(ms);
+}
+
+#[test]
+fn scrolled_frame_equals_a_full_render_at_that_offset() {
+    for page in ["scroll.html", "links.html", "article.html"] {
+        let (mut b, mut fb) = open(page);
+        let mut checked = 0;
+        for dy in [37, 563, 1001, 5000, -2000, 123] {
+            if !b.scroll_by(dy) {
+                continue;
+            }
+            settle(&mut b);
+            let damage = b.render_raw(&mut fb, W);
+            assert!(!damage.is_empty(), "{page}: scrolled without damage");
+            let expected = reference(&mut b);
+            assert_same(&fb, &expected, &format!("{page} at {}", b.scroll_y()));
+            checked += 1;
+        }
+        assert!(checked >= 3, "{page} is too short to scroll");
+    }
+}
+
+#[test]
+fn scrolling_within_the_cache_rasters_nothing() {
+    let (mut b, mut fb) = open("scroll.html");
+    // Prefetch the window: one band per tick, nothing else to do.
+    for _ in 0..80 {
+        b.tick();
+    }
+    let before = rasters();
+    for dy in [200, 300, -150, 100] {
+        assert!(b.scroll_by(dy));
+        b.tick();
+        // `tick` may top up the window; the render itself must not raster.
+        let r = rasters();
+        b.render_raw(&mut fb, W);
+        assert_eq!(rasters(), r, "render at {} rastered", b.scroll_y());
+        let expected = reference(&mut b);
+        assert_same(&fb, &expected, &format!("hit at {}", b.scroll_y()));
+    }
+    // The ticks in between only prefetched, one band each.
+    assert!(rasters() - before <= 4);
+}
+
+#[test]
+fn a_cache_miss_shows_the_background_then_fills_one_band_per_tick() {
+    let (mut b, mut fb) = open("scroll.html");
+    at(0.0, &mut b);
+    let p = Point::new(500, 500);
+    b.touch(TouchEvent::Down(p));
+    // A long drag lands far outside the cache window.
+    b.touch(TouchEvent::Move(Point::new(500, 500 - 3000)));
+    assert_eq!(b.scroll_y(), 3000);
+    let r0 = rasters();
+    let damage = b.render_raw(&mut fb, W);
+    assert_eq!(rasters(), r0, "a scrolling render does not raster");
+    // The whole screen, plus the fixed boxes over it.
+    assert!(damage.area() >= (W * H) as u32, "{damage:?}");
+    assert!(
+        fb[60 * W..540 * W].iter().all(|&p| p == 0xffff),
+        "strips that are not ready show the background (the fixed boxes are on top)"
+    );
+    // One band per tick, and each ready band shows up in the next render.
+    let mut ready = 0;
+    for _ in 0..40 {
+        let before = rasters();
+        b.tick();
+        assert!(rasters() - before <= 1, "more than one band in a tick");
+        ready += rasters() - before;
+        let before = rasters();
+        b.render_raw(&mut fb, W);
+        assert_eq!(rasters(), before);
+    }
+    assert!(ready >= 19, "the screen is 19 bands high; {ready} ready");
+    let expected = reference(&mut b);
+    assert_same(&fb, &expected, "after filling");
+    // Letting go at rest changes nothing visible.
+    b.touch(TouchEvent::Up(Point::new(500, 500 - 3000)));
+    b.render_raw(&mut fb, W);
+    assert_same(&fb, &expected, "after release");
+}
+
+#[test]
+fn a_page_at_rest_completes_missing_strips_in_render() {
+    let (mut b, mut fb) = open("scroll.html");
+    assert!(b.scroll_by(4000));
+    // No tick in between: render itself rasters the visible bands.
+    b.render_raw(&mut fb, W);
+    let expected = reference(&mut b);
+    assert_same(&fb, &expected, "jump");
+}
+
+#[test]
+fn the_cache_stays_within_its_memory_bound() {
+    let config = Config::default();
+    let bound = config.strip_cache_bytes();
+    assert!((3_600_000..=3_900_000).contains(&bound), "{bound}");
+    let (mut b, mut fb) = open("scroll.html");
+    let mut peak = 0;
+    for step in 0..60 {
+        let dy = if step % 7 == 6 { -900 } else { 260 };
+        b.scroll_by(dy);
+        for _ in 0..12 {
+            b.tick();
+        }
+        b.render_raw(&mut fb, W);
+        peak = peak.max(b.strip_cache_bytes());
+        assert!(b.strip_cache_bytes() <= bound, "{}", b.strip_cache_bytes());
+    }
+    // It did fill up: three screens of bands.
+    assert!(peak > bound * 9 / 10, "peak {peak} of {bound}");
+    // A band is dropped once it leaves the window.
+    assert!(b.engine.cached_bands() <= (3 * H).div_ceil(32) + 1);
+}
+
+#[test]
+fn dragging_moves_the_page_with_the_finger() {
+    let (mut b, mut fb) = open("scroll.html");
+    at(0.0, &mut b);
+    b.touch(TouchEvent::Down(Point::new(300, 400)));
+    at(20.0, &mut b);
+    b.touch(TouchEvent::Move(Point::new(300, 350)));
+    assert_eq!(b.scroll_y(), 50);
+    at(40.0, &mut b);
+    b.touch(TouchEvent::Move(Point::new(300, 380)));
+    assert_eq!(b.scroll_y(), 20, "moving back down scrolls back");
+    // A pause before lifting: no fling.
+    at(400.0, &mut b);
+    b.touch(TouchEvent::Up(Point::new(300, 380)));
+    settle(&mut b);
+    b.render_raw(&mut fb, W);
+    let expected = reference(&mut b);
+    assert_same(&fb, &expected, "after drag");
+    assert_eq!(b.scroll_y(), 20);
+}
+
+#[test]
+fn small_movement_while_pressed_does_not_scroll() {
+    let (mut b, _) = open("scroll.html");
+    at(0.0, &mut b);
+    b.touch(TouchEvent::Down(Point::new(300, 400)));
+    b.touch(TouchEvent::Move(Point::new(303, 395)));
+    assert_eq!(b.scroll_y(), 0, "a tap in progress ignores scrolling");
+    b.touch(TouchEvent::Up(Point::new(303, 395)));
+    assert_eq!(b.scroll_y(), 0);
+}
+
+#[test]
+fn the_page_does_not_scroll_past_its_ends() {
+    let (mut b, _) = open("scroll.html");
+    assert!(!b.scroll_by(-100));
+    assert!(b.scroll_by(1_000_000));
+    let end = b.scroll_y() as usize;
+    assert!(end > 1000);
+    assert!(!b.scroll_by(1));
+    let (mut c, _) = open("scroll.html");
+    c.scroll_by(1_000_000);
+    c.tick();
+    let mut fb = vec![0u16; W * H];
+    c.render_raw(&mut fb, W);
+    // The last screen of the page is painted completely.
+    let expected = reference(&mut c);
+    assert_same(&fb, &expected, "at the end");
+}
+
+#[test]
+fn a_flick_flings_and_decelerates_to_a_stop() {
+    let (mut b, mut fb) = open("scroll.html");
+    at(0.0, &mut b);
+    b.touch(TouchEvent::Down(Point::new(300, 500)));
+    for i in 1..=5 {
+        at(f64::from(i) * 16.0, &mut b);
+        b.touch(TouchEvent::Move(Point::new(300, 500 - i * 40)));
+    }
+    let lifted = b.scroll_y();
+    assert_eq!(lifted, 200);
+    at(96.0, &mut b);
+    b.touch(TouchEvent::Up(Point::new(300, 300)));
+    assert!(!b.is_idle(), "a fling is running");
+    let mut last = lifted;
+    let mut speeds = Vec::new();
+    let mut t = 96.0;
+    for _ in 0..600 {
+        t += 16.0;
+        at(t, &mut b);
+        b.tick();
+        b.render_raw(&mut fb, W);
+        let now = b.scroll_y();
+        assert!(now >= last, "never scrolls back");
+        speeds.push(now - last);
+        last = now;
+        if b.is_idle() {
+            break;
+        }
+    }
+    assert!(b.is_idle(), "the fling stopped");
+    assert!(last > lifted + 300, "flung from {lifted} to {last}");
+    assert!(speeds[0] > *speeds.iter().rev().find(|&&s| s > 0).unwrap_or(&0));
+    settle(&mut b);
+    b.render_raw(&mut fb, W);
+    let expected = reference(&mut b);
+    assert_same(&fb, &expected, "after the fling");
+}
+
+#[test]
+fn touching_during_a_fling_stops_it_without_clicking() {
+    let (mut b, _) = open("scroll.html");
+    let clicks = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = clicks.clone();
+    b.on_event(move |e, _| {
+        if e.kind == EventKind::Click {
+            seen.set(seen.get() + 1);
+        }
+        Outcome::default()
+    });
+    at(0.0, &mut b);
+    b.touch(TouchEvent::Down(Point::new(300, 500)));
+    for i in 1..=5 {
+        at(f64::from(i) * 16.0, &mut b);
+        b.touch(TouchEvent::Move(Point::new(300, 500 - i * 40)));
+    }
+    at(96.0, &mut b);
+    b.touch(TouchEvent::Up(Point::new(300, 300)));
+    at(200.0, &mut b);
+    b.tick();
+    let y = b.scroll_y();
+    assert!(!b.is_idle());
+    b.touch(TouchEvent::Down(Point::new(300, 300)));
+    b.touch(TouchEvent::Up(Point::new(300, 300)));
+    assert!(b.is_idle(), "the touch stopped the fling");
+    at(400.0, &mut b);
+    b.tick();
+    assert_eq!(b.scroll_y(), y);
+    assert_eq!(clicks.get(), 0);
+}
+
+#[test]
+fn fixed_boxes_stay_on_screen_and_are_not_repeated_in_strips() {
+    let (mut b, mut fb) = open("scroll.html");
+    // First screen: the fixed header and footer are where Blitz puts them.
+    let expected = reference(&mut b);
+    assert_same(&fb, &expected, "at the top");
+    let header = fb[10 * W + 600];
+    let footer = fb[(H - 10) * W + 600];
+    assert_ne!(header, footer);
+    for dy in [333, 1000, 40, 3000] {
+        b.scroll_by(dy);
+        settle(&mut b);
+        b.render_raw(&mut fb, W);
+        let expected = reference(&mut b);
+        assert_same(&fb, &expected, &format!("at {}", b.scroll_y()));
+        assert_eq!(fb[10 * W + 600], header, "header at {}", b.scroll_y());
+        assert_eq!(fb[(H - 10) * W + 600], footer, "footer");
+        // Not in the middle of the screen, which every band would have shown.
+        assert_ne!(fb[(H / 2) * W + 600], header);
+    }
+}
+
+#[test]
+fn a_tap_on_a_fixed_box_hits_it_while_scrolled() {
+    let (mut b, _) = open("scroll.html");
+    b.scroll_by(2000);
+    settle(&mut b);
+    let hdr = b.element_by_id("hdr").unwrap();
+    let hit = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = hit.clone();
+    b.on_event(move |e, path| {
+        if e.kind == EventKind::Click {
+            log.borrow_mut().push(path.to_vec());
+        }
+        Outcome::default()
+    });
+    b.touch(TouchEvent::Down(Point::new(100, 20)));
+    b.touch(TouchEvent::Up(Point::new(100, 20)));
+    let hit = hit.borrow();
+    assert!(
+        hit.iter().any(|p| p.contains(&hdr)),
+        "the click went to {hit:?}, not through the header"
+    );
+}

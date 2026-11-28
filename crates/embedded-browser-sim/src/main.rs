@@ -2,14 +2,15 @@
 //!
 //! ```text
 //! embedded-browser-sim --headless <url-or-file> --out page.png [--size 1024x600]
-//!     [--tap x,y | --type text | --key name | --back]... [--print-url]
+//!     [--tap x,y | --scroll dy | --type text | --key name | --back]... [--print-url]
 //! embedded-browser-sim <url-or-file> [--size 1024x600]     (window; build with --features window)
 //! ```
 //!
 //! Headless steps run in the order given, each followed by a settle: `--tap` is a touch
-//! down and up, `--type` text input, `--key` one of enter, backspace, delete, left,
+//! down and up, `--scroll` a scroll by dy pixels, `--type` text input, `--key` one of enter, backspace, delete, left,
 //! right, up, down, home, end, tab. In the window, the mouse is the finger and the
-//! keyboard types into the focused field (Alt+Backspace goes back).
+//! keyboard types into the focused field (Alt+Backspace goes back), and dragging or the
+//! wheel scrolls.
 
 mod net;
 
@@ -64,12 +65,21 @@ fn run(args: &[String]) -> Result<(), String> {
     window(config, &to_url(target)?)
 }
 
-const FLAGS_WITH_VALUE: [&str; 6] = ["--size", "--tap", "--type", "--key", "--out", "--headless"];
+const FLAGS_WITH_VALUE: [&str; 7] = [
+    "--size",
+    "--tap",
+    "--scroll",
+    "--type",
+    "--key",
+    "--out",
+    "--headless",
+];
 
 /// One scripted input of a headless run.
 #[derive(Debug, PartialEq)]
 enum Step {
     Tap(i32, i32),
+    Scroll(i32),
     Type(String),
     Key(Key),
     Back,
@@ -79,7 +89,7 @@ fn parse_steps(args: &[String]) -> Result<Vec<Step>, String> {
     let mut steps = Vec::new();
     let mut it = args.iter();
     while let Some(arg) = it.next() {
-        if !["--tap", "--type", "--key", "--back"].contains(&arg.as_str()) {
+        if !["--tap", "--scroll", "--type", "--key", "--back"].contains(&arg.as_str()) {
             continue;
         }
         if arg == "--back" {
@@ -95,6 +105,10 @@ fn parse_steps(args: &[String]) -> Result<Vec<Step>, String> {
                     .ok_or_else(|| format!("bad --tap {v}, expected x,y"))?;
                 Step::Tap(x, y)
             }
+            "--scroll" => Step::Scroll(
+                v.parse()
+                    .map_err(|_| format!("bad --scroll {v}, expected pixels"))?,
+            ),
             "--type" => Step::Type(v.clone()),
             _ => Step::Key(parse_key(v).ok_or_else(|| format!("unknown --key {v}"))?),
         });
@@ -164,6 +178,9 @@ fn headless(
                 browser.touch(TouchEvent::Down(p));
                 browser.touch(TouchEvent::Up(p));
             }
+            Step::Scroll(dy) => {
+                browser.scroll_by(*dy);
+            }
             Step::Type(text) => browser.text_input(text),
             Step::Key(key) => browser.key(*key),
             Step::Back => {
@@ -232,6 +249,9 @@ fn window(config: Config, url: &str) -> Result<(), String> {
                 }
                 SimulatorEvent::MouseMove { point } if pressed => {
                     browser.touch(TouchEvent::Move(point));
+                }
+                SimulatorEvent::MouseWheel { scroll_delta, .. } => {
+                    browser.scroll_by(-scroll_delta.y * 40);
                 }
                 SimulatorEvent::MouseButtonUp { point, .. } => {
                     pressed = false;

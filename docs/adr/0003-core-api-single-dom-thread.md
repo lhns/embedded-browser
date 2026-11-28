@@ -1,7 +1,7 @@
 # 0003. Core API on a single DOM thread
 
-Status: Proposed (becomes Accepted at the M1 side-by-side review)
-Date: 2026-11-27 (revised in M1 slice 1)
+Status: Accepted
+Date: 2026-11-27 (revised in M1 slices 1 to 3)
 
 ## Context
 The core must run on a device with one engine thread and no blocking I/O in the render path, and leave room for a JS engine later without an API break. M0 (docs/m0/host-results.md) found:
@@ -20,7 +20,13 @@ The core must run on a device with one engine thread and no blocking I/O in the 
   - `NodeHandle { idx, generation }` splits Blitz's versioned `NodeId` (the field is `generation` because `gen` is reserved in edition 2024). A handle to a removed node does not resolve, even after its slot is reused.
   - Link clicks and form submits reach the core through Blitz's `NavigationProvider`, queued and run after dispatch, through `Net`: GET queries are built by Blitz, POST bodies are urlencoded by the core (`Content-Type: application/x-www-form-urlencoded`). History is a stack of URLs pushed when the new document commits; `back()` re-GETs the previous URL (no page cache, a POST result is not re-posted). `load` clears the history.
   - Damage: every dispatched event marks its target's box (input can repaint a box, e.g. caret and checkmark, without restyle or resize), radio peers included, and a scroll change from a fragment link forces a full redraw. Enter/leave events are skipped because they reach all ancestors; their state change is restyle damage. Measured with a fixture link: press and release each re-raster under 10 % of the screen, equal to a full render.
-- Still planned, shapes deferred to their slices: `ScriptHost::on_script`, `BlobStore` (added as a defaulted type parameter `S = NoStore`, which is not a break), and the PSRAM strip cache for scrolling.
+- Scrolling (slice 3, built): a strip cache of page-aligned RGB565 bands, one `band_height` tall and `width` wide, covering the screen plus one screen above and below. `Config::strip_cache_bytes()` is its bound (3.8 MB at 1024x600 and 32 px bands: 58 bands: three screens, rounded up, plus one for alignment). `scroll_by(dy)` and `scroll_y()` are the programmatic scroll; dragging, fling and the simulator's wheel use the same path.
+  - Every raster goes through the cache. `render` re-rasters damage inside cached bands (visible ones; an off-screen cached band is dropped), and a scroll writes the whole screen by copying rows from the strips, so scrolling is a blit, not a render.
+  - While a finger drags or a fling runs, a visible band that is not cached is written as the background (white) and `tick` rasterizes one missing band per call: visible first, then nearest, ahead of the scroll direction before behind. Bands that become ready while visible are written by the next render. At rest, `render` completes any missing visible band itself, so a still page is always complete (and the goldens are unchanged).
+  - The drag is the slice 2 tap recogniser: past `tap_slop` the page follows the finger from where it went down. A press that stays within the slop does not scroll. A fling starts when the finger lifts within 100 ms of its last move: velocity from the last 100 ms of samples, decaying with a 325 ms time constant, ending below 20 px/s or at an end of the page. A touch during a fling stops it and is not a tap.
+  - `position: fixed` boxes are handled: Blitz paints them at their layout position in every band canvas, so strips are painted with them moved off-canvas (their layout offset is changed for the duration of the raster) and each render paints them again in screen space over the blit, using the same offset trick to put the band canvas origin at the fixed box's screen position. A fixed overlay costs one raster of its own size per render that writes anything, and its rect is written last and overlaps the earlier ones (`DamageRects` documents this). Touches on a fixed box are hit-tested as on the unscrolled page. Damage in a fixed subtree only redraws the overlay.
+  - Limits: x scrolling does not exist; scroll positions are whole rows (the fractional position of a fling is rounded when drawn); fixed boxes with a positive `z-index` are hoisted by Blitz and scroll with the content; page height is limited to what `u32` rows give, but `Rect` stays `u16` because it is a screen rect.
+- Still planned, shapes deferred to later work: `ScriptHost::on_script` and `BlobStore` (added as a defaulted type parameter `S = NoStore`, which is not a break).
 
 ## Consequences
 - JS (v2) plugs in through the sink, script hook and `Net` without breaking the API.
@@ -28,4 +34,5 @@ The core must run on a device with one engine thread and no blocking I/O in the 
 - Measured on the dashboard: a class toggle re-rasters 9 % of the screen, a text edit 0.5 %, a list insertion that reflows the page 85 %. The incremental frame equals a full render in all three.
 - Peak heap through this API on wasm32 (engine plus 32px bands, framebuffer excluded): dashboard 1.37 MB, article 3.90 MB, links 1.91 MB. The CI `heap-cap` job fails above 12 MB.
 - Known limit (Blitz): `submit_form` does nothing for schemes other than http, https, data and mailto, so forms on `file:` pages do not submit; tests use a mock `Net` with `http:` URLs.
-- Known limit: `position: fixed` children of the root cancel the viewport scroll, so banding repeats them in every band. None of the corpus uses it; the strip-cache slice has to handle it.
+- `position: fixed` children of the root cancel the viewport scroll, so banding would repeat them in every band; the strip cache paints them separately (see above).
+- The cache is extra heap beside the engine's: up to 3.8 MB at 1024x600 (PSRAM on the device). The `heap-cap` job measures the engine without it; add `Config::strip_cache_bytes()` when sizing a board.

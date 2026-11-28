@@ -526,6 +526,7 @@ dependencies = [
  "image",
  "keyboard-types",
  "parley",
+ "taffy",
  "url",
 ]
 
