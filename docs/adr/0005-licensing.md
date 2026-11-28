@@ -1,6 +1,6 @@
 # 0005. Licensing and corpus policy
 
-Status: Accepted
+Status: Accepted; cargo-deny part superseded by 0008
 Date: 2026-11-27
 
 ## Context

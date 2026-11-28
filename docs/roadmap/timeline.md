@@ -28,6 +28,7 @@ gantt
     section ci - build and test
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27
+    Licence check in CI :ci_licence_check, 2026-11-28, 2026-11-28
     section doc - documentation
     Name the project :doc_name_embedded_browser, 2026-11-27, 2026-11-27
     Make the repository public :doc_public_repo, 2026-11-27, 2026-11-27
