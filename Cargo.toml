@@ -20,3 +20,13 @@ repository = "https://github.com/lhns/embedded-browser"
 # JS stack limit in test builds.
 [profile.dev.package.rquickjs-sys]
 opt-level = 2
+
+# Our Blitz fork (ADR 0009): table captions, input placeholders, input size. Every crate we
+# use from the Blitz repo is patched, so none is built twice (e.g. two blitz-traits).
+[patch.crates-io]
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }

@@ -19,6 +19,7 @@ gantt
     M0 go or no-go :eng_m0_go_no_go, 2026-11-27, 2026-11-27
     M1 host MVP :crit, eng_m1_host_mvp, 2026-11-27, 2026-11-27
     M1 render slice :eng_m1_render, 2026-11-27, 2026-11-27
+    Fix Blitz rendering gaps in fork :eng_m1_blitz_fork_gaps, 2026-11-28, 2026-11-28
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     S3 crash in first paint :plat_defect_s3_paint_crash, 2026-11-27, 2026-11-28

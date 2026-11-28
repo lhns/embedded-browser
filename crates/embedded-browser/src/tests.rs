@@ -46,10 +46,14 @@ fn qual(name: &str) -> QualName {
     QualName::new(None, Namespace::from(""), LocalName::from(name))
 }
 
-/// Render the dashboard, mutate it, render incrementally, and check that the updated
-/// framebuffer equals a fresh full render of the mutated page.
+/// Render the dashboard (or `url`), mutate it, render incrementally, and check that the
+/// updated framebuffer equals a fresh full render of the mutated page.
 fn damage_case(mutate: impl FnOnce(&mut BaseDocument)) -> DamageRects {
-    let mut b = open(&page_url("dashboard.html"), Config::default());
+    damage_case_on(&page_url("dashboard.html"), mutate)
+}
+
+fn damage_case_on(url: &str, mutate: impl FnOnce(&mut BaseDocument)) -> DamageRects {
+    let mut b = open(url, Config::default());
     let mut fb = vec![0u16; W * H];
     let first = b.render_raw(&mut fb, W);
     assert_eq!(first.area(), (W * H) as u32, "first render is full");
@@ -239,4 +243,95 @@ fn data_url_document_loads_without_net() {
     );
     let fb = full_frame(&mut b);
     assert_eq!(fb[100 * W + 500], 0xf800, "red");
+}
+
+/// A table with a caption and a paragraph after it (our Blitz fork lays captions out).
+const CAPTION_PAGE: &str = "data:text/html,<style>body{margin:0}table{border:1px solid;    width:200px}caption{padding:4px}p{margin:0}</style><table id=t><caption id=c>Lindmoor    </caption><tr><td>Country</td><td>Northland</td></tr></table><p id=after>after</p>";
+
+#[test]
+fn table_caption_sits_above_the_table_box() {
+    let mut b = open(CAPTION_PAGE, Config::default());
+    let doc = b.engine.doc_mut();
+    let layout = |id: &str| {
+        let node = doc.get_element_by_id(id).expect(id);
+        *doc.get_node(node).unwrap().final_layout()
+    };
+    let (table, caption, after) = (layout("t"), layout("c"), layout("after"));
+    assert!(caption.size.height > 10.0, "caption laid out: {caption:?}");
+    // The caption is positioned relative to the table box, above it.
+    assert_eq!(caption.location.y, -caption.size.height);
+    assert_eq!(caption.size.width, table.size.width);
+    // The table box starts below the caption, and what follows starts below the table.
+    assert_eq!(table.location.y, caption.size.height);
+    assert_eq!(after.location.y, table.location.y + table.size.height);
+}
+
+#[test]
+fn caption_edit_redraws_like_a_full_render() {
+    damage_case_on(CAPTION_PAGE, |doc| {
+        let caption = doc.get_element_by_id("c").expect("caption");
+        let text = doc.get_node(caption).unwrap().children[0];
+        doc.mutate()
+            .set_node_text(text, "A caption long enough to wrap onto a second line");
+    });
+}
+
+#[test]
+fn text_inputs_are_size_characters_wide() {
+    let mut b = open(
+        "data:text/html,<style>input{font-size:10px;padding:0;border:0}</style>\
+         <input id=a><input id=b size=5>",
+        Config::default(),
+    );
+    let doc = b.engine.doc_mut();
+    let width = |id: &str| {
+        let node = doc.get_element_by_id(id).expect(id);
+        doc.get_node(node).unwrap().final_layout().size.width
+    };
+    // 0.6em per character, 20 characters by default (our Blitz fork).
+    assert_eq!(width("a"), 120.0);
+    assert_eq!(width("b"), 30.0);
+}
+
+#[test]
+fn empty_input_shows_its_placeholder() {
+    let non_white = |input: &str| {
+        let page = format!(
+            "data:text/html,<style>body{{margin:0}}input{{font-size:20px;border:0;             background:white}}</style>{input}"
+        );
+        let mut b = open(&page, Config::default());
+        let fb = full_frame(&mut b);
+        (0..40 * W).filter(|&i| fb[i] != 0xffff).count()
+    };
+    assert_eq!(non_white("<input>"), 0);
+    // The placeholder paints in grey (Chromium's #757575), via our Blitz fork.
+    let placeholder = non_white("<input placeholder=MMMMMMMM>");
+    assert!(placeholder > 50, "{placeholder} non-white pixels");
+}
+
+#[test]
+fn angled_linear_gradient_matches_the_spec() {
+    let mut b = open(
+        "data:text/html,<style>body{margin:0}div{width:300px;height:200px;\
+         background:linear-gradient(160deg,red,blue 60%)}</style><div></div>",
+        Config::default(),
+    );
+    let fb = full_frame(&mut b);
+    // Expected sRGB values from the css-images gradient line for a 300x200 box at 160deg;
+    // RGB565 rounds each channel to within 4 (red, blue) of them.
+    for (x, y, (r, b)) in [
+        (5, 5, (245, 10)),
+        (295, 5, (100, 155)),
+        (150, 100, (42, 213)),
+    ] {
+        let p = fb[y * W + x];
+        let (pr, pb) = (
+            u32::from(p >> 11) * 255 / 31,
+            u32::from(p & 0x1f) * 255 / 31,
+        );
+        assert!(
+            pr.abs_diff(r) <= 5 && pb.abs_diff(b) <= 5 && (p >> 5) & 0x3f == 0,
+            "({x},{y}): {pr},{pb} vs {r},{b}"
+        );
+    }
 }

@@ -11,13 +11,13 @@ For the owner's review (roadmap node `eng-m1-side-by-side-review`). After sign-o
 
 Differing pixels, same method for every pair (the "within 1px" figure is in brackets; recomputed with a script, so it can differ by 0.1 from the older figures):
 
-| page | ours vs Chromium | ours vs Servo | Servo vs Chromium | verdict (proposed) |
-|---|---|---|---|---|
-| dashboard | 1.9 % (0.9 %) | 10.6 % (6.6 %) | 11.0 % (7.0 %) | we match Chromium, except one gradient angle; Servo lays the grid out differently |
-| article | 13.8 % (7.9 %) | 15.3 % (8.9 %) | 10.1 % (4.5 %) | Servo fixes our two gaps (caption, placeholder) but wraps text differently from both |
-| links | 4.0 % (2.3 %) | 9.2 % (3.6 %) | 9.7 % (3.4 %) | layout matches in all three; Servo's text is slightly wider |
+| page | ours vs Chromium | ours vs Chromium, before the Blitz fork | ours vs Servo | Servo vs Chromium | verdict (proposed) |
+|---|---|---|---|---|---|
+| dashboard | 1.9 % (0.9 %) | 1.9 % (0.9 %) | 10.6 % (6.6 %) | 11.0 % (7.0 %) | we match Chromium; the gradient differs only by RGB565 banding; Servo lays the grid out differently |
+| article | 10.3 % (4.5 %) | 13.8 % (7.9 %) | 11.8 % (5.5 %) | 10.1 % (4.5 %) | caption, placeholder and input width fixed in our Blitz fork (ADR 0009); now as close to Chromium as Servo is |
+| links | 4.0 % (2.3 %) | 4.0 % (2.3 %) | 9.2 % (3.6 %) | 9.7 % (3.4 %) | layout matches in all three; Servo's text is slightly wider |
 
-Our render is much closer to Chromium than to Servo on dashboard and links, and about as far from either on article. Servo is not closer to us than Chromium is.
+Our render is much closer to Chromium than to Servo on dashboard and links. On article it is now as close to Chromium as Servo is (10.3 % vs 10.1 %, 4.5 % within 1px for both). "Before the Blitz fork" is the render at stock Blitz 0.3.0-beta.6. The numbers are recomputed by a script implementing the method above; it reproduces the earlier table exactly.
 
 ## dashboard
 
@@ -26,9 +26,9 @@ Our render is much closer to Chromium than to Servo on dashboard and links, and 
 | ![ours](../../testpages/golden/dashboard.png) | ![Servo](../../testpages/reference-servo/dashboard.png) | ![Chromium](../../testpages/reference/dashboard.png) |
 
 - Layout, text, toggles, radial-gradient bulbs, shadows, status list and chart match.
-- The "on" cards' `linear-gradient(160deg, #fff8e1, #fff 60%)` runs diagonally from the top-left in our render. In Chromium it is nearly vertical, from the top. This looks like Blitz's gradient-angle handling.
+- The "on" cards' `linear-gradient(160deg, #fff8e1, #fff 60%)` looks like it runs diagonally in our render and nearly vertically in Chromium. **This is RGB565 banding, not Blitz.** Over the first card, our pixels are within 4 levels (8-bit) of the spec's colours everywhere except glyph edges, i.e. within RGB565's half-step. On a 300x200 `linear-gradient(160deg, red, blue 60%)` test box they are within 2 levels. The fade spans only 7 levels of green and 30 of blue, so RGB565 shows it as a few bands whose last edge is the visible diagonal. Dithering in the RGB565 conversion would hide it (not done: it changes every golden).
 - The remaining difference against Chromium is on text edges: same font and positions, different glyph rasterization.
-- **Servo renders the gradient correctly.** Sampled on the first "on" card, the top-left, top-right and middle colours are within 3 levels of Chromium's, a mostly vertical fade from the top. (Our RGB565 render fades somewhat faster toward the right edge, e.g. 255,255,247 vs 255,253,250 mid-card on the right.)
+- **Servo renders the gradient like Chromium.** Sampled on the first "on" card, the colours are within 3 levels of Chromium's. Ours differ only by RGB565 rounding (e.g. 255,255,247 vs 255,253,248 on the right edge).
 - **Servo gets the grid wrong, we get it right.** Servo's three card columns are about 14px wider and the right column about 42px narrower than in Chromium, and "Humidity 40 %" stays on one line instead of wrapping under its label. Our positions match Chromium.
 
 ## article
@@ -37,12 +37,13 @@ Our render is much closer to Chromium than to Servo on dashboard and links, and 
 |---|---|---|
 | ![ours](../../testpages/golden/article.png) | ![Servo](../../testpages/reference-servo/article.png) | ![Chromium](../../testpages/reference/article.png) |
 
-- **Missing `<caption>`:** the infobox's caption ("Lindmoor") is not rendered, so the infobox starts about 27px higher. The infobox and search-box areas account for 5.5 of the 13.7 points.
-- **Search box:** the `<input type="search">` has no placeholder text ("Search"). It is also about 314px wide instead of Chromium's ~190px: the `flex: 1` input sits inside a `<form>`, so it is not a flex item, and Chromium uses the default 20-character width.
+- **`<caption>`, fixed in our Blitz fork:** stock Blitz skipped captions, so the infobox started about 27px higher. Now "Lindmoor" is rendered above the infobox's border and background, and the table box starts at y=170 as in Chromium (caption baseline within 1px).
+- **Search box, fixed in our Blitz fork:** the `<input type="search">` now shows its grey "Search" placeholder. It is 182px wide instead of 314px; Chromium's is ~190px. The `flex: 1` input sits inside a `<form>`, so it is not a flex item, and browsers use the default 20-character width; our fork takes 0.6em per character.
+- **Still different in the infobox:** we keep the table's 4px padding under `border-collapse: collapse` (Chromium drops it), so cells start 3px further right, and our rows are slightly taller (the box ends at y=509 vs 501). The search box sits 2px higher than in Chromium.
 - **Servo, caption: correct.** The "Lindmoor" caption is rendered above the infobox, at Chromium's position (both within 1px).
 - **Servo, search input: placeholder correct, width wrong.** The "Search" placeholder shows, as in Chromium. The box is about 123px wide: neither Chromium's ~190px nor our ~314px.
 - **Servo text wraps differently from Chromium and from us.** Its glyph advances are about 1 % wider, so most paragraph lines break one word earlier (e.g. "had" moves to the next line); Chromium and our render wrap identically. That is why Servo scores no better than 10 % against either.
-- Against Chromium, our body text wraps identically, line for line. Floats, links, the colour-grid PNG and the table rows match. The 8.2 % outside the infobox and search box is on text edges (glyph rasterization).
+- Against Chromium, our body text wraps identically, line for line. Floats, links, the colour-grid PNG and the table rows match. Most of the rest is on text edges (glyph rasterization).
 
 ## links
 

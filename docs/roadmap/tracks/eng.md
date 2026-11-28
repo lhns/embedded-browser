@@ -16,6 +16,7 @@ flowchart TB
     eng_m0_go_no_go{{"✔ M0 go or no-go"}}
     eng_m1_host_mvp["↷ M1 host MVP"]
     eng_m1_render["✔ M1 render slice"]
+    eng_m1_blitz_fork_gaps["✔ Fix Blitz rendering<br/>gaps in fork"]
     eng_m1_touch_events_forms["○ M1 touch, events and<br/>forms"]
     eng_m1_scroll_strip_cache["○ M1 scroll strip<br/>cache"]
     eng_m1_onscreen_keyboard["⛔ M1 on-screen<br/>keyboard"]
@@ -28,10 +29,11 @@ flowchart TB
     eng_raster_estimate ~~~ eng_m1_host_mvp
     eng_m0_go_no_go ~~~ eng_m1_host_mvp
     eng_m1_host_mvp ~~~ eng_m1_render
+    eng_m1_render ~~~ eng_m1_blitz_fork_gaps
     eng_m1_render ~~~ eng_m1_touch_events_forms
     eng_m1_render ~~~ eng_m1_scroll_strip_cache
-    eng_m1_touch_events_forms ~~~ eng_m1_onscreen_keyboard
-    eng_m1_scroll_strip_cache ~~~ eng_shadow_dom_upstream
+    eng_m1_blitz_fork_gaps ~~~ eng_m1_onscreen_keyboard
+    eng_m1_touch_events_forms ~~~ eng_shadow_dom_upstream
     eng_m1_scroll_strip_cache ~~~ eng_fork_atomic_u64
     eng_m1_onscreen_keyboard ~~~ eng_fork_memmap_shim
     eng_shadow_dom_upstream ~~~ eng_fork_memmap_shim
@@ -44,6 +46,7 @@ flowchart TB
     eng_m1_host_mvp -.-> eng_m1_scroll_strip_cache
     eng_m1_host_mvp -.-> eng_m1_onscreen_keyboard
     eng_m0_go_no_go --> eng_m1_render
+    eng_m1_render --> eng_m1_blitz_fork_gaps
     eng_m1_render --> eng_m1_touch_events_forms
     eng_m1_render --> eng_m1_scroll_strip_cache
     eng_m1_touch_events_forms --> eng_m1_onscreen_keyboard
@@ -67,7 +70,7 @@ flowchart TB
     class eng_blitz_builds_esp,eng_raster_estimate mixed
     class eng_peak_heap succ
     class eng_m1_host_mvp dead
-    class eng_m1_render unrated
+    class eng_m1_render,eng_m1_blitz_fork_gaps unrated
     class eng_m1_touch_events_forms,eng_m1_scroll_strip_cache next
     class eng_m1_onscreen_keyboard blocked
     class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim parked
@@ -90,6 +93,7 @@ flowchart TB
 | `eng-m1-scroll-strip-cache` | M1 scroll strip cache | feature | host | next | unrated |  |  | eng-m1-render |  |  |  |  |
 | `eng-m1-onscreen-keyboard` | M1 on-screen keyboard | feature | host | blocked | unrated |  |  | eng-m1-touch-events-forms |  |  |  |  |
 | `eng-m1-side-by-side-review` | M1 side-by-side review | owner-decision | owner | next | n/a |  |  | eng-m1-render |  |  |  |  |
+| `eng-m1-blitz-fork-gaps` | Fix Blitz rendering gaps in fork | feature | host | done | unrated | 2026-11-28 | 2026-11-28 | eng-m1-render |  |  | Captions, placeholders and input width fixed in our Blitz fork; gradient is RGB565 banding | https://github.com/lhns/blitz/tree/embedded-browser-patches; docs/adr/0009-blitz-fork.md; docs/m1/side-by-side.md; testpages/golden |
 | `eng-shadow-dom-upstream` | Shadow DOM in Blitz | feature | host | parked | unrated |  |  |  |  |  |  |  |
 | `eng-fork-atomic-u64` | Fork fix for 64-bit atomics | feature | owner | parked | unrated |  |  | eng-blitz-builds-esp |  |  |  |  |
 | `eng-fork-memmap-shim` | Fork fix for font file mapping | feature | owner | parked | unrated |  |  | eng-blitz-builds-esp |  |  |  |  |
@@ -109,6 +113,7 @@ flowchart TB
 | `eng-m1-scroll-strip-cache` | M1 scroll strip cache |  |  | Dragging scrolls the page smoothly by copying from pre-drawn strips, drawing new strips a little at a time. | Done when: drag scroll blits from a cache of rasterized strips (about one screen above and below), new strips are rasterized one band per tick, position:fixed elements no longer repeat per band, and the cache size is counted in the heap-cap test. |  |  |  |  |
 | `eng-m1-onscreen-keyboard` | M1 on-screen keyboard |  |  | A small keyboard drawn on the screen lets you type into text fields. | Done when: focusing a text input shows a Rust-drawn keyboard overlay, typing edits the field, and the edit re-rasters only the damaged area. |  |  |  |  |
 | `eng-m1-side-by-side-review` | M1 side-by-side review |  |  | The owner compares our rendering with a real browser and signs off. | Done when: the owner has reviewed engine and reference screenshots side by side and signed off; the goldens are then frozen for regression. |  |  |  |  |
+| `eng-m1-blitz-fork-gaps` | Fix Blitz rendering gaps in fork |  | Captions, placeholders and input width fixed in our Blitz fork; gradient is RGB565 banding | The table caption, the search box's grey placeholder and the search box's width now render like Chromium, through our own copy of Blitz. The gradient difference turned out to be the screen's 16-bit colour, not a Blitz bug. | Done 2026-11-28. Fork lhns/blitz, branch embedded-browser-patches on the 0.3.0-beta.6 release commit 1c447cb, pinned at 48a3673 in the root and board manifests (ADR 0009); nothing upstream. Captions: the table node lays out the wrapper box and insets its own box (self-contained in blitz-dom, no Taffy fork). Placeholders: upstream Blitz PR 1815's code plus a #757575 UA colour. Inputs: size characters at 0.6em (182px vs Chromium's ~190px). linear-gradient(160deg): matches the spec within 4 levels everywhere; the visible difference is RGB565 banding, so dithering in the RGB565 conversion is the remedy if wanted. Article vs Chromium: see docs/m1/side-by-side.md. |  |  |  |  |
 | `eng-shadow-dom-upstream` | Shadow DOM in Blitz |  |  | Contribute shadow DOM support to Blitz, the path to running Home Assistant on the device. Tracked, not planned. | Done when: Blitz upstream supports shadow DOM and custom elements well enough for Home Assistant's frontend. |  |  |  |  |
 | `eng-fork-atomic-u64` | Fork fix for 64-bit atomics |  |  | blitz-dom and anyrender use 64-bit atomics everywhere; patching our own fork of them would let us drop the custom target specs. | Done when: blitz-dom (src/tree.rs) and anyrender (src/pattern.rs) in our fork (git fork + [patch.crates-io], fixed revision) build on targets without 64-bit atomics and the max-atomic-width target specs are removed. Nothing is filed upstream (owner decision 2026-11-27). Only worth doing if the target specs cause trouble. |  |  |  |  |
 | `eng-fork-memmap-shim` | Fork fix for font file mapping |  |  | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. | Done when: our fork of fontique works without memmap2 on ESP-IDF and boards/patches/memmap2 is removed. Nothing is filed upstream (owner decision 2026-11-27). Only worth doing if the stand-in causes trouble. |  |  |  |  |

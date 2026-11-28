@@ -63,3 +63,12 @@ memmap2 = { path = "../patches/memmap2" }
 # Our fork: caps fearless_simd's vector alignment at 16 on Xtensa, working around an LLVM stack-realignment
 # bug that crashes vello_cpu on the S3 (ADR 0002, docs/m0/emulation-results.md). No effect on the P4.
 fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee879ad754aa93cac9fa90b3b3b99e49279" }
+
+# Our Blitz fork (ADR 0009): table captions, input placeholders, input size. Every crate we
+# use from the Blitz repo is patched, so none is built twice (e.g. two blitz-traits).
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
