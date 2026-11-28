@@ -1,4 +1,4 @@
-//! The scripted headless mode (`--tap`, `--type`, `--key`, `--back`) that CI uses to test input.
+//! The scripted headless mode (`--tap`, `--scroll`, `--type`, `--key`, `--back`) that CI uses to test input.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -60,4 +60,35 @@ fn bad_steps_are_rejected() {
         .output()
         .unwrap();
     assert!(!output.status.success());
+}
+
+#[test]
+fn a_scripted_scroll_then_tap_hits_the_scrolled_page() {
+    // nav.html fits one screen, so a scroll is clamped and the tap still lands on the link.
+    let url = run(&page("nav.html"), &["--scroll", "500", "--tap", "50,30"]);
+    assert!(url.ends_with("/page2.html"), "{url}");
+}
+
+#[test]
+fn scrolling_changes_the_rendered_page() {
+    let png = |steps: &[&str]| {
+        let out = std::env::temp_dir().join(format!(
+            "ebsim-scroll-{}-{}.png",
+            std::process::id(),
+            steps.len()
+        ));
+        let status = Command::new(env!("CARGO_BIN_EXE_embedded-browser-sim"))
+            .arg("--headless")
+            .arg(page("scroll.html"))
+            .arg("--out")
+            .arg(&out)
+            .args(steps)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let bytes = std::fs::read(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        bytes
+    };
+    assert_ne!(png(&[]), png(&["--scroll", "700"]));
 }

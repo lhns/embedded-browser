@@ -55,5 +55,5 @@ Our render is much closer to Chromium than to Servo on dashboard and links, and 
 - The difference against Chromium is on text edges, mostly the small grey text; about half of it disappears with a 1px tolerance, the rest is glyph rasterization (weight/gamma), not layout.
 
 ## Not covered by these screenshots
-- Only the first screen of each page is compared; scrolling comes in a later slice (`eng-m1-scroll-strip-cache`).
+- Only the first screen of each page is compared. Scrolling is tested against a full-screen render at the same offset (`crates/embedded-browser/src/scroll_tests.rs`), not against Chromium.
 - Fetched real pages (Wikipedia, HN) are not committed (corpus policy). `embedded-browser-sim --headless <url> --out x.png` renders them for ad-hoc checks.

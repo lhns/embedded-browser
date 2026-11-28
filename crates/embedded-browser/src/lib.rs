@@ -5,6 +5,8 @@
 //! One [`Browser`] runs on one thread (ADR 0003): [`Browser::load`] starts a navigation,
 //! [`Browser::tick`] drains network completions and restyles/relayouts, and
 //! [`Browser::render`] re-rasterizes only what changed, in horizontal bands, as RGB565.
+//! Touch input ([`Browser::touch`]) taps, drags and flings; scrolling copies rows from a
+//! cache of rasterized strips that [`Browser::tick`] keeps filled.
 //!
 //! ```no_run
 //! use embedded_browser::{Browser, Config, FileNet};
@@ -24,9 +26,12 @@
 mod engine;
 mod events;
 mod net;
+mod strips;
 
 #[cfg(test)]
 mod input_tests;
+#[cfg(test)]
+mod scroll_tests;
 #[cfg(test)]
 mod tests;
 
@@ -50,10 +55,26 @@ pub struct Config {
     /// Height of a raster band. Each band is painted separately, so the raster buffer is
     /// `width * band_height` pixels instead of a full frame (ADR 0002).
     pub band_height: u16,
+    /// Rows of page kept in the strip cache above and below the screen. This is
+    /// framebuffer-class memory (PSRAM on the device), counted apart from the engine's
+    /// heap (docs/m1/heap.md); 0 caches only the screen, which still scrolls but fills
+    /// strips as it goes.
+    pub strip_margin: u16,
     /// How far a finger may move, in pixels, and still be a tap.
     pub tap_slop: u16,
     /// Resource caps; content over a cap becomes a placeholder.
     pub limits: Limits,
+}
+
+impl Config {
+    /// The most memory the strip cache can hold: the screen plus `strip_margin` rows above
+    /// and below, in whole bands, as RGB565. 3.8 MB at 1024x600 with 32-pixel bands and
+    /// the default margin.
+    pub fn strip_cache_bytes(&self) -> usize {
+        let rows = usize::from(self.height) + 2 * usize::from(self.strip_margin);
+        let band = usize::from(self.band_height.max(1));
+        (rows.div_ceil(band) + 1) * band * usize::from(self.width) * 2
+    }
 }
 
 impl Default for Config {
@@ -62,6 +83,7 @@ impl Default for Config {
             width: 1024,
             height: 600,
             band_height: 32,
+            strip_margin: 600,
             tap_slop: 10,
             limits: Limits::default(),
         }
@@ -120,8 +142,9 @@ impl Rect {
     }
 }
 
-/// The screen rectangles a [`Browser::render`] call wrote, in top-to-bottom order and
-/// non-overlapping. Only these need to go to the panel.
+/// The screen rectangles a [`Browser::render`] call wrote, in the order they were written.
+/// Only these need to go to the panel. Rects do not overlap, except that the rects of
+/// `position: fixed` boxes come last and cover what was written before.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DamageRects(Vec<Rect>);
 
@@ -180,7 +203,8 @@ impl<N: Net> Browser<N> {
         self.engine.load(&mut self.net, url);
     }
 
-    /// Drain network completions, then restyle and relayout if anything changed.
+    /// Drain network completions, restyle and relayout if anything changed, advance a
+    /// fling, and rasterize one band of the strip cache if one is missing.
     /// Returns whether [`render`](Self::render) has something to draw.
     pub fn tick(&mut self) -> bool {
         self.engine.tick(&mut self.net)
@@ -256,6 +280,23 @@ impl<N: Net> Browser<N> {
     /// The URL of the current document, after redirects.
     pub fn url(&self) -> Option<&str> {
         self.engine.url()
+    }
+
+    /// Scroll the page by `dy` pixels (positive moves the content up), within the page.
+    /// Dragging does this too; this is for buttons, keys and tests. Returns whether the
+    /// position changed.
+    pub fn scroll_by(&mut self, dy: i32) -> bool {
+        self.engine.scroll_by(f64::from(dy))
+    }
+
+    /// The page row at the top of the screen.
+    pub fn scroll_y(&self) -> u32 {
+        self.engine.scroll_y()
+    }
+
+    /// Heap currently held by the strip cache, at most [`Config::strip_cache_bytes`].
+    pub fn strip_cache_bytes(&self) -> usize {
+        self.engine.cache_bytes()
     }
 
     /// Make the next render redraw the whole screen, e.g. after the panel lost its contents.
