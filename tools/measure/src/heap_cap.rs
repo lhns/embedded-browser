@@ -15,6 +15,11 @@ use crate::{field, mb, opt, page_name, pages};
 
 const MB: f64 = 1024.0 * 1024.0;
 
+/// Pages reported but not gated: they run under a high cap and never fail the gate.
+/// textpage is far over 12 MB by design; it tracks the text-block cost (docs/m1/heap.md).
+const INFORMATIONAL: [&str; 1] = ["textpage"];
+const INFORMATIONAL_CAP_MB: f64 = 64.0;
+
 /// One page under `--cap-mb`; prints `page=.. peak=..` and aborts if the cap is hit.
 pub fn page(args: &[String]) {
     let page = PathBuf::from(args.first().expect("page"));
@@ -30,7 +35,7 @@ pub fn page(args: &[String]) {
     alloc::reset_peak();
     let base = alloc::snapshot();
     alloc::set_cap(base.total + (cap_mb * MB) as isize);
-    let damage = alloc::in_phase(Cat::Dom, || {
+    let (settled, damage) = alloc::in_phase(Cat::Dom, || {
         let mut browser = Browser::new(config, FileNet::default());
         browser.load(&url);
         for _ in 0..10_000 {
@@ -40,14 +45,17 @@ pub fn page(args: &[String]) {
             }
         }
         assert!(browser.is_idle(), "page did not settle");
-        browser.render_raw(&mut fb, w)
+        let settled = alloc::snapshot();
+        (settled, browser.render_raw(&mut fb, w))
     });
     let end = alloc::snapshot();
     alloc::set_cap(isize::MAX);
     println!(
-        "page={} peak={} blocks_at_peak={} rendered_px={}",
+        "page={} peak={} settled_peak={} settled_live={} blocks_at_peak={} rendered_px={}",
         page_name(&page),
         end.peak - base.total,
+        settled.peak - base.total,
+        settled.total - base.total,
         end.blocks_at_peak,
         damage.area()
     );
@@ -90,26 +98,33 @@ pub fn run(args: &[String]) {
                 c
             }
         };
-        cmd.args(["--cap-mb", &cap.to_string()]);
+        let name = page_name(&page);
+        let gated = !INFORMATIONAL.contains(&name.as_str());
+        let page_cap = if gated { cap } else { INFORMATIONAL_CAP_MB };
+        cmd.args(["--cap-mb", &page_cap.to_string()]);
         let out = cmd.output().expect("spawn heap-cap-page");
         let line = String::from_utf8_lossy(&out.stdout).into_owned();
-        let name = page_name(&page);
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr);
             println!(
                 "| {name} | over cap or failed | **fail**: {} | — |",
                 err.lines().find(|l| !l.trim().is_empty()).unwrap_or("")
             );
-            failed = true;
+            failed |= gated;
             continue;
         }
         let peak: isize = field(&line, "peak").parse().expect("peak");
         let p4 = peak as f64 <= cap * MB;
-        failed |= !p4;
+        failed |= gated && !p4;
         println!(
             "| {name} | {} | {} | {} |",
             mb(peak),
-            if p4 { "pass" } else { "**fail**" },
+            match (gated, p4) {
+                (true, true) => "pass",
+                (true, false) => "**fail**",
+                (false, true) => "under (informational)",
+                (false, false) => "over (informational, not gated)",
+            },
             if peak as f64 <= s3 * MB {
                 "fits"
             } else {

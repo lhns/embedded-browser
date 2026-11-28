@@ -7,11 +7,13 @@
 //!   band [pages..]                                      band vs full-frame pixel diff
 //!   damage                                              restyle damage experiment
 //!   png <out-dir> [pages..]                             save full frames
+//!   heap-attr <page>                                    peak by phase, retained heap by owner
 //!   heap-cap [--wasm m.wasm] [--cap-mb 12] [--s3-mb 4] [pages..]
 //!                                                       core API under a capped heap (CI gate)
 //!   heap-cap-page <page> --cap-mb N                     one page of `heap-cap`
 
 mod alloc;
+mod attr;
 mod engine;
 mod heap_cap;
 mod threads;
@@ -24,11 +26,12 @@ use engine::{H, Raster, W};
 #[global_allocator]
 static GLOBAL: Counting = Counting;
 
-const CORPUS: [&str; 4] = [
+const CORPUS: [&str; 5] = [
     "testpages/dashboard.html",
     "testpages/article.html",
     "testpages/links.html",
     "testpages/bigpage.html",
+    "testpages/textpage.html",
 ];
 const BAND: u32 = 32;
 
@@ -45,6 +48,7 @@ fn main() {
         "band" => band(rest),
         "damage" => damage(),
         "png" => png(rest),
+        "heap-attr" => attr::run(rest),
         "heap-cap" => heap_cap::run(rest),
         "heap-cap-page" => heap_cap::page(rest),
         _ => {
@@ -135,7 +139,7 @@ fn heap(args: &[String]) {
             .to_string()
     };
 
-    let cats = |s: &[isize; 5]| {
+    let cats = |s: &[isize; alloc::N]| {
         CATS.iter()
             .map(|c| format!("{}={}", c.name(), s[*c as usize] - base.live[*c as usize]))
             .collect::<Vec<_>>()

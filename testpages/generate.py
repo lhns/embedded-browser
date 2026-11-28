@@ -365,7 +365,55 @@ def bigpage():
 """
 
 
-for name, fn in [("dashboard.html", dashboard), ("article.html", article), ("links.html", links), ("bigpage.html", bigpage)]:
+def textpage():
+    """Informational heap case: about 6k DOM nodes of paragraphs, lists and tables with a small stylesheet,
+    so its heap is text blocks, not CSS or images (docs/m1/heap.md). Not gated."""
+    rnd = random.Random(11)
+
+    def words(n):
+        return " ".join(rnd.choice(WORDS) for _ in range(n))
+
+    sections = []
+    for si in range(30):
+        body = [f'<h2 id="t{si}">Section {si + 1}: {words(2).title()}</h2>']
+        for _ in range(4):
+            body.append(f'<p>{para(2)} See <a href="#t{rnd.randint(0, 29)}">{words(2)}</a> for the {words(1)} records.</p>')
+        body.append("<ul>" + "".join(f'<li><a href="#">{words(2).title()}</a> {words(rnd.randint(3, 9))}</li>' for _ in range(16)) + "</ul>")
+        rows = "".join("<tr>" + "".join(f"<td>{rnd.randint(1, 99999):,}</td>" if j else f"<td>{words(2).title()}</td>" for j in range(5)) + "</tr>"
+                       for _ in range(8))
+        body.append(f'<table><tr>{"".join(f"<th>{words(1).title()}</th>" for _ in range(5))}</tr>{rows}</table>')
+        sections.append("\n".join(body))
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1024, initial-scale=1">
+<title>Text-heavy page</title>
+<!-- Synthetic heap case: generated text only. -->
+<style>
+  body {{ margin: 0; font-family: sans-serif; color: #202122; background: white; font-size: 14px; line-height: 1.6; }}
+  #content {{ margin: 0 20px; padding: 16px 24px; }}
+  h1 {{ font-family: serif; font-weight: normal; font-size: 28px; border-bottom: 1px solid #a2a9b1; margin: 0 0 4px; }}
+  h2 {{ font-family: serif; font-weight: normal; font-size: 21px; border-bottom: 1px solid #a2a9b1; margin: 18px 0 6px; }}
+  a {{ color: #0645ad; }}
+  ul {{ columns: 2; }}
+  table {{ border-collapse: collapse; margin: 8px 0; }}
+  th, td {{ border: 1px solid #a2a9b1; padding: 2px 6px; }}
+  th {{ background: #eaecf0; }}
+  td:first-child {{ font-style: italic; }}
+</style>
+</head>
+<body>
+<div id="content">
+<h1>Text-heavy page</h1>
+{"".join(sections)}
+</div>
+</body>
+</html>
+"""
+
+
+for name, fn in [("dashboard.html", dashboard), ("article.html", article), ("links.html", links), ("bigpage.html", bigpage), ("textpage.html", textpage)]:
     with open(os.path.join(OUT, name), "w", encoding="utf-8", newline="\n") as f:
         f.write(fn())
     print(name, os.path.getsize(os.path.join(OUT, name)))
