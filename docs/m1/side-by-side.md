@@ -9,7 +9,7 @@ For the owner's review (roadmap node `eng-m1-side-by-side-review`). After sign-o
 - **Servo:** `testpages/reference-servo/<page>.png` is real Servo (servoshell 0.8.0-f10f711bc, the pinned v0.8.0-rc1 Linux x86_64 release build) run headless in Docker, 1024x600, same Noto-only fontconfig and no-scripts guard (`scripts/servo-screenshots.sh`). It is a second reference: our engine (Blitz) shares only html5ever and Stylo with Servo, so this answers "renders like Servo?". Servo and Chromium disagree with each other, so neither is ground truth.
 - **Difference share:** pixels whose per-channel difference, converted to luma, is over 24 (8-bit), over the whole screen. "Within 1px" is the share left when each engine pixel may match any reference pixel up to 1px away, which separates glyph rasterization (antialiasing, hinting, gamma) from layout shifts.
 
-Differing pixels, same method for every pair (the "within 1px" figure is in brackets; recomputed with a script, so it can differ by 0.1 from the older figures):
+Differing pixels, same method for every pair (the "within 1px" figure is in brackets):
 
 | page | ours vs Chromium | ours vs Chromium, before the Blitz fork | ours vs Servo | Servo vs Chromium | verdict (proposed) |
 |---|---|---|---|---|---|
@@ -17,7 +17,7 @@ Differing pixels, same method for every pair (the "within 1px" figure is in brac
 | article | 10.3 % (4.5 %) | 13.8 % (7.9 %) | 11.8 % (5.5 %) | 10.1 % (4.5 %) | caption, placeholder and input width fixed in our Blitz fork (ADR 0009); now as close to Chromium as Servo is |
 | links | 4.0 % (2.3 %) | 4.0 % (2.3 %) | 9.2 % (3.6 %) | 9.7 % (3.4 %) | layout matches in all three; Servo's text is slightly wider |
 
-Our render is much closer to Chromium than to Servo on dashboard and links. On article it is now as close to Chromium as Servo is (10.3 % vs 10.1 %, 4.5 % within 1px for both). "Before the Blitz fork" is the render at stock Blitz 0.3.0-beta.6. The numbers are recomputed by a script implementing the method above; it reproduces the earlier table exactly.
+Our render is much closer to Chromium than to Servo on dashboard and links. On article it is now as close to Chromium as Servo is (10.3 % vs 10.1 %, 4.5 % within 1px for both). "Before the Blitz fork" is the render at stock Blitz 0.3.0-beta.6. The script that computed these numbers reproduces the earlier table exactly.
 
 ## dashboard
 
@@ -37,11 +37,11 @@ Our render is much closer to Chromium than to Servo on dashboard and links. On a
 |---|---|---|
 | ![ours](../../testpages/golden/article.png) | ![Servo](../../testpages/reference-servo/article.png) | ![Chromium](../../testpages/reference/article.png) |
 
-- **`<caption>`, fixed in our Blitz fork:** stock Blitz skipped captions, so the infobox started about 27px higher. Now "Lindmoor" is rendered above the infobox's border and background, and the table box starts at y=170 as in Chromium (caption baseline within 1px).
-- **Search box, fixed in our Blitz fork:** the `<input type="search">` now shows its grey "Search" placeholder. It is 182px wide instead of 314px; Chromium's is ~190px. The `flex: 1` input sits inside a `<form>`, so it is not a flex item, and browsers use the default 20-character width; our fork takes 0.6em per character.
-- **Still different in the infobox:** we keep the table's 4px padding under `border-collapse: collapse` (Chromium drops it), so cells start 3px further right, and our rows are slightly taller (the box ends at y=509 vs 501). The search box sits 2px higher than in Chromium.
+- **`<caption>`, fixed in our Blitz fork:** stock Blitz skipped captions, so the infobox started about 27px higher. Now "Lindmoor" is rendered above the infobox's border and background, and the table box starts at y=170 against Chromium's 169 (caption glyphs within 1px).
+- **Search box, fixed in our Blitz fork:** the `<input type="search">` now shows its grey "Search" placeholder. It is 182px wide instead of 314px; Chromium's is 191px. The `flex: 1` input sits inside a `<form>`, so it is not a flex item, and browsers use the default 20-character width; our fork takes 0.6em per character.
+- **Still different in the infobox:** we keep the table's 4px padding under `border-collapse: collapse` (Chromium drops it), so cells start 3px further right, and our rows are slightly taller (the box ends at y=509 vs 502). The search box sits 2px higher than in Chromium.
 - **Servo, caption: correct.** The "Lindmoor" caption is rendered above the infobox, at Chromium's position (both within 1px).
-- **Servo, search input: placeholder correct, width wrong.** The "Search" placeholder shows, as in Chromium. The box is about 123px wide: neither Chromium's ~190px nor our ~314px.
+- **Servo, search input: placeholder correct, width wrong.** The "Search" placeholder shows, as in Chromium. The box is about 123px wide: neither Chromium's 191px nor our 182px (314px before the fork).
 - **Servo text wraps differently from Chromium and from us.** Its glyph advances are about 1 % wider, so most paragraph lines break one word earlier (e.g. "had" moves to the next line); Chromium and our render wrap identically. That is why Servo scores no better than 10 % against either.
 - Against Chromium, our body text wraps identically, line for line. Floats, links, the colour-grid PNG and the table rows match. Most of the rest is on text edges (glyph rasterization).
 

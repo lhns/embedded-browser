@@ -19,6 +19,7 @@ Date: 2026-11-28
 - Nothing goes upstream: no issues, PRs or comments. Commit messages name upstream PRs only in plain text.
 
 ## Consequences
-- **On a Blitz bump:** rebase the branch onto the new release commit, from `.cargo_vcs_info.json`. Drop each patch that upstream now covers, check the rest against the goldens, and pin both manifests to the new head.
+- **On a Blitz bump:** start a new branch from the new release commit (from `.cargo_vcs_info.json`) and cherry-pick the patches upstream does not yet cover; check them against the goldens and pin both manifests to the new head. Old branches stay, and are never force-pushed, so pinned revisions of older commits keep building.
 - Each patch is a rebase cost. Prefer upstream PRs' code when one exists (as for placeholders), so the conflict is smaller once it lands.
+- `[patch]` does not travel with the crate: every workspace that builds the engine must repeat these entries, or it gets stock Blitz (and the engine's fork-dependent tests fail).
 - The caption patch has no real wrapper box: the table node's own layout is the table box, and the captions sit outside it (the top ones at negative `y`).
