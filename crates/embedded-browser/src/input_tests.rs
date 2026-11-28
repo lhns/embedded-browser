@@ -232,6 +232,20 @@ fn tap_highlight_damages_only_the_link() {
     assert!(share(&up) < 0.1, "release damage {:.3}: {up:?}", share(&up));
 }
 
+#[test]
+fn a_tap_on_blank_page_damages_almost_nothing() {
+    let mut b = open_file("nav.html");
+    let mut fb = vec![0u16; W * H];
+    b.render_raw(&mut fb, W);
+    // Below the links: the target is the page itself, whose box is the whole body.
+    b.touch(TouchEvent::Down(Point::new(500, 500)));
+    let down = render_matches_full(&mut b, &mut fb);
+    b.touch(TouchEvent::Up(Point::new(500, 500)));
+    let up = render_matches_full(&mut b, &mut fb);
+    assert!(share(&down) < 0.02, "press {:.3}: {down:?}", share(&down));
+    assert!(share(&up) < 0.02, "release {:.3}: {up:?}", share(&up));
+}
+
 fn input_value(b: &Browser<MockNet>, id: &str) -> String {
     b.value(b.element_by_id(id).unwrap()).unwrap()
 }

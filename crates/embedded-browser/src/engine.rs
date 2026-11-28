@@ -147,8 +147,9 @@ pub(crate) struct Engine {
     history: Vec<String>,
     nav: Arc<Mutex<Vec<NavigationOptions>>>,
     touch: Option<Touch>,
-    /// Targets of events since the last resolve. Their boxes are damaged because input
-    /// can repaint a box (caret, checkmark) without restyling or resizing it.
+    /// Targets of events since the last resolve. Those that are form controls are damaged
+    /// because input can repaint a control (caret, checkmark) without restyling or
+    /// resizing it.
     touched: Vec<NodeId>,
     queue: Queue,
     pending: HashMap<ReqId, Pending>,
@@ -481,7 +482,14 @@ impl Engine {
                     restyled.push(box_owner(doc, id));
                 }
             }
-            restyled.extend(touched.iter().map(|&id| box_owner(doc, id)));
+            // Only controls repaint without a restyle or resize (caret, checkmark); a tap
+            // on the page itself must not damage the whole body.
+            restyled.extend(
+                touched
+                    .iter()
+                    .map(|&id| box_owner(doc, id))
+                    .filter(|&id| is_control(doc, id)),
+            );
             self.damage
                 .extend(restyled.iter().filter_map(|id| self.bounds.get(*id)));
         }
@@ -996,6 +1004,22 @@ fn pointer(p: Point, scroll: blitz_dom::Point<f64>, down: bool) -> BlitzPointerE
         element: Default::default(),
         active_pointers: Default::default(),
     }
+}
+
+/// Form controls, whose state is painted by the engine rather than by styles.
+fn is_control(doc: &BaseDocument, id: NodeId) -> bool {
+    use blitz_dom::local_name;
+    doc.get_node(id)
+        .and_then(Node::element_data)
+        .is_some_and(|el| {
+            [
+                local_name!("input"),
+                local_name!("textarea"),
+                local_name!("select"),
+                local_name!("button"),
+            ]
+            .contains(&el.name.local)
+        })
 }
 
 /// The other radio buttons of `id`'s group when `id` is a named radio button: toggling one
