@@ -158,6 +158,8 @@ flowchart TB
 | Shadow DOM in Blitz | ⏸ parked | Contribute shadow DOM support to Blitz, the path to running Home Assistant on the device. Tracked, not planned. |
 | Fork fix for 64-bit atomics | ⏸ parked | blitz-dom and anyrender use 64-bit atomics everywhere; patching our own fork of them would let us drop the custom target specs. |
 | Fork fix for font file mapping | ⏸ parked | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. |
+| Fork: cut text layout heap | ○ next | Change our Blitz (and if needed Parley) fork so text takes about half the memory, which lets medium-size articles fit on the P4. |
+| Node limit checked after parse | ⚠ open | A large page that will be refused for having too many elements first uses more memory than the P4 has while it is being read. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | H1 ESP32-P4 hardware gate | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | H2 ESP32-S3 hardware gate | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -174,7 +176,10 @@ flowchart TB
 ## Ready now
 
 <!-- BEGIN GENERATED: ready-now -->
-_None._
+**host**
+
+- `eng-fork-text-heap`: Fork: cut text layout heap
+- `eng-defect-parse-before-node-limit`: Node limit checked after parse
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -206,7 +211,7 @@ Generated on 2026-11-28.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Nov 2026</b>: 18 done, 1 abandoned</summary>
+<details><summary><b>Nov 2026</b>: 19 done, 1 abandoned</summary>
 
 - `ci-emulation-check`: Check ESP32 emulation options (✔ done · mixed). See whether the P4 boots in QEMU or Wokwi; otherwise emulate only the S3.
 - `ci-workspace-skeleton`: Workspace skeleton (✔ done · unrated). Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow.
@@ -225,6 +230,7 @@ Generated on 2026-11-28.
 - `plat-boards-p4-first`: ESP32-P4 first, then S3 (✔ done · n/a). The ESP32-P4 boards come first, then the two ESP32-S3 boards.
 - `ci-licence-check`: Licence check in CI (✔ done · unrated). cargo-deny checks every dependency's licence, source and advisories on each push; one data licence for the simulator's certificate list is allowed by name.
   - Wikipedia-scale heap test page (2026-11-28)
+- `eng-m1-heap-text-pages`: Heap on text-heavy pages (✔ done · unrated). Found where the memory goes on pages with a lot of text, cut some of it in our own code, and worked out which real pages fit on each board.
 - `eng-m1-scroll-strip-cache`: M1 scroll strip cache (✔ done · unrated). Dragging scrolls the page smoothly by copying from pre-drawn strips, drawing new strips a little at a time.
 - `eng-m1-touch-events-forms`: M1 touch, events and forms (✔ done · unrated). Tapping the screen follows links, presses buttons and focuses form fields; the simulator turns mouse clicks into taps.
 - `plat-defect-s3-paint-crash`: S3 crash in first paint (✔ fixed). The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum.
@@ -237,7 +243,7 @@ Generated on 2026-11-28.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 14 nodes (8 done, 1 next, 1 blocked, 3 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 17 nodes (9 done, 3 next, 1 blocked, 3 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 6 nodes (2 done, 4 blocked)
 - [js - JavaScript](roadmap/tracks/js.md): 6 nodes (2 done, 4 parked)
 - [ci - build and test](roadmap/tracks/ci.md): 3 nodes (3 done)

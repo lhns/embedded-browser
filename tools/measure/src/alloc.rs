@@ -23,10 +23,22 @@ pub enum Cat {
     Images = 3,
     /// Paint: scene building, rasterizer state, glyph outlines and the pixel buffer.
     Raster = 4,
+    /// `heap-attr` only: the Stylo style traversal (`resolve_stylist`). Elsewhere it is `Dom`.
+    Style = 5,
+    /// `heap-attr` only: box construction, Parley text layout and Taffy (`resolve`).
+    Layout = 6,
 }
 
-pub const CATS: [Cat; 5] = [Cat::Other, Cat::Dom, Cat::Text, Cat::Images, Cat::Raster];
-const N: usize = CATS.len();
+pub const CATS: [Cat; 7] = [
+    Cat::Other,
+    Cat::Dom,
+    Cat::Text,
+    Cat::Images,
+    Cat::Raster,
+    Cat::Style,
+    Cat::Layout,
+];
+pub const N: usize = CATS.len();
 
 impl Cat {
     pub fn name(self) -> &'static str {
@@ -36,6 +48,8 @@ impl Cat {
             Cat::Text => "text/fonts",
             Cat::Images => "images",
             Cat::Raster => "raster",
+            Cat::Style => "style",
+            Cat::Layout => "layout",
         }
     }
 }

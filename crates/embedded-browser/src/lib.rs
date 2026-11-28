@@ -55,6 +55,11 @@ pub struct Config {
     /// Height of a raster band. Each band is painted separately, so the raster buffer is
     /// `width * band_height` pixels instead of a full frame (ADR 0002).
     pub band_height: u16,
+    /// Rows of page kept in the strip cache above and below the screen. This is
+    /// framebuffer-class memory (PSRAM on the device), counted apart from the engine's
+    /// heap (docs/m1/heap.md); 0 caches only the screen, which still scrolls but fills
+    /// strips as it goes.
+    pub strip_margin: u16,
     /// How far a finger may move, in pixels, and still be a tap.
     pub tap_slop: u16,
     /// Resource caps; content over a cap becomes a placeholder.
@@ -62,10 +67,11 @@ pub struct Config {
 }
 
 impl Config {
-    /// The most heap the strip cache can hold: the screen plus one screen above and below,
-    /// in whole bands, as RGB565. 3.7 MB at 1024x600 with 32-pixel bands.
+    /// The most memory the strip cache can hold: the screen plus `strip_margin` rows above
+    /// and below, in whole bands, as RGB565. 3.8 MB at 1024x600 with 32-pixel bands and
+    /// the default margin.
     pub fn strip_cache_bytes(&self) -> usize {
-        let rows = 3 * usize::from(self.height);
+        let rows = usize::from(self.height) + 2 * usize::from(self.strip_margin);
         let band = usize::from(self.band_height.max(1));
         (rows.div_ceil(band) + 1) * band * usize::from(self.width) * 2
     }
@@ -77,6 +83,7 @@ impl Default for Config {
             width: 1024,
             height: 600,
             band_height: 32,
+            strip_margin: 600,
             tap_slop: 10,
             limits: Limits::default(),
         }

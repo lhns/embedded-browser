@@ -570,6 +570,8 @@ impl Engine {
                 .extend(restyled.iter().filter_map(|id| self.bounds.get(*id)));
         }
         doc.resolve(now);
+        // Before `collect_bounds`, so the slack is gone before the new bounds are built.
+        compact_text(doc);
         let bounds = collect_bounds(doc);
         if track {
             self.damage
@@ -1172,8 +1174,9 @@ fn window(config: &Config, scroll: i64) -> (u32, u32) {
         i64::from(config.height),
         i64::from(config.band_height.max(1)),
     );
-    let lo = (scroll - h).max(0) / bh;
-    let hi = (scroll + 2 * h + bh - 1) / bh;
+    let m = i64::from(config.strip_margin);
+    let lo = (scroll - m).max(0) / bh;
+    let hi = (scroll + h + m + bh - 1) / bh;
     (lo as u32, hi as u32)
 }
 
@@ -1292,11 +1295,7 @@ fn raster_at(
     doc.set_viewport_scroll(scroll);
     let renderer = match renderer {
         Some((rw, rh, rend)) if *rw == w && *rh == h => rend,
-        slot => {
-            &mut slot
-                .insert((w, h, VelloCpuImageRenderer::new(w.into(), h.into())))
-                .2
-        }
+        slot => &mut slot.insert((w, h, new_renderer(w, h))).2,
     };
     ImageRenderer::reset(renderer);
     let n = usize::from(w) * usize::from(h);
@@ -1408,6 +1407,17 @@ fn fixed_rects(doc: &BaseDocument, fixed: &[NodeId], width: u16, height: u16) ->
         .collect()
 }
 
+/// vello_cpu keeps a premultiplied copy of every image it draws, by default up to 64 MB
+/// for 64 frames (each band is a frame). With no byte budget it keeps only the images the
+/// last band used; others are converted again when next drawn (docs/m1/heap.md).
+fn new_renderer(w: u16, h: u16) -> VelloCpuImageRenderer {
+    let cache = anyrender_vello_cpu::ImageCacheConfig {
+        max_bytes: 0,
+        ..Default::default()
+    };
+    VelloCpuImageRenderer::with_image_cache_config(w.into(), h.into(), cache)
+}
+
 fn to_rgb565(r: u32, g: u32, b: u32) -> u16 {
     let q = |c: u32, max: u32| (c.min(255) * max + 127) / 255;
     ((q(r, 31) << 11) | (q(g, 63) << 5) | q(b, 31)) as u16
@@ -1426,6 +1436,43 @@ fn box_owner(doc: &BaseDocument, mut id: NodeId) -> NodeId {
         }
     }
     id
+}
+
+/// Return the spare capacity of text layouts built by the last resolve.
+///
+/// Parley grows a layout's buffers by doubling and reserves one glyph slot per character
+/// that simple text never fills, so about half of each layout is slack (docs/m1/heap.md).
+/// A clone has exact-size buffers. `TextLayout::text` is rebuilt with every layout and
+/// shrunk here, so a text whose capacity exceeds its length marks a layout not yet
+/// compacted; a fresh text that happens to fill its capacity is skipped, which only
+/// leaves that layout's slack. A list item's marker is rebuilt with its box and
+/// compacted alongside.
+fn compact_text(doc: &mut BaseDocument) {
+    use blitz_dom::node::ListItemLayoutPosition;
+    let fresh: Vec<NodeId> = doc
+        .tree()
+        .iter()
+        .filter(|(_, n)| {
+            n.element_data()
+                .and_then(|e| e.inline_layout_data.as_ref())
+                .is_some_and(|t| t.text.capacity() != t.text.len())
+        })
+        .map(|(id, _)| id)
+        .collect();
+    for id in fresh {
+        let Some(e) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()) else {
+            continue;
+        };
+        if let Some(t) = e.inline_layout_data.as_mut() {
+            t.layout = t.layout.clone();
+            t.text.shrink_to_fit();
+        }
+        if let Some(ListItemLayoutPosition::Outside(marker)) =
+            e.list_item_data.as_mut().map(|l| &mut l.position)
+        {
+            **marker = (**marker).clone();
+        }
+    }
 }
 
 fn has_box(node: &Node) -> bool {
