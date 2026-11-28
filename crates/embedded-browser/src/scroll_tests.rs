@@ -342,3 +342,72 @@ fn a_tap_on_a_fixed_box_hits_it_while_scrolled() {
         "the click went to {hit:?}, not through the header"
     );
 }
+
+fn qual(name: &str) -> blitz_dom::QualName {
+    blitz_dom::QualName::new(
+        None,
+        blitz_dom::Namespace::from(""),
+        blitz_dom::LocalName::from(name),
+    )
+}
+
+fn set_style(b: &mut Browser<FileNet>, id: &str, style: &str) {
+    let doc = b.engine.doc_mut();
+    let node = doc.get_element_by_id(id).expect(id);
+    doc.mutate().set_attribute(node, qual("style"), style);
+}
+
+/// Incremental render after a mutation equals a full render, and returns the damage.
+fn incremental_equals_reference(b: &mut Browser<FileNet>, fb: &mut [u16]) -> DamageRects {
+    settle(b);
+    let damage = b.render_raw(fb, W);
+    let expected = reference(b);
+    assert_same(fb, &expected, &format!("damage {damage:?}"));
+    damage
+}
+
+#[test]
+fn damage_while_scrolled_is_clipped_to_the_screen_rows() {
+    let (mut b, mut fb) = open("scroll.html");
+    b.scroll_by(1001);
+    settle(&mut b);
+    b.render_raw(&mut fb, W);
+    // Row r20 spans page rows 969..1020: cut by the top edge. Row r21 starts under the
+    // fixed header.
+    set_style(&mut b, "r20", "background:#f00");
+    set_style(&mut b, "r21", "background:#0f0");
+    let damage = incremental_equals_reference(&mut b, &mut fb);
+    assert!(!damage.is_empty());
+    // Rows far off screen change nothing on it, and cost no screen writes.
+    set_style(&mut b, "r120", "background:#00f");
+    let damage = incremental_equals_reference(&mut b, &mut fb);
+    assert!(damage.is_empty(), "{damage:?}");
+    // A row in the prefetched window above the screen is dropped from the cache and
+    // comes back correct when scrolled to.
+    for _ in 0..60 {
+        b.tick();
+    }
+    set_style(&mut b, "r5", "background:#00f");
+    settle(&mut b);
+    b.render_raw(&mut fb, W);
+    b.scroll_by(-900);
+    settle(&mut b);
+    b.render_raw(&mut fb, W);
+    let expected = reference(&mut b);
+    assert_same(&fb, &expected, "after scrolling back to the edited row");
+}
+
+#[test]
+fn a_fixed_box_that_shrinks_or_disappears_gives_back_the_page() {
+    let (mut b, mut fb) = open("scroll.html");
+    b.scroll_by(700);
+    settle(&mut b);
+    b.render_raw(&mut fb, W);
+    set_style(&mut b, "hdr", "height:10px;overflow:hidden");
+    incremental_equals_reference(&mut b, &mut fb);
+    let doc = b.engine.doc_mut();
+    let footer = doc.query_selector("footer").unwrap().unwrap();
+    doc.mutate()
+        .set_attribute(footer, qual("style"), "display:none");
+    incremental_equals_reference(&mut b, &mut fb);
+}

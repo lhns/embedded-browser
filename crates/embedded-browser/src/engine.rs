@@ -181,6 +181,8 @@ pub(crate) struct Engine {
     ready: Vec<u32>,
     /// A fixed box changed: redraw the fixed overlay.
     fixed_dirty: bool,
+    /// Where the fixed boxes were painted by the last render.
+    fixed_prev: Vec<Rect>,
     /// Direction of the last scroll, for choosing what to prefetch.
     scroll_dir: f64,
     #[cfg(test)]
@@ -224,6 +226,7 @@ impl Engine {
             shown_scroll: 0,
             ready: Vec::new(),
             fixed_dirty: false,
+            fixed_prev: Vec::new(),
             scroll_dir: 1.0,
             #[cfg(test)]
             clock: None,
@@ -515,6 +518,7 @@ impl Engine {
         self.shown_scroll = 0;
         self.ready.clear();
         self.fixed_dirty = false;
+        self.fixed_prev.clear();
         lock(&self.nav).clear();
         self.subresources = 0;
         self.dirty = true;
@@ -1067,9 +1071,19 @@ impl Engine {
                     out.push(rect);
                 }
             }
-            // 5. Fixed boxes, painted in screen space over the strips.
-            if !fixed.is_empty() && (full_out || fixed_dirty || !out.is_empty()) {
-                for rect in fixed_rects(doc, &fixed, self.config.width, self.config.height) {
+            // 5. Fixed boxes, painted in screen space over the strips. When they changed
+            //    (shrunk, moved, removed), what they covered comes back from the strips.
+            let rects = fixed_rects(doc, &fixed, self.config.width, self.config.height);
+            let changed = rects != self.fixed_prev;
+            if full_out || fixed_dirty || changed || (!rects.is_empty() && !out.is_empty()) {
+                if !full_out {
+                    for old in std::mem::take(&mut self.fixed_prev) {
+                        gather(&self.strips, scroll, old, (w, bh), &mut self.px);
+                        sink(old, &self.px)?;
+                        out.push(old);
+                    }
+                }
+                for &rect in &rects {
                     let (x, y) = (f64::from(rect.x), f64::from(rect.y));
                     let at = blitz_dom::Point {
                         x,
@@ -1089,6 +1103,7 @@ impl Engine {
                     out.push(rect);
                 }
             }
+            self.fixed_prev = rects;
             Ok(())
         })();
         match result {
@@ -1350,6 +1365,25 @@ fn in_fixed(doc: &BaseDocument, fixed: &[NodeId], mut id: NodeId) -> bool {
         match doc.get_node(id).and_then(|n| n.parent) {
             Some(p) => id = p,
             None => return false,
+        }
+    }
+}
+
+/// Copy screen `rect` from the strips into `px` (background where a strip is missing).
+fn gather(strips: &Strips, scroll: i64, rect: Rect, (w, bh): (usize, usize), px: &mut Vec<u16>) {
+    let (rw, rh, rx) = (
+        usize::from(rect.width),
+        usize::from(rect.height),
+        usize::from(rect.x),
+    );
+    px.clear();
+    px.resize(rw * rh, BACKGROUND);
+    for row in 0..rh {
+        let page = scroll + i64::from(rect.y) + row as i64;
+        let (band, in_band) = ((page / bh as i64) as u32, (page % bh as i64) as usize);
+        if let Some(strip) = strips.get(band) {
+            let at = in_band * w + rx;
+            px[row * rw..(row + 1) * rw].copy_from_slice(&strip[at..at + rw]);
         }
     }
 }
