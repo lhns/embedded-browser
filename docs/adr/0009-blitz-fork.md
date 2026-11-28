@@ -10,11 +10,12 @@ Date: 2026-11-28
 
 ## Decision
 - **Fork:** `lhns/blitz`, branch `embedded-browser-patches`, based on `1c447cb07a60249eeed942f080e6985224ed61ac`. That is the 0.3.0-beta.6 release commit, from the crates' `.cargo_vcs_info.json`; the fork's package sources are identical to the published crates.
-- **Patches:** one commit per fix, pinned at `48a3673ee8b482d9da6a0454c38f49926c14333d`.
+- **Patches:** one commit per fix, pinned at `0abb9289e01712e6044dec49a952f340e6a764ab`.
   - `f83a14a1`: text input placeholders, styled by `::placeholder`, with Chromium's `#757575` as the UA colour. The code is upstream Blitz PR 1815 (open), unchanged.
   - `c45549ea`: table captions. The table's node lays out the wrapper box (captions plus grid), then insets its own box to the grid. Self-contained in blitz-dom; no Taffy fork, since the Taffy PR said to be needed is about scroll overflow.
   - `560997bf`: text inputs are `size` characters wide (default 20, 0.6em each) instead of 300px.
   - `48a3673e`: the placeholder UA colour applies to inputs and textareas only, as the placeholder commit's own test expects.
+  - `0abb9289`: forms with a `file:` action submit (GET adds the query, POST navigates without a body), for the simulator's `file:` pages.
 - **Wiring:** `[patch.crates-io]` at that revision for every crate we use from the Blitz repo (blitz-dom, blitz-html, blitz-paint, blitz-traits, stylo_taffy, debug_timer). The same entries go in the root `Cargo.toml` and in `boards/p4-function-ev/Cargo.toml`, so host goldens and firmware render the same.
 - Nothing goes upstream: no issues, PRs or comments. Commit messages name upstream PRs only in plain text.
 

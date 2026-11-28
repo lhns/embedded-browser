@@ -60,7 +60,7 @@ const FORMS: &str = r#"<!doctype html><body style="margin:0;font:20px sans-serif
 impl Net for MockNet {
     fn fetch(&mut self, request: Request) -> ReqId {
         let id = ReqId(self.log.len() as u64 + 1);
-        let body = if request.url == "http://t/form.html" {
+        let body = if request.url == "http://t/form.html" || request.url == "file:///t/form.html" {
             FORMS
         } else {
             "<p>ok</p>"
@@ -363,4 +363,14 @@ fn a_stale_handle_does_not_resolve() {
     b.load("data:text/html,<p>x</p>");
     settle(&mut b);
     assert_eq!(b.tag(q), None);
+}
+
+#[test]
+fn form_get_on_a_file_page_navigates() {
+    // Our Blitz fork submits forms with file: actions (stock Blitz drops them).
+    let mut b = Browser::new(Config::default(), MockNet::default());
+    b.load("file:///t/form.html");
+    settle(&mut b);
+    tap(&mut b, "b");
+    assert_eq!(b.url(), Some("file:///search?q=a&r=x"));
 }

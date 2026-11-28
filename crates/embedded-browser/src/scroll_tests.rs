@@ -60,6 +60,24 @@ fn assert_same(fb: &[u16], expected: &[u16], what: &str) {
     );
 }
 
+/// Like [`assert_same`], but a few pixels may differ by one RGB565 step per channel: vello_cpu
+/// rasterizes in 4-row tiles, so the same scene shifted by a row count that is not a multiple
+/// of 4 can round a glyph edge differently (seen on one pixel of article.html's caption).
+fn assert_close(fb: &[u16], expected: &[u16], what: &str) {
+    let step = |a: u16, b: u16| {
+        let d = |shift: u16, mask: u16| ((a >> shift) & mask).abs_diff((b >> shift) & mask);
+        d(11, 0x1f).max(d(5, 0x3f)).max(d(0, 0x1f))
+    };
+    let bad: Vec<_> = (0..W * H).filter(|&i| fb[i] != expected[i]).collect();
+    let far = bad.iter().find(|&&i| step(fb[i], expected[i]) > 1);
+    assert!(
+        bad.len() <= 16 && far.is_none(),
+        "{what}: {} pixels differ, first beyond one step at {:?}",
+        bad.len(),
+        far.map(|&i| (i % W, i / W))
+    );
+}
+
 fn at(ms: f64, b: &mut Browser<FileNet>) {
     b.engine.set_clock(ms);
 }
@@ -77,7 +95,7 @@ fn scrolled_frame_equals_a_full_render_at_that_offset() {
             let damage = b.render_raw(&mut fb, W);
             assert!(!damage.is_empty(), "{page}: scrolled without damage");
             let expected = reference(&mut b);
-            assert_same(&fb, &expected, &format!("{page} at {}", b.scroll_y()));
+            assert_close(&fb, &expected, &format!("{page} at {}", b.scroll_y()));
             checked += 1;
         }
         assert!(checked >= 3, "{page} is too short to scroll");

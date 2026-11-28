@@ -66,9 +66,9 @@ fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee8
 
 # Our Blitz fork (ADR 0009): table captions, input placeholders, input size. Every crate we
 # use from the Blitz repo is patched, so none is built twice (e.g. two blitz-traits).
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "48a3673ee8b482d9da6a0454c38f49926c14333d" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "0abb9289e01712e6044dec49a952f340e6a764ab" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "0abb9289e01712e6044dec49a952f340e6a764ab" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "0abb9289e01712e6044dec49a952f340e6a764ab" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "0abb9289e01712e6044dec49a952f340e6a764ab" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "0abb9289e01712e6044dec49a952f340e6a764ab" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "0abb9289e01712e6044dec49a952f340e6a764ab" }

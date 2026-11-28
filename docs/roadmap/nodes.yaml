@@ -369,7 +369,7 @@
   folded: []
   overview: false
   plain: "The table caption, the search box's grey placeholder and the search box's width now render like Chromium, through our own copy of Blitz. The gradient difference turned out to be the screen's 16-bit colour, not a Blitz bug."
-  notes: "Done 2026-11-28. Fork lhns/blitz, branch embedded-browser-patches on the 0.3.0-beta.6 release commit 1c447cb, pinned at 48a3673 in the root and board manifests (ADR 0009); nothing upstream. Captions: the table node lays out the wrapper box and insets its own box (self-contained in blitz-dom, no Taffy fork). Placeholders: upstream Blitz PR 1815's code plus a #757575 UA colour. Inputs: size characters at 0.6em (182px vs Chromium's 191px). linear-gradient(160deg): matches the spec within 4 levels everywhere; the visible difference is RGB565 banding, so dithering in the RGB565 conversion is the remedy if wanted. Article vs Chromium: see docs/m1/side-by-side.md."
+  notes: "Done 2026-11-28. Fork lhns/blitz, branch embedded-browser-patches on the 0.3.0-beta.6 release commit 1c447cb, pinned at 0abb928 in the root and board manifests (ADR 0009); nothing upstream. Captions: the table node lays out the wrapper box and insets its own box (self-contained in blitz-dom, no Taffy fork). Placeholders: upstream Blitz PR 1815's code plus a #757575 UA colour. Inputs: size characters at 0.6em (182px vs Chromium's 191px). Also forms on file: pages submit. linear-gradient(160deg): matches the spec within 4 levels everywhere; the visible difference is RGB565 banding, so dithering in the RGB565 conversion is the remedy if wanted. Article vs Chromium: see docs/m1/side-by-side.md."
 
 - id: plat-h1-p4-gate
   title: "H1 ESP32-P4 hardware gate"
