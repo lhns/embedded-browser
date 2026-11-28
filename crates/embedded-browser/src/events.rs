@@ -1,0 +1,98 @@
+//! Input and DOM event types (ADR 0003): touch in, DOM events out through an [`EventSink`].
+
+use embedded_graphics_core::prelude::Point;
+
+/// A touch on the screen, in screen pixels. One finger at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchEvent {
+    Down(Point),
+    Move(Point),
+    Up(Point),
+}
+
+/// An editing or navigation key for the focused text input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Key {
+    /// Inserts a newline in a `<textarea>`; in a single-line input it submits the form.
+    Enter,
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    Tab,
+}
+
+/// A reference to a DOM node that stays safe after the node is removed: a handle to a
+/// removed node no longer resolves, even when its slot is reused (hence the generation).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct NodeHandle {
+    pub idx: u32,
+    pub generation: u32,
+}
+
+impl NodeHandle {
+    pub(crate) fn from_raw(raw: u64) -> Self {
+        Self {
+            idx: raw as u32,
+            generation: (raw >> 32) as u32,
+        }
+    }
+
+    pub(crate) fn raw(self) -> u64 {
+        u64::from(self.idx) | (u64::from(self.generation) << 32)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EventKind {
+    PointerDown,
+    PointerUp,
+    PointerCancel,
+    Click,
+    KeyDown,
+    /// A form control's value changed.
+    Input,
+    Focus,
+    Blur,
+}
+
+/// A DOM event offered to the [`EventSink`] before its default action runs.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct DomEvent {
+    pub kind: EventKind,
+    pub target: NodeHandle,
+    /// Pointer position in page coordinates, for pointer and click events.
+    pub point: Option<Point>,
+    /// Whether [`Outcome::default_prevented`] has an effect.
+    pub cancelable: bool,
+}
+
+/// What the sink decided.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Outcome {
+    /// Cancel the event's default action: following a link, submitting a form, toggling a
+    /// checkbox. A prevented `PointerDown` or `PointerUp` also suppresses the click.
+    pub default_prevented: bool,
+}
+
+/// Receives every DOM event before the core runs its default action (ADR 0003).
+///
+/// `path` is the propagation path built by the core: the root element first, the target
+/// last. The sink does its own capture (forwards) and bubble (backwards) walk over it.
+pub trait EventSink {
+    fn dispatch(&mut self, event: &DomEvent, path: &[NodeHandle]) -> Outcome;
+}
+
+/// Rust closures are the default sink: see [`Browser::on_event`](crate::Browser::on_event).
+impl<F: FnMut(&DomEvent, &[NodeHandle]) -> Outcome> EventSink for F {
+    fn dispatch(&mut self, event: &DomEvent, path: &[NodeHandle]) -> Outcome {
+        self(event, path)
+    }
+}

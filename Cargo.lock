@@ -524,6 +524,7 @@ dependencies = [
  "embedded-browser-assets",
  "embedded-graphics-core",
  "image",
+ "keyboard-types",
  "parley",
  "url",
 ]

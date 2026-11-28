@@ -22,12 +22,16 @@
 //! ```
 
 mod engine;
+mod events;
 mod net;
 
+#[cfg(test)]
+mod input_tests;
 #[cfg(test)]
 mod tests;
 
 pub use embedded_graphics_core;
+pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
 pub use net::{FileNet, Method, Net, NetError, ReqId, Request, Response};
 
 use embedded_graphics_core::draw_target::DrawTarget;
@@ -46,6 +50,8 @@ pub struct Config {
     /// Height of a raster band. Each band is painted separately, so the raster buffer is
     /// `width * band_height` pixels instead of a full frame (ADR 0002).
     pub band_height: u16,
+    /// How far a finger may move, in pixels, and still be a tap.
+    pub tap_slop: u16,
     /// Resource caps; content over a cap becomes a placeholder.
     pub limits: Limits,
 }
@@ -56,6 +62,7 @@ impl Default for Config {
             width: 1024,
             height: 600,
             band_height: 32,
+            tap_slop: 10,
             limits: Limits::default(),
         }
     }
@@ -155,6 +162,7 @@ impl DamageRects {
 pub struct Browser<N: Net> {
     engine: engine::Engine,
     net: N,
+    sink: Option<Box<dyn EventSink>>,
 }
 
 impl<N: Net> Browser<N> {
@@ -162,6 +170,7 @@ impl<N: Net> Browser<N> {
         Self {
             engine: engine::Engine::new(config),
             net,
+            sink: None,
         }
     }
 
@@ -180,6 +189,68 @@ impl<N: Net> Browser<N> {
     /// No requests in flight and nothing left to restyle or lay out.
     pub fn is_idle(&self) -> bool {
         self.engine.is_idle()
+    }
+
+    /// Feed a touch event. A press and release within [`Config::tap_slop`] is a tap: it
+    /// hit-tests, applies `:active`/`:hover` while down, and on release clicks (following a
+    /// link, submitting a form, toggling a checkbox, focusing a text input). A touch that
+    /// moves further is a drag and never clicks. Navigation goes through the [`Net`].
+    pub fn touch(&mut self, event: TouchEvent) {
+        let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
+        self.engine.touch(&mut self.net, sink, event);
+    }
+
+    /// Insert text at the caret of the focused text input.
+    pub fn text_input(&mut self, text: &str) {
+        let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
+        self.engine.text_input(&mut self.net, sink, text);
+    }
+
+    /// Press an editing key in the focused text input.
+    pub fn key(&mut self, key: Key) {
+        let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
+        self.engine.key(&mut self.net, sink, key);
+    }
+
+    /// Receive every DOM event before its default action; see [`EventSink`].
+    pub fn set_sink(&mut self, sink: impl EventSink + 'static) {
+        self.sink = Some(Box::new(sink));
+    }
+
+    /// Shorthand for [`set_sink`](Self::set_sink) with a closure.
+    pub fn on_event(&mut self, f: impl FnMut(&DomEvent, &[NodeHandle]) -> Outcome + 'static) {
+        self.set_sink(f);
+    }
+
+    /// Go back to the previous page. Returns false at the start of the history.
+    pub fn back(&mut self) -> bool {
+        self.engine.back(&mut self.net)
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        self.engine.can_go_back()
+    }
+
+    pub fn element_by_id(&self, id: &str) -> Option<NodeHandle> {
+        self.engine.element_by_id(id)
+    }
+
+    pub fn tag(&self, node: NodeHandle) -> Option<String> {
+        self.engine.tag(node)
+    }
+
+    pub fn attr(&self, node: NodeHandle, name: &str) -> Option<String> {
+        self.engine.attr(node, name)
+    }
+
+    /// A text input's text, else the `value` attribute.
+    pub fn value(&self, node: NodeHandle) -> Option<String> {
+        self.engine.value(node)
+    }
+
+    /// Whether a checkbox or radio button is checked.
+    pub fn checked(&self, node: NodeHandle) -> Option<bool> {
+        self.engine.checked(node)
     }
 
     /// The URL of the current document, after redirects.
