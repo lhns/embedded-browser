@@ -5,6 +5,8 @@
 //! One [`Browser`] runs on one thread (ADR 0003): [`Browser::load`] starts a navigation,
 //! [`Browser::tick`] drains network completions and restyles/relayouts, and
 //! [`Browser::render`] re-rasterizes only what changed, in horizontal bands, as RGB565.
+//! Touch input ([`Browser::touch`]) taps, drags and flings; scrolling copies rows from a
+//! cache of rasterized strips that [`Browser::tick`] keeps filled.
 //!
 //! ```no_run
 //! use embedded_browser::{Browser, Config, FileNet};
@@ -22,12 +24,19 @@
 //! ```
 
 mod engine;
+mod events;
 mod net;
+mod strips;
 
+#[cfg(test)]
+mod input_tests;
+#[cfg(test)]
+mod scroll_tests;
 #[cfg(test)]
 mod tests;
 
 pub use embedded_graphics_core;
+pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
 pub use net::{FileNet, Method, Net, NetError, ReqId, Request, Response};
 
 use embedded_graphics_core::draw_target::DrawTarget;
@@ -46,8 +55,26 @@ pub struct Config {
     /// Height of a raster band. Each band is painted separately, so the raster buffer is
     /// `width * band_height` pixels instead of a full frame (ADR 0002).
     pub band_height: u16,
+    /// Rows of page kept in the strip cache above and below the screen. This is
+    /// framebuffer-class memory (PSRAM on the device), counted apart from the engine's
+    /// heap (docs/m1/heap.md); 0 caches only the screen, which still scrolls but fills
+    /// strips as it goes.
+    pub strip_margin: u16,
+    /// How far a finger may move, in pixels, and still be a tap.
+    pub tap_slop: u16,
     /// Resource caps; content over a cap becomes a placeholder.
     pub limits: Limits,
+}
+
+impl Config {
+    /// The most memory the strip cache can hold: the screen plus `strip_margin` rows above
+    /// and below, in whole bands, as RGB565. 3.8 MB at 1024x600 with 32-pixel bands and
+    /// the default margin.
+    pub fn strip_cache_bytes(&self) -> usize {
+        let rows = usize::from(self.height) + 2 * usize::from(self.strip_margin);
+        let band = usize::from(self.band_height.max(1));
+        (rows.div_ceil(band) + 1) * band * usize::from(self.width) * 2
+    }
 }
 
 impl Default for Config {
@@ -56,6 +83,8 @@ impl Default for Config {
             width: 1024,
             height: 600,
             band_height: 32,
+            strip_margin: 600,
+            tap_slop: 10,
             limits: Limits::default(),
         }
     }
@@ -113,8 +142,9 @@ impl Rect {
     }
 }
 
-/// The screen rectangles a [`Browser::render`] call wrote, in top-to-bottom order and
-/// non-overlapping. Only these need to go to the panel.
+/// The screen rectangles a [`Browser::render`] call wrote, in the order they were written.
+/// Only these need to go to the panel. Rects do not overlap, except that the rects of
+/// `position: fixed` boxes come last and cover what was written before.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DamageRects(Vec<Rect>);
 
@@ -155,6 +185,7 @@ impl DamageRects {
 pub struct Browser<N: Net> {
     engine: engine::Engine,
     net: N,
+    sink: Option<Box<dyn EventSink>>,
 }
 
 impl<N: Net> Browser<N> {
@@ -162,6 +193,7 @@ impl<N: Net> Browser<N> {
         Self {
             engine: engine::Engine::new(config),
             net,
+            sink: None,
         }
     }
 
@@ -171,7 +203,8 @@ impl<N: Net> Browser<N> {
         self.engine.load(&mut self.net, url);
     }
 
-    /// Drain network completions, then restyle and relayout if anything changed.
+    /// Drain network completions, restyle and relayout if anything changed, advance a
+    /// fling, and rasterize one band of the strip cache if one is missing.
     /// Returns whether [`render`](Self::render) has something to draw.
     pub fn tick(&mut self) -> bool {
         self.engine.tick(&mut self.net)
@@ -182,9 +215,88 @@ impl<N: Net> Browser<N> {
         self.engine.is_idle()
     }
 
+    /// Feed a touch event. A press and release within [`Config::tap_slop`] is a tap: it
+    /// hit-tests, applies `:active`/`:hover` while down, and on release clicks (following a
+    /// link, submitting a form, toggling a checkbox, focusing a text input). A touch that
+    /// moves further is a drag and never clicks. Navigation goes through the [`Net`].
+    pub fn touch(&mut self, event: TouchEvent) {
+        let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
+        self.engine.touch(&mut self.net, sink, event);
+    }
+
+    /// Insert text at the caret of the focused text input.
+    pub fn text_input(&mut self, text: &str) {
+        let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
+        self.engine.text_input(&mut self.net, sink, text);
+    }
+
+    /// Press an editing key in the focused text input.
+    pub fn key(&mut self, key: Key) {
+        let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
+        self.engine.key(&mut self.net, sink, key);
+    }
+
+    /// Receive every DOM event before its default action; see [`EventSink`].
+    pub fn set_sink(&mut self, sink: impl EventSink + 'static) {
+        self.sink = Some(Box::new(sink));
+    }
+
+    /// Shorthand for [`set_sink`](Self::set_sink) with a closure.
+    pub fn on_event(&mut self, f: impl FnMut(&DomEvent, &[NodeHandle]) -> Outcome + 'static) {
+        self.set_sink(f);
+    }
+
+    /// Go back to the previous page. Returns false at the start of the history.
+    pub fn back(&mut self) -> bool {
+        self.engine.back(&mut self.net)
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        self.engine.can_go_back()
+    }
+
+    pub fn element_by_id(&self, id: &str) -> Option<NodeHandle> {
+        self.engine.element_by_id(id)
+    }
+
+    pub fn tag(&self, node: NodeHandle) -> Option<String> {
+        self.engine.tag(node)
+    }
+
+    pub fn attr(&self, node: NodeHandle, name: &str) -> Option<String> {
+        self.engine.attr(node, name)
+    }
+
+    /// A text input's text, else the `value` attribute.
+    pub fn value(&self, node: NodeHandle) -> Option<String> {
+        self.engine.value(node)
+    }
+
+    /// Whether a checkbox or radio button is checked.
+    pub fn checked(&self, node: NodeHandle) -> Option<bool> {
+        self.engine.checked(node)
+    }
+
     /// The URL of the current document, after redirects.
     pub fn url(&self) -> Option<&str> {
         self.engine.url()
+    }
+
+    /// Scroll the page by `dy` pixels (positive moves the content up), within the page.
+    /// Dragging does this too; this is for buttons, keys and tests. Returns whether the
+    /// position changed.
+    pub fn scroll_by(&mut self, dy: i32) -> bool {
+        self.engine.scroll_by(f64::from(dy))
+    }
+
+    /// The page row at the top of the screen.
+    pub fn scroll_y(&self) -> u32 {
+        self.engine.scroll_y()
+    }
+
+    /// Heap currently held by the strip cache, at most [`Config::strip_cache_bytes`].
+    pub fn strip_cache_bytes(&self) -> usize {
+        self.engine.cache_bytes()
     }
 
     /// Make the next render redraw the whole screen, e.g. after the panel lost its contents.

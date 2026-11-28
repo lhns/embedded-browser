@@ -153,8 +153,6 @@ flowchart TB
 | Target ESP-IDF std only | ✔ done · n/a | All Servo parts need std, so the engine runs on ESP-IDF std boards only; no_std chips are out. |
 | M0 go or no-go | ✔ done · n/a | The owner chose go with Blitz: it builds for the P4 with two shallow shims, the image is 6.3 MiB and peak heap is at most 10.5 MB. |
 | M1 render slice | ✔ done · unrated | The core library and the PC simulator load and draw the test pages, redrawing only what changed, within the memory budget. |
-| M1 touch, events and forms | ○ next | Tapping the screen follows links, presses buttons and focuses form fields; the simulator turns mouse clicks into taps. |
-| M1 scroll strip cache | ○ next | Dragging scrolls the page smoothly by copying from pre-drawn strips, drawing new strips a little at a time. |
 | M1 on-screen keyboard | ⛔ blocked | A small keyboard drawn on the screen lets you type into text fields. |
 | M1 side-by-side review | ○ next | The owner compares our rendering with a real browser and signs off. |
 | Shadow DOM in Blitz | ⏸ parked | Contribute shadow DOM support to Blitz, the path to running Home Assistant on the device. Tracked, not planned. |
@@ -180,8 +178,6 @@ flowchart TB
 <!-- BEGIN GENERATED: ready-now -->
 **host**
 
-- `eng-m1-touch-events-forms`: M1 touch, events and forms
-- `eng-m1-scroll-strip-cache`: M1 scroll strip cache
 - `eng-fork-text-heap`: Fork: cut text layout heap
 - `eng-defect-parse-before-node-limit`: Node limit checked after parse
 <!-- END GENERATED: ready-now -->
@@ -209,13 +205,13 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-11-28.
+Generated on 2026-11-29.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Nov 2026</b>: 18 done, 1 abandoned</summary>
+<details><summary><b>Nov 2026</b>: 20 done, 1 abandoned</summary>
 
 - `ci-emulation-check`: Check ESP32 emulation options (✔ done · mixed). See whether the P4 boots in QEMU or Wokwi; otherwise emulate only the S3.
 - `ci-workspace-skeleton`: Workspace skeleton (✔ done · unrated). Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow.
@@ -236,6 +232,8 @@ Generated on 2026-11-28.
   - Wikipedia-scale heap test page (2026-11-28)
 - `eng-m1-blitz-fork-gaps`: Fix Blitz rendering gaps in fork (✔ done · unrated). The table caption, the search box's grey placeholder and the search box's width now render like Chromium, through our own copy of Blitz. The gradient difference turned out to be the screen's 16-bit colour, not a Blitz bug.
 - `eng-m1-heap-text-pages`: Heap on text-heavy pages (✔ done · unrated). Found where the memory goes on pages with a lot of text, cut some of it in our own code, and worked out which real pages fit on each board.
+- `eng-m1-scroll-strip-cache`: M1 scroll strip cache (✔ done · unrated). Dragging scrolls the page smoothly by copying from pre-drawn strips, drawing new strips a little at a time.
+- `eng-m1-touch-events-forms`: M1 touch, events and forms (✔ done · unrated). Tapping the screen follows links, presses buttons and focuses form fields; the simulator turns mouse clicks into taps.
 - `plat-defect-s3-paint-crash`: S3 crash in first paint (✔ fixed). The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum.
 
 </details>
@@ -246,7 +244,7 @@ Generated on 2026-11-28.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 18 nodes (8 done, 5 next, 1 blocked, 3 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 18 nodes (10 done, 3 next, 1 blocked, 3 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 6 nodes (2 done, 4 blocked)
 - [js - JavaScript](roadmap/tracks/js.md): 6 nodes (2 done, 4 parked)
 - [ci - build and test](roadmap/tracks/ci.md): 3 nodes (3 done)
