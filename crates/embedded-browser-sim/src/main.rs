@@ -2,14 +2,20 @@
 //!
 //! ```text
 //! embedded-browser-sim --headless <url-or-file> --out page.png [--size 1024x600]
+//!     [--tap x,y | --type text | --key name | --back]... [--print-url]
 //! embedded-browser-sim <url-or-file> [--size 1024x600]     (window; build with --features window)
 //! ```
+//!
+//! Headless steps run in the order given, each followed by a settle: `--tap` is a touch
+//! down and up, `--type` text input, `--key` one of enter, backspace, delete, left,
+//! right, up, down, home, end, tab. In the window, the mouse is the finger and the
+//! keyboard types into the focused field (Alt+Backspace goes back).
 
 mod net;
 
 use std::time::{Duration, Instant};
 
-use embedded_browser::{Browser, Config, Net};
+use embedded_browser::{Browser, Config, Key, Net, TouchEvent};
 
 use crate::net::SimNet;
 
@@ -43,15 +49,73 @@ fn run(args: &[String]) -> Result<(), String> {
     }
     if let Some(target) = opt("--headless") {
         let out = opt("--out").ok_or("--headless needs --out")?;
-        return headless(config, &to_url(target)?, out);
+        let steps = parse_steps(args)?;
+        let print_url = args.iter().any(|a| a == "--print-url");
+        return headless(config, &to_url(target)?, out, &steps, print_url);
     }
     let target = args
         .iter()
         .enumerate()
-        .find(|(i, a)| !a.starts_with("--") && (*i == 0 || args[i - 1] != "--size"))
+        .find(|(i, a)| {
+            !a.starts_with("--") && (*i == 0 || !FLAGS_WITH_VALUE.contains(&args[i - 1].as_str()))
+        })
         .map(|(_, a)| a.as_str())
         .ok_or("no page given")?;
     window(config, &to_url(target)?)
+}
+
+const FLAGS_WITH_VALUE: [&str; 6] = ["--size", "--tap", "--type", "--key", "--out", "--headless"];
+
+/// One scripted input of a headless run.
+#[derive(Debug, PartialEq)]
+enum Step {
+    Tap(i32, i32),
+    Type(String),
+    Key(Key),
+    Back,
+}
+
+fn parse_steps(args: &[String]) -> Result<Vec<Step>, String> {
+    let mut steps = Vec::new();
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        if !["--tap", "--type", "--key", "--back"].contains(&arg.as_str()) {
+            continue;
+        }
+        if arg == "--back" {
+            steps.push(Step::Back);
+            continue;
+        }
+        let v = it.next().ok_or_else(|| format!("{arg} needs a value"))?;
+        steps.push(match arg.as_str() {
+            "--tap" => {
+                let (x, y) = v
+                    .split_once(',')
+                    .and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?)))
+                    .ok_or_else(|| format!("bad --tap {v}, expected x,y"))?;
+                Step::Tap(x, y)
+            }
+            "--type" => Step::Type(v.clone()),
+            _ => Step::Key(parse_key(v).ok_or_else(|| format!("unknown --key {v}"))?),
+        });
+    }
+    Ok(steps)
+}
+
+fn parse_key(name: &str) -> Option<Key> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "enter" => Key::Enter,
+        "backspace" => Key::Backspace,
+        "delete" => Key::Delete,
+        "left" => Key::Left,
+        "right" => Key::Right,
+        "up" => Key::Up,
+        "down" => Key::Down,
+        "home" => Key::Home,
+        "end" => Key::End,
+        "tab" => Key::Tab,
+        _ => return None,
+    })
 }
 
 /// URLs pass through; anything else is a local path.
@@ -76,7 +140,13 @@ fn settle<N: Net>(browser: &mut Browser<N>, timeout: Duration) {
     }
 }
 
-fn headless(config: Config, url: &str, out: &str) -> Result<(), String> {
+fn headless(
+    config: Config,
+    url: &str,
+    out: &str,
+    steps: &[Step],
+    print_url: bool,
+) -> Result<(), String> {
     let (w, h) = (usize::from(config.width), usize::from(config.height));
     let mut browser = Browser::new(config, SimNet::default());
     browser.load(url);
@@ -85,7 +155,27 @@ fn headless(config: Config, url: &str, out: &str) -> Result<(), String> {
         eprintln!("warning: page still loading after 60 s; rendering what is there");
     }
     let mut fb = vec![0u16; w * h];
+    // Paint the page first so that every step's damage is incremental, as on a device.
     browser.render_raw(&mut fb, w);
+    for step in steps {
+        match step {
+            Step::Tap(x, y) => {
+                let p = embedded_browser::embedded_graphics_core::prelude::Point::new(*x, *y);
+                browser.touch(TouchEvent::Down(p));
+                browser.touch(TouchEvent::Up(p));
+            }
+            Step::Type(text) => browser.text_input(text),
+            Step::Key(key) => browser.key(*key),
+            Step::Back => {
+                browser.back();
+            }
+        }
+        settle(&mut browser, Duration::from_secs(60));
+        browser.render_raw(&mut fb, w);
+    }
+    if print_url {
+        println!("{}", browser.url().unwrap_or_default());
+    }
     save_png(out, &fb, w, h)
 }
 
@@ -127,17 +217,97 @@ fn window(config: Config, url: &str) -> Result<(), String> {
     let mut window = Window::new("embedded-browser", &OutputSettingsBuilder::new().build());
     let mut browser = Browser::new(config, SimNet::default());
     browser.load(url);
+    let mut pressed = false;
     loop {
         browser.tick();
         browser.render(&mut display).map_err(|e| format!("{e:?}"))?;
         // The SDL window is created by the first update, before events can be read.
         window.update(&display);
-        // Mouse input becomes touch in a later slice; only quitting is handled.
-        if window.events().any(|e| matches!(e, SimulatorEvent::Quit)) {
-            return Ok(());
+        for event in window.events().collect::<Vec<_>>() {
+            match event {
+                SimulatorEvent::Quit => return Ok(()),
+                SimulatorEvent::MouseButtonDown { point, .. } => {
+                    pressed = true;
+                    browser.touch(TouchEvent::Down(point));
+                }
+                SimulatorEvent::MouseMove { point } if pressed => {
+                    browser.touch(TouchEvent::Move(point));
+                }
+                SimulatorEvent::MouseButtonUp { point, .. } => {
+                    pressed = false;
+                    browser.touch(TouchEvent::Up(point));
+                }
+                SimulatorEvent::KeyDown {
+                    keycode, keymod, ..
+                } => {
+                    if keycode == Keycode::Backspace && keymod.intersects(Mod::LALTMOD) {
+                        browser.back();
+                    } else if let Some(key) = key_from(keycode) {
+                        browser.key(key);
+                    } else if let Some(c) = char_from(keycode, keymod) {
+                        browser.text_input(&c.to_string());
+                    }
+                }
+                _ => {}
+            }
         }
         std::thread::sleep(Duration::from_millis(16));
     }
+}
+
+#[cfg(feature = "window")]
+use embedded_graphics_simulator::sdl2::{Keycode, Mod};
+
+#[cfg(feature = "window")]
+fn key_from(k: Keycode) -> Option<Key> {
+    Some(match k {
+        Keycode::Return | Keycode::KpEnter => Key::Enter,
+        Keycode::Backspace => Key::Backspace,
+        Keycode::Delete => Key::Delete,
+        Keycode::Left => Key::Left,
+        Keycode::Right => Key::Right,
+        Keycode::Up => Key::Up,
+        Keycode::Down => Key::Down,
+        Keycode::Home => Key::Home,
+        Keycode::End => Key::End,
+        Keycode::Tab => Key::Tab,
+        _ => return None,
+    })
+}
+
+/// The printable character of a key press on a US layout. The simulator crate forwards
+/// key codes only, not SDL text-input events; a real keyboard layer comes with the
+/// on-screen keyboard slice.
+#[cfg(feature = "window")]
+fn char_from(k: Keycode, m: Mod) -> Option<char> {
+    let c = u32::try_from(k.into_i32())
+        .ok()
+        .and_then(char::from_u32)
+        .filter(|c| (' '..='~').contains(c))?;
+    if !m.intersects(Mod::LSHIFTMOD | Mod::RSHIFTMOD) {
+        return Some(c);
+    }
+    Some(match c {
+        'a'..='z' => c.to_ascii_uppercase(),
+        '1' => '!',
+        '2' => '@',
+        '3' => '#',
+        '4' => '$',
+        '5' => '%',
+        '6' => '^',
+        '7' => '&',
+        '8' => '*',
+        '9' => '(',
+        '0' => ')',
+        '-' => '_',
+        '=' => '+',
+        ';' => ':',
+        '\'' => '"',
+        ',' => '<',
+        '.' => '>',
+        '/' => '?',
+        other => other,
+    })
 }
 
 #[cfg(not(feature = "window"))]

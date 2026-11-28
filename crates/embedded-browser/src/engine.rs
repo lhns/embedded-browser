@@ -19,13 +19,25 @@ use std::time::Instant;
 
 use anyrender::ImageRenderer;
 use anyrender_vello_cpu::VelloCpuImageRenderer;
-use blitz_dom::{BaseDocument, DocumentConfig, FontContext, Node, NodeId, StyleThreading};
+use blitz_dom::{
+    BaseDocument, DocumentConfig, EventDriver, EventHandler, FontContext, Node, NodeId,
+    StyleThreading,
+};
 use blitz_html::HtmlDocument;
-use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request as BlitzRequest};
+use blitz_traits::events::{
+    BlitzImeEvent, BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId, DomEvent as BlitzDomEvent,
+    DomEventData, EventState, KeyState, MouseEventButton, MouseEventButtons, PointerCoords,
+    PointerDetails, UiEvent,
+};
+use blitz_traits::navigation::{NavigationOptions, NavigationProvider};
+use blitz_traits::net::{Body, Bytes, NetHandler, NetProvider, Request as BlitzRequest};
 use blitz_traits::shell::{ColorScheme, Viewport};
+use embedded_graphics_core::prelude::Point;
+use keyboard_types::{Code, Key as KbKey, Location, Modifiers, NamedKey};
 use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, SourceCache};
 
-use crate::net::{Net, NetError, ReqId, Request, Response};
+use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
+use crate::net::{Method, Net, NetError, ReqId, Request, Response};
 use crate::{Config, DamageRects, Rect};
 
 type Queue = Arc<Mutex<Vec<(BlitzRequest, Box<dyn NetHandler>)>>>;
@@ -39,12 +51,26 @@ impl NetProvider for QueueNet {
     }
 }
 
+/// Blitz's side of link clicks and form submits: queue only; the engine navigates through
+/// the [`Net`] once event dispatch is over.
+struct QueueNav(Arc<Mutex<Vec<NavigationOptions>>>);
+
+impl NavigationProvider for QueueNav {
+    fn navigate_to(&self, options: NavigationOptions) {
+        lock(&self.0).push(options);
+    }
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 enum Pending {
-    Document,
+    /// The main document. `push_from` is the page to put on the history stack when the
+    /// new document commits.
+    Document {
+        push_from: Option<String>,
+    },
     Resource(String, Box<dyn NetHandler>),
 }
 
@@ -105,10 +131,26 @@ impl Bounds {
     }
 }
 
+/// A finger that is down: a tap until it moves more than `Config::tap_slop`.
+struct Touch {
+    start: Point,
+    dragged: bool,
+}
+
 pub(crate) struct Engine {
     config: Config,
     doc: Option<BaseDocument>,
+    /// The URL of the document being loaded, else of the current one.
     url: Option<String>,
+    /// The URL of the installed document.
+    current: Option<String>,
+    history: Vec<String>,
+    nav: Arc<Mutex<Vec<NavigationOptions>>>,
+    touch: Option<Touch>,
+    /// Targets of events since the last resolve. Those that are form controls are damaged
+    /// because input can repaint a control (caret, checkmark) without restyling or
+    /// resizing it.
+    touched: Vec<NodeId>,
     queue: Queue,
     pending: HashMap<ReqId, Pending>,
     /// Subresource requests issued for the current document.
@@ -132,6 +174,11 @@ impl Engine {
             config,
             doc: None,
             url: None,
+            current: None,
+            history: Vec::new(),
+            nav: Arc::default(),
+            touch: None,
+            touched: Vec::new(),
             queue: Arc::default(),
             pending: HashMap::new(),
             subresources: 0,
@@ -163,29 +210,87 @@ impl Engine {
     }
 
     pub fn load(&mut self, net: &mut dyn Net, url: &str) {
+        self.history.clear();
+        let request = Request::get(url, self.config.limits.document_bytes);
+        self.start_document(net, request, None);
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        !self.history.is_empty()
+    }
+
+    /// Reload the previous page (a GET of its URL, even if it was a POST result).
+    pub fn back(&mut self, net: &mut dyn Net) -> bool {
+        let Some(url) = self.history.pop() else {
+            return false;
+        };
+        let request = Request::get(url, self.config.limits.document_bytes);
+        self.start_document(net, request, None);
+        true
+    }
+
+    /// Replace the document by the response to `request`. The old document stays until the
+    /// response arrives.
+    fn start_document(&mut self, net: &mut dyn Net, request: Request, push_from: Option<String>) {
         // Responses for the old document are no longer wanted. Dropping a handler
         // uncalled is fine here: its document goes away with it.
         for (id, _) in self.pending.drain() {
             net.cancel(id);
         }
         lock(&self.queue).clear();
-        self.url = Some(url.to_owned());
+        let url = request.url.clone();
+        self.url = Some(url.clone());
         if url.starts_with("data:") {
-            match decode_data_url(url) {
-                Some(body) => self.open_document(url, &body),
-                None => self.open_placeholder(url, "This data: URL could not be decoded."),
+            match decode_data_url(&url) {
+                Some(body) => self.open_document(&url, &body),
+                None => self.open_placeholder(&url, "This data: URL could not be decoded."),
             }
+            self.commit_history(push_from);
         } else {
-            let id = net.fetch(Request::get(url, self.config.limits.document_bytes));
-            self.pending.insert(id, Pending::Document);
+            let id = net.fetch(request);
+            self.pending.insert(id, Pending::Document { push_from });
         }
+    }
+
+    fn commit_history(&mut self, push_from: Option<String>) {
+        if let Some(prev) = push_from {
+            self.history.push(prev);
+        }
+    }
+
+    /// Run the navigation a link click or form submit asked for.
+    fn navigate(&mut self, net: &mut dyn Net, options: NavigationOptions) {
+        let mut request = Request::get(options.url.to_string(), self.config.limits.document_bytes);
+        if options.method == blitz_traits::net::Method::POST {
+            request.method = Method::Post;
+        }
+        match options.document_resource {
+            Body::Form(form) => {
+                let mut body = url::form_urlencoded::Serializer::new(String::new());
+                for entry in &form.0 {
+                    body.append_pair(&entry.name, entry.value.as_ref());
+                }
+                request.body = body.finish().into_bytes();
+                request.headers.push((
+                    "Content-Type".into(),
+                    "application/x-www-form-urlencoded".into(),
+                ));
+            }
+            Body::Bytes(bytes) => request.body = bytes.to_vec(),
+            Body::Empty => {}
+        }
+        let from = self.current.clone();
+        self.start_document(net, request, from);
     }
 
     pub fn tick(&mut self, net: &mut dyn Net) -> bool {
         let mut delivered = false;
         while let Some((id, result)) = net.poll() {
             match self.pending.remove(&id) {
-                Some(Pending::Document) => self.on_document(result),
+                Some(Pending::Document { push_from }) => {
+                    self.on_document(result);
+                    self.commit_history(push_from);
+                }
                 Some(Pending::Resource(url, handler)) => {
                     self.deliver(&url, handler, result);
                     delivered = true;
@@ -307,7 +412,7 @@ impl Engine {
             );
             return self.open_placeholder(url, &msg);
         }
-        self.install(doc);
+        self.install(url, doc);
     }
 
     fn open_placeholder(&mut self, url: &str, message: &str) {
@@ -318,7 +423,7 @@ impl Engine {
             escape(url)
         );
         let doc = self.parse(url, &html);
-        self.install(doc);
+        self.install(url, doc);
     }
 
     fn parse(&mut self, url: &str, html: &str) -> BaseDocument {
@@ -333,6 +438,7 @@ impl Engine {
             )),
             base_url: Some(url.to_owned()),
             net_provider: Some(Arc::new(QueueNet(self.queue.clone()))),
+            navigation_provider: Some(Arc::new(QueueNav(self.nav.clone()))),
             font_ctx: Some(font_ctx()),
             style_threading: StyleThreading::Sequential,
             ..Default::default()
@@ -340,8 +446,12 @@ impl Engine {
         HtmlDocument::from_html(html, config).into_inner()
     }
 
-    fn install(&mut self, doc: BaseDocument) {
+    fn install(&mut self, url: &str, doc: BaseDocument) {
         self.doc = Some(doc);
+        self.current = Some(url.to_owned());
+        self.touch = None;
+        self.touched.clear();
+        lock(&self.nav).clear();
         self.subresources = 0;
         self.dirty = true;
         self.full = true;
@@ -363,6 +473,7 @@ impl Engine {
         }
         let now = self.start.elapsed().as_secs_f64();
         let track = !self.full;
+        let touched = std::mem::take(&mut self.touched);
         let mut restyled = Vec::new();
         if track {
             doc.resolve_stylist(now);
@@ -371,6 +482,14 @@ impl Engine {
                     restyled.push(box_owner(doc, id));
                 }
             }
+            // Only controls repaint without a restyle or resize (caret, checkmark); a tap
+            // on the page itself must not damage the whole body.
+            restyled.extend(
+                touched
+                    .iter()
+                    .map(|&id| box_owner(doc, id))
+                    .filter(|&id| is_control(doc, id)),
+            );
             self.damage
                 .extend(restyled.iter().filter_map(|id| self.bounds.get(*id)));
         }
@@ -386,6 +505,148 @@ impl Engine {
         }
         self.bounds = bounds;
         self.dirty = doc.is_animating();
+    }
+
+    // ---- input ----
+
+    /// Feed one touch event. A touch that stays within `Config::tap_slop` of where it went
+    /// down is a tap: Blitz sees pointer down and up and the click follows. Once it
+    /// leaves the slop it is a drag: Blitz gets a pointer cancel (ending :active and the
+    /// click), and the engine owns the finger from then on (Blitz would pan on its own).
+    pub fn touch(
+        &mut self,
+        net: &mut dyn Net,
+        sink: Option<&mut dyn EventSink>,
+        event: TouchEvent,
+    ) {
+        let Some(doc) = self.doc.as_ref() else { return };
+        let scroll = doc.viewport_scroll();
+        match event {
+            TouchEvent::Down(p) => {
+                self.touch = Some(Touch {
+                    start: p,
+                    dragged: false,
+                });
+                let ev = UiEvent::PointerDown(pointer(p, scroll, true));
+                self.send(net, sink, ev);
+            }
+            TouchEvent::Move(p) => {
+                let slop = i32::from(self.config.tap_slop);
+                let Some(t) = self.touch.as_mut().filter(|t| !t.dragged) else {
+                    return;
+                };
+                let (dx, dy) = (p.x - t.start.x, p.y - t.start.y);
+                if dx * dx + dy * dy > slop * slop {
+                    t.dragged = true;
+                    let ev = UiEvent::PointerCancel(pointer(p, scroll, false));
+                    self.send(net, sink, ev);
+                }
+            }
+            TouchEvent::Up(p) => {
+                if let Some(t) = self.touch.take()
+                    && !t.dragged
+                {
+                    let ev = UiEvent::PointerUp(pointer(p, scroll, false));
+                    self.send(net, sink, ev);
+                }
+            }
+        }
+    }
+
+    pub fn text_input(&mut self, net: &mut dyn Net, sink: Option<&mut dyn EventSink>, text: &str) {
+        self.send(
+            net,
+            sink,
+            UiEvent::Ime(BlitzImeEvent::Commit(text.to_owned())),
+        );
+    }
+
+    pub fn key(&mut self, net: &mut dyn Net, sink: Option<&mut dyn EventSink>, key: Key) {
+        let (named, code) = match key {
+            Key::Enter => (NamedKey::Enter, Code::Enter),
+            Key::Backspace => (NamedKey::Backspace, Code::Backspace),
+            Key::Delete => (NamedKey::Delete, Code::Delete),
+            Key::Left => (NamedKey::ArrowLeft, Code::ArrowLeft),
+            Key::Right => (NamedKey::ArrowRight, Code::ArrowRight),
+            Key::Up => (NamedKey::ArrowUp, Code::ArrowUp),
+            Key::Down => (NamedKey::ArrowDown, Code::ArrowDown),
+            Key::Home => (NamedKey::Home, Code::Home),
+            Key::End => (NamedKey::End, Code::End),
+            Key::Tab => (NamedKey::Tab, Code::Tab),
+        };
+        let event = BlitzKeyEvent {
+            key: KbKey::Named(named),
+            code,
+            modifiers: Modifiers::empty(),
+            location: Location::Standard,
+            is_auto_repeating: false,
+            is_composing: false,
+            state: KeyState::Pressed,
+            text: None,
+        };
+        self.send(net, sink, UiEvent::KeyDown(event));
+    }
+
+    /// Dispatch a UI event through the sink, then Blitz's default actions, then perform
+    /// the navigation they asked for.
+    fn send(&mut self, net: &mut dyn Net, sink: Option<&mut dyn EventSink>, event: UiEvent) {
+        let Some(doc) = self.doc.as_mut() else { return };
+        let before = doc.viewport_scroll();
+        let handler = Adapter {
+            sink,
+            touched: &mut self.touched,
+        };
+        EventDriver::new(doc, handler).handle_ui_event(event);
+        // Blitz's `request_redraw` goes nowhere here: restyle on the next tick.
+        self.dirty = true;
+        if doc.viewport_scroll() != before {
+            // A fragment link scrolled the page.
+            self.full = true;
+        }
+        let peers: Vec<NodeId> = self
+            .touched
+            .iter()
+            .flat_map(|&id| radio_peers(doc, id))
+            .collect();
+        self.touched.extend(peers);
+        let navigation = std::mem::take(&mut *lock(&self.nav)).into_iter().next();
+        if let Some(options) = navigation {
+            self.navigate(net, options);
+        }
+    }
+
+    fn node(&self, h: NodeHandle) -> Option<&Node> {
+        self.doc.as_ref()?.get_node(NodeId::from_u64(h.raw()))
+    }
+
+    pub fn element_by_id(&self, id: &str) -> Option<NodeHandle> {
+        let doc = self.doc.as_ref()?;
+        doc.get_element_by_id(id)
+            .map(|n| NodeHandle::from_raw(n.as_u64()))
+    }
+
+    pub fn tag(&self, h: NodeHandle) -> Option<String> {
+        Some(self.node(h)?.element_data()?.name.local.to_string())
+    }
+
+    pub fn attr(&self, h: NodeHandle, name: &str) -> Option<String> {
+        let el = self.node(h)?.element_data()?;
+        el.attr(blitz_dom::LocalName::from(name)).map(str::to_owned)
+    }
+
+    /// A text input's current text, else the `value` attribute.
+    pub fn value(&self, h: NodeHandle) -> Option<String> {
+        let el = self.node(h)?.element_data()?;
+        match el.text_input_data() {
+            Some(t) => Some(t.editor.text().to_string()),
+            None => el
+                .attr(blitz_dom::LocalName::from("value"))
+                .map(str::to_owned),
+        }
+    }
+
+    pub fn checked(&self, h: NodeHandle) -> Option<bool> {
+        self.node(h)?.element_data()?.checkbox_input_checked()
     }
 
     /// Re-raster the damaged screen area band by band, passing each written rect and its
@@ -704,4 +965,125 @@ fn escape(s: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+}
+
+/// Event targets are reported to the sink and remembered for damage.
+struct Adapter<'s, 't> {
+    sink: Option<&'s mut (dyn EventSink + 's)>,
+    touched: &'t mut Vec<NodeId>,
+}
+
+impl EventHandler for Adapter<'_, '_> {
+    fn handle_event(
+        &mut self,
+        chain: &[NodeId],
+        event: &mut BlitzDomEvent,
+        _doc: &mut dyn blitz_dom::Document,
+        state: &mut EventState,
+    ) {
+        // Enter and leave reach every ancestor; a state change there is restyle damage.
+        if !matches!(
+            event.data,
+            DomEventData::PointerEnter(_)
+                | DomEventData::PointerLeave(_)
+                | DomEventData::MouseEnter(_)
+                | DomEventData::MouseLeave(_)
+        ) {
+            self.touched.push(event.target);
+        }
+        let Some(sink) = self.sink.as_mut() else {
+            return;
+        };
+        let (kind, point) = match &event.data {
+            DomEventData::PointerDown(p) => (EventKind::PointerDown, Some(p)),
+            DomEventData::PointerUp(p) => (EventKind::PointerUp, Some(p)),
+            DomEventData::PointerCancel(p) => (EventKind::PointerCancel, Some(p)),
+            DomEventData::Click(p) => (EventKind::Click, Some(p)),
+            DomEventData::KeyDown(_) => (EventKind::KeyDown, None),
+            DomEventData::Input(_) => (EventKind::Input, None),
+            DomEventData::Focus(_) => (EventKind::Focus, None),
+            DomEventData::Blur(_) => (EventKind::Blur, None),
+            _ => return,
+        };
+        let ev = DomEvent {
+            kind,
+            target: NodeHandle::from_raw(event.target.as_u64()),
+            point: point.map(|p| Point::new(p.page_x() as i32, p.page_y() as i32)),
+            cancelable: event.cancelable,
+        };
+        // Blitz's chain is target first; the sink gets root first.
+        let path: Vec<NodeHandle> = chain
+            .iter()
+            .rev()
+            .map(|id| NodeHandle::from_raw(id.as_u64()))
+            .collect();
+        if sink.dispatch(&ev, &path).default_prevented {
+            state.prevent_default();
+        }
+    }
+}
+
+fn pointer(p: Point, scroll: blitz_dom::Point<f64>, down: bool) -> BlitzPointerEvent {
+    let (x, y) = (p.x as f32, p.y as f32);
+    BlitzPointerEvent {
+        id: BlitzPointerId::finger(0),
+        is_primary: true,
+        coords: PointerCoords {
+            page_x: x + scroll.x as f32,
+            page_y: y + scroll.y as f32,
+            screen_x: x,
+            screen_y: y,
+            client_x: x,
+            client_y: y,
+        },
+        button: MouseEventButton::Main,
+        buttons: if down {
+            MouseEventButtons::Primary
+        } else {
+            MouseEventButtons::None
+        },
+        mods: Modifiers::empty(),
+        details: PointerDetails {
+            pressure: if down { 0.5 } else { 0.0 },
+            ..Default::default()
+        },
+        element: Default::default(),
+        active_pointers: Default::default(),
+    }
+}
+
+/// Form controls, whose state is painted by the engine rather than by styles.
+fn is_control(doc: &BaseDocument, id: NodeId) -> bool {
+    use blitz_dom::local_name;
+    doc.get_node(id)
+        .and_then(Node::element_data)
+        .is_some_and(|el| {
+            [
+                local_name!("input"),
+                local_name!("textarea"),
+                local_name!("select"),
+                local_name!("button"),
+            ]
+            .contains(&el.name.local)
+        })
+}
+
+/// The other radio buttons of `id`'s group when `id` is a named radio button: toggling one
+/// repaints them all.
+fn radio_peers(doc: &BaseDocument, id: NodeId) -> Vec<NodeId> {
+    let radio = |node: &Node| {
+        let el = node.element_data()?;
+        let is_radio = el.name.local == blitz_dom::local_name!("input")
+            && el.attr(blitz_dom::local_name!("type")) == Some("radio");
+        let name = el.attr(blitz_dom::local_name!("name"))?;
+        is_radio.then(|| name.to_owned())
+    };
+    let Some(group) = doc.get_node(id).and_then(radio) else {
+        return Vec::new();
+    };
+    doc.tree()
+        .iter()
+        .filter(|(_, n)| radio(n).is_some_and(|g| g == group))
+        .map(|(i, _)| i)
+        .collect()
 }
