@@ -89,9 +89,9 @@ Owner calls are the purple shape. A decided owner call is drawn; an open one is 
 ## Ratings
 
 <!-- BEGIN GENERATED: ratings -->
-5 of 6 rated nodes are confirmed by the owner.
+5 of 11 rated nodes are confirmed by the owner.
 
-Not yet confirmed: `eng-m1-host-mvp`.
+Not yet confirmed: `eng-m1-host-mvp`, `js-rust-engine-boa`, `js-rust-engine-nova`, `js-rust-engine-brimstone`, `js-rust-engine-viperjs`, `js-engine-bakeoff`.
 <!-- END GENERATED: ratings -->
 
 ## Overview
@@ -166,7 +166,7 @@ flowchart TB
 | M2 P4 firmware | ⛔ blocked | Browser firmware for the ESP32-P4 board with display, touch, Wi-Fi and HTTPS. |
 | M3 S3 firmware | ⛔ blocked | Browser firmware for the two ESP32-S3 boards. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
-| J1 QuickJS on the P4 | ⏸ parked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. |
+| J1 QuickJS on the P4 | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
 | J2 minimal DOM and web APIs | ⏸ parked | Give scripts a small DOM and the web calls small dashboards use. |
 | J3 remote browser mode | ⏸ parked | Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer. |
 | J4 auto local or remote mode | ⏸ parked | Pick local or remote rendering for each site automatically. |
@@ -214,7 +214,7 @@ Generated on 2026-11-29.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Nov 2026</b>: 33 done, 1 abandoned</summary>
+<details><summary><b>Nov 2026</b>: 34 done, 5 abandoned</summary>
 
 - `ci-emulation-check`: Check ESP32 emulation options (✔ done · mixed). See whether the P4 boots in QEMU or Wokwi; otherwise emulate only the S3.
 - `ci-workspace-skeleton`: Workspace skeleton (✔ done · unrated). Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow.
@@ -250,6 +250,11 @@ Generated on 2026-11-29.
 - `eng-m1-blobstore-http-cache`: BlobStore and HTTP cache (✔ done · unrated). Pages and their files are kept on storage, so a repeated visit or the back button needs no network.
 - `eng-m1-onscreen-keyboard`: M1 on-screen keyboard (✔ done · unrated). A small keyboard drawn on the screen lets you type into text fields.
 - `eng-truncate-page`: Cut a too-large page short (✔ done · unrated). A page that is too big for the device's memory is now shown from its start and ends with a note saying it was cut short, instead of being refused or crashing.
+- `js-engine-bakeoff`: Rust JS engines against QuickJS (✔ done · mixed). The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts.
+- `js-rust-engine-boa`: Boa as the device JS engine (✖ dead end). Check whether Boa, the most complete JavaScript engine written in Rust, could replace QuickJS-ng on the device.
+- `js-rust-engine-brimstone`: Brimstone as the device JS engine (✖ dead end). Check whether Brimstone, a JavaScript engine written in Rust, could replace QuickJS-ng on the device.
+- `js-rust-engine-nova`: Nova as the device JS engine (✖ dead end). Check whether Nova, a JavaScript engine written in Rust, could replace QuickJS-ng on the device.
+- `js-rust-engine-viperjs`: ViperJS as the device JS engine (✖ dead end). Check whether ViperJS, a young dependency-free JavaScript engine written in Rust with heap and time budgets, could replace QuickJS-ng on the device.
 - `plat-esp-adapters-s3-qemu`: Engine on the S3 in QEMU (✔ done · unrated). The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot.
 
 </details>
@@ -262,7 +267,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 29 nodes (21 done, 4 next, 3 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 7 nodes (3 done, 4 blocked)
-- [js - JavaScript](roadmap/tracks/js.md): 6 nodes (2 done, 4 parked)
+- [js - JavaScript](roadmap/tracks/js.md): 11 nodes (3 done, 1 blocked, 3 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 5 nodes (4 done, 1 next)
 - [doc - documentation](roadmap/tracks/doc.md): 3 nodes (3 done)
 <!-- END GENERATED: tracks -->

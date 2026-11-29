@@ -11,17 +11,36 @@ Scope: on-device JS and remote mode.
 flowchart TB
     js_no_js_in_v1{{"✔ No JavaScript in v1"}}
     js_host_spike[/"✔ Run corpus scripts<br/>in QuickJS"/]
-    js_j1_quickjs_on_p4[/"⏸ J1 QuickJS on the P4"/]
+    js_rust_engine_boa[/"✖ Boa as the device JS<br/>engine"/]
+    js_rust_engine_nova[/"✖ Nova as the device<br/>JS engine"/]
+    js_rust_engine_brimstone[/"✖ Brimstone as the<br/>device JS engine"/]
+    js_rust_engine_viperjs[/"✖ ViperJS as the<br/>device JS engine"/]
+    js_engine_bakeoff[/"✔ Rust JS engines<br/>against QuickJS"/]
+    js_j1_quickjs_on_p4[/"⛔ J1 QuickJS on the P4"/]
     js_j2_minimal_dom_apis["⏸ J2 minimal DOM and<br/>web APIs"]
     js_j3_remote_mode["⏸ J3 remote browser<br/>mode"]
     js_j4_auto_mode["⏸ J4 auto local or<br/>remote mode"]
-    js_no_js_in_v1 ~~~ js_j1_quickjs_on_p4
-    js_host_spike ~~~ js_j1_quickjs_on_p4
+    js_no_js_in_v1 ~~~ js_rust_engine_boa
+    js_host_spike ~~~ js_rust_engine_nova
+    js_host_spike ~~~ js_rust_engine_brimstone
+    js_rust_engine_boa ~~~ js_rust_engine_viperjs
+    js_rust_engine_nova ~~~ js_rust_engine_viperjs
+    js_rust_engine_brimstone ~~~ js_rust_engine_viperjs
+    js_rust_engine_viperjs ~~~ js_engine_bakeoff
+    js_engine_bakeoff ~~~ js_j1_quickjs_on_p4
     js_j1_quickjs_on_p4 ~~~ js_j2_minimal_dom_apis
     js_j1_quickjs_on_p4 ~~~ js_j3_remote_mode
     js_j2_minimal_dom_apis ~~~ js_j4_auto_mode
     js_j3_remote_mode ~~~ js_j4_auto_mode
-    js_host_spike --> js_j1_quickjs_on_p4
+    js_host_spike --> js_rust_engine_boa
+    js_host_spike --> js_rust_engine_nova
+    js_host_spike --> js_rust_engine_brimstone
+    js_host_spike --> js_rust_engine_viperjs
+    js_rust_engine_boa --> js_engine_bakeoff
+    js_rust_engine_nova --> js_engine_bakeoff
+    js_rust_engine_brimstone --> js_engine_bakeoff
+    js_rust_engine_viperjs --> js_engine_bakeoff
+    js_engine_bakeoff --> js_j1_quickjs_on_p4
     js_j1_quickjs_on_p4 --> js_j2_minimal_dom_apis
     js_host_spike --> js_j3_remote_mode
     js_j2_minimal_dom_apis --> js_j4_auto_mode
@@ -41,8 +60,10 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class js_no_js_in_v1 decided
-    class js_host_spike mixed
-    class js_j1_quickjs_on_p4,js_j2_minimal_dom_apis,js_j3_remote_mode,js_j4_auto_mode parked
+    class js_host_spike,js_engine_bakeoff mixed
+    class js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs dead
+    class js_j1_quickjs_on_p4 blocked
+    class js_j2_minimal_dom_apis,js_j3_remote_mode,js_j4_auto_mode parked
 ```
 <!-- END GENERATED: track-js -->
 
@@ -53,7 +74,12 @@ flowchart TB
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `js-no-js-in-v1` | No JavaScript in v1 | owner-decision | owner | done | n/a | 2026-11-27 | 2026-11-27 |  |  |  |  | docs/adr/0004-js-hybrid-strategy.md |
 | `js-host-spike` | Run corpus scripts in QuickJS | experiment | host | done | mixed | 2026-11-27 | 2026-11-27 | ci-workspace-skeleton |  |  | J2 corpus runs under 1 MB (32-bit); cold parse is the P4 risk | docs/m0/js-spike-results.md; tools/js-spike |
-| `js-j1-quickjs-on-p4` | J1 QuickJS on the P4 | experiment | hardware | parked | unrated |  |  | js-host-spike, plat-h1-p4-gate |  |  |  |  |
+| `js-rust-engine-boa` | Boa as the device JS engine | experiment | host | abandoned | dead-end | 2026-11-29 | 2026-11-29 | js-host-spike |  |  | Allocation and deep recursion abort; regex backtracking hangs | docs/m0/js-engine-bakeoff.md; tools/js-bakeoff |
+| `js-rust-engine-nova` | Nova as the device JS engine | experiment | host | abandoned | dead-end | 2026-11-29 | 2026-11-29 | js-host-spike |  |  | Endless loops cannot be stopped; recursion overflows the stack | docs/m0/js-engine-bakeoff.md; tools/js-bakeoff |
+| `js-rust-engine-brimstone` | Brimstone as the device JS engine | experiment | host | abandoned | dead-end | 2026-11-29 | 2026-11-29 | js-host-spike |  |  | 64-bit only; jemalloc and a git indexmap fork are hard dependencies | docs/m0/js-engine-bakeoff.md; tools/js-bakeoff |
+| `js-rust-engine-viperjs` | ViperJS as the device JS engine | experiment | host | abandoned | dead-end | 2026-11-29 | 2026-11-29 | js-host-spike |  |  | Closest Rust engine; misses runaway, cached-load and flash targets | docs/m0/js-engine-bakeoff.md; tools/js-bakeoff |
+| `js-engine-bakeoff` | Rust JS engines against QuickJS | experiment | host | done | mixed | 2026-11-29 | 2026-11-29 | js-rust-engine-boa, js-rust-engine-nova, js-rust-engine-brimstone, js-rust-engine-viperjs |  |  | QuickJS-ng stays; no Rust engine survives the runaway filter | docs/m0/js-engine-bakeoff.md; tools/js-bakeoff |
+| `js-j1-quickjs-on-p4` | J1 QuickJS on the P4 | experiment | hardware | blocked | unrated |  |  | js-host-spike, js-engine-bakeoff, plat-h1-p4-gate |  |  |  |  |
 | `js-j2-minimal-dom-apis` | J2 minimal DOM and web APIs | feature | host | parked | unrated |  |  | js-j1-quickjs-on-p4 |  |  |  |  |
 | `js-j3-remote-mode` | J3 remote browser mode | feature | docker | parked | unrated |  |  | js-host-spike |  |  |  |  |
 | `js-j4-auto-mode` | J4 auto local or remote mode | feature | host | parked | unrated |  |  | js-j2-minimal-dom-apis, js-j3-remote-mode |  |  |  |  |
@@ -64,7 +90,12 @@ flowchart TB
 |---|---|---|---|---|---|---|---|---|---|
 | `js-no-js-in-v1` | No JavaScript in v1 |  |  | Version 1 renders pages without running scripts; JavaScript is a parallel track. |  |  |  |  |  |
 | `js-host-spike` | Run corpus scripts in QuickJS | **Parse speed is the risk, not memory.** | J2 corpus runs under 1 MB (32-bit); cold parse is the P4 risk | On the host, run the small corpus scripts in QuickJS-ng to learn how much memory and which web APIs they need. | Done when: the custom dashboard, Tasmota, ESPHome v1 and htmx scripts run under a memory cap with a logging stub DOM, with peak heap, parse time and the list of web APIs touched recorded. The Home Assistant bundle is measured for information only. Result: all four (and petite-vue) complete with no exceptions under 1 MB at 32-bit (peak 0.3-0.94 MB incl. runtime); J2 needs about 140 logged API paths on 35 interfaces, no shadow DOM or canvas, and a JS stack of at least 256 KB. Cold compile is 3-6 KB/ms on the host (0.7-2.5 s per 100 KB at a provisional 20-75x P4 derate) while stripped bytecode loads 10-30x faster. QuickJS-ng adds about 0.55-0.75 MB flash. HA pulls 4.6 MB of modules and 34 MB heap before rendering, confirming remote mode. | 2026-11-27 |  |  |  |
-| `js-j1-quickjs-on-p4` | J1 QuickJS on the P4 |  |  | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. | Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). |  |  |  |  |
+| `js-rust-engine-boa` | Boa as the device JS engine | Boa has no heap limit or interrupt hook, so unbounded allocation aborts the process. | Allocation and deep recursion abort; regex backtracking hangs | Check whether Boa, the most complete JavaScript engine written in Rust, could replace QuickJS-ng on the device. | Done when: boa_engine 0.22.0 is run through the runaway, idle-heap and licence filters of the bake-off. Result: test262.fyi 95.5%, licences clean, idle 300 KB at x86_64, but object, string and array growth abort the process (only per-frame loop, recursion and VM-stack limits exist), nested source and deep JSON.stringify overflow the native stack, and regex backtracking hangs. Fixing it means a fallible-allocation and heap-limit layer across boa_gc. |  |  |  |  |
+| `js-rust-engine-nova` | Nova as the device JS engine | Nova has no interrupt hook and no heap limit, and deep recursion overflows the native stack. | Endless loops cannot be stopped; recursion overflows the stack | Check whether Nova, a JavaScript engine written in Rust, could replace QuickJS-ng on the device. | Done when: nova_vm is run through the runaway and idle-heap filters. Result: crates.io 1.0.0 no longer builds (temporal_rs vs icu_calendar 2.4), so git 591bf7b was tested: endless loops hang, recursion, nested source and deep JSON overflow a 256 KB stack, string doubling aborts, idle heap is 2.0 MB at x86_64, test262.fyi 76.8%, RegExp is non-compliant by its own README. MPL-2.0. |  |  |  |  |
+| `js-rust-engine-brimstone` | Brimstone as the device JS engine | Brimstone does not compile for 32-bit targets: its heap is aligned to a 4 GiB maximum size. | 64-bit only; jemalloc and a git indexmap fork are hard dependencies | Check whether Brimstone, a JavaScript engine written in Rust, could replace QuickJS-ng on the device. | Done when: brimstone_core builds for wasm32-wasip1. Result: it does not: MAX_HEAP_SIZE (4 GiB, the heap alignment used to mask pointers) and MAX_ARRAY_BUFFER_SIZE (1 << 32) overflow usize on 32-bit. It also hard-depends on jemalloc off MSVC, needs an indexmap fork from git, is not on crates.io and wants Rust 1.100. A fork would be a heap redesign. |  |  |  |  |
+| `js-rust-engine-viperjs` | ViperJS as the device JS engine | ViperJS aborts on one allocation shape at a device-like margin, compiles 3.6–5x slower than QuickJS-ng, has no bytecode cache and adds about 1.5 MB of code. | Closest Rust engine; misses runaway, cached-load and flash targets | Check whether ViperJS, a young dependency-free JavaScript engine written in Rust with heap and time budgets, could replace QuickJS-ng on the device. | Done when: ViperJS passes the runaway filter at a device-like margin (4 MB budget, 6 MB cap) and its compile speed, idle heap and flash are measured against QuickJS-ng. Result: released 0.3.0 does not run on 32-bit; git 6a25ec4 ends most runaways cleanly, but property growth aborts and a BigInt loop ignores the time budget. 100 KB compiles in 106 ms against QuickJS-ng's 29 ms on the host (est. 2.4-9 s on the P4), there is no serialisable bytecode, idle heap is 569 KB on wasm32 and flash about +1.55 MB (i686), which overflows both boards' 8 MiB. Revisit when it budgets all allocations, can cache compiled code, compiles within ~2x of QuickJS-ng and is under ~1 MB. |  |  |  |  |
+| `js-engine-bakeoff` | Rust JS engines against QuickJS | No pure-Rust engine meets J1 today. QuickJS-ng stays the engine for J1. | QuickJS-ng stays; no Rust engine survives the runaway filter | The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts. | Done when: current pure-Rust engines are filtered on 32-bit and ESP builds, licences and runaway scripts (memory, endless loops, deep recursion must never abort), and survivors are measured against QuickJS-ng on flash, idle heap, 100 KB cold load and bytecode caching. Result: none survives the runaway filter (Boa, Nova and ViperJS abort on some allocation; Brimstone is 64-bit only); QuickJS-ng passes every case. No ESP cross-build was needed. ADR 0004 is left for the coordinator. |  |  |  |  |
+| `js-j1-quickjs-on-p4` | J1 QuickJS on the P4 |  |  | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. | Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). Un-parked after the bake-off (docs/m0/js-engine-bakeoff.md): the P4 cross-build and a QEMU instruction count of the cold load can start now; the timing gate waits for H1. Keep the engine behind a small trait so a Rust engine can replace it later. |  |  |  |  |
 | `js-j2-minimal-dom-apis` | J2 minimal DOM and web APIs |  |  | Give scripts a small DOM and the web calls small dashboards use. | Done when: querySelector, attributes, text, classList, style, events, timers, fetch/XHR, WebSocket and EventSource work, unsupported APIs are stubbed and logged, the custom dashboard, Tasmota, ESPHome v1 and htmx pages work, touch-to-pixel p95 is <=100ms and a 24h soak passes. |  |  |  |  |
 | `js-j3-remote-mode` | J3 remote browser mode |  |  | Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer. | Done when: a VNC-style client and a companion container (Chromium kiosk, Xvfb, x11vnc, usable as an HA add-on) show HA Lovelace and Grafana with touch-to-visible p95 <=150ms. |  |  |  |  |
 | `js-j4-auto-mode` | J4 auto local or remote mode |  |  | Pick local or remote rendering for each site automatically. | Done when: each origin is routed to local or remote mode based on detected customElements, attachShadow or canvas use. |  |  |  |  |

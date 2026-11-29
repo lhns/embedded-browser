@@ -1,0 +1,16 @@
+[package]
+name = "size-viperjs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+[workspace]
+[dependencies]
+# 0.3.0 (crates.io, 2026-08) evaluates nothing correctly on 32-bit targets; git main does.
+viperjs = { git = "https://github.com/MerlijnW70/viperjs", rev = "6a25ec47d6e776996062509edfc1164b4f7f3bb5" }
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
