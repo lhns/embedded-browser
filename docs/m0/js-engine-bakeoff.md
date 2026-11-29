@@ -21,8 +21,8 @@ Activity, version and licence are from crates.io, GitHub and the source, checked
 | engine | version tested | activity | test262 (test262.fyi: all / language / built-ins) | runtime deps | licence | design |
 |---|---|---|---|---|---|---|
 | QuickJS-ng (baseline) | 0.16.2 via `rquickjs` 0.14.0 | active (rquickjs 0.15.0 released 2026-11-27) | 83.5% / 98.2% / 79.3% (no Intl, no Temporal) | C, bundled | MIT | bytecode interpreter, refcount + cycle GC |
-| Boa | `boa_engine` 0.22.0 (2026-08-28) | very active (push 2026-11-28), 7.7k stars | 95.5% / 97.9% / 96.0% ([95.60%] in the v0.22 notes) | about 100 crates, ICU4X, temporal_rs | MIT (or Unlicense) | bytecode VM, tracing GC (`boa_gc`) |
-| Nova | git `591bf7b` (2026-11-07) | active, 2k stars | 76.8% / 95.4% / 70.5% | oxc parser, `regex`, `sonic-rs`, `usdt` | MPL-2.0 | data-oriented heap of typed arenas |
+| Boa | `boa_engine` 0.22.0 (2026-08-28) | very active (push 2026-11-28), 7.7k stars | 95.5% / 97.9% / 96.0% ([95.60%] in the v0.22 notes) | about 140 crates, ICU4X, temporal_rs | MIT (or Unlicense) | bytecode VM, tracing GC (`boa_gc`) |
+| Nova | git `591bf7b` (2026-11-07) | active, 2k stars | 76.8% / 95.4% / 70.5% | about 180 crates: oxc parser, `regex`, `sonic-rs`, `usdt` | MPL-2.0 | data-oriented heap of typed arenas |
 | Brimstone | git `cfbea08` (2026-11-13) | active, 1.3k stars; not on crates.io (the `brimstone` crate there is an unrelated reservation) | not listed ([>97% of the language]) | ICU4X, temporal_rs, jemalloc, an indexmap fork (git) | MIT | V8-Ignition-style VM, compacting semispace GC |
 | ViperJS | git `6a25ec4` (2026-10-26); 0.3.0 on crates.io | created 2026-07-27, 22 stars, 554 of 556 commits by one author | not listed ([86.44%, 80 524 of 93 161]) | none | MIT OR Apache-2.0 | bytecode VM, mark-sweep over arena slots, heap/time/step budgets |
 | Yavashark | git, unpublished | active, 120 stars | not listed ([~81% incl. intl, staging]) | swc parser and transforms | MIT | tree-walking interpreter by default |
