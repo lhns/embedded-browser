@@ -24,6 +24,9 @@ pub struct Request {
     /// The response body may not exceed this; the implementation should stop reading and
     /// fail with [`NetError::TooLarge`] instead of buffering more.
     pub max_bytes: usize,
+    /// Serve a stored copy whatever its age if there is one. Set for back navigation; only
+    /// a [`BlobStore`](crate::BlobStore) cache acts on it, a plain [`Net`] ignores it.
+    pub allow_stale: bool,
 }
 
 impl Request {
@@ -34,18 +37,43 @@ impl Request {
             headers: Vec::new(),
             body: Vec::new(),
             max_bytes,
+            allow_stale: false,
         }
     }
 }
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Response {
     /// The final URL, after redirects.
     pub url: String,
     pub status: u16,
     pub content_type: Option<String>,
+    /// Response headers (names in any case), optional. The HTTP cache reads `etag`,
+    /// `last-modified`, `cache-control` and `expires`; without them nothing is cached.
+    pub headers: Vec<(String, String)>,
     /// Decoded body (after any content encoding).
     pub body: Vec<u8>,
+}
+
+impl Response {
+    pub fn new(url: impl Into<String>, status: u16, body: Vec<u8>) -> Self {
+        Self {
+            url: url.into(),
+            status,
+            content_type: None,
+            headers: Vec::new(),
+            body,
+        }
+    }
+
+    /// The first header called `name`, compared without case.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,12 +136,7 @@ impl FileNet {
             return Err(NetError::TooLarge);
         }
         let body = std::fs::read(&path).map_err(|e| NetError::Failed(e.to_string()))?;
-        Ok(Response {
-            url: url.to_owned(),
-            status: 200,
-            content_type: None,
-            body,
-        })
+        Ok(Response::new(url, 200, body))
     }
 }
 
