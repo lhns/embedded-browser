@@ -8,6 +8,11 @@ repository.workspace = true
 description = "Web renderer for ESP32 touch panels, built on Servo components via Blitz"
 publish = true
 
+[features]
+# For tools/measure: raises `STRIP_ALLOC` while the strip cache allocates a band buffer, so a
+# counting allocator can attribute strip memory exactly (docs/m1/heap.md). No cost when off.
+alloc-tag = []
+
 [dependencies]
 embedded-browser-assets = { path = "../embedded-browser-assets" }
 embedded-graphics-core = "0.4"

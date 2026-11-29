@@ -22,6 +22,12 @@ flowchart TB
     eng_m1_heap_text_pages[/"✔ Heap on text-heavy<br/>pages"/]
     eng_fork_text_heap["✔ Fork: cut text<br/>layout heap"]
     eng_defect_parse_before_node_limit>"✔ Node limit checked<br/>after parse"]
+    eng_decide_strip_cache_in_gate{{"✔ Decide: strip cache<br/>in gate"}}
+    eng_decide_dom_nodes_limit{{"✔ Decide: node limit<br/>default"}}
+    eng_decide_dithering{{"✔ Decide: dither<br/>RGB565"}}
+    eng_dither_rgb565["✔ Ordered dither in<br/>RGB565"]
+    eng_defect_navigation_overlap>"✔ Old page kept during<br/>navigation"]
+    eng_defect_nodes_over_heap_abort>"⚠ Pages over the heap<br/>abort"]
     eng_m1_onscreen_keyboard["⛔ M1 on-screen<br/>keyboard"]
     eng_shadow_dom_upstream["⏸ Shadow DOM in Blitz"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
@@ -40,10 +46,18 @@ flowchart TB
     eng_m1_blitz_fork_gaps ~~~ eng_m1_heap_text_pages
     eng_m1_heap_text_pages ~~~ eng_fork_text_heap
     eng_m1_heap_text_pages ~~~ eng_defect_parse_before_node_limit
-    eng_m1_heap_text_pages ~~~ eng_m1_onscreen_keyboard
-    eng_fork_text_heap ~~~ eng_shadow_dom_upstream
-    eng_defect_parse_before_node_limit ~~~ eng_fork_atomic_u64
+    eng_fork_text_heap ~~~ eng_decide_strip_cache_in_gate
+    eng_defect_parse_before_node_limit ~~~ eng_decide_dom_nodes_limit
+    eng_defect_parse_before_node_limit ~~~ eng_decide_dithering
+    eng_decide_strip_cache_in_gate ~~~ eng_dither_rgb565
+    eng_decide_dom_nodes_limit ~~~ eng_defect_navigation_overlap
+    eng_decide_dithering ~~~ eng_defect_nodes_over_heap_abort
+    eng_dither_rgb565 ~~~ eng_m1_onscreen_keyboard
+    eng_defect_navigation_overlap ~~~ eng_shadow_dom_upstream
+    eng_defect_nodes_over_heap_abort ~~~ eng_fork_atomic_u64
     eng_m1_onscreen_keyboard ~~~ eng_fork_memmap_shim
+    eng_shadow_dom_upstream ~~~ eng_fork_memmap_shim
+    eng_fork_atomic_u64 ~~~ eng_fork_memmap_shim
     eng_blitz_builds_esp --> eng_m0_go_no_go
     eng_peak_heap --> eng_m0_go_no_go
     eng_m0_go_no_go --> eng_m1_host_mvp
@@ -58,6 +72,11 @@ flowchart TB
     eng_m1_render --> eng_m1_heap_text_pages
     eng_m1_heap_text_pages --> eng_fork_text_heap
     eng_m1_heap_text_pages --> eng_defect_parse_before_node_limit
+    eng_fork_text_heap --> eng_decide_strip_cache_in_gate
+    eng_defect_parse_before_node_limit --> eng_decide_dom_nodes_limit
+    eng_m1_render --> eng_decide_dithering
+    eng_decide_dithering --> eng_dither_rgb565
+    eng_decide_dom_nodes_limit --> eng_defect_nodes_over_heap_abort
     eng_m1_touch_events_forms --> eng_m1_onscreen_keyboard
     eng_blitz_builds_esp --> eng_fork_atomic_u64
     eng_blitz_builds_esp --> eng_fork_memmap_shim
@@ -75,11 +94,12 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class eng_std_only_esp_idf,eng_m0_go_no_go decided
+    class eng_std_only_esp_idf,eng_m0_go_no_go,eng_decide_strip_cache_in_gate,eng_decide_dom_nodes_limit,eng_decide_dithering decided
     class eng_blitz_builds_esp,eng_raster_estimate mixed
-    class eng_peak_heap,eng_defect_parse_before_node_limit succ
+    class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap succ
     class eng_m1_host_mvp dead
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_fork_text_heap unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_fork_text_heap,eng_dither_rgb565 unrated
+    class eng_defect_nodes_over_heap_abort finding
     class eng_m1_onscreen_keyboard blocked
     class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim parked
 ```
@@ -108,8 +128,12 @@ flowchart TB
 | `eng-m1-heap-text-pages` | Heap on text-heavy pages | experiment | host | done | unrated | 2026-11-28 | 2026-11-28 | eng-m1-render |  |  | Short articles fit the P4's 12 MB, medium and long ones do not; Parley text layout is the biggest owner | docs/m1/heap.md; tools/measure/src/attr.rs; testpages/textpage.html |
 | `eng-fork-text-heap` | Fork: cut text layout heap | feature | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-m1-heap-text-pages |  |  | Text heap about halved; ESP32 settles at 10.8 MB but the first render peaks at 12.5 | docs/m1/heap.md; docs/adr/0009-blitz-fork.md; https://github.com/lhns/blitz/tree/embedded-browser-patches; https://github.com/lhns/parley/tree/embedded-browser-patches |
 | `eng-defect-parse-before-node-limit` | Node limit checked after parse | defect | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-m1-heap-text-pages |  |  | Tag count before parsing; Einstein 13.7 -> 1.9 MB | docs/m1/heap.md; crates/embedded-browser/src/engine.rs |
-| `eng-decide-strip-cache-in-gate` | Decide: strip cache in gate | owner-decision | owner | next | n/a |  |  | eng-fork-text-heap |  |  |  | docs/m1/heap.md |
-| `eng-decide-dom-nodes-limit` | Decide: node limit default | owner-decision | owner | next | n/a |  |  | eng-defect-parse-before-node-limit |  |  |  | docs/m1/heap.md |
+| `eng-decide-strip-cache-in-gate` | Decide: strip cache in gate | owner-decision | owner | done | n/a | 2026-11-29 | 2026-11-29 | eng-fork-text-heap |  |  |  | docs/m1/heap.md; docs/adr/0003-core-api-single-dom-thread.md |
+| `eng-decide-dom-nodes-limit` | Decide: node limit default | owner-decision | owner | done | n/a | 2026-11-29 | 2026-11-29 | eng-defect-parse-before-node-limit |  |  |  | docs/m1/heap.md |
+| `eng-decide-dithering` | Decide: dither RGB565 | owner-decision | owner | done | n/a | 2026-11-29 | 2026-11-29 | eng-m1-side-by-side-review |  |  |  | docs/m1/side-by-side.md |
+| `eng-dither-rgb565` | Ordered dither in RGB565 | feature | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-decide-dithering |  |  | 4x4 Bayer keyed on page coordinates; dashboard 26 % of pixels change, gradients lose their bands | crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/scroll_tests.rs; testpages/golden; docs/m1/side-by-side.md |
+| `eng-defect-navigation-overlap` | Old page kept during navigation | defect | host | done | unrated | 2026-11-29 | 2026-11-29 | ci-gate-engine-and-device-heap |  |  | bigpage to bigpage: 19.7 MB device total and 15.9 MB engine; after dropping the old page first 14.7 and 10.9 | crates/embedded-browser/src/engine.rs; docs/m1/heap.md |
+| `eng-defect-nodes-over-heap-abort` | Pages over the heap abort | defect | host | next | unrated | 2026-11-29 |  | eng-decide-dom-nodes-limit |  |  | Text-heavy pages of 12 k and 15 k nodes abort under the 12 MB cap (they need 15.9 and 19.0 MB) | docs/m1/heap.md; tools/measure/src/heap_cap.rs |
 
 ### Details per node
 
@@ -133,6 +157,10 @@ flowchart TB
 | `eng-m1-heap-text-pages` | Heap on text-heavy pages |  | Short articles fit the P4's 12 MB, medium and long ones do not; Parley text layout is the biggest owner | Found where the memory goes on pages with a lot of text, cut some of it in our own code, and worked out which real pages fit on each board. | Done when: the 32-bit heap is attributed by owner on a 6k-node text page and bigpage, the Wikipedia vs synthetic gap is explained, levers are ranked and measured, our-code levers are implemented, and a text-heavy page is reported (not gated) by heap-cap. Result: Parley costs about 2.5 KB per text block plus 52 B per character, about half of it buffer slack; markers 2.4 KB per li; CSS about 1.1 KB per rule. Wikipedia's 6k nodes hold only 325 text blocks. Compacting layouts after resolve and bounding vello_cpu's image cache cut gate peaks by 0.6-1.05 MB and live heap after load by up to 4.7 MB. ESP32 (medium article) still peaks at 12.50 MB; Blitz-fork changes (build-time compaction, shared markers, lazy text layout) are specified. |  |  |  |  |
 | `eng-fork-text-heap` | Fork: cut text layout heap |  | Text heap about halved; ESP32 settles at 10.8 MB but the first render peaks at 12.5 | Change our Blitz (and if needed Parley) fork so text takes about half the memory, which lets medium-size articles fit on the P4. | Done when: build-time Parley compaction and shared or shape-drawn list markers are in lhns/blitz (lhns/parley if shrink_to_fit is needed), the gate is re-measured, and wikipedia-esp32 is measured against 12 MB. Spec: docs/m1/heap.md, fork changes 1 and 2; lazy text layout (change 3) is a separate decision. Done 2026-11-29: lhns/blitz shrinks layouts after build and after the final line break (via Layout::shrink_to_fit in the new lhns/parley fork, which also stops reserving a glyph per character) and shares outside marker layouts between items with the same style. Parley 8.15 -> 4.10 MB and markers 1.18 -> 0.03 MB on textpage; compact_text removed from engine.rs. Gate peaks: textpage 13.73 -> 10.34 (now gated), ESP32 12.97 -> 12.53, settled 12.58 -> 10.76. ESP32 stays over 12 MB because the first render adds about 2 MB since the strip cache (eng-decide-strip-cache-in-gate). |  |  |  |  |
 | `eng-defect-parse-before-node-limit` | Node limit checked after parse |  | Tag count before parsing; Einstein 13.7 -> 1.9 MB | A large page that will be refused for having too many elements first uses more memory than the P4 has while it is being read. | Found 2026-11-28: the Albert Einstein article (1.9 MB HTML, 28k nodes, within the 2 MB document limit) peaks at 13.6 MB during parse before Limits::dom_nodes (20k) rejects it. Done when: oversized documents are rejected before the parse can pass the cap (e.g. a cheap tag count before parsing, or a dom_nodes default consistent with 12 MB, an owner call), with a heap-cap case. Done 2026-11-29: engine::estimate_nodes counts start tags, comments and text runs before parsing (91-99 % of the parsed count, never above); over Limits::dom_nodes the placeholder is shown unparsed. Einstein peaks at 1.93 MB; heap-cap runs a generated 50 k-node page (1.75 MB, 15.86 without the pre-scan). The default limit is unchanged; 10 k is proposed (eng-decide-dom-nodes-limit). |  |  |  |  |
-| `eng-decide-strip-cache-in-gate` | Decide: strip cache in gate |  |  | Decide whether the scroll cache's screen memory counts against the P4's 12 MB engine heap; medium articles fit only if it does not, or after more savings. | Config::strip_margin says the strip cache is framebuffer-class memory counted apart from the engine heap, but heap-cap counts it. The first render now adds 1.7-2.0 MB over the settled heap on every page, about 1.25 MB of it the screen's strips. ESP32: gate peak 12.53 MB with them, about 11.3 without. Options: gate excludes the strips, or further levers (Taffy cache, lazy text). |  |  |  |  |
-| `eng-decide-dom-nodes-limit` | Decide: node limit default |  |  | Decide whether pages with more than 10 000 elements should be refused up front, since none measured that large fits in the P4's memory. | Proposal in docs/m1/heap.md: lower Limits::dom_nodes from 20 000 to 10 000. Every page measured to fit has at most 6.1 k nodes; every article-like page from 10 k up needs 15.5 MB or more. The pre-scan makes the check free before parsing. |  |  |  |  |
+| `eng-decide-strip-cache-in-gate` | Decide: strip cache in gate |  |  | The owner decided the scroll cache counts as device memory: the gate holds the engine heap to 12 MB and engine plus scroll cache to 18 MB, each measured on its own. | Decided 2026-11-29. Counts. The gate is split: engine heap without the strip cache at most 12 MB, device total (engine plus strip cache, after a worst-case scroll and navigation) at most 18 MB. Built in ci-gate-engine-and-device-heap; budget in docs/m1/heap.md. |  |  |  |  |
+| `eng-decide-dom-nodes-limit` | Decide: node limit default |  |  | The owner chose to keep the limit at 20 000 elements. | Decided 2026-11-29: Limits::dom_nodes stays 20 000 (the 10 000 proposal was not taken). Consequence: text-heavy pages of roughly 8 000 to 20 000 elements pass the limit but exceed the heap cap and abort, see eng-defect-nodes-over-heap-abort. |  |  |  |  |
+| `eng-decide-dithering` | Decide: dither RGB565 |  |  | The owner turned dithering on for the 16-bit colour conversion, since an earlier experiment showed it removes the gradient bands. | Decided 2026-11-29. An earlier experiment (page-keyed 4x4 Bayer) removed the dashboard's gradient bands and changed about 26 % of its pixels. |  |  |  |  |
+| `eng-dither-rgb565` | Ordered dither in RGB565 |  | 4x4 Bayer keyed on page coordinates; dashboard 26 % of pixels change, gradients lose their bands | Colours are now rounded to 16 bits with a fixed dot pattern tied to the position on the page, so a gradient looks smooth and the same page point is the same pixel however it was drawn or scrolled. | Done when: the conversion dithers, strips, damage rects and scrolled blits agree bit for bit, and the goldens are regenerated. Done 2026-11-29: the threshold depends on (x, page y), so a strip, a damage redraw and a scrolled blit of one page point match (test dithering_depends_on_the_page_point_not_on_the_scroll_or_the_path, and the existing blit-against-full-render tests). 0 and 255 stay exact, so white is still 0xFFFF. Fixed boxes are keyed on screen coordinates so they do not shimmer while the page scrolls; the test reference does the same. Goldens regenerated: 18-28 % of pixels changed (dashboard 26 %, article 19 %, links 28 %, bigpage 18 %). The S3 QEMU screenshot golden is a firmware test pattern, not our engine, and is unchanged. One test (cache-miss fill) now allows the known one-pixel, one-step difference from vello_cpu's 4-row tiles. |  |  |  |  |
+| `eng-defect-navigation-overlap` | Old page kept during navigation |  | bigpage to bigpage: 19.7 MB device total and 15.9 MB engine; after dropping the old page first 14.7 and 10.9 | Opening a second page parsed it while the first was still in memory, so two pages' worth of memory was needed at once; the old page is now released first. | Found 2026-11-29 by the worst-case run of the new gate: the old document was replaced only after the new one was parsed. Fixed by clearing it at the start of parse(). The strip buffers stay in the cache's pool and are reused. |  |  |  |  |
+| `eng-defect-nodes-over-heap-abort` | Pages over the heap abort |  | Text-heavy pages of 12 k and 15 k nodes abort under the 12 MB cap (they need 15.9 and 19.0 MB) | With the node limit kept at 20 000, a text-heavy page of 12 000 to 20 000 elements is accepted but needs more memory than the P4's engine budget, and the program stops with an out-of-memory error instead of showing a placeholder. | Found 2026-11-29 (wasm32, 12 MB engine cap, generated paragraph pages with bold and links, about 9 nodes per paragraph): 12 k nodes needs 15.9 MB engine heap (settled peak 15.6), 15 k nodes 19.0 MB; both abort with memory allocation failed, not a placeholder. ADR 0003 and the plan require a placeholder, never an OOM abort. Earlier prefix measurements (docs/m1/heap.md) put every article-like page from 10 k nodes at 15.5 MB or more. Not designed here: candidates are a lower limit (the owner kept 20 000), a limit on laid-out text, or a heap-based refusal. Done when a page over the cap shows the placeholder and heap-cap has a case for it. |  |  |  |  |
 <!-- END GENERATED: table-eng -->

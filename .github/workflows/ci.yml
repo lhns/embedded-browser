@@ -94,8 +94,9 @@ jobs:
               - 'scripts/scan-*'
               - '.github/workflows/ci.yml'
 
-  # The corpus through the core API on 32-bit wasm under a capped heap: fails over the
-  # P4 cap (12 MB); the S3 tier (4 MB) is reported only.
+  # The corpus through the core API on 32-bit wasm under a capped heap: fails over the P4
+  # caps (engine heap 12 MB; engine plus strip cache 18 MB after a worst-case scroll and
+  # navigation, docs/m1/heap.md). The S3 tier (4 MB engine heap) is reported only.
   heap-cap:
     needs: changes
     if: needs.changes.outputs.heap == 'true'
@@ -113,7 +114,7 @@ jobs:
       - run: cargo build -p measure --release
       - name: Heap cap
         shell: bash
-        run: ./target/release/measure heap-cap --wasm target/wasm32-wasip1/release/measure.wasm --cap-mb 12 --s3-mb 4 | tee -a "$GITHUB_STEP_SUMMARY"
+        run: ./target/release/measure heap-cap --wasm target/wasm32-wasip1/release/measure.wasm --cap-mb 12 --total-cap-mb 18 --s3-mb 4 | tee -a "$GITHUB_STEP_SUMMARY"
 
   # P4 firmware cross-build in the Docker image (ADR 0006) and the app image size gate.
   cross-p4:

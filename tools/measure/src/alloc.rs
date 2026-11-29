@@ -27,9 +27,12 @@ pub enum Cat {
     Style = 5,
     /// `heap-attr` only: box construction, Parley text layout and Taffy (`resolve`).
     Layout = 6,
+    /// Strip-cache band buffers (the core raises `STRIP_ALLOC` while allocating one). They
+    /// are framebuffer-class memory: reported apart from the engine heap (docs/m1/heap.md).
+    Strip = 7,
 }
 
-pub const CATS: [Cat; 7] = [
+pub const CATS: [Cat; 8] = [
     Cat::Other,
     Cat::Dom,
     Cat::Text,
@@ -37,6 +40,7 @@ pub const CATS: [Cat; 7] = [
     Cat::Raster,
     Cat::Style,
     Cat::Layout,
+    Cat::Strip,
 ];
 pub const N: usize = CATS.len();
 
@@ -50,6 +54,7 @@ impl Cat {
             Cat::Raster => "raster",
             Cat::Style => "style",
             Cat::Layout => "layout",
+            Cat::Strip => "strip cache",
         }
     }
 }
@@ -63,17 +68,32 @@ static AT_PEAK: [AtomicIsize; N] = [const { AtomicIsize::new(0) }; N];
 /// Live block count, and its value at the peak (for estimating allocator overhead).
 static BLOCKS: AtomicIsize = AtomicIsize::new(0);
 static BLOCKS_AT_PEAK: AtomicIsize = AtomicIsize::new(0);
+/// Peak of the live total without the strip cache (the engine heap), and the strip bytes at
+/// that moment.
+static ENGINE_PEAK: AtomicIsize = AtomicIsize::new(0);
 /// Allocations that would take the live total past this fail (return null), as on a
 /// device whose heap is full. `isize::MAX` means no cap.
 static CAP: AtomicIsize = AtomicIsize::new(isize::MAX);
+/// The same for the live total without the strip cache; strip allocations are checked
+/// against `CAP` only.
+static ENGINE_CAP: AtomicIsize = AtomicIsize::new(isize::MAX);
 
-/// Make allocations beyond `bytes` of live heap fail.
-pub fn set_cap(bytes: isize) {
-    CAP.store(bytes, Relaxed);
+/// Make allocations beyond `engine` bytes of live heap without the strip cache, or beyond
+/// `total` bytes with it, fail.
+pub fn set_caps(engine: isize, total: isize) {
+    ENGINE_CAP.store(engine, Relaxed);
+    CAP.store(total, Relaxed);
 }
 
-fn over_cap(extra: usize) -> bool {
-    TOTAL.load(Relaxed).saturating_add(extra as isize) > CAP.load(Relaxed)
+fn over_cap(extra: usize, strip: bool) -> bool {
+    let total = TOTAL.load(Relaxed).saturating_add(extra as isize);
+    let engine =
+        total - LIVE[Cat::Strip as usize].load(Relaxed) - if strip { extra as isize } else { 0 };
+    total > CAP.load(Relaxed) || engine > ENGINE_CAP.load(Relaxed)
+}
+
+fn strip_flag() -> bool {
+    embedded_browser::STRIP_ALLOC.load(Relaxed)
 }
 
 /// Header size in front of each block: enough for the tag and the block's alignment.
@@ -88,6 +108,10 @@ impl Counting {
         LIVE[cat as usize].fetch_add(delta, Relaxed);
         let total = TOTAL.fetch_add(delta, Relaxed) + delta;
         // Single engine thread: a plain compare is good enough for the peak snapshot.
+        let engine = total - LIVE[Cat::Strip as usize].load(Relaxed);
+        if engine > ENGINE_PEAK.load(Relaxed) {
+            ENGINE_PEAK.store(engine, Relaxed);
+        }
         if total > PEAK.load(Relaxed) {
             PEAK.store(total, Relaxed);
             BLOCKS_AT_PEAK.store(BLOCKS.load(Relaxed), Relaxed);
@@ -100,7 +124,8 @@ impl Counting {
 
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if over_cap(layout.size()) {
+        let strip = strip_flag();
+        if over_cap(layout.size(), strip) {
             return std::ptr::null_mut();
         }
         let h = header(layout.align());
@@ -112,7 +137,11 @@ unsafe impl GlobalAlloc for Counting {
         if base.is_null() {
             return base;
         }
-        let cat = PHASE.load(Relaxed);
+        let cat = if strip {
+            Cat::Strip as u8
+        } else {
+            PHASE.load(Relaxed)
+        };
         // SAFETY: base..base+h is ours; the tag sits in the byte just before the user block.
         unsafe {
             let user = base.add(h);
@@ -137,7 +166,7 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        if new_size > layout.size() && over_cap(new_size - layout.size()) {
+        if new_size > layout.size() && over_cap(new_size - layout.size(), false) {
             return std::ptr::null_mut();
         }
         let h = header(layout.align());
@@ -178,6 +207,8 @@ pub struct Snapshot {
     pub live: [isize; N],
     pub total: isize,
     pub peak: isize,
+    /// Peak of the live total without the strip cache.
+    pub engine_peak: isize,
     pub at_peak: [isize; N],
     pub blocks_at_peak: isize,
 }
@@ -186,6 +217,7 @@ pub fn snapshot() -> Snapshot {
     let mut s = Snapshot {
         total: TOTAL.load(Relaxed),
         peak: PEAK.load(Relaxed),
+        engine_peak: ENGINE_PEAK.load(Relaxed),
         blocks_at_peak: BLOCKS_AT_PEAK.load(Relaxed),
         ..Default::default()
     };
@@ -199,6 +231,10 @@ pub fn snapshot() -> Snapshot {
 /// Restart peak tracking from the current live total.
 pub fn reset_peak() {
     PEAK.store(TOTAL.load(Relaxed), Relaxed);
+    ENGINE_PEAK.store(
+        TOTAL.load(Relaxed) - LIVE[Cat::Strip as usize].load(Relaxed),
+        Relaxed,
+    );
     BLOCKS_AT_PEAK.store(BLOCKS.load(Relaxed), Relaxed);
     for i in 0..N {
         AT_PEAK[i].store(LIVE[i].load(Relaxed), Relaxed);

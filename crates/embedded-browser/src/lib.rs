@@ -27,6 +27,8 @@ mod engine;
 mod events;
 mod net;
 mod strips;
+#[cfg(feature = "alloc-tag")]
+pub use strips::STRIP_ALLOC;
 
 #[cfg(test)]
 mod input_tests;
@@ -55,10 +57,12 @@ pub struct Config {
     /// Height of a raster band. Each band is painted separately, so the raster buffer is
     /// `width * band_height` pixels instead of a full frame (ADR 0002).
     pub band_height: u16,
-    /// Rows of page kept in the strip cache above and below the screen. This is
-    /// framebuffer-class memory (PSRAM on the device), counted apart from the engine's
-    /// heap (docs/m1/heap.md); 0 caches only the screen, which still scrolls but fills
-    /// strips as it goes.
+    /// Rows of page kept in the strip cache above and below the screen. The cache is
+    /// framebuffer-class memory (PSRAM on the device) and counts against the device's memory
+    /// beside the engine heap: the CI gate holds the engine heap to 12 MB and engine plus
+    /// cache to 18 MB (docs/m1/heap.md). Set it per board: the default 600 is 3.8 MB at
+    /// 1024x600, 800x480 with 600 is about 2.7 MB, which is too much for an 8 MB chip. 0
+    /// caches only the screen, which still scrolls but fills strips as it goes.
     pub strip_margin: u16,
     /// How far a finger may move, in pixels, and still be a tap.
     pub tap_slop: u16,

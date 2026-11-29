@@ -1,11 +1,19 @@
-//! Heap-cap gate: each page goes through the public `embedded-browser` API (load, settle,
-//! render one screen in bands) in a fresh process whose heap is capped. CI runs it on
-//! wasm32-wasip1, whose layout matches the 32-bit device (docs/m0/host-results.md).
+//! Heap-cap gate: each page goes through the public `embedded-browser` API in a fresh
+//! process whose heap is capped, and is judged on two numbers (docs/m1/heap.md, roadmap
+//! `eng-decide-strip-cache-in-gate`):
 //!
-//! The 1024x600 RGB565 framebuffer is allocated before measuring and not counted: on the
-//! device it is the panel's buffer. Allocator overhead per block is not counted either.
+//! - **engine heap**, the live heap without the strip cache, at most `--cap-mb` (12 MB). Strip
+//!   bytes are tagged when allocated (`STRIP_ALLOC`), not subtracted afterwards;
+//! - **device total**, engine plus strip cache, at most `--total-cap-mb` (18 MB), in a
+//!   worst-case run: load the page, scroll until the strip cache is full (or the page ends),
+//!   then navigate to the heaviest page of the run and scroll that too.
+//!
+//! CI runs it on wasm32-wasip1, whose layout matches the 32-bit device
+//! (docs/m0/host-results.md). The 1024x600 RGB565 framebuffer is allocated before measuring
+//! and not counted: on the device it is the panel's buffer. Allocator overhead per block is
+//! not counted either.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use embedded_browser::{Browser, Config, FileNet};
@@ -16,59 +24,161 @@ use crate::{field, mb, opt, page_name, pages};
 const MB: f64 = 1024.0 * 1024.0;
 
 /// Pages reported but not gated: they run under a high cap and never fail the gate. None at
-/// the moment: textpage, which tracks the text-block cost (docs/m1/heap.md), was 14.3 MB and
-/// is gated since the Blitz fork's text compaction brought it to 10.3 MB.
+/// the moment.
 const INFORMATIONAL: [&str; 0] = [];
 const INFORMATIONAL_CAP_MB: f64 = 64.0;
 
-/// One page under `--cap-mb`; prints `page=.. peak=..` and aborts if the cap is hit.
+fn url_of(page: &str) -> String {
+    let abs = std::path::absolute(page).expect("absolute path");
+    url::Url::from_file_path(&abs)
+        .expect("file url")
+        .to_string()
+}
+
+fn settle(browser: &mut Browser<FileNet>) {
+    for _ in 0..10_000 {
+        browser.tick();
+        if browser.is_idle() {
+            break;
+        }
+    }
+    assert!(browser.is_idle(), "page did not settle");
+}
+
+/// Scroll down until the strip cache holds its configured maximum, or the page ends. Each
+/// stop ticks the prefetch (one band per tick) and draws the screen.
+fn fill_strips(browser: &mut Browser<FileNet>, fb: &mut [u16], w: usize, max: usize) {
+    for _ in 0..200 {
+        for _ in 0..80 {
+            browser.tick();
+        }
+        browser.render_raw(fb, w);
+        if browser.strip_cache_bytes() >= max || !browser.scroll_by(300) {
+            break;
+        }
+    }
+}
+
+/// One page under `--cap-mb` (engine heap) and `--total-cap-mb` (with the strip cache);
+/// prints one line of fields and aborts if a cap is hit. With `--next <page>`, the worst-case
+/// navigation follows.
 pub fn page(args: &[String]) {
     let page = PathBuf::from(args.first().expect("page"));
-    let cap_mb: f64 = opt(args, "--cap-mb").map_or(12.0, |c| c.parse().expect("cap"));
+    let engine_cap: f64 = opt(args, "--cap-mb").map_or(12.0, |c| c.parse().expect("cap"));
+    let total_cap: f64 = opt(args, "--total-cap-mb").map_or(18.0, |c| c.parse().expect("cap"));
     let mut config = Config::default();
     if let Some(b) = opt(args, "--band") {
         config.band_height = b.parse().expect("band height");
     }
     let (w, h) = (usize::from(config.width), usize::from(config.height));
+    let strip_max = config.strip_cache_bytes();
     let mut fb = vec![0u16; w * h];
-    let abs = std::path::absolute(&page).expect("absolute path");
-    let url = url::Url::from_file_path(&abs)
-        .expect("file url")
-        .to_string();
+    let url = url_of(&page.to_string_lossy());
+    let next = opt(args, "--next").map(url_of);
 
     alloc::reset_peak();
     let base = alloc::snapshot();
-    alloc::set_cap(base.total + (cap_mb * MB) as isize);
-    let (settled, damage) = alloc::in_phase(Cat::Dom, || {
+    alloc::set_caps(
+        base.total + (engine_cap * MB) as isize,
+        base.total + (total_cap * MB) as isize,
+    );
+    let (settled, a, nav, b, strip_a, damage) = alloc::in_phase(Cat::Dom, || {
         let mut browser = Browser::new(config, FileNet::default());
         browser.load(&url);
-        for _ in 0..10_000 {
-            browser.tick();
-            if browser.is_idle() {
-                break;
-            }
-        }
-        assert!(browser.is_idle(), "page did not settle");
+        settle(&mut browser);
         let settled = alloc::snapshot();
-        (settled, browser.render_raw(&mut fb, w))
+        let damage = browser.render_raw(&mut fb, w);
+        fill_strips(&mut browser, &mut fb, w, strip_max);
+        let a = alloc::snapshot();
+        let strip_a = browser.strip_cache_bytes();
+        let (nav, b) = match &next {
+            Some(next) => {
+                // Peaks restart so the second page's parse and resolve show on their own.
+                alloc::reset_peak();
+                browser.load(next);
+                settle(&mut browser);
+                let nav = alloc::snapshot();
+                browser.render_raw(&mut fb, w);
+                fill_strips(&mut browser, &mut fb, w, strip_max);
+                (nav, alloc::snapshot())
+            }
+            None => (a, a),
+        };
+        (settled, a, nav, b, strip_a, damage.area())
     });
-    let end = alloc::snapshot();
-    alloc::set_cap(isize::MAX);
+    alloc::set_caps(isize::MAX, isize::MAX);
+    // The tagged bytes must equal the cache's own count.
+    assert_eq!(
+        a.live[Cat::Strip as usize] - base.live[Cat::Strip as usize],
+        strip_a as isize,
+        "tagged strip bytes differ from the cache's count"
+    );
+    let rel = |v: isize| v - base.total;
     println!(
-        "page={} peak={} settled_peak={} settled_live={} blocks_at_peak={} rendered_px={}",
+        "page={} engine_peak={} strip={} strip_max={strip_max} total_peak={} \
+         nav_engine_peak={} nav_total_peak={} second_engine_peak={} second_total_peak={} \
+         settled_peak={} settled_live={} blocks_at_peak={} rendered_px={damage}",
         page_name(&page),
-        end.peak - base.total,
-        settled.peak - base.total,
-        settled.total - base.total,
-        end.blocks_at_peak,
-        damage.area()
+        rel(a.engine_peak),
+        strip_a,
+        rel(a.peak),
+        rel(nav.engine_peak),
+        rel(nav.peak),
+        rel(b.engine_peak),
+        rel(b.peak),
+        rel(settled.peak),
+        rel(settled.total),
+        a.blocks_at_peak,
     );
 }
 
-/// Spawn `heap-cap-page` per page and fail unless every page stays under the P4 cap.
+/// Run `heap-cap-page` for `page` (and `--next` page) and return its output line, or the
+/// first stderr line. Under `--wasm`, paths are seen under `/repo`.
+fn spawn(wasm: Option<&str>, page: &Path, opts: &[String]) -> Result<String, String> {
+    let to_repo = |p: &str| format!("/repo/{}", p.replace('\\', "/"));
+    let mut cmd = match wasm {
+        Some(w) => {
+            let mut c = Command::new("node");
+            c.args(["--no-warnings", "tools/measure/wasi-run.mjs", w]);
+            c.arg("heap-cap-page").arg(to_repo(&page.to_string_lossy()));
+            c
+        }
+        None => {
+            let mut c = Command::new(std::env::current_exe().expect("exe"));
+            c.arg("heap-cap-page").arg(page);
+            c
+        }
+    };
+    let mut args = opts.iter();
+    while let Some(a) = args.next() {
+        cmd.arg(a);
+        if a == "--next" {
+            let p = args.next().expect("--next page");
+            cmd.arg(if wasm.is_some() {
+                to_repo(p)
+            } else {
+                p.clone()
+            });
+        }
+    }
+    let out = cmd.output().expect("spawn heap-cap-page");
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        Err(err
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("")
+            .to_owned())
+    }
+}
+
+/// Spawn `heap-cap-page` per page and fail unless every page stays under both P4 caps.
 pub fn run(args: &[String]) {
     let wasm = opt(args, "--wasm").map(str::to_owned);
     let cap: f64 = opt(args, "--cap-mb").map_or(12.0, |c| c.parse().expect("cap"));
+    let total: f64 = opt(args, "--total-cap-mb").map_or(18.0, |c| c.parse().expect("cap"));
     let s3: f64 = opt(args, "--s3-mb").map_or(4.0, |c| c.parse().expect("s3 tier"));
     // Drop option values so `pages` sees only page paths.
     let mut positional = Vec::new();
@@ -84,56 +194,80 @@ pub fn run(args: &[String]) {
     if positional.is_empty() {
         pages.push(oversized_page());
     }
-    let exe = std::env::current_exe().expect("exe");
-    println!("| page | peak MB | P4 gate (≤{cap} MB) | S3 tier (≤{s3} MB, informational) |");
-    println!("|---|---|---|---|");
-    let mut failed = false;
-    for page in pages {
-        let mut cmd = match &wasm {
-            Some(w) => {
-                let mut c = Command::new("node");
-                c.args(["--no-warnings", "tools/measure/wasi-run.mjs", w.as_str()]);
-                c.arg("heap-cap-page");
-                c.arg(format!(
-                    "/repo/{}",
-                    page.to_string_lossy().replace('\\', "/")
-                ));
-                c
+    let caps = |name: &str| -> Vec<String> {
+        let k = if INFORMATIONAL.contains(&name) {
+            INFORMATIONAL_CAP_MB / cap
+        } else {
+            1.0
+        };
+        vec![
+            "--cap-mb".to_owned(),
+            (cap * k).to_string(),
+            "--total-cap-mb".to_owned(),
+            (total * k).to_string(),
+        ]
+    };
+
+    // Pass 1 (engine heap alone) finds the heaviest page; pass 2 follows every page with a
+    // navigation to it.
+    let mut heaviest: Option<(isize, PathBuf)> = None;
+    for page in &pages {
+        if let Ok(line) = spawn(wasm.as_deref(), page, &caps(&page_name(page))) {
+            let e: isize = field(&line, "engine_peak").parse().expect("engine peak");
+            if heaviest.as_ref().is_none_or(|(m, _)| e > *m) {
+                heaviest = Some((e, page.clone()));
             }
-            None => {
-                let mut c = Command::new(&exe);
-                c.arg("heap-cap-page").arg(&page);
-                c
+        }
+    }
+    let heaviest = heaviest.map(|(_, p)| p);
+    if let Some(h) = &heaviest {
+        println!(
+            "Worst case: each page is scrolled until its strip cache is full, then the browser \
+             navigates to {} (the largest engine heap in this run) and scrolls that.\n",
+            page_name(h)
+        );
+    }
+    println!(
+        "| page | engine heap MB (≤{cap}) | strip cache MB | device total MB (≤{total}) | P4 gate | S3 tier (engine ≤{s3} MB, informational) |"
+    );
+    println!("|---|---|---|---|---|---|");
+    let mut failed = false;
+    for page in &pages {
+        let name = page_name(page);
+        let gated = !INFORMATIONAL.contains(&name.as_str());
+        let mut opts = caps(&name);
+        if let Some(h) = &heaviest {
+            opts.extend(["--next".to_owned(), h.to_string_lossy().into_owned()]);
+        }
+        let line = match spawn(wasm.as_deref(), page, &opts) {
+            Ok(l) => l,
+            Err(err) => {
+                println!("| {name} | over cap or failed | — | — | **fail**: {err} | — |");
+                failed |= gated;
+                continue;
             }
         };
-        let name = page_name(&page);
-        let gated = !INFORMATIONAL.contains(&name.as_str());
-        let page_cap = if gated { cap } else { INFORMATIONAL_CAP_MB };
-        cmd.args(["--cap-mb", &page_cap.to_string()]);
-        let out = cmd.output().expect("spawn heap-cap-page");
-        let line = String::from_utf8_lossy(&out.stdout).into_owned();
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            println!(
-                "| {name} | over cap or failed | **fail**: {} | — |",
-                err.lines().find(|l| !l.trim().is_empty()).unwrap_or("")
-            );
-            failed |= gated;
-            continue;
-        }
-        let peak: isize = field(&line, "peak").parse().expect("peak");
-        let p4 = peak as f64 <= cap * MB;
-        failed |= gated && !p4;
+        let get = |k: &str| -> isize { field(&line, k).parse().expect("field") };
+        // The engine figure is the page's own run; the navigation's peaks count for the
+        // device total and must stay under the engine cap too (an abort otherwise).
+        let engine = get("engine_peak");
+        let device = get("total_peak")
+            .max(get("nav_total_peak"))
+            .max(get("second_total_peak"));
+        let ok = engine as f64 <= cap * MB && device as f64 <= total * MB;
+        failed |= gated && !ok;
         println!(
-            "| {name} | {} | {} | {} |",
-            mb(peak),
-            match (gated, p4) {
+            "| {name} | {} | {} | {} | {} | {} |",
+            mb(engine),
+            mb(get("strip")),
+            mb(device),
+            match (gated, ok) {
                 (true, true) => "pass",
                 (true, false) => "**fail**",
                 (false, true) => "under (informational)",
                 (false, false) => "over (informational, not gated)",
             },
-            if peak as f64 <= s3 * MB {
+            if engine as f64 <= s3 * MB {
                 "fits"
             } else {
                 "over"

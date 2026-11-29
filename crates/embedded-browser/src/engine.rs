@@ -501,6 +501,9 @@ impl Engine {
     fn parse(&mut self, url: &str, html: &str) -> BaseDocument {
         // Requests queued by an earlier document are stale.
         lock(&self.queue).clear();
+        // The old page is replaced now, so its heap is free for the parse: with both alive
+        // the peak was the two pages added (bigpage to bigpage: 15.9 MB against 10.6).
+        self.doc = None;
         let config = DocumentConfig {
             viewport: Some(Viewport::new(
                 self.config.width.into(),
@@ -1107,6 +1110,7 @@ impl Engine {
                         &fixed,
                         (-(rect.x as f32), -(rect.y as f32)),
                         at,
+                        (u32::from(rect.x), u32::from(rect.y)),
                         (rect.width, rect.height),
                     );
                     sink(rect, &self.px)?;
@@ -1164,9 +1168,35 @@ impl Engine {
             &[],
             (0.0, 0.0),
             scroll,
+            (0, scroll.y as u32),
             (w, h),
         );
-        self.px.clone()
+        let mut frame = self.px.clone();
+        // Fixed boxes are dithered in screen coordinates (they do not move with the page),
+        // as their overlays are: take their rects from a second paint keyed that way.
+        let fixed = fixed_boxes(doc);
+        let rects = fixed_rects(doc, &fixed, w, h);
+        if !rects.is_empty() {
+            raster_at(
+                doc,
+                &mut self.renderer,
+                &mut self.rgba,
+                &mut self.px,
+                &[],
+                (0.0, 0.0),
+                scroll,
+                (0, 0),
+                (w, h),
+            );
+            for r in rects {
+                for y in usize::from(r.y)..usize::from(r.y) + usize::from(r.height) {
+                    let i = y * usize::from(w) + usize::from(r.x);
+                    let n = usize::from(r.width);
+                    frame[i..i + n].copy_from_slice(&self.px[i..i + n]);
+                }
+            }
+        }
+        frame
     }
 
     #[cfg(test)]
@@ -1262,6 +1292,7 @@ fn raster(
         fixed,
         (0.0, HIDDEN),
         at,
+        (u32::from(r.x), r.y),
         (r.w, r.h),
     );
 }
@@ -1287,6 +1318,7 @@ fn raster_at(
     fixed: &[NodeId],
     shift: (f32, f32),
     scroll: blitz_dom::Point<f64>,
+    dither: (u32, u32),
     (w, h): (u16, u16),
 ) {
     let saved_scroll = doc.viewport_scroll();
@@ -1314,11 +1346,15 @@ fn raster_at(
         rgba,
     );
     px.clear();
-    px.extend(rgba.chunks_exact(4).map(|p| {
-        // Premultiplied RGBA over an opaque white canvas.
-        let over = |c: u8| u32::from(c) + 255 - u32::from(p[3]);
-        to_rgb565(over(p[0]), over(p[1]), over(p[2]))
-    }));
+    for (row, line) in rgba.chunks_exact(usize::from(w) * 4).enumerate() {
+        let y = dither.1.wrapping_add(row as u32);
+        px.extend(line.chunks_exact(4).enumerate().map(|(col, p)| {
+            // Premultiplied RGBA over an opaque white canvas.
+            let over = |c: u8| u32::from(c) + 255 - u32::from(p[3]);
+            let t = BAYER[(y & 3) as usize][(dither.0.wrapping_add(col as u32) & 3) as usize];
+            to_rgb565(over(p[0]), over(p[1]), over(p[2]), t)
+        }));
+    }
     for (id, x, y) in saved {
         if let Some(node) = doc.get_node_mut(id) {
             let layout = node.final_layout_mut();
@@ -1426,8 +1462,15 @@ fn new_renderer(w: u16, h: u16) -> VelloCpuImageRenderer {
     VelloCpuImageRenderer::with_image_cache_config(w.into(), h.into(), cache)
 }
 
-fn to_rgb565(r: u32, g: u32, b: u32) -> u16 {
-    let q = |c: u32, max: u32| (c.min(255) * max + 127) / 255;
+/// 4x4 Bayer matrix. The threshold depends on the page position of a pixel only, so a strip,
+/// a damage rect and a blit of the same page point agree.
+const BAYER: [[u32; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+
+/// RGB888 to RGB565 with ordered dithering: threshold `t` (0..16) shifts the rounding point
+/// of each channel. 0 and 255 stay exact (white is `0xFFFF`, the not-ready background).
+fn to_rgb565(r: u32, g: u32, b: u32, t: u32) -> u16 {
+    let offset = (2 * t + 1) * 255 / 32;
+    let q = |c: u32, max: u32| (c.min(255) * max + offset) / 255;
     ((q(r, 31) << 11) | (q(g, 63) << 5) | q(b, 31)) as u16
 }
 
