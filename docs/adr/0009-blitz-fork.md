@@ -35,3 +35,12 @@ Date: 2026-11-28
   - `adf3664`: depend on the published parlance 0.1.1, as the 0.13.0 release resolves it. The repo's own copy at that commit is not the published code.
 - **Wiring:** parley, parley_engine, fontique and parley_data are patched in both manifests, next to the Blitz entries; parley_emoji follows from parley. The Blitz fork patches the same Parley revision in its own workspace, so it builds on its own.
 - **Bump rule:** a Parley bump follows the Blitz rule (new branch from the release commit, cherry-pick, re-pin both manifests). The Blitz fork's text-heap commit needs the Parley fork until upstream Parley has a `shrink_to_fit`.
+
+## Amendment, 2026-11-29: chunked parse with a stop
+- **Blitz patches, pin now `204f8fc446c144a2da19dc7497fba24401a36a5d`** (blitz-html only, docs/m1/truncate.md):
+  - `66e994ed`: `HtmlDocument::from_html_until(html, config, stop)` parses in chunks and calls `stop` after each; on `true` html5ever finishes as if the document ended there, so the tree is valid and the `<style>` and `<link>` already seen stay.
+  - `e3e93985`: CSS rule and stylesheet link counts in the progress.
+  - `d72c2be9`: chunks bounded to 8 KB.
+  - `68375c3e`, `6744bcbb`: count text past 16 KB in one text node.
+  - `204f8fc4`: fix a text-merge regression from `6744bcbb`.
+- **Why:** the engine cuts a page short at an estimated heap budget (`Limits::page_heap`) instead of rejecting it or running out of heap. Every parse now goes through the chunked code, and the goldens are unchanged.

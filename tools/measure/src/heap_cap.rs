@@ -191,8 +191,11 @@ pub fn run(args: &[String]) {
         }
     }
     let mut pages = pages(&positional);
+    let truncated = positional.is_empty().then(truncated_page);
     if positional.is_empty() {
         pages.push(oversized_page());
+        pages.push(truncated.clone().expect("generated"));
+        pages.push(long_pre_page());
     }
     let caps = |name: &str| -> Vec<String> {
         let k = if INFORMATIONAL.contains(&name) {
@@ -274,14 +277,43 @@ pub fn run(args: &[String]) {
             },
         );
     }
+    // The tightest navigation: the heaviest page, then a page that is cut short (docs/m1/truncate.md).
+    if let (Some(first), Some(next)) = (&heaviest, &truncated) {
+        let name = format!("{} then {}", page_name(first), page_name(next));
+        let opts = [
+            caps(&name),
+            vec!["--next".to_owned(), next.to_string_lossy().into_owned()],
+        ]
+        .concat();
+        match spawn(wasm.as_deref(), first, &opts) {
+            Ok(line) => {
+                let get = |k: &str| -> isize { field(&line, k).parse().expect("field") };
+                let engine = get("engine_peak").max(get("nav_engine_peak"));
+                let device = get("total_peak").max(get("nav_total_peak"));
+                let ok = engine as f64 <= cap * MB && device as f64 <= total * MB;
+                failed |= !ok;
+                println!(
+                    "| {name} | {} | {} | {} | {} | |",
+                    mb(engine),
+                    mb(get("strip")),
+                    mb(device),
+                    if ok { "pass" } else { "**fail**" }
+                );
+            }
+            Err(err) => {
+                println!("| {name} | over cap or failed | — | — | **fail**: {err} | |");
+                failed = true;
+            }
+        }
+    }
     if failed {
         std::process::exit(1);
     }
 }
 
-/// A generated page over `Limits::dom_nodes` (50 k nodes in 0.5 MB): the engine must reject it
-/// before parsing, since the parse alone would pass the cap (roadmap
-/// `eng-defect-parse-before-node-limit`). Written under `target/`, not committed.
+/// A generated page of 50 k nodes in 0.5 MB, over `Limits::dom_nodes`: the engine cuts it
+/// short at that many nodes (roadmap `eng-defect-parse-before-node-limit`). Written under
+/// `target/`, not committed.
 fn oversized_page() -> PathBuf {
     let path = PathBuf::from("target/heap-cap-oversized.html");
     let mut html = String::from("<!doctype html><title>oversized</title>");
@@ -289,5 +321,38 @@ fn oversized_page() -> PathBuf {
         html.push_str(&format!("<p>paragraph {i}</p>"));
     }
     std::fs::write(&path, html).expect("write the oversized page");
+    path
+}
+
+/// A text page of about 18 k nodes and 1.3 MB, under the node limit and heavy per node (three
+/// sentences with bold, italic and a link per paragraph): without the page cut it ran out of
+/// the heap (roadmap `eng-defect-nodes-over-heap-abort`).
+fn truncated_page() -> PathBuf {
+    let path = PathBuf::from("target/heap-cap-truncated.html");
+    let mut html = String::from("<!doctype html><title>truncated</title><body>");
+    for i in 0..2000 {
+        html.push_str(&format!(
+            "<p>Paragraph {i} of a long article. The quick brown fox jumps over the lazy dog,              and then it <b>runs back</b> across the field while the farmer waves.              Another sentence follows, with some <i>emphasis</i> and a <a href=\"#p{i}\">link</a>.              A last sentence ends the paragraph, long enough to wrap onto several lines of text              at this width, as the paragraphs of an encyclopedia article do.</p>"
+        ));
+    }
+    std::fs::write(&path, html).expect("write the truncated page");
+    path
+}
+
+/// 1.5 MB of log lines in one `<pre>`: a single text node, whose layout costs far more per
+/// byte than many small ones.
+fn long_pre_page() -> PathBuf {
+    let path = PathBuf::from("target/heap-cap-pre.html");
+    let mut html = String::from("<!doctype html><title>pre</title><pre>");
+    for i in 0..30_000 {
+        html.push_str(&format!(
+            "{i:06} INFO worker-{} request handled in {} ms
+",
+            i % 16,
+            i % 97
+        ));
+    }
+    html.push_str("</pre>");
+    std::fs::write(&path, html).expect("write the pre page");
     path
 }

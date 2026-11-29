@@ -45,6 +45,8 @@ mod keyboard_tests;
 mod scroll_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod truncate_tests;
 
 pub use blob::{BlobStore, NoStore};
 pub use embedded_graphics_core;
@@ -135,8 +137,13 @@ pub struct Limits {
     pub image_pixels: u64,
     /// Subresource requests per document; further requests fail.
     pub subresources: usize,
-    /// DOM nodes after parsing. Over the cap, a placeholder page is shown.
+    /// DOM nodes. The parse stops at this many and the page is cut short.
     pub dom_nodes: usize,
+    /// Estimated engine heap of one page, in bytes: the 12 MB engine heap minus the fixed
+    /// 2.4 MB, minus about 1.1 MB for navigation and unmeasured page shapes. The parse stops
+    /// when its cost (nodes, text, CSS rules) plus a reserve for stylesheets and images
+    /// reaches it; later stylesheets and images over it are dropped. See docs/m1/truncate.md.
+    pub page_heap: usize,
 }
 
 impl Default for Limits {
@@ -150,6 +157,7 @@ impl Default for Limits {
             image_pixels: 1024 * 1024,
             subresources: 128,
             dom_nodes: 20_000,
+            page_heap: 17 << 19, // 8.5 MB
         }
     }
 }

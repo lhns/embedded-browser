@@ -200,6 +200,11 @@ pub(crate) struct Engine {
     pending: HashMap<ReqId, Pending>,
     /// Subresource requests issued for the current document.
     subresources: usize,
+    /// Estimated heap of the current page (docs/m1/truncate.md): the parse's cost, plus
+    /// the stylesheets and images delivered since. Capped by `Limits::page_heap`.
+    ledger: usize,
+    /// Heap still held back for the page's linked stylesheets.
+    css_reserve: usize,
     /// Restyle/relayout needed.
     dirty: bool,
     /// The next render redraws the whole screen.
@@ -240,6 +245,8 @@ impl Engine {
             queue: Arc::default(),
             pending: HashMap::new(),
             subresources: 0,
+            ledger: 0,
+            css_reserve: 0,
             dirty: false,
             full: true,
             damage: Vec::new(),
@@ -433,14 +440,25 @@ impl Engine {
         };
         let body = response.body;
         if is_image(&body) {
+            let px = image_pixels(&body);
+            let cost = px.map_or(0, |px| 4 * px as usize);
             let too_big = body.len() > limits.image_bytes
-                || image_pixels(&body).is_none_or(|px| px > limits.image_pixels);
+                || px.is_none_or(|px| px > limits.image_pixels)
+                || self.ledger + self.css_reserve + cost > limits.page_heap;
+            if !too_big {
+                self.ledger += cost;
+            }
             let body = if too_big { placeholder_image() } else { body };
             handler.bytes(response.url, Bytes::from(body));
-        } else if body.len() > limits.subresource_bytes {
-            handler.error(response.url, "over the subresource size limit".into());
         } else {
-            handler.bytes(response.url, Bytes::from(body));
+            let cost = RULE_COST * count_rules(&body);
+            if body.len() > limits.subresource_bytes || self.ledger + cost > limits.page_heap {
+                handler.error(response.url, "over the subresource size limit".into());
+            } else {
+                self.ledger += cost;
+                self.css_reserve = self.css_reserve.saturating_sub(cost);
+                handler.bytes(response.url, Bytes::from(body));
+            }
         }
     }
 
@@ -470,26 +488,25 @@ impl Engine {
             );
             return self.open_placeholder(url, &msg);
         }
-        // The parse itself can pass the heap cap on a page the node limit rejects afterwards
-        // (a 1.9 MB Wikipedia article peaks at 13.6 MB parsing 28 k nodes), so count first.
-        let estimate = estimate_nodes(body);
-        if estimate > self.config.limits.dom_nodes {
-            let msg = format!(
-                "The page has about {estimate} elements, more than the {} limit.",
-                self.config.limits.dom_nodes
-            );
-            return self.open_placeholder(url, &msg);
-        }
+        // A page too big for the heap is cut short while it is parsed: the stop comes from the
+        // ledger (docs/m1/truncate.md), with `dom_nodes` as a backstop.
         let html = String::from_utf8_lossy(body);
-        let doc = self.parse(url, &html);
-        let nodes = doc.tree().len();
-        if nodes > self.config.limits.dom_nodes {
-            drop(doc);
-            let msg = format!(
-                "The page has {nodes} elements, more than the {} limit.",
-                self.config.limits.dom_nodes
-            );
-            return self.open_placeholder(url, &msg);
+        let (page_heap, dom_nodes) = (self.config.limits.page_heap, self.config.limits.dom_nodes);
+        let (mut cost, mut reserve) = (0, IMAGE_RESERVE);
+        let (mut doc, cut) = self.parse_until(url, &html, |p| {
+            cost = parse_cost(p);
+            reserve = IMAGE_RESERVE
+                + if p.stylesheet_links > 0 {
+                    CSS_RESERVE
+                } else {
+                    0
+                };
+            p.nodes >= dom_nodes || cost + reserve >= page_heap
+        });
+        self.ledger = cost;
+        self.css_reserve = reserve - IMAGE_RESERVE;
+        if let Some(parsed) = cut {
+            cut_short_note(&mut doc, parsed, html.len());
         }
         self.install(url, doc);
     }
@@ -501,11 +518,19 @@ impl Engine {
             escape(message),
             escape(url)
         );
-        let doc = self.parse(url, &html);
+        let (doc, _) = self.parse_until(url, &html, |_| false);
+        self.ledger = 0;
+        self.css_reserve = 0;
         self.install(url, doc);
     }
 
-    fn parse(&mut self, url: &str, html: &str) -> BaseDocument {
+    /// Parse until `stop` says so. Returns the input bytes parsed if it stopped early.
+    fn parse_until(
+        &mut self,
+        url: &str,
+        html: &str,
+        mut stop: impl FnMut(&blitz_html::ParseProgress) -> bool,
+    ) -> (BaseDocument, Option<usize>) {
         // Requests queued by an earlier document are stale.
         lock(&self.queue).clear();
         // The old page is replaced now, so its heap is free for the parse: with both alive
@@ -525,7 +550,12 @@ impl Engine {
             style_threading: StyleThreading::Sequential,
             ..Default::default()
         };
-        HtmlDocument::from_html(html, config).into_inner()
+        let mut parsed = 0;
+        let (doc, cut) = HtmlDocument::from_html_until(html, config, |p| {
+            parsed = p.input_bytes;
+            stop(p)
+        });
+        (doc.into_inner(), cut.then_some(parsed))
     }
 
     fn install(&mut self, url: &str, doc: BaseDocument) {
@@ -1572,58 +1602,52 @@ fn box_owner(doc: &BaseDocument, mut id: NodeId) -> NodeId {
     id
 }
 
-/// About as many nodes as parsing `html` creates, without parsing it: start tags, comments,
-/// and the text runs between tags, with the content of raw-text elements (`script`, `style`,
-/// `textarea`, `title`) as one text node. It ignores the nodes the parser adds (`html`,
-/// `head`, `body`) and `<` inside attribute values, so it errs low by a few nodes.
-pub(crate) fn estimate_nodes(html: &[u8]) -> usize {
-    const RAW_TEXT: [&[u8]; 4] = [b"script", b"style", b"textarea", b"title"];
-    let find = |from: usize, pat: &[u8]| {
-        html.get(from..)
-            .and_then(|rest| rest.windows(pat.len()).position(|w| w == pat))
-            .map(|i| from + i)
+// Ledger weights, wasm32 bytes: an upper bound of the engine heap (docs/m1/truncate.md).
+const NODE_COST: usize = 720;
+const TEXT_COST: usize = 42;
+const RULE_COST: usize = 1300;
+/// Extra per byte of a text node past 16 KB: one huge block costs about 124 B per byte laid
+/// out, and more once scrolled (painting does not cull inside a block).
+const LONG_TEXT_COST: usize = 120;
+/// Held back while parsing, for linked stylesheets and for images.
+const CSS_RESERVE: usize = 1792 << 10;
+const IMAGE_RESERVE: usize = 1 << 20;
+
+fn parse_cost(p: &blitz_html::ParseProgress) -> usize {
+    NODE_COST * p.nodes
+        + TEXT_COST * p.text_bytes
+        + RULE_COST * p.style_rules
+        + LONG_TEXT_COST * p.long_text_bytes
+}
+
+/// CSS rules of a stylesheet, counted as `{`.
+fn count_rules(css: &[u8]) -> usize {
+    css.iter().filter(|&&b| b == b'{').count()
+}
+
+/// Append the "page cut short" note at the end of the body.
+fn cut_short_note(doc: &mut BaseDocument, parsed: usize, total: usize) {
+    use blitz_dom::node::Attribute;
+    use blitz_dom::{QualName, local_name, ns};
+    let Some(body) = doc.query_selector("body").ok().flatten() else {
+        return;
     };
-    let (mut nodes, mut i, mut in_text) = (0, 0, false);
-    while i < html.len() {
-        if html[i] != b'<' {
-            nodes += usize::from(!in_text);
-            in_text = true;
-            i += 1;
-            continue;
-        }
-        in_text = false;
-        let rest = &html[i + 1..];
-        if rest.starts_with(b"!--") {
-            nodes += 1;
-            i = find(i + 4, b"-->").map_or(html.len(), |e| e + 3);
-        } else if rest.first().is_some_and(u8::is_ascii_alphabetic) {
-            nodes += 1;
-            let name_len = rest
-                .iter()
-                .position(|c| !c.is_ascii_alphanumeric())
-                .unwrap_or(rest.len());
-            let name = &rest[..name_len];
-            i = find(i, b">").map_or(html.len(), |e| e + 1);
-            if RAW_TEXT.iter().any(|raw| name.eq_ignore_ascii_case(raw)) {
-                // Up to the matching end tag, whatever the content holds.
-                let mut end = i;
-                while let Some(lt) = find(end, b"</") {
-                    let tag = &html[lt + 2..];
-                    if tag.len() >= name.len() && tag[..name.len()].eq_ignore_ascii_case(name) {
-                        break;
-                    }
-                    end = lt + 2;
-                }
-                let close = find(end, b"</").unwrap_or(html.len());
-                nodes += usize::from(close > i);
-                i = close;
-            }
-        } else {
-            // An end tag, a doctype or a processing instruction: no node.
-            i = find(i, b">").map_or(html.len(), |e| e + 1);
-        }
-    }
-    nodes
+    let mut m = doc.mutate();
+    let style = "clear:both;margin:16px;padding:8px;border-top:1px solid #999;                 color:#555;font:14px sans-serif";
+    let p = m.create_element(
+        QualName::new(None, ns!(html), local_name!("p")),
+        vec![Attribute {
+            name: QualName::new(None, ns!(), local_name!("style")),
+            value: style.into(),
+        }],
+    );
+    let text = m.create_text_node(&format!(
+        "Page cut short — showing the first {} KB of {} KB.",
+        parsed >> 10,
+        total >> 10
+    ));
+    m.append_children(p, &[text]);
+    m.append_children(body, &[p]);
 }
 
 fn has_box(node: &Node) -> bool {
