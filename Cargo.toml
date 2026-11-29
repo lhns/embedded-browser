@@ -7,7 +7,8 @@ members = [
     "tools/js-spike",
     "tools/measure",
 ]
-exclude = ["boards/*"]
+# ESP-IDF only (esp-idf-svc), built with the boards in Docker.
+exclude = ["boards/*", "crates/embedded-browser-esp"]
 
 [workspace.package]
 version = "0.0.0"

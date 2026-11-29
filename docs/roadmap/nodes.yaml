@@ -864,3 +864,22 @@
   overview: false
   plain: "Pressing Enter in a field of a form that has several text fields and a Send button does nothing, as in the engine's text input, so the keyboard's Enter key cannot send such a form."
   notes: "Found 2026-11-29 with the on-screen keyboard: Blitz's implicit_form_submission (events/keyboard.rs) returns early when the form has more than one text-like field, without the HTML exception for a form with a submit button. Tapping the button works. Applies to a physical keyboard too. Fix is in the lhns/blitz fork. Done when Enter in testpages/form.html's name field requests /search with its fields."
+
+- id: plat-esp-adapters-s3-qemu
+  title: "Engine on the S3 in QEMU"
+  track: plat
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["docs/plat/s3-qemu-browser.md", "crates/embedded-browser-esp", "boards/s3-qemu-browser", "scripts/qemu-s3-browser.sh"]
+  verdict_quote: ""
+  headline: "The engine renders the dashboard at 800x480 on the S3 in QEMU, from flash and over emulated Ethernet, bit-identical to the host render"
+  depends_on: [eng-m1-render, plat-defect-s3-paint-crash]
+  replaced_by: []
+  lane: docker
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot."
+  notes: "Done when: the ESP adapters (esp_lcd panel, Net over esp_http_client, touch skeleton) exist, the firmware renders a corpus page in QEMU and its screenshot matches a golden locally and in CI. Done 2026-11-29: crates/embedded-browser-esp (EspLcdPanel, EspNet with worker threads and Mutex/Condvar queues, FT6x36/GT911 over embedded-hal I2C, unverified) and boards/s3-qemu-browser. The QEMU screendump equals the host simulator's 800x480 render pixel for pixel, flash and HTTP runs alike. PSRAM peak 2.5 MB, internal peak 278 of 479 KB with malloc threshold 0 (256 exhausted internal RAM), app image 7.16 MiB under the 8 MiB budget, 0 realigning functions. OpenCores Ethernet works (DHCP in about 1.3 s); HTTPS, touch and real panels are untested."

@@ -212,7 +212,7 @@ Generated on 2026-11-29.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Nov 2026</b>: 30 done, 1 abandoned</summary>
+<details><summary><b>Nov 2026</b>: 31 done, 1 abandoned</summary>
 
 - `ci-emulation-check`: Check ESP32 emulation options (✔ done · mixed). See whether the P4 boots in QEMU or Wokwi; otherwise emulate only the S3.
 - `ci-workspace-skeleton`: Workspace skeleton (✔ done · unrated). Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow.
@@ -246,6 +246,7 @@ Generated on 2026-11-29.
 - `eng-fork-text-heap`: Fork: cut text layout heap (✔ done · unrated). Change our Blitz (and if needed Parley) fork so text takes about half the memory, which lets medium-size articles fit on the P4.
 - `eng-m1-blobstore-http-cache`: BlobStore and HTTP cache (✔ done · unrated). Pages and their files are kept on storage, so a repeated visit or the back button needs no network.
 - `eng-m1-onscreen-keyboard`: M1 on-screen keyboard (✔ done · unrated). A small keyboard drawn on the screen lets you type into text fields.
+- `plat-esp-adapters-s3-qemu`: Engine on the S3 in QEMU (✔ done · unrated). The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot.
 
 </details>
 <!-- END GENERATED: done-by-month -->
@@ -256,7 +257,7 @@ Generated on 2026-11-29.
 Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 26 nodes (19 done, 3 next, 3 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 6 nodes (2 done, 4 blocked)
+- [plat - platform](roadmap/tracks/plat.md): 7 nodes (3 done, 4 blocked)
 - [js - JavaScript](roadmap/tracks/js.md): 6 nodes (2 done, 4 parked)
 - [ci - build and test](roadmap/tracks/ci.md): 5 nodes (4 done, 1 next)
 - [doc - documentation](roadmap/tracks/doc.md): 3 nodes (3 done)

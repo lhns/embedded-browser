@@ -11,15 +11,18 @@ Scope: ESP adapters and board firmware.
 flowchart TB
     plat_boards_p4_first{{"✔ ESP32-P4 first, then<br/>S3"}}
     plat_defect_s3_paint_crash>"✔ S3 crash in first<br/>paint"]
+    plat_esp_adapters_s3_qemu["✔ Engine on the S3 in<br/>QEMU"]
     plat_h1_p4_gate[/"⛔ H1 ESP32-P4 hardware<br/>gate"/]
     plat_h2_s3_gate[/"⛔ H2 ESP32-S3 hardware<br/>gate"/]
     plat_m2_p4_firmware["⛔ M2 P4 firmware"]
     plat_m3_s3_firmware["⛔ M3 S3 firmware"]
-    plat_boards_p4_first ~~~ plat_h2_s3_gate
-    plat_defect_s3_paint_crash ~~~ plat_m2_p4_firmware
-    plat_h1_p4_gate ~~~ plat_m2_p4_firmware
+    plat_boards_p4_first ~~~ plat_esp_adapters_s3_qemu
+    plat_defect_s3_paint_crash ~~~ plat_h1_p4_gate
+    plat_defect_s3_paint_crash ~~~ plat_h2_s3_gate
+    plat_esp_adapters_s3_qemu ~~~ plat_m2_p4_firmware
+    plat_h1_p4_gate ~~~ plat_m3_s3_firmware
     plat_h2_s3_gate ~~~ plat_m3_s3_firmware
-    plat_m2_p4_firmware ~~~ plat_m3_s3_firmware
+    plat_defect_s3_paint_crash --> plat_esp_adapters_s3_qemu
     plat_h1_p4_gate --> plat_m2_p4_firmware
     plat_h2_s3_gate --> plat_m3_s3_firmware
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
@@ -38,6 +41,7 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class plat_boards_p4_first decided
     class plat_defect_s3_paint_crash succ
+    class plat_esp_adapters_s3_qemu unrated
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware blocked
 ```
 <!-- END GENERATED: track-plat -->
@@ -53,6 +57,7 @@ flowchart TB
 | `plat-m2-p4-firmware` | M2 P4 firmware | feature | hardware | blocked | unrated |  |  | plat-h1-p4-gate, eng-m1-side-by-side-review, eng-m1-touch-events-forms, eng-m1-scroll-strip-cache |  |  |  |  |
 | `plat-m3-s3-firmware` | M3 S3 firmware | feature | hardware | blocked | unrated |  |  | plat-h2-s3-gate, eng-m1-side-by-side-review, eng-m1-touch-events-forms, eng-m1-scroll-strip-cache |  |  |  |  |
 | `plat-defect-s3-paint-crash` | S3 crash in first paint | defect | docker | done | unrated | 2026-11-27 | 2026-11-28 | eng-blitz-builds-esp |  |  |  | https://github.com/lhns/embedded-browser/pull/11; https://github.com/lhns/fearless_simd/tree/xtensa-align16; docs/m0/emulation-results.md; docs/adr/0007-xtensa-fork-and-soft-atomics.md |
+| `plat-esp-adapters-s3-qemu` | Engine on the S3 in QEMU | feature | docker | done | unrated | 2026-11-29 | 2026-11-29 | eng-m1-render, plat-defect-s3-paint-crash |  |  | The engine renders the dashboard at 800x480 on the S3 in QEMU, from flash and over emulated Ethernet, bit-identical to the host render | docs/plat/s3-qemu-browser.md; crates/embedded-browser-esp; boards/s3-qemu-browser; scripts/qemu-s3-browser.sh |
 
 ### Details per node
 
@@ -64,4 +69,5 @@ flowchart TB
 | `plat-m2-p4-firmware` | M2 P4 firmware |  |  | Browser firmware for the ESP32-P4 board with display, touch, Wi-Fi and HTTPS. | Done when: Wikipedia renders on the P4 hardware and scrolls by touch (DSI, GT911, Wi-Fi via esp-hosted on the C6, HTTPS). |  |  |  |  |
 | `plat-m3-s3-firmware` | M3 S3 firmware |  |  | Browser firmware for the two ESP32-S3 boards. | Done when: pages render and scroll by touch on the S3-BOX-3 (SPI) and then the 7-inch RGB board. If H2 fails on atomics, the S3 uses a software-atomics target spec (any Rust Arc or Mutex in PSRAM is affected, whatever the engine). Set Config::strip_margin for the board: 800x480 with margin 600 is about 2.7 MB of strips, too much for an 8 MB chip, so budget the S3 heap with the strip cache counted (docs/m1/heap.md). |  |  |  |  |
 | `plat-defect-s3-paint-crash` | S3 crash in first paint |  |  | The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum. | Done 2026-11-28. Cause: an Xtensa LLVM bug (espressif/llvm-project#140, open). Frames with locals aligned above 16 realign SP with a plain add after entry and then read stack arguments from the moved SP; fearless_simd's align(32/64) vector types trigger it in 4 vello_cpu functions. Not QEMU, not the heap. Fix: our fork lhns/fearless_simd, branch xtensa-align16 (patch f7044ee on the 1.3.0 release commit 2ac6acd), pinned by boards/p4-function-ev/Cargo.toml; nothing filed upstream (ADR 0007). Result: 0 realigning functions (scripts/scan-xtensa-realign.py) and the S3 QEMU hello-Blitz runs to eb-hello: done, checksum a144357b, identical to host and P4. CI (qemu-s3) builds, scans and boots it. Same work: malloc threshold 4096 -> 256 with a 96 KB internal reserve, the P4 QEMU hello-Blitz run, icount timing, and the S3 software-atomics target, now the S3 default. |  |  |  |  |
+| `plat-esp-adapters-s3-qemu` | Engine on the S3 in QEMU |  | The engine renders the dashboard at 800x480 on the S3 in QEMU, from flash and over emulated Ethernet, bit-identical to the host render | The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot. | Done when: the ESP adapters (esp_lcd panel, Net over esp_http_client, touch skeleton) exist, the firmware renders a corpus page in QEMU and its screenshot matches a golden locally and in CI. Done 2026-11-29: crates/embedded-browser-esp (EspLcdPanel, EspNet with worker threads and Mutex/Condvar queues, FT6x36/GT911 over embedded-hal I2C, unverified) and boards/s3-qemu-browser. The QEMU screendump equals the host simulator's 800x480 render pixel for pixel, flash and HTTP runs alike. PSRAM peak 2.5 MB, internal peak 278 of 479 KB with malloc threshold 0 (256 exhausted internal RAM), app image 7.16 MiB under the 8 MiB budget, 0 realigning functions. OpenCores Ethernet works (DHCP in about 1.3 s); HTTPS, touch and real panels are untested. |  |  |  |  |
 <!-- END GENERATED: table-plat -->

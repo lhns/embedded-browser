@@ -4,3 +4,7 @@
 
 [p4-function-ev]
 app_image_max_bytes = 8388608 # 8 MiB
+
+# The engine on the S3 (QEMU board; the S3 7" boards get the same budget). 16 MB flash.
+[s3-qemu-browser]
+app_image_max_bytes = 8388608 # 8 MiB
