@@ -520,7 +520,9 @@ dependencies = [
  "embedded-graphics-core",
  "image",
  "keyboard-types",
+ "kurbo",
  "parley",
+ "peniko",
  "taffy",
  "url",
 ]

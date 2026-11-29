@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sign up</title>
+<style>
+  /* Everything sits at a fixed place, so tests and the golden can tap it by coordinates. */
+  body { margin: 0; height: 900px; position: relative; background: #f7f8fa; color: #222; font: 20px/1.2 sans-serif; }
+  h1 { position: absolute; left: 40px; top: 24px; margin: 0; font-size: 32px; }
+  label { position: absolute; left: 40px; font-size: 16px; color: #555; }
+  input, textarea { position: absolute; left: 40px; width: 420px; box-sizing: border-box; padding: 8px; border: 2px solid #8a93a0; border-radius: 6px; background: #fff; font: 20px sans-serif; }
+  #name { top: 100px; height: 44px; }
+  #age { top: 180px; height: 44px; }
+  #note { top: 260px; height: 96px; }
+  #city { top: 700px; height: 44px; }
+  button { position: absolute; left: 520px; top: 300px; width: 140px; height: 44px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; font: 20px sans-serif; }
+  p { position: absolute; left: 520px; top: 100px; width: 440px; margin: 0; color: #555; }
+</style>
+</head>
+<body>
+<h1>Sign up</h1>
+<p>Tap a field to type. The keyboard appears at the bottom of the screen and the page scrolls to keep the field above it.</p>
+<form id="f" action="/search" method="get">
+  <label style="top: 76px">Name</label>
+  <input id="name" name="name" type="text" placeholder="Your name">
+  <label style="top: 156px">Age</label>
+  <input id="age" name="age" type="number">
+  <label style="top: 236px">Note</label>
+  <textarea id="note" name="note"></textarea>
+  <button id="send" type="submit">Send</button>
+  <label style="top: 676px">City</label>
+  <input id="city" name="city" type="text">
+</form>
+</body>
+</html>
