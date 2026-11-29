@@ -85,6 +85,11 @@ jobs:
               - 'Cargo.lock'
               - '.github/workflows/ci.yml'
             s3:
+              - 'crates/embedded-browser/**'
+              - 'crates/embedded-browser-assets/**'
+              - 'crates/embedded-browser-esp/**'
+              - 'testpages/dashboard.html'
+              - 'budget.toml'
               - 'docker/s3*'
               - 'boards/s3-*/**'
               - 'boards/p4-*/**'
@@ -160,14 +165,18 @@ jobs:
             out/*/*.txt
 
   # S3 in Espressif's QEMU: the screenshot test, then the hello-Blitz firmware (software-atomics target,
-  # fearless_simd fork): realign scan and a run to `eb-hello: done`. Cold caches: ~40 min.
+  # fearless_simd fork): realign scan and a run to `eb-hello: done`; then the engine itself
+  # (boards/s3-qemu-browser): realign scan, size gate, dashboard screenshot from flash and over
+  # HTTP against its golden. Cold caches: ~60 min.
   qemu-s3:
     needs: changes
     if: needs.changes.outputs.s3 == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      - name: Free disk space for three firmware target dirs
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
@@ -181,7 +190,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .cache/eb-s3
-          key: eb-s3-${{ hashFiles('boards/s3-qemu-test/Cargo.toml', 'boards/s3-qemu-test/Cargo.lock', 'boards/s3-qemu-test/sdkconfig.defaults', 'boards/p4-function-ev/Cargo.lock', 'boards/p4-function-ev/sdkconfig.defaults*', 'docker/s3.Dockerfile') }}
+          key: eb-s3-${{ hashFiles('boards/s3-qemu-test/Cargo.toml', 'boards/s3-qemu-test/Cargo.lock', 'boards/s3-qemu-test/sdkconfig.defaults', 'boards/p4-function-ev/Cargo.lock', 'boards/p4-function-ev/sdkconfig.defaults*', 'boards/s3-qemu-browser/Cargo.lock', 'boards/s3-qemu-browser/sdkconfig.defaults', 'docker/s3.Dockerfile') }}
           restore-keys: eb-s3-
       - name: Build firmware, boot in QEMU, compare screenshot
         run: |
@@ -192,6 +201,9 @@ jobs:
         run: EB_S3_CACHE="$PWD/.cache/eb-s3" scripts/build-s3-hello.sh
       - name: Hello-Blitz in QEMU (must reach done)
         run: TIMEOUT=600 scripts/qemu-s3-hello-blitz.sh
+      - name: Engine on the S3 in QEMU (realign scan, dashboard golden from flash and over HTTP)
+        run: EB_S3_CACHE="$PWD/.cache/eb-s3" scripts/qemu-s3-browser.sh
+      - run: scripts/size-gate.sh s3-qemu-browser out/qemu-s3-browser/app.bin
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -201,3 +213,7 @@ jobs:
             out/qemu-s3/diff.png
             out/qemu-s3/serial.log
             out/qemu-s3-hello/serial.log
+            out/qemu-s3-browser/*/screen.png
+            out/qemu-s3-browser/*/diff.png
+            out/qemu-s3-browser/*/serial.log
+            out/qemu-s3-browser/save-image.txt

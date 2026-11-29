@@ -1,0 +1,37 @@
+# ESP32-S3 with 8 MB octal PSRAM in Espressif's QEMU (S3 7" tier). Engine settings follow
+# boards/p4-function-ev/sdkconfig.defaults; the QEMU-only parts are marked.
+
+# 16 MB flash, ~14 MB factory app (partitions.csv, written by espflash).
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# PSRAM in the malloc heap; only tiny allocations stay internal, 96 KB of internal RAM stays
+# reserved for DMA, lwIP and internal-only allocations (docs/m0/esp-build-results.md).
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=98304
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# The engine thread's stack and the HTTP workers' stacks are in PSRAM (src/main.rs, EspNet).
+CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
+
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=16384
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=8192
+
+# A frame takes seconds on one core: no task watchdog.
+CONFIG_ESP_TASK_WDT_EN=n
+CONFIG_FREERTOS_HZ=1000
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+
+# TLS: dynamic record buffers in PSRAM (about 22 KB per connection instead of 42 KB internal).
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+
+# QEMU only: the OpenCores Ethernet MAC that Espressif's QEMU emulates (-nic user,model=open_eth).
+CONFIG_ETH_USE_OPENETH=y

@@ -1,0 +1,58 @@
+[package]
+name = "s3-qemu-browser"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "S3 firmware for Espressif's QEMU: the embedded-browser engine renders a corpus page to the virtual RGB panel"
+publish = false
+
+# Its own workspace: this crate builds for the ESP-IDF targets only (excluded from the host workspace).
+[workspace]
+
+[[bin]]
+name = "s3-qemu-browser"
+harness = false
+
+[dependencies]
+embedded-browser = { path = "../../crates/embedded-browser" }
+embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
+esp-idf-svc = "0.54"
+
+[build-dependencies]
+embuild = { version = "0.33.7", features = ["espidf"] }
+
+[package.metadata.esp-idf-sys]
+esp_idf_sdkconfig_defaults = ["sdkconfig.defaults"]
+
+# The Espressif QEMU RGB panel driver is an IDF component; bindings_header exposes it to Rust
+# as esp_idf_svc::sys::qemu_rgb.
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp_lcd_qemu_rgb", version = "1.0.2" }
+bindings_header = "bindings.h"
+bindings_module = "qemu_rgb"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+debug = false
+
+[profile.dev]
+opt-level = "s"
+
+# The same patches as boards/p4-function-ev (keep the revisions in step with it and the root
+# Cargo.toml): memmap2 stand-in, the fearless_simd Xtensa alignment fork (ADR 0007), and the
+# Blitz and Parley forks (ADR 0009).
+[patch.crates-io]
+memmap2 = { path = "../patches/memmap2" }
+fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee879ad754aa93cac9fa90b3b3b99e49279" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "256e680400b7bf49b6f4406e2fe6113762be488b" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "256e680400b7bf49b6f4406e2fe6113762be488b" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "256e680400b7bf49b6f4406e2fe6113762be488b" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "256e680400b7bf49b6f4406e2fe6113762be488b" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "256e680400b7bf49b6f4406e2fe6113762be488b" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "256e680400b7bf49b6f4406e2fe6113762be488b" }
+parley = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
+parley_engine = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
+fontique = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
+parley_data = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
