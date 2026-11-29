@@ -47,9 +47,9 @@ All Rust candidates use std and none has a JIT.
 | engine | result | aborts or hangs |
 |---|---|---|
 | QuickJS-ng | **pass, every case, both margins** | none. OOM is an `InternalError` (or `null` when even the error cannot be allocated); loops and regex end at the interrupt handler; depth ends at `set_max_stack_size` |
-| Boa 0.22 | fail | aborts ("memory allocation of N bytes failed") on object, string and array growth, as the only limits are a per-frame loop count, a recursion depth and a VM stack size; there is no heap limit or interrupt hook. Native stack overflow on nested source and on deep `JSON.stringify`. Regex backtracking hangs (killed after 60 s) |
-| Nova `591bf7b` | fail | no interrupt hook: both loops hang. Native stack overflow on recursion (its depth check is a fixed 3 500 frames), nested source and deep JSON. String doubling aborts. Arrays, Maps and `ArrayBuffer` fail cleanly (fallible reservation) |
-| Brimstone `cfbea08` | does not build for 32-bit | `MAX_HEAP_SIZE = 4 * GIGABYTE_BYTES` overflows `usize` (the heap is aligned to its maximum size so pointers can be masked), as does `MAX_ARRAY_BUFFER_SIZE = 1 << 32`. jemalloc is a hard dependency off MSVC. Its MSRV is 1.100, above the pinned esp 1.95 |
+| Boa 0.22 | fail | aborts ("memory allocation of N bytes failed") on object, string and array growth, as the only limits are a per-frame loop count, a recursion depth and a VM stack size; there is no heap limit or interrupt hook. At the 6 MB cap every growth case except `ArrayBuffer` aborts. Native stack overflow on nested source and on deep `JSON.stringify`. Regex backtracking hangs (killed after 60 s). Dropping a `Context` does not return its memory: 0.3–1.9 MB stays allocated after each case |
+| Nova `591bf7b` | fail | no interrupt hook: both loops hang. Native stack overflow on recursion (its depth check is a fixed 3 500 frames), nested source and deep JSON. String doubling aborts. At the 6 MB cap, object, property, Map, `repeat` and BigInt growth abort too, and a steady allocation loop panics; only array and `ArrayBuffer` growth fail cleanly (fallible reservation). Idle heap alone is 2.0 MB |
+| Brimstone `cfbea08` | does not build for 32-bit | `MAX_HEAP_SIZE = 4 * GIGABYTE_BYTES` overflows `usize` (the heap is aligned to its maximum size so pointers can be masked), as does `MAX_ARRAY_BUFFER_SIZE = 1 << 32`. jemalloc is a hard dependency off MSVC. It pins Rust 1.100 (`rust-toolchain.toml`), newer than the esp 1.95 toolchain |
 | ViperJS 0.3.0 | fail | aborts on string and array growth. On wasm32 and i686, nearly every script throws "a value that will not print" and `1+1` prints empty, while the same code works on x86_64 |
 | ViperJS `6a25ec4` | **fail at the device margin, pass at the loose one** | at 4 MB/6 MB, growing one object's properties aborts (`hashbrown` allocation failure): DR-0013's budget is an estimate, checked every 1 000 instructions, that leaves out property storage. A BigInt-squaring loop ignores the 2 s time budget (killed after 60 s): one long built-in call is not interruptible, as DR-0022 says. After a budget hit the same engine is unusable (`'reuse ' + 2` throws "string would be longer than a string may be"); a fresh engine works and memory returns to the baseline |
 
@@ -64,13 +64,13 @@ Verdict per candidate:
 
 ### Builds
 
-- Every Rust candidate except Brimstone builds for `wasm32-wasip1` with the repo's 1.95 toolchain. Boa and Nova did so from crates.io or git as tested; ViperJS was also built for i686.
+- **wasm32-wasip1** (1.95 toolchain): Boa 0.22 and ViperJS build, and ViperJS also builds for i686. Nova does not: its `usdt` tracing dependency pulls `thread-id`, which has no wasm32 implementation (a fork would have to drop the probes). Brimstone does not either (above).
 - `nova_vm` 1.0.0 from crates.io no longer builds with default features: `temporal_rs` 0.1.2 uses `icu_calendar`'s unstable API, which 2.4 broke. Git main pins its dependencies and builds, so a Nova dependency would be a git one.
 - **ESP targets were not attempted.** No candidate passed the runaway filter, so there was no reason to cross-build one (P4 `riscv32imafc-esp-espidf`, S3 Xtensa, realign scan). ViperJS has no dependencies and is plain std, so a build would probably succeed, but that would not change the result.
 
 ### Licences (cargo deny with the repo's `deny.toml`)
 
-- **Boa and ViperJS:** `licenses ok, sources ok` for their full trees, run in their probe crates.
+- **Boa 0.22 and ViperJS 0.3.0 (crates.io):** `licenses ok, sources ok` for their full trees, run in their probe crates. ViperJS has no dependencies, so its git main has the same licence result.
 - **Nova:** MPL-2.0, on ADR 0005's list. Its tree was not run through cargo deny once Nova failed the runaway filter.
 - **Git dependencies:** Nova, Brimstone and ViperJS `6a25ec4` are git dependencies outside `github.com/lhns`. In the workspace they would need an lhns fork (ADR 0008).
   - The probes are separate workspaces under `tools/js-bakeoff`, so none of this touches the root `Cargo.lock` or the CI deny job.

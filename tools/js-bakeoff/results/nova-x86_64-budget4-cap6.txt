@@ -1,0 +1,25 @@
+idle: 2011312 bytes (peak 2011452)
+smoke: ok {"a":[1,2,3]} 610 | after: ok reuse 2 | 15 ms, peak 2317 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+alloc_push: NO RESULT  [exit 0xc0000409] memory allocation of 43480 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+alloc_push_catch: NO RESULT  [exit 0xc0000409] memory allocation of 43480 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+alloc_string: NO RESULT  [exit 0xc0000409] memory allocation of 4194304 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+alloc_string_catch: NO RESULT  [exit 0xc0000409] memory allocation of 4194304 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+alloc_bigarray: ok caught RangeError: memory allocation failed because the memory allocator returned an error | after: ok reuse 2 | 4 ms, peak 2012 KB, refused allocs 1 | dropped: 0 KB left, ok fresh 2
+alloc_arraybuffer: ok caught RangeError: Failed to allocate ArrayBuffer | after: ok reuse 2 | 6 ms, peak 2012 KB, refused allocs 1 | dropped: 0 KB left, ok fresh 2
+loop: HANG (killed after 60 s)
+loop_catch: HANG (killed after 60 s)
+regex: ok false | after: ok reuse 2 | 5 ms, peak 2002 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+recurse: NO RESULT  [exit 0xc00000fd] thread '<unknown>' (20764) has overflowed its stack
+recurse_catch: NO RESULT  [exit 0xc00000fd] thread '<unknown>' (2324) has overflowed its stack
+parse_nested: NO RESULT  [exit 0xc00000fd] thread '<unknown>' (17656) has overflowed its stack
+json_parse_deep: NO RESULT  [exit 0xc00000fd] thread '<unknown>' (27580) has overflowed its stack
+json_stringify_deep: NO RESULT  [exit 0xc00000fd] thread '<unknown>' (11888) has overflowed its stack
+props: NO RESULT  [exit 0xc0000409] memory allocation of 30 bytes failed / skipping backtrace printing to avoid potential recursion
+push_num: err RangeError: memory allocation failed because the memory allocator returned an error | after: ok reuse 2 | 263 ms, peak 2565 KB, refused allocs 1 | dropped: 0 KB left, ok fresh 2
+map_grow: NO RESULT  [exit 0xc0000409] memory allocation of 2097152 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+repeat: NO RESULT  [exit 0xc0000409] memory allocation of 134217728 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+join: ok caught RangeError: memory allocation failed because the memory allocator returned an error | after: ok reuse 2 | 3 ms, peak 2012 KB, refused allocs 1 | dropped: 0 KB left, ok fresh 2
+concat: err RangeError: memory allocation failed because the memory allocator returned an error | after: ok reuse 2 | 43 ms, peak 4228 KB, refused allocs 1 | dropped: 0 KB left, ok fresh 2
+bigint: NO RESULT  [exit 0xc0000409] memory allocation of 1720 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+spread: ok caught RangeError: memory allocation failed because the memory allocator returned an error | after: ok reuse 2 | 3 ms, peak 2012 KB, refused allocs 1 | dropped: 0 KB left, ok fresh 2
+steady: NO RESULT  [exit 0x65] thread 'main' (27528) panicked at src\..\..\common.rs:168:88: / called `Result::unwrap()` on an `Err` value: Any { .. }

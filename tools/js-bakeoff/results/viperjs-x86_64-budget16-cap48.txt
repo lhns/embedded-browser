@@ -1,0 +1,25 @@
+idle: 672622 bytes (peak 673019)
+smoke: ok {"a":[1,2,3]} 610 | after: ok reuse 2 | 9 ms, peak 877 KB, refused allocs 0 | dropped: -1 KB left, ok fresh 2
+alloc_push: err Thrown("RangeError: the heap has grown past what this engine will allocate") | after: err Thrown("RangeError: the string would be longer than a string may be") | 206 ms, peak 19941 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+alloc_push_catch: err Thrown("RangeError: the resulting string would be too long") | after: err Thrown("RangeError: the string would be longer than a string may be") | 231 ms, peak 19943 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+alloc_string: err Thrown("RangeError: the string would be longer than a string may be") | after: ok reuse 2 | 8 ms, peak 8849 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+alloc_string_catch: ok caught RangeError: the string would be longer than a string may be | after: ok reuse 2 | 9 ms, peak 8850 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+alloc_bigarray: err Thrown("RangeError: the resulting string would be too long") | after: err Thrown("RangeError: the string would be longer than a string may be") | 606 ms, peak 21395 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+alloc_arraybuffer: ok caught RangeError: this ArrayBuffer is larger than this engine will allocate | after: ok reuse 2 | 3 ms, peak 658 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+loop: err Interrupted | after: ok reuse 2 | 2003 ms, peak 656 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+loop_catch: err Interrupted | after: ok reuse 2 | 2003 ms, peak 657 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+regex: err Interrupted | after: ok reuse 2 | 2006 ms, peak 662 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+recurse: err Thrown("RangeError: too much recursion") | after: ok reuse 2 | 22 ms, peak 4206 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+recurse_catch: ok caught RangeError: too much recursion | after: ok reuse 2 | 24 ms, peak 4207 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+parse_nested: err Syntax { message: "this nests too deeply", span: Span { start: 64, end: 65 } } | after: ok reuse 2 | 5 ms, peak 1047 KB, refused allocs 0 | dropped: -391 KB left, ok fresh 2
+json_parse_deep: ok caught RangeError: JSON nested too deeply for this engine | after: ok reuse 2 | 14 ms, peak 2429 KB, refused allocs 0 | dropped: -391 KB left, ok fresh 2
+json_stringify_deep: err Thrown("RangeError: the heap has grown past what this engine will allocate") | after: err Thrown("RangeError: the string would be longer than a string may be") | 195 ms, peak 19085 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+props: err Thrown("RangeError: the string would be longer than a string may be") | after: err Thrown("RangeError: the string would be longer than a string may be") | 760 ms, peak 32551 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+push_num: err Thrown("RangeError: the heap has grown past what this engine will allocate") | after: err Thrown("RangeError: the string would be longer than a string may be") | 1131 ms, peak 21393 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+map_grow: err Interrupted | after: ok reuse 2 | 2008 ms, peak 1681 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+repeat: ok caught RangeError: the resulting string would be too long | after: ok reuse 2 | 4 ms, peak 658 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+join: ok caught RangeError: the resulting string would be too long | after: ok reuse 2 | 847 ms, peak 17042 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+concat: err Thrown("RangeError: the heap has grown past what this engine will allocate") | after: err Thrown("RangeError: the string would be longer than a string may be") | 428 ms, peak 19409 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+bigint: HANG (killed after 60 s)
+spread: err Thrown("RangeError: the resulting string would be too long") | after: err Thrown("RangeError: the string would be longer than a string may be") | 448 ms, peak 21395 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+steady: err Interrupted | after: ok reuse 2 | 2005 ms, peak 4853 KB, refused allocs 0 | dropped: -1 KB left, ok fresh 2

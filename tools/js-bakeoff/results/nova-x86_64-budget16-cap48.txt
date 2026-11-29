@@ -1,0 +1,25 @@
+idle: 2011312 bytes (peak 2011452)
+smoke: ok {"a":[1,2,3]} 610 | after: ok reuse 2 | 11 ms, peak 2317 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+alloc_push: err RangeError: memory allocation failed because the memory allocator returned an error | after: ok reuse 2 | 261 ms, peak 9692 KB, refused allocs 1 | dropped: 0 KB left, ok fresh 2
+alloc_push_catch: ok caught RangeError: memory allocation failed because the memory allocator returned an error | after: ok reuse 2 | 396 ms, peak 9693 KB, refused allocs 1 | dropped: 0 KB left, ok fresh 2
+alloc_string: NO RESULT  [exit 0xc0000409] memory allocation of 33554432 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+alloc_string_catch: NO RESULT  [exit 0xc0000409] memory allocation of 33554432 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+alloc_bigarray: ok caught RangeError: memory allocation failed because the memory allocator returned an error | after: ok reuse 2 | 3 ms, peak 2012 KB, refused allocs 1 | dropped: 0 KB left, ok fresh 2
+alloc_arraybuffer: ok caught RangeError: Failed to allocate ArrayBuffer | after: ok reuse 2 | 5 ms, peak 2012 KB, refused allocs 1 | dropped: 0 KB left, ok fresh 2
+loop: HANG (killed after 60 s)
+loop_catch: HANG (killed after 60 s)
+regex: ok false | after: ok reuse 2 | 4 ms, peak 2002 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+recurse: NO RESULT  [exit 0xc00000fd] thread '<unknown>' (20332) has overflowed its stack
+recurse_catch: NO RESULT  [exit 0xc00000fd] thread '<unknown>' (23760) has overflowed its stack
+parse_nested: NO RESULT  [exit 0xc00000fd] thread '<unknown>' (23320) has overflowed its stack
+json_parse_deep: NO RESULT  [exit 0xc00000fd] thread '<unknown>' (21040) has overflowed its stack
+json_stringify_deep: NO RESULT  [exit 0xc00000fd] thread '<unknown>' (25968) has overflowed its stack
+props: err RangeError: memory allocation failed because the memory allocator returned an error | after: ok reuse 2 | 23134 ms, peak 15136 KB, refused allocs 1 | dropped: 0 KB left, ok fresh 2
+push_num: err RangeError: memory allocation failed because the memory allocator returned an error | after: ok reuse 2 | 213 ms, peak 2565 KB, refused allocs 1 | dropped: 0 KB left, ok fresh 2
+map_grow: NO RESULT  [exit 0xc0000409] memory allocation of 20971536 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+repeat: NO RESULT  [exit 0xc0000409] memory allocation of 134217728 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+join: ok caught RangeError: memory allocation failed because the memory allocator returned an error | after: ok reuse 2 | 4 ms, peak 2012 KB, refused allocs 1 | dropped: 0 KB left, ok fresh 2
+concat: NO RESULT  [exit 0x65] thread 'main' (19860) panicked at src\..\..\common.rs:168:88: / called `Result::unwrap()` on an `Err` value: Any { .. }
+bigint: NO RESULT  [exit 0xc0000409] memory allocation of 2215944 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+spread: ok caught RangeError: memory allocation failed because the memory allocator returned an error | after: ok reuse 2 | 5 ms, peak 2012 KB, refused allocs 1 | dropped: 0 KB left, ok fresh 2
+steady: ok done 2999999 | after: ok reuse 2 | 24349 ms, peak 8008 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2

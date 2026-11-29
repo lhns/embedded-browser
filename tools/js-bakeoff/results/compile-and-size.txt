@@ -1,0 +1,13 @@
+# x86_64 Windows host, release opt-level "s" (no LTO), compile only, min of 5, two runs each.
+viperjs htmx.min.js (52182 bytes): 60.40 ms, 56.32 ms
+quickjs htmx.min.js (52182 bytes): 11.01 ms, 11.88 ms
+viperjs 2x htmx in functions (104406 bytes): 105.84 ms, 107.54 ms
+quickjs 2x htmx in functions (104406 bytes): 28.91 ms, 29.34 ms
+viperjs petite-vue.iife.js (16901 bytes): 19.20 ms, 24.44 ms
+quickjs petite-vue.iife.js (16901 bytes): 5.70 ms, 6.87 ms
+# Stub DOM (tools/js-spike/src/stub_dom.js) evaluated with no-op hooks, x86_64, peak heap:
+viperjs: ok, control object load,setCurrentScript,domReady,step,now,collectTargets,interact,summary; peak 5714 KB
+quickjs: ok, same control object; peak 1460 KB
+# size-viperjs, fat LTO, opt-level "s", stripped, panic=abort:
+i686-pc-windows-msvc: with.exe 1657856, without.exe 107008 -> 1550848 bytes
+wasm32-wasip1: with.wasm 1719507, without.wasm 54609 -> 1664898 bytes

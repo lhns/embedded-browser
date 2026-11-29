@@ -502,7 +502,7 @@
   folded: []
   overview: false
   plain: "Check whether Nova, a JavaScript engine written in Rust, could replace QuickJS-ng on the device."
-  notes: "Done when: nova_vm is run through the runaway and idle-heap filters. Result: crates.io 1.0.0 no longer builds (temporal_rs vs icu_calendar 2.4), so git 591bf7b was tested: endless loops hang, recursion, nested source and deep JSON overflow a 256 KB stack, string doubling aborts, idle heap is 2.0 MB at x86_64, test262.fyi 76.8%, RegExp is non-compliant by its own README. MPL-2.0."
+  notes: "Done when: nova_vm is run through the runaway and idle-heap filters. Result: crates.io 1.0.0 no longer builds (temporal_rs vs icu_calendar 2.4), so git 591bf7b was tested: it does not build for wasm32 (usdt pulls thread-id), endless loops hang, recursion, nested source and deep JSON overflow a 256 KB stack, string doubling aborts, idle heap is 2.0 MB at x86_64, test262.fyi 76.8%, RegExp is non-compliant by its own README. MPL-2.0."
 
 - id: js-rust-engine-brimstone
   title: "Brimstone as the device JS engine"
