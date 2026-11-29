@@ -30,7 +30,8 @@ S3 tier settings (`src/main.rs`): bands of 32 rows, `strip_margin` 64, limits we
   one `esp_lcd_panel_draw_bitmap` per chunk. `swap_bytes` for big-endian SPI controllers. Verified on QEMU's panel
   only. RGB and DSI panels copy synchronously in `draw_bitmap`; SPI and I80 IO queue the transfer and need a wait
   on `on_color_trans_done` before the buffer is reused (not done).
-- **`EspNet`**: the core `Net` over `esp_http_client` (esp-idf-svc `EspHttpConnection`), HTTPS against the mbedTLS
+- **`EspNet`** (passes on `etag`, `last-modified`, `cache-control`, `expires` and `date` for the core's HTTP cache;
+  esp-idf-svc only looks headers up by name): the core `Net` over `esp_http_client` (esp-idf-svc `EspHttpConnection`), HTTPS against the mbedTLS
   certificate bundle. `fetch` queues; worker threads (2, 24 KB stacks in PSRAM) do the blocking I/O; `poll`
   drains completions on the engine thread. Queues are `Mutex` + `Condvar`, not `std::sync::mpsc`, whose
   64-byte-aligned `CachePadded` would hit the Xtensa realignment bug. It follows redirects itself (so `Response::url`
@@ -54,8 +55,9 @@ and over HTTP alike. That golden is therefore the host render, dithering include
 | `load` to idle (parse, style, layout) | 6.1 s | 4.5 s |
 | first `render` (15 bands, one 800x480 rect, through the bounce buffer) | 15.6 s | 20.7 s |
 
-Times are emulator wall clock on a busy Windows host (Docker Desktop) and vary run to run; they say nothing about
-the device. There is no instruction count: the S3's `-icount` mode hangs after the bootloader (emulation-results.md).
+Times are emulator wall clock on a busy Windows host (Docker Desktop) and vary run to run. On the GitHub runner
+(CI, same image) the same firmware takes 0.33-0.37 s to load and 1.76 s to render, about 10x less, which shows how
+much the host load dominates. Neither says anything about the device. There is no instruction count: the S3's `-icount` mode hangs after the bootloader (emulation-results.md).
 
 Heap (`HeapReport`; internal totals include the 96 KB `SPIRAM_MALLOC_RESERVE_INTERNAL` pool, see
 esp-build-results.md):

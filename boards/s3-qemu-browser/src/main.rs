@@ -162,12 +162,11 @@ impl Net for FlashNet {
         self.next += 1;
         let id = ReqId(1 << 63 | self.next);
         let result = match request.url.as_str() {
-            FLASH_URL => Ok(Response {
-                url: request.url,
-                status: 200,
-                content_type: Some("text/html".into()),
-                body: PAGE.to_vec(),
-            }),
+            FLASH_URL => {
+                let mut r = Response::new(request.url, 200, PAGE.to_vec());
+                r.content_type = Some("text/html".into());
+                Ok(r)
+            }
             other => Err(NetError::Failed(format!("not in flash: {other}"))),
         };
         self.done.push_back((id, result));

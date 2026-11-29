@@ -102,16 +102,19 @@ fn http(agent: &ureq::Agent, request: &Request) -> Result<Response, NetError> {
         .get("content-type")
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
+    let headers = response
+        .headers()
+        .iter()
+        .filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned())))
+        .collect();
     let body = response
         .body_mut()
         .with_config()
         .limit(request.max_bytes as u64)
         .read_to_vec()
         .map_err(failed)?;
-    Ok(Response {
-        url,
-        status,
-        content_type,
-        body,
-    })
+    let mut r = Response::new(url, status, body);
+    r.content_type = content_type;
+    r.headers = headers;
+    Ok(r)
 }

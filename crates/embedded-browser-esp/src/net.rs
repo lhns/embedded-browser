@@ -12,6 +12,9 @@ use esp_idf_svc::sys;
 
 type Completion = (ReqId, Result<Response, NetError>);
 
+/// Response headers passed on to the engine (its HTTP cache reads these).
+const KEPT_HEADERS: [&str; 5] = ["etag", "last-modified", "cache-control", "expires", "date"];
+
 /// Worker and connection settings.
 #[derive(Clone, Debug)]
 pub struct EspNetConfig {
@@ -223,12 +226,14 @@ fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> 
             }
             data.extend_from_slice(&buf[..n]);
         }
-        return Ok(Response {
-            url,
-            status,
-            content_type,
-            body: data,
-        });
+        let mut response = Response::new(url, status, data);
+        response.content_type = content_type;
+        // esp-idf-svc looks headers up by name only: keep the ones the core reads.
+        response.headers = KEPT_HEADERS
+            .iter()
+            .filter_map(|&name| Some((name.to_owned(), conn.header(name)?.to_owned())))
+            .collect();
+        return Ok(response);
     }
     Err(NetError::Failed(format!(
         "more than {} redirects",

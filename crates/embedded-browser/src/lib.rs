@@ -25,6 +25,8 @@
 //! }
 //! ```
 
+mod blob;
+mod cache;
 mod engine;
 mod events;
 mod keyboard;
@@ -34,6 +36,8 @@ mod strips;
 pub use strips::STRIP_ALLOC;
 
 #[cfg(test)]
+mod cache_tests;
+#[cfg(test)]
 mod input_tests;
 #[cfg(test)]
 mod keyboard_tests;
@@ -42,6 +46,7 @@ mod scroll_tests;
 #[cfg(test)]
 mod tests;
 
+pub use blob::{BlobStore, NoStore};
 pub use embedded_graphics_core;
 pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
 pub use net::{FileNet, Method, Net, NetError, ReqId, Request, Response};
@@ -208,10 +213,25 @@ impl DamageRects {
     }
 }
 
+/// The `Net` the engine sees: the host's, behind the HTTP cache over the store.
+macro_rules! net {
+    ($self:ident) => {
+        cache::CacheNet {
+            cache: &mut $self.cache,
+            net: &mut $self.net,
+            store: &mut $self.store,
+        }
+    };
+}
 /// A web page on a screen, driven from one thread.
-pub struct Browser<N: Net> {
+///
+/// `S` is the optional [`BlobStore`] (ADR 0010): with the default [`NoStore`] nothing is
+/// cached and the cache code is skipped.
+pub struct Browser<N: Net, S: BlobStore = NoStore> {
     engine: engine::Engine,
     net: N,
+    store: S,
+    cache: cache::Cache,
     sink: Option<Box<dyn EventSink>>,
     /// The screen's size. The engine's own height is the page's viewport, which is shorter
     /// while the keyboard shows.
@@ -224,11 +244,22 @@ pub struct Browser<N: Net> {
 
 impl<N: Net> Browser<N> {
     pub fn new(config: Config, net: N) -> Self {
+        Self::with_store(config, net, NoStore)
+    }
+}
+
+impl<N: Net, S: BlobStore> Browser<N, S> {
+    /// A browser that caches HTTP(S) responses in `store`: fresh copies are served
+    /// without the network, stale ones are revalidated, and [`back`](Self::back) reuses
+    /// the stored page.
+    pub fn with_store(config: Config, net: N, store: S) -> Self {
         Self {
             screen: (config.width, config.height),
             keyboard_enabled: config.keyboard,
             engine: engine::Engine::new(config),
             net,
+            store,
+            cache: cache::Cache::default(),
             sink: None,
             keyboard: None,
         }
@@ -237,7 +268,7 @@ impl<N: Net> Browser<N> {
     /// Start loading `url`. Returns at once; the page appears over later [`tick`](Self::tick)s.
     /// `data:` URLs are handled internally, everything else goes through the [`Net`].
     pub fn load(&mut self, url: &str) {
-        self.engine.load(&mut self.net, url);
+        self.engine.load(&mut net!(self), url);
     }
 
     /// Drain network completions, restyle and relayout if anything changed, advance a
@@ -251,7 +282,7 @@ impl<N: Net> Browser<N> {
         if let Some(action) = repeat {
             self.run(action);
         }
-        let draw = self.engine.tick(&mut self.net);
+        let draw = self.engine.tick(&mut net!(self));
         self.sync_keyboard();
         draw || self.keyboard.as_ref().is_some_and(Keyboard::is_dirty)
     }
@@ -271,21 +302,21 @@ impl<N: Net> Browser<N> {
             return;
         }
         let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
-        self.engine.touch(&mut self.net, sink, event);
+        self.engine.touch(&mut net!(self), sink, event);
         self.sync_keyboard();
     }
 
     /// Insert text at the caret of the focused text input.
     pub fn text_input(&mut self, text: &str) {
         let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
-        self.engine.text_input(&mut self.net, sink, text);
+        self.engine.text_input(&mut net!(self), sink, text);
         self.sync_keyboard();
     }
 
     /// Press an editing key in the focused text input.
     pub fn key(&mut self, key: Key) {
         let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
-        self.engine.key(&mut self.net, sink, key);
+        self.engine.key(&mut net!(self), sink, key);
         self.sync_keyboard();
     }
 
@@ -376,9 +407,10 @@ impl<N: Net> Browser<N> {
         self.set_sink(f);
     }
 
-    /// Go back to the previous page. Returns false at the start of the history.
+    /// Go back to the previous page. Returns false at the start of the history. With a
+    /// [`BlobStore`] the stored copy is shown without the network, whatever its age.
     pub fn back(&mut self) -> bool {
-        self.engine.back(&mut self.net)
+        self.engine.back(&mut net!(self))
     }
 
     pub fn can_go_back(&self) -> bool {
@@ -498,5 +530,13 @@ impl<N: Net> Browser<N> {
 
     pub fn net_mut(&mut self) -> &mut N {
         &mut self.net
+    }
+
+    pub fn store(&self) -> &S {
+        &self.store
+    }
+
+    pub fn store_mut(&mut self) -> &mut S {
+        &mut self.store
     }
 }

@@ -22,6 +22,7 @@ gantt
     M1 touch, events and forms :eng_m1_touch_events_forms, 2026-11-28, 2026-11-28
     M1 scroll strip cache :eng_m1_scroll_strip_cache, 2026-11-28, 2026-11-28
     M1 on-screen keyboard :eng_m1_onscreen_keyboard, 2026-11-29, 2026-11-29
+    BlobStore and HTTP cache :eng_m1_blobstore_http_cache, 2026-11-29, 2026-11-29
     Fix Blitz rendering gaps in fork :eng_m1_blitz_fork_gaps, 2026-11-28, 2026-11-28
     Heap on text-heavy pages :eng_m1_heap_text_pages, 2026-11-28, 2026-11-28
     Fork - cut text layout heap :eng_fork_text_heap, 2026-11-29, 2026-11-29
