@@ -52,9 +52,10 @@ export XDG_CACHE_HOME=/cache/xdg
 git config --global --add safe.directory '*'
 
 # The board path-depends on crates/ (which inherit from the root manifest, whose members are in
-# tools/) and includes a test page, so copy those too, to the container's file system.
+# tools/) and includes a test page, so copy those too, to the container's file system. -a keeps
+# the mtimes, so unchanged path crates are not rebuilt.
 rm -rf /cache/src && mkdir -p /cache/src/testpages
-cp -r /src/Cargo.toml /src/crates /src/boards /src/tools /cache/src/
+cp -a /src/Cargo.toml /src/crates /src/boards /src/tools /cache/src/
 cp /src/testpages/*.html /cache/src/testpages/
 cd /cache/src/$FW
 

@@ -34,12 +34,14 @@ fn main() {
 
     // Kept alive for the whole run: dropping it stops the interface.
     let eth = ethernet().map_err(|e| println!("eb: ethernet: {e}")).ok();
+    let eth_up = eth.is_some();
     let panel = qemu_panel();
 
-    let engine = spawn_psram("engine", ENGINE_STACK, move || run(panel, eth.is_some()))
+    let engine = spawn_psram("engine", ENGINE_STACK, move || run(panel, eth_up))
         .expect("spawn engine thread");
     engine.join().expect("engine thread panicked");
     println!("READY");
+    let _keep = eth;
     loop {
         std::thread::sleep(Duration::from_secs(3600));
     }

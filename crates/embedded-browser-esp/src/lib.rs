@@ -34,7 +34,11 @@ where
     // SAFETY: plain reads and writes of this thread's pthread creation config.
     let previous = unsafe {
         let mut previous = sys::esp_pthread_get_default_config();
-        sys::esp_pthread_get_cfg(&mut previous); // ESP_ERR_NOT_FOUND leaves the default
+        let mut current = previous;
+        // ESP_ERR_NOT_FOUND (none set) zeroes `current`; keep the default then.
+        if sys::esp_pthread_get_cfg(&mut current) == sys::ESP_OK as sys::esp_err_t {
+            previous = current;
+        }
         let mut cfg = previous;
         cfg.stack_alloc_caps = sys::MALLOC_CAP_SPIRAM | sys::MALLOC_CAP_8BIT;
         sys::esp!(sys::esp_pthread_set_cfg(&cfg)).map_err(std::io::Error::other)?;
