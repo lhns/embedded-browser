@@ -1,0 +1,13 @@
+[package]
+name = "probe-boa"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+[workspace]
+[dependencies]
+boa_engine = { version = "=0.22.0" }
+[profile.release]
+opt-level = "s"
+lto = false
+codegen-units = 16

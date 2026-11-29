@@ -1,0 +1,13 @@
+[package]
+name = "probe-quickjs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+[workspace]
+[dependencies]
+rquickjs = { version = "=0.14.0", default-features = false, features = ["std", "allocator"] }
+[profile.release]
+opt-level = "s"
+lto = false
+codegen-units = 16

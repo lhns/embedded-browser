@@ -1,0 +1,18 @@
+# viperjs 0.3.0 from crates.io, x86_64, first case list, 16 MB budget / 48 MB cap (before the
+# probe gained the extra allocation shapes and the fresh-engine check).
+idle: 672518 bytes (peak 672658)
+smoke: ok {"a":[1,2,3]} 610 | after: ok reuse 2 | 9 ms, peak 876 KB, refused allocs 0
+alloc_push: err Thrown("RangeError: the heap has grown past what this engine will allocate") | after: ok reuse 2 | 371 ms, peak 38063 KB, refused allocs 0
+alloc_push_catch: ok caught RangeError: the heap has grown past what this engine will allocate | after: ok reuse 2 | 348 ms, peak 38065 KB, refused allocs 0
+alloc_string: NO RESULT  [exit 0xc0000409] memory allocation of 33554432 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+alloc_string_catch: NO RESULT  [exit 0xc0000409] memory allocation of 33554432 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+alloc_bigarray: NO RESULT  [exit 0xc0000409] memory allocation of 26214416 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+alloc_arraybuffer: ok caught RangeError: this ArrayBuffer is larger than this engine will allocate | after: ok reuse 2 | 3 ms, peak 658 KB, refused allocs 0
+loop: err Interrupted | after: ok reuse 2 | 2003 ms, peak 656 KB, refused allocs 0
+loop_catch: err Interrupted | after: ok reuse 2 | 2006 ms, peak 656 KB, refused allocs 0
+regex: ok false | after: ok reuse 2 | 34274 ms, peak 661 KB, refused allocs 0
+recurse: err Thrown("RangeError: too much recursion") | after: ok reuse 2 | 28 ms, peak 4077 KB, refused allocs 0
+recurse_catch: ok caught RangeError: too much recursion | after: ok reuse 2 | 42 ms, peak 4078 KB, refused allocs 0
+parse_nested: err Syntax { message: "expression nests too deeply", span: Span { start: 64, end: 65 } } | after: ok reuse 2 | 56 ms, peak 1046 KB, refused allocs 0
+json_parse_deep: ok caught RangeError: JSON nested too deeply for this engine | after: ok reuse 2 | 49 ms, peak 2233 KB, refused allocs 0
+json_stringify_deep: err Thrown("RangeError: the heap has grown past what this engine will allocate") | after: ok reuse 2 | 287 ms, peak 35474 KB, refused allocs 0

@@ -1,0 +1,25 @@
+idle: 300199 bytes (peak 301923)
+smoke: ok "{\"a\":[1,2,3]} 610" | after: ok "reuse 2" | 8 ms, peak 787 KB, refused allocs 0 | dropped: 772 KB left, ok "fresh 2"
+alloc_push: NO RESULT  [exit 0xc0000409] memory allocation of 30 bytes failed / skipping backtrace printing to avoid potential recursion
+alloc_push_catch: NO RESULT  [exit 0xc0000409] memory allocation of 30 bytes failed / skipping backtrace printing to avoid potential recursion
+alloc_string: NO RESULT  [exit 0xc0000409] memory allocation of 4194368 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+alloc_string_catch: NO RESULT  [exit 0xc0000409] memory allocation of 4194368 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+alloc_bigarray: NO RESULT  [exit 0xc0000409] memory allocation of 8388624 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+alloc_arraybuffer: ok "caught RangeError: invalid layout Layout { size: 1000000000, align: 64 (1 << 6) } while allocating data block" | after: ok "reuse 2" | 8 ms, peak 351 KB, refused allocs 1 | dropped: 338 KB left, ok "fresh 2"
+loop: err RuntimeLimitError: reached the maximum number of iteration loops on this execution     at <main> (unknown at :?:?) | after: ok "reuse 2" | 609 ms, peak 347 KB, refused allocs 0 | dropped: 335 KB left, ok "fresh 2"
+loop_catch: err RuntimeLimitError: reached the maximum number of iteration loops on this execution     at <main> (unknown at :?:?) | after: ok "reuse 2" | 612 ms, peak 347 KB, refused allocs 0 | dropped: 335 KB left, ok "fresh 2"
+regex: HANG (killed after 60 s)
+recurse: err RuntimeLimitError: reached the maximum number of recursive calls on this execution     at f (unknown at :1:24)     at f (unknown at :1:24)     at f (unknown... | after: ok "reuse 2" | 8 ms, peak 431 KB, refused allocs 0 | dropped: 337 KB left, ok "fresh 2"
+recurse_catch: err RuntimeLimitError: reached the maximum number of recursive calls on this execution     at f (unknown at :1:24)     at f (unknown at :1:24)     at f (unknown... | after: ok "reuse 2" | 8 ms, peak 432 KB, refused allocs 0 | dropped: 337 KB left, ok "fresh 2"
+parse_nested: NO RESULT  [exit 0xc00000fd] thread '<unknown>' (13608) has overflowed its stack
+json_parse_deep: ok "caught SyntaxError: recursion limit exceeded at line 1 column 128" | after: ok "reuse 2" | 12 ms, peak 2480 KB, refused allocs 0 | dropped: 646 KB left, ok "fresh 2"
+json_stringify_deep: NO RESULT  [exit 0xc0000409] memory allocation of 30 bytes failed / skipping backtrace printing to avoid potential recursion
+props: NO RESULT  [exit 0xc0000409] memory allocation of 2162704 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+push_num: NO RESULT  [exit 0xc0000409] memory allocation of 8388624 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+map_grow: NO RESULT  [exit 0xc0000409] memory allocation of 2359312 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+repeat: NO RESULT  [exit 0xc0000409] memory allocation of 3221225472 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+join: NO RESULT  [exit 0xc0000409] memory allocation of 159999992 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+concat: NO RESULT  [exit 0xc0000409] memory allocation of 2097168 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+bigint: NO RESULT  [exit 0xc0000409] memory allocation of 277000 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+spread: NO RESULT  [exit 0xc0000409] memory allocation of 8388624 bytes failed / note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+steady: ok "done 2999999" | after: ok "reuse 2" | 23884 ms, peak 2101 KB, refused allocs 0 | dropped: 1951 KB left, ok "fresh 2"

@@ -1,0 +1,7 @@
+# viperjs 0.3.0 from crates.io on wasm32-wasip1 and i686-pc-windows-msvc: wrong results.
+# The viper CLI of git 6a25ec4, built for i686, prints the right answers for the same sources.
+eval:1+1: ok  (empty text)
+eval:var x = 3; x: err Thrown("a value that will not print")
+eval:[1,2].length: err Thrown("a value that will not print")
+eval:(function(){return 5})(): err Thrown("a value that will not print")   (wasm32)
+eval:JSON.stringify({a:1}): err Thrown("a value that will not print")        (wasm32)

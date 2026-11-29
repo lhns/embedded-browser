@@ -1,0 +1,14 @@
+[package]
+name = "probe-nova"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+[workspace]
+[dependencies]
+# nova_vm 1.0.0 (crates.io) no longer builds: temporal_rs 0.1.2 uses icu_calendar's unstable API, which 2.4 broke. Git main pins its deps.
+nova_vm = { git = "https://github.com/trynova/nova", rev = "591bf7ba0d35b095656dd31cdf397ef813a17fc2" }
+[profile.release]
+opt-level = "s"
+lto = false
+codegen-units = 16

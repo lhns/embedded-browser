@@ -3,3 +3,4 @@
 *.ppm
 testpages/fetched/
 /out/
+tools/js-bakeoff/*/target/

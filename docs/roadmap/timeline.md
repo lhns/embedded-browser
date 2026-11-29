@@ -46,6 +46,11 @@ gantt
     section js - JavaScript
     No JavaScript in v1 :js_no_js_in_v1, 2026-11-27, 2026-11-27
     Run corpus scripts in QuickJS :js_host_spike, 2026-11-27, 2026-11-27
+    Boa as the device JS engine :crit, js_rust_engine_boa, 2026-11-29, 2026-11-29
+    Nova as the device JS engine :crit, js_rust_engine_nova, 2026-11-29, 2026-11-29
+    Brimstone as the device JS engine :crit, js_rust_engine_brimstone, 2026-11-29, 2026-11-29
+    ViperJS as the device JS engine :crit, js_rust_engine_viperjs, 2026-11-29, 2026-11-29
+    Rust JS engines against QuickJS :js_engine_bakeoff, 2026-11-29, 2026-11-29
     section ci - build and test
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27

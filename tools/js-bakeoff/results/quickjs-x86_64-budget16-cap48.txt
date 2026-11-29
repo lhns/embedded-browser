@@ -1,0 +1,25 @@
+idle: 168112 bytes (peak 168509)
+smoke: ok {"a":[1,2,3]} 610 | after: ok reuse 2 | 2 ms, peak 181 KB, refused allocs 0 | dropped: -1 KB left, ok fresh 2
+alloc_push: err Null"null" | after: err Null"null" | 125 ms, peak 16634 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+alloc_push_catch: ok caught null | after: ok reuse 2 | 134 ms, peak 16635 KB, refused allocs 0 | dropped: -1 KB left, ok fresh 2
+alloc_string: err string too long | after: ok reuse 2 | 2 ms, peak 178 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+alloc_string_catch: ok caught InternalError: string too long | after: ok reuse 2 | 5 ms, peak 180 KB, refused allocs 0 | dropped: -1 KB left, ok fresh 2
+alloc_bigarray: ok caught InternalError: out of memory | after: ok reuse 2 | 42 ms, peak 11108 KB, refused allocs 0 | dropped: -1 KB left, ok fresh 2
+alloc_arraybuffer: ok caught InternalError: out of memory | after: ok reuse 2 | 2 ms, peak 177 KB, refused allocs 0 | dropped: -1 KB left, ok fresh 2
+loop: err interrupted | after: ok reuse 2 | 2002 ms, peak 177 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+loop_catch: err interrupted | after: ok reuse 2 | 2003 ms, peak 177 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+regex: err interrupted | after: ok reuse 2 | 2002 ms, peak 177 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+recurse: err Maximum call stack size exceeded | after: ok reuse 2 | 3 ms, peak 177 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+recurse_catch: ok caught RangeError: Maximum call stack size exceeded | after: ok reuse 2 | 2 ms, peak 181 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+parse_nested: err Maximum call stack size exceeded | after: ok reuse 2 | 3 ms, peak 763 KB, refused allocs 0 | dropped: -391 KB left, ok fresh 2
+json_parse_deep: ok caught RangeError: Maximum call stack size exceeded | after: ok reuse 2 | 6 ms, peak 1065 KB, refused allocs 0 | dropped: -391 KB left, ok fresh 2
+json_stringify_deep: ok caught RangeError: Maximum call stack size exceeded | after: ok reuse 2 | 98 ms, peak 12157 KB, refused allocs 0 | dropped: -1 KB left, ok fresh 2
+props: err Null"null" | after: err Null"null" | 220 ms, peak 16549 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+push_num: err out of memory | after: ok reuse 2 | 175 ms, peak 11113 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+map_grow: err Null"null" | after: err out of memory | 699 ms, peak 16612 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+repeat: ok caught InternalError: out of memory | after: ok reuse 2 | 5 ms, peak 177 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+join: ok caught InternalError: out of memory | after: ok reuse 2 | 922 ms, peak 15163 KB, refused allocs 0 | dropped: -1 KB left, ok fresh 2
+concat: err out of memory | after: ok reuse 2 | 193 ms, peak 15965 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+bigint: err BigInt is too large to allocate | after: ok reuse 2 | 409 ms, peak 320 KB, refused allocs 0 | dropped: 0 KB left, ok fresh 2
+spread: ok caught InternalError: out of memory | after: ok reuse 2 | 44 ms, peak 11118 KB, refused allocs 0 | dropped: -1 KB left, ok fresh 2
+steady: err interrupted | after: ok reuse 2 | 2009 ms, peak 180 KB, refused allocs 0 | dropped: -1 KB left, ok fresh 2

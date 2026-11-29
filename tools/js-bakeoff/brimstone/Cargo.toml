@@ -1,0 +1,18 @@
+[package]
+name = "probe-brimstone"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+# Never built: brimstone_core needs its indexmap fork via [patch] and, past that, does not
+# compile for 32-bit targets (MAX_HEAP_SIZE = 4 GiB overflows usize; see the bake-off write-up).
+# Kept as the probe it would have been.
+[workspace]
+[dependencies]
+# Not on crates.io (the `brimstone` crate there is an unrelated name reservation); git main at cfbea08.
+brimstone_core = { git = "https://github.com/Hans-Halverson/brimstone", rev = "cfbea0802e30fdfe6152b4c4bd60d25e3b8e51eb", default-features = false, features = ["alloc_error", "no_jemalloc"] }
+brimstone_serialized_heap = { git = "https://github.com/Hans-Halverson/brimstone", rev = "cfbea0802e30fdfe6152b4c4bd60d25e3b8e51eb" }
+[profile.release]
+opt-level = "s"
+lto = false
+codegen-units = 16

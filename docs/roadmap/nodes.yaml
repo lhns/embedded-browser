@@ -466,24 +466,119 @@
   plain: "Browser firmware for the two ESP32-S3 boards."
   notes: "Done when: pages render and scroll by touch on the S3-BOX-3 (SPI) and then the 7-inch RGB board. If H2 fails on atomics, the S3 uses a software-atomics target spec (any Rust Arc or Mutex in PSRAM is affected, whatever the engine). Set Config::strip_margin for the board: 800x480 with margin 600 is about 2.7 MB of strips, too much for an 8 MB chip, so budget the S3 heap with the strip cache counted (docs/m1/heap.md)."
 
+- id: js-rust-engine-boa
+  title: "Boa as the device JS engine"
+  track: js
+  kind: experiment
+  state: abandoned
+  outcome: dead-end
+  evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
+  verdict_quote: "Boa has no heap limit or interrupt hook, so unbounded allocation aborts the process."
+  headline: "Allocation and deep recursion abort; regex backtracking hangs"
+  depends_on: [js-host-spike]
+  replaced_by: []
+  lane: host
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "Check whether Boa, the most complete JavaScript engine written in Rust, could replace QuickJS-ng on the device."
+  notes: "Done when: boa_engine 0.22.0 is run through the runaway, idle-heap and licence filters of the bake-off. Result: test262.fyi 95.5%, licences clean, idle 300 KB at x86_64, but object, string and array growth abort the process (only per-frame loop, recursion and VM-stack limits exist), nested source and deep JSON.stringify overflow the native stack, and regex backtracking hangs. Fixing it means a fallible-allocation and heap-limit layer across boa_gc."
+
+- id: js-rust-engine-nova
+  title: "Nova as the device JS engine"
+  track: js
+  kind: experiment
+  state: abandoned
+  outcome: dead-end
+  evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
+  verdict_quote: "Nova has no interrupt hook and no heap limit, and deep recursion overflows the native stack."
+  headline: "Endless loops cannot be stopped; recursion overflows the stack"
+  depends_on: [js-host-spike]
+  replaced_by: []
+  lane: host
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "Check whether Nova, a JavaScript engine written in Rust, could replace QuickJS-ng on the device."
+  notes: "Done when: nova_vm is run through the runaway and idle-heap filters. Result: crates.io 1.0.0 no longer builds (temporal_rs vs icu_calendar 2.4), so git 591bf7b was tested: it does not build for wasm32 (usdt pulls thread-id), endless loops hang, recursion, nested source and deep JSON overflow a 256 KB stack, string doubling aborts, idle heap is 2.0 MB at x86_64, test262.fyi 76.8%, RegExp is non-compliant by its own README. MPL-2.0."
+
+- id: js-rust-engine-brimstone
+  title: "Brimstone as the device JS engine"
+  track: js
+  kind: experiment
+  state: abandoned
+  outcome: dead-end
+  evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
+  verdict_quote: "Brimstone does not compile for 32-bit targets: its heap is aligned to a 4 GiB maximum size."
+  headline: "64-bit only; jemalloc and a git indexmap fork are hard dependencies"
+  depends_on: [js-host-spike]
+  replaced_by: []
+  lane: host
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "Check whether Brimstone, a JavaScript engine written in Rust, could replace QuickJS-ng on the device."
+  notes: "Done when: brimstone_core builds for wasm32-wasip1. Result: it does not: MAX_HEAP_SIZE (4 GiB, the heap alignment used to mask pointers) and MAX_ARRAY_BUFFER_SIZE (1 << 32) overflow usize on 32-bit. It also hard-depends on jemalloc off MSVC, needs an indexmap fork from git, is not on crates.io and wants Rust 1.100. A fork would be a heap redesign."
+
+- id: js-rust-engine-viperjs
+  title: "ViperJS as the device JS engine"
+  track: js
+  kind: experiment
+  state: abandoned
+  outcome: dead-end
+  evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
+  verdict_quote: "ViperJS aborts on one allocation shape at a device-like margin, compiles 3.4–5.5x slower than QuickJS-ng, has no bytecode cache and adds about 1.5 MB of code."
+  headline: "Closest Rust engine; misses runaway, cached-load and flash targets"
+  depends_on: [js-host-spike]
+  replaced_by: []
+  lane: host
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "Check whether ViperJS, a young dependency-free JavaScript engine written in Rust with heap and time budgets, could replace QuickJS-ng on the device."
+  notes: "Done when: ViperJS passes the runaway filter at a device-like margin (4 MB budget, 6 MB cap) and its compile speed, idle heap and flash are measured against QuickJS-ng. Result: released 0.3.0 does not run on 32-bit; git 6a25ec4 ends most runaways cleanly, but its heap budget does not bound real memory (property growth peaks at 28 MB on a 16 MB budget and aborts at a 4 MB budget with a 6 MB cap) and a BigInt loop ignores the time budget. 100 KB compiles in 106 ms against QuickJS-ng's 29 ms on the host (est. 2.6-9 s on the P4), there is no serialisable bytecode, idle heap is 569 KB on wasm32 and flash about +1.55 MB (i686), which overflows both boards' 8 MiB. Revisit when it budgets all allocations, can cache compiled code, compiles within ~2x of QuickJS-ng and is under ~1 MB."
+
+- id: js-engine-bakeoff
+  title: "Rust JS engines against QuickJS"
+  track: js
+  kind: experiment
+  state: done
+  outcome: mixed
+  evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
+  verdict_quote: "No pure-Rust engine meets J1 today. QuickJS-ng stays the engine for J1."
+  headline: "QuickJS-ng stays; no Rust engine survives the runaway filter"
+  depends_on: [js-rust-engine-boa, js-rust-engine-nova, js-rust-engine-brimstone, js-rust-engine-viperjs]
+  replaced_by: []
+  lane: host
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts."
+  notes: "Done when: current pure-Rust engines are filtered on 32-bit and ESP builds, licences and runaway scripts (memory, endless loops, deep recursion must never abort), and survivors are measured against QuickJS-ng on flash, idle heap, 100 KB cold load and bytecode caching. Result: none survives the runaway filter (Boa, Nova and ViperJS abort on some allocation; Brimstone is 64-bit only); QuickJS-ng passes every case. No ESP cross-build was needed. ADR 0004 is left for the coordinator."
+
 - id: js-j1-quickjs-on-p4
   title: "J1 QuickJS on the P4"
   track: js
   kind: experiment
-  state: parked
+  state: blocked
   outcome: unrated
   evidence: []
   verdict_quote: ""
   headline: ""
-  depends_on: [js-host-spike, plat-h1-p4-gate]
+  depends_on: [js-host-spike, js-engine-bakeoff, plat-h1-p4-gate]
   replaced_by: []
   lane: hardware
   start: ""
   end: ""
   folded: []
   overview: false
-  plain: "Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4."
-  notes: "Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27)."
+  plain: "Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust."
+  notes: "Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). Un-parked after the bake-off (docs/m0/js-engine-bakeoff.md): the P4 cross-build and a QEMU instruction count of the cold load can start now; the timing gate waits for H1. Keep the engine behind a small trait so a Rust engine can replace it later."
 
 - id: js-j2-minimal-dom-apis
   title: "J2 minimal DOM and web APIs"
