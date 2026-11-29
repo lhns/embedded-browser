@@ -3,7 +3,7 @@
 //! ```text
 //! embedded-browser-sim --headless <url-or-file> --out page.png [--size 1024x600]
 //!     [--tap x,y | --scroll dy | --type text | --key name | --back]... [--print-url]
-//!     [--no-keyboard]
+//!     [--no-keyboard] [--cache-dir dir [--cache-size MB]]
 //! embedded-browser-sim <url-or-file> [--size 1024x600]     (window; build with --features window)
 //! ```
 //!
@@ -14,13 +14,18 @@
 //! and a later `--tap` on a key types. In the window, the mouse is the finger and drives
 //! the on-screen keyboard; the PC keyboard types into the focused field as well
 //! (Alt+Backspace goes back), and dragging or the wheel scrolls.
+//!
+//! `--cache-dir` keeps HTTP responses in a folder (default cap 64 MB, `--cache-size`), so
+//! a repeated run or a back step can skip the network. Off by default.
 
+mod folder_store;
 mod net;
 
 use std::time::{Duration, Instant};
 
-use embedded_browser::{Browser, Config, Key, Net, TouchEvent};
+use embedded_browser::{BlobStore, Browser, Config, Key, Net, NoStore, TouchEvent};
 
+use crate::folder_store::FolderStore;
 use crate::net::SimNet;
 
 fn main() {
@@ -52,11 +57,28 @@ fn run(args: &[String]) -> Result<(), String> {
         config.height = h;
     }
     config.keyboard = !args.iter().any(|a| a == "--no-keyboard");
+    let Some(dir) = opt("--cache-dir") else {
+        return run_with(args, config, NoStore);
+    };
+    let mb: u64 = match opt("--cache-size") {
+        Some(v) => v.parse().map_err(|_| format!("bad --cache-size {v}"))?,
+        None => 64,
+    };
+    run_with(args, config, FolderStore::new(dir, mb << 20))
+}
+
+fn run_with<S: BlobStore>(args: &[String], config: Config, store: S) -> Result<(), String> {
+    let opt = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .map(String::as_str)
+    };
     if let Some(target) = opt("--headless") {
         let out = opt("--out").ok_or("--headless needs --out")?;
         let steps = parse_steps(args)?;
         let print_url = args.iter().any(|a| a == "--print-url");
-        return headless(config, &to_url(target)?, out, &steps, print_url);
+        return headless(config, store, &to_url(target)?, out, &steps, print_url);
     }
     let target = args
         .iter()
@@ -66,10 +88,10 @@ fn run(args: &[String]) -> Result<(), String> {
         })
         .map(|(_, a)| a.as_str())
         .ok_or("no page given")?;
-    window(config, &to_url(target)?)
+    window(config, store, &to_url(target)?)
 }
 
-const FLAGS_WITH_VALUE: [&str; 7] = [
+const FLAGS_WITH_VALUE: [&str; 9] = [
     "--size",
     "--tap",
     "--scroll",
@@ -77,6 +99,8 @@ const FLAGS_WITH_VALUE: [&str; 7] = [
     "--key",
     "--out",
     "--headless",
+    "--cache-dir",
+    "--cache-size",
 ];
 
 /// One scripted input of a headless run.
@@ -148,7 +172,7 @@ fn to_url(target: &str) -> Result<String, String> {
 }
 
 /// Tick until the page has loaded (or `timeout`), sleeping while requests are in flight.
-fn settle<N: Net>(browser: &mut Browser<N>, timeout: Duration) {
+fn settle<N: Net, S: BlobStore>(browser: &mut Browser<N, S>, timeout: Duration) {
     let start = Instant::now();
     while !browser.is_idle() && start.elapsed() < timeout {
         browser.tick();
@@ -158,15 +182,16 @@ fn settle<N: Net>(browser: &mut Browser<N>, timeout: Duration) {
     }
 }
 
-fn headless(
+fn headless<S: BlobStore>(
     config: Config,
+    store: S,
     url: &str,
     out: &str,
     steps: &[Step],
     print_url: bool,
 ) -> Result<(), String> {
     let (w, h) = (usize::from(config.width), usize::from(config.height));
-    let mut browser = Browser::new(config, SimNet::default());
+    let mut browser = Browser::with_store(config, SimNet::default(), store);
     browser.load(url);
     settle(&mut browser, Duration::from_secs(60));
     if !browser.is_idle() {
@@ -226,7 +251,7 @@ pub fn rgb565_to_rgb888(p: u16) -> [u8; 3] {
 }
 
 #[cfg(feature = "window")]
-fn window(config: Config, url: &str) -> Result<(), String> {
+fn window<S: BlobStore>(config: Config, store: S, url: &str) -> Result<(), String> {
     use embedded_graphics::pixelcolor::Rgb565;
     use embedded_graphics::prelude::Size;
     use embedded_graphics_simulator::{
@@ -236,7 +261,7 @@ fn window(config: Config, url: &str) -> Result<(), String> {
     let size = Size::new(config.width.into(), config.height.into());
     let mut display = SimulatorDisplay::<Rgb565>::new(size);
     let mut window = Window::new("embedded-browser", &OutputSettingsBuilder::new().build());
-    let mut browser = Browser::new(config, SimNet::default());
+    let mut browser = Browser::with_store(config, SimNet::default(), store);
     browser.load(url);
     let mut pressed = false;
     loop {
@@ -335,6 +360,6 @@ fn char_from(k: Keycode, m: Mod) -> Option<char> {
 }
 
 #[cfg(not(feature = "window"))]
-fn window(_config: Config, _url: &str) -> Result<(), String> {
+fn window<S: BlobStore>(_config: Config, _store: S, _url: &str) -> Result<(), String> {
     Err("window mode needs SDL2: build with `--features window`, or use --headless".into())
 }

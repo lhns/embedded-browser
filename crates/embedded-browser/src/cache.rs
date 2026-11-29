@@ -1,0 +1,401 @@
+//! HTTP cache over a [`BlobStore`], layered on the [`Net`] seam (ADR 0010).
+//!
+//! [`CacheNet`] wraps the host's `Net` for the duration of one engine call. The engine
+//! sees an ordinary `Net`; a fresh stored copy completes without touching the network, a
+//! stale one with a validator becomes a conditional request, and `304` is answered with the
+//! stored body.
+//!
+//! What is cached: `GET` of `http(s)` URLs without an `Authorization` header, status 200,
+//! body within the request's `max_bytes`, no `Cache-Control: no-store`. `Vary` is ignored
+//! and there are no cookies yet, so a URL maps to one copy.
+//!
+//! Freshness: `max-age` from `Cache-Control`, else `Expires`; `no-cache` or neither means
+//! stale at once (revalidated when the response had an `ETag` or `Last-Modified`, else
+//! fetched again). A request with [`Request::allow_stale`] (back) takes any stored copy.
+//! Fresh needs a wall clock past 2020, so a device that has not set its time revalidates.
+//!
+//! Store layout: the key is `{fnv1a64(url):016x}`, and each entry is two blobs so a body
+//! is stored and read without a second copy and a stale check reads only the header:
+//! - `{key}.b`: the body bytes.
+//! - `{key}.h`: the header, little endian: magic `EBC` and version 1, `fetched` u64 and
+//!   `fresh_until` u64 (unix seconds), `body_len` u32, then four strings, each a u16
+//!   length and UTF-8 bytes: the request URL (checked against hash collisions), the final
+//!   URL after redirects, the content type, and the `ETag` and `Last-Modified` validators
+//!   joined by a newline. An empty string is absent.
+//!
+//! The header is written after the body, and an entry whose body is missing or has the
+//! wrong length is a miss and is removed.
+
+use std::collections::{HashMap, VecDeque};
+
+use crate::blob::BlobStore;
+use crate::net::{Method, Net, NetError, ReqId, Request, Response};
+
+const MAGIC: &[u8; 4] = b"EBC\x01";
+/// Unix seconds of 2020-01-01: an earlier clock is taken as not set.
+const CLOCK_SET: u64 = 1_577_836_800;
+/// Ids of requests answered locally count down from here, away from the host `Net`'s.
+const LOCAL_BASE: u64 = u64::MAX;
+
+type Completion = (ReqId, Result<Response, NetError>);
+
+fn wall_clock() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// State that outlives one engine call.
+pub(crate) struct Cache {
+    local: VecDeque<Completion>,
+    next_local: u64,
+    /// Requests sent to the host `Net` that may be stored when they complete.
+    pending: HashMap<ReqId, Pending>,
+    pub(crate) now: fn() -> u64,
+}
+
+struct Pending {
+    url: String,
+    max_bytes: usize,
+    /// The request carried validators, so a 304 is for us.
+    conditional: bool,
+}
+
+impl Default for Cache {
+    fn default() -> Self {
+        Self {
+            local: VecDeque::new(),
+            next_local: 0,
+            pending: HashMap::new(),
+            now: wall_clock,
+        }
+    }
+}
+
+pub(crate) struct CacheNet<'a, N: Net, S: BlobStore> {
+    pub cache: &'a mut Cache,
+    pub net: &'a mut N,
+    pub store: &'a mut S,
+}
+
+struct Head {
+    url: String,
+    final_url: String,
+    content_type: String,
+    etag: String,
+    last_modified: String,
+    fetched: u64,
+    fresh_until: u64,
+    body_len: u32,
+}
+
+impl Head {
+    fn strings(&self) -> [String; 4] {
+        [
+            self.url.clone(),
+            self.final_url.clone(),
+            self.content_type.clone(),
+            format!("{}\n{}", self.etag, self.last_modified),
+        ]
+    }
+
+    fn fits(&self) -> bool {
+        self.strings()
+            .iter()
+            .all(|s| s.len() <= usize::from(u16::MAX))
+    }
+
+    fn encode(&self) -> Vec<u8> {
+        let mut out = MAGIC.to_vec();
+        out.extend(self.fetched.to_le_bytes());
+        out.extend(self.fresh_until.to_le_bytes());
+        out.extend(self.body_len.to_le_bytes());
+        for s in self.strings() {
+            out.extend((s.len() as u16).to_le_bytes());
+            out.extend(s.as_bytes());
+        }
+        out
+    }
+
+    fn decode(mut b: &[u8]) -> Option<Self> {
+        fn take<'b>(b: &mut &'b [u8], n: usize) -> Option<&'b [u8]> {
+            let (head, rest) = b.split_at_checked(n)?;
+            *b = rest;
+            Some(head)
+        }
+        fn string(b: &mut &[u8]) -> Option<String> {
+            let n = u16::from_le_bytes(take(b, 2)?.try_into().ok()?);
+            String::from_utf8(take(b, n.into())?.to_vec()).ok()
+        }
+        if take(&mut b, 4)? != MAGIC {
+            return None;
+        }
+        let fetched = u64::from_le_bytes(take(&mut b, 8)?.try_into().ok()?);
+        let fresh_until = u64::from_le_bytes(take(&mut b, 8)?.try_into().ok()?);
+        let body_len = u32::from_le_bytes(take(&mut b, 4)?.try_into().ok()?);
+        let url = string(&mut b)?;
+        let final_url = string(&mut b)?;
+        let content_type = string(&mut b)?;
+        let validators = string(&mut b)?;
+        let (etag, last_modified) = validators.split_once('\n')?;
+        Some(Self {
+            url,
+            final_url,
+            content_type,
+            etag: etag.to_owned(),
+            last_modified: last_modified.to_owned(),
+            fetched,
+            fresh_until,
+            body_len,
+        })
+    }
+
+    fn is_fresh(&self, now: u64) -> bool {
+        now >= CLOCK_SET && now >= self.fetched && now < self.fresh_until
+    }
+
+    fn has_validator(&self) -> bool {
+        !self.etag.is_empty() || !self.last_modified.is_empty()
+    }
+}
+
+fn key(url: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in url.bytes() {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+fn head_key(key: &str) -> String {
+    format!("{key}.h")
+}
+
+fn body_key(key: &str) -> String {
+    format!("{key}.b")
+}
+
+/// Seconds a response stays fresh from `now`: `Some(0)` for `no-cache`, `None` when the
+/// response says nothing.
+fn lifetime(r: &Response, now: u64) -> Option<u64> {
+    let mut max_age = None;
+    let mut no_cache = false;
+    for d in r.header("cache-control").unwrap_or("").split(',') {
+        let d = d.trim().to_ascii_lowercase();
+        if d == "no-cache" {
+            no_cache = true;
+        } else if let Some(v) = d.strip_prefix("max-age=") {
+            max_age = v.trim_matches('"').parse::<u64>().ok();
+        }
+    }
+    if no_cache {
+        return Some(0);
+    }
+    max_age.or_else(|| {
+        let expires = r.header("expires")?;
+        Some(parse_http_date(expires).map_or(0, |t| t.saturating_sub(now)))
+    })
+}
+
+fn no_store(r: &Response) -> bool {
+    r.header("cache-control")
+        .unwrap_or("")
+        .split(',')
+        .any(|d| d.trim().eq_ignore_ascii_case("no-store"))
+}
+
+/// Parse an IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`) to unix seconds.
+pub(crate) fn parse_http_date(s: &str) -> Option<u64> {
+    let mut it = s.split_ascii_whitespace();
+    it.next()?;
+    let day: u64 = it.next()?.parse().ok()?;
+    let name = it.next()?;
+    let month = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ]
+    .iter()
+    .position(|m| m.eq_ignore_ascii_case(name))? as u64
+        + 1;
+    let year: u64 = it.next()?.parse().ok()?;
+    let mut hms = it.next()?.split(':').map(|v| v.parse::<u64>());
+    let (h, m, sec) = (hms.next()?.ok()?, hms.next()?.ok()?, hms.next()?.ok()?);
+    if year < 1970 || !(1..=31).contains(&day) {
+        return None;
+    }
+    // Days from civil (Howard Hinnant), with years counted from March.
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y / 400;
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 86_400 + h * 3600 + m * 60 + sec)
+}
+
+fn cacheable_request(r: &Request) -> bool {
+    r.method == Method::Get
+        && (r.url.starts_with("http://") || r.url.starts_with("https://"))
+        && !r
+            .headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+}
+
+impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
+    fn now(&self) -> u64 {
+        (self.cache.now)()
+    }
+
+    fn load_head(&mut self, key: &str, url: &str) -> Option<Head> {
+        let head = Head::decode(&self.store.get(&head_key(key))?)?;
+        (head.url == url).then_some(head)
+    }
+
+    /// The body of the entry, or none (and the entry removed) when it is gone or damaged.
+    fn load_body(&mut self, key: &str, head: &Head) -> Option<Vec<u8>> {
+        let body = self
+            .store
+            .get(&body_key(key))
+            .filter(|b| b.len() == head.body_len as usize);
+        if body.is_none() {
+            self.drop_entry(key);
+        }
+        body
+    }
+
+    fn drop_entry(&mut self, key: &str) {
+        self.store.remove(&head_key(key));
+        self.store.remove(&body_key(key));
+    }
+
+    fn local(&mut self, result: Result<Response, NetError>) -> ReqId {
+        self.cache.next_local += 1;
+        let id = ReqId(LOCAL_BASE - self.cache.next_local);
+        self.cache.local.push_back((id, result));
+        id
+    }
+
+    fn served(head: &Head, body: Vec<u8>) -> Response {
+        let mut r = Response::new(head.final_url.clone(), 200, body);
+        if !head.content_type.is_empty() {
+            r.content_type = Some(head.content_type.clone());
+        }
+        r
+    }
+
+    /// A 200 from the network: keep it unless it says `no-store` or is over the limit.
+    fn store_response(&mut self, p: &Pending, r: &Response) {
+        let key = key(&p.url);
+        if no_store(r) {
+            return self.drop_entry(&key);
+        }
+        let now = self.now();
+        let head = Head {
+            url: p.url.clone(),
+            final_url: r.url.clone(),
+            content_type: r.content_type.clone().unwrap_or_default(),
+            etag: r.header("etag").unwrap_or("").replace('\n', " "),
+            last_modified: r.header("last-modified").unwrap_or("").replace('\n', " "),
+            fetched: now,
+            fresh_until: now.saturating_add(lifetime(r, now).unwrap_or(0)),
+            body_len: r.body.len() as u32,
+        };
+        if r.body.len() > p.max_bytes || u32::try_from(r.body.len()).is_err() || !head.fits() {
+            return;
+        }
+        self.store.put(&body_key(&key), &r.body);
+        self.store.put(&head_key(&key), &head.encode());
+    }
+
+    /// A 304 for a conditional request: the stored copy is current again.
+    fn revalidated(&mut self, p: &Pending, r: &Response) -> Result<Response, NetError> {
+        let key = key(&p.url);
+        let lost = || NetError::Failed("cached copy lost".into());
+        let mut head = self.load_head(&key, &p.url).ok_or_else(lost)?;
+        let body = self.load_body(&key, &head).ok_or_else(lost)?;
+        let now = self.now();
+        let old = head.fresh_until.saturating_sub(head.fetched);
+        head.fetched = now;
+        head.fresh_until = now.saturating_add(lifetime(r, now).unwrap_or(old));
+        if let Some(etag) = r.header("etag") {
+            head.etag = etag.replace('\n', " ");
+        }
+        if head.fits() {
+            self.store.put(&head_key(&key), &head.encode());
+        }
+        if body.len() > p.max_bytes {
+            return Err(NetError::TooLarge);
+        }
+        Ok(Self::served(&head, body))
+    }
+}
+
+impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
+    fn fetch(&mut self, mut request: Request) -> ReqId {
+        if !self.store.enabled() || !cacheable_request(&request) {
+            return self.net.fetch(request);
+        }
+        let key = key(&request.url);
+        let mut conditional = false;
+        if let Some(head) = self.load_head(&key, &request.url) {
+            if request.allow_stale || head.is_fresh(self.now()) {
+                if let Some(body) = self.load_body(&key, &head) {
+                    let result = if body.len() > request.max_bytes {
+                        Err(NetError::TooLarge)
+                    } else {
+                        Ok(Self::served(&head, body))
+                    };
+                    return self.local(result);
+                }
+            } else if head.has_validator() {
+                if !head.etag.is_empty() {
+                    request
+                        .headers
+                        .push(("If-None-Match".into(), head.etag.clone()));
+                }
+                if !head.last_modified.is_empty() {
+                    request
+                        .headers
+                        .push(("If-Modified-Since".into(), head.last_modified.clone()));
+                }
+                conditional = true;
+            }
+        }
+        let pending = Pending {
+            url: request.url.clone(),
+            max_bytes: request.max_bytes,
+            conditional,
+        };
+        let id = self.net.fetch(request);
+        self.cache.pending.insert(id, pending);
+        id
+    }
+
+    fn poll(&mut self) -> Option<Completion> {
+        if let Some(done) = self.cache.local.pop_front() {
+            return Some(done);
+        }
+        let (id, result) = self.net.poll()?;
+        let Some(p) = self.cache.pending.remove(&id) else {
+            return Some((id, result));
+        };
+        let result = match result {
+            Ok(r) if r.status == 304 && p.conditional => self.revalidated(&p, &r),
+            Ok(r) => {
+                if r.status == 200 {
+                    self.store_response(&p, &r);
+                }
+                Ok(r)
+            }
+            e => e,
+        };
+        Some((id, result))
+    }
+
+    fn cancel(&mut self, id: ReqId) {
+        self.cache.local.retain(|(i, _)| *i != id);
+        self.cache.pending.remove(&id);
+        self.net.cancel(id);
+    }
+}

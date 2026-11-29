@@ -287,7 +287,8 @@ impl Engine {
         let Some(url) = self.history.pop() else {
             return false;
         };
-        let request = Request::get(url, self.config.limits.document_bytes);
+        let mut request = Request::get(url, self.config.limits.document_bytes);
+        request.allow_stale = true;
         self.start_document(net, request, None);
         true
     }
@@ -398,12 +399,7 @@ impl Engine {
             let url = request.url.as_str();
             if url.starts_with("data:") {
                 let result = decode_data_url(url)
-                    .map(|body| Response {
-                        url: url.to_owned(),
-                        status: 200,
-                        content_type: None,
-                        body,
-                    })
+                    .map(|body| Response::new(url, 200, body))
                     .ok_or_else(|| NetError::Failed("bad data: URL".into()));
                 self.deliver(url, handler, result);
                 delivered = true;

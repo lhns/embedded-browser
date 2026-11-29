@@ -35,12 +35,7 @@ impl Net for FormNet {
         } else {
             "<p>ok</p>"
         };
-        let response = Response {
-            url: request.url.clone(),
-            status: 200,
-            content_type: None,
-            body: body.as_bytes().to_vec(),
-        };
+        let response = Response::new(request.url.clone(), 200, body.as_bytes().to_vec());
         self.log.push(request);
         self.done.push_back((id, Ok(response)));
         id
