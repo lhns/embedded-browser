@@ -72,7 +72,7 @@ The PSRAM peak, 2.5 MB, includes the engine heap, the strip cache (screen plus 6
 bands: at most 1.0 MB), the raster scratch, the 512 KB engine stack and the HTTP workers' stacks. It is within the S3
 tier's 4 MB engine budget (the host heap-cap gate measures the dashboard at about 2.4 MB at 1024x600).
 
-App image 7,404,800 bytes (7.06 MiB), 50 % of the 14 MB factory partition, under the 8 MiB budget
+App image 7,508,416 bytes (7.16 MiB; 7.06 MiB before the BlobStore merge), 51 % of the 14 MB factory partition, under the 8 MiB budget
 (`budget.toml`, `[s3-qemu-browser]`, checked in CI). That is the full Noto fonts, all three image codecs, lwIP,
 Ethernet, esp_http_client, mbedTLS and the certificate bundle; Wi-Fi is not linked (QEMU has none). The realign
 scan finds 0 functions, so std's `CachePadded` and the rest of the new code are clear of the Xtensa bug.
