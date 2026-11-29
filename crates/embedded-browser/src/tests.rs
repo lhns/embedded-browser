@@ -335,3 +335,69 @@ fn angled_linear_gradient_matches_the_spec() {
         );
     }
 }
+
+#[test]
+fn node_estimate_is_close_to_the_parsed_count_and_never_above() {
+    for name in [
+        "dashboard.html",
+        "article.html",
+        "links.html",
+        "bigpage.html",
+        "textpage.html",
+    ] {
+        let html = std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../testpages")
+                .join(name),
+        )
+        .unwrap();
+        let estimate = crate::engine::estimate_nodes(&html);
+        let mut b = open(&page_url(name), Config::default());
+        let parsed = b.engine.doc_mut().tree().len();
+        assert!(
+            estimate <= parsed && estimate * 10 >= parsed * 9,
+            "{name}: estimate {estimate}, parsed {parsed}"
+        );
+    }
+    // Raw text and comments: `<b` in a script or a comment is no element.
+    let html = b"<p>a</p><script>if (a<b) {}</script><!-- <i> --><style>p>b{}</style>";
+    assert_eq!(crate::engine::estimate_nodes(html), 7);
+}
+
+#[test]
+fn oversized_document_is_rejected_before_parsing() {
+    let mut config = Config::default();
+    config.limits.dom_nodes = 50;
+    let mut b = open(&page_url("dashboard.html"), config);
+    assert!(
+        document_text(&mut b).contains("has about"),
+        "rejected by the estimate"
+    );
+}
+
+#[test]
+fn a_restyled_list_item_paints_its_own_marker() {
+    // Our Blitz fork shares one marker layout between items of the same style; the marker
+    // must still take its colour from the item painted.
+    let page = |b_class: &str| {
+        format!(
+            "data:text/html,<style>body{{margin:0;font-size:40px}}ul{{margin:0}}li{{color:black}}\
+             li.r{{color:red}}</style><ul><li id=a>one</li><li id=b class='{b_class}'>two</li></ul>"
+        )
+    };
+    let mut fresh = open(&page("r"), Config::default());
+    let expected = full_frame(&mut fresh);
+    let mut b = open(&page(""), Config::default());
+    let id = b.engine.doc_mut().get_element_by_id("b").expect("b");
+    b.engine
+        .doc_mut()
+        .mutate()
+        .set_attribute(id, qual("class"), "r");
+    settle(&mut b);
+    let actual = full_frame(&mut b);
+    // The second bullet (left of the text, second line) is red in both.
+    let red = (0..W * H).filter(|&i| expected[i] == 0xf800).count();
+    assert!(red > 100, "red text and bullet drawn");
+    let differ = (0..W * H).filter(|&i| actual[i] != expected[i]).count();
+    assert_eq!(differ, 0, "{differ} pixels differ from a fresh load");
+}

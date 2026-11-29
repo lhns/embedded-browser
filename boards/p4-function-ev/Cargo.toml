@@ -64,11 +64,18 @@ memmap2 = { path = "../patches/memmap2" }
 # bug that crashes vello_cpu on the S3 (ADR 0002, docs/m0/emulation-results.md). No effect on the P4.
 fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee879ad754aa93cac9fa90b3b3b99e49279" }
 
-# Our Blitz fork (ADR 0009): table captions, input placeholders, input size. Every crate we
-# use from the Blitz repo is patched, so none is built twice (e.g. two blitz-traits).
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "0abb9289e01712e6044dec49a952f340e6a764ab" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "0abb9289e01712e6044dec49a952f340e6a764ab" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "0abb9289e01712e6044dec49a952f340e6a764ab" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "0abb9289e01712e6044dec49a952f340e6a764ab" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "0abb9289e01712e6044dec49a952f340e6a764ab" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "0abb9289e01712e6044dec49a952f340e6a764ab" }
+# Our Blitz fork (ADR 0009): table captions, input placeholders, input size, text heap. Every
+# crate we use from the Blitz repo is patched, so none is built twice (e.g. two blitz-traits).
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "256e680400b7bf49b6f4406e2fe6113762be488b" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "256e680400b7bf49b6f4406e2fe6113762be488b" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "256e680400b7bf49b6f4406e2fe6113762be488b" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "256e680400b7bf49b6f4406e2fe6113762be488b" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "256e680400b7bf49b6f4406e2fe6113762be488b" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "256e680400b7bf49b6f4406e2fe6113762be488b" }
+
+# Our Parley fork (ADR 0009): Layout::shrink_to_fit for the Blitz fork. The crates of the
+# Parley repo we use, except parlance (the published one, as the release resolves it).
+parley = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
+parley_engine = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
+fontique = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
+parley_data = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
