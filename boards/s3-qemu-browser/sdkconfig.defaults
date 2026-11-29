@@ -6,13 +6,16 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 
-# PSRAM in the malloc heap; only tiny allocations stay internal, 96 KB of internal RAM stays
-# reserved for DMA, lwIP and internal-only allocations (docs/m0/esp-build-results.md).
+# PSRAM in the malloc heap. Every malloc goes to PSRAM first (threshold 0): with 256, as in
+# boards/p4-function-ev, the engine's small allocations filled internal RAM (472 of 479 KB after the
+# first render) and FreeRTOS objects, which are always internal, could no longer be created
+# (docs/plat/s3-qemu-browser.md). 96 KB of internal RAM stays reserved for DMA, lwIP and
+# internal-only allocations.
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_USE_MALLOC=y
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0
 CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=98304
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 # The engine thread's stack and the HTTP workers' stacks are in PSRAM (src/main.rs, EspNet).

@@ -32,8 +32,7 @@ if [[ ${1:-} != --inner ]]; then
     -v "$ROOT":/src:ro -v "$OUT_DIR":/out -v "${EB_S3_CACHE:-eb-s3-cache}":/cache \
     -e MODES="${MODES:-flash http}" -e FUZZ="${FUZZ:-2}" -e READY_TIMEOUT="${READY_TIMEOUT:-900}" \
     ${MAX_DIFF_PX:+-e MAX_DIFF_PX="$MAX_DIFF_PX"} ${CI:+-e CI=1} \
-    "$IMAGE" bash /src/scripts/qemu-s3-browser.sh --inner "${1:-}"
-  status=$?
+    "$IMAGE" bash /src/scripts/qemu-s3-browser.sh --inner "${1:-}" && status=0 || status=$?
   if [[ ${1:-} == --update-golden && -f $OUT_DIR/flash/screen.png ]]; then
     mkdir -p "$ROOT/$(dirname $GOLDEN)" && cp "$OUT_DIR/flash/screen.png" "$ROOT/$GOLDEN"
     echo "golden updated: $GOLDEN"

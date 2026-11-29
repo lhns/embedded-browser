@@ -39,12 +39,9 @@ fn main() {
 
     let engine = spawn_psram("engine", ENGINE_STACK, move || run(panel, eth_up))
         .expect("spawn engine thread");
+    // The engine thread never returns; `eth` lives as long as main.
     engine.join().expect("engine thread panicked");
-    println!("READY");
-    let _keep = eth;
-    loop {
-        std::thread::sleep(Duration::from_secs(3600));
-    }
+    drop(eth);
 }
 
 fn run(mut panel: EspLcdPanel, eth_up: bool) {
@@ -87,6 +84,14 @@ fn run(mut panel: EspLcdPanel, eth_up: bool) {
         damage.area()
     );
     println!("eb: heap render: {}", HeapReport::now());
+    println!("READY");
+
+    // A device keeps ticking for input, network and timers; here nothing more arrives.
+    loop {
+        if !browser.tick() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
 }
 
 /// Sized for the S3's 8 MB PSRAM tier: a small strip margin (the cache is framebuffer-class
