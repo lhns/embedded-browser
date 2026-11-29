@@ -109,6 +109,8 @@ fn config() -> Config {
             image_pixels: u64::from(WIDTH) * u64::from(HEIGHT),
             subresources: 32,
             dom_nodes: 5_000,
+            // The 4 MB engine-heap tier: 2.4 MB fixed, so the parse stops early.
+            page_heap: 3 << 20,
         },
         // The rest (tap slop, on-screen keyboard) as on the host.
         ..Config::default()
