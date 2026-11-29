@@ -45,3 +45,9 @@ Date: 2026-11-28
   - `204f8fc4`: fix a text-merge regression from `6744bcbb`.
 - **Wiring:** the pin is the same in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
 - **Why:** the engine cuts a page short at an estimated heap budget (`Limits::page_heap`) instead of rejecting it or running out of heap. Every parse now goes through the chunked code, and the goldens are unchanged.
+
+## Amendment, 2026-11-29: boxes in the parse progress
+- **Blitz patch, pin now `6ab4e72bc900f344dcbc9a6a495f8f0806121aec`** (blitz-html only, docs/m1/truncate.md "Refit"):
+  - `6ab4e72b`: `ParseProgress::boxes` counts elements that make a box of their own under the UA sheet (all but inline text markup and head content), and the stop is checked every 0.5-1 KB instead of 4-8 KB.
+- **Wiring:** the same pin in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
+- **Why:** the ledger under-charged pages of many tiny blocks (`<p>n</p>`); a per-box weight bounds them without charging every inline node as a block. With 4 KB chunks, `<p>x<p>x` markup overshot the budget by about 1000 boxes per check.

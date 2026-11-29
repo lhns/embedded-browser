@@ -10,12 +10,17 @@
 //!   heap-attr <page>                                    peak by phase, retained heap by owner
 //!   heap-cap [--wasm m.wasm] [--cap-mb 12] [--s3-mb 4] [pages..]
 //!                                                       core API under a capped heap (CI gate)
-//!   heap-cap-page <page> --cap-mb N [--band H]          one page of `heap-cap`
+//!   heap-cap-page <page> --cap-mb N [--band H] [--page-heap-mb M] [--next <page>]
+//!                                                       one page of `heap-cap`
+//!   heap-nav <first> <second>                           whose bytes a navigation's peak holds
+//!   parse-stats <page>                                  what the ledger counts, for a refit
 
 mod alloc;
 mod attr;
 mod engine;
+mod fit;
 mod heap_cap;
+mod nav;
 mod threads;
 
 use std::path::{Path, PathBuf};
@@ -51,6 +56,8 @@ fn main() {
         "heap-attr" => attr::run(rest),
         "heap-cap" => heap_cap::run(rest),
         "heap-cap-page" => heap_cap::page(rest),
+        "heap-nav" => nav::run(rest),
+        "parse-stats" => fit::run(rest),
         _ => {
             eprintln!("usage: measure heap|heap-all|raster|band|damage|png ... (see src/main.rs)");
             std::process::exit(2);

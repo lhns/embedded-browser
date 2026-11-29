@@ -122,9 +122,54 @@ So a page between roughly 8 k text-heavy nodes (ESP32, 7.7 k, fits at 11.50 MB) 
 | heap-cap-oversized then heap-cap-truncated (navigation onto a cut page) | 11.12 | 3.62 | 14.75 | pass |
 
 - **Heaviest page of the run:** heap-cap-oversized (10.99 MB), so every other page is followed by a navigation to it. Pre-fix, the same navigation from the long `<pre>` page peaked at 13.8 MB and aborted: the renderer kept scratch from the largest page it had painted (about 2.7 MB, the size of the leftover; not isolated further). `parse_until` now drops it next to the old document. The device totals fell by 0.4 to 1.3 MB against the table above (15.2 to 15.5 before).
-- **The bound does not hold for every shape:** the ledger charges `<p>n</p>` blocks (two nodes each) at 7.5 MB plus the fixed 2.4 MB, 9.9 MB, and heap-cap-oversized measures 10.99 MB. It passes because the 1 MB image reserve is unused on that page. The fit set of docs/m1/truncate.md had no page with so few nodes per block (roadmap `eng-defect-ledger-light-blocks`).
-- **Navigation overhead** is still not investigated (roadmap `eng-nav-heap-overhead`).
+- **The bound did not hold for every shape** (refit in the next section): the ledger charges `<p>n</p>` blocks (two nodes each) at 7.5 MB plus the fixed 2.4 MB, 9.9 MB, and heap-cap-oversized measures 10.99 MB. It passes because the 1 MB image reserve is unused on that page. The fit set of docs/m1/truncate.md had no page with so few nodes per block (roadmap `eng-defect-ledger-light-blocks`).
+- **Navigation overhead:** found and removed the same day, see the next section (roadmap `eng-nav-heap-overhead`).
 - The generated pages are written by `measure heap-cap` under `target/`.
+
+### Refit, and navigation frees the old page first (2026-11-29)
+
+The ledger was refit with a per-box weight. The navigation extra was the new document's HTML arriving while the old page was still alive, so the old page is now freed when a navigation starts. Details: docs/m1/truncate.md, [Refit and navigation](truncate.md#refit-and-navigation-2026-11-29).
+
+heap-cap on wasm32-wasip1 under the 12 and 18 MB caps, `page_heap` 8.75 MB, fork `6ab4e72b`. The heaviest page of the run is bigpage (10.10 MB, whole), so every page is followed by a navigation to it.
+
+- **`held-` pages:** fetched after the fit, not in it.
+- **Not committed:** pages under `fetched/`, written by `testpages/fetch.sh` with more `fetch` lines.
+- **Moon:** its 2.1 MB of HTML is over `Limits::document_bytes`, so it gets the placeholder.
+
+| page | engine heap MB (gate 12) | strip cache MB | device total MB (gate 18) | P4 gate | S3 tier (engine ≤4 MB, informational) | shown KB |
+|---|---|---|---|---|---|---|
+| dashboard | 1.29 | 1.19 | 13.66 | pass | fits | all |
+| article | 3.19 | 3.62 | 13.50 | pass | fits | all |
+| links | 1.72 | 3.06 | 13.66 | pass | fits | all |
+| bigpage | 10.10 | 3.62 | 13.66 | pass | over | all |
+| textpage | 8.07 | 3.62 | 13.50 | pass | over | 84 of 100 |
+| gnu-bash-manual | 6.12 | 3.62 | 13.50 | pass | over | 108 of 1016 |
+| held-archwiki-install | 5.19 | 3.62 | 13.50 | pass | over | all |
+| held-python-classes | 5.85 | 3.62 | 13.50 | pass | over | all |
+| held-wikipedia-linux | 9.31 | 3.62 | 13.51 | pass | over | 282 of 961 |
+| held-wikipedia-moon | 0.58 | 1.19 | 13.66 | pass | fits | all |
+| held-wikipedia-paris | 9.88 | 3.62 | 13.51 | pass | over | 277 of 1831 |
+| held-wikipedia-photosynthesis | 9.20 | 3.62 | 13.51 | pass | over | 266 of 950 |
+| held-wikipedia-tokyo | 10.08 | 3.62 | 13.51 | pass | over | 278 of 1880 |
+| hn-front | 2.23 | 2.56 | 13.66 | pass | fits | all |
+| mdn-array | 5.96 | 3.62 | 13.51 | pass | over | 166 of 239 |
+| rust-book-ch4 | 3.10 | 3.62 | 13.51 | pass | fits | all |
+| wikipedia-berlin | 9.99 | 3.62 | 13.51 | pass | over | 271 of 1688 |
+| wikipedia-einstein | 9.52 | 3.62 | 13.51 | pass | over | 290 of 1818 |
+| wikipedia-esp32 | 8.61 | 3.62 | 13.51 | pass | over | 142 of 342 |
+| wikipedia-home-automation | 8.96 | 3.62 | 13.51 | pass | over | 284 of 317 |
+| wikipedia-list-countries | 9.20 | 3.62 | 13.52 | pass | over | 342 of 1116 |
+| wikipedia-python | 8.65 | 3.62 | 13.51 | pass | over | 270 of 983 |
+| wikipedia-rust | 8.06 | 3.62 | 13.51 | pass | over | 234 of 1051 |
+| wikipedia-wwi | 9.36 | 3.62 | 13.51 | pass | over | 295 of 1665 |
+| heap-cap-oversized | 7.76 | 3.62 | 13.50 | pass | over | 49 of 526 |
+| heap-cap-truncated | 8.37 | 3.62 | 13.50 | pass | over | 165 of 1712 |
+| heap-cap-pre | 8.12 | 3.62 | 13.50 | pass | over | 59 of 1355 |
+| bigpage then heap-cap-truncated | 10.10 | 3.62 | 13.66 | pass | | |
+
+- **Device totals:** at most 13.66 MB (14.81 before).
+- **Navigation row:** heap-cap-truncated is now 1.8 MB of HTML, close to `document_bytes`. Its peak is bigpage's own 10.10 MB: the new document's bytes no longer add to the old page.
+- **Bound:** every page's bound is at most 2.35 + 8.75 = 11.1 MB. The highest measured engine heap is 10.10 MB.
 
 ## 2026-11-29: fork levers 5 and 6, and the node pre-scan
 

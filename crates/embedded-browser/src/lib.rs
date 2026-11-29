@@ -144,10 +144,11 @@ pub struct Limits {
     pub subresources: usize,
     /// DOM nodes. The parse stops at this many and the page is cut short.
     pub dom_nodes: usize,
-    /// Estimated engine heap of one page, in bytes: the 12 MB engine heap minus the fixed
-    /// 2.4 MB, minus about 1.1 MB for navigation and unmeasured page shapes. The parse stops
-    /// when its cost (nodes, text, CSS rules) plus a reserve for stylesheets and images
-    /// reaches it; later stylesheets and images over it are dropped. See docs/m1/truncate.md.
+    /// Estimated engine heap of one page, in bytes: the 12 MB engine heap minus the ledger's
+    /// fixed 2.35 MB, minus 0.9 MB for page shapes the fit has not seen (its largest
+    /// leave-one-out miss). The parse stops when its cost (nodes, boxes, text, CSS rules)
+    /// plus a reserve for stylesheets and images reaches it; later stylesheets and images
+    /// over it are dropped. See docs/m1/truncate.md.
     pub page_heap: usize,
     /// Cookies kept per domain; over it the oldest goes.
     pub cookies_per_domain: usize,
@@ -166,7 +167,7 @@ impl Default for Limits {
             image_pixels: 1024 * 1024,
             subresources: 128,
             dom_nodes: 20_000,
-            page_heap: 17 << 19, // 8.5 MB
+            page_heap: 35 << 18, // 8.75 MB
             cookies_per_domain: 50,
             cookie_bytes: 64 << 10,
         }
@@ -232,12 +233,17 @@ impl DamageRects {
     }
 }
 
+/// The `id` of the note at the end of a page that was cut short (docs/m1/truncate.md). Its
+/// `data-shown` attribute is the number of the document's bytes shown.
+pub const CUT_SHORT_ID: &str = "embedded-browser-cut-short";
+
 /// How the last document navigation went; see [`Browser::load_status`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoadStatus {
     /// Nothing was loaded yet.
     Idle,
-    /// The document is being fetched; the old page, if any, is still shown.
+    /// The document is being fetched. The old page is already freed (its heap is needed for
+    /// the new one): the panel keeps its last frame, and input does nothing meanwhile.
     Loading,
     /// The document arrived (HTTP status below 400) and was parsed, cut short or not.
     Loaded,

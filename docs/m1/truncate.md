@@ -2,6 +2,8 @@
 
 Date: 2026-11-29. Design and prototype; implemented on main as described in "Owner decisions" below. This design fixes roadmap `eng-defect-nodes-over-heap-abort`: pages between about 8 k text-heavy nodes and the 20 k limit run out of heap and abort.
 
+**Superseded in part the same day:** the weights, reserves and `page_heap` below were refit, and the navigation overhead was found and removed. See [Refit and navigation](#refit-and-navigation-2026-11-29). The sections before it are kept as measured then.
+
 - **Fork:** lhns/blitz `embedded-browser-patches`, `blitz-html` only. Commits:
   - `66e994ed`: chunked parse with a stop callback;
   - `e3e93985`: CSS rules and stylesheet links in the progress counts;
@@ -225,3 +227,90 @@ The wiring on main gives the design's numbers: Einstein 10.53 MB, ESP32 9.90 MB,
 
 - **The bound fails on one shape.** `heap-cap-oversized` (`<p>paragraph n</p>`, two nodes per block) measures 10.99 MB against a predicted 9.9 MB (7.5 MB ledger plus 2.4 MB fixed). It stays under 12 MB only because it has no images or linked sheets to use the reserve. Per node it costs about 870 B, not 720 B. Not retuned here: raising `NODE_COST` or lowering `page_heap` changes what Einstein and ESP32 show, which is the owner's trade-off. Roadmap `eng-defect-ledger-light-blocks`.
 - **Navigation leftover after a long block.** Scrolling a long `<pre>` page left about 2.7 MB in the renderer (scene and raster scratch kept for the largest page painted); loading the next page peaked at 13.8 MB and aborted. `parse_until` now drops the renderer with the old document, and the device totals of the whole corpus fell by 0.4 to 1.3 MB. The rest of the navigation overhead is still open (`eng-nav-heap-overhead`).
+
+## Refit and navigation (2026-11-29)
+
+Roadmap `eng-nav-heap-overhead` and `eng-defect-ledger-light-blocks`. Fork pin `6ab4e72b` (ADR 0009 amendment). wasm32-wasip1, MiB written as MB.
+
+### The navigation extra was the new document's bytes
+
+- **Cause:** the old page stayed alive until the new document was parsed. The new document's bytes arrive before that: `Net` buffers the whole body (on the device, while it downloads). So a navigation peaked at the old page's live heap plus the new HTML.
+- **Measured** with `measure heap-nav <first> <second>`. The first page allocates in one phase and the second in another, so the peak splits into the old page's bytes and the new page's.
+  - ESP32 then Einstein: 11.63 MB, of which 9.86 MB is ESP32 and 1.78 MB is new. Einstein's HTML is 1 862 175 B, which is 1.78 MB.
+  - Dashboard then Einstein: 10.53 MB, the same as Einstein fresh.
+  - Einstein then Einstein: 12.25 MB. That is over the 12 MB cap, so on main a reload of Einstein would abort. The gate missed it: its navigation targets had at most 0.9 MB of HTML.
+  - The extra grew with the new page because it is the new page's HTML, not caches. Leftovers after the old page is gone are 0.38 MB, the same after any first page:
+    - 0.19 MB of band scratch kept by the engine (`rgba`, `px`);
+    - 0.2 MB of process globals that survive dropping the browser (Stylo, fonts).
+- **Fix:** `start_document` frees the old document and renderer when the navigation starts, not when the response arrives.
+  - The panel keeps its last frame while loading. Input does nothing meanwhile (test `the_old_page_is_freed_while_the_next_one_loads`).
+  - A failed load already replaced the old page with a message, so nothing else changes.
+- **After the fix:** ESP32 then Einstein peaks at 10.42 MB (Einstein fresh: 10.53). A navigation's peak is now the larger of the old page's live heap and the new page's own peak.
+- **Gate row:** the gate's navigation row now targets a 1.8 MB generated page.
+
+### Refit of the ledger
+
+- **The old bound failed often, not once.** 29 of 103 measured pages were above `2.4 MB + 720 B/node + 42 B/text byte + 1300 B/rule`, by up to 10.2 MB (2000 form rows; also dense tables, `<p>x` runs, `<details>`). `<p>n</p>` was one of them.
+- **Fit set:** 103 pages, each measured whole with no stop (`heap-cap-page --page-heap-mb 1000`). The counts come from `measure parse-stats`. Pages over 20 k nodes were left out, since the node limit stops them.
+  - The corpus.
+  - 12 fetched pages (Wikipedia, MDN, the Rust book, the Bash manual): whole, and 25/50/100 % prefixes without images.
+  - Generated shapes:
+    - `p`, `li`, `div`, headings, nested `div`s;
+    - spans and links with `display:block`;
+    - custom elements, `center`, `details`;
+    - form rows, tables, dense `<td>x` tables, `<p>x` runs;
+    - inline-heavy paragraphs;
+    - `<pre>` blocks from 16 to 128 KB.
+- **New counter `boxes`:** elements that make a box of their own, which is every element except inline text markup and head content. It is counted in the fork's `ParseProgress`.
+  - Nodes alone over-predict Wikipedia by 4-6 MB, because they must also cover pages of tiny blocks.
+  - A list of block tags is not a bound: unknown and custom elements, `form` and `fieldset` would be charged as inline.
+  - Inline elements made blocks by CSS (`span{display:block}` rows) are covered by the node weight, which those pages set.
+  - Other counters tried (block tags, table cells, `style` attributes, text-bearing blocks, elements) did not lower Wikipedia's over-prediction by more than 0.3 MB.
+  - Stripping `style` attributes from Berlin saves 1.15 MB, and the bound covers Berlin without a term for them.
+- **Upper bound (linear program, all pages at or under it):**
+
+  > engine heap ≤ 2.30 MB + 1002 B/node + 974 B/box + 21.2 B/text byte + 1026 B/CSS rule + 151 B/text byte past 16 KB of one node + 4 B/decoded image pixel
+
+  - The weights are rounded up to 2.35 MB, 1010, 980, 22, 1030 and 152 B. All 103 pages are 0.17 MB or more under the rounded bound.
+  - The tight pages: bigpage, form rows, dense tables, `display:block` links, 2-3-line paragraphs and the `<pre>` sweep.
+  - Long text costs 80-210 B more per byte, in steps as buffers double: a `<pre>` measures 8.53 MB at 64 KB and 11.70 MB at 72 KB.
+- **Leave-one-out:** each page in turn is held out of the fit and checked against the bound fit on the rest.
+  - The largest misses: bigpage 0.90 MB (unique: 2541 inline rules and data-URI images), a 5000-cell table 0.41, Berlin's first quarter 0.38, a 69 KB `<pre>` 0.24.
+  - This is the allowance in `page_heap` for shapes the fit has not seen.
+- **Real pages are over-predicted by 1.5-3.2 MB** (Wikipedia 2-3 MB). Every bound tried kept that: dropping the `display:block` or table shapes, or minimising the error on real pages only, saved under 0.6 MB.
+  - Wikipedia is cheaper per unit than any generated page. It has hidden menus and small tables, and the parse cannot see `display:none`.
+- **Stop overshoot:**
+  - The stop was checked every 4-8 KB. Tag-dense markup (`<p>x<p>x`) makes a box every 4 bytes, about 1000 boxes past the budget per chunk. The fork now checks every 0.5-1 KB.
+  - The engine also stops when another chunk like the last one would pass the budget, not after it has.
+- **Reserves:**
+  - Linked CSS: 1.5 MB (was 1.75). Wikipedia's 1191-1398 rules cost 1.17-1.37 MB at the new rule weight.
+  - Images: 1 MB, unchanged.
+
+### `page_heap`: 8.75 MB
+
+- **Budget:** 12 MB engine heap = 2.35 MB fixed + 8.75 MB `page_heap` + 0.9 MB, the largest leave-one-out miss.
+  - Every measured page's bound is at most 11.1 MB, 0.9 MB under the cap.
+  - A page shaped like none of the 103 can come closer, by up to the misses above.
+- **Gate** (`heap-cap`, 12 and 18 MB caps): 27 pages. The 7 `held-` pages were fetched after the fit and are not in it.
+  - Highest engine heap: 10.10 MB (bigpage, whole). The navigation row is the same 10.10 MB.
+  - Device totals: at most 13.66 MB (was 14.81).
+  - Table: docs/m1/heap.md.
+- **What it costs:**
+  - The old bound let Wikipedia use up to 10.5 MB.
+  - The new one stops real articles at 8.1-10.1 MB, because it has to cover the heavier shapes.
+
+| page | before (8.5 MB, old weights) | after (8.75 MB, refit) |
+|---|---|---|
+| Einstein | 373 of 1818 KB, 10.53 MB | 290 of 1818 KB, 9.52 MB |
+| ESP32 | 261 of 342 KB (the whole article), 9.90 MB | 142 of 342 KB, 8.61 MB |
+| Home automation | whole, 9.97 MB | 284 of 317 KB, 8.96 MB |
+| textpage | whole, 9.26 MB | 84 of 100 KB, 8.07 MB |
+| heap-cap-oversized (`<p>n</p>`) | 10.99 MB, over its bound | 49 of 526 KB, 7.76 MB |
+| navigation onto Einstein after ESP32 | 11.63 MB | 10.42 MB (measured at 8.5 MB, before the refit) |
+
+**Owner trade-off:** each 0.25 MB of `page_heap` shows about 6 KB more Wikipedia HTML, and takes the same 0.25 MB from the 0.9 MB left for unmeasured shapes. 9.25 MB would leave 0.4 MB.
+
+- **Re-fitting:**
+  - Generate or fetch pages, and run `measure parse-stats` and `heap-cap-page --page-heap-mb 1000` on each (wasm).
+  - Solve the linear program: minimise the summed over-prediction, with every page at or under the bound.
+  - Round up, and re-check with `heap-cap`.
