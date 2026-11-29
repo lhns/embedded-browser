@@ -92,3 +92,37 @@ fn scrolling_changes_the_rendered_page() {
     };
     assert_ne!(png(&[]), png(&["--scroll", "700"]));
 }
+
+#[test]
+fn a_tap_on_a_field_shows_the_keyboard_unless_it_is_off() {
+    let shot = |steps: &[&str]| {
+        let out = std::env::temp_dir().join(format!(
+            "ebsim-kb-{}-{}.png",
+            std::process::id(),
+            steps.len()
+        ));
+        let status = Command::new(env!("CARGO_BIN_EXE_embedded-browser-sim"))
+            .arg("--headless")
+            .arg(page("form.html"))
+            .arg("--out")
+            .arg(&out)
+            .args(steps)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let img = image::open(&out).unwrap().to_rgb8();
+        let _ = std::fs::remove_file(&out);
+        img
+    };
+    // The bottom-left corner: the keyboard's grey, else the page's near-white.
+    let corner = |img: &image::RgbImage| img.get_pixel(1, 598).0;
+    let with = shot(&["--tap", "250,122"]);
+    let without = shot(&["--tap", "250,122", "--no-keyboard"]);
+    assert!(corner(&with)[0] < 230, "{:?}", corner(&with));
+    assert!(corner(&without)[0] > 240, "{:?}", corner(&without));
+    // A key tap types: the field's pixels change.
+    let typed = shot(&["--tap", "250,122", "--tap", "614,450"]);
+    let field_differs =
+        (50..70).any(|x| (110..135).any(|y| with.get_pixel(x, y) != typed.get_pixel(x, y)));
+    assert!(field_differs, "typing changed nothing in the field");
+}

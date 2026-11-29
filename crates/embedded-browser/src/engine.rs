@@ -1,4 +1,5 @@
-//! The Blitz wrapper. Nothing from Blitz, Stylo or anyrender leaves this module (ADR 0002).
+//! The Blitz wrapper. Nothing from Blitz or Stylo leaves this module (ADR 0002); anyrender is
+//! used here for the page and in `keyboard.rs` for the on-screen keyboard.
 //!
 //! - **Net:** Blitz's `NetProvider` only queues `(request, handler)`. `tick` forwards the
 //!   queue to the public [`Net`], keeps the handlers by [`ReqId`], and ends every handler
@@ -16,6 +17,8 @@
 //!   the scene, and each render paints them again in screen space, on top of the blit
 //!   (their layout offset is shifted so that the band canvas origin lands on the screen
 //!   region).
+//! - **Viewport:** `set_view_height` shortens the viewport while an overlay (the keyboard)
+//!   covers the bottom of the screen; the page never writes rows below it.
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -185,6 +188,8 @@ pub(crate) struct Engine {
     fixed_prev: Vec<Rect>,
     /// Direction of the last scroll, for choosing what to prefetch.
     scroll_dir: f64,
+    /// Scroll the focused field into view at the next tick, once layout is current.
+    reveal: bool,
     #[cfg(test)]
     clock: Option<f64>,
     /// Targets of events since the last resolve. Those that are form controls are damaged
@@ -228,6 +233,7 @@ impl Engine {
             fixed_dirty: false,
             fixed_prev: Vec::new(),
             scroll_dir: 1.0,
+            reveal: false,
             #[cfg(test)]
             clock: None,
             touched: Vec::new(),
@@ -245,6 +251,7 @@ impl Engine {
         }
     }
 
+    #[cfg(test)]
     pub fn config(&self) -> &Config {
         &self.config
     }
@@ -257,6 +264,7 @@ impl Engine {
         self.pending.is_empty()
             && lock(&self.queue).is_empty()
             && !self.dirty
+            && !self.reveal
             && self.fling.is_none()
     }
 
@@ -362,6 +370,9 @@ impl Engine {
         }
         if self.dirty {
             self.resolve();
+        }
+        if std::mem::take(&mut self.reveal) {
+            self.scroll_focus_into_view();
         }
         self.prefetch();
         self.has_damage()
@@ -691,7 +702,7 @@ impl Engine {
         self.fling.is_some() || self.touch.as_ref().is_some_and(|t| t.dragged)
     }
 
-    fn now_ms(&self) -> f64 {
+    pub(crate) fn now_ms(&self) -> f64 {
         #[cfg(test)]
         if let Some(t) = self.clock {
             return t;
@@ -765,6 +776,81 @@ impl Engine {
             doc.set_viewport_scroll(blitz_dom::Point { x: scroll.x, y });
         }
         true
+    }
+
+    /// Change the height of the page's viewport: the screen less whatever overlay the
+    /// caller draws at the bottom. Scrolling, the strip window and the fixed boxes follow
+    /// it; rows a taller viewport exposes are damaged so the next render paints them.
+    pub fn set_view_height(&mut self, height: u16) {
+        let old = self.config.height;
+        if height == old {
+            return;
+        }
+        self.config.height = height;
+        let Some(doc) = self.doc.as_mut() else { return };
+        doc.set_viewport(Viewport::new(
+            self.config.width.into(),
+            height.into(),
+            1.0,
+            ColorScheme::Light,
+        ));
+        self.dirty = true;
+        // The scroll limit moved with the height.
+        self.scroll_by(0.0);
+        if height > old
+            && let Some(doc) = self.doc.as_ref()
+        {
+            let top = self.scroll_row(doc) as f32;
+            self.damage.push(PageRect {
+                x0: 0.0,
+                y0: top + f32::from(old),
+                x1: f32::from(self.config.width),
+                y1: top + f32::from(height),
+            });
+        }
+    }
+
+    /// The focused text field, if any, and whether it takes digits only (`number`, `tel`).
+    pub fn focused_input(&self) -> Option<(NodeHandle, bool)> {
+        let doc = self.doc.as_ref()?;
+        let id = doc.get_focussed_node_id()?;
+        let el = doc.get_node(id)?.element_data()?;
+        el.text_input_data()?;
+        let numeric = matches!(
+            el.attr(blitz_dom::local_name!("type")),
+            Some("number" | "tel")
+        );
+        Some((NodeHandle::from_raw(id.as_u64()), numeric))
+    }
+
+    /// Take focus off the focused element.
+    pub fn blur(&mut self) {
+        if let Some(doc) = self.doc.as_mut() {
+            self.touched.extend(doc.get_focussed_node_id());
+            doc.clear_focus();
+            self.dirty = true;
+        }
+    }
+
+    /// Scroll the focused field into the viewport at the next tick.
+    pub fn reveal_focus(&mut self) {
+        self.reveal = true;
+    }
+
+    fn scroll_focus_into_view(&mut self) {
+        const MARGIN: f64 = 12.0;
+        let Some(doc) = self.doc.as_ref() else { return };
+        let Some(node) = doc.get_focussed_node_id().and_then(|id| doc.get_node(id)) else {
+            return;
+        };
+        let top = f64::from(node.absolute_position(0.0, 0.0).y);
+        let bottom = top + f64::from(node.final_layout().size.height);
+        let (scroll, view) = (doc.viewport_scroll().y, f64::from(self.config.height));
+        if top - MARGIN < scroll || bottom - top + 2.0 * MARGIN > view {
+            self.scroll_by(top - MARGIN - scroll);
+        } else if bottom + MARGIN > scroll + view {
+            self.scroll_by(bottom + MARGIN - scroll - view);
+        }
     }
 
     pub fn scroll_y(&self) -> u32 {
@@ -1454,7 +1540,7 @@ fn fixed_rects(doc: &BaseDocument, fixed: &[NodeId], width: u16, height: u16) ->
 /// vello_cpu keeps a premultiplied copy of every image it draws, by default up to 64 MB
 /// for 64 frames (each band is a frame). With no byte budget it keeps only the images the
 /// last band used; others are converted again when next drawn (docs/m1/heap.md).
-fn new_renderer(w: u16, h: u16) -> VelloCpuImageRenderer {
+pub(crate) fn new_renderer(w: u16, h: u16) -> VelloCpuImageRenderer {
     let cache = anyrender_vello_cpu::ImageCacheConfig {
         max_bytes: 0,
         ..Default::default()
@@ -1464,11 +1550,12 @@ fn new_renderer(w: u16, h: u16) -> VelloCpuImageRenderer {
 
 /// 4x4 Bayer matrix. The threshold depends on the page position of a pixel only, so a strip,
 /// a damage rect and a blit of the same page point agree.
-const BAYER: [[u32; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+pub(crate) const BAYER: [[u32; 4]; 4] =
+    [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 
 /// RGB888 to RGB565 with ordered dithering: threshold `t` (0..16) shifts the rounding point
 /// of each channel. 0 and 255 stay exact (white is `0xFFFF`, the not-ready background).
-fn to_rgb565(r: u32, g: u32, b: u32, t: u32) -> u16 {
+pub(crate) fn to_rgb565(r: u32, g: u32, b: u32, t: u32) -> u16 {
     let offset = (2 * t + 1) * 255 / 32;
     let q = |c: u32, max: u32| (c.min(255) * max + offset) / 255;
     ((q(r, 31) << 11) | (q(g, 63) << 5) | q(b, 31)) as u16
@@ -1592,7 +1679,7 @@ fn visual_rect(node: &Node) -> PageRect {
     r
 }
 
-fn font_ctx() -> FontContext {
+pub(crate) fn font_ctx() -> FontContext {
     let mut ctx = FontContext {
         source_cache: SourceCache::new_shared(),
         collection: Collection::new(CollectionOptions {
