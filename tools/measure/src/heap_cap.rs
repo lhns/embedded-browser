@@ -311,9 +311,10 @@ pub fn run(args: &[String]) {
     }
 }
 
-/// A generated page of 50 k nodes in 0.5 MB, over `Limits::dom_nodes`: the engine cuts it
-/// short at that many nodes (roadmap `eng-defect-parse-before-node-limit`). Written under
-/// `target/`, not committed.
+/// A generated page of 50 k nodes in 0.5 MB, over `Limits::dom_nodes`: the ledger cuts it short
+/// (roadmap `eng-defect-parse-before-node-limit`). Two nodes per block, so it is the lightest
+/// per node and the heaviest per charged byte of the generated pages. Written under `target/`,
+/// not committed.
 fn oversized_page() -> PathBuf {
     let path = PathBuf::from("target/heap-cap-oversized.html");
     let mut html = String::from("<!doctype html><title>oversized</title>");
@@ -324,7 +325,7 @@ fn oversized_page() -> PathBuf {
     path
 }
 
-/// A text page of about 18 k nodes and 1.3 MB, under the node limit and heavy per node (three
+/// A text page of about 18 k nodes and 0.9 MB, under the node limit and heavy per node (three
 /// sentences with bold, italic and a link per paragraph): without the page cut it ran out of
 /// the heap (roadmap `eng-defect-nodes-over-heap-abort`).
 fn truncated_page() -> PathBuf {

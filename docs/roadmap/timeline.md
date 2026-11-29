@@ -34,6 +34,8 @@ gantt
     Old page kept during navigation :eng_defect_navigation_overlap, 2026-11-29, 2026-11-29
     Pages over the heap abort :eng_defect_nodes_over_heap_abort, 2026-11-29, 2026-11-29
     Enter skips multi-field forms :eng_defect_implicit_submit_multifield, 2026-11-29, 2026-11-29
+    Cut a too-large page short :eng_truncate_page, 2026-11-29, 2026-11-29
+    Heap bound light for tiny blocks :eng_defect_ledger_light_blocks, 2026-11-29, 2026-11-29
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     S3 crash in first paint :plat_defect_s3_paint_crash, 2026-11-27, 2026-11-28
@@ -52,5 +54,5 @@ gantt
     Choose the test page corpus :doc_corpus_choice, 2026-11-27, 2026-11-27
 ```
 
-Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `js-j1-quickjs-on-p4`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`, `ci-keyboard-heap-gate`
+Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-nav-heap-overhead`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `js-j1-quickjs-on-p4`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`, `ci-keyboard-heap-gate`
 <!-- END GENERATED: timeline -->

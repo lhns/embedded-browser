@@ -536,6 +536,9 @@ impl Engine {
         // The old page is replaced now, so its heap is free for the parse: with both alive
         // the peak was the two pages added (bigpage to bigpage: 15.9 MB against 10.6).
         self.doc = None;
+        // The renderer keeps the scene and strip scratch of the largest page it painted (about
+        // 2.7 MB after a long `<pre>`); the next page makes its own.
+        self.renderer = None;
         let config = DocumentConfig {
             viewport: Some(Viewport::new(
                 self.config.width.into(),

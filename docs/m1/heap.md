@@ -99,7 +99,32 @@ The node limit stays 20 000 (owner decision `eng-decide-dom-nodes-limit`). Gener
 | nodes12k | about 12 000 | 15.88 (settled peak 15.57) | **aborts: memory allocation failed** |
 | nodes15k | about 15 000 | 18.99 (settled peak 18.67) | **aborts: memory allocation failed** |
 
-So a page between roughly 8 k text-heavy nodes (ESP32, 7.7 k, fits at 11.50 MB) and the 20 k limit is accepted and then runs the heap out: an abort, not the placeholder ADR 0003 asks for. No fix is designed here; it is a defect (roadmap `eng-defect-nodes-over-heap-abort`).
+So a page between roughly 8 k text-heavy nodes (ESP32, 7.7 k, fits at 11.50 MB) and the 20 k limit is accepted and then runs the heap out: an abort, not the placeholder ADR 0003 asks for. Fixed the same day by cutting such pages short (roadmap `eng-defect-nodes-over-heap-abort`, docs/m1/truncate.md, the section below).
+
+### Pages over the heap are cut short (2026-11-29)
+
+`Limits::page_heap` (8.5 MB) stops the parse by an estimate of the engine heap (docs/m1/truncate.md); the node limit is a stop, not a rejection. heap-cap on wasm32-wasip1, caps 12 MB engine and 18 MB total, fetched pages included (same corpus as above; the first four rows are unchanged):
+
+| page | engine heap MB (gate 12) | strip cache MB | device total MB (gate 18) | gate |
+|---|---|---|---|---|
+| dashboard | 1.29 | 1.19 | 13.91 | pass |
+| article | 3.19 | 3.62 | 14.80 | pass |
+| links | 1.72 | 3.06 | 14.24 | pass |
+| bigpage | 10.10 | 3.62 | 14.80 | pass |
+| textpage | 9.26 | 3.62 | 14.80 | pass |
+| hn-front (fetched) | 2.24 | 2.56 | 13.91 | pass |
+| wikipedia-einstein (fetched, cut short) | 10.53 | 3.62 | 14.81 | pass |
+| wikipedia-esp32 (fetched, cut in the references) | 9.90 | 3.62 | 14.80 | pass |
+| wikipedia-home-automation (fetched) | 9.97 | 3.62 | 14.81 | pass |
+| heap-cap-oversized (generated, 50 k nodes of `<p>`, cut short) | 10.99 | 3.62 | 14.80 | pass |
+| heap-cap-truncated (generated, about 18 k heavy nodes, cut short) | 6.73 | 3.62 | 14.80 | pass |
+| heap-cap-pre (generated, 1.4 MB in one `<pre>`, cut short) | 8.53 | 3.62 | 14.80 | pass |
+| heap-cap-oversized then heap-cap-truncated (navigation onto a cut page) | 11.12 | 3.62 | 14.75 | pass |
+
+- **Heaviest page of the run:** heap-cap-oversized (10.99 MB), so every other page is followed by a navigation to it. Pre-fix, the same navigation from the long `<pre>` page peaked at 13.8 MB and aborted: the renderer kept scratch from the largest page it had painted (about 2.7 MB, the size of the leftover; not isolated further). `parse_until` now drops it next to the old document. The device totals fell by 0.4 to 1.3 MB against the table above (15.2 to 15.5 before).
+- **The bound does not hold for every shape:** the ledger charges `<p>n</p>` blocks (two nodes each) at 7.5 MB plus the fixed 2.4 MB, 9.9 MB, and heap-cap-oversized measures 10.99 MB. It passes because the 1 MB image reserve is unused on that page. The fit set of docs/m1/truncate.md had no page with so few nodes per block (roadmap `eng-defect-ledger-light-blocks`).
+- **Navigation overhead** is still not investigated (roadmap `eng-nav-heap-overhead`).
+- The generated pages are written by `measure heap-cap` under `target/`.
 
 ## 2026-11-29: fork levers 5 and 6, and the node pre-scan
 

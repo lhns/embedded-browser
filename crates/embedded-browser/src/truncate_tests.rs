@@ -98,6 +98,12 @@ fn a_long_page_is_cut_short_with_a_valid_tree_and_a_note() {
         Some(&*format!("{total} KB."))
     );
     assert!(shown > 0 && shown < total);
+    // The cut is where the first row not shown starts, to within a chunk (8 KB) and the KB rounding.
+    let next_row = html.find(&format!("<li><b>row {rows} ")).unwrap();
+    assert!(
+        next_row.abs_diff(shown << 10) < 10 << 10,
+        "cut at {shown} KB, row {rows} at {next_row}"
+    );
 }
 
 #[test]
@@ -163,14 +169,12 @@ fn an_image_over_the_ledger_gets_the_placeholder() {
     let doc = b.engine.doc_mut();
     let size = |doc: &mut blitz_dom::BaseDocument, id: &str| {
         let node = doc.get_element_by_id(id).unwrap();
-        let img = doc
-            .get_node(node)
+        doc.get_node(node)
             .unwrap()
             .element_data()
             .unwrap()
             .raster_image_data()
-            .map(|i| (i.width, i.height));
-        img
+            .map(|i| (i.width, i.height))
     };
     assert_eq!(size(doc, "big"), Some((1, 1)));
     assert_eq!(size(doc, "small"), Some((50, 50)));

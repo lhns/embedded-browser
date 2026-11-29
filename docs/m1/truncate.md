@@ -218,3 +218,10 @@ The coordinator answered the open questions of the design; the implementation fo
 
 - `Engine::open_document` stops the parse with the ledger (`parse_cost` plus the reserves) and `dom_nodes`; `deliver` charges stylesheets (1300 B per `{`) and images (4 B per decoded pixel). The prototype's separate `image_pixels_total` and `css_bytes_total` limits are not kept: the ledger bounds both.
 - The heap-cap gate generates three pages under `target/` (`tools/measure/src/heap_cap.rs`): `heap-cap-truncated` (2000 heavy paragraphs, about 18 k nodes), `heap-cap-pre` (a 1.5 MB `<pre>`), and the 50 k-node `heap-cap-oversized`. A last row navigates from the heaviest page to the truncated one. Results: docs/m1/heap.md.
+
+## Measured on main (2026-11-29)
+
+The wiring on main gives the design's numbers: Einstein 10.53 MB, ESP32 9.90 MB, Home automation 9.97 MB, heap-cap-truncated 6.73 MB, heap-cap-pre 8.53 MB (table in docs/m1/heap.md).
+
+- **The bound fails on one shape.** `heap-cap-oversized` (`<p>paragraph n</p>`, two nodes per block) measures 10.99 MB against a predicted 9.9 MB (7.5 MB ledger plus 2.4 MB fixed). It stays under 12 MB only because it has no images or linked sheets to use the reserve. Per node it costs about 870 B, not 720 B. Not retuned here: raising `NODE_COST` or lowering `page_heap` changes what Einstein and ESP32 show, which is the owner's trade-off. Roadmap `eng-defect-ledger-light-blocks`.
+- **Navigation leftover after a long block.** Scrolling a long `<pre>` page left about 2.7 MB in the renderer (scene and raster scratch kept for the largest page painted); loading the next page peaked at 13.8 MB and aborted. `parse_until` now drops the renderer with the old document, and the device totals of the whole corpus fell by 0.4 to 1.3 MB. The rest of the navigation overhead is still open (`eng-nav-heap-overhead`).
