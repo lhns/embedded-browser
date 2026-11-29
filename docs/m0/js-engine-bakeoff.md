@@ -7,8 +7,8 @@ Question: can a JavaScript engine written in Rust replace QuickJS-ng for the on-
 - **No pure-Rust engine meets J1 today. QuickJS-ng stays the engine for J1.**
 - **The discriminator was runaway scripts, as expected.** The plan says a page must never OOM-abort the device. Boa, Nova and ViperJS each abort the process on at least one shape of unbounded allocation, and Boa and Nova also overflow the native stack. Brimstone does not compile for 32-bit at all. QuickJS-ng ends every case as a catchable error or a termination.
 - **ViperJS is the closest Rust engine, and it still misses J1 on four counts:**
-  - one allocation shape aborts at a device-like margin, and a BigInt loop ignores the time budget;
-  - it compiles 3.6–5x slower than QuickJS-ng, so a 100 KB script needs an estimated 2.4–9 s on the P4;
+  - its heap budget does not bound real memory, so property growth aborts at a device-like margin, and a BigInt loop ignores the time budget at any margin;
+  - it compiles 3.4–5.5x slower than QuickJS-ng, so a 100 KB script needs an estimated 2.6–9 s on the P4;
   - it has no bytecode cache, so the 300 ms cached target cannot be met;
   - it adds about 1.5 MB of code, at the J1 limit and too much for either board's 8 MiB budget.
 - It is also four months old, has one main author, and its released 0.3.0 does not run on 32-bit targets.
@@ -16,11 +16,11 @@ Question: can a JavaScript engine written in Rust replace QuickJS-ng for the on-
 
 ## Candidates
 
-Activity, version and licence are from crates.io, GitHub and the source, checked 2026-11-29. "test262.fyi" is the independent run of 2026-11-29 03:50 UTC on the same total of 53 822 tests (all directories). Rates in brackets are self-reported.
+Activity, version and licence are from crates.io, GitHub and the source, checked 2026-11-29. "test262.fyi" is the independent run of 2026-11-29 03:50 UTC on the same total of 53 822 tests (all directories), of git heads rather than the releases tested here: Boa `2d8a534`, Nova `591bf7b` (the same as tested), QuickJS-ng `8e7b152`. Rates in brackets are self-reported.
 
 | engine | version tested | activity | test262 (test262.fyi: all / language / built-ins) | runtime deps | licence | design |
 |---|---|---|---|---|---|---|
-| QuickJS-ng (baseline) | 0.16.2 via `rquickjs` 0.14.0 | active (rquickjs 0.15.0 released 2026-11-27) | 83.5% / 98.2% / 79.3% (no Intl, no Temporal) | C, bundled | MIT | bytecode interpreter, refcount + cycle GC |
+| QuickJS-ng (baseline) | 0.16.2 via `rquickjs` 0.14.0 | active (rquickjs 0.15.0 released 2026-11-27) | 83.5% / 98.2% / 79.3% (no Intl; 0 of 4 626 Temporal tests, 98.4% of the other built-ins) | C, bundled | MIT | bytecode interpreter, refcount + cycle GC |
 | Boa | `boa_engine` 0.22.0 (2026-08-28) | very active (push 2026-11-28), 7.7k stars | 95.5% / 97.9% / 96.0% ([95.60%] in the v0.22 notes) | about 140 crates, ICU4X, temporal_rs | MIT (or Unlicense) | bytecode VM, tracing GC (`boa_gc`) |
 | Nova | git `591bf7b` (2026-11-07) | active, 2k stars | 76.8% / 95.4% / 70.5% | about 180 crates: oxc parser, `regex`, `sonic-rs`, `usdt` | MPL-2.0 | data-oriented heap of typed arenas |
 | Brimstone | git `cfbea08` (2026-11-13) | active, 1.3k stars; not on crates.io (the `brimstone` crate there is an unrelated reservation) | not listed ([>97% of the language]) | ICU4X, temporal_rs, jemalloc, an indexmap fork (git) | MIT | V8-Ignition-style VM, compacting semispace GC |
@@ -51,7 +51,7 @@ All Rust candidates use std and none has a JIT.
 | Nova `591bf7b` | fail | no interrupt hook: both loops hang. Native stack overflow on recursion (its depth check is a fixed 3 500 frames), nested source and deep JSON. String doubling aborts. At the 6 MB cap, object, property, Map, `repeat` and BigInt growth abort too, and a steady allocation loop panics; only array and `ArrayBuffer` growth fail cleanly (fallible reservation). Idle heap alone is 2.0 MB |
 | Brimstone `cfbea08` | does not build for 32-bit | `MAX_HEAP_SIZE = 4 * GIGABYTE_BYTES` overflows `usize` (the heap is aligned to its maximum size so pointers can be masked), as does `MAX_ARRAY_BUFFER_SIZE = 1 << 32`. jemalloc is a hard dependency off MSVC. It pins Rust 1.100 (`rust-toolchain.toml`), newer than the esp 1.95 toolchain |
 | ViperJS 0.3.0 | fail | aborts on string and array growth. On wasm32 and i686, nearly every script throws "a value that will not print" and `1+1` prints empty, while the same code works on x86_64 |
-| ViperJS `6a25ec4` | **fail at the device margin, pass at the loose one** | at 4 MB/6 MB, growing one object's properties aborts (`hashbrown` allocation failure): DR-0013's budget is an estimate, checked every 1 000 instructions, that leaves out property storage. A BigInt-squaring loop ignores the 2 s time budget (killed after 60 s): one long built-in call is not interruptible, as DR-0022 says. After a budget hit the same engine is unusable (`'reuse ' + 2` throws "string would be longer than a string may be"); a fresh engine works and memory returns to the baseline |
+| ViperJS `6a25ec4` | **fail at both margins** | a BigInt-squaring loop ignores the 2 s time budget at both margins (killed after 60 s): one long built-in call is not interruptible, as DR-0022 says. The heap budget does not bound real memory: DR-0013's budget is an estimate, checked every 1 000 instructions, that leaves out property storage. Growing one object's properties peaked at 28 MB on a 16 MB budget (wasm32) and aborts at 4 MB/6 MB (`hashbrown` allocation failure). After a caught budget error the engine stays unusable: the `catch` block itself fails, where QuickJS-ng's runs; a fresh engine works and memory returns to the baseline |
 
 The raw outputs are in `tools/js-bakeoff/results/`.
 
@@ -60,7 +60,7 @@ Verdict per candidate:
 - **Boa:** Boa has no heap limit or interrupt hook, so unbounded allocation aborts the process.
 - **Nova:** Nova has no interrupt hook and no heap limit, and deep recursion overflows the native stack.
 - **Brimstone:** Brimstone does not compile for 32-bit targets: its heap is aligned to a 4 GiB maximum size.
-- **ViperJS:** ViperJS aborts on one allocation shape at a device-like margin, compiles 3.6–5x slower than QuickJS-ng, has no bytecode cache and adds about 1.5 MB of code.
+- **ViperJS:** ViperJS aborts on one allocation shape at a device-like margin, compiles 3.4–5.5x slower than QuickJS-ng, has no bytecode cache and adds about 1.5 MB of code.
 
 ### Builds
 
@@ -81,16 +81,17 @@ These are host measurements; the ESP rows say where they come from.
 
 | | QuickJS-ng | ViperJS `6a25ec4` | J1 target |
 |---|---|---|---|
-| **flash added** | 0.72 MB i686 (`-Os`, M0); est. **0.55–0.75 MB** on P4 (M0, from rv32imafc objects) | **1.55 MB** i686, 1.66 MB wasm32 (fat LTO, `opt-level = "s"`, stripped, against the same I/O without an engine); P4 estimate about 1.4–1.6 MB | +≤1.5 MB |
-| P4 image (est. 6.9 MiB with Wi-Fi/TLS/HTTP) | 7.4–7.6 MiB, **fits 8 MiB** | about 8.4 MiB, **does not fit** | ≤8 MiB budget |
-| S3 image (7.16 MiB) | 7.7–7.9 MiB, **fits, with 0.1–0.3 MiB left** | about 8.6 MiB, **does not fit** | ≤8 MiB budget |
+| **flash added** | 0.72 MB i686 (`-Os`, M0); est. **0.55–0.75 MB** on P4 (M0, from rv32imafc objects) | **1.55 MB** i686, 1.66 MB wasm32 (fat LTO, `opt-level = "s"`, stripped, against the same I/O without an engine). Not measured on the P4; QuickJS-ng's rv32/i686 ratio (0.74–1.0) would give 1.15–1.55 MB | +≤1.5 MB |
+| P4 image (est. 6.9 MiB with Wi-Fi/TLS/HTTP) | 7.4–7.6 MiB (est.), **fits 8 MiB** | 8.0–8.4 MiB (est.), **at or over 8 MiB** | ≤8 MiB budget |
+| S3 image (7.16 MiB) | 7.7–7.9 MiB (est., from the rv32 figure; Xtensa not measured), **fits, with 0.1–0.3 MiB left** | 8.3–8.6 MiB (est.), **does not fit** | ≤8 MiB budget |
 | **idle heap** (runtime + full context) | 152 KB i686 (M0); 168 KB x86_64 | **569 KB wasm32**; 673 KB x86_64 | ≤1 MB |
 | peak heap evaluating the 60 KB stub DOM, x86_64 | 1.46 MB | 5.71 MB | — |
+| peak heap of a loop allocating 3e6 short-lived objects (2 s), any budget | 180 KB | about 4 MB (the collector's default threshold) | — |
 | corpus peak (htmx) | 936 KB i686 (M0) | not measured (no corpus port, see below) | — |
 | **compile only, 104 KB** (2× htmx, each in its own function), x86_64 host, min of 5 | **29 ms** | **106 ms** | — |
 | htmx compile (52 KB), x86_64 | 11.0–11.9 ms | 56–60 ms | — |
 | petite-vue compile (17 KB), x86_64 | 5.7–6.9 ms | 19–24 ms | — |
-| **100 KB cold load on P4** (M0's i686 figure × the 20–75x derate) | **0.7–2.5 s** (M0) | **2.4–9 s** (QuickJS × 3.6) | ≤3 s |
+| **100 KB cold load on P4** (M0's i686 figure × the 20–75x derate) | **0.7–2.5 s** (M0) | **2.6–9 s** (QuickJS-ng × 3.7, the 104 KB ratio) | ≤3 s |
 | **bytecode cache** | yes: stripped bytecode via `JS_WriteObject`/`JS_ReadObject`, 10–30x faster than compiling; htmx ≈ 20–70 ms on the P4 (M0) | **none**: no serialisable chunk in the API, so a cached load costs the same as a cold one | ≤300 ms cached |
 | runaway scripts | pass | fail (see above) | never OOM-abort (plan) |
 | ES coverage | 83.5% test262.fyi (98.2% language) | [86.44%] self-reported, not on test262.fyi | — |
@@ -102,7 +103,7 @@ Notes on the measurements:
   - QuickJS-ng's C does not build for wasm32 here (no wasi-sdk), so its 32-bit idle figure is M0's i686 number. This is i686 against wasm32; both are 32-bit layouts.
   - For the refuted engines, idle heap at x86_64 is Boa 300 KB and Nova 2.01 MB.
 - **Compile:** QuickJS-ng is measured with `JS_EVAL_FLAG_COMPILE_ONLY`, ViperJS with its public `parser::parse_script` plus `compile::compile_script`. Both binaries have the same profile, on the same shared host and in the same session. Read the timings as ±40%, as in M0.
-  - The ratio (3.6–5x) is the robust part. The P4 figure scales M0's QuickJS range by it, so it carries M0's derate uncertainty too. No P4 instruction count was taken.
+  - The ratio (3.4–5.5x over the three inputs) is the robust part. The P4 figure scales M0's QuickJS range by it, so it carries M0's derate uncertainty too. No P4 instruction count was taken.
 - **Flash:** ViperJS's 1.55 MB is the same with/without-binary method as M0's 0.72 MB for QuickJS-ng. Both are i686, but ViperJS is on Windows and QuickJS-ng on Linux.
   - Board fits add these deltas to the current images: P4 6.9 MiB with Wi-Fi/TLS/HTTP (estimated), S3 7.16 MiB. Budgets are unchanged.
 - **No corpus port:** the stub DOM evaluates in ViperJS and returns its control object, so a port of the M0 harness is feasible. It was not done, because ViperJS had already failed the runaway, flash and cached-load criteria.
