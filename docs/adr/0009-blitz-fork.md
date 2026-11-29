@@ -43,4 +43,5 @@ Date: 2026-11-28
   - `d72c2be9`: chunks bounded to 8 KB.
   - `68375c3e`, `6744bcbb`: count text past 16 KB in one text node.
   - `204f8fc4`: fix a text-merge regression from `6744bcbb`.
+- **Wiring:** the pin is the same in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
 - **Why:** the engine cuts a page short at an estimated heap budget (`Limits::page_heap`) instead of rejecting it or running out of heap. Every parse now goes through the chunked code, and the goldens are unchanged.
