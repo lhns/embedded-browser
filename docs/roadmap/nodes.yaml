@@ -1035,3 +1035,60 @@
   overview: false
   plain: "For a page made of very many tiny paragraphs the memory estimate is too low, so the page uses more than predicted; it still fits, but with little room to spare."
   notes: "Found 2026-11-29 on the final wiring: heap-cap-oversized (two nodes per block) costs about 870 B per node, not 720, and fits the 12 MB gate (10.99 MB, 11.12 after navigation, 11.71 after bigpage) only because it leaves the 1 MB image reserve unused. The design's fit set had no such page. Not retuned: NODE_COST or page_heap changes what Einstein and ESP32 show, an owner trade-off. Done when the weights or the budget are chosen from a fit that includes this shape, with the measured pages re-checked."
+
+- id: eng-cookie-jar
+  title: "Cookie jar in the core"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/cookies.rs", "crates/embedded-browser/src/wire.rs", "crates/embedded-browser/src/net_tests.rs", "docs/adr/0003-core-api-single-dom-thread.md"]
+  verdict_quote: ""
+  headline: "Set-Cookie is stored and Cookie sent for documents, subresources and form posts by every Net; persistent cookies survive a restart through the BlobStore"
+  depends_on: [eng-m1-blobstore-http-cache]
+  replaced_by: []
+  lane: host
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "Sites that remember a login or a setting through cookies now work, and the cookies that should last are kept across restarts."
+  notes: "Done 2026-11-29: tests for set, sent, scoped by path, host, Domain and Secure, expired, limits, persisted once per tick, session cookies not persisted. No public suffix list (bare TLDs and 16 two-label suffixes refused). SameSite is parsed, not enforced. Open: cookies set on a redirect hop are lost when the adapter follows redirects itself; EspNet sees one Set-Cookie per response (esp-idf-svc returns the first header of a name); unverified on the device."
+
+- id: eng-content-encoding
+  title: "gzip and deflate in the core"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/encoding.rs", "crates/embedded-browser/src/wire.rs", "crates/embedded-browser/src/net_tests.rs", "crates/embedded-browser-sim/src/net.rs", "crates/embedded-browser-esp/src/net.rs"]
+  verdict_quote: ""
+  headline: "The core asks for gzip and deflate and decodes them once for every Net, capped at max_bytes on the decoded size; the cache keeps the decoded body"
+  depends_on: [eng-m1-blobstore-http-cache]
+  replaced_by: []
+  lane: host
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "Pages are fetched compressed, which saves network time and bandwidth, and a tiny compressed file that expands to gigabytes cannot exhaust memory."
+  notes: "Done 2026-11-29 with miniz_oxide (pure Rust, already in the lock file). An 8 MB zero body in 8 KB of gzip is refused at a 64 KB limit. SimNet builds ureq without its gzip feature; EspNet passes content-encoding through. EspNet change is not compiled or run here (the CI qemu-s3 job builds it)."
+
+- id: eng-load-status
+  title: "Load status of the last navigation"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/lib.rs", "crates/embedded-browser/src/engine.rs", "crates/embedded-browser/src/net_tests.rs"]
+  verdict_quote: ""
+  headline: "Browser::load_status() says Loading, Loaded or Failed(reason) for the last navigation: HTTP 404, network error and over-limit all fail it"
+  depends_on: [eng-m1-blobstore-http-cache]
+  replaced_by: []
+  lane: host
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "Firmware can ask whether the page loaded instead of fetching it a second time to find out."
+  notes: "Done 2026-11-29. Open: boards/s3-qemu-browser still probes the page with a separate fetch; switching it to load_status was left because the firmware builds only in Docker."

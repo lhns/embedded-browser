@@ -258,7 +258,13 @@ fn stale_copy_without_validator_is_fetched_again() {
         .page(A, &[("Cache-Control", "max-age=10")], PAGE_A2);
     load(&mut b, A);
     assert_eq!(fetches(&b), 2);
-    assert!(b.net().log[1].headers.is_empty(), "not conditional");
+    assert!(
+        !b.net().log[1]
+            .headers
+            .iter()
+            .any(|(k, _)| k.starts_with("If-")),
+        "not conditional"
+    );
     assert!(has(&b, "a2"));
 }
 

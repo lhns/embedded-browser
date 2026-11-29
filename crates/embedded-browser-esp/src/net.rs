@@ -12,8 +12,19 @@ use esp_idf_svc::sys;
 
 type Completion = (ReqId, Result<Response, NetError>);
 
-/// Response headers passed on to the engine (its HTTP cache reads these).
-const KEPT_HEADERS: [&str; 5] = ["etag", "last-modified", "cache-control", "expires", "date"];
+/// Response headers passed on to the engine: the HTTP cache reads the first six, the core
+/// decodes by `content-encoding` and keeps cookies from `set-cookie`. esp-idf-svc looks a
+/// header up by name and returns one value, so only the first `Set-Cookie` arrives.
+const KEPT_HEADERS: [&str; 8] = [
+    "etag",
+    "last-modified",
+    "cache-control",
+    "expires",
+    "date",
+    "vary",
+    "content-encoding",
+    "set-cookie",
+];
 
 /// Worker and connection settings.
 #[derive(Clone, Debug)]
@@ -162,8 +173,7 @@ fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> 
         .map_err(|e| failed("client", e))?;
 
         let length = body.len().to_string();
-        // No Accept-Encoding: esp_http_client does not decode gzip, and Response::body
-        // must be decoded.
+        // Accept-Encoding comes from the core in `request.headers`; it decodes the body.
         let mut headers: Vec<(&str, &str)> = vec![("User-Agent", &config.user_agent)];
         headers.extend(
             request
@@ -200,13 +210,6 @@ fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> 
         }
 
         let content_type = conn.header("Content-Type").map(str::to_owned);
-        if let Some(encoding) = conn.header("Content-Encoding")
-            && !encoding.eq_ignore_ascii_case("identity")
-        {
-            return Err(NetError::Unsupported(format!(
-                "content-encoding {encoding}"
-            )));
-        }
         let declared = conn
             .header("Content-Length")
             .and_then(|l| l.trim().parse::<usize>().ok());

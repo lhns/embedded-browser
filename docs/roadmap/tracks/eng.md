@@ -33,6 +33,9 @@ flowchart TB
     eng_defect_implicit_submit_multifield>"⚠ Enter skips multi-<br/>field forms"]
     eng_truncate_page["✔ Cut a too-large page<br/>short"]
     eng_defect_ledger_light_blocks>"⚠ Heap bound light for<br/>tiny blocks"]
+    eng_cookie_jar["✔ Cookie jar in the<br/>core"]
+    eng_content_encoding["✔ gzip and deflate in<br/>the core"]
+    eng_load_status["✔ Load status of the<br/>last navigation"]
     eng_shadow_dom_upstream["⏸ Shadow DOM in Blitz"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
     eng_fork_memmap_shim["⏸ Fork fix for font<br/>file mapping"]
@@ -62,9 +65,12 @@ flowchart TB
     eng_defect_navigation_overlap ~~~ eng_truncate_page
     eng_defect_nodes_over_heap_abort ~~~ eng_truncate_page
     eng_defect_implicit_submit_multifield ~~~ eng_defect_ledger_light_blocks
-    eng_truncate_page ~~~ eng_shadow_dom_upstream
-    eng_truncate_page ~~~ eng_fork_atomic_u64
-    eng_defect_ledger_light_blocks ~~~ eng_fork_memmap_shim
+    eng_truncate_page ~~~ eng_cookie_jar
+    eng_truncate_page ~~~ eng_content_encoding
+    eng_defect_ledger_light_blocks ~~~ eng_load_status
+    eng_cookie_jar ~~~ eng_shadow_dom_upstream
+    eng_content_encoding ~~~ eng_fork_atomic_u64
+    eng_load_status ~~~ eng_fork_memmap_shim
     eng_shadow_dom_upstream ~~~ eng_nav_heap_overhead
     eng_fork_atomic_u64 ~~~ eng_nav_heap_overhead
     eng_blitz_builds_esp --> eng_m0_go_no_go
@@ -91,6 +97,9 @@ flowchart TB
     eng_m1_onscreen_keyboard --> eng_defect_implicit_submit_multifield
     eng_defect_nodes_over_heap_abort --> eng_truncate_page
     eng_truncate_page --> eng_defect_ledger_light_blocks
+    eng_m1_blobstore_http_cache --> eng_cookie_jar
+    eng_m1_blobstore_http_cache --> eng_content_encoding
+    eng_m1_blobstore_http_cache --> eng_load_status
     eng_blitz_builds_esp --> eng_fork_atomic_u64
     eng_blitz_builds_esp --> eng_fork_memmap_shim
     eng_truncate_page --> eng_nav_heap_overhead
@@ -112,7 +121,7 @@ flowchart TB
     class eng_blitz_builds_esp,eng_raster_estimate mixed
     class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort succ
     class eng_m1_host_mvp dead
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_cookie_jar,eng_content_encoding,eng_load_status unrated
     class eng_defect_implicit_submit_multifield,eng_defect_ledger_light_blocks finding
     class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim parked
     class eng_nav_heap_overhead next
@@ -153,6 +162,9 @@ flowchart TB
 | `eng-truncate-page` | Cut a too-large page short | feature | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-defect-nodes-over-heap-abort, eng-decide-dom-nodes-limit |  |  | Einstein shows its first 373 of 1818 KB at 10.53 MB; 18 k-node and 1.4 MB single-block pages pass the 12 MB gate | docs/m1/truncate.md; docs/m1/heap.md; crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/truncate_tests.rs; tools/measure/src/heap_cap.rs; docs/adr/0009-blitz-fork.md |
 | `eng-nav-heap-overhead` | Navigation costs about 1 MB extra | experiment | host | next | unrated |  |  | eng-truncate-page |  |  |  | docs/m1/truncate.md; docs/m1/heap.md |
 | `eng-defect-ledger-light-blocks` | Heap bound light for tiny blocks | defect | host | next | unrated | 2026-11-29 |  | eng-truncate-page |  |  | A page of 50 k <p>n</p> blocks, cut at the ledger's 7.5 MB, measures 10.99 MB against a bound of 9.9 MB | docs/m1/truncate.md; tools/measure/src/heap_cap.rs |
+| `eng-cookie-jar` | Cookie jar in the core | feature | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-m1-blobstore-http-cache |  |  | Set-Cookie is stored and Cookie sent for documents, subresources and form posts by every Net; persistent cookies survive a restart through the BlobStore | crates/embedded-browser/src/cookies.rs; crates/embedded-browser/src/wire.rs; crates/embedded-browser/src/net_tests.rs; docs/adr/0003-core-api-single-dom-thread.md |
+| `eng-content-encoding` | gzip and deflate in the core | feature | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-m1-blobstore-http-cache |  |  | The core asks for gzip and deflate and decodes them once for every Net, capped at max_bytes on the decoded size; the cache keeps the decoded body | crates/embedded-browser/src/encoding.rs; crates/embedded-browser/src/wire.rs; crates/embedded-browser/src/net_tests.rs; crates/embedded-browser-sim/src/net.rs; crates/embedded-browser-esp/src/net.rs |
+| `eng-load-status` | Load status of the last navigation | feature | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-m1-blobstore-http-cache |  |  | Browser::load_status() says Loading, Loaded or Failed(reason) for the last navigation: HTTP 404, network error and over-limit all fail it | crates/embedded-browser/src/lib.rs; crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/net_tests.rs |
 
 ### Details per node
 
@@ -187,4 +199,7 @@ flowchart TB
 | `eng-truncate-page` | Cut a too-large page short |  | Einstein shows its first 373 of 1818 KB at 10.53 MB; 18 k-node and 1.4 MB single-block pages pass the 12 MB gate | A page that is too big for the device's memory is now shown from its start and ends with a note saying it was cut short, instead of being refused or crashing. | Done 2026-11-29. The Blitz fork parses in chunks with a stop callback (pin 204f8fc4, ADR 0009 amendment); the engine keeps a ledger of estimated heap (720 B per node, 42 B per text byte, 120 B more per byte past 16 KB in one text node, 1300 B per CSS rule, 4 B per image pixel) and stops at Limits::page_heap (8.5 MB) with a reserve for linked sheets and images, or at dom_nodes (20 000, now a stop). Later sheets over the ledger are dropped and images get the grey placeholder. The note ends the shown content. Pre-parse estimate_nodes removed. Gate: Einstein 10.53 MB, ESP32 9.90, Home automation 9.97, generated 18 k nodes 6.73, 1.4 MB pre 8.53, navigation onto a cut page 11.12; device totals under 14.9 MB. Dropping the renderer at navigation fixed a 13.8 MB abort after a long pre. Open: the bound is light for many tiny blocks (eng-defect-ledger-light-blocks). |  |  |  |  |
 | `eng-nav-heap-overhead` | Navigation costs about 1 MB extra |  |  | Opening a page right after a heavy one uses about 1 MB more memory than opening it fresh, and nobody knows why yet; finding it would allow a larger page budget. | Measured 2026-11-29: Einstein after ESP32 peaks 1.0-1.1 MB above Einstein fresh (11.63 against 10.53 MB at the 8.5 MB budget). Not the old document overlapping: bigpage then a 3 MB-budget Einstein adds only 0.3 MB, so the extra grows with the new page. Candidates: leftovers of the old page (about 0.35 MB), caches that grow on the second page, scratch kept by the renderer (a part was found: dropping it at navigation cut the device totals by 0.4-1.3 MB). Done when the extra is attributed and removed or explained, and page_heap is re-set from the result. |  |  |  |  |
 | `eng-defect-ledger-light-blocks` | Heap bound light for tiny blocks |  | A page of 50 k <p>n</p> blocks, cut at the ledger's 7.5 MB, measures 10.99 MB against a bound of 9.9 MB | For a page made of very many tiny paragraphs the memory estimate is too low, so the page uses more than predicted; it still fits, but with little room to spare. | Found 2026-11-29 on the final wiring: heap-cap-oversized (two nodes per block) costs about 870 B per node, not 720, and fits the 12 MB gate (10.99 MB, 11.12 after navigation, 11.71 after bigpage) only because it leaves the 1 MB image reserve unused. The design's fit set had no such page. Not retuned: NODE_COST or page_heap changes what Einstein and ESP32 show, an owner trade-off. Done when the weights or the budget are chosen from a fit that includes this shape, with the measured pages re-checked. |  |  |  |  |
+| `eng-cookie-jar` | Cookie jar in the core |  | Set-Cookie is stored and Cookie sent for documents, subresources and form posts by every Net; persistent cookies survive a restart through the BlobStore | Sites that remember a login or a setting through cookies now work, and the cookies that should last are kept across restarts. | Done 2026-11-29: tests for set, sent, scoped by path, host, Domain and Secure, expired, limits, persisted once per tick, session cookies not persisted. No public suffix list (bare TLDs and 16 two-label suffixes refused). SameSite is parsed, not enforced. Open: cookies set on a redirect hop are lost when the adapter follows redirects itself; EspNet sees one Set-Cookie per response (esp-idf-svc returns the first header of a name); unverified on the device. |  |  |  |  |
+| `eng-content-encoding` | gzip and deflate in the core |  | The core asks for gzip and deflate and decodes them once for every Net, capped at max_bytes on the decoded size; the cache keeps the decoded body | Pages are fetched compressed, which saves network time and bandwidth, and a tiny compressed file that expands to gigabytes cannot exhaust memory. | Done 2026-11-29 with miniz_oxide (pure Rust, already in the lock file). An 8 MB zero body in 8 KB of gzip is refused at a 64 KB limit. SimNet builds ureq without its gzip feature; EspNet passes content-encoding through. EspNet change is not compiled or run here (the CI qemu-s3 job builds it). |  |  |  |  |
+| `eng-load-status` | Load status of the last navigation |  | Browser::load_status() says Loading, Loaded or Failed(reason) for the last navigation: HTTP 404, network error and over-limit all fail it | Firmware can ask whether the page loaded instead of fetching it a second time to find out. | Done 2026-11-29. Open: boards/s3-qemu-browser still probes the page with a separate fetch; switching it to load_status was left because the firmware builds only in Docker. |  |  |  |  |
 <!-- END GENERATED: table-eng -->

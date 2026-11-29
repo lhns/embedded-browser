@@ -36,6 +36,9 @@ gantt
     Enter skips multi-field forms :eng_defect_implicit_submit_multifield, 2026-11-29, 2026-11-29
     Cut a too-large page short :eng_truncate_page, 2026-11-29, 2026-11-29
     Heap bound light for tiny blocks :eng_defect_ledger_light_blocks, 2026-11-29, 2026-11-29
+    Cookie jar in the core :eng_cookie_jar, 2026-11-29, 2026-11-29
+    gzip and deflate in the core :eng_content_encoding, 2026-11-29, 2026-11-29
+    Load status of the last navigation :eng_load_status, 2026-11-29, 2026-11-29
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     S3 crash in first paint :plat_defect_s3_paint_crash, 2026-11-27, 2026-11-28
