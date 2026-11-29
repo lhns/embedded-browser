@@ -29,11 +29,14 @@ flowchart TB
     eng_decide_dithering{{"✔ Decide: dither<br/>RGB565"}}
     eng_dither_rgb565["✔ Ordered dither in<br/>RGB565"]
     eng_defect_navigation_overlap>"✔ Old page kept during<br/>navigation"]
-    eng_defect_nodes_over_heap_abort>"⚠ Pages over the heap<br/>abort"]
+    eng_defect_nodes_over_heap_abort>"✔ Pages over the heap<br/>abort"]
     eng_defect_implicit_submit_multifield>"⚠ Enter skips multi-<br/>field forms"]
+    eng_truncate_page["✔ Cut a too-large page<br/>short"]
+    eng_defect_ledger_light_blocks>"⚠ Heap bound light for<br/>tiny blocks"]
     eng_shadow_dom_upstream["⏸ Shadow DOM in Blitz"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
     eng_fork_memmap_shim["⏸ Fork fix for font<br/>file mapping"]
+    eng_nav_heap_overhead[/"○ Navigation costs<br/>about 1 MB extra"/]
     eng_std_only_esp_idf ~~~ eng_raster_estimate
     eng_blitz_builds_esp ~~~ eng_m0_go_no_go
     eng_peak_heap ~~~ eng_m0_go_no_go
@@ -56,11 +59,14 @@ flowchart TB
     eng_decide_dom_nodes_limit ~~~ eng_defect_navigation_overlap
     eng_decide_dithering ~~~ eng_defect_nodes_over_heap_abort
     eng_dither_rgb565 ~~~ eng_defect_implicit_submit_multifield
-    eng_defect_navigation_overlap ~~~ eng_shadow_dom_upstream
-    eng_defect_nodes_over_heap_abort ~~~ eng_fork_atomic_u64
-    eng_defect_implicit_submit_multifield ~~~ eng_fork_memmap_shim
-    eng_shadow_dom_upstream ~~~ eng_fork_memmap_shim
-    eng_fork_atomic_u64 ~~~ eng_fork_memmap_shim
+    eng_defect_navigation_overlap ~~~ eng_truncate_page
+    eng_defect_nodes_over_heap_abort ~~~ eng_truncate_page
+    eng_defect_implicit_submit_multifield ~~~ eng_defect_ledger_light_blocks
+    eng_truncate_page ~~~ eng_shadow_dom_upstream
+    eng_truncate_page ~~~ eng_fork_atomic_u64
+    eng_defect_ledger_light_blocks ~~~ eng_fork_memmap_shim
+    eng_shadow_dom_upstream ~~~ eng_nav_heap_overhead
+    eng_fork_atomic_u64 ~~~ eng_nav_heap_overhead
     eng_blitz_builds_esp --> eng_m0_go_no_go
     eng_peak_heap --> eng_m0_go_no_go
     eng_m0_go_no_go --> eng_m1_host_mvp
@@ -83,8 +89,11 @@ flowchart TB
     eng_decide_dithering --> eng_dither_rgb565
     eng_decide_dom_nodes_limit --> eng_defect_nodes_over_heap_abort
     eng_m1_onscreen_keyboard --> eng_defect_implicit_submit_multifield
+    eng_defect_nodes_over_heap_abort --> eng_truncate_page
+    eng_truncate_page --> eng_defect_ledger_light_blocks
     eng_blitz_builds_esp --> eng_fork_atomic_u64
     eng_blitz_builds_esp --> eng_fork_memmap_shim
+    eng_truncate_page --> eng_nav_heap_overhead
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -101,11 +110,12 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class eng_std_only_esp_idf,eng_m0_go_no_go,eng_decide_strip_cache_in_gate,eng_decide_dom_nodes_limit,eng_decide_dithering decided
     class eng_blitz_builds_esp,eng_raster_estimate mixed
-    class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap succ
+    class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort succ
     class eng_m1_host_mvp dead
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565 unrated
-    class eng_defect_nodes_over_heap_abort,eng_defect_implicit_submit_multifield finding
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page unrated
+    class eng_defect_implicit_submit_multifield,eng_defect_ledger_light_blocks finding
     class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim parked
+    class eng_nav_heap_overhead next
 ```
 <!-- END GENERATED: track-eng -->
 
@@ -138,8 +148,11 @@ flowchart TB
 | `eng-decide-dithering` | Decide: dither RGB565 | owner-decision | owner | done | n/a | 2026-11-29 | 2026-11-29 | eng-m1-side-by-side-review |  |  |  | docs/m1/side-by-side.md |
 | `eng-dither-rgb565` | Ordered dither in RGB565 | feature | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-decide-dithering |  |  | 4x4 Bayer keyed on page coordinates; dashboard 26 % of pixels change, gradients lose their bands | crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/scroll_tests.rs; testpages/golden; docs/m1/side-by-side.md |
 | `eng-defect-navigation-overlap` | Old page kept during navigation | defect | host | done | unrated | 2026-11-29 | 2026-11-29 | ci-gate-engine-and-device-heap |  |  | bigpage to bigpage: 19.7 MB device total and 15.9 MB engine; after dropping the old page first 14.7 and 10.9 | crates/embedded-browser/src/engine.rs; docs/m1/heap.md |
-| `eng-defect-nodes-over-heap-abort` | Pages over the heap abort | defect | host | next | unrated | 2026-11-29 |  | eng-decide-dom-nodes-limit |  |  | Text-heavy pages of 12 k and 15 k nodes abort under the 12 MB cap (they need 15.9 and 19.0 MB) | docs/m1/heap.md; tools/measure/src/heap_cap.rs |
+| `eng-defect-nodes-over-heap-abort` | Pages over the heap abort | defect | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-decide-dom-nodes-limit |  |  | Text-heavy pages of 12 k and 15 k nodes abort under the 12 MB cap (they need 15.9 and 19.0 MB) | docs/m1/heap.md; tools/measure/src/heap_cap.rs |
 | `eng-defect-implicit-submit-multifield` | Enter skips multi-field forms | defect | host | next | unrated | 2026-11-29 |  | eng-m1-onscreen-keyboard |  |  |  | crates/embedded-browser/src/keyboard_tests.rs; testpages/form.html |
+| `eng-truncate-page` | Cut a too-large page short | feature | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-defect-nodes-over-heap-abort, eng-decide-dom-nodes-limit |  |  | Einstein shows its first 373 of 1818 KB at 10.53 MB; 18 k-node and 1.4 MB single-block pages pass the 12 MB gate | docs/m1/truncate.md; docs/m1/heap.md; crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/truncate_tests.rs; tools/measure/src/heap_cap.rs; docs/adr/0009-blitz-fork.md |
+| `eng-nav-heap-overhead` | Navigation costs about 1 MB extra | experiment | host | next | unrated |  |  | eng-truncate-page |  |  |  | docs/m1/truncate.md; docs/m1/heap.md |
+| `eng-defect-ledger-light-blocks` | Heap bound light for tiny blocks | defect | host | next | unrated | 2026-11-29 |  | eng-truncate-page |  |  | A page of 50 k <p>n</p> blocks, cut at the ledger's 7.5 MB, measures 10.99 MB against a bound of 9.9 MB | docs/m1/truncate.md; tools/measure/src/heap_cap.rs |
 
 ### Details per node
 
@@ -169,6 +182,9 @@ flowchart TB
 | `eng-decide-dithering` | Decide: dither RGB565 |  |  | The owner turned dithering on for the 16-bit colour conversion, since an earlier experiment showed it removes the gradient bands. | Decided 2026-11-29. An earlier experiment (page-keyed 4x4 Bayer) removed the dashboard's gradient bands and changed about 26 % of its pixels. |  |  |  |  |
 | `eng-dither-rgb565` | Ordered dither in RGB565 |  | 4x4 Bayer keyed on page coordinates; dashboard 26 % of pixels change, gradients lose their bands | Colours are now rounded to 16 bits with a fixed dot pattern tied to the position on the page, so a gradient looks smooth and the same page point is the same pixel however it was drawn or scrolled. | Done when: the conversion dithers, strips, damage rects and scrolled blits agree bit for bit, and the goldens are regenerated. Done 2026-11-29: the threshold depends on (x, page y), so a strip, a damage redraw and a scrolled blit of one page point match (test dithering_depends_on_the_page_point_not_on_the_scroll_or_the_path, and the existing blit-against-full-render tests). 0 and 255 stay exact, so white is still 0xFFFF. Fixed boxes are keyed on screen coordinates so they do not shimmer while the page scrolls; the test reference does the same. Goldens regenerated: 18-28 % of pixels changed (dashboard 26 %, article 19 %, links 28 %, bigpage 18 %). The S3 QEMU screenshot golden is a firmware test pattern, not our engine, and is unchanged. One test (cache-miss fill) now allows the known one-pixel, one-step difference from vello_cpu's 4-row tiles. |  |  |  |  |
 | `eng-defect-navigation-overlap` | Old page kept during navigation |  | bigpage to bigpage: 19.7 MB device total and 15.9 MB engine; after dropping the old page first 14.7 and 10.9 | Opening a second page parsed it while the first was still in memory, so two pages' worth of memory was needed at once; the old page is now released first. | Found 2026-11-29 by the worst-case run of the new gate: the old document was replaced only after the new one was parsed. Fixed by clearing it at the start of parse(). The strip buffers stay in the cache's pool and are reused. |  |  |  |  |
-| `eng-defect-nodes-over-heap-abort` | Pages over the heap abort |  | Text-heavy pages of 12 k and 15 k nodes abort under the 12 MB cap (they need 15.9 and 19.0 MB) | With the node limit kept at 20 000, a text-heavy page of 12 000 to 20 000 elements is accepted but needs more memory than the P4's engine budget, and the program stops with an out-of-memory error instead of showing a placeholder. | Found 2026-11-29 (wasm32, 12 MB engine cap, generated paragraph pages with bold and links, about 9 nodes per paragraph): 12 k nodes needs 15.9 MB engine heap (settled peak 15.6), 15 k nodes 19.0 MB; both abort with memory allocation failed, not a placeholder. ADR 0003 and the plan require a placeholder, never an OOM abort. Earlier prefix measurements (docs/m1/heap.md) put every article-like page from 10 k nodes at 15.5 MB or more. Not designed here: candidates are a lower limit (the owner kept 20 000), a limit on laid-out text, or a heap-based refusal. Done when a page over the cap shows the placeholder and heap-cap has a case for it. |  |  |  |  |
+| `eng-defect-nodes-over-heap-abort` | Pages over the heap abort |  | Text-heavy pages of 12 k and 15 k nodes abort under the 12 MB cap (they need 15.9 and 19.0 MB) | With the node limit kept at 20 000, a text-heavy page of 12 000 to 20 000 elements is accepted but needs more memory than the P4's engine budget, and the program stops with an out-of-memory error instead of showing a placeholder. | Found 2026-11-29 (wasm32, 12 MB engine cap, generated paragraph pages with bold and links, about 9 nodes per paragraph): 12 k nodes needs 15.9 MB engine heap (settled peak 15.6), 15 k nodes 19.0 MB; both abort with memory allocation failed, not a placeholder. ADR 0003 and the plan require a placeholder, never an OOM abort. Earlier prefix measurements (docs/m1/heap.md) put every article-like page from 10 k nodes at 15.5 MB or more. Not designed here: candidates are a lower limit (the owner kept 20 000), a limit on laid-out text, or a heap-based refusal. Done 2026-11-29 by cutting the page short instead (eng-truncate-page): the generated 18 k-node text page and a 1.4 MB single block now pass the gate. The bound is not proven for every shape, see eng-defect-ledger-light-blocks. |  |  |  |  |
 | `eng-defect-implicit-submit-multifield` | Enter skips multi-field forms |  |  | Pressing Enter in a field of a form that has several text fields and a Send button does nothing, as in the engine's text input, so the keyboard's Enter key cannot send such a form. | Found 2026-11-29 with the on-screen keyboard: Blitz's implicit_form_submission (events/keyboard.rs) returns early when the form has more than one text-like field, without the HTML exception for a form with a submit button. Tapping the button works. Applies to a physical keyboard too. Fix is in the lhns/blitz fork. Done when Enter in testpages/form.html's name field requests /search with its fields. |  |  |  |  |
+| `eng-truncate-page` | Cut a too-large page short |  | Einstein shows its first 373 of 1818 KB at 10.53 MB; 18 k-node and 1.4 MB single-block pages pass the 12 MB gate | A page that is too big for the device's memory is now shown from its start and ends with a note saying it was cut short, instead of being refused or crashing. | Done 2026-11-29. The Blitz fork parses in chunks with a stop callback (pin 204f8fc4, ADR 0009 amendment); the engine keeps a ledger of estimated heap (720 B per node, 42 B per text byte, 120 B more per byte past 16 KB in one text node, 1300 B per CSS rule, 4 B per image pixel) and stops at Limits::page_heap (8.5 MB) with a reserve for linked sheets and images, or at dom_nodes (20 000, now a stop). Later sheets over the ledger are dropped and images get the grey placeholder. The note ends the shown content. Pre-parse estimate_nodes removed. Gate: Einstein 10.53 MB, ESP32 9.90, Home automation 9.97, generated 18 k nodes 6.73, 1.4 MB pre 8.53, navigation onto a cut page 11.12; device totals under 14.9 MB. Dropping the renderer at navigation fixed a 13.8 MB abort after a long pre. Open: the bound is light for many tiny blocks (eng-defect-ledger-light-blocks). |  |  |  |  |
+| `eng-nav-heap-overhead` | Navigation costs about 1 MB extra |  |  | Opening a page right after a heavy one uses about 1 MB more memory than opening it fresh, and nobody knows why yet; finding it would allow a larger page budget. | Measured 2026-11-29: Einstein after ESP32 peaks 1.0-1.1 MB above Einstein fresh (11.63 against 10.53 MB at the 8.5 MB budget). Not the old document overlapping: bigpage then a 3 MB-budget Einstein adds only 0.3 MB, so the extra grows with the new page. Candidates: leftovers of the old page (about 0.35 MB), caches that grow on the second page, scratch kept by the renderer (a part was found: dropping it at navigation cut the device totals by 0.4-1.3 MB). Done when the extra is attributed and removed or explained, and page_heap is re-set from the result. |  |  |  |  |
+| `eng-defect-ledger-light-blocks` | Heap bound light for tiny blocks |  | A page of 50 k <p>n</p> blocks, cut at the ledger's 7.5 MB, measures 10.99 MB against a bound of 9.9 MB | For a page made of very many tiny paragraphs the memory estimate is too low, so the page uses more than predicted; it still fits, but with little room to spare. | Found 2026-11-29 on the final wiring: heap-cap-oversized (two nodes per block) costs about 870 B per node, not 720, and fits the 12 MB gate (10.99 MB, 11.12 after navigation, 11.71 after bigpage) only because it leaves the 1 MB image reserve unused. The design's fit set had no such page. Not retuned: NODE_COST or page_heap changes what Einstein and ESP32 show, an owner trade-off. Done when the weights or the budget are chosen from a fit that includes this shape, with the measured pages re-checked. |  |  |  |  |
 <!-- END GENERATED: table-eng -->

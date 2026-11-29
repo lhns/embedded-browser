@@ -1,0 +1,205 @@
+//! Pages too big for the heap are cut short, not rejected (docs/m1/truncate.md).
+
+use std::path::PathBuf;
+
+use crate::*;
+
+const W: usize = 1024;
+const H: usize = 600;
+
+/// Write `files` into a directory of its own and return the URL of the first.
+fn site(name: &str, files: &[(&str, Vec<u8>)]) -> String {
+    let dir: PathBuf = std::env::temp_dir().join(format!("eb-truncate-{name}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (file, bytes) in files {
+        std::fs::write(dir.join(file), bytes).unwrap();
+    }
+    url::Url::from_file_path(dir.join(files[0].0))
+        .unwrap()
+        .to_string()
+}
+
+fn open(url: &str, config: Config) -> Browser<FileNet> {
+    let mut b = Browser::new(config, FileNet::default());
+    b.load(url);
+    for _ in 0..1000 {
+        b.tick();
+        if b.is_idle() {
+            return b;
+        }
+    }
+    panic!("page did not settle");
+}
+
+fn text(b: &mut Browser<FileNet>) -> String {
+    b.engine
+        .doc_mut()
+        .tree()
+        .iter()
+        .filter_map(|(_, n)| n.text_data().map(|t| t.content.to_string()))
+        .collect()
+}
+
+/// A red page of `rows` list items, each with an element left open at its end.
+fn long_page(rows: usize) -> String {
+    let mut html = String::from(
+        "<!doctype html><style>body{margin:0;background:rgb(255,0,0)}</style>\
+         <body><div><ul>",
+    );
+    for i in 0..rows {
+        html += &format!("<li><b>row {i} of the list <i>with an open element");
+    }
+    html
+}
+
+fn small_heap() -> Config {
+    let mut config = Config::default();
+    config.limits.page_heap = 2 << 20;
+    config
+}
+
+#[test]
+fn a_long_page_is_cut_short_with_a_valid_tree_and_a_note() {
+    let html = long_page(4000);
+    let url = site("long", &[("index.html", html.clone().into_bytes())]);
+    let mut b = open(&url, small_heap());
+    let doc = b.engine.doc_mut();
+
+    // Every node hangs off the parent that lists it.
+    for (id, node) in doc.tree().iter() {
+        if let Some(parent) = node.parent {
+            assert!(doc.get_node(parent).unwrap().children.contains(&id));
+        }
+    }
+    let body = doc.query_selector("body").unwrap().unwrap();
+    let note = *doc.get_node(body).unwrap().children.last().unwrap();
+    let text = text(&mut b);
+    let rows = text.matches("with an open element").count();
+    assert!(rows > 100 && rows < 4000, "{rows} rows shown");
+
+    // The note is the last child of body: the open `li`, `b` and `i` were closed first.
+    let doc = b.engine.doc_mut();
+    assert!(doc.get_node(note).unwrap().is_element());
+    let note_text = doc
+        .get_node(doc.get_node(note).unwrap().children[0])
+        .unwrap()
+        .text_data()
+        .unwrap()
+        .content
+        .to_string();
+    let total = html.len() >> 10;
+    let shown: usize = note_text
+        .strip_prefix("Page cut short \u{2014} showing the first ")
+        .and_then(|t| t.split(" KB").next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("note: {note_text}"));
+    assert_eq!(
+        note_text.rsplit("of ").next(),
+        Some(&*format!("{total} KB."))
+    );
+    assert!(shown > 0 && shown < total);
+    // The cut is where the first row not shown starts, to within a chunk (8 KB) and the KB rounding.
+    let next_row = html.find(&format!("<li><b>row {rows} ")).unwrap();
+    assert!(
+        next_row.abs_diff(shown << 10) < 10 << 10,
+        "cut at {shown} KB, row {rows} at {next_row}"
+    );
+}
+
+#[test]
+fn a_style_parsed_before_the_cut_applies() {
+    let url = site("style", &[("index.html", long_page(4000).into_bytes())]);
+    let mut b = open(&url, small_heap());
+    b.invalidate();
+    let mut fb = vec![0u16; W * H];
+    b.render_raw(&mut fb, W);
+    assert_eq!(fb[2 * W + 1020], 0xf800, "red body background");
+}
+
+#[test]
+fn a_page_under_the_budget_is_not_cut() {
+    let url = site("short", &[("index.html", long_page(20).into_bytes())]);
+    let mut b = open(&url, small_heap());
+    assert!(!text(&mut b).contains("Page cut short"));
+}
+
+#[test]
+fn the_node_limit_stops_the_parse() {
+    let url = site("nodes", &[("index.html", long_page(4000).into_bytes())]);
+    let mut config = Config::default();
+    config.limits.dom_nodes = 500;
+    let mut b = open(&url, config);
+    let text = text(&mut b);
+    assert!(text.contains("Page cut short"));
+    let nodes = b.engine.doc_mut().tree().len();
+    // Up to a chunk of overshoot (one row is about 5 nodes in 70 bytes).
+    assert!((500..1500).contains(&nodes), "{nodes} nodes");
+}
+
+fn grey_png(side: u32) -> Vec<u8> {
+    use image::ImageEncoder;
+    let mut out = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(
+            &vec![0x80; (side * side * 3) as usize],
+            side,
+            side,
+            image::ExtendedColorType::Rgb8,
+        )
+        .unwrap();
+    out
+}
+
+#[test]
+fn an_image_over_the_ledger_gets_the_placeholder() {
+    let page = b"<body><img id=big src=big.png><img id=small src=small.png>".to_vec();
+    let url = site(
+        "images",
+        &[
+            ("index.html", page),
+            ("big.png", grey_png(700)),
+            ("small.png", grey_png(50)),
+        ],
+    );
+    // The parse leaves 1 MB (its reserve for images) and a bit: 700 x 700 x 4 B = 1.9 MB
+    // does not fit, 50 x 50 does.
+    let mut config = Config::default();
+    config.limits.page_heap = 1_500_000;
+    let mut b = open(&url, config);
+    let doc = b.engine.doc_mut();
+    let size = |doc: &mut blitz_dom::BaseDocument, id: &str| {
+        let node = doc.get_element_by_id(id).unwrap();
+        doc.get_node(node)
+            .unwrap()
+            .element_data()
+            .unwrap()
+            .raster_image_data()
+            .map(|i| (i.width, i.height))
+    };
+    assert_eq!(size(doc, "big"), Some((1, 1)));
+    assert_eq!(size(doc, "small"), Some((50, 50)));
+}
+
+#[test]
+fn a_stylesheet_over_the_ledger_is_dropped() {
+    let rules: String = (0..4000).map(|i| format!(".c{i}{{color:red}}")).collect();
+    let page = b"<link rel=stylesheet href=s.css><body style='margin:0'><p>x</p>".to_vec();
+    let url = site(
+        "css",
+        &[
+            ("index.html", page),
+            (
+                "s.css",
+                format!("body{{background:#f00}}{rules}").into_bytes(),
+            ),
+        ],
+    );
+    let mut config = Config::default();
+    // The sheet's 4001 rules cost 5.2 MB, more than the budget has left.
+    config.limits.page_heap = 3 << 20;
+    let mut b = open(&url, config);
+    b.invalidate();
+    let mut fb = vec![0u16; W * H];
+    b.render_raw(&mut fb, W);
+    assert_ne!(fb[300 * W + 500], 0xf800, "sheet dropped");
+}

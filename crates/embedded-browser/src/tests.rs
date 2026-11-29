@@ -201,14 +201,6 @@ fn oversized_document_becomes_a_placeholder() {
 }
 
 #[test]
-fn too_many_nodes_become_a_placeholder() {
-    let mut config = Config::default();
-    config.limits.dom_nodes = 50;
-    let mut b = open(&page_url("dashboard.html"), config);
-    assert!(document_text(&mut b).contains("more than the 50 limit"));
-}
-
-#[test]
 fn oversized_images_become_placeholders() {
     // article.html embeds three 160x110 PNGs as data: URLs.
     let mut config = Config::default();
@@ -334,45 +326,6 @@ fn angled_linear_gradient_matches_the_spec() {
             "({x},{y}): {pr},{pb} vs {r},{b}"
         );
     }
-}
-
-#[test]
-fn node_estimate_is_close_to_the_parsed_count_and_never_above() {
-    for name in [
-        "dashboard.html",
-        "article.html",
-        "links.html",
-        "bigpage.html",
-        "textpage.html",
-    ] {
-        let html = std::fs::read(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../testpages")
-                .join(name),
-        )
-        .unwrap();
-        let estimate = crate::engine::estimate_nodes(&html);
-        let mut b = open(&page_url(name), Config::default());
-        let parsed = b.engine.doc_mut().tree().len();
-        assert!(
-            estimate <= parsed && estimate * 10 >= parsed * 9,
-            "{name}: estimate {estimate}, parsed {parsed}"
-        );
-    }
-    // Raw text and comments: `<b` in a script or a comment is no element.
-    let html = b"<p>a</p><script>if (a<b) {}</script><!-- <i> --><style>p>b{}</style>";
-    assert_eq!(crate::engine::estimate_nodes(html), 7);
-}
-
-#[test]
-fn oversized_document_is_rejected_before_parsing() {
-    let mut config = Config::default();
-    config.limits.dom_nodes = 50;
-    let mut b = open(&page_url("dashboard.html"), config);
-    assert!(
-        document_text(&mut b).contains("has about"),
-        "rejected by the estimate"
-    );
 }
 
 #[test]
