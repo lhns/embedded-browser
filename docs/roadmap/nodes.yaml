@@ -807,3 +807,21 @@
   overview: false
   plain: "With the node limit kept at 20 000, a text-heavy page of 12 000 to 20 000 elements is accepted but needs more memory than the P4's engine budget, and the program stops with an out-of-memory error instead of showing a placeholder."
   notes: "Found 2026-11-29 (wasm32, 12 MB engine cap, generated paragraph pages with bold and links, about 9 nodes per paragraph): 12 k nodes needs 15.9 MB engine heap (settled peak 15.6), 15 k nodes 19.0 MB; both abort with memory allocation failed, not a placeholder. ADR 0003 and the plan require a placeholder, never an OOM abort. Earlier prefix measurements (docs/m1/heap.md) put every article-like page from 10 k nodes at 15.5 MB or more. Not designed here: candidates are a lower limit (the owner kept 20 000), a limit on laid-out text, or a heap-based refusal. Done when a page over the cap shows the placeholder and heap-cap has a case for it."
+- id: plat-esp-adapters-s3-qemu
+  title: "Engine on the S3 in QEMU"
+  track: plat
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["docs/plat/s3-qemu-browser.md", "crates/embedded-browser-esp", "boards/s3-qemu-browser", "scripts/qemu-s3-browser.sh"]
+  verdict_quote: ""
+  headline: "The engine renders the dashboard at 800x480 on the S3 in QEMU, from flash and over emulated Ethernet, bit-identical to the host render"
+  depends_on: [eng-m1-render, plat-defect-s3-paint-crash]
+  replaced_by: []
+  lane: docker
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot."
+  notes: "Done when: the ESP adapters (esp_lcd panel, Net over esp_http_client, touch skeleton) exist, the firmware renders a corpus page in QEMU and its screenshot matches a golden locally and in CI. Done 2026-11-29: crates/embedded-browser-esp (EspLcdPanel, EspNet with worker threads and Mutex/Condvar queues, FT6x36/GT911 over embedded-hal I2C, unverified) and boards/s3-qemu-browser. The QEMU screendump equals the host simulator's 800x480 render pixel for pixel, flash and HTTP runs alike. PSRAM peak 2.5 MB, internal peak 278 of 479 KB with malloc threshold 0 (256 exhausted internal RAM), app image 7.06 MiB under the 8 MiB budget, 0 realigning functions. OpenCores Ethernet works (DHCP in about 1.3 s); HTTPS, touch and real panels are untested."
