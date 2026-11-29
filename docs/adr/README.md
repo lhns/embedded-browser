@@ -13,3 +13,4 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0007](0007-xtensa-fork-and-soft-atomics.md) | Xtensa: fearless_simd fork and software atomics | Accepted |
 | [0008](0008-licence-exceptions-and-fork-sources.md) | Licence exceptions and fork sources | Accepted |
 | [0009](0009-blitz-fork.md) | Blitz fork for rendering gaps (amended 2026-11-29: text heap, Parley fork) | Accepted |
+| [0010](0010-storage-is-a-cache-not-swap.md) | Storage is a cache, not swap | Accepted |
