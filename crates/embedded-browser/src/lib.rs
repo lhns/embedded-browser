@@ -145,8 +145,8 @@ pub struct Limits {
     /// DOM nodes. The parse stops at this many and the page is cut short.
     pub dom_nodes: usize,
     /// Estimated engine heap of one page, in bytes: the 12 MB engine heap minus the ledger's
-    /// fixed 2.35 MB, minus 0.9 MB for page shapes the fit has not seen (its largest
-    /// leave-one-out miss). The parse stops when its cost (nodes, boxes, text, CSS rules)
+    /// fixed 2.0 MB, minus 1 MB for page shapes the fit has not seen (its largest
+    /// leave-one-out miss is 0.52 MB). The parse stops when its cost (nodes, boxes, text, CSS rules)
     /// plus a reserve for stylesheets and images reaches it; later stylesheets and images
     /// over it are dropped. See docs/m1/truncate.md.
     pub page_heap: usize,
@@ -157,8 +157,8 @@ pub struct Limits {
 }
 
 impl Default for Limits {
-    /// Sized for the P4 tier (≤12 MB peak heap). The M0 Wikipedia page, at 10.5 MB, fits:
-    /// a 208 KB stylesheet, 6 k nodes and 1.8 MB of decoded images.
+    /// Sized for the P4 tier (≤12 MB peak heap). Wikipedia articles are cut at about 280 KB
+    /// of HTML, at 8-10 MB (docs/m1/truncate.md).
     fn default() -> Self {
         Self {
             document_bytes: 2 << 20,
@@ -167,7 +167,7 @@ impl Default for Limits {
             image_pixels: 1024 * 1024,
             subresources: 128,
             dom_nodes: 20_000,
-            page_heap: 35 << 18, // 8.75 MB
+            page_heap: 9 << 20, // 9 MB
             cookies_per_domain: 50,
             cookie_bytes: 64 << 10,
         }

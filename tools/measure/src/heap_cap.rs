@@ -206,6 +206,8 @@ pub fn run(args: &[String]) {
         pages.push(oversized_page());
         pages.push(truncated.clone().expect("generated"));
         pages.push(long_pre_page());
+        pages.push(prose_page());
+        pages.push(grid_page());
     }
     let caps = |name: &str| -> Vec<String> {
         let k = if INFORMATIONAL.contains(&name) {
@@ -371,5 +373,34 @@ fn long_pre_page() -> PathBuf {
     }
     html.push_str("</pre>");
     std::fs::write(&path, html).expect("write the pre page");
+    path
+}
+
+/// 400 paragraphs of 4 KB of plain prose: text in mid-sized blocks costs about 40 B per byte,
+/// twice what the fit without such pages charged (docs/m1/truncate.md, "Refit").
+fn prose_page() -> PathBuf {
+    let path = PathBuf::from("target/heap-cap-prose.html");
+    let line = "The quick brown fox jumps over the lazy dog while the farmer waves from the field. ";
+    let para: String = line.chars().cycle().take(4096).collect();
+    let mut html = String::from("<!doctype html><title>prose</title><body>");
+    for _ in 0..400 {
+        html.push_str(&format!("<p>{para}</p>"));
+    }
+    std::fs::write(&path, html).expect("write the prose page");
+    path
+}
+
+/// 30 000 links laid out as grid items: inline elements given boxes by CSS, the tightest
+/// shape of the fit per node.
+fn grid_page() -> PathBuf {
+    let path = PathBuf::from("target/heap-cap-grid.html");
+    let mut html = String::from(
+        "<!doctype html><title>grid</title>\
+         <style>body{display:grid;grid-template-columns:repeat(8,1fr)}</style><body>",
+    );
+    for i in 0..30_000 {
+        html.push_str(&format!("<a href='#{i}'>link {i}</a>"));
+    }
+    std::fs::write(&path, html).expect("write the grid page");
     path
 }

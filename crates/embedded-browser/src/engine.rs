@@ -1648,18 +1648,18 @@ fn box_owner(doc: &BaseDocument, mut id: NodeId) -> NodeId {
 }
 
 // Ledger weights, wasm32 bytes: the smallest linear bound at or above the measured engine heap
-// of 103 pages, minus a fixed 2.35 MB, rounded up (docs/m1/truncate.md, "Refit").
-const NODE_COST: usize = 1010;
+// of 130 pages, minus a fixed 2.0 MB, rounded up (docs/m1/truncate.md, "Refit").
+const NODE_COST: usize = 1140;
 /// Extra per element with a box of its own (`ParseProgress::boxes`): its text layout and
 /// Taffy data. Without it, pages of many tiny blocks (`<p>n</p>`) passed the bound.
-const BOX_COST: usize = 980;
-const TEXT_COST: usize = 22;
-const RULE_COST: usize = 1030;
+const BOX_COST: usize = 780;
+const TEXT_COST: usize = 41;
+const RULE_COST: usize = 845;
 /// Extra per byte of a text node past 16 KB: one huge block costs 80-210 B more per byte, in
 /// steps as its buffers double (painting does not cull inside a block).
-const LONG_TEXT_COST: usize = 152;
-/// Held back while parsing, for linked stylesheets (Wikipedia's: about 1.25 MB) and for images.
-const CSS_RESERVE: usize = 3 << 19;
+const LONG_TEXT_COST: usize = 132;
+/// Held back while parsing, for linked stylesheets (Wikipedia's: about 1.1 MB) and for images.
+const CSS_RESERVE: usize = 5 << 18;
 const IMAGE_RESERVE: usize = 1 << 20;
 
 fn parse_cost(p: &blitz_html::ParseProgress) -> usize {
