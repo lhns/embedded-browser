@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use embedded_browser::{Browser, Config, FileNet};
+use embedded_browser::{Browser, Config, FileNet, TouchEvent};
 
 const W: usize = 1024;
 const H: usize = 600;
@@ -23,11 +23,16 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn render(name: &str) -> Vec<u8> {
+fn open(name: &str) -> Browser<FileNet> {
     let path = std::path::absolute(root().join("testpages").join(name)).unwrap();
     let url = url::Url::from_file_path(path).unwrap().to_string();
     let mut b = Browser::new(Config::default(), FileNet::default());
     b.load(&url);
+    settle(&mut b, name);
+    b
+}
+
+fn settle(b: &mut Browser<FileNet>, name: &str) {
     for _ in 0..1000 {
         b.tick();
         if b.is_idle() {
@@ -35,8 +40,10 @@ fn render(name: &str) -> Vec<u8> {
         }
     }
     assert!(b.is_idle(), "{name} did not settle");
-    let mut fb = vec![0u16; W * H];
-    b.render_raw(&mut fb, W);
+}
+
+/// A framebuffer as 8-bit RGB.
+fn rgb(fb: &[u16]) -> Vec<u8> {
     fb.iter()
         .flat_map(|&p| {
             let (r, g, b) = ((p >> 11) as u8, ((p >> 5) & 0x3f) as u8, (p & 0x1f) as u8);
@@ -49,8 +56,18 @@ fn render(name: &str) -> Vec<u8> {
         .collect()
 }
 
+fn render(name: &str) -> Vec<u8> {
+    let mut b = open(name);
+    let mut fb = vec![0u16; W * H];
+    b.render_raw(&mut fb, W);
+    rgb(&fb)
+}
+
 fn check(name: &str) {
-    let actual = render(&format!("{name}.html"));
+    compare(name, render(&format!("{name}.html")));
+}
+
+fn compare(name: &str, actual: Vec<u8>) {
     let golden = root().join("testpages/golden").join(format!("{name}.png"));
     if std::env::var_os("UPDATE_GOLDENS").is_some() {
         std::fs::create_dir_all(golden.parent().unwrap()).unwrap();
@@ -130,4 +147,32 @@ fn links() {
 #[test]
 fn bigpage() {
     check("bigpage");
+}
+
+/// The form page after a tap on its name field and three taps on keys, with the last key
+/// still down: the on-screen keyboard shown, the field edited and one key highlighted. Each
+/// step renders incrementally into one framebuffer, as on a device.
+#[test]
+fn form_keyboard() {
+    use embedded_browser::embedded_graphics_core::prelude::Point;
+
+    let mut b = open("form.html");
+    let mut fb = vec![0u16; W * H];
+    b.render_raw(&mut fb, W);
+    let mut tap = |b: &mut Browser<FileNet>, x: i32, y: i32| {
+        b.touch(TouchEvent::Down(Point::new(x, y)));
+        b.touch(TouchEvent::Up(Point::new(x, y)));
+        settle(b, "form.html");
+        b.render_raw(&mut fb, W);
+    };
+    tap(&mut b, 250, 122);
+    assert!(b.keyboard_rect().is_some(), "the field opens the keyboard");
+    // Keys of the letters layer: rows of 60 px from y = 360, ten 102.4 px units across.
+    tap(&mut b, 614, 450); // h
+    tap(&mut b, 768, 390); // i
+    b.touch(TouchEvent::Down(Point::new(205, 450))); // s, held
+    settle(&mut b, "form.html");
+    b.render_raw(&mut fb, W);
+    assert_eq!(b.value(b.element_by_id("name").unwrap()).unwrap(), "his");
+    compare("form-keyboard", rgb(&fb));
 }

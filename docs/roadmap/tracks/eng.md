@@ -20,6 +20,7 @@ flowchart TB
     eng_m1_scroll_strip_cache["✔ M1 scroll strip<br/>cache"]
     eng_m1_blitz_fork_gaps["✔ Fix Blitz rendering<br/>gaps in fork"]
     eng_m1_heap_text_pages[/"✔ Heap on text-heavy<br/>pages"/]
+    eng_m1_onscreen_keyboard["✔ M1 on-screen<br/>keyboard"]
     eng_fork_text_heap["✔ Fork: cut text<br/>layout heap"]
     eng_defect_parse_before_node_limit>"✔ Node limit checked<br/>after parse"]
     eng_decide_strip_cache_in_gate{{"✔ Decide: strip cache<br/>in gate"}}
@@ -28,7 +29,7 @@ flowchart TB
     eng_dither_rgb565["✔ Ordered dither in<br/>RGB565"]
     eng_defect_navigation_overlap>"✔ Old page kept during<br/>navigation"]
     eng_defect_nodes_over_heap_abort>"⚠ Pages over the heap<br/>abort"]
-    eng_m1_onscreen_keyboard["⛔ M1 on-screen<br/>keyboard"]
+    eng_defect_implicit_submit_multifield>"⚠ Enter skips multi-<br/>field forms"]
     eng_shadow_dom_upstream["⏸ Shadow DOM in Blitz"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
     eng_fork_memmap_shim["⏸ Fork fix for font<br/>file mapping"]
@@ -42,20 +43,20 @@ flowchart TB
     eng_m1_render ~~~ eng_m1_scroll_strip_cache
     eng_m1_render ~~~ eng_m1_blitz_fork_gaps
     eng_m1_touch_events_forms ~~~ eng_m1_heap_text_pages
-    eng_m1_scroll_strip_cache ~~~ eng_m1_heap_text_pages
-    eng_m1_blitz_fork_gaps ~~~ eng_m1_heap_text_pages
+    eng_m1_scroll_strip_cache ~~~ eng_m1_onscreen_keyboard
+    eng_m1_blitz_fork_gaps ~~~ eng_m1_onscreen_keyboard
     eng_m1_heap_text_pages ~~~ eng_fork_text_heap
-    eng_m1_heap_text_pages ~~~ eng_defect_parse_before_node_limit
+    eng_m1_onscreen_keyboard ~~~ eng_defect_parse_before_node_limit
     eng_fork_text_heap ~~~ eng_decide_strip_cache_in_gate
     eng_defect_parse_before_node_limit ~~~ eng_decide_dom_nodes_limit
     eng_defect_parse_before_node_limit ~~~ eng_decide_dithering
     eng_decide_strip_cache_in_gate ~~~ eng_dither_rgb565
     eng_decide_dom_nodes_limit ~~~ eng_defect_navigation_overlap
     eng_decide_dithering ~~~ eng_defect_nodes_over_heap_abort
-    eng_dither_rgb565 ~~~ eng_m1_onscreen_keyboard
+    eng_dither_rgb565 ~~~ eng_defect_implicit_submit_multifield
     eng_defect_navigation_overlap ~~~ eng_shadow_dom_upstream
     eng_defect_nodes_over_heap_abort ~~~ eng_fork_atomic_u64
-    eng_m1_onscreen_keyboard ~~~ eng_fork_memmap_shim
+    eng_defect_implicit_submit_multifield ~~~ eng_fork_memmap_shim
     eng_shadow_dom_upstream ~~~ eng_fork_memmap_shim
     eng_fork_atomic_u64 ~~~ eng_fork_memmap_shim
     eng_blitz_builds_esp --> eng_m0_go_no_go
@@ -70,6 +71,7 @@ flowchart TB
     eng_m1_render --> eng_m1_scroll_strip_cache
     eng_m1_render --> eng_m1_blitz_fork_gaps
     eng_m1_render --> eng_m1_heap_text_pages
+    eng_m1_touch_events_forms --> eng_m1_onscreen_keyboard
     eng_m1_heap_text_pages --> eng_fork_text_heap
     eng_m1_heap_text_pages --> eng_defect_parse_before_node_limit
     eng_fork_text_heap --> eng_decide_strip_cache_in_gate
@@ -77,7 +79,7 @@ flowchart TB
     eng_m1_render --> eng_decide_dithering
     eng_decide_dithering --> eng_dither_rgb565
     eng_decide_dom_nodes_limit --> eng_defect_nodes_over_heap_abort
-    eng_m1_touch_events_forms --> eng_m1_onscreen_keyboard
+    eng_m1_onscreen_keyboard --> eng_defect_implicit_submit_multifield
     eng_blitz_builds_esp --> eng_fork_atomic_u64
     eng_blitz_builds_esp --> eng_fork_memmap_shim
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
@@ -98,9 +100,8 @@ flowchart TB
     class eng_blitz_builds_esp,eng_raster_estimate mixed
     class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap succ
     class eng_m1_host_mvp dead
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_fork_text_heap,eng_dither_rgb565 unrated
-    class eng_defect_nodes_over_heap_abort finding
-    class eng_m1_onscreen_keyboard blocked
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_fork_text_heap,eng_dither_rgb565 unrated
+    class eng_defect_nodes_over_heap_abort,eng_defect_implicit_submit_multifield finding
     class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim parked
 ```
 <!-- END GENERATED: track-eng -->
@@ -119,7 +120,7 @@ flowchart TB
 | `eng-m1-render` | M1 render slice | feature | host | done | unrated | 2026-11-27 | 2026-11-27 | eng-m0-go-no-go |  |  | Corpus renders in damage-limited bands; heap under the P4 cap | docs/adr/0003-core-api-single-dom-thread.md; docs/m1/side-by-side.md; crates/embedded-browser; testpages/golden |
 | `eng-m1-touch-events-forms` | M1 touch, events and forms | feature | host | done | unrated | 2026-11-28 | 2026-11-28 | eng-m1-render |  |  | Taps follow links, submit forms and edit fields; press damage stays small | docs/adr/0003-core-api-single-dom-thread.md; crates/embedded-browser/src/events.rs; crates/embedded-browser/src/input_tests.rs; crates/embedded-browser-sim/tests/headless.rs |
 | `eng-m1-scroll-strip-cache` | M1 scroll strip cache | feature | host | done | unrated | 2026-11-28 | 2026-11-28 | eng-m1-render |  |  | Drag and fling scroll by blitting cached strips; fixed boxes painted over them | docs/adr/0003-core-api-single-dom-thread.md; crates/embedded-browser/src/strips.rs; crates/embedded-browser/src/scroll_tests.rs; testpages/scroll.html |
-| `eng-m1-onscreen-keyboard` | M1 on-screen keyboard | feature | host | blocked | unrated |  |  | eng-m1-touch-events-forms |  |  |  |  |
+| `eng-m1-onscreen-keyboard` | M1 on-screen keyboard | feature | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-m1-touch-events-forms |  |  | Rust-drawn keyboard on focus; a keystroke damages only the field and its key; 0.74 MB while shown | docs/adr/0003-core-api-single-dom-thread.md; crates/embedded-browser/src/keyboard.rs; crates/embedded-browser/src/keyboard_tests.rs; testpages/form.html; testpages/golden/form-keyboard.png; docs/m1/heap.md |
 | `eng-m1-side-by-side-review` | M1 side-by-side review | owner-decision | owner | next | n/a |  |  | eng-m1-render |  |  |  |  |
 | `eng-m1-blitz-fork-gaps` | Fix Blitz rendering gaps in fork | feature | host | done | unrated | 2026-11-28 | 2026-11-28 | eng-m1-render |  |  | Captions, placeholders and input width fixed in our Blitz fork; gradient is RGB565 banding | https://github.com/lhns/embedded-browser/pull/16; https://github.com/lhns/blitz/tree/embedded-browser-patches; docs/adr/0009-blitz-fork.md; docs/m1/side-by-side.md; testpages/golden |
 | `eng-shadow-dom-upstream` | Shadow DOM in Blitz | feature | host | parked | unrated |  |  |  |  |  |  |  |
@@ -134,6 +135,7 @@ flowchart TB
 | `eng-dither-rgb565` | Ordered dither in RGB565 | feature | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-decide-dithering |  |  | 4x4 Bayer keyed on page coordinates; dashboard 26 % of pixels change, gradients lose their bands | crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/scroll_tests.rs; testpages/golden; docs/m1/side-by-side.md |
 | `eng-defect-navigation-overlap` | Old page kept during navigation | defect | host | done | unrated | 2026-11-29 | 2026-11-29 | ci-gate-engine-and-device-heap |  |  | bigpage to bigpage: 19.7 MB device total and 15.9 MB engine; after dropping the old page first 14.7 and 10.9 | crates/embedded-browser/src/engine.rs; docs/m1/heap.md |
 | `eng-defect-nodes-over-heap-abort` | Pages over the heap abort | defect | host | next | unrated | 2026-11-29 |  | eng-decide-dom-nodes-limit |  |  | Text-heavy pages of 12 k and 15 k nodes abort under the 12 MB cap (they need 15.9 and 19.0 MB) | docs/m1/heap.md; tools/measure/src/heap_cap.rs |
+| `eng-defect-implicit-submit-multifield` | Enter skips multi-field forms | defect | host | next | unrated | 2026-11-29 |  | eng-m1-onscreen-keyboard |  |  |  | crates/embedded-browser/src/keyboard_tests.rs; testpages/form.html |
 
 ### Details per node
 
@@ -148,7 +150,7 @@ flowchart TB
 | `eng-m1-render` | M1 render slice |  | Corpus renders in damage-limited bands; heap under the P4 cap | The core library and the PC simulator load and draw the test pages, redrawing only what changed, within the memory budget. | Done when: the core API (Config, Limits, non-blocking Net, Browser load/tick/render/render_raw, DamageRects) renders the corpus in RGB565 bands with damage-limited, x-clipped re-raster; goldens pass in cargo test; reference screenshots from headless Chromium are committed; the heap-cap CI job passes at 12 MB on wasm32. |  |  |  |  |
 | `eng-m1-touch-events-forms` | M1 touch, events and forms |  | Taps follow links, submit forms and edit fields; press damage stays small | Tapping the screen follows links, presses buttons and focuses form fields; the simulator turns mouse clicks into taps. | Done when: touch hit-testing with :active/focus, an EventSink with default actions after dispatch (ADR 0003), link navigation, form submit and checkboxes work in the simulator with the mouse, with tests. |  |  |  |  |
 | `eng-m1-scroll-strip-cache` | M1 scroll strip cache |  | Drag and fling scroll by blitting cached strips; fixed boxes painted over them | Dragging scrolls the page smoothly by copying from pre-drawn strips, drawing new strips a little at a time. | Done when: drag scroll blits from a cache of rasterized strips (about one screen above and below), new strips are rasterized one band per tick, position:fixed elements no longer repeat per band, and the cache size is counted in the heap-cap test. |  |  |  |  |
-| `eng-m1-onscreen-keyboard` | M1 on-screen keyboard |  |  | A small keyboard drawn on the screen lets you type into text fields. | Done when: focusing a text input shows a Rust-drawn keyboard overlay, typing edits the field, and the edit re-rasters only the damaged area. |  |  |  |  |
+| `eng-m1-onscreen-keyboard` | M1 on-screen keyboard |  | Rust-drawn keyboard on focus; a keystroke damages only the field and its key; 0.74 MB while shown | A small keyboard drawn on the screen lets you type into text fields. | Done when: focusing a text input shows a Rust-drawn keyboard overlay, typing edits the field, and the edit re-rasters only the damaged area. Done 2026-11-29: keyboard.rs in the core crate (Config::keyboard, on by default), letters with shift and caps lock, numbers and symbols (number and tel fields open there), space, enter, backspace with repeat, hide. 40 % of the screen, the page's viewport shrinks and the field scrolls above it. Touches that start on the keyboard never reach the page. Tests: show and hide, taps to text, shift, layers, repeat, enter, damage limited to the field and the key (and equal to a full render), and a golden. Memory 737 280 B at 1024x600 while shown, not in the heap-cap gate (ci-keyboard-heap-gate). |  |  |  |  |
 | `eng-m1-side-by-side-review` | M1 side-by-side review |  |  | The owner compares our rendering with a real browser and signs off. | Done when: the owner has reviewed engine and reference screenshots side by side and signed off; the goldens are then frozen for regression. |  |  |  |  |
 | `eng-m1-blitz-fork-gaps` | Fix Blitz rendering gaps in fork |  | Captions, placeholders and input width fixed in our Blitz fork; gradient is RGB565 banding | The table caption, the search box's grey placeholder and the search box's width now render like Chromium, through our own copy of Blitz. The gradient difference turned out to be the screen's 16-bit colour, not a Blitz bug. | Done 2026-11-28. Fork lhns/blitz, branch embedded-browser-patches on the 0.3.0-beta.6 release commit 1c447cb, pinned at 0abb928 in the root and board manifests (ADR 0009); nothing upstream. Captions: the table node lays out the wrapper box and insets its own box (self-contained in blitz-dom, no Taffy fork). Placeholders: upstream Blitz PR 1815's code plus a #757575 UA colour. Inputs: size characters at 0.6em (182px vs Chromium's 191px). Also forms on file: pages submit. linear-gradient(160deg): matches the spec within 4 levels everywhere; the visible difference is RGB565 banding, so dithering in the RGB565 conversion is the remedy if wanted. Article vs Chromium: see docs/m1/side-by-side.md. |  |  |  |  |
 | `eng-shadow-dom-upstream` | Shadow DOM in Blitz |  |  | Contribute shadow DOM support to Blitz, the path to running Home Assistant on the device. Tracked, not planned. | Done when: Blitz upstream supports shadow DOM and custom elements well enough for Home Assistant's frontend. |  |  |  |  |
@@ -163,4 +165,5 @@ flowchart TB
 | `eng-dither-rgb565` | Ordered dither in RGB565 |  | 4x4 Bayer keyed on page coordinates; dashboard 26 % of pixels change, gradients lose their bands | Colours are now rounded to 16 bits with a fixed dot pattern tied to the position on the page, so a gradient looks smooth and the same page point is the same pixel however it was drawn or scrolled. | Done when: the conversion dithers, strips, damage rects and scrolled blits agree bit for bit, and the goldens are regenerated. Done 2026-11-29: the threshold depends on (x, page y), so a strip, a damage redraw and a scrolled blit of one page point match (test dithering_depends_on_the_page_point_not_on_the_scroll_or_the_path, and the existing blit-against-full-render tests). 0 and 255 stay exact, so white is still 0xFFFF. Fixed boxes are keyed on screen coordinates so they do not shimmer while the page scrolls; the test reference does the same. Goldens regenerated: 18-28 % of pixels changed (dashboard 26 %, article 19 %, links 28 %, bigpage 18 %). The S3 QEMU screenshot golden is a firmware test pattern, not our engine, and is unchanged. One test (cache-miss fill) now allows the known one-pixel, one-step difference from vello_cpu's 4-row tiles. |  |  |  |  |
 | `eng-defect-navigation-overlap` | Old page kept during navigation |  | bigpage to bigpage: 19.7 MB device total and 15.9 MB engine; after dropping the old page first 14.7 and 10.9 | Opening a second page parsed it while the first was still in memory, so two pages' worth of memory was needed at once; the old page is now released first. | Found 2026-11-29 by the worst-case run of the new gate: the old document was replaced only after the new one was parsed. Fixed by clearing it at the start of parse(). The strip buffers stay in the cache's pool and are reused. |  |  |  |  |
 | `eng-defect-nodes-over-heap-abort` | Pages over the heap abort |  | Text-heavy pages of 12 k and 15 k nodes abort under the 12 MB cap (they need 15.9 and 19.0 MB) | With the node limit kept at 20 000, a text-heavy page of 12 000 to 20 000 elements is accepted but needs more memory than the P4's engine budget, and the program stops with an out-of-memory error instead of showing a placeholder. | Found 2026-11-29 (wasm32, 12 MB engine cap, generated paragraph pages with bold and links, about 9 nodes per paragraph): 12 k nodes needs 15.9 MB engine heap (settled peak 15.6), 15 k nodes 19.0 MB; both abort with memory allocation failed, not a placeholder. ADR 0003 and the plan require a placeholder, never an OOM abort. Earlier prefix measurements (docs/m1/heap.md) put every article-like page from 10 k nodes at 15.5 MB or more. Not designed here: candidates are a lower limit (the owner kept 20 000), a limit on laid-out text, or a heap-based refusal. Done when a page over the cap shows the placeholder and heap-cap has a case for it. |  |  |  |  |
+| `eng-defect-implicit-submit-multifield` | Enter skips multi-field forms |  |  | Pressing Enter in a field of a form that has several text fields and a Send button does nothing, as in the engine's text input, so the keyboard's Enter key cannot send such a form. | Found 2026-11-29 with the on-screen keyboard: Blitz's implicit_form_submission (events/keyboard.rs) returns early when the form has more than one text-like field, without the HTML exception for a form with a submit button. Tapping the button works. Applies to a physical keyboard too. Fix is in the lhns/blitz fork. Done when Enter in testpages/form.html's name field requests /search with its fields. |  |  |  |  |
 <!-- END GENERATED: table-eng -->

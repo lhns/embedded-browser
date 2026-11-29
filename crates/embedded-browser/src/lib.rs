@@ -7,6 +7,8 @@
 //! [`Browser::render`] re-rasterizes only what changed, in horizontal bands, as RGB565.
 //! Touch input ([`Browser::touch`]) taps, drags and flings; scrolling copies rows from a
 //! cache of rasterized strips that [`Browser::tick`] keeps filled.
+//! While a text field has focus, an on-screen keyboard is drawn over the bottom of the screen
+//! ([`Config::keyboard`]).
 //!
 //! ```no_run
 //! use embedded_browser::{Browser, Config, FileNet};
@@ -25,6 +27,7 @@
 
 mod engine;
 mod events;
+mod keyboard;
 mod net;
 mod strips;
 #[cfg(feature = "alloc-tag")]
@@ -32,6 +35,8 @@ pub use strips::STRIP_ALLOC;
 
 #[cfg(test)]
 mod input_tests;
+#[cfg(test)]
+mod keyboard_tests;
 #[cfg(test)]
 mod scroll_tests;
 #[cfg(test)]
@@ -46,6 +51,8 @@ use embedded_graphics_core::pixelcolor::Rgb565;
 use embedded_graphics_core::pixelcolor::raw::RawU16;
 use embedded_graphics_core::prelude::{Point, Size};
 use embedded_graphics_core::primitives::Rectangle;
+
+use crate::keyboard::{Action, Keyboard};
 
 /// Screen and engine settings.
 #[derive(Clone, Debug)]
@@ -68,9 +75,23 @@ pub struct Config {
     pub tap_slop: u16,
     /// Resource caps; content over a cap becomes a placeholder.
     pub limits: Limits,
+    /// Show an on-screen keyboard while a text field has focus. Turn it off for boards and
+    /// hosts with a physical keyboard; [`Browser::text_input`] and [`Browser::key`] work
+    /// either way. While it shows, the page's viewport is [`keyboard_height`](Self::keyboard_height)
+    /// shorter and the keyboard's pixels cost [`Browser::keyboard_bytes`] of heap.
+    pub keyboard: bool,
 }
 
 impl Config {
+    /// The height of the on-screen keyboard: 40 % of the screen, in whole 16-pixel steps.
+    pub fn keyboard_height(&self) -> u16 {
+        Self::keyboard_height_for(self.height)
+    }
+
+    fn keyboard_height_for(screen_height: u16) -> u16 {
+        (u32::from(screen_height) * 2 / 5 / 16 * 16) as u16
+    }
+
     /// The most memory the strip cache can hold: the screen plus `strip_margin` rows above
     /// and below, in whole bands, as RGB565. 3.8 MB at 1024x600 with 32-pixel bands and
     /// the default margin.
@@ -90,6 +111,7 @@ impl Default for Config {
             strip_margin: 600,
             tap_slop: 10,
             limits: Limits::default(),
+            keyboard: true,
         }
     }
 }
@@ -149,6 +171,7 @@ impl Rect {
 /// The screen rectangles a [`Browser::render`] call wrote, in the order they were written.
 /// Only these need to go to the panel. Rects do not overlap, except that the rects of
 /// `position: fixed` boxes come last and cover what was written before.
+/// The on-screen keyboard's rects come after those, on rows below the page's viewport.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DamageRects(Vec<Rect>);
 
@@ -190,14 +213,24 @@ pub struct Browser<N: Net> {
     engine: engine::Engine,
     net: N,
     sink: Option<Box<dyn EventSink>>,
+    /// The screen's size. The engine's own height is the page's viewport, which is shorter
+    /// while the keyboard shows.
+    screen: (u16, u16),
+    /// [`Config::keyboard`].
+    keyboard_enabled: bool,
+    /// Present while the keyboard shows.
+    keyboard: Option<Keyboard>,
 }
 
 impl<N: Net> Browser<N> {
     pub fn new(config: Config, net: N) -> Self {
         Self {
+            screen: (config.width, config.height),
+            keyboard_enabled: config.keyboard,
             engine: engine::Engine::new(config),
             net,
             sink: None,
+            keyboard: None,
         }
     }
 
@@ -211,7 +244,16 @@ impl<N: Net> Browser<N> {
     /// fling, and rasterize one band of the strip cache if one is missing.
     /// Returns whether [`render`](Self::render) has something to draw.
     pub fn tick(&mut self) -> bool {
-        self.engine.tick(&mut self.net)
+        let repeat = self
+            .keyboard
+            .as_mut()
+            .and_then(|kb| kb.tick(self.engine.now_ms()));
+        if let Some(action) = repeat {
+            self.run(action);
+        }
+        let draw = self.engine.tick(&mut self.net);
+        self.sync_keyboard();
+        draw || self.keyboard.as_ref().is_some_and(Keyboard::is_dirty)
     }
 
     /// No requests in flight and nothing left to restyle or lay out.
@@ -219,25 +261,109 @@ impl<N: Net> Browser<N> {
         self.engine.is_idle()
     }
 
-    /// Feed a touch event. A press and release within [`Config::tap_slop`] is a tap: it
+    /// Feed a touch event. While the keyboard shows, a touch that goes down on it belongs
+    /// to it until the finger lifts and never reaches the page. A press and release within [`Config::tap_slop`] is a tap: it
     /// hit-tests, applies `:active`/`:hover` while down, and on release clicks (following a
     /// link, submitting a form, toggling a checkbox, focusing a text input). A touch that
     /// moves further is a drag and never clicks. Navigation goes through the [`Net`].
     pub fn touch(&mut self, event: TouchEvent) {
+        if self.keyboard_touch(event) {
+            return;
+        }
         let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
         self.engine.touch(&mut self.net, sink, event);
+        self.sync_keyboard();
     }
 
     /// Insert text at the caret of the focused text input.
     pub fn text_input(&mut self, text: &str) {
         let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
         self.engine.text_input(&mut self.net, sink, text);
+        self.sync_keyboard();
     }
 
     /// Press an editing key in the focused text input.
     pub fn key(&mut self, key: Key) {
         let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
         self.engine.key(&mut self.net, sink, key);
+        self.sync_keyboard();
+    }
+
+    /// The on-screen keyboard's rectangle while it shows ([`Config::keyboard`]): it appears
+    /// when a text input or textarea gets focus and goes away when focus leaves it, on the
+    /// keyboard's hide key, or on a tap on the page outside the field.
+    pub fn keyboard_rect(&self) -> Option<Rect> {
+        self.keyboard.as_ref().map(Keyboard::rect)
+    }
+
+    /// Heap held by the keyboard's pixels while it shows, else 0. See [`Config::keyboard`].
+    pub fn keyboard_bytes(&self) -> usize {
+        self.keyboard.as_ref().map_or(0, Keyboard::bytes)
+    }
+
+    /// Route a touch to the keyboard. Returns whether it was taken.
+    fn keyboard_touch(&mut self, event: TouchEvent) -> bool {
+        let now = self.engine.now_ms();
+        let Some(kb) = self.keyboard.as_mut() else {
+            return false;
+        };
+        let action = match event {
+            TouchEvent::Down(p) => {
+                let r = kb.rect();
+                let inside = p.x >= 0 && p.y >= 0 && r.contains(p.x as u16, p.y as u16);
+                if !inside {
+                    return false;
+                }
+                kb.press(p.x, p.y, now)
+            }
+            TouchEvent::Move(_) if kb.touching => None,
+            TouchEvent::Up(_) if kb.touching => {
+                kb.release();
+                None
+            }
+            _ => return false,
+        };
+        if let Some(action) = action {
+            self.run(action);
+        }
+        true
+    }
+
+    fn run(&mut self, action: Action) {
+        match action {
+            Action::Text(c) => self.text_input(c.encode_utf8(&mut [0; 4])),
+            Action::Key(key) => self.key(key),
+            Action::Hide => {
+                self.engine.blur();
+                self.sync_keyboard();
+            }
+        }
+    }
+
+    /// Show, retarget or hide the keyboard to match the focused field. Polled after every
+    /// input and tick, so navigation and sinks that cancel a focus are covered too.
+    fn sync_keyboard(&mut self) {
+        if !self.keyboard_enabled {
+            return;
+        }
+        let (w, h) = self.screen;
+        match (self.engine.focused_input(), self.keyboard.as_mut()) {
+            (Some((field, numeric)), None) => {
+                let kb = Keyboard::new(w, h, field, numeric);
+                self.engine.set_view_height(h - kb.rect().height);
+                self.engine.reveal_focus();
+                self.keyboard = Some(kb);
+            }
+            (Some((field, numeric)), Some(kb)) if kb.field != field => {
+                kb.open(field, numeric);
+                self.engine.reveal_focus();
+            }
+            (None, Some(_)) => {
+                self.keyboard = None;
+                self.engine.set_view_height(h);
+            }
+            _ => {}
+        }
     }
 
     /// Receive every DOM event before its default action; see [`EventSink`].
@@ -307,6 +433,9 @@ impl<N: Net> Browser<N> {
     /// The first render after a load is always full.
     pub fn invalidate(&mut self) {
         self.engine.invalidate();
+        if let Some(kb) = self.keyboard.as_mut() {
+            kb.invalidate();
+        }
     }
 
     /// Re-raster the damaged parts of the screen into `target`. Returns the rects written.
@@ -314,7 +443,7 @@ impl<N: Net> Browser<N> {
         &mut self,
         target: &mut D,
     ) -> Result<DamageRects, D::Error> {
-        self.engine.render(|r, px| {
+        self.render_with(|r, px| {
             let area = Rectangle::new(
                 Point::new(r.x.into(), r.y.into()),
                 Size::new(r.width.into(), r.height.into()),
@@ -326,10 +455,9 @@ impl<N: Net> Browser<N> {
     /// Like [`render`](Self::render), into a raw RGB565 framebuffer (native-endian `u16`,
     /// `r << 11 | g << 5 | b`) of `stride` pixels per row and at least `height` rows.
     pub fn render_raw(&mut self, fb: &mut [u16], stride: usize) -> DamageRects {
-        let height = usize::from(self.engine.config().height);
-        let width = usize::from(self.engine.config().width);
+        let (width, height) = (usize::from(self.screen.0), usize::from(self.screen.1));
         assert!(stride >= width && fb.len() >= stride * (height - 1) + width);
-        let result: Result<_, std::convert::Infallible> = self.engine.render(|r, px| {
+        let result: Result<_, std::convert::Infallible> = self.render_with(|r, px| {
             let (x, w) = (usize::from(r.x), usize::from(r.width));
             for (row, src) in px.chunks_exact(w).enumerate() {
                 let start = (usize::from(r.y) + row) * stride + x;
@@ -340,6 +468,28 @@ impl<N: Net> Browser<N> {
         match result {
             Ok(d) => d,
         }
+    }
+
+    /// The page, then the keyboard over the bottom of the screen.
+    fn render_with<E>(
+        &mut self,
+        mut sink: impl FnMut(Rect, &[u16]) -> Result<(), E>,
+    ) -> Result<DamageRects, E> {
+        let mut out = self.engine.render(&mut sink).inspect_err(|_| {
+            if let Some(kb) = self.keyboard.as_mut() {
+                kb.invalidate();
+            }
+        })?;
+        if let Some(kb) = self.keyboard.as_mut() {
+            kb.render(&mut sink, &mut out)
+                .inspect_err(|_| kb.invalidate())?;
+        }
+        Ok(out)
+    }
+
+    #[cfg(test)]
+    fn config_height_for_test(&self) -> u16 {
+        self.engine.config().height
     }
 
     pub fn net(&self) -> &N {

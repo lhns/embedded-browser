@@ -59,8 +59,10 @@ cp /src/testpages/*.html /cache/src/testpages/
 cd /cache/src/$FW
 
 t_build=$(date +%s)
-# --locked once the lockfile is committed; the first build writes it (copied back to the repo).
-cargo build --release $([[ -f /src/$FW/Cargo.lock ]] && echo --locked)
+# Not --locked: the board path-depends on the core crate, so a new core dependency must not break
+# this job. Cargo keeps the locked versions and only adds what is missing; the updated lockfile is
+# copied back to the repo (commit it).
+cargo build --release
 echo "build: $(( $(date +%s) - t_build )) s"
 cp Cargo.lock /out/Cargo.lock
 

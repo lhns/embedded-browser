@@ -261,3 +261,15 @@ cargo build -p measure --release --target wasm32-wasip1 && cargo build -p measur
 MSYS_NO_PATHCONV=1 ./target/release/measure heap-cap --wasm target/wasm32-wasip1/release/measure.wasm --cap-mb 12 --total-cap-mb 18
 MSYS_NO_PATHCONV=1 node tools/measure/wasi-run.mjs target/wasm32-wasip1/release/measure.wasm heap-attr /repo/testpages/textpage.html --scroll
 ```
+
+## 2026-11-29: the on-screen keyboard
+
+Roadmap node `eng-m1-onscreen-keyboard`. While a text field has focus the core draws a keyboard over the bottom 40 % of the screen (ADR 0003, slice 4). It allocates only while shown and is not in the `heap-cap` gate, which never focuses a field.
+
+| item | bytes at 1024x600 | formula |
+|---|---|---|
+| RGB565 cache of the keyboard | 491 520 | `width * keyboard_height * 2` (1024 x 240) |
+| RGBA scratch, one row | 245 760 | `width * (keyboard_height / 4) * 4` (1024 x 60) |
+| **`Browser::keyboard_bytes()`** | **737 280** | freed when the keyboard hides |
+
+vello_cpu's own canvas for one row (about the scratch's size) and Parley's font and layout contexts come on top and are not counted. The cache is framebuffer-class memory like the strip cache, so a board that is short on PSRAM can set `Config::keyboard` to false. With the keyboard shown the page's viewport is shorter, so the strip window shrinks by the same rows.

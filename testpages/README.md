@@ -8,6 +8,7 @@ The repo is public, so committed pages are synthetic; real sites are fetched at 
 | `article.html` | Encyclopedia-style article about a fictional town: floats, tables, lists, embedded PNG data URIs, ~32 KB of generated text. |
 | `links.html` | Link-aggregator front page with login, comment and search forms. |
 | `bigpage.html` | Heap-gate stress page: 200 KB stylesheet, infoboxes, tables, six images (1.8 MB decoded). Peaks near the 12 MB cap; see docs/m1/heap.md. No Chromium reference. |
+| `form.html` | Sign-up form with fixed-position fields (text, number, textarea, one below the fold), for the on-screen keyboard tests and its golden (`golden/form-keyboard.png`, the page after typing, with a key held). Hand-written, not generated. |
 | `textpage.html` | Text-heavy heap case: 6 k nodes of paragraphs, lists and tables, small stylesheet. Tracks the text-block heap cost; gated by `heap-cap` since the Blitz fork's text work (docs/m1/heap.md). No golden or reference. |
 
 - `generate.py` regenerates the pages: `python testpages/generate.py testpages`.

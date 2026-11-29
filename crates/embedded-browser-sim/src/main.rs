@@ -3,14 +3,17 @@
 //! ```text
 //! embedded-browser-sim --headless <url-or-file> --out page.png [--size 1024x600]
 //!     [--tap x,y | --scroll dy | --type text | --key name | --back]... [--print-url]
+//!     [--no-keyboard]
 //! embedded-browser-sim <url-or-file> [--size 1024x600]     (window; build with --features window)
 //! ```
 //!
 //! Headless steps run in the order given, each followed by a settle: `--tap` is a touch
 //! down and up, `--scroll` a scroll by dy pixels, `--type` text input, `--key` one of enter, backspace, delete, left,
-//! right, up, down, home, end, tab. In the window, the mouse is the finger and the
-//! keyboard types into the focused field (Alt+Backspace goes back), and dragging or the
-//! wheel scrolls.
+//! right, up, down, home, end, tab. The on-screen keyboard shows while a text field has
+//! focus (`--no-keyboard` turns it off), so a `--tap` on a field puts it in the screenshot
+//! and a later `--tap` on a key types. In the window, the mouse is the finger and drives
+//! the on-screen keyboard; the PC keyboard types into the focused field as well
+//! (Alt+Backspace goes back), and dragging or the wheel scrolls.
 
 mod net;
 
@@ -48,6 +51,7 @@ fn run(args: &[String]) -> Result<(), String> {
         config.width = w;
         config.height = h;
     }
+    config.keyboard = !args.iter().any(|a| a == "--no-keyboard");
     if let Some(target) = opt("--headless") {
         let out = opt("--out").ok_or("--headless needs --out")?;
         let steps = parse_steps(args)?;
@@ -296,8 +300,8 @@ fn key_from(k: Keycode) -> Option<Key> {
 }
 
 /// The printable character of a key press on a US layout. The simulator crate forwards
-/// key codes only, not SDL text-input events; a real keyboard layer comes with the
-/// on-screen keyboard slice.
+/// key codes only, not SDL text-input events, so this stands in for a keyboard layout;
+/// it works with the on-screen keyboard shown or not.
 #[cfg(feature = "window")]
 fn char_from(k: Keycode, m: Mod) -> Option<char> {
     let c = u32::try_from(k.into_i32())
