@@ -388,7 +388,7 @@
   folded: []
   overview: true
   plain: "Once a P4 board arrives, flash the hello firmware and measure real speed."
-  notes: "Done when: on a P4 the full frame is <=1s (fallback 1-3s, stop >3s), damage-limited highlight re-raster <=100ms (fallback <=300ms), drag scroll from the strip cache >=20fps (fallback >=10fps), and PSRAM atomics with Stylo work. Raster fallback is the other rasterizer, then simplified paint. Run by the owner."
+  notes: "Done when: on a P4 the full frame is <=1s (fallback 1-3s, stop >3s), damage-limited highlight re-raster <=100ms (fallback <=300ms), drag scroll from the strip cache >=20fps (fallback >=10fps), and PSRAM atomics with Stylo work. Raster fallback is the other rasterizer, then simplified paint. Run by the owner. Also confirms the PSRAM budget behind the 18 MB device-total gate (docs/m1/heap.md), an estimate until then."
 
 - id: plat-h2-s3-gate
   title: "H2 ESP32-S3 hardware gate"
@@ -407,7 +407,7 @@
   folded: []
   overview: false
   plain: "Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests."
-  notes: "Done when: a tiny firmware exercising Arc and atomics in PSRAM passes on an S3, and the H1 metrics are measured at 800x480. Run by the owner."
+  notes: "Done when: a tiny firmware exercising Arc and atomics in PSRAM passes on an S3, and the H1 metrics are measured at 800x480. Run by the owner. Also set Config::strip_margin per board: the S3-BOX-3 at 800x480 with margin 600 is about 2.7 MB of strips, a lot on an 8 MB chip (docs/m1/heap.md)."
 
 - id: plat-m2-p4-firmware
   title: "M2 P4 firmware"
@@ -445,7 +445,7 @@
   folded: []
   overview: true
   plain: "Browser firmware for the two ESP32-S3 boards."
-  notes: "Done when: pages render and scroll by touch on the S3-BOX-3 (SPI) and then the 7-inch RGB board. If H2 fails on atomics, the S3 uses a software-atomics target spec (any Rust Arc or Mutex in PSRAM is affected, whatever the engine)."
+  notes: "Done when: pages render and scroll by touch on the S3-BOX-3 (SPI) and then the 7-inch RGB board. If H2 fails on atomics, the S3 uses a software-atomics target spec (any Rust Arc or Mutex in PSRAM is affected, whatever the engine). Set Config::strip_margin for the board: 800x480 with margin 600 is about 2.7 MB of strips, too much for an 8 MB chip, so budget the S3 heap with the strip cache counted (docs/m1/heap.md)."
 
 - id: js-j1-quickjs-on-p4
   title: "J1 QuickJS on the P4"
@@ -678,26 +678,26 @@
   title: "Decide: strip cache in gate"
   track: eng
   kind: owner-decision
-  state: next
+  state: done
   outcome: n/a
-  evidence: ["docs/m1/heap.md"]
+  evidence: ["docs/m1/heap.md", "docs/adr/0003-core-api-single-dom-thread.md"]
   verdict_quote: ""
   headline: ""
   depends_on: [eng-fork-text-heap]
   replaced_by: []
   lane: owner
-  start: ""
-  end: ""
+  start: 2026-11-29
+  end: 2026-11-29
   folded: []
   overview: false
-  plain: "Decide whether the scroll cache's screen memory counts against the P4's 12 MB engine heap; medium articles fit only if it does not, or after more savings."
-  notes: "Config::strip_margin says the strip cache is framebuffer-class memory counted apart from the engine heap, but heap-cap counts it. The first render now adds 1.7-2.0 MB over the settled heap on every page, about 1.25 MB of it the screen's strips. ESP32: gate peak 12.53 MB with them, about 11.3 without. Options: gate excludes the strips, or further levers (Taffy cache, lazy text)."
+  plain: "The owner decided the scroll cache counts as device memory: the gate holds the engine heap to 12 MB and engine plus scroll cache to 18 MB, each measured on its own."
+  notes: "Decided 2026-11-29. Counts. The gate is split: engine heap without the strip cache at most 12 MB, device total (engine plus strip cache, after a worst-case scroll and navigation) at most 18 MB. Built in ci-gate-engine-and-device-heap; budget in docs/m1/heap.md."
 
 - id: eng-decide-dom-nodes-limit
   title: "Decide: node limit default"
   track: eng
   kind: owner-decision
-  state: next
+  state: done
   outcome: n/a
   evidence: ["docs/m1/heap.md"]
   verdict_quote: ""
@@ -705,9 +705,105 @@
   depends_on: [eng-defect-parse-before-node-limit]
   replaced_by: []
   lane: owner
-  start: ""
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "The owner chose to keep the limit at 20 000 elements."
+  notes: "Decided 2026-11-29: Limits::dom_nodes stays 20 000 (the 10 000 proposal was not taken). Consequence: text-heavy pages of roughly 8 000 to 20 000 elements pass the limit but exceed the heap cap and abort, see eng-defect-nodes-over-heap-abort."
+
+
+- id: eng-decide-dithering
+  title: "Decide: dither RGB565"
+  track: eng
+  kind: owner-decision
+  state: done
+  outcome: n/a
+  evidence: ["docs/m1/side-by-side.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-m1-side-by-side-review]
+  replaced_by: []
+  lane: owner
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "The owner turned dithering on for the 16-bit colour conversion, since an earlier experiment showed it removes the gradient bands."
+  notes: "Decided 2026-11-29. An earlier experiment (page-keyed 4x4 Bayer) removed the dashboard's gradient bands and changed about 26 % of its pixels."
+
+- id: eng-dither-rgb565
+  title: "Ordered dither in RGB565"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/engine.rs", "crates/embedded-browser/src/scroll_tests.rs", "testpages/golden", "docs/m1/side-by-side.md"]
+  verdict_quote: ""
+  headline: "4x4 Bayer keyed on page coordinates; dashboard 26 % of pixels change, gradients lose their bands"
+  depends_on: [eng-decide-dithering]
+  replaced_by: []
+  lane: host
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "Colours are now rounded to 16 bits with a fixed dot pattern tied to the position on the page, so a gradient looks smooth and the same page point is the same pixel however it was drawn or scrolled."
+  notes: "Done when: the conversion dithers, strips, damage rects and scrolled blits agree bit for bit, and the goldens are regenerated. Done 2026-11-29: the threshold depends on (x, page y), so a strip, a damage redraw and a scrolled blit of one page point match (test dithering_depends_on_the_page_point_not_on_the_scroll_or_the_path, and the existing blit-against-full-render tests). 0 and 255 stay exact, so white is still 0xFFFF. Fixed boxes are keyed on screen coordinates so they do not shimmer while the page scrolls; the test reference does the same. Goldens regenerated: 18-28 % of pixels changed (dashboard 26 %, article 19 %, links 28 %, bigpage 18 %). The S3 QEMU screenshot golden is a firmware test pattern, not our engine, and is unchanged. One test (cache-miss fill) now allows the known one-pixel, one-step difference from vello_cpu's 4-row tiles."
+
+- id: ci-gate-engine-and-device-heap
+  title: "Gate engine heap and device total"
+  track: ci
+  kind: tooling
+  state: done
+  outcome: unrated
+  evidence: ["docs/m1/heap.md", "tools/measure/src/heap_cap.rs", "tools/measure/src/alloc.rs", ".github/workflows/ci.yml"]
+  verdict_quote: ""
+  headline: "heap-cap gates engine heap at 12 MB and engine plus scroll cache at 18 MB, after a worst-case navigation"
+  depends_on: [eng-decide-strip-cache-in-gate, eng-fork-text-heap]
+  replaced_by: []
+  lane: host
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit."
+  notes: "Done when: strip bytes are measured (not subtracted), both numbers are gated, the device number comes from a worst-case run, and CI reports both. Done 2026-11-29: the core raises an alloc-tag flag while the strip cache allocates a band buffer (feature alloc-tag, only tools/measure enables it); the counting allocator tags those blocks, tracks the engine peak without them and applies a 12 MB cap to the engine heap and an 18 MB cap to the total; each run asserts the tagged bytes equal the cache's own count. Worst case: load, scroll until the cache is full, navigate to the heaviest page of the run (found in a first pass) and scroll that. The 18 MB derivation is a budget table in docs/m1/heap.md, an estimate until H1. The S3 tier (4 MB engine heap) stays informational; strip_margin must be set per board (800x480 at margin 600 is about 2.7 MB, too much for an 8 MB chip), see H2 and M3. Config::strip_margin doc and ADR 0003 corrected."
+
+- id: eng-defect-navigation-overlap
+  title: "Old page kept during navigation"
+  track: eng
+  kind: defect
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/engine.rs", "docs/m1/heap.md"]
+  verdict_quote: ""
+  headline: "bigpage to bigpage: 19.7 MB device total and 15.9 MB engine; after dropping the old page first 14.7 and 10.9"
+  depends_on: [ci-gate-engine-and-device-heap]
+  replaced_by: []
+  lane: host
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "Opening a second page parsed it while the first was still in memory, so two pages' worth of memory was needed at once; the old page is now released first."
+  notes: "Found 2026-11-29 by the worst-case run of the new gate: the old document was replaced only after the new one was parsed. Fixed by clearing it at the start of parse(). The strip buffers stay in the cache's pool and are reused."
+
+- id: eng-defect-nodes-over-heap-abort
+  title: "Pages over the heap abort"
+  track: eng
+  kind: defect
+  state: next
+  outcome: unrated
+  evidence: ["docs/m1/heap.md", "tools/measure/src/heap_cap.rs"]
+  verdict_quote: ""
+  headline: "Text-heavy pages of 12 k and 15 k nodes abort under the 12 MB cap (they need 15.9 and 19.0 MB)"
+  depends_on: [eng-decide-dom-nodes-limit]
+  replaced_by: []
+  lane: host
+  start: 2026-11-29
   end: ""
   folded: []
   overview: false
-  plain: "Decide whether pages with more than 10 000 elements should be refused up front, since none measured that large fits in the P4's memory."
-  notes: "Proposal in docs/m1/heap.md: lower Limits::dom_nodes from 20 000 to 10 000. Every page measured to fit has at most 6.1 k nodes; every article-like page from 10 k up needs 15.5 MB or more. The pre-scan makes the check free before parsing."
+  plain: "With the node limit kept at 20 000, a text-heavy page of 12 000 to 20 000 elements is accepted but needs more memory than the P4's engine budget, and the program stops with an out-of-memory error instead of showing a placeholder."
+  notes: "Found 2026-11-29 (wasm32, 12 MB engine cap, generated paragraph pages with bold and links, about 9 nodes per paragraph): 12 k nodes needs 15.9 MB engine heap (settled peak 15.6), 15 k nodes 19.0 MB; both abort with memory allocation failed, not a placeholder. ADR 0003 and the plan require a placeholder, never an OOM abort. Earlier prefix measurements (docs/m1/heap.md) put every article-like page from 10 k nodes at 15.5 MB or more. Not designed here: candidates are a lower limit (the owner kept 20 000), a limit on laid-out text, or a heap-based refusal. Done when a page over the cap shows the placeholder and heap-cap has a case for it."

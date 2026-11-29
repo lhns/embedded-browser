@@ -7,6 +7,11 @@
 
 use std::collections::HashMap;
 
+/// True while a band buffer is being allocated (feature `alloc-tag`, read by the counting
+/// allocator of tools/measure).
+#[cfg(feature = "alloc-tag")]
+pub static STRIP_ALLOC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub(crate) struct Strips {
     /// Pixels in one band: `width * band_height`.
     band_len: usize,
@@ -39,12 +44,22 @@ impl Strips {
     /// Store a whole band (`width * band_height` pixels).
     pub fn insert(&mut self, band: u32, px: &[u16]) {
         debug_assert_eq!(px.len(), self.band_len);
-        let mut buf = self.pool.pop().unwrap_or_default();
+        let mut buf = self.pool.pop().unwrap_or_else(|| self.new_buffer());
         buf.clear();
         buf.extend_from_slice(px);
         if let Some(old) = self.bands.insert(band, buf) {
             self.pool.push(old);
         }
+    }
+
+    /// An empty buffer with room for one band: the only place the cache allocates pixels.
+    fn new_buffer(&self) -> Vec<u16> {
+        #[cfg(feature = "alloc-tag")]
+        STRIP_ALLOC.store(true, std::sync::atomic::Ordering::Relaxed);
+        let buf = Vec::with_capacity(self.band_len);
+        #[cfg(feature = "alloc-tag")]
+        STRIP_ALLOC.store(false, std::sync::atomic::Ordering::Relaxed);
+        buf
     }
 
     pub fn remove(&mut self, band: u32) {

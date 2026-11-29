@@ -25,6 +25,12 @@ gantt
     Heap on text-heavy pages :eng_m1_heap_text_pages, 2026-11-28, 2026-11-28
     Fork - cut text layout heap :eng_fork_text_heap, 2026-11-29, 2026-11-29
     Node limit checked after parse :eng_defect_parse_before_node_limit, 2026-11-29, 2026-11-29
+    Decide - strip cache in gate :eng_decide_strip_cache_in_gate, 2026-11-29, 2026-11-29
+    Decide - node limit default :eng_decide_dom_nodes_limit, 2026-11-29, 2026-11-29
+    Decide - dither RGB565 :eng_decide_dithering, 2026-11-29, 2026-11-29
+    Ordered dither in RGB565 :eng_dither_rgb565, 2026-11-29, 2026-11-29
+    Old page kept during navigation :eng_defect_navigation_overlap, 2026-11-29, 2026-11-29
+    Pages over the heap abort :eng_defect_nodes_over_heap_abort, 2026-11-29, 2026-11-29
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     S3 crash in first paint :plat_defect_s3_paint_crash, 2026-11-27, 2026-11-28
@@ -35,11 +41,12 @@ gantt
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27
     Licence check in CI :ci_licence_check, 2026-11-28, 2026-11-28
+    Gate engine heap and device total :ci_gate_engine_and_device_heap, 2026-11-29, 2026-11-29
     section doc - documentation
     Name the project :doc_name_embedded_browser, 2026-11-27, 2026-11-27
     Make the repository public :doc_public_repo, 2026-11-27, 2026-11-27
     Choose the test page corpus :doc_corpus_choice, 2026-11-27, 2026-11-27
 ```
 
-Not shown (no `start`): `eng-m1-onscreen-keyboard`, `eng-m1-side-by-side-review`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-decide-strip-cache-in-gate`, `eng-decide-dom-nodes-limit`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `js-j1-quickjs-on-p4`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`
+Not shown (no `start`): `eng-m1-onscreen-keyboard`, `eng-m1-side-by-side-review`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `js-j1-quickjs-on-p4`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`
 <!-- END GENERATED: timeline -->

@@ -9,7 +9,7 @@ Updated 2026-11-29, after the fork levers. The 2026-11-28 figures further down a
 - **P4, 12 MB:** text no longer sets the peak; the first render does.
   - **Load:** after the Blitz/Parley fork changes, every measured page settles under 12 MB: ESP32 10.76 MB (was 12.58), textpage 8.71 (was 13.73).
   - **Render:** since the strip cache (M1 slice 3), the first screen adds about 1.7-2.0 MB on top of the settled heap on every page. About 1.25 MB of that is the screen's strips (20 bands of 32 rows x 1024 px x 2 B); the rest is band raster scratch.
-  - **Gate peak, ESP32: 12.53 MB (was 12.97), still over 12.** Without the screen's strips it would be about 11.3 MB. Whether framebuffer-class strip memory counts against the 12 MB is open: `Config::strip_margin`'s doc says it is counted apart from the engine heap, but `heap-cap` counts it.
+  - **Gate peak, ESP32: 12.53 MB with the strips (was 12.97).** The strips are no longer counted in the 12 MB: since the owner's decision of 2026-11-29 they have their own number (see [the gate section](#2026-11-29-the-gate-counts-the-strip-cache)). Without them the ESP32 peaks at 11.50 MB.
   - **Fits under the gate:** textpage 10.34, Home automation 11.14, bigpage 10.83.
 - **Too many nodes:** documents whose tag count is over `Limits::dom_nodes` are now rejected before parsing. Einstein peaks at 1.93 MB (the placeholder page) instead of 13.72.
 - **Long article is still out of reach:** an Einstein prefix of 7.5 k nodes, without its images, already needs 11.8 MB; 10 k nodes need 15.5 MB.
@@ -33,6 +33,73 @@ Measured with `measure heap-cap` (the CI gate: core API, load, settle, one scree
 
 - **Einstein, a defect:** it is over the 20 k `dom_nodes` limit, so the engine shows a placeholder. But the limit is checked after a full parse, and the parse alone peaks at 13.6 MB. A 1.9 MB document within `Limits::default()` thus goes over the 12 MB cap before it is rejected (roadmap `eng-defect-parse-before-node-limit`).
 - **textpage:** a new committed page (`testpages/textpage.html`, generated) with 6 k nodes of paragraphs, lists and tables and a 1 KB stylesheet. `heap-cap` reports it but never fails on it. The gate stays at 12 MB for the other pages.
+
+## 2026-11-29: the gate counts the strip cache
+
+Owner decision `eng-decide-strip-cache-in-gate`: the scroll buffer counts as device memory. `heap-cap` (`tools/measure/src/heap_cap.rs`) now reports and gates two numbers per page.
+
+- **Engine heap, at most 12 MB.** The live heap without the strip cache, over the whole run. Strip bytes are measured, not subtracted: with the `alloc-tag` feature the core raises a flag while the cache allocates a band buffer, the counting allocator tags those blocks (`Cat::Strip`) and tracks the engine peak apart from the total. Each run asserts that the tagged bytes equal `Browser::strip_cache_bytes()` (they do, to the byte: 3 801 088 B for a full cache).
+- **Device total, at most 18 MB.** Engine plus strip cache, after a worst-case run: load the page, scroll until the cache holds its configured maximum (or the page ends), navigate to the heaviest page of the run (a first pass finds it) and scroll that. The second page's parse and resolve peak is in the number. Short pages cannot fill the cache (dashboard 1.19 MB, links 3.06, hn-front 2.56 of 3.63 MB); the second page does.
+- Both caps are enforced in the allocator (an allocation over a cap fails and the run aborts), and the S3 tier (engine heap at most 4 MB) is reported only.
+
+### Budget behind 18 MB (estimate until H1)
+
+P4 board with 32 MB PSRAM:
+
+| item | MB |
+|---|---|
+| PSRAM | 32 |
+| display framebuffers, 1024x600 RGB565, double-buffered | -2.4 |
+| network and TLS reserve | -1 |
+| JS reserve (J1 target) | -1 |
+| ESP-IDF, Wi-Fi through esp-hosted, task stacks | -2 |
+| fonts (mmapped from flash) | 0 |
+| remainder | 25.6 |
+| fragmentation margin, 25-30 % of the remainder | -7.7 to -6.4 |
+| **engine heap plus strip cache** | **18** |
+
+These are planning figures, not measurements: the table stays an estimate until the hardware gate H1 shows the real PSRAM use. The allocator overhead per block is not counted by the gate (about 0.5-0.8 MB on the device) and sits inside the margin. The S3 tier stays informational. `Config::strip_margin` must be set per board: the 1024x600 default of 600 rows is 3.6 MB (3 801 088 B); 800x480 with margin 600 is about 2.7 MB of strips (2 764 800 B), a lot on an 8 MB S3 chip (roadmap H2 and M3).
+
+### Results (wasm32-wasip1, 2026-11-29)
+
+All pages pass. The second page of the worst case was ESP32 (the largest engine heap). Engine heap is the first page's own run (load, settle, first screen, scrolling to fill the cache); the device total is the highest peak of the whole run.
+
+| page | engine heap MB (gate 12) | strip cache MB | device total MB (gate 18) | gate |
+|---|---|---|---|---|
+| dashboard | 1.29 | 1.19 | 15.22 | pass |
+| article | 3.19 | 3.62 | 15.37 | pass |
+| links | 1.72 | 3.06 | 15.21 | pass |
+| hn-front (fetched) | 2.24 | 2.56 | 15.27 | pass |
+| bigpage | 10.10 | 3.62 | 15.41 | pass |
+| textpage | 9.26 | 3.62 | 15.32 | pass |
+| wikipedia-home-automation (fetched) | 10.29 | 3.62 | 15.46 | pass |
+| wikipedia-esp32 (fetched) | 11.50 | 3.62 | 15.47 | pass |
+| wikipedia-einstein (fetched, placeholder) | 1.93 | 1.19 | 15.15 | pass |
+| heap-cap-oversized (generated, placeholder) | 0.66 | 1.19 | 15.15 | pass |
+
+The device total is the second page (ESP32, 11.50 MB) plus the full cache (3.62 MB) plus about 0.35 MB of leftover, whichever first page precedes it. The engine heap column is lower than the 2026-11-29 rows above for the same pages because the strips are excluded, and slightly higher on bigpage and home automation because scrolling the whole cache adds raster scratch.
+
+### Navigation frees the old page first (since this change)
+
+It did not. The old document was replaced only after the new one was parsed, so a navigation needed both. Measured on wasm, bigpage to bigpage:
+
+| | engine heap peak MB | device total peak MB |
+|---|---|---|
+| before the fix (old page alive during the parse) | 15.93 | 19.73 (over 18) |
+| after (`parse` drops the old document first) | 10.95 | 14.75 |
+
+The fix is one line in `Engine::parse`. The strip buffers are not freed: `Strips::clear` keeps them in a pool, so they are reused by the new page, which is what the device total assumes. Roadmap `eng-defect-navigation-overlap`.
+
+### Pages of 10 k to 20 k nodes abort under the cap
+
+The node limit stays 20 000 (owner decision `eng-decide-dom-nodes-limit`). Generated text-heavy pages (paragraphs with bold and links, about 9 nodes each), wasm32, `heap-cap-page` under the P4 caps (12 MB engine, 18 MB total):
+
+| page | nodes | engine heap peak uncapped MB | under the 12 MB cap |
+|---|---|---|---|
+| nodes12k | about 12 000 | 15.88 (settled peak 15.57) | **aborts: memory allocation failed** |
+| nodes15k | about 15 000 | 18.99 (settled peak 18.67) | **aborts: memory allocation failed** |
+
+So a page between roughly 8 k text-heavy nodes (ESP32, 7.7 k, fits at 11.50 MB) and the 20 k limit is accepted and then runs the heap out: an abort, not the placeholder ADR 0003 asks for. No fix is designed here; it is a defect (roadmap `eng-defect-nodes-over-heap-abort`).
 
 ## 2026-11-29: fork levers 5 and 6, and the node pre-scan
 
@@ -65,9 +132,9 @@ Both columns measured today on the same pages and machine: "before" is main at f
 - **Lever 6, done** (lhns/blitz `3a24a393`, `256e6804`). Outside markers are still Parley layouts, but items with the same computed style and marker share one behind an `Arc`, so a bullet list builds one. Paint draws a shared marker as the item being painted, so a restyled item's bullet follows its own colour (test `a_restyled_list_item_paints_its_own_marker`). Numbered markers still get one layout each. Shape-drawn bullets would save the last 0.03-0.08 MB; not worth a paint change.
 - **Defect, fixed in our code** (`engine::estimate_nodes`). Before parsing, the engine counts start tags, comments and text runs (raw-text elements as one node). It errs low: 91-99 % of the parsed count on the corpus and fetched pages (Einstein 27 016 of 28 043, ESP32 7560 of 7668). A document whose estimate is over `Limits::dom_nodes` gets the placeholder without being parsed. `heap-cap` now also runs a generated 50 k-node page: 1.75 MB with the pre-scan, 15.86 MB without.
 
-### Node limit: proposal, not changed
+### Node limit: proposal, not taken
 
-`Limits::dom_nodes` stays 20 000. That is an owner call (roadmap `eng-defect-parse-before-node-limit`), and since the pre-scan it no longer guards the parse peak. Its remaining job is to refuse pages that parse but cannot be laid out in 12 MB.
+`Limits::dom_nodes` stays 20 000: the owner decided on 2026-11-29 to keep it, so the proposal below was not taken (see the abort measured above). That is an owner call (roadmap `eng-defect-parse-before-node-limit`), and since the pre-scan it no longer guards the parse peak. Its remaining job is to refuse pages that parse but cannot be laid out in 12 MB.
 
 | page | nodes | gate peak MB |
 |---|---|---|
@@ -183,7 +250,7 @@ Changes 1 and 2 are done (2026-11-29, ADR 0009 amendment); change 3 is a separat
   - `new_renderer` gives vello_cpu an image cache with no byte budget.
 - **`tools/measure`:**
   - `heap-attr` (with `--scroll`), plus `style` and `layout` allocator phases.
-  - `heap-cap-page` also prints `settled_peak` and `settled_live`, and takes `--band`.
+  - `heap-cap-page` prints engine and total peaks (first page, navigation, second page), the strip bytes, `settled_peak` and `settled_live`, and takes `--band`, `--cap-mb` (engine), `--total-cap-mb` and `--next <page>`.
   - `heap-cap` ran textpage as an informational case under a 64 MB cap; since 2026-11-29 it is gated, and a generated 50 k-node page checks the pre-parse rejection.
 - **`testpages/textpage.html`:** generated by `generate.py`. The other pages are unchanged byte for byte. No golden, no reference.
 
@@ -191,6 +258,6 @@ Reproduce:
 
 ```sh
 cargo build -p measure --release --target wasm32-wasip1 && cargo build -p measure --release
-MSYS_NO_PATHCONV=1 ./target/release/measure heap-cap --wasm target/wasm32-wasip1/release/measure.wasm
+MSYS_NO_PATHCONV=1 ./target/release/measure heap-cap --wasm target/wasm32-wasip1/release/measure.wasm --cap-mb 12 --total-cap-mb 18
 MSYS_NO_PATHCONV=1 node tools/measure/wasi-run.mjs target/wasm32-wasip1/release/measure.wasm heap-attr /repo/testpages/textpage.html --scroll
 ```
