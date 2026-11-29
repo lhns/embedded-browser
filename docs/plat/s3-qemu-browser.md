@@ -78,10 +78,15 @@ scan finds 0 functions, so std's `CachePadded` and the rest of the new code are 
 ### Internal RAM: malloc threshold 0
 
 The first working build used the P4 board's `SPIRAM_MALLOC_ALWAYSINTERNAL=256`. It rendered, but internal RAM was
-at 472 of 479 KB after the render, and creating a FreeRTOS mutex (always internal) then failed: a `pthread_mutex_init`
-panic inside a panic. With threshold 0 every malloc tries PSRAM first; internal use after render dropped from 468 KB
-to 183 KB and the render got no slower in QEMU (QEMU does not model PSRAM latency, so H2 has to time it). The P4
-board keeps 256.
+at 472 of 479 KB after the render, and when the engine thread then returned, a `pthread_mutex_init` failed (a panic
+inside a panic); that is consistent with FreeRTOS objects, which are always internal, no longer fitting. With
+threshold 0 every malloc tries PSRAM first, and internal use after render dropped from 468 KB to 183 KB; the render
+got no slower in QEMU (QEMU does not model PSRAM latency, so H2 has to time it). The same build also stopped tearing
+the browser down (the engine thread keeps ticking after `READY`, as a device would), so dropping `Browser` and
+`EspNet` is no longer exercised. The P4 board keeps 256.
+
+The heap lines are printed right after the first render, before the post-`READY` ticks fill the strip margin
+(64 rows above and below, at most another 0.2 MB of PSRAM).
 
 ### OpenCores Ethernet
 
