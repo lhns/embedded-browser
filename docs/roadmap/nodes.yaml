@@ -640,36 +640,74 @@
   title: "Fork: cut text layout heap"
   track: eng
   kind: feature
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence: ["docs/m1/heap.md", "docs/adr/0009-blitz-fork.md", "https://github.com/lhns/blitz/tree/embedded-browser-patches", "https://github.com/lhns/parley/tree/embedded-browser-patches"]
   verdict_quote: ""
-  headline: ""
+  headline: "Text heap about halved; ESP32 settles at 10.8 MB but the first render peaks at 12.5"
   depends_on: [eng-m1-heap-text-pages]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-11-29
+  end: 2026-11-29
   folded: []
   overview: false
   plain: "Change our Blitz (and if needed Parley) fork so text takes about half the memory, which lets medium-size articles fit on the P4."
-  notes: "Done when: build-time Parley compaction and shared or shape-drawn list markers are in lhns/blitz (lhns/parley if shrink_to_fit is needed), the gate is re-measured, and wikipedia-esp32 is measured against 12 MB. Spec: docs/m1/heap.md, fork changes 1 and 2; lazy text layout (change 3) is a separate decision."
+  notes: "Done when: build-time Parley compaction and shared or shape-drawn list markers are in lhns/blitz (lhns/parley if shrink_to_fit is needed), the gate is re-measured, and wikipedia-esp32 is measured against 12 MB. Spec: docs/m1/heap.md, fork changes 1 and 2; lazy text layout (change 3) is a separate decision. Done 2026-11-29: lhns/blitz shrinks layouts after build and after the final line break (via Layout::shrink_to_fit in the new lhns/parley fork, which also stops reserving a glyph per character) and shares outside marker layouts between items with the same style. Parley 8.15 -> 4.10 MB and markers 1.18 -> 0.03 MB on textpage; compact_text removed from engine.rs. Gate peaks: textpage 13.73 -> 10.34 (now gated), ESP32 12.97 -> 12.53, settled 12.58 -> 10.76. ESP32 stays over 12 MB because the first render adds about 2 MB since the strip cache (eng-decide-strip-cache-in-gate)."
 
 - id: eng-defect-parse-before-node-limit
   title: "Node limit checked after parse"
   track: eng
   kind: defect
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["docs/m1/heap.md"]
+  evidence: ["docs/m1/heap.md", "crates/embedded-browser/src/engine.rs"]
   verdict_quote: ""
-  headline: ""
+  headline: "Tag count before parsing; Einstein 13.7 -> 1.9 MB"
   depends_on: [eng-m1-heap-text-pages]
   replaced_by: []
   lane: host
+  start: 2026-11-29
+  end: 2026-11-29
+  folded: []
+  overview: false
+  plain: "A large page that will be refused for having too many elements first uses more memory than the P4 has while it is being read."
+  notes: "Found 2026-11-28: the Albert Einstein article (1.9 MB HTML, 28k nodes, within the 2 MB document limit) peaks at 13.6 MB during parse before Limits::dom_nodes (20k) rejects it. Done when: oversized documents are rejected before the parse can pass the cap (e.g. a cheap tag count before parsing, or a dom_nodes default consistent with 12 MB, an owner call), with a heap-cap case. Done 2026-11-29: engine::estimate_nodes counts start tags, comments and text runs before parsing (91-99 % of the parsed count, never above); over Limits::dom_nodes the placeholder is shown unparsed. Einstein peaks at 1.93 MB; heap-cap runs a generated 50 k-node page (1.75 MB, 15.86 without the pre-scan). The default limit is unchanged; 10 k is proposed (eng-decide-dom-nodes-limit)."
+
+- id: eng-decide-strip-cache-in-gate
+  title: "Decide: strip cache in gate"
+  track: eng
+  kind: owner-decision
+  state: next
+  outcome: n/a
+  evidence: ["docs/m1/heap.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-fork-text-heap]
+  replaced_by: []
+  lane: owner
   start: ""
   end: ""
   folded: []
   overview: false
-  plain: "A large page that will be refused for having too many elements first uses more memory than the P4 has while it is being read."
-  notes: "Found 2026-11-28: the Albert Einstein article (1.9 MB HTML, 28k nodes, within the 2 MB document limit) peaks at 13.6 MB during parse before Limits::dom_nodes (20k) rejects it. Done when: oversized documents are rejected before the parse can pass the cap (e.g. a cheap tag count before parsing, or a dom_nodes default consistent with 12 MB, an owner call), with a heap-cap case."
+  plain: "Decide whether the scroll cache's screen memory counts against the P4's 12 MB engine heap; medium articles fit only if it does not, or after more savings."
+  notes: "Config::strip_margin says the strip cache is framebuffer-class memory counted apart from the engine heap, but heap-cap counts it. The first render now adds 1.7-2.0 MB over the settled heap on every page, about 1.25 MB of it the screen's strips. ESP32: gate peak 12.53 MB with them, about 11.3 without. Options: gate excludes the strips, or further levers (Taffy cache, lazy text)."
+
+- id: eng-decide-dom-nodes-limit
+  title: "Decide: node limit default"
+  track: eng
+  kind: owner-decision
+  state: next
+  outcome: n/a
+  evidence: ["docs/m1/heap.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-defect-parse-before-node-limit]
+  replaced_by: []
+  lane: owner
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Decide whether pages with more than 10 000 elements should be refused up front, since none measured that large fits in the P4's memory."
+  notes: "Proposal in docs/m1/heap.md: lower Limits::dom_nodes from 20 000 to 10 000. Every page measured to fit has at most 6.1 k nodes; every article-like page from 10 k up needs 15.5 MB or more. The pre-scan makes the check free before parsing."

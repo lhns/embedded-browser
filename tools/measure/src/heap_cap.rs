@@ -15,9 +15,10 @@ use crate::{field, mb, opt, page_name, pages};
 
 const MB: f64 = 1024.0 * 1024.0;
 
-/// Pages reported but not gated: they run under a high cap and never fail the gate.
-/// textpage is far over 12 MB by design; it tracks the text-block cost (docs/m1/heap.md).
-const INFORMATIONAL: [&str; 1] = ["textpage"];
+/// Pages reported but not gated: they run under a high cap and never fail the gate. None at
+/// the moment: textpage, which tracks the text-block cost (docs/m1/heap.md), was 14.3 MB and
+/// is gated since the Blitz fork's text compaction brought it to 10.3 MB.
+const INFORMATIONAL: [&str; 0] = [];
 const INFORMATIONAL_CAP_MB: f64 = 64.0;
 
 /// One page under `--cap-mb`; prints `page=.. peak=..` and aborts if the cap is hit.
@@ -79,11 +80,15 @@ pub fn run(args: &[String]) {
             positional.push(a.clone());
         }
     }
+    let mut pages = pages(&positional);
+    if positional.is_empty() {
+        pages.push(oversized_page());
+    }
     let exe = std::env::current_exe().expect("exe");
     println!("| page | peak MB | P4 gate (≤{cap} MB) | S3 tier (≤{s3} MB, informational) |");
     println!("|---|---|---|---|");
     let mut failed = false;
-    for page in pages(&positional) {
+    for page in pages {
         let mut cmd = match &wasm {
             Some(w) => {
                 let mut c = Command::new("node");
@@ -138,4 +143,17 @@ pub fn run(args: &[String]) {
     if failed {
         std::process::exit(1);
     }
+}
+
+/// A generated page over `Limits::dom_nodes` (50 k nodes in 0.5 MB): the engine must reject it
+/// before parsing, since the parse alone would pass the cap (roadmap
+/// `eng-defect-parse-before-node-limit`). Written under `target/`, not committed.
+fn oversized_page() -> PathBuf {
+    let path = PathBuf::from("target/heap-cap-oversized.html");
+    let mut html = String::from("<!doctype html><title>oversized</title>");
+    for i in 0..25_000 {
+        html.push_str(&format!("<p>paragraph {i}</p>"));
+    }
+    std::fs::write(&path, html).expect("write the oversized page");
+    path
 }

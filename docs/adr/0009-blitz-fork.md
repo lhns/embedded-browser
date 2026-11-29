@@ -24,3 +24,14 @@ Date: 2026-11-28
 - Each patch is a rebase cost. Prefer upstream PRs' code when one exists (as for placeholders), so the conflict is smaller once it lands.
 - `[patch]` does not travel with the crate: every workspace that builds the engine must repeat these entries, or it gets stock Blitz (and the engine's fork-dependent tests fail).
 - The caption patch has no real wrapper box: the table node's own layout is the table box, and the captions sit outside it (the top ones at negative `y`).
+
+## Amendment, 2026-11-29: text heap and a Parley fork
+- **Blitz patches, pin now `256e680400b7bf49b6f4406e2fe6113762be488b`:**
+  - `27b09114`: text layouts are shrunk after building and after the final line break (docs/m1/heap.md lever 5).
+  - `3a24a393`: list items with the same style and marker share one outside marker layout (lever 6).
+  - `256e6804`: paint draws a shared marker as the item being painted (`TextPaintOptions::brush_node`), so its colour, shadows and decorations follow that item after a restyle.
+- **Parley fork:** `lhns/parley`, branch `embedded-browser-patches`, on `32a137efbb228ad0b1c6a46b979dfb55d4584eae`, the 0.13.0 release commit (from `.cargo_vcs_info.json`). Pinned at `adf3664abf8ba77c6f33fafd9ca21a086d089329`.
+  - `19a5853`: `Layout::shrink_to_fit`, and no glyph slot reserved per character.
+  - `adf3664`: depend on the published parlance 0.1.1, as the 0.13.0 release resolves it. The repo's own copy at that commit is not the published code.
+- **Wiring:** parley, parley_engine, fontique and parley_data are patched in both manifests, next to the Blitz entries; parley_emoji follows from parley. The Blitz fork patches the same Parley revision in its own workspace, so it builds on its own.
+- **Bump rule:** a Parley bump follows the Blitz rule (new branch from the release commit, cherry-pick, re-pin both manifests). The Blitz fork's text-heap commit needs the Parley fork until upstream Parley has a `shrink_to_fit`.

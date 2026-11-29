@@ -463,6 +463,16 @@ impl Engine {
             );
             return self.open_placeholder(url, &msg);
         }
+        // The parse itself can pass the heap cap on a page the node limit rejects afterwards
+        // (a 1.9 MB Wikipedia article peaks at 13.6 MB parsing 28 k nodes), so count first.
+        let estimate = estimate_nodes(body);
+        if estimate > self.config.limits.dom_nodes {
+            let msg = format!(
+                "The page has about {estimate} elements, more than the {} limit.",
+                self.config.limits.dom_nodes
+            );
+            return self.open_placeholder(url, &msg);
+        }
         let html = String::from_utf8_lossy(body);
         let doc = self.parse(url, &html);
         let nodes = doc.tree().len();
@@ -570,8 +580,6 @@ impl Engine {
                 .extend(restyled.iter().filter_map(|id| self.bounds.get(*id)));
         }
         doc.resolve(now);
-        // Before `collect_bounds`, so the slack is gone before the new bounds are built.
-        compact_text(doc);
         let bounds = collect_bounds(doc);
         if track {
             self.damage
@@ -1438,41 +1446,58 @@ fn box_owner(doc: &BaseDocument, mut id: NodeId) -> NodeId {
     id
 }
 
-/// Return the spare capacity of text layouts built by the last resolve.
-///
-/// Parley grows a layout's buffers by doubling and reserves one glyph slot per character
-/// that simple text never fills, so about half of each layout is slack (docs/m1/heap.md).
-/// A clone has exact-size buffers. `TextLayout::text` is rebuilt with every layout and
-/// shrunk here, so a text whose capacity exceeds its length marks a layout not yet
-/// compacted; a fresh text that happens to fill its capacity is skipped, which only
-/// leaves that layout's slack. A list item's marker is rebuilt with its box and
-/// compacted alongside.
-fn compact_text(doc: &mut BaseDocument) {
-    use blitz_dom::node::ListItemLayoutPosition;
-    let fresh: Vec<NodeId> = doc
-        .tree()
-        .iter()
-        .filter(|(_, n)| {
-            n.element_data()
-                .and_then(|e| e.inline_layout_data.as_ref())
-                .is_some_and(|t| t.text.capacity() != t.text.len())
-        })
-        .map(|(id, _)| id)
-        .collect();
-    for id in fresh {
-        let Some(e) = doc.get_node_mut(id).and_then(|n| n.element_data_mut()) else {
+/// About as many nodes as parsing `html` creates, without parsing it: start tags, comments,
+/// and the text runs between tags, with the content of raw-text elements (`script`, `style`,
+/// `textarea`, `title`) as one text node. It ignores the nodes the parser adds (`html`,
+/// `head`, `body`) and `<` inside attribute values, so it errs low by a few nodes.
+pub(crate) fn estimate_nodes(html: &[u8]) -> usize {
+    const RAW_TEXT: [&[u8]; 4] = [b"script", b"style", b"textarea", b"title"];
+    let find = |from: usize, pat: &[u8]| {
+        html.get(from..)
+            .and_then(|rest| rest.windows(pat.len()).position(|w| w == pat))
+            .map(|i| from + i)
+    };
+    let (mut nodes, mut i, mut in_text) = (0, 0, false);
+    while i < html.len() {
+        if html[i] != b'<' {
+            nodes += usize::from(!in_text);
+            in_text = true;
+            i += 1;
             continue;
-        };
-        if let Some(t) = e.inline_layout_data.as_mut() {
-            t.layout = t.layout.clone();
-            t.text.shrink_to_fit();
         }
-        if let Some(ListItemLayoutPosition::Outside(marker)) =
-            e.list_item_data.as_mut().map(|l| &mut l.position)
-        {
-            **marker = (**marker).clone();
+        in_text = false;
+        let rest = &html[i + 1..];
+        if rest.starts_with(b"!--") {
+            nodes += 1;
+            i = find(i + 4, b"-->").map_or(html.len(), |e| e + 3);
+        } else if rest.first().is_some_and(u8::is_ascii_alphabetic) {
+            nodes += 1;
+            let name_len = rest
+                .iter()
+                .position(|c| !c.is_ascii_alphanumeric())
+                .unwrap_or(rest.len());
+            let name = &rest[..name_len];
+            i = find(i, b">").map_or(html.len(), |e| e + 1);
+            if RAW_TEXT.iter().any(|raw| name.eq_ignore_ascii_case(raw)) {
+                // Up to the matching end tag, whatever the content holds.
+                let mut end = i;
+                while let Some(lt) = find(end, b"</") {
+                    let tag = &html[lt + 2..];
+                    if tag.len() >= name.len() && tag[..name.len()].eq_ignore_ascii_case(name) {
+                        break;
+                    }
+                    end = lt + 2;
+                }
+                let close = find(end, b"</").unwrap_or(html.len());
+                nodes += usize::from(close > i);
+                i = close;
+            }
+        } else {
+            // An end tag, a doctype or a processing instruction: no node.
+            i = find(i, b">").map_or(html.len(), |e| e + 1);
         }
     }
+    nodes
 }
 
 fn has_box(node: &Node) -> bool {
