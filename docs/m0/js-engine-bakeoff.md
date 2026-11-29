@@ -10,7 +10,7 @@ Question: can a JavaScript engine written in Rust replace QuickJS-ng for the on-
   - its heap budget does not bound real memory, so property growth aborts at a device-like margin, and a BigInt loop ignores the time budget at any margin;
   - it compiles 3.4–5.5x slower than QuickJS-ng, so a 100 KB script needs an estimated 2.6–9 s on the P4;
   - it has no bytecode cache, so the 300 ms cached target cannot be met;
-  - it adds about 1.5 MB of code, at the J1 limit and too much for either board's 8 MiB budget.
+  - it adds about 1.5 MB of code (i686), at the J1 limit; that puts the P4 image at or over its 8 MiB budget and the S3 image over it.
 - It is also four months old, has one main author, and its released 0.3.0 does not run on 32-bit targets.
 - **Nothing was cross-built for the boards.** No Rust candidate survived the host filters, and the QuickJS-ng P4 port is J1 itself. Flash and P4 timing for QuickJS-ng stay the M0 estimates.
 
