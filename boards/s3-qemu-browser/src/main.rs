@@ -102,7 +102,6 @@ fn config() -> Config {
         height: HEIGHT,
         band_height: 32,
         strip_margin: 64,
-        tap_slop: 10,
         limits: Limits {
             document_bytes: 512 << 10,
             subresource_bytes: 256 << 10,
@@ -111,6 +110,8 @@ fn config() -> Config {
             subresources: 32,
             dom_nodes: 5_000,
         },
+        // The rest (tap slop, on-screen keyboard) as on the host.
+        ..Config::default()
     }
 }
 
