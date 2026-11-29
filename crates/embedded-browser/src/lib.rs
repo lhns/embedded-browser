@@ -27,11 +27,14 @@
 
 mod blob;
 mod cache;
+mod cookies;
+mod encoding;
 mod engine;
 mod events;
 mod keyboard;
 mod net;
 mod strips;
+mod wire;
 #[cfg(feature = "alloc-tag")]
 pub use strips::STRIP_ALLOC;
 
@@ -41,6 +44,8 @@ mod cache_tests;
 mod input_tests;
 #[cfg(test)]
 mod keyboard_tests;
+#[cfg(test)]
+mod net_tests;
 #[cfg(test)]
 mod scroll_tests;
 #[cfg(test)]
@@ -144,6 +149,10 @@ pub struct Limits {
     /// when its cost (nodes, text, CSS rules) plus a reserve for stylesheets and images
     /// reaches it; later stylesheets and images over it are dropped. See docs/m1/truncate.md.
     pub page_heap: usize,
+    /// Cookies kept per domain; over it the oldest goes.
+    pub cookies_per_domain: usize,
+    /// Total size of the cookie jar (names, values, domains, paths); over it the oldest go.
+    pub cookie_bytes: usize,
 }
 
 impl Default for Limits {
@@ -158,6 +167,8 @@ impl Default for Limits {
             subresources: 128,
             dom_nodes: 20_000,
             page_heap: 17 << 19, // 8.5 MB
+            cookies_per_domain: 50,
+            cookie_bytes: 64 << 10,
         }
     }
 }
@@ -221,12 +232,30 @@ impl DamageRects {
     }
 }
 
-/// The `Net` the engine sees: the host's, behind the HTTP cache over the store.
+/// How the last document navigation went; see [`Browser::load_status`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LoadStatus {
+    /// Nothing was loaded yet.
+    Idle,
+    /// The document is being fetched; the old page, if any, is still shown.
+    Loading,
+    /// The document arrived (HTTP status below 400) and was parsed, cut short or not.
+    Loaded,
+    /// The document did not load: a network error, an HTTP error status, or a body over
+    /// [`Limits::document_bytes`]. The page shows a message (or the server's error page).
+    Failed(String),
+}
+
+/// The `Net` the engine sees: the host's, behind the core's cookies and content decoding
+/// (`wire.rs`), behind the HTTP cache over the store.
 macro_rules! net {
     ($self:ident) => {
         cache::CacheNet {
             cache: &mut $self.cache,
-            net: &mut $self.net,
+            net: &mut wire::WireNet {
+                wire: &mut $self.wire,
+                net: &mut $self.net,
+            },
             store: &mut $self.store,
         }
     };
@@ -240,6 +269,7 @@ pub struct Browser<N: Net, S: BlobStore = NoStore> {
     net: N,
     store: S,
     cache: cache::Cache,
+    wire: wire::Wire,
     sink: Option<Box<dyn EventSink>>,
     /// The screen's size. The engine's own height is the page's viewport, which is shorter
     /// while the keyboard shows.
@@ -260,7 +290,20 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
     /// A browser that caches HTTP(S) responses in `store`: fresh copies are served
     /// without the network, stale ones are revalidated, and [`back`](Self::back) reuses
     /// the stored page.
-    pub fn with_store(config: Config, net: N, store: S) -> Self {
+    ///
+    /// The store also keeps the cookie jar (persistent cookies only), loaded here and
+    /// written after the [`tick`](Self::tick) in which it changed. Without a store the jar
+    /// lives in RAM.
+    pub fn with_store(config: Config, net: N, mut store: S) -> Self {
+        let mut wire = wire::Wire::new(cookies::Jar::new(
+            config.limits.cookies_per_domain,
+            config.limits.cookie_bytes,
+        ));
+        if store.enabled()
+            && let Some(saved) = store.get(cookies::STORE_KEY)
+        {
+            wire.jar.load(&saved, (wire.now)());
+        }
         Self {
             screen: (config.width, config.height),
             keyboard_enabled: config.keyboard,
@@ -268,6 +311,7 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
             net,
             store,
             cache: cache::Cache::default(),
+            wire,
             sink: None,
             keyboard: None,
         }
@@ -291,8 +335,18 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
             self.run(action);
         }
         let draw = self.engine.tick(&mut net!(self));
+        if self.wire.jar.take_dirty() && self.store.enabled() {
+            self.store.put(cookies::STORE_KEY, &self.wire.jar.encode());
+        }
         self.sync_keyboard();
         draw || self.keyboard.as_ref().is_some_and(Keyboard::is_dirty)
+    }
+
+    /// The outcome of the last navigation ([`load`](Self::load), a link, a form submit,
+    /// [`back`](Self::back)): `Loading` until the document's response is in, then `Loaded`
+    /// or `Failed(reason)`. Subresources (images, stylesheets) do not count.
+    pub fn load_status(&self) -> &LoadStatus {
+        self.engine.load_status()
     }
 
     /// No requests in flight and nothing left to restyle or lay out.

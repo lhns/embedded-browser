@@ -19,10 +19,13 @@ pub struct Request {
     /// Absolute URL.
     pub url: String,
     pub method: Method,
+    /// Set by the core: `Accept-Encoding` and `Cookie` on `http(s)` requests. Send them as
+    /// given; do not decode the response yourself.
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
     /// The response body may not exceed this; the implementation should stop reading and
-    /// fail with [`NetError::TooLarge`] instead of buffering more.
+    /// fail with [`NetError::TooLarge`] instead of buffering more. It applies to the bytes
+    /// read; the core also applies it to the decoded body.
     pub max_bytes: usize,
     /// Serve a stored copy whatever its age if there is one. Set for back navigation; only
     /// a [`BlobStore`](crate::BlobStore) cache acts on it, a plain [`Net`] ignores it.
@@ -49,10 +52,13 @@ pub struct Response {
     pub url: String,
     pub status: u16,
     pub content_type: Option<String>,
-    /// Response headers (names in any case), optional. The HTTP cache reads `etag`,
-    /// `last-modified`, `cache-control` and `expires`; without them nothing is cached.
+    /// Response headers (names in any case), optional; a repeated header is repeated here.
+    /// The core reads `content-encoding` (it decodes `gzip` and `deflate`, so pass it on),
+    /// every `set-cookie` (the cookie jar), and for the HTTP cache `etag`, `last-modified`,
+    /// `cache-control`, `expires` and `vary`; without those nothing is cached.
     pub headers: Vec<(String, String)>,
-    /// Decoded body (after any content encoding).
+    /// The body as received, not decoded: the core undoes `Content-Encoding` and enforces
+    /// [`Request::max_bytes`] on the decoded size.
     pub body: Vec<u8>,
 }
 

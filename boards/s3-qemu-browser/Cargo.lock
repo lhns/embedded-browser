@@ -759,6 +759,7 @@ dependencies = [
  "image",
  "keyboard-types",
  "kurbo",
+ "miniz_oxide 0.9.1",
  "parley",
  "peniko",
  "taffy",

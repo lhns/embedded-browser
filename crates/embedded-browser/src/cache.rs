@@ -6,8 +6,9 @@
 //! stored body.
 //!
 //! What is cached: `GET` of `http(s)` URLs without an `Authorization` header, status 200,
-//! body within the request's `max_bytes`, no `Cache-Control: no-store`. `Vary` is ignored
-//! and there are no cookies yet, so a URL maps to one copy.
+//! body within the request's `max_bytes` (decoded: the cache sits above `wire.rs`, so
+//! it stores the decoded body), no `Cache-Control: no-store`, no `Vary: Cookie` or `Vary: *`.
+//! Other `Vary` headers are ignored, so a URL maps to one copy.
 //!
 //! Freshness: `max-age` from `Cache-Control`, else `Expires`; `no-cache` or neither means
 //! stale at once (revalidated when the response had an `ETag` or `Last-Modified`, else
@@ -202,6 +203,11 @@ fn no_store(r: &Response) -> bool {
         .unwrap_or("")
         .split(',')
         .any(|d| d.trim().eq_ignore_ascii_case("no-store"))
+        // The page depends on the cookies, and a URL has one copy here.
+        || r.header("vary").unwrap_or("").split(',').any(|v| {
+            let v = v.trim();
+            v == "*" || v.eq_ignore_ascii_case("cookie")
+        })
 }
 
 /// Parse an IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`) to unix seconds.

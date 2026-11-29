@@ -16,7 +16,8 @@ window = ["dep:embedded-graphics-simulator", "dep:embedded-graphics"]
 embedded-browser = { path = "../embedded-browser" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 url = "2"
-# rustls with ring (ureq's default), no aws-lc/cmake.
-ureq = "3"
+# rustls with ring (ureq's default), no aws-lc/cmake. No gzip feature: the core decodes
+# Content-Encoding (ureq would otherwise decode and the core's decoder is never reached).
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 embedded-graphics = { version = "0.8", optional = true }
 embedded-graphics-simulator = { version = "0.8", optional = true }

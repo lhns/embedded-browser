@@ -47,7 +47,7 @@ use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, Sourc
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
 use crate::net::{Method, Net, NetError, ReqId, Request, Response};
 use crate::strips::Strips;
-use crate::{Config, DamageRects, Rect};
+use crate::{Config, DamageRects, LoadStatus, Rect};
 
 type Queue = Arc<Mutex<Vec<(BlitzRequest, Box<dyn NetHandler>)>>>;
 
@@ -198,6 +198,7 @@ pub(crate) struct Engine {
     touched: Vec<NodeId>,
     queue: Queue,
     pending: HashMap<ReqId, Pending>,
+    load_status: LoadStatus,
     /// Subresource requests issued for the current document.
     subresources: usize,
     /// Estimated heap of the current page (docs/m1/truncate.md): the parse's cost, plus
@@ -244,6 +245,7 @@ impl Engine {
             touched: Vec::new(),
             queue: Arc::default(),
             pending: HashMap::new(),
+            load_status: LoadStatus::Idle,
             subresources: 0,
             ledger: 0,
             css_reserve: 0,
@@ -285,6 +287,10 @@ impl Engine {
         self.start_document(net, request, None);
     }
 
+    pub fn load_status(&self) -> &LoadStatus {
+        &self.load_status
+    }
+
     pub fn can_go_back(&self) -> bool {
         !self.history.is_empty()
     }
@@ -311,10 +317,18 @@ impl Engine {
         lock(&self.queue).clear();
         let url = request.url.clone();
         self.url = Some(url.clone());
+        self.load_status = LoadStatus::Loading;
         if url.starts_with("data:") {
             match decode_data_url(&url) {
-                Some(body) => self.open_document(&url, &body),
-                None => self.open_placeholder(&url, "This data: URL could not be decoded."),
+                Some(body) => {
+                    self.load_status = self.document_status(body.len());
+                    self.open_document(&url, &body);
+                }
+                None => {
+                    let msg = "This data: URL could not be decoded.";
+                    self.load_status = LoadStatus::Failed(msg.into());
+                    self.open_placeholder(&url, msg);
+                }
             }
             self.commit_history(push_from);
         } else {
@@ -467,16 +481,36 @@ impl Engine {
         match result {
             Ok(r) => {
                 self.url = Some(r.url.clone());
+                self.load_status = if r.status >= 400 {
+                    LoadStatus::Failed(format!("HTTP {}", r.status))
+                } else {
+                    self.document_status(r.body.len())
+                };
                 self.open_document(&r.url, &r.body);
             }
-            Err(NetError::TooLarge) => self.open_placeholder(
-                &url,
-                &format!(
-                    "The page is larger than the {} KB limit.",
-                    self.config.limits.document_bytes >> 10
-                ),
-            ),
-            Err(e) => self.open_placeholder(&url, &format!("The page could not be loaded ({e}).")),
+            Err(NetError::TooLarge) => {
+                self.load_status = LoadStatus::Failed(NetError::TooLarge.to_string());
+                self.open_placeholder(
+                    &url,
+                    &format!(
+                        "The page is larger than the {} KB limit.",
+                        self.config.limits.document_bytes >> 10
+                    ),
+                );
+            }
+            Err(e) => {
+                self.load_status = LoadStatus::Failed(e.to_string());
+                self.open_placeholder(&url, &format!("The page could not be loaded ({e})."));
+            }
+        }
+    }
+
+    /// The status of a document of `len` bytes that arrived without an error.
+    fn document_status(&self, len: usize) -> LoadStatus {
+        if len > self.config.limits.document_bytes {
+            LoadStatus::Failed(NetError::TooLarge.to_string())
+        } else {
+            LoadStatus::Loaded
         }
     }
 
