@@ -157,7 +157,7 @@ pub struct Limits {
 }
 
 impl Default for Limits {
-    /// Sized for the P4 tier (≤12 MB peak heap). Wikipedia articles are cut at about 280 KB
+    /// Sized for the P4 tier (≤12 MB peak heap). Wikipedia articles are cut at 140-330 KB
     /// of HTML, at 8-10 MB (docs/m1/truncate.md).
     fn default() -> Self {
         Self {

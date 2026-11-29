@@ -380,7 +380,8 @@ fn long_pre_page() -> PathBuf {
 /// twice what the fit without such pages charged (docs/m1/truncate.md, "Refit").
 fn prose_page() -> PathBuf {
     let path = PathBuf::from("target/heap-cap-prose.html");
-    let line = "The quick brown fox jumps over the lazy dog while the farmer waves from the field. ";
+    let line =
+        "The quick brown fox jumps over the lazy dog while the farmer waves from the field. ";
     let para: String = line.chars().cycle().take(4096).collect();
     let mut html = String::from("<!doctype html><title>prose</title><body>");
     for _ in 0..400 {
