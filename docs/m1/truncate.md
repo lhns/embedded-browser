@@ -1,4 +1,4 @@
-﻿# M1: cut a too-large page short instead of rejecting it
+# M1: cut a too-large page short instead of rejecting it
 
 Date: 2026-11-29. Design and prototype; implemented on main as described in "Owner decisions" below. This design fixes roadmap `eng-defect-nodes-over-heap-abort`: pages between about 8 k text-heavy nodes and the 20 k limit run out of heap and abort.
 
