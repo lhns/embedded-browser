@@ -132,6 +132,7 @@ def rows(paths):
     return out
 
 
+RULE = 790  # B per CSS rule, src/cost.rs RULE_COST
 LAYOUT = ["fixed", "hidden", "inline", "box", "pseudo", "ws text node", "text", "long text", "rule"]
 STYLE = ["fixed", "node", "text", "rule"]
 
@@ -143,15 +144,27 @@ def fit(paths):
     data = rows(paths)
     fitted = [r for r in data if not r["page"].startswith("held-")]
 
-    def solve(a, y):
-        # Every page at or under the bound; over-prediction is minimised on pages of 5-13 MB
-        # (where pages are cut), the rest weigh 1 %.
-        bounds = [(FIXED, FIXED)] + [(0, None)] * (a.shape[1] - 1)
-        wt = np.where((y > 5 * MB) & (y < 13 * MB), 1.0, 0.01)
-        return linprog((a * wt[:, None]).sum(0), A_ub=-a, b_ub=-y, bounds=bounds,
-                       method="highs").x
+    def solver(key):
+        # Every page at or under the bound.
+        bounds = [(FIXED, FIXED)] + [(0, None)] * (len(LAYOUT if key == "layout" else STYLE) - 1)
+        if key == "style":
+            # The rule weight is the layout bound's (src/cost.rs charges one RULE_COST); few
+            # pages vary in rules, and left free it took 4.3 KB per rule.
+            bounds[-1] = (RULE, RULE)
+
+        def solve(a, y):
+            # Layout: over-prediction is minimised on pages of 5-13 MB, where pages are cut, the
+            # rest weigh 1 %. Style: on every page alike; weighted like the layout bound it put
+            # 78 B on each text byte, and text pages were cut by the parse at half their room.
+            wt = np.ones(len(y))
+            if key == "layout":
+                wt = np.where((y > 5 * MB) & (y < 13 * MB), 1.0, 0.01)
+            return linprog((a * wt[:, None]).sum(0), A_ub=-a, b_ub=-y, bounds=bounds,
+                           method="highs").x
+        return solve
 
     for key, names in (("layout", LAYOUT), ("style", STYLE)):
+        solve = solver(key)
         a = np.array([r[key][0] for r in fitted])
         y = np.array([r[key][1] for r in fitted])
         w = solve(a, y)

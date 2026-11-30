@@ -341,6 +341,12 @@ fn content_shown_after_the_cut_is_charged() {
     let mut b = open(&url, Config::default());
     assert_eq!(shown_rows(&mut b), 200);
     assert!(!text(&mut b).contains("Page cut short"));
+    // Painted and scrolled first, so the cut drops nodes the strips and bounds have seen.
+    let mut fb = vec![0u16; W * H];
+    b.render_raw(&mut fb, W);
+    b.scroll_by(2000);
+    b.tick();
+    b.render_raw(&mut fb, W);
     // A style change shows the hidden rows: the next resolve cuts the page again.
     let doc = b.engine.doc_mut();
     let hidden: Vec<_> = doc
@@ -366,6 +372,15 @@ fn content_shown_after_the_cut_is_charged() {
         "{} over {budget}",
         b.engine.ledger()
     );
+    // The cut page still paints and scrolls.
+    assert!(!b.render_raw(&mut fb, W).is_empty());
+    while b.scroll_by(5000) {
+        b.tick();
+        b.render_raw(&mut fb, W);
+    }
+    b.scroll_by(-100_000);
+    b.tick();
+    assert!(!b.render_raw(&mut fb, W).is_empty());
 }
 
 #[test]

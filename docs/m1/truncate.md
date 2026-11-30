@@ -396,6 +396,7 @@ The cut moves from the parse to the styled tree. Both steps count things, never 
   - Every page is at or under the bound.
   - Over-prediction is minimised on pages of 5-13 MB, where pages are cut.
   - The fixed part is held at 2.0 MB. Left free, it came out at 1.9-2.0 MB.
+  - The style-phase bound is fitted with every page weighted alike and the rule weight held at the layout bound's 790 B. Weighted like the layout bound, it put 78 B on each text byte, and text pages were cut by the parse at half their room (`stress-p-4k` 92 KB instead of 220). Left free, the rule weight took 4.3 KB.
 - **Over-prediction of real pages,** measured whole with images off. The last column is a bound refit on the same pages from parser counts alone, the form of the previous ledger.
 
 | page | measured MB | styled bound | parser-count bound |
@@ -408,6 +409,7 @@ The cut moves from the parse to the styled tree. Both steps count things, never 
 | MDN Array | 6.92 | +1.69 | +6.62 |
 | textpage | 9.27 | +2.97 | +7.59 |
 
+- **Main's committed weights** over-predict Wikipedia by 2.5-4 MB (see [Refit](#refit-of-the-ledger)), but they were fitted without the new shapes and are under some of them (below).
 - **Held out:** the seven `held-` pages were fetched after the fit. All are under the bound, by 1.3-1.9 MB.
 - **Leave-one-out:** the largest misses are for shapes no other page in the fit resembles:
   - `::before`/`::after` rows: 1.52 MB;
@@ -429,7 +431,7 @@ The cut moves from the parse to the styled tree. Both steps count things, never 
   - The leave-one-out misses above are for shapes in the fit set, so they are covered. A new shape like them could still come 1-1.5 MB over.
   - Raising `page_heap` would spend that margin.
 - **Gate:** `heap-cap` under the 12 and 18 MB caps; results in docs/m1/heap.md.
-  - Real pages peak at 5.2-10.7 MB, generated ones at 8.3-10.6 MB.
+  - Real pages that are cut peak at 6.5-10.7 MB, generated ones at 8.3-10.6 MB.
   - Device totals are at most 14.28 MB.
 
 ### Shown, before and after
@@ -437,6 +439,7 @@ The cut moves from the parse to the styled tree. Both steps count things, never 
 - **Before:** main at `67049bf`, from the 2026-11-29 gate in docs/m1/heap.md.
 - **After:** this change.
 - **Engine heap:** the gate's number. The margin to 12 MB is in brackets.
+- **Scale:** ESP32 and Einstein are still below what PR #24's first ledger showed (261 and 373 KB). That ledger was under 36 of the 130 fit pages.
 
 | page | before: shown KB, engine MB | after: shown KB, engine MB (margin) |
 |---|---|---|
@@ -494,7 +497,7 @@ The cut moves from the parse to the styled tree. Both steps count things, never 
 - **The idea:** the board's allocator wrapper keeps a 1 MB block. On a failed allocation it frees the block, retries and raises a flag, and the engine stops and drops caches when it sees the flag. This turns an out-of-memory abort into a soft stop.
 - **Measured** as `page_heap` 10 MB under a 13 MB cap, that is 12 MB plus the ballast:
   - every page of the gate and the stress set passes;
-  - the highest peak is 11.94 MB (held: Tokyo), so even 12 MB was not passed;
+  - the highest peak is 11.94 MB (held: Tokyo): even the 12 MB cap was not passed, but only by 0.06 MB;
   - ESP32 shows 275 KB instead of 185, Einstein 343 instead of 291, World War I 351 instead of 299, textpage 97 instead of 87 (`b10` run).
 - **Why not built:**
   - It is the same as raising `page_heap` by 1 MB and keeping 1 MB of the device's heap aside.
