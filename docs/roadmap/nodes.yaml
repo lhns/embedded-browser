@@ -244,6 +244,7 @@
   kind: feature
   state: abandoned
   outcome: superseded
+  confirmed: 2026-11-30
   evidence: []
   verdict_quote: "Split eng-m1-host-mvp if the slicing makes that cleaner, following the tech-tree granularity rules: one verdict per node."
   headline: "Split into slices with one verdict each"
@@ -331,7 +332,7 @@
   folded: []
   overview: false
   plain: "A small keyboard drawn on the screen lets you type into text fields."
-  notes: "Done when: focusing a text input shows a Rust-drawn keyboard overlay, typing edits the field, and the edit re-rasters only the damaged area. Done 2026-11-29: keyboard.rs in the core crate (Config::keyboard, on by default), letters with shift and caps lock, numbers and symbols (number and tel fields open there), space, enter, backspace with repeat, hide. 40 % of the screen, the page's viewport shrinks and the field scrolls above it. Touches that start on the keyboard never reach the page. Tests: show and hide, taps to text, shift, layers, repeat, enter, damage limited to the field and the key (and equal to a full render), and a golden. Memory 737 280 B at 1024x600 while shown, not in the heap-cap gate (ci-keyboard-heap-gate)."
+  notes: "Done when: focusing a text input shows a Rust-drawn keyboard overlay, typing edits the field, and the edit re-rasters only the damaged area. Done 2026-11-29: keyboard.rs in the core crate (Config::keyboard, on by default), letters with shift and caps lock, numbers and symbols (number and tel fields open there), space, enter, backspace with repeat, hide. 40 % of the screen, the page's viewport shrinks and the field scrolls above it. Touches that start on the keyboard never reach the page. Tests: show and hide, taps to text, shift, layers, repeat, enter, damage limited to the field and the key (and equal to a full render), and a golden. Memory 737 280 B at 1024x600 while shown, in the heap-cap gate (ci-keyboard-heap-gate)."
 
 - id: eng-m1-blobstore-http-cache
   title: "BlobStore and HTTP cache"
@@ -472,6 +473,7 @@
   kind: experiment
   state: abandoned
   outcome: dead-end
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "Boa has no heap limit or interrupt hook, so unbounded allocation aborts the process."
   headline: "Allocation and deep recursion abort; regex backtracking hangs"
@@ -491,6 +493,7 @@
   kind: experiment
   state: abandoned
   outcome: dead-end
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "Nova has no interrupt hook and no heap limit, and deep recursion overflows the native stack."
   headline: "Endless loops cannot be stopped; recursion overflows the stack"
@@ -510,6 +513,7 @@
   kind: experiment
   state: abandoned
   outcome: dead-end
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "Brimstone does not compile for 32-bit targets: its heap is aligned to a 4 GiB maximum size."
   headline: "64-bit only; jemalloc and a git indexmap fork are hard dependencies"
@@ -529,6 +533,7 @@
   kind: experiment
   state: abandoned
   outcome: dead-end
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "ViperJS aborts on one allocation shape at a device-like margin, compiles 3.4–5.5x slower than QuickJS-ng, has no bytecode cache and adds about 1.5 MB of code."
   headline: "Closest Rust engine; misses runaway, cached-load and flash targets"
@@ -548,6 +553,7 @@
   kind: experiment
   state: done
   outcome: mixed
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "No pure-Rust engine meets J1 today. QuickJS-ng stays the engine for J1."
   headline: "QuickJS-ng stays; no Rust engine survives the runaway filter"
@@ -603,6 +609,7 @@
   kind: experiment
   state: done
   outcome: successful
+  confirmed: 2026-11-30
   evidence: ["docs/js/quickjs-emulated.md", "crates/embedded-browser-js", "scripts/esp-cc-env.sh"]
   verdict_quote: "In the emulators QuickJS-ng builds for both chips, fits their flash, stays far under J1's idle RAM limit and ends every runaway script as a JS error."
   headline: "QuickJS-ng adds 0.51 MiB on the P4 and 0.45 MiB on the S3 (7.65 of 8 MiB), idles at 152 KB and ends runaway scripts as JS errors; load times only estimated"
@@ -981,39 +988,39 @@
   title: "Keyboard in the heap gate"
   track: ci
   kind: tooling
-  state: next
+  state: done
   outcome: unrated
   evidence: ["docs/m1/heap.md", "tools/measure/src/heap_cap.rs"]
   verdict_quote: ""
-  headline: ""
+  headline: "heap-cap taps a field on the heaviest page: engine 11.51 MB, total 15.14 MB with the keyboard shown"
   depends_on: [eng-m1-onscreen-keyboard]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-11-30
+  end: 2026-11-30
   folded: []
   overview: false
-  plain: "The memory the on-screen keyboard needs is worked out by hand and not yet checked by the memory test."
-  notes: "The keyboard allocates 737 280 B at 1024x600 while shown (Browser::keyboard_bytes), plus vello_cpu's canvas for one row and Parley's contexts, which are not counted. heap-cap never focuses a field, so none of it is measured or gated. Done when heap-cap taps a field on the form page at the worst-case step and reports the engine and total peaks with the keyboard shown, tagged like the strip cache if it is to be gated."
+  plain: "The memory test now shows the on-screen keyboard and checks that the device still fits."
+  notes: "The keyboard allocates 737 280 B at 1024x600 while shown (Browser::keyboard_bytes), plus vello_cpu's canvas for one row and Parley's contexts, which are not counted. heap-cap never focuses a field, so none of it is measured or gated. Done when heap-cap taps a field on the form page at the worst-case step and reports the engine and total peaks with the keyboard shown, tagged like the strip cache if it is to be gated. Done 2026-11-30: every generated heap-cap page starts with a text field and three closing rows tap it after the worst-case run (tools/measure/src/heap_cap.rs). The keyboard is untagged, so it counts inside the engine heap. Heaviest page (heap-cap-pseudo) twice with the keyboard shown: engine 11.51 MB (10.66 before the tap, cap 12), device total 15.14 MB (cap 18). Cut page twice: 9.31 and 12.94 MB. Browser::keyboard_bytes is 737 280 B (720 KB); the keyboard adds about 0.85 MB to the engine peak, leaving 0.49 MB of the engine cap on the heaviest page. page_heap stays at 9 MB."
 
 - id: eng-defect-implicit-submit-multifield
   title: "Enter skips multi-field forms"
   track: eng
   kind: defect
-  state: next
+  state: done
   outcome: unrated
   evidence: ["crates/embedded-browser/src/keyboard_tests.rs", "testpages/form.html"]
   verdict_quote: ""
-  headline: ""
+  headline: "Enter in a field submits through the first submit button, or when the form has one text field"
   depends_on: [eng-m1-onscreen-keyboard]
   replaced_by: []
   lane: host
   start: 2026-11-29
-  end: ""
+  end: 2026-11-30
   folded: []
   overview: false
-  plain: "Pressing Enter in a field of a form that has several text fields and a Send button does nothing, as in the engine's text input, so the keyboard's Enter key cannot send such a form."
-  notes: "Found 2026-11-29 with the on-screen keyboard: Blitz's implicit_form_submission (events/keyboard.rs) returns early when the form has more than one text-like field, without the HTML exception for a form with a submit button. Tapping the button works. Applies to a physical keyboard too. Fix is in the lhns/blitz fork. Done when Enter in testpages/form.html's name field requests /search with its fields."
+  plain: "Pressing Enter in a field of a form with several fields now presses its Send button, as browsers do."
+  notes: "Found 2026-11-29 with the on-screen keyboard: Blitz's implicit_form_submission (events/keyboard.rs) returns early when the form has more than one text-like field, without the HTML exception for a form with a submit button. Tapping the button works. Applies to a physical keyboard too. Fix is in the lhns/blitz fork. Done when Enter in testpages/form.html's name field requests /search with its fields. Done 2026-11-30 in the engine, not the Blitz fork (Engine::key, engine.rs): on Enter in a single-line field of a form the engine drops what Blitz queued and applies the HTML rule itself: activate the first submit button (its name and value go in the request), else submit only if the form has at most one field that blocks implicit submission. Enter in testpages/form.html name field requests /search?name=..&age=&note=&city=. Tests in keyboard_tests.rs: default button with name/value among several buttons, no button and two fields does nothing (Blitz submitted two untyped fields), the sign-up form. Not covered: controls attached with the form attribute from outside the form element."
 
 - id: plat-esp-adapters-s3-qemu
   title: "Engine on the S3 in QEMU"
@@ -1108,7 +1115,7 @@
   folded: []
   overview: false
   plain: "Sites that remember a login or a setting through cookies now work, and the cookies that should last are kept across restarts."
-  notes: "Done 2026-11-29: tests for set, sent, scoped by path, host, Domain and Secure, expired, limits, persisted once per tick, session cookies not persisted. No public suffix list (bare TLDs and 16 two-label suffixes refused). SameSite is parsed, not enforced. Open: cookies set on a redirect hop are lost when the adapter follows redirects itself; EspNet sees one Set-Cookie per response (esp-idf-svc returns the first header of a name); unverified on the device."
+  notes: "Done 2026-11-29: tests for set, sent, scoped by path, host, Domain and Secure, expired, limits, persisted once per tick, session cookies not persisted. No public suffix list (bare TLDs and 16 two-label suffixes refused). SameSite is parsed, not enforced. Follow-ups: cookies on redirect hops (eng-redirects-in-core), every Set-Cookie from EspNet (plat-espnet-all-headers), the suffix list (eng-cookie-public-suffix-list). Unverified on the device."
 
 - id: eng-content-encoding
   title: "gzip and deflate in the core"
@@ -1205,6 +1212,119 @@
   plain: "Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole."
   notes: "Estimated 2026-11-30, not built: Parley is 22 % of ESP32's retained heap and 48 % of textpage's (docs/m1/heap.md), about 1.6 MB at ESP32's cut, worth 80-140 KB more shown (about the whole ESP32 article, Einstein to about 370 KB). A Blitz-fork patch of about 600-1200 lines: inline layout keeps each block's measured size and drops the layout off screen; paint, hit testing, selection and text input rebuild it on demand; Taffy's measure cache must accept it. High risk (heap.md lever 7). The styled bound's text and box weights need a refit after it."
 
+- id: ci-house-pins-and-cache
+  title: "CI pin checks and pinned actions"
+  track: ci
+  kind: tooling
+  state: done
+  outcome: unrated
+  evidence: ["scripts/check-pins.py", ".github/workflows/ci.yml", "docs/adr/0009-blitz-fork.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [ci-licence-check]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "CI fails when the Blitz, Parley and fearless_simd fork pins differ between the root and board manifests or when two stylo versions are built; third-party actions are pinned by commit; the over-limit GitHub cache was pruned to the newest entries."
+
+- id: eng-redirects-in-core
+  title: "The core follows redirects"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/wire.rs", "crates/embedded-browser/src/net_tests.rs", "crates/embedded-browser/src/net.rs"]
+  verdict_quote: ""
+  headline: "WireNet follows 301, 302, 303, 307 and 308: each hop's Set-Cookie goes to the jar under the hop's URL, the next hop carries the jar's Cookie header, and the request keeps its id"
+  depends_on: [eng-cookie-jar]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "Logging in through a redirect now works: the cookie the site sets on the way is kept and sent on to the page it redirects to."
+  notes: "Done 2026-11-30: adapters no longer follow redirects (SimNet sets max_redirects(0), EspNet returns the 3xx), so the Net contract changed. Method rule as browsers: 303 and POST after 301/302 become GET without body; Authorization is dropped across origins; at most 10 hops, then the load fails. Tests: hop cookie origin, cookie on the next hop, not sent to another host, 303 after POST, a loop. An adapter that still follows redirects itself works but hides its hops' cookies."
+
+- id: plat-espnet-all-headers
+  title: "EspNet keeps every Set-Cookie"
+  track: plat
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser-esp/src/net.rs", "crates/embedded-browser-esp/src/headers.rs"]
+  verdict_quote: ""
+  headline: "EspNet drives esp_http_client directly with an event handler, so every Set-Cookie of a response reaches the core, not the last or first"
+  depends_on: [eng-cookie-jar]
+  replaced_by: []
+  lane: docker
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "A site that sets several cookies in one response now sets all of them on the device, not just one."
+  notes: "Done 2026-11-30: esp-idf-svc 0.54 keeps one value per header name and has no event hook, so EspNet uses sys::esp_http_client_* with its own ON_HEADER handler. The header filter (headers.rs, no ESP types) is tested on the host with rustc --test (CI does not run it). Compiles for the S3 (built in the qemu-s3 job); HTTP GET checked in QEMU, not on hardware. EspNetConfig::max_redirects is gone."
+
+- id: eng-cache-stale-on-error
+  title: "Stale copy on network error"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/cache.rs", "crates/embedded-browser/src/cache_tests.rs", "crates/embedded-browser/src/lib.rs"]
+  verdict_quote: ""
+  headline: "A fetch that fails with NetError::Failed is answered with the stored copy if the cache has one: LoadStatus is Loaded and Browser::is_stale() is true"
+  depends_on: [eng-m1-blobstore-http-cache]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "With the network down, a page you visited before still opens instead of an error."
+  notes: "Done 2026-11-30: CacheNet::poll falls back to the stored entry (any age) on NetError::Failed, within max_bytes; TooLarge and Unsupported still fail; a no-store response removed its entry, so such pages are never served this way. Response gained stale: bool. Also fires for the core's own redirect errors (a loop). No visible marker on the page."
+
+- id: plat-s3-load-status
+  title: "S3 firmware uses load status"
+  track: plat
+  kind: tooling
+  state: done
+  outcome: unrated
+  evidence: ["boards/s3-qemu-browser/src/main.rs", "scripts/qemu-s3-browser.sh"]
+  verdict_quote: ""
+  headline: "boards/s3-qemu-browser loads the HTTP page and falls back to the flash copy when Browser::load_status() is not Loaded, instead of fetching it once to probe"
+  depends_on: [eng-cache-stale-on-error]
+  replaced_by: []
+  lane: docker
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "The test firmware no longer downloads the page twice to find out whether it loaded."
+  notes: "Done 2026-11-30: the QEMU http run now exercises the whole path (EspNet, core, parse) once; the golden is unchanged. The script's check line eb: loading names the page that ends up shown; the attempt is logged as eb: try."
+
+- id: eng-cookie-public-suffix-list
+  title: "Public suffix list for cookies"
+  track: eng
+  kind: owner-decision
+  state: blocked
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/cookies.rs"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-cookie-jar]
+  replaced_by: []
+  lane: owner
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left."
+  notes: "Tried 2026-11-30, not shipped: the psl crate (list compiled into code, ICANN and private) adds about 718 KB to a host release binary at opt-level s (831,488 against 113,664 bytes for a trivial binary). Headroom to the 8 MiB budget on main: S3 JS image 122 KB (8,266,480), S3 7.21 MiB (825 KB), P4 1.7 MB, P4 JS 1.0 MB. So it fits every image but the S3 with JS. Options for the owner: raise the S3 JS budget; a compact generated table (a sorted, reversed-label blob of roughly 50-70 KB, with a build step); psl only where there is room (feature flag per board); or keep the 16 two-label suffixes. The cookie jar keeps the 16."
+
 - id: plat-p4-speed-emulated
   title: "P4 speed estimated in QEMU"
   track: plat
@@ -1242,3 +1362,22 @@
   overview: false
   plain: "On a page that was cut short, touching it makes the engine cut it again and redraw the whole screen, so a tap highlight costs as much as a full frame."
   notes: "Found 2026-11-30 by the speed suite: on textpage (cut at 89 of 103 KB) every restyle runs fit_page, finds the styled page over its budget again, trims it and sets a full redraw. A press damages all 614 400 pixels: 355 M instructions on the P4 estimate (0.89-1.77 s) where a heading elsewhere costs 12 M. Done when: a restyle of an already cut page that shows nothing new neither trims nor redraws in full, and the speed baseline's textpage tap_raster drops accordingly."
+
+- id: plat-p4-malloc-threshold
+  title: "P4 malloc threshold on hardware"
+  track: plat
+  kind: experiment
+  state: blocked
+  outcome: unrated
+  evidence: ["docs/m1/p4-speed-estimate.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [plat-p4-speed-emulated, plat-h1-p4-gate]
+  replaced_by: []
+  lane: hardware
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does."
+  notes: "Found 2026-11-30 in QEMU: with SPIRAM_MALLOC_ALWAYSINTERNAL=256 (the hardware sdkconfig) bigpage filled the 596 KB of internal RAM with small blocks and a pthread_mutex allocation panicked. The emulator's PSRAM shim does not set up the 96 KB internal reserve (SPIRAM_MALLOC_RESERVE_INTERNAL) that real PSRAM init does, so hardware may survive; CI now runs the emulator with threshold 0 and no longer exercises 256. Done when: on a P4, the corpus (bigpage included) loads with the hardware sdkconfig, or the board moves to threshold 0 as boards/s3-qemu-browser did."

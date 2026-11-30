@@ -361,6 +361,13 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
         self.engine.load_status()
     }
 
+    /// Whether the document is a stored copy shown because the network failed (its status is
+    /// then [`LoadStatus::Loaded`]). Back navigation to a stored copy is not stale in this
+    /// sense: that is what it asks for.
+    pub fn is_stale(&self) -> bool {
+        self.engine.is_stale()
+    }
+
     /// No requests in flight and nothing left to restyle or lay out.
     pub fn is_idle(&self) -> bool {
         self.engine.is_idle()

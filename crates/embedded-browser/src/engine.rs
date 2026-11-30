@@ -215,6 +215,8 @@ pub(crate) struct Engine {
     queue: Queue,
     pending: HashMap<ReqId, Pending>,
     load_status: LoadStatus,
+    /// The document is a stored copy served after a network error.
+    stale: bool,
     /// Subresource requests issued for the current document.
     subresources: usize,
     /// Estimated heap of the current page (docs/m1/truncate.md): until the page is styled, the
@@ -271,6 +273,7 @@ impl Engine {
             queue: Arc::default(),
             pending: HashMap::new(),
             load_status: LoadStatus::Idle,
+            stale: false,
             subresources: 0,
             ledger: 0,
             css_reserve: 0,
@@ -320,6 +323,10 @@ impl Engine {
         &self.load_status
     }
 
+    pub fn is_stale(&self) -> bool {
+        self.stale
+    }
+
     pub fn can_go_back(&self) -> bool {
         !self.history.is_empty()
     }
@@ -355,6 +362,7 @@ impl Engine {
         let url = request.url.clone();
         self.url = Some(url.clone());
         self.load_status = LoadStatus::Loading;
+        self.stale = false;
         if url.starts_with("data:") {
             match decode_data_url(&url) {
                 Some(body) => {
@@ -533,6 +541,7 @@ impl Engine {
         match result {
             Ok(r) => {
                 self.url = Some(r.url.clone());
+                self.stale = r.stale;
                 self.load_status = if r.status >= 400 {
                     LoadStatus::Failed(format!("HTTP {}", r.status))
                 } else {
@@ -856,7 +865,7 @@ impl Engine {
                 });
                 if !swallowed {
                     let ev = UiEvent::PointerDown(pointer(p, scroll, true));
-                    self.send(net, sink, ev);
+                    self.send(net, sink, ev, None);
                 }
             }
             TouchEvent::Move(p) => {
@@ -879,7 +888,7 @@ impl Engine {
                 }
                 if cancel {
                     let ev = UiEvent::PointerCancel(pointer(p, scroll, false));
-                    self.send(net, sink, ev);
+                    self.send(net, sink, ev, None);
                 }
                 self.scroll_by(f64::from(dy));
             }
@@ -889,7 +898,7 @@ impl Engine {
                     self.start_fling(&t.samples, now);
                 } else if !t.swallowed {
                     let ev = UiEvent::PointerUp(pointer(p, scroll, false));
-                    self.send(net, sink, ev);
+                    self.send(net, sink, ev, None);
                 }
             }
         }
@@ -1062,6 +1071,7 @@ impl Engine {
             net,
             sink,
             UiEvent::Ime(BlitzImeEvent::Commit(text.to_owned())),
+            None,
         );
     }
 
@@ -1088,12 +1098,24 @@ impl Engine {
             state: KeyState::Pressed,
             text: None,
         };
-        self.send(net, sink, UiEvent::KeyDown(event));
+        let implicit = (key == Key::Enter)
+            .then(|| self.doc.as_ref().and_then(implicit_submission))
+            .flatten();
+        self.send(net, sink, UiEvent::KeyDown(event), implicit);
     }
 
     /// Dispatch a UI event through the sink, then Blitz's default actions, then perform
     /// the navigation they asked for.
-    fn send(&mut self, net: &mut dyn Net, sink: Option<&mut dyn EventSink>, event: UiEvent) {
+    ///
+    /// `implicit` is the form and button an Enter press submits through, see
+    /// [`implicit_submission`].
+    fn send(
+        &mut self,
+        net: &mut dyn Net,
+        sink: Option<&mut dyn EventSink>,
+        event: UiEvent,
+        implicit: Option<(NodeId, Option<NodeId>)>,
+    ) {
         let Some(doc) = self.doc.as_mut() else { return };
         let handler = Adapter {
             sink,
@@ -1109,6 +1131,16 @@ impl Engine {
             .flat_map(|&id| radio_peers(doc, id))
             .collect();
         self.touched.extend(peers);
+        if let Some((form, submitter)) = implicit {
+            // Blitz's own implicit submission skips forms with several text fields and never
+            // names the button, so replace what it queued with the HTML rule.
+            lock(&self.nav).clear();
+            if let Some(submitter) = submitter {
+                doc.submit_form(form, submitter);
+            } else if blockers(doc, form) <= 1 {
+                doc.submit_form(form, form);
+            }
+        }
         let navigation = std::mem::take(&mut *lock(&self.nav)).into_iter().next();
         if let Some(options) = navigation {
             self.navigate(net, options);
@@ -2072,4 +2104,93 @@ fn radio_peers(doc: &BaseDocument, id: NodeId) -> Vec<NodeId> {
         .filter(|(_, n)| radio(n).is_some_and(|g| g == group))
         .map(|(i, _)| i)
         .collect()
+}
+
+/// The form and the button Enter in the focused text field submits through (the form's
+/// first submit button), if the focus is a single-line field of a form. The rule is
+/// <https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission>.
+fn implicit_submission(doc: &BaseDocument) -> Option<(NodeId, Option<NodeId>)> {
+    let focus = doc.get_focussed_node_id()?;
+    let field = doc.get_node(focus)?;
+    if !field.element_data().is_some_and(blocks_implicit_submission) {
+        return None;
+    }
+    let mut at = field.parent;
+    let form = loop {
+        let node = doc.get_node(at?)?;
+        if node
+            .element_data()
+            .is_some_and(|el| el.name.local == blitz_dom::local_name!("form"))
+        {
+            break node.id;
+        }
+        at = node.parent;
+    };
+    let button = form_controls(doc, form).into_iter().find(|&id| {
+        doc.get_node(id)
+            .and_then(Node::element_data)
+            .is_some_and(is_submit_button)
+    });
+    Some((form, button))
+}
+
+/// The form's controls in tree order.
+fn form_controls(doc: &BaseDocument, form: NodeId) -> Vec<NodeId> {
+    let mut out = Vec::new();
+    let mut stack = vec![form];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else {
+            continue;
+        };
+        if is_control(doc, id) {
+            out.push(id);
+        }
+        stack.extend(node.children.iter().rev());
+    }
+    out
+}
+
+/// Fields of the form that stop Enter from submitting it when there are several.
+fn blockers(doc: &BaseDocument, form: NodeId) -> usize {
+    form_controls(doc, form)
+        .into_iter()
+        .filter(|&id| {
+            doc.get_node(id)
+                .and_then(Node::element_data)
+                .is_some_and(blocks_implicit_submission)
+        })
+        .count()
+}
+
+fn blocks_implicit_submission(el: &blitz_dom::node::ElementData) -> bool {
+    use blitz_dom::local_name;
+    el.name.local == local_name!("input")
+        && matches!(
+            el.attr(local_name!("type")).unwrap_or("text"),
+            "text"
+                | "search"
+                | "email"
+                | "url"
+                | "tel"
+                | "password"
+                | "date"
+                | "month"
+                | "week"
+                | "time"
+                | "datetime-local"
+                | "number"
+        )
+}
+
+fn is_submit_button(el: &blitz_dom::node::ElementData) -> bool {
+    use blitz_dom::local_name;
+    if el.attr(local_name!("disabled")).is_some() {
+        return false;
+    }
+    let kind = el.attr(local_name!("type"));
+    if el.name.local == local_name!("button") {
+        matches!(kind, None | Some("submit"))
+    } else {
+        el.name.local == local_name!("input") && matches!(kind, Some("submit" | "image"))
+    }
 }

@@ -53,7 +53,7 @@ status=1
 for ((i = 0; i < TIMEOUT * 10; i++)); do
   if grep -q '^eb-hello: done' /out/serial.log 2>/dev/null; then status=0; break; fi
   # A panic or abort reboots into a loop; stop at the first one.
-  grep -qE 'Guru Meditation|abort\(\) was called|^panicked at' /out/serial.log 2>/dev/null && { sleep 3; break; }
+  grep -qE 'Guru Meditation|abort\(\) was called|panicked at' /out/serial.log 2>/dev/null && { sleep 3; break; }
   kill -0 $QPID 2>/dev/null || break
   sleep 0.1
 done

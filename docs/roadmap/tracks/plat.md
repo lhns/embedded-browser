@@ -12,22 +12,28 @@ flowchart TB
     plat_boards_p4_first{{"✔ ESP32-P4 first, then<br/>S3"}}
     plat_defect_s3_paint_crash>"✔ S3 crash in first<br/>paint"]
     plat_esp_adapters_s3_qemu["✔ Engine on the S3 in<br/>QEMU"]
+    plat_espnet_all_headers["✔ EspNet keeps every<br/>Set-Cookie"]
+    plat_s3_load_status["✔ S3 firmware uses<br/>load status"]
     plat_p4_speed_emulated[/"✔ P4 speed estimated<br/>in QEMU"/]
     plat_h1_p4_gate[/"⛔ H1 ESP32-P4 hardware<br/>gate"/]
     plat_h2_s3_gate[/"⛔ H2 ESP32-S3 hardware<br/>gate"/]
     plat_m2_p4_firmware["⛔ M2 P4 firmware"]
     plat_m3_s3_firmware["⛔ M3 S3 firmware"]
+    plat_p4_malloc_threshold[/"⛔ P4 malloc threshold<br/>on hardware"/]
     plat_boards_p4_first ~~~ plat_esp_adapters_s3_qemu
-    plat_defect_s3_paint_crash ~~~ plat_p4_speed_emulated
-    plat_defect_s3_paint_crash ~~~ plat_h1_p4_gate
-    plat_esp_adapters_s3_qemu ~~~ plat_h2_s3_gate
+    plat_defect_s3_paint_crash ~~~ plat_espnet_all_headers
+    plat_defect_s3_paint_crash ~~~ plat_s3_load_status
+    plat_esp_adapters_s3_qemu ~~~ plat_p4_speed_emulated
+    plat_espnet_all_headers ~~~ plat_h1_p4_gate
+    plat_s3_load_status ~~~ plat_h2_s3_gate
     plat_p4_speed_emulated ~~~ plat_m2_p4_firmware
-    plat_h1_p4_gate ~~~ plat_m2_p4_firmware
-    plat_h2_s3_gate ~~~ plat_m3_s3_firmware
-    plat_m2_p4_firmware ~~~ plat_m3_s3_firmware
+    plat_h1_p4_gate ~~~ plat_m3_s3_firmware
+    plat_h2_s3_gate ~~~ plat_p4_malloc_threshold
     plat_defect_s3_paint_crash --> plat_esp_adapters_s3_qemu
     plat_h1_p4_gate --> plat_m2_p4_firmware
     plat_h2_s3_gate --> plat_m3_s3_firmware
+    plat_p4_speed_emulated --> plat_p4_malloc_threshold
+    plat_h1_p4_gate --> plat_p4_malloc_threshold
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -44,8 +50,8 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class plat_boards_p4_first decided
     class plat_defect_s3_paint_crash succ
-    class plat_esp_adapters_s3_qemu,plat_p4_speed_emulated unrated
-    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware blocked
+    class plat_esp_adapters_s3_qemu,plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated unrated
+    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold blocked
 ```
 <!-- END GENERATED: track-plat -->
 
@@ -61,7 +67,10 @@ flowchart TB
 | `plat-m3-s3-firmware` | M3 S3 firmware | feature | hardware | blocked | unrated |  |  | plat-h2-s3-gate, eng-m1-side-by-side-review, eng-m1-touch-events-forms, eng-m1-scroll-strip-cache |  |  |  |  |
 | `plat-defect-s3-paint-crash` | S3 crash in first paint | defect | docker | done | unrated | 2026-11-27 | 2026-11-28 | eng-blitz-builds-esp |  |  |  | https://github.com/lhns/embedded-browser/pull/11; https://github.com/lhns/fearless_simd/tree/xtensa-align16; docs/m0/emulation-results.md; docs/adr/0007-xtensa-fork-and-soft-atomics.md |
 | `plat-esp-adapters-s3-qemu` | Engine on the S3 in QEMU | feature | docker | done | unrated | 2026-11-29 | 2026-11-29 | eng-m1-render, plat-defect-s3-paint-crash |  |  | The engine renders the dashboard at 800x480 on the S3 in QEMU, from flash and over emulated Ethernet, bit-identical to the host render | docs/plat/s3-qemu-browser.md; crates/embedded-browser-esp; boards/s3-qemu-browser; scripts/qemu-s3-browser.sh |
+| `plat-espnet-all-headers` | EspNet keeps every Set-Cookie | feature | docker | done | unrated | 2026-11-30 | 2026-11-30 | eng-cookie-jar |  |  | EspNet drives esp_http_client directly with an event handler, so every Set-Cookie of a response reaches the core, not the last or first | crates/embedded-browser-esp/src/net.rs; crates/embedded-browser-esp/src/headers.rs |
+| `plat-s3-load-status` | S3 firmware uses load status | tooling | docker | done | unrated | 2026-11-30 | 2026-11-30 | eng-cache-stale-on-error |  |  | boards/s3-qemu-browser loads the HTTP page and falls back to the flash copy when Browser::load_status() is not Loaded, instead of fetching it once to probe | boards/s3-qemu-browser/src/main.rs; scripts/qemu-s3-browser.sh |
 | `plat-p4-speed-emulated` | P4 speed estimated in QEMU | experiment | docker | done | unrated | 2026-11-30 | 2026-11-30 | js-quickjs-emulated, eng-m1-scroll-strip-cache, eng-cut-after-style |  |  | Estimate only: full frame 0.82-2.45 s (1 s target at risk), dashboard card re-raster 195-391 ms, drag blit 2-4 ms but 10-20 fps on the article with band prefetch; CI gates the counts at +15 % | docs/m1/p4-speed-estimate.md; crates/embedded-browser/src/bench.rs; boards/p4-function-ev/speed-baseline.toml; scripts/qemu-p4-speed-gate.py |
+| `plat-p4-malloc-threshold` | P4 malloc threshold on hardware | experiment | hardware | blocked | unrated |  |  | plat-p4-speed-emulated, plat-h1-p4-gate |  |  |  | docs/m1/p4-speed-estimate.md |
 
 ### Details per node
 
@@ -74,5 +83,8 @@ flowchart TB
 | `plat-m3-s3-firmware` | M3 S3 firmware |  |  | Browser firmware for the two ESP32-S3 boards. | Done when: pages render and scroll by touch on the S3-BOX-3 (SPI) and then the 7-inch RGB board. If H2 fails on atomics, the S3 uses a software-atomics target spec (any Rust Arc or Mutex in PSRAM is affected, whatever the engine). Set Config::strip_margin for the board: 800x480 with margin 600 is about 2.7 MB of strips, too much for an 8 MB chip, so budget the S3 heap with the strip cache counted (docs/m1/heap.md). |  |  |  |  |
 | `plat-defect-s3-paint-crash` | S3 crash in first paint |  |  | The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum. | Done 2026-11-28. Cause: an Xtensa LLVM bug (espressif/llvm-project#140, open). Frames with locals aligned above 16 realign SP with a plain add after entry and then read stack arguments from the moved SP; fearless_simd's align(32/64) vector types trigger it in 4 vello_cpu functions. Not QEMU, not the heap. Fix: our fork lhns/fearless_simd, branch xtensa-align16 (patch f7044ee on the 1.3.0 release commit 2ac6acd), pinned by boards/p4-function-ev/Cargo.toml; nothing filed upstream (ADR 0007). Result: 0 realigning functions (scripts/scan-xtensa-realign.py) and the S3 QEMU hello-Blitz runs to eb-hello: done, checksum a144357b, identical to host and P4. CI (qemu-s3) builds, scans and boots it. Same work: malloc threshold 4096 -> 256 with a 96 KB internal reserve, the P4 QEMU hello-Blitz run, icount timing, and the S3 software-atomics target, now the S3 default. |  |  |  |  |
 | `plat-esp-adapters-s3-qemu` | Engine on the S3 in QEMU |  | The engine renders the dashboard at 800x480 on the S3 in QEMU, from flash and over emulated Ethernet, bit-identical to the host render | The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot. | Done when: the ESP adapters (esp_lcd panel, Net over esp_http_client, touch skeleton) exist, the firmware renders a corpus page in QEMU and its screenshot matches a golden locally and in CI. Done 2026-11-29: crates/embedded-browser-esp (EspLcdPanel, EspNet with worker threads and Mutex/Condvar queues, FT6x36/GT911 over embedded-hal I2C, unverified) and boards/s3-qemu-browser. The QEMU screendump equals the host simulator's 800x480 render pixel for pixel, flash and HTTP runs alike. PSRAM peak 2.5 MB, internal peak 278 of 479 KB with malloc threshold 0 (256 exhausted internal RAM), app image 7.16 MiB under the 8 MiB budget, 0 realigning functions. OpenCores Ethernet works (DHCP in about 1.3 s); HTTPS, touch and real panels are untested. |  |  |  |  |
+| `plat-espnet-all-headers` | EspNet keeps every Set-Cookie |  | EspNet drives esp_http_client directly with an event handler, so every Set-Cookie of a response reaches the core, not the last or first | A site that sets several cookies in one response now sets all of them on the device, not just one. | Done 2026-11-30: esp-idf-svc 0.54 keeps one value per header name and has no event hook, so EspNet uses sys::esp_http_client_* with its own ON_HEADER handler. The header filter (headers.rs, no ESP types) is tested on the host with rustc --test (CI does not run it). Compiles for the S3 (built in the qemu-s3 job); HTTP GET checked in QEMU, not on hardware. EspNetConfig::max_redirects is gone. |  |  |  |  |
+| `plat-s3-load-status` | S3 firmware uses load status |  | boards/s3-qemu-browser loads the HTTP page and falls back to the flash copy when Browser::load_status() is not Loaded, instead of fetching it once to probe | The test firmware no longer downloads the page twice to find out whether it loaded. | Done 2026-11-30: the QEMU http run now exercises the whole path (EspNet, core, parse) once; the golden is unchanged. The script's check line eb: loading names the page that ends up shown; the attempt is logged as eb: try. |  |  |  |  |
 | `plat-p4-speed-emulated` | P4 speed estimated in QEMU |  | Estimate only: full frame 0.82-2.45 s (1 s target at risk), dashboard card re-raster 195-391 ms, drag blit 2-4 ms but 10-20 fps on the article with band prefetch; CI gates the counts at +15 % | Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk. | Done when: the corpus runs in the P4 QEMU through the core API with per-phase instruction counts, converted at 400 MHz and IPC 1.0-0.5 against H1's targets, and cross-p4 fails on a rise over a committed baseline. Result 2026-11-30 (estimates; H1 decides): full frames 327-491 M instructions (0.82-2.45 s; dashboard and article over 1 s even at IPC 1.0, all inside the 3 s fallback); banded RGB565 costs 485 M on the dashboard against 383 M for M0's single canvas. Press re-raster: dashboard card 78 M (195-391 ms), small links and headings 3-12 M (7-62 ms), textpage 355 M (whole screen, eng-defect-recut-on-restyle). Drag: blit 0.8 M (2-4 ms) per frame; a frame that also rasterizes the entering band 15-46 M; mean 14-98 ms (article 10-20 fps). Loads 25-507 M; layout dominates text pages. Counts repeat within 0.1 %. Gate: +15 % and +0.5 M per step over boards/p4-function-ev/speed-baseline.toml. The emulator image uses malloc threshold 0: with the hardware's 256, bigpage exhausted internal RAM. |  |  |  |  |
+| `plat-p4-malloc-threshold` | P4 malloc threshold on hardware |  |  | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. | Found 2026-11-30 in QEMU: with SPIRAM_MALLOC_ALWAYSINTERNAL=256 (the hardware sdkconfig) bigpage filled the 596 KB of internal RAM with small blocks and a pthread_mutex allocation panicked. The emulator's PSRAM shim does not set up the 96 KB internal reserve (SPIRAM_MALLOC_RESERVE_INTERNAL) that real PSRAM init does, so hardware may survive; CI now runs the emulator with threshold 0 and no longer exercises 256. Done when: on a P4, the corpus (bigpage included) loads with the hardware sdkconfig, or the board moves to threshold 0 as boards/s3-qemu-browser did. |  |  |  |  |
 <!-- END GENERATED: table-plat -->

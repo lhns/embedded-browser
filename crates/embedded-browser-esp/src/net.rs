@@ -1,30 +1,18 @@
-//! [`Net`] over `esp_http_client` (through esp-idf-svc), HTTPS verified against the mbedTLS
+//! [`Net`] over `esp_http_client` (through esp-idf-sys), HTTPS verified against the mbedTLS
 //! certificate bundle. `fetch` only queues: worker threads do the blocking I/O and
 //! [`Net::poll`] drains their completions on the engine thread (ADR 0003).
 
 use std::collections::{HashSet, VecDeque};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use embedded_browser::{FileNet, Method, Net, NetError, ReqId, Request, Response};
-use esp_idf_svc::http::client::{Configuration, EspHttpConnection, FollowRedirectsPolicy};
 use esp_idf_svc::sys;
 
-type Completion = (ReqId, Result<Response, NetError>);
+use crate::headers;
 
-/// Response headers passed on to the engine: the HTTP cache reads the first six, the core
-/// decodes by `content-encoding` and keeps cookies from `set-cookie`. esp-idf-svc looks a
-/// header up by name and returns one value, so only the first `Set-Cookie` arrives.
-const KEPT_HEADERS: [&str; 8] = [
-    "etag",
-    "last-modified",
-    "cache-control",
-    "expires",
-    "date",
-    "vary",
-    "content-encoding",
-    "set-cookie",
-];
+type Completion = (ReqId, Result<Response, NetError>);
 
 /// Worker and connection settings.
 #[derive(Clone, Debug)]
@@ -36,7 +24,6 @@ pub struct EspNetConfig {
     pub stack_size: usize,
     pub timeout: Duration,
     pub user_agent: String,
-    pub max_redirects: usize,
 }
 
 impl Default for EspNetConfig {
@@ -46,7 +33,6 @@ impl Default for EspNetConfig {
             stack_size: 24 * 1024,
             timeout: Duration::from_secs(20),
             user_agent: "embedded-browser/0.0 (ESP-IDF)".into(),
-            max_redirects: 5,
         }
     }
 }
@@ -156,90 +142,191 @@ fn worker(shared: &Shared, config: &EspNetConfig) {
     }
 }
 
-/// One request, following redirects ourselves so the response carries the final URL.
+/// One request. Redirects are the core's to follow (it owns the cookie jar), so a `3xx` with
+/// a `Location` comes back as it is, without its body.
 fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> {
-    let failed = |what: &str, e: sys::EspError| NetError::Failed(format!("{what}: {e}"));
-    let mut url = request.url.clone();
-    let mut method = request.method;
-    let mut body = request.body.as_slice();
-    for _ in 0..=config.max_redirects {
-        let mut conn = EspHttpConnection::new(&Configuration {
-            timeout: Some(config.timeout),
-            // HTTPS: verify against the certificate bundle built into the image.
-            crt_bundle_attach: Some(sys::esp_crt_bundle_attach),
-            follow_redirects_policy: FollowRedirectsPolicy::FollowNone,
-            ..Default::default()
-        })
-        .map_err(|e| failed("client", e))?;
-
-        let length = body.len().to_string();
-        // Accept-Encoding comes from the core in `request.headers`; it decodes the body.
-        let mut headers: Vec<(&str, &str)> = vec![("User-Agent", &config.user_agent)];
-        headers.extend(
-            request
-                .headers
-                .iter()
-                .map(|(k, v)| (k.as_str(), v.as_str())),
-        );
-        let svc_method = match method {
-            Method::Get => esp_idf_svc::http::Method::Get,
-            Method::Post => {
-                headers.push(("Content-Length", &length));
-                esp_idf_svc::http::Method::Post
-            }
-        };
-        conn.initiate_request(svc_method, &url, &headers)
-            .map_err(|e| failed("connect", e))?;
-        if method == Method::Post {
-            conn.write_all(body).map_err(|e| failed("send", e))?;
-        }
-        conn.initiate_response()
-            .map_err(|e| failed("response", e))?;
-
-        let status = conn.status();
-        if let (301 | 302 | 303 | 307 | 308, Some(location)) = (status, conn.header("Location")) {
-            url = url::Url::parse(&url)
-                .and_then(|base| base.join(location))
-                .map_err(|e| NetError::Failed(format!("redirect to {location}: {e}")))?
-                .into();
-            if status == 303 || (method == Method::Post && status != 307 && status != 308) {
-                method = Method::Get;
-                body = &[];
-            }
-            continue;
-        }
-
-        let content_type = conn.header("Content-Type").map(str::to_owned);
-        let declared = conn
-            .header("Content-Length")
-            .and_then(|l| l.trim().parse::<usize>().ok());
-        if declared.is_some_and(|l| l > request.max_bytes) {
-            return Err(NetError::TooLarge);
-        }
-
-        let mut data = Vec::with_capacity(declared.unwrap_or(0));
-        let mut buf = [0u8; 1024];
-        loop {
-            let n = conn.read(&mut buf).map_err(|e| failed("read", e))?;
-            if n == 0 {
-                break;
-            }
-            if data.len() + n > request.max_bytes {
-                return Err(NetError::TooLarge);
-            }
-            data.extend_from_slice(&buf[..n]);
-        }
-        let mut response = Response::new(url, status, data);
-        response.content_type = content_type;
-        // esp-idf-svc looks headers up by name only: keep the ones the core reads.
-        response.headers = KEPT_HEADERS
+    let mut client = Client::new(config.timeout)?;
+    // Accept-Encoding and Cookie come from the core in `request.headers`; it decodes the body.
+    let mut sent: Vec<(&str, &str)> = vec![("User-Agent", &config.user_agent)];
+    sent.extend(
+        request
+            .headers
             .iter()
-            .filter_map(|&name| Some((name.to_owned(), conn.header(name)?.to_owned())))
-            .collect();
+            .filter(|(k, _)| !k.eq_ignore_ascii_case("content-length"))
+            .map(|(k, v)| (k.as_str(), v.as_str())),
+    );
+    client.send(request.method, &request.url, &sent, &request.body)?;
+
+    let status = client.status();
+    let all = std::mem::take(&mut *client.headers);
+    let mut response = Response::new(request.url.clone(), status, Vec::new());
+    response.content_type = headers::first(&all, "content-type").map(str::to_owned);
+    response.headers = headers::kept(&all);
+    if matches!(status, 301 | 302 | 303 | 307 | 308) && headers::first(&all, "location").is_some() {
         return Ok(response);
     }
-    Err(NetError::Failed(format!(
-        "more than {} redirects",
-        config.max_redirects
-    )))
+
+    let declared =
+        headers::first(&all, "content-length").and_then(|l| l.trim().parse::<usize>().ok());
+    if declared.is_some_and(|l| l > request.max_bytes) {
+        return Err(NetError::TooLarge);
+    }
+    let mut data = Vec::with_capacity(declared.unwrap_or(0));
+    let mut buf = [0u8; 1024];
+    loop {
+        let n = client.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        if data.len() + n > request.max_bytes {
+            return Err(NetError::TooLarge);
+        }
+        data.extend_from_slice(&buf[..n]);
+    }
+    response.body = data;
+    Ok(response)
+}
+
+/// `esp_http_client` driven directly: esp-idf-svc's connection keeps one value per header
+/// name, so a second `Set-Cookie` would replace the first. Here the event handler collects
+/// every response header.
+struct Client {
+    raw: sys::esp_http_client_handle_t,
+    /// Filled by [`on_event`] while the response headers are read. Boxed: its address is
+    /// the client's `user_data`.
+    headers: Box<Vec<(String, String)>>,
+}
+
+fn check(what: &str, code: sys::esp_err_t) -> Result<(), NetError> {
+    match sys::EspError::from(code) {
+        None => Ok(()),
+        Some(e) => Err(NetError::Failed(format!("{what}: {e}"))),
+    }
+}
+
+fn c_string(s: &str) -> Result<CString, NetError> {
+    CString::new(s).map_err(|_| NetError::Failed(format!("NUL in {s:?}")))
+}
+
+extern "C" fn on_event(event: *mut sys::esp_http_client_event_t) -> sys::esp_err_t {
+    // SAFETY: ESP-IDF passes a valid event; `user_data` is the `Vec` boxed in the `Client`
+    // that owns this connection, and the events come on the thread that drives it.
+    let Some(event) = (unsafe { event.as_ref() }) else {
+        return sys::ESP_FAIL as sys::esp_err_t;
+    };
+    if event.event_id == sys::esp_http_client_event_id_t_HTTP_EVENT_ON_HEADER
+        && !event.header_key.is_null()
+        && !event.header_value.is_null()
+        && !event.user_data.is_null()
+    {
+        let (key, value) = unsafe {
+            (
+                CStr::from_ptr(event.header_key)
+                    .to_string_lossy()
+                    .into_owned(),
+                CStr::from_ptr(event.header_value)
+                    .to_string_lossy()
+                    .into_owned(),
+            )
+        };
+        unsafe { &mut *event.user_data.cast::<Vec<(String, String)>>() }.push((key, value));
+    }
+    sys::ESP_OK as sys::esp_err_t
+}
+
+impl Client {
+    fn new(timeout: Duration) -> Result<Self, NetError> {
+        let mut headers = Box::new(Vec::new());
+        let config = sys::esp_http_client_config_t {
+            // The client insists on a valid URL here; `send` sets the real one.
+            url: c"http://127.0.0.1".as_ptr(),
+            event_handler: Some(on_event),
+            user_data: (&mut *headers as *mut Vec<(String, String)>).cast::<c_void>(),
+            // HTTPS: verify against the certificate bundle built into the image.
+            crt_bundle_attach: Some(sys::esp_crt_bundle_attach),
+            timeout_ms: timeout.as_millis() as _,
+            disable_auto_redirect: true,
+            ..Default::default()
+        };
+        let raw = unsafe { sys::esp_http_client_init(&config) };
+        if raw.is_null() {
+            return Err(NetError::Failed("client: out of memory".into()));
+        }
+        Ok(Self { raw, headers })
+    }
+
+    /// Connect, send the request and read the response headers into `self.headers`.
+    fn send(
+        &mut self,
+        method: Method,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &[u8],
+    ) -> Result<(), NetError> {
+        let url = c_string(url)?;
+        check("connect", unsafe {
+            sys::esp_http_client_set_url(self.raw, url.as_ptr())
+        })?;
+        let m = match method {
+            Method::Get => sys::esp_http_client_method_t_HTTP_METHOD_GET,
+            Method::Post => sys::esp_http_client_method_t_HTTP_METHOD_POST,
+        };
+        check("connect", unsafe {
+            sys::esp_http_client_set_method(self.raw, m)
+        })?;
+        for (name, value) in headers {
+            let (name, value) = (c_string(name)?, c_string(value)?);
+            check("connect", unsafe {
+                sys::esp_http_client_set_header(self.raw, name.as_ptr(), value.as_ptr())
+            })?;
+        }
+        let len = if method == Method::Post {
+            body.len()
+        } else {
+            0
+        };
+        check("connect", unsafe {
+            sys::esp_http_client_open(self.raw, len as c_int)
+        })?;
+        let mut sent = 0;
+        while sent < body.len() {
+            let n = unsafe {
+                sys::esp_http_client_write(
+                    self.raw,
+                    body[sent..].as_ptr().cast::<c_char>(),
+                    (body.len() - sent) as c_int,
+                )
+            };
+            if n <= 0 {
+                return Err(NetError::Failed(format!("send: error {n}")));
+            }
+            sent += n as usize;
+        }
+        let n = unsafe { sys::esp_http_client_fetch_headers(self.raw) };
+        if n < 0 {
+            return Err(NetError::Failed(format!("response: error {n}")));
+        }
+        Ok(())
+    }
+
+    fn status(&self) -> u16 {
+        unsafe { sys::esp_http_client_get_status_code(self.raw) as u16 }
+    }
+
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, NetError> {
+        let n = unsafe {
+            sys::esp_http_client_read(
+                self.raw,
+                buf.as_mut_ptr().cast::<c_char>(),
+                buf.len() as c_int,
+            )
+        };
+        usize::try_from(n).map_err(|_| NetError::Failed(format!("read: error {n}")))
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        unsafe { sys::esp_http_client_cleanup(self.raw) };
+    }
 }

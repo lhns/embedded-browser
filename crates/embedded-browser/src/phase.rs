@@ -13,10 +13,6 @@ pub enum Phase {
     Layout,
 }
 
-impl Phase {
-    pub const ALL: [Phase; 4] = [Phase::Parse, Phase::Style, Phase::Cut, Phase::Layout];
-}
-
 #[inline(always)]
 pub(crate) fn timed<R>(phase: Phase, f: impl FnOnce() -> R) -> R {
     #[cfg(feature = "bench")]
@@ -39,7 +35,7 @@ pub(crate) fn timed<R>(phase: Phase, f: impl FnOnce() -> R) -> R {
 static SPENT: [std::sync::atomic::AtomicU64; 4] =
     [const { std::sync::atomic::AtomicU64::new(0) }; 4];
 
-/// Time spent in each phase (in [`Phase::ALL`] order) since the last call, and reset.
+/// Time spent in each phase (in declaration order) since the last call, and reset.
 #[cfg(feature = "bench")]
 pub fn take() -> [std::time::Duration; 4] {
     std::array::from_fn(|i| {
