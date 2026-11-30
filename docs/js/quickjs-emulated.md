@@ -98,6 +98,8 @@ P4: instruction count from `-icount shift=0`, then 400 MHz at IPC 1.0–0.5. S3:
 | custom dashboard compile | 1.6 M | 4–8 ms | 281 ms | — | 0.7 ms |
 | Tasmota, ESPHome v1 compile | 1.2 M, 1.5 M | 3–4 ms | 211, 158 ms | — | 0.4–0.5 ms |
 
+- **S3 wall clock varies with the host, by 20x:** on the GitHub runner of PR 28 the same image compiled the 104 KB input in 474 ms and loaded its bytecode in 31 ms (10.4 s and 328 ms on the shared local host above). Neither is the chip's time.
+- **The P4 counts are deterministic:** the CI run printed the same instruction counts as the local one.
 - **Compile against execution:** for every item compile is separate from the first run, and both are separate from the event phase (timers, network replies and clicks over 10 s of virtual time, plus 3 s per click). htmx's event phase is 580 M instructions because the stub DOM is written in JS; native bindings (J2) do that work in Rust.
 - **Instructions per source byte:** about 840 per byte for the 104 KB input and 670 for htmx alone.
 - **M0's derate was pessimistic.** M0 put the P4 at 20–75x slower than the i686 host. Against the x86_64 release host here, the P4 estimate is 9–18x slower for the cold compile. M0's derate also had a PSRAM penalty on top; the IPC 0.5 bound is meant to cover that, and H1 decides.
