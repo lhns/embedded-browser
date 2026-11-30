@@ -244,6 +244,7 @@
   kind: feature
   state: abandoned
   outcome: superseded
+  confirmed: 2026-11-30
   evidence: []
   verdict_quote: "Split eng-m1-host-mvp if the slicing makes that cleaner, following the tech-tree granularity rules: one verdict per node."
   headline: "Split into slices with one verdict each"
@@ -472,6 +473,7 @@
   kind: experiment
   state: abandoned
   outcome: dead-end
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "Boa has no heap limit or interrupt hook, so unbounded allocation aborts the process."
   headline: "Allocation and deep recursion abort; regex backtracking hangs"
@@ -491,6 +493,7 @@
   kind: experiment
   state: abandoned
   outcome: dead-end
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "Nova has no interrupt hook and no heap limit, and deep recursion overflows the native stack."
   headline: "Endless loops cannot be stopped; recursion overflows the stack"
@@ -510,6 +513,7 @@
   kind: experiment
   state: abandoned
   outcome: dead-end
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "Brimstone does not compile for 32-bit targets: its heap is aligned to a 4 GiB maximum size."
   headline: "64-bit only; jemalloc and a git indexmap fork are hard dependencies"
@@ -529,6 +533,7 @@
   kind: experiment
   state: abandoned
   outcome: dead-end
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "ViperJS aborts on one allocation shape at a device-like margin, compiles 3.4–5.5x slower than QuickJS-ng, has no bytecode cache and adds about 1.5 MB of code."
   headline: "Closest Rust engine; misses runaway, cached-load and flash targets"
@@ -548,6 +553,7 @@
   kind: experiment
   state: done
   outcome: mixed
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "No pure-Rust engine meets J1 today. QuickJS-ng stays the engine for J1."
   headline: "QuickJS-ng stays; no Rust engine survives the runaway filter"
@@ -603,6 +609,7 @@
   kind: experiment
   state: done
   outcome: successful
+  confirmed: 2026-11-30
   evidence: ["docs/js/quickjs-emulated.md", "crates/embedded-browser-js", "scripts/esp-cc-env.sh"]
   verdict_quote: "In the emulators QuickJS-ng builds for both chips, fits their flash, stays far under J1's idle RAM limit and ends every runaway script as a JS error."
   headline: "QuickJS-ng adds 0.51 MiB on the P4 and 0.45 MiB on the S3 (7.65 of 8 MiB), idles at 152 KB and ends runaway scripts as JS errors; load times only estimated"
@@ -1204,6 +1211,24 @@
   overview: false
   plain: "Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole."
   notes: "Estimated 2026-11-30, not built: Parley is 22 % of ESP32's retained heap and 48 % of textpage's (docs/m1/heap.md), about 1.6 MB at ESP32's cut, worth 80-140 KB more shown (about the whole ESP32 article, Einstein to about 370 KB). A Blitz-fork patch of about 600-1200 lines: inline layout keeps each block's measured size and drops the layout off screen; paint, hit testing, selection and text input rebuild it on demand; Taffy's measure cache must accept it. High risk (heap.md lever 7). The styled bound's text and box weights need a refit after it."
+
+- id: ci-house-pins-and-cache
+  title: "CI pin checks and pinned actions"
+  track: ci
+  kind: tooling
+  state: done
+  outcome: unrated
+  evidence: ["scripts/check-pins.py", ".github/workflows/ci.yml", "docs/adr/0009-blitz-fork.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [ci-licence-check]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "CI fails when the Blitz, Parley and fearless_simd fork pins differ between the root and board manifests or when two stylo versions are built; third-party actions are pinned by commit; the over-limit GitHub cache was pruned to the newest entries."
 
 - id: eng-defect-cut-before-subresources
   title: "Cut while images are in flight"
