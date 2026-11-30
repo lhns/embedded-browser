@@ -1171,20 +1171,20 @@
   title: "Give pages 1 MB more heap?"
   track: eng
   kind: owner-decision
-  state: next
+  state: done
   outcome: n/a
   evidence: ["docs/m1/truncate.md"]
   verdict_quote: ""
-  headline: ""
+  headline: "Kept at 9 MB: the 1 MB margin for unseen page shapes stays; more text comes from lazy text layout instead"
   depends_on: [eng-cut-after-style]
   replaced_by: []
   lane: owner
-  start: ""
-  end: ""
+  start: 2026-11-30
+  end: 2026-11-30
   folded: []
   overview: false
   plain: "The owner decides whether to give pages 1 MB more of the 12 MB, with or without an emergency reserve in the board's allocator, in exchange for a smaller safety margin."
-  notes: "Measured 2026-11-30: page_heap 10 MB under a 13 MB cap (12 + a 1 MB ballast) passes every gate and stress page, highest 11.94 MB (held: Tokyo); ESP32 shows 275 KB instead of 185, Einstein 343 instead of 291, World War I 351 instead of 299. The 1 MB margin covers page shapes the fit has not seen (leave-one-out misses up to 1.52 MB). A ballast cannot react inside layout or raster, where the peak is, and whether it trips depends on PSRAM fragmentation."
+  notes: "Decided 2026-11-30 by the owner: keep page_heap at 9 MB. Measured 2026-11-30: page_heap 10 MB under a 13 MB cap (12 + a 1 MB ballast) passes every gate and stress page, highest 11.94 MB (held: Tokyo); ESP32 shows 275 KB instead of 185, Einstein 343 instead of 291, World War I 351 instead of 299. The 1 MB margin covers page shapes the fit has not seen (leave-one-out misses up to 1.52 MB). A ballast cannot react inside layout or raster, where the peak is, and whether it trips depends on PSRAM fragmentation."
 
 - id: eng-lazy-text-layout
   title: "Lay out text near the screen"

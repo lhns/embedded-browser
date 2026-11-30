@@ -41,6 +41,7 @@ gantt
     gzip and deflate in the core :eng_content_encoding, 2026-11-29, 2026-11-29
     Load status of the last navigation :eng_load_status, 2026-11-29, 2026-11-29
     Cut the page after styling it :eng_cut_after_style, 2026-11-30, 2026-11-30
+    Give pages 1 MB more heap? :eng_decide_page_heap_10, 2026-11-30, 2026-11-30
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     S3 crash in first paint :plat_defect_s3_paint_crash, 2026-11-27, 2026-11-28
@@ -67,5 +68,5 @@ gantt
     Choose the test page corpus :doc_corpus_choice, 2026-11-27, 2026-11-27
 ```
 
-Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-decide-page-heap-10`, `eng-lazy-text-layout`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `js-j1-quickjs-on-p4`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`, `ci-keyboard-heap-gate`
+Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `js-j1-quickjs-on-p4`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`, `ci-keyboard-heap-gate`
 <!-- END GENERATED: timeline -->
