@@ -89,9 +89,7 @@ Owner calls are the purple shape. A decided owner call is drawn; an open one is 
 ## Ratings
 
 <!-- BEGIN GENERATED: ratings -->
-5 of 12 rated nodes are confirmed by the owner.
-
-Not yet confirmed: `eng-m1-host-mvp`, `js-rust-engine-boa`, `js-rust-engine-nova`, `js-rust-engine-brimstone`, `js-rust-engine-viperjs`, `js-engine-bakeoff`, `js-quickjs-emulated`.
+12 of 12 rated nodes are confirmed by the owner.
 <!-- END GENERATED: ratings -->
 
 ## Overview
