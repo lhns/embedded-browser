@@ -12,8 +12,10 @@
 #      builds, and the P4 build image docker/p4.Dockerfile carries the RISC-V one, which CI uses),
 #      OUT_DIR (default out/qemu-p4-hello), TIMEOUT (s, default 300),
 #      ICOUNT (e.g. 0: run with -icount shift=0, so guest time counts instructions; 1 insn = 1 ns),
-#      JS (1: the firmware has the `js` feature; also require its "js: done" line).
-# Exit 0 only if the firmware printed "eb-hello: done" (and "js: done" with JS=1).
+#      JS (1: the firmware has the `js` feature; also require its "js: done" line),
+#      SPEED (1: the firmware has the `speed` feature; also require "speed: done" and check the
+#      counts against boards/p4-function-ev/speed-baseline.toml with qemu-p4-speed-gate.py).
+# Exit 0 only if the firmware printed "eb-hello: done" (and the JS and speed lines as asked).
 set -euo pipefail
 
 IMAGE=${EB_QEMU_IMAGE:-${EB_S3_IMAGE:-eb-s3:dev}}
@@ -27,7 +29,7 @@ if [[ ${1:-} != --inner ]]; then
     docker build -f "$ROOT/docker/s3.Dockerfile" -t "$IMAGE" "$ROOT/docker"
   fi
   MSYS_NO_PATHCONV=1 docker run --rm -v "$ROOT":/src:ro -v "$IN":/in:ro -v "$OUT_DIR":/out \
-    -e TIMEOUT="${TIMEOUT:-300}" -e ICOUNT="${ICOUNT:-}" -e JS="${JS:-}" "$IMAGE" \
+    -e TIMEOUT="${TIMEOUT:-300}" -e ICOUNT="${ICOUNT:-}" -e JS="${JS:-}" -e SPEED="${SPEED:-}" "$IMAGE" \
     bash /src/scripts/qemu-p4-hello-blitz.sh --inner
   exit $?
 fi
@@ -51,12 +53,18 @@ status=1
 for ((i = 0; i < TIMEOUT * 10; i++)); do
   if grep -q '^eb-hello: done' /out/serial.log 2>/dev/null; then status=0; break; fi
   # A panic or abort reboots into a loop; stop at the first one.
-  grep -qE 'Guru Meditation|abort\(\) was called' /out/serial.log 2>/dev/null && { sleep 3; break; }
+  grep -qE 'Guru Meditation|abort\(\) was called|^panicked at' /out/serial.log 2>/dev/null && { sleep 3; break; }
   kill -0 $QPID 2>/dev/null || break
   sleep 0.1
 done
-tr -d '\r' < /out/serial.log | grep -E '^(eb-hello|js:|Resolve|Render|Guru|Backtrace|MEPC|MTVAL|PC )|panic|abort|Rebooting|psram' || true
+tr -d '\r' < /out/serial.log | grep -E '^(eb-hello|js:|speed:|Resolve|Render|Guru|Backtrace|MEPC|MTVAL|PC )|panic|abort|Rebooting|psram' || true
 if [[ $status == 0 && $JS == 1 ]] && ! grep -q '^js: done' /out/serial.log; then
   echo "no 'js: done' line"; status=1
+fi
+if [[ $status == 0 && $SPEED == 1 ]]; then
+  tr -d '\r' < /out/serial.log > /out/serial.txt
+  python3 /src/scripts/qemu-p4-speed-gate.py /src/boards/p4-function-ev/speed-baseline.toml \
+    /out/serial.txt | tee /out/speed.md
+  [[ ${PIPESTATUS[0]} == 0 ]] || status=1
 fi
 exit $status

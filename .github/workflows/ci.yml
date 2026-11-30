@@ -76,6 +76,7 @@ jobs:
               - 'crates/**'
               - 'tools/js-spike/**'
               - 'testpages/js/**'
+              - 'testpages/*.html'
               - 'Cargo.toml'
               - 'boards/p4-*/**'
               - 'boards/patches/**'
@@ -178,18 +179,20 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
       - run: scripts/size-gate.sh p4-function-ev-js out/js/p4-function-ev-esp32p4/app.bin
       # The emulator variant (PSRAM shim, own target dir: its sdkconfig differs) in the image's QEMU,
-      # with an instruction count: the JS measurements must reach "js: done".
-      - name: Build the QEMU firmware with JS
+      # with an instruction count: the JS measurements must reach "js: done", and the speed suite's
+      # counts must stay within 15 % of boards/p4-function-ev/speed-baseline.toml
+      # (docs/m1/p4-speed-estimate.md). No default features: the phase logs would print inside it.
+      - name: Build the QEMU firmware with JS and the speed suite
         run: |
           mkdir -p ~/eb-cache/target-qemu
           docker run --rm -v "$PWD:/repo" -v ~/eb-cache/registry:/opt/rust/cargo/registry \
-            -v ~/eb-cache/target-qemu:/tmp/eb-target -e OUT_DIR=/repo/out/qemu -e FEATURES="qemu js-bench" \
-            -e ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.qemu" eb-p4-build:ci \
+            -v ~/eb-cache/target-qemu:/tmp/eb-target -e OUT_DIR=/repo/out/qemu -e FEATURES="qemu js-bench speed" \
+            -e NO_DEFAULT_FEATURES=1 -e ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.qemu" eb-p4-build:ci \
             bash /repo/scripts/build-firmware.sh
           sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
-      - name: P4 in QEMU with JS (instruction count, must reach done)
+      - name: P4 in QEMU with JS and speed (instruction count, must reach done, speed baseline)
         run: |
-          EB_QEMU_IMAGE=eb-p4-build:ci JS=1 ICOUNT=0 TIMEOUT=1500 OUT_DIR="$PWD/out/qemu-p4-js" \
+          EB_QEMU_IMAGE=eb-p4-build:ci JS=1 SPEED=1 ICOUNT=0 TIMEOUT=2400 OUT_DIR="$PWD/out/qemu-p4-js" \
             scripts/qemu-p4-hello-blitz.sh "$PWD/out/qemu/p4-function-ev-esp32p4" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -203,6 +206,7 @@ jobs:
             out/js/*/app.bin
             out/js/*/*.txt
             out/qemu-p4-js/serial.log
+            out/qemu-p4-js/speed.md
 
   # S3 in Espressif's QEMU: the screenshot test, then the hello-Blitz firmware (software-atomics target,
   # fearless_simd fork): realign scan and a run to `eb-hello: done`; then the engine itself
