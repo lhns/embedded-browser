@@ -12,6 +12,7 @@ Fixed by the owner: QuickJS-ng via rquickjs is the only C; everything around it 
 
 ## Short answer
 
+0. **Scripts are off by default.** They run only on pages whose origin is on `Config::scripts`, an allow-list of origins (the user's dashboard, Tasmota and ESPHome devices). Every other page, Wikipedia and the web at large included, renders as today, with the full `page_heap` and no JS runtime. J4's per-origin auto mode comes later.
 1. **JS runs on the DOM thread, inside `tick()` and input dispatch** (ADR 0003). It is not a task of its own. Each JS entry has a time budget, and each tick has a JS budget.
 2. **The engine seam sits above the bindings.** The core gets a `ScriptHost` trait and a `Dom` facade over `NodeHandle`, with no Blitz or engine types. `embedded-browser-js` implements the host with QuickJS. The web-API logic is engine-free Rust, and only a thin glue layer knows rquickjs. A Rust engine would replace that glue, and nothing else.
 3. **Bindings:**
@@ -19,18 +20,55 @@ Fixed by the owner: QuickJS-ng via rquickjs is the only C; everything around it 
    - **Identity map:** the map from handle to wrapper is weak. What keeps a wrapper alive is its tree's anchor: the document for nodes in the document, the root's wrapper for a detached tree. The anchor and its members reference each other, so QuickJS frees a detached tree's wrappers together once nothing outside the tree reaches any of them.
    - **Listeners:** they live on the wrapper as JS data, so QuickJS's cycle collector sees them.
    - **Freeing nodes:** JS only ever detaches nodes. A sweep after each JS turn frees detached subtrees that no wrapper reaches.
-4. **Scripts run once the page is styled and cut,** in tree order, all as if `defer`. Then come `DOMContentLoaded` and `load`. Scripts that were cut away, or lie past a parse stop, never run.
+4. **Scripts run once the page is styled and cut,** in tree order, all as if `defer`. Then come `DOMContentLoaded` and `load`. If the cut or the parse stop dropped any script, none runs, so a page is never left half-initialised.
 5. **Memory:**
-   - **Reservation:** on a page with scripts, the cut reserves `Limits::js_heap` (1.5 MB on the P4) out of `page_heap`, as a fixed amount the way it reserves for CSS. `JS_SetMemoryLimit` is set to that amount.
+   - **Reservation:** on an allowed page with scripts, the cut reserves `Limits::js_heap` (1.5 MB on the P4) out of `page_heap`, as a fixed amount the way it reserves for CSS. `JS_SetMemoryLimit` is set to that amount. Measured on the heap-cap pages: the ones that are cut would show 17–32 % less at 7.5 MB, but a page outside the allow-list never pays it (section 0).
    - **Charged to the page budget:** detached nodes, and the text and attribute bytes that scripts write. Script sources waiting to run are capped in total.
    - **Rust-side state** is bounded by counts.
    - **Out of memory** (a null exception) stops the page's scripts, and the page stays as a static page.
    - **Navigation:** the context and runtime are dropped when a navigation starts, together with the old document.
 6. **Network:**
    - **Requests:** fetch and XHR use `Net::fetch` through the cache, cookie and decoding layers.
+   - **Same origin only:** every script request, socket and event stream must go to the page's own origin; there is no CORS. All four corpus scripts talk only to their own origin (section 6).
    - **Streams:** `Net` gets one streaming primitive for EventSource and WebSocket, with "unsupported" defaults. EventSource parsing and reconnects are host-side Rust. WebSocket framing is the adapter's job.
-7. **Bytecode cache:** cached in `BlobStore` under a keyed hash of the source. An entry carries the build id and a SipHash-128 MAC under a per-device secret. `from_bytecode` becomes `unsafe`, and only the verifier calls it.
-8. **Flash on the S3: estimated +165 to 300 KB for all of J2, against 362 KB left.** Chunk 3's size probe measures the cost of real bindings (`innerHTML`, `querySelector`, one event), so the estimate becomes a number before the bulk is written.
+7. **Bytecode cache, later and only if needed:** a chunk of its own, started only if hardware numbers show that compile time matters. The design is fixed now: `BlobStore`, a keyed hash of the source, the build id and a SipHash-128 MAC under a per-device secret. `from_bytecode` becomes `unsafe` in the QuickJS host chunk already.
+8. **Flash on the S3: estimated +155 to 330 KB for all of J2, against 362 KB left (the top end needs the Rust WebSocket client and the later bytecode cache).** Chunk 3's size probe measures the cost of real bindings (`innerHTML`, `querySelector`, one event), so the estimate becomes a number before the bulk is written.
+
+## 0. Which pages run scripts
+
+**Decision: off by default, on for an allow-list of origins.**
+- **The rule:** `Config::scripts: Vec<String>` lists origins as `scheme://host[:port]` (default port left out, as `Url::origin` serialises them), for example `http://192.168.1.50` or `http://panel.local:8123`.
+  - **Default:** empty, so no page runs scripts.
+  - **On the list:** a page runs its scripts when its document URL's origin is on the list, after redirects.
+  - **Off the list:** a page gets no JS runtime, no reservation, and no host calls at all, so it behaves exactly as today.
+  - **Inline handlers too:** an `on*` attribute on a page off the list does nothing.
+  - **Boards:** a board's config holds the user's devices. The simulator gets `--scripts <origin>` (repeatable).
+- **Why an allow-list and not "any page with a script":** nearly every real page carries scripts, and on Wikipedia they are optional. Turning JS on for all of them would cost every such page the reservation (table below) for scripts written for desktop browsers that J2 does not aim to run. The corpus is a handful of known LAN devices, so a list says exactly where scripts are wanted.
+- **J4** (auto mode per origin) later replaces or fills the list. Nothing in J2 depends on how the list is filled.
+
+**What the reservation costs:** a page that runs scripts is cut at `page_heap − js_heap` (9 − 1.5 = 7.5 MB) instead of 9 MB. Measured with `measure heap-cap-page <page> --page-heap-mb 9`, then `7.5`, on the heap-cap set plus the Wikipedia pages (host build, x86_64; the cut is computed from counts, so it is the same on the device's 32-bit layout up to text-layout rounding):
+
+| page | HTML KB | KB shown at 9 MB | KB shown at 7.5 MB | less shown |
+|---|---|---|---|---|
+| dashboard, article, links, hn-front | 8–39 | all | all | — |
+| bigpage | 640 | all | all | — (some images become placeholders: engine peak 0.9 MB lower) |
+| textpage | 100 | 87 | 72 | 17 % |
+| Wikipedia Home automation | 317 | all | 260 | 18 % |
+| Wikipedia ESP32 | 347 | 171 | 134 | 21 % |
+| Wikipedia Albert Einstein | 1818 | 284 | 191 | 32 % |
+| heap-cap-truncated | 1712 | 167 | 139 | 17 % |
+| heap-cap-prose | 1602 | 220 | 180 | 18 % |
+| heap-cap-oversized | 526 | 53 | 43 | 17 % |
+| heap-cap-grid | 886 | 73 | 60 | 17 % |
+| heap-cap-hidden | 703 | 146 | 122 | 17 % |
+| heap-cap-inline | 270 | 77 | 64 | 17 % |
+| heap-cap-cells | 79 | 14 | 12 | 17 % |
+| heap-cap-pseudo | 86 | 23 | 19 | 17 % |
+| heap-cap-pre (one 1.3 MB `<pre>`) | 1355 | 63 | 63 | — (the cut sits on a long-text step) |
+
+- **Who pays:** every page that is cut loses 17–32 % of what it shows, which is about the budget's 17 % plus, on Wikipedia, the images and stylesheets that then no longer fit. Home automation goes from whole to cut.
+- **Who does not:** the small pages, the corpus included (the four J2 pages are about 1–1.5 KB of HTML plus up to 52 KB of script, synthetic hosts approximating the real devices), fit either way.
+- **How measured:** pages fetched with `testpages/fetch.sh` (plus ESP32 and Albert Einstein) on 2026-11-30. The 7.5 MB run stands in for the reservation; it does not run any JS.
 
 ## 1. Where JS runs
 
@@ -49,7 +87,9 @@ On a task of its own, JS would need a lock around the document or a mirrored DOM
 | event dispatch | inside `touch`, `key` and `text_input`, from Blitz's `EventHandler` (it passes `&mut dyn Document`) | 200 ms |
 | timers, network and stream events, microtasks | in `tick`, after the network drain | 200 ms each; the whole tick stops starting new tasks after 30 ms, and the rest wait for the next tick |
 
-The budget is the existing interrupt (`Limits::time`, uncatchable). An entry that runs past it ends as a JS error, which is logged. A page interrupted three times has its scripts stopped (section 5).
+The budget is the existing interrupt (`Limits::time`, uncatchable). An entry that runs past it ends as a JS error, which is logged. A page interrupted three times has its scripts stopped (section 4).
+
+**Total budget per page load: 5 s of JS** from the first page script to the end of the `load` handlers. It covers compiling and running every page script plus the `DOMContentLoaded` and `load` handlers, counted on the engine clock across ticks. Past it, the page's scripts are stopped as for out of memory, and the page stays static. htmx compiles in 88–176 ms on the P4 (quickjs-emulated), so 5 s only stops runaways and pages far larger than the corpus.
 
 **Consequences:**
 - **Slow scripts cost frames.** Flings and band prefetch run inside `tick` too, so JS time in a tick delays them; the 30 ms JS budget per tick keeps them moving. The 200 ms entry budgets are a safety net against runaways. They do not deliver the 100 ms p95: small handlers do, and chunks 7 and 8 measure it.
@@ -69,7 +109,9 @@ The budget is the existing interrupt (`Limits::time`, uncatchable). An entry tha
 - **Stack:**
   - Without rquickjs's `parallel` feature, the stack top is set only when the runtime is created (`runtime/raw.rs: update_stack_top`). So every entry calls `JS_UpdateStackTop` itself, and the 256 KB JS stack limit (M0) counts from the entry point.
   - Native calls made from JS (fragment parsing, selector matching) run on top of that stack.
-  - The engine thread's 512 KB stack (`ENGINE_STACK`, both boards) holds the deepest entry (dispatch inside Blitz's event driver), plus 256 KB, plus native headroom. Chunk 3 measures it on both chips, and H1 confirms it on RV32.
+  - **The DOM thread's stack becomes 768 KB** (`ENGINE_STACK`, both boards, today 512 KB). That is today's 512 KB, which carries the engine without JS, plus the 256 KB JS stack limit. The JS bench thread used 512 KB with the same 256 KB limit, but it had no Blitz frames under it. The deepest entry is dispatch inside Blitz's event driver.
+  - The S3 already spawns that thread in PSRAM (`spawn_psram`); the P4 has PSRAM to spare.
+  - Chunk 3 measures the high-water mark (`uxTaskGetStackHighWaterMark`) on both QEMUs after the corpus and sets the final size; H1 confirms it on RV32.
 - **Idle and wake:**
   - `is_idle()` keeps its meaning (no navigation or subresource in flight) and ignores timers and open streams. Otherwise a `setInterval` page would never be idle, and the README's loop would spin.
   - The new `Browser::next_wake() -> Option<u64>` returns the milliseconds until the next timer, so a board loop can sleep until then. Stream and network events arrive through `tick` as before.
@@ -121,26 +163,32 @@ pub struct HostCx<'a> {
 - **Why not widen today's `Engine` trait:**
   - Widening it means designing an engine-neutral value, function and class API: rquickjs again, minus its macros.
   - The thin glue is the only part that changes with the engine. It maps about 150 members onto engine-free Rust (the `Dom` facade, timer heap, XHR state, SSE parser, URL), which is far less than a second binding layer.
-  - `Engine` keeps compile, bytecode and limits. **Owner question 1.**
+  - `Engine` keeps compile, bytecode and limits. Decided (coordinator, 2026-11-30): the seam sits here.
 
 ### Script loading order
 
 1. **The parse is unchanged** (chunked, with its stop). `<script>` text stays in the DOM, and the parser counts it as neither text nor CSS.
-2. **First resolve:** the page is styled and cut as today. The cut's budget subtracts `js_heap` when the kept tree has a classic script or an inline `on*` handler, and the host is enabled (section 4).
-3. **The kept tree's scripts are collected in tree order.**
+2. **First resolve:** the page is styled and cut as today. On a page allowed to run scripts (section 0), the cut's budget subtracts `js_heap` when the kept tree has a classic script or an inline `on*` handler (section 4).
+3. **A cut page runs no scripts if it lost one.** If the parse stop or the cut dropped any classic script, no script runs, so a page is never left half-initialised:
+   - **Parse stop:** when the parse stops early, the core scans the rest of the document's bytes for `<script` (ASCII, ignoring case) while they are still in memory. This is conservative: a `<script` inside a comment counts too.
+   - **Cut:** `find_cut` reports whether a script lies at or after the cut node in document order.
+   - **Then:** the page is cut again without the reservation (a second `find_cut` on the same styled tree, before anything is trimmed), so it shows as much as a page without scripts. It gets no JS runtime.
+   - **Scripts kept, reservation applied:** the cut with the reservation keeps every script, and the scripts run.
+   - Inline `on*` handlers on such a page are not compiled either.
+4. **The kept tree's scripts are collected in tree order.**
    - Collected: classic scripts, meaning no `type` or a JavaScript MIME type.
    - `type="module"` is logged and skipped, so `nomodule` scripts run.
    - Inline scripts take their text.
-   - `src` scripts are fetched through the subresource path: they count in `Limits::subresources`, and the new `Limits::script_bytes` (512 KB) caps each one. The bytecode cache is consulted once the source is in (section 7).
-4. **Run:** once every script is in, or has failed (a failed script is skipped and logged), they run in tree order.
+   - `src` scripts are fetched through the subresource path: they count in `Limits::subresources`, and the new `Limits::script_bytes` (512 KB) caps each one. A `src` on another origin is not fetched, and the page then runs no scripts, as for a dropped one.
+5. **Run:** once every script is in, or has failed (a failed script is skipped and logged), they run in tree order.
    - `async` runs like `defer`, since order is the simplest correct choice.
    - `document.readyState` is `interactive` while they run. Then `DOMContentLoaded` fires on the document and bubbles to `window`.
-5. **`load`:** fires on `window` (with `readyState = complete`) at the first tick after `DOMContentLoaded` with no subresource in flight.
-6. **Same tick:** if the scripts mutated the DOM, the tick resolves again once. For inline or cached scripts, the first frame on screen already shows their effect.
+6. **`load`:** fires on `window` (with `readyState = complete`) at the first tick after `DOMContentLoaded` with no subresource in flight.
+7. **Same tick:** if the scripts mutated the DOM, the tick resolves again once. For inline scripts, the first frame on screen already shows their effect.
 
 **Not done:**
 - Scripts never block parsing, so there is no `document.write`. It is a logged no-op.
-- A script element after the cut, or past a parse stop, never runs.
+- A script element after the cut, or past a parse stop, never runs, and then neither does any other (step 3).
 - Scripts that JS inserts later (`createElement('script')`, or htmx processing swapped content) run when they are inserted. That is phase 3 and only if the corpus needs it; the M0 fixtures do not exercise it.
 
 The spike ran the corpus in exactly this order ("in document order, inline and external, as deferred"), with no exceptions.
@@ -211,7 +259,15 @@ The spike ran the corpus in exactly this order ("in document order, inline and e
   - When that passes the budget, the end of the document is cut, exactly as for a late stylesheet (test `content_shown_after_the_cut_is_charged`).
   - Cutting only removes content, so a page cannot oscillate, but content that was cut does not come back.
   - Wrappers of nodes the cut removed become dead handles (above).
-- **The "cut short" figure:** the note's "shown of total bytes" figure maps slab slots to parse byte marks. Nodes created by scripts reuse slots, so that mapping is meaningless once scripts have run. After the page's first script, a later cut writes the note without a byte figure.
+- **`fit_page` assumes slab slots follow parse order, and script-created nodes break that.** Three places rely on it:
+  - `cut.marks` maps a node's slot to the input bytes parsed before it;
+  - the note's `data-shown` figure comes from that mapping;
+  - `slab_cost(cut.nodes, doc)` charges the slots the parse filled and the cut emptied, counted from the parse's node total.
+
+  Nodes that scripts create or free take and reuse slots in any order. A later cut would then read wrong marks, and `slab_cost` would miss the slots that scripts filled. **Chunk 1 owns the fix** and its tests. The direction:
+  - charge emptied slots from the slab itself (slots allocated minus live nodes), not from `cut.nodes`;
+  - keep the byte mapping for the first cut only;
+  - once scripts have run, write the note without a byte figure.
 - **Bytes that cross the facade are charged:**
   - **Detached nodes:** at the unstyled node weight (380 B, the "makes nothing" unit of the styled bound), plus 2 B per byte of their text and attributes (the parse bound's text weight).
   - **Connected nodes:** text is already charged by the styled bound. Attribute bytes are not (`cost.rs` has no attribute weight, and on parsed pages `document_bytes` bounds them), so the facade keeps a per-page total of the attribute bytes scripts add, charged at 2 B per byte.
@@ -225,10 +281,10 @@ The spike ran the corpus in exactly this order ("in document order, inline and e
 The 12 MB engine heap is 2.0 MB fixed, plus `page_heap` (9 MB), plus 1 MB of margin for shapes the fit has not seen (docs/m1/truncate.md).
 
 - **`Limits::js_heap`, default 1.5 MB on the P4:**
-  - **Reserved on script pages:** on a page whose kept tree has a classic script or an element with an `on*` attribute (the first cut's walk checks both), and whose host is enabled, `fit_page`'s budget is `page_heap − rules − images − reserve − js_heap`. A script page shows up to 7.5 MB of laid-out page. A page without scripts loses nothing.
+  - **Reserved on script pages:** on a page allowed to run scripts (section 0) whose kept tree has a classic script or an element with an `on*` attribute (the first cut's walk checks both), `fit_page`'s budget is `page_heap − rules − images − reserve − js_heap`. A script page shows up to 7.5 MB of laid-out page. A page without scripts, or off the allow-list, loses nothing. The cost on real pages is the table in section 0.
   - **Fixed, not live:** it is a fixed reservation, as `css_reserve` is. Charging the live JS heap would make the cut depend on GC timing. The reservation is deterministic.
   - **The JS limit:** `JS_SetMemoryLimit(js_heap)`. QuickJS counts every allocation it makes through rquickjs's allocator hook: runtime, context, wrappers, strings and bytecode.
-  - **Why 1.5 MB:** htmx peaks at 959 KB with source and 817 KB from stripped bytecode (quickjs-emulated). Native wrappers are smaller than the M0 stub's JS objects, so 1.5 MB leaves about 0.7 MB for growth in a 24 h run. **Owner question 2:** take 1.5 MB from `page_heap` on script pages. The S3 boards set their own (smaller) limits.
+  - **Why 1.5 MB:** htmx peaks at 959 KB with source and 817 KB from stripped bytecode (quickjs-emulated). Native wrappers are smaller than the M0 stub's JS objects, so 1.5 MB leaves about 0.7 MB for growth in a 24 h run. **Owner question (b).** The S3 boards set their own (smaller) limits.
 - **Rust-side host state** sits outside QuickJS's count, so it is bounded by counts:
   - at most 256 timers;
   - at most 8 requests and 4 streams per page;
@@ -247,7 +303,7 @@ The 12 MB engine heap is 2.0 MB fixed, plus `page_heap` (9 MB), plus 1 MB of mar
     - wrappers are released, the context and runtime are dropped, and detached nodes are freed;
     - the document stays as it is, a static page that still renders, scrolls and follows links.
   - Below 75 %, the error is logged as an ordinary JS error.
-  - Three interrupts on one page stop its scripts the same way. The board log gets one line. **Owner question 4.**
+  - Three interrupts on one page, or passing the 5 s load budget, stop its scripts the same way. The board log gets one line. Decided (coordinator): stop and stay static, never reload, because a reload can loop.
 
 ## 5. API surface for the corpus, in phases
 
@@ -268,21 +324,38 @@ The union of the four items is 143 logged paths on 35 interfaces, about 100 dist
   - for checkboxes and radios, after the default action toggles them;
   - for text inputs, on blur if the value changed since focus;
   - for selects and range inputs, when their value changes.
-- **Possible caveat:** I did not find select or range interaction in blitz-dom's event code (to be confirmed in chunk 4). If Blitz lacks it, ESPHome's mode select and Tasmota's slider run their handlers only when changed programmatically, and touch cannot operate them: an engine gap, owner-visible, tracked as its own node if confirmed.
+- **Confirmed gap: Blitz cannot operate `<select>` or `<input type=range>`.** In our fork at the pin (`6ab4e72b`), blitz-dom knows `select` only as focusable, as a form-owner element and as an accessibility role; `range` appears only as the slider accessibility role.
+  - There is no option list, no option choice and no slider drag in its pointer or keyboard code.
+  - So ESPHome's mode select and Tasmota's slider can be changed only by scripts. Touch cannot change them, and their `change` handlers never fire from a tap.
+  - Roadmap `eng-select-and-range-inputs` tracks the engine work: a fork patch or a core-drawn picker. J2's own `change` synthesis is ready for them when they exist.
 
 Not in J2:
 - **`Intl`** (absent in QuickJS-ng);
 - **`TextEncoder`/`TextDecoder` and `structuredClone`** (not in the corpus; cheap to add later);
 - **`Worker`, `IndexedDB`, `navigator.serviceWorker`** (left `undefined`);
-- **CORS:** not enforced. The corpus pages talk to their own origin on the LAN. The cookie jar sends matching cookies with every request (`withCredentials` and `credentials` are accepted and ignored), which is the jar's existing `SameSite` gap. It is recorded in the ADR.
+- **Cross-origin requests:** refused (section 6), so there is no CORS machinery.
 
 ## 6. Network, timers and streams on `Net`
 
+- **Same origin only.** A script's fetch, XHR, WebSocket and EventSource must target the page's own origin: the same host and port, with the scheme `http` or `ws` on an `http` page and `https` or `wss` on an `https` page. Anything else fails the way a network error does, and the first one per page is logged:
+  - fetch rejects with a `TypeError`;
+  - XHR fires `error`;
+  - a WebSocket fires `error`, then `close` with 1006;
+  - an EventSource fires `error` and does not reconnect.
+
+  Redirects are checked hop by hop where the adapter reports them, and the final URL always is.
+  - **Evidence from the M0 logs** (docs/m0/js-spike/report-i686.md, the fixtures' page URLs):
+    - the dashboard (page `http://panel.local:8123/`) uses `location.origin` for `GET /api/states`, the service POSTs and `ws://panel.local:8123/api/websocket`;
+    - htmx (`http://garage.local/`) uses `/status`, `/door/toggle`, `/details`, `/setpoint`;
+    - Tasmota (`http://192.168.1.50/`) uses `.?m=1…`;
+    - ESPHome v1 (`http://livingroom.local/`) uses `/events` and the `/switch/…`, `/light/…`, `/cover/…`, `/select/…` POSTs.
+  - **No cross-origin call in any of the four.** The one caveat is the dashboard: it is synthetic and assumes it is served by Home Assistant itself (for example from HA's `www` folder). A dashboard on another host would need HA's origin on the list *and* cross-origin access, which J2 does not give.
+  - Cookies go with these same-origin requests (`withCredentials` and `credentials` are accepted and have no effect).
 - **Requests:** fetch and XHR call `HostNet::fetch`, which is `Net::fetch` behind the core's existing layers: HTTP cache, then cookies and `Accept-Encoding` (wire), then decoding.
   - Requests from JS skip the cache's back-navigation `allow_stale`, and their responses are cached by the usual rules.
   - `Request::max_bytes` = `script_bytes`.
   - JS cannot set `Cookie`, `Host`, `Accept-Encoding`, `Content-Length`, `Connection` or `Origin` (the Fetch API's forbidden list); the core sets them.
-  - `Method` gains `Put`, `Delete`, `Patch`, `Head` and `Options`. That is an API change, made while nothing is published (htmx's `hx-put` and `hx-delete`; the corpus uses GET and POST only).
+  - `Method` gains `Put`, `Delete`, `Patch`, `Head` and `Options` (htmx's `hx-put` and `hx-delete`; the corpus uses GET and POST only). `Method` is not `#[non_exhaustive]` today (`net.rs`), so chunk 2 adds the attribute together with the variants. That is a breaking change, made once, while nothing is published.
   - XHR `timeout` is a host timer that calls `Net::cancel` and fires `timeout`. Responses go to the host through `on_response` (the core routes them by `ReqId`, beside the document's and subresources' `Pending`).
 - **Streams:** `Net` gets four defaulted methods, so existing adapters compile unchanged and report streams as unsupported.
 
@@ -305,7 +378,11 @@ trait Net {
 ```
 
 - **One primitive for both kinds:**
-  - **WebSocket:** framing, ping and pong and the close handshake stay in the adapter. On the device that is ESP-IDF's `esp_websocket_client` over the `esp_transport` that `esp_http_client` already links (owner question 7); in the simulator it is `tungstenite`, host only.
+  - **WebSocket:** framing, ping and pong and the close handshake stay in the adapter. In the simulator it is `tungstenite`. The device client is chosen in chunk 7, which measures both candidates' flash on the S3:
+    - `tungstenite` over ESP-IDF's TCP and TLS (Rust);
+    - ESP-IDF's `esp_websocket_client` (C, over the `esp_transport` that `esp_http_client` already links).
+
+    The owner prefers Rust where possible, so `tungstenite` is the default unless the S3's room rules it out.
   - **EventSource:** the adapter streams the body of a GET. The host's engine-free Rust parses the text event stream (`event`, `data`, `id`, `retry`) and reconnects with `Last-Event-ID` after the `retry` delay (default 3 s).
 - **The wire layer applies to both:** cookies on the handshake and the request, and `Set-Cookie` from the handshake response. The HTTP cache never sees streams.
 - **`tick` drains streams** with `poll_stream` after `poll`, within the tick's JS budget. A stream's events wait in its queue, which is bounded at 64 KB; past that, a WebSocket closes with 1009 and an EventSource reconnects.
@@ -315,12 +392,18 @@ trait Net {
   - `sessionStorage` is in RAM for the `Browser`'s life.
 - **Keys:** the `ls.` and `jsbc.` prefixes cannot collide with the HTTP cache's keys (16 hex digits, then `.h` or `.b`) or with `cookies.jar`.
 
-## 7. Bytecode cache
+## 7. Bytecode cache (later, only if compile time matters)
+
+**Not part of the main J2 path.** The cache is its own chunk (`js-j2-bytecode-cache`), started only if hardware numbers (J1 or chunk 8) show that compiling page scripts misses a target. The quickjs-emulated estimate is 88–176 ms for htmx and 3–8 ms for the other three items, inside every target. Until then:
+- scripts are compiled at every load;
+- the QuickJS host chunk already makes `Engine::from_bytecode` `unsafe`, so nothing can feed it bytes from the store by accident.
+
+The design below is fixed now, so the chunk starts from it.
 
 - **Threat model:**
   - The store is an SD card (ADR 0010), which anyone with the device in hand can rewrite.
   - `JS_ReadObject` does not validate its input, so forged bytecode is native code execution, and corruption is a crash.
-  - A plain checksum stops corruption, not forgery. **Decision: a keyed MAC under a per-device secret** (owner question 5).
+  - A plain checksum stops corruption, not forgery. **Decision: a keyed MAC under a per-device secret.**
 - **Key:** `jsbc.<32 hex>`, a SipHash-2-4 128-bit hash of the script's source under secret key k1.
   - Keying by source rather than URL caches inline scripts too, and can never serve bytecode for a source that changed.
   - Without k1 a page cannot steer two sources onto one key.
@@ -336,6 +419,7 @@ trait Net {
   - The only caller is `bytecode::load(&Verified)`.
   - `Verified` can only be built by the function that checked the MAC, the build id and the length.
 - **Policy:**
+  - Stripped bytecode also saves heap (141 KB for htmx), which is a second reason to build the chunk if `js_heap` turns out tight.
   - Scripts under 2 KB are not cached, because they compile faster than a store read.
   - Bytecode is stripped (no source kept), so htmx saves 141 KB of heap. `Function.prototype.toString` then returns a stub body, which none of the corpus uses (M0).
   - An entry that fails the check is removed and the script is compiled. It is written back after a successful compile, at most one per tick.
@@ -352,12 +436,13 @@ There is no measurement yet. The estimate is per member, from code shape, at `op
 
 | phase | estimate | basis |
 |---|---|---|
-| P1 host: trait, facade read side, script loading, timers, console, sweep, bytecode cache | 30–50 KB | about 40 facade and host functions, SipHash (shared) |
+| P1 host: trait, facade read side, script loading, timers, console, sweep | 25–45 KB | about 40 facade and host functions |
 | P1 DOM core and events, about 100 bound members | 70–130 KB | 100 × 0.3–0.6 KB glue, plus facade writes, events, inline handler compile |
 | P2 network: XHR, fetch, Headers, FormData, URL, URLSearchParams, EventSource, WebSocket | 35–60 KB | about 60 members, SSE parser, stream plumbing in the core |
-| P2 device WebSocket client (`esp_websocket_client`, C) | 10–20 KB | its own code; `esp_transport` is already linked by `esp_http_client` |
+| P2 device WebSocket client (chunk 7 picks) | 10–60 KB | `esp_websocket_client` 10–20 KB (its `esp_transport` is already linked); `tungstenite` with `sha1`, `base64` and `httparse` about 40–60 KB |
 | P3 storage, location, history, CSS.escape, XPath stub, stub table | 15–35 KB | about 40 members, mostly trivial |
-| **total** | **165–300 KB** | against **362 KB left** on `s3-qemu-browser` with the engine |
+| bytecode cache (later chunk, if built) | 3–6 KB | SipHash (`siphasher`, already locked), the header check |
+| **total** | **155–330 KB** | against **362 KB left** on `s3-qemu-browser` with the engine |
 
 - **It fits, with little to spare.** If chunk 3's measurement points past the room, the trims, in order of size, are:
   - drop QuickJS's `JS_ComputeMemoryUsage` and its `fprintf` family (about 26 KB, quickjs-emulated);
@@ -365,13 +450,20 @@ There is no measurement yet. The estimate is per member, from code shape, at `op
   - trim fonts and Stylo tables.
 
   `budget.toml` is not raised without the owner (ADR 0004).
-- **The measurement suite no longer fits once J2 lands.** `js-bench` (+237 KB) has only 124 KB left on the S3 today. So the S3 CI gate moves to the production `js` image (engine plus J2), and `js-bench` keeps running on the P4 QEMU only, or as a reduced suite on the S3. **Owner question 6.**
+- **The measurement suite no longer fits once J2 lands.** `js-bench` (+237 KB) has only 124 KB left on the S3 today. So the S3 CI gate moves to the production `js` image (engine plus J2), and `js-bench` keeps running on the P4 QEMU only, or as a reduced suite on the S3. Decided (coordinator); the budget stays at 8 MiB.
 - **The P4 has room:** 1.23 MiB is left with the engine.
 
 ## 9. Test plan
 
 - **Host, core** (`crates/embedded-browser`, no C):
-  - a Rust mock `ScriptHost` checks the hook: script order, `defer`, `async` and `module` handling, `DOMContentLoaded` and `load` timing, scripts past the cut and past a parse stop not running, and the `js_heap` reservation shrinking the cut deterministically;
+  - a Rust mock `ScriptHost` checks the hook:
+    - script order, and `defer`, `async` and `module` handling;
+    - `DOMContentLoaded` and `load` timing;
+    - the allow-list: off by default, on by origin, no host calls off the list;
+    - a page whose cut or parse stop drops a script runs none, and is cut without the reservation;
+    - the `js_heap` reservation shrinking the cut deterministically;
+    - the slab-slot fix: a cut after script-created and script-freed nodes charges the right slots;
+    - cross-origin requests refused;
   - the facade: detach-not-drop, `release`, the detached-node charge and its `RangeError`, `innerHTML` with `HtmlProvider`, `submit` and `change` synthesis;
   - `next_wake` and `is_idle`;
   - stream defaults on an old `Net`.
@@ -391,7 +483,7 @@ There is no measurement yet. The estimate is per member, from code shape, at `op
   - Assert, after warm-up: Blitz node count, identity-map size, listener count, timer count, streams, the JS heap after `JS_RunGC`, and the host's in-flight bytes. Each is flat, or bounded by the cut.
   - **ESPHome's log:** whether its handler appends to `<pre id="log">` without bound is to be confirmed on the fetched script in chunk 6. If it does, its steady state is the cut (newest lines fall off the end), and the soak asserts that each log event's time stays bounded once at the cut. This needs checking, since `innerHTML +=` re-serialises the whole log.
 - **QEMU:**
-  - **P4** (`-icount`): the corpus through the real `Browser` with JS, for instruction counts of page load, cached load and touch→pixel per tap, converted as in quickjs-emulated.
+  - **P4** (`-icount`): the corpus through the real `Browser` with JS, for instruction counts of page load and touch→pixel per tap, converted as in quickjs-emulated, and the DOM thread's stack high-water mark.
   - **S3:** the dashboard golden after its scripts ran against the fixture net, the size gate on the `js` image and the realign scan.
 - **Hardware (H1):** touch→pixel p95 ≤ 100 ms, measured from the touch interrupt to the panel flush of the damage over the corpus taps, and the 24 h soak on the P4 with a real Tasmota or ESPHome device and the dashboard against a test server. The S3 follows when its boards exist.
 
@@ -399,31 +491,45 @@ There is no measurement yet. The estimate is per member, from code shape, at `op
 
 | # | node | chunk | lane | depends on | parallel with |
 |---|---|---|---|---|---|
-| 0 | `js-decide-j2-design` | owner accepts this design and ADR 0011 (questions below) | owner | — | — |
-| 1 | `js-j2-script-hook` | core: `ScriptHost`, `NoScripts`, `HostCx`, the `Dom` facade over `DocumentMutator`, `HtmlProvider` in `DocumentConfig`, script collection and order, `js_heap` and `script_bytes` limits, the detached-node charge, `next_wake`, `submit` and `change` synthesis; mock-host tests | host | 0 | 2 |
-| 2 | `js-j2-net-streams` | core and sim: `Method` additions, the stream API with defaults, wire layer for streams, routing host requests by `ReqId`; `SimNet` streams (tungstenite); a fixture `Net` for tests | host | 0 | 1 |
-| 3 | `js-j2-quickjs-host` | `embedded-browser-js`: `QuickJsHost` (runtime per document, entry guard with the `HostCx` pointer, `JS_UpdateStackTop` and budgets), timers, console, microtasks, OOM and interrupt policy, bytecode cache with SipHash MAC, `unsafe from_bytecode`; **S3 size probe** (`innerHTML` get and set, `querySelector`, one event and a few getters; image delta, refit section 8); stack depth on both QEMUs | host, with one docker run | 1 | — |
+| 0 | `js-decide-j2-design` | owner answers the three questions below and accepts ADR 0011 | owner | — | — |
+| 1 | `js-j2-script-hook` | core: `Config::scripts` allow-list, `ScriptHost`, `NoScripts`, `HostCx`, the `Dom` facade over `DocumentMutator`, `HtmlProvider` in `DocumentConfig`, script collection and order, the no-script-if-one-was-dropped rule, `js_heap` and `script_bytes` limits, the detached-node charge, **the slab-slot fix in `fit_page`** (marks, `data-shown`, `slab_cost`), same-origin checks, `next_wake`, `submit` and `change` synthesis; mock-host tests | host | 0 | 2 |
+| 2 | `js-j2-net-streams` | core and sim: `#[non_exhaustive]` on `Method` plus its new variants, the stream API with defaults, wire layer for streams, routing host requests by `ReqId`; `SimNet` streams (tungstenite); a fixture `Net` for tests | host | 0 | 1 |
+| 3 | `js-j2-quickjs-host` | `embedded-browser-js`: `QuickJsHost` (runtime per document, entry guard with the `HostCx` pointer, `JS_UpdateStackTop` and budgets), timers, console, microtasks, OOM, interrupt and 5 s load-budget policy, `unsafe from_bytecode`; **S3 size probe** (`innerHTML` get and set, `querySelector`, one event and a few getters; image delta, refit section 8); stack high-water mark on both QEMUs, `ENGINE_STACK` set | host, with one docker run | 1 | — |
 | 4 | `js-j2-dom-bindings` | wrappers, prototypes, weak identity map with tree anchors, sweep and GC; P1 DOM core and events (dispatch through the adapter, inline handlers with scope); stub-and-log table | host | 3 | 5 |
 | 5 | `js-j2-network-apis` | P2: XHR, fetch, Headers, AbortController, FormData, URL, URLSearchParams, EventSource (parser, reconnect), WebSocket | host | 2, 3 | 4 (separate modules; one shared registration list) |
 | 6 | `js-j2-corpus-soak` | P3 members, `localStorage` on `BlobStore`; the corpus tests with the fixture oracle, the virtual 24 h soak, the heap-cap script cases | host | 4, 5 | — |
-| 7 | `js-j2-on-device` | `EspNet` streams (`esp_websocket_client`, streaming GET for SSE), board wiring (`js` feature builds `QuickJsHost`, NVS secret), the S3 gate on the `js` image, the corpus in both QEMUs | docker | 6 | — |
+| 7 | `js-j2-on-device` | `EspNet` streams: the WebSocket client choice (`tungstenite` unless the S3's flash rules it out, measured against `esp_websocket_client`) and a streaming GET for SSE; board wiring (`js` feature builds `QuickJsHost`, `Config::scripts` from the board config); the S3 gate on the `js` image; the corpus in both QEMUs | docker | 6 | — |
 | 8 | `js-j2-hardware-targets` | touch→pixel p95 and the 24 h soak on the P4 | hardware | 7, `js-j1-quickjs-on-p4` | — |
+| 9 | `js-j2-bytecode-cache` | only if J1 or chunk 8 shows that compiling misses a target: the section 7 cache (keyed source hash, build id, SipHash MAC, NVS secret, `Verified`) | host | 6, `js-j1-quickjs-on-p4` | 7, 8 |
 
 - **The host chunks do not wait for hardware.** Only chunk 8 needs H1, through J1's node.
 - **Chunks 1 and 2** touch different files (`engine.rs` and `lib.rs` against `net.rs`, `wire.rs` and the simulator), so two workers can run at once.
 - **Chunks 4 and 5** share only the global registration list.
+- **Engine gap outside J2:** `eng-select-and-range-inputs` (Blitz cannot operate selects and sliders) is not a prerequisite of any chunk. Only the J2 umbrella's "the corpus pages work" waits on it.
 - **Chunk 3's size probe** is the one design-shaping result left: if it points past the S3's room, the phases are reordered or trimmed before chunks 4 and 5 start.
 
 ## Owner questions
 
-1. **Where the "replaceable engine" seam sits.** Recommendation: `ScriptHost` and `Dom` in the core, the web-API logic in engine-free Rust, and thin rquickjs glue. Replacing the engine means rewriting the glue. The alternative widens the `Engine` trait into an engine-neutral value, function and class API: more code and more flash for a replacement that may never come.
-2. **`js_heap`:** 1.5 MB reserved from `page_heap` on script pages, so they lay out up to 7.5 MB. Recommendation: yes, 1.5 MB on the P4. The S3 value is set with its page budget.
-3. **Every script runs as deferred, after the cut:** no `document.write`, scripts see the whole kept DOM, and scripts after the cut never run. Recommendation: yes. This is what the spike ran, and the corpus passed.
-4. **Out of memory or three interrupts stop the page's scripts,** and the page stays as a static page. Recommendation: yes. The alternative, reloading the page, can loop.
-5. **Bytecode integrity:** a keyed MAC under a per-device secret in NVS. The alternative, a plain checksum, trusts the SD card. Recommendation: the MAC. It costs nothing in flash (`siphasher` is already linked).
-6. **S3 CI:** gate the production `js` image, and run the `js-bench` suite on the P4 only once J2 makes it too big for the S3. Recommendation: yes. The budget stays at 8 MiB.
-7. **Device WebSocket client:** ESP-IDF's `esp_websocket_client` (C, platform, about 10–20 KB) or Rust `tungstenite` (about 40–60 KB with its dependencies). Recommendation: `esp_websocket_client`, since the adapter already uses ESP-IDF's C HTTP client.
-8. **Caveats to accept:**
-   - CORS is not enforced, and cookies go with every matching request.
-   - Layout reads return the last layout.
-   - If Blitz has no select or range interaction (to be confirmed), ESPHome's select and Tasmota's slider cannot be operated by touch until that engine gap is filled.
+**(a) Which sites may run scripts.**
+- Recommendation: off by default, and an allow-list of origins in `Config::scripts` that the board config fills with the user's devices (section 0).
+- J4's auto mode comes later. Pages off the list are unchanged.
+
+**(b) The memory trade.**
+- A page that runs scripts is cut at 7.5 MB instead of 9 MB, which gives 1.5 MB for JS.
+- On the heap-cap and Wikipedia pages that would show 17–32 % less of the pages that are cut (table in section 0). The corpus pages fit whole either way.
+- Recommendation: accept 1.5 MB on the P4. With the allow-list, only the user's own device pages pay it, and they are small.
+
+**(c) Accept the design and ADR 0011.**
+
+**Decided** (coordinator, 2026-11-30), recorded here and no longer open:
+- the swap point is above the bindings (`ScriptHost` and `Dom` in the core, thin rquickjs glue);
+- every script runs as deferred, after the cut, with no `document.write`;
+- out of memory, three interrupts or the 5 s load budget stop the page's scripts, and the page stays static;
+- the S3 CI gates the production `js` image, and the `js-bench` suite runs on the P4 only once it no longer fits;
+- script requests are same-origin only;
+- the bytecode cache waits for hardware numbers, and `from_bytecode` is `unsafe` from chunk 3;
+- the WebSocket client is chosen in chunk 7, Rust by default.
+
+**Accepted limits:**
+- layout reads return the last layout;
+- selects and sliders cannot be operated by touch until `eng-select-and-range-inputs` is done.

@@ -154,6 +154,7 @@ flowchart TB
 | M0 go or no-go | ✔ done · n/a | The owner chose go with Blitz: it builds for the P4 with two shallow shims, the image is 6.3 MiB and peak heap is at most 10.5 MB. |
 | M1 render slice | ✔ done · unrated | The core library and the PC simulator load and draw the test pages, redrawing only what changed, within the memory budget. |
 | M1 side-by-side review | ○ next | The owner compares our rendering with a real browser and signs off. |
+| Touch-operable selects and sliders | ○ next | Let a finger open a drop-down list and pick an option, and drag a slider; Blitz draws both but cannot operate them. |
 | Shadow DOM in Blitz | ⏸ parked | Contribute shadow DOM support to Blitz, the path to running Home Assistant on the device. Tracked, not planned. |
 | Fork fix for 64-bit atomics | ⏸ parked | blitz-dom and anyrender use 64-bit atomics everywhere; patching our own fork of them would let us drop the custom target specs. |
 | Fork fix for font file mapping | ⏸ parked | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. |
@@ -169,12 +170,13 @@ flowchart TB
 | Accept the J2 script design | ○ next | The owner reviews how scripts get a DOM and web APIs on the device (threading, bindings, memory, network, bytecode cache, flash) and accepts or changes it. |
 | Script hook in the core | ⛔ blocked | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
 | Streaming connections on the network seam | ⛔ blocked | Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods. |
-| QuickJS script host and size probe | ⛔ blocked | Run page scripts in QuickJS through the new hook, with timers, limits and a safe bytecode cache, and measure what bindings cost in S3 flash. |
+| QuickJS script host and size probe | ⛔ blocked | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. |
 | DOM bindings and events for scripts | ⛔ blocked | Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity. |
 | Network APIs for scripts | ⛔ blocked | Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource. |
 | Corpus pages and a simulated day | ⛔ blocked | Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing. |
 | Scripts in the board firmware | ⛔ blocked | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. |
 | P4 script speed and soak | ⛔ blocked | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. |
+| Cache compiled scripts on storage | ⛔ blocked | Keep compiled scripts on the SD card so pages load faster, but only if the hardware shows that compiling is too slow. |
 | J2 minimal DOM and web APIs | ⛔ blocked | Give scripts a small DOM and the web calls small dashboards use. |
 | J3 remote browser mode | ⏸ parked | Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer. |
 | J4 auto local or remote mode | ⏸ parked | Pick local or remote rendering for each site automatically. |
@@ -187,6 +189,7 @@ flowchart TB
 <!-- BEGIN GENERATED: ready-now -->
 **host**
 
+- `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `ci-keyboard-heap-gate`: Keyboard in the heap gate
 - `eng-defect-implicit-submit-multifield`: Enter skips multi-field forms
 - `eng-lazy-text-layout`: Lay out text near the screen
@@ -283,9 +286,9 @@ Generated on 2026-11-30.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 35 nodes (28 done, 3 next, 3 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 36 nodes (28 done, 4 next, 3 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 7 nodes (3 done, 4 blocked)
-- [js - JavaScript](roadmap/tracks/js.md): 23 nodes (6 done, 1 next, 10 blocked, 2 parked, 4 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 24 nodes (6 done, 1 next, 11 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 5 nodes (4 done, 1 next)
 - [doc - documentation](roadmap/tracks/doc.md): 3 nodes (3 done)
 <!-- END GENERATED: tracks -->
