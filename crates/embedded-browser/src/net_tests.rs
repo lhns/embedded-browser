@@ -256,6 +256,82 @@ fn cookies_are_scoped_by_path_host_domain_and_secure() {
     );
 }
 
+// ---- redirects ----
+
+#[test]
+fn a_redirect_hop_sets_its_cookie_for_its_own_url_and_the_next_hop_sends_it() {
+    let mut net = TestNet::default();
+    net.reply(
+        "http://t/login",
+        302,
+        &[("Location", "/home"), ("Set-Cookie", "sid=1; Path=/")],
+        b"",
+    );
+    net.reply(
+        "http://t/home",
+        302,
+        &[
+            ("Location", "http://other/x"),
+            ("Set-Cookie", "second=2; Path=/"),
+        ],
+        b"",
+    );
+    net.page("http://other/x", &[], PAGE);
+    let mut b = browser(net);
+    load(&mut b, "http://t/login");
+
+    assert_eq!(*b.load_status(), LoadStatus::Loaded);
+    assert_eq!(b.url(), Some("http://other/x"), "the final URL");
+    assert!(has(&b, "p"));
+    let urls: Vec<_> = b.net().log.iter().map(|r| r.url.as_str()).collect();
+    assert_eq!(urls, ["http://t/login", "http://t/home", "http://other/x"]);
+    assert_eq!(cookie_sent(&b, "http://t/login"), None);
+    assert_eq!(cookie_sent(&b, "http://t/home").as_deref(), Some("sid=1"));
+    assert_eq!(
+        cookie_sent(&b, "http://other/x"),
+        None,
+        "not sent to another host"
+    );
+    assert_eq!(b.wire.jar.len(), 2, "both hops' cookies are kept");
+}
+
+#[test]
+fn a_303_after_a_post_becomes_a_get_without_the_body() {
+    let mut net = TestNet::default();
+    net.page(
+        "http://t/form",
+        &[],
+        r#"<form method="post" action="/post"><input name="q" value="x">
+           <button id="go" type="submit">go</button></form>"#,
+    );
+    net.reply("http://t/post", 303, &[("Location", "/done")], b"");
+    net.page("http://t/done", &[], r#"<p id="done">ok</p>"#);
+    let mut b = browser(net);
+    load(&mut b, "http://t/form");
+    let doc = b.engine.doc_mut();
+    let node = doc.get_node(doc.get_element_by_id("go").unwrap()).unwrap();
+    let (p, s) = (node.absolute_position(0.0, 0.0), node.final_layout().size);
+    let p = Point::new((p.x + s.width / 2.0) as i32, (p.y + s.height / 2.0) as i32);
+    b.touch(TouchEvent::Down(p));
+    b.touch(TouchEvent::Up(p));
+    settle(&mut b);
+    assert!(has(&b, "done"));
+    let log = &b.net().log;
+    assert_eq!(log[1].method, Method::Post);
+    assert_eq!(log[2].url, "http://t/done");
+    assert_eq!(log[2].method, Method::Get);
+    assert!(log[2].body.is_empty());
+}
+
+#[test]
+fn a_redirect_loop_fails_the_load() {
+    let mut net = TestNet::default();
+    net.reply("http://t/a", 302, &[("Location", "/a")], b"");
+    let mut b = browser(net);
+    load(&mut b, "http://t/a");
+    assert!(matches!(b.load_status(), LoadStatus::Failed(m) if m.contains("redirect")));
+}
+
 #[test]
 fn cookies_expire_and_are_deleted() {
     let mut net = TestNet::default();

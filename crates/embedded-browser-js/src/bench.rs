@@ -221,7 +221,8 @@ fn cold(cfg: &BenchConfig, r: &mut Report) {
             Err(e) => return r.fail(&format!("cold: {e}")),
         };
         let t = Instant::now();
-        let script = match e.from_bytecode(&bytecode) {
+        // SAFETY: `bytecode` comes from `to_bytecode` of this build, above.
+        let script = match unsafe { e.from_bytecode(&bytecode) } {
             Ok(s) => s,
             Err(e) => return r.fail(&format!("cold load: {e}")),
         };

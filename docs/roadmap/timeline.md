@@ -4,7 +4,7 @@
 
 [Back to the page](../roadmap.md)
 
-Generated on 2026-11-30. Open bars end on that date.
+Generated on 2026-12-01. Open bars end on that date.
 
 <!-- BEGIN GENERATED: timeline -->
 ```mermaid
@@ -42,10 +42,19 @@ gantt
     Load status of the last navigation :eng_load_status, 2026-11-29, 2026-11-29
     Cut the page after styling it :eng_cut_after_style, 2026-11-30, 2026-11-30
     Give pages 1 MB more heap? :eng_decide_page_heap_10, 2026-11-30, 2026-11-30
+    The core follows redirects :eng_redirects_in_core, 2026-11-30, 2026-11-30
+    Stale copy on network error :eng_cache_stale_on_error, 2026-11-30, 2026-11-30
+    Cut while images are in flight :eng_defect_cut_before_subresources, 2026-11-30, 2026-11-30
+    The cut note re-cut itself :eng_defect_cut_note_recut, 2026-11-30, 2026-11-30
+    Trailing comment empties the body :eng_defect_cut_after_body, 2026-11-30, 2026-11-30
+    Text cut mid-word :eng_defect_cut_mid_word, 2026-11-30, 2026-11-30
+    Styled cut - the gaps :eng_cut_gaps, 2026-11-30, 2026-11-30
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     S3 crash in first paint :plat_defect_s3_paint_crash, 2026-11-27, 2026-11-28
     Engine on the S3 in QEMU :plat_esp_adapters_s3_qemu, 2026-11-29, 2026-11-29
+    EspNet keeps every Set-Cookie :plat_espnet_all_headers, 2026-11-30, 2026-11-30
+    S3 firmware uses load status :plat_s3_load_status, 2026-11-30, 2026-11-30
     section js - JavaScript
     No JavaScript in v1 :js_no_js_in_v1, 2026-11-27, 2026-11-27
     Run corpus scripts in QuickJS :js_host_spike, 2026-11-27, 2026-11-27
@@ -57,17 +66,19 @@ gantt
     QuickJS-ng as the JS engine :js_engine_quickjs_ng, 2026-11-30, 2026-11-30
     JavaScript on the S3 boards too :js_on_device_s3, 2026-11-30, 2026-11-30
     QuickJS runs in the emulators :js_quickjs_emulated, 2026-11-30, 2026-11-30
-    Accept the J2 script design :js_decide_j2_design, 2026-11-30, 2026-11-30
+    Accept the J2 script design :js_decide_j2_design, 2026-11-30, 2026-12-01
     section ci - build and test
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27
     Licence check in CI :ci_licence_check, 2026-11-28, 2026-11-28
     Gate engine heap and device total :ci_gate_engine_and_device_heap, 2026-11-29, 2026-11-29
+    Keyboard in the heap gate :ci_keyboard_heap_gate, 2026-11-30, 2026-11-30
+    CI pin checks and pinned actions :ci_house_pins_and_cache, 2026-11-30, 2026-11-30
     section doc - documentation
     Name the project :doc_name_embedded_browser, 2026-11-27, 2026-11-27
     Make the repository public :doc_public_repo, 2026-11-27, 2026-11-27
     Choose the test page corpus :doc_corpus_choice, 2026-11-27, 2026-11-27
 ```
 
-Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `js-j1-quickjs-on-p4`, `js-j2-script-hook`, `js-j2-net-streams`, `js-j2-quickjs-host`, `js-j2-dom-bindings`, `js-j2-network-apis`, `js-j2-corpus-soak`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-bytecode-cache`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`, `ci-keyboard-heap-gate`
+Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-cookie-public-suffix-list`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `js-j1-quickjs-on-p4`, `js-j2-script-hook`, `js-j2-net-streams`, `js-j2-quickjs-host`, `js-j2-dom-bindings`, `js-j2-network-apis`, `js-j2-corpus-soak`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-bytecode-cache`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`
 <!-- END GENERATED: timeline -->

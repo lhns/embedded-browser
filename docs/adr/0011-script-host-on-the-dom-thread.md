@@ -21,7 +21,7 @@ J2 gives small scripts (custom dashboard, Tasmota, ESPHome v1, htmx) a DOM and w
   - **What keeps wrappers alive:** their tree's anchor (the `document`, or the root of a detached tree). The anchor and its members reference each other through `gc_mark`, and wrappers move between anchors when JS inserts or detaches nodes.
   - **Listeners** are stored on the wrapper as JS data. A detached tree, with its listeners and cycles, is collected as a whole once nothing outside it reaches it.
   - **Node lifetime:** JS only ever detaches nodes. A sweep after each JS turn frees detached subtrees that no live wrapper reaches.
-  - **Mutations** go through Blitz's `DocumentMutator` and the existing restyle, cut and damage path.
+  - **Mutations** go through Blitz's `DocumentMutator` and the existing restyle, cut and damage path. Each one leaves relayout damage, so the cut's `layout_may_change` skip (#36) never misses a script change.
 - **Scripts:** classic scripts of the kept tree run in tree order, all as deferred, after the first style and cut; then `DOMContentLoaded` and `load`. There are no modules and no `document.write`.
   - If the cut or the parse stop dropped any script, none runs, and the page is cut again without the reservation.
   - JS time is capped at 5 s per page load, and each script at 2 s.
@@ -39,7 +39,7 @@ J2 gives small scripts (custom dashboard, Tasmota, ESPHome v1, htmx) a DOM and w
 - **Bytecode cache (a later chunk, built only if hardware shows that compile time matters):**
   - **Key:** `BlobStore` key `jsbc.<keyed source hash>`.
   - **Entry:** build id plus a SipHash-128 MAC under a per-device secret (`Config::store_secret`, kept in NVS on the boards). With no secret, the cache is off.
-  - **Trust:** `Engine::from_bytecode` becomes `unsafe` now, and only the verifier will call it.
+  - **Trust:** `Engine::from_bytecode` is `unsafe` (main, #36), and only the verifier will call it.
 
 ## Consequences
 - No locks and no mirrored DOM. A slow handler delays a frame, bounded by its budget.

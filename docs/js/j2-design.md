@@ -31,7 +31,7 @@ Fixed by the owner: QuickJS-ng via rquickjs is the only C; everything around it 
    - **Requests:** fetch and XHR use `Net::fetch` through the cache, cookie and decoding layers.
    - **Same origin only:** every script request, socket and event stream must go to the page's own origin; there is no CORS. All four corpus scripts talk only to their own origin (section 6).
    - **Streams:** `Net` gets one streaming primitive for EventSource and WebSocket, with "unsupported" defaults. EventSource parsing and reconnects are host-side Rust. WebSocket framing is the adapter's job.
-7. **Bytecode cache, later and only if needed:** a chunk of its own, started only if hardware numbers show that compile time matters. The design is fixed now: `BlobStore`, a keyed hash of the source, the build id and a SipHash-128 MAC under a per-device secret. `from_bytecode` becomes `unsafe` in the QuickJS host chunk already.
+7. **Bytecode cache, later and only if needed:** a chunk of its own, started only if hardware numbers show that compile time matters. The design is fixed now: `BlobStore`, a keyed hash of the source, the build id and a SipHash-128 MAC under a per-device secret. `from_bytecode` is already `unsafe` on main (#36).
 8. **Flash on the S3: estimated +155 to 330 KB for all of J2, against 362 KB left (the top end needs the Rust WebSocket client and the later bytecode cache).** Chunk 3's size probe measures the cost of real bindings (`innerHTML`, `querySelector`, one event), so the estimate becomes a number before the bulk is written.
 
 ## 0. Which pages run scripts
@@ -171,6 +171,8 @@ pub struct HostCx<'a> {
 
 1. **The parse is unchanged** (chunked, with its stop). `<script>` text stays in the DOM, and the parser counts it as neither text nor CSS.
 2. **First resolve:** the page is styled and cut as today. On a page allowed to run scripts (section 0), the cut's budget subtracts `js_heap` when the kept tree has a classic script or an inline `on*` handler (section 4).
+   - **The first cut can wait up to 2 s:** since #36, a page that loses content to the cut waits up to `CUT_WAIT_MS` for its subresources before cutting. `fit_page` returns false and nothing is laid out until then. Scripts start only after that first cut, so their start can move by up to 2 s.
+   - **Script fetches do not hold that wait:** they hold no layout room (their memory is in `js_heap`), so the wait counts stylesheets and images only. Otherwise a slow script would delay the first frame too.
 3. **A cut page runs no scripts if it lost one.** If the parse stop or the cut dropped any classic script, no script runs, so a page is never left half-initialised:
    - **Parse stop:** when the parse stops early, the core scans the rest of the document's bytes for `<script` (ASCII, ignoring case) while they are still in memory. This is conservative: a `<script` inside a comment counts too.
    - **Cut:** `find_cut` reports whether a script lies at or after the cut node in document order.
@@ -245,11 +247,17 @@ The spike ran the corpus in exactly this order ("in document order, inline and e
   - It sets `IS_IN_DOCUMENT`, maintains the id map, and queues `img` and `link` loads for subtrees added to the document.
 - **The facade sets the engine's `dirty` flag** on any mutation. The next resolve does what it does today:
   1. `resolve_stylist`;
-  2. `fit_page`, which re-checks the cut (below);
+  2. `fit_page`, which re-checks the cut (below). Since #36 it skips its walk when `cost::layout_may_change` finds no damage that needs a relayout. So **every script mutation must leave relayout damage that walk sees** (see below);
   3. restyle damage plus the diff of every box's rect, which gives the damage rects;
   4. banded re-raster.
 
   A class toggle, a text change and a list insertion were measured in M1 at 9 %, 0.5 % and 85 % of the screen. A JS mutation lands on exactly that path.
+- **Mutations must be visible to `layout_may_change`.** The walk follows `has_damaged_descendants` from the root and asks whether any node's damage needs more than overflow recalculation.
+  - **What Blitz already covers:** its mutator puts `ALL_DAMAGE` on inserted nodes and on the parent of a removed node. Attribute and class changes are restyled by Stylo, which computes their damage.
+  - **What chunk 1 checks,** one test per mutation kind (insert, remove, text, attribute, class, inline style, `innerHTML`):
+    - that the damage reaches the walk, with the descendant flags set up the ancestor chain;
+    - in particular for text changes (`set_node_text`) and for subtrees inserted into a parent that has no box yet.
+  - **The fix where it is missing:** the facade marks the node itself with relayout damage. Forcing `full` would also make the cut walk run, but it redraws the whole screen and loses the damage rects.
 - **Inline style:** `style.x = v` maps to `set_style_property` and `remove_style_property`. `classList`, `dataset` and `style` are small live views, a wrapper per element made on first use, over the attribute.
 - **Selectors:** `querySelector(_all)`, `matches` and `closest` use Blitz's `selectors` code. The corpus needs `#id`, `.class`, tags, attribute selectors with quotes and escapes, compound and descendant selectors, lists and `:not()`, and all are covered (M0). `querySelectorAll` returns a static list.
 - **Serialising:** `innerHTML` and `outerHTML` reads use `Node::write_outer_html` (blitz-dom `node/serialize.rs`).
@@ -345,7 +353,8 @@ Not in J2:
   - a WebSocket fires `error`, then `close` with 1006;
   - an EventSource fires `error` and does not reconnect.
 
-  Redirects are checked hop by hop where the adapter reports them, and the final URL always is.
+  Redirects: since #35 the core follows them itself (`wire.rs`; adapters return the 3xx), so every hop is checked, and a hop to another origin fails the request.
+  - **No stale copies for scripts:** a script request that fails is not answered with a stored copy. #35's `CacheNet` returns one marked `Response::stale` for page loads; for a script, the host turns such a response back into the network error. A dashboard polling its device must see that the device is down, not old values.
   - **The origin is the page's,** not the script's. ESPHome's `www.js` from esphome.io may talk to the device that served the page.
   - **No override in J2.** A per-origin list of extra targets could be added to `Config` if a page needs one; none of the corpus does.
   - **Evidence from the M0 logs** (docs/m0/js-spike/report-i686.md, the fixtures' page URLs):
@@ -400,7 +409,7 @@ trait Net {
 
 **Not part of the main J2 path.** The cache is its own chunk (`js-j2-bytecode-cache`), started only if hardware numbers (J1 or chunk 8) show that compiling page scripts misses a target. The quickjs-emulated estimate is 88–176 ms for htmx and 3–8 ms for the other three items, inside every target. Until then:
 - scripts are compiled at every load;
-- the QuickJS host chunk already makes `Engine::from_bytecode` `unsafe`, so nothing can feed it bytes from the store by accident.
+- `Engine::from_bytecode` is already `unsafe` on main (#36), so nothing can feed it bytes from the store by accident.
 
 The design below is fixed now, so the chunk starts from it.
 
@@ -419,7 +428,7 @@ The design below is fixed now, so the chunk starts from it.
   - Without a secret the bytecode cache is off and scripts are compiled every time.
   - Host tests pass a fixed secret.
 - **No new dependency:** `siphasher` is already in all three lock files; it becomes a direct dependency of `embedded-browser-js` at the locked version.
-- **`Engine::from_bytecode` becomes `unsafe`**, and its contract is "bytes from `to_bytecode` of this build".
+- **`Engine::from_bytecode` is `unsafe`** (main, #36), and its contract is "bytes from `to_bytecode` of this build".
   - The only caller is `bytecode::load(&Verified)`.
   - `Verified` can only be built by the function that checked the MAC, the build id and the length.
 - **Policy:**
@@ -496,9 +505,9 @@ There is no measurement yet. The estimate is per member, from code shape, at `op
 | # | node | chunk | lane | depends on | parallel with |
 |---|---|---|---|---|---|
 | 0 | `js-decide-j2-design` | owner answers the three questions below and accepts ADR 0011 | owner | — | — |
-| 1 | `js-j2-script-hook` | core: `Config::scripts` allow-list, `ScriptHost`, `NoScripts`, `HostCx`, the `Dom` facade over `DocumentMutator`, `HtmlProvider` in `DocumentConfig`, script collection and order, the no-script-if-one-was-dropped rule, `js_heap` and `script_bytes` limits, the detached-node charge, **the slab-slot fix in `fit_page`** (marks, `data-shown`, `slab_cost`), same-origin checks, `next_wake`, `submit` and `change` synthesis; mock-host tests | host | 0 | 2 |
+| 1 | `js-j2-script-hook` | core: `Config::scripts` allow-list, `ScriptHost`, `NoScripts`, `HostCx`, the `Dom` facade over `DocumentMutator`, `HtmlProvider` in `DocumentConfig`, script collection and order, the no-script-if-one-was-dropped rule, script fetches kept out of the first cut's subresource wait, relayout damage for every facade mutation (so `layout_may_change` sees it), `js_heap` and `script_bytes` limits, the detached-node charge, **the slab-slot fix in `fit_page`** (marks, `data-shown`, `slab_cost`), same-origin checks, `next_wake`, `submit` and `change` synthesis; mock-host tests | host | 0 | 2 |
 | 2 | `js-j2-net-streams` | core and sim: `#[non_exhaustive]` on `Method` plus its new variants, the stream API with defaults, wire layer for streams, routing host requests by `ReqId`; `SimNet` streams (tungstenite); a fixture `Net` for tests | host | 0 | 1 |
-| 3 | `js-j2-quickjs-host` | `embedded-browser-js`: `QuickJsHost` (runtime per document, entry guard with the `HostCx` pointer, `JS_UpdateStackTop` and budgets), timers, console, microtasks, OOM, interrupt and 5 s load-budget policy, `unsafe from_bytecode`; **S3 size probe** (`innerHTML` get and set, `querySelector`, one event and a few getters; image delta, refit section 8); stack high-water mark on both QEMUs, `ENGINE_STACK` set | host, with one docker run | 1 | — |
+| 3 | `js-j2-quickjs-host` | `embedded-browser-js`: `QuickJsHost` (runtime per document, entry guard with the `HostCx` pointer, `JS_UpdateStackTop` and budgets), timers, console, microtasks, OOM, interrupt and 5 s load-budget policy; **S3 size probe** (`innerHTML` get and set, `querySelector`, one event and a few getters; image delta, refit section 8); stack high-water mark on both QEMUs, `ENGINE_STACK` set | host, with one docker run | 1 | — |
 | 4 | `js-j2-dom-bindings` | wrappers, prototypes, weak identity map with tree anchors, sweep and GC; P1 DOM core and events (dispatch through the adapter, inline handlers with scope); stub-and-log table | host | 3 | 5 |
 | 5 | `js-j2-network-apis` | P2: XHR, fetch, Headers, AbortController, FormData, URL, URLSearchParams, EventSource (parser, reconnect), WebSocket | host | 2, 3 | 4 (separate modules; one shared registration list) |
 | 6 | `js-j2-corpus-soak` | P3 members, `localStorage` on `BlobStore`; the corpus tests with the fixture oracle, the virtual 24 h soak, the heap-cap script cases | host | 4, 5 | — |
@@ -533,7 +542,7 @@ There is no measurement yet. The estimate is per member, from code shape, at `op
 - out of memory, three interrupts or the 5 s load budget stop the page's scripts, and the page stays static;
 - the S3 CI gates the production `js` image, and the `js-bench` suite runs on the P4 only once it no longer fits;
 - script requests are same-origin only;
-- the bytecode cache waits for hardware numbers, and `from_bytecode` is `unsafe` from chunk 3;
+- the bytecode cache waits for hardware numbers, and `from_bytecode` stays `unsafe` (main since #36);
 - the WebSocket client is chosen in chunk 7, Rust by default.
 
 **Accepted limits:**

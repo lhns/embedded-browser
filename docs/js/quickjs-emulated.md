@@ -146,7 +146,7 @@ After every case a fresh engine evaluates `1+1` to `2`, and the firmware goes on
   - Load page scripts as stripped bytecode (141 KB less for htmx).
 - **S3 flash:** 0.35 MiB are left with the engine, 0.12 MiB with the measurement suite. Any new S3 feature now competes with JS for that room (ADR 0004).
 - **The memory runaway ends with a null exception** (no error object at the cap). J2's error reporting should treat a null exception as out of memory.
-- **Bytecode trust:** `Engine::from_bytecode` is a safe function over `JS_ReadObject`, which does not validate its input. J2's BlobStore cache must key entries by engine build and check their integrity, or the function becomes `unsafe`.
+- **Bytecode trust:** `Engine::from_bytecode` is an `unsafe fn` (since 2026-11-30): `JS_ReadObject` does not validate its input, so only this build's own `to_bytecode` output may be passed. J2's BlobStore cache must key entries by engine build and check their integrity before calling it.
 - **S3 toolchain mix:** QuickJS's C comes from GCC esp-15.2.0, ESP-IDF from esp-14.2.0 (Method). An H1 watch item; unify it if anything libc-related misbehaves.
 - **Version:** rquickjs 0.15.0 is out (2026-11-27); this uses 0.14.0, as M0 did.
 

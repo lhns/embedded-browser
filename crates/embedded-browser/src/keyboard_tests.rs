@@ -15,9 +15,13 @@ use crate::*;
 const W: usize = 1024;
 const H: usize = 600;
 const FORM: &str = include_str!("../../../testpages/form.html");
-/// Blitz blocks implicit submission in forms with several text fields, so Enter is
-/// tested on a form with one.
+/// A form with one text field: Enter submits it.
 const SEARCH: &str = r#"<!doctype html><body style="margin:0"><form action="/find"><input id="q" name="q" style="position:absolute;left:40px;top:100px;width:300px;height:40px"></form></body>"#;
+
+/// Two text fields: Enter submits only through a submit button. The first button is the
+/// default one; its name and value go with the request.
+const TWO_BUTTONS: &str = r#"<!doctype html><body style="margin:0"><form action="/find"><input id="a" name="a" style="position:absolute;left:40px;top:100px;width:300px;height:40px"><input name="b" style="position:absolute;left:40px;top:160px;width:300px;height:40px"><button type="button" name="x" value="0">no</button><button name="go" value="1">Go</button><input type="submit" name="go2" value="2"></form></body>"#;
+const TWO_FIELDS: &str = r#"<!doctype html><body style="margin:0"><form action="/find"><input id="a" name="a" style="position:absolute;left:40px;top:100px;width:300px;height:40px"><input name="b" style="position:absolute;left:40px;top:160px;width:300px;height:40px"></form></body>"#;
 
 #[derive(Default)]
 struct FormNet {
@@ -32,6 +36,10 @@ impl Net for FormNet {
             FORM
         } else if request.url == "http://t/search.html" {
             SEARCH
+        } else if request.url == "http://t/buttons.html" {
+            TWO_BUTTONS
+        } else if request.url == "http://t/fields.html" {
+            TWO_FIELDS
         } else {
             "<p>ok</p>"
         };
@@ -312,6 +320,40 @@ fn enter_submits_the_form_and_adds_a_newline_in_a_textarea() {
     assert_eq!(b.net().log.last().unwrap().url, "http://t/find?q=bo");
     // The new page has no focus.
     assert_eq!(b.keyboard_rect(), None);
+}
+
+#[test]
+fn enter_in_a_multi_field_form_presses_the_default_submit_button() {
+    let mut b = Browser::new(Config::default(), FormNet::default());
+    b.load("http://t/buttons.html");
+    settle(&mut b);
+    tap_field(&mut b, "a");
+    type_keys(&mut b, "x");
+    tap_key(&mut b, KeyKind::Enter);
+    assert_eq!(b.net().log.last().unwrap().url, "http://t/find?a=x&b=&go=1");
+    assert_eq!(b.net().log.len(), 2, "one request for the page, one submit");
+}
+
+#[test]
+fn enter_in_a_multi_field_form_without_a_button_does_nothing() {
+    let mut b = Browser::new(Config::default(), FormNet::default());
+    b.load("http://t/fields.html");
+    settle(&mut b);
+    tap_field(&mut b, "a");
+    tap_key(&mut b, KeyKind::Enter);
+    assert_eq!(b.net().log.len(), 1);
+}
+
+#[test]
+fn enter_in_the_sign_up_form_requests_search_with_its_fields() {
+    let (mut b, _) = open();
+    tap_field(&mut b, "name");
+    type_keys(&mut b, "bo");
+    tap_key(&mut b, KeyKind::Enter);
+    assert_eq!(
+        b.net().log.last().unwrap().url,
+        "http://t/search?name=bo&age=&note=&city="
+    );
 }
 
 #[test]

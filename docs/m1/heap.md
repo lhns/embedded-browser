@@ -412,7 +412,7 @@ MSYS_NO_PATHCONV=1 node tools/measure/wasi-run.mjs target/wasm32-wasip1/release/
 
 ## 2026-11-29: the on-screen keyboard
 
-Roadmap node `eng-m1-onscreen-keyboard`. While a text field has focus the core draws a keyboard over the bottom 40 % of the screen (ADR 0003, slice 4). It allocates only while shown and is not in the `heap-cap` gate, which never focuses a field.
+Roadmap node `eng-m1-onscreen-keyboard`. While a text field has focus the core draws a keyboard over the bottom 40 % of the screen (ADR 0003, slice 4). It allocates only while shown. The `heap-cap` gate measures it (below).
 
 | item | bytes at 1024x600 | formula |
 |---|---|---|
@@ -421,3 +421,14 @@ Roadmap node `eng-m1-onscreen-keyboard`. While a text field has focus the core d
 | **`Browser::keyboard_bytes()`** | **737 280** | freed when the keyboard hides |
 
 vello_cpu's own canvas for one row (about the scratch's size) and Parley's font and layout contexts come on top and are not counted. The cache is framebuffer-class memory like the strip cache, so a board that is short on PSRAM can set `Config::keyboard` to false. With the keyboard shown the page's viewport is shorter, so the strip window shrinks by the same rows.
+
+### The keyboard in the gate (2026-11-30)
+
+Roadmap node `ci-keyboard-heap-gate`. Every generated `heap-cap` page starts with a text field at a fixed place (`#kbfield`). The three closing rows of the table (the heaviest page then the cut page, the cut page twice, the heaviest page twice) end by scrolling back to the top and tapping the field, so the keyboard shows on top of the full strip cache. Its pixels, vello_cpu's canvas and Parley's contexts are untagged, so they count inside the engine heap, which makes the engine gate stricter than the strip-style split (the keyboard is framebuffer-class memory like the strips) and keeps the unmeasured parts honest. The peaks after the tap must stay under both caps.
+
+| row (wasm32-wasip1) | engine heap MB (cap 12) | device total MB (cap 18) |
+|---|---|---|
+| cut page twice, keyboard shown | 9.31 (8.53 before) | 12.94 |
+| heaviest page (`heap-cap-pseudo`) twice, keyboard shown | 11.51 (10.66 before) | 15.14 |
+
+`Browser::keyboard_bytes()` reads 720 KB there (the 737 280 B above, in MiB-rounded KB). The keyboard adds about 0.85 MB to the engine peak, so with `page_heap` at 9 MB the heaviest page keeps 0.49 MB of the 12 MB engine cap while the keyboard shows.

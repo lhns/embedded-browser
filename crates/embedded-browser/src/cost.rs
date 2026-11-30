@@ -50,6 +50,9 @@ fn long_text(len: usize) -> usize {
     }
 }
 
+/// The "page cut short" note once styled: a box and up to 64 bytes of text.
+pub(crate) const NOTE: usize = BOX + 64 * TEXT;
+
 /// Held back while parsing, for linked stylesheets (Wikipedia's: about 1.1 MB) and images.
 pub(crate) const CSS_RESERVE: usize = 5 << 18;
 pub(crate) const IMAGE_RESERVE: usize = 1 << 20;
@@ -165,6 +168,30 @@ fn count(node: &Node, visible: bool, c: &mut PageCounts) -> bool {
     true
 }
 
+/// Whether the styles resolved since the last layout can change what `layout_cost` counts: some
+/// node's restyle damage needs a relayout (a display, `::before`/`::after`, text or tree change
+/// always does). Follows only the subtrees marked as damaged.
+pub(crate) fn layout_may_change(doc: &BaseDocument) -> bool {
+    use style::selector_parser::RestyleDamage;
+    let mut stack = vec![doc.root_node().id];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else {
+            continue;
+        };
+        if node
+            .damage()
+            .is_some_and(|d| !(d - RestyleDamage::RECALCULATE_OVERFLOW).is_empty())
+        {
+            return true;
+        }
+        if node.has_damaged_descendants() {
+            stack.extend(node.children.iter().copied());
+            stack.extend(node.before().into_iter().chain(node.after()));
+        }
+    }
+    false
+}
+
 /// Layout cost of what `c` counts (rules and images excluded).
 fn cost_of(c: &PageCounts) -> usize {
     HIDDEN * c.hidden
@@ -239,17 +266,16 @@ pub(crate) fn find_cut(doc: &BaseDocument, budget: usize, parsed: usize) -> Opti
     });
     let id = over?;
     let before = prefix_before(doc, id);
-    // Only body content is cut: with a budget too small for the head, all of it goes.
+    // Only body content is cut: with a budget too small for the head, all of it goes. What comes
+    // after the body (a comment after `</body>`) goes on its own.
     let body = body_of(doc)?;
-    let inside = |mut n: NodeId| {
-        while let Some(p) = doc.get_node(n).and_then(|n| n.parent) {
-            if p == body {
-                return true;
-            }
-            n = p;
-        }
-        false
-    };
+    if before.nodes > prefix_before(doc, body).nodes && !inside_of(doc, body, id) {
+        return Some(Cut {
+            node: id,
+            keep_text: None,
+        });
+    }
+    let inside = |n: NodeId| inside_of(doc, body, n);
     if !inside(id) {
         return doc.get_node(body)?.children.first().map(|&node| Cut {
             node,
@@ -293,10 +319,11 @@ pub(crate) fn find_cut(doc: &BaseDocument, budget: usize, parsed: usize) -> Opti
         while !s.is_char_boundary(end) {
             end -= 1;
         }
+        // A line break in the second half, else a word break there.
         let head = &s[..end];
-        head.rfind('\n')
-            .or_else(|| head.rfind(' '))
-            .filter(|&i| i * 2 >= end)
+        let late = |i: &usize| i * 2 >= end;
+        (head.rfind('\n').filter(late))
+            .or_else(|| head.rfind(' ').filter(late))
             .map_or(end, |i| i + 1)
     });
     Some(Cut {
@@ -322,6 +349,17 @@ pub(crate) fn last_block(doc: &BaseDocument) -> Option<Cut> {
         node: b,
         keep_text: None,
     })
+}
+
+/// Whether `n` is below `ancestor`.
+fn inside_of(doc: &BaseDocument, ancestor: NodeId, mut n: NodeId) -> bool {
+    while let Some(p) = doc.get_node(n).and_then(|n| n.parent) {
+        if p == ancestor {
+            return true;
+        }
+        n = p;
+    }
+    false
 }
 
 fn body_of(doc: &BaseDocument) -> Option<NodeId> {

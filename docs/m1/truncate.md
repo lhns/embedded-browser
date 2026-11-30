@@ -338,7 +338,7 @@ The cut moves from the parse to the styled tree. Both steps count things, never 
    - a bound on the parsed and styled tree reaches `page_heap`. The bound is 770 B per node, 2 B per text byte and 790 B per inline CSS rule, plus the larger of the document's bytes and the stylesheet reserve. The two are not added because the bytes are freed before the sheets arrive and the tree is styled.
    - the read-ahead limit, the previous ledger (1140 B per node, 780 per box, 41 per text byte) at 4/5, does (see [The node slab](#the-node-slab));
    - `dom_nodes` is reached.
-2. **Style and cut:** at the first resolve, once the linked stylesheets are in, Stylo styles the parsed tree (`resolve_stylist`) before any layout.
+2. **Style and cut:** at the first resolve, once the linked stylesheets are in (and, since [Gaps](#gaps-of-the-styled-cut-2026-11-30), the other subresources or 2 s), Stylo styles the parsed tree (`resolve_stylist`) before any layout.
    - `src/cost.rs` walks the tree in document order and cuts where the styled bound reaches the budget.
    - The budget is `page_heap` minus the CSS rules, the image reserve and the node slots the cut empties.
    - The rest of the tree is dropped, the note is appended, and layout runs once.
@@ -525,3 +525,66 @@ The cut moves from the parse to the styled tree. Both steps count things, never 
 - On each page, run (wasm) `heap-cap-page <page> --page-heap-mb 1000 --cap-mb 200 --total-cap-mb 220` and `measure parse-stats <page>`, and prefix the second line with `stats `.
 - Run `ledger_fit.py fit <files>` for both bounds and the leave-one-out misses.
 - Round up, put the weights in `src/cost.rs`, and re-check with `heap-cap`.
+
+## Gaps of the styled cut (2026-11-30)
+
+Roadmap `eng-cut-gaps`. Follow-up to [Style, then cut](#style-then-cut-2026-11-30). Host tests, release build.
+
+### Subresources still in flight
+
+- **The gap:** the first cut ran at the first resolve. Blitz holds that resolve only for stylesheets linked from the `<head>`. With an image or a body `<link>` still in flight, the cut held back the stylesheet reserve left over plus the whole 1 MB image reserve, and a cut is never undone.
+- **Measured** with a net that answers chosen URLs some ticks late (`late_subresources_do_not_shrink_the_cut`). The page has 3000 paragraphs, a head and a body stylesheet, and a 300 x 300 image.
+
+  | delivered late | shown before | shown now |
+  |---|---|---|
+  | nothing | 102 KB | 102 KB |
+  | head stylesheet | 102 KB | 102 KB |
+  | body stylesheet | 75 KB | 102 KB |
+  | image | 75 KB | 102 KB |
+  | all three | 75 KB | 102 KB |
+
+  Without a head sheet, nothing held the first resolve. Even instant delivery was cut with the image request in flight (93 KB).
+- **Fix:** a page that loses content to the cut waits for all its subresources before the first cut, up to `CUT_WAIT_MS`. That is 2 s after the first attempt, which comes once the head's stylesheets are in, so a slow head sheet does not use up the wait.
+  - Meanwhile nothing is laid out or drawn, and the panel keeps its last frame, as while a head sheet loads.
+  - Past the timeout it is cut with the reserves as before. A hung request then costs content, not memory (`the_cut_waits_for_subresources_up_to_a_timeout`).
+  - Pages that fit are not held. `is_idle` is false while a page is held.
+- **Open (owner):** the 2 s and where it starts. A longer wait shows more on a slow network but delays the first frame of every long page.
+
+### Per-frame cost
+
+- **Before:** every resolve walked the tree twice: once for the over-check and once for the ledger.
+- **Measured** on a 20 k-node page (host release): a walk takes 0.7-2.1 ms, the mean of 100 in each of six runs. The machine was shared with other builds. Whole tap ticks took 4-25 ms, and the change in them is within that noise.
+- **Now:**
+  - the walk is skipped unless some restyle damage needs a relayout, or a delivery or invalidation set a full redraw. A display, `::before`/`::after`, text or tree change always needs a relayout.
+  - Repaint-only damage, such as a `:hover` colour, walks nothing. A relayout walks once.
+  - `layout_may_change` follows only the damaged subtrees.
+- **On the device:** not measured (H1). At an estimated 10-20x the host's time, a walk would be 10-20 ms.
+
+### Bugs found in `cost.rs` and the note
+
+- **The note re-cut itself:**
+  - The note appended after a cut was not in the cut's budget.
+  - When the cut fell within one note (about 5 KB) of the budget, the next relayout found the styled note over it. It cut the note, appended a new one and redrew the whole screen, on every relayout.
+  - `data-shown` was then recomputed from the new note's reused slab slot.
+  - Fixed: the cut leaves room for the note (`cost::NOTE`), and a later cut can only lower `data-shown` (`later_resolves_keep_the_cut_and_its_note`).
+- **A comment after `</body>` emptied the body:** html5ever puts it under `<html>`, after the body. When it was the first node over the budget, the cut treated it like head content and dropped the whole body. Fixed: it goes on its own (`a_comment_after_the_body_does_not_empty_it`).
+- **Mid-word cuts after an early line break:**
+  - A text cut looked for the last line break and fell back to a word break only if there was none.
+  - A line break in the first half failed the half-way check, so the text was cut mid-word.
+  - Fixed: a word break in the second half is tried next (`a_long_text_with_an_early_line_break_is_cut_at_a_word`).
+- **Checked, no bug:**
+  - UTF-8: `keep_text` is moved back to a char boundary before slicing.
+  - The cut position in `data-shown` is within a parse chunk.
+  - The head is never cut.
+  - `trim` drops the later siblings of each ancestor, so no node is left dangling (`a_long_page_is_cut_short_with_a_valid_tree_and_a_note`).
+
+### Gate
+
+- **Committed pages:** `heap-cap` under the 12 and 18 MB caps. Unchanged within 0.02 MB, with the same shown KB as in docs/m1/heap.md.
+  - Highest engine heap: 10.63 MB (`heap-cap-pseudo`).
+  - Device totals: at most 14.26 MB.
+  - `FileNet` answers every request in one tick, so these pages were already idle at their first cut.
+- **Rerun on main `3b8d6f1` and again on `91ebbe4` (with the keyboard rows of #34), same numbers both times:** the keyboard rows are the same as on main. The cut page twice with the keyboard shown is 9.31 MB, and the heaviest page twice is 11.51 MB (15.13 MB device total).
+- **Fetched pages:** not rerun; they are not in the repository.
+  - A page with images and no head `<link>` was cut with its images in flight even under `FileNet`. It now shows more and peaks higher.
+  - The pages in the docs/m1/heap.md table link their CSS from the head, so they should not change, but this is unverified.

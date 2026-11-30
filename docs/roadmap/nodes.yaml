@@ -244,6 +244,7 @@
   kind: feature
   state: abandoned
   outcome: superseded
+  confirmed: 2026-11-30
   evidence: []
   verdict_quote: "Split eng-m1-host-mvp if the slicing makes that cleaner, following the tech-tree granularity rules: one verdict per node."
   headline: "Split into slices with one verdict each"
@@ -331,7 +332,7 @@
   folded: []
   overview: false
   plain: "A small keyboard drawn on the screen lets you type into text fields."
-  notes: "Done when: focusing a text input shows a Rust-drawn keyboard overlay, typing edits the field, and the edit re-rasters only the damaged area. Done 2026-11-29: keyboard.rs in the core crate (Config::keyboard, on by default), letters with shift and caps lock, numbers and symbols (number and tel fields open there), space, enter, backspace with repeat, hide. 40 % of the screen, the page's viewport shrinks and the field scrolls above it. Touches that start on the keyboard never reach the page. Tests: show and hide, taps to text, shift, layers, repeat, enter, damage limited to the field and the key (and equal to a full render), and a golden. Memory 737 280 B at 1024x600 while shown, not in the heap-cap gate (ci-keyboard-heap-gate)."
+  notes: "Done when: focusing a text input shows a Rust-drawn keyboard overlay, typing edits the field, and the edit re-rasters only the damaged area. Done 2026-11-29: keyboard.rs in the core crate (Config::keyboard, on by default), letters with shift and caps lock, numbers and symbols (number and tel fields open there), space, enter, backspace with repeat, hide. 40 % of the screen, the page's viewport shrinks and the field scrolls above it. Touches that start on the keyboard never reach the page. Tests: show and hide, taps to text, shift, layers, repeat, enter, damage limited to the field and the key (and equal to a full render), and a golden. Memory 737 280 B at 1024x600 while shown, in the heap-cap gate (ci-keyboard-heap-gate)."
 
 - id: eng-m1-blobstore-http-cache
   title: "BlobStore and HTTP cache"
@@ -472,6 +473,7 @@
   kind: experiment
   state: abandoned
   outcome: dead-end
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "Boa has no heap limit or interrupt hook, so unbounded allocation aborts the process."
   headline: "Allocation and deep recursion abort; regex backtracking hangs"
@@ -491,6 +493,7 @@
   kind: experiment
   state: abandoned
   outcome: dead-end
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "Nova has no interrupt hook and no heap limit, and deep recursion overflows the native stack."
   headline: "Endless loops cannot be stopped; recursion overflows the stack"
@@ -510,6 +513,7 @@
   kind: experiment
   state: abandoned
   outcome: dead-end
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "Brimstone does not compile for 32-bit targets: its heap is aligned to a 4 GiB maximum size."
   headline: "64-bit only; jemalloc and a git indexmap fork are hard dependencies"
@@ -529,6 +533,7 @@
   kind: experiment
   state: abandoned
   outcome: dead-end
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "ViperJS aborts on one allocation shape at a device-like margin, compiles 3.4–5.5x slower than QuickJS-ng, has no bytecode cache and adds about 1.5 MB of code."
   headline: "Closest Rust engine; misses runaway, cached-load and flash targets"
@@ -548,6 +553,7 @@
   kind: experiment
   state: done
   outcome: mixed
+  confirmed: 2026-11-30
   evidence: ["docs/m0/js-engine-bakeoff.md", "tools/js-bakeoff"]
   verdict_quote: "No pure-Rust engine meets J1 today. QuickJS-ng stays the engine for J1."
   headline: "QuickJS-ng stays; no Rust engine survives the runaway filter"
@@ -603,6 +609,7 @@
   kind: experiment
   state: done
   outcome: successful
+  confirmed: 2026-11-30
   evidence: ["docs/js/quickjs-emulated.md", "crates/embedded-browser-js", "scripts/esp-cc-env.sh"]
   verdict_quote: "In the emulators QuickJS-ng builds for both chips, fits their flash, stays far under J1's idle RAM limit and ends every runaway script as a JS error."
   headline: "QuickJS-ng adds 0.51 MiB on the P4 and 0.45 MiB on the S3 (7.65 of 8 MiB), idles at 152 KB and ends runaway scripts as JS errors; load times only estimated"
@@ -671,7 +678,7 @@
   folded: []
   overview: false
   plain: "Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page."
-  notes: "Done when: the Config::scripts allow-list (off by default), ScriptHost, NoScripts, HostCx and the Dom facade over DocumentMutator exist (no Blitz or engine types in the API), HtmlProvider is set, scripts of the kept tree are collected in order with defer/async/module handling, a page whose cut or parse stop dropped a script runs none and is cut without the reservation, js_heap is reserved on allowed script pages, detached nodes and script-written bytes are charged, fit_page no longer assumes slab slots follow parse order (marks, data-shown, slab_cost), script requests are same-origin only, next_wake exists, submit and change are synthesised, and mock-host tests cover all of it (docs/js/j2-design.md sections 0-3). Can run in parallel with js-j2-net-streams."
+  notes: "Done when: the Config::scripts allow-list (off by default), ScriptHost, NoScripts, HostCx and the Dom facade over DocumentMutator exist (no Blitz or engine types in the API), HtmlProvider is set, scripts of the kept tree are collected in order with defer/async/module handling, a page whose cut or parse stop dropped a script runs none and is cut without the reservation, script fetches do not hold the first cut's subresource wait, every facade mutation leaves relayout damage that layout_may_change sees, js_heap is reserved on allowed script pages, detached nodes and script-written bytes are charged, fit_page no longer assumes slab slots follow parse order (marks, data-shown, slab_cost), script requests are same-origin only, next_wake exists, submit and change are synthesised, and mock-host tests cover all of it (docs/js/j2-design.md sections 0-3). Can run in parallel with js-j2-net-streams."
 
 - id: js-j2-net-streams
   title: "Streaming connections on the network seam"
@@ -709,7 +716,7 @@
   folded: []
   overview: false
   plain: "Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs."
-  notes: "Done when: QuickJsHost creates a runtime per document, enters JS with JS_UpdateStackTop and time budgets (2 s per script, 5 s per page load, 200 ms per callback), runs timers, console and microtasks, stops a page's scripts on OOM, three interrupts or the load budget, makes Engine::from_bytecode unsafe, a size probe (innerHTML, querySelector, one event) measures the S3 image delta and refits the flash table in docs/js/j2-design.md section 8 (one docker run), and the engine thread's stack high-water mark on both QEMUs sets ENGINE_STACK (planned 768 KB)."
+  notes: "Done when: QuickJsHost creates a runtime per document, enters JS with JS_UpdateStackTop and time budgets (2 s per script, 5 s per page load, 200 ms per callback), runs timers, console and microtasks, stops a page's scripts on OOM, three interrupts or the load budget, a size probe (innerHTML, querySelector, one event) measures the S3 image delta and refits the flash table in docs/js/j2-design.md section 8 (one docker run), and the engine thread's stack high-water mark on both QEMUs sets ENGINE_STACK (planned 768 KB)."
 
 - id: js-j2-dom-bindings
   title: "DOM bindings and events for scripts"
@@ -1190,39 +1197,39 @@
   title: "Keyboard in the heap gate"
   track: ci
   kind: tooling
-  state: next
+  state: done
   outcome: unrated
   evidence: ["docs/m1/heap.md", "tools/measure/src/heap_cap.rs"]
   verdict_quote: ""
-  headline: ""
+  headline: "heap-cap taps a field on the heaviest page: engine 11.51 MB, total 15.14 MB with the keyboard shown"
   depends_on: [eng-m1-onscreen-keyboard]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-11-30
+  end: 2026-11-30
   folded: []
   overview: false
-  plain: "The memory the on-screen keyboard needs is worked out by hand and not yet checked by the memory test."
-  notes: "The keyboard allocates 737 280 B at 1024x600 while shown (Browser::keyboard_bytes), plus vello_cpu's canvas for one row and Parley's contexts, which are not counted. heap-cap never focuses a field, so none of it is measured or gated. Done when heap-cap taps a field on the form page at the worst-case step and reports the engine and total peaks with the keyboard shown, tagged like the strip cache if it is to be gated."
+  plain: "The memory test now shows the on-screen keyboard and checks that the device still fits."
+  notes: "The keyboard allocates 737 280 B at 1024x600 while shown (Browser::keyboard_bytes), plus vello_cpu's canvas for one row and Parley's contexts, which are not counted. heap-cap never focuses a field, so none of it is measured or gated. Done when heap-cap taps a field on the form page at the worst-case step and reports the engine and total peaks with the keyboard shown, tagged like the strip cache if it is to be gated. Done 2026-11-30: every generated heap-cap page starts with a text field and three closing rows tap it after the worst-case run (tools/measure/src/heap_cap.rs). The keyboard is untagged, so it counts inside the engine heap. Heaviest page (heap-cap-pseudo) twice with the keyboard shown: engine 11.51 MB (10.66 before the tap, cap 12), device total 15.14 MB (cap 18). Cut page twice: 9.31 and 12.94 MB. Browser::keyboard_bytes is 737 280 B (720 KB); the keyboard adds about 0.85 MB to the engine peak, leaving 0.49 MB of the engine cap on the heaviest page. page_heap stays at 9 MB."
 
 - id: eng-defect-implicit-submit-multifield
   title: "Enter skips multi-field forms"
   track: eng
   kind: defect
-  state: next
+  state: done
   outcome: unrated
   evidence: ["crates/embedded-browser/src/keyboard_tests.rs", "testpages/form.html"]
   verdict_quote: ""
-  headline: ""
+  headline: "Enter in a field submits through the first submit button, or when the form has one text field"
   depends_on: [eng-m1-onscreen-keyboard]
   replaced_by: []
   lane: host
   start: 2026-11-29
-  end: ""
+  end: 2026-11-30
   folded: []
   overview: false
-  plain: "Pressing Enter in a field of a form that has several text fields and a Send button does nothing, as in the engine's text input, so the keyboard's Enter key cannot send such a form."
-  notes: "Found 2026-11-29 with the on-screen keyboard: Blitz's implicit_form_submission (events/keyboard.rs) returns early when the form has more than one text-like field, without the HTML exception for a form with a submit button. Tapping the button works. Applies to a physical keyboard too. Fix is in the lhns/blitz fork. Done when Enter in testpages/form.html's name field requests /search with its fields."
+  plain: "Pressing Enter in a field of a form with several fields now presses its Send button, as browsers do."
+  notes: "Found 2026-11-29 with the on-screen keyboard: Blitz's implicit_form_submission (events/keyboard.rs) returns early when the form has more than one text-like field, without the HTML exception for a form with a submit button. Tapping the button works. Applies to a physical keyboard too. Fix is in the lhns/blitz fork. Done when Enter in testpages/form.html's name field requests /search with its fields. Done 2026-11-30 in the engine, not the Blitz fork (Engine::key, engine.rs): on Enter in a single-line field of a form the engine drops what Blitz queued and applies the HTML rule itself: activate the first submit button (its name and value go in the request), else submit only if the form has at most one field that blocks implicit submission. Enter in testpages/form.html name field requests /search?name=..&age=&note=&city=. Tests in keyboard_tests.rs: default button with name/value among several buttons, no button and two fields does nothing (Blitz submitted two untyped fields), the sign-up form. Not covered: controls attached with the form attribute from outside the form element."
 
 - id: plat-esp-adapters-s3-qemu
   title: "Engine on the S3 in QEMU"
@@ -1317,7 +1324,7 @@
   folded: []
   overview: false
   plain: "Sites that remember a login or a setting through cookies now work, and the cookies that should last are kept across restarts."
-  notes: "Done 2026-11-29: tests for set, sent, scoped by path, host, Domain and Secure, expired, limits, persisted once per tick, session cookies not persisted. No public suffix list (bare TLDs and 16 two-label suffixes refused). SameSite is parsed, not enforced. Open: cookies set on a redirect hop are lost when the adapter follows redirects itself; EspNet sees one Set-Cookie per response (esp-idf-svc returns the first header of a name); unverified on the device."
+  notes: "Done 2026-11-29: tests for set, sent, scoped by path, host, Domain and Secure, expired, limits, persisted once per tick, session cookies not persisted. No public suffix list (bare TLDs and 16 two-label suffixes refused). SameSite is parsed, not enforced. Follow-ups: cookies on redirect hops (eng-redirects-in-core), every Set-Cookie from EspNet (plat-espnet-all-headers), the suffix list (eng-cookie-public-suffix-list). Unverified on the device."
 
 - id: eng-content-encoding
   title: "gzip and deflate in the core"
@@ -1413,3 +1420,211 @@
   overview: false
   plain: "Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole."
   notes: "Estimated 2026-11-30, not built: Parley is 22 % of ESP32's retained heap and 48 % of textpage's (docs/m1/heap.md), about 1.6 MB at ESP32's cut, worth 80-140 KB more shown (about the whole ESP32 article, Einstein to about 370 KB). A Blitz-fork patch of about 600-1200 lines: inline layout keeps each block's measured size and drops the layout off screen; paint, hit testing, selection and text input rebuild it on demand; Taffy's measure cache must accept it. High risk (heap.md lever 7). The styled bound's text and box weights need a refit after it."
+
+- id: ci-house-pins-and-cache
+  title: "CI pin checks and pinned actions"
+  track: ci
+  kind: tooling
+  state: done
+  outcome: unrated
+  evidence: ["scripts/check-pins.py", ".github/workflows/ci.yml", "docs/adr/0009-blitz-fork.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [ci-licence-check]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "CI fails when the Blitz, Parley and fearless_simd fork pins differ between the root and board manifests or when two stylo versions are built; third-party actions are pinned by commit; the over-limit GitHub cache was pruned to the newest entries."
+
+- id: eng-redirects-in-core
+  title: "The core follows redirects"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/wire.rs", "crates/embedded-browser/src/net_tests.rs", "crates/embedded-browser/src/net.rs"]
+  verdict_quote: ""
+  headline: "WireNet follows 301, 302, 303, 307 and 308: each hop's Set-Cookie goes to the jar under the hop's URL, the next hop carries the jar's Cookie header, and the request keeps its id"
+  depends_on: [eng-cookie-jar]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "Logging in through a redirect now works: the cookie the site sets on the way is kept and sent on to the page it redirects to."
+  notes: "Done 2026-11-30: adapters no longer follow redirects (SimNet sets max_redirects(0), EspNet returns the 3xx), so the Net contract changed. Method rule as browsers: 303 and POST after 301/302 become GET without body; Authorization is dropped across origins; at most 10 hops, then the load fails. Tests: hop cookie origin, cookie on the next hop, not sent to another host, 303 after POST, a loop. An adapter that still follows redirects itself works but hides its hops' cookies."
+
+- id: plat-espnet-all-headers
+  title: "EspNet keeps every Set-Cookie"
+  track: plat
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser-esp/src/net.rs", "crates/embedded-browser-esp/src/headers.rs"]
+  verdict_quote: ""
+  headline: "EspNet drives esp_http_client directly with an event handler, so every Set-Cookie of a response reaches the core, not the last or first"
+  depends_on: [eng-cookie-jar]
+  replaced_by: []
+  lane: docker
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "A site that sets several cookies in one response now sets all of them on the device, not just one."
+  notes: "Done 2026-11-30: esp-idf-svc 0.54 keeps one value per header name and has no event hook, so EspNet uses sys::esp_http_client_* with its own ON_HEADER handler. The header filter (headers.rs, no ESP types) is tested on the host with rustc --test (CI does not run it). Compiles for the S3 (built in the qemu-s3 job); HTTP GET checked in QEMU, not on hardware. EspNetConfig::max_redirects is gone."
+
+- id: eng-cache-stale-on-error
+  title: "Stale copy on network error"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/cache.rs", "crates/embedded-browser/src/cache_tests.rs", "crates/embedded-browser/src/lib.rs"]
+  verdict_quote: ""
+  headline: "A fetch that fails with NetError::Failed is answered with the stored copy if the cache has one: LoadStatus is Loaded and Browser::is_stale() is true"
+  depends_on: [eng-m1-blobstore-http-cache]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "With the network down, a page you visited before still opens instead of an error."
+  notes: "Done 2026-11-30: CacheNet::poll falls back to the stored entry (any age) on NetError::Failed, within max_bytes; TooLarge and Unsupported still fail; a no-store response removed its entry, so such pages are never served this way. Response gained stale: bool. Also fires for the core's own redirect errors (a loop). No visible marker on the page."
+
+- id: plat-s3-load-status
+  title: "S3 firmware uses load status"
+  track: plat
+  kind: tooling
+  state: done
+  outcome: unrated
+  evidence: ["boards/s3-qemu-browser/src/main.rs", "scripts/qemu-s3-browser.sh"]
+  verdict_quote: ""
+  headline: "boards/s3-qemu-browser loads the HTTP page and falls back to the flash copy when Browser::load_status() is not Loaded, instead of fetching it once to probe"
+  depends_on: [eng-cache-stale-on-error]
+  replaced_by: []
+  lane: docker
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "The test firmware no longer downloads the page twice to find out whether it loaded."
+  notes: "Done 2026-11-30: the QEMU http run now exercises the whole path (EspNet, core, parse) once; the golden is unchanged. The script's check line eb: loading names the page that ends up shown; the attempt is logged as eb: try."
+
+- id: eng-cookie-public-suffix-list
+  title: "Public suffix list for cookies"
+  track: eng
+  kind: owner-decision
+  state: blocked
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/cookies.rs"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-cookie-jar]
+  replaced_by: []
+  lane: owner
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left."
+  notes: "Tried 2026-11-30, not shipped: the psl crate (list compiled into code, ICANN and private) adds about 718 KB to a host release binary at opt-level s (831,488 against 113,664 bytes for a trivial binary). Headroom to the 8 MiB budget on main: S3 JS image 122 KB (8,266,480), S3 7.21 MiB (825 KB), P4 1.7 MB, P4 JS 1.0 MB. So it fits every image but the S3 with JS. Options for the owner: raise the S3 JS budget; a compact generated table (a sorted, reversed-label blob of roughly 50-70 KB, with a build step); psl only where there is room (feature flag per board); or keep the 16 two-label suffixes. The cookie jar keeps the 16."
+
+- id: eng-defect-cut-before-subresources
+  title: "Cut while images are in flight"
+  track: eng
+  kind: defect
+  state: done
+  outcome: unrated
+  evidence: ["docs/m1/truncate.md", "crates/embedded-browser/src/truncate_tests.rs"]
+  verdict_quote: ""
+  headline: "With an image or a body stylesheet still loading, the first cut held back their whole reserve: 75 KB shown instead of 102 on a test page"
+  depends_on: [eng-cut-after-style]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "On a real network images arrive after the page; the cut, made at once and never undone, kept memory free for them and showed a quarter less text than the tests, where everything arrives at once."
+  notes: "Found 2026-11-30 with a test net that answers chosen URLs some ticks late. Blitz holds the first resolve only for stylesheets linked from the head, so a late head sheet changed nothing (102 KB). A late body sheet or image took the not-idle branch of fit_page: the left-over stylesheet reserve plus the full 1 MB image reserve, 75 KB shown. A page without a head sheet took it even with instant delivery (93 KB). Fixed by eng-cut-gaps."
+
+- id: eng-defect-cut-note-recut
+  title: "The cut note re-cut itself"
+  track: eng
+  kind: defect
+  state: done
+  outcome: unrated
+  evidence: ["docs/m1/truncate.md", "crates/embedded-browser/src/truncate_tests.rs"]
+  verdict_quote: ""
+  headline: "A cut within one note (about 5 KB) of the budget re-cut the note and redrew the whole screen on every relayout"
+  depends_on: [eng-cut-after-style]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "The 'page cut short' note was added after the memory check, so on some pages it pushed the page just over, and every later tap removed and re-added it and redrew the whole screen."
+  notes: "Found 2026-11-30 in a budget sweep: at page_heap 2 MB on 4000 paragraphs, each relayout found the styled note over the budget, cut it, appended a new one and set a full redraw. data-shown was recomputed from the new note's reused slab slot. Fixed by eng-cut-gaps (room for the note in the cut; data-shown only goes down)."
+
+- id: eng-defect-cut-after-body
+  title: "Trailing comment empties the body"
+  track: eng
+  kind: defect
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/cost.rs", "crates/embedded-browser/src/truncate_tests.rs"]
+  verdict_quote: ""
+  headline: "A comment after </body>, when first over the budget, was treated like head content and the whole body was cut"
+  depends_on: [eng-cut-after-style]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "If a page just over the memory budget ended with a comment after its body, the browser showed an empty page instead of dropping the comment."
+  notes: "Found 2026-11-30 reading find_cut. html5ever puts a comment after </body> under <html>, after the body. find_cut cut at the body's first child for any node outside the body. Fixed by eng-cut-gaps: a node after the body is cut on its own."
+
+- id: eng-defect-cut-mid-word
+  title: "Text cut mid-word"
+  track: eng
+  kind: defect
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/cost.rs", "crates/embedded-browser/src/truncate_tests.rs"]
+  verdict_quote: ""
+  headline: "A long text with a line break only in its first half was cut mid-word, as the word breaks were never tried"
+  depends_on: [eng-cut-after-style]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "When a long block of text had to be cut in the middle, it could end in the middle of a word instead of at a space."
+  notes: "Found 2026-11-30 reading find_cut: the line-break search fell back to a word break only if the text had no line break at all, and a line break in the first half failed the half-way check. Fixed by eng-cut-gaps."
+
+- id: eng-cut-gaps
+  title: "Styled cut: the gaps"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["docs/m1/truncate.md", "crates/embedded-browser/src/cost.rs", "crates/embedded-browser/src/engine.rs", "crates/embedded-browser/src/truncate_tests.rs", "crates/embedded-browser-js/src/lib.rs", "docs/js/quickjs-emulated.md"]
+  verdict_quote: ""
+  headline: "The first cut waits up to 2 s for subresources (late image: 102 KB shown, was 75), relayouts walk the tree once or not at all (was twice), and three cut bugs are fixed; gate unchanged, highest 10.63 MB"
+  depends_on: [eng-defect-cut-before-subresources, eng-defect-cut-note-recut, eng-defect-cut-after-body, eng-defect-cut-mid-word, js-quickjs-emulated]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "Long pages are cut the same way whether their images arrive early or late, taps on long pages no longer recount the whole page, and a few edge cases of the cut are fixed."
+  notes: "Done 2026-11-30. A page that loses content to the cut waits for every subresource before the first cut, up to CUT_WAIT_MS (2 s from the first attempt, after the head's stylesheets; value and anchor are an owner call); nothing is laid out or drawn meanwhile. Past it, the cut keeps the reserves as before. fit_page skips the walk unless some restyle damage needs a relayout or a delivery set a full redraw (cost::layout_may_change follows only the damaged subtrees), and walks once instead of twice otherwise. Host, 20 k nodes: a walk 0.7-2.1 ms (shared machine; tick times too noisy to show the change). The cut leaves room for its note (cost::NOTE), a node after the body is cut on its own, and a text cut tries a word break after an early line break. QuickJS: Engine::from_bytecode is now an unsafe fn (QuickJS does not validate bytecode). page_heap stays 9 MB. heap-cap (committed pages) unchanged within 0.02 MB, shown KB identical, highest 10.63 MB, device totals at most 14.26 MB: FileNet answers everything in one tick, so the gate's pages were already idle at the first cut. Fetched pages not rerun (not in the repo): one with images and no head link now shows more and peaks higher, unverified."
