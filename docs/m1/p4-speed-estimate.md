@@ -13,10 +13,9 @@ Roadmap node `plat-p4-speed-emulated`. Question: how fast will the engine be on 
 | drag scroll ≥ 20 fps (fallback ≥ 10 fps) | blit from the strip cache: 2–4 ms per frame. A frame that also rasterizes the band entering the cache: 37–231 ms. Mean over the drag: 14–98 ms (10–71 fps) | **The blit passes easily.** The device loop rasterizes one band per tick while scrolling, which puts the article at 10–20 fps on average, and its frames with a band at 4–9 fps |
 
 - **Raster is the cost.** On every page a full frame costs more than the whole load (parse to layout): 327–491 M instructions against 25–507 M.
-- **Banding costs about a quarter more than one canvas.** The dashboard's banded RGB565 frame is 485 M instructions. M0's hello firmware paints the same page as one RGBA canvas in 383 M. Each of the 19 bands repeats Blitz's scene walk.
-- **Damage cost follows the bands it touches, not its pixels.** The dashboard card covers 55 k pixels (9 % of the screen) and costs 78 M instructions, 16 % of a full frame.
+- **Damage cost seems to follow the bands it touches more than its pixels.** The dashboard card covers 55 k pixels (9 % of the screen) and costs 78 M instructions, 16 % of a full frame. The likely cause is that every band pays Blitz's scene walk for the whole page. That is not profiled yet.
 - **Defect: a press on a page that was cut short redraws the whole screen.** On textpage, which is cut at 89 of 103 KB, every restyle runs `fit_page` again. The page is over its budget again, so it is trimmed and fully redrawn: the press damages 614 400 pixels and costs 355 M instructions (0.89–1.77 s). Roadmap `eng-defect-recut-on-restyle`.
-- **The hardware malloc threshold (256) aborts bigpage.** Small blocks fill the 596 KB of internal RAM, and a `pthread_mutex` allocation fails. The emulator image uses threshold 0 (all mallocs try PSRAM first), as `boards/s3-qemu-browser` already does. The P4 hardware sdkconfig still has 256 (Open).
+- **In the emulator, the malloc threshold of 256 aborts bigpage.** Small blocks fill the 596 KB of internal RAM, and a `pthread_mutex` allocation panics. The emulator's PSRAM shim does not set up the 96 KB internal reserve that real PSRAM init does, so the hardware may survive; it is an H1 watch item (roadmap `plat-p4-malloc-threshold`). The emulator image now uses threshold 0 (all mallocs try PSRAM first), as `boards/s3-qemu-browser` already does.
 
 ## Per page and phase
 
@@ -28,8 +27,8 @@ Instructions in millions (M) from `-icount shift=0`, then the time at 400 MHz wi
 | parse | 5.7 M · 14–28 ms | 7.0 M · 17–35 ms | 10.7 M · 27–53 ms | 190.6 M · 0.48–0.95 s | 44.7 M · 112–224 ms |
 | style | 3.3 M · 8–16 ms | 3.9 M · 10–19 ms | 8.5 M · 21–43 ms | 55.5 M · 139–278 ms | 33.5 M · 84–168 ms |
 | cut (`fit_page`) | 0.1 M · 0.3–0.5 ms | 2.6 M · 6–13 ms | 0.3 M · 1 ms | 70.1 M · 175–350 ms | 6.1 M · 15–31 ms |
-| layout | 15.3 M · 38–77 ms | 125.0 M · 0.31–0.63 s | 38.2 M · 95–191 ms | 173.6 M · 0.43–0.87 s | 408.2 M · 1.02–2.04 s |
-| load total (incl. the rest) | 24.6 M · 62–123 ms | 138.9 M · 0.35–0.69 s | 58.0 M · 145–290 ms | 507.2 M · 1.27–2.54 s | 494.7 M · 1.24–2.47 s |
+| layout | 15.3 M · 38–77 ms | 125.6 M · 0.31–0.63 s | 38.2 M · 96–191 ms | 174.4 M · 0.44–0.87 s | 409.1 M · 1.02–2.05 s |
+| load total (incl. the rest) | 24.6 M · 62–123 ms | 139.5 M · 0.35–0.70 s | 58.1 M · 145–290 ms | 508.0 M · 1.27–2.54 s | 495.5 M · 1.24–2.48 s |
 | **full frame** (19 bands, RGB565) | **485.3 M · 1.21–2.43 s** | **490.7 M · 1.23–2.45 s** | 327.0 M · 0.82–1.63 s | 382.2 M · 0.96–1.91 s | 363.5 M · 0.91–1.82 s |
 | cache fill (8 bands, idle ticks) | none (fits the screen) | 77.8 M | 118.6 M | 202.3 M | 112.6 M |
 | press: restyle and relayout tick | 0.9 M · 2–5 ms | 0.9 M · 2–5 ms | 1.1 M · 3–6 ms | 3.3 M · 8–17 ms | 9.8 M · 24–49 ms |
@@ -57,13 +56,14 @@ Instructions in millions (M) from `-icount shift=0`, then the time at 400 MHz wi
 - **Config:** the P4 defaults (`Config::default()`: 1024x600, 32-row bands, `page_heap` 9 MB), except a strip margin of 256 rows instead of 600. That is enough cache ahead of the drag and keeps the emulator run short. Only the cache fill depends on it.
 - **Firmware:** `boards/p4-function-ev` with features `qemu js-bench speed` and no default features. The default `phase-log` feature (Blitz and vello_cpu printing their phase and frame times) would print inside the timed steps. The corpus pages are embedded with `include_str!`. The suite runs after the hello page and the JS suite, on its own thread with a 512 KB PSRAM stack.
 - **Emulator image only:** the `speed` feature is off by default and no hardware image uses it. The hardware images (`measured-set`, `measured-set js-bench`) are built from the same features as before. `embedded-browser` is an optional dependency of the board, and its lock entries are additions only. The emulator image is 8 496 240 bytes, which is over the 8 MiB hardware budget; it has no size gate, and the factory partition is 14 MiB.
+- **Main moved during this work** (PRs 31–35, redirects, cookies, implicit submit). After merging it every step stayed within 0.5 % of the first baseline (1.4 % on a 0.4 M step); the committed baseline is from the merged tree.
 - **Counting:** with `-icount shift=0`, QEMU advances guest time by 1 ns per executed instruction, so a guest microsecond is 1000 instructions, summed over both cores. The second core idles in `wfi`, which executes nothing, but tick interrupts count. Two local runs agreed within 0.1 % on every step (most to the microsecond).
 - **Conversion:** 400 MHz at IPC 1.0 (in-order core, cache hits) to 0.5 (PSRAM and flash cache misses). The count does not include:
   - the panel push (MIPI-DSI);
   - touch input latency;
   - the network;
   - real PSRAM and flash latency beyond what IPC 0.5 covers. The strip cache, framebuffer and page heap are all in PSRAM.
-- **Malloc threshold:** the emulator image sets `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0` (`sdkconfig.defaults.qemu`). With the hardware default of 256, bigpage aborted in a `pthread_mutex` allocation once internal RAM was full of small blocks. The setting mostly moves blocks. It changed the JS counts by nothing, the hello page's paint by 0.1 % and the small allocation-heavy steps by up to 11 % (the dashboard's parse: 6.4 M with 256, 5.7 M with 0). On the device it means more PSRAM traffic, which IPC 0.5 is meant to cover.
+- **Malloc threshold:** the emulator image sets `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0` (`sdkconfig.defaults.qemu`). With the hardware default of 256, bigpage aborted in a `pthread_mutex` allocation once internal RAM was full of small blocks. That was in the emulator, whose PSRAM shim lacks the internal reserve real PSRAM init sets aside. The setting mostly moves blocks. It changed the JS counts by nothing, the hello page's paint by 0.1 % and the small allocation-heavy steps by up to 11 % (the dashboard's parse: 6.4 M with 256, 5.7 M with 0). On the device it means more PSRAM traffic, which IPC 0.5 is meant to cover.
 
 ## CI gate
 
@@ -82,12 +82,12 @@ Instructions in millions (M) from `-icount shift=0`, then the time at 400 MHz wi
 
 - **H1:** every figure is an estimate. The IPC range is an assumption, and the panel push and real PSRAM latency are not in the count. The hardware gate decides.
 - **Full frame:**
-  - Options if H1 confirms the risk: make the per-band scene walk cheaper (cull the display list once per frame, not once per band), use taller bands for full frames, or skip the RGBA intermediate.
+  - Profile where a frame's instructions go first (scene walk per band, vello_cpu, the RGBA to RGB565 conversion). Options if H1 confirms the risk: cull the scene once per frame rather than once per band, use taller bands for full frames, or skip the RGBA intermediate.
   - The 1 s target is about the first paint after a load. Scrolling and taps reuse the strips.
-- **Damage re-raster:** a card costs a sixth of a frame because each band it touches pays the scene walk. The same remedy as the full frame applies.
+- **Damage re-raster:** a card costs a sixth of a frame, likely because each band it touches pays the scene walk. The same remedies as for the full frame apply.
 - **Drag:** the device loop rasterizes a band in the same tick as a drag frame. Doing prefetch only when the frame has time left, or on the second core, would leave the 2–4 ms blit per frame.
 - **`eng-defect-recut-on-restyle`:** a press on a cut page re-cuts it and redraws the screen (textpage).
-- **P4 malloc threshold:** the hardware sdkconfig keeps `SPIRAM_MALLOC_ALWAYSINTERNAL=256`, which aborted bigpage in the emulator. Threshold 0, as on the S3 board, is the likely fix. It is a platform change for the hardware image, not made here.
+- **`plat-p4-malloc-threshold`:** the hardware sdkconfig keeps `SPIRAM_MALLOC_ALWAYSINTERNAL=256`, which aborted bigpage in the emulator but may hold on hardware (internal reserve). CI no longer runs 256. If H1 shows the abort, threshold 0, as on the S3 board, is the likely fix. It is a platform change for the hardware image, not made here.
 
 ## Rerun
 
