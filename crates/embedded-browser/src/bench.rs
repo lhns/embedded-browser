@@ -19,7 +19,7 @@ use crate::{Browser, Config, Net, NetError, ReqId, Request, Response, TouchEvent
 pub const DRAG_STEPS: usize = 10;
 /// 16 px per frame is 320 px/s at 20 fps, a steady finger.
 pub const DRAG_STEP_PX: i32 = 16;
-/// Pressed element's highlight, appended to the page (the corpus has no `:active` rules).
+/// Pressed element's highlight, added to the page's head (the corpus has no `:active` rules).
 const HIGHLIGHT: &str = "background:#ffd54f";
 const TAP_ID: &str = "eb-speed-tap";
 /// Rows of strip cache beyond the screen: 8 bands, ahead of the drag's 180 px.
@@ -93,7 +93,12 @@ fn measure(page: &Page) -> Result<Vec<(&'static str, u64)>, String> {
                 .replacen("<a ", &format!("<a id=\"{TAP_ID}\" "), 1),
         ),
     };
-    let html = format!("{html}<style>#{id}:active{{{HIGHLIGHT}}}</style>");
+    // In the head: a rule at the end of the document would be lost when the page is cut.
+    let style = format!("<style>#{id}:active{{{HIGHLIGHT}}}</style>");
+    let html = match html.find("</head>") {
+        Some(i) => format!("{}{style}{}", &html[..i], &html[i..]),
+        None => format!("{style}{html}"),
+    };
     let url = format!("mem:///{}.html", page.name);
     let mut browser = Browser::new(config, MemNet::new(&url, html.into_bytes()));
 
