@@ -66,6 +66,7 @@ gantt
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27
     Licence check in CI :ci_licence_check, 2026-11-28, 2026-11-28
     Gate engine heap and device total :ci_gate_engine_and_device_heap, 2026-11-29, 2026-11-29
+    Keyboard in the heap gate :ci_keyboard_heap_gate, 2026-11-30, 2026-11-30
     CI pin checks and pinned actions :ci_house_pins_and_cache, 2026-11-30, 2026-11-30
     section doc - documentation
     Name the project :doc_name_embedded_browser, 2026-11-27, 2026-11-27
@@ -73,5 +74,5 @@ gantt
     Choose the test page corpus :doc_corpus_choice, 2026-11-27, 2026-11-27
 ```
 
-Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-cookie-public-suffix-list`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `js-j1-quickjs-on-p4`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`, `ci-keyboard-heap-gate`
+Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-cookie-public-suffix-list`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `js-j1-quickjs-on-p4`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`
 <!-- END GENERATED: timeline -->
