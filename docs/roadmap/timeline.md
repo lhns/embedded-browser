@@ -44,6 +44,11 @@ gantt
     Give pages 1 MB more heap? :eng_decide_page_heap_10, 2026-11-30, 2026-11-30
     The core follows redirects :eng_redirects_in_core, 2026-11-30, 2026-11-30
     Stale copy on network error :eng_cache_stale_on_error, 2026-11-30, 2026-11-30
+    Cut while images are in flight :eng_defect_cut_before_subresources, 2026-11-30, 2026-11-30
+    The cut note re-cut itself :eng_defect_cut_note_recut, 2026-11-30, 2026-11-30
+    Trailing comment empties the body :eng_defect_cut_after_body, 2026-11-30, 2026-11-30
+    Text cut mid-word :eng_defect_cut_mid_word, 2026-11-30, 2026-11-30
+    Styled cut - the gaps :eng_cut_gaps, 2026-11-30, 2026-11-30
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     S3 crash in first paint :plat_defect_s3_paint_crash, 2026-11-27, 2026-11-28
