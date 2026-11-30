@@ -1,4 +1,4 @@
-# M1: cut a too-large page short instead of rejecting it
+﻿# M1: cut a too-large page short instead of rejecting it
 
 Date: 2026-11-29. Design and prototype; implemented on main as described in "Owner decisions" below. This design fixes roadmap `eng-defect-nodes-over-heap-abort`: pages between about 8 k text-heavy nodes and the 20 k limit run out of heap and abort.
 
@@ -584,7 +584,7 @@ Roadmap `eng-cut-gaps`. Follow-up to [Style, then cut](#style-then-cut-2026-11-3
   - Highest engine heap: 10.63 MB (`heap-cap-pseudo`).
   - Device totals: at most 14.26 MB.
   - `FileNet` answers every request in one tick, so these pages were already idle at their first cut.
-- **Rerun on main `3b8d6f1` (with the keyboard rows of #34):** the keyboard rows are the same as on main. The cut page twice with the keyboard shown is 9.31 MB, and the heaviest page twice is 11.51 MB (15.13 MB device total).
+- **Rerun on main `3b8d6f1` and again on `91ebbe4` (with the keyboard rows of #34), same numbers both times:** the keyboard rows are the same as on main. The cut page twice with the keyboard shown is 9.31 MB, and the heaviest page twice is 11.51 MB (15.13 MB device total).
 - **Fetched pages:** not rerun; they are not in the repository.
   - A page with images and no head `<link>` was cut with its images in flight even under `FileNet`. It now shows more and peaks higher.
   - The pages in the docs/m1/heap.md table link their CSS from the head, so they should not change, but this is unverified.
