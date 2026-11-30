@@ -48,6 +48,8 @@ fn main() {
         .spawn(run)
         .expect("spawn engine thread");
     engine.join().expect("engine thread panicked");
+    #[cfg(feature = "js")]
+    js::run(ENGINE_STACK);
 
     platform::report("end");
     println!("eb-hello: done");
@@ -172,6 +174,56 @@ fn phase(name: &str, start: Instant) {
     platform::report(name);
 }
 
+/// QuickJS-ng after the page, on its own thread with the engine's stack size (in PSRAM, like the
+/// engine's): the JS stack limit stays well inside it, so deep recursion throws instead of
+/// overflowing the task stack.
+#[cfg(feature = "js")]
+mod js {
+    pub fn run(stack: usize) {
+        std::thread::Builder::new()
+            .name("js".into())
+            .stack_size(stack)
+            .spawn(body)
+            .expect("spawn js thread")
+            .join()
+            .expect("js thread panicked");
+        super::platform::report("js");
+    }
+
+    /// The measurement suite (docs/js/quickjs-emulated.md). Interrupt cases are kept short:
+    /// under QEMU -icount every guest millisecond is a million instructions.
+    #[cfg(feature = "js-bench")]
+    fn body() {
+        use embedded_browser_js::bench::{self, BenchConfig};
+        let cfg = BenchConfig {
+            sys_heap_used: super::platform::SYS_HEAP_USED,
+            runaway_time: std::time::Duration::from_millis(200),
+            ..BenchConfig::default()
+        };
+        bench::run(&cfg, &mut |line| println!("{line}"));
+    }
+
+    /// Engine only: one eval, so the image carries the engine without the suite's corpus.
+    #[cfg(not(feature = "js-bench"))]
+    fn body() {
+        use embedded_browser_js::{Engine, Limits, QuickJs};
+        let result = QuickJs::new(&Limits::default()).and_then(|e| {
+            Ok((
+                e.eval("smoke", "[1, 2, 3].map(x => x * 2).join()")?,
+                e.heap(),
+            ))
+        });
+        match result {
+            Ok((v, heap)) => println!(
+                "js: {} eval {v:?}, heap {} KB",
+                QuickJs::name(),
+                heap.current / 1024
+            ),
+            Err(e) => println!("js: FAIL eval: {e}"),
+        }
+    }
+}
+
 #[cfg(target_os = "espidf")]
 mod platform {
     use esp_idf_sys as sys;
@@ -202,6 +254,16 @@ mod platform {
         let tasks = unsafe { sys::uxTaskGetNumberOfTasks() };
         println!("eb-hello: tasks {label}: {tasks}");
     }
+
+    /// Bytes in use over all byte-addressable heaps (the JS suite's system view).
+    #[cfg(feature = "js-bench")]
+    pub const SYS_HEAP_USED: Option<fn() -> usize> = Some(|| {
+        // SAFETY: plain queries of the heap allocator's statistics.
+        unsafe {
+            sys::heap_caps_get_total_size(sys::MALLOC_CAP_8BIT)
+                - sys::heap_caps_get_free_size(sys::MALLOC_CAP_8BIT)
+        }
+    });
 
     /// Make the next pthread (the engine thread) allocate its stack in PSRAM: internal RAM is
     /// too small for a 512 KB stack next to Wi-Fi and DMA buffers.
@@ -248,4 +310,6 @@ mod platform {
         }
     }
     pub fn engine_stack_in_psram() {}
+    #[cfg(feature = "js-bench")]
+    pub const SYS_HEAP_USED: Option<fn() -> usize> = None;
 }

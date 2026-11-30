@@ -1,0 +1,27 @@
+[package]
+name = "embedded-browser-js"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "JavaScript engine for embedded-browser: QuickJS-ng behind a small trait, plus a device measurement suite"
+publish = false
+build = "build.rs"
+
+[features]
+# The M0 stub-DOM page runner (tools/js-spike).
+harness = ["rquickjs/loader"]
+# The device measurement suite and its embedded corpus.
+bench = ["harness"]
+# For cross builds (ESP32), where no pre-generated bindings exist.
+bindgen = ["rquickjs/bindgen"]
+
+[dependencies]
+# Bundles quickjs-ng (0.16.2 in rquickjs-sys 0.14.0) with pre-generated bindings for
+# x86_64 Windows/Linux and i686 Linux, so no clang/bindgen is needed on those hosts.
+rquickjs = { version = "0.14.0", default-features = false, features = ["std", "allocator"] }
+
+[[example]]
+name = "bench"
+required-features = ["bench"]

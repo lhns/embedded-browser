@@ -8,13 +8,15 @@
 #
 #   scripts/qemu-p4-hello-blitz.sh [build-out-dir]   default out/p4-function-ev-esp32p4
 #
-# Env: EB_S3_IMAGE (the emulator image, default eb-s3:dev; it carries both QEMU builds),
+# Env: EB_QEMU_IMAGE (the emulator image, default $EB_S3_IMAGE or eb-s3:dev; eb-s3 carries both QEMU
+#      builds, and the P4 build image docker/p4.Dockerfile carries the RISC-V one, which CI uses),
 #      OUT_DIR (default out/qemu-p4-hello), TIMEOUT (s, default 300),
-#      ICOUNT (e.g. 0: run with -icount shift=0, so guest time counts instructions; 1 insn = 1 ns).
-# Exit 0 only if the firmware printed "eb-hello: done".
+#      ICOUNT (e.g. 0: run with -icount shift=0, so guest time counts instructions; 1 insn = 1 ns),
+#      JS (1: the firmware has the `js` feature; also require its "js: done" line).
+# Exit 0 only if the firmware printed "eb-hello: done" (and "js: done" with JS=1).
 set -euo pipefail
 
-IMAGE=${EB_S3_IMAGE:-eb-s3:dev}
+IMAGE=${EB_QEMU_IMAGE:-${EB_S3_IMAGE:-eb-s3:dev}}
 
 if [[ ${1:-} != --inner ]]; then
   ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2>/dev/null || pwd; })
@@ -25,14 +27,14 @@ if [[ ${1:-} != --inner ]]; then
     docker build -f "$ROOT/docker/s3.Dockerfile" -t "$IMAGE" "$ROOT/docker"
   fi
   MSYS_NO_PATHCONV=1 docker run --rm -v "$ROOT":/src:ro -v "$IN":/in:ro -v "$OUT_DIR":/out \
-    -e TIMEOUT="${TIMEOUT:-300}" -e ICOUNT="${ICOUNT:-}" "$IMAGE" \
+    -e TIMEOUT="${TIMEOUT:-300}" -e ICOUNT="${ICOUNT:-}" -e JS="${JS:-}" "$IMAGE" \
     bash /src/scripts/qemu-p4-hello-blitz.sh --inner
   exit $?
 fi
 
 # ---- inside the container ----
-# Any nm reads the symbol table; the RISC-V ELF needs no target-specific one.
-NM=$(ls /home/esp/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32s3-elf-nm)
+# Any nm reads the symbol table: the P4 image has riscv32-esp-elf-nm, the eb-s3 image the Xtensa one.
+NM=$(command -v riscv32-esp-elf-nm || ls /home/esp/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32s3-elf-nm)
 python3 /src/scripts/qemu-patch-adc.py "$NM" /in/firmware.elf /out/firmware.qemu.elf
 python3 /src/scripts/qemu-patch-p4-fpu.py "$NM" /out/firmware.qemu.elf /out/firmware.qemu.elf
 espflash save-image --chip esp32p4 --merge --flash-size 16mb \
@@ -53,5 +55,8 @@ for ((i = 0; i < TIMEOUT * 10; i++)); do
   kill -0 $QPID 2>/dev/null || break
   sleep 0.1
 done
-tr -d '\r' < /out/serial.log | grep -E '^(eb-hello|Resolve|Render|Guru|Backtrace|MEPC|MTVAL|PC )|panic|abort|Rebooting|psram' || true
+tr -d '\r' < /out/serial.log | grep -E '^(eb-hello|js:|Resolve|Render|Guru|Backtrace|MEPC|MTVAL|PC )|panic|abort|Rebooting|psram' || true
+if [[ $status == 0 && $JS == 1 ]] && ! grep -q '^js: done' /out/serial.log; then
+  echo "no 'js: done' line"; status=1
+fi
 exit $status

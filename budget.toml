@@ -8,3 +8,11 @@ app_image_max_bytes = 8388608 # 8 MiB
 # The engine on the S3 (QEMU board; the S3 7" boards get the same budget). 16 MB flash.
 [s3-qemu-browser]
 app_image_max_bytes = 8388608 # 8 MiB
+
+# The same images with QuickJS-ng and the JS measurement suite (feature js-bench; ADR 0004,
+# docs/js/quickjs-emulated.md). Same budget: JS on the device must fit in 8 MiB on both chips.
+[p4-function-ev-js]
+app_image_max_bytes = 8388608 # 8 MiB
+
+[s3-qemu-browser-js]
+app_image_max_bytes = 8388608 # 8 MiB

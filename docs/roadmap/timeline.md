@@ -4,7 +4,7 @@
 
 [Back to the page](../roadmap.md)
 
-Generated on 2026-11-29. Open bars end on that date.
+Generated on 2026-11-30. Open bars end on that date.
 
 <!-- BEGIN GENERATED: timeline -->
 ```mermaid
@@ -33,7 +33,7 @@ gantt
     Ordered dither in RGB565 :eng_dither_rgb565, 2026-11-29, 2026-11-29
     Old page kept during navigation :eng_defect_navigation_overlap, 2026-11-29, 2026-11-29
     Pages over the heap abort :eng_defect_nodes_over_heap_abort, 2026-11-29, 2026-11-29
-    Enter skips multi-field forms :eng_defect_implicit_submit_multifield, 2026-11-29, 2026-11-29
+    Enter skips multi-field forms :eng_defect_implicit_submit_multifield, 2026-11-29, 2026-11-30
     Cut a too-large page short :eng_truncate_page, 2026-11-29, 2026-11-29
     Navigation costs about 1 MB extra :eng_nav_heap_overhead, 2026-11-29, 2026-11-29
     Heap bound light for tiny blocks :eng_defect_ledger_light_blocks, 2026-11-29, 2026-11-29
@@ -52,6 +52,9 @@ gantt
     Brimstone as the device JS engine :crit, js_rust_engine_brimstone, 2026-11-29, 2026-11-29
     ViperJS as the device JS engine :crit, js_rust_engine_viperjs, 2026-11-29, 2026-11-29
     Rust JS engines against QuickJS :js_engine_bakeoff, 2026-11-29, 2026-11-29
+    QuickJS-ng as the JS engine :js_engine_quickjs_ng, 2026-11-30, 2026-11-30
+    JavaScript on the S3 boards too :js_on_device_s3, 2026-11-30, 2026-11-30
+    QuickJS runs in the emulators :js_quickjs_emulated, 2026-11-30, 2026-11-30
     section ci - build and test
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27

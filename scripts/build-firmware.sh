@@ -21,10 +21,16 @@ export MCU=$chip
 out=${OUT_DIR:-$repo/out}/$board-$chip
 work=/tmp/eb-src
 
-# Copy all of boards/: the board crates patch dependencies from boards/patches.
-mkdir -p "$work" "$out"
-cp -a "$repo/boards" "$work/"
+# Copy all of boards/: the board crates patch dependencies from boards/patches. The `js` feature
+# path-depends on crates/embedded-browser-js (which inherits from the root manifest, whose members
+# are in tools/) and embeds the JS corpus from testpages/js (and testpages/fetched, if fetched).
+mkdir -p "$work/testpages" "$out"
+cp -a "$repo/boards" "$repo/Cargo.toml" "$repo/crates" "$repo/tools" "$work/"
+cp -a "$repo/testpages/js" "$work/testpages/"
+if [ -d "$repo/testpages/fetched" ]; then cp -a "$repo/testpages/fetched" "$work/testpages/"; fi
 cd "$work/boards/$board"
+# cc-rs and bindgen settings for QuickJS-ng (the js features).
+. "$repo/scripts/esp-cc-env.sh"
 
 # shellcheck disable=SC2086 # $toolchain is empty or one word
 cargo $toolchain build --release --locked --target "$target" ${FEATURES:+--features "$FEATURES"}

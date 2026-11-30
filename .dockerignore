@@ -1,0 +1,6 @@
+# The images copy only docker/; keep build output and caches out of the context.
+target/
+out/
+.cache/
+testpages/fetched/
+**/target/

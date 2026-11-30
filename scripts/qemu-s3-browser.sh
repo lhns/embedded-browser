@@ -13,7 +13,9 @@
 # Env: EB_S3_IMAGE (default eb-s3:dev; built from docker/s3.Dockerfile if missing),
 #      EB_S3_CACHE (volume or host dir for target dir, ESP-IDF tools, cargo registry; default eb-s3-cache),
 #      OUT_DIR (default out/qemu-s3-browser), MODES (default "flash http"), FUZZ (per-channel %, default 2),
-#      MAX_DIFF_PX (default 0.1% of pixels), READY_TIMEOUT (s, default 900).
+#      MAX_DIFF_PX (default 0.1% of pixels), READY_TIMEOUT (s, default 900),
+#      FEATURES (cargo features of the board, e.g. js-bench; default none). With js-bench the
+#      firmware runs the JS measurements before loading the page; the run then also needs "js: done".
 set -euo pipefail
 
 IMAGE=${EB_S3_IMAGE:-eb-s3:dev}
@@ -31,6 +33,7 @@ if [[ ${1:-} != --inner ]]; then
   MSYS_NO_PATHCONV=1 docker run --rm --name "eb-s3-browser-$$" \
     -v "$ROOT":/src:ro -v "$OUT_DIR":/out -v "${EB_S3_CACHE:-eb-s3-cache}":/cache \
     -e MODES="${MODES:-flash http}" -e FUZZ="${FUZZ:-2}" -e READY_TIMEOUT="${READY_TIMEOUT:-900}" \
+    -e FEATURES="${FEATURES:-}" \
     ${MAX_DIFF_PX:+-e MAX_DIFF_PX="$MAX_DIFF_PX"} ${CI:+-e CI=1} \
     "$IMAGE" bash /src/scripts/qemu-s3-browser.sh --inner "${1:-}" && status=0 || status=$?
   if [[ ${1:-} == --update-golden && -f $OUT_DIR/flash/screen.png ]]; then
@@ -49,6 +52,9 @@ export CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse
 export ESP_IDF_TOOLS_INSTALL_DIR=custom:/cache/embuild
 export XDG_CACHE_HOME=/cache/xdg
 git config --global --add safe.directory '*'
+# LIBCLANG_PATH for the esp clang (Xtensa), then cc-rs and bindgen settings for QuickJS (js features).
+[[ -f /home/esp/export-esp.sh ]] && . /home/esp/export-esp.sh
+. /src/scripts/esp-cc-env.sh
 
 # The board path-depends on crates/ (which inherit from the root manifest, whose members are in
 # tools/) and includes a test page, so copy those too, to the container's file system. -a keeps
@@ -56,13 +62,19 @@ git config --global --add safe.directory '*'
 rm -rf /cache/src && mkdir -p /cache/src/testpages
 cp -a /src/Cargo.toml /src/crates /src/boards /src/tools /cache/src/
 cp /src/testpages/*.html /cache/src/testpages/
+# The JS corpus (js-bench), and the fetched third-party scripts if present (never in CI).
+cp -a /src/testpages/js /cache/src/testpages/
+if [[ -d /src/testpages/fetched ]]; then
+  mkdir -p /cache/src/testpages/fetched
+  cp -a /src/testpages/fetched/tasmota /src/testpages/fetched/esphome-v1 /cache/src/testpages/fetched/ 2>/dev/null || true
+fi
 cd /cache/src/$FW
 
 t_build=$(date +%s)
 # Not --locked: the board path-depends on the core crate, so a new core dependency must not break
 # this job. Cargo keeps the locked versions and only adds what is missing; the updated lockfile is
 # copied back to the repo (commit it).
-cargo build --release
+cargo build --release ${FEATURES:+--features "$FEATURES"}
 echo "build: $(( $(date +%s) - t_build )) s"
 cp Cargo.lock /out/Cargo.lock
 
@@ -108,7 +120,7 @@ for mode in $MODES; do
     sleep 0.1
   done
   echo "== $mode: $(( $(date +%s) - t_boot )) s wall-clock to READY"
-  tr -d '\r' < $out/serial.log | grep -E '^(eb:|READY)|Guru|panic|Backtrace' || true
+  tr -d '\r' < $out/serial.log | grep -E '^(eb:|js:|READY)|Guru|panic|Backtrace' || true
   if grep -q '^READY' $out/serial.log; then
     sleep 1 # let the display refresh run once more
     python3 - "$MON" $out/screen.ppm <<'PY'
@@ -124,6 +136,9 @@ PY
   [[ -n $SPID ]] && kill $SPID 2>/dev/null || true
   if [[ ! -f $out/screen.ppm ]]; then echo "$mode: no READY"; status=1; continue; fi
   tr -d '\r' < $out/serial.log | grep -qxF "$expect" || { echo "$mode: expected '$expect'"; status=1; }
+  if [[ $FEATURES == *js-bench* ]] && ! grep -q '^js: done' $out/serial.log; then
+    echo "$mode: no 'js: done' line"; status=1
+  fi
   convert $out/screen.ppm $out/screen.png
   [[ $UPDATE == --update-golden ]] && continue
   [[ -f /src/$GOLDEN ]] || { echo "no golden at $GOLDEN (run with --update-golden)"; status=1; continue; }

@@ -31,6 +31,8 @@ fn main() {
         PAGE.len()
     );
     println!("eb: heap boot: {}", HeapReport::now());
+    #[cfg(feature = "js")]
+    js::run(ENGINE_STACK);
 
     // Kept alive for the whole run: dropping it stops the interface.
     let eth = ethernet().map_err(|e| println!("eb: ethernet: {e}")).ok();
@@ -221,4 +223,65 @@ fn qemu_panel() -> EspLcdPanel {
     // The bindings module declares its own copy of the handle type.
     EspLcdPanel::new(handle as sys::esp_lcd_panel_handle_t, WIDTH, HEIGHT, 16)
         .expect("bounce buffer")
+}
+
+/// QuickJS-ng before the page, on its own PSRAM-stack thread with the engine's stack size: the
+/// JS stack limit stays well inside it, so deep recursion throws instead of overflowing the task.
+#[cfg(feature = "js")]
+mod js {
+    use embedded_browser_esp::{HeapReport, spawn_psram};
+
+    pub fn run(stack: usize) {
+        spawn_psram("js", stack, body)
+            .expect("spawn js thread")
+            .join()
+            .expect("js thread panicked");
+        println!("eb: heap js: {}", HeapReport::now());
+    }
+
+    /// The measurement suite (docs/js/quickjs-emulated.md). The S3's QEMU runs on wall-clock
+    /// time only (its -icount mode hangs), so interrupt cases are kept short as on the P4.
+    #[cfg(feature = "js-bench")]
+    fn body() {
+        use embedded_browser_js::bench::{self, BenchConfig};
+        let cfg = BenchConfig {
+            sys_heap_used: Some(sys_heap_used),
+            runaway_time: std::time::Duration::from_millis(200),
+            // Heap figures match the P4's to the byte (same 32-bit layout and accounting), so
+            // skip the stripped-bytecode corpus pass: it costs minutes of emulator time.
+            stripped: false,
+            ..BenchConfig::default()
+        };
+        bench::run(&cfg, &mut |line| println!("{line}"));
+    }
+
+    #[cfg(feature = "js-bench")]
+    fn sys_heap_used() -> usize {
+        use esp_idf_svc::sys;
+        // SAFETY: plain queries of the heap allocator's statistics.
+        unsafe {
+            sys::heap_caps_get_total_size(sys::MALLOC_CAP_8BIT)
+                - sys::heap_caps_get_free_size(sys::MALLOC_CAP_8BIT)
+        }
+    }
+
+    /// Engine only: one eval, so the image carries the engine without the suite's corpus.
+    #[cfg(not(feature = "js-bench"))]
+    fn body() {
+        use embedded_browser_js::{Engine, Limits, QuickJs};
+        let result = QuickJs::new(&Limits::default()).and_then(|e| {
+            Ok((
+                e.eval("smoke", "[1, 2, 3].map(x => x * 2).join()")?,
+                e.heap(),
+            ))
+        });
+        match result {
+            Ok((v, heap)) => println!(
+                "js: {} eval {v:?}, heap {} KB",
+                QuickJs::name(),
+                heap.current / 1024
+            ),
+            Err(e) => println!("js: FAIL eval: {e}"),
+        }
+    }
 }

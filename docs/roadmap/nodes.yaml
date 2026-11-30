@@ -561,6 +561,61 @@
   plain: "The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts."
   notes: "Done when: current pure-Rust engines are filtered on 32-bit and ESP builds, licences and runaway scripts (memory, endless loops, deep recursion must never abort), and survivors are measured against QuickJS-ng on flash, idle heap, 100 KB cold load and bytecode caching. Result: none survives the runaway filter (Boa, Nova and ViperJS abort on some allocation; Brimstone is 64-bit only); QuickJS-ng passes every case. No ESP cross-build was needed. ADR 0004 is left for the coordinator."
 
+- id: js-engine-quickjs-ng
+  title: "QuickJS-ng as the JS engine"
+  track: js
+  kind: owner-decision
+  state: done
+  outcome: n/a
+  evidence: ["docs/adr/0004-js-hybrid-strategy.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-engine-bakeoff]
+  replaced_by: []
+  lane: owner
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later."
+
+- id: js-on-device-s3
+  title: "JavaScript on the S3 boards too"
+  track: js
+  kind: owner-decision
+  state: done
+  outcome: n/a
+  evidence: ["docs/adr/0004-js-hybrid-strategy.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-engine-bakeoff]
+  replaced_by: []
+  lane: owner
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "The owner decided that the S3 boards also run JavaScript on the device, although their flash is nearly full; room comes from trimming elsewhere, and raising the 8 MiB image budget needs the owner's approval."
+
+- id: js-quickjs-emulated
+  title: "QuickJS runs in the emulators"
+  track: js
+  kind: experiment
+  state: done
+  outcome: successful
+  evidence: ["docs/js/quickjs-emulated.md", "crates/embedded-browser-js", "scripts/esp-cc-env.sh"]
+  verdict_quote: "Every J1 target passes in the emulators: both chips fit with JS, and the P4's instruction count puts both load times inside their targets."
+  headline: "QuickJS-ng adds 0.51 MiB on the P4 and 0.45 MiB on the S3 (7.65 of 8 MiB); 100 KB compiles in 87.5 M P4 instructions, cached bytecode loads in 6.1 M"
+  depends_on: [js-engine-quickjs-ng, js-on-device-s3]
+  replaced_by: []
+  lane: docker
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts."
+  notes: "Done when: firmware with the js feature builds for both chips and runs in both QEMUs to a done line, with flash added, idle RAM, corpus peak heap, 100 KB cold compile and cached-bytecode load measured against J1's targets, the runaway guards ending as JS errors, a clean realign scan on the S3 and CI size gates for both images."
+
 - id: js-j1-quickjs-on-p4
   title: "J1 QuickJS on the P4"
   track: js
@@ -570,7 +625,7 @@
   evidence: []
   verdict_quote: ""
   headline: ""
-  depends_on: [js-host-spike, js-engine-bakeoff, plat-h1-p4-gate]
+  depends_on: [js-host-spike, js-engine-bakeoff, js-quickjs-emulated, plat-h1-p4-gate]
   replaced_by: []
   lane: hardware
   start: ""
@@ -578,7 +633,7 @@
   folded: []
   overview: false
   plain: "Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust."
-  notes: "Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). Un-parked after the bake-off (docs/m0/js-engine-bakeoff.md): the P4 cross-build and a QEMU instruction count of the cold load can start now; the timing gate waits for H1. Keep the engine behind a small trait so a Rust engine can replace it later."
+  notes: "Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). Un-parked after the bake-off (docs/m0/js-engine-bakeoff.md): the emulated part is js-quickjs-emulated (docs/js/quickjs-emulated.md: every target met on QEMU instruction counts); the timing gate waits for H1. Keep the engine behind a small trait so a Rust engine can replace it later."
 
 - id: js-j2-minimal-dom-apis
   title: "J2 minimal DOM and web APIs"

@@ -4,15 +4,13 @@
 //!
 //! Usage: `js-spike [--root DIR] [--item NAME]... [--repeat N] [--out FILE]`
 
-mod engine;
-mod html;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
-use engine::{Item, Outcome};
+use embedded_browser_js::harness::{self as engine, Files, Item, Options, Outcome};
 
 const CAPS: [usize; 3] = [1 << 20, 4 << 20, 16 << 20];
 
@@ -64,6 +62,33 @@ fn fetched_dependency(name: &str) -> Option<&'static str> {
         "esphome-v1" => Some("testpages/fetched/esphome-v1/www.js"),
         "home-assistant" => Some("testpages/fetched/home-assistant/index.html"),
         _ => None,
+    }
+}
+
+/// Reads straight from the file system.
+struct FsFiles;
+
+impl Files for FsFiles {
+    fn read(&self, path: &Path) -> Option<String> {
+        std::fs::read_to_string(path).ok()
+    }
+}
+
+fn files() -> Rc<dyn Files> {
+    Rc::new(FsFiles)
+}
+
+/// Run options; JS_SPIKE_STACK_KB overrides the JS stack limit to test smaller device stacks.
+fn options(cap: Option<usize>, strip_pages: bool) -> Options {
+    let stack_kb = std::env::var("JS_SPIKE_STACK_KB")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(512);
+    Options {
+        cap,
+        strip_pages,
+        stack: stack_kb * 1024,
+        ..Options::default()
     }
 }
 
@@ -290,7 +315,7 @@ struct ItemResult {
 
 /// Heap without the stub DOM's own share (a device would implement the DOM natively).
 fn page_heap(o: &Outcome, v: usize) -> usize {
-    v.saturating_sub(o.baseline.saturating_sub(o.context))
+    o.page_heap(v)
 }
 
 /// A capped run passes when it completes all phases with the same exceptions and the same
@@ -311,19 +336,19 @@ fn cap_verdict(free: &Outcome, capped: &Outcome) -> String {
 
 fn run_item(item: &Item, repeat: usize) -> (Outcome, Outcome, Vec<Outcome>) {
     // Timings: the minimum over `repeat` uncapped runs.
-    let mut best = engine::run(item, None, false);
+    let mut best = engine::run(files(), item, &options(None, false));
     for _ in 1..repeat {
-        let o = engine::run(item, None, false);
+        let o = engine::run(files(), item, &options(None, false));
         for (b, s) in best.scripts.iter_mut().zip(o.scripts.iter()) {
             b.compile = b.compile.min(s.compile);
             b.run = b.run.min(s.run);
         }
         best.events_time = best.events_time.min(o.events_time);
     }
-    let stripped = engine::run(item, None, true);
+    let stripped = engine::run(files(), item, &options(None, true));
     let caps = CAPS
         .iter()
-        .map(|&c| engine::run(item, Some(c), false))
+        .map(|&c| engine::run(files(), item, &options(Some(c), false)))
         .collect();
     (best, stripped, caps)
 }
@@ -645,7 +670,7 @@ fn main() {
     let handle = std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            let empty = engine::run_empty();
+            let empty = engine::run_empty(&options(None, false));
             let base = (empty.context, empty.baseline, empty.peak);
             let mut results = Vec::new();
             for (name, _, _, j2) in CORPUS {
@@ -692,7 +717,7 @@ mod tests {
         let item = corpus_item(&repo_root(), name).expect("committed corpus item");
         std::thread::Builder::new()
             .stack_size(64 << 20)
-            .spawn(move || engine::run(&item, Some(16 << 20), false))
+            .spawn(move || engine::run(files(), &item, &options(Some(16 << 20), false)))
             .unwrap()
             .join()
             .unwrap()
