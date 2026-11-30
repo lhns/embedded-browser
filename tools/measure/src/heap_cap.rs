@@ -16,7 +16,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use embedded_browser::{Browser, Config, FileNet};
+use embedded_browser::{Browser, CUT_SHORT_ID, Config, FileNet};
 
 use crate::alloc::{self, Cat};
 use crate::{field, mb, opt, page_name, pages};
@@ -28,14 +28,14 @@ const MB: f64 = 1024.0 * 1024.0;
 const INFORMATIONAL: [&str; 0] = [];
 const INFORMATIONAL_CAP_MB: f64 = 64.0;
 
-fn url_of(page: &str) -> String {
+pub(crate) fn url_of(page: &str) -> String {
     let abs = std::path::absolute(page).expect("absolute path");
     url::Url::from_file_path(&abs)
         .expect("file url")
         .to_string()
 }
 
-fn settle(browser: &mut Browser<FileNet>) {
+pub(crate) fn settle(browser: &mut Browser<FileNet>) {
     for _ in 0..10_000 {
         browser.tick();
         if browser.is_idle() {
@@ -47,7 +47,7 @@ fn settle(browser: &mut Browser<FileNet>) {
 
 /// Scroll down until the strip cache holds its configured maximum, or the page ends. Each
 /// stop ticks the prefetch (one band per tick) and draws the screen.
-fn fill_strips(browser: &mut Browser<FileNet>, fb: &mut [u16], w: usize, max: usize) {
+pub(crate) fn fill_strips(browser: &mut Browser<FileNet>, fb: &mut [u16], w: usize, max: usize) {
     for _ in 0..200 {
         for _ in 0..80 {
             browser.tick();
@@ -70,6 +70,9 @@ pub fn page(args: &[String]) {
     if let Some(b) = opt(args, "--band") {
         config.band_height = b.parse().expect("band height");
     }
+    if let Some(m) = opt(args, "--page-heap-mb") {
+        config.limits.page_heap = (m.parse::<f64>().expect("page heap") * MB) as usize;
+    }
     let (w, h) = (usize::from(config.width), usize::from(config.height));
     let strip_max = config.strip_cache_bytes();
     let mut fb = vec![0u16; w * h];
@@ -82,11 +85,15 @@ pub fn page(args: &[String]) {
         base.total + (engine_cap * MB) as isize,
         base.total + (total_cap * MB) as isize,
     );
-    let (settled, a, nav, b, strip_a, damage) = alloc::in_phase(Cat::Dom, || {
+    let (settled, a, nav, b, strip_a, damage, shown) = alloc::in_phase(Cat::Dom, || {
         let mut browser = Browser::new(config, FileNet::default());
         browser.load(&url);
         settle(&mut browser);
         let settled = alloc::snapshot();
+        let shown: Option<usize> = browser
+            .element_by_id(CUT_SHORT_ID)
+            .and_then(|n| browser.attr(n, "data-shown"))
+            .map(|b| b.parse().expect("shown bytes"));
         let damage = browser.render_raw(&mut fb, w);
         fill_strips(&mut browser, &mut fb, w, strip_max);
         let a = alloc::snapshot();
@@ -104,7 +111,7 @@ pub fn page(args: &[String]) {
             }
             None => (a, a),
         };
-        (settled, a, nav, b, strip_a, damage.area())
+        (settled, a, nav, b, strip_a, damage.area(), shown)
     });
     alloc::set_caps(isize::MAX, isize::MAX);
     // The tagged bytes must equal the cache's own count.
@@ -117,7 +124,7 @@ pub fn page(args: &[String]) {
     println!(
         "page={} engine_peak={} strip={} strip_max={strip_max} total_peak={} \
          nav_engine_peak={} nav_total_peak={} second_engine_peak={} second_total_peak={} \
-         settled_peak={} settled_live={} blocks_at_peak={} rendered_px={damage}",
+         settled_peak={} settled_live={} blocks_at_peak={} rendered_px={damage} shown={} html={}",
         page_name(&page),
         rel(a.engine_peak),
         strip_a,
@@ -129,6 +136,9 @@ pub fn page(args: &[String]) {
         rel(settled.peak),
         rel(settled.total),
         a.blocks_at_peak,
+        // Bytes of the document shown: all of it unless the page was cut short.
+        shown.map_or(-1, |b| b as isize),
+        std::fs::metadata(&page).map_or(0, |m| m.len()),
     );
 }
 
@@ -196,6 +206,8 @@ pub fn run(args: &[String]) {
         pages.push(oversized_page());
         pages.push(truncated.clone().expect("generated"));
         pages.push(long_pre_page());
+        pages.push(prose_page());
+        pages.push(grid_page());
     }
     let caps = |name: &str| -> Vec<String> {
         let k = if INFORMATIONAL.contains(&name) {
@@ -231,9 +243,9 @@ pub fn run(args: &[String]) {
         );
     }
     println!(
-        "| page | engine heap MB (≤{cap}) | strip cache MB | device total MB (≤{total}) | P4 gate | S3 tier (engine ≤{s3} MB, informational) |"
+        "| page | engine heap MB (≤{cap}) | strip cache MB | device total MB (≤{total}) | P4 gate | S3 tier (engine ≤{s3} MB, informational) | shown KB |"
     );
-    println!("|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|");
     let mut failed = false;
     for page in &pages {
         let name = page_name(page);
@@ -245,7 +257,7 @@ pub fn run(args: &[String]) {
         let line = match spawn(wasm.as_deref(), page, &opts) {
             Ok(l) => l,
             Err(err) => {
-                println!("| {name} | over cap or failed | — | — | **fail**: {err} | — |");
+                println!("| {name} | over cap or failed | — | — | **fail**: {err} | — | — |");
                 failed |= gated;
                 continue;
             }
@@ -259,8 +271,12 @@ pub fn run(args: &[String]) {
             .max(get("second_total_peak"));
         let ok = engine as f64 <= cap * MB && device as f64 <= total * MB;
         failed |= gated && !ok;
+        let shown = match get("shown") {
+            -1 => "all".to_owned(),
+            b => format!("{} of {}", b >> 10, get("html") >> 10),
+        };
         println!(
-            "| {name} | {} | {} | {} | {} | {} |",
+            "| {name} | {} | {} | {} | {} | {} | {shown} |",
             mb(engine),
             mb(get("strip")),
             mb(device),
@@ -293,7 +309,7 @@ pub fn run(args: &[String]) {
                 let ok = engine as f64 <= cap * MB && device as f64 <= total * MB;
                 failed |= !ok;
                 println!(
-                    "| {name} | {} | {} | {} | {} | |",
+                    "| {name} | {} | {} | {} | {} | | |",
                     mb(engine),
                     mb(get("strip")),
                     mb(device),
@@ -301,7 +317,7 @@ pub fn run(args: &[String]) {
                 );
             }
             Err(err) => {
-                println!("| {name} | over cap or failed | — | — | **fail**: {err} | |");
+                println!("| {name} | over cap or failed | — | — | **fail**: {err} | | |");
                 failed = true;
             }
         }
@@ -325,13 +341,15 @@ fn oversized_page() -> PathBuf {
     path
 }
 
-/// A text page of about 18 k nodes and 0.9 MB, under the node limit and heavy per node (three
-/// sentences with bold, italic and a link per paragraph): without the page cut it ran out of
-/// the heap (roadmap `eng-defect-nodes-over-heap-abort`).
+/// A text page of about 36 k nodes and 1.8 MB, heavy per node (three sentences with bold,
+/// italic and a link per paragraph): without the page cut it ran out of the heap (roadmap
+/// `eng-defect-nodes-over-heap-abort`). Close to `Limits::document_bytes`, so the navigation
+/// row also shows the new document's bytes arriving while the old page was still alive
+/// (roadmap `eng-nav-heap-overhead`).
 fn truncated_page() -> PathBuf {
     let path = PathBuf::from("target/heap-cap-truncated.html");
     let mut html = String::from("<!doctype html><title>truncated</title><body>");
-    for i in 0..2000 {
+    for i in 0..4000 {
         html.push_str(&format!(
             "<p>Paragraph {i} of a long article. The quick brown fox jumps over the lazy dog,              and then it <b>runs back</b> across the field while the farmer waves.              Another sentence follows, with some <i>emphasis</i> and a <a href=\"#p{i}\">link</a>.              A last sentence ends the paragraph, long enough to wrap onto several lines of text              at this width, as the paragraphs of an encyclopedia article do.</p>"
         ));
@@ -355,5 +373,35 @@ fn long_pre_page() -> PathBuf {
     }
     html.push_str("</pre>");
     std::fs::write(&path, html).expect("write the pre page");
+    path
+}
+
+/// 400 paragraphs of 4 KB of plain prose: text in mid-sized blocks costs about 40 B per byte,
+/// twice what the fit without such pages charged (docs/m1/truncate.md, "Refit").
+fn prose_page() -> PathBuf {
+    let path = PathBuf::from("target/heap-cap-prose.html");
+    let line =
+        "The quick brown fox jumps over the lazy dog while the farmer waves from the field. ";
+    let para: String = line.chars().cycle().take(4096).collect();
+    let mut html = String::from("<!doctype html><title>prose</title><body>");
+    for _ in 0..400 {
+        html.push_str(&format!("<p>{para}</p>"));
+    }
+    std::fs::write(&path, html).expect("write the prose page");
+    path
+}
+
+/// 30 000 links laid out as grid items: inline elements given boxes by CSS, the tightest
+/// shape of the fit per node.
+fn grid_page() -> PathBuf {
+    let path = PathBuf::from("target/heap-cap-grid.html");
+    let mut html = String::from(
+        "<!doctype html><title>grid</title>\
+         <style>body{display:grid;grid-template-columns:repeat(8,1fr)}</style><body>",
+    );
+    for i in 0..30_000 {
+        html.push_str(&format!("<a href='#{i}'>link {i}</a>"));
+    }
+    std::fs::write(&path, html).expect("write the grid page");
     path
 }

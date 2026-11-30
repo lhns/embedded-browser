@@ -158,8 +158,6 @@ flowchart TB
 | Fork fix for 64-bit atomics | ⏸ parked | blitz-dom and anyrender use 64-bit atomics everywhere; patching our own fork of them would let us drop the custom target specs. |
 | Fork fix for font file mapping | ⏸ parked | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. |
 | Enter skips multi-field forms | ⚠ open | Pressing Enter in a field of a form that has several text fields and a Send button does nothing, as in the engine's text input, so the keyboard's Enter key cannot send such a form. |
-| Navigation costs about 1 MB extra | ○ next | Opening a page right after a heavy one uses about 1 MB more memory than opening it fresh, and nobody knows why yet; finding it would allow a larger page budget. |
-| Heap bound light for tiny blocks | ⚠ open | For a page made of very many tiny paragraphs the memory estimate is too low, so the page uses more than predicted; it still fits, but with little room to spare. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | H1 ESP32-P4 hardware gate | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | H2 ESP32-S3 hardware gate | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -181,8 +179,6 @@ flowchart TB
 
 - `ci-keyboard-heap-gate`: Keyboard in the heap gate
 - `eng-defect-implicit-submit-multifield`: Enter skips multi-field forms
-- `eng-nav-heap-overhead`: Navigation costs about 1 MB extra
-- `eng-defect-ledger-light-blocks`: Heap bound light for tiny blocks
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -214,7 +210,7 @@ Generated on 2026-11-29.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Nov 2026</b>: 37 done, 5 abandoned</summary>
+<details><summary><b>Nov 2026</b>: 39 done, 5 abandoned</summary>
 
 - `ci-emulation-check`: Check ESP32 emulation options (✔ done · mixed). See whether the P4 boots in QEMU or Wokwi; otherwise emulate only the S3.
 - `ci-workspace-skeleton`: Workspace skeleton (✔ done · unrated). Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow.
@@ -244,6 +240,7 @@ Generated on 2026-11-29.
 - `eng-decide-dithering`: Decide: dither RGB565 (✔ done · n/a). The owner turned dithering on for the 16-bit colour conversion, since an earlier experiment showed it removes the gradient bands.
 - `eng-decide-dom-nodes-limit`: Decide: node limit default (✔ done · n/a). The owner chose to keep the limit at 20 000 elements.
 - `eng-decide-strip-cache-in-gate`: Decide: strip cache in gate (✔ done · n/a). The owner decided the scroll cache counts as device memory: the gate holds the engine heap to 12 MB and engine plus scroll cache to 18 MB, each measured on its own.
+- `eng-defect-ledger-light-blocks`: Heap bound light for tiny blocks (✔ fixed). The memory estimate that decides where a too-large page is cut was too low for some page shapes; it is now fitted to many more pages and stays above all of them, at the price of showing less of large articles.
 - `eng-defect-navigation-overlap`: Old page kept during navigation (✔ fixed). Opening a second page parsed it while the first was still in memory, so two pages' worth of memory was needed at once; the old page is now released first.
 - `eng-defect-nodes-over-heap-abort`: Pages over the heap abort (✔ fixed). With the node limit kept at 20 000, a text-heavy page of 12 000 to 20 000 elements is accepted but needs more memory than the P4's engine budget, and the program stops with an out-of-memory error instead of showing a placeholder.
 - `eng-defect-parse-before-node-limit`: Node limit checked after parse (✔ fixed). A large page that will be refused for having too many elements first uses more memory than the P4 has while it is being read.
@@ -252,6 +249,7 @@ Generated on 2026-11-29.
 - `eng-load-status`: Load status of the last navigation (✔ done · unrated). Firmware can ask whether the page loaded instead of fetching it a second time to find out.
 - `eng-m1-blobstore-http-cache`: BlobStore and HTTP cache (✔ done · unrated). Pages and their files are kept on storage, so a repeated visit or the back button needs no network.
 - `eng-m1-onscreen-keyboard`: M1 on-screen keyboard (✔ done · unrated). A small keyboard drawn on the screen lets you type into text fields.
+- `eng-nav-heap-overhead`: Navigation costs about 1 MB extra (✔ done · unrated). Opening a page right after a heavy one used about 1 MB more memory than opening it fresh, because the old page was still in memory while the new one downloaded; the old page is now freed first.
 - `eng-truncate-page`: Cut a too-large page short (✔ done · unrated). A page that is too big for the device's memory is now shown from its start and ends with a note saying it was cut short, instead of being refused or crashing.
 - `js-engine-bakeoff`: Rust JS engines against QuickJS (✔ done · mixed). The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts.
 - `js-rust-engine-boa`: Boa as the device JS engine (✖ dead end). Check whether Boa, the most complete JavaScript engine written in Rust, could replace QuickJS-ng on the device.
@@ -268,7 +266,7 @@ Generated on 2026-11-29.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 32 nodes (24 done, 4 next, 3 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 32 nodes (26 done, 2 next, 3 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 7 nodes (3 done, 4 blocked)
 - [js - JavaScript](roadmap/tracks/js.md): 11 nodes (3 done, 1 blocked, 3 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 5 nodes (4 done, 1 next)

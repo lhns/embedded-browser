@@ -75,7 +75,7 @@ fn a_long_page_is_cut_short_with_a_valid_tree_and_a_note() {
     let note = *doc.get_node(body).unwrap().children.last().unwrap();
     let text = text(&mut b);
     let rows = text.matches("with an open element").count();
-    assert!(rows > 100 && rows < 4000, "{rows} rows shown");
+    assert!(rows > 50 && rows < 4000, "{rows} rows shown");
 
     // The note is the last child of body: the open `li`, `b` and `i` were closed first.
     let doc = b.engine.doc_mut();
@@ -98,11 +98,14 @@ fn a_long_page_is_cut_short_with_a_valid_tree_and_a_note() {
         Some(&*format!("{total} KB."))
     );
     assert!(shown > 0 && shown < total);
-    // The cut is where the first row not shown starts, to within a chunk (8 KB) and the KB rounding.
+    // The cut is where the first row not shown starts, to within a chunk (1 KB).
+    let handle = b.element_by_id(CUT_SHORT_ID).expect("the note's id");
+    let bytes: usize = b.attr(handle, "data-shown").unwrap().parse().unwrap();
+    assert_eq!(bytes >> 10, shown);
     let next_row = html.find(&format!("<li><b>row {rows} ")).unwrap();
     assert!(
-        next_row.abs_diff(shown << 10) < 10 << 10,
-        "cut at {shown} KB, row {rows} at {next_row}"
+        next_row.abs_diff(bytes) < 1 << 10,
+        "cut at {bytes} B, row {rows} at {next_row}"
     );
 }
 
@@ -202,4 +205,71 @@ fn a_stylesheet_over_the_ledger_is_dropped() {
     let mut fb = vec![0u16; W * H];
     b.render_raw(&mut fb, W);
     assert_ne!(fb[300 * W + 500], 0xf800, "sheet dropped");
+}
+
+/// Answers the first request at once and holds the others until `release`.
+#[derive(Default)]
+struct HoldNet {
+    next: u64,
+    held: Vec<(ReqId, Response)>,
+    done: std::collections::VecDeque<(ReqId, Result<Response, NetError>)>,
+}
+
+impl HoldNet {
+    fn release(&mut self) {
+        let held = std::mem::take(&mut self.held);
+        self.done
+            .extend(held.into_iter().map(|(id, r)| (id, Ok(r))));
+    }
+}
+
+impl Net for HoldNet {
+    fn fetch(&mut self, request: Request) -> ReqId {
+        self.next += 1;
+        let id = ReqId(self.next);
+        let body = format!("<!doctype html><body><p>page {}</p><input id=q>", self.next);
+        let response = Response::new(request.url, 200, body.into_bytes());
+        if self.next == 1 {
+            self.done.push_back((id, Ok(response)));
+        } else {
+            self.held.push((id, response));
+        }
+        id
+    }
+
+    fn poll(&mut self) -> Option<(ReqId, Result<Response, NetError>)> {
+        self.done.pop_front()
+    }
+}
+
+#[test]
+fn the_old_page_is_freed_while_the_next_one_loads() {
+    let mut b = Browser::new(Config::default(), HoldNet::default());
+    b.load("http://t/1");
+    for _ in 0..100 {
+        b.tick();
+    }
+    let mut fb = vec![0u16; W * H];
+    assert!(!b.render_raw(&mut fb, W).is_empty());
+    // The old page goes when the navigation starts, not when the new document arrives:
+    // kept, it overlapped the new document's bytes (docs/m1/truncate.md).
+    b.load("http://t/2");
+    assert!(!b.engine.has_document());
+    // Meanwhile input does nothing and nothing is drawn: the panel keeps its last frame.
+    let p = Point::new(10, 10);
+    b.touch(TouchEvent::Down(p));
+    b.touch(TouchEvent::Move(Point::new(10, 200)));
+    b.touch(TouchEvent::Up(Point::new(10, 200)));
+    b.scroll_by(300);
+    b.text_input("x");
+    b.key(Key::Enter);
+    b.tick();
+    b.invalidate();
+    assert!(b.render_raw(&mut fb, W).is_empty());
+    b.net_mut().release();
+    for _ in 0..100 {
+        b.tick();
+    }
+    assert!(b.engine.has_document());
+    assert!(!b.render_raw(&mut fb, W).is_empty());
 }

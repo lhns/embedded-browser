@@ -306,9 +306,15 @@ impl Engine {
         true
     }
 
-    /// Replace the document by the response to `request`. The old document stays until the
-    /// response arrives.
+    /// Replace the document by the response to `request`. The old document is freed now; the
+    /// panel keeps its last frame until the response is parsed.
     fn start_document(&mut self, net: &mut dyn Net, request: Request, push_from: Option<String>) {
+        // Kept until the parse, the old page overlapped the new document's bytes (ESP32 then
+        // Einstein's 1.8 MB of HTML: 11.63 MB against 10.53 fresh; docs/m1/truncate.md). The
+        // renderer goes too: it keeps the scene and scratch of the largest page it painted
+        // (about 2.7 MB after a long `<pre>`).
+        self.doc = None;
+        self.renderer = None;
         // Responses for the old document are no longer wanted. Dropping a handler
         // uncalled is fine here: its document goes away with it.
         for (id, _) in self.pending.drain() {
@@ -528,14 +534,17 @@ impl Engine {
         let (page_heap, dom_nodes) = (self.config.limits.page_heap, self.config.limits.dom_nodes);
         let (mut cost, mut reserve) = (0, IMAGE_RESERVE);
         let (mut doc, cut) = self.parse_until(url, &html, |p| {
-            cost = parse_cost(p);
+            // Stop before a chunk like the last one would pass the budget, not after.
+            let next = parse_cost(p);
+            let step = next - cost;
+            cost = next;
             reserve = IMAGE_RESERVE
                 + if p.stylesheet_links > 0 {
                     CSS_RESERVE
                 } else {
                     0
                 };
-            p.nodes >= dom_nodes || cost + reserve >= page_heap
+            p.nodes >= dom_nodes || cost + step + reserve >= page_heap
         });
         self.ledger = cost;
         self.css_reserve = reserve - IMAGE_RESERVE;
@@ -567,12 +576,6 @@ impl Engine {
     ) -> (BaseDocument, Option<usize>) {
         // Requests queued by an earlier document are stale.
         lock(&self.queue).clear();
-        // The old page is replaced now, so its heap is free for the parse: with both alive
-        // the peak was the two pages added (bigpage to bigpage: 15.9 MB against 10.6).
-        self.doc = None;
-        // The renderer keeps the scene and strip scratch of the largest page it painted (about
-        // 2.7 MB after a long `<pre>`); the next page makes its own.
-        self.renderer = None;
         let config = DocumentConfig {
             viewport: Some(Viewport::new(
                 self.config.width.into(),
@@ -1353,6 +1356,11 @@ impl Engine {
         self.dirty = true;
         self.doc.as_mut().expect("document loaded")
     }
+
+    #[cfg(test)]
+    pub fn has_document(&self) -> bool {
+        self.doc.is_some()
+    }
 }
 
 /// The bands of the cache window around `scroll`: one screen above to one below.
@@ -1639,19 +1647,24 @@ fn box_owner(doc: &BaseDocument, mut id: NodeId) -> NodeId {
     id
 }
 
-// Ledger weights, wasm32 bytes: an upper bound of the engine heap (docs/m1/truncate.md).
-const NODE_COST: usize = 720;
-const TEXT_COST: usize = 42;
-const RULE_COST: usize = 1300;
-/// Extra per byte of a text node past 16 KB: one huge block costs about 124 B per byte laid
-/// out, and more once scrolled (painting does not cull inside a block).
-const LONG_TEXT_COST: usize = 120;
-/// Held back while parsing, for linked stylesheets and for images.
-const CSS_RESERVE: usize = 1792 << 10;
+// Ledger weights, wasm32 bytes: the smallest linear bound at or above the measured engine heap
+// of 130 pages, minus a fixed 2.0 MB, rounded up (docs/m1/truncate.md, "Refit").
+const NODE_COST: usize = 1140;
+/// Extra per element with a box of its own (`ParseProgress::boxes`): its text layout and
+/// Taffy data. Without it, pages of many tiny blocks (`<p>n</p>`) passed the bound.
+const BOX_COST: usize = 780;
+const TEXT_COST: usize = 41;
+const RULE_COST: usize = 845;
+/// Extra per byte of a text node past 16 KB: one huge block costs 80-210 B more per byte, in
+/// steps as its buffers double (painting does not cull inside a block).
+const LONG_TEXT_COST: usize = 132;
+/// Held back while parsing, for linked stylesheets (Wikipedia's: about 1.1 MB) and for images.
+const CSS_RESERVE: usize = 5 << 18;
 const IMAGE_RESERVE: usize = 1 << 20;
 
 fn parse_cost(p: &blitz_html::ParseProgress) -> usize {
     NODE_COST * p.nodes
+        + BOX_COST * p.boxes
         + TEXT_COST * p.text_bytes
         + RULE_COST * p.style_rules
         + LONG_TEXT_COST * p.long_text_bytes
@@ -1673,10 +1686,22 @@ fn cut_short_note(doc: &mut BaseDocument, parsed: usize, total: usize) {
     let style = "clear:both;margin:16px;padding:8px;border-top:1px solid #999;                 color:#555;font:14px sans-serif";
     let p = m.create_element(
         QualName::new(None, ns!(html), local_name!("p")),
-        vec![Attribute {
-            name: QualName::new(None, ns!(), local_name!("style")),
-            value: style.into(),
-        }],
+        vec![
+            Attribute {
+                name: QualName::new(None, ns!(), local_name!("style")),
+                value: style.into(),
+            },
+            // For hosts and tools: `Browser::element_by_id(CUT_SHORT_ID)` finds the note, and
+            // its `data-shown` is the input bytes shown.
+            Attribute {
+                name: QualName::new(None, ns!(), local_name!("id")),
+                value: crate::CUT_SHORT_ID.into(),
+            },
+            Attribute {
+                name: QualName::new(None, ns!(), "data-shown".into()),
+                value: parsed.to_string(),
+            },
+        ],
     );
     let text = m.create_text_node(&format!(
         "Page cut short — showing the first {} KB of {} KB.",
