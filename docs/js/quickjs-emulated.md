@@ -30,6 +30,7 @@ Every J1 target passes in the emulators: both chips fit with JS, and the P4's in
   - `rquickjs-sys` ships no bindings for the ESP targets, so the `bindgen` feature is on. bindgen gets the GCC toolchain's newlib sysroot and a clang triple it knows (`riscv32-unknown-elf`, `xtensa-esp-elf` with the esp clang).
   - cc-rs gets the ESP GCC (it would pick the host `cc` for these custom-spec targets), `-mabi=ilp32f` on the P4 (cc-rs derives soft-float `ilp32`), `-mlongcalls` on the S3, and `-fno-pic` on both.
   - The C is built at cc-rs's `-Os` (the release profile's `opt-level = "s"`) with `-ffunction-sections -fdata-sections`; the ESP-IDF link garbage-collects sections.
+  - On the S3 the C compiler is the esp Rust toolchain's GCC (esp-15.2.0, first on `PATH` after `export-esp.sh`), while ESP-IDF and the link use embuild's esp-14.2.0. It links and runs; pointing cc-rs at the IDF toolchain would make them one release.
   - No fork was needed.
 - **The suite** (`crates/embedded-browser-js/src/bench.rs`), on its own thread with a 512 KB stack in PSRAM, JS stack limit 256 KB:
   1. Idle: a runtime with a full context, through the engine trait. The heap counts every allocation QuickJS makes, through rquickjs's allocator hook (as M0). The system figure is the ESP-IDF heap delta.
@@ -82,7 +83,7 @@ App image (`espflash save-image`) sizes in bytes; budget 8 MiB = 8 388 608.
 
 - **Same figures on both chips:** both are 32-bit with the same allocator accounting, so the heaps match to the byte. The S3 run skips the stripped-bytecode corpus pass for that reason (it costs minutes of emulator time).
 - **htmx is the one item near 1 MB**, as in M0. Loaded as stripped bytecode it drops by 141 KB, which J2's bytecode cache gets for free.
-- **Internal RAM:** with `-fno-pic` QuickJS adds no static internal DRAM (the internal heap stays 479 KB) to the S3's static internal DRAM. Its heap goes to PSRAM (the S3 sets the malloc threshold to 0). The suite's PSRAM peak was 2.6 MB, during the 2 MB runaway case.
+- **Internal RAM:** with `-fno-pic` QuickJS adds 168 bytes of static internal DRAM (`.dram0.data` and `.bss`; the internal heap stays 479 KB) to the S3's static internal DRAM. Its heap goes to PSRAM (the S3 sets the malloc threshold to 0). The suite's PSRAM peak was 2.6 MB, during the 2 MB runaway case.
 
 ## Load time
 
@@ -126,7 +127,7 @@ After every case a fresh engine evaluates `1+1` to `2`, and the firmware goes on
   - The scan's pattern is the LLVM bug's (realign with `and a1` after `entry`). QuickJS's C is compiled by GCC, which has no such bug, so a clean scan here covers the Rust code and does not validate GCC's.
   - It stays a gate because it covers the whole ELF.
 - **Atomics:** the S3 target spec's `-s32c1i` governs LLVM, not GCC. QuickJS-ng enables `CONFIG_ATOMICS` by default, whose `atomic_*` calls GCC would emit as inline S32C1I. `-D__STDC_NO_ATOMICS__=1` turns that off.
-  - Real CAS sites (S32C1I within 8 instructions after a write to SCOMPARE1, the awk in docs/m0/esp-build-results.md) are 11 functions both with and without JS.
+  - Checked on the final `js` and `js-bench` ELFs: no `js_atomics` symbol, and real CAS sites (S32C1I within 8 instructions after a write to SCOMPARE1, the awk in docs/m0/esp-build-results.md) are 11 functions with and without JS.
   - Other `s32c1i` matches inside QuickJS functions are literal-pool data that objdump decodes as instructions.
 
 ## CI
@@ -145,6 +146,8 @@ After every case a fresh engine evaluates `1+1` to `2`, and the firmware goes on
   - Load page scripts as stripped bytecode (141 KB less for htmx).
 - **S3 flash:** 0.35 MiB are left with the engine, 0.12 MiB with the measurement suite. Any new S3 feature now competes with JS for that room (ADR 0004).
 - **The memory runaway ends with a null exception** (no error object at the cap). J2's error reporting should treat a null exception as out of memory.
+- **Bytecode trust:** `Engine::from_bytecode` is a safe function over `JS_ReadObject`, which does not validate its input. J2's BlobStore cache must key entries by engine build and check their integrity, or the function becomes `unsafe`.
+- **S3 toolchain mix:** QuickJS's C comes from GCC esp-15.2.0, ESP-IDF from esp-14.2.0 (Method). An H1 watch item; unify it if anything libc-related misbehaves.
 - **Version:** rquickjs 0.15.0 is out (2026-11-27); this uses 0.14.0, as M0 did.
 
 ## Rerun
