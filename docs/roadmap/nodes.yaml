@@ -841,7 +841,7 @@
   end: ""
   folded: []
   overview: false
-  plain: "Let a finger open a drop-down list and pick an option, and drag a slider; Blitz draws both but cannot operate them."
+  plain: "Let a finger open a drop-down list and pick an option, and drag a slider; Blitz cannot operate either today."
   notes: "Done when: a <select> opens an option list on tap and a choice updates its value, and an <input type=range> follows a drag, with input and change events, on the host and in the goldens; a Blitz fork patch (ADR 0009) or a picker drawn by the core like the on-screen keyboard. Found while designing J2 (docs/js/j2-design.md section 5): at the fork pin 6ab4e72b blitz-dom knows select only as focusable, a form owner and an accessibility role, and range only as a role. ESPHome v1 (mode select) and Tasmota (slider) need it for the J2 corpus to work by touch."
 
 - id: js-j2-minimal-dom-apis

@@ -154,7 +154,7 @@ flowchart TB
 | M0 go or no-go | ✔ done · n/a | The owner chose go with Blitz: it builds for the P4 with two shallow shims, the image is 6.3 MiB and peak heap is at most 10.5 MB. |
 | M1 render slice | ✔ done · unrated | The core library and the PC simulator load and draw the test pages, redrawing only what changed, within the memory budget. |
 | M1 side-by-side review | ○ next | The owner compares our rendering with a real browser and signs off. |
-| Touch-operable selects and sliders | ○ next | Let a finger open a drop-down list and pick an option, and drag a slider; Blitz draws both but cannot operate them. |
+| Touch-operable selects and sliders | ○ next | Let a finger open a drop-down list and pick an option, and drag a slider; Blitz cannot operate either today. |
 | Shadow DOM in Blitz | ⏸ parked | Contribute shadow DOM support to Blitz, the path to running Home Assistant on the device. Tracked, not planned. |
 | Fork fix for 64-bit atomics | ⏸ parked | blitz-dom and anyrender use 64-bit atomics everywhere; patching our own fork of them would let us drop the custom target specs. |
 | Fork fix for font file mapping | ⏸ parked | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. |

@@ -7,7 +7,7 @@ Date: 2026-11-30
 J2 gives small scripts (custom dashboard, Tasmota, ESPHome v1, htmx) a DOM and web APIs on QuickJS-ng (ADR 0004), on the single DOM thread of ADR 0003. Event handlers must decide `default_prevented` before Blitz's default action, and DOM reads are synchronous. htmx keeps state in expandos on elements and swaps content every few seconds, so wrapper identity and node lifetime decide whether a 24 h soak leaks. The S3 has about 362 KB of flash left with the engine. The cut (docs/m1/truncate.md) must keep bounding the page when scripts add or reveal content. Design: docs/js/j2-design.md.
 
 ## Decision
-- **Which pages:** scripts are off by default. They run only on pages whose origin is on `Config::scripts`, an allow-list of origins. Pages off the list get no JS runtime and no reservation.
+- **Which pages:** scripts are off by default. They run only on pages whose origin is on `Config::scripts`, an allow-list of origins; the entry `file:` covers local pages. Pages off the list get no JS runtime and no reservation.
 - **Threading:** JS runs on the DOM thread, entered from `tick()` (scripts, timers, network and stream events, microtasks) and from input dispatch. It is never a task of its own.
   - Each entry has an interrupt budget, and each tick a JS budget.
   - JS never triggers a layout: layout reads return the last layout.
@@ -32,7 +32,7 @@ J2 gives small scripts (custom dashboard, Tasmota, ESPHome v1, htmx) a DOM and w
   - **Slab slots:** `fit_page` stops assuming that slab slots follow parse order (its marks, `data-shown` and `slab_cost`); script-created nodes break it.
   - **Stack:** the DOM thread's stack grows from 512 to 768 KB, to be measured and set in the host chunk.
   - **Navigation:** a runtime and context per document, dropped when the navigation starts.
-- **Network:** fetch and XHR use `Net::fetch` through the cache and cookie layers. Every script request, socket and stream is same-origin only, so there is no CORS; the four corpus scripts make no cross-origin call.
+- **Network:** fetch and XHR use `Net::fetch` through the cache and cookie layers. Every request, socket and stream a script makes is same-origin with the page, so there is no CORS; the four corpus scripts make no cross-origin call. Script `src` may be on any origin (ESPHome v1 loads its script from esphome.io).
   - `Net` gains defaulted stream methods (`open`, `send`, `close`, `poll_stream`) for EventSource and WebSocket.
   - EventSource parsing and reconnects are host Rust; WebSocket framing stays in the adapter. The device client is chosen by measured S3 flash, Rust (`tungstenite`) by default.
   - `Method` becomes `#[non_exhaustive]` and gains `Put`, `Delete`, `Patch`, `Head` and `Options`.
@@ -45,7 +45,7 @@ J2 gives small scripts (custom dashboard, Tasmota, ESPHome v1, htmx) a DOM and w
 - No locks and no mirrored DOM. A slow handler delays a frame, bounded by its budget.
 - Replacing QuickJS means rewriting the glue, not the web APIs or the facade.
 - **Costs on script pages (allowed origins only):**
-  - they lay out at most 7.5 MB instead of 9; on the heap-cap and Wikipedia pages the pages that are cut would show 17–32 % less (docs/js/j2-design.md section 0);
+  - they lay out at most 7.5 MB instead of 9; the heap-cap and Wikipedia pages that are cut would show 17–32 % less (docs/js/j2-design.md section 0);
   - content that scripts reveal past the budget is cut, and does not come back.
 - **A cost per mutation:** inserting or detaching a subtree moves its wrappers between anchors.
 - **No cross-origin requests:** a dashboard served from another host than its API would need cross-origin access, which J2 does not give.

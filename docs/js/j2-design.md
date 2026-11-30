@@ -42,11 +42,12 @@ Fixed by the owner: QuickJS-ng via rquickjs is the only C; everything around it 
   - **On the list:** a page runs its scripts when its document URL's origin is on the list, after redirects.
   - **Off the list:** a page gets no JS runtime, no reservation, and no host calls at all, so it behaves exactly as today.
   - **Inline handlers too:** an `on*` attribute on a page off the list does nothing.
+  - **Local files:** a `file:` page has an opaque origin, so it cannot be named as one. The list takes the special entry `file:` to mean every local page (the SD card). Its scripts may request only `file:` URLs. Whether boards allow it is part of owner question (a).
   - **Boards:** a board's config holds the user's devices. The simulator gets `--scripts <origin>` (repeatable).
 - **Why an allow-list and not "any page with a script":** nearly every real page carries scripts, and on Wikipedia they are optional. Turning JS on for all of them would cost every such page the reservation (table below) for scripts written for desktop browsers that J2 does not aim to run. The corpus is a handful of known LAN devices, so a list says exactly where scripts are wanted.
 - **J4** (auto mode per origin) later replaces or fills the list. Nothing in J2 depends on how the list is filled.
 
-**What the reservation costs:** a page that runs scripts is cut at `page_heap − js_heap` (9 − 1.5 = 7.5 MB) instead of 9 MB. Measured with `measure heap-cap-page <page> --page-heap-mb 9`, then `7.5`, on the heap-cap set plus the Wikipedia pages (host build, x86_64; the cut is computed from counts, so it is the same on the device's 32-bit layout up to text-layout rounding):
+**What the reservation costs:** a page that runs scripts is cut at `page_heap − js_heap` (9 − 1.5 = 7.5 MB) instead of 9 MB. Measured with `measure heap-cap-page <page> --page-heap-mb 9`, then `7.5`, on the heap-cap set plus the Wikipedia pages (host build, x86_64). The cut is computed from counts, not from the allocator. The committed `textpage` shows 87 KB at 9 MB here, the same as the wasm32 (32-bit) runs in docs/m1/truncate.md. The fetched Wikipedia pages are today's versions, so they differ a little from that doc's (Einstein 284 KB here, 291 there).
 
 | page | HTML KB | KB shown at 9 MB | KB shown at 7.5 MB | less shown |
 |---|---|---|---|---|
@@ -68,6 +69,7 @@ Fixed by the owner: QuickJS-ng via rquickjs is the only C; everything around it 
 
 - **Who pays:** every page that is cut loses 17–32 % of what it shows, which is about the budget's 17 % plus, on Wikipedia, the images and stylesheets that then no longer fit. Home automation goes from whole to cut.
 - **Who does not:** the small pages, the corpus included (the four J2 pages are about 1–1.5 KB of HTML plus up to 52 KB of script, synthetic hosts approximating the real devices), fit either way.
+- **Only when every script survives:** the table is the cost when the cut at 7.5 MB keeps all of a page's scripts. If it drops one, the page is cut at 9 MB and runs no script (section 2, step 3), so it pays nothing and gets no JS.
 - **How measured:** pages fetched with `testpages/fetch.sh` (plus ESP32 and Albert Einstein) on 2026-11-30. The 7.5 MB run stands in for the reservation; it does not run any JS.
 
 ## 1. Where JS runs
@@ -89,7 +91,7 @@ On a task of its own, JS would need a lock around the document or a mirrored DOM
 
 The budget is the existing interrupt (`Limits::time`, uncatchable). An entry that runs past it ends as a JS error, which is logged. A page interrupted three times has its scripts stopped (section 4).
 
-**Total budget per page load: 5 s of JS** from the first page script to the end of the `load` handlers. It covers compiling and running every page script plus the `DOMContentLoaded` and `load` handlers, counted on the engine clock across ticks. Past it, the page's scripts are stopped as for out of memory, and the page stays static. htmx compiles in 88–176 ms on the P4 (quickjs-emulated), so 5 s only stops runaways and pages far larger than the corpus.
+**Total budget per page load: 5 s of JS.** It is the time spent inside JS, summed over every entry from the first page script to the end of the `load` handlers: compiling and running every page script, `DOMContentLoaded`, `load`, and the timers and callbacks that run in between. It is not wall-clock time, so a slow image that delays `load` does not use it up. Past it, the page's scripts are stopped as for out of memory, and the page stays static. htmx compiles in 88–176 ms on the P4 (quickjs-emulated), so 5 s only stops runaways and pages far larger than the corpus.
 
 **Consequences:**
 - **Slow scripts cost frames.** Flings and band prefetch run inside `tick` too, so JS time in a tick delays them; the 30 ms JS budget per tick keeps them moving. The 200 ms entry budgets are a safety net against runaways. They do not deliver the 100 ms p95: small handlers do, and chunks 7 and 8 measure it.
@@ -179,7 +181,7 @@ pub struct HostCx<'a> {
    - Collected: classic scripts, meaning no `type` or a JavaScript MIME type.
    - `type="module"` is logged and skipped, so `nomodule` scripts run.
    - Inline scripts take their text.
-   - `src` scripts are fetched through the subresource path: they count in `Limits::subresources`, and the new `Limits::script_bytes` (512 KB) caps each one. A `src` on another origin is not fetched, and the page then runs no scripts, as for a dropped one.
+   - `src` scripts are fetched through the subresource path: they count in `Limits::subresources`, and the new `Limits::script_bytes` (512 KB) caps each one. A `src` may be on any origin, as in browsers: a classic script runs as the page's own code, so it needs no CORS. ESPHome v1 relies on this: by default its device page loads the script from esphome.io (`js_url`), unless the device embeds it (`js_include`). The same-origin rule (section 6) covers the requests scripts make, not where the scripts come from.
 5. **Run:** once every script is in, or has failed (a failed script is skipped and logged), they run in tree order.
    - `async` runs like `defer`, since order is the simplest correct choice.
    - `document.readyState` is `interactive` while they run. Then `DOMContentLoaded` fires on the document and bubbles to `window`.
@@ -344,6 +346,8 @@ Not in J2:
   - an EventSource fires `error` and does not reconnect.
 
   Redirects are checked hop by hop where the adapter reports them, and the final URL always is.
+  - **The origin is the page's,** not the script's. ESPHome's `www.js` from esphome.io may talk to the device that served the page.
+  - **No override in J2.** A per-origin list of extra targets could be added to `Config` if a page needs one; none of the corpus does.
   - **Evidence from the M0 logs** (docs/m0/js-spike/report-i686.md, the fixtures' page URLs):
     - the dashboard (page `http://panel.local:8123/`) uses `location.origin` for `GET /api/states`, the service POSTs and `ws://panel.local:8123/api/websocket`;
     - htmx (`http://garage.local/`) uses `/status`, `/door/toggle`, `/details`, `/setpoint`;
@@ -513,6 +517,8 @@ There is no measurement yet. The estimate is per member, from code shape, at `op
 **(a) Which sites may run scripts.**
 - Recommendation: off by default, and an allow-list of origins in `Config::scripts` that the board config fills with the user's devices (section 0).
 - J4's auto mode comes later. Pages off the list are unchanged.
+- Also: may local `file:` pages (the SD card) run scripts? Recommendation: not by default; a board can add the `file:` entry.
+- Device note: ESPHome v1 loads its script from esphome.io by default, so a panel showing it needs internet access, or the device must embed the script (`js_include`).
 
 **(b) The memory trade.**
 - A page that runs scripts is cut at 7.5 MB instead of 9 MB, which gives 1.5 MB for JS.
