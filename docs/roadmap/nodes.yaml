@@ -1325,6 +1325,101 @@
   plain: "Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left."
   notes: "Tried 2026-11-30, not shipped: the psl crate (list compiled into code, ICANN and private) adds about 718 KB to a host release binary at opt-level s (831,488 against 113,664 bytes for a trivial binary). Headroom to the 8 MiB budget on main: S3 JS image 122 KB (8,266,480), S3 7.21 MiB (825 KB), P4 1.7 MB, P4 JS 1.0 MB. So it fits every image but the S3 with JS. Options for the owner: raise the S3 JS budget; a compact generated table (a sorted, reversed-label blob of roughly 50-70 KB, with a build step); psl only where there is room (feature flag per board); or keep the 16 two-label suffixes. The cookie jar keeps the 16."
 
+- id: eng-defect-cut-before-subresources
+  title: "Cut while images are in flight"
+  track: eng
+  kind: defect
+  state: done
+  outcome: unrated
+  evidence: ["docs/m1/truncate.md", "crates/embedded-browser/src/truncate_tests.rs"]
+  verdict_quote: ""
+  headline: "With an image or a body stylesheet still loading, the first cut held back their whole reserve: 75 KB shown instead of 102 on a test page"
+  depends_on: [eng-cut-after-style]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "On a real network images arrive after the page; the cut, made at once and never undone, kept memory free for them and showed a quarter less text than the tests, where everything arrives at once."
+  notes: "Found 2026-11-30 with a test net that answers chosen URLs some ticks late. Blitz holds the first resolve only for stylesheets linked from the head, so a late head sheet changed nothing (102 KB). A late body sheet or image took the not-idle branch of fit_page: the left-over stylesheet reserve plus the full 1 MB image reserve, 75 KB shown. A page without a head sheet took it even with instant delivery (93 KB). Fixed by eng-cut-gaps."
+
+- id: eng-defect-cut-note-recut
+  title: "The cut note re-cut itself"
+  track: eng
+  kind: defect
+  state: done
+  outcome: unrated
+  evidence: ["docs/m1/truncate.md", "crates/embedded-browser/src/truncate_tests.rs"]
+  verdict_quote: ""
+  headline: "A cut within one note (about 5 KB) of the budget re-cut the note and redrew the whole screen on every relayout"
+  depends_on: [eng-cut-after-style]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "The 'page cut short' note was added after the memory check, so on some pages it pushed the page just over, and every later tap removed and re-added it and redrew the whole screen."
+  notes: "Found 2026-11-30 in a budget sweep: at page_heap 2 MB on 4000 paragraphs, each relayout found the styled note over the budget, cut it, appended a new one and set a full redraw. data-shown was recomputed from the new note's reused slab slot. Fixed by eng-cut-gaps (room for the note in the cut; data-shown only goes down)."
+
+- id: eng-defect-cut-after-body
+  title: "Trailing comment empties the body"
+  track: eng
+  kind: defect
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/cost.rs", "crates/embedded-browser/src/truncate_tests.rs"]
+  verdict_quote: ""
+  headline: "A comment after </body>, when first over the budget, was treated like head content and the whole body was cut"
+  depends_on: [eng-cut-after-style]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "If a page just over the memory budget ended with a comment after its body, the browser showed an empty page instead of dropping the comment."
+  notes: "Found 2026-11-30 reading find_cut. html5ever puts a comment after </body> under <html>, after the body. find_cut cut at the body's first child for any node outside the body. Fixed by eng-cut-gaps: a node after the body is cut on its own."
+
+- id: eng-defect-cut-mid-word
+  title: "Text cut mid-word"
+  track: eng
+  kind: defect
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/cost.rs", "crates/embedded-browser/src/truncate_tests.rs"]
+  verdict_quote: ""
+  headline: "A long text with a line break only in its first half was cut mid-word, as the word breaks were never tried"
+  depends_on: [eng-cut-after-style]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "When a long block of text had to be cut in the middle, it could end in the middle of a word instead of at a space."
+  notes: "Found 2026-11-30 reading find_cut: the line-break search fell back to a word break only if the text had no line break at all, and a line break in the first half failed the half-way check. Fixed by eng-cut-gaps."
+
+- id: eng-cut-gaps
+  title: "Styled cut: the gaps"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["docs/m1/truncate.md", "crates/embedded-browser/src/cost.rs", "crates/embedded-browser/src/engine.rs", "crates/embedded-browser/src/truncate_tests.rs", "crates/embedded-browser-js/src/lib.rs", "docs/js/quickjs-emulated.md"]
+  verdict_quote: ""
+  headline: "The first cut waits up to 2 s for subresources (late image: 102 KB shown, was 75), relayouts walk the tree once or not at all (was twice), and three cut bugs are fixed; gate unchanged, highest 10.63 MB"
+  depends_on: [eng-defect-cut-before-subresources, eng-defect-cut-note-recut, eng-defect-cut-after-body, eng-defect-cut-mid-word, js-quickjs-emulated]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "Long pages are cut the same way whether their images arrive early or late, taps on long pages no longer recount the whole page, and a few edge cases of the cut are fixed."
+  notes: "Done 2026-11-30. A page that loses content to the cut waits for every subresource before the first cut, up to CUT_WAIT_MS (2 s from the first attempt, after the head's stylesheets; value and anchor are an owner call); nothing is laid out or drawn meanwhile. Past it, the cut keeps the reserves as before. fit_page skips the walk unless some restyle damage needs a relayout or a delivery set a full redraw (cost::layout_may_change follows only the damaged subtrees), and walks once instead of twice otherwise. Host, 20 k nodes: a walk 0.7-2.1 ms (shared machine; tick times too noisy to show the change). The cut leaves room for its note (cost::NOTE), a node after the body is cut on its own, and a text cut tries a word break after an early line break. QuickJS: Engine::from_bytecode is now an unsafe fn (QuickJS does not validate bytecode). page_heap stays 9 MB. heap-cap (committed pages) unchanged within 0.02 MB, shown KB identical, highest 10.63 MB, device totals at most 14.26 MB: FileNet answers everything in one tick, so the gate's pages were already idle at the first cut. Fetched pages not rerun (not in the repo): one with images and no head link now shows more and peaks higher, unverified."
+
 - id: plat-p4-speed-emulated
   title: "P4 speed estimated in QEMU"
   track: plat
@@ -1343,25 +1438,6 @@
   overview: false
   plain: "Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk."
   notes: "Done when: the corpus runs in the P4 QEMU through the core API with per-phase instruction counts, converted at 400 MHz and IPC 1.0-0.5 against H1's targets, and cross-p4 fails on a rise over a committed baseline. Result 2026-11-30 (estimates; H1 decides): full frames 327-491 M instructions (0.82-2.45 s; dashboard and article over 1 s even at IPC 1.0, all inside the 3 s fallback). Press re-raster: dashboard card 78 M (195-391 ms), small links and headings 3-12 M (7-62 ms), textpage 355 M (whole screen, eng-defect-recut-on-restyle). Drag: blit 0.8 M (2-4 ms) per frame; a frame that also rasterizes the entering band 15-46 M; mean 14-98 ms (article 10-20 fps). Loads 25-507 M; layout dominates text pages. Counts repeat within 0.1 %. Gate: +15 % and +0.5 M per step over boards/p4-function-ev/speed-baseline.toml. The emulator image uses malloc threshold 0: with the hardware's 256 bigpage exhausted internal RAM in QEMU, whose PSRAM shim lacks the internal reserve (plat-p4-malloc-threshold)."
-
-- id: eng-defect-recut-on-restyle
-  title: "Press re-cuts a cut page"
-  track: eng
-  kind: defect
-  state: next
-  outcome: unrated
-  evidence: ["docs/m1/p4-speed-estimate.md"]
-  verdict_quote: ""
-  headline: ""
-  depends_on: [eng-cut-after-style]
-  replaced_by: []
-  lane: host
-  start: ""
-  end: ""
-  folded: []
-  overview: false
-  plain: "On a page that was cut short, touching it makes the engine cut it again and redraw the whole screen, so a tap highlight costs as much as a full frame."
-  notes: "Found 2026-11-30 by the speed suite: on textpage (cut at 89 of 103 KB) every restyle runs fit_page, finds the styled page over its budget again, trims it and sets a full redraw. A press damages all 614 400 pixels: 355 M instructions on the P4 estimate (0.89-1.77 s) where a heading elsewhere costs 12 M. Done when: a restyle of an already cut page that shows nothing new neither trims nor redraws in full, and the speed baseline's textpage tap_raster drops accordingly."
 
 - id: plat-p4-malloc-threshold
   title: "P4 malloc threshold on hardware"

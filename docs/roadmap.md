@@ -157,7 +157,6 @@ flowchart TB
 | Fork fix for font file mapping | ⏸ parked | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. |
 | Lay out text near the screen | ○ next | Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole. |
 | Public suffix list for cookies | ⛔ blocked | Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left. |
-| Press re-cuts a cut page | ⚠ open | On a page that was cut short, touching it makes the engine cut it again and redraw the whole screen, so a tap highlight costs as much as a full frame. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | H1 ESP32-P4 hardware gate | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | H2 ESP32-S3 hardware gate | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -178,7 +177,6 @@ flowchart TB
 **host**
 
 - `eng-lazy-text-layout`: Lay out text near the screen
-- `eng-defect-recut-on-restyle`: Press re-cuts a cut page
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -211,7 +209,7 @@ Generated on 2026-12-01.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Nov 2026</b>: 52 done, 5 abandoned</summary>
+<details><summary><b>Nov 2026</b>: 57 done, 5 abandoned</summary>
 
 - `ci-emulation-check`: Check ESP32 emulation options (✔ done · mixed). See whether the P4 boots in QEMU or Wokwi; otherwise emulate only the S3.
 - `ci-workspace-skeleton`: Workspace skeleton (✔ done · unrated). Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow.
@@ -262,7 +260,12 @@ Generated on 2026-12-01.
 - `ci-keyboard-heap-gate`: Keyboard in the heap gate (✔ done · unrated). The memory test now shows the on-screen keyboard and checks that the device still fits.
 - `eng-cache-stale-on-error`: Stale copy on network error (✔ done · unrated). With the network down, a page you visited before still opens instead of an error.
 - `eng-cut-after-style`: Cut the page after styling it (✔ done · unrated). Large pages are now cut after the browser knows what is hidden and what makes a box, so the estimate is closer to the real memory and long articles show more, with the same safety margin.
+- `eng-cut-gaps`: Styled cut: the gaps (✔ done · unrated). Long pages are cut the same way whether their images arrive early or late, taps on long pages no longer recount the whole page, and a few edge cases of the cut are fixed.
 - `eng-decide-page-heap-10`: Give pages 1 MB more heap? (✔ done · n/a). The owner decides whether to give pages 1 MB more of the 12 MB, with or without an emergency reserve in the board's allocator, in exchange for a smaller safety margin.
+- `eng-defect-cut-after-body`: Trailing comment empties the body (✔ fixed). If a page just over the memory budget ended with a comment after its body, the browser showed an empty page instead of dropping the comment.
+- `eng-defect-cut-before-subresources`: Cut while images are in flight (✔ fixed). On a real network images arrive after the page; the cut, made at once and never undone, kept memory free for them and showed a quarter less text than the tests, where everything arrives at once.
+- `eng-defect-cut-mid-word`: Text cut mid-word (✔ fixed). When a long block of text had to be cut in the middle, it could end in the middle of a word instead of at a space.
+- `eng-defect-cut-note-recut`: The cut note re-cut itself (✔ fixed). The 'page cut short' note was added after the memory check, so on some pages it pushed the page just over, and every later tap removed and re-added it and redrew the whole screen.
 - `eng-defect-implicit-submit-multifield`: Enter skips multi-field forms (✔ fixed). Pressing Enter in a field of a form with several fields now presses its Send button, as browsers do.
 - `eng-redirects-in-core`: The core follows redirects (✔ done · unrated). Logging in through a redirect now works: the cookie the site sets on the way is kept and sent on to the page it redirects to.
 - `js-engine-quickjs-ng`: QuickJS-ng as the JS engine (✔ done · n/a). The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later.
@@ -280,7 +283,7 @@ Generated on 2026-12-01.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 39 nodes (31 done, 3 next, 1 blocked, 3 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 43 nodes (36 done, 2 next, 1 blocked, 3 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 11 nodes (6 done, 5 blocked)
 - [js - JavaScript](roadmap/tracks/js.md): 14 nodes (6 done, 1 blocked, 3 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
