@@ -20,7 +20,8 @@ pub struct Request {
     pub url: String,
     pub method: Method,
     /// Set by the core: `Accept-Encoding` and `Cookie` on `http(s)` requests. Send them as
-    /// given; do not decode the response yourself.
+    /// given; do not decode the response yourself. Do not follow redirects either: return the
+    /// `3xx` with its `Location` and `Set-Cookie` headers, the core follows it (`wire.rs`).
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
     /// The response body may not exceed this; the implementation should stop reading and
@@ -48,7 +49,8 @@ impl Request {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Response {
-    /// The final URL, after redirects.
+    /// The URL this response is for: the request's, or the final one if the adapter followed
+    /// redirects itself (it should not, see [`Request::headers`]).
     pub url: String,
     pub status: u16,
     pub content_type: Option<String>,
@@ -60,6 +62,9 @@ pub struct Response {
     /// The body as received, not decoded: the core undoes `Content-Encoding` and enforces
     /// [`Request::max_bytes`] on the decoded size.
     pub body: Vec<u8>,
+    /// Set by the HTTP cache: a stored copy served because the network failed. Adapters
+    /// leave it false.
+    pub stale: bool,
 }
 
 impl Response {
@@ -70,6 +75,7 @@ impl Response {
             content_type: None,
             headers: Vec::new(),
             body,
+            stale: false,
         }
     }
 

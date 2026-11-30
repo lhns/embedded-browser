@@ -8,7 +8,9 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use embedded_browser::{Browser, Config, Limits, Net, NetError, ReqId, Request, Response};
+use embedded_browser::{
+    Browser, Config, Limits, LoadStatus, Net, NetError, ReqId, Request, Response,
+};
 use embedded_browser_esp::{EspLcdPanel, EspNet, EspNetConfig, HeapReport, spawn_psram};
 use esp_idf_svc::eth::{BlockingEth, EspEth, EthDriver};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
@@ -48,26 +50,28 @@ fn main() {
 
 fn run(mut panel: EspLcdPanel, eth_up: bool) {
     let net = EspNet::new(EspNetConfig::default()).expect("start HTTP workers");
-    let mut net = FlashNet {
+    let net = FlashNet {
         inner: net,
         next: 0,
         done: VecDeque::new(),
     };
-    let url = if eth_up && probe(&mut net) {
-        HTTP_URL
-    } else {
-        FLASH_URL
-    };
-    println!("eb: loading {url}");
-
     let mut browser = Browser::new(config(), net);
     let t = Instant::now();
-    browser.load(url);
-    let deadline = Instant::now() + Duration::from_secs(120);
-    while !browser.is_idle() && Instant::now() < deadline {
-        if !browser.tick() {
-            std::thread::sleep(Duration::from_millis(1));
+    // Over HTTP if the host serves the page, else the copy in flash. `eb: loading` names
+    // the page that ends up shown (the QEMU script checks it).
+    let mut url = FLASH_URL;
+    if eth_up {
+        browser.load(HTTP_URL);
+        settle(&mut browser, Duration::from_secs(30));
+        println!("eb: try {HTTP_URL}: {:?}", browser.load_status());
+        if *browser.load_status() == LoadStatus::Loaded {
+            url = HTTP_URL;
         }
+    }
+    println!("eb: loading {url}");
+    if url == FLASH_URL {
+        browser.load(url);
+        settle(&mut browser, Duration::from_secs(120));
     }
     println!(
         "eb: load {} ms, idle {}, url {:?}",
@@ -120,35 +124,14 @@ fn config() -> Config {
     }
 }
 
-/// Fetch the page once over HTTP to see whether the host serves it.
-fn probe(net: &mut FlashNet) -> bool {
-    let id = net.fetch(Request::get(HTTP_URL, 1 << 20));
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < deadline {
-        match net.poll() {
-            Some((done, result)) if done == id => {
-                return match result {
-                    Ok(r) => {
-                        let same = r.body == PAGE;
-                        println!(
-                            "eb: http probe: status {}, {} bytes, same as flash copy: {same}",
-                            r.status,
-                            r.body.len()
-                        );
-                        r.status == 200
-                    }
-                    Err(e) => {
-                        println!("eb: http probe: {e}");
-                        false
-                    }
-                };
-            }
-            Some(_) => {}
-            None => std::thread::sleep(Duration::from_millis(10)),
+/// Tick until the load is done or `limit` has passed.
+fn settle(browser: &mut Browser<FlashNet>, limit: Duration) {
+    let deadline = Instant::now() + limit;
+    while !browser.is_idle() && Instant::now() < deadline {
+        if !browser.tick() {
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
-    println!("eb: http probe: timeout");
-    false
 }
 
 /// `flash:` URLs from pages built into the image, everything else through [`EspNet`].

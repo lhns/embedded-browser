@@ -1115,7 +1115,7 @@
   folded: []
   overview: false
   plain: "Sites that remember a login or a setting through cookies now work, and the cookies that should last are kept across restarts."
-  notes: "Done 2026-11-29: tests for set, sent, scoped by path, host, Domain and Secure, expired, limits, persisted once per tick, session cookies not persisted. No public suffix list (bare TLDs and 16 two-label suffixes refused). SameSite is parsed, not enforced. Open: cookies set on a redirect hop are lost when the adapter follows redirects itself; EspNet sees one Set-Cookie per response (esp-idf-svc returns the first header of a name); unverified on the device."
+  notes: "Done 2026-11-29: tests for set, sent, scoped by path, host, Domain and Secure, expired, limits, persisted once per tick, session cookies not persisted. No public suffix list (bare TLDs and 16 two-label suffixes refused). SameSite is parsed, not enforced. Follow-ups: cookies on redirect hops (eng-redirects-in-core), every Set-Cookie from EspNet (plat-espnet-all-headers), the suffix list (eng-cookie-public-suffix-list). Unverified on the device."
 
 - id: eng-content-encoding
   title: "gzip and deflate in the core"
@@ -1229,6 +1229,101 @@
   folded: []
   overview: false
   plain: "CI fails when the Blitz, Parley and fearless_simd fork pins differ between the root and board manifests or when two stylo versions are built; third-party actions are pinned by commit; the over-limit GitHub cache was pruned to the newest entries."
+
+- id: eng-redirects-in-core
+  title: "The core follows redirects"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/wire.rs", "crates/embedded-browser/src/net_tests.rs", "crates/embedded-browser/src/net.rs"]
+  verdict_quote: ""
+  headline: "WireNet follows 301, 302, 303, 307 and 308: each hop's Set-Cookie goes to the jar under the hop's URL, the next hop carries the jar's Cookie header, and the request keeps its id"
+  depends_on: [eng-cookie-jar]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "Logging in through a redirect now works: the cookie the site sets on the way is kept and sent on to the page it redirects to."
+  notes: "Done 2026-11-30: adapters no longer follow redirects (SimNet sets max_redirects(0), EspNet returns the 3xx), so the Net contract changed. Method rule as browsers: 303 and POST after 301/302 become GET without body; Authorization is dropped across origins; at most 10 hops, then the load fails. Tests: hop cookie origin, cookie on the next hop, not sent to another host, 303 after POST, a loop. An adapter that still follows redirects itself works but hides its hops' cookies."
+
+- id: plat-espnet-all-headers
+  title: "EspNet keeps every Set-Cookie"
+  track: plat
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser-esp/src/net.rs", "crates/embedded-browser-esp/src/headers.rs"]
+  verdict_quote: ""
+  headline: "EspNet drives esp_http_client directly with an event handler, so every Set-Cookie of a response reaches the core, not the last or first"
+  depends_on: [eng-cookie-jar]
+  replaced_by: []
+  lane: docker
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "A site that sets several cookies in one response now sets all of them on the device, not just one."
+  notes: "Done 2026-11-30: esp-idf-svc 0.54 keeps one value per header name and has no event hook, so EspNet uses sys::esp_http_client_* with its own ON_HEADER handler. The header filter (headers.rs, no ESP types) is tested on the host with rustc --test (CI does not run it). Compiles for the S3 (built in the qemu-s3 job); HTTP GET checked in QEMU, not on hardware. EspNetConfig::max_redirects is gone."
+
+- id: eng-cache-stale-on-error
+  title: "Stale copy on network error"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/cache.rs", "crates/embedded-browser/src/cache_tests.rs", "crates/embedded-browser/src/lib.rs"]
+  verdict_quote: ""
+  headline: "A fetch that fails with NetError::Failed is answered with the stored copy if the cache has one: LoadStatus is Loaded and Browser::is_stale() is true"
+  depends_on: [eng-m1-blobstore-http-cache]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "With the network down, a page you visited before still opens instead of an error."
+  notes: "Done 2026-11-30: CacheNet::poll falls back to the stored entry (any age) on NetError::Failed, within max_bytes; TooLarge and Unsupported still fail; a no-store response removed its entry, so such pages are never served this way. Response gained stale: bool. Also fires for the core's own redirect errors (a loop). No visible marker on the page."
+
+- id: plat-s3-load-status
+  title: "S3 firmware uses load status"
+  track: plat
+  kind: tooling
+  state: done
+  outcome: unrated
+  evidence: ["boards/s3-qemu-browser/src/main.rs", "scripts/qemu-s3-browser.sh"]
+  verdict_quote: ""
+  headline: "boards/s3-qemu-browser loads the HTTP page and falls back to the flash copy when Browser::load_status() is not Loaded, instead of fetching it once to probe"
+  depends_on: [eng-cache-stale-on-error]
+  replaced_by: []
+  lane: docker
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "The test firmware no longer downloads the page twice to find out whether it loaded."
+  notes: "Done 2026-11-30: the QEMU http run now exercises the whole path (EspNet, core, parse) once; the golden is unchanged. The script's check line eb: loading names the page that ends up shown; the attempt is logged as eb: try."
+
+- id: eng-cookie-public-suffix-list
+  title: "Public suffix list for cookies"
+  track: eng
+  kind: owner-decision
+  state: blocked
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/cookies.rs"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-cookie-jar]
+  replaced_by: []
+  lane: owner
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left."
+  notes: "Tried 2026-11-30, not shipped: the psl crate (list compiled into code, ICANN and private) adds about 718 KB to a host release binary at opt-level s (831,488 against 113,664 bytes for a trivial binary). Headroom to the 8 MiB budget on main: S3 JS image 122 KB (8,266,480), S3 7.21 MiB (825 KB), P4 1.7 MB, P4 JS 1.0 MB. So it fits every image but the S3 with JS. Options for the owner: raise the S3 JS budget; a compact generated table (a sorted, reversed-label blob of roughly 50-70 KB, with a build step); psl only where there is room (feature flag per board); or keep the 16 two-label suffixes. The cookie jar keeps the 16."
 
 - id: eng-defect-cut-before-subresources
   title: "Cut while images are in flight"

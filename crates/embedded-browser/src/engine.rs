@@ -224,6 +224,8 @@ pub(crate) struct Engine {
     queue: Queue,
     pending: HashMap<ReqId, Pending>,
     load_status: LoadStatus,
+    /// The document is a stored copy served after a network error.
+    stale: bool,
     /// Subresource requests issued for the current document.
     subresources: usize,
     /// Estimated heap of the current page (docs/m1/truncate.md): until the page is styled, the
@@ -280,6 +282,7 @@ impl Engine {
             queue: Arc::default(),
             pending: HashMap::new(),
             load_status: LoadStatus::Idle,
+            stale: false,
             subresources: 0,
             ledger: 0,
             css_reserve: 0,
@@ -331,6 +334,10 @@ impl Engine {
         &self.load_status
     }
 
+    pub fn is_stale(&self) -> bool {
+        self.stale
+    }
+
     pub fn can_go_back(&self) -> bool {
         !self.history.is_empty()
     }
@@ -366,6 +373,7 @@ impl Engine {
         let url = request.url.clone();
         self.url = Some(url.clone());
         self.load_status = LoadStatus::Loading;
+        self.stale = false;
         if url.starts_with("data:") {
             match decode_data_url(&url) {
                 Some(body) => {
@@ -545,6 +553,7 @@ impl Engine {
         match result {
             Ok(r) => {
                 self.url = Some(r.url.clone());
+                self.stale = r.stale;
                 self.load_status = if r.status >= 400 {
                     LoadStatus::Failed(format!("HTTP {}", r.status))
                 } else {

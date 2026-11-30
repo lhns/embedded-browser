@@ -10,8 +10,8 @@ fearless_simd fork (ADR 0007).
 `crates/embedded-browser-esp`, on an ESP32-S3 with 8 MB octal PSRAM:
 
 1. Starts QEMU's OpenCores Ethernet (`-nic user,model=open_eth`) and waits for DHCP.
-2. Probes `http://10.0.2.2:8000/dashboard.html` (the container, through QEMU's user network) with `EspNet`. If it
-   answers 200, the browser loads that URL; otherwise it loads `flash:///dashboard.html`, the copy of
+2. Loads `http://10.0.2.2:8000/dashboard.html` (the container, through QEMU's user network) with `EspNet`. If
+   `Browser::load_status()` is not `Loaded` afterwards, it loads `flash:///dashboard.html`, the copy of
    `testpages/dashboard.html` built into the image.
 3. The engine thread (512 KB stack in PSRAM) loads, ticks until idle and renders once into an `EspLcdPanel` over
    QEMU's virtual RGB panel at 800x480 (the S3 7" size). Serial prints load and render times and the heap peaks.
@@ -30,12 +30,10 @@ S3 tier settings (`src/main.rs`): bands of 32 rows, `strip_margin` 64, limits we
   one `esp_lcd_panel_draw_bitmap` per chunk. `swap_bytes` for big-endian SPI controllers. Verified on QEMU's panel
   only. RGB and DSI panels copy synchronously in `draw_bitmap`; SPI and I80 IO queue the transfer and need a wait
   on `on_color_trans_done` before the buffer is reused (not done).
-- **`EspNet`** (passes on `etag`, `last-modified`, `cache-control`, `expires` and `date` for the core's HTTP cache;
-  esp-idf-svc only looks headers up by name): the core `Net` over `esp_http_client` (esp-idf-svc `EspHttpConnection`), HTTPS against the mbedTLS
+- **`EspNet`** (passes on `etag`, `last-modified`, `cache-control`, `expires`, `date`, `vary`, `content-encoding`, `location` and every `set-cookie` to the core): the core `Net` over `esp_http_client` (driven through esp-idf-sys, with an event handler that collects every response header, repeated `Set-Cookie` included), HTTPS against the mbedTLS
   certificate bundle. `fetch` queues; worker threads (2, 24 KB stacks in PSRAM) do the blocking I/O; `poll`
   drains completions on the engine thread. Queues are `Mutex` + `Condvar`, not `std::sync::mpsc`, whose
-  64-byte-aligned `CachePadded` would hit the Xtensa realignment bug. It follows redirects itself (so `Response::url`
-  is the final URL), enforces `max_bytes` while reading, and sends no `Accept-Encoding` (no gzip decoder yet).
+  64-byte-aligned `CachePadded` would hit the Xtensa realignment bug. It does not follow redirects (the core does, `wire.rs`), enforces `max_bytes` while reading, and sends no `Accept-Encoding` (no gzip decoder yet).
   `file:` URLs are read like `FileNet`. HTTP verified in QEMU; HTTPS compiles and links but is untested.
 - **`touch`**: `TouchController` trait, `TouchTracker` (down/move/up from successive reads) and minimal FT6x36 and
   GT911 drivers over `embedded_hal::i2c::I2c`. **Unverified**: compile-checked only; QEMU has no I2C touch model.
@@ -51,7 +49,7 @@ and over HTTP alike. That golden is therefore the host render, dithering include
 |---|---|---|
 | QEMU start to `READY` (wall clock) | 49 s | 50 s |
 | Ethernet up (DHCP from QEMU's slirp) | 1.3 s | 1.2 s |
-| HTTP probe | `ESP_ERR_HTTP_CONNECT` (no server, as intended) | 200, 8674 bytes, same as the flash copy |
+| HTTP load (measured with the earlier probe) | `ESP_ERR_HTTP_CONNECT` (no server, as intended), then the flash copy | 200, 8674 bytes, same as the flash copy |
 | `load` to idle (parse, style, layout) | 6.1 s | 4.5 s |
 | first `render` (15 bands, one 800x480 rect, through the bounce buffer) | 15.6 s | 20.7 s |
 
