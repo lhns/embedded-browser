@@ -28,6 +28,7 @@
 mod blob;
 mod cache;
 mod cookies;
+mod cost;
 mod encoding;
 mod engine;
 mod events;
@@ -36,7 +37,7 @@ mod net;
 mod strips;
 mod wire;
 #[cfg(feature = "alloc-tag")]
-pub use strips::STRIP_ALLOC;
+pub use strips::{ON_PARSED, ON_STYLED, STRIP_ALLOC};
 
 #[cfg(test)]
 mod cache_tests;
@@ -54,6 +55,8 @@ mod tests;
 mod truncate_tests;
 
 pub use blob::{BlobStore, NoStore};
+#[doc(hidden)]
+pub use cost::PageCounts;
 pub use embedded_graphics_core;
 pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
 pub use net::{FileNet, Method, Net, NetError, ReqId, Request, Response};
@@ -145,10 +148,10 @@ pub struct Limits {
     /// DOM nodes. The parse stops at this many and the page is cut short.
     pub dom_nodes: usize,
     /// Estimated engine heap of one page, in bytes: the 12 MB engine heap minus the ledger's
-    /// fixed 2.0 MB, minus 1 MB for page shapes the fit has not seen (its largest
-    /// leave-one-out miss is 0.52 MB). The parse stops when its cost (nodes, boxes, text, CSS rules)
-    /// plus a reserve for stylesheets and images reaches it; later stylesheets and images
-    /// over it are dropped. See docs/m1/truncate.md.
+    /// fixed 2.0 MB, minus 1 MB for page shapes the fit has not seen. The parse stops when the
+    /// parsed and styled tree would pass it; once styled, the page is cut where its layout
+    /// (what is shown, what makes a box, text, CSS rules) plus a reserve for images would pass
+    /// it. Later stylesheets and images over it are dropped. See docs/m1/truncate.md.
     pub page_heap: usize,
     /// Cookies kept per domain; over it the oldest goes.
     pub cookies_per_domain: usize,
@@ -157,8 +160,8 @@ pub struct Limits {
 }
 
 impl Default for Limits {
-    /// Sized for the P4 tier (≤12 MB peak heap). Wikipedia articles are cut at 140-330 KB
-    /// of HTML, at 8-10 MB (docs/m1/truncate.md).
+    /// Sized for the P4 tier (≤12 MB peak heap). Wikipedia articles are cut at 190-360 KB
+    /// of HTML, at 9.4-10.7 MB (docs/m1/truncate.md).
     fn default() -> Self {
         Self {
             document_bytes: 2 << 20,
@@ -527,6 +530,12 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
     /// Heap currently held by the strip cache, at most [`Config::strip_cache_bytes`].
     pub fn strip_cache_bytes(&self) -> usize {
         self.engine.cache_bytes()
+    }
+
+    /// What the current page holds once laid out, for measurement tools.
+    #[doc(hidden)]
+    pub fn page_counts(&self) -> Option<PageCounts> {
+        self.engine.page_counts()
     }
 
     /// Make the next render redraw the whole screen, e.g. after the panel lost its contents.

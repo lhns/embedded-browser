@@ -18,7 +18,7 @@ pub fn run(args: &[String]) {
     });
     let doc = doc.into_inner();
     let dir = page.parent().unwrap_or(Path::new("."));
-    let (mut css_rules, mut img_px) = (0, 0u64);
+    let (mut css_rules, mut img_px, mut img_bytes) = (0, 0u64, 0);
     for (_, node) in doc.tree().iter() {
         let Some(el) = node.element_data() else {
             continue;
@@ -41,6 +41,7 @@ pub fn run(args: &[String]) {
                     Ok(d) => d.decode_to_vec().ok().map(|(b, _)| b),
                     Err(_) => std::fs::read(dir.join(&src)).ok(),
                 };
+                img_bytes += bytes.as_ref().map_or(0, Vec::len);
                 if let Some(b) = bytes
                     && let Ok(r) =
                         image::ImageReader::new(std::io::Cursor::new(b)).with_guessed_format()
@@ -55,7 +56,7 @@ pub fn run(args: &[String]) {
     let p = last;
     println!(
         "page={} input_bytes={} nodes={} boxes={} text_bytes={} long_text_bytes={} \
-         style_rules={} stylesheet_links={} css_rules={css_rules} img_px={img_px}",
+         style_rules={} stylesheet_links={} css_rules={css_rules} img_px={img_px} img_bytes={img_bytes} node_size={}",
         crate::page_name(page),
         p.input_bytes,
         p.nodes,
@@ -64,5 +65,6 @@ pub fn run(args: &[String]) {
         p.long_text_bytes,
         p.style_rules,
         p.stylesheet_links,
+        size_of::<blitz_dom::Node>(),
     );
 }

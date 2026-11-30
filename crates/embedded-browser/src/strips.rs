@@ -12,6 +12,13 @@ use std::collections::HashMap;
 #[cfg(feature = "alloc-tag")]
 pub static STRIP_ALLOC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Called once a document is parsed and its bytes freed, and once it is styled, before it is
+/// cut and laid out (feature `alloc-tag`): lets tools/measure read the heap of each phase.
+#[cfg(feature = "alloc-tag")]
+pub static ON_PARSED: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+#[cfg(feature = "alloc-tag")]
+pub static ON_STYLED: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
 pub(crate) struct Strips {
     /// Pixels in one band: `width * band_height`.
     band_len: usize,

@@ -37,9 +37,11 @@ flowchart TB
     eng_cookie_jar["✔ Cookie jar in the<br/>core"]
     eng_content_encoding["✔ gzip and deflate in<br/>the core"]
     eng_load_status["✔ Load status of the<br/>last navigation"]
+    eng_cut_after_style["✔ Cut the page after<br/>styling it"]
     eng_shadow_dom_upstream["⏸ Shadow DOM in Blitz"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
     eng_fork_memmap_shim["⏸ Fork fix for font<br/>file mapping"]
+    eng_lazy_text_layout["○ Lay out text near<br/>the screen"]
     eng_std_only_esp_idf ~~~ eng_raster_estimate
     eng_blitz_builds_esp ~~~ eng_m0_go_no_go
     eng_peak_heap ~~~ eng_m0_go_no_go
@@ -69,10 +71,13 @@ flowchart TB
     eng_truncate_page ~~~ eng_cookie_jar
     eng_nav_heap_overhead ~~~ eng_content_encoding
     eng_defect_ledger_light_blocks ~~~ eng_load_status
-    eng_cookie_jar ~~~ eng_shadow_dom_upstream
-    eng_content_encoding ~~~ eng_fork_atomic_u64
-    eng_load_status ~~~ eng_fork_memmap_shim
-    eng_shadow_dom_upstream ~~~ eng_fork_memmap_shim
+    eng_cookie_jar ~~~ eng_cut_after_style
+    eng_content_encoding ~~~ eng_shadow_dom_upstream
+    eng_load_status ~~~ eng_fork_atomic_u64
+    eng_cut_after_style ~~~ eng_fork_memmap_shim
+    eng_shadow_dom_upstream ~~~ eng_lazy_text_layout
+    eng_fork_atomic_u64 ~~~ eng_lazy_text_layout
+    eng_fork_memmap_shim ~~~ eng_lazy_text_layout
     eng_blitz_builds_esp --> eng_m0_go_no_go
     eng_peak_heap --> eng_m0_go_no_go
     eng_m0_go_no_go --> eng_m1_host_mvp
@@ -101,8 +106,10 @@ flowchart TB
     eng_m1_blobstore_http_cache --> eng_cookie_jar
     eng_m1_blobstore_http_cache --> eng_content_encoding
     eng_m1_blobstore_http_cache --> eng_load_status
+    eng_defect_ledger_light_blocks --> eng_cut_after_style
     eng_blitz_builds_esp --> eng_fork_atomic_u64
     eng_blitz_builds_esp --> eng_fork_memmap_shim
+    eng_cut_after_style --> eng_lazy_text_layout
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -121,9 +128,10 @@ flowchart TB
     class eng_blitz_builds_esp,eng_raster_estimate mixed
     class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_ledger_light_blocks succ
     class eng_m1_host_mvp dead
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_cut_after_style unrated
     class eng_defect_implicit_submit_multifield finding
     class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim parked
+    class eng_lazy_text_layout next
 ```
 <!-- END GENERATED: track-eng -->
 
@@ -164,6 +172,9 @@ flowchart TB
 | `eng-cookie-jar` | Cookie jar in the core | feature | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-m1-blobstore-http-cache |  |  | Set-Cookie is stored and Cookie sent for documents, subresources and form posts by every Net; persistent cookies survive a restart through the BlobStore | crates/embedded-browser/src/cookies.rs; crates/embedded-browser/src/wire.rs; crates/embedded-browser/src/net_tests.rs; docs/adr/0003-core-api-single-dom-thread.md |
 | `eng-content-encoding` | gzip and deflate in the core | feature | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-m1-blobstore-http-cache |  |  | The core asks for gzip and deflate and decodes them once for every Net, capped at max_bytes on the decoded size; the cache keeps the decoded body | crates/embedded-browser/src/encoding.rs; crates/embedded-browser/src/wire.rs; crates/embedded-browser/src/net_tests.rs; crates/embedded-browser-sim/src/net.rs; crates/embedded-browser-esp/src/net.rs |
 | `eng-load-status` | Load status of the last navigation | feature | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-m1-blobstore-http-cache |  |  | Browser::load_status() says Loading, Loaded or Failed(reason) for the last navigation: HTTP 404, network error and over-limit all fail it | crates/embedded-browser/src/lib.rs; crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/net_tests.rs |
+| `eng-cut-after-style` | Cut the page after styling it | feature | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-defect-ledger-light-blocks |  |  | Styled before it is cut, with display:none, boxes and ::before/::after counted: ESP32 shows 185 of 342 KB (was 140), Einstein 291 of 1818 (was 275), Home automation all (was 273 of 317), textpage 87 of 100 (was 73); gate highest 10.68 MB | docs/m1/truncate.md; docs/m1/heap.md; crates/embedded-browser/src/cost.rs; crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/truncate_tests.rs; tools/measure/ledger_fit.py; tools/measure/src/heap_cap.rs |
+| `eng-decide-page-heap-10` | Give pages 1 MB more heap? | owner-decision | owner | next | n/a |  |  | eng-cut-after-style |  |  |  | docs/m1/truncate.md |
+| `eng-lazy-text-layout` | Lay out text near the screen | feature | host | next | unrated |  |  | eng-cut-after-style |  |  |  | docs/m1/truncate.md; docs/m1/heap.md |
 
 ### Details per node
 
@@ -201,4 +212,7 @@ flowchart TB
 | `eng-cookie-jar` | Cookie jar in the core |  | Set-Cookie is stored and Cookie sent for documents, subresources and form posts by every Net; persistent cookies survive a restart through the BlobStore | Sites that remember a login or a setting through cookies now work, and the cookies that should last are kept across restarts. | Done 2026-11-29: tests for set, sent, scoped by path, host, Domain and Secure, expired, limits, persisted once per tick, session cookies not persisted. No public suffix list (bare TLDs and 16 two-label suffixes refused). SameSite is parsed, not enforced. Open: cookies set on a redirect hop are lost when the adapter follows redirects itself; EspNet sees one Set-Cookie per response (esp-idf-svc returns the first header of a name); unverified on the device. |  |  |  |  |
 | `eng-content-encoding` | gzip and deflate in the core |  | The core asks for gzip and deflate and decodes them once for every Net, capped at max_bytes on the decoded size; the cache keeps the decoded body | Pages are fetched compressed, which saves network time and bandwidth, and a tiny compressed file that expands to gigabytes cannot exhaust memory. | Done 2026-11-29 with miniz_oxide (pure Rust, already in the lock file). An 8 MB zero body in 8 KB of gzip is refused at a 64 KB limit. SimNet builds ureq without its gzip feature; EspNet passes content-encoding through. EspNet change is not compiled or run here (the CI qemu-s3 job builds it). |  |  |  |  |
 | `eng-load-status` | Load status of the last navigation |  | Browser::load_status() says Loading, Loaded or Failed(reason) for the last navigation: HTTP 404, network error and over-limit all fail it | Firmware can ask whether the page loaded instead of fetching it a second time to find out. | Done 2026-11-29. Open: boards/s3-qemu-browser still probes the page with a separate fetch; switching it to load_status was left because the firmware builds only in Docker. |  |  |  |  |
+| `eng-cut-after-style` | Cut the page after styling it |  | Styled before it is cut, with display:none, boxes and ::before/::after counted: ESP32 shows 185 of 342 KB (was 140), Einstein 291 of 1818 (was 275), Home automation all (was 273 of 317), textpage 87 of 100 (was 73); gate highest 10.68 MB | Large pages are now cut after the browser knows what is hidden and what makes a box, so the estimate is closer to the real memory and long articles show more, with the same safety margin. | Done 2026-11-30, owner decision of the same day (keep the safe cut, estimate smarter). The parse stops on a bound of the parsed and styled tree (770 B/node, 2 B/text byte, 790 B/rule, plus the larger of the document bytes and the CSS reserve) or a read-ahead limit (the previous ledger at 4/5). At the first resolve, Stylo styles the parsed tree; src/cost.rs walks it and cuts on a block boundary where the styled bound (2.0 MB + 380 B per hidden node, 1610 per shown inline element, 2910 per box, 980 per ::before/::after, 280 per whitespace text node, 41 per text byte, 87 per long-text byte rounded up to a power of two, 790 per rule, 4 per pixel, plus emptied node slots) passes page_heap (9 MB, unchanged). Checked again before every layout. LP over 129 pages: Wikipedia over-predicted by 0.8-2.8 MB (2.4-6.9 for a parser-count bound on the same pages); 7 held-out pages under it; leave-one-out misses up to 1.52 MB for shapes unlike any other. Found and fixed: main's ledger is 3.4 MB under ::before/::after rows, and the 6000-row heap-cap-pseudo aborts on main. A linear long-text charge let a 68 KB pre reach 11.94 MB; now rounded up to a power of two. Node slots of a cut stay allocated (1.4 MB on Einstein without read-ahead limit). Time: styling the dropped part plus the walks adds about 150-250 ms (20-30 %) to a cut page's load on host wasm, 5 ms to an uncut one. Evaluated, not built: ballast (page_heap 10 MB under a 13 MB cap passes everything, highest 11.94 MB, ESP32 275 KB, Einstein 343 KB; same as raising page_heap 1 MB, nondeterministic on the device; owner call eng-decide-page-heap-10), lazy text layout (eng-lazy-text-layout). Real allocator bytes in the core were not used: the brief requires no allocator reads in the core. |  |  |  |  |
+| `eng-decide-page-heap-10` | Give pages 1 MB more heap? |  |  | The owner decides whether to give pages 1 MB more of the 12 MB, with or without an emergency reserve in the board's allocator, in exchange for a smaller safety margin. | Measured 2026-11-30: page_heap 10 MB under a 13 MB cap (12 + a 1 MB ballast) passes every gate and stress page, highest 11.94 MB (held: Tokyo); ESP32 shows 275 KB instead of 185, Einstein 343 instead of 291, World War I 351 instead of 299. The 1 MB margin covers page shapes the fit has not seen (leave-one-out misses up to 1.52 MB). A ballast cannot react inside layout or raster, where the peak is, and whether it trips depends on PSRAM fragmentation. |  |  |  |  |
+| `eng-lazy-text-layout` | Lay out text near the screen |  |  | Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole. | Estimated 2026-11-30, not built: Parley is 22 % of ESP32's retained heap and 48 % of textpage's (docs/m1/heap.md), about 1.6 MB at ESP32's cut, worth 80-140 KB more shown (about the whole ESP32 article, Einstein to about 370 KB). A Blitz-fork patch of about 600-1200 lines: inline layout keeps each block's measured size and drops the layout off screen; paint, hit testing, selection and text input rebuild it on demand; Taffy's measure cache must accept it. High risk (heap.md lever 7). The styled bound's text and box weights need a refit after it. |  |  |  |  |
 <!-- END GENERATED: table-eng -->

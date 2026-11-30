@@ -273,3 +273,112 @@ fn the_old_page_is_freed_while_the_next_one_loads() {
     assert!(b.engine.has_document());
     assert!(!b.render_raw(&mut fb, W).is_empty());
 }
+
+/// `rows` paragraphs, each one sentence that ends with "end of row N."
+fn paragraphs(head: &str, hidden: usize, rows: usize) -> String {
+    let mut html = format!("<!doctype html><style>.h{{display:none}}</style>{head}<body>");
+    for i in 0..hidden {
+        html += &format!("<div class=h><p title='hidden {i}'>h<b>x</b></p></div>");
+    }
+    for i in 0..rows {
+        html += &format!(
+            "<p>Row {i}: the quick <b>brown fox</b> jumps over the lazy dog, \
+             end of row {i}.</p>"
+        );
+    }
+    html
+}
+
+fn shown_rows(b: &mut Browser<FileNet>) -> usize {
+    text(b).matches("end of row").count()
+}
+
+#[test]
+fn the_cut_ends_on_a_block_boundary() {
+    let url = site(
+        "blocks",
+        &[("index.html", paragraphs("", 0, 4000).into_bytes())],
+    );
+    let mut b = open(&url, small_heap());
+    let text = text(&mut b);
+    let rows = text.matches("end of row").count();
+    assert!(rows > 50 && rows < 4000, "{rows} rows shown");
+    // Every row shown is whole: the last one ends its sentence.
+    assert_eq!(text.matches("Row ").count(), rows);
+    assert!(text.contains(&format!("end of row {}.", rows - 1)));
+    assert!(text.contains("Page cut short"));
+}
+
+#[test]
+fn hidden_content_is_not_charged_as_laid_out() {
+    // Visible rows after 1000 hidden ones (5000 nodes). Charged as laid out, as the ledger did
+    // before it counted styles (1140 B per node, 780 per box: 7.3 MB of the 9), they would leave
+    // room for about a seventh of the rows; hidden, they cost their DOM data (1.9 MB), and the
+    // parse's read-ahead sets the limit.
+    let plain = site(
+        "plain",
+        &[("index.html", paragraphs("", 0, 3000).into_bytes())],
+    );
+    let hidden = site(
+        "hidden",
+        &[("index.html", paragraphs("", 1000, 3000).into_bytes())],
+    );
+    let plain_rows = shown_rows(&mut open(&plain, Config::default()));
+    let hidden_rows = shown_rows(&mut open(&hidden, Config::default()));
+    assert!(plain_rows < 3000, "{plain_rows}");
+    assert!(
+        hidden_rows > plain_rows / 3 && hidden_rows < plain_rows,
+        "{hidden_rows} rows after hidden content, {plain_rows} without"
+    );
+}
+
+#[test]
+fn content_shown_after_the_cut_is_charged() {
+    let url = site(
+        "reveal",
+        &[("index.html", paragraphs("", 1100, 200).into_bytes())],
+    );
+    let mut b = open(&url, Config::default());
+    assert_eq!(shown_rows(&mut b), 200);
+    assert!(!text(&mut b).contains("Page cut short"));
+    // A style change shows the hidden rows: the next resolve cuts the page again.
+    let doc = b.engine.doc_mut();
+    let hidden: Vec<_> = doc
+        .tree()
+        .iter()
+        .filter(|(_, n)| n.attr(blitz_dom::local_name!("class")) == Some("h"))
+        .map(|(id, _)| id)
+        .collect();
+    let class = blitz_dom::QualName::new(None, blitz_dom::ns!(), blitz_dom::local_name!("class"));
+    let mut m = doc.mutate();
+    for id in hidden {
+        m.set_attribute(id, class.clone(), "shown");
+    }
+    drop(m);
+    b.engine.mark_dirty();
+    b.tick();
+    b.tick();
+    let text = text(&mut b);
+    assert!(text.contains("Page cut short"), "not cut again");
+    let budget = b.engine.config().limits.page_heap;
+    assert!(
+        b.engine.ledger() <= budget,
+        "{} over {budget}",
+        b.engine.ledger()
+    );
+}
+
+#[test]
+fn a_budget_smaller_than_the_head_keeps_the_head() {
+    let mut config = Config::default();
+    config.limits.page_heap = 2 << 10;
+    let url = site("tiny", &[("index.html", long_page(200).into_bytes())]);
+    let mut b = open(&url, config);
+    assert!(text(&mut b).contains("Page cut short"));
+    assert_eq!(text(&mut b).matches("with an open element").count(), 0);
+    // The head's style still applies.
+    b.invalidate();
+    let mut fb = vec![0u16; W * H];
+    b.render_raw(&mut fb, W);
+    assert_eq!(fb[2 * W + 1020], 0xf800, "red body background");
+}
