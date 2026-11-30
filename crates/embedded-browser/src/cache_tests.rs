@@ -62,6 +62,8 @@ struct Page {
 #[derive(Default)]
 struct TestNet {
     pages: HashMap<String, Page>,
+    /// Every request fails with this while set.
+    fail: Option<NetError>,
     log: Vec<Request>,
     done: VecDeque<(ReqId, Result<Response, NetError>)>,
 }
@@ -85,6 +87,7 @@ impl Net for TestNet {
     fn fetch(&mut self, request: Request) -> ReqId {
         let id = ReqId(self.log.len() as u64 + 1);
         let result = match self.pages.get(&request.url) {
+            _ if self.fail.is_some() => Err(self.fail.clone().unwrap()),
             None => {
                 let mut r = Response::new(request.url.clone(), 404, Vec::new());
                 r.content_type = Some("text/html".into());
@@ -351,6 +354,66 @@ fn back_fetches_when_the_page_was_not_stored() {
     settle(&mut b);
     assert!(has(&b, "a1"));
     assert_eq!(fetches(&b), 3);
+}
+
+#[test]
+fn a_network_error_serves_the_stale_copy() {
+    let mut net = TestNet::default();
+    net.page(
+        A,
+        &[("Cache-Control", "max-age=60"), ("ETag", "\"1\"")],
+        PAGE_A,
+    );
+    let mut b = browser(Config::default(), net, MemStore::default());
+    load(&mut b, A);
+    assert!(!b.is_stale());
+
+    // Past its lifetime the page is revalidated; the network is down.
+    set_now(T0 + 3600);
+    b.net_mut().fail = Some(NetError::Failed("no route".into()));
+    load(&mut b, A);
+    assert_eq!(*b.load_status(), LoadStatus::Loaded);
+    assert!(has(&b, "a1"), "the stored page");
+    assert!(b.is_stale());
+    assert_eq!(b.url(), Some(A));
+
+    // Back online: a live page is not stale.
+    b.net_mut().fail = None;
+    load(&mut b, A);
+    assert_eq!(*b.load_status(), LoadStatus::Loaded);
+    assert!(!b.is_stale());
+}
+
+#[test]
+fn a_network_error_without_a_copy_or_for_no_store_fails() {
+    let mut net = TestNet::default();
+    net.page(A, &[("Cache-Control", "no-store")], PAGE_A);
+    net.page(
+        "http://t/c.html",
+        &[("Cache-Control", "max-age=60")],
+        PAGE_A,
+    );
+    let mut b = browser(Config::default(), net, MemStore::default());
+    load(&mut b, A);
+    // A copy stored before the page turned no-store is gone with the no-store response.
+    b.net_mut()
+        .page(A, &[("Cache-Control", "max-age=60")], PAGE_A);
+    load(&mut b, A);
+    b.net_mut()
+        .page(A, &[("Cache-Control", "no-store")], PAGE_A);
+    set_now(T0 + 3600);
+    load(&mut b, A);
+    b.net_mut().fail = Some(NetError::Failed("no route".into()));
+    load(&mut b, A);
+    assert!(matches!(b.load_status(), LoadStatus::Failed(_)));
+    assert!(!b.is_stale());
+    // Never fetched.
+    load(&mut b, "http://t/never.html");
+    assert!(matches!(b.load_status(), LoadStatus::Failed(_)));
+    // Too large is not a network error.
+    b.net_mut().fail = Some(NetError::TooLarge);
+    load(&mut b, "http://t/c.html");
+    assert!(matches!(b.load_status(), LoadStatus::Failed(_)));
 }
 
 #[test]

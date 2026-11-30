@@ -13,6 +13,9 @@
 //! Freshness: `max-age` from `Cache-Control`, else `Expires`; `no-cache` or neither means
 //! stale at once (revalidated when the response had an `ETag` or `Last-Modified`, else
 //! fetched again). A request with [`Request::allow_stale`] (back) takes any stored copy.
+//! A request that fails with [`NetError::Failed`] (no connection, not a size or scheme
+//! error) is answered with the stored copy if there is one, marked [`Response::stale`]; a
+//! `no-store` response removed its entry, so such a page is never served this way.
 //! Fresh needs a wall clock past 2020, so a device that has not set its time revalidates.
 //!
 //! Store layout: the key is `{fnv1a64(url):016x}`, and each entry is two blobs so a body
@@ -282,6 +285,18 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
         id
     }
 
+    /// The stored copy of `p`, if any, for a request that failed on the network.
+    fn stale_copy(&mut self, p: &Pending) -> Option<Response> {
+        let key = key(&p.url);
+        let head = self.load_head(&key, &p.url)?;
+        let body = self
+            .load_body(&key, &head)
+            .filter(|b| b.len() <= p.max_bytes)?;
+        let mut r = Self::served(&head, body);
+        r.stale = true;
+        Some(r)
+    }
+
     fn served(head: &Head, body: Vec<u8>) -> Response {
         let mut r = Response::new(head.final_url.clone(), 200, body);
         if !head.content_type.is_empty() {
@@ -394,6 +409,7 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
                 }
                 Ok(r)
             }
+            Err(NetError::Failed(e)) => self.stale_copy(&p).ok_or(NetError::Failed(e)),
             e => e,
         };
         Some((id, result))
