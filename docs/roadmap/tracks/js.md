@@ -20,7 +20,15 @@ flowchart TB
     js_on_device_s3{{"✔ JavaScript on the S3<br/>boards too"}}
     js_quickjs_emulated[/"✔ QuickJS runs in the<br/>emulators"/]
     js_j1_quickjs_on_p4[/"⛔ J1 QuickJS on the P4"/]
-    js_j2_minimal_dom_apis["⏸ J2 minimal DOM and<br/>web APIs"]
+    js_j2_script_hook["⛔ Script hook in the<br/>core"]
+    js_j2_net_streams["⛔ Streaming<br/>connections on the<br/>network seam"]
+    js_j2_quickjs_host["⛔ QuickJS script host<br/>and size probe"]
+    js_j2_dom_bindings["⛔ DOM bindings and<br/>events for scripts"]
+    js_j2_network_apis["⛔ Network APIs for<br/>scripts"]
+    js_j2_corpus_soak[/"⛔ Corpus pages and a<br/>simulated day"/]
+    js_j2_on_device["⛔ Scripts in the board<br/>firmware"]
+    js_j2_hardware_targets[/"⛔ P4 script speed and<br/>soak"/]
+    js_j2_minimal_dom_apis["⛔ J2 minimal DOM and<br/>web APIs"]
     js_j3_remote_mode["⏸ J3 remote browser<br/>mode"]
     js_j4_auto_mode["⏸ J4 auto local or<br/>remote mode"]
     js_no_js_in_v1 ~~~ js_rust_engine_boa
@@ -35,8 +43,19 @@ flowchart TB
     js_engine_quickjs_ng ~~~ js_quickjs_emulated
     js_on_device_s3 ~~~ js_quickjs_emulated
     js_quickjs_emulated ~~~ js_j1_quickjs_on_p4
-    js_j1_quickjs_on_p4 ~~~ js_j2_minimal_dom_apis
-    js_j1_quickjs_on_p4 ~~~ js_j3_remote_mode
+    js_quickjs_emulated ~~~ js_j2_script_hook
+    js_quickjs_emulated ~~~ js_j2_net_streams
+    js_j1_quickjs_on_p4 ~~~ js_j2_quickjs_host
+    js_j2_script_hook ~~~ js_j2_quickjs_host
+    js_j2_net_streams ~~~ js_j2_quickjs_host
+    js_j2_quickjs_host ~~~ js_j2_dom_bindings
+    js_j2_quickjs_host ~~~ js_j2_network_apis
+    js_j2_dom_bindings ~~~ js_j2_corpus_soak
+    js_j2_network_apis ~~~ js_j2_corpus_soak
+    js_j2_corpus_soak ~~~ js_j2_on_device
+    js_j2_on_device ~~~ js_j2_hardware_targets
+    js_j2_hardware_targets ~~~ js_j2_minimal_dom_apis
+    js_j2_hardware_targets ~~~ js_j3_remote_mode
     js_j2_minimal_dom_apis ~~~ js_j4_auto_mode
     js_j3_remote_mode ~~~ js_j4_auto_mode
     js_host_spike --> js_rust_engine_boa
@@ -52,7 +71,18 @@ flowchart TB
     js_engine_quickjs_ng --> js_quickjs_emulated
     js_on_device_s3 --> js_quickjs_emulated
     js_quickjs_emulated --> js_j1_quickjs_on_p4
-    js_j1_quickjs_on_p4 --> js_j2_minimal_dom_apis
+    js_quickjs_emulated --> js_j2_script_hook
+    js_quickjs_emulated --> js_j2_net_streams
+    js_j2_script_hook --> js_j2_quickjs_host
+    js_j2_quickjs_host --> js_j2_dom_bindings
+    js_j2_quickjs_host --> js_j2_network_apis
+    js_j2_net_streams --> js_j2_network_apis
+    js_j2_dom_bindings --> js_j2_corpus_soak
+    js_j2_network_apis --> js_j2_corpus_soak
+    js_j2_corpus_soak --> js_j2_on_device
+    js_j2_on_device --> js_j2_hardware_targets
+    js_j1_quickjs_on_p4 --> js_j2_hardware_targets
+    js_j2_hardware_targets --> js_j2_minimal_dom_apis
     js_host_spike --> js_j3_remote_mode
     js_j2_minimal_dom_apis --> js_j4_auto_mode
     js_j3_remote_mode --> js_j4_auto_mode
@@ -74,8 +104,8 @@ flowchart TB
     class js_host_spike,js_engine_bakeoff mixed
     class js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs dead
     class js_quickjs_emulated succ
-    class js_j1_quickjs_on_p4 blocked
-    class js_j2_minimal_dom_apis,js_j3_remote_mode,js_j4_auto_mode parked
+    class js_j1_quickjs_on_p4,js_j2_script_hook,js_j2_net_streams,js_j2_quickjs_host,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_j2_on_device,js_j2_hardware_targets,js_j2_minimal_dom_apis blocked
+    class js_j3_remote_mode,js_j4_auto_mode parked
 ```
 <!-- END GENERATED: track-js -->
 
@@ -95,7 +125,16 @@ flowchart TB
 | `js-on-device-s3` | JavaScript on the S3 boards too | owner-decision | owner | done | n/a | 2026-11-30 | 2026-11-30 | js-engine-bakeoff |  |  |  | docs/adr/0004-js-hybrid-strategy.md |
 | `js-quickjs-emulated` | QuickJS runs in the emulators | experiment | docker | done | successful | 2026-11-30 | 2026-11-30 | js-engine-quickjs-ng, js-on-device-s3 |  |  | QuickJS-ng adds 0.51 MiB on the P4 and 0.45 MiB on the S3 (7.65 of 8 MiB), idles at 152 KB and ends runaway scripts as JS errors; load times only estimated | docs/js/quickjs-emulated.md; crates/embedded-browser-js; scripts/esp-cc-env.sh |
 | `js-j1-quickjs-on-p4` | J1 QuickJS on the P4 | experiment | hardware | blocked | unrated |  |  | js-host-spike, js-engine-bakeoff, js-quickjs-emulated, plat-h1-p4-gate |  |  |  |  |
-| `js-j2-minimal-dom-apis` | J2 minimal DOM and web APIs | feature | host | parked | unrated |  |  | js-j1-quickjs-on-p4 |  |  |  |  |
+| `js-decide-j2-design` | Accept the J2 script design | owner-decision | owner | next | n/a | 2026-11-30 |  | js-quickjs-emulated |  |  |  | docs/js/j2-design.md; docs/adr/0011-script-host-on-the-dom-thread.md |
+| `js-j2-script-hook` | Script hook in the core | feature | host | blocked | unrated |  |  | js-decide-j2-design |  |  |  |  |
+| `js-j2-net-streams` | Streaming connections on the network seam | feature | host | blocked | unrated |  |  | js-decide-j2-design |  |  |  |  |
+| `js-j2-quickjs-host` | QuickJS script host and size probe | feature | host | blocked | unrated |  |  | js-j2-script-hook |  |  |  |  |
+| `js-j2-dom-bindings` | DOM bindings and events for scripts | feature | host | blocked | unrated |  |  | js-j2-quickjs-host |  |  |  |  |
+| `js-j2-network-apis` | Network APIs for scripts | feature | host | blocked | unrated |  |  | js-j2-quickjs-host, js-j2-net-streams |  |  |  |  |
+| `js-j2-corpus-soak` | Corpus pages and a simulated day | experiment | host | blocked | unrated |  |  | js-j2-dom-bindings, js-j2-network-apis |  |  |  |  |
+| `js-j2-on-device` | Scripts in the board firmware | feature | docker | blocked | unrated |  |  | js-j2-corpus-soak, js-j2-net-streams |  |  |  |  |
+| `js-j2-hardware-targets` | P4 script speed and soak | experiment | hardware | blocked | unrated |  |  | js-j2-on-device, js-j1-quickjs-on-p4 |  |  |  |  |
+| `js-j2-minimal-dom-apis` | J2 minimal DOM and web APIs | feature | host | blocked | unrated |  |  | js-j2-on-device, js-j2-hardware-targets |  |  |  |  |
 | `js-j3-remote-mode` | J3 remote browser mode | feature | docker | parked | unrated |  |  | js-host-spike |  |  |  |  |
 | `js-j4-auto-mode` | J4 auto local or remote mode | feature | host | parked | unrated |  |  | js-j2-minimal-dom-apis, js-j3-remote-mode |  |  |  |  |
 
@@ -114,7 +153,16 @@ flowchart TB
 | `js-on-device-s3` | JavaScript on the S3 boards too |  |  | The owner decided that the S3 boards also run JavaScript on the device, although their flash is nearly full; room comes from trimming elsewhere, and raising the 8 MiB image budget needs the owner's approval. |  |  |  |  |  |
 | `js-quickjs-emulated` | QuickJS runs in the emulators | In the emulators QuickJS-ng builds for both chips, fits their flash, stays far under J1's idle RAM limit and ends every runaway script as a JS error. | QuickJS-ng adds 0.51 MiB on the P4 and 0.45 MiB on the S3 (7.65 of 8 MiB), idles at 152 KB and ends runaway scripts as JS errors; load times only estimated | Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts. | Done when: firmware with the js feature builds for both chips and runs in both QEMUs to a done line, with flash added, idle RAM, corpus peak heap, 100 KB cold compile and cached-bytecode load measured against J1's targets, the runaway guards ending as JS errors, a clean realign scan on the S3 and CI size gates for both images. Result 2026-11-30: P4 +0.51 MiB, S3 +0.45 MiB (0.35 MiB left under 8 MiB with the engine, 0.12 MiB with the suite), idle heap 152 KB, htmx peak 936 KB (as M0); memory, endless loop and recursion end as JS errors on both. Speed not settled: the P4 instruction count estimates 100 KB cold at 0.22-0.44 s and cached at 15-31 ms (400 MHz, IPC 1.0-0.5; the S3's QEMU has wall clock only), so it stays open on J1. The S3 build needs -fno-pic (15 KB of DRAM otherwise) and no Atomics (S32C1I); no fork. |  |  |  |  |
 | `js-j1-quickjs-on-p4` | J1 QuickJS on the P4 |  |  | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. | Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). Un-parked after the bake-off (docs/m0/js-engine-bakeoff.md): the emulated part is js-quickjs-emulated (docs/js/quickjs-emulated.md: builds, flash, idle RAM and runaway handling shown; load times only estimated from QEMU instruction counts); speed stays open here until H1. Keep the engine behind a small trait so a Rust engine can replace it later. |  |  |  |  |
-| `js-j2-minimal-dom-apis` | J2 minimal DOM and web APIs |  |  | Give scripts a small DOM and the web calls small dashboards use. | Done when: querySelector, attributes, text, classList, style, events, timers, fetch/XHR, WebSocket and EventSource work, unsupported APIs are stubbed and logged, the custom dashboard, Tasmota, ESPHome v1 and htmx pages work, touch-to-pixel p95 is <=100ms and a 24h soak passes. |  |  |  |  |
+| `js-decide-j2-design` | Accept the J2 script design |  |  | The owner reviews how scripts get a DOM and web APIs on the device (threading, bindings, memory, network, bytecode cache, flash) and accepts or changes it. | Done when: the owner has answered the eight questions in docs/js/j2-design.md and ADR 0011 is Accepted or revised. Recommendations: seam above the bindings (ScriptHost plus Dom facade in the core, thin rquickjs glue); js_heap 1.5 MB reserved from page_heap on script pages; all scripts deferred after the cut; OOM or three interrupts stop the page's scripts; bytecode MAC under a per-device secret; S3 CI gates the production js image; esp_websocket_client on the device; CORS not enforced. |  |  |  |  |
+| `js-j2-script-hook` | Script hook in the core |  |  | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. | Done when: ScriptHost, NoScripts, HostCx and the Dom facade over DocumentMutator exist (no Blitz or engine types in the API), HtmlProvider is set, scripts of the kept tree are collected in order with defer/async/module handling, js_heap is reserved in the cut on script pages, detached nodes are charged, next_wake exists, submit and change are synthesised, and mock-host tests cover all of it (docs/js/j2-design.md sections 2-3). Can run in parallel with js-j2-net-streams. |  |  |  |  |
+| `js-j2-net-streams` | Streaming connections on the network seam |  |  | Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods. | Done when: Net has defaulted open/send/close/poll_stream, Method has Put, Delete, Patch, Head and Options, the cookie layer covers streams, SimNet implements WebSocket (tungstenite) and streaming GET, and a fixture Net replays corpus fixtures for tests (docs/js/j2-design.md section 6). Can run in parallel with js-j2-script-hook. |  |  |  |  |
+| `js-j2-quickjs-host` | QuickJS script host and size probe |  |  | Run page scripts in QuickJS through the new hook, with timers, limits and a safe bytecode cache, and measure what bindings cost in S3 flash. | Done when: QuickJsHost creates a runtime per document, enters JS with JS_UpdateStackTop and time budgets, runs timers, console and microtasks, stops a page's scripts on OOM or three interrupts, caches stripped bytecode under a SipHash MAC with from_bytecode unsafe, and a probe of 10 bound members measures the S3 image delta and refits the flash table in docs/js/j2-design.md section 8 (one docker run), plus the stack depth on both QEMUs. |  |  |  |  |
+| `js-j2-dom-bindings` | DOM bindings and events for scripts |  |  | Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity. | Done when: wrappers with prototypes, the strong/weak identity map and the sweep work, the phase 1 DOM core and events of docs/js/j2-design.md section 5 pass host tests (inline handlers with element scope included), and the stub-and-log table is in. Can run in parallel with js-j2-network-apis. |  |  |  |  |
+| `js-j2-network-apis` | Network APIs for scripts |  |  | Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource. | Done when: XHR, fetch with Response and Headers, AbortController, FormData, URL, URLSearchParams, EventSource (parser, reconnect) and WebSocket of docs/js/j2-design.md section 5 pass host tests against the fixture Net. Can run in parallel with js-j2-dom-bindings. |  |  |  |  |
+| `js-j2-corpus-soak` | Corpus pages and a simulated day |  |  | Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing. | Done when: the phase 3 members and localStorage on BlobStore are in, the four corpus items match the M0 network log with no JS exceptions and the expected DOM, a virtual-clock 24 h soak per item keeps node, wrapper, listener, timer and heap counts flat, and the heap-cap gate covers the script-page cases of docs/js/j2-design.md section 9. |  |  |  |  |
+| `js-j2-on-device` | Scripts in the board firmware |  |  | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. | Done when: EspNet implements streams (esp_websocket_client, streaming GET), the js feature wires QuickJsHost and an NVS secret, the S3 size gate checks the production js image within 8 MiB (budget unchanged), and the corpus runs in both QEMUs with P4 instruction counts for load and touch-to-pixel. |  |  |  |  |
+| `js-j2-hardware-targets` | P4 script speed and soak |  |  | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. | Done when: touch-to-pixel p95 <=100ms over the corpus taps and a 24 h soak without leaks pass on the P4 (docs/js/j2-design.md section 9). |  |  |  |  |
+| `js-j2-minimal-dom-apis` | J2 minimal DOM and web APIs |  |  | Give scripts a small DOM and the web calls small dashboards use. | Done when: querySelector, attributes, text, classList, style, events, timers, fetch/XHR, WebSocket and EventSource work, unsupported APIs are stubbed and logged, the custom dashboard, Tasmota, ESPHome v1 and htmx pages work, touch-to-pixel p95 is <=100ms and a 24h soak passes. Design: docs/js/j2-design.md (ADR 0011, Proposed); the work is split into the js-j2-* chunks, and this node is done when they are. |  |  |  |  |
 | `js-j3-remote-mode` | J3 remote browser mode |  |  | Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer. | Done when: a VNC-style client and a companion container (Chromium kiosk, Xvfb, x11vnc, usable as an HA add-on) show HA Lovelace and Grafana with touch-to-visible p95 <=150ms. |  |  |  |  |
 | `js-j4-auto-mode` | J4 auto local or remote mode |  |  | Pick local or remote rendering for each site automatically. | Done when: each origin is routed to local or remote mode based on detected customElements, attachShadow or canvas use. |  |  |  |  |
 <!-- END GENERATED: table-js -->

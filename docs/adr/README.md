@@ -14,3 +14,4 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0008](0008-licence-exceptions-and-fork-sources.md) | Licence exceptions and fork sources | Accepted |
 | [0009](0009-blitz-fork.md) | Blitz fork for rendering gaps (amended 2026-11-29: text heap, Parley fork, chunked parse with a stop, boxes in the parse progress) | Accepted |
 | [0010](0010-storage-is-a-cache-not-swap.md) | Storage is a cache, not swap | Accepted |
+| [0011](0011-script-host-on-the-dom-thread.md) | Script host on the DOM thread (J2 design) | Proposed |

@@ -166,7 +166,16 @@ flowchart TB
 | M3 S3 firmware | ⛔ blocked | Browser firmware for the two ESP32-S3 boards. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | J1 QuickJS on the P4 | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
-| J2 minimal DOM and web APIs | ⏸ parked | Give scripts a small DOM and the web calls small dashboards use. |
+| Accept the J2 script design | ○ next | The owner reviews how scripts get a DOM and web APIs on the device (threading, bindings, memory, network, bytecode cache, flash) and accepts or changes it. |
+| Script hook in the core | ⛔ blocked | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
+| Streaming connections on the network seam | ⛔ blocked | Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods. |
+| QuickJS script host and size probe | ⛔ blocked | Run page scripts in QuickJS through the new hook, with timers, limits and a safe bytecode cache, and measure what bindings cost in S3 flash. |
+| DOM bindings and events for scripts | ⛔ blocked | Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity. |
+| Network APIs for scripts | ⛔ blocked | Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource. |
+| Corpus pages and a simulated day | ⛔ blocked | Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing. |
+| Scripts in the board firmware | ⛔ blocked | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. |
+| P4 script speed and soak | ⛔ blocked | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. |
+| J2 minimal DOM and web APIs | ⛔ blocked | Give scripts a small DOM and the web calls small dashboards use. |
 | J3 remote browser mode | ⏸ parked | Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer. |
 | J4 auto local or remote mode | ⏸ parked | Pick local or remote rendering for each site automatically. |
 | Workspace skeleton | ✔ done · unrated | Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow. |
@@ -199,6 +208,7 @@ _None._
 
 <!-- BEGIN GENERATED: waiting-on-owner -->
 - `eng-m1-side-by-side-review`: M1 side-by-side review
+- `js-decide-j2-design`: Accept the J2 script design
 <!-- END GENERATED: waiting-on-owner -->
 
 ## Timeline
@@ -275,7 +285,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 35 nodes (28 done, 3 next, 3 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 7 nodes (3 done, 4 blocked)
-- [js - JavaScript](roadmap/tracks/js.md): 14 nodes (6 done, 1 blocked, 3 parked, 4 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 23 nodes (6 done, 1 next, 10 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 5 nodes (4 done, 1 next)
 - [doc - documentation](roadmap/tracks/doc.md): 3 nodes (3 done)
 <!-- END GENERATED: tracks -->
