@@ -22,6 +22,8 @@ impl Default for SimNet {
         let (tx, rx) = channel();
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
+            // The core follows redirects, so it sees each hop's cookies.
+            .max_redirects(0)
             .user_agent("embedded-browser-sim/0.0")
             .build()
             .into();

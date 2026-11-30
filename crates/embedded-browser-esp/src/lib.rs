@@ -7,6 +7,7 @@
 //!
 //! [`TouchEvent`]: embedded_browser::TouchEvent
 
+mod headers;
 mod heap;
 mod net;
 mod panel;
