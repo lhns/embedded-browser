@@ -7,6 +7,10 @@
 //! - **device total**, engine plus strip cache, at most `--total-cap-mb` (18 MB), in a
 //!   worst-case run: load the page, scroll until the strip cache is full (or the page ends),
 //!   then navigate to the heaviest page of the run and scroll that too.
+//! - **keyboard**, on the cut page (`KB_FIELD`): after the worst-case run the page is scrolled
+//!   back to its field and the field is tapped, so the on-screen keyboard shows on top of the
+//!   full strip cache. The peaks from then on (keyboard pixels, vello_cpu's canvas, Parley's
+//!   contexts, all untagged and so inside the engine heap) must stay under both caps too.
 //!
 //! CI runs it on wasm32-wasip1, whose layout matches the 32-bit device
 //! (docs/m0/host-results.md). The 1024x600 RGB565 framebuffer is allocated before measuring
@@ -27,6 +31,12 @@ const MB: f64 = 1024.0 * 1024.0;
 /// the moment.
 const INFORMATIONAL: [&str; 0] = [];
 const INFORMATIONAL_CAP_MB: f64 = 64.0;
+
+/// The id of the text field at the top of the cut page, which the keyboard run taps.
+const KB_FIELD: &str = "kbfield";
+/// The field itself, at a fixed place; every generated page starts with it.
+const KB_INPUT: &str =
+    "<input id=kbfield style='position:absolute;left:40px;top:20px;width:300px;height:40px'>";
 
 pub(crate) fn url_of(page: &str) -> String {
     let abs = std::path::absolute(page).expect("absolute path");
@@ -101,40 +111,71 @@ pub fn page(args: &[String]) {
         base.total + (engine_cap * MB) as isize,
         base.total + (total_cap * MB) as isize,
     );
-    let (settled, a, nav, b, strip_a, damage, shown, counts) = alloc::in_phase(Cat::Dom, || {
-        let mut browser = Browser::new(config, FileNet::default());
-        let t0 = std::time::Instant::now();
-        browser.load(&url);
-        settle(&mut browser);
-        LOAD_US.store(
-            t0.elapsed().as_micros() as isize,
-            std::sync::atomic::Ordering::Relaxed,
-        );
-        let settled = alloc::snapshot();
-        let counts = browser.page_counts().unwrap_or_default();
-        let shown: Option<usize> = browser
-            .element_by_id(CUT_SHORT_ID)
-            .and_then(|n| browser.attr(n, "data-shown"))
-            .map(|b| b.parse().expect("shown bytes"));
-        let damage = browser.render_raw(&mut fb, w);
-        fill_strips(&mut browser, &mut fb, w, strip_max);
-        let a = alloc::snapshot();
-        let strip_a = browser.strip_cache_bytes();
-        let (nav, b) = match &next {
-            Some(next) => {
-                // Peaks restart so the second page's parse and resolve show on their own.
-                alloc::reset_peak();
-                browser.load(next);
-                settle(&mut browser);
-                let nav = alloc::snapshot();
+    let keyboard = args.iter().any(|a| a == "--keyboard");
+    let (settled, a, nav, b, strip_a, damage, shown, counts, kb) =
+        alloc::in_phase(Cat::Dom, || {
+            let mut browser = Browser::new(config, FileNet::default());
+            let t0 = std::time::Instant::now();
+            browser.load(&url);
+            settle(&mut browser);
+            LOAD_US.store(
+                t0.elapsed().as_micros() as isize,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            let settled = alloc::snapshot();
+            let counts = browser.page_counts().unwrap_or_default();
+            let shown: Option<usize> = browser
+                .element_by_id(CUT_SHORT_ID)
+                .and_then(|n| browser.attr(n, "data-shown"))
+                .map(|b| b.parse().expect("shown bytes"));
+            let damage = browser.render_raw(&mut fb, w);
+            fill_strips(&mut browser, &mut fb, w, strip_max);
+            let a = alloc::snapshot();
+            let strip_a = browser.strip_cache_bytes();
+            let (nav, b) = match &next {
+                Some(next) => {
+                    // Peaks restart so the second page's parse and resolve show on their own.
+                    alloc::reset_peak();
+                    browser.load(next);
+                    settle(&mut browser);
+                    let nav = alloc::snapshot();
+                    browser.render_raw(&mut fb, w);
+                    fill_strips(&mut browser, &mut fb, w, strip_max);
+                    (nav, alloc::snapshot())
+                }
+                None => (a, a),
+            };
+            let kb = keyboard.then(|| {
+                assert!(browser.element_by_id(KB_FIELD).is_some(), "no #{KB_FIELD}");
+                browser.scroll_by(-10_000_000);
+                for _ in 0..80 {
+                    browser.tick();
+                }
                 browser.render_raw(&mut fb, w);
-                fill_strips(&mut browser, &mut fb, w, strip_max);
-                (nav, alloc::snapshot())
-            }
-            None => (a, a),
-        };
-        (settled, a, nav, b, strip_a, damage.area(), shown, counts)
-    });
+                alloc::reset_peak();
+                // The field sits at (40, 20), 300 x 40, in page coordinates.
+                let p = embedded_browser::embedded_graphics_core::prelude::Point::new(60, 40);
+                browser.touch(embedded_browser::TouchEvent::Down(p));
+                browser.touch(embedded_browser::TouchEvent::Up(p));
+                for _ in 0..80 {
+                    browser.tick();
+                }
+                browser.render_raw(&mut fb, w);
+                assert!(browser.keyboard_rect().is_some(), "keyboard not shown");
+                (alloc::snapshot(), browser.keyboard_bytes())
+            });
+            (
+                settled,
+                a,
+                nav,
+                b,
+                strip_a,
+                damage.area(),
+                shown,
+                counts,
+                kb,
+            )
+        });
     alloc::set_caps(isize::MAX, isize::MAX);
     // The tagged bytes must equal the cache's own count.
     assert_eq!(
@@ -144,6 +185,9 @@ pub fn page(args: &[String]) {
     );
     let rel = |v: isize| v - base.total;
     let parsed = PARSED.load(std::sync::atomic::Ordering::Relaxed);
+    let (kb_engine, kb_total, kb_bytes) = kb.map_or((-1, -1, -1), |(s, bytes)| {
+        (rel(s.engine_peak), rel(s.peak), bytes as isize)
+    });
     let (a, settled) = (a.with_peak(parsed), settled.with_peak(parsed));
     println!(
         "page={} engine_peak={} strip={} strip_max={strip_max} total_peak={} \
@@ -151,7 +195,7 @@ pub fn page(args: &[String]) {
          settled_peak={} settled_live={} blocks_at_peak={} rendered_px={damage} shown={} html={} \
          c_nodes={} c_hidden={} c_inline={} c_boxes={} c_pseudos={} \
          c_text_nodes={} c_ws_text_nodes={} c_text={} c_long_text={} c_inline_roots={} \
-         c_layout_text={} c_lines={} parsed_peak={} styled_peak={} load_ms={}",
+         c_layout_text={} c_lines={} parsed_peak={} styled_peak={} load_ms={}          kb_engine_peak={kb_engine} kb_total_peak={kb_total} kb_bytes={kb_bytes}",
         page_name(&page),
         rel(a.engine_peak),
         strip_a,
@@ -338,28 +382,45 @@ pub fn run(args: &[String]) {
     }
     // The tightest navigations: the heaviest page, then a page that is cut short
     // (docs/m1/truncate.md), and a reload of that page, the largest document (each page's row
-    // already navigates to the heaviest page, itself included).
-    let rows = [(&heaviest, &truncated), (&truncated, &truncated)];
+    // already navigates to the heaviest page, itself included). Each ends with the keyboard
+    // shown on the last page; the third row, the heaviest page with the keyboard, is the worst
+    // case of the device.
+    let rows = [
+        (&heaviest, &truncated),
+        (&truncated, &truncated),
+        (&heaviest, &heaviest),
+    ];
     for (first, next) in rows.iter().filter_map(|(f, n)| f.as_ref().zip(n.as_ref())) {
         let name = format!("{} then {}", page_name(first), page_name(next));
         let opts = [
             caps(&name),
-            vec!["--next".to_owned(), next.to_string_lossy().into_owned()],
+            vec![
+                "--next".to_owned(),
+                next.to_string_lossy().into_owned(),
+                "--keyboard".to_owned(),
+            ],
         ]
         .concat();
         match spawn(wasm.as_deref(), first, &opts) {
             Ok(line) => {
                 let get = |k: &str| -> isize { field(&line, k).parse().expect("field") };
-                let engine = get("engine_peak").max(get("nav_engine_peak"));
-                let device = get("total_peak").max(get("nav_total_peak"));
+                let engine = get("engine_peak")
+                    .max(get("nav_engine_peak"))
+                    .max(get("kb_engine_peak"));
+                let device = get("total_peak")
+                    .max(get("nav_total_peak"))
+                    .max(get("kb_total_peak"));
                 let ok = engine as f64 <= cap * MB && device as f64 <= total * MB;
                 failed |= !ok;
                 println!(
-                    "| {name} | {} | {} | {} | {} | | |",
+                    "| {name}, keyboard shown | {} | {} | {} | {} | | keyboard {} KB, then engine {} MB, total {} MB |",
                     mb(engine),
                     mb(get("strip")),
                     mb(device),
-                    if ok { "pass" } else { "**fail**" }
+                    if ok { "pass" } else { "**fail**" },
+                    get("kb_bytes") >> 10,
+                    mb(get("kb_engine_peak")),
+                    mb(get("kb_total_peak")),
                 );
             }
             Err(err) => {
@@ -379,7 +440,7 @@ pub fn run(args: &[String]) {
 /// not committed.
 fn oversized_page() -> PathBuf {
     let path = PathBuf::from("target/heap-cap-oversized.html");
-    let mut html = String::from("<!doctype html><title>oversized</title>");
+    let mut html = format!("<!doctype html><title>oversized</title>{KB_INPUT}");
     for i in 0..25_000 {
         html.push_str(&format!("<p>paragraph {i}</p>"));
     }
@@ -395,6 +456,7 @@ fn oversized_page() -> PathBuf {
 fn truncated_page() -> PathBuf {
     let path = PathBuf::from("target/heap-cap-truncated.html");
     let mut html = String::from("<!doctype html><title>truncated</title><body>");
+    html.push_str(KB_INPUT);
     for i in 0..4000 {
         html.push_str(&format!(
             "<p>Paragraph {i} of a long article. The quick brown fox jumps over the lazy dog,              and then it <b>runs back</b> across the field while the farmer waves.              Another sentence follows, with some <i>emphasis</i> and a <a href=\"#p{i}\">link</a>.              A last sentence ends the paragraph, long enough to wrap onto several lines of text              at this width, as the paragraphs of an encyclopedia article do.</p>"
@@ -408,7 +470,7 @@ fn truncated_page() -> PathBuf {
 /// byte than many small ones.
 fn long_pre_page() -> PathBuf {
     let path = PathBuf::from("target/heap-cap-pre.html");
-    let mut html = String::from("<!doctype html><title>pre</title><pre>");
+    let mut html = format!("<!doctype html><title>pre</title>{KB_INPUT}<pre>");
     for i in 0..30_000 {
         html.push_str(&format!(
             "{i:06} INFO worker-{} request handled in {} ms
@@ -429,7 +491,7 @@ fn prose_page() -> PathBuf {
     let line =
         "The quick brown fox jumps over the lazy dog while the farmer waves from the field. ";
     let para: String = line.chars().cycle().take(4096).collect();
-    let mut html = String::from("<!doctype html><title>prose</title><body>");
+    let mut html = format!("<!doctype html><title>prose</title><body>{KB_INPUT}");
     for _ in 0..400 {
         html.push_str(&format!("<p>{para}</p>"));
     }
@@ -441,9 +503,9 @@ fn prose_page() -> PathBuf {
 /// shape of the fit per node.
 fn grid_page() -> PathBuf {
     let path = PathBuf::from("target/heap-cap-grid.html");
-    let mut html = String::from(
+    let mut html = format!(
         "<!doctype html><title>grid</title>\
-         <style>body{display:grid;grid-template-columns:repeat(8,1fr)}</style><body>",
+         <style>body{{display:grid;grid-template-columns:repeat(8,1fr)}}</style><body>{KB_INPUT}"
     );
     for i in 0..30_000 {
         html.push_str(&format!("<a href='#{i}'>link {i}</a>"));
@@ -492,7 +554,7 @@ fn styled_pages() -> Vec<PathBuf> {
         .into_iter()
         .map(|(name, body)| {
             let path = PathBuf::from(format!("target/{name}.html"));
-            let html = format!("<!doctype html><title>{name}</title>{body}");
+            let html = format!("<!doctype html><title>{name}</title>{KB_INPUT}{body}");
             std::fs::write(&path, html).expect("write a styled page");
             path
         })
