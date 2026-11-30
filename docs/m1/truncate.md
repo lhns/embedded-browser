@@ -4,6 +4,8 @@ Date: 2026-11-29. Design and prototype; implemented on main as described in "Own
 
 **Superseded in part the same day:** the weights, reserves and `page_heap` below were refit, and the navigation overhead was found and removed. See [Refit and navigation](#refit-and-navigation-2026-11-29). The sections before it are kept as measured then.
 
+**Superseded again on 2026-11-30:** the parse no longer sets the cut. The page is styled first and cut where its layout would pass the budget, with what is `display: none` and what makes a box counted. See [Style, then cut](#style-then-cut-2026-11-30).
+
 - **Fork:** lhns/blitz `embedded-browser-patches`, `blitz-html` only. Commits:
   - `66e994ed`: chunked parse with a stop callback;
   - `e3e93985`: CSS rules and stylesheet links in the progress counts;
@@ -322,9 +324,204 @@ Roadmap `eng-nav-heap-overhead` and `eng-defect-ledger-light-blocks`. Fork pin `
 
 **Owner trade-off:** each 0.25 MB of `page_heap` shows 5-10 KB more Wikipedia HTML (ESP32 5, Einstein 10), and takes the same 0.25 MB from the 1 MB allowance.
 
-**Re-fitting:**
+**Re-fitting:** superseded; see [Style, then cut](#re-fitting).
 
-- Run `python tools/measure/ledger_fit.py gen <dir>` for the generated shapes, and fetch real pages with `testpages/fetch.sh`.
-- Run `measure parse-stats <page>` and (wasm) `heap-cap-page <page> --page-heap-mb 1000` on each.
-- Run `ledger_fit.py fit <stats> <meas>` for the bound and the leave-one-out misses.
-- Round up, and re-check with `heap-cap`.
+## Style, then cut (2026-11-30)
+
+Roadmap `eng-cut-after-style`. Owner decision of 2026-11-30: keep the safe cut, but make the estimate smarter so that long articles show more. The ledger of PR #27 was an upper bound from parser counts alone. It over-predicted Wikipedia by 2.5-4 MB, because generated shapes cost more per unit and the parse cannot see `display: none`. No fork change (pin `6ab4e72b`). wasm32-wasip1, MiB written as MB.
+
+### Mechanism
+
+The cut moves from the parse to the styled tree. Both steps count things, never the allocator, so they are deterministic.
+
+1. **Parse:** it stops at the first of these:
+   - a bound on the parsed and styled tree reaches `page_heap`. The bound is 770 B per node, 2 B per text byte and 790 B per inline CSS rule, plus the larger of the document's bytes and the stylesheet reserve. The two are not added because the bytes are freed before the sheets arrive and the tree is styled.
+   - the read-ahead limit, the previous ledger (1140 B per node, 780 per box, 41 per text byte) at 4/5, does (see [The node slab](#the-node-slab));
+   - `dom_nodes` is reached.
+2. **Style and cut:** at the first resolve, once the linked stylesheets are in, Stylo styles the parsed tree (`resolve_stylist`) before any layout.
+   - `src/cost.rs` walks the tree in document order and cuts where the styled bound reaches the budget.
+   - The budget is `page_heap` minus the CSS rules, the image reserve and the node slots the cut empties.
+   - The rest of the tree is dropped, the note is appended, and layout runs once.
+3. **Every later resolve** checks the styled tree against the budget again. A late stylesheet, `:hover` or an attribute change can show what was hidden, and that is cut too (test `content_shown_after_the_cut_is_charged`).
+
+**Styled bound:** 2.0 MB fixed, which is outside `page_heap`, plus:
+
+| unit | bytes |
+|---|---|
+| node that makes nothing: at or below `display: none`, head content, comments | 380 |
+| shown inline element (`span`, `a`, `display: contents`) | 1610 |
+| shown box: block-level, table part, atomic inline | 2910 |
+| `::before` or `::after` | 980 |
+| text node of only whitespace | 280 |
+| shown text byte | 41 |
+| text node over 16 KB: per byte of its length rounded up to a power of two, less 16 KB | 87 |
+| CSS rule, inline or linked | 790 |
+| decoded image pixel | 4 |
+
+**Details:**
+
+- **Block boundaries:**
+  - The block that holds the first node over the budget goes with it, so the page ends after a whole paragraph, list item or cell.
+  - A block is kept in part only if what comes before it is under half the budget, as with one long `<pre>`. Its text is then cut at a line or word break.
+  - A page whose parse stopped but which fits drops the block the parse stopped in.
+  - Test: `the_cut_ends_on_a_block_boundary`.
+- **Head and body:** only body content is cut. With a budget smaller than the head, the body is emptied (test `a_budget_smaller_than_the_head_keeps_the_head`).
+- **Images:**
+  - Images that arrive before the cut are held, with their encoded bytes charged, and delivered after it.
+  - With every subresource in, the cut holds back only what the held images decode to, up to the 1 MB image reserve, and no stylesheet reserve.
+  - Text still wins: past the budget, images get the grey placeholder as before.
+- **Long text in steps:** a single `<pre>`'s buffers double.
+  - Charged linearly per byte, a 68 KB `<pre>` cut to fit 9 MB peaked at 11.94 MB, just past the 64 KB step.
+  - Rounded up to a power of two, it is cut at 63 KB and peaks at 8.80 MB.
+
+### The node slab
+
+- **Cost:** Blitz keeps nodes in a slab, and the slots of the nodes a cut drops stay allocated: 136 B each on wasm32.
+- **Measured:** Einstein without images was parsed as far as the style bound allows and cut at 346 KB. It peaked at 11.06 MB. The same 346 KB loaded as a page of its own peaked at 9.66 MB. The difference, 1.4 MB, is about 10 k emptied slots.
+- **Hence two changes:**
+  - the cut charges the slots it empties, at `size_of::<Node>()` plus the slot's version;
+  - the parse stops at the read-ahead limit. Real pages cost less per unit than the previous ledger, which covers every shape, so the cut almost always falls before that limit.
+- **Trade-off:** content hidden by CSS gets about 25 % of extra parse room. With the read-ahead at twice the previous ledger instead:
+  - a page of 1000 hidden rows before its text (`gen-hidden-1000`) shows 310 KB instead of 194;
+  - Einstein shows 278 KB instead of 291, and Paris and Tokyo lose 11-13 KB.
+
+### Fit
+
+- **Data:** 129 pages, each measured whole with no cut and fitted with `tools/measure/ledger_fit.py fit`. Each page has a `heap-cap-page --page-heap-mb 1000 --cap-mb 200 --total-cap-mb 220` run and a `measure parse-stats` run. The pages:
+  - the corpus;
+  - 12 fetched pages, whole and as 25/50/100 % prefixes without images;
+  - the generated shapes of PR #27;
+  - new generated shapes: hidden subtrees with attributes, `::before`/`::after`, numbered lists and CSS tables (`ledger_fit.py gen`).
+- **Linear program:**
+  - Every page is at or under the bound.
+  - Over-prediction is minimised on pages of 5-13 MB, where pages are cut.
+  - The fixed part is held at 2.0 MB. Left free, it came out at 1.9-2.0 MB.
+  - The style-phase bound is fitted with every page weighted alike and the rule weight held at the layout bound's 790 B. Weighted like the layout bound, it put 78 B on each text byte, and text pages were cut by the parse at half their room (`stress-p-4k` 92 KB instead of 220). Left free, the rule weight took 4.3 KB.
+- **Over-prediction of real pages,** measured whole with images off. The last column is a bound refit on the same pages from parser counts alone, the form of the previous ledger.
+
+| page | measured MB | styled bound | parser-count bound |
+|---|---|---|---|
+| ESP32 | 9.69 | +2.03 | +6.29 |
+| ESP32, first 50 % | 8.26 | +1.22 | +4.59 |
+| Home automation | 8.49 | +1.35 | +4.15 |
+| Python, first 50 % | 12.29 | +1.66 | +5.22 |
+| Rust, first 50 % | 13.00 | +2.77 | +6.88 |
+| MDN Array | 6.92 | +1.69 | +6.62 |
+| textpage | 9.27 | +2.97 | +7.59 |
+
+- **Main's committed weights** over-predict Wikipedia by 2.5-4 MB (see [Refit](#refit-of-the-ledger)), but they were fitted without the new shapes and are under some of them (below).
+- **Held out:** the seven `held-` pages were fetched after the fit. All are under the bound, by 1.3-1.9 MB.
+- **Leave-one-out:** the largest misses are for shapes no other page in the fit resembles:
+  - `::before`/`::after` rows: 1.52 MB;
+  - inline custom elements in one text layout: 1.52 MB;
+  - a dense `<td>x` table: 1.14 MB;
+  - hidden rows: 0.66 MB;
+  - Berlin's first 25 %: 0.32 MB.
+- **Tried, not kept:**
+  - Counters from the laid-out page (text layouts, their text, lines) fit no tighter on Wikipedia (ESP32 +3.49 MB), and they exist only after layout.
+  - Table cells and `style` attributes as their own terms gained 0.25 MB.
+  - Boxes with text of their own, list items and text nodes with text got weight 0: boxes, inline elements and text bytes cover them.
+- **Found on main:** its ledger is 3.4 MB under a page of `::before`/`::after` rows. `gen-pseudo-2000` measures 11.85 MB against a bound of 8.43 MB. The 6000-row `heap-cap-pseudo` aborts on main with an allocation failure. Here it is cut at 24 KB and peaks at 10.64 MB.
+
+### `page_heap`: still 9 MB
+
+- **Budget:** 12 MB = 2.0 fixed + 9 `page_heap` + 1.
+- **The 1 MB margin:**
+  - The cut is exact, so the parse overshoot of up to 0.4 MB, which the margin also covered, is gone.
+  - The leave-one-out misses above are for shapes in the fit set, so they are covered. A new shape like them could still come 1-1.5 MB over.
+  - Raising `page_heap` would spend that margin.
+- **Gate:** `heap-cap` under the 12 and 18 MB caps; results in docs/m1/heap.md.
+  - Real pages that are cut peak at 6.5-10.7 MB, generated ones at 8.3-10.6 MB.
+  - Device totals are at most 14.28 MB.
+
+### Shown, before and after
+
+- **Before:** main at `67049bf`, from the 2026-11-29 gate in docs/m1/heap.md.
+- **After:** this change.
+- **Engine heap:** the gate's number. The margin to 12 MB is in brackets.
+- **Scale:** ESP32 and Einstein are still below what PR #24's first ledger showed (261 and 373 KB). That ledger was under 36 of the 130 fit pages.
+
+| page | before: shown KB, engine MB | after: shown KB, engine MB (margin) |
+|---|---|---|
+| ESP32 | 140 of 342, 8.44 | 185, 9.43 (2.57) |
+| Einstein | 275 of 1818, 9.34 | 291, 9.67 (2.33) |
+| Home automation | 273 of 317, 8.75 | all, 9.59 (2.41) |
+| textpage | 73 of 100, 7.33 | 87, 8.32 (3.68) |
+| Python | 259 of 983, 8.47 | 289, 9.27 (2.73) |
+| World War I | 277 of 1665, 9.16 | 299, 9.49 (2.51) |
+| Rust | 220 of 1051, 7.89 | 266, 9.99 (2.01) |
+| Berlin | 260 of 1688, 9.82 | 262, 10.15 (1.85) |
+| List of sovereign states | 332 of 1116, 8.96 | 353, 10.68 (1.32) |
+| MDN Array | 152 of 239, 5.52 | all, 6.92 (5.08) |
+| Bash manual | 95 of 1016, 5.65 | 116, 6.47 (5.53) |
+| held: Linux | 264 of 961, 9.02 | 284, 9.58 (2.42) |
+| held: Paris | 263 of 1831, 9.71 | 268, 9.93 (2.07) |
+| held: Photosynthesis | 240 of 950, 8.87 | 284, 9.69 (2.31) |
+| held: Tokyo | 267 of 1880, 9.94 | 271, 10.18 (1.82) |
+| held: Python classes | 96 of 105, 5.55 | all, 5.86 (6.14) |
+| heap-cap-truncated | 120 of 1712, 6.06 | 167, 8.43 (3.57) |
+| heap-cap-pre | 59 of 1355, 8.12 | 63, 8.80 (3.20) |
+| heap-cap-oversized | 46 of 526, 7.50 | 53, 8.26 (3.74) |
+| heap-cap-pseudo | abort | 24 of 86, 10.64 (1.36) |
+
+### Time
+
+- **Measured:** wasm under Node on the host, the engine's load from `Browser::load` until it settles (`heap-cap-page`'s `load_ms`).
+- **Cut pages:** World War I loads in 0.96 s:
+  - parse 227 ms;
+  - style of the whole parsed tree 200 ms;
+  - the cut's walks and the trim 85 ms;
+  - restyle and layout of what is kept 307 ms.
+
+  Einstein: 165, 197, 103 and 247 ms of 0.85 s. ESP32: 157, 139, 79 and 350 ms of 0.83 s.
+- **The extra over main** is styling the part that is dropped, plus the walks: about 150-250 ms, 20-30 % of a cut page's load.
+- **Pages that are not cut:** hn-front spends 5 ms in the walk. The style pass is not extra, because layout reuses it.
+- **Wall time of a whole `heap-cap-page` run,** load, scroll and render, best of 3:
+
+| page | main | this change |
+|---|---|---|
+| ESP32 | 1.44 s | 1.70 s |
+| Einstein | 1.57 s | 2.07 s |
+| Home automation | 1.46 s | 1.71 s |
+| textpage | 1.18 s | 1.52 s |
+| World War I | 1.68 s | 2.58 s |
+| bigpage | 1.33 s | 1.39 s |
+| hn-front | 1.03 s | 1.18 s |
+
+  The ratios include the extra content each page now shows.
+
+### Evaluated, not built
+
+**Emergency reserve (ballast): measured, not built.**
+
+- **The idea:** the board's allocator wrapper keeps a 1 MB block. On a failed allocation it frees the block, retries and raises a flag, and the engine stops and drops caches when it sees the flag. This turns an out-of-memory abort into a soft stop.
+- **Measured** as `page_heap` 10 MB under a 13 MB cap, that is 12 MB plus the ballast:
+  - every page of the gate and the stress set passes;
+  - the highest peak is 11.94 MB (held: Tokyo): even the 12 MB cap was not passed, but only by 0.06 MB;
+  - ESP32 shows 275 KB instead of 185, Einstein 343 instead of 291, World War I 351 instead of 299, textpage 97 instead of 87 (`b10` run).
+- **Why not built:**
+  - It is the same as raising `page_heap` by 1 MB and keeping 1 MB of the device's heap aside.
+  - The peak comes during layout and raster, where the engine cannot react to a flag. The net only survives the one failed allocation that frees the block; a second one aborts.
+  - Whether the net trips on the device depends on PSRAM fragmentation, so the cut would no longer be reproducible.
+  - The wrapper belongs in the board crates.
+- **Owner trade-off:** raise `page_heap` to 10 MB, with or without the net. On the pages measured, each MB shows 50-90 KB more of an article.
+
+**Lay out only near the screen: estimated, not built.**
+
+- **The idea:** keep each block's measured height, and build Parley layouts only for blocks near the viewport and the strip margin.
+- **Gain:**
+  - Parley holds 22 % of ESP32's retained heap after the fork levers (2.26 of 10.32 MB, docs/m1/heap.md) and 48 % of textpage's.
+  - At the cut that is about 1.6 MB on ESP32. By the `b10` rate (50-90 KB per MB) that is 80-140 KB more: about the whole ESP32 article, and Einstein to about 370 KB.
+  - The styled bound's text and box weights would need a refit with lazy layouts.
+- **Size:** a Blitz-fork patch, estimated at 600-1200 lines.
+  - Inline layout keeps a measured size per block and drops the layout off screen.
+  - Paint, hit testing, selection and text input rebuild it on demand.
+  - Taffy's measure caching must accept a block whose layout is gone.
+- **Risk:** high (heap.md lever 7). Proposed as a follow-up: roadmap `eng-lazy-text-layout`.
+
+### Re-fitting
+
+- Generate the shapes with `python tools/measure/ledger_fit.py gen <dir>`, and fetch real pages with `testpages/fetch.sh`.
+- On each page, run (wasm) `heap-cap-page <page> --page-heap-mb 1000 --cap-mb 200 --total-cap-mb 220` and `measure parse-stats <page>`, and prefix the second line with `stats `.
+- Run `ledger_fit.py fit <files>` for both bounds and the leave-one-out misses.
+- Round up, put the weights in `src/cost.rs`, and re-check with `heap-cap`.

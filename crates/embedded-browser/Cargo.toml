@@ -29,6 +29,9 @@ peniko = "0.6"
 anyrender_vello_cpu = { version = "0.19", default-features = false }
 parley = { version = "0.13", default-features = false, features = ["std"] }
 keyboard-types = { version = "0.8", default-features = false }
+# Only for `display` values, to count what a styled page shows (src/cost.rs); the version
+# blitz-dom uses.
+style = { package = "stylo", version = "=0.24.0", default-features = false }
 # Only for `Position::Fixed`; the version blitz-dom uses.
 taffy = { version = "0.16", default-features = false }
 url = "2"

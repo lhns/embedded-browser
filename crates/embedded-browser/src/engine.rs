@@ -44,6 +44,7 @@ use embedded_graphics_core::prelude::Point;
 use keyboard_types::{Code, Key as KbKey, Location, Modifiers, NamedKey};
 use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, SourceCache};
 
+use crate::cost::{self, CSS_RESERVE, IMAGE_RESERVE, RULE_COST, count_rules};
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
 use crate::net::{Method, Net, NetError, ReqId, Request, Response};
 use crate::strips::Strips;
@@ -166,6 +167,20 @@ const FLING_MIN: f64 = 0.02;
 /// A drag whose last sample is older than this (ms) does not fling.
 const FLING_WINDOW_MS: f64 = 100.0;
 
+/// What cutting a styled page needs from its parse (docs/m1/truncate.md).
+struct PageCut {
+    /// Nodes created and input bytes parsed, after each parse chunk.
+    marks: Vec<(u32, u32)>,
+    /// Input bytes parsed, if the parse stopped early.
+    parsed: Option<usize>,
+    /// Input bytes of the document.
+    total: usize,
+    /// Nodes the parse created: the node slab keeps their slots after a cut.
+    nodes: usize,
+    /// Whether the page was styled and cut once; until then images are held.
+    styled: bool,
+}
+
 pub(crate) struct Engine {
     config: Config,
     doc: Option<BaseDocument>,
@@ -201,11 +216,20 @@ pub(crate) struct Engine {
     load_status: LoadStatus,
     /// Subresource requests issued for the current document.
     subresources: usize,
-    /// Estimated heap of the current page (docs/m1/truncate.md): the parse's cost, plus
-    /// the stylesheets and images delivered since. Capped by `Limits::page_heap`.
+    /// Estimated heap of the current page (docs/m1/truncate.md): until the page is styled, the
+    /// parse's cost and the bytes of the images held; then the styled page's layout cost.
+    /// Plus the stylesheets and images delivered. Capped by `Limits::page_heap`.
     ledger: usize,
     /// Heap still held back for the page's linked stylesheets.
     css_reserve: usize,
+    /// Of the ledger: CSS rules, inline and linked.
+    rules: usize,
+    /// Of the ledger: decoded images.
+    images: usize,
+    /// For a parsed page: where to cut it once styled.
+    cut: Option<PageCut>,
+    /// Images that arrived before the cut, delivered after it.
+    held: Vec<(String, Box<dyn NetHandler>, Response)>,
     /// Restyle/relayout needed.
     dirty: bool,
     /// The next render redraws the whole screen.
@@ -249,6 +273,10 @@ impl Engine {
             subresources: 0,
             ledger: 0,
             css_reserve: 0,
+            rules: 0,
+            images: 0,
+            cut: None,
+            held: Vec::new(),
             dirty: false,
             full: true,
             damage: Vec::new(),
@@ -321,6 +349,8 @@ impl Engine {
             net.cancel(id);
         }
         lock(&self.queue).clear();
+        self.held.clear();
+        self.cut = None;
         let url = request.url.clone();
         self.url = Some(url.clone());
         self.load_status = LoadStatus::Loading;
@@ -381,6 +411,10 @@ impl Engine {
             match self.pending.remove(&id) {
                 Some(Pending::Document { push_from }) => {
                     self.on_document(result);
+                    #[cfg(feature = "alloc-tag")]
+                    if let Some(f) = crate::strips::ON_PARSED.get() {
+                        f();
+                    }
                     self.commit_history(push_from);
                 }
                 Some(Pending::Resource(url, handler)) => {
@@ -459,7 +493,16 @@ impl Engine {
             Err(e) => return handler.error(url.to_owned(), e.to_string()),
         };
         let body = response.body;
-        if is_image(&body) {
+        if is_image(&body) && self.cut.as_ref().is_some_and(|c| !c.styled) {
+            // The cut decides how much is left for images: hold them until then. Their
+            // encoded bytes are live meanwhile.
+            if self.ledger + body.len() > limits.page_heap {
+                return handler.bytes(response.url, Bytes::from(placeholder_image()));
+            }
+            self.ledger += body.len();
+            self.held
+                .push((url.to_owned(), handler, Response { body, ..response }));
+        } else if is_image(&body) {
             let px = image_pixels(&body);
             let cost = px.map_or(0, |px| 4 * px as usize);
             let too_big = body.len() > limits.image_bytes
@@ -467,6 +510,7 @@ impl Engine {
                 || self.ledger + self.css_reserve + cost > limits.page_heap;
             if !too_big {
                 self.ledger += cost;
+                self.images += cost;
             }
             let body = if too_big { placeholder_image() } else { body };
             handler.bytes(response.url, Bytes::from(body));
@@ -476,6 +520,7 @@ impl Engine {
                 handler.error(response.url, "over the subresource size limit".into());
             } else {
                 self.ledger += cost;
+                self.rules += cost;
                 self.css_reserve = self.css_reserve.saturating_sub(cost);
                 handler.bytes(response.url, Bytes::from(body));
             }
@@ -528,30 +573,45 @@ impl Engine {
             );
             return self.open_placeholder(url, &msg);
         }
-        // A page too big for the heap is cut short while it is parsed: the stop comes from the
-        // ledger (docs/m1/truncate.md), with `dom_nodes` as a backstop.
+        // A page too big for the heap is cut in two steps (docs/m1/truncate.md): the parse
+        // stops when the parsed and styled tree would pass the budget, and the first resolve
+        // cuts the styled tree where its layout would. `dom_nodes` is a backstop.
         let html = String::from_utf8_lossy(body);
         let (page_heap, dom_nodes) = (self.config.limits.page_heap, self.config.limits.dom_nodes);
-        let (mut cost, mut reserve) = (0, IMAGE_RESERVE);
-        let (mut doc, cut) = self.parse_until(url, &html, |p| {
+        let (mut cost, mut reserve, mut rules) = (0, 0, 0);
+        let (mut marks, mut nodes) = (Vec::new(), 0);
+        let (doc, parsed) = self.parse_until(url, &html, |p| {
+            marks.push((p.nodes as u32, p.input_bytes as u32));
+            nodes = p.nodes;
             // Stop before a chunk like the last one would pass the budget, not after.
-            let next = parse_cost(p);
+            let next = cost::style_cost(p);
             let step = next - cost;
             cost = next;
-            reserve = IMAGE_RESERVE
-                + if p.stylesheet_links > 0 {
-                    CSS_RESERVE
-                } else {
-                    0
-                };
-            p.nodes >= dom_nodes || cost + step + reserve >= page_heap
+            rules = RULE_COST * p.style_rules;
+            reserve = if p.stylesheet_links > 0 {
+                CSS_RESERVE
+            } else {
+                0
+            };
+            // The document's bytes are freed before the linked sheets arrive and the tree is
+            // styled, so the larger of the two is held back. Past what the page could show,
+            // parsing on only fills node slots the cut empties again.
+            p.nodes >= dom_nodes
+                || cost + step + reserve.max(html.len()) >= page_heap
+                || cost::parse_ahead(p) >= page_heap
         });
         self.ledger = cost;
-        self.css_reserve = reserve - IMAGE_RESERVE;
-        if let Some(parsed) = cut {
-            cut_short_note(&mut doc, parsed, html.len());
-        }
+        self.rules = rules;
+        self.images = 0;
+        self.css_reserve = reserve;
         self.install(url, doc);
+        self.cut = Some(PageCut {
+            marks,
+            parsed,
+            total: html.len(),
+            nodes,
+            styled: false,
+        });
     }
 
     fn open_placeholder(&mut self, url: &str, message: &str) {
@@ -564,6 +624,8 @@ impl Engine {
         let (doc, _) = self.parse_until(url, &html, |_| false);
         self.ledger = 0;
         self.css_reserve = 0;
+        self.rules = 0;
+        self.images = 0;
         self.install(url, doc);
     }
 
@@ -630,14 +692,20 @@ impl Engine {
             return;
         }
         let now = self.start.elapsed().as_secs_f64();
+        if doc.root_node().first_element_child().is_some() {
+            doc.resolve_stylist(now);
+        }
+        // Styles can show what was hidden (a late stylesheet, `:hover`, `<details>`), so the
+        // styled page is checked against the budget before every layout.
+        self.fit_page();
+        let Some(doc) = self.doc.as_mut() else { return };
         let track = !self.full;
         let touched = std::mem::take(&mut self.touched);
         let fixed = fixed_boxes(doc);
         let mut restyled = Vec::new();
         if track {
-            doc.resolve_stylist(now);
-            // Only controls repaint without a restyle or resize (caret, checkmark); a
-            // tap on the page itself must not damage the whole body.
+            // Styles are resolved above. Only controls repaint without a restyle or resize
+            // (caret, checkmark); a tap on the page itself must not damage the whole body.
             let mut candidates: Vec<NodeId> = touched
                 .iter()
                 .copied()
@@ -677,6 +745,69 @@ impl Engine {
         }
         self.bounds = bounds;
         self.dirty = doc.is_animating();
+    }
+
+    /// Cut the styled page where its layout would pass the budget, and update the ledger. The
+    /// first time, also deliver the images held until then.
+    fn fit_page(&mut self) {
+        let (Some(doc), Some(cut)) = (self.doc.as_mut(), self.cut.as_mut()) else {
+            return;
+        };
+        let first = !cut.styled;
+        #[cfg(feature = "alloc-tag")]
+        if first && let Some(f) = crate::strips::ON_STYLED.get() {
+            f();
+        }
+        // The first cut holds room back for what is still to come, so text wins: the image
+        // reserve, and what is left of the stylesheet reserve. With every subresource in, only
+        // the held images need room, up to the image reserve.
+        let idle = self.pending.is_empty() && lock(&self.queue).is_empty();
+        if idle {
+            self.css_reserve = 0;
+        }
+        let reserve = if !first {
+            self.css_reserve
+        } else if idle {
+            let held: usize = (self.held.iter())
+                .filter_map(|(_, _, r)| image_pixels(&r.body))
+                .map(|px| 4 * px as usize)
+                .sum();
+            held.min(IMAGE_RESERVE)
+        } else {
+            self.css_reserve + IMAGE_RESERVE
+        };
+        let fixed = self.rules + self.images + reserve;
+        let budget = self.config.limits.page_heap.saturating_sub(fixed);
+        let mut shown = first.then_some(cut.parsed).flatten();
+        let over = first || cost::layout_cost(doc) + cost::slab_cost(cut.nodes, doc) > budget;
+        let at = over
+            .then(|| cost::find_cut(doc, budget, cut.nodes))
+            .flatten();
+        // A page that fits but whose parse stopped ends on the block the parse stopped in.
+        let at = at.or_else(|| shown.and_then(|_| cost::last_block(doc)));
+        if let Some(at) = &at {
+            // Input bytes before the chunk that created the node: slab slots follow creation,
+            // counted from the document node's.
+            let created = Bounds::slot(at.node) - Bounds::slot(doc.root_node().id);
+            let i = cut
+                .marks
+                .partition_point(|&(nodes, _)| (nodes as usize) < created);
+            let before = i.checked_sub(1).map_or(0, |i| cut.marks[i].1 as usize);
+            shown = Some(before + at.keep_text.unwrap_or(0));
+            cost::trim(doc, at);
+            self.full = true;
+        }
+        if let Some(shown) = shown {
+            cut_short_note(doc, shown, cut.total);
+        }
+        self.ledger =
+            cost::layout_cost(doc) + cost::slab_cost(cut.nodes, doc) + self.rules + self.images;
+        if first {
+            cut.styled = true;
+            for (url, handler, response) in std::mem::take(&mut self.held) {
+                self.deliver(&url, handler, Ok(response));
+            }
+        }
     }
 
     // ---- input ----
@@ -1357,6 +1488,20 @@ impl Engine {
         self.doc.as_mut().expect("document loaded")
     }
 
+    pub fn page_counts(&self) -> Option<crate::cost::PageCounts> {
+        self.doc.as_ref().map(crate::cost::page_counts)
+    }
+
+    #[cfg(test)]
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    #[cfg(test)]
+    pub fn ledger(&self) -> usize {
+        self.ledger
+    }
+
     #[cfg(test)]
     pub fn has_document(&self) -> bool {
         self.doc.is_some()
@@ -1645,34 +1790,6 @@ fn box_owner(doc: &BaseDocument, mut id: NodeId) -> NodeId {
         }
     }
     id
-}
-
-// Ledger weights, wasm32 bytes: the smallest linear bound at or above the measured engine heap
-// of 130 pages, minus a fixed 2.0 MB, rounded up (docs/m1/truncate.md, "Refit").
-const NODE_COST: usize = 1140;
-/// Extra per element with a box of its own (`ParseProgress::boxes`): its text layout and
-/// Taffy data. Without it, pages of many tiny blocks (`<p>n</p>`) passed the bound.
-const BOX_COST: usize = 780;
-const TEXT_COST: usize = 41;
-const RULE_COST: usize = 845;
-/// Extra per byte of a text node past 16 KB: one huge block costs 80-210 B more per byte, in
-/// steps as its buffers double (painting does not cull inside a block).
-const LONG_TEXT_COST: usize = 132;
-/// Held back while parsing, for linked stylesheets (Wikipedia's: about 1.1 MB) and for images.
-const CSS_RESERVE: usize = 5 << 18;
-const IMAGE_RESERVE: usize = 1 << 20;
-
-fn parse_cost(p: &blitz_html::ParseProgress) -> usize {
-    NODE_COST * p.nodes
-        + BOX_COST * p.boxes
-        + TEXT_COST * p.text_bytes
-        + RULE_COST * p.style_rules
-        + LONG_TEXT_COST * p.long_text_bytes
-}
-
-/// CSS rules of a stylesheet, counted as `{`.
-fn count_rules(css: &[u8]) -> usize {
-    css.iter().filter(|&&b| b == b'{').count()
 }
 
 /// Append the "page cut short" note at the end of the body.

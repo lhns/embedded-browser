@@ -213,6 +213,17 @@ pub struct Snapshot {
     pub blocks_at_peak: isize,
 }
 
+impl Snapshot {
+    /// The same, with an earlier peak (taken before `reset_peak`) folded in.
+    pub fn with_peak(self, earlier: isize) -> Self {
+        Self {
+            peak: self.peak.max(earlier),
+            engine_peak: self.engine_peak.max(earlier),
+            ..self
+        }
+    }
+}
+
 pub fn snapshot() -> Snapshot {
     let mut s = Snapshot {
         total: TOTAL.load(Relaxed),

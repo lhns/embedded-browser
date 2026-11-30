@@ -1,6 +1,6 @@
 # M1 heap: where it goes and which pages fit
 
-Date: 2026-11-28, updated 2026-11-29 (fork levers 5 and 6, node pre-scan: see [the 2026-11-29 section](#2026-11-29-fork-levers-5-and-6-and-the-node-pre-scan)). Roadmap nodes `eng-m1-heap-text-pages`, `eng-fork-text-heap`, `eng-defect-parse-before-node-limit`. All numbers are wasm32-wasip1 (32-bit layout, docs/m0/host-results.md), in MiB written as MB, as in the rest of the repo.
+Date: 2026-11-28, updated 2026-11-29 (fork levers 5 and 6, node pre-scan: see [the 2026-11-29 section](#2026-11-29-fork-levers-5-and-6-and-the-node-pre-scan)) and 2026-11-30 ([style, then cut](#style-then-cut-2026-11-30)). Roadmap nodes `eng-m1-heap-text-pages`, `eng-fork-text-heap`, `eng-defect-parse-before-node-limit`. All numbers are wasm32-wasip1 (32-bit layout, docs/m0/host-results.md), in MiB written as MB, as in the rest of the repo.
 
 ## Verdict
 
@@ -195,6 +195,59 @@ Two changes, detailed in [docs/m1/truncate.md, Refit and navigation](truncate.md
 - **Navigation row:** heap-cap-truncated is now 1.8 MB of HTML, close to `document_bytes`. Its peak is bigpage's own 10.10 MB.
 - **Bound:** every page's bound is at most 2.0 + 9 = 11 MB. The highest measured engine heap is 10.10 MB.
 - **CI gate:** also runs a prose page (`heap-cap-prose`) and a grid of links (`heap-cap-grid`).
+
+### Style, then cut (2026-11-30)
+
+The page is styled before it is cut, and the cut counts what is shown and what makes a box ([docs/m1/truncate.md, Style, then cut](truncate.md#style-then-cut-2026-11-30)).
+
+**Gate:** heap-cap on wasm32-wasip1 under the 12 and 18 MB caps, `page_heap` 9 MB, fork `6ab4e72b`.
+
+- **Navigation target:** wikipedia-list-countries, the heaviest page of the run (10.68 MB).
+- **New generated rows:** `heap-cap-pseudo` (`::before`/`::after`; it aborts on main), `heap-cap-inline`, `heap-cap-cells` and `heap-cap-hidden`.
+- **New last row:** a reload of the largest document (1.8 MB of HTML).
+- **Not committed:** `held-` and other fetched pages, as before.
+
+| page | engine heap MB (≤12) | strip cache MB | device total MB (≤18) | P4 gate | S3 tier (engine ≤4 MB, informational) | shown KB |
+|---|---|---|---|---|---|---|
+| dashboard | 1.29 | 1.19 | 14.28 | pass | fits | all |
+| article | 3.19 | 3.62 | 14.10 | pass | fits | all |
+| links | 1.72 | 3.06 | 14.28 | pass | fits | all |
+| bigpage | 10.11 | 3.62 | 14.10 | pass | over | all |
+| textpage | 8.32 | 3.62 | 14.10 | pass | over | 87 of 100 |
+| gnu-bash-manual | 6.47 | 3.62 | 14.10 | pass | over | 116 of 1016 |
+| held-archwiki-install | 5.19 | 3.62 | 14.10 | pass | over | all |
+| held-python-classes | 5.86 | 3.62 | 14.10 | pass | over | all |
+| held-wikipedia-linux | 9.58 | 3.62 | 14.10 | pass | over | 284 of 961 |
+| held-wikipedia-moon | 0.58 | 1.19 | 14.28 | pass | fits | all |
+| held-wikipedia-paris | 9.93 | 3.62 | 14.10 | pass | over | 268 of 1831 |
+| held-wikipedia-photosynthesis | 9.69 | 3.62 | 14.10 | pass | over | 284 of 950 |
+| held-wikipedia-tokyo | 10.18 | 3.62 | 14.10 | pass | over | 271 of 1880 |
+| hn-front | 2.25 | 2.56 | 14.28 | pass | fits | all |
+| mdn-array | 6.92 | 3.62 | 14.10 | pass | over | all |
+| rust-book-ch4 | 3.10 | 3.62 | 14.10 | pass | fits | all |
+| wikipedia-berlin | 10.15 | 3.62 | 14.10 | pass | over | 262 of 1688 |
+| wikipedia-einstein | 9.67 | 3.62 | 14.10 | pass | over | 291 of 1818 |
+| wikipedia-esp32 | 9.43 | 3.62 | 14.10 | pass | over | 185 of 342 |
+| wikipedia-home-automation | 9.59 | 3.62 | 14.10 | pass | over | all |
+| wikipedia-list-countries | 10.68 | 3.62 | 14.28 | pass | over | 353 of 1116 |
+| wikipedia-python | 9.27 | 3.62 | 14.10 | pass | over | 289 of 983 |
+| wikipedia-rust | 9.99 | 3.62 | 14.10 | pass | over | 266 of 1051 |
+| wikipedia-wwi | 9.49 | 3.62 | 14.10 | pass | over | 299 of 1665 |
+| heap-cap-oversized | 8.26 | 3.62 | 14.10 | pass | over | 53 of 526 |
+| heap-cap-truncated | 8.43 | 3.62 | 14.10 | pass | over | 167 of 1712 |
+| heap-cap-pre | 8.80 | 3.62 | 14.10 | pass | over | 63 of 1355 |
+| heap-cap-prose | 10.03 | 3.62 | 14.10 | pass | over | 220 of 1602 |
+| heap-cap-grid | 9.70 | 3.62 | 14.10 | pass | over | 75 of 886 |
+| heap-cap-pseudo | 10.64 | 3.62 | 14.25 | pass | over | 24 of 86 |
+| heap-cap-inline | 9.17 | 3.62 | 14.10 | pass | over | 77 of 270 |
+| heap-cap-cells | 9.66 | 3.62 | 14.10 | pass | over | 14 of 79 |
+| heap-cap-hidden | 3.63 | 1.19 | 14.28 | pass | fits | 146 of 703 |
+| wikipedia-list-countries then heap-cap-truncated | 10.67 | 3.62 | 14.28 | pass | | |
+| heap-cap-truncated then heap-cap-truncated | 8.43 | 3.62 | 12.04 | pass | | |
+
+- **Device totals:** at most 14.28 MB (13.66 before). The navigation target is heavier.
+- **Highest engine heap:** 10.68 MB for a real page, 10.64 MB for a generated one.
+- **Stress run:** the tight shapes of the fit, cut short. All pass, highest 11.01 MB (`gen-pseudo-2000`), then `gen-pres-15k-24` and `stress-pre-15k` at 10.30 and 10.68 MB.
 
 ## 2026-11-29: fork levers 5 and 6, and the node pre-scan
 
