@@ -63,6 +63,7 @@ gantt
     Licence check in CI :ci_licence_check, 2026-11-28, 2026-11-28
     Gate engine heap and device total :ci_gate_engine_and_device_heap, 2026-11-29, 2026-11-29
     Keyboard in the heap gate :ci_keyboard_heap_gate, 2026-11-30, 2026-11-30
+    CI pin checks and pinned actions :ci_house_pins_and_cache, 2026-11-30, 2026-11-30
     section doc - documentation
     Name the project :doc_name_embedded_browser, 2026-11-27, 2026-11-27
     Make the repository public :doc_public_repo, 2026-11-27, 2026-11-27
