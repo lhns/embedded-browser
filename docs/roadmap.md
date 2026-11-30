@@ -159,6 +159,7 @@ flowchart TB
 | Fork fix for font file mapping | ⏸ parked | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. |
 | Enter skips multi-field forms | ⚠ open | Pressing Enter in a field of a form that has several text fields and a Send button does nothing, as in the engine's text input, so the keyboard's Enter key cannot send such a form. |
 | Lay out text near the screen | ○ next | Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole. |
+| Press re-cuts a cut page | ⚠ open | On a page that was cut short, touching it makes the engine cut it again and redraw the whole screen, so a tap highlight costs as much as a full frame. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | H1 ESP32-P4 hardware gate | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | H2 ESP32-S3 hardware gate | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -181,6 +182,7 @@ flowchart TB
 - `ci-keyboard-heap-gate`: Keyboard in the heap gate
 - `eng-defect-implicit-submit-multifield`: Enter skips multi-field forms
 - `eng-lazy-text-layout`: Lay out text near the screen
+- `eng-defect-recut-on-restyle`: Press re-cuts a cut page
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -212,7 +214,7 @@ Generated on 2026-11-30.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Nov 2026</b>: 44 done, 5 abandoned</summary>
+<details><summary><b>Nov 2026</b>: 45 done, 5 abandoned</summary>
 
 - `ci-emulation-check`: Check ESP32 emulation options (✔ done · mixed). See whether the P4 boots in QEMU or Wokwi; otherwise emulate only the S3.
 - `ci-workspace-skeleton`: Workspace skeleton (✔ done · unrated). Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow.
@@ -264,6 +266,7 @@ Generated on 2026-11-30.
 - `js-engine-quickjs-ng`: QuickJS-ng as the JS engine (✔ done · n/a). The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later.
 - `js-on-device-s3`: JavaScript on the S3 boards too (✔ done · n/a). The owner decided that the S3 boards also run JavaScript on the device, although their flash is nearly full; room comes from trimming elsewhere, and raising the 8 MiB image budget needs the owner's approval.
 - `js-quickjs-emulated`: QuickJS runs in the emulators (✔ done · successful). Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts.
+- `plat-p4-speed-emulated`: P4 speed estimated in QEMU (✔ done · unrated). Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk.
 
 </details>
 <!-- END GENERATED: done-by-month -->
@@ -273,8 +276,8 @@ Generated on 2026-11-30.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 35 nodes (28 done, 3 next, 3 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 7 nodes (3 done, 4 blocked)
+- [eng - engine](roadmap/tracks/eng.md): 36 nodes (28 done, 4 next, 3 parked, 1 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 8 nodes (4 done, 4 blocked)
 - [js - JavaScript](roadmap/tracks/js.md): 14 nodes (6 done, 1 blocked, 3 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 5 nodes (4 done, 1 next)
 - [doc - documentation](roadmap/tracks/doc.md): 3 nodes (3 done)

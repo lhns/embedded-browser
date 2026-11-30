@@ -1204,3 +1204,41 @@
   overview: false
   plain: "Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole."
   notes: "Estimated 2026-11-30, not built: Parley is 22 % of ESP32's retained heap and 48 % of textpage's (docs/m1/heap.md), about 1.6 MB at ESP32's cut, worth 80-140 KB more shown (about the whole ESP32 article, Einstein to about 370 KB). A Blitz-fork patch of about 600-1200 lines: inline layout keeps each block's measured size and drops the layout off screen; paint, hit testing, selection and text input rebuild it on demand; Taffy's measure cache must accept it. High risk (heap.md lever 7). The styled bound's text and box weights need a refit after it."
+
+- id: plat-p4-speed-emulated
+  title: "P4 speed estimated in QEMU"
+  track: plat
+  kind: experiment
+  state: done
+  outcome: unrated
+  evidence: ["docs/m1/p4-speed-estimate.md", "crates/embedded-browser/src/bench.rs", "boards/p4-function-ev/speed-baseline.toml", "scripts/qemu-p4-speed-gate.py"]
+  verdict_quote: ""
+  headline: "Estimate only: full frame 0.82-2.45 s (1 s target at risk), dashboard card re-raster 195-391 ms, drag blit 2-4 ms but 10-20 fps on the article with band prefetch; CI gates the counts at +15 %"
+  depends_on: [js-quickjs-emulated, eng-m1-scroll-strip-cache, eng-cut-after-style]
+  replaced_by: []
+  lane: docker
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk."
+  notes: "Done when: the corpus runs in the P4 QEMU through the core API with per-phase instruction counts, converted at 400 MHz and IPC 1.0-0.5 against H1's targets, and cross-p4 fails on a rise over a committed baseline. Result 2026-11-30 (estimates; H1 decides): full frames 327-491 M instructions (0.82-2.45 s; dashboard and article over 1 s even at IPC 1.0, all inside the 3 s fallback); banded RGB565 costs 485 M on the dashboard against 383 M for M0's single canvas. Press re-raster: dashboard card 78 M (195-391 ms), small links and headings 3-12 M (7-62 ms), textpage 355 M (whole screen, eng-defect-recut-on-restyle). Drag: blit 0.8 M (2-4 ms) per frame; a frame that also rasterizes the entering band 15-46 M; mean 14-98 ms (article 10-20 fps). Loads 25-507 M; layout dominates text pages. Counts repeat within 0.1 %. Gate: +15 % and +0.5 M per step over boards/p4-function-ev/speed-baseline.toml. The emulator image uses malloc threshold 0: with the hardware's 256, bigpage exhausted internal RAM."
+
+- id: eng-defect-recut-on-restyle
+  title: "Press re-cuts a cut page"
+  track: eng
+  kind: defect
+  state: next
+  outcome: unrated
+  evidence: ["docs/m1/p4-speed-estimate.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-cut-after-style]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "On a page that was cut short, touching it makes the engine cut it again and redraw the whole screen, so a tap highlight costs as much as a full frame."
+  notes: "Found 2026-11-30 by the speed suite: on textpage (cut at 89 of 103 KB) every restyle runs fit_page, finds the styled page over its budget again, trims it and sets a full redraw. A press damages all 614 400 pixels: 355 M instructions on the P4 estimate (0.89-1.77 s) where a heading elsewhere costs 12 M. Done when: a restyle of an already cut page that shows nothing new neither trims nor redraws in full, and the speed baseline's textpage tap_raster drops accordingly."
