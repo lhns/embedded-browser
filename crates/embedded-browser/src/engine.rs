@@ -168,7 +168,7 @@ const FLING_MIN: f64 = 0.02;
 const FLING_WINDOW_MS: f64 = 100.0;
 
 /// How long the first cut waits for the subresources still in flight once the page is styled
-/// (ms after the document arrived). Until they are in, the cut must hold room for them: an image
+/// (ms after the first attempt, once the head's stylesheets are in). Until they are in, the cut must hold room for them: an image
 /// still loading cost a test page a quarter of its text (docs/m1/truncate.md). Meanwhile nothing
 /// is laid out or drawn, and the panel keeps its last frame.
 const CUT_WAIT_MS: f64 = 2000.0;
@@ -185,8 +185,8 @@ struct PageCut {
     nodes: usize,
     /// Whether the page was styled and cut once; until then images are held.
     styled: bool,
-    /// When the document arrived (`now_ms`).
-    since: f64,
+    /// When the first cut was first tried (`now_ms`).
+    since: Option<f64>,
     /// Input bytes shown, once cut.
     shown: Option<usize>,
 }
@@ -308,7 +308,9 @@ impl Engine {
     }
 
     pub fn is_idle(&self) -> bool {
+        // A page held for its first cut is not laid out yet (`fit_page`).
         self.pending.is_empty()
+            && self.cut.as_ref().is_none_or(|c| c.styled)
             && lock(&self.queue).is_empty()
             && !self.dirty
             && !self.reveal
@@ -622,7 +624,7 @@ impl Engine {
             total: html.len(),
             nodes,
             styled: false,
-            since: self.now_ms(),
+            since: None,
             shown: None,
         });
     }
@@ -797,14 +799,13 @@ impl Engine {
         };
         let fixed = self.rules + self.images + reserve;
         let budget = self.config.limits.page_heap.saturating_sub(fixed);
+        // Room for the note a cut appends, so that the next check does not cut the note itself.
+        let room = budget.saturating_sub(cost::NOTE);
         let cost = cost::layout_cost(doc) + cost::slab_cost(cut.nodes, doc);
         // A page that loses content to the cut waits for its subresources, up to a point: past
         // it, a request that hangs costs content, not memory.
-        if first
-            && !idle
-            && now - cut.since < CUT_WAIT_MS
-            && (cut.parsed.is_some() || cost > budget)
-        {
+        let since = *cut.since.get_or_insert(now);
+        if first && !idle && now - since < CUT_WAIT_MS && (cut.parsed.is_some() || cost > room) {
             return false;
         }
         #[cfg(feature = "alloc-tag")]
@@ -812,9 +813,8 @@ impl Engine {
             f();
         }
         let mut shown = first.then_some(cut.parsed).flatten();
-        // Room for the note a cut appends, so that the next check does not cut the note itself.
         let at = (first || cost > budget)
-            .then(|| cost::find_cut(doc, budget.saturating_sub(cost::NOTE), cut.nodes))
+            .then(|| cost::find_cut(doc, room, cut.nodes))
             .flatten();
         // A page that fits but whose parse stopped ends on the block the parse stopped in.
         let at = at.or_else(|| shown.and_then(|_| cost::last_block(doc)));

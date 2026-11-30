@@ -539,6 +539,20 @@ fn the_cut_waits_for_subresources_up_to_a_timeout() {
     let budget = b.engine.config().limits.page_heap;
     assert!(b.engine.ledger() <= budget);
     assert!(!b.render_raw(&mut fb, W).is_empty());
+
+    // The wait starts once the head's stylesheet is in, not when the document arrived.
+    let mut b = slow(vec![("s.css", 30), ("a.png", u32::MAX)]);
+    b.load(&url);
+    b.tick();
+    b.engine.set_clock(5000.0);
+    for _ in 0..40 {
+        b.tick();
+    }
+    assert_eq!(shown_bytes(&b), None, "held after a slow head sheet");
+    assert!(!b.is_idle());
+    b.engine.set_clock(7500.0);
+    b.tick();
+    assert!(shown_bytes(&b).is_some());
 }
 
 #[test]

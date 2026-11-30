@@ -544,25 +544,20 @@ Roadmap `eng-cut-gaps`. Follow-up to [Style, then cut](#style-then-cut-2026-11-3
   | all three | 75 KB | 102 KB |
 
   Without a head sheet, nothing held the first resolve. Even instant delivery was cut with the image request in flight (93 KB).
-- **Fix:** a page that loses content to the cut waits for all its subresources before the first cut, up to `CUT_WAIT_MS` (2 s after the document arrived).
+- **Fix:** a page that loses content to the cut waits for all its subresources before the first cut, up to `CUT_WAIT_MS`. That is 2 s after the first attempt, which comes once the head's stylesheets are in, so a slow head sheet does not use up the wait.
   - Meanwhile nothing is laid out or drawn, and the panel keeps its last frame, as while a head sheet loads.
   - Past the timeout it is cut with the reserves as before. A hung request then costs content, not memory (`the_cut_waits_for_subresources_up_to_a_timeout`).
-  - Pages that fit, or are cut by the parse only, are not held.
-- **Open (owner):** the 2 s. A longer wait shows more on a slow network but delays the first frame of every long page.
+  - Pages that fit are not held. `is_idle` is false while a page is held.
+- **Open (owner):** the 2 s and where it starts. A longer wait shows more on a slow network but delays the first frame of every long page.
 
 ### Per-frame cost
 
 - **Before:** every resolve walked the tree twice: once for the over-check and once for the ledger.
-- **Measured** on a 20 k-node page (host release):
-  - a walk takes 0.7-1.0 ms (mean of 100, in the quietest of six runs);
-  - a tap takes 4.8-5.6 ms per tick (minimum of 41), so the two walks were about a third of it.
-
-  The machine was shared with other builds, so medians varied by 2x.
+- **Measured** on a 20 k-node page (host release): a walk takes 0.7-2.1 ms, the mean of 100 in each of six runs. The machine was shared with other builds. Whole tap ticks took 4-25 ms, and the change in them is within that noise.
 - **Now:**
   - the walk is skipped unless some restyle damage needs a relayout, or a delivery or invalidation set a full redraw. A display, `::before`/`::after`, text or tree change always needs a relayout.
   - Repaint-only damage, such as a `:hover` colour, walks nothing. A relayout walks once.
   - `layout_may_change` follows only the damaged subtrees.
-  - A tap with repaint-only damage takes 4.2-4.4 ms per tick.
 - **On the device:** not measured (H1). At an estimated 10-20x the host's time, a walk would be 10-20 ms.
 
 ### Bugs found in `cost.rs` and the note
@@ -585,4 +580,10 @@ Roadmap `eng-cut-gaps`. Follow-up to [Style, then cut](#style-then-cut-2026-11-3
 
 ### Gate
 
-`heap-cap` under the 12 and 18 MB caps, committed pages: unchanged within 0.02 MB and the same shown KB as in docs/m1/heap.md. The highest engine heap is 10.63 MB (`heap-cap-pseudo`), and device totals are at most 14.26 MB. `FileNet` answers every request in one tick, so the gate's pages were already idle at their first cut. Fetched pages were not rerun, for the same reason.
+- **Committed pages:** `heap-cap` under the 12 and 18 MB caps. Unchanged within 0.02 MB, with the same shown KB as in docs/m1/heap.md.
+  - Highest engine heap: 10.63 MB (`heap-cap-pseudo`).
+  - Device totals: at most 14.26 MB.
+  - `FileNet` answers every request in one tick, so these pages were already idle at their first cut.
+- **Fetched pages:** not rerun; they are not in the repository.
+  - A page with images and no head `<link>` was cut with its images in flight even under `FileNet`. It now shows more and peaks higher.
+  - The pages in the docs/m1/heap.md table link their CSS from the head, so they should not change, but this is unverified.
