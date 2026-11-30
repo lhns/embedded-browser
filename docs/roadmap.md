@@ -158,7 +158,6 @@ flowchart TB
 | Fork fix for 64-bit atomics | ⏸ parked | blitz-dom and anyrender use 64-bit atomics everywhere; patching our own fork of them would let us drop the custom target specs. |
 | Fork fix for font file mapping | ⏸ parked | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. |
 | Enter skips multi-field forms | ⚠ open | Pressing Enter in a field of a form that has several text fields and a Send button does nothing, as in the engine's text input, so the keyboard's Enter key cannot send such a form. |
-| Give pages 1 MB more heap? | ○ next | The owner decides whether to give pages 1 MB more of the 12 MB, with or without an emergency reserve in the board's allocator, in exchange for a smaller safety margin. |
 | Lay out text near the screen | ○ next | Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | H1 ESP32-P4 hardware gate | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
@@ -200,7 +199,6 @@ _None._
 
 <!-- BEGIN GENERATED: waiting-on-owner -->
 - `eng-m1-side-by-side-review`: M1 side-by-side review
-- `eng-decide-page-heap-10`: Give pages 1 MB more heap?
 <!-- END GENERATED: waiting-on-owner -->
 
 ## Timeline
@@ -214,7 +212,7 @@ Generated on 2026-11-30.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Nov 2026</b>: 43 done, 5 abandoned</summary>
+<details><summary><b>Nov 2026</b>: 44 done, 5 abandoned</summary>
 
 - `ci-emulation-check`: Check ESP32 emulation options (✔ done · mixed). See whether the P4 boots in QEMU or Wokwi; otherwise emulate only the S3.
 - `ci-workspace-skeleton`: Workspace skeleton (✔ done · unrated). Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow.
@@ -262,6 +260,7 @@ Generated on 2026-11-30.
 - `js-rust-engine-viperjs`: ViperJS as the device JS engine (✖ dead end). Check whether ViperJS, a young dependency-free JavaScript engine written in Rust with heap and time budgets, could replace QuickJS-ng on the device.
 - `plat-esp-adapters-s3-qemu`: Engine on the S3 in QEMU (✔ done · unrated). The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot.
 - `eng-cut-after-style`: Cut the page after styling it (✔ done · unrated). Large pages are now cut after the browser knows what is hidden and what makes a box, so the estimate is closer to the real memory and long articles show more, with the same safety margin.
+- `eng-decide-page-heap-10`: Give pages 1 MB more heap? (✔ done · n/a). The owner decides whether to give pages 1 MB more of the 12 MB, with or without an emergency reserve in the board's allocator, in exchange for a smaller safety margin.
 - `js-engine-quickjs-ng`: QuickJS-ng as the JS engine (✔ done · n/a). The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later.
 - `js-on-device-s3`: JavaScript on the S3 boards too (✔ done · n/a). The owner decided that the S3 boards also run JavaScript on the device, although their flash is nearly full; room comes from trimming elsewhere, and raising the 8 MiB image budget needs the owner's approval.
 - `js-quickjs-emulated`: QuickJS runs in the emulators (✔ done · successful). Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts.
@@ -274,7 +273,7 @@ Generated on 2026-11-30.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 35 nodes (27 done, 4 next, 3 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 35 nodes (28 done, 3 next, 3 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 7 nodes (3 done, 4 blocked)
 - [js - JavaScript](roadmap/tracks/js.md): 14 nodes (6 done, 1 blocked, 3 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 5 nodes (4 done, 1 next)
