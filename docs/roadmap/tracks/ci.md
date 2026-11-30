@@ -13,15 +13,17 @@ flowchart TB
     ci_emulation_check[/"✔ Check ESP32<br/>emulation options"/]
     ci_licence_check["✔ Licence check in CI"]
     ci_gate_engine_and_device_heap["✔ Gate engine heap and<br/>device total"]
+    ci_house_pins_and_cache["✔ CI pin checks and<br/>pinned actions"]
     ci_keyboard_heap_gate["○ Keyboard in the heap<br/>gate"]
     ci_workspace_skeleton ~~~ ci_emulation_check
     ci_workspace_skeleton ~~~ ci_licence_check
     ci_workspace_skeleton ~~~ ci_gate_engine_and_device_heap
-    ci_emulation_check ~~~ ci_keyboard_heap_gate
+    ci_emulation_check ~~~ ci_house_pins_and_cache
     ci_licence_check ~~~ ci_keyboard_heap_gate
     ci_gate_engine_and_device_heap ~~~ ci_keyboard_heap_gate
     ci_workspace_skeleton --> ci_emulation_check
     ci_workspace_skeleton --> ci_licence_check
+    ci_licence_check --> ci_house_pins_and_cache
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -36,7 +38,7 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class ci_workspace_skeleton,ci_licence_check,ci_gate_engine_and_device_heap unrated
+    class ci_workspace_skeleton,ci_licence_check,ci_gate_engine_and_device_heap,ci_house_pins_and_cache unrated
     class ci_emulation_check mixed
     class ci_keyboard_heap_gate next
 ```
@@ -52,6 +54,7 @@ flowchart TB
 | `ci-licence-check` | Licence check in CI | tooling | host | done | unrated | 2026-11-28 | 2026-11-28 | ci-workspace-skeleton |  |  |  | PR #13; deny.toml; docs/adr/0008-licence-exceptions-and-fork-sources.md |
 | `ci-gate-engine-and-device-heap` | Gate engine heap and device total | tooling | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-decide-strip-cache-in-gate, eng-fork-text-heap |  |  | heap-cap gates engine heap at 12 MB and engine plus scroll cache at 18 MB, after a worst-case navigation | docs/m1/heap.md; tools/measure/src/heap_cap.rs; tools/measure/src/alloc.rs; .github/workflows/ci.yml |
 | `ci-keyboard-heap-gate` | Keyboard in the heap gate | tooling | host | next | unrated |  |  | eng-m1-onscreen-keyboard |  |  |  | docs/m1/heap.md; tools/measure/src/heap_cap.rs |
+| `ci-house-pins-and-cache` | CI pin checks and pinned actions | tooling | host | done | unrated | 2026-11-30 | 2026-11-30 | ci-licence-check |  |  |  | scripts/check-pins.py; .github/workflows/ci.yml; docs/adr/0009-blitz-fork.md |
 
 ### Details per node
 
@@ -62,6 +65,7 @@ flowchart TB
 | `ci-licence-check` | Licence check in CI |  |  | cargo-deny checks every dependency's licence, source and advisories on each push; one data licence for the simulator's certificate list is allowed by name. |  |  |  |  |  |
 | `ci-gate-engine-and-device-heap` | Gate engine heap and device total |  | heap-cap gates engine heap at 12 MB and engine plus scroll cache at 18 MB, after a worst-case navigation | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. | Done when: strip bytes are measured (not subtracted), both numbers are gated, the device number comes from a worst-case run, and CI reports both. Done 2026-11-29: the core raises an alloc-tag flag while the strip cache allocates a band buffer (feature alloc-tag, only tools/measure enables it); the counting allocator tags those blocks, tracks the engine peak without them and applies a 12 MB cap to the engine heap and an 18 MB cap to the total; each run asserts the tagged bytes equal the cache's own count. Worst case: load, scroll until the cache is full, navigate to the heaviest page of the run (found in a first pass) and scroll that. The 18 MB derivation is a budget table in docs/m1/heap.md, an estimate until H1. The S3 tier (4 MB engine heap) stays informational; strip_margin must be set per board (800x480 at margin 600 is about 2.7 MB, too much for an 8 MB chip), see H2 and M3. Config::strip_margin doc and ADR 0003 corrected. |  |  |  |  |
 | `ci-keyboard-heap-gate` | Keyboard in the heap gate |  |  | The memory the on-screen keyboard needs is worked out by hand and not yet checked by the memory test. | The keyboard allocates 737 280 B at 1024x600 while shown (Browser::keyboard_bytes), plus vello_cpu's canvas for one row and Parley's contexts, which are not counted. heap-cap never focuses a field, so none of it is measured or gated. Done when heap-cap taps a field on the form page at the worst-case step and reports the engine and total peaks with the keyboard shown, tagged like the strip cache if it is to be gated. |  |  |  |  |
+| `ci-house-pins-and-cache` | CI pin checks and pinned actions |  |  | CI fails when the Blitz, Parley and fearless_simd fork pins differ between the root and board manifests or when two stylo versions are built; third-party actions are pinned by commit; the over-limit GitHub cache was pruned to the newest entries. |  |  |  |  |  |
 
 ### Folded items per node
 
