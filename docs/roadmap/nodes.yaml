@@ -332,7 +332,7 @@
   folded: []
   overview: false
   plain: "A small keyboard drawn on the screen lets you type into text fields."
-  notes: "Done when: focusing a text input shows a Rust-drawn keyboard overlay, typing edits the field, and the edit re-rasters only the damaged area. Done 2026-11-29: keyboard.rs in the core crate (Config::keyboard, on by default), letters with shift and caps lock, numbers and symbols (number and tel fields open there), space, enter, backspace with repeat, hide. 40 % of the screen, the page's viewport shrinks and the field scrolls above it. Touches that start on the keyboard never reach the page. Tests: show and hide, taps to text, shift, layers, repeat, enter, damage limited to the field and the key (and equal to a full render), and a golden. Memory 737 280 B at 1024x600 while shown, not in the heap-cap gate (ci-keyboard-heap-gate)."
+  notes: "Done when: focusing a text input shows a Rust-drawn keyboard overlay, typing edits the field, and the edit re-rasters only the damaged area. Done 2026-11-29: keyboard.rs in the core crate (Config::keyboard, on by default), letters with shift and caps lock, numbers and symbols (number and tel fields open there), space, enter, backspace with repeat, hide. 40 % of the screen, the page's viewport shrinks and the field scrolls above it. Touches that start on the keyboard never reach the page. Tests: show and hide, taps to text, shift, layers, repeat, enter, damage limited to the field and the key (and equal to a full render), and a golden. Memory 737 280 B at 1024x600 while shown, in the heap-cap gate (ci-keyboard-heap-gate)."
 
 - id: eng-m1-blobstore-http-cache
   title: "BlobStore and HTTP cache"
@@ -988,39 +988,39 @@
   title: "Keyboard in the heap gate"
   track: ci
   kind: tooling
-  state: next
+  state: done
   outcome: unrated
   evidence: ["docs/m1/heap.md", "tools/measure/src/heap_cap.rs"]
   verdict_quote: ""
-  headline: ""
+  headline: "heap-cap taps a field on the heaviest page: engine 11.51 MB, total 15.14 MB with the keyboard shown"
   depends_on: [eng-m1-onscreen-keyboard]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-11-30
+  end: 2026-11-30
   folded: []
   overview: false
-  plain: "The memory the on-screen keyboard needs is worked out by hand and not yet checked by the memory test."
-  notes: "The keyboard allocates 737 280 B at 1024x600 while shown (Browser::keyboard_bytes), plus vello_cpu's canvas for one row and Parley's contexts, which are not counted. heap-cap never focuses a field, so none of it is measured or gated. Done when heap-cap taps a field on the form page at the worst-case step and reports the engine and total peaks with the keyboard shown, tagged like the strip cache if it is to be gated."
+  plain: "The memory test now shows the on-screen keyboard and checks that the device still fits."
+  notes: "The keyboard allocates 737 280 B at 1024x600 while shown (Browser::keyboard_bytes), plus vello_cpu's canvas for one row and Parley's contexts, which are not counted. heap-cap never focuses a field, so none of it is measured or gated. Done when heap-cap taps a field on the form page at the worst-case step and reports the engine and total peaks with the keyboard shown, tagged like the strip cache if it is to be gated. Done 2026-11-30: every generated heap-cap page starts with a text field and three closing rows tap it after the worst-case run (tools/measure/src/heap_cap.rs). The keyboard is untagged, so it counts inside the engine heap. Heaviest page (heap-cap-pseudo) twice with the keyboard shown: engine 11.51 MB (10.66 before the tap, cap 12), device total 15.14 MB (cap 18). Cut page twice: 9.31 and 12.94 MB. Browser::keyboard_bytes is 737 280 B (720 KB); the keyboard adds about 0.85 MB to the engine peak, leaving 0.49 MB of the engine cap on the heaviest page. page_heap stays at 9 MB."
 
 - id: eng-defect-implicit-submit-multifield
   title: "Enter skips multi-field forms"
   track: eng
   kind: defect
-  state: next
+  state: done
   outcome: unrated
   evidence: ["crates/embedded-browser/src/keyboard_tests.rs", "testpages/form.html"]
   verdict_quote: ""
-  headline: ""
+  headline: "Enter in a field submits through the first submit button, or when the form has one text field"
   depends_on: [eng-m1-onscreen-keyboard]
   replaced_by: []
   lane: host
   start: 2026-11-29
-  end: ""
+  end: 2026-11-30
   folded: []
   overview: false
-  plain: "Pressing Enter in a field of a form that has several text fields and a Send button does nothing, as in the engine's text input, so the keyboard's Enter key cannot send such a form."
-  notes: "Found 2026-11-29 with the on-screen keyboard: Blitz's implicit_form_submission (events/keyboard.rs) returns early when the form has more than one text-like field, without the HTML exception for a form with a submit button. Tapping the button works. Applies to a physical keyboard too. Fix is in the lhns/blitz fork. Done when Enter in testpages/form.html's name field requests /search with its fields."
+  plain: "Pressing Enter in a field of a form with several fields now presses its Send button, as browsers do."
+  notes: "Found 2026-11-29 with the on-screen keyboard: Blitz's implicit_form_submission (events/keyboard.rs) returns early when the form has more than one text-like field, without the HTML exception for a form with a submit button. Tapping the button works. Applies to a physical keyboard too. Fix is in the lhns/blitz fork. Done when Enter in testpages/form.html's name field requests /search with its fields. Done 2026-11-30 in the engine, not the Blitz fork (Engine::key, engine.rs): on Enter in a single-line field of a form the engine drops what Blitz queued and applies the HTML rule itself: activate the first submit button (its name and value go in the request), else submit only if the form has at most one field that blocks implicit submission. Enter in testpages/form.html name field requests /search?name=..&age=&note=&city=. Tests in keyboard_tests.rs: default button with name/value among several buttons, no button and two fields does nothing (Blitz submitted two untyped fields), the sign-up form. Not covered: controls attached with the form attribute from outside the form element."
 
 - id: plat-esp-adapters-s3-qemu
   title: "Engine on the S3 in QEMU"
