@@ -16,13 +16,13 @@ Fixed by the owner: QuickJS-ng via rquickjs is the only C; everything around it 
 2. **The engine seam sits above the bindings.** The core gets a `ScriptHost` trait and a `Dom` facade over `NodeHandle`, with no Blitz or engine types. `embedded-browser-js` implements the host with QuickJS. The web-API logic is engine-free Rust, and only a thin glue layer knows rquickjs. A Rust engine would replace that glue, and nothing else.
 3. **Bindings:**
    - **Wrappers:** one wrapper per node, so `===` and expandos work; htmx keeps its state in `elt["htmx-internal-data"]`.
-   - **Identity map:** the map holds the wrapper strongly while the node is in the document and weakly while it is detached.
+   - **Identity map:** the map from handle to wrapper is weak. What keeps a wrapper alive is its tree's anchor: the document for nodes in the document, the root's wrapper for a detached tree. The anchor and its members reference each other, so QuickJS frees a detached tree's wrappers together once nothing outside the tree reaches any of them.
    - **Listeners:** they live on the wrapper as JS data, so QuickJS's cycle collector sees them.
    - **Freeing nodes:** JS only ever detaches nodes. A sweep after each JS turn frees detached subtrees that no wrapper reaches.
 4. **Scripts run once the page is styled and cut,** in tree order, all as if `defer`. Then come `DOMContentLoaded` and `load`. Scripts that were cut away, or lie past a parse stop, never run.
 5. **Memory:**
    - **Reservation:** on a page with scripts, the cut reserves `Limits::js_heap` (1.5 MB on the P4) out of `page_heap`, as a fixed amount the way it reserves for CSS. `JS_SetMemoryLimit` is set to that amount.
-   - **Detached nodes** are charged to the page budget, so JS cannot grow Blitz's heap outside the ledger.
+   - **Charged to the page budget:** detached nodes, and the text and attribute bytes that scripts write. Script sources waiting to run are capped in total.
    - **Rust-side state** is bounded by counts.
    - **Out of memory** (a null exception) stops the page's scripts, and the page stays as a static page.
    - **Navigation:** the context and runtime are dropped when a navigation starts, together with the old document.
@@ -30,7 +30,7 @@ Fixed by the owner: QuickJS-ng via rquickjs is the only C; everything around it 
    - **Requests:** fetch and XHR use `Net::fetch` through the cache, cookie and decoding layers.
    - **Streams:** `Net` gets one streaming primitive for EventSource and WebSocket, with "unsupported" defaults. EventSource parsing and reconnects are host-side Rust. WebSocket framing is the adapter's job.
 7. **Bytecode cache:** cached in `BlobStore` under a keyed hash of the source. An entry carries the build id and a SipHash-128 MAC under a per-device secret. `from_bytecode` becomes `unsafe`, and only the verifier calls it.
-8. **Flash on the S3: estimated +165 to 300 KB for all of J2, against 362 KB left.** Chunk 1 measures the per-binding cost, so the estimate is replaced by a number before the bulk is written.
+8. **Flash on the S3: estimated +165 to 300 KB for all of J2, against 362 KB left.** Chunk 3's size probe measures the cost of real bindings (`innerHTML`, `querySelector`, one event), so the estimate becomes a number before the bulk is written.
 
 ## 1. Where JS runs
 
@@ -52,7 +52,18 @@ On a task of its own, JS would need a lock around the document or a mirrored DOM
 The budget is the existing interrupt (`Limits::time`, uncatchable). An entry that runs past it ends as a JS error, which is logged. A page interrupted three times has its scripts stopped (section 5).
 
 **Consequences:**
-- **Slow scripts cost frames.** A slow handler delays the frame. Scrolling and band prefetch run between ticks, so a 30 ms tick budget keeps flings smooth, and the event budget bounds touch→pixel.
+- **Slow scripts cost frames.** Flings and band prefetch run inside `tick` too, so JS time in a tick delays them; the 30 ms JS budget per tick keeps them moving. The 200 ms entry budgets are a safety net against runaways. They do not deliver the 100 ms p95: small handlers do, and chunks 7 and 8 measure it.
+- **Order inside `tick`:**
+  1. fling step;
+  2. network drain: document, subresources, and host responses, which are queued as JS tasks;
+  3. stream drain;
+  4. resolve if dirty (style, cut, layout);
+  5. start the page scripts if the page is cut and every script is in;
+  6. JS tasks: due timers, network and stream callbacks, microtasks, within 30 ms;
+  7. resolve again if JS mutated the DOM;
+  8. prefetch.
+
+  Only starting the page scripts needs the cut first. Other JS tasks see the last layout either way.
 - **No layout inside JS.** JS never runs `resolve()` (it runs the cut), so layout reads (`getBoundingClientRect`, `offsetWidth`, `clientHeight`) return the last layout's boxes, possibly stale, never a forced layout. None of the four corpus scripts reads layout in the logged paths; htmx's `scrollIntoView` and `getBoundingClientRect` are on modifiers the corpus does not use.
 - **Navigation and teardown are queued.** `location.href = …`, form submits and `location.reload()` are queued like `QueueNav` and run after the JS entry returns. Dropping the document or the context never happens inside a call into JS.
 - **Stack:**
@@ -115,7 +126,7 @@ pub struct HostCx<'a> {
 ### Script loading order
 
 1. **The parse is unchanged** (chunked, with its stop). `<script>` text stays in the DOM, and the parser counts it as neither text nor CSS.
-2. **First resolve:** the page is styled and cut as today. The cut's budget subtracts `js_heap` when the kept tree has a classic script and the host is enabled (section 4).
+2. **First resolve:** the page is styled and cut as today. The cut's budget subtracts `js_heap` when the kept tree has a classic script or an inline `on*` handler, and the host is enabled (section 4).
 3. **The kept tree's scripts are collected in tree order.**
    - Collected: classic scripts, meaning no `type` or a JavaScript MIME type.
    - `type="module"` is logged and skipped, so `nomodule` scripts run.
@@ -144,13 +155,19 @@ The spike ran the corpus in exactly this order ("in document order, inline and e
   - The chain is `Node` → `Element` → `HTMLElement` → `HTMLFormElement`, `HTMLInputElement`, `HTMLSelectElement`, `HTMLAnchorElement`, `HTMLTemplateElement`, `HTMLTableElement`, `HTMLButtonElement`, plus `Text`, `Comment`, `Document` and `DocumentFragment`.
   - Tag-specific members (`value`, `form`, `elements`, `rows`, `content`) sit on those prototypes and are generic over the facade.
   - Every name the corpus uses with `instanceof` must exist, or `instanceof` throws. htmx tests `Blob`, `File`, `ShadowRoot`, `FormData`, `Document`, `DocumentFragment`, `Element`, `HTMLElement` and the HTML element names above, so the ones not modelled (`Blob`, `File`, `ShadowRoot`) are empty constructors that no object is an instance of.
-- **Identity map:** `NodeHandle → wrapper`, in the host.
-  - **Connected node: a strong entry** (the map holds a reference). A node in the document keeps its wrapper, with its expandos and listeners, however often JS drops and finds it again. The map is bounded by the nodes in the document, so by the cut.
-  - **Detached node: a weak entry.** The map holds the object pointer without a reference, and the class finalizer removes the entry. A detached node lives as long as JS can reach its wrapper, and cycles (an element whose listener closes over it) are collected by QuickJS's cycle GC.
-  - Strength is reconciled in the sweep (below), not on every mutation. Blitz keeps `IS_IN_DOCUMENT` per node, so the check is O(1).
+- **Identity map:** `NodeHandle → wrapper`, in the host. It is always weak: it holds the object pointer without a reference, and the class finalizer removes the entry. What keeps wrappers alive is the **tree anchor**:
+  - **Which anchor:** every wrapper belongs to the anchor of its node's tree. For nodes in the document that is the `document` wrapper, which the global object keeps alive. For a detached tree it is the wrapper of the tree's root, created if needed.
+  - **References both ways:** the anchor holds a reference to each member wrapper, and each wrapper holds one to its anchor. Both are reported through the classes' `gc_mark`, so QuickJS's cycle collector sees them as internal edges, not external roots.
+  - **Result:** a node in the document keeps its wrapper, expandos and listeners, however often JS drops it and finds it again. A detached tree's wrappers live while anything outside the tree reaches any one of them, and are freed together, cycles included (an element whose listener closes over it).
+  - **The common idiom:** take `dashboard.js`'s `render()`. It clones a template card, adds a click listener to a button inside the clone, then appends the card. The button's wrapper is alive through the clone's anchor from the moment it is made, and the listener survives the end of the function.
+  - **Moving between anchors happens at mutation time, not later:**
+    - *Insert:* inserting a detached tree moves its anchor's members to the target tree's anchor. That is a walk over the anchor's member list, not the Blitz subtree.
+    - *Detach:* detaching a subtree walks it once and moves the wrappers found in it to a new anchor, its root's wrapper.
+    - *Cost:* small in the corpus (cards, swapped fragments). `innerHTML` replacement detaches the old children the same way.
+  - **Bounded:** the document anchor's members are bounded by the nodes in the document, so by the cut.
 - **Listeners:** listeners and `on*` handler properties are stored on the wrapper as JS data (a symbol-keyed property). QuickJS traces them.
   - A Rust-side table of persistent functions would root every closure. A closure that captures its element would then keep detached subtrees alive forever, and htmx's swaps every 2 s would leak.
-- **Dead handles:** a handle whose node is gone (cut by the ledger, or freed by the core) does not resolve, because handles are generational. Its wrapper then behaves as an empty detached node: reads return `null`, `""` or empty lists, writes are ignored, and the first such use is logged. The sweep drops its map entry.
+- **Dead handles:** a handle whose node is gone (cut by the ledger, or freed by the core) does not resolve, because handles are generational. Its wrapper then behaves as an empty detached node: reads return `null`, `""` or empty lists, writes are ignored, and the first such use is logged. After a resolve that cut, the sweep removes dead members from the document anchor, so they become collectible instead of living until navigation.
 
 ### Lifetime of nodes
 
@@ -162,7 +179,7 @@ The spike ran the corpus in exactly this order ("in document order, inline and e
 - **The sweep** runs after each JS entry batch (end of dispatch, end of `run_tasks`) and after every JS GC.
   1. Every node that JS created (`createElement`, `cloneNode`, `createDocumentFragment`, `DOMParser`, `<template>` contents, parsed fragments) or detached is noted as a detached root.
   2. For each root that is still detached: if no live wrapper sits on any node of its subtree, the facade's `release` frees it (`remove_and_drop_node_with`, whose `on_drop` clears map entries).
-  3. Map entries are re-marked strong or weak by `is_connected`.
+  3. After a cut, dead handles leave the document anchor (above).
 
   The cost is one walk per detached subtree, and those are small in the corpus: fragments and swapped-out items.
 - **GC:**
@@ -195,14 +212,20 @@ The spike ran the corpus in exactly this order ("in document order, inline and e
   - Cutting only removes content, so a page cannot oscillate, but content that was cut does not come back.
   - Wrappers of nodes the cut removed become dead handles (above).
 - **The "cut short" figure:** the note's "shown of total bytes" figure maps slab slots to parse byte marks. Nodes created by scripts reuse slots, so that mapping is meaningless once scripts have run. After the page's first script, a later cut writes the note without a byte figure.
-- **Detached nodes are charged** at the unstyled node weight (380 B, the "makes nothing" unit of the styled bound). `fit_page` counts them in the ledger, and a facade call that would create nodes past the budget throws a `RangeError` ("page heap exhausted"), which is logged. Without this, JS could hold thousands of detached nodes in Blitz's slab while its own heap, which sees only the wrappers, stays small.
+- **Bytes that cross the facade are charged:**
+  - **Detached nodes:** at the unstyled node weight (380 B, the "makes nothing" unit of the styled bound), plus 2 B per byte of their text and attributes (the parse bound's text weight).
+  - **Connected nodes:** text is already charged by the styled bound. Attribute bytes are not (`cost.rs` has no attribute weight, and on parsed pages `document_bytes` bounds them), so the facade keeps a per-page total of the attribute bytes scripts add, charged at 2 B per byte.
+  - **Over the budget:** `fit_page` counts these in the ledger, and a facade call that would pass the budget throws a `RangeError` ("page heap exhausted"), which is logged. A single string crossing the facade is at most `script_bytes`.
+
+  Without this, JS could fill Blitz's slab with detached nodes, or a `setAttribute` loop could fill attributes, while its own heap, which sees only wrappers and short strings, stays small.
+- **Script sources waiting to run** are capped in total at `js_heap`. They must fit in the JS heap once compiled anyway; past it, later scripts fail and are logged.
 
 ## 4. Memory
 
 The 12 MB engine heap is 2.0 MB fixed, plus `page_heap` (9 MB), plus 1 MB of margin for shapes the fit has not seen (docs/m1/truncate.md).
 
 - **`Limits::js_heap`, default 1.5 MB on the P4:**
-  - **Reserved on script pages:** on a page whose kept tree has a classic script and whose host is enabled, `fit_page`'s budget is `page_heap − rules − images − reserve − js_heap`. A script page shows up to 7.5 MB of laid-out page. A page without scripts loses nothing.
+  - **Reserved on script pages:** on a page whose kept tree has a classic script or an element with an `on*` attribute (the first cut's walk checks both), and whose host is enabled, `fit_page`'s budget is `page_heap − rules − images − reserve − js_heap`. A script page shows up to 7.5 MB of laid-out page. A page without scripts loses nothing.
   - **Fixed, not live:** it is a fixed reservation, as `css_reserve` is. Charging the live JS heap would make the cut depend on GC timing. The reservation is deterministic.
   - **The JS limit:** `JS_SetMemoryLimit(js_heap)`. QuickJS counts every allocation it makes through rquickjs's allocator hook: runtime, context, wrappers, strings and bytecode.
   - **Why 1.5 MB:** htmx peaks at 959 KB with source and 817 KB from stripped bytecode (quickjs-emulated). Native wrappers are smaller than the M0 stub's JS objects, so 1.5 MB leaves about 0.7 MB for growth in a 24 h run. **Owner question 2:** take 1.5 MB from `page_heap` on script pages. The S3 boards set their own (smaller) limits.
@@ -323,7 +346,9 @@ There is no measurement yet. The estimate is per member, from code shape, at `op
 - **Bound members:** about 0.3–0.6 KB each for the rquickjs trampoline, the argument conversion and the facade call;
 - **Facade members:** about 0.3–0.8 KB each over Blitz calls that are already linked: selectors, html5ever fragment parsing, the serializer, the `url` crate.
 
-**Chunk 3 replaces these guesses with a number:** it binds 10 members, measures the image delta with `espflash save-image` and refits the table before chunks 4 and 5 are written.
+**The "already linked" basis is not checked.** The engine never sets `html_parser_provider`, and nothing calls the serializer, so fragment parsing and `write_outer_html` are probably dead-stripped from today's image. Chunk 3's size probe replaces these guesses with a number before chunks 4 and 5 are written:
+- It binds members that pull in real code: `innerHTML` get and set, `querySelector`, `addEventListener` with a dispatched click, and a few trivial getters.
+- It measures the image delta with `espflash save-image` and refits the table.
 
 | phase | estimate | basis |
 |---|---|---|
@@ -377,8 +402,8 @@ There is no measurement yet. The estimate is per member, from code shape, at `op
 | 0 | `js-decide-j2-design` | owner accepts this design and ADR 0011 (questions below) | owner | — | — |
 | 1 | `js-j2-script-hook` | core: `ScriptHost`, `NoScripts`, `HostCx`, the `Dom` facade over `DocumentMutator`, `HtmlProvider` in `DocumentConfig`, script collection and order, `js_heap` and `script_bytes` limits, the detached-node charge, `next_wake`, `submit` and `change` synthesis; mock-host tests | host | 0 | 2 |
 | 2 | `js-j2-net-streams` | core and sim: `Method` additions, the stream API with defaults, wire layer for streams, routing host requests by `ReqId`; `SimNet` streams (tungstenite); a fixture `Net` for tests | host | 0 | 1 |
-| 3 | `js-j2-quickjs-host` | `embedded-browser-js`: `QuickJsHost` (runtime per document, entry guard with the `HostCx` pointer, `JS_UpdateStackTop` and budgets), timers, console, microtasks, OOM and interrupt policy, bytecode cache with SipHash MAC, `unsafe from_bytecode`; **S3 size probe** (10 bound members, image delta, refit section 8); stack depth on both QEMUs | host, with one docker run | 1 | — |
-| 4 | `js-j2-dom-bindings` | wrappers, prototypes, identity map, sweep and GC; P1 DOM core and events (dispatch through the adapter, inline handlers with scope); stub-and-log table | host | 3 | 5 |
+| 3 | `js-j2-quickjs-host` | `embedded-browser-js`: `QuickJsHost` (runtime per document, entry guard with the `HostCx` pointer, `JS_UpdateStackTop` and budgets), timers, console, microtasks, OOM and interrupt policy, bytecode cache with SipHash MAC, `unsafe from_bytecode`; **S3 size probe** (`innerHTML` get and set, `querySelector`, one event and a few getters; image delta, refit section 8); stack depth on both QEMUs | host, with one docker run | 1 | — |
+| 4 | `js-j2-dom-bindings` | wrappers, prototypes, weak identity map with tree anchors, sweep and GC; P1 DOM core and events (dispatch through the adapter, inline handlers with scope); stub-and-log table | host | 3 | 5 |
 | 5 | `js-j2-network-apis` | P2: XHR, fetch, Headers, AbortController, FormData, URL, URLSearchParams, EventSource (parser, reconnect), WebSocket | host | 2, 3 | 4 (separate modules; one shared registration list) |
 | 6 | `js-j2-corpus-soak` | P3 members, `localStorage` on `BlobStore`; the corpus tests with the fixture oracle, the virtual 24 h soak, the heap-cap script cases | host | 4, 5 | — |
 | 7 | `js-j2-on-device` | `EspNet` streams (`esp_websocket_client`, streaming GET for SSE), board wiring (`js` feature builds `QuickJsHost`, NVS secret), the S3 gate on the `js` image, the corpus in both QEMUs | docker | 6 | — |
