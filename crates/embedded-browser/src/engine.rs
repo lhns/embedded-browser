@@ -167,6 +167,12 @@ const FLING_MIN: f64 = 0.02;
 /// A drag whose last sample is older than this (ms) does not fling.
 const FLING_WINDOW_MS: f64 = 100.0;
 
+/// How long the first cut waits for the subresources still in flight once the page is styled
+/// (ms after the document arrived). Until they are in, the cut must hold room for them: an image
+/// still loading cost a test page a quarter of its text (docs/m1/truncate.md). Meanwhile nothing
+/// is laid out or drawn, and the panel keeps its last frame.
+const CUT_WAIT_MS: f64 = 2000.0;
+
 /// What cutting a styled page needs from its parse (docs/m1/truncate.md).
 struct PageCut {
     /// Nodes created and input bytes parsed, after each parse chunk.
@@ -179,6 +185,10 @@ struct PageCut {
     nodes: usize,
     /// Whether the page was styled and cut once; until then images are held.
     styled: bool,
+    /// When the document arrived (`now_ms`).
+    since: f64,
+    /// Input bytes shown, once cut.
+    shown: Option<usize>,
 }
 
 pub(crate) struct Engine {
@@ -443,6 +453,7 @@ impl Engine {
     fn has_damage(&self) -> bool {
         let Some(doc) = &self.doc else { return false };
         !doc.has_pending_critical_resources()
+            && self.cut.as_ref().is_none_or(|c| c.styled)
             && (self.full
                 || !self.damage.is_empty()
                 || self.fixed_dirty
@@ -611,6 +622,8 @@ impl Engine {
             total: html.len(),
             nodes,
             styled: false,
+            since: self.now_ms(),
+            shown: None,
         });
     }
 
@@ -696,8 +709,11 @@ impl Engine {
             doc.resolve_stylist(now);
         }
         // Styles can show what was hidden (a late stylesheet, `:hover`, `<details>`), so the
-        // styled page is checked against the budget before every layout.
-        self.fit_page();
+        // styled page is checked against the budget before every layout. Until the first cut,
+        // nothing is laid out (`dirty` stays set, so the next tick tries again).
+        if !self.fit_page() {
+            return;
+        }
         let Some(doc) = self.doc.as_mut() else { return };
         let track = !self.full;
         let touched = std::mem::take(&mut self.touched);
@@ -748,15 +764,18 @@ impl Engine {
     }
 
     /// Cut the styled page where its layout would pass the budget, and update the ledger. The
-    /// first time, also deliver the images held until then.
-    fn fit_page(&mut self) {
+    /// first time, also deliver the images held until then. Returns false while the first cut
+    /// waits for subresources (`CUT_WAIT_MS`).
+    fn fit_page(&mut self) -> bool {
+        let now = self.now_ms();
         let (Some(doc), Some(cut)) = (self.doc.as_mut(), self.cut.as_mut()) else {
-            return;
+            return true;
         };
         let first = !cut.styled;
-        #[cfg(feature = "alloc-tag")]
-        if first && let Some(f) = crate::strips::ON_STYLED.get() {
-            f();
+        // What is shown changes only with layout-relevant damage (a display, text or tree change,
+        // a late stylesheet) or a delivery (which sets `full`): skip the walk otherwise.
+        if !first && !self.full && !cost::layout_may_change(doc) {
+            return true;
         }
         // The first cut holds room back for what is still to come, so text wins: the image
         // reserve, and what is left of the stylesheet reserve. With every subresource in, only
@@ -778,10 +797,24 @@ impl Engine {
         };
         let fixed = self.rules + self.images + reserve;
         let budget = self.config.limits.page_heap.saturating_sub(fixed);
+        let cost = cost::layout_cost(doc) + cost::slab_cost(cut.nodes, doc);
+        // A page that loses content to the cut waits for its subresources, up to a point: past
+        // it, a request that hangs costs content, not memory.
+        if first
+            && !idle
+            && now - cut.since < CUT_WAIT_MS
+            && (cut.parsed.is_some() || cost > budget)
+        {
+            return false;
+        }
+        #[cfg(feature = "alloc-tag")]
+        if first && let Some(f) = crate::strips::ON_STYLED.get() {
+            f();
+        }
         let mut shown = first.then_some(cut.parsed).flatten();
-        let over = first || cost::layout_cost(doc) + cost::slab_cost(cut.nodes, doc) > budget;
-        let at = over
-            .then(|| cost::find_cut(doc, budget, cut.nodes))
+        // Room for the note a cut appends, so that the next check does not cut the note itself.
+        let at = (first || cost > budget)
+            .then(|| cost::find_cut(doc, budget.saturating_sub(cost::NOTE), cut.nodes))
             .flatten();
         // A page that fits but whose parse stopped ends on the block the parse stopped in.
         let at = at.or_else(|| shown.and_then(|_| cost::last_block(doc)));
@@ -793,21 +826,28 @@ impl Engine {
                 .marks
                 .partition_point(|&(nodes, _)| (nodes as usize) < created);
             let before = i.checked_sub(1).map_or(0, |i| cut.marks[i].1 as usize);
-            shown = Some(before + at.keep_text.unwrap_or(0));
+            // A later cut only drops more; a node created after the parse (in a reused slot)
+            // must not make it claim more.
+            let at_bytes = before + at.keep_text.unwrap_or(0);
+            shown = Some(cut.shown.map_or(at_bytes, |s| s.min(at_bytes)));
             cost::trim(doc, at);
             self.full = true;
         }
+        self.ledger = self.rules + self.images;
         if let Some(shown) = shown {
+            cut.shown = Some(shown);
             cut_short_note(doc, shown, cut.total);
+            self.ledger += cost::layout_cost(doc) + cost::slab_cost(cut.nodes, doc);
+        } else {
+            self.ledger += cost;
         }
-        self.ledger =
-            cost::layout_cost(doc) + cost::slab_cost(cut.nodes, doc) + self.rules + self.images;
         if first {
             cut.styled = true;
             for (url, handler, response) in std::mem::take(&mut self.held) {
                 self.deliver(&url, handler, Ok(response));
             }
         }
+        true
     }
 
     // ---- input ----
@@ -1212,10 +1252,11 @@ impl Engine {
     ) -> Result<DamageRects, E> {
         let mut out = DamageRects::default();
         let scrolling = self.scrolling();
+        let held = self.cut.as_ref().is_some_and(|c| !c.styled);
         let Some(doc) = self.doc.as_mut() else {
             return Ok(out);
         };
-        if doc.has_pending_critical_resources() {
+        if doc.has_pending_critical_resources() || held {
             return Ok(out);
         }
         let (w, h) = (

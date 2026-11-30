@@ -397,3 +397,216 @@ fn a_budget_smaller_than_the_head_keeps_the_head() {
     b.render_raw(&mut fb, W);
     assert_eq!(fb[2 * W + 1020], 0xf800, "red body background");
 }
+
+/// A `FileNet` whose responses for URLs ending in a listed suffix come that many ticks late
+/// (a tick ends when `poll` runs dry).
+#[derive(Default)]
+struct SlowNet {
+    late: Vec<(&'static str, u32)>,
+    round: u32,
+    next: u64,
+    queue: Vec<(u32, ReqId, Result<Response, NetError>)>,
+}
+
+impl Net for SlowNet {
+    fn fetch(&mut self, request: Request) -> ReqId {
+        self.next += 1;
+        let id = ReqId(self.next);
+        let delay = (self.late.iter())
+            .find(|(s, _)| request.url.ends_with(s))
+            .map_or(0, |&(_, d)| d);
+        let result = FileNet::read(&request.url, request.max_bytes);
+        self.queue
+            .push((self.round.saturating_add(delay), id, result));
+        id
+    }
+
+    fn poll(&mut self) -> Option<(ReqId, Result<Response, NetError>)> {
+        match self.queue.iter().position(|(at, _, _)| *at <= self.round) {
+            Some(i) => {
+                let (_, id, r) = self.queue.remove(i);
+                Some((id, r))
+            }
+            None => {
+                self.round += 1;
+                None
+            }
+        }
+    }
+
+    fn cancel(&mut self, id: ReqId) {
+        self.queue.retain(|(_, i, _)| *i != id);
+    }
+}
+
+fn shown_bytes<N: Net>(b: &Browser<N>) -> Option<usize> {
+    let note = b.element_by_id(CUT_SHORT_ID)?;
+    b.attr(note, "data-shown")?.parse().ok()
+}
+
+fn slow(late: Vec<(&'static str, u32)>) -> Browser<SlowNet> {
+    let net = SlowNet {
+        late,
+        ..Default::default()
+    };
+    let mut b = Browser::new(Config::default(), net);
+    b.engine.set_clock(0.0);
+    b
+}
+
+fn settle(b: &mut Browser<SlowNet>) {
+    for _ in 0..1000 {
+        b.tick();
+        if b.is_idle() && b.net_mut().queue.is_empty() {
+            return;
+        }
+    }
+    panic!("page did not settle");
+}
+
+/// A page cut short at the default budget, with an image and a stylesheet in its body, and
+/// another stylesheet in its head if `head`.
+fn late_site(name: &str, head: bool) -> String {
+    let link = if head {
+        "<link rel=stylesheet href=s.css>"
+    } else {
+        ""
+    };
+    let html = paragraphs(link, 0, 3000).replacen(
+        "<body>",
+        "<body><img src=a.png><link rel=stylesheet href=b.css>",
+        1,
+    );
+    let css = b"p{color:#333}b{font-weight:bold}".to_vec();
+    site(
+        name,
+        &[
+            ("index.html", html.into_bytes()),
+            ("s.css", css.clone()),
+            ("b.css", css),
+            ("a.png", grey_png(300)),
+        ],
+    )
+}
+
+#[test]
+fn late_subresources_do_not_shrink_the_cut() {
+    // Cut while they were still in flight, the page held 2.2 MB back for them: 75 KB shown
+    // instead of 102.
+    for head in [true, false] {
+        let url = late_site(&format!("late-{head}"), head);
+        let mut shown = Vec::new();
+        for late in [
+            vec![],
+            vec![("s.css", 5)],
+            vec![("b.css", 5)],
+            vec![("a.png", 5)],
+            vec![("s.css", 5), ("b.css", 8), ("a.png", 12)],
+        ] {
+            let mut b = slow(late);
+            b.load(&url);
+            settle(&mut b);
+            shown.push(shown_bytes(&b).expect("cut"));
+        }
+        assert!(shown.iter().all(|&s| s == shown[0]), "{head}: {shown:?}");
+    }
+}
+
+#[test]
+fn the_cut_waits_for_subresources_up_to_a_timeout() {
+    let url = late_site("late-timeout", true);
+    let mut instant = slow(vec![]);
+    instant.load(&url);
+    settle(&mut instant);
+    let all = shown_bytes(&instant).unwrap();
+
+    let mut b = slow(vec![("a.png", u32::MAX)]);
+    b.load(&url);
+    let mut fb = vec![0u16; W * H];
+    for _ in 0..100 {
+        b.tick();
+    }
+    // Held: nothing laid out, cut or drawn.
+    assert_eq!(shown_bytes(&b), None);
+    assert!(b.render_raw(&mut fb, W).is_empty());
+    b.engine.set_clock(2500.0);
+    b.tick();
+    let shown = shown_bytes(&b).expect("cut after the timeout");
+    assert!(
+        shown < all,
+        "{shown} with the image in flight, {all} without"
+    );
+    let budget = b.engine.config().limits.page_heap;
+    assert!(b.engine.ledger() <= budget);
+    assert!(!b.render_raw(&mut fb, W).is_empty());
+}
+
+#[test]
+fn later_resolves_keep_the_cut_and_its_note() {
+    // At this budget the styled note passed it: every resolve cut the note, appended a new one
+    // and redrew the screen.
+    let url = site(
+        "keep",
+        &[("index.html", paragraphs("", 0, 4000).into_bytes())],
+    );
+    let mut b = open(&url, small_heap());
+    let (rows, shown) = (shown_rows(&mut b), shown_bytes(&b));
+    assert!(shown.is_some(), "cut");
+    let mut fb = vec![0u16; W * H];
+    b.render_raw(&mut fb, W);
+    // A relayout that shows nothing new is checked against the budget, and must not cut.
+    let style = blitz_dom::QualName::new(None, blitz_dom::ns!(), blitz_dom::local_name!("style"));
+    for i in 1..4 {
+        let doc = b.engine.doc_mut();
+        let p = doc.query_selector("p").unwrap().unwrap();
+        doc.mutate()
+            .set_attribute(p, style.clone(), &format!("padding-left:{i}px"));
+        b.engine.mark_dirty();
+        b.tick();
+        let area = b.render_raw(&mut fb, W).area();
+        assert!(area > 0 && area < (W * H / 2) as u32, "redrew {area} px");
+    }
+    assert_eq!(text(&mut b).matches("Page cut short").count(), 1);
+    assert_eq!(shown_rows(&mut b), rows);
+    assert_eq!(shown_bytes(&b), shown);
+    let budget = b.engine.config().limits.page_heap;
+    assert!(b.engine.ledger() <= budget);
+}
+
+#[test]
+fn a_comment_after_the_body_does_not_empty_it() {
+    // Over by the comment after `</body>` alone, the cut emptied the body.
+    let html = "<!doctype html><body><p>one</p><p>two</p></body><!-- trailer --></html>";
+    let url = site("trailer", &[("index.html", html.into())]);
+    let mut b = open(&url, Config::default());
+    let doc = b.engine.doc_mut();
+    let budget = crate::cost::layout_cost(doc) - 1;
+    let cut = crate::cost::find_cut(doc, budget, 0).expect("over");
+    let node = doc.get_node(cut.node).unwrap();
+    assert!(
+        matches!(node.data, blitz_dom::node::NodeData::Comment { .. }),
+        "cut at {node:?}"
+    );
+}
+
+#[test]
+fn a_long_text_with_an_early_line_break_is_cut_at_a_word() {
+    // The line break is in the first half, so it is no place to cut; the word breaks after it
+    // were not tried, and the text was cut mid-word.
+    let html = format!(
+        "<!doctype html><body><pre>a\n{}</pre>",
+        "word ".repeat(2000)
+    );
+    let url = site("early-break", &[("index.html", html.into_bytes())]);
+    let mut b = open(&url, Config::default());
+    let doc = b.engine.doc_mut();
+    let budget = crate::cost::layout_cost(doc) * 3 / 4;
+    let cut = crate::cost::find_cut(doc, budget, 0).expect("over");
+    let text = &doc.get_node(cut.node).unwrap().text_data().unwrap().content;
+    let keep = cut.keep_text.expect("cut in the text");
+    assert!(
+        keep > 0 && text[..keep].ends_with(' '),
+        "kept {:?}",
+        &text[keep.saturating_sub(8)..keep]
+    );
+}

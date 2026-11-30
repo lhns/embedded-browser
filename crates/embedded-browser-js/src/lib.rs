@@ -76,11 +76,16 @@ pub trait Engine: Sized {
     fn compile<'e>(&'e self, name: &str, source: &str) -> Result<Self::Script<'e>, Error>;
     /// Serialises a script as bytecode without retained source (line info is kept).
     fn to_bytecode(&self, script: &Self::Script<'_>) -> Result<Vec<u8>, Error>;
-    /// Loads bytecode from `to_bytecode`. The engine does not validate it: pass only bytes
-    /// from the same build. (`&self` is the engine the script belongs to, hence
+    /// Loads bytecode from `to_bytecode`. (`&self` is the engine the script belongs to, hence
     /// the lint allow.)
+    ///
+    /// # Safety
+    ///
+    /// The engine does not validate bytecode: malformed or foreign bytes can read and write out
+    /// of bounds. `bytes` must be the unmodified output of `to_bytecode` from this build of the
+    /// engine (a cache must key entries by build and check their integrity).
     #[allow(clippy::wrong_self_convention)]
-    fn from_bytecode<'e>(&'e self, bytes: &[u8]) -> Result<Self::Script<'e>, Error>;
+    unsafe fn from_bytecode<'e>(&'e self, bytes: &[u8]) -> Result<Self::Script<'e>, Error>;
     /// Runs the script, then drains pending promise jobs.
     fn run(&self, script: Self::Script<'_>) -> Result<(), Error>;
     /// Compiles and runs, returning the completion value as a string.

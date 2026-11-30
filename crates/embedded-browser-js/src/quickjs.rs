@@ -211,9 +211,10 @@ impl Engine for QuickJs {
         })
     }
 
-    fn from_bytecode<'e>(&'e self, bytes: &[u8]) -> Result<Script<'e>, Error> {
+    unsafe fn from_bytecode<'e>(&'e self, bytes: &[u8]) -> Result<Script<'e>, Error> {
         let value = self.ctx.with(|ctx| {
-            // SAFETY: the buffer outlives the call; JS_ReadObject copies what it keeps.
+            // SAFETY: the caller passes bytecode from this build's `to_bytecode`; the buffer
+            // outlives the call and JS_ReadObject copies what it keeps.
             let v = unsafe {
                 qjs::JS_ReadObject(
                     ctx.as_raw().as_ptr(),
@@ -321,9 +322,9 @@ mod tests {
         let bytes = a.to_bytecode(&a.compile("r.js", src).unwrap()).unwrap();
         drop(a);
         let b = engine(8 << 20, None);
-        b.run(b.from_bytecode(&bytes).unwrap()).unwrap();
+        // SAFETY: `bytes` come from `to_bytecode` of this build.
+        b.run(unsafe { b.from_bytecode(&bytes) }.unwrap()).unwrap();
         assert_eq!(b.eval("r2.js", "r").unwrap(), "2-4-6");
-        assert!(b.from_bytecode(&[1, 2, 3]).is_err());
     }
 
     #[test]

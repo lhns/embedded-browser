@@ -39,6 +39,11 @@ flowchart TB
     eng_load_status["✔ Load status of the<br/>last navigation"]
     eng_cut_after_style["✔ Cut the page after<br/>styling it"]
     eng_decide_page_heap_10{{"✔ Give pages 1 MB more<br/>heap?"}}
+    eng_defect_cut_before_subresources>"✔ Cut while images are<br/>in flight"]
+    eng_defect_cut_note_recut>"✔ The cut note re-cut<br/>itself"]
+    eng_defect_cut_after_body>"✔ Trailing comment<br/>empties the body"]
+    eng_defect_cut_mid_word>"✔ Text cut mid-word"]
+    eng_cut_gaps["✔ Styled cut: the gaps"]
     eng_shadow_dom_upstream["⏸ Shadow DOM in Blitz"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
     eng_fork_memmap_shim["⏸ Fork fix for font<br/>file mapping"]
@@ -74,9 +79,15 @@ flowchart TB
     eng_defect_ledger_light_blocks ~~~ eng_load_status
     eng_cookie_jar ~~~ eng_cut_after_style
     eng_content_encoding ~~~ eng_decide_page_heap_10
-    eng_load_status ~~~ eng_shadow_dom_upstream
-    eng_cut_after_style ~~~ eng_fork_atomic_u64
-    eng_decide_page_heap_10 ~~~ eng_fork_memmap_shim
+    eng_load_status ~~~ eng_defect_cut_before_subresources
+    eng_cut_after_style ~~~ eng_defect_cut_note_recut
+    eng_decide_page_heap_10 ~~~ eng_defect_cut_after_body
+    eng_defect_cut_before_subresources ~~~ eng_defect_cut_mid_word
+    eng_defect_cut_note_recut ~~~ eng_defect_cut_mid_word
+    eng_defect_cut_after_body ~~~ eng_cut_gaps
+    eng_defect_cut_mid_word ~~~ eng_shadow_dom_upstream
+    eng_defect_cut_mid_word ~~~ eng_fork_atomic_u64
+    eng_cut_gaps ~~~ eng_fork_memmap_shim
     eng_shadow_dom_upstream ~~~ eng_lazy_text_layout
     eng_fork_atomic_u64 ~~~ eng_lazy_text_layout
     eng_blitz_builds_esp --> eng_m0_go_no_go
@@ -109,6 +120,14 @@ flowchart TB
     eng_m1_blobstore_http_cache --> eng_load_status
     eng_defect_ledger_light_blocks --> eng_cut_after_style
     eng_cut_after_style --> eng_decide_page_heap_10
+    eng_cut_after_style --> eng_defect_cut_before_subresources
+    eng_cut_after_style --> eng_defect_cut_note_recut
+    eng_cut_after_style --> eng_defect_cut_after_body
+    eng_cut_after_style --> eng_defect_cut_mid_word
+    eng_defect_cut_before_subresources --> eng_cut_gaps
+    eng_defect_cut_note_recut --> eng_cut_gaps
+    eng_defect_cut_after_body --> eng_cut_gaps
+    eng_defect_cut_mid_word --> eng_cut_gaps
     eng_blitz_builds_esp --> eng_fork_atomic_u64
     eng_blitz_builds_esp --> eng_fork_memmap_shim
     eng_cut_after_style --> eng_lazy_text_layout
@@ -128,9 +147,9 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class eng_std_only_esp_idf,eng_m0_go_no_go,eng_decide_strip_cache_in_gate,eng_decide_dom_nodes_limit,eng_decide_dithering,eng_decide_page_heap_10 decided
     class eng_blitz_builds_esp,eng_raster_estimate mixed
-    class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_ledger_light_blocks succ
+    class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_ledger_light_blocks,eng_defect_cut_before_subresources,eng_defect_cut_note_recut,eng_defect_cut_after_body,eng_defect_cut_mid_word succ
     class eng_m1_host_mvp dead
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_cut_after_style unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_cut_after_style,eng_cut_gaps unrated
     class eng_defect_implicit_submit_multifield finding
     class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim parked
     class eng_lazy_text_layout next
@@ -177,6 +196,11 @@ flowchart TB
 | `eng-cut-after-style` | Cut the page after styling it | feature | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-defect-ledger-light-blocks |  |  | Styled before it is cut, with display:none, boxes and ::before/::after counted: ESP32 shows 185 of 342 KB (was 140), Einstein 291 of 1818 (was 275), Home automation all (was 273 of 317), textpage 87 of 100 (was 73); gate highest 10.68 MB | docs/m1/truncate.md; docs/m1/heap.md; crates/embedded-browser/src/cost.rs; crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/truncate_tests.rs; tools/measure/ledger_fit.py; tools/measure/src/heap_cap.rs |
 | `eng-decide-page-heap-10` | Give pages 1 MB more heap? | owner-decision | owner | done | n/a | 2026-11-30 | 2026-11-30 | eng-cut-after-style |  |  | Kept at 9 MB: the 1 MB margin for unseen page shapes stays; more text comes from lazy text layout instead | docs/m1/truncate.md |
 | `eng-lazy-text-layout` | Lay out text near the screen | feature | host | next | unrated |  |  | eng-cut-after-style |  |  |  | docs/m1/truncate.md; docs/m1/heap.md |
+| `eng-defect-cut-before-subresources` | Cut while images are in flight | defect | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-cut-after-style |  |  | With an image or a body stylesheet still loading, the first cut held back their whole reserve: 75 KB shown instead of 102 on a test page | docs/m1/truncate.md; crates/embedded-browser/src/truncate_tests.rs |
+| `eng-defect-cut-note-recut` | The cut note re-cut itself | defect | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-cut-after-style |  |  | A cut within one note (about 5 KB) of the budget re-cut the note and redrew the whole screen on every relayout | docs/m1/truncate.md; crates/embedded-browser/src/truncate_tests.rs |
+| `eng-defect-cut-after-body` | Trailing comment empties the body | defect | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-cut-after-style |  |  | A comment after </body>, when first over the budget, was treated like head content and the whole body was cut | crates/embedded-browser/src/cost.rs; crates/embedded-browser/src/truncate_tests.rs |
+| `eng-defect-cut-mid-word` | Text cut mid-word | defect | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-cut-after-style |  |  | A long text with a line break only in its first half was cut mid-word, as the word breaks were never tried | crates/embedded-browser/src/cost.rs; crates/embedded-browser/src/truncate_tests.rs |
+| `eng-cut-gaps` | Styled cut: the gaps | feature | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-defect-cut-before-subresources, eng-defect-cut-note-recut, eng-defect-cut-after-body, eng-defect-cut-mid-word, js-quickjs-emulated |  |  | The first cut waits up to 2 s for subresources (late image: 102 KB shown, was 75), relayouts walk the tree once or not at all (was twice), and three cut bugs are fixed; gate unchanged, highest 10.63 MB | docs/m1/truncate.md; crates/embedded-browser/src/cost.rs; crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/truncate_tests.rs; crates/embedded-browser-js/src/lib.rs; docs/js/quickjs-emulated.md |
 
 ### Details per node
 
@@ -217,4 +241,9 @@ flowchart TB
 | `eng-cut-after-style` | Cut the page after styling it |  | Styled before it is cut, with display:none, boxes and ::before/::after counted: ESP32 shows 185 of 342 KB (was 140), Einstein 291 of 1818 (was 275), Home automation all (was 273 of 317), textpage 87 of 100 (was 73); gate highest 10.68 MB | Large pages are now cut after the browser knows what is hidden and what makes a box, so the estimate is closer to the real memory and long articles show more, with the same safety margin. | Done 2026-11-30, owner decision of the same day (keep the safe cut, estimate smarter). The parse stops on a bound of the parsed and styled tree (770 B/node, 2 B/text byte, 790 B/rule, plus the larger of the document bytes and the CSS reserve) or a read-ahead limit (the previous ledger at 4/5). At the first resolve, Stylo styles the parsed tree; src/cost.rs walks it and cuts on a block boundary where the styled bound (2.0 MB + 380 B per hidden node, 1610 per shown inline element, 2910 per box, 980 per ::before/::after, 280 per whitespace text node, 41 per text byte, 87 per long-text byte rounded up to a power of two, 790 per rule, 4 per pixel, plus emptied node slots) passes page_heap (9 MB, unchanged). Checked again before every layout. LP over 129 pages: Wikipedia over-predicted by 0.8-2.8 MB (main's weights: 2.5-4 MB; a parser-count bound refit with the new shapes: 1.6-6.9); 7 held-out pages under it; leave-one-out misses up to 1.52 MB for shapes unlike any other. Found and fixed: main's ledger is 3.4 MB under ::before/::after rows, and the 6000-row heap-cap-pseudo aborts on main. A linear long-text charge let a 68 KB pre reach 11.94 MB; now rounded up to a power of two. Node slots of a cut stay allocated (1.4 MB on Einstein without read-ahead limit). Time: styling the dropped part plus the walks adds about 150-250 ms (20-30 %) to a cut page's load on host wasm, 5 ms to an uncut one. Evaluated, not built: ballast (page_heap 10 MB under a 13 MB cap passes everything, highest 11.94 MB, ESP32 275 KB, Einstein 343 KB; same as raising page_heap 1 MB, nondeterministic on the device; owner call eng-decide-page-heap-10), lazy text layout (eng-lazy-text-layout). Real allocator bytes in the core were not used: the brief requires no allocator reads in the core. |  |  |  |  |
 | `eng-decide-page-heap-10` | Give pages 1 MB more heap? |  | Kept at 9 MB: the 1 MB margin for unseen page shapes stays; more text comes from lazy text layout instead | The owner decides whether to give pages 1 MB more of the 12 MB, with or without an emergency reserve in the board's allocator, in exchange for a smaller safety margin. | Decided 2026-11-30 by the owner: keep page_heap at 9 MB. Measured 2026-11-30: page_heap 10 MB under a 13 MB cap (12 + a 1 MB ballast) passes every gate and stress page, highest 11.94 MB (held: Tokyo); ESP32 shows 275 KB instead of 185, Einstein 343 instead of 291, World War I 351 instead of 299. The 1 MB margin covers page shapes the fit has not seen (leave-one-out misses up to 1.52 MB). A ballast cannot react inside layout or raster, where the peak is, and whether it trips depends on PSRAM fragmentation. |  |  |  |  |
 | `eng-lazy-text-layout` | Lay out text near the screen |  |  | Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole. | Estimated 2026-11-30, not built: Parley is 22 % of ESP32's retained heap and 48 % of textpage's (docs/m1/heap.md), about 1.6 MB at ESP32's cut, worth 80-140 KB more shown (about the whole ESP32 article, Einstein to about 370 KB). A Blitz-fork patch of about 600-1200 lines: inline layout keeps each block's measured size and drops the layout off screen; paint, hit testing, selection and text input rebuild it on demand; Taffy's measure cache must accept it. High risk (heap.md lever 7). The styled bound's text and box weights need a refit after it. |  |  |  |  |
+| `eng-defect-cut-before-subresources` | Cut while images are in flight |  | With an image or a body stylesheet still loading, the first cut held back their whole reserve: 75 KB shown instead of 102 on a test page | On a real network images arrive after the page; the cut, made at once and never undone, kept memory free for them and showed a quarter less text than the tests, where everything arrives at once. | Found 2026-11-30 with a test net that answers chosen URLs some ticks late. Blitz holds the first resolve only for stylesheets linked from the head, so a late head sheet changed nothing (102 KB). A late body sheet or image took the not-idle branch of fit_page: the left-over stylesheet reserve plus the full 1 MB image reserve, 75 KB shown. A page without a head sheet took it even with instant delivery (93 KB). Fixed by eng-cut-gaps. |  |  |  |  |
+| `eng-defect-cut-note-recut` | The cut note re-cut itself |  | A cut within one note (about 5 KB) of the budget re-cut the note and redrew the whole screen on every relayout | The 'page cut short' note was added after the memory check, so on some pages it pushed the page just over, and every later tap removed and re-added it and redrew the whole screen. | Found 2026-11-30 in a budget sweep: at page_heap 2 MB on 4000 paragraphs, each relayout found the styled note over the budget, cut it, appended a new one and set a full redraw. data-shown was recomputed from the new note's reused slab slot. Fixed by eng-cut-gaps (room for the note in the cut; data-shown only goes down). |  |  |  |  |
+| `eng-defect-cut-after-body` | Trailing comment empties the body |  | A comment after </body>, when first over the budget, was treated like head content and the whole body was cut | If a page just over the memory budget ended with a comment after its body, the browser showed an empty page instead of dropping the comment. | Found 2026-11-30 reading find_cut. html5ever puts a comment after </body> under <html>, after the body. find_cut cut at the body's first child for any node outside the body. Fixed by eng-cut-gaps: a node after the body is cut on its own. |  |  |  |  |
+| `eng-defect-cut-mid-word` | Text cut mid-word |  | A long text with a line break only in its first half was cut mid-word, as the word breaks were never tried | When a long block of text had to be cut in the middle, it could end in the middle of a word instead of at a space. | Found 2026-11-30 reading find_cut: the line-break search fell back to a word break only if the text had no line break at all, and a line break in the first half failed the half-way check. Fixed by eng-cut-gaps. |  |  |  |  |
+| `eng-cut-gaps` | Styled cut: the gaps |  | The first cut waits up to 2 s for subresources (late image: 102 KB shown, was 75), relayouts walk the tree once or not at all (was twice), and three cut bugs are fixed; gate unchanged, highest 10.63 MB | Long pages are cut the same way whether their images arrive early or late, taps on long pages no longer recount the whole page, and a few edge cases of the cut are fixed. | Done 2026-11-30. A page that loses content to the cut waits for every subresource before the first cut, up to CUT_WAIT_MS (2 s after the document arrived; the value is an owner call); nothing is laid out or drawn meanwhile. Past it, the cut keeps the reserves as before. fit_page skips the walk unless some restyle damage needs a relayout or a delivery set a full redraw (cost::layout_may_change follows only the damaged subtrees), and walks once instead of twice otherwise. Host, 20 k nodes: a walk 0.7-1.0 ms, about a third of a 5 ms tap tick before. The cut leaves room for its note (cost::NOTE), a node after the body is cut on its own, and a text cut tries a word break after an early line break. QuickJS: Engine::from_bytecode is now an unsafe fn (QuickJS does not validate bytecode). page_heap stays 9 MB. heap-cap (committed pages) unchanged within 0.02 MB, shown KB identical, highest 10.63 MB, device totals at most 14.26 MB: FileNet answers everything in one tick, so the gate's pages were already idle at the first cut. |  |  |  |  |
 <!-- END GENERATED: table-eng -->
