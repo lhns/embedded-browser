@@ -35,6 +35,19 @@ RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-too
     && rm -rf ${CARGO_HOME}/registry ${CARGO_HOME}/git \
     && chmod -R a+rwX /opt/rust
 
+# Espressif's QEMU for the esp32p4 machine (the release docker/s3.Dockerfile pins), so CI boots the
+# P4 firmware in this image (scripts/qemu-p4-hello-blitz.sh with EB_QEMU_IMAGE).
+ARG QEMU_TAG=esp-develop-9.2.2-20261109
+ARG QEMU_VER=esp_develop_9.2.2_20261109
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libsdl2-2.0-0 libslirp0 libpixman-1-0 libglib2.0-0 libgcrypt20 xz-utils \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL -o /tmp/qemu.tar.xz \
+      "https://github.com/espressif/qemu/releases/download/${QEMU_TAG}/qemu-riscv32-softmmu-${QEMU_VER}-x86_64-linux-gnu.tar.xz" \
+    && mkdir -p /opt/qemu-riscv32 && tar -xJf /tmp/qemu.tar.xz -C /opt/qemu-riscv32 --strip-components=1 \
+    && rm /tmp/qemu.tar.xz \
+    && ln -s /opt/qemu-riscv32/bin/qemu-system-riscv32 /usr/local/bin/qemu-system-riscv32
+
 # esp-idf-sys uses the activated ESP-IDF environment instead of installing its own.
 ENV ESP_IDF_TOOLS_INSTALL_DIR=fromenv ESP_IDF_VERSION=${ESP_IDF_VERSION} MCU=esp32p4 \
     LIBCLANG_PATH=/usr/lib/llvm-18/lib

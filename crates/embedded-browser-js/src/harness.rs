@@ -2,7 +2,7 @@
 //! (as if deferred), DOMContentLoaded/load, a virtual-clock event loop with canned network
 //! replies, then a synthetic click or change on every element with a handler.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::ffi::CString;
 use std::path::{Path, PathBuf};
@@ -12,98 +12,63 @@ use std::time::{Duration, Instant};
 use rquickjs::loader::{ImportAttributes, Loader, Resolver};
 use rquickjs::promise::PromiseState;
 use rquickjs::{
-    Context, Ctx, Function, Module, Object, Persistent, Runtime, Value, allocator::Allocator,
-    allocator::RustAllocator, module::Declared, qjs,
+    Context, Ctx, Function, Module, Object, Persistent, Runtime, Value, module::Declared, qjs,
 };
 
-use crate::html;
+use crate::alloc::{Counter, CountingAllocator};
 
-const STUB_DOM: &str = include_str!("stub_dom.js");
+mod html;
+
+const STUB_DOM: &str = include_str!("harness/stub_dom.js");
 /// Virtual time the event loop runs after load, and after each interaction.
 const LOAD_LOOP_MS: f64 = 10_000.0;
 const INTERACT_LOOP_MS: f64 = 3_000.0;
 /// Caps so polling pages and big SPAs end.
 const MAX_TASKS: usize = 5_000;
 const MAX_INTERACTIONS: usize = 200;
-const WALL_LIMIT: Duration = Duration::from_secs(20);
 
-/// Heap accounting shared with the allocator: the same per-block accounting QuickJS uses
-/// (usable size plus 8 bytes), but over the allocator QuickJS actually calls, so its arena
-/// pages count in full.
+/// Read access to the page, its scripts and modules; paths are as the page names them,
+/// normalised (`..` and `.` resolved).
+pub trait Files {
+    fn read(&self, path: &Path) -> Option<String>;
+}
+
+/// In-memory files keyed by `/`-separated normalised path.
 #[derive(Default)]
-pub struct Counter {
-    cur: Cell<usize>,
-    peak: Cell<usize>,
-}
+pub struct MemFiles(pub std::collections::BTreeMap<String, String>);
 
-impl Counter {
-    fn add(&self, n: usize) {
-        let c = self.cur.get() + n;
-        self.cur.set(c);
-        if c > self.peak.get() {
-            self.peak.set(c);
-        }
-    }
-    fn sub(&self, n: usize) {
-        self.cur.set(self.cur.get() - n);
-    }
-    pub fn current(&self) -> usize {
-        self.cur.get()
-    }
-    pub fn peak(&self) -> usize {
-        self.peak.get()
-    }
-    fn reset_peak(&self) {
-        self.peak.set(self.cur.get());
+impl Files for MemFiles {
+    fn read(&self, path: &Path) -> Option<String> {
+        self.0.get(&slashed(&normalize(path))).cloned()
     }
 }
 
-const OVERHEAD: usize = 8;
+fn slashed(p: &Path) -> String {
+    p.to_string_lossy().replace('\\', "/")
+}
 
-struct CountingAllocator(Rc<Counter>);
+/// Run parameters.
+#[derive(Debug, Clone)]
+pub struct Options {
+    /// `set_memory_limit` on top of the stub DOM's own heap (a device implements the DOM
+    /// natively, so the stub's JS heap is excluded).
+    pub cap: Option<usize>,
+    /// Load page scripts as stripped bytecode (no retained source).
+    pub strip_pages: bool,
+    /// JS stack limit in bytes.
+    pub stack: usize,
+    /// Wall-clock limit of the whole run, enforced by the interrupt handler.
+    pub wall_limit: Duration,
+}
 
-// SAFETY: every call is forwarded to RustAllocator, which upholds the trait's contract; we only
-// read sizes of blocks it returned.
-unsafe impl Allocator for CountingAllocator {
-    fn alloc(&mut self, size: usize) -> *mut u8 {
-        let p = RustAllocator.alloc(size);
-        if !p.is_null() {
-            self.0
-                .add(unsafe { RustAllocator::usable_size(p) } + OVERHEAD);
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            cap: None,
+            strip_pages: false,
+            stack: 512 << 10,
+            wall_limit: Duration::from_secs(20),
         }
-        p
-    }
-    fn calloc(&mut self, count: usize, size: usize) -> *mut u8 {
-        let p = RustAllocator.calloc(count, size);
-        if !p.is_null() {
-            self.0
-                .add(unsafe { RustAllocator::usable_size(p) } + OVERHEAD);
-        }
-        p
-    }
-    unsafe fn dealloc(&mut self, ptr: *mut u8) {
-        unsafe {
-            self.0.sub(RustAllocator::usable_size(ptr) + OVERHEAD);
-            RustAllocator.dealloc(ptr);
-        }
-    }
-    unsafe fn realloc(&mut self, ptr: *mut u8, new_size: usize) -> *mut u8 {
-        unsafe {
-            let old = if ptr.is_null() {
-                0
-            } else {
-                RustAllocator::usable_size(ptr) + OVERHEAD
-            };
-            let p = RustAllocator.realloc(ptr, new_size);
-            if !p.is_null() {
-                self.0.sub(old);
-                self.0.add(RustAllocator::usable_size(p) + OVERHEAD);
-            }
-            p
-        }
-    }
-    unsafe fn usable_size(ptr: *mut u8) -> usize {
-        unsafe { RustAllocator::usable_size(ptr) }
     }
 }
 
@@ -162,6 +127,10 @@ impl Outcome {
     pub fn completed(&self) -> bool {
         self.phases.last() == Some(&"interactions")
     }
+    /// A heap figure without the stub DOM's share (a device implements the DOM natively).
+    pub fn page_heap(&self, v: usize) -> usize {
+        v.saturating_sub(self.baseline.saturating_sub(self.context))
+    }
     pub fn source_bytes(&self) -> usize {
         self.scripts.iter().map(|s| s.bytes).sum::<usize>() + self.module_bytes
     }
@@ -169,11 +138,11 @@ impl Outcome {
 
 /// Resolves module specifiers against the importing file, and absolute paths against the
 /// page directory.
-struct FsResolver {
+struct PathResolver {
     root: PathBuf,
 }
 
-impl Resolver for FsResolver {
+impl Resolver for PathResolver {
     fn resolve<'js>(
         &mut self,
         _ctx: &Ctx<'js>,
@@ -188,7 +157,7 @@ impl Resolver for FsResolver {
         } else {
             return Err(rquickjs::Error::new_resolving(base, name));
         };
-        Ok(normalize(&path).to_string_lossy().replace('\\', "/"))
+        Ok(slashed(&normalize(&path)))
     }
 }
 
@@ -213,7 +182,8 @@ struct ModuleStats {
     compile: Duration,
 }
 
-struct FsLoader {
+struct FileLoader {
+    files: Rc<dyn Files>,
     stats: Rc<RefCell<ModuleStats>>,
     root: PathBuf,
     origin: String,
@@ -222,7 +192,7 @@ struct FsLoader {
 /// Gives a module an http `import.meta.url` under the page origin, since bundles resolve
 /// assets with `new URL(x, import.meta.url)`.
 fn set_meta_url(m: &Module<Declared>, path: &str, root: &Path, origin: &str) {
-    let root = normalize(root).to_string_lossy().replace('\\', "/");
+    let root = slashed(&normalize(root));
     let rel = path
         .strip_prefix(root.as_str())
         .unwrap_or(path)
@@ -244,14 +214,17 @@ fn fixture_origin(fixtures: &str) -> String {
     url[..end].to_string()
 }
 
-impl Loader for FsLoader {
+impl Loader for FileLoader {
     fn load<'js>(
         &mut self,
         ctx: &Ctx<'js>,
         name: &str,
         _attributes: Option<ImportAttributes<'js>>,
     ) -> rquickjs::Result<Module<'js, Declared>> {
-        let src = std::fs::read(name).map_err(|_| rquickjs::Error::new_loading(name))?;
+        let src = self
+            .files
+            .read(Path::new(name))
+            .ok_or_else(|| rquickjs::Error::new_loading(name))?;
         let t = Instant::now();
         let m = Module::declare(ctx.clone(), name, src.clone())?;
         set_meta_url(&m, name, &self.root, &self.origin);
@@ -362,10 +335,9 @@ fn run_compiled<'js>(ctx: &Ctx<'js>, func: Compiled) -> Result<Value<'js>, Strin
     Ok(r)
 }
 
-/// Runs `item` once. `cap` is passed to `set_memory_limit`, on top of the stub DOM's own
-/// heap (a device would implement the DOM natively, so the stub's JS heap is excluded).
-/// `strip_pages` loads page scripts as stripped bytecode (no retained source).
-pub fn run(item: &Item, cap: Option<usize>, strip_pages: bool) -> Outcome {
+/// Runs `item` once.
+pub fn run(files: Rc<dyn Files>, item: &Item, opts: &Options) -> Outcome {
+    let (cap, strip_pages) = (opts.cap, opts.strip_pages);
     let mut out = Outcome::default();
     let counter = Rc::new(Counter::default());
     let errors = Rc::new(RefCell::new(Vec::<String>::new()));
@@ -379,13 +351,8 @@ pub fn run(item: &Item, cap: Option<usize>, strip_pages: bool) -> Outcome {
             return out;
         }
     };
-    // JS stack limit; JS_SPIKE_STACK_KB overrides it to test smaller device stacks.
-    let stack_kb = std::env::var("JS_SPIKE_STACK_KB")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(512);
-    rt.set_max_stack_size(stack_kb * 1024);
-    let deadline = Instant::now() + WALL_LIMIT;
+    rt.set_max_stack_size(opts.stack);
+    let deadline = Instant::now() + opts.wall_limit;
     rt.set_interrupt_handler(Some(Box::new(move || Instant::now() > deadline)));
     {
         let errors = errors.clone();
@@ -399,8 +366,9 @@ pub fn run(item: &Item, cap: Option<usize>, strip_pages: bool) -> Outcome {
     }
     let root = item.page.parent().unwrap_or(Path::new(".")).to_path_buf();
     rt.set_loader(
-        FsResolver { root: root.clone() },
-        FsLoader {
+        PathResolver { root: root.clone() },
+        FileLoader {
+            files: files.clone(),
             stats: mstats.clone(),
             root: root.clone(),
             origin: fixture_origin(&item.fixtures),
@@ -418,13 +386,10 @@ pub fn run(item: &Item, cap: Option<usize>, strip_pages: bool) -> Outcome {
     out.context = counter.current();
     out.phases.push("context");
 
-    let html_src = match std::fs::read_to_string(&item.page) {
-        Ok(s) => s,
-        Err(e) => {
-            out.errors
-                .push(format!("page {}: {e}", item.page.display()));
-            return out;
-        }
+    let Some(html_src) = files.read(&item.page) else {
+        out.errors
+            .push(format!("page {}: cannot read", item.page.display()));
+        return out;
     };
 
     let m_context = rt.memory_usage().malloc_size;
@@ -509,13 +474,13 @@ pub fn run(item: &Item, cap: Option<usize>, strip_pages: bool) -> Outcome {
                 let (name, source) = match src {
                     Some(s) => {
                         let path = root.join(s.trim_start_matches('/'));
-                        match std::fs::read_to_string(&path) {
-                            Ok(t) => (normalize(&path).to_string_lossy().replace('\\', "/"), t),
-                            Err(e) => {
-                                errors.borrow_mut().push(format!(
-                                    "script {s}: cannot read {}: {e}",
-                                    path.display()
-                                ));
+                        let path = normalize(&path);
+                        match files.read(&path) {
+                            Some(t) => (slashed(&path), t),
+                            None => {
+                                errors
+                                    .borrow_mut()
+                                    .push(format!("script {s}: cannot read {}", path.display()));
                                 continue;
                             }
                         }
@@ -672,21 +637,22 @@ pub fn run(item: &Item, cap: Option<usize>, strip_pages: bool) -> Outcome {
 }
 
 /// Runs an empty page, for the runtime + context + stub DOM baseline.
-pub fn run_empty() -> Outcome {
-    let dir = std::env::temp_dir().join("js-spike-empty");
-    let _ = std::fs::create_dir_all(&dir);
-    let page = dir.join("index.html");
-    let _ = std::fs::write(
-        &page,
-        "<!doctype html><html><head></head><body></body></html>",
+pub fn run_empty(opts: &Options) -> Outcome {
+    let page = PathBuf::from("empty/index.html");
+    let files = MemFiles(
+        [(
+            slashed(&page),
+            "<!doctype html><html><head></head><body></body></html>".to_string(),
+        )]
+        .into(),
     );
     run(
+        Rc::new(files),
         &Item {
             name: "empty".into(),
             page,
             fixtures: "{}".into(),
         },
-        None,
-        false,
+        opts,
     )
 }

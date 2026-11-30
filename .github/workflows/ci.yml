@@ -22,6 +22,9 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # The device measurement suite (feature bench) is not enabled by any workspace member.
+      - run: cargo clippy -p embedded-browser-js --all-targets --all-features -- -D warnings
+      - run: cargo test -p embedded-browser-js --all-features
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -71,10 +74,16 @@ jobs:
           filters: |
             cross:
               - 'crates/**'
+              - 'tools/js-spike/**'
+              - 'testpages/js/**'
+              - 'Cargo.toml'
               - 'boards/p4-*/**'
               - 'boards/patches/**'
               - 'docker/p4*'
               - 'scripts/build-firmware.sh'
+              - 'scripts/esp-*'
+              - 'scripts/qemu-p4*'
+              - 'scripts/qemu-patch-*'
               - 'scripts/size-*'
               - 'budget.toml'
               - '.github/workflows/ci.yml'
@@ -88,6 +97,10 @@ jobs:
               - 'crates/embedded-browser/**'
               - 'crates/embedded-browser-assets/**'
               - 'crates/embedded-browser-esp/**'
+              - 'crates/embedded-browser-js/**'
+              - 'tools/js-spike/**'
+              - 'testpages/js/**'
+              - 'Cargo.toml'
               - 'testpages/dashboard.html'
               - 'budget.toml'
               - 'docker/s3*'
@@ -97,6 +110,7 @@ jobs:
               - 'scripts/qemu*'
               - 'scripts/build-*'
               - 'scripts/scan-*'
+              - 'scripts/esp-*'
               - '.github/workflows/ci.yml'
 
   # The corpus through the core API on 32-bit wasm under a capped heap: fails over the P4
@@ -126,8 +140,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.cross == 'true'
     runs-on: ubuntu-latest
-    # First run (cold caches): ~15 min, of which ~8 min image build and ~5 min cargo build.
-    timeout-minutes: 90
+    # First run (cold caches): ~15 min, of which ~8 min image build and ~5 min cargo build; the JS
+    # builds add a feature rebuild and a second (QEMU) target dir, and the QEMU run ~3 min.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space for the image and the target dir
@@ -154,6 +169,28 @@ jobs:
             bash /repo/scripts/build-firmware.sh
           sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
       - run: scripts/size-gate.sh p4-function-ev out/p4-function-ev-esp32p4/app.bin
+      # The same hardware image with the JS engine and its measurement suite (docs/js/quickjs-emulated.md).
+      - name: Build firmware with JS
+        run: |
+          docker run --rm -v "$PWD:/repo" -v ~/eb-cache/registry:/opt/rust/cargo/registry \
+            -v ~/eb-cache/target:/tmp/eb-target -e OUT_DIR=/repo/out/js -e FEATURES="measured-set js-bench" eb-p4-build:ci \
+            bash /repo/scripts/build-firmware.sh
+          sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
+      - run: scripts/size-gate.sh p4-function-ev-js out/js/p4-function-ev-esp32p4/app.bin
+      # The emulator variant (PSRAM shim, own target dir: its sdkconfig differs) in the image's QEMU,
+      # with an instruction count: the JS measurements must reach "js: done".
+      - name: Build the QEMU firmware with JS
+        run: |
+          mkdir -p ~/eb-cache/target-qemu
+          docker run --rm -v "$PWD:/repo" -v ~/eb-cache/registry:/opt/rust/cargo/registry \
+            -v ~/eb-cache/target-qemu:/tmp/eb-target -e OUT_DIR=/repo/out/qemu -e FEATURES="qemu js-bench" \
+            -e ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.qemu" eb-p4-build:ci \
+            bash /repo/scripts/build-firmware.sh
+          sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
+      - name: P4 in QEMU with JS (instruction count, must reach done)
+        run: |
+          EB_QEMU_IMAGE=eb-p4-build:ci JS=1 ICOUNT=0 TIMEOUT=1500 OUT_DIR="$PWD/out/qemu-p4-js" \
+            scripts/qemu-p4-hello-blitz.sh "$PWD/out/qemu/p4-function-ev-esp32p4" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -163,16 +200,19 @@ jobs:
             out/*/bootloader.bin
             out/*/firmware.elf
             out/*/*.txt
+            out/js/*/app.bin
+            out/js/*/*.txt
+            out/qemu-p4-js/serial.log
 
   # S3 in Espressif's QEMU: the screenshot test, then the hello-Blitz firmware (software-atomics target,
   # fearless_simd fork): realign scan and a run to `eb-hello: done`; then the engine itself
   # (boards/s3-qemu-browser): realign scan, size gate, dashboard screenshot from flash and over
-  # HTTP against its golden. Cold caches: ~60 min.
+  # HTTP against its golden, then the same with the JS suite (flash only). Cold caches: ~60 min plus ~25 for JS.
   qemu-s3:
     needs: changes
     if: needs.changes.outputs.s3 == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space for three firmware target dirs
@@ -204,6 +244,11 @@ jobs:
       - name: Engine on the S3 in QEMU (realign scan, dashboard golden from flash and over HTTP)
         run: EB_S3_CACHE="$PWD/.cache/eb-s3" scripts/qemu-s3-browser.sh
       - run: scripts/size-gate.sh s3-qemu-browser out/qemu-s3-browser/app.bin
+      - name: Engine with JS on the S3 in QEMU (JS measurements to done, then the dashboard golden from flash)
+        run: |
+          EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=js-bench MODES=flash READY_TIMEOUT=1800 OUT_DIR="$PWD/out/qemu-s3-browser-js" \
+            scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: scripts/size-gate.sh s3-qemu-browser-js out/qemu-s3-browser-js/app.bin
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -217,3 +262,5 @@ jobs:
             out/qemu-s3-browser/*/diff.png
             out/qemu-s3-browser/*/serial.log
             out/qemu-s3-browser/save-image.txt
+            out/qemu-s3-browser-js/*/serial.log
+            out/qemu-s3-browser-js/save-image.txt

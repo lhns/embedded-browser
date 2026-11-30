@@ -13,10 +13,18 @@ publish = false
 name = "s3-qemu-browser"
 harness = false
 
+[features]
+# QuickJS-ng (crates/embedded-browser-js, ADR 0004): the engine, checked with a one-line eval
+# before the page loads. `js-bench` adds the device measurement suite (docs/js/quickjs-emulated.md).
+js = ["dep:embedded-browser-js"]
+js-bench = ["js", "embedded-browser-js/bench"]
+
 [dependencies]
 embedded-browser = { path = "../../crates/embedded-browser" }
 embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
 esp-idf-svc = "0.54"
+# bindgen: rquickjs-sys ships no bindings for the ESP targets (scripts/esp-cc-env.sh sets it up).
+embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen"], optional = true }
 
 [build-dependencies]
 embuild = { version = "0.33.7", features = ["espidf"] }

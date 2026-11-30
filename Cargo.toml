@@ -4,6 +4,7 @@ members = [
     "crates/embedded-browser",
     "crates/embedded-browser-assets",
     "crates/embedded-browser-sim",
+    "crates/embedded-browser-js",
     "tools/js-spike",
     "tools/measure",
 ]

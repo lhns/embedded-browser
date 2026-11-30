@@ -42,7 +42,7 @@ with the real corpus scripts? Date: 2026-11-27. Tool: `tools/js-spike`.
   - A capped run **passes** when it completes every phase with the same exceptions and the
     same API log as the uncapped run. An out-of-memory error swallowed by a page shows up as a
     different log.
-- **Stub DOM:** `tools/js-spike/src/stub_dom.js` is a logging stub DOM in JS.
+- **Stub DOM:** `crates/embedded-browser-js/src/harness/stub_dom.js` is a logging stub DOM in JS.
   - It builds real (small) node trees from the page HTML, so `querySelector`, `innerHTML`,
     `DOMParser` and `<template>` behave.
   - Every member read through Proxies is logged as `<interface>.<member>`.

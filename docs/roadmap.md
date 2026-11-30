@@ -89,9 +89,9 @@ Owner calls are the purple shape. A decided owner call is drawn; an open one is 
 ## Ratings
 
 <!-- BEGIN GENERATED: ratings -->
-5 of 11 rated nodes are confirmed by the owner.
+5 of 12 rated nodes are confirmed by the owner.
 
-Not yet confirmed: `eng-m1-host-mvp`, `js-rust-engine-boa`, `js-rust-engine-nova`, `js-rust-engine-brimstone`, `js-rust-engine-viperjs`, `js-engine-bakeoff`.
+Not yet confirmed: `eng-m1-host-mvp`, `js-rust-engine-boa`, `js-rust-engine-nova`, `js-rust-engine-brimstone`, `js-rust-engine-viperjs`, `js-engine-bakeoff`, `js-quickjs-emulated`.
 <!-- END GENERATED: ratings -->
 
 ## Overview
@@ -214,7 +214,7 @@ Generated on 2026-11-30.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Nov 2026</b>: 40 done, 5 abandoned</summary>
+<details><summary><b>Nov 2026</b>: 43 done, 5 abandoned</summary>
 
 - `ci-emulation-check`: Check ESP32 emulation options (✔ done · mixed). See whether the P4 boots in QEMU or Wokwi; otherwise emulate only the S3.
 - `ci-workspace-skeleton`: Workspace skeleton (✔ done · unrated). Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow.
@@ -262,6 +262,9 @@ Generated on 2026-11-30.
 - `js-rust-engine-viperjs`: ViperJS as the device JS engine (✖ dead end). Check whether ViperJS, a young dependency-free JavaScript engine written in Rust with heap and time budgets, could replace QuickJS-ng on the device.
 - `plat-esp-adapters-s3-qemu`: Engine on the S3 in QEMU (✔ done · unrated). The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot.
 - `eng-cut-after-style`: Cut the page after styling it (✔ done · unrated). Large pages are now cut after the browser knows what is hidden and what makes a box, so the estimate is closer to the real memory and long articles show more, with the same safety margin.
+- `js-engine-quickjs-ng`: QuickJS-ng as the JS engine (✔ done · n/a). The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later.
+- `js-on-device-s3`: JavaScript on the S3 boards too (✔ done · n/a). The owner decided that the S3 boards also run JavaScript on the device, although their flash is nearly full; room comes from trimming elsewhere, and raising the 8 MiB image budget needs the owner's approval.
+- `js-quickjs-emulated`: QuickJS runs in the emulators (✔ done · successful). Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts.
 
 </details>
 <!-- END GENERATED: done-by-month -->
@@ -273,7 +276,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 35 nodes (27 done, 4 next, 3 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 7 nodes (3 done, 4 blocked)
-- [js - JavaScript](roadmap/tracks/js.md): 11 nodes (3 done, 1 blocked, 3 parked, 4 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 14 nodes (6 done, 1 blocked, 3 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 5 nodes (4 done, 1 next)
 - [doc - documentation](roadmap/tracks/doc.md): 3 nodes (3 done)
 <!-- END GENERATED: tracks -->

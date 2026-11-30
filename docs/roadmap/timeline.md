@@ -53,6 +53,9 @@ gantt
     Brimstone as the device JS engine :crit, js_rust_engine_brimstone, 2026-11-29, 2026-11-29
     ViperJS as the device JS engine :crit, js_rust_engine_viperjs, 2026-11-29, 2026-11-29
     Rust JS engines against QuickJS :js_engine_bakeoff, 2026-11-29, 2026-11-29
+    QuickJS-ng as the JS engine :js_engine_quickjs_ng, 2026-11-30, 2026-11-30
+    JavaScript on the S3 boards too :js_on_device_s3, 2026-11-30, 2026-11-30
+    QuickJS runs in the emulators :js_quickjs_emulated, 2026-11-30, 2026-11-30
     section ci - build and test
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27

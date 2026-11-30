@@ -21,6 +21,10 @@ measured-set = ["blitz-dom/floats", "dep:image", "dep:ttf-noto-sans"]
 # probe, so boot continues without PSRAM (sdkconfig.defaults.qemu) and main() adds the window to
 # the heap itself. Never use it for hardware images.
 qemu = []
+# QuickJS-ng (crates/embedded-browser-js, ADR 0004): the engine, checked with a one-line eval
+# after the page. `js-bench` adds the device measurement suite (docs/js/quickjs-emulated.md).
+js = ["dep:embedded-browser-js"]
+js-bench = ["js", "embedded-browser-js/bench"]
 
 [dependencies]
 # Blitz pinned as in ADR 0002, minimal features: no svg, woff, accessibility, system fonts,
@@ -34,6 +38,8 @@ anyrender_vello_cpu = { version = "0.19", default-features = false, features = [
 parley = { version = "0.13", default-features = false, features = ["std"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"], optional = true }
 ttf-noto-sans = { version = "0.1.2", features = ["regular", "bold"], optional = true }
+# bindgen: rquickjs-sys ships no bindings for the ESP targets (scripts/esp-cc-env.sh sets it up).
+embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen"], optional = true }
 
 [target.'cfg(target_os = "espidf")'.dependencies]
 esp-idf-sys = { version = "0.39", features = ["std", "binstart"] }

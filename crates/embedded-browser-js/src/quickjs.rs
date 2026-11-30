@@ -1,0 +1,385 @@
+//! The QuickJS-ng engine (rquickjs). Compile-only, bytecode and eval-function go through raw
+//! `JSValue`s: a `Value` holds a context reference that would leak if forgotten when
+//! ownership passes to `JS_EvalFunction`.
+
+use std::cell::Cell;
+use std::ffi::CString;
+use std::mem::ManuallyDrop;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use rquickjs::convert::Coerced;
+use rquickjs::{Context, Ctx, Runtime, Value, qjs};
+
+use crate::alloc::{Counter, CountingAllocator};
+use crate::{Engine, Error, Heap, Limits};
+
+pub struct QuickJs {
+    // Declared before `rt` so the context drops first.
+    ctx: Context,
+    rt: Runtime,
+    counter: Rc<Counter>,
+    deadline: Rc<Cell<Option<Instant>>>,
+    time: Option<Duration>,
+}
+
+/// A compiled function, freed on drop unless `run` consumes it.
+pub struct Script<'e> {
+    engine: &'e QuickJs,
+    value: qjs::JSValue,
+}
+
+impl Script<'_> {
+    fn into_raw(self) -> qjs::JSValue {
+        ManuallyDrop::new(self).value
+    }
+}
+
+impl Drop for Script<'_> {
+    fn drop(&mut self) {
+        // SAFETY: `value` is an owned reference in this engine's context, which the borrow
+        // keeps alive.
+        self.engine
+            .ctx
+            .with(|ctx| unsafe { qjs::JS_FreeValue(ctx.as_raw().as_ptr(), self.value) });
+    }
+}
+
+/// `Name: message` of a thrown value; a fixed text for null (the engine had no memory left
+/// to build an error object).
+fn exception_text(ctx: &Ctx) -> String {
+    let v = ctx.catch();
+    if v.is_null() || v.is_undefined() {
+        return "out of memory (null exception)".into();
+    }
+    if let Some(o) = v.as_object() {
+        let msg: Option<String> = o.get("message").ok();
+        if let Some(m) = msg {
+            let name: Option<String> = o.get("name").ok();
+            return format!("{}: {m}", name.unwrap_or_else(|| "Error".into()));
+        }
+    }
+    match v.get::<Coerced<String>>() {
+        Ok(s) => s.0,
+        Err(_) => format!("{v:?}"),
+    }
+}
+
+fn js_err(ctx: &Ctx) -> Error {
+    Error::Js(exception_text(ctx))
+}
+
+impl QuickJs {
+    /// Starts a call's time budget.
+    fn arm(&self) {
+        self.deadline.set(self.time.map(|t| Instant::now() + t));
+    }
+
+    fn compile_raw(&self, name: &str, source: &str) -> Result<qjs::JSValue, Error> {
+        let csrc = CString::new(source).map_err(|_| Error::Engine("source contains NUL".into()))?;
+        let cname = CString::new(name).map_err(|_| Error::Engine("name contains NUL".into()))?;
+        let flags = (qjs::JS_EVAL_TYPE_GLOBAL | qjs::JS_EVAL_FLAG_COMPILE_ONLY) as i32;
+        self.arm();
+        self.ctx.with(|ctx| {
+            // SAFETY: csrc is NUL-terminated as JS_Eval requires.
+            let raw = unsafe {
+                qjs::JS_Eval(
+                    ctx.as_raw().as_ptr(),
+                    csrc.as_ptr(),
+                    source.len() as _,
+                    cname.as_ptr(),
+                    flags,
+                )
+            };
+            if unsafe { qjs::JS_IsException(raw) } {
+                return Err(js_err(&ctx));
+            }
+            Ok(raw)
+        })
+    }
+
+    /// Runs a compiled function (consuming it), then the pending jobs; returns the completion
+    /// value as a string when `want` is set.
+    fn run_raw(&self, func: qjs::JSValue, want: bool) -> Result<String, Error> {
+        self.arm();
+        self.ctx.with(|ctx| {
+            // SAFETY: JS_EvalFunction takes ownership of `func`; its result is owned and
+            // released by Value's drop.
+            let r = unsafe {
+                Value::from_raw(
+                    ctx.clone(),
+                    qjs::JS_EvalFunction(ctx.as_raw().as_ptr(), func),
+                )
+            };
+            if r.is_exception() {
+                return Err(js_err(&ctx));
+            }
+            let text = if want {
+                match r.get::<Coerced<String>>() {
+                    Ok(s) => s.0,
+                    Err(_) => return Err(js_err(&ctx)),
+                }
+            } else {
+                String::new()
+            };
+            drop(r);
+            // Not Ctx::execute_pending_job: it discards the exception of a failed job.
+            let rt = unsafe { qjs::JS_GetRuntime(ctx.as_raw().as_ptr()) };
+            loop {
+                let mut job_ctx = std::ptr::null_mut();
+                let n = unsafe { qjs::JS_ExecutePendingJob(rt, &mut job_ctx) };
+                if n < 0 {
+                    return Err(js_err(&ctx));
+                }
+                if n == 0 {
+                    break;
+                }
+            }
+            Ok(text)
+        })
+    }
+
+    /// A script's value belongs to the runtime that compiled it.
+    fn own(&self, script: &Script<'_>) -> Result<(), Error> {
+        if std::ptr::eq(script.engine, self) {
+            Ok(())
+        } else {
+            Err(Error::Engine("script belongs to another engine".into()))
+        }
+    }
+
+    /// Runs a garbage collection (heap figures at rest).
+    pub fn gc(&self) {
+        self.rt.run_gc();
+    }
+}
+
+impl Engine for QuickJs {
+    type Script<'e> = Script<'e>;
+
+    fn new(limits: &Limits) -> Result<Self, Error> {
+        let counter = Rc::new(Counter::default());
+        let rt = Runtime::new_with_alloc(CountingAllocator(counter.clone()))
+            .map_err(|e| Error::Engine(format!("runtime: {e}")))?;
+        rt.set_memory_limit(limits.memory);
+        rt.set_max_stack_size(limits.stack);
+        let deadline = Rc::new(Cell::new(None::<Instant>));
+        let d = deadline.clone();
+        rt.set_interrupt_handler(Some(Box::new(move || {
+            d.get().is_some_and(|d| Instant::now() > d)
+        })));
+        let ctx = Context::full(&rt).map_err(|e| Error::Engine(format!("context: {e}")))?;
+        Ok(Self {
+            ctx,
+            rt,
+            counter,
+            deadline,
+            time: limits.time,
+        })
+    }
+
+    fn name() -> String {
+        // SAFETY: JS_GetVersion returns a static NUL-terminated string.
+        let v = unsafe { std::ffi::CStr::from_ptr(qjs::JS_GetVersion()) };
+        format!("QuickJS-ng {}", v.to_string_lossy())
+    }
+
+    fn compile<'e>(&'e self, name: &str, source: &str) -> Result<Script<'e>, Error> {
+        let value = self.compile_raw(name, source)?;
+        Ok(Script {
+            engine: self,
+            value,
+        })
+    }
+
+    fn to_bytecode(&self, script: &Script<'_>) -> Result<Vec<u8>, Error> {
+        self.own(script)?;
+        let flags = (qjs::JS_WRITE_OBJ_BYTECODE | qjs::JS_WRITE_OBJ_STRIP_SOURCE) as i32;
+        self.ctx.with(|ctx| {
+            let c = ctx.as_raw().as_ptr();
+            let mut len = 0;
+            // SAFETY: the script's value is a live function; the buffer is freed with js_free.
+            unsafe {
+                let buf = qjs::JS_WriteObject(c, &mut len, script.value, flags);
+                if buf.is_null() {
+                    return Err(js_err(&ctx));
+                }
+                let bytes = std::slice::from_raw_parts(buf, len as usize).to_vec();
+                qjs::js_free(c, buf.cast());
+                Ok(bytes)
+            }
+        })
+    }
+
+    fn from_bytecode<'e>(&'e self, bytes: &[u8]) -> Result<Script<'e>, Error> {
+        let value = self.ctx.with(|ctx| {
+            // SAFETY: the buffer outlives the call; JS_ReadObject copies what it keeps.
+            let v = unsafe {
+                qjs::JS_ReadObject(
+                    ctx.as_raw().as_ptr(),
+                    bytes.as_ptr(),
+                    bytes.len() as _,
+                    qjs::JS_READ_OBJ_BYTECODE as i32,
+                )
+            };
+            if unsafe { qjs::JS_IsException(v) } {
+                return Err(js_err(&ctx));
+            }
+            Ok(v)
+        })?;
+        Ok(Script {
+            engine: self,
+            value,
+        })
+    }
+
+    fn run(&self, script: Script<'_>) -> Result<(), Error> {
+        self.own(&script)?;
+        self.run_raw(script.into_raw(), false).map(drop)
+    }
+
+    fn eval(&self, name: &str, source: &str) -> Result<String, Error> {
+        let f = self.compile_raw(name, source)?;
+        self.run_raw(f, true)
+    }
+
+    fn heap(&self) -> Heap {
+        Heap {
+            current: self.counter.current(),
+            peak: self.counter.peak(),
+        }
+    }
+
+    fn reset_peak(&self) {
+        self.counter.reset_peak();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn engine(memory: usize, time_ms: Option<u64>) -> QuickJs {
+        QuickJs::new(&Limits {
+            memory,
+            stack: 256 << 10,
+            time: time_ms.map(Duration::from_millis),
+        })
+        .unwrap()
+    }
+
+    fn js_error(r: Result<String, Error>) -> String {
+        match r {
+            Err(Error::Js(t)) => t,
+            other => panic!("expected a JS error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn compiles_and_runs() {
+        let e = engine(8 << 20, None);
+        assert_eq!(e.eval("a.js", "1+1").unwrap(), "2");
+        let s = e.compile("b.js", "globalThis.x = 40 + 2;").unwrap();
+        e.run(s).unwrap();
+        assert_eq!(e.eval("c.js", "x").unwrap(), "42");
+        // Jobs are drained, so a promise callback has run when `run` returns.
+        let s = e
+            .compile(
+                "d.js",
+                "Promise.resolve().then(() => { globalThis.y = 7; });",
+            )
+            .unwrap();
+        e.run(s).unwrap();
+        assert_eq!(e.eval("e.js", "y").unwrap(), "7");
+    }
+
+    #[test]
+    fn reports_name_and_message() {
+        let e = engine(8 << 20, None);
+        assert_eq!(
+            js_error(e.eval("t.js", "throw new TypeError('no')")),
+            "TypeError: no"
+        );
+        assert!(js_error(e.eval("t.js", "var = ;")).starts_with("SyntaxError"));
+        assert_eq!(js_error(e.eval("t.js", "throw 'plain'")), "plain");
+        assert!(QuickJs::name().starts_with("QuickJS-ng "));
+    }
+
+    #[test]
+    fn job_failure_is_an_error() {
+        let e = engine(8 << 20, None);
+        let s = e
+            .compile("j.js", "queueMicrotask(() => { throw new Error('job'); });")
+            .unwrap();
+        assert_eq!(e.run(s), Err(Error::Js("Error: job".into())));
+    }
+
+    #[test]
+    fn bytecode_round_trips_into_a_fresh_engine() {
+        let src = "globalThis.r = [1, 2, 3].map(n => n * 2).join('-');";
+        let a = engine(8 << 20, None);
+        let bytes = a.to_bytecode(&a.compile("r.js", src).unwrap()).unwrap();
+        drop(a);
+        let b = engine(8 << 20, None);
+        b.run(b.from_bytecode(&bytes).unwrap()).unwrap();
+        assert_eq!(b.eval("r2.js", "r").unwrap(), "2-4-6");
+        assert!(b.from_bytecode(&[1, 2, 3]).is_err());
+    }
+
+    #[test]
+    fn runaway_cases_end_as_errors_and_the_engine_survives() {
+        let e = engine(2 << 20, Some(300));
+        let t = js_error(e.eval(
+            "m.js",
+            "(function () { var a = []; for (;;) a.push({x: a.length}); })();",
+        ));
+        assert!(t.contains("out of memory"), "{t}");
+        let t = js_error(e.eval("l.js", "for (;;) {}"));
+        assert!(t.contains("interrupted"), "{t}");
+        let t = js_error(e.eval("c.js", "try { for (;;) {} } catch (e) {}"));
+        assert!(t.contains("interrupted"), "{t}");
+        let t = js_error(e.eval("s.js", "function f() { return 1 + f(); } f();"));
+        assert!(t.starts_with("RangeError"), "{t}");
+        drop(e);
+        assert_eq!(engine(2 << 20, None).eval("t.js", "1+1").unwrap(), "2");
+    }
+
+    #[test]
+    fn a_script_runs_only_in_its_own_engine() {
+        let (a, b) = (engine(8 << 20, None), engine(8 << 20, None));
+        let s = a.compile("x.js", "1").unwrap();
+        assert!(matches!(b.to_bytecode(&s), Err(Error::Engine(_))));
+        assert!(matches!(b.run(s), Err(Error::Engine(_))));
+    }
+
+    #[test]
+    fn eval_reports_a_failed_string_conversion() {
+        let e = engine(8 << 20, None);
+        assert!(js_error(e.eval("s.js", "Symbol()")).starts_with("TypeError"));
+        assert_eq!(e.eval("t.js", "1+1").unwrap(), "2");
+    }
+
+    #[test]
+    fn each_call_gets_its_own_time_budget() {
+        let e = engine(8 << 20, Some(2_000));
+        for _ in 0..3 {
+            assert_eq!(e.eval("t.js", "1+1").unwrap(), "2");
+        }
+    }
+
+    #[test]
+    fn idle_heap_is_small_and_script_drop_frees() {
+        let e = engine(8 << 20, None);
+        e.gc();
+        let idle = e.heap().current;
+        assert!(idle > 0 && idle < 1 << 20, "idle {idle}");
+        let src = format!("globalThis.v = [{}];", "1,".repeat(5000));
+        let s = e.compile("big.js", &src).unwrap();
+        assert!(e.heap().current > idle);
+        drop(s);
+        e.gc();
+        assert_eq!(e.heap().current, idle);
+        e.reset_peak();
+        assert_eq!(e.heap().peak, e.heap().current);
+    }
+}
