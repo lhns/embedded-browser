@@ -1211,3 +1211,21 @@
   overview: false
   plain: "Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole."
   notes: "Estimated 2026-11-30, not built: Parley is 22 % of ESP32's retained heap and 48 % of textpage's (docs/m1/heap.md), about 1.6 MB at ESP32's cut, worth 80-140 KB more shown (about the whole ESP32 article, Einstein to about 370 KB). A Blitz-fork patch of about 600-1200 lines: inline layout keeps each block's measured size and drops the layout off screen; paint, hit testing, selection and text input rebuild it on demand; Taffy's measure cache must accept it. High risk (heap.md lever 7). The styled bound's text and box weights need a refit after it."
+
+- id: ci-house-pins-and-cache
+  title: "CI pin checks and pinned actions"
+  track: ci
+  kind: tooling
+  state: done
+  outcome: unrated
+  evidence: ["scripts/check-pins.py", ".github/workflows/ci.yml", "docs/adr/0009-blitz-fork.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [ci-licence-check]
+  replaced_by: []
+  lane: host
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "CI fails when the Blitz, Parley and fearless_simd fork pins differ between the root and board manifests or when two stylo versions are built; third-party actions are pinned by commit; the over-limit GitHub cache was pruned to the newest entries."
