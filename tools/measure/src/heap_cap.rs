@@ -81,15 +81,37 @@ pub fn page(args: &[String]) {
 
     alloc::reset_peak();
     let base = alloc::snapshot();
+    static LOAD_US: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+    // The first page's parse peak (document bytes included), then its style-phase peak (the
+    // bytes freed): the peak restarts in between, so the engine peak is the larger of the two.
+    static PARSED: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+    static STYLED: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+    let _ = embedded_browser::ON_PARSED.set(|| {
+        use std::sync::atomic::Ordering::Relaxed;
+        if PARSED.load(Relaxed) == 0 {
+            PARSED.store(alloc::snapshot().engine_peak, Relaxed);
+            alloc::reset_peak();
+        }
+    });
+    let _ = embedded_browser::ON_STYLED.set(|| {
+        use std::sync::atomic::Ordering::Relaxed;
+        let _ = STYLED.compare_exchange(0, alloc::snapshot().engine_peak, Relaxed, Relaxed);
+    });
     alloc::set_caps(
         base.total + (engine_cap * MB) as isize,
         base.total + (total_cap * MB) as isize,
     );
-    let (settled, a, nav, b, strip_a, damage, shown) = alloc::in_phase(Cat::Dom, || {
+    let (settled, a, nav, b, strip_a, damage, shown, counts) = alloc::in_phase(Cat::Dom, || {
         let mut browser = Browser::new(config, FileNet::default());
+        let t0 = std::time::Instant::now();
         browser.load(&url);
         settle(&mut browser);
+        LOAD_US.store(
+            t0.elapsed().as_micros() as isize,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let settled = alloc::snapshot();
+        let counts = browser.page_counts().unwrap_or_default();
         let shown: Option<usize> = browser
             .element_by_id(CUT_SHORT_ID)
             .and_then(|n| browser.attr(n, "data-shown"))
@@ -111,7 +133,7 @@ pub fn page(args: &[String]) {
             }
             None => (a, a),
         };
-        (settled, a, nav, b, strip_a, damage.area(), shown)
+        (settled, a, nav, b, strip_a, damage.area(), shown, counts)
     });
     alloc::set_caps(isize::MAX, isize::MAX);
     // The tagged bytes must equal the cache's own count.
@@ -121,10 +143,15 @@ pub fn page(args: &[String]) {
         "tagged strip bytes differ from the cache's count"
     );
     let rel = |v: isize| v - base.total;
+    let parsed = PARSED.load(std::sync::atomic::Ordering::Relaxed);
+    let (a, settled) = (a.with_peak(parsed), settled.with_peak(parsed));
     println!(
         "page={} engine_peak={} strip={} strip_max={strip_max} total_peak={} \
          nav_engine_peak={} nav_total_peak={} second_engine_peak={} second_total_peak={} \
-         settled_peak={} settled_live={} blocks_at_peak={} rendered_px={damage} shown={} html={}",
+         settled_peak={} settled_live={} blocks_at_peak={} rendered_px={damage} shown={} html={} \
+         c_nodes={} c_hidden={} c_inline={} c_boxes={} c_pseudos={} \
+         c_text_nodes={} c_ws_text_nodes={} c_text={} c_long_text={} c_inline_roots={} \
+         c_layout_text={} c_lines={} parsed_peak={} styled_peak={} load_ms={}",
         page_name(&page),
         rel(a.engine_peak),
         strip_a,
@@ -139,6 +166,21 @@ pub fn page(args: &[String]) {
         // Bytes of the document shown: all of it unless the page was cut short.
         shown.map_or(-1, |b| b as isize),
         std::fs::metadata(&page).map_or(0, |m| m.len()),
+        counts.nodes,
+        counts.hidden,
+        counts.inline,
+        counts.boxes,
+        counts.pseudos,
+        counts.text_nodes,
+        counts.ws_text_nodes,
+        counts.text,
+        counts.long_text,
+        counts.inline_roots,
+        counts.layout_text,
+        counts.lines,
+        rel(parsed),
+        rel(STYLED.load(std::sync::atomic::Ordering::Relaxed)),
+        LOAD_US.load(std::sync::atomic::Ordering::Relaxed) / 1000,
     );
 }
 
@@ -208,6 +250,7 @@ pub fn run(args: &[String]) {
         pages.push(long_pre_page());
         pages.push(prose_page());
         pages.push(grid_page());
+        pages.extend(styled_pages());
     }
     let caps = |name: &str| -> Vec<String> {
         let k = if INFORMATIONAL.contains(&name) {
@@ -293,8 +336,11 @@ pub fn run(args: &[String]) {
             },
         );
     }
-    // The tightest navigation: the heaviest page, then a page that is cut short (docs/m1/truncate.md).
-    if let (Some(first), Some(next)) = (&heaviest, &truncated) {
+    // The tightest navigations: the heaviest page, then a page that is cut short
+    // (docs/m1/truncate.md), and a reload of that page, the largest document (each page's row
+    // already navigates to the heaviest page, itself included).
+    let rows = [(&heaviest, &truncated), (&truncated, &truncated)];
+    for (first, next) in rows.iter().filter_map(|(f, n)| f.as_ref().zip(n.as_ref())) {
         let name = format!("{} then {}", page_name(first), page_name(next));
         let opts = [
             caps(&name),
@@ -404,4 +450,51 @@ fn grid_page() -> PathBuf {
     }
     std::fs::write(&path, html).expect("write the grid page");
     path
+}
+
+/// Shapes that set the weights of the styled bound (docs/m1/truncate.md, "Style, then cut"),
+/// each large enough to be cut: `::before`/`::after` boxes, inline custom elements in one text
+/// layout, a dense table, and visible rows after hidden ones.
+fn styled_pages() -> Vec<PathBuf> {
+    let line =
+        "The quick brown fox jumps over the lazy dog while the farmer waves from the field. ";
+    let pages = [
+        (
+            "heap-cap-pseudo",
+            "<style>p::before{content:'> '}p::after{content:' <'}</style>".to_owned()
+                + &(0..6000)
+                    .map(|i| format!("<p>row {i}</p>"))
+                    .collect::<String>(),
+        ),
+        (
+            "heap-cap-inline",
+            (0..12_000)
+                .map(|i| format!("<x-row>row {i}</x-row>"))
+                .collect(),
+        ),
+        (
+            "heap-cap-cells",
+            "<table>".to_owned()
+                + &"<tr><td>x<td>x<td>x<td>x<td>x<td>x<td>x<td>x<td>x<td>x".repeat(1500),
+        ),
+        (
+            "heap-cap-hidden",
+            "<style>.h{display:none}</style>".to_owned()
+                + &(0..3000)
+                    .map(|i| format!("<div class=h><p title='hidden {i}'>{line}<b>x</b></p></div>"))
+                    .collect::<String>()
+                + &(0..3000)
+                    .map(|i| format!("<p>Visible {i}: {line}</p>"))
+                    .collect::<String>(),
+        ),
+    ];
+    pages
+        .into_iter()
+        .map(|(name, body)| {
+            let path = PathBuf::from(format!("target/{name}.html"));
+            let html = format!("<!doctype html><title>{name}</title>{body}");
+            std::fs::write(&path, html).expect("write a styled page");
+            path
+        })
+        .collect()
 }

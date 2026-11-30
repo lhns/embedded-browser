@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Fit the engine's ledger weights (docs/m1/truncate.md, "Refit and navigation").
+"""Fit the engine's ledger weights (docs/m1/truncate.md, "Style, then cut").
 
-  ledger_fit.py gen <dir>             write the generated page shapes into <dir>
-  ledger_fit.py fit <stats> <meas>    upper-bound fit and leave-one-out misses
+  ledger_fit.py gen <dir>            write the generated page shapes into <dir>
+  ledger_fit.py fit <meas>...        upper-bound fits and leave-one-out misses
 
-<stats>: `measure parse-stats` lines; <meas>: `heap-cap-page <page> --page-heap-mb 1000`
-lines (wasm32-wasip1, no stop). Pages of 20 k nodes or more are skipped (the node limit
-stops them). Needs numpy and scipy.
+<meas>: per page, a `heap-cap-page <page> --page-heap-mb 1000 --cap-mb 200 --total-cap-mb 220`
+line (wasm32-wasip1, no cut) and its `measure parse-stats <page>` line prefixed with
+"stats ". Pages of 20 k nodes or more are skipped (the node limit stops them), and pages named
+held-* are reported but not fitted. Needs numpy and scipy.
 """
 import os
 import sys
 
-FEATS = ["nodes", "boxes", "text_bytes", "rules", "long_text_bytes", "img_px"]
-FIXED = {"img_px": 4.0}  # decoded RGBA8, exact
 MB = 1048576
+FIXED = 2 * MB  # UA sheet, Stylo globals, raster scratch: outside Limits::page_heap
 
 
 def gen(out):
@@ -79,6 +79,22 @@ def gen(out):
         for n in (2000, 4000):
             w(f"gen-{name}-{n}", f"<!doctype html><title>t</title><style>{css}</style><body>" +
               "".join(f"<a href='#{i}'>link {i}</a>" for i in range(n)))
+    # Styled shapes for the layout bound: hidden subtrees, generated content, numbered
+    # markers, CSS tables.
+    hidden = "".join(f"<div class=h><p id=h{i} title='hidden row {i}'>{line * 3}<b>x</b>"
+                     f"<a href='#{i}'>y</a></p></div>" for i in range(1500))
+    for n in (500, 1000):
+        w(f"gen-hidden-{n}", "<!doctype html><title>t</title><style>.h{display:none}</style><body>"
+          + hidden + "".join(f"<p>Visible {i}: {line}</p>" for i in range(n)))
+    for n in (1000, 2000):
+        w(f"gen-pseudo-{n}", "<!doctype html><title>t</title>"
+          "<style>p::before{content:'> '}p::after{content:' <'}</style><body>"
+          + "".join(f"<p>row {i}</p>" for i in range(n)))
+        w(f"gen-ol-{n}", body + "<ol>" + "".join(f"<li>item {i}</li>" for i in range(n)) + "</ol>")
+        w(f"gen-csstable-{n}", "<!doctype html><title>t</title>"
+          "<style>.r{display:table-row}.c{display:table-cell}body{display:table}</style><body>"
+          + "".join(f"<div class=r><span class=c>{i}</span><span class=c>b</span></div>"
+                    for i in range(n)))
     for rules, paras in ((2000, 500), (4000, 1000), (6000, 200)):
         css = "".join(f".c{i} p, .c{i} > span:hover {{ color: #{i % 4096:03x}; "
                       f"margin: {i % 7}px {i % 5}px; border-left: 1px solid #{i * 7 % 4096:03x} }}\n"
@@ -88,48 +104,84 @@ def gen(out):
                   for i in range(paras)))
 
 
-def fields(path):
-    rows = {}
-    for line in open(path, encoding="utf-8"):
-        kv = dict(t.split("=", 1) for t in line.split() if "=" in t)
-        if "page" in kv:
-            rows[kv["page"]] = kv
-    return rows
+def rows(paths):
+    pages = {}
+    for path in paths:
+        for line in open(path, encoding="utf-8", errors="replace"):
+            kv = dict(t.split("=", 1) for t in line.split() if "=" in t)
+            if "page" in kv:
+                key = "s_" if line.startswith("stats ") else ""
+                pages.setdefault(kv["page"], {}).update({key + k: v for k, v in kv.items()})
+    out = []
+    for page, d in sorted(pages.items()):
+        if "engine_peak" not in d or "s_nodes" not in d or int(d["s_nodes"]) >= 20000:
+            continue
+        g = lambda k: float(d[k])
+        rules = g("s_style_rules") + g("s_css_rules")
+        out.append(dict(
+            page=page,
+            # The page once styled (src/cost.rs, PageCounts), images (4 B per pixel, exact) off.
+            layout=([1, g("c_hidden"), g("c_inline"), g("c_boxes"), g("c_pseudos"),
+                     g("c_ws_text_nodes"), g("c_text"), g("c_long_text"), rules],
+                    g("engine_peak") - 4 * g("s_img_px")),
+            # The parsed and styled tree, before layout, from the parser's counts: the
+            # style-phase peak with the held (encoded) images off.
+            style=([1, g("s_nodes"), g("s_text_bytes"), rules],
+                   g("styled_peak") - g("s_img_bytes")),
+        ))
+    return out
 
 
-def fit(stats_path, meas_path):
+RULE = 790  # B per CSS rule, src/cost.rs RULE_COST
+LAYOUT = ["fixed", "hidden", "inline", "box", "pseudo", "ws text node", "text", "long text", "rule"]
+STYLE = ["fixed", "node", "text", "rule"]
+
+
+def fit(paths):
     import numpy as np
     from scipy.optimize import linprog
 
-    stats, meas = fields(stats_path), fields(meas_path)
-    rows = []
-    for page, m in meas.items():
-        s = stats.get(page)
-        if not s or "engine_peak" not in m or int(s["nodes"]) >= 20000:
-            continue
-        s = dict(s, rules=int(s["style_rules"]) + int(s["css_rules"]))
-        rows.append((page, [1.0] + [float(s[f]) for f in FEATS], float(m["engine_peak"])))
-    names = [r[0] for r in rows]
-    a = np.array([r[1] for r in rows])
-    y = np.array([r[2] for r in rows])
-    bounds = [(0, None)] + [(FIXED[f], FIXED[f]) if f in FIXED else (0, None) for f in FEATS]
+    data = rows(paths)
+    fitted = [r for r in data if not r["page"].startswith("held-")]
 
-    def solve(mask):
-        # Minimise the summed over-prediction with every page at or under the bound.
-        return linprog(a[mask].sum(0), A_ub=-a[mask], b_ub=-y[mask], bounds=bounds,
-                       method="highs").x
+    def solver(key):
+        # Every page at or under the bound.
+        bounds = [(FIXED, FIXED)] + [(0, None)] * (len(LAYOUT if key == "layout" else STYLE) - 1)
+        if key == "style":
+            # The rule weight is the layout bound's (src/cost.rs charges one RULE_COST); few
+            # pages vary in rules, and left free it took 4.3 KB per rule.
+            bounds[-1] = (RULE, RULE)
 
-    w = solve(np.ones(len(rows), bool))
-    print(f"{len(rows)} pages; fixed {w[0] / MB:.2f} MB, " +
-          ", ".join(f"{f} {v:.1f}" for f, v in zip(FEATS, w[1:])))
-    misses = []
-    for i in range(len(rows)):
-        mask = np.ones(len(rows), bool)
-        mask[i] = False
-        misses.append(((a[i] @ solve(mask) - y[i]) / MB, names[i]))
-    for miss, page in sorted(misses)[:6]:
-        print(f"leave-one-out {page}: {miss:+.2f} MB")
+        def solve(a, y):
+            # Layout: over-prediction is minimised on pages of 5-13 MB, where pages are cut, the
+            # rest weigh 1 %. Style: on every page alike; weighted like the layout bound it put
+            # 78 B on each text byte, and text pages were cut by the parse at half their room.
+            wt = np.ones(len(y))
+            if key == "layout":
+                wt = np.where((y > 5 * MB) & (y < 13 * MB), 1.0, 0.01)
+            return linprog((a * wt[:, None]).sum(0), A_ub=-a, b_ub=-y, bounds=bounds,
+                           method="highs").x
+        return solve
+
+    for key, names in (("layout", LAYOUT), ("style", STYLE)):
+        solve = solver(key)
+        a = np.array([r[key][0] for r in fitted])
+        y = np.array([r[key][1] for r in fitted])
+        w = solve(a, y)
+        print(f"{key} bound, {len(fitted)} pages: " +
+              ", ".join(f"{n} {v:.1f}" for n, v in zip(names, w)))
+        misses = []
+        for i in range(len(fitted)):
+            m = np.ones(len(fitted), bool)
+            m[i] = False
+            misses.append(((a[i] @ solve(a[m], y[m]) - y[i]) / MB, fitted[i]["page"]))
+        for miss, page in sorted(misses)[:5]:
+            print(f"  leave-one-out {page}: {miss:+.2f} MB")
+        for r in data:
+            if r["page"].startswith(("held-", "wikipedia-", "fit-wikipedia")) and key == "layout":
+                x, yy = np.array(r[key][0]), r[key][1]
+                print(f"  {r['page']}: {yy / MB:.2f} MB, bound {(x @ w - yy) / MB:+.2f}")
 
 
 if __name__ == "__main__":
-    {"gen": lambda: gen(sys.argv[2]), "fit": lambda: fit(sys.argv[2], sys.argv[3])}[sys.argv[1]]()
+    {"gen": lambda: gen(sys.argv[2]), "fit": lambda: fit(sys.argv[2:])}[sys.argv[1]]()

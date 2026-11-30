@@ -4,14 +4,14 @@ Roadmap node `js-quickjs-emulated`. Question: does QuickJS-ng (`rquickjs` 0.14.0
 
 ## Short answer
 
-Every J1 target passes in the emulators: both chips fit with JS, and the P4's instruction count puts both load times inside their targets. The timings are estimates until H1.
+In the emulators QuickJS-ng builds for both chips, fits their flash, stays far under J1's idle RAM limit and ends every runaway script as a JS error. Speed is not settled here: the P4's instruction count puts both load times inside their targets, but that is an estimate, and J1's timing gate stays with H1.
 
 | J1 target | P4 (QEMU, instruction count) | S3 (QEMU, wall clock) | verdict |
 |---|---|---|---|
 | flash added ≤ 1.5 MB | **+0.51 MiB** (engine); image 6.83 MiB of 8 | **+0.45 MiB** (engine); image 7.65 MiB of 8 | pass both |
 | idle RAM ≤ 1 MB (runtime + full context) | **152 KB** | **152 KB** | pass |
-| 100 KB script cold ≤ 3 s | **87.5 M instructions: 0.22–0.44 s** at 400 MHz, IPC 1.0–0.5 | 10.4 s wall clock in QEMU (says nothing about the chip); est. **0.3–1.0 s** on the chip | pass on the P4 (estimate); S3 estimate passes |
-| cached bytecode ≤ 300 ms | **6.1 M instructions: 15–31 ms** | 328 ms wall clock in QEMU; est. **20–70 ms** on the chip | pass on the P4 (estimate); S3 estimate passes |
+| 100 KB script cold ≤ 3 s | **87.5 M instructions: 0.22–0.44 s** at 400 MHz, IPC 1.0–0.5 | 10.4 s wall clock in QEMU (says nothing about the chip); est. **0.3–1.0 s** on the chip | estimate only; open for H1 |
+| cached bytecode ≤ 300 ms | **6.1 M instructions: 15–31 ms** | 328 ms wall clock in QEMU; est. **20–70 ms** on the chip | estimate only; open for H1 |
 | runaway scripts never abort | memory, endless loop (also inside `try`), recursion: all end as JS errors | same | pass |
 
 - **Both chips fit with JS.** The S3 has 0.35 MiB (361 936 bytes) left under the 8 MiB budget with the engine, and 0.12 MiB (124 528 bytes) with the measurement suite and its corpus as well. No budget change; no trim beyond the compiler flags below was needed.
