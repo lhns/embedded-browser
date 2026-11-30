@@ -34,6 +34,8 @@ mod engine;
 mod events;
 mod keyboard;
 mod net;
+mod psl;
+mod psl_data;
 mod strips;
 mod wire;
 #[cfg(feature = "alloc-tag")]

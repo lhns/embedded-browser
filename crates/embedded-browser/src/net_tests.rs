@@ -256,6 +256,70 @@ fn cookies_are_scoped_by_path_host_domain_and_secure() {
     );
 }
 
+#[test]
+fn a_domain_attribute_that_is_a_public_suffix_is_refused() {
+    // (page, Domain attribute, kept)
+    let cases = [
+        ("http://shop.example.co.uk/", "co.uk", false),
+        ("http://shop.example.co.uk/", "example.co.uk", true),
+        ("http://me.github.io/", "github.io", false),
+        ("http://me.github.io/", "me.github.io", true),
+        // `*.ck`: any name directly under ck is a suffix; `!www.ck` is the exception.
+        ("http://a.b.ck/", "b.ck", false),
+        ("http://a.b.ck/", "a.b.ck", true),
+        ("http://www.ck/", "ck", false),
+        ("http://www.ck/", "www.ck", true),
+    ];
+    for (page, domain, kept) in cases {
+        let mut net = TestNet::default();
+        let cookie = format!("c=1; Domain={domain}");
+        net.page(page, &[("Set-Cookie", cookie.as_str())], PAGE);
+        let mut b = browser(net);
+        load(&mut b, page);
+        assert_eq!(
+            b.wire.jar.len(),
+            usize::from(kept),
+            "{page} Domain={domain}"
+        );
+    }
+}
+
+#[test]
+fn a_redirect_keeps_the_callers_id_while_other_fetches_come_and_go() {
+    let mut net = TestNet::default();
+    net.reply("http://t/a", 302, &[("Location", "/a2")], b"");
+    net.page("http://t/a2", &[], "a");
+    net.page("http://t/x", &[], "x");
+    net.page("http://t/y", &[], "y");
+    let mut wire = crate::wire::Wire::new(crate::cookies::Jar::new(10, 10_000));
+    let mut w = crate::wire::WireNet {
+        wire: &mut wire,
+        net: &mut net,
+    };
+    let a = w.fetch(Request::get("http://t/a", 10_000));
+    let x = w.fetch(Request::get("http://t/x", 10_000));
+    // Hop 1 of `a` completes and hop 2 goes out; `y` is fetched while it is in flight.
+    let first = w.poll().expect("x or a");
+    let y = w.fetch(Request::get("http://t/y", 10_000));
+    let mut done = vec![first];
+    while let Some(c) = w.poll() {
+        done.push(c);
+    }
+    let mut ids: Vec<_> = done.iter().map(|(id, _)| *id).collect();
+    let mut want = vec![a, x, y];
+    ids.sort_by_key(|i| i.0);
+    want.sort_by_key(|i| i.0);
+    assert_eq!(ids, want, "each caller id completes exactly once");
+    let body = |id| {
+        let (_, r) = done.iter().find(|(i, _)| *i == id).unwrap();
+        r.as_ref().unwrap().body.clone()
+    };
+    assert_eq!(
+        (body(a), body(x), body(y)),
+        (b"a".to_vec(), b"x".to_vec(), b"y".to_vec())
+    );
+}
+
 // ---- redirects ----
 
 #[test]

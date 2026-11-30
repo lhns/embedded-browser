@@ -7,10 +7,10 @@
 //! [`Request`](crate::Request) there is no cross-site context to judge, so every cookie
 //! that matches the URL is sent.
 //!
-//! Public suffixes: there is no list. A `Domain` attribute is refused when it is a bare
-//! TLD, one of the common two-label suffixes in [`SUFFIXES`] (`co.uk`), or does not cover
-//! the request host; an IP host only gets host-only cookies. Without `Domain` a cookie is
-//! host-only. Other multi-label suffixes (`pvt.k12.ma.us`) are not caught.
+//! Public suffixes: the Public Suffix List, as a compact table in [`crate::psl`]. A `Domain`
+//! attribute is refused when it is a public suffix (`com`, `co.uk`, `github.io`, `*.ck`) or
+//! does not cover the request host; an IP host only gets host-only cookies. Without
+//! `Domain` a cookie is host-only.
 //!
 //! Limits: [`Limits::cookies_per_domain`](crate::Limits) and `cookie_bytes`; the oldest
 //! cookie goes first. One cookie's name plus value is at most [`MAX_PAIR`] bytes.
@@ -22,6 +22,7 @@
 use url::Url;
 
 use crate::cache::parse_http_date;
+use crate::psl::is_public_suffix;
 
 /// Unix seconds of 2020-01-01: an earlier clock is taken as not set.
 const CLOCK_SET: u64 = 1_577_836_800;
@@ -30,12 +31,6 @@ const MAX_PAIR: usize = 4096;
 /// The store key of the persisted jar.
 pub(crate) const STORE_KEY: &str = "cookies.jar";
 const MAGIC: &str = "EBJ1";
-
-/// Two-label public suffixes common enough to refuse as a `Domain`.
-const SUFFIXES: [&str; 16] = [
-    "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.jp", "co.nz", "com.br",
-    "co.in", "co.za", "com.cn", "com.mx", "com.tr", "co.kr",
-];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SameSite {
@@ -145,7 +140,7 @@ pub(crate) fn parse(header: &str, url: &Url, now: u64) -> Option<Cookie> {
                 let covers = if is_ip(&host) {
                     d == host
                 } else {
-                    domain_match(&host, &d) && d.contains('.') && !SUFFIXES.contains(&d.as_str())
+                    domain_match(&host, &d) && !is_public_suffix(&d)
                 };
                 if !covers {
                     return None;
