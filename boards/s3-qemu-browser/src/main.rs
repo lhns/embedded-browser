@@ -230,7 +230,8 @@ fn qemu_panel() -> EspLcdPanel {
         sys::esp!(qemu_rgb::esp_lcd_panel_init(handle)).expect("panel init");
     }
     // The bindings module declares its own copy of the handle type.
-    EspLcdPanel::new(handle as sys::esp_lcd_panel_handle_t, WIDTH, HEIGHT, 16)
+    // SAFETY: the handle was just created and initialised, and nothing else keeps it.
+    unsafe { EspLcdPanel::new(handle as sys::esp_lcd_panel_handle_t, WIDTH, HEIGHT, 16) }
         .expect("bounce buffer")
 }
 

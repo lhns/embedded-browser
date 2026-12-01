@@ -13,8 +13,8 @@
 //! Freshness: `max-age` from `Cache-Control`, else `Expires`; `no-cache` or neither means
 //! stale at once (revalidated when the response had an `ETag` or `Last-Modified`, else
 //! fetched again). A request with [`Request::allow_stale`] (back) takes any stored copy.
-//! A request that fails with [`NetError::Failed`] (no connection; not a size, scheme or
-//! redirect error, where the server did answer) is answered with the stored copy if there is
+//! A request that fails with [`NetError::Failed`] (no connection; not a size, scheme,
+//! redirect or decode error, where the server did answer) is answered with the stored copy if there is
 //! one, marked [`Response::stale`]; a `no-store` response removed its entry, so such a page
 //! is never served this way.
 //! Fresh needs a wall clock past 2020, so a device that has not set its time revalidates.

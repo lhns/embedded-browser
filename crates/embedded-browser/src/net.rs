@@ -145,6 +145,9 @@ pub enum NetError {
     /// or non-`http(s)` `Location`, or another origin for a [`Request::same_origin`]
     /// request. Set by the core (`wire.rs`), never by an adapter.
     Redirect(String),
+    /// The server answered with a body its `Content-Encoding` does not describe (corrupt
+    /// gzip or deflate). Set by the core (`encoding.rs`), never by an adapter.
+    Decode(String),
 }
 
 impl std::fmt::Display for NetError {
@@ -154,6 +157,7 @@ impl std::fmt::Display for NetError {
             NetError::Unsupported(s) => write!(f, "unsupported: {s}"),
             NetError::Failed(s) => write!(f, "failed: {s}"),
             NetError::Redirect(s) => write!(f, "redirect: {s}"),
+            NetError::Decode(s) => write!(f, "decode: {s}"),
         }
     }
 }

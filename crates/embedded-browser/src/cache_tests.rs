@@ -512,3 +512,29 @@ fn cancelling_a_local_answer_does_not_reach_the_host_net() {
     assert_eq!(inner.requests.len(), 1);
     assert!(inner.cancelled.is_empty(), "{:?}", inner.cancelled);
 }
+
+#[test]
+fn a_body_that_cannot_be_decoded_is_no_network_error() {
+    let mut net = TestNet::default();
+    net.page(A, &[("Cache-Control", "max-age=60")], PAGE_A);
+    let mut b = browser(Config::default(), net, MemStore::default());
+    load(&mut b, A);
+    set_now(T0 + 3600);
+    // The server answers, but with a body its Content-Encoding does not describe: the
+    // stored copy would hide that, so the load fails.
+    b.net_mut().page(
+        A,
+        &[
+            ("Cache-Control", "max-age=60"),
+            ("Content-Encoding", "gzip"),
+        ],
+        "not gzip at all",
+    );
+    load(&mut b, A);
+    assert!(
+        matches!(b.load_status(), LoadStatus::Failed(m) if m.contains("decode")),
+        "{:?}",
+        b.load_status()
+    );
+    assert!(!b.is_stale());
+}

@@ -35,7 +35,12 @@ unsafe impl Send for EspLcdPanel {}
 impl EspLcdPanel {
     /// Wrap an initialised panel of `width` x `height` pixels. Allocates a bounce buffer of
     /// `width * bounce_rows` pixels in internal DMA-capable RAM.
-    pub fn new(
+    ///
+    /// # Safety
+    ///
+    /// `handle` must be a valid, initialised `esp_lcd` panel handle that nothing else uses
+    /// or deletes while the returned panel lives. The panel never deletes it.
+    pub unsafe fn new(
         handle: sys::esp_lcd_panel_handle_t,
         width: u16,
         height: u16,
