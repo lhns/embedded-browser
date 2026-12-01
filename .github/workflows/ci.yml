@@ -193,6 +193,8 @@ jobs:
             bash /repo/scripts/build-firmware.sh
           sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
       - name: P4 in QEMU with JS and speed (instruction count, must reach done, speed baseline)
+        # bash -o pipefail: without it the step's status is tee's, and a failed gate passes.
+        shell: bash
         run: |
           EB_QEMU_IMAGE=eb-p4-build:ci JS=1 SPEED=1 ICOUNT=0 TIMEOUT=2400 OUT_DIR="$PWD/out/qemu-p4-js" \
             scripts/qemu-p4-hello-blitz.sh "$PWD/out/qemu/p4-function-ev-esp32p4" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -251,6 +253,8 @@ jobs:
         run: EB_S3_CACHE="$PWD/.cache/eb-s3" scripts/qemu-s3-browser.sh
       - run: scripts/size-gate.sh s3-qemu-browser out/qemu-s3-browser/app.bin
       - name: Engine with JS on the S3 in QEMU (JS measurements to done, then the dashboard golden from flash)
+        # bash -o pipefail: without it the step's status is tee's, and a failed gate passes.
+        shell: bash
         run: |
           EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=js-bench MODES=flash READY_TIMEOUT=1800 OUT_DIR="$PWD/out/qemu-s3-browser-js" \
             scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
