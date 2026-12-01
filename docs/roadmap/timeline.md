@@ -72,6 +72,7 @@ gantt
     Accept the J2 script design :js_decide_j2_design, 2026-11-30, 2026-12-01
     Script hook in the core :js_j2_script_hook, 2026-12-01, 2026-12-01
     Streaming connections on the network se… :js_j2_net_streams, 2026-12-01, 2026-12-01
+    Script hook - uncharged writes and rule… :js_defect_j2_hook_review, 2026-12-01, 2026-12-01
     section ci - build and test
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27
