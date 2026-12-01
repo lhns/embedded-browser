@@ -152,6 +152,7 @@ flowchart TB
 | M0 go or no-go | ✔ done · n/a | The owner chose go with Blitz: it builds for the P4 with two shallow shims, the image is 6.3 MiB and peak heap is at most 10.5 MB. |
 | M1 render slice | ✔ done · unrated | The core library and the PC simulator load and draw the test pages, redrawing only what changed, within the memory budget. |
 | M1 side-by-side review | ○ next | The owner compares our rendering with a real browser and signs off. |
+| Touch-operable selects and sliders | ○ next | Let a finger open a drop-down list and pick an option, and drag a slider; Blitz cannot operate either today. |
 | Shadow DOM in Blitz | ⏸ parked | Contribute shadow DOM support to Blitz, the path to running Home Assistant on the device. Tracked, not planned. |
 | Fork fix for 64-bit atomics | ⏸ parked | blitz-dom and anyrender use 64-bit atomics everywhere; patching our own fork of them would let us drop the custom target specs. |
 | Fork fix for font file mapping | ⏸ parked | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. |
@@ -165,7 +166,16 @@ flowchart TB
 | P4 malloc threshold on hardware | ⛔ blocked | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | J1 QuickJS on the P4 | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
-| J2 minimal DOM and web APIs | ⏸ parked | Give scripts a small DOM and the web calls small dashboards use. |
+| Script hook in the core | ○ next | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
+| Streaming connections on the network seam | ○ next | Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods. |
+| QuickJS script host and size probe | ⛔ blocked | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. |
+| DOM bindings and events for scripts | ⛔ blocked | Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity. |
+| Network APIs for scripts | ⛔ blocked | Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource. |
+| Corpus pages and a simulated day | ⛔ blocked | Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing. |
+| Scripts in the board firmware | ⛔ blocked | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. |
+| P4 script speed and soak | ⛔ blocked | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. |
+| Cache compiled scripts on storage | ⛔ blocked | Keep compiled scripts on the SD card so pages load faster, but only if the hardware shows that compiling is too slow. |
+| J2 minimal DOM and web APIs | ⛔ blocked | Give scripts a small DOM and the web calls small dashboards use. |
 | J3 remote browser mode | ⏸ parked | Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer. |
 | J4 auto local or remote mode | ⏸ parked | Pick local or remote rendering for each site automatically. |
 | Workspace skeleton | ✔ done · unrated | Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow. |
@@ -176,6 +186,9 @@ flowchart TB
 <!-- BEGIN GENERATED: ready-now -->
 **host**
 
+- `js-j2-script-hook`: Script hook in the core
+- `js-j2-net-streams`: Streaming connections on the network seam
+- `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
 <!-- END GENERATED: ready-now -->
 
@@ -209,6 +222,12 @@ Generated on 2026-12-01.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
+<details><summary><b>Dec 2026</b>: 1 done</summary>
+
+- `js-decide-j2-design`: Accept the J2 script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
+
+</details>
+
 <details><summary><b>Nov 2026</b>: 57 done, 5 abandoned</summary>
 
 - `ci-emulation-check`: Check ESP32 emulation options (✔ done · mixed). See whether the P4 boots in QEMU or Wokwi; otherwise emulate only the S3.
@@ -283,9 +302,9 @@ Generated on 2026-12-01.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 43 nodes (36 done, 2 next, 1 blocked, 3 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 44 nodes (36 done, 3 next, 1 blocked, 3 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 11 nodes (6 done, 5 blocked)
-- [js - JavaScript](roadmap/tracks/js.md): 14 nodes (6 done, 1 blocked, 3 parked, 4 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 24 nodes (7 done, 2 next, 9 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 3 nodes (3 done)
 <!-- END GENERATED: tracks -->
