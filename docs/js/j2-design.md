@@ -128,7 +128,7 @@ The budget is the existing interrupt (`Limits::time`, uncatchable). An entry tha
   - Native calls made from JS (fragment parsing, selector matching) run on top of that stack.
   - **The DOM thread's stack becomes 768 KB** (`ENGINE_STACK`, both boards, today 512 KB). That is today's 512 KB, which carries the engine without JS, plus the 256 KB JS stack limit. The JS bench thread used 512 KB with the same 256 KB limit, but it had no Blitz frames under it. The deepest entry is dispatch inside Blitz's event driver.
   - The S3 already spawns that thread in PSRAM (`spawn_psram`); the P4 has PSRAM to spare.
-  - Chunk 3 measures the high-water mark (`uxTaskGetStackHighWaterMark`) on both QEMUs after the corpus and sets the final size; H1 confirms it on RV32. **Measured:** 284 KB (P4) and 288 KB (S3) in the worst case, 54 KB for the engine without JS, so `ENGINE_STACK` stays 512 KB (section 12).
+  - Chunk 3 measures the high-water mark (`uxTaskGetStackHighWaterMark`) on both QEMUs after the corpus and sets the final size; H1 confirms it on RV32. **Measured:** 456 KB (P4) and 468 KB (S3) in the worst case (a 200-deep tree serialised at the JS limit), 54 KB for the engine without JS, so `ENGINE_STACK` becomes 768 KB as planned (section 12).
 - **Idle and wake:**
   - `is_idle()` keeps its meaning (no navigation or subresource in flight) and ignores timers and open streams. Otherwise a `setInterval` page would never be idle, and the README's loop would spin.
   - The new `Browser::next_wake() -> Option<u64>` returns the milliseconds until the next timer, so a board loop can sleep until then. Stream and network events arrive through `tick` as before.
@@ -675,14 +675,15 @@ The core side of sections 0–4, built with a mock host (`src/script_tests.rs`).
 
 | | P4 QEMU (`qemu js speed`, `-icount 0`) | S3 QEMU (`js`) |
 |---|---|---|
-| the engine without JS, over the speed corpus (dashboard, article, links, bigpage, textpage) | 54 KB | — |
+| the engine without JS: the speed corpus (dashboard, article, links, bigpage, textpage) on the P4, the dashboard's load and render on the S3 (image without `js`, CI) | 54 KB | 55 KB |
 | the stack probe page: a tap, a click handler recursing to the JS limit (653 deep on the P4, 627 on the S3), then `innerHTML` and `querySelector` at that depth | **284 KB** | **288 KB** |
 | the same, then the dashboard's load and render | — | 288 KB |
+| the committed probe page: the same, plus serialising a 200-deep hidden tree and matching a selector in it at the JS limit (CI, PR 44, with a 512 KB stack) | **456 KB** | **468 KB** |
 
-The probe page is `testpages/js/stack-probe.html`: the deepest entry the design names, dispatch inside Blitz's event driver. The figures above are from its first version; the committed page also serialises a 200-deep hidden tree and matches a selector in it at the JS limit, natives whose stack grows with the tree, and CI prints its high-water marks on both QEMUs (PR 44). On the host (MSVC) QuickJS's frames are about five times larger: 72 levels fit in 256 KB.
+The probe page is `testpages/js/stack-probe.html`: the deepest entry the design names, dispatch inside Blitz's event driver. Natives whose recursion grows with the tree's depth are what count: serialising 200 levels at the JS limit adds about 170 KB (about 0.85 KB per level). The parse bounds pages at 256 levels deep (#43), so the worst case is about 510 KB. On the host (MSVC) QuickJS's frames are about five times larger: 72 levels fit in 256 KB.
 
 **Calls made here (deviations from the text above):**
-1. **`ENGINE_STACK` stays 512 KB, not 768 KB (provisional until the deeper probe's CI figures).** The measured worst case is 288 KB, 256 KB of it the JS limit, so 512 KB leaves 224 KB. The 768 KB figure assumed the engine needs 512 KB without JS; it needs 54 KB. The S3 keeps 256 KB of PSRAM. H1 confirms on RV32.
+1. **`ENGINE_STACK` is 768 KB on both boards, as planned, but for another reason.** The engine needs 54 KB without JS, not 512 KB. The room goes to native code that JS calls at its stack limit and that recurses with the tree: 456 and 468 KB measured for a 200-deep tree, about 520 KB at the parse's 256-level bound. That leaves about 250 KB. H1 confirms on RV32.
 2. **The S3 gate moved in this chunk,** not in chunk 7 (above). The S3 board's `js` feature also wires the host into its `Browser`, which is part of chunk 7's board wiring: without it nothing links the host, and neither the size nor the stack could be measured. Its budgets are ten times the design's, because QEMU's wall clock runs 5–20 times slower than the chip's. The S3 `js` image no longer runs the one-eval check. The P4 keeps it, and runs the probe page through the core only in emulator builds with `speed` (which already link the core), so its hardware images do not grow.
 3. **The budgets are `HostOptions`, not a core type.** `js_heap` and the time budgets reach the host through its constructor. The core is unchanged apart from a `test-clock` feature (`Browser::set_clock`) that lets the host's tests run timers on a virtual clock.
 4. **The identity map is strong for now:** handle to a `Persistent` wrapper, cleared with the page. Chunk 4 makes it weak, with tree anchors (section 3).

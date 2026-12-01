@@ -21,10 +21,10 @@ use esp_idf_svc::sys::{self, qemu_rgb};
 /// The S3 7" panel size; QEMU's RGB panel allows up to 800x600.
 const WIDTH: u16 = 800;
 const HEIGHT: u16 = 480;
-/// The DOM thread. Measured high-water marks (docs/js/j2-design.md, section 12): 54 KB for
-/// the engine over the speed corpus, 288 KB for the stack probe page (a click handler that
-/// recurses to QuickJS's 256 KB limit and parses a fragment at that depth).
-const ENGINE_STACK: usize = 512 * 1024;
+/// The DOM thread (docs/js/j2-design.md, section 12): 54 KB for the engine over the speed
+/// corpus, 456 KB for the stack probe page (a click handler recursing to QuickJS's 256 KB
+/// limit, then serialising a 200-deep tree there). Parsed pages are at most 256 deep.
+const ENGINE_STACK: usize = 768 * 1024;
 const PAGE: &[u8] = include_bytes!("../../../testpages/dashboard.html");
 const FLASH_URL: &str = "flash:///dashboard.html";
 /// The host as seen from QEMU's user-mode network (slirp).
