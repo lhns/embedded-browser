@@ -1981,20 +1981,20 @@
   title: "Design: e-paper panel support"
   track: plat
   kind: feature
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: ["PR #53"]
+  evidence: ["PR #53", "docs/plat/epaper.md", "docs/adr/0012-panel-pixel-format.md"]
   verdict_quote: ""
-  headline: ""
+  headline: "PaperS3 first; pixel format (ADR 0012) and panel backend trait with busy() poll (ADR 0013), FastEPD default backend"
   depends_on: []
   replaced_by: []
   lane: host
   start: 2026-12-01
-  end: ""
+  end: 2026-12-01
   folded: []
   overview: true
   plain: "Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs."
-  notes: "Running in PR #53 (branch design-epaper): docs/plat/epaper.md and ADR 0012 (panel pixel format, Proposed). Design only. Done when: the design and ADR are reviewed and merged."
+  notes: "Done 2026-12-01 in PR #53: docs/plat/epaper.md, ADR 0012 and 0013 (Proposed). Owner: an abstraction with backends (LCD, simulator, FastEPD default, epdiy later as an opt-in with its own licence ADR), interactive browsing first, no PaperS3 purchase now. Earlier: Running in PR #53 (branch design-epaper): docs/plat/epaper.md and ADR 0012 (panel pixel format, Proposed). Design only. Done when: the design and ADR are reviewed and merged."
 
 - id: doc-repo-cleanup-2026-12
   title: "Repo cleanup, first pass"
@@ -2109,3 +2109,155 @@
   overview: false
   plain: "On SPI and I80 displays the transfer buffer is reused before the previous transfer finished."
   notes: "Found 2026-12-01 (#49): wait on on_color_trans_done before reusing the bounce buffer; matters for the S3-BOX-3 (M3)."
+
+- id: plat-epd-e1-pixel-format
+  title: "Pixel formats beyond RGB565"
+  track: plat
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: ["docs/plat/epaper.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [plat-design-epaper, eng-engine-split, eng-paint-fidelity-effects]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported."
+  notes: "E1 of docs/plat/epaper.md (ADR 0012): PanelPixel with embedded-graphics Rgb565, Gray4, Gray2, BinaryColor; generic strips and keyboard buffer; gray goldens; informational heap-cap. Done when LCD goldens are byte-identical and the P4 speed and S3 size gates pass."
+
+- id: plat-epd-e2-refresh-model
+  title: "Panel backends and refresh policy"
+  track: plat
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: ["docs/plat/epaper.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [plat-epd-e1-pixel-format]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Screens get a common driver interface that knows partial and full refreshes, and the browser picks the right one."
+  notes: "E2 (ADR 0013): panel backend trait in the core (write, start_refresh, busy poll), PanelCaps, RefreshPolicy, present, pressed_rect, Motion snap; LCD busy() also fixes plat-defect-esp-spi-bounce."
+
+- id: plat-epd-e3-page-flip
+  title: "Page flipping instead of dragging"
+  track: plat
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: ["docs/plat/epaper.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [plat-epd-e2-refresh-model]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "On e-paper a swipe turns the page by a screen instead of scrolling smoothly."
+  notes: "E3: page mode, page_up/page_down, strip cache holds previous and next page."
+
+- id: plat-epd-e4-sim-panel
+  title: "E-paper mode in the simulator"
+  track: plat
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: ["docs/plat/epaper.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [plat-epd-e2-refresh-model]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "The PC simulator can pretend to be an e-paper screen, with slow refreshes and ghosting, so e-paper can be tested without a board."
+  notes: "E4: simulator backend with lcd, fastepd, epdiy and spectra profiles; the second real backend."
+
+- id: plat-epd-e5-s3-qemu
+  title: "E-paper estimates on S3 emulator"
+  track: plat
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: ["docs/plat/epaper.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [plat-epd-e1-pixel-format]
+  replaced_by: []
+  lane: docker
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Speed and memory estimates for e-paper on the ESP32-S3, measured in the emulator."
+  notes: "E5: S3 QEMU at Gray2; estimates only."
+
+- id: plat-epd-e6-fastepd-backend
+  title: "FastEPD driver and PaperS3 firmware"
+  track: plat
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: ["docs/plat/epaper.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [plat-epd-e2-refresh-model]
+  replaced_by: []
+  lane: hardware
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "The real e-paper driver for the M5Stack PaperS3 and its board firmware."
+  notes: "E6: FastEPD compiled as C with a small shim, run on a panel task; boards/m5-papers3. Compile-only until hardware. Owner: no board bought yet (2026-12-01)."
+
+- id: plat-epd-e7-power
+  title: "Sleep for e-paper dashboards"
+  track: plat
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: ["docs/plat/epaper.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [plat-epd-e6-fastepd-backend]
+  replaced_by: []
+  lane: hardware
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Battery dashboards sleep between updates and wake on a timer or button."
+  notes: "E7: refresh_hint from meta refresh, deep-sleep and light-sleep loops."
+
+- id: plat-epd-hardware-gate
+  title: "First test on an e-paper board"
+  track: plat
+  kind: feature
+  state: parked
+  outcome: unrated
+  evidence: ["docs/plat/epaper.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [plat-epd-e6-fastepd-backend]
+  replaced_by: []
+  lane: hardware
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Measure real refresh times, ghosting, grey levels and battery life on a PaperS3."
+  notes: "H-E: parked; the owner decided not to buy a PaperS3 for now (2026-12-01)."
