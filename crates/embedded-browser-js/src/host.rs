@@ -21,6 +21,7 @@ use crate::quickjs::{QuickJs, exception_text};
 use crate::{Engine, Limits};
 
 mod bind;
+mod table;
 mod timers;
 
 use timers::{Fired, Timers};
@@ -125,6 +126,9 @@ pub(crate) struct Shared {
     /// Each timer's `[callback, ...arguments]`.
     timers: RefCell<Timers<Persistent<Array<'static>>>>,
     dom: RefCell<bind::DomState>,
+    /// A binding's panic, resumed once the entry is back in Rust (unwinding cannot cross
+    /// QuickJS's frames).
+    panic: Cell<Option<Box<dyn std::any::Any + Send>>>,
 }
 
 impl Shared {
@@ -199,6 +203,7 @@ impl Page {
             out_of_memory: Cell::new(false),
             timers: RefCell::new(Timers::default()),
             dom: RefCell::new(bind::DomState::default()),
+            panic: Cell::new(None),
         });
         engine
             .context()
@@ -245,6 +250,9 @@ impl Page {
         end.out_of_memory = shared.out_of_memory.replace(false);
         end.elapsed = start.elapsed();
         end.interrupted = self.engine.take_interrupted();
+        if let Some(panic) = shared.panic.take() {
+            std::panic::resume_unwind(panic);
+        }
         end
     }
 

@@ -170,7 +170,7 @@ flowchart TB
 | SPI panels reuse a busy buffer | ⚠ open | On SPI and I80 displays the transfer buffer is reused before the previous transfer finished. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | J1 QuickJS on the P4 | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
-| Make room for J2 on S3 | ○ next | Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed. |
+| Choose the S3's font coverage | ○ next | Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit. |
 | DOM bindings and events for scripts | ⛔ blocked | Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity. |
 | Network APIs for scripts | ⛔ blocked | Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource. |
 | Corpus pages and a simulated day | ⛔ blocked | Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing. |
@@ -219,7 +219,7 @@ _None._
 
 <!-- BEGIN GENERATED: waiting-on-owner -->
 - `eng-m1-side-by-side-review`: M1 side-by-side review
-- `js-decide-j2-s3-flash`: Make room for J2 on S3
+- `js-decide-j2-s3-fonts`: Choose the S3's font coverage
 <!-- END GENERATED: waiting-on-owner -->
 
 ## Timeline
@@ -233,7 +233,7 @@ Generated on 2026-12-01.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 10 done</summary>
+<details><summary><b>Dec 2026</b>: 12 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -241,10 +241,12 @@ Generated on 2026-12-01.
 - `eng-decide-shadow-shortcut`: Shadow shortcut: accept one-step pixel changes (✔ done · n/a). The owner chose to draw box shadows faster even though, rarely, a pixel comes out one colour step different.
 - `eng-raster-speed`: Raster speed: profile and pixel-identical fixes (✔ done · unrated). Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4.
 - `js-decide-j2-design`: Accept the J2 script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
+- `js-decide-j2-s3-flash`: Make room for J2 on S3 (✔ done · n/a). Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed.
 - `js-defect-j2-hook-review`: Script hook review gaps (✔ fixed). A review of the script hook found ways for page scripts to use more memory than the page is allowed, and a few rules that were only half enforced.
 - `js-j2-net-streams`: Streaming connections on the network seam (✔ done · unrated). Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods.
 - `js-j2-quickjs-host`: QuickJS script host and size probe (✔ done · unrated). Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs.
 - `js-j2-script-hook`: Script hook in the core (✔ done · unrated). Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page.
+- `js-lean-bindings`: Table-driven bindings for the S3 (✔ done · unrated). Make each script-visible property and method cost far less flash, so more of the script features fit on the S3.
 
 </details>
 
@@ -324,7 +326,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 50 nodes (40 done, 6 next, 3 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 13 nodes (6 done, 2 next, 5 blocked)
-- [js - JavaScript](roadmap/tracks/js.md): 26 nodes (11 done, 1 next, 8 blocked, 2 parked, 4 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 28 nodes (13 done, 1 next, 8 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)
 <!-- END GENERATED: tracks -->

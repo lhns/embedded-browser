@@ -24,6 +24,12 @@ embedded-browser = { path = "../embedded-browser" }
 # x86_64 Windows/Linux and i686 Linux, so no clang/bindgen is needed on those hosts.
 rquickjs = { version = "0.14.0", default-features = false, features = ["std", "allocator"] }
 
+# On the devices QuickJS is built with NDEBUG: no assert() and none of its dump code (bytecode,
+# objects, JS_ComputeMemoryUsage and JS_DumpMemoryUsage), which it compiles in otherwise and
+# keeps reachable behind runtime flags (docs/js/j2-design.md, section 12). Host builds keep both.
+[target.'cfg(target_os = "espidf")'.dependencies]
+rquickjs = { version = "0.14.0", default-features = false, features = ["disable-assertions"] }
+
 [dev-dependencies]
 # The host's tests drive timers on a virtual clock.
 embedded-browser = { path = "../embedded-browser", features = ["test-clock"] }
