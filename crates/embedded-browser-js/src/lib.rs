@@ -1,10 +1,11 @@
-//! JavaScript engine for embedded-browser: QuickJS-ng behind a small trait so a Rust engine
-//! can replace it later, plus (features `harness`, `bench`) the M0 page runner and the device
-//! measurement suite.
+//! JavaScript for embedded-browser: QuickJS-ng behind a small trait so a Rust engine can
+//! replace it later, the script host the core calls ([`QuickJsHost`]), plus (features
+//! `harness`, `bench`) the M0 page runner and the device measurement suite.
 
 use std::time::Duration;
 
 mod alloc;
+mod host;
 mod quickjs;
 
 #[cfg(feature = "bench")]
@@ -12,6 +13,7 @@ pub mod bench;
 #[cfg(feature = "harness")]
 pub mod harness;
 
+pub use host::{HostOptions, QuickJsHost};
 pub use quickjs::QuickJs;
 
 /// Resource limits of one engine instance.

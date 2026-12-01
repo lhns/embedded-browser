@@ -1,6 +1,23 @@
 # M1: cut a too-large page short instead of rejecting it
 
-Date: 2026-11-29. Design and prototype; implemented on main as described in "Owner decisions" below. This design fixes roadmap `eng-defect-nodes-over-heap-abort`: pages between about 8 k text-heavy nodes and the 20 k limit run out of heap and abort.
+## Current behaviour (as of 2026-12-01; constants from `crates/embedded-browser/src/cost.rs` and `Limits::default()`)
+
+A page that would not fit the engine heap is cut short, not rejected, and ends with a note ("Page cut short ... showing the first N KB of M KB").
+
+- **Budget:** `Limits::page_heap` is 9 MB (12 MB engine heap = 2.0 MB fixed + 9 MB + 1 MB margin). `Limits::dom_nodes` (20 000) is a backstop stop. `Limits::js_heap` (1.5 MB) is held back from `page_heap` on pages whose scripts run.
+- **Parse:** html5ever runs in chunks (Blitz fork `from_html_until`) and stops when a cheap bound on the parsed and styled tree reaches the budget: 770 B per node, 2 B per text byte, 790 B per inline CSS rule, plus the larger of the document's bytes and the stylesheet reserve (1.25 MB); or when `dom_nodes` is reached.
+- **Cut:** at the first resolve, once linked stylesheets (and other subresources, or 2 s) are in, Stylo styles the tree and `cost.rs` walks it in document order. It cuts at the block that holds the first node over the budget, drops the rest, appends the note and lays out once. Every later resolve checks again.
+- **Styled bound weights (bytes):** node that makes nothing 380; shown inline element 1610; shown box 2910; `::before`/`::after` 980; whitespace-only text node 280; shown text byte 41; text node over 16 KB, 87 per byte of its size rounded up to a power of two, less 16 KB; CSS rule 790; decoded image pixel 4. Reserves: images 1 MB, stylesheets 1.25 MB.
+- **Text wins:** stylesheets and images that would pass the budget are dropped or get the grey placeholder.
+- **Navigation:** the old document is freed when a navigation starts, so the old page does not overlap the new bytes.
+- **Gate (CI run 46639853015, main 2e3646b, 2026-12-01, wasm32-wasip1, caps 12 MB engine / 18 MB total):** every page passes. Real and generated pages that are cut peak at 3.6 to 10.65 MB engine heap (highest `heap-cap-pseudo`, 10.65 MB), device total at most 14.28 MB; with the keyboard shown the heaviest page twice is 11.51 MB engine, 15.13 MB total. Full table: docs/m1/heap.md.
+- Full mechanism, fit and open gaps: [Style, then cut](#style-then-cut-2026-11-30) and [Gaps of the styled cut](#gaps-of-the-styled-cut-2026-11-30). Re-fitting: [Re-fitting](#re-fitting).
+
+## History: the first design and its refits (superseded)
+
+Everything from here down to "Style, then cut" is the design as first built and refit on 2026-11-29. Its weights, reserves and `page_heap` of 8.5 MB are superseded by the section above. It is kept as measured then: the fork patch (section 1) is still how the parse stops, but the ledger, the page budget and the tables in sections 2 to 4 and "Engine wiring" are history. "Style, then cut" and "Gaps of the styled cut" are the current mechanism in detail.
+
+Date: 2026-11-29 (history from here). Design and prototype; implemented on main as described in "Owner decisions" below. This design fixes roadmap `eng-defect-nodes-over-heap-abort`: pages between about 8 k text-heavy nodes and the 20 k limit run out of heap and abort.
 
 **Superseded in part the same day:** the weights, reserves and `page_heap` below were refit, and the navigation overhead was found and removed. See [Refit and navigation](#refit-and-navigation-2026-11-29). The sections before it are kept as measured then.
 

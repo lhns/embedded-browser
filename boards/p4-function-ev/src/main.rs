@@ -16,8 +16,10 @@ use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
 
 const WIDTH: u32 = 1024;
 const HEIGHT: u32 = 600;
-/// The plan asks for >= 256 KB; Stylo's recursive traversal and Taffy get some headroom.
-const ENGINE_STACK: usize = 512 * 1024;
+/// The DOM thread (docs/js/j2-design.md, section 12): 54 KB for the engine over the speed
+/// corpus, 456 KB for the stack probe page (a click handler recursing to QuickJS's 256 KB
+/// limit, then serialising a 200-deep tree there). Parsed pages are at most 256 deep.
+const ENGINE_STACK: usize = 768 * 1024;
 
 const PAGE: &str = include_str!("dashboard.html");
 #[cfg(not(feature = "measured-set"))]
@@ -50,6 +52,8 @@ fn main() {
     engine.join().expect("engine thread panicked");
     #[cfg(feature = "js")]
     js::run(ENGINE_STACK);
+    #[cfg(all(feature = "js", feature = "speed"))]
+    script::run(ENGINE_STACK);
     #[cfg(feature = "speed")]
     speed::run(ENGINE_STACK);
 
@@ -226,6 +230,56 @@ mod js {
     }
 }
 
+/// Page scripts through the core and its QuickJS host, on a thread with the engine's stack:
+/// the stack probe page and a tap on it (docs/js/j2-design.md, section 1), then the thread's
+/// stack high-water mark. Emulator runs only (with `speed`, which links the core): the
+/// hardware images keep the engine-only JS check.
+#[cfg(all(feature = "js", feature = "speed"))]
+mod script {
+    use embedded_browser::embedded_graphics_core::prelude::Point;
+    use embedded_browser::fixture::FixtureNet;
+    use embedded_browser::{Browser, Config, LogLine, TouchEvent};
+    use embedded_browser_js::{HostOptions, QuickJsHost};
+
+    const URL: &str = "http://probe.local/";
+    const PAGE: &[u8] = include_bytes!("../../../testpages/js/stack-probe.html");
+
+    pub fn run(stack: usize) {
+        std::thread::Builder::new()
+            .name("script".into())
+            .stack_size(stack)
+            .spawn(move || {
+                body();
+                super::platform::print_stack("script", stack);
+            })
+            .expect("spawn script thread")
+            .join()
+            .expect("script thread panicked");
+        super::platform::report("script");
+    }
+
+    fn body() {
+        let mut net = FixtureNet::new();
+        net.page(URL, 200, &[("content-type", "text/html")], PAGE);
+        let config = Config::default();
+        let host = QuickJsHost::new(HostOptions::new(&config.limits));
+        let mut browser = Browser::new(config, net).with_scripts(host);
+        browser.set_logger(|l: LogLine| println!("eb-hello: log {:?}: {}", l.level, l.message));
+        browser.load(URL);
+        for _ in 0..50 {
+            browser.tick();
+        }
+        let p = Point::new(50, 50);
+        browser.touch(TouchEvent::Down(p));
+        browser.touch(TouchEvent::Up(p));
+        browser.tick();
+        println!(
+            "eb-hello: script probe: running {}",
+            browser.host().is_running()
+        );
+    }
+}
+
 /// The speed suite over the corpus (docs/m1/p4-speed-estimate.md), on a thread with the
 /// engine's stack. Under QEMU -icount each `_us` value is thousands of instructions.
 #[cfg(feature = "speed")]
@@ -245,13 +299,14 @@ mod speed {
         std::thread::Builder::new()
             .name("speed".into())
             .stack_size(stack)
-            .spawn(|| {
+            .spawn(move || {
                 let pages: Vec<Page> = CORPUS
                     .iter()
                     .zip(HTML)
                     .map(|(&(name, tap), html)| Page { name, html, tap })
                     .collect();
                 bench::run(&pages, &mut |line| println!("{line}"));
+                super::platform::print_stack("speed", stack);
             })
             .expect("spawn speed thread")
             .join()
@@ -289,6 +344,18 @@ mod platform {
         // SAFETY: FreeRTOS query without side effects.
         let tasks = unsafe { sys::uxTaskGetNumberOfTasks() };
         println!("eb-hello: tasks {label}: {tasks}");
+    }
+
+    /// The calling thread's stack use so far (its high-water mark), of `size` bytes.
+    #[cfg(feature = "speed")]
+    pub fn print_stack(label: &str, size: usize) {
+        // SAFETY: a FreeRTOS query about the calling task; on ESP-IDF the result is in bytes.
+        let free = unsafe { sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut()) } as usize;
+        println!(
+            "eb-hello: stack {label}: {} of {} KB used (high-water mark)",
+            size.saturating_sub(free) / 1024,
+            size / 1024
+        );
     }
 
     /// Bytes in use over all byte-addressable heaps (the JS suite's system view).
@@ -346,6 +413,8 @@ mod platform {
         }
     }
     pub fn engine_stack_in_psram() {}
+    #[cfg(feature = "speed")]
+    pub fn print_stack(_label: &str, _size: usize) {}
     #[cfg(feature = "js-bench")]
     pub const SYS_HEAP_USED: Option<fn() -> usize> = None;
 }

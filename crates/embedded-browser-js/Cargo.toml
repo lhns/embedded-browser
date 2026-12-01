@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "JavaScript engine for embedded-browser: QuickJS-ng behind a small trait, plus a device measurement suite"
+description = "JavaScript for embedded-browser: QuickJS-ng behind a small trait, the script host, and a device measurement suite"
 publish = false
 build = "build.rs"
 
@@ -18,9 +18,15 @@ bench = ["harness"]
 bindgen = ["rquickjs/bindgen"]
 
 [dependencies]
+# The script hook (ScriptHost, Dom) the host implements.
+embedded-browser = { path = "../embedded-browser" }
 # Bundles quickjs-ng (0.16.2 in rquickjs-sys 0.14.0) with pre-generated bindings for
 # x86_64 Windows/Linux and i686 Linux, so no clang/bindgen is needed on those hosts.
 rquickjs = { version = "0.14.0", default-features = false, features = ["std", "allocator"] }
+
+[dev-dependencies]
+# The host's tests drive timers on a virtual clock.
+embedded-browser = { path = "../embedded-browser", features = ["test-clock"] }
 
 [[example]]
 name = "bench"
