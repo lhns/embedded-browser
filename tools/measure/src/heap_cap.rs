@@ -429,6 +429,53 @@ pub fn run(args: &[String]) {
             }
         }
     }
+    // The shared budget (docs/js/j2-design.md, section 4): a script fills all the room the page
+    // leaves, then `:hover` reveals a large section. The section is cut; the script's
+    // allocations are refused; nothing aborts.
+    let script = crate::heap_script::fill_page();
+    let mut cmd = match wasm.as_deref() {
+        Some(w) => {
+            let mut c = Command::new("node");
+            c.args(["--no-warnings", "tools/measure/wasi-run.mjs", w]);
+            c.arg("heap-cap-script").arg(format!(
+                "/repo/{}",
+                script.to_string_lossy().replace('\\', "/")
+            ));
+            c
+        }
+        None => {
+            let mut c = Command::new(std::env::current_exe().expect("exe"));
+            c.arg("heap-cap-script").arg(&script);
+            c
+        }
+    };
+    cmd.args(caps("script-fill"));
+    let out = cmd.output().expect("spawn heap-cap-script");
+    let line = String::from_utf8_lossy(&out.stdout).into_owned();
+    if out.status.success() {
+        let get = |k: &str| -> isize { field(&line, k).parse().expect("field") };
+        let (engine, device) = (get("engine_peak"), get("total_peak"));
+        let ok = engine as f64 <= cap * MB
+            && device as f64 <= total * MB
+            && field(&line, "cut") == "true";
+        failed |= !ok;
+        println!(
+            "| script-fill: the script fills the free room, then a :hover reveal | {} | | {} | {} | | script {} MB, cut: {}, refused fills: {} |",
+            mb(engine),
+            mb(device),
+            if ok { "pass" } else { "**fail**" },
+            mb(get("js_filled")),
+            field(&line, "cut"),
+            get("refused"),
+        );
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        println!(
+            "| script-fill | over cap or failed | — | — | **fail**: {} | | |",
+            err.lines().find(|l| !l.trim().is_empty()).unwrap_or("")
+        );
+        failed = true;
+    }
     if failed {
         std::process::exit(1);
     }
