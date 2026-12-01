@@ -121,7 +121,7 @@
   start: 2026-11-27
   end: 2026-11-27
   folded: []
-  overview: true
+  overview: false
   plain: "Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow."
 
 - id: eng-blitz-builds-esp
@@ -215,12 +215,12 @@
   start: 2026-11-27
   end: 2026-11-27
   folded: []
-  overview: false
+  overview: true
   plain: "On the host, run the small corpus scripts in QuickJS-ng to learn how much memory and which web APIs they need."
   notes: "Done when: the custom dashboard, Tasmota, ESPHome v1 and htmx scripts run under a memory cap with a logging stub DOM, with peak heap, parse time and the list of web APIs touched recorded. The Home Assistant bundle is measured for information only. Result: all four (and petite-vue) complete with no exceptions under 1 MB at 32-bit (peak 0.3-0.94 MB incl. runtime); J2 needs about 140 logged API paths on 35 interfaces, no shadow DOM or canvas, and a JS stack of at least 256 KB. Cold compile is 3-6 KB/ms on the host (0.7-2.5 s per 100 KB at a provisional 20-75x P4 derate) while stripped bytecode loads 10-30x faster. QuickJS-ng adds about 0.55-0.75 MB flash. HA pulls 4.6 MB of modules and 34 MB heap before rendering, confirming remote mode."
   confirmed: 2026-11-27
 - id: eng-m0-go-no-go
-  title: "M0 go or no-go"
+  title: "Go or no-go on Blitz"
   track: eng
   kind: owner-decision
   state: done
@@ -259,7 +259,7 @@
   notes: "Done when: the core and simulator render the corpus, taps navigate, the capped-heap test passes, and each page has a reference screenshot from a real browser at the same viewport with JS off. Split on 2026-11-27 into eng-m1-render, eng-m1-touch-events-forms, eng-m1-scroll-strip-cache and eng-m1-onscreen-keyboard."
 
 - id: eng-m1-render
-  title: "M1 render slice"
+  title: "First render through the core"
   track: eng
   kind: feature
   state: done
@@ -278,7 +278,7 @@
   notes: "Done when: the core API (Config, Limits, non-blocking Net, Browser load/tick/render/render_raw, DamageRects) renders the corpus in RGB565 bands with damage-limited, x-clipped re-raster; goldens pass in cargo test; reference screenshots from headless Chromium are committed; the heap-cap CI job passes at 12 MB on wasm32."
 
 - id: eng-m1-touch-events-forms
-  title: "M1 touch, events and forms"
+  title: "Touch, events and forms"
   track: eng
   kind: feature
   state: done
@@ -292,12 +292,12 @@
   start: 2026-11-28
   end: 2026-11-28
   folded: []
-  overview: false
+  overview: true
   plain: "Tapping the screen follows links, presses buttons and focuses form fields; the simulator turns mouse clicks into taps."
   notes: "Done when: touch hit-testing with :active/focus, an EventSink with default actions after dispatch (ADR 0003), link navigation, form submit and checkboxes work in the simulator with the mouse, with tests."
 
 - id: eng-m1-scroll-strip-cache
-  title: "M1 scroll strip cache"
+  title: "Scrolling from a strip cache"
   track: eng
   kind: feature
   state: done
@@ -311,7 +311,7 @@
   start: 2026-11-28
   end: 2026-11-28
   folded: []
-  overview: false
+  overview: true
   plain: "Dragging scrolls the page smoothly by copying from pre-drawn strips, drawing new strips a little at a time."
   notes: "Done when: drag scroll blits from a cache of rasterized strips (about one screen above and below), new strips are rasterized one band per tick, position:fixed elements no longer repeat per band, and the cache size is counted in the heap-cap test."
 
@@ -335,7 +335,7 @@
   notes: "Done when: focusing a text input shows a Rust-drawn keyboard overlay, typing edits the field, and the edit re-rasters only the damaged area. Done 2026-11-29: keyboard.rs in the core crate (Config::keyboard, on by default), letters with shift and caps lock, numbers and symbols (number and tel fields open there), space, enter, backspace with repeat, hide. 40 % of the screen, the page's viewport shrinks and the field scrolls above it. Touches that start on the keyboard never reach the page. Tests: show and hide, taps to text, shift, layers, repeat, enter, damage limited to the field and the key (and equal to a full render), and a golden. Memory 737 280 B at 1024x600 while shown, in the heap-cap gate (ci-keyboard-heap-gate)."
 
 - id: eng-m1-blobstore-http-cache
-  title: "BlobStore and HTTP cache"
+  title: "Storage and HTTP cache"
   track: eng
   kind: feature
   state: done
@@ -349,12 +349,12 @@
   start: 2026-11-29
   end: 2026-11-29
   folded: []
-  overview: false
+  overview: true
   plain: "Pages and their files are kept on storage, so a repeated visit or the back button needs no network."
   notes: "Done when: a BlobStore trait (get, put, remove) with the default NoStore, Browser::with_store, an HTTP cache for documents and subresources (max-age and Expires freshness, conditional revalidation, no-store and size limits respected), back served from the store, and a folder implementation in the simulator (--cache-dir) with a size cap and least-recently-used eviction. Cookies are not stored: the engine has no cookie jar yet. Images at display size and JS bytecode are later slices."
 
 - id: eng-m1-side-by-side-review
-  title: "M1 side-by-side review"
+  title: "Compare renders with real browsers"
   track: eng
   kind: owner-decision
   state: next
@@ -392,7 +392,7 @@
   notes: "Done 2026-11-28. Fork lhns/blitz, branch embedded-browser-patches on the 0.3.0-beta.6 release commit 1c447cb, pinned at 0abb928 in the root and board manifests (ADR 0009); nothing upstream. Captions: the table node lays out the wrapper box and insets its own box (self-contained in blitz-dom, no Taffy fork). Placeholders: upstream Blitz PR 1815's code plus a #757575 UA colour. Inputs: size characters at 0.6em (182px vs Chromium's 191px). Also forms on file: pages submit. linear-gradient(160deg): matches the spec within 4 levels everywhere; the visible difference is RGB565 banding, so dithering in the RGB565 conversion is the remedy if wanted. Article vs Chromium: see docs/m1/side-by-side.md."
 
 - id: plat-h1-p4-gate
-  title: "H1 ESP32-P4 hardware gate"
+  title: "First test on an ESP32-P4 board"
   track: plat
   kind: experiment
   state: blocked
@@ -411,7 +411,7 @@
   notes: "Done when: on a P4 the full frame is <=1s (fallback 1-3s, stop >3s), damage-limited highlight re-raster <=100ms (fallback <=300ms), drag scroll from the strip cache >=20fps (fallback >=10fps), and PSRAM atomics with Stylo work. Raster fallback is the other rasterizer, then simplified paint. Run by the owner. Also confirms the PSRAM budget behind the 18 MB device-total gate (docs/m1/heap.md), an estimate until then."
 
 - id: plat-h2-s3-gate
-  title: "H2 ESP32-S3 hardware gate"
+  title: "First test on an ESP32-S3 board"
   track: plat
   kind: experiment
   state: blocked
@@ -425,12 +425,12 @@
   start: ""
   end: ""
   folded: []
-  overview: false
+  overview: true
   plain: "Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests."
   notes: "Done when: a tiny firmware exercising Arc and atomics in PSRAM passes on an S3, and the H1 metrics are measured at 800x480. Run by the owner. Also set Config::strip_margin per board: the S3-BOX-3 at 800x480 with margin 600 is about 2.7 MB of strips, a lot on an 8 MB chip (docs/m1/heap.md)."
 
 - id: plat-m2-p4-firmware
-  title: "M2 P4 firmware"
+  title: "Browser firmware for the ESP32-P4"
   track: plat
   kind: feature
   state: blocked
@@ -449,7 +449,7 @@
   notes: "Done when: Wikipedia renders on the P4 hardware and scrolls by touch (DSI, GT911, Wi-Fi via esp-hosted on the C6, HTTPS)."
 
 - id: plat-m3-s3-firmware
-  title: "M3 S3 firmware"
+  title: "Browser firmware for the ESP32-S3"
   track: plat
   kind: feature
   state: blocked
@@ -563,7 +563,7 @@
   start: 2026-11-29
   end: 2026-11-29
   folded: []
-  overview: false
+  overview: true
   plain: "The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts."
   notes: "Done when: current pure-Rust engines are filtered on 32-bit and ESP builds, licences and runaway scripts (memory, endless loops, deep recursion must never abort), and survivors are measured against QuickJS-ng on flash, idle heap, 100 KB cold load and bytecode caching. Result: none survives the runaway filter (Boa, Nova and ViperJS abort on some allocation; Brimstone is 64-bit only); QuickJS-ng passes every case. No ESP cross-build was needed. ADR 0004 is left for the coordinator."
 
@@ -582,7 +582,7 @@
   start: 2026-11-30
   end: 2026-11-30
   folded: []
-  overview: false
+  overview: true
   plain: "The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later."
 
 - id: js-on-device-s3
@@ -619,9 +619,28 @@
   start: 2026-11-30
   end: 2026-11-30
   folded: []
-  overview: false
+  overview: true
   plain: "Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts."
   notes: "Done when: firmware with the js feature builds for both chips and runs in both QEMUs to a done line, with flash added, idle RAM, corpus peak heap, 100 KB cold compile and cached-bytecode load measured against J1's targets, the runaway guards ending as JS errors, a clean realign scan on the S3 and CI size gates for both images. Result 2026-11-30: P4 +0.51 MiB, S3 +0.45 MiB (0.35 MiB left under 8 MiB with the engine, 0.12 MiB with the suite), idle heap 152 KB, htmx peak 936 KB (as M0); memory, endless loop and recursion end as JS errors on both. Speed not settled: the P4 instruction count estimates 100 KB cold at 0.22-0.44 s and cached at 15-31 ms (400 MHz, IPC 1.0-0.5; the S3's QEMU has wall clock only), so it stays open on J1. The S3 build needs -fno-pic (15 KB of DRAM otherwise) and no Atomics (S32C1I); no fork."
+
+- id: js-defect-s3-gcc-mismatch
+  title: "Mixed GCC releases on the ESP32-S3"
+  track: js
+  kind: defect
+  state: next
+  outcome: unrated
+  evidence: ["docs/js/quickjs-emulated.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-quickjs-emulated]
+  replaced_by: []
+  lane: docker
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2)."
+  notes: "Recorded in docs/js/quickjs-emulated.md (Method, and an H1 watch item): it links and runs; pointing cc-rs at the IDF toolchain would make them one release. Fix before anything libc-related misbehaves."
 
 - id: js-j1-quickjs-on-p4
   title: "J1 QuickJS on the P4"
@@ -643,7 +662,7 @@
   notes: "Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). Un-parked after the bake-off (docs/m0/js-engine-bakeoff.md): the emulated part is js-quickjs-emulated (docs/js/quickjs-emulated.md: builds, flash, idle RAM and runaway handling shown; load times only estimated from QEMU instruction counts); speed stays open here until H1. Keep the engine behind a small trait so a Rust engine can replace it later."
 
 - id: js-decide-j2-design
-  title: "Accept the J2 script design"
+  title: "Accept the page-script design"
   track: js
   kind: owner-decision
   state: done
@@ -657,7 +676,7 @@
   start: 2026-11-30
   end: 2026-12-01
   folded: []
-  overview: false
+  overview: true
   plain: "The owner accepted the design for running page scripts on the device, with scripts on for every site by default."
   notes: "Decided 2026-12-01. The owner chose that scripts run on all sites by default: Config::scripts is the switch, defaulting to every origin including file: pages, with a list of origins or off to restrict it. The owner accepted knowingly that every page with a script, most of Wikipedia included, gets the 1.5 MB reservation and shows 17-32 % less when cut. The 1.5 MB JS reservation out of page_heap on script pages is accepted, and so are the design and ADR 0011. Decided earlier by the coordinator: the swap point above the bindings, deferred scripts after the cut, stop scripts on OOM, same-origin requests only, S3 CI gating the production js image, the bytecode cache only if hardware shows compile time matters, the WebSocket client picked in the device chunk (Rust by default)."
 
@@ -666,9 +685,9 @@
   track: js
   kind: feature
   state: done
-  outcome: unrated
-  evidence: ["docs/js/j2-design.md", "docs/adr/0003-core-api-single-dom-thread.md", "crates/embedded-browser/src/script.rs", "crates/embedded-browser/src/dom.rs", "crates/embedded-browser/src/script_tests.rs"]
-  verdict_quote: ""
+  outcome: successful
+  evidence: ["docs/js/j2-design.md", "docs/adr/0003-core-api-single-dom-thread.md", "crates/embedded-browser/src/script.rs", "crates/embedded-browser/src/dom.rs", "crates/embedded-browser/src/script_tests.rs", "PR #40"]
+  verdict_quote: "J2 chunk 1 (`js-j2-script-hook`), built as designed in docs/js/j2-design.md (ADR 0011)."
   headline: "Scripts collected after the cut and handed to a host with a DOM facade; pages without a host unchanged"
   depends_on: [js-decide-j2-design]
   replaced_by: []
@@ -676,9 +695,11 @@
   start: 2026-12-01
   end: 2026-12-01
   folded: []
-  overview: false
+  overview: true
   plain: "Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page."
   notes: "Done when: the Config::scripts policy (All by default, file: included; Origins and Off restrict it), ScriptHost, NoScripts, HostCx and the Dom facade over DocumentMutator exist (no Blitz or engine types in the API), HtmlProvider is set, scripts of the kept tree are collected in order with defer/async/module handling, a page whose cut or parse stop dropped a script runs none and is cut without the reservation, script fetches do not hold the first cut's subresource wait, every facade mutation leaves relayout damage that layout_may_change sees, js_heap is reserved on allowed script pages, detached nodes and script-written bytes are charged, fit_page no longer assumes slab slots follow parse order (marks, data-shown, slab_cost), script requests are same-origin only, next_wake exists, submit and change are synthesised, and mock-host tests cover all of it (docs/js/j2-design.md sections 0-3). Can run in parallel with js-j2-net-streams. Built 2026-12-01 (design section 11): the hook, policy, facade (50 methods), charge, slab fix and synthesised submit/change/load, with 32 mock-host tests; goldens and heap-cap unchanged. Calls recorded there: HtmlProvider used by the facade, not set on the document (iframes); HostNet::fetch returns a Result; the store through cx.net; on_stream left to js-j2-net-streams. Open: a page the cut filled leaves scripts no room for nodes."
+  confirmed: 2026-12-01
+  qualified_by: [js-defect-j2-hook-review]
 
 - id: js-j2-net-streams
   title: "Streaming connections on the network seam"
@@ -718,14 +739,52 @@
   plain: "A review of the script hook found ways for page scripts to use more memory than the page is allowed, and a few rules that were only half enforced."
   notes: "Found 2026-12-01 by an independent review of #40 with probe tests. Fixed: connected text, comment text and inline style charged and room-checked; written bytes per node so detaching parsed attributes no longer undercounts; parses bounded up front (10 000 nodes, depth 256, worst-case charge) with failed parses' slots counted; loads queued by a detached parse ended at once; template content charged, not releasable alone, dropped with its template, own copy per deep clone; set_text on an element all or nothing; a script cut before start turns scripts off; run_tasks gets the tick's remaining JS budget; the charge room leaves space for the cut note. Each fix has a test that failed before it (design section 11)."
 
+- id: js-defect-noscript-shown
+  title: "Noscript text shows when scripts run"
+  track: js
+  kind: defect
+  state: next
+  outcome: unrated
+  evidence: ["docs/js/j2-design.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j2-script-hook]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off."
+  notes: "Recorded as open in docs/js/j2-design.md section 11: a parser setting (scripting_enabled). Fix: parse with scripting on for pages whose scripts will run."
+
+- id: js-shared-budget
+  title: "Page and scripts share one budget"
+  track: js
+  kind: feature
+  state: in-progress
+  outcome: unrated
+  evidence: ["PR #50", "docs/adr/0011-script-host-on-the-dom-thread.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j2-script-hook]
+  replaced_by: []
+  lane: host
+  start: 2026-12-01
+  end: ""
+  folded: []
+  overview: true
+  plain: "Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit."
+  notes: "Running in PR #50 (branch shared-budget): replaces the fixed Limits::js_heap slice after the first cut and amends ADR 0011. Done when: merged with the ADR amendment and the heap gate passing."
+
 - id: js-j2-quickjs-host
   title: "QuickJS script host and size probe"
   track: js
   kind: feature
   state: done
-  outcome: unrated
-  evidence: ["docs/js/j2-design.md", "crates/embedded-browser-js/src/host.rs", "crates/embedded-browser-js/src/host/bind.rs", "crates/embedded-browser-js/src/host/tests.rs", "testpages/js/stack-probe.html"]
-  verdict_quote: ""
+  outcome: mixed
+  evidence: ["docs/js/j2-design.md", "crates/embedded-browser-js/src/host.rs", "crates/embedded-browser-js/src/host/bind.rs", "crates/embedded-browser-js/src/host/tests.rs", "testpages/js/stack-probe.html", "PR #44"]
+  verdict_quote: "Refitted, the rest of J2 needs 285–365 KB against 117 KB left. **It does not fit as designed.**"
   headline: "Scripts run in QuickJS on the DOM thread; the S3 probe shows the rest of J2 does not fit 8 MiB as designed"
   depends_on: [js-j2-script-hook]
   replaced_by: []
@@ -733,9 +792,10 @@
   start: 2026-12-01
   end: 2026-12-01
   folded: []
-  overview: false
+  overview: true
   plain: "Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs."
   notes: "Done when: QuickJsHost creates a runtime per document, enters JS with JS_UpdateStackTop and time budgets (2 s per script, 5 s per page load, 200 ms per callback), runs timers, console and microtasks, stops a page's scripts on OOM, three interrupts or the load budget, a size probe (innerHTML, querySelector, one event) measures the S3 image delta and refits the flash table in docs/js/j2-design.md section 8 (one docker run), and the engine thread's stack high-water mark on both QEMUs sets ENGINE_STACK (planned 768 KB). Built 2026-12-01 (design section 12): host, timers, console, stop policy and 15 probe members, with host tests through the real Browser. S3 production js image: +102 KB fixed (the whole Dom facade links once a host is wired), then 1.35-1.4 KB per bound member; 117 KB left, against 285-365 KB refitted for the rest of J2. js-bench no longer fits the S3, so the S3 CI gate moved to the js image now. Stack: 456 KB (P4) and 468 KB (S3) worst case (a 200-deep tree serialised at the JS limit), 54 KB without JS, so ENGINE_STACK is 768 KB on both boards. Options for the owner in section 12 (Latin-1 fonts on the S3 about -370 KB, table-driven bindings, codecs)."
+  confirmed: 2026-12-01
 
 - id: js-decide-j2-s3-flash
   title: "Make room for J2 on S3"
@@ -771,7 +831,7 @@
   start: 2026-12-01
   end: 2026-12-01
   folded: []
-  overview: false
+  overview: true
   plain: "Make each script-visible property and method cost far less flash, so more of the script features fit on the S3."
   notes: "Built 2026-12-01 (design section 12, the binding pattern chunks 4 and 5 use): every member is a row of one static table, served by three native trampolines (getter, setter, method) that dispatch on QuickJS's magic index; members that only use the Dom facade are plain functions over it. S3 js image, slope of 20 to 40 added getters: reflected attribute 67 B, facade row 130 B, Js row 360 B (chunk 3: 1.35-1.4 KB). QuickJS built with NDEBUG on the devices drops its asserts and dump code (JS_ComputeMemoryUsage and friends): -36.7 KB. The printf family is also used by ESP-IDF (nothing to gain); the scanf family (about 10 KB) comes from newlib tzset via QuickJS's localtime_r and needs a QuickJS patch. Fixed host cost unchanged at about 91 KB: dyn Dom links the whole facade (34 KB beyond the probe's methods), which chunks 4 and 5 need anyway. Image 8 244 272 bytes on main b165523, 144 KB left (main itself: 90 KB); NDEBUG is a call for the owner to veto (without it about 107 KB left). Rest of J2 refitted at 82-189 KB: does not fit with the 64 KB margin even at the low end (62 KB). Stack unchanged (S3 468 KB, P4 455 KB)."
 
@@ -779,7 +839,7 @@
   title: "Choose the S3's font coverage"
   track: js
   kind: owner-decision
-  state: next
+  state: done
   outcome: n/a
   evidence: ["docs/js/j2-design.md"]
   verdict_quote: ""
@@ -787,12 +847,31 @@
   depends_on: [js-lean-bindings]
   replaced_by: []
   lane: owner
+  start: 2026-12-01
+  end: 2026-12-01
+  folded: []
+  overview: true
+  plain: "Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit."
+  notes: "Decided 2026-12-01: the owner chose the ~WGL4 subset on the S3 (Latin, Greek, Cyrillic and common symbols; 172 KB, saves about 235 KB); the P4 keeps the full fonts. The owner also accepted building QuickJS with assertions disabled (NDEBUG) on device targets only, saving 36.7 KB; host builds keep them. Built in plat-s3-font-subset."
+
+- id: plat-s3-font-subset
+  title: "Smaller font set on the ESP32-S3"
+  track: plat
+  kind: feature
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-decide-j2-s3-fonts]
+  replaced_by: []
+  lane: host
   start: ""
   end: ""
   folded: []
   overview: false
-  plain: "Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit."
-  notes: "Leaner bindings left 144 KB on the S3 against 82-189 KB for the rest of J2 plus a 64 KB margin. Options (Noto Sans Regular and Bold, 408 KB now): Latin-1 39 KB (-368 KB), Latin Extended A and B 93 KB (-314 KB), plus Greek, Cyrillic and symbols about WGL4 172 KB (-235 KB); each makes J2 fit with margin. Smaller levers: a QuickJS patch for UTC-only time (about 10 KB), dropping an image codec, fewer P3 members. Chunks 4 and 5 wait for it."
+  plain: "Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash."
+  notes: "Per js-decide-j2-s3-fonts: the ~WGL4 subset of Noto Sans Regular and Bold (about 172 KB instead of 408 KB) on the S3 only; the P4 keeps the full fonts. Done when: the S3 image uses the subset, its size gate passes with the rest of J2 refitted, and the S3 QEMU golden still matches."
 
 - id: js-j2-dom-bindings
   title: "DOM bindings and events for scripts"
@@ -803,7 +882,7 @@
   evidence: []
   verdict_quote: ""
   headline: ""
-  depends_on: [js-j2-quickjs-host, js-decide-j2-s3-fonts]
+  depends_on: [js-j2-quickjs-host, plat-s3-font-subset]
   replaced_by: []
   lane: host
   start: ""
@@ -822,7 +901,7 @@
   evidence: []
   verdict_quote: ""
   headline: ""
-  depends_on: [js-j2-quickjs-host, js-j2-net-streams, js-decide-j2-s3-fonts]
+  depends_on: [js-j2-quickjs-host, js-j2-net-streams, plat-s3-font-subset]
   replaced_by: []
   lane: host
   start: ""
@@ -928,7 +1007,7 @@
   notes: "Done when: a <select> opens an option list on tap and a choice updates its value, and an <input type=range> follows a drag, with input and change events, on the host and in the goldens; a Blitz fork patch (ADR 0009) or a picker drawn by the core like the on-screen keyboard. Found while designing J2 (docs/js/j2-design.md section 5): at the fork pin 6ab4e72b blitz-dom knows select only as focusable, a form owner and an accessibility role, and range only as a role. ESPHome v1 (mode select) and Tasmota (slider) need it for the J2 corpus to work by touch."
 
 - id: js-j2-minimal-dom-apis
-  title: "J2 minimal DOM and web APIs"
+  title: "Scripts for small dashboard pages"
   track: js
   kind: feature
   state: blocked
@@ -942,7 +1021,7 @@
   start: ""
   end: ""
   folded: []
-  overview: false
+  overview: true
   plain: "Give scripts a small DOM and the web calls small dashboards use."
   notes: "Done when: querySelector, attributes, text, classList, style, events, timers, fetch/XHR, WebSocket and EventSource work, unsupported APIs are stubbed and logged, the custom dashboard, Tasmota, ESPHome v1 and htmx pages work, touch-to-pixel p95 is <=100ms and a 24h soak passes. Design: docs/js/j2-design.md (ADR 0011, Proposed); the work is split into the js-j2-* chunks, and this node is done when they are."
 
@@ -961,7 +1040,7 @@
   start: ""
   end: ""
   folded: []
-  overview: true
+  overview: false
   plain: "Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer."
   notes: "Done when: a VNC-style client and a companion container (Chromium kiosk, Xvfb, x11vnc, usable as an HA add-on) show HA Lovelace and Grafana with touch-to-visible p95 <=150ms."
 
@@ -1042,7 +1121,7 @@
   notes: "Done when: our fork of fontique works without memmap2 on ESP-IDF and boards/patches/memmap2 is removed. Nothing is filed upstream (owner decision 2026-11-27). Only worth doing if the stand-in causes trouble."
 
 - id: plat-defect-s3-paint-crash
-  title: "S3 crash in first paint"
+  title: "ESP32-S3 crash in first paint"
   track: plat
   kind: defect
   state: done
@@ -1056,7 +1135,7 @@
   start: 2026-11-27
   end: 2026-11-28
   folded: []
-  overview: false
+  overview: true
   plain: "The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum."
   notes: "Done 2026-11-28. Cause: an Xtensa LLVM bug (espressif/llvm-project#140, open). Frames with locals aligned above 16 realign SP with a plain add after entry and then read stack arguments from the moved SP; fearless_simd's align(32/64) vector types trigger it in 4 vello_cpu functions. Not QEMU, not the heap. Fix: our fork lhns/fearless_simd, branch xtensa-align16 (patch f7044ee on the 1.3.0 release commit 2ac6acd), pinned by boards/p4-function-ev/Cargo.toml; nothing filed upstream (ADR 0007). Result: 0 realigning functions (scripts/scan-xtensa-realign.py) and the S3 QEMU hello-Blitz runs to eb-hello: done, checksum a144357b, identical to host and P4. CI (qemu-s3) builds, scans and boots it. Same work: malloc threshold 4096 -> 256 with a 96 KB internal reserve, the P4 QEMU hello-Blitz run, icount timing, and the S3 software-atomics target, now the S3 default."
 
@@ -1227,7 +1306,7 @@
   start: 2026-11-29
   end: 2026-11-29
   folded: []
-  overview: false
+  overview: true
   plain: "The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit."
   notes: "Done when: strip bytes are measured (not subtracted), both numbers are gated, the device number comes from a worst-case run, and CI reports both. Done 2026-11-29: the core raises an alloc-tag flag while the strip cache allocates a band buffer (feature alloc-tag, only tools/measure enables it); the counting allocator tags those blocks, tracks the engine peak without them and applies a 12 MB cap to the engine heap and an 18 MB cap to the total; each run asserts the tagged bytes equal the cache's own count. Worst case: load, scroll until the cache is full, navigate to the heaviest page of the run (found in a first pass) and scroll that. The 18 MB derivation is a budget table in docs/m1/heap.md, an estimate until H1. The S3 tier (4 MB engine heap) stays informational; strip_margin must be set per board (800x480 at margin 600 is about 2.7 MB, too much for an 8 MB chip), see H2 and M3. Config::strip_margin doc and ADR 0003 corrected."
 
@@ -1308,13 +1387,13 @@
   notes: "Found 2026-11-29 with the on-screen keyboard: Blitz's implicit_form_submission (events/keyboard.rs) returns early when the form has more than one text-like field, without the HTML exception for a form with a submit button. Tapping the button works. Applies to a physical keyboard too. Fix is in the lhns/blitz fork. Done when Enter in testpages/form.html's name field requests /search with its fields. Done 2026-11-30 in the engine, not the Blitz fork (Engine::key, engine.rs): on Enter in a single-line field of a form the engine drops what Blitz queued and applies the HTML rule itself: activate the first submit button (its name and value go in the request), else submit only if the form has at most one field that blocks implicit submission. Enter in testpages/form.html name field requests /search?name=..&age=&note=&city=. Tests in keyboard_tests.rs: default button with name/value among several buttons, no button and two fields does nothing (Blitz submitted two untyped fields), the sign-up form. Not covered: controls attached with the form attribute from outside the form element."
 
 - id: plat-esp-adapters-s3-qemu
-  title: "Engine on the S3 in QEMU"
+  title: "Engine on the ESP32-S3 in QEMU"
   track: plat
   kind: feature
   state: done
-  outcome: unrated
-  evidence: ["docs/plat/s3-qemu-browser.md", "crates/embedded-browser-esp", "boards/s3-qemu-browser", "scripts/qemu-s3-browser.sh"]
-  verdict_quote: ""
+  outcome: successful
+  evidence: ["docs/plat/s3-qemu-browser.md", "crates/embedded-browser-esp", "boards/s3-qemu-browser", "scripts/qemu-s3-browser.sh", "PR #22"]
+  verdict_quote: "The screenshot is bit-identical to `embedded-browser-sim --headless testpages/dashboard.html --size 800x480` (AE 0), dithering included, from flash and over HTTP."
   headline: "The engine renders the dashboard at 800x480 on the S3 in QEMU, from flash and over emulated Ethernet, bit-identical to the host render"
   depends_on: [eng-m1-render, plat-defect-s3-paint-crash]
   replaced_by: []
@@ -1322,9 +1401,10 @@
   start: 2026-11-29
   end: 2026-11-29
   folded: []
-  overview: false
+  overview: true
   plain: "The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot."
   notes: "Done when: the ESP adapters (esp_lcd panel, Net over esp_http_client, touch skeleton) exist, the firmware renders a corpus page in QEMU and its screenshot matches a golden locally and in CI. Done 2026-11-29: crates/embedded-browser-esp (EspLcdPanel, EspNet with worker threads and Mutex/Condvar queues, FT6x36/GT911 over embedded-hal I2C, unverified) and boards/s3-qemu-browser. The QEMU screendump equals the host simulator's 800x480 render pixel for pixel, flash and HTTP runs alike. PSRAM peak 2.5 MB, internal peak 278 of 479 KB with malloc threshold 0 (256 exhausted internal RAM), app image 7.16 MiB under the 8 MiB budget, 0 realigning functions. OpenCores Ethernet works (DHCP in about 1.3 s); HTTPS, touch and real panels are untested."
+  confirmed: 2026-12-01
 
 - id: eng-truncate-page
   title: "Cut a too-large page short"
@@ -1341,7 +1421,7 @@
   start: 2026-11-29
   end: 2026-11-29
   folded: []
-  overview: false
+  overview: true
   plain: "A page that is too big for the device's memory is now shown from its start and ends with a note saying it was cut short, instead of being refused or crashing."
   notes: "Done 2026-11-29. The Blitz fork parses in chunks with a stop callback (pin 204f8fc4, ADR 0009 amendment); the engine keeps a ledger of estimated heap (720 B per node, 42 B per text byte, 120 B more per byte past 16 KB in one text node, 1300 B per CSS rule, 4 B per image pixel) and stops at Limits::page_heap (8.5 MB) with a reserve for linked sheets and images, or at dom_nodes (20 000, now a stop). Later sheets over the ledger are dropped and images get the grey placeholder. The note ends the shown content. Pre-parse estimate_nodes removed. Gate: Einstein 10.53 MB, ESP32 9.90, Home automation 9.97, generated 18 k nodes 6.73, 1.4 MB pre 8.53, navigation onto a cut page 11.12; device totals under 14.9 MB. Dropping the renderer at navigation fixed a 13.8 MB abort after a long pre. Open: the bound is light for many tiny blocks (eng-defect-ledger-light-blocks)."
 
@@ -1445,9 +1525,9 @@
   track: eng
   kind: feature
   state: done
-  outcome: unrated
-  evidence: ["docs/m1/truncate.md", "docs/m1/heap.md", "crates/embedded-browser/src/cost.rs", "crates/embedded-browser/src/engine.rs", "crates/embedded-browser/src/truncate_tests.rs", "tools/measure/ledger_fit.py", "tools/measure/src/heap_cap.rs"]
-  verdict_quote: ""
+  outcome: successful
+  evidence: ["docs/m1/truncate.md", "docs/m1/heap.md", "crates/embedded-browser/src/cost.rs", "crates/embedded-browser/src/engine.rs", "crates/embedded-browser/src/truncate_tests.rs", "tools/measure/ledger_fit.py", "tools/measure/src/heap_cap.rs", "PR #29"]
+  verdict_quote: "The new gate page `heap-cap-pseudo` aborts on main and passes here at 10.64 MB."
   headline: "Styled before it is cut, with display:none, boxes and ::before/::after counted: ESP32 shows 185 of 342 KB (was 140), Einstein 291 of 1818 (was 275), Home automation all (was 273 of 317), textpage 87 of 100 (was 73); gate highest 10.68 MB"
   depends_on: [eng-defect-ledger-light-blocks]
   replaced_by: []
@@ -1455,9 +1535,10 @@
   start: 2026-11-30
   end: 2026-11-30
   folded: []
-  overview: false
+  overview: true
   plain: "Large pages are now cut after the browser knows what is hidden and what makes a box, so the estimate is closer to the real memory and long articles show more, with the same safety margin."
   notes: "Done 2026-11-30, owner decision of the same day (keep the safe cut, estimate smarter). The parse stops on a bound of the parsed and styled tree (770 B/node, 2 B/text byte, 790 B/rule, plus the larger of the document bytes and the CSS reserve) or a read-ahead limit (the previous ledger at 4/5). At the first resolve, Stylo styles the parsed tree; src/cost.rs walks it and cuts on a block boundary where the styled bound (2.0 MB + 380 B per hidden node, 1610 per shown inline element, 2910 per box, 980 per ::before/::after, 280 per whitespace text node, 41 per text byte, 87 per long-text byte rounded up to a power of two, 790 per rule, 4 per pixel, plus emptied node slots) passes page_heap (9 MB, unchanged). Checked again before every layout. LP over 129 pages: Wikipedia over-predicted by 0.8-2.8 MB (main's weights: 2.5-4 MB; a parser-count bound refit with the new shapes: 1.6-6.9); 7 held-out pages under it; leave-one-out misses up to 1.52 MB for shapes unlike any other. Found and fixed: main's ledger is 3.4 MB under ::before/::after rows, and the 6000-row heap-cap-pseudo aborts on main. A linear long-text charge let a 68 KB pre reach 11.94 MB; now rounded up to a power of two. Node slots of a cut stay allocated (1.4 MB on Einstein without read-ahead limit). Time: styling the dropped part plus the walks adds about 150-250 ms (20-30 %) to a cut page's load on host wasm, 5 ms to an uncut one. Evaluated, not built: ballast (page_heap 10 MB under a 13 MB cap passes everything, highest 11.94 MB, ESP32 275 KB, Einstein 343 KB; same as raising page_heap 1 MB, nondeterministic on the device; owner call eng-decide-page-heap-10), lazy text layout (eng-lazy-text-layout). Real allocator bytes in the core were not used: the brief requires no allocator reads in the core."
+  confirmed: 2026-12-01
 
 - id: eng-decide-page-heap-10
   title: "Give pages 1 MB more heap?"
@@ -1496,6 +1577,25 @@
   overview: false
   plain: "Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole."
   notes: "Estimated 2026-11-30, not built: Parley is 22 % of ESP32's retained heap and 48 % of textpage's (docs/m1/heap.md), about 1.6 MB at ESP32's cut, worth 80-140 KB more shown (about the whole ESP32 article, Einstein to about 370 KB). A Blitz-fork patch of about 600-1200 lines: inline layout keeps each block's measured size and drops the layout off screen; paint, hit testing, selection and text input rebuild it on demand; Taffy's measure cache must accept it. High risk (heap.md lever 7). The styled bound's text and box weights need a refit after it."
+
+- id: eng-real-bytes-at-cut
+  title: "Measure real bytes at the cut"
+  track: eng
+  kind: feature
+  state: parked
+  outcome: unrated
+  evidence: ["docs/m1/truncate.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-cut-after-style]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Cut a too-large page by the memory it really uses rather than by an estimate from counts, which over-predicts Wikipedia pages by 0.8–2.8 MB and so cuts them shorter than needed."
+  notes: "Parked 2026-12-01. The figure is from the shared-budget work's report; no committed write-up yet. Would replace the count-based bound of eng-cut-after-style at the cut."
 
 - id: ci-house-pins-and-cache
   title: "CI pin checks and pinned actions"
@@ -1725,7 +1825,7 @@
   notes: "Done 2026-11-30. A page that loses content to the cut waits for every subresource before the first cut, up to CUT_WAIT_MS (2 s from the first attempt, after the head's stylesheets; value and anchor are an owner call); nothing is laid out or drawn meanwhile. Past it, the cut keeps the reserves as before. fit_page skips the walk unless some restyle damage needs a relayout or a delivery set a full redraw (cost::layout_may_change follows only the damaged subtrees), and walks once instead of twice otherwise. Host, 20 k nodes: a walk 0.7-2.1 ms (shared machine; tick times too noisy to show the change). The cut leaves room for its note (cost::NOTE), a node after the body is cut on its own, and a text cut tries a word break after an early line break. QuickJS: Engine::from_bytecode is now an unsafe fn (QuickJS does not validate bytecode). page_heap stays 9 MB. heap-cap (committed pages) unchanged within 0.02 MB, shown KB identical, highest 10.63 MB, device totals at most 14.26 MB: FileNet answers everything in one tick, so the gate's pages were already idle at the first cut. Fetched pages not rerun (not in the repo): one with images and no head link now shows more and peaks higher, unverified."
 
 - id: plat-p4-speed-emulated
-  title: "P4 speed estimated in QEMU"
+  title: "ESP32-P4 speed estimated in QEMU"
   track: plat
   kind: experiment
   state: done
@@ -1739,18 +1839,18 @@
   start: 2026-11-30
   end: 2026-11-30
   folded: []
-  overview: false
+  overview: true
   plain: "Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk."
   notes: "Done when: the corpus runs in the P4 QEMU through the core API with per-phase instruction counts, converted at 400 MHz and IPC 1.0-0.5 against H1's targets, and cross-p4 fails on a rise over a committed baseline. Result 2026-11-30 (estimates; H1 decides): full frames 327-491 M instructions (0.82-2.45 s; dashboard and article over 1 s even at IPC 1.0, all inside the 3 s fallback). Press re-raster: dashboard card 78 M (195-391 ms), links and headings 3-16 M (7-82 ms); before #36 textpage's press re-cut the page and redrew the whole screen (355 M), as in eng-defect-cut-note-recut. Drag: blit 0.8 M (2-4 ms) per frame; a frame that also rasterizes the entering band 15-46 M; mean 14-98 ms (article 10-20 fps). Loads 25-507 M; layout dominates text pages. Counts repeat within 0.1 %. Gate: +15 % and +0.5 M per step over boards/p4-function-ev/speed-baseline.toml. The emulator image uses malloc threshold 0: with the hardware's 256 bigpage exhausted internal RAM in QEMU, whose PSRAM shim lacks the internal reserve (plat-p4-malloc-threshold)."
 
 - id: eng-raster-speed
-  title: "Raster speed: profile and pixel-identical fixes"
+  title: "Faster drawing, same pixels"
   track: eng
   kind: experiment
   state: done
-  outcome: unrated
-  evidence: ["docs/m1/p4-speed-estimate.md", "crates/embedded-browser/src/engine.rs", "crates/embedded-browser/src/bench.rs", "boards/p4-function-ev/speed-baseline.toml", "docs/adr/0009-blitz-fork.md"]
-  verdict_quote: ""
+  outcome: successful
+  evidence: ["docs/m1/p4-speed-estimate.md", "crates/embedded-browser/src/engine.rs", "crates/embedded-browser/src/bench.rs", "boards/p4-function-ev/speed-baseline.toml", "docs/adr/0009-blitz-fork.md", "PR #41"]
+  verdict_quote: "Profiles where a frame's instructions go and removes the waste. The output is unchanged pixel for pixel."
   headline: "Estimate only: drag frames are now the 2-4 ms blit; article frame 1.23-2.45 s to 0.84-1.67 s; dashboard frame 1.20-2.40 s and card 171-343 ms stay at risk (box shadows)"
   depends_on: [plat-p4-speed-emulated]
   replaced_by: []
@@ -1758,9 +1858,10 @@
   start: 2026-12-01
   end: 2026-12-01
   folded: []
-  overview: false
+  overview: true
   plain: "Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4."
   notes: "Done 2026-12-01 (P4 QEMU instruction counts; H1 decides). Profile: Blitz already culls elements per band; the scene is 78-84 % of a text page's P4 frame, mostly vello_cpu's per-glyph work (host callgrind: draw_glyphs 86 % of the scene); the dashboard spends half its frame in fine raster, 43 % of its raster in blurred box shadows painted under opaque cards (scalar callgrind), conversion 30 M per frame. Changes, all pixel-identical (goldens and an exact corpus frame dump match main): Blitz fork 9dceac35 skips glyph runs whose ink box misses the canvas (article scene 411 to 262 M); one renderer resized instead of rebuilt per damage size (dashboard card 78 to 69 M); table RGB565 conversion (30 to 24 M); a tick in which the finger moved the page only blits, and the cache catches up after the finger stops (Config::scroll_raster_budget_us, default 0); flings keep one band per tick. Frames 325-480 M (0.81-2.40 s); drag frames 0.8 M on every page, catch-up 43-128 M for 5 bands. No scene cache; heap-cap worst case +0.01 MB engine (11.52 MB), +0.02 MB device (15.15 MB), text-heavy cut pages up to 2.5 MB lower. Open: the dashboard's shadows (lhns/blitz raster-shadow-hole-experiment, -15 % frame and -36 % card on host, but rare one-step pixel changes: owner call), vello_cpu's per-glyph hinting and strips (outside our forks)."
+  confirmed: 2026-12-01
 
 - id: eng-decide-shadow-shortcut
   title: "Shadow shortcut: accept one-step pixel changes"
@@ -1781,6 +1882,63 @@
   plain: "The owner chose to draw box shadows faster even though, rarely, a pixel comes out one colour step different."
   notes: "Owner decision 2026-12-01, paraphrased: use the shadow shortcut (Blitz fork 97958da9, ADR 0009 amendment). Blurred outer shadows of opaque boxes are drawn around a whole-pixel hole under the box, which can move rare pixels by one RGB565 step (3 of 1.8 M on a synthetic shadow page; corpus goldens unchanged). Condition: the host and S3 QEMU goldens must still match (they do). Result (P4 QEMU estimates): dashboard frame 479.7 to 421.1 M (1.05-2.11 s), card press 68.5 to 48.2 M (121-241 ms)."
 
+- id: eng-paint-fidelity-effects
+  title: "Paint fidelity rules and faster effects"
+  track: eng
+  kind: feature
+  state: in-progress
+  outcome: unrated
+  evidence: ["PR #52"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-raster-speed]
+  replaced_by: []
+  lane: host
+  start: 2026-12-01
+  end: ""
+  folded: []
+  overview: true
+  plain: "Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules."
+  notes: "Running in PR #52 (branch paint-effects): a paint-fidelity ADR with exact, invisible and visible tiers, an effects page in the speed suite, and optimisations for blur, opacity and transitions. Done when: merged with the ADR, the effects page in the speed baseline, and goldens unchanged or changed only within the ADR's tiers."
+
+- id: eng-design-streaming-images
+  title: "Design: stream parsing, smaller image decodes"
+  track: eng
+  kind: feature
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: host
+  start: 2026-12-01
+  end: ""
+  folded: []
+  overview: true
+  plain: "Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time."
+  notes: "Design only. Done when: a reviewed design doc exists."
+
+- id: eng-engine-split
+  title: "Split the engine file into modules"
+  track: eng
+  kind: tooling
+  state: blocked
+  outcome: unrated
+  evidence: ["crates/embedded-browser/src/engine.rs"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-lean-bindings, js-shared-budget, eng-paint-fidelity-effects]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it."
+  notes: "Pure moves of crates/embedded-browser/src/engine.rs. Waits for js-lean-bindings, js-shared-budget and eng-paint-fidelity-effects to merge, so their branches do not conflict with it. Done when: the modules exist and tests, goldens and the speed baseline are unchanged."
+
 - id: plat-p4-malloc-threshold
   title: "P4 malloc threshold on hardware"
   track: plat
@@ -1799,6 +1957,44 @@
   overview: false
   plain: "In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does."
   notes: "Found 2026-11-30 in QEMU: with SPIRAM_MALLOC_ALWAYSINTERNAL=256 (the hardware sdkconfig) bigpage filled the 596 KB of internal RAM with small blocks and a pthread_mutex allocation panicked. The emulator's PSRAM shim does not set up the 96 KB internal reserve (SPIRAM_MALLOC_RESERVE_INTERNAL) that real PSRAM init does, so hardware may survive; CI now runs the emulator with threshold 0 and no longer exercises 256. Done when: on a P4, the corpus (bigpage included) loads with the hardware sdkconfig, or the board moves to threshold 0 as boards/s3-qemu-browser did."
+
+- id: plat-defect-p4-qemu-alloc-abort
+  title: "Unexplained 64 MB allocation abort"
+  track: plat
+  kind: defect
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-raster-speed]
+  replaced_by: []
+  lane: docker
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "One local run of the ESP32-P4 emulator aborted on a 64 MB memory request during the drawing-speed work, and nobody knows yet what asked for it."
+  notes: "Seen once in a local P4 QEMU run during eng-raster-speed (from that work's report; no committed record or reproduction yet). Done when: reproduced and explained, or ruled out."
+
+- id: plat-design-epaper
+  title: "Design: e-paper panel support"
+  track: plat
+  kind: feature
+  state: in-progress
+  outcome: unrated
+  evidence: ["PR #53"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: host
+  start: 2026-12-01
+  end: ""
+  folded: []
+  overview: true
+  plain: "Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs."
+  notes: "Running in PR #53 (branch design-epaper): docs/plat/epaper.md and ADR 0012 (panel pixel format, Proposed). Design only. Done when: the design and ADR are reviewed and merged."
 
 - id: doc-repo-cleanup-2026-12
   title: "Repo cleanup, first pass"
