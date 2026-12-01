@@ -11,3 +11,12 @@ publish = false
 # The font files are Noto Sans (Apache-2.0, fonts/LICENSE-2.0.txt), taken from the
 # `ttf-noto-sans` 0.1.2 crate that M0 measured with. They are committed so the
 # reference-screenshot container can mount exactly the same files.
+
+[features]
+# Embed the WGL4-class subset in fonts-wgl4/ (about 172 KB) instead of the full fonts (408 KB).
+# For the ESP32-S3 build, which has no flash to spare; see fonts-wgl4/README.md.
+fonts-wgl4 = []
+
+[dev-dependencies]
+# The same version parley resolves; reads the cmap for the glyph-coverage test.
+skrifa = { version = "0.49", default-features = false, features = ["std"] }
