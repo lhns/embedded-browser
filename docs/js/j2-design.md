@@ -34,7 +34,7 @@ Fixed by the owner: QuickJS-ng via rquickjs is the only C; everything around it 
 7. **Bytecode cache, later and only if needed:** a chunk of its own, started only if hardware numbers show that compile time matters. The design is fixed now: `BlobStore`, a keyed hash of the source, the build id and a SipHash-128 MAC under a per-device secret. `from_bytecode` is already `unsafe` on main (#36).
 8. **Flash on the S3: J2 does not fit yet with the 64 KB margin.**
    - *Chunk 3* measured 102 KB of fixed host cost and 1.35 KB per member, which left 117 KB.
-   - *The leaner table-driven bindings* (owner decision (d), end of section 12) cost 0.07–0.36 KB per member. With QuickJS's asserts and dump code dropped on the devices, 156 KB are left.
+   - *The leaner table-driven bindings* (owner decision (d), end of section 12) cost 0.07–0.36 KB per member. With QuickJS's asserts and dump code dropped on the devices, 160 KB are left.
    - *The rest of J2* refits at 82–189 KB, so it fits with the margin only at the low end.
    - *Fonts:* the owner chooses an S3 font coverage (39–172 KB instead of 408 KB) before chunks 4 and 5 start.
 
@@ -719,11 +719,13 @@ The owner chose (2026-12-01, decision (d) below) to make the bindings leaner fir
 
 | image | bytes | delta | left under 8 MiB |
 |---|---|---|---|
-| main (a7e3145): chunk 3's 15 probe members, plus 11 timer and console functions | 8 282 528 | — | 106 080 |
-| the same 26 members as table rows | 8 266 064 | −16 464 | 122 544 |
-| facade rows for the members that only use the facade | 8 265 744 | −320 | 122 864 |
+| main (f0d6d46, CI): chunk 3's 15 probe members, plus 11 timer and console functions | 8 283 152 | — | 105 456 |
+| the same 26 members as table rows (measured on a7e3145, 8 282 528 → 8 266 064) | | −16 464 | |
+| facade rows for the members that only use the facade | 8 265 744 | −944 | 122 864 |
 | QuickJS with `NDEBUG` on the devices (below) | 8 229 088 | −36 656 | 159 520 |
 | facade access out of line (`visit`): **this PR** | 8 228 576 | −512 | **160 032** |
+
+In all, −54.6 KB: 17.9 KB from the bindings and 36.7 KB from `NDEBUG`. KB here is 1000 bytes, as in the rest of section 12.
 
 **Per member**, the slope between 20 and 40 added trivial `Element` getters on this PR:
 
@@ -733,9 +735,9 @@ The owner chose (2026-12-01, decision (d) below) to make the bindings leaner fir
 | facade row (`Read::Str(\|d, n\| d.attr(n, "…").unwrap_or_default())`) | 130 B | 1.35–1.4 KB |
 | `Js` row with its own body (`on_node`, then a string) | 360 B (534 B before `visit`) | 1.35–1.4 KB |
 
-Each row is 16 B of QuickJS row, 12 B of our row and its name. The rest is the member's own code.
+A row is QuickJS's 16 B entry, our `Member` and its name; the rest is the member's own code. The `Js` figure assumes the discipline above: shared work (finding the node, the host state, conversions) stays in out-of-line helpers. The same body cost 534 B while `on_node` was inlined into each member.
 
-**The fixed cost is about 89 KB and does not shrink with the bindings.**
+**The fixed cost is about 91 KB and does not shrink with the bindings.**
 - *Measured:* QuickJS with one eval and no host is 8 117 840 B. The host with an empty member table is 8 208 672 B, so the host costs 90 832 B. Chunk 3's 102 KB included the 11 timer and console functions at 1.35 KB each, so like for like the fixed cost is about the same.
 - *Where it goes* (symbols, no-JS image to the first table-driven build, 26 members included):
   - the core, +41 KB: the facade, plus `Browser::tick` and the event paths monomorphised for the host, with no duplicate instance;
@@ -753,6 +755,7 @@ Each row is 16 B of QuickJS row, 12 B of our row and its name. The rest is the m
 - **QuickJS's dump code and asserts, −36.7 KB, done.**
   - rquickjs-sys compiles QuickJS without `NDEBUG`, so `ENABLE_DUMPS` keeps all the dump code reachable behind runtime flags: `JS_ComputeMemoryUsage` (3.5 KB), `JS_DumpMemoryUsage` (1.3 KB), `dump_byte_code`, `JS_DumpObject` and the rest, 9.4 KB in all. Its 141 `assert()`s stay compiled in as well.
   - `crates/embedded-browser-js` now enables rquickjs's `disable-assertions` (which defines `NDEBUG`) for `target_os = "espidf"` only. Host builds and tests keep the asserts.
+  - *A call made here, for the owner to veto:* with `NDEBUG` a broken QuickJS invariant is no longer caught on the device. All 164 `assert()`s in the four compiled C files are side-effect-free checks, so behaviour is otherwise unchanged. Without `NDEBUG` this PR's image is 8 265 232 B (123 KB left), and the rest of J2 would not fit with the margin even at the low end.
   - Nothing used the dump code. The stop rule reads the JS heap from the counting allocator (`alloc.rs`, `Engine::heap`), not from `JS_ComputeMemoryUsage`, and that counter is the cheap live figure a dynamic JS limit can read on every entry.
 - **`printf` family: nothing to gain.** `_vfprintf_r` (11.4 KB) and `_svfprintf_r` (11.2 KB) are in the image without JS too: ESP-IDF's logging, lwIP and `esp_http_client` use them.
 - **`scanf` family: about 10 KB, open.** `__ssvfiscanf_r` (7.5 KB), `siscanf`, `tzset` and `localtime_r` are only in the `js` image. QuickJS's `getTimezoneOffset` calls `localtime_r`, and newlib's `tzset` parses `TZ` with `siscanf`.
@@ -765,24 +768,24 @@ Each row is 16 B of QuickJS row, 12 B of our row and its name. The rest is the m
 
 | phase | estimate | basis |
 |---|---|---|
-| P1 host | built, in the image | fixed 89 KB, above |
+| P1 host | built, in the image | fixed 91 KB, above |
 | P1 DOM core and events, ~85 members | 28–62 KB | 55 facade or reflected rows at 0.07–0.13 KB plus 30 `Js` rows at 0.36 KB (all 85 as `Js` rows: 31 KB); about 10 new facade shapes at 0.3–0.6 KB; anchors, sweep, inline handlers and the stub table 10–25 KB |
 | P2 network, ~60 members | 31–41 KB | 60 `Js` rows at 0.36 KB; SSE parser and stream plumbing 9–19 KB |
 | P2 device WebSocket client | 10–60 KB | unchanged: `esp_websocket_client` 10–20 KB, `tungstenite` 40–60 KB |
 | P3, ~40 members | 10–20 KB | stubs as reflected-size rows, the rest `Js` rows; storage and location code 1–6 KB |
 | bytecode cache | 3–6 KB | unchanged |
-| **the rest of J2** | **82–189 KB** | against **156 KB left** |
+| **the rest of J2** | **82–189 KB** | against **160 KB left** |
 
 **Verdict: J2 still does not fit the S3 with the 64 KB margin.**
-- *By the estimate:* at the low end it leaves 74 KB. The midpoint (135 KB) leaves 21 KB. The high end is 33 KB over, which is 97 KB short of the margin. The WebSocket client decides most of the spread: with `esp_websocket_client` the range is 82–149 KB, which leaves 7–74 KB.
+- *By the estimate:* at the low end it leaves 78 KB. The midpoint (135 KB) leaves 24 KB. The high end is 29 KB over, which is 93 KB short of the margin. The WebSocket client decides most of the spread: with `esp_websocket_client` the range is 82–149 KB, which leaves 11–78 KB.
 - *Chunks 4 and 5:* they keep waiting, now for the font choice (`js-decide-j2-s3-fonts`), as the owner asked.
 - *Font options* (Noto Sans Regular and Bold, both weights, measured with `pyftsubset`, layout features kept; the full fonts are 408 KB). Each one makes J2 fit with the margin at the high end:
 
 | S3 font coverage | size | saves | pages lose |
 |---|---|---|---|
-| Latin-1 and general punctuation (the P4's subset) | 39 KB | 369 KB | every letter outside Western European Latin |
-| Latin Extended-A and B, punctuation, currency, letterlike symbols | 93 KB | 315 KB | Greek, Cyrillic, Vietnamese and the rest |
-| the same plus Greek, Cyrillic, arrows, math operators, geometric shapes (about WGL4) | 172 KB | 236 KB | Vietnamese, IPA, the rest |
+| Latin-1 and general punctuation (the P4's subset) | 39 KB | 368 KB | every letter outside Western European Latin |
+| Latin Extended-A and B, punctuation, currency, letterlike symbols | 93 KB | 314 KB | Greek, Cyrillic, Vietnamese and the rest |
+| the same plus Greek, Cyrillic, arrows, math operators, geometric shapes (about WGL4) | 172 KB | 235 KB | Vietnamese, IPA, the rest |
 
 - *Other levers* (section 12 above): the `tzset` patch (about 10 KB), one of the image codecs, or fewer P3 members on the S3.
 

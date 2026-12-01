@@ -243,10 +243,10 @@ Generated on 2026-12-01.
 - `js-decide-j2-design`: Accept the J2 script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
 - `js-decide-j2-s3-flash`: Make room for J2 on S3 (✔ done · n/a). Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed.
 - `js-defect-j2-hook-review`: Script hook review gaps (✔ fixed). A review of the script hook found ways for page scripts to use more memory than the page is allowed, and a few rules that were only half enforced.
-- `js-j2-lean-bindings`: Table-driven bindings for the S3 (✔ done · unrated). Make each script-visible property and method cost far less flash, so more of the script features fit on the S3.
 - `js-j2-net-streams`: Streaming connections on the network seam (✔ done · unrated). Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods.
 - `js-j2-quickjs-host`: QuickJS script host and size probe (✔ done · unrated). Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs.
 - `js-j2-script-hook`: Script hook in the core (✔ done · unrated). Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page.
+- `js-lean-bindings`: Table-driven bindings for the S3 (✔ done · unrated). Make each script-visible property and method cost far less flash, so more of the script features fit on the S3.
 
 </details>
 

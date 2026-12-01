@@ -77,7 +77,7 @@ gantt
     Script hook review gaps :js_defect_j2_hook_review, 2026-12-01, 2026-12-01
     QuickJS script host and size probe :js_j2_quickjs_host, 2026-12-01, 2026-12-01
     Make room for J2 on S3 :js_decide_j2_s3_flash, 2026-12-01, 2026-12-01
-    Table-driven bindings for the S3 :js_j2_lean_bindings, 2026-12-01, 2026-12-01
+    Table-driven bindings for the S3 :js_lean_bindings, 2026-12-01, 2026-12-01
     section ci - build and test
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27
