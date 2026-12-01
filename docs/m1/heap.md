@@ -72,7 +72,7 @@ Owner decision `eng-decide-strip-cache-in-gate`: the scroll buffer counts as dev
 
 - **Engine heap, at most 12 MB.** The live heap without the strip cache, over the whole run. Strip bytes are measured, not subtracted: with the `alloc-tag` feature the core raises a flag while the cache allocates a band buffer, the counting allocator tags those blocks (`Cat::Strip`) and tracks the engine peak apart from the total. Each run asserts that the tagged bytes equal `Browser::strip_cache_bytes()` (they do, to the byte: 3 801 088 B for a full cache).
 - **Device total, at most 18 MB.** Engine plus strip cache, after a worst-case run: load the page, scroll until the cache holds its configured maximum (or the page ends), navigate to the heaviest page of the run (a first pass finds it) and scroll that. The second page's parse and resolve peak is in the number. Short pages cannot fill the cache (dashboard 1.19 MB, links 3.06, hn-front 2.56 of 3.63 MB); the second page does.
-- Both caps are enforced in the allocator (an allocation over a cap fails and the run aborts), and the S3 tier (engine heap at most 4 MB) is reported only.
+- Both caps are enforced in the allocator (an allocation over a cap fails and the run aborts). The S3 tier (engine heap at most 4 MB) was reported only here; since 2026-12-01 it is gated, see the last section.
 
 ### Budget behind 18 MB (estimate until H1)
 
@@ -464,3 +464,13 @@ Roadmap node `ci-keyboard-heap-gate`. Every generated `heap-cap` page starts wit
 | heaviest page (`heap-cap-pseudo`) twice, keyboard shown | 11.51 (10.66 before) | 15.14 |
 
 `Browser::keyboard_bytes()` reads 720 KB there (the 737 280 B above, in MiB-rounded KB). The keyboard adds about 0.85 MB to the engine peak, so with `page_heap` at 9 MB the heaviest page keeps 0.49 MB of the 12 MB engine cap while the keyboard shows.
+
+### The S3 gate and the image charge (2026-12-01)
+
+Roadmap nodes `eng-defect-s3-page-heap-over-tier` and `eng-defect-image-undercharge`, from docs/m1/streaming-and-images.md.
+
+- **The S3 tier is a gate.** Every page also runs with the S3 board's config (800 x 480, 512 KB documents, `page_heap` in `boards/s3-qemu-browser/src/main.rs`, mirrored by `s3_config()` in `heap_cap.rs`), followed by a navigation to the P4's heaviest page. The S3 columns fail above `--s3-mb` (4). A document over the S3's 512 KB arrives cut at 512 KB, as chunk A1 will cut it; today the S3 refuses it.
+- **Before:** `page_heap` 3 MB bounded 2.0 + 3 = 5 MB, and the gate ran the P4 config for its S3 column. With documents cut at 512 KB, `bigpage` reached 4.88 MB, Wikipedia ESP32 4.26, Trump 4.25, USA 4.12, Obama 3.88 (MB are MiB, as everywhere here; the tier is 4.00).
+- **After:** `page_heap` 2 MB and `js_heap` 1 MB (half of it, as 1.5 of 3 was). Gate pages stay at 2.82 MB or less (`bigpage`), the fetched articles at 3.52 MB or less (Trump). The shown part falls with it: `bigpage` 266 to 152 KB of 640, Trump 68 to 38 of 512, USA 70 to 35, ESP32 57 to 41, APOD 167 to 88. At 2.5 MB the gate passes too (3.58 MB at most) but Trump sits at 3.74, 0.26 MB under the tier; each 0.25 MB of `page_heap` is worth 5-7 KB of an article. The margin (about 0.5 MB) is the one the P4 keeps for the allocator's overhead and shapes the fit has not seen.
+- **Images cost 8 B per pixel** (`cost::IMAGE_PIXEL`), not 4: Blitz's RGBA plus vello_cpu's premultiplied copy. A flat charge, since the per-band reserve (4 B per pixel plus the room for the images a band draws) cannot know which images share a band when `deliver` runs. On the three APOD pages it costs one image each (16 shown, 13 grey, against 17 and 12) and the engine peak falls from 11.4-11.97 MB to 8.0-8.5 MB.
+- **`heap-cap-photo`** is the regression row: a generated photo page (a 1000 x 1000 JPEG, two 800 x 500 PNGs and 14 JPEG thumbnails of 640 x 360, written by the tool, no third-party image). At 4 B per pixel it aborts on the 12 MB cap; at 8 B it peaks at 9.23 MB with the large picture shown and the other 16 images grey. `heap-cap-page` prints `images_shown` and `images_placeholder`; the table has a column for them.

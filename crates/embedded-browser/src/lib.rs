@@ -656,6 +656,13 @@ impl<N: Net, S: BlobStore, H: ScriptHost> Browser<N, S, H> {
         self.engine.cache_bytes()
     }
 
+    /// Images shown and images that got the grey placeholder on the current page, for
+    /// measurement tools.
+    #[doc(hidden)]
+    pub fn image_counts(&self) -> (usize, usize) {
+        self.engine.image_counts()
+    }
+
     /// What the current page holds once laid out, for measurement tools.
     #[doc(hidden)]
     pub fn page_counts(&self) -> Option<PageCounts> {

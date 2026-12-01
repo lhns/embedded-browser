@@ -57,6 +57,11 @@ pub(crate) const NOTE: usize = BOX + 64 * TEXT;
 pub(crate) const CSS_RESERVE: usize = 5 << 18;
 pub(crate) const IMAGE_RESERVE: usize = 1 << 20;
 
+/// Heap an image costs per pixel at the raster peak: Blitz's RGBA (4 B) plus vello_cpu's
+/// premultiplied copy of the images a band draws (4 B). The decode itself peaks lower, at 7 B
+/// (RGB and RGBA alive together). Measured: 8.0 B/px (docs/m1/streaming-and-images.md).
+pub(crate) const IMAGE_PIXEL: usize = 8;
+
 /// Bound on the parsed tree and its styles, from the parser's counts.
 pub(crate) fn style_cost(p: &blitz_html::ParseProgress) -> usize {
     PARSE_NODE * p.nodes + PARSE_TEXT * p.text_bytes + RULE_COST * p.style_rules

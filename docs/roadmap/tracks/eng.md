@@ -51,7 +51,9 @@ flowchart TB
     eng_raster_speed[/"✔ Faster drawing, same<br/>pixels"/]
     eng_decide_shadow_shortcut{{"✔ Shadow shortcut:<br/>accept one-step pixel<br/>changes"}}
     eng_paint_fidelity_effects["▶ Paint fidelity rules<br/>and faster effects"]
-    eng_design_streaming_images["▶ Design: stream<br/>parsing, smaller image<br/>decodes"]
+    eng_design_streaming_images["✔ Design: stream<br/>parsing, smaller image<br/>decodes"]
+    eng_defect_image_undercharge>"⚠ Images charged half<br/>their memory"]
+    eng_defect_s3_page_heap_over_tier>"⚠ S3 pages exceed 4 MB<br/>tier"]
     eng_select_and_range_inputs["○ Touch-operable<br/>selects and sliders"]
     eng_shadow_dom_upstream["⏸ Shadow DOM in Blitz"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
@@ -62,6 +64,12 @@ flowchart TB
     eng_defect_sim_eventsource_close>"⚠ Closed SimNet<br/>EventSource keeps<br/>thread"]
     eng_defect_form_attribute>"⚠ Form attribute<br/>controls are ignored"]
     eng_defect_decode_error_stale>"⚠ Bad encoding gets a<br/>stale copy"]
+    eng_image_b1a_jpeg_decoder["⛔ jpeg-decoder<br/>replaces zune-jpeg"]
+    eng_image_b1b_scaled_decode["⛔ Decode images at<br/>display size"]
+    eng_image_b1c_photo_speed["⛔ Photo page in P4<br/>speed suite"]
+    eng_image_b2_decode_executor["⏸ Decode images off<br/>the DOM thread"]
+    eng_stream_a1_cut_instead_of_refuse["⛔ Cut big pages, do<br/>not refuse"]
+    eng_stream_a2_full_streaming["⏸ Parse pages while<br/>downloading"]
     eng_std_only_esp_idf ~~~ eng_raster_estimate
     eng_blitz_builds_esp ~~~ eng_m0_go_no_go
     eng_peak_heap ~~~ eng_m0_go_no_go
@@ -107,9 +115,11 @@ flowchart TB
     eng_cut_gaps ~~~ eng_decide_shadow_shortcut
     eng_cookie_psl_table ~~~ eng_paint_fidelity_effects
     eng_raster_speed ~~~ eng_design_streaming_images
-    eng_decide_shadow_shortcut ~~~ eng_select_and_range_inputs
-    eng_paint_fidelity_effects ~~~ eng_shadow_dom_upstream
-    eng_design_streaming_images ~~~ eng_fork_atomic_u64
+    eng_decide_shadow_shortcut ~~~ eng_defect_image_undercharge
+    eng_paint_fidelity_effects ~~~ eng_defect_s3_page_heap_over_tier
+    eng_design_streaming_images ~~~ eng_select_and_range_inputs
+    eng_defect_image_undercharge ~~~ eng_shadow_dom_upstream
+    eng_defect_s3_page_heap_over_tier ~~~ eng_fork_atomic_u64
     eng_select_and_range_inputs ~~~ eng_fork_memmap_shim
     eng_shadow_dom_upstream ~~~ eng_lazy_text_layout
     eng_fork_atomic_u64 ~~~ eng_real_bytes_at_cut
@@ -117,8 +127,15 @@ flowchart TB
     eng_lazy_text_layout ~~~ eng_defect_sim_eventsource_close
     eng_real_bytes_at_cut ~~~ eng_defect_form_attribute
     eng_engine_split ~~~ eng_defect_decode_error_stale
-    eng_defect_sim_eventsource_close ~~~ eng_defect_decode_error_stale
-    eng_defect_form_attribute ~~~ eng_defect_decode_error_stale
+    eng_defect_sim_eventsource_close ~~~ eng_image_b1a_jpeg_decoder
+    eng_defect_form_attribute ~~~ eng_image_b1a_jpeg_decoder
+    eng_defect_decode_error_stale ~~~ eng_image_b1a_jpeg_decoder
+    eng_image_b1a_jpeg_decoder ~~~ eng_image_b1b_scaled_decode
+    eng_image_b1b_scaled_decode ~~~ eng_image_b1c_photo_speed
+    eng_image_b1c_photo_speed ~~~ eng_image_b2_decode_executor
+    eng_image_b1c_photo_speed ~~~ eng_stream_a1_cut_instead_of_refuse
+    eng_image_b2_decode_executor ~~~ eng_stream_a2_full_streaming
+    eng_stream_a1_cut_instead_of_refuse ~~~ eng_stream_a2_full_streaming
     eng_blitz_builds_esp --> eng_m0_go_no_go
     eng_peak_heap --> eng_m0_go_no_go
     eng_m0_go_no_go --> eng_m1_host_mvp
@@ -163,11 +180,21 @@ flowchart TB
     eng_cookie_public_suffix_list --> eng_cookie_psl_table
     eng_raster_speed --> eng_decide_shadow_shortcut
     eng_raster_speed --> eng_paint_fidelity_effects
+    eng_design_streaming_images --> eng_defect_image_undercharge
+    eng_design_streaming_images --> eng_defect_s3_page_heap_over_tier
     eng_blitz_builds_esp --> eng_fork_atomic_u64
     eng_blitz_builds_esp --> eng_fork_memmap_shim
     eng_cut_after_style --> eng_lazy_text_layout
     eng_cut_after_style --> eng_real_bytes_at_cut
     eng_paint_fidelity_effects --> eng_engine_split
+    eng_engine_split --> eng_image_b1a_jpeg_decoder
+    eng_defect_image_undercharge --> eng_image_b1a_jpeg_decoder
+    eng_image_b1a_jpeg_decoder --> eng_image_b1b_scaled_decode
+    eng_image_b1b_scaled_decode --> eng_image_b1c_photo_speed
+    eng_image_b1c_photo_speed --> eng_image_b2_decode_executor
+    eng_engine_split --> eng_stream_a1_cut_instead_of_refuse
+    eng_defect_s3_page_heap_over_tier --> eng_stream_a1_cut_instead_of_refuse
+    eng_stream_a1_cut_instead_of_refuse --> eng_stream_a2_full_streaming
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -186,12 +213,12 @@ flowchart TB
     class eng_blitz_builds_esp,eng_raster_estimate mixed
     class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_implicit_submit_multifield,eng_defect_ledger_light_blocks,eng_cut_after_style,eng_defect_cut_before_subresources,eng_defect_cut_note_recut,eng_defect_cut_after_body,eng_defect_cut_mid_word,eng_raster_speed succ
     class eng_m1_host_mvp dead
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table unrated
-    class eng_paint_fidelity_effects,eng_design_streaming_images inprog
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table,eng_design_streaming_images unrated
+    class eng_paint_fidelity_effects inprog
+    class eng_defect_image_undercharge,eng_defect_s3_page_heap_over_tier,eng_defect_sim_eventsource_close,eng_defect_form_attribute,eng_defect_decode_error_stale finding
     class eng_select_and_range_inputs,eng_lazy_text_layout next
-    class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim,eng_real_bytes_at_cut parked
-    class eng_engine_split blocked
-    class eng_defect_sim_eventsource_close,eng_defect_form_attribute,eng_defect_decode_error_stale finding
+    class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim,eng_real_bytes_at_cut,eng_image_b2_decode_executor,eng_stream_a2_full_streaming parked
+    class eng_engine_split,eng_image_b1a_jpeg_decoder,eng_image_b1b_scaled_decode,eng_image_b1c_photo_speed,eng_stream_a1_cut_instead_of_refuse blocked
 ```
 <!-- END GENERATED: track-eng -->
 
@@ -249,11 +276,19 @@ flowchart TB
 | `eng-raster-speed` | Faster drawing, same pixels | experiment | docker | done | successful | 2026-12-01 | 2026-12-01 | plat-p4-speed-emulated |  |  | Estimate only: drag frames are now the 2-4 ms blit; article frame 1.23-2.45 s to 0.84-1.67 s; dashboard frame 1.20-2.40 s and card 171-343 ms stay at risk (box shadows) | docs/m1/p4-speed-estimate.md; crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/bench.rs; boards/p4-function-ev/speed-baseline.toml; docs/adr/0009-blitz-fork.md; PR #41 |
 | `eng-decide-shadow-shortcut` | Shadow shortcut: accept one-step pixel changes | owner-decision | owner | done | n/a | 2026-12-01 | 2026-12-01 | eng-raster-speed |  |  |  | docs/adr/0009-blitz-fork.md; docs/m1/p4-speed-estimate.md |
 | `eng-paint-fidelity-effects` | Paint fidelity rules and faster effects | feature | host | in-progress | unrated | 2026-12-01 |  | eng-raster-speed |  |  |  | PR #52 |
-| `eng-design-streaming-images` | Design: stream parsing, smaller image decodes | feature | host | in-progress | unrated | 2026-12-01 |  |  |  |  |  |  |
+| `eng-design-streaming-images` | Design: stream parsing, smaller image decodes | feature | host | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  |  | docs/m1/streaming-and-images.md; docs/adr/0014-cut-documents-and-scaled-images.md |
 | `eng-engine-split` | Split the engine file into modules | tooling | host | blocked | unrated |  |  | js-lean-bindings, js-shared-budget, eng-paint-fidelity-effects |  |  |  | crates/embedded-browser/src/engine.rs |
 | `eng-defect-sim-eventsource-close` | Closed SimNet EventSource keeps thread | defect | host | next | unrated |  |  |  |  |  |  | docs/api.md |
 | `eng-defect-form-attribute` | Form attribute controls are ignored | defect | host | next | unrated |  |  |  |  |  |  | docs/api.md |
 | `eng-defect-decode-error-stale` | Bad encoding gets a stale copy | defect | host | next | unrated |  |  |  |  |  |  | docs/api.md |
+| `eng-defect-image-undercharge` | Images charged half their memory | defect | host | in-progress | unrated | 2026-12-01 |  | eng-design-streaming-images |  |  |  | docs/m1/streaming-and-images.md; crates/embedded-browser/src/engine.rs; tools/measure/src/heap_cap.rs |
+| `eng-defect-s3-page-heap-over-tier` | S3 pages exceed 4 MB tier | defect | host | in-progress | unrated | 2026-12-01 |  | eng-design-streaming-images |  |  |  | docs/m1/streaming-and-images.md; tools/measure/src/heap_cap.rs; boards/s3-qemu-browser/src/main.rs |
+| `eng-image-b1a-jpeg-decoder` | jpeg-decoder replaces zune-jpeg | feature | host | blocked | unrated |  |  | eng-engine-split, eng-defect-image-undercharge |  |  |  | docs/m1/streaming-and-images.md |
+| `eng-image-b1b-scaled-decode` | Decode images at display size | feature | host | blocked | unrated |  |  | eng-image-b1a-jpeg-decoder |  |  |  | docs/m1/streaming-and-images.md |
+| `eng-image-b1c-photo-speed` | Photo page in P4 speed suite | tooling | docker | blocked | unrated |  |  | eng-image-b1b-scaled-decode |  |  |  | docs/m1/streaming-and-images.md; docs/m1/p4-speed-estimate.md |
+| `eng-image-b2-decode-executor` | Decode images off the DOM thread | feature | host | parked | unrated |  |  | eng-image-b1c-photo-speed |  |  |  | docs/m1/streaming-and-images.md |
+| `eng-stream-a1-cut-instead-of-refuse` | Cut big pages, do not refuse | feature | host | blocked | unrated |  |  | eng-engine-split, eng-defect-s3-page-heap-over-tier |  |  |  | docs/m1/streaming-and-images.md |
+| `eng-stream-a2-full-streaming` | Parse pages while downloading | feature | host | parked | unrated |  |  | eng-stream-a1-cut-instead-of-refuse, plat-h1-p4-gate |  |  |  | docs/m1/streaming-and-images.md |
 
 ### Details per node
 
@@ -308,9 +343,17 @@ flowchart TB
 | `eng-raster-speed` | Faster drawing, same pixels | Profiles where a frame's instructions go and removes the waste. The output is unchanged pixel for pixel. | Estimate only: drag frames are now the 2-4 ms blit; article frame 1.23-2.45 s to 0.84-1.67 s; dashboard frame 1.20-2.40 s and card 171-343 ms stay at risk (box shadows) | Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4. | Done 2026-12-01 (P4 QEMU instruction counts; H1 decides). Profile: Blitz already culls elements per band; the scene is 78-84 % of a text page's P4 frame, mostly vello_cpu's per-glyph work (host callgrind: draw_glyphs 86 % of the scene); the dashboard spends half its frame in fine raster, 43 % of its raster in blurred box shadows painted under opaque cards (scalar callgrind), conversion 30 M per frame. Changes, all pixel-identical (goldens and an exact corpus frame dump match main): Blitz fork 9dceac35 skips glyph runs whose ink box misses the canvas (article scene 411 to 262 M); one renderer resized instead of rebuilt per damage size (dashboard card 78 to 69 M); table RGB565 conversion (30 to 24 M); a tick in which the finger moved the page only blits, and the cache catches up after the finger stops (Config::scroll_raster_budget_us, default 0); flings keep one band per tick. Frames 325-480 M (0.81-2.40 s); drag frames 0.8 M on every page, catch-up 43-128 M for 5 bands. No scene cache; heap-cap worst case +0.01 MB engine (11.52 MB), +0.02 MB device (15.15 MB), text-heavy cut pages up to 2.5 MB lower. Open: the dashboard's shadows (lhns/blitz raster-shadow-hole-experiment, -15 % frame and -36 % card on host, but rare one-step pixel changes: owner call), vello_cpu's per-glyph hinting and strips (outside our forks). | 2026-12-01 |  |  |  |
 | `eng-decide-shadow-shortcut` | Shadow shortcut: accept one-step pixel changes |  |  | The owner chose to draw box shadows faster even though, rarely, a pixel comes out one colour step different. | Owner decision 2026-12-01, paraphrased: use the shadow shortcut (Blitz fork 97958da9, ADR 0009 amendment). Blurred outer shadows of opaque boxes are drawn around a whole-pixel hole under the box, which can move rare pixels by one RGB565 step (3 of 1.8 M on a synthetic shadow page; corpus goldens unchanged). Condition: the host and S3 QEMU goldens must still match (they do). Result (P4 QEMU estimates): dashboard frame 479.7 to 421.1 M (1.05-2.11 s), card press 68.5 to 48.2 M (121-241 ms). |  |  |  |  |
 | `eng-paint-fidelity-effects` | Paint fidelity rules and faster effects |  |  | Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules. | Running in PR #52 (branch paint-effects): a paint-fidelity ADR with exact, invisible and visible tiers, an effects page in the speed suite, and optimisations for blur, opacity and transitions. Done when: merged with the ADR, the effects page in the speed baseline, and goldens unchanged or changed only within the ADR's tiers. |  |  |  |  |
-| `eng-design-streaming-images` | Design: stream parsing, smaller image decodes |  |  | Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time. | Design only. Done when: a reviewed design doc exists. |  |  |  |  |
+| `eng-design-streaming-images` | Design: stream parsing, smaller image decodes |  |  | Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time. | Design only. Done when: a reviewed design doc exists. Done 2026-12-01: docs/m1/streaming-and-images.md, accepted by the owner (ADR 0014). Build order: the two defects, then after the engine split B1a, B1b, B1c, B2 if needed, A1; full streaming (A2) waits for the first board test. |  |  |  |  |
 | `eng-engine-split` | Split the engine file into modules |  |  | Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it. | Pure moves of crates/embedded-browser/src/engine.rs. Waits for js-lean-bindings, js-shared-budget and eng-paint-fidelity-effects to merge, so their branches do not conflict with it. Done when: the modules exist and tests, goldens and the speed baseline are unchanged. |  |  |  |  |
 | `eng-defect-sim-eventsource-close` | Closed SimNet EventSource keeps thread |  |  | A closed event stream in the PC simulator keeps its thread waiting until the server sends something. | Found 2026-12-01 (#49): ureq 3.5 timeouts end the body, so the stop flag can't be polled; needs a transport wrapper or a socket shutdown hook. |  |  |  |  |
 | `eng-defect-form-attribute` | Form attribute controls are ignored |  |  | Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit. | Found 2026-12-01 (#49): implicit_submission and submitted_form walk ancestors and form_controls walks descendants in engine.rs. |  |  |  |  |
 | `eng-defect-decode-error-stale` | Bad encoding gets a stale copy |  |  | When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down. | Found 2026-12-01 (#49): a bad Content-Encoding body is NetError::Failed; needs its own variant or Redirect-like handling. |  |  |  |  |
+| `eng-defect-image-undercharge` | Images charged half their memory |  |  | A picture costs the browser about twice the memory it was counted for, so photo-heavy pages came close to the P4 memory limit. | Found 2026-12-01 (docs/m1/streaming-and-images.md): an image costs about 8 B per pixel at the raster peak (Blitz RGBA plus vello_cpu premultiplied copy; 7 B per pixel while decoding) but was charged 4 B. APOD archive pages shown whole peaked at 11.4-11.96 MB of 12. Done when: the ledger charges the measured cost, a heap-cap photo row (generated JPEG and PNG) keeps it from regressing, and the images that now get the placeholder are listed. Running in PR img-charge; some images that showed become placeholders until eng-image-b1b-scaled-decode. |  |  |  |  |
+| `eng-defect-s3-page-heap-over-tier` | S3 pages exceed 4 MB tier |  |  | On the ESP32-S3 some pages used more than the 4 MB of memory the S3 is planned for, and the memory check did not notice. | Found 2026-12-01 (docs/m1/streaming-and-images.md, chunk A0): the S3 config page_heap of 3 MB lets pages reach 4.3-4.9 MB against the 4 MB tier, and the heap-cap S3 column ran the P4 config. Done when: heap-cap runs the S3 config and fails S3 rows above 4 MB, and the S3 page_heap and reserves keep every page under, with host goldens and the S3 QEMU golden unchanged. Running in PR img-charge. |  |  |  |  |
+| `eng-image-b1a-jpeg-decoder` | jpeg-decoder replaces zune-jpeg |  |  | Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller. | B1a of docs/m1/streaming-and-images.md: jpeg-decoder in the core with image's jpeg off, every JPEG decoded in the core at full size, plus a fork patch (intrinsic size kept, paint scales; fork pin bump 1). Done when: S3 js image size measured in CI and not larger than before, host tests pass, goldens unchanged (or the owner accepts a placeholder), APOD-like gate row under 12 MB. Charge work moved into eng-defect-image-undercharge. Blocked on eng-engine-split. |  |  |  |  |
+| `eng-image-b1b-scaled-decode` | Decode images at display size |  |  | Large photos are decoded at a half, quarter or eighth of their size, so they show instead of becoming grey boxes. | B1b: scale choice, working-memory charge, PNG rows with box filter, GIF first frame; placeholder counts in heap-cap-page; heap-cap-photo row with a 2400 x 1600 baseline and a progressive JPEG. Done when: placeholder counts fall on the corpus and fetched set, nothing else changes, photo row under 12 MB. |  |  |  |  |
+| `eng-image-b1c-photo-speed` | Photo page in P4 speed suite |  |  | Measure how long decoding photos takes on the P4 emulator. | B1c: add a photo page to the P4 speed suite (board speed feature, not the core). Done when: P4 instruction counts for both photos are in docs/m1/p4-speed-estimate.md. Can run beside eng-stream-a1-cut-instead-of-refuse. |  |  |  |  |
+| `eng-image-b2-decode-executor` | Decode images off the DOM thread |  |  | If decoding a photo stalls the screen for too long, decode it on another task. | B2, only if B1c shows more than 200 ms per photo: decode through a board-provided executor (owner decision 2026-12-01), the core stays thread-free and the wasm gate decodes inline. Done when: the photo page tick stays under 200 ms in the P4 suite, host and gate unchanged. |  |  |  |  |
+| `eng-stream-a1-cut-instead-of-refuse` | Cut big pages, do not refuse |  |  | A page larger than the size limit shows its first part with a note, instead of an error page. | A1 of docs/m1/streaming-and-images.md: Request::truncate, Response::truncated, three adapters, truncated decode, engine note and script rule. Done when: pages over document_bytes are cut with a note (FixtureNet and FileNet tests) and the gate's refused rows become cut rows on both tiers, under their caps. Not enabled on the S3 before eng-defect-s3-page-heap-over-tier is fixed. Blocked on eng-engine-split. |  |  |  |  |
+| `eng-stream-a2-full-streaming` | Parse pages while downloading |  |  | Start reading a page before it has fully downloaded, and stop the download once enough is read. | A2a-e of docs/m1/streaming-and-images.md: fork HtmlStream, StreamKind::Body on Net with streaming gzip, document as a stream in the engine, a cache spool, EspNet body streams. Parked until the first P4 board test shows load time on real Wi-Fi to be worth the fork, Net and BlobStore changes (owner decision 2026-12-01). |  |  |  |  |
 <!-- END GENERATED: table-eng -->

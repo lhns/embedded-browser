@@ -134,3 +134,79 @@ pub(crate) fn styled_pages() -> Vec<PathBuf> {
         })
         .collect()
 }
+
+/// A synthetic photo of `w` x `h`: smooth colour fields plus a little noise, so the JPEG is a
+/// few hundred KB, as a real photo of that size is. Deterministic; no third-party image.
+fn photo_pixels(w: u32, h: u32, seed: u32) -> Vec<u8> {
+    let mut state = seed.wrapping_mul(2_654_435_761) | 1;
+    let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
+    for y in 0..h {
+        for x in 0..w {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            let noise = (state & 15) as f32;
+            let (fx, fy, s) = (x as f32 / w as f32, y as f32 / h as f32, seed as f32);
+            for (k, phase) in [0.0f32, 2.1, 4.2].into_iter().enumerate() {
+                let v =
+                    128.0 + 90.0 * ((fx * (3.0 + s) + fy * (2.0 + k as f32) + phase).sin()) + noise;
+                rgb.push(v.clamp(0.0, 255.0) as u8);
+            }
+        }
+    }
+    rgb
+}
+
+/// A photo page, the shape of an APOD page (docs/m1/streaming-and-images.md): one large
+/// picture near the pixel cap, two PNGs, and a strip of 640 x 360 JPEGs. The images cost 8 B
+/// per pixel at the raster peak, so the ledger must charge that and turn what does not fit into
+/// placeholders (roadmap `eng-defect-image-undercharge`). At 4 B per pixel the page peaked
+/// above the 12 MB cap. Images and page are written under `target/`, not committed.
+pub(crate) fn photo_page() -> PathBuf {
+    use image::ImageEncoder;
+    let dir = PathBuf::from("target/heap-cap-photo");
+    std::fs::create_dir_all(&dir).expect("photo dir");
+    let jpeg = |name: &str, w: u32, h: u32, seed: u32| {
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80)
+            .write_image(
+                &photo_pixels(w, h, seed),
+                w,
+                h,
+                image::ExtendedColorType::Rgb8,
+            )
+            .expect("encode jpeg");
+        assert!(out.len() < 1 << 20, "{name} is over the image byte cap");
+        std::fs::write(dir.join(name), out).expect("write jpeg");
+    };
+    let png = |name: &str, w: u32, h: u32, seed: u32| {
+        let mut out = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(
+                &photo_pixels(w, h, seed),
+                w,
+                h,
+                image::ExtendedColorType::Rgb8,
+            )
+            .expect("encode png");
+        assert!(out.len() < 1 << 20, "{name} is over the image byte cap");
+        std::fs::write(dir.join(name), out).expect("write png");
+    };
+    jpeg("hero.jpg", 1000, 1000, 1);
+    png("diagram-a.png", 800, 500, 2);
+    png("diagram-b.png", 800, 500, 3);
+    let mut html = format!(
+        "<!doctype html><title>photo</title><body>{KB_INPUT}<h1>Photo</h1>\
+         <img src='heap-cap-photo/hero.jpg'><p>The picture of the day.</p>\
+         <img src='heap-cap-photo/diagram-a.png'><img src='heap-cap-photo/diagram-b.png'>"
+    );
+    for i in 0..14 {
+        jpeg(&format!("t{i}.jpg"), 640, 360, 10 + i);
+        html.push_str(&format!(
+            "<p><img src='heap-cap-photo/t{i}.jpg'> Archive {i}</p>"
+        ));
+    }
+    let path = PathBuf::from("target/heap-cap-photo.html");
+    std::fs::write(&path, html).expect("write the photo page");
+    path
+}
