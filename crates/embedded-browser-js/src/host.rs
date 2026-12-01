@@ -12,8 +12,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use embedded_browser::{
-    DomEvent, EventKind, HostCx, LogLevel, LogLine, NetError, NodeHandle, Outcome, PageScript,
-    ReqId, Response, ScriptHost,
+    DomEvent, EventKind, HostCx, JsMeter, LogLevel, LogLine, NetError, NodeHandle, Outcome,
+    PageScript, ReqId, Response, ScriptHost,
 };
 use rquickjs::{Array, Ctx, Persistent, Value, qjs};
 
@@ -28,8 +28,9 @@ use timers::{Fired, Timers};
 /// The host's limits (docs/js/j2-design.md, sections 1 and 4).
 #[derive(Clone, Debug)]
 pub struct HostOptions {
-    /// QuickJS's heap cap (`JS_SetMemoryLimit`): the core's
-    /// [`Limits::js_heap`](embedded_browser::Limits::js_heap), which the cut reserves.
+    /// The JS heap's limit when the core sets none. The core does (the shared budget,
+    /// docs/js/j2-design.md section 4): through the host's [`JsMeter`], whatever the page
+    /// leaves, so this applies only before the core took the meter.
     pub memory: usize,
     /// Native stack the JS may use, counted from each entry.
     pub stack: usize,
@@ -68,6 +69,8 @@ impl Default for HostOptions {
 pub struct QuickJsHost {
     options: HostOptions,
     page: Option<Page>,
+    /// The JS heap's live bytes and limit, shared with the core.
+    meter: JsMeter,
 }
 
 impl QuickJsHost {
@@ -75,6 +78,7 @@ impl QuickJsHost {
         Self {
             options,
             page: None,
+            meter: JsMeter::default(),
         }
     }
 
@@ -157,7 +161,7 @@ struct Page {
     /// Time inside JS while loading.
     load_time: Duration,
     interrupts: u32,
-    memory: usize,
+    meter: JsMeter,
 }
 
 impl Drop for Page {
@@ -176,12 +180,17 @@ struct Entry {
 }
 
 impl Page {
-    fn new(options: &HostOptions) -> Result<Self, crate::Error> {
-        let engine = QuickJs::new(&Limits {
+    fn new(options: &HostOptions, meter: &JsMeter) -> Result<Self, crate::Error> {
+        let limits = Limits {
             memory: options.memory,
             stack: options.stack,
             time: None,
-        })?;
+        };
+        // The core's limit, or the options' until the core sets one.
+        if meter.limit() == usize::MAX {
+            meter.set_limit(options.memory);
+        }
+        let engine = QuickJs::metered(&limits, meter.clone())?;
         let shared = Rc::new(Shared {
             cx: Cell::new(std::ptr::null_mut()),
             now: Cell::new(0),
@@ -201,7 +210,7 @@ impl Page {
             loading: true,
             load_time: Duration::ZERO,
             interrupts: 0,
-            memory: options.memory,
+            meter: meter.clone(),
         })
     }
 
@@ -257,7 +266,7 @@ impl Page {
             // Out of memory may be a spike that is garbage now; stop only if it is not.
             self.engine.gc();
             let used = self.engine.heap().current;
-            if used > self.memory / 4 * 3 {
+            if used > self.meter.limit() / 4 * 3 {
                 return Some(format!("out of memory, {} KB in use", used / 1024));
             }
         }
@@ -375,7 +384,7 @@ fn event_type(kind: EventKind) -> Option<&'static str> {
 impl ScriptHost for QuickJsHost {
     fn start(&mut self, cx: &mut HostCx, scripts: &[PageScript]) {
         self.page = None;
-        let page = match Page::new(&self.options) {
+        let page = match Page::new(&self.options, &self.meter) {
             Ok(p) => p,
             Err(e) => {
                 (cx.log)(LogLine::new(
@@ -466,6 +475,16 @@ impl ScriptHost for QuickJsHost {
 
     fn unload(&mut self) {
         self.page = None;
+    }
+
+    fn meter(&self) -> Option<JsMeter> {
+        Some(self.meter.clone())
+    }
+
+    fn gc(&mut self) {
+        if let Some(page) = &self.page {
+            page.engine.gc();
+        }
     }
 }
 

@@ -66,7 +66,21 @@ impl ScriptHost for FillHost {
 /// The page: a small top, a script, and a hidden section that `:hover` on the top reveals,
 /// far over the budget once shown.
 pub(crate) fn fill_page() -> PathBuf {
-    let path = PathBuf::from("target/heap-cap-script-fill.html");
+    page_with("target/heap-cap-script-fill.html", "fill()")
+}
+
+/// The same page with a real script: it keeps 64 KB strings until QuickJS runs out of the
+/// room the page leaves.
+pub(crate) fn fill_page_js() -> PathBuf {
+    page_with(
+        "target/heap-cap-script-fill-js.html",
+        "var keep = []; try { for (;;) keep.push('x'.repeat(65536) + keep.length) } \
+         catch (e) { console.log('refused after ' + keep.length) }",
+    )
+}
+
+fn page_with(path: &str, script: &str) -> PathBuf {
+    let path = PathBuf::from(path);
     let mut html = String::from(
         "<!doctype html><title>script fill</title><style>body{margin:0;font:16px sans-serif}\
          #top{height:100px;background:#eee}.more{display:none}#top:hover+.more{display:block}\
@@ -77,9 +91,37 @@ pub(crate) fn fill_page() -> PathBuf {
             "<p>Revealed paragraph {i}, with a sentence or two of text to lay out.</p>"
         ));
     }
-    html.push_str("</div><script>fill()</script>");
+    html.push_str(&format!("</div><script>{script}</script>"));
     std::fs::write(&path, html).expect("write the script page");
     path
+}
+
+/// Load, settle, then press on the top so `:hover` reveals the section. Returns the JS bytes
+/// before the reveal and whether the page ended cut short.
+fn reveal<H: ScriptHost>(
+    b: &mut Browser<FileNet, embedded_browser::NoStore, H>,
+    url: &str,
+    fb: &mut [u16],
+    w: usize,
+) -> (usize, bool) {
+    let meter = b.host().meter().expect("a metered host");
+    b.load(url);
+    settle(b);
+    b.render_raw(fb, w);
+    let filled = meter.used();
+    assert!(
+        b.element_by_id(CUT_SHORT_ID).is_none(),
+        "cut before the reveal"
+    );
+    b.touch(TouchEvent::Down(Point::new(50, 50)));
+    for _ in 0..50 {
+        b.tick();
+    }
+    b.render_raw(fb, w);
+    b.touch(TouchEvent::Up(Point::new(50, 50)));
+    settle(b);
+    b.render_raw(fb, w);
+    (filled, b.element_by_id(CUT_SHORT_ID).is_some())
 }
 
 fn settle<H: ScriptHost>(b: &mut Browser<FileNet, embedded_browser::NoStore, H>) {
@@ -93,11 +135,12 @@ fn settle<H: ScriptHost>(b: &mut Browser<FileNet, embedded_browser::NoStore, H>)
 
 pub fn page(args: &[String]) {
     // The page, written by `heap-cap` (or here when run alone).
+    let quickjs = args.iter().any(|a| a == "--quickjs");
     let page = args
         .first()
         .filter(|a| !a.starts_with("--"))
         .map(PathBuf::from)
-        .unwrap_or_else(fill_page);
+        .unwrap_or_else(|| if quickjs { fill_page_js() } else { fill_page() });
     let engine_cap: f64 = opt(args, "--cap-mb").map_or(12.0, |c| c.parse().expect("cap"));
     let total_cap: f64 = opt(args, "--total-cap-mb").map_or(18.0, |c| c.parse().expect("cap"));
     let config = Config::default();
@@ -111,32 +154,33 @@ pub fn page(args: &[String]) {
         base.total + (total_cap * MB) as isize,
     );
     let (filled, refused, cut, settled) = alloc::in_phase(Cat::Dom, || {
-        let mut b = Browser::new(config, FileNet::default()).with_scripts(FillHost::default());
-        b.load(&url);
-        settle(&mut b);
-        b.render_raw(&mut fb, w);
-        let filled = b.host().meter.used();
-        assert!(
-            b.element_by_id(CUT_SHORT_ID).is_none(),
-            "cut before the reveal"
-        );
-        // Press on the top: `:hover` reveals the section.
-        b.touch(TouchEvent::Down(Point::new(50, 50)));
-        for _ in 0..50 {
-            b.tick();
+        if quickjs {
+            let host = embedded_browser_js::QuickJsHost::new(
+                embedded_browser_js::HostOptions::new(&config.limits),
+            );
+            let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+            let l = lines.clone();
+            let mut b = Browser::new(config, FileNet::default()).with_scripts(host);
+            b.set_logger(move |line| l.borrow_mut().push(line.message));
+            let (filled, cut) = reveal(&mut b, &url, &mut fb, w);
+            let refused = lines
+                .borrow()
+                .iter()
+                .filter(|m| m.contains("refused") || m.contains("out of memory"))
+                .count();
+            (filled, refused, cut, alloc::snapshot())
+        } else {
+            let mut b = Browser::new(config, FileNet::default()).with_scripts(FillHost::default());
+            let (filled, cut) = reveal(&mut b, &url, &mut fb, w);
+            (filled, b.host().refused, cut, alloc::snapshot())
         }
-        b.render_raw(&mut fb, w);
-        b.touch(TouchEvent::Up(Point::new(50, 50)));
-        settle(&mut b);
-        b.render_raw(&mut fb, w);
-        let cut = b.element_by_id(CUT_SHORT_ID).is_some();
-        (filled, b.host().refused, cut, alloc::snapshot())
     });
     alloc::set_caps(isize::MAX, isize::MAX);
     let rel = |v: isize| v - base.total;
     println!(
-        "page=script-fill engine_peak={} total_peak={} js_filled={filled} refused={refused} \
+        "page=script-fill{} engine_peak={} total_peak={} js_filled={filled} refused={refused} \
          cut={cut} settled_live={}",
+        if quickjs { "-quickjs" } else { "" },
         rel(settled.engine_peak),
         rel(settled.peak),
         rel(settled.total),

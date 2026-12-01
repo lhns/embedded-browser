@@ -150,6 +150,43 @@ impl QuickJs {
         }
     }
 
+    /// An engine whose heap counts into `meter` and stops at its limit (the shared budget,
+    /// docs/js/j2-design.md section 4); `limits.memory` is not applied then.
+    pub fn metered(limits: &Limits, meter: embedded_browser::JsMeter) -> Result<Self, Error> {
+        let limits = Limits {
+            memory: usize::MAX,
+            ..limits.clone()
+        };
+        Self::with_counter(&limits, Counter::metered(meter))
+    }
+
+    fn with_counter(limits: &Limits, counter: Counter) -> Result<Self, Error> {
+        let counter = Rc::new(counter);
+        let rt = Runtime::new_with_alloc(CountingAllocator(counter.clone()))
+            .map_err(|e| Error::Engine(format!("runtime: {e}")))?;
+        rt.set_memory_limit(limits.memory);
+        rt.set_max_stack_size(limits.stack);
+        let deadline = Rc::new(Cell::new(None::<Instant>));
+        let interrupted = Rc::new(Cell::new(false));
+        let (d, hit) = (deadline.clone(), interrupted.clone());
+        rt.set_interrupt_handler(Some(Box::new(move || {
+            let late = d.get().is_some_and(|d| Instant::now() > d);
+            if late {
+                hit.set(true);
+            }
+            late
+        })));
+        let ctx = Context::full(&rt).map_err(|e| Error::Engine(format!("context: {e}")))?;
+        Ok(Self {
+            ctx,
+            rt,
+            counter,
+            deadline,
+            interrupted,
+            time: limits.time,
+        })
+    }
+
     /// Runs a garbage collection (heap figures at rest).
     pub fn gc(&self) {
         self.rt.run_gc();
@@ -175,30 +212,7 @@ impl Engine for QuickJs {
     type Script<'e> = Script<'e>;
 
     fn new(limits: &Limits) -> Result<Self, Error> {
-        let counter = Rc::new(Counter::default());
-        let rt = Runtime::new_with_alloc(CountingAllocator(counter.clone()))
-            .map_err(|e| Error::Engine(format!("runtime: {e}")))?;
-        rt.set_memory_limit(limits.memory);
-        rt.set_max_stack_size(limits.stack);
-        let deadline = Rc::new(Cell::new(None::<Instant>));
-        let interrupted = Rc::new(Cell::new(false));
-        let (d, hit) = (deadline.clone(), interrupted.clone());
-        rt.set_interrupt_handler(Some(Box::new(move || {
-            let late = d.get().is_some_and(|d| Instant::now() > d);
-            if late {
-                hit.set(true);
-            }
-            late
-        })));
-        let ctx = Context::full(&rt).map_err(|e| Error::Engine(format!("context: {e}")))?;
-        Ok(Self {
-            ctx,
-            rt,
-            counter,
-            deadline,
-            interrupted,
-            time: limits.time,
-        })
+        Self::with_counter(limits, Counter::default())
     }
 
     fn name() -> String {

@@ -198,7 +198,9 @@ impl JsMeter {
         self.0.used.set(bytes);
     }
 
-    pub(crate) fn set_limit(&self, bytes: usize) {
+    /// Set by the core at every JS entry and after every charge; a host sets it only while no
+    /// browser has the meter (tests, measurement).
+    pub fn set_limit(&self, bytes: usize) {
         self.0.limit.set(bytes);
     }
 }
