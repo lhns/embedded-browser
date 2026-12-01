@@ -192,6 +192,23 @@ pub(crate) fn layout_may_change(doc: &BaseDocument) -> bool {
     false
 }
 
+/// A node that scripts created or detached, without its text and attributes: the "makes
+/// nothing" unit of the styled bound (docs/js/j2-design.md, "The cut and script mutations").
+pub(crate) fn detached_unit() -> usize {
+    HIDDEN
+}
+
+/// A detached node: the unit plus the parse bound's text weight per byte of its text and
+/// attributes.
+pub(crate) fn detached_cost(node: &Node) -> usize {
+    let text = node.text_data().map_or(0, |t| t.content.len())
+        + match &node.data {
+            blitz_dom::NodeData::Comment { contents } => contents.len(),
+            _ => 0,
+        };
+    HIDDEN + PARSE_TEXT * (text + crate::dom::attr_bytes(node))
+}
+
 /// Layout cost of what `c` counts (rules and images excluded).
 fn cost_of(c: &PageCounts) -> usize {
     HIDDEN * c.hidden

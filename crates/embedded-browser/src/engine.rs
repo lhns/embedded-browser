@@ -45,9 +45,11 @@ use keyboard_types::{Code, Key as KbKey, Location, Modifiers, NamedKey};
 use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, SourceCache};
 
 use crate::cost::{self, CSS_RESERVE, IMAGE_RESERVE, RULE_COST, count_rules};
+use crate::dom::{self, DomFacade, EngineNet, HostIo, JsPage};
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
 use crate::net::{Method, Net, NetError, ReqId, Request, Response};
 use crate::phase::{Phase, timed};
+use crate::script::{HostCx, LogLevel, LogLine, ScriptHost};
 use crate::strips::Strips;
 use crate::{Config, DamageRects, LoadStatus, Rect};
 
@@ -218,6 +220,9 @@ pub(crate) struct Engine {
     reveal: bool,
     #[cfg(test)]
     clock: Option<f64>,
+    /// Cut checks that walked the tree (`count_cut_walks`).
+    #[cfg(test)]
+    cut_walks: usize,
     /// Targets of events since the last resolve. Those that are form controls are damaged
     /// because input can repaint a control (caret, checkmark) without restyling or
     /// resizing it.
@@ -250,6 +255,12 @@ pub(crate) struct Engine {
     /// Damaged page rects since the last render.
     damage: Vec<PageRect>,
     bounds: Bounds,
+    /// A script host runs (`ScriptHost::enabled`); without one, no script code runs.
+    scripts_on: bool,
+    /// The current document's scripts (docs/js/j2-design.md).
+    js: JsPage,
+    /// Lines for the board's log, drained by `Browser`.
+    logs: Vec<LogLine>,
     start: Instant,
     renderer: Option<(u16, u16, VelloCpuImageRenderer)>,
     rgba: Vec<u8>,
@@ -279,6 +290,8 @@ impl Engine {
             reveal: false,
             #[cfg(test)]
             clock: None,
+            #[cfg(test)]
+            cut_walks: 0,
             touched: Vec::new(),
             queue: Arc::default(),
             pending: HashMap::new(),
@@ -295,6 +308,9 @@ impl Engine {
             full: true,
             damage: Vec::new(),
             bounds: Bounds::default(),
+            scripts_on: false,
+            js: JsPage::default(),
+            logs: Vec::new(),
             start: Instant::now(),
             renderer: None,
             rgba: Vec::new(),
@@ -319,16 +335,21 @@ impl Engine {
             && !self.dirty
             && !self.reveal
             && self.fling.is_none()
+            && self.js.script_reqs.is_empty()
+            && !matches!(
+                self.js.phase,
+                dom::Phase::Collect | dom::Phase::Fetching | dom::Phase::Started
+            )
     }
 
     pub fn invalidate(&mut self) {
         self.full = true;
     }
 
-    pub fn load(&mut self, net: &mut dyn Net, url: &str) {
+    pub fn load<H: ScriptHost>(&mut self, net: &mut dyn Net, host: &mut H, url: &str) {
         self.history.clear();
         let request = Request::get(url, self.config.limits.document_bytes);
-        self.start_document(net, request, None);
+        self.start_document(net, host, request, None);
     }
 
     pub fn load_status(&self) -> &LoadStatus {
@@ -344,19 +365,25 @@ impl Engine {
     }
 
     /// Reload the previous page (a GET of its URL, even if it was a POST result).
-    pub fn back(&mut self, net: &mut dyn Net) -> bool {
+    pub fn back<H: ScriptHost>(&mut self, net: &mut dyn Net, host: &mut H) -> bool {
         let Some(url) = self.history.pop() else {
             return false;
         };
         let mut request = Request::get(url, self.config.limits.document_bytes);
         request.allow_stale = true;
-        self.start_document(net, request, None);
+        self.start_document(net, host, request, None);
         true
     }
 
     /// Replace the document by the response to `request`. The old document is freed now; the
     /// panel keeps its last frame until the response is parsed.
-    fn start_document(&mut self, net: &mut dyn Net, request: Request, push_from: Option<String>) {
+    fn start_document<H: ScriptHost>(
+        &mut self,
+        net: &mut dyn Net,
+        host: &mut H,
+        request: Request,
+        push_from: Option<String>,
+    ) {
         // Kept until the parse, the old page overlapped the new document's bytes (ESP32 then
         // Einstein's 1.8 MB of HTML: 11.63 MB against 10.53 fresh; docs/m1/truncate.md). The
         // renderer goes too: it keeps the scene and scratch of the largest page it painted
@@ -367,6 +394,14 @@ impl Engine {
         // uncalled is fine here: its document goes away with it.
         for (id, _) in self.pending.drain() {
             net.cancel(id);
+        }
+        // The page's scripts go with it: their context first, then their requests.
+        if self.js.ran {
+            host.unload();
+        }
+        let js = std::mem::take(&mut self.js);
+        for id in js.script_reqs.keys().chain(&js.reqs) {
+            net.cancel(*id);
         }
         lock(&self.queue).clear();
         self.held.clear();
@@ -401,7 +436,12 @@ impl Engine {
     }
 
     /// Run the navigation a link click or form submit asked for.
-    fn navigate(&mut self, net: &mut dyn Net, options: NavigationOptions) {
+    fn navigate<H: ScriptHost>(
+        &mut self,
+        net: &mut dyn Net,
+        host: &mut H,
+        options: NavigationOptions,
+    ) {
         let mut request = Request::get(options.url.to_string(), self.config.limits.document_bytes);
         if options.method == blitz_traits::net::Method::POST {
             request.method = Method::Post;
@@ -422,10 +462,10 @@ impl Engine {
             Body::Empty => {}
         }
         let from = self.current.clone();
-        self.start_document(net, request, from);
+        self.start_document(net, host, request, from);
     }
 
-    pub fn tick(&mut self, net: &mut dyn Net) -> bool {
+    pub fn tick<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
         self.step_fling();
         let mut delivered = false;
         while let Some((id, result)) = net.poll() {
@@ -442,7 +482,7 @@ impl Engine {
                     self.deliver(&url, handler, result);
                     delivered = true;
                 }
-                None => {}
+                None => self.script_response(net, host, id, result),
             }
         }
         delivered |= self.forward_requests(net);
@@ -453,6 +493,9 @@ impl Engine {
         }
         if self.dirty {
             self.resolve();
+        }
+        if self.scripts_on {
+            self.run_scripts(net, host);
         }
         if std::mem::take(&mut self.reveal) {
             self.scroll_focus_into_view();
@@ -529,7 +572,7 @@ impl Engine {
             let cost = px.map_or(0, |px| 4 * px as usize);
             let too_big = body.len() > limits.image_bytes
                 || px.is_none_or(|px| px > limits.image_pixels)
-                || self.ledger + self.css_reserve + cost > limits.page_heap;
+                || self.ledger + self.css_reserve + self.js.reserve + cost > limits.page_heap;
             if !too_big {
                 self.ledger += cost;
                 self.images += cost;
@@ -538,7 +581,9 @@ impl Engine {
             handler.bytes(response.url, Bytes::from(body));
         } else {
             let cost = RULE_COST * count_rules(&body);
-            if body.len() > limits.subresource_bytes || self.ledger + cost > limits.page_heap {
+            if body.len() > limits.subresource_bytes
+                || self.ledger + self.js.reserve + cost > limits.page_heap
+            {
                 handler.error(response.url, "over the subresource size limit".into());
             } else {
                 self.ledger += cost;
@@ -627,6 +672,22 @@ impl Engine {
         self.rules = rules;
         self.images = 0;
         self.css_reserve = reserve;
+        // Scripts may run here (docs/js/j2-design.md, section 0). A parse that stopped before
+        // a `<script` runs none: the rest of the bytes are scanned while they are in memory.
+        if self.scripts_on && self.config.scripts.allows(url) {
+            let dropped = parsed.is_some_and(|p| dom::has_script_tag(&html.as_bytes()[p..]));
+            self.js.url = url.to_owned();
+            self.js.dom.slab_top = dom::slab_top(&doc);
+            self.js.phase = if dropped {
+                self.log(
+                    LogLevel::Warn,
+                    "page cut short before a script: scripts off",
+                );
+                dom::Phase::Off
+            } else {
+                dom::Phase::Pending
+            };
+        }
         self.install(url, doc);
         self.cut = Some(PageCut {
             marks,
@@ -789,6 +850,10 @@ impl Engine {
         if !first && !self.full && !cost::layout_may_change(doc) {
             return true;
         }
+        #[cfg(test)]
+        {
+            self.cut_walks += 1;
+        }
         // The first cut holds room back for what is still to come, so text wins: the image
         // reserve, and what is left of the stylesheet reserve. With every subresource in, only
         // the held images need room, up to the image reserve.
@@ -807,47 +872,101 @@ impl Engine {
         } else {
             self.css_reserve + IMAGE_RESERVE
         };
-        let fixed = self.rules + self.images + reserve;
+        // Scripts (docs/js/j2-design.md, sections 2-4): what they made and wrote is charged,
+        // and a page whose scripts may run is cut with `js_heap` held back.
+        let charge = if self.js.phase == dom::Phase::Off && self.js.dom.roots.is_empty() {
+            0
+        } else {
+            self.js.dom.recount(doc);
+            self.js.dom.charge()
+        };
+        let fixed = self.rules + self.images + reserve + self.js.reserve + charge;
         let budget = self.config.limits.page_heap.saturating_sub(fixed);
         // Room for the note a cut appends, so that the next check does not cut the note itself.
         let room = budget.saturating_sub(cost::NOTE);
-        let cost = cost::layout_cost(doc) + cost::slab_cost(cut.nodes, doc);
+        // Node slots: the parse's, plus those scripts' nodes took beyond it.
+        let slots = cut.nodes + self.js.dom.slab_extra;
+        let cost = cost::layout_cost(doc) + cost::slab_cost(slots, doc);
+        let js_try = first && self.js.phase == dom::Phase::Pending && dom::scan(doc, None).kept;
+        let js_room = room.saturating_sub(self.config.limits.js_heap);
         // A page that loses content to the cut waits for its subresources, up to a point: past
         // it, a request that hangs costs content, not memory.
         let since = *cut.since.get_or_insert(now);
-        if first && !idle && now - since < CUT_WAIT_MS && (cut.parsed.is_some() || cost > room) {
+        let wait_room = if js_try { js_room } else { room };
+        if first && !idle && now - since < CUT_WAIT_MS && (cut.parsed.is_some() || cost > wait_room)
+        {
             return false;
         }
         #[cfg(feature = "alloc-tag")]
         if first && let Some(f) = crate::strips::ON_STYLED.get() {
             f();
         }
-        let mut shown = first.then_some(cut.parsed).flatten();
-        let at = (first || cost > budget)
-            .then(|| cost::find_cut(doc, room, cut.nodes))
-            .flatten();
+        let parse_stopped = first.then_some(cut.parsed).flatten();
         // A page that fits but whose parse stopped ends on the block the parse stopped in.
-        let at = at.or_else(|| shown.and_then(|_| cost::last_block(doc)));
+        let ends = |at: Option<cost::Cut>| {
+            at.or_else(|| parse_stopped.and_then(|_| cost::last_block(doc)))
+        };
+        let mut at = None;
+        let mut js_on = false;
+        if js_try {
+            // Cut with the reservation; the scripts run only if that keeps all of them. Else
+            // the page is cut as if it had none (the tree is not trimmed yet).
+            let with = ends(cost::find_cut(doc, js_room, slots));
+            let scan = dom::scan(doc, with.as_ref().map(|c| c.node));
+            js_on = scan.kept && !scan.dropped;
+            if js_on {
+                at = with;
+            } else if scan.dropped {
+                self.logs.push(LogLine::new(
+                    LogLevel::Warn,
+                    "page cut short before a script: scripts off",
+                ));
+            }
+        }
+        if first && self.js.phase == dom::Phase::Pending {
+            self.js.phase = if js_on {
+                self.js.reserve = self.config.limits.js_heap;
+                dom::Phase::Collect
+            } else {
+                dom::Phase::Off
+            };
+        }
+        if !js_on {
+            at = ends(
+                (first || cost > budget)
+                    .then(|| cost::find_cut(doc, room, slots))
+                    .flatten(),
+            );
+        }
+        // The note: with the input bytes shown, unless scripts ran (their nodes take slots in
+        // any order, so a slot no longer maps to the bytes parsed before it).
+        let mut note = parse_stopped.map(Some);
         if let Some(at) = &at {
-            // Input bytes before the chunk that created the node: slab slots follow creation,
-            // counted from the document node's.
-            let created = Bounds::slot(at.node) - Bounds::slot(doc.root_node().id);
-            let i = cut
-                .marks
-                .partition_point(|&(nodes, _)| (nodes as usize) < created);
-            let before = i.checked_sub(1).map_or(0, |i| cut.marks[i].1 as usize);
-            // A later cut only drops more; a node created after the parse (in a reused slot)
-            // must not make it claim more.
-            let at_bytes = before + at.keep_text.unwrap_or(0);
-            shown = Some(cut.shown.map_or(at_bytes, |s| s.min(at_bytes)));
+            let figure = (!self.js.ran).then(|| {
+                // Input bytes before the chunk that created the node: slab slots follow
+                // creation, counted from the document node's.
+                let created = Bounds::slot(at.node) - Bounds::slot(doc.root_node().id);
+                let i = cut
+                    .marks
+                    .partition_point(|&(nodes, _)| (nodes as usize) < created);
+                let before = i.checked_sub(1).map_or(0, |i| cut.marks[i].1 as usize);
+                // A later cut only drops more; a node created after the parse (in a reused
+                // slot) must not make it claim more.
+                let at_bytes = before + at.keep_text.unwrap_or(0);
+                cut.shown.map_or(at_bytes, |s| s.min(at_bytes))
+            });
+            note = Some(figure);
             cost::trim(doc, at);
             self.full = true;
         }
-        self.ledger = self.rules + self.images;
-        if let Some(shown) = shown {
-            cut.shown = Some(shown);
-            cut_short_note(doc, shown, cut.total);
-            self.ledger += cost::layout_cost(doc) + cost::slab_cost(cut.nodes, doc);
+        self.ledger = self.rules + self.images + charge;
+        self.js.charged = charge;
+        if let Some(figure) = note {
+            if figure.is_some() {
+                cut.shown = figure;
+            }
+            cut_short_note(doc, figure, cut.total);
+            self.ledger += cost::layout_cost(doc) + cost::slab_cost(slots, doc);
         } else {
             self.ledger += cost;
         }
@@ -866,10 +985,11 @@ impl Engine {
     /// down is a tap: Blitz sees pointer down and up and the click follows. Once it
     /// leaves the slop it is a drag: Blitz gets a pointer cancel (ending :active and the
     /// click), and the engine owns the finger from then on (Blitz would pan on its own).
-    pub fn touch(
+    pub fn touch<H: ScriptHost>(
         &mut self,
-        net: &mut dyn Net,
+        net: &mut dyn EngineNet,
         sink: Option<&mut dyn EventSink>,
+        host: &mut H,
         event: TouchEvent,
     ) {
         let Some(doc) = self.doc.as_ref() else { return };
@@ -905,7 +1025,7 @@ impl Engine {
                 });
                 if !swallowed {
                     let ev = UiEvent::PointerDown(pointer(p, scroll, true));
-                    self.send(net, sink, ev, None);
+                    self.send(net, sink, host, ev, None);
                 }
             }
             TouchEvent::Move(p) => {
@@ -928,7 +1048,7 @@ impl Engine {
                 }
                 if cancel {
                     let ev = UiEvent::PointerCancel(pointer(p, scroll, false));
-                    self.send(net, sink, ev, None);
+                    self.send(net, sink, host, ev, None);
                 }
                 self.scroll_by(f64::from(dy));
             }
@@ -938,7 +1058,7 @@ impl Engine {
                     self.start_fling(&t.samples, now);
                 } else if !t.swallowed {
                     let ev = UiEvent::PointerUp(pointer(p, scroll, false));
-                    self.send(net, sink, ev, None);
+                    self.send(net, sink, host, ev, None);
                 }
             }
         }
@@ -1106,16 +1226,29 @@ impl Engine {
             .map_or(0, |doc| self.scroll_row(doc).max(0) as u32)
     }
 
-    pub fn text_input(&mut self, net: &mut dyn Net, sink: Option<&mut dyn EventSink>, text: &str) {
+    pub fn text_input<H: ScriptHost>(
+        &mut self,
+        net: &mut dyn EngineNet,
+        sink: Option<&mut dyn EventSink>,
+        host: &mut H,
+        text: &str,
+    ) {
         self.send(
             net,
             sink,
+            host,
             UiEvent::Ime(BlitzImeEvent::Commit(text.to_owned())),
             None,
         );
     }
 
-    pub fn key(&mut self, net: &mut dyn Net, sink: Option<&mut dyn EventSink>, key: Key) {
+    pub fn key<H: ScriptHost>(
+        &mut self,
+        net: &mut dyn EngineNet,
+        sink: Option<&mut dyn EventSink>,
+        host: &mut H,
+        key: Key,
+    ) {
         let (named, code) = match key {
             Key::Enter => (NamedKey::Enter, Code::Enter),
             Key::Backspace => (NamedKey::Backspace, Code::Backspace),
@@ -1141,7 +1274,7 @@ impl Engine {
         let implicit = (key == Key::Enter)
             .then(|| self.doc.as_ref().and_then(implicit_submission))
             .flatten();
-        self.send(net, sink, UiEvent::KeyDown(event), implicit);
+        self.send(net, sink, host, UiEvent::KeyDown(event), implicit);
     }
 
     /// Dispatch a UI event through the sink, then Blitz's default actions, then perform
@@ -1149,22 +1282,45 @@ impl Engine {
     ///
     /// `implicit` is the form and button an Enter press submits through, see
     /// [`implicit_submission`].
-    fn send(
+    fn send<H: ScriptHost>(
         &mut self,
-        net: &mut dyn Net,
+        net: &mut dyn EngineNet,
         sink: Option<&mut dyn EventSink>,
+        host: &mut H,
         event: UiEvent,
         implicit: Option<(NodeId, Option<NodeId>)>,
     ) {
+        let scripts = self.scripts_on && self.js.running();
+        let (now, room) = (self.now_ms() as u64, self.script_room());
+        let script_bytes = self.config.limits.script_bytes;
         let Some(doc) = self.doc.as_mut() else { return };
+        let mut key_prevented = false;
+        // Nodes a handler releases are freed after the driver is done with the event.
+        self.js.dom.defer_release = true;
         let handler = Adapter {
             sink,
             touched: &mut self.touched,
+            key_prevented: &mut key_prevented,
+            host: scripts.then_some(HostEnv {
+                host: &mut *host,
+                js: &mut self.js,
+                net: &mut *net,
+                logs: &mut self.logs,
+                now_ms: now,
+                room,
+                script_bytes,
+            }),
         };
         EventDriver::new(doc, handler).handle_ui_event(event);
+        self.js.dom.defer_release = false;
+        self.after_host();
         // Blitz's `request_redraw` goes nowhere here: restyle on the next tick. A scroll
         // (a fragment link) shows up as a changed scroll row at the next render.
         self.dirty = true;
+        if scripts {
+            self.toggled(net, host);
+        }
+        let Some(doc) = self.doc.as_mut() else { return };
         let peers: Vec<NodeId> = self
             .touched
             .iter()
@@ -1173,18 +1329,253 @@ impl Engine {
         self.touched.extend(peers);
         if let Some((form, submitter)) = implicit {
             // Blitz's own implicit submission skips forms with several text fields and never
-            // names the button, so replace what it queued with the HTML rule.
+            // names the button, so replace what it queued with the HTML rule. A prevented Enter
+            // submits nothing.
             lock(&self.nav).clear();
-            if let Some(submitter) = submitter {
+            let submitter = match submitter {
+                Some(s) => Some(s),
+                None => (blockers(doc, form) <= 1).then_some(form),
+            };
+            if let Some(submitter) = submitter.filter(|_| !key_prevented)
+                && !(scripts && self.synth(net, host, EventKind::Submit, form, true))
+                && let Some(doc) = self.doc.as_mut()
+            {
                 doc.submit_form(form, submitter);
-            } else if blockers(doc, form) <= 1 {
-                doc.submit_form(form, form);
             }
         }
         let navigation = std::mem::take(&mut *lock(&self.nav)).into_iter().next();
         if let Some(options) = navigation {
-            self.navigate(net, options);
+            self.navigate(net, host, options);
         }
+    }
+
+    // ---- scripts (docs/js/j2-design.md) ----
+
+    /// Room for the script charge: the page budget less the rest of the ledger and the
+    /// reserves.
+    fn script_room(&self) -> usize {
+        let rest = self.ledger.saturating_sub(self.js.charged);
+        self.config
+            .limits
+            .page_heap
+            .saturating_sub(self.css_reserve + self.js.reserve + rest)
+    }
+
+    /// Call the host with the document. Returns `None` without a document.
+    fn call_host<H: ScriptHost, R>(
+        &mut self,
+        net: &mut dyn EngineNet,
+        host: &mut H,
+        f: impl FnOnce(&mut H, &mut HostCx) -> R,
+    ) -> Option<R> {
+        let (now, room) = (self.now_ms() as u64, self.script_room());
+        let doc = self.doc.as_mut()?;
+        let mut env = HostEnv {
+            host,
+            js: &mut self.js,
+            net,
+            logs: &mut self.logs,
+            now_ms: now,
+            room,
+            script_bytes: self.config.limits.script_bytes,
+        };
+        let r = env.call(doc, f);
+        self.after_host();
+        Some(r)
+    }
+
+    /// After a host call: what the facade changed reaches the next resolve and render, and
+    /// deferred releases are done.
+    fn after_host(&mut self) {
+        if std::mem::take(&mut self.js.dom.mutated) {
+            self.dirty = true;
+        }
+        self.touched.append(&mut self.js.dom.touched);
+        let released = std::mem::take(&mut self.js.dom.released);
+        if let Some(doc) = self.doc.as_mut() {
+            for id in released {
+                dom::release_now(doc, &mut self.js.dom, id);
+            }
+        }
+    }
+
+    /// Dispatch an event the core makes (`submit`, `change`, `load`) to the host. Returns
+    /// whether it was prevented.
+    fn synth<H: ScriptHost>(
+        &mut self,
+        net: &mut dyn EngineNet,
+        host: &mut H,
+        kind: EventKind,
+        target: NodeId,
+        cancelable: bool,
+    ) -> bool {
+        let Some(doc) = self.doc.as_ref() else {
+            return false;
+        };
+        let path = path_of(doc, target);
+        let ev = synthetic(kind, target, cancelable);
+        self.call_host(net, host, |h, cx| h.dispatch(cx, &ev, &path))
+            .is_some_and(|o| o.default_prevented && cancelable)
+    }
+
+    /// `change` for the checkboxes and radio buttons a click toggled.
+    fn toggled<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) {
+        for (id, before) in std::mem::take(&mut self.js.toggles) {
+            let now = self
+                .doc
+                .as_ref()
+                .and_then(|d| d.get_node(id))
+                .and_then(|n| {
+                    let el = n.element_data()?;
+                    let radio = el.attr(blitz_dom::local_name!("type")) == Some("radio");
+                    Some((el.checkbox_input_checked()?, radio))
+                });
+            if let Some((checked, radio)) = now
+                && checked != before
+                && (checked || !radio)
+            {
+                self.synth(net, host, EventKind::Change, id, false);
+            }
+        }
+    }
+
+    /// A response for the page's scripts: a `src` script, or a request the host made.
+    fn script_response<H: ScriptHost>(
+        &mut self,
+        net: &mut dyn EngineNet,
+        host: &mut H,
+        id: ReqId,
+        result: Result<Response, NetError>,
+    ) {
+        if let Some(slot) = self.js.script_reqs.remove(&id) {
+            let src = self.js.scripts[slot].src.clone().unwrap_or_default();
+            let source = match result {
+                Ok(r) if r.status < 400 => Ok(String::from_utf8_lossy(&r.body).into_owned()),
+                Ok(r) => Err(format!("HTTP {}", r.status)),
+                Err(e) => Err(e.to_string()),
+            };
+            let source = source.and_then(|s| self.take_source(s));
+            if let Err(e) = &source {
+                self.log(LogLevel::Error, &format!("script {src} failed: {e}"));
+            }
+            self.js.scripts[slot].source = Some(source.ok());
+            return;
+        }
+        if !self.js.reqs.remove(&id) || !self.js.running() {
+            return;
+        }
+        // Scripts see the network as it is: no stored copy for a failed request, and no
+        // answer from another origin (redirects are followed in the core).
+        let result = match result {
+            Ok(r) if r.stale => Err(NetError::Failed("network failed".into())),
+            Ok(r) if !dom::same_origin_str(&self.js.url, &r.url) => Err(NetError::Failed(format!(
+                "redirected to another origin: {}",
+                r.url
+            ))),
+            r => r,
+        };
+        self.call_host(net, host, |h, cx| h.on_response(cx, id, result));
+    }
+
+    /// Count a script's source against `js_heap`.
+    fn take_source(&mut self, s: String) -> Result<String, String> {
+        if self.js.source_bytes + s.len() > self.config.limits.js_heap {
+            return Err("the page's script sources are over js_heap".into());
+        }
+        self.js.source_bytes += s.len();
+        Ok(s)
+    }
+
+    fn log(&mut self, level: LogLevel, message: &str) {
+        self.logs.push(LogLine::new(level, message));
+    }
+
+    /// The page's scripts after a resolve: collect them after the first cut, start them once
+    /// they are in, then run the host's tasks and fire `load`. Resolves again if JS changed
+    /// the page, so the frame shows it.
+    fn run_scripts<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) {
+        if self.js.phase == dom::Phase::Collect {
+            self.collect_scripts(net);
+        }
+        let mut started = false;
+        if self.js.phase == dom::Phase::Fetching
+            && self.js.scripts.iter().all(|s| s.source.is_some())
+        {
+            let scripts = dom::page_scripts(&std::mem::take(&mut self.js.scripts));
+            self.js.phase = dom::Phase::Started;
+            self.js.ran = true;
+            started = true;
+            self.call_host(net, host, |h, cx| h.start(cx, &scripts));
+        }
+        if self.js.running() {
+            self.call_host(net, host, |h, cx| h.run_tasks(cx, TICK_JS_MS));
+        }
+        let quiet = self.pending.is_empty() && lock(&self.queue).is_empty();
+        if self.js.phase == dom::Phase::Started && !started && quiet {
+            self.js.phase = dom::Phase::Loaded;
+            if let Some(root) = self.doc.as_ref().map(|d| d.root_node().id) {
+                self.synth(net, host, EventKind::Load, root, false);
+            }
+        }
+        if self.dirty {
+            self.resolve();
+        }
+    }
+
+    /// Collect the kept tree's scripts and fetch the external ones through the subresource
+    /// path (they count in `Limits::subresources`, each capped at `script_bytes`).
+    fn collect_scripts(&mut self, net: &mut dyn Net) {
+        let Some(doc) = self.doc.as_ref() else { return };
+        let mut notes = Vec::new();
+        let mut slots = dom::collect(doc, &self.js.url, &mut notes);
+        for n in notes {
+            self.log(LogLevel::Warn, &n);
+        }
+        let limits = self.config.limits.clone();
+        for (i, slot) in slots.iter_mut().enumerate() {
+            let source = match (&slot.src, slot.source.take()) {
+                (_, Some(Some(inline))) => Some(self.take_source(inline)),
+                (_, Some(None)) => Some(Err("bad URL".to_owned())),
+                (Some(src), None) if src.starts_with("data:") => Some(
+                    decode_data_url(src)
+                        .map(|b| String::from_utf8_lossy(&b).into_owned())
+                        .ok_or_else(|| "bad data: URL".to_owned())
+                        .and_then(|s| self.take_source(s)),
+                ),
+                (Some(src), None) if self.subresources < limits.subresources => {
+                    self.subresources += 1;
+                    let id = net.fetch(Request::get(src.clone(), limits.script_bytes));
+                    self.js.script_reqs.insert(id, i);
+                    None
+                }
+                (_, None) => Some(Err("subresource limit reached".to_owned())),
+            };
+            if let Some(source) = source {
+                if let Err(e) = &source {
+                    let what = slot.src.as_deref().unwrap_or("inline");
+                    self.logs.push(LogLine::new(
+                        LogLevel::Error,
+                        format!("script {what} failed: {e}"),
+                    ));
+                }
+                slot.source = Some(source.ok());
+            }
+        }
+        self.js.scripts = slots;
+        self.js.phase = dom::Phase::Fetching;
+    }
+
+    /// Whether the page's scripts run (the host has started on it).
+    pub fn scripts_running(&self) -> bool {
+        self.js.running()
+    }
+
+    pub fn set_scripts(&mut self, on: bool) {
+        self.scripts_on = on;
+    }
+
+    pub fn take_logs(&mut self) -> Vec<LogLine> {
+        std::mem::take(&mut self.logs)
     }
 
     fn node(&self, h: NodeHandle) -> Option<&Node> {
@@ -1586,6 +1977,46 @@ impl Engine {
     pub fn has_document(&self) -> bool {
         self.doc.is_some()
     }
+
+    #[cfg(test)]
+    pub fn js_reserve(&self) -> usize {
+        self.js.reserve
+    }
+
+    #[cfg(test)]
+    pub fn slab_extra(&self) -> usize {
+        self.js.dom.slab_extra
+    }
+
+    /// Node slots the cut counts as emptied.
+    #[cfg(test)]
+    pub fn emptied_slots(&self) -> usize {
+        let (Some(doc), Some(cut)) = (self.doc.as_ref(), self.cut.as_ref()) else {
+            return 0;
+        };
+        (cut.nodes + self.js.dom.slab_extra).saturating_sub(doc.tree().len())
+    }
+
+    /// Whether the cut check walked the tree since the last call; `reset` starts counting.
+    #[cfg(test)]
+    pub fn count_cut_walks(&mut self, reset: bool) -> bool {
+        let walked = self.cut_walks > 0;
+        if reset {
+            self.cut_walks = 0;
+        }
+        walked
+    }
+
+    /// The centre of a node's box on the screen.
+    #[cfg(test)]
+    pub fn center(&self, h: NodeHandle) -> Point {
+        let doc = self.doc.as_ref().expect("document");
+        let node = doc.get_node(NodeId::from_u64(h.raw())).expect("node");
+        let p = node.absolute_position(0.0, 0.0);
+        let s = node.final_layout().size;
+        let y = f64::from(p.y + s.height / 2.0) - doc.viewport_scroll().y;
+        Point::new((p.x + s.width / 2.0) as i32, y as i32)
+    }
 }
 
 /// The bands of the cache window around `scroll`: one screen above to one below.
@@ -1873,7 +2304,7 @@ fn box_owner(doc: &BaseDocument, mut id: NodeId) -> NodeId {
 }
 
 /// Append the "page cut short" note at the end of the body.
-fn cut_short_note(doc: &mut BaseDocument, parsed: usize, total: usize) {
+fn cut_short_note(doc: &mut BaseDocument, parsed: Option<usize>, total: usize) {
     use blitz_dom::node::Attribute;
     use blitz_dom::{QualName, local_name, ns};
     let Some(body) = doc.query_selector("body").ok().flatten() else {
@@ -1881,30 +2312,30 @@ fn cut_short_note(doc: &mut BaseDocument, parsed: usize, total: usize) {
     };
     let mut m = doc.mutate();
     let style = "clear:both;margin:16px;padding:8px;border-top:1px solid #999;                 color:#555;font:14px sans-serif";
-    let p = m.create_element(
-        QualName::new(None, ns!(html), local_name!("p")),
-        vec![
-            Attribute {
-                name: QualName::new(None, ns!(), local_name!("style")),
-                value: style.into(),
-            },
-            // For hosts and tools: `Browser::element_by_id(CUT_SHORT_ID)` finds the note, and
-            // its `data-shown` is the input bytes shown.
-            Attribute {
-                name: QualName::new(None, ns!(), local_name!("id")),
-                value: crate::CUT_SHORT_ID.into(),
-            },
-            Attribute {
-                name: QualName::new(None, ns!(), "data-shown".into()),
-                value: parsed.to_string(),
-            },
-        ],
-    );
-    let text = m.create_text_node(&format!(
-        "Page cut short — showing the first {} KB of {} KB.",
-        parsed >> 10,
-        total >> 10
-    ));
+    let attr = |name: &str, value: String| Attribute {
+        name: QualName::new(None, ns!(), name.into()),
+        value,
+    };
+    // For hosts and tools: `Browser::element_by_id(CUT_SHORT_ID)` finds the note, and its
+    // `data-shown` is the input bytes shown. Without a figure (scripts ran) the note says only
+    // that the page was cut.
+    let mut attrs = vec![
+        attr("style", style.into()),
+        attr("id", crate::CUT_SHORT_ID.into()),
+    ];
+    let text = match parsed {
+        Some(parsed) => {
+            attrs.push(attr("data-shown", parsed.to_string()));
+            format!(
+                "Page cut short — showing the first {} KB of {} KB.",
+                parsed >> 10,
+                total >> 10
+            )
+        }
+        None => "Page cut short.".to_owned(),
+    };
+    let p = m.create_element(QualName::new(None, ns!(html), local_name!("p")), attrs);
+    let text = m.create_text_node(&text);
     m.append_children(p, &[text]);
     m.append_children(body, &[p]);
 }
@@ -2026,18 +2457,153 @@ fn escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// Event targets are reported to the sink and remembered for damage.
-struct Adapter<'s, 't> {
-    sink: Option<&'s mut (dyn EventSink + 's)>,
-    touched: &'t mut Vec<NodeId>,
+/// What a host call needs besides the document: built per call, and inside event dispatch,
+/// where Blitz's driver holds the document and hands it to the handler.
+struct HostEnv<'a, H> {
+    host: &'a mut H,
+    js: &'a mut JsPage,
+    net: &'a mut dyn EngineNet,
+    logs: &'a mut Vec<LogLine>,
+    now_ms: u64,
+    room: usize,
+    script_bytes: usize,
 }
 
-impl EventHandler for Adapter<'_, '_> {
+impl<H: ScriptHost> HostEnv<'_, H> {
+    fn call<R>(&mut self, doc: &mut BaseDocument, f: impl FnOnce(&mut H, &mut HostCx) -> R) -> R {
+        let js = &mut *self.js;
+        js.dom.room = self.room;
+        js.dom.script_bytes = self.script_bytes;
+        let mut dom = DomFacade {
+            doc,
+            st: &mut js.dom,
+        };
+        let mut io = HostIo {
+            net: &mut *self.net,
+            reqs: &mut js.reqs,
+            page: &js.url,
+            script_bytes: self.script_bytes,
+        };
+        let logs = &mut *self.logs;
+        let mut log = |line: LogLine| logs.push(line);
+        let mut cx = HostCx {
+            dom: &mut dom,
+            net: &mut io,
+            now_ms: self.now_ms,
+            log: &mut log,
+        };
+        f(self.host, &mut cx)
+    }
+
+    fn dispatch(&mut self, doc: &mut BaseDocument, ev: &DomEvent, path: &[NodeHandle]) -> bool {
+        self.call(doc, |h, cx| h.dispatch(cx, ev, path))
+            .default_prevented
+    }
+}
+
+/// How often the host's tasks may run per tick, in ms (docs/js/j2-design.md, section 1).
+const TICK_JS_MS: u32 = 30;
+
+/// The propagation path to `target`: the root first.
+fn path_of(doc: &BaseDocument, target: NodeId) -> Vec<NodeHandle> {
+    let mut path = Vec::new();
+    let mut at = Some(target);
+    while let Some(id) = at {
+        path.push(dom::handle(id));
+        at = doc.get_node(id).and_then(|n| n.parent);
+    }
+    path.reverse();
+    path
+}
+
+fn synthetic(kind: EventKind, target: NodeId, cancelable: bool) -> DomEvent {
+    DomEvent {
+        kind,
+        target: dom::handle(target),
+        point: None,
+        cancelable,
+        key: None,
+    }
+}
+
+/// The text of a text field.
+fn field_value(doc: &BaseDocument, id: NodeId) -> Option<String> {
+    let el = doc.get_node(id)?.element_data()?;
+    Some(el.text_input_data()?.editor.text().to_string())
+}
+
+/// The checkbox or radio button a click on `target` toggles: the target or its ancestor, or
+/// a label's control.
+fn toggle_of(doc: &BaseDocument, target: NodeId) -> Option<NodeId> {
+    use blitz_dom::local_name;
+    let toggle = |id: NodeId| {
+        let el = doc.get_node(id)?.element_data()?;
+        (el.name.local == local_name!("input") && el.checkbox_input_checked().is_some())
+            .then_some(id)
+    };
+    let mut at = Some(target);
+    while let Some(id) = at {
+        if let Some(t) = toggle(id) {
+            return Some(t);
+        }
+        let node = doc.get_node(id)?;
+        if let Some(el) = node.element_data()
+            && el.name.local == local_name!("label")
+        {
+            if let Some(f) = el.attr(local_name!("for")) {
+                return doc.get_element_by_id(f).and_then(toggle);
+            }
+            let mut ids = Vec::new();
+            let mut stack = vec![id];
+            while let Some(i) = stack.pop() {
+                ids.push(i);
+                stack.extend(
+                    doc.get_node(i)
+                        .into_iter()
+                        .flat_map(|n| n.children.iter().rev()),
+                );
+            }
+            return ids.into_iter().find_map(toggle);
+        }
+        at = node.parent;
+    }
+    None
+}
+
+/// The form a click on `target` submits: the target's submit button's form.
+fn submitted_form(doc: &BaseDocument, target: NodeId) -> Option<NodeId> {
+    let mut at = Some(target);
+    let mut button = None;
+    while let Some(id) = at {
+        let node = doc.get_node(id)?;
+        if let Some(el) = node.element_data() {
+            if button.is_none() && is_submit_button(el) {
+                button = Some(id);
+            } else if button.is_some() && el.name.local == blitz_dom::local_name!("form") {
+                return Some(id);
+            }
+        }
+        at = node.parent;
+    }
+    None
+}
+
+/// Event targets are reported to the script host and the sink, and remembered for damage.
+struct Adapter<'s, 't, H> {
+    sink: Option<&'s mut (dyn EventSink + 's)>,
+    touched: &'t mut Vec<NodeId>,
+    /// Whether a key event was prevented (an Enter then submits nothing).
+    key_prevented: &'t mut bool,
+    /// The script host, while the page's scripts run.
+    host: Option<HostEnv<'t, H>>,
+}
+
+impl<H: ScriptHost> EventHandler for Adapter<'_, '_, H> {
     fn handle_event(
         &mut self,
         chain: &[NodeId],
         event: &mut BlitzDomEvent,
-        _doc: &mut dyn blitz_dom::Document,
+        doc: &mut dyn blitz_dom::Document,
         state: &mut EventState,
     ) {
         // Enter and leave reach every ancestor; a state change there is restyle damage.
@@ -2050,9 +2616,9 @@ impl EventHandler for Adapter<'_, '_> {
         ) {
             self.touched.push(event.target);
         }
-        let Some(sink) = self.sink.as_mut() else {
+        if self.sink.is_none() && self.host.is_none() {
             return;
-        };
+        }
         let (kind, point) = match &event.data {
             DomEventData::PointerDown(p) => (EventKind::PointerDown, Some(p)),
             DomEventData::PointerUp(p) => (EventKind::PointerUp, Some(p)),
@@ -2064,11 +2630,16 @@ impl EventHandler for Adapter<'_, '_> {
             DomEventData::Blur(_) => (EventKind::Blur, None),
             _ => return,
         };
+        let key = match &event.data {
+            DomEventData::KeyDown(k) => Some(k.key.to_string()),
+            _ => None,
+        };
         let ev = DomEvent {
             kind,
             target: NodeHandle::from_raw(event.target.as_u64()),
             point: point.map(|p| Point::new(p.page_x() as i32, p.page_y() as i32)),
             cancelable: event.cancelable,
+            key,
         };
         // Blitz's chain is target first; the sink gets root first.
         let path: Vec<NodeHandle> = chain
@@ -2076,7 +2647,56 @@ impl EventHandler for Adapter<'_, '_> {
             .rev()
             .map(|id| NodeHandle::from_raw(id.as_u64()))
             .collect();
-        if sink.dispatch(&ev, &path).default_prevented {
+        let mut prevented = false;
+        let target = event.target;
+        if let Some(env) = self.host.as_mut() {
+            let mut guard = doc.inner_mut();
+            let base: &mut BaseDocument = &mut guard;
+            match kind {
+                // `change` on a text field that lost focus with another value, before `blur`.
+                EventKind::Blur => {
+                    if let Some((id, before)) = env.js.focus_value.take()
+                        && id == target
+                        && field_value(base, id).is_some_and(|v| v != before)
+                    {
+                        let change = synthetic(EventKind::Change, id, false);
+                        env.dispatch(base, &change, &path);
+                    }
+                }
+                EventKind::Focus => {
+                    env.js.focus_value = field_value(base, target).map(|v| (target, v));
+                }
+                // The control a click toggles, to fire `change` once Blitz toggled it.
+                EventKind::Click => {
+                    env.js.toggles.extend(toggle_of(base, target).and_then(|t| {
+                        let c = base.get_node(t)?.element_data()?.checkbox_input_checked()?;
+                        Some((t, c))
+                    }));
+                }
+                _ => {}
+            }
+            prevented |= env.dispatch(base, &ev, &path);
+        }
+        if let Some(sink) = self.sink.as_mut() {
+            prevented |= sink.dispatch(&ev, &path).default_prevented;
+        }
+        // `submit` at the form a submit button's click submits: preventing it prevents the
+        // click's default action, Blitz's `submit_form`.
+        if kind == EventKind::Click
+            && !prevented
+            && let Some(env) = self.host.as_mut()
+        {
+            let mut guard = doc.inner_mut();
+            let base: &mut BaseDocument = &mut guard;
+            if let Some(form) = submitted_form(base, target) {
+                let submit = synthetic(EventKind::Submit, form, true);
+                prevented = env.dispatch(base, &submit, &path_of(base, form));
+            }
+        }
+        if kind == EventKind::KeyDown {
+            *self.key_prevented |= prevented;
+        }
+        if prevented {
             state.prevent_default();
         }
     }
@@ -2223,7 +2843,7 @@ fn blocks_implicit_submission(el: &blitz_dom::node::ElementData) -> bool {
         )
 }
 
-fn is_submit_button(el: &blitz_dom::node::ElementData) -> bool {
+pub(crate) fn is_submit_button(el: &blitz_dom::node::ElementData) -> bool {
     use blitz_dom::local_name;
     if el.attr(local_name!("disabled")).is_some() {
         return false;

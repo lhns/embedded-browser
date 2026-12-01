@@ -1,6 +1,6 @@
 # J2: a minimal DOM and web APIs for small scripts (design)
 
-Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. This is a design, not an implementation: nothing here is built yet.
+Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. The rest is design.
 
 Inputs: ADR 0003 (single DOM thread), ADR 0004 (QuickJS-ng through rquickjs, JS on the S3 too), ADR 0009 (Blitz fork), ADR 0010 (storage); [docs/m0/js-spike-results.md](../m0/js-spike-results.md) (the API inventory), [docs/js/quickjs-emulated.md](quickjs-emulated.md) (flash, heap, the open J2 inputs), [docs/m1/truncate.md](../m1/truncate.md) ("Style, then cut").
 
@@ -535,6 +535,63 @@ There is no measurement yet. The estimate is per member, from code shape, at `op
 - **Chunks 4 and 5** share only the global registration list.
 - **Engine gap outside J2:** `eng-select-and-range-inputs` (Blitz cannot operate selects and sliders) is not a prerequisite of any chunk. Only the J2 umbrella's "the corpus pages work" waits on it.
 - **Chunk 3's size probe** is the one design-shaping result left: if it points past the S3's room, the phases are reordered or trimmed before chunks 4 and 5 start.
+
+## 11. Chunk 1 as built (`js-j2-script-hook`, 2026-12-01)
+
+The core side of sections 0–4, built with a mock host (`src/script_tests.rs`). There is no QuickJS yet (chunk 3). New modules: `script.rs` (the public API), `dom.rs` (the facade, the host's network, the script scans), hooks in `engine.rs`.
+
+**API:**
+- `Config::scripts: ScriptPolicy` (`All` by default, `Origins(Vec<String>)`, `Off`) and `ScriptPolicy::allows(url)`.
+- `Limits::js_heap` (1.5 MB) and `Limits::script_bytes` (512 KB).
+- `Browser<N, S = NoStore, H: ScriptHost = NoScripts>`:
+  - `with_scripts(host)`;
+  - `next_wake() -> Option<u64>` (ms from now);
+  - `set_logger(FnMut(LogLine))` (default: stderr);
+  - `host()` and `host_mut()`.
+- `ScriptHost`: `enabled`, `start`, `dispatch`, `on_response`, `run_tasks`, `next_wake`, `unload`. `NoScripts` says not enabled.
+- `HostCx { dom, net, now_ms, log }`.
+- `HostNet`: `fetch(Request) -> Result<ReqId, NetError>`, `cancel`, `store()`.
+- `Dom`: 50 methods over `NodeHandle` and `&str`, grouped as in section 2. Also `DomError` (`HeapExhausted`, `Syntax`, `Hierarchy`, `NotFound`), `NodeKind`, `DomRect`, `PageScript`, `LogLine` and `LogLevel`.
+- `EventKind::{Submit, Change, Load}` and `DomEvent::key`.
+
+**As designed:**
+- Collection and order:
+  - classic scripts run in tree order;
+  - `type=module` is logged and skipped, `nomodule` runs, data blocks (`application/json`) are ignored;
+  - `src` scripts are fetched after the first cut (subresource count, `script_bytes` each), and sources are capped at `js_heap` in total.
+- The rule that no script runs once one was dropped: the parse-stop scan for `<script`, a `find_cut` with the reservation, then a scan of the cut. When the cut dropped a script, the page is cut again without the reservation.
+- `load` waits for subresources. Detach, not drop; `release` is deferred to the end of an event dispatch.
+- The detached-node charge (380 B plus 2 B per byte of text and attributes) is in the ledger and the cut's budget, and a facade call over the room fails with `HeapExhausted`.
+- Same-origin checks, with `file:` to `file:`. No stale copy for script requests. The forbidden headers are stripped.
+- `submit` (click on a submit button, and Enter) and `change` (checkbox and radio after the toggle; text field on blur) are synthesised.
+- **Damage:** every mutation kind (insert, remove, text, `textContent`, attribute, class, `hidden`, inline style, `innerHTML`, insert under a `display: none` parent) leaves damage that `layout_may_change` walks. Each is tested at the cut check's vantage after a render. No facade fix was needed at the pin.
+- **Slab:** emptied slots are `cut.nodes + slab_extra − live nodes`. `slab_extra` counts the slots that the facade's nodes took above the parse's highest slot, so a reused slot counts once. The byte mapping serves until scripts have run. A later cut then writes the note without `data-shown`. Without scripts, `slab_extra` is 0 and the formula is today's.
+
+**Calls made here (deviations from the text above):**
+1. **`HtmlProvider` is not set in `DocumentConfig`.**
+   - The facade calls blitz-html's fragment parser (`DocumentHtmlParser::parse_inner_html_into_mutator`) directly.
+   - The document's provider also parses `<iframe>` content (blitz-dom `iframe.rs`), which renders empty today. Setting it would change pages without scripts, and their memory would be outside the ledger.
+2. **`HostNet::fetch` returns `Result<ReqId, NetError>`.**
+   - A refused request (cross-origin, unparsable URL) fails at once, and the host reports it as the web API would.
+   - The alternative was a synthetic id in the `Net`'s id space, which could collide.
+3. **The store is `cx.net.store()`, not a `HostCx` field.** The HTTP cache layer holds `&mut` to the store whenever the network is reachable, so the two cannot be lent at once.
+4. **`on_stream` is not in the trait yet.** Chunk 2 owns `StreamEvent` and adds it with a default. Routing by `ReqId` is built for `fetch`: host ids are kept in the script state, not in `Pending`.
+5. **Redirects are checked on the final URL only.** A response whose `url` is on another origin fails. The per-hop check in `wire.rs` is chunk 2's file, and stays open.
+6. **`ScriptHost::next_wake` returns engine-clock time.** It takes no `HostCx`. `Browser::next_wake` turns it into milliseconds from now.
+7. **`DOMContentLoaded` is fired by the host at the end of `start`.** The core dispatches `load` as `EventKind::Load` at the document.
+8. **Synthesised events go to the host only.** `submit`, `change` and `load` do not reach the app's `EventSink`, so pages without scripts and their sinks see the events they saw before.
+9. **A prevented Enter keydown no longer submits.** This holds for every page, sink or host. The core's implicit submission used to run anyway, against `EventSink`'s documented contract.
+10. **Attribute charge is the live delta.** `setAttribute` charges new minus old bytes, and removal gives them back. A monotonic total would let a dashboard that rewrites an attribute every second exhaust the budget within a day.
+11. **Nodes inserted since the last cut check stay charged at the detached weight** (`fresh`) until the next check counts them as laid out. A create-and-append loop is bounded within one JS turn.
+12. **The room for the charge is what the ledger leaves.** That is `page_heap` less the reserves and the rest of the ledger, as the text says. Consequence: **on a page the cut filled, scripts can create almost nothing** (`a_page_the_cut_filled_leaves_scripts_no_room_for_nodes`). The corpus pages are not cut. See open points.
+13. **`set_value` writes the `value` attribute.** It is Blitz's only path to a text field's editor, so the default value changes too.
+14. **`is_idle` ignores the host's requests,** as it ignores timers and streams; `src` scripts in flight and a pending `load` count. **`<noscript>` subtrees are skipped** when collecting: they are parsed as markup (the parser runs with scripting off), so a script inside one would otherwise run.
+
+**Open:**
+- The room for script-created nodes on cut pages (point 12): keep the literal rule (cut pages get `RangeError`), or hold part of the budget back for the charge.
+- The per-hop same-origin check on redirects (point 5, `wire.rs`).
+- `change` for selects and ranges waits for `eng-select-and-range-inputs`.
+- `<noscript>` content still shows on pages whose scripts run, a parser setting (`scripting_enabled`).
 
 ## Owner decisions (2026-12-01)
 
