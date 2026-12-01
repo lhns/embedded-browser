@@ -14,7 +14,7 @@
 //!                                                       one page of `heap-cap`
 //!   heap-nav <first> <second>                           whose bytes a navigation's peak holds
 //!   parse-stats <page>                                  what the ledger counts, for a refit
-//!   speed                                               the P4 speed suite, host time
+//!   speed [<page>...]                                   the P4 speed suite (or some pages), host time
 
 mod alloc;
 mod attr;
@@ -64,7 +64,7 @@ fn main() {
         "heap-cap-script" => heap_script::page(rest),
         "heap-nav" => nav::run(rest),
         "parse-stats" => fit::run(rest),
-        "speed" => speed(),
+        "speed" => speed(rest),
         _ => {
             eprintln!("usage: measure heap|heap-all|raster|band|damage|png ... (see src/main.rs)");
             std::process::exit(2);
@@ -74,16 +74,20 @@ fn main() {
 
 /// The speed suite the P4 firmware runs in QEMU (docs/m1/p4-speed-estimate.md), here in host
 /// microseconds, for reference.
-fn speed() {
+fn speed(only: &[String]) {
     use embedded_browser::bench::{self, CORPUS, Page};
-    let html: Vec<String> = CORPUS
+    let corpus: Vec<_> = CORPUS
+        .iter()
+        .filter(|(name, _)| only.is_empty() || only.iter().any(|o| o == name))
+        .collect();
+    let html: Vec<String> = corpus
         .iter()
         .map(|(name, _)| std::fs::read_to_string(format!("testpages/{name}.html")).expect("page"))
         .collect();
-    let pages: Vec<Page> = CORPUS
+    let pages: Vec<Page> = corpus
         .iter()
         .zip(&html)
-        .map(|(&(name, tap), html)| Page { name, html, tap })
+        .map(|(&&(name, tap), html)| Page { name, html, tap })
         .collect();
     bench::run(&pages, &mut |line| println!("{line}"));
 }

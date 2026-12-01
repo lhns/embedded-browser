@@ -354,3 +354,32 @@ fn a_restyled_list_item_paints_its_own_marker() {
     let differ = (0..W * H).filter(|&i| actual[i] != expected[i]).count();
     assert_eq!(differ, 0, "{differ} pixels differ from a fresh load");
 }
+
+#[test]
+fn the_table_conversion_equals_the_dither_formula() {
+    use crate::engine::{BAYER, convert_row, to_rgb565};
+    // Every alpha and channel value at every threshold position, as premultiplied pixels.
+    let mut line = Vec::new();
+    for a in 0..=255u32 {
+        for c in 0..=255u32 {
+            line.extend([c.min(a), (c * 7 % 256).min(a), (255 - c).min(a), a].map(|v| v as u8));
+        }
+    }
+    // Not a multiple of 4 pixels, as a damage rect can be: the remainder path too.
+    line.truncate(line.len() - 4);
+    for y in 0..4 {
+        for x0 in 0..4 {
+            let mut out = Vec::new();
+            convert_row(&line, x0, y, &mut out);
+            for (col, (p, got)) in line.chunks_exact(4).zip(out).enumerate() {
+                let over = |c: u8| u32::from(c) + 255 - u32::from(p[3]);
+                let t = BAYER[y as usize][(x0 as usize + col) & 3];
+                assert_eq!(
+                    got,
+                    to_rgb565(over(p[0]), over(p[1]), over(p[2]), t),
+                    "{p:?}"
+                );
+            }
+        }
+    }
+}
