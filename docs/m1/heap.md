@@ -2,7 +2,39 @@
 
 Date: 2026-11-28, updated 2026-11-29 (fork levers 5 and 6, node pre-scan: see [the 2026-11-29 section](#2026-11-29-fork-levers-5-and-6-and-the-node-pre-scan)) and 2026-11-30 ([style, then cut](#style-then-cut-2026-11-30)). Roadmap nodes `eng-m1-heap-text-pages`, `eng-fork-text-heap`, `eng-defect-parse-before-node-limit`. All numbers are wasm32-wasip1 (32-bit layout, docs/m0/host-results.md), in MiB written as MB, as in the rest of the repo.
 
-## Verdict
+## Current behaviour (as of 2026-12-01)
+
+Source: CI run 46639853015 (main 2e3646b, 2026-12-01), step "Heap cap" of job heap-cap, wasm32-wasip1, caps 12 MB engine heap and 18 MB device total (engine plus strip cache), S3 tier (4 MB engine) reported only. The generated rows exist in CI only; fetched pages are not part of CI.
+
+- **Gate:** the engine heap (without the strip cache) must stay at most 12 MB and engine plus strips at most 18 MB, after a worst case: scroll the cache full, then navigate to the heaviest page of the run. Both caps are enforced in the allocator.
+- **Pages are cut, not rejected:** `Limits::page_heap` 9 MB (docs/m1/truncate.md). Highest engine heap in CI: 10.65 MB (`heap-cap-pseudo`); bigpage, the heaviest whole page, 10.11 MB. Highest device total: 14.28 MB.
+- **Keyboard:** `Browser::keyboard_bytes()` is 737 280 B at 1024x600 (720 KB), freed on hide. The gate rows with the keyboard shown: cut page twice 9.31 MB engine / 12.94 MB total; heaviest page (`heap-cap-pseudo`) twice 11.51 MB / 15.13 MB.
+- **S3 tier (engine 4 MB):** dashboard, article, links and `heap-cap-hidden` fit; bigpage and every cut page are over.
+
+| page | engine heap MB (cap 12) | strip cache MB | device total MB (cap 18) | S3 tier | shown KB |
+|---|---|---|---|---|---|
+| dashboard | 1.29 | 1.19 | 14.26 | fits | all |
+| article | 3.19 | 3.62 | 14.28 | fits | all |
+| links | 1.72 | 3.06 | 14.26 | fits | all |
+| bigpage | 10.11 | 3.62 | 14.28 | over | all |
+| textpage | 8.32 | 3.62 | 14.28 | over | 87 of 100 |
+| heap-cap-oversized | 8.26 | 3.62 | 14.28 | over | 53 of 526 |
+| heap-cap-truncated | 8.53 | 3.62 | 14.28 | over | 166 of 1712 |
+| heap-cap-pre | 8.81 | 3.62 | 14.28 | over | 63 of 1355 |
+| heap-cap-prose | 10.02 | 3.62 | 14.28 | over | 220 of 1602 |
+| heap-cap-grid | 9.70 | 3.62 | 14.28 | over | 75 of 886 |
+| heap-cap-pseudo | 10.65 | 3.62 | 14.28 | over | 24 of 86 |
+| heap-cap-inline | 9.17 | 3.62 | 14.28 | over | 77 of 270 |
+| heap-cap-cells | 9.66 | 3.62 | 14.28 | over | 14 of 79 |
+| heap-cap-hidden | 3.64 | 1.19 | 14.26 | fits | 146 of 704 |
+
+Where the heap goes (per-node, per-block and per-character costs, levers) is in the sections below; those are dated measurements, not CI output.
+
+## History (everything below is dated and partly superseded)
+
+The sections below are the investigation as it happened, 2026-11-28 to 2026-11-30. Superseded: the Verdict figures (before the strip-cache gate and the cut), the gate tables before the last one in "Pages are cut short" (and its refit and "Style, then cut" successors), the 8.5 and 9 MB ledger-era budgets, and the node-limit proposal (not taken). The "Where the heap goes" attribution and the levers table remain the best account of the engine's heap shape, as of their dates (levers 5 and 6 are done).
+
+## Verdict (2026-11-29, superseded by the section above)
 
 Updated 2026-11-29, after the fork levers. The 2026-11-28 figures further down are kept as measured then.
 
@@ -412,7 +444,7 @@ MSYS_NO_PATHCONV=1 node tools/measure/wasi-run.mjs target/wasm32-wasip1/release/
 
 ## 2026-11-29: the on-screen keyboard
 
-Roadmap node `eng-m1-onscreen-keyboard`. While a text field has focus the core draws a keyboard over the bottom 40 % of the screen (ADR 0003, slice 4). It allocates only while shown. The `heap-cap` gate measures it (below).
+Roadmap node `eng-m1-onscreen-keyboard`. While a text field has focus the core draws a keyboard over the bottom 40 % of the screen (ADR 0003, slice 4; the API: docs/api.md). It allocates only while shown. The `heap-cap` gate measures it (below).
 
 | item | bytes at 1024x600 | formula |
 |---|---|---|
