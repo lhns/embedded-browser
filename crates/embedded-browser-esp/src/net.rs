@@ -166,8 +166,10 @@ fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> 
         return Ok(response);
     }
 
-    let declared =
-        headers::first(&all, "content-length").and_then(|l| l.trim().parse::<usize>().ok());
+    // A HEAD answer declares the length of the body it does not send.
+    let declared = headers::first(&all, "content-length")
+        .and_then(|l| l.trim().parse::<usize>().ok())
+        .filter(|_| request.method != Method::Head);
     if declared.is_some_and(|l| l > request.max_bytes) {
         return Err(NetError::TooLarge);
     }
