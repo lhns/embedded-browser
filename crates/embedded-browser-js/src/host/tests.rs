@@ -460,6 +460,27 @@ fn the_js_heap_is_what_the_page_leaves() {
     assert!(meter.used() <= meter.limit());
 }
 
+#[test]
+fn a_dom_write_refused_for_room_is_retried_after_a_gc() {
+    // Cyclic garbage (only a collection frees cycles) takes most of the room the page leaves;
+    // the `innerHTML` write needs more than is left, and succeeds after the host's GC and retry.
+    let mut config = Config::default();
+    config.limits.page_heap = 3 << 20;
+    let p = Page::with_config(
+        "<p id=p>x</p><script>
+         function junk() { const a = {}; const b = { a }; a.b = b; a.pad = 'x'.repeat(16 << 10); return a }
+         const html = '<b>' + 'y'.repeat(200 << 10) + '</b>';
+         let keep = []; for (let i = 0; i < 140; i++) keep.push(junk());
+         keep = null;
+         try { document.querySelector('#p').innerHTML = html;
+               console.log('written') } catch (e) { console.log('refused: ' + e) }</script>",
+        HostOptions::default(),
+        config,
+    );
+    assert!(p.has("written"), "{:?}", p.lines());
+    assert!(super::table::retries() > 0, "the write needed the GC");
+}
+
 /// Without `JS_UpdateStackTop` on entry, the JS stack limit counts from where the runtime was
 /// made, and an entry from deeper in the native stack would fail at once.
 #[test]
