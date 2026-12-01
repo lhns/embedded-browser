@@ -98,40 +98,16 @@ pub(crate) fn protocol<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'
     part(ctx, this, |u| format!("{}:", u.scheme()))
 }
 
-pub(crate) fn set_protocol<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
-    change(ctx, this, v, |u, s| {
-        let _ = u.set_scheme(s.trim_end_matches(':'));
-    })
-}
-
 pub(crate) fn username<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     part(ctx, this, |u| u.username().to_owned())
-}
-
-pub(crate) fn set_username<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
-    change(ctx, this, v, |u, s| {
-        let _ = u.set_username(s);
-    })
 }
 
 pub(crate) fn password<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     part(ctx, this, |u| u.password().unwrap_or("").to_owned())
 }
 
-pub(crate) fn set_password<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
-    change(ctx, this, v, |u, s| {
-        let _ = u.set_password(Some(s).filter(|s| !s.is_empty()));
-    })
-}
-
 pub(crate) fn hostname<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     part(ctx, this, |u| u.host_str().unwrap_or("").to_owned())
-}
-
-pub(crate) fn set_hostname<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
-    change(ctx, this, v, |u, s| {
-        let _ = u.set_host(Some(s));
-    })
 }
 
 pub(crate) fn host<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
@@ -142,26 +118,9 @@ pub(crate) fn host<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>>
     })
 }
 
-pub(crate) fn set_host<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
-    change(ctx, this, v, |u, s| {
-        let (h, port) = s.rsplit_once(':').unwrap_or((s, ""));
-        if u.set_host(Some(h)).is_ok()
-            && let Ok(p) = port.parse::<u16>()
-        {
-            let _ = u.set_port(Some(p));
-        }
-    })
-}
-
 pub(crate) fn port<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     part(ctx, this, |u| {
         u.port().map(|p| p.to_string()).unwrap_or_default()
-    })
-}
-
-pub(crate) fn set_port<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
-    change(ctx, this, v, |u, s| {
-        let _ = u.set_port(s.parse().ok());
     })
 }
 

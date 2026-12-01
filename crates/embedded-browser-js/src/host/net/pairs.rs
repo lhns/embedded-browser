@@ -43,8 +43,19 @@ fn snapshot(p: &Pairs) -> Vec<(String, String)> {
             None => out.push((k.clone(), v.clone())),
         }
     }
-    out.sort_by(|a, b| a.0.cmp(&b.0));
+    sort_by_name(&mut out);
     out
+}
+
+/// A stable sort by name; lists are short, and this is smaller than `sort_by`.
+fn sort_by_name(v: &mut [(String, String)]) {
+    for i in 1..v.len() {
+        let mut j = i;
+        while j > 0 && v[j - 1].0 > v[j].0 {
+            v.swap(j - 1, j);
+            j -= 1;
+        }
+    }
 }
 
 fn name_of(p: &Pairs, name: String) -> String {
@@ -320,7 +331,7 @@ pub(crate) fn sort<'js>(
     _: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     edit!(ctx, this, p, {
-        p.list.sort_by(|a, b| a.0.cmp(&b.0));
+        sort_by_name(&mut p.list);
     });
     undefined(ctx)
 }
@@ -370,11 +381,6 @@ pub(crate) fn has<'js>(
     me!(ctx, this, Pairs(p));
     let k = name_of(p, k);
     boolean(ctx, p.list.iter().any(|(n, _)| *n == k))
-}
-
-pub(crate) fn size<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Pairs(p));
-    super::int(ctx, p.list.len() as i32)
 }
 
 pub(crate) fn to_string<'js>(

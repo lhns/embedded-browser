@@ -38,6 +38,34 @@ pub(crate) trait EngineNet: Net {
     fn clear_host(&mut self);
 }
 
+/// The host's open streams with their kind (`true`: a WebSocket). A handful at most, so a list
+/// (smaller than a hash map).
+#[derive(Default)]
+pub(crate) struct Streams(Vec<(ReqId, bool)>);
+
+impl Streams {
+    pub fn insert(&mut self, id: ReqId, ws: bool) {
+        self.remove(&id);
+        self.0.push((id, ws));
+    }
+
+    pub fn get(&self, id: &ReqId) -> Option<&bool> {
+        self.0.iter().find(|(i, _)| i == id).map(|(_, w)| w)
+    }
+
+    pub fn contains_key(&self, id: &ReqId) -> bool {
+        self.get(id).is_some()
+    }
+
+    pub fn remove(&mut self, id: &ReqId) {
+        self.0.retain(|(i, _)| i != id);
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &ReqId> {
+        self.0.iter().map(|(i, _)| i)
+    }
+}
+
 /// Where a document's scripts are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Phase {
@@ -80,7 +108,7 @@ pub(crate) struct JsPage {
     pub script_reqs: HashMap<ReqId, usize>,
     /// The host's open streams (`true`: a WebSocket, which delivers its `Closed` after
     /// `close`). Events of any other stream are dropped.
-    pub streams: HashMap<ReqId, bool>,
+    pub streams: Streams,
     /// The document's URL: the origin requests must match.
     pub url: String,
     pub dom: DomState,
@@ -1228,7 +1256,7 @@ pub(crate) fn release_now(doc: &mut BaseDocument, st: &mut DomState, id: NodeId)
 /// The network for one host call.
 pub(crate) struct HostIo<'a> {
     pub net: &'a mut dyn EngineNet,
-    pub streams: &'a mut HashMap<ReqId, bool>,
+    pub streams: &'a mut Streams,
     pub page: &'a str,
     pub script_bytes: usize,
 }

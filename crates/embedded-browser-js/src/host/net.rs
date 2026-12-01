@@ -12,7 +12,7 @@
 //! flight (or a reconnect or timeout waits), and all of them are dropped by [`NetState::clear`]
 //! before the context goes.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 
 use embedded_browser::{
     HostCx, JsMeter, LogLevel, Message, NetError, ReqId, Response, StreamEvent,
@@ -25,7 +25,7 @@ use rquickjs::{
 };
 
 use super::bind::On;
-use super::table::{self, Argv, Member, Read, Write};
+use super::table::{self, Argv, Member, Read, Write, string as text};
 use super::{Shared, report};
 
 mod http;
@@ -96,14 +96,60 @@ impl<'js> JsClass<'js> for Native<'js> {
 /// bindings, so the borrow lasts to the end of the caller's block: never call into JS inside it.
 macro_rules! me {
     ($ctx:expr, $this:expr, $var:ident($x:ident)) => {
-        let __cell = $crate::host::net::native($this)?;
+        let __cell = $crate::host::net::expect($ctx, $this, $crate::host::net::Tag::$var)?;
         let mut __b = __cell.borrow_mut();
         let $crate::host::net::Data::$var($x) = &mut __b.data else {
-            return Err(rquickjs::Exception::throw_type($ctx, "Illegal invocation"));
+            return Err(rquickjs::Error::Unknown);
         };
     };
 }
 pub(super) use me;
+
+/// Which variant of [`Data`] a member needs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tag {
+    Pairs,
+    Url,
+    Signal,
+    Controller,
+    Xhr,
+    Request,
+    Response,
+    Es,
+    Ws,
+    Target,
+}
+
+impl Data<'_> {
+    fn tag(&self) -> Tag {
+        match self {
+            Data::Pairs(_) => Tag::Pairs,
+            Data::Url(_) => Tag::Url,
+            Data::Signal(_) => Tag::Signal,
+            Data::Controller(_) => Tag::Controller,
+            Data::Xhr(_) => Tag::Xhr,
+            Data::Request(_) => Tag::Request,
+            Data::Response(_) => Tag::Response,
+            Data::Es(_) => Tag::Es,
+            Data::Ws(_) => Tag::Ws,
+            Data::Target => Tag::Target,
+        }
+    }
+}
+
+/// `this` as a [`Native`] of the given variant, or a TypeError. Out of line, so a member's
+/// code is its own.
+pub(crate) fn expect<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    tag: Tag,
+) -> Result<Class<'js, Native<'js>>> {
+    let cell = native(this)?;
+    if cell.borrow().data.tag() != tag {
+        return Err(Exception::throw_type(ctx, "Illegal invocation"));
+    }
+    Ok(cell)
+}
 
 pub(crate) fn native<'js>(this: &Value<'js>) -> Result<Class<'js, Native<'js>>> {
     Class::from_value(this)
@@ -157,6 +203,48 @@ fn net_error(e: &NetError) -> String {
 
 // ---- state ----
 
+/// A few entries by id: at most a handful of requests and streams are open, so a list is
+/// smaller than a hash map (and one less instance of it in the image).
+pub(crate) struct Slots<T>(Vec<(u64, T)>);
+
+impl<T> Default for Slots<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T> Slots<T> {
+    pub(crate) fn insert(&mut self, id: u64, v: T) {
+        self.remove(&id);
+        self.0.push((id, v));
+    }
+
+    pub(crate) fn get(&self, id: &u64) -> Option<&T> {
+        self.0.iter().find(|(k, _)| k == id).map(|(_, v)| v)
+    }
+
+    pub(crate) fn get_mut(&mut self, id: &u64) -> Option<&mut T> {
+        self.0.iter_mut().find(|(k, _)| k == id).map(|(_, v)| v)
+    }
+
+    pub(crate) fn remove(&mut self, id: &u64) -> Option<T> {
+        let i = self.0.iter().position(|(k, _)| k == id)?;
+        Some(self.0.swap_remove(i).1)
+    }
+
+    pub(crate) fn contains_key(&self, id: &u64) -> bool {
+        self.get(id).is_some()
+    }
+
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &u64> {
+        self.0.iter().map(|(k, _)| k)
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&u64, &T)> {
+        self.0.iter().map(|(k, v)| (k, v))
+    }
+}
+
 /// A host request in flight.
 pub(crate) enum Pending {
     Fetch {
@@ -201,14 +289,14 @@ const STREAM_QUEUE: usize = 64 << 10;
 pub(crate) struct NetState {
     protos: Vec<Persistent<Object<'static>>>,
     /// Host requests in flight, by request id.
-    pub(crate) reqs: HashMap<u64, Pending>,
+    pub(crate) reqs: Slots<Pending>,
     /// Open streams, by id: the EventSource or WebSocket object.
-    pub(crate) streams: HashMap<u64, Persistent<Object<'static>>>,
+    pub(crate) streams: Slots<Persistent<Object<'static>>>,
     inbox: VecDeque<Inbound>,
     /// Bytes of each stream's events in the inbox.
-    queued: HashMap<u64, usize>,
+    queued: Slots<usize>,
     /// Streams closed for a full queue: later events are dropped.
-    overflowed: HashSet<u64>,
+    overflowed: Vec<u64>,
     due: Vec<Due>,
     pub(crate) next_signal: u64,
     /// The JS heap's meter: response bodies are counted in it.
@@ -253,11 +341,13 @@ impl NetState {
             StreamEvent::Message(Message::Binary(b)) => b.len(),
             _ => 0,
         };
-        let queued = self.queued.entry(id).or_default();
-        *queued += len;
-        if *queued > STREAM_QUEUE {
+        let total = self.queued.get(&id).copied().unwrap_or(0) + len;
+        if total <= STREAM_QUEUE {
+            self.queued.insert(id, total);
+        }
+        if total > STREAM_QUEUE {
             self.queued.remove(&id);
-            self.overflowed.insert(id);
+            self.overflowed.push(id);
             self.inbox
                 .retain(|i| !matches!(i, Inbound::Stream(s, _) if *s == id));
             cx.net.close(ReqId(id), 1009);
@@ -513,6 +603,48 @@ impl Shared {
 
 // ---- the bound members ----
 
+/// A field of a network object as a value.
+pub(crate) enum Field<'a, 'js> {
+    /// Wrong kind of `this`.
+    None,
+    Null,
+    Str(&'a str),
+    Int(i32),
+    Bool(bool),
+    Val(&'a Value<'js>),
+}
+
+type Pick = for<'a, 'js> fn(&'a Data<'js>) -> Field<'a, 'js>;
+
+/// One getter for all the plain fields: `pick` reads it off the object's data.
+fn field<'js>(ctx: &Ctx<'js>, this: &Value<'js>, pick: Pick) -> Result<Value<'js>> {
+    let cell = native(this)?;
+    let b = cell.borrow();
+    match pick(&b.data) {
+        Field::Str(s) => text(ctx, s),
+        Field::Int(n) => int(ctx, n),
+        Field::Bool(v) => boolean(ctx, v),
+        Field::Val(v) => Ok(v.clone()),
+        Field::Null => null(ctx),
+        Field::None => Err(Exception::throw_type(ctx, "Illegal invocation")),
+    }
+}
+
+macro_rules! fld {
+    ($on:expr, $name:expr, $var:ident($x:ident) => $e:expr) => {
+        Member::get(
+            $on,
+            $name,
+            Read::Js(|ctx, this| {
+                field(ctx, this, |d| match d {
+                    Data::$var($x) => $e,
+                    _ => Field::None,
+                })
+            }),
+        )
+    };
+}
+
 const fn pr(on: On, name: &'static std::ffi::CStr, f: table::Get) -> Member {
     Member::get(on, name, Read::Js(f))
 }
@@ -530,7 +662,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::ctor(On::Net, c"AbortSignal", 0, http::illegal),
     Member::ctor(On::Net, c"XMLHttpRequest", 0, http::new_xhr),
     Member::ctor(On::Net, c"Request", 1, http::new_request),
-    Member::ctor(On::Net, c"Response", 0, http::new_response),
+    Member::ctor(On::Net, c"Response", 0, http::illegal),
     Member::ctor(On::Net, c"EventSource", 1, stream::new_es),
     Member::ctor(On::Net, c"WebSocket", 1, stream::new_ws),
     // ---- event targets ----
@@ -554,7 +686,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Pairs, c"entries", 0, pairs::entries),
     Member::call(On::Params, c"sort", 0, pairs::sort),
     Member::call(On::Params, c"toString", 0, pairs::to_string),
-    pr(On::Params, c"size", pairs::size),
+    fld!(On::Params, c"size", Pairs(p) => Field::Int(p.list.len() as i32)),
     // ---- URL ----
     pr(On::Url, c"searchParams", urls::search_params),
     Member::call(On::Url, c"toString", 0, urls::to_string_call),
@@ -566,42 +698,12 @@ pub(crate) const MEMBERS: &[Member] = &[
         Write::Js(urls::set_href),
     ),
     pr(On::Url, c"origin", urls::origin),
-    Member::prop(
-        On::Url,
-        c"protocol",
-        Read::Js(urls::protocol),
-        Write::Js(urls::set_protocol),
-    ),
-    Member::prop(
-        On::Url,
-        c"username",
-        Read::Js(urls::username),
-        Write::Js(urls::set_username),
-    ),
-    Member::prop(
-        On::Url,
-        c"password",
-        Read::Js(urls::password),
-        Write::Js(urls::set_password),
-    ),
-    Member::prop(
-        On::Url,
-        c"host",
-        Read::Js(urls::host),
-        Write::Js(urls::set_host),
-    ),
-    Member::prop(
-        On::Url,
-        c"hostname",
-        Read::Js(urls::hostname),
-        Write::Js(urls::set_hostname),
-    ),
-    Member::prop(
-        On::Url,
-        c"port",
-        Read::Js(urls::port),
-        Write::Js(urls::set_port),
-    ),
+    pr(On::Url, c"protocol", urls::protocol),
+    pr(On::Url, c"username", urls::username),
+    pr(On::Url, c"password", urls::password),
+    pr(On::Url, c"host", urls::host),
+    pr(On::Url, c"hostname", urls::hostname),
+    pr(On::Url, c"port", urls::port),
     Member::prop(
         On::Url,
         c"pathname",
@@ -621,10 +723,10 @@ pub(crate) const MEMBERS: &[Member] = &[
         Write::Js(urls::set_hash),
     ),
     // ---- AbortSignal and AbortController ----
-    pr(On::Signal, c"aborted", http::signal_aborted),
-    pr(On::Signal, c"reason", http::signal_reason),
+    fld!(On::Signal, c"aborted", Signal(s) => Field::Bool(s.aborted)),
+    fld!(On::Signal, c"reason", Signal(s) => Field::Val(&s.reason)),
     Member::call(On::Signal, c"throwIfAborted", 0, http::throw_if_aborted),
-    pr(On::Controller, c"signal", http::controller_signal),
+    fld!(On::Controller, c"signal", Controller(v) => Field::Val(v)),
     Member::call(On::Controller, c"abort", 0, http::controller_abort),
     // ---- XMLHttpRequest ----
     Member::call(On::Xhr, c"open", 2, http::xhr_open),
@@ -634,29 +736,44 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Xhr, c"getResponseHeader", 1, http::xhr_get_header),
     Member::call(On::Xhr, c"getAllResponseHeaders", 0, http::xhr_all_headers),
     Member::call(On::Xhr, c"overrideMimeType", 1, no_op),
-    pr(On::Xhr, c"readyState", http::xhr_ready_state),
-    pr(On::Xhr, c"status", http::xhr_status),
-    pr(On::Xhr, c"statusText", http::xhr_status_text),
+    fld!(On::Xhr, c"readyState", Xhr(x) => Field::Int(x.state.into())),
+    fld!(On::Xhr, c"status", Xhr(x) => Field::Int(if x.state >= 2 { x.status.into() } else { 0 })),
+    fld!(On::Xhr, c"statusText", Xhr(x) => Field::Str(if x.state >= 2 { http::reason(x.status) } else { "" })),
     pr(On::Xhr, c"response", http::xhr_response),
     pr(On::Xhr, c"responseText", http::xhr_response_text),
-    pr(On::Xhr, c"responseURL", http::xhr_response_url),
+    fld!(On::Xhr, c"responseURL", Xhr(x) => Field::Str(&x.resp_url)),
     pr(On::Xhr, c"upload", http::xhr_upload),
     Member::prop(
         On::Xhr,
         c"responseType",
-        Read::Js(http::xhr_response_type),
+        Read::Js(|ctx, this| {
+            field(ctx, this, |d| match d {
+                Data::Xhr(x) => Field::Str(&x.response_type),
+                _ => Field::None,
+            })
+        }),
         Write::Js(http::xhr_set_response_type),
     ),
     Member::prop(
         On::Xhr,
         c"timeout",
-        Read::Js(http::xhr_timeout),
+        Read::Js(|ctx, this| {
+            field(ctx, this, |d| match d {
+                Data::Xhr(x) => Field::Int(x.timeout as i32),
+                _ => Field::None,
+            })
+        }),
         Write::Js(http::xhr_set_timeout),
     ),
     Member::prop(
         On::Xhr,
         c"withCredentials",
-        Read::Js(http::xhr_credentials),
+        Read::Js(|ctx, this| {
+            field(ctx, this, |d| match d {
+                Data::Xhr(x) => Field::Bool(x.credentials),
+                _ => Field::None,
+            })
+        }),
         Write::Js(http::xhr_set_credentials),
     ),
     Member::konst(On::XhrK, c"UNSENT", 0),
@@ -665,33 +782,33 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::konst(On::XhrK, c"LOADING", 3),
     Member::konst(On::XhrK, c"DONE", 4),
     // ---- Request and Response ----
-    pr(On::Request, c"url", http::request_url),
-    pr(On::Request, c"method", http::request_method),
-    pr(On::Request, c"headers", http::request_headers),
-    pr(On::Request, c"signal", http::request_signal),
-    pr(On::Response, c"ok", http::response_ok),
-    pr(On::Response, c"status", http::response_status),
-    pr(On::Response, c"statusText", http::response_status_text),
-    pr(On::Response, c"url", http::response_url),
-    pr(On::Response, c"headers", http::response_headers),
-    pr(On::Response, c"bodyUsed", http::response_used),
+    fld!(On::Request, c"url", Request(r) => Field::Str(&r.url)),
+    fld!(On::Request, c"method", Request(r) => Field::Str(&r.method)),
+    fld!(On::Request, c"headers", Request(r) => Field::Val(&r.headers)),
+    fld!(On::Request, c"signal", Request(r) => if r.signal.is_undefined() { Field::Null } else { Field::Val(&r.signal) }),
+    fld!(On::Response, c"ok", Response(r) => Field::Bool((200..300).contains(&r.status))),
+    fld!(On::Response, c"status", Response(r) => Field::Int(r.status.into())),
+    fld!(On::Response, c"statusText", Response(r) => Field::Str(http::reason(r.status))),
+    fld!(On::Response, c"url", Response(r) => Field::Str(&r.url)),
+    fld!(On::Response, c"headers", Response(r) => Field::Val(&r.headers)),
+    fld!(On::Response, c"bodyUsed", Response(r) => Field::Bool(r.used)),
     Member::call(On::Response, c"text", 0, http::response_text),
     Member::call(On::Response, c"json", 0, http::response_json),
     Member::call(On::Response, c"arrayBuffer", 0, http::response_array_buffer),
     // ---- EventSource ----
-    pr(On::Es, c"url", stream::es_url),
-    pr(On::Es, c"readyState", stream::es_ready_state),
-    pr(On::Es, c"withCredentials", stream::es_credentials),
+    fld!(On::Es, c"url", Es(e) => Field::Str(&e.url)),
+    fld!(On::Es, c"readyState", Es(e) => Field::Int(e.state.into())),
+    fld!(On::Es, c"withCredentials", Es(e) => Field::Bool(e.credentials)),
     Member::call(On::Es, c"close", 0, stream::es_close),
     Member::konst(On::EsK, c"CONNECTING", 0),
     Member::konst(On::EsK, c"OPEN", 1),
     Member::konst(On::EsK, c"CLOSED", 2),
     // ---- WebSocket ----
-    pr(On::Ws, c"url", stream::ws_url),
-    pr(On::Ws, c"readyState", stream::ws_ready_state),
-    pr(On::Ws, c"protocol", stream::ws_protocol),
-    pr(On::Ws, c"extensions", stream::ws_extensions),
-    pr(On::Ws, c"bufferedAmount", stream::ws_buffered),
+    fld!(On::Ws, c"url", Ws(w) => Field::Str(&w.url)),
+    fld!(On::Ws, c"readyState", Ws(w) => Field::Int(w.state.into())),
+    fld!(On::Ws, c"protocol", Ws(w) => Field::Str(&w.protocol)),
+    fld!(On::Ws, c"extensions", Ws(_w) => Field::Str("")),
+    fld!(On::Ws, c"bufferedAmount", Ws(_w) => Field::Int(0)),
     Member::call(On::Ws, c"send", 1, stream::ws_send),
     Member::call(On::Ws, c"close", 0, stream::ws_close),
     Member::konst(On::WsK, c"CONNECTING", 0),
@@ -770,22 +887,7 @@ const INTERFACES: [(&str, Proto); 11] = [
 pub(crate) fn install(ctx: &Ctx, shared: &std::rc::Rc<Shared>) -> Result<()> {
     let new = || Object::new(ctx.clone());
     // In `Proto` order.
-    let protos = [
-        new()?,
-        new()?,
-        new()?,
-        new()?,
-        new()?,
-        new()?,
-        new()?,
-        new()?,
-        new()?,
-        new()?,
-        new()?,
-        new()?,
-        new()?,
-        new()?,
-    ];
+    let protos = (0..14).map(|_| new()).collect::<Result<Vec<_>>>()?;
     let at = |p: Proto| &protos[p as usize];
     // Headers, URLSearchParams and FormData share the pairs members; the targets share
     // `addEventListener`.

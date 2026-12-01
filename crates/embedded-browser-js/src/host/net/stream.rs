@@ -13,31 +13,30 @@ use super::super::Shared;
 use super::super::table::{Argv, string, to_string};
 use super::sse::{self, Item};
 use super::{
-    Data, Inbound, Native, Proto, What, boolean, buffer, bytes_of, fire, int, make, me, resolve,
-    undefined,
+    Data, Inbound, Native, Proto, What, buffer, bytes_of, fire, make, me, resolve, undefined,
 };
 
 pub(crate) struct Es {
-    url: String,
-    origin: String,
+    pub(crate) url: String,
+    pub(crate) origin: String,
     /// 0 connecting, 1 open, 2 closed.
-    state: u8,
-    retry: u64,
-    parser: sse::Parser,
-    id: Option<u64>,
-    closed: bool,
-    credentials: bool,
+    pub(crate) state: u8,
+    pub(crate) retry: u64,
+    pub(crate) parser: sse::Parser,
+    pub(crate) id: Option<u64>,
+    pub(crate) closed: bool,
+    pub(crate) credentials: bool,
 }
 
 pub(crate) struct Ws {
-    url: String,
-    origin: String,
+    pub(crate) url: String,
+    pub(crate) origin: String,
     /// 0 connecting, 1 open, 2 closing, 3 closed.
-    state: u8,
-    protocol: String,
-    id: Option<u64>,
+    pub(crate) state: u8,
+    pub(crate) protocol: String,
+    pub(crate) id: Option<u64>,
     /// The status of our own `close()`, reported when the server's close carried none.
-    code: u16,
+    pub(crate) code: u16,
 }
 
 const DEFAULT_RETRY_MS: u64 = 3000;
@@ -227,21 +226,6 @@ fn es_event<'js>(
     }
 }
 
-pub(crate) fn es_url<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Es(e));
-    string(ctx, &e.url)
-}
-
-pub(crate) fn es_ready_state<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Es(e));
-    int(ctx, e.state)
-}
-
-pub(crate) fn es_credentials<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Es(e));
-    boolean(ctx, e.credentials)
-}
-
 pub(crate) fn es_close<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
@@ -406,29 +390,6 @@ fn ws_closed<'js>(
         e.set("reason", reason)?;
         e.set("wasClean", clean)
     })
-}
-
-pub(crate) fn ws_url<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Ws(w));
-    string(ctx, &w.url)
-}
-
-pub(crate) fn ws_ready_state<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Ws(w));
-    int(ctx, w.state)
-}
-
-pub(crate) fn ws_protocol<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Ws(w));
-    string(ctx, &w.protocol)
-}
-
-pub(crate) fn ws_extensions<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
-    string(ctx, "")
-}
-
-pub(crate) fn ws_buffered<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
-    int(ctx, 0)
 }
 
 pub(crate) fn ws_send<'js>(

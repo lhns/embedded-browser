@@ -10,8 +10,8 @@ use super::super::Shared;
 use super::super::table::{Argv, string, to_string};
 use super::pairs::{self, Kind};
 use super::{
-    Data, Inbound, Native, Pending, Proto, What, boolean, buffer, bytes_of, call, error_value,
-    fire, int, make, me, null, resolve, settled, undefined,
+    Data, Inbound, Native, Pending, Proto, What, buffer, bytes_of, call, error_value, fire, make,
+    me, null, resolve, settled, undefined,
 };
 
 /// A response body, counted in the JS heap's meter while it lives (it is kept as bytes, outside
@@ -42,49 +42,49 @@ impl Drop for Body {
 }
 
 pub(crate) struct Signal<'js> {
-    aborted: bool,
+    pub(crate) aborted: bool,
     pub(crate) reason: Value<'js>,
-    id: u64,
+    pub(crate) id: u64,
 }
 
 pub(crate) struct Req<'js> {
-    url: String,
-    method: String,
+    pub(crate) url: String,
+    pub(crate) method: String,
     pub(crate) headers: Value<'js>,
-    body: Option<Vec<u8>>,
+    pub(crate) body: Option<Vec<u8>>,
     pub(crate) signal: Value<'js>,
 }
 
 pub(crate) struct Resp<'js> {
-    status: u16,
-    url: String,
+    pub(crate) status: u16,
+    pub(crate) url: String,
     pub(crate) headers: Value<'js>,
-    body: Option<Body>,
-    used: bool,
+    pub(crate) body: Option<Body>,
+    pub(crate) used: bool,
 }
 
 pub(crate) struct Xhr<'js> {
-    state: u8,
-    method: String,
-    url: String,
-    headers: Vec<(String, String)>,
+    pub(crate) state: u8,
+    pub(crate) method: String,
+    pub(crate) url: String,
+    pub(crate) headers: Vec<(String, String)>,
     /// `send` was called and the request has not finished.
-    sent: bool,
+    pub(crate) sent: bool,
     /// The request in flight.
-    id: Option<u64>,
-    timeout: u32,
-    response_type: String,
-    credentials: bool,
-    status: u16,
-    resp_url: String,
-    resp_headers: Vec<(String, String)>,
-    body: Option<Body>,
+    pub(crate) id: Option<u64>,
+    pub(crate) timeout: u32,
+    pub(crate) response_type: String,
+    pub(crate) credentials: bool,
+    pub(crate) status: u16,
+    pub(crate) resp_url: String,
+    pub(crate) resp_headers: Vec<(String, String)>,
+    pub(crate) body: Option<Body>,
     /// `response` for `json`, parsed once.
     pub(crate) parsed: Option<Value<'js>>,
     pub(crate) upload: Option<Value<'js>>,
 }
 
-fn reason(status: u16) -> &'static str {
+pub(crate) fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
         201 => "Created",
@@ -268,29 +268,6 @@ pub(crate) fn new_request<'js>(
     Ok(make(ctx, Proto::Request, Data::Request(Box::new(r)))?.into_value())
 }
 
-pub(crate) fn request_url<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Request(r));
-    string(ctx, &r.url)
-}
-
-pub(crate) fn request_method<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Request(r));
-    string(ctx, &r.method)
-}
-
-pub(crate) fn request_headers<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Request(r));
-    Ok(r.headers.clone())
-}
-
-pub(crate) fn request_signal<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Request(r));
-    if r.signal.is_undefined() {
-        return null(ctx);
-    }
-    Ok(r.signal.clone())
-}
-
 // ---- fetch ----
 
 pub(crate) fn fetch<'js>(
@@ -402,76 +379,6 @@ fn visible(headers: Vec<(String, String)>) -> Vec<(String, String)> {
 
 // ---- Response ----
 
-pub(crate) fn new_response<'js>(
-    ctx: &Ctx<'js>,
-    _: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let init = args.get(1);
-    let mut status = 200;
-    let mut list = Vec::new();
-    if let Some(o) = init.as_object() {
-        if let Some(n) = o.get::<_, Option<f64>>("status")? {
-            status = n as u16;
-        }
-        let h: Value = o.get("headers")?;
-        if !h.is_undefined() {
-            list = pairs::collect_headers(ctx, &h)?;
-        }
-    }
-    let mut bytes = Vec::new();
-    if let Some((b, ct)) = encode_body(ctx, &args.get(0))? {
-        bytes = b;
-        if let Some(ct) = ct
-            && !list
-                .iter()
-                .any(|(k, _)| k.eq_ignore_ascii_case("content-type"))
-        {
-            list.push(("content-type".into(), ct));
-        }
-    }
-    let body = Body::new(bytes, &meter(ctx)?)
-        .ok_or_else(|| Exception::throw_range(ctx, "out of memory"))?;
-    let resp = Resp {
-        status,
-        url: String::new(),
-        headers: pairs::headers_from(ctx, list)?,
-        body: Some(body),
-        used: false,
-    };
-    Ok(make(ctx, Proto::Response, Data::Response(Box::new(resp)))?.into_value())
-}
-
-pub(crate) fn response_ok<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Response(r));
-    boolean(ctx, (200..300).contains(&r.status))
-}
-
-pub(crate) fn response_status<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Response(r));
-    int(ctx, r.status)
-}
-
-pub(crate) fn response_status_text<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Response(r));
-    string(ctx, reason(r.status))
-}
-
-pub(crate) fn response_url<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Response(r));
-    string(ctx, &r.url)
-}
-
-pub(crate) fn response_headers<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Response(r));
-    Ok(r.headers.clone())
-}
-
-pub(crate) fn response_used<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Response(r));
-    boolean(ctx, r.used)
-}
-
 /// The body, once: reading it again is a TypeError.
 fn consume<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Vec<u8>> {
     me!(ctx, this, Response(r));
@@ -547,16 +454,6 @@ pub(crate) fn new_controller<'js>(
     .into_value())
 }
 
-pub(crate) fn signal_aborted<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Signal(s));
-    boolean(ctx, s.aborted)
-}
-
-pub(crate) fn signal_reason<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Signal(s));
-    Ok(s.reason.clone())
-}
-
 pub(crate) fn throw_if_aborted<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
@@ -570,11 +467,6 @@ pub(crate) fn throw_if_aborted<'js>(
         Some(r) => Err(ctx.throw(r)),
         None => undefined(ctx),
     }
-}
-
-pub(crate) fn controller_signal<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Controller(v));
-    Ok(v.clone())
 }
 
 pub(crate) fn controller_abort<'js>(
@@ -997,26 +889,6 @@ pub(crate) fn xhr_all_headers<'js>(
     string(ctx, &out)
 }
 
-pub(crate) fn xhr_ready_state<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Xhr(x));
-    int(ctx, x.state)
-}
-
-pub(crate) fn xhr_status<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Xhr(x));
-    int(ctx, if x.state >= 2 { x.status } else { 0 })
-}
-
-pub(crate) fn xhr_status_text<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Xhr(x));
-    string(ctx, if x.state >= 2 { reason(x.status) } else { "" })
-}
-
-pub(crate) fn xhr_response_url<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Xhr(x));
-    string(ctx, &x.resp_url)
-}
-
 /// The body as text, once the request is done.
 fn xhr_text(x: &Xhr) -> String {
     match (&x.body, x.state) {
@@ -1085,11 +957,6 @@ pub(crate) fn xhr_upload<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value
     Ok(target)
 }
 
-pub(crate) fn xhr_response_type<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Xhr(x));
-    string(ctx, &x.response_type)
-}
-
 pub(crate) fn xhr_set_response_type<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
@@ -1103,21 +970,11 @@ pub(crate) fn xhr_set_response_type<'js>(
     Ok(())
 }
 
-pub(crate) fn xhr_timeout<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Xhr(x));
-    int(ctx, x.timeout as i32)
-}
-
 pub(crate) fn xhr_set_timeout<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
     let n = to_string(v)?.parse::<f64>().unwrap_or(0.0);
     me!(ctx, this, Xhr(x));
     x.timeout = n.clamp(0.0, f64::from(u32::MAX)) as u32;
     Ok(())
-}
-
-pub(crate) fn xhr_credentials<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    me!(ctx, this, Xhr(x));
-    boolean(ctx, x.credentials)
 }
 
 pub(crate) fn xhr_set_credentials<'js>(

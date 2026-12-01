@@ -127,7 +127,7 @@ fn url_and_url_search_params() {
              var out = [];
              new URLSearchParams({k: 'v', l: 'w'}).forEach((v, k) => out.push(k + '=' + v));
              console.log(out.join('&') + ' ' + [...new URLSearchParams([['m', 'n']])].join('|'));
-             u.pathname = '/new path'; u.hash = 'f'; u.port = '81'; u.protocol = 'https';
+             u.pathname = '/new path'; u.hash = 'f';
              console.log(u.href);
              try { new URL('nope') } catch (e) { console.log(e.name) }
              console.log(new URL('x', 'http://h/a/b').href);
@@ -141,7 +141,7 @@ fn url_and_url_search_params() {
     p.expect("1,3 a=1&b=2&a=3 null 3");
     p.expect("a=9&c=x%26y");
     p.expect("k=v&l=w m,n");
-    p.expect("https://dev.local:81/new%20path?q=1#f");
+    p.expect("http://dev.local:8080/new%20path?q=1#f");
     p.expect("TypeError");
     p.expect("http://h/a/x");
     p.expect("functionfunctiontrue");
