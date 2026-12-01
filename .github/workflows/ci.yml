@@ -273,6 +273,9 @@ jobs:
           EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=js MODES=flash READY_TIMEOUT=1800 OUT_DIR="$PWD/out/qemu-s3-browser-js" \
             scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - run: scripts/size-gate.sh s3-qemu-browser-js out/qemu-s3-browser-js/app.bin
+      - name: TEMP symbol dump of the js image
+        run: |
+          docker run --rm -v "$PWD/out/qemu-s3-browser-js":/out eb-s3:dev bash -c 'NM=$(ls /home/esp/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32s3-elf-nm); $NM -S --size-sort -C /out/firmware.elf > /out/nm.txt'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -288,3 +291,4 @@ jobs:
             out/qemu-s3-browser/save-image.txt
             out/qemu-s3-browser-js/*/serial.log
             out/qemu-s3-browser-js/save-image.txt
+            out/qemu-s3-browser-js/nm.txt
