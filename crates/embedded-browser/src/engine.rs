@@ -842,9 +842,11 @@ impl Engine {
         if track {
             for (&id, (was, ink)) in restyled.iter().zip(old) {
                 let now = bounds.get(id);
-                // A box that kept its place and what it paints outside its border box (a
-                // background change, a transition frame) repaints its border box only.
-                if was.is_some() && was == now && ink == bounds.ink(id) {
+                // A box with a shadow or outline that kept its place and what it paints
+                // outside its border box (a background change, a transition frame) repaints
+                // its border box only. Other boxes keep their visual rect, which is barely
+                // larger, so their damage stays as it was.
+                if was.is_some() && was == now && ink.is_some() && ink == bounds.ink(id) {
                     if let Some(node) = doc.get_node(id) {
                         self.damage.push(border_rect(node));
                     }
