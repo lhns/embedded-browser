@@ -195,9 +195,9 @@ fn measure(page: &Page) -> Result<Vec<(&'static str, u64)>, String> {
     // The transition lasts its duration whatever a frame costs: the gated figure is a frame.
     fields.push(("tap_anim_span", us(span.elapsed())));
     fields.push(("tap_anim_frames", frames));
-    if frames > 0 {
-        fields.push(("tap_anim_frame_us", us(painted) / frames));
-        fields.push(("tap_anim_px", px / frames));
+    if let (Some(frame), Some(px)) = (us(painted).checked_div(frames), px.checked_div(frames)) {
+        fields.push(("tap_anim_frame_us", frame));
+        fields.push(("tap_anim_px", px));
     }
     // A transition's first frame still shows the old value.
     if damage.is_empty() && frames == 0 {
