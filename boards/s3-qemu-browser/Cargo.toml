@@ -23,7 +23,7 @@ js-bench = ["js", "embedded-browser-js/bench"]
 [dependencies]
 # fonts-wgl4: the S3 ships the WGL4 font subset (crates/embedded-browser-assets/fonts-wgl4).
 embedded-browser = { path = "../../crates/embedded-browser", features = ["fonts-wgl4"] }
-embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
+embedded-browser-esp = { path = "../../crates/embedded-browser-esp", features = ["qemu-rgb"] }
 esp-idf-svc = "0.54"
 # bindgen: rquickjs-sys ships no bindings for the ESP targets (scripts/esp-cc-env.sh sets it up).
 embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen"], optional = true }

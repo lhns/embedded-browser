@@ -16,7 +16,7 @@ use embedded_browser_esp::{EspLcdPanel, EspNet, EspNetConfig, HeapReport, spawn_
 use esp_idf_svc::eth::{BlockingEth, EspEth, EthDriver};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::peripherals::Peripherals;
-use esp_idf_svc::sys::{self, qemu_rgb};
+use esp_idf_svc::sys;
 
 /// The S3 7" panel size; QEMU's RGB panel allows up to 800x600.
 const WIDTH: u16 = 800;
@@ -43,7 +43,7 @@ fn main() {
     // Kept alive for the whole run: dropping it stops the interface.
     let eth = ethernet().map_err(|e| println!("eb: ethernet: {e}")).ok();
     let eth_up = eth.is_some();
-    let panel = qemu_panel();
+    let panel = EspLcdPanel::qemu_rgb(WIDTH, HEIGHT, 16).expect("QEMU RGB panel");
 
     let engine = spawn_psram("engine", ENGINE_STACK, move || run(panel, eth_up))
         .expect("spawn engine thread");
@@ -213,26 +213,6 @@ fn ethernet() -> Result<BlockingEth<EspEth<'static, esp_idf_svc::eth::OpenEth>>,
         ip.ip
     );
     Ok(eth)
-}
-
-/// QEMU's virtual RGB panel at 16 bpp.
-fn qemu_panel() -> EspLcdPanel {
-    let mut handle: qemu_rgb::esp_lcd_panel_handle_t = std::ptr::null_mut();
-    let cfg = qemu_rgb::esp_lcd_rgb_qemu_config_t {
-        width: WIDTH.into(),
-        height: HEIGHT.into(),
-        bpp: qemu_rgb::esp_lcd_rgb_qemu_bpp_t_RGB_QEMU_BPP_16,
-    };
-    // SAFETY: creates and initialises the panel; the handle is valid for the program's life.
-    unsafe {
-        sys::esp!(qemu_rgb::esp_lcd_new_rgb_qemu(&cfg, &mut handle)).expect("QEMU RGB panel");
-        sys::esp!(qemu_rgb::esp_lcd_panel_reset(handle)).expect("panel reset");
-        sys::esp!(qemu_rgb::esp_lcd_panel_init(handle)).expect("panel init");
-    }
-    // The bindings module declares its own copy of the handle type.
-    // SAFETY: the handle was just created and initialised, and nothing else keeps it.
-    unsafe { EspLcdPanel::new(handle as sys::esp_lcd_panel_handle_t, WIDTH, HEIGHT, 16) }
-        .expect("bounce buffer")
 }
 
 /// Page scripts in QuickJS-ng (crates/embedded-browser-js): the host on the engine thread,
