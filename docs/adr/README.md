@@ -6,7 +6,7 @@ Accepted ADRs are never edited, only superseded by a new one.
 |---|---|---|
 | [0001](0001-std-only-esp-idf-targets.md) | Engine targets ESP-IDF std only | Accepted |
 | [0002](0002-blitz-engine-stack.md) | Blitz as the engine stack | Accepted |
-| [0003](0003-core-api-single-dom-thread.md) | Core API on a single DOM thread | Proposed |
+| [0003](0003-core-api-single-dom-thread.md) | Core API on a single DOM thread | Accepted |
 | [0004](0004-js-hybrid-strategy.md) | Hybrid JavaScript strategy (amended 2026-11-30: QuickJS-ng accepted as the engine, JS on the S3 too) | Accepted for the on-device engine; remote mode Proposed |
 | [0005](0005-licensing.md) | Licensing and corpus policy | Accepted (deny part superseded by 0008) |
 | [0006](0006-build-in-docker.md) | Build firmware in Docker | Accepted |
@@ -14,3 +14,4 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0008](0008-licence-exceptions-and-fork-sources.md) | Licence exceptions and fork sources | Accepted |
 | [0009](0009-blitz-fork.md) | Blitz fork for rendering gaps (amended 2026-11-29: text heap, Parley fork, chunked parse with a stop, boxes in the parse progress) | Accepted |
 | [0010](0010-storage-is-a-cache-not-swap.md) | Storage is a cache, not swap | Accepted |
+| [0011](0011-script-host-on-the-dom-thread.md) | Script host on the DOM thread (J2 design) | Accepted |

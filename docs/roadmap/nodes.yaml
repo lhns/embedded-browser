@@ -642,16 +642,225 @@
   plain: "Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust."
   notes: "Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). Un-parked after the bake-off (docs/m0/js-engine-bakeoff.md): the emulated part is js-quickjs-emulated (docs/js/quickjs-emulated.md: builds, flash, idle RAM and runaway handling shown; load times only estimated from QEMU instruction counts); speed stays open here until H1. Keep the engine behind a small trait so a Rust engine can replace it later."
 
-- id: js-j2-minimal-dom-apis
-  title: "J2 minimal DOM and web APIs"
+- id: js-decide-j2-design
+  title: "Accept the J2 script design"
+  track: js
+  kind: owner-decision
+  state: done
+  outcome: n/a
+  evidence: ["docs/js/j2-design.md", "docs/adr/0011-script-host-on-the-dom-thread.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-quickjs-emulated]
+  replaced_by: []
+  lane: owner
+  start: 2026-11-30
+  end: 2026-12-01
+  folded: []
+  overview: false
+  plain: "The owner accepted the design for running page scripts on the device, with scripts on for every site by default."
+  notes: "Decided 2026-12-01. The owner chose that scripts run on all sites by default: Config::scripts is the switch, defaulting to every origin including file: pages, with a list of origins or off to restrict it. The owner accepted knowingly that every page with a script, most of Wikipedia included, gets the 1.5 MB reservation and shows 17-32 % less when cut. The 1.5 MB JS reservation out of page_heap on script pages is accepted, and so are the design and ADR 0011. Decided earlier by the coordinator: the swap point above the bindings, deferred scripts after the cut, stop scripts on OOM, same-origin requests only, S3 CI gating the production js image, the bytecode cache only if hardware shows compile time matters, the WebSocket client picked in the device chunk (Rust by default)."
+
+- id: js-j2-script-hook
+  title: "Script hook in the core"
   track: js
   kind: feature
-  state: parked
+  state: next
   outcome: unrated
   evidence: []
   verdict_quote: ""
   headline: ""
-  depends_on: [js-j1-quickjs-on-p4]
+  depends_on: [js-decide-j2-design]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page."
+  notes: "Done when: the Config::scripts policy (All by default, file: included; Origins and Off restrict it), ScriptHost, NoScripts, HostCx and the Dom facade over DocumentMutator exist (no Blitz or engine types in the API), HtmlProvider is set, scripts of the kept tree are collected in order with defer/async/module handling, a page whose cut or parse stop dropped a script runs none and is cut without the reservation, script fetches do not hold the first cut's subresource wait, every facade mutation leaves relayout damage that layout_may_change sees, js_heap is reserved on allowed script pages, detached nodes and script-written bytes are charged, fit_page no longer assumes slab slots follow parse order (marks, data-shown, slab_cost), script requests are same-origin only, next_wake exists, submit and change are synthesised, and mock-host tests cover all of it (docs/js/j2-design.md sections 0-3). Can run in parallel with js-j2-net-streams."
+
+- id: js-j2-net-streams
+  title: "Streaming connections on the network seam"
+  track: js
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["docs/js/j2-design.md", "crates/embedded-browser/src/net.rs", "crates/embedded-browser/src/wire.rs", "crates/embedded-browser/src/fixture.rs", "crates/embedded-browser-sim/src/net.rs"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-decide-j2-design]
+  replaced_by: []
+  lane: host
+  start: 2026-12-01
+  end: 2026-12-01
+  folded: []
+  overview: false
+  plain: "Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods."
+  notes: "Done when: Net has defaulted open/send/close/poll_stream, Method is #[non_exhaustive] (it is not today) with Put, Delete, Patch, Head and Options, the cookie layer covers streams, SimNet implements WebSocket (tungstenite) and streaming GET, and a fixture Net replays corpus fixtures for tests (docs/js/j2-design.md section 6). Can run in parallel with js-j2-script-hook."
+
+- id: js-j2-quickjs-host
+  title: "QuickJS script host and size probe"
+  track: js
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j2-script-hook]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs."
+  notes: "Done when: QuickJsHost creates a runtime per document, enters JS with JS_UpdateStackTop and time budgets (2 s per script, 5 s per page load, 200 ms per callback), runs timers, console and microtasks, stops a page's scripts on OOM, three interrupts or the load budget, a size probe (innerHTML, querySelector, one event) measures the S3 image delta and refits the flash table in docs/js/j2-design.md section 8 (one docker run), and the engine thread's stack high-water mark on both QEMUs sets ENGINE_STACK (planned 768 KB)."
+
+- id: js-j2-dom-bindings
+  title: "DOM bindings and events for scripts"
+  track: js
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j2-quickjs-host]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity."
+  notes: "Done when: wrappers with prototypes, the weak identity map with tree anchors (a detached tree is kept and collected as a whole) and the sweep work, the phase 1 DOM core and events of docs/js/j2-design.md section 5 pass host tests (inline handlers with element scope included), and the stub-and-log table is in. Can run in parallel with js-j2-network-apis."
+
+- id: js-j2-network-apis
+  title: "Network APIs for scripts"
+  track: js
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j2-quickjs-host, js-j2-net-streams]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource."
+  notes: "Done when: XHR, fetch with Response and Headers, AbortController, FormData, URL, URLSearchParams, EventSource (parser, reconnect) and WebSocket of docs/js/j2-design.md section 5 pass host tests against the fixture Net. Can run in parallel with js-j2-dom-bindings."
+
+- id: js-j2-corpus-soak
+  title: "Corpus pages and a simulated day"
+  track: js
+  kind: experiment
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j2-dom-bindings, js-j2-network-apis]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing."
+  notes: "Done when: the phase 3 members and localStorage on BlobStore are in, the four corpus items match the M0 network log with no JS exceptions and the expected DOM, a virtual-clock 24 h soak per item keeps node, wrapper, listener, timer and heap counts flat, and the heap-cap gate covers the script-page cases of docs/js/j2-design.md section 9."
+
+- id: js-j2-on-device
+  title: "Scripts in the board firmware"
+  track: js
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j2-corpus-soak, js-j2-net-streams]
+  replaced_by: []
+  lane: docker
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators."
+  notes: "Done when: EspNet implements streams (the WebSocket client chosen by measured S3 flash: tungstenite, the owner's Rust preference, unless the room rules it out, against esp_websocket_client; a streaming GET for SSE), the js feature wires QuickJsHost and the board's script policy, the S3 size gate checks the production js image within 8 MiB (budget unchanged), and the corpus runs in both QEMUs with P4 instruction counts for load and touch-to-pixel."
+
+- id: js-j2-hardware-targets
+  title: "P4 script speed and soak"
+  track: js
+  kind: experiment
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j2-on-device, js-j1-quickjs-on-p4]
+  replaced_by: []
+  lane: hardware
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking."
+  notes: "Done when: touch-to-pixel p95 <=100ms over the corpus taps and a 24 h soak without leaks pass on the P4 (docs/js/j2-design.md section 9)."
+
+- id: js-j2-bytecode-cache
+  title: "Cache compiled scripts on storage"
+  track: js
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j2-corpus-soak, js-j1-quickjs-on-p4]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Keep compiled scripts on the SD card so pages load faster, but only if the hardware shows that compiling is too slow."
+  notes: "Done when: only if J1 or js-j2-hardware-targets show page-script compile time missing a target: stripped bytecode is cached in BlobStore under a keyed source hash with the build id and a SipHash-128 MAC under a per-device secret kept in NVS, only a verified entry reaches the unsafe from_bytecode, and host tests cover forged, corrupt, stale-build and other-source entries (docs/js/j2-design.md section 7). If the numbers show compile time does not matter, this node is abandoned."
+
+- id: eng-select-and-range-inputs
+  title: "Touch-operable selects and sliders"
+  track: eng
+  kind: feature
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Let a finger open a drop-down list and pick an option, and drag a slider; Blitz cannot operate either today."
+  notes: "Done when: a <select> opens an option list on tap and a choice updates its value, and an <input type=range> follows a drag, with input and change events, on the host and in the goldens; a Blitz fork patch (ADR 0009) or a picker drawn by the core like the on-screen keyboard. Found while designing J2 (docs/js/j2-design.md section 5): at the fork pin 6ab4e72b blitz-dom knows select only as focusable, a form owner and an accessibility role, and range only as a role. ESPHome v1 (mode select) and Tasmota (slider) need it for the J2 corpus to work by touch."
+
+- id: js-j2-minimal-dom-apis
+  title: "J2 minimal DOM and web APIs"
+  track: js
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j2-on-device, js-j2-hardware-targets, eng-select-and-range-inputs]
   replaced_by: []
   lane: host
   start: ""
@@ -659,7 +868,7 @@
   folded: []
   overview: false
   plain: "Give scripts a small DOM and the web calls small dashboards use."
-  notes: "Done when: querySelector, attributes, text, classList, style, events, timers, fetch/XHR, WebSocket and EventSource work, unsupported APIs are stubbed and logged, the custom dashboard, Tasmota, ESPHome v1 and htmx pages work, touch-to-pixel p95 is <=100ms and a 24h soak passes."
+  notes: "Done when: querySelector, attributes, text, classList, style, events, timers, fetch/XHR, WebSocket and EventSource work, unsupported APIs are stubbed and logged, the custom dashboard, Tasmota, ESPHome v1 and htmx pages work, touch-to-pixel p95 is <=100ms and a 24h soak passes. Design: docs/js/j2-design.md (ADR 0011, Proposed); the work is split into the js-j2-* chunks, and this node is done when they are."
 
 - id: js-j3-remote-mode
   title: "J3 remote browser mode"
@@ -1310,20 +1519,39 @@
   title: "Public suffix list for cookies"
   track: eng
   kind: owner-decision
-  state: blocked
-  outcome: unrated
+  state: done
+  outcome: n/a
   evidence: ["crates/embedded-browser/src/cookies.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: [eng-cookie-jar]
   replaced_by: []
   lane: owner
-  start: ""
-  end: ""
+  start: 2026-11-30
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left."
-  notes: "Tried 2026-11-30, not shipped: the psl crate (list compiled into code, ICANN and private) adds about 718 KB to a host release binary at opt-level s (831,488 against 113,664 bytes for a trivial binary). Headroom to the 8 MiB budget on main: S3 JS image 122 KB (8,266,480), S3 7.21 MiB (825 KB), P4 1.7 MB, P4 JS 1.0 MB. So it fits every image but the S3 with JS. Options for the owner: raise the S3 JS budget; a compact generated table (a sorted, reversed-label blob of roughly 50-70 KB, with a build step); psl only where there is room (feature flag per board); or keep the 16 two-label suffixes. The cookie jar keeps the 16."
+  notes: "Tried 2026-11-30, not shipped: the psl crate (list compiled into code, ICANN and private) adds about 718 KB to a host release binary at opt-level s (831,488 against 113,664 bytes for a trivial binary), too much for the S3 JS image (122 KB of headroom). Owner decision 2026-12-01: use a compact generated table on every board instead of the crate. Built as eng-cookie-psl-table."
+
+- id: eng-cookie-psl-table
+  title: "Compact public suffix table"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["scripts/psl-gen.py", "crates/embedded-browser/src/psl.rs", "crates/embedded-browser/src/psl_data.rs", "crates/embedded-browser/src/cookies.rs", "crates/embedded-browser/src/net_tests.rs"]
+  verdict_quote: ""
+  headline: "A Domain attribute is refused when it is a public suffix, looked up in a 67 KB generated table (+68 KB in the S3 image) of the whole list (ICANN and private) with wildcards and exceptions"
+  depends_on: [eng-cookie-public-suffix-list]
+  replaced_by: []
+  lane: host
+  start: 2026-12-01
+  end: 2026-12-01
+  folded: []
+  overview: false
+  plain: "A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford."
+  notes: "Done 2026-12-01. scripts/psl-gen.py turns the list (version 2026-11-29_08-21-45_UTC) into a trie of reversed labels, 6 bits a character, identical subtrees stored once: ICANN only 39,943 bytes, ICANN and private 67,108 bytes (chosen, under the 70 KB limit). Regenerate by downloading the list and running the script; the build never fetches it. Tests: co.uk, github.io, a wildcard (*.ck) and an exception (!www.ck), a trailing dot on host or Domain, and a Domain equal to a suffix host (kept host-only, RFC 6265). Replaces the 16 hard-coded suffixes. Measured in CI (qemu-s3, same job on main 87fe873 and on the PR): S3 app image 7,562,800 to 7,631,120 bytes (+68,320), S3 with JS 8,266,400 to 8,334,656 (+68,256), leaving 53,952 bytes under the 8 MiB budget (budget.toml unchanged); P4 images unchanged."
 
 - id: eng-defect-cut-before-subresources
   title: "Cut while images are in flight"
