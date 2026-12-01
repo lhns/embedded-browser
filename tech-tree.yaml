@@ -24,4 +24,7 @@ kinds:
 # hardware: needs a real board from the owner
 lanes: [host, docker, hardware, owner]
 
-overview: {min: 6, max: 16}
+# About 30 picks over five days of history (turning points, mechanisms, decisions, key forward work)
+overview: {min: 24, max: 36}
+# Weekly overview bands: the history is days long, so months would put nearly all of it in one band
+layout: {band: week}
