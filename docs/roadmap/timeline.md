@@ -16,13 +16,13 @@ gantt
     Blitz builds for ESP32 targets :eng_blitz_builds_esp, 2026-11-27, 2026-11-27
     Measure peak heap by category :eng_peak_heap, 2026-11-27, 2026-11-27
     Estimate raster speed :eng_raster_estimate, 2026-11-27, 2026-11-27
-    M0 go or no-go :eng_m0_go_no_go, 2026-11-27, 2026-11-27
+    Go or no-go on Blitz :eng_m0_go_no_go, 2026-11-27, 2026-11-27
     M1 host MVP :crit, eng_m1_host_mvp, 2026-11-27, 2026-11-27
-    M1 render slice :eng_m1_render, 2026-11-27, 2026-11-27
-    M1 touch, events and forms :eng_m1_touch_events_forms, 2026-11-28, 2026-11-28
-    M1 scroll strip cache :eng_m1_scroll_strip_cache, 2026-11-28, 2026-11-28
+    First render through the core :eng_m1_render, 2026-11-27, 2026-11-27
+    Touch, events and forms :eng_m1_touch_events_forms, 2026-11-28, 2026-11-28
+    Scrolling from a strip cache :eng_m1_scroll_strip_cache, 2026-11-28, 2026-11-28
     M1 on-screen keyboard :eng_m1_onscreen_keyboard, 2026-11-29, 2026-11-29
-    BlobStore and HTTP cache :eng_m1_blobstore_http_cache, 2026-11-29, 2026-11-29
+    Storage and HTTP cache :eng_m1_blobstore_http_cache, 2026-11-29, 2026-11-29
     Fix Blitz rendering gaps in fork :eng_m1_blitz_fork_gaps, 2026-11-28, 2026-11-28
     Heap on text-heavy pages :eng_m1_heap_text_pages, 2026-11-28, 2026-11-28
     Fork - cut text layout heap :eng_fork_text_heap, 2026-11-29, 2026-11-29
@@ -51,15 +51,18 @@ gantt
     Trailing comment empties the body :eng_defect_cut_after_body, 2026-11-30, 2026-11-30
     Text cut mid-word :eng_defect_cut_mid_word, 2026-11-30, 2026-11-30
     Styled cut - the gaps :eng_cut_gaps, 2026-11-30, 2026-11-30
-    Raster speed - profile and pixel-identi… :eng_raster_speed, 2026-12-01, 2026-12-01
+    Faster drawing, same pixels :eng_raster_speed, 2026-12-01, 2026-12-01
     Shadow shortcut - accept one-step pixel… :eng_decide_shadow_shortcut, 2026-12-01, 2026-12-01
+    Paint fidelity rules and faster effects :active, eng_paint_fidelity_effects, 2026-12-01, 2026-12-01
+    Design - stream parsing, smaller image… :active, eng_design_streaming_images, 2026-12-01, 2026-12-01
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
-    S3 crash in first paint :plat_defect_s3_paint_crash, 2026-11-27, 2026-11-28
-    Engine on the S3 in QEMU :plat_esp_adapters_s3_qemu, 2026-11-29, 2026-11-29
+    ESP32-S3 crash in first paint :plat_defect_s3_paint_crash, 2026-11-27, 2026-11-28
+    Engine on the ESP32-S3 in QEMU :plat_esp_adapters_s3_qemu, 2026-11-29, 2026-11-29
     EspNet keeps every Set-Cookie :plat_espnet_all_headers, 2026-11-30, 2026-11-30
     S3 firmware uses load status :plat_s3_load_status, 2026-11-30, 2026-11-30
-    P4 speed estimated in QEMU :plat_p4_speed_emulated, 2026-11-30, 2026-11-30
+    ESP32-P4 speed estimated in QEMU :plat_p4_speed_emulated, 2026-11-30, 2026-11-30
+    Design - e-paper panel support :active, plat_design_epaper, 2026-12-01, 2026-12-01
     section js - JavaScript
     No JavaScript in v1 :js_no_js_in_v1, 2026-11-27, 2026-11-27
     Run corpus scripts in QuickJS :js_host_spike, 2026-11-27, 2026-11-27
@@ -71,11 +74,13 @@ gantt
     QuickJS-ng as the JS engine :js_engine_quickjs_ng, 2026-11-30, 2026-11-30
     JavaScript on the S3 boards too :js_on_device_s3, 2026-11-30, 2026-11-30
     QuickJS runs in the emulators :js_quickjs_emulated, 2026-11-30, 2026-11-30
-    Accept the J2 script design :js_decide_j2_design, 2026-11-30, 2026-12-01
+    Accept the page-script design :js_decide_j2_design, 2026-11-30, 2026-12-01
     Script hook in the core :js_j2_script_hook, 2026-12-01, 2026-12-01
     Streaming connections on the network se… :js_j2_net_streams, 2026-12-01, 2026-12-01
     Script hook review gaps :js_defect_j2_hook_review, 2026-12-01, 2026-12-01
+    Page and scripts share one budget :active, js_shared_budget, 2026-12-01, 2026-12-01
     QuickJS script host and size probe :js_j2_quickjs_host, 2026-12-01, 2026-12-01
+    Table-driven bindings for the ESP32-S3 :active, js_lean_bindings, 2026-12-01, 2026-12-01
     section ci - build and test
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27
@@ -90,5 +95,5 @@ gantt
     Repo cleanup, first pass :doc_repo_cleanup_2026_12, 2026-12-01, 2026-12-01
 ```
 
-Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-defect-sim-eventsource-close`, `eng-defect-form-attribute`, `eng-defect-decode-error-stale`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `plat-defect-esp-panel-unsafe-new`, `plat-defect-esp-spi-bounce`, `js-j1-quickjs-on-p4`, `js-decide-j2-s3-flash`, `js-j2-dom-bindings`, `js-j2-network-apis`, `js-j2-corpus-soak`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-bytecode-cache`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`
+Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-real-bytes-at-cut`, `eng-engine-split`, `eng-defect-sim-eventsource-close`, `eng-defect-form-attribute`, `eng-defect-decode-error-stale`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `plat-defect-p4-qemu-alloc-abort`, `plat-defect-esp-panel-unsafe-new`, `plat-defect-esp-spi-bounce`, `js-defect-s3-gcc-mismatch`, `js-j1-quickjs-on-p4`, `js-defect-noscript-shown`, `js-decide-j2-s3-flash`, `js-j2-dom-bindings`, `js-j2-network-apis`, `js-j2-corpus-soak`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-bytecode-cache`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`
 <!-- END GENERATED: timeline -->

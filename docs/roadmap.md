@@ -89,7 +89,9 @@ Owner calls are the purple shape. A decided owner call is drawn; an open one is 
 ## Ratings
 
 <!-- BEGIN GENERATED: ratings -->
-12 of 12 rated nodes are confirmed by the owner.
+12 of 17 rated nodes are confirmed by the owner.
+
+Not yet confirmed: `js-j2-script-hook`, `js-j2-quickjs-host`, `plat-esp-adapters-s3-qemu`, `eng-cut-after-style`, `eng-raster-speed`.
 <!-- END GENERATED: ratings -->
 
 ## Overview
@@ -97,31 +99,103 @@ Owner calls are the purple shape. A decided owner call is drawn; an open one is 
 <!-- BEGIN GENERATED: overview -->
 ```mermaid
 flowchart TB
-    subgraph bd_0["Nov 2026"]
+    subgraph bd_0["Week 48, 2026 (23-29 Nov)"]
         eng_std_only_esp_idf{{"eng · ✔ Target ESP-IDF<br/>std only"}}
         js_no_js_in_v1{{"js · ✔ No JavaScript<br/>in v1"}}
         plat_boards_p4_first{{"plat · ✔ ESP32-P4<br/>first, then S3"}}
-        ci_workspace_skeleton["ci · ✔ Workspace<br/>skeleton"]
-        eng_m0_go_no_go{{"eng · ✔ M0 go or no-go"}}
-        eng_m1_render["eng · ✔ M1 render<br/>slice"]
+        js_host_spike[/"js · ✔ Run corpus<br/>scripts in QuickJS"/]
+        eng_m0_go_no_go{{"eng · ✔ Go or no-go on<br/>Blitz"}}
+        eng_m1_render["eng · ✔ First render<br/>through the core"]
+        plat_defect_s3_paint_crash>"plat · ✔ ESP32-S3<br/>crash in first paint"]
+        eng_m1_touch_events_forms["eng · ✔ Touch, events<br/>and forms"]
+        eng_m1_scroll_strip_cache["eng · ✔ Scrolling from<br/>a strip cache"]
+        eng_m1_blobstore_http_cache["eng · ✔ Storage and<br/>HTTP cache"]
+        js_engine_bakeoff[/"js · ✔ Rust JS engines<br/>against QuickJS"/]
+        ci_gate_engine_and_device_heap["ci · ✔ Gate engine<br/>heap and device total"]
+        plat_esp_adapters_s3_qemu["plat · ✔ Engine on the<br/>ESP32-S3 in QEMU"]
+        eng_truncate_page["eng · ✔ Cut a too-<br/>large page short"]
     end
-    subgraph bd_1["Later (blocked or parked)"]
-        plat_h1_p4_gate[/"plat · ⛔ H1 ESP32-P4<br/>hardware gate"/]
-        plat_m2_p4_firmware["plat · ⛔ M2 P4<br/>firmware"]
-        plat_m3_s3_firmware["plat · ⛔ M3 S3<br/>firmware"]
-        js_j3_remote_mode["js · ⏸ J3 remote<br/>browser mode"]
+    subgraph bd_1["Week 49, 2026 (30 Nov - 6 Dec)"]
+        js_engine_quickjs_ng{{"js · ✔ QuickJS-ng as<br/>the JS engine"}}
+        js_quickjs_emulated[/"js · ✔ QuickJS runs in<br/>the emulators"/]
+        js_decide_j2_design{{"js · ✔ Accept the<br/>page-script design"}}
+        eng_cut_after_style["eng · ✔ Cut the page<br/>after styling it"]
+        plat_p4_speed_emulated[/"plat · ✔ ESP32-P4<br/>speed estimated in<br/>QEMU"/]
+        js_j2_script_hook["js · ✔ Script hook in<br/>the core"]
+        js_j2_quickjs_host["js · ✔ QuickJS script<br/>host and size probe"]
+        eng_raster_speed[/"eng · ✔ Faster<br/>drawing, same pixels"/]
     end
-    eng_std_only_esp_idf ~~~ ci_workspace_skeleton
+    subgraph bd_2["Now (in progress)"]
+        js_shared_budget["js · ▶ Page and<br/>scripts share one<br/>budget"]
+        js_lean_bindings["js · ▶ Table-driven<br/>bindings for the<br/>ESP32-S3"]
+        eng_paint_fidelity_effects["eng · ▶ Paint fidelity<br/>rules and faster<br/>effects"]
+        eng_design_streaming_images["eng · ▶ Design: stream<br/>parsing, smaller image<br/>decodes"]
+        plat_design_epaper["plat · ▶ Design:<br/>e-paper panel support"]
+    end
+    subgraph bd_3["Later (blocked or parked)"]
+        plat_h1_p4_gate[/"plat · ⛔ First test on<br/>an ESP32-P4 board"/]
+        plat_h2_s3_gate[/"plat · ⛔ First test on<br/>an ESP32-S3 board"/]
+        plat_m2_p4_firmware["plat · ⛔ Browser<br/>firmware for the<br/>ESP32-P4"]
+        plat_m3_s3_firmware["plat · ⛔ Browser<br/>firmware for the<br/>ESP32-S3"]
+        js_j2_minimal_dom_apis["js · ⛔ Scripts for<br/>small dashboard pages"]
+    end
+    eng_std_only_esp_idf ~~~ js_host_spike
     js_no_js_in_v1 ~~~ eng_m0_go_no_go
     plat_boards_p4_first ~~~ eng_m0_go_no_go
-    ci_workspace_skeleton ~~~ eng_m1_render
-    eng_m0_go_no_go ~~~ eng_m1_render
-    eng_m1_render ~~~ plat_h1_p4_gate
+    js_host_spike ~~~ eng_m1_render
+    eng_m0_go_no_go ~~~ plat_defect_s3_paint_crash
+    eng_m1_render ~~~ eng_m1_touch_events_forms
+    plat_defect_s3_paint_crash ~~~ eng_m1_scroll_strip_cache
+    eng_m1_touch_events_forms ~~~ eng_m1_blobstore_http_cache
+    eng_m1_scroll_strip_cache ~~~ js_engine_bakeoff
+    eng_m1_scroll_strip_cache ~~~ ci_gate_engine_and_device_heap
+    eng_m1_blobstore_http_cache ~~~ plat_esp_adapters_s3_qemu
+    js_engine_bakeoff ~~~ eng_truncate_page
+    ci_gate_engine_and_device_heap ~~~ eng_truncate_page
+    plat_esp_adapters_s3_qemu ~~~ js_engine_quickjs_ng
+    eng_truncate_page ~~~ js_engine_quickjs_ng
+    js_engine_quickjs_ng ~~~ js_quickjs_emulated
+    js_quickjs_emulated ~~~ js_decide_j2_design
+    js_quickjs_emulated ~~~ eng_cut_after_style
+    js_decide_j2_design ~~~ plat_p4_speed_emulated
+    eng_cut_after_style ~~~ js_j2_script_hook
+    plat_p4_speed_emulated ~~~ js_j2_quickjs_host
+    js_j2_script_hook ~~~ eng_raster_speed
+    js_j2_quickjs_host ~~~ js_shared_budget
+    eng_raster_speed ~~~ js_lean_bindings
+    eng_raster_speed ~~~ eng_paint_fidelity_effects
+    js_shared_budget ~~~ eng_design_streaming_images
+    js_lean_bindings ~~~ plat_design_epaper
+    eng_paint_fidelity_effects ~~~ plat_design_epaper
+    eng_design_streaming_images ~~~ plat_h1_p4_gate
+    plat_design_epaper ~~~ plat_h2_s3_gate
     plat_h1_p4_gate ~~~ plat_m2_p4_firmware
-    plat_h1_p4_gate ~~~ plat_m3_s3_firmware
-    plat_h1_p4_gate ~~~ js_j3_remote_mode
+    plat_h2_s3_gate ~~~ plat_m3_s3_firmware
+    plat_h2_s3_gate ~~~ js_j2_minimal_dom_apis
     eng_m0_go_no_go --> eng_m1_render
+    eng_m1_render --> eng_m1_touch_events_forms
+    eng_m1_render --> eng_m1_scroll_strip_cache
+    eng_m1_touch_events_forms --> eng_m1_blobstore_http_cache
+    eng_m1_render --> plat_esp_adapters_s3_qemu
+    plat_defect_s3_paint_crash --> plat_esp_adapters_s3_qemu
+    js_engine_bakeoff --> js_engine_quickjs_ng
+    js_engine_quickjs_ng --> js_quickjs_emulated
+    js_quickjs_emulated --> js_decide_j2_design
+    js_quickjs_emulated --> plat_p4_speed_emulated
+    eng_m1_scroll_strip_cache --> plat_p4_speed_emulated
+    eng_cut_after_style --> plat_p4_speed_emulated
+    js_decide_j2_design --> js_j2_script_hook
+    js_j2_script_hook --> js_j2_quickjs_host
+    plat_p4_speed_emulated --> eng_raster_speed
+    js_j2_script_hook --> js_shared_budget
+    js_j2_quickjs_host --> js_lean_bindings
+    eng_raster_speed --> eng_paint_fidelity_effects
     plat_h1_p4_gate --> plat_m2_p4_firmware
+    eng_m1_touch_events_forms --> plat_m2_p4_firmware
+    eng_m1_scroll_strip_cache --> plat_m2_p4_firmware
+    plat_h2_s3_gate --> plat_m3_s3_firmware
+    eng_m1_touch_events_forms --> plat_m3_s3_firmware
+    eng_m1_scroll_strip_cache --> plat_m3_s3_firmware
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -136,10 +210,12 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go decided
-    class ci_workspace_skeleton,eng_m1_render unrated
-    class plat_h1_p4_gate,plat_m2_p4_firmware,plat_m3_s3_firmware blocked
-    class js_j3_remote_mode parked
+    class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design decided
+    class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host mixed
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blobstore_http_cache,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated unrated
+    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,js_j2_minimal_dom_apis blocked
+    class js_quickjs_emulated,js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_cut_after_style,eng_raster_speed succ
+    class js_shared_budget,js_lean_bindings,eng_paint_fidelity_effects,eng_design_streaming_images,plat_design_epaper inprog
 ```
 <!-- END GENERATED: overview -->
 
@@ -149,38 +225,64 @@ flowchart TB
 | title | status | in plain words |
 |---|---|---|
 | Target ESP-IDF std only | ✔ done · n/a | All Servo parts need std, so the engine runs on ESP-IDF std boards only; no_std chips are out. |
-| M0 go or no-go | ✔ done · n/a | The owner chose go with Blitz: it builds for the P4 with two shallow shims, the image is 6.3 MiB and peak heap is at most 10.5 MB. |
-| M1 render slice | ✔ done · unrated | The core library and the PC simulator load and draw the test pages, redrawing only what changed, within the memory budget. |
-| M1 side-by-side review | ○ next | The owner compares our rendering with a real browser and signs off. |
+| Go or no-go on Blitz | ✔ done · n/a | The owner chose go with Blitz: it builds for the P4 with two shallow shims, the image is 6.3 MiB and peak heap is at most 10.5 MB. |
+| First render through the core | ✔ done · unrated | The core library and the PC simulator load and draw the test pages, redrawing only what changed, within the memory budget. |
+| Touch, events and forms | ✔ done · unrated | Tapping the screen follows links, presses buttons and focuses form fields; the simulator turns mouse clicks into taps. |
+| Scrolling from a strip cache | ✔ done · unrated | Dragging scrolls the page smoothly by copying from pre-drawn strips, drawing new strips a little at a time. |
+| Storage and HTTP cache | ✔ done · unrated | Pages and their files are kept on storage, so a repeated visit or the back button needs no network. |
+| Compare renders with real browsers | ○ next | The owner compares our rendering with a real browser and signs off. |
 | Touch-operable selects and sliders | ○ next | Let a finger open a drop-down list and pick an option, and drag a slider; Blitz cannot operate either today. |
 | Shadow DOM in Blitz | ⏸ parked | Contribute shadow DOM support to Blitz, the path to running Home Assistant on the device. Tracked, not planned. |
 | Fork fix for 64-bit atomics | ⏸ parked | blitz-dom and anyrender use 64-bit atomics everywhere; patching our own fork of them would let us drop the custom target specs. |
 | Fork fix for font file mapping | ⏸ parked | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. |
+| Cut a too-large page short | ✔ done · unrated | A page that is too big for the device's memory is now shown from its start and ends with a note saying it was cut short, instead of being refused or crashing. |
+| Cut the page after styling it | ✔ done · successful | Large pages are now cut after the browser knows what is hidden and what makes a box, so the estimate is closer to the real memory and long articles show more, with the same safety margin. |
 | Lay out text near the screen | ○ next | Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole. |
+| Measure real bytes at the cut | ⏸ parked | Cut a too-large page by the memory it really uses rather than by an estimate from counts, which over-predicts Wikipedia pages by 0.8–2.8 MB and so cuts them shorter than needed. |
+| Faster drawing, same pixels | ✔ done · successful | Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4. |
+| Paint fidelity rules and faster effects | ▶ in progress | Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules. |
+| Design: stream parsing, smaller image decodes | ▶ in progress | Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time. |
+| Split the engine file into modules | ⛔ blocked | Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it. |
 | Closed SimNet EventSource keeps thread | ⚠ open | A closed event stream in the PC simulator keeps its thread waiting until the server sends something. |
 | Form attribute controls are ignored | ⚠ open | Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit. |
 | Bad encoding gets a stale copy | ⚠ open | When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
-| H1 ESP32-P4 hardware gate | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
-| H2 ESP32-S3 hardware gate | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
-| M2 P4 firmware | ⛔ blocked | Browser firmware for the ESP32-P4 board with display, touch, Wi-Fi and HTTPS. |
-| M3 S3 firmware | ⛔ blocked | Browser firmware for the two ESP32-S3 boards. |
+| First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
+| First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
+| Browser firmware for the ESP32-P4 | ⛔ blocked | Browser firmware for the ESP32-P4 board with display, touch, Wi-Fi and HTTPS. |
+| Browser firmware for the ESP32-S3 | ⛔ blocked | Browser firmware for the two ESP32-S3 boards. |
+| ESP32-S3 crash in first paint | ✔ fixed | The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum. |
+| Engine on the ESP32-S3 in QEMU | ✔ done · successful | The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot. |
+| ESP32-P4 speed estimated in QEMU | ✔ done · unrated | Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk. |
 | P4 malloc threshold on hardware | ⛔ blocked | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. |
+| Unexplained 64 MB allocation abort | ⚠ open | One local run of the ESP32-P4 emulator aborted on a 64 MB memory request during the drawing-speed work, and nobody knows yet what asked for it. |
+| Design: e-paper panel support | ▶ in progress | Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs. |
 | ESP panel constructor should be unsafe | ⚠ open | The ESP display adapter takes a raw handle in a function marked safe. |
 | SPI panels reuse a busy buffer | ⚠ open | On SPI and I80 displays the transfer buffer is reused before the previous transfer finished. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
+| Run corpus scripts in QuickJS | ✔ done · mixed | On the host, run the small corpus scripts in QuickJS-ng to learn how much memory and which web APIs they need. |
+| Rust JS engines against QuickJS | ✔ done · mixed | The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts. |
+| QuickJS-ng as the JS engine | ✔ done · n/a | The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later. |
+| QuickJS runs in the emulators | ✔ done · successful | Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts. |
+| Mixed GCC releases on the ESP32-S3 | ⚠ open | On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2). |
 | J1 QuickJS on the P4 | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
+| Accept the page-script design | ✔ done · n/a | The owner accepted the design for running page scripts on the device, with scripts on for every site by default. |
+| Script hook in the core | ✔ done · successful | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
+| Noscript text shows when scripts run | ⚠ open | A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off. |
+| Page and scripts share one budget | ▶ in progress | Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit. |
+| QuickJS script host and size probe | ✔ done · mixed | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. |
 | Make room for J2 on S3 | ○ next | Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed. |
+| Table-driven bindings for the ESP32-S3 | ▶ in progress | Make each property and method that scripts can use cost far less flash, so the script features fit in the ESP32-S3's 8 MiB. |
 | DOM bindings and events for scripts | ⛔ blocked | Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity. |
 | Network APIs for scripts | ⛔ blocked | Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource. |
 | Corpus pages and a simulated day | ⛔ blocked | Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing. |
 | Scripts in the board firmware | ⛔ blocked | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. |
 | P4 script speed and soak | ⛔ blocked | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. |
 | Cache compiled scripts on storage | ⛔ blocked | Keep compiled scripts on the SD card so pages load faster, but only if the hardware shows that compiling is too slow. |
-| J2 minimal DOM and web APIs | ⛔ blocked | Give scripts a small DOM and the web calls small dashboards use. |
+| Scripts for small dashboard pages | ⛔ blocked | Give scripts a small DOM and the web calls small dashboards use. |
 | J3 remote browser mode | ⏸ parked | Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer. |
 | J4 auto local or remote mode | ⏸ parked | Pick local or remote rendering for each site automatically. |
-| Workspace skeleton | ✔ done · unrated | Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow. |
+| Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 <!-- END GENERATED: plain-words -->
 
 ## Ready now
@@ -188,6 +290,7 @@ flowchart TB
 <!-- BEGIN GENERATED: ready-now -->
 **host**
 
+- `js-defect-noscript-shown`: Noscript text shows when scripts run
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
 - `eng-defect-sim-eventsource-close`: Closed SimNet EventSource keeps thread
@@ -196,6 +299,8 @@ flowchart TB
 
 **docker**
 
+- `js-defect-s3-gcc-mismatch`: Mixed GCC releases on the ESP32-S3
+- `plat-defect-p4-qemu-alloc-abort`: Unexplained 64 MB allocation abort
 - `plat-defect-esp-panel-unsafe-new`: ESP panel constructor should be unsafe
 
 **hardware**
@@ -206,7 +311,13 @@ flowchart TB
 ## Running
 
 <!-- BEGIN GENERATED: running -->
-_None._
+**host**
+
+- `js-shared-budget`: Page and scripts share one budget
+- `js-lean-bindings`: Table-driven bindings for the ESP32-S3
+- `eng-paint-fidelity-effects`: Paint fidelity rules and faster effects
+- `eng-design-streaming-images`: Design: stream parsing, smaller image decodes
+- `plat-design-epaper`: Design: e-paper panel support
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -218,7 +329,7 @@ _None._
 ## Waiting on the owner
 
 <!-- BEGIN GENERATED: waiting-on-owner -->
-- `eng-m1-side-by-side-review`: M1 side-by-side review
+- `eng-m1-side-by-side-review`: Compare renders with real browsers
 - `js-decide-j2-s3-flash`: Make room for J2 on S3
 <!-- END GENERATED: waiting-on-owner -->
 
@@ -239,12 +350,12 @@ Generated on 2026-12-01.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
 - `eng-cookie-public-suffix-list`: Public suffix list for cookies (✔ done · n/a). Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left.
 - `eng-decide-shadow-shortcut`: Shadow shortcut: accept one-step pixel changes (✔ done · n/a). The owner chose to draw box shadows faster even though, rarely, a pixel comes out one colour step different.
-- `eng-raster-speed`: Raster speed: profile and pixel-identical fixes (✔ done · unrated). Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4.
-- `js-decide-j2-design`: Accept the J2 script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
+- `eng-raster-speed`: Faster drawing, same pixels (✔ done · successful). Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4.
+- `js-decide-j2-design`: Accept the page-script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
 - `js-defect-j2-hook-review`: Script hook review gaps (✔ fixed). A review of the script hook found ways for page scripts to use more memory than the page is allowed, and a few rules that were only half enforced.
 - `js-j2-net-streams`: Streaming connections on the network seam (✔ done · unrated). Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods.
-- `js-j2-quickjs-host`: QuickJS script host and size probe (✔ done · unrated). Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs.
-- `js-j2-script-hook`: Script hook in the core (✔ done · unrated). Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page.
+- `js-j2-quickjs-host`: QuickJS script host and size probe (✔ done · mixed). Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs.
+- `js-j2-script-hook`: Script hook in the core (✔ done · successful). Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page.
 
 </details>
 
@@ -256,9 +367,9 @@ Generated on 2026-12-01.
 - `doc-name-embedded-browser`: Name the project (✔ done · n/a). The owner chose the name embedded-browser.
 - `doc-public-repo`: Make the repository public (✔ done · n/a). The repository is public under MIT OR Apache-2.0, so test pages must be safe to publish.
 - `eng-blitz-builds-esp`: Blitz builds for ESP32 targets (✔ done · mixed). Find out whether Blitz compiles for the P4 and S3, how big the P4 image is, and whether Stylo spawns threads.
-- `eng-m0-go-no-go`: M0 go or no-go (✔ done · n/a). The owner chose go with Blitz: it builds for the P4 with two shallow shims, the image is 6.3 MiB and peak heap is at most 10.5 MB.
+- `eng-m0-go-no-go`: Go or no-go on Blitz (✔ done · n/a). The owner chose go with Blitz: it builds for the P4 with two shallow shims, the image is 6.3 MiB and peak heap is at most 10.5 MB.
 - `eng-m1-host-mvp`: M1 host MVP (↷ superseded). The core engine and simulator render the test pages on a PC, and taps follow links. Split into rendering, input, scrolling and keyboard slices.
-- `eng-m1-render`: M1 render slice (✔ done · unrated). The core library and the PC simulator load and draw the test pages, redrawing only what changed, within the memory budget.
+- `eng-m1-render`: First render through the core (✔ done · unrated). The core library and the PC simulator load and draw the test pages, redrawing only what changed, within the memory budget.
 - `eng-peak-heap`: Measure peak heap by category (✔ done · successful). Measure how much memory the engine needs for each corpus page, split by what uses it.
 - `eng-raster-estimate`: Estimate raster speed (✔ done · mixed). Time the two software rasterizers on the host to guess how fast the P4 will draw.
 - `eng-std-only-esp-idf`: Target ESP-IDF std only (✔ done · n/a). All Servo parts need std, so the engine runs on ESP-IDF std boards only; no_std chips are out.
@@ -269,9 +380,9 @@ Generated on 2026-12-01.
   - Wikipedia-scale heap test page (2026-11-28)
 - `eng-m1-blitz-fork-gaps`: Fix Blitz rendering gaps in fork (✔ done · unrated). The table caption, the search box's grey placeholder and the search box's width now render like Chromium, through our own copy of Blitz. The gradient difference turned out to be the screen's 16-bit colour, not a Blitz bug.
 - `eng-m1-heap-text-pages`: Heap on text-heavy pages (✔ done · unrated). Found where the memory goes on pages with a lot of text, cut some of it in our own code, and worked out which real pages fit on each board.
-- `eng-m1-scroll-strip-cache`: M1 scroll strip cache (✔ done · unrated). Dragging scrolls the page smoothly by copying from pre-drawn strips, drawing new strips a little at a time.
-- `eng-m1-touch-events-forms`: M1 touch, events and forms (✔ done · unrated). Tapping the screen follows links, presses buttons and focuses form fields; the simulator turns mouse clicks into taps.
-- `plat-defect-s3-paint-crash`: S3 crash in first paint (✔ fixed). The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum.
+- `eng-m1-scroll-strip-cache`: Scrolling from a strip cache (✔ done · unrated). Dragging scrolls the page smoothly by copying from pre-drawn strips, drawing new strips a little at a time.
+- `eng-m1-touch-events-forms`: Touch, events and forms (✔ done · unrated). Tapping the screen follows links, presses buttons and focuses form fields; the simulator turns mouse clicks into taps.
+- `plat-defect-s3-paint-crash`: ESP32-S3 crash in first paint (✔ fixed). The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum.
 - `ci-gate-engine-and-device-heap`: Gate engine heap and device total (✔ done · unrated). The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit.
 - `eng-content-encoding`: gzip and deflate in the core (✔ done · unrated). Pages are fetched compressed, which saves network time and bandwidth, and a tiny compressed file that expands to gigabytes cannot exhaust memory.
 - `eng-cookie-jar`: Cookie jar in the core (✔ done · unrated). Sites that remember a login or a setting through cookies now work, and the cookies that should last are kept across restarts.
@@ -285,7 +396,7 @@ Generated on 2026-12-01.
 - `eng-dither-rgb565`: Ordered dither in RGB565 (✔ done · unrated). Colours are now rounded to 16 bits with a fixed dot pattern tied to the position on the page, so a gradient looks smooth and the same page point is the same pixel however it was drawn or scrolled.
 - `eng-fork-text-heap`: Fork: cut text layout heap (✔ done · unrated). Change our Blitz (and if needed Parley) fork so text takes about half the memory, which lets medium-size articles fit on the P4.
 - `eng-load-status`: Load status of the last navigation (✔ done · unrated). Firmware can ask whether the page loaded instead of fetching it a second time to find out.
-- `eng-m1-blobstore-http-cache`: BlobStore and HTTP cache (✔ done · unrated). Pages and their files are kept on storage, so a repeated visit or the back button needs no network.
+- `eng-m1-blobstore-http-cache`: Storage and HTTP cache (✔ done · unrated). Pages and their files are kept on storage, so a repeated visit or the back button needs no network.
 - `eng-m1-onscreen-keyboard`: M1 on-screen keyboard (✔ done · unrated). A small keyboard drawn on the screen lets you type into text fields.
 - `eng-nav-heap-overhead`: Navigation costs about 1 MB extra (✔ done · unrated). Opening a page right after a heavy one used about 1 MB more memory than opening it fresh, because the old page was still in memory while the new one downloaded; the old page is now freed first.
 - `eng-truncate-page`: Cut a too-large page short (✔ done · unrated). A page that is too big for the device's memory is now shown from its start and ends with a note saying it was cut short, instead of being refused or crashing.
@@ -294,11 +405,11 @@ Generated on 2026-12-01.
 - `js-rust-engine-brimstone`: Brimstone as the device JS engine (✖ dead end). Check whether Brimstone, a JavaScript engine written in Rust, could replace QuickJS-ng on the device.
 - `js-rust-engine-nova`: Nova as the device JS engine (✖ dead end). Check whether Nova, a JavaScript engine written in Rust, could replace QuickJS-ng on the device.
 - `js-rust-engine-viperjs`: ViperJS as the device JS engine (✖ dead end). Check whether ViperJS, a young dependency-free JavaScript engine written in Rust with heap and time budgets, could replace QuickJS-ng on the device.
-- `plat-esp-adapters-s3-qemu`: Engine on the S3 in QEMU (✔ done · unrated). The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot.
+- `plat-esp-adapters-s3-qemu`: Engine on the ESP32-S3 in QEMU (✔ done · successful). The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot.
 - `ci-house-pins-and-cache`: CI pin checks and pinned actions (✔ done · unrated). CI fails when the Blitz, Parley and fearless_simd fork pins differ between the root and board manifests or when two stylo versions are built; third-party actions are pinned by commit; the over-limit GitHub cache was pruned to the newest entries.
 - `ci-keyboard-heap-gate`: Keyboard in the heap gate (✔ done · unrated). The memory test now shows the on-screen keyboard and checks that the device still fits.
 - `eng-cache-stale-on-error`: Stale copy on network error (✔ done · unrated). With the network down, a page you visited before still opens instead of an error.
-- `eng-cut-after-style`: Cut the page after styling it (✔ done · unrated). Large pages are now cut after the browser knows what is hidden and what makes a box, so the estimate is closer to the real memory and long articles show more, with the same safety margin.
+- `eng-cut-after-style`: Cut the page after styling it (✔ done · successful). Large pages are now cut after the browser knows what is hidden and what makes a box, so the estimate is closer to the real memory and long articles show more, with the same safety margin.
 - `eng-cut-gaps`: Styled cut: the gaps (✔ done · unrated). Long pages are cut the same way whether their images arrive early or late, taps on long pages no longer recount the whole page, and a few edge cases of the cut are fixed.
 - `eng-decide-page-heap-10`: Give pages 1 MB more heap? (✔ done · n/a). The owner decides whether to give pages 1 MB more of the 12 MB, with or without an emergency reserve in the board's allocator, in exchange for a smaller safety margin.
 - `eng-defect-cut-after-body`: Trailing comment empties the body (✔ fixed). If a page just over the memory budget ended with a comment after its body, the browser showed an empty page instead of dropping the comment.
@@ -311,7 +422,7 @@ Generated on 2026-12-01.
 - `js-on-device-s3`: JavaScript on the S3 boards too (✔ done · n/a). The owner decided that the S3 boards also run JavaScript on the device, although their flash is nearly full; room comes from trimming elsewhere, and raising the 8 MiB image budget needs the owner's approval.
 - `js-quickjs-emulated`: QuickJS runs in the emulators (✔ done · successful). Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts.
 - `plat-espnet-all-headers`: EspNet keeps every Set-Cookie (✔ done · unrated). A site that sets several cookies in one response now sets all of them on the device, not just one.
-- `plat-p4-speed-emulated`: P4 speed estimated in QEMU (✔ done · unrated). Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk.
+- `plat-p4-speed-emulated`: ESP32-P4 speed estimated in QEMU (✔ done · unrated). Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk.
 - `plat-s3-load-status`: S3 firmware uses load status (✔ done · unrated). The test firmware no longer downloads the page twice to find out whether it loaded.
 
 </details>
@@ -322,9 +433,9 @@ Generated on 2026-12-01.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 50 nodes (40 done, 6 next, 3 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 13 nodes (6 done, 2 next, 5 blocked)
-- [js - JavaScript](roadmap/tracks/js.md): 26 nodes (11 done, 1 next, 8 blocked, 2 parked, 4 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 54 nodes (40 done, 2 in progress, 6 next, 1 blocked, 4 parked, 1 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 15 nodes (6 done, 1 in progress, 3 next, 5 blocked)
+- [js - JavaScript](roadmap/tracks/js.md): 30 nodes (11 done, 2 in progress, 3 next, 8 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)
 <!-- END GENERATED: tracks -->
