@@ -232,6 +232,32 @@ fn the_probe_bindings_read_and_change_the_document() {
 }
 
 #[test]
+fn table_members_check_this_and_arguments_and_reflect_attributes() {
+    let p = Page::open(
+        "<div id=box></div>
+         <script>
+           const box = document.querySelector('#box');
+           const err = f => { try { f(); return 'no error'; } catch (e) { return e.name; } };
+           const get = (o, k) => Object.getOwnPropertyDescriptor(o, k).get;
+           console.log(err(() => get(Object.getPrototypeOf(Object.getPrototypeOf(box)), 'nodeType').call({})),
+                       err(() => box.querySelector()), err(() => box.addEventListener('x', 1)),
+                       err(() => box.addEventListener('x', null)));
+           box.id = 'renamed';
+           console.log(box.id, document.querySelector('#renamed') === box, Object.keys(Object.getPrototypeOf(box)).join());
+           console.log(typeof setTimeout, setTimeout.length, box.querySelector.name, 'querySelector' in box);
+         </script>",
+    );
+    assert_eq!(
+        p.info(),
+        [
+            "TypeError TypeError TypeError no error",
+            "renamed true tagName,id,innerHTML",
+            "function 1 querySelector true"
+        ]
+    );
+}
+
+#[test]
 fn a_click_reaches_listeners_and_can_prevent_the_default() {
     let mut p = Page::open(
         "<a id=link href=two style='display:block;width:200px;height:100px'>go</a>
