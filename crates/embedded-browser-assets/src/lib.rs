@@ -51,7 +51,7 @@ mod tests {
         let samples = [
             "The quick brown fox, 0123456789 !?&@#%",
             "Café über naïve Ångström ß © ± ½",
-            "Łódź Čeština Őű ğ ş ı Ž",
+            "Łódź Čeština Őű ğ ş ı Ž Ț ș ơ",
             "Αλφα βήτα Ωμέγα",
             "Привет мир Ёё Яы",
             "€ – — “” … • ™ ← → ↑ ↓ ≠ ≤ ■",

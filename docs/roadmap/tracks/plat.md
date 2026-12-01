@@ -15,12 +15,12 @@ flowchart TB
     plat_espnet_all_headers["✔ EspNet keeps every<br/>Set-Cookie"]
     plat_s3_load_status["✔ S3 firmware uses<br/>load status"]
     plat_p4_speed_emulated[/"✔ ESP32-P4 speed<br/>estimated in QEMU"/]
+    plat_s3_font_subset["✔ Smaller font set on<br/>the ESP32-S3"]
     plat_design_epaper["▶ Design: e-paper<br/>panel support"]
     plat_h1_p4_gate[/"⛔ First test on an<br/>ESP32-P4 board"/]
     plat_h2_s3_gate[/"⛔ First test on an<br/>ESP32-S3 board"/]
     plat_m2_p4_firmware["⛔ Browser firmware for<br/>the ESP32-P4"]
     plat_m3_s3_firmware["⛔ Browser firmware for<br/>the ESP32-S3"]
-    plat_s3_font_subset["○ Smaller font set on<br/>the ESP32-S3"]
     plat_p4_malloc_threshold[/"⛔ P4 malloc threshold<br/>on hardware"/]
     plat_defect_p4_qemu_alloc_abort>"⚠ Unexplained 64 MB<br/>allocation abort"]
     plat_defect_esp_panel_unsafe_new>"⚠ ESP panel<br/>constructor should be<br/>unsafe"]
@@ -29,16 +29,16 @@ flowchart TB
     plat_defect_s3_paint_crash ~~~ plat_espnet_all_headers
     plat_defect_s3_paint_crash ~~~ plat_s3_load_status
     plat_esp_adapters_s3_qemu ~~~ plat_p4_speed_emulated
-    plat_espnet_all_headers ~~~ plat_design_epaper
-    plat_s3_load_status ~~~ plat_h1_p4_gate
-    plat_p4_speed_emulated ~~~ plat_h2_s3_gate
-    plat_design_epaper ~~~ plat_m2_p4_firmware
+    plat_espnet_all_headers ~~~ plat_s3_font_subset
+    plat_s3_load_status ~~~ plat_design_epaper
+    plat_p4_speed_emulated ~~~ plat_h1_p4_gate
+    plat_s3_font_subset ~~~ plat_h2_s3_gate
+    plat_design_epaper ~~~ plat_h2_s3_gate
     plat_h1_p4_gate ~~~ plat_m2_p4_firmware
     plat_h2_s3_gate ~~~ plat_m3_s3_firmware
-    plat_m2_p4_firmware ~~~ plat_s3_font_subset
-    plat_m2_p4_firmware ~~~ plat_p4_malloc_threshold
-    plat_m3_s3_firmware ~~~ plat_defect_p4_qemu_alloc_abort
-    plat_s3_font_subset ~~~ plat_defect_esp_panel_unsafe_new
+    plat_h2_s3_gate ~~~ plat_p4_malloc_threshold
+    plat_m2_p4_firmware ~~~ plat_defect_p4_qemu_alloc_abort
+    plat_m3_s3_firmware ~~~ plat_defect_esp_panel_unsafe_new
     plat_p4_malloc_threshold ~~~ plat_defect_esp_spi_bounce
     plat_defect_s3_paint_crash --> plat_esp_adapters_s3_qemu
     plat_h1_p4_gate --> plat_m2_p4_firmware
@@ -61,10 +61,9 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class plat_boards_p4_first decided
     class plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu succ
-    class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated unrated
+    class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_s3_font_subset unrated
     class plat_design_epaper inprog
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold blocked
-    class plat_s3_font_subset next
     class plat_defect_p4_qemu_alloc_abort,plat_defect_esp_panel_unsafe_new,plat_defect_esp_spi_bounce finding
 ```
 <!-- END GENERATED: track-plat -->
@@ -79,7 +78,7 @@ flowchart TB
 | `plat-h2-s3-gate` | First test on an ESP32-S3 board | experiment | hardware | blocked | unrated |  |  | eng-blitz-builds-esp |  |  |  |  |
 | `plat-m2-p4-firmware` | Browser firmware for the ESP32-P4 | feature | hardware | blocked | unrated |  |  | plat-h1-p4-gate, eng-m1-side-by-side-review, eng-m1-touch-events-forms, eng-m1-scroll-strip-cache |  |  |  |  |
 | `plat-m3-s3-firmware` | Browser firmware for the ESP32-S3 | feature | hardware | blocked | unrated |  |  | plat-h2-s3-gate, eng-m1-side-by-side-review, eng-m1-touch-events-forms, eng-m1-scroll-strip-cache |  |  |  |  |
-| `plat-s3-font-subset` | Smaller font set on the ESP32-S3 | feature | host | next | unrated |  |  | js-decide-j2-s3-fonts |  |  |  |  |
+| `plat-s3-font-subset` | Smaller font set on the ESP32-S3 | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | js-decide-j2-s3-fonts |  |  |  | scripts/font-subset.py; crates/embedded-browser-assets/fonts-wgl4/README.md; crates/embedded-browser-assets/src/lib.rs |
 | `plat-defect-s3-paint-crash` | ESP32-S3 crash in first paint | defect | docker | done | unrated | 2026-11-27 | 2026-11-28 | eng-blitz-builds-esp |  |  |  | https://github.com/lhns/embedded-browser/pull/11; https://github.com/lhns/fearless_simd/tree/xtensa-align16; docs/m0/emulation-results.md; docs/adr/0007-xtensa-fork-and-soft-atomics.md |
 | `plat-esp-adapters-s3-qemu` | Engine on the ESP32-S3 in QEMU | feature | docker | done | successful | 2026-11-29 | 2026-11-29 | eng-m1-render, plat-defect-s3-paint-crash |  |  | The engine renders the dashboard at 800x480 on the S3 in QEMU, from flash and over emulated Ethernet, bit-identical to the host render | docs/plat/s3-qemu-browser.md; crates/embedded-browser-esp; boards/s3-qemu-browser; scripts/qemu-s3-browser.sh; PR #22 |
 | `plat-espnet-all-headers` | EspNet keeps every Set-Cookie | feature | docker | done | unrated | 2026-11-30 | 2026-11-30 | eng-cookie-jar |  |  | EspNet drives esp_http_client directly with an event handler, so every Set-Cookie of a response reaches the core, not the last or first | crates/embedded-browser-esp/src/net.rs; crates/embedded-browser-esp/src/headers.rs |
@@ -100,7 +99,7 @@ flowchart TB
 | `plat-h2-s3-gate` | First test on an ESP32-S3 board |  |  | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. | Done when: a tiny firmware exercising Arc and atomics in PSRAM passes on an S3, and the H1 metrics are measured at 800x480. Run by the owner. Also set Config::strip_margin per board: the S3-BOX-3 at 800x480 with margin 600 is about 2.7 MB of strips, a lot on an 8 MB chip (docs/m1/heap.md). |  |  |  |  |
 | `plat-m2-p4-firmware` | Browser firmware for the ESP32-P4 |  |  | Browser firmware for the ESP32-P4 board with display, touch, Wi-Fi and HTTPS. | Done when: Wikipedia renders on the P4 hardware and scrolls by touch (DSI, GT911, Wi-Fi via esp-hosted on the C6, HTTPS). |  |  |  |  |
 | `plat-m3-s3-firmware` | Browser firmware for the ESP32-S3 |  |  | Browser firmware for the two ESP32-S3 boards. | Done when: pages render and scroll by touch on the S3-BOX-3 (SPI) and then the 7-inch RGB board. If H2 fails on atomics, the S3 uses a software-atomics target spec (any Rust Arc or Mutex in PSRAM is affected, whatever the engine). Set Config::strip_margin for the board: 800x480 with margin 600 is about 2.7 MB of strips, too much for an 8 MB chip, so budget the S3 heap with the strip cache counted (docs/m1/heap.md). |  |  |  |  |
-| `plat-s3-font-subset` | Smaller font set on the ESP32-S3 |  |  | Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash. | Per js-decide-j2-s3-fonts: the ~WGL4 subset of Noto Sans Regular and Bold (about 172 KB instead of 408 KB) on the S3 only; the P4 keeps the full fonts. Done when: the S3 image uses the subset, its size gate passes with the rest of J2 refitted, and the S3 QEMU golden still matches. |  |  |  |  |
+| `plat-s3-font-subset` | Smaller font set on the ESP32-S3 |  |  | Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash. | Per js-decide-j2-s3-fonts: the ~WGL4 subset of Noto Sans Regular and Bold (about 172 KB instead of 408 KB) on the S3 only; the P4 keeps the full fonts. Done when: the S3 image uses the subset, its size gate passes with the rest of J2 refitted, and the S3 QEMU golden still matches. Built 2026-12-01: scripts/font-subset.py (pyftsubset) writes crates/embedded-browser-assets/fonts-wgl4/ (Latin-1, Latin Extended-A and B, Greek, Cyrillic, punctuation, currency, letterlike, arrows, maths, geometric shapes; 172 396 B for both); the `fonts-wgl4` feature on embedded-browser-assets, passed through embedded-browser, is enabled by boards/s3-qemu-browser only. A cmap test covers Latin Extended, Greek, Cyrillic and symbols, and checks CJK is absent. |  |  |  |  |
 | `plat-defect-s3-paint-crash` | ESP32-S3 crash in first paint |  |  | The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum. | Done 2026-11-28. Cause: an Xtensa LLVM bug (espressif/llvm-project#140, open). Frames with locals aligned above 16 realign SP with a plain add after entry and then read stack arguments from the moved SP; fearless_simd's align(32/64) vector types trigger it in 4 vello_cpu functions. Not QEMU, not the heap. Fix: our fork lhns/fearless_simd, branch xtensa-align16 (patch f7044ee on the 1.3.0 release commit 2ac6acd), pinned by boards/p4-function-ev/Cargo.toml; nothing filed upstream (ADR 0007). Result: 0 realigning functions (scripts/scan-xtensa-realign.py) and the S3 QEMU hello-Blitz runs to eb-hello: done, checksum a144357b, identical to host and P4. CI (qemu-s3) builds, scans and boots it. Same work: malloc threshold 4096 -> 256 with a 96 KB internal reserve, the P4 QEMU hello-Blitz run, icount timing, and the S3 software-atomics target, now the S3 default. |  |  |  |  |
 | `plat-esp-adapters-s3-qemu` | Engine on the ESP32-S3 in QEMU | The screenshot is bit-identical to `embedded-browser-sim --headless testpages/dashboard.html --size 800x480` (AE 0), dithering included, from flash and over HTTP. | The engine renders the dashboard at 800x480 on the S3 in QEMU, from flash and over emulated Ethernet, bit-identical to the host render | The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot. | Done when: the ESP adapters (esp_lcd panel, Net over esp_http_client, touch skeleton) exist, the firmware renders a corpus page in QEMU and its screenshot matches a golden locally and in CI. Done 2026-11-29: crates/embedded-browser-esp (EspLcdPanel, EspNet with worker threads and Mutex/Condvar queues, FT6x36/GT911 over embedded-hal I2C, unverified) and boards/s3-qemu-browser. The QEMU screendump equals the host simulator's 800x480 render pixel for pixel, flash and HTTP runs alike. PSRAM peak 2.5 MB, internal peak 278 of 479 KB with malloc threshold 0 (256 exhausted internal RAM), app image 7.16 MiB under the 8 MiB budget, 0 realigning functions. OpenCores Ethernet works (DHCP in about 1.3 s); HTTPS, touch and real panels are untested. | 2026-12-01 |  |  |  |
 | `plat-espnet-all-headers` | EspNet keeps every Set-Cookie |  | EspNet drives esp_http_client directly with an event handler, so every Set-Cookie of a response reaches the core, not the last or first | A site that sets several cookies in one response now sets all of them on the device, not just one. | Done 2026-11-30: esp-idf-svc 0.54 keeps one value per header name and has no event hook, so EspNet uses sys::esp_http_client_* with its own ON_HEADER handler. The header filter (headers.rs, no ESP types) is tested on the host with rustc --test (CI does not run it). Compiles for the S3 (built in the qemu-s3 job); HTTP GET checked in QEMU, not on hardware. EspNetConfig::max_redirects is gone. |  |  |  |  |

@@ -858,20 +858,20 @@
   title: "Smaller font set on the ESP32-S3"
   track: plat
   kind: feature
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence: ["scripts/font-subset.py", "crates/embedded-browser-assets/fonts-wgl4/README.md", "crates/embedded-browser-assets/src/lib.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: [js-decide-j2-s3-fonts]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-01
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash."
-  notes: "Per js-decide-j2-s3-fonts: the ~WGL4 subset of Noto Sans Regular and Bold (about 172 KB instead of 408 KB) on the S3 only; the P4 keeps the full fonts. Done when: the S3 image uses the subset, its size gate passes with the rest of J2 refitted, and the S3 QEMU golden still matches."
+  notes: "Per js-decide-j2-s3-fonts: the ~WGL4 subset of Noto Sans Regular and Bold (about 172 KB instead of 408 KB) on the S3 only; the P4 keeps the full fonts. Done when: the S3 image uses the subset, its size gate passes with the rest of J2 refitted, and the S3 QEMU golden still matches. Built 2026-12-01: scripts/font-subset.py (pyftsubset) writes crates/embedded-browser-assets/fonts-wgl4/ (Latin-1, Latin Extended-A and B, Greek, Cyrillic, punctuation, currency, letterlike, arrows, maths, geometric shapes; 172 396 B for both); the `fonts-wgl4` feature on embedded-browser-assets, passed through embedded-browser, is enabled by boards/s3-qemu-browser only. A cmap test covers Latin Extended, Greek, Cyrillic and symbols, and checks CJK is absent."
 
 - id: js-j2-dom-bindings
   title: "DOM bindings and events for scripts"
