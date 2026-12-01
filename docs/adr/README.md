@@ -16,3 +16,4 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0010](0010-storage-is-a-cache-not-swap.md) | Storage is a cache, not swap | Accepted |
 | [0011](0011-script-host-on-the-dom-thread.md) | Script host on the DOM thread (J2 design) | Accepted (owner, 2026-12-01) |
 | [0012](0012-panel-pixel-format.md) | Panel pixel format as a type parameter (e-paper: [docs/plat/epaper.md](../plat/epaper.md)) | Proposed |
+| [0013](0013-panel-backend-trait.md) | Panel backend trait in the core (e-paper and LCD backends) | Proposed |
