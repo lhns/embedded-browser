@@ -22,11 +22,9 @@
 
 use url::Url;
 
-use crate::cache::parse_http_date;
+use crate::cache::{CLOCK_SET, parse_http_date};
 use crate::psl::is_public_suffix;
 
-/// Unix seconds of 2020-01-01: an earlier clock is taken as not set.
-const CLOCK_SET: u64 = 1_577_836_800;
 /// Longest accepted name plus value.
 const MAX_PAIR: usize = 4096;
 /// The store key of the persisted jar.

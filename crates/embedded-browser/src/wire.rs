@@ -27,10 +27,12 @@ use std::collections::HashMap;
 
 use url::Url;
 
+use crate::cache::wall_clock;
 use crate::cookies::{self, Jar};
 use crate::encoding;
 use crate::net::{
-    Message, Method, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind,
+    Message, Method, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind, header,
+    is_http,
 };
 
 type Completion = (ReqId, Result<Response, NetError>);
@@ -73,19 +75,9 @@ impl Wire {
     }
 }
 
-fn wall_clock() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
 pub(crate) struct WireNet<'a, N: Net> {
     pub wire: &'a mut Wire,
     pub net: &'a mut N,
-}
-
-fn is_http(url: &str) -> bool {
-    url.starts_with("http://") || url.starts_with("https://")
 }
 
 fn is_ws(url: &str) -> bool {
@@ -105,7 +97,7 @@ fn cookie_url(url: &str) -> Option<Url> {
 }
 
 fn has_header(r: &Request, name: &str) -> bool {
-    r.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case(name))
+    header(&r.headers, name).is_some()
 }
 
 impl<N: Net> WireNet<'_, N> {
@@ -123,11 +115,7 @@ impl<N: Net> WireNet<'_, N> {
         Ok(r)
     }
 
-    fn store_cookies(&mut self, r: &Response) {
-        self.store_cookies_of(&r.url, &r.headers);
-    }
-
-    fn store_cookies_of(&mut self, url: &str, headers: &[(String, String)]) {
+    fn store_cookies(&mut self, url: &str, headers: &[(String, String)]) {
         if !is_http(url) && !is_ws(url) {
             return;
         }
@@ -159,17 +147,17 @@ impl<N: Net> WireNet<'_, N> {
 fn follow(request: &Request, status: u16, location: &str) -> Result<Request, NetError> {
     let target = Url::parse(&request.url)
         .and_then(|base| base.join(location))
-        .map_err(|e| NetError::Failed(format!("redirect to {location}: {e}")))?;
+        .map_err(|e| NetError::Redirect(format!("to {location}: {e}")))?;
     if !matches!(target.scheme(), "http" | "https") {
-        return Err(NetError::Failed(format!("redirect to {target}")));
+        return Err(NetError::Redirect(format!("to {target}")));
     }
     let mut next = request.clone();
     next.url = target.into();
     let same_origin = Url::parse(&request.url)
         .is_ok_and(|u| Url::parse(&next.url).is_ok_and(|n| u.origin() == n.origin()));
     if request.same_origin && !same_origin {
-        return Err(NetError::Failed(format!(
-            "redirect to another origin: {}",
+        return Err(NetError::Redirect(format!(
+            "to another origin: {}",
             next.url
         )));
     }
@@ -192,10 +180,7 @@ fn follow(request: &Request, status: u16, location: &str) -> Result<Request, Net
 }
 
 fn location(headers: &[(String, String)]) -> Option<&str> {
-    headers
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case("location"))
-        .map(|(_, v)| v.as_str())
+    header(headers, "location")
 }
 
 fn is_redirect(status: u16, headers: &[(String, String)]) -> bool {
@@ -246,7 +231,7 @@ impl<N: Net> WireNet<'_, N> {
     ) -> Option<StreamEvent> {
         self.net.close(id, 1000);
         let next = if flight.left == 0 {
-            Err(NetError::Failed("too many redirects".into()))
+            Err(NetError::Redirect("too many hops".into()))
         } else {
             follow(
                 &flight.request,
@@ -293,11 +278,11 @@ impl<N: Net> Net for WireNet<'_, N> {
             let caller = flight.caller;
             let result = match result {
                 Ok(r) => {
-                    self.store_cookies(&r);
+                    self.store_cookies(&r.url, &r.headers);
                     if !is_redirect(r.status, &r.headers) {
                         self.finish(flight.request.max_bytes, r)
                     } else if flight.left == 0 {
-                        Err(NetError::Failed("too many redirects".into()))
+                        Err(NetError::Redirect("too many hops".into()))
                     } else {
                         match follow(
                             &flight.request,
@@ -381,7 +366,7 @@ impl<N: Net> Net for WireNet<'_, N> {
                     let url = flight.request.url.clone();
                     let redirect =
                         flight.kind == StreamKind::EventSource && is_redirect(status, &headers);
-                    self.store_cookies_of(&url, &headers);
+                    self.store_cookies(&url, &headers);
                     if !redirect {
                         StreamEvent::Open {
                             status,
@@ -543,7 +528,7 @@ mod tests {
         let (got, event) = net.poll_stream().unwrap();
         assert_eq!(got, away);
         assert!(
-            matches!(event, StreamEvent::Closed(Err(NetError::Failed(m))) if m.contains("another origin"))
+            matches!(event, StreamEvent::Closed(Err(NetError::Redirect(m))) if m.contains("another origin"))
         );
         assert_eq!(inner.requests.len(), 3);
     }
