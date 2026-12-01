@@ -53,7 +53,7 @@ use crate::script::{HostCx, LogLevel, LogLine, ScriptHost};
 use crate::strips::Strips;
 use crate::{Config, DamageRects, LoadStatus, Rect};
 
-type Queue = Arc<Mutex<Vec<(BlitzRequest, Box<dyn NetHandler>)>>>;
+pub(crate) type Queue = Arc<Mutex<Vec<(BlitzRequest, Box<dyn NetHandler>)>>>;
 
 /// Blitz's side of the net seam: queue only, never block.
 struct QueueNet(Queue);
@@ -261,6 +261,8 @@ pub(crate) struct Engine {
     js: JsPage,
     /// Lines for the board's log, drained by `Browser`.
     logs: Vec<LogLine>,
+    /// Milliseconds spent in host calls in this tick, against `TICK_JS_MS`.
+    js_ms: f64,
     start: Instant,
     renderer: Option<(u16, u16, VelloCpuImageRenderer)>,
     rgba: Vec<u8>,
@@ -311,6 +313,7 @@ impl Engine {
             scripts_on: false,
             js: JsPage::default(),
             logs: Vec::new(),
+            js_ms: 0.0,
             start: Instant::now(),
             renderer: None,
             rgba: Vec::new(),
@@ -466,6 +469,7 @@ impl Engine {
     }
 
     pub fn tick<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
+        self.js_ms = 0.0;
         self.step_fling();
         let mut delivered = false;
         while let Some((id, result)) = net.poll() {
@@ -1306,6 +1310,7 @@ impl Engine {
                 js: &mut self.js,
                 net: &mut *net,
                 logs: &mut self.logs,
+                loads: &self.queue,
                 now_ms: now,
                 room,
                 script_bytes,
@@ -1358,7 +1363,7 @@ impl Engine {
         self.config
             .limits
             .page_heap
-            .saturating_sub(self.css_reserve + self.js.reserve + rest)
+            .saturating_sub(self.css_reserve + self.js.reserve + rest + cost::NOTE)
     }
 
     /// Call the host with the document. Returns `None` without a document.
@@ -1375,11 +1380,14 @@ impl Engine {
             js: &mut self.js,
             net,
             logs: &mut self.logs,
+            loads: &self.queue,
             now_ms: now,
             room,
             script_bytes: self.config.limits.script_bytes,
         };
+        let t0 = Instant::now();
         let r = env.call(doc, f);
+        self.js_ms += t0.elapsed().as_secs_f64() * 1000.0;
         self.after_host();
         Some(r)
     }
@@ -1501,14 +1509,31 @@ impl Engine {
         if self.js.phase == dom::Phase::Fetching
             && self.js.scripts.iter().all(|s| s.source.is_some())
         {
-            let scripts = dom::page_scripts(&std::mem::take(&mut self.js.scripts));
+            let slots = std::mem::take(&mut self.js.scripts);
+            // A later cut may have dropped a script since they were collected: then none runs.
+            let doc = self.doc.as_ref();
+            let lost = slots
+                .iter()
+                .any(|s| doc.and_then(|d| d.get_node(s.node)).is_none());
+            if lost {
+                self.log(
+                    LogLevel::Warn,
+                    "a script was cut before it ran: scripts off",
+                );
+                self.js.phase = dom::Phase::Off;
+                self.js.reserve = 0;
+                return;
+            }
+            let scripts = dom::page_scripts(&slots);
             self.js.phase = dom::Phase::Started;
             self.js.ran = true;
             started = true;
             self.call_host(net, host, |h, cx| h.start(cx, &scripts));
         }
         if self.js.running() {
-            self.call_host(net, host, |h, cx| h.run_tasks(cx, TICK_JS_MS));
+            // What the tick's other JS entries (responses, the page scripts) took counts too.
+            let left = (f64::from(TICK_JS_MS) - self.js_ms).max(0.0) as u32;
+            self.call_host(net, host, |h, cx| h.run_tasks(cx, left));
         }
         let quiet = self.pending.is_empty() && lock(&self.queue).is_empty();
         if self.js.phase == dom::Phase::Started && !started && quiet {
@@ -1976,6 +2001,11 @@ impl Engine {
     #[cfg(test)]
     pub fn has_document(&self) -> bool {
         self.doc.is_some()
+    }
+
+    #[cfg(test)]
+    pub fn script_charge(&self) -> usize {
+        self.js.dom.charge()
     }
 
     #[cfg(test)]
@@ -2464,6 +2494,7 @@ struct HostEnv<'a, H> {
     js: &'a mut JsPage,
     net: &'a mut dyn EngineNet,
     logs: &'a mut Vec<LogLine>,
+    loads: &'a Queue,
     now_ms: u64,
     room: usize,
     script_bytes: usize,
@@ -2477,6 +2508,7 @@ impl<H: ScriptHost> HostEnv<'_, H> {
         let mut dom = DomFacade {
             doc,
             st: &mut js.dom,
+            loads: self.loads,
         };
         let mut io = HostIo {
             net: &mut *self.net,
