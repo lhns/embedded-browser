@@ -1385,6 +1385,7 @@ dependencies = [
  "blitz-traits",
  "data-url",
  "embedded-browser",
+ "embedded-browser-js",
  "image",
  "kurbo",
  "parley",
