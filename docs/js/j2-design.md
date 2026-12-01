@@ -305,9 +305,36 @@ The spike ran the corpus in exactly this order ("in document order, inline and e
 
 The 12 MB engine heap is 2.0 MB fixed, plus `page_heap` (9 MB), plus 1 MB of margin for shapes the fit has not seen (docs/m1/truncate.md).
 
+**Amended (owner, 2026-12-01): one budget for the page and its scripts.** The page's ledger plus the live JS bytes stays within `page_heap`. This replaces the fixed 1.5 MB slice once the scripts run. The rest of this section describes the reservation before the change. Where it differs, this block governs:
+- **First cut:** unchanged. A page whose scripts may run is cut with `js_heap` held back, because the scripts run after the cut, so no page shows less than before. The hold-back is released just before `start`.
+- **From `start` on:** the room the page leaves is shared:
+  - **DOM writes** are checked as `charge + bytes + live JS bytes ≤ room`.
+  - **The JS limit** is `room − charge`. The core sets it at every JS entry and lowers it after every charge, before JS runs again.
+  - **`room`** is `page_heap` less the reserves, the rest of the ledger and `cost::NOTE`.
+- **The meter:** the host counts its heap into a `JsMeter` that the core reads, and its allocator refuses a block that would pass the meter's limit. The engine reports that refusal as out of memory.
+  - QuickJS's own `JS_SetMemoryLimit` is not used for this: the limit has to move during an entry, and both sides must count in the same unit.
+  - A refused DOM write is retried once by the host after a GC, in its bindings, outside the core's call.
+- **Later cuts and resources:** after `start`, `fit_page` and image and stylesheet delivery count the live JS bytes in place of the hold-back.
+  - Before the cut check would cut the page because of them, it asks the host to collect garbage, at most once per tick, and checks again.
+  - **Consequence:** later cuts now depend on GC timing, which the fixed reservation avoided, and content cut for JS bytes does not come back. The first cut stays deterministic.
+- **Checked** (all in PR #50):
+  - **Both sides growing in one turn never pass the room** (`the_page_and_its_scripts_never_pass_the_budget_together`, `a_dom_write_is_refused_while_js_holds_the_room_and_taken_after_a_gc`).
+  - **QuickJS's count against the allocator:** at a 5 MB heap, the engine's count (`alloc.rs`'s per-block accounting, usable size plus 8 B) equals the allocator's bytes to within 0.01 %, on x86_64 and wasm32 alike (`measure js-heap`). No factor is needed. As everywhere in the gate, malloc's own per-block overhead is not counted. The engine's count does model it as 8 B per block.
+  - **The heap-cap `script-fill` row:** a script fills all the room the page leaves (8.25 MB), then `:hover` reveals a large section. The section is cut and the script's further allocations are refused. Engine 9.87 MB and device 11.06 MB on wasm32, under the 12 and 18 MB caps.
+  - **GC pause** (`measure js-heap`, a full collection):
+
+    | heap | target | all live | half garbage |
+    |---|---|---|---|
+    | 1.5 MB of objects (2.4 MB heap) | x86_64 | 1.2 ms | 1.8–2.0 ms |
+    | 1.5 MB of objects (2.4 MB heap) | wasm32 under Node | 1.9–2.1 ms | 2.7–5.6 ms |
+    | 5 MB of objects (5.8 MB heap) | x86_64 | 2.3–3.0 ms | 3.4–5.0 ms |
+    | 5 MB of objects (5.8 MB heap) | wasm32 under Node | 4.0–8.2 ms | 8.3–10.6 ms |
+
+    At the 10–20 times the host's time estimated for the P4 (docs/m1/truncate.md), a full GC of a 5 MB heap is about 25–100 ms, so it can pass the 30 ms tick budget alone. QuickJS has no incremental GC. A page whose scripts keep several MB live pays such pauses whenever QuickJS's allocation threshold fires. A ceiling on the JS share would bound them; it is not set (open, below).
+
 - **`Limits::js_heap`, default 1.5 MB on the P4:**
   - **Reserved on script pages:** on a page whose scripts may run under `Config::scripts` (section 0) and whose kept tree has a classic script or an element with an `on*` attribute (the first cut's walk checks both), `fit_page`'s budget is `page_heap − rules − images − reserve − js_heap`. A script page shows up to 7.5 MB of laid-out page. A page without scripts, or one that a board's policy excludes, loses nothing. The cost on real pages is the table in section 0.
-  - **Fixed, not live:** it is a fixed reservation, as `css_reserve` is. Charging the live JS heap would make the cut depend on GC timing. The reservation is deterministic.
+  - **Fixed, not live (first cut only since the amendment above):** it is a fixed reservation, as `css_reserve` is. Charging the live JS heap would make the cut depend on GC timing. The reservation is deterministic.
   - **The JS limit:** `JS_SetMemoryLimit(js_heap)`. QuickJS counts every allocation it makes through rquickjs's allocator hook: runtime, context, wrappers, strings and bytecode.
   - **Why 1.5 MB:** htmx peaks at 959 KB with source and 817 KB from stripped bytecode (quickjs-emulated). Native wrappers are smaller than the M0 stub's JS objects, so 1.5 MB leaves about 0.7 MB for growth in a 24 h run. Accepted by the owner (2026-12-01). The S3 boards set their own (smaller) limits.
 - **Rust-side host state** sits outside QuickJS's count, so it is bounded by counts:
@@ -595,7 +622,7 @@ The core side of sections 0–4, built with a mock host (`src/script_tests.rs`).
 9. **A prevented Enter keydown no longer submits.** This holds for every page, sink or host. The core's implicit submission used to run anyway, against `EventSink`'s documented contract.
 10. **Attribute charge is the live delta.** `setAttribute` charges new minus old bytes, and removal gives them back. A monotonic total would let a dashboard that rewrites an attribute every second exhaust the budget within a day.
 11. **Nodes inserted since the last cut check stay charged at the detached weight** (`fresh`) until the next check counts them as laid out. A create-and-append loop is bounded within one JS turn.
-12. **The room for the charge is what the ledger leaves.** That is `page_heap` less the reserves and the rest of the ledger, as the text says. Consequence: **on a page the cut filled, scripts can create almost nothing** (`a_page_the_cut_filled_leaves_scripts_no_room_for_nodes`). The corpus pages are not cut. See open points.
+12. **The room for the charge is what the ledger leaves.** That is `page_heap` less the reserves and the rest of the ledger, as the text says. Consequence: **on a page the cut filled, scripts can create almost nothing** The corpus pages are not cut. *Settled by the one-budget amendment (section 4): the hold-back is the scripts' once they start (`the_hold_back_goes_once_scripts_start`).*
 13. **`set_value` writes the `value` attribute.** It is Blitz's only path to a text field's editor, so the default value changes too.
 14. **`is_idle` ignores the host's requests,** as it ignores timers and streams; `src` scripts in flight and a pending `load` count. **`<noscript>` subtrees are skipped** when collecting: they are parsed as markup (the parser runs with scripting off), so a script inside one would otherwise run.
 
@@ -611,7 +638,7 @@ The core side of sections 0–4, built with a mock host (`src/script_tests.rs`).
 - The room for the charge leaves space for the cut note (`cost::NOTE`).
 
 **Open:**
-- The room for script-created nodes on cut pages (point 12): keep the literal rule (cut pages get `RangeError`), or hold part of the budget back for the charge.
+- ~~The room for script-created nodes on cut pages (point 12)~~: settled by the one-budget amendment (section 4).
 - `change` for selects and ranges waits for `eng-select-and-range-inputs`.
 - `<noscript>` content still shows on pages whose scripts run, a parser setting (`scripting_enabled`).
 
