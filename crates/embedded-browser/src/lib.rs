@@ -40,6 +40,8 @@ mod events;
 mod keyboard;
 mod net;
 mod phase;
+mod psl;
+mod psl_data;
 mod script;
 mod strips;
 mod wire;

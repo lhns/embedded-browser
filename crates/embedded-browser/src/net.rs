@@ -113,6 +113,10 @@ impl std::fmt::Display for NetError {
 /// `fetch` must not block: it starts the request and returns. Completions are returned by
 /// `poll`, which [`Browser::tick`](crate::Browser::tick) drains. Every fetched id must
 /// complete exactly once (success or error) unless it is cancelled.
+///
+/// Ids must be unique for the life of the `Net`: never reused, even after completion or
+/// cancel (a counter does it). The core follows a redirect with a new `fetch` and keeps
+/// the first hop's id for the caller, so a reused id could stand for two requests at once.
 pub trait Net {
     fn fetch(&mut self, request: Request) -> ReqId;
 

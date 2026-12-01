@@ -1519,20 +1519,39 @@
   title: "Public suffix list for cookies"
   track: eng
   kind: owner-decision
-  state: blocked
-  outcome: unrated
+  state: done
+  outcome: n/a
   evidence: ["crates/embedded-browser/src/cookies.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: [eng-cookie-jar]
   replaced_by: []
   lane: owner
-  start: ""
-  end: ""
+  start: 2026-11-30
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left."
-  notes: "Tried 2026-11-30, not shipped: the psl crate (list compiled into code, ICANN and private) adds about 718 KB to a host release binary at opt-level s (831,488 against 113,664 bytes for a trivial binary). Headroom to the 8 MiB budget on main: S3 JS image 122 KB (8,266,480), S3 7.21 MiB (825 KB), P4 1.7 MB, P4 JS 1.0 MB. So it fits every image but the S3 with JS. Options for the owner: raise the S3 JS budget; a compact generated table (a sorted, reversed-label blob of roughly 50-70 KB, with a build step); psl only where there is room (feature flag per board); or keep the 16 two-label suffixes. The cookie jar keeps the 16."
+  notes: "Tried 2026-11-30, not shipped: the psl crate (list compiled into code, ICANN and private) adds about 718 KB to a host release binary at opt-level s (831,488 against 113,664 bytes for a trivial binary), too much for the S3 JS image (122 KB of headroom). Owner decision 2026-12-01: use a compact generated table on every board instead of the crate. Built as eng-cookie-psl-table."
+
+- id: eng-cookie-psl-table
+  title: "Compact public suffix table"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["scripts/psl-gen.py", "crates/embedded-browser/src/psl.rs", "crates/embedded-browser/src/psl_data.rs", "crates/embedded-browser/src/cookies.rs", "crates/embedded-browser/src/net_tests.rs"]
+  verdict_quote: ""
+  headline: "A Domain attribute is refused when it is a public suffix, looked up in a 67 KB generated table (+68 KB in the S3 image) of the whole list (ICANN and private) with wildcards and exceptions"
+  depends_on: [eng-cookie-public-suffix-list]
+  replaced_by: []
+  lane: host
+  start: 2026-12-01
+  end: 2026-12-01
+  folded: []
+  overview: false
+  plain: "A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford."
+  notes: "Done 2026-12-01. scripts/psl-gen.py turns the list (version 2026-11-29_08-21-45_UTC) into a trie of reversed labels, 6 bits a character, identical subtrees stored once: ICANN only 39,943 bytes, ICANN and private 67,108 bytes (chosen, under the 70 KB limit). Regenerate by downloading the list and running the script; the build never fetches it. Tests: co.uk, github.io, a wildcard (*.ck) and an exception (!www.ck), a trailing dot on host or Domain, and a Domain equal to a suffix host (kept host-only, RFC 6265). Replaces the 16 hard-coded suffixes. Measured in CI (qemu-s3, same job on main 87fe873 and on the PR): S3 app image 7,562,800 to 7,631,120 bytes (+68,320), S3 with JS 8,266,400 to 8,334,656 (+68,256), leaving 53,952 bytes under the 8 MiB budget (budget.toml unchanged); P4 images unchanged."
 
 - id: eng-defect-cut-before-subresources
   title: "Cut while images are in flight"
