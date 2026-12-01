@@ -28,14 +28,56 @@ pub struct EspLcdPanel {
     swap_bytes: bool,
 }
 
-// SAFETY: the panel handle and the bounce buffer are owned by this value; esp_lcd panels
-// can be driven from any task as long as one task at a time does.
+// SAFETY: the panel handle (deleted on drop) and the bounce buffer are owned by this value and
+// nothing else keeps them; esp_lcd panels can be driven from any task as long as one task at a
+// time does, and `&mut self` is that one.
 unsafe impl Send for EspLcdPanel {}
 
 impl EspLcdPanel {
-    /// Wrap an initialised panel of `width` x `height` pixels. Allocates a bounce buffer of
-    /// `width * bounce_rows` pixels in internal DMA-capable RAM.
-    pub fn new(
+    /// QEMU's virtual RGB panel (Espressif's `esp_lcd_qemu_rgb`) at 16 bpp, created, reset and
+    /// initialised, with a bounce buffer of `bounce_rows` rows. Needs the board to declare that
+    /// component and enable this crate's `qemu-rgb` feature (the P4 build has no such component).
+    ///
+    /// Safe constructors for the real panels (DSI, RGB, SPI, I80) come with the M2/M3 firmware;
+    /// until then [`from_raw`](Self::from_raw) wraps a handle a driver made elsewhere.
+    #[cfg(feature = "qemu-rgb")]
+    pub fn qemu_rgb(width: u16, height: u16, bounce_rows: u16) -> Result<Self, EspError> {
+        use sys::qemu_rgb as q;
+        let cfg = q::esp_lcd_rgb_qemu_config_t {
+            width: width.into(),
+            height: height.into(),
+            bpp: q::esp_lcd_rgb_qemu_bpp_t_RGB_QEMU_BPP_16,
+        };
+        let mut handle: q::esp_lcd_panel_handle_t = std::ptr::null_mut();
+        // SAFETY: `cfg` and `handle` are valid for the call; on success `handle` is a new panel.
+        sys::esp!(unsafe { q::esp_lcd_new_rgb_qemu(&cfg, &mut handle) })?;
+        // The bindings module declares its own copy of the handle type. From here the panel
+        // owns the handle, so a failed reset or init deletes it on drop.
+        // SAFETY: just created, initialised below, and kept by nothing else.
+        let panel = unsafe {
+            Self::from_raw(
+                handle as sys::esp_lcd_panel_handle_t,
+                width,
+                height,
+                bounce_rows,
+            )
+        }?;
+        // SAFETY: a live panel handle.
+        sys::esp!(unsafe { sys::esp_lcd_panel_reset(panel.handle) })?;
+        sys::esp!(unsafe { sys::esp_lcd_panel_init(panel.handle) })?;
+        Ok(panel)
+    }
+
+    /// Take over an initialised panel of `width` x `height` pixels, for drivers this crate does
+    /// not wrap. Allocates a bounce buffer of `width * bounce_rows` pixels in internal
+    /// DMA-capable RAM. The panel deletes the handle (`esp_lcd_panel_del`) when dropped, also
+    /// when this returns an error.
+    ///
+    /// # Safety
+    ///
+    /// `handle` must be a valid, initialised `esp_lcd` panel handle that nothing else uses or
+    /// deletes: the returned panel owns it for its whole life.
+    pub unsafe fn from_raw(
         handle: sys::esp_lcd_panel_handle_t,
         width: u16,
         height: u16,
@@ -50,6 +92,8 @@ impl EspLcdPanel {
             )
         } as *mut u16;
         if bounce.is_null() {
+            // SAFETY: the caller handed us the handle.
+            unsafe { sys::esp_lcd_panel_del(handle) };
             return Err(EspError::from_infallible::<{ sys::ESP_ERR_NO_MEM }>());
         }
         Ok(Self {
@@ -65,10 +109,6 @@ impl EspLcdPanel {
     pub fn swap_bytes(mut self, swap: bool) -> Self {
         self.swap_bytes = swap;
         self
-    }
-
-    pub fn handle(&self) -> sys::esp_lcd_panel_handle_t {
-        self.handle
     }
 
     /// Draw `rows` rows of `width` pixels from the bounce buffer at (`x`, `y`).
@@ -87,7 +127,7 @@ impl EspLcdPanel {
     }
 
     fn bounce(&mut self) -> &mut [u16] {
-        // SAFETY: allocated in `new` with bounce_px pixels, freed only in Drop.
+        // SAFETY: allocated in `from_raw` with bounce_px pixels, freed only in Drop.
         unsafe { std::slice::from_raw_parts_mut(self.bounce, self.bounce_px) }
     }
 }
@@ -99,7 +139,11 @@ fn raw(color: Rgb565, swap: bool) -> u16 {
 
 impl Drop for EspLcdPanel {
     fn drop(&mut self) {
-        // SAFETY: allocated with heap_caps_malloc in `new`.
+        // The panel goes first: a transfer it still has queued may read the bounce buffer.
+        // (QEMU's panel implements `del`: it frees its own struct.)
+        // SAFETY: the handle is owned (`from_raw`), and nothing uses it after this.
+        unsafe { sys::esp_lcd_panel_del(self.handle) };
+        // SAFETY: allocated with heap_caps_malloc in `from_raw`.
         unsafe { sys::heap_caps_free(self.bounce as *mut _) };
     }
 }

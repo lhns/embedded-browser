@@ -465,7 +465,7 @@
   folded: []
   overview: true
   plain: "Browser firmware for the two ESP32-S3 boards."
-  notes: "Done when: pages render and scroll by touch on the S3-BOX-3 (SPI) and then the 7-inch RGB board. If H2 fails on atomics, the S3 uses a software-atomics target spec (any Rust Arc or Mutex in PSRAM is affected, whatever the engine). Set Config::strip_margin for the board: 800x480 with margin 600 is about 2.7 MB of strips, too much for an 8 MB chip, so budget the S3 heap with the strip cache counted (docs/m1/heap.md)."
+  notes: "Done when: pages render and scroll by touch on the S3-BOX-3 (SPI) and then the 7-inch RGB board. If H2 fails on atomics, the S3 uses a software-atomics target spec (any Rust Arc or Mutex in PSRAM is affected, whatever the engine). Set Config::strip_margin for the board: 800x480 with margin 600 is about 2.7 MB of strips, too much for an 8 MB chip, so budget the S3 heap with the strip cache counted (docs/m1/heap.md). Candidate backend for ADR 0013: a pure-Rust SPI driver such as mipidsi over esp-idf-hal's safe SPI for the S3-BOX-3; verify the controller is supported and compare speed with esp_lcd."
 
 - id: js-rust-engine-boa
   title: "Boa as the device JS engine"
@@ -660,6 +660,25 @@
   overview: false
   plain: "Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust."
   notes: "Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). Un-parked after the bake-off (docs/m0/js-engine-bakeoff.md): the emulated part is js-quickjs-emulated (docs/js/quickjs-emulated.md: builds, flash, idle RAM and runaway handling shown; load times only estimated from QEMU instruction counts); speed stays open here until H1. Keep the engine behind a small trait so a Rust engine can replace it later."
+
+- id: js-gc-pause-on-p4
+  title: "Full-GC pause at a large JS heap on the P4"
+  track: js
+  kind: experiment
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j1-quickjs-on-p4]
+  replaced_by: []
+  lane: hardware
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Time how long the script engine pauses to clean up a large heap on the real P4, and limit how much memory scripts may take only if that pause is too long."
+  notes: "From js-shared-budget (PR #50): scripts may now use whatever the page leaves, several MB. A full QuickJS GC of a 5 MB heap took 2-8 ms on the host (measure js-heap), an estimated 25-100 ms on the P4 (10-20x), against the 30 ms tick budget; QuickJS has no incremental GC, and the pacer of js-gc-threshold collects more often near the limit. Measure on hardware: the pause at 1.5, 5 and 8 MB, all live and half garbage. Only if it is too slow, cap the JS share (a ceiling on the meter's limit)."
 
 - id: js-decide-j2-design
   title: "Accept the page-script design"
@@ -858,20 +877,20 @@
   title: "Smaller font set on the ESP32-S3"
   track: plat
   kind: feature
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence: ["scripts/font-subset.py", "crates/embedded-browser-assets/fonts-wgl4/README.md", "crates/embedded-browser-assets/src/lib.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: [js-decide-j2-s3-fonts]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-01
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash."
-  notes: "Per js-decide-j2-s3-fonts: the ~WGL4 subset of Noto Sans Regular and Bold (about 172 KB instead of 408 KB) on the S3 only; the P4 keeps the full fonts. Done when: the S3 image uses the subset, its size gate passes with the rest of J2 refitted, and the S3 QEMU golden still matches."
+  notes: "Per js-decide-j2-s3-fonts: the ~WGL4 subset of Noto Sans Regular and Bold (about 172 KB instead of 408 KB) on the S3 only; the P4 keeps the full fonts. Done when: the S3 image uses the subset, its size gate passes with the rest of J2 refitted, and the S3 QEMU golden still matches. Built 2026-12-01: scripts/font-subset.py (pyftsubset) writes crates/embedded-browser-assets/fonts-wgl4/ (Latin-1, Latin Extended-A and B, Greek, Cyrillic, punctuation, currency, letterlike, arrows, maths, geometric shapes; 172 396 B for both); the `fonts-wgl4` feature on embedded-browser-assets, passed through embedded-browser, is enabled by boards/s3-qemu-browser only. A cmap test covers Latin Extended, Greek, Cyrillic and symbols, and checks CJK is absent. S3 images (CI): plain 7 694 496 to 7 461 040 B, js 8 244 272 to 8 009 216 B (-235 KB), 379 392 B left under 8 MiB; the S3 QEMU dashboard golden is unchanged."
 
 - id: js-j2-dom-bindings
   title: "DOM bindings and events for scripts"
@@ -2019,77 +2038,77 @@
   title: "Closed SimNet EventSource keeps thread"
   track: eng
   kind: defect
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["docs/api.md"]
+  evidence: ["crates/embedded-browser-sim/src/stream.rs", "crates/embedded-browser-sim/src/net.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-01
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "A closed event stream in the PC simulator keeps its thread waiting until the server sends something."
-  notes: "Found 2026-12-01 (#49): ureq 3.5 timeouts end the body, so the stop flag can't be polled; needs a transport wrapper or a socket shutdown hook."
+  notes: "Fixed 2026-12-01 (defects-cleanup PR): each SimNet EventSource gets its own ureq agent and close calls Agent::shutdown (ureq 3.5), which ends the blocked read at once. Test: a server that sends only headers sees the hang-up within 2 s."
 
 - id: eng-defect-form-attribute
   title: "Form attribute controls are ignored"
   track: eng
   kind: defect
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["docs/api.md"]
+  evidence: ["crates/embedded-browser/src/engine.rs", "crates/embedded-browser/src/keyboard_tests.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-01
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit."
-  notes: "Found 2026-12-01 (#49): implicit_submission and submitted_form walk ancestors and form_controls walks descendants in engine.rs."
+  notes: "Fixed 2026-12-01 (defects-cleanup PR): engine.rs form_owner (the form= id, else the nearest ancestor form, as Blitz's reset_form_owner) feeds submitted_form, implicit_submission and form_controls, which now scans the whole document for the form's controls. Tests in keyboard_tests.rs and script_tests.rs."
 
 - id: eng-defect-decode-error-stale
   title: "Bad encoding gets a stale copy"
   track: eng
   kind: defect
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["docs/api.md"]
+  evidence: ["docs/api.md", "crates/embedded-browser/src/cache_tests.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-01
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down."
-  notes: "Found 2026-12-01 (#49): a bad Content-Encoding body is NetError::Failed; needs its own variant or Redirect-like handling."
+  notes: "Fixed 2026-12-01 (defects-cleanup PR): a bad Content-Encoding body fails with the new NetError::Decode, which CacheNet does not answer with a stale copy; docs/api.md updated. Test in cache_tests.rs."
 
 - id: plat-defect-esp-panel-unsafe-new
   title: "ESP panel constructor should be unsafe"
   track: plat
   kind: defect
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["crates/embedded-browser-esp/src/net.rs"]
+  evidence: ["crates/embedded-browser-esp/src/panel.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: docker
-  start: ""
-  end: ""
-  folded: []
+  start: 2026-12-01
+  end: 2026-12-01
+  folded: ["The panel owns its handle (2026-12-01, panel-safe PR): safe EspLcdPanel::qemu_rgb behind the qemu-rgb feature, from_raw as the unsafe escape hatch, Drop deletes the panel then frees the bounce buffer"]
   overview: false
   plain: "The ESP display adapter takes a raw handle in a function marked safe."
-  notes: "Found 2026-12-01 (#49): EspLcdPanel::new should be unsafe fn or take an owned handle; changes boards/*."
+  notes: "Fixed 2026-12-01 (defects-cleanup PR): EspLcdPanel::new is unsafe fn with a Safety section (valid handle, used by nothing else for the panel's life); the s3-qemu-browser caller has a SAFETY comment. No host test: checked by the ESP builds in CI."
 
 - id: plat-defect-esp-spi-bounce
   title: "SPI panels reuse a busy buffer"

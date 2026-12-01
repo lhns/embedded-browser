@@ -244,9 +244,6 @@ flowchart TB
 | Paint fidelity rules and faster effects | ▶ in progress | Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules. |
 | Design: stream parsing, smaller image decodes | ✔ done · unrated | Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time. |
 | Split the engine file into modules | ⛔ blocked | Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it. |
-| Closed SimNet EventSource keeps thread | ⚠ open | A closed event stream in the PC simulator keeps its thread waiting until the server sends something. |
-| Form attribute controls are ignored | ⚠ open | Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit. |
-| Bad encoding gets a stale copy | ⚠ open | When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down. |
 | jpeg-decoder replaces zune-jpeg | ⛔ blocked | Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller. |
 | Decode images at display size | ⛔ blocked | Large photos are decoded at a half, quarter or eighth of their size, so they show instead of becoming grey boxes. |
 | Photo page in P4 speed suite | ⛔ blocked | Measure how long decoding photos takes on the P4 emulator. |
@@ -258,14 +255,12 @@ flowchart TB
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
 | Browser firmware for the ESP32-P4 | ⛔ blocked | Browser firmware for the ESP32-P4 board with display, touch, Wi-Fi and HTTPS. |
 | Browser firmware for the ESP32-S3 | ⛔ blocked | Browser firmware for the two ESP32-S3 boards. |
-| Smaller font set on the ESP32-S3 | ○ next | Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash. |
 | ESP32-S3 crash in first paint | ✔ fixed | The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum. |
 | Engine on the ESP32-S3 in QEMU | ✔ done · successful | The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot. |
 | ESP32-P4 speed estimated in QEMU | ✔ done · unrated | Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk. |
 | P4 malloc threshold on hardware | ⛔ blocked | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. |
 | Unexplained 64 MB allocation abort | ⚠ open | One local run of the ESP32-P4 emulator aborted on a 64 MB memory request during the drawing-speed work, and nobody knows yet what asked for it. |
 | Design: e-paper panel support | ✔ done · unrated | Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs. |
-| ESP panel constructor should be unsafe | ⚠ open | The ESP display adapter takes a raw handle in a function marked safe. |
 | SPI panels reuse a busy buffer | ⚠ open | On SPI and I80 displays the transfer buffer is reused before the previous transfer finished. |
 | Pixel formats beyond RGB565 | ⛔ blocked | The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported. |
 | Panel backends and refresh policy | ⛔ blocked | Screens get a common driver interface that knows partial and full refreshes, and the browser picks the right one. |
@@ -282,6 +277,7 @@ flowchart TB
 | QuickJS runs in the emulators | ✔ done · successful | Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts. |
 | Mixed GCC releases on the ESP32-S3 | ⚠ open | On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2). |
 | J1 QuickJS on the P4 | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
+| Full-GC pause at a large JS heap on the P4 | ⛔ blocked | Time how long the script engine pauses to clean up a large heap on the real P4, and limit how much memory scripts may take only if that pause is too long. |
 | Accept the page-script design | ✔ done · n/a | The owner accepted the design for running page scripts on the device, with scripts on for every site by default. |
 | Script hook in the core | ✔ done · successful ⚠ | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
 | Noscript text shows when scripts run | ⚠ open | A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off. |
@@ -307,18 +303,13 @@ flowchart TB
 **host**
 
 - `js-defect-noscript-shown`: Noscript text shows when scripts run
-- `plat-s3-font-subset`: Smaller font set on the ESP32-S3
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
-- `eng-defect-sim-eventsource-close`: Closed SimNet EventSource keeps thread
-- `eng-defect-form-attribute`: Form attribute controls are ignored
-- `eng-defect-decode-error-stale`: Bad encoding gets a stale copy
 
 **docker**
 
 - `js-defect-s3-gcc-mismatch`: Mixed GCC releases on the ESP32-S3
 - `plat-defect-p4-qemu-alloc-abort`: Unexplained 64 MB allocation abort
-- `plat-defect-esp-panel-unsafe-new`: ESP panel constructor should be unsafe
 
 **hardware**
 
@@ -356,14 +347,17 @@ Generated on 2026-12-01.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 18 done</summary>
+<details><summary><b>Dec 2026</b>: 23 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
 - `eng-cookie-public-suffix-list`: Public suffix list for cookies (✔ done · n/a). Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left.
 - `eng-decide-shadow-shortcut`: Shadow shortcut: accept one-step pixel changes (✔ done · n/a). The owner chose to draw box shadows faster even though, rarely, a pixel comes out one colour step different.
+- `eng-defect-decode-error-stale`: Bad encoding gets a stale copy (✔ fixed). When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down.
+- `eng-defect-form-attribute`: Form attribute controls are ignored (✔ fixed). Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit.
 - `eng-defect-image-undercharge`: Images charged half their memory (✔ fixed). A picture costs the browser about twice the memory it was counted for, so photo-heavy pages came close to the P4 memory limit.
 - `eng-defect-s3-page-heap-over-tier`: S3 pages exceed 4 MB tier (✔ fixed). On the ESP32-S3 some pages used more than the 4 MB of memory the S3 is planned for, and the memory check did not notice.
+- `eng-defect-sim-eventsource-close`: Closed SimNet EventSource keeps thread (✔ fixed). A closed event stream in the PC simulator keeps its thread waiting until the server sends something.
 - `eng-design-streaming-images`: Design: stream parsing, smaller image decodes (✔ done · unrated). Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time.
 - `eng-raster-speed`: Faster drawing, same pixels (✔ done · successful). Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4.
 - `js-decide-j2-design`: Accept the page-script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
@@ -375,7 +369,9 @@ Generated on 2026-12-01.
 - `js-j2-script-hook`: Script hook in the core (✔ done · successful). Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page.
 - `js-lean-bindings`: Table-driven bindings for the S3 (✔ done · unrated). Make each script-visible property and method cost far less flash, so more of the script features fit on the S3.
 - `js-shared-budget`: Page and scripts share one budget (✔ done · unrated). Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit.
+- `plat-defect-esp-panel-unsafe-new`: ESP panel constructor should be unsafe (✔ fixed). The ESP display adapter takes a raw handle in a function marked safe.
 - `plat-design-epaper`: Design: e-paper panel support (✔ done · unrated). Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs.
+- `plat-s3-font-subset`: Smaller font set on the ESP32-S3 (✔ done · unrated). Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash.
 
 </details>
 
@@ -453,9 +449,9 @@ Generated on 2026-12-01.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 62 nodes (43 done, 1 in progress, 6 next, 5 blocked, 6 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 24 nodes (7 done, 4 next, 12 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 31 nodes (15 done, 2 next, 8 blocked, 2 parked, 4 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 62 nodes (46 done, 1 in progress, 3 next, 5 blocked, 6 parked, 1 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 24 nodes (9 done, 2 next, 12 blocked, 1 parked)
+- [js - JavaScript](roadmap/tracks/js.md): 32 nodes (15 done, 2 next, 9 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)
 <!-- END GENERATED: tracks -->

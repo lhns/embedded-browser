@@ -89,6 +89,12 @@ impl QuickJsHost {
         self.page.is_some()
     }
 
+    /// Collections of the current page's heap seen so far (approximate: several between two
+    /// interrupt checks count once).
+    pub fn gc_count(&self) -> Option<usize> {
+        self.page.as_ref().map(|p| p.engine.gc_count())
+    }
+
     /// The JS heap in use, by the engine's own accounting.
     pub fn heap_bytes(&self) -> Option<usize> {
         self.page.as_ref().map(|p| p.engine.heap().current)

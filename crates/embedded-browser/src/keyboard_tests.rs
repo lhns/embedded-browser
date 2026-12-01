@@ -22,6 +22,11 @@ const SEARCH: &str = r#"<!doctype html><body style="margin:0"><form action="/fin
 /// default one; its name and value go with the request.
 const TWO_BUTTONS: &str = r#"<!doctype html><body style="margin:0"><form action="/find"><input id="a" name="a" style="position:absolute;left:40px;top:100px;width:300px;height:40px"><input name="b" style="position:absolute;left:40px;top:160px;width:300px;height:40px"><button type="button" name="x" value="0">no</button><button name="go" value="1">Go</button><input type="submit" name="go2" value="2"></form></body>"#;
 const TWO_FIELDS: &str = r#"<!doctype html><body style="margin:0"><form action="/find"><input id="a" name="a" style="position:absolute;left:40px;top:100px;width:300px;height:40px"><input name="b" style="position:absolute;left:40px;top:160px;width:300px;height:40px"></form></body>"#;
+/// The first field and the button are outside the form and tied to it with `form=`.
+const OUTSIDE: &str = r#"<!doctype html><body style="margin:0"><input id="a" name="a" form="f" style="position:absolute;left:40px;top:100px;width:300px;height:40px"><form id="f" action="/find"><input name="b" style="position:absolute;left:40px;top:160px;width:300px;height:40px"></form><button form="f" name="go" value="1">Go</button></body>"#;
+/// A field outside the form tied to it, and one inside tied to another form: two fields
+/// own the form `f` (Enter submits only through a button) and one the form `g`.
+const TIED_FIELDS: &str = r#"<!doctype html><body style="margin:0"><input id="a" name="a" form="f" style="position:absolute;left:40px;top:100px;width:300px;height:40px"><form id="f" action="/find"><input name="b" style="position:absolute;left:40px;top:160px;width:300px;height:40px"></form><form id="g" action="/other"><input id="c" name="c" form="f" style="position:absolute;left:40px;top:220px;width:300px;height:40px"><input id="d" name="d" style="position:absolute;left:40px;top:280px;width:300px;height:40px"></form></body>"#;
 
 #[derive(Default)]
 struct FormNet {
@@ -38,6 +43,10 @@ impl Net for FormNet {
             SEARCH
         } else if request.url == "http://t/buttons.html" {
             TWO_BUTTONS
+        } else if request.url == "http://t/outside.html" {
+            OUTSIDE
+        } else if request.url == "http://t/tied.html" {
+            TIED_FIELDS
         } else if request.url == "http://t/fields.html" {
             TWO_FIELDS
         } else {
@@ -342,6 +351,32 @@ fn enter_in_a_multi_field_form_without_a_button_does_nothing() {
     tap_field(&mut b, "a");
     tap_key(&mut b, KeyKind::Enter);
     assert_eq!(b.net().log.len(), 1);
+}
+
+#[test]
+fn enter_in_a_field_tied_by_form_presses_the_tied_button() {
+    let mut b = Browser::new(Config::default(), FormNet::default());
+    b.load("http://t/outside.html");
+    settle(&mut b);
+    tap_field(&mut b, "a");
+    type_keys(&mut b, "x");
+    tap_key(&mut b, KeyKind::Enter);
+    assert_eq!(b.net().log.last().unwrap().url, "http://t/find?a=x&b=&go=1");
+}
+
+#[test]
+fn a_tied_field_counts_for_the_forms_implicit_submission() {
+    // `f` has two text fields, one of them outside it: Enter submits nothing without a
+    // button. `g` has only `d` (`c` is tied to `f`): Enter in `d` submits it.
+    let mut b = Browser::new(Config::default(), FormNet::default());
+    b.load("http://t/tied.html");
+    settle(&mut b);
+    tap_field(&mut b, "a");
+    tap_key(&mut b, KeyKind::Enter);
+    assert_eq!(b.net().log.len(), 1, "two fields own f, no button");
+    tap_field(&mut b, "d");
+    tap_key(&mut b, KeyKind::Enter);
+    assert_eq!(b.net().log.last().unwrap().url, "http://t/other?d=");
 }
 
 #[test]

@@ -30,6 +30,7 @@ flowchart TB
     js_decide_j2_s3_fonts{{"✔ Choose the S3's font<br/>coverage"}}
     js_defect_s3_gcc_mismatch>"⚠ Mixed GCC releases<br/>on the ESP32-S3"]
     js_j1_quickjs_on_p4[/"⛔ J1 QuickJS on the P4"/]
+    js_gc_pause_on_p4[/"⛔ Full-GC pause at a<br/>large JS heap on the<br/>P4"/]
     js_defect_noscript_shown>"⚠ Noscript text shows<br/>when scripts run"]
     js_j2_dom_bindings["⛔ DOM bindings and<br/>events for scripts"]
     js_j2_network_apis["⛔ Network APIs for<br/>scripts"]
@@ -64,11 +65,12 @@ flowchart TB
     js_lean_bindings ~~~ js_decide_j2_s3_fonts
     js_lean_bindings ~~~ js_defect_s3_gcc_mismatch
     js_lean_bindings ~~~ js_j1_quickjs_on_p4
-    js_decide_j2_s3_fonts ~~~ js_defect_noscript_shown
-    js_defect_s3_gcc_mismatch ~~~ js_j2_dom_bindings
-    js_j1_quickjs_on_p4 ~~~ js_j2_network_apis
-    js_defect_noscript_shown ~~~ js_j2_corpus_soak
-    js_j2_dom_bindings ~~~ js_j2_corpus_soak
+    js_decide_j2_s3_fonts ~~~ js_gc_pause_on_p4
+    js_defect_s3_gcc_mismatch ~~~ js_defect_noscript_shown
+    js_j1_quickjs_on_p4 ~~~ js_j2_dom_bindings
+    js_gc_pause_on_p4 ~~~ js_j2_network_apis
+    js_defect_noscript_shown ~~~ js_j2_network_apis
+    js_j2_dom_bindings ~~~ js_j2_network_apis
     js_j2_network_apis ~~~ js_j2_corpus_soak
     js_j2_corpus_soak ~~~ js_j2_on_device
     js_j2_on_device ~~~ js_j2_hardware_targets
@@ -101,6 +103,7 @@ flowchart TB
     js_lean_bindings --> js_decide_j2_s3_fonts
     js_quickjs_emulated --> js_defect_s3_gcc_mismatch
     js_quickjs_emulated --> js_j1_quickjs_on_p4
+    js_j1_quickjs_on_p4 --> js_gc_pause_on_p4
     js_j2_script_hook --> js_defect_noscript_shown
     js_j2_net_streams --> js_j2_network_apis
     js_j2_dom_bindings --> js_j2_corpus_soak
@@ -114,7 +117,7 @@ flowchart TB
     js_host_spike --> js_j3_remote_mode
     js_j2_minimal_dom_apis --> js_j4_auto_mode
     js_j3_remote_mode --> js_j4_auto_mode
-    linkStyle 51 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 52 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -135,7 +138,7 @@ flowchart TB
     class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review succ
     class js_j2_net_streams,js_shared_budget,js_lean_bindings unrated
     class js_defect_s3_gcc_mismatch,js_defect_noscript_shown finding
-    class js_j1_quickjs_on_p4,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_j2_on_device,js_j2_hardware_targets,js_j2_bytecode_cache,js_j2_minimal_dom_apis blocked
+    class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_j2_on_device,js_j2_hardware_targets,js_j2_bytecode_cache,js_j2_minimal_dom_apis blocked
     class js_j3_remote_mode,js_j4_auto_mode parked
 ```
 <!-- END GENERATED: track-js -->
@@ -157,6 +160,7 @@ flowchart TB
 | `js-quickjs-emulated` | QuickJS runs in the emulators | experiment | docker | done | successful | 2026-11-30 | 2026-11-30 | js-engine-quickjs-ng, js-on-device-s3 |  |  | QuickJS-ng adds 0.51 MiB on the P4 and 0.45 MiB on the S3 (7.65 of 8 MiB), idles at 152 KB and ends runaway scripts as JS errors; load times only estimated | docs/js/quickjs-emulated.md; crates/embedded-browser-js; scripts/esp-cc-env.sh |
 | `js-defect-s3-gcc-mismatch` | Mixed GCC releases on the ESP32-S3 | defect | docker | next | unrated |  |  | js-quickjs-emulated |  |  |  | docs/js/quickjs-emulated.md |
 | `js-j1-quickjs-on-p4` | J1 QuickJS on the P4 | experiment | hardware | blocked | unrated |  |  | js-host-spike, js-engine-bakeoff, js-quickjs-emulated, plat-h1-p4-gate |  |  |  |  |
+| `js-gc-pause-on-p4` | Full-GC pause at a large JS heap on the P4 | experiment | hardware | blocked | unrated |  |  | js-j1-quickjs-on-p4 |  |  |  |  |
 | `js-decide-j2-design` | Accept the page-script design | owner-decision | owner | done | n/a | 2026-11-30 | 2026-12-01 | js-quickjs-emulated |  |  |  | docs/js/j2-design.md; docs/adr/0011-script-host-on-the-dom-thread.md |
 | `js-j2-script-hook` | Script hook in the core | feature | host | done | successful | 2026-12-01 | 2026-12-01 | js-decide-j2-design |  | js-defect-j2-hook-review | Scripts collected after the cut and handed to a host with a DOM facade; pages without a host unchanged | docs/js/j2-design.md; docs/adr/0003-core-api-single-dom-thread.md; crates/embedded-browser/src/script.rs; crates/embedded-browser/src/dom.rs; crates/embedded-browser/src/script_tests.rs; PR #40 |
 | `js-j2-net-streams` | Streaming connections on the network seam | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | js-decide-j2-design |  |  |  | docs/js/j2-design.md; crates/embedded-browser/src/net.rs; crates/embedded-browser/src/wire.rs; crates/embedded-browser/src/fixture.rs; crates/embedded-browser-sim/src/net.rs |
@@ -193,6 +197,7 @@ flowchart TB
 | `js-quickjs-emulated` | QuickJS runs in the emulators | In the emulators QuickJS-ng builds for both chips, fits their flash, stays far under J1's idle RAM limit and ends every runaway script as a JS error. | QuickJS-ng adds 0.51 MiB on the P4 and 0.45 MiB on the S3 (7.65 of 8 MiB), idles at 152 KB and ends runaway scripts as JS errors; load times only estimated | Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts. | Done when: firmware with the js feature builds for both chips and runs in both QEMUs to a done line, with flash added, idle RAM, corpus peak heap, 100 KB cold compile and cached-bytecode load measured against J1's targets, the runaway guards ending as JS errors, a clean realign scan on the S3 and CI size gates for both images. Result 2026-11-30: P4 +0.51 MiB, S3 +0.45 MiB (0.35 MiB left under 8 MiB with the engine, 0.12 MiB with the suite), idle heap 152 KB, htmx peak 936 KB (as M0); memory, endless loop and recursion end as JS errors on both. Speed not settled: the P4 instruction count estimates 100 KB cold at 0.22-0.44 s and cached at 15-31 ms (400 MHz, IPC 1.0-0.5; the S3's QEMU has wall clock only), so it stays open on J1. The S3 build needs -fno-pic (15 KB of DRAM otherwise) and no Atomics (S32C1I); no fork. | 2026-11-30 |  |  |  |
 | `js-defect-s3-gcc-mismatch` | Mixed GCC releases on the ESP32-S3 |  |  | On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2). | Recorded in docs/js/quickjs-emulated.md (Method, and an H1 watch item): it links and runs; pointing cc-rs at the IDF toolchain would make them one release. Fix before anything libc-related misbehaves. |  |  |  |  |
 | `js-j1-quickjs-on-p4` | J1 QuickJS on the P4 |  |  | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. | Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). Un-parked after the bake-off (docs/m0/js-engine-bakeoff.md): the emulated part is js-quickjs-emulated (docs/js/quickjs-emulated.md: builds, flash, idle RAM and runaway handling shown; load times only estimated from QEMU instruction counts); speed stays open here until H1. Keep the engine behind a small trait so a Rust engine can replace it later. |  |  |  |  |
+| `js-gc-pause-on-p4` | Full-GC pause at a large JS heap on the P4 |  |  | Time how long the script engine pauses to clean up a large heap on the real P4, and limit how much memory scripts may take only if that pause is too long. | From js-shared-budget (PR #50): scripts may now use whatever the page leaves, several MB. A full QuickJS GC of a 5 MB heap took 2-8 ms on the host (measure js-heap), an estimated 25-100 ms on the P4 (10-20x), against the 30 ms tick budget; QuickJS has no incremental GC, and the pacer of js-gc-threshold collects more often near the limit. Measure on hardware: the pause at 1.5, 5 and 8 MB, all live and half garbage. Only if it is too slow, cap the JS share (a ceiling on the meter's limit). |  |  |  |  |
 | `js-decide-j2-design` | Accept the page-script design |  |  | The owner accepted the design for running page scripts on the device, with scripts on for every site by default. | Decided 2026-12-01. The owner chose that scripts run on all sites by default: Config::scripts is the switch, defaulting to every origin including file: pages, with a list of origins or off to restrict it. The owner accepted knowingly that every page with a script, most of Wikipedia included, gets the 1.5 MB reservation and shows 17-32 % less when cut. The 1.5 MB JS reservation out of page_heap on script pages is accepted, and so are the design and ADR 0011. Decided earlier by the coordinator: the swap point above the bindings, deferred scripts after the cut, stop scripts on OOM, same-origin requests only, S3 CI gating the production js image, the bytecode cache only if hardware shows compile time matters, the WebSocket client picked in the device chunk (Rust by default). |  |  |  |  |
 | `js-j2-script-hook` | Script hook in the core | J2 chunk 1 (`js-j2-script-hook`), built as designed in docs/js/j2-design.md (ADR 0011). | Scripts collected after the cut and handed to a host with a DOM facade; pages without a host unchanged | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. | Done when: the Config::scripts policy (All by default, file: included; Origins and Off restrict it), ScriptHost, NoScripts, HostCx and the Dom facade over DocumentMutator exist (no Blitz or engine types in the API), HtmlProvider is set, scripts of the kept tree are collected in order with defer/async/module handling, a page whose cut or parse stop dropped a script runs none and is cut without the reservation, script fetches do not hold the first cut's subresource wait, every facade mutation leaves relayout damage that layout_may_change sees, js_heap is reserved on allowed script pages, detached nodes and script-written bytes are charged, fit_page no longer assumes slab slots follow parse order (marks, data-shown, slab_cost), script requests are same-origin only, next_wake exists, submit and change are synthesised, and mock-host tests cover all of it (docs/js/j2-design.md sections 0-3). Can run in parallel with js-j2-net-streams. Built 2026-12-01 (design section 11): the hook, policy, facade (50 methods), charge, slab fix and synthesised submit/change/load, with 32 mock-host tests; goldens and heap-cap unchanged. Calls recorded there: HtmlProvider used by the facade, not set on the document (iframes); HostNet::fetch returns a Result; the store through cx.net; on_stream left to js-j2-net-streams. Open: a page the cut filled leaves scripts no room for nodes. | 2026-12-01 |  |  |  |
 | `js-j2-net-streams` | Streaming connections on the network seam |  |  | Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods. | Done when: Net has defaulted open/send/close/poll_stream, Method is #[non_exhaustive] (it is not today) with Put, Delete, Patch, Head and Options, the cookie layer covers streams, SimNet implements WebSocket (tungstenite) and streaming GET, and a fixture Net replays corpus fixtures for tests (docs/js/j2-design.md section 6). Can run in parallel with js-j2-script-hook. |  |  |  |  |

@@ -318,7 +318,13 @@ The 12 MB engine heap is 2.0 MB fixed, plus `page_heap` (9 MB), plus 1 MB of mar
 - **The meter:** the host counts its heap into a `JsMeter` that the core reads, and its allocator refuses a block that would pass the meter's limit. The engine reports that refusal as out of memory.
   - QuickJS's own `JS_SetMemoryLimit` is not used for this: the limit has to move during an entry, and both sides must count in the same unit.
   - A refused DOM write is retried once by the host after a GC (`table.rs`, `retrying`, outside the core's call; test `a_dom_write_refused_for_room_is_retried_after_a_gc`).
-  - QuickJS does not collect when an allocation fails, so an allocation inside JS at a full heap of garbage fails with out of memory, as it did under `JS_SetMemoryLimit`. The host's stop policy then collects and keeps the page's scripts unless the heap is still over three quarters of the limit.
+  - **GC pacing** (`js-gc-threshold`). QuickJS collects only when an object allocation passes its GC threshold, which it resets to 1.5 times the live heap after each collection. It never collects because an allocation failed. Under the meter that threshold could lie past the limit, so a heap full of cyclic garbage cost an out-of-memory error.
+    - After each block, the metered allocator keeps the threshold at most three quarters of the way from the live heap to the limit, and at least a sixteenth of the limit (and at least 32 KB) below it. So it follows the limit as the core moves it.
+    - It also keeps the threshold at least a 64th of the limit (and at least 16 KB) past the live heap, so a mostly live heap is not collected at every object near the limit.
+    - A refused block makes the next object allocation collect.
+    - Test: `cyclic_garbage_past_a_mostly_live_heap_is_collected_before_the_limit`. It fails without the pacer.
+    - Near the limit this collects often; that is the price of not failing.
+    - Allocations of strings only never reach QuickJS's GC check. The heap-cap QuickJS row is all strings: 0 collections before and after the change, and the same peaks.
 - **Later cuts and resources:** after `start`, `fit_page` and image and stylesheet delivery count the live JS bytes in place of the hold-back.
   - Before the cut check would cut the page because of them, it asks the host to collect garbage, at most once per tick, and checks again.
   - **Consequence:** later cuts now depend on GC timing, which the fixed reservation avoided, and content cut for JS bytes does not come back. The first cut stays deterministic.
@@ -703,6 +709,7 @@ The core side of sections 0–4, built with a mock host (`src/script_tests.rs`).
 
 **Verdict: the rest of J2 does not fit the S3's 8 MiB as designed,** by about 170–250 KB. P1 alone (125–140 KB) does not fit either. The P4 is not affected (1.2 MiB left with the engine). Chunks 4 and 5 wait for the owner. Options, with sizes:
 - **Latin-1 fonts on the S3:** the core embeds the full Noto Sans Regular and Bold (408 KB); the Latin-1 subsets in `boards/p4-function-ev/assets` are 37 KB, so about −370 KB. Pages lose the glyphs outside Latin-1. This alone makes J2 fit, with about 120–200 KB to spare.
+  *Chosen by the owner (2026-12-01) as about WGL4, built in `plat-s3-font-subset`: `crates/embedded-browser-assets/fonts-wgl4/` (172 KB), `fonts-wgl4` feature, S3 board only.*
 - **Table-driven bindings:** one raw `JSCFunctionMagic` trampoline per signature, dispatching on a member number into engine-free Rust, and registration from a static table, instead of one rquickjs function and one generic registration per member. That removes the 640 B of registration and most of the 679 B trampoline: estimated 0.2–0.4 KB per member, so about 200 members would cost 40–80 KB instead of 270 KB. It changes how chunks 4 and 5 bind, not the seam, and needs a prototype before it is a number.
 - **Image codecs on the S3:** JPEG (`zune_jpeg`, 85 KB) or PNG (`png`, 41 KB plus inflate), if a board can do without them.
 - **QuickJS trims:** `JS_ComputeMemoryUsage` and `JS_DumpMemoryUsage` are 4.9 KB. The `printf` and `scanf` family (`_vfprintf_r` and `_svfprintf_r`, 22 KB; `__ssvfiscanf_r`, 7.5 KB) came with QuickJS by quickjs-emulated's attribution, so it saves up to about 30 KB if QuickJS is its only user (not checked against a no-JS ELF). BigInt is about 4 KB of symbols; cutting intrinsics needs a fork.
