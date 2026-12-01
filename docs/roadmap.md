@@ -125,11 +125,11 @@ flowchart TB
         js_lean_bindings["js · ✔ Table-driven<br/>bindings for the S3"]
         js_decide_j2_s3_fonts{{"js · ✔ Choose the S3's<br/>font coverage"}}
         eng_raster_speed[/"eng · ✔ Faster<br/>drawing, same pixels"/]
+        plat_design_epaper["plat · ✔ Design:<br/>e-paper panel support"]
     end
     subgraph bd_2["Now (in progress)"]
         eng_paint_fidelity_effects["eng · ▶ Paint fidelity<br/>rules and faster<br/>effects"]
         eng_design_streaming_images["eng · ▶ Design: stream<br/>parsing, smaller image<br/>decodes"]
-        plat_design_epaper["plat · ▶ Design:<br/>e-paper panel support"]
     end
     subgraph bd_3["Later (blocked or parked)"]
         plat_h1_p4_gate[/"plat · ⛔ First test on<br/>an ESP32-P4 board"/]
@@ -163,13 +163,12 @@ flowchart TB
     js_j2_script_hook ~~~ js_lean_bindings
     js_shared_budget ~~~ js_decide_j2_s3_fonts
     js_j2_quickjs_host ~~~ eng_raster_speed
-    js_lean_bindings ~~~ eng_raster_speed
+    js_lean_bindings ~~~ plat_design_epaper
     js_decide_j2_s3_fonts ~~~ eng_paint_fidelity_effects
     eng_raster_speed ~~~ eng_design_streaming_images
-    eng_raster_speed ~~~ plat_design_epaper
+    plat_design_epaper ~~~ eng_design_streaming_images
     eng_paint_fidelity_effects ~~~ plat_h1_p4_gate
     eng_design_streaming_images ~~~ plat_h2_s3_gate
-    plat_design_epaper ~~~ plat_h2_s3_gate
     plat_h1_p4_gate ~~~ plat_m2_p4_firmware
     plat_h2_s3_gate ~~~ plat_m3_s3_firmware
     plat_h2_s3_gate ~~~ js_j2_minimal_dom_apis
@@ -213,10 +212,10 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design,js_decide_j2_s3_fonts decided
     class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host mixed
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blobstore_http_cache,js_shared_budget,js_lean_bindings,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blobstore_http_cache,js_shared_budget,js_lean_bindings,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,plat_design_epaper unrated
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,js_j2_minimal_dom_apis blocked
     class js_quickjs_emulated,js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_cut_after_style,eng_raster_speed succ
-    class eng_paint_fidelity_effects,eng_design_streaming_images,plat_design_epaper inprog
+    class eng_paint_fidelity_effects,eng_design_streaming_images inprog
 ```
 <!-- END GENERATED: overview -->
 
@@ -258,9 +257,17 @@ flowchart TB
 | ESP32-P4 speed estimated in QEMU | ✔ done · unrated | Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk. |
 | P4 malloc threshold on hardware | ⛔ blocked | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. |
 | Unexplained 64 MB allocation abort | ⚠ open | One local run of the ESP32-P4 emulator aborted on a 64 MB memory request during the drawing-speed work, and nobody knows yet what asked for it. |
-| Design: e-paper panel support | ▶ in progress | Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs. |
+| Design: e-paper panel support | ✔ done · unrated | Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs. |
 | ESP panel constructor should be unsafe | ⚠ open | The ESP display adapter takes a raw handle in a function marked safe. |
 | SPI panels reuse a busy buffer | ⚠ open | On SPI and I80 displays the transfer buffer is reused before the previous transfer finished. |
+| Pixel formats beyond RGB565 | ⛔ blocked | The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported. |
+| Panel backends and refresh policy | ⛔ blocked | Screens get a common driver interface that knows partial and full refreshes, and the browser picks the right one. |
+| Page flipping instead of dragging | ⛔ blocked | On e-paper a swipe turns the page by a screen instead of scrolling smoothly. |
+| E-paper mode in the simulator | ⛔ blocked | The PC simulator can pretend to be an e-paper screen, with slow refreshes and ghosting, so e-paper can be tested without a board. |
+| E-paper estimates on S3 emulator | ⛔ blocked | Speed and memory estimates for e-paper on the ESP32-S3, measured in the emulator. |
+| FastEPD driver and PaperS3 firmware | ⛔ blocked | The real e-paper driver for the M5Stack PaperS3 and its board firmware. |
+| Sleep for e-paper dashboards | ⛔ blocked | Battery dashboards sleep between updates and wake on a timer or button. |
+| First test on an e-paper board | ⏸ parked | Measure real refresh times, ghosting, grey levels and battery life on a PaperS3. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | Run corpus scripts in QuickJS | ✔ done · mixed | On the host, run the small corpus scripts in QuickJS-ng to learn how much memory and which web APIs they need. |
 | Rust JS engines against QuickJS | ✔ done · mixed | The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts. |
@@ -318,7 +325,6 @@ flowchart TB
 
 - `eng-paint-fidelity-effects`: Paint fidelity rules and faster effects
 - `eng-design-streaming-images`: Design: stream parsing, smaller image decodes
-- `plat-design-epaper`: Design: e-paper panel support
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -344,7 +350,7 @@ Generated on 2026-12-01.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 14 done</summary>
+<details><summary><b>Dec 2026</b>: 15 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -360,6 +366,7 @@ Generated on 2026-12-01.
 - `js-j2-script-hook`: Script hook in the core (✔ done · successful). Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page.
 - `js-lean-bindings`: Table-driven bindings for the S3 (✔ done · unrated). Make each script-visible property and method cost far less flash, so more of the script features fit on the S3.
 - `js-shared-budget`: Page and scripts share one budget (✔ done · unrated). Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit.
+- `plat-design-epaper`: Design: e-paper panel support (✔ done · unrated). Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs.
 
 </details>
 
@@ -438,7 +445,7 @@ Generated on 2026-12-01.
 Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 54 nodes (40 done, 2 in progress, 6 next, 1 blocked, 4 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 16 nodes (6 done, 1 in progress, 4 next, 5 blocked)
+- [plat - platform](roadmap/tracks/plat.md): 24 nodes (7 done, 4 next, 12 blocked, 1 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 31 nodes (15 done, 2 next, 8 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)
