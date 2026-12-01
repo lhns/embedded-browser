@@ -317,14 +317,22 @@ The 12 MB engine heap is 2.0 MB fixed, plus `page_heap` (9 MB), plus 1 MB of mar
   - **`room`** is `page_heap` less the reserves, the rest of the ledger and `cost::NOTE`.
 - **The meter:** the host counts its heap into a `JsMeter` that the core reads, and its allocator refuses a block that would pass the meter's limit. The engine reports that refusal as out of memory.
   - QuickJS's own `JS_SetMemoryLimit` is not used for this: the limit has to move during an entry, and both sides must count in the same unit.
-  - A refused DOM write is retried once by the host after a GC, in its bindings, outside the core's call.
+  - A refused DOM write is retried once by the host after a GC (`table.rs`, `retrying`, outside the core's call; test `a_dom_write_refused_for_room_is_retried_after_a_gc`).
+  - QuickJS does not collect when an allocation fails, so an allocation inside JS at a full heap of garbage fails with out of memory, as it did under `JS_SetMemoryLimit`. The host's stop policy then collects and keeps the page's scripts unless the heap is still over three quarters of the limit.
 - **Later cuts and resources:** after `start`, `fit_page` and image and stylesheet delivery count the live JS bytes in place of the hold-back.
   - Before the cut check would cut the page because of them, it asks the host to collect garbage, at most once per tick, and checks again.
   - **Consequence:** later cuts now depend on GC timing, which the fixed reservation avoided, and content cut for JS bytes does not come back. The first cut stays deterministic.
 - **Checked** (all in PR #50):
   - **Both sides growing in one turn never pass the room** (`the_page_and_its_scripts_never_pass_the_budget_together`, `a_dom_write_is_refused_while_js_holds_the_room_and_taken_after_a_gc`).
   - **QuickJS's count against the allocator:** at a 5 MB heap, the engine's count (`alloc.rs`'s per-block accounting, usable size plus 8 B) equals the allocator's bytes to within 0.01 %, on x86_64 and wasm32 alike (`measure js-heap`). No factor is needed. As everywhere in the gate, malloc's own per-block overhead is not counted. The engine's count does model it as 8 B per block.
-  - **The heap-cap `script-fill` row:** a script fills all the room the page leaves (8.25 MB), then `:hover` reveals a large section. The section is cut and the script's further allocations are refused. Engine 9.87 MB and device 11.06 MB on wasm32, under the 12 and 18 MB caps.
+  - **The heap-cap `script-fill` rows:** a script fills all the room the page leaves, then `:hover` reveals a large section. Both rows pass under the 12 and 18 MB caps on wasm32:
+
+    | row | JS before the reveal | engine | device total | outcome |
+    |---|---|---|---|---|
+    | Rust filler, through the meter | 8.25 MB | 9.87 MB | 11.06 MB | the section is cut; the further fills are refused |
+    | QuickJS, 64 KB strings until out of memory | 8.23 MB | 9.49 MB | 10.67 MB | the script catches its out-of-memory error; the section is cut |
+
+    Neither aborts.
   - **GC pause** (`measure js-heap`, a full collection):
 
     | heap | target | all live | half garbage |
