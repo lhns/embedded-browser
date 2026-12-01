@@ -49,7 +49,7 @@ use crate::dom::{self, DomFacade, EngineNet, HostIo, JsPage};
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
 use crate::net::{Method, Net, NetError, ReqId, Request, Response};
 use crate::phase::{Phase, timed};
-use crate::script::{HostCx, LogLevel, LogLine, ScriptHost};
+use crate::script::{HostCx, JsMeter, LogLevel, LogLine, ScriptHost};
 use crate::strips::Strips;
 use crate::{Config, DamageRects, LoadStatus, Rect};
 
@@ -263,6 +263,12 @@ pub(crate) struct Engine {
     logs: Vec<LogLine>,
     /// Milliseconds spent in host calls in this tick, against `TICK_JS_MS`.
     js_ms: f64,
+    /// The script engine's heap, from the host: its live bytes share the page budget.
+    meter: JsMeter,
+    /// The cut check wants the host to collect garbage before it cuts for live JS bytes; and
+    /// it did already in this tick.
+    gc_wanted: bool,
+    gc_tried: bool,
     start: Instant,
     renderer: Option<(u16, u16, VelloCpuImageRenderer)>,
     rgba: Vec<u8>,
@@ -314,6 +320,9 @@ impl Engine {
             js: JsPage::default(),
             logs: Vec::new(),
             js_ms: 0.0,
+            meter: JsMeter::default(),
+            gc_wanted: false,
+            gc_tried: false,
             start: Instant::now(),
             renderer: None,
             rgba: Vec::new(),
@@ -495,7 +504,16 @@ impl Engine {
             self.full = true;
             self.dirty = true;
         }
+        self.gc_tried = false;
         if self.dirty {
+            self.resolve();
+        }
+        if std::mem::take(&mut self.gc_wanted) {
+            // The cut check found the live JS bytes in the page's way: collect, check again.
+            let t0 = Instant::now();
+            host.gc();
+            self.js_ms += t0.elapsed().as_secs_f64() * 1000.0;
+            self.gc_tried = true;
             self.resolve();
         }
         if self.scripts_on {
@@ -576,7 +594,7 @@ impl Engine {
             let cost = px.map_or(0, |px| 4 * px as usize);
             let too_big = body.len() > limits.image_bytes
                 || px.is_none_or(|px| px > limits.image_pixels)
-                || self.ledger + self.css_reserve + self.js.reserve + cost > limits.page_heap;
+                || self.ledger + self.css_reserve + self.js_held() + cost > limits.page_heap;
             if !too_big {
                 self.ledger += cost;
                 self.images += cost;
@@ -586,7 +604,7 @@ impl Engine {
         } else {
             let cost = RULE_COST * count_rules(&body);
             if body.len() > limits.subresource_bytes
-                || self.ledger + self.js.reserve + cost > limits.page_heap
+                || self.ledger + self.js_held() + cost > limits.page_heap
             {
                 handler.error(response.url, "over the subresource size limit".into());
             } else {
@@ -884,7 +902,8 @@ impl Engine {
             self.js.dom.recount(doc);
             self.js.dom.charge()
         };
-        let fixed = self.rules + self.images + reserve + self.js.reserve + charge;
+        let js_live = if self.js.ran { self.meter.used() } else { 0 };
+        let fixed = self.rules + self.images + reserve + self.js.reserve + js_live + charge;
         let budget = self.config.limits.page_heap.saturating_sub(fixed);
         // Room for the note a cut appends, so that the next check does not cut the note itself.
         let room = budget.saturating_sub(cost::NOTE);
@@ -934,6 +953,12 @@ impl Engine {
             } else {
                 dom::Phase::Off
             };
+        }
+        // Live JS bytes would cost the page content: let the host collect first (`tick` does,
+        // then resolves again), once per tick.
+        if !first && cost > budget && js_live > 0 && !self.gc_tried {
+            self.gc_wanted = true;
+            return false;
         }
         if !js_on {
             at = ends(
@@ -1311,6 +1336,7 @@ impl Engine {
                 net: &mut *net,
                 logs: &mut self.logs,
                 loads: &self.queue,
+                meter: &self.meter,
                 now_ms: now,
                 room,
                 script_bytes,
@@ -1356,8 +1382,8 @@ impl Engine {
 
     // ---- scripts (docs/js/j2-design.md) ----
 
-    /// Room for the script charge: the page budget less the rest of the ledger and the
-    /// reserves.
+    /// Room for the script charge and the live JS bytes together: the page budget less the
+    /// rest of the ledger and the reserves (the JS hold-back only until the scripts start).
     fn script_room(&self) -> usize {
         let rest = self.ledger.saturating_sub(self.js.charged);
         self.config
@@ -1381,6 +1407,7 @@ impl Engine {
             net,
             logs: &mut self.logs,
             loads: &self.queue,
+            meter: &self.meter,
             now_ms: now,
             room,
             script_bytes: self.config.limits.script_bytes,
@@ -1525,6 +1552,9 @@ impl Engine {
                 return;
             }
             let scripts = dom::page_scripts(&slots);
+            // From here the page and its scripts share the budget: the hold-back goes, and the
+            // live JS bytes count instead (docs/js/j2-design.md, section 4).
+            self.js.reserve = 0;
             self.js.phase = dom::Phase::Started;
             self.js.ran = true;
             started = true;
@@ -1595,8 +1625,21 @@ impl Engine {
         self.js.running()
     }
 
-    pub fn set_scripts(&mut self, on: bool) {
+    pub fn set_scripts(&mut self, on: bool, meter: Option<JsMeter>) {
         self.scripts_on = on;
+        self.meter = meter.unwrap_or_default();
+    }
+
+    /// What the page's scripts hold of the budget: the first cut's hold-back until they
+    /// start, their live bytes after.
+    fn js_held(&self) -> usize {
+        self.js.reserve + self.js_live()
+    }
+
+    /// The live JS bytes once the page's scripts started (before, the cut holds `js_heap`
+    /// back instead).
+    fn js_live(&self) -> usize {
+        if self.js.ran { self.meter.used() } else { 0 }
     }
 
     pub fn take_logs(&mut self) -> Vec<LogLine> {
@@ -2006,6 +2049,16 @@ impl Engine {
     #[cfg(test)]
     pub fn script_charge(&self) -> usize {
         self.js.dom.charge()
+    }
+
+    #[cfg(test)]
+    pub fn script_room_for_test(&self) -> usize {
+        self.script_room()
+    }
+
+    #[cfg(test)]
+    pub fn image_bytes(&self) -> usize {
+        self.images
     }
 
     #[cfg(test)]
@@ -2495,6 +2548,7 @@ struct HostEnv<'a, H> {
     net: &'a mut dyn EngineNet,
     logs: &'a mut Vec<LogLine>,
     loads: &'a Queue,
+    meter: &'a JsMeter,
     now_ms: u64,
     room: usize,
     script_bytes: usize,
@@ -2505,6 +2559,8 @@ impl<H: ScriptHost> HostEnv<'_, H> {
         let js = &mut *self.js;
         js.dom.room = self.room;
         js.dom.script_bytes = self.script_bytes;
+        js.dom.meter = self.meter.clone();
+        js.dom.sync();
         let mut dom = DomFacade {
             doc,
             st: &mut js.dom,

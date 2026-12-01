@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use embedded_graphics_core::prelude::Point;
 
+use crate::cost;
 use crate::*;
 
 // ---- a net that serves a map of URLs, holding some until released ----
@@ -86,6 +87,7 @@ struct Calls {
     responses: Vec<(ReqId, Result<Response, NetError>)>,
     tasks: usize,
     budgets: Vec<u32>,
+    gcs: usize,
     unloads: usize,
     any: usize,
 }
@@ -101,6 +103,10 @@ struct Mock {
     on_event: Option<EventFn>,
     on_tasks: Option<TaskFn>,
     wake: Option<u64>,
+    /// The engine heap's meter, as a host keeps it.
+    meter: JsMeter,
+    /// `gc` frees every live byte.
+    gc_frees: bool,
 }
 
 impl ScriptHost for Mock {
@@ -148,6 +154,17 @@ impl ScriptHost for Mock {
 
     fn unload(&mut self) {
         self.calls.borrow_mut().unloads += 1;
+    }
+
+    fn meter(&self) -> Option<JsMeter> {
+        Some(self.meter.clone())
+    }
+
+    fn gc(&mut self) {
+        self.calls.borrow_mut().gcs += 1;
+        if self.gc_frees {
+            self.meter.set_used(0);
+        }
     }
 }
 
@@ -364,7 +381,8 @@ fn the_reservation_shrinks_the_cut_deterministically() {
                 URL,
             );
             assert_eq!(sources(&b), ["x"]);
-            assert_eq!(b.engine.js_reserve(), 256 << 10);
+            // Held back for the cut, given to the scripts once they started.
+            assert_eq!(b.engine.js_reserve(), 0);
             shown(&b).unwrap()
         })
         .collect();
@@ -661,8 +679,8 @@ fn detached_nodes_are_charged_until_the_page_heap_is_exhausted() {
     });
     let (count, err) = made.borrow().clone();
     assert_eq!(err, Some(DomError::HeapExhausted));
-    // About (2 MB - 256 KB - the page) / 380 B.
-    assert!((3000..5000).contains(&count), "{count} nodes");
+    // About (2 MB - the page) / 380 B: the hold-back is the scripts' once they run.
+    assert!((4500..6000).contains(&count), "{count} nodes");
     // The charge is in the ledger once the page is checked again.
     assert!(b.engine.ledger() > count * 300, "{}", b.engine.ledger());
 }
@@ -893,24 +911,6 @@ fn freed_slots_reused_by_scripts_are_not_counted_twice() {
 }
 
 #[test]
-fn a_page_the_cut_filled_leaves_scripts_no_room_for_nodes() {
-    let res = Rc::new(RefCell::new(None));
-    let r = res.clone();
-    let host = Mock {
-        on_start: Some(Box::new(move |cx, _| {
-            let made = (0..50)
-                .map(|_| cx.dom.create_element("i"))
-                .collect::<Vec<_>>();
-            *r.borrow_mut() = made.into_iter().find_map(Result::err);
-        })),
-        ..Mock::default()
-    };
-    let page = long_page(4000, "<script>s</script>", false);
-    open(small(), SiteNet::default().page(URL, &page), host, URL);
-    assert_eq!(*res.borrow(), Some(DomError::HeapExhausted));
-}
-
-#[test]
 fn a_cut_after_scripts_ran_writes_the_note_without_a_figure() {
     let go = Rc::new(RefCell::new(false));
     let g = go.clone();
@@ -946,7 +946,7 @@ fn a_cut_after_scripts_ran_writes_the_note_without_a_figure() {
     settle(&mut b);
     let note = b.element_by_id(CUT_SHORT_ID).expect("cut");
     assert_eq!(b.attr(note, "data-shown"), None);
-    assert!(b.engine.ledger() <= (2 << 20) - (256 << 10));
+    assert!(b.engine.ledger() + b.engine.js_reserve() <= 2 << 20);
 }
 
 // ---- requests ----
@@ -1500,4 +1500,189 @@ fn the_charge_leaves_room_for_the_cut_note() {
     });
     let used = b.engine.ledger() + b.engine.js_reserve() + crate::cost::NOTE;
     assert!(used <= 2 << 20, "{used}");
+}
+
+// ---- one budget for the page and its scripts (docs/js/j2-design.md, section 4) ----
+
+/// What a host's allocator does: take `bytes` if they fit under the meter's limit.
+fn js_alloc(m: &JsMeter, bytes: usize) -> bool {
+    let ok = m.fits(bytes);
+    if ok {
+        m.add(bytes);
+    }
+    ok
+}
+
+/// A host whose `start` runs `f` with the meter.
+fn metered(f: impl FnMut(&mut HostCx, &JsMeter) + 'static) -> Mock {
+    let meter = JsMeter::default();
+    let m = meter.clone();
+    let mut f = f;
+    Mock {
+        on_start: Some(Box::new(move |cx, _| f(cx, &m))),
+        meter,
+        ..Mock::default()
+    }
+}
+
+#[test]
+fn the_page_and_its_scripts_never_pass_the_budget_together() {
+    let seen = Rc::new(RefCell::new((0usize, 0usize, true)));
+    let s = seen.clone();
+    let host = metered(move |cx, m| {
+        // Both sides grow in one turn, in turns, until neither can.
+        let mut ok = true;
+        loop {
+            let js = js_alloc(m, 64 << 10);
+            let mut dom = false;
+            for _ in 0..50 {
+                let limit = m.limit();
+                if cx.dom.create_element("i").is_ok() {
+                    dom = true;
+                    // The JS limit drops with every charge, before JS runs again.
+                    ok &= m.limit() + cost::detached_unit() <= limit;
+                }
+            }
+            ok &= m.used() <= m.limit();
+            if !js && !dom {
+                break;
+            }
+        }
+        let mut s = s.borrow_mut();
+        s.0 = m.used();
+        s.2 = ok;
+    });
+    let meter = host.meter.clone();
+    let page = long_page(4000, "<script>s</script>", false);
+    let b = open(small(), SiteNet::default().page(URL, &page), host, URL);
+    let (used, _, ok) = *seen.borrow();
+    assert!(ok);
+    let charge = b.engine.script_charge();
+    assert!(used > 0 && charge > 0, "js {used}, dom {charge}");
+    // Neither side can take one more: the sum is the room, never past it.
+    let room = b.engine.script_room_for_test();
+    assert!(
+        charge + meter.used() <= room,
+        "{charge} + {} > {room}",
+        meter.used()
+    );
+    assert!(room - charge - meter.used() < (64 << 10) + 2 * cost::detached_unit());
+    assert!(b.engine.ledger() + meter.used() <= 2 << 20);
+}
+
+#[test]
+fn a_dom_write_is_refused_while_js_holds_the_room_and_taken_after_a_gc() {
+    let res = Rc::new(RefCell::new(Vec::new()));
+    let r = res.clone();
+    let host = metered(move |cx, m| {
+        // JS takes all but a node's worth.
+        m.add(m.limit() - cost::detached_unit() / 2);
+        let mut r = r.borrow_mut();
+        r.push(cx.dom.create_element("i").err());
+        // The host collects (here: half its heap was garbage) and retries.
+        m.set_used(m.used() / 2);
+        r.push(cx.dom.create_element("i").err());
+    });
+    open(
+        small(),
+        SiteNet::default().page(URL, "<p>x</p><script>s</script>"),
+        host,
+        URL,
+    );
+    assert_eq!(*res.borrow(), [Some(DomError::HeapExhausted), None]);
+}
+
+#[test]
+fn the_hold_back_goes_once_scripts_start() {
+    // A page the cut filled: what the cut held back for scripts is theirs once they run.
+    let res = Rc::new(RefCell::new((0usize, None)));
+    let r = res.clone();
+    let host = metered(move |cx, m| {
+        let limit = m.limit();
+        let made = (0..50)
+            .map(|_| cx.dom.create_element("i"))
+            .collect::<Vec<_>>();
+        *r.borrow_mut() = (limit, made.into_iter().find_map(Result::err));
+    });
+    let page = long_page(4000, "<script>s</script>", false);
+    let b = open(small(), SiteNet::default().page(URL, &page), host, URL);
+    let (limit, err) = res.borrow().clone();
+    assert_eq!(err, None);
+    assert!(limit > 200 << 10, "JS may use {limit} B at start");
+    assert_eq!(b.engine.js_reserve(), 0);
+    // The cut itself is the one made with the hold-back: nothing shows less than before.
+    assert!(shown(&b).is_some());
+}
+
+#[test]
+fn a_late_image_after_scripts_filled_the_room_fails_soft() {
+    let png = {
+        use image::ImageEncoder;
+        let mut out = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(
+                &[0u8; 300 * 300 * 3],
+                300,
+                300,
+                image::ExtendedColorType::Rgb8,
+            )
+            .unwrap();
+        out
+    };
+    let host = metered(|_, m| while js_alloc(m, 16 << 10) {});
+    let meter = host.meter.clone();
+    let mut net = SiteNet::default().page(URL, "<p>x</p><script>s</script><img src=/a.png>");
+    net.pages.insert(
+        "http://t/a.png".into(),
+        Response::new("http://t/a.png", 200, png),
+    );
+    net.hold.insert("http://t/a.png".into());
+    let mut b = browser(small(), net, host);
+    b.load(URL);
+    for _ in 0..5 {
+        b.tick();
+    }
+    assert!(meter.used() > 1 << 20, "scripts took {}", meter.used());
+    b.net_mut().release();
+    settle(&mut b);
+    // The image did not fit beside the scripts: the grey placeholder, no abort.
+    assert!(b.engine.ledger() + meter.used() <= 2 << 20);
+    assert!(b.engine.image_bytes() < 300 * 300 * 4);
+}
+
+#[test]
+fn gc_runs_before_live_js_bytes_would_cut_the_page() {
+    let go = Rc::new(RefCell::new(false));
+    let g = go.clone();
+    let meter = JsMeter::default();
+    let m = meter.clone();
+    let host = Mock {
+        on_tasks: Some(Box::new(move |cx| {
+            if std::mem::take(&mut *g.borrow_mut()) {
+                // Garbage fills the room, then the page shows a hidden section.
+                while js_alloc(&m, 16 << 10) {}
+                let h = cx.dom.element_by_id("h").unwrap();
+                cx.dom.remove_attr(h, "style");
+            }
+        })),
+        meter,
+        gc_frees: true,
+        ..Mock::default()
+    };
+    let mut page =
+        String::from("<body><p>top</p><script>s</script><div id=h style=\"display:none\">");
+    for i in 0..200 {
+        page += &format!("<p>paragraph {i} with a few words</p>");
+    }
+    let mut b = open(small(), SiteNet::default().page(URL, &page), host, URL);
+    assert_eq!(b.element_by_id(CUT_SHORT_ID), None);
+    *go.borrow_mut() = true;
+    b.tick();
+    settle(&mut b);
+    assert!(calls(&b).gcs > 0);
+    assert_eq!(
+        b.element_by_id(CUT_SHORT_ID),
+        None,
+        "the garbage cost no content"
+    );
 }

@@ -10,6 +10,9 @@
 //! Without a host ([`NoScripts`], the default) none of this runs: a page with scripts is shown
 //! as a page without them.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use crate::blob::BlobStore;
 use crate::events::{DomEvent, NodeHandle, Outcome};
 use crate::net::{NetError, ReqId, Request, Response};
@@ -125,6 +128,79 @@ pub trait ScriptHost {
 
     /// A navigation starts: drop the page's context. The old document is already gone.
     fn unload(&mut self);
+
+    /// The meter of the engine's heap (docs/js/j2-design.md, section 4): the host counts its
+    /// live bytes into it and refuses allocations past its limit; the core sets the limit and
+    /// counts the live bytes against the page budget. The core takes it once, in
+    /// [`Browser::with_scripts`](crate::Browser::with_scripts). `None`: the host's heap is not
+    /// counted (only for hosts whose heap is outside the page budget).
+    fn meter(&self) -> Option<JsMeter> {
+        None
+    }
+
+    /// Collect garbage now. The core calls it outside JS entries, before it would cut the page
+    /// or refuse a resource because of the live JS bytes.
+    fn gc(&mut self) {}
+}
+
+/// Live bytes of a script engine's heap and the most it may hold, shared by the host and the
+/// core on the DOM thread.
+///
+/// The page and its scripts share one budget: the page's ledger plus the live JS bytes stays
+/// within [`Limits::page_heap`](crate::Limits::page_heap). The core keeps
+/// [`limit`](Self::limit) at what the page leaves, lowered whenever a script's DOM write is
+/// charged; the host's allocator adds and removes bytes with [`add`](Self::add) and
+/// [`sub`](Self::sub) and refuses an allocation that would pass the limit
+/// ([`fits`](Self::fits)), which the engine reports as out of memory.
+#[derive(Clone, Debug)]
+pub struct JsMeter(Rc<MeterCells>);
+
+#[derive(Debug)]
+struct MeterCells {
+    used: Cell<usize>,
+    limit: Cell<usize>,
+}
+
+impl Default for JsMeter {
+    fn default() -> Self {
+        Self(Rc::new(MeterCells {
+            used: Cell::new(0),
+            limit: Cell::new(usize::MAX),
+        }))
+    }
+}
+
+impl JsMeter {
+    /// Live bytes.
+    pub fn used(&self) -> usize {
+        self.0.used.get()
+    }
+
+    /// The most the heap may hold; `usize::MAX` before the core set one.
+    pub fn limit(&self) -> usize {
+        self.0.limit.get()
+    }
+
+    /// Whether `bytes` more fit under the limit.
+    pub fn fits(&self, bytes: usize) -> bool {
+        self.used().saturating_add(bytes) <= self.limit()
+    }
+
+    pub fn add(&self, bytes: usize) {
+        self.0.used.set(self.used() + bytes);
+    }
+
+    pub fn sub(&self, bytes: usize) {
+        self.0.used.set(self.used().saturating_sub(bytes));
+    }
+
+    pub fn set_used(&self, bytes: usize) {
+        self.0.used.set(bytes);
+    }
+
+    pub(crate) fn set_limit(&self, bytes: usize) {
+        self.0.limit.set(bytes);
+    }
 }
 
 /// The default host: runs no scripts.
