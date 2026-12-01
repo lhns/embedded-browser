@@ -166,16 +166,28 @@ fn measure(page: &Page) -> Result<Vec<(&'static str, u64)>, String> {
     fields.push(("tap_px", u64::from(damage.area())));
     // A transition on the pressed element: every frame until it settles (a tick and a render
     // each, as a device loop runs them).
-    let t = Instant::now();
-    let mut frames: u64 = 0;
-    while !browser.is_idle() && frames < 1000 {
+    let (mut frames, mut painted, mut px) = (0u64, Duration::ZERO, 0u64);
+    let span = Instant::now();
+    for _ in 0..10_000 {
+        if browser.is_idle() {
+            break;
+        }
+        let t = Instant::now();
         browser.tick();
-        if !browser.render_raw(&mut fb, w).is_empty() {
+        let damage = browser.render_raw(&mut fb, w);
+        if !damage.is_empty() {
             frames += 1;
+            painted += t.elapsed();
+            px += u64::from(damage.area());
         }
     }
-    fields.push(("tap_anim_us", us(t.elapsed())));
+    // The transition lasts its duration whatever a frame costs: the gated figure is a frame.
+    fields.push(("tap_anim_span", us(span.elapsed())));
     fields.push(("tap_anim_frames", frames));
+    if frames > 0 {
+        fields.push(("tap_anim_frame_us", us(painted) / frames));
+        fields.push(("tap_anim_px", px / frames));
+    }
     // A transition's first frame still shows the old value.
     if damage.is_empty() && frames == 0 {
         return Err("the press damaged nothing".into());

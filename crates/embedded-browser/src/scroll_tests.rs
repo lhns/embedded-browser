@@ -576,3 +576,63 @@ fn dithering_depends_on_the_page_point_not_on_the_scroll_or_the_path() {
         settle(&mut b);
     }
 }
+
+/// Where element `id`'s box centre is on screen (the page at the top).
+fn centre(b: &Browser<FileNet>, id: &str) -> Point {
+    let doc = b.engine.doc().expect("document");
+    let node = doc.get_node(doc.get_element_by_id(id).expect(id)).unwrap();
+    let p = node.absolute_position(0.0, 0.0);
+    let s = node.final_layout().size;
+    Point::new((p.x + s.width / 2.0) as i32, (p.y + s.height / 2.0) as i32)
+}
+
+/// The largest RGB565 step between two frames, per channel, and how many pixels differ.
+fn steps(a: &[u16], b: &[u16]) -> (u16, usize) {
+    let step = |a: u16, b: u16| {
+        let d = |shift: u16, mask: u16| ((a >> shift) & mask).abs_diff((b >> shift) & mask);
+        d(11, 0x1f).max(d(5, 0x3f)).max(d(0, 0x1f))
+    };
+    a.iter()
+        .zip(b)
+        .filter(|(x, y)| x != y)
+        .fold((0, 0), |(m, n), (&x, &y)| (m.max(step(x, y)), n + 1))
+}
+
+/// Press `id` and step a 16 ms clock until the page settles, comparing every frame's
+/// damage-limited render with a full redraw of the strips: (frames, largest step, pixels
+/// that differ summed over the frames).
+fn press_frames_against_a_full_redraw(page: &str, id: &str) -> (usize, u16, usize) {
+    let (mut b, mut fb) = open(page);
+    at(0.0, &mut b);
+    b.touch(TouchEvent::Down(centre(&b, id)));
+    let (mut t, mut frames, mut worst, mut differ) = (0.0, 0, 0, 0);
+    let mut full = vec![0u16; W * H];
+    for _ in 0..200 {
+        b.tick();
+        let damage = b.render_raw(&mut fb, W);
+        b.invalidate();
+        b.render_raw(&mut full, W);
+        let (m, n) = steps(&fb, &full);
+        (worst, differ) = (worst.max(m), differ + n);
+        if !damage.is_empty() {
+            frames += 1;
+        }
+        if b.is_idle() {
+            break;
+        }
+        t += 16.0;
+        at(t, &mut b);
+    }
+    (frames, worst, differ)
+}
+
+#[test]
+fn a_transition_repaints_the_border_box_within_one_step() {
+    // The tile keeps its 32 px shadow, so each frame re-rasters its border box only. A
+    // canvas that cuts through the shadow rounds it a step differently in a few pixels
+    // (the invisible tier, docs/adr/0012-paint-fidelity.md).
+    let (frames, worst, differ) = press_frames_against_a_full_redraw("effects.html", "tap");
+    println!("effects press: {frames} frames, largest step {worst}, {differ} pixels differ");
+    assert!(frames > 5, "{frames} frames");
+    assert!(worst <= 1, "a step of {worst}");
+}

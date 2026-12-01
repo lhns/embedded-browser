@@ -102,9 +102,10 @@ impl PageRect {
     }
 }
 
-/// Each box's visual rect from the last resolve, indexed by the node's slot.
+/// Each box's visual rect from the last resolve, indexed by the node's slot, and for the
+/// boxes that paint outside their border box (shadows, outline) what they paint there.
 #[derive(Default)]
-struct Bounds(Vec<Option<(NodeId, PageRect)>>);
+struct Bounds(Vec<Option<(NodeId, PageRect)>>, HashMap<NodeId, u64>);
 
 impl Bounds {
     fn slot(id: NodeId) -> usize {
@@ -116,6 +117,11 @@ impl Bounds {
             Some(Some((i, r))) if *i == id => Some(*r),
             _ => None,
         }
+    }
+
+    /// What `id` paints outside its border box, as a hash; `None` for nothing.
+    fn ink(&self, id: NodeId) -> Option<u64> {
+        self.1.get(&id).copied()
     }
 
     fn insert(&mut self, id: NodeId, r: PageRect) {
@@ -778,6 +784,8 @@ impl Engine {
 
     /// Restyle and relayout, collecting damage unless a full redraw is due anyway.
     fn resolve(&mut self) {
+        // Animation time, in seconds: the test clock when one is set.
+        let now = self.now_ms() / 1000.0;
         let Some(doc) = self.doc.as_mut() else {
             self.dirty = false;
             return;
@@ -788,7 +796,6 @@ impl Engine {
         if doc.has_pending_critical_resources() {
             return;
         }
-        let now = self.start.elapsed().as_secs_f64();
         if doc.root_node().first_element_child().is_some() {
             timed(Phase::Style, || doc.resolve_stylist(now));
         }
@@ -824,14 +831,26 @@ impl Engine {
                     restyled.push(box_owner(doc, id));
                 }
             }
-            self.damage
-                .extend(restyled.iter().filter_map(|id| self.bounds.get(*id)));
         }
+        let old: Vec<_> = restyled
+            .iter()
+            .map(|&id| (self.bounds.get(id), self.bounds.ink(id)))
+            .collect();
         timed(Phase::Layout, || doc.resolve(now));
         let bounds = collect_bounds(doc);
         if track {
-            self.damage
-                .extend(restyled.iter().filter_map(|id| bounds.get(*id)));
+            for (&id, (was, ink)) in restyled.iter().zip(old) {
+                let now = bounds.get(id);
+                // A box that kept its place and what it paints outside its border box (a
+                // background change, a transition frame) repaints its border box only.
+                if was.is_some() && was == now && ink == bounds.ink(id) {
+                    if let Some(node) = doc.get_node(id) {
+                        self.damage.push(border_rect(node));
+                    }
+                } else {
+                    self.damage.extend(was.into_iter().chain(now));
+                }
+            }
             let mut moved = Vec::new();
             self.bounds.diff(&bounds, &mut moved);
             for (id, r) in moved {
@@ -1998,8 +2017,8 @@ impl Engine {
         self.doc.as_mut().expect("document loaded")
     }
 
-    /// The document, for the speed suite's tap point.
-    #[cfg(feature = "bench")]
+    /// The document, for the speed suite's and the tests' tap points.
+    #[cfg(any(test, feature = "bench"))]
     pub fn doc(&self) -> Option<&BaseDocument> {
         self.doc.as_ref()
     }
@@ -2457,9 +2476,56 @@ fn collect_bounds(doc: &BaseDocument) -> Bounds {
     for (id, node) in doc.tree().iter() {
         if has_box(node) {
             bounds.insert(id, visual_rect(node));
+            if let Some(ink) = outside_ink(node) {
+                bounds.1.insert(id, ink);
+            }
         }
     }
     bounds
+}
+
+/// A hash of the styles that paint outside a box's border box: its outset shadows and
+/// outline, with the colour they may take as `currentColor`. `None` when it has none.
+fn outside_ink(node: &Node) -> Option<u64> {
+    use std::fmt::Write as _;
+    use std::hash::{Hash as _, Hasher as _};
+    struct Feed<'a>(&'a mut std::collections::hash_map::DefaultHasher);
+    impl std::fmt::Write for Feed<'_> {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            s.hash(self.0);
+            Ok(())
+        }
+    }
+    let style = node.primary_styles()?;
+    let shadows = &style.get_effects().box_shadow.0;
+    let outline = style.get_outline();
+    if shadows.is_empty() && outline.outline_style.none_or_hidden() {
+        return None;
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    write!(
+        Feed(&mut h),
+        "{shadows:?}{:?}{:?}{:?}{:?}",
+        outline.outline_width,
+        outline.outline_offset,
+        outline.outline_style,
+        outline.outline_color,
+    )
+    .ok()?;
+    write!(Feed(&mut h), "{:?}", style.get_inherited_text().color).ok()?;
+    Some(h.finish())
+}
+
+/// Border box in page coordinates, grown by a pixel for its antialiased edges.
+fn border_rect(node: &Node) -> PageRect {
+    let p = node.absolute_position(0.0, 0.0);
+    let s = node.final_layout().size;
+    PageRect {
+        x0: p.x - 1.0,
+        y0: p.y - 1.0,
+        x1: p.x + s.width + 1.0,
+        y1: p.y + s.height + 1.0,
+    }
 }
 
 /// Border box in page coordinates, grown by outset shadows and the outline.
