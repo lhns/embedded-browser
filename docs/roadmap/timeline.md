@@ -71,6 +71,7 @@ gantt
     JavaScript on the S3 boards too :js_on_device_s3, 2026-11-30, 2026-11-30
     QuickJS runs in the emulators :js_quickjs_emulated, 2026-11-30, 2026-11-30
     Accept the J2 script design :js_decide_j2_design, 2026-11-30, 2026-12-01
+    Script hook in the core :js_j2_script_hook, 2026-12-01, 2026-12-01
     Streaming connections on the network se… :js_j2_net_streams, 2026-12-01, 2026-12-01
     section ci - build and test
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
@@ -85,5 +86,5 @@ gantt
     Choose the test page corpus :doc_corpus_choice, 2026-11-27, 2026-11-27
 ```
 
-Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `js-j1-quickjs-on-p4`, `js-j2-script-hook`, `js-j2-quickjs-host`, `js-j2-dom-bindings`, `js-j2-network-apis`, `js-j2-corpus-soak`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-bytecode-cache`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`
+Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `js-j1-quickjs-on-p4`, `js-j2-quickjs-host`, `js-j2-dom-bindings`, `js-j2-network-apis`, `js-j2-corpus-soak`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-bytecode-cache`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`
 <!-- END GENERATED: timeline -->

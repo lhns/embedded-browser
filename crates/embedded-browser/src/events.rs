@@ -60,6 +60,15 @@ pub enum EventKind {
     Input,
     Focus,
     Blur,
+    /// A form is submitted (cancelable). Synthesised for script hosts only: on a click of a
+    /// submit button or an Enter that submits, at the form.
+    Submit,
+    /// A checkbox or radio button was toggled, or a text field lost focus with a changed
+    /// value. Synthesised for script hosts only.
+    Change,
+    /// The page and its subresources are in, after the scripts ran. Script hosts only, at
+    /// the document.
+    Load,
 }
 
 /// A DOM event offered to the [`EventSink`] before its default action runs.
@@ -72,6 +81,8 @@ pub struct DomEvent {
     pub point: Option<Point>,
     /// Whether [`Outcome::default_prevented`] has an effect.
     pub cancelable: bool,
+    /// For `KeyDown`: the key, as the DOM's `KeyboardEvent.key` names it (`"Enter"`, `"a"`).
+    pub key: Option<String>,
 }
 
 /// What the sink decided.

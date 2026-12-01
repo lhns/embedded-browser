@@ -1,6 +1,8 @@
 //! Web renderer for ESP-IDF std targets (ESP32-P4 first, then S3), built on Servo components via Blitz.
 //!
-//! Scope: HTML/CSS rendering. No JavaScript in v1. Engine-neutral, no ESP dependencies.
+//! Scope: HTML/CSS rendering, and a hook for a script engine ([`ScriptHost`], set with
+//! [`Browser::with_scripts`]); without one, pages run no scripts. Engine-neutral, no ESP
+//! dependencies.
 //!
 //! One [`Browser`] runs on one thread (ADR 0003): [`Browser::load`] starts a navigation,
 //! [`Browser::tick`] drains network completions and restyles/relayouts, and
@@ -31,6 +33,7 @@ mod blob;
 mod cache;
 mod cookies;
 mod cost;
+mod dom;
 mod encoding;
 mod engine;
 mod events;
@@ -41,6 +44,7 @@ mod phase;
 mod psl;
 mod psl_data;
 mod route;
+mod script;
 mod strips;
 mod wire;
 #[cfg(feature = "alloc-tag")]
@@ -55,6 +59,8 @@ mod keyboard_tests;
 #[cfg(test)]
 mod net_tests;
 #[cfg(test)]
+mod script_tests;
+#[cfg(test)]
 mod scroll_tests;
 #[cfg(test)]
 mod tests;
@@ -68,6 +74,10 @@ pub use embedded_graphics_core;
 pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
 pub use net::{FileNet, Method, Net, NetError, ReqId, Request, Response};
 pub use net::{Message, StreamEvent, StreamKind};
+pub use script::{
+    Dom, DomError, DomRect, HostCx, HostNet, LogLevel, LogLine, NoScripts, NodeKind, PageScript,
+    ScriptHost, ScriptPolicy,
+};
 
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::pixelcolor::Rgb565;
@@ -103,6 +113,10 @@ pub struct Config {
     /// either way. While it shows, the page's viewport is [`keyboard_height`](Self::keyboard_height)
     /// shorter and the keyboard's pixels cost [`Browser::keyboard_bytes`] of heap.
     pub keyboard: bool,
+    /// Which pages run their scripts, given a [`ScriptHost`] ([`Browser::with_scripts`]).
+    /// Every page by default; a page that runs scripts is cut with
+    /// [`Limits::js_heap`] held back (docs/js/j2-design.md, section 0).
+    pub scripts: ScriptPolicy,
     /// While a finger drags the page, a [`Browser::tick`] is part of a frame that scrolls,
     /// and the frame should be just the blit from the strip cache. Such a tick rasterizes a
     /// missing band only if the last band took at most this many microseconds. The default 0
@@ -142,6 +156,7 @@ impl Default for Config {
             tap_slop: 10,
             limits: Limits::default(),
             keyboard: true,
+            scripts: ScriptPolicy::All,
             scroll_raster_budget_us: 0,
         }
     }
@@ -173,6 +188,13 @@ pub struct Limits {
     pub cookies_per_domain: usize,
     /// Total size of the cookie jar (names, values, domains, paths); over it the oldest go.
     pub cookie_bytes: usize,
+    /// The JS heap of a page that runs scripts: held back from [`page_heap`](Self::page_heap)
+    /// by the cut (a fixed reservation, not the live heap), and the cap on the page's script
+    /// sources in total. The host sets its engine's memory limit to it.
+    pub js_heap: usize,
+    /// One script's source, one response body for a script, one string crossing the
+    /// [`Dom`] facade.
+    pub script_bytes: usize,
 }
 
 impl Default for Limits {
@@ -189,6 +211,8 @@ impl Default for Limits {
             page_heap: 9 << 20, // 9 MB
             cookies_per_domain: 50,
             cookie_bytes: 64 << 10,
+            js_heap: 3 << 19, // 1.5 MB
+            script_bytes: 512 << 10,
         }
     }
 }
@@ -253,7 +277,8 @@ impl DamageRects {
 }
 
 /// The `id` of the note at the end of a page that was cut short (docs/m1/truncate.md). Its
-/// `data-shown` attribute is the number of the document's bytes shown.
+/// `data-shown` attribute is the number of the document's bytes shown; a note written after
+/// the page's scripts ran has none.
 pub const CUT_SHORT_ID: &str = "embedded-browser-cut-short";
 
 /// How the last document navigation went; see [`Browser::load_status`].
@@ -288,11 +313,14 @@ macro_rules! net {
 /// A web page on a screen, driven from one thread.
 ///
 /// `S` is the optional [`BlobStore`] (ADR 0010): with the default [`NoStore`] nothing is
-/// cached and the cache code is skipped.
-pub struct Browser<N: Net, S: BlobStore = NoStore> {
+/// cached and the cache code is skipped. `H` is the optional [`ScriptHost`] (ADR 0011): with
+/// the default [`NoScripts`] no page runs scripts and the script code is skipped.
+pub struct Browser<N: Net, S: BlobStore = NoStore, H: ScriptHost = NoScripts> {
     engine: engine::Engine,
     net: N,
     store: S,
+    host: H,
+    logger: Box<dyn FnMut(LogLine)>,
     cache: cache::Cache,
     wire: wire::Wire,
     sink: Option<Box<dyn EventSink>>,
@@ -312,6 +340,25 @@ impl<N: Net> Browser<N> {
 }
 
 impl<N: Net, S: BlobStore> Browser<N, S> {
+    /// Run pages' scripts in `host`, under [`Config::scripts`].
+    pub fn with_scripts<H: ScriptHost>(self, host: H) -> Browser<N, S, H> {
+        let mut engine = self.engine;
+        engine.set_scripts(host.enabled());
+        Browser {
+            engine,
+            net: self.net,
+            store: self.store,
+            host,
+            logger: self.logger,
+            cache: self.cache,
+            wire: self.wire,
+            sink: self.sink,
+            screen: self.screen,
+            keyboard_enabled: self.keyboard_enabled,
+            keyboard: self.keyboard,
+        }
+    }
+
     /// A browser that caches HTTP(S) responses in `store`: fresh copies are served
     /// without the network, stale ones are revalidated, and [`back`](Self::back) reuses
     /// the stored page.
@@ -335,17 +382,53 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
             engine: engine::Engine::new(config),
             net,
             store,
+            host: NoScripts,
+            logger: Box::new(|line: LogLine| eprintln!("{:?}: {}", line.level, line.message)),
             cache: cache::Cache::default(),
             wire,
             sink: None,
             keyboard: None,
         }
     }
+}
 
+impl<N: Net, S: BlobStore, H: ScriptHost> Browser<N, S, H> {
     /// Start loading `url`. Returns at once; the page appears over later [`tick`](Self::tick)s.
     /// `data:` URLs are handled internally, everything else goes through the [`Net`].
     pub fn load(&mut self, url: &str) {
-        self.engine.load(&mut net!(self), url);
+        self.engine.load(&mut net!(self), &mut self.host, url);
+        self.flush_log();
+    }
+
+    /// Where the board's log goes: console output and errors of scripts, and what the core
+    /// says about them. The default prints to stderr.
+    pub fn set_logger(&mut self, logger: impl FnMut(LogLine) + 'static) {
+        self.logger = Box::new(logger);
+    }
+
+    fn flush_log(&mut self) {
+        for line in self.engine.take_logs() {
+            (self.logger)(line);
+        }
+    }
+
+    /// Milliseconds until the page's next script timer is due, if any: a board loop may
+    /// sleep that long when [`is_idle`](Self::is_idle). Network and stream events still come
+    /// through [`tick`](Self::tick).
+    pub fn next_wake(&self) -> Option<u64> {
+        if !self.engine.scripts_running() {
+            return None;
+        }
+        let now = self.engine.now_ms() as u64;
+        self.host.next_wake().map(|t| t.saturating_sub(now))
+    }
+
+    pub fn host(&self) -> &H {
+        &self.host
+    }
+
+    pub fn host_mut(&mut self) -> &mut H {
+        &mut self.host
     }
 
     /// Drain network completions, restyle and relayout if anything changed, advance a
@@ -360,7 +443,8 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
         if let Some(action) = repeat {
             self.run(action);
         }
-        let draw = self.engine.tick(&mut net!(self));
+        let draw = self.engine.tick(&mut net!(self), &mut self.host);
+        self.flush_log();
         if self.wire.jar.take_dirty() && self.store.enabled() {
             self.store.put(cookies::STORE_KEY, &self.wire.jar.encode());
         }
@@ -382,7 +466,8 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
         self.engine.is_stale()
     }
 
-    /// No requests in flight and nothing left to restyle or lay out.
+    /// No requests in flight and nothing left to restyle or lay out. Script timers, and
+    /// requests the page's scripts made, do not count: see [`next_wake`](Self::next_wake).
     pub fn is_idle(&self) -> bool {
         self.engine.is_idle()
     }
@@ -397,21 +482,26 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
             return;
         }
         let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
-        self.engine.touch(&mut net!(self), sink, event);
+        self.engine
+            .touch(&mut net!(self), sink, &mut self.host, event);
+        self.flush_log();
         self.sync_keyboard();
     }
 
     /// Insert text at the caret of the focused text input.
     pub fn text_input(&mut self, text: &str) {
         let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
-        self.engine.text_input(&mut net!(self), sink, text);
+        self.engine
+            .text_input(&mut net!(self), sink, &mut self.host, text);
+        self.flush_log();
         self.sync_keyboard();
     }
 
     /// Press an editing key in the focused text input.
     pub fn key(&mut self, key: Key) {
         let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
-        self.engine.key(&mut net!(self), sink, key);
+        self.engine.key(&mut net!(self), sink, &mut self.host, key);
+        self.flush_log();
         self.sync_keyboard();
     }
 
@@ -492,7 +582,8 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
         }
     }
 
-    /// Receive every DOM event before its default action; see [`EventSink`].
+    /// Receive every DOM event before its default action; see [`EventSink`]. With a
+    /// [`ScriptHost`], the page's scripts see each event first.
     pub fn set_sink(&mut self, sink: impl EventSink + 'static) {
         self.sink = Some(Box::new(sink));
     }
@@ -505,7 +596,9 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
     /// Go back to the previous page. Returns false at the start of the history. With a
     /// [`BlobStore`] the stored copy is shown without the network, whatever its age.
     pub fn back(&mut self) -> bool {
-        self.engine.back(&mut net!(self))
+        let back = self.engine.back(&mut net!(self), &mut self.host);
+        self.flush_log();
+        back
     }
 
     pub fn can_go_back(&self) -> bool {
