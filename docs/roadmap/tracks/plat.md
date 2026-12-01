@@ -20,6 +20,8 @@ flowchart TB
     plat_m2_p4_firmware["⛔ M2 P4 firmware"]
     plat_m3_s3_firmware["⛔ M3 S3 firmware"]
     plat_p4_malloc_threshold[/"⛔ P4 malloc threshold<br/>on hardware"/]
+    plat_defect_esp_panel_unsafe_new>"⚠ ESP panel<br/>constructor should be<br/>unsafe"]
+    plat_defect_esp_spi_bounce>"⚠ SPI panels reuse a<br/>busy buffer"]
     plat_boards_p4_first ~~~ plat_esp_adapters_s3_qemu
     plat_defect_s3_paint_crash ~~~ plat_espnet_all_headers
     plat_defect_s3_paint_crash ~~~ plat_s3_load_status
@@ -29,6 +31,9 @@ flowchart TB
     plat_p4_speed_emulated ~~~ plat_m2_p4_firmware
     plat_h1_p4_gate ~~~ plat_m3_s3_firmware
     plat_h2_s3_gate ~~~ plat_p4_malloc_threshold
+    plat_m2_p4_firmware ~~~ plat_defect_esp_panel_unsafe_new
+    plat_m3_s3_firmware ~~~ plat_defect_esp_spi_bounce
+    plat_p4_malloc_threshold ~~~ plat_defect_esp_spi_bounce
     plat_defect_s3_paint_crash --> plat_esp_adapters_s3_qemu
     plat_h1_p4_gate --> plat_m2_p4_firmware
     plat_h2_s3_gate --> plat_m3_s3_firmware
@@ -52,6 +57,7 @@ flowchart TB
     class plat_defect_s3_paint_crash succ
     class plat_esp_adapters_s3_qemu,plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated unrated
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold blocked
+    class plat_defect_esp_panel_unsafe_new,plat_defect_esp_spi_bounce finding
 ```
 <!-- END GENERATED: track-plat -->
 
@@ -71,6 +77,8 @@ flowchart TB
 | `plat-s3-load-status` | S3 firmware uses load status | tooling | docker | done | unrated | 2026-11-30 | 2026-11-30 | eng-cache-stale-on-error |  |  | boards/s3-qemu-browser loads the HTTP page and falls back to the flash copy when Browser::load_status() is not Loaded, instead of fetching it once to probe | boards/s3-qemu-browser/src/main.rs; scripts/qemu-s3-browser.sh |
 | `plat-p4-speed-emulated` | P4 speed estimated in QEMU | experiment | docker | done | unrated | 2026-11-30 | 2026-11-30 | js-quickjs-emulated, eng-m1-scroll-strip-cache, eng-cut-after-style |  |  | Estimate only: full frame 0.82-2.45 s (1 s target at risk), dashboard card re-raster 195-391 ms, drag blit 2-4 ms but 10-20 fps on the article with band prefetch; CI gates the counts at +15 % | docs/m1/p4-speed-estimate.md; crates/embedded-browser/src/bench.rs; boards/p4-function-ev/speed-baseline.toml; scripts/qemu-p4-speed-gate.py |
 | `plat-p4-malloc-threshold` | P4 malloc threshold on hardware | experiment | hardware | blocked | unrated |  |  | plat-p4-speed-emulated, plat-h1-p4-gate |  |  |  | docs/m1/p4-speed-estimate.md |
+| `plat-defect-esp-panel-unsafe-new` | ESP panel constructor should be unsafe | defect | docker | next | unrated |  |  |  |  |  |  | crates/embedded-browser-esp/src/net.rs |
+| `plat-defect-esp-spi-bounce` | SPI panels reuse a busy buffer | defect | hardware | next | unrated |  |  |  |  |  |  | crates/embedded-browser-esp/src/net.rs |
 
 ### Details per node
 
@@ -87,4 +95,6 @@ flowchart TB
 | `plat-s3-load-status` | S3 firmware uses load status |  | boards/s3-qemu-browser loads the HTTP page and falls back to the flash copy when Browser::load_status() is not Loaded, instead of fetching it once to probe | The test firmware no longer downloads the page twice to find out whether it loaded. | Done 2026-11-30: the QEMU http run now exercises the whole path (EspNet, core, parse) once; the golden is unchanged. The script's check line eb: loading names the page that ends up shown; the attempt is logged as eb: try. |  |  |  |  |
 | `plat-p4-speed-emulated` | P4 speed estimated in QEMU |  | Estimate only: full frame 0.82-2.45 s (1 s target at risk), dashboard card re-raster 195-391 ms, drag blit 2-4 ms but 10-20 fps on the article with band prefetch; CI gates the counts at +15 % | Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk. | Done when: the corpus runs in the P4 QEMU through the core API with per-phase instruction counts, converted at 400 MHz and IPC 1.0-0.5 against H1's targets, and cross-p4 fails on a rise over a committed baseline. Result 2026-11-30 (estimates; H1 decides): full frames 327-491 M instructions (0.82-2.45 s; dashboard and article over 1 s even at IPC 1.0, all inside the 3 s fallback). Press re-raster: dashboard card 78 M (195-391 ms), links and headings 3-16 M (7-82 ms); before #36 textpage's press re-cut the page and redrew the whole screen (355 M), as in eng-defect-cut-note-recut. Drag: blit 0.8 M (2-4 ms) per frame; a frame that also rasterizes the entering band 15-46 M; mean 14-98 ms (article 10-20 fps). Loads 25-507 M; layout dominates text pages. Counts repeat within 0.1 %. Gate: +15 % and +0.5 M per step over boards/p4-function-ev/speed-baseline.toml. The emulator image uses malloc threshold 0: with the hardware's 256 bigpage exhausted internal RAM in QEMU, whose PSRAM shim lacks the internal reserve (plat-p4-malloc-threshold). |  |  |  |  |
 | `plat-p4-malloc-threshold` | P4 malloc threshold on hardware |  |  | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. | Found 2026-11-30 in QEMU: with SPIRAM_MALLOC_ALWAYSINTERNAL=256 (the hardware sdkconfig) bigpage filled the 596 KB of internal RAM with small blocks and a pthread_mutex allocation panicked. The emulator's PSRAM shim does not set up the 96 KB internal reserve (SPIRAM_MALLOC_RESERVE_INTERNAL) that real PSRAM init does, so hardware may survive; CI now runs the emulator with threshold 0 and no longer exercises 256. Done when: on a P4, the corpus (bigpage included) loads with the hardware sdkconfig, or the board moves to threshold 0 as boards/s3-qemu-browser did. |  |  |  |  |
+| `plat-defect-esp-panel-unsafe-new` | ESP panel constructor should be unsafe |  |  | The ESP display adapter takes a raw handle in a function marked safe. | Found 2026-12-01 (#49): EspLcdPanel::new should be unsafe fn or take an owned handle; changes boards/*. |  |  |  |  |
+| `plat-defect-esp-spi-bounce` | SPI panels reuse a busy buffer |  |  | On SPI and I80 displays the transfer buffer is reused before the previous transfer finished. | Found 2026-12-01 (#49): wait on on_color_trans_done before reusing the bounce buffer; matters for the S3-BOX-3 (M3). |  |  |  |  |
 <!-- END GENERATED: table-plat -->
