@@ -14,8 +14,9 @@
 #      EB_S3_CACHE (volume or host dir for target dir, ESP-IDF tools, cargo registry; default eb-s3-cache),
 #      OUT_DIR (default out/qemu-s3-browser), MODES (default "flash http"), FUZZ (per-channel %, default 2),
 #      MAX_DIFF_PX (default 0.1% of pixels), READY_TIMEOUT (s, default 900),
-#      FEATURES (cargo features of the board, e.g. js-bench; default none). With js-bench the
-#      firmware runs the JS measurements before loading the page; the run then also needs "js: done".
+#      FEATURES (cargo features of the board, e.g. js or js-bench; default none). With js the
+#      firmware runs the stack probe page's scripts first, and the run needs its log line; with
+#      js-bench it also runs the JS measurements before that, and the run needs "js: done".
 set -euo pipefail
 
 IMAGE=${EB_S3_IMAGE:-eb-s3:dev}
@@ -138,6 +139,10 @@ PY
   tr -d '\r' < $out/serial.log | grep -qxF "$expect" || { echo "$mode: expected '$expect'"; status=1; }
   if [[ $FEATURES == *js-bench* ]] && ! grep -q '^js: done' $out/serial.log; then
     echo "$mode: no 'js: done' line"; status=1
+  fi
+  # The script host ran the stack probe page's click handler (docs/js/j2-design.md, section 1).
+  if [[ $FEATURES == *js* ]] && ! grep -q 'eb: log Info: probe: recursion' $out/serial.log; then
+    echo "$mode: no stack probe line"; status=1
   fi
   convert $out/screen.ppm $out/screen.png
   [[ $UPDATE == --update-golden ]] && continue

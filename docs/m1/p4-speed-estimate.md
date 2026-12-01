@@ -70,7 +70,7 @@ Roadmap node `eng-raster-speed`. The same suite. The frame and the press are now
 
 1. **Glyph cull (Blitz fork):** glyph runs whose conservative ink box misses the canvas are not drawn (ADR 0009 amendment). The article's scene dropped from 411 to 262 M.
 2. **One renderer**, resized instead of rebuilt (`ImageRenderer::resize` keeps the caches). The dashboard press dropped from 78 to 69 M.
-3. **RGB565 conversion by tables** (8 KB, built on the heap at the first raster; `convert_row`, tested against `to_rgb565` for every input). The RGBA canvas is no longer cleared, since vello_cpu overwrites all of it. Conversion dropped from 30 to 24 M per frame.
+3. **RGB565 conversion by tables** (8 KB of static data; `convert_row`, tested against `to_rgb565` for every input). The RGBA canvas is no longer cleared, since vello_cpu overwrites all of it. Conversion dropped from 30 to 22 M per frame.
 4. **Drag:**
    - A `tick` in which the finger moved the page since the previous tick is a frame, and only blits.
    - The bands entering the cache window are rasterized by the ticks after the finger stops, or by a tick between frames with no move, one band per tick.
@@ -90,7 +90,7 @@ Roadmap node `eng-raster-speed`. The same suite. The frame and the press are now
 
 After the changes, scene / fine / convert per frame: dashboard 207 / 247 / 24, article 262 / 47 / 24, links 276 / 24 / 24, bigpage 247 / 51 / 25, textpage 286 / 25 / 25.
 
-- **Memory:** there is no scene cache. There is still one renderer, whose caches now survive a size change, plus 8 KB of conversion tables on the heap. They are not static data because the S3 JS image is only 10 KB under its 8 MiB flash budget on main; a 1 KB table that leaves an add and a compare per channel cost 15 M instructions per frame more on the P4. Heap-cap, main to this change: the worst case rose by 0.01 MB engine (11.51 to 11.52 MB) and 0.02 MB device (15.13 to 15.15 MB), since the renderer's caches survive a damage rect. Pages with much text off the bands got cheaper, because fewer glyphs pass through vello's caches: heap-cap-pre 8.81 to 6.32 MB, heap-cap-inline 9.17 to 7.94, heap-cap-prose 10.02 to 9.42.
+- **Memory:** there is no scene cache. There is still one renderer, whose caches now survive a size change, plus 8 KB of static conversion tables in flash. A 1 KB table that leaves an add and a compare per channel cost 15 M instructions per frame more on the P4. Heap-cap, main to this change: the worst case rose by 0.01 MB engine (11.51 to 11.52 MB) and 0.02 MB device (15.13 to 15.15 MB), since the renderer's caches survive a damage rect. Pages with much text off the bands got cheaper, because fewer glyphs pass through vello's caches: heap-cap-pre 8.81 to 6.32 MB, heap-cap-inline 9.17 to 7.94, heap-cap-prose 10.02 to 9.42.
 - **Links barely moved.** Each list item is its own inline root, which Blitz already culled, so its cost is the visible glyphs themselves.
 
 **Open levers:**

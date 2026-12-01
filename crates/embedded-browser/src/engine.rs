@@ -223,7 +223,7 @@ pub(crate) struct Engine {
     band_us: u64,
     /// Scroll the focused field into view at the next tick, once layout is current.
     reveal: bool,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-clock"))]
     clock: Option<f64>,
     /// Cut checks that walked the tree (`count_cut_walks`).
     #[cfg(test)]
@@ -297,7 +297,7 @@ impl Engine {
             prefetch_scroll: 0.0,
             band_us: u64::MAX,
             reveal: false,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-clock"))]
             clock: None,
             #[cfg(test)]
             cut_walks: 0,
@@ -1081,7 +1081,7 @@ impl Engine {
     }
 
     pub(crate) fn now_ms(&self) -> f64 {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-clock"))]
         if let Some(t) = self.clock {
             return t;
         }
@@ -1937,7 +1937,7 @@ impl Engine {
         self.strips.len()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-clock"))]
     pub fn set_clock(&mut self, ms: f64) {
         self.clock = Some(ms);
     }
@@ -2348,42 +2348,33 @@ pub(crate) fn to_rgb565(r: u32, g: u32, b: u32, t: u32) -> u16 {
     ((q(r, 31) << 11) | (q(g, 63) << 5) | q(b, 31)) as u16
 }
 
-/// [`to_rgb565`]'s channel levels per threshold, `[t][c]` for 5 and 6 bits. Built on the
-/// heap at the first raster (8 KB): as static data they would push the S3 JS image over its
-/// flash budget, and a smaller table that leaves an add and a compare per channel costs the
-/// P4 15 M instructions per frame more.
-struct Levels {
-    five: [[u8; 256]; 16],
-    six: [[u8; 256]; 16],
-}
+/// [`to_rgb565`]'s channel levels per threshold: `[t][c]` for 5 and 6 bits (8 KB of flash).
+static LEVELS5: [[u8; 256]; 16] = levels(31);
+static LEVELS6: [[u8; 256]; 16] = levels(63);
 
-fn levels() -> &'static Levels {
-    static LEVELS: std::sync::OnceLock<Box<Levels>> = std::sync::OnceLock::new();
-    LEVELS.get_or_init(|| {
-        let mut l = Box::new(Levels {
-            five: [[0; 256]; 16],
-            six: [[0; 256]; 16],
-        });
-        for t in 0..16 {
-            let offset = (2 * t as u32 + 1) * 255 / 32;
-            for c in 0..256 {
-                l.five[t][c] = ((c as u32 * 31 + offset) / 255) as u8;
-                l.six[t][c] = ((c as u32 * 63 + offset) / 255) as u8;
-            }
+const fn levels(max: u32) -> [[u8; 256]; 16] {
+    let mut out = [[0; 256]; 16];
+    let mut t = 0;
+    while t < 16 {
+        let offset = (2 * t as u32 + 1) * 255 / 32;
+        let mut c = 0;
+        while c < 256 {
+            out[t][c] = ((c as u32 * max + offset) / 255) as u8;
+            c += 1;
         }
-        l
-    })
+        t += 1;
+    }
+    out
 }
 
 /// One row of premultiplied RGBA over an opaque white canvas, as dithered RGB565 appended to
 /// `out`: [`to_rgb565`] with the [`BAYER`] threshold of page point `(x0 + col, y)`, by table.
 pub(crate) fn convert_row(line: &[u8], x0: u32, y: u32, out: &mut Vec<u16>) {
     let row = BAYER[(y & 3) as usize];
-    let levels = levels();
     // The thresholds repeat every 4 columns: one pair of tables per column of a group.
     let tables: [(&[u8; 256], &[u8; 256]); 4] = std::array::from_fn(|k| {
         let t = row[(x0 as usize + k) & 3] as usize;
-        (&levels.five[t], &levels.six[t])
+        (&LEVELS5[t], &LEVELS6[t])
     });
     out.extend(
         line.chunks_exact(4)

@@ -423,6 +423,13 @@ impl<N: Net, S: BlobStore, H: ScriptHost> Browser<N, S, H> {
         self.host.next_wake().map(|t| t.saturating_sub(now))
     }
 
+    /// Fix the engine clock at `ms` (feature `test-clock`): script timers, flings and key
+    /// repeat then see only this time, so a test can run a simulated day.
+    #[cfg(feature = "test-clock")]
+    pub fn set_clock(&mut self, ms: f64) {
+        self.engine.set_clock(ms);
+    }
+
     pub fn host(&self) -> &H {
         &self.host
     }
