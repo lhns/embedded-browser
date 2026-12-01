@@ -861,7 +861,7 @@ P2 in `crates/embedded-browser-js/src/host/net.rs` and `host/net/{pairs,urls,htt
 
 **Tests:** `host/net_tests.rs` (fixture `Net`: URL, pair lists, fetch, abort, XHR, EventSource, WebSocket, queue overflow, navigation), core `stream_tests.rs` (routing, origin rule, navigation), and `embedded-browser-sim/src/js_e2e.rs` (EventSource, WebSocket and fetch over real sockets with `SimNet`).
 
-**Flash (S3 `js` image):** see the roadmap node `js-j2-network-apis` for the measured delta.
+**Flash (S3 `js` image, CI of PR 63, `espflash save-image`):** main (7431e3b) 8 011 760 B, this chunk 8 148 480 B: **+136 720 B**, 240 128 B left under 8 MiB. That is about three times the 31-41 KB estimate of section 12 (60 rows, SSE parser, stream plumbing), and the core seam is a small part of it. Not yet attributed symbol by symbol; candidates are the `url` crate's setters and parsing paths now reachable from JS, `form_urlencoded`, per-type instances of rquickjs `Object::get`/`set`, promises and `Persistent` handling, and 120 rows' bodies. A trim pass with `scripts/size-attribution.py` on the CI image is the follow-up.
 
 ## Owner decisions (2026-12-01)
 
