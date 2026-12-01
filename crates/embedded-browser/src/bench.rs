@@ -5,8 +5,9 @@
 //!
 //! Per page: load (parse, style, cut, layout, rest), the first full frame, the cache fill,
 //! a press on a link or card (restyle, then the damage-limited re-raster), and a drag of
-//! [`DRAG_STEPS`] steps of [`DRAG_STEP_PX`] (each a move, a tick and a render). Nothing in a
-//! timed step prints, sleeps or waits.
+//! [`DRAG_STEPS`] steps of [`DRAG_STEP_PX`] (each a move, a tick and a render), then the
+//! catch-up of the bands the drag brought into the cache. Nothing in a timed step prints,
+//! sleeps or waits.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -126,9 +127,14 @@ fn measure(page: &Page) -> Result<Vec<(&'static str, u64)>, String> {
     fields.push(("ticks", ticks));
 
     // The first frame: every visible band rasterized.
+    take_phases();
     let t = Instant::now();
     let damage = browser.render_raw(&mut fb, w);
     fields.push(("frame_us", us(t.elapsed())));
+    raster_split(
+        &mut fields,
+        ["frame_scene_us", "frame_fine_us", "frame_convert_us"],
+    );
     if damage.area() as usize != w * h {
         return Err(format!("first frame wrote {} px", damage.area()));
     }
@@ -147,9 +153,14 @@ fn measure(page: &Page) -> Result<Vec<(&'static str, u64)>, String> {
     browser.touch(TouchEvent::Down(p));
     browser.tick();
     fields.push(("tap_restyle_us", us(t.elapsed())));
+    take_phases();
     let t = Instant::now();
     let damage = browser.render_raw(&mut fb, w);
     fields.push(("tap_raster_us", us(t.elapsed())));
+    raster_split(
+        &mut fields,
+        ["tap_scene_us", "tap_fine_us", "tap_convert_us"],
+    );
     fields.push(("tap_px", u64::from(damage.area())));
     if damage.is_empty() {
         return Err("the press damaged nothing".into());
@@ -179,6 +190,9 @@ fn measure(page: &Page) -> Result<Vec<(&'static str, u64)>, String> {
         (min, max) = (min.min(step), max.max(step));
         total += step;
     }
+    // The finger rests: the ticks after the drag rasterize the bands it brought into the
+    // cache window, one per tick (the drag frames only blitted).
+    let catchup = fill(&mut browser);
     browser.touch(TouchEvent::Up(Point::new(p.x, y)));
     let scrolled = browser.scroll_y() - start;
     if scrolled == (DRAG_STEPS as i32 * DRAG_STEP_PX) as u32 {
@@ -186,11 +200,27 @@ fn measure(page: &Page) -> Result<Vec<(&'static str, u64)>, String> {
         fields.push(("drag_max_us", us(max)));
         fields.push(("drag_mean_us", us(total) / DRAG_STEPS as u64));
         fields.push(("drag_blit_us", us(blit) / DRAG_STEPS as u64));
+        fields.push(("drag_catchup_us", us(catchup.0)));
+        fields.push(("drag_catchup_bands", catchup.1 as u64));
     } else {
         // Too short to scroll the whole drag: no figure rather than a partial one.
         fields.push(("drag_px", u64::from(scrolled)));
     }
     Ok(fields)
+}
+
+/// Where a render's raster time went since the last [`take_phases`]: Blitz's scene walk
+/// (with vello_cpu's flattening and binning), vello_cpu's fine raster, the RGB565 conversion.
+fn raster_split(fields: &mut Vec<(&'static str, u64)>, keys: [&'static str; 3]) {
+    let p = take_phases();
+    let (scene, render, convert) = (
+        p[Phase::Scene as usize],
+        p[Phase::Fine as usize],
+        p[Phase::Convert as usize],
+    );
+    fields.push((keys[0], us(scene)));
+    fields.push((keys[1], us(render.saturating_sub(scene))));
+    fields.push((keys[2], us(convert)));
 }
 
 /// Tick until the strip cache window is complete: the time and the bands rasterized.

@@ -1705,6 +1705,44 @@
   plain: "Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk."
   notes: "Done when: the corpus runs in the P4 QEMU through the core API with per-phase instruction counts, converted at 400 MHz and IPC 1.0-0.5 against H1's targets, and cross-p4 fails on a rise over a committed baseline. Result 2026-11-30 (estimates; H1 decides): full frames 327-491 M instructions (0.82-2.45 s; dashboard and article over 1 s even at IPC 1.0, all inside the 3 s fallback). Press re-raster: dashboard card 78 M (195-391 ms), links and headings 3-16 M (7-82 ms); before #36 textpage's press re-cut the page and redrew the whole screen (355 M), as in eng-defect-cut-note-recut. Drag: blit 0.8 M (2-4 ms) per frame; a frame that also rasterizes the entering band 15-46 M; mean 14-98 ms (article 10-20 fps). Loads 25-507 M; layout dominates text pages. Counts repeat within 0.1 %. Gate: +15 % and +0.5 M per step over boards/p4-function-ev/speed-baseline.toml. The emulator image uses malloc threshold 0: with the hardware's 256 bigpage exhausted internal RAM in QEMU, whose PSRAM shim lacks the internal reserve (plat-p4-malloc-threshold)."
 
+- id: eng-raster-speed
+  title: "Raster speed: profile and pixel-identical fixes"
+  track: eng
+  kind: experiment
+  state: done
+  outcome: unrated
+  evidence: ["docs/m1/p4-speed-estimate.md", "crates/embedded-browser/src/engine.rs", "crates/embedded-browser/src/bench.rs", "boards/p4-function-ev/speed-baseline.toml", "docs/adr/0009-blitz-fork.md"]
+  verdict_quote: ""
+  headline: "Estimate only: drag frames are now the 2-4 ms blit; article frame 1.23-2.45 s to 0.84-1.67 s; dashboard frame 1.20-2.40 s and card 171-343 ms stay at risk (box shadows)"
+  depends_on: [plat-p4-speed-emulated]
+  replaced_by: []
+  lane: docker
+  start: 2026-12-01
+  end: 2026-12-01
+  folded: []
+  overview: false
+  plain: "Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4."
+  notes: "Done 2026-12-01 (P4 QEMU instruction counts; H1 decides). Profile: Blitz already culls elements per band; the scene is 78-84 % of a text page's P4 frame, mostly vello_cpu's per-glyph work (host callgrind: draw_glyphs 86 % of the scene); the dashboard spends half its frame in fine raster, 43 % of its raster in blurred box shadows painted under opaque cards (scalar callgrind), conversion 30 M per frame. Changes, all pixel-identical (goldens and an exact corpus frame dump match main): Blitz fork 9dceac35 skips glyph runs whose ink box misses the canvas (article scene 411 to 262 M); one renderer resized instead of rebuilt per damage size (dashboard card 78 to 69 M); table RGB565 conversion (30 to 24 M); a tick in which the finger moved the page only blits, and the cache catches up after the finger stops (Config::scroll_raster_budget_us, default 0); flings keep one band per tick. Frames 325-480 M (0.81-2.40 s); drag frames 0.8 M on every page, catch-up 43-128 M for 5 bands. No scene cache; heap-cap worst case +0.01 MB engine (11.52 MB), +0.02 MB device (15.15 MB), text-heavy cut pages up to 2.5 MB lower. Open: the dashboard's shadows (lhns/blitz raster-shadow-hole-experiment, -15 % frame and -36 % card on host, but rare one-step pixel changes: owner call), vello_cpu's per-glyph hinting and strips (outside our forks)."
+
+- id: eng-decide-shadow-shortcut
+  title: "Shadow shortcut: accept one-step pixel changes"
+  track: eng
+  kind: owner-decision
+  state: done
+  outcome: n/a
+  evidence: ["docs/adr/0009-blitz-fork.md", "docs/m1/p4-speed-estimate.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-raster-speed]
+  replaced_by: []
+  lane: owner
+  start: 2026-12-01
+  end: 2026-12-01
+  folded: []
+  overview: false
+  plain: "The owner chose to draw box shadows faster even though, rarely, a pixel comes out one colour step different."
+  notes: "Owner decision 2026-12-01, paraphrased: use the shadow shortcut (Blitz fork 97958da9, ADR 0009 amendment). Blurred outer shadows of opaque boxes are drawn around a whole-pixel hole under the box, which can move rare pixels by one RGB565 step (3 of 1.8 M on a synthetic shadow page; corpus goldens unchanged). Condition: the host and S3 QEMU goldens must still match (they do). Result (P4 QEMU estimates): dashboard frame 479.7 to 421.1 M (1.05-2.11 s), card press 68.5 to 48.2 M (121-241 ms)."
+
 - id: plat-p4-malloc-threshold
   title: "P4 malloc threshold on hardware"
   track: plat

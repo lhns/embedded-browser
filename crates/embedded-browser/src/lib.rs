@@ -117,6 +117,13 @@ pub struct Config {
     /// Every page by default; a page that runs scripts is cut with
     /// [`Limits::js_heap`] held back (docs/js/j2-design.md, section 0).
     pub scripts: ScriptPolicy,
+    /// While a finger drags the page, a [`Browser::tick`] is part of a frame that scrolls,
+    /// and the frame should be just the blit from the strip cache. Such a tick rasterizes a
+    /// missing band only if the last band took at most this many microseconds. The default 0
+    /// never does: the bands that entered the cache window are rasterized by the ticks after
+    /// the finger stops (or between frames, in a tick with no move), one per tick. A fling
+    /// still rasterizes one band per tick. A loop with frame time to spare can raise it.
+    pub scroll_raster_budget_us: u32,
 }
 
 impl Config {
@@ -150,6 +157,7 @@ impl Default for Config {
             limits: Limits::default(),
             keyboard: true,
             scripts: ScriptPolicy::All,
+            scroll_raster_budget_us: 0,
         }
     }
 }
@@ -431,7 +439,8 @@ impl<N: Net, S: BlobStore, H: ScriptHost> Browser<N, S, H> {
     }
 
     /// Drain network completions, restyle and relayout if anything changed, advance a
-    /// fling, and rasterize one band of the strip cache if one is missing.
+    /// fling, and rasterize one band of the strip cache if one is missing (while a finger
+    /// drags the page, only within [`Config::scroll_raster_budget_us`]).
     /// Returns whether [`render`](Self::render) has something to draw.
     pub fn tick(&mut self) -> bool {
         let repeat = self

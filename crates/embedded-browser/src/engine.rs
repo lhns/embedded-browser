@@ -216,6 +216,11 @@ pub(crate) struct Engine {
     fixed_prev: Vec<Rect>,
     /// Direction of the last scroll, for choosing what to prefetch.
     scroll_dir: f64,
+    /// The scroll offset at the last prefetch: a tick that finds it moved by the finger is a
+    /// drag frame, which only blits (see [`Config::scroll_raster_budget_us`]).
+    prefetch_scroll: f64,
+    /// How long the last full band took to rasterize, in microseconds.
+    band_us: u64,
     /// Scroll the focused field into view at the next tick, once layout is current.
     reveal: bool,
     #[cfg(any(test, feature = "test-clock"))]
@@ -289,6 +294,8 @@ impl Engine {
             fixed_dirty: false,
             fixed_prev: Vec::new(),
             scroll_dir: 1.0,
+            prefetch_scroll: 0.0,
+            band_us: u64::MAX,
             reveal: false,
             #[cfg(any(test, feature = "test-clock"))]
             clock: None,
@@ -1639,10 +1646,19 @@ impl Engine {
 
     /// Rasterize one missing band of the cache window: a visible one first, then the
     /// nearest, ahead of the scroll direction before behind. One band per tick keeps a
-    /// tick short while the page scrolls.
+    /// tick short. A tick in which the finger moved the page is a drag frame that only
+    /// blits: it rasterizes a band only if the last one fitted the scroll budget. A fling
+    /// keeps one band per tick, or a long flick would leave the whole screen to the first
+    /// render at rest.
     fn prefetch(&mut self) {
         let Some(doc) = self.doc.as_mut() else { return };
+        let at = doc.viewport_scroll().y;
+        let dragging = self.touch.as_ref().is_some_and(|t| t.dragged);
+        let moved = std::mem::replace(&mut self.prefetch_scroll, at) != at && dragging;
         if self.dirty || self.full || doc.has_pending_critical_resources() {
+            return;
+        }
+        if moved && self.band_us > u64::from(self.config.scroll_raster_budget_us) {
             return;
         }
         let scroll = scroll_row_of(&self.config, doc);
@@ -1673,6 +1689,7 @@ impl Engine {
             w: self.config.width,
             h: bh as u16,
         };
+        let t = Instant::now();
         raster(
             doc,
             &mut self.renderer,
@@ -1681,6 +1698,7 @@ impl Engine {
             &fixed,
             r,
         );
+        self.band_us = t.elapsed().as_micros() as u64;
         self.strips.insert(band, &self.px);
         if (vlo..vhi).contains(&band) {
             self.ready.push(band);
@@ -1800,6 +1818,7 @@ impl Engine {
                         w: self.config.width,
                         h: bh as u16,
                     };
+                    let t = Instant::now();
                     raster(
                         doc,
                         &mut self.renderer,
@@ -1808,6 +1827,7 @@ impl Engine {
                         &fixed,
                         r,
                     );
+                    self.band_us = t.elapsed().as_micros() as u64;
                     self.strips.insert(b, &self.px);
                     if !full_out && let Some((r0, r1, y)) = rows(b) {
                         let rect = Rect {
@@ -2176,28 +2196,38 @@ fn raster_at(
         })
         .collect();
     doc.set_viewport_scroll(scroll);
+    // One renderer for every canvas size: resizing keeps its glyph outline and hinting caches,
+    // which a new renderer would rebuild (a damage rect or fixed box has its own size).
     let renderer = match renderer {
-        Some((rw, rh, rend)) if *rw == w && *rh == h => rend,
+        Some((rw, rh, rend)) => {
+            if (*rw, *rh) != (w, h) {
+                ImageRenderer::resize(rend, w.into(), h.into());
+                (*rw, *rh) = (w, h);
+            }
+            rend
+        }
         slot => &mut slot.insert((w, h, new_renderer(w, h))).2,
     };
     ImageRenderer::reset(renderer);
     let n = usize::from(w) * usize::from(h);
-    rgba.clear();
+    // vello_cpu clears or packs every byte of the canvas, so the old contents need no clear.
     rgba.resize(n * 4, 0);
-    renderer.render(
-        |scene| blitz_paint::paint_scene(scene, doc, 1.0, w.into(), h.into(), 0, 0),
-        rgba,
-    );
-    px.clear();
-    for (row, line) in rgba.chunks_exact(usize::from(w) * 4).enumerate() {
-        let y = dither.1.wrapping_add(row as u32);
-        px.extend(line.chunks_exact(4).enumerate().map(|(col, p)| {
-            // Premultiplied RGBA over an opaque white canvas.
-            let over = |c: u8| u32::from(c) + 255 - u32::from(p[3]);
-            let t = BAYER[(y & 3) as usize][(dither.0.wrapping_add(col as u32) & 3) as usize];
-            to_rgb565(over(p[0]), over(p[1]), over(p[2]), t)
-        }));
-    }
+    timed(Phase::Fine, || {
+        renderer.render(
+            |scene| {
+                timed(Phase::Scene, || {
+                    blitz_paint::paint_scene(scene, doc, 1.0, w.into(), h.into(), 0, 0)
+                })
+            },
+            rgba,
+        )
+    });
+    timed(Phase::Convert, || {
+        px.clear();
+        for (row, line) in rgba.chunks_exact(usize::from(w) * 4).enumerate() {
+            convert_row(line, dither.0, dither.1.wrapping_add(row as u32), px);
+        }
+    });
     for (id, x, y) in saved {
         if let Some(node) = doc.get_node_mut(id) {
             let layout = node.final_layout_mut();
@@ -2316,6 +2346,54 @@ pub(crate) fn to_rgb565(r: u32, g: u32, b: u32, t: u32) -> u16 {
     let offset = (2 * t + 1) * 255 / 32;
     let q = |c: u32, max: u32| (c.min(255) * max + offset) / 255;
     ((q(r, 31) << 11) | (q(g, 63) << 5) | q(b, 31)) as u16
+}
+
+/// [`to_rgb565`]'s channel levels per threshold: `[t][c]` for 5 and 6 bits (8 KB of flash).
+static LEVELS5: [[u8; 256]; 16] = levels(31);
+static LEVELS6: [[u8; 256]; 16] = levels(63);
+
+const fn levels(max: u32) -> [[u8; 256]; 16] {
+    let mut out = [[0; 256]; 16];
+    let mut t = 0;
+    while t < 16 {
+        let offset = (2 * t as u32 + 1) * 255 / 32;
+        let mut c = 0;
+        while c < 256 {
+            out[t][c] = ((c as u32 * max + offset) / 255) as u8;
+            c += 1;
+        }
+        t += 1;
+    }
+    out
+}
+
+/// One row of premultiplied RGBA over an opaque white canvas, as dithered RGB565 appended to
+/// `out`: [`to_rgb565`] with the [`BAYER`] threshold of page point `(x0 + col, y)`, by table.
+pub(crate) fn convert_row(line: &[u8], x0: u32, y: u32, out: &mut Vec<u16>) {
+    let row = BAYER[(y & 3) as usize];
+    // The thresholds repeat every 4 columns: one pair of tables per column of a group.
+    let tables: [(&[u8; 256], &[u8; 256]); 4] = std::array::from_fn(|k| {
+        let t = row[(x0 as usize + k) & 3] as usize;
+        (&LEVELS5[t], &LEVELS6[t])
+    });
+    out.extend(
+        line.chunks_exact(4)
+            .enumerate()
+            .map(|(col, p)| pixel(p, tables[col & 3])),
+    );
+}
+
+#[inline]
+fn pixel(p: &[u8], (l5, l6): (&[u8; 256], &[u8; 256])) -> u16 {
+    if p[3] == 0 {
+        // Transparent: white, exact at every threshold.
+        return 0xffff;
+    }
+    let a = 255 - p[3];
+    // `c <= alpha` in premultiplied RGBA, so `c + 255 - alpha` stays within a byte; saturating
+    // is `to_rgb565`'s clamp otherwise.
+    let c = |v: u8| usize::from(v.saturating_add(a));
+    (u16::from(l5[c(p[0])]) << 11) | (u16::from(l6[c(p[1])]) << 5) | u16::from(l5[c(p[2])])
 }
 
 /// The node whose box carries `id`'s paint: inline spans and text have no box of their

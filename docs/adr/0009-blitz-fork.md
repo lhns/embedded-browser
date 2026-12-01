@@ -51,3 +51,20 @@ Date: 2026-11-28
   - `6ab4e72b`: `ParseProgress::boxes` counts elements that make a box of their own under the UA sheet (all but inline text markup and head content), and the stop is checked every 0.5-1 KB instead of 4-8 KB.
 - **Wiring:** the same pin in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
 - **Why:** the ledger under-charged pages of many tiny blocks (`<p>n</p>`); a per-box weight bounds them without charging every inline node as a block. With 4 KB chunks, `<p>x<p>x` markup overshot the budget by about 1000 boxes per check.
+
+## Amendment, 2026-12-01: glyph-run cull for band rasters
+- **Blitz patch, pin now `9dceac35b00b1a72ec265ff16edd2b25fad90bc2`** (blitz-paint only; branch `raster-cull`, one commit on `embedded-browser-patches`, which can fast-forward to it):
+  - `9dceac35`: `stroke_text` skips a glyph run when a conservative ink box (the font's head-table glyph box around every glyph origin, plus a quarter em and 2 px for hinting, emboldening and anti-aliasing, widened by the synthetic skew) cannot reach the canvas. Shadows and decorations are still drawn. Variable instances and fonts with bitmap, colour or SVG glyphs are never culled.
+- **Wiring:** the same pin in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
+- **Why:** each 32-row band drew every glyph of every paragraph it crossed (docs/m1/p4-speed-estimate.md, "Raster speed"). Glyphs that cannot reach the canvas add no ink, so output is unchanged: the goldens and an exact frame dump of the corpus match bit for bit.
+- **Assumptions of the cull:**
+  - No filter spreads ink into the canvas from outside. Our `anyrender_vello_cpu` is built without its `filters` feature, so CSS `filter` is not drawn at all; a backend that draws `blur` or `drop-shadow` would need the cull off under filter layers.
+  - The font's head-table box bounds its outlines, as the OpenType spec requires. A page-supplied font that lies about it could lose ink outside a band.
+- **Not pinned at first:** branch `raster-shadow-hole-experiment` draws blurred unclipped shadows around a whole-pixel hole under the box's opaque background. It moves rare pixels by one RGB565 step, so it waited for an owner decision (pinned in the next amendment).
+
+## Amendment, 2026-12-01: shadow hole under opaque boxes
+- **Blitz patch, pin now `97958da9e7f9eb4ea0d1c731acd546577824a98b`** (blitz-paint only; branch `raster-shadow-hole`, on `raster-cull`):
+  - `97958da9`: an unclipped outer shadow with a blur, under a box whose opaque background covers its border box, is drawn inside four non-overlapping whole-pixel clip rects around a hole. The hole is the border box inset by its largest corner radius and a pixel, rounded inward to whole pixels, so the background covers it fully. Only for transforms that scale and translate.
+- **Wiring:** the same pin in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
+- **Why:** on the CPU rasterizer the blur was evaluated under the whole box and then covered (the dashboard's largest raster cost, docs/m1/p4-speed-estimate.md, "Raster speed").
+- **Not bit-exact, owner decision 2026-12-01:** vello_cpu's blurred-rect painter accumulates its position from each span's start, so a clip seam can move a pixel by one RGB565 step. Found on 3 of 1.8 M pixels of a synthetic shadow page; the corpus goldens, host and S3 QEMU, are unchanged.
