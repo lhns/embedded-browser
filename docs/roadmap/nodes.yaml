@@ -762,20 +762,20 @@
   title: "Page and scripts share one budget"
   track: js
   kind: feature
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: ["PR #50", "docs/adr/0011-script-host-on-the-dom-thread.md"]
+  evidence: ["PR #50", "docs/adr/0011-script-host-on-the-dom-thread.md", "docs/js/j2-design.md", "crates/embedded-browser/src/script_tests.rs", "tools/measure/src/heap_script.rs"]
   verdict_quote: ""
-  headline: ""
+  headline: "Page ledger plus live JS bytes within page_heap; the first cut keeps the js_heap hold-back, released at start"
   depends_on: [js-j2-script-hook]
   replaced_by: []
   lane: host
   start: 2026-12-01
-  end: ""
+  end: 2026-12-01
   folded: []
   overview: true
   plain: "Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit."
-  notes: "Running in PR #50 (branch shared-budget): replaces the fixed Limits::js_heap slice after the first cut and amends ADR 0011. Done when: merged with the ADR amendment and the heap gate passing."
+  notes: "Built in PR #50 (owner decision 2026-12-01; ADR 0011 amendment, design section 4). JsMeter shared by host and core; the QuickJS allocator refuses past its limit; DOM writes checked against the live JS bytes and retried once after a GC; the cut asks for a GC before cutting for JS bytes. Checks: both sides in one turn never pass the room (mock-host tests); QuickJS count / allocator 1.000 at 5 MB (x86_64, wasm32); heap-cap script-fill rows pass (wasm32: Rust filler 9.87/11.06 MB, QuickJS row in CI); GC of a 5 MB heap 2-8 ms on the host, an estimated 25-100 ms on the P4, so a ceiling on the JS share is open."
 
 - id: js-j2-quickjs-host
   title: "QuickJS script host and size probe"

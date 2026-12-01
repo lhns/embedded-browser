@@ -120,6 +120,7 @@ flowchart TB
         eng_cut_after_style["eng · ✔ Cut the page<br/>after styling it"]
         plat_p4_speed_emulated[/"plat · ✔ ESP32-P4<br/>speed estimated in<br/>QEMU"/]
         js_j2_script_hook["js · ✔ Script hook in<br/>the core"]
+        js_shared_budget["js · ✔ Page and<br/>scripts share one<br/>budget"]
         js_j2_quickjs_host["js · ✔ QuickJS script<br/>host and size probe"]
         js_lean_bindings["js · ✔ Table-driven<br/>bindings for the S3"]
         js_decide_j2_s3_fonts{{"js · ✔ Choose the S3's<br/>font coverage"}}
@@ -127,7 +128,6 @@ flowchart TB
         plat_design_epaper["plat · ✔ Design:<br/>e-paper panel support"]
     end
     subgraph bd_2["Now (in progress)"]
-        js_shared_budget["js · ▶ Page and<br/>scripts share one<br/>budget"]
         eng_paint_fidelity_effects["eng · ▶ Paint fidelity<br/>rules and faster<br/>effects"]
         eng_design_streaming_images["eng · ▶ Design: stream<br/>parsing, smaller image<br/>decodes"]
     end
@@ -158,16 +158,16 @@ flowchart TB
     js_quickjs_emulated ~~~ eng_cut_after_style
     js_decide_j2_design ~~~ plat_p4_speed_emulated
     eng_cut_after_style ~~~ js_j2_script_hook
-    plat_p4_speed_emulated ~~~ js_j2_quickjs_host
+    plat_p4_speed_emulated ~~~ js_shared_budget
+    js_j2_script_hook ~~~ js_j2_quickjs_host
     js_j2_script_hook ~~~ js_lean_bindings
-    js_j2_quickjs_host ~~~ js_decide_j2_s3_fonts
-    js_lean_bindings ~~~ eng_raster_speed
+    js_shared_budget ~~~ js_decide_j2_s3_fonts
+    js_j2_quickjs_host ~~~ eng_raster_speed
     js_lean_bindings ~~~ plat_design_epaper
-    js_decide_j2_s3_fonts ~~~ js_shared_budget
-    eng_raster_speed ~~~ eng_paint_fidelity_effects
+    js_decide_j2_s3_fonts ~~~ eng_paint_fidelity_effects
+    eng_raster_speed ~~~ eng_design_streaming_images
     plat_design_epaper ~~~ eng_design_streaming_images
-    js_shared_budget ~~~ plat_h1_p4_gate
-    eng_paint_fidelity_effects ~~~ plat_h2_s3_gate
+    eng_paint_fidelity_effects ~~~ plat_h1_p4_gate
     eng_design_streaming_images ~~~ plat_h2_s3_gate
     plat_h1_p4_gate ~~~ plat_m2_p4_firmware
     plat_h2_s3_gate ~~~ plat_m3_s3_firmware
@@ -185,10 +185,10 @@ flowchart TB
     eng_m1_scroll_strip_cache --> plat_p4_speed_emulated
     eng_cut_after_style --> plat_p4_speed_emulated
     js_decide_j2_design --> js_j2_script_hook
+    js_j2_script_hook --> js_shared_budget
     js_j2_script_hook --> js_j2_quickjs_host
     js_lean_bindings --> js_decide_j2_s3_fonts
     plat_p4_speed_emulated --> eng_raster_speed
-    js_j2_script_hook --> js_shared_budget
     eng_raster_speed --> eng_paint_fidelity_effects
     plat_h1_p4_gate --> plat_m2_p4_firmware
     eng_m1_touch_events_forms --> plat_m2_p4_firmware
@@ -212,10 +212,10 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design,js_decide_j2_s3_fonts decided
     class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host mixed
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blobstore_http_cache,js_lean_bindings,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,plat_design_epaper unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blobstore_http_cache,js_shared_budget,js_lean_bindings,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,plat_design_epaper unrated
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,js_j2_minimal_dom_apis blocked
     class js_quickjs_emulated,js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_cut_after_style,eng_raster_speed succ
-    class js_shared_budget,eng_paint_fidelity_effects,eng_design_streaming_images inprog
+    class eng_paint_fidelity_effects,eng_design_streaming_images inprog
 ```
 <!-- END GENERATED: overview -->
 
@@ -277,7 +277,7 @@ flowchart TB
 | Accept the page-script design | ✔ done · n/a | The owner accepted the design for running page scripts on the device, with scripts on for every site by default. |
 | Script hook in the core | ✔ done · successful ⚠ | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
 | Noscript text shows when scripts run | ⚠ open | A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off. |
-| Page and scripts share one budget | ▶ in progress | Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit. |
+| Page and scripts share one budget | ✔ done · unrated | Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit. |
 | QuickJS script host and size probe | ✔ done · mixed | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. |
 | Table-driven bindings for the S3 | ✔ done · unrated | Make each script-visible property and method cost far less flash, so more of the script features fit on the S3. |
 | Choose the S3's font coverage | ✔ done · n/a | Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit. |
@@ -321,7 +321,6 @@ flowchart TB
 <!-- BEGIN GENERATED: running -->
 **host**
 
-- `js-shared-budget`: Page and scripts share one budget
 - `eng-paint-fidelity-effects`: Paint fidelity rules and faster effects
 - `eng-design-streaming-images`: Design: stream parsing, smaller image decodes
 <!-- END GENERATED: running -->
@@ -349,7 +348,7 @@ Generated on 2026-12-01.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 15 done</summary>
+<details><summary><b>Dec 2026</b>: 16 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -364,6 +363,7 @@ Generated on 2026-12-01.
 - `js-j2-quickjs-host`: QuickJS script host and size probe (✔ done · mixed). Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs.
 - `js-j2-script-hook`: Script hook in the core (✔ done · successful). Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page.
 - `js-lean-bindings`: Table-driven bindings for the S3 (✔ done · unrated). Make each script-visible property and method cost far less flash, so more of the script features fit on the S3.
+- `js-shared-budget`: Page and scripts share one budget (✔ done · unrated). Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit.
 - `plat-design-epaper`: Design: e-paper panel support (✔ done · unrated). Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs.
 - `plat-s3-font-subset`: Smaller font set on the ESP32-S3 (✔ done · unrated). Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash.
 
@@ -445,7 +445,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 54 nodes (40 done, 2 in progress, 6 next, 1 blocked, 4 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 24 nodes (8 done, 3 next, 12 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 31 nodes (14 done, 1 in progress, 2 next, 8 blocked, 2 parked, 4 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 31 nodes (15 done, 2 next, 8 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)
 <!-- END GENERATED: tracks -->

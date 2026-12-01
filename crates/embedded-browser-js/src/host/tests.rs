@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use embedded_browser::embedded_graphics_core::prelude::Point;
 use embedded_browser::fixture::FixtureNet;
-use embedded_browser::{Browser, Config, LogLevel, LogLine, NoStore, TouchEvent};
+use embedded_browser::{Browser, Config, LogLevel, LogLine, NoStore, ScriptHost, TouchEvent};
 
 use super::{HostOptions, QuickJsHost};
 
@@ -26,6 +26,10 @@ impl Page {
     }
 
     fn with(html: &str, options: HostOptions) -> Self {
+        Self::with_config(html, options, Config::default())
+    }
+
+    fn with_config(html: &str, options: HostOptions, config: Config) -> Self {
         let mut net = FixtureNet::new();
         net.page(URL, 200, &[("content-type", "text/html")], html.as_bytes());
         net.page(
@@ -34,7 +38,7 @@ impl Page {
             &[("content-type", "text/html")],
             b"<p id=two>two</p><script>console.log('two ran')</script>",
         );
-        let mut b = Browser::new(Config::default(), net).with_scripts(QuickJsHost::new(options));
+        let mut b = Browser::new(config, net).with_scripts(QuickJsHost::new(options));
         let log = Rc::new(RefCell::new(Vec::new()));
         let l = log.clone();
         b.set_logger(move |line| l.borrow_mut().push(line));
@@ -436,17 +440,45 @@ fn navigation_drops_the_context_and_its_timers() {
 }
 
 #[test]
-fn the_heap_cap_is_js_heap() {
-    let limits = embedded_browser::Limits::default();
-    assert_eq!(HostOptions::new(&limits).memory, limits.js_heap);
-    let p = Page::with(
-        "<script>globalThis.big = 'x'.repeat(600 << 10)</script>",
-        HostOptions {
-            memory: 512 << 10,
-            ..HostOptions::default()
-        },
+fn the_js_heap_is_what_the_page_leaves() {
+    // One budget (docs/js/j2-design.md section 4): past the old 1.5 MB slice, up to what the
+    // 4 MB page leaves; past that, out of memory and the page stays.
+    let mut config = Config::default();
+    config.limits.page_heap = 4 << 20;
+    let p = Page::with_config(
+        "<p>x</p><script>globalThis.big = 'x'.repeat(2 << 20); console.log(big.length);         try { globalThis.huge = 'y'.repeat(5 << 20) } catch (e) { console.log('refused') }</script>",
+        HostOptions::default(),
+        config,
     );
-    assert!(p.has("out of memory"), "{:?}", p.lines());
+    assert!(p.has(&(2 << 20).to_string()), "{:?}", p.lines());
+    let meter = p.b.host().meter().unwrap();
+    assert!(
+        meter.used() > 2 << 20 && meter.used() <= 4 << 20,
+        "{}",
+        meter.used()
+    );
+    assert!(meter.used() <= meter.limit());
+}
+
+#[test]
+fn a_dom_write_refused_for_room_is_retried_after_a_gc() {
+    // Cyclic garbage (only a collection frees cycles) takes most of the room the page leaves;
+    // the `innerHTML` write needs more than is left, and succeeds after the host's GC and retry.
+    let mut config = Config::default();
+    config.limits.page_heap = 3 << 20;
+    let p = Page::with_config(
+        "<p id=p>x</p><script>
+         function junk() { const a = {}; const b = { a }; a.b = b; a.pad = 'x'.repeat(16 << 10); return a }
+         const html = '<b>' + 'y'.repeat(200 << 10) + '</b>';
+         let keep = []; for (let i = 0; i < 140; i++) keep.push(junk());
+         keep = null;
+         try { document.querySelector('#p').innerHTML = html;
+               console.log('written') } catch (e) { console.log('refused: ' + e) }</script>",
+        HostOptions::default(),
+        config,
+    );
+    assert!(p.has("written"), "{:?}", p.lines());
+    assert!(super::table::retries() > 0, "the write needed the GC");
 }
 
 /// Without `JS_UpdateStackTop` on entry, the JS stack limit counts from where the runtime was
