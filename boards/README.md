@@ -1,6 +1,6 @@
 # Boards
 
-Firmware for each board lives in its own directory here (`p4-function-ev`, `s3-box3`, `s3-7in`).
+Firmware for each board lives in its own directory here. Today: `p4-function-ev`, `s3-qemu-browser` and `s3-qemu-test` (listed below); `s3-box3` and `s3-7in` are planned.
 Each board has its own target, toolchain (pinned nightly, ESP-IDF) and `sdkconfig`, so these crates are
 excluded from the host workspace (`exclude = ["boards/*"]`) and built in Docker (see ADR 0006).
 
