@@ -698,6 +698,8 @@
   overview: true
   plain: "Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page."
   notes: "Done when: the Config::scripts policy (All by default, file: included; Origins and Off restrict it), ScriptHost, NoScripts, HostCx and the Dom facade over DocumentMutator exist (no Blitz or engine types in the API), HtmlProvider is set, scripts of the kept tree are collected in order with defer/async/module handling, a page whose cut or parse stop dropped a script runs none and is cut without the reservation, script fetches do not hold the first cut's subresource wait, every facade mutation leaves relayout damage that layout_may_change sees, js_heap is reserved on allowed script pages, detached nodes and script-written bytes are charged, fit_page no longer assumes slab slots follow parse order (marks, data-shown, slab_cost), script requests are same-origin only, next_wake exists, submit and change are synthesised, and mock-host tests cover all of it (docs/js/j2-design.md sections 0-3). Can run in parallel with js-j2-net-streams. Built 2026-12-01 (design section 11): the hook, policy, facade (50 methods), charge, slab fix and synthesised submit/change/load, with 32 mock-host tests; goldens and heap-cap unchanged. Calls recorded there: HtmlProvider used by the facade, not set on the document (iframes); HostNet::fetch returns a Result; the store through cx.net; on_stream left to js-j2-net-streams. Open: a page the cut filled leaves scripts no room for nodes."
+  confirmed: 2026-12-01
+  qualified_by: [js-defect-j2-hook-review]
 
 - id: js-j2-net-streams
   title: "Streaming connections on the network seam"
@@ -793,12 +795,13 @@
   overview: true
   plain: "Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs."
   notes: "Done when: QuickJsHost creates a runtime per document, enters JS with JS_UpdateStackTop and time budgets (2 s per script, 5 s per page load, 200 ms per callback), runs timers, console and microtasks, stops a page's scripts on OOM, three interrupts or the load budget, a size probe (innerHTML, querySelector, one event) measures the S3 image delta and refits the flash table in docs/js/j2-design.md section 8 (one docker run), and the engine thread's stack high-water mark on both QEMUs sets ENGINE_STACK (planned 768 KB). Built 2026-12-01 (design section 12): host, timers, console, stop policy and 15 probe members, with host tests through the real Browser. S3 production js image: +102 KB fixed (the whole Dom facade links once a host is wired), then 1.35-1.4 KB per bound member; 117 KB left, against 285-365 KB refitted for the rest of J2. js-bench no longer fits the S3, so the S3 CI gate moved to the js image now. Stack: 456 KB (P4) and 468 KB (S3) worst case (a 200-deep tree serialised at the JS limit), 54 KB without JS, so ENGINE_STACK is 768 KB on both boards. Options for the owner in section 12 (Latin-1 fonts on the S3 about -370 KB, table-driven bindings, codecs)."
+  confirmed: 2026-12-01
 
 - id: js-decide-j2-s3-flash
   title: "Make room for J2 on S3"
   track: js
   kind: owner-decision
-  state: next
+  state: done
   outcome: n/a
   evidence: ["docs/js/j2-design.md"]
   verdict_quote: ""
@@ -806,31 +809,69 @@
   depends_on: [js-j2-quickjs-host]
   replaced_by: []
   lane: owner
-  start: ""
-  end: ""
+  start: 2026-12-01
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed."
-  notes: "The size probe (design section 12) leaves 117 KB on the S3's production js image against 285-365 KB for the rest of J2. Options: Latin-1 fonts on the S3 (about -370 KB, fits on its own), table-driven bindings (about 0.2-0.4 KB per member instead of 1.35, needs a prototype), dropping JPEG or PNG on the S3 (85 or about 41 KB), fewer members on the S3 (phase 3, the WebSocket client), or a larger S3 budget (ADR 0004). Chunks 4 and 5 wait for it, since the binding mechanism may change."
+  notes: "Decided 2026-12-01: make the bindings leaner first, with no visible loss; come back with font options only if that is not enough; budget.toml stays. Built in js-lean-bindings: not enough with the 64 KB margin, so the font choice is js-decide-j2-s3-fonts."
 
 - id: js-lean-bindings
-  title: "Table-driven bindings for the ESP32-S3"
+  title: "Table-driven bindings for the S3"
   track: js
   kind: feature
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: ["PR #48", "docs/js/j2-design.md"]
+  evidence: ["docs/js/j2-design.md", "crates/embedded-browser-js/src/host/table.rs", "crates/embedded-browser-js/src/host/bind.rs"]
   verdict_quote: ""
-  headline: ""
+  headline: "Members cost 0.07-0.36 KB instead of 1.35 KB and 144 KB are left on the S3, still not enough for all of J2 with margin"
   depends_on: [js-decide-j2-s3-flash]
   replaced_by: []
   lane: host
   start: 2026-12-01
-  end: ""
+  end: 2026-12-01
   folded: []
   overview: true
-  plain: "Make each property and method that scripts can use cost far less flash, so the script features fit in the ESP32-S3's 8 MiB."
-  notes: "Running in PR #48 (branch js-lean), per the owner's call on js-decide-j2-s3-flash: table-driven bindings and trims, with no visible loss. Done when: merged, with the S3 image measured and the rest of J2 refitted against it."
+  plain: "Make each script-visible property and method cost far less flash, so more of the script features fit on the S3."
+  notes: "Built 2026-12-01 (design section 12, the binding pattern chunks 4 and 5 use): every member is a row of one static table, served by three native trampolines (getter, setter, method) that dispatch on QuickJS's magic index; members that only use the Dom facade are plain functions over it. S3 js image, slope of 20 to 40 added getters: reflected attribute 67 B, facade row 130 B, Js row 360 B (chunk 3: 1.35-1.4 KB). QuickJS built with NDEBUG on the devices drops its asserts and dump code (JS_ComputeMemoryUsage and friends): -36.7 KB. The printf family is also used by ESP-IDF (nothing to gain); the scanf family (about 10 KB) comes from newlib tzset via QuickJS's localtime_r and needs a QuickJS patch. Fixed host cost unchanged at about 91 KB: dyn Dom links the whole facade (34 KB beyond the probe's methods), which chunks 4 and 5 need anyway. Image 8 244 272 bytes on main b165523, 144 KB left (main itself: 90 KB); NDEBUG is a call for the owner to veto (without it about 107 KB left). Rest of J2 refitted at 82-189 KB: does not fit with the 64 KB margin even at the low end (62 KB). Stack unchanged (S3 468 KB, P4 455 KB)."
+
+- id: js-decide-j2-s3-fonts
+  title: "Choose the S3's font coverage"
+  track: js
+  kind: owner-decision
+  state: done
+  outcome: n/a
+  evidence: ["docs/js/j2-design.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-lean-bindings]
+  replaced_by: []
+  lane: owner
+  start: 2026-12-01
+  end: 2026-12-01
+  folded: []
+  overview: true
+  plain: "Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit."
+  notes: "Decided 2026-12-01: the owner chose the ~WGL4 subset on the S3 (Latin, Greek, Cyrillic and common symbols; 172 KB, saves about 235 KB); the P4 keeps the full fonts. The owner also accepted building QuickJS with assertions disabled (NDEBUG) on device targets only, saving 36.7 KB; host builds keep them. Built in plat-s3-font-subset."
+
+- id: plat-s3-font-subset
+  title: "Smaller font set on the ESP32-S3"
+  track: plat
+  kind: feature
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-decide-j2-s3-fonts]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash."
+  notes: "Per js-decide-j2-s3-fonts: the ~WGL4 subset of Noto Sans Regular and Bold (about 172 KB instead of 408 KB) on the S3 only; the P4 keeps the full fonts. Done when: the S3 image uses the subset, its size gate passes with the rest of J2 refitted, and the S3 QEMU golden still matches."
 
 - id: js-j2-dom-bindings
   title: "DOM bindings and events for scripts"
@@ -841,7 +882,7 @@
   evidence: []
   verdict_quote: ""
   headline: ""
-  depends_on: [js-j2-quickjs-host, js-decide-j2-s3-flash]
+  depends_on: [js-j2-quickjs-host, plat-s3-font-subset]
   replaced_by: []
   lane: host
   start: ""
@@ -860,7 +901,7 @@
   evidence: []
   verdict_quote: ""
   headline: ""
-  depends_on: [js-j2-quickjs-host, js-j2-net-streams, js-decide-j2-s3-flash]
+  depends_on: [js-j2-quickjs-host, js-j2-net-streams, plat-s3-font-subset]
   replaced_by: []
   lane: host
   start: ""
@@ -1363,6 +1404,7 @@
   overview: true
   plain: "The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot."
   notes: "Done when: the ESP adapters (esp_lcd panel, Net over esp_http_client, touch skeleton) exist, the firmware renders a corpus page in QEMU and its screenshot matches a golden locally and in CI. Done 2026-11-29: crates/embedded-browser-esp (EspLcdPanel, EspNet with worker threads and Mutex/Condvar queues, FT6x36/GT911 over embedded-hal I2C, unverified) and boards/s3-qemu-browser. The QEMU screendump equals the host simulator's 800x480 render pixel for pixel, flash and HTTP runs alike. PSRAM peak 2.5 MB, internal peak 278 of 479 KB with malloc threshold 0 (256 exhausted internal RAM), app image 7.16 MiB under the 8 MiB budget, 0 realigning functions. OpenCores Ethernet works (DHCP in about 1.3 s); HTTPS, touch and real panels are untested."
+  confirmed: 2026-12-01
 
 - id: eng-truncate-page
   title: "Cut a too-large page short"
@@ -1496,6 +1538,7 @@
   overview: true
   plain: "Large pages are now cut after the browser knows what is hidden and what makes a box, so the estimate is closer to the real memory and long articles show more, with the same safety margin."
   notes: "Done 2026-11-30, owner decision of the same day (keep the safe cut, estimate smarter). The parse stops on a bound of the parsed and styled tree (770 B/node, 2 B/text byte, 790 B/rule, plus the larger of the document bytes and the CSS reserve) or a read-ahead limit (the previous ledger at 4/5). At the first resolve, Stylo styles the parsed tree; src/cost.rs walks it and cuts on a block boundary where the styled bound (2.0 MB + 380 B per hidden node, 1610 per shown inline element, 2910 per box, 980 per ::before/::after, 280 per whitespace text node, 41 per text byte, 87 per long-text byte rounded up to a power of two, 790 per rule, 4 per pixel, plus emptied node slots) passes page_heap (9 MB, unchanged). Checked again before every layout. LP over 129 pages: Wikipedia over-predicted by 0.8-2.8 MB (main's weights: 2.5-4 MB; a parser-count bound refit with the new shapes: 1.6-6.9); 7 held-out pages under it; leave-one-out misses up to 1.52 MB for shapes unlike any other. Found and fixed: main's ledger is 3.4 MB under ::before/::after rows, and the 6000-row heap-cap-pseudo aborts on main. A linear long-text charge let a 68 KB pre reach 11.94 MB; now rounded up to a power of two. Node slots of a cut stay allocated (1.4 MB on Einstein without read-ahead limit). Time: styling the dropped part plus the walks adds about 150-250 ms (20-30 %) to a cut page's load on host wasm, 5 ms to an uncut one. Evaluated, not built: ballast (page_heap 10 MB under a 13 MB cap passes everything, highest 11.94 MB, ESP32 275 KB, Einstein 343 KB; same as raising page_heap 1 MB, nondeterministic on the device; owner call eng-decide-page-heap-10), lazy text layout (eng-lazy-text-layout). Real allocator bytes in the core were not used: the brief requires no allocator reads in the core."
+  confirmed: 2026-12-01
 
 - id: eng-decide-page-heap-10
   title: "Give pages 1 MB more heap?"
@@ -1818,6 +1861,7 @@
   overview: true
   plain: "Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4."
   notes: "Done 2026-12-01 (P4 QEMU instruction counts; H1 decides). Profile: Blitz already culls elements per band; the scene is 78-84 % of a text page's P4 frame, mostly vello_cpu's per-glyph work (host callgrind: draw_glyphs 86 % of the scene); the dashboard spends half its frame in fine raster, 43 % of its raster in blurred box shadows painted under opaque cards (scalar callgrind), conversion 30 M per frame. Changes, all pixel-identical (goldens and an exact corpus frame dump match main): Blitz fork 9dceac35 skips glyph runs whose ink box misses the canvas (article scene 411 to 262 M); one renderer resized instead of rebuilt per damage size (dashboard card 78 to 69 M); table RGB565 conversion (30 to 24 M); a tick in which the finger moved the page only blits, and the cache catches up after the finger stops (Config::scroll_raster_budget_us, default 0); flings keep one band per tick. Frames 325-480 M (0.81-2.40 s); drag frames 0.8 M on every page, catch-up 43-128 M for 5 bands. No scene cache; heap-cap worst case +0.01 MB engine (11.52 MB), +0.02 MB device (15.15 MB), text-heavy cut pages up to 2.5 MB lower. Open: the dashboard's shadows (lhns/blitz raster-shadow-hole-experiment, -15 % frame and -36 % card on host, but rare one-step pixel changes: owner call), vello_cpu's per-glyph hinting and strips (outside our forks)."
+  confirmed: 2026-12-01
 
 - id: eng-decide-shadow-shortcut
   title: "Shadow shortcut: accept one-step pixel changes"
