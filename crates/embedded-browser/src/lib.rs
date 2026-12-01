@@ -75,8 +75,8 @@ pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, Touch
 pub use net::{FileNet, Method, Net, NetError, ReqId, Request, Response};
 pub use net::{Message, StreamEvent, StreamKind};
 pub use script::{
-    Dom, DomError, DomRect, HostCx, HostNet, LogLevel, LogLine, NoScripts, NodeKind, PageScript,
-    ScriptHost, ScriptPolicy,
+    Dom, DomError, DomRect, HostCx, HostNet, JsMeter, LogLevel, LogLine, NoScripts, NodeKind,
+    PageScript, ScriptHost, ScriptPolicy,
 };
 
 use embedded_graphics_core::draw_target::DrawTarget;
@@ -343,7 +343,7 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
     /// Run pages' scripts in `host`, under [`Config::scripts`].
     pub fn with_scripts<H: ScriptHost>(self, host: H) -> Browser<N, S, H> {
         let mut engine = self.engine;
-        engine.set_scripts(host.enabled());
+        engine.set_scripts(host.enabled(), host.meter());
         Browser {
             engine,
             net: self.net,

@@ -412,6 +412,65 @@ pub fn run(args: &[String]) {
             }
         }
     }
+    // The shared budget (docs/js/j2-design.md, section 4): a script fills all the room the page
+    // leaves, then `:hover` reveals a large section. With the Rust filler the section is cut
+    // and the fills are refused; with QuickJS the script runs out of memory, and the host
+    // stops it (the page stays) or keeps it, whichever its policy says. Nothing aborts.
+    for (label, page, extra) in [
+        (
+            "script-fill: the script fills the free room, then a :hover reveal",
+            crate::heap_script::fill_page(),
+            None,
+        ),
+        (
+            "script-fill, QuickJS: a script keeps strings until out of memory, then a :hover reveal",
+            crate::heap_script::fill_page_js(),
+            Some("--quickjs"),
+        ),
+    ] {
+        let mut cmd = match wasm.as_deref() {
+            Some(w) => {
+                let mut c = Command::new("node");
+                c.args(["--no-warnings", "tools/measure/wasi-run.mjs", w]);
+                c.arg("heap-cap-script").arg(format!(
+                    "/repo/{}",
+                    page.to_string_lossy().replace('\\', "/")
+                ));
+                c
+            }
+            None => {
+                let mut c = Command::new(std::env::current_exe().expect("exe"));
+                c.arg("heap-cap-script").arg(&page);
+                c
+            }
+        };
+        cmd.args(&caps).args(extra);
+        let out = cmd.output().expect("spawn heap-cap-script");
+        let line = String::from_utf8_lossy(&out.stdout).into_owned();
+        if out.status.success() {
+            let get = |k: &str| -> isize { field(&line, k).parse().expect("field") };
+            let (engine, device) = (get("engine_peak"), get("total_peak"));
+            let soft = get("refused") > 0 && (extra.is_some() || field(&line, "cut") == "true");
+            let ok = engine as f64 <= cap * MB && device as f64 <= total * MB && soft;
+            failed |= !ok;
+            println!(
+                "| {label} | {} | | {} | {} | | script {} MB before the reveal, cut: {}, refused: {} |",
+                mb(engine),
+                mb(device),
+                if ok { "pass" } else { "**fail**" },
+                mb(get("js_filled")),
+                field(&line, "cut"),
+                get("refused"),
+            );
+        } else {
+            let err = String::from_utf8_lossy(&out.stderr);
+            println!(
+                "| {label} | over cap or failed | — | — | **fail**: {} | | |",
+                err.lines().find(|l| !l.trim().is_empty()).unwrap_or("")
+            );
+            failed = true;
+        }
+    }
     if failed {
         std::process::exit(1);
     }

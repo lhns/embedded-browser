@@ -58,3 +58,14 @@ J2 gives small scripts (custom dashboard, Tasmota, ESPHome v1, htmx) a DOM and w
 - **Blitz cannot operate `<select>` or `<input type=range>`** (fork pin `6ab4e72b`). Roadmap `eng-select-and-range-inputs` tracks that gap.
 - **Flash:** an estimated 155–330 KB on the S3; the size probe in the QuickJS host chunk measures it. Once J2 lands, the measurement suite (`js-bench`) no longer fits on the S3, and its CI gate moves to the production `js` image.
 - **No new crates in the core:** `siphasher` is already locked. `tungstenite` comes in for the simulator, and on the device too if the S3's flash allows it.
+
+## Amendment (2026-12-01): one budget for the page and its scripts
+Owner decision. The decision's fixed reservation now holds for the first cut only; from the first page script on, the page and its scripts share `page_heap` (docs/js/j2-design.md section 4, "Amended"):
+- **Invariant:** the page's ledger plus the live JS bytes stays within `page_heap`.
+- **First cut:** cut with `Limits::js_heap` held back, as decided, because scripts run after it. No page shows less than before. The hold-back is released just before the scripts start.
+- **From then on:** DOM writes are checked against the live JS bytes. The JS limit is what the page and the DOM charge leave, set at every entry and lowered after every charge.
+- **The meter:** `ScriptHost::meter() -> Option<JsMeter>`, in which the host counts its heap. Its allocator refuses past the meter's limit; this replaces `JS_SetMemoryLimit(js_heap)` as the cap. `ScriptHost::gc()` lets the core ask for a collection before it cuts the page for JS bytes.
+- **Consequences:**
+  - Later cuts depend on GC timing; the first cut stays deterministic.
+  - A cut page's scripts get the hold-back's room, which settles the open "no room for script-created nodes on a cut page" item.
+  - A full GC of a multi-MB heap may pass the 30 ms tick budget on the P4 (an estimated 25–100 ms at 5 MB). A ceiling on the JS share is open.

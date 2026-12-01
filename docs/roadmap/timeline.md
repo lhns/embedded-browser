@@ -78,7 +78,7 @@ gantt
     Script hook in the core :js_j2_script_hook, 2026-12-01, 2026-12-01
     Streaming connections on the network se… :js_j2_net_streams, 2026-12-01, 2026-12-01
     Script hook review gaps :js_defect_j2_hook_review, 2026-12-01, 2026-12-01
-    Page and scripts share one budget :active, js_shared_budget, 2026-12-01, 2026-12-01
+    Page and scripts share one budget :js_shared_budget, 2026-12-01, 2026-12-01
     QuickJS script host and size probe :js_j2_quickjs_host, 2026-12-01, 2026-12-01
     Make room for J2 on S3 :js_decide_j2_s3_flash, 2026-12-01, 2026-12-01
     Table-driven bindings for the S3 :js_lean_bindings, 2026-12-01, 2026-12-01
