@@ -85,6 +85,7 @@ struct Calls {
     events: Vec<(EventKind, NodeHandle)>,
     responses: Vec<(ReqId, Result<Response, NetError>)>,
     tasks: usize,
+    budgets: Vec<u32>,
     unloads: usize,
     any: usize,
 }
@@ -130,10 +131,11 @@ impl ScriptHost for Mock {
         c.responses.push((id, r));
     }
 
-    fn run_tasks(&mut self, cx: &mut HostCx, _budget_ms: u32) {
+    fn run_tasks(&mut self, cx: &mut HostCx, budget_ms: u32) {
         let mut c = self.calls.borrow_mut();
         c.any += 1;
         c.tasks += 1;
+        c.budgets.push(budget_ms);
         drop(c);
         if let Some(f) = self.on_tasks.as_mut() {
             f(cx);
@@ -1234,4 +1236,268 @@ fn script_logs_reach_the_logger() {
     let lines = lines.borrow();
     assert!(lines.iter().any(|m| m == "hello"));
     assert!(lines.iter().any(|m| m.contains("module")));
+}
+
+// ---- fixes after review (docs/js/j2-design.md, section 11) ----
+
+/// Run `f` in the host's `start` on a small page heap and return what it gives back.
+fn on_small<T: Default + 'static>(page: &str, f: impl Fn(&mut dyn Dom) -> T + 'static) -> T {
+    let out = Rc::new(RefCell::new(T::default()));
+    let o = out.clone();
+    with_dom_config(small(), page, move |cx, _| {
+        *o.borrow_mut() = f(&mut *cx.dom);
+    });
+    Rc::try_unwrap(out).ok().unwrap().into_inner()
+}
+
+#[test]
+fn connected_text_comments_and_inline_style_are_charged() {
+    let mut page = String::from("<body>");
+    for i in 0..60 {
+        page += &format!("<p>t{i}</p>");
+    }
+    page += "<script>s</script>";
+    let big = "x".repeat(500 << 10);
+    let b2 = big.clone();
+    let texts = on_small(&page, move |d| {
+        let ps = d.query_selector_all(d.document(), "p").unwrap();
+        ps.iter()
+            .filter(|&&p| {
+                let t = d.first_child(p).unwrap();
+                d.set_text(t, &b2).is_ok()
+            })
+            .count()
+    });
+    assert!(texts < 4, "{texts} texts of 500 KB on a 2 MB page heap");
+    let b2 = big.clone();
+    let comments = on_small("<p>x</p><script>s</script>", move |d| {
+        (0..20)
+            .filter(|_| {
+                let c = d.create_comment("").unwrap();
+                d.set_text(c, &b2).is_ok()
+            })
+            .count()
+    });
+    assert!(comments < 4, "{comments} comments of 500 KB");
+    let style = on_small("<p id=p>x</p><script>s</script>", move |d| {
+        let p = d.element_by_id("p").unwrap();
+        for i in 0..20 {
+            d.set_style_property(p, &format!("--v{i}"), &big);
+        }
+        d.style_text(p).len()
+    });
+    assert!(style < 2 << 20, "{style} B of inline style");
+}
+
+#[test]
+fn rewriting_a_style_or_an_attribute_does_not_add_up() {
+    // A dashboard rewriting the same property all day stays within its room.
+    let ok = on_small("<p id=p>x</p><script>s</script>", |d| {
+        let p = d.element_by_id("p").unwrap();
+        (0..20_000).all(|i| {
+            d.set_style_property(p, "width", &format!("{}px", i % 500));
+            d.set_attr(p, "data-v", &i.to_string()).is_ok()
+        }) && d.style_property(p, "width").is_some()
+    });
+    assert!(ok);
+}
+
+#[test]
+fn a_parse_is_bounded_before_it_runs() {
+    let mut big = Config::default();
+    big.limits.page_heap = 64 << 20;
+    let res = Rc::new(RefCell::new(Vec::new()));
+    let r = res.clone();
+    with_dom_config(big, "<p>x</p><script>s</script>", move |cx, _| {
+        let d = &mut *cx.dom;
+        // Too many nodes, and too deep (Blitz recurses on depth).
+        r.borrow_mut()
+            .push(d.parse_fragment(&"<b></b>".repeat(12_000)).err());
+        r.borrow_mut()
+            .push(d.parse_fragment(&"<div>".repeat(1000)).err());
+        // Unclosed list items and paragraphs do not count as depth.
+        r.borrow_mut()
+            .push(d.parse_fragment(&"<li>a<p>b".repeat(400)).err());
+    });
+    assert_eq!(
+        *res.borrow(),
+        [
+            Some(DomError::HeapExhausted),
+            Some(DomError::HeapExhausted),
+            None
+        ]
+    );
+    // Over the room: refused without parsing, so no slot is taken.
+    let b = with_dom_config(small(), "<p>x</p><script>s</script>", |cx, _| {
+        assert!(cx.dom.parse_fragment(&"<b></b>".repeat(6_000)).is_err());
+    });
+    assert!(b.engine.slab_extra() <= 1);
+}
+
+#[test]
+fn detached_parsed_content_loads_nothing() {
+    let net = SiteNet::default()
+        .page(URL, "<p>x</p><script>s</script>")
+        .page("http://t/a.png", "no");
+    let host = Mock {
+        on_start: Some(Box::new(|cx, _| {
+            cx.dom
+                .parse_fragment("<img src='http://other/evil.png'><img src='/a.png'>")
+                .unwrap();
+            let div = cx.dom.create_element("div").unwrap();
+            cx.dom
+                .set_inner_html(div, "<link rel=stylesheet href='/s.css'><img src='/b.png'>")
+                .unwrap();
+        })),
+        ..Mock::default()
+    };
+    let b = open(Config::default(), net, host, URL);
+    assert_eq!(b.net().urls(), ["http://t/index.html"]);
+    // Nothing is left pending either.
+    assert!(b.is_idle());
+}
+
+#[test]
+fn template_content_lives_and_goes_with_its_template() {
+    let res = Rc::new(RefCell::new(Vec::new()));
+    let r = res.clone();
+    with_dom(
+        r#"<template id=tpl><div class=card>c</div></template><script>s</script>"#,
+        move |cx, _| {
+            let d = &mut *cx.dom;
+            let tpl = d.element_by_id("tpl").unwrap();
+            let content = d.template_content(tpl).unwrap();
+            let mut r = r.borrow_mut();
+            r.push(!d.release(content));
+            r.push(d.template_content(tpl) == Some(content) && d.exists(content));
+            // A deep clone has its own content.
+            let copy = d.clone_node(tpl, true).unwrap();
+            let theirs = d.template_content(copy).unwrap();
+            r.push(theirs != content && d.inner_html(theirs) == d.inner_html(content));
+            // Creating templates and reading their content leaks nothing once released.
+            let mut gone = true;
+            for _ in 0..100 {
+                let t = d.create_element("template").unwrap();
+                let c = d.template_content(t).unwrap();
+                let p = d.create_element("p").unwrap();
+                d.insert_before(c, p, None).unwrap();
+                d.release(t);
+                gone &= !d.exists(c) && !d.exists(p);
+            }
+            r.push(gone);
+            r.push(d.release(copy) && !d.exists(theirs));
+        },
+    );
+    assert_eq!(*res.borrow(), [true; 5]);
+}
+
+#[test]
+fn script_attributes_stay_charged_when_parsed_ones_are_detached() {
+    let page = format!(
+        "<p id=a>a</p><p id=b data-x=\"{}\">b</p><script>s</script>",
+        "y".repeat(10 << 10)
+    );
+    let host = Mock {
+        on_start: Some(Box::new(|cx, _| {
+            let d = &mut *cx.dom;
+            let a = d.element_by_id("a").unwrap();
+            d.set_attr(a, "data-s", &"z".repeat(10 << 10)).unwrap();
+            let b = d.element_by_id("b").unwrap();
+            d.detach(b);
+            assert!(d.release(b));
+        })),
+        ..Mock::default()
+    };
+    let b = open(
+        Config::default(),
+        SiteNet::default().page(URL, &page),
+        host,
+        URL,
+    );
+    let charge = b.engine.script_charge();
+    assert!(charge >= 20 << 10, "{charge}");
+}
+
+#[test]
+fn set_text_on_an_element_is_all_or_nothing() {
+    let page = "<div id=d><p>one</p><p>two</p><p>three</p><p>four</p></div><script>s</script>";
+    let (res, kids) = on_small(page, |d| {
+        // Fill the room, then free two nodes' worth: enough for the text node, not for it and
+        // the children it detaches.
+        let mut made = Vec::new();
+        while let Ok(n) = d.create_element("i") {
+            made.push(n);
+        }
+        d.release(made.pop().unwrap());
+        d.release(made.pop().unwrap());
+        let div = d.element_by_id("d").unwrap();
+        (Some(d.set_text(div, "x")), d.children(div).len())
+    });
+    assert_eq!((res, kids), (Some(Ok(())), 1));
+}
+
+#[test]
+fn a_script_cut_before_it_ran_stops_every_script() {
+    let mut page = String::from(
+        "<style>.h{display:none}.h p::before{content:'a'}.h p::after{content:'b'}</style>\
+         <body><script>first</script><p>top</p><link rel=stylesheet href=/late.css>\
+         <div class=h>",
+    );
+    // Cheap while hidden; past the budget once shown (a box and two pseudos each).
+    for i in 0..900 {
+        page += &format!("<p>{i}</p>");
+    }
+    page += "</div><script src=/s.js></script>";
+    let mut net = SiteNet::default()
+        .page(URL, &page)
+        .page("http://t/late.css", ".h{display:block}")
+        .page("http://t/s.js", "second");
+    net.hold.insert("http://t/late.css".into());
+    net.hold.insert("http://t/s.js".into());
+    // Room for the parse with the stylesheet reserve a body `<link>` holds back.
+    let mut config = small();
+    config.limits.page_heap = 4 << 20;
+    let mut b = browser(config, net, Mock::default());
+    b.load(URL);
+    for _ in 0..5 {
+        b.tick();
+    }
+    assert_eq!(
+        b.engine.js_reserve(),
+        256 << 10,
+        "the first cut kept both scripts"
+    );
+    // The late sheet reveals the section: the next cut drops the second script.
+    b.net_mut().release();
+    settle(&mut b);
+    assert!(b.element_by_id(CUT_SHORT_ID).is_some());
+    assert_eq!(calls(&b).any, 0, "no script ran");
+}
+
+#[test]
+fn run_tasks_gets_what_the_ticks_other_js_left() {
+    let host = Mock {
+        on_start: Some(Box::new(|_, _| {
+            std::thread::sleep(std::time::Duration::from_millis(40))
+        })),
+        ..Mock::default()
+    };
+    let b = open(
+        Config::default(),
+        SiteNet::default().page(URL, "<script>s</script>"),
+        host,
+        URL,
+    );
+    let c = calls(&b);
+    assert_eq!(c.budgets[0], 0, "the page script took the tick's 30 ms");
+    assert!(c.budgets[1..].iter().all(|&ms| ms > 20), "{:?}", c.budgets);
+}
+
+#[test]
+fn the_charge_leaves_room_for_the_cut_note() {
+    let b = with_dom_config(small(), "<p>x</p><script>s</script>", |cx, _| {
+        while cx.dom.create_element("i").is_ok() {}
+    });
+    let used = b.engine.ledger() + b.engine.js_reserve() + crate::cost::NOTE;
+    assert!(used <= 2 << 20, "{used}");
 }
