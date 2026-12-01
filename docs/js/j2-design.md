@@ -597,6 +597,17 @@ The core side of sections 0–4, built with a mock host (`src/script_tests.rs`).
 13. **`set_value` writes the `value` attribute.** It is Blitz's only path to a text field's editor, so the default value changes too.
 14. **`is_idle` ignores the host's requests,** as it ignores timers and streams; `src` scripts in flight and a pending `load` count. **`<noscript>` subtrees are skipped** when collecting: they are parsed as markup (the parser runs with scripting off), so a script inside one would otherwise run.
 
+**Fixed after review (`js-defect-j2-hook-review`, 2026-12-01).** An independent review of #40 found writes the charge missed and gaps in the rules above. Each fix has a test that failed before it (`script_tests.rs`, "fixes after review"):
+- **Every write is charged and room-checked:** connected text (as fresh until the next cut check), comment text, inline style (by its serialised length, so rewriting a property does not add up), attributes. The probes had reached 30 MB and 10 MB on a 2 MB page heap.
+- **Written bytes are per node** (`DomState::written`), counted while the node is connected and recomputed at every recount. Detaching a parsed subtree no longer subtracts bytes that were never added, and moving a subtree in or out is charge-neutral.
+- **Parses are bounded before they run:** at most 10 000 nodes (2 per `<`), at most 256 levels deep (Blitz recurses on depth: 170 000 nested `<i>` overflowed the stack), and their worst-case charge must fit. The slots of a failed parse are counted.
+- **Detached content loads nothing.** Blitz parses a fragment under the document, so the loads it queues while parsing detached content are ended with an error at once (no request is sent, nothing stays pending).
+- **Template content** is charged and rooted when handed out, is never released on its own, and is dropped with its template. A deep clone gets its own copy of each template's content.
+- `set_text` on an element is all or nothing: the new text node is made before the children go.
+- **"No script runs if one was dropped" holds until `start`:** a later cut that drops a collected script before it ran turns the page's scripts off.
+- **The 30 ms per tick covers every JS entry:** `run_tasks` gets what `start`, `on_response` and the event dispatches of the tick left (0 if none). Responses still go to the host when they arrive; section 1 has the host queue them as JS tasks, so that is the host's job.
+- The room for the charge leaves space for the cut note (`cost::NOTE`).
+
 **Open:**
 - The room for script-created nodes on cut pages (point 12): keep the literal rule (cut pages get `RangeError`), or hold part of the budget back for the charge.
 - `change` for selects and ranges waits for `eng-select-and-range-inputs`.

@@ -92,9 +92,14 @@ pub(crate) struct DomState {
     pub roots: Vec<NodeId>,
     /// Their charge.
     pub detached: usize,
-    /// Attribute bytes scripts added to connected nodes.
-    pub attr_bytes: usize,
-    /// Charge of nodes connected since the last cut check: the next one counts them as laid out.
+    /// Bytes scripts wrote that the layout bound does not count, per node: attributes, comment
+    /// text, inline style. Counted while the node is connected (a detached node's are in its
+    /// detached charge).
+    pub written: HashMap<NodeId, usize>,
+    /// `written` of the connected nodes.
+    pub written_connected: usize,
+    /// Charge of nodes connected (and text written) since the last cut check: the next one
+    /// counts them as laid out.
     pub fresh: usize,
     /// Room for the charge, set before each host call: the page budget less everything else.
     pub room: usize,
@@ -109,15 +114,19 @@ pub(crate) struct DomState {
     /// Inside an event dispatch, `release` is deferred to its end.
     pub defer_release: bool,
     pub released: Vec<NodeId>,
+    /// Template content fragments handed out, with their template: never released on their
+    /// own (the template keeps its link to them), dropped with it.
+    pub contents: HashMap<NodeId, NodeId>,
 }
 
 impl DomState {
     pub fn charge(&self) -> usize {
-        self.detached + 2 * self.attr_bytes + self.fresh
+        self.detached + 2 * self.written_connected + self.fresh
     }
 
-    /// Recount the detached subtrees, forget the ones inserted or freed since, and count the
-    /// fresh nodes as laid out (the cut check that calls this counts them).
+    /// Recount the detached subtrees and the written bytes of connected nodes, forget the nodes
+    /// inserted or freed since, and count the fresh nodes as laid out (the cut check that calls
+    /// this counts them).
     pub fn recount(&mut self, doc: &BaseDocument) {
         self.roots.retain(|&id| {
             doc.get_node(id)
@@ -126,6 +135,15 @@ impl DomState {
         self.roots.sort_unstable_by_key(|id| id.as_u64());
         self.roots.dedup();
         self.detached = self.roots.iter().map(|&r| subtree_cost(doc, r)).sum();
+        self.written.retain(|&id, _| doc.get_node(id).is_some());
+        self.written_connected = self
+            .written
+            .iter()
+            .filter(|(id, _)| doc.get_node(**id).is_some_and(|n| n.flags.is_in_document()))
+            .map(|(_, b)| b)
+            .sum();
+        self.contents
+            .retain(|&c, &mut t| doc.get_node(c).is_some() && doc.get_node(t).is_some());
         self.fresh = 0;
     }
 
@@ -135,6 +153,16 @@ impl DomState {
             self.slab_extra += (slot - self.slab_top) as usize;
             self.slab_top = slot;
         }
+    }
+
+    /// The written bytes of a subtree.
+    fn subtree_written(&self, doc: &BaseDocument, root: NodeId) -> usize {
+        if self.written.is_empty() {
+            return 0;
+        }
+        let mut ids = Vec::new();
+        subtree_ids(doc, root, &mut ids);
+        ids.iter().filter_map(|i| self.written.get(i)).sum()
     }
 }
 
@@ -171,18 +199,18 @@ fn subtree_cost(doc: &BaseDocument, root: NodeId) -> usize {
     total
 }
 
-/// Attribute bytes of a subtree.
-fn subtree_attr_bytes(doc: &BaseDocument, root: NodeId) -> usize {
-    let mut total = 0;
-    let mut stack = vec![root];
-    while let Some(id) = stack.pop() {
-        let Some(node) = doc.get_node(id) else {
-            continue;
-        };
-        total += attr_bytes(node);
-        stack.extend(node.children.iter().copied());
-    }
-    total
+/// What scripts may write on a node that the layout bound does not count: its attributes and
+/// comment text.
+fn written_of(node: &Node) -> usize {
+    attr_bytes(node)
+        + match &node.data {
+            NodeData::Comment { contents } => contents.len(),
+            _ => 0,
+        }
+}
+
+fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 pub(crate) fn attr_bytes(node: &Node) -> usize {
@@ -222,9 +250,63 @@ fn kind_of(node: &Node) -> Option<NodeKind> {
 }
 
 /// The facade over one document, for one host call.
+/// Most nodes one `innerHTML` or fragment parse may make, counted as `<` in the input (each
+/// opens at most one element, and text nodes lie between them).
+const PARSE_NODES: usize = 10_000;
+/// Deepest nesting a parse may make, estimated from the input: Blitz walks subtrees
+/// recursively (cloning, dropping, adding to the document), on the DOM thread's stack.
+const PARSE_DEPTH: usize = 256;
+
+/// Elements that have no end tag, or whose end tag is implied by the next one of their kind:
+/// they do not deepen the tree on their own.
+const FLAT: [&str; 26] = [
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+    "track", "wbr", "p", "li", "dt", "dd", "tr", "td", "th", "option", "optgroup", "tbody",
+    "thead", "tfoot",
+];
+
+/// An upper bound on the nodes `html` parses to (2 per `<`, plus one), and the nesting depth
+/// its tags open, counting end tags and self-closing tags.
+fn parse_bounds(html: &str) -> (usize, usize) {
+    let b = html.as_bytes();
+    let (mut lt, mut depth, mut max) = (0usize, 0usize, 0usize);
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        lt += 1;
+        let end = b[i..]
+            .iter()
+            .position(|&c| c == b'>')
+            .map_or(b.len(), |e| i + e);
+        let tag = &b[i + 1..end.min(b.len())];
+        if let Some(name) = tag.strip_prefix(b"/") {
+            if !name.is_empty() {
+                depth = depth.saturating_sub(1);
+            }
+        } else if tag.first().is_some_and(u8::is_ascii_alphabetic) {
+            let name: String = tag
+                .iter()
+                .take_while(|c| c.is_ascii_alphanumeric() || **c == b'-')
+                .map(|&c| c.to_ascii_lowercase() as char)
+                .collect();
+            if !tag.ends_with(b"/") && !FLAT.contains(&name.as_str()) {
+                depth += 1;
+                max = max.max(depth);
+            }
+        }
+        i = end + 1;
+    }
+    (2 * lt + 1, max)
+}
+
 pub(crate) struct DomFacade<'a> {
     pub doc: &'a mut BaseDocument,
     pub st: &'a mut DomState,
+    /// Blitz's queue of subresource loads, for the ones a parse of detached content queues.
+    pub loads: &'a crate::engine::Queue,
 }
 
 impl DomFacade<'_> {
@@ -260,35 +342,52 @@ impl DomFacade<'_> {
         }
     }
 
-    /// A node the facade made: charge it as detached and note its slots.
+    /// A node the facade made: charge it as detached, note its slots, and count its
+    /// attributes and comment text as written by the script.
     fn created(&mut self, id: NodeId) {
         let mut ids = Vec::new();
         subtree_ids(self.doc, id, &mut ids);
         for &i in &ids {
             self.st.note_slot(i);
+            if let Some(n) = self.doc.get_node(i) {
+                let w = written_of(n);
+                if w > 0 {
+                    self.st.written.insert(i, w);
+                }
+            }
         }
         self.st.detached += subtree_cost(self.doc, id);
         self.st.roots.push(id);
         self.st.mutated = true;
     }
 
-    /// Move a subtree's charge for leaving or joining the document. `cost` and `attrs` were
-    /// measured before the move.
-    fn moved(&mut self, id: NodeId, was_connected: bool, cost: usize, attrs: usize) {
+    /// Move a subtree's charge for leaving or joining the document. `cost` and `written` were
+    /// measured before the move. Joining is charge-neutral: what was detached becomes fresh
+    /// (laid out at the next cut check) and written.
+    fn moved(&mut self, id: NodeId, was_connected: bool, cost: usize, written: usize) {
         let now = self.connected(id);
         match (was_connected, now) {
             (false, true) => {
                 self.st.detached = self.st.detached.saturating_sub(cost);
-                self.st.fresh += cost;
-                self.st.attr_bytes += attrs;
+                self.st.fresh += cost.saturating_sub(2 * written);
+                self.st.written_connected += written;
             }
             (true, false) => {
                 self.st.detached += cost;
-                self.st.attr_bytes = self.st.attr_bytes.saturating_sub(attrs);
+                self.st.written_connected = self.st.written_connected.saturating_sub(written);
                 self.st.roots.push(id);
             }
             _ => {}
         }
+    }
+
+    /// Measure a subtree before a move.
+    fn measure(&self, id: NodeId) -> (bool, usize, usize) {
+        (
+            self.connected(id),
+            subtree_cost(self.doc, id),
+            self.st.subtree_written(self.doc, id),
+        )
     }
 
     /// Detach `id` from its parent, moving its charge.
@@ -299,29 +398,27 @@ impl DomFacade<'_> {
         if node.parent.is_none() {
             return;
         }
-        let was = node.flags.is_in_document();
-        let (cost, attrs) = (subtree_cost(self.doc, id), subtree_attr_bytes(self.doc, id));
+        let (was, cost, written) = self.measure(id);
         self.doc.mutate().remove_node(id);
         self.st.roots.push(id);
-        self.moved(id, was, cost, attrs);
+        self.moved(id, was, cost, written);
         self.st.mutated = true;
     }
 
-    /// Change an attribute's charge by its new length against its old one.
-    fn charge_attr(&mut self, id: NodeId, old: usize, new: usize) -> Result<(), DomError> {
-        let connected = self.connected(id);
+    /// Charge `new` written bytes of a node in place of `old`: room-checked when they grow.
+    fn charge_written(&mut self, id: NodeId, old: usize, new: usize) -> Result<(), DomError> {
         if new > old {
-            let extra = new - old;
-            self.room_for(2 * extra)?;
-            if connected {
-                self.st.attr_bytes += extra;
-            } else {
-                self.st.detached += 2 * extra;
-            }
-        } else if connected {
-            self.st.attr_bytes = self.st.attr_bytes.saturating_sub(old - new);
+            self.room_for(2 * (new - old))?;
+        }
+        let connected = self.connected(id);
+        let w = self.st.written.entry(id).or_default();
+        let before = *w;
+        *w = (*w + new).saturating_sub(old);
+        let after = *w;
+        if connected {
+            self.st.written_connected = (self.st.written_connected + after).saturating_sub(before);
         } else {
-            self.st.detached = self.st.detached.saturating_sub(2 * (old - new));
+            self.st.detached = (self.st.detached + 2 * new).saturating_sub(2 * old);
         }
         Ok(())
     }
@@ -338,19 +435,42 @@ impl DomFacade<'_> {
         }
     }
 
-    /// Parse `html` as children of `id` (in its context), charging what it made. On a charge
-    /// over the room, the new children are dropped again.
+    /// Parse `html` as children of `id` (in its context), charging what it made. The input is
+    /// bounded first (nodes, depth, their charge); a charge over the room after the parse
+    /// drops the new children again. A parse into detached content loads nothing.
     fn parse_into(&mut self, id: NodeId, html: &str) -> Result<(), DomError> {
+        let (nodes, depth) = parse_bounds(html);
+        if nodes > PARSE_NODES || depth > PARSE_DEPTH {
+            return Err(DomError::HeapExhausted);
+        }
+        self.room_for(nodes * cost::detached_unit() + 2 * html.len())?;
+        let detached = !self.connected(id);
+        let queued = lock(self.loads).len();
         let before = self.doc.get_node(id).map_or(0, |n| n.children.len());
         {
             let mut m = self.doc.mutate();
             blitz_html::DocumentHtmlParser::parse_inner_html_into_mutator(&mut m, id, html);
+        }
+        if detached {
+            // Blitz parses a fragment under the document, so it queued the loads of what it
+            // parsed; detached nodes load nothing (their handlers end in an error).
+            let loads: Vec<_> = lock(self.loads).drain(queued..).collect();
+            for (request, handler) in loads {
+                handler.error(request.url.to_string(), "detached".into());
+            }
         }
         let new: Vec<NodeId> = self
             .doc
             .get_node(id)
             .map(|n| n.children[before..].to_vec())
             .unwrap_or_default();
+        let mut ids = Vec::new();
+        for &c in &new {
+            subtree_ids(self.doc, c, &mut ids);
+        }
+        for &i in &ids {
+            self.st.note_slot(i);
+        }
         let cost: usize = new.iter().map(|&c| subtree_cost(self.doc, c)).sum();
         if self.room_for(cost).is_err() {
             let mut m = self.doc.mutate();
@@ -359,24 +479,48 @@ impl DomFacade<'_> {
             }
             return Err(DomError::HeapExhausted);
         }
-        let mut ids = Vec::new();
-        for &c in &new {
-            subtree_ids(self.doc, c, &mut ids);
+        let mut written = 0;
+        for &i in &ids {
+            if let Some(n) = self.doc.get_node(i) {
+                let w = written_of(n);
+                if w > 0 {
+                    self.st.written.insert(i, w);
+                    written += w;
+                }
+            }
         }
-        for i in ids {
-            self.st.note_slot(i);
-        }
-        if self.connected(id) {
-            self.st.fresh += cost;
-            self.st.attr_bytes += new
-                .iter()
-                .map(|&c| subtree_attr_bytes(self.doc, c))
-                .sum::<usize>();
-        } else {
+        if detached {
             self.st.detached += cost;
+        } else {
+            self.st.fresh += cost.saturating_sub(2 * written);
+            self.st.written_connected += written;
         }
         self.st.mutated = true;
         Ok(())
+    }
+
+    /// Give each template in a fresh copy its own content, a copy of the original's (a deep
+    /// clone copies the link, not the content).
+    fn own_contents(&mut self, root: NodeId) {
+        let mut ids = Vec::new();
+        subtree_ids(self.doc, root, &mut ids);
+        for id in ids {
+            let Some(shared) = self
+                .doc
+                .get_node(id)
+                .and_then(Node::element_data)
+                .and_then(|e| e.template_contents)
+            else {
+                continue;
+            };
+            let copy = self.doc.mutate().deep_clone_node(shared);
+            self.created(copy);
+            self.st.contents.insert(copy, id);
+            self.own_contents(copy);
+            if let Some(e) = self.doc.get_node_mut(id).and_then(|n| n.element_data_mut()) {
+                e.template_contents = Some(copy);
+            }
+        }
     }
 
     fn selector<T>(&self, r: Result<T, impl std::fmt::Debug>, sel: &str) -> Result<T, DomError> {
@@ -526,8 +670,18 @@ impl Dom for DomFacade<'_> {
             return None;
         }
         let id = id_of(node);
+        let existing = el.template_contents;
+        // The content is detached: charge and root it once, made here or by the parse.
         let content = self.doc.mutate().template_contents(id);
-        self.st.note_slot(content);
+        if !self.st.contents.contains_key(&content) {
+            if existing.is_none() {
+                self.created(content);
+            } else {
+                self.st.detached += subtree_cost(self.doc, content);
+                self.st.roots.push(content);
+            }
+            self.st.contents.insert(content, id);
+        }
         Some(handle(content))
     }
 
@@ -553,7 +707,7 @@ impl Dom for DomFacade<'_> {
         }
         let id = id_of(node);
         let old = self.attr(node, name).map_or(0, |v| v.len() + name.len());
-        self.charge_attr(id, old, name.len() + value.len())?;
+        self.charge_written(id, old, name.len() + value.len())?;
         self.doc.mutate().set_attribute(id, qual(name), value);
         self.st.mutated = true;
         Ok(())
@@ -564,7 +718,7 @@ impl Dom for DomFacade<'_> {
             return;
         };
         let id = id_of(node);
-        let _ = self.charge_attr(id, old.len() + name.len(), 0);
+        let _ = self.charge_written(id, old.len() + name.len(), 0);
         self.doc.mutate().clear_attribute(id, qual(name));
         self.st.mutated = true;
     }
@@ -640,6 +794,9 @@ impl Dom for DomFacade<'_> {
             n.parent = None;
         }
         self.created(new);
+        if deep {
+            self.own_contents(new);
+        }
         Ok(handle(new))
     }
 
@@ -686,15 +843,11 @@ impl Dom for DomFacade<'_> {
         } else {
             vec![nid]
         };
-        let measured: Vec<(NodeId, bool, usize, usize)> = moving
+        let measured: Vec<_> = moving
             .iter()
             .map(|&c| {
-                (
-                    c,
-                    self.connected(c),
-                    subtree_cost(self.doc, c),
-                    subtree_attr_bytes(self.doc, c),
-                )
+                let (was, cost, written) = self.measure(c);
+                (c, was, cost, written)
             })
             .collect();
         {
@@ -704,8 +857,8 @@ impl Dom for DomFacade<'_> {
                 None => m.append_children(pid, &moving),
             }
         }
-        for (c, was, cost, attrs) in measured {
-            self.moved(c, was, cost, attrs);
+        for (c, was, cost, written) in measured {
+            self.moved(c, was, cost, written);
         }
         self.st.mutated = true;
         Ok(())
@@ -725,26 +878,34 @@ impl Dom for DomFacade<'_> {
         let id = id_of(node);
         match &n.data {
             NodeData::Text(t) => {
-                let old = t.content.len();
-                if !n.flags.is_in_document() {
-                    self.charge_attr(id, old, text.len())?;
+                let (old, new) = (t.content.len(), text.len());
+                if new > old {
+                    self.room_for(2 * (new - old))?;
+                }
+                // Connected text is counted by the next cut check; until then it is fresh.
+                if n.flags.is_in_document() {
+                    self.st.fresh += 2 * new.saturating_sub(old);
+                } else {
+                    self.st.detached = (self.st.detached + 2 * new).saturating_sub(2 * old);
                 }
                 self.doc.mutate().set_node_text(id, text);
             }
-            NodeData::Comment { .. } => {
+            NodeData::Comment { contents } => {
+                let old = contents.len();
+                self.charge_written(id, old, text.len())?;
                 self.doc.mutate().set_node_text(id, text);
             }
             NodeData::Element(_) => {
-                let t = (!text.is_empty()).then_some(text);
-                if t.is_some() {
-                    self.room_for(cost::detached_unit() + 2 * text.len())?;
-                }
+                // All or nothing: the new text node first, then the children go.
                 let kids: Vec<NodeId> = n.children.to_vec();
+                let child = match text.is_empty() {
+                    true => None,
+                    false => Some(self.create_text(text)?),
+                };
                 for c in kids {
                     self.detach_id(c);
                 }
-                if let Some(t) = t {
-                    let child = self.create_text(t)?;
+                if let Some(child) = child {
                     self.insert_before(node, child, None)?;
                 }
             }
@@ -792,19 +953,10 @@ impl Dom for DomFacade<'_> {
         }
         if let Err(e) = self.parse_into(id, html) {
             // Put the old children back.
-            let measured: Vec<_> = old
-                .iter()
-                .map(|&c| {
-                    (
-                        c,
-                        subtree_cost(self.doc, c),
-                        subtree_attr_bytes(self.doc, c),
-                    )
-                })
-                .collect();
+            let measured: Vec<_> = old.iter().map(|&c| (c, self.measure(c))).collect();
             self.doc.mutate().append_children(id, &old);
-            for (c, cost, attrs) in measured {
-                self.moved(c, false, cost, attrs);
+            for (c, (was, cost, written)) in measured {
+                self.moved(c, was, cost, written);
             }
             return Err(e);
         }
@@ -820,6 +972,15 @@ impl Dom for DomFacade<'_> {
             return false;
         }
         let id = id_of(node);
+        // A template's content goes with its template, never on its own.
+        if self
+            .st
+            .contents
+            .get(&id)
+            .is_some_and(|&t| self.doc.get_node(t).is_some())
+        {
+            return false;
+        }
         if self.st.defer_release {
             self.st.released.push(id);
         } else {
@@ -883,21 +1044,27 @@ impl Dom for DomFacade<'_> {
     }
 
     fn set_style_property(&mut self, node: NodeHandle, name: &str, value: &str) {
-        if self.element(node).is_none() || value.len() > self.st.script_bytes {
+        let bytes = name.len() + value.len();
+        if self.element(node).is_none()
+            || bytes > self.st.script_bytes
+            || self.room_for(2 * bytes).is_err()
+        {
             return;
         }
+        let before = self.style_text(node).len();
         self.doc
             .mutate()
             .set_style_property(id_of(node), name, value);
-        self.st.mutated = true;
+        self.account_style(node, before);
     }
 
     fn remove_style_property(&mut self, node: NodeHandle, name: &str) {
         if self.element(node).is_none() {
             return;
         }
+        let before = self.style_text(node).len();
         self.doc.mutate().remove_style_property(id_of(node), name);
-        self.st.mutated = true;
+        self.account_style(node, before);
     }
 
     fn style_text(&self, node: NodeHandle) -> String {
@@ -977,6 +1144,17 @@ impl Dom for DomFacade<'_> {
 }
 
 impl DomFacade<'_> {
+    /// Charge an inline style change by its serialised length against `before`. Its room was
+    /// checked against the property's bytes.
+    fn account_style(&mut self, node: NodeHandle, before: usize) {
+        let after = self.style_text(node).len();
+        let id = id_of(node);
+        let room = std::mem::replace(&mut self.st.room, usize::MAX);
+        let _ = self.charge_written(id, before, after);
+        self.st.room = room;
+        self.st.mutated = true;
+    }
+
     fn child_named(&self, parent: NodeId, tag: &str) -> Option<NodeHandle> {
         self.doc
             .get_node(parent)?
@@ -999,10 +1177,21 @@ pub(crate) fn release_now(doc: &mut BaseDocument, st: &mut DomState, id: NodeId)
     if n.parent.is_some() || n.flags.is_in_document() {
         return;
     }
+    // Templates in the subtree take their content with them.
+    let mut ids = Vec::new();
+    subtree_ids(doc, id, &mut ids);
+    let contents: Vec<NodeId> = ids
+        .iter()
+        .filter_map(|&i| doc.get_node(i)?.element_data()?.template_contents)
+        .collect();
     let cost = subtree_cost(doc, id);
     doc.mutate().remove_and_drop_node(id);
     st.detached = st.detached.saturating_sub(cost);
     st.roots.retain(|&r| r != id);
+    for c in contents {
+        st.contents.remove(&c);
+        release_now(doc, st, c);
+    }
 }
 
 /// The network for one host call.
