@@ -104,7 +104,7 @@ After the changes, scene / fine / convert per frame: dashboard 207 / 247 / 24, a
 
 ### Follow-up: the shadow hole (owner decision 2026-12-01)
 
-The owner accepted the shadow shortcut: Blitz fork `97958da9` (ADR 0009 amendment). The corpus goldens, host and S3 QEMU, are unchanged; on a synthetic page of 60 shadowed boxes at fractional positions, 3 of 1.8 M pixels move by one RGB565 step. P4 counts are in `speed-baseline.toml`; the before/after is in the PR and the roadmap node.
+The owner accepted the shadow shortcut: Blitz fork `97958da9` (ADR 0009 amendment). The corpus goldens, host and S3 QEMU, are unchanged; on a synthetic page of 60 shadowed boxes at fractional positions, 3 of 1.8 M pixels move by one RGB565 step. P4 counts (estimates): dashboard frame 479.7 → 421.1 M (1.05–2.11 s), fine raster 246.5 → 181.2 M; card press 68.5 → 48.2 M (121–241 ms). The other pages do not change. The baseline is regenerated.
 
 ## Method
 
