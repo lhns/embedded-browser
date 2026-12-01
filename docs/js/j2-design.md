@@ -575,7 +575,7 @@ The core side of sections 0–4, built with a mock host (`src/script_tests.rs`).
    - A refused request (cross-origin, unparsable URL) fails at once, and the host reports it as the web API would.
    - The alternative was a synthetic id in the `Net`'s id space, which could collide.
 3. **The store is `cx.net.store()`, not a `HostCx` field.** The HTTP cache layer holds `&mut` to the store whenever the network is reachable, so the two cannot be lent at once.
-4. **`on_stream` is not in the trait yet.** Chunk 2 owns `StreamEvent` and adds it with a default. Routing by `ReqId` is built for `fetch`: host ids are kept in the script state, not in `Pending`.
+4. **`on_stream` is not in the trait yet.** Chunk 2 owns `StreamEvent` and adds it with a default. Routing by `ReqId` is built for `fetch`: host ids are kept in the script state, not in `Pending`. Wiring chunk 2's `Routes`/`RouteNet` and `poll_stream` into `Browser` (and closing streams on navigation) is left to chunk 5 (`js-j2-network-apis`), which should then replace this routing; until then `HostNet` does the same-origin check itself instead of setting `Request::same_origin`.
 5. **Redirects are checked on the final URL only.** A response whose `url` is on another origin fails. The per-hop check in `wire.rs` is chunk 2's file, and stays open.
 6. **`ScriptHost::next_wake` returns engine-clock time.** It takes no `HostCx`. `Browser::next_wake` turns it into milliseconds from now.
 7. **`DOMContentLoaded` is fired by the host at the end of `start`.** The core dispatches `load` as `EventKind::Load` at the document.
