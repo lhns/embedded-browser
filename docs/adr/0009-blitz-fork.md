@@ -57,4 +57,7 @@ Date: 2026-11-28
   - `9dceac35`: `stroke_text` skips a glyph run when a conservative ink box (the font's head-table glyph box around every glyph origin, plus a quarter em and 2 px for hinting, emboldening and anti-aliasing, widened by the synthetic skew) cannot reach the canvas. Shadows and decorations are still drawn. Variable instances and fonts with bitmap, colour or SVG glyphs are never culled.
 - **Wiring:** the same pin in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
 - **Why:** each 32-row band drew every glyph of every paragraph it crossed (docs/m1/p4-speed-estimate.md, "Raster speed"). Glyphs that cannot reach the canvas add no ink, so output is unchanged: the goldens and an exact frame dump of the corpus match bit for bit.
+- **Assumptions of the cull:**
+  - No filter spreads ink into the canvas from outside. Our `anyrender_vello_cpu` is built without its `filters` feature, so CSS `filter` is not drawn at all; a backend that draws `blur` or `drop-shadow` would need the cull off under filter layers.
+  - The font's head-table box bounds its outlines, as the OpenType spec requires. A page-supplied font that lies about it could lose ink outside a band.
 - **Not pinned:** branch `raster-shadow-hole-experiment` draws blurred unclipped shadows around a whole-pixel hole under the box's opaque background. It moves rare pixels by one RGB565 step, so it waits for an owner decision.

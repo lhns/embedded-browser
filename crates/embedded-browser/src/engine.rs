@@ -214,8 +214,8 @@ pub(crate) struct Engine {
     fixed_prev: Vec<Rect>,
     /// Direction of the last scroll, for choosing what to prefetch.
     scroll_dir: f64,
-    /// The scroll offset at the last prefetch: a tick that finds it moved is a frame that
-    /// scrolls, which only blits (see [`Config::scroll_raster_budget_us`]).
+    /// The scroll offset at the last prefetch: a tick that finds it moved by the finger is a
+    /// drag frame, which only blits (see [`Config::scroll_raster_budget_us`]).
     prefetch_scroll: f64,
     /// How long the last full band took to rasterize, in microseconds.
     band_us: u64,
@@ -1230,12 +1230,15 @@ impl Engine {
 
     /// Rasterize one missing band of the cache window: a visible one first, then the
     /// nearest, ahead of the scroll direction before behind. One band per tick keeps a
-    /// tick short. A tick in which the page moved (a drag frame, a fling step) is a frame
-    /// that only blits: it rasterizes a band only if the last one fitted the scroll budget.
+    /// tick short. A tick in which the finger moved the page is a drag frame that only
+    /// blits: it rasterizes a band only if the last one fitted the scroll budget. A fling
+    /// keeps one band per tick, or a long flick would leave the whole screen to the first
+    /// render at rest.
     fn prefetch(&mut self) {
         let Some(doc) = self.doc.as_mut() else { return };
         let at = doc.viewport_scroll().y;
-        let moved = std::mem::replace(&mut self.prefetch_scroll, at) != at;
+        let dragging = self.touch.as_ref().is_some_and(|t| t.dragged);
+        let moved = std::mem::replace(&mut self.prefetch_scroll, at) != at && dragging;
         if self.dirty || self.full || doc.has_pending_critical_resources() {
             return;
         }

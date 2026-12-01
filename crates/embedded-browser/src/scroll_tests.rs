@@ -210,6 +210,47 @@ fn a_drag_frame_only_blits_and_the_cache_catches_up_once_the_finger_rests() {
 }
 
 #[test]
+fn a_fling_past_the_cache_keeps_filling_one_band_per_tick() {
+    let (mut b, mut fb) = open("scroll.html");
+    at(0.0, &mut b);
+    for _ in 0..80 {
+        b.tick();
+    }
+    b.touch(TouchEvent::Down(Point::new(300, 560)));
+    for i in 1..=5 {
+        at(f64::from(i) * 16.0, &mut b);
+        b.touch(TouchEvent::Move(Point::new(300, 560 - i * 60)));
+    }
+    at(96.0, &mut b);
+    b.touch(TouchEvent::Up(Point::new(300, 260)));
+    let (mut t, mut during) = (96.0, 0);
+    for _ in 0..600 {
+        t += 16.0;
+        at(t, &mut b);
+        let before = rasters();
+        b.tick();
+        assert!(
+            rasters() - before <= 1,
+            "more than one band in a fling tick"
+        );
+        during += rasters() - before;
+        b.render_raw(&mut fb, W);
+        if b.is_idle() {
+            break;
+        }
+    }
+    assert!(b.scroll_y() > 900, "flung past the cache: {}", b.scroll_y());
+    assert!(during > 0, "the fling filled bands as it went");
+    // At rest the first render only completes what the fling did not reach.
+    let before = rasters();
+    b.render_raw(&mut fb, W);
+    assert!(
+        rasters() - before < 19,
+        "the whole screen was left to the render"
+    );
+}
+
+#[test]
 fn a_scroll_raster_budget_lets_drag_frames_rasterize() {
     let config = Config {
         scroll_raster_budget_us: u32::MAX - 1,

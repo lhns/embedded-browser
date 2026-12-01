@@ -365,6 +365,8 @@ fn the_table_conversion_equals_the_dither_formula() {
             line.extend([c.min(a), (c * 7 % 256).min(a), (255 - c).min(a), a].map(|v| v as u8));
         }
     }
+    // Not a multiple of 4 pixels, as a damage rect can be: the remainder path too.
+    line.truncate(line.len() - 4);
     for y in 0..4 {
         for x0 in 0..4 {
             let mut out = Vec::new();

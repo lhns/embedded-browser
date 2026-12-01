@@ -10,10 +10,10 @@ Roadmap node `plat-p4-speed-emulated`. Question: how fast will the engine be on 
 |---|---|---|
 | full frame ≤ 1 s (fallback 1–3 s, stop > 3 s) | **0.81–2.40 s** over the corpus (was 0.82–2.45 s). Dashboard 1.20–2.40 s, article 0.84–1.67 s (was 1.23–2.45 s) | **1 s target at risk.** The dashboard still misses it at IPC 1.0 (box shadows, see "Raster speed"); the other pages pass at IPC 1.0 and miss at 0.5. All pages stay inside the 3 s fallback |
 | damage re-raster ≤ 100 ms (fallback ≤ 300 ms) | dashboard card **171–343 ms** (was 195–391); links 3–7 ms, article 10–21 ms, bigpage 22–43 ms, textpage 29–58 ms | **at risk.** The dashboard card is still in the fallback range and past 300 ms at IPC 0.5. Small targets pass |
-| drag scroll ≥ 20 fps (fallback ≥ 10 fps) | every drag frame is the blit: 2–4 ms (was a 14–98 ms mean, and 37–231 ms for frames with a band). The bands the drag brought into the cache are rasterized after the finger stops: 5 bands in 108–640 ms | **passes** (estimate). A drag longer than the cache margin shows background until the finger rests |
+| drag scroll ≥ 20 fps (fallback ≥ 10 fps) | every drag frame is the blit: 2–4 ms (was a 14–98 ms mean, and 37–231 ms for frames with a band). The bands the drag brought into the cache are rasterized after the finger stops: 5 bands in 108–640 ms | **finger drag passes** (estimate). A drag longer than the cache margin shows background until the finger rests. Flings still rasterize a band per tick, so their frames are not measured as passing |
 
 - **Raster is the cost.** On every page a full frame costs more than the whole load (parse to layout): 325–480 M instructions against 25–507 M.
-- **Profiled (section "Raster speed"):** text pages spend 75–85 % of a frame in vello_cpu's per-glyph work (hinting, outlines, strips), not in Blitz's walk. The dashboard spends half its frame in fine raster, mostly blurred box shadows painted under opaque cards. The 2026-12-01 changes removed waste without changing a pixel; the remaining levers are below our forks or change pixels.
+- **Profiled (section "Raster speed"):** text pages spend 78–84 % of a P4 frame in the scene step, and on host most of the scene is vello_cpu's per-glyph work (hinting, outlines, strips), not Blitz's walk. The dashboard spends half its frame in fine raster, about 43 % of its raster in blurred box shadows painted under opaque cards. The 2026-12-01 changes removed waste without changing a pixel; the remaining levers are below our forks or change pixels.
 - **The tables below "Per page and phase" are the first baseline (2026-11-30).** The current figures are in "Raster speed" and `speed-baseline.toml`.
 - **The suite caught a re-cut, already fixed on main.** Before PR #36, a press on textpage (cut at 89 of 103 KB) re-cut the page and redrew the whole screen: 614 400 pixels and 355 M instructions (0.89–1.77 s). The symptom matches `eng-defect-cut-note-recut`, fixed in #36. On the merged tree the same press costs 16 M. The baseline is from the merged tree.
 - **In the emulator, the malloc threshold of 256 aborts bigpage.** Small blocks fill the 596 KB of internal RAM, and a `pthread_mutex` allocation panics. The emulator's PSRAM shim does not set up the 96 KB internal reserve that real PSRAM init does, so the hardware may survive; it is an H1 watch item (roadmap `plat-p4-malloc-threshold`). The emulator image now uses threshold 0 (all mallocs try PSRAM first), as `boards/s3-qemu-browser` already does.
@@ -59,11 +59,11 @@ Roadmap node `eng-raster-speed`. The same suite. The frame and the press are now
 | bigpage | 382.2 | 298.6 | 50.9 | 30.1 |
 | textpage | 363.5 | 305.3 | 25.2 | 30.4 |
 
-- **The suspicion was wrong in its detail.** Blitz already culls elements outside a band. Each band paid for text: every glyph of every paragraph that crossed the band went through vello_cpu, and `draw_glyphs` was 86 % of the scene (callgrind on host).
+- **The suspicion was wrong in its detail.** Blitz already culls elements outside a band. Each band paid for text: every glyph of every paragraph that crossed the band went through vello_cpu. On the P4 the scene is 78–84 % of a text page's frame; on host (callgrind, all pages, SIMD) `draw_glyphs` was 86 % of the scene.
   - A scene built once per frame would not help. vello_cpu does its glyph work while the scene is encoded, so each band would replay it, and the cache would cost memory.
-- **Dashboard:** callgrind with vello_cpu forced onto its scalar path, as on the P4, puts 66 % of the dashboard's raster in the blurred box-shadow painter (`BlurredRoundedRectFiller` and `powf`).
+- **Dashboard:** callgrind with vello_cpu forced onto its scalar path, as on the P4, puts 43 % of the dashboard's raster in the blurred box-shadow painter (`BlurredRoundedRectFiller`, `powf` included).
   - Blitz draws an opaque box's outer shadow unclipped, so the blur is computed under the whole card and then covered.
-  - The card press is 77 % shadow on the same profile.
+  - The card press is 51 % shadow on the same profile.
 - **The press paid for a new renderer for each damage size.** The renderer was rebuilt whenever the canvas size changed (a damage rect, a fixed box, back to a band), which threw away vello's hinting and outline caches.
 
 **Changes.** All are pixel-identical: the host goldens regenerate unchanged, and an exact dump of every corpus page matches main bit for bit, drag and rest frames included.
@@ -72,8 +72,9 @@ Roadmap node `eng-raster-speed`. The same suite. The frame and the press are now
 2. **One renderer**, resized instead of rebuilt (`ImageRenderer::resize` keeps the caches). The dashboard press dropped from 78 to 69 M.
 3. **RGB565 conversion by tables** (`convert_row`, tested against `to_rgb565` for every input). The RGBA canvas is no longer cleared, since vello_cpu overwrites all of it. Conversion dropped from 30 to 24 M per frame.
 4. **Drag:**
-   - A `tick` in which the page moved since the previous tick is a frame, and only blits.
+   - A `tick` in which the finger moved the page since the previous tick is a frame, and only blits.
    - The bands entering the cache window are rasterized by the ticks after the finger stops, or by a tick between frames with no move, one band per tick.
+   - A fling (finger up) still rasterizes one band per tick, as before. Otherwise a flick past the cache would leave the whole screen to the first render at rest (up to a full frame); `a_fling_past_the_cache_keeps_filling_one_band_per_tick` checks this. Fling frames that carry a band are therefore as slow as drag frames were.
    - `Config::scroll_raster_budget_us` (default 0) lets a moving tick rasterize a band when the last band took at most that long, for a loop with time to spare.
    - The suite reports the catch-up as `drag_catchup_us` and `drag_catchup_bands`.
 
@@ -93,7 +94,7 @@ After the changes, scene / fine / convert per frame: dashboard 207 / 247 / 24, a
 - **Links barely moved.** Each list item is its own inline root, which Blitz already culled, so its cost is the visible glyphs themselves.
 
 **Open levers:**
-- **Dashboard shadows**, the largest. Branch `raster-shadow-hole-experiment` of the Blitz fork draws an opaque box's blurred shadow only around a whole-pixel hole under its background.
+- **Dashboard shadows**, the largest (43 % of its raster on the scalar profile, a ring around each box stays). Branch `raster-shadow-hole-experiment` of the Blitz fork draws an opaque box's blurred shadow only around a whole-pixel hole under its background.
   - Host scalar counts: dashboard frame −15 %, card press −36 % on top of the renderer change.
   - It is not bit-exact. vello_cpu's shadow painter accumulates its position from the start of each span, so the clip seams move rare pixels by one RGB565 step: 3 pixels of 1.8 M on a synthetic shadow page, none in the corpus. This needs an owner call.
 - **Per-glyph cost:** vello_cpu reruns hinting and strip generation for every glyph it draws.
@@ -142,7 +143,7 @@ After the changes, scene / fine / convert per frame: dashboard 207 / 247 / 24, a
   - Profile where a frame's instructions go first (scene walk per band, vello_cpu, the RGBA to RGB565 conversion). Options if H1 confirms the risk: cull the scene once per frame rather than once per band, use taller bands for full frames, or skip the RGBA intermediate.
   - The 1 s target is about the first paint after a load. Scrolling and taps reuse the strips.
 - **Damage re-raster:** a card costs a sixth of a frame, likely because each band it touches pays the scene walk. The same remedies as for the full frame apply.
-- **Drag:** done 2026-12-01 ("Raster speed"). Drag frames only blit, and the cache catches up after the finger stops. A drag past the cache margin shows background until then; the second core could fill it during the drag.
+- **Drag:** done 2026-12-01 ("Raster speed"). Drag frames only blit, and the cache catches up after the finger stops. A drag past the cache margin shows background until then; the second core could fill it during the drag. Flings still rasterize one band per tick.
 - **`plat-p4-malloc-threshold`:** the hardware sdkconfig keeps `SPIRAM_MALLOC_ALWAYSINTERNAL=256`, which aborted bigpage in the emulator but may hold on hardware (internal reserve). CI no longer runs 256. If H1 shows the abort, threshold 0, as on the S3 board, is the likely fix. It is a platform change for the hardware image, not made here.
 
 ## Rerun
