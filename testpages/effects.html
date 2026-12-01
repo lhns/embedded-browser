@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1024, initial-scale=1">
+<title>Effects</title>
+<!-- Synthetic page of paint effects for the speed suite (docs/m1/p4-speed-estimate.md): group
+     opacity, large blurs, text shadows, gradients and a transition on press. -->
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: sans-serif; font-size: 14px; color: #1c2430;
+         background: linear-gradient(180deg, #e8eef6, #f7f9fc); }
+  header { height: 64px; padding: 0 24px; display: flex; align-items: center;
+           background: linear-gradient(90deg, #3949ab, #00acc1); color: white; }
+  header h1 { margin: 0; font-size: 24px; font-weight: bold;
+              text-shadow: 0 2px 6px rgba(0, 0, 0, .45); }
+  main { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; padding: 24px; }
+  .tile { height: 150px; border-radius: 16px; background: white; padding: 14px;
+          box-shadow: 0 8px 32px rgba(20, 30, 60, .28); }
+  .tile h2 { margin: 0 0 8px; font-size: 16px; }
+  .glow { text-shadow: 0 0 12px rgba(255, 160, 0, .9); font-size: 22px; font-weight: bold; }
+  .radial { background: radial-gradient(circle at 30% 30%, #fff59d, #ffb300 55%, #e65100); }
+  .conic { background: linear-gradient(135deg, #ab47bc, #42a5f5 50%, #66bb6a); color: white; }
+  .faded { opacity: .6; }
+  .stack { position: relative; height: 80px; }
+  .stack div { position: absolute; width: 70px; height: 50px; border-radius: 10px; }
+  .stack .a { left: 0; top: 0; background: #e53935; }
+  .stack .b { left: 35px; top: 20px; background: #1e88e5; }
+  .stack .c { left: 70px; top: 10px; background: #43a047; }
+  .row { display: flex; gap: 8px; }
+  .row span { flex: 1; height: 40px; border-radius: 8px; background: #8e24aa; }
+  #tap { transition: background-color 200ms ease-out; cursor: pointer; }
+  footer { position: absolute; left: 24px; right: 24px; bottom: 20px; height: 90px;
+           border-radius: 20px; padding: 16px 24px; color: white; font-size: 18px;
+           background: linear-gradient(90deg, rgba(0,0,0,.65), rgba(0,0,0,.35));
+           box-shadow: 0 12px 48px rgba(0, 0, 0, .35); }
+</style>
+</head>
+<body>
+<header><h1>Effects</h1></header>
+<main>
+  <div class="tile" id="tap"><h2>Press me</h2>A background transition on press.</div>
+  <div class="tile"><h2>Glow</h2><div class="glow">23.5 °C</div></div>
+  <div class="tile radial"><h2>Radial</h2>Gradient fill</div>
+  <div class="tile conic"><h2>Linear</h2>Three stops at 135°</div>
+  <div class="tile faded"><h2>Group opacity</h2><div class="stack"><div class="a"></div><div class="b"></div><div class="c"></div></div></div>
+  <div class="tile faded"><h2>Opacity, apart</h2><div class="row"><span></span><span></span><span></span></div></div>
+  <div class="tile"><h2>Single</h2><div class="row"><span class="faded"></span><span class="faded"></span></div></div>
+  <div class="tile"><h2>Shadow</h2>Large blur, 32 px</div>
+</main>
+<footer>Translucent bar with a 48 px shadow</footer>
+</body>
+</html>

@@ -4,7 +4,8 @@
 //! prints instruction counts; on a host it prints real time.
 //!
 //! Per page: load (parse, style, cut, layout, rest), the first full frame, the cache fill,
-//! a press on a link or card (restyle, then the damage-limited re-raster), and a drag of
+//! a press on a link or card (restyle, then the damage-limited re-raster, then the frames of a
+//! transition if the pressed element has one), and a drag of
 //! [`DRAG_STEPS`] steps of [`DRAG_STEP_PX`] (each a move, a tick and a render), then the
 //! catch-up of the bands the drag brought into the cache. Nothing in a timed step prints,
 //! sleeps or waits.
@@ -36,12 +37,13 @@ pub struct Page<'a> {
 /// The corpus heap-cap uses (testpages/), in order, with what the press lands on: a card on
 /// the dashboard (M0's highlight case), the first link, or on bigpage and textpage the first
 /// heading (their first links are inline in long paragraphs, where a box centre misses them).
-pub const CORPUS: [(&str, Tap<'static>); 5] = [
+pub const CORPUS: [(&str, Tap<'static>); 6] = [
     ("dashboard", Tap::Id("card-0")),
     ("article", Tap::FirstLink),
     ("links", Tap::FirstLink),
     ("bigpage", Tap::Id("s0")),
     ("textpage", Tap::Id("t0")),
+    ("effects", Tap::Id("tap")),
 ];
 
 /// What the press lands on.
@@ -162,7 +164,20 @@ fn measure(page: &Page) -> Result<Vec<(&'static str, u64)>, String> {
         ["tap_scene_us", "tap_fine_us", "tap_convert_us"],
     );
     fields.push(("tap_px", u64::from(damage.area())));
-    if damage.is_empty() {
+    // A transition on the pressed element: every frame until it settles (a tick and a render
+    // each, as a device loop runs them).
+    let t = Instant::now();
+    let mut frames: u64 = 0;
+    while !browser.is_idle() && frames < 1000 {
+        browser.tick();
+        if !browser.render_raw(&mut fb, w).is_empty() {
+            frames += 1;
+        }
+    }
+    fields.push(("tap_anim_us", us(t.elapsed())));
+    fields.push(("tap_anim_frames", frames));
+    // A transition's first frame still shows the old value.
+    if damage.is_empty() && frames == 0 {
         return Err("the press damaged nothing".into());
     }
 
