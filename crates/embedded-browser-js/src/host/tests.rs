@@ -299,17 +299,15 @@ fn stop_propagation_stops_bubbling() {
 
 #[test]
 fn out_of_memory_stops_the_scripts_and_the_page_stays() {
-    let options = HostOptions {
-        memory: 1 << 20,
-        ..HostOptions::default()
-    };
-    let mut p = Page::with(
+    let (options, config) = small_heap();
+    let mut p = Page::with_config(
         "<p id=kept>kept</p>
          <script>
            setTimeout(() => { globalThis.a = []; for (;;) a.push({x: a.length}); }, 10);
            setTimeout(() => console.log('after'), 20);
          </script>",
         options,
+        config,
     );
     p.advance(30);
     assert!(p.has("out of memory"), "{:?}", p.lines());
@@ -320,15 +318,24 @@ fn out_of_memory_stops_the_scripts_and_the_page_stays() {
     assert_eq!(p.b.next_wake(), None);
 }
 
+/// A 2 MB page, whose room a filling loop reaches fast, and a callback budget far longer
+/// than that, so a loaded machine cannot turn the out of memory into an interrupt.
+fn small_heap() -> (HostOptions, Config) {
+    let mut config = Config::default();
+    config.limits.page_heap = 2 << 20;
+    let options = HostOptions {
+        callback_ms: 60_000,
+        ..HostOptions::default()
+    };
+    (options, config)
+}
+
 /// When QuickJS can still build the error object, out of memory is an `InternalError`, and
 /// the same policy applies.
 #[test]
 fn an_out_of_memory_internal_error_also_stops_a_full_heap() {
-    let options = HostOptions {
-        memory: 1 << 20,
-        ..HostOptions::default()
-    };
-    let mut p = Page::with(
+    let (options, config) = small_heap();
+    let mut p = Page::with_config(
         "<script>
            setTimeout(() => {
              globalThis.keep = [];
@@ -339,6 +346,7 @@ fn an_out_of_memory_internal_error_also_stops_a_full_heap() {
            setTimeout(() => console.log('after'), 20);
          </script>",
         options,
+        config,
     );
     p.advance(30);
     assert!(
@@ -356,16 +364,14 @@ fn an_out_of_memory_internal_error_also_stops_a_full_heap() {
 
 #[test]
 fn out_of_memory_that_the_gc_takes_back_is_an_ordinary_error() {
-    let options = HostOptions {
-        memory: 1 << 20,
-        ..HostOptions::default()
-    };
-    let mut p = Page::with(
+    let (options, config) = small_heap();
+    let mut p = Page::with_config(
         "<script>
            setTimeout(() => { let a = []; for (;;) a.push({x: a.length}); }, 10);
            setTimeout(() => console.log('after'), 20);
          </script>",
         options,
+        config,
     );
     p.advance(30);
     assert!(p.has("out of memory"));
@@ -482,19 +488,18 @@ fn a_dom_write_refused_for_room_is_retried_after_a_gc() {
 }
 
 #[test]
-fn cyclic_garbage_up_to_the_limit_does_not_cost_the_next_allocation() {
-    // The heap fills with cycles that are live until `keep` goes, then garbage. QuickJS only
-    // collects past its GC threshold, which can lie past the meter's limit: without pacing
-    // the next allocation was out of memory.
+fn cyclic_garbage_past_a_mostly_live_heap_is_collected_before_the_limit() {
+    // 3 MB stay live, then cycles that are garbage at once keep coming. QuickJS would next
+    // collect at 1.5 times the live heap, past the 4 MB page's limit: without pacing the
+    // garbage ran into it and the script got out of memory.
     let mut config = Config::default();
-    config.limits.page_heap = 3 << 20;
+    config.limits.page_heap = 4 << 20;
     let p = Page::with_config(
         "<p>x</p><script>
          function cycle() { const a = {}; const b = { a }; a.b = b; a.pad = 'x'.repeat(4 << 10); return a }
-         let keep = []; try { for (;;) keep.push(cycle()) } catch (e) {}
-         const n = keep.length; keep = null;
-         try { const fresh = []; for (let i = 0; i < n / 2; i++) fresh.push(cycle());
-               console.log('allocated ' + fresh.length) } catch (e) { console.log('failed: ' + e) }</script>",
+         const keep = []; for (let i = 0; i < 700; i++) keep.push(cycle());
+         try { for (let i = 0; i < 2000; i++) cycle(); console.log('allocated') }
+         catch (e) { console.log('failed: ' + e) }</script>",
         HostOptions::default(),
         config,
     );

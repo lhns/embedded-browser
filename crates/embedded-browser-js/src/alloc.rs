@@ -19,8 +19,10 @@ use rquickjs::qjs;
 /// Under the meter that threshold can lie past the limit, and garbage would then cost an
 /// out-of-memory error. So a metered counter paces the collector: after each block it keeps
 /// the threshold at most three quarters of the way from the live heap (as of QuickJS's last
-/// collection) to the limit, and at least a sixteenth of the limit below it; it follows the
-/// limit as the core moves it. A refused block makes the next object allocation collect.
+/// collection) to the limit, and at least a sixteenth of the limit below it, but at least a
+/// 64th of the limit past the live heap, so a mostly live heap is not collected at every
+/// object; it follows the limit as the core moves it. A refused block makes the next object
+/// allocation collect.
 pub struct Counter {
     cur: Cell<usize>,
     peak: Cell<usize>,
@@ -89,9 +91,13 @@ impl Counter {
             // and a few strings can take the last quarter of a small gap).
             let live = chosen / 3 * 2;
             let margin = (limit / 16).max(32 << 10);
+            // At least a 64th of the limit past the live heap, so a heap that is mostly live
+            // is not collected at every object near the limit.
+            let floor = live + (limit / 64).max(16 << 10);
             chosen
                 .min(live + limit.saturating_sub(live) / 4 * 3)
                 .min(limit.saturating_sub(margin))
+                .max(floor)
         };
         if next != t {
             unsafe { qjs::JS_SetGCThreshold(rt, next as _) };

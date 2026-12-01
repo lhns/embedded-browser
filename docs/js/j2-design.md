@@ -320,8 +320,9 @@ The 12 MB engine heap is 2.0 MB fixed, plus `page_heap` (9 MB), plus 1 MB of mar
   - A refused DOM write is retried once by the host after a GC (`table.rs`, `retrying`, outside the core's call; test `a_dom_write_refused_for_room_is_retried_after_a_gc`).
   - **GC pacing** (`js-gc-threshold`). QuickJS collects only when an object allocation passes its GC threshold, which it resets to 1.5 times the live heap after each collection. It never collects because an allocation failed. Under the meter that threshold could lie past the limit, so a heap full of cyclic garbage cost an out-of-memory error.
     - After each block, the metered allocator keeps the threshold at most three quarters of the way from the live heap to the limit, and at least a sixteenth of the limit (and at least 32 KB) below it. So it follows the limit as the core moves it.
+    - It also keeps the threshold at least a 64th of the limit (and at least 16 KB) past the live heap, so a mostly live heap is not collected at every object near the limit.
     - A refused block makes the next object allocation collect.
-    - Test: `cyclic_garbage_up_to_the_limit_does_not_cost_the_next_allocation`.
+    - Test: `cyclic_garbage_past_a_mostly_live_heap_is_collected_before_the_limit`. It fails without the pacer.
     - Near the limit this collects often; that is the price of not failing.
     - Allocations of strings only never reach QuickJS's GC check. The heap-cap QuickJS row is all strings: 0 collections before and after the change, and the same peaks.
 - **Later cuts and resources:** after `start`, `fit_page` and image and stylesheet delivery count the live JS bytes in place of the hold-back.
