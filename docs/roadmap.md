@@ -275,6 +275,7 @@ flowchart TB
 | QuickJS runs in the emulators | ✔ done · successful | Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts. |
 | Mixed GCC releases on the ESP32-S3 | ⚠ open | On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2). |
 | J1 QuickJS on the P4 | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
+| Full-GC pause at a large JS heap on the P4 | ⛔ blocked | Time how long the script engine pauses to clean up a large heap on the real P4, and limit how much memory scripts may take only if that pause is too long. |
 | Accept the page-script design | ✔ done · n/a | The owner accepted the design for running page scripts on the device, with scripts on for every site by default. |
 | Script hook in the core | ✔ done · successful ⚠ | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
 | Noscript text shows when scripts run | ⚠ open | A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off. |
@@ -446,7 +447,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 54 nodes (40 done, 2 in progress, 6 next, 1 blocked, 4 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 24 nodes (7 done, 4 next, 12 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 31 nodes (15 done, 2 next, 8 blocked, 2 parked, 4 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 32 nodes (15 done, 2 next, 9 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)
 <!-- END GENERATED: tracks -->

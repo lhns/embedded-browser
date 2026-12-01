@@ -481,6 +481,26 @@ fn a_dom_write_refused_for_room_is_retried_after_a_gc() {
     assert!(super::table::retries() > 0, "the write needed the GC");
 }
 
+#[test]
+fn cyclic_garbage_up_to_the_limit_does_not_cost_the_next_allocation() {
+    // The heap fills with cycles that are live until `keep` goes, then garbage. QuickJS only
+    // collects past its GC threshold, which can lie past the meter's limit: without pacing
+    // the next allocation was out of memory.
+    let mut config = Config::default();
+    config.limits.page_heap = 3 << 20;
+    let p = Page::with_config(
+        "<p>x</p><script>
+         function cycle() { const a = {}; const b = { a }; a.b = b; a.pad = 'x'.repeat(4 << 10); return a }
+         let keep = []; try { for (;;) keep.push(cycle()) } catch (e) {}
+         const n = keep.length; keep = null;
+         try { const fresh = []; for (let i = 0; i < n / 2; i++) fresh.push(cycle());
+               console.log('allocated ' + fresh.length) } catch (e) { console.log('failed: ' + e) }</script>",
+        HostOptions::default(),
+        config,
+    );
+    assert!(p.has("allocated"), "{:?}", p.lines());
+}
+
 /// Without `JS_UpdateStackTop` on entry, the JS stack limit counts from where the runtime was
 /// made, and an entry from deeper in the native stack would fail at once.
 #[test]

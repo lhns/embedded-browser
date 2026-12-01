@@ -177,6 +177,8 @@ impl QuickJs {
             late
         })));
         let ctx = Context::full(&rt).map_err(|e| Error::Engine(format!("context: {e}")))?;
+        // SAFETY: a live context of this runtime.
+        counter.set_runtime(ctx.with(|c| unsafe { qjs::JS_GetRuntime(c.as_raw().as_ptr()) }));
         Ok(Self {
             ctx,
             rt,
@@ -185,6 +187,11 @@ impl QuickJs {
             interrupted,
             time: limits.time,
         })
+    }
+
+    /// Collections of this engine's heap seen so far (only counted when metered).
+    pub fn gc_count(&self) -> usize {
+        self.counter.gc_count()
     }
 
     /// Runs a garbage collection (heap figures at rest).

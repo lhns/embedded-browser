@@ -22,6 +22,11 @@ use crate::opt;
 const MB: f64 = 1024.0 * 1024.0;
 const BLOCK: usize = 64 << 10;
 
+thread_local! {
+    /// The QuickJS row's collections and run time (ms), for the report.
+    static GC: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
 /// Allocates blocks while the meter lets it, at start and at every tick: the script keeps
 /// whatever room the page leaves.
 #[derive(Default)]
@@ -162,7 +167,12 @@ pub fn page(args: &[String]) {
             let l = lines.clone();
             let mut b = Browser::new(config, FileNet::default()).with_scripts(host);
             b.set_logger(move |line| l.borrow_mut().push(line.message));
+            let t0 = std::time::Instant::now();
             let (filled, cut) = reveal(&mut b, &url, &mut fb, w);
+            GC.set((
+                b.host().gc_count().unwrap_or(0),
+                t0.elapsed().as_millis() as usize,
+            ));
             let refused = lines
                 .borrow()
                 .iter()
@@ -179,10 +189,12 @@ pub fn page(args: &[String]) {
     let rel = |v: isize| v - base.total;
     println!(
         "page=script-fill{} engine_peak={} total_peak={} js_filled={filled} refused={refused} \
-         cut={cut} settled_live={}",
+         cut={cut} settled_live={} gcs={} run_ms={}",
         if quickjs { "-quickjs" } else { "" },
         rel(settled.engine_peak),
         rel(settled.peak),
         rel(settled.total),
+        GC.get().0,
+        GC.get().1,
     );
 }
