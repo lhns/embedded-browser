@@ -41,11 +41,13 @@ flowchart TB
     eng_decide_page_heap_10{{"✔ Give pages 1 MB more<br/>heap?"}}
     eng_redirects_in_core["✔ The core follows<br/>redirects"]
     eng_cache_stale_on_error["✔ Stale copy on<br/>network error"]
+    eng_cookie_public_suffix_list{{"✔ Public suffix list<br/>for cookies"}}
     eng_defect_cut_before_subresources>"✔ Cut while images are<br/>in flight"]
     eng_defect_cut_note_recut>"✔ The cut note re-cut<br/>itself"]
     eng_defect_cut_after_body>"✔ Trailing comment<br/>empties the body"]
     eng_defect_cut_mid_word>"✔ Text cut mid-word"]
     eng_cut_gaps["✔ Styled cut: the gaps"]
+    eng_cookie_psl_table["✔ Compact public<br/>suffix table"]
     eng_select_and_range_inputs["○ Touch-operable<br/>selects and sliders"]
     eng_shadow_dom_upstream["⏸ Shadow DOM in Blitz"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
@@ -84,18 +86,21 @@ flowchart TB
     eng_content_encoding ~~~ eng_decide_page_heap_10
     eng_load_status ~~~ eng_redirects_in_core
     eng_cut_after_style ~~~ eng_cache_stale_on_error
-    eng_decide_page_heap_10 ~~~ eng_defect_cut_before_subresources
-    eng_redirects_in_core ~~~ eng_defect_cut_note_recut
-    eng_cache_stale_on_error ~~~ eng_defect_cut_after_body
+    eng_decide_page_heap_10 ~~~ eng_cookie_public_suffix_list
+    eng_redirects_in_core ~~~ eng_defect_cut_before_subresources
+    eng_cache_stale_on_error ~~~ eng_defect_cut_note_recut
+    eng_cookie_public_suffix_list ~~~ eng_defect_cut_after_body
     eng_defect_cut_before_subresources ~~~ eng_defect_cut_mid_word
     eng_defect_cut_note_recut ~~~ eng_defect_cut_mid_word
-    eng_defect_cut_after_body ~~~ eng_defect_cut_mid_word
-    eng_defect_cut_mid_word ~~~ eng_cut_gaps
+    eng_defect_cut_after_body ~~~ eng_cut_gaps
+    eng_defect_cut_mid_word ~~~ eng_cookie_psl_table
     eng_defect_cut_mid_word ~~~ eng_select_and_range_inputs
-    eng_defect_cut_mid_word ~~~ eng_shadow_dom_upstream
-    eng_cut_gaps ~~~ eng_fork_atomic_u64
+    eng_cut_gaps ~~~ eng_shadow_dom_upstream
+    eng_cookie_psl_table ~~~ eng_fork_atomic_u64
     eng_select_and_range_inputs ~~~ eng_fork_memmap_shim
     eng_shadow_dom_upstream ~~~ eng_lazy_text_layout
+    eng_fork_atomic_u64 ~~~ eng_lazy_text_layout
+    eng_fork_memmap_shim ~~~ eng_lazy_text_layout
     eng_blitz_builds_esp --> eng_m0_go_no_go
     eng_peak_heap --> eng_m0_go_no_go
     eng_m0_go_no_go --> eng_m1_host_mvp
@@ -128,6 +133,7 @@ flowchart TB
     eng_cut_after_style --> eng_decide_page_heap_10
     eng_cookie_jar --> eng_redirects_in_core
     eng_m1_blobstore_http_cache --> eng_cache_stale_on_error
+    eng_cookie_jar --> eng_cookie_public_suffix_list
     eng_cut_after_style --> eng_defect_cut_before_subresources
     eng_cut_after_style --> eng_defect_cut_note_recut
     eng_cut_after_style --> eng_defect_cut_after_body
@@ -136,6 +142,7 @@ flowchart TB
     eng_defect_cut_note_recut --> eng_cut_gaps
     eng_defect_cut_after_body --> eng_cut_gaps
     eng_defect_cut_mid_word --> eng_cut_gaps
+    eng_cookie_public_suffix_list --> eng_cookie_psl_table
     eng_blitz_builds_esp --> eng_fork_atomic_u64
     eng_blitz_builds_esp --> eng_fork_memmap_shim
     eng_cut_after_style --> eng_lazy_text_layout
@@ -153,11 +160,11 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class eng_std_only_esp_idf,eng_m0_go_no_go,eng_decide_strip_cache_in_gate,eng_decide_dom_nodes_limit,eng_decide_dithering,eng_decide_page_heap_10 decided
+    class eng_std_only_esp_idf,eng_m0_go_no_go,eng_decide_strip_cache_in_gate,eng_decide_dom_nodes_limit,eng_decide_dithering,eng_decide_page_heap_10,eng_cookie_public_suffix_list decided
     class eng_blitz_builds_esp,eng_raster_estimate mixed
     class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_implicit_submit_multifield,eng_defect_ledger_light_blocks,eng_defect_cut_before_subresources,eng_defect_cut_note_recut,eng_defect_cut_after_body,eng_defect_cut_mid_word succ
     class eng_m1_host_mvp dead
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_cut_after_style,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_cut_after_style,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table unrated
     class eng_select_and_range_inputs,eng_lazy_text_layout next
     class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim parked
 ```
@@ -206,7 +213,8 @@ flowchart TB
 | `eng-lazy-text-layout` | Lay out text near the screen | feature | host | next | unrated |  |  | eng-cut-after-style |  |  |  | docs/m1/truncate.md; docs/m1/heap.md |
 | `eng-redirects-in-core` | The core follows redirects | feature | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-cookie-jar |  |  | WireNet follows 301, 302, 303, 307 and 308: each hop's Set-Cookie goes to the jar under the hop's URL, the next hop carries the jar's Cookie header, and the request keeps its id | crates/embedded-browser/src/wire.rs; crates/embedded-browser/src/net_tests.rs; crates/embedded-browser/src/net.rs |
 | `eng-cache-stale-on-error` | Stale copy on network error | feature | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-m1-blobstore-http-cache |  |  | A fetch that fails with NetError::Failed is answered with the stored copy if the cache has one: LoadStatus is Loaded and Browser::is_stale() is true | crates/embedded-browser/src/cache.rs; crates/embedded-browser/src/cache_tests.rs; crates/embedded-browser/src/lib.rs |
-| `eng-cookie-public-suffix-list` | Public suffix list for cookies | owner-decision | owner | blocked | unrated |  |  | eng-cookie-jar |  |  |  | crates/embedded-browser/src/cookies.rs |
+| `eng-cookie-public-suffix-list` | Public suffix list for cookies | owner-decision | owner | done | n/a | 2026-11-30 | 2026-12-01 | eng-cookie-jar |  |  |  | crates/embedded-browser/src/cookies.rs |
+| `eng-cookie-psl-table` | Compact public suffix table | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | eng-cookie-public-suffix-list |  |  | A Domain attribute is refused when it is a public suffix, looked up in a 67 KB generated table (+68 KB in the S3 image) of the whole list (ICANN and private) with wildcards and exceptions | scripts/psl-gen.py; crates/embedded-browser/src/psl.rs; crates/embedded-browser/src/psl_data.rs; crates/embedded-browser/src/cookies.rs; crates/embedded-browser/src/net_tests.rs |
 | `eng-defect-cut-before-subresources` | Cut while images are in flight | defect | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-cut-after-style |  |  | With an image or a body stylesheet still loading, the first cut held back their whole reserve: 75 KB shown instead of 102 on a test page | docs/m1/truncate.md; crates/embedded-browser/src/truncate_tests.rs |
 | `eng-defect-cut-note-recut` | The cut note re-cut itself | defect | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-cut-after-style |  |  | A cut within one note (about 5 KB) of the budget re-cut the note and redrew the whole screen on every relayout | docs/m1/truncate.md; crates/embedded-browser/src/truncate_tests.rs |
 | `eng-defect-cut-after-body` | Trailing comment empties the body | defect | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-cut-after-style |  |  | A comment after </body>, when first over the budget, was treated like head content and the whole body was cut | crates/embedded-browser/src/cost.rs; crates/embedded-browser/src/truncate_tests.rs |
@@ -255,7 +263,8 @@ flowchart TB
 | `eng-lazy-text-layout` | Lay out text near the screen |  |  | Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole. | Estimated 2026-11-30, not built: Parley is 22 % of ESP32's retained heap and 48 % of textpage's (docs/m1/heap.md), about 1.6 MB at ESP32's cut, worth 80-140 KB more shown (about the whole ESP32 article, Einstein to about 370 KB). A Blitz-fork patch of about 600-1200 lines: inline layout keeps each block's measured size and drops the layout off screen; paint, hit testing, selection and text input rebuild it on demand; Taffy's measure cache must accept it. High risk (heap.md lever 7). The styled bound's text and box weights need a refit after it. |  |  |  |  |
 | `eng-redirects-in-core` | The core follows redirects |  | WireNet follows 301, 302, 303, 307 and 308: each hop's Set-Cookie goes to the jar under the hop's URL, the next hop carries the jar's Cookie header, and the request keeps its id | Logging in through a redirect now works: the cookie the site sets on the way is kept and sent on to the page it redirects to. | Done 2026-11-30: adapters no longer follow redirects (SimNet sets max_redirects(0), EspNet returns the 3xx), so the Net contract changed. Method rule as browsers: 303 and POST after 301/302 become GET without body; Authorization is dropped across origins; at most 10 hops, then the load fails. Tests: hop cookie origin, cookie on the next hop, not sent to another host, 303 after POST, a loop. An adapter that still follows redirects itself works but hides its hops' cookies. |  |  |  |  |
 | `eng-cache-stale-on-error` | Stale copy on network error |  | A fetch that fails with NetError::Failed is answered with the stored copy if the cache has one: LoadStatus is Loaded and Browser::is_stale() is true | With the network down, a page you visited before still opens instead of an error. | Done 2026-11-30: CacheNet::poll falls back to the stored entry (any age) on NetError::Failed, within max_bytes; TooLarge and Unsupported still fail; a no-store response removed its entry, so such pages are never served this way. Response gained stale: bool. Also fires for the core's own redirect errors (a loop). No visible marker on the page. |  |  |  |  |
-| `eng-cookie-public-suffix-list` | Public suffix list for cookies |  |  | Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left. | Tried 2026-11-30, not shipped: the psl crate (list compiled into code, ICANN and private) adds about 718 KB to a host release binary at opt-level s (831,488 against 113,664 bytes for a trivial binary). Headroom to the 8 MiB budget on main: S3 JS image 122 KB (8,266,480), S3 7.21 MiB (825 KB), P4 1.7 MB, P4 JS 1.0 MB. So it fits every image but the S3 with JS. Options for the owner: raise the S3 JS budget; a compact generated table (a sorted, reversed-label blob of roughly 50-70 KB, with a build step); psl only where there is room (feature flag per board); or keep the 16 two-label suffixes. The cookie jar keeps the 16. |  |  |  |  |
+| `eng-cookie-public-suffix-list` | Public suffix list for cookies |  |  | Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left. | Tried 2026-11-30, not shipped: the psl crate (list compiled into code, ICANN and private) adds about 718 KB to a host release binary at opt-level s (831,488 against 113,664 bytes for a trivial binary), too much for the S3 JS image (122 KB of headroom). Owner decision 2026-12-01: use a compact generated table on every board instead of the crate. Built as eng-cookie-psl-table. |  |  |  |  |
+| `eng-cookie-psl-table` | Compact public suffix table |  | A Domain attribute is refused when it is a public suffix, looked up in a 67 KB generated table (+68 KB in the S3 image) of the whole list (ICANN and private) with wildcards and exceptions | A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford. | Done 2026-12-01. scripts/psl-gen.py turns the list (version 2026-11-29_08-21-45_UTC) into a trie of reversed labels, 6 bits a character, identical subtrees stored once: ICANN only 39,943 bytes, ICANN and private 67,108 bytes (chosen, under the 70 KB limit). Regenerate by downloading the list and running the script; the build never fetches it. Tests: co.uk, github.io, a wildcard (*.ck) and an exception (!www.ck), a trailing dot on host or Domain, and a Domain equal to a suffix host (kept host-only, RFC 6265). Replaces the 16 hard-coded suffixes. Measured in CI (qemu-s3, same job on main 87fe873 and on the PR): S3 app image 7,562,800 to 7,631,120 bytes (+68,320), S3 with JS 8,266,400 to 8,334,656 (+68,256), leaving 53,952 bytes under the 8 MiB budget (budget.toml unchanged); P4 images unchanged. |  |  |  |  |
 | `eng-defect-cut-before-subresources` | Cut while images are in flight |  | With an image or a body stylesheet still loading, the first cut held back their whole reserve: 75 KB shown instead of 102 on a test page | On a real network images arrive after the page; the cut, made at once and never undone, kept memory free for them and showed a quarter less text than the tests, where everything arrives at once. | Found 2026-11-30 with a test net that answers chosen URLs some ticks late. Blitz holds the first resolve only for stylesheets linked from the head, so a late head sheet changed nothing (102 KB). A late body sheet or image took the not-idle branch of fit_page: the left-over stylesheet reserve plus the full 1 MB image reserve, 75 KB shown. A page without a head sheet took it even with instant delivery (93 KB). Fixed by eng-cut-gaps. |  |  |  |  |
 | `eng-defect-cut-note-recut` | The cut note re-cut itself |  | A cut within one note (about 5 KB) of the budget re-cut the note and redrew the whole screen on every relayout | The 'page cut short' note was added after the memory check, so on some pages it pushed the page just over, and every later tap removed and re-added it and redrew the whole screen. | Found 2026-11-30 in a budget sweep: at page_heap 2 MB on 4000 paragraphs, each relayout found the styled note over the budget, cut it, appended a new one and set a full redraw. data-shown was recomputed from the new note's reused slab slot. Fixed by eng-cut-gaps (room for the note in the cut; data-shown only goes down). |  |  |  |  |
 | `eng-defect-cut-after-body` | Trailing comment empties the body |  | A comment after </body>, when first over the budget, was treated like head content and the whole body was cut | If a page just over the memory budget ended with a comment after its body, the browser showed an empty page instead of dropping the comment. | Found 2026-11-30 reading find_cut. html5ever puts a comment after </body> under <html>, after the body. find_cut cut at the body's first child for any node outside the body. Fixed by eng-cut-gaps: a node after the body is cut on its own. |  |  |  |  |
