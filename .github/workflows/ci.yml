@@ -288,3 +288,4 @@ jobs:
             out/qemu-s3-browser/save-image.txt
             out/qemu-s3-browser-js/*/serial.log
             out/qemu-s3-browser-js/save-image.txt
+            out/qemu-s3-browser-js/firmware.elf
