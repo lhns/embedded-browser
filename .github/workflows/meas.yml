@@ -8,13 +8,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: main, ref: a7e3145410337ffbb6ee303fd39fc89157d0830f, features: js, variant: none }
-          - { label: nojs, ref: a7e3145410337ffbb6ee303fd39fc89157d0830f, features: '', variant: none }
-          - { label: lean0, ref: '', features: js, variant: none }
-          - { label: own20, ref: '', features: js, variant: own20 }
-          - { label: own40, ref: '', features: js, variant: own40 }
+          - { label: lean1, ref: '', features: js, variant: none }
+          - { label: dom20, ref: '', features: js, variant: dom20 }
+          - { label: dom40, ref: '', features: js, variant: dom40 }
+          - { label: js20, ref: '', features: js, variant: js20 }
+          - { label: js40, ref: '', features: js, variant: js40 }
           - { label: refl40, ref: '', features: js, variant: reflect40 }
-          - { label: stub, ref: '', features: js, variant: stub }
+          - { label: asserts, ref: '', features: js, variant: asserts }
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -25,8 +25,8 @@ jobs:
           if [ -n "${{ matrix.ref }}" ]; then git fetch -q origin ${{ matrix.ref }} && git checkout -q ${{ matrix.ref }}; fi
           rm -rf meas && cp -a /tmp/meas meas
           case "${{ matrix.variant }}" in
-            own*) python3 meas/variant.py crates/embedded-browser-js/src/host/bind.rs ${{ matrix.variant }} ;;
-            reflect*) python3 meas/variant.py crates/embedded-browser-js/src/host/bind.rs ${{ matrix.variant }} ;;
+            dom*|js*|reflect*) python3 meas/variant.py crates/embedded-browser-js/src/host/bind.rs ${{ matrix.variant }} ;;
+            asserts) sed -i "/^\[target.'cfg(target_os = \"espidf\")'.dependencies\]/,+1d" crates/embedded-browser-js/Cargo.toml ;;
             stub) python3 meas/stub_facade.py crates/embedded-browser/src/dom.rs ;;
           esac
           git diff --stat
