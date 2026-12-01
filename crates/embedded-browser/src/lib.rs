@@ -37,11 +37,13 @@ mod dom;
 mod encoding;
 mod engine;
 mod events;
+pub mod fixture;
 mod keyboard;
 mod net;
 mod phase;
 mod psl;
 mod psl_data;
+mod route;
 mod script;
 mod strips;
 mod wire;
@@ -71,6 +73,7 @@ pub use cost::PageCounts;
 pub use embedded_graphics_core;
 pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
 pub use net::{FileNet, Method, Net, NetError, ReqId, Request, Response};
+pub use net::{Message, StreamEvent, StreamKind};
 pub use script::{
     Dom, DomError, DomRect, HostCx, HostNet, LogLevel, LogLine, NoScripts, NodeKind, PageScript,
     ScriptHost, ScriptPolicy,

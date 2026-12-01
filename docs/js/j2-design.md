@@ -420,6 +420,16 @@ trait Net {
   - `sessionStorage` is in RAM for the `Browser`'s life.
 - **Keys:** the `ls.` and `jsbc.` prefixes cannot collide with the HTTP cache's keys (16 hex digits, then `.h` or `.b`) or with `cookies.jar`.
 
+**As built (chunk 2, `js-j2-net-streams`).** Where the code settled a detail the text above leaves open:
+- **API:** `Method::{Put, Delete, Patch, Head, Options}` with `as_str` and `has_body`; `StreamKind`, `Message`, `StreamEvent` and the four `Net` methods as above, re-exported from the crate root.
+- **`Request::same_origin`:** a new field (`Request` is `non_exhaustive`). The wire layer fails a redirect hop to another origin when it is set, which is how "every hop is checked" is enforced for script requests (a navigation may still be redirected anywhere). The host sets it on `fetch` and XHR. Streams always have it.
+- **Streams in the wire layer:** `Cookie` on the handshake (`ws:` counts as `http:`, `wss:` as `https:`), no `Accept-Encoding`, every `set-cookie` of `Open` into the jar. An EventSource answered with a redirect is followed there, under the caller's id, within the origin; a WebSocket handshake is not redirected. `CacheNet` forwards the four methods untouched, so the cache never sees a stream.
+- **`close`:** an EventSource is dropped and delivers nothing more; a WebSocket runs its close handshake and still delivers its final `Closed`, which is when `close` fires. So `Closed` ends every stream except an EventSource the host closed.
+- **Routing:** `route.rs` holds `Routes` and `RouteNet`, the outermost layer (around the cache). The host starts a request with `RouteNet::fetch_host`; its completion leaves `poll` (the engine never sees it) and waits in `Routes::next`. Streams and cancel pass through. It is not wired into `Browser` yet: that is two lines (a `Routes` field, `RouteNet` in `net!`) for the script hook, and `Routes::next` is what `tick` drains into `on_response`. Until then the module is test-only.
+- **`FixtureNet`** (`fixture.rs`, public, so later chunks' tests in other crates can use it): canned responses per URL and method, `fail`, `hang`, scripted streams, `echo` for WebSockets, and public logs of requests, sent messages, closes and cancels.
+- **`SimNet` streams:** one thread each. WebSocket: tungstenite 0.28 with rustls (webpki roots), messages up to 1 MiB, a 2 s close-handshake limit; the thread polls the host's commands every 20 ms. EventSource: the GET's body in chunks of up to 4 KiB; `close` is noticed at the next read, so a silent connection holds its thread until the server writes or hangs up.
+- **`EspNet`** maps the new methods to `esp_http_client` and has no streams (chunk 7).
+
 ## 7. Bytecode cache (later, only if compile time matters)
 
 **Not part of the main J2 path.** The cache is its own chunk (`js-j2-bytecode-cache`), started only if hardware numbers (J1 or chunk 8) show that compiling page scripts misses a target. The quickjs-emulated estimate is 88–176 ms for htmx and 3–8 ms for the other three items, inside every target. Until then:
@@ -575,8 +585,8 @@ The core side of sections 0–4, built with a mock host (`src/script_tests.rs`).
    - A refused request (cross-origin, unparsable URL) fails at once, and the host reports it as the web API would.
    - The alternative was a synthetic id in the `Net`'s id space, which could collide.
 3. **The store is `cx.net.store()`, not a `HostCx` field.** The HTTP cache layer holds `&mut` to the store whenever the network is reachable, so the two cannot be lent at once.
-4. **`on_stream` is not in the trait yet.** Chunk 2 owns `StreamEvent` and adds it with a default. Routing by `ReqId` is built for `fetch`: host ids are kept in the script state, not in `Pending`. Wiring chunk 2's `Routes`/`RouteNet` and `poll_stream` into `Browser` (and closing streams on navigation) is left to chunk 5 (`js-j2-network-apis`), which should then replace this routing; until then `HostNet` does the same-origin check itself instead of setting `Request::same_origin`.
-5. **Redirects are checked on the final URL only.** A response whose `url` is on another origin fails. The per-hop check in `wire.rs` is chunk 2's file, and stays open.
+4. **`on_stream` is not in the trait yet.** Chunk 2 owns `StreamEvent` and adds it with a default. Routing by `ReqId` is built for `fetch`: host ids are kept in the script state, not in `Pending`. Wiring chunk 2's `Routes`/`RouteNet` and `poll_stream` into `Browser` (and closing streams on navigation) is left to chunk 5 (`js-j2-network-apis`), which should then replace this routing; until then `HostNet` checks the origin itself as well as setting `Request::same_origin`.
+5. **Redirects:** `HostNet::fetch` sets `Request::same_origin` (chunk 2), so the wire layer fails a hop to another origin, and the core also fails a response whose final `url` is on another origin. The second check covers a copy the HTTP cache stored for an earlier navigation that was redirected across origins: the cache sits above the wire check, and a stored copy carries its final URL.
 6. **`ScriptHost::next_wake` returns engine-clock time.** It takes no `HostCx`. `Browser::next_wake` turns it into milliseconds from now.
 7. **`DOMContentLoaded` is fired by the host at the end of `start`.** The core dispatches `load` as `EventKind::Load` at the document.
 8. **Synthesised events go to the host only.** `submit`, `change` and `load` do not reach the app's `EventSink`, so pages without scripts and their sinks see the events they saw before.
@@ -589,7 +599,6 @@ The core side of sections 0–4, built with a mock host (`src/script_tests.rs`).
 
 **Open:**
 - The room for script-created nodes on cut pages (point 12): keep the literal rule (cut pages get `RangeError`), or hold part of the budget back for the charge.
-- The per-hop same-origin check on redirects (point 5, `wire.rs`).
 - `change` for selects and ranges waits for `eng-select-and-range-inputs`.
 - `<noscript>` content still shows on pages whose scripts run, a parser setting (`scripting_enabled`).
 

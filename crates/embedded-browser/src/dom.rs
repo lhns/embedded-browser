@@ -1042,6 +1042,8 @@ impl HostNet for HostIo<'_> {
             request.max_bytes.min(self.script_bytes)
         };
         request.allow_stale = false;
+        // The wire layer then fails a redirect hop to another origin.
+        request.same_origin = true;
         request
             .headers
             .retain(|(k, _)| !FORBIDDEN.iter().any(|f| k.eq_ignore_ascii_case(f)));

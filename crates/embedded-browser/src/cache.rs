@@ -33,7 +33,9 @@
 use std::collections::{HashMap, VecDeque};
 
 use crate::blob::BlobStore;
-use crate::net::{Method, Net, NetError, ReqId, Request, Response};
+use crate::net::{
+    Message, Method, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind,
+};
 
 const MAGIC: &[u8; 4] = b"EBC\x01";
 /// Unix seconds of 2020-01-01: an earlier clock is taken as not set.
@@ -419,6 +421,23 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
         self.cache.local.retain(|(i, _)| *i != id);
         self.cache.pending.remove(&id);
         self.net.cancel(id);
+    }
+
+    // Streams bypass the cache.
+    fn open(&mut self, request: Request, kind: StreamKind) -> Option<ReqId> {
+        self.net.open(request, kind)
+    }
+
+    fn send(&mut self, id: ReqId, message: Message) {
+        self.net.send(id, message);
+    }
+
+    fn close(&mut self, id: ReqId, code: u16) {
+        self.net.close(id, code);
+    }
+
+    fn poll_stream(&mut self) -> Option<(ReqId, StreamEvent)> {
+        self.net.poll_stream()
     }
 }
 
