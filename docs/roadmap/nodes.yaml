@@ -661,6 +661,25 @@
   plain: "Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust."
   notes: "Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). Un-parked after the bake-off (docs/m0/js-engine-bakeoff.md): the emulated part is js-quickjs-emulated (docs/js/quickjs-emulated.md: builds, flash, idle RAM and runaway handling shown; load times only estimated from QEMU instruction counts); speed stays open here until H1. Keep the engine behind a small trait so a Rust engine can replace it later."
 
+- id: js-gc-pause-on-p4
+  title: "Full-GC pause at a large JS heap on the P4"
+  track: js
+  kind: experiment
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j1-quickjs-on-p4]
+  replaced_by: []
+  lane: hardware
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Time how long the script engine pauses to clean up a large heap on the real P4, and limit how much memory scripts may take only if that pause is too long."
+  notes: "From js-shared-budget (PR #50): scripts may now use whatever the page leaves, several MB. A full QuickJS GC of a 5 MB heap took 2-8 ms on the host (measure js-heap), an estimated 25-100 ms on the P4 (10-20x), against the 30 ms tick budget; QuickJS has no incremental GC, and the pacer of js-gc-threshold collects more often near the limit. Measure on hardware: the pause at 1.5, 5 and 8 MB, all live and half garbage. Only if it is too slow, cap the JS share (a ceiling on the meter's limit)."
+
 - id: js-decide-j2-design
   title: "Accept the page-script design"
   track: js
