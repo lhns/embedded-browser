@@ -64,6 +64,8 @@ struct TestNet {
     pages: HashMap<String, Page>,
     /// Every request fails with this while set.
     fail: Option<NetError>,
+    /// URL to the `Location` of a `302` it answers with.
+    redirects: HashMap<String, String>,
     log: Vec<Request>,
     done: VecDeque<(ReqId, Result<Response, NetError>)>,
 }
@@ -88,6 +90,11 @@ impl Net for TestNet {
         let id = ReqId(self.log.len() as u64 + 1);
         let result = match self.pages.get(&request.url) {
             _ if self.fail.is_some() => Err(self.fail.clone().unwrap()),
+            _ if self.redirects.contains_key(&request.url) => {
+                let mut r = Response::new(request.url.clone(), 302, Vec::new());
+                r.headers = vec![("Location".into(), self.redirects[&request.url].clone())];
+                Ok(r)
+            }
             None => {
                 let mut r = Response::new(request.url.clone(), 404, Vec::new());
                 r.content_type = Some("text/html".into());
@@ -417,6 +424,27 @@ fn a_network_error_without_a_copy_or_for_no_store_fails() {
 }
 
 #[test]
+fn a_redirect_that_cannot_be_followed_is_no_network_error() {
+    let mut net = TestNet::default();
+    net.page(A, &[("Cache-Control", "max-age=60")], PAGE_A);
+    let mut b = browser(Config::default(), net, MemStore::default());
+    load(&mut b, A);
+    set_now(T0 + 3600);
+    // The server answers, with a loop or a Location the core will not follow: the stored
+    // copy would hide a server error, so the load fails.
+    for location in [A, "javascript:void(0)", "http://["] {
+        b.net_mut().redirects.insert(A.into(), location.into());
+        load(&mut b, A);
+        assert!(
+            matches!(b.load_status(), LoadStatus::Failed(_)),
+            "{location}: {:?}",
+            b.load_status()
+        );
+        assert!(!b.is_stale(), "{location}");
+    }
+}
+
+#[test]
 fn a_failing_store_is_a_miss() {
     let mut net = TestNet::default();
     net.page(A, &[("Cache-Control", "max-age=60")], PAGE_A);
@@ -458,4 +486,29 @@ fn no_store_type_keeps_the_plain_path() {
         }
     }
     assert_eq!(b.net().log.len(), 2);
+}
+
+#[test]
+fn cancelling_a_local_answer_does_not_reach_the_host_net() {
+    use crate::cache::{Cache, CacheNet};
+    use crate::fixture::FixtureNet;
+    set_now(T0);
+    let mut cache = Cache::default();
+    cache.now = now;
+    let mut inner = FixtureNet::new();
+    inner.page(A, 200, &[("Cache-Control", "max-age=60")], b"a");
+    let mut store = MemStore::default();
+    let mut net = CacheNet {
+        cache: &mut cache,
+        net: &mut inner,
+        store: &mut store,
+    };
+    let first = net.fetch(Request::get(A, 100));
+    assert_eq!(net.poll().unwrap().0, first);
+    // Fresh: answered from the store, under an id the host `Net` never issued.
+    let fresh = net.fetch(Request::get(A, 100));
+    net.cancel(fresh);
+    assert!(net.poll().is_none());
+    assert_eq!(inner.requests.len(), 1);
+    assert!(inner.cancelled.is_empty(), "{:?}", inner.cancelled);
 }

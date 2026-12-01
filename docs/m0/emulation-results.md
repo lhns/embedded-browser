@@ -324,8 +324,8 @@ Sources: docs.wokwi.com (ESP32 guide, automation scenarios, CI getting started, 
   `--screenshot-file`, `--serial-log-file`, `--expect-text`; token in `WOKWI_CLI_TOKEN`.
 - **Free tier**: 50 simulation minutes per rolling 30 days, 5 minutes wall-clock per CI session. That is a handful of
   runs a month, so use it as a nightly or manual job.
-- **Draft**: `wokwi/diagram.json`, `wokwi/scenario.test.yaml`, `wokwi/wokwi.toml` (placeholder firmware path), not
-  wired into CI. It needs firmware that drives an ILI9341 over SPI and an FT6206 over I2C (M3 work).
+- **Draft removed** (2026-12-01, owner decision): the `wokwi/` draft (diagram, scenario, placeholder config) was never
+  wired into CI and is gone; emulation is QEMU only, touch is covered by host tests.
 
 ## CI
 

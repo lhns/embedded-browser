@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::net::{
-    Message, Method, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind,
+    Message, Method, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind, header,
 };
 
 type Completion = (ReqId, Result<Response, NetError>);
@@ -58,11 +58,7 @@ fn response(url: &str, status: u16, headers: &[(&str, &str)], body: &[u8]) -> Re
         .iter()
         .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
         .collect();
-    r.content_type = r
-        .headers
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
-        .map(|(_, v)| v.clone());
+    r.content_type = header(&r.headers, "content-type").map(str::to_owned);
     r
 }
 

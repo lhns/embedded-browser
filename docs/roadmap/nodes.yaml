@@ -1532,7 +1532,7 @@
   folded: []
   overview: false
   plain: "With the network down, a page you visited before still opens instead of an error."
-  notes: "Done 2026-11-30: CacheNet::poll falls back to the stored entry (any age) on NetError::Failed, within max_bytes; TooLarge and Unsupported still fail; a no-store response removed its entry, so such pages are never served this way. Response gained stale: bool. Also fires for the core's own redirect errors (a loop). No visible marker on the page."
+  notes: "Done 2026-11-30: CacheNet::poll falls back to the stored entry (any age) on NetError::Failed, within max_bytes; TooLarge and Unsupported still fail; a no-store response removed its entry, so such pages are never served this way. Response gained stale: bool. Since #49 not for the core's own redirect errors (NetError::Redirect). No visible marker on the page."
 
 - id: plat-s3-load-status
   title: "S3 firmware uses load status"
@@ -1761,3 +1761,117 @@
   overview: false
   plain: "In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does."
   notes: "Found 2026-11-30 in QEMU: with SPIRAM_MALLOC_ALWAYSINTERNAL=256 (the hardware sdkconfig) bigpage filled the 596 KB of internal RAM with small blocks and a pthread_mutex allocation panicked. The emulator's PSRAM shim does not set up the 96 KB internal reserve (SPIRAM_MALLOC_RESERVE_INTERNAL) that real PSRAM init does, so hardware may survive; CI now runs the emulator with threshold 0 and no longer exercises 256. Done when: on a P4, the corpus (bigpage included) loads with the hardware sdkconfig, or the board moves to threshold 0 as boards/s3-qemu-browser did."
+
+- id: doc-repo-cleanup-2026-12
+  title: "Repo cleanup, first pass"
+  track: doc
+  kind: tooling
+  state: done
+  outcome: unrated
+  evidence: ["docs/api.md", "README.md", "crates/embedded-browser-esp/src/jobs.rs"]
+  verdict_quote: ""
+  headline: "Docs current, ESP net unsafe audited, cancel and redirect-stale bugs fixed, Wokwi draft removed"
+  depends_on: []
+  replaced_by: []
+  lane: host
+  start: 2026-12-01
+  end: 2026-12-01
+  folded: []
+  overview: false
+  plain: "A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed."
+  notes: "Done 2026-12-01 in #45 (hygiene: .cache ignored, s3 path filter watches scripts/size-*), #46 (README status, ADR index, current-first heap/truncate docs, ADR 0003 changelog moved to docs/api.md) and #49 (EspNet unsafe audit: user_data lifetime, 64 KB header cap, no body for HEAD/204/304, short bodies are errors; NetError::Redirect so the cache no longer serves a stale copy for the core's own redirect errors; CacheNet and SimNet cancel fixes; shared header/clock helpers; sim stream and measure modules split; wokwi/ removed, owner decision: QEMU only). Planned next: the engine.rs split into load, cut, input, render and host modules as pure moves."
+
+- id: eng-defect-sim-eventsource-close
+  title: "Closed SimNet EventSource keeps thread"
+  track: eng
+  kind: defect
+  state: next
+  outcome: unrated
+  evidence: ["docs/api.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "A closed event stream in the PC simulator keeps its thread waiting until the server sends something."
+  notes: "Found 2026-12-01 (#49): ureq 3.5 timeouts end the body, so the stop flag can't be polled; needs a transport wrapper or a socket shutdown hook."
+
+- id: eng-defect-form-attribute
+  title: "Form attribute controls are ignored"
+  track: eng
+  kind: defect
+  state: next
+  outcome: unrated
+  evidence: ["docs/api.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit."
+  notes: "Found 2026-12-01 (#49): implicit_submission and submitted_form walk ancestors and form_controls walks descendants in engine.rs."
+
+- id: eng-defect-decode-error-stale
+  title: "Bad encoding gets a stale copy"
+  track: eng
+  kind: defect
+  state: next
+  outcome: unrated
+  evidence: ["docs/api.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down."
+  notes: "Found 2026-12-01 (#49): a bad Content-Encoding body is NetError::Failed; needs its own variant or Redirect-like handling."
+
+- id: plat-defect-esp-panel-unsafe-new
+  title: "ESP panel constructor should be unsafe"
+  track: plat
+  kind: defect
+  state: next
+  outcome: unrated
+  evidence: ["crates/embedded-browser-esp/src/net.rs"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: docker
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "The ESP display adapter takes a raw handle in a function marked safe."
+  notes: "Found 2026-12-01 (#49): EspLcdPanel::new should be unsafe fn or take an owned handle; changes boards/*."
+
+- id: plat-defect-esp-spi-bounce
+  title: "SPI panels reuse a busy buffer"
+  track: plat
+  kind: defect
+  state: next
+  outcome: unrated
+  evidence: ["crates/embedded-browser-esp/src/net.rs"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: hardware
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "On SPI and I80 displays the transfer buffer is reused before the previous transfer finished."
+  notes: "Found 2026-12-01 (#49): wait on on_color_trans_done before reusing the bounce buffer; matters for the S3-BOX-3 (M3)."
