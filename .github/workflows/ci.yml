@@ -25,6 +25,16 @@ jobs:
       # The device measurement suite (feature bench) is not enabled by any workspace member.
       - run: cargo clippy -p embedded-browser-js --all-targets --all-features -- -D warnings
       - run: cargo test -p embedded-browser-js --all-features
+      # The esp crate builds only for the ESP targets; its ESP-free modules test on the host.
+      - name: ESP-free modules of embedded-browser-esp
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p target/esp-host
+          for m in headers jobs; do
+            rustc --edition 2024 --test crates/embedded-browser-esp/src/$m.rs -o target/esp-host/$m
+            target/esp-host/$m
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:

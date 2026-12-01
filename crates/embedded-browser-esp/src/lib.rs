@@ -9,6 +9,7 @@
 
 mod headers;
 mod heap;
+mod jobs;
 mod net;
 mod panel;
 pub mod touch;

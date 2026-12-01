@@ -2,7 +2,6 @@
 //! certificate bundle. `fetch` only queues: worker threads do the blocking I/O and
 //! [`Net::poll`] drains their completions on the engine thread (ADR 0003).
 
-use std::collections::{HashSet, VecDeque};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -11,6 +10,7 @@ use embedded_browser::{FileNet, Method, Net, NetError, ReqId, Request, Response}
 use esp_idf_svc::sys;
 
 use crate::headers;
+use crate::jobs::Jobs;
 
 type Completion = (ReqId, Result<Response, NetError>);
 
@@ -44,20 +44,12 @@ pub struct EspNet {
     shared: Arc<Shared>,
 }
 
+type State = Jobs<ReqId, Request, Result<Response, NetError>>;
+
 #[derive(Default)]
 struct Shared {
     state: Mutex<State>,
     wake: Condvar,
-}
-
-// Plain Mutex + Condvar queues, not std::sync::mpsc: std's channels use 64-byte aligned
-// `CachePadded` values, which hit the Xtensa stack-realignment bug (ADR 0007).
-#[derive(Default)]
-struct State {
-    queue: VecDeque<(ReqId, Request)>,
-    done: VecDeque<Completion>,
-    cancelled: HashSet<ReqId>,
-    closed: bool,
 }
 
 impl EspNet {
@@ -73,7 +65,13 @@ impl EspNet {
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.shared.state.lock().unwrap_or_else(|e| e.into_inner())
+        self.shared.state()
+    }
+}
+
+impl Shared {
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -89,56 +87,42 @@ impl Net for EspNet {
     fn fetch(&mut self, request: Request) -> ReqId {
         self.next += 1;
         let id = ReqId(self.next);
-        let mut state = self.state();
         if request.url.starts_with("http://") || request.url.starts_with("https://") {
-            state.queue.push_back((id, request));
-            drop(state);
+            self.state().push(id, request);
             self.shared.wake.notify_one();
         } else {
-            let result = match request.method {
-                Method::Get => FileNet::read(&request.url, request.max_bytes),
-                m => Err(NetError::Unsupported(format!("{} to file:", m.as_str()))),
-            };
-            state.done.push_back((id, result));
+            let result = FileNet::serve(&request);
+            self.state().finish(id, result);
         }
         id
     }
 
     fn poll(&mut self) -> Option<Completion> {
-        self.state().done.pop_front()
+        self.state().poll()
     }
 
+    /// A request in flight runs to its end; its completion is dropped.
     fn cancel(&mut self, id: ReqId) {
-        let mut state = self.state();
-        let (queued, done) = (state.queue.len(), state.done.len());
-        state.queue.retain(|(i, _)| *i != id);
-        state.done.retain(|(i, _)| *i != id);
-        if state.queue.len() == queued && state.done.len() == done {
-            // In flight: the worker drops the completion.
-            state.cancelled.insert(id);
-        }
+        self.state().cancel(id);
     }
 }
 
 fn worker(shared: &Shared, config: &EspNetConfig) {
     loop {
         let (id, request) = {
-            let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = shared.state();
             loop {
                 if state.closed {
                     return;
                 }
-                if let Some(job) = state.queue.pop_front() {
+                if let Some(job) = state.start() {
                     break job;
                 }
                 state = shared.wake.wait(state).unwrap_or_else(|e| e.into_inner());
             }
         };
         let result = http(&request, config);
-        let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        if !state.cancelled.remove(&id) {
-            state.done.push_back((id, result));
-        }
+        shared.state().finish(id, result);
     }
 }
 
@@ -158,7 +142,7 @@ fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> 
     client.send(request.method, &request.url, &sent, &request.body)?;
 
     let status = client.status();
-    let all = std::mem::take(&mut *client.headers);
+    let all = client.take_headers();
     let mut response = Response::new(request.url.clone(), status, Vec::new());
     response.content_type = headers::first(&all, "content-type").map(str::to_owned);
     response.headers = headers::kept(&all);
@@ -166,10 +150,13 @@ fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> 
         return Ok(response);
     }
 
-    // A HEAD answer declares the length of the body it does not send.
-    let declared = headers::first(&all, "content-length")
-        .and_then(|l| l.trim().parse::<usize>().ok())
-        .filter(|_| request.method != Method::Head);
+    // A HEAD answer, a 204 and a 304 have no body; a HEAD or a 304 may still declare the
+    // length of the body they do not send, so it is neither checked nor waited for.
+    if request.method == Method::Head || matches!(status, 204 | 304) {
+        return Ok(response);
+    }
+    let declared =
+        headers::first(&all, "content-length").and_then(|l| l.trim().parse::<usize>().ok());
     if declared.is_some_and(|l| l > request.max_bytes) {
         return Err(NetError::TooLarge);
     }
@@ -185,6 +172,15 @@ fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> 
         }
         data.extend_from_slice(&buf[..n]);
     }
+    // The connection closed before the declared length: an error, not a short page (the
+    // cache would keep it).
+    if declared.is_some_and(|l| data.len() < l) {
+        return Err(NetError::Failed(format!(
+            "body cut short: {} of {} bytes",
+            data.len(),
+            declared.unwrap_or(0)
+        )));
+    }
     response.body = data;
     Ok(response)
 }
@@ -194,10 +190,26 @@ fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> 
 /// every response header.
 struct Client {
     raw: sys::esp_http_client_handle_t,
-    /// Filled by [`on_event`] while the response headers are read. Boxed: its address is
-    /// the client's `user_data`.
-    headers: Box<Vec<(String, String)>>,
+    /// The client's `user_data`, filled by [`on_event`] while the response headers are read.
+    /// A raw pointer from `Box::into_raw`, not a `Box`: the C side holds it, so no unique
+    /// Rust reference may exist while a client call runs. Freed in `Drop` after the cleanup,
+    /// which can still raise events.
+    headers: *mut Headers,
 }
+
+/// The response headers as they arrive.
+#[derive(Default)]
+struct Headers {
+    list: Vec<(String, String)>,
+    /// Bytes of names and values so far.
+    bytes: usize,
+    /// More than [`MAX_HEADER_BYTES`] arrived; the rest was dropped.
+    overflow: bool,
+}
+
+/// Most response header bytes kept. A handler's error does not stop `esp_http_client`, so
+/// the request fails after the headers instead.
+const MAX_HEADER_BYTES: usize = 64 * 1024;
 
 fn check(what: &str, code: sys::esp_err_t) -> Result<(), NetError> {
     match sys::EspError::from(code) {
@@ -211,8 +223,7 @@ fn c_string(s: &str) -> Result<CString, NetError> {
 }
 
 extern "C" fn on_event(event: *mut sys::esp_http_client_event_t) -> sys::esp_err_t {
-    // SAFETY: ESP-IDF passes a valid event; `user_data` is the `Vec` boxed in the `Client`
-    // that owns this connection, and the events come on the thread that drives it.
+    // SAFETY: ESP-IDF passes a valid event, or null.
     let Some(event) = (unsafe { event.as_ref() }) else {
         return sys::ESP_FAIL as sys::esp_err_t;
     };
@@ -221,43 +232,52 @@ extern "C" fn on_event(event: *mut sys::esp_http_client_event_t) -> sys::esp_err
         && !event.header_value.is_null()
         && !event.user_data.is_null()
     {
-        let (key, value) = unsafe {
+        // SAFETY: key and value are NUL-terminated strings the client owns for the duration
+        // of the event; `user_data` is the `Headers` of the `Client` driving this
+        // connection, live until after its cleanup, and events come synchronously on the
+        // thread inside that client's call, while `Client` holds no reference to it.
+        let (key, value, headers) = unsafe {
             (
-                CStr::from_ptr(event.header_key)
-                    .to_string_lossy()
-                    .into_owned(),
-                CStr::from_ptr(event.header_value)
-                    .to_string_lossy()
-                    .into_owned(),
+                CStr::from_ptr(event.header_key).to_string_lossy(),
+                CStr::from_ptr(event.header_value).to_string_lossy(),
+                &mut *event.user_data.cast::<Headers>(),
             )
         };
-        unsafe { &mut *event.user_data.cast::<Vec<(String, String)>>() }.push((key, value));
+        headers.bytes += key.len() + value.len();
+        if headers.bytes > MAX_HEADER_BYTES {
+            headers.overflow = true;
+        } else {
+            headers.list.push((key.into_owned(), value.into_owned()));
+        }
     }
     sys::ESP_OK as sys::esp_err_t
 }
 
 impl Client {
     fn new(timeout: Duration) -> Result<Self, NetError> {
-        let mut headers = Box::new(Vec::new());
+        let headers = Box::into_raw(Box::<Headers>::default());
         let config = sys::esp_http_client_config_t {
             // The client insists on a valid URL here; `send` sets the real one.
             url: c"http://127.0.0.1".as_ptr(),
             event_handler: Some(on_event),
-            user_data: (&mut *headers as *mut Vec<(String, String)>).cast::<c_void>(),
+            user_data: headers.cast::<c_void>(),
             // HTTPS: verify against the certificate bundle built into the image.
             crt_bundle_attach: Some(sys::esp_crt_bundle_attach),
-            timeout_ms: timeout.as_millis() as _,
+            timeout_ms: timeout.as_millis().min(i32::MAX as u128) as _,
             disable_auto_redirect: true,
             ..Default::default()
         };
+        // SAFETY: `config` and the strings it points to outlive the call, which copies them.
         let raw = unsafe { sys::esp_http_client_init(&config) };
         if raw.is_null() {
+            // SAFETY: from `Box::into_raw` above; no client holds it.
+            drop(unsafe { Box::from_raw(headers) });
             return Err(NetError::Failed("client: out of memory".into()));
         }
         Ok(Self { raw, headers })
     }
 
-    /// Connect, send the request and read the response headers into `self.headers`.
+    /// Connect, send the request and read the response headers (see [`Client::take_headers`]).
     fn send(
         &mut self,
         method: Method,
@@ -289,13 +309,12 @@ impl Client {
                 sys::esp_http_client_set_header(self.raw, name.as_ptr(), value.as_ptr())
             })?;
         }
-        let len = if method.has_body() {
-            body.len()
-        } else {
-            0
-        };
+        // The declared length and the bytes written must agree.
+        let body = if method.has_body() { body } else { &[] };
+        let len = c_int::try_from(body.len())
+            .map_err(|_| NetError::Unsupported("request body over 2 GB".into()))?;
         check("connect", unsafe {
-            sys::esp_http_client_open(self.raw, len as c_int)
+            sys::esp_http_client_open(self.raw, len)
         })?;
         let mut sent = 0;
         while sent < body.len() {
@@ -315,7 +334,19 @@ impl Client {
         if n < 0 {
             return Err(NetError::Failed(format!("response: error {n}")));
         }
+        // SAFETY: no client call runs, so the event handler does not hold it.
+        if unsafe { (*self.headers).overflow } {
+            return Err(NetError::Failed(format!(
+                "response headers over {MAX_HEADER_BYTES} bytes"
+            )));
+        }
         Ok(())
+    }
+
+    /// The response headers read by [`Client::send`].
+    fn take_headers(&mut self) -> Vec<(String, String)> {
+        // SAFETY: no client call runs, so the event handler does not hold it.
+        std::mem::take(unsafe { &mut (*self.headers).list })
     }
 
     fn status(&self) -> u16 {
@@ -336,6 +367,12 @@ impl Client {
 
 impl Drop for Client {
     fn drop(&mut self) {
-        unsafe { sys::esp_http_client_cleanup(self.raw) };
+        // SAFETY: `raw` came from `esp_http_client_init` and is cleaned up once (cleanup
+        // also closes the connection, on every error path); `headers` is freed after it,
+        // since cleanup can still dispatch events.
+        unsafe {
+            sys::esp_http_client_cleanup(self.raw);
+            drop(Box::from_raw(self.headers));
+        }
     }
 }
