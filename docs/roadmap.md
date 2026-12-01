@@ -161,6 +161,7 @@ flowchart TB
 | H2 ESP32-S3 hardware gate | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
 | M2 P4 firmware | ⛔ blocked | Browser firmware for the ESP32-P4 board with display, touch, Wi-Fi and HTTPS. |
 | M3 S3 firmware | ⛔ blocked | Browser firmware for the two ESP32-S3 boards. |
+| P4 malloc threshold on hardware | ⛔ blocked | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | J1 QuickJS on the P4 | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
 | J2 minimal DOM and web APIs | ⏸ parked | Give scripts a small DOM and the web calls small dashboards use. |
@@ -213,7 +214,7 @@ Generated on 2026-12-01.
 
 </details>
 
-<details><summary><b>Nov 2026</b>: 56 done, 5 abandoned</summary>
+<details><summary><b>Nov 2026</b>: 57 done, 5 abandoned</summary>
 
 - `ci-emulation-check`: Check ESP32 emulation options (✔ done · mixed). See whether the P4 boots in QEMU or Wokwi; otherwise emulate only the S3.
 - `ci-workspace-skeleton`: Workspace skeleton (✔ done · unrated). Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow.
@@ -276,6 +277,7 @@ Generated on 2026-12-01.
 - `js-on-device-s3`: JavaScript on the S3 boards too (✔ done · n/a). The owner decided that the S3 boards also run JavaScript on the device, although their flash is nearly full; room comes from trimming elsewhere, and raising the 8 MiB image budget needs the owner's approval.
 - `js-quickjs-emulated`: QuickJS runs in the emulators (✔ done · successful). Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts.
 - `plat-espnet-all-headers`: EspNet keeps every Set-Cookie (✔ done · unrated). A site that sets several cookies in one response now sets all of them on the device, not just one.
+- `plat-p4-speed-emulated`: P4 speed estimated in QEMU (✔ done · unrated). Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk.
 - `plat-s3-load-status`: S3 firmware uses load status (✔ done · unrated). The test firmware no longer downloads the page twice to find out whether it loaded.
 
 </details>
@@ -287,7 +289,7 @@ Generated on 2026-12-01.
 Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 44 nodes (38 done, 2 next, 3 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 9 nodes (5 done, 4 blocked)
+- [plat - platform](roadmap/tracks/plat.md): 11 nodes (6 done, 5 blocked)
 - [js - JavaScript](roadmap/tracks/js.md): 14 nodes (6 done, 1 blocked, 3 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 3 nodes (3 done)

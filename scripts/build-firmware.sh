@@ -6,6 +6,7 @@
 #      TARGET (default targets/riscv32imafc-esp-espidf.json, relative to the board dir),
 #      TOOLCHAIN (empty = rust-toolchain.toml; "+esp" for the espup Xtensa toolchain),
 #      FEATURES (cargo features, e.g. measured-set; default none),
+#      NO_DEFAULT_FEATURES (1: build without the board's default features),
 #      CARGO_TARGET_DIR (default /tmp/eb-target), OUT_DIR (default <repo>/out).
 # The source is copied to the container's Linux filesystem first: ESP-IDF's CMake build breaks on
 # Windows bind-mount paths and is slow on them.
@@ -23,17 +24,18 @@ work=/tmp/eb-src
 
 # Copy all of boards/: the board crates patch dependencies from boards/patches. The `js` feature
 # path-depends on crates/embedded-browser-js (which inherits from the root manifest, whose members
-# are in tools/) and embeds the JS corpus from testpages/js (and testpages/fetched, if fetched).
+# are in tools/) and embeds the JS corpus from testpages/js (and testpages/fetched, if fetched);
+# the P4 `speed` feature embeds the corpus pages.
 mkdir -p "$work/testpages" "$out"
 cp -a "$repo/boards" "$repo/Cargo.toml" "$repo/crates" "$repo/tools" "$work/"
-cp -a "$repo/testpages/js" "$work/testpages/"
+cp -a "$repo/testpages/js" "$repo"/testpages/*.html "$work/testpages/"
 if [ -d "$repo/testpages/fetched" ]; then cp -a "$repo/testpages/fetched" "$work/testpages/"; fi
 cd "$work/boards/$board"
 # cc-rs and bindgen settings for QuickJS-ng (the js features).
 . "$repo/scripts/esp-cc-env.sh"
 
 # shellcheck disable=SC2086 # $toolchain is empty or one word
-cargo $toolchain build --release --locked --target "$target" ${FEATURES:+--features "$FEATURES"}
+cargo $toolchain build --release --locked --target "$target" ${FEATURES:+--features "$FEATURES"} ${NO_DEFAULT_FEATURES:+--no-default-features}
 bin=$(cargo $toolchain metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["name"])')
 elf=$CARGO_TARGET_DIR/$triple/release/$bin
 cp "$elf" "$out/firmware.elf"
