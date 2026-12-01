@@ -634,6 +634,9 @@ dependencies = [
 [[package]]
 name = "embedded-browser-assets"
 version = "0.0.0"
+dependencies = [
+ "skrifa",
+]
 
 [[package]]
 name = "embedded-browser-js"
