@@ -24,9 +24,13 @@ fn root() -> PathBuf {
 }
 
 fn open(name: &str) -> Browser<FileNet> {
+    open_with(name, Config::default())
+}
+
+fn open_with(name: &str, config: Config) -> Browser<FileNet> {
     let path = std::path::absolute(root().join("testpages").join(name)).unwrap();
     let url = url::Url::from_file_path(path).unwrap().to_string();
-    let mut b = Browser::new(Config::default(), FileNet::default());
+    let mut b = Browser::new(config, FileNet::default());
     b.load(&url);
     settle(&mut b, name);
     b
@@ -132,6 +136,28 @@ fn compare(name: &str, actual: Vec<u8>) {
 #[test]
 fn dashboard() {
     check("dashboard");
+}
+
+#[test]
+fn effects() {
+    check("effects");
+}
+
+/// `PaintQuality::Simplified` (docs/adr/0014-paint-fidelity.md): its own goldens, for the
+/// owner to look at; the exact pages above stay the default.
+#[test]
+fn simplified() {
+    use embedded_browser::PaintQuality;
+    for name in ["dashboard", "effects"] {
+        let config = Config {
+            paint_quality: PaintQuality::Simplified,
+            ..Config::default()
+        };
+        let mut b = open_with(&format!("{name}.html"), config);
+        let mut fb = vec![0u16; W * H];
+        b.render_raw(&mut fb, W);
+        compare(&format!("{name}-simplified"), rgb(&fb));
+    }
 }
 
 #[test]

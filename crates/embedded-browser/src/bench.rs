@@ -37,14 +37,20 @@ pub struct Page<'a> {
 /// The corpus heap-cap uses (testpages/), in order, with what the press lands on: a card on
 /// the dashboard (M0's highlight case), the first link, or on bigpage and textpage the first
 /// heading (their first links are inline in long paragraphs, where a box centre misses them).
-pub const CORPUS: [(&str, Tap<'static>); 6] = [
+/// A name ending in [`SIMPLIFIED`] is the page without it, measured with
+/// `PaintQuality::Simplified`.
+pub const CORPUS: [(&str, Tap<'static>); 7] = [
     ("dashboard", Tap::Id("card-0")),
     ("article", Tap::FirstLink),
     ("links", Tap::FirstLink),
     ("bigpage", Tap::Id("s0")),
     ("textpage", Tap::Id("t0")),
     ("effects", Tap::Id("tap")),
+    ("effects-simplified", Tap::Id("tap")),
 ];
+
+/// The suffix of a corpus name measured with `PaintQuality::Simplified`.
+pub const SIMPLIFIED: &str = "-simplified";
 
 /// What the press lands on.
 #[derive(Clone, Copy, Debug)]
@@ -81,6 +87,11 @@ fn measure(page: &Page) -> Result<Vec<(&'static str, u64)>, String> {
     // for the drag, and the emulator's run stays short. The fill is reported, not judged.
     let config = Config {
         strip_margin: STRIP_MARGIN,
+        paint_quality: if page.name.ends_with(SIMPLIFIED) {
+            crate::PaintQuality::Simplified
+        } else {
+            crate::PaintQuality::Exact
+        },
         ..Config::default()
     };
     let slop = i32::from(config.tap_slop);

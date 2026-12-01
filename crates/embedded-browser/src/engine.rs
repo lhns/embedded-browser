@@ -753,6 +753,7 @@ impl Engine {
             navigation_provider: Some(Arc::new(QueueNav(self.nav.clone()))),
             font_ctx: Some(font_ctx()),
             style_threading: StyleThreading::Sequential,
+            ua_stylesheets: ua_sheets(self.config.paint_quality),
             ..Default::default()
         };
         let mut parsed = 0;
@@ -2514,6 +2515,19 @@ fn outside_ink(node: &Node) -> Option<u64> {
     .ok()?;
     write!(Feed(&mut h), "{:?}", style.get_inherited_text().color).ok()?;
     Some(h.finish())
+}
+
+/// The user-agent sheets: Blitz's, plus for [`PaintQuality::Simplified`] one that drops the
+/// effects that cost most to paint (shadows) or repaint (transitions and animations).
+fn ua_sheets(quality: crate::PaintQuality) -> Vec<blitz_dom::UserAgentStylesheet> {
+    let mut sheets = vec![blitz_dom::UserAgentStylesheet::default_sheet()];
+    if quality == crate::PaintQuality::Simplified {
+        sheets.push(blitz_dom::UserAgentStylesheet::parse(
+            "*, *::before, *::after { box-shadow: none !important; text-shadow: none !important; \
+             transition: none !important; animation: none !important; }",
+        ));
+    }
+    sheets
 }
 
 /// Border box in page coordinates, grown by a pixel for its antialiased edges.

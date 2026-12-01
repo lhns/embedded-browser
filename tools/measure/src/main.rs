@@ -78,7 +78,10 @@ fn speed(only: &[String]) {
         .collect();
     let html: Vec<String> = corpus
         .iter()
-        .map(|(name, _)| std::fs::read_to_string(format!("testpages/{name}.html")).expect("page"))
+        .map(|(name, _)| {
+            let file = name.strip_suffix(bench::SIMPLIFIED).unwrap_or(name);
+            std::fs::read_to_string(format!("testpages/{file}.html")).expect("page")
+        })
         .collect();
     let pages: Vec<Page> = corpus
         .iter()

@@ -287,12 +287,13 @@ mod speed {
     use embedded_browser::bench::{self, CORPUS, Page};
 
     /// In `bench::CORPUS` order.
-    const HTML: [&str; 6] = [
+    const HTML: [&str; 7] = [
         include_str!("../../../testpages/dashboard.html"),
         include_str!("../../../testpages/article.html"),
         include_str!("../../../testpages/links.html"),
         include_str!("../../../testpages/bigpage.html"),
         include_str!("../../../testpages/textpage.html"),
+        include_str!("../../../testpages/effects.html"),
         include_str!("../../../testpages/effects.html"),
     ];
 
