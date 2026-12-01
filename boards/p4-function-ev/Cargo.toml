@@ -26,9 +26,9 @@ measured-set = ["blitz-dom/floats", "dep:image", "dep:ttf-noto-sans"]
 # the heap itself. Never use it for hardware images.
 qemu = []
 # QuickJS-ng (crates/embedded-browser-js, ADR 0004): the engine, checked with a one-line eval
-# after the page, then the core's script host on the stack probe page (docs/js/j2-design.md).
-# `js-bench` adds the device measurement suite (docs/js/quickjs-emulated.md).
-js = ["dep:embedded-browser-js", "dep:embedded-browser"]
+# after the page; with `speed` as well, the core's script host on the stack probe page
+# (docs/js/j2-design.md). `js-bench` adds the device measurement suite (docs/js/quickjs-emulated.md).
+js = ["dep:embedded-browser-js"]
 js-bench = ["js", "embedded-browser-js/bench"]
 # Speed estimate (docs/m1/p4-speed-estimate.md): after the hello page (and JS), the core
 # engine runs the corpus through its speed suite and prints per-phase times. Under QEMU

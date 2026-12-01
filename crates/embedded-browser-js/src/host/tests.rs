@@ -290,6 +290,32 @@ fn out_of_memory_stops_the_scripts_and_the_page_stays() {
     assert_eq!(p.b.next_wake(), None);
 }
 
+/// When QuickJS can still build the error object, out of memory is an `InternalError`, and
+/// the same policy applies.
+#[test]
+fn an_out_of_memory_internal_error_also_stops_a_full_heap() {
+    let options = HostOptions {
+        memory: 1 << 20,
+        ..HostOptions::default()
+    };
+    let mut p = Page::with(
+        "<script>
+           setTimeout(() => {
+             globalThis.keep = [];
+             try { for (;;) keep.push('y'.repeat(2048)); } catch (e) {}
+             keep.length -= 20;
+             'x'.repeat(300 << 10);
+           }, 10);
+           setTimeout(() => console.log('after'), 20);
+         </script>",
+        options,
+    );
+    p.advance(30);
+    assert!(p.has("js: uncaught InternalError: out of memory"), "{:?}", p.lines());
+    assert!(p.has("js: scripts stopped (out of memory"), "{:?}", p.lines());
+    assert!(!p.info().contains(&"after".to_string()));
+}
+
 #[test]
 fn out_of_memory_that_the_gc_takes_back_is_an_ordinary_error() {
     let options = HostOptions {
@@ -338,7 +364,9 @@ fn the_load_budget_stops_slow_pages() {
     };
     let spin = "<script>{ const t = Date.now(); while (Date.now() - t < 40) {} console.log('spun'); }</script>";
     let p = Page::with(&format!("{spin}{spin}{spin}"), options);
-    assert_eq!(p.info(), ["spun", "spun"]);
+    // The third script never runs (a slow machine may stop after the first already).
+    let spun = p.info().len();
+    assert!((1..=2).contains(&spun), "{:?}", p.lines());
     assert!(p.has("js: scripts stopped (over the 60 ms load budget)"));
 }
 

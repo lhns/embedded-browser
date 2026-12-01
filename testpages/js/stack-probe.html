@@ -1,20 +1,26 @@
 <!doctype html>
 <!-- The DOM thread's worst case for the stack (docs/js/j2-design.md, section 1): a tap reaches a
      click listener through Blitz's event driver, the listener recurses until the JS stack limit
-     throws, and the deepest frame that can still call into native code parses a fragment and runs
-     a selector on top of it. The boards print the thread's stack high-water mark after it. -->
+     throws, and the deepest frame that can still call into native code parses a fragment, runs a
+     selector and serialises a 200-deep tree on top of it. The boards print the thread's stack
+     high-water mark after it. -->
 <html>
 <body style="margin:0">
 <button id="t" style="display:block;width:200px;height:100px">probe</button>
 <div id="box"></div>
+<div id="deep" hidden></div>
 <script>
 var box = document.querySelector('#box');
+var deep = document.querySelector('#deep');
+deep.innerHTML = new Array(201).join('<div>') + 'x';
 function down(n) {
   try {
     return down(n + 1);
   } catch (e) {
     box.innerHTML = '<b>' + n + '</b>';
     document.querySelector('#box b');
+    deep.innerHTML.length;
+    document.querySelector('#deep div div div span');
     return n;
   }
 }

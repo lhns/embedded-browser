@@ -325,7 +325,8 @@ fn eval_script(ctx: &Ctx, name: &str, source: &str) -> rquickjs::Result<()> {
 /// Logs the pending exception; a null one is out of memory.
 fn report(ctx: &Ctx, shared: &Shared) {
     let text = exception_text(ctx);
-    if text.starts_with("out of memory") {
+    // Null (no memory for the error object) or an InternalError QuickJS could still build.
+    if text.contains("out of memory") {
         shared.out_of_memory.set(true);
     }
     shared.log(LogLevel::Error, format!("js: uncaught {text}"));

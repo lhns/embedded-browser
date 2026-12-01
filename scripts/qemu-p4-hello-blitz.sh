@@ -12,7 +12,8 @@
 #      builds, and the P4 build image docker/p4.Dockerfile carries the RISC-V one, which CI uses),
 #      OUT_DIR (default out/qemu-p4-hello), TIMEOUT (s, default 300),
 #      ICOUNT (e.g. 0: run with -icount shift=0, so guest time counts instructions; 1 insn = 1 ns),
-#      JS (1: the firmware has the `js` feature; also require its "js: done" and stack probe lines),
+#      JS (1: the firmware has the `js` feature; also require its "js: done" line, and with SPEED
+#      the stack probe page's line),
 #      SPEED (1: the firmware has the `speed` feature; also require "speed: done" and check the
 #      counts against boards/p4-function-ev/speed-baseline.toml with qemu-p4-speed-gate.py).
 # Exit 0 only if the firmware printed "eb-hello: done" (and the JS and speed lines as asked).
@@ -61,8 +62,8 @@ tr -d '\r' < /out/serial.log | grep -E '^(eb-hello|js:|speed:|Resolve|Render|Gur
 if [[ $status == 0 && $JS == 1 ]] && ! grep -q '^js: done' /out/serial.log; then
   echo "no 'js: done' line"; status=1
 fi
-# The script host ran the stack probe page's click handler (docs/js/j2-design.md, section 1).
-if [[ $status == 0 && $JS == 1 ]] && ! grep -q 'probe: recursion' /out/serial.log; then
+# With js and speed, the script host ran the stack probe page's click handler (docs/js/j2-design.md).
+if [[ $status == 0 && $JS == 1 && $SPEED == 1 ]] && ! grep -q 'probe: recursion' /out/serial.log; then
   echo "no stack probe line"; status=1
 fi
 if [[ $status == 0 && $SPEED == 1 ]]; then

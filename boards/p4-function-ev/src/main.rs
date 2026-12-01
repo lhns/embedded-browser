@@ -52,7 +52,7 @@ fn main() {
     engine.join().expect("engine thread panicked");
     #[cfg(feature = "js")]
     js::run(ENGINE_STACK);
-    #[cfg(feature = "js")]
+    #[cfg(all(feature = "js", feature = "speed"))]
     script::run(ENGINE_STACK);
     #[cfg(feature = "speed")]
     speed::run(ENGINE_STACK);
@@ -232,8 +232,9 @@ mod js {
 
 /// Page scripts through the core and its QuickJS host, on a thread with the engine's stack:
 /// the stack probe page and a tap on it (docs/js/j2-design.md, section 1), then the thread's
-/// stack high-water mark.
-#[cfg(feature = "js")]
+/// stack high-water mark. Emulator runs only (with `speed`, which links the core): the
+/// hardware images keep the engine-only JS check.
+#[cfg(all(feature = "js", feature = "speed"))]
 mod script {
     use embedded_browser::embedded_graphics_core::prelude::Point;
     use embedded_browser::fixture::FixtureNet;
@@ -346,7 +347,7 @@ mod platform {
     }
 
     /// The calling thread's stack use so far (its high-water mark), of `size` bytes.
-    #[cfg(any(feature = "js", feature = "speed"))]
+    #[cfg(feature = "speed")]
     pub fn print_stack(label: &str, size: usize) {
         // SAFETY: a FreeRTOS query about the calling task; on ESP-IDF the result is in bytes.
         let free = unsafe { sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut()) } as usize;
@@ -412,7 +413,7 @@ mod platform {
         }
     }
     pub fn engine_stack_in_psram() {}
-    #[cfg(any(feature = "js", feature = "speed"))]
+    #[cfg(feature = "speed")]
     pub fn print_stack(_label: &str, _size: usize) {}
     #[cfg(feature = "js-bench")]
     pub const SYS_HEAP_USED: Option<fn() -> usize> = None;
