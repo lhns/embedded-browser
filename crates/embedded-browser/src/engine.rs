@@ -2385,23 +2385,14 @@ pub(crate) fn convert_row(line: &[u8], x0: u32, y: u32, out: &mut Vec<u16>) {
         let t = row[(x0 as usize + k) & 3] as usize;
         (&levels.five[t], &levels.six[t])
     });
-    let start = out.len();
-    out.resize(start + line.len() / 4, 0);
-    let dst = &mut out[start..];
-    let mut groups = dst.chunks_exact_mut(4);
-    let mut src = line.chunks_exact(16);
-    for (d, p) in (&mut groups).zip(&mut src) {
-        for k in 0..4 {
-            d[k] = pixel(&p[4 * k..4 * k + 4], tables[k]);
-        }
-    }
-    let rest = src.remainder();
-    for (k, d) in groups.into_remainder().iter_mut().enumerate() {
-        *d = pixel(&rest[4 * k..4 * k + 4], tables[k]);
-    }
+    out.extend(
+        line.chunks_exact(4)
+            .enumerate()
+            .map(|(col, p)| pixel(p, tables[col & 3])),
+    );
 }
 
-#[inline(always)]
+#[inline]
 fn pixel(p: &[u8], (l5, l6): (&[u8; 256], &[u8; 256])) -> u16 {
     if p[3] == 0 {
         // Transparent: white, exact at every threshold.
