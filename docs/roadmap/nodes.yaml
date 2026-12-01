@@ -684,16 +684,16 @@
   title: "Streaming connections on the network seam"
   track: js
   kind: feature
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence: ["docs/js/j2-design.md", "crates/embedded-browser/src/net.rs", "crates/embedded-browser/src/wire.rs", "crates/embedded-browser/src/fixture.rs", "crates/embedded-browser-sim/src/net.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: [js-decide-j2-design]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-01
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods."

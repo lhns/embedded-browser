@@ -20,9 +20,9 @@ flowchart TB
     js_on_device_s3{{"✔ JavaScript on the S3<br/>boards too"}}
     js_quickjs_emulated[/"✔ QuickJS runs in the<br/>emulators"/]
     js_decide_j2_design{{"✔ Accept the J2 script<br/>design"}}
+    js_j2_net_streams["✔ Streaming<br/>connections on the<br/>network seam"]
     js_j1_quickjs_on_p4[/"⛔ J1 QuickJS on the P4"/]
     js_j2_script_hook["○ Script hook in the<br/>core"]
-    js_j2_net_streams["○ Streaming<br/>connections on the<br/>network seam"]
     js_j2_quickjs_host["⛔ QuickJS script host<br/>and size probe"]
     js_j2_dom_bindings["⛔ DOM bindings and<br/>events for scripts"]
     js_j2_network_apis["⛔ Network APIs for<br/>scripts"]
@@ -45,11 +45,12 @@ flowchart TB
     js_engine_quickjs_ng ~~~ js_quickjs_emulated
     js_on_device_s3 ~~~ js_quickjs_emulated
     js_quickjs_emulated ~~~ js_decide_j2_design
-    js_quickjs_emulated ~~~ js_j1_quickjs_on_p4
+    js_decide_j2_design ~~~ js_j2_net_streams
+    js_decide_j2_design ~~~ js_j1_quickjs_on_p4
     js_decide_j2_design ~~~ js_j2_script_hook
-    js_j1_quickjs_on_p4 ~~~ js_j2_net_streams
-    js_j2_script_hook ~~~ js_j2_quickjs_host
     js_j2_net_streams ~~~ js_j2_quickjs_host
+    js_j1_quickjs_on_p4 ~~~ js_j2_quickjs_host
+    js_j2_script_hook ~~~ js_j2_quickjs_host
     js_j2_quickjs_host ~~~ js_j2_dom_bindings
     js_j2_quickjs_host ~~~ js_j2_network_apis
     js_j2_dom_bindings ~~~ js_j2_corpus_soak
@@ -74,9 +75,9 @@ flowchart TB
     js_engine_quickjs_ng --> js_quickjs_emulated
     js_on_device_s3 --> js_quickjs_emulated
     js_quickjs_emulated --> js_decide_j2_design
+    js_decide_j2_design --> js_j2_net_streams
     js_quickjs_emulated --> js_j1_quickjs_on_p4
     js_decide_j2_design --> js_j2_script_hook
-    js_decide_j2_design --> js_j2_net_streams
     js_j2_script_hook --> js_j2_quickjs_host
     js_j2_quickjs_host --> js_j2_dom_bindings
     js_j2_quickjs_host --> js_j2_network_apis
@@ -110,8 +111,9 @@ flowchart TB
     class js_host_spike,js_engine_bakeoff mixed
     class js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs dead
     class js_quickjs_emulated succ
+    class js_j2_net_streams unrated
     class js_j1_quickjs_on_p4,js_j2_quickjs_host,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_j2_on_device,js_j2_hardware_targets,js_j2_bytecode_cache,js_j2_minimal_dom_apis blocked
-    class js_j2_script_hook,js_j2_net_streams next
+    class js_j2_script_hook next
     class js_j3_remote_mode,js_j4_auto_mode parked
 ```
 <!-- END GENERATED: track-js -->
@@ -134,7 +136,7 @@ flowchart TB
 | `js-j1-quickjs-on-p4` | J1 QuickJS on the P4 | experiment | hardware | blocked | unrated |  |  | js-host-spike, js-engine-bakeoff, js-quickjs-emulated, plat-h1-p4-gate |  |  |  |  |
 | `js-decide-j2-design` | Accept the J2 script design | owner-decision | owner | done | n/a | 2026-11-30 | 2026-12-01 | js-quickjs-emulated |  |  |  | docs/js/j2-design.md; docs/adr/0011-script-host-on-the-dom-thread.md |
 | `js-j2-script-hook` | Script hook in the core | feature | host | next | unrated |  |  | js-decide-j2-design |  |  |  |  |
-| `js-j2-net-streams` | Streaming connections on the network seam | feature | host | next | unrated |  |  | js-decide-j2-design |  |  |  |  |
+| `js-j2-net-streams` | Streaming connections on the network seam | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | js-decide-j2-design |  |  |  | docs/js/j2-design.md; crates/embedded-browser/src/net.rs; crates/embedded-browser/src/wire.rs; crates/embedded-browser/src/fixture.rs; crates/embedded-browser-sim/src/net.rs |
 | `js-j2-quickjs-host` | QuickJS script host and size probe | feature | host | blocked | unrated |  |  | js-j2-script-hook |  |  |  |  |
 | `js-j2-dom-bindings` | DOM bindings and events for scripts | feature | host | blocked | unrated |  |  | js-j2-quickjs-host |  |  |  |  |
 | `js-j2-network-apis` | Network APIs for scripts | feature | host | blocked | unrated |  |  | js-j2-quickjs-host, js-j2-net-streams |  |  |  |  |

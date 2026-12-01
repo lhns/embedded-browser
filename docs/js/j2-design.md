@@ -420,6 +420,16 @@ trait Net {
   - `sessionStorage` is in RAM for the `Browser`'s life.
 - **Keys:** the `ls.` and `jsbc.` prefixes cannot collide with the HTTP cache's keys (16 hex digits, then `.h` or `.b`) or with `cookies.jar`.
 
+**As built (chunk 2, `js-j2-net-streams`).** Where the code settled a detail the text above leaves open:
+- **API:** `Method::{Put, Delete, Patch, Head, Options}` with `as_str` and `has_body`; `StreamKind`, `Message`, `StreamEvent` and the four `Net` methods as above, re-exported from the crate root.
+- **`Request::same_origin`:** a new field (`Request` is `non_exhaustive`). The wire layer fails a redirect hop to another origin when it is set, which is how "every hop is checked" is enforced for script requests (a navigation may still be redirected anywhere). The host sets it on `fetch` and XHR. Streams always have it.
+- **Streams in the wire layer:** `Cookie` on the handshake (`ws:` counts as `http:`, `wss:` as `https:`), no `Accept-Encoding`, every `set-cookie` of `Open` into the jar. An EventSource answered with a redirect is followed there, under the caller's id, within the origin; a WebSocket handshake is not redirected. `CacheNet` forwards the four methods untouched, so the cache never sees a stream.
+- **`close`:** an EventSource is dropped and delivers nothing more; a WebSocket runs its close handshake and still delivers its final `Closed`, which is when `close` fires. So `Closed` ends every stream except an EventSource the host closed.
+- **Routing:** `route.rs` holds `Routes` and `RouteNet`, the outermost layer (around the cache). The host starts a request with `RouteNet::fetch_host`; its completion leaves `poll` (the engine never sees it) and waits in `Routes::next`. Streams and cancel pass through. It is not wired into `Browser` yet: that is two lines (a `Routes` field, `RouteNet` in `net!`) for the script hook, and `Routes::next` is what `tick` drains into `on_response`. Until then the module is test-only.
+- **`FixtureNet`** (`fixture.rs`, public, so later chunks' tests in other crates can use it): canned responses per URL and method, `fail`, `hang`, scripted streams, `echo` for WebSockets, and public logs of requests, sent messages, closes and cancels.
+- **`SimNet` streams:** one thread each. WebSocket: tungstenite 0.28 with rustls (webpki roots), messages up to 1 MiB, a 2 s close-handshake limit; the thread polls the host's commands every 20 ms. EventSource: the GET's body in chunks of up to 4 KiB; `close` is noticed at the next read, so a silent connection holds its thread until the server writes or hangs up.
+- **`EspNet`** maps the new methods to `esp_http_client` and has no streams (chunk 7).
+
 ## 7. Bytecode cache (later, only if compile time matters)
 
 **Not part of the main J2 path.** The cache is its own chunk (`js-j2-bytecode-cache`), started only if hardware numbers (J1 or chunk 8) show that compiling page scripts misses a target. The quickjs-emulated estimate is 88–176 ms for htmx and 3–8 ms for the other three items, inside every target. Until then:
