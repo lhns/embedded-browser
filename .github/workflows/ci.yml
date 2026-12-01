@@ -114,6 +114,7 @@ jobs:
               - 'scripts/build-*'
               - 'scripts/scan-*'
               - 'scripts/esp-*'
+              - 'scripts/size-*'
               - '.github/workflows/ci.yml'
 
   # The corpus through the core API on 32-bit wasm under a capped heap: fails over the P4
