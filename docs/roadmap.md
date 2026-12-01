@@ -247,8 +247,6 @@ flowchart TB
 | Closed SimNet EventSource keeps thread | ⚠ open | A closed event stream in the PC simulator keeps its thread waiting until the server sends something. |
 | Form attribute controls are ignored | ⚠ open | Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit. |
 | Bad encoding gets a stale copy | ⚠ open | When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down. |
-| Images charged half their memory | ⚠ open | A picture costs the browser about twice the memory it was counted for, so photo-heavy pages came close to the P4 memory limit. |
-| S3 pages exceed 4 MB tier | ⚠ open | On the ESP32-S3 some pages used more than the 4 MB of memory the S3 is planned for, and the memory check did not notice. |
 | jpeg-decoder replaces zune-jpeg | ⛔ blocked | Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller. |
 | Decode images at display size | ⛔ blocked | Large photos are decoded at a half, quarter or eighth of their size, so they show instead of becoming grey boxes. |
 | Photo page in P4 speed suite | ⛔ blocked | Measure how long decoding photos takes on the P4 emulator. |
@@ -358,12 +356,14 @@ Generated on 2026-12-01.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 16 done</summary>
+<details><summary><b>Dec 2026</b>: 18 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
 - `eng-cookie-public-suffix-list`: Public suffix list for cookies (✔ done · n/a). Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left.
 - `eng-decide-shadow-shortcut`: Shadow shortcut: accept one-step pixel changes (✔ done · n/a). The owner chose to draw box shadows faster even though, rarely, a pixel comes out one colour step different.
+- `eng-defect-image-undercharge`: Images charged half their memory (✔ fixed). A picture costs the browser about twice the memory it was counted for, so photo-heavy pages came close to the P4 memory limit.
+- `eng-defect-s3-page-heap-over-tier`: S3 pages exceed 4 MB tier (✔ fixed). On the ESP32-S3 some pages used more than the 4 MB of memory the S3 is planned for, and the memory check did not notice.
 - `eng-design-streaming-images`: Design: stream parsing, smaller image decodes (✔ done · unrated). Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time.
 - `eng-raster-speed`: Faster drawing, same pixels (✔ done · successful). Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4.
 - `js-decide-j2-design`: Accept the page-script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
@@ -453,7 +453,7 @@ Generated on 2026-12-01.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 62 nodes (41 done, 3 in progress, 6 next, 5 blocked, 6 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 62 nodes (43 done, 1 in progress, 6 next, 5 blocked, 6 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 24 nodes (7 done, 4 next, 12 blocked, 1 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 31 nodes (15 done, 2 next, 8 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)

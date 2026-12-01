@@ -2266,11 +2266,11 @@
   title: "Images charged half their memory"
   track: eng
   kind: defect
-  state: in-progress
+  state: done
   outcome: unrated
   evidence: ["docs/m1/streaming-and-images.md", "crates/embedded-browser/src/engine.rs", "tools/measure/src/heap_cap.rs"]
   verdict_quote: ""
-  headline: ""
+  headline: "Images charged 8 B/px; APOD peak 11.4-11.97 -> 8.0-8.5 MB"
   depends_on: [eng-design-streaming-images]
   replaced_by: []
   lane: host
@@ -2279,17 +2279,17 @@
   folded: []
   overview: false
   plain: "A picture costs the browser about twice the memory it was counted for, so photo-heavy pages came close to the P4 memory limit."
-  notes: "Found 2026-12-01 (docs/m1/streaming-and-images.md): an image costs about 8 B per pixel at the raster peak (Blitz RGBA plus vello_cpu premultiplied copy; 7 B per pixel while decoding) but was charged 4 B. APOD archive pages shown whole peaked at 11.4-11.96 MB of 12. Done when: the ledger charges the measured cost, a heap-cap photo row (generated JPEG and PNG) keeps it from regressing, and the images that now get the placeholder are listed. Running in PR img-charge; some images that showed become placeholders until eng-image-b1b-scaled-decode."
+  notes: "Done 2026-12-01 (PR img-charge): flat 8 B per pixel (cost::IMAGE_PIXEL) in deliver and the first cut's held-image reserve. Flat beat a per-band reserve because a band's images are unknown when deliver runs; it costs one image per APOD page (16 shown and 13 grey, against 17 and 12) and leaves about 3.5 MB under the 12 MB cap. On the P4 config bigpage now shows 4 of its 6 images (the golden is unchanged). The heap-cap-photo row (generated 1000 x 1000 JPEG, two PNGs, 14 thumbnails) aborts at 4 B per pixel and peaks at 9.23 MB at 8, one image shown and 16 grey. heap-cap-page prints images_shown and images_placeholder. Until eng-image-b1b-scaled-decode some photos over about 1 MP or over the ledger stay grey. The earlier note follows.  Found 2026-12-01 (docs/m1/streaming-and-images.md): an image costs about 8 B per pixel at the raster peak (Blitz RGBA plus vello_cpu premultiplied copy; 7 B per pixel while decoding) but was charged 4 B. APOD archive pages shown whole peaked at 11.4-11.96 MB of 12. Done when: the ledger charges the measured cost, a heap-cap photo row (generated JPEG and PNG) keeps it from regressing, and the images that now get the placeholder are listed. Running in PR img-charge; some images that showed become placeholders until eng-image-b1b-scaled-decode."
 
 - id: eng-defect-s3-page-heap-over-tier
   title: "S3 pages exceed 4 MB tier"
   track: eng
   kind: defect
-  state: in-progress
+  state: done
   outcome: unrated
   evidence: ["docs/m1/streaming-and-images.md", "tools/measure/src/heap_cap.rs", "boards/s3-qemu-browser/src/main.rs"]
   verdict_quote: ""
-  headline: ""
+  headline: "S3 gated at 4 MB; page_heap 3 -> 2 MB, worst 4.88 -> 3.52"
   depends_on: [eng-design-streaming-images]
   replaced_by: []
   lane: host
@@ -2298,7 +2298,7 @@
   folded: []
   overview: false
   plain: "On the ESP32-S3 some pages used more than the 4 MB of memory the S3 is planned for, and the memory check did not notice."
-  notes: "Found 2026-12-01 (docs/m1/streaming-and-images.md, chunk A0): the S3 config page_heap of 3 MB lets pages reach 4.3-4.9 MB against the 4 MB tier, and the heap-cap S3 column ran the P4 config. Done when: heap-cap runs the S3 config and fails S3 rows above 4 MB, and the S3 page_heap and reserves keep every page under, with host goldens and the S3 QEMU golden unchanged. Running in PR img-charge."
+  notes: "Done 2026-12-01 (PR img-charge): heap-cap runs every page, the three keyboard navigation rows included, with the S3 board config (documents over 512 KB cut at 512 KB as eng-stream-a1-cut-instead-of-refuse will) and fails above 4 MB. S3 board page_heap 3 -> 2 MB and js_heap 1.5 -> 1 MB (js_heap unmeasured: no gate row runs scripts on the S3). Before: bigpage 4.88 MB, ESP32 4.26, Trump 4.25, USA 4.12. After: gate pages at most 2.82, fetched articles at most 3.52 (Trump), keyboard rows at most 3.37. Shown falls: bigpage 266 -> 152 of 640 KB, Trump 68 -> 38, article.html 29 of 39 KB. S3 QEMU golden (dashboard) unchanged. The earlier note follows.  Found 2026-12-01 (docs/m1/streaming-and-images.md, chunk A0): the S3 config page_heap of 3 MB lets pages reach 4.3-4.9 MB against the 4 MB tier, and the heap-cap S3 column ran the P4 config. Done when: heap-cap runs the S3 config and fails S3 rows above 4 MB, and the S3 page_heap and reserves keep every page under, with host goldens and the S3 QEMU golden unchanged. Running in PR img-charge."
 
 - id: eng-image-b1a-jpeg-decoder
   title: "jpeg-decoder replaces zune-jpeg"
@@ -2336,7 +2336,7 @@
   folded: []
   overview: false
   plain: "Large photos are decoded at a half, quarter or eighth of their size, so they show instead of becoming grey boxes."
-  notes: "B1b: scale choice, working-memory charge, PNG rows with box filter, GIF first frame; placeholder counts in heap-cap-page; heap-cap-photo row with a 2400 x 1600 baseline and a progressive JPEG. Done when: placeholder counts fall on the corpus and fetched set, nothing else changes, photo row under 12 MB."
+  notes: "B1b: scale choice, working-memory charge, PNG rows with box filter, GIF first frame; placeholder counts in heap-cap-page; a photo row with a 2400 x 1600 baseline and a progressive JPEG (heap-cap-photo exists since eng-defect-image-undercharge: extend it or add a second row). Done when: placeholder counts fall on the corpus and fetched set, nothing else changes, photo row under 12 MB."
 
 - id: eng-image-b1c-photo-speed
   title: "Photo page in P4 speed suite"

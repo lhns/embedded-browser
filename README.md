@@ -8,7 +8,7 @@ Everything runs on the host and in emulators; **nothing has been flashed to a re
 
 Works on the host (simulator, golden-image tests, `heap-cap` gate in CI):
 - Server-rendered HTML/CSS pages through Blitz, drawn in 32 px RGB565 bands with damage tracking, touch scrolling with a strip cache, taps, links, forms, back, and an on-screen keyboard.
-- Page caps: pages too big for the heap are cut short with a note, not rejected ([docs/m1/truncate.md](docs/m1/truncate.md)). The P4 tier (12 MB engine heap) and the S3 tier (4 MB, the S3 board's config) are gated in CI; the S3 tier fits dashboards, link lists and small articles ([docs/m1/heap.md](docs/m1/heap.md)).
+- Page caps: pages too big for the heap are cut short with a note, not rejected ([docs/m1/truncate.md](docs/m1/truncate.md)). The P4 tier (12 MB engine heap) and the S3 tier (4 MB, the S3 board's config) are gated in CI; the S3 tier shows dashboards and link lists whole and cuts articles earlier (`article.html` at 29 of 39 KB) ([docs/m1/heap.md](docs/m1/heap.md)).
 - Networking in the core, so every `Net` adapter gets it: gzip/deflate decoding, redirects, cookies (including a public-suffix table), an HTTP cache and `back()` through an optional `BlobStore`. API: [docs/api.md](docs/api.md).
 
 JavaScript:

@@ -420,20 +420,22 @@ pub fn run(args: &[String]) {
         if let Some(h) = &heaviest {
             s3_opts.extend(["--next".to_owned(), h.to_string_lossy().into_owned()]);
         }
-        let (s3_peak, s3_shown) = match spawn(wasm.as_deref(), page, &s3_opts) {
+        let (s3_peak, s3_own, s3_shown) = match spawn(wasm.as_deref(), page, &s3_opts) {
             Ok(l) => {
                 let get = |k: &str| -> isize { field(&l, k).parse().expect("field") };
                 let peak = get("engine_peak")
                     .max(get("nav_engine_peak"))
                     .max(get("second_engine_peak"));
                 // A document over the S3's cap arrives cut at it.
+                let html = get("html");
                 let shown = match get("shown") {
-                    -1 => get("html").min(s3_doc as isize),
-                    b => b,
+                    -1 if html <= s3_doc as isize => "all".to_owned(),
+                    -1 => format!("{} of {}", s3_doc >> 10, html >> 10),
+                    b => format!("{} of {}", b >> 10, html >> 10),
                 };
-                (Some(peak), Some(shown))
+                (Some(peak), get("engine_peak"), shown)
             }
-            Err(_) => (None, None),
+            Err(_) => (None, 0, "—".to_owned()),
         };
         let s3_ok = s3_peak.is_some_and(|p| p as f64 <= s3 * MB);
         failed |= !s3_ok;
@@ -470,11 +472,14 @@ pub fn run(args: &[String]) {
             mb(get("strip")),
             mb(device),
             if ok { "pass" } else { "**fail**" },
-            s3_peak.map_or("over cap or failed".to_owned(), mb),
+            match s3_peak {
+                // The page's own peak; the gate is on the larger one of the navigation.
+                Some(p) if p > s3_own => format!("{} (navigation {})", mb(s3_own), mb(p)),
+                Some(_) => mb(s3_own),
+                None => "over cap or failed".to_owned(),
+            },
             if s3_ok { "pass" } else { "**fail**" },
-            s3_shown.map_or("—".to_owned(), |b| {
-                format!("{} of {}", b >> 10, get("html") >> 10)
-            }),
+            s3_shown,
             get("images_shown"),
             get("images_placeholder"),
         );
@@ -510,13 +515,29 @@ pub fn run(args: &[String]) {
                     .max(get("nav_total_peak"))
                     .max(get("kb_total_peak"));
                 let ok = engine as f64 <= cap * MB && device as f64 <= total * MB;
-                failed |= !ok;
+                // The same navigation on the S3 config, the keyboard included.
+                let s3_engine = spawn(
+                    wasm.as_deref(),
+                    first,
+                    &[opts.clone(), vec!["--s3".to_owned()]].concat(),
+                )
+                .ok()
+                .map(|l| {
+                    let g = |k: &str| -> isize { field(&l, k).parse().expect("field") };
+                    g("engine_peak")
+                        .max(g("nav_engine_peak"))
+                        .max(g("kb_engine_peak"))
+                });
+                let s3_ok = s3_engine.is_some_and(|e| e as f64 <= s3 * MB);
+                failed |= !ok || !s3_ok;
                 println!(
-                    "| {name}, keyboard shown | {} | {} | {} | {} | | keyboard {} KB, then engine {} MB, total {} MB |",
+                    "| {name}, keyboard shown | {} | {} | {} | {} | {} | {} | | keyboard {} KB, then engine {} MB, total {} MB | |",
                     mb(engine),
                     mb(get("strip")),
                     mb(device),
                     if ok { "pass" } else { "**fail**" },
+                    s3_engine.map_or("over cap or failed".to_owned(), mb),
+                    if s3_ok { "pass" } else { "**fail**" },
                     get("kb_bytes") >> 10,
                     mb(get("kb_engine_peak")),
                     mb(get("kb_total_peak")),

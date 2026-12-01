@@ -55,8 +55,8 @@ gantt
     Shadow shortcut - accept one-step pixel… :eng_decide_shadow_shortcut, 2026-12-01, 2026-12-01
     Paint fidelity rules and faster effects :active, eng_paint_fidelity_effects, 2026-12-01, 2026-12-01
     Design - stream parsing, smaller image… :eng_design_streaming_images, 2026-12-01, 2026-12-01
-    Images charged half their memory :active, eng_defect_image_undercharge, 2026-12-01, 2026-12-01
-    S3 pages exceed 4 MB tier :active, eng_defect_s3_page_heap_over_tier, 2026-12-01, 2026-12-01
+    Images charged half their memory :eng_defect_image_undercharge, 2026-12-01, 2026-12-01
+    S3 pages exceed 4 MB tier :eng_defect_s3_page_heap_over_tier, 2026-12-01, 2026-12-01
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     ESP32-S3 crash in first paint :plat_defect_s3_paint_crash, 2026-11-27, 2026-11-28

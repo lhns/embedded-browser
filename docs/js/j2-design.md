@@ -732,7 +732,7 @@ The probe page is `testpages/js/stack-probe.html`: the deepest entry the design 
 
 **Open:**
 - The S3's room: the owner chose leaner bindings first (decision (d)). They are built (below) and not enough, so the font choice is open, and chunks 4 and 5 wait for it.
-- `Limits::js_heap` on the S3: the board uses the 1.5 MB default against its 3 MB `page_heap`, so a script page there is cut at 1.5 MB. Chunk 7 sets the S3's own value.
+- `Limits::js_heap` on the S3: the board sets 1 MB against its 2 MB `page_heap` (since the S3 gate, 2026-12-01; docs/m1/heap.md), so a script page there is cut at 1 MB. Not measured with scripts: no gate row runs them on the S3 config. Chunk 7 sets the S3's own value.
 - `budget.toml`'s comment on `s3-qemu-browser-js` still says js-bench; that file is the owner's.
 
 ### Leaner bindings and the S3 refit (`js-lean`, 2026-12-01)
