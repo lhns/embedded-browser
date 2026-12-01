@@ -17,7 +17,7 @@ Date: 2026-12-01. Roadmap node `eng-design-streaming-images`. Measure first, the
   - **A photo over 1 MP is a grey box today,** even on the P4 (`image_pixels`): a 1280 x 853 JPEG is. An image over 1 MB encoded (256 KB on the S3) is not shown at all. The APOD archive pages lose 11-15 MP each, in 4-5 grey boxes over the pixel cap and 7 over the ledger.
   - **Images cost about twice what the ledger charges.**
     - Today's decode peaks at 7 B per pixel, not 4: `image` decodes JPEG and PNG to RGB (3 B/px), and Blitz copies that to RGBA (4 B/px) while the RGB buffer is alive. vello_cpu then keeps a premultiplied copy (4 B/px) of every image the band draws.
-    - Measured: one 1200 x 800 JPEG (0.96 MP) adds 7.36 MB to an empty page's peak, against a ledger charge of 3.7 MB.
+    - Measured: one 1200 x 800 JPEG (0.96 MP) adds 7.36 MB to an empty page's peak, 8.0 B per pixel, against a ledger charge of 3.7 MB.
     - The APOD archive pages, shown whole on the P4, peak at 11.4-11.96 MB of the 12 MB cap. This is a defect today, independent of B.
   - **Slice B1:** the core decodes only the images that would get a placeholder, at 1/2, 1/4 or 1/8 scale: JPEG with `jpeg-decoder` (DCT scaling), PNG and GIF with the `png` and `gif` crates row by row. It hands Blitz the pixels with their intrinsic size (a fork patch: layout keeps the intrinsic size, paint scales).
     - PNG and GIF images that fit today keep today's path bit for bit.
@@ -61,7 +61,7 @@ Scratch switches on `heap-cap-page` (a scratch worktree from `b165523`, not push
 | textpage | none (cut at style time) | read-ahead at 36 KB |
 | generated gate pages (9) | read-ahead | read-ahead on the 3 under 512 KB; 6 refused |
 | Wikipedia over 900 KB (9 fetched) | read-ahead at 392-521 KB (4 of them are refused before that) | refused (all) |
-| Wikipedia ESP32, Home automation; Commons, MDN, APOD | none | the CSS-reserve term at 77-169 KB (1.25 MB of the 3 MB budget held for linked sheets) |
+| Wikipedia ESP32, Home automation; Commons, MDN, APOD | none | term 2 at 77-169 KB: the parse bound plus, where a sheet is linked, the 1.25 MB CSS reserve (APOD links none; its stop is the same with and without `html.len()`) |
 
 - **The `html.len()` term:** it binds only where the body is larger than the 1.25 MB CSS reserve (or there is no linked sheet) and the read-ahead has not stopped the parse first. That happened on none of the P4 pages: every page over 1.25 MB stops on the read-ahead at 392-521 KB. On the S3 it happened once, on bigpage cut at 512 KB (it has no linked sheet, so no reserve): 265 KB shown with the term, 335 KB without, at 4.88 and 4.82 MB.
 - **Peaks**, parse phase (body included) against the run's engine peak:
@@ -126,7 +126,7 @@ Scratch switches on `heap-cap-page` (a scratch worktree from `b165523`, not push
 **A5. Scripts after the parse stop**
 
 - **Every Wikipedia page whose parse stopped** has `<script` after the stop: all 9 on the P4 and all 11 on the S3 (MediaWiki puts its loader at the end of the body). So the rule "a body cut by the download counts as a dropped script" turns off scripts on no page where today's scan keeps them on. That covers A1, where the parse rarely reaches the truncation, and A2, which stops at the parse stop.
-- **One exception, for A2 only:** MDN Array on the S3 stops at 105 KB with all its scripts (at 0-88 KB) before the stop and none after. Today its scripts can run; under A2's rule they would not. The generated pages, the Bash manual and the Commons page have no script after their stop.
+- **One exception, for A2 only:** MDN Array on the S3 stops at 105 KB with all its scripts (at 0-88 KB) before the stop and none after. Today its scripts can run; under A2's rule they would not. The other pages with scripts after their stop are APOD (33 on the S3) and the Commons page (2); only the generated pages and the Bash manual have none.
 
 ### Design
 
@@ -197,12 +197,12 @@ The same outcome as A1, plus the download stops where the parse stops and the pa
 - **Path:** `Engine::deliver` checks the encoded size (`image_bytes`: 1 MB on the P4, 256 KB on the S3), the header's pixel count (`image_pixels`: 1 MP on the P4, 800 x 480 on the S3) and the ledger (4 B per pixel). Past any of them it hands Blitz a 1 x 1 grey PNG. Otherwise it hands Blitz the encoded bytes, and Blitz's `ImageHandler::parse` (fork `97958da9`, `blitz-dom/src/net.rs`) decodes them on the DOM thread: `ImageReader::decode()` then `into_rgba8()`. Over `image_bytes` the adapter already failed with `TooLarge`, so the image is not shown at all, not even as a grey box.
 - **Where pixels go:** `RasterImageData { width, height, data }` is the decoded size. Layout reads it as the intrinsic size (`layout/mod.rs`), paint as the object size for `object-fit` and as the image's pixel size (`render.rs` `draw_image` and `to_peniko_image`, `background.rs` `draw_raster_image_layer`). So a smaller decode today would also lay out smaller.
 - **vello_cpu's copy:** the renderer (one instance since #41, resized, not rebuilt) keeps a premultiplied copy of each image the last band drew (`ImageCacheConfig { max_bytes: 0 }`). While a band crosses an image, that is a second 4 B per pixel that the ledger does not charge. Since #41 the renderer outlives a canvas resize but not a navigation; the cache's rule is unchanged.
-- **Measured, one image:** a page with one 1200 x 800 baseline JPEG (0.96 MP, 117 KB, just under the P4's pixel cap) peaks at 7.87 MB; the same page without it at 0.51 MB. The image costs 7.36 MB, 7.7 B per pixel, where the ledger charges 3.7 MB. The decode transient (7 B/px, B1 below, plus the encoded bytes) and the raster (RGBA plus vello's premultiplied copy, 8 B/px) are both at that level; the run does not separate them.
+- **Measured, one image:** a page with one 1200 x 800 baseline JPEG (0.96 MP, 117 KB, just under the P4's pixel cap) peaks at 7.87 MB; the same page without it at 0.51 MB. The image costs 7.36 MB, 8.0 B per pixel, where the ledger charges 3.7 MB. That is the raster: RGBA plus vello's premultiplied copy is 8 B/px (7.32 MB); the decode transient (7 B/px, B1 below, plus the encoded bytes) is about 6.5 MB.
 - **Animated GIF:** `decode()` returns the first frame only (measured: byte-identical to the `gif` crate's frame 1 of 7). Blitz shows a still image.
 
 ### Measurements
 
-**B1. Decode cost** (`imgbench`, wasm32 under Node; peak is heap above the encoded bytes; time is best of 3 and only relative, see below).
+**B1. Decode cost** (`imgbench`, wasm32 under Node; peak is heap above the encoded bytes, in 10^6 bytes in this table; time is best of 3 and only relative, see below).
 
 | image | today's path: peak (ms) | per pixel | jpeg-decoder 1/2 | 1/4 | 1/8 |
 |---|---|---|---|---|---|
@@ -215,14 +215,14 @@ The same outcome as A1, plus the download stops where the parse stops and the pa
 | PNG 1600 x 1067, Adam7 interlaced | 11.95 MB (116) | 7.0 B | whole-image decode: 5.41 MB (3 B/px), then scale | | |
 | GIF 596 x 503, 7 frames | 1.54 MB (7) | 5.1 B | | | |
 
-- **7 B per pixel today**, for every format: the decoder's RGB (3 B/px) and the RGBA copy (4 B/px) are alive at once. With vello's copy at raster time, an image costs about 8 B/px at the peak; the ledger charges 4.
-- **A defect today, independent of B:** a 1 MP image is under-charged by about 4 MB, four times the 1 MB margin. The three APOD archive pages, shown whole on the P4, peak at 11.43-11.96 MB uncapped, against the 12 MB gate (their 16-17 shown images pass the ledger at 4 B/px). Suggested roadmap defect, fixed in B1a: charge 8 B/px for the decode and raster peak (or 4 B/px plus the largest image's extra 4 B/px, since one image decodes at a time and vello keeps only the last band's images), and re-run the gate.
+- **7 B per pixel today** while decoding, for every format: the decoder's RGB (3 B/px) and the RGBA copy (4 B/px) are alive at once. At raster time vello's copy makes it 8 B/px, which sets the peak; the ledger charges 4.
+- **A defect today, independent of B:** a 1 MP image is under-charged by about 4 MB, four times the 1 MB margin. The three APOD archive pages, shown whole on the P4, peak at 11.43-11.96 MB uncapped, against the 12 MB gate (their 16-17 shown images pass the ledger at 4 B/px). Suggested roadmap defect, fixed in B1a: either charge 8 B/px for every image, or keep 4 B/px per image and reserve the extra 4 B/px for the images one band can draw at once (vello keeps only the last band's images; one image decodes at a time). A flat 8 B/px would halve what image-heavy pages show, so B1a decides between the two by measuring the gate and the APOD pages.
 - **Scaled baseline JPEG** (jpeg-decoder's DCT scaling) needs little more than its output (RGB, 3 B/px of the scaled size): 1/4 of 11 MP is 4.3 MB against 79 MB today.
 - **Progressive JPEG** keeps every coefficient (about 3 B per source pixel at 4:2:0) whatever the scale: 37 MB for 12 MP at 1/8. It is charged from the header, and a 1 MP progressive JPEG (3.4 MB at 1/8) fits the P4.
 - **PNG rows:** `png`'s `next_row` with a box filter needs the output plus a row. Interlaced PNG yields the seven passes as sub-images, so it needs a whole-image buffer (3 B/px) or a pass-aware filter; the first slice charges the buffer.
 - **Time:** scaling saves the IDCT and output, not the entropy decode: 11 MP takes 118 ms at 1/8 against 363 ms in full (wasm on the host). On the P4 that is roughly 10-20 times longer (truncate.md's host-to-device factor, an estimate until H1): a 1 MP JPEG is about 0.35-0.7 s of the DOM thread, a 4 MP one at 1/2 about 0.4-0.8 s.
 
-**B2. Code size** (proxy: wasm32, `opt-level = "s"`, fat LTO, stripped). Each binary decodes an image through `image` to RGBA, so the PNG and GIF code the engine keeps is in all three.
+**B2. Code size** (proxy: wasm32, `opt-level = "s"`, fat LTO, stripped; KB of 1000 bytes in this table). Each binary decodes an image through `image` to RGBA, so the PNG and GIF code the engine keeps is in all three.
 
 | build | wasm32 | delta |
 |---|---|---|
@@ -232,7 +232,7 @@ The same outcome as A1, plus the download stops where the parse stops and the pa
 
 - The S3 js image has about 89 KB left; zune-jpeg alone is about 82-85 KB of it on Xtensa (docs/m0/esp-build-results.md).
 - **Replace, not add:** beside zune-jpeg, jpeg-decoder would take about three quarters of the S3's room by this proxy. Instead of it, the proxy says the JPEG path shrinks by about 80 KB. So the `image` crate's `jpeg` feature is turned off and the core decodes every JPEG itself, full size where it fits and scaled where not. JPEG headers for `image_pixels` then come from jpeg-decoder's `read_info`.
-- The Xtensa number is chunk B1a's gate; wasm is only a proxy.
+- The Xtensa number is chunk B1a's gate; wasm is only a proxy. The 89 KB predates the table-driven JS bindings that landed on main after `b165523`, so the S3's room has likely moved: B1a re-reads replace against add from the size gate.
 - **Goldens:** the corpus has PNG images only (article, bigpage: data URIs), so a different JPEG decoder changes no golden. Full-size JPEGs on fetched pages may differ by rounding (IDCT and chroma upsampling).
 - **Cost of the swap at full size:** jpeg-decoder is slower than zune-jpeg at 1/1 (1 MP: 44 against 35 ms; 11 MP: 508 against 363 ms, wasm on the host) and also returns RGB, so a full-size decode still peaks at 7 B/px until the RGB-to-RGBA step is done in place.
 
@@ -308,10 +308,10 @@ B1a, B1b and A0 then A1 are one worker each, in that order. B1c can run beside A
 ## Open questions for the owner
 
 1. **Streaming (A2):** build only A1 now, and decide on full streaming after H1 measures load time over real Wi-Fi? Recommended: yes. A1 gives every page the cut; A2 adds saved download and overlap, which no host number can price, and costs a fork entry and a `Net` and `BlobStore` change.
-2. **JPEG decoder:** replace zune-jpeg (through `image`) with jpeg-decoder 0.3, a new dependency (MIT OR Apache-2.0, no new licence), for DCT-scaled decoding? Recommended: yes, gated on B1a's measured S3 size (proxy: about 80 KB smaller). The costs: full-size JPEG pixels may change by rounding (no golden has one), and full-size decodes are 25-40 % slower. jpeg-decoder is in maintenance mode upstream; the fallback is a scaling patch to zune-jpeg in a fork. Adding it beside zune-jpeg would keep today's full-size path but take about 65 of the S3's 89 KB.
+2. **JPEG decoder:** replace zune-jpeg (through `image`) with jpeg-decoder 0.3, a new dependency (MIT OR Apache-2.0, no new licence), for DCT-scaled decoding? Recommended: yes, gated on B1a's measured S3 size (proxy: about 80 KB smaller). The costs: full-size JPEG pixels may change by rounding (no golden has one), and full-size decodes are 25-40 % slower. jpeg-decoder is in maintenance mode upstream; the fallback is a scaling patch to zune-jpeg in a fork. Adding it beside zune-jpeg would keep today's full-size path but take about 65 of the S3's 89 KB (a figure from before the table-driven bindings; B1a re-reads it).
 3. **The S3 bound:** the S3 config's `page_heap` of 3 MB lets pages reach 4.3-4.9 MB, and A1 makes it worse: pages the S3 refuses today (0.5 MB) would be cut at up to 4.9 MB. Gate the S3 config at 4 MB and lower its `page_heap` first (chunk A0)? Recommended: yes; A1 is not enabled on the S3 before A0.
 4. **Decoding off the DOM thread** through a board executor instead of resumable decoding (B2), if the P4 count says it is slow? Recommended: yes; resumable decoding needs a decoder fork.
-5. **The image under-charge** (about 8 B/px real against 4 B/px charged; APOD pages at 11.4-12 MB of 12): fix it as a defect now, ahead of the sequencing above, rather than in B1a? It is a few lines in `deliver` and `fit_page`, but some images that show today become placeholders until B1b. Recommended: yes, since the gate's margin is what it eats.
+5. **The image under-charge** (8 B/px real against 4 B/px charged; APOD pages at 11.4-12 MB of 12): fix it as a defect now, ahead of the sequencing above, rather than in B1a? It is a few lines in `deliver` and `fit_page` (a flat 8 B/px, or a per-band reserve for the raster copy, chosen by measurement), but some images that show today become placeholders until B1b. Recommended: yes, since the gate's margin is what it eats.
 
 Settled here without asking (minor): the note drops "of M KB" when the total is unknown; a truncated or stopped body counts as a dropped script; truncated bodies are not cached in A1; no scaled copies in the store; animated GIFs stay still; `image_bytes` unchanged.
 
