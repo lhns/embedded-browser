@@ -1760,7 +1760,6 @@ fn raster_at(
     });
     timed(Phase::Convert, || {
         px.clear();
-        px.reserve(n);
         for (row, line) in rgba.chunks_exact(usize::from(w) * 4).enumerate() {
             convert_row(line, dither.0, dither.1.wrapping_add(row as u32), px);
         }

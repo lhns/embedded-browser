@@ -51,3 +51,10 @@ Date: 2026-11-28
   - `6ab4e72b`: `ParseProgress::boxes` counts elements that make a box of their own under the UA sheet (all but inline text markup and head content), and the stop is checked every 0.5-1 KB instead of 4-8 KB.
 - **Wiring:** the same pin in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
 - **Why:** the ledger under-charged pages of many tiny blocks (`<p>n</p>`); a per-box weight bounds them without charging every inline node as a block. With 4 KB chunks, `<p>x<p>x` markup overshot the budget by about 1000 boxes per check.
+
+## Amendment, 2026-12-01: glyph-run cull for band rasters
+- **Blitz patch, pin now `9dceac35b00b1a72ec265ff16edd2b25fad90bc2`** (blitz-paint only; branch `raster-cull`, one commit on `embedded-browser-patches`, which can fast-forward to it):
+  - `9dceac35`: `stroke_text` skips a glyph run when a conservative ink box (the font's head-table glyph box around every glyph origin, plus a quarter em and 2 px for hinting, emboldening and anti-aliasing, widened by the synthetic skew) cannot reach the canvas. Shadows and decorations are still drawn. Variable instances and fonts with bitmap, colour or SVG glyphs are never culled.
+- **Wiring:** the same pin in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
+- **Why:** each 32-row band drew every glyph of every paragraph it crossed (docs/m1/p4-speed-estimate.md, "Raster speed"). Glyphs that cannot reach the canvas add no ink, so output is unchanged: the goldens and an exact frame dump of the corpus match bit for bit.
+- **Not pinned:** branch `raster-shadow-hole-experiment` draws blurred unclipped shadows around a whole-pixel hole under the box's opaque background. It moves rare pixels by one RGB565 step, so it waits for an owner decision.

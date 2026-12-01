@@ -48,6 +48,7 @@ flowchart TB
     eng_defect_cut_mid_word>"✔ Text cut mid-word"]
     eng_cut_gaps["✔ Styled cut: the gaps"]
     eng_cookie_psl_table["✔ Compact public<br/>suffix table"]
+    eng_raster_speed[/"✔ Raster speed:<br/>profile and pixel-<br/>identical fixes"/]
     eng_select_and_range_inputs["○ Touch-operable<br/>selects and sliders"]
     eng_shadow_dom_upstream["⏸ Shadow DOM in Blitz"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
@@ -94,13 +95,13 @@ flowchart TB
     eng_defect_cut_note_recut ~~~ eng_defect_cut_mid_word
     eng_defect_cut_after_body ~~~ eng_cut_gaps
     eng_defect_cut_mid_word ~~~ eng_cookie_psl_table
-    eng_defect_cut_mid_word ~~~ eng_select_and_range_inputs
-    eng_cut_gaps ~~~ eng_shadow_dom_upstream
-    eng_cookie_psl_table ~~~ eng_fork_atomic_u64
+    eng_defect_cut_mid_word ~~~ eng_raster_speed
+    eng_cut_gaps ~~~ eng_select_and_range_inputs
+    eng_cookie_psl_table ~~~ eng_shadow_dom_upstream
+    eng_raster_speed ~~~ eng_fork_atomic_u64
     eng_select_and_range_inputs ~~~ eng_fork_memmap_shim
     eng_shadow_dom_upstream ~~~ eng_lazy_text_layout
     eng_fork_atomic_u64 ~~~ eng_lazy_text_layout
-    eng_fork_memmap_shim ~~~ eng_lazy_text_layout
     eng_blitz_builds_esp --> eng_m0_go_no_go
     eng_peak_heap --> eng_m0_go_no_go
     eng_m0_go_no_go --> eng_m1_host_mvp
@@ -164,7 +165,7 @@ flowchart TB
     class eng_blitz_builds_esp,eng_raster_estimate mixed
     class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_implicit_submit_multifield,eng_defect_ledger_light_blocks,eng_defect_cut_before_subresources,eng_defect_cut_note_recut,eng_defect_cut_after_body,eng_defect_cut_mid_word succ
     class eng_m1_host_mvp dead
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_cut_after_style,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_cut_after_style,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table,eng_raster_speed unrated
     class eng_select_and_range_inputs,eng_lazy_text_layout next
     class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim parked
 ```
@@ -220,6 +221,7 @@ flowchart TB
 | `eng-defect-cut-after-body` | Trailing comment empties the body | defect | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-cut-after-style |  |  | A comment after </body>, when first over the budget, was treated like head content and the whole body was cut | crates/embedded-browser/src/cost.rs; crates/embedded-browser/src/truncate_tests.rs |
 | `eng-defect-cut-mid-word` | Text cut mid-word | defect | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-cut-after-style |  |  | A long text with a line break only in its first half was cut mid-word, as the word breaks were never tried | crates/embedded-browser/src/cost.rs; crates/embedded-browser/src/truncate_tests.rs |
 | `eng-cut-gaps` | Styled cut: the gaps | feature | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-defect-cut-before-subresources, eng-defect-cut-note-recut, eng-defect-cut-after-body, eng-defect-cut-mid-word, js-quickjs-emulated |  |  | The first cut waits up to 2 s for subresources (late image: 102 KB shown, was 75), relayouts walk the tree once or not at all (was twice), and three cut bugs are fixed; gate unchanged, highest 10.63 MB | docs/m1/truncate.md; crates/embedded-browser/src/cost.rs; crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/truncate_tests.rs; crates/embedded-browser-js/src/lib.rs; docs/js/quickjs-emulated.md |
+| `eng-raster-speed` | Raster speed: profile and pixel-identical fixes | experiment | docker | done | unrated | 2026-12-01 | 2026-12-01 | plat-p4-speed-emulated |  |  | Estimate only: drag frames are now the 2-4 ms blit; article frame 1.23-2.45 s to 0.84-1.67 s; dashboard frame 1.20-2.40 s and card 171-343 ms stay at risk (box shadows) | docs/m1/p4-speed-estimate.md; crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/bench.rs; boards/p4-function-ev/speed-baseline.toml; docs/adr/0009-blitz-fork.md |
 
 ### Details per node
 
@@ -270,4 +272,5 @@ flowchart TB
 | `eng-defect-cut-after-body` | Trailing comment empties the body |  | A comment after </body>, when first over the budget, was treated like head content and the whole body was cut | If a page just over the memory budget ended with a comment after its body, the browser showed an empty page instead of dropping the comment. | Found 2026-11-30 reading find_cut. html5ever puts a comment after </body> under <html>, after the body. find_cut cut at the body's first child for any node outside the body. Fixed by eng-cut-gaps: a node after the body is cut on its own. |  |  |  |  |
 | `eng-defect-cut-mid-word` | Text cut mid-word |  | A long text with a line break only in its first half was cut mid-word, as the word breaks were never tried | When a long block of text had to be cut in the middle, it could end in the middle of a word instead of at a space. | Found 2026-11-30 reading find_cut: the line-break search fell back to a word break only if the text had no line break at all, and a line break in the first half failed the half-way check. Fixed by eng-cut-gaps. |  |  |  |  |
 | `eng-cut-gaps` | Styled cut: the gaps |  | The first cut waits up to 2 s for subresources (late image: 102 KB shown, was 75), relayouts walk the tree once or not at all (was twice), and three cut bugs are fixed; gate unchanged, highest 10.63 MB | Long pages are cut the same way whether their images arrive early or late, taps on long pages no longer recount the whole page, and a few edge cases of the cut are fixed. | Done 2026-11-30. A page that loses content to the cut waits for every subresource before the first cut, up to CUT_WAIT_MS (2 s from the first attempt, after the head's stylesheets; value and anchor are an owner call); nothing is laid out or drawn meanwhile. Past it, the cut keeps the reserves as before. fit_page skips the walk unless some restyle damage needs a relayout or a delivery set a full redraw (cost::layout_may_change follows only the damaged subtrees), and walks once instead of twice otherwise. Host, 20 k nodes: a walk 0.7-2.1 ms (shared machine; tick times too noisy to show the change). The cut leaves room for its note (cost::NOTE), a node after the body is cut on its own, and a text cut tries a word break after an early line break. QuickJS: Engine::from_bytecode is now an unsafe fn (QuickJS does not validate bytecode). page_heap stays 9 MB. heap-cap (committed pages) unchanged within 0.02 MB, shown KB identical, highest 10.63 MB, device totals at most 14.26 MB: FileNet answers everything in one tick, so the gate's pages were already idle at the first cut. Fetched pages not rerun (not in the repo): one with images and no head link now shows more and peaks higher, unverified. |  |  |  |  |
+| `eng-raster-speed` | Raster speed: profile and pixel-identical fixes |  | Estimate only: drag frames are now the 2-4 ms blit; article frame 1.23-2.45 s to 0.84-1.67 s; dashboard frame 1.20-2.40 s and card 171-343 ms stay at risk (box shadows) | Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4. | Done 2026-12-01 (P4 QEMU instruction counts; H1 decides). Profile: Blitz already culls elements per band; text pages spend 75-85 % of a frame in vello_cpu's per-glyph work, the dashboard half in blurred box shadows painted under opaque cards (scalar callgrind: 66 % of its raster), conversion 30 M per frame. Changes, all pixel-identical (goldens and an exact corpus frame dump match main): Blitz fork 9dceac35 skips glyph runs whose ink box misses the canvas (article scene 411 to 262 M); one renderer resized instead of rebuilt per damage size (dashboard card 78 to 69 M); table RGB565 conversion (30 to 24 M); a tick in which the page moved only blits, and the cache catches up after the finger stops (Config::scroll_raster_budget_us, default 0). Frames 325-480 M (0.81-2.40 s); drag frames 0.8 M on every page, catch-up 43-128 M for 5 bands. No scene cache; heap-cap worst case +0.01 MB engine (11.52 MB), +0.02 MB device (15.15 MB), text-heavy cut pages up to 2.5 MB lower. Open: the dashboard's shadows (lhns/blitz raster-shadow-hole-experiment, -15 % frame and -36 % card on host, but rare one-step pixel changes: owner call), vello_cpu's per-glyph hinting and strips (outside our forks). |  |  |  |  |
 <!-- END GENERATED: table-eng -->
