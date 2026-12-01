@@ -1,6 +1,6 @@
 # M1: read the page while it downloads, and decode images at display size (design)
 
-Date: 2026-12-01. Roadmap node `eng-design-streaming-images`. Measure first, then design; no production code. Measured on main `b165523` (Blitz fork `97958da9`) with scratch patches that are not on any branch. wasm32-wasip1 under Node, MiB written as MB, as in docs/m1/heap.md and truncate.md. ADR: [0014](../adr/0014-cut-documents-and-scaled-images.md) (Proposed).
+Date: 2026-12-01. Roadmap node `eng-design-streaming-images`. Status: plan accepted by the owner on 2026-12-01 ([Owner decisions](#owner-decisions-2026-12-01)). Measure first, then design; no production code. Measured on main `b165523` (Blitz fork `97958da9`) with scratch patches that are not on any branch. wasm32-wasip1 under Node, MiB written as MB, as in docs/m1/heap.md and truncate.md. ADR: [0014](../adr/0014-cut-documents-and-scaled-images.md) (Accepted).
 
 ## Short answer
 
@@ -307,11 +307,32 @@ B1a, B1b and A0 then A1 are one worker each, in that order. B1c can run beside A
 
 ## Open questions for the owner
 
+Answered on 2026-12-01; see [Owner decisions](#owner-decisions-2026-12-01) below.
+
 1. **Streaming (A2):** build only A1 now, and decide on full streaming after H1 measures load time over real Wi-Fi? Recommended: yes. A1 gives every page the cut; A2 adds saved download and overlap, which no host number can price, and costs a fork entry and a `Net` and `BlobStore` change.
 2. **JPEG decoder:** replace zune-jpeg (through `image`) with jpeg-decoder 0.3, a new dependency (MIT OR Apache-2.0, no new licence), for DCT-scaled decoding? Recommended: yes, gated on B1a's measured S3 size (proxy: about 80 KB smaller). The costs: full-size JPEG pixels may change by rounding (no golden has one), and full-size decodes are 25-40 % slower. jpeg-decoder is in maintenance mode upstream; the fallback is a scaling patch to zune-jpeg in a fork. Adding it beside zune-jpeg would keep today's full-size path but take about 65 of the S3's 89 KB (a figure from before the table-driven bindings; B1a re-reads it).
 3. **The S3 bound:** the S3 config's `page_heap` of 3 MB lets pages reach 4.3-4.9 MB, and A1 makes it worse: pages the S3 refuses today (0.5 MB) would be cut at up to 4.9 MB. Gate the S3 config at 4 MB and lower its `page_heap` first (chunk A0)? Recommended: yes; A1 is not enabled on the S3 before A0.
 4. **Decoding off the DOM thread** through a board executor instead of resumable decoding (B2), if the P4 count says it is slow? Recommended: yes; resumable decoding needs a decoder fork.
 5. **The image under-charge** (8 B/px real against 4 B/px charged; APOD pages at 11.4-12 MB of 12): fix it as a defect now, ahead of the sequencing above, rather than in B1a? It is a few lines in `deliver` and `fit_page` (a flat 8 B/px, or a per-band reserve for the raster copy, chosen by measurement), but some images that show today become placeholders until B1b. Recommended: yes, since the gate's margin is what it eats.
+
+## Owner decisions (2026-12-01)
+
+The owner accepted the recommended plan:
+
+1. **Streaming:** only A1 (cut instead of refuse) is built now. Full streaming (A2a-e) is decided after H1.
+2. **S3 bound first:** A0 comes before A1, and A1 is not enabled on the S3 until A0's gate passes.
+3. **Decoding off the DOM thread** goes through a board-provided executor (B2), not resumable decoding. The core stays thread-free, and the wasm gate decodes inline.
+4. **The image under-charge is fixed now,** as a defect ahead of the sequencing above, even though some images that show today become placeholders until B1b. B1a's charge work moves into that fix.
+5. **jpeg-decoder replaces zune-jpeg,** gated on B1a's measured S3 size. Main's S3 font subset, if it lands first, leaves about 379 KB of S3 js headroom. The gate is then easy to meet, but the decision stays replace, not add.
+
+**Defects, by proposed node id** (the coordinator adds the nodes):
+- `eng-defect-s3-page-heap-over-tier`: the S3 config's `page_heap` of 3 MB lets pages reach 4.3-4.9 MB against the 4 MB tier, and the gate's S3 column runs the P4 config. The fix is chunk A0.
+- `eng-defect-image-undercharge`: images cost about 8 B/px at the raster peak (7 B/px while decoding) but are charged 4 B/px. APOD pages shown whole peak at 11.4-11.96 MB of 12. The fix is a flat 8 B/px or a per-band reserve, chosen by measuring the gate and the APOD pages.
+
+**Order now:**
+1. `eng-defect-image-undercharge`;
+2. A0 (`eng-defect-s3-page-heap-over-tier`);
+3. then, after the engine.rs split: B1a, B1b, B1c, B2 if needed, A1.
 
 Settled here without asking (minor): the note drops "of M KB" when the total is unknown; a truncated or stopped body counts as a dropped script; truncated bodies are not cached in A1; no scaled copies in the store; animated GIFs stay still; `image_bytes` unchanged.
 

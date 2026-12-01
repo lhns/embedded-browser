@@ -1,6 +1,6 @@
 # 0014. Cut documents at the download limit, and decode images scaled in the core
 
-Status: Proposed
+Status: Accepted (owner, 2026-12-01)
 Date: 2026-12-01
 
 ## Context
@@ -11,6 +11,8 @@ Pages over `Limits::document_bytes` (2 MB on the P4, 512 KB on the S3) get a pla
 - **Images are decoded in the core where today shows a placeholder,** at 1/2, 1/4 or 1/8 scale, charging encoded bytes, working memory from the header and output. Every image shown today is still shown at full size (PNG and GIF bit for bit; JPEG through the new decoder, see below).
 - **JPEG decoder:** `jpeg-decoder` 0.3 (MIT OR Apache-2.0, `default-features = false`) replaces zune-jpeg; the `image` crate's `jpeg` feature is turned off and the core decodes every JPEG. Conditional on the S3 image not growing (a wasm proxy says about 80 KB smaller; chunk B1a measures Xtensa on the current main). Full-size JPEG pixels may differ by rounding; no golden has a JPEG.
 - **Blitz fork:** `RasterImageData` carries the natural (intrinsic) size apart from its pixel size, and `NetHandler` gains a defaulted `pixels` entry for decoded images. Layout uses the natural size; paint scales.
+- **Image charge:** images are charged at their measured peak (about 8 B/px, or 4 B/px plus a per-band reserve for vello's copy), fixed as a defect ahead of the scaled decode.
+- **Off the DOM thread:** if decoding is slow on the P4, a board-provided executor runs it; the core stays thread-free, not resumable decoders.
 - **Not decided here:** full streaming (a body stream kind on `Net`, a push parse in the fork, an appendable `BlobStore`). It waits for H1's load times.
 
 ## Consequences
