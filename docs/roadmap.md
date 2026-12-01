@@ -124,11 +124,11 @@ flowchart TB
         js_lean_bindings["js · ✔ Table-driven<br/>bindings for the S3"]
         js_decide_j2_s3_fonts{{"js · ✔ Choose the S3's<br/>font coverage"}}
         eng_raster_speed[/"eng · ✔ Faster<br/>drawing, same pixels"/]
+        eng_paint_fidelity_effects["eng · ✔ Paint fidelity<br/>rules and faster<br/>effects"]
         plat_design_epaper["plat · ✔ Design:<br/>e-paper panel support"]
     end
     subgraph bd_2["Now (in progress)"]
         js_shared_budget["js · ▶ Page and<br/>scripts share one<br/>budget"]
-        eng_paint_fidelity_effects["eng · ▶ Paint fidelity<br/>rules and faster<br/>effects"]
         eng_design_streaming_images["eng · ▶ Design: stream<br/>parsing, smaller image<br/>decodes"]
     end
     subgraph bd_3["Later (blocked or parked)"]
@@ -162,12 +162,11 @@ flowchart TB
     js_j2_script_hook ~~~ js_lean_bindings
     js_j2_quickjs_host ~~~ js_decide_j2_s3_fonts
     js_lean_bindings ~~~ eng_raster_speed
-    js_lean_bindings ~~~ plat_design_epaper
-    js_decide_j2_s3_fonts ~~~ js_shared_budget
-    eng_raster_speed ~~~ eng_paint_fidelity_effects
+    js_decide_j2_s3_fonts ~~~ eng_paint_fidelity_effects
+    eng_raster_speed ~~~ plat_design_epaper
+    eng_paint_fidelity_effects ~~~ js_shared_budget
     plat_design_epaper ~~~ eng_design_streaming_images
     js_shared_budget ~~~ plat_h1_p4_gate
-    eng_paint_fidelity_effects ~~~ plat_h2_s3_gate
     eng_design_streaming_images ~~~ plat_h2_s3_gate
     plat_h1_p4_gate ~~~ plat_m2_p4_firmware
     plat_h2_s3_gate ~~~ plat_m3_s3_firmware
@@ -188,8 +187,8 @@ flowchart TB
     js_j2_script_hook --> js_j2_quickjs_host
     js_lean_bindings --> js_decide_j2_s3_fonts
     plat_p4_speed_emulated --> eng_raster_speed
-    js_j2_script_hook --> js_shared_budget
     eng_raster_speed --> eng_paint_fidelity_effects
+    js_j2_script_hook --> js_shared_budget
     plat_h1_p4_gate --> plat_m2_p4_firmware
     eng_m1_touch_events_forms --> plat_m2_p4_firmware
     eng_m1_scroll_strip_cache --> plat_m2_p4_firmware
@@ -212,10 +211,10 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design,js_decide_j2_s3_fonts decided
     class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host mixed
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blobstore_http_cache,js_lean_bindings,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,plat_design_epaper unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blobstore_http_cache,js_lean_bindings,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,eng_paint_fidelity_effects,plat_design_epaper unrated
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,js_j2_minimal_dom_apis blocked
     class js_quickjs_emulated,js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_cut_after_style,eng_raster_speed succ
-    class js_shared_budget,eng_paint_fidelity_effects,eng_design_streaming_images inprog
+    class js_shared_budget,eng_design_streaming_images inprog
 ```
 <!-- END GENERATED: overview -->
 
@@ -240,7 +239,7 @@ flowchart TB
 | Lay out text near the screen | ○ next | Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole. |
 | Measure real bytes at the cut | ⏸ parked | Cut a too-large page by the memory it really uses rather than by an estimate from counts, which over-predicts Wikipedia pages by 0.8–2.8 MB and so cuts them shorter than needed. |
 | Faster drawing, same pixels | ✔ done · successful | Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4. |
-| Paint fidelity rules and faster effects | ▶ in progress | Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules. |
+| Paint fidelity rules and faster effects | ✔ done · unrated | Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules. |
 | Design: stream parsing, smaller image decodes | ▶ in progress | Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time. |
 | Split the engine file into modules | ⛔ blocked | Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it. |
 | Closed SimNet EventSource keeps thread | ⚠ open | A closed event stream in the PC simulator keeps its thread waiting until the server sends something. |
@@ -324,7 +323,6 @@ flowchart TB
 **host**
 
 - `js-shared-budget`: Page and scripts share one budget
-- `eng-paint-fidelity-effects`: Paint fidelity rules and faster effects
 - `eng-design-streaming-images`: Design: stream parsing, smaller image decodes
 <!-- END GENERATED: running -->
 
@@ -351,12 +349,13 @@ Generated on 2026-12-01.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 14 done</summary>
+<details><summary><b>Dec 2026</b>: 15 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
 - `eng-cookie-public-suffix-list`: Public suffix list for cookies (✔ done · n/a). Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left.
 - `eng-decide-shadow-shortcut`: Shadow shortcut: accept one-step pixel changes (✔ done · n/a). The owner chose to draw box shadows faster even though, rarely, a pixel comes out one colour step different.
+- `eng-paint-fidelity-effects`: Paint fidelity rules and faster effects (✔ done · unrated). Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules.
 - `eng-raster-speed`: Faster drawing, same pixels (✔ done · successful). Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4.
 - `js-decide-j2-design`: Accept the page-script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
 - `js-decide-j2-s3-flash`: Make room for J2 on S3 (✔ done · n/a). Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed.
@@ -444,7 +443,7 @@ Generated on 2026-12-01.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 54 nodes (40 done, 2 in progress, 6 next, 1 blocked, 4 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 54 nodes (41 done, 1 in progress, 6 next, 1 blocked, 4 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 24 nodes (7 done, 4 next, 12 blocked, 1 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 31 nodes (14 done, 1 in progress, 2 next, 8 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)

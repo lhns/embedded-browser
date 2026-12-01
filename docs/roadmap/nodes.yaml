@@ -1886,20 +1886,20 @@
   title: "Paint fidelity rules and faster effects"
   track: eng
   kind: feature
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: ["PR #52"]
+  evidence: ["docs/adr/0014-paint-fidelity.md", "docs/m1/p4-speed-estimate.md", "testpages/effects.html", "boards/p4-function-ev/speed-baseline.toml", "PR #52"]
   verdict_quote: ""
-  headline: ""
+  headline: "Estimate only: effects transition frame 118 to 27 M (67-133 ms), dashboard frame 421 to 385 M and card 48 to 35 M; simplified mode 206 M per effects frame, off by default"
   depends_on: [eng-raster-speed]
   replaced_by: []
   lane: host
   start: 2026-12-01
-  end: ""
+  end: 2026-12-01
   folded: []
   overview: true
   plain: "Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules."
-  notes: "Running in PR #52 (branch paint-effects): a paint-fidelity ADR with exact, invisible and visible tiers, an effects page in the speed suite, and optimisations for blur, opacity and transitions. Done when: merged with the ADR, the effects page in the speed baseline, and goldens unchanged or changed only within the ADR's tiers."
+  notes: "Done 2026-12-01 (P4 QEMU estimates; H1 decides). ADR 0014: exact, invisible (at most one RGB565 step, when the gate shows a gain) and visible (Config::paint_quality, exact by default) tiers. Effects page in the suite and baseline; transitions stepped to the end, gated per frame. Profile: blurred shadows 56 % of the effects frame and 62 % of a transition frame; gradients 8 %, opacity layers 1.5-3.6 %, text shadows 1.5 % (not optimised). Changes: restyled boxes with a shadow or outline that keep their place and outside ink repaint their border box only (invisible: 8476 px, max 1 step over 13 transition frames); Blitz c8f0e2a2 turns the shadow hole into a cross (invisible: 120 px on effects, 66 on a synthetic page, corpus unchanged); PaintQuality::Simplified drops shadows and makes transitions jump (own goldens). Effects transition frame about 118 to 26.7 M, effects frame 545 to 510 M, dashboard frame 421 to 385 M, card 48.2 to 34.9 M, simplified effects frame 206 M. Open: outer ring and corners of large blurs on first paint (would need porting vello's field plus a cache)."
 
 - id: eng-design-streaming-images
   title: "Design: stream parsing, smaller image decodes"

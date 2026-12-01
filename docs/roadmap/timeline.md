@@ -53,7 +53,7 @@ gantt
     Styled cut - the gaps :eng_cut_gaps, 2026-11-30, 2026-11-30
     Faster drawing, same pixels :eng_raster_speed, 2026-12-01, 2026-12-01
     Shadow shortcut - accept one-step pixel… :eng_decide_shadow_shortcut, 2026-12-01, 2026-12-01
-    Paint fidelity rules and faster effects :active, eng_paint_fidelity_effects, 2026-12-01, 2026-12-01
+    Paint fidelity rules and faster effects :eng_paint_fidelity_effects, 2026-12-01, 2026-12-01
     Design - stream parsing, smaller image… :active, eng_design_streaming_images, 2026-12-01, 2026-12-01
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
