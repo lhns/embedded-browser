@@ -1732,8 +1732,16 @@ fn raster_at(
         })
         .collect();
     doc.set_viewport_scroll(scroll);
+    // One renderer for every canvas size: resizing keeps its glyph outline and hinting caches,
+    // which a new renderer would rebuild (a damage rect or fixed box has its own size).
     let renderer = match renderer {
-        Some((rw, rh, rend)) if *rw == w && *rh == h => rend,
+        Some((rw, rh, rend)) => {
+            if (*rw, *rh) != (w, h) {
+                ImageRenderer::resize(rend, w.into(), h.into());
+                (*rw, *rh) = (w, h);
+            }
+            rend
+        }
         slot => &mut slot.insert((w, h, new_renderer(w, h))).2,
     };
     ImageRenderer::reset(renderer);
