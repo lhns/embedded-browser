@@ -165,6 +165,70 @@ fn a_cache_miss_shows_the_background_then_fills_one_band_per_tick() {
     assert_same(&fb, &filled, "after release");
 }
 
+/// A drag of `steps` frames of 16 px (a move, a tick and a render each): the rasters it made.
+fn drag(b: &mut Browser<FileNet>, fb: &mut [u16], steps: i32) -> usize {
+    let r0 = rasters();
+    b.touch(TouchEvent::Down(Point::new(500, 560)));
+    // Past the tap slop first.
+    b.touch(TouchEvent::Move(Point::new(500, 540)));
+    for i in 1..=steps {
+        b.touch(TouchEvent::Move(Point::new(500, 540 - 16 * i)));
+        b.tick();
+        b.render_raw(fb, W);
+    }
+    rasters() - r0
+}
+
+#[test]
+fn a_drag_frame_only_blits_and_the_cache_catches_up_once_the_finger_rests() {
+    let (mut b, mut fb) = open("scroll.html");
+    at(0.0, &mut b);
+    for _ in 0..80 {
+        b.tick();
+    }
+    // 512 px: within the cache window of one screen ahead, but bands enter the window.
+    assert_eq!(
+        drag(&mut b, &mut fb, 32),
+        0,
+        "a frame that scrolls rasterizes nothing"
+    );
+    // The finger rests: each tick without a move rasterizes at most one band.
+    let mut caught_up = 0;
+    for _ in 0..40 {
+        let before = rasters();
+        b.tick();
+        assert!(rasters() - before <= 1, "more than one band in a tick");
+        caught_up += rasters() - before;
+        b.render_raw(&mut fb, W);
+    }
+    assert!(
+        caught_up >= 10,
+        "the bands the drag brought in: {caught_up}"
+    );
+    let expected = reference(&mut b);
+    assert_close(&fb, &expected, "after the catch-up");
+}
+
+#[test]
+fn a_scroll_raster_budget_lets_drag_frames_rasterize() {
+    let config = Config {
+        scroll_raster_budget_us: u32::MAX - 1,
+        ..Config::default()
+    };
+    let mut b = Browser::new(config, FileNet::default());
+    b.load(&page_url("scroll.html"));
+    settle(&mut b);
+    let mut fb = vec![0u16; W * H];
+    b.render_raw(&mut fb, W);
+    for _ in 0..80 {
+        b.tick();
+    }
+    assert!(
+        drag(&mut b, &mut fb, 32) > 0,
+        "a band per frame within the budget"
+    );
+}
+
 #[test]
 fn a_page_at_rest_completes_missing_strips_in_render() {
     let (mut b, mut fb) = open("scroll.html");

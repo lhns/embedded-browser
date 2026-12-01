@@ -1886,8 +1886,8 @@ pub(crate) fn to_rgb565(r: u32, g: u32, b: u32, t: u32) -> u16 {
 }
 
 /// [`to_rgb565`]'s channel levels per threshold: `[t][c]` for 5 and 6 bits.
-const LEVELS5: [[u8; 256]; 16] = levels(31);
-const LEVELS6: [[u8; 256]; 16] = levels(63);
+static LEVELS5: [[u8; 256]; 16] = levels(31);
+static LEVELS6: [[u8; 256]; 16] = levels(63);
 
 const fn levels(max: u32) -> [[u8; 256]; 16] {
     let mut out = [[0; 256]; 16];
