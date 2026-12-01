@@ -1,0 +1,1237 @@
+//! The script hook with a mock host (docs/js/j2-design.md, section 9): policy, collection and
+//! order, the cut and its reservation, the facade, requests, synthesised events.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
+
+use embedded_graphics_core::prelude::Point;
+
+use crate::*;
+
+// ---- a net that serves a map of URLs, holding some until released ----
+
+#[derive(Default)]
+struct SiteNet {
+    pages: HashMap<String, Response>,
+    hold: HashSet<String>,
+    held: Vec<(ReqId, Response)>,
+    done: VecDeque<(ReqId, Result<Response, NetError>)>,
+    log: Vec<Request>,
+    next: u64,
+}
+
+impl SiteNet {
+    fn page(mut self, url: &str, body: &str) -> Self {
+        self.pages.insert(
+            url.into(),
+            Response::new(url, 200, body.as_bytes().to_vec()),
+        );
+        self
+    }
+
+    fn redirect(mut self, url: &str, to: &str) -> Self {
+        let mut r = Response::new(url, 302, Vec::new());
+        r.headers.push(("Location".into(), to.into()));
+        self.pages.insert(url.into(), r);
+        self
+    }
+
+    fn release(&mut self) {
+        for (id, r) in self.held.drain(..) {
+            self.done.push_back((id, Ok(r)));
+        }
+        self.hold.clear();
+    }
+
+    fn urls(&self) -> Vec<String> {
+        self.log.iter().map(|r| r.url.clone()).collect()
+    }
+}
+
+impl Net for SiteNet {
+    fn fetch(&mut self, request: Request) -> ReqId {
+        self.next += 1;
+        let id = ReqId(self.next);
+        let r = self.pages.get(&request.url).cloned();
+        let held = self.hold.contains(&request.url);
+        self.log.push(request.clone());
+        match r {
+            Some(r) if held => self.held.push((id, r)),
+            Some(r) => self.done.push_back((id, Ok(r))),
+            None => self.done.push_back((
+                id,
+                Ok(Response::new(request.url, 404, b"not found".to_vec())),
+            )),
+        }
+        id
+    }
+
+    fn poll(&mut self) -> Option<(ReqId, Result<Response, NetError>)> {
+        self.done.pop_front()
+    }
+
+    fn cancel(&mut self, id: ReqId) {
+        self.done.retain(|(i, _)| *i != id);
+        self.held.retain(|(i, _)| *i != id);
+    }
+}
+
+// ---- a host that records its calls and runs test code ----
+
+#[derive(Default)]
+struct Calls {
+    started: Vec<Vec<PageScript>>,
+    events: Vec<(EventKind, NodeHandle)>,
+    responses: Vec<(ReqId, Result<Response, NetError>)>,
+    tasks: usize,
+    unloads: usize,
+    any: usize,
+}
+
+type StartFn = Box<dyn FnMut(&mut HostCx, &[PageScript])>;
+type EventFn = Box<dyn FnMut(&mut HostCx, &DomEvent) -> bool>;
+type TaskFn = Box<dyn FnMut(&mut HostCx)>;
+
+#[derive(Default)]
+struct Mock {
+    calls: Rc<RefCell<Calls>>,
+    on_start: Option<StartFn>,
+    on_event: Option<EventFn>,
+    on_tasks: Option<TaskFn>,
+    wake: Option<u64>,
+}
+
+impl ScriptHost for Mock {
+    fn start(&mut self, cx: &mut HostCx, scripts: &[PageScript]) {
+        let mut c = self.calls.borrow_mut();
+        c.any += 1;
+        c.started.push(scripts.to_vec());
+        drop(c);
+        if let Some(f) = self.on_start.as_mut() {
+            f(cx, scripts);
+        }
+    }
+
+    fn dispatch(&mut self, cx: &mut HostCx, ev: &DomEvent, _path: &[NodeHandle]) -> Outcome {
+        let mut c = self.calls.borrow_mut();
+        c.any += 1;
+        c.events.push((ev.kind, ev.target));
+        drop(c);
+        let prevent = self.on_event.as_mut().is_some_and(|f| f(cx, ev));
+        Outcome {
+            default_prevented: prevent,
+        }
+    }
+
+    fn on_response(&mut self, _cx: &mut HostCx, id: ReqId, r: Result<Response, NetError>) {
+        let mut c = self.calls.borrow_mut();
+        c.any += 1;
+        c.responses.push((id, r));
+    }
+
+    fn run_tasks(&mut self, cx: &mut HostCx, _budget_ms: u32) {
+        let mut c = self.calls.borrow_mut();
+        c.any += 1;
+        c.tasks += 1;
+        drop(c);
+        if let Some(f) = self.on_tasks.as_mut() {
+            f(cx);
+        }
+    }
+
+    fn next_wake(&self) -> Option<u64> {
+        self.wake
+    }
+
+    fn unload(&mut self) {
+        self.calls.borrow_mut().unloads += 1;
+    }
+}
+
+type B = Browser<SiteNet, NoStore, Mock>;
+
+fn browser(config: Config, net: SiteNet, host: Mock) -> B {
+    Browser::new(config, net).with_scripts(host)
+}
+
+fn settle<N: Net, S: BlobStore, H: ScriptHost>(b: &mut Browser<N, S, H>) {
+    for _ in 0..1000 {
+        b.tick();
+        if b.is_idle() {
+            return;
+        }
+    }
+    panic!("page did not settle");
+}
+
+fn open(config: Config, net: SiteNet, host: Mock, url: &str) -> B {
+    let mut b = browser(config, net, host);
+    b.load(url);
+    settle(&mut b);
+    b
+}
+
+fn calls(b: &B) -> std::cell::Ref<'_, Calls> {
+    b.host().calls.borrow()
+}
+
+fn sources(b: &B) -> Vec<String> {
+    calls(b)
+        .started
+        .first()
+        .map(|s| s.iter().map(|s| s.source.clone()).collect())
+        .unwrap_or_default()
+}
+
+fn shown<N: Net, S: BlobStore, H: ScriptHost>(b: &Browser<N, S, H>) -> Option<usize> {
+    let note = b.element_by_id(CUT_SHORT_ID)?;
+    b.attr(note, "data-shown").and_then(|s| s.parse().ok())
+}
+
+/// A page of `rows` paragraphs, with `script` at the start (`head`) or the end.
+fn long_page(rows: usize, script: &str, at_end: bool) -> String {
+    let mut html = String::from("<!doctype html><body>");
+    if !at_end {
+        html += script;
+    }
+    for i in 0..rows {
+        html += &format!("<p>paragraph {i} with a few words of text in it</p>");
+    }
+    if at_end {
+        html += script;
+    }
+    html
+}
+
+/// A small page heap and JS reservation, so that pages of a few hundred KB are cut.
+fn small() -> Config {
+    let mut c = Config::default();
+    c.limits.page_heap = 2 << 20;
+    c.limits.js_heap = 256 << 10;
+    c
+}
+
+const URL: &str = "http://t/index.html";
+
+// ---- policy ----
+
+#[test]
+fn the_policy_allows_all_by_default_and_origins_restrict_it() {
+    assert_eq!(Config::default().scripts, ScriptPolicy::All);
+    assert!(ScriptPolicy::All.allows("file:///sd/a.html"));
+    assert!(!ScriptPolicy::Off.allows("http://a/"));
+    let list = ScriptPolicy::Origins(vec!["http://panel.local:8123".into(), "file:".into()]);
+    assert!(list.allows("http://panel.local:8123/x?y"));
+    assert!(!list.allows("http://panel.local/"));
+    assert!(!list.allows("https://panel.local:8123/"));
+    assert!(list.allows("file:///sd/index.html"));
+    let only = ScriptPolicy::Origins(vec!["http://192.168.1.50".into()]);
+    assert!(only.allows("http://192.168.1.50:80/"));
+    assert!(!only.allows("file:///sd/index.html"));
+}
+
+#[test]
+fn an_excluded_page_makes_no_host_calls() {
+    let page = "<script>x</script><button onclick=\"y\">b</button>";
+    for policy in [
+        ScriptPolicy::Off,
+        ScriptPolicy::Origins(vec!["http://other".into()]),
+    ] {
+        let config = Config {
+            scripts: policy,
+            ..Config::default()
+        };
+        let mut b = open(
+            config,
+            SiteNet::default().page(URL, page),
+            Mock::default(),
+            URL,
+        );
+        b.touch(TouchEvent::Down(Point::new(20, 20)));
+        b.touch(TouchEvent::Up(Point::new(20, 20)));
+        b.tick();
+        assert_eq!(calls(&b).any, 0);
+    }
+    let config = Config {
+        scripts: ScriptPolicy::Origins(vec!["http://t".into()]),
+        ..Config::default()
+    };
+    let b = open(
+        config,
+        SiteNet::default().page(URL, page),
+        Mock::default(),
+        URL,
+    );
+    assert_eq!(sources(&b), ["x"]);
+}
+
+#[test]
+fn file_pages_run_scripts_by_default() {
+    let dir = std::env::temp_dir().join("eb-script-file");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("index.html"), "<script>local()</script>").unwrap();
+    let url = url::Url::from_file_path(dir.join("index.html"))
+        .unwrap()
+        .to_string();
+    let mut b = Browser::new(Config::default(), FileNet::default()).with_scripts(Mock::default());
+    b.load(&url);
+    settle(&mut b);
+    assert_eq!(b.host().calls.borrow().started[0][0].source, "local()");
+}
+
+// ---- collection and order ----
+
+#[test]
+fn scripts_run_once_in_tree_order_with_defer_async_and_module_handling() {
+    let page = r#"<head><script>one</script>
+        <script src="/two.js" defer></script>
+        <script type="module">skipped</script>
+        <script type="application/json">{"data": 1}</script>
+        </head><body>
+        <script src="three.js" async></script>
+        <script nomodule>four</script>
+        <script type="text/javascript; charset=utf-8">five</script>
+        <noscript><script>never</script></noscript>
+        <script src="/missing.js"></script>
+        </body>"#;
+    let net = SiteNet::default()
+        .page(URL, page)
+        .page("http://t/two.js", "two")
+        .page("http://t/three.js", "three");
+    let b = open(Config::default(), net, Mock::default(), URL);
+    assert_eq!(sources(&b), ["one", "two", "three", "four", "five"]);
+    assert_eq!(calls(&b).started.len(), 1);
+    let s = &calls(&b).started[0];
+    assert_eq!(s[1].src.as_deref(), Some("http://t/two.js"));
+    assert_eq!(s[0].src, None);
+}
+
+#[test]
+fn a_page_without_scripts_gets_no_host_calls_and_no_reservation() {
+    let page = long_page(4000, "", false);
+    let mut plain = Browser::new(small(), SiteNet::default().page(URL, &page));
+    plain.load(URL);
+    settle(&mut plain);
+    let b = open(
+        small(),
+        SiteNet::default().page(URL, &page),
+        Mock::default(),
+        URL,
+    );
+    assert_eq!(calls(&b).any, 0);
+    assert!(shown(&b).is_some());
+    assert_eq!(shown(&b), shown(&plain));
+}
+
+#[test]
+fn without_a_host_a_script_page_is_cut_as_today() {
+    let page = long_page(4000, "<script>x</script>", false);
+    let mut none = Browser::new(small(), SiteNet::default().page(URL, &page));
+    none.load(URL);
+    settle(&mut none);
+    let mut off = small();
+    off.scripts = ScriptPolicy::Off;
+    let off = open(
+        off,
+        SiteNet::default().page(URL, &page),
+        Mock::default(),
+        URL,
+    );
+    assert!(shown(&none).is_some());
+    assert_eq!(shown(&none), shown(&off));
+}
+
+// ---- the cut ----
+
+#[test]
+fn the_reservation_shrinks_the_cut_deterministically() {
+    let page = long_page(4000, "<script>x</script>", false);
+    let without = {
+        let mut b = Browser::new(small(), SiteNet::default().page(URL, &page));
+        b.load(URL);
+        settle(&mut b);
+        shown(&b).unwrap()
+    };
+    let with: Vec<usize> = (0..2)
+        .map(|_| {
+            let b = open(
+                small(),
+                SiteNet::default().page(URL, &page),
+                Mock::default(),
+                URL,
+            );
+            assert_eq!(sources(&b), ["x"]);
+            assert_eq!(b.engine.js_reserve(), 256 << 10);
+            shown(&b).unwrap()
+        })
+        .collect();
+    assert_eq!(with[0], with[1]);
+    assert!(with[0] < without, "{} >= {without}", with[0]);
+    // About the reservation's worth of text less (41 B per text byte).
+    let less = without - with[0];
+    assert!((3 << 10..12 << 10).contains(&less), "{less} B less");
+}
+
+#[test]
+fn a_script_lost_to_the_cut_stops_every_script() {
+    let page = long_page(4000, "<script>last</script>", true)
+        .replace("<body>", "<body><script>first</script>");
+    let without = {
+        let mut b = Browser::new(small(), SiteNet::default().page(URL, &page));
+        b.load(URL);
+        settle(&mut b);
+        shown(&b).unwrap()
+    };
+    let b = open(
+        small(),
+        SiteNet::default().page(URL, &page),
+        Mock::default(),
+        URL,
+    );
+    assert_eq!(calls(&b).any, 0, "no script runs");
+    assert_eq!(b.engine.js_reserve(), 0);
+    // Cut as if it had no scripts.
+    assert_eq!(shown(&b), Some(without));
+}
+
+#[test]
+fn a_script_after_a_parse_stop_stops_every_script() {
+    let mut config = small();
+    config.limits.dom_nodes = 500;
+    let page = long_page(2000, "<SCRIPT>late</SCRIPT>", true)
+        .replace("<body>", "<body><script>first</script>");
+    let b = open(
+        config.clone(),
+        SiteNet::default().page(URL, &page),
+        Mock::default(),
+        URL,
+    );
+    assert!(shown(&b).is_some());
+    assert_eq!(calls(&b).any, 0);
+    // Without the late script the same page runs its first one.
+    let page = long_page(2000, "", true).replace("<body>", "<body><script>first</script>");
+    let b = open(
+        config,
+        SiteNet::default().page(URL, &page),
+        Mock::default(),
+        URL,
+    );
+    assert_eq!(sources(&b), ["first"]);
+}
+
+#[test]
+fn script_fetches_do_not_hold_the_first_cut() {
+    // A page that loses content to the cut waits for its subresources (up to CUT_WAIT_MS),
+    // but its scripts are fetched after the cut and do not count.
+    let page = long_page(4000, "<script src=\"/slow.js\"></script>", false);
+    let mut net = SiteNet::default()
+        .page(URL, &page)
+        .page("http://t/slow.js", "slow");
+    net.hold.insert("http://t/slow.js".into());
+    let mut b = browser(small(), net, Mock::default());
+    b.engine.set_clock(0.0);
+    b.load(URL);
+    for _ in 0..5 {
+        b.tick();
+    }
+    // Cut and laid out at once, with the script still out.
+    assert!(shown(&b).is_some());
+    assert!(b.render_raw(&mut vec![0; 1024 * 600], 1024).area() > 0);
+    assert!(calls(&b).started.is_empty());
+    assert!(!b.is_idle(), "a script in flight keeps the page loading");
+    b.net_mut().release();
+    settle(&mut b);
+    assert_eq!(sources(&b), ["slow"]);
+}
+
+#[test]
+fn dom_content_loaded_comes_with_start_and_load_once_subresources_are_in() {
+    let page = r#"<script>s</script><img src="/a.png">"#;
+    let png = {
+        use image::ImageEncoder;
+        let mut out = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(&[0, 0, 0], 1, 1, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        out
+    };
+    let mut net = SiteNet::default().page(URL, page);
+    net.pages.insert(
+        "http://t/a.png".into(),
+        Response::new("http://t/a.png", 200, png),
+    );
+    net.hold.insert("http://t/a.png".into());
+    let mut b = browser(Config::default(), net, Mock::default());
+    b.load(URL);
+    for _ in 0..5 {
+        b.tick();
+    }
+    assert_eq!(calls(&b).started.len(), 1);
+    assert!(!calls(&b).events.iter().any(|e| e.0 == EventKind::Load));
+    assert!(!b.is_idle());
+    b.net_mut().release();
+    settle(&mut b);
+    let loads: Vec<_> = calls(&b)
+        .events
+        .iter()
+        .filter(|e| e.0 == EventKind::Load)
+        .map(|e| e.1)
+        .collect();
+    assert_eq!(loads.len(), 1);
+    assert!(calls(&b).tasks > 0);
+}
+
+#[test]
+fn navigation_unloads_the_host_and_runs_the_next_page() {
+    let net = SiteNet::default()
+        .page(URL, "<script>a</script>")
+        .page("http://t/b.html", "<script>b</script>");
+    let mut b = open(Config::default(), net, Mock::default(), URL);
+    b.load("http://t/b.html");
+    settle(&mut b);
+    assert_eq!(calls(&b).unloads, 1);
+    assert_eq!(calls(&b).started.len(), 2);
+    assert_eq!(calls(&b).started[1][0].source, "b");
+}
+
+// ---- the facade ----
+
+/// Open `page` and run `f` in the host's `start`.
+fn with_dom(page: &str, f: impl FnMut(&mut HostCx, &[PageScript]) + 'static) -> B {
+    with_dom_config(Config::default(), page, f)
+}
+
+fn with_dom_config(
+    config: Config,
+    page: &str,
+    f: impl FnMut(&mut HostCx, &[PageScript]) + 'static,
+) -> B {
+    let host = Mock {
+        on_start: Some(Box::new(f)),
+        ..Mock::default()
+    };
+    open(config, SiteNet::default().page(URL, page), host, URL)
+}
+
+#[test]
+fn the_facade_reads_and_changes_the_tree() {
+    let out = Rc::new(RefCell::new(Vec::<String>::new()));
+    let o = out.clone();
+    let b = with_dom(
+        r#"<body><ul id="l"><li class="a">one</li><li>two</li></ul><script>s</script></body>"#,
+        move |cx, scripts| {
+            let d = &mut *cx.dom;
+            let mut o = o.borrow_mut();
+            let list = d.element_by_id("l").unwrap();
+            assert_eq!(d.tag(list).as_deref(), Some("ul"));
+            assert_eq!(d.kind(d.document()), Some(NodeKind::Document));
+            assert_eq!(d.parent(scripts[0].node), d.body());
+            let items = d.query_selector_all(d.document(), "li").unwrap();
+            assert_eq!(items.len(), 2);
+            assert_eq!(d.query_selector(list, "li.a").unwrap(), Some(items[0]));
+            assert!(d.matches(items[0], ".a").unwrap());
+            assert_eq!(d.closest(items[1], "ul").unwrap(), Some(list));
+            assert!(matches!(
+                d.query_selector(list, "li["),
+                Err(DomError::Syntax(_))
+            ));
+            assert_eq!(d.next_sibling(items[0]), Some(items[1]));
+            assert_eq!(d.text(list), "onetwo");
+            // Create, insert, move.
+            let li = d.create_element("LI").unwrap();
+            assert!(!d.is_connected(li));
+            let t = d.create_text("three").unwrap();
+            d.insert_before(li, t, None).unwrap();
+            d.insert_before(list, li, Some(items[0])).unwrap();
+            assert!(d.is_connected(li));
+            assert_eq!(d.first_child(list), Some(li));
+            assert_eq!(d.insert_before(li, list, None), Err(DomError::Hierarchy));
+            // Fragments insert their children.
+            let f = d.parse_fragment("<li>x</li><li>y</li>").unwrap();
+            assert_eq!(d.kind(f), Some(NodeKind::Fragment));
+            d.insert_before(list, f, None).unwrap();
+            assert_eq!(d.children(list).len(), 5);
+            assert!(d.children(f).is_empty());
+            // Attributes and classes.
+            d.set_attr(li, "class", "new b").unwrap();
+            assert!(d.matches(li, ".b").unwrap());
+            d.remove_attr(li, "class");
+            assert_eq!(d.attr(li, "class"), None);
+            // innerHTML in the element's context, outerHTML.
+            d.set_inner_html(items[1], "<b>bold</b> text").unwrap();
+            assert_eq!(d.inner_html(items[1]), "<b>bold</b> text");
+            assert_eq!(d.outer_html(items[1]), "<li><b>bold</b> text</li>");
+            // Inline style.
+            d.set_style_property(li, "color", "red");
+            assert_eq!(d.style_property(li, "color").as_deref(), Some("red"));
+            assert!(d.style_text(li).contains("color: red"));
+            o.push(d.inner_html(list));
+        },
+    );
+    assert_eq!(b.host().calls.borrow().started.len(), 1);
+    let html = out.borrow()[0].clone();
+    assert!(
+        html.starts_with("<li>three</li><li class=\"a\">one</li>"),
+        "{html}"
+    );
+    // The change is on the page.
+    let l = b.element_by_id("l").unwrap();
+    assert_eq!(b.tag(l).as_deref(), Some("ul"));
+}
+
+#[test]
+fn inner_html_parses_in_the_context_of_a_table() {
+    let rows = Rc::new(RefCell::new(0));
+    let r = rows.clone();
+    with_dom(
+        r#"<table><tbody id="t"><tr><td>a</td></tr></tbody></table><script>s</script>"#,
+        move |cx, _| {
+            let t = cx.dom.element_by_id("t").unwrap();
+            cx.dom
+                .set_inner_html(t, "<tr><td>1</td></tr><tr><td>2</td></tr>")
+                .unwrap();
+            *r.borrow_mut() = cx.dom.query_selector_all(t, "tr").unwrap().len();
+        },
+    );
+    assert_eq!(*rows.borrow(), 2);
+}
+
+#[test]
+fn removal_detaches_and_release_frees() {
+    let seen = Rc::new(RefCell::new(None));
+    let s = seen.clone();
+    with_dom(
+        r#"<div id="d"><p id="p">x</p></div><script>s</script>"#,
+        move |cx, _| {
+            let d = &mut *cx.dom;
+            let p = d.element_by_id("p").unwrap();
+            let text = d.first_child(p).unwrap();
+            d.detach(p);
+            // Detached, not dropped: the node and its subtree stay valid.
+            assert!(d.exists(p) && !d.is_connected(p));
+            assert_eq!(d.parent(p), None);
+            assert_eq!(d.text(p), "x");
+            assert_eq!(d.element_by_id("p"), None);
+            // `innerHTML` replacement detaches the old children too.
+            let div = d.element_by_id("d").unwrap();
+            let q = d.create_element("q").unwrap();
+            d.insert_before(div, q, None).unwrap();
+            d.set_inner_html(div, "<i>new</i>").unwrap();
+            assert!(d.exists(q) && !d.is_connected(q));
+            // A node with a parent or in the document is not released.
+            assert!(!d.release(text));
+            assert!(!d.release(div));
+            assert!(d.release(p));
+            assert!(!d.exists(p) && !d.exists(text));
+            assert!(!d.release(p));
+            // A dead handle reads as empty and ignores writes.
+            assert_eq!(d.text(p), "");
+            assert_eq!(d.tag(p), None);
+            d.set_attr(p, "a", "b").unwrap();
+            *s.borrow_mut() = Some(d.exists(q));
+        },
+    );
+    assert_eq!(*seen.borrow(), Some(true));
+}
+
+#[test]
+fn detached_nodes_are_charged_until_the_page_heap_is_exhausted() {
+    let made = Rc::new(RefCell::new((0usize, None)));
+    let m = made.clone();
+    let b = with_dom_config(small(), "<p>x</p><script>s</script>", move |cx, _| {
+        let mut held = Vec::new();
+        loop {
+            match cx.dom.create_element("div") {
+                Ok(n) => held.push(n),
+                Err(e) => {
+                    *m.borrow_mut() = (held.len(), Some(e));
+                    break;
+                }
+            }
+            assert!(held.len() < 100_000, "no limit");
+        }
+        // Freeing makes room again.
+        for n in held.drain(..100) {
+            assert!(cx.dom.release(n));
+        }
+        cx.dom.create_element("div").unwrap();
+    });
+    let (count, err) = made.borrow().clone();
+    assert_eq!(err, Some(DomError::HeapExhausted));
+    // About (2 MB - 256 KB - the page) / 380 B.
+    assert!((3000..5000).contains(&count), "{count} nodes");
+    // The charge is in the ledger once the page is checked again.
+    assert!(b.engine.ledger() > count * 300, "{}", b.engine.ledger());
+}
+
+#[test]
+fn a_string_over_script_bytes_is_refused() {
+    let res = Rc::new(RefCell::new(None));
+    let r = res.clone();
+    let mut config = Config::default();
+    config.limits.script_bytes = 1000;
+    with_dom_config(config, "<p id=p>x</p><script>s</script>", move |cx, _| {
+        let p = cx.dom.element_by_id("p").unwrap();
+        *r.borrow_mut() = Some(cx.dom.set_attr(p, "data-x", &"y".repeat(1001)));
+    });
+    assert_eq!(*res.borrow(), Some(Err(DomError::HeapExhausted)));
+}
+
+#[test]
+fn form_controls_take_values_and_checkedness() {
+    let res = Rc::new(RefCell::new(Vec::new()));
+    let r = res.clone();
+    with_dom(
+        r#"<input id=t value=a><input id=r1 type=radio name=g checked><input id=r2 type=radio name=g><script>s</script>"#,
+        move |cx, _| {
+            let d = &mut *cx.dom;
+            let (t, r1, r2) = (
+                d.element_by_id("t").unwrap(),
+                d.element_by_id("r1").unwrap(),
+                d.element_by_id("r2").unwrap(),
+            );
+            d.set_value(t, "typed").unwrap();
+            d.set_checked(r2, true);
+            r.borrow_mut().extend([
+                d.value(t),
+                d.checked(r1).map(|c| c.to_string()),
+                d.checked(r2).map(|c| c.to_string()),
+            ]);
+        },
+    );
+    assert_eq!(
+        *res.borrow(),
+        [
+            Some("typed".into()),
+            Some("false".into()),
+            Some("true".into())
+        ]
+    );
+}
+
+#[test]
+fn a_template_has_its_content() {
+    let res = Rc::new(RefCell::new(String::new()));
+    let r = res.clone();
+    with_dom(
+        r#"<template id=tpl><div class=card>c</div></template><div id=out></div><script>s</script>"#,
+        move |cx, _| {
+            let d = &mut *cx.dom;
+            let tpl = d.element_by_id("tpl").unwrap();
+            let content = d.template_content(tpl).unwrap();
+            let card = d.clone_node(content, true).unwrap();
+            let out = d.element_by_id("out").unwrap();
+            d.insert_before(out, card, None).unwrap();
+            *r.borrow_mut() = d.inner_html(out);
+        },
+    );
+    assert_eq!(*res.borrow(), "<div class=\"card\">c</div>");
+}
+
+// ---- mutations reach the cut check and the screen ----
+
+/// After `mutate` runs in a tick (as a host task), whether the next cut check sees
+/// relayout damage (it skips its walk otherwise), and the area the next frame redraws.
+fn damage_of(page: &str, mutate: impl Fn(&mut dyn Dom) + 'static) -> (bool, u32) {
+    let go = Rc::new(RefCell::new(false));
+    let g = go.clone();
+    let host = Mock {
+        on_tasks: Some(Box::new(move |cx| {
+            if std::mem::take(&mut *g.borrow_mut()) {
+                mutate(&mut *cx.dom);
+            }
+        })),
+        ..Mock::default()
+    };
+    let mut b = open(
+        Config::default(),
+        SiteNet::default().page(URL, page),
+        host,
+        URL,
+    );
+    let mut fb = vec![0u16; 1024 * 600];
+    b.render_raw(&mut fb, 1024);
+    *go.borrow_mut() = true;
+    b.engine.count_cut_walks(true);
+    b.tick();
+    let walked = b.engine.count_cut_walks(false);
+    (walked, b.render_raw(&mut fb, 1024).area())
+}
+
+const DAMAGE_PAGE: &str = r#"<style>.wide{width:600px}</style>
+    <body style="margin:0;font:20px sans-serif">
+    <div id=box style="width:300px">box</div><ul id=list><li id=a>a</li><li>b</li></ul>
+    <p id=para>text</p><div id=hidden style="display:none"><p>h</p></div><script>s</script>"#;
+
+fn by_id(d: &dyn Dom, id: &str) -> NodeHandle {
+    d.element_by_id(id).unwrap()
+}
+
+#[test]
+fn every_kind_of_mutation_reaches_the_cut_check() {
+    type Case = (&'static str, fn(&mut dyn Dom));
+    let cases: [Case; 10] = [
+        ("insert", |d| {
+            let li = d.create_element("li").unwrap();
+            let l = by_id(d, "list");
+            d.insert_before(l, li, None).unwrap();
+        }),
+        ("remove", |d| {
+            let a = by_id(d, "a");
+            d.detach(a);
+        }),
+        ("text", |d| {
+            let p = by_id(d, "para");
+            let t = d.first_child(p).unwrap();
+            d.set_text(t, "a much longer text than before").unwrap();
+        }),
+        ("text content", |d| {
+            let p = by_id(d, "para");
+            d.set_text(p, "replaced").unwrap();
+        }),
+        ("attribute", |d| {
+            let b = by_id(d, "box");
+            d.set_attr(b, "style", "width:500px").unwrap();
+        }),
+        ("class", |d| {
+            let p = by_id(d, "para");
+            d.set_attr(p, "class", "wide").unwrap();
+        }),
+        ("hidden", |d| {
+            let b = by_id(d, "para");
+            d.set_attr(b, "hidden", "").unwrap();
+        }),
+        ("inline style", |d| {
+            let b = by_id(d, "box");
+            d.set_style_property(b, "width", "600px");
+        }),
+        ("innerHTML", |d| {
+            let l = by_id(d, "list");
+            d.set_inner_html(l, "<li>x</li><li>y</li><li>z</li>")
+                .unwrap();
+        }),
+        ("insert under a hidden parent", |d| {
+            let h = by_id(d, "hidden");
+            let p = d.create_element("p").unwrap();
+            d.insert_before(h, p, None).unwrap();
+        }),
+    ];
+    for (name, mutate) in cases {
+        let (walked, area) = damage_of(DAMAGE_PAGE, mutate);
+        assert!(walked, "{name}: the cut check skipped its walk");
+        if name != "insert under a hidden parent" {
+            assert!(area > 0, "{name}: nothing redrawn");
+            assert!(area < 1024 * 600, "{name}: a full redraw");
+        }
+    }
+}
+
+// ---- the slab ----
+
+#[test]
+fn the_cut_charges_the_slots_scripts_filled_and_freed() {
+    // A page that fits: no slot is emptied by a cut.
+    let page = "<p>x</p><script>s</script>";
+    let host = Mock {
+        on_start: Some(Box::new(|cx, _| {
+            let made: Vec<_> = (0..200)
+                .map(|_| cx.dom.create_element("i").unwrap())
+                .collect();
+            for n in made {
+                assert!(cx.dom.release(n));
+            }
+        })),
+        ..Mock::default()
+    };
+    let b = open(
+        Config::default(),
+        SiteNet::default().page(URL, page),
+        host,
+        URL,
+    );
+    // 200 slots past the parse's, all empty again: charged as emptied, not missed (the
+    // parse's count alone would see none, the live nodes being as many as before).
+    let extra = b.engine.slab_extra();
+    assert!((190..=200).contains(&extra), "{extra}");
+    // Less one: the parse's count leaves out the document node.
+    let emptied = b.engine.emptied_slots();
+    assert!(
+        (extra - 1..=extra).contains(&emptied),
+        "{emptied} of {extra}"
+    );
+}
+
+#[test]
+fn freed_slots_reused_by_scripts_are_not_counted_twice() {
+    let host = Mock {
+        on_start: Some(Box::new(|cx, _| {
+            let made: Vec<_> = (0..100)
+                .map(|_| cx.dom.create_element("i").unwrap())
+                .collect();
+            for n in made {
+                cx.dom.release(n);
+            }
+            // These take the slots just freed.
+            for _ in 0..50 {
+                cx.dom.create_element("i").unwrap();
+            }
+        })),
+        ..Mock::default()
+    };
+    let page = "<p>x</p><script>s</script>";
+    let b = open(
+        Config::default(),
+        SiteNet::default().page(URL, page),
+        host,
+        URL,
+    );
+    let extra = b.engine.slab_extra();
+    assert!((90..=100).contains(&extra), "{extra}");
+}
+
+#[test]
+fn a_page_the_cut_filled_leaves_scripts_no_room_for_nodes() {
+    let res = Rc::new(RefCell::new(None));
+    let r = res.clone();
+    let host = Mock {
+        on_start: Some(Box::new(move |cx, _| {
+            let made = (0..50)
+                .map(|_| cx.dom.create_element("i"))
+                .collect::<Vec<_>>();
+            *r.borrow_mut() = made.into_iter().find_map(Result::err);
+        })),
+        ..Mock::default()
+    };
+    let page = long_page(4000, "<script>s</script>", false);
+    open(small(), SiteNet::default().page(URL, &page), host, URL);
+    assert_eq!(*res.borrow(), Some(DomError::HeapExhausted));
+}
+
+#[test]
+fn a_cut_after_scripts_ran_writes_the_note_without_a_figure() {
+    let go = Rc::new(RefCell::new(false));
+    let g = go.clone();
+    let host = Mock {
+        on_tasks: Some(Box::new(move |cx| {
+            if std::mem::take(&mut *g.borrow_mut()) {
+                // Far more boxes than the budget holds: the next resolve cuts them.
+                let body = cx.dom.body().unwrap();
+                for i in 0.. {
+                    // Until the room for new nodes runs out.
+                    let Ok(p) = cx.dom.create_element("p") else {
+                        break;
+                    };
+                    let Ok(t) = cx.dom.create_text(&format!("added paragraph {i}")) else {
+                        break;
+                    };
+                    cx.dom.insert_before(p, t, None).unwrap();
+                    cx.dom.insert_before(body, p, None).unwrap();
+                }
+            }
+        })),
+        ..Mock::default()
+    };
+    let mut b = open(
+        small(),
+        SiteNet::default().page(URL, "<p>top</p><script>s</script>"),
+        host,
+        URL,
+    );
+    assert_eq!(b.element_by_id(CUT_SHORT_ID), None);
+    *go.borrow_mut() = true;
+    b.tick();
+    settle(&mut b);
+    let note = b.element_by_id(CUT_SHORT_ID).expect("cut");
+    assert_eq!(b.attr(note, "data-shown"), None);
+    assert!(b.engine.ledger() <= (2 << 20) - (256 << 10));
+}
+
+// ---- requests ----
+
+#[test]
+fn script_requests_are_same_origin_only() {
+    let ids = Rc::new(RefCell::new(Vec::new()));
+    let i = ids.clone();
+    let host = Mock {
+        on_start: Some(Box::new(move |cx, _| {
+            let mut i = i.borrow_mut();
+            let mut get = |u: &str| cx.net.fetch(Request::get(u, 0));
+            i.push(("relative", get("/api/states")));
+            i.push(("absolute", get("http://t/x")));
+            i.push(("other host", get("http://evil/x")));
+            i.push(("other port", get("http://t:8080/x")));
+            i.push(("https", get("https://t/x")));
+            i.push(("redirect", get("http://t/away")));
+            let mut r = Request::get("http://t/h", 0);
+            r.headers.push(("Cookie".into(), "a=b".into()));
+            r.headers.push(("X-Ok".into(), "1".into()));
+            i.push(("headers", cx.net.fetch(r)));
+        })),
+        ..Mock::default()
+    };
+    let net = SiteNet::default()
+        .page(URL, "<script>s</script>")
+        .page("http://t/api/states", "[]")
+        .page("http://t/x", "x")
+        .page("http://t/h", "h")
+        .redirect("http://t/away", "http://evil/x");
+    let mut b = browser(Config::default(), net, host);
+    b.load(URL);
+    settle(&mut b);
+    for _ in 0..5 {
+        b.tick();
+    }
+    let ids = ids.borrow();
+    let ok: Vec<_> = ids
+        .iter()
+        .filter(|(_, r)| r.is_ok())
+        .map(|(n, _)| *n)
+        .collect();
+    assert_eq!(ok, ["relative", "absolute", "redirect", "headers"]);
+    let urls = b.net().urls();
+    assert!(urls.contains(&"http://t/api/states".to_string()));
+    assert!(!urls.contains(&"https://t/x".to_string()));
+    let sent = b.net().log.iter().find(|r| r.url == "http://t/h").unwrap();
+    assert!(sent.headers.iter().any(|(k, _)| k == "X-Ok"));
+    assert!(
+        !sent
+            .headers
+            .iter()
+            .any(|(k, v)| k == "Cookie" && v == "a=b")
+    );
+    assert_eq!(sent.max_bytes, Limits::default().script_bytes);
+    // The redirect to another origin fails; the others answer.
+    let c = calls(&b);
+    let by = |n: &str| {
+        let id = *ids
+            .iter()
+            .find(|(m, _)| *m == n)
+            .unwrap()
+            .1
+            .as_ref()
+            .unwrap();
+        c.responses
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, r)| r.clone())
+    };
+    assert!(by("relative").unwrap().is_ok());
+    assert!(matches!(by("redirect"), Some(Err(NetError::Failed(_)))));
+}
+
+#[test]
+fn a_file_page_requests_file_urls_only() {
+    let res = Rc::new(RefCell::new(Vec::new()));
+    let r = res.clone();
+    let dir = std::env::temp_dir().join("eb-script-file-req");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("index.html"), "<script>s</script>").unwrap();
+    std::fs::write(dir.join("data.json"), "{}").unwrap();
+    let url = url::Url::from_file_path(dir.join("index.html"))
+        .unwrap()
+        .to_string();
+    let host = Mock {
+        on_start: Some(Box::new(move |cx, _| {
+            r.borrow_mut()
+                .push(cx.net.fetch(Request::get("data.json", 0)).is_ok());
+            r.borrow_mut()
+                .push(cx.net.fetch(Request::get("http://t/x", 0)).is_ok());
+        })),
+        ..Mock::default()
+    };
+    let mut b = Browser::new(Config::default(), FileNet::default()).with_scripts(host);
+    b.load(&url);
+    settle(&mut b);
+    assert_eq!(*res.borrow(), [true, false]);
+}
+
+// ---- events ----
+
+/// A form page: the host records events; `prevent` prevents the given kinds.
+fn form_page(prevent: &'static [EventKind]) -> B {
+    let host = Mock {
+        on_event: Some(Box::new(move |_, ev| prevent.contains(&ev.kind))),
+        ..Mock::default()
+    };
+    let page = r#"<body style="margin:0;font:20px sans-serif">
+        <form id=f action="/go" method=get>
+        <input id=q name=q style="display:block;width:300px;height:30px">
+        <input id=cb type=checkbox name=c style="display:block;width:30px;height:30px">
+        <button id=b style="display:block;width:100px;height:30px">Go</button>
+        </form><p id=far style="height:100px">far</p><script>s</script></body>"#;
+    let net = SiteNet::default()
+        .page(URL, page)
+        .page("http://t/go?q=", "<p>went</p>");
+    let c = Config {
+        keyboard: false,
+        ..Config::default()
+    };
+    open(c, net, host, URL)
+}
+
+fn tap(b: &mut B, id: &str) {
+    let p = match id {
+        "away" => Point::new(600, 400),
+        id => b.engine.center(b.element_by_id(id).unwrap()),
+    };
+    b.touch(TouchEvent::Down(p));
+    b.touch(TouchEvent::Up(p));
+    settle(b);
+}
+
+fn kinds(b: &B) -> Vec<EventKind> {
+    calls(b).events.iter().map(|e| e.0).collect()
+}
+
+#[test]
+fn a_submit_button_click_fires_submit_and_preventing_it_stops_the_form() {
+    let mut b = form_page(&[]);
+    let form = b.element_by_id("f").unwrap();
+    tap(&mut b, "b");
+    let c = calls(&b);
+    let submit: Vec<_> = c
+        .events
+        .iter()
+        .filter(|e| e.0 == EventKind::Submit)
+        .collect();
+    assert_eq!(submit.len(), 1);
+    assert_eq!(submit[0].1, form);
+    drop(c);
+    assert!(b.url().unwrap().starts_with("http://t/go"), "{:?}", b.url());
+
+    let mut b = form_page(&[EventKind::Submit]);
+    tap(&mut b, "b");
+    assert_eq!(b.url(), Some(URL));
+}
+
+#[test]
+fn enter_fires_submit_and_a_prevented_enter_submits_nothing() {
+    let mut b = form_page(&[EventKind::Submit]);
+    tap(&mut b, "q");
+    b.key(Key::Enter);
+    settle(&mut b);
+    assert!(kinds(&b).contains(&EventKind::Submit));
+    assert_eq!(b.url(), Some(URL));
+
+    let mut b = form_page(&[EventKind::KeyDown]);
+    tap(&mut b, "q");
+    b.key(Key::Enter);
+    settle(&mut b);
+    assert!(!kinds(&b).contains(&EventKind::Submit));
+    assert_eq!(b.url(), Some(URL));
+}
+
+#[test]
+fn change_fires_for_a_toggled_checkbox_and_an_edited_field_on_blur() {
+    let mut b = form_page(&[]);
+    let (cb, q) = (
+        b.element_by_id("cb").unwrap(),
+        b.element_by_id("q").unwrap(),
+    );
+    tap(&mut b, "cb");
+    assert_eq!(b.checked(cb), Some(true));
+    let changes = |b: &B| {
+        calls(b)
+            .events
+            .iter()
+            .filter(|e| e.0 == EventKind::Change)
+            .map(|e| e.1)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(changes(&b), [cb]);
+    // Focus the field, blur it unchanged: no change. Edit it and blur: change.
+    tap(&mut b, "q");
+    tap(&mut b, "away");
+    assert_eq!(changes(&b), [cb]);
+    tap(&mut b, "q");
+    b.text_input("hi");
+    tap(&mut b, "away");
+    assert_eq!(changes(&b), [cb, q]);
+    // A prevented click toggles nothing and fires no change.
+    let mut b = form_page(&[EventKind::Click]);
+    tap(&mut b, "cb");
+    assert_eq!(b.checked(b.element_by_id("cb").unwrap()), Some(false));
+    assert!(changes(&b).is_empty());
+}
+
+#[test]
+fn the_host_sees_events_before_the_sink() {
+    let order = Rc::new(RefCell::new(Vec::new()));
+    let o = order.clone();
+    let host = Mock {
+        on_event: Some(Box::new(move |_, ev| {
+            o.borrow_mut().push(("host", ev.kind));
+            false
+        })),
+        ..Mock::default()
+    };
+    let mut b = open(
+        Config::default(),
+        SiteNet::default().page(URL, "<p style=\"height:200px\">p</p><script>s</script>"),
+        host,
+        URL,
+    );
+    let o = order.clone();
+    b.on_event(move |ev, _| {
+        o.borrow_mut().push(("sink", ev.kind));
+        Outcome::default()
+    });
+    order.borrow_mut().clear();
+    b.touch(TouchEvent::Down(Point::new(20, 20)));
+    let o = order.borrow();
+    assert_eq!(o[0], ("host", EventKind::PointerDown));
+    assert_eq!(o[1], ("sink", EventKind::PointerDown));
+}
+
+// ---- wake and idle ----
+
+#[test]
+fn next_wake_is_the_hosts_timer_and_timers_do_not_keep_the_page_busy() {
+    let host = Mock {
+        wake: Some(1500),
+        ..Mock::default()
+    };
+    let mut b = browser(
+        Config::default(),
+        SiteNet::default().page(URL, "<script>s</script>"),
+        host,
+    );
+    b.engine.set_clock(1000.0);
+    assert_eq!(b.next_wake(), None, "nothing runs before the page");
+    b.load(URL);
+    settle(&mut b);
+    assert!(b.is_idle());
+    assert_eq!(b.next_wake(), Some(500));
+    // Without a host there is never a wake.
+    let mut plain = Browser::new(
+        Config::default(),
+        SiteNet::default().page(URL, "<script>s</script>"),
+    );
+    plain.load(URL);
+    settle(&mut plain);
+    assert_eq!(plain.next_wake(), None);
+}
+
+#[test]
+fn script_logs_reach_the_logger() {
+    let lines = Rc::new(RefCell::new(Vec::new()));
+    let l = lines.clone();
+    let host = Mock {
+        on_start: Some(Box::new(|cx, _| {
+            (cx.log)(LogLine::new(LogLevel::Info, "hello"));
+        })),
+        ..Mock::default()
+    };
+    let mut b = browser(
+        Config::default(),
+        SiteNet::default().page(URL, "<script type=module>m</script><script>s</script>"),
+        host,
+    );
+    b.set_logger(move |line| l.borrow_mut().push(line.message));
+    b.load(URL);
+    settle(&mut b);
+    let lines = lines.borrow();
+    assert!(lines.iter().any(|m| m == "hello"));
+    assert!(lines.iter().any(|m| m.contains("module")));
+}

@@ -1,0 +1,335 @@
+//! The script hook (docs/js/j2-design.md, ADR 0011): where a script engine plugs into the core.
+//!
+//! The core collects a page's scripts once it is styled and cut, and calls a [`ScriptHost`] on
+//! the DOM thread: to run them, to dispatch events before their default action, with the
+//! responses to the requests scripts made, and once per [`tick`](crate::Browser::tick) for
+//! timers and queued tasks. The host reads and changes the page through the [`Dom`] facade and
+//! reaches the network through [`HostNet`]. Neither has Blitz or engine types in it, so a Rust
+//! engine can bind against the same traits.
+//!
+//! Without a host ([`NoScripts`], the default) none of this runs: a page with scripts is shown
+//! as a page without them.
+
+use crate::blob::BlobStore;
+use crate::events::{DomEvent, NodeHandle, Outcome};
+use crate::net::{NetError, ReqId, Request, Response};
+
+/// Which pages run their scripts ([`Config::scripts`](crate::Config::scripts)).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ScriptPolicy {
+    /// Every origin, `file:` pages included.
+    #[default]
+    All,
+    /// Only pages whose document URL (after redirects) has one of these origins, written as
+    /// `scheme://host[:port]` with the default port left out (`http://192.168.1.50`,
+    /// `http://panel.local:8123`). The entry `file:` stands for every local page.
+    Origins(Vec<String>),
+    /// No page runs scripts.
+    Off,
+}
+
+impl ScriptPolicy {
+    /// Whether a document at `url` may run its scripts.
+    pub fn allows(&self, url: &str) -> bool {
+        match self {
+            ScriptPolicy::All => true,
+            ScriptPolicy::Off => false,
+            ScriptPolicy::Origins(list) => {
+                let Ok(url) = url::Url::parse(url) else {
+                    return false;
+                };
+                if url.scheme() == "file" {
+                    return list.iter().any(|o| o.trim() == "file:");
+                }
+                let origin = url.origin();
+                origin.is_tuple()
+                    && list
+                        .iter()
+                        .any(|o| url::Url::parse(o.trim()).is_ok_and(|o| o.origin() == origin))
+            }
+        }
+    }
+}
+
+/// A classic script of the page, in tree order, ready to run.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct PageScript {
+    /// The `<script>` element.
+    pub node: NodeHandle,
+    /// The resolved `src` URL, or `None` for an inline script.
+    pub src: Option<String>,
+    /// The script's text.
+    pub source: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LogLevel {
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+/// A line for the board's log: console output, a script error, an unsupported API used.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogLine {
+    pub level: LogLevel,
+    pub message: String,
+}
+
+impl LogLine {
+    pub fn new(level: LogLevel, message: impl Into<String>) -> Self {
+        Self {
+            level,
+            message: message.into(),
+        }
+    }
+}
+
+/// A script engine, called by the core on the DOM thread (docs/js/j2-design.md, section 2).
+///
+/// Per document: [`start`](Self::start) once, after the first cut, with every script in;
+/// then [`dispatch`](Self::dispatch), [`on_response`](Self::on_response) and
+/// [`run_tasks`](Self::run_tasks) as things happen; [`unload`](Self::unload) when the next
+/// navigation starts. A page that runs no scripts (policy, no scripts, a script lost to the
+/// cut) gets no call at all.
+pub trait ScriptHost {
+    /// Whether this host runs anything. [`NoScripts`] says no, and the core skips the script
+    /// code entirely, the JS reservation included.
+    fn enabled(&self) -> bool {
+        true
+    }
+
+    /// Run the page's scripts in order, then fire `DOMContentLoaded`. Called in the tick after
+    /// the first cut once every `src` script arrived or failed (failed ones are left out and
+    /// logged). The core dispatches `load` ([`EventKind::Load`](crate::EventKind::Load)) at a
+    /// later tick, once no subresource is in flight.
+    fn start(&mut self, cx: &mut HostCx, scripts: &[PageScript]);
+
+    /// An event before its default action, as for [`EventSink`](crate::EventSink): `path`
+    /// runs from the root to the target. The app's sink is called after the host; either
+    /// one's `default_prevented` cancels the default action. Only after [`start`](Self::start).
+    fn dispatch(&mut self, cx: &mut HostCx, event: &DomEvent, path: &[NodeHandle]) -> Outcome;
+
+    /// The response to a request made with [`HostNet::fetch`].
+    fn on_response(&mut self, cx: &mut HostCx, id: ReqId, result: Result<Response, NetError>);
+
+    /// Due timers, queued tasks and microtasks, within `budget_ms`; the rest waits for the
+    /// next tick. Called once per tick after [`start`](Self::start).
+    fn run_tasks(&mut self, cx: &mut HostCx, budget_ms: u32);
+
+    /// When the next timer is due, on the engine clock ([`HostCx::now_ms`]), if any.
+    fn next_wake(&self) -> Option<u64>;
+
+    /// A navigation starts: drop the page's context. The old document is already gone.
+    fn unload(&mut self);
+}
+
+/// The default host: runs no scripts.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoScripts;
+
+impl ScriptHost for NoScripts {
+    fn enabled(&self) -> bool {
+        false
+    }
+    fn start(&mut self, _cx: &mut HostCx, _scripts: &[PageScript]) {}
+    fn dispatch(&mut self, _cx: &mut HostCx, _event: &DomEvent, _path: &[NodeHandle]) -> Outcome {
+        Outcome::default()
+    }
+    fn on_response(&mut self, _cx: &mut HostCx, _id: ReqId, _r: Result<Response, NetError>) {}
+    fn run_tasks(&mut self, _cx: &mut HostCx, _budget_ms: u32) {}
+    fn next_wake(&self) -> Option<u64> {
+        None
+    }
+    fn unload(&mut self) {}
+}
+
+/// What a host call may use. Built by the core for the length of one call.
+pub struct HostCx<'a> {
+    /// The document.
+    pub dom: &'a mut dyn Dom,
+    /// Requests, through the core's HTTP cache, cookie and decoding layers.
+    pub net: &'a mut dyn HostNet,
+    /// The engine clock in milliseconds.
+    pub now_ms: u64,
+    /// The board's log.
+    pub log: &'a mut dyn FnMut(LogLine),
+}
+
+/// The network as scripts see it (docs/js/j2-design.md, section 6).
+pub trait HostNet {
+    /// Start a request. Only the page's own origin is allowed (a `file:` page may request
+    /// `file:` URLs only); a relative URL is resolved against the page. The core caps the
+    /// body at [`Limits::script_bytes`](crate::Limits::script_bytes), removes the headers
+    /// JS may not set (`Cookie`, `Host`, `Accept-Encoding`, `Content-Length`, `Connection`,
+    /// `Origin`) and never answers with a stale stored copy. A refused request returns the
+    /// error at once; otherwise the response comes through [`ScriptHost::on_response`],
+    /// also when it fails (a redirect to another origin fails it).
+    fn fetch(&mut self, request: Request) -> Result<ReqId, NetError>;
+
+    /// Drop a request: no response will come for it.
+    fn cancel(&mut self, id: ReqId);
+
+    /// The browser's store (`localStorage` lives there). The HTTP cache holds it too, which
+    /// is why it is reached through the network.
+    fn store(&mut self) -> &mut dyn BlobStore;
+}
+
+/// What a node is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NodeKind {
+    Document,
+    Element,
+    Text,
+    Comment,
+    /// From [`Dom::create_fragment`], [`Dom::parse_fragment`] or a template's content.
+    Fragment,
+}
+
+/// A box in page coordinates (CSS px), from the last layout.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DomRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DomError {
+    /// The page heap would pass its budget, or a string is over
+    /// [`Limits::script_bytes`](crate::Limits::script_bytes) (JS: `RangeError`).
+    HeapExhausted,
+    /// A selector that does not parse (JS: `SyntaxError`).
+    Syntax(String),
+    /// An insertion that would make a node its own ancestor, or into a node that cannot
+    /// have children (JS: `HierarchyRequestError`).
+    Hierarchy,
+    /// The reference node is not a child of the parent (JS: `NotFoundError`).
+    NotFound,
+}
+
+impl std::fmt::Display for DomError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DomError::HeapExhausted => f.write_str("page heap exhausted"),
+            DomError::Syntax(s) => write!(f, "invalid selector: {s}"),
+            DomError::Hierarchy => f.write_str("hierarchy request error"),
+            DomError::NotFound => f.write_str("node not found"),
+        }
+    }
+}
+
+/// The document as scripts see it: nodes by [`NodeHandle`], strings in and out.
+///
+/// A handle whose node is gone (cut by the ledger, or released) does not resolve: reads
+/// return `None`, `""` or empty lists, writes do nothing. Removing a node only detaches it;
+/// [`release`](Self::release) frees a detached subtree. Every change reaches the next frame
+/// through the core's usual restyle, cut and damage path. Nodes that scripts create and the
+/// bytes they write are charged to the page heap: a call that would pass the budget fails
+/// with [`DomError::HeapExhausted`] and changes nothing.
+pub trait Dom {
+    // ---- tree reads ----
+    fn document(&self) -> NodeHandle;
+    fn document_element(&self) -> Option<NodeHandle>;
+    fn head(&self) -> Option<NodeHandle>;
+    fn body(&self) -> Option<NodeHandle>;
+    fn kind(&self, node: NodeHandle) -> Option<NodeKind>;
+    /// An element's tag, lowercase.
+    fn tag(&self, node: NodeHandle) -> Option<String>;
+    fn parent(&self, node: NodeHandle) -> Option<NodeHandle>;
+    fn children(&self, node: NodeHandle) -> Vec<NodeHandle>;
+    fn first_child(&self, node: NodeHandle) -> Option<NodeHandle>;
+    fn last_child(&self, node: NodeHandle) -> Option<NodeHandle>;
+    fn next_sibling(&self, node: NodeHandle) -> Option<NodeHandle>;
+    fn previous_sibling(&self, node: NodeHandle) -> Option<NodeHandle>;
+    /// `textContent`: a text or comment node's data, else the text of all descendants.
+    fn text(&self, node: NodeHandle) -> String;
+    /// Whether the node is in the document.
+    fn is_connected(&self, node: NodeHandle) -> bool;
+    /// Whether the handle still resolves.
+    fn exists(&self, node: NodeHandle) -> bool;
+    fn element_by_id(&self, id: &str) -> Option<NodeHandle>;
+    /// A `<template>`'s content fragment.
+    fn template_content(&mut self, node: NodeHandle) -> Option<NodeHandle>;
+
+    // ---- attributes ----
+    fn attr(&self, node: NodeHandle, name: &str) -> Option<String>;
+    /// Names and values, in order.
+    fn attrs(&self, node: NodeHandle) -> Vec<(String, String)>;
+    fn set_attr(&mut self, node: NodeHandle, name: &str, value: &str) -> Result<(), DomError>;
+    fn remove_attr(&mut self, node: NodeHandle, name: &str);
+
+    // ---- creating ----
+    fn create_element(&mut self, tag: &str) -> Result<NodeHandle, DomError>;
+    fn create_text(&mut self, text: &str) -> Result<NodeHandle, DomError>;
+    fn create_comment(&mut self, text: &str) -> Result<NodeHandle, DomError>;
+    fn create_fragment(&mut self) -> Result<NodeHandle, DomError>;
+    fn clone_node(&mut self, node: NodeHandle, deep: bool) -> Result<NodeHandle, DomError>;
+    /// Parse `html` as the children of a new fragment (`DOMParser`, `insertAdjacentHTML`).
+    fn parse_fragment(&mut self, html: &str) -> Result<NodeHandle, DomError>;
+
+    // ---- changing the tree ----
+    /// Insert `node` into `parent` before `before`, or at the end. A fragment inserts its
+    /// children. A node that is elsewhere is moved.
+    fn insert_before(
+        &mut self,
+        parent: NodeHandle,
+        node: NodeHandle,
+        before: Option<NodeHandle>,
+    ) -> Result<(), DomError>;
+    /// Take the node out of its parent; it and its subtree stay valid, detached.
+    fn detach(&mut self, node: NodeHandle);
+    /// `textContent` setter: a text or comment node's data, else the children are detached
+    /// and replaced by one text node.
+    fn set_text(&mut self, node: NodeHandle, text: &str) -> Result<(), DomError>;
+    fn inner_html(&self, node: NodeHandle) -> String;
+    fn outer_html(&self, node: NodeHandle) -> String;
+    /// The children are detached and `html` is parsed in their place, in the node's context.
+    fn set_inner_html(&mut self, node: NodeHandle, html: &str) -> Result<(), DomError>;
+    /// Free a detached subtree. Returns false (and does nothing) for a node in the document
+    /// or one with a parent.
+    fn release(&mut self, node: NodeHandle) -> bool;
+
+    // ---- selectors ----
+    /// The first descendant of `root` that matches.
+    fn query_selector(
+        &self,
+        root: NodeHandle,
+        selector: &str,
+    ) -> Result<Option<NodeHandle>, DomError>;
+    fn query_selector_all(
+        &self,
+        root: NodeHandle,
+        selector: &str,
+    ) -> Result<Vec<NodeHandle>, DomError>;
+    fn matches(&self, node: NodeHandle, selector: &str) -> Result<bool, DomError>;
+    fn closest(&self, node: NodeHandle, selector: &str) -> Result<Option<NodeHandle>, DomError>;
+
+    // ---- inline style ----
+    fn style_property(&self, node: NodeHandle, name: &str) -> Option<String>;
+    fn set_style_property(&mut self, node: NodeHandle, name: &str, value: &str);
+    fn remove_style_property(&mut self, node: NodeHandle, name: &str);
+    /// `style.cssText`: the inline declarations, serialised.
+    fn style_text(&self, node: NodeHandle) -> String;
+
+    // ---- form controls ----
+    /// A text field's text, else the `value` attribute.
+    fn value(&self, node: NodeHandle) -> Option<String>;
+    fn set_value(&mut self, node: NodeHandle, value: &str) -> Result<(), DomError>;
+    fn checked(&self, node: NodeHandle) -> Option<bool>;
+    /// Checking a radio button unchecks the others of its group.
+    fn set_checked(&mut self, node: NodeHandle, checked: bool);
+
+    // ---- layout and focus ----
+    /// The border box from the last layout (possibly stale: JS never forces a layout).
+    fn border_box(&self, node: NodeHandle) -> Option<DomRect>;
+    fn focused(&self) -> Option<NodeHandle>;
+    fn focus(&mut self, node: NodeHandle) -> bool;
+    fn blur(&mut self);
+}
