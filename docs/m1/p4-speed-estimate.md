@@ -70,7 +70,7 @@ Roadmap node `eng-raster-speed`. The same suite. The frame and the press are now
 
 1. **Glyph cull (Blitz fork):** glyph runs whose conservative ink box misses the canvas are not drawn (ADR 0009 amendment). The article's scene dropped from 411 to 262 M.
 2. **One renderer**, resized instead of rebuilt (`ImageRenderer::resize` keeps the caches). The dashboard press dropped from 78 to 69 M.
-3. **RGB565 conversion by tables** (`convert_row`, tested against `to_rgb565` for every input). The RGBA canvas is no longer cleared, since vello_cpu overwrites all of it. Conversion dropped from 30 to 24 M per frame.
+3. **RGB565 conversion by a 1 KB table that replaces the division** (`convert_row`, tested against `to_rgb565` for every input). The RGBA canvas is no longer cleared, since vello_cpu overwrites all of it. Conversion dropped from 30 to 24 M per frame.
 4. **Drag:**
    - A `tick` in which the finger moved the page since the previous tick is a frame, and only blits.
    - The bands entering the cache window are rasterized by the ticks after the finger stops, or by a tick between frames with no move, one band per tick.

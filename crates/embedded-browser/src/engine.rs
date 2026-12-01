@@ -2329,7 +2329,7 @@ const fn split(max: u32) -> [u16; 256] {
     let mut c = 0;
     while c < 256 {
         let v = c as u32 * max;
-        out[c] = ((v / 255) << 8 | v % 255) as u16;
+        out[c] = (((v / 255) << 8) | (v % 255)) as u16;
         c += 1;
     }
     out
