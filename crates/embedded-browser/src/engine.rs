@@ -2739,19 +2739,42 @@ fn toggle_of(doc: &BaseDocument, target: NodeId) -> Option<NodeId> {
 /// The form a click on `target` submits: the target's submit button's form.
 fn submitted_form(doc: &BaseDocument, target: NodeId) -> Option<NodeId> {
     let mut at = Some(target);
-    let mut button = None;
     while let Some(id) = at {
         let node = doc.get_node(id)?;
-        if let Some(el) = node.element_data() {
-            if button.is_none() && is_submit_button(el) {
-                button = Some(id);
-            } else if button.is_some() && el.name.local == blitz_dom::local_name!("form") {
-                return Some(id);
-            }
+        if node.element_data().is_some_and(is_submit_button) {
+            return form_owner(doc, id);
         }
         at = node.parent;
     }
     None
+}
+
+/// The form that owns the control `id`: the form its `form` attribute names, else the
+/// nearest ancestor form. Blitz's own owner map is private, and its submission uses it.
+/// <https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-owner>
+fn form_owner(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
+    use blitz_dom::local_name;
+    let is_form = |id: NodeId| {
+        doc.get_node(id)
+            .and_then(Node::element_data)
+            .is_some_and(|el| el.name.local == local_name!("form"))
+    };
+    let named = doc
+        .get_node(id)?
+        .element_data()?
+        .attr(local_name!("form"))
+        .and_then(|name| doc.get_element_by_id(name))
+        .filter(|&form| is_form(form));
+    named.or_else(|| {
+        let mut at = doc.get_node(id)?.parent;
+        while let Some(a) = at {
+            if is_form(a) {
+                return Some(a);
+            }
+            at = doc.get_node(a)?.parent;
+        }
+        None
+    })
 }
 
 /// Event targets are reported to the script host and the sink, and remembered for damage.
@@ -2942,17 +2965,7 @@ fn implicit_submission(doc: &BaseDocument) -> Option<(NodeId, Option<NodeId>)> {
     if !field.element_data().is_some_and(blocks_implicit_submission) {
         return None;
     }
-    let mut at = field.parent;
-    let form = loop {
-        let node = doc.get_node(at?)?;
-        if node
-            .element_data()
-            .is_some_and(|el| el.name.local == blitz_dom::local_name!("form"))
-        {
-            break node.id;
-        }
-        at = node.parent;
-    };
+    let form = form_owner(doc, focus)?;
     let button = form_controls(doc, form).into_iter().find(|&id| {
         doc.get_node(id)
             .and_then(Node::element_data)
@@ -2961,15 +2974,15 @@ fn implicit_submission(doc: &BaseDocument) -> Option<(NodeId, Option<NodeId>)> {
     Some((form, button))
 }
 
-/// The form's controls in tree order.
+/// The form's controls in tree order: those it owns, inside it or tied to it by `form`.
 fn form_controls(doc: &BaseDocument, form: NodeId) -> Vec<NodeId> {
     let mut out = Vec::new();
-    let mut stack = vec![form];
+    let mut stack = vec![doc.root_node().id];
     while let Some(id) = stack.pop() {
         let Some(node) = doc.get_node(id) else {
             continue;
         };
-        if is_control(doc, id) {
+        if is_control(doc, id) && form_owner(doc, id) == Some(form) {
             out.push(id);
         }
         stack.extend(node.children.iter().rev());

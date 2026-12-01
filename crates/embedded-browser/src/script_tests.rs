@@ -1108,6 +1108,40 @@ fn a_submit_button_click_fires_submit_and_preventing_it_stops_the_form() {
 }
 
 #[test]
+fn a_submit_button_tied_by_form_fires_submit_at_its_form() {
+    let page = r#"<body style="margin:0;font:20px sans-serif">
+        <form id=f action="/go" method=get><input name=q value=z></form>
+        <button id=b form=f style="display:block;width:100px;height:30px">Go</button>
+        <script>s</script></body>"#;
+    for prevent in [false, true] {
+        let host = Mock {
+            on_event: Some(Box::new(move |_, ev| {
+                prevent && ev.kind == EventKind::Submit
+            })),
+            ..Mock::default()
+        };
+        let net = SiteNet::default()
+            .page(URL, page)
+            .page("http://t/go?q=z", "<p>went</p>");
+        let c = Config {
+            keyboard: false,
+            ..Config::default()
+        };
+        let mut b = open(c, net, host, URL);
+        let form = b.element_by_id("f").unwrap();
+        tap(&mut b, "b");
+        let submits: Vec<_> = calls(&b)
+            .events
+            .iter()
+            .filter(|e| e.0 == EventKind::Submit)
+            .map(|e| e.1)
+            .collect();
+        assert_eq!(submits, [form], "prevent={prevent}");
+        assert_eq!(b.url() != Some(URL), !prevent, "{:?}", b.url());
+    }
+}
+
+#[test]
 fn enter_fires_submit_and_a_prevented_enter_submits_nothing() {
     let mut b = form_page(&[EventKind::Submit]);
     tap(&mut b, "q");

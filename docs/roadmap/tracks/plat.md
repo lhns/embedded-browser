@@ -17,13 +17,13 @@ flowchart TB
     plat_p4_speed_emulated[/"✔ ESP32-P4 speed<br/>estimated in QEMU"/]
     plat_s3_font_subset["✔ Smaller font set on<br/>the ESP32-S3"]
     plat_design_epaper["✔ Design: e-paper<br/>panel support"]
+    plat_defect_esp_panel_unsafe_new>"✔ ESP panel<br/>constructor should be<br/>unsafe"]
     plat_h1_p4_gate[/"⛔ First test on an<br/>ESP32-P4 board"/]
     plat_h2_s3_gate[/"⛔ First test on an<br/>ESP32-S3 board"/]
     plat_m2_p4_firmware["⛔ Browser firmware for<br/>the ESP32-P4"]
     plat_m3_s3_firmware["⛔ Browser firmware for<br/>the ESP32-S3"]
     plat_p4_malloc_threshold[/"⛔ P4 malloc threshold<br/>on hardware"/]
     plat_defect_p4_qemu_alloc_abort>"⚠ Unexplained 64 MB<br/>allocation abort"]
-    plat_defect_esp_panel_unsafe_new>"⚠ ESP panel<br/>constructor should be<br/>unsafe"]
     plat_defect_esp_spi_bounce>"⚠ SPI panels reuse a<br/>busy buffer"]
     plat_epd_e1_pixel_format["⛔ Pixel formats beyond<br/>RGB565"]
     plat_epd_e2_refresh_model["⛔ Panel backends and<br/>refresh policy"]
@@ -39,18 +39,17 @@ flowchart TB
     plat_esp_adapters_s3_qemu ~~~ plat_p4_speed_emulated
     plat_espnet_all_headers ~~~ plat_s3_font_subset
     plat_s3_load_status ~~~ plat_design_epaper
-    plat_p4_speed_emulated ~~~ plat_h1_p4_gate
-    plat_s3_font_subset ~~~ plat_h2_s3_gate
+    plat_p4_speed_emulated ~~~ plat_defect_esp_panel_unsafe_new
+    plat_s3_font_subset ~~~ plat_h1_p4_gate
     plat_design_epaper ~~~ plat_h2_s3_gate
-    plat_h1_p4_gate ~~~ plat_m2_p4_firmware
-    plat_h2_s3_gate ~~~ plat_m3_s3_firmware
+    plat_defect_esp_panel_unsafe_new ~~~ plat_m2_p4_firmware
+    plat_h1_p4_gate ~~~ plat_m3_s3_firmware
     plat_h2_s3_gate ~~~ plat_p4_malloc_threshold
     plat_m2_p4_firmware ~~~ plat_defect_p4_qemu_alloc_abort
-    plat_m3_s3_firmware ~~~ plat_defect_esp_panel_unsafe_new
-    plat_p4_malloc_threshold ~~~ plat_defect_esp_spi_bounce
-    plat_defect_p4_qemu_alloc_abort ~~~ plat_epd_e1_pixel_format
-    plat_defect_esp_panel_unsafe_new ~~~ plat_epd_e1_pixel_format
-    plat_defect_esp_spi_bounce ~~~ plat_epd_e1_pixel_format
+    plat_m3_s3_firmware ~~~ plat_defect_esp_spi_bounce
+    plat_p4_malloc_threshold ~~~ plat_epd_e1_pixel_format
+    plat_defect_p4_qemu_alloc_abort ~~~ plat_epd_e2_refresh_model
+    plat_defect_esp_spi_bounce ~~~ plat_epd_e2_refresh_model
     plat_epd_e1_pixel_format ~~~ plat_epd_e2_refresh_model
     plat_epd_e2_refresh_model ~~~ plat_epd_e3_page_flip
     plat_epd_e2_refresh_model ~~~ plat_epd_e4_sim_panel
@@ -88,10 +87,10 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class plat_boards_p4_first decided
-    class plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu succ
+    class plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,plat_defect_esp_panel_unsafe_new succ
     class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_s3_font_subset,plat_design_epaper unrated
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold,plat_epd_e1_pixel_format,plat_epd_e2_refresh_model,plat_epd_e3_page_flip,plat_epd_e4_sim_panel,plat_epd_e5_s3_qemu,plat_epd_e6_fastepd_backend,plat_epd_e7_power blocked
-    class plat_defect_p4_qemu_alloc_abort,plat_defect_esp_panel_unsafe_new,plat_defect_esp_spi_bounce finding
+    class plat_defect_p4_qemu_alloc_abort,plat_defect_esp_spi_bounce finding
     class plat_epd_hardware_gate parked
 ```
 <!-- END GENERATED: track-plat -->
@@ -115,7 +114,7 @@ flowchart TB
 | `plat-p4-malloc-threshold` | P4 malloc threshold on hardware | experiment | hardware | blocked | unrated |  |  | plat-p4-speed-emulated, plat-h1-p4-gate |  |  |  | docs/m1/p4-speed-estimate.md |
 | `plat-defect-p4-qemu-alloc-abort` | Unexplained 64 MB allocation abort | defect | docker | next | unrated |  |  | eng-raster-speed |  |  |  |  |
 | `plat-design-epaper` | Design: e-paper panel support | feature | host | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  | PaperS3 first; pixel format (ADR 0012) and panel backend trait with busy() poll (ADR 0013), FastEPD default backend | PR #53; docs/plat/epaper.md; docs/adr/0012-panel-pixel-format.md |
-| `plat-defect-esp-panel-unsafe-new` | ESP panel constructor should be unsafe | defect | docker | next | unrated |  |  |  |  |  |  | crates/embedded-browser-esp/src/net.rs |
+| `plat-defect-esp-panel-unsafe-new` | ESP panel constructor should be unsafe | defect | docker | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  |  | crates/embedded-browser-esp/src/panel.rs |
 | `plat-defect-esp-spi-bounce` | SPI panels reuse a busy buffer | defect | hardware | next | unrated |  |  |  |  |  |  | crates/embedded-browser-esp/src/net.rs |
 | `plat-epd-e1-pixel-format` | Pixel formats beyond RGB565 | feature | host | blocked | unrated |  |  | plat-design-epaper, eng-engine-split, eng-paint-fidelity-effects |  |  |  | docs/plat/epaper.md |
 | `plat-epd-e2-refresh-model` | Panel backends and refresh policy | feature | host | blocked | unrated |  |  | plat-epd-e1-pixel-format |  |  |  | docs/plat/epaper.md |
@@ -144,7 +143,7 @@ flowchart TB
 | `plat-p4-malloc-threshold` | P4 malloc threshold on hardware |  |  | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. | Found 2026-11-30 in QEMU: with SPIRAM_MALLOC_ALWAYSINTERNAL=256 (the hardware sdkconfig) bigpage filled the 596 KB of internal RAM with small blocks and a pthread_mutex allocation panicked. The emulator's PSRAM shim does not set up the 96 KB internal reserve (SPIRAM_MALLOC_RESERVE_INTERNAL) that real PSRAM init does, so hardware may survive; CI now runs the emulator with threshold 0 and no longer exercises 256. Done when: on a P4, the corpus (bigpage included) loads with the hardware sdkconfig, or the board moves to threshold 0 as boards/s3-qemu-browser did. |  |  |  |  |
 | `plat-defect-p4-qemu-alloc-abort` | Unexplained 64 MB allocation abort |  |  | One local run of the ESP32-P4 emulator aborted on a 64 MB memory request during the drawing-speed work, and nobody knows yet what asked for it. | Seen once in a local P4 QEMU run during eng-raster-speed (from that work's report; no committed record or reproduction yet). Done when: reproduced and explained, or ruled out. |  |  |  |  |
 | `plat-design-epaper` | Design: e-paper panel support |  | PaperS3 first; pixel format (ADR 0012) and panel backend trait with busy() poll (ADR 0013), FastEPD default backend | Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs. | Done 2026-12-01 in PR #53: docs/plat/epaper.md, ADR 0012 and 0013 (Proposed). Owner: an abstraction with backends (LCD, simulator, FastEPD default, epdiy later as an opt-in with its own licence ADR), interactive browsing first, no PaperS3 purchase now. Earlier: Running in PR #53 (branch design-epaper): docs/plat/epaper.md and ADR 0012 (panel pixel format, Proposed). Design only. Done when: the design and ADR are reviewed and merged. |  |  |  |  |
-| `plat-defect-esp-panel-unsafe-new` | ESP panel constructor should be unsafe |  |  | The ESP display adapter takes a raw handle in a function marked safe. | Found 2026-12-01 (#49): EspLcdPanel::new should be unsafe fn or take an owned handle; changes boards/*. |  |  |  |  |
+| `plat-defect-esp-panel-unsafe-new` | ESP panel constructor should be unsafe |  |  | The ESP display adapter takes a raw handle in a function marked safe. | Fixed 2026-12-01 (defects-cleanup PR): EspLcdPanel::new is unsafe fn with a Safety section (valid handle, used by nothing else for the panel's life); the s3-qemu-browser caller has a SAFETY comment. No host test: checked by the ESP builds in CI. |  |  |  |  |
 | `plat-defect-esp-spi-bounce` | SPI panels reuse a busy buffer |  |  | On SPI and I80 displays the transfer buffer is reused before the previous transfer finished. | Found 2026-12-01 (#49): wait on on_color_trans_done before reusing the bounce buffer; matters for the S3-BOX-3 (M3). |  |  |  |  |
 | `plat-epd-e1-pixel-format` | Pixel formats beyond RGB565 |  |  | The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported. | E1 of docs/plat/epaper.md (ADR 0012): PanelPixel with embedded-graphics Rgb565, Gray4, Gray2, BinaryColor; generic strips and keyboard buffer; gray goldens; informational heap-cap. Done when LCD goldens are byte-identical and the P4 speed and S3 size gates pass. |  |  |  |  |
 | `plat-epd-e2-refresh-model` | Panel backends and refresh policy |  |  | Screens get a common driver interface that knows partial and full refreshes, and the browser picks the right one. | E2 (ADR 0013): panel backend trait in the core (write, start_refresh, busy poll), PanelCaps, RefreshPolicy, present, pressed_rect, Motion snap; LCD busy() also fixes plat-defect-esp-spi-bounce. |  |  |  |  |

@@ -23,8 +23,9 @@ pub(crate) enum Cmd {
     Close(u16),
 }
 
-/// A GET whose body is delivered as it is read, until it ends, fails or `stop` is set (checked
-/// between reads, so a connection that sends nothing outlives its `close` until it does).
+/// A GET whose body is delivered as it is read, until it ends, fails or `stop` is set. A read
+/// that is blocked on a silent server is ended by shutting down `agent` (ureq's timeouts end
+/// the body, so they cannot be used to poll `stop`), which `SimNet::close` does.
 pub(crate) fn event_source(
     agent: &ureq::Agent,
     request: &Request,
@@ -217,7 +218,7 @@ fn connect(
 #[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use embedded_browser::{Message, Net, NetError, Request, StreamEvent, StreamKind};
 
@@ -352,6 +353,36 @@ mod tests {
             head.contains("cookie: sid=1") || head.contains("Cookie: sid=1"),
             "{head}"
         );
+    }
+
+    #[test]
+    fn closing_an_event_source_ends_its_connection_though_the_server_is_silent() {
+        let (l, port) = listener();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            read_request(&mut s);
+            s.write_all(
+                b"HTTP/1.1 200 OK
+Connection: close
+
+",
+            )
+            .unwrap();
+            // Never writes again: wait for the client to hang up.
+            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut buf = [0u8; 16];
+            matches!(s.read(&mut buf), Ok(0) | Err(_)).then(Instant::now)
+        });
+        let mut net = SimNet::default();
+        let url = format!("http://127.0.0.1:{port}/");
+        let id = net
+            .open(Request::get(url, 0), StreamKind::EventSource)
+            .unwrap();
+        until(|| net.poll_stream());
+        let closed = Instant::now();
+        net.close(id, 1000);
+        let hung_up = server.join().unwrap().expect("the server saw the hang-up");
+        assert!(hung_up - closed < Duration::from_secs(2));
     }
 
     #[test]

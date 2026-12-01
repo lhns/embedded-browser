@@ -52,6 +52,9 @@ flowchart TB
     eng_decide_shadow_shortcut{{"✔ Shadow shortcut:<br/>accept one-step pixel<br/>changes"}}
     eng_paint_fidelity_effects["▶ Paint fidelity rules<br/>and faster effects"]
     eng_design_streaming_images["▶ Design: stream<br/>parsing, smaller image<br/>decodes"]
+    eng_defect_sim_eventsource_close>"✔ Closed SimNet<br/>EventSource keeps<br/>thread"]
+    eng_defect_form_attribute>"✔ Form attribute<br/>controls are ignored"]
+    eng_defect_decode_error_stale>"✔ Bad encoding gets a<br/>stale copy"]
     eng_select_and_range_inputs["○ Touch-operable<br/>selects and sliders"]
     eng_shadow_dom_upstream["⏸ Shadow DOM in Blitz"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
@@ -59,9 +62,6 @@ flowchart TB
     eng_lazy_text_layout["○ Lay out text near<br/>the screen"]
     eng_real_bytes_at_cut["⏸ Measure real bytes<br/>at the cut"]
     eng_engine_split["⛔ Split the engine<br/>file into modules"]
-    eng_defect_sim_eventsource_close>"⚠ Closed SimNet<br/>EventSource keeps<br/>thread"]
-    eng_defect_form_attribute>"⚠ Form attribute<br/>controls are ignored"]
-    eng_defect_decode_error_stale>"⚠ Bad encoding gets a<br/>stale copy"]
     eng_std_only_esp_idf ~~~ eng_raster_estimate
     eng_blitz_builds_esp ~~~ eng_m0_go_no_go
     eng_peak_heap ~~~ eng_m0_go_no_go
@@ -107,18 +107,18 @@ flowchart TB
     eng_cut_gaps ~~~ eng_decide_shadow_shortcut
     eng_cookie_psl_table ~~~ eng_paint_fidelity_effects
     eng_raster_speed ~~~ eng_design_streaming_images
-    eng_decide_shadow_shortcut ~~~ eng_select_and_range_inputs
-    eng_paint_fidelity_effects ~~~ eng_shadow_dom_upstream
-    eng_design_streaming_images ~~~ eng_fork_atomic_u64
+    eng_decide_shadow_shortcut ~~~ eng_defect_sim_eventsource_close
+    eng_paint_fidelity_effects ~~~ eng_defect_form_attribute
+    eng_design_streaming_images ~~~ eng_defect_decode_error_stale
+    eng_defect_sim_eventsource_close ~~~ eng_select_and_range_inputs
+    eng_defect_form_attribute ~~~ eng_shadow_dom_upstream
+    eng_defect_decode_error_stale ~~~ eng_fork_atomic_u64
     eng_select_and_range_inputs ~~~ eng_fork_memmap_shim
     eng_shadow_dom_upstream ~~~ eng_lazy_text_layout
     eng_fork_atomic_u64 ~~~ eng_real_bytes_at_cut
     eng_fork_memmap_shim ~~~ eng_engine_split
-    eng_lazy_text_layout ~~~ eng_defect_sim_eventsource_close
-    eng_real_bytes_at_cut ~~~ eng_defect_form_attribute
-    eng_engine_split ~~~ eng_defect_decode_error_stale
-    eng_defect_sim_eventsource_close ~~~ eng_defect_decode_error_stale
-    eng_defect_form_attribute ~~~ eng_defect_decode_error_stale
+    eng_lazy_text_layout ~~~ eng_engine_split
+    eng_real_bytes_at_cut ~~~ eng_engine_split
     eng_blitz_builds_esp --> eng_m0_go_no_go
     eng_peak_heap --> eng_m0_go_no_go
     eng_m0_go_no_go --> eng_m1_host_mvp
@@ -184,14 +184,13 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class eng_std_only_esp_idf,eng_m0_go_no_go,eng_decide_strip_cache_in_gate,eng_decide_dom_nodes_limit,eng_decide_dithering,eng_decide_page_heap_10,eng_cookie_public_suffix_list,eng_decide_shadow_shortcut decided
     class eng_blitz_builds_esp,eng_raster_estimate mixed
-    class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_implicit_submit_multifield,eng_defect_ledger_light_blocks,eng_cut_after_style,eng_defect_cut_before_subresources,eng_defect_cut_note_recut,eng_defect_cut_after_body,eng_defect_cut_mid_word,eng_raster_speed succ
+    class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_implicit_submit_multifield,eng_defect_ledger_light_blocks,eng_cut_after_style,eng_defect_cut_before_subresources,eng_defect_cut_note_recut,eng_defect_cut_after_body,eng_defect_cut_mid_word,eng_raster_speed,eng_defect_sim_eventsource_close,eng_defect_form_attribute,eng_defect_decode_error_stale succ
     class eng_m1_host_mvp dead
     class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table unrated
     class eng_paint_fidelity_effects,eng_design_streaming_images inprog
     class eng_select_and_range_inputs,eng_lazy_text_layout next
     class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim,eng_real_bytes_at_cut parked
     class eng_engine_split blocked
-    class eng_defect_sim_eventsource_close,eng_defect_form_attribute,eng_defect_decode_error_stale finding
 ```
 <!-- END GENERATED: track-eng -->
 
@@ -251,9 +250,9 @@ flowchart TB
 | `eng-paint-fidelity-effects` | Paint fidelity rules and faster effects | feature | host | in-progress | unrated | 2026-12-01 |  | eng-raster-speed |  |  |  | PR #52 |
 | `eng-design-streaming-images` | Design: stream parsing, smaller image decodes | feature | host | in-progress | unrated | 2026-12-01 |  |  |  |  |  |  |
 | `eng-engine-split` | Split the engine file into modules | tooling | host | blocked | unrated |  |  | js-lean-bindings, js-shared-budget, eng-paint-fidelity-effects |  |  |  | crates/embedded-browser/src/engine.rs |
-| `eng-defect-sim-eventsource-close` | Closed SimNet EventSource keeps thread | defect | host | next | unrated |  |  |  |  |  |  | docs/api.md |
-| `eng-defect-form-attribute` | Form attribute controls are ignored | defect | host | next | unrated |  |  |  |  |  |  | docs/api.md |
-| `eng-defect-decode-error-stale` | Bad encoding gets a stale copy | defect | host | next | unrated |  |  |  |  |  |  | docs/api.md |
+| `eng-defect-sim-eventsource-close` | Closed SimNet EventSource keeps thread | defect | host | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  |  | crates/embedded-browser-sim/src/stream.rs; crates/embedded-browser-sim/src/net.rs |
+| `eng-defect-form-attribute` | Form attribute controls are ignored | defect | host | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  |  | crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/keyboard_tests.rs |
+| `eng-defect-decode-error-stale` | Bad encoding gets a stale copy | defect | host | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  |  | docs/api.md; crates/embedded-browser/src/cache_tests.rs |
 
 ### Details per node
 
@@ -310,7 +309,7 @@ flowchart TB
 | `eng-paint-fidelity-effects` | Paint fidelity rules and faster effects |  |  | Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules. | Running in PR #52 (branch paint-effects): a paint-fidelity ADR with exact, invisible and visible tiers, an effects page in the speed suite, and optimisations for blur, opacity and transitions. Done when: merged with the ADR, the effects page in the speed baseline, and goldens unchanged or changed only within the ADR's tiers. |  |  |  |  |
 | `eng-design-streaming-images` | Design: stream parsing, smaller image decodes |  |  | Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time. | Design only. Done when: a reviewed design doc exists. |  |  |  |  |
 | `eng-engine-split` | Split the engine file into modules |  |  | Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it. | Pure moves of crates/embedded-browser/src/engine.rs. Waits for js-lean-bindings, js-shared-budget and eng-paint-fidelity-effects to merge, so their branches do not conflict with it. Done when: the modules exist and tests, goldens and the speed baseline are unchanged. |  |  |  |  |
-| `eng-defect-sim-eventsource-close` | Closed SimNet EventSource keeps thread |  |  | A closed event stream in the PC simulator keeps its thread waiting until the server sends something. | Found 2026-12-01 (#49): ureq 3.5 timeouts end the body, so the stop flag can't be polled; needs a transport wrapper or a socket shutdown hook. |  |  |  |  |
-| `eng-defect-form-attribute` | Form attribute controls are ignored |  |  | Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit. | Found 2026-12-01 (#49): implicit_submission and submitted_form walk ancestors and form_controls walks descendants in engine.rs. |  |  |  |  |
-| `eng-defect-decode-error-stale` | Bad encoding gets a stale copy |  |  | When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down. | Found 2026-12-01 (#49): a bad Content-Encoding body is NetError::Failed; needs its own variant or Redirect-like handling. |  |  |  |  |
+| `eng-defect-sim-eventsource-close` | Closed SimNet EventSource keeps thread |  |  | A closed event stream in the PC simulator keeps its thread waiting until the server sends something. | Fixed 2026-12-01 (defects-cleanup PR): each SimNet EventSource gets its own ureq agent and close calls Agent::shutdown (ureq 3.5), which ends the blocked read at once. Test: a server that sends only headers sees the hang-up within 2 s. |  |  |  |  |
+| `eng-defect-form-attribute` | Form attribute controls are ignored |  |  | Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit. | Fixed 2026-12-01 (defects-cleanup PR): engine.rs form_owner (the form= id, else the nearest ancestor form, as Blitz's reset_form_owner) feeds submitted_form, implicit_submission and form_controls, which now scans the whole document for the form's controls. Tests in keyboard_tests.rs and script_tests.rs. |  |  |  |  |
+| `eng-defect-decode-error-stale` | Bad encoding gets a stale copy |  |  | When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down. | Fixed 2026-12-01 (defects-cleanup PR): a bad Content-Encoding body fails with the new NetError::Decode, which CacheNet does not answer with a stale copy; docs/api.md updated. Test in cache_tests.rs. |  |  |  |  |
 <!-- END GENERATED: table-eng -->
