@@ -15,6 +15,8 @@ jobs:
           - { label: js40, ref: '', features: js, variant: js40 }
           - { label: refl40, ref: '', features: js, variant: reflect40 }
           - { label: asserts, ref: '', features: js, variant: asserts }
+          - { label: nomembers, ref: '', features: js, variant: nomembers }
+          - { label: engine, ref: '', features: js, variant: engine }
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -27,6 +29,7 @@ jobs:
           case "${{ matrix.variant }}" in
             dom*|js*|reflect*) python3 meas/variant.py crates/embedded-browser-js/src/host/bind.rs ${{ matrix.variant }} ;;
             asserts) sed -i "/^\[target.'cfg(target_os = \"espidf\")'.dependencies\]/,+1d" crates/embedded-browser-js/Cargo.toml ;;
+            nomembers|engine) python3 meas/strip.py ${{ matrix.variant }} ;;
             stub) python3 meas/stub_facade.py crates/embedded-browser/src/dom.rs ;;
           esac
           git diff --stat
