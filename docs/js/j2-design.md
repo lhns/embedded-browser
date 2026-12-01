@@ -34,8 +34,8 @@ Fixed by the owner: QuickJS-ng via rquickjs is the only C; everything around it 
 7. **Bytecode cache, later and only if needed:** a chunk of its own, started only if hardware numbers show that compile time matters. The design is fixed now: `BlobStore`, a keyed hash of the source, the build id and a SipHash-128 MAC under a per-device secret. `from_bytecode` is already `unsafe` on main (#36).
 8. **Flash on the S3: J2 does not fit yet with the 64 KB margin.**
    - *Chunk 3* measured 102 KB of fixed host cost and 1.35 KB per member, which left 117 KB.
-   - *The leaner table-driven bindings* (owner decision (d), end of section 12) cost 0.07–0.36 KB per member. With QuickJS's asserts and dump code dropped on the devices, 160 KB are left.
-   - *The rest of J2* refits at 82–189 KB, so it fits with the margin only at the low end.
+   - *The leaner table-driven bindings* (owner decision (d), end of section 12) cost 0.07–0.36 KB per member. With QuickJS's asserts and dump code dropped on the devices, 144 KB are left on today's main.
+   - *The rest of J2* refits at 82–189 KB, so it does not fit with the margin even at the low end.
    - *Fonts:* the owner chooses an S3 font coverage (39–172 KB instead of 408 KB) before chunks 4 and 5 start.
 
 ## 0. Which pages run scripts
@@ -723,9 +723,11 @@ The owner chose (2026-12-01, decision (d) below) to make the bindings leaner fir
 | the same 26 members as table rows (measured on a7e3145, 8 282 528 → 8 266 064) | | −16 464 | |
 | facade rows for the members that only use the facade | 8 265 744 | −944 | 122 864 |
 | QuickJS with `NDEBUG` on the devices (below) | 8 229 088 | −36 656 | 159 520 |
-| facade access out of line (`visit`): **this PR** | 8 228 576 | −512 | **160 032** |
+| facade access out of line (`visit`): this PR, on f0d6d46 | 8 228 576 | −512 | 160 032 |
 
 In all, −54.6 KB: 17.9 KB from the bindings and 36.7 KB from `NDEBUG`. KB here is 1000 bytes, as in the rest of section 12.
+
+**Main has since grown.** On main b165523, the raster speed work (#41) added 15.6 KB. There, main's `js` image is 8 298 752 B, which leaves 90 KB. This PR's image is 8 244 272 B, which leaves **144 KB**, and the refit below is against that.
 
 **Per member**, the slope between 20 and 40 added trivial `Element` getters on this PR:
 
@@ -755,14 +757,14 @@ A row is QuickJS's 16 B entry, our `Member` and its name; the rest is the member
 - **QuickJS's dump code and asserts, −36.7 KB, done.**
   - rquickjs-sys compiles QuickJS without `NDEBUG`, so `ENABLE_DUMPS` keeps all the dump code reachable behind runtime flags: `JS_ComputeMemoryUsage` (3.5 KB), `JS_DumpMemoryUsage` (1.3 KB), `dump_byte_code`, `JS_DumpObject` and the rest, 9.4 KB in all. Its 141 `assert()`s stay compiled in as well.
   - `crates/embedded-browser-js` now enables rquickjs's `disable-assertions` (which defines `NDEBUG`) for `target_os = "espidf"` only. Host builds and tests keep the asserts.
-  - *A call made here, for the owner to veto:* with `NDEBUG` a broken QuickJS invariant is no longer caught on the device. All 164 `assert()`s in the four compiled C files are side-effect-free checks, so behaviour is otherwise unchanged. Without `NDEBUG` this PR's image is 8 265 232 B (123 KB left), and the rest of J2 would not fit with the margin even at the low end.
+  - *A call made here, for the owner to veto:* with `NDEBUG` a broken QuickJS invariant is no longer caught on the device. All 164 `assert()`s in the four compiled C files are side-effect-free checks, so behaviour is otherwise unchanged. Without `NDEBUG` this PR's image would be about 8 281 000 B (107 KB left on today's main).
   - Nothing used the dump code. The stop rule reads the JS heap from the counting allocator (`alloc.rs`, `Engine::heap`), not from `JS_ComputeMemoryUsage`, and that counter is the cheap live figure a dynamic JS limit can read on every entry.
 - **`printf` family: nothing to gain.** `_vfprintf_r` (11.4 KB) and `_svfprintf_r` (11.2 KB) are in the image without JS too: ESP-IDF's logging, lwIP and `esp_http_client` use them.
 - **`scanf` family: about 10 KB, open.** `__ssvfiscanf_r` (7.5 KB), `siscanf`, `tzset` and `localtime_r` are only in the `js` image. QuickJS's `getTimezoneOffset` calls `localtime_r`, and newlib's `tzset` parses `TZ` with `siscanf`.
   - Cutting them needs a QuickJS patch: UTC on the devices, which have no `TZ` set today.
   - The cost of that patch is a fork, and a board that later sets `TZ` would lose local time in `Date`.
 
-**Stack:** unchanged by the trampolines. With the table-driven bindings, the probe page reached 625 deep on the S3, using 467 KB of 768 KB, and 650 deep on the P4 QEMU, using 455 KB.
+**Stack:** unchanged by the trampolines. With this PR's final code (CI on 980c7d3), the probe page reached 650 deep on the S3, using 468 KB of 768 KB, and 650 deep on the P4 QEMU, using 455 KB. Chunk 3 measured 468 and 456 KB.
 
 **Section 8 refitted again** (the rest of J2, from this PR's per-member costs; each phase's machinery as in chunk 3's refit):
 
@@ -774,10 +776,10 @@ A row is QuickJS's 16 B entry, our `Member` and its name; the rest is the member
 | P2 device WebSocket client | 10–60 KB | unchanged: `esp_websocket_client` 10–20 KB, `tungstenite` 40–60 KB |
 | P3, ~40 members | 10–20 KB | stubs as reflected-size rows, the rest `Js` rows; storage and location code 1–6 KB |
 | bytecode cache | 3–6 KB | unchanged |
-| **the rest of J2** | **82–189 KB** | against **160 KB left** |
+| **the rest of J2** | **82–189 KB** | against **144 KB left** |
 
 **Verdict: J2 still does not fit the S3 with the 64 KB margin.**
-- *By the estimate:* at the low end it leaves 78 KB. The midpoint (135 KB) leaves 24 KB. The high end is 29 KB over, which is 93 KB short of the margin. The WebSocket client decides most of the spread: with `esp_websocket_client` the range is 82–149 KB, which leaves 11–78 KB.
+- *By the estimate:* even the low end leaves only 62 KB, just under the margin. The midpoint (135 KB) leaves 9 KB. The high end is 45 KB over, which is 109 KB short of the margin. The WebSocket client decides most of the spread: with `esp_websocket_client` the range is 82–149 KB, which goes from 5 KB over to 62 KB left.
 - *Chunks 4 and 5:* they keep waiting, now for the font choice (`js-decide-j2-s3-fonts`), as the owner asked.
 - *Font options* (Noto Sans Regular and Bold, both weights, measured with `pyftsubset`, layout features kept; the full fonts are 408 KB). Each one makes J2 fit with the margin at the high end:
 
