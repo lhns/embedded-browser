@@ -1,6 +1,6 @@
 //! Public suffix lookup over a compact table generated from the Public Suffix List
 //! (`scripts/psl-gen.py`, data in `psl_data.rs`): ICANN and PRIVATE rules, with wildcards
-//! (`*.ck`) and exceptions (`!www.ck`), about 65 KB of flash.
+//! (`*.ck`) and exceptions (`!www.ck`), about 68 KB of flash (67,108 bytes of table).
 //!
 //! Table format: a trie of labels, rightmost label first, with identical subtrees stored
 //! once. A node is a varint entry count, then its entries; a child is addressed by its

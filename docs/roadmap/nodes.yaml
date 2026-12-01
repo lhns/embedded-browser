@@ -1333,7 +1333,7 @@
   outcome: unrated
   evidence: ["scripts/psl-gen.py", "crates/embedded-browser/src/psl.rs", "crates/embedded-browser/src/psl_data.rs", "crates/embedded-browser/src/cookies.rs", "crates/embedded-browser/src/net_tests.rs"]
   verdict_quote: ""
-  headline: "A Domain attribute is refused when it is a public suffix, looked up in a 67 KB generated table of the whole list (ICANN and private) with wildcards and exceptions"
+  headline: "A Domain attribute is refused when it is a public suffix, looked up in a 67 KB generated table (+68 KB in the S3 image) of the whole list (ICANN and private) with wildcards and exceptions"
   depends_on: [eng-cookie-public-suffix-list]
   replaced_by: []
   lane: host
@@ -1342,7 +1342,7 @@
   folded: []
   overview: false
   plain: "A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford."
-  notes: "Done 2026-12-01. scripts/psl-gen.py turns the list (version 2026-11-29_08-21-45_UTC) into a trie of reversed labels, 6 bits a character, identical subtrees stored once: ICANN only 39,943 bytes, ICANN and private 67,108 bytes (chosen, under the 70 KB limit). Regenerate by downloading the list and running the script; the build never fetches it. Tests: co.uk, github.io, a wildcard (*.ck) and an exception (!www.ck). Replaces the 16 hard-coded suffixes."
+  notes: "Done 2026-12-01. scripts/psl-gen.py turns the list (version 2026-11-29_08-21-45_UTC) into a trie of reversed labels, 6 bits a character, identical subtrees stored once: ICANN only 39,943 bytes, ICANN and private 67,108 bytes (chosen, under the 70 KB limit). Regenerate by downloading the list and running the script; the build never fetches it. Tests: co.uk, github.io, a wildcard (*.ck) and an exception (!www.ck). Replaces the 16 hard-coded suffixes. Measured in CI (qemu-s3, same job on main 87fe873 and on the PR): S3 app image 7,562,800 to 7,631,120 bytes (+68,320), S3 with JS 8,266,400 to 8,334,656 (+68,256), leaving 53,952 bytes under the 8 MiB budget (budget.toml unchanged); P4 images unchanged."
 
 - id: eng-defect-cut-before-subresources
   title: "Cut while images are in flight"
