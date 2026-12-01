@@ -1,6 +1,6 @@
 # J2: a minimal DOM and web APIs for small scripts (design)
 
-Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. The rest is design.
+Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. Chunk 3 (`js-j2-quickjs-host`) is built, with the S3 size probe and the stack measurements ([section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01)). The rest is design.
 
 Inputs: ADR 0003 (single DOM thread), ADR 0004 (QuickJS-ng through rquickjs, JS on the S3 too), ADR 0009 (Blitz fork), ADR 0010 (storage); [docs/m0/js-spike-results.md](../m0/js-spike-results.md) (the API inventory), [docs/js/quickjs-emulated.md](quickjs-emulated.md) (flash, heap, the open J2 inputs), [docs/m1/truncate.md](../m1/truncate.md) ("Style, then cut").
 
@@ -32,7 +32,7 @@ Fixed by the owner: QuickJS-ng via rquickjs is the only C; everything around it 
    - **Same origin only:** every script request, socket and event stream must go to the page's own origin; there is no CORS. All four corpus scripts talk only to their own origin (section 6).
    - **Streams:** `Net` gets one streaming primitive for EventSource and WebSocket, with "unsupported" defaults. EventSource parsing and reconnects are host-side Rust. WebSocket framing is the adapter's job.
 7. **Bytecode cache, later and only if needed:** a chunk of its own, started only if hardware numbers show that compile time matters. The design is fixed now: `BlobStore`, a keyed hash of the source, the build id and a SipHash-128 MAC under a per-device secret. `from_bytecode` is already `unsafe` on main (#36).
-8. **Flash on the S3: estimated +155 to 330 KB for all of J2, against 362 KB left (the top end needs the Rust WebSocket client and the later bytecode cache).** Chunk 3's size probe measures the cost of real bindings (`innerHTML`, `querySelector`, one event), so the estimate becomes a number before the bulk is written.
+8. **Flash on the S3: J2 as designed does not fit (measured in chunk 3).** The host with 15 members cost 122 KB (102 KB fixed, then 1.35 KB per member), which leaves 117 KB; the rest of J2 refits at 285–365 KB. The owner chooses among the options in [section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01) (Latin-1 fonts on the S3 alone free about 370 KB) before chunks 4 and 5 start.
 
 ## 0. Which pages run scripts
 
@@ -128,7 +128,7 @@ The budget is the existing interrupt (`Limits::time`, uncatchable). An entry tha
   - Native calls made from JS (fragment parsing, selector matching) run on top of that stack.
   - **The DOM thread's stack becomes 768 KB** (`ENGINE_STACK`, both boards, today 512 KB). That is today's 512 KB, which carries the engine without JS, plus the 256 KB JS stack limit. The JS bench thread used 512 KB with the same 256 KB limit, but it had no Blitz frames under it. The deepest entry is dispatch inside Blitz's event driver.
   - The S3 already spawns that thread in PSRAM (`spawn_psram`); the P4 has PSRAM to spare.
-  - Chunk 3 measures the high-water mark (`uxTaskGetStackHighWaterMark`) on both QEMUs after the corpus and sets the final size; H1 confirms it on RV32.
+  - Chunk 3 measures the high-water mark (`uxTaskGetStackHighWaterMark`) on both QEMUs after the corpus and sets the final size; H1 confirms it on RV32. **Measured:** 284 KB (P4) and 288 KB (S3) in the worst case, 54 KB for the engine without JS, so `ENGINE_STACK` stays 512 KB (section 12).
 - **Idle and wake:**
   - `is_idle()` keeps its meaning (no navigation or subresource in flight) and ignores timers and open streams. Otherwise a `setInterval` page would never be idle, and the README's loop would spin.
   - The new `Browser::next_wake() -> Option<u64>` returns the milliseconds until the next timer, so a board loop can sleep until then. Stream and network events arrive through `tick` as before.
@@ -464,7 +464,9 @@ The design below is fixed now, so the chunk starts from it.
 
 ## 8. Flash on the S3
 
-There is no measurement yet. The estimate is per member, from code shape, at `opt-level = "s"`, fat LTO and Xtensa:
+**Measured in chunk 3: the numbers, the refitted table and the verdict are in [section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01).** What follows is the estimate made before the measurement.
+
+The estimate is per member, from code shape, at `opt-level = "s"`, fat LTO and Xtensa:
 - **Bound members:** about 0.3–0.6 KB each for the rquickjs trampoline, the argument conversion and the facade call;
 - **Facade members:** about 0.3–0.8 KB each over Blitz calls that are already linked: selectors, html5ever fragment parsing, the serializer, the `url` crate.
 
@@ -601,6 +603,86 @@ The core side of sections 0–4, built with a mock host (`src/script_tests.rs`).
 - The room for script-created nodes on cut pages (point 12): keep the literal rule (cut pages get `RangeError`), or hold part of the budget back for the charge.
 - `change` for selects and ranges waits for `eng-select-and-range-inputs`.
 - `<noscript>` content still shows on pages whose scripts run, a parser setting (`scripting_enabled`).
+
+## 12. Chunk 3 as built (`js-j2-quickjs-host`, 2026-12-01)
+
+`QuickJsHost` in `crates/embedded-browser-js` (`src/host.rs`, `host/bind.rs`, `host/timers.rs`), with host tests through the real `Browser` and `FixtureNet` (`host/tests.rs`).
+
+**API:** `QuickJsHost::new(HostOptions)`, `is_running()`, `heap_bytes()`. `HostOptions::new(&Limits)` takes `memory = js_heap` and the budgets of section 1: 2 s per script, 200 ms per callback, 5 s per page load, stop at 3 interrupts, 256 KB JS stack. A board writes `Browser::with_scripts(QuickJsHost::new(HostOptions::new(&config.limits)))`.
+
+**As designed:**
+- **Runtime and context per document:** made in `start`, dropped in `unload` and when the scripts are stopped. Persistent values (timers, wrappers, prototypes) are cleared before the context, then the runtime goes.
+- **Entry guard:** every call into JS lends the core's `HostCx` to the bindings through a raw pointer that is reset when the entry ends (also on unwind). It calls `JS_UpdateStackTop` and arms the deadline, then runs the microtasks in the same budget. A test enters from 400 KB deeper than where the runtime was made and gets the same JS depth; without the call it fails at once.
+- **Budgets:** per script, per callback, and per tick (`run_tasks` starts no timer after `budget_ms`). The load budget counts the time spent inside JS until the `load` handlers have run.
+- **Stop policy:** out of memory (a null exception) runs a GC and stops the scripts if more than 75 % of `js_heap` is still in use; below that it is an ordinary logged error. Three interrupts or the load budget stop them too. Stopping logs one line (`js: scripts stopped (reason); the page stays static`), drops the context and leaves the document as it is.
+- **Timers** (engine-free, `timers.rs`): engine clock, at most 256 (`setTimeout` then returns 0 and logs), at least 4 ms from nesting level 6, intervals at least 10 ms and rescheduled one period after they ran. `Browser::next_wake` returns the next one.
+- **Console** goes to the board's logger: `log` and `info` as Info, `debug`, `warn` and `error` at their levels. Uncaught errors are logged as `js: uncaught Name: message`.
+- **`JS_SetMemoryLimit(js_heap)`**, counted by the existing allocator hook.
+
+**The probe's bindings** (chunk 4 replaces or extends all of them):
+- One rquickjs class `Node` holds the handle and the node's listeners, which it reports to the cycle collector through `Trace`. Its prototype is picked by kind (`Node`, `Element`, `Document`) when the wrapper is made.
+- Members: `nodeType`, `parentNode`, `textContent` (get), `querySelector`, `addEventListener`, `tagName`, `id`, `innerHTML` (get and set), `document.body`, the `document` global; `Event` with `type`, `target`, `currentTarget`, `defaultPrevented`, `preventDefault`, `stopPropagation`; the window's `addEventListener`.
+- `DOMContentLoaded` fires at the end of `start` (at the document, bubbling to the window), `load` at the window only. Events run the target and bubble phases.
+- Bindings are plain functions that find the host's state in the runtime's userdata: closures that capture it do not satisfy rquickjs's lifetimes.
+
+**Size probe** (S3, `boards/s3-qemu-browser`, the production `js` image, `espflash save-image`):
+
+| image | bytes | delta | left under 8 MiB |
+|---|---|---|---|
+| main (5ce85e6), `js`: engine and one eval | 8 148 800 | — | 239 808 |
+| host wired into the `Browser`, no DOM or Event members | 8 251 216 | +102 416 | 137 392 |
+| this chunk: host and the 15 probe members | 8 271 328 | +20 112 | **117 280** |
+| the same plus 10 trivial attribute getters (measurement only, not committed) | 8 285 120 | +13 792 | 103 488 |
+| main, `js-bench` (CI) | 8 377 936 | — | 10 672 |
+
+- **The fixed cost is 102 KB, not 25–45 KB.** Section 8's "already linked" basis was wrong: `HostCx` holds `&mut dyn Dom`, so wiring any host links the whole 50-method facade and the Blitz code under it. Symbols, main to this chunk (+113 KB): core +29 KB (the facade, and the script paths now monomorphised for the host), blitz-dom +20 KB (`query_selector_in` 7 KB, the serializer 5 KB, `ElementData::clone` 5 KB, mutator paths), rquickjs glue +27 KB, the host +22 KB, hashbrown +8 KB.
+- **Each member costs 1.35–1.4 KB, not 0.3–0.6 KB,** for the probe's mix (20.1 KB for 15) and for trivial getters alike (13.8 KB for 10). Each rquickjs function or accessor monomorphises its own trampoline, argument conversion and error path.
+- **`js-bench` no longer fits the S3.** Its suite adds 229 KB to the `js` image, about 8.50 MB with this chunk. So the S3 CI gate moved now (section 8 said "once J2 lands"): CI runs and size-gates the production `js` image on the S3 (the stack probe page, then the dashboard golden), and `js-bench` runs on the P4 QEMU only.
+
+**Section 8 refitted** (the rest of J2, at 1.35 KB per member plus each phase's machinery):
+
+| phase | estimate | basis |
+|---|---|---|
+| P1 host (built here) | **102 KB, measured** | host, facade and the Blitz code under it |
+| P1 DOM core and events, the other ~85 members | 125–140 KB | 85 × 1.35 KB, plus anchors, sweep, inline handlers and the stub table (10–25 KB) |
+| P2 network, ~60 members | 90–100 KB | 60 × 1.35 KB, plus the SSE parser and stream plumbing |
+| P2 device WebSocket client | 10–60 KB | unchanged |
+| P3, ~40 members | 55–60 KB | 40 × 1.35 KB, mostly trivial |
+| bytecode cache | 3–6 KB | unchanged |
+| **the rest of J2** | **285–365 KB** | against **117 KB left** |
+
+**Verdict: the rest of J2 does not fit the S3's 8 MiB as designed,** by about 170–250 KB. P1 alone (125–140 KB) does not fit either. The P4 is not affected (1.2 MiB left with the engine). Chunks 4 and 5 wait for the owner. Options, with sizes:
+- **Latin-1 fonts on the S3:** the core embeds the full Noto Sans Regular and Bold (408 KB); the Latin-1 subsets in `boards/p4-function-ev/assets` are 37 KB, so about −370 KB. Pages lose the glyphs outside Latin-1. This alone makes J2 fit, with about 120–200 KB to spare.
+- **Table-driven bindings:** one raw `JSCFunctionMagic` trampoline per signature, dispatching on a member number into engine-free Rust, instead of one rquickjs function per member. Estimated 0.2–0.4 KB per member, so about 200 members would cost 40–80 KB instead of 270 KB. It changes how chunks 4 and 5 bind, not the seam, and needs a prototype before it is a number.
+- **Image codecs on the S3:** JPEG (`zune_jpeg`, 85 KB) or PNG (`png`, 41 KB plus inflate), if a board can do without them.
+- **QuickJS trims:** `JS_ComputeMemoryUsage` and `JS_DumpMemoryUsage` are 4.9 KB. The `printf` family (`_vfprintf_r` and `_svfprintf_r`, 22 KB; `__ssvfiscanf_r`, 7.5 KB) is shared with ESP-IDF's logging, so dropping QuickJS's use of it saves little. BigInt is about 4 KB of symbols; cutting intrinsics needs a fork.
+- **Fewer members on the S3:** without phase 3 (55–60 KB) or the WebSocket client.
+- **Stylo tables** (`style` is 1.3 MB): no measured lever yet.
+- `budget.toml` is unchanged; raising the S3's budget is the owner's call (ADR 0004).
+
+**Stack high-water marks** (`uxTaskGetStackHighWaterMark`, printed by both boards):
+
+| | P4 QEMU (`qemu js speed`, `-icount 0`) | S3 QEMU (`js`) |
+|---|---|---|
+| the engine without JS, over the speed corpus (dashboard, article, links, bigpage, textpage) | 54 KB | — |
+| the stack probe page: a tap, a click handler recursing to the JS limit (653 deep on the P4, 627 on the S3), then `innerHTML` and `querySelector` at that depth | **284 KB** | **288 KB** |
+| the same, then the dashboard's load and render | — | 288 KB |
+
+The probe page is `testpages/js/stack-probe.html`: the deepest entry the design names, dispatch inside Blitz's event driver. On the host (MSVC) QuickJS's frames are about five times larger: 72 levels fit in 256 KB.
+
+**Calls made here (deviations from the text above):**
+1. **`ENGINE_STACK` stays 512 KB, not 768 KB.** The measured worst case is 288 KB, 256 KB of it the JS limit, so 512 KB leaves 224 KB. The 768 KB figure assumed the engine needs 512 KB without JS; it needs 54 KB. The S3 keeps 256 KB of PSRAM. H1 confirms on RV32.
+2. **The S3 gate moved in this chunk,** not in chunk 7 (above). The S3 board's `js` feature also wires the host into its `Browser`, which is part of chunk 7's board wiring: without it nothing links the host, and neither the size nor the stack could be measured. Its budgets are ten times the design's, because QEMU's wall clock runs 5–20 times slower than the chip's. The S3 `js` image no longer runs the one-eval check; the P4 `js` image keeps it and then runs the probe page through the core.
+3. **The budgets are `HostOptions`, not a core type.** `js_heap` and the time budgets reach the host through its constructor. The core is unchanged apart from a `test-clock` feature (`Browser::set_clock`) that lets the host's tests run timers on a virtual clock.
+4. **The identity map is strong for now:** handle to a `Persistent` wrapper, cleared with the page. Chunk 4 makes it weak, with tree anchors (section 3).
+5. **`on_response` does nothing yet:** no binding makes requests before chunk 5.
+6. **No periodic GC and sweep yet** (section 3, chunk 4).
+7. **A string as a timer callback** is not compiled: `setTimeout("code")` returns 0 and logs.
+
+**Open:**
+- The owner's call on the S3's room (the options above). Chunks 4 and 5 should not start before it.
+- `Limits::js_heap` on the S3: the board uses the 1.5 MB default against its 3 MB `page_heap`, so a script page there is cut at 1.5 MB. Chunk 7 sets the S3's own value.
+- `budget.toml`'s comment on `s3-qemu-browser-js` still says js-bench; that file is the owner's.
 
 ## Owner decisions (2026-12-01)
 

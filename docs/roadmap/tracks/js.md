@@ -22,8 +22,8 @@ flowchart TB
     js_decide_j2_design{{"✔ Accept the J2 script<br/>design"}}
     js_j2_script_hook["✔ Script hook in the<br/>core"]
     js_j2_net_streams["✔ Streaming<br/>connections on the<br/>network seam"]
+    js_j2_quickjs_host["✔ QuickJS script host<br/>and size probe"]
     js_j1_quickjs_on_p4[/"⛔ J1 QuickJS on the P4"/]
-    js_j2_quickjs_host["○ QuickJS script host<br/>and size probe"]
     js_j2_dom_bindings["⛔ DOM bindings and<br/>events for scripts"]
     js_j2_network_apis["⛔ Network APIs for<br/>scripts"]
     js_j2_corpus_soak[/"⛔ Corpus pages and a<br/>simulated day"/]
@@ -47,12 +47,10 @@ flowchart TB
     js_quickjs_emulated ~~~ js_decide_j2_design
     js_decide_j2_design ~~~ js_j2_script_hook
     js_decide_j2_design ~~~ js_j2_net_streams
-    js_decide_j2_design ~~~ js_j1_quickjs_on_p4
     js_j2_script_hook ~~~ js_j2_quickjs_host
-    js_j2_net_streams ~~~ js_j2_quickjs_host
-    js_j1_quickjs_on_p4 ~~~ js_j2_quickjs_host
+    js_j2_net_streams ~~~ js_j1_quickjs_on_p4
     js_j2_quickjs_host ~~~ js_j2_dom_bindings
-    js_j2_quickjs_host ~~~ js_j2_network_apis
+    js_j1_quickjs_on_p4 ~~~ js_j2_network_apis
     js_j2_dom_bindings ~~~ js_j2_corpus_soak
     js_j2_network_apis ~~~ js_j2_corpus_soak
     js_j2_corpus_soak ~~~ js_j2_on_device
@@ -77,8 +75,8 @@ flowchart TB
     js_quickjs_emulated --> js_decide_j2_design
     js_decide_j2_design --> js_j2_script_hook
     js_decide_j2_design --> js_j2_net_streams
-    js_quickjs_emulated --> js_j1_quickjs_on_p4
     js_j2_script_hook --> js_j2_quickjs_host
+    js_quickjs_emulated --> js_j1_quickjs_on_p4
     js_j2_quickjs_host --> js_j2_dom_bindings
     js_j2_quickjs_host --> js_j2_network_apis
     js_j2_net_streams --> js_j2_network_apis
@@ -111,9 +109,8 @@ flowchart TB
     class js_host_spike,js_engine_bakeoff mixed
     class js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs dead
     class js_quickjs_emulated succ
-    class js_j2_script_hook,js_j2_net_streams unrated
+    class js_j2_script_hook,js_j2_net_streams,js_j2_quickjs_host unrated
     class js_j1_quickjs_on_p4,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_j2_on_device,js_j2_hardware_targets,js_j2_bytecode_cache,js_j2_minimal_dom_apis blocked
-    class js_j2_quickjs_host next
     class js_j3_remote_mode,js_j4_auto_mode parked
 ```
 <!-- END GENERATED: track-js -->
@@ -137,9 +134,10 @@ flowchart TB
 | `js-decide-j2-design` | Accept the J2 script design | owner-decision | owner | done | n/a | 2026-11-30 | 2026-12-01 | js-quickjs-emulated |  |  |  | docs/js/j2-design.md; docs/adr/0011-script-host-on-the-dom-thread.md |
 | `js-j2-script-hook` | Script hook in the core | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | js-decide-j2-design |  |  | Scripts collected after the cut and handed to a host with a DOM facade; pages without a host unchanged | docs/js/j2-design.md; docs/adr/0003-core-api-single-dom-thread.md; crates/embedded-browser/src/script.rs; crates/embedded-browser/src/dom.rs; crates/embedded-browser/src/script_tests.rs |
 | `js-j2-net-streams` | Streaming connections on the network seam | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | js-decide-j2-design |  |  |  | docs/js/j2-design.md; crates/embedded-browser/src/net.rs; crates/embedded-browser/src/wire.rs; crates/embedded-browser/src/fixture.rs; crates/embedded-browser-sim/src/net.rs |
-| `js-j2-quickjs-host` | QuickJS script host and size probe | feature | host | next | unrated |  |  | js-j2-script-hook |  |  |  |  |
-| `js-j2-dom-bindings` | DOM bindings and events for scripts | feature | host | blocked | unrated |  |  | js-j2-quickjs-host |  |  |  |  |
-| `js-j2-network-apis` | Network APIs for scripts | feature | host | blocked | unrated |  |  | js-j2-quickjs-host, js-j2-net-streams |  |  |  |  |
+| `js-j2-quickjs-host` | QuickJS script host and size probe | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | js-j2-script-hook |  |  | Scripts run in QuickJS on the DOM thread; the S3 probe shows the rest of J2 does not fit 8 MiB as designed | docs/js/j2-design.md; crates/embedded-browser-js/src/host.rs; crates/embedded-browser-js/src/host/bind.rs; crates/embedded-browser-js/src/host/tests.rs; testpages/js/stack-probe.html |
+| `js-decide-j2-s3-flash` | Make room for J2 on S3 | owner-decision | owner | next | n/a |  |  | js-j2-quickjs-host |  |  |  | docs/js/j2-design.md |
+| `js-j2-dom-bindings` | DOM bindings and events for scripts | feature | host | blocked | unrated |  |  | js-j2-quickjs-host, js-decide-j2-s3-flash |  |  |  |  |
+| `js-j2-network-apis` | Network APIs for scripts | feature | host | blocked | unrated |  |  | js-j2-quickjs-host, js-j2-net-streams, js-decide-j2-s3-flash |  |  |  |  |
 | `js-j2-corpus-soak` | Corpus pages and a simulated day | experiment | host | blocked | unrated |  |  | js-j2-dom-bindings, js-j2-network-apis |  |  |  |  |
 | `js-j2-on-device` | Scripts in the board firmware | feature | docker | blocked | unrated |  |  | js-j2-corpus-soak, js-j2-net-streams |  |  |  |  |
 | `js-j2-hardware-targets` | P4 script speed and soak | experiment | hardware | blocked | unrated |  |  | js-j2-on-device, js-j1-quickjs-on-p4 |  |  |  |  |
@@ -166,7 +164,8 @@ flowchart TB
 | `js-decide-j2-design` | Accept the J2 script design |  |  | The owner accepted the design for running page scripts on the device, with scripts on for every site by default. | Decided 2026-12-01. The owner chose that scripts run on all sites by default: Config::scripts is the switch, defaulting to every origin including file: pages, with a list of origins or off to restrict it. The owner accepted knowingly that every page with a script, most of Wikipedia included, gets the 1.5 MB reservation and shows 17-32 % less when cut. The 1.5 MB JS reservation out of page_heap on script pages is accepted, and so are the design and ADR 0011. Decided earlier by the coordinator: the swap point above the bindings, deferred scripts after the cut, stop scripts on OOM, same-origin requests only, S3 CI gating the production js image, the bytecode cache only if hardware shows compile time matters, the WebSocket client picked in the device chunk (Rust by default). |  |  |  |  |
 | `js-j2-script-hook` | Script hook in the core |  | Scripts collected after the cut and handed to a host with a DOM facade; pages without a host unchanged | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. | Done when: the Config::scripts policy (All by default, file: included; Origins and Off restrict it), ScriptHost, NoScripts, HostCx and the Dom facade over DocumentMutator exist (no Blitz or engine types in the API), HtmlProvider is set, scripts of the kept tree are collected in order with defer/async/module handling, a page whose cut or parse stop dropped a script runs none and is cut without the reservation, script fetches do not hold the first cut's subresource wait, every facade mutation leaves relayout damage that layout_may_change sees, js_heap is reserved on allowed script pages, detached nodes and script-written bytes are charged, fit_page no longer assumes slab slots follow parse order (marks, data-shown, slab_cost), script requests are same-origin only, next_wake exists, submit and change are synthesised, and mock-host tests cover all of it (docs/js/j2-design.md sections 0-3). Can run in parallel with js-j2-net-streams. Built 2026-12-01 (design section 11): the hook, policy, facade (50 methods), charge, slab fix and synthesised submit/change/load, with 32 mock-host tests; goldens and heap-cap unchanged. Calls recorded there: HtmlProvider used by the facade, not set on the document (iframes); HostNet::fetch returns a Result; the store through cx.net; on_stream left to js-j2-net-streams. Open: a page the cut filled leaves scripts no room for nodes. |  |  |  |  |
 | `js-j2-net-streams` | Streaming connections on the network seam |  |  | Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods. | Done when: Net has defaulted open/send/close/poll_stream, Method is #[non_exhaustive] (it is not today) with Put, Delete, Patch, Head and Options, the cookie layer covers streams, SimNet implements WebSocket (tungstenite) and streaming GET, and a fixture Net replays corpus fixtures for tests (docs/js/j2-design.md section 6). Can run in parallel with js-j2-script-hook. |  |  |  |  |
-| `js-j2-quickjs-host` | QuickJS script host and size probe |  |  | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. | Done when: QuickJsHost creates a runtime per document, enters JS with JS_UpdateStackTop and time budgets (2 s per script, 5 s per page load, 200 ms per callback), runs timers, console and microtasks, stops a page's scripts on OOM, three interrupts or the load budget, a size probe (innerHTML, querySelector, one event) measures the S3 image delta and refits the flash table in docs/js/j2-design.md section 8 (one docker run), and the engine thread's stack high-water mark on both QEMUs sets ENGINE_STACK (planned 768 KB). |  |  |  |  |
+| `js-j2-quickjs-host` | QuickJS script host and size probe |  | Scripts run in QuickJS on the DOM thread; the S3 probe shows the rest of J2 does not fit 8 MiB as designed | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. | Done when: QuickJsHost creates a runtime per document, enters JS with JS_UpdateStackTop and time budgets (2 s per script, 5 s per page load, 200 ms per callback), runs timers, console and microtasks, stops a page's scripts on OOM, three interrupts or the load budget, a size probe (innerHTML, querySelector, one event) measures the S3 image delta and refits the flash table in docs/js/j2-design.md section 8 (one docker run), and the engine thread's stack high-water mark on both QEMUs sets ENGINE_STACK (planned 768 KB). Built 2026-12-01 (design section 12): host, timers, console, stop policy and 15 probe members, with host tests through the real Browser. S3 production js image: +102 KB fixed (the whole Dom facade links once a host is wired), then 1.35-1.4 KB per bound member; 117 KB left, against 285-365 KB refitted for the rest of J2. js-bench no longer fits the S3, so the S3 CI gate moved to the js image now. Stack: 284 KB (P4) and 288 KB (S3) worst case, 54 KB without JS, so ENGINE_STACK stays 512 KB. Options for the owner in section 12 (Latin-1 fonts on the S3 about -370 KB, table-driven bindings, codecs). |  |  |  |  |
+| `js-decide-j2-s3-flash` | Make room for J2 on S3 |  |  | Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed. | The size probe (design section 12) leaves 117 KB on the S3's production js image against 285-365 KB for the rest of J2. Options: Latin-1 fonts on the S3 (about -370 KB, fits on its own), table-driven bindings (about 0.2-0.4 KB per member instead of 1.35, needs a prototype), dropping JPEG or PNG on the S3 (85 or about 41 KB), fewer members on the S3 (phase 3, the WebSocket client), or a larger S3 budget (ADR 0004). Chunks 4 and 5 wait for it, since the binding mechanism may change. |  |  |  |  |
 | `js-j2-dom-bindings` | DOM bindings and events for scripts |  |  | Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity. | Done when: wrappers with prototypes, the weak identity map with tree anchors (a detached tree is kept and collected as a whole) and the sweep work, the phase 1 DOM core and events of docs/js/j2-design.md section 5 pass host tests (inline handlers with element scope included), and the stub-and-log table is in. Can run in parallel with js-j2-network-apis. |  |  |  |  |
 | `js-j2-network-apis` | Network APIs for scripts |  |  | Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource. | Done when: XHR, fetch with Response and Headers, AbortController, FormData, URL, URLSearchParams, EventSource (parser, reconnect) and WebSocket of docs/js/j2-design.md section 5 pass host tests against the fixture Net. Can run in parallel with js-j2-dom-bindings. |  |  |  |  |
 | `js-j2-corpus-soak` | Corpus pages and a simulated day |  |  | Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing. | Done when: the phase 3 members and localStorage on BlobStore are in, the four corpus items match the M0 network log with no JS exceptions and the expected DOM, a virtual-clock 24 h soak per item keeps node, wrapper, listener, timer and heap counts flat, and the heap-cap gate covers the script-page cases of docs/js/j2-design.md section 9. |  |  |  |  |

@@ -16,9 +16,10 @@ use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
 
 const WIDTH: u32 = 1024;
 const HEIGHT: u32 = 600;
-/// The DOM thread: Stylo's recursive traversal and Taffy (512 KB carried the engine), plus
-/// QuickJS's 256 KB JS stack limit counted from each entry (docs/js/j2-design.md, section 1).
-const ENGINE_STACK: usize = 768 * 1024;
+/// The DOM thread. Measured high-water marks (docs/js/j2-design.md, section 12): 54 KB for
+/// the engine over the speed corpus, 288 KB for the stack probe page (a click handler that
+/// recurses to QuickJS's 256 KB limit and parses a fragment at that depth).
+const ENGINE_STACK: usize = 512 * 1024;
 
 const PAGE: &str = include_str!("dashboard.html");
 #[cfg(not(feature = "measured-set"))]
@@ -297,7 +298,7 @@ mod speed {
         std::thread::Builder::new()
             .name("speed".into())
             .stack_size(stack)
-            .spawn(|| {
+            .spawn(move || {
                 let pages: Vec<Page> = CORPUS
                     .iter()
                     .zip(HTML)

@@ -703,20 +703,39 @@
   title: "QuickJS script host and size probe"
   track: js
   kind: feature
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence: ["docs/js/j2-design.md", "crates/embedded-browser-js/src/host.rs", "crates/embedded-browser-js/src/host/bind.rs", "crates/embedded-browser-js/src/host/tests.rs", "testpages/js/stack-probe.html"]
   verdict_quote: ""
-  headline: ""
+  headline: "Scripts run in QuickJS on the DOM thread; the S3 probe shows the rest of J2 does not fit 8 MiB as designed"
   depends_on: [js-j2-script-hook]
   replaced_by: []
   lane: host
+  start: 2026-12-01
+  end: 2026-12-01
+  folded: []
+  overview: false
+  plain: "Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs."
+  notes: "Done when: QuickJsHost creates a runtime per document, enters JS with JS_UpdateStackTop and time budgets (2 s per script, 5 s per page load, 200 ms per callback), runs timers, console and microtasks, stops a page's scripts on OOM, three interrupts or the load budget, a size probe (innerHTML, querySelector, one event) measures the S3 image delta and refits the flash table in docs/js/j2-design.md section 8 (one docker run), and the engine thread's stack high-water mark on both QEMUs sets ENGINE_STACK (planned 768 KB). Built 2026-12-01 (design section 12): host, timers, console, stop policy and 15 probe members, with host tests through the real Browser. S3 production js image: +102 KB fixed (the whole Dom facade links once a host is wired), then 1.35-1.4 KB per bound member; 117 KB left, against 285-365 KB refitted for the rest of J2. js-bench no longer fits the S3, so the S3 CI gate moved to the js image now. Stack: 284 KB (P4) and 288 KB (S3) worst case, 54 KB without JS, so ENGINE_STACK stays 512 KB. Options for the owner in section 12 (Latin-1 fonts on the S3 about -370 KB, table-driven bindings, codecs)."
+
+- id: js-decide-j2-s3-flash
+  title: "Make room for J2 on S3"
+  track: js
+  kind: owner-decision
+  state: next
+  outcome: n/a
+  evidence: ["docs/js/j2-design.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j2-quickjs-host]
+  replaced_by: []
+  lane: owner
   start: ""
   end: ""
   folded: []
   overview: false
-  plain: "Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs."
-  notes: "Done when: QuickJsHost creates a runtime per document, enters JS with JS_UpdateStackTop and time budgets (2 s per script, 5 s per page load, 200 ms per callback), runs timers, console and microtasks, stops a page's scripts on OOM, three interrupts or the load budget, a size probe (innerHTML, querySelector, one event) measures the S3 image delta and refits the flash table in docs/js/j2-design.md section 8 (one docker run), and the engine thread's stack high-water mark on both QEMUs sets ENGINE_STACK (planned 768 KB)."
+  plain: "Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed."
+  notes: "The size probe (design section 12) leaves 117 KB on the S3's production js image against 285-365 KB for the rest of J2. Options: Latin-1 fonts on the S3 (about -370 KB, fits on its own), table-driven bindings (about 0.2-0.4 KB per member instead of 1.35, needs a prototype), dropping JPEG or PNG on the S3 (85 or about 41 KB), fewer members on the S3 (phase 3, the WebSocket client), or a larger S3 budget (ADR 0004). Chunks 4 and 5 wait for it, since the binding mechanism may change."
 
 - id: js-j2-dom-bindings
   title: "DOM bindings and events for scripts"
@@ -727,7 +746,7 @@
   evidence: []
   verdict_quote: ""
   headline: ""
-  depends_on: [js-j2-quickjs-host]
+  depends_on: [js-j2-quickjs-host, js-decide-j2-s3-flash]
   replaced_by: []
   lane: host
   start: ""
@@ -746,7 +765,7 @@
   evidence: []
   verdict_quote: ""
   headline: ""
-  depends_on: [js-j2-quickjs-host, js-j2-net-streams]
+  depends_on: [js-j2-quickjs-host, js-j2-net-streams, js-decide-j2-s3-flash]
   replaced_by: []
   lane: host
   start: ""
