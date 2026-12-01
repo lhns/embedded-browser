@@ -15,3 +15,7 @@ embedded-browser = { path = "../embedded-browser" }
 esp-idf-svc = "0.54"
 embedded-hal = "1"
 url = "2"
+
+[features]
+# EspLcdPanel::qemu_rgb: needs the esp_lcd_qemu_rgb component declared by the board (S3 QEMU only).
+qemu-rgb = []

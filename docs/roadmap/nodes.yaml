@@ -465,7 +465,7 @@
   folded: []
   overview: true
   plain: "Browser firmware for the two ESP32-S3 boards."
-  notes: "Done when: pages render and scroll by touch on the S3-BOX-3 (SPI) and then the 7-inch RGB board. If H2 fails on atomics, the S3 uses a software-atomics target spec (any Rust Arc or Mutex in PSRAM is affected, whatever the engine). Set Config::strip_margin for the board: 800x480 with margin 600 is about 2.7 MB of strips, too much for an 8 MB chip, so budget the S3 heap with the strip cache counted (docs/m1/heap.md)."
+  notes: "Done when: pages render and scroll by touch on the S3-BOX-3 (SPI) and then the 7-inch RGB board. If H2 fails on atomics, the S3 uses a software-atomics target spec (any Rust Arc or Mutex in PSRAM is affected, whatever the engine). Set Config::strip_margin for the board: 800x480 with margin 600 is about 2.7 MB of strips, too much for an 8 MB chip, so budget the S3 heap with the strip cache counted (docs/m1/heap.md). Candidate backend for ADR 0013: a pure-Rust SPI driver such as mipidsi over esp-idf-hal's safe SPI for the S3-BOX-3; verify the controller is supported and compare speed with esp_lcd."
 
 - id: js-rust-engine-boa
   title: "Boa as the device JS engine"
@@ -2086,7 +2086,7 @@
   lane: docker
   start: 2026-12-01
   end: 2026-12-01
-  folded: []
+  folded: ["The panel owns its handle (2026-12-01, panel-safe PR): safe EspLcdPanel::qemu_rgb behind the qemu-rgb feature, from_raw as the unsafe escape hatch, Drop deletes the panel then frees the bounce buffer"]
   overview: false
   plain: "The ESP display adapter takes a raw handle in a function marked safe."
   notes: "Fixed 2026-12-01 (defects-cleanup PR): EspLcdPanel::new is unsafe fn with a Safety section (valid handle, used by nothing else for the panel's life); the s3-qemu-browser caller has a SAFETY comment. No host test: checked by the ESP builds in CI."
