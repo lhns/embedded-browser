@@ -741,7 +741,7 @@
   title: "Make room for J2 on S3"
   track: js
   kind: owner-decision
-  state: next
+  state: done
   outcome: n/a
   evidence: ["docs/js/j2-design.md"]
   verdict_quote: ""
@@ -749,12 +749,50 @@
   depends_on: [js-j2-quickjs-host]
   replaced_by: []
   lane: owner
+  start: 2026-12-01
+  end: 2026-12-01
+  folded: []
+  overview: false
+  plain: "Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed."
+  notes: "Decided 2026-12-01: make the bindings leaner first, with no visible loss; come back with font options only if that is not enough; budget.toml stays. Built in js-lean-bindings: not enough with the 64 KB margin, so the font choice is js-decide-j2-s3-fonts."
+
+- id: js-lean-bindings
+  title: "Table-driven bindings for the S3"
+  track: js
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["docs/js/j2-design.md", "crates/embedded-browser-js/src/host/table.rs", "crates/embedded-browser-js/src/host/bind.rs"]
+  verdict_quote: ""
+  headline: "Members cost 0.07-0.36 KB instead of 1.35 KB and 144 KB are left on the S3, still not enough for all of J2 with margin"
+  depends_on: [js-decide-j2-s3-flash]
+  replaced_by: []
+  lane: host
+  start: 2026-12-01
+  end: 2026-12-01
+  folded: []
+  overview: false
+  plain: "Make each script-visible property and method cost far less flash, so more of the script features fit on the S3."
+  notes: "Built 2026-12-01 (design section 12, the binding pattern chunks 4 and 5 use): every member is a row of one static table, served by three native trampolines (getter, setter, method) that dispatch on QuickJS's magic index; members that only use the Dom facade are plain functions over it. S3 js image, slope of 20 to 40 added getters: reflected attribute 67 B, facade row 130 B, Js row 360 B (chunk 3: 1.35-1.4 KB). QuickJS built with NDEBUG on the devices drops its asserts and dump code (JS_ComputeMemoryUsage and friends): -36.7 KB. The printf family is also used by ESP-IDF (nothing to gain); the scanf family (about 10 KB) comes from newlib tzset via QuickJS's localtime_r and needs a QuickJS patch. Fixed host cost unchanged at about 91 KB: dyn Dom links the whole facade (34 KB beyond the probe's methods), which chunks 4 and 5 need anyway. Image 8 244 272 bytes on main b165523, 144 KB left (main itself: 90 KB); NDEBUG is a call for the owner to veto (without it about 107 KB left). Rest of J2 refitted at 82-189 KB: does not fit with the 64 KB margin even at the low end (62 KB). Stack unchanged (S3 468 KB, P4 455 KB)."
+
+- id: js-decide-j2-s3-fonts
+  title: "Choose the S3's font coverage"
+  track: js
+  kind: owner-decision
+  state: next
+  outcome: n/a
+  evidence: ["docs/js/j2-design.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-lean-bindings]
+  replaced_by: []
+  lane: owner
   start: ""
   end: ""
   folded: []
   overview: false
-  plain: "Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed."
-  notes: "The size probe (design section 12) leaves 117 KB on the S3's production js image against 285-365 KB for the rest of J2. Options: Latin-1 fonts on the S3 (about -370 KB, fits on its own), table-driven bindings (about 0.2-0.4 KB per member instead of 1.35, needs a prototype), dropping JPEG or PNG on the S3 (85 or about 41 KB), fewer members on the S3 (phase 3, the WebSocket client), or a larger S3 budget (ADR 0004). Chunks 4 and 5 wait for it, since the binding mechanism may change."
+  plain: "Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit."
+  notes: "Leaner bindings left 144 KB on the S3 against 82-189 KB for the rest of J2 plus a 64 KB margin. Options (Noto Sans Regular and Bold, 408 KB now): Latin-1 39 KB (-368 KB), Latin Extended A and B 93 KB (-314 KB), plus Greek, Cyrillic and symbols about WGL4 172 KB (-235 KB); each makes J2 fit with margin. Smaller levers: a QuickJS patch for UTC-only time (about 10 KB), dropping an image codec, fewer P3 members. Chunks 4 and 5 wait for it."
 
 - id: js-j2-dom-bindings
   title: "DOM bindings and events for scripts"
@@ -765,7 +803,7 @@
   evidence: []
   verdict_quote: ""
   headline: ""
-  depends_on: [js-j2-quickjs-host, js-decide-j2-s3-flash]
+  depends_on: [js-j2-quickjs-host, js-decide-j2-s3-fonts]
   replaced_by: []
   lane: host
   start: ""
@@ -784,7 +822,7 @@
   evidence: []
   verdict_quote: ""
   headline: ""
-  depends_on: [js-j2-quickjs-host, js-j2-net-streams, js-decide-j2-s3-flash]
+  depends_on: [js-j2-quickjs-host, js-j2-net-streams, js-decide-j2-s3-fonts]
   replaced_by: []
   lane: host
   start: ""

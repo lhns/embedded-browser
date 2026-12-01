@@ -1,22 +1,23 @@
 //! The glue between QuickJS and the core's `Dom` facade: globals, timers, console, and the
-//! few DOM members chunk 3's size probe needs (docs/js/j2-design.md, section 8): `innerHTML`
+//! few DOM members chunk 3's size probe needs (docs/js/j2-design.md, section 12): `innerHTML`
 //! get and set, `querySelector`, `addEventListener` with a dispatched event, and some
 //! getters. The rest of the DOM is chunk 4 (`js-j2-dom-bindings`), which replaces the strong
 //! identity map here with the weak one and its tree anchors (section 3).
 //!
 //! Wrappers are instances of one class (`Node`) whose prototype is picked by node kind; the
 //! class holds the node's handle and its listeners, which it reports to QuickJS's cycle
-//! collector. Bindings are plain functions that find the host's state in the runtime's
-//! userdata.
+//! collector. Members are rows of [`MEMBERS`], served by the trampolines in `table.rs` (the
+//! binding pattern, docs/js/j2-design.md section 12): facade rows are plain functions over
+//! `Dom`, `Js` rows are the bodies here, which find the host's state in the runtime's userdata.
 
+use std::any::Any;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
 
-use embedded_browser::{DomError, HostCx, LogLevel, NodeHandle, NodeKind};
+use embedded_browser::{Dom, DomError, HostCx, LogLevel, NodeHandle, NodeKind};
 use rquickjs::class::{JsClass, Trace, Tracer, Writable};
-use rquickjs::function::{Args, Opt, Rest, This};
-use rquickjs::object::Accessor;
+use rquickjs::function::{Args, This};
 use rquickjs::prelude::Coerced;
 use rquickjs::{
     Array, Class, Constructor, Ctx, Exception, Function, JsLifetime, Object, Persistent, Result,
@@ -24,6 +25,7 @@ use rquickjs::{
 };
 
 use super::Shared;
+use super::table::{self, Argv, Member, Method, Read, Write, string};
 
 type Wrapper<'js> = Class<'js, NodeObj<'js>>;
 type Event<'js> = Class<'js, EventObj<'js>>;
@@ -133,7 +135,7 @@ fn dom<R>(ctx: &Ctx, f: impl FnOnce(&mut HostCx) -> R) -> Result<R> {
 }
 
 /// The JS exception for a facade error.
-fn dom_error(ctx: &Ctx, e: DomError) -> rquickjs::Error {
+pub(crate) fn dom_error(ctx: &Ctx, e: DomError) -> rquickjs::Error {
     let text = e.to_string();
     match e {
         DomError::HeapExhausted => Exception::throw_range(ctx, &text),
@@ -142,10 +144,6 @@ fn dom_error(ctx: &Ctx, e: DomError) -> rquickjs::Error {
         DomError::NotFound => Exception::throw_dom(ctx, "NotFoundError", &text),
         _ => Exception::throw_message(ctx, &text),
     }
-}
-
-fn node(this: &Wrapper) -> Option<NodeHandle> {
-    this.borrow().node
 }
 
 /// The wrapper of `node`, made on first use; `null` for a handle that no longer resolves.
@@ -194,6 +192,72 @@ fn window<'js>(ctx: &Ctx<'js>, s: &Shared) -> Result<Wrapper<'js>> {
         .restore(ctx)
 }
 
+/// Where a member is defined. Each object's rows are contiguous in [`MEMBERS`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum On {
+    Global,
+    Console,
+    Node,
+    Element,
+    Document,
+    Event,
+}
+
+/// The bound members (docs/js/j2-design.md, section 12: the binding pattern). Facade rows
+/// are plain functions over [`Dom`]; `Js` rows are the bodies below.
+pub(crate) const MEMBERS: &[Member] = &[
+    // ---- window ----
+    Member::get(On::Global, c"document", Read::Js(document)),
+    Member::call(On::Global, c"addEventListener", 2, window_add_listener),
+    Member::call(On::Global, c"setTimeout", 1, set_timeout),
+    Member::call(On::Global, c"setInterval", 1, set_interval),
+    Member::call(On::Global, c"clearTimeout", 0, clear_timer),
+    Member::call(On::Global, c"clearInterval", 0, clear_timer),
+    // ---- console ----
+    Member::call(On::Console, c"log", 0, console_info),
+    Member::call(On::Console, c"info", 0, console_info),
+    Member::call(On::Console, c"debug", 0, console_debug),
+    Member::call(On::Console, c"warn", 0, console_warn),
+    Member::call(On::Console, c"error", 0, console_error),
+    // ---- Node ----
+    Member::get(
+        On::Node,
+        c"nodeType",
+        Read::Int(|d, n| node_type(d.kind(n))),
+    ),
+    Member::get(On::Node, c"parentNode", Read::Node(|d, n| d.parent(n))),
+    Member::get(On::Node, c"textContent", Read::Str(|d, n| d.text(n))),
+    Member::method(
+        On::Node,
+        c"querySelector",
+        1,
+        Method::StrToNode(|d, n, s| d.query_selector(n, s)),
+    ),
+    Member::call(On::Node, c"addEventListener", 2, add_listener),
+    // ---- Element ----
+    Member::get(
+        On::Element,
+        c"tagName",
+        Read::Str(|d, n| d.tag(n).unwrap_or_default().to_ascii_uppercase()),
+    ),
+    Member::reflect(On::Element, c"id", "id"),
+    Member::prop(
+        On::Element,
+        c"innerHTML",
+        Read::Str(|d, n| d.inner_html(n)),
+        Write::Str(|d, n, s| d.set_inner_html(n, s)),
+    ),
+    // ---- Document ----
+    Member::get(On::Document, c"body", Read::Node(|d, _| d.body())),
+    // ---- Event ----
+    Member::get(On::Event, c"type", Read::Js(event_type)),
+    Member::get(On::Event, c"target", Read::Js(event_target)),
+    Member::get(On::Event, c"currentTarget", Read::Js(event_current)),
+    Member::get(On::Event, c"defaultPrevented", Read::Js(event_prevented)),
+    Member::call(On::Event, c"preventDefault", 0, prevent_default),
+    Member::call(On::Event, c"stopPropagation", 0, stop_propagation),
+];
+
 /// Defines the globals: `window`, `document`, timers, `console` and the probe's members.
 pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     if ctx.store_userdata(HostData(shared.clone())).is_err() {
@@ -202,30 +266,26 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     let g = ctx.globals();
     g.set("window", g.clone())?;
     g.set("self", g.clone())?;
+    table::install(ctx, &g, On::Global)?;
 
-    // ---- Node, Element, Document ----
+    let console = Object::new(ctx.clone())?;
+    table::install(ctx, &console, On::Console)?;
+    g.set("console", console)?;
+
     let node_proto = Class::<NodeObj>::prototype(ctx)?
         .ok_or_else(|| Exception::throw_internal(ctx, "no Node prototype"))?;
-    node_proto.prop("nodeType", Accessor::new_get(node_type))?;
-    node_proto.prop("parentNode", Accessor::new_get(parent_node))?;
-    node_proto.prop("textContent", Accessor::new_get(text_content))?;
-    node_proto.set("querySelector", Function::new(ctx.clone(), query_selector)?)?;
-    node_proto.set(
-        "addEventListener",
-        Function::new(ctx.clone(), add_listener)?,
-    )?;
-
+    table::install(ctx, &node_proto, On::Node)?;
     let element_proto = Object::new(ctx.clone())?;
     element_proto.set_prototype(Some(&node_proto))?;
-    element_proto.prop("tagName", Accessor::new_get(tag_name))?;
-    element_proto.prop("id", Accessor::new_get(element_id))?;
-    element_proto.prop("innerHTML", Accessor::new(inner_html, set_inner_html))?;
-
+    table::install(ctx, &element_proto, On::Element)?;
     let document_proto = Object::new(ctx.clone())?;
     document_proto.set_prototype(Some(&node_proto))?;
-    document_proto.prop("body", Accessor::new_get(body))?;
+    table::install(ctx, &document_proto, On::Document)?;
 
-    g.prop("document", Accessor::new_get(document))?;
+    let event_proto = Class::<EventObj>::prototype(ctx)?
+        .ok_or_else(|| Exception::throw_internal(ctx, "no Event prototype"))?;
+    table::install(ctx, &event_proto, On::Event)?;
+
     let win = Class::instance(
         ctx.clone(),
         NodeObj {
@@ -233,246 +293,203 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
             listeners: Vec::new(),
         },
     )?;
-    g.set(
-        "addEventListener",
-        Function::new(ctx.clone(), window_add_listener)?,
-    )?;
-    {
-        let mut dom = shared.dom.borrow_mut();
-        dom.element_proto = Some(Persistent::save(ctx, element_proto));
-        dom.document_proto = Some(Persistent::save(ctx, document_proto));
-        dom.window = Some(Persistent::save(ctx, win));
-    }
-
-    // ---- Event ----
-    let event_proto = Class::<EventObj>::prototype(ctx)?
-        .ok_or_else(|| Exception::throw_internal(ctx, "no Event prototype"))?;
-    event_proto.prop("type", Accessor::new_get(event_type))?;
-    event_proto.prop("target", Accessor::new_get(event_target))?;
-    event_proto.prop("currentTarget", Accessor::new_get(event_current))?;
-    event_proto.prop("defaultPrevented", Accessor::new_get(event_prevented))?;
-    event_proto.set(
-        "preventDefault",
-        Function::new(ctx.clone(), prevent_default)?,
-    )?;
-    event_proto.set(
-        "stopPropagation",
-        Function::new(ctx.clone(), stop_propagation)?,
-    )?;
-
-    // ---- timers ----
-    g.set("setTimeout", Function::new(ctx.clone(), set_timeout)?)?;
-    g.set("setInterval", Function::new(ctx.clone(), set_interval)?)?;
-    g.set("clearTimeout", Function::new(ctx.clone(), clear_timer)?)?;
-    g.set("clearInterval", Function::new(ctx.clone(), clear_timer)?)?;
-
-    // ---- console ----
-    let console = Object::new(ctx.clone())?;
-    console.set("log", Function::new(ctx.clone(), console_info)?)?;
-    console.set("info", Function::new(ctx.clone(), console_info)?)?;
-    console.set("debug", Function::new(ctx.clone(), console_debug)?)?;
-    console.set("warn", Function::new(ctx.clone(), console_warn)?)?;
-    console.set("error", Function::new(ctx.clone(), console_error)?)?;
-    g.set("console", console)?;
+    let mut dom = shared.dom.borrow_mut();
+    dom.element_proto = Some(Persistent::save(ctx, element_proto));
+    dom.document_proto = Some(Persistent::save(ctx, document_proto));
+    dom.window = Some(Persistent::save(ctx, win));
     Ok(())
+}
+
+// ---- what the table's facade rows use ----
+
+/// `f` over the facade and `this`'s node; `None` for a wrapper without a node (the window's
+/// target), a TypeError when `this` is no wrapper. (A dead handle reaches `f`, and the facade
+/// answers as for a missing node.)
+pub(crate) fn on_node<R>(
+    ctx: &Ctx,
+    this: &Value,
+    f: impl FnOnce(&dyn Dom, NodeHandle) -> R,
+) -> Result<Option<R>> {
+    on_node_mut(ctx, this, |d, n| f(d, n))
+}
+
+/// [`on_node`] for writes.
+pub(crate) fn on_node_mut<R>(
+    ctx: &Ctx,
+    this: &Value,
+    f: impl FnOnce(&mut dyn Dom, NodeHandle) -> R,
+) -> Result<Option<R>> {
+    let (mut f, mut out) = (Some(f), None);
+    visit(ctx, this, &mut |d, n| out = f.take().map(|f| f(d, n)))?;
+    Ok(out)
+}
+
+/// The shared part of [`on_node_mut`], kept out of line so that each member's code is only
+/// its own facade call.
+#[inline(never)]
+fn visit(ctx: &Ctx, this: &Value, f: &mut dyn FnMut(&mut dyn Dom, NodeHandle)) -> Result<()> {
+    if let Some(n) = node_of(this)? {
+        dom(ctx, |cx| f(&mut *cx.dom, n))?;
+    }
+    Ok(())
+}
+
+/// The wrapper of `node`, or `null`.
+pub(crate) fn wrap_node<'js>(ctx: &Ctx<'js>, node: Option<NodeHandle>) -> Result<Value<'js>> {
+    wrap(ctx, &*shared(ctx)?, node)
+}
+
+/// Keeps a binding's panic until the entry is back in Rust.
+pub(crate) fn keep_panic(ctx: &Ctx, panic: Box<dyn Any + Send>) {
+    if let Ok(s) = shared(ctx) {
+        s.panic.set(Some(panic));
+    }
+}
+
+/// The node of a wrapper `this`; a TypeError for anything else.
+fn node_of(this: &Value) -> Result<Option<NodeHandle>> {
+    Ok(Wrapper::from_value(this)?.borrow().node)
+}
+
+fn undefined<'js>(ctx: &Ctx<'js>) -> Result<Value<'js>> {
+    Ok(Value::new_undefined(ctx.clone()))
 }
 
 // ---- Node ----
 
-fn node_type<'js>(ctx: Ctx<'js>, this: This<Wrapper<'js>>) -> Result<u8> {
-    let kind = match node(&this.0) {
-        Some(n) => dom(&ctx, |cx| cx.dom.kind(n))?,
-        None => None,
-    };
-    Ok(match kind {
+fn node_type(kind: Option<NodeKind>) -> i32 {
+    match kind {
         Some(NodeKind::Element) => 1,
         Some(NodeKind::Text) => 3,
         Some(NodeKind::Comment) => 8,
         Some(NodeKind::Document) => 9,
         Some(NodeKind::Fragment) => 11,
         _ => 0,
-    })
-}
-
-fn parent_node<'js>(ctx: Ctx<'js>, this: This<Wrapper<'js>>) -> Result<Value<'js>> {
-    let s = shared(&ctx)?;
-    let parent = match node(&this.0) {
-        Some(n) => cx(&ctx, &s, |cx| cx.dom.parent(n))?,
-        None => None,
-    };
-    wrap(&ctx, &s, parent)
-}
-
-fn text_content<'js>(ctx: Ctx<'js>, this: This<Wrapper<'js>>) -> Result<String> {
-    match node(&this.0) {
-        Some(n) => dom(&ctx, |cx| cx.dom.text(n)),
-        None => Ok(String::new()),
     }
 }
 
-fn query_selector<'js>(
-    ctx: Ctx<'js>,
-    this: This<Wrapper<'js>>,
-    selector: Coerced<String>,
-) -> Result<Value<'js>> {
-    let s = shared(&ctx)?;
-    let found = match node(&this.0) {
-        Some(n) => cx(&ctx, &s, |cx| cx.dom.query_selector(n, &selector.0))?
-            .map_err(|e| dom_error(&ctx, e))?,
-        None => None,
-    };
-    wrap(&ctx, &s, found)
+/// Adds a listener to a wrapper (or the window's target), once per type and function.
+fn listen<'js>(ctx: &Ctx<'js>, target: &Wrapper<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+    let kind = args.string(0)?;
+    if let Some(f) = args.function(1)? {
+        let mut obj = target.borrow_mut();
+        if !obj.listeners.iter().any(|(k, g)| *k == kind && *g == f) {
+            obj.listeners.push((kind, f));
+        }
+    }
+    undefined(ctx)
 }
 
 fn add_listener<'js>(
-    this: This<Wrapper<'js>>,
-    kind: Coerced<String>,
-    f: Opt<Function<'js>>,
-) -> Result<()> {
-    let Some(f) = f.0 else { return Ok(()) };
-    let mut obj = this.0.borrow_mut();
-    if !obj.listeners.iter().any(|(k, g)| *k == kind.0 && *g == f) {
-        obj.listeners.push((kind.0, f));
-    }
-    Ok(())
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    listen(ctx, &Wrapper::from_value(this)?, args)
 }
 
 fn window_add_listener<'js>(
-    ctx: Ctx<'js>,
-    kind: Coerced<String>,
-    f: Opt<Function<'js>>,
-) -> Result<()> {
-    let w = window(&ctx, &*shared(&ctx)?)?;
-    add_listener(This(w), kind, f)
-}
-
-// ---- Element ----
-
-fn tag_name<'js>(ctx: Ctx<'js>, this: This<Wrapper<'js>>) -> Result<String> {
-    let tag = match node(&this.0) {
-        Some(n) => dom(&ctx, |cx| cx.dom.tag(n))?,
-        None => None,
-    };
-    Ok(tag.unwrap_or_default().to_ascii_uppercase())
-}
-
-fn element_id<'js>(ctx: Ctx<'js>, this: This<Wrapper<'js>>) -> Result<String> {
-    let id = match node(&this.0) {
-        Some(n) => dom(&ctx, |cx| cx.dom.attr(n, "id"))?,
-        None => None,
-    };
-    Ok(id.unwrap_or_default())
-}
-
-fn inner_html<'js>(ctx: Ctx<'js>, this: This<Wrapper<'js>>) -> Result<String> {
-    match node(&this.0) {
-        Some(n) => dom(&ctx, |cx| cx.dom.inner_html(n)),
-        None => Ok(String::new()),
-    }
-}
-
-fn set_inner_html<'js>(
-    ctx: Ctx<'js>,
-    this: This<Wrapper<'js>>,
-    html: Coerced<String>,
-) -> Result<()> {
-    if let Some(n) = node(&this.0) {
-        dom(&ctx, |cx| cx.dom.set_inner_html(n, &html.0))?.map_err(|e| dom_error(&ctx, e))?;
-    }
-    Ok(())
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    listen(ctx, &window(ctx, &*shared(ctx)?)?, args)
 }
 
 // ---- Document ----
 
-fn body<'js>(ctx: Ctx<'js>, _this: This<Value<'js>>) -> Result<Value<'js>> {
-    let s = shared(&ctx)?;
-    let body = cx(&ctx, &s, |cx| cx.dom.body())?;
-    wrap(&ctx, &s, body)
-}
-
-fn document(ctx: Ctx<'_>) -> Result<Value<'_>> {
-    let s = shared(&ctx)?;
-    let doc = cx(&ctx, &s, |cx| cx.dom.document())?;
-    wrap(&ctx, &s, Some(doc))
+fn document<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let doc = cx(ctx, &s, |cx| cx.dom.document())?;
+    wrap(ctx, &s, Some(doc))
 }
 
 // ---- Event ----
 
-fn event_type<'js>(this: This<Event<'js>>) -> String {
-    this.0.borrow().kind.clone()
+fn event_type<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    string(ctx, &Event::from_value(this)?.borrow().kind)
 }
 
-fn event_target<'js>(ctx: Ctx<'js>, this: This<Event<'js>>) -> Value<'js> {
-    let t = this.0.borrow().target.clone();
-    t.unwrap_or_else(|| Value::new_null(ctx))
+fn event_target<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let t = Event::from_value(this)?.borrow().target.clone();
+    Ok(t.unwrap_or_else(|| Value::new_null(ctx.clone())))
 }
 
-fn event_current<'js>(ctx: Ctx<'js>, this: This<Event<'js>>) -> Value<'js> {
-    let t = this.0.borrow().current.clone();
-    t.unwrap_or_else(|| Value::new_null(ctx))
+fn event_current<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let t = Event::from_value(this)?.borrow().current.clone();
+    Ok(t.unwrap_or_else(|| Value::new_null(ctx.clone())))
 }
 
-fn event_prevented<'js>(this: This<Event<'js>>) -> bool {
-    this.0.borrow().prevented
+fn event_prevented<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let prevented = Event::from_value(this)?.borrow().prevented;
+    Ok(Value::new_bool(ctx.clone(), prevented))
 }
 
-fn prevent_default<'js>(this: This<Event<'js>>) {
-    let mut e = this.0.borrow_mut();
+fn prevent_default<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    _: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let ev = Event::from_value(this)?;
+    let mut e = ev.borrow_mut();
     e.prevented |= e.cancelable;
+    undefined(ctx)
 }
 
-fn stop_propagation<'js>(this: This<Event<'js>>) {
-    this.0.borrow_mut().stopped = true;
+fn stop_propagation<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    _: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    Event::from_value(this)?.borrow_mut().stopped = true;
+    undefined(ctx)
 }
 
 // ---- timers ----
 
 fn set_timeout<'js>(
-    ctx: Ctx<'js>,
-    callback: Value<'js>,
-    delay: Opt<Coerced<f64>>,
-    args: Rest<Value<'js>>,
-) -> Result<u32> {
-    add_timer(&ctx, callback, delay, args, false)
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    add_timer(ctx, args, false)
 }
 
 fn set_interval<'js>(
-    ctx: Ctx<'js>,
-    callback: Value<'js>,
-    delay: Opt<Coerced<f64>>,
-    args: Rest<Value<'js>>,
-) -> Result<u32> {
-    add_timer(&ctx, callback, delay, args, true)
-}
-
-fn clear_timer(ctx: Ctx<'_>, id: Opt<Coerced<f64>>) -> Result<()> {
-    if let Some(id) = id.0 {
-        shared(&ctx)?.timers.borrow_mut().clear(id.0 as u32);
-    }
-    Ok(())
-}
-
-fn add_timer<'js>(
     ctx: &Ctx<'js>,
-    callback: Value<'js>,
-    delay: Opt<Coerced<f64>>,
-    args: Rest<Value<'js>>,
-    repeat: bool,
-) -> Result<u32> {
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    add_timer(ctx, args, true)
+}
+
+fn clear_timer<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    if let Some(id) = args.number(0)? {
+        shared(ctx)?.timers.borrow_mut().clear(id as u32);
+    }
+    undefined(ctx)
+}
+
+fn add_timer<'js>(ctx: &Ctx<'js>, args: &Argv<'_, 'js>, repeat: bool) -> Result<Value<'js>> {
     let s = shared(ctx)?;
+    let callback = args.get(0);
     let Some(f) = callback.as_function() else {
         s.log(
             LogLevel::Warn,
             "js: a timer with a string instead of a function is not supported".into(),
         );
-        return Ok(0);
+        return Ok(Value::new_int(ctx.clone(), 0));
     };
     let entry = Array::new(ctx.clone())?;
     entry.set(0, f.clone())?;
-    for (i, a) in args.0.into_iter().enumerate() {
-        entry.set(i + 1, a)?;
+    for i in 2..args.len() {
+        entry.set(i - 1, args.get(i))?;
     }
-    let delay = delay.0.map_or(0.0, |d| d.0);
+    let delay = args.number(1)?.unwrap_or(0.0);
     let id = s.timers.borrow_mut().add(
         s.now.get(),
         delay,
@@ -480,13 +497,14 @@ fn add_timer<'js>(
         s.nesting.get(),
         Persistent::save(ctx, entry),
     );
-    Ok(id.unwrap_or_else(|| {
+    let id = id.unwrap_or_else(|| {
         s.log(
             LogLevel::Warn,
             format!("js: timer refused: {} already", super::timers::MAX_TIMERS),
         );
         0
-    }))
+    });
+    Ok(Value::new_number(ctx.clone(), id.into()))
 }
 
 /// Runs a timer's `[callback, ...arguments]` with the window as `this`.
@@ -503,26 +521,42 @@ pub(crate) fn call_timer(ctx: &Ctx, entry: Persistent<Array<'static>>) -> Result
 
 // ---- console ----
 
-fn console(ctx: &Ctx, level: LogLevel, args: Rest<Value>) -> Result<()> {
-    let text: Vec<String> = args.0.iter().map(to_text).collect();
+fn console<'js>(ctx: &Ctx<'js>, level: LogLevel, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+    let text: Vec<String> = (0..args.len()).map(|i| to_text(&args.get(i))).collect();
     shared(ctx)?.log(level, text.join(" "));
-    Ok(())
+    undefined(ctx)
 }
 
-fn console_info<'js>(ctx: Ctx<'js>, args: Rest<Value<'js>>) -> Result<()> {
-    console(&ctx, LogLevel::Info, args)
+fn console_info<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    console(ctx, LogLevel::Info, args)
 }
 
-fn console_debug<'js>(ctx: Ctx<'js>, args: Rest<Value<'js>>) -> Result<()> {
-    console(&ctx, LogLevel::Debug, args)
+fn console_debug<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    console(ctx, LogLevel::Debug, args)
 }
 
-fn console_warn<'js>(ctx: Ctx<'js>, args: Rest<Value<'js>>) -> Result<()> {
-    console(&ctx, LogLevel::Warn, args)
+fn console_warn<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    console(ctx, LogLevel::Warn, args)
 }
 
-fn console_error<'js>(ctx: Ctx<'js>, args: Rest<Value<'js>>) -> Result<()> {
-    console(&ctx, LogLevel::Error, args)
+fn console_error<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    console(ctx, LogLevel::Error, args)
 }
 
 /// A console argument as text.

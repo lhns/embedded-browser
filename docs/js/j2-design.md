@@ -1,6 +1,6 @@
 # J2: a minimal DOM and web APIs for small scripts (design)
 
-Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. Chunk 3 (`js-j2-quickjs-host`) is built, with the S3 size probe and the stack measurements ([section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01)). The rest is design.
+Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. Chunk 3 (`js-j2-quickjs-host`) is built, with the S3 size probe and the stack measurements ([section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01)), and so are its leaner table-driven bindings, the pattern chunks 4 and 5 use (`js-lean`, end of section 12). The rest is design.
 
 Inputs: ADR 0003 (single DOM thread), ADR 0004 (QuickJS-ng through rquickjs, JS on the S3 too), ADR 0009 (Blitz fork), ADR 0010 (storage); [docs/m0/js-spike-results.md](../m0/js-spike-results.md) (the API inventory), [docs/js/quickjs-emulated.md](quickjs-emulated.md) (flash, heap, the open J2 inputs), [docs/m1/truncate.md](../m1/truncate.md) ("Style, then cut").
 
@@ -32,7 +32,11 @@ Fixed by the owner: QuickJS-ng via rquickjs is the only C; everything around it 
    - **Same origin only:** every script request, socket and event stream must go to the page's own origin; there is no CORS. All four corpus scripts talk only to their own origin (section 6).
    - **Streams:** `Net` gets one streaming primitive for EventSource and WebSocket, with "unsupported" defaults. EventSource parsing and reconnects are host-side Rust. WebSocket framing is the adapter's job.
 7. **Bytecode cache, later and only if needed:** a chunk of its own, started only if hardware numbers show that compile time matters. The design is fixed now: `BlobStore`, a keyed hash of the source, the build id and a SipHash-128 MAC under a per-device secret. `from_bytecode` is already `unsafe` on main (#36).
-8. **Flash on the S3: J2 as designed does not fit (measured in chunk 3).** The host with 15 members cost 122 KB (102 KB fixed, then 1.35 KB per member), which leaves 117 KB; the rest of J2 refits at 285–365 KB. The owner chooses among the options in [section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01) (Latin-1 fonts on the S3 alone free about 370 KB) before chunks 4 and 5 start.
+8. **Flash on the S3: J2 does not fit yet with the 64 KB margin.**
+   - *Chunk 3* measured 102 KB of fixed host cost and 1.35 KB per member, which left 117 KB.
+   - *The leaner table-driven bindings* (owner decision (d), end of section 12) cost 0.07–0.36 KB per member. With QuickJS's asserts and dump code dropped on the devices, 144 KB are left on today's main.
+   - *The rest of J2* refits at 82–189 KB, so it does not fit with the margin even at the low end.
+   - *Fonts:* the owner chooses an S3 font coverage (39–172 KB instead of 408 KB) before chunks 4 and 5 start.
 
 ## 0. Which pages run scripts
 
@@ -464,7 +468,7 @@ The design below is fixed now, so the chunk starts from it.
 
 ## 8. Flash on the S3
 
-**Measured in chunk 3: the numbers, the refitted table and the verdict are in [section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01).** What follows is the estimate made before the measurement.
+**Measured in chunk 3, then refitted for the leaner bindings: the numbers, the refitted tables and the verdict are in [section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01).** What follows is the estimate made before the measurement.
 
 The estimate is per member, from code shape, at `opt-level = "s"`, fat LTO and Xtensa:
 - **Bound members:** about 0.3–0.6 KB each for the rquickjs trampoline, the argument conversion and the facade call;
@@ -692,9 +696,100 @@ The probe page is `testpages/js/stack-probe.html`: the deepest entry the design 
 7. **A string as a timer callback** is not compiled: `setTimeout("code")` returns 0 and logs.
 
 **Open:**
-- The owner's call on the S3's room (the options above). Chunks 4 and 5 should not start before it.
+- The S3's room: the owner chose leaner bindings first (decision (d)). They are built (below) and not enough, so the font choice is open, and chunks 4 and 5 wait for it.
 - `Limits::js_heap` on the S3: the board uses the 1.5 MB default against its 3 MB `page_heap`, so a script page there is cut at 1.5 MB. Chunk 7 sets the S3's own value.
 - `budget.toml`'s comment on `s3-qemu-browser-js` still says js-bench; that file is the owner's.
+
+### Leaner bindings and the S3 refit (`js-lean`, 2026-12-01)
+
+The owner chose (2026-12-01, decision (d) below) to make the bindings leaner first, with no visible loss, and to look at fonts only if that is not enough. `budget.toml` stays.
+
+**The binding pattern.** Chunks 4 and 5 bind every member this way (`host/table.rs`, members in `host/bind.rs`):
+- **One table.** Every member is a row of the static `bind::MEMBERS`: the object it sits on (`On`), its name and its shape. The rows for each object are contiguous. `table.rs` turns them into QuickJS's own `JSCFunctionListEntry` rows at compile time and registers each object with one `JS_SetPropertyFunctionList` call. Methods are created lazily, on first read.
+- **Three trampolines.** `get`, `set` and `call` (`JS_CFUNC_getter_magic`, `setter_magic` and `generic_magic`) serve every row. QuickJS passes the row's index back as `magic`. The trampolines are the only `extern "C"` code. They borrow `this` and the arguments, turn an error into a pending exception, and keep a panic for the host to resume after the entry.
+- **Facade rows first.** A member that only reads or writes its node through `Dom` is a plain function over the facade, `Read::Str`, `Read::Node`, `Read::Int`, `Write::Str` or `Method::StrToNode`, for example `Read::Node(|d, n| d.parent(n))`. The trampoline finds the node, lends the facade and converts the result. A reflected attribute (`Member::reflect`) is data only.
+  - A new signature gets one new variant and one match arm in the trampoline, never per-member glue.
+  - A wrapper without a node reads as `""`, `null` or `0`, and writes nothing. A non-wrapper `this` is a TypeError.
+- **`Js` rows for the rest** (wrappers, listeners, events, timers, network objects): a body `fn(&Ctx, &Value) -> Result<Value>` (`Read::Js`) or `fn(&Ctx, &Value, &Argv) -> Result<Value>` (`Member::call`).
+  - It reaches the facade through `on_node` / `on_node_mut`, which go through one out-of-line `visit`.
+  - Arguments come from `Argv` (`string`, `number`, `function`, `get`), not from rquickjs's `FromJs` parameter lists.
+- **Not allowed:** `Function::new`, `Accessor`, `Object::prop` or `#[rquickjs::function]` per member, and generic helpers that a member body instantiates. Each of these monomorphises code per member, which is what cost 1.35 KB in chunk 3.
+
+**Measured** (S3 production `js` image, `espflash save-image`, built in CI on the measurement-only PR #47):
+
+| image | bytes | delta | left under 8 MiB |
+|---|---|---|---|
+| main (f0d6d46, CI): chunk 3's 15 probe members, plus 11 timer and console functions | 8 283 152 | — | 105 456 |
+| the same 26 members as table rows (measured on a7e3145, 8 282 528 → 8 266 064) | | −16 464 | |
+| facade rows for the members that only use the facade | 8 265 744 | −944 | 122 864 |
+| QuickJS with `NDEBUG` on the devices (below) | 8 229 088 | −36 656 | 159 520 |
+| facade access out of line (`visit`): this PR, on f0d6d46 | 8 228 576 | −512 | 160 032 |
+
+In all, −54.6 KB: 17.9 KB from the bindings and 36.7 KB from `NDEBUG`. KB here is 1000 bytes, as in the rest of section 12.
+
+**Main has since grown.** On main b165523, the raster speed work (#41) added 15.6 KB. There, main's `js` image is 8 298 752 B, which leaves 90 KB. This PR's image is 8 244 272 B, which leaves **144 KB**, and the refit below is against that.
+
+**Per member**, the slope between 20 and 40 added trivial `Element` getters on this PR:
+
+| row kind | per member | chunk 3 |
+|---|---|---|
+| reflected attribute (`Member::reflect`) | 67 B | 1.35–1.4 KB |
+| facade row (`Read::Str(\|d, n\| d.attr(n, "…").unwrap_or_default())`) | 130 B | 1.35–1.4 KB |
+| `Js` row with its own body (`on_node`, then a string) | 360 B (534 B before `visit`) | 1.35–1.4 KB |
+
+A row is QuickJS's 16 B entry, our `Member` and its name; the rest is the member's own code. The `Js` figure assumes the discipline above: shared work (finding the node, the host state, conversions) stays in out-of-line helpers. The same body cost 534 B while `on_node` was inlined into each member.
+
+**The fixed cost is about 91 KB and does not shrink with the bindings.**
+- *Measured:* QuickJS with one eval and no host is 8 117 840 B. The host with an empty member table is 8 208 672 B, so the host costs 90 832 B. Chunk 3's 102 KB included the 11 timer and console functions at 1.35 KB each, so like for like the fixed cost is about the same.
+- *Where it goes* (symbols, no-JS image to the first table-driven build, 26 members included):
+  - the core, +41 KB: the facade, plus `Browser::tick` and the event paths monomorphised for the host, with no duplicate instance;
+  - blitz-dom, +20 KB;
+  - the host, +24 KB;
+  - hashbrown, +11 KB;
+  - the rest of rquickjs, +8 KB.
+- *Does `dyn Dom` link the whole facade?* Yes. With every facade method the probe does not call stubbed (a measurement-only build), the image is 36 KB smaller: 34 KB of symbols, 23 KB of them in the core and 6 KB in blitz-dom. Chunks 4 and 5 bind nearly all 50 methods, so feature-splitting the facade, making it lazy or adding `#[inline(never)]` shims would only defer that cost. It would not save it, and it is not counted in the refit.
+- *Small levers, not taken:* five hash-table instantiations at about 1.5 KB each.
+  - Two are rquickjs's own `TypeId` maps, and one is the core's `NodeId` map.
+  - The timer map could be a `Vec`, at most 256 entries, saving about 2 KB.
+  - The identity map is chunk 4's rework anyway.
+
+**Trims:**
+- **QuickJS's dump code and asserts, −36.7 KB, done.**
+  - rquickjs-sys compiles QuickJS without `NDEBUG`, so `ENABLE_DUMPS` keeps all the dump code reachable behind runtime flags: `JS_ComputeMemoryUsage` (3.5 KB), `JS_DumpMemoryUsage` (1.3 KB), `dump_byte_code`, `JS_DumpObject` and the rest, 9.4 KB in all. Its 141 `assert()`s stay compiled in as well.
+  - `crates/embedded-browser-js` now enables rquickjs's `disable-assertions` (which defines `NDEBUG`) for `target_os = "espidf"` only. Host builds and tests keep the asserts.
+  - *A call made here, for the owner to veto:* with `NDEBUG` a broken QuickJS invariant is no longer caught on the device. All 164 `assert()`s in the four compiled C files are side-effect-free checks, so behaviour is otherwise unchanged. Without `NDEBUG` this PR's image would be about 8 281 000 B (107 KB left on today's main).
+  - Nothing used the dump code. The stop rule reads the JS heap from the counting allocator (`alloc.rs`, `Engine::heap`), not from `JS_ComputeMemoryUsage`, and that counter is the cheap live figure a dynamic JS limit can read on every entry.
+- **`printf` family: nothing to gain.** `_vfprintf_r` (11.4 KB) and `_svfprintf_r` (11.2 KB) are in the image without JS too: ESP-IDF's logging, lwIP and `esp_http_client` use them.
+- **`scanf` family: about 10 KB, open.** `__ssvfiscanf_r` (7.5 KB), `siscanf`, `tzset` and `localtime_r` are only in the `js` image. QuickJS's `getTimezoneOffset` calls `localtime_r`, and newlib's `tzset` parses `TZ` with `siscanf`.
+  - Cutting them needs a QuickJS patch: UTC on the devices, which have no `TZ` set today.
+  - The cost of that patch is a fork, and a board that later sets `TZ` would lose local time in `Date`.
+
+**Stack:** unchanged by the trampolines. With this PR's final code (CI on 980c7d3), the probe page reached 650 deep on the S3, using 468 KB of 768 KB, and 650 deep on the P4 QEMU, using 455 KB. Chunk 3 measured 468 and 456 KB.
+
+**Section 8 refitted again** (the rest of J2, from this PR's per-member costs; each phase's machinery as in chunk 3's refit):
+
+| phase | estimate | basis |
+|---|---|---|
+| P1 host | built, in the image | fixed 91 KB, above |
+| P1 DOM core and events, ~85 members | 28–62 KB | 55 facade or reflected rows at 0.07–0.13 KB plus 30 `Js` rows at 0.36 KB (all 85 as `Js` rows: 31 KB); about 10 new facade shapes at 0.3–0.6 KB; anchors, sweep, inline handlers and the stub table 10–25 KB |
+| P2 network, ~60 members | 31–41 KB | 60 `Js` rows at 0.36 KB; SSE parser and stream plumbing 9–19 KB |
+| P2 device WebSocket client | 10–60 KB | unchanged: `esp_websocket_client` 10–20 KB, `tungstenite` 40–60 KB |
+| P3, ~40 members | 10–20 KB | stubs as reflected-size rows, the rest `Js` rows; storage and location code 1–6 KB |
+| bytecode cache | 3–6 KB | unchanged |
+| **the rest of J2** | **82–189 KB** | against **144 KB left** |
+
+**Verdict: J2 still does not fit the S3 with the 64 KB margin.**
+- *By the estimate:* even the low end leaves only 62 KB, just under the margin. The midpoint (135 KB) leaves 9 KB. The high end is 45 KB over, which is 109 KB short of the margin. The WebSocket client decides most of the spread: with `esp_websocket_client` the range is 82–149 KB, which goes from 5 KB over to 62 KB left.
+- *Chunks 4 and 5:* they keep waiting, now for the font choice (`js-decide-j2-s3-fonts`), as the owner asked.
+- *Font options* (Noto Sans Regular and Bold, both weights, measured with `pyftsubset`, layout features kept; the full fonts are 408 KB). Each one makes J2 fit with the margin at the high end:
+
+| S3 font coverage | size | saves | pages lose |
+|---|---|---|---|
+| Latin-1 and general punctuation (the P4's subset) | 39 KB | 368 KB | every letter outside Western European Latin |
+| Latin Extended-A and B, punctuation, currency, letterlike symbols | 93 KB | 314 KB | Greek, Cyrillic, Vietnamese and the rest |
+| the same plus Greek, Cyrillic, arrows, math operators, geometric shapes (about WGL4) | 172 KB | 235 KB | Vietnamese, IPA, the rest |
+
+- *Other levers* (section 12 above): the `tzset` patch (about 10 KB), one of the image codecs, or fewer P3 members on the S3.
 
 ## Owner decisions (2026-12-01)
 
@@ -706,6 +801,8 @@ The probe page is `testpages/js/stack-probe.html`: the deepest entry the design 
 **(b) The memory trade:** a 1.5 MB JS reservation out of `page_heap` on script pages is accepted.
 
 **(c) The design and ADR 0011 are accepted.**
+
+**(d) Room on the S3 for J2: leaner bindings first, with no visible loss.** Font options come back only if that is not enough, and `budget.toml` stays. Done in `js-lean` (section 12): it is not enough with the 64 KB margin, so the font options are back with the owner (`js-decide-j2-s3-fonts`).
 
 **Decided earlier** (coordinator, 2026-11-30):
 - the swap point is above the bindings (`ScriptHost` and `Dom` in the core, thin rquickjs glue);
