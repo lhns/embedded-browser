@@ -218,7 +218,7 @@ pub(crate) struct Engine {
     scroll_dir: f64,
     /// Scroll the focused field into view at the next tick, once layout is current.
     reveal: bool,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-clock"))]
     clock: Option<f64>,
     /// Cut checks that walked the tree (`count_cut_walks`).
     #[cfg(test)]
@@ -290,7 +290,7 @@ impl Engine {
             fixed_prev: Vec::new(),
             scroll_dir: 1.0,
             reveal: false,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-clock"))]
             clock: None,
             #[cfg(test)]
             cut_walks: 0,
@@ -1074,7 +1074,7 @@ impl Engine {
     }
 
     pub(crate) fn now_ms(&self) -> f64 {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-clock"))]
         if let Some(t) = self.clock {
             return t;
         }
@@ -1917,7 +1917,7 @@ impl Engine {
         self.strips.len()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-clock"))]
     pub fn set_clock(&mut self, ms: f64) {
         self.clock = Some(ms);
     }

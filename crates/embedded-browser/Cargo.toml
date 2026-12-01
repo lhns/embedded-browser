@@ -15,6 +15,9 @@ alloc-tag = []
 # The speed suite (`bench` module) and its load-phase timers, for the P4 firmware's speed
 # estimate in QEMU and `measure speed` (docs/m1/p4-speed-estimate.md). No cost when off.
 bench = []
+# `Browser::set_clock`: a virtual engine clock, for script hosts' tests in other crates
+# (timers over a simulated day). No cost when off.
+test-clock = []
 
 [dependencies]
 embedded-browser-assets = { path = "../embedded-browser-assets" }

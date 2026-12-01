@@ -213,7 +213,10 @@ jobs:
   # S3 in Espressif's QEMU: the screenshot test, then the hello-Blitz firmware (software-atomics target,
   # fearless_simd fork): realign scan and a run to `eb-hello: done`; then the engine itself
   # (boards/s3-qemu-browser): realign scan, size gate, dashboard screenshot from flash and over
-  # HTTP against its golden, then the same with the JS suite (flash only). Cold caches: ~60 min plus ~25 for JS.
+  # HTTP against its golden, then the production JS image (script host, stack probe page; flash
+  # only) with its size gate. The JS measurement suite (js-bench) no longer fits the S3's 8 MiB
+  # with J2 and runs on the P4 QEMU only (docs/js/j2-design.md, section 8). Cold caches: ~60 min
+  # plus ~25 for JS.
   qemu-s3:
     needs: changes
     if: needs.changes.outputs.s3 == 'true'
@@ -250,9 +253,9 @@ jobs:
       - name: Engine on the S3 in QEMU (realign scan, dashboard golden from flash and over HTTP)
         run: EB_S3_CACHE="$PWD/.cache/eb-s3" scripts/qemu-s3-browser.sh
       - run: scripts/size-gate.sh s3-qemu-browser out/qemu-s3-browser/app.bin
-      - name: Engine with JS on the S3 in QEMU (JS measurements to done, then the dashboard golden from flash)
+      - name: Engine with JS on the S3 in QEMU (stack probe page, then the dashboard golden from flash)
         run: |
-          EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=js-bench MODES=flash READY_TIMEOUT=1800 OUT_DIR="$PWD/out/qemu-s3-browser-js" \
+          EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=js MODES=flash READY_TIMEOUT=1800 OUT_DIR="$PWD/out/qemu-s3-browser-js" \
             scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - run: scripts/size-gate.sh s3-qemu-browser-js out/qemu-s3-browser-js/app.bin
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
