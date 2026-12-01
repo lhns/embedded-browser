@@ -1,13 +1,14 @@
 //! The glue between QuickJS and the core's `Dom` facade: globals, timers, console, and the
-//! few DOM members chunk 3's size probe needs (docs/js/j2-design.md, section 8): `innerHTML`
+//! few DOM members chunk 3's size probe needs (docs/js/j2-design.md, section 12): `innerHTML`
 //! get and set, `querySelector`, `addEventListener` with a dispatched event, and some
 //! getters. The rest of the DOM is chunk 4 (`js-j2-dom-bindings`), which replaces the strong
 //! identity map here with the weak one and its tree anchors (section 3).
 //!
 //! Wrappers are instances of one class (`Node`) whose prototype is picked by node kind; the
 //! class holds the node's handle and its listeners, which it reports to QuickJS's cycle
-//! collector. Bindings are plain functions that find the host's state in the runtime's
-//! userdata.
+//! collector. Members are rows of [`MEMBERS`], served by the trampolines in `table.rs` (the
+//! binding pattern, docs/js/j2-design.md section 12): facade rows are plain functions over
+//! `Dom`, `Js` rows are the bodies here, which find the host's state in the runtime's userdata.
 
 use std::any::Any;
 use std::collections::HashMap;

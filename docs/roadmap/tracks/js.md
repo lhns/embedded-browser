@@ -24,6 +24,8 @@ flowchart TB
     js_j2_net_streams["✔ Streaming<br/>connections on the<br/>network seam"]
     js_defect_j2_hook_review>"✔ Script hook review<br/>gaps"]
     js_j2_quickjs_host["✔ QuickJS script host<br/>and size probe"]
+    js_decide_j2_s3_flash{{"✔ Make room for J2 on<br/>S3"}}
+    js_j2_lean_bindings["✔ Table-driven<br/>bindings for the S3"]
     js_j1_quickjs_on_p4[/"⛔ J1 QuickJS on the P4"/]
     js_j2_dom_bindings["⛔ DOM bindings and<br/>events for scripts"]
     js_j2_network_apis["⛔ Network APIs for<br/>scripts"]
@@ -50,9 +52,11 @@ flowchart TB
     js_decide_j2_design ~~~ js_j2_net_streams
     js_j2_script_hook ~~~ js_defect_j2_hook_review
     js_j2_net_streams ~~~ js_j2_quickjs_host
-    js_j2_net_streams ~~~ js_j1_quickjs_on_p4
-    js_defect_j2_hook_review ~~~ js_j2_dom_bindings
-    js_j2_quickjs_host ~~~ js_j2_network_apis
+    js_defect_j2_hook_review ~~~ js_decide_j2_s3_flash
+    js_j2_quickjs_host ~~~ js_decide_j2_s3_flash
+    js_decide_j2_s3_flash ~~~ js_j2_lean_bindings
+    js_decide_j2_s3_flash ~~~ js_j1_quickjs_on_p4
+    js_j2_lean_bindings ~~~ js_j2_dom_bindings
     js_j1_quickjs_on_p4 ~~~ js_j2_network_apis
     js_j2_dom_bindings ~~~ js_j2_corpus_soak
     js_j2_network_apis ~~~ js_j2_corpus_soak
@@ -80,10 +84,12 @@ flowchart TB
     js_decide_j2_design --> js_j2_net_streams
     js_j2_script_hook --> js_defect_j2_hook_review
     js_j2_script_hook --> js_j2_quickjs_host
+    js_j2_quickjs_host --> js_decide_j2_s3_flash
+    js_decide_j2_s3_flash --> js_j2_lean_bindings
     js_quickjs_emulated --> js_j1_quickjs_on_p4
-    js_j2_quickjs_host --> js_j2_dom_bindings
-    js_j2_quickjs_host --> js_j2_network_apis
+    js_j2_lean_bindings --> js_j2_dom_bindings
     js_j2_net_streams --> js_j2_network_apis
+    js_j2_lean_bindings --> js_j2_network_apis
     js_j2_dom_bindings --> js_j2_corpus_soak
     js_j2_network_apis --> js_j2_corpus_soak
     js_j2_corpus_soak --> js_j2_on_device
@@ -109,11 +115,11 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class js_no_js_in_v1,js_engine_quickjs_ng,js_on_device_s3,js_decide_j2_design decided
+    class js_no_js_in_v1,js_engine_quickjs_ng,js_on_device_s3,js_decide_j2_design,js_decide_j2_s3_flash decided
     class js_host_spike,js_engine_bakeoff mixed
     class js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs dead
     class js_quickjs_emulated,js_defect_j2_hook_review succ
-    class js_j2_script_hook,js_j2_net_streams,js_j2_quickjs_host unrated
+    class js_j2_script_hook,js_j2_net_streams,js_j2_quickjs_host,js_j2_lean_bindings unrated
     class js_j1_quickjs_on_p4,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_j2_on_device,js_j2_hardware_targets,js_j2_bytecode_cache,js_j2_minimal_dom_apis blocked
     class js_j3_remote_mode,js_j4_auto_mode parked
 ```
@@ -140,9 +146,11 @@ flowchart TB
 | `js-j2-net-streams` | Streaming connections on the network seam | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | js-decide-j2-design |  |  |  | docs/js/j2-design.md; crates/embedded-browser/src/net.rs; crates/embedded-browser/src/wire.rs; crates/embedded-browser/src/fixture.rs; crates/embedded-browser-sim/src/net.rs |
 | `js-defect-j2-hook-review` | Script hook review gaps | defect | host | done | unrated | 2026-12-01 | 2026-12-01 | js-j2-script-hook |  |  | Scripts could write past the page heap (30 MB on a 2 MB budget), detached fragments loaded images, template content could be freed under its template | docs/js/j2-design.md; crates/embedded-browser/src/dom.rs; crates/embedded-browser/src/script_tests.rs |
 | `js-j2-quickjs-host` | QuickJS script host and size probe | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | js-j2-script-hook |  |  | Scripts run in QuickJS on the DOM thread; the S3 probe shows the rest of J2 does not fit 8 MiB as designed | docs/js/j2-design.md; crates/embedded-browser-js/src/host.rs; crates/embedded-browser-js/src/host/bind.rs; crates/embedded-browser-js/src/host/tests.rs; testpages/js/stack-probe.html |
-| `js-decide-j2-s3-flash` | Make room for J2 on S3 | owner-decision | owner | next | n/a |  |  | js-j2-quickjs-host |  |  |  | docs/js/j2-design.md |
-| `js-j2-dom-bindings` | DOM bindings and events for scripts | feature | host | blocked | unrated |  |  | js-j2-quickjs-host, js-decide-j2-s3-flash |  |  |  |  |
-| `js-j2-network-apis` | Network APIs for scripts | feature | host | blocked | unrated |  |  | js-j2-quickjs-host, js-j2-net-streams, js-decide-j2-s3-flash |  |  |  |  |
+| `js-decide-j2-s3-flash` | Make room for J2 on S3 | owner-decision | owner | done | n/a | 2026-12-01 | 2026-12-01 | js-j2-quickjs-host |  |  |  | docs/js/j2-design.md |
+| `js-j2-lean-bindings` | Table-driven bindings for the S3 | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | js-decide-j2-s3-flash |  |  | Members cost 0.07-0.36 KB instead of 1.35 KB and 156 KB are left on the S3, still not enough for all of J2 with margin | docs/js/j2-design.md; crates/embedded-browser-js/src/host/table.rs; crates/embedded-browser-js/src/host/bind.rs |
+| `js-decide-j2-s3-fonts` | Choose the S3's font coverage | owner-decision | owner | next | n/a |  |  | js-j2-lean-bindings |  |  |  | docs/js/j2-design.md |
+| `js-j2-dom-bindings` | DOM bindings and events for scripts | feature | host | blocked | unrated |  |  | js-j2-quickjs-host, js-decide-j2-s3-fonts |  |  |  |  |
+| `js-j2-network-apis` | Network APIs for scripts | feature | host | blocked | unrated |  |  | js-j2-quickjs-host, js-j2-net-streams, js-decide-j2-s3-fonts |  |  |  |  |
 | `js-j2-corpus-soak` | Corpus pages and a simulated day | experiment | host | blocked | unrated |  |  | js-j2-dom-bindings, js-j2-network-apis |  |  |  |  |
 | `js-j2-on-device` | Scripts in the board firmware | feature | docker | blocked | unrated |  |  | js-j2-corpus-soak, js-j2-net-streams |  |  |  |  |
 | `js-j2-hardware-targets` | P4 script speed and soak | experiment | hardware | blocked | unrated |  |  | js-j2-on-device, js-j1-quickjs-on-p4 |  |  |  |  |
@@ -171,7 +179,9 @@ flowchart TB
 | `js-j2-net-streams` | Streaming connections on the network seam |  |  | Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods. | Done when: Net has defaulted open/send/close/poll_stream, Method is #[non_exhaustive] (it is not today) with Put, Delete, Patch, Head and Options, the cookie layer covers streams, SimNet implements WebSocket (tungstenite) and streaming GET, and a fixture Net replays corpus fixtures for tests (docs/js/j2-design.md section 6). Can run in parallel with js-j2-script-hook. |  |  |  |  |
 | `js-defect-j2-hook-review` | Script hook review gaps |  | Scripts could write past the page heap (30 MB on a 2 MB budget), detached fragments loaded images, template content could be freed under its template | A review of the script hook found ways for page scripts to use more memory than the page is allowed, and a few rules that were only half enforced. | Found 2026-12-01 by an independent review of #40 with probe tests. Fixed: connected text, comment text and inline style charged and room-checked; written bytes per node so detaching parsed attributes no longer undercounts; parses bounded up front (10 000 nodes, depth 256, worst-case charge) with failed parses' slots counted; loads queued by a detached parse ended at once; template content charged, not releasable alone, dropped with its template, own copy per deep clone; set_text on an element all or nothing; a script cut before start turns scripts off; run_tasks gets the tick's remaining JS budget; the charge room leaves space for the cut note. Each fix has a test that failed before it (design section 11). |  |  |  |  |
 | `js-j2-quickjs-host` | QuickJS script host and size probe |  | Scripts run in QuickJS on the DOM thread; the S3 probe shows the rest of J2 does not fit 8 MiB as designed | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. | Done when: QuickJsHost creates a runtime per document, enters JS with JS_UpdateStackTop and time budgets (2 s per script, 5 s per page load, 200 ms per callback), runs timers, console and microtasks, stops a page's scripts on OOM, three interrupts or the load budget, a size probe (innerHTML, querySelector, one event) measures the S3 image delta and refits the flash table in docs/js/j2-design.md section 8 (one docker run), and the engine thread's stack high-water mark on both QEMUs sets ENGINE_STACK (planned 768 KB). Built 2026-12-01 (design section 12): host, timers, console, stop policy and 15 probe members, with host tests through the real Browser. S3 production js image: +102 KB fixed (the whole Dom facade links once a host is wired), then 1.35-1.4 KB per bound member; 117 KB left, against 285-365 KB refitted for the rest of J2. js-bench no longer fits the S3, so the S3 CI gate moved to the js image now. Stack: 456 KB (P4) and 468 KB (S3) worst case (a 200-deep tree serialised at the JS limit), 54 KB without JS, so ENGINE_STACK is 768 KB on both boards. Options for the owner in section 12 (Latin-1 fonts on the S3 about -370 KB, table-driven bindings, codecs). |  |  |  |  |
-| `js-decide-j2-s3-flash` | Make room for J2 on S3 |  |  | Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed. | The size probe (design section 12) leaves 117 KB on the S3's production js image against 285-365 KB for the rest of J2. Options: Latin-1 fonts on the S3 (about -370 KB, fits on its own), table-driven bindings (about 0.2-0.4 KB per member instead of 1.35, needs a prototype), dropping JPEG or PNG on the S3 (85 or about 41 KB), fewer members on the S3 (phase 3, the WebSocket client), or a larger S3 budget (ADR 0004). Chunks 4 and 5 wait for it, since the binding mechanism may change. |  |  |  |  |
+| `js-decide-j2-s3-flash` | Make room for J2 on S3 |  |  | Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed. | Decided 2026-12-01: make the bindings leaner first, with no visible loss; come back with font options only if that is not enough; budget.toml stays. Built in js-j2-lean-bindings: not enough with the 64 KB margin, so the font choice is js-decide-j2-s3-fonts. |  |  |  |  |
+| `js-j2-lean-bindings` | Table-driven bindings for the S3 |  | Members cost 0.07-0.36 KB instead of 1.35 KB and 156 KB are left on the S3, still not enough for all of J2 with margin | Make each script-visible property and method cost far less flash, so more of the script features fit on the S3. | Built 2026-12-01 (design section 12, the binding pattern chunks 4 and 5 use): every member is a row of one static table, served by three native trampolines (getter, setter, method) that dispatch on QuickJS's magic index; members that only use the Dom facade are plain functions over it. S3 js image, slope of 20 to 40 added getters: reflected attribute 67 B, facade row 130 B, Js row 360 B (chunk 3: 1.35-1.4 KB). QuickJS built with NDEBUG on the devices drops its asserts and dump code (JS_ComputeMemoryUsage and friends): -36.7 KB. The printf family is also used by ESP-IDF (nothing to gain); the scanf family (about 10 KB) comes from newlib tzset via QuickJS's localtime_r and needs a QuickJS patch. Fixed host cost unchanged at about 89 KB: dyn Dom links the whole facade (34 KB beyond the probe's methods), which chunks 4 and 5 need anyway. Image 8 228 576 bytes, 156 KB left (was 106 KB on main). Rest of J2 refitted at 82-189 KB: fits with the 64 KB margin only at the low end. Stack unchanged (S3 467 KB, P4 455 KB). |  |  |  |  |
+| `js-decide-j2-s3-fonts` | Choose the S3's font coverage |  |  | Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit. | Leaner bindings left 156 KB on the S3 against 82-189 KB for the rest of J2 plus a 64 KB margin. Options (Noto Sans Regular and Bold, 408 KB now): Latin-1 39 KB (-369 KB), Latin Extended A and B 93 KB (-315 KB), plus Greek, Cyrillic and symbols about WGL4 172 KB (-236 KB); each makes J2 fit with margin. Smaller levers: a QuickJS patch for UTC-only time (about 10 KB), dropping an image codec, fewer P3 members. Chunks 4 and 5 wait for it. |  |  |  |  |
 | `js-j2-dom-bindings` | DOM bindings and events for scripts |  |  | Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity. | Done when: wrappers with prototypes, the weak identity map with tree anchors (a detached tree is kept and collected as a whole) and the sweep work, the phase 1 DOM core and events of docs/js/j2-design.md section 5 pass host tests (inline handlers with element scope included), and the stub-and-log table is in. Can run in parallel with js-j2-network-apis. |  |  |  |  |
 | `js-j2-network-apis` | Network APIs for scripts |  |  | Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource. | Done when: XHR, fetch with Response and Headers, AbortController, FormData, URL, URLSearchParams, EventSource (parser, reconnect) and WebSocket of docs/js/j2-design.md section 5 pass host tests against the fixture Net. Can run in parallel with js-j2-dom-bindings. |  |  |  |  |
 | `js-j2-corpus-soak` | Corpus pages and a simulated day |  |  | Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing. | Done when: the phase 3 members and localStorage on BlobStore are in, the four corpus items match the M0 network log with no JS exceptions and the expected DOM, a virtual-clock 24 h soak per item keeps node, wrapper, listener, timer and heap counts flat, and the heap-cap gate covers the script-page cases of docs/js/j2-design.md section 9. |  |  |  |  |
