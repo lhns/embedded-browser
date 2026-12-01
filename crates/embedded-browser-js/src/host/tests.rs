@@ -311,8 +311,16 @@ fn an_out_of_memory_internal_error_also_stops_a_full_heap() {
         options,
     );
     p.advance(30);
-    assert!(p.has("js: uncaught InternalError: out of memory"), "{:?}", p.lines());
-    assert!(p.has("js: scripts stopped (out of memory"), "{:?}", p.lines());
+    assert!(
+        p.has("js: uncaught InternalError: out of memory"),
+        "{:?}",
+        p.lines()
+    );
+    assert!(
+        p.has("js: scripts stopped (out of memory"),
+        "{:?}",
+        p.lines()
+    );
     assert!(!p.info().contains(&"after".to_string()));
 }
 
