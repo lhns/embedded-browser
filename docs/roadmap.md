@@ -157,12 +157,17 @@ flowchart TB
 | Fork fix for 64-bit atomics | ⏸ parked | blitz-dom and anyrender use 64-bit atomics everywhere; patching our own fork of them would let us drop the custom target specs. |
 | Fork fix for font file mapping | ⏸ parked | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. |
 | Lay out text near the screen | ○ next | Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole. |
+| Closed SimNet EventSource keeps thread | ⚠ open | A closed event stream in the PC simulator keeps its thread waiting until the server sends something. |
+| Form attribute controls are ignored | ⚠ open | Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit. |
+| Bad encoding gets a stale copy | ⚠ open | When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | H1 ESP32-P4 hardware gate | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | H2 ESP32-S3 hardware gate | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
 | M2 P4 firmware | ⛔ blocked | Browser firmware for the ESP32-P4 board with display, touch, Wi-Fi and HTTPS. |
 | M3 S3 firmware | ⛔ blocked | Browser firmware for the two ESP32-S3 boards. |
 | P4 malloc threshold on hardware | ⛔ blocked | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. |
+| ESP panel constructor should be unsafe | ⚠ open | The ESP display adapter takes a raw handle in a function marked safe. |
+| SPI panels reuse a busy buffer | ⚠ open | On SPI and I80 displays the transfer buffer is reused before the previous transfer finished. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | J1 QuickJS on the P4 | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
 | Choose the S3's font coverage | ○ next | Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit. |
@@ -185,6 +190,17 @@ flowchart TB
 
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
+- `eng-defect-sim-eventsource-close`: Closed SimNet EventSource keeps thread
+- `eng-defect-form-attribute`: Form attribute controls are ignored
+- `eng-defect-decode-error-stale`: Bad encoding gets a stale copy
+
+**docker**
+
+- `plat-defect-esp-panel-unsafe-new`: ESP panel constructor should be unsafe
+
+**hardware**
+
+- `plat-defect-esp-spi-bounce`: SPI panels reuse a busy buffer
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -217,10 +233,13 @@ Generated on 2026-12-01.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 9 done</summary>
+<details><summary><b>Dec 2026</b>: 12 done</summary>
 
+- `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
 - `eng-cookie-public-suffix-list`: Public suffix list for cookies (✔ done · n/a). Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left.
+- `eng-decide-shadow-shortcut`: Shadow shortcut: accept one-step pixel changes (✔ done · n/a). The owner chose to draw box shadows faster even though, rarely, a pixel comes out one colour step different.
+- `eng-raster-speed`: Raster speed: profile and pixel-identical fixes (✔ done · unrated). Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4.
 - `js-decide-j2-design`: Accept the J2 script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
 - `js-decide-j2-s3-flash`: Make room for J2 on S3 (✔ done · n/a). Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed.
 - `js-defect-j2-hook-review`: Script hook review gaps (✔ fixed). A review of the script hook found ways for page scripts to use more memory than the page is allowed, and a few rules that were only half enforced.
@@ -305,9 +324,9 @@ Generated on 2026-12-01.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 45 nodes (38 done, 3 next, 3 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 11 nodes (6 done, 5 blocked)
+- [eng - engine](roadmap/tracks/eng.md): 50 nodes (40 done, 6 next, 3 parked, 1 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 13 nodes (6 done, 2 next, 5 blocked)
 - [js - JavaScript](roadmap/tracks/js.md): 28 nodes (13 done, 1 next, 8 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
-- [doc - documentation](roadmap/tracks/doc.md): 3 nodes (3 done)
+- [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)
 <!-- END GENERATED: tracks -->

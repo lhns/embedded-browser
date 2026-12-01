@@ -11,7 +11,16 @@ pub enum Phase {
     Cut,
     /// Blitz's `resolve` after the cut: layout, plus any restyle the cut caused.
     Layout,
+    /// Raster: Blitz's scene walk, with vello_cpu's flattening and coarse binning.
+    Scene,
+    /// Raster: vello_cpu's fine rasterization into the RGBA canvas.
+    Fine,
+    /// Raster: RGBA to dithered RGB565.
+    Convert,
 }
+
+#[cfg(feature = "bench")]
+const PHASES: usize = 7;
 
 #[inline(always)]
 pub(crate) fn timed<R>(phase: Phase, f: impl FnOnce() -> R) -> R {
@@ -32,12 +41,12 @@ pub(crate) fn timed<R>(phase: Phase, f: impl FnOnce() -> R) -> R {
 
 /// Nanoseconds spent per phase since the last [`take`].
 #[cfg(feature = "bench")]
-static SPENT: [std::sync::atomic::AtomicU64; 4] =
-    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+static SPENT: [std::sync::atomic::AtomicU64; PHASES] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; PHASES];
 
 /// Time spent in each phase (in declaration order) since the last call, and reset.
 #[cfg(feature = "bench")]
-pub fn take() -> [std::time::Duration; 4] {
+pub fn take() -> [std::time::Duration; PHASES] {
     std::array::from_fn(|i| {
         std::time::Duration::from_nanos(SPENT[i].swap(0, std::sync::atomic::Ordering::Relaxed))
     })
