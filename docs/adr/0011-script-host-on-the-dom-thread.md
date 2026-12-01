@@ -1,0 +1,60 @@
+# 0011. Script host on the DOM thread
+
+Status: Accepted (owner, 2026-12-01)
+Date: 2026-11-30
+
+## Context
+J2 gives small scripts (custom dashboard, Tasmota, ESPHome v1, htmx) a DOM and web APIs on QuickJS-ng (ADR 0004), on the single DOM thread of ADR 0003. Event handlers must decide `default_prevented` before Blitz's default action, and DOM reads are synchronous. htmx keeps state in expandos on elements and swaps content every few seconds, so wrapper identity and node lifetime decide whether a 24 h soak leaks. The S3 has about 362 KB of flash left with the engine. The cut (docs/m1/truncate.md) must keep bounding the page when scripts add or reveal content. Design: docs/js/j2-design.md.
+
+## Decision
+- **Which pages:** scripts run on every site by default (owner, 2026-12-01). `Config::scripts` is the switch:
+  - `All` (the default) covers every origin, `file:` pages included;
+  - `Origins(list)` restricts scripts to the listed origins, and its entry `file:` covers local pages;
+  - `Off` turns them off.
+
+  A page the policy excludes gets no JS runtime and no reservation.
+- **Threading:** JS runs on the DOM thread, entered from `tick()` (scripts, timers, network and stream events, microtasks) and from input dispatch. It is never a task of its own.
+  - Each entry has an interrupt budget, and each tick a JS budget.
+  - JS never triggers a layout: layout reads return the last layout.
+  - Navigation is queued until the entry returns.
+  - `Browser::next_wake()` reports the next timer, and `is_idle()` ignores timers and streams.
+- **Seam:** the core defines `ScriptHost` and a `Dom` facade over `NodeHandle`, with no Blitz or engine types; `Browser` gets a defaulted parameter `H = NoScripts`.
+  - `embedded-browser-js` implements the host. The web-API logic is engine-free Rust, and only a thin glue layer uses rquickjs.
+  - `Engine` keeps compile, bytecode and limits.
+- **Bindings:**
+  - **Wrappers and identity:** one wrapper per node, in a weak identity map.
+  - **What keeps wrappers alive:** their tree's anchor (the `document`, or the root of a detached tree). The anchor and its members reference each other through `gc_mark`, and wrappers move between anchors when JS inserts or detaches nodes.
+  - **Listeners** are stored on the wrapper as JS data. A detached tree, with its listeners and cycles, is collected as a whole once nothing outside it reaches it.
+  - **Node lifetime:** JS only ever detaches nodes. A sweep after each JS turn frees detached subtrees that no live wrapper reaches.
+  - **Mutations** go through Blitz's `DocumentMutator` and the existing restyle, cut and damage path. Each one leaves relayout damage, so the cut's `layout_may_change` skip (#36) never misses a script change.
+- **Scripts:** classic scripts of the kept tree run in tree order, all as deferred, after the first style and cut; then `DOMContentLoaded` and `load`. There are no modules and no `document.write`.
+  - If the cut or the parse stop dropped any script, none runs, and the page is cut again without the reservation.
+  - JS time is capped at 5 s per page load, and each script at 2 s.
+- **Memory:**
+  - **Reservation:** on script pages the cut reserves a fixed `Limits::js_heap` (1.5 MB on the P4) out of `page_heap`, and `JS_SetMemoryLimit` gets the same value.
+  - **Charged to the page budget:** detached nodes, and the text and attribute bytes that scripts write. The host's Rust-side state is bounded by counts.
+  - **Out of memory and runaways:** an OOM (a null exception) that a GC cannot relieve, three interrupts, or the 5 s load budget stop the page's scripts; the page stays static.
+  - **Slab slots:** `fit_page` stops assuming that slab slots follow parse order (its marks, `data-shown` and `slab_cost`); script-created nodes break it.
+  - **Stack:** the DOM thread's stack grows from 512 to 768 KB, to be measured and set in the host chunk.
+  - **Navigation:** a runtime and context per document, dropped when the navigation starts.
+- **Network:** fetch and XHR use `Net::fetch` through the cache and cookie layers. Every request, socket and stream a script makes is same-origin with the page, so there is no CORS; the four corpus scripts make no cross-origin call. Script `src` may be on any origin (ESPHome v1 loads its script from esphome.io).
+  - `Net` gains defaulted stream methods (`open`, `send`, `close`, `poll_stream`) for EventSource and WebSocket.
+  - EventSource parsing and reconnects are host Rust; WebSocket framing stays in the adapter. The device client is chosen by measured S3 flash, Rust (`tungstenite`) by default.
+  - `Method` becomes `#[non_exhaustive]` and gains `Put`, `Delete`, `Patch`, `Head` and `Options`.
+- **Bytecode cache (a later chunk, built only if hardware shows that compile time matters):**
+  - **Key:** `BlobStore` key `jsbc.<keyed source hash>`.
+  - **Entry:** build id plus a SipHash-128 MAC under a per-device secret (`Config::store_secret`, kept in NVS on the boards). With no secret, the cache is off.
+  - **Trust:** `Engine::from_bytecode` is `unsafe` (main, #36), and only the verifier will call it.
+
+## Consequences
+- No locks and no mirrored DOM. A slow handler delays a frame, bounded by its budget.
+- Replacing QuickJS means rewriting the glue, not the web APIs or the facade.
+- **Costs on script pages** (every page with a script under the default policy, most of Wikipedia included; accepted knowingly by the owner):
+  - they lay out at most 7.5 MB instead of 9; measured on the heap-cap and Wikipedia pages, those that are cut show 17–32 % less (docs/js/j2-design.md section 0);
+  - scripts written for desktop browsers meet J2's small API surface; what fails is logged, and the page stays static;
+  - content that scripts reveal past the budget is cut, and does not come back.
+- **A cost per mutation:** inserting or detaching a subtree moves its wrappers between anchors.
+- **No cross-origin requests:** a dashboard served from another host than its API would need cross-origin access, which J2 does not give.
+- **Blitz cannot operate `<select>` or `<input type=range>`** (fork pin `6ab4e72b`). Roadmap `eng-select-and-range-inputs` tracks that gap.
+- **Flash:** an estimated 155–330 KB on the S3; the size probe in the QuickJS host chunk measures it. Once J2 lands, the measurement suite (`js-bench`) no longer fits on the S3, and its CI gate moves to the production `js` image.
+- **No new crates in the core:** `siphasher` is already locked. `tungstenite` comes in for the simulator, and on the device too if the S3's flash allows it.
