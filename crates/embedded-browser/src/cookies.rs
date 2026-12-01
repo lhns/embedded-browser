@@ -9,8 +9,9 @@
 //!
 //! Public suffixes: the Public Suffix List, as a compact table in [`crate::psl`]. A `Domain`
 //! attribute is refused when it is a public suffix (`com`, `co.uk`, `github.io`, `*.ck`) or
-//! does not cover the request host; an IP host only gets host-only cookies. Without
-//! `Domain` a cookie is host-only.
+//! does not cover the request host, except that a `Domain` equal to a suffix host keeps
+//! the cookie host-only (RFC 6265). A trailing dot on host or `Domain` is ignored. An IP host
+//! only gets host-only cookies. Without `Domain` a cookie is host-only.
 //!
 //! Limits: [`Limits::cookies_per_domain`](crate::Limits) and `cookie_bytes`; the oldest
 //! cookie goes first. One cookie's name plus value is at most [`MAX_PAIR`] bytes.
@@ -105,9 +106,14 @@ fn default_path(path: &str) -> String {
     }
 }
 
+/// The lower-case host of `url` without the trailing dot of a fully qualified name.
+fn host_of(url: &Url) -> Option<String> {
+    Some(url.host_str()?.trim_end_matches('.').to_ascii_lowercase())
+}
+
 /// Parse one `Set-Cookie` header received for `url` at time `now`. A refused cookie gives none.
 pub(crate) fn parse(header: &str, url: &Url, now: u64) -> Option<Cookie> {
-    let host = url.host_str()?.to_ascii_lowercase();
+    let host = host_of(url)?;
     let https = url.scheme() == "https";
     let mut parts = header.split(';');
     let (name, value) = parts.next()?.split_once('=')?;
@@ -133,14 +139,25 @@ pub(crate) fn parse(header: &str, url: &Url, now: u64) -> Option<Cookie> {
         let (key, val) = (key.trim().to_ascii_lowercase(), val.trim());
         match key.as_str() {
             "domain" => {
-                let d = val.trim_start_matches('.').to_ascii_lowercase();
+                let d = val
+                    .trim_start_matches('.')
+                    .trim_end_matches('.')
+                    .to_ascii_lowercase();
                 if d.is_empty() {
                     continue;
+                }
+                if !is_ip(&host) && is_public_suffix(&d) {
+                    // RFC 6265 5.3: a suffix is refused, unless it is the host itself,
+                    // which keeps the cookie host-only.
+                    if d == host {
+                        continue;
+                    }
+                    return None;
                 }
                 let covers = if is_ip(&host) {
                     d == host
                 } else {
-                    domain_match(&host, &d) && !is_public_suffix(&d)
+                    domain_match(&host, &d)
                 };
                 if !covers {
                     return None;
@@ -242,7 +259,7 @@ impl Jar {
     /// paths come first, then older cookies.
     pub fn header(&mut self, url: &Url, now: u64) -> Option<String> {
         self.purge(now);
-        let host = url.host_str()?.to_ascii_lowercase();
+        let host = host_of(url)?;
         let https = url.scheme() == "https";
         let mut hits: Vec<&Cookie> = self
             .cookies

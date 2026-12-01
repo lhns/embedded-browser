@@ -320,6 +320,55 @@ fn a_redirect_keeps_the_callers_id_while_other_fetches_come_and_go() {
     );
 }
 
+#[test]
+fn a_trailing_dot_does_not_get_a_public_suffix_past_the_lookup() {
+    let cases = [
+        ("http://shop.example.co.uk./", "co.uk.", false),
+        ("http://shop.example.co.uk./", "co.uk", false),
+        ("http://shop.example.co.uk/", "co.uk.", false),
+        ("http://shop.example.co.uk./", "example.co.uk.", true),
+    ];
+    for (page, domain, kept) in cases {
+        let mut net = TestNet::default();
+        let cookie = format!("c=1; Domain={domain}");
+        net.page(page, &[("Set-Cookie", cookie.as_str())], PAGE);
+        let mut b = browser(net);
+        load(&mut b, page);
+        assert_eq!(
+            b.wire.jar.len(),
+            usize::from(kept),
+            "{page} Domain={domain}"
+        );
+    }
+}
+
+#[test]
+fn a_domain_equal_to_a_suffix_host_stays_host_only() {
+    // RFC 6265 5.3 step 5: the host is itself a public suffix, so the cookie is host-only.
+    let mut net = TestNet::default();
+    net.page(
+        "http://github.io/",
+        &[("Set-Cookie", "s=2; Domain=github.io")],
+        PAGE,
+    );
+    net.page("http://github.io/next", &[], PAGE);
+    net.page("http://www.github.io/", &[], PAGE);
+    let mut b = browser(net);
+    load(&mut b, "http://github.io/");
+    assert_eq!(b.wire.jar.len(), 1, "kept, not dropped");
+    load(&mut b, "http://github.io/next");
+    assert_eq!(
+        cookie_sent(&b, "http://github.io/next").as_deref(),
+        Some("s=2")
+    );
+    load(&mut b, "http://www.github.io/");
+    assert_eq!(
+        cookie_sent(&b, "http://www.github.io/"),
+        None,
+        "not a domain cookie"
+    );
+}
+
 // ---- redirects ----
 
 #[test]
