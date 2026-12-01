@@ -12,19 +12,30 @@
 //! - **Slab:** slots that the facade's nodes take beyond the parse's high-water mark are
 //!   counted (`slab_extra`), so the cut charges the emptied slots of the real slab.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use blitz_dom::{BaseDocument, LocalName, Node, NodeData, NodeId, QualName, local_name, ns};
 
 use crate::blob::BlobStore;
 use crate::cost;
 use crate::events::NodeHandle;
-use crate::net::{Net, NetError, ReqId, Request};
+use crate::net::{Message, Net, NetError, ReqId, Request, Response, StreamKind};
 use crate::script::{Dom, DomError, DomRect, HostNet, NodeKind, PageScript};
 
-/// The engine's `Net` (the HTTP cache over the wire layer), which also reaches the store.
+/// The HTTP cache over the wire layer, which also reaches the store.
+pub(crate) trait StoreNet: Net {
+    fn store(&mut self) -> &mut dyn BlobStore;
+}
+
+/// The engine's `Net`: [`StoreNet`] under the host's request routing (`route.rs`).
 pub(crate) trait EngineNet: Net {
     fn store(&mut self) -> &mut dyn BlobStore;
+    /// Start a request for the host; its completion comes from [`next_host`](Self::next_host)
+    /// only.
+    fn fetch_host(&mut self, request: Request) -> ReqId;
+    fn next_host(&mut self) -> Option<(ReqId, Result<Response, NetError>)>;
+    /// A navigation: cancel the host's requests in flight and forget finished ones.
+    fn clear_host(&mut self);
 }
 
 /// Where a document's scripts are.
@@ -67,8 +78,9 @@ pub(crate) struct JsPage {
     pub source_bytes: usize,
     /// `src` fetches in flight, by request, with their slot.
     pub script_reqs: HashMap<ReqId, usize>,
-    /// Requests made by the host.
-    pub reqs: HashSet<ReqId>,
+    /// The host's open streams (`true`: a WebSocket, which delivers its `Closed` after
+    /// `close`). Events of any other stream are dropped.
+    pub streams: HashMap<ReqId, bool>,
     /// The document's URL: the origin requests must match.
     pub url: String,
     pub dom: DomState,
@@ -1216,7 +1228,7 @@ pub(crate) fn release_now(doc: &mut BaseDocument, st: &mut DomState, id: NodeId)
 /// The network for one host call.
 pub(crate) struct HostIo<'a> {
     pub net: &'a mut dyn EngineNet,
-    pub reqs: &'a mut HashSet<ReqId>,
+    pub streams: &'a mut HashMap<ReqId, bool>,
     pub page: &'a str,
     pub script_bytes: usize,
 }
@@ -1232,8 +1244,10 @@ const FORBIDDEN: [&str; 6] = [
     "origin",
 ];
 
-impl HostNet for HostIo<'_> {
-    fn fetch(&mut self, mut request: Request) -> Result<ReqId, NetError> {
+impl HostIo<'_> {
+    /// The request as a script may make it: resolved against the page, same origin only, the
+    /// body capped and the forbidden headers removed.
+    fn prepare(&self, mut request: Request) -> Result<Request, NetError> {
         let page = url::Url::parse(self.page).map_err(|e| NetError::Failed(e.to_string()))?;
         let url = page
             .join(&request.url)
@@ -1255,15 +1269,49 @@ impl HostNet for HostIo<'_> {
         request
             .headers
             .retain(|(k, _)| !FORBIDDEN.iter().any(|f| k.eq_ignore_ascii_case(f)));
-        let id = self.net.fetch(request);
-        self.reqs.insert(id);
-        Ok(id)
+        Ok(request)
+    }
+}
+
+impl HostNet for HostIo<'_> {
+    fn fetch(&mut self, request: Request) -> Result<ReqId, NetError> {
+        let request = self.prepare(request)?;
+        Ok(self.net.fetch_host(request))
     }
 
     fn cancel(&mut self, id: ReqId) {
-        if self.reqs.remove(&id) {
-            self.net.cancel(id);
+        self.net.cancel(id);
+    }
+
+    fn open(&mut self, request: Request, kind: StreamKind) -> Result<ReqId, NetError> {
+        let request = self.prepare(request)?;
+        let ws = matches!(kind, StreamKind::WebSocket { .. });
+        let id = self
+            .net
+            .open(request, kind)
+            .ok_or_else(|| NetError::Unsupported("streams".into()))?;
+        self.streams.insert(id, ws);
+        Ok(id)
+    }
+
+    fn send(&mut self, id: ReqId, message: Message) {
+        if self.streams.contains_key(&id) {
+            self.net.send(id, message);
         }
+    }
+
+    fn close(&mut self, id: ReqId, code: u16) {
+        // A WebSocket stays known until its `Closed`; an EventSource says nothing more.
+        if let Some(ws) = self.streams.get(&id).copied() {
+            if !ws {
+                self.streams.remove(&id);
+            }
+            self.net.close(id, code);
+        }
+    }
+
+    fn page_url(&self) -> &str {
+        self.page
     }
 
     fn store(&mut self) -> &mut dyn BlobStore {

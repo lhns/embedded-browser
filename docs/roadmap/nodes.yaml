@@ -915,20 +915,20 @@
   title: "Network APIs for scripts"
   track: js
   kind: feature
-  state: blocked
+  state: done
   outcome: unrated
-  evidence: []
+  evidence: ["docs/js/j2-design.md", "crates/embedded-browser-js/src/host/net.rs", "crates/embedded-browser-js/src/host/net_tests.rs", "crates/embedded-browser/src/route.rs", "crates/embedded-browser-sim/src/js_e2e.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: [js-j2-quickjs-host, js-j2-net-streams, plat-s3-font-subset]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-01
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource."
-  notes: "Done when: XHR, fetch with Response and Headers, AbortController, FormData, URL, URLSearchParams, EventSource (parser, reconnect) and WebSocket of docs/js/j2-design.md section 5 pass host tests against the fixture Net. Can run in parallel with js-j2-dom-bindings."
+  notes: "Done when: XHR, fetch with Response and Headers, AbortController, FormData, URL, URLSearchParams, EventSource (parser, reconnect) and WebSocket of docs/js/j2-design.md section 5 pass host tests against the fixture Net. Can run in parallel with js-j2-dom-bindings. Built 2026-12-01 (design section 13): the core routes host requests through Routes/RouteNet and drains poll_stream, the host binds every member as a table row over one class, with fixture-Net tests and an end-to-end test over real sockets (SimNet). Not built: Blob, Response.clone, AbortSignal.timeout. S3 flash delta: see the PR."
 
 - id: js-j2-corpus-soak
   title: "Corpus pages and a simulated day"

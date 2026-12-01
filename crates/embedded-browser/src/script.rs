@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use crate::blob::BlobStore;
 use crate::events::{DomEvent, NodeHandle, Outcome};
-use crate::net::{NetError, ReqId, Request, Response};
+use crate::net::{Message, NetError, ReqId, Request, Response, StreamEvent, StreamKind};
 
 /// Which pages run their scripts ([`Config::scripts`](crate::Config::scripts)).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -118,6 +118,11 @@ pub trait ScriptHost {
 
     /// The response to a request made with [`HostNet::fetch`].
     fn on_response(&mut self, cx: &mut HostCx, id: ReqId, result: Result<Response, NetError>);
+
+    /// An event of a stream opened with [`HostNet::open`]: `Open`, data, then `Closed` (not after
+    /// the host closed an EventSource). Events of streams the host no longer has are not
+    /// delivered. Only after [`start`](Self::start).
+    fn on_stream(&mut self, _cx: &mut HostCx, _id: ReqId, _event: StreamEvent) {}
 
     /// Due timers, queued tasks and microtasks, within `budget_ms`; the rest waits for the
     /// next tick. Called once per tick after [`start`](Self::start).
@@ -250,6 +255,22 @@ pub trait HostNet {
 
     /// Drop a request: no response will come for it.
     fn cancel(&mut self, id: ReqId);
+
+    /// Open a stream (EventSource or WebSocket) with the rules of [`fetch`](Self::fetch)
+    /// (the page's origin, `ws:` and `wss:` for the same host count as `http:` and `https:`).
+    /// Its events come through [`ScriptHost::on_stream`]. `Unsupported` when the `Net` has no
+    /// streams: a permanent failure, not worth a retry.
+    fn open(&mut self, request: Request, kind: StreamKind) -> Result<ReqId, NetError>;
+
+    /// Send a message on a WebSocket opened here (only after its `Open`).
+    fn send(&mut self, id: ReqId, message: Message);
+
+    /// Close a stream opened here. A WebSocket still delivers its `Closed`; an EventSource
+    /// delivers nothing more.
+    fn close(&mut self, id: ReqId, code: u16);
+
+    /// The page's URL: what relative request URLs resolve against.
+    fn page_url(&self) -> &str;
 
     /// The browser's store (`localStorage` lives there). The HTTP cache holds it too, which
     /// is why it is reached through the network.

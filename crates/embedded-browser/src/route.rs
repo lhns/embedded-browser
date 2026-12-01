@@ -7,13 +7,12 @@
 //! completions out of `poll` and queues them in [`Routes`] for the host
 //! ([`Routes::next`]). Everything else passes through, streams included.
 //!
-//! The core wires it in with the script host (`Browser` owns a `Routes`, `net!` wraps the
-//! stack in a `RouteNet`); nothing issues host requests before that, hence the `dead_code`
-//! allowance.
-#![cfg_attr(not(test), allow(dead_code))]
+//! `Browser` owns a `Routes`, and `net!` wraps the stack in a `RouteNet`.
 
 use std::collections::{HashSet, VecDeque};
 
+use crate::blob::BlobStore;
+use crate::dom::{EngineNet, StoreNet};
 use crate::net::{Message, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind};
 
 type Completion = (ReqId, Result<Response, NetError>);
@@ -34,13 +33,14 @@ impl Routes {
     }
 
     /// Whether host requests are in flight or waiting to be taken.
+    #[cfg(test)]
     pub fn is_idle(&self) -> bool {
         self.host.is_empty() && self.done.is_empty()
     }
 
     /// Forget all host requests (a navigation: the script host is gone). In-flight ones
     /// are cancelled through `net`.
-    pub fn clear(&mut self, net: &mut dyn Net) {
+    pub fn clear<N: Net + ?Sized>(&mut self, net: &mut N) {
         for id in self.host.drain() {
             net.cancel(id);
         }
@@ -100,6 +100,24 @@ impl<N: Net + ?Sized> Net for RouteNet<'_, N> {
 
     fn poll_stream(&mut self) -> Option<(ReqId, StreamEvent)> {
         self.net.poll_stream()
+    }
+}
+
+impl<N: StoreNet + ?Sized> EngineNet for RouteNet<'_, N> {
+    fn store(&mut self) -> &mut dyn BlobStore {
+        self.net.store()
+    }
+
+    fn fetch_host(&mut self, request: Request) -> ReqId {
+        RouteNet::fetch_host(self, request)
+    }
+
+    fn next_host(&mut self) -> Option<Completion> {
+        self.routes.next()
+    }
+
+    fn clear_host(&mut self) {
+        self.routes.clear(&mut *self.net);
     }
 }
 
