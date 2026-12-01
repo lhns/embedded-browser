@@ -5,3 +5,4 @@ testpages/fetched/
 /out/
 tools/js-bakeoff/*/target/
 .cache/
+__pycache__/
