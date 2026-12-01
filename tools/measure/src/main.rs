@@ -14,6 +14,7 @@
 //!                                                       one page of `heap-cap`
 //!   heap-nav <first> <second>                           whose bytes a navigation's peak holds
 //!   parse-stats <page>                                  what the ledger counts, for a refit
+//!   speed                                               the P4 speed suite, host time
 
 mod alloc;
 mod attr;
@@ -58,11 +59,28 @@ fn main() {
         "heap-cap-page" => heap_cap::page(rest),
         "heap-nav" => nav::run(rest),
         "parse-stats" => fit::run(rest),
+        "speed" => speed(),
         _ => {
             eprintln!("usage: measure heap|heap-all|raster|band|damage|png ... (see src/main.rs)");
             std::process::exit(2);
         }
     }
+}
+
+/// The speed suite the P4 firmware runs in QEMU (docs/m1/p4-speed-estimate.md), here in host
+/// microseconds, for reference.
+fn speed() {
+    use embedded_browser::bench::{self, CORPUS, Page};
+    let html: Vec<String> = CORPUS
+        .iter()
+        .map(|(name, _)| std::fs::read_to_string(format!("testpages/{name}.html")).expect("page"))
+        .collect();
+    let pages: Vec<Page> = CORPUS
+        .iter()
+        .zip(&html)
+        .map(|(&(name, tap), html)| Page { name, html, tap })
+        .collect();
+    bench::run(&pages, &mut |line| println!("{line}"));
 }
 
 /// Positional page arguments, or the corpus plus any fetched pages.

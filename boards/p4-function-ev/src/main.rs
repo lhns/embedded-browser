@@ -50,6 +50,8 @@ fn main() {
     engine.join().expect("engine thread panicked");
     #[cfg(feature = "js")]
     js::run(ENGINE_STACK);
+    #[cfg(feature = "speed")]
+    speed::run(ENGINE_STACK);
 
     platform::report("end");
     println!("eb-hello: done");
@@ -221,6 +223,40 @@ mod js {
             ),
             Err(e) => println!("js: FAIL eval: {e}"),
         }
+    }
+}
+
+/// The speed suite over the corpus (docs/m1/p4-speed-estimate.md), on a thread with the
+/// engine's stack. Under QEMU -icount each `_us` value is thousands of instructions.
+#[cfg(feature = "speed")]
+mod speed {
+    use embedded_browser::bench::{self, CORPUS, Page};
+
+    /// In `bench::CORPUS` order.
+    const HTML: [&str; 5] = [
+        include_str!("../../../testpages/dashboard.html"),
+        include_str!("../../../testpages/article.html"),
+        include_str!("../../../testpages/links.html"),
+        include_str!("../../../testpages/bigpage.html"),
+        include_str!("../../../testpages/textpage.html"),
+    ];
+
+    pub fn run(stack: usize) {
+        std::thread::Builder::new()
+            .name("speed".into())
+            .stack_size(stack)
+            .spawn(|| {
+                let pages: Vec<Page> = CORPUS
+                    .iter()
+                    .zip(HTML)
+                    .map(|(&(name, tap), html)| Page { name, html, tap })
+                    .collect();
+                bench::run(&pages, &mut |line| println!("{line}"));
+            })
+            .expect("spawn speed thread")
+            .join()
+            .expect("speed thread panicked");
+        super::platform::report("speed");
     }
 }
 

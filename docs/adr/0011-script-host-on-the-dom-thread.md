@@ -1,13 +1,18 @@
 # 0011. Script host on the DOM thread
 
-Status: Proposed
+Status: Accepted (owner, 2026-12-01)
 Date: 2026-11-30
 
 ## Context
 J2 gives small scripts (custom dashboard, Tasmota, ESPHome v1, htmx) a DOM and web APIs on QuickJS-ng (ADR 0004), on the single DOM thread of ADR 0003. Event handlers must decide `default_prevented` before Blitz's default action, and DOM reads are synchronous. htmx keeps state in expandos on elements and swaps content every few seconds, so wrapper identity and node lifetime decide whether a 24 h soak leaks. The S3 has about 362 KB of flash left with the engine. The cut (docs/m1/truncate.md) must keep bounding the page when scripts add or reveal content. Design: docs/js/j2-design.md.
 
 ## Decision
-- **Which pages:** scripts are off by default. They run only on pages whose origin is on `Config::scripts`, an allow-list of origins; the entry `file:` covers local pages. Pages off the list get no JS runtime and no reservation.
+- **Which pages:** scripts run on every site by default (owner, 2026-12-01). `Config::scripts` is the switch:
+  - `All` (the default) covers every origin, `file:` pages included;
+  - `Origins(list)` restricts scripts to the listed origins, and its entry `file:` covers local pages;
+  - `Off` turns them off.
+
+  A page the policy excludes gets no JS runtime and no reservation.
 - **Threading:** JS runs on the DOM thread, entered from `tick()` (scripts, timers, network and stream events, microtasks) and from input dispatch. It is never a task of its own.
   - Each entry has an interrupt budget, and each tick a JS budget.
   - JS never triggers a layout: layout reads return the last layout.
@@ -44,8 +49,9 @@ J2 gives small scripts (custom dashboard, Tasmota, ESPHome v1, htmx) a DOM and w
 ## Consequences
 - No locks and no mirrored DOM. A slow handler delays a frame, bounded by its budget.
 - Replacing QuickJS means rewriting the glue, not the web APIs or the facade.
-- **Costs on script pages (allowed origins only):**
-  - they lay out at most 7.5 MB instead of 9; the heap-cap and Wikipedia pages that are cut would show 17–32 % less (docs/js/j2-design.md section 0);
+- **Costs on script pages** (every page with a script under the default policy, most of Wikipedia included; accepted knowingly by the owner):
+  - they lay out at most 7.5 MB instead of 9; measured on the heap-cap and Wikipedia pages, those that are cut show 17–32 % less (docs/js/j2-design.md section 0);
+  - scripts written for desktop browsers meet J2's small API surface; what fails is logged, and the page stays static;
   - content that scripts reveal past the budget is cut, and does not come back.
 - **A cost per mutation:** inserting or detaching a subtree moves its wrappers between anchors.
 - **No cross-origin requests:** a dashboard served from another host than its API would need cross-origin access, which J2 does not give.

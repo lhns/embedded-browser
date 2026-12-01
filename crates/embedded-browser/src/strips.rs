@@ -97,7 +97,7 @@ impl Strips {
         (self.bands.len() + self.pool.len()) * self.band_len * 2
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "bench"))]
     pub fn len(&self) -> usize {
         self.bands.len()
     }

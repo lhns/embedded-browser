@@ -1,6 +1,6 @@
 # J2: a minimal DOM and web APIs for small scripts (design)
 
-Roadmap node `js-decide-j2-design` (owner decision), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Proposed). Date: 2026-11-30. This is a design, not an implementation: nothing here is built yet.
+Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. This is a design, not an implementation: nothing here is built yet.
 
 Inputs: ADR 0003 (single DOM thread), ADR 0004 (QuickJS-ng through rquickjs, JS on the S3 too), ADR 0009 (Blitz fork), ADR 0010 (storage); [docs/m0/js-spike-results.md](../m0/js-spike-results.md) (the API inventory), [docs/js/quickjs-emulated.md](quickjs-emulated.md) (flash, heap, the open J2 inputs), [docs/m1/truncate.md](../m1/truncate.md) ("Style, then cut").
 
@@ -12,7 +12,7 @@ Fixed by the owner: QuickJS-ng via rquickjs is the only C; everything around it 
 
 ## Short answer
 
-0. **Scripts are off by default.** They run only on pages whose origin is on `Config::scripts`, an allow-list of origins (the user's dashboard, Tasmota and ESPHome devices). Every other page, Wikipedia and the web at large included, renders as today, with the full `page_heap` and no JS runtime. J4's per-origin auto mode comes later.
+0. **Scripts run on every site by default** (owner, 2026-12-01). `Config::scripts` is the switch: every origin, `file:` included, unless a board restricts it to a list of origins or turns scripts off. The consequence, accepted knowingly by the owner: every page with a script, which includes most of Wikipedia, gets the 1.5 MB reservation, and shows 17–32 % less when it is cut.
 1. **JS runs on the DOM thread, inside `tick()` and input dispatch** (ADR 0003). It is not a task of its own. Each JS entry has a time budget, and each tick has a JS budget.
 2. **The engine seam sits above the bindings.** The core gets a `ScriptHost` trait and a `Dom` facade over `NodeHandle`, with no Blitz or engine types. `embedded-browser-js` implements the host with QuickJS. The web-API logic is engine-free Rust, and only a thin glue layer knows rquickjs. A Rust engine would replace that glue, and nothing else.
 3. **Bindings:**
@@ -22,7 +22,7 @@ Fixed by the owner: QuickJS-ng via rquickjs is the only C; everything around it 
    - **Freeing nodes:** JS only ever detaches nodes. A sweep after each JS turn frees detached subtrees that no wrapper reaches.
 4. **Scripts run once the page is styled and cut,** in tree order, all as if `defer`. Then come `DOMContentLoaded` and `load`. If the cut or the parse stop dropped any script, none runs, so a page is never left half-initialised.
 5. **Memory:**
-   - **Reservation:** on an allowed page with scripts, the cut reserves `Limits::js_heap` (1.5 MB on the P4) out of `page_heap`, as a fixed amount the way it reserves for CSS. `JS_SetMemoryLimit` is set to that amount. Measured on the heap-cap pages: the ones that are cut would show 17–32 % less at 7.5 MB, but a page outside the allow-list never pays it (section 0).
+   - **Reservation:** on a page with scripts, the cut reserves `Limits::js_heap` (1.5 MB on the P4) out of `page_heap`, as a fixed amount the way it reserves for CSS. `JS_SetMemoryLimit` is set to that amount. Measured on the heap-cap pages: the ones that are cut show 17–32 % less at 7.5 MB (section 0). Accepted by the owner, 2026-12-01.
    - **Charged to the page budget:** detached nodes, and the text and attribute bytes that scripts write. Script sources waiting to run are capped in total.
    - **Rust-side state** is bounded by counts.
    - **Out of memory** (a null exception) stops the page's scripts, and the page stays as a static page.
@@ -36,18 +36,33 @@ Fixed by the owner: QuickJS-ng via rquickjs is the only C; everything around it 
 
 ## 0. Which pages run scripts
 
-**Decision: off by default, on for an allow-list of origins.**
-- **The rule:** `Config::scripts: Vec<String>` lists origins as `scheme://host[:port]` (default port left out, as `Url::origin` serialises them), for example `http://192.168.1.50` or `http://panel.local:8123`.
-  - **Default:** empty, so no page runs scripts.
-  - **On the list:** a page runs its scripts when its document URL's origin is on the list, after redirects.
-  - **Off the list:** a page gets no JS runtime, no reservation, and no host calls at all, so it behaves exactly as today.
-  - **Inline handlers too:** an `on*` attribute on a page off the list does nothing.
-  - **Local files:** a `file:` page has an opaque origin, so it cannot be named as one. The list takes the special entry `file:` to mean every local page (the SD card). Its scripts may request only `file:` URLs. Whether boards allow it is part of owner question (a).
-  - **Boards:** a board's config holds the user's devices. The simulator gets `--scripts <origin>` (repeatable).
-- **Why an allow-list and not "any page with a script":** nearly every real page carries scripts, and on Wikipedia they are optional. Turning JS on for all of them would cost every such page the reservation (table below) for scripts written for desktop browsers that J2 does not aim to run. The corpus is a handful of known LAN devices, so a list says exactly where scripts are wanted.
-- **J4** (auto mode per origin) later replaces or fills the list. Nothing in J2 depends on how the list is filled.
+**Decision (owner, 2026-12-01): scripts run on every site by default.** `Config::scripts` is the switch:
+
+```rust
+pub enum ScriptPolicy {
+    All,                   // default: every origin, file: pages included
+    Origins(Vec<String>),  // only these origins; the entry "file:" covers local pages
+    Off,                   // no page runs scripts
+}
+```
+
+- **`All` (the default):** any page with a classic script or an inline `on*` handler gets a JS runtime and the reservation.
+- **`Origins`** lists origins as `scheme://host[:port]` (default port left out, as `Url::origin` serialises them), for example `http://192.168.1.50` or `http://panel.local:8123`.
+  - A page runs its scripts when its document URL's origin is on the list, after redirects.
+  - A `file:` page has an opaque origin, so the special entry `file:` stands for every local page.
+- **Off the list, or `Off`:** the page gets no JS runtime, no reservation and no host calls at all, so it behaves as a page without scripts does today. Its inline `on*` handlers do nothing.
+- **Local pages:** a `file:` page's scripts may request only `file:` URLs, which is the same-origin rule for local pages (section 6).
+- **Boards and simulator:** a board may restrict the policy in its config. The simulator gets `--scripts all|off|<origin>` (the last one repeatable).
+- **The consequence, accepted knowingly by the owner:**
+  - Every page with a script gets the 1.5 MB reservation, and most real pages carry scripts: Wikipedia, for one, and nearly every site.
+  - Those pages are cut at 7.5 MB instead of 9 MB, so when they are cut they show 17–32 % less (table below).
+  - Their scripts run too: scripts written for desktop browsers meet J2's small API surface. Unknown APIs are stubbed and logged, errors are logged, and a page whose scripts fail stays a static page.
+  - A board that wants the 9 MB back for some sites restricts the policy.
+- **J4** (auto mode per origin) can later choose per origin. Nothing in J2 depends on it.
 
 **What the reservation costs:** a page that runs scripts is cut at `page_heap − js_heap` (9 − 1.5 = 7.5 MB) instead of 9 MB. Measured with `measure heap-cap-page <page> --page-heap-mb 9`, then `7.5`, on the heap-cap set plus the Wikipedia pages (host build, x86_64). The cut is computed from counts, not from the allocator. The committed `textpage` shows 87 KB at 9 MB here, the same as the wasm32 (32-bit) runs in docs/m1/truncate.md. The fetched Wikipedia pages are today's versions, so they differ a little from that doc's (Einstein 284 KB here, 291 there).
+
+Under the default policy, every page in this table that has a script pays the 7.5 MB column; the four Wikipedia pages and HN all carry scripts.
 
 | page | HTML KB | KB shown at 9 MB | KB shown at 7.5 MB | less shown |
 |---|---|---|---|---|
@@ -170,7 +185,7 @@ pub struct HostCx<'a> {
 ### Script loading order
 
 1. **The parse is unchanged** (chunked, with its stop). `<script>` text stays in the DOM, and the parser counts it as neither text nor CSS.
-2. **First resolve:** the page is styled and cut as today. On a page allowed to run scripts (section 0), the cut's budget subtracts `js_heap` when the kept tree has a classic script or an inline `on*` handler (section 4).
+2. **First resolve:** the page is styled and cut as today. On a page whose scripts may run under `Config::scripts` (section 0), the cut's budget subtracts `js_heap` when the kept tree has a classic script or an inline `on*` handler (section 4).
    - **The first cut can wait up to 2 s:** since #36, a page that loses content to the cut waits up to `CUT_WAIT_MS` for its subresources before cutting. `fit_page` returns false and nothing is laid out until then. Scripts start only after that first cut, so their start can move by up to 2 s.
    - **Script fetches do not hold that wait:** they hold no layout room (their memory is in `js_heap`), so the wait counts stylesheets and images only. Otherwise a slow script would delay the first frame too.
 3. **A cut page runs no scripts if it lost one.** If the parse stop or the cut dropped any classic script, no script runs, so a page is never left half-initialised:
@@ -291,10 +306,10 @@ The spike ran the corpus in exactly this order ("in document order, inline and e
 The 12 MB engine heap is 2.0 MB fixed, plus `page_heap` (9 MB), plus 1 MB of margin for shapes the fit has not seen (docs/m1/truncate.md).
 
 - **`Limits::js_heap`, default 1.5 MB on the P4:**
-  - **Reserved on script pages:** on a page allowed to run scripts (section 0) whose kept tree has a classic script or an element with an `on*` attribute (the first cut's walk checks both), `fit_page`'s budget is `page_heap − rules − images − reserve − js_heap`. A script page shows up to 7.5 MB of laid-out page. A page without scripts, or off the allow-list, loses nothing. The cost on real pages is the table in section 0.
+  - **Reserved on script pages:** on a page whose scripts may run under `Config::scripts` (section 0) and whose kept tree has a classic script or an element with an `on*` attribute (the first cut's walk checks both), `fit_page`'s budget is `page_heap − rules − images − reserve − js_heap`. A script page shows up to 7.5 MB of laid-out page. A page without scripts, or one that a board's policy excludes, loses nothing. The cost on real pages is the table in section 0.
   - **Fixed, not live:** it is a fixed reservation, as `css_reserve` is. Charging the live JS heap would make the cut depend on GC timing. The reservation is deterministic.
   - **The JS limit:** `JS_SetMemoryLimit(js_heap)`. QuickJS counts every allocation it makes through rquickjs's allocator hook: runtime, context, wrappers, strings and bytecode.
-  - **Why 1.5 MB:** htmx peaks at 959 KB with source and 817 KB from stripped bytecode (quickjs-emulated). Native wrappers are smaller than the M0 stub's JS objects, so 1.5 MB leaves about 0.7 MB for growth in a 24 h run. **Owner question (b).** The S3 boards set their own (smaller) limits.
+  - **Why 1.5 MB:** htmx peaks at 959 KB with source and 817 KB from stripped bytecode (quickjs-emulated). Native wrappers are smaller than the M0 stub's JS objects, so 1.5 MB leaves about 0.7 MB for growth in a 24 h run. Accepted by the owner (2026-12-01). The S3 boards set their own (smaller) limits.
 - **Rust-side host state** sits outside QuickJS's count, so it is bounded by counts:
   - at most 256 timers;
   - at most 8 requests and 4 streams per page;
@@ -472,7 +487,7 @@ There is no measurement yet. The estimate is per member, from code shape, at `op
   - a Rust mock `ScriptHost` checks the hook:
     - script order, and `defer`, `async` and `module` handling;
     - `DOMContentLoaded` and `load` timing;
-    - the allow-list: off by default, on by origin, no host calls off the list;
+    - the policy: `All` by default (`file:` included), `Origins` and `Off` restrict it, and an excluded page makes no host calls;
     - a page whose cut or parse stop drops a script runs none, and is cut without the reservation;
     - the `js_heap` reservation shrinking the cut deterministically;
     - the slab-slot fix: a cut after script-created and script-freed nodes charges the right slots;
@@ -504,14 +519,14 @@ There is no measurement yet. The estimate is per member, from code shape, at `op
 
 | # | node | chunk | lane | depends on | parallel with |
 |---|---|---|---|---|---|
-| 0 | `js-decide-j2-design` | owner answers the three questions below and accepts ADR 0011 | owner | — | — |
-| 1 | `js-j2-script-hook` | core: `Config::scripts` allow-list, `ScriptHost`, `NoScripts`, `HostCx`, the `Dom` facade over `DocumentMutator`, `HtmlProvider` in `DocumentConfig`, script collection and order, the no-script-if-one-was-dropped rule, script fetches kept out of the first cut's subresource wait, relayout damage for every facade mutation (so `layout_may_change` sees it), `js_heap` and `script_bytes` limits, the detached-node charge, **the slab-slot fix in `fit_page`** (marks, `data-shown`, `slab_cost`), same-origin checks, `next_wake`, `submit` and `change` synthesis; mock-host tests | host | 0 | 2 |
+| 0 | `js-decide-j2-design` | owner decisions, done 2026-12-01 (below) | owner | — | — |
+| 1 | `js-j2-script-hook` | core: `Config::scripts` policy (`All` by default, `Origins`, `Off`), `ScriptHost`, `NoScripts`, `HostCx`, the `Dom` facade over `DocumentMutator`, `HtmlProvider` in `DocumentConfig`, script collection and order, the no-script-if-one-was-dropped rule, script fetches kept out of the first cut's subresource wait, relayout damage for every facade mutation (so `layout_may_change` sees it), `js_heap` and `script_bytes` limits, the detached-node charge, **the slab-slot fix in `fit_page`** (marks, `data-shown`, `slab_cost`), same-origin checks, `next_wake`, `submit` and `change` synthesis; mock-host tests | host | 0 | 2 |
 | 2 | `js-j2-net-streams` | core and sim: `#[non_exhaustive]` on `Method` plus its new variants, the stream API with defaults, wire layer for streams, routing host requests by `ReqId`; `SimNet` streams (tungstenite); a fixture `Net` for tests | host | 0 | 1 |
 | 3 | `js-j2-quickjs-host` | `embedded-browser-js`: `QuickJsHost` (runtime per document, entry guard with the `HostCx` pointer, `JS_UpdateStackTop` and budgets), timers, console, microtasks, OOM, interrupt and 5 s load-budget policy; **S3 size probe** (`innerHTML` get and set, `querySelector`, one event and a few getters; image delta, refit section 8); stack high-water mark on both QEMUs, `ENGINE_STACK` set | host, with one docker run | 1 | — |
 | 4 | `js-j2-dom-bindings` | wrappers, prototypes, weak identity map with tree anchors, sweep and GC; P1 DOM core and events (dispatch through the adapter, inline handlers with scope); stub-and-log table | host | 3 | 5 |
 | 5 | `js-j2-network-apis` | P2: XHR, fetch, Headers, AbortController, FormData, URL, URLSearchParams, EventSource (parser, reconnect), WebSocket | host | 2, 3 | 4 (separate modules; one shared registration list) |
 | 6 | `js-j2-corpus-soak` | P3 members, `localStorage` on `BlobStore`; the corpus tests with the fixture oracle, the virtual 24 h soak, the heap-cap script cases | host | 4, 5 | — |
-| 7 | `js-j2-on-device` | `EspNet` streams: the WebSocket client choice (`tungstenite` unless the S3's flash rules it out, measured against `esp_websocket_client`) and a streaming GET for SSE; board wiring (`js` feature builds `QuickJsHost`, `Config::scripts` from the board config); the S3 gate on the `js` image; the corpus in both QEMUs | docker | 6 | — |
+| 7 | `js-j2-on-device` | `EspNet` streams: the WebSocket client choice (`tungstenite` unless the S3's flash rules it out, measured against `esp_websocket_client`) and a streaming GET for SSE; board wiring (`js` feature builds `QuickJsHost`, the board's `Config::scripts` policy); the S3 gate on the `js` image; the corpus in both QEMUs | docker | 6 | — |
 | 8 | `js-j2-hardware-targets` | touch→pixel p95 and the 24 h soak on the P4 | hardware | 7, `js-j1-quickjs-on-p4` | — |
 | 9 | `js-j2-bytecode-cache` | only if J1 or chunk 8 shows that compiling misses a target: the section 7 cache (keyed source hash, build id, SipHash MAC, NVS secret, `Verified`) | host | 6, `js-j1-quickjs-on-p4` | 7, 8 |
 
@@ -521,22 +536,18 @@ There is no measurement yet. The estimate is per member, from code shape, at `op
 - **Engine gap outside J2:** `eng-select-and-range-inputs` (Blitz cannot operate selects and sliders) is not a prerequisite of any chunk. Only the J2 umbrella's "the corpus pages work" waits on it.
 - **Chunk 3's size probe** is the one design-shaping result left: if it points past the S3's room, the phases are reordered or trimmed before chunks 4 and 5 start.
 
-## Owner questions
+## Owner decisions (2026-12-01)
 
-**(a) Which sites may run scripts.**
-- Recommendation: off by default, and an allow-list of origins in `Config::scripts` that the board config fills with the user's devices (section 0).
-- J4's auto mode comes later. Pages off the list are unchanged.
-- Also: may local `file:` pages (the SD card) run scripts? Recommendation: not by default; a board can add the `file:` entry.
+**(a) Which sites run scripts: all of them by default.**
+- `Config::scripts` defaults to `All`, covering every origin and `file:` pages; a board can restrict it to `Origins` or turn it `Off`.
+- The owner accepted the consequence knowingly: every page with a script, most of Wikipedia included, gets the 1.5 MB reservation and shows 17–32 % less when it is cut.
 - Device note: ESPHome v1 loads its script from esphome.io by default, so a panel showing it needs internet access, or the device must embed the script (`js_include`).
 
-**(b) The memory trade.**
-- A page that runs scripts is cut at 7.5 MB instead of 9 MB, which gives 1.5 MB for JS.
-- On the heap-cap and Wikipedia pages that would show 17–32 % less of the pages that are cut (table in section 0). The corpus pages fit whole either way.
-- Recommendation: accept 1.5 MB on the P4. With the allow-list, only the user's own device pages pay it, and they are small.
+**(b) The memory trade:** a 1.5 MB JS reservation out of `page_heap` on script pages is accepted.
 
-**(c) Accept the design and ADR 0011.**
+**(c) The design and ADR 0011 are accepted.**
 
-**Decided** (coordinator, 2026-11-30), recorded here and no longer open:
+**Decided earlier** (coordinator, 2026-11-30):
 - the swap point is above the bindings (`ScriptHost` and `Dom` in the core, thin rquickjs glue);
 - every script runs as deferred, after the cut, with no `document.write`;
 - out of memory, three interrupts or the 5 s load budget stop the page's scripts, and the page stays static;

@@ -163,11 +163,11 @@ flowchart TB
 | H2 ESP32-S3 hardware gate | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
 | M2 P4 firmware | ⛔ blocked | Browser firmware for the ESP32-P4 board with display, touch, Wi-Fi and HTTPS. |
 | M3 S3 firmware | ⛔ blocked | Browser firmware for the two ESP32-S3 boards. |
+| P4 malloc threshold on hardware | ⛔ blocked | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | J1 QuickJS on the P4 | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
-| Accept the J2 script design | ○ next | The owner reviews how scripts get a DOM and web APIs on the device (threading, bindings, memory, network, bytecode cache, flash) and accepts or changes it. |
-| Script hook in the core | ⛔ blocked | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
-| Streaming connections on the network seam | ⛔ blocked | Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods. |
+| Script hook in the core | ○ next | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
+| Streaming connections on the network seam | ○ next | Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods. |
 | QuickJS script host and size probe | ⛔ blocked | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. |
 | DOM bindings and events for scripts | ⛔ blocked | Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity. |
 | Network APIs for scripts | ⛔ blocked | Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource. |
@@ -186,6 +186,8 @@ flowchart TB
 <!-- BEGIN GENERATED: ready-now -->
 **host**
 
+- `js-j2-script-hook`: Script hook in the core
+- `js-j2-net-streams`: Streaming connections on the network seam
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
 <!-- END GENERATED: ready-now -->
@@ -206,7 +208,6 @@ _None._
 
 <!-- BEGIN GENERATED: waiting-on-owner -->
 - `eng-m1-side-by-side-review`: M1 side-by-side review
-- `js-decide-j2-design`: Accept the J2 script design
 - `eng-cookie-public-suffix-list`: Public suffix list for cookies
 <!-- END GENERATED: waiting-on-owner -->
 
@@ -221,7 +222,13 @@ Generated on 2026-12-01.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Nov 2026</b>: 56 done, 5 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 1 done</summary>
+
+- `js-decide-j2-design`: Accept the J2 script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
+
+</details>
+
+<details><summary><b>Nov 2026</b>: 57 done, 5 abandoned</summary>
 
 - `ci-emulation-check`: Check ESP32 emulation options (✔ done · mixed). See whether the P4 boots in QEMU or Wokwi; otherwise emulate only the S3.
 - `ci-workspace-skeleton`: Workspace skeleton (✔ done · unrated). Empty Cargo workspace, ADRs 0001-0006, this roadmap and a first CI workflow.
@@ -284,6 +291,7 @@ Generated on 2026-12-01.
 - `js-on-device-s3`: JavaScript on the S3 boards too (✔ done · n/a). The owner decided that the S3 boards also run JavaScript on the device, although their flash is nearly full; room comes from trimming elsewhere, and raising the 8 MiB image budget needs the owner's approval.
 - `js-quickjs-emulated`: QuickJS runs in the emulators (✔ done · successful). Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts.
 - `plat-espnet-all-headers`: EspNet keeps every Set-Cookie (✔ done · unrated). A site that sets several cookies in one response now sets all of them on the device, not just one.
+- `plat-p4-speed-emulated`: P4 speed estimated in QEMU (✔ done · unrated). Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk.
 - `plat-s3-load-status`: S3 firmware uses load status (✔ done · unrated). The test firmware no longer downloads the page twice to find out whether it loaded.
 
 </details>
@@ -295,8 +303,8 @@ Generated on 2026-12-01.
 Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 44 nodes (36 done, 3 next, 1 blocked, 3 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 9 nodes (5 done, 4 blocked)
-- [js - JavaScript](roadmap/tracks/js.md): 24 nodes (6 done, 1 next, 11 blocked, 2 parked, 4 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 11 nodes (6 done, 5 blocked)
+- [js - JavaScript](roadmap/tracks/js.md): 24 nodes (7 done, 2 next, 9 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 3 nodes (3 done)
 <!-- END GENERATED: tracks -->

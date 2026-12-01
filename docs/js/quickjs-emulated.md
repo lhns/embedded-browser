@@ -132,7 +132,7 @@ After every case a fresh engine evaluates `1+1` to `2`, and the firmware goes on
 
 ## CI
 
-- **`cross-p4`:** builds the hardware image with `measured-set js-bench` (size gate `[p4-function-ev-js]`) and the emulator variant `qemu js-bench` in its own target dir. That variant runs in QEMU from the P4 build image, which now carries Espressif's RISC-V QEMU, with `-icount shift=0`. It must print `js: done` and `eb-hello: done`; the run takes about 3 minutes.
+- **`cross-p4`:** builds the hardware image with `measured-set js-bench` (size gate `[p4-function-ev-js]`) and the emulator variant `qemu js-bench` in its own target dir (since the speed estimate `qemu js-bench speed` without default features, docs/m1/p4-speed-estimate.md). That variant runs in QEMU from the P4 build image, which now carries Espressif's RISC-V QEMU, with `-icount shift=0`. It must print `js: done` and `eb-hello: done`; the run takes about 3 minutes.
 - **`qemu-s3`:** builds `s3-qemu-browser` with `js-bench` and runs it in flash mode. It must print `js: done`, then match the dashboard golden. Size gate `[s3-qemu-browser-js]`. The firmware reaches READY after about 4.5 minutes here, most of it the JS suite.
 - **Host:** the crate's `bench` feature is clippy-checked and tested on its own (no workspace member enables it).
 - The gates check the `js-bench` images, the larger of the two, so the engine-only image is covered too.

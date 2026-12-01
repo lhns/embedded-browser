@@ -55,6 +55,7 @@ gantt
     Engine on the S3 in QEMU :plat_esp_adapters_s3_qemu, 2026-11-29, 2026-11-29
     EspNet keeps every Set-Cookie :plat_espnet_all_headers, 2026-11-30, 2026-11-30
     S3 firmware uses load status :plat_s3_load_status, 2026-11-30, 2026-11-30
+    P4 speed estimated in QEMU :plat_p4_speed_emulated, 2026-11-30, 2026-11-30
     section js - JavaScript
     No JavaScript in v1 :js_no_js_in_v1, 2026-11-27, 2026-11-27
     Run corpus scripts in QuickJS :js_host_spike, 2026-11-27, 2026-11-27
@@ -80,5 +81,5 @@ gantt
     Choose the test page corpus :doc_corpus_choice, 2026-11-27, 2026-11-27
 ```
 
-Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-cookie-public-suffix-list`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `js-j1-quickjs-on-p4`, `js-j2-script-hook`, `js-j2-net-streams`, `js-j2-quickjs-host`, `js-j2-dom-bindings`, `js-j2-network-apis`, `js-j2-corpus-soak`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-bytecode-cache`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`
+Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-cookie-public-suffix-list`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `js-j1-quickjs-on-p4`, `js-j2-script-hook`, `js-j2-net-streams`, `js-j2-quickjs-host`, `js-j2-dom-bindings`, `js-j2-network-apis`, `js-j2-corpus-soak`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-bytecode-cache`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`
 <!-- END GENERATED: timeline -->

@@ -646,7 +646,7 @@
   title: "Accept the J2 script design"
   track: js
   kind: owner-decision
-  state: next
+  state: done
   outcome: n/a
   evidence: ["docs/js/j2-design.md", "docs/adr/0011-script-host-on-the-dom-thread.md"]
   verdict_quote: ""
@@ -655,17 +655,17 @@
   replaced_by: []
   lane: owner
   start: 2026-11-30
-  end: ""
+  end: 2026-12-01
   folded: []
   overview: false
-  plain: "The owner reviews how scripts get a DOM and web APIs on the device (threading, bindings, memory, network, bytecode cache, flash) and accepts or changes it."
-  notes: "Done when: the owner has answered (a) which sites may run scripts (recommended: off by default, an allow-list of origins in Config), (b) the memory trade (script pages cut at 7.5 instead of 9 MB; measured in docs/js/j2-design.md section 0) and (c) accepted the design, and ADR 0011 is Accepted or revised. Already decided by the coordinator: the swap point above the bindings, deferred scripts after the cut, stop scripts on OOM, same-origin requests only, S3 CI gating the production js image, the bytecode cache only if hardware shows compile time matters, the WebSocket client picked in the device chunk (Rust by default)."
+  plain: "The owner accepted the design for running page scripts on the device, with scripts on for every site by default."
+  notes: "Decided 2026-12-01. The owner chose that scripts run on all sites by default: Config::scripts is the switch, defaulting to every origin including file: pages, with a list of origins or off to restrict it. The owner accepted knowingly that every page with a script, most of Wikipedia included, gets the 1.5 MB reservation and shows 17-32 % less when cut. The 1.5 MB JS reservation out of page_heap on script pages is accepted, and so are the design and ADR 0011. Decided earlier by the coordinator: the swap point above the bindings, deferred scripts after the cut, stop scripts on OOM, same-origin requests only, S3 CI gating the production js image, the bytecode cache only if hardware shows compile time matters, the WebSocket client picked in the device chunk (Rust by default)."
 
 - id: js-j2-script-hook
   title: "Script hook in the core"
   track: js
   kind: feature
-  state: blocked
+  state: next
   outcome: unrated
   evidence: []
   verdict_quote: ""
@@ -678,13 +678,13 @@
   folded: []
   overview: false
   plain: "Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page."
-  notes: "Done when: the Config::scripts allow-list (off by default), ScriptHost, NoScripts, HostCx and the Dom facade over DocumentMutator exist (no Blitz or engine types in the API), HtmlProvider is set, scripts of the kept tree are collected in order with defer/async/module handling, a page whose cut or parse stop dropped a script runs none and is cut without the reservation, script fetches do not hold the first cut's subresource wait, every facade mutation leaves relayout damage that layout_may_change sees, js_heap is reserved on allowed script pages, detached nodes and script-written bytes are charged, fit_page no longer assumes slab slots follow parse order (marks, data-shown, slab_cost), script requests are same-origin only, next_wake exists, submit and change are synthesised, and mock-host tests cover all of it (docs/js/j2-design.md sections 0-3). Can run in parallel with js-j2-net-streams."
+  notes: "Done when: the Config::scripts policy (All by default, file: included; Origins and Off restrict it), ScriptHost, NoScripts, HostCx and the Dom facade over DocumentMutator exist (no Blitz or engine types in the API), HtmlProvider is set, scripts of the kept tree are collected in order with defer/async/module handling, a page whose cut or parse stop dropped a script runs none and is cut without the reservation, script fetches do not hold the first cut's subresource wait, every facade mutation leaves relayout damage that layout_may_change sees, js_heap is reserved on allowed script pages, detached nodes and script-written bytes are charged, fit_page no longer assumes slab slots follow parse order (marks, data-shown, slab_cost), script requests are same-origin only, next_wake exists, submit and change are synthesised, and mock-host tests cover all of it (docs/js/j2-design.md sections 0-3). Can run in parallel with js-j2-net-streams."
 
 - id: js-j2-net-streams
   title: "Streaming connections on the network seam"
   track: js
   kind: feature
-  state: blocked
+  state: next
   outcome: unrated
   evidence: []
   verdict_quote: ""
@@ -792,7 +792,7 @@
   folded: []
   overview: false
   plain: "Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators."
-  notes: "Done when: EspNet implements streams (the WebSocket client chosen by measured S3 flash: tungstenite, the owner's Rust preference, unless the room rules it out, against esp_websocket_client; a streaming GET for SSE), the js feature wires QuickJsHost and the board's script allow-list, the S3 size gate checks the production js image within 8 MiB (budget unchanged), and the corpus runs in both QEMUs with P4 instruction counts for load and touch-to-pixel."
+  notes: "Done when: EspNet implements streams (the WebSocket client chosen by measured S3 flash: tungstenite, the owner's Rust preference, unless the room rules it out, against esp_websocket_client; a streaming GET for SSE), the js feature wires QuickJsHost and the board's script policy, the S3 size gate checks the production js image within 8 MiB (budget unchanged), and the corpus runs in both QEMUs with P4 instruction counts for load and touch-to-pixel."
 
 - id: js-j2-hardware-targets
   title: "P4 script speed and soak"
@@ -1628,3 +1628,41 @@
   overview: false
   plain: "Long pages are cut the same way whether their images arrive early or late, taps on long pages no longer recount the whole page, and a few edge cases of the cut are fixed."
   notes: "Done 2026-11-30. A page that loses content to the cut waits for every subresource before the first cut, up to CUT_WAIT_MS (2 s from the first attempt, after the head's stylesheets; value and anchor are an owner call); nothing is laid out or drawn meanwhile. Past it, the cut keeps the reserves as before. fit_page skips the walk unless some restyle damage needs a relayout or a delivery set a full redraw (cost::layout_may_change follows only the damaged subtrees), and walks once instead of twice otherwise. Host, 20 k nodes: a walk 0.7-2.1 ms (shared machine; tick times too noisy to show the change). The cut leaves room for its note (cost::NOTE), a node after the body is cut on its own, and a text cut tries a word break after an early line break. QuickJS: Engine::from_bytecode is now an unsafe fn (QuickJS does not validate bytecode). page_heap stays 9 MB. heap-cap (committed pages) unchanged within 0.02 MB, shown KB identical, highest 10.63 MB, device totals at most 14.26 MB: FileNet answers everything in one tick, so the gate's pages were already idle at the first cut. Fetched pages not rerun (not in the repo): one with images and no head link now shows more and peaks higher, unverified."
+
+- id: plat-p4-speed-emulated
+  title: "P4 speed estimated in QEMU"
+  track: plat
+  kind: experiment
+  state: done
+  outcome: unrated
+  evidence: ["docs/m1/p4-speed-estimate.md", "crates/embedded-browser/src/bench.rs", "boards/p4-function-ev/speed-baseline.toml", "scripts/qemu-p4-speed-gate.py"]
+  verdict_quote: ""
+  headline: "Estimate only: full frame 0.82-2.45 s (1 s target at risk), dashboard card re-raster 195-391 ms, drag blit 2-4 ms but 10-20 fps on the article with band prefetch; CI gates the counts at +15 %"
+  depends_on: [js-quickjs-emulated, eng-m1-scroll-strip-cache, eng-cut-after-style]
+  replaced_by: []
+  lane: docker
+  start: 2026-11-30
+  end: 2026-11-30
+  folded: []
+  overview: false
+  plain: "Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk."
+  notes: "Done when: the corpus runs in the P4 QEMU through the core API with per-phase instruction counts, converted at 400 MHz and IPC 1.0-0.5 against H1's targets, and cross-p4 fails on a rise over a committed baseline. Result 2026-11-30 (estimates; H1 decides): full frames 327-491 M instructions (0.82-2.45 s; dashboard and article over 1 s even at IPC 1.0, all inside the 3 s fallback). Press re-raster: dashboard card 78 M (195-391 ms), links and headings 3-16 M (7-82 ms); before #36 textpage's press re-cut the page and redrew the whole screen (355 M), as in eng-defect-cut-note-recut. Drag: blit 0.8 M (2-4 ms) per frame; a frame that also rasterizes the entering band 15-46 M; mean 14-98 ms (article 10-20 fps). Loads 25-507 M; layout dominates text pages. Counts repeat within 0.1 %. Gate: +15 % and +0.5 M per step over boards/p4-function-ev/speed-baseline.toml. The emulator image uses malloc threshold 0: with the hardware's 256 bigpage exhausted internal RAM in QEMU, whose PSRAM shim lacks the internal reserve (plat-p4-malloc-threshold)."
+
+- id: plat-p4-malloc-threshold
+  title: "P4 malloc threshold on hardware"
+  track: plat
+  kind: experiment
+  state: blocked
+  outcome: unrated
+  evidence: ["docs/m1/p4-speed-estimate.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [plat-p4-speed-emulated, plat-h1-p4-gate]
+  replaced_by: []
+  lane: hardware
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does."
+  notes: "Found 2026-11-30 in QEMU: with SPIRAM_MALLOC_ALWAYSINTERNAL=256 (the hardware sdkconfig) bigpage filled the 596 KB of internal RAM with small blocks and a pthread_mutex allocation panicked. The emulator's PSRAM shim does not set up the 96 KB internal reserve (SPIRAM_MALLOC_RESERVE_INTERNAL) that real PSRAM init does, so hardware may survive; CI now runs the emulator with threshold 0 and no longer exercises 256. Done when: on a P4, the corpus (bigpage included) loads with the hardware sdkconfig, or the board moves to threshold 0 as boards/s3-qemu-browser did."

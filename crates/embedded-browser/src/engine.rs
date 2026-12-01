@@ -47,6 +47,7 @@ use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, Sourc
 use crate::cost::{self, CSS_RESERVE, IMAGE_RESERVE, RULE_COST, count_rules};
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
 use crate::net::{Method, Net, NetError, ReqId, Request, Response};
+use crate::phase::{Phase, timed};
 use crate::strips::Strips;
 use crate::{Config, DamageRects, LoadStatus, Rect};
 
@@ -430,7 +431,7 @@ impl Engine {
         while let Some((id, result)) = net.poll() {
             match self.pending.remove(&id) {
                 Some(Pending::Document { push_from }) => {
-                    self.on_document(result);
+                    timed(Phase::Parse, || self.on_document(result));
                     #[cfg(feature = "alloc-tag")]
                     if let Some(f) = crate::strips::ON_PARSED.get() {
                         f();
@@ -717,12 +718,12 @@ impl Engine {
         }
         let now = self.start.elapsed().as_secs_f64();
         if doc.root_node().first_element_child().is_some() {
-            doc.resolve_stylist(now);
+            timed(Phase::Style, || doc.resolve_stylist(now));
         }
         // Styles can show what was hidden (a late stylesheet, `:hover`, `<details>`), so the
         // styled page is checked against the budget before every layout. Until the first cut,
         // nothing is laid out (`dirty` stays set, so the next tick tries again).
-        if !self.fit_page() {
+        if !timed(Phase::Cut, || self.fit_page()) {
             return;
         }
         let Some(doc) = self.doc.as_mut() else { return };
@@ -754,7 +755,7 @@ impl Engine {
             self.damage
                 .extend(restyled.iter().filter_map(|id| self.bounds.get(*id)));
         }
-        doc.resolve(now);
+        timed(Phase::Layout, || doc.resolve(now));
         let bounds = collect_bounds(doc);
         if track {
             self.damage
@@ -1495,7 +1496,7 @@ impl Engine {
         self.strips.allocated_bytes()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "bench"))]
     pub fn cached_bands(&self) -> usize {
         self.strips.len()
     }
@@ -1559,6 +1560,12 @@ impl Engine {
     pub fn doc_mut(&mut self) -> &mut BaseDocument {
         self.dirty = true;
         self.doc.as_mut().expect("document loaded")
+    }
+
+    /// The document, for the speed suite's tap point.
+    #[cfg(feature = "bench")]
+    pub fn doc(&self) -> Option<&BaseDocument> {
+        self.doc.as_ref()
     }
 
     pub fn page_counts(&self) -> Option<crate::cost::PageCounts> {

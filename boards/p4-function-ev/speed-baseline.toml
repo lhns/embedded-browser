@@ -1,0 +1,95 @@
+# P4 speed baseline (docs/m1/p4-speed-estimate.md): guest microseconds of the `speed` suite under
+# QEMU -icount shift=0, so 1 = 1000 instructions. Checked by scripts/qemu-p4-speed-gate.py in CI
+# (cross-p4). Regenerate with --write from a run's serial.log when a change is meant to cost more.
+
+[dashboard]
+parse_us = 5676
+style_us = 3253
+cut_us = 104
+layout_us = 15307
+rest_us = 248
+load_us = 24588
+ticks = 1
+frame_us = 485309
+fill_us = 12
+fill_bands = 0
+tap_restyle_us = 819
+tap_raster_us = 78105
+tap_px = 55029
+drag_px = 0
+
+[article]
+parse_us = 6971
+style_us = 3884
+cut_us = 2596
+layout_us = 125024
+rest_us = 412
+load_us = 138887
+ticks = 1
+frame_us = 490720
+fill_us = 77760
+fill_bands = 8
+tap_restyle_us = 756
+tap_raster_us = 7968
+tap_px = 4588
+drag_min_us = 817
+drag_max_us = 46185
+drag_mean_us = 19526
+drag_blit_us = 796
+
+[links]
+parse_us = 10662
+style_us = 8490
+cut_us = 278
+layout_us = 38183
+rest_us = 356
+load_us = 57969
+ticks = 1
+frame_us = 326988
+fill_us = 118564
+fill_bands = 8
+tap_restyle_us = 899
+tap_raster_us = 2792
+tap_px = 858
+drag_min_us = 816
+drag_max_us = 25414
+drag_mean_us = 9588
+drag_blit_us = 796
+
+[bigpage]
+parse_us = 190528
+style_us = 55518
+cut_us = 70083
+layout_us = 173589
+rest_us = 17432
+load_us = 507150
+ticks = 1
+frame_us = 382141
+fill_us = 202296
+fill_bands = 8
+tap_restyle_us = 2585
+tap_raster_us = 12472
+tap_px = 40488
+drag_min_us = 817
+drag_max_us = 14705
+drag_mean_us = 5661
+drag_blit_us = 796
+
+[textpage]
+parse_us = 44732
+style_us = 33533
+cut_us = 6910
+layout_us = 374683
+rest_us = 2080
+load_us = 461938
+ticks = 1
+frame_us = 363459
+fill_us = 112600
+fill_bands = 8
+tap_restyle_us = 5573
+tap_raster_us = 16448
+tap_px = 39648
+drag_min_us = 817
+drag_max_us = 17990
+drag_mean_us = 7210
+drag_blit_us = 796
