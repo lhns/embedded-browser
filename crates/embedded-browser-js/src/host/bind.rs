@@ -309,10 +309,7 @@ pub(crate) fn on_node<R>(
     this: &Value,
     f: impl FnOnce(&dyn Dom, NodeHandle) -> R,
 ) -> Result<Option<R>> {
-    match node_of(this)? {
-        Some(n) => dom(ctx, |cx| Some(f(&*cx.dom, n))),
-        None => Ok(None),
-    }
+    on_node_mut(ctx, this, |d, n| f(d, n))
 }
 
 /// [`on_node`] for writes.
@@ -321,10 +318,19 @@ pub(crate) fn on_node_mut<R>(
     this: &Value,
     f: impl FnOnce(&mut dyn Dom, NodeHandle) -> R,
 ) -> Result<Option<R>> {
-    match node_of(this)? {
-        Some(n) => dom(ctx, |cx| Some(f(&mut *cx.dom, n))),
-        None => Ok(None),
+    let (mut f, mut out) = (Some(f), None);
+    visit(ctx, this, &mut |d, n| out = f.take().map(|f| f(d, n)))?;
+    Ok(out)
+}
+
+/// The shared part of [`on_node_mut`], kept out of line so that each member's code is only
+/// its own facade call.
+#[inline(never)]
+fn visit(ctx: &Ctx, this: &Value, f: &mut dyn FnMut(&mut dyn Dom, NodeHandle)) -> Result<()> {
+    if let Some(n) = node_of(this)? {
+        dom(ctx, |cx| f(&mut *cx.dom, n))?;
     }
+    Ok(())
 }
 
 /// The wrapper of `node`, or `null`.
