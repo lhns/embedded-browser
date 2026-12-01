@@ -20,6 +20,8 @@ pub struct QuickJs {
     rt: Runtime,
     counter: Rc<Counter>,
     deadline: Rc<Cell<Option<Instant>>>,
+    /// Set by the interrupt handler when it ends a call; read by the script host.
+    interrupted: Rc<Cell<bool>>,
     time: Option<Duration>,
 }
 
@@ -47,7 +49,7 @@ impl Drop for Script<'_> {
 
 /// `Name: message` of a thrown value; a fixed text for null (the engine had no memory left
 /// to build an error object).
-fn exception_text(ctx: &Ctx) -> String {
+pub(crate) fn exception_text(ctx: &Ctx) -> String {
     let v = ctx.catch();
     if v.is_null() || v.is_undefined() {
         return "out of memory (null exception)".into();
@@ -152,6 +154,21 @@ impl QuickJs {
     pub fn gc(&self) {
         self.rt.run_gc();
     }
+
+    pub(crate) fn context(&self) -> &Context {
+        &self.ctx
+    }
+
+    /// Ends JS calls at `deadline` instead of the per-call time limit (the script host's
+    /// budgets), until set back to `None`.
+    pub(crate) fn set_deadline(&self, deadline: Option<Instant>) {
+        self.deadline.set(deadline);
+    }
+
+    /// Whether the interrupt ended a call since the last time this was asked.
+    pub(crate) fn take_interrupted(&self) -> bool {
+        self.interrupted.replace(false)
+    }
 }
 
 impl Engine for QuickJs {
@@ -164,9 +181,14 @@ impl Engine for QuickJs {
         rt.set_memory_limit(limits.memory);
         rt.set_max_stack_size(limits.stack);
         let deadline = Rc::new(Cell::new(None::<Instant>));
-        let d = deadline.clone();
+        let interrupted = Rc::new(Cell::new(false));
+        let (d, hit) = (deadline.clone(), interrupted.clone());
         rt.set_interrupt_handler(Some(Box::new(move || {
-            d.get().is_some_and(|d| Instant::now() > d)
+            let late = d.get().is_some_and(|d| Instant::now() > d);
+            if late {
+                hit.set(true);
+            }
+            late
         })));
         let ctx = Context::full(&rt).map_err(|e| Error::Engine(format!("context: {e}")))?;
         Ok(Self {
@@ -174,6 +196,7 @@ impl Engine for QuickJs {
             rt,
             counter,
             deadline,
+            interrupted,
             time: limits.time,
         })
     }

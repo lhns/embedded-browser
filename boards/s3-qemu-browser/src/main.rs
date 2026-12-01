@@ -9,7 +9,8 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use embedded_browser::{
-    Browser, Config, Limits, LoadStatus, Net, NetError, ReqId, Request, Response,
+    BlobStore, Browser, Config, Limits, LoadStatus, Net, NetError, ReqId, Request, Response,
+    ScriptHost,
 };
 use embedded_browser_esp::{EspLcdPanel, EspNet, EspNetConfig, HeapReport, spawn_psram};
 use esp_idf_svc::eth::{BlockingEth, EspEth, EthDriver};
@@ -20,7 +21,9 @@ use esp_idf_svc::sys::{self, qemu_rgb};
 /// The S3 7" panel size; QEMU's RGB panel allows up to 800x600.
 const WIDTH: u16 = 800;
 const HEIGHT: u16 = 480;
-const ENGINE_STACK: usize = 512 * 1024;
+/// The DOM thread: the engine's frames plus QuickJS's 256 KB JS stack limit, counted from
+/// each entry, plus native calls made at that depth (docs/js/j2-design.md, section 1).
+const ENGINE_STACK: usize = 768 * 1024;
 const PAGE: &[u8] = include_bytes!("../../../testpages/dashboard.html");
 const FLASH_URL: &str = "flash:///dashboard.html";
 /// The host as seen from QEMU's user-mode network (slirp).
@@ -33,7 +36,7 @@ fn main() {
         PAGE.len()
     );
     println!("eb: heap boot: {}", HeapReport::now());
-    #[cfg(feature = "js")]
+    #[cfg(feature = "js-bench")]
     js::run(ENGINE_STACK);
 
     // Kept alive for the whole run: dropping it stops the interface.
@@ -55,7 +58,11 @@ fn run(mut panel: EspLcdPanel, eth_up: bool) {
         next: 0,
         done: VecDeque::new(),
     };
-    let mut browser = Browser::new(config(), net);
+    let browser = Browser::new(config(), net);
+    #[cfg(feature = "js")]
+    let mut browser = js::with_scripts(browser);
+    #[cfg(not(feature = "js"))]
+    let mut browser = browser;
     let t = Instant::now();
     // Over HTTP if the host serves the page, else the copy in flash. `eb: loading` names
     // the page that ends up shown (the QEMU script checks it).
@@ -90,6 +97,7 @@ fn run(mut panel: EspLcdPanel, eth_up: bool) {
         damage.area()
     );
     println!("eb: heap render: {}", HeapReport::now());
+    print_stack("render");
     println!("READY");
 
     // A device keeps ticking for input, network and timers; here nothing more arrives.
@@ -124,8 +132,19 @@ fn config() -> Config {
     }
 }
 
+/// The engine thread's stack use so far: its high-water mark.
+fn print_stack(label: &str) {
+    // SAFETY: a FreeRTOS query about the calling task; on ESP-IDF the result is in bytes.
+    let free = unsafe { sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut()) } as usize;
+    println!(
+        "eb: stack {label}: {} of {} KB used (high-water mark)",
+        ENGINE_STACK.saturating_sub(free) / 1024,
+        ENGINE_STACK / 1024
+    );
+}
+
 /// Tick until the load is done or `limit` has passed.
-fn settle(browser: &mut Browser<FlashNet>, limit: Duration) {
+fn settle<S: BlobStore, H: ScriptHost>(browser: &mut Browser<FlashNet, S, H>, limit: Duration) {
     let deadline = Instant::now() + limit;
     while !browser.is_idle() && Instant::now() < deadline {
         if !browser.tick() {
@@ -149,13 +168,19 @@ impl Net for FlashNet {
         // Own ids in the top half, so they never collide with EspNet's.
         self.next += 1;
         let id = ReqId(1 << 63 | self.next);
-        let result = match request.url.as_str() {
-            FLASH_URL => {
-                let mut r = Response::new(request.url, 200, PAGE.to_vec());
+        let page = match request.url.as_str() {
+            FLASH_URL => Some(PAGE),
+            #[cfg(feature = "js")]
+            js::PROBE_URL => Some(js::PROBE),
+            _ => None,
+        };
+        let result = match page {
+            Some(page) => {
+                let mut r = Response::new(request.url, 200, page.to_vec());
                 r.content_type = Some("text/html".into());
                 Ok(r)
             }
-            other => Err(NetError::Failed(format!("not in flash: {other}"))),
+            None => Err(NetError::Failed(format!("not in flash: {}", request.url))),
         };
         self.done.push_back((id, result));
         id
@@ -208,13 +233,53 @@ fn qemu_panel() -> EspLcdPanel {
         .expect("bounce buffer")
 }
 
-/// QuickJS-ng before the page, on its own PSRAM-stack thread with the engine's stack size: the
-/// JS stack limit stays well inside it, so deep recursion throws instead of overflowing the task.
+/// Page scripts in QuickJS-ng (crates/embedded-browser-js): the host on the engine thread,
+/// checked with the stack probe page before the dashboard. `js-bench` first runs the
+/// measurement suite on its own PSRAM-stack thread with the engine's stack size.
 #[cfg(feature = "js")]
 mod js {
-    use embedded_browser_esp::{HeapReport, spawn_psram};
+    use std::time::Duration;
 
+    use embedded_browser::embedded_graphics_core::prelude::Point;
+    use embedded_browser::{Browser, LogLine, NoStore, TouchEvent};
+    use embedded_browser_js::{HostOptions, QuickJsHost};
+
+    use super::FlashNet;
+
+    pub const PROBE_URL: &str = "flash:///stack-probe.html";
+    pub const PROBE: &[u8] = include_bytes!("../../../testpages/js/stack-probe.html");
+
+    /// The page's scripts run in QuickJS on the engine thread. QEMU's wall clock runs 5-20x
+    /// slower than the chip's, so the time budgets are ten times the design's.
+    pub fn with_scripts(browser: Browser<FlashNet>) -> Browser<FlashNet, NoStore, QuickJsHost> {
+        let mut options = HostOptions::new(&super::config().limits);
+        options.script_ms *= 10;
+        options.callback_ms *= 10;
+        options.load_ms *= 10;
+        let mut browser = browser.with_scripts(QuickJsHost::new(options));
+        browser.set_logger(|line: LogLine| println!("eb: log {:?}: {}", line.level, line.message));
+        // The stack's worst case before the dashboard: the probe page, then its tap.
+        browser.load(PROBE_URL);
+        super::settle(&mut browser, Duration::from_secs(120));
+        for _ in 0..10 {
+            browser.tick();
+        }
+        let p = Point::new(50, 50);
+        browser.touch(TouchEvent::Down(p));
+        browser.touch(TouchEvent::Up(p));
+        browser.tick();
+        println!(
+            "eb: js probe: running {}, heap {} KB",
+            browser.host().is_running(),
+            browser.host().heap_bytes().unwrap_or(0) / 1024
+        );
+        super::print_stack("js probe");
+        browser
+    }
+
+    #[cfg(feature = "js-bench")]
     pub fn run(stack: usize) {
+        use embedded_browser_esp::{HeapReport, spawn_psram};
         spawn_psram("js", stack, body)
             .expect("spawn js thread")
             .join()
@@ -245,26 +310,6 @@ mod js {
         unsafe {
             sys::heap_caps_get_total_size(sys::MALLOC_CAP_8BIT)
                 - sys::heap_caps_get_free_size(sys::MALLOC_CAP_8BIT)
-        }
-    }
-
-    /// Engine only: one eval, so the image carries the engine without the suite's corpus.
-    #[cfg(not(feature = "js-bench"))]
-    fn body() {
-        use embedded_browser_js::{Engine, Limits, QuickJs};
-        let result = QuickJs::new(&Limits::default()).and_then(|e| {
-            Ok((
-                e.eval("smoke", "[1, 2, 3].map(x => x * 2).join()")?,
-                e.heap(),
-            ))
-        });
-        match result {
-            Ok((v, heap)) => println!(
-                "js: {} eval {v:?}, heap {} KB",
-                QuickJs::name(),
-                heap.current / 1024
-            ),
-            Err(e) => println!("js: FAIL eval: {e}"),
         }
     }
 }

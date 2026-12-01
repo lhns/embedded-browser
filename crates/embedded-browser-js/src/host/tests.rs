@@ -1,0 +1,453 @@
+//! The host through the real `Browser` with a fixture `Net`: scripts, console, timers,
+//! microtasks, the probe's bindings, events and the stop policy.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use embedded_browser::embedded_graphics_core::prelude::Point;
+use embedded_browser::fixture::FixtureNet;
+use embedded_browser::{Browser, Config, LogLevel, LogLine, NoStore, TouchEvent};
+
+use super::{HostOptions, QuickJsHost};
+
+type B = Browser<FixtureNet, NoStore, QuickJsHost>;
+
+const URL: &str = "http://dev.local/";
+
+struct Page {
+    b: B,
+    log: Rc<RefCell<Vec<LogLine>>>,
+    clock: f64,
+}
+
+impl Page {
+    fn open(html: &str) -> Self {
+        Self::with(html, HostOptions::default())
+    }
+
+    fn with(html: &str, options: HostOptions) -> Self {
+        let mut net = FixtureNet::new();
+        net.page(URL, 200, &[("content-type", "text/html")], html.as_bytes());
+        net.page(
+            "http://dev.local/two",
+            200,
+            &[("content-type", "text/html")],
+            b"<p id=two>two</p><script>console.log('two ran')</script>",
+        );
+        let mut b = Browser::new(Config::default(), net).with_scripts(QuickJsHost::new(options));
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let l = log.clone();
+        b.set_logger(move |line| l.borrow_mut().push(line));
+        b.set_clock(0.0);
+        b.load(URL);
+        let mut p = Self { b, log, clock: 0.0 };
+        p.settle();
+        p
+    }
+
+    /// Ticks until the page is idle and `load` has fired.
+    fn settle(&mut self) {
+        for _ in 0..200 {
+            self.b.tick();
+        }
+        assert!(self.b.is_idle(), "page did not settle");
+    }
+
+    /// Advances the virtual clock by `ms`, ticking at each timer due on the way.
+    fn advance(&mut self, ms: u64) {
+        let end = self.clock + ms as f64;
+        loop {
+            self.b.tick();
+            let next = self.b.next_wake().map(|w| self.clock + w as f64);
+            match next {
+                Some(t) if t <= end => self.clock = t.max(self.clock),
+                _ => break,
+            }
+            self.b.set_clock(self.clock);
+        }
+        self.clock = end;
+        self.b.set_clock(end);
+        self.b.tick();
+    }
+
+    fn tap(&mut self, x: i32, y: i32) {
+        let p = Point::new(x, y);
+        self.b.touch(TouchEvent::Down(p));
+        self.b.touch(TouchEvent::Up(p));
+        self.b.tick();
+    }
+
+    /// Console lines (and other log lines), in order.
+    fn lines(&self) -> Vec<String> {
+        self.log
+            .borrow()
+            .iter()
+            .map(|l| l.message.clone())
+            .collect()
+    }
+
+    fn info(&self) -> Vec<String> {
+        self.log
+            .borrow()
+            .iter()
+            .filter(|l| l.level == LogLevel::Info)
+            .map(|l| l.message.clone())
+            .collect()
+    }
+
+    fn has(&self, needle: &str) -> bool {
+        self.lines().iter().any(|l| l.contains(needle))
+    }
+}
+
+#[test]
+fn scripts_run_in_order_then_dom_content_loaded_then_load() {
+    let p = Page::open(
+        "<script>console.log('a', 1, true, null);
+           document.addEventListener('DOMContentLoaded', e => console.log('dcl', e.type));
+           addEventListener('DOMContentLoaded', () => console.log('dcl at window'));
+           addEventListener('load', () => console.log('load'));</script>
+         <p>text</p>
+         <script>console.log('b')</script>",
+    );
+    assert_eq!(
+        p.info(),
+        [
+            "a 1 true null",
+            "b",
+            "dcl DOMContentLoaded",
+            "dcl at window",
+            "load"
+        ]
+    );
+    assert!(p.b.host().is_running());
+}
+
+#[test]
+fn console_levels_reach_the_logger() {
+    let p = Page::open(
+        "<script>console.warn('w'); console.error('e'); console.debug('d');
+         console.info({toString() { return 'obj' }})</script>",
+    );
+    let got: Vec<(LogLevel, String)> = p
+        .log
+        .borrow()
+        .iter()
+        .map(|l| (l.level, l.message.clone()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (LogLevel::Warn, "w".into()),
+            (LogLevel::Error, "e".into()),
+            (LogLevel::Debug, "d".into()),
+            (LogLevel::Info, "obj".into()),
+        ]
+    );
+}
+
+#[test]
+fn an_uncaught_error_is_logged_and_later_scripts_still_run() {
+    let p = Page::open(
+        "<script>null.x</script><script>throw new RangeError('r')</script>
+         <script>Promise.reject(new Error('in a job'))</script>
+         <script>console.log('after')</script>",
+    );
+    assert!(p.has("js: uncaught TypeError"), "{:?}", p.lines());
+    assert!(p.has("js: uncaught RangeError: r"));
+    assert!(p.info().contains(&"after".to_string()));
+}
+
+#[test]
+fn microtasks_run_at_the_end_of_each_entry() {
+    let p = Page::open(
+        "<script>Promise.resolve().then(() => console.log('then'));
+           queueMicrotask(() => console.log('micro'));
+           console.log('sync')</script>
+         <script>console.log('next script')</script>",
+    );
+    assert_eq!(p.info(), ["sync", "then", "micro", "next script"]);
+}
+
+#[test]
+fn timers_run_on_the_engine_clock() {
+    let mut p = Page::open(
+        "<script>
+           setTimeout((a, b) => console.log('t100', a, b), 100, 'x', 2);
+           setTimeout(() => console.log('t50'), 50);
+           const gone = setTimeout(() => console.log('never'), 10);
+           clearTimeout(gone);
+           let n = 0;
+           const i = setInterval(() => { console.log('i' + ++n); if (n == 3) clearInterval(i); }, 40);
+           setTimeout(() => setTimeout(() => console.log('nested'), 0), 200);
+         </script>",
+    );
+    assert!(p.info().is_empty(), "nothing before time passes");
+    assert_eq!(p.b.next_wake(), Some(40));
+    p.advance(110);
+    assert_eq!(p.info(), ["i1", "t50", "i2", "t100 x 2"]);
+    p.advance(200);
+    assert_eq!(p.info(), ["i1", "t50", "i2", "t100 x 2", "i3", "nested"]);
+    assert_eq!(p.b.next_wake(), None);
+}
+
+#[test]
+fn a_page_has_at_most_256_timers() {
+    let p = Page::open(
+        "<script>let ids = [];
+           for (let i = 0; i < 300; i++) ids.push(setTimeout(() => {}, 1000));
+           console.log(ids.filter(x => x > 0).length, ids[299])</script>",
+    );
+    assert_eq!(p.info(), ["256 0"]);
+    assert!(p.has("timer refused"));
+}
+
+#[test]
+fn the_probe_bindings_read_and_change_the_document() {
+    let p = Page::open(
+        "<div id=box class=c><span>one</span></div>
+         <script>
+           const box = document.querySelector('#box');
+           console.log(box.tagName, box.id, box.nodeType, document.nodeType);
+           console.log(box.innerHTML);
+           console.log(box === document.querySelector('div.c'), box.parentNode === document.body);
+           box.innerHTML = '<b id=made>two</b> three';
+           console.log(box.textContent, document.querySelector('#made').parentNode === box);
+           console.log(document.querySelector('#none'));
+           try { document.querySelector('['); } catch (e) { console.log(e.name); }
+         </script>",
+    );
+    assert_eq!(
+        p.info(),
+        [
+            "DIV box 1 9",
+            "<span>one</span>",
+            "true true",
+            "two three true",
+            "null",
+            "SyntaxError"
+        ]
+    );
+    assert!(p.b.element_by_id("made").is_some());
+}
+
+#[test]
+fn a_click_reaches_listeners_and_can_prevent_the_default() {
+    let mut p = Page::open(
+        "<a id=link href=two style='display:block;width:200px;height:100px'>go</a>
+         <script>
+           const a = document.querySelector('#link');
+           a.addEventListener('click', e => {
+             console.log('click', e.target.id, e.currentTarget === a);
+             e.preventDefault();
+           });
+           document.body.addEventListener('click', e => console.log('bubbled', e.target.id, e.defaultPrevented));
+           addEventListener('click', e => console.log('window'));
+         </script>",
+    );
+    p.tap(50, 50);
+    p.settle();
+    assert_eq!(p.info(), ["click link true", "bubbled link true", "window"]);
+    assert!(
+        p.b.url().is_some_and(|u| u == URL),
+        "the link was not followed"
+    );
+}
+
+#[test]
+fn stop_propagation_stops_bubbling() {
+    let mut p = Page::open(
+        "<div id=d style='width:200px;height:100px'>x</div>
+         <script>
+           document.querySelector('#d').addEventListener('click', e => e.stopPropagation());
+           document.body.addEventListener('click', () => console.log('bubbled'));
+         </script>",
+    );
+    p.tap(50, 50);
+    assert!(p.info().is_empty());
+}
+
+#[test]
+fn out_of_memory_stops_the_scripts_and_the_page_stays() {
+    let options = HostOptions {
+        memory: 1 << 20,
+        ..HostOptions::default()
+    };
+    let mut p = Page::with(
+        "<p id=kept>kept</p>
+         <script>
+           setTimeout(() => { globalThis.a = []; for (;;) a.push({x: a.length}); }, 10);
+           setTimeout(() => console.log('after'), 20);
+         </script>",
+        options,
+    );
+    p.advance(30);
+    assert!(p.has("out of memory"), "{:?}", p.lines());
+    assert!(p.has("js: scripts stopped (out of memory"));
+    assert!(!p.b.host().is_running());
+    assert!(!p.info().contains(&"after".to_string()));
+    assert!(p.b.element_by_id("kept").is_some());
+    assert_eq!(p.b.next_wake(), None);
+}
+
+#[test]
+fn out_of_memory_that_the_gc_takes_back_is_an_ordinary_error() {
+    let options = HostOptions {
+        memory: 1 << 20,
+        ..HostOptions::default()
+    };
+    let mut p = Page::with(
+        "<script>
+           setTimeout(() => { let a = []; for (;;) a.push({x: a.length}); }, 10);
+           setTimeout(() => console.log('after'), 20);
+         </script>",
+        options,
+    );
+    p.advance(30);
+    assert!(p.has("out of memory"));
+    assert!(!p.has("scripts stopped"), "{:?}", p.lines());
+    assert!(p.info().contains(&"after".to_string()));
+    assert!(p.b.host().is_running());
+}
+
+#[test]
+fn three_interrupts_stop_the_scripts() {
+    let options = HostOptions {
+        callback_ms: 20,
+        ..HostOptions::default()
+    };
+    let mut p = Page::with(
+        "<script>
+           let n = 0;
+           const i = setInterval(() => { console.log('run ' + ++n); try { for (;;) {} } catch (e) {} }, 10);
+         </script>",
+        options,
+    );
+    p.advance(100);
+    assert_eq!(p.info(), ["run 1", "run 2", "run 3"]);
+    assert!(p.has("interrupted"));
+    assert!(p.has("js: scripts stopped (interrupted 3 times)"));
+    assert!(!p.b.host().is_running());
+}
+
+#[test]
+fn the_load_budget_stops_slow_pages() {
+    let options = HostOptions {
+        load_ms: 60,
+        ..HostOptions::default()
+    };
+    let spin = "<script>{ const t = Date.now(); while (Date.now() - t < 40) {} console.log('spun'); }</script>";
+    let p = Page::with(&format!("{spin}{spin}{spin}"), options);
+    assert_eq!(p.info(), ["spun", "spun"]);
+    assert!(p.has("js: scripts stopped (over the 60 ms load budget)"));
+}
+
+#[test]
+fn the_load_budget_ends_with_the_load_event() {
+    let options = HostOptions {
+        load_ms: 60,
+        ..HostOptions::default()
+    };
+    let mut p = Page::with(
+        "<script>setInterval(() => { const t = Date.now(); while (Date.now() - t < 30) {} }, 10)</script>",
+        options,
+    );
+    p.advance(200);
+    assert!(!p.has("scripts stopped"), "{:?}", p.lines());
+    assert!(p.b.host().is_running());
+}
+
+#[test]
+fn navigation_drops_the_context_and_its_timers() {
+    let mut p = Page::open("<script>setInterval(() => console.log('tick'), 50)</script>");
+    p.advance(60);
+    assert_eq!(p.info(), ["tick"]);
+    p.b.load("http://dev.local/two");
+    assert!(
+        !p.b.host().is_running(),
+        "the old context is gone at navigation start"
+    );
+    p.settle();
+    p.advance(200);
+    assert_eq!(p.info(), ["tick", "two ran"]);
+    assert!(p.b.host().is_running());
+}
+
+#[test]
+fn the_heap_cap_is_js_heap() {
+    let limits = embedded_browser::Limits::default();
+    assert_eq!(HostOptions::new(&limits).memory, limits.js_heap);
+    let p = Page::with(
+        "<script>globalThis.big = 'x'.repeat(600 << 10)</script>",
+        HostOptions {
+            memory: 512 << 10,
+            ..HostOptions::default()
+        },
+    );
+    assert!(p.has("out of memory"), "{:?}", p.lines());
+}
+
+/// Without `JS_UpdateStackTop` on entry, the JS stack limit counts from where the runtime was
+/// made, and an entry from deeper in the native stack would fail at once.
+#[test]
+fn an_entry_deeper_than_the_js_stack_limit_still_runs() {
+    std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(|| {
+            let mut p = Page::open(
+                "<script>function depth() {
+                   let d = 0;
+                   function g(n) { d = n; g(n + 1) }
+                   try { g(0) } catch (e) {}
+                   return d;
+                 }
+                 console.log(depth());
+                 setTimeout(() => console.log(depth()), 10)</script>",
+            );
+            fn deep(p: &mut Page, n: usize) {
+                let pad = [0u8; 4096];
+                std::hint::black_box(&pad);
+                if n == 0 {
+                    p.advance(20);
+                } else {
+                    deep(p, n - 1);
+                }
+            }
+            // 100 frames of 4 KB: well past the 256 KB limit below the runtime's creation.
+            deep(&mut p, 100);
+            let depths: Vec<u32> = p.info().iter().map(|l| l.parse().unwrap()).collect();
+            assert_eq!(depths.len(), 2, "{:?}", p.lines());
+            assert!(depths[0] > 20, "{depths:?}");
+            assert!(
+                depths[1] * 10 >= depths[0] * 9,
+                "the deep entry has the full stack: {depths:?}"
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// The boards' stack probe page (testpages/js/stack-probe.html) works as they expect.
+#[test]
+fn the_stack_probe_page_recurses_to_the_limit_and_parses_at_depth() {
+    std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(|| {
+            let mut p = Page::open(include_str!("../../../../testpages/js/stack-probe.html"));
+            assert_eq!(p.info(), ["probe: BODY ready"]);
+            p.tap(50, 50);
+            let line = p.info().pop().unwrap();
+            let n: u32 = line
+                .strip_prefix("probe: recursion ")
+                .and_then(|l| l.split(' ').next())
+                .and_then(|n| n.parse().ok())
+                .unwrap_or_else(|| panic!("{line}"));
+            assert!(n > 20, "{line}");
+            assert!(line.ends_with(&format!("then <b>{n}</b>")), "{line}");
+            assert!(p.b.host().is_running());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

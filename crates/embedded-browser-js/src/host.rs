@@ -1,0 +1,472 @@
+//! The core's [`ScriptHost`] over QuickJS-ng (docs/js/j2-design.md, sections 1 and 4).
+//!
+//! One runtime and context per document, made when its scripts are about to run and dropped
+//! at the next navigation. Every call into JS goes through [`Page::enter`]: it lends the
+//! bindings the core's [`HostCx`], moves the JS stack limit's origin to the current stack
+//! (`JS_UpdateStackTop`) and arms the time budget. After each entry the page is stopped,
+//! and stays a static page, when it ran out of memory, was interrupted three times or used
+//! up its load budget.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use embedded_browser::{
+    DomEvent, EventKind, HostCx, LogLevel, LogLine, NetError, NodeHandle, Outcome, PageScript,
+    ReqId, Response, ScriptHost,
+};
+use rquickjs::{Array, Ctx, Persistent, Value, qjs};
+
+use crate::quickjs::{QuickJs, exception_text};
+use crate::{Engine, Limits};
+
+mod bind;
+mod timers;
+
+use timers::{Fired, Timers};
+
+/// The host's limits (docs/js/j2-design.md, sections 1 and 4).
+#[derive(Clone, Debug)]
+pub struct HostOptions {
+    /// QuickJS's heap cap (`JS_SetMemoryLimit`): the core's
+    /// [`Limits::js_heap`](embedded_browser::Limits::js_heap), which the cut reserves.
+    pub memory: usize,
+    /// Native stack the JS may use, counted from each entry.
+    pub stack: usize,
+    /// Each page script may run this long, compile included.
+    pub script_ms: u32,
+    /// Each event dispatch, timer or other callback may run this long.
+    pub callback_ms: u32,
+    /// Time inside JS from the first page script to the end of the `load` handlers. Past it
+    /// the page's scripts are stopped.
+    pub load_ms: u32,
+    /// The page's scripts are stopped at this many interrupted entries.
+    pub interrupts: u32,
+}
+
+impl HostOptions {
+    /// The design's budgets, with the heap cap from the browser's limits.
+    pub fn new(limits: &embedded_browser::Limits) -> Self {
+        Self {
+            memory: limits.js_heap,
+            stack: 256 << 10,
+            script_ms: 2_000,
+            callback_ms: 200,
+            load_ms: 5_000,
+            interrupts: 3,
+        }
+    }
+}
+
+impl Default for HostOptions {
+    fn default() -> Self {
+        Self::new(&embedded_browser::Limits::default())
+    }
+}
+
+/// Runs pages' scripts in QuickJS-ng: `Browser::with_scripts(QuickJsHost::new(options))`.
+pub struct QuickJsHost {
+    options: HostOptions,
+    page: Option<Page>,
+}
+
+impl QuickJsHost {
+    pub fn new(options: HostOptions) -> Self {
+        Self {
+            options,
+            page: None,
+        }
+    }
+
+    /// Whether the current page has a running script context (false before its scripts
+    /// start, after they were stopped and after navigation).
+    pub fn is_running(&self) -> bool {
+        self.page.is_some()
+    }
+
+    /// The JS heap in use, by the engine's own accounting.
+    pub fn heap_bytes(&self) -> Option<usize> {
+        self.page.as_ref().map(|p| p.engine.heap().current)
+    }
+
+    /// Applies the stop policy after an entry: drops the page when it must stop.
+    fn settle(&mut self, cx: &mut HostCx, end: Entry) {
+        let Some(page) = self.page.as_mut() else {
+            return;
+        };
+        let reason = page.check(end, &self.options);
+        if let Some(reason) = reason {
+            self.page = None;
+            (cx.log)(LogLine::new(
+                LogLevel::Warn,
+                format!("js: scripts stopped ({reason}); the page stays static"),
+            ));
+        }
+    }
+}
+
+/// What the bindings share with the host: the core's context while JS runs, the timers, the
+/// node wrappers.
+pub(crate) struct Shared {
+    /// The core's context for the current entry, null outside entries.
+    cx: Cell<*mut HostCx<'static>>,
+    /// The engine clock at the current entry.
+    now: Cell<u64>,
+    /// The nesting level of the running timer callback (0 outside timers).
+    nesting: Cell<u32>,
+    /// When the current entry is interrupted.
+    deadline: Cell<Option<Instant>>,
+    /// Set when an exception of the current entry was out of memory.
+    out_of_memory: Cell<bool>,
+    /// Each timer's `[callback, ...arguments]`.
+    timers: RefCell<Timers<Persistent<Array<'static>>>>,
+    dom: RefCell<bind::DomState>,
+}
+
+impl Shared {
+    /// The core's context, for the length of `f`. Only inside an entry (always, since JS
+    /// runs nowhere else); outside, `None`.
+    pub(crate) fn with_cx<R>(&self, f: impl FnOnce(&mut HostCx) -> R) -> Option<R> {
+        let p = self.cx.get();
+        if p.is_null() {
+            return None;
+        }
+        // SAFETY: `p` is set by `Page::enter` from a `&mut HostCx` that outlives the entry
+        // and is reset before the entry returns. Bindings call this one at a time and never
+        // run JS inside `f`, so this is the only reference in use.
+        Some(f(unsafe { &mut *p }))
+    }
+
+    pub(crate) fn log(&self, level: LogLevel, message: String) {
+        self.with_cx(|cx| (cx.log)(LogLine::new(level, message)));
+    }
+
+    /// Drops every value that roots JS objects, so the context can be freed.
+    fn clear(&self) {
+        self.timers.borrow_mut().clear_all();
+        self.dom.borrow_mut().clear();
+    }
+}
+
+/// A document's scripts: the engine and what the bindings keep.
+struct Page {
+    shared: Rc<Shared>,
+    engine: QuickJs,
+    /// From the first page script until `load` has been dispatched.
+    loading: bool,
+    /// Time inside JS while loading.
+    load_time: Duration,
+    interrupts: u32,
+    memory: usize,
+}
+
+impl Drop for Page {
+    fn drop(&mut self) {
+        // Persistent values first; the engine (context, then runtime) after them.
+        self.shared.clear();
+    }
+}
+
+/// How an entry ended, for the stop policy.
+#[derive(Default)]
+struct Entry {
+    elapsed: Duration,
+    out_of_memory: bool,
+    interrupted: bool,
+}
+
+impl Page {
+    fn new(options: &HostOptions) -> Result<Self, crate::Error> {
+        let engine = QuickJs::new(&Limits {
+            memory: options.memory,
+            stack: options.stack,
+            time: None,
+        })?;
+        let shared = Rc::new(Shared {
+            cx: Cell::new(std::ptr::null_mut()),
+            now: Cell::new(0),
+            nesting: Cell::new(0),
+            deadline: Cell::new(None),
+            out_of_memory: Cell::new(false),
+            timers: RefCell::new(Timers::default()),
+            dom: RefCell::new(bind::DomState::default()),
+        });
+        engine
+            .context()
+            .with(|ctx| bind::install(&ctx, &shared))
+            .map_err(|e| crate::Error::Engine(format!("bindings: {e}")))?;
+        Ok(Self {
+            shared,
+            engine,
+            loading: true,
+            load_time: Duration::ZERO,
+            interrupts: 0,
+            memory: options.memory,
+        })
+    }
+
+    /// One entry into JS: `f` runs with the core's context lent to the bindings, the stack
+    /// limit counted from here and `budget_ms` to run; then the microtasks run in the same
+    /// budget. Errors are logged here.
+    fn enter(
+        &mut self,
+        cx: &mut HostCx,
+        budget_ms: u32,
+        f: impl for<'js> FnOnce(&Ctx<'js>, &Rc<Shared>) -> rquickjs::Result<()>,
+    ) -> Entry {
+        let shared = self.shared.clone();
+        let _lent = Lent::new(&shared, cx);
+        let start = Instant::now();
+        let deadline = start + Duration::from_millis(budget_ms.into());
+        self.engine.set_deadline(Some(deadline));
+        shared.deadline.set(Some(deadline));
+        let mut end = Entry::default();
+        self.engine.context().with(|ctx| {
+            // SAFETY: the runtime is alive and used on this thread only. Without rquickjs's
+            // `parallel` feature nothing else moves the stack top, so the 256 KB limit
+            // would count from where the runtime was made.
+            unsafe { qjs::JS_UpdateStackTop(qjs::JS_GetRuntime(ctx.as_raw().as_ptr())) };
+            if f(&ctx, &shared).is_err() {
+                report(&ctx, &shared);
+            }
+            run_jobs(&ctx, &shared);
+        });
+        self.engine.set_deadline(None);
+        shared.deadline.set(None);
+        end.out_of_memory = shared.out_of_memory.replace(false);
+        end.elapsed = start.elapsed();
+        end.interrupted = self.engine.take_interrupted();
+        end
+    }
+
+    /// The stop policy after an entry; `Some(reason)` when the page's scripts must stop.
+    fn check(&mut self, end: Entry, options: &HostOptions) -> Option<String> {
+        if self.loading {
+            self.load_time += end.elapsed;
+            if self.load_time > Duration::from_millis(options.load_ms.into()) {
+                return Some(format!("over the {} ms load budget", options.load_ms));
+            }
+        }
+        if end.interrupted {
+            self.interrupts += 1;
+            if self.interrupts >= options.interrupts {
+                return Some(format!("interrupted {} times", self.interrupts));
+            }
+        }
+        if end.out_of_memory {
+            // Out of memory may be a spike that is garbage now; stop only if it is not.
+            self.engine.gc();
+            let used = self.engine.heap().current;
+            if used > self.memory / 4 * 3 {
+                return Some(format!("out of memory, {} KB in use", used / 1024));
+            }
+        }
+        None
+    }
+
+    fn eval(&mut self, cx: &mut HostCx, budget_ms: u32, script: &PageScript, n: usize) -> Entry {
+        let name = script
+            .src
+            .clone()
+            .unwrap_or_else(|| format!("inline script {n}"));
+        let source = script.source.as_str();
+        self.enter(cx, budget_ms, |ctx, _| eval_script(ctx, &name, source))
+    }
+}
+
+/// Lends the core's context to the bindings for one entry, and takes it back on drop (also
+/// when unwinding).
+struct Lent<'a> {
+    shared: &'a Shared,
+    prev: *mut HostCx<'static>,
+}
+
+impl<'a> Lent<'a> {
+    fn new(shared: &'a Shared, cx: &mut HostCx) -> Self {
+        shared.now.set(cx.now_ms);
+        let p = (cx as *mut HostCx).cast::<HostCx<'static>>();
+        Self {
+            shared,
+            prev: shared.cx.replace(p),
+        }
+    }
+}
+
+impl Drop for Lent<'_> {
+    fn drop(&mut self) {
+        self.shared.cx.set(self.prev);
+    }
+}
+
+/// Compiles and runs a classic script in the global scope.
+fn eval_script(ctx: &Ctx, name: &str, source: &str) -> rquickjs::Result<()> {
+    let csrc = std::ffi::CString::new(source)
+        .map_err(|_| rquickjs::Exception::throw_syntax(ctx, "script contains NUL"))?;
+    let cname = std::ffi::CString::new(name.replace('\0', ""))
+        .map_err(|_| rquickjs::Exception::throw_internal(ctx, "bad script name"))?;
+    // SAFETY: csrc and cname are NUL-terminated; the result is owned and freed by Value.
+    let r = unsafe {
+        let raw = qjs::JS_Eval(
+            ctx.as_raw().as_ptr(),
+            csrc.as_ptr(),
+            source.len() as _,
+            cname.as_ptr(),
+            qjs::JS_EVAL_TYPE_GLOBAL as i32,
+        );
+        Value::from_raw(ctx.clone(), raw)
+    };
+    if r.is_exception() {
+        Err(rquickjs::Error::Exception)
+    } else {
+        Ok(())
+    }
+}
+
+/// Logs the pending exception; a null one is out of memory.
+fn report(ctx: &Ctx, shared: &Shared) {
+    let text = exception_text(ctx);
+    if text.starts_with("out of memory") {
+        shared.out_of_memory.set(true);
+    }
+    shared.log(LogLevel::Error, format!("js: uncaught {text}"));
+}
+
+/// Runs the pending promise jobs (microtasks); a failed one is logged and the rest still run.
+fn run_jobs(ctx: &Ctx, shared: &Shared) {
+    // SAFETY: the runtime of this live context.
+    let rt = unsafe { qjs::JS_GetRuntime(ctx.as_raw().as_ptr()) };
+    loop {
+        let mut job_ctx = std::ptr::null_mut();
+        // SAFETY: a plain call on the live runtime; job_ctx is borrowed, not owned.
+        let n = unsafe { qjs::JS_ExecutePendingJob(rt, &mut job_ctx) };
+        if n == 0 {
+            break;
+        }
+        if n < 0 {
+            report(ctx, shared);
+            // Past the deadline every further job would be interrupted at once: leave them
+            // for the next entry.
+            if shared.out_of_memory.get() || shared.past_deadline() {
+                break;
+            }
+        }
+    }
+}
+
+/// The DOM event name of a core event.
+fn event_type(kind: EventKind) -> Option<&'static str> {
+    Some(match kind {
+        EventKind::PointerDown => "pointerdown",
+        EventKind::PointerUp => "pointerup",
+        EventKind::PointerCancel => "pointercancel",
+        EventKind::Click => "click",
+        EventKind::KeyDown => "keydown",
+        EventKind::Input => "input",
+        EventKind::Focus => "focus",
+        EventKind::Blur => "blur",
+        EventKind::Submit => "submit",
+        EventKind::Change => "change",
+        EventKind::Load => "load",
+        _ => return None,
+    })
+}
+
+impl ScriptHost for QuickJsHost {
+    fn start(&mut self, cx: &mut HostCx, scripts: &[PageScript]) {
+        self.page = None;
+        let page = match Page::new(&self.options) {
+            Ok(p) => p,
+            Err(e) => {
+                (cx.log)(LogLine::new(
+                    LogLevel::Error,
+                    format!("js: no context: {e}"),
+                ));
+                return;
+            }
+        };
+        self.page = Some(page);
+        for (n, script) in scripts.iter().enumerate() {
+            let Some(page) = self.page.as_mut() else {
+                return;
+            };
+            let end = page.eval(cx, self.options.script_ms, script, n);
+            self.settle(cx, end);
+        }
+        // DOMContentLoaded on the document, bubbling to the window.
+        let Some(page) = self.page.as_mut() else {
+            return;
+        };
+        let doc = cx.dom.document();
+        let budget = self.options.callback_ms;
+        let end = page.enter(cx, budget, |ctx, shared| {
+            bind::fire(ctx, shared, "DOMContentLoaded", &[doc], true, false).map(drop)
+        });
+        self.settle(cx, end);
+    }
+
+    fn dispatch(&mut self, cx: &mut HostCx, event: &DomEvent, path: &[NodeHandle]) -> Outcome {
+        let mut outcome = Outcome::default();
+        let (Some(page), Some(name)) = (self.page.as_mut(), event_type(event.kind)) else {
+            return outcome;
+        };
+        let load = event.kind == EventKind::Load;
+        let budget = self.options.callback_ms;
+        let mut prevented = false;
+        let end = page.enter(cx, budget, |ctx, shared| {
+            // `load` fires at the window only.
+            let path = if load { &[][..] } else { path };
+            prevented = bind::fire(ctx, shared, name, path, !load, event.cancelable)?;
+            Ok(())
+        });
+        if load {
+            page.loading = false;
+        }
+        outcome.default_prevented = prevented;
+        self.settle(cx, end);
+        outcome
+    }
+
+    fn on_response(&mut self, _cx: &mut HostCx, _id: ReqId, _result: Result<Response, NetError>) {
+        // No binding makes requests yet (fetch and XHR: js-j2-network-apis).
+    }
+
+    fn run_tasks(&mut self, cx: &mut HostCx, budget_ms: u32) {
+        let start = Instant::now();
+        let budget = Duration::from_millis(budget_ms.into());
+        let now = cx.now_ms;
+        while start.elapsed() < budget {
+            let Some(page) = self.page.as_mut() else {
+                return;
+            };
+            let fired = {
+                let mut timers = page.shared.timers.borrow_mut();
+                match timers.take_due(now) {
+                    None => None,
+                    Some(Fired::Once { nesting, payload }) => Some((nesting, payload)),
+                    Some(Fired::Repeat(d)) => Some((d.nesting, d.payload.clone())),
+                }
+            };
+            let Some((nesting, callback)) = fired else {
+                return;
+            };
+            let end = page.enter(cx, self.options.callback_ms, |ctx, shared| {
+                shared.nesting.set(nesting);
+                let r = bind::call_timer(ctx, callback);
+                shared.nesting.set(0);
+                r
+            });
+            self.settle(cx, end);
+        }
+    }
+
+    fn next_wake(&self) -> Option<u64> {
+        self.page.as_ref()?.shared.timers.borrow().next_due()
+    }
+
+    fn unload(&mut self) {
+        self.page = None;
+    }
+}
+
+#[cfg(test)]
+mod tests;
