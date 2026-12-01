@@ -1,0 +1,429 @@
+//! Node wrappers, the weak identity map and tree anchors (docs/js/j2-design.md, section 3).
+//!
+//! - **One wrapper per node:** the map from handle to wrapper holds no reference; a wrapper's
+//!   finalizer removes its entry.
+//! - **Anchors keep wrappers alive:** each wrapper references the anchor of its node's tree
+//!   (the document's wrapper, which the host roots, or the wrapper of a detached tree's root),
+//!   and the anchor references each of its members. Both edges are reported to QuickJS's cycle
+//!   collector, so a detached tree's wrappers are freed together once nothing outside the tree
+//!   reaches any of them. A root anchors itself with no edge (`anchor: None`), so a throwaway
+//!   `createElement` is freed by reference counting alone.
+//! - **Anchors move at mutation time** ([`adopt`]), and the sweep frees detached subtrees no
+//!   wrapper reaches ([`sweep`]): by the invariant above that is a root without a wrapper.
+//!
+//! Neither the map nor any `NodeObj` is borrowed across a JS allocation or a `Value` drop: either
+//! can run a finalizer, which removes a map entry.
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use embedded_browser::{Dom, NodeHandle, NodeKind};
+use rquickjs::class::{JsClass, Trace, Tracer, Writable};
+use rquickjs::{
+    Class, Constructor, Ctx, Error, JsLifetime, Object, Persistent, Result, Value, qjs,
+};
+
+use super::Shared;
+use super::bind::{self, If};
+
+pub(crate) type Wrapper<'js> = Class<'js, NodeObj<'js>>;
+
+/// A node's wrapper, or (with no node) the window's event target.
+pub(crate) struct NodeObj<'js> {
+    pub(crate) node: Option<NodeHandle>,
+    /// The anchor of the node's tree; `None` for an anchor itself (the document, a detached
+    /// root) and the window.
+    pub(crate) anchor: Option<Wrapper<'js>>,
+    /// An anchor's members: every other wrapper of its tree.
+    pub(crate) members: Vec<(NodeHandle, Wrapper<'js>)>,
+    /// JS data kept on the wrapper: listeners, handlers, views (`events.rs`, `views.rs`).
+    pub(crate) data: Option<Object<'js>>,
+    serial: u32,
+    host: Option<Rc<Shared>>,
+}
+
+impl<'js> NodeObj<'js> {
+    /// The window's event target.
+    pub(crate) fn window() -> Self {
+        Self {
+            node: None,
+            anchor: None,
+            members: Vec::new(),
+            data: None,
+            serial: 0,
+            host: None,
+        }
+    }
+}
+
+impl Drop for NodeObj<'_> {
+    fn drop(&mut self) {
+        if let (Some(node), Some(host)) = (self.node, self.host.take()) {
+            host.forget(node, self.serial);
+        }
+    }
+}
+
+// SAFETY: the only lifetime is 'js, and it is replaced as a whole.
+unsafe impl<'js> JsLifetime<'js> for NodeObj<'js> {
+    type Changed<'to> = NodeObj<'to>;
+}
+
+impl<'js> Trace<'js> for NodeObj<'js> {
+    fn trace<'a>(&self, tracer: Tracer<'a, 'js>) {
+        self.anchor.trace(tracer);
+        for (_, w) in &self.members {
+            w.trace(tracer);
+        }
+        self.data.trace(tracer);
+    }
+}
+
+impl<'js> JsClass<'js> for NodeObj<'js> {
+    const NAME: &'static str = "Node";
+    type Mutable = Writable;
+    fn constructor(_ctx: &Ctx<'js>) -> Result<Option<Constructor<'js>>> {
+        Ok(None)
+    }
+}
+
+/// What one wrapper costs outside the JS heap: the class cell, its map entry and its member
+/// entry, with the containers' growth room. Counted on the JS meter, so the page budget sees
+/// it (docs/js/j2-design.md section 4).
+pub(crate) const WRAPPER_BYTES: usize = std::mem::size_of::<NodeObj>()
+    + 16
+    + 2 * (std::mem::size_of::<(NodeHandle, (qjs::JSValue, u32))>() + 1)
+    + 2 * std::mem::size_of::<(NodeHandle, Wrapper)>();
+
+impl Shared {
+    /// A wrapper's finalizer: its map entry goes, and its bytes leave the meter.
+    fn forget(&self, node: NodeHandle, serial: u32) {
+        self.meter.sub(WRAPPER_BYTES);
+        let Ok(st) = self.dom.try_borrow() else {
+            return;
+        };
+        if let Ok(mut ids) = st.ids.try_borrow_mut()
+            && ids.get(&node).is_some_and(|e| e.1 == serial)
+        {
+            ids.remove(&node);
+        }
+    }
+
+    /// Whether `node` has a live wrapper.
+    pub(crate) fn knows(&self, node: NodeHandle) -> bool {
+        self.dom.borrow().ids.borrow().contains_key(&node)
+    }
+}
+
+/// The wrapper of `node` if it has one.
+pub(crate) fn known<'js>(ctx: &Ctx<'js>, s: &Shared, node: NodeHandle) -> Option<Wrapper<'js>> {
+    let raw = s.dom.borrow().ids.borrow().get(&node).map(|e| e.0)?;
+    // SAFETY: an entry is removed by its wrapper's finalizer, so `raw` is a live object; the
+    // dup makes the reference ours.
+    let v = unsafe { Value::from_raw(ctx.clone(), qjs::JS_DupValue(ctx.as_raw().as_ptr(), raw)) };
+    Wrapper::from_value(&v).ok()
+}
+
+/// The root of `node`'s tree (the document for a node in it).
+pub(crate) fn tree_root(d: &dyn Dom, mut node: NodeHandle) -> NodeHandle {
+    while let Some(p) = d.parent(node) {
+        node = p;
+    }
+    node
+}
+
+/// The wrapper of `node`, made on first use, in its tree's anchor; `None` for a handle that
+/// no longer resolves.
+pub(crate) fn wrap<'js>(
+    ctx: &Ctx<'js>,
+    s: &Rc<Shared>,
+    node: NodeHandle,
+) -> Result<Option<Wrapper<'js>>> {
+    if let Some(w) = known(ctx, s, node) {
+        return Ok(Some(w));
+    }
+    let facts = bind::cx(ctx, s, |cx| {
+        let d = &*cx.dom;
+        let kind = d.kind(node)?;
+        Some((kind, d.tag(node), tree_root(d, node), d.document()))
+    })?;
+    let Some((kind, tag, root, doc)) = facts else {
+        return Ok(None);
+    };
+    let anchor = match root == node {
+        true => None,
+        false => wrap(ctx, s, root)?,
+    };
+    let proto = proto(ctx, s, iface_of(kind, tag.as_deref()))?;
+    wrapper(ctx, s, node, anchor, proto, node == doc).map(Some)
+}
+
+/// A new wrapper of a node that has none, with `proto`.
+pub(crate) fn wrapper<'js>(
+    ctx: &Ctx<'js>,
+    s: &Rc<Shared>,
+    node: NodeHandle,
+    anchor: Option<Wrapper<'js>>,
+    proto: Object<'js>,
+    document: bool,
+) -> Result<Wrapper<'js>> {
+    if !s.meter.fits(WRAPPER_BYTES) {
+        return Err(Error::Allocation);
+    }
+    let serial = s.dom.borrow().next_serial();
+    let obj = NodeObj {
+        node: Some(node),
+        anchor: anchor.clone(),
+        members: Vec::new(),
+        data: None,
+        serial,
+        host: Some(s.clone()),
+    };
+    let w = Class::instance_proto(obj, proto)?;
+    s.meter.add(WRAPPER_BYTES);
+    #[cfg(test)]
+    super::check_budget(&s.meter);
+    s.dom
+        .borrow()
+        .ids
+        .borrow_mut()
+        .insert(node, (w.as_raw(), serial));
+    if let Some(a) = &anchor {
+        a.borrow_mut().members.push((node, w.clone()));
+    }
+    if document {
+        let p = Persistent::save(ctx, w.clone());
+        let old = s.dom.borrow().document.replace(Some(p));
+        drop(old);
+    }
+    Ok(w)
+}
+
+/// The prototype of interface `i`.
+pub(crate) fn proto<'js>(ctx: &Ctx<'js>, s: &Shared, i: If) -> Result<Object<'js>> {
+    let p = s.dom.borrow().protos.borrow().get(i as usize).cloned();
+    p.ok_or_else(|| rquickjs::Exception::throw_internal(ctx, "no prototype"))?
+        .restore(ctx)
+}
+
+/// The interface of a node, from its kind and tag.
+fn iface_of(kind: NodeKind, tag: Option<&str>) -> If {
+    match kind {
+        NodeKind::Document => If::Document,
+        NodeKind::Fragment => If::DocumentFragment,
+        NodeKind::Text => If::Text,
+        NodeKind::Comment => If::Comment,
+        _ => match tag.unwrap_or("") {
+            "form" => If::HTMLFormElement,
+            "input" => If::HTMLInputElement,
+            "select" => If::HTMLSelectElement,
+            "textarea" => If::HTMLTextAreaElement,
+            "button" => If::HTMLButtonElement,
+            "option" => If::HTMLOptionElement,
+            "a" => If::HTMLAnchorElement,
+            "template" => If::HTMLTemplateElement,
+            "table" => If::HTMLTableElement,
+            _ => If::HTMLElement,
+        },
+    }
+}
+
+/// Re-anchor the wrappers of `x`'s subtree after a mutation moved it out of the tree rooted
+/// at `old_root`. A subtree that became a detached root with no wrapper in it is freed at once,
+/// since nothing can reach it.
+pub(crate) fn adopt(ctx: &Ctx, s: &Rc<Shared>, x: NodeHandle, old_root: NodeHandle) -> Result<()> {
+    let Some(root) = bind::cx(ctx, s, |cx| {
+        cx.dom.exists(x).then(|| tree_root(&*cx.dom, x))
+    })?
+    else {
+        return Ok(());
+    };
+    if root == old_root {
+        return Ok(());
+    }
+    let mut found: Vec<Wrapper> = Vec::new();
+    match known(ctx, s, x) {
+        // A detached root: its anchor's members are its tree's wrappers.
+        Some(wx) if old_root == x => {
+            found.extend(wx.borrow().members.iter().map(|(_, w)| w.clone()));
+            found.push(wx);
+        }
+        _ => {
+            let nodes = bind::cx(ctx, s, |cx| subtree(&*cx.dom, x))?;
+            found.extend(nodes.into_iter().filter_map(|n| known(ctx, s, n)));
+        }
+    }
+    if found.is_empty() {
+        if root == x {
+            bind::cx(ctx, s, |cx| cx.dom.release(x))?;
+        }
+        return Ok(());
+    }
+    let Some(target) = wrap(ctx, s, root)? else {
+        return Ok(());
+    };
+    move_to(&found, &target);
+    Ok(())
+}
+
+/// Moves `found` from their anchors to `target`.
+fn move_to<'js>(found: &[Wrapper<'js>], target: &Wrapper<'js>) {
+    let moving: HashSet<NodeHandle> = found.iter().filter_map(|w| w.borrow().node).collect();
+    let mut olds: Vec<Wrapper> = Vec::new();
+    for w in found {
+        let a = w.borrow().anchor.clone();
+        // A moving root is an old anchor too: its members leave it.
+        let a = a.or_else(|| (!w.borrow().members.is_empty()).then(|| w.clone()));
+        if let Some(a) = a
+            && !olds.contains(&a)
+        {
+            olds.push(a);
+        }
+    }
+    // Values taken out are dropped once no wrapper is borrowed.
+    let mut trash: Vec<Wrapper> = Vec::new();
+    for a in &olds {
+        let mut a = a.borrow_mut();
+        let members = std::mem::take(&mut a.members);
+        for (n, m) in members {
+            match moving.contains(&n) {
+                true => trash.push(m),
+                false => a.members.push((n, m)),
+            }
+        }
+    }
+    let target_node = target.borrow().node;
+    let mut joined = Vec::with_capacity(found.len());
+    for w in found {
+        let node = w.borrow().node;
+        let next = match node == target_node {
+            true => None,
+            false => {
+                joined.extend(node.map(|n| (n, w.clone())));
+                Some(target.clone())
+            }
+        };
+        let prev = std::mem::replace(&mut w.borrow_mut().anchor, next);
+        trash.extend(prev);
+    }
+    target.borrow_mut().members.extend(joined);
+    drop(trash);
+}
+
+/// `x` and its descendants, without recursion (the walk may run at the JS stack limit).
+pub(crate) fn subtree(d: &dyn Dom, x: NodeHandle) -> Vec<NodeHandle> {
+    let mut out = Vec::new();
+    let mut stack = vec![x];
+    while let Some(n) = stack.pop() {
+        out.push(n);
+        stack.extend(d.children(n).into_iter().rev());
+    }
+    out
+}
+
+/// Note a node that JS created or detached: the sweep frees it once nothing reaches it.
+pub(crate) fn note_root(s: &Shared, node: NodeHandle) {
+    s.dom.borrow().roots.borrow_mut().push(node);
+}
+
+/// Frees the detached subtrees that no wrapper reaches: a detached root without a wrapper
+/// (a wrapper anywhere in a detached tree implies one on its root, its anchor).
+pub(crate) fn sweep(s: &Shared, d: &mut dyn Dom) {
+    let mut roots = std::mem::take(&mut *s.dom.borrow().roots.borrow_mut());
+    let mut seen = HashSet::with_capacity(roots.len());
+    roots.retain(|&r| {
+        if !seen.insert(r) {
+            return false;
+        }
+        if !d.exists(r) || d.parent(r).is_some() || d.is_connected(r) {
+            return false;
+        }
+        if s.knows(r) {
+            return true;
+        }
+        // Forgotten whatever it returns: template content goes with its template.
+        d.release(r);
+        false
+    });
+    s.dom.borrow().roots.borrow_mut().extend(roots);
+}
+
+/// Frees every detached subtree JS made or detached (the page's scripts stop).
+pub(crate) fn release_all(s: &Shared, d: &mut dyn Dom) {
+    let roots = std::mem::take(&mut *s.dom.borrow().roots.borrow_mut());
+    for r in roots {
+        if d.exists(r) && d.parent(r).is_none() && !d.is_connected(r) {
+            d.release(r);
+        }
+    }
+}
+
+/// Drops the document anchor's members whose node is gone (cut by the ledger), so they become
+/// collectible instead of living until navigation.
+pub(crate) fn prune(ctx: &Ctx, s: &Shared) -> Result<()> {
+    let doc = s.dom.borrow().document.borrow().clone();
+    let Some(doc) = doc else { return Ok(()) };
+    let doc = doc.restore(ctx)?;
+    let handles: Vec<NodeHandle> = doc.borrow().members.iter().map(|(n, _)| *n).collect();
+    let dead: HashSet<NodeHandle> = bind::cx(ctx, s, |cx| {
+        handles.into_iter().filter(|&n| !cx.dom.exists(n)).collect()
+    })?;
+    if dead.is_empty() {
+        return Ok(());
+    }
+    let members = std::mem::take(&mut doc.borrow_mut().members);
+    let (gone, kept): (Vec<_>, Vec<_>) = members.into_iter().partition(|(n, _)| dead.contains(n));
+    doc.borrow_mut().members = kept;
+    drop(gone);
+    Ok(())
+}
+
+/// What the bindings keep outside the JS heap. Everything here that roots JS values is cleared
+/// before the context is freed. Each part has its own cell, so a finalizer can remove a map
+/// entry while other parts are in use.
+#[derive(Default)]
+pub(crate) struct DomState {
+    /// Handle to wrapper, weak: the raw object and the wrapper's serial.
+    ids: std::cell::RefCell<HashMap<NodeHandle, (qjs::JSValue, u32)>>,
+    serial: std::cell::Cell<u32>,
+    /// The document's wrapper, which roots the document anchor.
+    pub(crate) document: std::cell::RefCell<Option<Persistent<Wrapper<'static>>>>,
+    /// The window's event target.
+    pub(crate) window: std::cell::RefCell<Option<Persistent<Wrapper<'static>>>>,
+    /// The interfaces' prototypes, by [`If`].
+    pub(crate) protos: std::cell::RefCell<Vec<Persistent<Object<'static>>>>,
+    /// Detached roots for the sweep.
+    pub(crate) roots: std::cell::RefCell<Vec<NodeHandle>>,
+    /// Values the bindings keep: the views' method objects, the stub, the page's original
+    /// `Function` and `Proxy` (`bind::Keep`).
+    pub(crate) kept: std::cell::RefCell<Vec<Option<Persistent<Value<'static>>>>>,
+    /// Stub names logged on this page.
+    pub(crate) logged: std::cell::RefCell<Vec<&'static str>>,
+    /// `document.readyState`: 0 loading, 1 interactive, 2 complete.
+    pub(crate) ready: std::cell::Cell<u8>,
+}
+
+impl DomState {
+    pub(crate) fn clear(&mut self) {
+        // Moved out first: dropping them may run finalizers that look at the map.
+        let document = self.document.take();
+        let window = self.window.take();
+        let protos = self.protos.take();
+        let kept = self.kept.take();
+        drop((document, window, protos, kept));
+        self.roots.take();
+        self.logged.take();
+    }
+
+    /// Live wrappers.
+    #[cfg(test)]
+    pub(crate) fn count(&self) -> usize {
+        self.ids.borrow().len()
+    }
+
+    fn next_serial(&self) -> u32 {
+        let n = self.serial.get().wrapping_add(1);
+        self.serial.set(n);
+        n
+    }
+}
