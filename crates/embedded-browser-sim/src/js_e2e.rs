@@ -7,7 +7,7 @@ use std::net::{TcpListener, TcpStream};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use embedded_browser::{Browser, Config, LogLine, NoStore};
+use embedded_browser::{Browser, Config, LogLine};
 use embedded_browser_js::{HostOptions, QuickJsHost};
 
 use crate::net::SimNet;

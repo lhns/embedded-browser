@@ -617,7 +617,7 @@ pub(crate) fn controller_abort<'js>(
                 ctx,
                 &on_err.restore(ctx)?,
                 undefined(ctx)?,
-                &[reason.clone()],
+                std::slice::from_ref(&reason),
             )?;
         }
     }
