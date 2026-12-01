@@ -8,15 +8,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: lean1, ref: '', features: js, variant: none }
+          - { label: lean2, ref: '', features: js, variant: none }
           - { label: dom20, ref: '', features: js, variant: dom20 }
           - { label: dom40, ref: '', features: js, variant: dom40 }
           - { label: js20, ref: '', features: js, variant: js20 }
           - { label: js40, ref: '', features: js, variant: js40 }
-          - { label: refl40, ref: '', features: js, variant: reflect40 }
-          - { label: asserts, ref: '', features: js, variant: asserts }
-          - { label: nomembers, ref: '', features: js, variant: nomembers }
-          - { label: engine, ref: '', features: js, variant: engine }
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
