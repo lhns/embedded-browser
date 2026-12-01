@@ -36,12 +36,9 @@ mod engine;
 mod events;
 mod keyboard;
 mod net;
-<<<<<<< HEAD
+mod phase;
 mod psl;
 mod psl_data;
-=======
-mod phase;
->>>>>>> origin/main
 mod strips;
 mod wire;
 #[cfg(feature = "alloc-tag")]
