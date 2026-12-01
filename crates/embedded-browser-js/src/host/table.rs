@@ -22,6 +22,9 @@ use rquickjs::{Ctx, Error, Exception, Function, Object, Result, Value, qjs};
 
 use super::bind::{self, MEMBERS, On};
 
+/// What a facade call returns.
+type DomResult<T> = std::result::Result<T, DomError>;
+
 /// A getter over rquickjs values: `this` in, the value out.
 pub(crate) type Get = for<'js> fn(&Ctx<'js>, &Value<'js>) -> Result<Value<'js>>;
 /// A method over rquickjs values: `this` and the arguments.
@@ -45,7 +48,7 @@ pub(crate) enum Read {
 pub(crate) enum Write {
     /// Read-only.
     No,
-    Str(fn(&mut dyn Dom, NodeHandle, &str) -> std::result::Result<(), DomError>),
+    Str(fn(&mut dyn Dom, NodeHandle, &str) -> DomResult<()>),
     /// A reflected content attribute (`setAttribute`).
     Attr(&'static str),
 }
@@ -55,7 +58,7 @@ pub(crate) enum Write {
 pub(crate) enum Method {
     Js(Call),
     /// One string argument (`String(v)`, required), a node or `null` back.
-    StrToNode(fn(&dyn Dom, NodeHandle, &str) -> std::result::Result<Option<NodeHandle>, DomError>),
+    StrToNode(fn(&dyn Dom, NodeHandle, &str) -> DomResult<Option<NodeHandle>>),
 }
 
 #[derive(Clone, Copy)]
