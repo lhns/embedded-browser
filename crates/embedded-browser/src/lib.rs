@@ -34,9 +34,11 @@ mod cost;
 mod encoding;
 mod engine;
 mod events;
+pub mod fixture;
 mod keyboard;
 mod net;
 mod phase;
+mod route;
 mod strips;
 mod wire;
 #[cfg(feature = "alloc-tag")]
@@ -63,6 +65,7 @@ pub use cost::PageCounts;
 pub use embedded_graphics_core;
 pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
 pub use net::{FileNet, Method, Net, NetError, ReqId, Request, Response};
+pub use net::{Message, StreamEvent, StreamKind};
 
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::pixelcolor::Rgb565;

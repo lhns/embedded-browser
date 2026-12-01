@@ -8,9 +8,39 @@ use std::collections::VecDeque;
 pub struct ReqId(pub u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Method {
     Get,
     Post,
+    Put,
+    Delete,
+    Patch,
+    Head,
+    Options,
+}
+
+impl Method {
+    /// The method's name on the request line.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Method::Get => "GET",
+            Method::Post => "POST",
+            Method::Put => "PUT",
+            Method::Delete => "DELETE",
+            Method::Patch => "PATCH",
+            Method::Head => "HEAD",
+            Method::Options => "OPTIONS",
+        }
+    }
+
+    /// Whether a request with this method carries `Request::body` (`GET`, `HEAD` and
+    /// `OPTIONS` never do).
+    pub fn has_body(self) -> bool {
+        matches!(
+            self,
+            Method::Post | Method::Put | Method::Patch | Method::Delete
+        )
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -31,6 +61,10 @@ pub struct Request {
     /// Serve a stored copy whatever its age if there is one. Set for back navigation; only
     /// a [`BlobStore`](crate::BlobStore) cache acts on it, a plain [`Net`] ignores it.
     pub allow_stale: bool,
+    /// Fail the request if a redirect leaves the origin of `url`. Set for requests from
+    /// scripts (docs/js/j2-design.md section 6); a navigation may be redirected anywhere.
+    /// Streams always have this rule.
+    pub same_origin: bool,
 }
 
 impl Request {
@@ -42,6 +76,7 @@ impl Request {
             body: Vec::new(),
             max_bytes,
             allow_stale: false,
+            same_origin: false,
         }
     }
 }
@@ -108,6 +143,50 @@ impl std::fmt::Display for NetError {
     }
 }
 
+/// How [`Net::open`] connects.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StreamKind {
+    /// A GET whose body is read as it arrives (`text/event-stream`). The request carries
+    /// the headers; the adapter does not parse the events.
+    EventSource,
+    /// A WebSocket: `request.url` is `ws:` or `wss:` (an adapter may take `http:` and
+    /// `https:` too), `protocols` are offered in `Sec-WebSocket-Protocol`. Framing, ping and
+    /// pong and the close handshake are the adapter's.
+    WebSocket { protocols: Vec<String> },
+}
+
+/// One WebSocket message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Message {
+    Text(String),
+    Binary(Vec<u8>),
+}
+
+/// What a stream delivers through [`Net::poll_stream`]. Every opened stream yields at most
+/// one `Open`, first, then data, then exactly one `Closed` (unless it was closed with
+/// [`Net::close`], see there).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StreamEvent {
+    /// The server answered. EventSource: any HTTP status, with its headers (the host decides
+    /// what is acceptable; a `3xx` with `Location` is followed by the core, see `wire.rs`).
+    /// WebSocket: only a completed handshake (`101`); a refused one is `Closed(Err(_))`.
+    /// `headers` carries every `set-cookie`. `protocol` is the subprotocol the server chose.
+    Open {
+        status: u16,
+        headers: Vec<(String, String)>,
+        protocol: Option<String>,
+    },
+    /// EventSource: body bytes as they arrive, split anywhere (not on UTF-8 or line
+    /// boundaries).
+    Data(Vec<u8>),
+    /// WebSocket: one whole message.
+    Message(Message),
+    /// The stream ended. `Ok(Some((code, reason)))`: a WebSocket close frame with its status;
+    /// `Ok(None)`: the body ended or the close carried no status; `Err`: the connection
+    /// failed, or a WebSocket handshake was refused.
+    Closed(Result<Option<(u16, String)>, NetError>),
+}
+
 /// Network access for documents and subresources, polled from the engine thread.
 ///
 /// `fetch` must not block: it starts the request and returns. Completions are returned by
@@ -121,6 +200,31 @@ pub trait Net {
 
     /// The engine no longer wants this response (e.g. after a new navigation).
     fn cancel(&mut self, _id: ReqId) {}
+
+    /// Open a long-lived connection. `None`: this `Net` has no streams (the default), or not
+    /// of this kind or scheme; nothing was started. Otherwise the returned id (unique among
+    /// all requests in flight, streams included) names the stream in [`Net::poll_stream`],
+    /// [`Net::send`] and [`Net::close`], and it delivers its events there, never through
+    /// [`Net::poll`]. Like `fetch` it must not block. The core adds `Cookie` (no
+    /// `Accept-Encoding`) and reads `Set-Cookie` from `Open`.
+    fn open(&mut self, _request: Request, _kind: StreamKind) -> Option<ReqId> {
+        None
+    }
+
+    /// Send a message on a WebSocket. Ignored for other kinds and unknown ids. The host does
+    /// not send before `Open`.
+    fn send(&mut self, _id: ReqId, _message: Message) {}
+
+    /// The host is done with the stream. A WebSocket starts its close handshake with `code`
+    /// and still delivers its final `Closed`; an EventSource drops its connection and
+    /// delivers nothing more.
+    fn close(&mut self, _id: ReqId, _code: u16) {}
+
+    /// The next event of any stream, if any. [`Browser::tick`](crate::Browser::tick) drains
+    /// it after `poll`.
+    fn poll_stream(&mut self) -> Option<(ReqId, StreamEvent)> {
+        None
+    }
 }
 
 /// A [`Net`] serving `file:` URLs from the local file system (an SD card on the device,
@@ -158,7 +262,7 @@ impl Net for FileNet {
         let id = ReqId(self.next);
         let result = match request.method {
             Method::Get => Self::read(&request.url, request.max_bytes),
-            Method::Post => Err(NetError::Unsupported("POST to file:".into())),
+            m => Err(NetError::Unsupported(format!("{} to file:", m.as_str()))),
         };
         self.done.push_back((id, result));
         id

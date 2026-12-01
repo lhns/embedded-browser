@@ -97,7 +97,7 @@ impl Net for EspNet {
         } else {
             let result = match request.method {
                 Method::Get => FileNet::read(&request.url, request.max_bytes),
-                Method::Post => Err(NetError::Unsupported("POST to file:".into())),
+                m => Err(NetError::Unsupported(format!("{} to file:", m.as_str()))),
             };
             state.done.push_back((id, result));
         }
@@ -270,6 +270,13 @@ impl Client {
         let m = match method {
             Method::Get => sys::esp_http_client_method_t_HTTP_METHOD_GET,
             Method::Post => sys::esp_http_client_method_t_HTTP_METHOD_POST,
+            Method::Put => sys::esp_http_client_method_t_HTTP_METHOD_PUT,
+            Method::Delete => sys::esp_http_client_method_t_HTTP_METHOD_DELETE,
+            Method::Patch => sys::esp_http_client_method_t_HTTP_METHOD_PATCH,
+            Method::Head => sys::esp_http_client_method_t_HTTP_METHOD_HEAD,
+            Method::Options => sys::esp_http_client_method_t_HTTP_METHOD_OPTIONS,
+            // `Method` is non-exhaustive: a method added later needs handling here.
+            m => return Err(NetError::Unsupported(m.as_str().into())),
         };
         check("connect", unsafe {
             sys::esp_http_client_set_method(self.raw, m)
@@ -280,7 +287,7 @@ impl Client {
                 sys::esp_http_client_set_header(self.raw, name.as_ptr(), value.as_ptr())
             })?;
         }
-        let len = if method == Method::Post {
+        let len = if method.has_body() {
             body.len()
         } else {
             0

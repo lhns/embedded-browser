@@ -16,6 +16,8 @@ window = ["dep:embedded-graphics-simulator", "dep:embedded-graphics"]
 embedded-browser = { path = "../embedded-browser" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 url = "2"
+# WebSocket for scripts (docs/js/j2-design.md section 6); TLS through rustls like ureq's.
+tungstenite = { version = "0.28", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 # rustls with ring (ureq's default), no aws-lc/cmake. No gzip feature: the core decodes
 # Content-Encoding (ureq would otherwise decode and the core's decoder is never reached).
 ureq = { version = "3", default-features = false, features = ["rustls"] }

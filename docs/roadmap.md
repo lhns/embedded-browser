@@ -167,7 +167,6 @@ flowchart TB
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | J1 QuickJS on the P4 | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
 | Script hook in the core | ○ next | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
-| Streaming connections on the network seam | ○ next | Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods. |
 | QuickJS script host and size probe | ⛔ blocked | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. |
 | DOM bindings and events for scripts | ⛔ blocked | Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity. |
 | Network APIs for scripts | ⛔ blocked | Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource. |
@@ -187,7 +186,6 @@ flowchart TB
 **host**
 
 - `js-j2-script-hook`: Script hook in the core
-- `js-j2-net-streams`: Streaming connections on the network seam
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
 <!-- END GENERATED: ready-now -->
@@ -222,9 +220,10 @@ Generated on 2026-12-01.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 1 done</summary>
+<details><summary><b>Dec 2026</b>: 2 done</summary>
 
 - `js-decide-j2-design`: Accept the J2 script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
+- `js-j2-net-streams`: Streaming connections on the network seam (✔ done · unrated). Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods.
 
 </details>
 
@@ -304,7 +303,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 44 nodes (36 done, 3 next, 1 blocked, 3 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 11 nodes (6 done, 5 blocked)
-- [js - JavaScript](roadmap/tracks/js.md): 24 nodes (7 done, 2 next, 9 blocked, 2 parked, 4 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 24 nodes (8 done, 1 next, 9 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 3 nodes (3 done)
 <!-- END GENERATED: tracks -->
