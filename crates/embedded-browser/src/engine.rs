@@ -44,7 +44,7 @@ use embedded_graphics_core::prelude::Point;
 use keyboard_types::{Code, Key as KbKey, Location, Modifiers, NamedKey};
 use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, SourceCache};
 
-use crate::cost::{self, CSS_RESERVE, IMAGE_PIXEL, IMAGE_RESERVE, RULE_COST, count_rules};
+use crate::cost::{self, IMAGE_PIXEL, RULE_COST, count_rules};
 use crate::dom::{self, DomFacade, EngineNet, HostIo, JsPage};
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
 use crate::net::{Method, Net, NetError, ReqId, Request, Response};
@@ -693,7 +693,7 @@ impl Engine {
             cost = next;
             rules = RULE_COST * p.style_rules;
             reserve = if p.stylesheet_links > 0 {
-                CSS_RESERVE
+                cost::css_reserve(page_heap)
             } else {
                 0
             };
@@ -906,9 +906,9 @@ impl Engine {
                 .filter_map(|(_, _, r)| image_pixels(&r.body))
                 .map(|px| IMAGE_PIXEL * px as usize)
                 .sum();
-            held.min(IMAGE_RESERVE)
+            held.min(cost::image_reserve(self.config.limits.page_heap))
         } else {
-            self.css_reserve + IMAGE_RESERVE
+            self.css_reserve + cost::image_reserve(self.config.limits.page_heap)
         };
         // Scripts (docs/js/j2-design.md, sections 2-4): what they made and wrote is charged,
         // and a page whose scripts may run is cut with `js_heap` held back.

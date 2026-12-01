@@ -445,11 +445,15 @@ fn shown_bytes<N: Net>(b: &Browser<N>) -> Option<usize> {
 }
 
 fn slow(late: Vec<(&'static str, u32)>) -> Browser<SlowNet> {
+    slow_with(Config::default(), late)
+}
+
+fn slow_with(config: Config, late: Vec<(&'static str, u32)>) -> Browser<SlowNet> {
     let net = SlowNet {
         late,
         ..Default::default()
     };
-    let mut b = Browser::new(Config::default(), net);
+    let mut b = Browser::new(config, net);
     b.engine.set_clock(0.0);
     b
 }
@@ -623,4 +627,28 @@ fn a_long_text_with_an_early_line_break_is_cut_at_a_word() {
         "kept {:?}",
         &text[keep.saturating_sub(8)..keep]
     );
+}
+
+#[test]
+fn the_reserves_scale_down_with_the_page_heap() {
+    // The S3 board's `page_heap` is 2 MB: the 1.25 MB stylesheet and 1 MB image reserves of the
+    // P4 held the whole budget back while a request was in flight, and the page was cut to
+    // almost nothing once the wait timed out.
+    let mut config = Config::default();
+    config.limits.page_heap = 2 << 20;
+    let url = late_site("late-s3", false);
+    let mut idle = slow_with(config.clone(), vec![]);
+    idle.load(&url);
+    settle(&mut idle);
+    let all = shown_bytes(&idle).expect("cut");
+    let mut b = slow_with(config, vec![("a.png", u32::MAX), ("b.css", u32::MAX)]);
+    b.load(&url);
+    for _ in 0..100 {
+        b.tick();
+    }
+    b.engine.set_clock(2500.0);
+    b.tick();
+    let shown = shown_bytes(&b).expect("cut after the timeout");
+    println!("S3-sized heap: {shown} bytes shown with both in flight, {all} idle");
+    assert!(shown * 2 >= all, "{shown} with both in flight, {all} idle");
 }
