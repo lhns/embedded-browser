@@ -2038,77 +2038,77 @@
   title: "Closed SimNet EventSource keeps thread"
   track: eng
   kind: defect
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["docs/api.md"]
+  evidence: ["crates/embedded-browser-sim/src/stream.rs", "crates/embedded-browser-sim/src/net.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-01
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "A closed event stream in the PC simulator keeps its thread waiting until the server sends something."
-  notes: "Found 2026-12-01 (#49): ureq 3.5 timeouts end the body, so the stop flag can't be polled; needs a transport wrapper or a socket shutdown hook."
+  notes: "Fixed 2026-12-01 (defects-cleanup PR): each SimNet EventSource gets its own ureq agent and close calls Agent::shutdown (ureq 3.5), which ends the blocked read at once. Test: a server that sends only headers sees the hang-up within 2 s."
 
 - id: eng-defect-form-attribute
   title: "Form attribute controls are ignored"
   track: eng
   kind: defect
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["docs/api.md"]
+  evidence: ["crates/embedded-browser/src/engine.rs", "crates/embedded-browser/src/keyboard_tests.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-01
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit."
-  notes: "Found 2026-12-01 (#49): implicit_submission and submitted_form walk ancestors and form_controls walks descendants in engine.rs."
+  notes: "Fixed 2026-12-01 (defects-cleanup PR): engine.rs form_owner (the form= id, else the nearest ancestor form, as Blitz's reset_form_owner) feeds submitted_form, implicit_submission and form_controls, which now scans the whole document for the form's controls. Tests in keyboard_tests.rs and script_tests.rs."
 
 - id: eng-defect-decode-error-stale
   title: "Bad encoding gets a stale copy"
   track: eng
   kind: defect
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["docs/api.md"]
+  evidence: ["docs/api.md", "crates/embedded-browser/src/cache_tests.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-01
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down."
-  notes: "Found 2026-12-01 (#49): a bad Content-Encoding body is NetError::Failed; needs its own variant or Redirect-like handling."
+  notes: "Fixed 2026-12-01 (defects-cleanup PR): a bad Content-Encoding body fails with the new NetError::Decode, which CacheNet does not answer with a stale copy; docs/api.md updated. Test in cache_tests.rs."
 
 - id: plat-defect-esp-panel-unsafe-new
   title: "ESP panel constructor should be unsafe"
   track: plat
   kind: defect
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["crates/embedded-browser-esp/src/net.rs"]
+  evidence: ["crates/embedded-browser-esp/src/panel.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: docker
-  start: ""
-  end: ""
+  start: 2026-12-01
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "The ESP display adapter takes a raw handle in a function marked safe."
-  notes: "Found 2026-12-01 (#49): EspLcdPanel::new should be unsafe fn or take an owned handle; changes boards/*."
+  notes: "Fixed 2026-12-01 (defects-cleanup PR): EspLcdPanel::new is unsafe fn with a Safety section (valid handle, used by nothing else for the panel's life); the s3-qemu-browser caller has a SAFETY comment. No host test: checked by the ESP builds in CI."
 
 - id: plat-defect-esp-spi-bounce
   title: "SPI panels reuse a busy buffer"
