@@ -98,6 +98,13 @@ pub struct Config {
     /// either way. While it shows, the page's viewport is [`keyboard_height`](Self::keyboard_height)
     /// shorter and the keyboard's pixels cost [`Browser::keyboard_bytes`] of heap.
     pub keyboard: bool,
+    /// While the page moves, a [`Browser::tick`] is part of a frame that scrolls, and the
+    /// frame should be just the blit from the strip cache. Such a tick rasterizes a missing
+    /// band only if the last band took at most this many microseconds. The default 0 never
+    /// does: the bands that entered the cache window are rasterized by the ticks after the
+    /// page stops (or between frames, in a tick with no move), one per tick. A loop with
+    /// frame time to spare can raise it.
+    pub scroll_raster_budget_us: u32,
 }
 
 impl Config {
@@ -130,6 +137,7 @@ impl Default for Config {
             tap_slop: 10,
             limits: Limits::default(),
             keyboard: true,
+            scroll_raster_budget_us: 0,
         }
     }
 }
@@ -336,7 +344,8 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
     }
 
     /// Drain network completions, restyle and relayout if anything changed, advance a
-    /// fling, and rasterize one band of the strip cache if one is missing.
+    /// fling, and rasterize one band of the strip cache if one is missing (while the page
+    /// moves, only within [`Config::scroll_raster_budget_us`]).
     /// Returns whether [`render`](Self::render) has something to draw.
     pub fn tick(&mut self) -> bool {
         let repeat = self
