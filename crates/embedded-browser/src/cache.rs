@@ -13,9 +13,10 @@
 //! Freshness: `max-age` from `Cache-Control`, else `Expires`; `no-cache` or neither means
 //! stale at once (revalidated when the response had an `ETag` or `Last-Modified`, else
 //! fetched again). A request with [`Request::allow_stale`] (back) takes any stored copy.
-//! A request that fails with [`NetError::Failed`] (no connection, not a size or scheme
-//! error) is answered with the stored copy if there is one, marked [`Response::stale`]; a
-//! `no-store` response removed its entry, so such a page is never served this way.
+//! A request that fails with [`NetError::Failed`] (no connection; not a size, scheme or
+//! redirect error, where the server did answer) is answered with the stored copy if there is
+//! one, marked [`Response::stale`]; a `no-store` response removed its entry, so such a page
+//! is never served this way.
 //! Fresh needs a wall clock past 2020, so a device that has not set its time revalidates.
 //!
 //! Store layout: the key is `{fnv1a64(url):016x}`, and each entry is two blobs so a body
@@ -34,18 +35,21 @@ use std::collections::{HashMap, VecDeque};
 
 use crate::blob::BlobStore;
 use crate::net::{
-    Message, Method, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind,
+    Message, Method, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind, header,
+    is_http,
 };
 
 const MAGIC: &[u8; 4] = b"EBC\x01";
-/// Unix seconds of 2020-01-01: an earlier clock is taken as not set.
-const CLOCK_SET: u64 = 1_577_836_800;
+/// Unix seconds of 2020-01-01: an earlier clock is taken as not set (here and by the
+/// cookie jar).
+pub(crate) const CLOCK_SET: u64 = 1_577_836_800;
 /// Ids of requests answered locally count down from here, away from the host `Net`'s.
 const LOCAL_BASE: u64 = u64::MAX;
 
 type Completion = (ReqId, Result<Response, NetError>);
 
-fn wall_clock() -> u64 {
+/// Unix seconds now, the default clock of the cache and the wire layer.
+pub(crate) fn wall_clock() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -245,12 +249,7 @@ pub(crate) fn parse_http_date(s: &str) -> Option<u64> {
 }
 
 fn cacheable_request(r: &Request) -> bool {
-    r.method == Method::Get
-        && (r.url.starts_with("http://") || r.url.starts_with("https://"))
-        && !r
-            .headers
-            .iter()
-            .any(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+    r.method == Method::Get && is_http(&r.url) && header(&r.headers, "authorization").is_none()
 }
 
 impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
@@ -418,9 +417,13 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
     }
 
     fn cancel(&mut self, id: ReqId) {
-        self.cache.local.retain(|(i, _)| *i != id);
-        self.cache.pending.remove(&id);
-        self.net.cancel(id);
+        if id.0 >= LOCAL_BASE - self.cache.next_local {
+            // Answered here; the host `Net` never saw the id.
+            self.cache.local.retain(|(i, _)| *i != id);
+        } else {
+            self.cache.pending.remove(&id);
+            self.net.cancel(id);
+        }
     }
 
     // Streams bypass the cache.

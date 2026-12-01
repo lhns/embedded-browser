@@ -1,6 +1,6 @@
 //! Which response headers `EspNet` hands to the core. No ESP-IDF types, so it builds and
-//! tests on the host (`rustc --edition 2024 --test headers.rs`; the crate itself builds only
-//! for the ESP targets).
+//! tests on the host (`rustc --edition 2024 --test headers.rs`, run by CI; the crate itself
+//! builds only for the ESP targets).
 
 /// Headers passed on to the engine: the HTTP cache reads the first six, the core decodes by
 /// `content-encoding`, follows redirects by `location` and keeps cookies from `set-cookie`.
