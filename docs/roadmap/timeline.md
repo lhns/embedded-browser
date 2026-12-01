@@ -4,7 +4,7 @@
 
 [Back to the page](../roadmap.md)
 
-Generated on 2026-12-01. Open bars end on that date.
+Generated on 2026-12-02. Open bars end on that date.
 
 <!-- BEGIN GENERATED: timeline -->
 ```mermaid
@@ -53,13 +53,13 @@ gantt
     Styled cut - the gaps :eng_cut_gaps, 2026-11-30, 2026-11-30
     Faster drawing, same pixels :eng_raster_speed, 2026-12-01, 2026-12-01
     Shadow shortcut - accept one-step pixel… :eng_decide_shadow_shortcut, 2026-12-01, 2026-12-01
-    Paint fidelity rules and faster effects :active, eng_paint_fidelity_effects, 2026-12-01, 2026-12-01
+    Paint fidelity rules and faster effects :active, eng_paint_fidelity_effects, 2026-12-01, 2026-12-02
     Design - stream parsing, smaller image… :eng_design_streaming_images, 2026-12-01, 2026-12-01
     Closed SimNet EventSource keeps thread :eng_defect_sim_eventsource_close, 2026-12-01, 2026-12-01
     Form attribute controls are ignored :eng_defect_form_attribute, 2026-12-01, 2026-12-01
     Bad encoding gets a stale copy :eng_defect_decode_error_stale, 2026-12-01, 2026-12-01
-    Images charged half their memory :eng_defect_image_undercharge, 2026-12-01, 2026-12-01
-    S3 pages exceed 4 MB tier :eng_defect_s3_page_heap_over_tier, 2026-12-01, 2026-12-01
+    Images charged half their memory :eng_defect_image_undercharge, 2026-12-01, 2026-12-02
+    S3 pages exceed 4 MB tier :eng_defect_s3_page_heap_over_tier, 2026-12-01, 2026-12-02
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     Smaller font set on the ESP32-S3 :plat_s3_font_subset, 2026-12-01, 2026-12-01
