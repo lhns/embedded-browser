@@ -10,35 +10,69 @@ Scope: ESP adapters and board firmware.
 ```mermaid
 flowchart TB
     plat_boards_p4_first{{"✔ ESP32-P4 first, then<br/>S3"}}
-    plat_defect_s3_paint_crash>"✔ S3 crash in first<br/>paint"]
-    plat_esp_adapters_s3_qemu["✔ Engine on the S3 in<br/>QEMU"]
+    plat_defect_s3_paint_crash>"✔ ESP32-S3 crash in<br/>first paint"]
+    plat_esp_adapters_s3_qemu["✔ Engine on the<br/>ESP32-S3 in QEMU"]
     plat_espnet_all_headers["✔ EspNet keeps every<br/>Set-Cookie"]
     plat_s3_load_status["✔ S3 firmware uses<br/>load status"]
-    plat_p4_speed_emulated[/"✔ P4 speed estimated<br/>in QEMU"/]
-    plat_h1_p4_gate[/"⛔ H1 ESP32-P4 hardware<br/>gate"/]
-    plat_h2_s3_gate[/"⛔ H2 ESP32-S3 hardware<br/>gate"/]
-    plat_m2_p4_firmware["⛔ M2 P4 firmware"]
-    plat_m3_s3_firmware["⛔ M3 S3 firmware"]
+    plat_p4_speed_emulated[/"✔ ESP32-P4 speed<br/>estimated in QEMU"/]
+    plat_design_epaper["✔ Design: e-paper<br/>panel support"]
+    plat_h1_p4_gate[/"⛔ First test on an<br/>ESP32-P4 board"/]
+    plat_h2_s3_gate[/"⛔ First test on an<br/>ESP32-S3 board"/]
+    plat_m2_p4_firmware["⛔ Browser firmware for<br/>the ESP32-P4"]
+    plat_m3_s3_firmware["⛔ Browser firmware for<br/>the ESP32-S3"]
+    plat_s3_font_subset["○ Smaller font set on<br/>the ESP32-S3"]
     plat_p4_malloc_threshold[/"⛔ P4 malloc threshold<br/>on hardware"/]
+    plat_defect_p4_qemu_alloc_abort>"⚠ Unexplained 64 MB<br/>allocation abort"]
     plat_defect_esp_panel_unsafe_new>"⚠ ESP panel<br/>constructor should be<br/>unsafe"]
     plat_defect_esp_spi_bounce>"⚠ SPI panels reuse a<br/>busy buffer"]
+    plat_epd_e1_pixel_format["⛔ Pixel formats beyond<br/>RGB565"]
+    plat_epd_e2_refresh_model["⛔ Panel backends and<br/>refresh policy"]
+    plat_epd_e3_page_flip["⛔ Page flipping<br/>instead of dragging"]
+    plat_epd_e4_sim_panel["⛔ E-paper mode in the<br/>simulator"]
+    plat_epd_e5_s3_qemu["⛔ E-paper estimates on<br/>S3 emulator"]
+    plat_epd_e6_fastepd_backend["⛔ FastEPD driver and<br/>PaperS3 firmware"]
+    plat_epd_e7_power["⛔ Sleep for e-paper<br/>dashboards"]
+    plat_epd_hardware_gate["⏸ First test on an<br/>e-paper board"]
     plat_boards_p4_first ~~~ plat_esp_adapters_s3_qemu
     plat_defect_s3_paint_crash ~~~ plat_espnet_all_headers
     plat_defect_s3_paint_crash ~~~ plat_s3_load_status
     plat_esp_adapters_s3_qemu ~~~ plat_p4_speed_emulated
-    plat_espnet_all_headers ~~~ plat_h1_p4_gate
-    plat_s3_load_status ~~~ plat_h2_s3_gate
-    plat_p4_speed_emulated ~~~ plat_m2_p4_firmware
-    plat_h1_p4_gate ~~~ plat_m3_s3_firmware
-    plat_h2_s3_gate ~~~ plat_p4_malloc_threshold
-    plat_m2_p4_firmware ~~~ plat_defect_esp_panel_unsafe_new
-    plat_m3_s3_firmware ~~~ plat_defect_esp_spi_bounce
+    plat_espnet_all_headers ~~~ plat_design_epaper
+    plat_s3_load_status ~~~ plat_h1_p4_gate
+    plat_p4_speed_emulated ~~~ plat_h2_s3_gate
+    plat_design_epaper ~~~ plat_m2_p4_firmware
+    plat_h1_p4_gate ~~~ plat_m2_p4_firmware
+    plat_h2_s3_gate ~~~ plat_m3_s3_firmware
+    plat_m2_p4_firmware ~~~ plat_s3_font_subset
+    plat_m2_p4_firmware ~~~ plat_p4_malloc_threshold
+    plat_m3_s3_firmware ~~~ plat_defect_p4_qemu_alloc_abort
+    plat_s3_font_subset ~~~ plat_defect_esp_panel_unsafe_new
     plat_p4_malloc_threshold ~~~ plat_defect_esp_spi_bounce
+    plat_defect_p4_qemu_alloc_abort ~~~ plat_epd_e1_pixel_format
+    plat_defect_esp_panel_unsafe_new ~~~ plat_epd_e1_pixel_format
+    plat_defect_esp_spi_bounce ~~~ plat_epd_e1_pixel_format
+    plat_epd_e1_pixel_format ~~~ plat_epd_e2_refresh_model
+    plat_epd_e2_refresh_model ~~~ plat_epd_e3_page_flip
+    plat_epd_e2_refresh_model ~~~ plat_epd_e4_sim_panel
+    plat_epd_e2_refresh_model ~~~ plat_epd_e5_s3_qemu
+    plat_epd_e3_page_flip ~~~ plat_epd_e6_fastepd_backend
+    plat_epd_e4_sim_panel ~~~ plat_epd_e6_fastepd_backend
+    plat_epd_e5_s3_qemu ~~~ plat_epd_e6_fastepd_backend
+    plat_epd_e6_fastepd_backend ~~~ plat_epd_e7_power
+    plat_epd_e6_fastepd_backend ~~~ plat_epd_hardware_gate
     plat_defect_s3_paint_crash --> plat_esp_adapters_s3_qemu
     plat_h1_p4_gate --> plat_m2_p4_firmware
     plat_h2_s3_gate --> plat_m3_s3_firmware
     plat_p4_speed_emulated --> plat_p4_malloc_threshold
     plat_h1_p4_gate --> plat_p4_malloc_threshold
+    plat_design_epaper --> plat_epd_e1_pixel_format
+    plat_epd_e1_pixel_format --> plat_epd_e2_refresh_model
+    plat_epd_e2_refresh_model --> plat_epd_e3_page_flip
+    plat_epd_e2_refresh_model --> plat_epd_e4_sim_panel
+    plat_epd_e1_pixel_format --> plat_epd_e5_s3_qemu
+    plat_epd_e2_refresh_model --> plat_epd_e6_fastepd_backend
+    plat_epd_e6_fastepd_backend --> plat_epd_e7_power
+    plat_epd_e6_fastepd_backend --> plat_epd_hardware_gate
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -54,10 +88,12 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class plat_boards_p4_first decided
-    class plat_defect_s3_paint_crash succ
-    class plat_esp_adapters_s3_qemu,plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated unrated
-    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold blocked
-    class plat_defect_esp_panel_unsafe_new,plat_defect_esp_spi_bounce finding
+    class plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu succ
+    class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_design_epaper unrated
+    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold,plat_epd_e1_pixel_format,plat_epd_e2_refresh_model,plat_epd_e3_page_flip,plat_epd_e4_sim_panel,plat_epd_e5_s3_qemu,plat_epd_e6_fastepd_backend,plat_epd_e7_power blocked
+    class plat_s3_font_subset next
+    class plat_defect_p4_qemu_alloc_abort,plat_defect_esp_panel_unsafe_new,plat_defect_esp_spi_bounce finding
+    class plat_epd_hardware_gate parked
 ```
 <!-- END GENERATED: track-plat -->
 
@@ -67,34 +103,56 @@ flowchart TB
 | id | title | kind | lane | state | outcome | start | end | depends_on | replaced_by | qualified_by | headline | evidence |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `plat-boards-p4-first` | ESP32-P4 first, then S3 | owner-decision | owner | done | n/a | 2026-11-27 | 2026-11-27 |  |  |  |  | planning session 2026-11-27 |
-| `plat-h1-p4-gate` | H1 ESP32-P4 hardware gate | experiment | hardware | blocked | unrated |  |  | eng-blitz-builds-esp |  |  |  |  |
-| `plat-h2-s3-gate` | H2 ESP32-S3 hardware gate | experiment | hardware | blocked | unrated |  |  | eng-blitz-builds-esp |  |  |  |  |
-| `plat-m2-p4-firmware` | M2 P4 firmware | feature | hardware | blocked | unrated |  |  | plat-h1-p4-gate, eng-m1-side-by-side-review, eng-m1-touch-events-forms, eng-m1-scroll-strip-cache |  |  |  |  |
-| `plat-m3-s3-firmware` | M3 S3 firmware | feature | hardware | blocked | unrated |  |  | plat-h2-s3-gate, eng-m1-side-by-side-review, eng-m1-touch-events-forms, eng-m1-scroll-strip-cache |  |  |  |  |
-| `plat-defect-s3-paint-crash` | S3 crash in first paint | defect | docker | done | unrated | 2026-11-27 | 2026-11-28 | eng-blitz-builds-esp |  |  |  | https://github.com/lhns/embedded-browser/pull/11; https://github.com/lhns/fearless_simd/tree/xtensa-align16; docs/m0/emulation-results.md; docs/adr/0007-xtensa-fork-and-soft-atomics.md |
-| `plat-esp-adapters-s3-qemu` | Engine on the S3 in QEMU | feature | docker | done | unrated | 2026-11-29 | 2026-11-29 | eng-m1-render, plat-defect-s3-paint-crash |  |  | The engine renders the dashboard at 800x480 on the S3 in QEMU, from flash and over emulated Ethernet, bit-identical to the host render | docs/plat/s3-qemu-browser.md; crates/embedded-browser-esp; boards/s3-qemu-browser; scripts/qemu-s3-browser.sh |
+| `plat-h1-p4-gate` | First test on an ESP32-P4 board | experiment | hardware | blocked | unrated |  |  | eng-blitz-builds-esp |  |  |  |  |
+| `plat-h2-s3-gate` | First test on an ESP32-S3 board | experiment | hardware | blocked | unrated |  |  | eng-blitz-builds-esp |  |  |  |  |
+| `plat-m2-p4-firmware` | Browser firmware for the ESP32-P4 | feature | hardware | blocked | unrated |  |  | plat-h1-p4-gate, eng-m1-side-by-side-review, eng-m1-touch-events-forms, eng-m1-scroll-strip-cache |  |  |  |  |
+| `plat-m3-s3-firmware` | Browser firmware for the ESP32-S3 | feature | hardware | blocked | unrated |  |  | plat-h2-s3-gate, eng-m1-side-by-side-review, eng-m1-touch-events-forms, eng-m1-scroll-strip-cache |  |  |  |  |
+| `plat-s3-font-subset` | Smaller font set on the ESP32-S3 | feature | host | next | unrated |  |  | js-decide-j2-s3-fonts |  |  |  |  |
+| `plat-defect-s3-paint-crash` | ESP32-S3 crash in first paint | defect | docker | done | unrated | 2026-11-27 | 2026-11-28 | eng-blitz-builds-esp |  |  |  | https://github.com/lhns/embedded-browser/pull/11; https://github.com/lhns/fearless_simd/tree/xtensa-align16; docs/m0/emulation-results.md; docs/adr/0007-xtensa-fork-and-soft-atomics.md |
+| `plat-esp-adapters-s3-qemu` | Engine on the ESP32-S3 in QEMU | feature | docker | done | successful | 2026-11-29 | 2026-11-29 | eng-m1-render, plat-defect-s3-paint-crash |  |  | The engine renders the dashboard at 800x480 on the S3 in QEMU, from flash and over emulated Ethernet, bit-identical to the host render | docs/plat/s3-qemu-browser.md; crates/embedded-browser-esp; boards/s3-qemu-browser; scripts/qemu-s3-browser.sh; PR #22 |
 | `plat-espnet-all-headers` | EspNet keeps every Set-Cookie | feature | docker | done | unrated | 2026-11-30 | 2026-11-30 | eng-cookie-jar |  |  | EspNet drives esp_http_client directly with an event handler, so every Set-Cookie of a response reaches the core, not the last or first | crates/embedded-browser-esp/src/net.rs; crates/embedded-browser-esp/src/headers.rs |
 | `plat-s3-load-status` | S3 firmware uses load status | tooling | docker | done | unrated | 2026-11-30 | 2026-11-30 | eng-cache-stale-on-error |  |  | boards/s3-qemu-browser loads the HTTP page and falls back to the flash copy when Browser::load_status() is not Loaded, instead of fetching it once to probe | boards/s3-qemu-browser/src/main.rs; scripts/qemu-s3-browser.sh |
-| `plat-p4-speed-emulated` | P4 speed estimated in QEMU | experiment | docker | done | unrated | 2026-11-30 | 2026-11-30 | js-quickjs-emulated, eng-m1-scroll-strip-cache, eng-cut-after-style |  |  | Estimate only: full frame 0.82-2.45 s (1 s target at risk), dashboard card re-raster 195-391 ms, drag blit 2-4 ms but 10-20 fps on the article with band prefetch; CI gates the counts at +15 % | docs/m1/p4-speed-estimate.md; crates/embedded-browser/src/bench.rs; boards/p4-function-ev/speed-baseline.toml; scripts/qemu-p4-speed-gate.py |
+| `plat-p4-speed-emulated` | ESP32-P4 speed estimated in QEMU | experiment | docker | done | unrated | 2026-11-30 | 2026-11-30 | js-quickjs-emulated, eng-m1-scroll-strip-cache, eng-cut-after-style |  |  | Estimate only: full frame 0.82-2.45 s (1 s target at risk), dashboard card re-raster 195-391 ms, drag blit 2-4 ms but 10-20 fps on the article with band prefetch; CI gates the counts at +15 % | docs/m1/p4-speed-estimate.md; crates/embedded-browser/src/bench.rs; boards/p4-function-ev/speed-baseline.toml; scripts/qemu-p4-speed-gate.py |
 | `plat-p4-malloc-threshold` | P4 malloc threshold on hardware | experiment | hardware | blocked | unrated |  |  | plat-p4-speed-emulated, plat-h1-p4-gate |  |  |  | docs/m1/p4-speed-estimate.md |
+| `plat-defect-p4-qemu-alloc-abort` | Unexplained 64 MB allocation abort | defect | docker | next | unrated |  |  | eng-raster-speed |  |  |  |  |
+| `plat-design-epaper` | Design: e-paper panel support | feature | host | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  | PaperS3 first; pixel format (ADR 0012) and panel backend trait with busy() poll (ADR 0013), FastEPD default backend | PR #53; docs/plat/epaper.md; docs/adr/0012-panel-pixel-format.md |
 | `plat-defect-esp-panel-unsafe-new` | ESP panel constructor should be unsafe | defect | docker | next | unrated |  |  |  |  |  |  | crates/embedded-browser-esp/src/net.rs |
 | `plat-defect-esp-spi-bounce` | SPI panels reuse a busy buffer | defect | hardware | next | unrated |  |  |  |  |  |  | crates/embedded-browser-esp/src/net.rs |
+| `plat-epd-e1-pixel-format` | Pixel formats beyond RGB565 | feature | host | blocked | unrated |  |  | plat-design-epaper, eng-engine-split, eng-paint-fidelity-effects |  |  |  | docs/plat/epaper.md |
+| `plat-epd-e2-refresh-model` | Panel backends and refresh policy | feature | host | blocked | unrated |  |  | plat-epd-e1-pixel-format |  |  |  | docs/plat/epaper.md |
+| `plat-epd-e3-page-flip` | Page flipping instead of dragging | feature | host | blocked | unrated |  |  | plat-epd-e2-refresh-model |  |  |  | docs/plat/epaper.md |
+| `plat-epd-e4-sim-panel` | E-paper mode in the simulator | feature | host | blocked | unrated |  |  | plat-epd-e2-refresh-model |  |  |  | docs/plat/epaper.md |
+| `plat-epd-e5-s3-qemu` | E-paper estimates on S3 emulator | feature | docker | blocked | unrated |  |  | plat-epd-e1-pixel-format |  |  |  | docs/plat/epaper.md |
+| `plat-epd-e6-fastepd-backend` | FastEPD driver and PaperS3 firmware | feature | hardware | blocked | unrated |  |  | plat-epd-e2-refresh-model |  |  |  | docs/plat/epaper.md |
+| `plat-epd-e7-power` | Sleep for e-paper dashboards | feature | hardware | blocked | unrated |  |  | plat-epd-e6-fastepd-backend |  |  |  | docs/plat/epaper.md |
+| `plat-epd-hardware-gate` | First test on an e-paper board | feature | hardware | parked | unrated |  |  | plat-epd-e6-fastepd-backend |  |  |  | docs/plat/epaper.md |
 
 ### Details per node
 
 | id | title | verdict | headline | in plain words | notes | confirmed | waiting on | queue order | order reason |
 |---|---|---|---|---|---|---|---|---|---|
 | `plat-boards-p4-first` | ESP32-P4 first, then S3 |  |  | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |  |  |  |  |  |
-| `plat-h1-p4-gate` | H1 ESP32-P4 hardware gate |  |  | Once a P4 board arrives, flash the hello firmware and measure real speed. | Done when: on a P4 the full frame is <=1s (fallback 1-3s, stop >3s), damage-limited highlight re-raster <=100ms (fallback <=300ms), drag scroll from the strip cache >=20fps (fallback >=10fps), and PSRAM atomics with Stylo work. Raster fallback is the other rasterizer, then simplified paint. Run by the owner. Also confirms the PSRAM budget behind the 18 MB device-total gate (docs/m1/heap.md), an estimate until then. |  |  |  |  |
-| `plat-h2-s3-gate` | H2 ESP32-S3 hardware gate |  |  | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. | Done when: a tiny firmware exercising Arc and atomics in PSRAM passes on an S3, and the H1 metrics are measured at 800x480. Run by the owner. Also set Config::strip_margin per board: the S3-BOX-3 at 800x480 with margin 600 is about 2.7 MB of strips, a lot on an 8 MB chip (docs/m1/heap.md). |  |  |  |  |
-| `plat-m2-p4-firmware` | M2 P4 firmware |  |  | Browser firmware for the ESP32-P4 board with display, touch, Wi-Fi and HTTPS. | Done when: Wikipedia renders on the P4 hardware and scrolls by touch (DSI, GT911, Wi-Fi via esp-hosted on the C6, HTTPS). |  |  |  |  |
-| `plat-m3-s3-firmware` | M3 S3 firmware |  |  | Browser firmware for the two ESP32-S3 boards. | Done when: pages render and scroll by touch on the S3-BOX-3 (SPI) and then the 7-inch RGB board. If H2 fails on atomics, the S3 uses a software-atomics target spec (any Rust Arc or Mutex in PSRAM is affected, whatever the engine). Set Config::strip_margin for the board: 800x480 with margin 600 is about 2.7 MB of strips, too much for an 8 MB chip, so budget the S3 heap with the strip cache counted (docs/m1/heap.md). |  |  |  |  |
-| `plat-defect-s3-paint-crash` | S3 crash in first paint |  |  | The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum. | Done 2026-11-28. Cause: an Xtensa LLVM bug (espressif/llvm-project#140, open). Frames with locals aligned above 16 realign SP with a plain add after entry and then read stack arguments from the moved SP; fearless_simd's align(32/64) vector types trigger it in 4 vello_cpu functions. Not QEMU, not the heap. Fix: our fork lhns/fearless_simd, branch xtensa-align16 (patch f7044ee on the 1.3.0 release commit 2ac6acd), pinned by boards/p4-function-ev/Cargo.toml; nothing filed upstream (ADR 0007). Result: 0 realigning functions (scripts/scan-xtensa-realign.py) and the S3 QEMU hello-Blitz runs to eb-hello: done, checksum a144357b, identical to host and P4. CI (qemu-s3) builds, scans and boots it. Same work: malloc threshold 4096 -> 256 with a 96 KB internal reserve, the P4 QEMU hello-Blitz run, icount timing, and the S3 software-atomics target, now the S3 default. |  |  |  |  |
-| `plat-esp-adapters-s3-qemu` | Engine on the S3 in QEMU |  | The engine renders the dashboard at 800x480 on the S3 in QEMU, from flash and over emulated Ethernet, bit-identical to the host render | The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot. | Done when: the ESP adapters (esp_lcd panel, Net over esp_http_client, touch skeleton) exist, the firmware renders a corpus page in QEMU and its screenshot matches a golden locally and in CI. Done 2026-11-29: crates/embedded-browser-esp (EspLcdPanel, EspNet with worker threads and Mutex/Condvar queues, FT6x36/GT911 over embedded-hal I2C, unverified) and boards/s3-qemu-browser. The QEMU screendump equals the host simulator's 800x480 render pixel for pixel, flash and HTTP runs alike. PSRAM peak 2.5 MB, internal peak 278 of 479 KB with malloc threshold 0 (256 exhausted internal RAM), app image 7.16 MiB under the 8 MiB budget, 0 realigning functions. OpenCores Ethernet works (DHCP in about 1.3 s); HTTPS, touch and real panels are untested. |  |  |  |  |
+| `plat-h1-p4-gate` | First test on an ESP32-P4 board |  |  | Once a P4 board arrives, flash the hello firmware and measure real speed. | Done when: on a P4 the full frame is <=1s (fallback 1-3s, stop >3s), damage-limited highlight re-raster <=100ms (fallback <=300ms), drag scroll from the strip cache >=20fps (fallback >=10fps), and PSRAM atomics with Stylo work. Raster fallback is the other rasterizer, then simplified paint. Run by the owner. Also confirms the PSRAM budget behind the 18 MB device-total gate (docs/m1/heap.md), an estimate until then. |  |  |  |  |
+| `plat-h2-s3-gate` | First test on an ESP32-S3 board |  |  | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. | Done when: a tiny firmware exercising Arc and atomics in PSRAM passes on an S3, and the H1 metrics are measured at 800x480. Run by the owner. Also set Config::strip_margin per board: the S3-BOX-3 at 800x480 with margin 600 is about 2.7 MB of strips, a lot on an 8 MB chip (docs/m1/heap.md). |  |  |  |  |
+| `plat-m2-p4-firmware` | Browser firmware for the ESP32-P4 |  |  | Browser firmware for the ESP32-P4 board with display, touch, Wi-Fi and HTTPS. | Done when: Wikipedia renders on the P4 hardware and scrolls by touch (DSI, GT911, Wi-Fi via esp-hosted on the C6, HTTPS). |  |  |  |  |
+| `plat-m3-s3-firmware` | Browser firmware for the ESP32-S3 |  |  | Browser firmware for the two ESP32-S3 boards. | Done when: pages render and scroll by touch on the S3-BOX-3 (SPI) and then the 7-inch RGB board. If H2 fails on atomics, the S3 uses a software-atomics target spec (any Rust Arc or Mutex in PSRAM is affected, whatever the engine). Set Config::strip_margin for the board: 800x480 with margin 600 is about 2.7 MB of strips, too much for an 8 MB chip, so budget the S3 heap with the strip cache counted (docs/m1/heap.md). |  |  |  |  |
+| `plat-s3-font-subset` | Smaller font set on the ESP32-S3 |  |  | Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash. | Per js-decide-j2-s3-fonts: the ~WGL4 subset of Noto Sans Regular and Bold (about 172 KB instead of 408 KB) on the S3 only; the P4 keeps the full fonts. Done when: the S3 image uses the subset, its size gate passes with the rest of J2 refitted, and the S3 QEMU golden still matches. |  |  |  |  |
+| `plat-defect-s3-paint-crash` | ESP32-S3 crash in first paint |  |  | The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum. | Done 2026-11-28. Cause: an Xtensa LLVM bug (espressif/llvm-project#140, open). Frames with locals aligned above 16 realign SP with a plain add after entry and then read stack arguments from the moved SP; fearless_simd's align(32/64) vector types trigger it in 4 vello_cpu functions. Not QEMU, not the heap. Fix: our fork lhns/fearless_simd, branch xtensa-align16 (patch f7044ee on the 1.3.0 release commit 2ac6acd), pinned by boards/p4-function-ev/Cargo.toml; nothing filed upstream (ADR 0007). Result: 0 realigning functions (scripts/scan-xtensa-realign.py) and the S3 QEMU hello-Blitz runs to eb-hello: done, checksum a144357b, identical to host and P4. CI (qemu-s3) builds, scans and boots it. Same work: malloc threshold 4096 -> 256 with a 96 KB internal reserve, the P4 QEMU hello-Blitz run, icount timing, and the S3 software-atomics target, now the S3 default. |  |  |  |  |
+| `plat-esp-adapters-s3-qemu` | Engine on the ESP32-S3 in QEMU | The screenshot is bit-identical to `embedded-browser-sim --headless testpages/dashboard.html --size 800x480` (AE 0), dithering included, from flash and over HTTP. | The engine renders the dashboard at 800x480 on the S3 in QEMU, from flash and over emulated Ethernet, bit-identical to the host render | The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot. | Done when: the ESP adapters (esp_lcd panel, Net over esp_http_client, touch skeleton) exist, the firmware renders a corpus page in QEMU and its screenshot matches a golden locally and in CI. Done 2026-11-29: crates/embedded-browser-esp (EspLcdPanel, EspNet with worker threads and Mutex/Condvar queues, FT6x36/GT911 over embedded-hal I2C, unverified) and boards/s3-qemu-browser. The QEMU screendump equals the host simulator's 800x480 render pixel for pixel, flash and HTTP runs alike. PSRAM peak 2.5 MB, internal peak 278 of 479 KB with malloc threshold 0 (256 exhausted internal RAM), app image 7.16 MiB under the 8 MiB budget, 0 realigning functions. OpenCores Ethernet works (DHCP in about 1.3 s); HTTPS, touch and real panels are untested. | 2026-12-01 |  |  |  |
 | `plat-espnet-all-headers` | EspNet keeps every Set-Cookie |  | EspNet drives esp_http_client directly with an event handler, so every Set-Cookie of a response reaches the core, not the last or first | A site that sets several cookies in one response now sets all of them on the device, not just one. | Done 2026-11-30: esp-idf-svc 0.54 keeps one value per header name and has no event hook, so EspNet uses sys::esp_http_client_* with its own ON_HEADER handler. The header filter (headers.rs, no ESP types) is tested on the host with rustc --test (CI does not run it). Compiles for the S3 (built in the qemu-s3 job); HTTP GET checked in QEMU, not on hardware. EspNetConfig::max_redirects is gone. |  |  |  |  |
 | `plat-s3-load-status` | S3 firmware uses load status |  | boards/s3-qemu-browser loads the HTTP page and falls back to the flash copy when Browser::load_status() is not Loaded, instead of fetching it once to probe | The test firmware no longer downloads the page twice to find out whether it loaded. | Done 2026-11-30: the QEMU http run now exercises the whole path (EspNet, core, parse) once; the golden is unchanged. The script's check line eb: loading names the page that ends up shown; the attempt is logged as eb: try. |  |  |  |  |
-| `plat-p4-speed-emulated` | P4 speed estimated in QEMU |  | Estimate only: full frame 0.82-2.45 s (1 s target at risk), dashboard card re-raster 195-391 ms, drag blit 2-4 ms but 10-20 fps on the article with band prefetch; CI gates the counts at +15 % | Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk. | Done when: the corpus runs in the P4 QEMU through the core API with per-phase instruction counts, converted at 400 MHz and IPC 1.0-0.5 against H1's targets, and cross-p4 fails on a rise over a committed baseline. Result 2026-11-30 (estimates; H1 decides): full frames 327-491 M instructions (0.82-2.45 s; dashboard and article over 1 s even at IPC 1.0, all inside the 3 s fallback). Press re-raster: dashboard card 78 M (195-391 ms), links and headings 3-16 M (7-82 ms); before #36 textpage's press re-cut the page and redrew the whole screen (355 M), as in eng-defect-cut-note-recut. Drag: blit 0.8 M (2-4 ms) per frame; a frame that also rasterizes the entering band 15-46 M; mean 14-98 ms (article 10-20 fps). Loads 25-507 M; layout dominates text pages. Counts repeat within 0.1 %. Gate: +15 % and +0.5 M per step over boards/p4-function-ev/speed-baseline.toml. The emulator image uses malloc threshold 0: with the hardware's 256 bigpage exhausted internal RAM in QEMU, whose PSRAM shim lacks the internal reserve (plat-p4-malloc-threshold). |  |  |  |  |
+| `plat-p4-speed-emulated` | ESP32-P4 speed estimated in QEMU |  | Estimate only: full frame 0.82-2.45 s (1 s target at risk), dashboard card re-raster 195-391 ms, drag blit 2-4 ms but 10-20 fps on the article with band prefetch; CI gates the counts at +15 % | Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk. | Done when: the corpus runs in the P4 QEMU through the core API with per-phase instruction counts, converted at 400 MHz and IPC 1.0-0.5 against H1's targets, and cross-p4 fails on a rise over a committed baseline. Result 2026-11-30 (estimates; H1 decides): full frames 327-491 M instructions (0.82-2.45 s; dashboard and article over 1 s even at IPC 1.0, all inside the 3 s fallback). Press re-raster: dashboard card 78 M (195-391 ms), links and headings 3-16 M (7-82 ms); before #36 textpage's press re-cut the page and redrew the whole screen (355 M), as in eng-defect-cut-note-recut. Drag: blit 0.8 M (2-4 ms) per frame; a frame that also rasterizes the entering band 15-46 M; mean 14-98 ms (article 10-20 fps). Loads 25-507 M; layout dominates text pages. Counts repeat within 0.1 %. Gate: +15 % and +0.5 M per step over boards/p4-function-ev/speed-baseline.toml. The emulator image uses malloc threshold 0: with the hardware's 256 bigpage exhausted internal RAM in QEMU, whose PSRAM shim lacks the internal reserve (plat-p4-malloc-threshold). |  |  |  |  |
 | `plat-p4-malloc-threshold` | P4 malloc threshold on hardware |  |  | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. | Found 2026-11-30 in QEMU: with SPIRAM_MALLOC_ALWAYSINTERNAL=256 (the hardware sdkconfig) bigpage filled the 596 KB of internal RAM with small blocks and a pthread_mutex allocation panicked. The emulator's PSRAM shim does not set up the 96 KB internal reserve (SPIRAM_MALLOC_RESERVE_INTERNAL) that real PSRAM init does, so hardware may survive; CI now runs the emulator with threshold 0 and no longer exercises 256. Done when: on a P4, the corpus (bigpage included) loads with the hardware sdkconfig, or the board moves to threshold 0 as boards/s3-qemu-browser did. |  |  |  |  |
+| `plat-defect-p4-qemu-alloc-abort` | Unexplained 64 MB allocation abort |  |  | One local run of the ESP32-P4 emulator aborted on a 64 MB memory request during the drawing-speed work, and nobody knows yet what asked for it. | Seen once in a local P4 QEMU run during eng-raster-speed (from that work's report; no committed record or reproduction yet). Done when: reproduced and explained, or ruled out. |  |  |  |  |
+| `plat-design-epaper` | Design: e-paper panel support |  | PaperS3 first; pixel format (ADR 0012) and panel backend trait with busy() poll (ADR 0013), FastEPD default backend | Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs. | Done 2026-12-01 in PR #53: docs/plat/epaper.md, ADR 0012 and 0013 (Proposed). Owner: an abstraction with backends (LCD, simulator, FastEPD default, epdiy later as an opt-in with its own licence ADR), interactive browsing first, no PaperS3 purchase now. Earlier: Running in PR #53 (branch design-epaper): docs/plat/epaper.md and ADR 0012 (panel pixel format, Proposed). Design only. Done when: the design and ADR are reviewed and merged. |  |  |  |  |
 | `plat-defect-esp-panel-unsafe-new` | ESP panel constructor should be unsafe |  |  | The ESP display adapter takes a raw handle in a function marked safe. | Found 2026-12-01 (#49): EspLcdPanel::new should be unsafe fn or take an owned handle; changes boards/*. |  |  |  |  |
 | `plat-defect-esp-spi-bounce` | SPI panels reuse a busy buffer |  |  | On SPI and I80 displays the transfer buffer is reused before the previous transfer finished. | Found 2026-12-01 (#49): wait on on_color_trans_done before reusing the bounce buffer; matters for the S3-BOX-3 (M3). |  |  |  |  |
+| `plat-epd-e1-pixel-format` | Pixel formats beyond RGB565 |  |  | The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported. | E1 of docs/plat/epaper.md (ADR 0012): PanelPixel with embedded-graphics Rgb565, Gray4, Gray2, BinaryColor; generic strips and keyboard buffer; gray goldens; informational heap-cap. Done when LCD goldens are byte-identical and the P4 speed and S3 size gates pass. |  |  |  |  |
+| `plat-epd-e2-refresh-model` | Panel backends and refresh policy |  |  | Screens get a common driver interface that knows partial and full refreshes, and the browser picks the right one. | E2 (ADR 0013): panel backend trait in the core (write, start_refresh, busy poll), PanelCaps, RefreshPolicy, present, pressed_rect, Motion snap; LCD busy() also fixes plat-defect-esp-spi-bounce. |  |  |  |  |
+| `plat-epd-e3-page-flip` | Page flipping instead of dragging |  |  | On e-paper a swipe turns the page by a screen instead of scrolling smoothly. | E3: page mode, page_up/page_down, strip cache holds previous and next page. |  |  |  |  |
+| `plat-epd-e4-sim-panel` | E-paper mode in the simulator |  |  | The PC simulator can pretend to be an e-paper screen, with slow refreshes and ghosting, so e-paper can be tested without a board. | E4: simulator backend with lcd, fastepd, epdiy and spectra profiles; the second real backend. |  |  |  |  |
+| `plat-epd-e5-s3-qemu` | E-paper estimates on S3 emulator |  |  | Speed and memory estimates for e-paper on the ESP32-S3, measured in the emulator. | E5: S3 QEMU at Gray2; estimates only. |  |  |  |  |
+| `plat-epd-e6-fastepd-backend` | FastEPD driver and PaperS3 firmware |  |  | The real e-paper driver for the M5Stack PaperS3 and its board firmware. | E6: FastEPD compiled as C with a small shim, run on a panel task; boards/m5-papers3. Compile-only until hardware. Owner: no board bought yet (2026-12-01). |  |  |  |  |
+| `plat-epd-e7-power` | Sleep for e-paper dashboards |  |  | Battery dashboards sleep between updates and wake on a timer or button. | E7: refresh_hint from meta refresh, deep-sleep and light-sleep loops. |  |  |  |  |
+| `plat-epd-hardware-gate` | First test on an e-paper board |  |  | Measure real refresh times, ghosting, grey levels and battery life on a PaperS3. | H-E: parked; the owner decided not to buy a PaperS3 for now (2026-12-01). |  |  |  |  |
 <!-- END GENERATED: table-plat -->
