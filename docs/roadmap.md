@@ -217,7 +217,7 @@ Generated on 2026-12-01.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 6 done</summary>
+<details><summary><b>Dec 2026</b>: 7 done</summary>
 
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
 - `eng-cookie-public-suffix-list`: Public suffix list for cookies (✔ done · n/a). Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left.
