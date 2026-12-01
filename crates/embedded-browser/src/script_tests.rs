@@ -1019,7 +1019,7 @@ fn script_requests_are_same_origin_only() {
             .map(|(_, r)| r.clone())
     };
     assert!(by("relative").unwrap().is_ok());
-    assert!(matches!(by("redirect"), Some(Err(NetError::Failed(_)))));
+    assert!(matches!(by("redirect"), Some(Err(NetError::Redirect(_)))));
 }
 
 #[test]

@@ -116,11 +116,21 @@ impl Response {
 
     /// The first header called `name`, compared without case.
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
+        header(&self.headers, name)
     }
+}
+
+/// The first of `headers` called `name`, compared without case.
+pub(crate) fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
+}
+
+/// Whether `url` is `http:` or `https:`.
+pub(crate) fn is_http(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,6 +141,10 @@ pub enum NetError {
     Unsupported(String),
     /// DNS, connection, TLS, I/O or protocol failure.
     Failed(String),
+    /// The server answered with a redirect the core does not follow: too many hops, a bad
+    /// or non-`http(s)` `Location`, or another origin for a [`Request::same_origin`]
+    /// request. Set by the core (`wire.rs`), never by an adapter.
+    Redirect(String),
 }
 
 impl std::fmt::Display for NetError {
@@ -139,6 +153,7 @@ impl std::fmt::Display for NetError {
             NetError::TooLarge => f.write_str("response too large"),
             NetError::Unsupported(s) => write!(f, "unsupported: {s}"),
             NetError::Failed(s) => write!(f, "failed: {s}"),
+            NetError::Redirect(s) => write!(f, "redirect: {s}"),
         }
     }
 }
@@ -240,6 +255,15 @@ pub struct FileNet {
 }
 
 impl FileNet {
+    /// Answer a `file:` request synchronously: a `GET` is [`FileNet::read`], other methods
+    /// are unsupported. For adapters that serve `file:` beside the network.
+    pub fn serve(request: &Request) -> Result<Response, NetError> {
+        match request.method {
+            Method::Get => Self::read(&request.url, request.max_bytes),
+            m => Err(NetError::Unsupported(format!("{} to file:", m.as_str()))),
+        }
+    }
+
     /// Read a `file:` URL synchronously, honouring `max_bytes`.
     pub fn read(url: &str, max_bytes: usize) -> Result<Response, NetError> {
         let parsed = url::Url::parse(url).map_err(|e| NetError::Failed(e.to_string()))?;
@@ -264,11 +288,7 @@ impl Net for FileNet {
     fn fetch(&mut self, request: Request) -> ReqId {
         self.next += 1;
         let id = ReqId(self.next);
-        let result = match request.method {
-            Method::Get => Self::read(&request.url, request.max_bytes),
-            m => Err(NetError::Unsupported(format!("{} to file:", m.as_str()))),
-        };
-        self.done.push_back((id, result));
+        self.done.push_back((id, Self::serve(&request)));
         id
     }
 

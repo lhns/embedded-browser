@@ -20,6 +20,7 @@
 
 mod folder_store;
 mod net;
+mod stream;
 
 use std::time::{Duration, Instant};
 

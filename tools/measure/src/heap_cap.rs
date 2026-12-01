@@ -23,20 +23,16 @@ use std::process::Command;
 use embedded_browser::{Browser, CUT_SHORT_ID, Config, FileNet};
 
 use crate::alloc::{self, Cat};
+use crate::gen_pages::{
+    grid_page, long_pre_page, oversized_page, prose_page, styled_pages, truncated_page,
+};
 use crate::{field, mb, opt, page_name, pages};
 
 const MB: f64 = 1024.0 * 1024.0;
 
-/// Pages reported but not gated: they run under a high cap and never fail the gate. None at
-/// the moment.
-const INFORMATIONAL: [&str; 0] = [];
-const INFORMATIONAL_CAP_MB: f64 = 64.0;
-
-/// The id of the text field at the top of the cut page, which the keyboard run taps.
+/// The id of the text field at the top of the cut page, which the keyboard run taps
+/// (`gen_pages::KB_INPUT`).
 const KB_FIELD: &str = "kbfield";
-/// The field itself, at a fixed place; every generated page starts with it.
-const KB_INPUT: &str =
-    "<input id=kbfield style='position:absolute;left:40px;top:20px;width:300px;height:40px'>";
 
 pub(crate) fn url_of(page: &str) -> String {
     let abs = std::path::absolute(page).expect("absolute path");
@@ -296,25 +292,18 @@ pub fn run(args: &[String]) {
         pages.push(grid_page());
         pages.extend(styled_pages());
     }
-    let caps = |name: &str| -> Vec<String> {
-        let k = if INFORMATIONAL.contains(&name) {
-            INFORMATIONAL_CAP_MB / cap
-        } else {
-            1.0
-        };
-        vec![
-            "--cap-mb".to_owned(),
-            (cap * k).to_string(),
-            "--total-cap-mb".to_owned(),
-            (total * k).to_string(),
-        ]
-    };
+    let caps = vec![
+        "--cap-mb".to_owned(),
+        cap.to_string(),
+        "--total-cap-mb".to_owned(),
+        total.to_string(),
+    ];
 
     // Pass 1 (engine heap alone) finds the heaviest page; pass 2 follows every page with a
     // navigation to it.
     let mut heaviest: Option<(isize, PathBuf)> = None;
     for page in &pages {
-        if let Ok(line) = spawn(wasm.as_deref(), page, &caps(&page_name(page))) {
+        if let Ok(line) = spawn(wasm.as_deref(), page, &caps) {
             let e: isize = field(&line, "engine_peak").parse().expect("engine peak");
             if heaviest.as_ref().is_none_or(|(m, _)| e > *m) {
                 heaviest = Some((e, page.clone()));
@@ -336,8 +325,7 @@ pub fn run(args: &[String]) {
     let mut failed = false;
     for page in &pages {
         let name = page_name(page);
-        let gated = !INFORMATIONAL.contains(&name.as_str());
-        let mut opts = caps(&name);
+        let mut opts = caps.clone();
         if let Some(h) = &heaviest {
             opts.extend(["--next".to_owned(), h.to_string_lossy().into_owned()]);
         }
@@ -345,7 +333,7 @@ pub fn run(args: &[String]) {
             Ok(l) => l,
             Err(err) => {
                 println!("| {name} | over cap or failed | — | — | **fail**: {err} | — | — |");
-                failed |= gated;
+                failed = true;
                 continue;
             }
         };
@@ -357,7 +345,7 @@ pub fn run(args: &[String]) {
             .max(get("nav_total_peak"))
             .max(get("second_total_peak"));
         let ok = engine as f64 <= cap * MB && device as f64 <= total * MB;
-        failed |= gated && !ok;
+        failed |= !ok;
         let shown = match get("shown") {
             -1 => "all".to_owned(),
             b => format!("{} of {}", b >> 10, get("html") >> 10),
@@ -367,12 +355,7 @@ pub fn run(args: &[String]) {
             mb(engine),
             mb(get("strip")),
             mb(device),
-            match (gated, ok) {
-                (true, true) => "pass",
-                (true, false) => "**fail**",
-                (false, true) => "under (informational)",
-                (false, false) => "over (informational, not gated)",
-            },
+            if ok { "pass" } else { "**fail**" },
             if engine as f64 <= s3 * MB {
                 "fits"
             } else {
@@ -393,7 +376,7 @@ pub fn run(args: &[String]) {
     for (first, next) in rows.iter().filter_map(|(f, n)| f.as_ref().zip(n.as_ref())) {
         let name = format!("{} then {}", page_name(first), page_name(next));
         let opts = [
-            caps(&name),
+            caps.clone(),
             vec![
                 "--next".to_owned(),
                 next.to_string_lossy().into_owned(),
@@ -449,7 +432,7 @@ pub fn run(args: &[String]) {
             c
         }
     };
-    cmd.args(caps("script-fill"));
+    cmd.args(&caps);
     let out = cmd.output().expect("spawn heap-cap-script");
     let line = String::from_utf8_lossy(&out.stdout).into_owned();
     if out.status.success() {
@@ -479,131 +462,4 @@ pub fn run(args: &[String]) {
     if failed {
         std::process::exit(1);
     }
-}
-
-/// A generated page of 50 k nodes in 0.5 MB, over `Limits::dom_nodes`: the ledger cuts it short
-/// (roadmap `eng-defect-parse-before-node-limit`). Two nodes per block, so it is the lightest
-/// per node and the heaviest per charged byte of the generated pages. Written under `target/`,
-/// not committed.
-fn oversized_page() -> PathBuf {
-    let path = PathBuf::from("target/heap-cap-oversized.html");
-    let mut html = format!("<!doctype html><title>oversized</title>{KB_INPUT}");
-    for i in 0..25_000 {
-        html.push_str(&format!("<p>paragraph {i}</p>"));
-    }
-    std::fs::write(&path, html).expect("write the oversized page");
-    path
-}
-
-/// A text page of about 36 k nodes and 1.8 MB, heavy per node (three sentences with bold,
-/// italic and a link per paragraph): without the page cut it ran out of the heap (roadmap
-/// `eng-defect-nodes-over-heap-abort`). Close to `Limits::document_bytes`, so the navigation
-/// row also shows the new document's bytes arriving while the old page was still alive
-/// (roadmap `eng-nav-heap-overhead`).
-fn truncated_page() -> PathBuf {
-    let path = PathBuf::from("target/heap-cap-truncated.html");
-    let mut html = String::from("<!doctype html><title>truncated</title><body>");
-    html.push_str(KB_INPUT);
-    for i in 0..4000 {
-        html.push_str(&format!(
-            "<p>Paragraph {i} of a long article. The quick brown fox jumps over the lazy dog,              and then it <b>runs back</b> across the field while the farmer waves.              Another sentence follows, with some <i>emphasis</i> and a <a href=\"#p{i}\">link</a>.              A last sentence ends the paragraph, long enough to wrap onto several lines of text              at this width, as the paragraphs of an encyclopedia article do.</p>"
-        ));
-    }
-    std::fs::write(&path, html).expect("write the truncated page");
-    path
-}
-
-/// 1.5 MB of log lines in one `<pre>`: a single text node, whose layout costs far more per
-/// byte than many small ones.
-fn long_pre_page() -> PathBuf {
-    let path = PathBuf::from("target/heap-cap-pre.html");
-    let mut html = format!("<!doctype html><title>pre</title>{KB_INPUT}<pre>");
-    for i in 0..30_000 {
-        html.push_str(&format!(
-            "{i:06} INFO worker-{} request handled in {} ms
-",
-            i % 16,
-            i % 97
-        ));
-    }
-    html.push_str("</pre>");
-    std::fs::write(&path, html).expect("write the pre page");
-    path
-}
-
-/// 400 paragraphs of 4 KB of plain prose: text in mid-sized blocks costs about 40 B per byte,
-/// twice what the fit without such pages charged (docs/m1/truncate.md, "Refit").
-fn prose_page() -> PathBuf {
-    let path = PathBuf::from("target/heap-cap-prose.html");
-    let line =
-        "The quick brown fox jumps over the lazy dog while the farmer waves from the field. ";
-    let para: String = line.chars().cycle().take(4096).collect();
-    let mut html = format!("<!doctype html><title>prose</title><body>{KB_INPUT}");
-    for _ in 0..400 {
-        html.push_str(&format!("<p>{para}</p>"));
-    }
-    std::fs::write(&path, html).expect("write the prose page");
-    path
-}
-
-/// 30 000 links laid out as grid items: inline elements given boxes by CSS, the tightest
-/// shape of the fit per node.
-fn grid_page() -> PathBuf {
-    let path = PathBuf::from("target/heap-cap-grid.html");
-    let mut html = format!(
-        "<!doctype html><title>grid</title>\
-         <style>body{{display:grid;grid-template-columns:repeat(8,1fr)}}</style><body>{KB_INPUT}"
-    );
-    for i in 0..30_000 {
-        html.push_str(&format!("<a href='#{i}'>link {i}</a>"));
-    }
-    std::fs::write(&path, html).expect("write the grid page");
-    path
-}
-
-/// Shapes that set the weights of the styled bound (docs/m1/truncate.md, "Style, then cut"),
-/// each large enough to be cut: `::before`/`::after` boxes, inline custom elements in one text
-/// layout, a dense table, and visible rows after hidden ones.
-fn styled_pages() -> Vec<PathBuf> {
-    let line =
-        "The quick brown fox jumps over the lazy dog while the farmer waves from the field. ";
-    let pages = [
-        (
-            "heap-cap-pseudo",
-            "<style>p::before{content:'> '}p::after{content:' <'}</style>".to_owned()
-                + &(0..6000)
-                    .map(|i| format!("<p>row {i}</p>"))
-                    .collect::<String>(),
-        ),
-        (
-            "heap-cap-inline",
-            (0..12_000)
-                .map(|i| format!("<x-row>row {i}</x-row>"))
-                .collect(),
-        ),
-        (
-            "heap-cap-cells",
-            "<table>".to_owned()
-                + &"<tr><td>x<td>x<td>x<td>x<td>x<td>x<td>x<td>x<td>x<td>x".repeat(1500),
-        ),
-        (
-            "heap-cap-hidden",
-            "<style>.h{display:none}</style>".to_owned()
-                + &(0..3000)
-                    .map(|i| format!("<div class=h><p title='hidden {i}'>{line}<b>x</b></p></div>"))
-                    .collect::<String>()
-                + &(0..3000)
-                    .map(|i| format!("<p>Visible {i}: {line}</p>"))
-                    .collect::<String>(),
-        ),
-    ];
-    pages
-        .into_iter()
-        .map(|(name, body)| {
-            let path = PathBuf::from(format!("target/{name}.html"));
-            let html = format!("<!doctype html><title>{name}</title>{KB_INPUT}{body}");
-            std::fs::write(&path, html).expect("write a styled page");
-            path
-        })
-        .collect()
 }
