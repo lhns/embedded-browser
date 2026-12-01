@@ -251,7 +251,6 @@ flowchart TB
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
 | Browser firmware for the ESP32-P4 | ⛔ blocked | Browser firmware for the ESP32-P4 board with display, touch, Wi-Fi and HTTPS. |
 | Browser firmware for the ESP32-S3 | ⛔ blocked | Browser firmware for the two ESP32-S3 boards. |
-| Smaller font set on the ESP32-S3 | ○ next | Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash. |
 | ESP32-S3 crash in first paint | ✔ fixed | The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum. |
 | Engine on the ESP32-S3 in QEMU | ✔ done · successful | The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot. |
 | ESP32-P4 speed estimated in QEMU | ✔ done · unrated | Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk. |
@@ -300,7 +299,6 @@ flowchart TB
 **host**
 
 - `js-defect-noscript-shown`: Noscript text shows when scripts run
-- `plat-s3-font-subset`: Smaller font set on the ESP32-S3
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
 - `eng-defect-sim-eventsource-close`: Closed SimNet EventSource keeps thread
@@ -350,7 +348,7 @@ Generated on 2026-12-01.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 15 done</summary>
+<details><summary><b>Dec 2026</b>: 16 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -367,6 +365,7 @@ Generated on 2026-12-01.
 - `js-lean-bindings`: Table-driven bindings for the S3 (✔ done · unrated). Make each script-visible property and method cost far less flash, so more of the script features fit on the S3.
 - `js-shared-budget`: Page and scripts share one budget (✔ done · unrated). Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit.
 - `plat-design-epaper`: Design: e-paper panel support (✔ done · unrated). Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs.
+- `plat-s3-font-subset`: Smaller font set on the ESP32-S3 (✔ done · unrated). Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash.
 
 </details>
 
@@ -445,7 +444,7 @@ Generated on 2026-12-01.
 Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 54 nodes (40 done, 2 in progress, 6 next, 1 blocked, 4 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 24 nodes (7 done, 4 next, 12 blocked, 1 parked)
+- [plat - platform](roadmap/tracks/plat.md): 24 nodes (8 done, 3 next, 12 blocked, 1 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 31 nodes (15 done, 2 next, 8 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)
