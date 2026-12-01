@@ -1,0 +1,58 @@
+# Measurement only (js-lean, docs/js/j2-design.md section 12): S3 `js` image sizes of binding
+# variants. Never merged; the branch is deleted after.
+name: meas
+on: pull_request
+jobs:
+  s3:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: main, ref: a7e3145410337ffbb6ee303fd39fc89157d0830f, features: js, variant: none }
+          - { label: nojs, ref: a7e3145410337ffbb6ee303fd39fc89157d0830f, features: '', variant: none }
+          - { label: lean0, ref: '', features: js, variant: none }
+          - { label: own20, ref: '', features: js, variant: own20 }
+          - { label: own40, ref: '', features: js, variant: own40 }
+          - { label: refl40, ref: '', features: js, variant: reflect40 }
+          - { label: stub, ref: '', features: js, variant: stub }
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Source for this variant
+        run: |
+          cp -a meas /tmp/meas
+          if [ -n "${{ matrix.ref }}" ]; then git fetch -q origin ${{ matrix.ref }} && git checkout -q ${{ matrix.ref }}; fi
+          rm -rf meas && cp -a /tmp/meas meas
+          case "${{ matrix.variant }}" in
+            own*) python3 meas/variant.py crates/embedded-browser-js/src/host/bind.rs ${{ matrix.variant }} ;;
+            reflect*) python3 meas/variant.py crates/embedded-browser-js/src/host/bind.rs ${{ matrix.variant }} ;;
+            stub) python3 meas/stub_facade.py crates/embedded-browser/src/dom.rs ;;
+          esac
+          git diff --stat
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: docker
+          file: docker/s3.Dockerfile
+          tags: eb-s3:dev
+          load: true
+          cache-from: type=gha,scope=eb-s3
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/eb-s3
+          key: eb-s3-${{ hashFiles('boards/s3-qemu-test/Cargo.toml', 'boards/s3-qemu-test/Cargo.lock', 'boards/s3-qemu-test/sdkconfig.defaults', 'boards/p4-function-ev/Cargo.lock', 'boards/p4-function-ev/sdkconfig.defaults*', 'boards/s3-qemu-browser/Cargo.lock', 'boards/s3-qemu-browser/sdkconfig.defaults', 'docker/s3.Dockerfile') }}
+          restore-keys: eb-s3-
+      - name: Build and measure
+        run: |
+          mkdir -p .cache/eb-s3 out && chmod 777 .cache/eb-s3 out
+          sudo chown -R 1000:1000 .cache/eb-s3
+          docker run --rm -v "$PWD":/src:ro -v "$PWD/out":/out -v "$PWD/.cache/eb-s3":/cache \
+            -e FEATURES="${{ matrix.features }}" eb-s3:dev bash /src/meas/build.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: meas-${{ matrix.label }}
+          path: out/*.txt
