@@ -55,12 +55,12 @@ opt-level = "s"
 [patch.crates-io]
 memmap2 = { path = "../patches/memmap2" }
 fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee879ad754aa93cac9fa90b3b3b99e49279" }
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "9dceac35b00b1a72ec265ff16edd2b25fad90bc2" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "9dceac35b00b1a72ec265ff16edd2b25fad90bc2" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "9dceac35b00b1a72ec265ff16edd2b25fad90bc2" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "9dceac35b00b1a72ec265ff16edd2b25fad90bc2" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "9dceac35b00b1a72ec265ff16edd2b25fad90bc2" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "9dceac35b00b1a72ec265ff16edd2b25fad90bc2" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "97958da9e7f9eb4ea0d1c731acd546577824a98b" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "97958da9e7f9eb4ea0d1c731acd546577824a98b" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "97958da9e7f9eb4ea0d1c731acd546577824a98b" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "97958da9e7f9eb4ea0d1c731acd546577824a98b" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "97958da9e7f9eb4ea0d1c731acd546577824a98b" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "97958da9e7f9eb4ea0d1c731acd546577824a98b" }
 parley = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
 parley_engine = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
 fontique = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }

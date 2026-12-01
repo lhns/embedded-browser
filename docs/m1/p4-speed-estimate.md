@@ -94,13 +94,17 @@ After the changes, scene / fine / convert per frame: dashboard 207 / 247 / 24, a
 - **Links barely moved.** Each list item is its own inline root, which Blitz already culled, so its cost is the visible glyphs themselves.
 
 **Open levers:**
-- **Dashboard shadows**, the largest (43 % of its raster on the scalar profile, a ring around each box stays). Branch `raster-shadow-hole-experiment` of the Blitz fork draws an opaque box's blurred shadow only around a whole-pixel hole under its background.
+- **Dashboard shadows**, the largest (43 % of its raster on the scalar profile, a ring around each box stays). Done in the follow-up below (owner decision): the Blitz fork draws an opaque box's blurred shadow only around a whole-pixel hole under its background.
   - Host scalar counts: dashboard frame −15 %, card press −36 % on top of the renderer change.
-  - It is not bit-exact. vello_cpu's shadow painter accumulates its position from the start of each span, so the clip seams move rare pixels by one RGB565 step: 3 pixels of 1.8 M on a synthetic shadow page, none in the corpus. This needs an owner call.
+  - It is not bit-exact. vello_cpu's shadow painter accumulates its position from the start of each span, so the clip seams move rare pixels by one RGB565 step: 3 pixels of 1.8 M on a synthetic shadow page, none in the corpus.
 - **Per-glyph cost:** vello_cpu reruns hinting and strip generation for every glyph it draws.
   - Its glyph atlas (`set_glyph_caching`) changes the goldens.
   - A cache of hinted outlines would be exact, but it belongs in glifo or vello_cpu, outside our forks.
 - **Taller bands** would cut the glyphs drawn twice at band edges, but they change pixels: a band and a full canvas round glyph edges differently.
+
+### Follow-up: the shadow hole (owner decision 2026-12-01)
+
+The owner accepted the shadow shortcut: Blitz fork `97958da9` (ADR 0009 amendment). The corpus goldens, host and S3 QEMU, are unchanged; on a synthetic page of 60 shadowed boxes at fractional positions, 3 of 1.8 M pixels move by one RGB565 step. P4 counts (estimates): dashboard frame 479.7 → 421.1 M (1.05–2.11 s), fine raster 246.5 → 181.2 M; card press 68.5 → 48.2 M (121–241 ms). The other pages do not change. The baseline is regenerated.
 
 ## Method
 
