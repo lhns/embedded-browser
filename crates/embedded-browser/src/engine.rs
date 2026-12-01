@@ -2318,34 +2318,30 @@ pub(crate) fn to_rgb565(r: u32, g: u32, b: u32, t: u32) -> u16 {
     ((q(r, 31) << 11) | (q(g, 63) << 5) | q(b, 31)) as u16
 }
 
-/// [`to_rgb565`]'s channel levels per threshold: `[t][c]` for 5 and 6 bits.
-static LEVELS5: [[u8; 256]; 16] = levels(31);
-static LEVELS6: [[u8; 256]; 16] = levels(63);
+/// [`to_rgb565`]'s division by table: `c * max = 255 * k + r`, packed as `k << 8 | r`. A
+/// threshold's offset (under 255) then adds one level when `r + offset >= 255`. 1 KB, where
+/// a table per threshold would be 8 KB of flash on images at their size budget.
+static SPLIT5: [u16; 256] = split(31);
+static SPLIT6: [u16; 256] = split(63);
 
-const fn levels(max: u32) -> [[u8; 256]; 16] {
-    let mut out = [[0; 256]; 16];
-    let mut t = 0;
-    while t < 16 {
-        let offset = (2 * t as u32 + 1) * 255 / 32;
-        let mut c = 0;
-        while c < 256 {
-            out[t][c] = ((c as u32 * max + offset) / 255) as u8;
-            c += 1;
-        }
-        t += 1;
+const fn split(max: u32) -> [u16; 256] {
+    let mut out = [0; 256];
+    let mut c = 0;
+    while c < 256 {
+        let v = c as u32 * max;
+        out[c] = ((v / 255) << 8 | v % 255) as u16;
+        c += 1;
     }
     out
 }
 
 /// One row of premultiplied RGBA over an opaque white canvas, as dithered RGB565 appended to
-/// `out`: [`to_rgb565`] with the [`BAYER`] threshold of page point `(x0 + col, y)`, by table.
+/// `out`: [`to_rgb565`] with the [`BAYER`] threshold of page point `(x0 + col, y)`.
 pub(crate) fn convert_row(line: &[u8], x0: u32, y: u32, out: &mut Vec<u16>) {
     let row = BAYER[(y & 3) as usize];
-    // The thresholds repeat every 4 columns: one pair of tables per column of a group.
-    let tables: [(&[u8; 256], &[u8; 256]); 4] = std::array::from_fn(|k| {
-        let t = row[(x0 as usize + k) & 3] as usize;
-        (&LEVELS5[t], &LEVELS6[t])
-    });
+    // The thresholds repeat every 4 columns: one offset per column of a group.
+    let offsets: [u16; 4] =
+        std::array::from_fn(|k| ((2 * row[(x0 as usize + k) & 3] + 1) * 255 / 32) as u16);
     let start = out.len();
     out.resize(start + line.len() / 4, 0);
     let dst = &mut out[start..];
@@ -2353,17 +2349,17 @@ pub(crate) fn convert_row(line: &[u8], x0: u32, y: u32, out: &mut Vec<u16>) {
     let mut src = line.chunks_exact(16);
     for (d, p) in (&mut groups).zip(&mut src) {
         for k in 0..4 {
-            d[k] = pixel(&p[4 * k..4 * k + 4], tables[k]);
+            d[k] = pixel(&p[4 * k..4 * k + 4], offsets[k]);
         }
     }
     let rest = src.remainder();
     for (k, d) in groups.into_remainder().iter_mut().enumerate() {
-        *d = pixel(&rest[4 * k..4 * k + 4], tables[k]);
+        *d = pixel(&rest[4 * k..4 * k + 4], offsets[k]);
     }
 }
 
 #[inline(always)]
-fn pixel(p: &[u8], (l5, l6): (&[u8; 256], &[u8; 256])) -> u16 {
+fn pixel(p: &[u8], offset: u16) -> u16 {
     if p[3] == 0 {
         // Transparent: white, exact at every threshold.
         return 0xffff;
@@ -2371,8 +2367,11 @@ fn pixel(p: &[u8], (l5, l6): (&[u8; 256], &[u8; 256])) -> u16 {
     let a = 255 - p[3];
     // `c <= alpha` in premultiplied RGBA, so `c + 255 - alpha` stays within a byte; saturating
     // is `to_rgb565`'s clamp otherwise.
-    let c = |v: u8| usize::from(v.saturating_add(a));
-    (u16::from(l5[c(p[0])]) << 11) | (u16::from(l6[c(p[1])]) << 5) | u16::from(l5[c(p[2])])
+    let q = |table: &[u16; 256], v: u8| {
+        let kr = table[usize::from(v.saturating_add(a))];
+        (kr >> 8) + u16::from((kr & 0xff) + offset >= 255)
+    };
+    (q(&SPLIT5, p[0]) << 11) | (q(&SPLIT6, p[1]) << 5) | q(&SPLIT5, p[2])
 }
 
 /// The node whose box carries `id`'s paint: inline spans and text have no box of their

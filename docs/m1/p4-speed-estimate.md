@@ -90,7 +90,7 @@ Roadmap node `eng-raster-speed`. The same suite. The frame and the press are now
 
 After the changes, scene / fine / convert per frame: dashboard 207 / 247 / 24, article 262 / 47 / 24, links 276 / 24 / 24, bigpage 247 / 51 / 25, textpage 286 / 25 / 25.
 
-- **Memory:** there is no scene cache. There is still one renderer, whose caches now survive a size change, plus 8 KB of static tables. Heap-cap, main to this change: the worst case rose by 0.01 MB engine (11.51 to 11.52 MB) and 0.02 MB device (15.13 to 15.15 MB), since the renderer's caches survive a damage rect. Pages with much text off the bands got cheaper, because fewer glyphs pass through vello's caches: heap-cap-pre 8.81 to 6.32 MB, heap-cap-inline 9.17 to 7.94, heap-cap-prose 10.02 to 9.42.
+- **Memory:** there is no scene cache. There is still one renderer, whose caches now survive a size change, plus 1 KB of static tables (the S3 JS image is 10 KB under its 8 MiB budget on main, so the 8 KB per-threshold tables were too big). Heap-cap, main to this change: the worst case rose by 0.01 MB engine (11.51 to 11.52 MB) and 0.02 MB device (15.13 to 15.15 MB), since the renderer's caches survive a damage rect. Pages with much text off the bands got cheaper, because fewer glyphs pass through vello's caches: heap-cap-pre 8.81 to 6.32 MB, heap-cap-inline 9.17 to 7.94, heap-cap-prose 10.02 to 9.42.
 - **Links barely moved.** Each list item is its own inline root, which Blitz already culled, so its cost is the visible glyphs themselves.
 
 **Open levers:**
