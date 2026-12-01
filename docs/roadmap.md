@@ -217,10 +217,11 @@ Generated on 2026-12-01.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 6 done</summary>
+<details><summary><b>Dec 2026</b>: 7 done</summary>
 
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
 - `eng-cookie-public-suffix-list`: Public suffix list for cookies (✔ done · n/a). Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left.
+- `eng-decide-shadow-shortcut`: Shadow shortcut: accept one-step pixel changes (✔ done · n/a). The owner chose to draw box shadows faster even though, rarely, a pixel comes out one colour step different.
 - `eng-raster-speed`: Raster speed: profile and pixel-identical fixes (✔ done · unrated). Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4.
 - `js-decide-j2-design`: Accept the J2 script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
 - `js-j2-net-streams`: Streaming connections on the network seam (✔ done · unrated). Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods.
@@ -302,7 +303,7 @@ Generated on 2026-12-01.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 46 nodes (39 done, 3 next, 3 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 47 nodes (40 done, 3 next, 3 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 11 nodes (6 done, 5 blocked)
 - [js - JavaScript](roadmap/tracks/js.md): 24 nodes (9 done, 1 next, 8 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)

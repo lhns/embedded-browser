@@ -52,6 +52,7 @@ gantt
     Text cut mid-word :eng_defect_cut_mid_word, 2026-11-30, 2026-11-30
     Styled cut - the gaps :eng_cut_gaps, 2026-11-30, 2026-11-30
     Raster speed - profile and pixel-identi… :eng_raster_speed, 2026-12-01, 2026-12-01
+    Shadow shortcut - accept one-step pixel… :eng_decide_shadow_shortcut, 2026-12-01, 2026-12-01
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     S3 crash in first paint :plat_defect_s3_paint_crash, 2026-11-27, 2026-11-28
