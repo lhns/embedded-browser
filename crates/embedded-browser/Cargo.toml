@@ -12,6 +12,9 @@ publish = true
 # For tools/measure: raises `STRIP_ALLOC` while the strip cache allocates a band buffer, so a
 # counting allocator can attribute strip memory exactly (docs/m1/heap.md). No cost when off.
 alloc-tag = []
+# The speed suite (`bench` module) and its load-phase timers, for the P4 firmware's speed
+# estimate in QEMU and `measure speed` (docs/m1/p4-speed-estimate.md). No cost when off.
+bench = []
 
 [dependencies]
 embedded-browser-assets = { path = "../embedded-browser-assets" }

@@ -25,6 +25,8 @@
 //! }
 //! ```
 
+#[cfg(feature = "bench")]
+pub mod bench;
 mod blob;
 mod cache;
 mod cookies;
@@ -34,6 +36,7 @@ mod engine;
 mod events;
 mod keyboard;
 mod net;
+mod phase;
 mod strips;
 mod wire;
 #[cfg(feature = "alloc-tag")]

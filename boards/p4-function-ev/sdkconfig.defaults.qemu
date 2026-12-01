@@ -2,3 +2,7 @@
 # Use: ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.qemu"
 # QEMU's esp32p4 does not answer the PSRAM chip probe: boot on without PSRAM, main() adds the window.
 CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+# Every malloc tries PSRAM first, as on boards/s3-qemu-browser: with the hardware default of 256 the
+# speed suite's larger pages (bigpage) fill the 596 KB of internal RAM with small blocks and abort
+# (docs/m1/p4-speed-estimate.md). main() passes this value to heap_caps_malloc_extmem_enable.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0
