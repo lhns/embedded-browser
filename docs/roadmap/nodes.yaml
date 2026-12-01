@@ -699,6 +699,25 @@
   plain: "Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods."
   notes: "Done when: Net has defaulted open/send/close/poll_stream, Method is #[non_exhaustive] (it is not today) with Put, Delete, Patch, Head and Options, the cookie layer covers streams, SimNet implements WebSocket (tungstenite) and streaming GET, and a fixture Net replays corpus fixtures for tests (docs/js/j2-design.md section 6). Can run in parallel with js-j2-script-hook."
 
+- id: js-defect-j2-hook-review
+  title: "Script hook: uncharged writes and rule gaps"
+  track: js
+  kind: defect
+  state: done
+  outcome: unrated
+  evidence: ["docs/js/j2-design.md", "crates/embedded-browser/src/dom.rs", "crates/embedded-browser/src/script_tests.rs"]
+  verdict_quote: ""
+  headline: "Scripts could write past the page heap (30 MB on a 2 MB budget), detached fragments loaded images, template content could be freed under its template"
+  depends_on: [js-j2-script-hook]
+  replaced_by: []
+  lane: host
+  start: 2026-12-01
+  end: 2026-12-01
+  folded: []
+  overview: false
+  plain: "A review of the script hook found ways for page scripts to use more memory than the page is allowed, and a few rules that were only half enforced."
+  notes: "Found 2026-12-01 by an independent review of #40 with probe tests. Fixed: connected text, comment text and inline style charged and room-checked; written bytes per node so detaching parsed attributes no longer undercounts; parses bounded up front (10 000 nodes, depth 256, worst-case charge) with failed parses' slots counted; loads queued by a detached parse ended at once; template content charged, not releasable alone, dropped with its template, own copy per deep clone; set_text on an element all or nothing; a script cut before start turns scripts off; run_tasks gets the tick's remaining JS budget; the charge room leaves space for the cut note. Each fix has a test that failed before it (design section 11)."
+
 - id: js-j2-quickjs-host
   title: "QuickJS script host and size probe"
   track: js
