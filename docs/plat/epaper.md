@@ -1,6 +1,6 @@
 # E-paper support (design)
 
-Roadmap node `plat-design-epaper`. Date: 2026-12-01, main at b165523; revised the same day after the owner's answers. Chunks E1 (pixel formats) and E2 (panel trait and refresh model) are built (2026-12-02); the rest is design. Decision records:
+Roadmap node `plat-design-epaper`. Date: 2026-12-01, main at b165523; revised the same day after the owner's answers. Chunks E1 (pixel formats), E2 (panel trait and refresh model) and E3 (page flip) are built (2026-12-02); the rest is design. Decision records:
 - [ADR 0012](../adr/0012-panel-pixel-format.md): the pixel format (Accepted, built in E1);
 - [ADR 0013](../adr/0013-panel-backend-trait.md): the panel backend trait (Accepted, built in E2).
 
@@ -222,14 +222,17 @@ pub struct PanelCaps {
 
 ### 4. Scrolling
 
-- `Config::scroll: ScrollMode`, either `Drag` (today, the default) or `Page { overlap: u16 }`.
-  - In `Page`, a touch past `tap_slop` does not move the page. On release, a vertical swipe over about 1/8 of the screen flips by `height - overlap` (default overlap 1/10 of the screen), clamped to the page.
+Built in E3:
+- `Config::scroll: ScrollMode`, either `Drag` (the default, unchanged) or `Page { overlap: u16 }`; `ScrollMode::page(height)` gives the default overlap, a tenth of the screen.
+  - In `Page`, a touch past `tap_slop` does not move the page; it still cancels the press (no click, no `:active`). On release, a swipe that is more vertical than sideways and at least 1/8 of the screen flips by `Config::page_step()`, `height - overlap`, clamped to the page. The last flip stops at the end of the page, so the one back is a whole step from there.
   - There is no drag-follow and no fling.
-  - `Browser::page_down()` and `page_up()` serve buttons.
+  - `Browser::page_down()` and `page_up()` serve buttons. They work in `Drag` too, by the screen less a tenth. Both count as input for `present`'s rest wait, as a touch does.
+  - A flip changes the scroll, so the render is `FrameKind::Flip` and the policy refreshes the whole screen without a flash (unless a full refresh is due).
   - Tap zones are rejected: they collide with links and controls.
-- **Strip cache for whole pages:** `strip_margin = height - overlap`, so the window holds the previous page, the screen and the next page.
-  - Prefetch fills the next page while idle, so a flip is a blit plus one whole-screen update, with no raster on the critical path.
+- **Strip cache for whole pages:** `Config::cache_margin()` is `height - overlap` in `Page` (`strip_margin` is not used), so the window holds the previous page, the screen and the next page, and `strip_cache_bytes()` bounds it.
+  - Prefetch fills the window while idle, so a flip after idle is a blit plus one whole-screen update, with no raster on the critical path (tested by the raster counter).
   - `scroll_raster_budget_us` (#41) governs drag frames only and has no effect in `Page`.
+  - `heap-cap`'s e-paper run now sets `Page { overlap: 54 }` instead of the equal margin by hand.
 
 ### 5. Animations and transitions
 

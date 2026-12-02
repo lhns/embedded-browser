@@ -31,7 +31,7 @@ use embedded_browser::embedded_graphics_core::pixelcolor::{Gray2, Rgb565};
 use embedded_browser::instrument::{CUT_SHORT_ID, Mark, ON_MARK};
 use embedded_browser::{
     Browser, Config, FileNet, Limits, Net, NetError, NoScripts, NoStore, PanelPixel, ReqId,
-    Request, Response,
+    Request, Response, ScrollMode,
 };
 
 use crate::alloc::{self, Cat};
@@ -70,14 +70,14 @@ fn s3_config() -> Config {
 }
 
 /// A PaperS3-like e-paper config (docs/plat/epaper.md, section 6): the S3 tier's limits at
-/// 960x540, with page-mode strip margins (a 54-row overlap, so the window holds the previous
-/// and next page).
+/// 960x540, in page mode with a 54-row overlap, so the strip window holds the previous and
+/// next page (a margin of 486 rows).
 fn epaper_config() -> Config {
     let s3 = s3_config();
     Config {
         width: 960,
         height: 540,
-        strip_margin: 540 - 54,
+        scroll: ScrollMode::Page { overlap: 54 },
         limits: Limits {
             image_pixels: 960 * 540,
             ..s3.limits

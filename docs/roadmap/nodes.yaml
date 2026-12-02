@@ -2171,20 +2171,20 @@
   title: "Page flipping instead of dragging"
   track: plat
   kind: feature
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["docs/plat/epaper.md"]
+  evidence: ["docs/plat/epaper.md", "crates/embedded-browser/src/engine/input.rs", "crates/embedded-browser/src/scroll_tests.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: [plat-epd-e2-refresh-model]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-02
+  end: 2026-12-02
   folded: []
   overview: false
   plain: "On e-paper a swipe turns the page by a screen instead of scrolling smoothly."
-  notes: "E3: page mode, page_up/page_down, strip cache holds previous and next page."
+  notes: "E3: page mode, page_up/page_down, strip cache holds previous and next page. Done 2026-12-02: Config::scroll = ScrollMode::{Drag (default, unchanged), Page { overlap }}; in Page a touch past the slop is cancelled but moves nothing, and on release a vertical swipe of at least 1/8 screen flips by Config::page_step() (screen less overlap), clamped, no fling; Browser::page_down/page_up for buttons (also in Drag, screen less a tenth); Config::cache_margin() is one flip in Page, so the window holds the previous and next page and a flip after idle rasters nothing (tested with the raster counter); a flip renders as FrameKind::Flip, a non-flashing whole-screen refresh through present. Tap zones out (they collide with links). heap-cap's e-paper run uses Page { overlap: 54 }, the same 486-row margin."
 
 - id: plat-epd-e4-sim-panel
   title: "E-paper mode in the simulator"
