@@ -40,6 +40,24 @@ pub(crate) fn truncated_page() -> PathBuf {
     path
 }
 
+/// A text page of about 3 MB, over the P4's `document_bytes` (2 MB) and far over the S3's: the
+/// download is cut at the limit and the page shows the first part with the note
+/// (docs/m1/streaming-and-images.md, slice A1). Written under `target/`, not committed.
+pub(crate) fn bigdoc_page() -> PathBuf {
+    let path = PathBuf::from("target/heap-cap-bigdoc.html");
+    let mut html = String::from("<!doctype html><title>bigdoc</title><body>");
+    html.push_str(KB_INPUT);
+    let mut i = 0;
+    while html.len() < 3 << 20 {
+        html.push_str(&format!(
+            "<p>Paragraph {i} of a very long article. The quick brown fox jumps over the lazy dog, and then it <b>runs back</b> across the field while the farmer waves. Another sentence follows, with some <i>emphasis</i> and a <a href=\"#p{i}\">link</a>.</p>"
+        ));
+        i += 1;
+    }
+    std::fs::write(&path, html).expect("write the big document page");
+    path
+}
+
 /// 1.5 MB of log lines in one `<pre>`: a single text node, whose layout costs far more per
 /// byte than many small ones.
 pub(crate) fn long_pre_page() -> PathBuf {

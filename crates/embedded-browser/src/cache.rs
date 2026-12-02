@@ -309,7 +309,8 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
     /// A 200 from the network: keep it unless it says `no-store` or is over the limit.
     fn store_response(&mut self, p: &Pending, r: &Response) {
         let key = key(&p.url);
-        if no_store(r) {
+        // A cut body would later be served as the whole page.
+        if no_store(r) || r.truncated {
             return self.drop_entry(&key);
         }
         let now = self.now();

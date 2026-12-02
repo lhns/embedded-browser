@@ -2399,16 +2399,16 @@
   title: "Cut big pages, do not refuse"
   track: eng
   kind: feature
-  state: next
+  state: done
   outcome: unrated
   evidence: ["docs/m1/streaming-and-images.md"]
   verdict_quote: ""
-  headline: ""
+  headline: "Pages over document_bytes are cut with a note, not refused"
   depends_on: [eng-engine-split, eng-defect-s3-page-heap-over-tier]
   replaced_by: []
   lane: host
-  start: 
-  end: 
+  start: 2026-12-02
+  end: 2026-12-02
   folded: []
   overview: false
   plain: "A page larger than the size limit shows its first part with a note, instead of an error page."

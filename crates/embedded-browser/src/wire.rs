@@ -101,12 +101,18 @@ fn has_header(r: &Request, name: &str) -> bool {
 }
 
 impl<N: Net> WireNet<'_, N> {
-    fn finish(&mut self, max: usize, mut r: Response) -> Result<Response, NetError> {
+    fn finish(&mut self, request: &Request, mut r: Response) -> Result<Response, NetError> {
         let encoding = r.header("content-encoding").map(str::to_owned);
         if let Some(encoding) = encoding
             && !r.body.is_empty()
         {
-            r.body = encoding::decode(&encoding, &r.body, max)?;
+            (r.body, r.truncated) = encoding::decode(
+                &encoding,
+                &r.body,
+                request.max_bytes,
+                request.truncate,
+                r.truncated,
+            )?;
             r.headers.retain(|(k, _)| {
                 !k.eq_ignore_ascii_case("content-encoding")
                     && !k.eq_ignore_ascii_case("content-length")
@@ -280,7 +286,7 @@ impl<N: Net> Net for WireNet<'_, N> {
                 Ok(r) => {
                     self.store_cookies(&r.url, &r.headers);
                     if !is_redirect(r.status, &r.headers) {
-                        self.finish(flight.request.max_bytes, r)
+                        self.finish(&flight.request, r)
                     } else if flight.left == 0 {
                         Err(NetError::Redirect("too many hops".into()))
                     } else {
