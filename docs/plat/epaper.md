@@ -1,8 +1,8 @@
 # E-paper support (design)
 
-Roadmap node `plat-design-epaper`. Date: 2026-12-01, main at b165523; revised the same day after the owner's answers. Design only: no code has changed. Decision records (both Proposed):
-- [ADR 0012](../adr/0012-panel-pixel-format.md): the pixel format;
-- [ADR 0013](../adr/0013-panel-backend-trait.md): the panel backend trait.
+Roadmap node `plat-design-epaper`. Date: 2026-12-01, main at b165523; revised the same day after the owner's answers. Chunk E1 (pixel formats) is built (2026-12-02); the rest is design. Decision records:
+- [ADR 0012](../adr/0012-panel-pixel-format.md): the pixel format (Accepted, built in E1);
+- [ADR 0013](../adr/0013-panel-backend-trait.md): the panel backend trait (Proposed).
 
 Today the engine draws dithered RGB565 to LCD panels (P4 1024x600 DSI, then S3 800x480). E-paper changes four things:
 - the pixel format: gray levels or a small palette;
@@ -108,10 +108,11 @@ The conversion from premultiplied RGBA to the panel format happens in one place:
 
 ```rust
 pub trait PanelPixel: PixelColor + 'static {   // implemented by the core for embedded-graphics types
-    type Px: Copy + Default + Send + 'static;  // u16 for Rgb565, u8 (the luma) for gray
+    type Px: Copy + Default + Send + 'static;  // u16 for Rgb565, u8 (the gray level, 0 black) for gray
     const WHITE: Self::Px;
     /// One row of premultiplied RGBA over white, dithered at page point (x0 + col, y).
     fn convert_row(rgba: &[u8], x0: u32, y: u32, out: &mut Vec<Self::Px>);
+    fn color(px: Self::Px) -> Self;            // added in E1, for render(DrawTarget); the trait is sealed
 }
 // impls: Rgb565 (today's convert_row, BAYER and tables), Gray4, Gray2, BinaryColor
 ```
