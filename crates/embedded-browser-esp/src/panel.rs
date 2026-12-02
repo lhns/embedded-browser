@@ -20,6 +20,8 @@ use embedded_browser::embedded_graphics_core::primitives::{PointsIter, Rectangle
 use embedded_browser::{Area, Panel, PanelCaps, Rect};
 use esp_idf_svc::sys::{self, EspError};
 
+use crate::transfer::{Lost, Tracker};
+
 /// An `esp_lcd` panel (RGB, MIPI-DSI, SPI, I80 or QEMU's virtual RGB panel).
 ///
 /// The engine's bands live in PSRAM, which panel DMA often cannot read (QEMU's panel
@@ -32,6 +34,12 @@ use esp_idf_svc::sys::{self, EspError};
 /// an in-flight flag. [`Panel::busy`] reads it, and the bounce buffer is refilled only once it
 /// is clear: a write of several chunks waits for each chunk's transfer, yielding, for at
 /// most a second (the one bounded wait, ADR 0013).
+///
+/// A transfer that does not finish in that second, or whose queueing fails part-way, is
+/// *lost*: it may still read the bounce buffer. From then on `write` and `start_refresh`
+/// return an error and `busy` is false (a failed panel, not a busy one), and the panel never
+/// reuses or frees the buffer. The app recovers by dropping the panel and creating a new one
+/// (and a new IO); a dropped lost panel leaks its bounce buffer and flag.
 pub struct EspLcdPanel {
     handle: sys::esp_lcd_panel_handle_t,
     size: Size,
@@ -39,9 +47,10 @@ pub struct EspLcdPanel {
     bounce_px: usize,
     swap_bytes: bool,
     caps: PanelCaps,
-    /// A queued transfer may still read the bounce buffer. Boxed: the IO's callback holds its
-    /// address.
-    in_flight: Box<AtomicBool>,
+    /// A queued transfer may still read the bounce buffer. In internal RAM (see
+    /// [`transfer_done`]): the IO's callback holds its address.
+    in_flight: *mut AtomicBool,
+    tracker: Tracker,
     /// The panel IO whose transfers are queued, once registered.
     io: Option<sys::esp_lcd_panel_io_handle_t>,
 }
@@ -50,13 +59,18 @@ pub struct EspLcdPanel {
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// `on_color_trans_done`, in interrupt context: one atomic store.
+///
+/// With `CONFIG_SPI_MASTER_ISR_IN_IRAM` the SPI interrupt runs while the flash cache is
+/// disabled, so this function is in IRAM and touches only internal RAM: the flag is allocated
+/// with `MALLOC_CAP_INTERNAL`, and `store` on a bool is a plain store (no libcall).
+#[unsafe(link_section = ".iram1.eb_transfer_done")]
 unsafe extern "C" fn transfer_done(
     _io: sys::esp_lcd_panel_io_handle_t,
     _edata: *mut sys::esp_lcd_panel_io_event_data_t,
     ctx: *mut c_void,
 ) -> bool {
-    // SAFETY: `ctx` is the panel's boxed flag, registered in `with_panel_io` and unregistered
-    // in Drop before the box is freed.
+    // SAFETY: `ctx` is the panel's flag, registered in `with_panel_io`; Drop unregisters it
+    // before freeing the flag, and a lost panel never frees it.
     unsafe { &*(ctx as *const AtomicBool) }.store(false, Ordering::Release);
     false
 }
@@ -124,11 +138,25 @@ impl EspLcdPanel {
                 sys::MALLOC_CAP_DMA | sys::MALLOC_CAP_INTERNAL | sys::MALLOC_CAP_8BIT,
             )
         } as *mut u16;
-        if bounce.is_null() {
-            // SAFETY: the caller handed us the handle.
-            unsafe { sys::esp_lcd_panel_del(handle) };
+        // SAFETY: plain allocation, checked for null. Internal RAM: the callback reads it with
+        // the flash cache possibly off.
+        let flag = unsafe {
+            sys::heap_caps_malloc(
+                std::mem::size_of::<AtomicBool>(),
+                sys::MALLOC_CAP_INTERNAL | sys::MALLOC_CAP_8BIT,
+            )
+        } as *mut AtomicBool;
+        if bounce.is_null() || flag.is_null() {
+            // SAFETY: the caller handed us the handle; both are null or allocated above.
+            unsafe {
+                sys::esp_lcd_panel_del(handle);
+                sys::heap_caps_free(bounce as *mut _);
+                sys::heap_caps_free(flag as *mut _);
+            }
             return Err(EspError::from_infallible::<{ sys::ESP_ERR_NO_MEM }>());
         }
+        // SAFETY: non-null, sized and aligned for an AtomicBool.
+        unsafe { flag.write(AtomicBool::new(false)) };
         Ok(Self {
             handle,
             size: Size::new(width.into(), height.into()),
@@ -136,7 +164,8 @@ impl EspLcdPanel {
             bounce_px,
             swap_bytes: false,
             caps: PanelCaps::lcd(bounce_px * 2),
-            in_flight: Box::new(AtomicBool::new(false)),
+            in_flight: flag,
+            tracker: Tracker::default(),
             io: None,
         })
     }
@@ -144,6 +173,9 @@ impl EspLcdPanel {
     /// Draw through `io`, whose transfers are queued (SPI, I80): register its
     /// `on_color_trans_done`, so [`Panel::busy`] and the bounce buffer follow the transfers.
     /// This replaces a callback registered on `io` before; the panel unregisters it on drop.
+    /// A panel takes one IO: a second call returns `ESP_ERR_INVALID_STATE` (and drops the
+    /// panel, as any error here does), because the first IO's callback would be left with a
+    /// dangling context.
     ///
     /// # Safety
     ///
@@ -152,10 +184,13 @@ impl EspLcdPanel {
         mut self,
         io: sys::esp_lcd_panel_io_handle_t,
     ) -> Result<Self, EspError> {
+        if self.io.is_some() {
+            return Err(EspError::from_infallible::<{ sys::ESP_ERR_INVALID_STATE }>());
+        }
         let cbs = sys::esp_lcd_panel_io_callbacks_t {
             on_color_trans_done: Some(transfer_done),
         };
-        let ctx = &*self.in_flight as *const AtomicBool as *mut c_void;
+        let ctx = self.in_flight as *mut c_void;
         // SAFETY: a live IO handle (caller); `cbs` is read during the call, `ctx` lives until
         // Drop unregisters it.
         sys::esp!(unsafe { sys::esp_lcd_panel_io_register_event_callbacks(io, &cbs, ctx) })?;
@@ -172,8 +207,9 @@ impl EspLcdPanel {
     /// Draw `rows` rows of `width` pixels from the bounce buffer at (`x`, `y`).
     fn flush(&mut self, x: i32, y: i32, width: u32, rows: u32) -> Result<(), EspError> {
         // Set before the transfer is queued, so its callback cannot come first.
-        if self.io.is_some() {
-            self.in_flight.store(true, Ordering::Release);
+        let queued = self.io.is_some();
+        if queued {
+            self.tracker.begin(self.flag()).map_err(lost_error)?;
         }
         // SAFETY: the handle is a live panel and the buffer holds width * rows pixels.
         let result = sys::esp!(unsafe {
@@ -186,11 +222,17 @@ impl EspLcdPanel {
                 self.bounce as *const _,
             )
         });
-        if result.is_err() {
-            // Nothing was queued, so no callback will clear it.
-            self.in_flight.store(false, Ordering::Release);
+        if result.is_err() && queued {
+            // The IO splits a large buffer, so earlier chunks may be queued and the callback
+            // fires only after the last: the buffer cannot be reused or freed safely.
+            self.tracker.queue_failed();
         }
         result
+    }
+
+    fn flag(&self) -> &AtomicBool {
+        // SAFETY: allocated and initialised in `from_raw`; freed only in Drop, or never.
+        unsafe { &*self.in_flight }
     }
 
     /// The bounce buffer, once no transfer reads it.
@@ -200,16 +242,14 @@ impl EspLcdPanel {
         Ok(unsafe { std::slice::from_raw_parts_mut(self.bounce, self.bounce_px) })
     }
 
-    /// Yield until the queued transfer is done, for at most [`TRANSFER_TIMEOUT`].
-    fn wait_transfer(&self) -> Result<(), EspError> {
-        let start = Instant::now();
-        while self.in_flight.load(Ordering::Acquire) {
-            if start.elapsed() > TRANSFER_TIMEOUT {
-                return Err(EspError::from_infallible::<{ sys::ESP_ERR_TIMEOUT }>());
-            }
-            std::thread::yield_now();
-        }
-        Ok(())
+    /// Yield until the queued transfer is done, for at most [`TRANSFER_TIMEOUT`]; after that
+    /// it is lost.
+    fn wait_transfer(&mut self) -> Result<(), EspError> {
+        // SAFETY: as in `flag`; a separate borrow of the tracker.
+        let flag = unsafe { &*self.in_flight };
+        self.tracker
+            .wait(flag, TRANSFER_TIMEOUT)
+            .map_err(lost_error)
     }
 
     /// `rows` rows of `width` pixels from `colors` to (`x`, `y`), through the bounce buffer.
@@ -221,6 +261,9 @@ impl EspLcdPanel {
         height: u32,
         mut colors: impl Iterator<Item = u16>,
     ) -> Result<(), EspError> {
+        if self.tracker.is_lost() {
+            return Err(lost_error(Lost::Already));
+        }
         if width == 0 || height == 0 {
             return Ok(());
         }
@@ -241,6 +284,13 @@ impl EspLcdPanel {
     }
 }
 
+fn lost_error(lost: Lost) -> EspError {
+    match lost {
+        Lost::TimedOut => EspError::from_infallible::<{ sys::ESP_ERR_TIMEOUT }>(),
+        Lost::Already => EspError::from_infallible::<{ sys::ESP_ERR_INVALID_STATE }>(),
+    }
+}
+
 fn raw(color: Rgb565) -> u16 {
     RawU16::from(color).into_inner()
 }
@@ -250,6 +300,14 @@ impl Drop for EspLcdPanel {
         // A transfer still queued reads the bounce buffer, and the IO (which outlives the
         // panel) would call back into the flag: wait it out, then unregister.
         let _ = self.wait_transfer();
+        if self.tracker.is_lost() {
+            // The transfer may still run: DMA may read the bounce buffer and the callback may
+            // write the flag later. Leak both, and leave the callback registered. The panel
+            // itself is not read by DMA, so it is deleted.
+            // SAFETY: the handle is owned (`from_raw`), and nothing uses it after this.
+            unsafe { sys::esp_lcd_panel_del(self.handle) };
+            return;
+        }
         if let Some(io) = self.io {
             let none = sys::esp_lcd_panel_io_callbacks_t {
                 on_color_trans_done: None,
@@ -262,8 +320,12 @@ impl Drop for EspLcdPanel {
         // Then the panel. (QEMU's panel implements `del`: it frees its own struct.)
         // SAFETY: the handle is owned (`from_raw`), and nothing uses it after this.
         unsafe { sys::esp_lcd_panel_del(self.handle) };
-        // SAFETY: allocated with heap_caps_malloc in `from_raw`.
-        unsafe { sys::heap_caps_free(self.bounce as *mut _) };
+        // SAFETY: allocated with heap_caps_malloc in `from_raw`; no transfer or callback is
+        // left (not lost, callback unregistered).
+        unsafe {
+            sys::heap_caps_free(self.bounce as *mut _);
+            sys::heap_caps_free(self.in_flight as *mut _);
+        }
     }
 }
 
@@ -311,7 +373,8 @@ impl DrawTarget for EspLcdPanel {
 }
 
 /// An LCD: writes are visible at once, so `start_refresh` does nothing, and `busy` is a
-/// transfer still queued on the panel IO (never, for panels without one).
+/// transfer still queued on the panel IO (never, for panels without one). A lost transfer is
+/// an error from `write` and `start_refresh`, not busy: see [`EspLcdPanel`].
 impl Panel for EspLcdPanel {
     type Format = Rgb565;
     type Error = EspError;
@@ -340,10 +403,13 @@ impl Panel for EspLcdPanel {
     }
 
     fn start_refresh(&mut self, _area: Area<'_>, _flash: bool) -> Result<(), EspError> {
+        if self.tracker.is_lost() {
+            return Err(lost_error(Lost::Already));
+        }
         Ok(())
     }
 
     fn busy(&mut self) -> bool {
-        self.in_flight.load(Ordering::Acquire)
+        self.tracker.busy(self.flag())
     }
 }

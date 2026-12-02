@@ -12,6 +12,7 @@ mod heap;
 mod jobs;
 mod net;
 mod panel;
+mod transfer;
 pub mod touch;
 
 pub use heap::{HeapRegion, HeapReport};
