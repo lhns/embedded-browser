@@ -360,7 +360,7 @@ fn web_socket(
     if !port.alive() {
         return;
     }
-    session::ws_run(transport, req, port);
+    session::ws_run(transport, req, config.timeout, port);
 }
 
 /// `esp_transport` (TCP, or TLS against the certificate bundle) as a `Read + Write` stream.

@@ -111,8 +111,49 @@ fn client(
     std::thread::spawn(move || {
         let mut s = Tcp(stream);
         s.set_read_timeout(Duration::from_secs(5));
-        ws_run(s, req, &mut mock);
+        ws_run(s, req, Duration::from_secs(5), &mut mock);
     })
+}
+
+/// A server's side of the handshake: the request head, then the answer built by `answer`
+/// from the key, and a server-role WebSocket on the same stream.
+fn accept(
+    mut s: TcpStream,
+    answer: impl FnOnce(&str, &str) -> Vec<u8>,
+) -> (tungstenite::WebSocket<TcpStream>, String) {
+    let mut head = Vec::new();
+    let mut b = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        s.read_exact(&mut b).unwrap();
+        head.push(b[0]);
+    }
+    let head = String::from_utf8(head).unwrap();
+    let key = head
+        .lines()
+        .find_map(|l| l.strip_prefix("Sec-WebSocket-Key: "))
+        .unwrap()
+        .to_owned();
+    s.write_all(&answer(&key, &head)).unwrap();
+    (
+        tungstenite::WebSocket::from_raw_socket(s, tungstenite::protocol::Role::Server, None),
+        head,
+    )
+}
+
+fn ok_answer(key: &str, extra: &str) -> Vec<u8> {
+    format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n{extra}\r\n",
+        accept_for(key)
+    )
+    .into_bytes()
+}
+
+#[test]
+fn accept_key_matches_rfc_6455() {
+    assert_eq!(
+        accept_for("dGhlIHNhbXBsZSBub25jZQ=="),
+        "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    );
 }
 
 #[test]
@@ -137,12 +178,19 @@ fn request_keeps_cookie_drops_encoding_and_maps_http() {
             port: 8443
         }
     );
-    assert_eq!(r.headers()["cookie"], "a=b");
-    assert!(r.headers().get("accept-encoding").is_none());
-    assert_ne!(r.headers()["sec-websocket-key"], "evil");
-    assert_eq!(r.headers()["sec-websocket-protocol"], "a, b");
-    assert_eq!(r.headers()["user-agent"], "ua");
-    let (_, t) = ws_request("ws://[::1]/", &[], &[], "ua").unwrap();
+    let w = r.wire("KEY");
+    assert!(
+        w.starts_with("GET /x?y=1 HTTP/1.1\r\nHost: dev.local:8443\r\n"),
+        "{w}"
+    );
+    assert!(
+        w.contains("Cookie: a=b\r\n") && w.contains("User-Agent: ua\r\n"),
+        "{w}"
+    );
+    assert!(w.contains("Sec-WebSocket-Protocol: a, b\r\n"), "{w}");
+    assert!(!w.contains("gzip") && !w.contains("evil"), "{w}");
+    assert!(w.ends_with("\r\n\r\n"));
+    let (r, t) = ws_request("ws://[::1]/", &[], &[], "ua").unwrap();
     assert_eq!(
         t,
         Target {
@@ -151,36 +199,28 @@ fn request_keeps_cookie_drops_encoding_and_maps_http() {
             port: 80
         }
     );
+    assert!(r.wire("K").contains("Host: [::1]\r\n"));
     assert!(ws_request("file:///x", &[], &[], "ua").is_err());
+    // Nothing can split the request.
+    let bad = [("Cookie".to_owned(), "a\r\nX: 1".to_owned())];
+    assert!(ws_request("ws://h/", &bad, &[], "ua").is_err());
+    assert!(ws_request("ws://h/", &[], &["a\r\nX: 1".into()], "ua").is_err());
 }
 
 #[test]
 fn web_socket_echoes_with_cookie_protocol_and_close_handshake() {
-    use tungstenite::handshake::server::{ErrorResponse, Request as Req, Response as Res};
     let (l, port) = listener();
     let server = std::thread::spawn(move || {
         let (s, _) = l.accept().unwrap();
-        let seen = Arc::new(Mutex::new(String::new()));
-        let seen2 = seen.clone();
-        #[allow(clippy::result_large_err)]
-        let cb = move |req: &Req, mut res: Res| -> Result<Res, ErrorResponse> {
-            *seen2.lock().unwrap() = format!("{:?}", req.headers());
-            res.headers_mut().insert(
-                "sec-websocket-protocol",
-                req.headers()["sec-websocket-protocol"].clone(),
-            );
-            res.headers_mut()
-                .append("set-cookie", "a=b".parse().unwrap());
-            Ok(res)
-        };
-        let mut ws = tungstenite::accept_hdr(s, cb).unwrap();
+        let (mut ws, head) = accept(s, |key, _| {
+            ok_answer(key, "Set-Cookie: a=b\r\nSec-WebSocket-Protocol: chat\r\n")
+        });
         while let Ok(m) = ws.read() {
             if m.is_text() || m.is_binary() {
                 ws.send(m).unwrap();
             }
         }
-        let s = seen.lock().unwrap().clone();
-        s
+        head
     });
     let mock = Mock::default();
     let thread = client(port, "/", true, &["chat"], &mock);
@@ -239,7 +279,7 @@ fn an_oversized_message_closes_with_1009() {
     let (l, port) = listener();
     let server = std::thread::spawn(move || {
         let (s, _) = l.accept().unwrap();
-        let mut ws = tungstenite::accept(s).unwrap();
+        let (mut ws, _) = accept(s, |key, _| ok_answer(key, ""));
         ws.send(tungstenite::Message::binary(vec![0u8; MAX_MESSAGE + 1]))
             .unwrap();
         // Read until the client has hung up.
@@ -261,7 +301,7 @@ fn a_full_queue_holds_messages_back_without_dropping_any() {
     let (l, port) = listener();
     let server = std::thread::spawn(move || {
         let (s, _) = l.accept().unwrap();
-        let mut ws = tungstenite::accept(s).unwrap();
+        let (mut ws, _) = accept(s, |key, _| ok_answer(key, ""));
         for i in 0..5u8 {
             ws.send(tungstenite::Message::binary(vec![i])).unwrap();
         }
@@ -286,7 +326,7 @@ fn the_thread_ends_when_the_stream_is_gone() {
     let (l, port) = listener();
     let server = std::thread::spawn(move || {
         let (s, _) = l.accept().unwrap();
-        let mut ws = tungstenite::accept(s).unwrap();
+        let (mut ws, _) = accept(s, |key, _| ok_answer(key, ""));
         while ws.read().is_ok() {}
     });
     let mock = Mock::default();
@@ -351,4 +391,59 @@ fn pump_reports_a_failure_and_stops_when_gone() {
     let mut body = Script(VecDeque::from([Ok(Chunk::Idle)]), vec![]);
     pump_body(&mut body, &mut mock.clone());
     assert!(mock.0.lock().unwrap().out.is_empty());
+}
+
+fn refusing(answer: impl FnOnce(&str, &str) -> Vec<u8> + Send + 'static) -> Out {
+    let (l, port) = listener();
+    let server = std::thread::spawn(move || {
+        let (s, _) = l.accept().unwrap();
+        let _ = accept(s, answer);
+    });
+    let mock = Mock::default();
+    let thread = client(port, "/", false, &["chat"], &mock);
+    let out = mock.until("closed", |o| !o.is_empty());
+    thread.join().unwrap();
+    server.join().unwrap();
+    assert_eq!(out.len(), 1, "{out:?}");
+    out[0].clone()
+}
+
+#[test]
+fn a_wrong_accept_or_subprotocol_or_missing_upgrade_is_refused() {
+    let err = |m: &str| Out::Closed(Err(m.into()));
+    let bad = |extra: &'static str| {
+        move |_: &str, _: &str| {
+            format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: AAAA\r\n{extra}\r\n").into_bytes()
+        }
+    };
+    assert_eq!(refusing(bad("")), err("bad handshake response"));
+    assert_eq!(
+        refusing(|k, _| ok_answer(k, "Sec-WebSocket-Protocol: other\r\n")),
+        err("server chose a subprotocol that was not offered")
+    );
+    assert_eq!(
+        refusing(|_, _| b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec()),
+        err("handshake refused: HTTP 200")
+    );
+}
+
+#[test]
+fn a_frame_sent_with_the_handshake_is_not_lost() {
+    let (l, port) = listener();
+    let server = std::thread::spawn(move || {
+        let (s, _) = l.accept().unwrap();
+        let (mut ws, _) = accept(s, |k, _| {
+            let mut a = ok_answer(k, "");
+            a.extend_from_slice(&[0x81, 0x02, b'h', b'i']);
+            a
+        });
+        while ws.read().is_ok() {}
+    });
+    let mock = Mock::default();
+    let thread = client(port, "/", false, &[], &mock);
+    let out = mock.until("message", |o| o.len() >= 2);
+    assert_eq!(out[1], Out::Message(Msg::Text("hi".into())));
+    mock.cmd(Cmd::Close(1000));
+    thread.join().unwrap();
+    server.join().unwrap();
 }

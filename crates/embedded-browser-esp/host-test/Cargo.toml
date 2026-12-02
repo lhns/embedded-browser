@@ -12,4 +12,6 @@ description = "Host tests for the ESP-free modules of embedded-browser-esp that 
 [workspace]
 
 [dependencies]
-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+tungstenite = { version = "0.28", default-features = false }
+rand = "0.9"
+url = "2"
