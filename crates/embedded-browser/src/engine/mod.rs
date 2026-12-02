@@ -21,42 +21,35 @@
 //!   covers the bottom of the screen; the page never writes rows below it.
 
 use std::collections::HashMap;
-use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use anyrender_vello_cpu::VelloCpuImageRenderer;
-use blitz_dom::{BaseDocument, DocumentConfig, FontContext, Node, NodeId, StyleThreading};
-use blitz_html::HtmlDocument;
+use blitz_dom::{BaseDocument, Node, NodeId};
 use blitz_traits::navigation::{NavigationOptions, NavigationProvider};
-use blitz_traits::net::{Body, Bytes, NetHandler, NetProvider, Request as BlitzRequest};
-use blitz_traits::shell::{ColorScheme, Viewport};
+use blitz_traits::net::{NetHandler, NetProvider, Request as BlitzRequest};
 #[cfg(test)]
 use embedded_graphics_core::prelude::Point;
-use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, SourceCache};
 
 use self::cut::PageCut;
 use self::damage::Bounds;
 use self::input::{Fling, Touch};
-use crate::cost::{self, IMAGE_PIXEL, RULE_COST, count_rules};
 use crate::dom::{self, EngineNet, JsPage};
 use crate::events::NodeHandle;
-use crate::net::{Method, Net, NetError, ReqId, Request, Response};
+use crate::net::{ReqId, Response};
 use crate::phase::{Phase, timed};
-use crate::script::{JsMeter, LogLevel, LogLine, ScriptHost};
+use crate::script::{JsMeter, LogLine, ScriptHost};
 use crate::strips::Strips;
 use crate::{Config, LoadStatus, Rect};
 
-mod host;
-
-mod input;
-
 mod cut;
-
 mod damage;
-
+mod host;
+mod input;
+mod load;
 mod render;
 
+pub(crate) use self::load::font_ctx;
 pub(crate) use self::render::{BAYER, new_renderer, to_rgb565};
 #[cfg(test)]
 pub(crate) use self::render::{RASTERS, convert_row};
@@ -284,129 +277,6 @@ impl Engine {
         self.full = true;
     }
 
-    pub fn load<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H, url: &str) {
-        self.history.clear();
-        let request = Request::get(url, self.config.limits.document_bytes);
-        self.start_document(net, host, request, None);
-    }
-
-    pub fn load_status(&self) -> &LoadStatus {
-        &self.load_status
-    }
-
-    pub fn is_stale(&self) -> bool {
-        self.stale
-    }
-
-    pub fn can_go_back(&self) -> bool {
-        !self.history.is_empty()
-    }
-
-    /// Reload the previous page (a GET of its URL, even if it was a POST result).
-    pub fn back<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
-        let Some(url) = self.history.pop() else {
-            return false;
-        };
-        let mut request = Request::get(url, self.config.limits.document_bytes);
-        request.allow_stale = true;
-        self.start_document(net, host, request, None);
-        true
-    }
-
-    /// Replace the document by the response to `request`. The old document is freed now; the
-    /// panel keeps its last frame until the response is parsed.
-    fn start_document<H: ScriptHost>(
-        &mut self,
-        net: &mut dyn EngineNet,
-        host: &mut H,
-        request: Request,
-        push_from: Option<String>,
-    ) {
-        // Kept until the parse, the old page overlapped the new document's bytes (ESP32 then
-        // Einstein's 1.8 MB of HTML: 11.63 MB against 10.53 fresh; docs/m1/truncate.md). The
-        // renderer goes too: it keeps the scene and scratch of the largest page it painted
-        // (about 2.7 MB after a long `<pre>`).
-        self.doc = None;
-        self.renderer = None;
-        // Responses for the old document are no longer wanted. Dropping a handler
-        // uncalled is fine here: its document goes away with it.
-        for (id, _) in self.pending.drain() {
-            net.cancel(id);
-        }
-        // The page's scripts go with it: their context first, then their requests.
-        if self.js.ran {
-            host.unload();
-        }
-        let js = std::mem::take(&mut self.js);
-        for id in js.script_reqs.keys() {
-            net.cancel(*id);
-        }
-        net.clear_host();
-        for id in js.streams.keys() {
-            net.close(*id, 1001);
-        }
-        lock(&self.queue).clear();
-        self.held.clear();
-        self.cut = None;
-        let url = request.url.clone();
-        self.url = Some(url.clone());
-        self.load_status = LoadStatus::Loading;
-        self.stale = false;
-        if url.starts_with("data:") {
-            match decode_data_url(&url) {
-                Some(body) => {
-                    self.load_status = self.document_status(body.len());
-                    self.open_document(&url, &body);
-                }
-                None => {
-                    let msg = "This data: URL could not be decoded.";
-                    self.load_status = LoadStatus::Failed(msg.into());
-                    self.open_placeholder(&url, msg);
-                }
-            }
-            self.commit_history(push_from);
-        } else {
-            let id = net.fetch(request);
-            self.pending.insert(id, Pending::Document { push_from });
-        }
-    }
-
-    fn commit_history(&mut self, push_from: Option<String>) {
-        if let Some(prev) = push_from {
-            self.history.push(prev);
-        }
-    }
-
-    /// Run the navigation a link click or form submit asked for.
-    fn navigate<H: ScriptHost>(
-        &mut self,
-        net: &mut dyn EngineNet,
-        host: &mut H,
-        options: NavigationOptions,
-    ) {
-        let mut request = Request::get(options.url.to_string(), self.config.limits.document_bytes);
-        if options.method == blitz_traits::net::Method::POST {
-            request.method = Method::Post;
-        }
-        match options.document_resource {
-            Body::Form(form) => {
-                let mut body = url::form_urlencoded::Serializer::new(String::new());
-                for entry in &form.0 {
-                    body.append_pair(&entry.name, entry.value.as_ref());
-                }
-                request.body = body.finish().into_bytes();
-                request.headers.push((
-                    "Content-Type".into(),
-                    "application/x-www-form-urlencoded".into(),
-                ));
-            }
-            Body::Bytes(bytes) => request.body = bytes.to_vec(),
-            Body::Empty => {}
-        }
-        let from = self.current.clone();
-        self.start_document(net, host, request, from);
-    }
-
     pub fn tick<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
         self.js_ms = 0.0;
         self.step_fling();
@@ -472,263 +342,6 @@ impl Engine {
                 || self.fixed_dirty
                 || !self.ready.is_empty()
                 || self.scroll_row(doc) != self.shown_scroll)
-    }
-
-    /// Hand Blitz's queued requests to the `Net`. Returns whether any completed inline
-    /// (`data:` URLs, limit rejections).
-    fn forward_requests(&mut self, net: &mut dyn Net) -> bool {
-        let queued = std::mem::take(&mut *lock(&self.queue));
-        let mut delivered = false;
-        let limits = self.config.limits.clone();
-        for (request, handler) in queued {
-            let url = request.url.as_str();
-            if url.starts_with("data:") {
-                let result = decode_data_url(url)
-                    .map(|body| Response::new(url, 200, body))
-                    .ok_or_else(|| NetError::Failed("bad data: URL".into()));
-                self.deliver(url, handler, result);
-                delivered = true;
-            } else if self.subresources >= limits.subresources {
-                handler.error(url.to_owned(), "subresource limit reached".into());
-                delivered = true;
-            } else {
-                self.subresources += 1;
-                let max = limits.subresource_bytes.max(limits.image_bytes);
-                let id = net.fetch(Request::get(url, max));
-                self.pending
-                    .insert(id, Pending::Resource(url.to_owned(), handler));
-            }
-        }
-        delivered
-    }
-
-    /// Pass a subresource to Blitz, applying the size caps. Images over a cap become a
-    /// grey placeholder; anything else over its cap is dropped.
-    fn deliver(
-        &mut self,
-        url: &str,
-        handler: Box<dyn NetHandler>,
-        result: Result<Response, NetError>,
-    ) {
-        let limits = &self.config.limits;
-        let response = match result {
-            Ok(r) if r.status < 400 => r,
-            Ok(r) => return handler.error(r.url, format!("HTTP {}", r.status)),
-            Err(e) => return handler.error(url.to_owned(), e.to_string()),
-        };
-        let body = response.body;
-        if is_image(&body) && self.cut.as_ref().is_some_and(|c| !c.styled) {
-            // The cut decides how much is left for images: hold them until then. Their
-            // encoded bytes are live meanwhile.
-            if self.ledger + body.len() > limits.page_heap {
-                self.image_counts.1 += 1;
-                return handler.bytes(response.url, Bytes::from(placeholder_image()));
-            }
-            self.ledger += body.len();
-            self.held
-                .push((url.to_owned(), handler, Response { body, ..response }));
-        } else if is_image(&body) {
-            let px = image_pixels(&body);
-            let cost = px.map_or(0, |px| IMAGE_PIXEL * px as usize);
-            let too_big = body.len() > limits.image_bytes
-                || px.is_none_or(|px| px > limits.image_pixels)
-                || self.ledger + self.css_reserve + self.js_held() + cost > limits.page_heap;
-            if too_big {
-                self.image_counts.1 += 1;
-            } else {
-                self.ledger += cost;
-                self.images += cost;
-                self.image_counts.0 += 1;
-            }
-            let body = if too_big { placeholder_image() } else { body };
-            handler.bytes(response.url, Bytes::from(body));
-        } else {
-            let cost = RULE_COST * count_rules(&body);
-            if body.len() > limits.subresource_bytes
-                || self.ledger + self.js_held() + cost > limits.page_heap
-            {
-                handler.error(response.url, "over the subresource size limit".into());
-            } else {
-                self.ledger += cost;
-                self.rules += cost;
-                self.css_reserve = self.css_reserve.saturating_sub(cost);
-                handler.bytes(response.url, Bytes::from(body));
-            }
-        }
-    }
-
-    fn on_document(&mut self, result: Result<Response, NetError>) {
-        let url = self.url.clone().unwrap_or_default();
-        match result {
-            Ok(r) => {
-                self.url = Some(r.url.clone());
-                self.stale = r.stale;
-                self.load_status = if r.status >= 400 {
-                    LoadStatus::Failed(format!("HTTP {}", r.status))
-                } else {
-                    self.document_status(r.body.len())
-                };
-                self.open_document(&r.url, &r.body);
-            }
-            Err(NetError::TooLarge) => {
-                self.load_status = LoadStatus::Failed(NetError::TooLarge.to_string());
-                self.open_placeholder(
-                    &url,
-                    &format!(
-                        "The page is larger than the {} KB limit.",
-                        self.config.limits.document_bytes >> 10
-                    ),
-                );
-            }
-            Err(e) => {
-                self.load_status = LoadStatus::Failed(e.to_string());
-                self.open_placeholder(&url, &format!("The page could not be loaded ({e})."));
-            }
-        }
-    }
-
-    /// The status of a document of `len` bytes that arrived without an error.
-    fn document_status(&self, len: usize) -> LoadStatus {
-        if len > self.config.limits.document_bytes {
-            LoadStatus::Failed(NetError::TooLarge.to_string())
-        } else {
-            LoadStatus::Loaded
-        }
-    }
-
-    fn open_document(&mut self, url: &str, body: &[u8]) {
-        if body.len() > self.config.limits.document_bytes {
-            let msg = format!(
-                "The page is larger than the {} KB limit.",
-                self.config.limits.document_bytes >> 10
-            );
-            return self.open_placeholder(url, &msg);
-        }
-        // A page too big for the heap is cut in two steps (docs/m1/truncate.md): the parse
-        // stops when the parsed and styled tree would pass the budget, and the first resolve
-        // cuts the styled tree where its layout would. `dom_nodes` is a backstop.
-        let html = String::from_utf8_lossy(body);
-        let (page_heap, dom_nodes) = (self.config.limits.page_heap, self.config.limits.dom_nodes);
-        let (mut cost, mut reserve, mut rules) = (0, 0, 0);
-        let (mut marks, mut nodes) = (Vec::new(), 0);
-        let (doc, parsed) = self.parse_until(url, &html, |p| {
-            marks.push((p.nodes as u32, p.input_bytes as u32));
-            nodes = p.nodes;
-            // Stop before a chunk like the last one would pass the budget, not after.
-            let next = cost::style_cost(p);
-            let step = next - cost;
-            cost = next;
-            rules = RULE_COST * p.style_rules;
-            reserve = if p.stylesheet_links > 0 {
-                cost::css_reserve(page_heap)
-            } else {
-                0
-            };
-            // The document's bytes are freed before the linked sheets arrive and the tree is
-            // styled, so the larger of the two is held back. Past what the page could show,
-            // parsing on only fills node slots the cut empties again.
-            p.nodes >= dom_nodes
-                || cost + step + reserve.max(html.len()) >= page_heap
-                || cost::parse_ahead(p) >= page_heap
-        });
-        self.ledger = cost;
-        self.rules = rules;
-        self.images = 0;
-        self.image_counts = (0, 0);
-        self.css_reserve = reserve;
-        // Scripts may run here (docs/js/j2-design.md, section 0). A parse that stopped before
-        // a `<script` runs none: the rest of the bytes are scanned while they are in memory.
-        if self.scripts_on && self.config.scripts.allows(url) {
-            let dropped = parsed.is_some_and(|p| dom::has_script_tag(&html.as_bytes()[p..]));
-            self.js.url = url.to_owned();
-            self.js.dom.slab_top = dom::slab_top(&doc);
-            self.js.phase = if dropped {
-                self.log(
-                    LogLevel::Warn,
-                    "page cut short before a script: scripts off",
-                );
-                dom::Phase::Off
-            } else {
-                dom::Phase::Pending
-            };
-        }
-        self.install(url, doc);
-        self.cut = Some(PageCut {
-            marks,
-            parsed,
-            total: html.len(),
-            nodes,
-            styled: false,
-            since: None,
-            shown: None,
-        });
-    }
-
-    fn open_placeholder(&mut self, url: &str, message: &str) {
-        let html = format!(
-            "<!doctype html><html><body style=\"font-family:sans-serif;margin:32px;color:#333\">\
-             <h2>Page not shown</h2><p>{}</p><p style=\"color:#777\">{}</p></body></html>",
-            escape(message),
-            escape(url)
-        );
-        let (doc, _) = self.parse_until(url, &html, |_| false);
-        self.ledger = 0;
-        self.css_reserve = 0;
-        self.rules = 0;
-        self.images = 0;
-        self.image_counts = (0, 0);
-        self.install(url, doc);
-    }
-
-    /// Parse until `stop` says so. Returns the input bytes parsed if it stopped early.
-    fn parse_until(
-        &mut self,
-        url: &str,
-        html: &str,
-        mut stop: impl FnMut(&blitz_html::ParseProgress) -> bool,
-    ) -> (BaseDocument, Option<usize>) {
-        // Requests queued by an earlier document are stale.
-        lock(&self.queue).clear();
-        let config = DocumentConfig {
-            viewport: Some(Viewport::new(
-                self.config.width.into(),
-                self.config.height.into(),
-                1.0,
-                ColorScheme::Light,
-            )),
-            base_url: Some(url.to_owned()),
-            net_provider: Some(Arc::new(QueueNet(self.queue.clone()))),
-            navigation_provider: Some(Arc::new(QueueNav(self.nav.clone()))),
-            font_ctx: Some(font_ctx()),
-            style_threading: StyleThreading::Sequential,
-            ua_stylesheets: ua_sheets(self.config.paint_quality),
-            ..Default::default()
-        };
-        let mut parsed = 0;
-        let (doc, cut) = HtmlDocument::from_html_until(html, config, |p| {
-            parsed = p.input_bytes;
-            stop(p)
-        });
-        (doc.into_inner(), cut.then_some(parsed))
-    }
-
-    fn install(&mut self, url: &str, doc: BaseDocument) {
-        self.doc = Some(doc);
-        self.current = Some(url.to_owned());
-        self.touch = None;
-        self.fling = None;
-        self.touched.clear();
-        self.strips.clear();
-        self.shown_scroll = 0;
-        self.ready.clear();
-        self.fixed_dirty = false;
-        self.fixed_prev.clear();
-        lock(&self.nav).clear();
-        self.subresources = 0;
-        self.dirty = true;
-        self.full = true;
-        self.damage.clear();
-        self.bounds = Bounds::default();
     }
 
     pub(crate) fn now_ms(&self) -> f64 {
@@ -868,85 +481,4 @@ impl Engine {
         let y = f64::from(p.y + s.height / 2.0) - doc.viewport_scroll().y;
         Point::new((p.x + s.width / 2.0) as i32, y as i32)
     }
-}
-
-/// The user-agent sheets: Blitz's, plus for [`PaintQuality::Simplified`] one that drops the
-/// effects that cost most to paint (shadows) or repaint (transitions and animations).
-fn ua_sheets(quality: crate::PaintQuality) -> Vec<blitz_dom::UserAgentStylesheet> {
-    let mut sheets = vec![blitz_dom::UserAgentStylesheet::default_sheet()];
-    if quality == crate::PaintQuality::Simplified {
-        sheets.push(blitz_dom::UserAgentStylesheet::parse(
-            "*, *::before, *::after { box-shadow: none !important; text-shadow: none !important; \
-             transition: none !important; animation: none !important; }",
-        ));
-    }
-    sheets
-}
-
-pub(crate) fn font_ctx() -> FontContext {
-    let mut ctx = FontContext {
-        source_cache: SourceCache::new_shared(),
-        collection: Collection::new(CollectionOptions {
-            shared: false,
-            system_fonts: false,
-        }),
-    };
-    let mut families = Vec::new();
-    for bytes in embedded_browser_assets::FONTS {
-        let registered = ctx
-            .collection
-            .register_fonts(Blob::new(Arc::new(*bytes) as _), None);
-        families.extend(registered.iter().map(|(id, _)| *id));
-    }
-    families.dedup();
-    for generic in [
-        GenericFamily::SansSerif,
-        GenericFamily::Serif,
-        GenericFamily::Monospace,
-        GenericFamily::SystemUi,
-    ] {
-        ctx.collection
-            .append_generic_families(generic, families.iter().copied());
-    }
-    ctx
-}
-
-fn decode_data_url(url: &str) -> Option<Vec<u8>> {
-    data_url::DataUrl::process(url)
-        .ok()?
-        .decode_to_vec()
-        .ok()
-        .map(|(body, _)| body)
-}
-
-fn is_image(bytes: &[u8]) -> bool {
-    const MAGIC: [&[u8]; 4] = [b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"RIFF"];
-    MAGIC.iter().any(|m| bytes.starts_with(m))
-}
-
-/// Width times height from the image header, without decoding.
-fn image_pixels(bytes: &[u8]) -> Option<u64> {
-    let (w, h) = image::ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?
-        .into_dimensions()
-        .ok()?;
-    Some(u64::from(w) * u64::from(h))
-}
-
-/// A 1x1 light grey PNG that stands in for an image over the caps.
-fn placeholder_image() -> Vec<u8> {
-    use image::ImageEncoder;
-    let mut out = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut out)
-        .write_image(&[0xd0, 0xd0, 0xd0], 1, 1, image::ExtendedColorType::Rgb8)
-        .expect("encode placeholder");
-    out
-}
-
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }

@@ -4,8 +4,9 @@ use blitz_dom::{BaseDocument, NodeId};
 
 use super::damage::{Bounds, border_rect, box_owner, collect_bounds};
 use super::input::is_control;
+use super::load::image_pixels;
 use super::render::{fixed_boxes, in_fixed};
-use super::{Engine, image_pixels, lock};
+use super::{Engine, lock};
 use crate::cost::{self, IMAGE_PIXEL};
 use crate::dom::{self};
 use crate::phase::{Phase, timed};

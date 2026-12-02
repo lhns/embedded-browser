@@ -6,7 +6,8 @@ use std::time::Instant;
 use blitz_dom::{BaseDocument, NodeId};
 
 use super::input::{path_of, synthetic};
-use super::{Engine, Queue, decode_data_url, lock};
+use super::load::decode_data_url;
+use super::{Engine, Queue, lock};
 use crate::cost;
 use crate::dom::{self, DomFacade, EngineNet, HostIo, JsPage};
 use crate::events::{DomEvent, EventKind, NodeHandle};
