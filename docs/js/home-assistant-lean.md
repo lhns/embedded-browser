@@ -120,6 +120,7 @@ Follows [home-assistant-real.md](home-assistant-real.md) section 6 (the Cast-rec
   - `EMBEDDED_PANEL_CHUNKS=split` builds the split variant.
   - `EMBEDDED_PANEL_BASE` changes the served path.
   - A build takes about 15 minutes and 3 GB of disk in the container.
+  - **Reproducible:** three builds gave the same `embedded-panel.js`, sha256 `f6f7a817…b1dd`: the development build, this script on Windows, and the workflow on GitHub's runner (3 minutes there).
 - **In CI:** `.github/workflows/ha-lean.yml` runs the same script on manual dispatch (inputs: frontend version and chunks), and on pull requests that change the script or the workflow. It uploads `out/ha-lean/` as an artifact.
 - **Harness and measurements** (`<s>` a scratch directory; MSYS_NO_PATHCONV=1 on Git Bash):
 
