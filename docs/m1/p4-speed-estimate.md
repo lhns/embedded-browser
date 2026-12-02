@@ -106,6 +106,54 @@ After the changes, scene / fine / convert per frame: dashboard 207 / 247 / 24, a
 
 The owner accepted the shadow shortcut: Blitz fork `97958da9` (ADR 0009 amendment). The corpus goldens, host and S3 QEMU, are unchanged; on a synthetic page of 60 shadowed boxes at fractional positions, 3 of 1.8 M pixels move by one RGB565 step. P4 counts (estimates): dashboard frame 479.7 → 421.1 M (1.05–2.11 s), fine raster 246.5 → 181.2 M; card press 68.5 → 48.2 M (121–241 ms). The other pages do not change. The baseline is regenerated.
 
+## Effects (2026-12-01)
+
+Roadmap node `eng-paint-fidelity-effects`; the rules are ADR 0015 (exact, invisible, visible tiers). These are P4 QEMU estimates.
+
+**The effects page** (`testpages/effects.html`, new in the suite and the baseline) has the following:
+- tiles with 32 px blurred shadows;
+- a glowing text shadow;
+- radial and three-stop linear gradients;
+- group opacity over overlapping and over separate children;
+- a translucent bar with a 48 px shadow;
+- a 200 ms background transition on the pressed tile.
+
+The suite now steps a transition to its end and gates the mean cost of a frame: `tap_anim_frame_us`, plus `tap_anim_frames`, `tap_anim_px` and `tap_anim_span`. `effects-simplified` is the same page with `PaintQuality::Simplified`.
+
+**Where it went** (scalar callgrind on host, effects page):
+- Blurred shadows: 56 % of a full frame and 62 % of each transition frame.
+- Gradients: 8 %.
+- Opacity layers: 1.5–3.6 %.
+- Text shadows: 1.5 %.
+
+Only shadows and transitions were worth optimising. Opacity layers, gradients and text shadows do not show up, so they are left as they are.
+
+**Before the changes**, each transition frame re-rastered the tile's whole visual rect, its 48 px shadow reach included (82 k px). That cost 118 M per frame, so only 3 frames fit into the 200 ms transition.
+
+**Changes:**
+1. **Damage narrowing** (engine, invisible tier):
+   - A restyled box with a shadow or outline repaints only its border box, when the box kept its place and what it paints outside the border box. "Outside" is a hash of its shadows, its outline and its colour.
+   - A canvas that cuts through a blur rounds a few pixels one step differently. On the effects press: 13 frames, largest step 1, 8 476 differing pixels summed over the frames, of about 35 k damaged per frame.
+   - Boxes without a shadow or outline keep their damage as before.
+2. **Shadow cross** (Blitz fork `c8f0e2a2`, invisible tier): the hole under an opaque box is now a cross, so only the corner squares stay under the blur.
+   - Against the exact path, over three frames per page: 120 differing pixels on effects and 66 on the synthetic shadow page, both at most one step. The corpus pages do not change.
+   - For comparison, the single hole differed by 6 and 3 pixels.
+3. **`PaintQuality::Simplified`** (visible tier, off by default): a user-agent sheet sets `box-shadow`, `text-shadow`, `transition` and `animation` to none. Its goldens are `dashboard-simplified.png` and `effects-simplified.png`, for the owner to look at.
+
+**Before and after** (millions of instructions; time at 400 MHz, IPC 1.0–0.5):
+
+| step | before | after |
+|---|---|---|
+| dashboard full frame | 421.1 | **385.2** · 0.96–1.93 s |
+| dashboard card press | 48.2 | **34.9** · 87–174 ms |
+| effects full frame | 545.4 | **510.0** · 1.27–2.55 s |
+| effects transition frame | about 118 (3 frames in 200 ms) | **26.7** · 67–133 ms (9 frames) |
+| effects full frame, simplified | n/a | **206.3** · 0.52–1.03 s |
+| effects press, simplified (no transition) | n/a | **18.3** · 46–92 ms |
+
+- **Memory:** no cache. The engine keeps one hash per box with a shadow or outline (a few dozen on these pages). Heap-cap is green.
+- **Open:** the remaining shadow cost is the outer ring and the corners on first paint. Approximating it, for example with a cached corner or a blur at lower resolution, would mean porting vello's shadow field and adding a cache that costs heap and flash. Not done.
+
 ## Method
 
 - **The suite** (`embedded_browser::bench`, feature `bench`) runs each page through the public `Browser` API, from memory (no network). Each step is timed with `Instant`, and nothing prints, sleeps or waits inside a timed step. Per page:

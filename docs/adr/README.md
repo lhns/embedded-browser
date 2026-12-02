@@ -18,3 +18,4 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0012](0012-panel-pixel-format.md) | Panel pixel format as a type parameter (e-paper: [docs/plat/epaper.md](../plat/epaper.md)) | Proposed |
 | [0013](0013-panel-backend-trait.md) | Panel backend trait in the core (e-paper and LCD backends) | Proposed |
 | [0014](0014-cut-documents-and-scaled-images.md) | Cut documents at the download limit, and decode images scaled in the core | Accepted (owner, 2026-12-01) |
+| [0015](0015-paint-fidelity.md) | Paint fidelity tiers | Accepted (owner and advisor, 2026-12-01) |

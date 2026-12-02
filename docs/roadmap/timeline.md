@@ -53,7 +53,7 @@ gantt
     Styled cut - the gaps :eng_cut_gaps, 2026-11-30, 2026-11-30
     Faster drawing, same pixels :eng_raster_speed, 2026-12-01, 2026-12-01
     Shadow shortcut - accept one-step pixel… :eng_decide_shadow_shortcut, 2026-12-01, 2026-12-01
-    Paint fidelity rules and faster effects :active, eng_paint_fidelity_effects, 2026-12-01, 2026-12-02
+    Paint fidelity rules and faster effects :eng_paint_fidelity_effects, 2026-12-01, 2026-12-01
     Design - stream parsing, smaller image… :eng_design_streaming_images, 2026-12-01, 2026-12-01
     Closed SimNet EventSource keeps thread :eng_defect_sim_eventsource_close, 2026-12-01, 2026-12-01
     Form attribute controls are ignored :eng_defect_form_attribute, 2026-12-01, 2026-12-01

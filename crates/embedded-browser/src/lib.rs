@@ -126,6 +126,20 @@ pub struct Config {
     /// the finger stops (or between frames, in a tick with no move), one per tick. A fling
     /// still rasterizes one band per tick. A loop with frame time to spare can raise it.
     pub scroll_raster_budget_us: u32,
+    /// How faithfully effects are painted (docs/adr/0015-paint-fidelity.md). [`PaintQuality::Exact`]
+    /// by default; [`PaintQuality::Simplified`] is for hardware that misses the speed targets.
+    pub paint_quality: PaintQuality,
+}
+
+/// How faithfully effects are painted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PaintQuality {
+    /// As the page asks, up to the one-step RGB565 rounding of the invisible tier.
+    #[default]
+    Exact,
+    /// Visibly simpler and faster: no box or text shadows, and transitions and animations
+    /// jump to their end.
+    Simplified,
 }
 
 impl Config {
@@ -160,6 +174,7 @@ impl Default for Config {
             keyboard: true,
             scripts: ScriptPolicy::All,
             scroll_raster_budget_us: 0,
+            paint_quality: PaintQuality::Exact,
         }
     }
 }

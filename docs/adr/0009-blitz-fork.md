@@ -68,3 +68,10 @@ Date: 2026-11-28
 - **Wiring:** the same pin in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
 - **Why:** on the CPU rasterizer the blur was evaluated under the whole box and then covered (the dashboard's largest raster cost, docs/m1/p4-speed-estimate.md, "Raster speed").
 - **Not bit-exact, owner decision 2026-12-01:** vello_cpu's blurred-rect painter accumulates its position from each span's start, so a clip seam can move a pixel by one RGB565 step. Found on 3 of 1.8 M pixels of a synthetic shadow page; the corpus goldens, host and S3 QEMU, are unchanged.
+
+## Amendment, 2026-12-01: the shadow hole becomes a cross
+- **Blitz patch, pin now `c8f0e2a2bd9edab1a79c60dce62a929be29b1fa6`** (blitz-paint only; branch `raster-shadow-cross`, on `embedded-browser-patches`):
+  - `c8f0e2a2`: the area under an opaque box where its blurred shadow is skipped is two whole-pixel rects, the border box inset by its largest corner radius across one axis and by a pixel along the other. The shadow is drawn in the eight clip rects around them. Only the four corner squares stay under the blur.
+- **Wiring:** the same pin in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
+- **Why:** the single hole left a rim as wide as the corner radius under the blur on every edge. Host scalar counts: dashboard frame −10 %, card press −25 %, effects transition frame −34 % (docs/m1/p4-speed-estimate.md, "Effects").
+- **Tier:** invisible (ADR 0015), like the hole: the same one-step seam caveat. Its step and pixel counts against the exact path are in the speed doc.
