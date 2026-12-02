@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use blitz_dom::{BaseDocument, NodeId};
+use blitz_traits::navigation::NavigationOptions;
 
 use super::input::{path_of, synthetic};
 use super::load::decode_data_url;
@@ -48,6 +49,7 @@ impl<H: ScriptHost> HostEnv<'_, H> {
             streams: &mut js.streams,
             page: &js.url,
             script_bytes: self.script_bytes,
+            nav: &mut js.nav,
         };
         let logs = &mut *self.logs;
         let mut log = |line: LogLine| logs.push(line);
@@ -283,6 +285,17 @@ impl Engine {
         }
         if self.dirty {
             self.resolve();
+        }
+        // A navigation the host asked for (`location.href = ...`), after the entry that did.
+        match self.js.nav.take() {
+            Some(dom::Nav::Load(url)) => {
+                let options = NavigationOptions::new(url, None, 0);
+                self.navigate(net, host, options);
+            }
+            Some(dom::Nav::Back) => {
+                self.back(net, host);
+            }
+            None => {}
         }
     }
 
