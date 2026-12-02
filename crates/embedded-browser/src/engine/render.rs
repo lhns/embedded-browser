@@ -387,13 +387,14 @@ impl Engine {
     }
 }
 
-/// The bands of the cache window around `scroll`: one screen above to one below.
+/// The bands of the cache window around `scroll`: [`Config::cache_margin`] rows above to as
+/// many below.
 fn window(config: &Config, scroll: i64) -> (u32, u32) {
     let (h, bh) = (
         i64::from(config.height),
         i64::from(config.band_height.max(1)),
     );
-    let m = i64::from(config.strip_margin);
+    let m = i64::from(config.cache_margin());
     let lo = (scroll - m).max(0) / bh;
     let hi = (scroll + h + m + bh - 1) / bh;
     (lo as u32, hi as u32)
