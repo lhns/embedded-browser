@@ -255,7 +255,6 @@ flowchart TB
 | P4 malloc threshold on hardware | ⛔ blocked | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. |
 | Unexplained 64 MB allocation abort | ⚠ open | One local run of the ESP32-P4 emulator aborted on a 64 MB memory request during the drawing-speed work, and nobody knows yet what asked for it. |
 | Design: e-paper panel support | ✔ done · unrated | Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs. |
-| E-paper mode in the simulator | ○ next | The PC simulator can pretend to be an e-paper screen, with slow refreshes and ghosting, so e-paper can be tested without a board. |
 | E-paper estimates on S3 emulator | ○ next | Speed and memory estimates for e-paper on the ESP32-S3, measured in the emulator. |
 | FastEPD driver and PaperS3 firmware | ⛔ blocked | The real e-paper driver for the M5Stack PaperS3 and its board firmware. |
 | Sleep for e-paper dashboards | ⛔ blocked | Battery dashboards sleep between updates and wake on a timer or button. |
@@ -294,7 +293,6 @@ flowchart TB
 - `js-j2-corpus-soak`: Corpus pages and a simulated day
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
-- `plat-epd-e4-sim-panel`: E-paper mode in the simulator
 - `eng-image-b1b-scaled-decode`: Decode images at display size
 
 **docker**
@@ -333,7 +331,7 @@ Generated on 2026-12-02.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 33 done</summary>
+<details><summary><b>Dec 2026</b>: 34 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -368,6 +366,7 @@ Generated on 2026-12-02.
 - `plat-epd-e1-pixel-format`: Pixel formats beyond RGB565 (✔ done · unrated). The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported.
 - `plat-epd-e2-refresh-model`: Panel backends and refresh policy (✔ done · unrated). Screens get a common driver interface that knows partial and full refreshes, and the browser picks the right one.
 - `plat-epd-e3-page-flip`: Page flipping instead of dragging (✔ done · unrated). On e-paper a swipe turns the page by a screen instead of scrolling smoothly.
+- `plat-epd-e4-sim-panel`: E-paper mode in the simulator (✔ done · unrated). The PC simulator can pretend to be an e-paper screen, with slow refreshes and ghosting, so e-paper can be tested without a board.
 
 </details>
 
@@ -446,7 +445,7 @@ Generated on 2026-12-02.
 Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 62 nodes (50 done, 4 next, 1 blocked, 6 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 24 nodes (13 done, 3 next, 7 blocked, 1 parked)
+- [plat - platform](roadmap/tracks/plat.md): 24 nodes (14 done, 2 next, 7 blocked, 1 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 32 nodes (17 done, 3 next, 6 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)

@@ -1,6 +1,6 @@
 # E-paper support (design)
 
-Roadmap node `plat-design-epaper`. Date: 2026-12-01, main at b165523; revised the same day after the owner's answers. Chunks E1 (pixel formats), E2 (panel trait and refresh model) and E3 (page flip) are built (2026-12-02); the rest is design. Decision records:
+Roadmap node `plat-design-epaper`. Date: 2026-12-01, main at b165523; revised the same day after the owner's answers. Chunks E1 (pixel formats), E2 (panel trait and refresh model), E3 (page flip) and E4 (simulator panel) are built (2026-12-02); the rest is design. Decision records:
 - [ADR 0012](../adr/0012-panel-pixel-format.md): the pixel format (Accepted, built in E1);
 - [ADR 0013](../adr/0013-panel-backend-trait.md): the panel backend trait (Accepted, built in E2).
 
@@ -277,12 +277,21 @@ No fast-resume mechanism is needed.
 - **Host goldens:** `testpages/golden/epaper/` holds 8-bit grayscale PNGs of `Gray4` and `Gray2` renders at 960x540, levels scaled to 0-255. They come from the golden test parameterised over `P`.
   - The LCD goldens stay byte-identical.
   - A test checks that damage plus blit equals a full render under gray.
-- **Simulator panel (the second backend):** `--panel lcd|fastepd|epdiy|spectra` chooses the caps profile. It models:
-  - latency, and the black-then-white flash of a flashing refresh;
-  - ghosting: each partial leaves part of the previous pixel, which accumulates until a full refresh;
-  - an update log.
+- **Simulator panel (the second backend, built in E4):** `SimPanel<P>` in `crates/embedded-browser-sim/src/panel.rs`. `--panel lcd|fastepd|epdiy|spectra` chooses the caps profile, `--format rgb565|gray4|gray2|bw` overrides its format. It models:
+  - latency, and the black-then-white flash of a flashing refresh: the panel is busy for `refresh_ms` (flash, full or partial), and a flash shows its area black, then white, then the new image, a third of its time each;
+  - ghosting: a non-flashing refresh leaves `GHOST` (0.2, a visible placeholder, not calibrated) of each changed pixel's previous shade on the glass; unchanged pixels keep theirs, so ghosts add up until a flashing refresh clears them;
+  - an update log: one line per refresh (`refresh 02: flip, screen, partial, 450 ms`).
 
-  It runs `present` and `RefreshPolicy` unchanged. It models what the policy does, not the panel.
+  It runs `present` and `RefreshPolicy` unchanged and enforces the contracts (no write or refresh while busy, areas that fit the caps). It models what the policy does, not the panel. Time comes from the caller: the window feeds the wall clock; headless skips to the end of each refresh and writes `<out>-NN.png` per refresh, so a 20 s Spectra refresh costs nothing in tests.
+
+  | Profile | Formats (default first) | Partial | Flash area | ms (flash, full, partial) | Ghost budget | `buffer_bytes` |
+  |---|---|---|---|---|---|---|
+  | `lcd` | any (`Rgb565`) | (LCD) | | 0 | none | 0 |
+  | `fastepd` | `Gray2`, `BinaryColor`; `Gray4` | Rows; none at `Gray4` | Rects | 1000, 450, 260 | 20 partials or 5 screens; none at `Gray4` | w·h·3/4 |
+  | `epdiy` | `Gray4`, `BinaryColor` | Rects | Rects | 1000, 450, 260 | 20 partials or 5 screens | 2·w·h |
+  | `spectra` | any (`Rgb565`: no 6-colour format yet) | none | Screen | 20 000 each | none | 0 (controller RAM) |
+
+  The ED047TC1 times are the old M5Paper's DU and GC16 figures plus a guessed flash; the ghost budget is a placeholder until H-E. The e-paper profiles default to their board's screen (960x540; Spectra 800x480), `ScrollMode::page` and `PaintQuality::Simplified`. New headless steps: `--swipe dy`, `--page-down`, `--page-up`; in the window, Page Up and Page Down are the buttons and the wheel flips in page mode. The press highlight (`pressed_rect`) is not drawn by the simulator; it belongs to the device backend (E6).
 - **QEMU:** the S3 e-paper firmware at 960x540 `Gray2` runs with a backend that draws the gray frame onto QEMU's virtual RGB panel, for screendump goldens. FastEPD's virtual panel exercises packing only.
   - It measures instruction counts for a full frame, a press and a flip, and PSRAM peaks, like docs/m1/p4-speed-estimate.md. No S3 raster speed exists yet.
   - Espressif's QEMU emulates only that virtual RGB panel among displays (ESP-IDF guide [20]; not confirmed in the QEMU source), so neither C driver's panel I/O runs there.
