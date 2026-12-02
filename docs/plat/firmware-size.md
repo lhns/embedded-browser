@@ -119,6 +119,35 @@ on the S3; the cause is not yet known. One possibility is that the emulator imag
 internal RAM differently than on hardware. The heap report's PSRAM peak (32768 of 32768 KB) is
 meaningless for that region: its low-water mark is not tracked.
 
+## P4 PSRAM free at boot (estimate)
+
+QEMU does not settle this. Its esp32p4 fails the PSRAM probe, and the test image adds the 32 MB window by
+hand, so its heap figures say nothing about the chip. What follows is an estimate from the linker map
+and the sdkconfig of `p4-function-ev-real`, with QEMU measurements where they apply (MiB):
+
+| item | MiB | source |
+|---|---|---|
+| PSRAM on the Function-EV | 32.00 | |
+| static data in PSRAM (`.ext_ram.bss`, XIP from PSRAM) | 0 | map: no ext-RAM sections; sdkconfig: no `SPIRAM_XIP_FROM_PSRAM` or `SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY` |
+| DPI frame buffer, 1024x600 RGB565, `num_fbs = 1` | -1.17 | `components/eb_board` (two buffers: -2.34) |
+| engine thread stack | -0.75 | `ENGINE_STACK`, `spawn_psram` |
+| EspNet: 2 worker stacks of 24 KB, 2 stream stacks of 32 KB | -0.11 | `EspNetConfig::default()` |
+| TLS, about 34 KB per connection, up to 4 | -0.13 | measured above |
+| lwIP pbufs and esp-hosted queues placed in PSRAM (`SPIRAM_TRY_ALLOCATE_WIFI_LWIP`) | about -0.2 | estimate; esp-hosted's SDIO buffers are internal DMA RAM |
+| **free for engine heap, strip cache and JS** | **about 29.6** (28.5 with two frame buffers) | |
+
+ESP-IDF's own tasks and Wi-Fi state live in internal RAM, so they take nothing from this figure. The
+real image keeps `SPIRAM_MALLOC_ALWAYSINTERNAL=256` (as `boards/p4-function-ev`), so allocations under
+256 bytes go to internal RAM. That puts the pressure on internal RAM, not PSRAM (roadmap
+`plat-p4-malloc-threshold`).
+
+Compared with the plan in docs/m1/heap.md: it keeps 2.4 MiB for frame buffers, 3 MiB for network, JS
+and IDF reserves, and then 25-30 % for fragmentation, to arrive at 18 MiB. The measured parts above
+leave about 29.6 MiB before any fragmentation margin. So the 18 MiB cap is the plan's fragmentation
+policy, not a limit of the chip. An allocation ceiling of roughly 22-24 MiB for engine, strips and JS
+would keep a 20-25 % margin. Only H1 can measure the real ceiling: a boot log line with
+`heap_caps_get_free_size(MALLOC_CAP_SPIRAM)` after Wi-Fi, the panel and EspNet are up.
+
 ## Rerun
 
 ```sh
