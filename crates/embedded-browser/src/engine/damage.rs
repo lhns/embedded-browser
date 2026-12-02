@@ -123,7 +123,7 @@ fn outside_ink(node: &Node) -> Option<u64> {
 /// `node`'s page position, like `Node::absolute_position` but `None` when the chain of
 /// containing blocks reaches a node that is gone: a box the layout has not rebuilt yet
 /// (a hidden subtree's anonymous boxes) keeps its old layout parent, and Blitz unwraps it.
-pub(super) fn page_position(doc: &BaseDocument, node: &Node) -> Option<(f32, f32)> {
+pub(crate) fn page_position(doc: &BaseDocument, node: &Node) -> Option<(f32, f32)> {
     let (mut x, mut y) = (0.0, 0.0);
     let mut node = node;
     // The chain is a tree path; the bound only stops a corrupt cycle.
