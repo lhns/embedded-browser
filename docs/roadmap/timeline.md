@@ -61,6 +61,7 @@ gantt
     Bad encoding gets a stale copy :eng_defect_decode_error_stale, 2026-12-01, 2026-12-01
     Images charged half their memory :eng_defect_image_undercharge, 2026-12-01, 2026-12-02
     S3 pages exceed 4 MB tier :eng_defect_s3_page_heap_over_tier, 2026-12-01, 2026-12-02
+    jpeg-decoder replaces zune-jpeg :eng_image_b1a_jpeg_decoder, 2026-12-02, 2026-12-02
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     Smaller font set on the ESP32-S3 :plat_s3_font_subset, 2026-12-01, 2026-12-01
@@ -110,5 +111,5 @@ gantt
     Repo cleanup, first pass :doc_repo_cleanup_2026_12, 2026-12-01, 2026-12-01
 ```
 
-Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-real-bytes-at-cut`, `eng-image-b1a-jpeg-decoder`, `eng-image-b1b-scaled-decode`, `eng-image-b1c-photo-speed`, `eng-image-b2-decode-executor`, `eng-stream-a1-cut-instead-of-refuse`, `eng-stream-a2-full-streaming`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `plat-defect-p4-qemu-alloc-abort`, `plat-epd-e3-page-flip`, `plat-epd-e4-sim-panel`, `plat-epd-e5-s3-qemu`, `plat-epd-e6-fastepd-backend`, `plat-epd-e7-power`, `plat-epd-hardware-gate`, `js-defect-s3-gcc-mismatch`, `js-j1-quickjs-on-p4`, `js-gc-pause-on-p4`, `js-defect-noscript-shown`, `js-j2-corpus-soak`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-bytecode-cache`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`
+Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-real-bytes-at-cut`, `eng-image-b1b-scaled-decode`, `eng-image-b1c-photo-speed`, `eng-image-b2-decode-executor`, `eng-stream-a1-cut-instead-of-refuse`, `eng-stream-a2-full-streaming`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `plat-defect-p4-qemu-alloc-abort`, `plat-epd-e3-page-flip`, `plat-epd-e4-sim-panel`, `plat-epd-e5-s3-qemu`, `plat-epd-e6-fastepd-backend`, `plat-epd-e7-power`, `plat-epd-hardware-gate`, `js-defect-s3-gcc-mismatch`, `js-j1-quickjs-on-p4`, `js-gc-pause-on-p4`, `js-defect-noscript-shown`, `js-j2-corpus-soak`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-bytecode-cache`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`
 <!-- END GENERATED: timeline -->

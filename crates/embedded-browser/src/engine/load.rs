@@ -16,6 +16,7 @@ use super::{Engine, Pending, QueueNav, QueueNet, lock};
 use crate::LoadStatus;
 use crate::cost::{self, IMAGE_PIXEL, RULE_COST, count_rules};
 use crate::dom::{self, EngineNet};
+use crate::jpeg;
 use crate::net::{Method, Net, NetError, Request, Response};
 use crate::script::{LogLevel, ScriptHost};
 
@@ -198,19 +199,33 @@ impl Engine {
                 .push((url.to_owned(), handler, Response { body, ..response }));
         } else if is_image(&body) {
             let px = image_pixels(&body);
-            let cost = px.map_or(0, |px| IMAGE_PIXEL * px as usize);
+            let cost = image_cost(&body).unwrap_or(0);
             let too_big = body.len() > limits.image_bytes
                 || px.is_none_or(|px| px > limits.image_pixels)
                 || self.ledger + self.css_reserve + self.js_held() + cost > limits.page_heap;
             if too_big {
                 self.image_counts.1 += 1;
-            } else {
-                self.ledger += cost;
-                self.images += cost;
-                self.image_counts.0 += 1;
+                return handler.bytes(response.url, Bytes::from(placeholder_image()));
             }
-            let body = if too_big { placeholder_image() } else { body };
-            handler.bytes(response.url, Bytes::from(body));
+            // JPEGs are decoded here (ADR 0014); Blitz decodes PNG and GIF.
+            if let Some(header) = jpeg::header(&body) {
+                let rgba = match jpeg::decode(&body, &header) {
+                    Ok(rgba) => rgba,
+                    Err(e) => return handler.error(response.url, e),
+                };
+                drop(body);
+                let natural = (header.width, header.height);
+                #[cfg(test)]
+                let (size, rgba) = crate::image_tests::scaled(natural, rgba);
+                #[cfg(not(test))]
+                let size = natural;
+                handler.pixels(response.url, natural, size, Arc::new(rgba));
+            } else {
+                handler.bytes(response.url, Bytes::from(body));
+            }
+            self.ledger += cost;
+            self.images += cost;
+            self.image_counts.0 += 1;
         } else {
             let cost = RULE_COST * count_rules(&body);
             if body.len() > limits.subresource_bytes
@@ -456,12 +471,24 @@ fn is_image(bytes: &[u8]) -> bool {
 
 /// Width times height from the image header, without decoding.
 pub(super) fn image_pixels(bytes: &[u8]) -> Option<u64> {
+    if jpeg::is_jpeg(bytes) {
+        return jpeg::header(bytes).map(|h| h.pixels());
+    }
     let (w, h) = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?
         .into_dimensions()
         .ok()?;
     Some(u64::from(w) * u64::from(h))
+}
+
+/// Heap an image costs at its peak, from its header: the raster's (`IMAGE_PIXEL`), or a JPEG
+/// decode's with its encoded bytes if that is more (a progressive JPEG without chroma
+/// subsampling). PNG and GIF decode below the raster peak (7 B per pixel).
+pub(super) fn image_cost(bytes: &[u8]) -> Option<usize> {
+    let raster = IMAGE_PIXEL * image_pixels(bytes)? as usize;
+    let decode = jpeg::header(bytes).map_or(0, |h| bytes.len() + h.decode_peak());
+    Some(raster.max(decode))
 }
 
 /// A 1x1 light grey PNG that stands in for an image over the caps.

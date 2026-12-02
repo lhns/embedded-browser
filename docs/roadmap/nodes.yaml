@@ -2323,26 +2323,26 @@
   title: "jpeg-decoder replaces zune-jpeg"
   track: eng
   kind: feature
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["docs/m1/streaming-and-images.md"]
+  evidence: ["docs/m1/streaming-and-images.md", "crates/embedded-browser/src/jpeg.rs", "docs/adr/0009-blitz-fork.md"]
   verdict_quote: ""
-  headline: ""
+  headline: "jpeg-decoder in the core; S3 js -46 KB; photo row 9.23 -> 8.30 MB"
   depends_on: [eng-engine-split, eng-defect-image-undercharge]
   replaced_by: []
   lane: host
-  start: 
-  end: 
+  start: 2026-12-02
+  end: 2026-12-02
   folded: []
   overview: false
   plain: "Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller."
-  notes: "B1a of docs/m1/streaming-and-images.md: jpeg-decoder in the core with image's jpeg off, every JPEG decoded in the core at full size, plus a fork patch (intrinsic size kept, paint scales; fork pin bump 1). Done when: S3 js image size measured in CI and not larger than before, host tests pass, goldens unchanged (or the owner accepts a placeholder), APOD-like gate row under 12 MB. Charge work moved into eng-defect-image-undercharge."
+  notes: "Done 2026-12-02 (PR img-b1a): image's jpeg feature off; the core decodes every JPEG with jpeg-decoder 0.3 at full size (src/jpeg.rs) and hands Blitz RGBA through NetHandler::pixels; Blitz fork a4e354c7 keeps a natural size apart from the pixel size (ADR 0009 amendment). Size against main 61904e7: S3 plain -47.4 KB, S3 js -46.4 KB, P4 QEMU speed build -33.1 KB (the wasm proxy said -80). Full-size decodes -1 to +27 % slower on wasm; pixels differ from zune by at most 4 levels (0.1-2 % of RGB565 pixels). Images are charged the larger of 8 B/px and a JPEG's decode peak from its header (progressive 4:4:4: 12 B/px). heap-cap-photo 9.23 -> 8.30 MB; ImageData::Raster boxed in the fork, so heap-cap-pseudo 10.65 -> 10.13 MB (keyboard row 11.52 -> 11.00); goldens unchanged. Upstream jpeg-decoder spawns a thread per component on non-wasm targets with no switch; our fork lhns/jpeg-decoder (350b9160, ADR 0009) keeps the decode on the calling thread, tested on Linux. The earlier note follows.  B1a of docs/m1/streaming-and-images.md: jpeg-decoder in the core with image's jpeg off, every JPEG decoded in the core at full size, plus a fork patch (intrinsic size kept, paint scales; fork pin bump 1). Done when: S3 js image size measured in CI and not larger than before, host tests pass, goldens unchanged (or the owner accepts a placeholder), APOD-like gate row under 12 MB. Charge work moved into eng-defect-image-undercharge."
 
 - id: eng-image-b1b-scaled-decode
   title: "Decode images at display size"
   track: eng
   kind: feature
-  state: blocked
+  state: next
   outcome: unrated
   evidence: ["docs/m1/streaming-and-images.md"]
   verdict_quote: ""
