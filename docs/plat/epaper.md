@@ -278,7 +278,7 @@ No fast-resume mechanism is needed.
   - The LCD goldens stay byte-identical.
   - A test checks that damage plus blit equals a full render under gray.
 - **Simulator panel (the second backend, built in E4):** `SimPanel<P>` in `crates/embedded-browser-sim/src/panel.rs`. `--panel lcd|fastepd|epdiy|spectra` chooses the caps profile, `--format rgb565|gray4|gray2|bw` overrides its format. It models:
-  - latency, and the black-then-white flash of a flashing refresh: the panel is busy for `refresh_ms` (flash, full or partial), and a flash shows its area black for the first third and white for the second;
+  - latency, and the black-then-white flash of a flashing refresh: the panel is busy for `refresh_ms` (flash, full or partial), and a flash shows its area black, then white, then the new image, a third of its time each;
   - ghosting: a non-flashing refresh leaves `GHOST` (0.2, a visible placeholder, not calibrated) of each changed pixel's previous shade on the glass; unchanged pixels keep theirs, so ghosts add up until a flashing refresh clears them;
   - an update log: one line per refresh (`refresh 02: flip, screen, partial, 450 ms`).
 

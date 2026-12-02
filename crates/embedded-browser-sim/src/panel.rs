@@ -3,7 +3,8 @@
 //! does. It models the policy's consequences, not a panel's physics:
 //! - a write is visible at once on an LCD, and on e-paper only once a refresh covers it;
 //! - a refresh takes its time from the caps, and the panel is busy until it is over;
-//! - a flashing refresh shows its area black, then white, then the image, and leaves no trace;
+//! - a flashing refresh shows its area black, then white, then the image (a third of its time
+//!   each), and leaves no trace;
 //! - a non-flashing one leaves [`GHOST`] of each changed pixel's previous shade, which adds up
 //!   until a flashing refresh clears it.
 //!
@@ -230,22 +231,26 @@ where
     }
 
     /// What the glass shows now, row-major RGB: during a flash its area is black for the
-    /// first third and white for the second.
+    /// first third, white for the second and the new image for the last.
     pub fn view(&self) -> Vec<[u8; 3]> {
         let mut out = self.glass.clone();
         if let Some(r) = &self.running {
-            let shade = match self.flash_part() {
-                1 => [0; 3],
-                2 => [255; 3],
-                _ => return out,
-            };
-            self.for_area(&r.update.rects, |i| out[i] = shade);
+            let part = self.flash_part();
+            if part > 0 {
+                self.for_area(&r.update.rects, |i| {
+                    out[i] = match part {
+                        1 => [0; 3],
+                        2 => [255; 3],
+                        _ => Self::rgb(self.frame[i]),
+                    }
+                });
+            }
         }
         out
     }
 
     /// What [`view`](Self::view) depends on besides LCD writes: the part of a running flash
-    /// (0 none, 1 black, 2 white) and the refreshes applied.
+    /// (0 none, 1 black, 2 white, 3 the image) and the refreshes applied.
     #[cfg_attr(not(feature = "window"), allow(dead_code))]
     pub fn phase(&self) -> (u8, usize) {
         let applied = self.log.len() - usize::from(self.running.is_some());
@@ -261,7 +266,7 @@ where
                 } else if t < 2.0 / 3.0 {
                     2
                 } else {
-                    0
+                    3
                 }
             }
             _ => 0,
@@ -461,6 +466,13 @@ mod tests {
         assert_eq!((p.view()[0], p.phase().0), ([255; 3], 2));
         assert!(p.write(screen(), &all(3)).is_err(), "write while busy");
         assert!(p.start_refresh(Area::Screen, true).is_err());
+        p.advance_to(800.0);
+        assert_eq!(
+            (p.view()[0], p.phase().0),
+            ([0; 3], 3),
+            "the image, still busy"
+        );
+        assert!(p.busy());
         p.advance_to(1000.0);
         assert!(!p.busy());
         assert!(p.view().iter().all(|&c| c == [0; 3]));
