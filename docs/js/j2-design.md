@@ -1001,10 +1001,12 @@ P3 in `crates/embedded-browser-js/src/host/web.rs` (rows `web::MEMBERS`, a third
 | main 61904e7 (the merge base), `js` | 8 235 728 | | 152 880 |
 | this chunk on it (CI of the first push; the form trap's reordering later added 528 B) | 8 267 632 | +31 904 | 120 976 |
 | main 10cc6a4 (the e-paper pixel formats merged), `js` | 8 239 168 | | 149 440 |
-| this chunk merged with it (CI of the final commit) | 8 268 160 | **+28 992** | **120 448** |
+| this chunk merged with it (CI of the merge, before the next row's main) | 8 268 160 | +28 992 | 120 448 |
+| main 276f33b (B1a: the JPEG decoder in the core), `js` | 8 191 792 | | 196 816 |
+| this chunk merged with it (CI of the final commit) | 8 218 976 | **+27 184** | **169 632** |
 
 - The non-JS S3 image is unchanged (7 480 576 B against 7 480 800 B). The P4 `js` image is unchanged (7 357 280 B, as on main): the board's `js` feature does not wire the host yet (chunk 7).
-- Section 14 refitted the rest of J2 at 23-86 KB, P3 at 10-20 KB; P3 here is 29.0 KB over main (32.4 KB over the merge base). The 64 KB margin is kept with 56.4 KB over it, which is what the WebSocket client of chunk 7 (10-60 KB) and the bytecode cache (3-6 KB) have left: `esp_websocket_client` fits, `tungstenite` (40-60 KB) fits only at its low end.
+- Section 14 refitted the rest of J2 at 23-86 KB, P3 at 10-20 KB; P3 here is 27.2 KB over main (32.4 KB over the merge base, which main's own changes since then have moved: e-paper +3.4 KB, B1a -47.4 KB). The 64 KB margin is kept with 105.6 KB over it, which is what the WebSocket client of chunk 7 (10-60 KB) and the bytecode cache (3-6 KB) have left: both WebSocket choices fit.
 - *Levers if needed* (none taken): `Symbol.toStringTag` on all interfaces (about 40 properties made per page, little code), the `XPathEvaluator` and `document.evaluate` rows, the in-memory storage fallback (`Memory`, which a board with a store does not use), and the select and option rows.
 
 **Calls made here (deviations):**
