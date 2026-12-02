@@ -124,8 +124,12 @@ fn config() -> Config {
             image_pixels: u64::from(WIDTH) * u64::from(HEIGHT),
             subresources: 32,
             dom_nodes: 5_000,
-            // The 4 MB engine-heap tier: the ledger assumes 2.0 MB fixed, so parses stop early.
-            page_heap: 3 << 20,
+            // The 4 MB engine-heap tier: 2 MB keeps every gate page and the fetched articles
+            // (cut at 512 KB) at 3.5 MB or less; 3 MB let them reach 4.9 MB. Measured by
+            // `measure heap-cap`, whose S3 config must match this one (docs/m1/heap.md).
+            page_heap: 2 << 20,
+            // Half of `page_heap`, as the 1.5 MB default was of the 3 MB before.
+            js_heap: 1 << 20,
             ..Limits::default()
         },
         // The rest (tap slop, on-screen keyboard) as on the host.

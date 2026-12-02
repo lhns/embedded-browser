@@ -915,20 +915,20 @@
   title: "Network APIs for scripts"
   track: js
   kind: feature
-  state: blocked
+  state: done
   outcome: unrated
-  evidence: []
+  evidence: ["docs/js/j2-design.md", "crates/embedded-browser-js/src/host/net.rs", "crates/embedded-browser-js/src/host/net_tests.rs", "crates/embedded-browser/src/route.rs", "crates/embedded-browser-sim/src/js_e2e.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: [js-j2-quickjs-host, js-j2-net-streams, plat-s3-font-subset]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-01
+  end: 2026-12-01
   folded: []
   overview: false
   plain: "Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource."
-  notes: "Done when: XHR, fetch with Response and Headers, AbortController, FormData, URL, URLSearchParams, EventSource (parser, reconnect) and WebSocket of docs/js/j2-design.md section 5 pass host tests against the fixture Net. Can run in parallel with js-j2-dom-bindings."
+  notes: "Done when: XHR, fetch with Response and Headers, AbortController, FormData, URL, URLSearchParams, EventSource (parser, reconnect) and WebSocket of docs/js/j2-design.md section 5 pass host tests against the fixture Net. Can run in parallel with js-j2-dom-bindings. Built 2026-12-01 (design section 13): the core routes host requests through Routes/RouteNet and drains poll_stream, the host binds every member as a table row over one class, with fixture-Net tests and an end-to-end test over real sockets (SimNet). Not built: Blob, Response.clone and constructor, AbortSignal.timeout. S3 js image (CI, PR 63): 8 011 664 B on main to 8 115 872 B, +104 208 B after a trim pass (first build +136 720 B), 272 736 B left under 8 MiB; about 2.5 times the 31-41 KB estimate, the rest is the XHR, fetch, form, EventSource and WebSocket logic itself."
 
 - id: js-j2-corpus-soak
   title: "Corpus pages and a simulated day"
@@ -1924,20 +1924,20 @@
   title: "Design: stream parsing, smaller image decodes"
   track: eng
   kind: feature
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: []
+  evidence: ["docs/m1/streaming-and-images.md", "docs/adr/0014-cut-documents-and-scaled-images.md"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: host
   start: 2026-12-01
-  end: ""
+  end: 2026-12-01
   folded: []
   overview: true
   plain: "Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time."
-  notes: "Design only. Done when: a reviewed design doc exists."
+  notes: "Design only. Done when: a reviewed design doc exists. Done 2026-12-01: docs/m1/streaming-and-images.md, accepted by the owner (ADR 0014). Build order: the two defects, then after the engine split B1a, B1b, B1c, B2 if needed, A1; full streaming (A2) waits for the first board test."
 
 - id: eng-engine-split
   title: "Split the engine file into modules"
@@ -2280,3 +2280,155 @@
   overview: false
   plain: "Measure real refresh times, ghosting, grey levels and battery life on a PaperS3."
   notes: "H-E: parked; the owner decided not to buy a PaperS3 for now (2026-12-01)."
+
+- id: eng-defect-image-undercharge
+  title: "Images charged half their memory"
+  track: eng
+  kind: defect
+  state: done
+  outcome: unrated
+  evidence: ["docs/m1/streaming-and-images.md", "crates/embedded-browser/src/engine.rs", "tools/measure/src/heap_cap.rs"]
+  verdict_quote: ""
+  headline: "Images charged 8 B/px; APOD peak 11.4-11.97 -> 8.0-8.5 MB"
+  depends_on: [eng-design-streaming-images]
+  replaced_by: []
+  lane: host
+  start: 2026-12-01
+  end: 
+  folded: []
+  overview: false
+  plain: "A picture costs the browser about twice the memory it was counted for, so photo-heavy pages came close to the P4 memory limit."
+  notes: "Done 2026-12-01 (PR img-charge): flat 8 B per pixel (cost::IMAGE_PIXEL) in deliver and the first cut's held-image reserve. Flat beat a per-band reserve because a band's images are unknown when deliver runs; it costs one image per APOD page (16 shown and 13 grey, against 17 and 12) and leaves about 3.5 MB under the 12 MB cap. On the P4 config bigpage now shows 4 of its 6 images (the golden is unchanged). The heap-cap-photo row (generated 1000 x 1000 JPEG, two PNGs, 14 thumbnails) aborts at 4 B per pixel and peaks at 9.23 MB at 8, one image shown and 16 grey. heap-cap-page prints images_shown and images_placeholder. Until eng-image-b1b-scaled-decode some photos over about 1 MP or over the ledger stay grey. The earlier note follows.  Found 2026-12-01 (docs/m1/streaming-and-images.md): an image costs about 8 B per pixel at the raster peak (Blitz RGBA plus vello_cpu premultiplied copy; 7 B per pixel while decoding) but was charged 4 B. APOD archive pages shown whole peaked at 11.4-11.96 MB of 12. Done when: the ledger charges the measured cost, a heap-cap photo row (generated JPEG and PNG) keeps it from regressing, and the images that now get the placeholder are listed. Running in PR img-charge; some images that showed become placeholders until eng-image-b1b-scaled-decode."
+
+- id: eng-defect-s3-page-heap-over-tier
+  title: "S3 pages exceed 4 MB tier"
+  track: eng
+  kind: defect
+  state: done
+  outcome: unrated
+  evidence: ["docs/m1/streaming-and-images.md", "tools/measure/src/heap_cap.rs", "boards/s3-qemu-browser/src/main.rs"]
+  verdict_quote: ""
+  headline: "S3 gated at 4 MB; page_heap 3 -> 2 MB, worst 4.88 -> 3.79"
+  depends_on: [eng-design-streaming-images]
+  replaced_by: []
+  lane: host
+  start: 2026-12-01
+  end: 
+  folded: []
+  overview: false
+  plain: "On the ESP32-S3 some pages used more than the 4 MB of memory the S3 is planned for, and the memory check did not notice."
+  notes: "Done 2026-12-01 (PR img-charge): heap-cap runs every page, the three keyboard navigation rows included, with the S3 board config (documents over 512 KB cut at 512 KB as eng-stream-a1-cut-instead-of-refuse will) and fails above 4 MB. S3 board page_heap 3 -> 2 MB and js_heap 1.5 -> 1 MB (js_heap unmeasured: no gate row runs scripts on the S3). Before: bigpage 4.88 MB, ESP32 4.26, Trump 4.25, USA 4.12. After: gate pages at most 2.82, fetched articles at most 3.79 (Trump; the reserves scale with page_heap), keyboard rows at most 3.37. Shown falls: bigpage 266 -> 152 of 640 KB, Trump 68 -> 63, article.html 32 of 39 KB. S3 QEMU golden (dashboard) unchanged. The earlier note follows.  Found 2026-12-01 (docs/m1/streaming-and-images.md, chunk A0): the S3 config page_heap of 3 MB lets pages reach 4.3-4.9 MB against the 4 MB tier, and the heap-cap S3 column ran the P4 config. Done when: heap-cap runs the S3 config and fails S3 rows above 4 MB, and the S3 page_heap and reserves keep every page under, with host goldens and the S3 QEMU golden unchanged. Running in PR img-charge."
+
+- id: eng-image-b1a-jpeg-decoder
+  title: "jpeg-decoder replaces zune-jpeg"
+  track: eng
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: ["docs/m1/streaming-and-images.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-engine-split, eng-defect-image-undercharge]
+  replaced_by: []
+  lane: host
+  start: 
+  end: 
+  folded: []
+  overview: false
+  plain: "Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller."
+  notes: "B1a of docs/m1/streaming-and-images.md: jpeg-decoder in the core with image's jpeg off, every JPEG decoded in the core at full size, plus a fork patch (intrinsic size kept, paint scales; fork pin bump 1). Done when: S3 js image size measured in CI and not larger than before, host tests pass, goldens unchanged (or the owner accepts a placeholder), APOD-like gate row under 12 MB. Charge work moved into eng-defect-image-undercharge. Blocked on eng-engine-split."
+
+- id: eng-image-b1b-scaled-decode
+  title: "Decode images at display size"
+  track: eng
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: ["docs/m1/streaming-and-images.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-image-b1a-jpeg-decoder]
+  replaced_by: []
+  lane: host
+  start: 
+  end: 
+  folded: []
+  overview: false
+  plain: "Large photos are decoded at a half, quarter or eighth of their size, so they show instead of becoming grey boxes."
+  notes: "B1b: scale choice, working-memory charge, PNG rows with box filter, GIF first frame; placeholder counts in heap-cap-page; a photo row with a 2400 x 1600 baseline and a progressive JPEG (heap-cap-photo exists since eng-defect-image-undercharge: extend it or add a second row). Done when: placeholder counts fall on the corpus and fetched set, nothing else changes, photo row under 12 MB."
+
+- id: eng-image-b1c-photo-speed
+  title: "Photo page in P4 speed suite"
+  track: eng
+  kind: tooling
+  state: blocked
+  outcome: unrated
+  evidence: ["docs/m1/streaming-and-images.md", "docs/m1/p4-speed-estimate.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-image-b1b-scaled-decode]
+  replaced_by: []
+  lane: docker
+  start: 
+  end: 
+  folded: []
+  overview: false
+  plain: "Measure how long decoding photos takes on the P4 emulator."
+  notes: "B1c: add a photo page to the P4 speed suite (board speed feature, not the core). Done when: P4 instruction counts for both photos are in docs/m1/p4-speed-estimate.md. Can run beside eng-stream-a1-cut-instead-of-refuse."
+
+- id: eng-image-b2-decode-executor
+  title: "Decode images off the DOM thread"
+  track: eng
+  kind: feature
+  state: parked
+  outcome: unrated
+  evidence: ["docs/m1/streaming-and-images.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-image-b1c-photo-speed]
+  replaced_by: []
+  lane: host
+  start: 
+  end: 
+  folded: []
+  overview: false
+  plain: "If decoding a photo stalls the screen for too long, decode it on another task."
+  notes: "B2, only if B1c shows more than 200 ms per photo: decode through a board-provided executor (owner decision 2026-12-01), the core stays thread-free and the wasm gate decodes inline. Done when: the photo page tick stays under 200 ms in the P4 suite, host and gate unchanged."
+
+- id: eng-stream-a1-cut-instead-of-refuse
+  title: "Cut big pages, do not refuse"
+  track: eng
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: ["docs/m1/streaming-and-images.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-engine-split, eng-defect-s3-page-heap-over-tier]
+  replaced_by: []
+  lane: host
+  start: 
+  end: 
+  folded: []
+  overview: false
+  plain: "A page larger than the size limit shows its first part with a note, instead of an error page."
+  notes: "A1 of docs/m1/streaming-and-images.md: Request::truncate, Response::truncated, three adapters, truncated decode, engine note and script rule. Done when: pages over document_bytes are cut with a note (FixtureNet and FileNet tests) and the gate's refused rows become cut rows on both tiers, under their caps. Not enabled on the S3 before eng-defect-s3-page-heap-over-tier is fixed. Blocked on eng-engine-split."
+
+- id: eng-stream-a2-full-streaming
+  title: "Parse pages while downloading"
+  track: eng
+  kind: feature
+  state: parked
+  outcome: unrated
+  evidence: ["docs/m1/streaming-and-images.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-stream-a1-cut-instead-of-refuse, plat-h1-p4-gate]
+  replaced_by: []
+  lane: host
+  start: 
+  end: 
+  folded: []
+  overview: false
+  plain: "Start reading a page before it has fully downloaded, and stop the download once enough is read."
+  notes: "A2a-e of docs/m1/streaming-and-images.md: fork HtmlStream, StreamKind::Body on Net with streaming gzip, document as a stream in the engine, a cache spool, EspNet body streams. Parked until the first P4 board test shows load time on real Wi-Fi to be worth the fork, Net and BlobStore changes (owner decision 2026-12-01)."

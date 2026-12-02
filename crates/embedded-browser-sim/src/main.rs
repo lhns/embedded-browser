@@ -19,6 +19,8 @@
 //! a repeated run or a back step can skip the network. Off by default.
 
 mod folder_store;
+#[cfg(test)]
+mod js_e2e;
 mod net;
 mod stream;
 

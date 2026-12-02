@@ -44,10 +44,10 @@ use embedded_graphics_core::prelude::Point;
 use keyboard_types::{Code, Key as KbKey, Location, Modifiers, NamedKey};
 use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, SourceCache};
 
-use crate::cost::{self, CSS_RESERVE, IMAGE_RESERVE, RULE_COST, count_rules};
+use crate::cost::{self, IMAGE_PIXEL, RULE_COST, count_rules};
 use crate::dom::{self, DomFacade, EngineNet, HostIo, JsPage};
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
-use crate::net::{Method, Net, NetError, ReqId, Request, Response};
+use crate::net::{Method, Net, NetError, ReqId, Request, Response, StreamEvent};
 use crate::phase::{Phase, timed};
 use crate::script::{HostCx, JsMeter, LogLevel, LogLine, ScriptHost};
 use crate::strips::Strips;
@@ -249,6 +249,8 @@ pub(crate) struct Engine {
     rules: usize,
     /// Of the ledger: decoded images.
     images: usize,
+    /// Images shown and images that got the placeholder, for measurement.
+    image_counts: (usize, usize),
     /// For a parsed page: where to cut it once styled.
     cut: Option<PageCut>,
     /// Images that arrived before the cut, delivered after it.
@@ -317,6 +319,7 @@ impl Engine {
             css_reserve: 0,
             rules: 0,
             images: 0,
+            image_counts: (0, 0),
             cut: None,
             held: Vec::new(),
             dirty: false,
@@ -365,7 +368,7 @@ impl Engine {
         self.full = true;
     }
 
-    pub fn load<H: ScriptHost>(&mut self, net: &mut dyn Net, host: &mut H, url: &str) {
+    pub fn load<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H, url: &str) {
         self.history.clear();
         let request = Request::get(url, self.config.limits.document_bytes);
         self.start_document(net, host, request, None);
@@ -384,7 +387,7 @@ impl Engine {
     }
 
     /// Reload the previous page (a GET of its URL, even if it was a POST result).
-    pub fn back<H: ScriptHost>(&mut self, net: &mut dyn Net, host: &mut H) -> bool {
+    pub fn back<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
         let Some(url) = self.history.pop() else {
             return false;
         };
@@ -398,7 +401,7 @@ impl Engine {
     /// panel keeps its last frame until the response is parsed.
     fn start_document<H: ScriptHost>(
         &mut self,
-        net: &mut dyn Net,
+        net: &mut dyn EngineNet,
         host: &mut H,
         request: Request,
         push_from: Option<String>,
@@ -419,8 +422,12 @@ impl Engine {
             host.unload();
         }
         let js = std::mem::take(&mut self.js);
-        for id in js.script_reqs.keys().chain(&js.reqs) {
+        for id in js.script_reqs.keys() {
             net.cancel(*id);
+        }
+        net.clear_host();
+        for id in js.streams.keys() {
+            net.close(*id, 1001);
         }
         lock(&self.queue).clear();
         self.held.clear();
@@ -457,7 +464,7 @@ impl Engine {
     /// Run the navigation a link click or form submit asked for.
     fn navigate<H: ScriptHost>(
         &mut self,
-        net: &mut dyn Net,
+        net: &mut dyn EngineNet,
         host: &mut H,
         options: NavigationOptions,
     ) {
@@ -504,6 +511,13 @@ impl Engine {
                 }
                 None => self.script_response(net, host, id, result),
             }
+        }
+        while let Some((id, result)) = net.next_host() {
+            self.script_response(net, host, id, result);
+        }
+        // Streams after the requests: an event is for a stream of the page that is current.
+        while let Some((id, event)) = net.poll_stream() {
+            self.stream_event(net, host, id, event);
         }
         delivered |= self.forward_requests(net);
         if delivered {
@@ -591,6 +605,7 @@ impl Engine {
             // The cut decides how much is left for images: hold them until then. Their
             // encoded bytes are live meanwhile.
             if self.ledger + body.len() > limits.page_heap {
+                self.image_counts.1 += 1;
                 return handler.bytes(response.url, Bytes::from(placeholder_image()));
             }
             self.ledger += body.len();
@@ -598,13 +613,16 @@ impl Engine {
                 .push((url.to_owned(), handler, Response { body, ..response }));
         } else if is_image(&body) {
             let px = image_pixels(&body);
-            let cost = px.map_or(0, |px| 4 * px as usize);
+            let cost = px.map_or(0, |px| IMAGE_PIXEL * px as usize);
             let too_big = body.len() > limits.image_bytes
                 || px.is_none_or(|px| px > limits.image_pixels)
                 || self.ledger + self.css_reserve + self.js_held() + cost > limits.page_heap;
-            if !too_big {
+            if too_big {
+                self.image_counts.1 += 1;
+            } else {
                 self.ledger += cost;
                 self.images += cost;
+                self.image_counts.0 += 1;
             }
             let body = if too_big { placeholder_image() } else { body };
             handler.bytes(response.url, Bytes::from(body));
@@ -686,7 +704,7 @@ impl Engine {
             cost = next;
             rules = RULE_COST * p.style_rules;
             reserve = if p.stylesheet_links > 0 {
-                CSS_RESERVE
+                cost::css_reserve(page_heap)
             } else {
                 0
             };
@@ -700,6 +718,7 @@ impl Engine {
         self.ledger = cost;
         self.rules = rules;
         self.images = 0;
+        self.image_counts = (0, 0);
         self.css_reserve = reserve;
         // Scripts may run here (docs/js/j2-design.md, section 0). A parse that stopped before
         // a `<script` runs none: the rest of the bytes are scanned while they are in memory.
@@ -741,6 +760,7 @@ impl Engine {
         self.css_reserve = 0;
         self.rules = 0;
         self.images = 0;
+        self.image_counts = (0, 0);
         self.install(url, doc);
     }
 
@@ -895,11 +915,11 @@ impl Engine {
         } else if idle {
             let held: usize = (self.held.iter())
                 .filter_map(|(_, _, r)| image_pixels(&r.body))
-                .map(|px| 4 * px as usize)
+                .map(|px| IMAGE_PIXEL * px as usize)
                 .sum();
-            held.min(IMAGE_RESERVE)
+            held.min(cost::image_reserve(self.config.limits.page_heap))
         } else {
-            self.css_reserve + IMAGE_RESERVE
+            self.css_reserve + cost::image_reserve(self.config.limits.page_heap)
         };
         // Scripts (docs/js/j2-design.md, sections 2-4): what they made and wrote is charged,
         // and a page whose scripts may run is cut with `js_heap` held back.
@@ -1503,7 +1523,7 @@ impl Engine {
             self.js.scripts[slot].source = Some(source.ok());
             return;
         }
-        if !self.js.reqs.remove(&id) || !self.js.running() {
+        if !self.js.running() {
             return;
         }
         // Scripts see the network as it is: no stored copy for a failed request, and no
@@ -1517,6 +1537,25 @@ impl Engine {
             r => r,
         };
         self.call_host(net, host, |h, cx| h.on_response(cx, id, result));
+    }
+
+    /// An event of a stream the page's scripts opened; others (a closed WebSocket's last
+    /// `Closed`, a stream of the previous page) are dropped.
+    fn stream_event<H: ScriptHost>(
+        &mut self,
+        net: &mut dyn EngineNet,
+        host: &mut H,
+        id: ReqId,
+        event: StreamEvent,
+    ) {
+        if !self.js.running() || !self.js.streams.contains_key(&id) {
+            return;
+        }
+        if matches!(event, StreamEvent::Closed(_)) {
+            self.js.streams.remove(&id);
+        }
+        // A stream answers within its own origin: the wire layer checked every hop.
+        self.call_host(net, host, |h, cx| h.on_stream(cx, id, event));
     }
 
     /// Count a script's source against `js_heap`.
@@ -2074,6 +2113,11 @@ impl Engine {
     #[cfg(test)]
     pub fn script_room_for_test(&self) -> usize {
         self.script_room()
+    }
+
+    /// Images shown and images that got the placeholder on this page.
+    pub fn image_counts(&self) -> (usize, usize) {
+        self.image_counts
     }
 
     #[cfg(test)]
@@ -2646,7 +2690,7 @@ impl<H: ScriptHost> HostEnv<'_, H> {
         };
         let mut io = HostIo {
             net: &mut *self.net,
-            reqs: &mut js.reqs,
+            streams: &mut js.streams,
             page: &js.url,
             script_bytes: self.script_bytes,
         };

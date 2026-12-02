@@ -63,6 +63,8 @@ mod script_tests;
 #[cfg(test)]
 mod scroll_tests;
 #[cfg(test)]
+mod stream_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod truncate_tests;
@@ -300,13 +302,16 @@ pub enum LoadStatus {
 /// (`wire.rs`), behind the HTTP cache over the store.
 macro_rules! net {
     ($self:ident) => {
-        cache::CacheNet {
-            cache: &mut $self.cache,
-            net: &mut wire::WireNet {
-                wire: &mut $self.wire,
-                net: &mut $self.net,
+        route::RouteNet {
+            routes: &mut $self.routes,
+            net: &mut cache::CacheNet {
+                cache: &mut $self.cache,
+                net: &mut wire::WireNet {
+                    wire: &mut $self.wire,
+                    net: &mut $self.net,
+                },
+                store: &mut $self.store,
             },
-            store: &mut $self.store,
         }
     };
 }
@@ -323,6 +328,8 @@ pub struct Browser<N: Net, S: BlobStore = NoStore, H: ScriptHost = NoScripts> {
     logger: Box<dyn FnMut(LogLine)>,
     cache: cache::Cache,
     wire: wire::Wire,
+    /// The script host's requests in flight and their completions.
+    routes: route::Routes,
     sink: Option<Box<dyn EventSink>>,
     /// The screen's size. The engine's own height is the page's viewport, which is shorter
     /// while the keyboard shows.
@@ -352,6 +359,7 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
             logger: self.logger,
             cache: self.cache,
             wire: self.wire,
+            routes: self.routes,
             sink: self.sink,
             screen: self.screen,
             keyboard_enabled: self.keyboard_enabled,
@@ -386,6 +394,7 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
             logger: Box::new(|line: LogLine| eprintln!("{:?}: {}", line.level, line.message)),
             cache: cache::Cache::default(),
             wire,
+            routes: route::Routes::default(),
             sink: None,
             keyboard: None,
         }
@@ -654,6 +663,13 @@ impl<N: Net, S: BlobStore, H: ScriptHost> Browser<N, S, H> {
     /// Heap currently held by the strip cache, at most [`Config::strip_cache_bytes`].
     pub fn strip_cache_bytes(&self) -> usize {
         self.engine.cache_bytes()
+    }
+
+    /// Images shown and images that got the grey placeholder on the current page, for
+    /// measurement tools.
+    #[doc(hidden)]
+    pub fn image_counts(&self) -> (usize, usize) {
+        self.engine.image_counts()
     }
 
     /// What the current page holds once laid out, for measurement tools.

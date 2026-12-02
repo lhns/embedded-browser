@@ -383,3 +383,12 @@ fn the_table_conversion_equals_the_dither_formula() {
         }
     }
 }
+
+#[test]
+fn images_are_charged_for_the_raster_peak() {
+    // article.html embeds three 160x110 PNGs: RGBA plus vello's copy is 8 B per pixel
+    // (docs/m1/streaming-and-images.md); at 4 B the APOD pages passed the ledger and peaked
+    // at 11.4-12 MB.
+    let b = open(&page_url("article.html"), Config::default());
+    assert_eq!(b.engine.image_bytes(), 3 * 160 * 110 * 8);
+}

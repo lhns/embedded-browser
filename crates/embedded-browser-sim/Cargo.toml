@@ -23,3 +23,7 @@ tungstenite = { version = "0.28", default-features = false, features = ["handsha
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 embedded-graphics = { version = "0.8", optional = true }
 embedded-graphics-simulator = { version = "0.8", optional = true }
+
+[dev-dependencies]
+# The end-to-end test of scripts' network APIs over real sockets (src/js_e2e.rs).
+embedded-browser-js = { path = "../embedded-browser-js" }

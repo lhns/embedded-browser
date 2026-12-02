@@ -465,3 +465,15 @@ fn after_skips_its_own_arguments() {
     );
     assert_eq!(p.info(), ["a,b,I,c", "a,I,c,b"], "{:?}", p.lines());
 }
+
+#[test]
+fn network_events_are_instances_of_event() {
+    let p = Page::open(
+        "<script>
+           const c = new AbortController();
+           c.signal.addEventListener('abort', e => console.log(e instanceof Event, e.type, e.target === c.signal));
+           c.abort();
+         </script>",
+    );
+    assert_eq!(p.info(), ["true abort true"], "{:?}", p.lines());
+}

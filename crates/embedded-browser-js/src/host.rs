@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use embedded_browser::{
     DomEvent, EventKind, HostCx, JsMeter, LogLevel, LogLine, NetError, NodeHandle, Outcome,
-    PageScript, ReqId, Response, ScriptHost,
+    PageScript, ReqId, Response, ScriptHost, StreamEvent,
 };
 use rquickjs::{Array, Ctx, Persistent, Value, qjs};
 
@@ -23,6 +23,7 @@ use crate::{Engine, Limits};
 mod bind;
 mod dom_api;
 mod events;
+mod net;
 mod node;
 mod stubs;
 mod table;
@@ -139,6 +140,8 @@ impl QuickJsHost {
         };
         let reason = page.check(end, &self.options);
         if let Some(reason) = reason {
+            // Its requests and streams end with it.
+            page.shared.net.borrow_mut().abort_all(cx);
             // The detached nodes JS made or detached go with the scripts.
             node::release_all(&page.shared, &mut *cx.dom);
             self.page = None;
@@ -168,6 +171,8 @@ pub(crate) struct Shared {
     dom: RefCell<bind::DomState>,
     /// The JS heap's meter: wrappers count their bytes outside the JS heap on it.
     meter: JsMeter,
+    /// The network objects' requests, streams and queue (`host/net.rs`).
+    net: RefCell<net::NetState>,
     /// A binding's panic, resumed once the entry is back in Rust (unwinding cannot cross
     /// QuickJS's frames).
     panic: Cell<Option<Box<dyn std::any::Any + Send>>>,
@@ -195,6 +200,7 @@ impl Shared {
     fn clear(&self) {
         self.timers.borrow_mut().clear_all();
         self.dom.borrow_mut().clear();
+        self.net.borrow_mut().clear();
     }
 }
 
@@ -249,6 +255,7 @@ impl Page {
             timers: RefCell::new(Timers::default()),
             dom: RefCell::new(bind::DomState::default()),
             meter: meter.clone(),
+            net: RefCell::new(net::NetState::new(meter.clone())),
             panic: Cell::new(None),
         });
         engine
@@ -505,8 +512,17 @@ impl ScriptHost for QuickJsHost {
         outcome
     }
 
-    fn on_response(&mut self, _cx: &mut HostCx, _id: ReqId, _result: Result<Response, NetError>) {
-        // No binding makes requests yet (fetch and XHR: js-j2-network-apis).
+    fn on_response(&mut self, _cx: &mut HostCx, id: ReqId, result: Result<Response, NetError>) {
+        // Queued; `run_tasks` runs it (a JS task, within the tick's budget).
+        if let Some(page) = &self.page {
+            page.shared.net.borrow_mut().response(id, result);
+        }
+    }
+
+    fn on_stream(&mut self, cx: &mut HostCx, id: ReqId, event: StreamEvent) {
+        if let Some(page) = &self.page {
+            page.shared.net.borrow_mut().stream(cx, id, event);
+        }
     }
 
     fn run_tasks(&mut self, cx: &mut HostCx, budget_ms: u32) {
@@ -527,6 +543,15 @@ impl ScriptHost for QuickJsHost {
             let Some(page) = self.page.as_mut() else {
                 return;
             };
+            // What the network delivered, and what is due, goes first.
+            let work = page.shared.net.borrow_mut().take_work(now);
+            if let Some(work) = work {
+                let end = page.enter(cx, self.options.callback_ms, |ctx, shared| {
+                    net::run(ctx, shared, work)
+                });
+                self.settle(cx, end);
+                continue;
+            }
             let fired = {
                 let mut timers = page.shared.timers.borrow_mut();
                 match timers.take_due(now) {
@@ -552,7 +577,10 @@ impl ScriptHost for QuickJsHost {
     }
 
     fn next_wake(&self) -> Option<u64> {
-        self.page.as_ref()?.shared.timers.borrow().next_due()
+        let shared = &self.page.as_ref()?.shared;
+        let timer = shared.timers.borrow().next_due();
+        let net = shared.net.borrow().next_wake(shared.now.get());
+        timer.into_iter().chain(net).min()
     }
 
     fn unload(&mut self) {
@@ -591,3 +619,6 @@ pub(crate) fn check_budget(meter: &JsMeter) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod net_tests;

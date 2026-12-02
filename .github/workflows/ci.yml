@@ -129,7 +129,7 @@ jobs:
 
   # The corpus through the core API on 32-bit wasm under a capped heap: fails over the P4
   # caps (engine heap 12 MB; engine plus strip cache 18 MB after a worst-case scroll and
-  # navigation, docs/m1/heap.md). The S3 tier (4 MB engine heap) is reported only.
+  # navigation, docs/m1/heap.md) and over the S3 tier (the S3 config, engine heap 4 MB).
   heap-cap:
     needs: changes
     if: needs.changes.outputs.heap == 'true'

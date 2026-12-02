@@ -148,6 +148,23 @@ pub(crate) enum On {
     DOMParser,
     StubTraps,
     ClassListMethods,
+    // The network objects (`net.rs`).
+    Net,
+    Target,
+    NetEvent,
+    Pairs,
+    Params,
+    Url,
+    Signal,
+    Controller,
+    Xhr,
+    XhrK,
+    Request,
+    Response,
+    Es,
+    EsK,
+    Ws,
+    WsK,
 }
 
 /// The bound members (docs/js/j2-design.md, section 12: the binding pattern). Facade rows
@@ -729,6 +746,9 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     let st = shared.dom.borrow();
     *st.protos.borrow_mut() = protos;
     *st.window.borrow_mut() = Some(Persistent::save(ctx, win));
+    drop(st);
+    // The network objects (chunk 5), whose events inherit from `Event`.
+    super::net::install(ctx, shared)?;
     Ok(())
 }
 
@@ -792,6 +812,11 @@ pub(crate) fn keep_panic(ctx: &Ctx, panic: Box<dyn Any + Send>) {
     if let Ok(s) = shared(ctx) {
         s.panic.set(Some(panic));
     }
+}
+
+/// The node of `v` if it is a node wrapper (a `FormData` of a form).
+pub(crate) fn node_handle(v: &Value) -> Option<NodeHandle> {
+    Wrapper::from_value(v).ok()?.borrow().node
 }
 
 /// The node of a wrapper `this`; a TypeError for anything else.
