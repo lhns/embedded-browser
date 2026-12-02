@@ -1,6 +1,6 @@
 # J2: a minimal DOM and web APIs for small scripts (design)
 
-Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. Chunk 3 (`js-j2-quickjs-host`) is built, with the S3 size probe and the stack measurements ([section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01)), and so are its leaner table-driven bindings, the pattern chunks 4 and 5 use (`js-lean`, end of section 12). The rest is design.
+Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. Chunk 3 (`js-j2-quickjs-host`) is built, with the S3 size probe and the stack measurements ([section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01)), and so are its leaner table-driven bindings, the pattern chunks 4 and 5 use (`js-lean`, end of section 12). Chunk 5 (`js-j2-network-apis`) is built ([section 13](#13-chunk-5-as-built-js-j2-network-apis-2026-12-01)). The rest is design.
 
 Inputs: ADR 0003 (single DOM thread), ADR 0004 (QuickJS-ng through rquickjs, JS on the S3 too), ADR 0009 (Blitz fork), ADR 0010 (storage); [docs/m0/js-spike-results.md](../m0/js-spike-results.md) (the API inventory), [docs/js/quickjs-emulated.md](quickjs-emulated.md) (flash, heap, the open J2 inputs), [docs/m1/truncate.md](../m1/truncate.md) ("Style, then cut").
 
@@ -832,6 +832,43 @@ A row is QuickJS's 16 B entry, our `Member` and its name; the rest is the member
 | the same plus Greek, Cyrillic, arrows, math operators, geometric shapes (about WGL4) | 172 KB | 235 KB | Vietnamese, IPA, the rest |
 
 - *Other levers* (section 12 above): the `tzset` patch (about 10 KB), one of the image codecs, or fewer P3 members on the S3.
+
+## 13. Chunk 5 as built (`js-j2-network-apis`, 2026-12-01)
+
+P2 in `crates/embedded-browser-js/src/host/net.rs` and `host/net/{pairs,urls,http,stream,sse}.rs`, with the core's host routing wired in.
+
+**Core seam (the part chunk 1 left to this chunk):**
+- `Browser` owns a `Routes`; `net!` wraps the cache in a `RouteNet`. `EngineNet` (the engine's net) now carries `fetch_host`, `next_host` and `clear_host`; the old store-only trait is `StoreNet`. `js.reqs` and the per-call id set are gone: host completions leave `poll` and are drained from `Routes::next` in `tick`, the stale and other-origin checks stay in `script_response`.
+- `HostNet` gains `open`, `send`, `close` and `page_url`; `ScriptHost` gains a defaulted `on_stream`. `open` applies `fetch`'s rules (page origin, `ws:` as `http:`, `same_origin`, forbidden headers); a `Net` without streams gives `Unsupported`.
+- `tick` drains `poll_stream` after the host completions. The page's open streams are kept in `js.streams` (WebSocket flag); events for other ids (a closed WebSocket's last `Closed`, the previous page) are dropped. Navigation cancels the host's requests (`clear_host`) and closes the streams (1001).
+- `engine.rs` changes are call-site types (`load`, `back`, `start_document`, `navigate` take `EngineNet`) and the drain and navigation lines.
+
+**Host:**
+- **One class, table rows.** Every interface is a `Native` (an enum of its state plus the listeners of an event target) and every member a row of `net::MEMBERS`; `table.rs` gained three row shapes: `Ctor` (`JS_CFUNC_constructor_magic`), `Const` (`JS_DEF_PROP_INT32`) and `Write::Js`. `on*` handlers are plain properties read when an event fires, not rows. Events are plain objects (`type`, `target`, `currentTarget`, ...) with fields set by the event's maker.
+- **Queue.** `on_response` and `on_stream` only queue; `run_tasks` runs one item per JS entry (then timers), so the tick's budget holds. A stream's queued events are bounded at 64 KB: past it the host closes it with 1009 and delivers a synthetic `Closed` (a WebSocket closes with 1009, an EventSource reconnects). XHR timeouts and EventSource reconnects are due items on the engine clock and feed `next_wake`.
+- **Rooting.** An object is held by a `Persistent` only while its request or stream is in flight (or a reconnect or timeout waits); `NetState::clear` drops all before the context. When the stop policy drops the page, its requests are cancelled and its streams closed.
+- **Bodies** are kept as bytes and counted in the JS heap's meter while the response object lives; a response that does not fit fails as a network error.
+- **EventSource:** the parser (`sse.rs`) is engine-free and tested for chunks split inside a character and between CR and LF, BOM, comments, multi-line data, `id` and `retry`. Reconnect after `retry` (3 s default) with `Last-Event-ID`; a refused open, a status other than 200 or another content type fails for good (`error`, `readyState` 2, no retry).
+- **Members built:** `URL` (href, origin, protocol, username, password, host, hostname, port, pathname, search, hash with setters, `searchParams` live, `toString`, `toJSON`), `URLSearchParams` (append, delete, get, getAll, has, set, sort, toString, forEach, keys, values, entries, size, iterable), `Headers`, `FormData` (also from a form), `fetch`, `Request` (url, method, headers, signal), `Response` (ok, status, statusText, url, headers, bodyUsed, text, json, arrayBuffer, constructor), `AbortController`, `AbortSignal` (aborted, reason, throwIfAborted, `abort` event), `XMLHttpRequest` (all of section 5's list), `EventSource`, `WebSocket`.
+
+**Calls made here (deviations):**
+1. **Not built:** `Response.clone`, `Blob` bodies and `binaryType = "blob"` (a binary message always arrives as an `ArrayBuffer`), `AbortSignal.timeout` and `.abort`, `Request.clone` and bodies on `Request` getters, XHR `responseXML`, `overrideMimeType` (accepted, no effect), synchronous XHR (logged, runs asynchronously), `FormData` entries beyond strings (no files), `dispatchEvent` options and `once`/`capture` listener options (ignored).
+2. **Events are plain objects, not `Event` instances.** `instanceof Event` is false for them; chunk 4's event classes can take over by setting the shared prototype's parent. Handler properties read as `undefined` (not `null`) before they are set.
+3. **Subclassing** (`class X extends Headers`) gets the default prototype.
+4. **`Headers`** hides `set-cookie`; iteration combines repeated names and sorts, as in browsers.
+5. **`HostNet::page_url`** was added so the host can resolve URLs (`EventSource.url`, `WebSocket.url`); chunk 6's `location` can use it.
+6. **Refused requests** are logged once per page and reported as the web API would (fetch rejects with a `TypeError`, XHR fires `error`, a WebSocket `error` then `close` 1006), asynchronously.
+
+**Tests:** `host/net_tests.rs` (fixture `Net`: URL, pair lists, fetch, abort, XHR, EventSource, WebSocket, queue overflow, navigation), core `stream_tests.rs` (routing, origin rule, navigation), and `embedded-browser-sim/src/js_e2e.rs` (EventSource, WebSocket and fetch over real sockets with `SimNet`).
+
+**Flash (S3 `js` image, CI of PR 63, `espflash save-image`; attribution from `nm -S` of the CI ELF against main's, by symbol):**
+
+| | image | delta over main (8 011 664 B) | left under 8 MiB |
+|---|---|---|---|
+| first build | 8 148 480 B | +136 720 B | 240 128 B |
+| after the trim pass | 8 115 872 B | **+104 208 B** | 272 736 B |
+
+By crate (first build, symbol sizes): the host's own code +91.7 KB (bodies of the member functions, and the queue handler `run` with the event handlers inlined, 12 KB), core +10 KB (slice sort for two `sort_by` instances 6.6 KB, `hashbrown` tables for three id maps 4.5 KB), `embedded_browser` +6.6 KB (the routing layer and `HostIo`; `RouteNet::poll` inlines the cache's, which shrank by 9.8 KB), `rquickjs_core` +4 KB, `url` +1.9 KB. The trim pass: one getter for all plain fields (`field`/`fld!`, a row is a few bytes instead of 250), list-backed id maps in the host and the core (no `hashbrown` instances), an insertion sort instead of `sort_by`, out-of-line variant checks (`expect`), no URL setters except `href`, `pathname`, `search` and `hash`, and no `Response` constructor (`new Response(...)` now throws). That is **-32.5 KB**. It is still about 2.5 times the 31-41 KB estimate of section 12: the estimate priced 60 members at trivial bodies, and what is left is logic (XHR's state machine, fetch's body and init handling, FormData from a form, the two stream state machines). Candidates for further cuts, none used by the corpus: the `Request` class (2.6 KB), `dispatchEvent` (0.7 KB), the `href`, `pathname` and `hash` setters (2.5 KB).
 
 ## Owner decisions (2026-12-01)
 

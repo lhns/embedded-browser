@@ -47,7 +47,7 @@ use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, Sourc
 use crate::cost::{self, IMAGE_PIXEL, RULE_COST, count_rules};
 use crate::dom::{self, DomFacade, EngineNet, HostIo, JsPage};
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
-use crate::net::{Method, Net, NetError, ReqId, Request, Response};
+use crate::net::{Method, Net, NetError, ReqId, Request, Response, StreamEvent};
 use crate::phase::{Phase, timed};
 use crate::script::{HostCx, JsMeter, LogLevel, LogLine, ScriptHost};
 use crate::strips::Strips;
@@ -368,7 +368,7 @@ impl Engine {
         self.full = true;
     }
 
-    pub fn load<H: ScriptHost>(&mut self, net: &mut dyn Net, host: &mut H, url: &str) {
+    pub fn load<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H, url: &str) {
         self.history.clear();
         let request = Request::get(url, self.config.limits.document_bytes);
         self.start_document(net, host, request, None);
@@ -387,7 +387,7 @@ impl Engine {
     }
 
     /// Reload the previous page (a GET of its URL, even if it was a POST result).
-    pub fn back<H: ScriptHost>(&mut self, net: &mut dyn Net, host: &mut H) -> bool {
+    pub fn back<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
         let Some(url) = self.history.pop() else {
             return false;
         };
@@ -401,7 +401,7 @@ impl Engine {
     /// panel keeps its last frame until the response is parsed.
     fn start_document<H: ScriptHost>(
         &mut self,
-        net: &mut dyn Net,
+        net: &mut dyn EngineNet,
         host: &mut H,
         request: Request,
         push_from: Option<String>,
@@ -422,8 +422,12 @@ impl Engine {
             host.unload();
         }
         let js = std::mem::take(&mut self.js);
-        for id in js.script_reqs.keys().chain(&js.reqs) {
+        for id in js.script_reqs.keys() {
             net.cancel(*id);
+        }
+        net.clear_host();
+        for id in js.streams.keys() {
+            net.close(*id, 1001);
         }
         lock(&self.queue).clear();
         self.held.clear();
@@ -460,7 +464,7 @@ impl Engine {
     /// Run the navigation a link click or form submit asked for.
     fn navigate<H: ScriptHost>(
         &mut self,
-        net: &mut dyn Net,
+        net: &mut dyn EngineNet,
         host: &mut H,
         options: NavigationOptions,
     ) {
@@ -507,6 +511,13 @@ impl Engine {
                 }
                 None => self.script_response(net, host, id, result),
             }
+        }
+        while let Some((id, result)) = net.next_host() {
+            self.script_response(net, host, id, result);
+        }
+        // Streams after the requests: an event is for a stream of the page that is current.
+        while let Some((id, event)) = net.poll_stream() {
+            self.stream_event(net, host, id, event);
         }
         delivered |= self.forward_requests(net);
         if delivered {
@@ -1512,7 +1523,7 @@ impl Engine {
             self.js.scripts[slot].source = Some(source.ok());
             return;
         }
-        if !self.js.reqs.remove(&id) || !self.js.running() {
+        if !self.js.running() {
             return;
         }
         // Scripts see the network as it is: no stored copy for a failed request, and no
@@ -1526,6 +1537,25 @@ impl Engine {
             r => r,
         };
         self.call_host(net, host, |h, cx| h.on_response(cx, id, result));
+    }
+
+    /// An event of a stream the page's scripts opened; others (a closed WebSocket's last
+    /// `Closed`, a stream of the previous page) are dropped.
+    fn stream_event<H: ScriptHost>(
+        &mut self,
+        net: &mut dyn EngineNet,
+        host: &mut H,
+        id: ReqId,
+        event: StreamEvent,
+    ) {
+        if !self.js.running() || !self.js.streams.contains_key(&id) {
+            return;
+        }
+        if matches!(event, StreamEvent::Closed(_)) {
+            self.js.streams.remove(&id);
+        }
+        // A stream answers within its own origin: the wire layer checked every hop.
+        self.call_host(net, host, |h, cx| h.on_stream(cx, id, event));
     }
 
     /// Count a script's source against `js_heap`.
@@ -2660,7 +2690,7 @@ impl<H: ScriptHost> HostEnv<'_, H> {
         };
         let mut io = HostIo {
             net: &mut *self.net,
-            reqs: &mut js.reqs,
+            streams: &mut js.streams,
             page: &js.url,
             script_bytes: self.script_bytes,
         };

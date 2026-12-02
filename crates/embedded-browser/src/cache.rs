@@ -444,7 +444,7 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
     }
 }
 
-impl<N: Net, S: BlobStore> crate::dom::EngineNet for CacheNet<'_, N, S> {
+impl<N: Net, S: BlobStore> crate::dom::StoreNet for CacheNet<'_, N, S> {
     fn store(&mut self) -> &mut dyn BlobStore {
         self.store
     }

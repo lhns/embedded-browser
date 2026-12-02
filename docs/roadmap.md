@@ -286,7 +286,6 @@ flowchart TB
 | Table-driven bindings for the S3 | ✔ done · unrated | Make each script-visible property and method cost far less flash, so more of the script features fit on the S3. |
 | Choose the S3's font coverage | ✔ done · n/a | Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit. |
 | DOM bindings and events for scripts | ⛔ blocked | Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity. |
-| Network APIs for scripts | ⛔ blocked | Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource. |
 | Corpus pages and a simulated day | ⛔ blocked | Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing. |
 | Scripts in the board firmware | ⛔ blocked | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. |
 | P4 script speed and soak | ⛔ blocked | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. |
@@ -347,7 +346,7 @@ Generated on 2026-12-02.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 23 done</summary>
+<details><summary><b>Dec 2026</b>: 24 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -365,6 +364,7 @@ Generated on 2026-12-02.
 - `js-decide-j2-s3-fonts`: Choose the S3's font coverage (✔ done · n/a). Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit.
 - `js-defect-j2-hook-review`: Script hook review gaps (✔ fixed). A review of the script hook found ways for page scripts to use more memory than the page is allowed, and a few rules that were only half enforced.
 - `js-j2-net-streams`: Streaming connections on the network seam (✔ done · unrated). Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods.
+- `js-j2-network-apis`: Network APIs for scripts (✔ done · unrated). Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource.
 - `js-j2-quickjs-host`: QuickJS script host and size probe (✔ done · mixed). Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs.
 - `js-j2-script-hook`: Script hook in the core (✔ done · successful). Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page.
 - `js-lean-bindings`: Table-driven bindings for the S3 (✔ done · unrated). Make each script-visible property and method cost far less flash, so more of the script features fit on the S3.
@@ -451,7 +451,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 62 nodes (46 done, 1 in progress, 3 next, 5 blocked, 6 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 24 nodes (9 done, 2 next, 12 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 32 nodes (15 done, 2 next, 9 blocked, 2 parked, 4 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 32 nodes (16 done, 2 next, 8 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)
 <!-- END GENERATED: tracks -->
