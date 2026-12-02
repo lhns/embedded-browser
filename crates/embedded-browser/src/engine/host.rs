@@ -15,7 +15,7 @@ use crate::net::{Net, NetError, ReqId, Request, Response, StreamEvent};
 use crate::script::{HostCx, JsMeter, LogLevel, LogLine, ScriptHost};
 
 /// How often the host's tasks may run per tick, in ms (docs/js/j2-design.md, section 1).
-pub(super) const TICK_JS_MS: u32 = 30;
+const TICK_JS_MS: u32 = 30;
 
 /// What a host call needs besides the document: built per call, and inside event dispatch,
 /// where Blitz's driver holds the document and hands it to the handler.

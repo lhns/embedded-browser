@@ -358,7 +358,7 @@ impl Engine {
 }
 
 /// The bands of the cache window around `scroll`: one screen above to one below.
-pub(super) fn window(config: &Config, scroll: i64) -> (u32, u32) {
+fn window(config: &Config, scroll: i64) -> (u32, u32) {
     let (h, bh) = (
         i64::from(config.height),
         i64::from(config.band_height.max(1)),
@@ -370,7 +370,7 @@ pub(super) fn window(config: &Config, scroll: i64) -> (u32, u32) {
 }
 
 /// The bands that intersect the screen.
-pub(super) fn visible(config: &Config, scroll: i64) -> (u32, u32) {
+fn visible(config: &Config, scroll: i64) -> (u32, u32) {
     let (h, bh) = (
         i64::from(config.height),
         i64::from(config.band_height.max(1)),
@@ -678,7 +678,7 @@ pub(crate) fn convert_row(line: &[u8], x0: u32, y: u32, out: &mut Vec<u16>) {
 }
 
 #[inline]
-pub(super) fn pixel(p: &[u8], (l5, l6): (&[u8; 256], &[u8; 256])) -> u16 {
+fn pixel(p: &[u8], (l5, l6): (&[u8; 256], &[u8; 256])) -> u16 {
     if p[3] == 0 {
         // Transparent: white, exact at every threshold.
         return 0xffff;
