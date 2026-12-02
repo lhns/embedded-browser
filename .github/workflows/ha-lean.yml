@@ -1,0 +1,39 @@
+name: HA lean build
+
+# Builds the lean Home Assistant frontend bundle (docs/js/home-assistant-lean.md) from the fork
+# lhns/ha-frontend and uploads it as an artifact. The bundle is never committed.
+on:
+  workflow_dispatch:
+    inputs:
+      frontend_version:
+        description: HA frontend release (tied to HA core; 20261028.8 is core 2026.11.3)
+        default: "20261028.8"
+      chunks:
+        description: single (one classic script) or split
+        default: single
+        type: choice
+        options: [single, split]
+  pull_request:
+    paths:
+      - scripts/ha-lean-build.sh
+      - .github/workflows/ha-lean.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build in Docker
+        env:
+          HA_FRONTEND_VERSION: ${{ inputs.frontend_version || '20261028.8' }}
+          EMBEDDED_PANEL_CHUNKS: ${{ inputs.chunks || 'single' }}
+        run: scripts/ha-lean-build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ha-lean-${{ inputs.frontend_version || '20261028.8' }}-${{ inputs.chunks || 'single' }}
+          path: out/ha-lean/
+          if-no-files-found: error

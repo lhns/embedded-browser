@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- Harness host for the lean HA build (docs/js/home-assistant-lean.md): one classic script,
+     embedded-panel.js, copied next to this page. Seeds synthetic tokens, serves static files from
+     the fixtures' /static/ (mk_fixtures_lean.py), carries index-trace.html's Event.detail setter
+     and WebSocket constants, and probes what rendered at 9.5 s. -->
+<html><head><meta charset="utf-8"><title>Home Assistant</title>
+<script>
+(function () {
+  var d = Object.getOwnPropertyDescriptor(Event.prototype, 'detail');
+  Object.defineProperty(Event.prototype, 'detail', { configurable: true, enumerable: true,
+    get: function () { return Object.prototype.hasOwnProperty.call(this, '__detail') ? this.__detail : d.get.call(this); },
+    set: function (v) { Object.defineProperty(this, '__detail', { value: v, writable: true, configurable: true }); } });
+})();
+['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(function (k, i) { WebSocket.prototype[k] = i; });
+window.addEventListener('unhandledrejection', function (e) { console.error('REJ ' + (e.reason && (e.reason.stack || e.reason.message || JSON.stringify(e.reason)))); });
+window.addEventListener('error', function (e) { console.error('ERR ' + (e.error && (e.error.stack || e.error.message) || e.message)); });
+globalThis.__HA_STATIC_PATH__ = '/static/';
+localStorage.setItem('hassTokens', JSON.stringify({hassUrl: 'http://homeassistant.local:8123', clientId: 'http://homeassistant.local:8123/', expires: 4102444800000, expires_in: 1800, refresh_token: 'synthetic', access_token: 'synthetic'}));
+setTimeout(function probe() {
+  var n = 0, roots = 0, tags = {};
+  (function walk(e) {
+    for (var c = e.firstElementChild; c; c = c.nextElementSibling) {
+      n++;
+      var t = c.tagName.toLowerCase();
+      if (/^hui-.*-card$/.test(t)) tags[t] = (tags[t] || 0) + 1;
+      if (c.shadowRoot) { roots++; walk(c.shadowRoot); }
+      walk(c);
+    }
+  })(document.documentElement);
+  var p = document.querySelector('ha-embedded-panel');
+  try {
+    var h = p && p.hass;
+    console.error('PROBE panel ' + (p ? p.constructor.name : 'missing') + ' hass ' + (h ? 'states=' + Object.keys(h.states || {}).length + ' cfg=' + !!h.config + ' services=' + !!h.services + ' lang=' + h.language : 'none') + ' config=' + !!(p && p._config) + ' error=' + (p && p._error));
+    console.error('PROBE panel shadow ' + (p && p.shadowRoot ? p.shadowRoot.innerHTML.slice(0, 300) : 'none'));
+  } catch (x) { console.error('PROBE err ' + x); }
+  console.error('PROBE elements(with shadow)=' + n + ' shadowRoots=' + roots + ' cards=' + JSON.stringify(tags).replace(/hui-|-card/g, ''));
+}, 9500);
+</script>
+</head><body><script src="/embedded-panel.js"></script></body></html>
