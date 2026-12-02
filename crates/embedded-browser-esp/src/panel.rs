@@ -1,14 +1,23 @@
-//! `DrawTarget<Color = Rgb565>` over an `esp_lcd` panel, so [`Browser::render`] pushes its
-//! damaged bands straight to the display without a full framebuffer.
+//! An `esp_lcd` panel as a [`Panel`] (for [`Browser::present`]) and a
+//! `DrawTarget<Color = Rgb565>` (for [`Browser::render`]), so the damaged bands go straight to
+//! the display without a full framebuffer.
 //!
+//! [`Browser::present`]: embedded_browser::Browser::present
 //! [`Browser::render`]: embedded_browser::Browser::render
+
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use embedded_browser::embedded_graphics_core::Pixel;
 use embedded_browser::embedded_graphics_core::draw_target::DrawTarget;
-use embedded_browser::embedded_graphics_core::geometry::{Dimensions, OriginDimensions, Size};
+use embedded_browser::embedded_graphics_core::geometry::{
+    Dimensions, OriginDimensions, Point, Size,
+};
 use embedded_browser::embedded_graphics_core::pixelcolor::Rgb565;
 use embedded_browser::embedded_graphics_core::pixelcolor::raw::{RawData, RawU16};
 use embedded_browser::embedded_graphics_core::primitives::{PointsIter, Rectangle};
+use embedded_browser::{Area, Panel, PanelCaps, Rect};
 use esp_idf_svc::sys::{self, EspError};
 
 /// An `esp_lcd` panel (RGB, MIPI-DSI, SPI, I80 or QEMU's virtual RGB panel).
@@ -17,15 +26,39 @@ use esp_idf_svc::sys::{self, EspError};
 /// cannot either), so each rect goes through a bounce buffer in internal DMA-capable RAM,
 /// `bounce_rows` rows at a time, with one `esp_lcd_panel_draw_bitmap` per chunk.
 ///
-/// `draw_bitmap` must be done with the buffer when it returns. That holds for the RGB, DSI
-/// and QEMU panels (they copy into their own framebuffer); SPI and I80 panel IO queue the
-/// transfer, so they need a wait on `on_color_trans_done` first (not done yet, unverified).
+/// The RGB, DSI and QEMU panels copy the buffer into their own framebuffer before
+/// `draw_bitmap` returns. SPI and I80 panel IO queue the transfer instead: give the panel its
+/// IO with [`with_panel_io`](Self::with_panel_io), and the IO's `on_color_trans_done` clears
+/// an in-flight flag. [`Panel::busy`] reads it, and the bounce buffer is refilled only once it
+/// is clear: a write of several chunks waits for each chunk's transfer, yielding, for at
+/// most a second (the one bounded wait, ADR 0013).
 pub struct EspLcdPanel {
     handle: sys::esp_lcd_panel_handle_t,
     size: Size,
     bounce: *mut u16,
     bounce_px: usize,
     swap_bytes: bool,
+    caps: PanelCaps,
+    /// A queued transfer may still read the bounce buffer. Boxed: the IO's callback holds its
+    /// address.
+    in_flight: Box<AtomicBool>,
+    /// The panel IO whose transfers are queued, once registered.
+    io: Option<sys::esp_lcd_panel_io_handle_t>,
+}
+
+/// The longest a refill of the bounce buffer waits for the previous transfer.
+const TRANSFER_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// `on_color_trans_done`, in interrupt context: one atomic store.
+unsafe extern "C" fn transfer_done(
+    _io: sys::esp_lcd_panel_io_handle_t,
+    _edata: *mut sys::esp_lcd_panel_io_event_data_t,
+    ctx: *mut c_void,
+) -> bool {
+    // SAFETY: `ctx` is the panel's boxed flag, registered in `with_panel_io` and unregistered
+    // in Drop before the box is freed.
+    unsafe { &*(ctx as *const AtomicBool) }.store(false, Ordering::Release);
+    false
 }
 
 // SAFETY: the panel handle (deleted on drop) and the bounce buffer are owned by this value and
@@ -102,7 +135,32 @@ impl EspLcdPanel {
             bounce,
             bounce_px,
             swap_bytes: false,
+            caps: PanelCaps::lcd(bounce_px * 2),
+            in_flight: Box::new(AtomicBool::new(false)),
+            io: None,
         })
+    }
+
+    /// Draw through `io`, whose transfers are queued (SPI, I80): register its
+    /// `on_color_trans_done`, so [`Panel::busy`] and the bounce buffer follow the transfers.
+    /// This replaces a callback registered on `io` before; the panel unregisters it on drop.
+    ///
+    /// # Safety
+    ///
+    /// `io` must be the valid panel IO handle this panel draws through, and outlive the panel.
+    pub unsafe fn with_panel_io(
+        mut self,
+        io: sys::esp_lcd_panel_io_handle_t,
+    ) -> Result<Self, EspError> {
+        let cbs = sys::esp_lcd_panel_io_callbacks_t {
+            on_color_trans_done: Some(transfer_done),
+        };
+        let ctx = &*self.in_flight as *const AtomicBool as *mut c_void;
+        // SAFETY: a live IO handle (caller); `cbs` is read during the call, `ctx` lives until
+        // Drop unregisters it.
+        sys::esp!(unsafe { sys::esp_lcd_panel_io_register_event_callbacks(io, &cbs, ctx) })?;
+        self.io = Some(io);
+        Ok(self)
     }
 
     /// Send pixels big-endian, as most SPI panel controllers expect.
@@ -113,8 +171,12 @@ impl EspLcdPanel {
 
     /// Draw `rows` rows of `width` pixels from the bounce buffer at (`x`, `y`).
     fn flush(&mut self, x: i32, y: i32, width: u32, rows: u32) -> Result<(), EspError> {
+        // Set before the transfer is queued, so its callback cannot come first.
+        if self.io.is_some() {
+            self.in_flight.store(true, Ordering::Release);
+        }
         // SAFETY: the handle is a live panel and the buffer holds width * rows pixels.
-        sys::esp!(unsafe {
+        let result = sys::esp!(unsafe {
             sys::esp_lcd_panel_draw_bitmap(
                 self.handle,
                 x,
@@ -123,24 +185,81 @@ impl EspLcdPanel {
                 y + rows as i32,
                 self.bounce as *const _,
             )
-        })
+        });
+        if result.is_err() {
+            // Nothing was queued, so no callback will clear it.
+            self.in_flight.store(false, Ordering::Release);
+        }
+        result
     }
 
-    fn bounce(&mut self) -> &mut [u16] {
+    /// The bounce buffer, once no transfer reads it.
+    fn bounce(&mut self) -> Result<&mut [u16], EspError> {
+        self.wait_transfer()?;
         // SAFETY: allocated in `from_raw` with bounce_px pixels, freed only in Drop.
-        unsafe { std::slice::from_raw_parts_mut(self.bounce, self.bounce_px) }
+        Ok(unsafe { std::slice::from_raw_parts_mut(self.bounce, self.bounce_px) })
+    }
+
+    /// Yield until the queued transfer is done, for at most [`TRANSFER_TIMEOUT`].
+    fn wait_transfer(&self) -> Result<(), EspError> {
+        let start = Instant::now();
+        while self.in_flight.load(Ordering::Acquire) {
+            if start.elapsed() > TRANSFER_TIMEOUT {
+                return Err(EspError::from_infallible::<{ sys::ESP_ERR_TIMEOUT }>());
+            }
+            std::thread::yield_now();
+        }
+        Ok(())
+    }
+
+    /// `rows` rows of `width` pixels from `colors` to (`x`, `y`), through the bounce buffer.
+    fn draw_rows(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        mut colors: impl Iterator<Item = u16>,
+    ) -> Result<(), EspError> {
+        if width == 0 || height == 0 {
+            return Ok(());
+        }
+        let chunk_rows = (self.bounce_px / width as usize).max(1) as u32;
+        let swap = self.swap_bytes;
+        let mut row = 0;
+        while row < height {
+            let rows = chunk_rows.min(height - row);
+            let n = (rows * width) as usize;
+            for px in &mut self.bounce()?[..n] {
+                let raw = colors.next().unwrap_or(0);
+                *px = if swap { raw.swap_bytes() } else { raw };
+            }
+            self.flush(x, y + row as i32, width, rows)?;
+            row += rows;
+        }
+        Ok(())
     }
 }
 
-fn raw(color: Rgb565, swap: bool) -> u16 {
-    let raw = RawU16::from(color).into_inner();
-    if swap { raw.swap_bytes() } else { raw }
+fn raw(color: Rgb565) -> u16 {
+    RawU16::from(color).into_inner()
 }
 
 impl Drop for EspLcdPanel {
     fn drop(&mut self) {
-        // The panel goes first: a transfer it still has queued may read the bounce buffer.
-        // (QEMU's panel implements `del`: it frees its own struct.)
+        // A transfer still queued reads the bounce buffer, and the IO (which outlives the
+        // panel) would call back into the flag: wait it out, then unregister.
+        let _ = self.wait_transfer();
+        if let Some(io) = self.io {
+            let none = sys::esp_lcd_panel_io_callbacks_t {
+                on_color_trans_done: None,
+            };
+            // SAFETY: the IO handle outlives the panel (`with_panel_io`).
+            unsafe {
+                sys::esp_lcd_panel_io_register_event_callbacks(io, &none, std::ptr::null_mut())
+            };
+        }
+        // Then the panel. (QEMU's panel implements `del`: it frees its own struct.)
         // SAFETY: the handle is owned (`from_raw`), and nothing uses it after this.
         unsafe { sys::esp_lcd_panel_del(self.handle) };
         // SAFETY: allocated with heap_caps_malloc in `from_raw`.
@@ -166,8 +285,7 @@ impl DrawTarget for EspLcdPanel {
         let bounds = self.bounding_box();
         for Pixel(p, c) in pixels {
             if bounds.contains(p) {
-                self.bounce()[0] = raw(c, self.swap_bytes);
-                self.flush(p.x, p.y, 1, 1)?;
+                self.draw_rows(p.x, p.y, 1, 1, std::iter::once(raw(c)))?;
             }
         }
         Ok(())
@@ -181,23 +299,51 @@ impl DrawTarget for EspLcdPanel {
         if area.intersection(&self.bounding_box()) != *area {
             return self.draw_iter(area.points().zip(colors).map(|(p, c)| Pixel(p, c)));
         }
-        let width = area.size.width;
-        if width == 0 || area.size.height == 0 {
-            return Ok(());
+        let Rectangle { top_left: p, size } = *area;
+        self.draw_rows(
+            p.x,
+            p.y,
+            size.width,
+            size.height,
+            colors.into_iter().map(raw),
+        )
+    }
+}
+
+/// An LCD: writes are visible at once, so `start_refresh` does nothing, and `busy` is a
+/// transfer still queued on the panel IO (never, for panels without one).
+impl Panel for EspLcdPanel {
+    type Format = Rgb565;
+    type Error = EspError;
+
+    fn caps(&self) -> &PanelCaps {
+        &self.caps
+    }
+
+    /// The engine writes only rects on the panel; others are clipped away.
+    fn write(&mut self, rect: Rect, px: &[u16]) -> Result<(), EspError> {
+        let area = Rectangle::new(
+            Point::new(rect.x.into(), rect.y.into()),
+            Size::new(rect.width.into(), rect.height.into()),
+        );
+        if area.intersection(&self.bounding_box()) != area {
+            let colors = px.iter().map(|&p| Rgb565::from(RawU16::new(p)));
+            return self.draw_iter(area.points().zip(colors).map(|(p, c)| Pixel(p, c)));
         }
-        let chunk_rows = (self.bounce_px / width as usize).max(1) as u32;
-        let mut colors = colors.into_iter();
-        let mut row = 0;
-        while row < area.size.height {
-            let rows = chunk_rows.min(area.size.height - row);
-            let n = (rows * width) as usize;
-            let swap = self.swap_bytes;
-            for px in &mut self.bounce()[..n] {
-                *px = raw(colors.next().unwrap_or(Rgb565::new(0, 0, 0)), swap);
-            }
-            self.flush(area.top_left.x, area.top_left.y + row as i32, width, rows)?;
-            row += rows;
-        }
+        self.draw_rows(
+            area.top_left.x,
+            area.top_left.y,
+            area.size.width,
+            area.size.height,
+            px.iter().copied(),
+        )
+    }
+
+    fn start_refresh(&mut self, _area: Area<'_>, _flash: bool) -> Result<(), EspError> {
         Ok(())
+    }
+
+    fn busy(&mut self) -> bool {
+        self.in_flight.load(Ordering::Acquire)
     }
 }

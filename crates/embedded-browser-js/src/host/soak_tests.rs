@@ -200,9 +200,13 @@ fn tasmota_runs_a_day_flat() {
 /// refused, and a wrapper cannot be made), an out-of-memory error finds the JS heap above
 /// three quarters of the room that is left, and the host stops the page's scripts (section 4):
 /// it stays as it is, a static page, and the states it shows stop following the device. The
-/// day asserts that this is what happens, and that until then the page's counts are flat.
+/// day pins that behaviour and the flat counts before it.
+///
+/// **KNOWN DEFECT (`js-defect-esphome-log-stop`), not a pass.** Section 9 says the log stops
+/// growing and the page keeps working; this is the current, wrong behaviour. When it is fixed
+/// this test must assert a running page at the end of the day (and fail until then).
 #[test]
-fn esphome_runs_a_day_and_its_log_ends_at_the_cut() {
+fn esphome_known_defect_the_log_stops_the_page_in_hour_six() {
     let day = day();
     let plan = Plan {
         taps: &["#switch-relay button", "#cover-blind button"],
@@ -227,7 +231,7 @@ fn esphome_runs_a_day_and_its_log_ends_at_the_cut() {
         );
         assert!(
             stopped.is_some_and(|p| samples[p..].iter().all(|s| s.stats.is_none())),
-            "the day ends with the page stopped: {nodes:?}"
+            "KNOWN DEFECT js-defect-esphome-log-stop: expected the page stopped (current behaviour), the design wants it running: {nodes:?}"
         );
         let end = &nodes[nodes.len() - 3..];
         assert!(
