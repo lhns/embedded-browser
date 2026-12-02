@@ -18,6 +18,8 @@ bench = []
 # `Browser::set_clock`: a virtual engine clock, for script hosts' tests in other crates
 # (timers over a simulated day). No cost when off.
 test-clock = []
+# The WGL4 font subset instead of the full Noto Sans, for the ESP32-S3 (flash budget).
+fonts-wgl4 = ["embedded-browser-assets/fonts-wgl4"]
 
 [dependencies]
 embedded-browser-assets = { path = "../embedded-browser-assets" }

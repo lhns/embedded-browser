@@ -116,7 +116,7 @@ unsafe impl<'js> JsLifetime<'js> for HostData {
 }
 
 /// The host's state, from inside a binding.
-fn shared(ctx: &Ctx) -> Result<Rc<Shared>> {
+pub(crate) fn shared(ctx: &Ctx) -> Result<Rc<Shared>> {
     ctx.userdata::<HostData>()
         .map(|d| d.0.clone())
         .ok_or_else(|| Exception::throw_internal(ctx, "no host"))
@@ -130,7 +130,7 @@ fn cx<R>(ctx: &Ctx, s: &Shared, f: impl FnOnce(&mut HostCx) -> R) -> Result<R> {
 }
 
 /// `f` with the core's context, from inside a binding.
-fn dom<R>(ctx: &Ctx, f: impl FnOnce(&mut HostCx) -> R) -> Result<R> {
+pub(crate) fn dom<R>(ctx: &Ctx, f: impl FnOnce(&mut HostCx) -> R) -> Result<R> {
     cx(ctx, &*shared(ctx)?, f)
 }
 
@@ -201,6 +201,23 @@ pub(crate) enum On {
     Element,
     Document,
     Event,
+    // The network objects (`net.rs`).
+    Net,
+    Target,
+    NetEvent,
+    Pairs,
+    Params,
+    Url,
+    Signal,
+    Controller,
+    Xhr,
+    XhrK,
+    Request,
+    Response,
+    Es,
+    EsK,
+    Ws,
+    WsK,
 }
 
 /// The bound members (docs/js/j2-design.md, section 12: the binding pattern). Facade rows
@@ -286,6 +303,8 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
         .ok_or_else(|| Exception::throw_internal(ctx, "no Event prototype"))?;
     table::install(ctx, &event_proto, On::Event)?;
 
+    super::net::install(ctx, shared)?;
+
     let win = Class::instance(
         ctx.clone(),
         NodeObj {
@@ -344,6 +363,11 @@ pub(crate) fn keep_panic(ctx: &Ctx, panic: Box<dyn Any + Send>) {
     if let Ok(s) = shared(ctx) {
         s.panic.set(Some(panic));
     }
+}
+
+/// The node of `v` if it is a node wrapper (a `FormData` of a form).
+pub(crate) fn node_handle(v: &Value) -> Option<NodeHandle> {
+    Wrapper::from_value(v).ok()?.borrow().node
 }
 
 /// The node of a wrapper `this`; a TypeError for anything else.

@@ -20,11 +20,15 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use embedded_browser::{Browser, CUT_SHORT_ID, Config, FileNet};
+use std::collections::VecDeque;
+
+use embedded_browser::{
+    Browser, CUT_SHORT_ID, Config, FileNet, Limits, Net, NetError, ReqId, Request, Response,
+};
 
 use crate::alloc::{self, Cat};
 use crate::gen_pages::{
-    grid_page, long_pre_page, oversized_page, prose_page, styled_pages, truncated_page,
+    grid_page, long_pre_page, oversized_page, photo_page, prose_page, styled_pages, truncated_page,
 };
 use crate::{field, mb, opt, page_name, pages};
 
@@ -34,6 +38,77 @@ const MB: f64 = 1024.0 * 1024.0;
 /// (`gen_pages::KB_INPUT`).
 const KB_FIELD: &str = "kbfield";
 
+/// The S3 board's config (`boards/s3-qemu-browser/src/main.rs`, `config()`): keep the two in
+/// step. The S3 tier is a 4 MB engine heap (README, docs/m1/heap.md).
+fn s3_config() -> Config {
+    Config {
+        width: 800,
+        height: 480,
+        band_height: 32,
+        strip_margin: 64,
+        limits: Limits {
+            document_bytes: 512 << 10,
+            subresource_bytes: 256 << 10,
+            image_bytes: 256 << 10,
+            image_pixels: 800 * 480,
+            subresources: 32,
+            dom_nodes: 5_000,
+            page_heap: 2 << 20,
+            js_heap: 1 << 20,
+            ..Limits::default()
+        },
+        ..Config::default()
+    }
+}
+
+/// A [`FileNet`] that cuts a document over `cut` bytes at `cut` instead of refusing it, which
+/// is what `Request::truncate` will do (docs/m1/streaming-and-images.md, chunk A1): the S3
+/// rows then show the pages that A1 will make reach the heap. `usize::MAX` cuts nothing.
+struct CutNet {
+    inner: FileNet,
+    cut: usize,
+    next: u64,
+    done: VecDeque<(ReqId, Result<Response, NetError>)>,
+}
+
+impl CutNet {
+    fn new(cut: usize) -> Self {
+        Self {
+            inner: FileNet::default(),
+            cut,
+            next: 1 << 40,
+            done: VecDeque::new(),
+        }
+    }
+}
+
+impl Net for CutNet {
+    fn fetch(&mut self, mut request: Request) -> ReqId {
+        // The document is the request with the document cap; subresources have smaller ones.
+        if request.max_bytes != self.cut {
+            return self.inner.fetch(request);
+        }
+        self.next += 1;
+        request.max_bytes = usize::MAX;
+        let mut result = FileNet::serve(&request);
+        if let Ok(r) = &mut result {
+            r.body.truncate(self.cut);
+        }
+        let id = ReqId(self.next);
+        self.done.push_back((id, result));
+        id
+    }
+
+    fn poll(&mut self) -> Option<(ReqId, Result<Response, NetError>)> {
+        self.done.pop_front().or_else(|| self.inner.poll())
+    }
+
+    fn cancel(&mut self, id: ReqId) {
+        self.done.retain(|(i, _)| *i != id);
+        self.inner.cancel(id);
+    }
+}
+
 pub(crate) fn url_of(page: &str) -> String {
     let abs = std::path::absolute(page).expect("absolute path");
     url::Url::from_file_path(&abs)
@@ -41,7 +116,7 @@ pub(crate) fn url_of(page: &str) -> String {
         .to_string()
 }
 
-pub(crate) fn settle(browser: &mut Browser<FileNet>) {
+pub(crate) fn settle<N: Net>(browser: &mut Browser<N>) {
     for _ in 0..10_000 {
         browser.tick();
         if browser.is_idle() {
@@ -53,7 +128,7 @@ pub(crate) fn settle(browser: &mut Browser<FileNet>) {
 
 /// Scroll down until the strip cache holds its configured maximum, or the page ends. Each
 /// stop ticks the prefetch (one band per tick) and draws the screen.
-pub(crate) fn fill_strips(browser: &mut Browser<FileNet>, fb: &mut [u16], w: usize, max: usize) {
+pub(crate) fn fill_strips<N: Net>(browser: &mut Browser<N>, fb: &mut [u16], w: usize, max: usize) {
     for _ in 0..200 {
         for _ in 0..80 {
             browser.tick();
@@ -72,7 +147,8 @@ pub fn page(args: &[String]) {
     let page = PathBuf::from(args.first().expect("page"));
     let engine_cap: f64 = opt(args, "--cap-mb").map_or(12.0, |c| c.parse().expect("cap"));
     let total_cap: f64 = opt(args, "--total-cap-mb").map_or(18.0, |c| c.parse().expect("cap"));
-    let mut config = Config::default();
+    let s3 = args.iter().any(|a| a == "--s3");
+    let mut config = if s3 { s3_config() } else { Config::default() };
     if let Some(b) = opt(args, "--band") {
         config.band_height = b.parse().expect("band height");
     }
@@ -108,9 +184,14 @@ pub fn page(args: &[String]) {
         base.total + (total_cap * MB) as isize,
     );
     let keyboard = args.iter().any(|a| a == "--keyboard");
-    let (settled, a, nav, b, strip_a, damage, shown, counts, kb) =
+    let (settled, a, nav, b, strip_a, damage, shown, counts, images, kb) =
         alloc::in_phase(Cat::Dom, || {
-            let mut browser = Browser::new(config, FileNet::default());
+            let cut = if s3 {
+                config.limits.document_bytes
+            } else {
+                usize::MAX
+            };
+            let mut browser = Browser::new(config, CutNet::new(cut));
             let t0 = std::time::Instant::now();
             browser.load(&url);
             settle(&mut browser);
@@ -120,6 +201,7 @@ pub fn page(args: &[String]) {
             );
             let settled = alloc::snapshot();
             let counts = browser.page_counts().unwrap_or_default();
+            let images = browser.image_counts();
             let shown: Option<usize> = browser
                 .element_by_id(CUT_SHORT_ID)
                 .and_then(|n| browser.attr(n, "data-shown"))
@@ -169,6 +251,7 @@ pub fn page(args: &[String]) {
                 damage.area(),
                 shown,
                 counts,
+                images,
                 kb,
             )
         });
@@ -191,7 +274,7 @@ pub fn page(args: &[String]) {
          settled_peak={} settled_live={} blocks_at_peak={} rendered_px={damage} shown={} html={} \
          c_nodes={} c_hidden={} c_inline={} c_boxes={} c_pseudos={} \
          c_text_nodes={} c_ws_text_nodes={} c_text={} c_long_text={} c_inline_roots={} \
-         c_layout_text={} c_lines={} parsed_peak={} styled_peak={} load_ms={}          kb_engine_peak={kb_engine} kb_total_peak={kb_total} kb_bytes={kb_bytes}",
+         c_layout_text={} c_lines={} images_shown={} images_placeholder={} parsed_peak={} styled_peak={} load_ms={}          kb_engine_peak={kb_engine} kb_total_peak={kb_total} kb_bytes={kb_bytes}",
         page_name(&page),
         rel(a.engine_peak),
         strip_a,
@@ -218,6 +301,8 @@ pub fn page(args: &[String]) {
         counts.inline_roots,
         counts.layout_text,
         counts.lines,
+        images.0,
+        images.1,
         rel(parsed),
         rel(STYLED.load(std::sync::atomic::Ordering::Relaxed)),
         LOAD_US.load(std::sync::atomic::Ordering::Relaxed) / 1000,
@@ -271,6 +356,7 @@ pub fn run(args: &[String]) {
     let wasm = opt(args, "--wasm").map(str::to_owned);
     let cap: f64 = opt(args, "--cap-mb").map_or(12.0, |c| c.parse().expect("cap"));
     let total: f64 = opt(args, "--total-cap-mb").map_or(18.0, |c| c.parse().expect("cap"));
+    let s3_doc = s3_config().limits.document_bytes;
     let s3: f64 = opt(args, "--s3-mb").map_or(4.0, |c| c.parse().expect("s3 tier"));
     // Drop option values so `pages` sees only page paths.
     let mut positional = Vec::new();
@@ -285,6 +371,7 @@ pub fn run(args: &[String]) {
     let mut pages = pages(&positional);
     let truncated = positional.is_empty().then(truncated_page);
     if positional.is_empty() {
+        pages.push(photo_page());
         pages.push(oversized_page());
         pages.push(truncated.clone().expect("generated"));
         pages.push(long_pre_page());
@@ -319,12 +406,39 @@ pub fn run(args: &[String]) {
         );
     }
     println!(
-        "| page | engine heap MB (≤{cap}) | strip cache MB | device total MB (≤{total}) | P4 gate | S3 tier (engine ≤{s3} MB, informational) | shown KB |"
+        "| page | engine heap MB (≤{cap}) | strip cache MB | device total MB (≤{total}) | P4 gate | S3 engine heap MB (≤{s3}) | S3 gate | S3 shown KB | shown KB | images (shown + grey) |"
     );
-    println!("|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|");
     let mut failed = false;
     for page in &pages {
         let name = page_name(page);
+        // The S3 config on the same page, with the caps out of the way so that the table shows
+        // by how much a page is over: the engine heap of the page and of the navigation to the
+        // heaviest page, which the S3 cuts or refuses in turn.
+        let mut s3_opts = caps.clone();
+        s3_opts.push("--s3".to_owned());
+        if let Some(h) = &heaviest {
+            s3_opts.extend(["--next".to_owned(), h.to_string_lossy().into_owned()]);
+        }
+        let (s3_peak, s3_own, s3_shown) = match spawn(wasm.as_deref(), page, &s3_opts) {
+            Ok(l) => {
+                let get = |k: &str| -> isize { field(&l, k).parse().expect("field") };
+                let peak = get("engine_peak")
+                    .max(get("nav_engine_peak"))
+                    .max(get("second_engine_peak"));
+                // A document over the S3's cap arrives cut at it.
+                let html = get("html");
+                let shown = match get("shown") {
+                    -1 if html <= s3_doc as isize => "all".to_owned(),
+                    -1 => format!("{} of {}", s3_doc >> 10, html >> 10),
+                    b => format!("{} of {}", b >> 10, html >> 10),
+                };
+                (Some(peak), get("engine_peak"), shown)
+            }
+            Err(_) => (None, 0, "—".to_owned()),
+        };
+        let s3_ok = s3_peak.is_some_and(|p| p as f64 <= s3 * MB);
+        failed |= !s3_ok;
         let mut opts = caps.clone();
         if let Some(h) = &heaviest {
             opts.extend(["--next".to_owned(), h.to_string_lossy().into_owned()]);
@@ -332,7 +446,9 @@ pub fn run(args: &[String]) {
         let line = match spawn(wasm.as_deref(), page, &opts) {
             Ok(l) => l,
             Err(err) => {
-                println!("| {name} | over cap or failed | — | — | **fail**: {err} | — | — |");
+                println!(
+                    "| {name} | over cap or failed | — | — | **fail**: {err} | — | — | — | — | — |"
+                );
                 failed = true;
                 continue;
             }
@@ -351,16 +467,21 @@ pub fn run(args: &[String]) {
             b => format!("{} of {}", b >> 10, get("html") >> 10),
         };
         println!(
-            "| {name} | {} | {} | {} | {} | {} | {shown} |",
+            "| {name} | {} | {} | {} | {} | {} | {} | {} | {shown} | {} + {} |",
             mb(engine),
             mb(get("strip")),
             mb(device),
             if ok { "pass" } else { "**fail**" },
-            if engine as f64 <= s3 * MB {
-                "fits"
-            } else {
-                "over"
+            match s3_peak {
+                // The page's own peak; the gate is on the larger one of the navigation.
+                Some(p) if p > s3_own => format!("{} (navigation {})", mb(s3_own), mb(p)),
+                Some(_) => mb(s3_own),
+                None => "over cap or failed".to_owned(),
             },
+            if s3_ok { "pass" } else { "**fail**" },
+            s3_shown,
+            get("images_shown"),
+            get("images_placeholder"),
         );
     }
     // The tightest navigations: the heaviest page, then a page that is cut short
@@ -394,13 +515,29 @@ pub fn run(args: &[String]) {
                     .max(get("nav_total_peak"))
                     .max(get("kb_total_peak"));
                 let ok = engine as f64 <= cap * MB && device as f64 <= total * MB;
-                failed |= !ok;
+                // The same navigation on the S3 config, the keyboard included.
+                let s3_engine = spawn(
+                    wasm.as_deref(),
+                    first,
+                    &[opts.clone(), vec!["--s3".to_owned()]].concat(),
+                )
+                .ok()
+                .map(|l| {
+                    let g = |k: &str| -> isize { field(&l, k).parse().expect("field") };
+                    g("engine_peak")
+                        .max(g("nav_engine_peak"))
+                        .max(g("kb_engine_peak"))
+                });
+                let s3_ok = s3_engine.is_some_and(|e| e as f64 <= s3 * MB);
+                failed |= !ok || !s3_ok;
                 println!(
-                    "| {name}, keyboard shown | {} | {} | {} | {} | | keyboard {} KB, then engine {} MB, total {} MB |",
+                    "| {name}, keyboard shown | {} | {} | {} | {} | {} | {} | | keyboard {} KB, then engine {} MB, total {} MB | |",
                     mb(engine),
                     mb(get("strip")),
                     mb(device),
                     if ok { "pass" } else { "**fail**" },
+                    s3_engine.map_or("over cap or failed".to_owned(), mb),
+                    if s3_ok { "pass" } else { "**fail**" },
                     get("kb_bytes") >> 10,
                     mb(get("kb_engine_peak")),
                     mb(get("kb_total_peak")),
@@ -410,6 +547,65 @@ pub fn run(args: &[String]) {
                 println!("| {name} | over cap or failed | — | — | **fail**: {err} | | |");
                 failed = true;
             }
+        }
+    }
+    // The shared budget (docs/js/j2-design.md, section 4): a script fills all the room the page
+    // leaves, then `:hover` reveals a large section. With the Rust filler the section is cut
+    // and the fills are refused; with QuickJS the script runs out of memory, and the host
+    // stops it (the page stays) or keeps it, whichever its policy says. Nothing aborts.
+    for (label, page, extra) in [
+        (
+            "script-fill: the script fills the free room, then a :hover reveal",
+            crate::heap_script::fill_page(),
+            None,
+        ),
+        (
+            "script-fill, QuickJS: a script keeps strings until out of memory, then a :hover reveal",
+            crate::heap_script::fill_page_js(),
+            Some("--quickjs"),
+        ),
+    ] {
+        let mut cmd = match wasm.as_deref() {
+            Some(w) => {
+                let mut c = Command::new("node");
+                c.args(["--no-warnings", "tools/measure/wasi-run.mjs", w]);
+                c.arg("heap-cap-script").arg(format!(
+                    "/repo/{}",
+                    page.to_string_lossy().replace('\\', "/")
+                ));
+                c
+            }
+            None => {
+                let mut c = Command::new(std::env::current_exe().expect("exe"));
+                c.arg("heap-cap-script").arg(&page);
+                c
+            }
+        };
+        cmd.args(&caps).args(extra);
+        let out = cmd.output().expect("spawn heap-cap-script");
+        let line = String::from_utf8_lossy(&out.stdout).into_owned();
+        if out.status.success() {
+            let get = |k: &str| -> isize { field(&line, k).parse().expect("field") };
+            let (engine, device) = (get("engine_peak"), get("total_peak"));
+            let soft = get("refused") > 0 && (extra.is_some() || field(&line, "cut") == "true");
+            let ok = engine as f64 <= cap * MB && device as f64 <= total * MB && soft;
+            failed |= !ok;
+            println!(
+                "| {label} | {} | | {} | {} | | script {} MB before the reveal, cut: {}, refused: {} |",
+                mb(engine),
+                mb(device),
+                if ok { "pass" } else { "**fail**" },
+                mb(get("js_filled")),
+                field(&line, "cut"),
+                get("refused"),
+            );
+        } else {
+            let err = String::from_utf8_lossy(&out.stderr);
+            println!(
+                "| {label} | over cap or failed | — | — | **fail**: {} | | |",
+                err.lines().find(|l| !l.trim().is_empty()).unwrap_or("")
+            );
+            failed = true;
         }
     }
     if failed {

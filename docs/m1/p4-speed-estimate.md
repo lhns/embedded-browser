@@ -108,7 +108,7 @@ The owner accepted the shadow shortcut: Blitz fork `97958da9` (ADR 0009 amendmen
 
 ## Effects (2026-12-01)
 
-Roadmap node `eng-paint-fidelity-effects`; the rules are ADR 0014 (exact, invisible, visible tiers). These are P4 QEMU estimates.
+Roadmap node `eng-paint-fidelity-effects`; the rules are ADR 0015 (exact, invisible, visible tiers). These are P4 QEMU estimates.
 
 **The effects page** (`testpages/effects.html`, new in the suite and the baseline) has the following:
 - tiles with 32 px blurred shadows;

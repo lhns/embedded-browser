@@ -120,18 +120,16 @@ flowchart TB
         eng_cut_after_style["eng · ✔ Cut the page<br/>after styling it"]
         plat_p4_speed_emulated[/"plat · ✔ ESP32-P4<br/>speed estimated in<br/>QEMU"/]
         js_j2_script_hook["js · ✔ Script hook in<br/>the core"]
+        js_shared_budget["js · ✔ Page and<br/>scripts share one<br/>budget"]
         js_j2_quickjs_host["js · ✔ QuickJS script<br/>host and size probe"]
         js_lean_bindings["js · ✔ Table-driven<br/>bindings for the S3"]
         js_decide_j2_s3_fonts{{"js · ✔ Choose the S3's<br/>font coverage"}}
         eng_raster_speed[/"eng · ✔ Faster<br/>drawing, same pixels"/]
         eng_paint_fidelity_effects["eng · ✔ Paint fidelity<br/>rules and faster<br/>effects"]
+        eng_design_streaming_images["eng · ✔ Design: stream<br/>parsing, smaller image<br/>decodes"]
         plat_design_epaper["plat · ✔ Design:<br/>e-paper panel support"]
     end
-    subgraph bd_2["Now (in progress)"]
-        js_shared_budget["js · ▶ Page and<br/>scripts share one<br/>budget"]
-        eng_design_streaming_images["eng · ▶ Design: stream<br/>parsing, smaller image<br/>decodes"]
-    end
-    subgraph bd_3["Later (blocked or parked)"]
+    subgraph bd_2["Later (blocked or parked)"]
         plat_h1_p4_gate[/"plat · ⛔ First test on<br/>an ESP32-P4 board"/]
         plat_h2_s3_gate[/"plat · ⛔ First test on<br/>an ESP32-S3 board"/]
         plat_m2_p4_firmware["plat · ⛔ Browser<br/>firmware for the<br/>ESP32-P4"]
@@ -158,16 +156,18 @@ flowchart TB
     js_quickjs_emulated ~~~ eng_cut_after_style
     js_decide_j2_design ~~~ plat_p4_speed_emulated
     eng_cut_after_style ~~~ js_j2_script_hook
-    plat_p4_speed_emulated ~~~ js_j2_quickjs_host
+    plat_p4_speed_emulated ~~~ js_shared_budget
+    js_j2_script_hook ~~~ js_j2_quickjs_host
     js_j2_script_hook ~~~ js_lean_bindings
-    js_j2_quickjs_host ~~~ js_decide_j2_s3_fonts
+    js_shared_budget ~~~ js_decide_j2_s3_fonts
+    js_j2_quickjs_host ~~~ eng_raster_speed
     js_lean_bindings ~~~ eng_raster_speed
     js_decide_j2_s3_fonts ~~~ eng_paint_fidelity_effects
+    eng_raster_speed ~~~ eng_design_streaming_images
     eng_raster_speed ~~~ plat_design_epaper
-    eng_paint_fidelity_effects ~~~ js_shared_budget
-    plat_design_epaper ~~~ eng_design_streaming_images
-    js_shared_budget ~~~ plat_h1_p4_gate
+    eng_paint_fidelity_effects ~~~ plat_h1_p4_gate
     eng_design_streaming_images ~~~ plat_h2_s3_gate
+    plat_design_epaper ~~~ plat_h2_s3_gate
     plat_h1_p4_gate ~~~ plat_m2_p4_firmware
     plat_h2_s3_gate ~~~ plat_m3_s3_firmware
     plat_h2_s3_gate ~~~ js_j2_minimal_dom_apis
@@ -184,11 +184,11 @@ flowchart TB
     eng_m1_scroll_strip_cache --> plat_p4_speed_emulated
     eng_cut_after_style --> plat_p4_speed_emulated
     js_decide_j2_design --> js_j2_script_hook
+    js_j2_script_hook --> js_shared_budget
     js_j2_script_hook --> js_j2_quickjs_host
     js_lean_bindings --> js_decide_j2_s3_fonts
     plat_p4_speed_emulated --> eng_raster_speed
     eng_raster_speed --> eng_paint_fidelity_effects
-    js_j2_script_hook --> js_shared_budget
     plat_h1_p4_gate --> plat_m2_p4_firmware
     eng_m1_touch_events_forms --> plat_m2_p4_firmware
     eng_m1_scroll_strip_cache --> plat_m2_p4_firmware
@@ -211,10 +211,9 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design,js_decide_j2_s3_fonts decided
     class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host mixed
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blobstore_http_cache,js_lean_bindings,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,eng_paint_fidelity_effects,plat_design_epaper unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blobstore_http_cache,js_shared_budget,js_lean_bindings,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,eng_paint_fidelity_effects,eng_design_streaming_images,plat_design_epaper unrated
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,js_j2_minimal_dom_apis blocked
     class js_quickjs_emulated,js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_cut_after_style,eng_raster_speed succ
-    class js_shared_budget,eng_design_streaming_images inprog
 ```
 <!-- END GENERATED: overview -->
 
@@ -240,24 +239,25 @@ flowchart TB
 | Measure real bytes at the cut | ⏸ parked | Cut a too-large page by the memory it really uses rather than by an estimate from counts, which over-predicts Wikipedia pages by 0.8–2.8 MB and so cuts them shorter than needed. |
 | Faster drawing, same pixels | ✔ done · successful | Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4. |
 | Paint fidelity rules and faster effects | ✔ done · unrated | Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules. |
-| Design: stream parsing, smaller image decodes | ▶ in progress | Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time. |
+| Design: stream parsing, smaller image decodes | ✔ done · unrated | Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time. |
 | Split the engine file into modules | ⛔ blocked | Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it. |
-| Closed SimNet EventSource keeps thread | ⚠ open | A closed event stream in the PC simulator keeps its thread waiting until the server sends something. |
-| Form attribute controls are ignored | ⚠ open | Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit. |
-| Bad encoding gets a stale copy | ⚠ open | When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down. |
+| jpeg-decoder replaces zune-jpeg | ⛔ blocked | Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller. |
+| Decode images at display size | ⛔ blocked | Large photos are decoded at a half, quarter or eighth of their size, so they show instead of becoming grey boxes. |
+| Photo page in P4 speed suite | ⛔ blocked | Measure how long decoding photos takes on the P4 emulator. |
+| Decode images off the DOM thread | ⏸ parked | If decoding a photo stalls the screen for too long, decode it on another task. |
+| Cut big pages, do not refuse | ⛔ blocked | A page larger than the size limit shows its first part with a note, instead of an error page. |
+| Parse pages while downloading | ⏸ parked | Start reading a page before it has fully downloaded, and stop the download once enough is read. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
 | Browser firmware for the ESP32-P4 | ⛔ blocked | Browser firmware for the ESP32-P4 board with display, touch, Wi-Fi and HTTPS. |
 | Browser firmware for the ESP32-S3 | ⛔ blocked | Browser firmware for the two ESP32-S3 boards. |
-| Smaller font set on the ESP32-S3 | ○ next | Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash. |
 | ESP32-S3 crash in first paint | ✔ fixed | The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum. |
 | Engine on the ESP32-S3 in QEMU | ✔ done · successful | The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot. |
 | ESP32-P4 speed estimated in QEMU | ✔ done · unrated | Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk. |
 | P4 malloc threshold on hardware | ⛔ blocked | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. |
 | Unexplained 64 MB allocation abort | ⚠ open | One local run of the ESP32-P4 emulator aborted on a 64 MB memory request during the drawing-speed work, and nobody knows yet what asked for it. |
 | Design: e-paper panel support | ✔ done · unrated | Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs. |
-| ESP panel constructor should be unsafe | ⚠ open | The ESP display adapter takes a raw handle in a function marked safe. |
 | SPI panels reuse a busy buffer | ⚠ open | On SPI and I80 displays the transfer buffer is reused before the previous transfer finished. |
 | Pixel formats beyond RGB565 | ⛔ blocked | The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported. |
 | Panel backends and refresh policy | ⛔ blocked | Screens get a common driver interface that knows partial and full refreshes, and the browser picks the right one. |
@@ -274,15 +274,15 @@ flowchart TB
 | QuickJS runs in the emulators | ✔ done · successful | Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts. |
 | Mixed GCC releases on the ESP32-S3 | ⚠ open | On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2). |
 | J1 QuickJS on the P4 | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
+| Full-GC pause at a large JS heap on the P4 | ⛔ blocked | Time how long the script engine pauses to clean up a large heap on the real P4, and limit how much memory scripts may take only if that pause is too long. |
 | Accept the page-script design | ✔ done · n/a | The owner accepted the design for running page scripts on the device, with scripts on for every site by default. |
 | Script hook in the core | ✔ done · successful ⚠ | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
 | Noscript text shows when scripts run | ⚠ open | A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off. |
-| Page and scripts share one budget | ▶ in progress | Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit. |
+| Page and scripts share one budget | ✔ done · unrated | Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit. |
 | QuickJS script host and size probe | ✔ done · mixed | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. |
 | Table-driven bindings for the S3 | ✔ done · unrated | Make each script-visible property and method cost far less flash, so more of the script features fit on the S3. |
 | Choose the S3's font coverage | ✔ done · n/a | Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit. |
 | DOM bindings and events for scripts | ⛔ blocked | Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity. |
-| Network APIs for scripts | ⛔ blocked | Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource. |
 | Corpus pages and a simulated day | ⛔ blocked | Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing. |
 | Scripts in the board firmware | ⛔ blocked | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. |
 | P4 script speed and soak | ⛔ blocked | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. |
@@ -299,18 +299,13 @@ flowchart TB
 **host**
 
 - `js-defect-noscript-shown`: Noscript text shows when scripts run
-- `plat-s3-font-subset`: Smaller font set on the ESP32-S3
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
-- `eng-defect-sim-eventsource-close`: Closed SimNet EventSource keeps thread
-- `eng-defect-form-attribute`: Form attribute controls are ignored
-- `eng-defect-decode-error-stale`: Bad encoding gets a stale copy
 
 **docker**
 
 - `js-defect-s3-gcc-mismatch`: Mixed GCC releases on the ESP32-S3
 - `plat-defect-p4-qemu-alloc-abort`: Unexplained 64 MB allocation abort
-- `plat-defect-esp-panel-unsafe-new`: ESP panel constructor should be unsafe
 
 **hardware**
 
@@ -320,10 +315,7 @@ flowchart TB
 ## Running
 
 <!-- BEGIN GENERATED: running -->
-**host**
-
-- `js-shared-budget`: Page and scripts share one budget
-- `eng-design-streaming-images`: Design: stream parsing, smaller image decodes
+_None._
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -343,18 +335,24 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-01.
+Generated on 2026-12-02.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 15 done</summary>
+<details><summary><b>Dec 2026</b>: 25 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
 - `eng-cookie-public-suffix-list`: Public suffix list for cookies (✔ done · n/a). Stop a site from setting a cookie for a whole registry like co.uk or github.io; the exact list costs more flash than the S3 build with JS has left.
 - `eng-decide-shadow-shortcut`: Shadow shortcut: accept one-step pixel changes (✔ done · n/a). The owner chose to draw box shadows faster even though, rarely, a pixel comes out one colour step different.
+- `eng-defect-decode-error-stale`: Bad encoding gets a stale copy (✔ fixed). When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down.
+- `eng-defect-form-attribute`: Form attribute controls are ignored (✔ fixed). Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit.
+- `eng-defect-image-undercharge`: Images charged half their memory (✔ fixed). A picture costs the browser about twice the memory it was counted for, so photo-heavy pages came close to the P4 memory limit.
+- `eng-defect-s3-page-heap-over-tier`: S3 pages exceed 4 MB tier (✔ fixed). On the ESP32-S3 some pages used more than the 4 MB of memory the S3 is planned for, and the memory check did not notice.
+- `eng-defect-sim-eventsource-close`: Closed SimNet EventSource keeps thread (✔ fixed). A closed event stream in the PC simulator keeps its thread waiting until the server sends something.
+- `eng-design-streaming-images`: Design: stream parsing, smaller image decodes (✔ done · unrated). Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time.
 - `eng-paint-fidelity-effects`: Paint fidelity rules and faster effects (✔ done · unrated). Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules.
 - `eng-raster-speed`: Faster drawing, same pixels (✔ done · successful). Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4.
 - `js-decide-j2-design`: Accept the page-script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
@@ -362,10 +360,14 @@ Generated on 2026-12-01.
 - `js-decide-j2-s3-fonts`: Choose the S3's font coverage (✔ done · n/a). Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit.
 - `js-defect-j2-hook-review`: Script hook review gaps (✔ fixed). A review of the script hook found ways for page scripts to use more memory than the page is allowed, and a few rules that were only half enforced.
 - `js-j2-net-streams`: Streaming connections on the network seam (✔ done · unrated). Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods.
+- `js-j2-network-apis`: Network APIs for scripts (✔ done · unrated). Let scripts make web requests and hold live connections: XMLHttpRequest, fetch, WebSocket and EventSource.
 - `js-j2-quickjs-host`: QuickJS script host and size probe (✔ done · mixed). Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs.
 - `js-j2-script-hook`: Script hook in the core (✔ done · successful). Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page.
 - `js-lean-bindings`: Table-driven bindings for the S3 (✔ done · unrated). Make each script-visible property and method cost far less flash, so more of the script features fit on the S3.
+- `js-shared-budget`: Page and scripts share one budget (✔ done · unrated). Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit.
+- `plat-defect-esp-panel-unsafe-new`: ESP panel constructor should be unsafe (✔ fixed). The ESP display adapter takes a raw handle in a function marked safe.
 - `plat-design-epaper`: Design: e-paper panel support (✔ done · unrated). Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs.
+- `plat-s3-font-subset`: Smaller font set on the ESP32-S3 (✔ done · unrated). Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash.
 
 </details>
 
@@ -443,9 +445,9 @@ Generated on 2026-12-01.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 54 nodes (41 done, 1 in progress, 6 next, 1 blocked, 4 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 24 nodes (7 done, 4 next, 12 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 31 nodes (14 done, 1 in progress, 2 next, 8 blocked, 2 parked, 4 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 62 nodes (47 done, 3 next, 5 blocked, 6 parked, 1 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 24 nodes (9 done, 2 next, 12 blocked, 1 parked)
+- [js - JavaScript](roadmap/tracks/js.md): 32 nodes (16 done, 2 next, 8 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)
 <!-- END GENERATED: tracks -->

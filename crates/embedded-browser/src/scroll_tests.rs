@@ -630,7 +630,7 @@ fn press_frames_against_a_full_redraw(page: &str, id: &str) -> (usize, u16, usiz
 fn a_transition_repaints_the_border_box_within_one_step() {
     // The tile keeps its 32 px shadow, so each frame re-rasters its border box only. A
     // canvas that cuts through the shadow rounds it a step differently in a few pixels
-    // (the invisible tier, docs/adr/0014-paint-fidelity.md).
+    // (the invisible tier, docs/adr/0015-paint-fidelity.md).
     let (frames, worst, differ) = press_frames_against_a_full_redraw("effects.html", "tap");
     println!("effects press: {frames} frames, largest step {worst}, {differ} pixels differ");
     assert!(frames > 5, "{frames} frames");

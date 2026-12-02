@@ -1,4 +1,4 @@
-# 0014. Paint fidelity tiers
+# 0015. Paint fidelity tiers
 
 Status: Accepted (owner and advisor, 2026-12-01)
 Date: 2026-12-01

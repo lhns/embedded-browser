@@ -22,6 +22,8 @@ mod engine;
 mod fit;
 mod gen_pages;
 mod heap_cap;
+mod heap_script;
+mod js_heap;
 mod m0;
 mod nav;
 mod threads;
@@ -58,6 +60,8 @@ fn main() {
         "heap-attr" => attr::run(rest),
         "heap-cap" => heap_cap::run(rest),
         "heap-cap-page" => heap_cap::page(rest),
+        "js-heap" => js_heap::run(rest),
+        "heap-cap-script" => heap_script::page(rest),
         "heap-nav" => nav::run(rest),
         "parse-stats" => fit::run(rest),
         "speed" => speed(rest),

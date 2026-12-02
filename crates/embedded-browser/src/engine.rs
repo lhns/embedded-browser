@@ -44,12 +44,12 @@ use embedded_graphics_core::prelude::Point;
 use keyboard_types::{Code, Key as KbKey, Location, Modifiers, NamedKey};
 use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, SourceCache};
 
-use crate::cost::{self, CSS_RESERVE, IMAGE_RESERVE, RULE_COST, count_rules};
+use crate::cost::{self, IMAGE_PIXEL, RULE_COST, count_rules};
 use crate::dom::{self, DomFacade, EngineNet, HostIo, JsPage};
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
-use crate::net::{Method, Net, NetError, ReqId, Request, Response};
+use crate::net::{Method, Net, NetError, ReqId, Request, Response, StreamEvent};
 use crate::phase::{Phase, timed};
-use crate::script::{HostCx, LogLevel, LogLine, ScriptHost};
+use crate::script::{HostCx, JsMeter, LogLevel, LogLine, ScriptHost};
 use crate::strips::Strips;
 use crate::{Config, DamageRects, LoadStatus, Rect};
 
@@ -255,6 +255,8 @@ pub(crate) struct Engine {
     rules: usize,
     /// Of the ledger: decoded images.
     images: usize,
+    /// Images shown and images that got the placeholder, for measurement.
+    image_counts: (usize, usize),
     /// For a parsed page: where to cut it once styled.
     cut: Option<PageCut>,
     /// Images that arrived before the cut, delivered after it.
@@ -274,6 +276,12 @@ pub(crate) struct Engine {
     logs: Vec<LogLine>,
     /// Milliseconds spent in host calls in this tick, against `TICK_JS_MS`.
     js_ms: f64,
+    /// The script engine's heap, from the host: its live bytes share the page budget.
+    meter: JsMeter,
+    /// The cut check wants the host to collect garbage before it cuts for live JS bytes; and
+    /// it did already in this tick.
+    gc_wanted: bool,
+    gc_tried: bool,
     start: Instant,
     renderer: Option<(u16, u16, VelloCpuImageRenderer)>,
     rgba: Vec<u8>,
@@ -317,6 +325,7 @@ impl Engine {
             css_reserve: 0,
             rules: 0,
             images: 0,
+            image_counts: (0, 0),
             cut: None,
             held: Vec::new(),
             dirty: false,
@@ -327,6 +336,9 @@ impl Engine {
             js: JsPage::default(),
             logs: Vec::new(),
             js_ms: 0.0,
+            meter: JsMeter::default(),
+            gc_wanted: false,
+            gc_tried: false,
             start: Instant::now(),
             renderer: None,
             rgba: Vec::new(),
@@ -362,7 +374,7 @@ impl Engine {
         self.full = true;
     }
 
-    pub fn load<H: ScriptHost>(&mut self, net: &mut dyn Net, host: &mut H, url: &str) {
+    pub fn load<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H, url: &str) {
         self.history.clear();
         let request = Request::get(url, self.config.limits.document_bytes);
         self.start_document(net, host, request, None);
@@ -381,7 +393,7 @@ impl Engine {
     }
 
     /// Reload the previous page (a GET of its URL, even if it was a POST result).
-    pub fn back<H: ScriptHost>(&mut self, net: &mut dyn Net, host: &mut H) -> bool {
+    pub fn back<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
         let Some(url) = self.history.pop() else {
             return false;
         };
@@ -395,7 +407,7 @@ impl Engine {
     /// panel keeps its last frame until the response is parsed.
     fn start_document<H: ScriptHost>(
         &mut self,
-        net: &mut dyn Net,
+        net: &mut dyn EngineNet,
         host: &mut H,
         request: Request,
         push_from: Option<String>,
@@ -416,8 +428,12 @@ impl Engine {
             host.unload();
         }
         let js = std::mem::take(&mut self.js);
-        for id in js.script_reqs.keys().chain(&js.reqs) {
+        for id in js.script_reqs.keys() {
             net.cancel(*id);
+        }
+        net.clear_host();
+        for id in js.streams.keys() {
+            net.close(*id, 1001);
         }
         lock(&self.queue).clear();
         self.held.clear();
@@ -454,7 +470,7 @@ impl Engine {
     /// Run the navigation a link click or form submit asked for.
     fn navigate<H: ScriptHost>(
         &mut self,
-        net: &mut dyn Net,
+        net: &mut dyn EngineNet,
         host: &mut H,
         options: NavigationOptions,
     ) {
@@ -502,13 +518,29 @@ impl Engine {
                 None => self.script_response(net, host, id, result),
             }
         }
+        while let Some((id, result)) = net.next_host() {
+            self.script_response(net, host, id, result);
+        }
+        // Streams after the requests: an event is for a stream of the page that is current.
+        while let Some((id, event)) = net.poll_stream() {
+            self.stream_event(net, host, id, event);
+        }
         delivered |= self.forward_requests(net);
         if delivered {
             // M0 never tested what damage an image or stylesheet load marks; redraw all.
             self.full = true;
             self.dirty = true;
         }
+        self.gc_tried = false;
         if self.dirty {
+            self.resolve();
+        }
+        if std::mem::take(&mut self.gc_wanted) {
+            // The cut check found the live JS bytes in the page's way: collect, check again.
+            let t0 = Instant::now();
+            host.gc();
+            self.js_ms += t0.elapsed().as_secs_f64() * 1000.0;
+            self.gc_tried = true;
             self.resolve();
         }
         if self.scripts_on {
@@ -579,6 +611,7 @@ impl Engine {
             // The cut decides how much is left for images: hold them until then. Their
             // encoded bytes are live meanwhile.
             if self.ledger + body.len() > limits.page_heap {
+                self.image_counts.1 += 1;
                 return handler.bytes(response.url, Bytes::from(placeholder_image()));
             }
             self.ledger += body.len();
@@ -586,20 +619,23 @@ impl Engine {
                 .push((url.to_owned(), handler, Response { body, ..response }));
         } else if is_image(&body) {
             let px = image_pixels(&body);
-            let cost = px.map_or(0, |px| 4 * px as usize);
+            let cost = px.map_or(0, |px| IMAGE_PIXEL * px as usize);
             let too_big = body.len() > limits.image_bytes
                 || px.is_none_or(|px| px > limits.image_pixels)
-                || self.ledger + self.css_reserve + self.js.reserve + cost > limits.page_heap;
-            if !too_big {
+                || self.ledger + self.css_reserve + self.js_held() + cost > limits.page_heap;
+            if too_big {
+                self.image_counts.1 += 1;
+            } else {
                 self.ledger += cost;
                 self.images += cost;
+                self.image_counts.0 += 1;
             }
             let body = if too_big { placeholder_image() } else { body };
             handler.bytes(response.url, Bytes::from(body));
         } else {
             let cost = RULE_COST * count_rules(&body);
             if body.len() > limits.subresource_bytes
-                || self.ledger + self.js.reserve + cost > limits.page_heap
+                || self.ledger + self.js_held() + cost > limits.page_heap
             {
                 handler.error(response.url, "over the subresource size limit".into());
             } else {
@@ -674,7 +710,7 @@ impl Engine {
             cost = next;
             rules = RULE_COST * p.style_rules;
             reserve = if p.stylesheet_links > 0 {
-                CSS_RESERVE
+                cost::css_reserve(page_heap)
             } else {
                 0
             };
@@ -688,6 +724,7 @@ impl Engine {
         self.ledger = cost;
         self.rules = rules;
         self.images = 0;
+        self.image_counts = (0, 0);
         self.css_reserve = reserve;
         // Scripts may run here (docs/js/j2-design.md, section 0). A parse that stopped before
         // a `<script` runs none: the rest of the bytes are scanned while they are in memory.
@@ -729,6 +766,7 @@ impl Engine {
         self.css_reserve = 0;
         self.rules = 0;
         self.images = 0;
+        self.image_counts = (0, 0);
         self.install(url, doc);
     }
 
@@ -899,11 +937,11 @@ impl Engine {
         } else if idle {
             let held: usize = (self.held.iter())
                 .filter_map(|(_, _, r)| image_pixels(&r.body))
-                .map(|px| 4 * px as usize)
+                .map(|px| IMAGE_PIXEL * px as usize)
                 .sum();
-            held.min(IMAGE_RESERVE)
+            held.min(cost::image_reserve(self.config.limits.page_heap))
         } else {
-            self.css_reserve + IMAGE_RESERVE
+            self.css_reserve + cost::image_reserve(self.config.limits.page_heap)
         };
         // Scripts (docs/js/j2-design.md, sections 2-4): what they made and wrote is charged,
         // and a page whose scripts may run is cut with `js_heap` held back.
@@ -913,7 +951,8 @@ impl Engine {
             self.js.dom.recount(doc);
             self.js.dom.charge()
         };
-        let fixed = self.rules + self.images + reserve + self.js.reserve + charge;
+        let js_live = if self.js.ran { self.meter.used() } else { 0 };
+        let fixed = self.rules + self.images + reserve + self.js.reserve + js_live + charge;
         let budget = self.config.limits.page_heap.saturating_sub(fixed);
         // Room for the note a cut appends, so that the next check does not cut the note itself.
         let room = budget.saturating_sub(cost::NOTE);
@@ -963,6 +1002,12 @@ impl Engine {
             } else {
                 dom::Phase::Off
             };
+        }
+        // Live JS bytes would cost the page content: let the host collect first (`tick` does,
+        // then resolves again), once per tick.
+        if !first && cost > budget && js_live > 0 && !self.gc_tried {
+            self.gc_wanted = true;
+            return false;
         }
         if !js_on {
             at = ends(
@@ -1340,6 +1385,7 @@ impl Engine {
                 net: &mut *net,
                 logs: &mut self.logs,
                 loads: &self.queue,
+                meter: &self.meter,
                 now_ms: now,
                 room,
                 script_bytes,
@@ -1385,8 +1431,8 @@ impl Engine {
 
     // ---- scripts (docs/js/j2-design.md) ----
 
-    /// Room for the script charge: the page budget less the rest of the ledger and the
-    /// reserves.
+    /// Room for the script charge and the live JS bytes together: the page budget less the
+    /// rest of the ledger and the reserves (the JS hold-back only until the scripts start).
     fn script_room(&self) -> usize {
         let rest = self.ledger.saturating_sub(self.js.charged);
         self.config
@@ -1410,6 +1456,7 @@ impl Engine {
             net,
             logs: &mut self.logs,
             loads: &self.queue,
+            meter: &self.meter,
             now_ms: now,
             room,
             script_bytes: self.config.limits.script_bytes,
@@ -1498,7 +1545,7 @@ impl Engine {
             self.js.scripts[slot].source = Some(source.ok());
             return;
         }
-        if !self.js.reqs.remove(&id) || !self.js.running() {
+        if !self.js.running() {
             return;
         }
         // Scripts see the network as it is: no stored copy for a failed request, and no
@@ -1512,6 +1559,25 @@ impl Engine {
             r => r,
         };
         self.call_host(net, host, |h, cx| h.on_response(cx, id, result));
+    }
+
+    /// An event of a stream the page's scripts opened; others (a closed WebSocket's last
+    /// `Closed`, a stream of the previous page) are dropped.
+    fn stream_event<H: ScriptHost>(
+        &mut self,
+        net: &mut dyn EngineNet,
+        host: &mut H,
+        id: ReqId,
+        event: StreamEvent,
+    ) {
+        if !self.js.running() || !self.js.streams.contains_key(&id) {
+            return;
+        }
+        if matches!(event, StreamEvent::Closed(_)) {
+            self.js.streams.remove(&id);
+        }
+        // A stream answers within its own origin: the wire layer checked every hop.
+        self.call_host(net, host, |h, cx| h.on_stream(cx, id, event));
     }
 
     /// Count a script's source against `js_heap`.
@@ -1554,6 +1620,9 @@ impl Engine {
                 return;
             }
             let scripts = dom::page_scripts(&slots);
+            // From here the page and its scripts share the budget: the hold-back goes, and the
+            // live JS bytes count instead (docs/js/j2-design.md, section 4).
+            self.js.reserve = 0;
             self.js.phase = dom::Phase::Started;
             self.js.ran = true;
             started = true;
@@ -1624,8 +1693,21 @@ impl Engine {
         self.js.running()
     }
 
-    pub fn set_scripts(&mut self, on: bool) {
+    pub fn set_scripts(&mut self, on: bool, meter: Option<JsMeter>) {
         self.scripts_on = on;
+        self.meter = meter.unwrap_or_default();
+    }
+
+    /// What the page's scripts hold of the budget: the first cut's hold-back until they
+    /// start, their live bytes after.
+    fn js_held(&self) -> usize {
+        self.js.reserve + self.js_live()
+    }
+
+    /// The live JS bytes once the page's scripts started (before, the cut holds `js_heap`
+    /// back instead).
+    fn js_live(&self) -> usize {
+        if self.js.ran { self.meter.used() } else { 0 }
     }
 
     pub fn take_logs(&mut self) -> Vec<LogLine> {
@@ -2048,6 +2130,21 @@ impl Engine {
     #[cfg(test)]
     pub fn script_charge(&self) -> usize {
         self.js.dom.charge()
+    }
+
+    #[cfg(test)]
+    pub fn script_room_for_test(&self) -> usize {
+        self.script_room()
+    }
+
+    /// Images shown and images that got the placeholder on this page.
+    pub fn image_counts(&self) -> (usize, usize) {
+        self.image_counts
+    }
+
+    #[cfg(test)]
+    pub fn image_bytes(&self) -> usize {
+        self.images
     }
 
     #[cfg(test)]
@@ -2655,6 +2752,7 @@ struct HostEnv<'a, H> {
     net: &'a mut dyn EngineNet,
     logs: &'a mut Vec<LogLine>,
     loads: &'a Queue,
+    meter: &'a JsMeter,
     now_ms: u64,
     room: usize,
     script_bytes: usize,
@@ -2665,6 +2763,8 @@ impl<H: ScriptHost> HostEnv<'_, H> {
         let js = &mut *self.js;
         js.dom.room = self.room;
         js.dom.script_bytes = self.script_bytes;
+        js.dom.meter = self.meter.clone();
+        js.dom.sync();
         let mut dom = DomFacade {
             doc,
             st: &mut js.dom,
@@ -2672,7 +2772,7 @@ impl<H: ScriptHost> HostEnv<'_, H> {
         };
         let mut io = HostIo {
             net: &mut *self.net,
-            reqs: &mut js.reqs,
+            streams: &mut js.streams,
             page: &js.url,
             script_bytes: self.script_bytes,
         };
@@ -2765,19 +2865,42 @@ fn toggle_of(doc: &BaseDocument, target: NodeId) -> Option<NodeId> {
 /// The form a click on `target` submits: the target's submit button's form.
 fn submitted_form(doc: &BaseDocument, target: NodeId) -> Option<NodeId> {
     let mut at = Some(target);
-    let mut button = None;
     while let Some(id) = at {
         let node = doc.get_node(id)?;
-        if let Some(el) = node.element_data() {
-            if button.is_none() && is_submit_button(el) {
-                button = Some(id);
-            } else if button.is_some() && el.name.local == blitz_dom::local_name!("form") {
-                return Some(id);
-            }
+        if node.element_data().is_some_and(is_submit_button) {
+            return form_owner(doc, id);
         }
         at = node.parent;
     }
     None
+}
+
+/// The form that owns the control `id`: the form its `form` attribute names, else the
+/// nearest ancestor form. Blitz's own owner map is private, and its submission uses it.
+/// <https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-owner>
+fn form_owner(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
+    use blitz_dom::local_name;
+    let is_form = |id: NodeId| {
+        doc.get_node(id)
+            .and_then(Node::element_data)
+            .is_some_and(|el| el.name.local == local_name!("form"))
+    };
+    let named = doc
+        .get_node(id)?
+        .element_data()?
+        .attr(local_name!("form"))
+        .and_then(|name| doc.get_element_by_id(name))
+        .filter(|&form| is_form(form));
+    named.or_else(|| {
+        let mut at = doc.get_node(id)?.parent;
+        while let Some(a) = at {
+            if is_form(a) {
+                return Some(a);
+            }
+            at = doc.get_node(a)?.parent;
+        }
+        None
+    })
 }
 
 /// Event targets are reported to the script host and the sink, and remembered for damage.
@@ -2968,17 +3091,7 @@ fn implicit_submission(doc: &BaseDocument) -> Option<(NodeId, Option<NodeId>)> {
     if !field.element_data().is_some_and(blocks_implicit_submission) {
         return None;
     }
-    let mut at = field.parent;
-    let form = loop {
-        let node = doc.get_node(at?)?;
-        if node
-            .element_data()
-            .is_some_and(|el| el.name.local == blitz_dom::local_name!("form"))
-        {
-            break node.id;
-        }
-        at = node.parent;
-    };
+    let form = form_owner(doc, focus)?;
     let button = form_controls(doc, form).into_iter().find(|&id| {
         doc.get_node(id)
             .and_then(Node::element_data)
@@ -2987,15 +3100,15 @@ fn implicit_submission(doc: &BaseDocument) -> Option<(NodeId, Option<NodeId>)> {
     Some((form, button))
 }
 
-/// The form's controls in tree order.
+/// The form's controls in tree order: those it owns, inside it or tied to it by `form`.
 fn form_controls(doc: &BaseDocument, form: NodeId) -> Vec<NodeId> {
     let mut out = Vec::new();
-    let mut stack = vec![form];
+    let mut stack = vec![doc.root_node().id];
     while let Some(id) = stack.pop() {
         let Some(node) = doc.get_node(id) else {
             continue;
         };
-        if is_control(doc, id) {
+        if is_control(doc, id) && form_owner(doc, id) == Some(form) {
             out.push(id);
         }
         stack.extend(node.children.iter().rev());

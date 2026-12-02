@@ -45,7 +45,7 @@ pub(crate) fn decode(encoding: &str, body: &[u8], max: usize) -> Result<Vec<u8>,
 }
 
 fn bad(what: &str) -> NetError {
-    NetError::Failed(format!("bad content-encoding body: {what}"))
+    NetError::Decode(format!("bad content-encoding body: {what}"))
 }
 
 /// Length of the gzip member header (RFC 1952), or none if it is malformed. The trailer

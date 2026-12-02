@@ -1,6 +1,6 @@
 # J2: a minimal DOM and web APIs for small scripts (design)
 
-Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. Chunk 3 (`js-j2-quickjs-host`) is built, with the S3 size probe and the stack measurements ([section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01)), and so are its leaner table-driven bindings, the pattern chunks 4 and 5 use (`js-lean`, end of section 12). The rest is design.
+Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. Chunk 3 (`js-j2-quickjs-host`) is built, with the S3 size probe and the stack measurements ([section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01)), and so are its leaner table-driven bindings, the pattern chunks 4 and 5 use (`js-lean`, end of section 12). Chunk 5 (`js-j2-network-apis`) is built ([section 13](#13-chunk-5-as-built-js-j2-network-apis-2026-12-01)). The rest is design.
 
 Inputs: ADR 0003 (single DOM thread), ADR 0004 (QuickJS-ng through rquickjs, JS on the S3 too), ADR 0009 (Blitz fork), ADR 0010 (storage); [docs/m0/js-spike-results.md](../m0/js-spike-results.md) (the API inventory), [docs/js/quickjs-emulated.md](quickjs-emulated.md) (flash, heap, the open J2 inputs), [docs/m1/truncate.md](../m1/truncate.md) ("Style, then cut").
 
@@ -309,9 +309,50 @@ The spike ran the corpus in exactly this order ("in document order, inline and e
 
 The 12 MB engine heap is 2.0 MB fixed, plus `page_heap` (9 MB), plus 1 MB of margin for shapes the fit has not seen (docs/m1/truncate.md).
 
+**Amended (owner, 2026-12-01): one budget for the page and its scripts.** The page's ledger plus the live JS bytes stays within `page_heap`. This replaces the fixed 1.5 MB slice once the scripts run. The rest of this section describes the reservation before the change. Where it differs, this block governs:
+- **First cut:** unchanged. A page whose scripts may run is cut with `js_heap` held back, because the scripts run after the cut, so no page shows less than before. The hold-back is released just before `start`.
+- **From `start` on:** the room the page leaves is shared:
+  - **DOM writes** are checked as `charge + bytes + live JS bytes ≤ room`.
+  - **The JS limit** is `room − charge`. The core sets it at every JS entry and lowers it after every charge, before JS runs again.
+  - **`room`** is `page_heap` less the reserves, the rest of the ledger and `cost::NOTE`.
+- **The meter:** the host counts its heap into a `JsMeter` that the core reads, and its allocator refuses a block that would pass the meter's limit. The engine reports that refusal as out of memory.
+  - QuickJS's own `JS_SetMemoryLimit` is not used for this: the limit has to move during an entry, and both sides must count in the same unit.
+  - A refused DOM write is retried once by the host after a GC (`table.rs`, `retrying`, outside the core's call; test `a_dom_write_refused_for_room_is_retried_after_a_gc`).
+  - **GC pacing** (`js-gc-threshold`). QuickJS collects only when an object allocation passes its GC threshold, which it resets to 1.5 times the live heap after each collection. It never collects because an allocation failed. Under the meter that threshold could lie past the limit, so a heap full of cyclic garbage cost an out-of-memory error.
+    - After each block, the metered allocator keeps the threshold at most three quarters of the way from the live heap to the limit, and at least a sixteenth of the limit (and at least 32 KB) below it. So it follows the limit as the core moves it.
+    - It also keeps the threshold at least a 64th of the limit (and at least 16 KB) past the live heap, so a mostly live heap is not collected at every object near the limit.
+    - A refused block makes the next object allocation collect.
+    - Test: `cyclic_garbage_past_a_mostly_live_heap_is_collected_before_the_limit`. It fails without the pacer.
+    - Near the limit this collects often; that is the price of not failing.
+    - Allocations of strings only never reach QuickJS's GC check. The heap-cap QuickJS row is all strings: 0 collections before and after the change, and the same peaks.
+- **Later cuts and resources:** after `start`, `fit_page` and image and stylesheet delivery count the live JS bytes in place of the hold-back.
+  - Before the cut check would cut the page because of them, it asks the host to collect garbage, at most once per tick, and checks again.
+  - **Consequence:** later cuts now depend on GC timing, which the fixed reservation avoided, and content cut for JS bytes does not come back. The first cut stays deterministic.
+- **Checked** (all in PR #50):
+  - **Both sides growing in one turn never pass the room** (`the_page_and_its_scripts_never_pass_the_budget_together`, `a_dom_write_is_refused_while_js_holds_the_room_and_taken_after_a_gc`).
+  - **QuickJS's count against the allocator:** at a 5 MB heap, the engine's count (`alloc.rs`'s per-block accounting, usable size plus 8 B) equals the allocator's bytes to within 0.01 %, on x86_64 and wasm32 alike (`measure js-heap`). No factor is needed. As everywhere in the gate, malloc's own per-block overhead is not counted. The engine's count does model it as 8 B per block.
+  - **The heap-cap `script-fill` rows:** a script fills all the room the page leaves, then `:hover` reveals a large section. Both rows pass under the 12 and 18 MB caps on wasm32:
+
+    | row | JS before the reveal | engine | device total | outcome |
+    |---|---|---|---|---|
+    | Rust filler, through the meter | 8.25 MB | 9.87 MB | 11.06 MB | the section is cut; the further fills are refused |
+    | QuickJS, 64 KB strings until out of memory | 8.23 MB | 9.49 MB | 10.67 MB | the script catches its out-of-memory error; the section is cut |
+
+    Neither aborts.
+  - **GC pause** (`measure js-heap`, a full collection):
+
+    | heap | target | all live | half garbage |
+    |---|---|---|---|
+    | 1.5 MB of objects (2.4 MB heap) | x86_64 | 1.2 ms | 1.8–2.0 ms |
+    | 1.5 MB of objects (2.4 MB heap) | wasm32 under Node | 1.9–2.1 ms | 2.7–5.6 ms |
+    | 5 MB of objects (5.8 MB heap) | x86_64 | 2.3–3.0 ms | 3.4–5.0 ms |
+    | 5 MB of objects (5.8 MB heap) | wasm32 under Node | 4.0–8.2 ms | 8.3–10.6 ms |
+
+    At the 10–20 times the host's time estimated for the P4 (docs/m1/truncate.md), a full GC of a 5 MB heap is about 25–100 ms, so it can pass the 30 ms tick budget alone. QuickJS has no incremental GC. A page whose scripts keep several MB live pays such pauses whenever QuickJS's allocation threshold fires. A ceiling on the JS share would bound them; it is not set (open, below).
+
 - **`Limits::js_heap`, default 1.5 MB on the P4:**
   - **Reserved on script pages:** on a page whose scripts may run under `Config::scripts` (section 0) and whose kept tree has a classic script or an element with an `on*` attribute (the first cut's walk checks both), `fit_page`'s budget is `page_heap − rules − images − reserve − js_heap`. A script page shows up to 7.5 MB of laid-out page. A page without scripts, or one that a board's policy excludes, loses nothing. The cost on real pages is the table in section 0.
-  - **Fixed, not live:** it is a fixed reservation, as `css_reserve` is. Charging the live JS heap would make the cut depend on GC timing. The reservation is deterministic.
+  - **Fixed, not live (first cut only since the amendment above):** it is a fixed reservation, as `css_reserve` is. Charging the live JS heap would make the cut depend on GC timing. The reservation is deterministic.
   - **The JS limit:** `JS_SetMemoryLimit(js_heap)`. QuickJS counts every allocation it makes through rquickjs's allocator hook: runtime, context, wrappers, strings and bytecode.
   - **Why 1.5 MB:** htmx peaks at 959 KB with source and 817 KB from stripped bytecode (quickjs-emulated). Native wrappers are smaller than the M0 stub's JS objects, so 1.5 MB leaves about 0.7 MB for growth in a 24 h run. Accepted by the owner (2026-12-01). The S3 boards set their own (smaller) limits.
 - **Rust-side host state** sits outside QuickJS's count, so it is bounded by counts:
@@ -599,7 +640,7 @@ The core side of sections 0–4, built with a mock host (`src/script_tests.rs`).
 9. **A prevented Enter keydown no longer submits.** This holds for every page, sink or host. The core's implicit submission used to run anyway, against `EventSink`'s documented contract.
 10. **Attribute charge is the live delta.** `setAttribute` charges new minus old bytes, and removal gives them back. A monotonic total would let a dashboard that rewrites an attribute every second exhaust the budget within a day.
 11. **Nodes inserted since the last cut check stay charged at the detached weight** (`fresh`) until the next check counts them as laid out. A create-and-append loop is bounded within one JS turn.
-12. **The room for the charge is what the ledger leaves.** That is `page_heap` less the reserves and the rest of the ledger, as the text says. Consequence: **on a page the cut filled, scripts can create almost nothing** (`a_page_the_cut_filled_leaves_scripts_no_room_for_nodes`). The corpus pages are not cut. See open points.
+12. **The room for the charge is what the ledger leaves.** That is `page_heap` less the reserves and the rest of the ledger, as the text says. Consequence: **on a page the cut filled, scripts can create almost nothing** The corpus pages are not cut. *Settled by the one-budget amendment (section 4): the hold-back is the scripts' once they start (`the_hold_back_goes_once_scripts_start`).*
 13. **`set_value` writes the `value` attribute.** It is Blitz's only path to a text field's editor, so the default value changes too.
 14. **`is_idle` ignores the host's requests,** as it ignores timers and streams; `src` scripts in flight and a pending `load` count. **`<noscript>` subtrees are skipped** when collecting: they are parsed as markup (the parser runs with scripting off), so a script inside one would otherwise run.
 
@@ -615,7 +656,7 @@ The core side of sections 0–4, built with a mock host (`src/script_tests.rs`).
 - The room for the charge leaves space for the cut note (`cost::NOTE`).
 
 **Open:**
-- The room for script-created nodes on cut pages (point 12): keep the literal rule (cut pages get `RangeError`), or hold part of the budget back for the charge.
+- ~~The room for script-created nodes on cut pages (point 12)~~: settled by the one-budget amendment (section 4).
 - `change` for selects and ranges waits for `eng-select-and-range-inputs`.
 - `<noscript>` content still shows on pages whose scripts run, a parser setting (`scripting_enabled`).
 
@@ -668,6 +709,7 @@ The core side of sections 0–4, built with a mock host (`src/script_tests.rs`).
 
 **Verdict: the rest of J2 does not fit the S3's 8 MiB as designed,** by about 170–250 KB. P1 alone (125–140 KB) does not fit either. The P4 is not affected (1.2 MiB left with the engine). Chunks 4 and 5 wait for the owner. Options, with sizes:
 - **Latin-1 fonts on the S3:** the core embeds the full Noto Sans Regular and Bold (408 KB); the Latin-1 subsets in `boards/p4-function-ev/assets` are 37 KB, so about −370 KB. Pages lose the glyphs outside Latin-1. This alone makes J2 fit, with about 120–200 KB to spare.
+  *Chosen by the owner (2026-12-01) as about WGL4, built in `plat-s3-font-subset`: `crates/embedded-browser-assets/fonts-wgl4/` (172 KB), `fonts-wgl4` feature, S3 board only.*
 - **Table-driven bindings:** one raw `JSCFunctionMagic` trampoline per signature, dispatching on a member number into engine-free Rust, and registration from a static table, instead of one rquickjs function and one generic registration per member. That removes the 640 B of registration and most of the 679 B trampoline: estimated 0.2–0.4 KB per member, so about 200 members would cost 40–80 KB instead of 270 KB. It changes how chunks 4 and 5 bind, not the seam, and needs a prototype before it is a number.
 - **Image codecs on the S3:** JPEG (`zune_jpeg`, 85 KB) or PNG (`png`, 41 KB plus inflate), if a board can do without them.
 - **QuickJS trims:** `JS_ComputeMemoryUsage` and `JS_DumpMemoryUsage` are 4.9 KB. The `printf` and `scanf` family (`_vfprintf_r` and `_svfprintf_r`, 22 KB; `__ssvfiscanf_r`, 7.5 KB) came with QuickJS by quickjs-emulated's attribution, so it saves up to about 30 KB if QuickJS is its only user (not checked against a no-JS ELF). BigInt is about 4 KB of symbols; cutting intrinsics needs a fork.
@@ -697,7 +739,7 @@ The probe page is `testpages/js/stack-probe.html`: the deepest entry the design 
 
 **Open:**
 - The S3's room: the owner chose leaner bindings first (decision (d)). They are built (below) and not enough, so the font choice is open, and chunks 4 and 5 wait for it.
-- `Limits::js_heap` on the S3: the board uses the 1.5 MB default against its 3 MB `page_heap`, so a script page there is cut at 1.5 MB. Chunk 7 sets the S3's own value.
+- `Limits::js_heap` on the S3: the board sets 1 MB against its 2 MB `page_heap` (since the S3 gate, 2026-12-01; docs/m1/heap.md), so a script page there is cut at 1 MB. Not measured with scripts: no gate row runs them on the S3 config. Chunk 7 sets the S3's own value.
 - `budget.toml`'s comment on `s3-qemu-browser-js` still says js-bench; that file is the owner's.
 
 ### Leaner bindings and the S3 refit (`js-lean`, 2026-12-01)
@@ -790,6 +832,43 @@ A row is QuickJS's 16 B entry, our `Member` and its name; the rest is the member
 | the same plus Greek, Cyrillic, arrows, math operators, geometric shapes (about WGL4) | 172 KB | 235 KB | Vietnamese, IPA, the rest |
 
 - *Other levers* (section 12 above): the `tzset` patch (about 10 KB), one of the image codecs, or fewer P3 members on the S3.
+
+## 13. Chunk 5 as built (`js-j2-network-apis`, 2026-12-01)
+
+P2 in `crates/embedded-browser-js/src/host/net.rs` and `host/net/{pairs,urls,http,stream,sse}.rs`, with the core's host routing wired in.
+
+**Core seam (the part chunk 1 left to this chunk):**
+- `Browser` owns a `Routes`; `net!` wraps the cache in a `RouteNet`. `EngineNet` (the engine's net) now carries `fetch_host`, `next_host` and `clear_host`; the old store-only trait is `StoreNet`. `js.reqs` and the per-call id set are gone: host completions leave `poll` and are drained from `Routes::next` in `tick`, the stale and other-origin checks stay in `script_response`.
+- `HostNet` gains `open`, `send`, `close` and `page_url`; `ScriptHost` gains a defaulted `on_stream`. `open` applies `fetch`'s rules (page origin, `ws:` as `http:`, `same_origin`, forbidden headers); a `Net` without streams gives `Unsupported`.
+- `tick` drains `poll_stream` after the host completions. The page's open streams are kept in `js.streams` (WebSocket flag); events for other ids (a closed WebSocket's last `Closed`, the previous page) are dropped. Navigation cancels the host's requests (`clear_host`) and closes the streams (1001).
+- `engine.rs` changes are call-site types (`load`, `back`, `start_document`, `navigate` take `EngineNet`) and the drain and navigation lines.
+
+**Host:**
+- **One class, table rows.** Every interface is a `Native` (an enum of its state plus the listeners of an event target) and every member a row of `net::MEMBERS`; `table.rs` gained three row shapes: `Ctor` (`JS_CFUNC_constructor_magic`), `Const` (`JS_DEF_PROP_INT32`) and `Write::Js`. `on*` handlers are plain properties read when an event fires, not rows. Events are plain objects (`type`, `target`, `currentTarget`, ...) with fields set by the event's maker.
+- **Queue.** `on_response` and `on_stream` only queue; `run_tasks` runs one item per JS entry (then timers), so the tick's budget holds. A stream's queued events are bounded at 64 KB: past it the host closes it with 1009 and delivers a synthetic `Closed` (a WebSocket closes with 1009, an EventSource reconnects). XHR timeouts and EventSource reconnects are due items on the engine clock and feed `next_wake`.
+- **Rooting.** An object is held by a `Persistent` only while its request or stream is in flight (or a reconnect or timeout waits); `NetState::clear` drops all before the context. When the stop policy drops the page, its requests are cancelled and its streams closed.
+- **Bodies** are kept as bytes and counted in the JS heap's meter while the response object lives; a response that does not fit fails as a network error.
+- **EventSource:** the parser (`sse.rs`) is engine-free and tested for chunks split inside a character and between CR and LF, BOM, comments, multi-line data, `id` and `retry`. Reconnect after `retry` (3 s default) with `Last-Event-ID`; a refused open, a status other than 200 or another content type fails for good (`error`, `readyState` 2, no retry).
+- **Members built:** `URL` (href, origin, protocol, username, password, host, hostname, port, pathname, search, hash with setters, `searchParams` live, `toString`, `toJSON`), `URLSearchParams` (append, delete, get, getAll, has, set, sort, toString, forEach, keys, values, entries, size, iterable), `Headers`, `FormData` (also from a form), `fetch`, `Request` (url, method, headers, signal), `Response` (ok, status, statusText, url, headers, bodyUsed, text, json, arrayBuffer, constructor), `AbortController`, `AbortSignal` (aborted, reason, throwIfAborted, `abort` event), `XMLHttpRequest` (all of section 5's list), `EventSource`, `WebSocket`.
+
+**Calls made here (deviations):**
+1. **Not built:** `Response.clone`, `Blob` bodies and `binaryType = "blob"` (a binary message always arrives as an `ArrayBuffer`), `AbortSignal.timeout` and `.abort`, `Request.clone` and bodies on `Request` getters, XHR `responseXML`, `overrideMimeType` (accepted, no effect), synchronous XHR (logged, runs asynchronously), `FormData` entries beyond strings (no files), `dispatchEvent` options and `once`/`capture` listener options (ignored).
+2. **Events are plain objects, not `Event` instances.** `instanceof Event` is false for them; chunk 4's event classes can take over by setting the shared prototype's parent. Handler properties read as `undefined` (not `null`) before they are set.
+3. **Subclassing** (`class X extends Headers`) gets the default prototype.
+4. **`Headers`** hides `set-cookie`; iteration combines repeated names and sorts, as in browsers.
+5. **`HostNet::page_url`** was added so the host can resolve URLs (`EventSource.url`, `WebSocket.url`); chunk 6's `location` can use it.
+6. **Refused requests** are logged once per page and reported as the web API would (fetch rejects with a `TypeError`, XHR fires `error`, a WebSocket `error` then `close` 1006), asynchronously.
+
+**Tests:** `host/net_tests.rs` (fixture `Net`: URL, pair lists, fetch, abort, XHR, EventSource, WebSocket, queue overflow, navigation), core `stream_tests.rs` (routing, origin rule, navigation), and `embedded-browser-sim/src/js_e2e.rs` (EventSource, WebSocket and fetch over real sockets with `SimNet`).
+
+**Flash (S3 `js` image, CI of PR 63, `espflash save-image`; attribution from `nm -S` of the CI ELF against main's, by symbol):**
+
+| | image | delta over main (8 011 664 B) | left under 8 MiB |
+|---|---|---|---|
+| first build | 8 148 480 B | +136 720 B | 240 128 B |
+| after the trim pass | 8 115 872 B | **+104 208 B** | 272 736 B |
+
+By crate (first build, symbol sizes): the host's own code +91.7 KB (bodies of the member functions, and the queue handler `run` with the event handlers inlined, 12 KB), core +10 KB (slice sort for two `sort_by` instances 6.6 KB, `hashbrown` tables for three id maps 4.5 KB), `embedded_browser` +6.6 KB (the routing layer and `HostIo`; `RouteNet::poll` inlines the cache's, which shrank by 9.8 KB), `rquickjs_core` +4 KB, `url` +1.9 KB. The trim pass: one getter for all plain fields (`field`/`fld!`, a row is a few bytes instead of 250), list-backed id maps in the host and the core (no `hashbrown` instances), an insertion sort instead of `sort_by`, out-of-line variant checks (`expect`), no URL setters except `href`, `pathname`, `search` and `hash`, and no `Response` constructor (`new Response(...)` now throws). That is **-32.5 KB**. It is still about 2.5 times the 31-41 KB estimate of section 12: the estimate priced 60 members at trivial bodies, and what is left is logic (XHR's state machine, fetch's body and init handling, FormData from a form, the two stream state machines). Candidates for further cuts, none used by the corpus: the `Request` class (2.6 KB), `dispatchEvent` (0.7 KB), the `href`, `pathname` and `hash` setters (2.5 KB).
 
 ## Owner decisions (2026-12-01)
 

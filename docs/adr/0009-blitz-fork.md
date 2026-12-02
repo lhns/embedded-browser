@@ -74,4 +74,4 @@ Date: 2026-11-28
   - `c8f0e2a2`: the area under an opaque box where its blurred shadow is skipped is two whole-pixel rects, the border box inset by its largest corner radius across one axis and by a pixel along the other. The shadow is drawn in the eight clip rects around them. Only the four corner squares stay under the blur.
 - **Wiring:** the same pin in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
 - **Why:** the single hole left a rim as wide as the corner radius under the blur on every edge. Host scalar counts: dashboard frame −10 %, card press −25 %, effects transition frame −34 % (docs/m1/p4-speed-estimate.md, "Effects").
-- **Tier:** invisible (ADR 0014), like the hole: the same one-step seam caveat. Its step and pixel counts against the exact path are in the speed doc.
+- **Tier:** invisible (ADR 0015), like the hole: the same one-step seam caveat. Its step and pixel counts against the exact path are in the speed doc.

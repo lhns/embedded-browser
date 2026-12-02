@@ -22,6 +22,17 @@ pub(crate) struct Stream {
     /// `Some` for a WebSocket.
     cmd: Option<Sender<Cmd>>,
     stop: Arc<AtomicBool>,
+    /// An EventSource's own agent: shutting it down ends the read its thread is blocked in.
+    agent: Option<ureq::Agent>,
+}
+
+impl Stream {
+    fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(agent) = &self.agent {
+            agent.clone().shutdown();
+        }
+    }
 }
 
 pub struct SimNet {
@@ -43,13 +54,7 @@ impl Default for SimNet {
     fn default() -> Self {
         let (tx, rx) = channel();
         let (stream_tx, stream_rx) = channel();
-        let agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            // The core follows redirects, so it sees each hop's cookies.
-            .max_redirects(0)
-            .user_agent("embedded-browser-sim/0.0")
-            .build()
-            .into();
+        let agent = agent();
         Self {
             next: 0,
             agent,
@@ -63,6 +68,16 @@ impl Default for SimNet {
             stream_rx,
         }
     }
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        // The core follows redirects, so it sees each hop's cookies.
+        .max_redirects(0)
+        .user_agent("embedded-browser-sim/0.0")
+        .build()
+        .into()
 }
 
 impl Net for SimNet {
@@ -110,10 +125,12 @@ impl Net for SimNet {
         let id = ReqId(self.next + 1);
         let tx = self.stream_tx.clone();
         let stop = Arc::new(AtomicBool::new(false));
-        let mut cmd = None;
+        let (mut cmd, mut own_agent) = (None, None);
         match kind {
             StreamKind::EventSource if http => {
-                let (agent, stop) = (self.agent.clone(), stop.clone());
+                // One agent per stream, so closing it shuts down only this connection.
+                let (agent, stop) = (agent(), stop.clone());
+                own_agent = Some(agent.clone());
                 std::thread::spawn(move || event_source(&agent, &request, id, &tx, &stop));
             }
             StreamKind::WebSocket { protocols } if http || ws => {
@@ -127,7 +144,14 @@ impl Net for SimNet {
             _ => return None,
         }
         self.next += 1;
-        self.streams.insert(id, Stream { cmd, stop });
+        self.streams.insert(
+            id,
+            Stream {
+                cmd,
+                stop,
+                agent: own_agent,
+            },
+        );
         Some(id)
     }
 
@@ -145,7 +169,7 @@ impl Net for SimNet {
             // The handshake runs on; the final `Closed` still arrives.
             let _ = cmd.send(Cmd::Close(code));
         } else {
-            stream.stop.store(true, Ordering::Relaxed);
+            stream.stop();
             self.streams.remove(&id);
         }
     }
@@ -168,7 +192,7 @@ impl Net for SimNet {
 impl Drop for SimNet {
     fn drop(&mut self) {
         for s in self.streams.values() {
-            s.stop.store(true, Ordering::Relaxed);
+            s.stop();
         }
     }
 }

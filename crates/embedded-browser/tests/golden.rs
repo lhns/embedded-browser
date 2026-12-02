@@ -143,7 +143,7 @@ fn effects() {
     check("effects");
 }
 
-/// `PaintQuality::Simplified` (docs/adr/0014-paint-fidelity.md): its own goldens, for the
+/// `PaintQuality::Simplified` (docs/adr/0015-paint-fidelity.md): its own goldens, for the
 /// owner to look at; the exact pages above stay the default.
 #[test]
 fn simplified() {

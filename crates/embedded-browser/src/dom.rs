@@ -12,19 +12,58 @@
 //! - **Slab:** slots that the facade's nodes take beyond the parse's high-water mark are
 //!   counted (`slab_extra`), so the cut charges the emptied slots of the real slab.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use blitz_dom::{BaseDocument, LocalName, Node, NodeData, NodeId, QualName, local_name, ns};
 
 use crate::blob::BlobStore;
 use crate::cost;
 use crate::events::NodeHandle;
-use crate::net::{Net, NetError, ReqId, Request};
+use crate::net::{Message, Net, NetError, ReqId, Request, Response, StreamKind};
 use crate::script::{Dom, DomError, DomRect, HostNet, NodeKind, PageScript};
 
-/// The engine's `Net` (the HTTP cache over the wire layer), which also reaches the store.
+/// The HTTP cache over the wire layer, which also reaches the store.
+pub(crate) trait StoreNet: Net {
+    fn store(&mut self) -> &mut dyn BlobStore;
+}
+
+/// The engine's `Net`: [`StoreNet`] under the host's request routing (`route.rs`).
 pub(crate) trait EngineNet: Net {
     fn store(&mut self) -> &mut dyn BlobStore;
+    /// Start a request for the host; its completion comes from [`next_host`](Self::next_host)
+    /// only.
+    fn fetch_host(&mut self, request: Request) -> ReqId;
+    fn next_host(&mut self) -> Option<(ReqId, Result<Response, NetError>)>;
+    /// A navigation: cancel the host's requests in flight and forget finished ones.
+    fn clear_host(&mut self);
+}
+
+/// The host's open streams with their kind (`true`: a WebSocket). A handful at most, so a list
+/// (smaller than a hash map).
+#[derive(Default)]
+pub(crate) struct Streams(Vec<(ReqId, bool)>);
+
+impl Streams {
+    pub fn insert(&mut self, id: ReqId, ws: bool) {
+        self.remove(&id);
+        self.0.push((id, ws));
+    }
+
+    pub fn get(&self, id: &ReqId) -> Option<&bool> {
+        self.0.iter().find(|(i, _)| i == id).map(|(_, w)| w)
+    }
+
+    pub fn contains_key(&self, id: &ReqId) -> bool {
+        self.get(id).is_some()
+    }
+
+    pub fn remove(&mut self, id: &ReqId) {
+        self.0.retain(|(i, _)| i != id);
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &ReqId> {
+        self.0.iter().map(|(i, _)| i)
+    }
 }
 
 /// Where a document's scripts are.
@@ -67,8 +106,9 @@ pub(crate) struct JsPage {
     pub source_bytes: usize,
     /// `src` fetches in flight, by request, with their slot.
     pub script_reqs: HashMap<ReqId, usize>,
-    /// Requests made by the host.
-    pub reqs: HashSet<ReqId>,
+    /// The host's open streams (`true`: a WebSocket, which delivers its `Closed` after
+    /// `close`). Events of any other stream are dropped.
+    pub streams: Streams,
     /// The document's URL: the origin requests must match.
     pub url: String,
     pub dom: DomState,
@@ -101,8 +141,12 @@ pub(crate) struct DomState {
     /// Charge of nodes connected (and text written) since the last cut check: the next one
     /// counts them as laid out.
     pub fresh: usize,
-    /// Room for the charge, set before each host call: the page budget less everything else.
+    /// Room for the charge and the live JS bytes together, set before each host call: the page
+    /// budget less everything else (docs/js/j2-design.md, section 4).
     pub room: usize,
+    /// The script engine's heap: its live bytes count against `room`, and its limit is what
+    /// the charge leaves of it.
+    pub meter: crate::script::JsMeter,
     pub script_bytes: usize,
     /// Highest node slot known allocated, and the slots allocated past the parse's.
     pub slab_top: u32,
@@ -122,6 +166,13 @@ pub(crate) struct DomState {
 impl DomState {
     pub fn charge(&self) -> usize {
         self.detached + 2 * self.written_connected + self.fresh
+    }
+
+    /// Give the script engine what the charge leaves of the room. Called at every entry and
+    /// after every change of the charge, before JS runs again.
+    pub fn sync(&self) {
+        self.meter
+            .set_limit(self.room.saturating_sub(self.charge()));
     }
 
     /// Recount the detached subtrees and the written bytes of connected nodes, forget the nodes
@@ -325,9 +376,9 @@ impl DomFacade<'_> {
             .is_some_and(|n| n.flags.is_in_document())
     }
 
-    /// Fail unless `extra` more bytes of charge fit.
+    /// Fail unless `extra` more bytes of charge fit beside the live JS bytes.
     fn room_for(&self, extra: usize) -> Result<(), DomError> {
-        if self.st.charge() + extra > self.st.room {
+        if self.st.charge() + extra + self.st.meter.used() > self.st.room {
             Err(DomError::HeapExhausted)
         } else {
             Ok(())
@@ -359,6 +410,7 @@ impl DomFacade<'_> {
         self.st.detached += subtree_cost(self.doc, id);
         self.st.roots.push(id);
         self.st.mutated = true;
+        self.st.sync();
     }
 
     /// Move a subtree's charge for leaving or joining the document. `cost` and `written` were
@@ -379,6 +431,7 @@ impl DomFacade<'_> {
             }
             _ => {}
         }
+        self.st.sync();
     }
 
     /// Measure a subtree before a move.
@@ -420,6 +473,7 @@ impl DomFacade<'_> {
         } else {
             self.st.detached = (self.st.detached + 2 * new).saturating_sub(2 * old);
         }
+        self.st.sync();
         Ok(())
     }
 
@@ -496,6 +550,7 @@ impl DomFacade<'_> {
             self.st.written_connected += written;
         }
         self.st.mutated = true;
+        self.st.sync();
         Ok(())
     }
 
@@ -679,6 +734,7 @@ impl Dom for DomFacade<'_> {
             } else {
                 self.st.detached += subtree_cost(self.doc, content);
                 self.st.roots.push(content);
+                self.st.sync();
             }
             self.st.contents.insert(content, id);
         }
@@ -807,6 +863,7 @@ impl Dom for DomFacade<'_> {
         if let Err(e) = self.parse_into(id, html) {
             self.doc.mutate().remove_and_drop_node(id);
             self.st.detached = self.st.detached.saturating_sub(cost::detached_unit());
+            self.st.sync();
             return Err(e);
         }
         Ok(frag)
@@ -888,6 +945,7 @@ impl Dom for DomFacade<'_> {
                 } else {
                     self.st.detached = (self.st.detached + 2 * new).saturating_sub(2 * old);
                 }
+                self.st.sync();
                 self.doc.mutate().set_node_text(id, text);
             }
             NodeData::Comment { contents } => {
@@ -1188,6 +1246,7 @@ pub(crate) fn release_now(doc: &mut BaseDocument, st: &mut DomState, id: NodeId)
     doc.mutate().remove_and_drop_node(id);
     st.detached = st.detached.saturating_sub(cost);
     st.roots.retain(|&r| r != id);
+    st.sync();
     for c in contents {
         st.contents.remove(&c);
         release_now(doc, st, c);
@@ -1197,7 +1256,7 @@ pub(crate) fn release_now(doc: &mut BaseDocument, st: &mut DomState, id: NodeId)
 /// The network for one host call.
 pub(crate) struct HostIo<'a> {
     pub net: &'a mut dyn EngineNet,
-    pub reqs: &'a mut HashSet<ReqId>,
+    pub streams: &'a mut Streams,
     pub page: &'a str,
     pub script_bytes: usize,
 }
@@ -1213,8 +1272,10 @@ const FORBIDDEN: [&str; 6] = [
     "origin",
 ];
 
-impl HostNet for HostIo<'_> {
-    fn fetch(&mut self, mut request: Request) -> Result<ReqId, NetError> {
+impl HostIo<'_> {
+    /// The request as a script may make it: resolved against the page, same origin only, the
+    /// body capped and the forbidden headers removed.
+    fn prepare(&self, mut request: Request) -> Result<Request, NetError> {
         let page = url::Url::parse(self.page).map_err(|e| NetError::Failed(e.to_string()))?;
         let url = page
             .join(&request.url)
@@ -1236,15 +1297,49 @@ impl HostNet for HostIo<'_> {
         request
             .headers
             .retain(|(k, _)| !FORBIDDEN.iter().any(|f| k.eq_ignore_ascii_case(f)));
-        let id = self.net.fetch(request);
-        self.reqs.insert(id);
-        Ok(id)
+        Ok(request)
+    }
+}
+
+impl HostNet for HostIo<'_> {
+    fn fetch(&mut self, request: Request) -> Result<ReqId, NetError> {
+        let request = self.prepare(request)?;
+        Ok(self.net.fetch_host(request))
     }
 
     fn cancel(&mut self, id: ReqId) {
-        if self.reqs.remove(&id) {
-            self.net.cancel(id);
+        self.net.cancel(id);
+    }
+
+    fn open(&mut self, request: Request, kind: StreamKind) -> Result<ReqId, NetError> {
+        let request = self.prepare(request)?;
+        let ws = matches!(kind, StreamKind::WebSocket { .. });
+        let id = self
+            .net
+            .open(request, kind)
+            .ok_or_else(|| NetError::Unsupported("streams".into()))?;
+        self.streams.insert(id, ws);
+        Ok(id)
+    }
+
+    fn send(&mut self, id: ReqId, message: Message) {
+        if self.streams.contains_key(&id) {
+            self.net.send(id, message);
         }
+    }
+
+    fn close(&mut self, id: ReqId, code: u16) {
+        // A WebSocket stays known until its `Closed`; an EventSource says nothing more.
+        if let Some(ws) = self.streams.get(&id).copied() {
+            if !ws {
+                self.streams.remove(&id);
+            }
+            self.net.close(id, code);
+        }
+    }
+
+    fn page_url(&self) -> &str {
+        self.page
     }
 
     fn store(&mut self) -> &mut dyn BlobStore {

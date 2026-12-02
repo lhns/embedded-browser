@@ -634,6 +634,9 @@ dependencies = [
 [[package]]
 name = "embedded-browser-assets"
 version = "0.0.0"
+dependencies = [
+ "skrifa",
+]
 
 [[package]]
 name = "embedded-browser-js"
@@ -641,6 +644,7 @@ version = "0.0.0"
 dependencies = [
  "embedded-browser",
  "rquickjs",
+ "url",
 ]
 
 [[package]]
@@ -648,6 +652,7 @@ name = "embedded-browser-sim"
 version = "0.0.0"
 dependencies = [
  "embedded-browser",
+ "embedded-browser-js",
  "embedded-graphics",
  "embedded-graphics-simulator",
  "image",
@@ -1385,6 +1390,7 @@ dependencies = [
  "blitz-traits",
  "data-url",
  "embedded-browser",
+ "embedded-browser-js",
  "image",
  "kurbo",
  "parley",

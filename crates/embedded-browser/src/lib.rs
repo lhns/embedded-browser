@@ -63,6 +63,8 @@ mod script_tests;
 #[cfg(test)]
 mod scroll_tests;
 #[cfg(test)]
+mod stream_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod truncate_tests;
@@ -75,8 +77,8 @@ pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, Touch
 pub use net::{FileNet, Method, Net, NetError, ReqId, Request, Response};
 pub use net::{Message, StreamEvent, StreamKind};
 pub use script::{
-    Dom, DomError, DomRect, HostCx, HostNet, LogLevel, LogLine, NoScripts, NodeKind, PageScript,
-    ScriptHost, ScriptPolicy,
+    Dom, DomError, DomRect, HostCx, HostNet, JsMeter, LogLevel, LogLine, NoScripts, NodeKind,
+    PageScript, ScriptHost, ScriptPolicy,
 };
 
 use embedded_graphics_core::draw_target::DrawTarget;
@@ -124,7 +126,7 @@ pub struct Config {
     /// the finger stops (or between frames, in a tick with no move), one per tick. A fling
     /// still rasterizes one band per tick. A loop with frame time to spare can raise it.
     pub scroll_raster_budget_us: u32,
-    /// How faithfully effects are painted (docs/adr/0014-paint-fidelity.md). [`PaintQuality::Exact`]
+    /// How faithfully effects are painted (docs/adr/0015-paint-fidelity.md). [`PaintQuality::Exact`]
     /// by default; [`PaintQuality::Simplified`] is for hardware that misses the speed targets.
     pub paint_quality: PaintQuality,
 }
@@ -315,13 +317,16 @@ pub enum LoadStatus {
 /// (`wire.rs`), behind the HTTP cache over the store.
 macro_rules! net {
     ($self:ident) => {
-        cache::CacheNet {
-            cache: &mut $self.cache,
-            net: &mut wire::WireNet {
-                wire: &mut $self.wire,
-                net: &mut $self.net,
+        route::RouteNet {
+            routes: &mut $self.routes,
+            net: &mut cache::CacheNet {
+                cache: &mut $self.cache,
+                net: &mut wire::WireNet {
+                    wire: &mut $self.wire,
+                    net: &mut $self.net,
+                },
+                store: &mut $self.store,
             },
-            store: &mut $self.store,
         }
     };
 }
@@ -338,6 +343,8 @@ pub struct Browser<N: Net, S: BlobStore = NoStore, H: ScriptHost = NoScripts> {
     logger: Box<dyn FnMut(LogLine)>,
     cache: cache::Cache,
     wire: wire::Wire,
+    /// The script host's requests in flight and their completions.
+    routes: route::Routes,
     sink: Option<Box<dyn EventSink>>,
     /// The screen's size. The engine's own height is the page's viewport, which is shorter
     /// while the keyboard shows.
@@ -358,7 +365,7 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
     /// Run pages' scripts in `host`, under [`Config::scripts`].
     pub fn with_scripts<H: ScriptHost>(self, host: H) -> Browser<N, S, H> {
         let mut engine = self.engine;
-        engine.set_scripts(host.enabled());
+        engine.set_scripts(host.enabled(), host.meter());
         Browser {
             engine,
             net: self.net,
@@ -367,6 +374,7 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
             logger: self.logger,
             cache: self.cache,
             wire: self.wire,
+            routes: self.routes,
             sink: self.sink,
             screen: self.screen,
             keyboard_enabled: self.keyboard_enabled,
@@ -401,6 +409,7 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
             logger: Box::new(|line: LogLine| eprintln!("{:?}: {}", line.level, line.message)),
             cache: cache::Cache::default(),
             wire,
+            routes: route::Routes::default(),
             sink: None,
             keyboard: None,
         }
@@ -669,6 +678,13 @@ impl<N: Net, S: BlobStore, H: ScriptHost> Browser<N, S, H> {
     /// Heap currently held by the strip cache, at most [`Config::strip_cache_bytes`].
     pub fn strip_cache_bytes(&self) -> usize {
         self.engine.cache_bytes()
+    }
+
+    /// Images shown and images that got the grey placeholder on the current page, for
+    /// measurement tools.
+    #[doc(hidden)]
+    pub fn image_counts(&self) -> (usize, usize) {
+        self.engine.image_counts()
     }
 
     /// What the current page holds once laid out, for measurement tools.

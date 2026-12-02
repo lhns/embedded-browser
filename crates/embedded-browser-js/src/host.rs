@@ -12,8 +12,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use embedded_browser::{
-    DomEvent, EventKind, HostCx, LogLevel, LogLine, NetError, NodeHandle, Outcome, PageScript,
-    ReqId, Response, ScriptHost,
+    DomEvent, EventKind, HostCx, JsMeter, LogLevel, LogLine, NetError, NodeHandle, Outcome,
+    PageScript, ReqId, Response, ScriptHost, StreamEvent,
 };
 use rquickjs::{Array, Ctx, Persistent, Value, qjs};
 
@@ -21,6 +21,7 @@ use crate::quickjs::{QuickJs, exception_text};
 use crate::{Engine, Limits};
 
 mod bind;
+mod net;
 mod table;
 mod timers;
 
@@ -29,8 +30,9 @@ use timers::{Fired, Timers};
 /// The host's limits (docs/js/j2-design.md, sections 1 and 4).
 #[derive(Clone, Debug)]
 pub struct HostOptions {
-    /// QuickJS's heap cap (`JS_SetMemoryLimit`): the core's
-    /// [`Limits::js_heap`](embedded_browser::Limits::js_heap), which the cut reserves.
+    /// The JS heap's limit when the core sets none. The core does (the shared budget,
+    /// docs/js/j2-design.md section 4): through the host's [`JsMeter`], whatever the page
+    /// leaves, so this applies only before the core took the meter.
     pub memory: usize,
     /// Native stack the JS may use, counted from each entry.
     pub stack: usize,
@@ -69,6 +71,8 @@ impl Default for HostOptions {
 pub struct QuickJsHost {
     options: HostOptions,
     page: Option<Page>,
+    /// The JS heap's live bytes and limit, shared with the core.
+    meter: JsMeter,
 }
 
 impl QuickJsHost {
@@ -76,6 +80,7 @@ impl QuickJsHost {
         Self {
             options,
             page: None,
+            meter: JsMeter::default(),
         }
     }
 
@@ -83,6 +88,12 @@ impl QuickJsHost {
     /// start, after they were stopped and after navigation).
     pub fn is_running(&self) -> bool {
         self.page.is_some()
+    }
+
+    /// Collections of the current page's heap seen so far (approximate: several between two
+    /// interrupt checks count once).
+    pub fn gc_count(&self) -> Option<usize> {
+        self.page.as_ref().map(|p| p.engine.gc_count())
     }
 
     /// The JS heap in use, by the engine's own accounting.
@@ -97,6 +108,8 @@ impl QuickJsHost {
         };
         let reason = page.check(end, &self.options);
         if let Some(reason) = reason {
+            // Its requests and streams end with it.
+            page.shared.net.borrow_mut().abort_all(cx);
             self.page = None;
             (cx.log)(LogLine::new(
                 LogLevel::Warn,
@@ -122,6 +135,8 @@ pub(crate) struct Shared {
     /// Each timer's `[callback, ...arguments]`.
     timers: RefCell<Timers<Persistent<Array<'static>>>>,
     dom: RefCell<bind::DomState>,
+    /// The network objects' requests, streams and queue (`host/net.rs`).
+    net: RefCell<net::NetState>,
     /// A binding's panic, resumed once the entry is back in Rust (unwinding cannot cross
     /// QuickJS's frames).
     panic: Cell<Option<Box<dyn std::any::Any + Send>>>,
@@ -149,6 +164,7 @@ impl Shared {
     fn clear(&self) {
         self.timers.borrow_mut().clear_all();
         self.dom.borrow_mut().clear();
+        self.net.borrow_mut().clear();
     }
 }
 
@@ -161,7 +177,7 @@ struct Page {
     /// Time inside JS while loading.
     load_time: Duration,
     interrupts: u32,
-    memory: usize,
+    meter: JsMeter,
 }
 
 impl Drop for Page {
@@ -180,12 +196,17 @@ struct Entry {
 }
 
 impl Page {
-    fn new(options: &HostOptions) -> Result<Self, crate::Error> {
-        let engine = QuickJs::new(&Limits {
+    fn new(options: &HostOptions, meter: &JsMeter) -> Result<Self, crate::Error> {
+        let limits = Limits {
             memory: options.memory,
             stack: options.stack,
             time: None,
-        })?;
+        };
+        // The core's limit, or the options' until the core sets one.
+        if meter.limit() == usize::MAX {
+            meter.set_limit(options.memory);
+        }
+        let engine = QuickJs::metered(&limits, meter.clone())?;
         let shared = Rc::new(Shared {
             cx: Cell::new(std::ptr::null_mut()),
             now: Cell::new(0),
@@ -194,6 +215,7 @@ impl Page {
             out_of_memory: Cell::new(false),
             timers: RefCell::new(Timers::default()),
             dom: RefCell::new(bind::DomState::default()),
+            net: RefCell::new(net::NetState::new(meter.clone())),
             panic: Cell::new(None),
         });
         engine
@@ -206,7 +228,7 @@ impl Page {
             loading: true,
             load_time: Duration::ZERO,
             interrupts: 0,
-            memory: options.memory,
+            meter: meter.clone(),
         })
     }
 
@@ -265,7 +287,7 @@ impl Page {
             // Out of memory may be a spike that is garbage now; stop only if it is not.
             self.engine.gc();
             let used = self.engine.heap().current;
-            if used > self.memory / 4 * 3 {
+            if used > self.meter.limit() / 4 * 3 {
                 return Some(format!("out of memory, {} KB in use", used / 1024));
             }
         }
@@ -383,7 +405,7 @@ fn event_type(kind: EventKind) -> Option<&'static str> {
 impl ScriptHost for QuickJsHost {
     fn start(&mut self, cx: &mut HostCx, scripts: &[PageScript]) {
         self.page = None;
-        let page = match Page::new(&self.options) {
+        let page = match Page::new(&self.options, &self.meter) {
             Ok(p) => p,
             Err(e) => {
                 (cx.log)(LogLine::new(
@@ -435,8 +457,17 @@ impl ScriptHost for QuickJsHost {
         outcome
     }
 
-    fn on_response(&mut self, _cx: &mut HostCx, _id: ReqId, _result: Result<Response, NetError>) {
-        // No binding makes requests yet (fetch and XHR: js-j2-network-apis).
+    fn on_response(&mut self, _cx: &mut HostCx, id: ReqId, result: Result<Response, NetError>) {
+        // Queued; `run_tasks` runs it (a JS task, within the tick's budget).
+        if let Some(page) = &self.page {
+            page.shared.net.borrow_mut().response(id, result);
+        }
+    }
+
+    fn on_stream(&mut self, cx: &mut HostCx, id: ReqId, event: StreamEvent) {
+        if let Some(page) = &self.page {
+            page.shared.net.borrow_mut().stream(cx, id, event);
+        }
     }
 
     fn run_tasks(&mut self, cx: &mut HostCx, budget_ms: u32) {
@@ -447,6 +478,15 @@ impl ScriptHost for QuickJsHost {
             let Some(page) = self.page.as_mut() else {
                 return;
             };
+            // What the network delivered, and what is due, goes first.
+            let work = page.shared.net.borrow_mut().take_work(now);
+            if let Some(work) = work {
+                let end = page.enter(cx, self.options.callback_ms, |ctx, shared| {
+                    net::run(ctx, shared, work)
+                });
+                self.settle(cx, end);
+                continue;
+            }
             let fired = {
                 let mut timers = page.shared.timers.borrow_mut();
                 match timers.take_due(now) {
@@ -469,13 +509,29 @@ impl ScriptHost for QuickJsHost {
     }
 
     fn next_wake(&self) -> Option<u64> {
-        self.page.as_ref()?.shared.timers.borrow().next_due()
+        let shared = &self.page.as_ref()?.shared;
+        let timer = shared.timers.borrow().next_due();
+        let net = shared.net.borrow().next_wake(shared.now.get());
+        timer.into_iter().chain(net).min()
     }
 
     fn unload(&mut self) {
         self.page = None;
     }
+
+    fn meter(&self) -> Option<JsMeter> {
+        Some(self.meter.clone())
+    }
+
+    fn gc(&mut self) {
+        if let Some(page) = &self.page {
+            page.engine.gc();
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod net_tests;

@@ -21,12 +21,15 @@ use rquickjs::convert::Coerced;
 use rquickjs::{Ctx, Error, Exception, Function, Object, Result, Value, qjs};
 
 use super::bind::{self, MEMBERS, On};
+use super::net;
 
 /// What a facade call returns.
 type DomResult<T> = std::result::Result<T, DomError>;
 
 /// A getter over rquickjs values: `this` in, the value out.
 pub(crate) type Get = for<'js> fn(&Ctx<'js>, &Value<'js>) -> Result<Value<'js>>;
+/// A setter over rquickjs values: `this` and the value.
+pub(crate) type Set = for<'js> fn(&Ctx<'js>, &Value<'js>, Value<'js>) -> Result<()>;
 /// A method over rquickjs values: `this` and the arguments.
 pub(crate) type Call = for<'js> fn(&Ctx<'js>, &Value<'js>, &Argv<'_, 'js>) -> Result<Value<'js>>;
 
@@ -51,6 +54,7 @@ pub(crate) enum Write {
     Str(fn(&mut dyn Dom, NodeHandle, &str) -> DomResult<()>),
     /// A reflected content attribute (`setAttribute`).
     Attr(&'static str),
+    Js(Set),
 }
 
 /// How a method is called.
@@ -66,6 +70,10 @@ pub(crate) enum Shape {
     Prop(Read, Write),
     /// A method, with its `length` (the number of required arguments).
     Call(Method, u8),
+    /// A constructor (`new X(...)`; `this` is `new.target`), with its `length`.
+    Ctor(Call, u8),
+    /// A read-only integer constant.
+    Const(i32),
 }
 
 /// One bound member: the object it is defined on, its name and how it is called.
@@ -103,6 +111,33 @@ impl Member {
     pub(crate) const fn call(on: On, name: &'static CStr, length: u8, f: Call) -> Self {
         Self::method(on, name, length, Method::Js(f))
     }
+
+    pub(crate) const fn ctor(on: On, name: &'static CStr, length: u8, f: Call) -> Self {
+        Self {
+            on,
+            name,
+            shape: Shape::Ctor(f, length),
+        }
+    }
+
+    pub(crate) const fn konst(on: On, name: &'static CStr, value: i32) -> Self {
+        Self {
+            on,
+            name,
+            shape: Shape::Const(value),
+        }
+    }
+}
+
+/// Every row: the base list, then the network's. A row's index is its `magic`.
+const COUNT: usize = MEMBERS.len() + net::MEMBERS.len();
+
+const fn member(i: usize) -> &'static Member {
+    if i < MEMBERS.len() {
+        &MEMBERS[i]
+    } else {
+        &net::MEMBERS[i - MEMBERS.len()]
+    }
 }
 
 /// QuickJS's rows for [`MEMBERS`], in the same order: the index is the `magic`.
@@ -111,11 +146,11 @@ struct Table<const N: usize>([qjs::JSCFunctionListEntry; N]);
 // SAFETY: the rows are immutable and point only to static strings and functions.
 unsafe impl<const N: usize> Sync for Table<N> {}
 
-static TABLE: Table<{ MEMBERS.len() }> = Table::new();
+static TABLE: Table<COUNT> = Table::new();
 
 impl<const N: usize> Table<N> {
     const fn new() -> Self {
-        assert!(MEMBERS.len() == N && N <= i16::MAX as usize);
+        assert!(COUNT == N && N <= i16::MAX as usize);
         let mut rows = [qjs::JSCFunctionListEntry {
             name: std::ptr::null(),
             prop_flags: 0,
@@ -125,8 +160,26 @@ impl<const N: usize> Table<N> {
         }; N];
         let mut i = 0;
         while i < N {
-            let m = &MEMBERS[i];
+            let m = member(i);
             let (def_type, prop_flags, u) = match m.shape {
+                Shape::Const(v) => (
+                    qjs::JS_DEF_PROP_INT32,
+                    qjs::JS_PROP_ENUMERABLE,
+                    qjs::JSCFunctionListEntry__bindgen_ty_1 { i32_: v },
+                ),
+                Shape::Ctor(_, length) => (
+                    qjs::JS_DEF_CFUNC,
+                    qjs::JS_PROP_CONFIGURABLE | qjs::JS_PROP_WRITABLE,
+                    qjs::JSCFunctionListEntry__bindgen_ty_1 {
+                        func: qjs::JSCFunctionListEntry__bindgen_ty_1__bindgen_ty_1 {
+                            length,
+                            cproto: qjs::JSCFunctionEnum_JS_CFUNC_constructor_magic as u8,
+                            cfunc: qjs::JSCFunctionType {
+                                constructor_magic: Some(call),
+                            },
+                        },
+                    },
+                ),
                 Shape::Call(_, length) => (
                     qjs::JS_DEF_CFUNC,
                     qjs::JS_PROP_C_W_E,
@@ -173,11 +226,11 @@ impl<const N: usize> Table<N> {
 
 /// Defines the members on `on` on `obj`. Each object's rows must be contiguous.
 pub(crate) fn install(ctx: &Ctx, obj: &Object, on: On) -> Result<()> {
-    let Some(start) = MEMBERS.iter().position(|m| m.on == on) else {
+    let Some(start) = (0..COUNT).find(|&i| member(i).on == on) else {
         return Ok(());
     };
-    let len = MEMBERS[start..].iter().take_while(|m| m.on == on).count();
-    debug_assert!(MEMBERS[start + len..].iter().all(|m| m.on != on));
+    let len = (start..COUNT).take_while(|&i| member(i).on == on).count();
+    debug_assert!((start + len..COUNT).all(|i| member(i).on != on));
     // SAFETY: the rows are static (QuickJS keeps pointers to method rows for their lazy
     // creation) and `obj` is a live object of this context.
     let r = unsafe {
@@ -302,7 +355,7 @@ fn raise(ctx: &Ctx, e: Error) -> qjs::JSValue {
 }
 
 fn shape(magic: c_int) -> Shape {
-    MEMBERS[magic as usize].shape
+    member(magic as usize).shape
 }
 
 fn read<'js>(ctx: &Ctx<'js>, this: &Value<'js>, read: Read) -> Result<Value<'js>> {
@@ -327,17 +380,49 @@ fn read<'js>(ctx: &Ctx<'js>, this: &Value<'js>, read: Read) -> Result<Value<'js>
     }
 }
 
+/// A facade write that the page's budget refused is retried once after a GC: the JS heap may
+/// hold garbage the page can use (the shared budget, docs/js/j2-design.md section 4). The
+/// collection runs here, outside the core's call.
+fn retrying<T>(
+    ctx: &Ctx,
+    mut op: impl FnMut() -> Result<Option<DomResult<T>>>,
+) -> Result<Option<DomResult<T>>> {
+    let r = op()?;
+    if !matches!(r, Some(Err(DomError::HeapExhausted))) {
+        return Ok(r);
+    }
+    // SAFETY: the runtime is alive; a collection may run from inside a native function.
+    unsafe { qjs::JS_RunGC(qjs::JS_GetRuntime(ctx.as_raw().as_ptr())) };
+    #[cfg(test)]
+    RETRIES.with(|r| r.set(r.get() + 1));
+    op()
+}
+
+#[cfg(test)]
+thread_local! {
+    static RETRIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Writes retried after a GC on this thread, for tests.
+#[cfg(test)]
+pub(crate) fn retries() -> usize {
+    RETRIES.with(|r| r.get())
+}
+
 fn write<'js>(ctx: &Ctx<'js>, this: &Value<'js>, write: Write, v: Value<'js>) -> Result<()> {
     let r = match write {
         Write::No => return Ok(()),
         Write::Str(f) => {
             let s = to_string(v)?;
-            bind::on_node_mut(ctx, this, |d, n| f(d, n, &s))?
+            retrying(ctx, || bind::on_node_mut(ctx, this, |d, n| f(d, n, &s)))?
         }
         Write::Attr(attr) => {
             let s = to_string(v)?;
-            bind::on_node_mut(ctx, this, |d, n| d.set_attr(n, attr, &s))?
+            retrying(ctx, || {
+                bind::on_node_mut(ctx, this, |d, n| d.set_attr(n, attr, &s))
+            })?
         }
+        Write::Js(f) => return f(ctx, this, v),
     };
     r.transpose().map_err(|e| bind::dom_error(ctx, e)).map(drop)
 }
@@ -351,7 +436,7 @@ unsafe extern "C" fn get(
     unsafe {
         trampoline(ctx, this, |ctx, this| match shape(magic) {
             Shape::Prop(r, _) => read(ctx, this, r),
-            Shape::Call(..) => unreachable!("a method row has no getter"),
+            _ => unreachable!("only a property row has a getter"),
         })
     }
 }
@@ -366,7 +451,7 @@ unsafe extern "C" fn set(
     unsafe {
         trampoline(ctx, this, |ctx, this| {
             let Shape::Prop(_, w) = shape(magic) else {
-                unreachable!("a method row has no setter")
+                unreachable!("only a property row has a setter")
             };
             write(ctx, this, w, borrowed(ctx, value))?;
             Ok(Value::new_undefined(ctx.clone()))
@@ -391,7 +476,7 @@ unsafe extern "C" fn call(
         trampoline(ctx, this, |ctx, this| {
             let args = Argv { ctx, raw };
             match shape(magic) {
-                Shape::Call(Method::Js(f), _) => f(ctx, this, &args),
+                Shape::Call(Method::Js(f), _) | Shape::Ctor(f, _) => f(ctx, this, &args),
                 Shape::Call(Method::StrToNode(f), _) => {
                     let s = args.string(0)?;
                     let node = bind::on_node(ctx, this, |d, n| f(d, n, &s))?
@@ -400,7 +485,7 @@ unsafe extern "C" fn call(
                         .flatten();
                     bind::wrap_node(ctx, node)
                 }
-                Shape::Prop(..) => unreachable!("not a method row"),
+                Shape::Prop(..) | Shape::Const(_) => unreachable!("not a method row"),
             }
         })
     }
