@@ -253,8 +253,19 @@ fn htmx(args: &[String]) {
     } else {
         Config::default()
     };
-    let heavy = crate::gen_pages::truncated_page();
-    let dir = "testpages/js/htmx";
+    // The heavy page is the first argument, as `heap-cap` wrote it (under wasm it cannot write
+    // files, and sees the repo as `/repo`).
+    let heavy = args
+        .first()
+        .filter(|a| !a.starts_with("--"))
+        .expect("the heavy page")
+        .clone();
+    let root = if heavy.starts_with("/repo/") {
+        "/repo/"
+    } else {
+        ""
+    };
+    let dir = format!("{root}testpages/js/htmx");
     let mut net = Replayer::new(
         &std::fs::read_to_string(format!("{dir}/fixtures.json")).expect("htmx fixtures"),
     );
@@ -269,11 +280,7 @@ fn htmx(args: &[String]) {
         "text/javascript",
         &format!("{dir}/htmx.min.js"),
     )
-    .serve_cut(
-        &format!("{site}/einstein"),
-        "text/html",
-        &heavy.to_string_lossy(),
-    );
+    .serve_cut(&format!("{site}/einstein"), "text/html", &heavy);
     let (w, h) = (usize::from(config.width), usize::from(config.height));
     let js_heap = config.limits.js_heap;
     let host = embedded_browser_js::QuickJsHost::new(embedded_browser_js::HostOptions::new(

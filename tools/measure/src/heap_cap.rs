@@ -673,6 +673,7 @@ pub fn run(args: &[String]) {
     // a navigation to the heaviest kind of page. The S3 row is the one the design left
     // unmeasured (its 1 MB `js_heap`): the JS heap's peak against it and against the room the
     // page leaves.
+    let heavy = truncated.clone().unwrap_or_else(truncated_page);
     for on_s3 in [false, true] {
         let (cap, caps, flags): (f64, &Vec<String>, Vec<&str>) = match on_s3 {
             false => (cap, &caps, vec!["--htmx"]),
@@ -682,7 +683,7 @@ pub fn run(args: &[String]) {
             "script-htmx{}: htmx's polling and buttons for 10 s, then a navigation to a 1.8 MB page",
             if on_s3 { ", S3" } else { "" }
         );
-        match spawn_script(wasm.as_deref(), None, &flags, caps) {
+        match spawn_script(wasm.as_deref(), Some(&heavy), &flags, caps) {
             Ok(line) => {
                 let get = |k: &str| -> isize { field(&line, k).parse().expect("field") };
                 let engine = get("engine_peak").max(get("nav_engine_peak"));

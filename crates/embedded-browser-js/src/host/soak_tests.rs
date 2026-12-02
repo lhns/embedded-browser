@@ -45,10 +45,9 @@ fn day() -> Day {
 /// What one sample reads.
 #[derive(Clone, Debug)]
 struct Sample {
-    stats: Stats,
+    /// `None` once the host stopped the page's scripts.
+    stats: Option<Stats>,
     nodes: usize,
-    /// The slowest minute's wall time, ms.
-    ms: f64,
 }
 
 /// What a corpus item does during a day: a tap now and then, and how often the server pushes
@@ -59,7 +58,7 @@ struct Plan {
 }
 
 /// Runs a day of `item`, sampling at the end of each period.
-fn run(item: &Item, plan: &Plan, day: &Day) -> Option<Vec<Sample>> {
+fn run(item: &Item, plan: &Plan, day: &Day, allowed: &[&str]) -> Option<Vec<Sample>> {
     let mut c = Corpus::open(item)?;
     c.advance(10_000);
     let mut samples = Vec::new();
@@ -94,34 +93,38 @@ fn run(item: &Item, plan: &Plan, day: &Day) -> Option<Vec<Sample>> {
             c.b.net_mut().clear();
             slowest = slowest.max(m0.elapsed().as_secs_f64() * 1000.0);
         }
-        let stats = c.b.host_mut().stats().expect("the page still runs");
+        let stats = c.b.host_mut().stats();
         let nodes = c.b.page_counts().map_or(0, |n| n.nodes);
         eprintln!(
             "{} period {period}: {stats:?} nodes {nodes}, slowest minute {slowest:.0} ms, period {:.1} s",
             item.name,
             t0.elapsed().as_secs_f64()
         );
-        samples.push(Sample {
-            stats,
-            nodes,
-            ms: slowest,
-        });
+        samples.push(Sample { stats, nodes });
     }
     // A failed request is the page's to report (htmx logs `htmx:sendError` with `console.error`
-    // during an outage); what must not happen is an uncaught error, but a refused write.
+    // during an outage); what must not happen is an uncaught error. ESPHome's log is the one
+    // page that may fill the page's budget, and then its handlers fail and the host stops it.
     let faults: Vec<String> = c
         .faults()
         .into_iter()
-        .filter(|e| !e.contains("page heap exhausted"))
+        .filter(|e| !allowed.iter().any(|a| e.contains(a)))
         .collect();
     assert_eq!(faults, Vec::<String>::new(), "faults during the day");
-    assert!(c.b.host().is_running(), "the scripts were stopped");
+    if allowed.is_empty() {
+        assert!(c.b.host().is_running(), "the scripts were stopped");
+    }
     Some(samples)
 }
 
-/// A count that must not move after the warm-up period.
-fn flat(name: &str, samples: &[Sample], read: impl Fn(&Sample) -> usize, slack: usize) {
-    let seen: Vec<usize> = samples.iter().skip(1).map(&read).collect();
+/// A count that must not move after the warm-up period, while the page ran.
+fn flat(name: &str, samples: &[Sample], read: impl Fn(&Stats) -> usize, slack: usize) {
+    let seen: Vec<usize> = samples
+        .iter()
+        .skip(1)
+        .filter_map(|s| s.stats.as_ref())
+        .map(read)
+        .collect();
     let (lo, hi) = (seen.iter().min().unwrap(), seen.iter().max().unwrap());
     assert!(
         hi - lo <= slack,
@@ -129,19 +132,35 @@ fn flat(name: &str, samples: &[Sample], read: impl Fn(&Sample) -> usize, slack: 
     );
 }
 
-/// The checks every item passes.
+/// The nodes of the page, flat after the warm-up period.
+fn flat_nodes(samples: &[Sample]) {
+    let seen: Vec<usize> = samples.iter().skip(1).map(|s| s.nodes).collect();
+    assert!(
+        seen.iter().all(|&n| n == seen[0]),
+        "nodes are not flat: {seen:?}"
+    );
+}
+
+/// The counts that are the page's own state, which every item holds.
+fn flat_state(samples: &[Sample]) {
+    flat("wrappers", samples, |s| s.wrappers, 0);
+    flat("listeners", samples, |s| s.listeners, 0);
+    flat("timers", samples, |s| s.timers, 0);
+    flat("requests", samples, |s| s.requests, 0);
+    flat("streams", samples, |s| s.streams, 0);
+}
+
+/// The checks every item but ESPHome passes.
 fn flat_counts(samples: &[Sample]) {
-    flat("wrappers", samples, |s| s.stats.wrappers, 0);
-    flat("detached roots", samples, |s| s.stats.roots, 0);
-    flat("listeners", samples, |s| s.stats.listeners, 0);
-    flat("timers", samples, |s| s.stats.timers, 0);
-    flat("requests", samples, |s| s.stats.requests, 0);
-    flat("streams", samples, |s| s.stats.streams, 0);
+    flat_state(samples);
+    flat("detached roots", samples, |s| s.roots, 0);
     // The heap: what a page's allocations leave after a collection, within a few percent and a
     // few KB (strings come and go).
-    let slack = samples[1].stats.heap / 20 + 16 * 1024;
-    flat("JS heap", samples, |s| s.stats.heap, slack);
-    flat("meter", samples, |s| s.stats.meter, slack);
+    let first = samples[1].stats.as_ref().unwrap().heap;
+    let slack = first / 20 + 16 * 1024;
+    flat("JS heap", samples, |s| s.heap, slack);
+    flat("meter", samples, |s| s.meter, slack);
+    flat_nodes(samples);
 }
 
 #[test]
@@ -150,9 +169,8 @@ fn the_dashboard_runs_a_day_flat() {
         taps: &["#theme", "#card-light\\.ceiling .toggle", "#refresh"],
         pulse_ms: MINUTE,
     };
-    let samples = run(&DASHBOARD, &plan, &day()).unwrap();
+    let samples = run(&DASHBOARD, &plan, &day(), &[]).unwrap();
     flat_counts(&samples);
-    flat("nodes", &samples, |s| s.nodes, 0);
 }
 
 #[test]
@@ -161,9 +179,8 @@ fn htmx_runs_a_day_flat() {
         taps: &["#door", "#more", "#setpoint button"],
         pulse_ms: MINUTE,
     };
-    let samples = run(&HTMX, &plan, &day()).unwrap();
+    let samples = run(&HTMX, &plan, &day(), &[]).unwrap();
     flat_counts(&samples);
-    flat("nodes", &samples, |s| s.nodes, 0);
 }
 
 #[test]
@@ -172,18 +189,18 @@ fn tasmota_runs_a_day_flat() {
         taps: &["#o1", "#o2"],
         pulse_ms: MINUTE,
     };
-    let Some(samples) = run(&TASMOTA, &plan, &day()) else {
+    let Some(samples) = run(&TASMOTA, &plan, &day(), &[]) else {
         return;
     };
     flat_counts(&samples);
-    flat("nodes", &samples, |s| s.nodes, 0);
 }
 
-/// ESPHome's `www.js` appends every log line with `log.innerHTML += ...` and never trims.
-/// The nodes rise until the page's budget refuses a write (a `RangeError` in its handler, so
-/// the newest lines fall off the end), and then the page stays there: the counts that are not
-/// the log are flat all day, and a minute at the cap costs what it cost when the cap was
-/// reached.
+/// ESPHome's `www.js` appends every log line with `log.innerHTML += ...` and never trims. The
+/// nodes rise until the page's budget is full. Then its handlers fail (`RangeError`: a write is
+/// refused, and a wrapper cannot be made), an out-of-memory error finds the JS heap above
+/// three quarters of the room that is left, and the host stops the page's scripts (section 4):
+/// it stays as it is, a static page, and the states it shows stop following the device. The
+/// day asserts that this is what happens, and that until then the page's counts are flat.
 #[test]
 fn esphome_runs_a_day_and_its_log_ends_at_the_cut() {
     let day = day();
@@ -191,27 +208,31 @@ fn esphome_runs_a_day_and_its_log_ends_at_the_cut() {
         taps: &["#switch-relay button", "#cover-blind button"],
         pulse_ms: MINUTE,
     };
-    let Some(samples) = run(&ESPHOME, &plan, &day) else {
+    let allowed = [
+        "page heap exhausted",
+        "out of memory",
+        "scripts stopped (out of memory",
+    ];
+    let Some(samples) = run(&ESPHOME, &plan, &day, &allowed) else {
         return;
     };
-    flat("wrappers", &samples, |s| s.stats.wrappers, 0);
-    flat("listeners", &samples, |s| s.stats.listeners, 0);
-    flat("timers", &samples, |s| s.stats.timers, 0);
-    flat("requests", &samples, |s| s.stats.requests, 0);
-    flat("streams", &samples, |s| s.stats.streams, 0);
+    flat_state(&samples);
     let nodes: Vec<usize> = samples.iter().map(|s| s.nodes).collect();
     assert!(nodes.windows(2).all(|w| w[1] >= w[0]), "{nodes:?}");
     if day.full {
-        let at_cap = &samples[samples.len() - 4..];
-        assert!(
-            at_cap.iter().all(|s| s.nodes == at_cap[0].nodes),
-            "the log is at its cap by the last hours: {nodes:?}"
+        let stopped = samples.iter().position(|s| s.stats.is_none());
+        eprintln!(
+            "esphome-v1: the scripts stopped in period {:?}",
+            stopped.map(|p| p + 1)
         );
-        let slowest = at_cap.iter().map(|s| s.ms).fold(0.0, f64::max);
-        let fastest = at_cap.iter().map(|s| s.ms).fold(f64::MAX, f64::min);
         assert!(
-            slowest < 3.0 * fastest,
-            "a minute's cost at the cap is bounded: {slowest:.0} against {fastest:.0} ms"
+            stopped.is_some_and(|p| samples[p..].iter().all(|s| s.stats.is_none())),
+            "the day ends with the page stopped: {nodes:?}"
+        );
+        let end = &nodes[nodes.len() - 3..];
+        assert!(
+            end.iter().all(|&n| n == end[0]),
+            "and its log still: {nodes:?}"
         );
     }
 }

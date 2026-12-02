@@ -94,6 +94,10 @@ pub(super) struct Corpus {
     pub log: Rc<RefCell<Vec<LogLine>>>,
     pub clock: f64,
     pub origin: String,
+    /// What the page itself loads (the page and its files), which `network` leaves out.
+    loaded: Vec<String>,
+    /// Where taps found their elements: `(selector, (x, y))`.
+    spots: Vec<(String, (i32, i32))>,
 }
 
 impl Corpus {
@@ -106,6 +110,7 @@ impl Corpus {
         let page = read(&format!("{}/index.html", item.dir))?;
         let mut net = Replayer::new(&read(&format!("{}/fixtures.json", item.dir))?);
         let url = net.url.clone();
+        let mut loaded = vec![url.clone()];
         net.serve(&url, "text/html", page.as_bytes());
         for (rel, path, ct) in item.files {
             let Some(body) = read(path) else {
@@ -117,6 +122,7 @@ impl Corpus {
             };
             let at = url::Url::parse(&url).unwrap().join(rel).unwrap();
             net.serve(at.as_str(), ct, body.as_bytes());
+            loaded.push(at.to_string());
         }
         let mut b = Browser::new(config, net).with_scripts(QuickJsHost::new(options));
         let log = Rc::new(RefCell::new(Vec::new()));
@@ -130,6 +136,8 @@ impl Corpus {
             log,
             clock: 0.0,
             origin,
+            loaded,
+            spots: Vec::new(),
         };
         c.pump();
         Some(c)
@@ -164,7 +172,9 @@ impl Corpus {
         self.pump();
     }
 
-    /// The center of the first element that matches, from the last layout.
+    /// The center of the first element that matches, from the last layout: where it was last
+    /// seen when the page cannot say (its scripts were stopped, or it has no room to make a
+    /// wrapper).
     pub fn center(&mut self, selector: &str) -> (i32, i32) {
         let before = self.lines().len();
         self.run(&format!(
@@ -174,10 +184,22 @@ impl Corpus {
         let line = self.lines()[before..]
             .iter()
             .find(|l| l.starts_with("RECT "))
-            .unwrap_or_else(|| panic!("no rect for {selector}: {:?}", self.errors()))
-            .clone();
-        let mut it = line.split(' ').skip(1).map(|n| n.parse::<i32>().unwrap());
-        (it.next().unwrap(), it.next().unwrap())
+            .cloned();
+        let seen = match line {
+            Some(line) => {
+                let mut it = line.split(' ').skip(1).map(|n| n.parse::<i32>().unwrap());
+                let spot = (it.next().unwrap(), it.next().unwrap());
+                self.spots.retain(|(s, _)| s != selector);
+                self.spots.push((selector.to_owned(), spot));
+                Some(spot)
+            }
+            None => self
+                .spots
+                .iter()
+                .find(|(s, _)| s == selector)
+                .map(|(_, p)| *p),
+        };
+        seen.unwrap_or_else(|| panic!("no rect for {selector}: {:?}", self.errors()))
     }
 
     /// A real tap on the first element that matches.
@@ -232,13 +254,14 @@ impl Corpus {
             .collect()
     }
 
-    /// The requests so far, as `METHOD path`, in order, with `body=` for the first 60 bytes
-    /// of a body (the M0 log's form). Streams are `SSE open` and `WS open`.
+    /// The requests the scripts made so far, as `METHOD path`, in order, with `body=` for the
+    /// first 60 bytes of a body (the M0 log's form). A WebSocket is `WS open`.
     pub fn network(&self) -> Vec<String> {
         self.b
             .net()
             .requests
             .iter()
+            .filter(|r| !self.loaded.contains(&r.url))
             .map(|r| {
                 let path = r.url.strip_prefix(&self.origin).unwrap_or(&r.url);
                 let body = String::from_utf8_lossy(&r.body);
@@ -459,7 +482,7 @@ fn tasmota_polls_and_its_inline_handlers_run() {
     // M0's log, with the load event as a browser stringifies it in the first request (M0's stub
     // gave `[object Object]`).
     assert_eq!(
-        first_seen(&c.network()[2..]),
+        first_seen(&c.network()),
         [
             "GET /?m=1[object%20Event]",
             "GET /?m=1",

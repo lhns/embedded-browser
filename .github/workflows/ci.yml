@@ -173,6 +173,7 @@ jobs:
       - name: 24 virtual hours of each item
         env:
           EB_SOAK: day
+        shell: bash
         run: cargo test -p embedded-browser-js --release soak -- --nocapture --test-threads=1 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
 
   # P4 firmware cross-build in the Docker image (ADR 0006) and the app image size gate.
