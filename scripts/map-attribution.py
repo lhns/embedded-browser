@@ -72,15 +72,16 @@ def group_of(src: str) -> tuple[str, str]:
     for group, names in GROUPS:
         if names and base in names:
             return group, archive
+    if base.startswith("rquickjs_sys"):
+        return "QuickJS-ng (C, rquickjs-sys)", archive
     if base.startswith("rust") or base.startswith("std") or "rlib" in archive:
         return "Rust (one LTO object: engine, std, esp-idf-svc)", archive
     return "ESP-IDF other (kernel, drivers, heap, ...)", archive
 
 
 def parse(path):
-    by_group = defaultdict(lambda: defaultdict(int))
-    by_archive = defaultdict(int)
-    by_object = defaultdict(int)
+    """Input sections of the image's output sections as (outsec, address, size, file)."""
+    entries = []
     outsec = None
     pending = None  # input section name waiting for its address line
     in_map = False
@@ -101,26 +102,41 @@ def parse(path):
                 m = CONT.match(line)
                 pending = None
                 if m:
-                    add(by_group, by_archive, by_object, outsec, int(m.group(2), 16), m.group(3))
+                    entries.append((outsec, int(m.group(1), 16), int(m.group(2), 16), m.group(3)))
                 continue
             m = ENTRY.match(line)
             if m and m.group(1) and not m.group(1).startswith("*"):
-                add(by_group, by_archive, by_object, outsec, int(m.group(3), 16), m.group(4))
+                entries.append((outsec, int(m.group(2), 16), int(m.group(3), 16), m.group(4)))
                 continue
             m = re.match(r"^ (\.\S+|COMMON)$", line)
             if m:
                 pending = m.group(1)
+    return entries
+
+
+def attribute(entries):
+    """Sizes per group, archive and object of interest. Merged sections (strings, `.str1.1`)
+    are listed at their pre-merge size and overlap; each entry counts only the bytes it adds
+    past what the entries before it (by address) already cover."""
+    by_group = defaultdict(lambda: defaultdict(int))
+    by_archive = defaultdict(int)
+    by_object = defaultdict(int)
+    covered = {}
+    for outsec, addr, size, src in sorted(entries, key=lambda e: (e[0], e[1])):
+        src = src.strip()
+        if size == 0 or src.startswith("load address") or src.startswith("0x"):
+            continue
+        end = covered.get(outsec, 0)
+        covered[outsec] = max(end, addr + size)
+        size = max(0, addr + size - max(addr, end))
+        if size == 0:
+            continue
+        group, archive = group_of(src)
+        by_group[group][kind_of(outsec)] += size
+        by_archive[archive] += size
+        if "x509_crt_bundle" in src or "dns.c" in src or "esp_crt_bundle" in src:
+            by_object[src.rsplit("/", 1)[-1]] += size
     return by_group, by_archive, by_object
-
-
-def add(by_group, by_archive, by_object, outsec, size, src):
-    if size == 0 or src.startswith("load address") or src.startswith("0x"):
-        return
-    group, archive = group_of(src.strip())
-    by_group[group][kind_of(outsec)] += size
-    by_archive[archive] += size
-    if "x509_crt_bundle" in src or "dns.c" in src or "esp_crt_bundle" in src:
-        by_object[src.strip().rsplit("/", 1)[-1]] += size
 
 
 def main():
@@ -130,7 +146,7 @@ def main():
     ap.add_argument("--forbid", nargs="*", default=[])
     ap.add_argument("--top", type=int, default=25)
     args = ap.parse_args()
-    by_group, by_archive, by_object = parse(args.map)
+    by_group, by_archive, by_object = attribute(parse(args.map))
     kinds = ["flash text", "flash rodata", "IRAM", "DRAM data"]
     print(f"{'group':48} " + " ".join(f"{k + ' KB':>15}" for k in kinds) + f" {'total KB':>10}")
     total = defaultdict(int)
