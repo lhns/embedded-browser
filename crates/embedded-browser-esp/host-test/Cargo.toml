@@ -1,0 +1,15 @@
+[package]
+name = "embedded-browser-esp-host-test"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.91"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Host tests for the ESP-free modules of embedded-browser-esp that need crates (session.rs)"
+
+# Its own workspace: CI runs it with `cargo test --manifest-path`. Keep the tungstenite line in
+# step with crates/embedded-browser-esp/Cargo.toml.
+[workspace]
+
+[dependencies]
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }

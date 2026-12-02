@@ -10,8 +10,11 @@
 mod headers;
 mod heap;
 mod jobs;
+mod limits;
 mod net;
 mod panel;
+mod session;
+mod streams;
 pub mod touch;
 
 pub use heap::{HeapRegion, HeapReport};

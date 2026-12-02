@@ -15,6 +15,9 @@ embedded-browser = { path = "../embedded-browser" }
 esp-idf-svc = "0.54"
 embedded-hal = "1"
 url = "2"
+# WebSocket client over esp_transport (net.rs); no TLS feature: esp_transport does the TLS. Keep in
+# step with host-test/Cargo.toml.
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 
 [features]
 # EspLcdPanel::qemu_rgb: needs the esp_lcd_qemu_rgb component declared by the board (S3 QEMU only).

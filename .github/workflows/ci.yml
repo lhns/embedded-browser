@@ -37,10 +37,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p target/esp-host
-          for m in headers jobs; do
+          for m in headers jobs limits streams; do
             rustc --edition 2024 --test crates/embedded-browser-esp/src/$m.rs -o target/esp-host/$m
             target/esp-host/$m
           done
+          # session.rs (WebSocket client, EventSource pump) needs tungstenite, so it has a
+          # tiny crate of its own.
+          cargo test --manifest-path crates/embedded-browser-esp/host-test/Cargo.toml
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
