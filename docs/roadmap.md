@@ -240,12 +240,11 @@ flowchart TB
 | Faster drawing, same pixels | ✔ done · successful | Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4. |
 | Paint fidelity rules and faster effects | ✔ done · unrated | Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules. |
 | Design: stream parsing, smaller image decodes | ✔ done · unrated | Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time. |
-| Split the engine file into modules | ⛔ blocked | Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it. |
-| jpeg-decoder replaces zune-jpeg | ⛔ blocked | Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller. |
+| jpeg-decoder replaces zune-jpeg | ○ next | Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller. |
 | Decode images at display size | ⛔ blocked | Large photos are decoded at a half, quarter or eighth of their size, so they show instead of becoming grey boxes. |
 | Photo page in P4 speed suite | ⛔ blocked | Measure how long decoding photos takes on the P4 emulator. |
 | Decode images off the DOM thread | ⏸ parked | If decoding a photo stalls the screen for too long, decode it on another task. |
-| Cut big pages, do not refuse | ⛔ blocked | A page larger than the size limit shows its first part with a note, instead of an error page. |
+| Cut big pages, do not refuse | ○ next | A page larger than the size limit shows its first part with a note, instead of an error page. |
 | Parse pages while downloading | ⏸ parked | Start reading a page before it has fully downloaded, and stop the download once enough is read. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
@@ -259,7 +258,7 @@ flowchart TB
 | Unexplained 64 MB allocation abort | ⚠ open | One local run of the ESP32-P4 emulator aborted on a 64 MB memory request during the drawing-speed work, and nobody knows yet what asked for it. |
 | Design: e-paper panel support | ✔ done · unrated | Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs. |
 | SPI panels reuse a busy buffer | ⚠ open | On SPI and I80 displays the transfer buffer is reused before the previous transfer finished. |
-| Pixel formats beyond RGB565 | ⛔ blocked | The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported. |
+| Pixel formats beyond RGB565 | ○ next | The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported. |
 | Panel backends and refresh policy | ⛔ blocked | Screens get a common driver interface that knows partial and full refreshes, and the browser picks the right one. |
 | Page flipping instead of dragging | ⛔ blocked | On e-paper a swipe turns the page by a screen instead of scrolling smoothly. |
 | E-paper mode in the simulator | ⛔ blocked | The PC simulator can pretend to be an e-paper screen, with slow refreshes and ghosting, so e-paper can be tested without a board. |
@@ -301,6 +300,9 @@ flowchart TB
 - `js-j2-corpus-soak`: Corpus pages and a simulated day
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
+- `plat-epd-e1-pixel-format`: Pixel formats beyond RGB565
+- `eng-image-b1a-jpeg-decoder`: jpeg-decoder replaces zune-jpeg
+- `eng-stream-a1-cut-instead-of-refuse`: Cut big pages, do not refuse
 
 **docker**
 
@@ -341,7 +343,7 @@ Generated on 2026-12-02.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 26 done</summary>
+<details><summary><b>Dec 2026</b>: 27 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -368,6 +370,7 @@ Generated on 2026-12-02.
 - `plat-defect-esp-panel-unsafe-new`: ESP panel constructor should be unsafe (✔ fixed). The ESP display adapter takes a raw handle in a function marked safe.
 - `plat-design-epaper`: Design: e-paper panel support (✔ done · unrated). Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs.
 - `plat-s3-font-subset`: Smaller font set on the ESP32-S3 (✔ done · unrated). Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash.
+- `eng-engine-split`: Split the engine file into modules (✔ done · unrated). Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it.
 - `js-j2-dom-bindings`: DOM bindings and events for scripts (✔ done · unrated). Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity.
 
 </details>
@@ -446,8 +449,8 @@ Generated on 2026-12-02.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 62 nodes (47 done, 3 next, 5 blocked, 6 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 24 nodes (9 done, 2 next, 12 blocked, 1 parked)
+- [eng - engine](roadmap/tracks/eng.md): 62 nodes (48 done, 5 next, 2 blocked, 6 parked, 1 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 24 nodes (9 done, 3 next, 11 blocked, 1 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 32 nodes (17 done, 3 next, 6 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)

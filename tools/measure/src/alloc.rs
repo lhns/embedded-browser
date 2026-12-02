@@ -93,7 +93,7 @@ fn over_cap(extra: usize, strip: bool) -> bool {
 }
 
 fn strip_flag() -> bool {
-    embedded_browser::STRIP_ALLOC.load(Relaxed)
+    embedded_browser::instrument::STRIP_ALLOC.load(Relaxed)
 }
 
 /// Header size in front of each block: enough for the tag and the block's alignment.

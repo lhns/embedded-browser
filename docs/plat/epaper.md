@@ -104,7 +104,7 @@ Today the engine draws dithered RGB565 to LCD panels (P4 1024x600 DSI, then S3 8
 
 ### 1. Pixel format (ADR 0012)
 
-The conversion from premultiplied RGBA to the panel format happens in one place: `engine.rs`, `raster_at`, then `convert_row`, table-based since #41. Everything after it (`Strips`, `gather`, `render`, `render_raw`, the keyboard buffer, `BACKGROUND`) handles opaque `u16`s. So the format is one concept with three consequences: how a row converts, what type a stored pixel is, and what white is.
+The conversion from premultiplied RGBA to the panel format happens in one place: `engine/render.rs`, `raster_at`, then `convert_row`, table-based since #41. Everything after it (`Strips`, `gather`, `render`, `render_raw`, the keyboard buffer, `BACKGROUND`) handles opaque `u16`s. So the format is one concept with three consequences: how a row converts, what type a stored pixel is, and what white is.
 
 ```rust
 pub trait PanelPixel: PixelColor + 'static {   // implemented by the core for embedded-graphics types
@@ -230,7 +230,7 @@ pub struct PanelCaps {
 
 ### 5. Animations and transitions
 
-Blitz keeps the engine dirty while `doc.is_animating()` (`engine.rs`, after `resolve`). Under snap:
+Blitz keeps the engine dirty while `doc.is_animating()` (`engine/cut.rs`, after `resolve`). Under snap:
 - the engine resolves with the animation clock moved past the end of finite transitions and animations, so the end state is drawn once;
 - it does not re-arm `dirty` from `is_animating()`, so infinite animations freeze.
 
