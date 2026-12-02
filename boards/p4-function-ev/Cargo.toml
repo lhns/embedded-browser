@@ -95,3 +95,5 @@ parley = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fa
 parley_engine = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
 fontique = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
 parley_data = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
+# Our jpeg-decoder fork (ADR 0009): decodes on the calling thread, no worker threads.
+jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }

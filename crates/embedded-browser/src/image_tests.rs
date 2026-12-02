@@ -172,3 +172,37 @@ fn jpeg_charge_follows_the_decode_peak() {
     // Not a JPEG frame: no header.
     assert_eq!(jpeg::header(b"\xff\xd8\xff\xd9"), None);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn jpegs_decode_on_the_calling_thread() {
+    // Upstream jpeg-decoder starts a thread per component ("worker thread for component N")
+    // above 128 x 128 pixels; our fork (ADR 0009) keeps the core thread-free. A watcher looks
+    // for those threads by name while the decode runs.
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let names = || -> Vec<String> {
+        std::fs::read_dir("/proc/self/task")
+            .unwrap()
+            .filter_map(|t| std::fs::read_to_string(t.ok()?.path().join("comm")).ok())
+            .collect()
+    };
+    let wide = std::fs::read(file("jpeg/wide.jpg")).unwrap();
+    let h = jpeg::header(&wide).unwrap();
+    assert!(h.width > 128 && h.height > 128);
+    let done = AtomicBool::new(false);
+    let seen = std::thread::scope(|s| {
+        let watcher = s.spawn(|| {
+            let mut seen = false;
+            while !done.load(Ordering::Relaxed) {
+                seen |= names().iter().any(|n| n.starts_with("worker thread"));
+            }
+            seen
+        });
+        for _ in 0..20 {
+            jpeg::decode(&wide, &h).unwrap();
+        }
+        done.store(true, Ordering::Relaxed);
+        watcher.join().unwrap()
+    });
+    assert!(!seen, "jpeg-decoder started worker threads");
+}

@@ -82,3 +82,10 @@ Date: 2026-11-28
   - `a4e354c7`: `ImageData::Raster` is boxed. `ImageData` sits inline in every element's background and mask layer list, so the larger `RasterImageData` cost every styled element 8 B (+216 KB on heap-cap-pseudo); boxed, it costs less than before (-0.55 MB there).
 - **Wiring:** the same pin in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
 - **Why:** the core decodes JPEGs itself with jpeg-decoder (ADR 0014, docs/m1/streaming-and-images.md chunk B1a) and hands Blitz the pixels; the scaled decode (B1b) will hand fewer pixels than the image's size without changing the layout. Images Blitz decodes itself (PNG, GIF) keep both sizes equal, so their output is unchanged.
+
+## Amendment, 2026-12-02: a jpeg-decoder fork
+- **Fork:** `lhns/jpeg-decoder`, branch `embedded-browser-patches`, on `eb2d7c0f6a2d0298aba7a7f8b9ca1440353e8f8c`, the 0.3.2 release commit (from `.cargo_vcs_info.json`; the sources match the published crate). Pinned at `350b91604bf3e2b9c256fdb12b465484762ce112`.
+  - `350b9160`: `Decoder::decode` always takes the immediate worker. Upstream starts one `std::thread` per component above 128 x 128 output pixels on every non-wasm target, with no switch (rayon off).
+- **Wiring:** `jpeg-decoder` is patched at that revision in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser` (`scripts/check-pins.py` checks it with the other root patches).
+- **Why:** the core decodes JPEGs itself (ADR 0014) and stays thread-free (owner decision, docs/m1/streaming-and-images.md); on ESP-IDF each worker thread would take a pthread stack, and the wasm heap gate measured only the inline path. Test `jpegs_decode_on_the_calling_thread` (Linux) fails if a decode starts worker threads.
+- **Bump rule:** as for Blitz: a new branch from the new release commit, cherry-pick, re-pin all three manifests.
