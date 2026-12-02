@@ -6,7 +6,8 @@
 //!
 //! One [`Browser`] runs on one thread (ADR 0003): [`Browser::load`] starts a navigation,
 //! [`Browser::tick`] drains network completions and restyles/relayouts, and
-//! [`Browser::render`] re-rasterizes only what changed, in horizontal bands, as RGB565.
+//! [`Browser::render`] re-rasterizes only what changed, in horizontal bands, as RGB565 or in
+//! another panel pixel format ([`PanelPixel`], [`Browser::with_format`]).
 //! Touch input ([`Browser::touch`]) taps, drags and flings; scrolling copies rows from a
 //! cache of rasterized strips that [`Browser::tick`] keeps filled.
 //! While a text field has focus, an on-screen keyboard is drawn over the bottom of the screen
@@ -42,6 +43,7 @@ mod jpeg;
 mod keyboard;
 mod net;
 mod phase;
+mod pixel;
 mod psl;
 mod psl_data;
 mod route;
@@ -95,6 +97,7 @@ pub use embedded_graphics_core;
 pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
 pub use net::{FileNet, Method, Net, NetError, ReqId, Request, Response};
 pub use net::{Message, StreamEvent, StreamKind};
+pub use pixel::PanelPixel;
 pub use script::{
     Dom, DomError, DomRect, HostCx, HostNet, JsMeter, LogLevel, LogLine, NoScripts, NodeKind,
     PageScript, ScriptHost, ScriptPolicy,
@@ -102,7 +105,6 @@ pub use script::{
 
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::pixelcolor::Rgb565;
-use embedded_graphics_core::pixelcolor::raw::RawU16;
 use embedded_graphics_core::prelude::{Point, Size};
 use embedded_graphics_core::primitives::Rectangle;
 
@@ -173,7 +175,7 @@ impl Config {
 
     /// The most memory the strip cache can hold: the screen plus `strip_margin` rows above
     /// and below, in whole bands, as RGB565. 3.8 MB at 1024x600 with 32-pixel bands and
-    /// the default margin.
+    /// the default margin. Half of it for the one-byte gray formats ([`PanelPixel`]).
     pub fn strip_cache_bytes(&self) -> usize {
         let rows = usize::from(self.height) + 2 * usize::from(self.strip_margin);
         let band = usize::from(self.band_height.max(1));
@@ -348,9 +350,18 @@ macro_rules! net {
 ///
 /// `S` is the optional [`BlobStore`] (ADR 0010): with the default [`NoStore`] nothing is
 /// cached and the cache code is skipped. `H` is the optional [`ScriptHost`] (ADR 0011): with
-/// the default [`NoScripts`] no page runs scripts and the script code is skipped.
-pub struct Browser<N: Net, S: BlobStore = NoStore, H: ScriptHost = NoScripts> {
+/// the default [`NoScripts`] no page runs scripts and the script code is skipped. `P` is the
+/// panel's pixel format (ADR 0012): [`Rgb565`] by default, a gray format through
+/// [`with_format`](Browser::with_format).
+pub struct Browser<
+    N: Net,
+    S: BlobStore = NoStore,
+    H: ScriptHost = NoScripts,
+    P: PanelPixel = Rgb565,
+> {
     engine: engine::Engine,
+    /// The strip cache and conversion buffer, in `P`.
+    raster: engine::Raster<P>,
     net: N,
     store: S,
     host: H,
@@ -366,7 +377,7 @@ pub struct Browser<N: Net, S: BlobStore = NoStore, H: ScriptHost = NoScripts> {
     /// [`Config::keyboard`].
     keyboard_enabled: bool,
     /// Present while the keyboard shows.
-    keyboard: Option<Keyboard>,
+    keyboard: Option<Keyboard<P>>,
 }
 
 impl<N: Net> Browser<N> {
@@ -382,6 +393,7 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
         engine.set_scripts(host.enabled(), host.meter());
         Browser {
             engine,
+            raster: self.raster,
             net: self.net,
             store: self.store,
             host,
@@ -416,6 +428,7 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
         Self {
             screen: (config.width, config.height),
             keyboard_enabled: config.keyboard,
+            raster: engine::Raster::new(&config),
             engine: engine::Engine::new(config),
             net,
             store,
@@ -431,6 +444,35 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
 }
 
 impl<N: Net, S: BlobStore, H: ScriptHost> Browser<N, S, H> {
+    /// Draw in pixel format `Q` instead of RGB565: [`Gray4`](embedded_graphics_core::pixelcolor::Gray4),
+    /// [`Gray2`](embedded_graphics_core::pixelcolor::Gray2) or
+    /// [`BinaryColor`](embedded_graphics_core::pixelcolor::BinaryColor), for e-paper panels
+    /// (ADR 0012). The strip cache and the keyboard then hold one byte per pixel. Call it on a
+    /// new browser; at any later point the next render redraws everything.
+    pub fn with_format<Q: PanelPixel>(self) -> Browser<N, S, H, Q> {
+        let mut engine = self.engine;
+        engine.invalidate();
+        let raster = engine::Raster::new(engine.config());
+        Browser {
+            engine,
+            raster,
+            net: self.net,
+            store: self.store,
+            host: self.host,
+            logger: self.logger,
+            cache: self.cache,
+            wire: self.wire,
+            routes: self.routes,
+            sink: self.sink,
+            screen: self.screen,
+            keyboard_enabled: self.keyboard_enabled,
+            // Shown again in `Q` by the next tick or input, if a field still has focus.
+            keyboard: None,
+        }
+    }
+}
+
+impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
     /// Start loading `url`. Returns at once; the page appears over later [`tick`](Self::tick)s.
     /// `data:` URLs are handled internally, everything else goes through the [`Net`].
     pub fn load(&mut self, url: &str) {
@@ -488,7 +530,9 @@ impl<N: Net, S: BlobStore, H: ScriptHost> Browser<N, S, H> {
         if let Some(action) = repeat {
             self.run(action);
         }
-        let draw = self.engine.tick(&mut net!(self), &mut self.host);
+        let draw = self
+            .engine
+            .tick(&mut net!(self), &mut self.host, &mut self.raster);
         self.flush_log();
         if self.wire.jar.take_dirty() && self.store.enabled() {
             self.store.put(cookies::STORE_KEY, &self.wire.jar.encode());
@@ -691,7 +735,7 @@ impl<N: Net, S: BlobStore, H: ScriptHost> Browser<N, S, H> {
 
     /// Heap currently held by the strip cache, at most [`Config::strip_cache_bytes`].
     pub fn strip_cache_bytes(&self) -> usize {
-        self.engine.cache_bytes()
+        self.raster.cache_bytes()
     }
 
     /// Images shown and images that got the grey placeholder on the current page, for
@@ -719,7 +763,7 @@ impl<N: Net, S: BlobStore, H: ScriptHost> Browser<N, S, H> {
     }
 
     /// Re-raster the damaged parts of the screen into `target`. Returns the rects written.
-    pub fn render<D: DrawTarget<Color = Rgb565>>(
+    pub fn render<D: DrawTarget<Color = P>>(
         &mut self,
         target: &mut D,
     ) -> Result<DamageRects, D::Error> {
@@ -728,13 +772,14 @@ impl<N: Net, S: BlobStore, H: ScriptHost> Browser<N, S, H> {
                 Point::new(r.x.into(), r.y.into()),
                 Size::new(r.width.into(), r.height.into()),
             );
-            target.fill_contiguous(&area, px.iter().map(|&p| Rgb565::from(RawU16::new(p))))
+            target.fill_contiguous(&area, px.iter().map(|&p| P::color(p)))
         })
     }
 
-    /// Like [`render`](Self::render), into a raw RGB565 framebuffer (native-endian `u16`,
-    /// `r << 11 | g << 5 | b`) of `stride` pixels per row and at least `height` rows.
-    pub fn render_raw(&mut self, fb: &mut [u16], stride: usize) -> DamageRects {
+    /// Like [`render`](Self::render), into a raw framebuffer of [`PanelPixel::Px`] (for RGB565
+    /// native-endian `u16`, `r << 11 | g << 5 | b`; for gray one level per byte) of `stride`
+    /// pixels per row and at least `height` rows.
+    pub fn render_raw(&mut self, fb: &mut [P::Px], stride: usize) -> DamageRects {
         let (width, height) = (usize::from(self.screen.0), usize::from(self.screen.1));
         assert!(stride >= width && fb.len() >= stride * (height - 1) + width);
         let result: Result<_, std::convert::Infallible> = self.render_with(|r, px| {
@@ -753,13 +798,16 @@ impl<N: Net, S: BlobStore, H: ScriptHost> Browser<N, S, H> {
     /// The page, then the keyboard over the bottom of the screen.
     fn render_with<E>(
         &mut self,
-        mut sink: impl FnMut(Rect, &[u16]) -> Result<(), E>,
+        mut sink: impl FnMut(Rect, &[P::Px]) -> Result<(), E>,
     ) -> Result<DamageRects, E> {
-        let mut out = self.engine.render(&mut sink).inspect_err(|_| {
-            if let Some(kb) = self.keyboard.as_mut() {
-                kb.invalidate();
-            }
-        })?;
+        let mut out = self
+            .engine
+            .render(&mut self.raster, &mut sink)
+            .inspect_err(|_| {
+                if let Some(kb) = self.keyboard.as_mut() {
+                    kb.invalidate();
+                }
+            })?;
         if let Some(kb) = self.keyboard.as_mut() {
             kb.render(&mut sink, &mut out)
                 .inspect_err(|_| kb.invalidate())?;

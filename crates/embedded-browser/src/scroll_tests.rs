@@ -44,7 +44,7 @@ fn rasters() -> usize {
 
 /// What a full-screen paint at the current scroll gives.
 fn reference(b: &mut Browser<FileNet>) -> Vec<u16> {
-    b.engine.reference_frame()
+    b.engine.reference_frame(&mut b.raster)
 }
 
 fn assert_same(fb: &[u16], expected: &[u16], what: &str) {
@@ -300,7 +300,7 @@ fn the_cache_stays_within_its_memory_bound() {
     // It did fill up: three screens of bands.
     assert!(peak > bound * 9 / 10, "peak {peak} of {bound}");
     // A band is dropped once it leaves the window.
-    assert!(b.engine.cached_bands() <= (3 * H).div_ceil(32) + 1);
+    assert!(b.raster.cached_bands() <= (3 * H).div_ceil(32) + 1);
 }
 
 #[test]

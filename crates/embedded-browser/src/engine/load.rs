@@ -402,7 +402,6 @@ impl Engine {
         self.touch = None;
         self.fling = None;
         self.touched.clear();
-        self.strips.clear();
         self.shown_scroll = 0;
         self.ready.clear();
         self.fixed_dirty = false;

@@ -18,6 +18,7 @@ flowchart TB
     plat_s3_font_subset["✔ Smaller font set on<br/>the ESP32-S3"]
     plat_design_epaper["✔ Design: e-paper<br/>panel support"]
     plat_defect_esp_panel_unsafe_new>"✔ ESP panel<br/>constructor should be<br/>unsafe"]
+    plat_epd_e1_pixel_format["✔ Pixel formats beyond<br/>RGB565"]
     plat_h1_p4_gate[/"⛔ First test on an<br/>ESP32-P4 board"/]
     plat_h2_s3_gate[/"⛔ First test on an<br/>ESP32-S3 board"/]
     plat_m2_p4_firmware["⛔ Browser firmware for<br/>the ESP32-P4"]
@@ -25,11 +26,10 @@ flowchart TB
     plat_p4_malloc_threshold[/"⛔ P4 malloc threshold<br/>on hardware"/]
     plat_defect_p4_qemu_alloc_abort>"⚠ Unexplained 64 MB<br/>allocation abort"]
     plat_defect_esp_spi_bounce>"⚠ SPI panels reuse a<br/>busy buffer"]
-    plat_epd_e1_pixel_format["○ Pixel formats beyond<br/>RGB565"]
-    plat_epd_e2_refresh_model["⛔ Panel backends and<br/>refresh policy"]
+    plat_epd_e2_refresh_model["○ Panel backends and<br/>refresh policy"]
     plat_epd_e3_page_flip["⛔ Page flipping<br/>instead of dragging"]
     plat_epd_e4_sim_panel["⛔ E-paper mode in the<br/>simulator"]
-    plat_epd_e5_s3_qemu["⛔ E-paper estimates on<br/>S3 emulator"]
+    plat_epd_e5_s3_qemu["○ E-paper estimates on<br/>S3 emulator"]
     plat_epd_e6_fastepd_backend["⛔ FastEPD driver and<br/>PaperS3 firmware"]
     plat_epd_e7_power["⛔ Sleep for e-paper<br/>dashboards"]
     plat_epd_hardware_gate["⏸ First test on an<br/>e-paper board"]
@@ -40,18 +40,18 @@ flowchart TB
     plat_espnet_all_headers ~~~ plat_s3_font_subset
     plat_s3_load_status ~~~ plat_design_epaper
     plat_p4_speed_emulated ~~~ plat_defect_esp_panel_unsafe_new
-    plat_s3_font_subset ~~~ plat_h1_p4_gate
-    plat_design_epaper ~~~ plat_h2_s3_gate
-    plat_defect_esp_panel_unsafe_new ~~~ plat_m2_p4_firmware
-    plat_h1_p4_gate ~~~ plat_m3_s3_firmware
-    plat_h2_s3_gate ~~~ plat_p4_malloc_threshold
+    plat_s3_font_subset ~~~ plat_epd_e1_pixel_format
+    plat_design_epaper ~~~ plat_h1_p4_gate
+    plat_defect_esp_panel_unsafe_new ~~~ plat_h2_s3_gate
+    plat_epd_e1_pixel_format ~~~ plat_m2_p4_firmware
+    plat_h1_p4_gate ~~~ plat_m2_p4_firmware
+    plat_h2_s3_gate ~~~ plat_m3_s3_firmware
+    plat_m2_p4_firmware ~~~ plat_p4_malloc_threshold
     plat_m2_p4_firmware ~~~ plat_defect_p4_qemu_alloc_abort
     plat_m3_s3_firmware ~~~ plat_defect_esp_spi_bounce
-    plat_p4_malloc_threshold ~~~ plat_epd_e1_pixel_format
+    plat_p4_malloc_threshold ~~~ plat_epd_e2_refresh_model
     plat_defect_p4_qemu_alloc_abort ~~~ plat_epd_e2_refresh_model
-    plat_defect_esp_spi_bounce ~~~ plat_epd_e2_refresh_model
-    plat_epd_e1_pixel_format ~~~ plat_epd_e2_refresh_model
-    plat_epd_e2_refresh_model ~~~ plat_epd_e3_page_flip
+    plat_defect_esp_spi_bounce ~~~ plat_epd_e3_page_flip
     plat_epd_e2_refresh_model ~~~ plat_epd_e4_sim_panel
     plat_epd_e2_refresh_model ~~~ plat_epd_e5_s3_qemu
     plat_epd_e3_page_flip ~~~ plat_epd_e6_fastepd_backend
@@ -60,11 +60,11 @@ flowchart TB
     plat_epd_e6_fastepd_backend ~~~ plat_epd_e7_power
     plat_epd_e6_fastepd_backend ~~~ plat_epd_hardware_gate
     plat_defect_s3_paint_crash --> plat_esp_adapters_s3_qemu
+    plat_design_epaper --> plat_epd_e1_pixel_format
     plat_h1_p4_gate --> plat_m2_p4_firmware
     plat_h2_s3_gate --> plat_m3_s3_firmware
     plat_p4_speed_emulated --> plat_p4_malloc_threshold
     plat_h1_p4_gate --> plat_p4_malloc_threshold
-    plat_design_epaper --> plat_epd_e1_pixel_format
     plat_epd_e1_pixel_format --> plat_epd_e2_refresh_model
     plat_epd_e2_refresh_model --> plat_epd_e3_page_flip
     plat_epd_e2_refresh_model --> plat_epd_e4_sim_panel
@@ -88,10 +88,10 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class plat_boards_p4_first decided
     class plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,plat_defect_esp_panel_unsafe_new succ
-    class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_s3_font_subset,plat_design_epaper unrated
-    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold,plat_epd_e2_refresh_model,plat_epd_e3_page_flip,plat_epd_e4_sim_panel,plat_epd_e5_s3_qemu,plat_epd_e6_fastepd_backend,plat_epd_e7_power blocked
+    class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_s3_font_subset,plat_design_epaper,plat_epd_e1_pixel_format unrated
+    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold,plat_epd_e3_page_flip,plat_epd_e4_sim_panel,plat_epd_e6_fastepd_backend,plat_epd_e7_power blocked
     class plat_defect_p4_qemu_alloc_abort,plat_defect_esp_spi_bounce finding
-    class plat_epd_e1_pixel_format next
+    class plat_epd_e2_refresh_model,plat_epd_e5_s3_qemu next
     class plat_epd_hardware_gate parked
 ```
 <!-- END GENERATED: track-plat -->
@@ -117,11 +117,11 @@ flowchart TB
 | `plat-design-epaper` | Design: e-paper panel support | feature | host | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  | PaperS3 first; pixel format (ADR 0012) and panel backend trait with busy() poll (ADR 0013), FastEPD default backend | PR #53; docs/plat/epaper.md; docs/adr/0012-panel-pixel-format.md |
 | `plat-defect-esp-panel-unsafe-new` | ESP panel constructor should be unsafe | defect | docker | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  |  | crates/embedded-browser-esp/src/panel.rs |
 | `plat-defect-esp-spi-bounce` | SPI panels reuse a busy buffer | defect | hardware | next | unrated |  |  |  |  |  |  | crates/embedded-browser-esp/src/net.rs |
-| `plat-epd-e1-pixel-format` | Pixel formats beyond RGB565 | feature | host | next | unrated |  |  | plat-design-epaper, eng-engine-split, eng-paint-fidelity-effects |  |  |  | docs/plat/epaper.md |
-| `plat-epd-e2-refresh-model` | Panel backends and refresh policy | feature | host | blocked | unrated |  |  | plat-epd-e1-pixel-format |  |  |  | docs/plat/epaper.md |
+| `plat-epd-e1-pixel-format` | Pixel formats beyond RGB565 | feature | host | done | unrated | 2026-12-02 | 2026-12-02 | plat-design-epaper, eng-engine-split, eng-paint-fidelity-effects |  |  |  | docs/plat/epaper.md; docs/adr/0012-panel-pixel-format.md; testpages/golden/epaper/ |
+| `plat-epd-e2-refresh-model` | Panel backends and refresh policy | feature | host | next | unrated |  |  | plat-epd-e1-pixel-format |  |  |  | docs/plat/epaper.md |
 | `plat-epd-e3-page-flip` | Page flipping instead of dragging | feature | host | blocked | unrated |  |  | plat-epd-e2-refresh-model |  |  |  | docs/plat/epaper.md |
 | `plat-epd-e4-sim-panel` | E-paper mode in the simulator | feature | host | blocked | unrated |  |  | plat-epd-e2-refresh-model |  |  |  | docs/plat/epaper.md |
-| `plat-epd-e5-s3-qemu` | E-paper estimates on S3 emulator | feature | docker | blocked | unrated |  |  | plat-epd-e1-pixel-format |  |  |  | docs/plat/epaper.md |
+| `plat-epd-e5-s3-qemu` | E-paper estimates on S3 emulator | feature | docker | next | unrated |  |  | plat-epd-e1-pixel-format |  |  |  | docs/plat/epaper.md |
 | `plat-epd-e6-fastepd-backend` | FastEPD driver and PaperS3 firmware | feature | hardware | blocked | unrated |  |  | plat-epd-e2-refresh-model |  |  |  | docs/plat/epaper.md |
 | `plat-epd-e7-power` | Sleep for e-paper dashboards | feature | hardware | blocked | unrated |  |  | plat-epd-e6-fastepd-backend |  |  |  | docs/plat/epaper.md |
 | `plat-epd-hardware-gate` | First test on an e-paper board | feature | hardware | parked | unrated |  |  | plat-epd-e6-fastepd-backend |  |  |  | docs/plat/epaper.md |
@@ -146,7 +146,7 @@ flowchart TB
 | `plat-design-epaper` | Design: e-paper panel support |  | PaperS3 first; pixel format (ADR 0012) and panel backend trait with busy() poll (ADR 0013), FastEPD default backend | Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs. | Done 2026-12-01 in PR #53: docs/plat/epaper.md, ADR 0012 and 0013 (Proposed). Owner: an abstraction with backends (LCD, simulator, FastEPD default, epdiy later as an opt-in with its own licence ADR), interactive browsing first, no PaperS3 purchase now. Earlier: Running in PR #53 (branch design-epaper): docs/plat/epaper.md and ADR 0012 (panel pixel format, Proposed). Design only. Done when: the design and ADR are reviewed and merged. |  |  |  |  |
 | `plat-defect-esp-panel-unsafe-new` | ESP panel constructor should be unsafe |  |  | The ESP display adapter takes a raw handle in a function marked safe. | Fixed 2026-12-01 (defects-cleanup PR): EspLcdPanel::new is unsafe fn with a Safety section (valid handle, used by nothing else for the panel's life); the s3-qemu-browser caller has a SAFETY comment. No host test: checked by the ESP builds in CI. |  |  |  |  |
 | `plat-defect-esp-spi-bounce` | SPI panels reuse a busy buffer |  |  | On SPI and I80 displays the transfer buffer is reused before the previous transfer finished. | Found 2026-12-01 (#49): wait on on_color_trans_done before reusing the bounce buffer; matters for the S3-BOX-3 (M3). |  |  |  |  |
-| `plat-epd-e1-pixel-format` | Pixel formats beyond RGB565 |  |  | The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported. | E1 of docs/plat/epaper.md (ADR 0012): PanelPixel with embedded-graphics Rgb565, Gray4, Gray2, BinaryColor; generic strips and keyboard buffer; gray goldens; informational heap-cap. Done when LCD goldens are byte-identical and the P4 speed and S3 size gates pass. |  |  |  |  |
+| `plat-epd-e1-pixel-format` | Pixel formats beyond RGB565 |  |  | The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported. | E1 of docs/plat/epaper.md (ADR 0012): PanelPixel with embedded-graphics Rgb565, Gray4, Gray2, BinaryColor; generic strips and keyboard buffer; gray goldens; informational heap-cap. Done when LCD goldens are byte-identical and the P4 speed and S3 size gates pass. Done 2026-12-02: sealed PanelPixel (gray Px is the level, 0 black), Browser::with_format, strip cache moved to Browser so the engine stays non-generic; RGB565 frames byte-identical (keyboard included); Gray4/Gray2 goldens at 960x540; PaperS3-like heap-cap run (informational): engine plus strips 4.20 MiB of a 6.83 MiB budget; ADR 0012 accepted. Speed and size deltas in PR #69. |  |  |  |  |
 | `plat-epd-e2-refresh-model` | Panel backends and refresh policy |  |  | Screens get a common driver interface that knows partial and full refreshes, and the browser picks the right one. | E2 (ADR 0013): panel backend trait in the core (write, start_refresh, busy poll), PanelCaps, RefreshPolicy, present, pressed_rect, Motion snap; LCD busy() also fixes plat-defect-esp-spi-bounce. |  |  |  |  |
 | `plat-epd-e3-page-flip` | Page flipping instead of dragging |  |  | On e-paper a swipe turns the page by a screen instead of scrolling smoothly. | E3: page mode, page_up/page_down, strip cache holds previous and next page. |  |  |  |  |
 | `plat-epd-e4-sim-panel` | E-paper mode in the simulator |  |  | The PC simulator can pretend to be an e-paper screen, with slow refreshes and ghosting, so e-paper can be tested without a board. | E4: simulator backend with lcd, fastepd, epdiy and spectra profiles; the second real backend. |  |  |  |  |
