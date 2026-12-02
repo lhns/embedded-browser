@@ -174,6 +174,11 @@ impl Net for FixtureNet {
                 if request.method == Method::Head {
                     r.body.clear();
                 }
+                // As an adapter does: stop at the limit, if the request allows it.
+                if request.truncate && r.body.len() > request.max_bytes {
+                    r.body.truncate(request.max_bytes);
+                    r.truncated = true;
+                }
                 self.done.push_back((id, Ok(r)));
             }
             None => {

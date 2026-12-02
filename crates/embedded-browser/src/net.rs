@@ -55,9 +55,14 @@ pub struct Request {
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
     /// The response body may not exceed this; the implementation should stop reading and
-    /// fail with [`NetError::TooLarge`] instead of buffering more. It applies to the bytes
-    /// read; the core also applies it to the decoded body.
+    /// fail with [`NetError::TooLarge`] instead of buffering more (unless [`Request::truncate`]
+    /// is set). It applies to the bytes read; the core also applies it to the decoded body.
     pub max_bytes: usize,
+    /// Set for documents: at `max_bytes` stop reading, close the connection and return the
+    /// bytes read with [`Response::truncated`] set, instead of failing with
+    /// [`NetError::TooLarge`]. The core shows such a page cut short. An implementation that
+    /// ignores the flag keeps failing with `TooLarge` and the page is refused.
+    pub truncate: bool,
     /// Serve a stored copy whatever its age if there is one. Set for back navigation; only
     /// a [`BlobStore`](crate::BlobStore) cache acts on it, a plain [`Net`] ignores it.
     pub allow_stale: bool,
@@ -75,6 +80,7 @@ impl Request {
             headers: Vec::new(),
             body: Vec::new(),
             max_bytes,
+            truncate: false,
             allow_stale: false,
             same_origin: false,
         }
@@ -97,6 +103,10 @@ pub struct Response {
     /// The body as received, not decoded: the core undoes `Content-Encoding` and enforces
     /// [`Request::max_bytes`] on the decoded size.
     pub body: Vec<u8>,
+    /// The body stops at [`Request::max_bytes`] and the server had more (only for a request
+    /// with [`Request::truncate`]). The core clears it again if decoding shows the content
+    /// was complete.
+    pub truncated: bool,
     /// Set by the HTTP cache: a stored copy served because the network failed. Adapters
     /// leave it false.
     pub stale: bool,
@@ -110,6 +120,7 @@ impl Response {
             content_type: None,
             headers: Vec::new(),
             body,
+            truncated: false,
             stale: false,
         }
     }
@@ -263,13 +274,20 @@ impl FileNet {
     /// are unsupported. For adapters that serve `file:` beside the network.
     pub fn serve(request: &Request) -> Result<Response, NetError> {
         match request.method {
-            Method::Get => Self::read(&request.url, request.max_bytes),
+            Method::Get => Self::read_with(&request.url, request.max_bytes, request.truncate),
             m => Err(NetError::Unsupported(format!("{} to file:", m.as_str()))),
         }
     }
 
     /// Read a `file:` URL synchronously, honouring `max_bytes`.
     pub fn read(url: &str, max_bytes: usize) -> Result<Response, NetError> {
+        Self::read_with(url, max_bytes, false)
+    }
+
+    /// As [`FileNet::read`]; with `truncate` a file over `max_bytes` yields its first
+    /// `max_bytes`, marked [`Response::truncated`].
+    pub fn read_with(url: &str, max_bytes: usize, truncate: bool) -> Result<Response, NetError> {
+        use std::io::Read;
         let parsed = url::Url::parse(url).map_err(|e| NetError::Failed(e.to_string()))?;
         if parsed.scheme() != "file" {
             return Err(NetError::Unsupported(parsed.scheme().to_owned()));
@@ -277,14 +295,19 @@ impl FileNet {
         let path = parsed
             .to_file_path()
             .map_err(|()| NetError::Failed(format!("not a local path: {url}")))?;
-        let len = std::fs::metadata(&path)
-            .map_err(|e| NetError::Failed(e.to_string()))?
-            .len();
-        if len > max_bytes as u64 {
+        let failed = |e: std::io::Error| NetError::Failed(e.to_string());
+        let len = std::fs::metadata(&path).map_err(failed)?.len();
+        let over = len > max_bytes as u64;
+        if over && !truncate {
             return Err(NetError::TooLarge);
         }
-        let body = std::fs::read(&path).map_err(|e| NetError::Failed(e.to_string()))?;
-        Ok(Response::new(url, 200, body))
+        let mut body = Vec::new();
+        std::fs::File::open(&path)
+            .and_then(|f| f.take(max_bytes as u64).read_to_end(&mut body))
+            .map_err(failed)?;
+        let mut r = Response::new(url, 200, body);
+        r.truncated = over;
+        Ok(r)
     }
 }
 
