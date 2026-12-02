@@ -41,6 +41,10 @@ remote_component = { name = "espressif/esp_lcd_qemu_rgb", version = "1.0.2" }
 bindings_header = "bindings.h"
 bindings_module = "qemu_rgb"
 
+# Probe: the C WebSocket client, to measure its flash against tungstenite.
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp_websocket_client", version = "1.8.0" }
+
 [profile.release]
 opt-level = "s"
 lto = "fat"

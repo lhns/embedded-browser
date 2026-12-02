@@ -53,6 +53,9 @@ fn main() {
 }
 
 fn run(mut panel: EspLcdPanel, eth_up: bool) {
+    if eth_up {
+        c_ws_probe();
+    }
     let net = EspNet::new(EspNetConfig::default()).expect("start HTTP workers");
     let net = FlashNet {
         inner: net,
@@ -301,5 +304,43 @@ mod js {
             sys::heap_caps_get_total_size(sys::MALLOC_CAP_8BIT)
                 - sys::heap_caps_get_free_size(sys::MALLOC_CAP_8BIT)
         }
+    }
+}
+
+unsafe extern "C" fn ws_event(
+    _args: *mut std::ffi::c_void,
+    _base: sys::esp_event_base_t,
+    id: i32,
+    data: *mut std::ffi::c_void,
+) {
+    let d = data.cast::<sys::esp_websocket_event_data_t>();
+    if !d.is_null() && id == sys::esp_websocket_event_id_t_WEBSOCKET_EVENT_DATA as i32 {
+        let d = unsafe { &*d };
+        println!("eb: c-ws data {} bytes, op {}", d.data_len, d.op_code);
+    }
+}
+
+/// Probe: the C WebSocket client with the calls a Net adapter would need (headers, subprotocol,
+/// events, send, close), so its code is linked and measured.
+fn c_ws_probe() {
+    unsafe {
+        let mut cfg: sys::esp_websocket_client_config_t = std::mem::zeroed();
+        cfg.uri = c"ws://10.0.2.2:8002/".as_ptr();
+        cfg.headers = c"Cookie: sid=1
+".as_ptr();
+        cfg.subprotocol = c"chat".as_ptr();
+        let c = sys::esp_websocket_client_init(&cfg);
+        sys::esp_websocket_register_events(
+            c,
+            sys::esp_websocket_event_id_t_WEBSOCKET_EVENT_ANY,
+            Some(ws_event),
+            std::ptr::null_mut(),
+        );
+        sys::esp_websocket_client_start(c);
+        std::thread::sleep(Duration::from_secs(2));
+        sys::esp_websocket_client_send_text(c, c"hi".as_ptr(), 2, 1000);
+        sys::esp_websocket_client_send_bin(c, c"hi".as_ptr(), 2, 1000);
+        sys::esp_websocket_client_close(c, 1000);
+        sys::esp_websocket_client_destroy(c);
     }
 }
