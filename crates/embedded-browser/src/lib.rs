@@ -38,6 +38,7 @@ mod encoding;
 mod engine;
 mod events;
 pub mod fixture;
+mod jpeg;
 mod keyboard;
 mod net;
 mod phase;
@@ -70,6 +71,8 @@ pub mod instrument {
 
 #[cfg(test)]
 mod cache_tests;
+#[cfg(test)]
+mod image_tests;
 #[cfg(test)]
 mod input_tests;
 #[cfg(test)]

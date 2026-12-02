@@ -75,3 +75,9 @@ Date: 2026-11-28
 - **Wiring:** the same pin in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
 - **Why:** the single hole left a rim as wide as the corner radius under the blur on every edge. Host scalar counts: dashboard frame −10 %, card press −25 %, effects transition frame −34 % (docs/m1/p4-speed-estimate.md, "Effects").
 - **Tier:** invisible (ADR 0015), like the hole: the same one-step seam caveat. Its step and pixel counts against the exact path are in the speed doc.
+
+## Amendment, 2026-12-02: natural size and decoded pixels
+- **Blitz patch, pin now `b4c62c9cd60eb7f627f2e31d007f3083aa871768`** (blitz-dom, blitz-paint, blitz-traits; branch `image-natural-size`, one commit on `raster-shadow-cross`):
+  - `b4c62c9c`: `RasterImageData` carries `natural_width`/`natural_height` apart from the pixel size. Layout's intrinsic size, `object-fit` and background sizing use the natural size; paint scales the pixels to it. `NetHandler` gains a defaulted `pixels(url, natural, size, rgba)`, which the image handler takes; `Resource::Image` carries a `RasterImageData`.
+- **Wiring:** the same pin in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
+- **Why:** the core decodes JPEGs itself with jpeg-decoder (ADR 0014, docs/m1/streaming-and-images.md chunk B1a) and hands Blitz the pixels; the scaled decode (B1b) will hand fewer pixels than the image's size without changing the layout. Images Blitz decodes itself (PNG, GIF) keep both sizes equal, so their output is unchanged.
