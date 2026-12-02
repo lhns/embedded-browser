@@ -4,9 +4,9 @@
 //! Streams (`Net::open`) run on their own threads too (`stream.rs`) and report through one
 //! channel.
 //!
-//! [`Request::block_private`]: such requests go through an agent whose resolver keeps only
-//! public addresses (and a WebSocket connects only to one), so the address actually
-//! connected to is checked and a rebinding name is refused too. Refusals are
+//! [`Request::block_private`]: such requests go through an agent whose resolver refuses a
+//! name with any private address (and a WebSocket connects only to checked addresses), so
+//! the addresses actually connected to are checked and a rebinding name is refused too. Refusals are
 //! [`NetError::Unsupported`].
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -15,8 +15,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use embedded_browser::{
-    FileNet, Message, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind,
-    is_private_ip,
+    FileNet, Message, Net, NetError, PRIVATE_REFUSED, ReqId, Request, Response, StreamEvent,
+    StreamKind, is_private_ip,
 };
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::DefaultConnector;
@@ -96,9 +96,8 @@ pub(crate) fn agent(public_only: bool) -> ureq::Agent {
     }
 }
 
-const PRIVATE: &str = "private network address from a public page";
-
-/// ureq's resolver, keeping only the public addresses.
+/// ureq's resolver, refusing a name with any private address (the core's rule,
+/// `embedded_browser::resolve_public`, on the addresses ureq then connects to).
 #[derive(Debug, Default)]
 struct PublicOnly(DefaultResolver);
 
@@ -110,39 +109,29 @@ impl Resolver for PublicOnly {
         timeout: ureq::unversioned::transport::NextTimeout,
     ) -> Result<ResolvedSocketAddrs, ureq::Error> {
         let all = self.0.resolve(uri, config, timeout)?;
-        let mut kept = self.empty();
-        for a in public_only(all.iter().copied())? {
-            kept.push(a);
+        if all.iter().any(|a| is_private_ip(a.ip())) {
+            return Err(ureq::Error::Io(refusal()));
         }
-        Ok(kept)
+        Ok(all)
     }
 }
 
-/// `addrs` less the private ones; the refusal ([`refused`]) if none is left.
-pub(crate) fn public_only(
-    addrs: impl Iterator<Item = std::net::SocketAddr>,
-) -> std::io::Result<Vec<std::net::SocketAddr>> {
-    let kept: Vec<_> = addrs.filter(|a| !is_private_ip(a.ip())).collect();
-    if kept.is_empty() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            PRIVATE,
-        ));
-    }
-    Ok(kept)
+/// The refusal of a private address as an I/O error, which [`refused`] recognises.
+pub(crate) fn refusal() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::PermissionDenied, PRIVATE_REFUSED)
 }
 
-/// Whether `e` is the refusal of [`public_only`]; it becomes `Unsupported`, so the cache
-/// does not answer it with a stale copy.
+/// Whether `e` is a [`refusal`]; it becomes `Unsupported`, so the cache does not answer it
+/// with a stale copy.
 pub(crate) fn refused(e: &std::io::Error) -> bool {
-    e.kind() == std::io::ErrorKind::PermissionDenied && e.to_string() == PRIVATE
+    e.kind() == std::io::ErrorKind::PermissionDenied && e.to_string().starts_with(PRIVATE_REFUSED)
 }
 
 /// A ureq error as the core's.
 pub(crate) fn ureq_error(e: ureq::Error) -> NetError {
     match e {
         ureq::Error::BodyExceedsLimit(_) => NetError::TooLarge,
-        ureq::Error::Io(io) if refused(&io) => NetError::Unsupported(PRIVATE.into()),
+        ureq::Error::Io(io) if refused(&io) => NetError::Unsupported(io.to_string()),
         e => NetError::Failed(e.to_string()),
     }
 }

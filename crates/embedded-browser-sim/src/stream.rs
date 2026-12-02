@@ -13,7 +13,7 @@ use tungstenite::protocol::frame::coding::CloseCode;
 use tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tungstenite::stream::MaybeTlsStream;
 
-use crate::net::{Event, failed, header_list, public_only, refused, ureq_error};
+use crate::net::{Event, failed, header_list, refusal, refused, ureq_error};
 
 type Socket = tungstenite::WebSocket<MaybeTlsStream<TcpStream>>;
 
@@ -219,14 +219,16 @@ fn connect(
         // No redirects: the handshake either completes or the socket fails.
         return tungstenite::client::connect_with_config(req, Some(config), 0);
     }
-    // As `connect_with_config`, but to a public address only.
-    use std::net::ToSocketAddrs;
+    // As `connect_with_config`, but to checked public addresses only.
     let uri = req.uri();
     let host = uri.host().unwrap_or_default();
     let host = host.trim_start_matches('[').trim_end_matches(']');
     let tls = uri.scheme_str() == Some("wss");
     let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });
-    let addrs = public_only((host, port).to_socket_addrs()?)?;
+    let addrs = embedded_browser::resolve_public(host, port).map_err(|e| match e {
+        NetError::Unsupported(_) => refusal(),
+        e => std::io::Error::other(e.to_string()),
+    })?;
     let stream = TcpStream::connect(&addrs[..])?;
     stream.set_nodelay(true)?;
     tungstenite::client_tls_with_config(req, stream, Some(config), None).map_err(|e| match e {

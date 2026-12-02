@@ -104,7 +104,8 @@ pub use blob::{BlobStore, NoStore};
 pub use embedded_graphics_core;
 pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
 pub use net::{
-    FileNet, Method, Net, NetError, ReqId, Request, Response, is_private_ip, is_private_url,
+    FileNet, Method, Net, NetError, PRIVATE_REFUSED, ReqId, Request, Response, is_private_ip,
+    is_private_url, resolve_public,
 };
 pub use net::{Message, StreamEvent, StreamKind};
 pub use panel::{

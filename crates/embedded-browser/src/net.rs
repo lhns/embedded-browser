@@ -119,7 +119,8 @@ impl Request {
 
 /// Whether `ip` is on the private network: loopback, RFC 1918, link-local, CGNAT
 /// (`100.64.0.0/10`), `0.0.0.0/8`, broadcast, IPv6 loopback, unspecified, unique local
-/// (`fc00::/7`) and link-local (`fe80::/10`), and IPv4-mapped forms of these.
+/// (`fc00::/7`) and link-local (`fe80::/10`), and IPv4-mapped (`::ffff:a.b.c.d`) and
+/// IPv4-compatible (`::a.b.c.d`) forms of these.
 pub fn is_private_ip(ip: std::net::IpAddr) -> bool {
     use std::net::IpAddr;
     match ip {
@@ -138,12 +139,101 @@ pub fn is_private_ip(ip: std::net::IpAddr) -> bool {
             if let Some(v4) = v6.to_ipv4_mapped() {
                 return is_private_ip(IpAddr::V4(v4));
             }
-            let first = v6.segments()[0];
+            let s = v6.segments();
             v6.is_loopback()
                 || v6.is_unspecified()
-                || (first & 0xfe00) == 0xfc00
-                || (first & 0xffc0) == 0xfe80
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80
+                // The deprecated `::a.b.c.d`, which some stacks still route as IPv4.
+                || (s[..6] == [0; 6] && s[6] != 0)
         }
+    }
+}
+
+/// Resolve `host` (a name or an address literal, brackets allowed) for a request with
+/// [`Request::block_private`], refusing it if any address is [private](is_private_ip): any,
+/// not just the first, since the connection may use another. Blocking: call it on the
+/// adapter's own thread, just before connecting, and connect to the returned addresses where
+/// the transport allows (that closes the DNS rebinding window between check and connect).
+pub fn resolve_public(host: &str, port: u16) -> Result<Vec<std::net::SocketAddr>, NetError> {
+    use std::net::ToSocketAddrs;
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let addrs: Vec<_> = (host, port)
+        .to_socket_addrs()
+        .map_err(|e| NetError::Failed(format!("resolve {host}: {e}")))?
+        .collect();
+    if addrs.is_empty() {
+        return Err(NetError::Failed(format!("{host} did not resolve")));
+    }
+    if addrs.iter().any(|a| is_private_ip(a.ip())) {
+        return Err(NetError::Unsupported(format!(
+            "{PRIVATE_REFUSED}: {host} resolves to a private address"
+        )));
+    }
+    Ok(addrs)
+}
+
+/// The start of the message of every refusal by [`Request::block_private`].
+pub const PRIVATE_REFUSED: &str = "private network address from a public page";
+
+#[cfg(test)]
+mod private_tests {
+    use super::*;
+
+    #[test]
+    fn private_and_public_addresses() {
+        let p = |s: &str| is_private_ip(s.parse().unwrap());
+        for a in [
+            "10.1.2.3",
+            "127.0.0.1",
+            "0.0.0.0",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.0.1",
+            "169.254.1.1",
+            "100.64.0.1",
+            "100.127.255.255",
+            "255.255.255.255",
+            "::1",
+            "::",
+            "fc00::1",
+            "fdff::1",
+            "fe80::1",
+            "febf::1",
+            "::ffff:10.0.0.1",
+            "::ffff:127.0.0.1",
+            "::ffff:192.168.1.1",
+            "::10.0.0.1",
+        ] {
+            assert!(p(a), "{a}");
+        }
+        for a in [
+            "8.8.8.8",
+            "172.15.0.1",
+            "172.32.0.1",
+            "100.63.0.1",
+            "100.128.0.1",
+            "192.169.0.1",
+            "169.253.0.1",
+            "11.0.0.1",
+            "2001:db8::1",
+            "2606:4700::1",
+            "fec0::1",
+            "::ffff:8.8.8.8",
+        ] {
+            assert!(!p(a), "{a}");
+        }
+    }
+
+    #[test]
+    fn literals_resolve_without_a_network() {
+        for h in ["127.0.0.1", "[::1]", "192.168.1.1", "localhost"] {
+            assert!(
+                matches!(resolve_public(h, 80), Err(NetError::Unsupported(_))),
+                "{h}"
+            );
+        }
+        assert!(resolve_public("8.8.8.8", 443).is_ok());
     }
 }
 

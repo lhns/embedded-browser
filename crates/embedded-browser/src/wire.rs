@@ -38,8 +38,8 @@ use crate::cache::wall_clock;
 use crate::cookies::{self, Jar};
 use crate::encoding;
 use crate::net::{
-    Message, Method, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind, header,
-    is_http, is_private_host, is_public_page,
+    Message, Method, Net, NetError, PRIVATE_REFUSED, ReqId, Request, Response, StreamEvent,
+    StreamKind, header, is_http, is_private_host, is_public_page,
 };
 
 type Completion = (ReqId, Result<Response, NetError>);
@@ -134,7 +134,7 @@ pub(crate) fn refusal(request: &Request) -> Option<NetError> {
     let block = request.block_private || request.initiator.as_deref().is_some_and(is_public_page);
     if block && target.host().is_some_and(|h| is_private_host(&h)) {
         return Some(NetError::Unsupported(format!(
-            "private network address from a public page: {target}"
+            "{PRIVATE_REFUSED}: {target}"
         )));
     }
     None
