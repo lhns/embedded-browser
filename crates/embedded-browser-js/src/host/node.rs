@@ -466,3 +466,20 @@ impl DomState {
         n
     }
 }
+
+#[cfg(test)]
+impl DomState {
+    /// The live wrappers (tests).
+    pub(crate) fn live<'js>(&self, ctx: &Ctx<'js>) -> Vec<Wrapper<'js>> {
+        let raws: Vec<qjs::JSValue> = self.ids.borrow().values().map(|e| e.0).collect();
+        raws.into_iter()
+            .filter_map(|raw| {
+                // SAFETY: an entry is removed by its wrapper's finalizer, so `raw` is live.
+                let v = unsafe {
+                    Value::from_raw(ctx.clone(), qjs::JS_DupValue(ctx.as_raw().as_ptr(), raw))
+                };
+                Wrapper::from_value(&v).ok()
+            })
+            .collect()
+    }
+}

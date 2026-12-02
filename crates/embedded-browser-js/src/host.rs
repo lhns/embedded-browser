@@ -25,10 +25,13 @@ mod dom_api;
 mod events;
 mod net;
 mod node;
+#[cfg(test)]
+mod stats;
 mod stubs;
 mod table;
 mod timers;
 mod views;
+mod web;
 
 use timers::{Fired, Timers};
 
@@ -78,6 +81,8 @@ pub struct QuickJsHost {
     page: Option<Page>,
     /// The JS heap's live bytes and limit, shared with the core.
     meter: JsMeter,
+    /// What `sessionStorage` (and `localStorage` without a store) keeps across pages.
+    memory: Rc<RefCell<web::Memory>>,
     /// Sources a test runs at the next `run_tasks`.
     #[cfg(test)]
     test_eval: Vec<String>,
@@ -89,6 +94,7 @@ impl QuickJsHost {
             options,
             page: None,
             meter: JsMeter::default(),
+            memory: Rc::default(),
             #[cfg(test)]
             test_eval: Vec::new(),
         }
@@ -126,6 +132,11 @@ impl QuickJsHost {
     /// interrupt checks count once).
     pub fn gc_count(&self) -> Option<usize> {
         self.page.as_ref().map(|p| p.engine.gc_count())
+    }
+
+    /// The most the JS heap held on this page, by the engine's own accounting.
+    pub fn heap_peak(&self) -> Option<usize> {
+        self.page.as_ref().map(|p| p.engine.heap().peak)
     }
 
     /// The JS heap in use, by the engine's own accounting.
@@ -173,6 +184,10 @@ pub(crate) struct Shared {
     meter: JsMeter,
     /// The network objects' requests, streams and queue (`host/net.rs`).
     net: RefCell<net::NetState>,
+    /// What `history` and `location` changed on this page (`web.rs`).
+    web: RefCell<web::Web>,
+    /// The host's storage memory.
+    memory: Rc<RefCell<web::Memory>>,
     /// A binding's panic, resumed once the entry is back in Rust (unwinding cannot cross
     /// QuickJS's frames).
     panic: Cell<Option<Box<dyn std::any::Any + Send>>>,
@@ -201,6 +216,7 @@ impl Shared {
         self.timers.borrow_mut().clear_all();
         self.dom.borrow_mut().clear();
         self.net.borrow_mut().clear();
+        self.web.borrow_mut().clear();
     }
 }
 
@@ -235,7 +251,11 @@ struct Entry {
 }
 
 impl Page {
-    fn new(options: &HostOptions, meter: &JsMeter) -> Result<Self, crate::Error> {
+    fn new(
+        options: &HostOptions,
+        meter: &JsMeter,
+        memory: &Rc<RefCell<web::Memory>>,
+    ) -> Result<Self, crate::Error> {
         let limits = Limits {
             memory: options.memory,
             stack: options.stack,
@@ -256,6 +276,8 @@ impl Page {
             dom: RefCell::new(bind::DomState::default()),
             meter: meter.clone(),
             net: RefCell::new(net::NetState::new(meter.clone())),
+            web: RefCell::new(web::Web::default()),
+            memory: memory.clone(),
             panic: Cell::new(None),
         });
         engine
@@ -451,7 +473,7 @@ fn run_jobs(ctx: &Ctx, shared: &Shared) {
 impl ScriptHost for QuickJsHost {
     fn start(&mut self, cx: &mut HostCx, scripts: &[PageScript]) {
         self.page = None;
-        let mut page = match Page::new(&self.options, &self.meter) {
+        let mut page = match Page::new(&self.options, &self.meter, &self.memory) {
             Ok(p) => p,
             Err(e) => {
                 (cx.log)(LogLine::new(
@@ -622,3 +644,9 @@ mod tests;
 
 #[cfg(test)]
 mod net_tests;
+
+#[cfg(test)]
+mod corpus_tests;
+
+#[cfg(test)]
+mod soak_tests;

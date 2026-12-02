@@ -272,6 +272,15 @@ pub trait HostNet {
     /// The page's URL: what relative request URLs resolve against.
     fn page_url(&self) -> &str;
 
+    /// Load `url` (resolved against the page, any origin, `http`, `https` or `file`) as a
+    /// link would, once the host call returns: `location.href = ...`. A later call replaces
+    /// an earlier one. The core ignores a URL it cannot resolve to one of those schemes.
+    fn navigate(&mut self, url: &str);
+
+    /// Go back one page, as [`Browser::back`](crate::Browser::back), once the host call
+    /// returns. Does nothing at the start of the history.
+    fn back(&mut self);
+
     /// The browser's store (`localStorage` lives there). The HTTP cache holds it too, which
     /// is why it is reached through the network.
     fn store(&mut self) -> &mut dyn BlobStore;

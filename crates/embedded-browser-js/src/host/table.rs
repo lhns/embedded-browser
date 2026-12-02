@@ -22,6 +22,7 @@ use rquickjs::{Ctx, Error, Exception, Function, Object, Result, Value, qjs};
 
 use super::bind::{self, MEMBERS, On};
 use super::net;
+use super::web;
 
 /// What a facade call returns.
 type DomResult<T> = std::result::Result<T, DomError>;
@@ -41,6 +42,8 @@ pub(crate) type Construct =
 #[derive(Clone, Copy)]
 pub(crate) enum Read {
     Js(Get),
+    /// A part of the page's URL (`location`).
+    Url(fn(&url::Url) -> String),
     Str(fn(&dyn Dom, NodeHandle) -> String),
     Node(fn(&dyn Dom, NodeHandle) -> Option<NodeHandle>),
     Int(fn(&dyn Dom, NodeHandle) -> i32),
@@ -164,14 +167,16 @@ impl Member {
     }
 }
 
-/// Every row: the base list, then the network's. A row's index is its `magic`.
-const COUNT: usize = MEMBERS.len() + net::MEMBERS.len();
+/// Every row: the base list, then the network's, then phase 3's. A row's index is its `magic`.
+const COUNT: usize = MEMBERS.len() + net::MEMBERS.len() + web::MEMBERS.len();
 
 const fn member(i: usize) -> &'static Member {
     if i < MEMBERS.len() {
         &MEMBERS[i]
-    } else {
+    } else if i < MEMBERS.len() + net::MEMBERS.len() {
         &net::MEMBERS[i - MEMBERS.len()]
+    } else {
+        &web::MEMBERS[i - MEMBERS.len() - net::MEMBERS.len()]
     }
 }
 
@@ -454,6 +459,7 @@ fn shape(magic: c_int) -> Shape {
 fn read<'js>(ctx: &Ctx<'js>, this: &Value<'js>, read: Read) -> Result<Value<'js>> {
     match read {
         Read::Js(f) => f(ctx, this),
+        Read::Url(f) => string(ctx, &f(&web::current(ctx)?)),
         Read::Str(f) => string(
             ctx,
             &bind::on_node(ctx, this, |d, n| f(d, n))?.unwrap_or_default(),

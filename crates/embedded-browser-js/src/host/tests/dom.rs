@@ -373,8 +373,8 @@ fn many_wrappers_nodes_and_strings_stay_within_the_shared_budget() {
 
 /// The dashboard's `render()` (testpages/js/dashboard): a template card is cloned, a click
 /// listener is added to a button inside the clone, then the card is appended. The listener
-/// survives the function and a collection. `location`, `localStorage`, `fetch` and
-/// `WebSocket` are phase 2 and 3, so a small prelude stands in for them.
+/// survives the function and a collection. `fetch` and `WebSocket` are stand-ins here; the corpus
+/// tests run the real ones against the fixtures.
 #[test]
 fn the_dashboard_renders_its_cards_from_the_template_and_their_toggles_work() {
     let index = include_str!("../../../../../testpages/js/dashboard/index.html");
@@ -392,9 +392,6 @@ fn the_dashboard_renders_its_cards_from_the_template_and_their_toggles_work() {
            .toggle:not([hidden]){{display:block;width:200px;height:50px;margin:0}}</style>
          {body}
          <script>
-           globalThis.location = {{ origin: 'http://panel.local:8123' }};
-           globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
-           globalThis.performance = globalThis.performance || {{ now: () => 0 }};
            globalThis.WebSocket = class {{ send() {{}} addEventListener() {{}} }};
            globalThis.fetch = (url, opts) => {{
              console.log('fetch', (opts && opts.method) || 'GET', url.replace(location.origin, ''), (opts && opts.body) || '');

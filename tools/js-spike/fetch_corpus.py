@@ -20,6 +20,7 @@ import hashlib
 import io
 import re
 import sys
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -141,10 +142,19 @@ def home_assistant() -> None:
 
 
 def main() -> None:
-    tasmota()
-    esphome()
-    if "--no-ha" not in sys.argv:
-        home_assistant()
+    # A digest mismatch always fails (sys.exit in `get`). With --skip-on-network-error a download
+    # that fails for a network reason is a warning and exit 0, so CI skips the corpus tests that
+    # need the scripts instead of failing on an outage.
+    try:
+        tasmota()
+        esphome()
+        if "--no-ha" not in sys.argv:
+            home_assistant()
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        if "--skip-on-network-error" not in sys.argv:
+            raise
+        print(f"::warning::corpus scripts not fetched ({e}); their tests are skipped")
+        return
     print(f"done: {OUT}")
 
 

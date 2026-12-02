@@ -26,6 +26,7 @@ use super::node::{self, NodeObj, Wrapper};
 use super::stubs;
 use super::table::{self, Argv, Iface, Member, Method, Read, Stub, Write};
 use super::views;
+use super::web;
 
 pub(crate) use super::node::DomState;
 
@@ -99,6 +100,10 @@ pub(crate) enum Keep {
     /// The stub, made on first use.
     Stub,
     ClassListMethods,
+    /// The `location` object.
+    Location,
+    /// `Reflect.get`, for the form's trap.
+    ReflectGet,
 }
 
 pub(crate) fn kept<'js>(ctx: &Ctx<'js>, s: &Shared, k: Keep) -> Result<Option<Value<'js>>> {
@@ -165,6 +170,19 @@ pub(crate) enum On {
     EsK,
     Ws,
     WsK,
+    /// `Node.TEXT_NODE` and the other node types.
+    NodeK,
+    // Phase 3 (`web.rs`).
+    SelectEl,
+    OptionEl,
+    Location,
+    History,
+    Storage,
+    Navigator,
+    Css,
+    XPath,
+    FormTraps,
+    WebGlobal,
 }
 
 /// The bound members (docs/js/j2-design.md, section 12: the binding pattern). Facade rows
@@ -263,6 +281,12 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Node, c"remove", 0, api::remove),
     Member::call(On::Node, c"before", 0, api::before),
     Member::call(On::Node, c"after", 0, api::after),
+    // ---- Node's constants (on the constructor and the prototype) ----
+    Member::konst(On::NodeK, c"ELEMENT_NODE", 1),
+    Member::konst(On::NodeK, c"TEXT_NODE", 3),
+    Member::konst(On::NodeK, c"COMMENT_NODE", 8),
+    Member::konst(On::NodeK, c"DOCUMENT_NODE", 9),
+    Member::konst(On::NodeK, c"DOCUMENT_FRAGMENT_NODE", 11),
     // ---- Element ----
     Member::get(
         On::Element,
@@ -351,7 +375,12 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(
         On::Document,
         c"activeElement",
-        Read::Node(|d, _| d.focused().or_else(|| d.body())),
+        Read::Node(|d, _| {
+            // Blitz reports the root when nothing has focus.
+            d.focused()
+                .filter(|&n| Some(n) != d.document_element())
+                .or_else(|| d.body())
+        }),
     ),
     Member::get(On::Document, c"readyState", Read::Js(api::ready_state)),
     Member::method(
@@ -369,6 +398,8 @@ pub(crate) const MEMBERS: &[Member] = &[
         0,
         api::create_fragment,
     ),
+    Member::get(On::Document, c"location", Read::Js(web::location)),
+    Member::call(On::Document, c"evaluate", 1, web::document_evaluate),
     // ---- Event ----
     Member::get(On::Event, c"type", Read::Js(ev::event_type)),
     Member::get(On::Event, c"target", Read::Js(ev::event_target)),
@@ -454,6 +485,20 @@ pub(crate) const MEMBERS: &[Member] = &[
         Read::Str(|d, n| d.text(n)),
         Write::Js(api::set_text),
     ),
+    Member::call(On::HTMLElement, c"focus", 0, web::focus),
+    Member::call(On::HTMLElement, c"blur", 0, web::blur),
+    Member::call(
+        On::HTMLElement,
+        c"getBoundingClientRect",
+        0,
+        web::bounding_rect,
+    ),
+    Member::method(
+        On::HTMLElement,
+        c"scrollIntoView",
+        0,
+        Method::Stub("scrollIntoView", Stub::Undefined),
+    ),
     // ---- form controls (input, select, textarea, button, option) ----
     Member::reflect(On::Control, c"name", "name"),
     Member::get(On::Control, c"type", Read::Str(api::control_type)),
@@ -518,6 +563,42 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     Member::get(On::Form, c"elements", Read::Js(api::form_elements)),
     Member::reflect(On::Form, c"name", "name"),
+    Member::prop(
+        On::SelectEl,
+        c"value",
+        Read::Str(web::select_value),
+        Write::Str(web::set_select_value),
+    ),
+    Member::prop(
+        On::SelectEl,
+        c"selectedIndex",
+        Read::Int(web::selected_index_read),
+        Write::Str(web::set_selected_index),
+    ),
+    Member::get(On::SelectEl, c"options", Read::List(web::select_options)),
+    Member::prop(
+        On::OptionEl,
+        c"value",
+        Read::Str(web::option_value),
+        Write::Attr("value"),
+    ),
+    Member::prop(
+        On::OptionEl,
+        c"selected",
+        Read::Bool(web::option_selected),
+        Write::Bool(web::set_option_selected),
+    ),
+    Member::get(
+        On::OptionEl,
+        c"text",
+        Read::Str(|d, n| {
+            d.text(n)
+                .split_ascii_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        }),
+    ),
+    Member::get(On::OptionEl, c"index", Read::Int(web::option_index)),
     Member::get(On::Template, c"content", Read::Js(api::template_content)),
     Member::get(On::Table, c"rows", Read::List(api::table_rows)),
     Member::prop(
@@ -573,10 +654,20 @@ pub(crate) const IFACES: &[Iface] = &[
         Some(On::Input),
         None,
     ),
-    iface(c"HTMLSelectElement", Some(If::Control), None, None),
+    iface(
+        c"HTMLSelectElement",
+        Some(If::Control),
+        Some(On::SelectEl),
+        None,
+    ),
     iface(c"HTMLTextAreaElement", Some(If::Control), None, None),
     iface(c"HTMLButtonElement", Some(If::Control), None, None),
-    iface(c"HTMLOptionElement", Some(If::Control), None, None),
+    iface(
+        c"HTMLOptionElement",
+        Some(If::Control),
+        Some(On::OptionEl),
+        None,
+    ),
     iface(c"HTMLAnchorElement", Some(If::HTMLElement), None, None),
     iface(
         c"HTMLTemplateElement",
@@ -627,6 +718,12 @@ pub(crate) const IFACES: &[Iface] = &[
         None,
         Some(On::DOMParser),
         Some(api::new_parser),
+    ),
+    iface(
+        c"XPathEvaluator",
+        None,
+        Some(On::XPath),
+        Some(web::new_xpath),
     ),
     iface(c"Blob", None, None, Some(stubs::new_empty)),
     iface(c"File", Some(If::Blob), None, Some(stubs::new_empty)),
@@ -687,6 +784,7 @@ pub(crate) enum If {
     MessageEvent,
     ProgressEvent,
     DOMParser,
+    XPathEvaluator,
     Blob,
     File,
     ShadowRoot,
@@ -710,18 +808,31 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     table::install(ctx, &console, On::Console)?;
     g.set("console", console)?;
 
+    let symbol: Object = g.get("Symbol")?;
+    let tag: Value = symbol.get("toStringTag")?;
     let mut protos: Vec<Object> = Vec::with_capacity(IFACES.len());
     for (i, row) in IFACES.iter().enumerate() {
         let proto = Object::new(ctx.clone())?;
         if let Some(p) = row.parent {
-            proto.set_prototype(Some(&protos[p]))?;
+            if i == If::HTMLFormElement as usize {
+                proto.set_prototype(Some(&named_access(ctx, &protos[p])?))?;
+            } else {
+                proto.set_prototype(Some(&protos[p]))?;
+            }
         }
         if let Some(on) = row.rows {
             table::install(ctx, &proto, on)?;
         }
         if !row.name.is_empty() {
             let f = table::constructor(ctx, i, &proto)?;
-            g.set(row.name.to_str().unwrap_or(""), f)?;
+            let name = row.name.to_str().unwrap_or("");
+            g.set(name, f)?;
+            // `String(event)` is `[object Event]`, as Tasmota's first request shows.
+            proto.set(tag.clone(), name)?;
+            if i == If::Node as usize {
+                table::install(ctx, &proto, On::NodeK)?;
+                table::install(ctx, &g.get::<_, Object>(name)?, On::NodeK)?;
+            }
         }
         protos.push(proto);
     }
@@ -736,6 +847,8 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
         table::install(ctx, &o, on)?;
         keep(ctx, shared, k, o.into_value());
     }
+    let reflect: Object = g.get("Reflect")?;
+    keep(ctx, shared, Keep::ReflectGet, reflect.get("get")?);
     keep(ctx, shared, Keep::Function, g.get("Function")?);
     keep(ctx, shared, Keep::Proxy, g.get("Proxy")?);
 
@@ -749,7 +862,26 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     drop(st);
     // The network objects (chunk 5), whose events inherit from `Event`.
     super::net::install(ctx, shared)?;
+    web::install(ctx, shared)?;
     Ok(())
+}
+
+/// The prototype above `HTMLFormElement.prototype`: a proxy over an empty object that inherits
+/// from `base`, whose `get` trap answers `form.fieldName` for a name no member has
+/// (`web::form_trap_get`). Being a plain prototype, it leaves `instanceof` alone.
+fn named_access<'js>(ctx: &Ctx<'js>, base: &Object<'js>) -> Result<Object<'js>> {
+    let target = Object::new(ctx.clone())?;
+    target.set_prototype(Some(base))?;
+    let traps = Object::new(ctx.clone())?;
+    table::install(ctx, &traps, On::FormTraps)?;
+    // SAFETY: live values of this context; the result is owned by the returned Value.
+    let v = unsafe {
+        let raw =
+            rquickjs::qjs::JS_NewProxy(ctx.as_raw().as_ptr(), target.as_raw(), traps.as_raw());
+        Value::from_raw(ctx.clone(), raw)
+    };
+    v.into_object()
+        .ok_or_else(|| Exception::throw_internal(ctx, "form proxy"))
 }
 
 // ---- what the table's facade rows use ----
@@ -874,7 +1006,7 @@ fn set_interval<'js>(
     add_timer(ctx, args, true)
 }
 
-fn clear_timer<'js>(
+pub(crate) fn clear_timer<'js>(
     ctx: &Ctx<'js>,
     _this: &Value<'js>,
     args: &Argv<'_, 'js>,
@@ -900,7 +1032,27 @@ fn add_timer<'js>(ctx: &Ctx<'js>, args: &Argv<'_, 'js>, repeat: bool) -> Result<
     for i in 2..args.len() {
         entry.set(i - 1, args.get(i))?;
     }
-    let delay = args.number(1)?.unwrap_or(0.0);
+    schedule(ctx, &s, entry, args.number(1)?.unwrap_or(0.0), repeat)
+}
+
+/// `requestAnimationFrame(callback)`: a timer of 16 ms.
+pub(crate) fn request_frame<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let entry = Array::new(ctx.clone())?;
+    entry.set(0, args.get(0))?;
+    schedule(ctx, &*shared(ctx)?, entry, 16.0, false)
+}
+
+fn schedule<'js>(
+    ctx: &Ctx<'js>,
+    s: &Shared,
+    entry: Array<'js>,
+    delay: f64,
+    repeat: bool,
+) -> Result<Value<'js>> {
     let id = s.timers.borrow_mut().add(
         s.now.get(),
         delay,
