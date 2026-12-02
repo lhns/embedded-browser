@@ -36,6 +36,8 @@ use image as _;
 fn main() {
     #[cfg(target_os = "espidf")]
     esp_idf_sys::link_patches();
+    #[cfg(target_os = "espidf")]
+    println!("probe: {:?}", embedded_browser_esp::EspNetConfig::default());
     #[cfg(all(target_os = "espidf", feature = "qemu"))]
     platform::qemu_psram();
 

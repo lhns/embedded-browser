@@ -55,6 +55,8 @@ embedded-browser = { path = "../../crates/embedded-browser", optional = true }
 esp-idf-sys = { version = "0.39", features = ["std", "binstart"] }
 # esp-idf-sys 0.39 checks libc's struct layouts and needs 0.2.190 or newer.
 libc = "0.2.190"
+# Probe: compile the ESP adapters for the P4 (no board uses them yet).
+embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
 
 [build-dependencies]
 embuild = { version = "0.33.7", features = ["espidf"] }
