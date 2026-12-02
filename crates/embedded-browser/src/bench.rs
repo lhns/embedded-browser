@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use embedded_graphics_core::prelude::Point;
 
-pub use crate::phase::{Phase, take as take_phases};
+use crate::instrument::{Phase, take_phases};
 use crate::{Browser, Config, Net, NetError, ReqId, Request, Response, TouchEvent};
 
 pub const DRAG_STEPS: usize = 10;

@@ -47,10 +47,26 @@ mod route;
 mod script;
 mod strips;
 mod wire;
-#[cfg(feature = "alloc-tag")]
-pub use phase::{Mark, ON_MARK};
-#[cfg(feature = "alloc-tag")]
-pub use strips::STRIP_ALLOC;
+#[cfg(test)]
+use engine::CUT_SHORT_ID;
+
+/// Hooks and counters for tools/measure and the speed suite. Not part of the API: it can
+/// change without notice.
+#[doc(hidden)]
+#[cfg(any(feature = "alloc-tag", feature = "bench"))]
+pub mod instrument {
+    /// Load phase timers (feature `bench`, docs/m1/p4-speed-estimate.md).
+    #[cfg(feature = "bench")]
+    pub use crate::phase::{Phase, take as take_phases};
+    /// Heap attribution (feature `alloc-tag`, docs/m1/heap.md).
+    #[cfg(feature = "alloc-tag")]
+    pub use crate::{
+        cost::PageCounts,
+        engine::CUT_SHORT_ID,
+        phase::{Mark, ON_MARK},
+        strips::STRIP_ALLOC,
+    };
+}
 
 #[cfg(test)]
 mod cache_tests;
@@ -72,8 +88,6 @@ mod tests;
 mod truncate_tests;
 
 pub use blob::{BlobStore, NoStore};
-#[doc(hidden)]
-pub use cost::PageCounts;
 pub use embedded_graphics_core;
 pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
 pub use net::{FileNet, Method, Net, NetError, ReqId, Request, Response};
@@ -294,11 +308,6 @@ impl DamageRects {
         self.0.push(r);
     }
 }
-
-/// The `id` of the note at the end of a page that was cut short (docs/m1/truncate.md). Its
-/// `data-shown` attribute is the number of the document's bytes shown; a note written after
-/// the page's scripts ran has none.
-pub const CUT_SHORT_ID: &str = "embedded-browser-cut-short";
 
 /// How the last document navigation went; see [`Browser::load_status`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -685,13 +694,15 @@ impl<N: Net, S: BlobStore, H: ScriptHost> Browser<N, S, H> {
     /// Images shown and images that got the grey placeholder on the current page, for
     /// measurement tools.
     #[doc(hidden)]
+    #[cfg(feature = "alloc-tag")]
     pub fn image_counts(&self) -> (usize, usize) {
         self.engine.image_counts()
     }
 
     /// What the current page holds once laid out, for measurement tools.
     #[doc(hidden)]
-    pub fn page_counts(&self) -> Option<PageCounts> {
+    #[cfg(feature = "alloc-tag")]
+    pub fn page_counts(&self) -> Option<instrument::PageCounts> {
         self.engine.page_counts()
     }
 

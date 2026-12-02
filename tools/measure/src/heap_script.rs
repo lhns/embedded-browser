@@ -11,9 +11,10 @@
 use std::path::PathBuf;
 
 use embedded_browser::embedded_graphics_core::prelude::Point;
+use embedded_browser::instrument::CUT_SHORT_ID;
 use embedded_browser::{
-    Browser, CUT_SHORT_ID, Config, DomEvent, FileNet, HostCx, JsMeter, NetError, NodeHandle,
-    Outcome, PageScript, ReqId, Response, ScriptHost, TouchEvent,
+    Browser, Config, DomEvent, FileNet, HostCx, JsMeter, NetError, NodeHandle, Outcome, PageScript,
+    ReqId, Response, ScriptHost, TouchEvent,
 };
 
 use crate::alloc::{self, Cat};

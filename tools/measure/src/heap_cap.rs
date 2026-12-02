@@ -22,10 +22,8 @@ use std::process::Command;
 
 use std::collections::VecDeque;
 
-use embedded_browser::{
-    Browser, CUT_SHORT_ID, Config, FileNet, Limits, Mark, Net, NetError, ON_MARK, ReqId, Request,
-    Response,
-};
+use embedded_browser::instrument::{CUT_SHORT_ID, Mark, ON_MARK};
+use embedded_browser::{Browser, Config, FileNet, Limits, Net, NetError, ReqId, Request, Response};
 
 use crate::alloc::{self, Cat};
 use crate::gen_pages::{

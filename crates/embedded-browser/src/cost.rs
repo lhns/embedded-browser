@@ -259,6 +259,7 @@ pub(crate) fn layout_cost(doc: &BaseDocument) -> usize {
     cost_of(&walk(doc, |_, _| true))
 }
 
+#[cfg(feature = "alloc-tag")]
 pub(crate) fn page_counts(doc: &BaseDocument) -> PageCounts {
     let mut c = walk(doc, |_, _| true);
     // Anonymous blocks hold text layouts too, so these come from the whole slab.

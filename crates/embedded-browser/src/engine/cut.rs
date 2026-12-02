@@ -12,6 +12,11 @@ use crate::dom::{self};
 use crate::phase::{Phase, timed};
 use crate::script::{LogLevel, LogLine};
 
+/// The `id` of the note at the end of a page that was cut short (docs/m1/truncate.md). Its
+/// `data-shown` attribute is the number of the document's bytes shown; a note written after
+/// the page's scripts ran has none.
+pub const CUT_SHORT_ID: &str = "embedded-browser-cut-short";
+
 /// How long the first cut waits for the subresources still in flight once the page is styled
 /// (ms after the first attempt, once the head's stylesheets are in). Until they are in, the cut must hold room for them: an image
 /// still loading cost a test page a quarter of its text (docs/m1/truncate.md). Meanwhile nothing
@@ -290,10 +295,7 @@ fn cut_short_note(doc: &mut BaseDocument, parsed: Option<usize>, total: usize) {
     // For hosts and tools: `Browser::element_by_id(CUT_SHORT_ID)` finds the note, and its
     // `data-shown` is the input bytes shown. Without a figure (scripts ran) the note says only
     // that the page was cut.
-    let mut attrs = vec![
-        attr("style", style.into()),
-        attr("id", crate::CUT_SHORT_ID.into()),
-    ];
+    let mut attrs = vec![attr("style", style.into()), attr("id", CUT_SHORT_ID.into())];
     let text = match parsed {
         Some(parsed) => {
             attrs.push(attr("data-shown", parsed.to_string()));

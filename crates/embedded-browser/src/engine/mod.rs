@@ -49,6 +49,9 @@ mod input;
 mod load;
 mod render;
 
+#[cfg(any(test, feature = "alloc-tag"))]
+pub use self::cut::CUT_SHORT_ID;
+
 pub(crate) use self::load::font_ctx;
 pub(crate) use self::render::{BAYER, new_renderer, to_rgb565};
 #[cfg(test)]
@@ -401,6 +404,7 @@ impl Engine {
         self.doc.as_ref()
     }
 
+    #[cfg(feature = "alloc-tag")]
     pub fn page_counts(&self) -> Option<crate::cost::PageCounts> {
         self.doc.as_ref().map(crate::cost::page_counts)
     }
@@ -431,6 +435,7 @@ impl Engine {
     }
 
     /// Images shown and images that got the placeholder on this page.
+    #[cfg(feature = "alloc-tag")]
     pub fn image_counts(&self) -> (usize, usize) {
         self.image_counts
     }
