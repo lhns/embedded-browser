@@ -2,9 +2,8 @@
 
 use std::collections::HashMap;
 
-use blitz_dom::{BaseDocument, Node, NodeId};
-
 use super::PageRect;
+use blitz_dom::{BaseDocument, Node, NodeId};
 
 /// Each box's visual rect from the last resolve, indexed by the node's slot, and for the
 /// boxes that paint outside their border box (shadows, outline) what they paint there.

@@ -12,7 +12,8 @@ use embedded_graphics_core::prelude::Point;
 use keyboard_types::{Code, Key as KbKey, Location, Modifiers, NamedKey};
 
 use super::host::HostEnv;
-use super::{Engine, PageRect, content_height, fixed_boxes, fixed_rects, lock, scroll_row_of};
+use super::render::{content_height, fixed_boxes, fixed_rects, scroll_row_of};
+use super::{Engine, PageRect, lock};
 use crate::dom::{self, EngineNet};
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
 use crate::script::ScriptHost;
