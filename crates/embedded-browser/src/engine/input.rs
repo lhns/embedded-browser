@@ -14,12 +14,13 @@ use keyboard_types::{Code, Key as KbKey, Location, Modifiers, NamedKey};
 use super::host::HostEnv;
 use super::render::{content_height, fixed_boxes, fixed_rects, in_fixed, scroll_row_of};
 use super::{Engine, PageRect, lock};
+use crate::ScrollMode;
 use crate::dom::{self, EngineNet};
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
 use crate::script::ScriptHost;
 
 /// A finger that is down: a tap until it moves more than `Config::tap_slop`, then a drag
-/// that scrolls the page.
+/// that scrolls the page, or in page mode a swipe that flips it on release.
 pub(super) struct Touch {
     start: Point,
     last: Point,
@@ -96,6 +97,7 @@ impl Engine {
             }
             TouchEvent::Move(p) => {
                 let slop = i32::from(self.config.tap_slop);
+                let page = self.page_mode();
                 let Some(t) = self.touch.as_mut() else { return };
                 let mut cancel = false;
                 if !t.dragged {
@@ -105,6 +107,14 @@ impl Engine {
                     }
                     t.dragged = true;
                     cancel = !t.swallowed;
+                }
+                if page {
+                    // A swipe: nothing moves until the finger lifts.
+                    if cancel {
+                        let ev = UiEvent::PointerCancel(pointer(p, scroll, false));
+                        self.send(net, sink, host, ev, None);
+                    }
+                    return;
                 }
                 let dy = t.last.y - p.y;
                 t.last = p;
@@ -120,7 +130,9 @@ impl Engine {
             }
             TouchEvent::Up(p) => {
                 let Some(t) = self.touch.take() else { return };
-                if t.dragged {
+                if t.dragged && self.page_mode() {
+                    self.swipe(t.start, p);
+                } else if t.dragged {
                     self.start_fling(&t.samples, now);
                 } else if !t.swallowed {
                     let ev = UiEvent::PointerUp(pointer(p, scroll, false));
@@ -175,9 +187,29 @@ impl Engine {
         })
     }
 
-    /// Whether a finger is dragging the page or a fling is running.
+    /// Whether a finger is dragging the page or a fling is running. Never in page mode,
+    /// where the page moves only by whole flips.
     pub(super) fn scrolling(&self) -> bool {
-        self.fling.is_some() || self.touch.as_ref().is_some_and(|t| t.dragged)
+        self.fling.is_some() || self.touch.as_ref().is_some_and(|t| t.dragged) && !self.page_mode()
+    }
+
+    fn page_mode(&self) -> bool {
+        matches!(self.config.scroll, ScrollMode::Page { .. })
+    }
+
+    /// A page-mode swipe from `start` to `end`: a vertical one over 1/8 of the screen flips
+    /// one page against the finger's direction.
+    fn swipe(&mut self, start: Point, end: Point) {
+        let (dx, dy) = (end.x - start.x, start.y - end.y);
+        if dy.abs() > dx.abs() && dy.abs() >= i32::from(self.config.height / 8).max(1) {
+            self.flip(f64::from(dy.signum()));
+        }
+    }
+
+    /// Scroll by one [`crate::Config::page_step`] down (`dir` 1) or up (-1), within the page.
+    pub fn flip(&mut self, dir: f64) -> bool {
+        self.fling = None;
+        self.scroll_by(dir * f64::from(self.config.page_step()))
     }
 
     fn start_fling(&mut self, samples: &[(f64, i32)], now: f64) {
