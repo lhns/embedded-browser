@@ -9,8 +9,8 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use embedded_browser::{
-    BlobStore, Browser, Config, Limits, LoadStatus, Net, NetError, ReqId, Request, Response,
-    ScriptHost,
+    BlobStore, Browser, Config, Limits, LoadStatus, Net, NetError, Presented, ReqId, Request,
+    Response, ScriptHost,
 };
 use embedded_browser_esp::{EspLcdPanel, EspNet, EspNetConfig, HeapReport, spawn_psram};
 use esp_idf_svc::eth::{BlockingEth, EspEth, EthDriver};
@@ -90,7 +90,11 @@ fn run(mut panel: EspLcdPanel, eth_up: bool) {
     println!("eb: heap load: {}", HeapReport::now());
 
     let t = Instant::now();
-    let damage = browser.render(&mut panel).expect("draw to panel");
+    // Through the panel backend (ADR 0013): QEMU's panel copies on draw, so it is never busy.
+    let damage = match browser.present(&mut panel).expect("draw to panel") {
+        Presented::Done { damage, .. } => damage,
+        Presented::Deferred { .. } => panic!("the QEMU panel was busy"),
+    };
     println!(
         "eb: render {} ms, {} rects, {} px",
         t.elapsed().as_millis(),

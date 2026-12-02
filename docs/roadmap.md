@@ -256,10 +256,8 @@ flowchart TB
 | P4 malloc threshold on hardware | ⛔ blocked | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. |
 | Unexplained 64 MB allocation abort | ⚠ open | One local run of the ESP32-P4 emulator aborted on a 64 MB memory request during the drawing-speed work, and nobody knows yet what asked for it. |
 | Design: e-paper panel support | ✔ done · unrated | Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs. |
-| SPI panels reuse a busy buffer | ⚠ open | On SPI and I80 displays the transfer buffer is reused before the previous transfer finished. |
-| Panel backends and refresh policy | ○ next | Screens get a common driver interface that knows partial and full refreshes, and the browser picks the right one. |
-| Page flipping instead of dragging | ⛔ blocked | On e-paper a swipe turns the page by a screen instead of scrolling smoothly. |
-| E-paper mode in the simulator | ⛔ blocked | The PC simulator can pretend to be an e-paper screen, with slow refreshes and ghosting, so e-paper can be tested without a board. |
+| Page flipping instead of dragging | ○ next | On e-paper a swipe turns the page by a screen instead of scrolling smoothly. |
+| E-paper mode in the simulator | ○ next | The PC simulator can pretend to be an e-paper screen, with slow refreshes and ghosting, so e-paper can be tested without a board. |
 | E-paper estimates on S3 emulator | ○ next | Speed and memory estimates for e-paper on the ESP32-S3, measured in the emulator. |
 | FastEPD driver and PaperS3 firmware | ⛔ blocked | The real e-paper driver for the M5Stack PaperS3 and its board firmware. |
 | Sleep for e-paper dashboards | ⛔ blocked | Battery dashboards sleep between updates and wake on a timer or button. |
@@ -298,7 +296,8 @@ flowchart TB
 - `js-j2-corpus-soak`: Corpus pages and a simulated day
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
-- `plat-epd-e2-refresh-model`: Panel backends and refresh policy
+- `plat-epd-e3-page-flip`: Page flipping instead of dragging
+- `plat-epd-e4-sim-panel`: E-paper mode in the simulator
 - `eng-image-b1b-scaled-decode`: Decode images at display size
 - `eng-stream-a1-cut-instead-of-refuse`: Cut big pages, do not refuse
 
@@ -307,10 +306,6 @@ flowchart TB
 - `js-defect-s3-gcc-mismatch`: Mixed GCC releases on the ESP32-S3
 - `plat-defect-p4-qemu-alloc-abort`: Unexplained 64 MB allocation abort
 - `plat-epd-e5-s3-qemu`: E-paper estimates on S3 emulator
-
-**hardware**
-
-- `plat-defect-esp-spi-bounce`: SPI panels reuse a busy buffer
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -342,7 +337,7 @@ Generated on 2026-12-02.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 29 done</summary>
+<details><summary><b>Dec 2026</b>: 31 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -372,7 +367,9 @@ Generated on 2026-12-02.
 - `eng-engine-split`: Split the engine file into modules (✔ done · unrated). Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it.
 - `eng-image-b1a-jpeg-decoder`: jpeg-decoder replaces zune-jpeg (✔ done · unrated). Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller.
 - `js-j2-dom-bindings`: DOM bindings and events for scripts (✔ done · unrated). Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity.
+- `plat-defect-esp-spi-bounce`: SPI panels reuse a busy buffer (✔ fixed). On SPI and I80 displays the transfer buffer is reused before the previous transfer finished.
 - `plat-epd-e1-pixel-format`: Pixel formats beyond RGB565 (✔ done · unrated). The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported.
+- `plat-epd-e2-refresh-model`: Panel backends and refresh policy (✔ done · unrated). Screens get a common driver interface that knows partial and full refreshes, and the browser picks the right one.
 
 </details>
 
@@ -451,7 +448,7 @@ Generated on 2026-12-02.
 Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 62 nodes (49 done, 5 next, 1 blocked, 6 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 24 nodes (10 done, 4 next, 9 blocked, 1 parked)
+- [plat - platform](roadmap/tracks/plat.md): 24 nodes (12 done, 4 next, 7 blocked, 1 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 32 nodes (17 done, 3 next, 6 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)
