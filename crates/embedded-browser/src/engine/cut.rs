@@ -2,11 +2,9 @@
 
 use blitz_dom::{BaseDocument, NodeId};
 
+use super::damage::{Bounds, border_rect, box_owner, collect_bounds};
 use super::input::is_control;
-use super::{
-    Bounds, Engine, border_rect, box_owner, collect_bounds, fixed_boxes, image_pixels, in_fixed,
-    lock,
-};
+use super::{Engine, fixed_boxes, image_pixels, in_fixed, lock};
 use crate::cost::{self, IMAGE_PIXEL};
 use crate::dom::{self};
 use crate::phase::{Phase, timed};
