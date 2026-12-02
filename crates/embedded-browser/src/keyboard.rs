@@ -7,7 +7,7 @@
 //!   point of the keyboard hits a key or the gap beside one. A key is drawn inset in its cell.
 //! - **Raster:** the same anyrender scene, vello_cpu and Parley as the page, with the
 //!   bundled font. The keyboard is drawn row by row into a row-sized canvas and converted
-//!   to RGB565 into one cache buffer, `width * height` pixels. The cache always equals what
+//!   to the panel's pixel format into one cache buffer, `width * height` pixels. The cache always equals what
 //!   is on screen: a press or release redraws that key's cell only (the pressed key is
 //!   drawn highlighted), and a layer or shift change redraws all rows. Dithering is keyed
 //!   on screen coordinates.
@@ -22,8 +22,9 @@ use parley::{
 };
 use peniko::{Color, Fill};
 
-use crate::engine::{BAYER, font_ctx, new_renderer, to_rgb565};
+use crate::engine::{font_ctx, new_renderer};
 use crate::events::{Key, NodeHandle};
+use crate::pixel::PanelPixel;
 use crate::{DamageRects, Rect};
 
 /// Backspace repeats after this long held (ms), then at the interval.
@@ -80,7 +81,7 @@ struct KeyCell {
     cell: Rect,
 }
 
-pub(crate) struct Keyboard {
+pub(crate) struct Keyboard<P: PanelPixel> {
     rect: Rect,
     layer: Layer,
     shift: Shift,
@@ -96,10 +97,10 @@ pub(crate) struct Keyboard {
     all: bool,
     /// Keys to redraw and rewrite.
     dirty: Vec<usize>,
-    gfx: Option<Gfx>,
+    gfx: Option<Gfx<P>>,
 }
 
-impl Keyboard {
+impl<P: PanelPixel> Keyboard<P> {
     /// A keyboard for a `width` by `height` screen, on the numbers layer for a numeric field.
     pub fn new(width: u16, height: u16, field: NodeHandle, numeric: bool) -> Self {
         let kb_h = crate::Config::keyboard_height_for(height);
@@ -155,9 +156,9 @@ impl Keyboard {
     /// Heap held while shown: the cache buffer and the RGBA scratch of one row. vello_cpu's
     /// own canvas for a row comes on top and is not counted.
     pub fn bytes(&self) -> usize {
-        self.gfx
-            .as_ref()
-            .map_or(0, |g| g.px.capacity() * 2 + g.rgba.capacity())
+        self.gfx.as_ref().map_or(0, |g| {
+            g.px.capacity() * size_of::<P::Px>() + g.rgba.capacity()
+        })
     }
 
     /// Redraw everything at the next render.
@@ -277,7 +278,7 @@ impl Keyboard {
     /// keyboard, so a full redraw is one write and a key is one cell.
     pub fn render<E>(
         &mut self,
-        sink: &mut impl FnMut(Rect, &[u16]) -> Result<(), E>,
+        sink: &mut impl FnMut(Rect, &[P::Px]) -> Result<(), E>,
         out: &mut DamageRects,
     ) -> Result<(), E> {
         if !self.is_dirty() {
@@ -299,7 +300,7 @@ impl Keyboard {
             gfx.px.clear();
             gfx.px.resize(
                 usize::from(self.rect.width) * usize::from(self.rect.height),
-                0,
+                P::WHITE,
             );
             for row in 0..ROWS {
                 let top = self.rect.y + row * row_h;
@@ -430,18 +431,18 @@ struct View<'a> {
 }
 
 /// Drawing state, alive while the keyboard shows.
-struct Gfx {
+struct Gfx<P: PanelPixel> {
     renderer: (u16, u16, anyrender_vello_cpu::VelloCpuImageRenderer),
     rgba: Vec<u8>,
     /// What is on screen, `width * height` pixels.
-    px: Vec<u16>,
-    /// A cell read back from `px`.
-    tmp: Vec<u16>,
+    px: Vec<P::Px>,
+    /// A cell read back from `px`, or a row being converted.
+    tmp: Vec<P::Px>,
     fonts: parley::FontContext,
     text: LayoutContext<()>,
 }
 
-impl Gfx {
+impl<P: PanelPixel> Gfx<P> {
     fn new(width: u16, row_h: u16) -> Self {
         Self {
             renderer: (width, row_h, new_renderer(width, row_h)),
@@ -571,17 +572,19 @@ impl Gfx {
         );
         // RGBA of the row canvas to the cache, over white as the page's rasters are.
         let stride = usize::from(kb.width);
+        let rw = usize::from(region.width);
         for row in 0..usize::from(region.height) {
             let y = usize::from(region.y) + row;
-            let src =
-                &self.rgba[((y - usize::from(top)) * usize::from(w) + usize::from(region.x)) * 4..];
+            let at = ((y - usize::from(top)) * usize::from(w) + usize::from(region.x)) * 4;
             let dst = (y - usize::from(kb.y)) * stride + usize::from(region.x);
-            for col in 0..usize::from(region.width) {
-                let p = &src[col * 4..col * 4 + 4];
-                let over = |c: u8| u32::from(c) + 255 - u32::from(p[3]);
-                let t = BAYER[y & 3][(usize::from(region.x) + col) & 3];
-                self.px[dst + col] = to_rgb565(over(p[0]), over(p[1]), over(p[2]), t);
-            }
+            self.tmp.clear();
+            P::convert_row(
+                &self.rgba[at..at + rw * 4],
+                u32::from(region.x),
+                y as u32,
+                &mut self.tmp,
+            );
+            self.px[dst..dst + rw].copy_from_slice(&self.tmp);
         }
     }
 }

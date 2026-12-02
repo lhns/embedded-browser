@@ -1,4 +1,4 @@
-//! The strip cache (ADR 0003): rasterized RGB565 bands of the page, page-aligned, so that
+//! The strip cache (ADR 0003): rasterized bands of the page in the panel's pixel format, page-aligned, so that
 //! scrolling copies rows instead of rendering them.
 //!
 //! The cache covers the viewport plus one screen above and below. Its size is bounded by
@@ -12,15 +12,16 @@ use std::collections::HashMap;
 #[cfg(feature = "alloc-tag")]
 pub static STRIP_ALLOC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub(crate) struct Strips {
+/// Bands of `T`, the stored pixel of the format (`PanelPixel::Px`).
+pub(crate) struct Strips<T> {
     /// Pixels in one band: `width * band_height`.
     band_len: usize,
-    bands: HashMap<u32, Vec<u16>>,
+    bands: HashMap<u32, Vec<T>>,
     /// Buffers of evicted bands, kept so scrolling does not allocate.
-    pool: Vec<Vec<u16>>,
+    pool: Vec<Vec<T>>,
 }
 
-impl Strips {
+impl<T: Copy> Strips<T> {
     pub fn new(width: usize, band_height: usize) -> Self {
         Self {
             band_len: width * band_height,
@@ -33,16 +34,16 @@ impl Strips {
         self.bands.contains_key(&band)
     }
 
-    pub fn get(&self, band: u32) -> Option<&[u16]> {
+    pub fn get(&self, band: u32) -> Option<&[T]> {
         self.bands.get(&band).map(Vec::as_slice)
     }
 
-    pub fn get_mut(&mut self, band: u32) -> Option<&mut [u16]> {
+    pub fn get_mut(&mut self, band: u32) -> Option<&mut [T]> {
         self.bands.get_mut(&band).map(Vec::as_mut_slice)
     }
 
     /// Store a whole band (`width * band_height` pixels).
-    pub fn insert(&mut self, band: u32, px: &[u16]) {
+    pub fn insert(&mut self, band: u32, px: &[T]) {
         debug_assert_eq!(px.len(), self.band_len);
         let mut buf = self.pool.pop().unwrap_or_else(|| self.new_buffer());
         buf.clear();
@@ -53,7 +54,7 @@ impl Strips {
     }
 
     /// An empty buffer with room for one band: the only place the cache allocates pixels.
-    fn new_buffer(&self) -> Vec<u16> {
+    fn new_buffer(&self) -> Vec<T> {
         #[cfg(feature = "alloc-tag")]
         STRIP_ALLOC.store(true, std::sync::atomic::Ordering::Relaxed);
         let buf = Vec::with_capacity(self.band_len);
@@ -87,7 +88,7 @@ impl Strips {
 
     /// Heap held by the cache, evicted buffers included.
     pub fn allocated_bytes(&self) -> usize {
-        (self.bands.len() + self.pool.len()) * self.band_len * 2
+        (self.bands.len() + self.pool.len()) * self.band_len * size_of::<T>()
     }
 
     #[cfg(any(test, feature = "bench"))]

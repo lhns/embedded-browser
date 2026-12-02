@@ -38,8 +38,8 @@ use crate::dom::{self, EngineNet, JsPage};
 use crate::events::NodeHandle;
 use crate::net::{ReqId, Response};
 use crate::phase::{Phase, timed};
+use crate::pixel::PanelPixel;
 use crate::script::{JsMeter, LogLine, ScriptHost};
-use crate::strips::Strips;
 use crate::{Config, LoadStatus, Rect};
 
 mod cut;
@@ -53,9 +53,9 @@ mod render;
 pub use self::cut::CUT_SHORT_ID;
 
 pub(crate) use self::load::font_ctx;
-pub(crate) use self::render::{BAYER, new_renderer, to_rgb565};
 #[cfg(test)]
-pub(crate) use self::render::{RASTERS, convert_row};
+pub(crate) use self::render::RASTERS;
+pub(crate) use self::render::{Raster, new_renderer};
 
 pub(crate) type Queue = Arc<Mutex<Vec<(BlitzRequest, Box<dyn NetHandler>)>>>;
 
@@ -117,7 +117,6 @@ pub(crate) struct Engine {
     nav: Arc<Mutex<Vec<NavigationOptions>>>,
     touch: Option<Touch>,
     fling: Option<Fling>,
-    strips: Strips,
     /// The scroll row the panel shows after the last render.
     shown_scroll: i64,
     /// Visible bands that tick rasterized while scrolling; the next render blits them.
@@ -191,13 +190,12 @@ pub(crate) struct Engine {
     start: Instant,
     renderer: Option<(u16, u16, VelloCpuImageRenderer)>,
     rgba: Vec<u8>,
-    px: Vec<u16>,
 }
 
 impl Engine {
     pub fn new(config: Config) -> Self {
         Self {
-            config: config.clone(),
+            config,
             doc: None,
             url: None,
             current: None,
@@ -205,10 +203,6 @@ impl Engine {
             nav: Arc::default(),
             touch: None,
             fling: None,
-            strips: Strips::new(
-                usize::from(config.width),
-                usize::from(config.band_height.max(1)),
-            ),
             shown_scroll: 0,
             ready: Vec::new(),
             fixed_dirty: false,
@@ -248,11 +242,9 @@ impl Engine {
             start: Instant::now(),
             renderer: None,
             rgba: Vec::new(),
-            px: Vec::new(),
         }
     }
 
-    #[cfg(test)]
     pub fn config(&self) -> &Config {
         &self.config
     }
@@ -280,7 +272,12 @@ impl Engine {
         self.full = true;
     }
 
-    pub fn tick<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
+    pub fn tick<H: ScriptHost, P: PanelPixel>(
+        &mut self,
+        net: &mut dyn EngineNet,
+        host: &mut H,
+        pix: &mut Raster<P>,
+    ) -> bool {
         self.js_ms = 0.0;
         self.step_fling();
         let mut delivered = false;
@@ -330,7 +327,7 @@ impl Engine {
         if std::mem::take(&mut self.reveal) {
             self.scroll_focus_into_view();
         }
-        self.prefetch();
+        self.prefetch(pix);
         self.has_damage()
     }
 

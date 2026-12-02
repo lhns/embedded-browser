@@ -266,9 +266,9 @@ fn fill<N: Net>(browser: &mut Browser<N>) -> (Duration, usize) {
     let t = Instant::now();
     let mut bands = 0;
     loop {
-        let before = browser.engine.cached_bands();
+        let before = browser.raster.cached_bands();
         browser.tick();
-        if browser.engine.cached_bands() <= before {
+        if browser.raster.cached_bands() <= before {
             return (t.elapsed(), bands);
         }
         bands += 1;
