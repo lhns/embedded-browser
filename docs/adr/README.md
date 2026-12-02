@@ -19,3 +19,4 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0013](0013-panel-backend-trait.md) | Panel backend trait in the core (e-paper and LCD backends) | Accepted (built in E2, 2026-12-02) |
 | [0014](0014-cut-documents-and-scaled-images.md) | Cut documents at the download limit, and decode images scaled in the core | Accepted (owner, 2026-12-01) |
 | [0015](0015-paint-fidelity.md) | Paint fidelity tiers | Accepted (owner and advisor, 2026-12-01) |
+| [0016](0016-home-assistant-through-ha-lite.md) | Home Assistant through HA-lite, a page that Home Assistant serves ([docs/js/home-assistant.md](../js/home-assistant.md)) | Proposed |

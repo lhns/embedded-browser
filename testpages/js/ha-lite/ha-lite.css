@@ -1,0 +1,34 @@
+body { font-family: sans-serif; margin: 0; background: #f2f2f2; color: #212121; }
+header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: #03a9f4; color: white; }
+header h1 { font-size: 22px; margin: 0; }
+#tabs { display: flex; gap: 4px; flex: 1; }
+#tabs button { background: transparent; color: white; border: 0; padding: 10px 14px; font-size: 16px; }
+#tabs button.active { border-bottom: 3px solid white; }
+#conn { font-size: 14px; }
+#conn.offline { color: #ffcdd2; }
+#view { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 12px; }
+.card { background: white; border-radius: 12px; padding: 12px; }
+.card h2 { font-size: 18px; margin: 0 0 8px 0; }
+.stack { display: flex; flex-direction: column; gap: 8px; padding: 0; background: transparent; }
+.stack.horizontal { flex-direction: row; }
+.row { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.row .name { flex: 1; }
+.row .state { color: #616161; }
+button { min-height: 44px; min-width: 64px; font-size: 16px; border-radius: 8px; border: 1px solid #bdbdbd; background: #fafafa; }
+.on { background: #fff3c4; }
+.busy { opacity: 0.6; }
+.unavailable { opacity: 0.5; }
+.tile, .button-card { min-height: 72px; }
+.button-card { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.gauge .bar { height: 16px; background: #e0e0e0; border-radius: 8px; }
+.gauge .fill { height: 16px; border-radius: 8px; background: #43a047; }
+.gauge .fill.yellow { background: #fdd835; }
+.gauge .fill.red { background: #e53935; }
+.gauge .value { font-size: 28px; text-align: center; }
+.light .value { font-size: 28px; text-align: center; }
+.light .controls { display: flex; gap: 8px; justify-content: center; }
+.unsupported { color: #757575; font-style: italic; }
+.login { margin: 24px auto; max-width: 420px; background: white; border-radius: 12px; padding: 16px; }
+.login input { display: block; width: 100%; min-height: 40px; font-size: 18px; margin: 4px 0 12px 0; }
+.login-msg { color: #c62828; }
+footer { padding: 8px 16px; }

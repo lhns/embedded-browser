@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- HA-lite: a Lovelace subset for the embedded-browser panel (docs/js/home-assistant.md).
+     Synthetic, ours. Served by Home Assistant itself from /config/www/eb/ as /local/eb/index.html,
+     so every request is same-origin. It holds no token: the user logs in once on the panel and
+     the refresh token stays in the device's localStorage. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Home</title>
+  <link rel="stylesheet" href="ha-lite.css">
+</head>
+<body>
+  <header>
+    <h1 id="title">Home</h1>
+    <nav id="tabs"></nav>
+    <span id="conn" class="offline">offline</span>
+  </header>
+  <div id="login"></div>
+  <main id="view"></main>
+  <footer><button data-act="logout">Log out</button></footer>
+  <script src="ha-lite.js"></script>
+</body>
+</html>
