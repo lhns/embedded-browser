@@ -4,10 +4,10 @@ use blitz_dom::{BaseDocument, NodeId};
 
 use super::damage::{Bounds, border_rect, box_owner, collect_bounds};
 use super::input::is_control;
-use super::load::image_pixels;
+use super::load::image_cost;
 use super::render::{fixed_boxes, in_fixed};
 use super::{Engine, lock};
-use crate::cost::{self, IMAGE_PIXEL};
+use crate::cost;
 use crate::dom::{self};
 use crate::phase::{Phase, timed};
 use crate::script::{LogLevel, LogLine};
@@ -157,8 +157,7 @@ impl Engine {
             self.css_reserve
         } else if idle {
             let held: usize = (self.held.iter())
-                .filter_map(|(_, _, r)| image_pixels(&r.body))
-                .map(|px| IMAGE_PIXEL * px as usize)
+                .filter_map(|(_, _, r)| image_cost(&r.body))
                 .sum();
             held.min(cost::image_reserve(self.config.limits.page_heap))
         } else {

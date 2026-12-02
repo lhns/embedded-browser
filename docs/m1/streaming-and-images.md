@@ -336,6 +336,39 @@ The owner accepted the recommended plan:
 
 Settled here without asking (minor): the note drops "of M KB" when the total is unknown; a truncated or stopped body counts as a dropped script; truncated bodies are not cached in A1; no scaled copies in the store; animated GIFs stay still; `image_bytes` unchanged.
 
+## B1a results (2026-12-02)
+
+Roadmap node `eng-image-b1a-jpeg-decoder`. The core decodes every JPEG with jpeg-decoder 0.3 (`src/jpeg.rs`) at full size and hands Blitz the RGBA pixels through `NetHandler::pixels` (Blitz fork `a4e354c7`, ADR 0009); `image` keeps `png` and `gif` only.
+
+- **Size (CI, against main `61904e7`):**
+
+| image | before | after | delta |
+|---|---|---|---|
+| S3 plain (`s3-qemu-browser`) | 7,480,800 | 7,433,392 | -47.4 KB |
+| S3 js (`s3-qemu-browser-js`) | 8,235,728 | 8,189,328 | -46.4 KB |
+| P4 QEMU speed build (has the core) | 8,956,048 | 8,922,976 | -33.1 KB |
+| P4 size-gate images (`measured-set`: M0 hello firmware, `image` with JPEG, no core) | 6,628,992 / 7,357,008 | 6,630,352 / 7,358,608 | +1.4 / +1.6 KB (fork patch) |
+
+  Smaller, as the gate requires, but about half the wasm proxy's 80 KB.
+- **Decode** (wasm32 under Node, best of 3, peak heap above the encoded bytes per pixel; the bench decodes through `src/jpeg.rs`):
+
+| JPEG | zune today: ms, B/px | jpeg-decoder: ms, B/px | charge model, B/px |
+|---|---|---|---|
+| 1280 x 853 baseline 4:2:0 | 29.3, 7.00 | 34.8, 7.00 | 7.00 |
+| 1280 x 853 progressive 4:2:0 | 47.2, 7.00 | 53.9, 7.58 | 7.56 |
+| 1280 x 853 baseline 4:4:4 | 29.9, 7.00 | 38.1, 6.03 | 7.00 |
+| 1280 x 853 progressive 4:4:4 | 68.5, 9.22 | 67.7, 12.05 | 12.03 |
+| 1280 x 853 grey | 63.2, 5.00 | 13.9, 5.00 | 5.00 |
+| 2400 x 1600 baseline | 107.0, 7.00 | 131.9, 7.00 | 7.00 |
+| 3004 x 2003 baseline | 320.0, 7.00 | 363.6, 7.00 | 7.00 |
+
+  - Full-size decodes take -1 to +27 % longer (grey 4.5 times faster).
+  - The RGB-to-RGBA expansion reuses the output buffer, with an exact reserve. A plain `resize` doubled the capacity: 9 B/px while it moved, and 6 B/px held by Blitz for the page's life.
+- **Charge:** an image costs the larger of the raster's 8 B/px and, for a JPEG, its encoded bytes plus the decode peak from the frame header: planes (1 B per sample, padded to MCUs) plus the output, plus 2 B per coefficient when progressive; or the output and its RGBA expansion. The model matches the measured peaks (table above). Only a progressive JPEG without chroma subsampling goes over 8 B/px (12), and is charged that.
+- **Pixels against zune-jpeg** (same files): 0.4-6.4 % of pixels differ, by at most 4 levels (mean 0.004-0.05); 0.1-2.0 % of pixels change on the RGB565 panel. No golden has a JPEG, and the goldens are unchanged.
+- **heap-cap:** `heap-cap-photo` (generated 1000 x 1000 JPEG, two PNGs, 14 JPEG thumbnails) peaks at 8.30 MB, was 9.23; S3 2.35, was 2.44. Still 1 shown and 16 grey: the charge did not change for baseline JPEGs. Boxing `ImageData::Raster` in the fork (it sits inline in every element's background and mask layers) lowers pages without images too: heap-cap-pseudo 10.65 -> 10.13 MB, with the keyboard 11.52 -> 11.00 (S3 3.37 -> 3.25). Other rows are unchanged.
+- **Thread-free, through a fork:** upstream jpeg-decoder has no switch for its worker and, on non-wasm targets, decodes images over 128 px wide with one `std::thread` per component (wasm uses the inline worker). That would have put three pthreads per JPEG on the boards, against owner decision 3, while the wasm gate measured the inline path. Our fork `lhns/jpeg-decoder` (`350b9160`, ADR 0009) always takes the inline worker; test `jpegs_decode_on_the_calling_thread` checks it on Linux.
+
 ## Reproduce
 
 The scratch patches are small and not pushed: flags `--stream-parse`, `--cut-doc` and `--s3` on `heap-cap-page`, a `FileNet` that truncates under `--cut-doc`, and counters for the stop and the placeholders. Pages: the corpus, `heap-cap`'s generated pages, `testpages/fetch.sh` with more `fetch` lines (listed under Measurements). The decoder bench (`imgbench`) uses Wikimedia Commons featured pictures, some resized or re-encoded with Pillow (progressive, Adam7), and a counting allocator.

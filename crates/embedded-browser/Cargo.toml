@@ -46,5 +46,7 @@ url = "2"
 # gzip and deflate response bodies, decoded in the core for every Net (docs/adr/0003).
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 data-url = "0.3"
-# blitz-dom pulls `image` with no codecs; PNG, JPEG and GIF as in M0.
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
+# blitz-dom pulls `image` with no codecs; PNG and GIF as in M0. JPEG is decoded in the core
+# (src/jpeg.rs, ADR 0014): jpeg-decoder can decode at reduced size, zune-jpeg cannot.
+image = { version = "0.25", default-features = false, features = ["png", "gif"] }
+jpeg-decoder = { version = "0.3", default-features = false }
