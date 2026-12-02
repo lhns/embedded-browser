@@ -40,6 +40,8 @@ pub(crate) struct Ws {
 }
 
 const DEFAULT_RETRY_MS: u64 = 3000;
+/// The longest `retry` a stream may ask for; more would overflow the clock sums.
+const MAX_RETRY_MS: u64 = 3_600_000;
 
 fn object<'js>(c: &Class<'js, Native<'js>>) -> Object<'js> {
     c.as_inner().clone()
@@ -181,7 +183,7 @@ fn es_event<'js>(
                 match item {
                     Item::Retry(ms) => {
                         if let Data::Es(es) = &mut cell.borrow_mut().data {
-                            es.retry = ms;
+                            es.retry = ms.min(MAX_RETRY_MS);
                         }
                     }
                     Item::Event { kind, data, id } => {
@@ -215,7 +217,7 @@ fn es_event<'js>(
             fire(ctx, s, obj, "error", |_| Ok(()))?;
             // The handler may have closed it.
             if matches!(&cell.borrow().data, Data::Es(es) if !es.closed) {
-                let at = s.now.get() + retry;
+                let at = s.now.get().saturating_add(retry);
                 s.net
                     .borrow_mut()
                     .after(at, What::Reconnect(Persistent::save(ctx, obj.clone())));
@@ -275,6 +277,15 @@ pub(crate) fn new_ws<'js>(
         }
     } else if !p.is_undefined() {
         protocols.push(to_string(p)?);
+    }
+    for (i, p) in protocols.iter().enumerate() {
+        if !super::pairs::is_token(p) || protocols[..i].contains(p) {
+            return Err(Exception::throw_dom(
+                ctx,
+                "SyntaxError",
+                "invalid or repeated subprotocol",
+            ));
+        }
     }
     let ws = Ws {
         origin: url.origin().ascii_serialization(),

@@ -174,9 +174,9 @@ impl Net for FlashNet {
         if !request.url.starts_with("flash:") {
             return self.inner.fetch(request);
         }
-        // Own ids in the top half, so they never collide with EspNet's.
+        // Own ids far above EspNet's and below the core's (`ReqId::CORE`).
         self.next += 1;
-        let id = ReqId(1 << 63 | self.next);
+        let id = ReqId(1 << 61 | self.next);
         let page = match request.url.as_str() {
             FLASH_URL => Some(PAGE),
             #[cfg(feature = "js")]
