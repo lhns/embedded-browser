@@ -75,8 +75,10 @@ elif [ -n "${MAP_REQUIRE:-}" ]; then
 fi
 
 # The ESP-IDF config the image was built with (the newest esp-idf-sys build of this target dir).
-sdk=$(ls -t "$CARGO_TARGET_DIR/$triple"/release/build/esp-idf-sys-*/out/sdkconfig 2>/dev/null | head -1 || true)
+sdk=$(ls -t "$CARGO_TARGET_DIR/$triple"/release/build/esp-idf-sys{-*,/*}/out/sdkconfig 2>/dev/null | head -1 || true)
 if [ -n "$sdk" ]; then cp "$sdk" "$out/sdkconfig"; fi
+# The component manager's resolved versions (boards with remote components).
+cp components_*.lock "$out/" 2>/dev/null || true
 
 echo "== $board ($chip): app image $(stat -c %s "$out/app.bin") bytes"
 grep -E '^\.(flash\.text|flash\.rodata|iram0\.text|dram0\.data)|^Total' "$out/sections.txt" || true

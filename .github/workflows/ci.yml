@@ -99,11 +99,14 @@ jobs:
               - 'boards/p4-*/**'
               - 'boards/patches/**'
               - 'boards/shared-real/**'
+              - 'boards/shared-qemu/**'
               - 'docker/p4*'
               - 'scripts/build-firmware.sh'
               - 'scripts/map-*'
               - 'scripts/esp-*'
               - 'scripts/qemu-p4*'
+              - 'scripts/qemu-tls-*'
+              - 'scripts/tls-*'
               - 'scripts/qemu-patch-*'
               - 'scripts/size-*'
               - 'budget.toml'
@@ -130,7 +133,9 @@ jobs:
               - 'boards/p4-*/**'
               - 'boards/patches/**'
               - 'boards/shared-real/**'
+              - 'boards/shared-qemu/**'
               - 'scripts/qemu*'
+              - 'scripts/tls-*'
               - 'scripts/build-*'
               - 'scripts/scan-*'
               - 'scripts/esp-*'
@@ -368,7 +373,7 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/eb-cache
-          key: p4-real-cargo-${{ hashFiles('boards/p4-function-ev-real/Cargo.lock', 'boards/p4-function-ev-real/sdkconfig.defaults', 'docker/p4.Dockerfile') }}
+          key: p4-real-cargo-${{ hashFiles('boards/p4-function-ev-real/Cargo.lock', 'boards/p4-function-ev-real/sdkconfig.defaults', 'boards/p4-qemu-browser/Cargo.lock', 'docker/p4.Dockerfile') }}
           restore-keys: p4-real-cargo-
       - name: Build the P4 firmware as it would ship
         run: |
@@ -383,6 +388,21 @@ jobs:
         run: |
           { echo '### p4-function-ev-real'; echo '```'; cat out/p4-function-ev-real-esp32p4/map-attribution.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           scripts/size-gate.sh p4-function-ev-real out/p4-function-ev-real-esp32p4/app.bin | tee -a "$GITHUB_STEP_SUMMARY"
+      # The S3's HTTPS test on the P4 in QEMU (boards/p4-qemu-browser): QEMU's esp32p4 takes an
+      # open_eth NIC. Not gating yet: first attempt (docs/plat/firmware-size.md).
+      - name: Build the P4 QEMU HTTPS test firmware (test CA in its bundle)
+        continue-on-error: true
+        run: |
+          scripts/tls-test-certs.sh out/tls
+          mkdir -p ~/eb-cache/target-qemu-browser
+          docker run --rm -v "$PWD:/repo" -v ~/eb-cache/registry:/opt/rust/cargo/registry \
+            -v ~/eb-cache/target-qemu-browser:/tmp/eb-target -e OUT_DIR=/repo/out -e BOARD=p4-qemu-browser eb-p4-build:ci \
+            bash /repo/scripts/build-firmware.sh
+          sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
+      - name: P4 in QEMU over HTTPS (TLS heap, .local try, render)
+        continue-on-error: true
+        shell: bash
+        run: scripts/qemu-p4-browser.sh "$PWD/out/p4-qemu-browser-esp32p4" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -390,7 +410,11 @@ jobs:
           path: |
             out/*/app.bin
             out/*/*.txt
+            out/*/*.lock
+            out/*/sdkconfig
             out/*/firmware.map
+            out/qemu-p4-browser/serial.log
+            out/qemu-p4-browser/https.log
 
   real-s3:
     needs: changes

@@ -36,19 +36,8 @@ if [[ ${1:-} != --inner ]]; then
   fi
   sdkconfig=
   if [[ " ${MODES:-} " == *" https "* ]]; then
-    # A throwaway CA and a server certificate for the guest's view of the host (IP 10.0.2.2,
-    # and eb-test.local for the mDNS try), made per run; the CA goes into the test image only.
-    tls=$OUT_DIR/tls && rm -rf "$tls" && mkdir -p "$tls"
-    MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/CN=embedded-browser test CA" \
-      -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
-      -keyout "$tls/ca.key" -out "$tls/ca.pem" 2>/dev/null
-    MSYS_NO_PATHCONV=1 openssl req -newkey rsa:2048 -nodes -subj "/CN=10.0.2.2" \
-      -keyout "$tls/server.key" -out "$tls/server.csr" 2>/dev/null
-    printf '%s\n' "subjectAltName=IP:10.0.2.2,DNS:eb-test.local" "basicConstraints=CA:FALSE" \
-      "extendedKeyUsage=serverAuth" > "$tls/ext.cnf"
-    openssl x509 -req -days 7 -in "$tls/server.csr" -CA "$tls/ca.pem" -CAkey "$tls/ca.key" -CAcreateserial \
-      -extfile "$tls/ext.cnf" -out "$tls/server.pem" 2>/dev/null
-    chmod -R a+r "$tls"
+    # The per-run test CA and server certificate; the CA goes into the test image only.
+    "$ROOT/scripts/tls-test-certs.sh" "$OUT_DIR/tls"
     sdkconfig="sdkconfig.defaults;sdkconfig.defaults.tls-test"
   fi
   # MSYS_NO_PATHCONV stops Git Bash on Windows from rewriting the container paths.
@@ -118,7 +107,7 @@ fi
 cp "$MAP" /out/firmware.map
 python3 /src/scripts/map-attribution.py /out/firmware.map > /out/map-attribution.txt
 sed -n '1,20p' /out/map-attribution.txt
-sdk=$(ls -t "$CARGO_TARGET_DIR"/xtensa-esp32s3-espidf/release/build/esp-idf-sys-*/out/sdkconfig 2>/dev/null | head -1 || true)
+sdk=$(ls -t "$CARGO_TARGET_DIR"/xtensa-esp32s3-espidf/release/build/esp-idf-sys{-*,/*}/out/sdkconfig 2>/dev/null | head -1 || true)
 if [[ -n $sdk ]]; then
   cp "$sdk" /out/sdkconfig
   grep -E '^CONFIG_(LWIP_DNS_SUPPORT_MDNS_QUERIES|MBEDTLS_CERTIFICATE_BUNDLE|MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE.*)=' /out/sdkconfig || true

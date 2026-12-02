@@ -25,7 +25,7 @@ GROUPS = [
     )),
     ("esp-hosted / esp_wifi_remote (P4 to C6)", (
         "espressif__esp_wifi_remote", "espressif__esp_hosted", "protobuf-c", "espressif__eppp_link",
-        "sdmmc", "esp_driver_sdmmc", "esp_driver_sdio",
+        "sdmmc", "esp_driver_sdmmc", "esp_driver_sdio", "msg_codec",
     )),
     ("mbedTLS", ("mbedtls", "mbedx509", "mbedcrypto", "everest", "p256m", "tfpsacrypto")),
     ("esp-tls, esp_http_client, tcp_transport", ("esp-tls", "esp_http_client", "tcp_transport", "http_parser")),
@@ -69,6 +69,8 @@ def group_of(src: str) -> tuple[str, str]:
     if "x509_crt_bundle" in obj:
         return "cert bundle", archive
     base = re.sub(r"^lib|\.a$", "", archive)
+    if base.startswith("eh_"):  # esp-hosted's own libraries (eh_proto_v2, eh_host_*)
+        return "esp-hosted / esp_wifi_remote (P4 to C6)", archive
     for group, names in GROUPS:
         if names and base in names:
             return group, archive
