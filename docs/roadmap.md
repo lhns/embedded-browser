@@ -245,6 +245,7 @@ flowchart TB
 | Parse pages while downloading | ⏸ parked | Start reading a page before it has fully downloaded, and stop the download once enough is read. |
 | Fair memory share between images | ○ next | Share image memory fairly so one huge photo doesn't leave the next ones grey. |
 | Shrink large PNG and GIF images | ○ next | Large PNG and GIF images still show grey; shrink them after decoding. |
+| Treat split-DNS home names as local | ⏸ parked | Let a page on a public-looking name that points into the home network reach its own devices. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -260,7 +261,7 @@ flowchart TB
 | FastEPD driver and PaperS3 firmware | ⛔ blocked | The real e-paper driver for the M5Stack PaperS3 and its board firmware. |
 | Sleep for e-paper dashboards | ⛔ blocked | Battery dashboards sleep between updates and wake on a timer or button. |
 | First test on an e-paper board | ⏸ parked | Measure real refresh times, ghosting, grey levels and battery life on a PaperS3. |
-| Block private addresses in EspNet | ⛔ blocked | On the device, public pages may not connect to home-network addresses, checked after the name is resolved. |
+| Block private addresses in EspNet | ○ next | On the device, public pages may not connect to home-network addresses, checked after the name is resolved. |
 | Verify SPI display path on hardware | ⛔ blocked | On a real SPI display, check the transfer-finished signal, the timeout and the recovery path. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | Run corpus scripts in QuickJS | ✔ done · mixed | On the host, run the small corpus scripts in QuickJS-ng to learn how much memory and which web APIs they need. |
@@ -305,6 +306,7 @@ flowchart TB
 - `plat-defect-p4-qemu-alloc-abort`: Unexplained 64 MB allocation abort
 - `plat-epd-e5-s3-qemu`: E-paper estimates on S3 emulator
 - `eng-image-b1c-photo-speed`: Photo page in P4 speed suite
+- `plat-espnet-block-private`: Block private addresses in EspNet
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -336,7 +338,7 @@ Generated on 2026-12-02.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 38 done</summary>
+<details><summary><b>Dec 2026</b>: 39 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -366,6 +368,7 @@ Generated on 2026-12-02.
 - `eng-engine-split`: Split the engine file into modules (✔ done · unrated). Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it.
 - `eng-image-b1a-jpeg-decoder`: jpeg-decoder replaces zune-jpeg (✔ done · unrated). Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller.
 - `eng-image-b1b-scaled-decode`: Decode images at display size (✔ done · unrated). Large photos are decoded at a half, quarter or eighth of their size, so they show instead of becoming grey boxes.
+- `eng-net-safety`: Keep public pages off home devices (✔ done · unrated). A public website shown on the panel can no longer make it send requests to devices on the home network, or read files on the SD card.
 - `eng-stream-a1-cut-instead-of-refuse`: Cut big pages, do not refuse (✔ done · unrated). A page larger than the size limit shows its first part with a note, instead of an error page.
 - `js-defect-esphome-log-stop`: ESPHome v1's log stops the page (✔ fixed). ESPHome's page appends every log line to one element; after about six hours its scripts are stopped and the page stops following the device, where the design says the log should just stop growing.
 - `js-defect-node-flood-slab`: Script node floods passed the cap (✔ fixed). Scripts could create so many page elements that memory ran out; now the number of elements is capped.
@@ -453,8 +456,8 @@ Generated on 2026-12-02.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 64 nodes (51 done, 6 next, 6 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 26 nodes (14 done, 2 next, 9 blocked, 1 parked)
+- [eng - engine](roadmap/tracks/eng.md): 66 nodes (52 done, 6 next, 7 parked, 1 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 26 nodes (14 done, 3 next, 8 blocked, 1 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 35 nodes (20 done, 3 next, 6 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)

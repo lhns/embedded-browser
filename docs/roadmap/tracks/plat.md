@@ -33,7 +33,7 @@ flowchart TB
     plat_epd_e6_fastepd_backend["⛔ FastEPD driver and<br/>PaperS3 firmware"]
     plat_epd_e7_power["⛔ Sleep for e-paper<br/>dashboards"]
     plat_epd_hardware_gate["⏸ First test on an<br/>e-paper board"]
-    plat_espnet_block_private["⛔ Block private<br/>addresses in EspNet"]
+    plat_espnet_block_private["○ Block private<br/>addresses in EspNet"]
     plat_spi_panel_hardware_check[/"⛔ Verify SPI display<br/>path on hardware"/]
     plat_boards_p4_first ~~~ plat_esp_adapters_s3_qemu
     plat_defect_s3_paint_crash ~~~ plat_espnet_all_headers
@@ -94,9 +94,9 @@ flowchart TB
     class plat_boards_p4_first decided
     class plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,plat_defect_esp_panel_unsafe_new,plat_defect_esp_spi_bounce succ
     class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_s3_font_subset,plat_design_epaper,plat_epd_e1_pixel_format,plat_epd_e2_refresh_model,plat_epd_e3_page_flip,plat_epd_e4_sim_panel unrated
-    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold,plat_epd_e6_fastepd_backend,plat_epd_e7_power,plat_espnet_block_private,plat_spi_panel_hardware_check blocked
+    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold,plat_epd_e6_fastepd_backend,plat_epd_e7_power,plat_spi_panel_hardware_check blocked
     class plat_defect_p4_qemu_alloc_abort finding
-    class plat_epd_e5_s3_qemu next
+    class plat_epd_e5_s3_qemu,plat_espnet_block_private next
     class plat_epd_hardware_gate parked
 ```
 <!-- END GENERATED: track-plat -->
@@ -130,7 +130,7 @@ flowchart TB
 | `plat-epd-e6-fastepd-backend` | FastEPD driver and PaperS3 firmware | feature | hardware | blocked | unrated |  |  | plat-epd-e2-refresh-model |  |  |  | docs/plat/epaper.md |
 | `plat-epd-e7-power` | Sleep for e-paper dashboards | feature | hardware | blocked | unrated |  |  | plat-epd-e6-fastepd-backend |  |  |  | docs/plat/epaper.md |
 | `plat-epd-hardware-gate` | First test on an e-paper board | feature | hardware | parked | unrated |  |  | plat-epd-e6-fastepd-backend |  |  |  | docs/plat/epaper.md |
-| `plat-espnet-block-private` | Block private addresses in EspNet | feature | docker | blocked | unrated |  |  | js-j2-on-device |  |  |  | crates/embedded-browser-esp/src/addr.rs |
+| `plat-espnet-block-private` | Block private addresses in EspNet | feature | docker | next | unrated |  |  | eng-net-safety |  |  |  | crates/embedded-browser-esp/src/addr.rs |
 | `plat-spi-panel-hardware-check` | Verify SPI display path on hardware | experiment | hardware | blocked | unrated |  |  | plat-defect-esp-spi-bounce |  |  |  | crates/embedded-browser-esp/src/panel.rs |
 
 ### Details per node
@@ -161,7 +161,7 @@ flowchart TB
 | `plat-epd-e6-fastepd-backend` | FastEPD driver and PaperS3 firmware |  |  | The real e-paper driver for the M5Stack PaperS3 and its board firmware. | E6: FastEPD compiled as C with a small shim, run on a panel task; boards/m5-papers3. Compile-only until hardware. Owner: no board bought yet (2026-12-01). |  |  |  |  |
 | `plat-epd-e7-power` | Sleep for e-paper dashboards |  |  | Battery dashboards sleep between updates and wake on a timer or button. | E7: refresh_hint from meta refresh, deep-sleep and light-sleep loops. |  |  |  |  |
 | `plat-epd-hardware-gate` | First test on an e-paper board |  |  | Measure real refresh times, ghosting, grey levels and battery life on a PaperS3. | H-E: parked; the owner decided not to buy a PaperS3 for now (2026-12-01). |  |  |  |  |
-| `plat-espnet-block-private` | Block private addresses in EspNet |  |  | On the device, public pages may not connect to home-network addresses, checked after the name is resolved. | The classifier is in addr.rs with host tests (PR #79). Wire Request::block_private (net-safety PR) into the fetch and stream paths: resolve, check, connect to the checked IP keeping Host and SNI correct. |  |  |  |  |
+| `plat-espnet-block-private` | Block private addresses in EspNet |  |  | On the device, public pages may not connect to home-network addresses, checked after the name is resolved. | The classifier is in addr.rs with host tests (PR #79). Wire Request::block_private (PR #83: call embedded_browser::resolve_public at the top of http() and event_source() and before Transport::connect; then delete addr.rs and drop it from the CI module loop) into the fetch and stream paths: resolve, check, connect to the checked IP keeping Host and SNI correct. |  |  |  |  |
 | `plat-spi-panel-hardware-check` | Verify SPI display path on hardware |  |  | On a real SPI display, check the transfer-finished signal, the timeout and the recovery path. | QEMU's RGB panel copies synchronously, so the queued SPI/I80 path, the IRAM callback and lost-transfer recovery never ran. S3-BOX-3 (M3). |  |  |  |  |
 
 ### Folded items per node

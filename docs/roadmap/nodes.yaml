@@ -2495,12 +2495,12 @@
   title: "Block private addresses in EspNet"
   track: plat
   kind: feature
-  state: blocked
+  state: next
   outcome: unrated
   evidence: ["crates/embedded-browser-esp/src/addr.rs"]
   verdict_quote: ""
   headline: ""
-  depends_on: [js-j2-on-device]
+  depends_on: [eng-net-safety]
   replaced_by: []
   lane: docker
   start: ""
@@ -2508,7 +2508,7 @@
   folded: []
   overview: false
   plain: "On the device, public pages may not connect to home-network addresses, checked after the name is resolved."
-  notes: "The classifier is in addr.rs with host tests (PR #79). Wire Request::block_private (net-safety PR) into the fetch and stream paths: resolve, check, connect to the checked IP keeping Host and SNI correct."
+  notes: "The classifier is in addr.rs with host tests (PR #79). Wire Request::block_private (PR #83: call embedded_browser::resolve_public at the top of http() and event_source() and before Transport::connect; then delete addr.rs and drop it from the CI module loop) into the fetch and stream paths: resolve, check, connect to the checked IP keeping Host and SNI correct."
 
 - id: plat-spi-panel-hardware-check
   title: "Verify SPI display path on hardware"
@@ -2566,3 +2566,41 @@
   overview: false
   plain: "Large PNG and GIF images still show grey; shrink them after decoding."
   notes: "The B1b design lists PNG with a box filter and the GIF first frame; left out of B1b."
+
+- id: eng-net-safety
+  title: "Keep public pages off home devices"
+  track: eng
+  kind: feature
+  state: done
+  outcome: unrated
+  evidence: ["PR #83", "docs/api.md"]
+  verdict_quote: ""
+  headline: "Private Network Access in the core; file: isolation; bounds; header checks; SameSite"
+  depends_on: [js-j2-network-apis]
+  replaced_by: []
+  lane: host
+  start: 2026-12-02
+  end: 2026-12-02
+  folded: []
+  overview: false
+  plain: "A public website shown on the panel can no longer make it send requests to devices on the home network, or read files on the SD card."
+  notes: "Found by an independent review on 2026-12-02 (a hidden img could toggle a Tasmota plug). Fixed in PR #83: Request::initiator and block_private (Private Network Access, every redirect hop, cache too), file: only from file: pages, SimNet checks the resolved address, bounded script requests, streams and SSE events, header and subprotocol checks, SameSite, pushState on file:, storage item overhead. Open: split-DNS names count as public; data: and flash: pages count as public."
+
+- id: eng-net-split-dns
+  title: "Treat split-DNS home names as local"
+  track: eng
+  kind: feature
+  state: parked
+  outcome: unrated
+  evidence: ["docs/api.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-net-safety]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Let a page on a public-looking name that points into the home network reach its own devices."
+  notes: "E.g. ha.example.com or *.fritz.box resolving to the LAN counts as public today. Fix: the adapter reports the address a document came from."
