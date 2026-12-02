@@ -25,7 +25,7 @@ flowchart TB
     plat_p4_malloc_threshold[/"⛔ P4 malloc threshold<br/>on hardware"/]
     plat_defect_p4_qemu_alloc_abort>"⚠ Unexplained 64 MB<br/>allocation abort"]
     plat_defect_esp_spi_bounce>"⚠ SPI panels reuse a<br/>busy buffer"]
-    plat_epd_e1_pixel_format["⛔ Pixel formats beyond<br/>RGB565"]
+    plat_epd_e1_pixel_format["○ Pixel formats beyond<br/>RGB565"]
     plat_epd_e2_refresh_model["⛔ Panel backends and<br/>refresh policy"]
     plat_epd_e3_page_flip["⛔ Page flipping<br/>instead of dragging"]
     plat_epd_e4_sim_panel["⛔ E-paper mode in the<br/>simulator"]
@@ -89,8 +89,9 @@ flowchart TB
     class plat_boards_p4_first decided
     class plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,plat_defect_esp_panel_unsafe_new succ
     class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_s3_font_subset,plat_design_epaper unrated
-    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold,plat_epd_e1_pixel_format,plat_epd_e2_refresh_model,plat_epd_e3_page_flip,plat_epd_e4_sim_panel,plat_epd_e5_s3_qemu,plat_epd_e6_fastepd_backend,plat_epd_e7_power blocked
+    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold,plat_epd_e2_refresh_model,plat_epd_e3_page_flip,plat_epd_e4_sim_panel,plat_epd_e5_s3_qemu,plat_epd_e6_fastepd_backend,plat_epd_e7_power blocked
     class plat_defect_p4_qemu_alloc_abort,plat_defect_esp_spi_bounce finding
+    class plat_epd_e1_pixel_format next
     class plat_epd_hardware_gate parked
 ```
 <!-- END GENERATED: track-plat -->
@@ -116,7 +117,7 @@ flowchart TB
 | `plat-design-epaper` | Design: e-paper panel support | feature | host | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  | PaperS3 first; pixel format (ADR 0012) and panel backend trait with busy() poll (ADR 0013), FastEPD default backend | PR #53; docs/plat/epaper.md; docs/adr/0012-panel-pixel-format.md |
 | `plat-defect-esp-panel-unsafe-new` | ESP panel constructor should be unsafe | defect | docker | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  |  | crates/embedded-browser-esp/src/panel.rs |
 | `plat-defect-esp-spi-bounce` | SPI panels reuse a busy buffer | defect | hardware | next | unrated |  |  |  |  |  |  | crates/embedded-browser-esp/src/net.rs |
-| `plat-epd-e1-pixel-format` | Pixel formats beyond RGB565 | feature | host | blocked | unrated |  |  | plat-design-epaper, eng-engine-split, eng-paint-fidelity-effects |  |  |  | docs/plat/epaper.md |
+| `plat-epd-e1-pixel-format` | Pixel formats beyond RGB565 | feature | host | next | unrated |  |  | plat-design-epaper, eng-engine-split, eng-paint-fidelity-effects |  |  |  | docs/plat/epaper.md |
 | `plat-epd-e2-refresh-model` | Panel backends and refresh policy | feature | host | blocked | unrated |  |  | plat-epd-e1-pixel-format |  |  |  | docs/plat/epaper.md |
 | `plat-epd-e3-page-flip` | Page flipping instead of dragging | feature | host | blocked | unrated |  |  | plat-epd-e2-refresh-model |  |  |  | docs/plat/epaper.md |
 | `plat-epd-e4-sim-panel` | E-paper mode in the simulator | feature | host | blocked | unrated |  |  | plat-epd-e2-refresh-model |  |  |  | docs/plat/epaper.md |

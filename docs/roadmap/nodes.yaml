@@ -2133,7 +2133,7 @@
   title: "Pixel formats beyond RGB565"
   track: plat
   kind: feature
-  state: blocked
+  state: next
   outcome: unrated
   evidence: ["docs/plat/epaper.md"]
   verdict_quote: ""
@@ -2323,7 +2323,7 @@
   title: "jpeg-decoder replaces zune-jpeg"
   track: eng
   kind: feature
-  state: blocked
+  state: next
   outcome: unrated
   evidence: ["docs/m1/streaming-and-images.md"]
   verdict_quote: ""
@@ -2336,7 +2336,7 @@
   folded: []
   overview: false
   plain: "Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller."
-  notes: "B1a of docs/m1/streaming-and-images.md: jpeg-decoder in the core with image's jpeg off, every JPEG decoded in the core at full size, plus a fork patch (intrinsic size kept, paint scales; fork pin bump 1). Done when: S3 js image size measured in CI and not larger than before, host tests pass, goldens unchanged (or the owner accepts a placeholder), APOD-like gate row under 12 MB. Charge work moved into eng-defect-image-undercharge. Blocked on eng-engine-split."
+  notes: "B1a of docs/m1/streaming-and-images.md: jpeg-decoder in the core with image's jpeg off, every JPEG decoded in the core at full size, plus a fork patch (intrinsic size kept, paint scales; fork pin bump 1). Done when: S3 js image size measured in CI and not larger than before, host tests pass, goldens unchanged (or the owner accepts a placeholder), APOD-like gate row under 12 MB. Charge work moved into eng-defect-image-undercharge."
 
 - id: eng-image-b1b-scaled-decode
   title: "Decode images at display size"
@@ -2399,7 +2399,7 @@
   title: "Cut big pages, do not refuse"
   track: eng
   kind: feature
-  state: blocked
+  state: next
   outcome: unrated
   evidence: ["docs/m1/streaming-and-images.md"]
   verdict_quote: ""
@@ -2412,7 +2412,7 @@
   folded: []
   overview: false
   plain: "A page larger than the size limit shows its first part with a note, instead of an error page."
-  notes: "A1 of docs/m1/streaming-and-images.md: Request::truncate, Response::truncated, three adapters, truncated decode, engine note and script rule. Done when: pages over document_bytes are cut with a note (FixtureNet and FileNet tests) and the gate's refused rows become cut rows on both tiers, under their caps. Not enabled on the S3 before eng-defect-s3-page-heap-over-tier is fixed. Blocked on eng-engine-split."
+  notes: "A1 of docs/m1/streaming-and-images.md: Request::truncate, Response::truncated, three adapters, truncated decode, engine note and script rule. Done when: pages over document_bytes are cut with a note (FixtureNet and FileNet tests) and the gate's refused rows become cut rows on both tiers, under their caps. Not enabled on the S3 before eng-defect-s3-page-heap-over-tier is fixed."
 
 - id: eng-stream-a2-full-streaming
   title: "Parse pages while downloading"

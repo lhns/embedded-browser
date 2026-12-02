@@ -1,6 +1,6 @@
 //! The on-screen keyboard: a state machine for the layers, shift and the held key, and the
 //! pixels it draws. Docked at the bottom of the screen and composited after the page in
-//! screen coordinates, like a fixed overlay (see `engine.rs`); the page's viewport is
+//! screen coordinates, like a fixed overlay (see `engine/render.rs`); the page's viewport is
 //! shortened by its height while it shows.
 //!
 //! - **Layout:** four rows of ten units. A key's cell is the whole grid slot, so every
