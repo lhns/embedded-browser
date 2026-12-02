@@ -393,3 +393,72 @@ fn images_are_charged_for_the_raster_peak() {
     let b = open(&page_url("article.html"), Config::default());
     assert_eq!(b.engine.image_bytes(), 3 * 160 * 110 * 8);
 }
+
+/// A browser drawing in gray format `P` (ADR 0012), with `url` loaded.
+fn open_gray<P: PanelPixel>(url: &str) -> Browser<FileNet, NoStore, NoScripts, P> {
+    let mut b = Browser::new(Config::default(), FileNet::default()).with_format::<P>();
+    b.load(url);
+    for _ in 0..1000 {
+        b.tick();
+        if b.is_idle() {
+            return b;
+        }
+    }
+    panic!("page did not settle");
+}
+
+#[test]
+fn gray_damage_equals_a_full_render() {
+    use embedded_graphics_core::pixelcolor::{BinaryColor, Gray2, Gray4};
+    fn case<P: PanelPixel<Px = u8>>() {
+        let mut b = open_gray::<P>(&page_url("dashboard.html"));
+        let mut fb = vec![0u8; W * H];
+        b.render_raw(&mut fb, W);
+        assert!(fb.iter().all(|&v| v <= P::WHITE));
+        let before = fb.clone();
+        let doc = b.engine.doc_mut();
+        let card = doc.get_element_by_id("card-1").expect("card-1");
+        doc.mutate().set_attribute(card, qual("class"), "card on");
+        for _ in 0..1000 {
+            b.tick();
+            if b.is_idle() {
+                break;
+            }
+        }
+        let damage = b.render_raw(&mut fb, W);
+        b.invalidate();
+        let mut fresh = vec![0u8; W * H];
+        b.render_raw(&mut fresh, W);
+        assert_ne!(before, fresh, "the mutation changed no pixels");
+        assert!(fb == fresh, "damage {damage:?} differs from a full render");
+        assert!(f64::from(damage.area()) / ((W * H) as f64) < 0.25);
+    }
+    case::<Gray4>();
+    case::<Gray2>();
+    case::<BinaryColor>();
+}
+
+#[test]
+fn gray_scrolled_frame_equals_a_full_render() {
+    use embedded_graphics_core::pixelcolor::Gray4;
+    let mut b = open_gray::<Gray4>(&page_url("scroll.html"));
+    let mut fb = vec![0u8; W * H];
+    b.render_raw(&mut fb, W);
+    for dy in [37, 563, 1001, -400] {
+        assert!(b.scroll_by(dy));
+        for _ in 0..100 {
+            b.tick();
+        }
+        b.render_raw(&mut fb, W);
+        let expected = b.engine.reference_frame(&mut b.raster);
+        // vello_cpu's 4-row tiles can round an edge differently by one level (see
+        // scroll_tests' `assert_close`).
+        let bad: Vec<_> = (0..W * H).filter(|&i| fb[i] != expected[i]).collect();
+        assert!(
+            bad.len() <= 16 && bad.iter().all(|&i| fb[i].abs_diff(expected[i]) <= 1),
+            "at {}: {} pixels differ",
+            b.scroll_y(),
+            bad.len()
+        );
+    }
+}

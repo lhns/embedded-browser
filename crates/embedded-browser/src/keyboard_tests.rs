@@ -63,7 +63,7 @@ impl Net for FormNet {
     }
 }
 
-fn settle<N: Net>(b: &mut Browser<N>) {
+fn settle<N: Net, P: PanelPixel>(b: &mut Browser<N, NoStore, NoScripts, P>) {
     for _ in 0..1000 {
         b.tick();
         if b.is_idle() {
@@ -86,14 +86,17 @@ fn open() -> (Browser<FormNet>, Vec<u16>) {
     open_with(Config::default())
 }
 
-fn tap_at<N: Net>(b: &mut Browser<N>, p: Point) {
+fn tap_at<N: Net, P: PanelPixel>(b: &mut Browser<N, NoStore, NoScripts, P>, p: Point) {
     b.touch(TouchEvent::Down(p));
     b.touch(TouchEvent::Up(p));
     settle(b);
 }
 
 /// The page-space box of an element: x, y, width, height.
-fn rect_of<N: Net>(b: &mut Browser<N>, id: &str) -> (f32, f32, f32, f32) {
+fn rect_of<N: Net, P: PanelPixel>(
+    b: &mut Browser<N, NoStore, NoScripts, P>,
+    id: &str,
+) -> (f32, f32, f32, f32) {
     let doc = b.engine.doc_mut();
     let node = doc.get_node(doc.get_element_by_id(id).expect(id)).unwrap();
     let p = node.absolute_position(0.0, 0.0);
@@ -102,7 +105,7 @@ fn rect_of<N: Net>(b: &mut Browser<N>, id: &str) -> (f32, f32, f32, f32) {
 }
 
 /// Tap a field by its id, at its centre on the current scroll.
-fn tap_field<N: Net>(b: &mut Browser<N>, id: &str) {
+fn tap_field<N: Net, P: PanelPixel>(b: &mut Browser<N, NoStore, NoScripts, P>, id: &str) {
     let (x, y, w, h) = rect_of(b, id);
     let scroll = b.scroll_y() as f32;
     tap_at(
@@ -532,4 +535,36 @@ fn the_overlay_costs_a_cache_and_one_row_of_scratch() {
     assert_eq!(b.keyboard_bytes(), 1024 * 240 * 2 + 1024 * 60 * 4);
     tap_at(&mut b, Point::new(900, 50));
     assert_eq!(b.keyboard_bytes(), 0, "freed on hide");
+}
+
+/// The keyboard in a gray format (ADR 0012): one byte per pixel, a pressed key redrawn by
+/// damage equals a full redraw.
+#[test]
+fn the_keyboard_draws_in_gray() {
+    use embedded_graphics_core::pixelcolor::Gray2;
+    let mut b = Browser::new(Config::default(), FormNet::default()).with_format::<Gray2>();
+    b.load("http://t/form.html");
+    settle(&mut b);
+    let mut fb = vec![0u8; W * H];
+    b.render_raw(&mut fb, W);
+    tap_field(&mut b, "name");
+    b.render_raw(&mut fb, W);
+    let (x, y) = b
+        .keyboard
+        .as_ref()
+        .expect("shown")
+        .center_of(KeyKind::Char('a'));
+    b.touch(TouchEvent::Down(Point::new(x, y)));
+    settle(&mut b);
+    let damage = b.render_raw(&mut fb, W);
+    assert!(!damage.is_empty());
+    b.invalidate();
+    let mut full = vec![0u8; W * H];
+    b.render_raw(&mut full, W);
+    assert!(fb == full, "the pressed key differs from a full redraw");
+    let kb = b.keyboard_rect().expect("shown");
+    let rows = &fb[usize::from(kb.y) * W..];
+    assert!(rows.contains(&0) && rows.contains(&3));
+    // 1024 x 240 gray cache, and 1024 x 60 RGBA scratch.
+    assert_eq!(b.keyboard_bytes(), 1024 * 240 + 1024 * 60 * 4);
 }

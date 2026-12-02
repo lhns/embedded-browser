@@ -172,7 +172,7 @@ impl Config {
 
     /// The most memory the strip cache can hold: the screen plus `strip_margin` rows above
     /// and below, in whole bands, as RGB565. 3.8 MB at 1024x600 with 32-pixel bands and
-    /// the default margin.
+    /// the default margin. Half of it for the one-byte gray formats ([`PanelPixel`]).
     pub fn strip_cache_bytes(&self) -> usize {
         let rows = usize::from(self.height) + 2 * usize::from(self.strip_margin);
         let band = usize::from(self.band_height.max(1));
