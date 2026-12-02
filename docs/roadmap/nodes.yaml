@@ -2191,39 +2191,39 @@
   title: "Page flipping instead of dragging"
   track: plat
   kind: feature
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["docs/plat/epaper.md"]
+  evidence: ["docs/plat/epaper.md", "crates/embedded-browser/src/engine/input.rs", "crates/embedded-browser/src/scroll_tests.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: [plat-epd-e2-refresh-model]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-02
+  end: 2026-12-02
   folded: []
   overview: false
   plain: "On e-paper a swipe turns the page by a screen instead of scrolling smoothly."
-  notes: "E3: page mode, page_up/page_down, strip cache holds previous and next page."
+  notes: "E3: page mode, page_up/page_down, strip cache holds previous and next page. Done 2026-12-02: Config::scroll = ScrollMode::{Drag (default, unchanged), Page { overlap }}; in Page a touch past the slop is cancelled but moves nothing, and on release a vertical swipe of at least 1/8 screen flips by Config::page_step() (screen less overlap), clamped, no fling; Browser::page_down/page_up for buttons (also in Drag, screen less a tenth); Config::cache_margin() is one flip in Page, so the window holds the previous and next page and a flip after idle rasters nothing (tested with the raster counter); a flip renders as FrameKind::Flip, a non-flashing whole-screen refresh through present. Tap zones out (they collide with links). heap-cap's e-paper run uses Page { overlap: 54 }, the same 486-row margin."
 
 - id: plat-epd-e4-sim-panel
   title: "E-paper mode in the simulator"
   track: plat
   kind: feature
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["docs/plat/epaper.md"]
+  evidence: ["docs/plat/epaper.md", "crates/embedded-browser-sim/src/panel.rs", "crates/embedded-browser-sim/tests/headless.rs"]
   verdict_quote: ""
   headline: ""
-  depends_on: [plat-epd-e2-refresh-model]
+  depends_on: [plat-epd-e2-refresh-model, plat-epd-e3-page-flip]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-02
+  end: 2026-12-02
   folded: []
   overview: false
   plain: "The PC simulator can pretend to be an e-paper screen, with slow refreshes and ghosting, so e-paper can be tested without a board."
-  notes: "E4: simulator backend with lcd, fastepd, epdiy and spectra profiles; the second real backend."
+  notes: "E4: simulator backend with lcd, fastepd, epdiy and spectra profiles; the second real backend. Done 2026-12-02: SimPanel<P> implements Panel with the caps table of docs/plat/epaper.md section 8; busy for the refresh time, a flash shows black then white, a partial leaves 0.2 of each changed pixel's previous shade (placeholder) until a flash; contracts enforced. --panel and --format flags; e-paper profiles default to the board's screen, page mode and simplified paint. Headless writes <out>-NN.png and a log line per refresh with time skipped; the window feeds the wall clock. New steps --swipe, --page-down, --page-up. Tests: model unit tests; headless PNG and log per refresh, ghosts after four flips and a flash clearing them at the sixth (budget of five screens), Spectra flashing every update, LCD frames, 1-bit output. The window path is clippy-checked, not run here (no SDL2). Press highlight left to E6."
 
 - id: plat-epd-e5-s3-qemu
   title: "E-paper estimates on S3 emulator"
