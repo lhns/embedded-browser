@@ -44,7 +44,7 @@ use embedded_graphics_core::prelude::Point;
 use keyboard_types::{Code, Key as KbKey, Location, Modifiers, NamedKey};
 use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, SourceCache};
 
-use crate::cost::{self, CSS_RESERVE, IMAGE_RESERVE, RULE_COST, count_rules};
+use crate::cost::{self, IMAGE_PIXEL, RULE_COST, count_rules};
 use crate::dom::{self, DomFacade, EngineNet, HostIo, JsPage};
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
 use crate::net::{Method, Net, NetError, ReqId, Request, Response, StreamEvent};
@@ -249,6 +249,8 @@ pub(crate) struct Engine {
     rules: usize,
     /// Of the ledger: decoded images.
     images: usize,
+    /// Images shown and images that got the placeholder, for measurement.
+    image_counts: (usize, usize),
     /// For a parsed page: where to cut it once styled.
     cut: Option<PageCut>,
     /// Images that arrived before the cut, delivered after it.
@@ -317,6 +319,7 @@ impl Engine {
             css_reserve: 0,
             rules: 0,
             images: 0,
+            image_counts: (0, 0),
             cut: None,
             held: Vec::new(),
             dirty: false,
@@ -602,6 +605,7 @@ impl Engine {
             // The cut decides how much is left for images: hold them until then. Their
             // encoded bytes are live meanwhile.
             if self.ledger + body.len() > limits.page_heap {
+                self.image_counts.1 += 1;
                 return handler.bytes(response.url, Bytes::from(placeholder_image()));
             }
             self.ledger += body.len();
@@ -609,13 +613,16 @@ impl Engine {
                 .push((url.to_owned(), handler, Response { body, ..response }));
         } else if is_image(&body) {
             let px = image_pixels(&body);
-            let cost = px.map_or(0, |px| 4 * px as usize);
+            let cost = px.map_or(0, |px| IMAGE_PIXEL * px as usize);
             let too_big = body.len() > limits.image_bytes
                 || px.is_none_or(|px| px > limits.image_pixels)
                 || self.ledger + self.css_reserve + self.js_held() + cost > limits.page_heap;
-            if !too_big {
+            if too_big {
+                self.image_counts.1 += 1;
+            } else {
                 self.ledger += cost;
                 self.images += cost;
+                self.image_counts.0 += 1;
             }
             let body = if too_big { placeholder_image() } else { body };
             handler.bytes(response.url, Bytes::from(body));
@@ -697,7 +704,7 @@ impl Engine {
             cost = next;
             rules = RULE_COST * p.style_rules;
             reserve = if p.stylesheet_links > 0 {
-                CSS_RESERVE
+                cost::css_reserve(page_heap)
             } else {
                 0
             };
@@ -711,6 +718,7 @@ impl Engine {
         self.ledger = cost;
         self.rules = rules;
         self.images = 0;
+        self.image_counts = (0, 0);
         self.css_reserve = reserve;
         // Scripts may run here (docs/js/j2-design.md, section 0). A parse that stopped before
         // a `<script` runs none: the rest of the bytes are scanned while they are in memory.
@@ -752,6 +760,7 @@ impl Engine {
         self.css_reserve = 0;
         self.rules = 0;
         self.images = 0;
+        self.image_counts = (0, 0);
         self.install(url, doc);
     }
 
@@ -906,11 +915,11 @@ impl Engine {
         } else if idle {
             let held: usize = (self.held.iter())
                 .filter_map(|(_, _, r)| image_pixels(&r.body))
-                .map(|px| 4 * px as usize)
+                .map(|px| IMAGE_PIXEL * px as usize)
                 .sum();
-            held.min(IMAGE_RESERVE)
+            held.min(cost::image_reserve(self.config.limits.page_heap))
         } else {
-            self.css_reserve + IMAGE_RESERVE
+            self.css_reserve + cost::image_reserve(self.config.limits.page_heap)
         };
         // Scripts (docs/js/j2-design.md, sections 2-4): what they made and wrote is charged,
         // and a page whose scripts may run is cut with `js_heap` held back.
@@ -2104,6 +2113,11 @@ impl Engine {
     #[cfg(test)]
     pub fn script_room_for_test(&self) -> usize {
         self.script_room()
+    }
+
+    /// Images shown and images that got the placeholder on this page.
+    pub fn image_counts(&self) -> (usize, usize) {
+        self.image_counts
     }
 
     #[cfg(test)]

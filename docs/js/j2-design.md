@@ -739,7 +739,7 @@ The probe page is `testpages/js/stack-probe.html`: the deepest entry the design 
 
 **Open:**
 - The S3's room: the owner chose leaner bindings first (decision (d)). They are built (below) and not enough, so the font choice is open, and chunks 4 and 5 wait for it.
-- `Limits::js_heap` on the S3: the board uses the 1.5 MB default against its 3 MB `page_heap`, so a script page there is cut at 1.5 MB. Chunk 7 sets the S3's own value.
+- `Limits::js_heap` on the S3: the board sets 1 MB against its 2 MB `page_heap` (since the S3 gate, 2026-12-01; docs/m1/heap.md), so a script page there is cut at 1 MB. Not measured with scripts: no gate row runs them on the S3 config. Chunk 7 sets the S3's own value.
 - `budget.toml`'s comment on `s3-qemu-browser-js` still says js-bench; that file is the owner's.
 
 ### Leaner bindings and the S3 refit (`js-lean`, 2026-12-01)
@@ -861,7 +861,14 @@ P2 in `crates/embedded-browser-js/src/host/net.rs` and `host/net/{pairs,urls,htt
 
 **Tests:** `host/net_tests.rs` (fixture `Net`: URL, pair lists, fetch, abort, XHR, EventSource, WebSocket, queue overflow, navigation), core `stream_tests.rs` (routing, origin rule, navigation), and `embedded-browser-sim/src/js_e2e.rs` (EventSource, WebSocket and fetch over real sockets with `SimNet`).
 
-**Flash (S3 `js` image, CI of PR 63, `espflash save-image`):** main (7431e3b) 8 011 760 B, this chunk 8 148 480 B: **+136 720 B**, 240 128 B left under 8 MiB. That is about three times the 31-41 KB estimate of section 12 (60 rows, SSE parser, stream plumbing), and the core seam is a small part of it. Not yet attributed symbol by symbol; candidates are the `url` crate's setters and parsing paths now reachable from JS, `form_urlencoded`, per-type instances of rquickjs `Object::get`/`set`, promises and `Persistent` handling, and 120 rows' bodies. A trim pass with `scripts/size-attribution.py` on the CI image is the follow-up.
+**Flash (S3 `js` image, CI of PR 63, `espflash save-image`; attribution from `nm -S` of the CI ELF against main's, by symbol):**
+
+| | image | delta over main (8 011 664 B) | left under 8 MiB |
+|---|---|---|---|
+| first build | 8 148 480 B | +136 720 B | 240 128 B |
+| after the trim pass | 8 115 872 B | **+104 208 B** | 272 736 B |
+
+By crate (first build, symbol sizes): the host's own code +91.7 KB (bodies of the member functions, and the queue handler `run` with the event handlers inlined, 12 KB), core +10 KB (slice sort for two `sort_by` instances 6.6 KB, `hashbrown` tables for three id maps 4.5 KB), `embedded_browser` +6.6 KB (the routing layer and `HostIo`; `RouteNet::poll` inlines the cache's, which shrank by 9.8 KB), `rquickjs_core` +4 KB, `url` +1.9 KB. The trim pass: one getter for all plain fields (`field`/`fld!`, a row is a few bytes instead of 250), list-backed id maps in the host and the core (no `hashbrown` instances), an insertion sort instead of `sort_by`, out-of-line variant checks (`expect`), no URL setters except `href`, `pathname`, `search` and `hash`, and no `Response` constructor (`new Response(...)` now throws). That is **-32.5 KB**. It is still about 2.5 times the 31-41 KB estimate of section 12: the estimate priced 60 members at trivial bodies, and what is left is logic (XHR's state machine, fetch's body and init handling, FormData from a form, the two stream state machines). Candidates for further cuts, none used by the corpus: the `Request` class (2.6 KB), `dispatchEvent` (0.7 KB), the `href`, `pathname` and `hash` setters (2.5 KB).
 
 ## Owner decisions (2026-12-01)
 
