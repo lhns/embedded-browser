@@ -5,12 +5,18 @@
 //! level at runtime, so CI machines differ slightly: a pixel counts as different only past
 //! one RGB565 step, and a small share of such pixels is allowed.
 //!
-//! `UPDATE_GOLDENS=1 cargo test -p embedded-browser --test golden` rewrites the goldens.
+//! E-paper goldens (ADR 0012, docs/plat/epaper.md section 8): the same pages at 960x540 in
+//! `Gray4` and `Gray2`, as 8-bit grayscale with the levels scaled to 0-255, in
+//! `testpages/golden/epaper/`. A pixel there counts as different past one gray level.
+//!
+//! `UPDATE_GOLDENS=1 cargo test -p embedded-browser --test golden` rewrites the goldens (pass a
+//! test name to rewrite only those).
 //! On a mismatch, the actual frame and a diff mask go to `target/golden-diff/`.
 
 use std::path::{Path, PathBuf};
 
-use embedded_browser::{Browser, Config, FileNet, TouchEvent};
+use embedded_browser::embedded_graphics_core::pixelcolor::{Gray2, Gray4};
+use embedded_browser::{Browser, Config, FileNet, NoScripts, NoStore, PanelPixel, TouchEvent};
 
 const W: usize = 1024;
 const H: usize = 600;
@@ -28,15 +34,24 @@ fn open(name: &str) -> Browser<FileNet> {
 }
 
 fn open_with(name: &str, config: Config) -> Browser<FileNet> {
+    open_as(name, config, |b| b)
+}
+
+/// `name` loaded in a browser made by `format` from an RGB565 one.
+fn open_as<P: PanelPixel>(
+    name: &str,
+    config: Config,
+    format: impl FnOnce(Browser<FileNet>) -> Browser<FileNet, NoStore, NoScripts, P>,
+) -> Browser<FileNet, NoStore, NoScripts, P> {
     let path = std::path::absolute(root().join("testpages").join(name)).unwrap();
     let url = url::Url::from_file_path(path).unwrap().to_string();
-    let mut b = Browser::new(config, FileNet::default());
+    let mut b = format(Browser::new(config, FileNet::default()));
     b.load(&url);
     settle(&mut b, name);
     b
 }
 
-fn settle(b: &mut Browser<FileNet>, name: &str) {
+fn settle<P: PanelPixel>(b: &mut Browser<FileNet, NoStore, NoScripts, P>, name: &str) {
     for _ in 0..1000 {
         b.tick();
         if b.is_idle() {
@@ -72,51 +87,71 @@ fn check(name: &str) {
 }
 
 fn compare(name: &str, actual: Vec<u8>) {
+    compare_image(name, actual, Image::RGB565);
+}
+
+/// A golden's size, colour type and per-channel tolerance.
+struct Image {
+    w: usize,
+    h: usize,
+    gray: bool,
+    tolerance: u8,
+}
+
+impl Image {
+    const RGB565: Image = Image {
+        w: W,
+        h: H,
+        gray: false,
+        tolerance: CHANNEL_TOLERANCE,
+    };
+}
+
+fn compare_image(name: &str, actual: Vec<u8>, spec: Image) {
+    let Image {
+        w,
+        h,
+        gray,
+        tolerance,
+    } = spec;
+    let (kind, channels) = if gray {
+        (image::ExtendedColorType::L8, 1)
+    } else {
+        (image::ExtendedColorType::Rgb8, 3)
+    };
     let golden = root().join("testpages/golden").join(format!("{name}.png"));
     if std::env::var_os("UPDATE_GOLDENS").is_some() {
         std::fs::create_dir_all(golden.parent().unwrap()).unwrap();
-        image::save_buffer(
-            &golden,
-            &actual,
-            W as u32,
-            H as u32,
-            image::ExtendedColorType::Rgb8,
-        )
-        .unwrap();
+        image::save_buffer(&golden, &actual, w as u32, h as u32, kind).unwrap();
         return;
     }
     let expected = image::open(&golden)
-        .unwrap_or_else(|e| panic!("{}: {e} (run with UPDATE_GOLDENS=1)", golden.display()))
-        .to_rgb8();
-    assert_eq!(expected.dimensions(), (W as u32, H as u32));
-    let mut mask = vec![0u8; W * H];
+        .unwrap_or_else(|e| panic!("{}: {e} (run with UPDATE_GOLDENS=1)", golden.display()));
+    let expected = if gray {
+        expected.to_luma8().into_raw()
+    } else {
+        expected.to_rgb8().into_raw()
+    };
+    assert_eq!(expected.len(), w * h * channels);
+    let mut mask = vec![0u8; w * h];
     let mut differing = 0;
     for (i, (a, e)) in actual
-        .chunks_exact(3)
-        .zip(expected.chunks_exact(3))
+        .chunks_exact(channels)
+        .zip(expected.chunks_exact(channels))
         .enumerate()
     {
-        if a.iter()
-            .zip(e)
-            .any(|(x, y)| x.abs_diff(*y) > CHANNEL_TOLERANCE)
-        {
+        if a.iter().zip(e).any(|(x, y)| x.abs_diff(*y) > tolerance) {
             differing += 1;
             mask[i] = 255;
         }
     }
-    let share = differing as f64 / (W * H) as f64;
+    let share = differing as f64 / (w * h) as f64;
     if share > PIXEL_BUDGET {
         let out = root().join("target/golden-diff");
-        std::fs::create_dir_all(&out).unwrap();
-        let (w, h) = (W as u32, H as u32);
-        image::save_buffer(
-            out.join(format!("{name}-actual.png")),
-            &actual,
-            w,
-            h,
-            image::ExtendedColorType::Rgb8,
-        )
-        .unwrap();
+        let actual_path = out.join(format!("{name}-actual.png"));
+        std::fs::create_dir_all(actual_path.parent().unwrap()).unwrap();
+        let (w, h) = (w as u32, h as u32);
+        image::save_buffer(&actual_path, &actual, w, h, kind).unwrap();
         image::save_buffer(
             out.join(format!("{name}-diff.png")),
             &mask,
@@ -201,4 +236,52 @@ fn form_keyboard() {
     b.render_raw(&mut fb, W);
     assert_eq!(b.value(b.element_by_id("name").unwrap()).unwrap(), "his");
     compare("form-keyboard", rgb(&fb));
+}
+
+/// The e-paper screen of docs/plat/epaper.md (PaperS3, ED047TC1).
+const EW: usize = 960;
+const EH: usize = 540;
+
+/// The corpus in gray format `P` with `max + 1` levels, at the e-paper screen size.
+fn gray<P: PanelPixel<Px = u8>>(suffix: &str) {
+    let max = u32::from(P::WHITE);
+    let config = Config {
+        width: EW as u16,
+        height: EH as u16,
+        ..Config::default()
+    };
+    for name in ["dashboard", "effects", "article", "links", "bigpage"] {
+        let mut b = open_as(&format!("{name}.html"), config.clone(), |b| {
+            b.with_format::<P>()
+        });
+        let mut fb = vec![0u8; EW * EH];
+        b.render_raw(&mut fb, EW);
+        compare_image(
+            &format!("epaper/{name}-{suffix}"),
+            scale(&fb, max),
+            Image {
+                w: EW,
+                h: EH,
+                gray: true,
+                tolerance: (255 / max) as u8,
+            },
+        );
+    }
+}
+
+/// Gray levels `0..=max` scaled to 0-255.
+fn scale(fb: &[u8], max: u32) -> Vec<u8> {
+    fb.iter()
+        .map(|&v| (u32::from(v) * 255 / max) as u8)
+        .collect()
+}
+
+#[test]
+fn epaper_gray4() {
+    gray::<Gray4>("gray4");
+}
+
+#[test]
+fn epaper_gray2() {
+    gray::<Gray2>("gray2");
 }

@@ -12,6 +12,11 @@
 //!   full strip cache. The peaks from then on (keyboard pixels, vello_cpu's canvas, Parley's
 //!   contexts, all untagged and so inside the engine heap) must stay under both caps too.
 //!
+//! - **e-paper** (informational, docs/plat/epaper.md section 6): the pages again on a
+//!   PaperS3-like config, 960x540 `Gray2` with page-mode strip margins. Not a gate until real
+//!   PSRAM use is measured. `Gray4` stores the same one byte per pixel, so its figures are
+//!   the same.
+//!
 //! CI runs it on wasm32-wasip1, whose layout matches the 32-bit device
 //! (docs/m0/host-results.md). The 1024x600 RGB565 framebuffer is allocated before measuring
 //! and not counted: on the device it is the panel's buffer. Allocator overhead per block is
@@ -22,8 +27,12 @@ use std::process::Command;
 
 use std::collections::VecDeque;
 
+use embedded_browser::embedded_graphics_core::pixelcolor::{Gray2, Rgb565};
 use embedded_browser::instrument::{CUT_SHORT_ID, Mark, ON_MARK};
-use embedded_browser::{Browser, Config, FileNet, Limits, Net, NetError, ReqId, Request, Response};
+use embedded_browser::{
+    Browser, Config, FileNet, Limits, Net, NetError, NoScripts, NoStore, PanelPixel, ReqId,
+    Request, Response,
+};
 
 use crate::alloc::{self, Cat};
 use crate::gen_pages::{
@@ -59,6 +68,27 @@ pub(crate) fn s3_config() -> Config {
         ..Config::default()
     }
 }
+
+/// A PaperS3-like e-paper config (docs/plat/epaper.md, section 6): the S3 tier's limits at
+/// 960x540, with page-mode strip margins (a 54-row overlap, so the window holds the previous
+/// and next page).
+fn epaper_config() -> Config {
+    let s3 = s3_config();
+    Config {
+        width: 960,
+        height: 540,
+        strip_margin: 540 - 54,
+        limits: Limits {
+            image_pixels: 960 * 540,
+            ..s3.limits
+        },
+        ..s3
+    }
+}
+
+/// What the e-paper engine and strips may use on the PaperS3: 8 MB of PSRAM less FastEPD's
+/// buffers (960 x 540 x 3/4 B) and the IDF estimate (0.8 MB), docs/plat/epaper.md section 6.
+const EPAPER_BUDGET: f64 = 8.0 * MB - 960.0 * 540.0 * 0.75 - 0.8 * MB;
 
 /// A [`FileNet`] that cuts a document over `cut` bytes at `cut` instead of refusing it, which
 /// is what `Request::truncate` will do (docs/m1/streaming-and-images.md, chunk A1): the S3
@@ -115,7 +145,7 @@ pub(crate) fn url_of(page: &str) -> String {
         .to_string()
 }
 
-pub(crate) fn settle<N: Net>(browser: &mut Browser<N>) {
+pub(crate) fn settle<N: Net, P: PanelPixel>(browser: &mut Browser<N, NoStore, NoScripts, P>) {
     for _ in 0..10_000 {
         browser.tick();
         if browser.is_idle() {
@@ -127,7 +157,12 @@ pub(crate) fn settle<N: Net>(browser: &mut Browser<N>) {
 
 /// Scroll down until the strip cache holds its configured maximum, or the page ends. Each
 /// stop ticks the prefetch (one band per tick) and draws the screen.
-pub(crate) fn fill_strips<N: Net>(browser: &mut Browser<N>, fb: &mut [u16], w: usize, max: usize) {
+pub(crate) fn fill_strips<N: Net, P: PanelPixel>(
+    browser: &mut Browser<N, NoStore, NoScripts, P>,
+    fb: &mut [P::Px],
+    w: usize,
+    max: usize,
+) {
     for _ in 0..200 {
         for _ in 0..80 {
             browser.tick();
@@ -143,11 +178,26 @@ pub(crate) fn fill_strips<N: Net>(browser: &mut Browser<N>, fb: &mut [u16], w: u
 /// prints one line of fields and aborts if a cap is hit. With `--next <page>`, the worst-case
 /// navigation follows.
 pub fn page(args: &[String]) {
+    if args.iter().any(|a| a == "--epaper") {
+        page_as::<Gray2>(args)
+    } else {
+        page_as::<Rgb565>(args)
+    }
+}
+
+fn page_as<P: PanelPixel>(args: &[String]) {
     let page = PathBuf::from(args.first().expect("page"));
     let engine_cap: f64 = opt(args, "--cap-mb").map_or(12.0, |c| c.parse().expect("cap"));
     let total_cap: f64 = opt(args, "--total-cap-mb").map_or(18.0, |c| c.parse().expect("cap"));
-    let s3 = args.iter().any(|a| a == "--s3");
-    let mut config = if s3 { s3_config() } else { Config::default() };
+    let epaper = args.iter().any(|a| a == "--epaper");
+    let s3 = epaper || args.iter().any(|a| a == "--s3");
+    let mut config = if epaper {
+        epaper_config()
+    } else if s3 {
+        s3_config()
+    } else {
+        Config::default()
+    };
     if let Some(b) = opt(args, "--band") {
         config.band_height = b.parse().expect("band height");
     }
@@ -155,8 +205,9 @@ pub fn page(args: &[String]) {
         config.limits.page_heap = (m.parse::<f64>().expect("page heap") * MB) as usize;
     }
     let (w, h) = (usize::from(config.width), usize::from(config.height));
-    let strip_max = config.strip_cache_bytes();
-    let mut fb = vec![0u16; w * h];
+    // `strip_cache_bytes` counts RGB565.
+    let strip_max = config.strip_cache_bytes() / 2 * size_of::<P::Px>();
+    let mut fb = vec![P::Px::default(); w * h];
     let url = url_of(&page.to_string_lossy());
     let next = opt(args, "--next").map(url_of);
 
@@ -193,7 +244,7 @@ pub fn page(args: &[String]) {
             } else {
                 usize::MAX
             };
-            let mut browser = Browser::new(config, CutNet::new(cut));
+            let mut browser = Browser::new(config, CutNet::new(cut)).with_format::<P>();
             let t0 = std::time::Instant::now();
             browser.load(&url);
             settle(&mut browser);
@@ -713,7 +764,92 @@ pub fn run(args: &[String]) {
             }
         }
     }
+    epaper(
+        wasm.as_deref(),
+        &pages,
+        heaviest.as_ref(),
+        &truncated,
+        &caps,
+    );
     if failed {
         std::process::exit(1);
+    }
+}
+
+/// The informational e-paper table: each page on [`epaper_config`] in `Gray2`, then the
+/// navigation to the heaviest page; and the worst case of the main table (the heaviest page,
+/// then the cut page with the keyboard shown). Never fails the run.
+fn epaper(
+    wasm: Option<&str>,
+    pages: &[PathBuf],
+    heaviest: Option<&PathBuf>,
+    truncated: &Option<PathBuf>,
+    caps: &[String],
+) {
+    let budget = EPAPER_BUDGET / MB;
+    println!(
+        "
+E-paper, informational (docs/plat/epaper.md section 6): PaperS3-like, 960x540 Gray2          (Gray4 is the same one byte per pixel), S3 limits, page-mode strip margins. Budget for          engine plus strips: {budget:.2} MB (8 MB PSRAM less FastEPD's buffers and the IDF          estimate; MB here are MiB like the table above).
+"
+    );
+    println!(
+        "| page | engine heap MB | strip cache MB | engine + strips MB | within {budget:.2} | keyboard KB |"
+    );
+    println!("|---|---|---|---|---|---|");
+    let mut runs: Vec<(String, &PathBuf, Vec<String>)> = Vec::new();
+    for page in pages {
+        let mut opts = caps.to_vec();
+        opts.push("--epaper".to_owned());
+        if let Some(h) = heaviest {
+            opts.extend(["--next".to_owned(), h.to_string_lossy().into_owned()]);
+        }
+        runs.push((page_name(page), page, opts));
+    }
+    if let (Some(h), Some(t)) = (heaviest, truncated.as_ref()) {
+        let mut opts = caps.to_vec();
+        opts.extend([
+            "--epaper".to_owned(),
+            "--next".to_owned(),
+            t.to_string_lossy().into_owned(),
+            "--keyboard".to_owned(),
+        ]);
+        runs.push((
+            format!("{} then {}, keyboard shown", page_name(h), page_name(t)),
+            h,
+            opts,
+        ));
+    }
+    for (name, page, opts) in runs {
+        match spawn(wasm, page, &opts) {
+            Ok(l) => {
+                let get = |k: &str| -> isize { field(&l, k).parse().expect("field") };
+                let engine = get("engine_peak")
+                    .max(get("nav_engine_peak"))
+                    .max(get("second_engine_peak"))
+                    .max(get("kb_engine_peak"));
+                let total = get("total_peak")
+                    .max(get("nav_total_peak"))
+                    .max(get("second_total_peak"))
+                    .max(get("kb_total_peak"));
+                let kb = get("kb_bytes");
+                println!(
+                    "| {name} | {} | {} | {} | {} | {} |",
+                    mb(engine),
+                    mb(get("strip")),
+                    mb(total),
+                    if total as f64 <= EPAPER_BUDGET {
+                        "yes"
+                    } else {
+                        "no"
+                    },
+                    if kb < 0 {
+                        "—".to_owned()
+                    } else {
+                        (kb >> 10).to_string()
+                    },
+                );
+            }
+            Err(err) => println!("| {name} | over cap or failed: {err} | — | — | — | — |"),
+        }
     }
 }

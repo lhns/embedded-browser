@@ -4,9 +4,14 @@ The current public surface of `embedded-browser`, by area. ADR 0003 holds the de
 
 ## Browser
 
-`Browser<N: Net, S: BlobStore = NoStore, H: ScriptHost = NoScripts>`. `Browser::new(config, net)` is the base constructor; `with_store(config, net, store)` adds a store and `with_scripts(host)` a script host. Basic methods (`load`, `tick`, `is_idle`, `invalidate`, `render`, `render_raw`) are in ADR 0003's decision. Also here: `back()`, `scroll_by(dy)`, `scroll_y()`, `keyboard_rect()`, `keyboard_bytes()`, `next_wake()`, `set_logger()`, read-only node access (see Events and input).
+`Browser<N: Net, S: BlobStore = NoStore, H: ScriptHost = NoScripts, P: PanelPixel = Rgb565>`. `Browser::new(config, net)` is the base constructor; `with_store(config, net, store)` adds a store, `with_scripts(host)` a script host and `with_format::<P>()` a pixel format (see Pixel formats). Basic methods (`load`, `tick`, `is_idle`, `invalidate`, `render`, `render_raw`) are in ADR 0003's decision. Also here: `back()`, `scroll_by(dy)`, `scroll_y()`, `keyboard_rect()`, `keyboard_bytes()`, `next_wake()`, `set_logger()`, read-only node access (see Events and input).
 
   - `Browser::load_status() -> &LoadStatus` with `Idle`, `Loading`, `Loaded` and `Failed(reason)` for the last navigation (load, link, form, back): a `Net` error, an HTTP status of 400 or more (the server's page is still shown) or a body over `document_bytes` fail it; subresources and a page cut short by the ledger do not.
+
+## Pixel formats
+
+- Pixel formats (built, e-paper chunk E1; ADR 0012, docs/plat/epaper.md): `trait PanelPixel: PixelColor` (sealed) with `type Px`, `const WHITE: Px`, `convert_row(rgba, x0, y, &mut Vec<Px>)` and `color(Px) -> Self`, implemented for embedded-graphics' `Rgb565` (the default; `Px = u16`, the code and output as before), `Gray4` (16 levels), `Gray2` (4 levels) and `BinaryColor` (2 levels, `Off` black). Gray `Px` is a `u8` holding the gray level, 0 black to 15, 3 or 1 white: one byte per pixel, unpacked; packing to the driver's bits per pixel is the panel backend's (ADR 0013). Gray is the luma Y = (77 R + 150 G + 29 B) >> 8 over white, quantised with the same page-keyed 4x4 Bayer threshold as RGB565.
+- `Browser::with_format::<P>()` (from an RGB565 browser, any `S` and `H`) switches the format; call it on a new browser. `render` takes `DrawTarget<Color = P>`, `render_raw` takes `&mut [P::Px]`; for `Rgb565` both are unchanged. The strip cache and the keyboard buffer hold `P::Px`, so gray halves them; `Config::strip_cache_bytes()` still counts RGB565 (halve it for gray), `Browser::strip_cache_bytes()` and `keyboard_bytes()` count what is held.
 
 ## Config and Limits
 
