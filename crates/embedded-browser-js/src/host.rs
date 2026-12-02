@@ -650,3 +650,6 @@ mod corpus_tests;
 
 #[cfg(test)]
 mod soak_tests;
+
+#[cfg(test)]
+mod safety_tests;

@@ -121,14 +121,20 @@ impl Engine {
         }
     }
 
-    /// Run the navigation a link click or form submit asked for.
+    /// Run the navigation a link click or form submit asked for, or (with the page as
+    /// `initiator`) the one a script asked for.
     pub(super) fn navigate<H: ScriptHost>(
         &mut self,
         net: &mut dyn EngineNet,
         host: &mut H,
         options: NavigationOptions,
+        initiator: Option<&str>,
     ) {
         let mut request = self.document_request(options.url.to_string());
+        if let Some(page) = initiator {
+            request = request.from_page(page);
+        }
+
         if options.method == blitz_traits::net::Method::POST {
             request.method = Method::Post;
         }
@@ -171,7 +177,8 @@ impl Engine {
             } else {
                 self.subresources += 1;
                 let max = limits.subresource_bytes.max(limits.image_bytes);
-                let id = net.fetch(Request::get(url, max));
+                let page = self.current.as_deref().unwrap_or_default();
+                let id = net.fetch(Request::get(url, max).from_page(page));
                 self.pending
                     .insert(id, Pending::Resource(url.to_owned(), handler));
             }

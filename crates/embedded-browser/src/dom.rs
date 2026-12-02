@@ -36,6 +36,8 @@ pub(crate) trait EngineNet: Net {
     fn next_host(&mut self) -> Option<(ReqId, Result<Response, NetError>)>;
     /// A navigation: cancel the host's requests in flight and forget finished ones.
     fn clear_host(&mut self);
+    /// The host's requests in flight or finished and not taken yet.
+    fn host_requests(&self) -> usize;
 }
 
 /// The host's open streams with their kind (`true`: a WebSocket). A handful at most, so a list
@@ -1271,21 +1273,69 @@ pub(crate) struct HostIo<'a> {
     pub nav: &'a mut Option<Nav>,
 }
 
-/// Headers the core sets, which JS may not (the Fetch API's forbidden list, the part that
-/// matters here).
-const FORBIDDEN: [&str; 6] = [
-    "cookie",
-    "host",
+/// Headers the core or the adapter sets, which JS may not: the Fetch API's forbidden list,
+/// plus `user-agent`. Names starting with `proxy-` or `sec-` are forbidden too.
+const FORBIDDEN: [&str; 22] = [
+    "accept-charset",
     "accept-encoding",
-    "content-length",
+    "access-control-request-headers",
+    "access-control-request-method",
     "connection",
+    "content-length",
+    "cookie",
+    "cookie2",
+    "date",
+    "dnt",
+    "expect",
+    "host",
+    "keep-alive",
     "origin",
+    "referer",
+    "set-cookie",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+    "user-agent",
+    "via",
 ];
+
+/// Most host requests in flight (or finished and not yet taken) at once; more fail.
+pub(crate) const MAX_HOST_REQUESTS: usize = 16;
+/// Most streams a page's scripts keep open at once.
+pub(crate) const MAX_HOST_STREAMS: usize = 8;
+/// Largest request body a script may send.
+
+pub(crate) const MAX_REQUEST_BODY: usize = 64 << 10;
+
+fn forbidden(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    FORBIDDEN.contains(&lower.as_str()) || lower.starts_with("proxy-") || lower.starts_with("sec-")
+}
+
+/// Whether a header can go on the wire as it is: the name an RFC 7230 token, the value
+/// without CR, LF or NUL. The script host refuses others already; this is the backstop.
+fn well_formed(name: &str, value: &str) -> bool {
+    let token = |b: u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b);
+    !name.is_empty()
+        && name.bytes().all(token)
+        && !value.bytes().any(|b| matches!(b, b'\r' | b'\n' | 0))
+}
 
 impl HostIo<'_> {
     /// The request as a script may make it: resolved against the page, same origin only, the
-    /// body capped and the forbidden headers removed.
+    /// body capped, malformed headers refused and the forbidden ones removed, and marked as
+    /// the page's (network safety, `wire.rs`).
     fn prepare(&self, mut request: Request) -> Result<Request, NetError> {
+        if request.body.len() > MAX_REQUEST_BODY {
+            return Err(NetError::Unsupported(format!(
+                "request body over {} KB",
+                MAX_REQUEST_BODY >> 10
+            )));
+        }
+        if let Some((k, _)) = request.headers.iter().find(|(k, v)| !well_formed(k, v)) {
+            return Err(NetError::Unsupported(format!("malformed header {k:?}")));
+        }
         let page = url::Url::parse(self.page).map_err(|e| NetError::Failed(e.to_string()))?;
         let url = page
             .join(&request.url)
@@ -1304,16 +1354,20 @@ impl HostIo<'_> {
         request.allow_stale = false;
         // The wire layer then fails a redirect hop to another origin.
         request.same_origin = true;
-        request
-            .headers
-            .retain(|(k, _)| !FORBIDDEN.iter().any(|f| k.eq_ignore_ascii_case(f)));
-        Ok(request)
+        request.headers.retain(|(k, _)| !forbidden(k));
+        Ok(request.from_page(self.page))
     }
 }
 
 impl HostNet for HostIo<'_> {
     fn fetch(&mut self, request: Request) -> Result<ReqId, NetError> {
+        if self.net.host_requests() >= MAX_HOST_REQUESTS {
+            return Err(NetError::Unsupported(format!(
+                "more than {MAX_HOST_REQUESTS} requests in flight"
+            )));
+        }
         let request = self.prepare(request)?;
+
         Ok(self.net.fetch_host(request))
     }
 
@@ -1322,6 +1376,11 @@ impl HostNet for HostIo<'_> {
     }
 
     fn open(&mut self, request: Request, kind: StreamKind) -> Result<ReqId, NetError> {
+        if self.streams.0.len() >= MAX_HOST_STREAMS {
+            return Err(NetError::Unsupported(format!(
+                "more than {MAX_HOST_STREAMS} streams open"
+            )));
+        }
         let request = self.prepare(request)?;
         let ws = matches!(kind, StreamKind::WebSocket { .. });
         let id = self

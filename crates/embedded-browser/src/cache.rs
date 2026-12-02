@@ -356,9 +356,14 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
 
 impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
     fn fetch(&mut self, mut request: Request) -> ReqId {
-        if !self.store.enabled() || !cacheable_request(&request) {
+        // A request the wire layer refuses is not answered from the store either.
+        if !self.store.enabled()
+            || !cacheable_request(&request)
+            || crate::wire::refusal(&request).is_some()
+        {
             return self.net.fetch(request);
         }
+
         let key = key(&request.url);
         let mut conditional = false;
         if let Some(head) = self.load_head(&key, &request.url) {

@@ -3,9 +3,15 @@
 use std::collections::VecDeque;
 
 /// Identifies a request issued through [`Net::fetch`]. Chosen by the [`Net`] implementation;
-/// it must be unique among the requests in flight.
+/// it must be unique among the requests in flight and below [`ReqId::CORE`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ReqId(pub u64);
+
+impl ReqId {
+    /// Ids from here up are the core's: requests it answers itself (the HTTP cache, the
+    /// requests it refuses) never reach the [`Net`]. A counter from 1 stays far below.
+    pub const CORE: u64 = 1 << 62;
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -70,6 +76,20 @@ pub struct Request {
     /// scripts (docs/js/j2-design.md section 6); a navigation may be redirected anywhere.
     /// Streams always have this rule.
     pub same_origin: bool,
+    /// The URL of the document whose content or scripts made this request (a subresource, a
+    /// `src` script, a script's request or navigation). `None` for a navigation the user
+    /// started (a tapped link, a submitted form) and the embedder's own loads. The core
+    /// takes `SameSite` cookies off cross-site requests by it, and refuses `file:` targets
+    /// unless it is a `file:` page. Set it with [`Request::from_page`].
+    pub initiator: Option<String>,
+    /// Private Network Access: the request comes from a public page (one whose host is not
+    /// [private](is_private_url), and not `file:`), so it must not reach the private
+    /// network. The core refuses a private URL itself, on every redirect hop too. An adapter
+    /// must also check the address the host name resolves to, before connecting, and refuse
+    /// a [private](is_private_ip) one with [`NetError::Unsupported`] (not `Failed`, which the
+    /// cache answers with a stale copy). That check also stops DNS rebinding. Set by
+    /// [`Request::from_page`] (and by the core for any request with a public `initiator`).
+    pub block_private: bool,
 }
 
 impl Request {
@@ -83,7 +103,84 @@ impl Request {
             truncate: false,
             allow_stale: false,
             same_origin: false,
+            initiator: None,
+            block_private: false,
         }
+    }
+
+    /// Mark the request as made by the document at `page`: [`Request::initiator`], and
+    /// [`Request::block_private`] when `page` is public.
+    pub fn from_page(mut self, page: &str) -> Self {
+        self.block_private |= is_public_page(page);
+        self.initiator = Some(page.to_owned());
+        self
+    }
+}
+
+/// Whether `ip` is on the private network: loopback, RFC 1918, link-local, CGNAT
+/// (`100.64.0.0/10`), `0.0.0.0/8`, broadcast, IPv6 loopback, unspecified, unique local
+/// (`fc00::/7`) and link-local (`fe80::/10`), and IPv4-mapped forms of these.
+pub fn is_private_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            a == 0
+                || a == 10
+                || a == 127
+                || (a == 169 && b == 254)
+                || (a == 172 && (16..32).contains(&b))
+                || (a == 192 && b == 168)
+                || (a == 100 && (64..128).contains(&b))
+                || v4.is_broadcast()
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_private_ip(IpAddr::V4(v4));
+            }
+            let first = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || (first & 0xfe00) == 0xfc00
+                || (first & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+/// Whether a host names the private network: a [private address](is_private_ip), or a name
+/// that only resolves there: `localhost`, a single label (`printer`), or one under
+/// `.localhost`, `.local`, `.lan`, `.internal` or `.home.arpa`.
+pub(crate) fn is_private_host(host: &url::Host<&str>) -> bool {
+    match host {
+        url::Host::Ipv4(ip) => is_private_ip((*ip).into()),
+        url::Host::Ipv6(ip) => is_private_ip((*ip).into()),
+        url::Host::Domain(name) => {
+            let name = name.trim_end_matches('.').to_ascii_lowercase();
+            !name.contains('.')
+                || [".localhost", ".local", ".lan", ".internal", ".home.arpa"]
+                    .iter()
+                    .any(|s| name.ends_with(s))
+        }
+    }
+}
+
+/// Whether `url`'s host is [private](is_private_ip) or a private name (`localhost`,
+/// `printer`, `*.local`, `*.lan`, `*.internal`, `*.home.arpa`). False for a URL without a
+/// host (`file:`, `data:`) or one that does not parse.
+pub fn is_private_url(url: &str) -> bool {
+    url::Url::parse(url)
+        .ok()
+        .is_some_and(|u| u.host().is_some_and(|h| is_private_host(&h)))
+}
+
+/// Whether a document at `url` is public for [`Request::block_private`]: anything but a
+/// `file:` page or one on a private host (fail closed: `data:` and unparsable URLs are
+/// public).
+pub(crate) fn is_public_page(url: &str) -> bool {
+    match url::Url::parse(url) {
+        Ok(u) if u.scheme() == "file" => false,
+        Ok(u) => !u.host().is_some_and(|h| is_private_host(&h)),
+        Err(_) => true,
     }
 }
 
@@ -219,13 +316,17 @@ pub enum StreamEvent {
 
 /// Network access for documents and subresources, polled from the engine thread.
 ///
+/// Network safety: honour [`Request::block_private`] by checking the resolved address
+/// before connecting (see there); the core does the URL checks.
+///
 /// `fetch` must not block: it starts the request and returns. Completions are returned by
 /// `poll`, which [`Browser::tick`](crate::Browser::tick) drains. Every fetched id must
 /// complete exactly once (success or error) unless it is cancelled.
 ///
 /// Ids must be unique for the life of the `Net`: never reused, even after completion or
-/// cancel (a counter does it). The core follows a redirect with a new `fetch` and keeps
-/// the first hop's id for the caller, so a reused id could stand for two requests at once.
+/// cancel (a counter does it), and below [`ReqId::CORE`]. The core follows a redirect
+/// with a new `fetch` and keeps the first hop's id for the caller, so a reused id could
+/// stand for two requests at once.
 pub trait Net {
     fn fetch(&mut self, request: Request) -> ReqId;
 
