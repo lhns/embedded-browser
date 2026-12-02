@@ -109,6 +109,9 @@ pub(crate) fn decode(bytes: &[u8], header: &Header) -> Result<Vec<u8>, String> {
         return Err(format!("JPEG: {} bytes for {px} pixels", out.len()));
     }
     let channels = out.len() / px;
+    // Exact: `resize` alone may double the capacity (9 B per pixel while it moves, and 6
+    // held for the image's life).
+    out.reserve_exact(4 * px - out.len());
     out.resize(4 * px, 0);
     // Back to front, each pixel's source lies at or before its destination.
     for p in (0..px).rev() {

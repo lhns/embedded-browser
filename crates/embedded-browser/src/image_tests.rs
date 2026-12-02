@@ -135,6 +135,8 @@ fn grey_and_cmyk_jpegs_convert_to_rgba() {
     let h = jpeg::header(&grey).unwrap();
     let rgba = jpeg::decode(&grey, &h).unwrap();
     assert_eq!(rgba.len(), 16 * 16 * 4);
+    // Blitz holds the buffer for the page's life: no spare capacity.
+    assert_eq!(rgba.capacity(), rgba.len());
     assert!(
         rgba.chunks(4)
             .all(|p| p[0] == p[1] && p[1] == p[2] && p[3] == 255)
