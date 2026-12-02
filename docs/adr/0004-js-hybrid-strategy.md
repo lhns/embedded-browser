@@ -1,6 +1,6 @@
 # 0004. Hybrid JavaScript strategy
 
-Status: Accepted for the on-device engine and the S3 (owner, 2026-11-30); the remote-mode part stays Proposed
+Status: Accepted for the on-device engine and the S3 (owner, 2026-11-30); the remote-mode part stays Proposed; its "Home Assistant only in remote mode" is superseded by 0016 (Proposed)
 Date: 2026-11-27, amended 2026-11-30
 
 ## Context

@@ -4,6 +4,10 @@ Owner goal (2026-12-02): run Home Assistant's own frontend on the P4 panel. No p
 
 It follows [home-assistant.md on branch `ha-design`](https://github.com/lhns/embedded-browser/blob/ha-design/docs/js/home-assistant.md) (PR #84, not merged). That doc called the real frontend a dead end because loading all 128 chunks of the default dashboard eagerly costs 11.27 MiB of QuickJS RAM at 32-bit. This doc measures what actually runs, what stays live, and what the page costs.
 
+**Decided after this measurement (owner, 2026-12-02):** the real frontend on the P4, not HA-lite. The design is [ha-real-design.md](ha-real-design.md) (ADR 0016); section 10's recommendation is superseded.
+
+**Decided after this measurement (owner, 2026-12-02):** the real frontend on the P4, not HA-lite. The design is [ha-real-design.md](ha-real-design.md) (ADR 0016); the recommendation in section 10 is superseded.
+
 **Test instance:** Home Assistant 2026.11.3 (frontend 20261028.8), the same image digest as `ha-design`, `default_config:` plus `demo:` (125 entities), in a fresh container `eb-ha`. It was removed afterwards with its image. No real install was contacted, and no token or HA code is committed.
 
 **Units:** MiB everywhere (written MB in the tables of docs/m1, the same unit). QuickJS figures are 32-bit (wasm32-wasip1 under Node, as the heap-cap gate) unless marked x86_64.
