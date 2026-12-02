@@ -79,7 +79,10 @@ pub(crate) fn fill_page() -> PathBuf {
 /// room the page leaves.
 pub(crate) fn fill_page_js(s3: bool) -> PathBuf {
     page_with(
-        &format!("target/heap-cap-script-fill-js{}.html", if s3 { "-s3" } else { "" }),
+        &format!(
+            "target/heap-cap-script-fill-js{}.html",
+            if s3 { "-s3" } else { "" }
+        ),
         s3,
         "var keep = []; try { for (;;) keep.push('x'.repeat(65536) + keep.length) } \
          catch (e) { console.log('refused after ' + keep.length) }",
@@ -90,7 +93,10 @@ pub(crate) fn fill_page_js(s3: bool) -> PathBuf {
 /// (a `RangeError`), then the `:hover` reveal.
 pub(crate) fn flood_page(s3: bool) -> PathBuf {
     page_with(
-        &format!("target/heap-cap-script-flood{}.html", if s3 { "-s3" } else { "" }),
+        &format!(
+            "target/heap-cap-script-flood{}.html",
+            if s3 { "-s3" } else { "" }
+        ),
         s3,
         "var keep = [], n = 0; try { for (;;) { var d = document.createElement('div'); \
          d.textContent = 'node ' + n; keep.push(d); n++ } } \
