@@ -1062,6 +1062,7 @@ The slab was not leaking: twice the live slots is the old and the new log alive 
   | attached flood, S3 (new) | 1.67 | 2.50 | refused at 0.38 MB, cut |
 
   The script-fill and htmx rows are as before (9.47, 9.33, 2.39; 8.51, 2.52).
+- **S3 flash** (CI of the same merge): the production `js` image is 8 231 136 B against main bf76cd7's 8 228 112 B (+3 024 B, 157 472 B left under 8 MiB); the non-JS image is +736 B. The P4 speed gate passes.
 
 ## Owner decisions (2026-12-01)
 
