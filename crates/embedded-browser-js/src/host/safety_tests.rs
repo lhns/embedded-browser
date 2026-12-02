@@ -201,3 +201,41 @@ fn host_requests_and_bodies_are_bounded() {
     assert!(lines.iter().any(|l| l == "big TypeError"), "{lines:?}");
     assert!(lines.iter().any(|l| l == "refused 284"), "{lines:?}");
 }
+
+#[test]
+fn forbidden_headers_are_dropped() {
+    let p = P::open(
+        PUBLIC,
+        "<script>fetch('/h',{headers:{'Transfer-Encoding':'chunked','Upgrade':'websocket',\
+         'Referer':'http://x/','User-Agent':'evil','Sec-Fetch-Site':'none','Proxy-X':'1',\
+         'Content-Length':'9','X-Ok':'1'}})</script>",
+        |n| {
+            n.page("http://pub.example/h", 200, &[], b"");
+        },
+    );
+    let r = p.b.net().requests.iter().find(|r| r.url.ends_with("/h"));
+    let names: Vec<&str> = r.unwrap().headers.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(names, ["x-ok", "Accept-Encoding"]);
+}
+
+#[test]
+fn a_dispatched_click_on_a_link_navigates_nowhere() {
+    let mut p = P::open(
+        PUBLIC,
+        &format!(
+            "<a id=a href=\"{PLUG}\">x</a><form id=f action=\"{PLUG}\"><button id=b>go</button>\
+             </form><script>document.getElementById('a').dispatchEvent(new MouseEvent('click',\
+             {{bubbles:true}})); document.getElementById('b').dispatchEvent(new MouseEvent(\
+             'click',{{bubbles:true}}))</script><p id=z style=\"height:100px\">z</p>"
+        ),
+        |n| {
+            n.page(PLUG, 200, HTML, b"<p>on</p>");
+        },
+    );
+    // A later tap elsewhere must not run a navigation the script queued.
+    let at = Point::new(300, 400);
+    p.b.touch(TouchEvent::Down(at));
+    p.b.touch(TouchEvent::Up(at));
+    p.settle();
+    assert_eq!(p.urls(), [PUBLIC], "{:?}", p.lines());
+}

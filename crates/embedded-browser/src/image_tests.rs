@@ -37,11 +37,11 @@ fn open_img_with(name: &str, config: Config) -> Browser<FileNet> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let page = std::env::temp_dir().join(format!("eb-image-{}-{n}.html", std::process::id()));
-
     std::fs::write(&page, html).unwrap();
     let mut b = Browser::new(config, FileNet::default());
+    // FileNet reads the page in `fetch`.
     b.load(url::Url::from_file_path(&page).unwrap().as_str());
-
+    let _ = std::fs::remove_file(&page);
     for _ in 0..1000 {
         b.tick();
         if b.is_idle() {

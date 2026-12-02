@@ -54,7 +54,11 @@ The document, subresource, image, node and page-heap caps (`document_bytes`, `do
   - Redirect errors (2026-12-01): a redirect the core does not follow (too many hops, a bad or non-`http(s)` `Location`, another origin for a `same_origin` request) fails with `NetError::Redirect`, not `Failed`, so the HTTP cache does not answer it with a stale copy: the server did answer. `FileNet::serve(&Request)` answers a `file:` request (a `GET` reads it, other methods are unsupported) for adapters that serve `file:` beside the network.
   - Decode errors (2026-12-01): a body its `Content-Encoding` does not describe (corrupt gzip or deflate) fails with `NetError::Decode`, not `Failed`, so the HTTP cache does not answer it with a stale copy either: the server did answer. Set by the core, never by an adapter.
 
-Network safety (2026-12-02): scripts run on every site, so a public page must not reach the home network through any path (an `<img src="http://192.168.1.50/cm?cmnd=Power%20Toggle">` toggles a Tasmota plug).
+Streams: `Net::open(Request, StreamKind) -> Option<ReqId>` and `Net::send(ReqId, Message)` came with J2 chunk 2, with wire, routing and simulator support; the design is in docs/js/j2-design.md and the trait in `crates/embedded-browser/src/net.rs`.
+
+### Network safety
+
+Built 2026-12-02. Scripts run on every site, so a public page must not reach the home network through any path (an `<img src="http://192.168.1.50/cm?cmnd=Power%20Toggle">` toggles a Tasmota plug).
 - `Request::initiator`: the URL of the document whose content or scripts made the request (subresources, `src` scripts, script requests and streams, script navigations; `Request::from_page` sets it). `None` for navigations the user starts (a tapped link, a submitted form) and the embedder's loads, which may go anywhere, as in Chrome.
 - `Request::block_private` (Private Network Access): set when the initiator is public, that is not `file:` and not on a private host. The core refuses such a request to a private host in `wire.rs`, on the first hop and every redirect hop, with `NetError::Unsupported` (first hop, under an id from `ReqId::CORE` up) or `Redirect` (a hop), never `Failed`, so the cache serves no stale copy; the cache does not answer it from the store either. Private: `is_private_ip` (`10/8`, `172.16/12`, `192.168/16`, `127/8`, `169.254/16`, `100.64/10`, `0/8`, broadcast, `::1`, `::`, `fc00::/7`, `fe80::/10`, IPv4-mapped forms) and names: `localhost`, single labels, `*.localhost`, `*.local`, `*.lan`, `*.internal`, `*.home.arpa`. Classified with `url::Host`, so `0x7f.1` is `127.0.0.1`.
 - Adapters: with `block_private` set, check the address the name resolves to before connecting and refuse a private one with `Unsupported`. That also stops DNS rebinding (a public name that later resolves to the LAN). SimNet does it with a ureq resolver that keeps only public addresses (its own agent and pool) and a WebSocket connect to a public address only. EspNet does not yet.
@@ -62,9 +66,6 @@ Network safety (2026-12-02): scripts run on every site, so a public page must no
 - `file:` URLs are reached only from `file:` pages (or the user): a public or private `http(s)` page's stylesheets, images, scripts and `location.href` get `Unsupported`, and so do a `data:` page's (fail closed: `data:` counts as public).
 - `SameSite`: a request whose initiator is on another site (registrable domain via the PSL; an IP matches only itself) carries no `Lax` or `Strict` cookie. Navigations the user starts carry them all.
 - Script requests: at most 16 in flight (or finished and not yet taken), at most 8 streams open, bodies up to 64 KB; past that the request fails at once. Header names must be tokens and values free of CR, LF and NUL (the host throws; the core fails the request as a backstop), and the core drops the Fetch spec's forbidden headers (plus `User-Agent`, `Proxy-*`, `Sec-*`).
-
-Streams: `Net::open(Request, StreamKind) -> Option<ReqId>`
- and `Net::send(ReqId, Message)` came with J2 chunk 2, with wire, routing and simulator support; the design is in docs/js/j2-design.md and the trait in `crates/embedded-browser/src/net.rs`.
 
 ## BlobStore and cache
 
