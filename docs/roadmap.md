@@ -240,7 +240,6 @@ flowchart TB
 | Faster drawing, same pixels | ✔ done · successful | Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4. |
 | Paint fidelity rules and faster effects | ✔ done · unrated | Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules. |
 | Design: stream parsing, smaller image decodes | ✔ done · unrated | Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time. |
-| Split the engine file into modules | ⛔ blocked | Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it. |
 | jpeg-decoder replaces zune-jpeg | ⛔ blocked | Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller. |
 | Decode images at display size | ⛔ blocked | Large photos are decoded at a half, quarter or eighth of their size, so they show instead of becoming grey boxes. |
 | Photo page in P4 speed suite | ⛔ blocked | Measure how long decoding photos takes on the P4 emulator. |
@@ -341,7 +340,7 @@ Generated on 2026-12-02.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 26 done</summary>
+<details><summary><b>Dec 2026</b>: 27 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -368,6 +367,7 @@ Generated on 2026-12-02.
 - `plat-defect-esp-panel-unsafe-new`: ESP panel constructor should be unsafe (✔ fixed). The ESP display adapter takes a raw handle in a function marked safe.
 - `plat-design-epaper`: Design: e-paper panel support (✔ done · unrated). Design how the browser drives e-paper displays, which have few grey levels and refresh slowly, alongside the colour LCDs.
 - `plat-s3-font-subset`: Smaller font set on the ESP32-S3 (✔ done · unrated). Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash.
+- `eng-engine-split`: Split the engine file into modules (✔ done · unrated). Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it.
 - `js-j2-dom-bindings`: DOM bindings and events for scripts (✔ done · unrated). Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity.
 
 </details>
@@ -446,7 +446,7 @@ Generated on 2026-12-02.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 62 nodes (47 done, 3 next, 5 blocked, 6 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 62 nodes (48 done, 3 next, 4 blocked, 6 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 24 nodes (9 done, 2 next, 12 blocked, 1 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 32 nodes (17 done, 3 next, 6 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)

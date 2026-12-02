@@ -57,13 +57,13 @@ flowchart TB
     eng_defect_decode_error_stale>"✔ Bad encoding gets a<br/>stale copy"]
     eng_defect_image_undercharge>"✔ Images charged half<br/>their memory"]
     eng_defect_s3_page_heap_over_tier>"✔ S3 pages exceed 4 MB<br/>tier"]
+    eng_engine_split["✔ Split the engine<br/>file into modules"]
     eng_select_and_range_inputs["○ Touch-operable<br/>selects and sliders"]
     eng_shadow_dom_upstream["⏸ Shadow DOM in Blitz"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
     eng_fork_memmap_shim["⏸ Fork fix for font<br/>file mapping"]
     eng_lazy_text_layout["○ Lay out text near<br/>the screen"]
     eng_real_bytes_at_cut["⏸ Measure real bytes<br/>at the cut"]
-    eng_engine_split["⛔ Split the engine<br/>file into modules"]
     eng_image_b1a_jpeg_decoder["⛔ jpeg-decoder<br/>replaces zune-jpeg"]
     eng_image_b1b_scaled_decode["⛔ Decode images at<br/>display size"]
     eng_image_b1c_photo_speed["⛔ Photo page in P4<br/>speed suite"]
@@ -120,16 +120,16 @@ flowchart TB
     eng_design_streaming_images ~~~ eng_defect_decode_error_stale
     eng_defect_sim_eventsource_close ~~~ eng_defect_image_undercharge
     eng_defect_form_attribute ~~~ eng_defect_s3_page_heap_over_tier
-    eng_defect_decode_error_stale ~~~ eng_select_and_range_inputs
-    eng_defect_image_undercharge ~~~ eng_shadow_dom_upstream
-    eng_defect_s3_page_heap_over_tier ~~~ eng_fork_atomic_u64
+    eng_defect_decode_error_stale ~~~ eng_engine_split
+    eng_defect_image_undercharge ~~~ eng_select_and_range_inputs
+    eng_defect_s3_page_heap_over_tier ~~~ eng_shadow_dom_upstream
+    eng_engine_split ~~~ eng_fork_atomic_u64
     eng_select_and_range_inputs ~~~ eng_fork_memmap_shim
     eng_shadow_dom_upstream ~~~ eng_lazy_text_layout
     eng_fork_atomic_u64 ~~~ eng_real_bytes_at_cut
-    eng_fork_memmap_shim ~~~ eng_engine_split
+    eng_fork_memmap_shim ~~~ eng_image_b1a_jpeg_decoder
     eng_lazy_text_layout ~~~ eng_image_b1a_jpeg_decoder
     eng_real_bytes_at_cut ~~~ eng_image_b1a_jpeg_decoder
-    eng_engine_split ~~~ eng_image_b1a_jpeg_decoder
     eng_image_b1a_jpeg_decoder ~~~ eng_image_b1b_scaled_decode
     eng_image_b1b_scaled_decode ~~~ eng_image_b1c_photo_speed
     eng_image_b1c_photo_speed ~~~ eng_image_b2_decode_executor
@@ -182,11 +182,11 @@ flowchart TB
     eng_raster_speed --> eng_paint_fidelity_effects
     eng_design_streaming_images --> eng_defect_image_undercharge
     eng_design_streaming_images --> eng_defect_s3_page_heap_over_tier
+    eng_paint_fidelity_effects --> eng_engine_split
     eng_blitz_builds_esp --> eng_fork_atomic_u64
     eng_blitz_builds_esp --> eng_fork_memmap_shim
     eng_cut_after_style --> eng_lazy_text_layout
     eng_cut_after_style --> eng_real_bytes_at_cut
-    eng_paint_fidelity_effects --> eng_engine_split
     eng_engine_split --> eng_image_b1a_jpeg_decoder
     eng_defect_image_undercharge --> eng_image_b1a_jpeg_decoder
     eng_image_b1a_jpeg_decoder --> eng_image_b1b_scaled_decode
@@ -213,10 +213,10 @@ flowchart TB
     class eng_blitz_builds_esp,eng_raster_estimate mixed
     class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_implicit_submit_multifield,eng_defect_ledger_light_blocks,eng_cut_after_style,eng_defect_cut_before_subresources,eng_defect_cut_note_recut,eng_defect_cut_after_body,eng_defect_cut_mid_word,eng_raster_speed,eng_defect_sim_eventsource_close,eng_defect_form_attribute,eng_defect_decode_error_stale,eng_defect_image_undercharge,eng_defect_s3_page_heap_over_tier succ
     class eng_m1_host_mvp dead
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table,eng_paint_fidelity_effects,eng_design_streaming_images unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table,eng_paint_fidelity_effects,eng_design_streaming_images,eng_engine_split unrated
     class eng_select_and_range_inputs,eng_lazy_text_layout next
     class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim,eng_real_bytes_at_cut,eng_image_b2_decode_executor,eng_stream_a2_full_streaming parked
-    class eng_engine_split,eng_image_b1a_jpeg_decoder,eng_image_b1b_scaled_decode,eng_image_b1c_photo_speed,eng_stream_a1_cut_instead_of_refuse blocked
+    class eng_image_b1a_jpeg_decoder,eng_image_b1b_scaled_decode,eng_image_b1c_photo_speed,eng_stream_a1_cut_instead_of_refuse blocked
 ```
 <!-- END GENERATED: track-eng -->
 
@@ -275,7 +275,7 @@ flowchart TB
 | `eng-decide-shadow-shortcut` | Shadow shortcut: accept one-step pixel changes | owner-decision | owner | done | n/a | 2026-12-01 | 2026-12-01 | eng-raster-speed |  |  |  | docs/adr/0009-blitz-fork.md; docs/m1/p4-speed-estimate.md |
 | `eng-paint-fidelity-effects` | Paint fidelity rules and faster effects | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | eng-raster-speed |  |  | Estimate only: effects transition frame 118 to 27 M (67-133 ms), dashboard frame 421 to 385 M and card 48 to 35 M; simplified mode 206 M per effects frame, off by default | docs/adr/0015-paint-fidelity.md; docs/m1/p4-speed-estimate.md; testpages/effects.html; boards/p4-function-ev/speed-baseline.toml; PR #52 |
 | `eng-design-streaming-images` | Design: stream parsing, smaller image decodes | feature | host | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  |  | docs/m1/streaming-and-images.md; docs/adr/0014-cut-documents-and-scaled-images.md |
-| `eng-engine-split` | Split the engine file into modules | tooling | host | blocked | unrated |  |  | js-lean-bindings, js-shared-budget, eng-paint-fidelity-effects |  |  |  | crates/embedded-browser/src/engine.rs |
+| `eng-engine-split` | Split the engine file into modules | tooling | host | done | unrated | 2026-12-02 | 2026-12-02 | js-lean-bindings, js-shared-budget, eng-paint-fidelity-effects |  |  |  | crates/embedded-browser/src/engine/ |
 | `eng-defect-sim-eventsource-close` | Closed SimNet EventSource keeps thread | defect | host | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  |  | crates/embedded-browser-sim/src/stream.rs; crates/embedded-browser-sim/src/net.rs |
 | `eng-defect-form-attribute` | Form attribute controls are ignored | defect | host | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  |  | crates/embedded-browser/src/engine.rs; crates/embedded-browser/src/keyboard_tests.rs |
 | `eng-defect-decode-error-stale` | Bad encoding gets a stale copy | defect | host | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  |  | docs/api.md; crates/embedded-browser/src/cache_tests.rs |
@@ -342,7 +342,7 @@ flowchart TB
 | `eng-decide-shadow-shortcut` | Shadow shortcut: accept one-step pixel changes |  |  | The owner chose to draw box shadows faster even though, rarely, a pixel comes out one colour step different. | Owner decision 2026-12-01, paraphrased: use the shadow shortcut (Blitz fork 97958da9, ADR 0009 amendment). Blurred outer shadows of opaque boxes are drawn around a whole-pixel hole under the box, which can move rare pixels by one RGB565 step (3 of 1.8 M on a synthetic shadow page; corpus goldens unchanged). Condition: the host and S3 QEMU goldens must still match (they do). Result (P4 QEMU estimates): dashboard frame 479.7 to 421.1 M (1.05-2.11 s), card press 68.5 to 48.2 M (121-241 ms). |  |  |  |  |
 | `eng-paint-fidelity-effects` | Paint fidelity rules and faster effects |  | Estimate only: effects transition frame 118 to 27 M (67-133 ms), dashboard frame 421 to 385 M and card 48 to 35 M; simplified mode 206 M per effects frame, off by default | Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules. | Done 2026-12-01 (P4 QEMU estimates; H1 decides). ADR 0015: exact, invisible (at most one RGB565 step, when the gate shows a gain) and visible (Config::paint_quality, exact by default) tiers. Effects page in the suite and baseline; transitions stepped to the end, gated per frame. Profile: blurred shadows 56 % of the effects frame and 62 % of a transition frame; gradients 8 %, opacity layers 1.5-3.6 %, text shadows 1.5 % (not optimised). Changes: restyled boxes with a shadow or outline that keep their place and outside ink repaint their border box only (invisible: 8476 px, max 1 step over 13 transition frames); Blitz c8f0e2a2 turns the shadow hole into a cross (invisible: 120 px on effects, 66 on a synthetic page, corpus unchanged); PaintQuality::Simplified drops shadows and makes transitions jump (own goldens). Effects transition frame about 118 to 26.7 M, effects frame 545 to 510 M, dashboard frame 421 to 385 M, card 48.2 to 34.9 M, simplified effects frame 206 M. Open: outer ring and corners of large blurs on first paint (would need porting vello's field plus a cache). |  |  |  |  |
 | `eng-design-streaming-images` | Design: stream parsing, smaller image decodes |  |  | Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time. | Design only. Done when: a reviewed design doc exists. Done 2026-12-01: docs/m1/streaming-and-images.md, accepted by the owner (ADR 0014). Build order: the two defects, then after the engine split B1a, B1b, B1c, B2 if needed, A1; full streaming (A2) waits for the first board test. |  |  |  |  |
-| `eng-engine-split` | Split the engine file into modules |  |  | Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it. | Pure moves of crates/embedded-browser/src/engine.rs. Waits for js-lean-bindings, js-shared-budget and eng-paint-fidelity-effects to merge, so their branches do not conflict with it. Done when: the modules exist and tests, goldens and the speed baseline are unchanged. |  |  |  |  |
+| `eng-engine-split` | Split the engine file into modules |  |  | Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it. | Pure moves of crates/embedded-browser/src/engine.rs. Waits for js-lean-bindings, js-shared-budget and eng-paint-fidelity-effects to merge, so their branches do not conflict with it. Done when: the modules exist and tests, goldens and the speed baseline are unchanged. Done 2026-12-02: engine/{mod,load,cut,damage,input,render,host}.rs as pure moves, plus the ON_MARK hook and the doc-hidden instrument module. |  |  |  |  |
 | `eng-defect-sim-eventsource-close` | Closed SimNet EventSource keeps thread |  |  | A closed event stream in the PC simulator keeps its thread waiting until the server sends something. | Fixed 2026-12-01 (defects-cleanup PR): each SimNet EventSource gets its own ureq agent and close calls Agent::shutdown (ureq 3.5), which ends the blocked read at once. Test: a server that sends only headers sees the hang-up within 2 s. |  |  |  |  |
 | `eng-defect-form-attribute` | Form attribute controls are ignored |  |  | Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit. | Fixed 2026-12-01 (defects-cleanup PR): engine.rs form_owner (the form= id, else the nearest ancestor form, as Blitz's reset_form_owner) feeds submitted_form, implicit_submission and form_controls, which now scans the whole document for the form's controls. Tests in keyboard_tests.rs and script_tests.rs. |  |  |  |  |
 | `eng-defect-decode-error-stale` | Bad encoding gets a stale copy |  |  | When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down. | Fixed 2026-12-01 (defects-cleanup PR): a bad Content-Encoding body fails with the new NetError::Decode, which CacheNet does not answer with a stale copy; docs/api.md updated. Test in cache_tests.rs. |  |  |  |  |

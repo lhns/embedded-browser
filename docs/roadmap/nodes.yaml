@@ -1943,20 +1943,20 @@
   title: "Split the engine file into modules"
   track: eng
   kind: tooling
-  state: blocked
+  state: done
   outcome: unrated
-  evidence: ["crates/embedded-browser/src/engine.rs"]
+  evidence: ["crates/embedded-browser/src/engine/"]
   verdict_quote: ""
   headline: ""
   depends_on: [js-lean-bindings, js-shared-budget, eng-paint-fidelity-effects]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-02
+  end: 2026-12-02
   folded: []
   overview: false
   plain: "Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it."
-  notes: "Pure moves of crates/embedded-browser/src/engine.rs. Waits for js-lean-bindings, js-shared-budget and eng-paint-fidelity-effects to merge, so their branches do not conflict with it. Done when: the modules exist and tests, goldens and the speed baseline are unchanged."
+  notes: "Pure moves of crates/embedded-browser/src/engine.rs. Waits for js-lean-bindings, js-shared-budget and eng-paint-fidelity-effects to merge, so their branches do not conflict with it. Done when: the modules exist and tests, goldens and the speed baseline are unchanged. Done 2026-12-02: engine/{mod,load,cut,damage,input,render,host}.rs as pure moves, plus the ON_MARK hook and the doc-hidden instrument module."
 
 - id: plat-p4-malloc-threshold
   title: "P4 malloc threshold on hardware"
