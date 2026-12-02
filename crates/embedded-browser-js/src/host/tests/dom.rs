@@ -474,3 +474,56 @@ fn network_events_are_instances_of_event() {
     );
     assert_eq!(p.info(), ["true abort true"], "{:?}", p.lines());
 }
+
+/// ESPHome v1's log, without ESPHome (js-defect-esphome-log-stop): every line is appended with
+/// `log.innerHTML += ...` and nothing trims it, four lines per server push, and a second
+/// handler keeps the page's state. The log grows until the page's budget refuses a write;
+/// from then on the appends fail (`RangeError`, uncaught, as in `www.js`), the log stays
+/// as it is, and the rest of the page keeps working.
+#[test]
+fn a_log_appended_with_inner_html_stops_growing_and_the_page_keeps_running() {
+    let mut config = Config::default();
+    config.limits.page_heap = 2 << 20;
+    let mut p = Page::with_config(
+        r#"<p id=state>0</p><pre id=log></pre>
+         <script>
+           let n = 0, pushes = 0; const NL = String.fromCharCode(10);
+           function line() {
+             document.getElementById('log').innerHTML +=
+               '<span class="i">[12:00:00][I][sensor:123]: Sending state 21.5 C ' + (n++) + '</span>' + NL;
+           }
+           setInterval(() => { line(); line(); line(); }, 1000);
+           setInterval(() => { document.getElementById('log').innerHTML += 'plain ' + (n++) + NL }, 1000);
+           setInterval(() => { document.getElementById('state').textContent = String(++pushes) }, 1000);
+         </script>"#,
+        HostOptions::default(),
+        config,
+    );
+    let spans = |p: &mut Page| -> usize {
+        p.run("console.log(document.querySelectorAll('#log span').length)")[0]
+            .parse()
+            .unwrap()
+    };
+    let mut seen = Vec::new();
+    for _ in 0..12 {
+        p.advance(30_000);
+        assert!(
+            p.b.host().is_running(),
+            "{:?}",
+            &p.lines()[p.lines().len().saturating_sub(6)..]
+        );
+        seen.push(spans(&mut p));
+    }
+    assert!(
+        p.has("page heap exhausted"),
+        "the log never filled the page: {seen:?}"
+    );
+    assert!(!p.has("out of memory"), "{:?}", p.lines());
+    assert!(!p.has("scripts stopped"));
+    // Bounded: once full, the log no longer grows.
+    let end = &seen[seen.len() - 3..];
+    assert!(end.iter().all(|&s| s == end[0]), "{seen:?}");
+    // The page still follows: the state handler ran to the end.
+    let state = p.run("console.log(document.getElementById('state').textContent)");
+    assert_eq!(state, ["360"]);
+}

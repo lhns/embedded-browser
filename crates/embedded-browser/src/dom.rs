@@ -10,7 +10,14 @@
 //! - **Detach, not drop:** removals only detach; `release` frees a detached subtree, deferred
 //!   to the end of an event dispatch so Blitz's driver never indexes a freed node.
 //! - **Slab:** slots that the facade's nodes take beyond the parse's high-water mark are
-//!   counted (`slab_extra`), so the cut charges the emptied slots of the real slab.
+//!   counted (`slab_extra`), so the cut charges the emptied slots of the real slab. Creates
+//!   stop at `Limits::dom_nodes` slots, and one that would grow the slab's buffer needs room
+//!   for the new buffer.
+//! - **Settling:** between two cut checks the charge only grows (`fresh` keeps what was
+//!   inserted, whatever left again), so when a write would not fit, or the JS limit gets
+//!   tight, the facade recounts the page from the tree (`settle`) before it decides.
+//! - **The JS share:** a write must leave the scripts their live bytes and a slack more
+//!   (`DomState::claim`), so the page's own writes never leave the JS heap out of memory.
 
 use std::collections::HashMap;
 
@@ -20,7 +27,7 @@ use crate::blob::BlobStore;
 use crate::cost;
 use crate::events::NodeHandle;
 use crate::net::{Message, Net, NetError, ReqId, Request, Response, StreamKind};
-use crate::script::{Dom, DomError, DomRect, HostNet, NodeKind, PageScript};
+use crate::script::{Dom, DomError, DomRect, HostNet, NodeKind, PageScript, js_slack};
 
 /// The HTTP cache over the wire layer, which also reaches the store.
 pub(crate) trait StoreNet: Net {
@@ -160,6 +167,23 @@ pub(crate) struct DomState {
     /// Highest node slot known allocated, and the slots allocated past the parse's.
     pub slab_top: u32,
     pub slab_extra: usize,
+    /// Highest slot seen in the slab, the layout's own nodes included (`top_slot`), and the
+    /// most slots facade creates may fill (`Limits::dom_nodes`).
+    pub top: u32,
+    pub dom_nodes: usize,
+    /// Nodes the parse created (`PageCut::nodes`), for the slab term.
+    pub parsed: usize,
+    /// The page's layout and slab terms of the ledger: set by the cut check, recounted by
+    /// `settle`. `laid_at_call` is what `room` was computed with.
+    pub laid: usize,
+    pub laid_at_call: usize,
+    /// Charge changes so far, and the count at the last recount: no recount without a change.
+    pub changes: u64,
+    pub settled_at: u64,
+    /// The longest string that crossed the facade on this page, either way (at most
+    /// `script_bytes`): a script that reads and writes the page in strings that long needs
+    /// that much JS heap for each copy it makes.
+    pub crossing: std::cell::Cell<usize>,
     /// Some write happened: restyle and lay out.
     pub mutated: bool,
     /// Form controls changed without a restyle (checkedness): repaint them.
@@ -177,11 +201,37 @@ impl DomState {
         self.detached + 2 * self.written_connected + self.fresh
     }
 
+    /// The room, with the page's terms as recounted since it was set.
+    pub fn room(&self) -> usize {
+        self.room
+            .saturating_add(self.laid_at_call)
+            .saturating_sub(self.laid)
+    }
+
     /// Give the script engine what the charge leaves of the room. Called at every entry and
     /// after every change of the charge, before JS runs again.
-    pub fn sync(&self) {
+    pub fn sync(&mut self) {
+        self.changes += 1;
         self.meter
-            .set_limit(self.room.saturating_sub(self.charge()));
+            .set_limit(self.room().saturating_sub(self.charge()));
+    }
+
+    /// What the page side leaves the scripts: their live bytes `used`, [`js_slack`], and two
+    /// copies of the longest string that crossed the facade (`innerHTML +=` holds the old and
+    /// the new string at once, before its write is checked).
+    pub fn claim(&self, used: usize) -> usize {
+        used + js_slack(used) + 2 * self.crossing.get()
+    }
+
+    fn crossed(&self, len: usize) {
+        if len > self.crossing.get() {
+            self.crossing.set(len.min(self.script_bytes));
+        }
+    }
+
+    /// Whether `extra` more bytes of charge fit beside the scripts' claim.
+    fn fits(&self, extra: usize) -> bool {
+        self.charge() + extra + self.claim(self.meter.used()) <= self.room()
     }
 
     /// Recount the detached subtrees and the written bytes of connected nodes, forget the nodes
@@ -209,6 +259,7 @@ impl DomState {
 
     fn note_slot(&mut self, id: NodeId) {
         let slot = id.as_u64() as u32;
+        self.top = self.top.max(slot);
         if slot > self.slab_top {
             self.slab_extra += (slot - self.slab_top) as usize;
             self.slab_top = slot;
@@ -385,16 +436,75 @@ impl DomFacade<'_> {
             .is_some_and(|n| n.flags.is_in_document())
     }
 
-    /// Fail unless `extra` more bytes of charge fit beside the live JS bytes.
-    fn room_for(&self, extra: usize) -> Result<(), DomError> {
-        if self.st.charge() + extra + self.st.meter.used() > self.st.room {
-            Err(DomError::HeapExhausted)
-        } else {
+    /// Fail unless `extra` more bytes of charge fit beside the live JS bytes and their slack;
+    /// recount the page first if they do not.
+    fn room_for(&mut self, extra: usize) -> Result<(), DomError> {
+        if self.st.fits(extra) {
+            return Ok(());
+        }
+        self.settle();
+        if self.st.fits(extra) {
             Ok(())
+        } else {
+            Err(DomError::HeapExhausted)
+        }
+    }
+
+    /// `room_for` for a create of up to `nodes` nodes and `extra` bytes: the slots they would
+    /// take past the free ones count against `Limits::dom_nodes`, and a slab buffer they would
+    /// grow needs room for the new buffer (allocated while the old one is still alive).
+    fn room_for_nodes(&mut self, nodes: usize, extra: usize) -> Result<(), DomError> {
+        let top = self.st.top as usize;
+        let vacant = top.saturating_sub(self.doc.tree().len());
+        let new = nodes.saturating_sub(vacant);
+        if new == 0 {
+            return self.room_for(extra);
+        }
+        if top + new > self.st.dom_nodes {
+            return Err(DomError::HeapExhausted);
+        }
+        // Slot 0 is the slab's sentinel.
+        let len = top + 1;
+        let growth = if len + new > cost::slab_capacity(len) {
+            cost::slab_capacity(len + new) * cost::SLOT
+        } else {
+            0
+        };
+        self.room_for(extra + growth)
+    }
+
+    /// Recount the charge and the page's terms from the tree, if they changed since the last
+    /// recount: what `fresh` and the ledger kept of nodes that left the page goes. Only ever
+    /// lowers the total (the running count is an upper bound, and lowering the page's terms
+    /// under JS bytes already taken would pass the budget).
+    fn settle(&mut self) {
+        if self.st.settled_at == self.st.changes || self.st.room == usize::MAX {
+            return;
+        }
+        let st = &mut *self.st;
+        let before = (st.detached, st.written_connected, st.fresh, st.laid);
+        let total = st.charge() + st.laid;
+        st.recount(self.doc);
+        st.laid =
+            cost::settled_cost(self.doc) + cost::slab_cost(st.parsed + st.slab_extra, self.doc);
+        if st.charge() + st.laid > total {
+            (st.detached, st.written_connected, st.fresh, st.laid) = before;
+        }
+        st.sync();
+        st.settled_at = st.changes;
+    }
+
+    /// `DomState::sync`, recounting first when the JS limit would fall below what the scripts
+    /// hold and their slack.
+    fn sync(&mut self) {
+        self.st.sync();
+        if self.st.meter.limit() < self.st.claim(self.st.meter.used()) {
+            self.settle();
         }
     }
 
     fn check_len(&self, s: &str) -> Result<(), DomError> {
+        self.st.crossed(s.len());
         if s.len() > self.st.script_bytes {
             Err(DomError::HeapExhausted)
         } else {
@@ -419,7 +529,7 @@ impl DomFacade<'_> {
         self.st.detached += subtree_cost(self.doc, id);
         self.st.roots.push(id);
         self.st.mutated = true;
-        self.st.sync();
+        self.sync();
     }
 
     /// Move a subtree's charge for leaving or joining the document. `cost` and `written` were
@@ -440,7 +550,7 @@ impl DomFacade<'_> {
             }
             _ => {}
         }
-        self.st.sync();
+        self.sync();
     }
 
     /// Measure a subtree before a move.
@@ -482,7 +592,7 @@ impl DomFacade<'_> {
         } else {
             self.st.detached = (self.st.detached + 2 * new).saturating_sub(2 * old);
         }
-        self.st.sync();
+        self.sync();
         Ok(())
     }
 
@@ -506,7 +616,7 @@ impl DomFacade<'_> {
         if nodes > PARSE_NODES || depth > PARSE_DEPTH {
             return Err(DomError::HeapExhausted);
         }
-        self.room_for(nodes * cost::detached_unit() + 2 * html.len())?;
+        self.room_for_nodes(nodes, nodes * cost::detached_unit() + 2 * html.len())?;
         let detached = !self.connected(id);
         let queued = lock(self.loads).len();
         let before = self.doc.get_node(id).map_or(0, |n| n.children.len());
@@ -559,7 +669,7 @@ impl DomFacade<'_> {
             self.st.written_connected += written;
         }
         self.st.mutated = true;
-        self.st.sync();
+        self.sync();
         Ok(())
     }
 
@@ -709,11 +819,13 @@ impl Dom for DomFacade<'_> {
         let Some(n) = self.node(node) else {
             return String::new();
         };
-        match &n.data {
+        let s = match &n.data {
             NodeData::Text(t) => t.content.clone(),
             NodeData::Comment { contents } => contents.clone(),
             _ => n.text_content(),
-        }
+        };
+        self.st.crossed(s.len());
+        s
     }
 
     fn is_connected(&self, node: NodeHandle) -> bool {
@@ -743,7 +855,7 @@ impl Dom for DomFacade<'_> {
             } else {
                 self.st.detached += subtree_cost(self.doc, content);
                 self.st.roots.push(content);
-                self.st.sync();
+                self.sync();
             }
             self.st.contents.insert(content, id);
         }
@@ -790,7 +902,7 @@ impl Dom for DomFacade<'_> {
 
     fn create_element(&mut self, tag: &str) -> Result<NodeHandle, DomError> {
         self.check_len(tag)?;
-        self.room_for(cost::detached_unit())?;
+        self.room_for_nodes(1, cost::detached_unit())?;
         let id = self.doc.mutate().create_element(html_name(tag), Vec::new());
         self.created(id);
         Ok(handle(id))
@@ -798,7 +910,7 @@ impl Dom for DomFacade<'_> {
 
     fn create_text(&mut self, text: &str) -> Result<NodeHandle, DomError> {
         self.check_len(text)?;
-        self.room_for(cost::detached_unit() + 2 * text.len())?;
+        self.room_for_nodes(1, cost::detached_unit() + 2 * text.len())?;
         let id = self.doc.mutate().create_text_node(text);
         self.created(id);
         Ok(handle(id))
@@ -806,7 +918,7 @@ impl Dom for DomFacade<'_> {
 
     fn create_comment(&mut self, text: &str) -> Result<NodeHandle, DomError> {
         self.check_len(text)?;
-        self.room_for(cost::detached_unit() + 2 * text.len())?;
+        self.room_for_nodes(1, cost::detached_unit() + 2 * text.len())?;
         let id = self.doc.mutate().create_comment_node(text);
         self.created(id);
         Ok(handle(id))
@@ -824,12 +936,15 @@ impl Dom for DomFacade<'_> {
             return Err(DomError::Hierarchy);
         }
         let id = id_of(node);
-        let cost = if deep {
-            subtree_cost(self.doc, id)
+        let (cost, nodes) = if deep {
+            let mut ids = Vec::new();
+            subtree_ids(self.doc, id, &mut ids);
+            (subtree_cost(self.doc, id), ids.len())
         } else {
-            cost::detached_cost(n)
+            (cost::detached_cost(n), 1)
         };
-        self.room_for(cost)?;
+        self.room_for_nodes(nodes, cost)?;
+        let n = self.doc.get_node(id).expect("checked above");
         let new = match (&n.data, deep) {
             (_, true) => self.doc.mutate().deep_clone_node(id),
             (NodeData::Element(e), false) => {
@@ -872,7 +987,7 @@ impl Dom for DomFacade<'_> {
         if let Err(e) = self.parse_into(id, html) {
             self.doc.mutate().remove_and_drop_node(id);
             self.st.detached = self.st.detached.saturating_sub(cost::detached_unit());
-            self.st.sync();
+            self.sync();
             return Err(e);
         }
         Ok(frag)
@@ -945,16 +1060,17 @@ impl Dom for DomFacade<'_> {
         match &n.data {
             NodeData::Text(t) => {
                 let (old, new) = (t.content.len(), text.len());
+                let connected = n.flags.is_in_document();
                 if new > old {
                     self.room_for(2 * (new - old))?;
                 }
                 // Connected text is counted by the next cut check; until then it is fresh.
-                if n.flags.is_in_document() {
+                if connected {
                     self.st.fresh += 2 * new.saturating_sub(old);
                 } else {
                     self.st.detached = (self.st.detached + 2 * new).saturating_sub(2 * old);
                 }
-                self.st.sync();
+                self.sync();
                 self.doc.mutate().set_node_text(id, text);
             }
             NodeData::Comment { contents } => {
@@ -991,6 +1107,7 @@ impl Dom for DomFacade<'_> {
                 }
             }
         }
+        self.st.crossed(out.len());
         out
     }
 
@@ -1002,6 +1119,7 @@ impl Dom for DomFacade<'_> {
             }
             n.write_outer_html(&mut out);
         }
+        self.st.crossed(out.len());
         out
     }
 
@@ -1015,15 +1133,29 @@ impl Dom for DomFacade<'_> {
         }
         let id = id_of(node);
         let old: Vec<NodeId> = n.children.to_vec();
+        // The new content's bound must fit beside the old children, which are alive (and laid
+        // out) until the parse is done: a write refused here changes nothing, so a page that
+        // keeps trying to grow a full log costs no restyle per try.
+        let (nodes, depth) = parse_bounds(html);
+        if nodes > PARSE_NODES || depth > PARSE_DEPTH {
+            return Err(DomError::HeapExhausted);
+        }
+        self.room_for_nodes(nodes, nodes * cost::detached_unit() + 2 * html.len())?;
+        // A refused write leaves the charge as it was: the old children are back where they
+        // were counted (or, after a recount on the way, recounted there).
+        let before = (self.st.detached, self.st.written_connected, self.st.fresh);
+        let settled = self.st.settled_at;
         for &c in &old {
             self.detach_id(c);
         }
         if let Err(e) = self.parse_into(id, html) {
-            // Put the old children back.
-            let measured: Vec<_> = old.iter().map(|&c| (c, self.measure(c))).collect();
             self.doc.mutate().append_children(id, &old);
-            for (c, (was, cost, written)) in measured {
-                self.moved(c, was, cost, written);
+            if self.st.settled_at == settled {
+                (self.st.detached, self.st.written_connected, self.st.fresh) = before;
+                self.sync();
+            } else {
+                self.st.changes += 1;
+                self.settle();
             }
             return Err(e);
         }

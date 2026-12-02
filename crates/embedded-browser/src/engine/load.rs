@@ -340,6 +340,8 @@ impl Engine {
                 truncated || parsed.is_some_and(|p| dom::has_script_tag(&html.as_bytes()[p..]));
             self.js.url = url.to_owned();
             self.js.dom.slab_top = dom::slab_top(&doc);
+            self.js.dom.top = self.js.dom.slab_top;
+            self.js.dom.dom_nodes = self.config.limits.dom_nodes;
             self.js.phase = if dropped {
                 self.log(
                     LogLevel::Warn,

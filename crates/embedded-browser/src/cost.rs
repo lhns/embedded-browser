@@ -259,6 +259,35 @@ pub(crate) fn layout_cost(doc: &BaseDocument) -> usize {
     cost_of(&walk(doc, |_, _| true))
 }
 
+/// `layout_cost` between two cut checks, after scripts changed the tree: a shown element that
+/// has no styles yet was inserted since the last style pass, and its subtree is counted as the
+/// facade charges it until that pass (`fresh`: the unit and the text weight per byte of text;
+/// what scripts wrote, attributes and comments, is charged apart), not as hidden. Without
+/// scripts' changes it is `layout_cost`.
+pub(crate) fn settled_cost(doc: &BaseDocument) -> usize {
+    let mut c = PageCounts::default();
+    let mut fresh = 0;
+    let mut stack: Vec<(NodeId, bool)> = vec![(doc.root_node().id, true)];
+    while let Some((id, visible)) = stack.pop() {
+        let Some(node) = doc.get_node(id) else {
+            continue;
+        };
+        if visible && node.is_element() && node.primary_styles().is_none() {
+            let mut sub = vec![id];
+            while let Some(i) = sub.pop() {
+                if let Some(n) = doc.get_node(i) {
+                    fresh += HIDDEN + PARSE_TEXT * n.text_data().map_or(0, |t| t.content.len());
+                    sub.extend(n.children.iter().copied());
+                }
+            }
+            continue;
+        }
+        let children_visible = count(node, visible, &mut c);
+        stack.extend(node.children.iter().map(|&k| (k, children_visible)));
+    }
+    cost_of(&c) + fresh
+}
+
 #[cfg(feature = "alloc-tag")]
 pub(crate) fn page_counts(doc: &BaseDocument) -> PageCounts {
     let mut c = walk(doc, |_, _| true);
@@ -419,7 +448,13 @@ fn prefix_before(doc: &BaseDocument, target: NodeId) -> PageCounts {
 }
 
 /// A node's slot in the document's slab: the node and the slot's version.
-const SLOT: usize = size_of::<Node>() + 8;
+pub(crate) const SLOT: usize = size_of::<Node>() + 8;
+
+/// The node slab's buffer when it holds `len` slots (its free-list sentinel included): a
+/// `Vec` that grew one push at a time, so a power of two.
+pub(crate) fn slab_capacity(len: usize) -> usize {
+    len.next_power_of_two()
+}
 
 /// Node slots the parse filled and a cut emptied: the slab keeps them.
 pub(crate) fn slab_cost(parsed: usize, doc: &BaseDocument) -> usize {

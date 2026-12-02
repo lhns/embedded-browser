@@ -600,7 +600,7 @@ pub fn run(args: &[String]) {
         "--total-cap-mb".to_owned(),
         total.to_string(),
     ];
-    let cases: [(&str, PathBuf, Option<&str>, bool); 5] = [
+    let cases: [(&str, PathBuf, Option<&str>, bool); 7] = [
         (
             "script-fill: the script fills the free room, then a :hover reveal",
             crate::heap_script::fill_page(),
@@ -628,6 +628,18 @@ pub fn run(args: &[String]) {
         (
             "node flood, QuickJS, S3: the same on the S3 config",
             crate::heap_script::flood_page(true),
+            Some("--quickjs"),
+            true,
+        ),
+        (
+            "attached flood, QuickJS: text nodes appended to the page until a RangeError, then a :hover reveal",
+            crate::heap_script::flood_attached_page(false),
+            Some("--quickjs"),
+            false,
+        ),
+        (
+            "attached flood, QuickJS, S3: the same on the S3 config",
+            crate::heap_script::flood_attached_page(true),
             Some("--quickjs"),
             true,
         ),

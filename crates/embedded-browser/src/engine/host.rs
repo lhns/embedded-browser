@@ -38,6 +38,9 @@ impl<H: ScriptHost> HostEnv<'_, H> {
         js.dom.room = self.room;
         js.dom.script_bytes = self.script_bytes;
         js.dom.meter = self.meter.clone();
+        js.dom.laid_at_call = js.dom.laid;
+        // The slab's top, with the nodes layout made (`room_for_nodes`).
+        js.dom.top = js.dom.top.max(dom::slab_top(doc));
         js.dom.sync();
         let mut dom = DomFacade {
             doc,
@@ -116,6 +119,15 @@ impl Engine {
     pub(super) fn after_host(&mut self) {
         if std::mem::take(&mut self.js.dom.mutated) {
             self.dirty = true;
+        }
+        // A recount during the call (`DomFacade::settle`) replaces the cut check's terms.
+        let st = &mut self.js.dom;
+        if st.laid != st.laid_at_call {
+            let rest =
+                (self.ledger.saturating_sub(self.js.charged)).saturating_sub(st.laid_at_call);
+            self.js.charged = st.charge();
+            self.ledger = rest + st.laid + self.js.charged;
+            st.laid_at_call = st.laid;
         }
         self.touched.append(&mut self.js.dom.touched);
         let released = std::mem::take(&mut self.js.dom.released);
@@ -353,9 +365,15 @@ impl Engine {
     }
 
     /// What the page's scripts hold of the budget: the first cut's hold-back until they
-    /// start, their live bytes after.
+    /// start, their live bytes and their slack (`DomState::claim`) after.
     pub(super) fn js_held(&self) -> usize {
-        self.js.reserve + self.js_live()
+        let live = self.js_live();
+        self.js.reserve
+            + if self.js.ran {
+                self.js.dom.claim(live)
+            } else {
+                0
+            }
     }
 
     /// The live JS bytes once the page's scripts started (before, the cut holds `js_heap`
