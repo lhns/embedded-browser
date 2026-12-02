@@ -429,3 +429,39 @@ fn the_dashboard_renders_its_cards_from_the_template_and_their_toggles_work() {
     );
     assert!(!p.has("uncaught"), "{:?}", p.lines());
 }
+
+#[test]
+fn template_content_keeps_its_template_while_js_reaches_it() {
+    // The core frees a template's content with the template: a wrapper inside the content must
+    // keep the (otherwise unreachable) template from the sweep.
+    let mut p = Page::open(
+        "<script>
+           function h(s) { const d = document.createElement('div'); d.innerHTML = '<template>' + s + '</template>'; return d.firstChild.content.firstChild }
+           globalThis.kept = h('<b id=k>kept</b>');
+           console.log(kept.tagName);
+           setTimeout(() => {}, 30_000);
+         </script>",
+    );
+    collect(&mut p);
+    collect(&mut p);
+    let lines = p.run(
+        "document.body.appendChild(kept); console.log(document.getElementById('k').textContent)",
+    );
+    assert_eq!(p.info()[0], "B");
+    assert_eq!(lines, ["kept"], "{:?}", p.lines());
+}
+
+#[test]
+fn after_skips_its_own_arguments_and_replace_with_keeps_this() {
+    let p = Page::open(
+        "<p id=a></p><p id=b></p><p id=c></p><script>
+           const [a, b, c] = ['a', 'b', 'c'].map(i => document.getElementById(i));
+           a.after(b, document.createElement('i'));
+           const ids = () => [...document.body.children].filter(e => e.tagName !== 'SCRIPT').map(e => e.id || e.tagName).join();
+           console.log(ids());
+           b.replaceWith(b, c);
+           console.log(ids());
+         </script>",
+    );
+    assert_eq!(p.info(), ["a,b,I,c", "a,b,c,I"], "{:?}", p.lines());
+}

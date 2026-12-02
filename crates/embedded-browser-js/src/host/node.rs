@@ -179,8 +179,9 @@ pub(crate) fn wrapper<'js>(
         serial,
         host: Some(s.clone()),
     };
-    let w = Class::instance_proto(obj, proto)?;
+    // Counted first: a failed instance drops `obj`, whose finalizer takes the bytes back.
     s.meter.add(WRAPPER_BYTES);
+    let w = Class::instance_proto(obj, proto)?;
     #[cfg(test)]
     super::check_budget(&s.meter);
     s.dom
@@ -226,6 +227,20 @@ fn iface_of(kind: NodeKind, tag: Option<&str>) -> If {
             _ => If::HTMLElement,
         },
     }
+}
+
+/// Gives `x` a wrapper before a change makes it a detached root, if its subtree has any: the
+/// fallible part comes first, so an out-of-memory error cannot leave wrappers in a tree whose
+/// root has none (the sweep would free it).
+pub(crate) fn prepare_root(ctx: &Ctx, s: &Rc<Shared>, x: NodeHandle) -> Result<()> {
+    if known(ctx, s, x).is_some() {
+        return Ok(());
+    }
+    let nodes = bind::cx(ctx, s, |cx| subtree(&*cx.dom, x))?;
+    if nodes.iter().any(|&n| s.knows(n)) {
+        wrap(ctx, s, x)?;
+    }
+    Ok(())
 }
 
 /// Re-anchor the wrappers of `x`'s subtree after a mutation moved it out of the tree rooted

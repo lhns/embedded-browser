@@ -359,7 +359,7 @@ pub(crate) const MEMBERS: &[Member] = &[
         On::Document,
         c"title",
         Read::Str(api::title),
-        Write::Str(api::set_title),
+        Write::Js(api::set_title),
     ),
     Member::get(
         On::Document,

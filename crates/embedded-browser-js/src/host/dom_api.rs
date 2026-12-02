@@ -59,6 +59,10 @@ pub(crate) fn insert(
         };
         nodes.into_iter().map(|n| (n, tree_root(d, n))).collect()
     })?;
+    // The destination's anchor, made before the change: failing after it would leave the
+    // moved wrappers without one.
+    let dest = cx(ctx, s, |cx| tree_root(&*cx.dom, parent))?;
+    node::wrap(ctx, s, dest)?;
     mutate(ctx, s, &mut |d| {
         d.insert_before(parent, node, before).map(|_| None)
     })?;
@@ -72,15 +76,16 @@ pub(crate) fn insert(
 #[inline(never)]
 pub(crate) fn detach(ctx: &Ctx, s: &Rc<Shared>, node: NodeHandle) -> Result<()> {
     let old = cx(ctx, s, |cx| {
-        let d = &mut *cx.dom;
-        let old = d.parent(node).map(|_| tree_root(&*d, node));
-        d.detach(node);
-        old
+        let d = &*cx.dom;
+        d.parent(node).map(|_| tree_root(d, node))
     })?;
-    if let Some(old) = old {
-        note_root(s, node);
-        node::adopt(ctx, s, node, old)?;
-    }
+    let Some(old) = old else {
+        return Ok(());
+    };
+    node::prepare_root(ctx, s, node)?;
+    cx(ctx, s, |cx| cx.dom.detach(node))?;
+    node::adopt(ctx, s, node, old)?;
+    note_root(s, node);
     Ok(())
 }
 
@@ -95,12 +100,15 @@ fn replace_kids(
     let (kids, root) = cx(ctx, s, |cx| {
         (cx.dom.children(node), tree_root(&*cx.dom, node))
     })?;
+    for &k in &kids {
+        node::prepare_root(ctx, s, k)?;
+    }
     mutate(ctx, s, f)?;
     for k in kids {
         let gone = cx(ctx, s, |cx| cx.dom.parent(k) != Some(node))?;
         if gone {
-            note_root(s, k);
             node::adopt(ctx, s, k, root)?;
+            note_root(s, k);
         }
     }
     Ok(())
@@ -116,7 +124,10 @@ fn nodes_of(ctx: &Ctx, s: &Rc<Shared>, args: &Argv) -> Result<Vec<NodeHandle>> {
             None => {
                 let text = to_string(v)?;
                 let n = mutate(ctx, s, &mut |d| d.create_text(&text).map(Some))?;
-                out.extend(n);
+                if let Some(n) = n {
+                    note_root(s, n);
+                    out.push(n);
+                }
             }
         }
     }
@@ -368,7 +379,8 @@ pub(crate) fn remove<'js>(
     undefined(ctx)
 }
 
-/// `before`, `after` and `replaceWith`: the nodes go before `this` or its next sibling.
+/// `before`, `after` and `replaceWith`: the nodes go before `this`, or before its next sibling
+/// that is not one of them.
 fn beside<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
@@ -385,16 +397,22 @@ fn beside<'js>(
     let Some(parent) = parent else {
         return undefined(ctx);
     };
-    let before = match after {
-        true => next.filter(|x| !nodes.contains(x)),
+    let before = match after || replace {
+        true => cx(ctx, &s, |cx| {
+            let mut at = next;
+            while let Some(x) = at.filter(|x| nodes.contains(x)) {
+                at = cx.dom.next_sibling(x);
+            }
+            at
+        })?,
         false => Some(n),
     };
-    for m in nodes {
+    for &m in &nodes {
         if m != n {
             insert(ctx, &s, parent, m, before)?;
         }
     }
-    if replace {
+    if replace && !nodes.contains(&n) {
         detach(ctx, &s, n)?;
     }
     undefined(ctx)
@@ -469,7 +487,9 @@ pub(crate) fn set_outer_html<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'j
 /// `html` parsed into a new fragment.
 fn parse(ctx: &Ctx, s: &Shared, html: &str) -> Result<NodeHandle> {
     let f = mutate(ctx, s, &mut |d| d.parse_fragment(html).map(Some))?;
-    f.ok_or_else(|| Exception::throw_internal(ctx, "no fragment"))
+    let f = f.ok_or_else(|| Exception::throw_internal(ctx, "no fragment"))?;
+    note_root(s, f);
+    Ok(f)
 }
 
 pub(crate) fn insert_adjacent_html<'js>(
@@ -585,9 +605,17 @@ pub(crate) fn title(d: &dyn Dom, _n: NodeHandle) -> String {
     text.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub(crate) fn set_title(d: &mut dyn Dom, _n: NodeHandle, s: &str) -> DomResult<()> {
-    match d.query_selector(d.document(), "title")? {
-        Some(t) => d.set_text(t, s),
+pub(crate) fn set_title<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, v: Value<'js>) -> Result<()> {
+    let s = shared(ctx)?;
+    let text = to_string(v)?;
+    let t = cx(ctx, &s, |cx| {
+        cx.dom
+            .query_selector(cx.dom.document(), "title")
+            .ok()
+            .flatten()
+    })?;
+    match t {
+        Some(t) => replace_kids(ctx, &s, t, &mut |d| d.set_text(t, &text).map(|_| None)),
         None => Ok(()),
     }
 }
@@ -734,9 +762,21 @@ pub(crate) fn form_elements<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Va
     Ok(list)
 }
 
+/// A template's content. Its wrapper keeps the template's wrapper (JS data, traced): the core
+/// frees the content with its template, so the sweep must not free a template whose content
+/// JS still reaches.
 pub(crate) fn template_content<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
     let content = bind::on_node_mut(ctx, this, |d, n| d.template_content(n))?.flatten();
-    bind::wrap_node(ctx, content)
+    let Some(w) = content
+        .map(|c| node::wrap(ctx, &s, c))
+        .transpose()?
+        .flatten()
+    else {
+        return Ok(Value::new_null(ctx.clone()));
+    };
+    super::events::data(ctx, &w)?.set("tpl", this.clone())?;
+    Ok(w.into_value())
 }
 
 pub(crate) fn table_rows(d: &dyn Dom, n: NodeHandle) -> Vec<NodeHandle> {

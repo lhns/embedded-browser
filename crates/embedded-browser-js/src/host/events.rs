@@ -326,10 +326,8 @@ fn unlist<'js>(ctx: &Ctx<'js>, w: &Wrapper<'js>, list: &Array<'js>, i: usize) ->
     let e: Array = list.get(i)?;
     e.set(4, true)?;
     let rest = Array::new(ctx.clone())?;
-    let mut n = 0;
-    for j in (0..list.len()).filter(|&j| j != i) {
+    for (n, j) in (0..list.len()).filter(|&j| j != i).enumerate() {
         rest.set(n, list.get::<Value>(j)?)?;
-        n += 1;
     }
     data(ctx, w)?.set("l", rest)?;
     Ok(())
@@ -627,7 +625,7 @@ fn handler_fn<'js>(
         && d.contains_key(key.as_str())?
     {
         let f: Value = d.get(key.as_str())?;
-        return Ok(f.is_object().then_some(f));
+        return Ok(f.is_function().then_some(f));
     }
     let node = t.holder.borrow().node;
     let src = cx(ctx, s, |cx| {
