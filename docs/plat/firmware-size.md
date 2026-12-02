@@ -1,4 +1,4 @@
-# Firmware as it would ship: size, attribution, HTTPS (node `plat-fw-truth`)
+# Firmware as it would ship: size, attribution, HTTPS
 
 Date: 2026-12-02. Toolchains, ESP-IDF v5.5.5 and QEMU as in [s3-qemu-browser.md](s3-qemu-browser.md).
 
@@ -34,7 +34,7 @@ the build if Wi-Fi (S3), esp-hosted (P4), mbedTLS, the bundle, lwIP or the LCD d
 **Both shipping images are over 8 MiB.** Their budget sections are provisional at 8.5 MiB, which
 keeps CI green and catches growth. The owner decides the budget; the factory partition (14 MiB) is
 the hard limit. Sizes are with the `EspNet` streams (EventSource, WebSocket; #79), which added about
-66 KB to each real image (the attribution below is from the build before them).
+66 KB to each real image (CI run 46908095589; the attribution below is from the same run).
 
 ## Attribution
 
@@ -44,17 +44,17 @@ splits it by crate.
 
 | group | s3-qemu-browser-js | s3-real | p4-function-ev-real |
 |---|---|---|---|
-| Rust (LTO object) | 7107 | 7113 | 6958 |
+| Rust (LTO object) | 7121 | 7180 | 7026 |
 | QuickJS-ng (C) | 364 | 365 | 521 |
 | Wi-Fi (esp_wifi, net80211, pp, wpa_supplicant, phy) | **0, not linked** | 294 (24 of it IRAM) | 0 |
 | esp-hosted + esp_wifi_remote + SDIO host | 0 | 0 | 166 |
 | mbedTLS (mbedtls, mbedx509, mbedcrypto) | 104 | 104 | 125 |
 | certificate bundle (full, `x509_crt_bundle`) | **67, linked** | 67 | 67 |
-| esp-tls, esp_http_client, tcp_transport | 27 | 28 | 32 |
+| esp-tls, esp_http_client, tcp_transport | 27 | 29 | 32 |
 | lwIP (its `dns.c`, mDNS queries included: 4) | 81 | 81 | 96 |
 | Ethernet (open_eth) | 15 | 0 | 0 |
 | LCD (esp_lcd, board panel) | 1 | 11 | 9 |
-| ESP-IDF other, newlib, libgcc | 235 | 280 | 324 |
+| ESP-IDF other, newlib, libgcc | 236 | 280 | 324 |
 
 So the old S3 figure already contained mbedTLS and the bundle (about 200 KB with esp-tls and the HTTP
 client), but not Wi-Fi. Wi-Fi costs about 294 KB, and the real panel, NVS, I2C and Wi-Fi glue add a
@@ -64,8 +64,15 @@ little more. The P4's Wi-Fi through esp-hosted costs 166 KB.
 (set in the real images; it is also ESP-IDF's default), `getaddrinfo`, and with it `esp_http_client`,
 sends a name ending in `.local` to 224.0.0.251:5353. No mDNS component is linked (it would add a
 responder and service browsing, which the browser does not need). The cost is at most `dns.c` as a
-whole, 4 KB. Plain `http:` needs nothing: the core has no HTTPS-only policy. `ws:` has to wait for
-the `EspNet` streams.
+whole, 4 KB. The `.local` name has been exercised through `EspNet` directly (below), not yet
+through a page load in the core.
+
+Plain `http:` and `ws:` to the LAN: the core has no HTTPS-only policy, and `EspNet` has streams
+(EventSource, WebSocket; #79). Private Network Access (#83, docs/api.md) blocks only requests from a
+public page to a private host. The embedder's own load of `http://homeassistant.local:8123/` or of a
+private IP has no initiator, so it is allowed. A page on a private host (`.local`, a single label, or
+an RFC 1918 address) may then fetch and open `ws:` to the LAN. A Home Assistant reached by a public
+name that resolves to the LAN counts as public; use its `.local` name or address.
 
 ## HTTPS in QEMU (S3)
 
@@ -83,6 +90,10 @@ Result: **the dashboard loads over HTTPS through EspNet and matches the golden (
 `https://eb-test.local:8443/` resolves through mDNS and loads as well.** QEMU's user network passes the
 guest's multicast query to the container, and the responder's unicast answer comes back.
 
+The gated S3 images are built without the test CA: in that run, only the https build's sdkconfig
+has `CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE`. They share a target dir with it, so this depends on
+the https build running last (it does, in `qemu-s3`).
+
 The heap during one fetch is measured with ESP-IDF's local minimum-free monitor, which resets the
 low-water mark to the fetch's start. These are peaks above the use before the fetch:
 
@@ -92,7 +103,7 @@ low-water mark to the fetch's start. These are peaks above the use before the fe
 | `https://10.0.2.2:8443/` | 391-411 ms | +2.3 KB | +32.3-34.0 KB |
 | `https://eb-test.local:8443/` | 311-353 ms | +1.7 KB | +33.8-34.0 KB |
 
-Two CI runs. Internal RAM free before the fetches: 297 KB (`MALLOC_CAP_INTERNAL`, which includes the 96 KB
+Four CI runs. Internal RAM free before the fetches: 297 KB (`MALLOC_CAP_INTERNAL`, which includes the 96 KB
 reserve). mbedTLS allocates in PSRAM (`MBEDTLS_EXTERNAL_MEM_ALLOC`, dynamic buffers), so a TLS
 connection costs about 34 KB of PSRAM and 2 KB of internal RAM. The first fetch also makes one-time
 allocations, so the HTTP/HTTPS difference is not exactly the cost of TLS. These figures are over
@@ -109,12 +120,12 @@ renders (1024x600, 188 distinct colours sampled); eb-test.local resolves through
 
 | fetch (8674 bytes) | time | internal RAM peak | PSRAM peak |
 |---|---|---|---|
-| `http://10.0.2.2:8000/` (baseline) | 34 ms | +0.4 KB | +21.3 KB |
-| `https://10.0.2.2:8443/` | 277 ms | +17.1 KB | +33.9 KB |
-| `https://eb-test.local:8443/` | 240 ms | +16.5 KB | +33.8 KB |
+| `http://10.0.2.2:8000/` (baseline) | 34-46 ms | +0.4-0.5 KB | +21.3-21.5 KB |
+| `https://10.0.2.2:8443/` | 254-309 ms | +17.1 KB | +33.9 KB |
+| `https://eb-test.local:8443/` | 217-240 ms | +16.5 KB | +30.8-33.8 KB |
 
 Internal RAM free before: 510 KB. The P4's handshake takes about 17 KB of internal RAM, against 2 KB
-on the S3; the cause is not yet known. One possibility is that the emulator image adds PSRAM by hand
+on the S3, the same to the byte in every run; the cause is not yet known. One possibility is that the emulator image adds PSRAM by hand
 (`heap_caps_add_region`), so allocations that ask for PSRAM-capable or DMA memory fall back to
 internal RAM differently than on hardware. The heap report's PSRAM peak (32768 of 32768 KB) is
 meaningless for that region: its low-water mark is not tracked.
