@@ -114,7 +114,6 @@ pub(crate) fn site(host: &str) -> String {
     host
 }
 
-
 /// The directory of a request path, the default `Path` of a cookie.
 fn default_path(path: &str) -> String {
     match path.rfind('/') {
@@ -275,7 +274,6 @@ impl Jar {
     /// The `Cookie` header value for a request to `url`, if any cookie applies. Longer
     /// paths come first, then older cookies. Without `same_site` (a cross-site request by a
     /// page) `Lax` and `Strict` cookies are left out.
-
     pub fn header(&mut self, url: &Url, same_site: bool, now: u64) -> Option<String> {
         self.purge(now);
         let host = host_of(url)?;

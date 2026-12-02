@@ -32,7 +32,6 @@
 
 use std::collections::{HashMap, VecDeque};
 
-
 use url::Url;
 
 use crate::cache::wall_clock;
@@ -374,7 +373,7 @@ impl<N: Net> Net for WireNet<'_, N> {
     }
 
     fn cancel(&mut self, id: ReqId) {
-        if id.0 >= ReqId::CORE {
+        if (ReqId::CORE..self.wire.next_refused).contains(&id.0) {
             self.wire.refused.retain(|(i, _)| *i != id);
             return;
         }
@@ -755,7 +754,12 @@ mod tests {
         inner
             .page("http://192.168.1.50/cm", 200, &[], b"on")
             .page("file:///sd/conf.js", 200, &[], b"x")
-            .page("http://pub.example/i.png", 302, &[("Location", "http://192.168.1.50/cm")], b"")
+            .page(
+                "http://pub.example/i.png",
+                302,
+                &[("Location", "http://192.168.1.50/cm")],
+                b"",
+            )
             .page("http://pub.example/ok", 200, &[], b"ok");
         let mut net = WireNet {
             wire: &mut w,
@@ -792,9 +796,12 @@ mod tests {
     fn private_and_file_pages_and_the_user_reach_private_hosts() {
         let mut w = wire();
         let mut inner = FixtureNet::new();
-        inner
-            .page("http://192.168.1.50/cm", 200, &[], b"on")
-            .page("file:///sd/b.js", 200, &[], b"x");
+        inner.page("http://192.168.1.50/cm", 200, &[], b"on").page(
+            "file:///sd/b.js",
+            200,
+            &[],
+            b"x",
+        );
         let mut net = WireNet {
             wire: &mut w,
             net: &mut inner,
@@ -820,16 +827,23 @@ mod tests {
             ("Set-Cookie", "none=1; SameSite=None"),
             ("Set-Cookie", "plain=1"),
         ];
-        inner
-            .page("http://www.shop.example/", 200, &set, b"")
-            .page("http://www.shop.example/x", 200, &[], b"");
+        inner.page("http://www.shop.example/", 200, &set, b"").page(
+            "http://www.shop.example/x",
+            200,
+            &[],
+            b"",
+        );
         let mut net = WireNet {
             wire: &mut w,
             net: &mut inner,
         };
         net.fetch(Request::get("http://www.shop.example/", 10));
         net.poll().unwrap().1.unwrap();
-        for page in [None, Some("http://img.shop.example/"), Some("http://evil.example/")] {
+        for page in [
+            None,
+            Some("http://img.shop.example/"),
+            Some("http://evil.example/"),
+        ] {
             let mut r = Request::get("http://www.shop.example/x", 10);
             if let Some(p) = page {
                 r = r.from_page(p);
@@ -837,11 +851,18 @@ mod tests {
             net.fetch(r);
             net.poll().unwrap().1.unwrap();
         }
-        let cookies: Vec<_> = inner.requests[1..].iter().map(|r| cookie_of(r).unwrap()).collect();
+        let cookies: Vec<_> = inner.requests[1..]
+            .iter()
+            .map(|r| cookie_of(r).unwrap())
+            .collect();
         // The user's navigation and a same-site page get all; another site only the rest.
         assert!(cookies[0].contains("lax=1") && cookies[0].contains("strict=1"));
         assert!(cookies[1].contains("lax=1") && cookies[1].contains("strict=1"));
-        assert!(!cookies[2].contains("lax") && !cookies[2].contains("strict"), "{}", cookies[2]);
+        assert!(
+            !cookies[2].contains("lax") && !cookies[2].contains("strict"),
+            "{}",
+            cookies[2]
+        );
         assert!(cookies[2].contains("none=1") && cookies[2].contains("plain=1"));
     }
 }

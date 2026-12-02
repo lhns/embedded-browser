@@ -46,11 +46,20 @@ impl P {
     }
 
     fn urls(&self) -> Vec<String> {
-        self.b.net().requests.iter().map(|r| r.url.clone()).collect()
+        self.b
+            .net()
+            .requests
+            .iter()
+            .map(|r| r.url.clone())
+            .collect()
     }
 
     fn lines(&self) -> Vec<String> {
-        self.log.borrow().iter().map(|l| l.message.clone()).collect()
+        self.log
+            .borrow()
+            .iter()
+            .map(|l| l.message.clone())
+            .collect()
     }
 }
 
@@ -82,7 +91,10 @@ fn a_public_page_reaches_no_private_address() {
     let urls = p.urls();
     assert!(urls.iter().all(|u| !is_private_url(u)), "{urls:?}");
     // The page and its public image went out, the latter with the flag set.
-    assert!(urls.iter().any(|u| u == "http://pub.example/i.png"), "{urls:?}");
+    assert!(
+        urls.iter().any(|u| u == "http://pub.example/i.png"),
+        "{urls:?}"
+    );
     assert!(p.b.net().requests[1..].iter().all(|r| r.block_private));
 }
 
@@ -124,9 +136,15 @@ fn private_and_file_pages_reach_private_devices() {
             .page("http://hub.local/state", 200, &[], b"{}");
     });
     let urls = p.urls();
-    assert!(urls.iter().any(|u| u == "http://192.168.1.50/i.png"), "{urls:?}");
+    assert!(
+        urls.iter().any(|u| u == "http://192.168.1.50/i.png"),
+        "{urls:?}"
+    );
     let lines = p.lines();
-    assert!(lines.iter().any(|l| l == "x") && lines.iter().any(|l| l == "state"), "{lines:?}");
+    assert!(
+        lines.iter().any(|l| l == "x") && lines.iter().any(|l| l == "state"),
+        "{lines:?}"
+    );
 
     assert!(p.b.net().requests.iter().all(|r| !r.block_private));
 
@@ -134,7 +152,12 @@ fn private_and_file_pages_reach_private_devices() {
         "file:///sd/a.html",
         "<img src=\"http://192.168.1.50/i.png\"><script src=\"b.js\"></script>",
         |n| {
-            n.page("file:///sd/b.js", 200, &[], b"location.href='http://192.168.1.50/x'");
+            n.page(
+                "file:///sd/b.js",
+                200,
+                &[],
+                b"location.href='http://192.168.1.50/x'",
+            );
             n.page("http://192.168.1.50/x", 200, HTML, b"<p id=dev>dev</p>");
         },
     );
@@ -147,9 +170,7 @@ fn private_and_file_pages_reach_private_devices() {
 fn the_user_may_follow_a_link_from_a_public_page_to_a_device() {
     let mut p = P::open(
         PUBLIC,
-        &format!(
-            "<a href=\"{PLUG}\" style=\"display:block;width:200px;height:100px\">plug</a>"
-        ),
+        &format!("<a href=\"{PLUG}\" style=\"display:block;width:200px;height:100px\">plug</a>"),
         |n| {
             n.page(PLUG, 200, HTML, b"<p id=on>on</p>");
         },

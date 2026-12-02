@@ -1305,7 +1305,6 @@ pub(crate) const MAX_HOST_REQUESTS: usize = 16;
 /// Most streams a page's scripts keep open at once.
 pub(crate) const MAX_HOST_STREAMS: usize = 8;
 /// Largest request body a script may send.
-
 pub(crate) const MAX_REQUEST_BODY: usize = 64 << 10;
 
 fn forbidden(name: &str) -> bool {

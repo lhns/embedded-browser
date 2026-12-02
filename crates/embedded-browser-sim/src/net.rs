@@ -3,6 +3,11 @@
 //!
 //! Streams (`Net::open`) run on their own threads too (`stream.rs`) and report through one
 //! channel.
+//!
+//! [`Request::block_private`]: such requests go through an agent whose resolver keeps only
+//! public addresses (and a WebSocket connects only to one), so the address actually
+//! connected to is checked and a rebinding name is refused too. Refusals are
+//! [`NetError::Unsupported`].
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -11,7 +16,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use embedded_browser::{
     FileNet, Message, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind,
+    is_private_ip,
 };
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::DefaultConnector;
 
 use crate::stream::{Cmd, event_source, web_socket};
 
@@ -38,6 +46,8 @@ impl Stream {
 pub struct SimNet {
     next: u64,
     agent: ureq::Agent,
+    /// For requests with `block_private`: its own pool, of public connections only.
+    public_agent: ureq::Agent,
     local: VecDeque<Completion>,
     tx: Sender<Completion>,
     rx: Receiver<Completion>,
@@ -54,10 +64,10 @@ impl Default for SimNet {
     fn default() -> Self {
         let (tx, rx) = channel();
         let (stream_tx, stream_rx) = channel();
-        let agent = agent();
         Self {
             next: 0,
-            agent,
+            agent: agent(false),
+            public_agent: agent(true),
             local: VecDeque::new(),
             tx,
             rx,
@@ -70,14 +80,71 @@ impl Default for SimNet {
     }
 }
 
-fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
+/// An agent; with `public_only` it connects to public addresses only (no proxy, so it
+/// resolves the names itself).
+pub(crate) fn agent(public_only: bool) -> ureq::Agent {
+    let config = ureq::Agent::config_builder()
         .http_status_as_error(false)
         // The core follows redirects, so it sees each hop's cookies.
         .max_redirects(0)
-        .user_agent("embedded-browser-sim/0.0")
-        .build()
-        .into()
+        .user_agent("embedded-browser-sim/0.0");
+    if public_only {
+        let config = config.proxy(None).build();
+        ureq::Agent::with_parts(config, DefaultConnector::new(), PublicOnly::default())
+    } else {
+        config.build().into()
+    }
+}
+
+const PRIVATE: &str = "private network address from a public page";
+
+/// ureq's resolver, keeping only the public addresses.
+#[derive(Debug, Default)]
+struct PublicOnly(DefaultResolver);
+
+impl Resolver for PublicOnly {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let all = self.0.resolve(uri, config, timeout)?;
+        let mut kept = self.empty();
+        for a in public_only(all.iter().copied())? {
+            kept.push(a);
+        }
+        Ok(kept)
+    }
+}
+
+/// `addrs` less the private ones; the refusal ([`refused`]) if none is left.
+pub(crate) fn public_only(
+    addrs: impl Iterator<Item = std::net::SocketAddr>,
+) -> std::io::Result<Vec<std::net::SocketAddr>> {
+    let kept: Vec<_> = addrs.filter(|a| !is_private_ip(a.ip())).collect();
+    if kept.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            PRIVATE,
+        ));
+    }
+    Ok(kept)
+}
+
+/// Whether `e` is the refusal of [`public_only`]; it becomes `Unsupported`, so the cache
+/// does not answer it with a stale copy.
+pub(crate) fn refused(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::PermissionDenied && e.to_string() == PRIVATE
+}
+
+/// A ureq error as the core's.
+pub(crate) fn ureq_error(e: ureq::Error) -> NetError {
+    match e {
+        ureq::Error::BodyExceedsLimit(_) => NetError::TooLarge,
+        ureq::Error::Io(io) if refused(&io) => NetError::Unsupported(PRIVATE.into()),
+        e => NetError::Failed(e.to_string()),
+    }
 }
 
 impl Net for SimNet {
@@ -85,7 +152,11 @@ impl Net for SimNet {
         self.next += 1;
         let id = ReqId(self.next);
         if request.url.starts_with("http://") || request.url.starts_with("https://") {
-            let agent = self.agent.clone();
+            let agent = if request.block_private {
+                self.public_agent.clone()
+            } else {
+                self.agent.clone()
+            };
             let tx = self.tx.clone();
             self.in_flight.insert(id);
             std::thread::spawn(move || {
@@ -129,7 +200,7 @@ impl Net for SimNet {
         match kind {
             StreamKind::EventSource if http => {
                 // One agent per stream, so closing it shuts down only this connection.
-                let (agent, stop) = (agent(), stop.clone());
+                let (agent, stop) = (agent(request.block_private), stop.clone());
                 own_agent = Some(agent.clone());
                 std::thread::spawn(move || event_source(&agent, &request, id, &tx, &stop));
             }
@@ -210,10 +281,7 @@ pub(crate) fn header_list(headers: &ureq::http::HeaderMap) -> Vec<(String, Strin
 
 fn http(agent: &ureq::Agent, request: &Request) -> Result<Response, NetError> {
     use ureq::ResponseExt;
-    let failed = |e: ureq::Error| match e {
-        ureq::Error::BodyExceedsLimit(_) => NetError::TooLarge,
-        e => NetError::Failed(e.to_string()),
-    };
+    let failed = ureq_error;
     let mut builder = ureq::http::Request::builder()
         .method(request.method.as_str())
         .uri(&request.url);
@@ -414,6 +482,37 @@ ok",
         net.cancel(local);
         assert!(net.poll().is_none());
         assert!(net.cancelled.is_empty(), "{:?}", net.cancelled);
+    }
+
+    #[test]
+    fn block_private_refuses_a_private_address_before_connecting() {
+        // A listener nobody accepts on: a connection attempt would still succeed.
+        let (_l, port) = listener();
+        let mut net = SimNet::default();
+        let blocked = |url: String| {
+            let mut r = Request::get(url, 10);
+            r.block_private = true;
+            r
+        };
+        // `localhost` resolves to loopback, as a rebinding name would.
+        net.fetch(blocked(format!("http://localhost:{port}/")));
+        let (_, result) = until(|| net.poll());
+        assert!(
+            matches!(result, Err(NetError::Unsupported(_))),
+            "{result:?}"
+        );
+        for kind in [
+            StreamKind::EventSource,
+            StreamKind::WebSocket { protocols: vec![] },
+        ] {
+            let url = format!("http://127.0.0.1:{port}/");
+            net.open(blocked(url), kind).unwrap();
+            let (_, event) = until(|| net.poll_stream());
+            assert!(
+                matches!(event, StreamEvent::Closed(Err(NetError::Unsupported(_)))),
+                "{event:?}"
+            );
+        }
     }
 
     fn r_len(m: Method) -> usize {

@@ -484,7 +484,6 @@ impl Engine {
         if let Some(options) = navigation {
             self.navigate(net, host, options, None);
         }
-
     }
 }
 

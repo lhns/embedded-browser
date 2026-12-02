@@ -324,7 +324,6 @@ impl Engine {
                     self.subresources += 1;
                     let request = Request::get(src.clone(), limits.script_bytes);
                     let id = net.fetch(request.from_page(&self.js.url));
-
                     self.js.script_reqs.insert(id, i);
                     None
                 }

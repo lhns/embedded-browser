@@ -363,7 +363,6 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
         {
             return self.net.fetch(request);
         }
-
         let key = key(&request.url);
         let mut conditional = false;
         if let Some(head) = self.load_head(&key, &request.url) {

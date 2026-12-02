@@ -1,6 +1,6 @@
 # J2: a minimal DOM and web APIs for small scripts (design)
 
-Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. Chunk 3 (`js-j2-quickjs-host`) is built, with the S3 size probe and the stack measurements ([section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01)), and so are its leaner table-driven bindings, the pattern chunks 4 and 5 use (`js-lean`, end of section 12). Chunk 5 (`js-j2-network-apis`) is built ([section 13](#13-chunk-5-as-built-js-j2-network-apis-2026-12-01)). Chunk 4 (`js-j2-dom-bindings`) is built: [section 14](#14-chunk-4-as-built-js-j2-dom-bindings-2026-12-02). Chunk 6 (`js-j2-corpus-soak`) is built: [section 15](#15-chunk-6-as-built-js-j2-corpus-soak-2026-12-02). The rest is design.
+Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. Chunk 3 (`js-j2-quickjs-host`) is built, with the S3 size probe and the stack measurements ([section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01)), and so are its leaner table-driven bindings, the pattern chunks 4 and 5 use (`js-lean`, end of section 12). Chunk 5 (`js-j2-network-apis`) is built ([section 13](#13-chunk-5-as-built-js-j2-network-apis-2026-12-01)). Chunk 4 (`js-j2-dom-bindings`) is built: [section 14](#14-chunk-4-as-built-js-j2-dom-bindings-2026-12-02). Chunk 6 (`js-j2-corpus-soak`) is built: [section 15](#15-chunk-6-as-built-js-j2-corpus-soak-2026-12-02). The network safety rules are in [section 16](#16-network-safety-as-built-net-safety-2026-12-02). The rest is design.
 
 Inputs: ADR 0003 (single DOM thread), ADR 0004 (QuickJS-ng through rquickjs, JS on the S3 too), ADR 0009 (Blitz fork), ADR 0010 (storage); [docs/m0/js-spike-results.md](../m0/js-spike-results.md) (the API inventory), [docs/js/quickjs-emulated.md](quickjs-emulated.md) (flash, heap, the open J2 inputs), [docs/m1/truncate.md](../m1/truncate.md) ("Style, then cut").
 
@@ -1023,7 +1023,17 @@ P3 in `crates/embedded-browser-js/src/host/web.rs` (rows `web::MEMBERS`, a third
 - `popstate`, `history.forward`, `innerWidth` and `innerHeight`, `Storage`'s named properties, `scrollIntoView` and `click()` are not built; each is a row and a few lines when a page needs it.
 - `eng-select-and-range-inputs` is still what lets a finger change ESPHome's select and Tasmota's slider; here a value is set by script and `change` dispatched.
 
+## 16. Network safety as built (`net-safety`, 2026-12-02)
+
+A review found that a public page could reach private home-network addresses without a script (`<img src="http://192.168.1.50/cm?cmnd=Power%20Toggle">`) and with one (`location.href`, script `src`), and `file:` URLs too. The rules, in the core so every adapter gets them (docs/api.md, Network safety):
+- **Initiator:** every request a document makes carries `Request::initiator` (its URL): subresources (`forward_requests`, so also what `innerHTML` and `createElement` add), `src` scripts (`collect_scripts`), the host's requests and streams (`HostIo::prepare`) and its navigations (`Nav::Load`). User taps and submits carry none.
+- **Private Network Access:** a public initiator sets `Request::block_private`; `wire.rs` refuses a private target on every hop, the cache does not answer it from the store, and adapters check the resolved address (SimNet does; EspNet is open). The host's same-origin rule already keeps scripts on their own host; the flag on their requests is what lets the adapter stop DNS rebinding.
+- **`file:`** only from `file:` pages. **`SameSite`** `Lax` and `Strict` stay off cross-site requests by a page.
+- **Bounds:** 16 host requests in flight, 8 streams, 64 KB request bodies; header names and values checked (forbidden list per the Fetch spec plus `User-Agent`, `Proxy-*`, `Sec-*`).
+- **Split DNS** is the known gap: a page on a public name that resolves to the LAN is treated as public, so an adapter's address check refuses its own requests. Fix later by having the adapter report a document's address.
+
 ## Owner decisions (2026-12-01)
+
 
 **(a) Which sites run scripts: all of them by default.**
 - `Config::scripts` defaults to `All`, covering every origin and `file:` pages; a board can restrict it to `Origins` or turn it `Off`.

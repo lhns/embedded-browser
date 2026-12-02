@@ -134,7 +134,6 @@ impl Engine {
         if let Some(page) = initiator {
             request = request.from_page(page);
         }
-
         if options.method == blitz_traits::net::Method::POST {
             request.method = Method::Post;
         }

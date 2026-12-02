@@ -125,7 +125,6 @@ impl<N: StoreNet + ?Sized> EngineNet for RouteNet<'_, N> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

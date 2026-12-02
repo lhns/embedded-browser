@@ -588,6 +588,9 @@ fn a_public_page_gets_no_stored_copy_of_a_private_url() {
     let id = net.fetch(Request::get(HUB, 1 << 20).from_page("http://pub.example/"));
     let (got, result) = net.poll().unwrap();
     assert_eq!(got, id);
-    assert!(matches!(result, Err(NetError::Unsupported(_))), "{result:?}");
+    assert!(
+        matches!(result, Err(NetError::Unsupported(_))),
+        "{result:?}"
+    );
     assert_eq!(fetches(&b), 1);
 }
