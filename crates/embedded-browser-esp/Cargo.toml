@@ -15,6 +15,10 @@ embedded-browser = { path = "../embedded-browser" }
 esp-idf-svc = "0.54"
 embedded-hal = "1"
 url = "2"
+# WebSocket framing over esp_transport (net.rs). No features: `handshake` costs ~60 KB of flash
+# and session.rs does its own; TLS is esp_transport's. Keep in step with host-test/Cargo.toml.
+tungstenite = { version = "0.28", default-features = false }
+rand = "0.9"
 
 [features]
 # EspLcdPanel::qemu_rgb: needs the esp_lcd_qemu_rgb component declared by the board (S3 QEMU only).

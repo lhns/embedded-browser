@@ -1,16 +1,32 @@
 //! [`Net`] over `esp_http_client` (through esp-idf-sys), HTTPS verified against the mbedTLS
 //! certificate bundle. `fetch` only queues: worker threads do the blocking I/O and
 //! [`Net::poll`] drains their completions on the engine thread (ADR 0003).
+//!
+//! Streams (`Net::open`) each run on a thread of their own, so a long-lived connection never
+//! holds a fetch worker: an EventSource is a GET read in chunks, a WebSocket is tungstenite
+//! over `esp_transport` (the TCP/TLS layer `esp_http_client` already links). Their logic is in
+//! `session.rs` and `streams.rs`, which test on the host.
+//!
+//! The build is `panic = abort`: a panic resets the device, so nothing reachable here panics
+//! (no indexing past a checked length, no `unwrap` on I/O) and lengths from the server only
+//! reach `try_reserve`.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::io::{self, Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use embedded_browser::{FileNet, Method, Net, NetError, ReqId, Request, Response};
+use embedded_browser::{
+    FileNet, Message, Method, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind,
+};
 use esp_idf_svc::sys;
 
 use crate::headers;
 use crate::jobs::Jobs;
+use crate::limits::{self, Budget, Stop};
+use crate::session::{self, Body, Chunk, Cmd, Msg, Out, Port, Rejected, Target, Timed};
+use crate::streams::{Kind, Push, Streams};
 
 type Completion = (ReqId, Result<Response, NetError>);
 
@@ -22,8 +38,17 @@ pub struct EspNetConfig {
     pub workers: usize,
     /// Stack per worker, allocated in PSRAM. mbedTLS's handshake needs about 8-12 KB.
     pub stack_size: usize,
+    /// Longest wait for one read, write or connect.
     pub timeout: Duration,
+    /// Longest a fetch may take in all. A server that trickles bytes would hold a worker
+    /// (and with two of them, all networking) for as long as it liked otherwise.
+    pub deadline: Duration,
     pub user_agent: String,
+    /// Streams (EventSource, WebSocket) open at once, each on its own thread; `Net::open`
+    /// answers `None` past this. A WebSocket over TLS costs about 22 KB of buffers.
+    pub max_streams: usize,
+    /// Stack per stream thread, allocated in PSRAM.
+    pub stream_stack_size: usize,
 }
 
 impl Default for EspNetConfig {
@@ -32,7 +57,10 @@ impl Default for EspNetConfig {
             workers: 2,
             stack_size: 24 * 1024,
             timeout: Duration::from_secs(20),
+            deadline: Duration::from_secs(120),
             user_agent: "embedded-browser/0.0 (ESP-IDF)".into(),
+            max_streams: 2,
+            stream_stack_size: 32 * 1024,
         }
     }
 }
@@ -40,28 +68,46 @@ impl Default for EspNetConfig {
 /// `http:` and `https:` through worker threads; `file:` is read synchronously like
 /// [`FileNet`] (an SD card mounted in the VFS).
 pub struct EspNet {
+    /// Ids of fetches and streams come from one counter: unique among all requests.
     next: u64,
     shared: Arc<Shared>,
+    config: EspNetConfig,
 }
 
 type State = Jobs<ReqId, Request, Result<Response, NetError>>;
+type StreamState = Streams<ReqId, Out, Cmd>;
 
-#[derive(Default)]
 struct Shared {
     state: Mutex<State>,
     wake: Condvar,
+    streams: Mutex<StreamState>,
+    /// Signalled when a stream queue has room or a command arrives.
+    room: Condvar,
+    /// The `EspNet` is gone: stream threads stop.
+    closed: AtomicBool,
 }
 
 impl EspNet {
     pub fn new(config: EspNetConfig) -> std::io::Result<Self> {
-        let shared = Arc::new(Shared::default());
+        let shared = Arc::new(Shared {
+            state: Mutex::default(),
+            wake: Condvar::new(),
+            streams: Mutex::new(Streams::new(config.max_streams)),
+            room: Condvar::new(),
+            closed: AtomicBool::new(false),
+        });
+        let config_copy = config.clone();
         for i in 0..config.workers.max(1) {
             let (shared, config) = (shared.clone(), config.clone());
             crate::spawn_psram(&format!("eb-net{i}"), config.stack_size, move || {
                 worker(&shared, &config)
             })?;
         }
-        Ok(Self { next: 0, shared })
+        Ok(Self {
+            next: 0,
+            shared,
+            config: config_copy,
+        })
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -73,13 +119,19 @@ impl Shared {
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    fn streams(&self) -> std::sync::MutexGuard<'_, StreamState> {
+        self.streams.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
 
 impl Drop for EspNet {
     /// Workers finish the request they are in and exit; they are not joined.
     fn drop(&mut self) {
         self.state().closed = true;
+        self.shared.closed.store(true, Ordering::Relaxed);
         self.shared.wake.notify_all();
+        self.shared.room.notify_all();
     }
 }
 
@@ -105,11 +157,320 @@ impl Net for EspNet {
     fn cancel(&mut self, id: ReqId) {
         self.state().cancel(id);
     }
+
+    fn open(&mut self, request: Request, kind: StreamKind) -> Option<ReqId> {
+        let http = request.url.starts_with("http://") || request.url.starts_with("https://");
+        let ws = request.url.starts_with("ws://") || request.url.starts_with("wss://");
+        let (kind, protocols) = match kind {
+            StreamKind::EventSource if http => (Kind::EventSource, Vec::new()),
+            StreamKind::WebSocket { protocols } if http || ws => (Kind::WebSocket, protocols),
+            _ => return None,
+        };
+        let id = ReqId(self.next + 1);
+        if !self.shared.streams().open(id, kind) {
+            return None;
+        }
+        let (shared, config) = (self.shared.clone(), self.config.clone());
+        let spawned = crate::spawn_psram(
+            &format!("eb-stream{}", id.0),
+            self.config.stream_stack_size,
+            move || {
+                let mut port = StreamPort {
+                    shared: shared.clone(),
+                    id,
+                };
+                match kind {
+                    Kind::EventSource => event_source(&request, &config, &mut port),
+                    Kind::WebSocket => web_socket(&request, &protocols, &config, &mut port),
+                }
+                shared.streams().finish(id);
+            },
+        );
+        if spawned.is_err() {
+            self.shared.streams().finish(id);
+            return None;
+        }
+        self.next += 1;
+        Some(id)
+    }
+
+    fn send(&mut self, id: ReqId, message: Message) {
+        let (msg, size) = match message {
+            Message::Text(t) => {
+                let n = t.len();
+                (Msg::Text(t), n)
+            }
+            Message::Binary(b) => {
+                let n = b.len();
+                (Msg::Binary(b), n)
+            }
+        };
+        self.shared.streams().send(id, Cmd::Send(msg), size);
+        self.shared.room.notify_all();
+    }
+
+    fn close(&mut self, id: ReqId, code: u16) {
+        self.shared.streams().close(id, Cmd::Close(code));
+        self.shared.room.notify_all();
+    }
+
+    fn poll_stream(&mut self) -> Option<(ReqId, StreamEvent)> {
+        let (id, out) = self.shared.streams().poll()?;
+        // The queue has room again.
+        self.shared.room.notify_all();
+        let event = match out {
+            Out::Open {
+                status,
+                headers,
+                protocol,
+            } => StreamEvent::Open {
+                status,
+                headers,
+                protocol,
+            },
+            Out::Data(d) => StreamEvent::Data(d),
+            Out::Message(Msg::Text(t)) => StreamEvent::Message(Message::Text(t)),
+            Out::Message(Msg::Binary(b)) => StreamEvent::Message(Message::Binary(b)),
+            Out::Closed(r) => StreamEvent::Closed(r.map_err(NetError::Failed)),
+        };
+        Some((id, event))
+    }
+}
+
+/// A stream thread's link to the queues in [`Shared`].
+struct StreamPort {
+    shared: Arc<Shared>,
+    id: ReqId,
+}
+
+impl Port for StreamPort {
+    fn emit(&mut self, out: Out) -> Result<(), Rejected> {
+        let size = out.size();
+        match self.shared.streams().push(self.id, out, size) {
+            Push::Queued => Ok(()),
+            Push::Full(out) => Err(Rejected::Full(out)),
+            Push::Gone => Err(Rejected::Gone),
+        }
+    }
+
+    fn commands(&mut self) -> Option<(Vec<Cmd>, bool)> {
+        if self.shared.closed.load(Ordering::Relaxed) {
+            return None;
+        }
+        let c = self.shared.streams().take_commands(self.id)?;
+        Some((c.list, c.overflowed))
+    }
+
+    fn alive(&mut self) -> bool {
+        !self.shared.closed.load(Ordering::Relaxed) && self.shared.streams().alive(self.id)
+    }
+
+    fn wait(&mut self, d: Duration) {
+        let guard = self.shared.streams();
+        let _ = self.shared.room.wait_timeout(guard, d);
+    }
+}
+
+/// Read timeout of a stream once open, which bounds how soon a host close is noticed.
+const STREAM_TICK_MS: c_int = 500;
+
+fn fail(port: &mut StreamPort, why: impl std::fmt::Display) {
+    let _ = port.emit(Out::Closed(Err(why.to_string())));
+}
+
+/// A GET whose body is delivered as it arrives. The headers are the core's (`Cookie`, no
+/// `Accept-Encoding`); every response header goes to the host in `Open` (names in lower case,
+/// like the simulator's), 3xx included, since the core follows redirects.
+fn event_source(request: &Request, config: &EspNetConfig, port: &mut StreamPort) {
+    let result = (|| {
+        let mut client = Client::new(config.timeout)?;
+        let mut sent: Vec<(&str, &str)> = vec![("User-Agent", &config.user_agent)];
+        sent.extend(
+            request
+                .headers
+                .iter()
+                .filter(|(k, _)| !k.eq_ignore_ascii_case("content-length"))
+                .map(|(k, v)| (k.as_str(), v.as_str())),
+        );
+        client.send(Method::Get, &request.url, &sent, &[])?;
+        let open = Out::Open {
+            status: client.status(),
+            headers: client
+                .take_headers()
+                .into_iter()
+                .map(|(k, v)| (k.to_ascii_lowercase(), v))
+                .collect(),
+            protocol: None,
+        };
+        if port.emit(open).is_err() {
+            return Ok(());
+        }
+        // From here a silent server is normal: read in short turns and look at the stop
+        // signal between them.
+        check("timeout", unsafe {
+            sys::esp_http_client_set_timeout_ms(client.raw, STREAM_TICK_MS)
+        })?;
+        session::pump_body(&mut ClientBody(&mut client), port);
+        Ok::<(), NetError>(())
+    })();
+    if let Err(e) = result {
+        fail(port, e);
+    }
+}
+
+struct ClientBody<'a>(&'a mut Client);
+
+impl Body for ClientBody<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<Chunk, String> {
+        let n = unsafe {
+            sys::esp_http_client_read(
+                self.0.raw,
+                buf.as_mut_ptr().cast::<c_char>(),
+                buf.len() as c_int,
+            )
+        };
+        match n {
+            0 => Ok(Chunk::End),
+            n if n > 0 => Ok(Chunk::Data(n as usize)),
+            n if n == -(sys::ESP_ERR_HTTP_EAGAIN as c_int) => Ok(Chunk::Idle),
+            n => Err(format!("read: error {n}")),
+        }
+    }
+}
+
+fn web_socket(
+    request: &Request,
+    protocols: &[String],
+    config: &EspNetConfig,
+    port: &mut StreamPort,
+) {
+    let (req, target) = match session::ws_request(
+        &request.url,
+        &request.headers,
+        protocols,
+        &config.user_agent,
+    ) {
+        Ok(r) => r,
+        Err(e) => return fail(port, e),
+    };
+    let transport = match Transport::connect(&target, config.timeout) {
+        Ok(t) => t,
+        Err(e) => return fail(port, e),
+    };
+    if !port.alive() {
+        return;
+    }
+    session::ws_run(transport, req, config.timeout, port);
+}
+
+/// `esp_transport` (TCP, or TLS against the certificate bundle) as a `Read + Write` stream.
+struct Transport {
+    handle: sys::esp_transport_handle_t,
+    /// Read timeout; a timeout is `WouldBlock`, which tungstenite resumes from.
+    read_ms: c_int,
+    write_ms: c_int,
+}
+
+impl Transport {
+    fn connect(target: &Target, timeout: Duration) -> Result<Self, String> {
+        let ms = timeout.as_millis().min(i32::MAX as u128) as c_int;
+        let host = CString::new(target.host.as_str()).map_err(|_| "NUL in host".to_owned())?;
+        // SAFETY: plain constructors; the handle is destroyed in `Drop`.
+        let handle = unsafe {
+            if target.secure {
+                let t = sys::esp_transport_ssl_init();
+                if !t.is_null() {
+                    sys::esp_transport_ssl_crt_bundle_attach(t, Some(sys::esp_crt_bundle_attach));
+                }
+                t
+            } else {
+                sys::esp_transport_tcp_init()
+            }
+        };
+        if handle.is_null() {
+            return Err("transport: out of memory".into());
+        }
+        let this = Self {
+            handle,
+            read_ms: ms,
+            write_ms: ms,
+        };
+        // SAFETY: `handle` is live, `host` outlives the call.
+        let r =
+            unsafe { sys::esp_transport_connect(handle, host.as_ptr(), target.port.into(), ms) };
+        if r < 0 {
+            return Err(format!("connect to {}:{} failed", target.host, target.port));
+        }
+        Ok(this)
+    }
+}
+
+impl Timed for Transport {
+    fn set_read_timeout(&mut self, timeout: Duration) {
+        self.read_ms = timeout.as_millis().min(i32::MAX as u128) as c_int;
+    }
+}
+
+impl Read for Transport {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let len = buf.len().min(c_int::MAX as usize) as c_int;
+        // SAFETY: `buf` is valid for `len` bytes.
+        let n = unsafe {
+            sys::esp_transport_read(
+                self.handle,
+                buf.as_mut_ptr().cast::<c_char>(),
+                len,
+                self.read_ms,
+            )
+        };
+        match n {
+            0 => Err(io::ErrorKind::WouldBlock.into()),
+            n if n > 0 => Ok(n as usize),
+            // The peer closed or the socket failed: end of stream, as a TCP read gives, so
+            // tungstenite finishes a close handshake the peer ended with a FIN. A cut without
+            // a close handshake is still reported by tungstenite.
+            _ => Ok(0),
+        }
+    }
+}
+
+impl Write for Transport {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let len = buf.len().min(c_int::MAX as usize) as c_int;
+        // SAFETY: `buf` is valid for `len` bytes.
+        let n = unsafe {
+            sys::esp_transport_write(
+                self.handle,
+                buf.as_ptr().cast::<c_char>(),
+                len,
+                self.write_ms,
+            )
+        };
+        match n {
+            0 => Err(io::ErrorKind::WouldBlock.into()),
+            n if n > 0 => Ok(n as usize),
+            n => Err(io::Error::other(format!("transport write: error {n}"))),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Drop for Transport {
+    fn drop(&mut self) {
+        // SAFETY: `handle` came from an `esp_transport_*_init` and is destroyed once.
+        unsafe {
+            sys::esp_transport_close(self.handle);
+            sys::esp_transport_destroy(self.handle);
+        }
+    }
 }
 
 fn worker(shared: &Shared, config: &EspNetConfig) {
     loop {
-        let (id, request) = {
+        let (id, request, cancel) = {
             let mut state = shared.state();
             loop {
                 if state.closed {
@@ -121,14 +482,14 @@ fn worker(shared: &Shared, config: &EspNetConfig) {
                 state = shared.wake.wait(state).unwrap_or_else(|e| e.into_inner());
             }
         };
-        let result = http(&request, config);
+        let result = http(&request, config, &Budget::new(config.deadline, cancel));
         shared.state().finish(id, result);
     }
 }
 
 /// One request. Redirects are the core's to follow (it owns the cookie jar), so a `3xx` with
 /// a `Location` comes back as it is, without its body.
-fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> {
+fn http(request: &Request, config: &EspNetConfig, budget: &Budget) -> Result<Response, NetError> {
     let mut client = Client::new(config.timeout)?;
     // Accept-Encoding and Cookie come from the core in `request.headers`; it decodes the body.
     let mut sent: Vec<(&str, &str)> = vec![("User-Agent", &config.user_agent)];
@@ -160,9 +521,11 @@ fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> 
     if !request.truncate && declared.is_some_and(|l| l > request.max_bytes) {
         return Err(NetError::TooLarge);
     }
-    let mut data = Vec::with_capacity(declared.unwrap_or(0).min(request.max_bytes));
+    let mut data =
+        limits::with_capacity(declared.unwrap_or(0).min(request.max_bytes)).map_err(oom)?;
     let mut buf = [0u8; 1024];
     loop {
+        budget.check().map_err(stopped)?;
         let n = client.read(&mut buf)?;
         if n == 0 {
             break;
@@ -172,11 +535,14 @@ fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> 
                 return Err(NetError::TooLarge);
             }
             // Keep what fits and drop the connection (`Client`'s `Drop`) with the rest unread.
-            data.extend_from_slice(&buf[..request.max_bytes - data.len()]);
+            let room = request.max_bytes - data.len();
+            limits::reserve(&mut data, room).map_err(oom)?;
+            data.extend_from_slice(&buf[..room]);
             response.body = data;
             response.truncated = true;
             return Ok(response);
         }
+        limits::reserve(&mut data, n).map_err(oom)?;
         data.extend_from_slice(&buf[..n]);
     }
     // The connection closed before the declared length: an error, not a short page (the
@@ -190,6 +556,17 @@ fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> 
     }
     response.body = data;
     Ok(response)
+}
+
+fn oom(_: std::collections::TryReserveError) -> NetError {
+    NetError::Failed("out of memory".into())
+}
+
+fn stopped(s: Stop) -> NetError {
+    match s {
+        Stop::Cancelled => NetError::Failed("cancelled".into()),
+        Stop::TimedOut => NetError::Failed("timed out".into()),
+    }
 }
 
 /// `esp_http_client` driven directly: esp-idf-svc's connection keeps one value per header
@@ -311,6 +688,9 @@ impl Client {
             sys::esp_http_client_set_method(self.raw, m)
         })?;
         for (name, value) in headers {
+            if !headers::sendable(name, value) {
+                return Err(NetError::Failed(format!("header {name:?} is not sendable")));
+            }
             let (name, value) = (c_string(name)?, c_string(value)?);
             check("connect", unsafe {
                 sys::esp_http_client_set_header(self.raw, name.as_ptr(), value.as_ptr())
