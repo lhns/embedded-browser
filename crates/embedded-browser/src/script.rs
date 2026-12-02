@@ -210,6 +210,16 @@ impl JsMeter {
     }
 }
 
+/// What the page side leaves the scripts beyond their live bytes: DOM writes, cuts and
+/// resources never take the JS limit below `used + js_slack(used)`, and the host stops a page
+/// only when its heap, after a collection, cannot take that much more (docs/js/j2-design.md,
+/// section 4). An eighth of the heap, at least 64 KB and at most 1 MB: above the collector's
+/// pacing margin (a sixteenth of the limit), so the page's writes never make QuickJS collect
+/// at every object.
+pub fn js_slack(used: usize) -> usize {
+    (used / 8).clamp(64 << 10, 1 << 20)
+}
+
 /// The default host: runs no scripts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoScripts;

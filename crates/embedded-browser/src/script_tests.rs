@@ -713,8 +713,9 @@ fn detached_nodes_are_charged_until_the_page_heap_is_exhausted() {
     });
     let (count, err) = made.borrow().clone();
     assert_eq!(err, Some(DomError::HeapExhausted));
-    // About (2 MB - the page) / 380 B: the hold-back is the scripts' once they run.
-    assert!((4500..6000).contains(&count), "{count} nodes");
+    // About (2 MB - the page) / 380 B would be 5 000 nodes, but the slab's buffer would double
+    // at 4 096 slots, and the new one (8 192 slots) does not fit beside the rest.
+    assert!((3900..4096).contains(&count), "{count} nodes");
     // The charge is in the ledger once the page is checked again.
     assert!(b.engine.ledger() > count * 300, "{}", b.engine.ledger());
 }
@@ -1618,24 +1619,26 @@ fn the_page_and_its_scripts_never_pass_the_budget_together() {
         }
         let mut s = s.borrow_mut();
         s.0 = m.used();
+        s.1 = m.limit() - m.used();
         s.2 = ok;
     });
     let meter = host.meter.clone();
     let page = long_page(4000, "<script>s</script>", false);
     let b = open(small(), SiteNet::default().page(URL, &page), host, URL);
-    let (used, _, ok) = *seen.borrow();
+    let (used, gap, ok) = *seen.borrow();
     assert!(ok);
+    // Neither side can take one more: the sum is the room, never past it.
+    assert!(gap < 64 << 10, "{gap}");
     let charge = b.engine.script_charge();
     assert!(used > 0 && charge > 0, "js {used}, dom {charge}");
-    // Neither side can take one more: the sum is the room, never past it.
+    // The cut check that follows leaves the scripts their slack: the page is cut for it.
     let room = b.engine.script_room_for_test();
+    let js = meter.used();
     assert!(
-        charge + meter.used() <= room,
-        "{charge} + {} > {room}",
-        meter.used()
+        charge + js + js_slack(js) <= room,
+        "{charge} + {js} + slack > {room}"
     );
-    assert!(room - charge - meter.used() < (64 << 10) + 2 * cost::detached_unit());
-    assert!(b.engine.ledger() + meter.used() <= 2 << 20);
+    assert!(b.engine.ledger() + js <= 2 << 20);
 }
 
 #[test]
@@ -1753,4 +1756,123 @@ fn gc_runs_before_live_js_bytes_would_cut_the_page() {
         None,
         "the garbage cost no content"
     );
+}
+
+// ---- repeated writes between two cut checks (js-defect-esphome-log-stop) ----
+
+/// A log grown with `innerHTML +=`, `writes` times in one host call, and the ledger and charge
+/// after the cut check that follows. Returns the refused writes and the log's length too.
+fn log_page(writes: usize, at_once: bool) -> (usize, usize, usize, usize) {
+    let refused = Rc::new(RefCell::new((0, 0)));
+    let r = refused.clone();
+    let line =
+        |i: usize| format!("<span class=\"i\">[12:00:{i:02}][I][sensor:042]: state {i}</span>\n");
+    let b = with_dom_config(
+        small(),
+        "<pre id=log></pre><script>s</script>",
+        move |cx, _| {
+            let d = &mut *cx.dom;
+            let log = d.element_by_id("log").unwrap();
+            if at_once {
+                let all: String = (0..writes).map(line).collect();
+                d.set_inner_html(log, &all).unwrap();
+                r.borrow_mut().1 = d.inner_html(log).len();
+                return;
+            }
+            for i in 0..writes {
+                let old = d.children(log);
+                let html = d.inner_html(log) + &line(i);
+                if d.set_inner_html(log, &html).is_err() {
+                    r.borrow_mut().0 += 1;
+                    continue;
+                }
+                // What the host's sweep does: the old children, unreachable, are freed.
+                for c in old {
+                    d.release(c);
+                }
+            }
+            r.borrow_mut().1 = d.inner_html(log).len();
+        },
+    );
+    let (refused, html) = *refused.borrow();
+    (refused, b.engine.ledger(), b.engine.script_charge(), html)
+}
+
+#[test]
+fn a_log_grown_by_inner_html_in_one_call_is_charged_as_written_at_once() {
+    // 300 lines are about a fifth of the small page's room once laid out; written one at a
+    // time in one call, every write re-parses the whole log. Before settling, the charge kept
+    // every copy (`fresh` never shrinks between cut checks) and the writes were refused from
+    // about line 120 on.
+    let (refused, ledger, charge, html) = log_page(300, false);
+    assert_eq!(refused, 0);
+    let (_, ledger1, charge1, html1) = log_page(300, true);
+    assert_eq!(html, html1);
+    let nodes = 600;
+    // The same tree: the same layout term and charge; the slab term differs by the slots the
+    // re-parses left emptied.
+    let slab = (ledger - charge) as isize - (ledger1 - charge1) as isize;
+    assert_eq!(charge, charge1);
+    assert!(
+        (0..=(2 * nodes * cost::SLOT) as isize).contains(&slab),
+        "{ledger} {charge} vs {ledger1} {charge1}"
+    );
+}
+
+#[test]
+fn a_refused_inner_html_write_leaves_the_charge_as_it_was() {
+    // Before, the old children came back as `fresh` charge: the JS limit dropped with every
+    // refused write, to 0, and the page's scripts ran out of memory.
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let s = seen.clone();
+    let host = metered(move |cx, m| {
+        let d = &mut *cx.dom;
+        let log = d.element_by_id("log").unwrap();
+        let big = "<b>x</b>".repeat(9000);
+        let mut s = s.borrow_mut();
+        for _ in 0..3 {
+            let before = m.limit();
+            let r = d.set_inner_html(log, &big);
+            s.push((r, before, m.limit()));
+        }
+    });
+    let page = format!(
+        "<pre id=log>{}</pre><script>s</script>",
+        "<i>line</i>\n".repeat(200)
+    );
+    open(small(), SiteNet::default().page(URL, &page), host, URL);
+    for (r, before, after) in seen.borrow().iter() {
+        assert_eq!(*r, Err(DomError::HeapExhausted));
+        assert_eq!(before, after);
+    }
+}
+
+#[test]
+fn facade_creates_stop_at_dom_nodes_slots() {
+    let made = Rc::new(RefCell::new(Vec::new()));
+    let m = made.clone();
+    let mut config = Config::default();
+    config.limits.dom_nodes = 600;
+    with_dom_config(config, "<p>x</p><script>s</script>", move |cx, _| {
+        let d = &mut *cx.dom;
+        let mut held = Vec::new();
+        while let Ok(n) = d.create_text("t") {
+            held.push(n);
+        }
+        let mut m = m.borrow_mut();
+        m.push(held.len());
+        // Freed slots are taken again, and no more.
+        for n in held.drain(..100) {
+            d.release(n);
+        }
+        let mut again = 0;
+        while d.create_text("t").is_ok() {
+            again += 1;
+        }
+        m.push(again);
+    });
+    let made = made.borrow();
+    // The page's own nodes took the first slots.
+    assert!((550..600).contains(&made[0]), "{made:?}");
+    assert_eq!(made[1], 100);
 }

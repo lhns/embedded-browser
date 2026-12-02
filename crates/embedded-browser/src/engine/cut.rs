@@ -165,14 +165,20 @@ impl Engine {
         };
         // Scripts (docs/js/j2-design.md, sections 2-4): what they made and wrote is charged,
         // and a page whose scripts may run is cut with `js_heap` held back.
-        let charge = if self.js.phase == dom::Phase::Off && self.js.dom.roots.is_empty() {
+        let mut charge = if self.js.phase == dom::Phase::Off && self.js.dom.roots.is_empty() {
             0
         } else {
             self.js.dom.recount(doc);
             self.js.dom.charge()
         };
         let js_live = if self.js.ran { self.meter.used() } else { 0 };
-        let fixed = self.rules + self.images + reserve + self.js.reserve + js_live + charge;
+        // The scripts keep their live bytes and their slack (`DomState::claim`).
+        let js_claim = if self.js.ran {
+            self.js.dom.claim(js_live)
+        } else {
+            0
+        };
+        let fixed = self.rules + self.images + reserve + self.js.reserve + js_claim + charge;
         let budget = self.config.limits.page_heap.saturating_sub(fixed);
         // Room for the note a cut appends, so that the next check does not cut the note itself.
         let room = budget.saturating_sub(cost::NOTE);
@@ -256,18 +262,28 @@ impl Engine {
             note = Some(figure);
             cost::trim(doc, at);
             self.full = true;
+            // What scripts wrote on the nodes the cut dropped goes with them.
+            if charge > 0 {
+                self.js.dom.recount(doc);
+                charge = self.js.dom.charge();
+            }
         }
         self.ledger = self.rules + self.images + charge;
         self.js.charged = charge;
-        if let Some(figure) = note {
+        let laid = if let Some(figure) = note {
             if figure.is_some() {
                 cut.shown = figure;
             }
             cut_short_note(doc, figure, cut.total);
-            self.ledger += cost::layout_cost(doc) + cost::slab_cost(slots, doc);
+            cost::layout_cost(doc) + cost::slab_cost(slots, doc)
         } else {
-            self.ledger += cost;
-        }
+            cost
+        };
+        self.ledger += laid;
+        // What the facade recounts from between cut checks (`DomFacade::settle`).
+        let st = &mut self.js.dom;
+        (st.parsed, st.laid, st.laid_at_call) = (cut.nodes, laid, laid);
+        st.settled_at = st.changes;
         if first {
             cut.styled = true;
             for (url, handler, response) in std::mem::take(&mut self.held) {
