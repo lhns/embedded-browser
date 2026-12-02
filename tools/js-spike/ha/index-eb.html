@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- Route A spike host for HA's own frontend in the M0 harness (docs/js/home-assistant.md): seeds
+     synthetic tokens, patches WebSocket.prototype constants, probes how far it got at 9.5 s.
+     The module names are those of frontend 20261028.8. -->
+<html><head><meta charset="utf-8"><title>Home Assistant</title>
+<script>
+['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(function (k, i) { WebSocket.prototype[k] = i; });
+window.addEventListener('unhandledrejection', function (e) { console.error('REJ ' + (e.reason && (e.reason.stack || e.reason.message || JSON.stringify(e.reason)))); });
+localStorage.setItem('hassTokens', JSON.stringify({hassUrl: 'http://homeassistant.local:8123', clientId: 'http://homeassistant.local:8123/', expires: 4102444800000, expires_in: 1800, refresh_token: 'synthetic', access_token: 'synthetic'}));
+setTimeout(function probe() {
+  var n = 0, cards = {}, text = [];
+  (function walk(e) {
+    for (var c = e.firstElementChild; c; c = c.nextElementSibling) {
+      n++;
+      var t = c.tagName.toLowerCase();
+      if (/^hui-.*card$|^ha-card$/.test(t)) cards[t] = (cards[t] || 0) + 1;
+      if (c.shadowRoot) walk(c.shadowRoot);
+      walk(c);
+    }
+  })(document.documentElement);
+  if (window.hassConnection) window.hassConnection.then(function (c) { console.error('PROBE conn ok rs=' + c.conn.socket.readyState + ' q=' + JSON.stringify(c.conn.queuedMessages) + ' cmds=' + c.conn.commands.size + ' keys=' + Object.keys(c.conn)); c.conn.sendMessagePromise({type: 'get_config'}).then(function (r) { console.error('PROBE get_config ' + r.location_name); }, function (e) { console.error('PROBE get_config err ' + JSON.stringify(e)); }); }, function (e) { console.error('PROBE conn err ' + e + ' ' + (e && e.stack)); }); else console.error('PROBE no hassConnection');
+  var ha = document.querySelector('home-assistant'); try { console.error('PROBE hass ' + (ha.hass ? 'states=' + Object.keys(ha.hass.states || {}).length + ' user=' + !!ha.hass.user + ' services=' + !!ha.hass.services + ' panels=' + !!ha.hass.panels + ' cfg=' + !!ha.hass.config + ' lang=' + ha.hass.language + ' res=' + Object.keys(ha.hass.resources||{}).length + ' panelUrl=' + ha.hass.panelUrl : 'none') + ' loaded=' + ha._loaded + ' route=' + JSON.stringify(ha.route) + ' keys=' + Object.keys(ha).slice(0,40)); } catch (x) { console.error('PROBE hass err ' + x); } console.error('PROBE ha ' + (ha && ha.constructor.name) + ' ' + (ha && ha.shadowRoot ? ha.shadowRoot.innerHTML.slice(0, 300) : 'no shadow'));
+  console.error('PROBE elements(with shadow)=' + n + ' cards=' + JSON.stringify(cards));
+}, 9500);
+</script>
+<script type="module" src="/frontend_latest/core.029a60ca115b44d9.js"></script>
+<script type="module" src="/frontend_latest/app.8ad4bce2a0adcd6a.js"></script>
+</head><body><home-assistant></home-assistant></body></html>
