@@ -662,7 +662,7 @@
   notes: "Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). Un-parked after the bake-off (docs/m0/js-engine-bakeoff.md): the emulated part is js-quickjs-emulated (docs/js/quickjs-emulated.md: builds, flash, idle RAM and runaway handling shown; load times only estimated from QEMU instruction counts); speed stays open here until H1. Keep the engine behind a small trait so a Rust engine can replace it later."
 
 - id: js-gc-pause-on-p4
-  title: "Full-GC pause at a large JS heap on the P4"
+  title: "Measure GC pauses on the P4"
   track: js
   kind: experiment
   state: blocked
@@ -954,20 +954,20 @@
   title: "ESPHome v1's log stops the page"
   track: js
   kind: defect
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["docs/js/j2-design.md", "crates/embedded-browser-js/src/host/soak_tests.rs"]
+  evidence: ["PR #78", "docs/js/j2-design.md", "crates/embedded-browser-js/src/host/soak_tests.rs"]
   verdict_quote: ""
-  headline: ""
+  headline: "Charges only grew between cut checks and a refused write re-added the log; fixed by recounting, neutral refusals and a JS claim. ESPHome runs the day, its log stops at 3,569 nodes."
   depends_on: [js-j2-corpus-soak]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-02
+  end: 2026-12-02
   folded: []
   overview: false
   plain: "ESPHome's page appends every log line to one element; after about six hours its scripts are stopped and the page stops following the device, where the design says the log should just stop growing."
-  notes: "Found by the 24 h soak (design section 15): at 2 855 nodes the handler's write is refused (RangeError), a wrapper cannot be made (out of memory) and the stop policy stops the page with 283 KB of JS in use. Section 9 expects the log to stop at the cut and the page to go on. To diagnose: which page_heap the soak uses, the ledger, charge, slab term and JS used and limit at the refusal; whether a script's own page writes shrink its JS limit to what it already uses; whether the three-interrupt rule counts lifetime or consecutive interrupts (the handler's cost grows with the log, 14 ms at 2 700 nodes in release). A likely fix is a guaranteed JS floor, so a full page gives catchable write errors while scripts keep running. Done when the soak's ESPHome day ends with a running page and a bounded log."
+  notes: "Fixed 2026-12-02 in PR #78. Found by the 24 h soak (design section 15): at 2 855 nodes the handler's write is refused (RangeError), a wrapper cannot be made (out of memory) and the stop policy stops the page with 283 KB of JS in use. Section 9 expects the log to stop at the cut and the page to go on. To diagnose: which page_heap the soak uses, the ledger, charge, slab term and JS used and limit at the refusal; whether a script's own page writes shrink its JS limit to what it already uses; whether the three-interrupt rule counts lifetime or consecutive interrupts (the handler's cost grows with the log, 14 ms at 2 700 nodes in release). A likely fix is a guaranteed JS floor, so a full page gives catchable write errors while scripts keep running. Done when the soak's ESPHome day ends with a running page and a bounded log."
 
 - id: js-j2-on-device
   title: "Scripts in the board firmware"
@@ -986,7 +986,7 @@
   folded: []
   overview: false
   plain: "Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators."
-  notes: "Done when: EspNet implements streams (the WebSocket client chosen by measured S3 flash: tungstenite, the owner's Rust preference, unless the room rules it out, against esp_websocket_client; a streaming GET for SSE), the js feature wires QuickJsHost and the board's script policy, the S3 size gate checks the production js image within 8 MiB (budget unchanged), and the corpus runs in both QEMUs with P4 instruction counts for load and touch-to-pixel."
+  notes: "2026-12-02: EspNet streams done in PR #79 (EventSource, WebSocket on tungstenite without its handshake feature, about +62 KB on the S3 js image, about 95 KB left; host-tested and QEMU-verified in a probe). Open: board wiring (FlashNet and Net wrappers forward the stream calls), the S3 gate with streams reachable, the corpus in both QEMUs, block_private in EspNet. Done when: EspNet implements streams (the WebSocket client chosen by measured S3 flash: tungstenite, the owner's Rust preference, unless the room rules it out, against esp_websocket_client; a streaming GET for SSE), the js feature wires QuickJsHost and the board's script policy, the S3 size gate checks the production js image within 8 MiB (budget unchanged), and the corpus runs in both QEMUs with P4 instruction counts for load and touch-to-pixel."
 
 - id: js-j2-hardware-targets
   title: "P4 script speed and soak"
@@ -2147,7 +2147,7 @@
   folded: []
   overview: false
   plain: "On SPI and I80 displays the transfer buffer is reused before the previous transfer finished."
-  notes: "Found 2026-12-01 (#49): wait on on_color_trans_done before reusing the bounce buffer; matters for the S3-BOX-3 (M3). Fixed 2026-12-02 in E2 (plat-epd-e2-refresh-model): EspLcdPanel::with_panel_io registers on_color_trans_done, which clears an in-flight flag set before each draw_bitmap; busy() reads it and a write refills the bounce buffer only once it is clear (yielding, 1 s timeout). Verified only in QEMU, whose RGB panel is synchronous: the queued path is compile-checked, not run; real SPI/I80 hardware (M3) still has to show it."
+  notes: "2026-12-02: review fixes in PR #77 (lost-transfer state, safe Drop, IRAM callback, one IO per panel; ESP-free transfer.rs with host tests). Found 2026-12-01 (#49): wait on on_color_trans_done before reusing the bounce buffer; matters for the S3-BOX-3 (M3). Fixed 2026-12-02 in E2 (plat-epd-e2-refresh-model): EspLcdPanel::with_panel_io registers on_color_trans_done, which clears an in-flight flag set before each draw_bitmap; busy() reads it and a write refills the bounce buffer only once it is clear (yielding, 1 s timeout). Verified only in QEMU, whose RGB panel is synchronous: the queued path is compile-checked, not run; real SPI/I80 hardware (M3) still has to show it."
 
 - id: plat-epd-e1-pixel-format
   title: "Pixel formats beyond RGB565"
@@ -2452,3 +2452,117 @@
   overview: false
   plain: "Start reading a page before it has fully downloaded, and stop the download once enough is read."
   notes: "A2a-e of docs/m1/streaming-and-images.md: fork HtmlStream, StreamKind::Body on Net with streaming gzip, document as a stream in the engine, a cache spool, EspNet body streams. Parked until the first P4 board test shows load time on real Wi-Fi to be worth the fork, Net and BlobStore changes (owner decision 2026-12-01)."
+
+- id: js-defect-node-flood-slab
+  title: "Script node floods passed the cap"
+  track: js
+  kind: defect
+  state: done
+  outcome: unrated
+  evidence: ["PR #78", "crates/embedded-browser/src/dom.rs"]
+  verdict_quote: ""
+  headline: "Element count capped; slab growth charged"
+  depends_on: [js-j2-corpus-soak]
+  replaced_by: []
+  lane: host
+  start: 2026-12-02
+  end: 2026-12-02
+  folded: []
+  overview: false
+  plain: "Scripts could create so many page elements that memory ran out; now the number of elements is capped."
+  notes: "Facade creates were bounded by bytes only; the slab's doubling and tiny text nodes passed the cap. Fixed: dom_nodes slot cap, room for slab growth, 1,610 B per script text node, recount after a cut; node flood 10.82 to 8.55 MB, new attached flood 3.36 MB (S3 1.67 MB)."
+
+- id: js-esphome-p4-handler-time
+  title: "ESPHome log handler time on P4"
+  track: js
+  kind: experiment
+  state: blocked
+  outcome: unrated
+  evidence: ["docs/js/j2-design.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j2-on-device]
+  replaced_by: []
+  lane: docker
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Check in the P4 emulator whether ESPHome's log handler stays under the 200 ms callback limit when its log is full."
+  notes: "Estimated 140-280 ms per event at 2,700-3,569 nodes on the P4 (10-20x host). Remedies if over: a lower log bound on the P4, or a callback budget that scales with what the page writes."
+
+- id: plat-espnet-block-private
+  title: "Block private addresses in EspNet"
+  track: plat
+  kind: feature
+  state: blocked
+  outcome: unrated
+  evidence: ["crates/embedded-browser-esp/src/addr.rs"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [js-j2-on-device]
+  replaced_by: []
+  lane: docker
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "On the device, public pages may not connect to home-network addresses, checked after the name is resolved."
+  notes: "The classifier is in addr.rs with host tests (PR #79). Wire Request::block_private (net-safety PR) into the fetch and stream paths: resolve, check, connect to the checked IP keeping Host and SNI correct."
+
+- id: plat-spi-panel-hardware-check
+  title: "Verify SPI display path on hardware"
+  track: plat
+  kind: experiment
+  state: blocked
+  outcome: unrated
+  evidence: ["crates/embedded-browser-esp/src/panel.rs"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [plat-defect-esp-spi-bounce]
+  replaced_by: []
+  lane: hardware
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "On a real SPI display, check the transfer-finished signal, the timeout and the recovery path."
+  notes: "QEMU's RGB panel copies synchronously, so the queued SPI/I80 path, the IRAM callback and lost-transfer recovery never ran. S3-BOX-3 (M3)."
+
+- id: eng-image-fair-share
+  title: "Fair memory share between images"
+  track: eng
+  kind: feature
+  state: next
+  outcome: unrated
+  evidence: ["docs/m1/streaming-and-images.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-image-b1b-scaled-decode]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Share image memory fairly so one huge photo doesn't leave the next ones grey."
+  notes: "B1b picks each image's scale greedily in page order; a 2400x1600 photo at 1/2 can take all the room."
+
+- id: eng-image-png-gif-scaled
+  title: "Shrink large PNG and GIF images"
+  track: eng
+  kind: feature
+  state: next
+  outcome: unrated
+  evidence: ["docs/m1/streaming-and-images.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: [eng-image-b1b-scaled-decode]
+  replaced_by: []
+  lane: host
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Large PNG and GIF images still show grey; shrink them after decoding."
+  notes: "The B1b design lists PNG with a box filter and the GIF first frame; left out of B1b."

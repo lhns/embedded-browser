@@ -70,6 +70,8 @@ flowchart TB
     eng_image_b1c_photo_speed["○ Photo page in P4<br/>speed suite"]
     eng_image_b2_decode_executor["⏸ Decode images off<br/>the DOM thread"]
     eng_stream_a2_full_streaming["⏸ Parse pages while<br/>downloading"]
+    eng_image_fair_share["○ Fair memory share<br/>between images"]
+    eng_image_png_gif_scaled["○ Shrink large PNG and<br/>GIF images"]
     eng_std_only_esp_idf ~~~ eng_raster_estimate
     eng_blitz_builds_esp ~~~ eng_m0_go_no_go
     eng_peak_heap ~~~ eng_m0_go_no_go
@@ -135,7 +137,10 @@ flowchart TB
     eng_fork_memmap_shim ~~~ eng_image_b1c_photo_speed
     eng_lazy_text_layout ~~~ eng_image_b2_decode_executor
     eng_real_bytes_at_cut ~~~ eng_stream_a2_full_streaming
-    eng_image_b1c_photo_speed ~~~ eng_stream_a2_full_streaming
+    eng_image_b1c_photo_speed ~~~ eng_image_fair_share
+    eng_image_b2_decode_executor ~~~ eng_image_png_gif_scaled
+    eng_stream_a2_full_streaming ~~~ eng_image_png_gif_scaled
+    eng_image_fair_share ~~~ eng_image_png_gif_scaled
     eng_blitz_builds_esp --> eng_m0_go_no_go
     eng_peak_heap --> eng_m0_go_no_go
     eng_m0_go_no_go --> eng_m1_host_mvp
@@ -195,6 +200,8 @@ flowchart TB
     eng_image_b1b_scaled_decode --> eng_image_b1c_photo_speed
     eng_image_b1c_photo_speed --> eng_image_b2_decode_executor
     eng_stream_a1_cut_instead_of_refuse --> eng_stream_a2_full_streaming
+    eng_image_b1b_scaled_decode --> eng_image_fair_share
+    eng_image_b1b_scaled_decode --> eng_image_png_gif_scaled
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -214,7 +221,7 @@ flowchart TB
     class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_implicit_submit_multifield,eng_defect_ledger_light_blocks,eng_cut_after_style,eng_defect_cut_before_subresources,eng_defect_cut_note_recut,eng_defect_cut_after_body,eng_defect_cut_mid_word,eng_raster_speed,eng_defect_sim_eventsource_close,eng_defect_form_attribute,eng_defect_decode_error_stale,eng_defect_image_undercharge,eng_defect_s3_page_heap_over_tier succ
     class eng_m1_host_mvp dead
     class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table,eng_paint_fidelity_effects,eng_design_streaming_images,eng_engine_split,eng_image_b1a_jpeg_decoder,eng_image_b1b_scaled_decode,eng_stream_a1_cut_instead_of_refuse unrated
-    class eng_select_and_range_inputs,eng_lazy_text_layout,eng_image_b1c_photo_speed next
+    class eng_select_and_range_inputs,eng_lazy_text_layout,eng_image_b1c_photo_speed,eng_image_fair_share,eng_image_png_gif_scaled next
     class eng_shadow_dom_upstream,eng_fork_atomic_u64,eng_fork_memmap_shim,eng_real_bytes_at_cut,eng_image_b2_decode_executor,eng_stream_a2_full_streaming parked
 ```
 <!-- END GENERATED: track-eng -->
@@ -286,6 +293,8 @@ flowchart TB
 | `eng-image-b2-decode-executor` | Decode images off the DOM thread | feature | host | parked | unrated |  |  | eng-image-b1c-photo-speed |  |  |  | docs/m1/streaming-and-images.md |
 | `eng-stream-a1-cut-instead-of-refuse` | Cut big pages, do not refuse | feature | host | done | unrated | 2026-12-02 | 2026-12-02 | eng-engine-split, eng-defect-s3-page-heap-over-tier |  |  | Pages over document_bytes are cut with a note, not refused | docs/m1/streaming-and-images.md |
 | `eng-stream-a2-full-streaming` | Parse pages while downloading | feature | host | parked | unrated |  |  | eng-stream-a1-cut-instead-of-refuse, plat-h1-p4-gate |  |  |  | docs/m1/streaming-and-images.md |
+| `eng-image-fair-share` | Fair memory share between images | feature | host | next | unrated |  |  | eng-image-b1b-scaled-decode |  |  |  | docs/m1/streaming-and-images.md |
+| `eng-image-png-gif-scaled` | Shrink large PNG and GIF images | feature | host | next | unrated |  |  | eng-image-b1b-scaled-decode |  |  |  | docs/m1/streaming-and-images.md |
 
 ### Details per node
 
@@ -353,4 +362,6 @@ flowchart TB
 | `eng-image-b2-decode-executor` | Decode images off the DOM thread |  |  | If decoding a photo stalls the screen for too long, decode it on another task. | B2, only if B1c shows more than 200 ms per photo: decode through a board-provided executor (owner decision 2026-12-01), the core stays thread-free and the wasm gate decodes inline. Done when: the photo page tick stays under 200 ms in the P4 suite, host and gate unchanged. |  |  |  |  |
 | `eng-stream-a1-cut-instead-of-refuse` | Cut big pages, do not refuse |  | Pages over document_bytes are cut with a note, not refused | A page larger than the size limit shows its first part with a note, instead of an error page. | Done 2026-12-02 (PR 73): Request::truncate and Response::truncated; FileNet, SimNet, EspNet and FixtureNet honour them; encoding::decode returns what decoded for a cut or over-cap gzip/deflate body (own inflate loop, miniz pads a failed run with zeros); CacheNet never stores a truncated body; the engine treats it as a parse stop (last whole block, note without a total, scripts off) and cuts any over-limit body an adapter returned whole. heap-cap: new 3 MB bigdoc row, CutNet stand-in removed. P4: 8.18 MB, 129 of 3072 KB shown (the heap budget stops the parse long before the 2 MB download cut); S3: 2.32 MB, 28 of 3072 KB; both tiers green, every S3 row at most 3.25 MB. The four Wikipedia articles of the design were not re-measured. The earlier note follows. A1 of docs/m1/streaming-and-images.md: Request::truncate, Response::truncated, three adapters, truncated decode, engine note and script rule. Done when: pages over document_bytes are cut with a note (FixtureNet and FileNet tests) and the gate's refused rows become cut rows on both tiers, under their caps. Not enabled on the S3 before eng-defect-s3-page-heap-over-tier is fixed. |  |  |  |  |
 | `eng-stream-a2-full-streaming` | Parse pages while downloading |  |  | Start reading a page before it has fully downloaded, and stop the download once enough is read. | A2a-e of docs/m1/streaming-and-images.md: fork HtmlStream, StreamKind::Body on Net with streaming gzip, document as a stream in the engine, a cache spool, EspNet body streams. Parked until the first P4 board test shows load time on real Wi-Fi to be worth the fork, Net and BlobStore changes (owner decision 2026-12-01). |  |  |  |  |
+| `eng-image-fair-share` | Fair memory share between images |  |  | Share image memory fairly so one huge photo doesn't leave the next ones grey. | B1b picks each image's scale greedily in page order; a 2400x1600 photo at 1/2 can take all the room. |  |  |  |  |
+| `eng-image-png-gif-scaled` | Shrink large PNG and GIF images |  |  | Large PNG and GIF images still show grey; shrink them after decoding. | The B1b design lists PNG with a box filter and the GIF first frame; left out of B1b. |  |  |  |  |
 <!-- END GENERATED: table-eng -->

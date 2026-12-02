@@ -243,6 +243,8 @@ flowchart TB
 | Photo page in P4 speed suite | ○ next | Measure how long decoding photos takes on the P4 emulator. |
 | Decode images off the DOM thread | ⏸ parked | If decoding a photo stalls the screen for too long, decode it on another task. |
 | Parse pages while downloading | ⏸ parked | Start reading a page before it has fully downloaded, and stop the download once enough is read. |
+| Fair memory share between images | ○ next | Share image memory fairly so one huge photo doesn't leave the next ones grey. |
+| Shrink large PNG and GIF images | ○ next | Large PNG and GIF images still show grey; shrink them after decoding. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -258,6 +260,8 @@ flowchart TB
 | FastEPD driver and PaperS3 firmware | ⛔ blocked | The real e-paper driver for the M5Stack PaperS3 and its board firmware. |
 | Sleep for e-paper dashboards | ⛔ blocked | Battery dashboards sleep between updates and wake on a timer or button. |
 | First test on an e-paper board | ⏸ parked | Measure real refresh times, ghosting, grey levels and battery life on a PaperS3. |
+| Block private addresses in EspNet | ⛔ blocked | On the device, public pages may not connect to home-network addresses, checked after the name is resolved. |
+| Verify SPI display path on hardware | ⛔ blocked | On a real SPI display, check the transfer-finished signal, the timeout and the recovery path. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | Run corpus scripts in QuickJS | ✔ done · mixed | On the host, run the small corpus scripts in QuickJS-ng to learn how much memory and which web APIs they need. |
 | Rust JS engines against QuickJS | ✔ done · mixed | The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts. |
@@ -265,7 +269,7 @@ flowchart TB
 | QuickJS runs in the emulators | ✔ done · successful | Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts. |
 | Mixed GCC releases on the ESP32-S3 | ⚠ open | On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2). |
 | J1 QuickJS on the P4 | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
-| Full-GC pause at a large JS heap on the P4 | ⛔ blocked | Time how long the script engine pauses to clean up a large heap on the real P4, and limit how much memory scripts may take only if that pause is too long. |
+| Measure GC pauses on the P4 | ⛔ blocked | Time how long the script engine pauses to clean up a large heap on the real P4, and limit how much memory scripts may take only if that pause is too long. |
 | Accept the page-script design | ✔ done · n/a | The owner accepted the design for running page scripts on the device, with scripts on for every site by default. |
 | Script hook in the core | ✔ done · successful ⚠ | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
 | Noscript text shows when scripts run | ⚠ open | A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off. |
@@ -273,13 +277,13 @@ flowchart TB
 | QuickJS script host and size probe | ✔ done · mixed | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. |
 | Table-driven bindings for the S3 | ✔ done · unrated | Make each script-visible property and method cost far less flash, so more of the script features fit on the S3. |
 | Choose the S3's font coverage | ✔ done · n/a | Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit. |
-| ESPHome v1's log stops the page | ⚠ open | ESPHome's page appends every log line to one element; after about six hours its scripts are stopped and the page stops following the device, where the design says the log should just stop growing. |
 | Scripts in the board firmware | ○ next | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. |
 | P4 script speed and soak | ⛔ blocked | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. |
 | Cache compiled scripts on storage | ⛔ blocked | Keep compiled scripts on the SD card so pages load faster, but only if the hardware shows that compiling is too slow. |
 | Scripts for small dashboard pages | ⛔ blocked | Give scripts a small DOM and the web calls small dashboards use. |
 | J3 remote browser mode | ⏸ parked | Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer. |
 | J4 auto local or remote mode | ⏸ parked | Pick local or remote rendering for each site automatically. |
+| ESPHome log handler time on P4 | ⛔ blocked | Check in the P4 emulator whether ESPHome's log handler stays under the 200 ms callback limit when its log is full. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 <!-- END GENERATED: plain-words -->
 
@@ -289,9 +293,10 @@ flowchart TB
 **host**
 
 - `js-defect-noscript-shown`: Noscript text shows when scripts run
-- `js-defect-esphome-log-stop`: ESPHome v1's log stops the page
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
+- `eng-image-fair-share`: Fair memory share between images
+- `eng-image-png-gif-scaled`: Shrink large PNG and GIF images
 
 **docker**
 
@@ -331,7 +336,7 @@ Generated on 2026-12-02.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 36 done</summary>
+<details><summary><b>Dec 2026</b>: 38 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -362,6 +367,8 @@ Generated on 2026-12-02.
 - `eng-image-b1a-jpeg-decoder`: jpeg-decoder replaces zune-jpeg (✔ done · unrated). Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller.
 - `eng-image-b1b-scaled-decode`: Decode images at display size (✔ done · unrated). Large photos are decoded at a half, quarter or eighth of their size, so they show instead of becoming grey boxes.
 - `eng-stream-a1-cut-instead-of-refuse`: Cut big pages, do not refuse (✔ done · unrated). A page larger than the size limit shows its first part with a note, instead of an error page.
+- `js-defect-esphome-log-stop`: ESPHome v1's log stops the page (✔ fixed). ESPHome's page appends every log line to one element; after about six hours its scripts are stopped and the page stops following the device, where the design says the log should just stop growing.
+- `js-defect-node-flood-slab`: Script node floods passed the cap (✔ fixed). Scripts could create so many page elements that memory ran out; now the number of elements is capped.
 - `js-j2-corpus-soak`: Corpus pages and a simulated day (✔ done · unrated). Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing.
 - `js-j2-dom-bindings`: DOM bindings and events for scripts (✔ done · unrated). Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity.
 - `plat-defect-esp-spi-bounce`: SPI panels reuse a busy buffer (✔ fixed). On SPI and I80 displays the transfer buffer is reused before the previous transfer finished.
@@ -446,9 +453,9 @@ Generated on 2026-12-02.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 62 nodes (51 done, 4 next, 6 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 24 nodes (14 done, 2 next, 7 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 33 nodes (18 done, 4 next, 5 blocked, 2 parked, 4 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 64 nodes (51 done, 6 next, 6 parked, 1 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 26 nodes (14 done, 2 next, 9 blocked, 1 parked)
+- [js - JavaScript](roadmap/tracks/js.md): 35 nodes (20 done, 3 next, 6 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)
 <!-- END GENERATED: tracks -->
