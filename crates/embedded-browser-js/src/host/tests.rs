@@ -420,8 +420,54 @@ fn three_interrupts_stop_the_scripts() {
     p.advance(100);
     assert_eq!(p.info(), ["run 1", "run 2", "run 3"]);
     assert!(p.has("interrupted"));
-    assert!(p.has("js: scripts stopped (interrupted 3 times)"));
+    assert!(p.has("js: scripts stopped (interrupted 3 times within a minute)"));
     assert!(!p.b.host().is_running());
+}
+
+/// A handler that passes its budget now and then (one whose work grows with the page) is not a
+/// runaway: the interrupts count within a minute of engine clock, not over the page's life.
+#[test]
+fn interrupts_far_apart_do_not_stop_the_scripts() {
+    let options = HostOptions {
+        callback_ms: 20,
+        ..HostOptions::default()
+    };
+    let mut p = Page::with(
+        "<script>
+           let n = 0;
+           setInterval(() => { n++; try { for (;;) {} } catch (e) {} }, 40_000);
+           setInterval(() => {}, 1_000);
+         </script>",
+        options,
+    );
+    p.advance(400_000);
+    assert!(p.has("interrupted"), "{:?}", p.lines());
+    assert!(!p.has("scripts stopped"), "{:?}", p.lines());
+    assert!(p.b.host().is_running());
+    assert_eq!(p.run("console.log(n)"), ["10"]);
+}
+
+/// Three within a minute stop the page even with healthy entries between them (a consecutive
+/// count would never see three in a row).
+#[test]
+fn three_interrupts_within_a_minute_stop_the_scripts_between_healthy_entries() {
+    let options = HostOptions {
+        callback_ms: 20,
+        ..HostOptions::default()
+    };
+    let mut p = Page::with(
+        "<script>
+           setInterval(() => { try { for (;;) {} } catch (e) {} }, 15_000);
+           setInterval(() => {}, 1_000);
+         </script>",
+        options,
+    );
+    p.advance(50_000);
+    assert!(
+        p.has("js: scripts stopped (interrupted 3 times within a minute)"),
+        "{:?}",
+        p.lines()
+    );
 }
 
 #[test]

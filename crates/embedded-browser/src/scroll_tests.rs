@@ -636,3 +636,155 @@ fn a_transition_repaints_the_border_box_within_one_step() {
     assert!(frames > 5, "{frames} frames");
     assert!(worst <= 1, "a step of {worst}");
 }
+
+// --- Page mode (ScrollMode::Page, e-paper chunk E3) ---
+
+const OVERLAP: u16 = 60;
+const STEP: u32 = H as u32 - OVERLAP as u32;
+
+/// `name` open in page mode and painted once.
+fn open_paged(name: &str) -> (Browser<FileNet>, Vec<u16>) {
+    let config = Config {
+        scroll: ScrollMode::Page { overlap: OVERLAP },
+        ..Config::default()
+    };
+    let mut b = Browser::new(config, FileNet::default());
+    b.engine.set_clock(0.0);
+    b.load(&page_url(name));
+    settle(&mut b);
+    let mut fb = vec![0u16; W * H];
+    b.render_raw(&mut fb, W);
+    (b, fb)
+}
+
+/// A swipe from `from` to `to` in 16 ms moves of about 20 px, then release.
+fn swipe(b: &mut Browser<FileNet>, from: (i32, i32), to: (i32, i32)) {
+    let mut t = 1000.0;
+    at(t, b);
+    b.touch(TouchEvent::Down(Point::new(from.0, from.1)));
+    let n = ((to.1 - from.1).abs().max((to.0 - from.0).abs()) / 20).max(1);
+    for i in 1..=n {
+        t += 16.0;
+        at(t, b);
+        let p = Point::new(
+            from.0 + (to.0 - from.0) * i / n,
+            from.1 + (to.1 - from.1) * i / n,
+        );
+        b.touch(TouchEvent::Move(p));
+    }
+    b.touch(TouchEvent::Up(Point::new(to.0, to.1)));
+}
+
+#[test]
+fn a_swipe_flips_one_page_on_release_and_nothing_moves_before() {
+    let (mut b, mut fb) = open_paged("scroll.html");
+    at(0.0, &mut b);
+    b.touch(TouchEvent::Down(Point::new(500, 500)));
+    for y in (100..500).rev().step_by(40) {
+        b.touch(TouchEvent::Move(Point::new(500, y)));
+        assert_eq!(b.scroll_y(), 0, "the page does not follow the finger");
+    }
+    // A quick release: Drag would fling here.
+    b.touch(TouchEvent::Up(Point::new(500, 100)));
+    assert_eq!(b.scroll_y(), STEP, "one flip: the screen less the overlap");
+    for i in 1..20 {
+        at(f64::from(i) * 16.0, &mut b);
+        b.tick();
+    }
+    assert_eq!(b.scroll_y(), STEP, "nothing moves after the release");
+    let damage = b.render_raw(&mut fb, W);
+    assert_eq!(damage.kind(), FrameKind::Flip);
+    assert_same(&fb, &reference(&mut b), "after the flip");
+    // A swipe down flips back.
+    swipe(&mut b, (500, 100), (500, 400));
+    assert_eq!(b.scroll_y(), 0);
+}
+
+#[test]
+fn short_or_sideways_swipes_do_not_flip() {
+    let (mut b, _) = open_paged("scroll.html");
+    // Under 1/8 of the screen (75 px), though past the tap slop.
+    swipe(&mut b, (500, 400), (500, 330));
+    assert_eq!(b.scroll_y(), 0);
+    swipe(&mut b, (800, 400), (200, 200));
+    assert_eq!(b.scroll_y(), 0, "more sideways than vertical");
+    swipe(&mut b, (500, 400), (500, 320));
+    assert_eq!(b.scroll_y(), STEP, "80 px is a swipe");
+}
+
+#[test]
+fn page_buttons_flip_by_a_step_and_clamp_at_the_ends() {
+    let (mut b, _) = open_paged("scroll.html");
+    assert!(!b.page_up(), "already at the top");
+    assert!(b.page_down());
+    assert_eq!(b.scroll_y(), STEP);
+    let mut last = b.scroll_y();
+    while b.page_down() {
+        assert!(b.scroll_y() - last <= STEP);
+        last = b.scroll_y();
+    }
+    assert!(last > STEP, "the page is several screens long");
+    assert!(!b.page_down(), "clamped at the end");
+    // The last flip stops at the end of the page, so the one back is a whole step from it.
+    assert!(b.page_up());
+    assert_eq!(b.scroll_y(), last - STEP);
+    // In drag mode the buttons step by the screen less a tenth.
+    let (mut d, _) = open("scroll.html");
+    assert!(d.page_down());
+    assert_eq!(d.scroll_y(), (H - H / 10) as u32);
+}
+
+#[test]
+fn a_flip_after_idle_is_a_blit_from_the_cache() {
+    let (mut b, mut fb) = open_paged("scroll.html");
+    // Prefetch until the window (the previous, this and the next page) is full.
+    let mut idle = 0;
+    while idle < 3 {
+        let r = rasters();
+        b.tick();
+        idle = if rasters() == r { idle + 1 } else { 0 };
+    }
+    assert!(b.strip_cache_bytes() <= b.engine.config().strip_cache_bytes());
+    for flip in [1, 1, -1] {
+        let before = rasters();
+        assert!(if flip > 0 { b.page_down() } else { b.page_up() });
+        let damage = b.render_raw(&mut fb, W);
+        assert_eq!(rasters(), before, "the flip to {} rastered", b.scroll_y());
+        assert_eq!(damage.kind(), FrameKind::Flip);
+        assert_same(&fb, &reference(&mut b), &format!("at {}", b.scroll_y()));
+        // Idle again: the window around the new page fills up.
+        let mut idle = 0;
+        while idle < 3 {
+            let r = rasters();
+            b.tick();
+            idle = if rasters() == r { idle + 1 } else { 0 };
+        }
+    }
+}
+
+#[test]
+fn page_mode_caches_a_flip_above_and_below() {
+    let page = Config {
+        scroll: ScrollMode::Page { overlap: OVERLAP },
+        ..Config::default()
+    };
+    assert_eq!(page.cache_margin(), STEP as u16, "strip_margin is not used");
+    let drag = Config::default();
+    assert_eq!(drag.cache_margin(), drag.strip_margin);
+    assert!(page.strip_cache_bytes() < drag.strip_cache_bytes());
+}
+
+#[test]
+fn a_tap_still_taps_in_page_mode() {
+    let (mut b, _) = open_paged("nav.html");
+    b.touch(TouchEvent::Down(Point::new(50, 30)));
+    b.touch(TouchEvent::Move(Point::new(53, 33)));
+    b.touch(TouchEvent::Up(Point::new(53, 33)));
+    settle(&mut b);
+    assert!(b.url().unwrap().ends_with("/page2.html"), "{:?}", b.url());
+    // A swipe that starts on a link does not follow it.
+    let (mut b, _) = open_paged("nav.html");
+    swipe(&mut b, (50, 30), (50, 300));
+    settle(&mut b);
+    assert!(b.url().unwrap().ends_with("/nav.html"), "{:?}", b.url());
+}

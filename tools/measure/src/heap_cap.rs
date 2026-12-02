@@ -27,7 +27,9 @@ use std::process::Command;
 
 use embedded_browser::embedded_graphics_core::pixelcolor::{Gray2, Rgb565};
 use embedded_browser::instrument::{CUT_SHORT_ID, Mark, ON_MARK};
-use embedded_browser::{Browser, Config, FileNet, Limits, Net, NoScripts, NoStore, PanelPixel};
+use embedded_browser::{
+    Browser, Config, FileNet, Limits, Net, NoScripts, NoStore, PanelPixel, ScrollMode,
+};
 
 use crate::alloc::{self, Cat};
 use crate::gen_pages::{
@@ -66,14 +68,14 @@ pub(crate) fn s3_config() -> Config {
 }
 
 /// A PaperS3-like e-paper config (docs/plat/epaper.md, section 6): the S3 tier's limits at
-/// 960x540, with page-mode strip margins (a 54-row overlap, so the window holds the previous
-/// and next page).
+/// 960x540, in page mode with a 54-row overlap, so the strip window holds the previous and
+/// next page (a margin of 486 rows).
 fn epaper_config() -> Config {
     let s3 = s3_config();
     Config {
         width: 960,
         height: 540,
-        strip_margin: 540 - 54,
+        scroll: ScrollMode::Page { overlap: 54 },
         limits: Limits {
             image_pixels: 960 * 540,
             ..s3.limits
@@ -601,7 +603,7 @@ pub fn run(args: &[String]) {
         "--total-cap-mb".to_owned(),
         total.to_string(),
     ];
-    let cases: [(&str, PathBuf, Option<&str>, bool); 5] = [
+    let cases: [(&str, PathBuf, Option<&str>, bool); 7] = [
         (
             "script-fill: the script fills the free room, then a :hover reveal",
             crate::heap_script::fill_page(),
@@ -629,6 +631,18 @@ pub fn run(args: &[String]) {
         (
             "node flood, QuickJS, S3: the same on the S3 config",
             crate::heap_script::flood_page(true),
+            Some("--quickjs"),
+            true,
+        ),
+        (
+            "attached flood, QuickJS: text nodes appended to the page until a RangeError, then a :hover reveal",
+            crate::heap_script::flood_attached_page(false),
+            Some("--quickjs"),
+            false,
+        ),
+        (
+            "attached flood, QuickJS, S3: the same on the S3 config",
+            crate::heap_script::flood_attached_page(true),
             Some("--quickjs"),
             true,
         ),

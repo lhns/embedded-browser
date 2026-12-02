@@ -10,8 +10,9 @@
 //! another panel pixel format ([`PanelPixel`], [`Browser::with_format`]). A device loop can
 //! instead call [`Browser::present`] with a [`Panel`] backend, which also refreshes e-paper
 //! per a [`RefreshPolicy`] and never waits on the panel.
-//! Touch input ([`Browser::touch`]) taps, drags and flings; scrolling copies rows from a
-//! cache of rasterized strips that [`Browser::tick`] keeps filled.
+//! Touch input ([`Browser::touch`]) taps, drags and flings, or flips pages
+//! ([`ScrollMode::Page`]); scrolling copies rows from a cache of rasterized strips that
+//! [`Browser::tick`] keeps filled.
 //! While a text field has focus, an on-screen keyboard is drawn over the bottom of the screen
 //! ([`Config::keyboard`]).
 //!
@@ -111,7 +112,7 @@ pub use panel::{
 pub use pixel::PanelPixel;
 pub use script::{
     Dom, DomError, DomRect, HostCx, HostNet, JsMeter, LogLevel, LogLine, NoScripts, NodeKind,
-    PageScript, ScriptHost, ScriptPolicy,
+    PageScript, ScriptHost, ScriptPolicy, js_slack,
 };
 
 use embedded_graphics_core::draw_target::DrawTarget;
@@ -136,7 +137,8 @@ pub struct Config {
     /// beside the engine heap: the CI gate holds the engine heap to 12 MB and engine plus
     /// cache to 18 MB (docs/m1/heap.md). Set it per board: the default 600 is 3.8 MB at
     /// 1024x600, 800x480 with 600 is about 2.7 MB, which is too much for an 8 MB chip. 0
-    /// caches only the screen, which still scrolls but fills strips as it goes.
+    /// caches only the screen, which still scrolls but fills strips as it goes. Unused under
+    /// [`ScrollMode::Page`], whose margin is one flip ([`cache_margin`](Self::cache_margin)).
     pub strip_margin: u16,
     /// How far a finger may move, in pixels, and still be a tap.
     pub tap_slop: u16,
@@ -161,6 +163,34 @@ pub struct Config {
     /// How faithfully effects are painted (docs/adr/0015-paint-fidelity.md). [`PaintQuality::Exact`]
     /// by default; [`PaintQuality::Simplified`] is for hardware that misses the speed targets.
     pub paint_quality: PaintQuality,
+    /// How a swipe scrolls: the page follows the finger ([`ScrollMode::Drag`], the default)
+    /// or flips by a screen ([`ScrollMode::Page`], for e-paper).
+    pub scroll: ScrollMode,
+}
+
+/// How a swipe scrolls the page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScrollMode {
+    /// The page follows the finger and flings on release.
+    #[default]
+    Drag,
+    /// Nothing moves while the finger is down. On release, a vertical swipe over 1/8 of the
+    /// screen flips by the screen less `overlap` rows, clamped to the page; there is no
+    /// fling. The strip cache holds the previous and the next page, so a flip is a blit.
+    /// For panels on which nothing moves smoothly (docs/plat/epaper.md, section 4).
+    Page {
+        /// Rows of the old screen still shown after a flip, to keep the reader's place.
+        overlap: u16,
+    },
+}
+
+impl ScrollMode {
+    /// [`Page`](Self::Page) with the default overlap: a tenth of a `height`-row screen.
+    pub const fn page(height: u16) -> Self {
+        Self::Page {
+            overlap: height / 10,
+        }
+    }
 }
 
 /// How faithfully effects are painted.
@@ -180,15 +210,35 @@ impl Config {
         Self::keyboard_height_for(self.height)
     }
 
+    /// Rows the strip cache keeps above and below the screen: [`strip_margin`](Self::strip_margin),
+    /// or under [`ScrollMode::Page`] one flip, so the cache holds the previous and next page.
+    pub fn cache_margin(&self) -> u16 {
+        match self.scroll {
+            ScrollMode::Drag => self.strip_margin,
+            ScrollMode::Page { .. } => self.page_step(),
+        }
+    }
+
+    /// How far [`Browser::page_down`] and a page-mode swipe move: the screen less the
+    /// overlap (a tenth of the screen under [`ScrollMode::Drag`]).
+    pub fn page_step(&self) -> u16 {
+        let overlap = match self.scroll {
+            ScrollMode::Drag => self.height / 10,
+            ScrollMode::Page { overlap } => overlap,
+        };
+        self.height.saturating_sub(overlap).max(1)
+    }
+
     fn keyboard_height_for(screen_height: u16) -> u16 {
         (u32::from(screen_height) * 2 / 5 / 16 * 16) as u16
     }
 
-    /// The most memory the strip cache can hold: the screen plus `strip_margin` rows above
-    /// and below, in whole bands, as RGB565. 3.8 MB at 1024x600 with 32-pixel bands and
-    /// the default margin. Half of it for the one-byte gray formats ([`PanelPixel`]).
+    /// The most memory the strip cache can hold: the screen plus
+    /// [`cache_margin`](Self::cache_margin) rows above and below, in whole bands, as RGB565.
+    /// 3.8 MB at 1024x600 with 32-pixel bands and the default margin. Half of it for the
+    /// one-byte gray formats ([`PanelPixel`]).
     pub fn strip_cache_bytes(&self) -> usize {
-        let rows = usize::from(self.height) + 2 * usize::from(self.strip_margin);
+        let rows = usize::from(self.height) + 2 * usize::from(self.cache_margin());
         let band = usize::from(self.band_height.max(1));
         (rows.div_ceil(band) + 1) * band * usize::from(self.width) * 2
     }
@@ -207,6 +257,7 @@ impl Default for Config {
             scripts: ScriptPolicy::All,
             scroll_raster_budget_us: 0,
             paint_quality: PaintQuality::Exact,
+            scroll: ScrollMode::Drag,
         }
     }
 }
@@ -589,7 +640,8 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
     /// to it until the finger lifts and never reaches the page. A press and release within [`Config::tap_slop`] is a tap: it
     /// hit-tests, applies `:active`/`:hover` while down, and on release clicks (following a
     /// link, submitting a form, toggling a checkbox, focusing a text input). A touch that
-    /// moves further is a drag and never clicks. Navigation goes through the [`Net`].
+    /// moves further is a drag, or under [`ScrollMode::Page`] a swipe that flips on release,
+    /// and never clicks. Navigation goes through the [`Net`].
     pub fn touch(&mut self, event: TouchEvent) {
         self.present.last_input = self.engine.now_ms();
         if self.keyboard_touch(event) {
@@ -753,6 +805,19 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
     /// position changed.
     pub fn scroll_by(&mut self, dy: i32) -> bool {
         self.engine.scroll_by(f64::from(dy))
+    }
+
+    /// Scroll down by one page, [`Config::page_step`], within the page: for a button. In
+    /// [`ScrollMode::Page`] this is the flip a swipe up makes. Returns whether it moved.
+    pub fn page_down(&mut self) -> bool {
+        self.present.last_input = self.engine.now_ms();
+        self.engine.flip(1.0)
+    }
+
+    /// Scroll up by one page, as [`page_down`](Self::page_down) scrolls down.
+    pub fn page_up(&mut self) -> bool {
+        self.present.last_input = self.engine.now_ms();
+        self.engine.flip(-1.0)
     }
 
     /// The page row at the top of the screen.
