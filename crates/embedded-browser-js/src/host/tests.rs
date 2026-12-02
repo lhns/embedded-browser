@@ -99,6 +99,14 @@ impl Page {
             .collect()
     }
 
+    /// Runs `source` in the page at the next tick; the info lines it logged.
+    fn run(&mut self, source: &str) -> Vec<String> {
+        let before = self.info().len();
+        self.b.host_mut().queue_eval(source);
+        self.b.tick();
+        self.info()[before..].to_vec()
+    }
+
     fn has(&self, needle: &str) -> bool {
         self.lines().iter().any(|l| l.contains(needle))
     }
@@ -255,7 +263,7 @@ fn table_members_check_this_and_arguments_and_reflect_attributes() {
         p.info(),
         [
             "TypeError TypeError TypeError no error",
-            "renamed true tagName,id,innerHTML",
+            "renamed true style,dataset,hidden,innerText",
             "function 1 querySelector true"
         ]
     );
@@ -570,3 +578,4 @@ fn the_stack_probe_page_recurses_to_the_limit_and_parses_at_depth() {
         .join()
         .unwrap();
 }
+mod dom;

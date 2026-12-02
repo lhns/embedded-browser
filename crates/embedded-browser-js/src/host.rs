@@ -21,9 +21,14 @@ use crate::quickjs::{QuickJs, exception_text};
 use crate::{Engine, Limits};
 
 mod bind;
+mod dom_api;
+mod events;
 mod net;
+mod node;
+mod stubs;
 mod table;
 mod timers;
+mod views;
 
 use timers::{Fired, Timers};
 
@@ -73,6 +78,9 @@ pub struct QuickJsHost {
     page: Option<Page>,
     /// The JS heap's live bytes and limit, shared with the core.
     meter: JsMeter,
+    /// Sources a test runs at the next `run_tasks`.
+    #[cfg(test)]
+    test_eval: Vec<String>,
 }
 
 impl QuickJsHost {
@@ -81,7 +89,31 @@ impl QuickJsHost {
             options,
             page: None,
             meter: JsMeter::default(),
+            #[cfg(test)]
+            test_eval: Vec::new(),
         }
+    }
+
+    /// Runs `source` at the next tick's tasks (tests).
+    #[cfg(test)]
+    pub(crate) fn queue_eval(&mut self, source: &str) {
+        self.test_eval.push(source.to_owned());
+    }
+
+    /// Live wrappers of the current page (tests).
+    #[cfg(test)]
+    pub(crate) fn wrappers(&self) -> usize {
+        self.page
+            .as_ref()
+            .map_or(0, |p| p.shared.dom.borrow().count())
+    }
+
+    /// Detached roots the sweep still keeps (tests).
+    #[cfg(test)]
+    pub(crate) fn detached_roots(&self) -> usize {
+        self.page
+            .as_ref()
+            .map_or(0, |p| p.shared.dom.borrow().roots.borrow().len())
     }
 
     /// Whether the current page has a running script context (false before its scripts
@@ -110,6 +142,8 @@ impl QuickJsHost {
         if let Some(reason) = reason {
             // Its requests and streams end with it.
             page.shared.net.borrow_mut().abort_all(cx);
+            // The detached nodes JS made or detached go with the scripts.
+            node::release_all(&page.shared, &mut *cx.dom);
             self.page = None;
             (cx.log)(LogLine::new(
                 LogLevel::Warn,
@@ -135,6 +169,8 @@ pub(crate) struct Shared {
     /// Each timer's `[callback, ...arguments]`.
     timers: RefCell<Timers<Persistent<Array<'static>>>>,
     dom: RefCell<bind::DomState>,
+    /// The JS heap's meter: wrappers count their bytes outside the JS heap on it.
+    meter: JsMeter,
     /// The network objects' requests, streams and queue (`host/net.rs`).
     net: RefCell<net::NetState>,
     /// A binding's panic, resumed once the entry is back in Rust (unwinding cannot cross
@@ -178,6 +214,9 @@ struct Page {
     load_time: Duration,
     interrupts: u32,
     meter: JsMeter,
+    /// The engine clock at the last periodic collection, and whether JS ran since.
+    last_gc: u64,
+    ran: bool,
 }
 
 impl Drop for Page {
@@ -215,6 +254,7 @@ impl Page {
             out_of_memory: Cell::new(false),
             timers: RefCell::new(Timers::default()),
             dom: RefCell::new(bind::DomState::default()),
+            meter: meter.clone(),
             net: RefCell::new(net::NetState::new(meter.clone())),
             panic: Cell::new(None),
         });
@@ -229,7 +269,27 @@ impl Page {
             load_time: Duration::ZERO,
             interrupts: 0,
             meter: meter.clone(),
+            last_gc: 0,
+            ran: false,
         })
+    }
+
+    /// After a batch of JS entries: frees the detached subtrees no wrapper reaches; every
+    /// `GC_MS` of engine clock in which JS ran, collects garbage first (cycles the allocation
+    /// threshold misses on a page that allocates little) and drops dead handles from the
+    /// document anchor (docs/js/j2-design.md section 3).
+    fn after(&mut self, cx: &mut HostCx, periodic: bool) {
+        if periodic && self.ran && cx.now_ms.saturating_sub(self.last_gc) >= GC_MS {
+            self.ran = false;
+            self.last_gc = cx.now_ms;
+            self.engine.gc();
+            let shared = self.shared.clone();
+            let _lent = Lent::new(&shared, cx);
+            self.engine.context().with(|ctx| {
+                let _ = node::prune(&ctx, &shared);
+            });
+        }
+        node::sweep(&self.shared, &mut *cx.dom);
     }
 
     /// One entry into JS: `f` runs with the core's context lent to the bindings, the stack
@@ -241,6 +301,7 @@ impl Page {
         budget_ms: u32,
         f: impl for<'js> FnOnce(&Ctx<'js>, &Rc<Shared>) -> rquickjs::Result<()>,
     ) -> Entry {
+        self.ran = true;
         let shared = self.shared.clone();
         let _lent = Lent::new(&shared, cx);
         let start = Instant::now();
@@ -303,6 +364,9 @@ impl Page {
         self.enter(cx, budget_ms, |ctx, _| eval_script(ctx, &name, source))
     }
 }
+
+/// Engine-clock time between periodic collections.
+const GC_MS: u64 = 10_000;
 
 /// Lends the core's context to the bindings for one entry, and takes it back on drop (also
 /// when unwinding).
@@ -384,28 +448,10 @@ fn run_jobs(ctx: &Ctx, shared: &Shared) {
     }
 }
 
-/// The DOM event name of a core event.
-fn event_type(kind: EventKind) -> Option<&'static str> {
-    Some(match kind {
-        EventKind::PointerDown => "pointerdown",
-        EventKind::PointerUp => "pointerup",
-        EventKind::PointerCancel => "pointercancel",
-        EventKind::Click => "click",
-        EventKind::KeyDown => "keydown",
-        EventKind::Input => "input",
-        EventKind::Focus => "focus",
-        EventKind::Blur => "blur",
-        EventKind::Submit => "submit",
-        EventKind::Change => "change",
-        EventKind::Load => "load",
-        _ => return None,
-    })
-}
-
 impl ScriptHost for QuickJsHost {
     fn start(&mut self, cx: &mut HostCx, scripts: &[PageScript]) {
         self.page = None;
-        let page = match Page::new(&self.options, &self.meter) {
+        let mut page = match Page::new(&self.options, &self.meter) {
             Ok(p) => p,
             Err(e) => {
                 (cx.log)(LogLine::new(
@@ -415,6 +461,8 @@ impl ScriptHost for QuickJsHost {
                 return;
             }
         };
+        page.last_gc = cx.now_ms;
+        page.shared.dom.borrow().ready.set(1);
         self.page = Some(page);
         for (n, script) in scripts.iter().enumerate() {
             let Some(page) = self.page.as_mut() else {
@@ -430,23 +478,27 @@ impl ScriptHost for QuickJsHost {
         let doc = cx.dom.document();
         let budget = self.options.callback_ms;
         let end = page.enter(cx, budget, |ctx, shared| {
-            bind::fire(ctx, shared, "DOMContentLoaded", &[doc], true, false).map(drop)
+            events::fire(ctx, shared, "DOMContentLoaded", &[doc], true).map(drop)
         });
         self.settle(cx, end);
+        if let Some(page) = self.page.as_mut() {
+            page.after(cx, false);
+        }
     }
 
     fn dispatch(&mut self, cx: &mut HostCx, event: &DomEvent, path: &[NodeHandle]) -> Outcome {
         let mut outcome = Outcome::default();
-        let (Some(page), Some(name)) = (self.page.as_mut(), event_type(event.kind)) else {
+        let Some(page) = self.page.as_mut() else {
             return outcome;
         };
         let load = event.kind == EventKind::Load;
+        if load {
+            page.shared.dom.borrow().ready.set(2);
+        }
         let budget = self.options.callback_ms;
         let mut prevented = false;
         let end = page.enter(cx, budget, |ctx, shared| {
-            // `load` fires at the window only.
-            let path = if load { &[][..] } else { path };
-            prevented = bind::fire(ctx, shared, name, path, !load, event.cancelable)?;
+            prevented = events::from_core(ctx, shared, event, path)?;
             Ok(())
         });
         if load {
@@ -454,6 +506,9 @@ impl ScriptHost for QuickJsHost {
         }
         outcome.default_prevented = prevented;
         self.settle(cx, end);
+        if let Some(page) = self.page.as_mut() {
+            page.after(cx, false);
+        }
         outcome
     }
 
@@ -474,6 +529,16 @@ impl ScriptHost for QuickJsHost {
         let start = Instant::now();
         let budget = Duration::from_millis(budget_ms.into());
         let now = cx.now_ms;
+        #[cfg(test)]
+        for source in std::mem::take(&mut self.test_eval) {
+            let Some(page) = self.page.as_mut() else {
+                return;
+            };
+            let end = page.enter(cx, self.options.script_ms, |ctx, _| {
+                eval_script(ctx, "test", &source)
+            });
+            self.settle(cx, end);
+        }
         while start.elapsed() < budget {
             let Some(page) = self.page.as_mut() else {
                 return;
@@ -496,7 +561,7 @@ impl ScriptHost for QuickJsHost {
                 }
             };
             let Some((nesting, callback)) = fired else {
-                return;
+                break;
             };
             let end = page.enter(cx, self.options.callback_ms, |ctx, shared| {
                 shared.nesting.set(nesting);
@@ -505,6 +570,9 @@ impl ScriptHost for QuickJsHost {
                 r
             });
             self.settle(cx, end);
+        }
+        if let Some(page) = self.page.as_mut() {
+            page.after(cx, true);
         }
     }
 
@@ -527,6 +595,25 @@ impl ScriptHost for QuickJsHost {
         if let Some(page) = &self.page {
             page.engine.gc();
         }
+    }
+}
+
+/// Writes and wrappers seen past the shared budget on this thread (tests): after each, the JS
+/// heap's live bytes must be within the limit the core left it.
+#[cfg(test)]
+pub(crate) fn budget_violations() -> usize {
+    VIOLATIONS.with(|v| v.get())
+}
+
+#[cfg(test)]
+thread_local! {
+    static VIOLATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn check_budget(meter: &JsMeter) {
+    if meter.used() > meter.limit() {
+        VIOLATIONS.with(|v| v.set(v.get() + 1));
     }
 }
 

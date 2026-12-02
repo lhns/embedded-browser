@@ -896,20 +896,20 @@
   title: "DOM bindings and events for scripts"
   track: js
   kind: feature
-  state: blocked
+  state: done
   outcome: unrated
-  evidence: []
+  evidence: ["docs/js/j2-design.md", "crates/embedded-browser-js/src/host/node.rs", "crates/embedded-browser-js/src/host/events.rs", "crates/embedded-browser-js/src/host/tests/dom.rs", "PR #65"]
   verdict_quote: ""
-  headline: ""
+  headline: "Scripts read and change the page through one wrapper per node, with events, inline handlers and stubs; the dashboard's template cards render and toggle"
   depends_on: [js-j2-quickjs-host, plat-s3-font-subset]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-01
+  end: 2026-12-02
   folded: []
   overview: false
   plain: "Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity."
-  notes: "Done when: wrappers with prototypes, the weak identity map with tree anchors (a detached tree is kept and collected as a whole) and the sweep work, the phase 1 DOM core and events of docs/js/j2-design.md section 5 pass host tests (inline handlers with element scope included), and the stub-and-log table is in. Can run in parallel with js-j2-network-apis."
+  notes: "Done when: wrappers with prototypes, the weak identity map with tree anchors (a detached tree is kept and collected as a whole) and the sweep work, the phase 1 DOM core and events of docs/js/j2-design.md section 5 pass host tests (inline handlers with element scope included), and the stub-and-log table is in. Can run in parallel with js-j2-network-apis. Built 2026-12-02 (design section 13): weak identity map with tree anchors (a detached root anchors itself without an edge), re-anchoring at mutation time, a sweep after each JS turn and a GC every 10 s of engine clock; about 150 table rows (phase 1 DOM core, EventTarget with capture and bubble, handler properties, inline on* handlers with element, form and document scope, style/dataset/classList as one exotic view class) and the stub-and-log table. Wrapper bytes outside the JS heap are metered on the JsMeter, so the shared budget covers them. The dashboard render() runs from the committed dashboard.js with a prelude for the phase 2-3 APIs. S3 js image: +104.9 KB against main with chunk 5 (8 220 944 B, 167.7 KB left under 8 MiB), over the 28-62 KB per-phase estimate; the rest of J2 refits at 23-86 KB, so it still fits with the 64 KB margin."
 
 - id: js-j2-network-apis
   title: "Network APIs for scripts"
@@ -934,7 +934,7 @@
   title: "Corpus pages and a simulated day"
   track: js
   kind: experiment
-  state: blocked
+  state: next
   outcome: unrated
   evidence: []
   verdict_quote: ""
