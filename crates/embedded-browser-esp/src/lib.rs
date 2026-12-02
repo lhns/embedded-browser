@@ -7,6 +7,8 @@
 //!
 //! [`TouchEvent`]: embedded_browser::TouchEvent
 
+#[allow(dead_code)] // wired in once `Request::block_private` is on main
+mod addr;
 mod headers;
 mod heap;
 mod jobs;

@@ -31,6 +31,15 @@ pub fn first<'a>(all: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
+/// A request header the client may send: `esp_http_client_set_header` copies name and value
+/// into the request as they are, so a CR or LF (or NUL, which cuts the C string) would inject
+/// headers or a second request. The core validates too; this is the adapter's own check.
+pub fn sendable(name: &str, value: &str) -> bool {
+    !name.is_empty()
+        && !name.bytes().any(|b| b <= b' ' || b == b':' || b == 0x7f)
+        && !value.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,5 +75,16 @@ mod tests {
         assert_eq!(kept(&all), [h("LOCATION", "/next")]);
         assert_eq!(first(&all, "content-length"), Some("5"));
         assert_eq!(first(&all, "etag"), None);
+    }
+
+    #[test]
+    fn headers_with_line_breaks_are_not_sendable() {
+        assert!(sendable("Cookie", "a=b; c=d"));
+        assert!(!sendable("Cookie", "a=b\r\nX-Evil: 1"));
+        assert!(!sendable("Cookie", "a\nb"));
+        assert!(!sendable("X\r\nY", "v"));
+        assert!(!sendable("X Y", "v"));
+        assert!(!sendable("", "v"));
+        assert!(!sendable("A", "a\0b"));
     }
 }

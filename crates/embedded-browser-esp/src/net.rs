@@ -685,6 +685,9 @@ impl Client {
             sys::esp_http_client_set_method(self.raw, m)
         })?;
         for (name, value) in headers {
+            if !headers::sendable(name, value) {
+                return Err(NetError::Failed(format!("header {name:?} is not sendable")));
+            }
             let (name, value) = (c_string(name)?, c_string(value)?);
             check("connect", unsafe {
                 sys::esp_http_client_set_header(self.raw, name.as_ptr(), value.as_ptr())
