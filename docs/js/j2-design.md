@@ -999,10 +999,12 @@ P3 in `crates/embedded-browser-js/src/host/web.rs` (rows `web::MEMBERS`, a third
 | image | bytes | delta | left under 8 MiB |
 |---|---|---|---|
 | main 61904e7 (the merge base), `js` | 8 235 728 | | 152 880 |
-| this chunk on it | 8 267 632 | **+31 904** | **120 976** |
+| this chunk on it (CI of the first push; the form trap's reordering later added 528 B) | 8 267 632 | +31 904 | 120 976 |
+| main 10cc6a4 (the e-paper pixel formats merged), `js` | 8 239 168 | | 149 440 |
+| this chunk merged with it (CI of the final commit) | 8 268 160 | **+28 992** | **120 448** |
 
 - The non-JS S3 image is unchanged (7 480 576 B against 7 480 800 B). The P4 `js` image is unchanged (7 357 280 B, as on main): the board's `js` feature does not wire the host yet (chunk 7).
-- Section 14 refitted the rest of J2 at 23-86 KB, P3 at 10-20 KB; P3 here is 31.9 KB. The 64 KB margin is kept with 56.9 KB over it, which is what the WebSocket client of chunk 7 (10-60 KB) and the bytecode cache (3-6 KB) have left: `esp_websocket_client` fits, `tungstenite` (40-60 KB) fits only at its low end.
+- Section 14 refitted the rest of J2 at 23-86 KB, P3 at 10-20 KB; P3 here is 29.0 KB over main (32.4 KB over the merge base). The 64 KB margin is kept with 56.4 KB over it, which is what the WebSocket client of chunk 7 (10-60 KB) and the bytecode cache (3-6 KB) have left: `esp_websocket_client` fits, `tungstenite` (40-60 KB) fits only at its low end.
 - *Levers if needed* (none taken): `Symbol.toStringTag` on all interfaces (about 40 properties made per page, little code), the `XPathEvaluator` and `document.evaluate` rows, the in-memory storage fallback (`Memory`, which a board with a store does not use), and the select and option rows.
 
 **Calls made here (deviations):**
