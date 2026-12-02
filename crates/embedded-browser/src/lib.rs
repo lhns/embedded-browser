@@ -7,7 +7,9 @@
 //! One [`Browser`] runs on one thread (ADR 0003): [`Browser::load`] starts a navigation,
 //! [`Browser::tick`] drains network completions and restyles/relayouts, and
 //! [`Browser::render`] re-rasterizes only what changed, in horizontal bands, as RGB565 or in
-//! another panel pixel format ([`PanelPixel`], [`Browser::with_format`]).
+//! another panel pixel format ([`PanelPixel`], [`Browser::with_format`]). A device loop can
+//! instead call [`Browser::present`] with a [`Panel`] backend, which also refreshes e-paper
+//! per a [`RefreshPolicy`] and never waits on the panel.
 //! Touch input ([`Browser::touch`]) taps, drags and flings; scrolling copies rows from a
 //! cache of rasterized strips that [`Browser::tick`] keeps filled.
 //! While a text field has focus, an on-screen keyboard is drawn over the bottom of the screen

@@ -2114,20 +2114,20 @@
   title: "SPI panels reuse a busy buffer"
   track: plat
   kind: defect
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["crates/embedded-browser-esp/src/net.rs"]
+  evidence: ["crates/embedded-browser-esp/src/panel.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: hardware
-  start: ""
-  end: ""
+  start: 2026-12-02
+  end: 2026-12-02
   folded: []
   overview: false
   plain: "On SPI and I80 displays the transfer buffer is reused before the previous transfer finished."
-  notes: "Found 2026-12-01 (#49): wait on on_color_trans_done before reusing the bounce buffer; matters for the S3-BOX-3 (M3)."
+  notes: "Found 2026-12-01 (#49): wait on on_color_trans_done before reusing the bounce buffer; matters for the S3-BOX-3 (M3). Fixed 2026-12-02 in E2 (plat-epd-e2-refresh-model): EspLcdPanel::with_panel_io registers on_color_trans_done, which clears an in-flight flag set before each draw_bitmap; busy() reads it and a write refills the bounce buffer only once it is clear (yielding, 1 s timeout). Verified only in QEMU, whose RGB panel is synchronous: the queued path is compile-checked, not run; real SPI/I80 hardware (M3) still has to show it."
 
 - id: plat-epd-e1-pixel-format
   title: "Pixel formats beyond RGB565"
@@ -2152,26 +2152,26 @@
   title: "Panel backends and refresh policy"
   track: plat
   kind: feature
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["docs/plat/epaper.md"]
+  evidence: ["docs/plat/epaper.md", "docs/adr/0013-panel-backend-trait.md", "crates/embedded-browser/src/panel.rs", "crates/embedded-browser/src/panel_tests.rs"]
   verdict_quote: ""
   headline: ""
   depends_on: [plat-epd-e1-pixel-format]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-02
+  end: 2026-12-02
   folded: []
   overview: false
   plain: "Screens get a common driver interface that knows partial and full refreshes, and the browser picks the right one."
-  notes: "E2 (ADR 0013): panel backend trait in the core (write, start_refresh, busy poll), PanelCaps, RefreshPolicy, present, pressed_rect, Motion snap; LCD busy() also fixes plat-defect-esp-spi-bounce."
+  notes: "E2 (ADR 0013): panel backend trait in the core (write, start_refresh, busy poll), PanelCaps, RefreshPolicy, present, pressed_rect, Motion snap; LCD busy() also fixes plat-defect-esp-spi-bounce. Done 2026-12-02: Panel (write, start_refresh, busy), PanelCaps with partial Option<Shape> (Screen, Rows, Rects), flash_area, refresh times, ghost budget (partials or screens), buffer bytes; pure RefreshPolicy (decide, then record after the refresh started); FrameKind on DamageRects (navigation by document id, so an image arriving is damage); Browser::present with render at rest (200 ms settle, 3 s progress cap) returning Deferred { retry_ms }; pressed_rect; snap is PaintQuality::Simplified (one frame for the effects transition); EspLcdPanel implements Panel, S3 QEMU golden through present; host tests against a fake Gray2 e-paper; ADR 0013 accepted. Deltas in the PR."
 
 - id: plat-epd-e3-page-flip
   title: "Page flipping instead of dragging"
   track: plat
   kind: feature
-  state: blocked
+  state: next
   outcome: unrated
   evidence: ["docs/plat/epaper.md"]
   verdict_quote: ""
@@ -2190,7 +2190,7 @@
   title: "E-paper mode in the simulator"
   track: plat
   kind: feature
-  state: blocked
+  state: next
   outcome: unrated
   evidence: ["docs/plat/epaper.md"]
   verdict_quote: ""
@@ -2214,7 +2214,7 @@
   evidence: ["docs/plat/epaper.md"]
   verdict_quote: ""
   headline: ""
-  depends_on: [plat-epd-e1-pixel-format]
+  depends_on: [plat-epd-e1-pixel-format, plat-epd-e2-refresh-model]
   replaced_by: []
   lane: docker
   start: ""

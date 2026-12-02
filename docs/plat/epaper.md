@@ -1,8 +1,8 @@
 # E-paper support (design)
 
-Roadmap node `plat-design-epaper`. Date: 2026-12-01, main at b165523; revised the same day after the owner's answers. Chunk E1 (pixel formats) is built (2026-12-02); the rest is design. Decision records:
+Roadmap node `plat-design-epaper`. Date: 2026-12-01, main at b165523; revised the same day after the owner's answers. Chunks E1 (pixel formats) and E2 (panel trait and refresh model) are built (2026-12-02); the rest is design. Decision records:
 - [ADR 0012](../adr/0012-panel-pixel-format.md): the pixel format (Accepted, built in E1);
-- [ADR 0013](../adr/0013-panel-backend-trait.md): the panel backend trait (Proposed).
+- [ADR 0013](../adr/0013-panel-backend-trait.md): the panel backend trait (Accepted, built in E2).
 
 Today the engine draws dithered RGB565 to LCD panels (P4 1024x600 DSI, then S3 800x480). E-paper changes four things:
 - the pixel format: gray levels or a small palette;
@@ -42,7 +42,7 @@ Today the engine draws dithered RGB565 to LCD panels (P4 1024x600 DSI, then S3 8
 - **Rust drivers for parallel panels exist but are unusable here:** `lilygo-epd47`, `lilygo-t5s3paperpro` and `epdpi` are all GPL-3.0 (crates.io metadata), so none passes ADR 0005. So the parallel backends wrap C drivers.
 - **Refresh:** each render is labelled navigation, flip or damage. The policy, from the caps, decides the area, whether it flashes, and when a full refresh clears ghosting. The device loop renders only at rest. A tap gets an instant 1-bit highlight of the pressed box, drawn by the backend.
 - **Scrolling:** `ScrollMode::Page`: swipe or buttons flip by a screen less an overlap. No drag-follow, no fling. The strip cache holds the previous and next page.
-- **Animations:** snap to the end state, as the motion part of the paint-fidelity setting (PR #52, WIP; this doc says `Motion::Snap` until that PR names it).
+- **Animations:** snap to the end state: `Config::paint_quality = PaintQuality::Simplified` (ADR 0015), not a second switch.
 - **Memory:** 8-bit strips fit in 8 MB with either C driver; RGB565 strips do not. The budget is per backend (table below).
 - **Owner answers (2026-12-01):**
   - an abstraction with backends, FastEPD the default;
@@ -145,21 +145,23 @@ pub trait Panel {
     /// Rows of `rect` into the panel's frame: the driver's buffer, or the LCD.
     /// Never called while busy(). On e-paper nothing is visible until a refresh covers it.
     fn write(&mut self, rect: Rect, px: &[<Self::Format as PanelPixel>::Px]) -> Result<(), Self::Error>;
-    /// Start making the written frame visible over `area`; returns at once.
+    /// Start making the written frame visible over `area`; returns at once. A no-op on an LCD.
     fn start_refresh(&mut self, area: Area<'_>, flash: bool) -> Result<(), Self::Error>;
     /// A refresh or a queued transfer still runs: no write, no new refresh.
     fn busy(&mut self) -> bool;
 }
 pub enum Area<'a> { Screen, Rects(&'a [Rect]) }
+pub enum Shape { Screen, Rows, Rects }   // Rows: one span of full-width rows
 
 pub struct PanelCaps {
     pub kind: PanelKind,           // Lcd (visible on write) or Epaper (visible on refresh)
-    pub partial: PartialShape,     // for Self::Format: None, Rows (one row span) or Rects
-    pub flash_area: PartialShape,  // what a flashing refresh accepts: Screen only, Rows or Rects
-    pub refresh_ms: RefreshMs,     // full flashing, full non-flashing, partial: estimates until measured
-    pub ghost: Option<GhostBudget>,// partials or area before a flashing full refresh is due
+    pub partial: Option<Shape>,    // non-flashing refresh for Self::Format; None: every refresh flashes
+    pub flash_area: Shape,         // what a flashing refresh accepts
+    pub refresh_ms: RefreshMs,     // flash, full (non-flashing), partial: estimates until measured
+    pub ghost: Option<GhostBudget>,// { partials, screens } before a flashing full refresh is due
     pub buffer_bytes: usize,       // frame memory the backend owns, for the budget
 }
+// PanelCaps::lcd(buffer_bytes) for LCDs
 ```
 
 - **Contracts:**
@@ -170,9 +172,9 @@ pub struct PanelCaps {
   - Both C drivers run an update from the calling task until it ends, up to seconds. FastEPD does so per its source; for epdiy this is from its API docs.
   - So their backends run the driver call on a panel task pinned to the second core. `start_refresh` hands the call over, and `busy()` reads a flag.
   - `tick`, timers and touch keep running on the DOM thread.
-  - The same `busy()` gives LCDs what open defect `plat-defect-esp-spi-bounce` needs: SPI and I80 panel IO queue the transfer, and the bounce buffer must not be reused until it is done.
+  - The same `busy()` gives LCDs what defect `plat-defect-esp-spi-bounce` needed: SPI and I80 panel IO queue the transfer, and the bounce buffer must not be reused until it is done. Built in E2: `EspLcdPanel::with_panel_io(io)` registers the IO's `on_color_trans_done`, which clears an in-flight flag set before each `draw_bitmap`; `busy()` reads it, and the next chunk of a `write` refills the bounce buffer only once it is clear (yielding, at most a second). RGB, DSI and QEMU panels copy on `draw_bitmap` and are never busy. The QEMU golden covers that synchronous path; the queued path is compile-checked only.
 - **The core side:** `Browser::present(&mut impl Panel<Format = P>) -> Result<Presented, E>` runs in four steps:
-  1. return `Deferred` if the panel is busy, or, on e-paper, if the page is not at rest;
+  1. return `Deferred { retry_ms }` if the panel is busy, or, on e-paper, if the page is not at rest;
   2. render the damage through `write`;
   3. ask `RefreshPolicy` for the update;
   4. call `start_refresh`.
@@ -183,7 +185,7 @@ pub struct PanelCaps {
   - `partial: None` (Spectra 6, or FastEPD at `Gray4`): every update is a flashing one, over the smallest `flash_area` the backend accepts.
   - `partial: Rows` (FastEPD at `Gray2` or `BinaryColor`): the rects of an update become one row span, and the ghost budget counts full-width rows.
   - `partial: Rects` (epdiy `GL16` at `Gray4`): rects as they are.
-  - A flashing full refresh is due after `ghost.partials` partials or `ghost.area` screens of partial area, and at every navigation. A flip is a whole-screen non-flashing update unless a full refresh is due.
+  - A flashing full refresh is due after `ghost.partials` partials or `ghost.screens` screens of partial area, and at every navigation. A flip is a whole-screen non-flashing update unless a full refresh is due. Policy and counting are split (`decide`, then `record` once `start_refresh` succeeded), so a failed refresh does not count.
   - The defaults come from the backend's caps and are placeholders until hardware.
 - **Backends:**
 
@@ -209,10 +211,10 @@ pub struct PanelCaps {
 
 ### 3. Refresh model
 
-- **`FrameKind` on the render result:** `Navigation`, `Flip` or `Damage`. The engine already knows which (`full_out` in `Engine::render`).
-- **Render at rest.** The core redraws the full screen whenever a resource arrives (ADR 0003), and on e-paper each render that writes is a visible update. So `present` on e-paper waits for two things: `is_idle()` with no input for a settle time (about 200 ms), or a load past a cap (about 3 s, to show progress).
+- **`FrameKind` on the render result** (`DamageRects::kind()`): `Navigation` (a new document since the last render, by Blitz's document id), `Flip` (the scroll changed) or `Damage`. A full redraw of the same page and scroll (an image or stylesheet arrived, `invalidate`) is `Damage`, so it does not flash.
+- **Render at rest.** The core redraws the full screen whenever a resource arrives (ADR 0003), and on e-paper each render that writes is a visible update. So `present` on e-paper waits for either of two things: `is_idle()` with no touch, key or text input for `SETTLE_MS` (200 ms), or a page busy loading for `PROGRESS_MS` (3 s) since it started or since the last frame, to show progress.
 - **Tap feedback without a raster:**
-  - `Browser::pressed_rect() -> Option<Rect>` gives the screen box of the element a touch went down on: the link or control the core's tap recogniser already hit-tests.
+  - `Browser::pressed_rect() -> Option<Rect>` gives the screen box of the element a touch went down on: Blitz's hit, walked up to a link (`a` or `area` with `href`), form control, `label`, `summary` or element with `onclick`, clipped to the viewport (fixed boxes at their screen place). Only while the finger is down and still a tap: not after a drag or release, and not for a touch that stopped a fling.
   - The backend saves those pixels from its buffer and draws an inverted 1-bit outline with its fastest mode. FastEPD does this through a 1 bpp partial; epdiy through `DU`.
   - It restores the pixels on the next update, or after about 500 ms if the tap damaged nothing.
   - This replaces drawing `:active` styles. On the S3 their raster could take seconds (unmeasured; the P4 estimate for a dashboard card is 195-391 ms, docs/m1/p4-speed-estimate.md).
@@ -231,11 +233,10 @@ pub struct PanelCaps {
 
 ### 5. Animations and transitions
 
-Blitz keeps the engine dirty while `doc.is_animating()` (`engine/cut.rs`, after `resolve`). Under snap:
-- the engine resolves with the animation clock moved past the end of finite transitions and animations, so the end state is drawn once;
-- it does not re-arm `dirty` from `is_animating()`, so infinite animations freeze.
+Built in E2 as the motion axis of the paint-fidelity setting (ADR 0015), not a second switch: `Config::paint_quality = PaintQuality::Simplified`. Its user-agent sheet sets `transition: none` and `animation: none` with `!important`, so a style change is drawn once in its end state, Blitz never reports `is_animating()`, and the engine is not re-armed dirty. Tested on the effects page: a press on the transition tile is one written frame under `Simplified` and more than five under `Exact`.
 
-The chunk checks how Stylo's timeline takes a forced time. If it cannot, the fallback is to wait for `!is_animating()` with a bound. The setting is the motion axis of PR #52's paint-fidelity work (WIP, adds a transition-on-press bench), not a second switch.
+- **Limit:** `animation: none` shows the element's own style, which is what a finite animation ends on, except with `animation-fill-mode: forwards` or `both`, whose last keyframe is not shown. Moving Stylo's animation clock past the end instead was not tried.
+- On e-paper `Simplified` also drops shadows, which costs most on gray panels anyway; a board that wants shadows but no motion would need a split of the setting, which no board needs now.
 
 ### 6. Memory, per backend
 

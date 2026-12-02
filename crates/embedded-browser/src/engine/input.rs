@@ -153,18 +153,19 @@ impl Engine {
             }
             at = node.parent;
         };
-        let scroll = if in_fixed(doc, &fixed_boxes(doc), node.id) {
-            0.0
+        // Viewport-relative, with the line fragments of an inline link united. A fixed box
+        // is laid out where it shows, so the viewport scroll is not taken off it.
+        let r = doc.get_client_bounding_rect(node.id)?;
+        let dy = if in_fixed(doc, &fixed_boxes(doc), node.id) {
+            doc.viewport_scroll().y
         } else {
-            self.scroll_row(doc) as f32
+            0.0
         };
-        let p = node.absolute_position(0.0, 0.0);
-        let s = node.final_layout().size;
-        let x0 = p.x.max(0.0).floor();
-        let y0 = (p.y - scroll).max(0.0).floor();
-        let x1 = (p.x + s.width).min(f32::from(self.config.width)).ceil();
-        let y1 = (p.y - scroll + s.height)
-            .min(f32::from(self.config.height))
+        let x0 = r.x.max(0.0).floor();
+        let y0 = (r.y + dy).max(0.0).floor();
+        let x1 = (r.x + r.width).min(f64::from(self.config.width)).ceil();
+        let y1 = (r.y + dy + r.height)
+            .min(f64::from(self.config.height))
             .ceil();
         (x1 > x0 && y1 > y0).then_some(crate::Rect {
             x: x0 as u16,
