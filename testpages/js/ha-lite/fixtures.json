@@ -1,0 +1,64 @@
+{
+ "url": "http://homeassistant.local:8123/local/eb/index.html",
+ "http": [
+  [
+   "/auth/login_flow/",
+   "{\"type\": \"create_entry\", \"flow_id\": \"f0000000000000000000000000000001\", \"handler\": [\"homeassistant\", null], \"result\": \"synthetic-code\"}",
+   "application/json",
+   "POST"
+  ],
+  [
+   "/auth/login_flow",
+   "{\"type\": \"form\", \"flow_id\": \"f0000000000000000000000000000001\", \"handler\": [\"homeassistant\", null], \"step_id\": \"init\", \"data_schema\": [{\"type\": \"string\", \"name\": \"username\", \"required\": true}, {\"type\": \"string\", \"name\": \"password\", \"required\": true}], \"errors\": {}}",
+   "application/json",
+   "POST"
+  ],
+  [
+   "/auth/token",
+   "{\"access_token\": \"synthetic-access\", \"token_type\": \"Bearer\", \"refresh_token\": \"synthetic-refresh\", \"expires_in\": 1800, \"ha_auth_provider\": \"homeassistant\"}",
+   "application/json",
+   "POST"
+  ],
+  [
+   "/auth/revoke",
+   "",
+   "text/plain",
+   "POST"
+  ]
+ ],
+ "ws": [
+  [
+   null,
+   "{\"type\":\"auth_required\",\"ha_version\":\"2026.11.3\"}"
+  ],
+  [
+   "\"type\":\"auth\"",
+   "{\"type\":\"auth_ok\",\"ha_version\":\"2026.11.3\"}"
+  ],
+  [
+   "\"type\":\"lovelace/config\"",
+   "{\"id\": $ID, \"type\": \"result\", \"success\": true, \"result\": {\"title\": \"Panel\", \"views\": [{\"title\": \"Home\", \"path\": \"home\", \"type\": \"sections\", \"sections\": [{\"type\": \"grid\", \"cards\": [{\"type\": \"entities\", \"title\": \"Living room\", \"entities\": [\"light.living_room\", {\"entity\": \"switch.fan\", \"name\": \"Fan\"}, \"sensor.living_temperature\", \"cover.blind\", \"climate.living\", \"scene.evening\"]}, {\"type\": \"button\", \"entity\": \"switch.coffee\", \"name\": \"Coffee\", \"tap_action\": {\"action\": \"toggle\"}}, {\"type\": \"tile\", \"entity\": \"binary_sensor.hall_motion\"}]}, {\"type\": \"grid\", \"cards\": [{\"type\": \"gauge\", \"entity\": \"sensor.living_humidity\", \"min\": 0, \"max\": 100, \"severity\": {\"green\": 0, \"yellow\": 60, \"red\": 85}}, {\"type\": \"light\", \"entity\": \"light.kitchen\"}, {\"type\": \"vertical-stack\", \"cards\": [{\"type\": \"tile\", \"entity\": \"fan.ceiling\"}, {\"type\": \"button\", \"name\": \"All off\", \"tap_action\": {\"action\": \"perform-action\", \"perform_action\": \"light.turn_off\", \"target\": {\"entity_id\": \"all\"}}}]}, {\"type\": \"custom:mini-graph-card\", \"entity\": \"sensor.power\"}, {\"type\": \"button\", \"name\": \"Energy\", \"tap_action\": {\"action\": \"navigate\", \"navigation_path\": \"/lovelace/energy\"}}]}]}, {\"title\": \"Energy\", \"path\": \"energy\", \"cards\": [{\"type\": \"entities\", \"entities\": [\"sensor.power\"]}]}]}}"
+  ],
+  [
+   "\"type\":\"subscribe_entities\"",
+   "{\"id\": $ID, \"type\": \"result\", \"success\": true, \"result\": null}"
+  ],
+  [
+   "\"type\":\"subscribe_entities\"",
+   "{\"id\": $ID, \"type\": \"event\", \"event\": {\"a\": {\"light.kitchen\": {\"s\": \"on\", \"a\": {\"min_color_temp_kelvin\": 2000, \"max_color_temp_kelvin\": 6535, \"supported_color_modes\": [\"color_temp\", \"hs\"], \"color_mode\": \"color_temp\", \"brightness\": 180, \"color_temp_kelvin\": 3000, \"friendly_name\": \"Kitchen\", \"supported_features\": 40}, \"c\": \"01JCONTEXT0000000000000000\", \"lc\": 1796200000.0, \"lu\": 1796200000.0}, \"light.living_room\": {\"s\": \"off\", \"a\": {\"min_color_temp_kelvin\": 2000, \"max_color_temp_kelvin\": 6535, \"supported_color_modes\": [\"color_temp\", \"hs\"], \"color_mode\": null, \"brightness\": null, \"color_temp_kelvin\": null, \"friendly_name\": \"Living Room\", \"supported_features\": 40}, \"c\": \"01JCONTEXT0000000000000000\", \"lc\": 1796200001.0, \"lu\": 1796200001.0}, \"switch.coffee\": {\"s\": \"off\", \"a\": {\"friendly_name\": \"Coffee\"}, \"c\": \"01JCONTEXT0000000000000000\", \"lc\": 1796200002.0, \"lu\": 1796200002.0}, \"switch.fan\": {\"s\": \"on\", \"a\": {\"friendly_name\": \"Fan\"}, \"c\": \"01JCONTEXT0000000000000000\", \"lc\": 1796200003.0, \"lu\": 1796200003.0}, \"sensor.living_temperature\": {\"s\": \"39.2\", \"a\": {\"state_class\": \"measurement\", \"unit_of_measurement\": \"\\u00b0C\", \"device_class\": \"temperature\", \"friendly_name\": \"Living Temperature\"}, \"c\": \"01JCONTEXT0000000000000000\", \"lc\": 1796200004.0, \"lu\": 1796200004.0}, \"sensor.living_humidity\": {\"s\": \"68\", \"a\": {\"state_class\": \"measurement\", \"unit_of_measurement\": \"%\", \"device_class\": \"humidity\", \"friendly_name\": \"Living Humidity\"}, \"c\": \"01JCONTEXT0000000000000000\", \"lc\": 1796200005.0, \"lu\": 1796200005.0}, \"sensor.power\": {\"s\": \"53.8\", \"a\": {\"state_class\": \"measurement\", \"unit_of_measurement\": \"W\", \"device_class\": \"power\", \"friendly_name\": \"Power\"}, \"c\": \"01JCONTEXT0000000000000000\", \"lc\": 1796200006.0, \"lu\": 1796200006.0}, \"binary_sensor.hall_motion\": {\"s\": \"off\", \"a\": {\"device_class\": \"motion\", \"friendly_name\": \"Hall Motion\"}, \"c\": \"01JCONTEXT0000000000000000\", \"lc\": 1796200007.0, \"lu\": 1796200007.0}, \"cover.blind\": {\"s\": \"open\", \"a\": {\"friendly_name\": \"Blind\", \"current_position\": 100}, \"c\": \"01JCONTEXT0000000000000000\", \"lc\": 1.0, \"lu\": 1.0}, \"climate.living\": {\"s\": \"heat\", \"a\": {\"friendly_name\": \"Living\", \"current_temperature\": 20.5, \"temperature\": 21}, \"c\": \"01JCONTEXT0000000000000000\", \"lc\": 1.0, \"lu\": 1.0}, \"scene.evening\": {\"s\": \"unknown\", \"a\": {\"friendly_name\": \"Evening\"}, \"c\": \"01JCONTEXT0000000000000000\", \"lc\": 1.0, \"lu\": 1.0}, \"fan.ceiling\": {\"s\": \"off\", \"a\": {\"friendly_name\": \"Ceiling fan\"}, \"c\": \"01JCONTEXT0000000000000000\", \"lc\": 1.0, \"lu\": 1.0}}}}"
+  ],
+  [
+   "\"type\":\"unsubscribe_events\"",
+   "{\"id\": $ID, \"type\": \"result\", \"success\": true, \"result\": null}"
+  ],
+  [
+   "\"type\":\"call_service\"",
+   "{\"id\": 2, \"type\": \"event\", \"event\": {\"c\": {\"light.kitchen\": {\"+\": {\"s\": \"off\", \"a\": {\"brightness\": null}, \"lc\": 1796300000.0}}}}}"
+  ],
+  [
+   "\"type\":\"call_service\"",
+   "{\"id\": $ID, \"type\": \"result\", \"success\": true, \"result\": {\"context\": {\"id\": \"01JCONTEXT0000000000000000\", \"parent_id\": null, \"user_id\": null}}}"
+  ]
+ ],
+ "sse": []
+}
