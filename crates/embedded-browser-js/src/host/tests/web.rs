@@ -237,7 +237,7 @@ fn an_area_stops_at_64_kb_and_says_so() {
             .cloned();
         assert_eq!(
             got.as_deref(),
-            Some("quota QuotaExceededError 65 true true 100"),
+            Some("quota QuotaExceededError 61 true true 100"),
             "{:?}",
             lines.borrow()
         );
@@ -370,4 +370,45 @@ fn node_type_constants_exist() {
         "{:?}",
         p.lines()
     );
+}
+
+#[test]
+fn tiny_items_are_charged_their_overhead_against_the_quota() {
+    let mut p = Page::open("<p>x</p><script>0</script>");
+    let t = std::time::Instant::now();
+    let got = p.run(
+        "let n = 0, err = '';
+         try { for (let i = 0; i < 60000; i++) { localStorage.setItem(i.toString(36), ''); n++ } } catch (e) { err = e.name }
+         console.log(err, n < 1100, n > 500, localStorage.length === n)",
+    );
+    assert_eq!(
+        got,
+        ["QuotaExceededError true true true"],
+        "{:?}",
+        p.lines()
+    );
+    assert!(t.elapsed().as_secs() < 5);
+}
+
+#[test]
+fn a_file_page_may_push_state_to_another_file_path() {
+    let mut net = FixtureNet::new();
+    net.page(
+        "file:///sd/a.html",
+        200,
+        &[("content-type", "text/html")],
+        b"<script>try { history.pushState({}, '', '/sd/b.html'); console.log('ok ' + location.href) }
+          catch (e) { console.log('threw ' + e.message) }</script>",
+    );
+    let mut b =
+        Browser::new(Config::default(), net).with_scripts(QuickJsHost::new(HostOptions::default()));
+    let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let l = log.clone();
+    b.set_logger(move |line| l.borrow_mut().push(line.message));
+    b.set_clock(0.0);
+    b.load("file:///sd/a.html");
+    for _ in 0..50 {
+        b.tick();
+    }
+    assert_eq!(*log.borrow(), ["ok file:///sd/b.html"]);
 }

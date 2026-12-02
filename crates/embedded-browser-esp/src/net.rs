@@ -138,6 +138,7 @@ impl Drop for EspNet {
 impl Net for EspNet {
     fn fetch(&mut self, request: Request) -> ReqId {
         self.next += 1;
+        assert!(self.next < ReqId::CORE, "ids from ReqId::CORE up are the core's");
         let id = ReqId(self.next);
         if request.url.starts_with("http://") || request.url.starts_with("https://") {
             self.state().push(id, request);
@@ -167,6 +168,7 @@ impl Net for EspNet {
             _ => return None,
         };
         let id = ReqId(self.next + 1);
+        assert!(id.0 < ReqId::CORE, "ids from ReqId::CORE up are the core's");
         if !self.shared.streams().open(id, kind) {
             return None;
         }
@@ -283,6 +285,7 @@ fn fail(port: &mut StreamPort, why: impl std::fmt::Display) {
 /// like the simulator's), 3xx included, since the core follows redirects.
 fn event_source(request: &Request, config: &EspNetConfig, port: &mut StreamPort) {
     let result = (|| {
+        refuse_private(request)?;
         let mut client = Client::new(config.timeout)?;
         let mut sent: Vec<(&str, &str)> = vec![("User-Agent", &config.user_agent)];
         sent.extend(
@@ -353,6 +356,11 @@ fn web_socket(
         Ok(r) => r,
         Err(e) => return fail(port, e),
     };
+    if request.block_private
+        && let Err(e) = embedded_browser::resolve_public(&target.host, target.port)
+    {
+        return fail(port, e);
+    }
     let transport = match Transport::connect(&target, config.timeout) {
         Ok(t) => t,
         Err(e) => return fail(port, e),
@@ -487,9 +495,30 @@ fn worker(shared: &Shared, config: &EspNetConfig) {
     }
 }
 
+/// Network safety (docs/api.md): for a request with `block_private`, resolve the host and
+/// refuse a private address, with the core's `Unsupported`.
+///
+/// Known window: `esp_http_client` and `esp_transport` resolve the name again when they
+/// connect, so a name that answers public here and private there (DNS rebinding) gets
+/// through. Connecting to the checked address would need the IP as the URL host, which also
+/// makes it the TLS SNI name (`common_name` only steers certificate verification), and
+/// servers behind shared addresses answer SNI-less handshakes wrongly or not at all.
+fn refuse_private(request: &Request) -> Result<(), NetError> {
+    if !request.block_private {
+        return Ok(());
+    }
+    let url = url::Url::parse(&request.url).map_err(|e| NetError::Failed(format!("url: {e}")))?;
+    let host = url
+        .host_str()
+        .ok_or_else(|| NetError::Failed("url without a host".into()))?;
+    let port = url.port_or_known_default().unwrap_or(80);
+    embedded_browser::resolve_public(host, port).map(drop)
+}
+
 /// One request. Redirects are the core's to follow (it owns the cookie jar), so a `3xx` with
 /// a `Location` comes back as it is, without its body.
 fn http(request: &Request, config: &EspNetConfig, budget: &Budget) -> Result<Response, NetError> {
+    refuse_private(request)?;
     let mut client = Client::new(config.timeout)?;
     // Accept-Encoding and Cookie come from the core in `request.headers`; it decodes the body.
     let mut sent: Vec<(&str, &str)> = vec![("User-Agent", &config.user_agent)];

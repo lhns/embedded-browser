@@ -8,12 +8,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use embedded_browser::{Message, ReqId, Request, StreamEvent};
+use embedded_browser::{Message, NetError, ReqId, Request, StreamEvent};
 use tungstenite::protocol::frame::coding::CloseCode;
 use tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tungstenite::stream::MaybeTlsStream;
 
-use crate::net::{Event, failed, header_list};
+use crate::net::{Event, failed, header_list, refusal, refused, ureq_error};
 
 type Socket = tungstenite::WebSocket<MaybeTlsStream<TcpStream>>;
 
@@ -41,7 +41,7 @@ pub(crate) fn event_source(
     let mut response = match r.call() {
         Ok(r) => r,
         Err(e) => {
-            send(StreamEvent::Closed(Err(failed(e))));
+            send(StreamEvent::Closed(Err(ureq_error(e))));
             return;
         }
     };
@@ -91,6 +91,10 @@ pub(crate) fn web_socket(
         Err(Error::Http(r)) => {
             let status = r.status().as_u16();
             send(closed(failed(format!("handshake refused: HTTP {status}"))));
+            return;
+        }
+        Err(Error::Io(e)) if refused(&e) => {
+            send(closed(NetError::Unsupported(e.to_string())));
             return;
         }
         Err(e) => {
@@ -211,8 +215,26 @@ fn connect(
         headers.insert("Sec-WebSocket-Protocol", v);
     }
     let config = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE));
-    // No redirects: the handshake either completes or the socket fails.
-    tungstenite::client::connect_with_config(req, Some(config), 0)
+    if !request.block_private {
+        // No redirects: the handshake either completes or the socket fails.
+        return tungstenite::client::connect_with_config(req, Some(config), 0);
+    }
+    // As `connect_with_config`, but to checked public addresses only.
+    let uri = req.uri();
+    let host = uri.host().unwrap_or_default();
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let tls = uri.scheme_str() == Some("wss");
+    let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });
+    let addrs = embedded_browser::resolve_public(host, port).map_err(|e| match e {
+        NetError::Unsupported(_) => refusal(),
+        e => std::io::Error::other(e.to_string()),
+    })?;
+    let stream = TcpStream::connect(&addrs[..])?;
+    stream.set_nodelay(true)?;
+    tungstenite::client_tls_with_config(req, stream, Some(config), None).map_err(|e| match e {
+        tungstenite::HandshakeError::Failure(f) => f,
+        tungstenite::HandshakeError::Interrupted(_) => unreachable!("a blocking handshake"),
+    })
 }
 
 #[cfg(test)]

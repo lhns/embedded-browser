@@ -561,3 +561,64 @@ fn a_body_that_cannot_be_decoded_is_no_network_error() {
     );
     assert!(!b.is_stale());
 }
+
+#[test]
+fn a_public_page_gets_no_stored_copy_of_a_private_url() {
+    const HUB: &str = "http://hub.local/state.json";
+    let mut net = TestNet::default();
+    net.page(HUB, &[("Cache-Control", "max-age=60")], "{}");
+    let mut b = browser(Config::default(), net, MemStore::default());
+    load(&mut b, HUB);
+    assert_eq!(fetches(&b), 1);
+    let mut wire = crate::wire::WireNet {
+        wire: &mut b.wire,
+        net: &mut b.net,
+    };
+    let mut net = crate::cache::CacheNet {
+        cache: &mut b.cache,
+        net: &mut wire,
+        store: &mut b.store,
+    };
+    // The stored copy is fresh: a private page gets it without the network...
+    let id = net.fetch(Request::get(HUB, 1 << 20).from_page("http://hub.local/"));
+    let (got, result) = net.poll().unwrap();
+    assert_eq!((got, result.unwrap().body), (id, b"{}".to_vec()));
+
+    // ...a public one is refused, and not with the stale copy either.
+    let id = net.fetch(Request::get(HUB, 1 << 20).from_page("http://pub.example/"));
+    let (got, result) = net.poll().unwrap();
+    assert_eq!(got, id);
+    assert!(
+        matches!(result, Err(NetError::Unsupported(_))),
+        "{result:?}"
+    );
+    assert_eq!(fetches(&b), 1);
+}
+
+#[test]
+fn a_copy_that_was_redirected_to_a_private_url_is_not_served_to_a_public_page() {
+    const U: &str = "http://shop.example/u";
+    const HUB: &str = "http://hub.local/p";
+    let mut net = TestNet::default();
+    net.redirects.insert(U.into(), HUB.into());
+    net.page(HUB, &[("Cache-Control", "max-age=60")], "{}");
+    let mut b = browser(Config::default(), net, MemStore::default());
+    // The user's navigation follows the redirect; the copy is stored under `U`.
+    load(&mut b, U);
+    assert_eq!(fetches(&b), 2);
+    let mut wire = crate::wire::WireNet {
+        wire: &mut b.wire,
+        net: &mut b.net,
+    };
+    let mut net = crate::cache::CacheNet {
+        cache: &mut b.cache,
+        net: &mut wire,
+        store: &mut b.store,
+    };
+    let id = net.fetch(Request::get(U, 1 << 20).from_page("http://pub.example/"));
+    let (got, result) = net.poll().unwrap();
+    assert_eq!(got, id);
+    assert!(matches!(result, Err(NetError::Redirect(_))), "{result:?}");
+    // The network was asked (and its redirect refused), not the store.
+    assert_eq!(fetches(&b), 3);
+}

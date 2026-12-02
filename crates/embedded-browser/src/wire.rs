@@ -22,8 +22,15 @@
 //! handshake answered with a redirect is followed like a fetch's (same origin only, the
 //! caller keeps its id); a WebSocket handshake is not redirected. Events of a stream the host
 //! closed are dropped here.
+//!
+//! Network safety (docs/api.md): a request with [`Request::block_private`] (set for every
+//! request a public page makes) never goes to a private host, on the first hop or any
+//! redirect; a `file:` URL is reached only from a `file:` page; and `SameSite=Lax` or
+//! `Strict` cookies stay off a request its [`Request::initiator`] makes to another site. A
+//! refused first hop completes here, with [`NetError::Unsupported`], under an id of the
+//! core's ([`ReqId::CORE`]); a refused hop fails the request with [`NetError::Redirect`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use url::Url;
 
@@ -31,8 +38,8 @@ use crate::cache::wall_clock;
 use crate::cookies::{self, Jar};
 use crate::encoding;
 use crate::net::{
-    Message, Method, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind, header,
-    is_http,
+    Message, Method, Net, NetError, PRIVATE_REFUSED, ReqId, Request, Response, StreamEvent,
+    StreamKind, header, is_http, is_private_host, is_public_page,
 };
 
 type Completion = (ReqId, Result<Response, NetError>);
@@ -49,6 +56,10 @@ pub(crate) struct Wire {
     flights: HashMap<ReqId, Flight>,
     /// The streams open, under their host ids.
     streams: HashMap<ReqId, StreamFlight>,
+    /// Requests refused before they reached the host, until `poll` hands them out.
+    refused: VecDeque<Completion>,
+    /// Ids handed out for refused requests, counting up from [`ReqId::CORE`].
+    next_refused: u64,
 }
 
 struct Flight {
@@ -71,6 +82,8 @@ impl Wire {
             now: wall_clock,
             flights: HashMap::new(),
             streams: HashMap::new(),
+            refused: VecDeque::new(),
+            next_refused: ReqId::CORE,
         }
     }
 }
@@ -98,6 +111,40 @@ fn cookie_url(url: &str) -> Option<Url> {
 
 fn has_header(r: &Request, name: &str) -> bool {
     header(&r.headers, name).is_some()
+}
+
+/// A request from a public page blocks the private network, however it was built.
+fn mark(request: &mut Request) {
+    request.block_private |= request.initiator.as_deref().is_some_and(is_public_page);
+}
+
+/// Why the core will not send `request`, if it will not: a private host for a request with
+/// [`Request::block_private`] or a public initiator, or a `file:` URL for one whose
+/// initiator is not a `file:` page.
+pub(crate) fn refusal(request: &Request) -> Option<NetError> {
+    let target = Url::parse(&request.url).ok()?;
+    if target.scheme() == "file"
+        && let Some(page) = &request.initiator
+        && Url::parse(page).map_or(true, |p| p.scheme() != "file")
+    {
+        return Some(NetError::Unsupported(format!(
+            "file: URL from a non-file page: {target}"
+        )));
+    }
+    let block = request.block_private || request.initiator.as_deref().is_some_and(is_public_page);
+    if block && target.host().is_some_and(|h| is_private_host(&h)) {
+        return Some(NetError::Unsupported(format!(
+            "{PRIVATE_REFUSED}: {target}"
+        )));
+    }
+    None
+}
+
+/// Whether a request by `initiator` to `url` is cross-site for `SameSite` cookies: another
+/// registrable domain (an IP address only matches itself), or a host-less initiator.
+fn cross_site(initiator: &str, url: &Url) -> bool {
+    let site = |u: &Url| u.host_str().map(cookies::site);
+    Url::parse(initiator).map_or(true, |i| site(&i).is_none() || site(&i) != site(url))
 }
 
 impl<N: Net> WireNet<'_, N> {
@@ -141,7 +188,11 @@ impl<N: Net> WireNet<'_, N> {
         if (is_http(&request.url) || is_ws(&request.url))
             && !has_header(request, "cookie")
             && let Some(url) = cookie_url(&request.url)
-            && let Some(value) = self.wire.jar.header(&url, (self.wire.now)())
+            && let lax = request
+                .initiator
+                .as_deref()
+                .is_none_or(|i| !cross_site(i, &url))
+            && let Some(value) = self.wire.jar.header(&url, lax, (self.wire.now)())
         {
             request.headers.push(("Cookie".into(), value));
         }
@@ -159,6 +210,9 @@ fn follow(request: &Request, status: u16, location: &str) -> Result<Request, Net
     }
     let mut next = request.clone();
     next.url = target.into();
+    if let Some(e) = refusal(&next) {
+        return Err(NetError::Redirect(e.to_string()));
+    }
     let same_origin = Url::parse(&request.url)
         .is_ok_and(|u| Url::parse(&next.url).is_ok_and(|n| u.origin() == n.origin()));
     if request.same_origin && !same_origin {
@@ -271,11 +325,21 @@ impl<N: Net> WireNet<'_, N> {
 }
 
 impl<N: Net> Net for WireNet<'_, N> {
-    fn fetch(&mut self, request: Request) -> ReqId {
+    fn fetch(&mut self, mut request: Request) -> ReqId {
+        mark(&mut request);
+        if let Some(e) = refusal(&request) {
+            let id = ReqId(self.wire.next_refused);
+            self.wire.next_refused += 1;
+            self.wire.refused.push_back((id, Err(e)));
+            return id;
+        }
         self.send_request(None, request, MAX_REDIRECTS)
     }
 
     fn poll(&mut self) -> Option<Completion> {
+        if let Some(done) = self.wire.refused.pop_front() {
+            return Some(done);
+        }
         loop {
             let (id, result) = self.net.poll()?;
             let Some(flight) = self.wire.flights.remove(&id) else {
@@ -310,6 +374,10 @@ impl<N: Net> Net for WireNet<'_, N> {
     }
 
     fn cancel(&mut self, id: ReqId) {
+        if (ReqId::CORE..self.wire.next_refused).contains(&id.0) {
+            self.wire.refused.retain(|(i, _)| *i != id);
+            return;
+        }
         let current = self
             .wire
             .flights
@@ -326,6 +394,10 @@ impl<N: Net> Net for WireNet<'_, N> {
     fn open(&mut self, mut request: Request, kind: StreamKind) -> Option<ReqId> {
         // Streams come from scripts only: the same-origin rule holds for every hop.
         request.same_origin = true;
+        mark(&mut request);
+        if refusal(&request).is_some() {
+            return None;
+        }
         self.add_cookie(&mut request);
         let id = self.net.open(request.clone(), kind.clone())?;
         self.wire.streams.insert(
@@ -634,5 +706,164 @@ mod tests {
         assert_eq!(inner.requests[1].method, Method::Get);
         assert!(inner.requests[1].body.is_empty());
         assert_eq!(inner.requests[3].method, Method::Head);
+    }
+    const PUBLIC: &str = "http://pub.example/";
+
+    #[test]
+    fn private_hosts() {
+        for u in [
+            "http://192.168.1.50/cm",
+            "http://10.0.0.2/",
+            "http://172.16.0.1/",
+            "http://172.31.255.255/",
+            "http://127.0.0.1:8080/",
+            "http://169.254.1.1/",
+            "http://100.64.0.1/",
+            "http://0.0.0.0/",
+            "http://0x7f.1/",
+            "http://[::1]/",
+            "http://[fd00::1]/",
+            "http://[fe80::1]/",
+            "http://[::ffff:192.168.1.1]/",
+            "ws://localhost/",
+            "http://printer/",
+            "http://printer.local./",
+            "http://a.localhost/",
+            "http://nas.lan/",
+            "http://x.internal/",
+            "http://hub.home.arpa/",
+        ] {
+            assert!(crate::is_private_url(u), "{u}");
+        }
+        for u in [
+            "http://pub.example/",
+            "http://172.32.0.1/",
+            "http://8.8.8.8/",
+            "http://[2001:db8::1]/",
+            "http://100.128.0.1/",
+            "file:///sd/a.html",
+            "data:text/html,x",
+        ] {
+            assert!(!crate::is_private_url(u), "{u}");
+        }
+    }
+
+    #[test]
+    fn a_public_page_reaches_no_private_host_and_no_file() {
+        let mut w = wire();
+        let mut inner = FixtureNet::new();
+        inner
+            .page("http://192.168.1.50/cm", 200, &[], b"on")
+            .page("file:///sd/conf.js", 200, &[], b"x")
+            .page(
+                "http://pub.example/i.png",
+                302,
+                &[("Location", "http://192.168.1.50/cm")],
+                b"",
+            )
+            .page("http://pub.example/ok", 200, &[], b"ok");
+        let mut net = WireNet {
+            wire: &mut w,
+            net: &mut inner,
+        };
+        let from = |url: &str, page: &str| Request::get(url, 10).from_page(page);
+        // Refused here, under an id of the core's, whatever built the request.
+        let direct = net.fetch(from("http://192.168.1.50/cm", PUBLIC));
+        let mut by_hand = Request::get("http://192.168.1.50/cm", 10);
+        by_hand.initiator = Some(PUBLIC.into());
+        net.fetch(by_hand);
+        let file = net.fetch(from("file:///sd/conf.js", "http://192.168.1.9/"));
+        let hop = net.fetch(from("http://pub.example/i.png", PUBLIC));
+        let cancelled = net.fetch(from("http://[::1]/", PUBLIC));
+        net.cancel(cancelled);
+        let ok = net.fetch(from("http://pub.example/ok", PUBLIC));
+        assert!(direct.0 >= ReqId::CORE && file.0 >= ReqId::CORE);
+        let mut got = HashMap::new();
+        while let Some((id, r)) = net.poll() {
+            got.insert(id, r);
+        }
+        assert_eq!(got.len(), 5, "{got:?}");
+        assert!(matches!(&got[&direct], Err(NetError::Unsupported(m)) if m.contains("private")));
+        assert!(matches!(&got[&file], Err(NetError::Unsupported(m)) if m.contains("file:")));
+        assert!(matches!(&got[&hop], Err(NetError::Redirect(m)) if m.contains("private")));
+        assert_eq!(got[&ok].as_ref().unwrap().body, b"ok");
+        // Only the two public URLs reached the host, with the flag for its address check.
+        let sent: Vec<_> = inner.requests.iter().map(|r| r.url.as_str()).collect();
+        assert_eq!(sent, ["http://pub.example/i.png", "http://pub.example/ok"]);
+        assert!(inner.requests.iter().all(|r| r.block_private));
+    }
+
+    #[test]
+    fn private_and_file_pages_and_the_user_reach_private_hosts() {
+        let mut w = wire();
+        let mut inner = FixtureNet::new();
+        inner.page("http://192.168.1.50/cm", 200, &[], b"on").page(
+            "file:///sd/b.js",
+            200,
+            &[],
+            b"x",
+        );
+        let mut net = WireNet {
+            wire: &mut w,
+            net: &mut inner,
+        };
+        net.fetch(Request::get("http://192.168.1.50/cm", 10).from_page("http://hub.local/"));
+        net.fetch(Request::get("http://192.168.1.50/cm", 10).from_page("file:///sd/a.html"));
+        net.fetch(Request::get("file:///sd/b.js", 10).from_page("file:///sd/a.html"));
+        net.fetch(Request::get("http://192.168.1.50/cm", 10));
+        while let Some((_, r)) = net.poll() {
+            r.unwrap();
+        }
+        assert_eq!(inner.requests.len(), 4);
+        assert!(inner.requests.iter().all(|r| !r.block_private));
+    }
+
+    #[test]
+    fn same_site_cookies_stay_off_cross_site_requests() {
+        let mut w = wire();
+        let mut inner = FixtureNet::new();
+        let set = [
+            ("Set-Cookie", "lax=1; SameSite=Lax"),
+            ("Set-Cookie", "strict=1; SameSite=Strict"),
+            ("Set-Cookie", "none=1; SameSite=None"),
+            ("Set-Cookie", "plain=1"),
+        ];
+        inner.page("http://www.shop.example/", 200, &set, b"").page(
+            "http://www.shop.example/x",
+            200,
+            &[],
+            b"",
+        );
+        let mut net = WireNet {
+            wire: &mut w,
+            net: &mut inner,
+        };
+        net.fetch(Request::get("http://www.shop.example/", 10));
+        net.poll().unwrap().1.unwrap();
+        for page in [
+            None,
+            Some("http://img.shop.example/"),
+            Some("http://evil.example/"),
+        ] {
+            let mut r = Request::get("http://www.shop.example/x", 10);
+            if let Some(p) = page {
+                r = r.from_page(p);
+            }
+            net.fetch(r);
+            net.poll().unwrap().1.unwrap();
+        }
+        let cookies: Vec<_> = inner.requests[1..]
+            .iter()
+            .map(|r| cookie_of(r).unwrap())
+            .collect();
+        // The user's navigation and a same-site page get all; another site only the rest.
+        assert!(cookies[0].contains("lax=1") && cookies[0].contains("strict=1"));
+        assert!(cookies[1].contains("lax=1") && cookies[1].contains("strict=1"));
+        assert!(
+            !cookies[2].contains("lax") && !cookies[2].contains("strict"),
+            "{}",
+            cookies[2]
+        );
+        assert!(cookies[2].contains("none=1") && cookies[2].contains("plain=1"));
     }
 }
