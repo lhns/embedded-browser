@@ -2146,7 +2146,7 @@
   folded: []
   overview: false
   plain: "The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported."
-  notes: "E1 of docs/plat/epaper.md (ADR 0012): PanelPixel with embedded-graphics Rgb565, Gray4, Gray2, BinaryColor; generic strips and keyboard buffer; gray goldens; informational heap-cap. Done when LCD goldens are byte-identical and the P4 speed and S3 size gates pass. Done 2026-12-02: sealed PanelPixel (gray Px is the level, 0 black), Browser::with_format, strip cache moved to Browser so the engine stays non-generic; RGB565 frames byte-identical (keyboard included); Gray4/Gray2 goldens at 960x540; ADR 0012 accepted."
+  notes: "E1 of docs/plat/epaper.md (ADR 0012): PanelPixel with embedded-graphics Rgb565, Gray4, Gray2, BinaryColor; generic strips and keyboard buffer; gray goldens; informational heap-cap. Done when LCD goldens are byte-identical and the P4 speed and S3 size gates pass. Done 2026-12-02: sealed PanelPixel (gray Px is the level, 0 black), Browser::with_format, strip cache moved to Browser so the engine stays non-generic; RGB565 frames byte-identical (keyboard included); Gray4/Gray2 goldens at 960x540; PaperS3-like heap-cap run (informational): engine plus strips 4.20 MiB of a 6.83 MiB budget; ADR 0012 accepted. Speed and size deltas in PR #69."
 
 - id: plat-epd-e2-refresh-model
   title: "Panel backends and refresh policy"

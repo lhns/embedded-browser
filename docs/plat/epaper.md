@@ -254,6 +254,7 @@ PaperS3, 8 MB PSRAM, 960x540, 32-row bands, page mode with a 54-row overlap (str
   - `heap-cap` gains an e-paper run: 960x540, `Gray2`, page margins, with strip bytes tagged as now.
   - It is informational, like the S3 tier, until real PSRAM use is measured.
   - The budget line is engine plus strips at most 8 MB less `buffer_bytes`, the IDF estimate and a margin. Backend buffers are framebuffer-class memory outside the gate, like an LCD framebuffer.
+- **Measured in E1** (`heap-cap`'s e-paper table, wasm32 like the device, MiB): on the corpus and the generated pages, each followed by a navigation to the heaviest page, the engine heap peaks at 2.77 and the strip cache holds 1.44 (1 505 280 B, the table's 1.51 MB); engine plus strips peak at 4.20, against a budget of 6.83 (8 less FastEPD's 0.37 and the IDF estimate of 0.8, no margin). With the keyboard shown it adds 390 KiB (its gray cache and one RGBA row) and the peak stays at 4.19. `Gray4` holds the same one byte per pixel.
 
 ### 7. Power
 
