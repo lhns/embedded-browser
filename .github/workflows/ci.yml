@@ -389,9 +389,8 @@ jobs:
           { echo '### p4-function-ev-real'; echo '```'; cat out/p4-function-ev-real-esp32p4/map-attribution.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           scripts/size-gate.sh p4-function-ev-real out/p4-function-ev-real-esp32p4/app.bin | tee -a "$GITHUB_STEP_SUMMARY"
       # The S3's HTTPS test on the P4 in QEMU (boards/p4-qemu-browser): QEMU's esp32p4 takes an
-      # open_eth NIC. Not gating yet: first attempt (docs/plat/firmware-size.md).
+      # open_eth NIC (docs/plat/firmware-size.md).
       - name: Build the P4 QEMU HTTPS test firmware (test CA in its bundle)
-        continue-on-error: true
         run: |
           scripts/tls-test-certs.sh out/tls
           mkdir -p ~/eb-cache/target-qemu-browser
@@ -400,7 +399,6 @@ jobs:
             bash /repo/scripts/build-firmware.sh
           sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
       - name: P4 in QEMU over HTTPS (TLS heap, .local try, render)
-        continue-on-error: true
         shell: bash
         run: scripts/qemu-p4-browser.sh "$PWD/out/p4-qemu-browser-esp32p4" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

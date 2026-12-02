@@ -88,11 +88,11 @@ low-water mark to the fetch's start. These are peaks above the use before the fe
 
 | fetch (8674 bytes) | time | internal RAM peak | PSRAM peak |
 |---|---|---|---|
-| `http://10.0.2.2:8000/` (baseline, first fetch) | 67 ms | +0.4 KB | +21.5 KB |
-| `https://10.0.2.2:8443/` | 391 ms | +2.3 KB | +34.0 KB |
-| `https://eb-test.local:8443/` | 311 ms | +1.7 KB | +33.8 KB |
+| `http://10.0.2.2:8000/` (baseline, first fetch) | 64-67 ms | +0.3-0.4 KB | +21.5 KB |
+| `https://10.0.2.2:8443/` | 391-411 ms | +2.3 KB | +32.3-34.0 KB |
+| `https://eb-test.local:8443/` | 311-353 ms | +1.7 KB | +33.8-34.0 KB |
 
-Internal RAM free before the fetches: 297 KB (`MALLOC_CAP_INTERNAL`, which includes the 96 KB
+Two CI runs. Internal RAM free before the fetches: 297 KB (`MALLOC_CAP_INTERNAL`, which includes the 96 KB
 reserve). mbedTLS allocates in PSRAM (`MBEDTLS_EXTERNAL_MEM_ALLOC`, dynamic buffers), so a TLS
 connection costs about 34 KB of PSRAM and 2 KB of internal RAM. The first fetch also makes one-time
 allocations, so the HTTP/HTTPS difference is not exactly the cost of TLS. These figures are over
@@ -101,10 +101,23 @@ emulator wall clock.
 
 ## HTTPS in QEMU (P4)
 
-QEMU's `esp32p4` machine takes `-nic user,model=open_eth` (the CI probe in `cross-p4` lists `open_eth`),
-and ESP-IDF's openeth driver has no target restriction. `boards/p4-qemu-browser` runs the same test
-(`scripts/qemu-p4-browser.sh`, in `real-p4`, not gating yet), rendering into a frame buffer because
-QEMU's P4 has no panel. Result: see below.
+QEMU's `esp32p4` machine takes `-nic user,model=open_eth` (the probe in `cross-p4` lists `open_eth`),
+and ESP-IDF's openeth driver has no target restriction. So `boards/p4-qemu-browser` runs the same test
+(`scripts/qemu-p4-browser.sh`, CI job `real-p4`). It renders into a frame buffer, because QEMU's P4 has
+no panel model, and checks that the frame is not blank. Result: **the dashboard loads over HTTPS and
+renders (1024x600, 188 distinct colours sampled); eb-test.local resolves through mDNS.**
+
+| fetch (8674 bytes) | time | internal RAM peak | PSRAM peak |
+|---|---|---|---|
+| `http://10.0.2.2:8000/` (baseline) | 34 ms | +0.4 KB | +21.3 KB |
+| `https://10.0.2.2:8443/` | 277 ms | +17.1 KB | +33.9 KB |
+| `https://eb-test.local:8443/` | 240 ms | +16.5 KB | +33.8 KB |
+
+Internal RAM free before: 510 KB. The P4's handshake takes about 17 KB of internal RAM, against 2 KB
+on the S3; the cause is not yet known. One possibility is that the emulator image adds PSRAM by hand
+(`heap_caps_add_region`), so allocations that ask for PSRAM-capable or DMA memory fall back to
+internal RAM differently than on hardware. The heap report's PSRAM peak (32768 of 32768 KB) is
+meaningless for that region: its low-water mark is not tracked.
 
 ## Rerun
 
