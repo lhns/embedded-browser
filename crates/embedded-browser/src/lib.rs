@@ -117,6 +117,12 @@ pub use script::{
     PageScript, ScriptHost, ScriptPolicy, js_slack,
 };
 
+/// Whether a script on `page` may reach `target` (the rule `fetch` uses): same scheme, host and
+/// port; `file:` pages reach `file:` URLs only.
+pub fn same_origin(page: &str, target: &str) -> bool {
+    dom::same_origin_str(page, target)
+}
+
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::pixelcolor::Rgb565;
 use embedded_graphics_core::prelude::{Point, Size};
