@@ -157,10 +157,10 @@ fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> 
     }
     let declared =
         headers::first(&all, "content-length").and_then(|l| l.trim().parse::<usize>().ok());
-    if declared.is_some_and(|l| l > request.max_bytes) {
+    if !request.truncate && declared.is_some_and(|l| l > request.max_bytes) {
         return Err(NetError::TooLarge);
     }
-    let mut data = Vec::with_capacity(declared.unwrap_or(0));
+    let mut data = Vec::with_capacity(declared.unwrap_or(0).min(request.max_bytes));
     let mut buf = [0u8; 1024];
     loop {
         let n = client.read(&mut buf)?;
@@ -168,7 +168,14 @@ fn http(request: &Request, config: &EspNetConfig) -> Result<Response, NetError> 
             break;
         }
         if data.len() + n > request.max_bytes {
-            return Err(NetError::TooLarge);
+            if !request.truncate {
+                return Err(NetError::TooLarge);
+            }
+            // Keep what fits and drop the connection (`Client`'s `Drop`) with the rest unread.
+            data.extend_from_slice(&buf[..request.max_bytes - data.len()]);
+            response.body = data;
+            response.truncated = true;
+            return Ok(response);
         }
         data.extend_from_slice(&buf[..n]);
     }

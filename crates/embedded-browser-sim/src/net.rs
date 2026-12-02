@@ -236,13 +236,35 @@ fn http(agent: &ureq::Agent, request: &Request) -> Result<Response, NetError> {
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
     let headers = header_list(response.headers());
-    let body = response
-        .body_mut()
-        .with_config()
-        .limit(request.max_bytes as u64)
-        .read_to_vec()
-        .map_err(failed)?;
+    let mut truncated = false;
+    let body = if request.truncate {
+        // One byte past the limit says there is more; dropping the response closes the
+        // connection instead of reading the rest.
+        use std::io::Read;
+        let mut body = Vec::new();
+        response
+            .body_mut()
+            .with_config()
+            .limit(u64::MAX)
+            .reader()
+            .take(request.max_bytes as u64 + 1)
+            .read_to_end(&mut body)
+            .map_err(|e| NetError::Failed(e.to_string()))?;
+        if body.len() > request.max_bytes {
+            body.truncate(request.max_bytes);
+            truncated = true;
+        }
+        body
+    } else {
+        response
+            .body_mut()
+            .with_config()
+            .limit(request.max_bytes as u64)
+            .read_to_vec()
+            .map_err(failed)?
+    };
     let mut r = Response::new(url, status, body);
+    r.truncated = truncated;
     r.content_type = content_type;
     r.headers = headers;
     Ok(r)
@@ -333,6 +355,36 @@ pub(crate) mod tests {
             assert!(body.starts_with(method.as_str()), "{body}");
             assert!(body.ends_with(&format!("body={}", r_len(method))), "{body}");
         }
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn truncate_stops_at_the_limit_and_marks_it() {
+        let (l, port) = listener();
+        let server = std::thread::spawn(move || {
+            for _ in 0..3 {
+                let (mut s, _) = l.accept().unwrap();
+                read_request(&mut s);
+                // The client may hang up before the whole body is out.
+                let body = "x".repeat(1000);
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n{body}"
+                );
+            }
+        });
+        let mut net = SimNet::default();
+        let mut get = |max: usize, truncate: bool| {
+            let mut r = Request::get(format!("http://127.0.0.1:{port}/"), max);
+            r.truncate = truncate;
+            net.fetch(r);
+            until(|| net.poll()).1
+        };
+        let cut = get(100, true).unwrap();
+        assert_eq!((cut.body.len(), cut.truncated), (100, true));
+        let exact = get(1000, true).unwrap();
+        assert_eq!((exact.body.len(), exact.truncated), (1000, false));
+        assert_eq!(get(100, false).unwrap_err(), NetError::TooLarge);
         server.join().unwrap();
     }
 

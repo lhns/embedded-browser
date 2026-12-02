@@ -23,8 +23,15 @@ use crate::script::{LogLevel, ScriptHost};
 impl Engine {
     pub fn load<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H, url: &str) {
         self.history.clear();
-        let request = Request::get(url, self.config.limits.document_bytes);
+        let request = self.document_request(url);
         self.start_document(net, host, request, None);
+    }
+
+    /// A GET of a document: read to `document_bytes`, then cut instead of refused.
+    fn document_request(&self, url: impl Into<String>) -> Request {
+        let mut request = Request::get(url, self.config.limits.document_bytes);
+        request.truncate = true;
+        request
     }
 
     pub fn load_status(&self) -> &LoadStatus {
@@ -44,7 +51,7 @@ impl Engine {
         let Some(url) = self.history.pop() else {
             return false;
         };
-        let mut request = Request::get(url, self.config.limits.document_bytes);
+        let mut request = self.document_request(url);
         request.allow_stale = true;
         self.start_document(net, host, request, None);
         true
@@ -92,8 +99,8 @@ impl Engine {
         if url.starts_with("data:") {
             match decode_data_url(&url) {
                 Some(body) => {
-                    self.load_status = self.document_status(body.len());
-                    self.open_document(&url, &body);
+                    self.load_status = LoadStatus::Loaded;
+                    self.open_document(&url, &body, false);
                 }
                 None => {
                     let msg = "This data: URL could not be decoded.";
@@ -121,7 +128,7 @@ impl Engine {
         host: &mut H,
         options: NavigationOptions,
     ) {
-        let mut request = Request::get(options.url.to_string(), self.config.limits.document_bytes);
+        let mut request = self.document_request(options.url.to_string());
         if options.method == blitz_traits::net::Method::POST {
             request.method = Method::Post;
         }
@@ -250,9 +257,9 @@ impl Engine {
                 self.load_status = if r.status >= 400 {
                     LoadStatus::Failed(format!("HTTP {}", r.status))
                 } else {
-                    self.document_status(r.body.len())
+                    LoadStatus::Loaded
                 };
-                self.open_document(&r.url, &r.body);
+                self.open_document(&r.url, &r.body, r.truncated);
             }
             Err(NetError::TooLarge) => {
                 self.load_status = LoadStatus::Failed(NetError::TooLarge.to_string());
@@ -271,23 +278,25 @@ impl Engine {
         }
     }
 
-    /// The status of a document of `len` bytes that arrived without an error.
-    fn document_status(&self, len: usize) -> LoadStatus {
-        if len > self.config.limits.document_bytes {
-            LoadStatus::Failed(NetError::TooLarge.to_string())
+    /// Show a document. A body over `document_bytes` (an adapter that ignored the limit, or
+    /// a `data:` URL) is cut there like one the adapter cut: `truncated` is set.
+    fn open_document(&mut self, url: &str, body: &[u8], mut truncated: bool) {
+        let limit = self.config.limits.document_bytes;
+        let body = if body.len() > limit {
+            truncated = true;
+            &body[..limit]
         } else {
-            LoadStatus::Loaded
-        }
-    }
-
-    fn open_document(&mut self, url: &str, body: &[u8]) {
-        if body.len() > self.config.limits.document_bytes {
-            let msg = format!(
-                "The page is larger than the {} KB limit.",
-                self.config.limits.document_bytes >> 10
-            );
-            return self.open_placeholder(url, &msg);
-        }
+            body
+        };
+        // A cut can end inside a multi-byte character; drop it, so the text stays borrowed.
+        let body = if truncated {
+            match std::str::from_utf8(body) {
+                Err(e) if e.error_len().is_none() => &body[..e.valid_up_to()],
+                _ => body,
+            }
+        } else {
+            body
+        };
         // A page too big for the heap is cut in two steps (docs/m1/truncate.md): the parse
         // stops when the parsed and styled tree would pass the budget, and the first resolve
         // cuts the styled tree where its layout would. `dom_nodes` is a backstop.
@@ -315,6 +324,9 @@ impl Engine {
                 || cost + step + reserve.max(html.len()) >= page_heap
                 || cost::parse_ahead(p) >= page_heap
         });
+        // A body cut by the download is a parse stop at its end: the page ends on its last
+        // whole block, with the note.
+        let parsed = parsed.or(truncated.then_some(html.len()));
         self.ledger = cost;
         self.rules = rules;
         self.images = 0;
@@ -322,8 +334,10 @@ impl Engine {
         self.css_reserve = reserve;
         // Scripts may run here (docs/js/j2-design.md, section 0). A parse that stopped before
         // a `<script` runs none: the rest of the bytes are scanned while they are in memory.
+        // A body cut by the download counts as a dropped script: the rest is not known.
         if self.scripts_on && self.config.scripts.allows(url) {
-            let dropped = parsed.is_some_and(|p| dom::has_script_tag(&html.as_bytes()[p..]));
+            let dropped =
+                truncated || parsed.is_some_and(|p| dom::has_script_tag(&html.as_bytes()[p..]));
             self.js.url = url.to_owned();
             self.js.dom.slab_top = dom::slab_top(&doc);
             self.js.phase = if dropped {
@@ -340,7 +354,7 @@ impl Engine {
         self.cut = Some(PageCut {
             marks,
             parsed,
-            total: html.len(),
+            total: (!truncated).then_some(html.len()),
             nodes,
             styled: false,
             since: None,

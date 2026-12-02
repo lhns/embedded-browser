@@ -2419,20 +2419,20 @@
   title: "Cut big pages, do not refuse"
   track: eng
   kind: feature
-  state: next
+  state: done
   outcome: unrated
   evidence: ["docs/m1/streaming-and-images.md"]
   verdict_quote: ""
-  headline: ""
+  headline: "Pages over document_bytes are cut with a note, not refused"
   depends_on: [eng-engine-split, eng-defect-s3-page-heap-over-tier]
   replaced_by: []
   lane: host
-  start: 
-  end: 
+  start: 2026-12-02
+  end: 2026-12-02
   folded: []
   overview: false
   plain: "A page larger than the size limit shows its first part with a note, instead of an error page."
-  notes: "A1 of docs/m1/streaming-and-images.md: Request::truncate, Response::truncated, three adapters, truncated decode, engine note and script rule. Done when: pages over document_bytes are cut with a note (FixtureNet and FileNet tests) and the gate's refused rows become cut rows on both tiers, under their caps. Not enabled on the S3 before eng-defect-s3-page-heap-over-tier is fixed."
+  notes: "Done 2026-12-02 (PR 73): Request::truncate and Response::truncated; FileNet, SimNet, EspNet and FixtureNet honour them; encoding::decode returns what decoded for a cut or over-cap gzip/deflate body (own inflate loop, miniz pads a failed run with zeros); CacheNet never stores a truncated body; the engine treats it as a parse stop (last whole block, note without a total, scripts off) and cuts any over-limit body an adapter returned whole. heap-cap: new 3 MB bigdoc row, CutNet stand-in removed. P4: 8.18 MB, 129 of 3072 KB shown (the heap budget stops the parse long before the 2 MB download cut); S3: 2.32 MB, 28 of 3072 KB; both tiers green, every S3 row at most 3.25 MB. The four Wikipedia articles of the design were not re-measured. The earlier note follows.  A1 of docs/m1/streaming-and-images.md: Request::truncate, Response::truncated, three adapters, truncated decode, engine note and script rule. Done when: pages over document_bytes are cut with a note (FixtureNet and FileNet tests) and the gate's refused rows become cut rows on both tiers, under their caps. Not enabled on the S3 before eng-defect-s3-page-heap-over-tier is fixed."
 
 - id: eng-stream-a2-full-streaming
   title: "Parse pages while downloading"
