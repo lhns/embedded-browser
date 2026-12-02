@@ -1038,7 +1038,7 @@ The slab was not leaking: twice the live slots is the old and the new log alive 
 - **The stop rule** matches: out of memory stops the scripts when the heap, after a collection, cannot take `js_slack` more. The page side always leaves that, so only the scripts' own bytes get there.
 - **Interrupts** count within a minute of engine clock: three in a minute stop the page, also with healthy entries between them (`three_interrupts_within_a_minute_stop_the_scripts_between_healthy_entries`); ten a few minutes apart do not (`interrupts_far_apart_do_not_stop_the_scripts`).
 - **Slots (`js-defect-node-flood-slab`):** facade creates (elements, text, comments, clones, parses by their bound) take free slots first. Past them they stop at `Limits::dom_nodes` slots (`facade_creates_stop_at_dom_nodes_slots`). A create that would grow the slab's buffer (a power of two of slots, `cost::slab_capacity`) needs room for the new buffer, which is allocated while the old one is alive. On the small test page a flood stops at 4 096 slots, where the doubling to 8 192 does not fit (`detached_nodes_are_charged_until_the_page_heap_is_exhausted`). Template content made by a deep clone is not pre-checked for slots.
-- **Script-made text nodes** carry an inline element's weight (1 610 B) while connected (`cost::script_text_unit`), counted with their written bytes, and appending one is room-checked. The layout bound gives text nodes no weight, which holds for parsed pages (adjacent text is one node), but a script can append thousands of tiny ones to one element. The first CI run of the new attached flood aborted the P4 row (a 2.5 MB slab growth failed under the 12 MB cap); on x86_64 it peaked at 17.6 MB engine for 10 355 nodes, and 4.7 MB for 4 148 nodes with the weight.
+- **Script-made text nodes** carry an inline element's weight (1 610 B) while connected (`cost::script_text_unit`), counted with their written bytes, and appending one is room-checked. The layout bound gives text nodes no weight, which holds for parsed pages (adjacent text is one node), but a script can append thousands of tiny ones to one element. The first CI run of the new attached flood aborted the P4 row (an allocation of 2.5 MB failed under the 12 MB cap); on x86_64 it peaked at 17.6 MB engine for 10 355 nodes, and 4.7 MB for 4 148 nodes with the weight.
 - **A cut gives back what scripts wrote on the nodes it drops:** the cut check recounts the charge after it trims. Before, the ledger kept the dropped nodes' charge, and the JS limit could sit under what JS held until the next cut check.
 
 **Tests that failed before:** `a_log_grown_by_inner_html_in_one_call_is_charged_as_written_at_once` (300 `+=` in one call: 245 refused before, 0 after; the charge equals one write of the same log, and the ledger is within the re-parses' emptied slots of it), `a_refused_inner_html_write_leaves_the_charge_as_it_was`, and the JS page above (before: refused, out of memory, *scripts stopped (out of memory, 263 KB in use)*).
@@ -1051,8 +1051,17 @@ The slab was not leaking: twice the live slots is the old and the new log alive 
 - The log stops earlier than the budget alone would let it (the bound is checked beside the laid-out old log).
 
 **Open:**
-- **P4 time:** at 10 to 20 times the host, a single `+=` near the full log may pass the 200 ms callback budget. The windowed rule stops the page only if that happens three times within a minute. To be measured in QEMU with the corpus (chunk 7).
-- **Heap-cap rows** (wasm32, CI): the node flood went from 10.82 to 8.28 MB of 12 on the P4 config, and from 2.40 to 2.37 MB of 4 on the S3. The final rows, the attached flood's included, are in the PR (#78).
+- **P4 time: ESPHome is likely still stopped on the P4, by interrupts.** Section 15 measured 14 ms per log event at 2 700 nodes in release on the host; at 10 to 20 times that is 140 to 280 ms, and the log now grows to 3 569 nodes. One pulse is four log events, so once one event passes the 200 ms callback budget, three do within a minute and the windowed rule stops the page. Once the log is full, an event only serialises the log before its write is refused: the slowest minute is 15 to 45 ms of host time for a pulse, about 40 to 220 ms an event at 10 to 20 times, so the full log is borderline too. To be measured in QEMU with the corpus (chunk 7). Remedies: a lower log bound for the P4, or a callback budget that grows with what the page writes.
+- **Heap-cap rows** (wasm32, CI of the merge with main bf76cd7):
+
+  | row | engine MB (cap 12; S3 4) | device total MB (cap 18) | outcome |
+  |---|---|---|---|
+  | node flood | 8.55 (10.82 before) | 9.73 | refused at 1.97 MB of script, the section is cut |
+  | node flood, S3 | 2.40 (2.40) | 3.13 | refused at 0.61 MB |
+  | attached flood (new) | 3.36 | 4.55 | refused at 1.26 MB of script, cut |
+  | attached flood, S3 (new) | 1.67 | 2.50 | refused at 0.38 MB, cut |
+
+  The script-fill and htmx rows are as before (9.47, 9.33, 2.39; 8.51, 2.52).
 
 ## Owner decisions (2026-12-01)
 

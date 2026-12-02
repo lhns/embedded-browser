@@ -38,7 +38,6 @@ impl<H: ScriptHost> HostEnv<'_, H> {
         js.dom.room = self.room;
         js.dom.script_bytes = self.script_bytes;
         js.dom.meter = self.meter.clone();
-        js.dom.laid_at_call = js.dom.laid;
         // The slab's top, with the nodes layout made (`room_for_nodes`).
         js.dom.top = js.dom.top.max(dom::slab_top(doc));
         js.dom.sync();

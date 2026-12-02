@@ -548,6 +548,10 @@ fn an_attached_text_flood_is_refused_and_its_cut_gives_the_charge_back() {
     );
     p.advance(1000);
     assert!(p.has("RangeError true"), "{:?}", p.lines());
+    assert!(
+        p.b.element_by_id("embedded-browser-cut-short").is_some(),
+        "the flood was not cut"
+    );
     let meter = p.b.host().meter().unwrap();
     assert!(
         meter.used() <= meter.limit(),
