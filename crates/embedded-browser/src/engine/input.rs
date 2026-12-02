@@ -12,7 +12,7 @@ use embedded_graphics_core::prelude::Point;
 use keyboard_types::{Code, Key as KbKey, Location, Modifiers, NamedKey};
 
 use super::host::HostEnv;
-use super::render::{content_height, fixed_boxes, fixed_rects, scroll_row_of};
+use super::render::{content_height, fixed_boxes, fixed_rects, in_fixed, scroll_row_of};
 use super::{Engine, PageRect, lock};
 use crate::dom::{self, EngineNet};
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
@@ -128,6 +128,51 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// The finger that is down, while it is still a tap: not a drag, and not one that only
+    /// stopped a fling.
+    pub(super) fn tapping(&self) -> bool {
+        self.touch
+            .as_ref()
+            .is_some_and(|t| !t.dragged && !t.swallowed)
+    }
+
+    /// The screen box of the link or control under a finger that is down and still a tap,
+    /// clipped to the page's viewport. Fixed boxes are where they are on the screen.
+    pub fn pressed_rect(&self) -> Option<crate::Rect> {
+        if !self.tapping() {
+            return None;
+        }
+        let doc = self.doc.as_ref()?;
+        let mut at = doc.get_mousedown_node_id();
+        let node = loop {
+            let node = doc.get_node(at?)?;
+            if node.element_data().is_some_and(is_pressable) {
+                break node;
+            }
+            at = node.parent;
+        };
+        // Viewport-relative, with the line fragments of an inline link united. A fixed box
+        // is laid out where it shows, so the viewport scroll is not taken off it.
+        let r = doc.get_client_bounding_rect(node.id)?;
+        let dy = if in_fixed(doc, &fixed_boxes(doc), node.id) {
+            doc.viewport_scroll().y
+        } else {
+            0.0
+        };
+        let x0 = r.x.max(0.0).floor();
+        let y0 = (r.y + dy).max(0.0).floor();
+        let x1 = (r.x + r.width).min(f64::from(self.config.width)).ceil();
+        let y1 = (r.y + dy + r.height)
+            .min(f64::from(self.config.height))
+            .ceil();
+        (x1 > x0 && y1 > y0).then_some(crate::Rect {
+            x: x0 as u16,
+            y: y0 as u16,
+            width: (x1 - x0) as u16,
+            height: (y1 - y0) as u16,
+        })
     }
 
     /// Whether a finger is dragging the page or a fling is running.
@@ -436,6 +481,28 @@ pub(super) fn synthetic(kind: EventKind, target: NodeId, cancelable: bool) -> Do
 fn field_value(doc: &BaseDocument, id: NodeId) -> Option<String> {
     let el = doc.get_node(id)?.element_data()?;
     Some(el.text_input_data()?.editor.text().to_string())
+}
+
+/// An element a tap acts on: a link, a form control, a label or a summary, or one with a
+/// click handler attribute.
+fn is_pressable(el: &blitz_dom::node::ElementData) -> bool {
+    use blitz_dom::local_name;
+    let name = &el.name.local;
+    if *name == local_name!("a") || *name == local_name!("area") {
+        return el.attr(local_name!("href")).is_some();
+    }
+    if *name == local_name!("input") {
+        return el.attr(local_name!("type")) != Some("hidden");
+    }
+    [
+        local_name!("button"),
+        local_name!("select"),
+        local_name!("textarea"),
+        local_name!("label"),
+        local_name!("summary"),
+    ]
+    .contains(name)
+        || el.attr(local_name!("onclick")).is_some()
 }
 
 /// The checkbox or radio button a click on `target` toggles: the target or its ancestor, or

@@ -1,6 +1,6 @@
 # 0013. Panel backend trait in the core
 
-Status: Proposed
+Status: Accepted (owner-reviewed design, built in E2, 2026-12-02)
 Date: 2026-12-01
 
 ## Context
@@ -29,7 +29,7 @@ Design: docs/plat/epaper.md.
   - ghost budget;
   - buffer bytes.
 
-  The core's `RefreshPolicy` reads only the caps; `Browser::present` renders through `write` and refreshes per the policy.
+  The core's `RefreshPolicy` reads only the caps, the frame's kind (navigation, flip, damage) and its damage; `Browser::present` renders through `write` and refreshes per the policy.
 - **Backends and where they live:**
   - `EspLcdPanel` (LCD) and the FastEPD backend (default for e-paper) in `embedded-browser-esp`; a C driver runs on a panel task, so `busy()` reads a flag;
   - a simulator panel in `embedded-browser-sim`, with caps profiles;
@@ -40,6 +40,7 @@ Design: docs/plat/epaper.md.
 - Adding a panel means a backend and its caps, with no core change, as long as the format exists.
 - **Testability:** until a board exists, only the LCD (QEMU golden) and the simulator backends run. FastEPD is compile-only, plus a packing check in QEMU through its virtual panel.
 - **LCDs gain `busy()`:** it is the fix the SPI/I80 bounce-buffer defect needs. `render(DrawTarget)` stays for LCD code that does not use `present`.
+  - `EspLcdPanel` has one bounce buffer, so a `write` of several chunks waits (yielding, at most a second) for each queued chunk before refilling it. That is the one bounded wait; `busy()` covers the transfer left at the end of a frame.
 - **Two backend obligations:**
   - Packing to the driver's layout is per backend and is copied straight into the driver's buffer, so no backend keeps a second frame.
   - A backend whose driver blocks must run it off the DOM thread.
