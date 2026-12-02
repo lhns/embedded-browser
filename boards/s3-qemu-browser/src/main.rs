@@ -229,6 +229,9 @@ fn next_event(net: &mut EspNet) -> Option<StreamEvent> {
     let t = Instant::now();
     while t.elapsed() < Duration::from_secs(15) {
         if let Some((_, e)) = net.poll_stream() {
+            if !matches!(e, StreamEvent::Data(_)) {
+                println!("eb: stream event {e:?}");
+            }
             return Some(e);
         }
         std::thread::sleep(Duration::from_millis(10));
