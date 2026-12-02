@@ -39,7 +39,7 @@ const KB_FIELD: &str = "kbfield";
 
 /// The S3 board's config (`boards/s3-qemu-browser/src/main.rs`, `config()`): keep the two in
 /// step. The S3 tier is a 4 MB engine heap (README, docs/m1/heap.md).
-fn s3_config() -> Config {
+pub(crate) fn s3_config() -> Config {
     Config {
         width: 800,
         height: 480,
@@ -353,6 +353,47 @@ fn spawn(wasm: Option<&str>, page: &Path, opts: &[String]) -> Result<String, Str
     }
 }
 
+/// Run `heap-cap-script` (the script rows of the gate) and return its output line, or the first
+/// stderr line. Under `--wasm`, paths are seen under `/repo`.
+fn spawn_script(
+    wasm: Option<&str>,
+    page: Option<&Path>,
+    flags: &[&str],
+    caps: &[String],
+) -> Result<String, String> {
+    let mut cmd = match wasm {
+        Some(w) => {
+            let mut c = Command::new("node");
+            c.args(["--no-warnings", "tools/measure/wasi-run.mjs", w]);
+            c.arg("heap-cap-script");
+            if let Some(p) = page {
+                c.arg(format!("/repo/{}", p.to_string_lossy().replace('\\', "/")));
+            }
+            c
+        }
+        None => {
+            let mut c = Command::new(std::env::current_exe().expect("exe"));
+            c.arg("heap-cap-script");
+            if let Some(p) = page {
+                c.arg(p);
+            }
+            c
+        }
+    };
+    cmd.args(caps).args(flags);
+    let out = cmd.output().expect("spawn heap-cap-script");
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        Err(err
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("")
+            .to_owned())
+    }
+}
+
 /// Spawn `heap-cap-page` per page and fail unless every page stays under both P4 caps.
 pub fn run(args: &[String]) {
     let wasm = opt(args, "--wasm").map(str::to_owned);
@@ -553,61 +594,122 @@ pub fn run(args: &[String]) {
     }
     // The shared budget (docs/js/j2-design.md, section 4): a script fills all the room the page
     // leaves, then `:hover` reveals a large section. With the Rust filler the section is cut
-    // and the fills are refused; with QuickJS the script runs out of memory, and the host
-    // stops it (the page stays) or keeps it, whichever its policy says. Nothing aborts.
-    for (label, page, extra) in [
+    // and the fills are refused; with QuickJS the script runs out of memory (strings, or a
+    // flood of detached nodes ending in a `RangeError`) and the host stops it (the page stays)
+    // or keeps it, whichever its policy says. Nothing aborts. Each QuickJS case also runs on
+    // the S3 config, whose caps are the S3 tier's.
+    let s3_caps = vec![
+        "--cap-mb".to_owned(),
+        s3.to_string(),
+        "--total-cap-mb".to_owned(),
+        total.to_string(),
+    ];
+    let cases: [(&str, PathBuf, Option<&str>, bool); 5] = [
         (
             "script-fill: the script fills the free room, then a :hover reveal",
             crate::heap_script::fill_page(),
             None,
+            false,
         ),
         (
             "script-fill, QuickJS: a script keeps strings until out of memory, then a :hover reveal",
-            crate::heap_script::fill_page_js(),
+            crate::heap_script::fill_page_js(false),
             Some("--quickjs"),
+            false,
         ),
-    ] {
-        let mut cmd = match wasm.as_deref() {
-            Some(w) => {
-                let mut c = Command::new("node");
-                c.args(["--no-warnings", "tools/measure/wasi-run.mjs", w]);
-                c.arg("heap-cap-script").arg(format!(
-                    "/repo/{}",
-                    page.to_string_lossy().replace('\\', "/")
-                ));
-                c
-            }
-            None => {
-                let mut c = Command::new(std::env::current_exe().expect("exe"));
-                c.arg("heap-cap-script").arg(&page);
-                c
-            }
-        };
-        cmd.args(&caps).args(extra);
-        let out = cmd.output().expect("spawn heap-cap-script");
-        let line = String::from_utf8_lossy(&out.stdout).into_owned();
-        if out.status.success() {
-            let get = |k: &str| -> isize { field(&line, k).parse().expect("field") };
-            let (engine, device) = (get("engine_peak"), get("total_peak"));
-            let soft = get("refused") > 0 && (extra.is_some() || field(&line, "cut") == "true");
-            let ok = engine as f64 <= cap * MB && device as f64 <= total * MB && soft;
-            failed |= !ok;
-            println!(
-                "| {label} | {} | | {} | {} | | script {} MB before the reveal, cut: {}, refused: {} |",
-                mb(engine),
-                mb(device),
-                if ok { "pass" } else { "**fail**" },
-                mb(get("js_filled")),
-                field(&line, "cut"),
-                get("refused"),
-            );
+        (
+            "script-fill, QuickJS, S3: the same on the S3 config",
+            crate::heap_script::fill_page_js(true),
+            Some("--quickjs"),
+            true,
+        ),
+        (
+            "node flood, QuickJS: detached nodes until a RangeError, then a :hover reveal",
+            crate::heap_script::flood_page(false),
+            Some("--quickjs"),
+            false,
+        ),
+        (
+            "node flood, QuickJS, S3: the same on the S3 config",
+            crate::heap_script::flood_page(true),
+            Some("--quickjs"),
+            true,
+        ),
+    ];
+    for (label, page, extra, on_s3) in cases {
+        let (cap, tcap, caps) = if on_s3 {
+            (s3, total, &s3_caps)
         } else {
-            let err = String::from_utf8_lossy(&out.stderr);
-            println!(
-                "| {label} | over cap or failed | — | — | **fail**: {} | | |",
-                err.lines().find(|l| !l.trim().is_empty()).unwrap_or("")
-            );
-            failed = true;
+            (cap, total, &caps)
+        };
+        let mut flags: Vec<&str> = extra.into_iter().collect();
+        if on_s3 {
+            flags.push("--s3");
+        }
+        match spawn_script(wasm.as_deref(), Some(&page), &flags, caps) {
+            Ok(line) => {
+                let get = |k: &str| -> isize { field(&line, k).parse().expect("field") };
+                let (engine, device) = (get("engine_peak"), get("total_peak"));
+                let soft = get("refused") > 0 && (extra.is_some() || field(&line, "cut") == "true");
+                let ok = engine as f64 <= cap * MB && device as f64 <= tcap * MB && soft;
+                failed |= !ok;
+                println!(
+                    "| {label} | {} | | {} | {} | | script {} MB before the reveal, cut: {}, refused: {} |",
+                    mb(engine),
+                    mb(device),
+                    if ok { "pass" } else { "**fail**" },
+                    mb(get("js_filled")),
+                    field(&line, "cut"),
+                    get("refused"),
+                );
+            }
+            Err(err) => {
+                println!("| {label} | over cap or failed | — | — | **fail**: {err} | | |");
+                failed = true;
+            }
+        }
+    }
+    // htmx's corpus page, through the replayer: 10 s of its polling and its three buttons, then
+    // a navigation to the heaviest kind of page. The S3 row is the one the design left
+    // unmeasured (its 1 MB `js_heap`): the JS heap's peak against it and against the room the
+    // page leaves.
+    for on_s3 in [false, true] {
+        let (cap, caps, flags): (f64, &Vec<String>, Vec<&str>) = match on_s3 {
+            false => (cap, &caps, vec!["--htmx"]),
+            true => (s3, &s3_caps, vec!["--htmx", "--s3"]),
+        };
+        let label = format!(
+            "script-htmx{}: htmx's polling and buttons for 10 s, then a navigation to a 1.8 MB page",
+            if on_s3 { ", S3" } else { "" }
+        );
+        match spawn_script(wasm.as_deref(), None, &flags, caps) {
+            Ok(line) => {
+                let get = |k: &str| -> isize { field(&line, k).parse().expect("field") };
+                let engine = get("engine_peak").max(get("nav_engine_peak"));
+                let device = get("total_peak").max(get("nav_total_peak"));
+                let ok = engine as f64 <= cap * MB
+                    && device as f64 <= total * MB
+                    && field(&line, "running_after_nav") == "false"
+                    && get("js_after_nav") == 0;
+                failed |= !ok;
+                println!(
+                    "| {label} | {} | | {} | {} | | JS heap peak {} KB, live {} KB, of js_heap {} KB and a limit of {} KB; scripts running at the end of the run: {}; navigation: engine {} MB, JS bytes left {} |",
+                    mb(engine),
+                    mb(device),
+                    if ok { "pass" } else { "**fail**" },
+                    get("js_peak") >> 10,
+                    get("js_live") >> 10,
+                    get("js_heap") >> 10,
+                    get("js_limit") >> 10,
+                    field(&line, "running"),
+                    mb(get("nav_engine_peak")),
+                    get("js_after_nav"),
+                );
+            }
+            Err(err) => {
+                println!("| {label} | over cap or failed | — | — | **fail**: {err} | | |");
+                failed = true;
+            }
         }
     }
     if failed {
