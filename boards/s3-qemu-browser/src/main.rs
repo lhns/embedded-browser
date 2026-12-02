@@ -9,8 +9,8 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use embedded_browser::{
-    BlobStore, Browser, Config, Limits, LoadStatus, Net, NetError, Presented, ReqId, Request,
-    Response, ScriptHost,
+    BlobStore, Browser, Config, Limits, LoadStatus, Message, Net, NetError, Presented, ReqId,
+    Request, Response, ScriptHost, StreamEvent, StreamKind,
 };
 use embedded_browser_esp::{EspLcdPanel, EspNet, EspNetConfig, HeapReport, spawn_psram};
 use esp_idf_svc::eth::{BlockingEth, EspEth, EthDriver};
@@ -53,7 +53,10 @@ fn main() {
 }
 
 fn run(mut panel: EspLcdPanel, eth_up: bool) {
-    let net = EspNet::new(EspNetConfig::default()).expect("start HTTP workers");
+    let mut net = EspNet::new(EspNetConfig::default()).expect("start HTTP workers");
+    if eth_up {
+        stream_selftest(&mut net);
+    }
     let net = FlashNet {
         inner: net,
         next: 0,
@@ -203,6 +206,80 @@ impl Net for FlashNet {
         self.done.retain(|(i, _)| *i != id);
         self.inner.cancel(id);
     }
+
+    fn open(&mut self, request: Request, kind: StreamKind) -> Option<ReqId> {
+        self.inner.open(request, kind)
+    }
+
+    fn send(&mut self, id: ReqId, message: Message) {
+        self.inner.send(id, message);
+    }
+
+    fn close(&mut self, id: ReqId, code: u16) {
+        self.inner.close(id, code);
+    }
+
+    fn poll_stream(&mut self) -> Option<(ReqId, StreamEvent)> {
+        self.inner.poll_stream()
+    }
+}
+
+/// Next stream event within 15 s.
+fn next_event(net: &mut EspNet) -> Option<StreamEvent> {
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(15) {
+        if let Some((_, e)) = net.poll_stream() {
+            return Some(e);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    None
+}
+
+/// Streams against scripts/qemu-stream-server.py (the test script starts it in http mode).
+fn stream_selftest(net: &mut EspNet) {
+    let mut req = Request::get("http://10.0.2.2:8001/events", 0);
+    req.headers.push(("Cookie".into(), "sid=1".into()));
+    let ok = (|| {
+        net.open(req, StreamKind::EventSource)?;
+        let StreamEvent::Open { status: 200, headers, .. } = next_event(net)? else {
+            return None;
+        };
+        let cookie = headers.iter().any(|(k, v)| k == "set-cookie" && v == "s=1");
+        let mut body = Vec::new();
+        loop {
+            match next_event(net)? {
+                StreamEvent::Data(d) => body.extend(d),
+                StreamEvent::Closed(Ok(None)) => break,
+                _ => return None,
+            }
+        }
+        let body = String::from_utf8_lossy(&body).into_owned();
+        (cookie && body.contains("cookie=sid=1") && body.contains("second")).then_some(())
+    })();
+    println!("eb: stream sse: {}", if ok.is_some() { "ok" } else { "FAILED" });
+
+    let mut req = Request::get("ws://10.0.2.2:8002/", 0);
+    req.headers.push(("Cookie".into(), "sid=1".into()));
+    let ok = (|| {
+        let kind = StreamKind::WebSocket {
+            protocols: vec!["chat".into()],
+        };
+        let id = net.open(req, kind)?;
+        let StreamEvent::Open { status: 101, headers, protocol, .. } = next_event(net)? else {
+            return None;
+        };
+        if protocol.as_deref() != Some("chat") || !headers.iter().any(|(k, _)| k == "set-cookie") {
+            return None;
+        }
+        net.send(id, Message::Text("hi".into()));
+        net.send(id, Message::Binary(vec![1, 2, 3]));
+        (next_event(net)? == StreamEvent::Message(Message::Text("hi".into()))).then_some(())?;
+        (next_event(net)? == StreamEvent::Message(Message::Binary(vec![1, 2, 3]))).then_some(())?;
+        net.close(id, 1000);
+        matches!(next_event(net)?, StreamEvent::Closed(Ok(Some((1000, _))))).then_some(())
+    })();
+    println!("eb: stream ws: {}", if ok.is_some() { "ok" } else { "FAILED" });
 }
 
 /// QEMU's OpenCores Ethernet MAC, DHCP from QEMU's user-mode network.

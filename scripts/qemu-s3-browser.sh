@@ -100,6 +100,8 @@ for mode in $MODES; do
   if [[ $mode == http ]]; then
     python3 -m http.server 8000 --bind 127.0.0.1 --directory /src/testpages >$out/http.log 2>&1 &
     SPID=$!
+    python3 /src/scripts/qemu-stream-server.py >$out/stream-server.log 2>&1 &
+    SSPID=$!
     expect="eb: loading http://10.0.2.2:8000/dashboard.html"
   else
     expect="eb: loading flash:///dashboard.html"
@@ -134,7 +136,12 @@ PY
   fi
   kill $QPID 2>/dev/null || true
   wait $QPID 2>/dev/null || true
-  [[ -n $SPID ]] && kill $SPID 2>/dev/null || true
+  [[ -n $SPID ]] && kill $SPID $SSPID 2>/dev/null || true
+  if [[ $mode == http ]]; then
+    for t in sse ws; do
+      tr -d '\r' < $out/serial.log | grep -qxF "eb: stream $t: ok" || { echo "$mode: stream $t test failed"; status=1; }
+    done
+  fi
   if [[ ! -f $out/screen.ppm ]]; then echo "$mode: no READY"; status=1; continue; fi
   tr -d '\r' < $out/serial.log | grep -qxF "$expect" || { echo "$mode: expected '$expect'"; status=1; }
   if [[ $FEATURES == *js-bench* ]] && ! grep -q '^js: done' $out/serial.log; then
