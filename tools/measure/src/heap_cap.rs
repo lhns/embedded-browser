@@ -25,18 +25,14 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use std::collections::VecDeque;
-
 use embedded_browser::embedded_graphics_core::pixelcolor::{Gray2, Rgb565};
 use embedded_browser::instrument::{CUT_SHORT_ID, Mark, ON_MARK};
-use embedded_browser::{
-    Browser, Config, FileNet, Limits, Net, NetError, NoScripts, NoStore, PanelPixel, ReqId,
-    Request, Response,
-};
+use embedded_browser::{Browser, Config, FileNet, Limits, Net, NoScripts, NoStore, PanelPixel};
 
 use crate::alloc::{self, Cat};
 use crate::gen_pages::{
-    grid_page, long_pre_page, oversized_page, photo_page, prose_page, styled_pages, truncated_page,
+    bigdoc_page, grid_page, long_pre_page, oversized_page, photo_page, prose_page, styled_pages,
+    truncated_page,
 };
 use crate::{field, mb, opt, page_name, pages};
 
@@ -89,54 +85,6 @@ fn epaper_config() -> Config {
 /// What the e-paper engine and strips may use on the PaperS3: 8 MB of PSRAM less FastEPD's
 /// buffers (960 x 540 x 3/4 B) and the IDF estimate (0.8 MB), docs/plat/epaper.md section 6.
 const EPAPER_BUDGET: f64 = 8.0 * MB - 960.0 * 540.0 * 0.75 - 0.8 * MB;
-
-/// A [`FileNet`] that cuts a document over `cut` bytes at `cut` instead of refusing it, which
-/// is what `Request::truncate` will do (docs/m1/streaming-and-images.md, chunk A1): the S3
-/// rows then show the pages that A1 will make reach the heap. `usize::MAX` cuts nothing.
-struct CutNet {
-    inner: FileNet,
-    cut: usize,
-    next: u64,
-    done: VecDeque<(ReqId, Result<Response, NetError>)>,
-}
-
-impl CutNet {
-    fn new(cut: usize) -> Self {
-        Self {
-            inner: FileNet::default(),
-            cut,
-            next: 1 << 40,
-            done: VecDeque::new(),
-        }
-    }
-}
-
-impl Net for CutNet {
-    fn fetch(&mut self, mut request: Request) -> ReqId {
-        // The document is the request with the document cap; subresources have smaller ones.
-        if request.max_bytes != self.cut {
-            return self.inner.fetch(request);
-        }
-        self.next += 1;
-        request.max_bytes = usize::MAX;
-        let mut result = FileNet::serve(&request);
-        if let Ok(r) = &mut result {
-            r.body.truncate(self.cut);
-        }
-        let id = ReqId(self.next);
-        self.done.push_back((id, result));
-        id
-    }
-
-    fn poll(&mut self) -> Option<(ReqId, Result<Response, NetError>)> {
-        self.done.pop_front().or_else(|| self.inner.poll())
-    }
-
-    fn cancel(&mut self, id: ReqId) {
-        self.done.retain(|(i, _)| *i != id);
-        self.inner.cancel(id);
-    }
-}
 
 pub(crate) fn url_of(page: &str) -> String {
     let abs = std::path::absolute(page).expect("absolute path");
@@ -239,12 +187,8 @@ fn page_as<P: PanelPixel>(args: &[String]) {
     let keyboard = args.iter().any(|a| a == "--keyboard");
     let (settled, a, nav, b, strip_a, damage, shown, counts, images, kb) =
         alloc::in_phase(Cat::Dom, || {
-            let cut = if s3 {
-                config.limits.document_bytes
-            } else {
-                usize::MAX
-            };
-            let mut browser = Browser::new(config, CutNet::new(cut)).with_format::<P>();
+            // Documents over `document_bytes` arrive cut (`Request::truncate`).
+            let mut browser = Browser::new(config, FileNet::default()).with_format::<P>();
             let t0 = std::time::Instant::now();
             browser.load(&url);
             settle(&mut browser);
@@ -427,6 +371,7 @@ pub fn run(args: &[String]) {
         pages.push(photo_page());
         pages.push(oversized_page());
         pages.push(truncated.clone().expect("generated"));
+        pages.push(bigdoc_page());
         pages.push(long_pre_page());
         pages.push(prose_page());
         pages.push(grid_page());

@@ -29,8 +29,8 @@ pub(super) struct PageCut {
     pub(super) marks: Vec<(u32, u32)>,
     /// Input bytes parsed, if the parse stopped early.
     pub(super) parsed: Option<usize>,
-    /// Input bytes of the document.
-    pub(super) total: usize,
+    /// Input bytes of the document, unless the download was cut and the rest is unknown.
+    pub(super) total: Option<usize>,
     /// Nodes the parse created: the node slab keeps their slots after a cut.
     pub(super) nodes: usize,
     /// Whether the page was styled and cut once; until then images are held.
@@ -279,7 +279,7 @@ impl Engine {
 }
 
 /// Append the "page cut short" note at the end of the body.
-fn cut_short_note(doc: &mut BaseDocument, parsed: Option<usize>, total: usize) {
+fn cut_short_note(doc: &mut BaseDocument, parsed: Option<usize>, total: Option<usize>) {
     use blitz_dom::node::Attribute;
     use blitz_dom::{QualName, local_name, ns};
     let Some(body) = doc.query_selector("body").ok().flatten() else {
@@ -298,11 +298,14 @@ fn cut_short_note(doc: &mut BaseDocument, parsed: Option<usize>, total: usize) {
     let text = match parsed {
         Some(parsed) => {
             attrs.push(attr("data-shown", parsed.to_string()));
-            format!(
-                "Page cut short — showing the first {} KB of {} KB.",
-                parsed >> 10,
-                total >> 10
-            )
+            match total {
+                Some(total) => format!(
+                    "Page cut short — showing the first {} KB of {} KB.",
+                    parsed >> 10,
+                    total >> 10
+                ),
+                None => format!("Page cut short — showing the first {} KB.", parsed >> 10),
+            }
         }
         None => "Page cut short.".to_owned(),
     };
