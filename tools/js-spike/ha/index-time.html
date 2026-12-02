@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- Timing variant of index-trace.html (docs/js/home-assistant-real.md, "Time"): the same page
+     without the tracing hooks and the 9.5 s probe, so nothing but HA's frontend runs. -->
+<html><head><meta charset="utf-8"><title>Home Assistant</title>
+<script>
+// The stall's fix, page-side (?fix): the M0 stub defines Event.prototype.detail as a getter
+// without a setter, so HA's fireEvent (`new Event(...)`, then `event.detail = x`) throws in
+// strict mode. Browsers have no detail on Event.prototype; give it a setter.
+if (location.search.indexOf('nofix') < 0) (function () {
+  var d = Object.getOwnPropertyDescriptor(Event.prototype, 'detail');
+  Object.defineProperty(Event.prototype, 'detail', { configurable: true, enumerable: true,
+    get: function () { return Object.prototype.hasOwnProperty.call(this, '__detail') ? this.__detail : d.get.call(this); },
+    set: function (v) { Object.defineProperty(this, '__detail', { value: v, writable: true, configurable: true }); } });
+})();
+['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(function (k, i) { WebSocket.prototype[k] = i; });
+localStorage.setItem('hassTokens', JSON.stringify({hassUrl: 'http://homeassistant.local:8123', clientId: 'http://homeassistant.local:8123/', expires: 4102444800000, expires_in: 1800, refresh_token: 'synthetic', access_token: 'synthetic'}));
+</script>
+<script type="module" src="/frontend_latest/core.029a60ca115b44d9.js"></script>
+<script type="module" src="/frontend_latest/app.8ad4bce2a0adcd6a.js"></script>
+</head><body><home-assistant></home-assistant></body></html>
