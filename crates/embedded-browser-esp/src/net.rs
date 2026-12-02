@@ -426,7 +426,10 @@ impl Read for Transport {
         match n {
             0 => Err(io::ErrorKind::WouldBlock.into()),
             n if n > 0 => Ok(n as usize),
-            n => Err(io::Error::other(format!("transport read: error {n}"))),
+            // The peer closed or the socket failed: end of stream, as a TCP read gives, so
+            // tungstenite finishes a close handshake the peer ended with a FIN. A cut without
+            // a close handshake is still reported by tungstenite.
+            _ => Ok(0),
         }
     }
 }
