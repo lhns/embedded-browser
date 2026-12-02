@@ -55,9 +55,16 @@ esac
 "$tools-size" -A "$elf" > "$out/sections.txt"
 "$tools-nm" -S --size-sort -C "$elf" > "$out/nm.txt"
 python3 "$repo/scripts/size-attribution.py" 30 < "$out/nm.txt" > "$out/attribution.txt"
+# The linker map: the board's build.rs asks for firmware.map next to the ELF; if ESP-IDF's own
+# -Map came later on the command line, the newest map in the release dir is this link's.
 map=$CARGO_TARGET_DIR/$triple/release/firmware.map
+if [ ! -f "$map" ]; then
+  maps=$(find "$CARGO_TARGET_DIR/$triple/release" -maxdepth 6 -name '*.map' -print0 | xargs -0 -r ls -t)
+  echo "build-firmware: no firmware.map; maps, newest first:" $maps
+  map=$(echo "$maps" | head -1)
+fi
 map_status=0
-if [ -f "$map" ]; then
+if [ -n "$map" ] && [ -f "$map" ]; then
   cp "$map" "$out/firmware.map"
   # shellcheck disable=SC2086 # MAP_REQUIRE is a list of words
   python3 "$repo/scripts/map-attribution.py" "$out/firmware.map" ${MAP_REQUIRE:+--require $MAP_REQUIRE} \

@@ -21,7 +21,7 @@ if [[ ${1:-} != --inner ]]; then
   if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     docker build -f "$ROOT/docker/s3.Dockerfile" -t "$IMAGE" "$ROOT/docker"
   fi
-  MSYS_NO_PATHCONV=1 docker run --rm \
+  MSYS_NO_PATHCONV=1 docker run --rm -e BOARD="${BOARD:-p4-function-ev}" -e MAP_REQUIRE="${MAP_REQUIRE:-}" \
     -v "$ROOT":/src:ro -v "$OUT_DIR":/out -v "${EB_S3_CACHE:-eb-s3-cache}":/cache \
     "$IMAGE" bash /src/scripts/build-s3-hello.sh --inner
   exit $?

@@ -108,7 +108,14 @@ cp "$ELF" /out/firmware.elf
 # bundle, lwIP, ...) from the linker map (build.rs writes it next to the ELF).
 "$TOOLS/xtensa-esp32s3-elf-nm" -S --size-sort -C "$ELF" > /out/nm.txt
 python3 /src/scripts/size-attribution.py 30 < /out/nm.txt > /out/attribution.txt
-cp "$REL/firmware.map" /out/firmware.map
+MAP=$REL/firmware.map
+if [[ ! -f $MAP ]]; then
+  # ESP-IDF's own -Map may have come later on the command line: take the newest map.
+  maps=$(find "$REL" -maxdepth 6 -name '*.map' -print0 | xargs -0 -r ls -t)
+  echo "no firmware.map; maps, newest first:" $maps
+  MAP=$(echo "$maps" | head -1)
+fi
+cp "$MAP" /out/firmware.map
 python3 /src/scripts/map-attribution.py /out/firmware.map > /out/map-attribution.txt
 sed -n '1,20p' /out/map-attribution.txt
 sdk=$(ls -t "$CARGO_TARGET_DIR"/xtensa-esp32s3-espidf/release/build/esp-idf-sys-*/out/sdkconfig 2>/dev/null | head -1 || true)
