@@ -326,8 +326,7 @@ fn c_ws_probe() {
     unsafe {
         let mut cfg: sys::esp_websocket_client_config_t = std::mem::zeroed();
         cfg.uri = c"ws://10.0.2.2:8002/".as_ptr();
-        cfg.headers = c"Cookie: sid=1
-".as_ptr();
+        cfg.headers = c"Cookie: sid=1\r\n".as_ptr();
         cfg.subprotocol = c"chat".as_ptr();
         let c = sys::esp_websocket_client_init(&cfg);
         sys::esp_websocket_register_events(
