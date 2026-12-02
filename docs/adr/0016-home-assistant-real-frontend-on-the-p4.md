@@ -17,7 +17,7 @@ Date: 2026-12-02
 ## Decision
 - **The HA route is HA's own frontend on the P4.** We build a lean entrypoint from HA's source (Apache-2.0): one Lovelace view, no app shell.
   - It is emitted as classic scripts, so J2 gets no ES module loader.
-  - It ships in a flash data partition as precompiled bytecode, built with the firmware for one pinned HA release.
+  - It ships on the device as precompiled bytecode, built with the firmware for one pinned HA release: in a flash data partition by default, or on SD if the owner keeps room for OTA (owner questions 1 and 3 of the design).
   - A `Net` layer serves it under HA's origin, so J2's same-origin rule is unchanged.
 - **Integrate first, then replace.** The bundle renders in the real J2 host on the PC by the cheapest means for each wall. Each cheap means is then replaced as its measured cost dictates, behind go/stop gates on time and memory (G0–G3).
 - **The engine work this needs:**
@@ -43,7 +43,7 @@ Date: 2026-12-02
   - possibly a QuickJS fork;
   - a lean entrypoint and an rspack overlay to rebuild at every HA release.
 - **HA releases monthly,** and the panel's bundle is tied to one release. After an HA upgrade the panel shows a version banner until its firmware or partition is updated.
-- **Flash:** the P4 needs a larger app partition and a 4–6 MiB data partition. The real P4 image is already over 8 MiB (#82).
+- **Flash:** with the bundle on flash, the P4's 16 MB holds the app (about 9.5 MB) and a 4–6 MiB data partition, with no OTA slots. The real P4 image is already over 8 MiB (#82).
 - **Out of scope:** custom cards, which are ES modules loaded at run time.
 - **Memory pressure:**
   - Full GCs of a 12–15 MiB heap may take 70–300 ms on the P4 (an estimate), which G3 measures.

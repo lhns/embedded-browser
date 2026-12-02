@@ -51,7 +51,7 @@ The plan has three phases. Each ends at a gate.
 | `ResizeObserver` and `MutationObserver` | J2's logging stubs | native observers |
 | code RAM | eager, compiled from source on the PC | precompiled bytecode, then the lazy fork if G2 needs it |
 | stream bound | raised by the HA profile (configurable bound) | — |
-| memory and time | the HA profile's limits on the host | the same, refit on hardware |
+| memory and time | a measuring configuration with no caps (`page_heap` 64 MiB on the host, the heap-cap gate in report mode), so the eager bundle runs at all | the HA profile's limits, enforced once the levers G2 picks have landed |
 
 **The phase 0 deliverable:**
 - the lean bundle renders the default dashboard in the simulator against `eb-ha`, and one light toggle round-trips;
@@ -78,7 +78,8 @@ It reports:
 **Decision: no ES module loader.** We build our own lean entrypoint as classic scripts. J2's "no modules" (ADR 0011) stands.
 
 - **The entrypoint** (`tools/ha-lean/src/eb-main.ts`, about 150 lines, modelled on the Cast receiver's `hc-main` and `hc-lovelace`, #88 section 6):
-  - `HassElement` with the refresh token from `localStorage`;
+  - `HassElement` with HA's own `getAuth`, the tokens kept in `localStorage` as `hassTokens` (HA's format);
+  - **login:** when there are no tokens, a plain-DOM form runs HA's login flow (`/auth/login_flow`, then `/auth/token`). It is HA-lite's code, already run against `eb-ha` in #84. HA's own `authorize` entry is a second Lit app and is not built;
   - one Lovelace view: the stored dashboard, or `home`;
   - no Cast, no sidebar, no app shell, no editors and no `Worker`s (HA's sort worker is replaced by a synchronous call).
 - **The build:** HA's own `build-scripts/rspack.cjs` with an overlay.
@@ -89,7 +90,7 @@ It reports:
 - **Gate G0 (the shape of the single file):**
   - **Measured:** source bytes, function count and eager code RAM at 32-bit (`ha_real code`), against #88's stock figures (4.30 MiB of source, 10.90 MiB eager).
   - **The risk:** Lovelace reaches every card type, the more-info dialogs and the card editors through `import()`, and QuickJS compiles all of it eagerly.
-  - **Go on one file** if its source is at most about 5 MiB and its eager code at most about 12 MiB (the stock figures plus 10 %).
+  - **One file** if its source is at most about 5 MiB and its eager code at most about 12 MiB (the stock figures plus 10 %).
   - **Otherwise JSONP:** async chunks with `chunkFormat: 'array-push'` and `chunkLoading: 'jsonp'`. rspack's runtime then inserts `<script src>` elements.
 - **J2 then needs script-inserted scripts.** This is the phase 3 item already listed in j2-design section 5:
   - a `<script src>` inserted by JS is fetched (through the app mount or `Net`), run once, then fires `load` or `error`;
@@ -111,7 +112,7 @@ It reports:
 - **Also needed by Lit and HA** (the J2 host lacks them today): `document.createTreeWalker` (Lit walks every template instance with it), `document.importNode`, `Node.getRootNode({ composed })`, `Event.composedPath`.
 - **`ElementInternals`** (`attachInternals`): `setFormValue`, `setValidity`, `validity`, `willValidate`, `checkValidity` and `reportValidity`, plus `states` (a `CustomStateSet`). The ARIA members are stored only.
   - `:state()` is parsed by Stylo 0.24 in Servo mode (`NonTSPseudoClass::CustomState`). The fork matches it from the element's state set, a small patch with E1. HA's web components (webawesome) style with `:host(:state(...))`.
-- **Facade:** no new core calls for the registry. Upgrades need the host to learn of parser-created and cloned nodes, which it already does through wrapper creation.
+- **Facade:** no new core calls for the registry. The host makes wrappers on first access (`wrap_node`), so it does not see parser-made or cloned elements by itself. After `parse_fragment`, `set_inner_html`, `clone_node` and each insertion, it walks the new subtree through the facade's reads and upgrades the elements whose names are defined. The walk is bounded by the subtree; a page with no definitions skips it.
 - **Heap:** per-element state is JS, inside live data. The registry is counted by definitions (at most 1 024).
 
 ### 2.3 Shadow DOM (ADR 0017)
@@ -151,7 +152,10 @@ It reports:
   - `CSSStyleSheet` holds an `Arc<Stylesheet>`, parsed once by `replaceSync` or `replace`;
   - `adoptedStyleSheets` on a shadow root or the document sets that root's `AuthorStyles` (or the document's author sheets) to those `Arc`s.
 - **Interned `<style>` contents,** a backstop for the 63 `<style>` rules and for any library that takes the `<style>` path: a `<style>` in a shadow tree whose text hashes equal to a live sheet's reuses that sheet's `Arc<StylesheetContents>`. The key is a SipHash of the text plus its length; on a hit the text is compared.
-- **Phase 0's spike measures the difference** (E0, below): PR 892's model with Lit's `<style>` path against the adopted path, in parse time and heap on the dashboard.
+- **Phase 0's spike measures the difference** (E0, below), on PR 892's own base (upstream Blitz at its head, built locally, read only).
+  - **The page:** a synthetic one of 250 hosts in about 50 component kinds, each kind with about 12 rules.
+  - **Compared:** one `<style>` per root, against roots that share one parsed sheet by `Arc`, in parse time, restyle time and heap.
+  - **Also:** it reproduces the WPT crash, or not.
 
 **Interfaces:**
 - **Blitz fork:** `DocumentMutator::attach_shadow(host, mode) -> NodeId`, `Node::shadow_root`, `Node::composed_children()`, slot state (`assigned_nodes`, `assigned_slot`), per-root `AuthorStyles`, constructable sheet handles, and the Stylo hooks (`TShadowRoot`, `as_shadow_root`, `shadow_root`, `containing_shadow`, `containing_shadow_host`, `traversal_parent`, `slotted_nodes`, `assigned_slot`, `each_custom_state`, `has_part_attr`, `exports_any_part`).
@@ -203,7 +207,7 @@ It reports:
   - everything else in an `<svg>` is ignored and logged once.
   - That covers `ha-svg-icon` (MDI paths) and webawesome's icons.
 - **How:** kurbo parses `d` (`BezPath::from_svg`), and vello_cpu fills it at the element's content box, scaled from `viewBox`. No new dependency.
-- **The DOM:** `<svg>` subtrees are already parsed into the tree; layout gives `<svg>` a replaced box of its CSS size, default 24×24 for MDI, as `ha-svg-icon` sets.
+- **The DOM:** `<svg>` subtrees are parsed into the tree. With Blitz's `svg` off, what box `<svg>` gets today is not checked. S1 makes it a replaced box of its CSS size (`ha-svg-icon` sets 24×24) and paints into it.
 - **Gate:** goldens unchanged without SVG on the page; a new icon golden.
 
 ### 2.6 `ResizeObserver` and `MutationObserver`
@@ -212,7 +216,7 @@ It reports:
 
 - **`ResizeObserver`:**
   - **Core hook:** `ScriptHost::after_layout(&dyn Dom)`. The core calls it after each layout that ran with observers present.
-  - **Delivery:** the host compares each observed element's last content and border box sizes (from the last layout, `Dom::box_of`) and queues the entries. They are delivered in one JS entry before the next paint, in spec depth order. Notifications past the depth limit fire the spec's loop error.
+  - **Delivery:** the host compares each observed element's last content and border box sizes (from the last layout: the facade has `Dom::border_box`; H2 adds `Dom::content_box`) and queues the entries. They are delivered in one JS entry before the next paint, in spec depth order. Notifications past the depth limit fire the spec's loop error.
   - **Bounds:** observations are bounded by count (at most 4 096).
 - **`MutationObserver`:**
   - **Records:** made by the facade's mutation paths, which the host already sees: `childList`, `attributes` with `attributeFilter`, `characterData`, `subtree`, `oldValue`.
@@ -229,17 +233,28 @@ It reports:
   - The SD cache needs a per-device MAC, so it cannot be filled ahead, and it costs that compile once per bundle version per device.
   - A flash partition written with the firmware has the firmware's trust (OTA and flashing), so it needs no MAC, and it is mapped rather than read.
 - **The partition image (`ha-bundle`):**
-  - **Header:** magic `EBHA`, format version, the QuickJS build id of j2-design section 7, the frontend tag, the core version it was built for, and a SHA-256 of the payload (a corruption check, not a security one).
+  - **Header:** magic `EBHA`, format version, a **bytecode id**, the frontend tag, the core version it was built for, and a SHA-256 of the payload (a corruption check, not a security one).
   - **Payload:** the bytecode of each script; the static files (`index.html`, translations, icon packs used); the TZif files.
 - **Building it:** the bytecode is written by a host tool built from the same rquickjs-sys and QuickJS flags as the firmware, at 32-bit (wasm32-wasip1, as the heap gate).
-  - **Check at boot:** the header's build id against the firmware's. A mismatch makes the app mount refuse the bundle, and the page shows a "bundle does not match this firmware" note.
-  - **Risk:** whether QuickJS-ng bytecode written on wasm32 loads on RISC-V. Both are 32-bit little-endian, and `JS_WriteObject` writes atoms as strings. Chunk Q1 checks it in P4 QEMU before anything depends on it.
+  - **The bytecode id** is narrower than j2-design section 7's build id, which includes the target triple and the git hash, so a blob written on wasm32 could never match it. It covers what the bytecode format depends on:
+    - the QuickJS-ng and rquickjs-sys versions;
+    - QuickJS's `BC_VERSION`;
+    - the C flags that change the engine's objects;
+    - pointer width and byte order;
+    - the lazy fork's revision, if patched.
+  - **Check at boot:** the header's bytecode id against the firmware's. A mismatch makes the app mount refuse the bundle, and the page shows a "bundle does not match this firmware" note.
+  - **Risk:** whether QuickJS-ng bytecode written on wasm32 loads and runs on RISC-V. Both are 32-bit little-endian, and `JS_WriteObject` writes atoms as strings. Chunk C5 checks it in P4 QEMU in phase 0, because the partition and the lazy fork rest on it.
+  - **If it fails:** the device compiles the source from the partition once per bundle version, and keeps the bytecode in the SD cache of j2-design section 7 (device MAC). That is a cold load of an estimated 11–22 s, once.
 - **The app mount** (core, `ha-profile` feature) is a `Net` layer outside the cache, like `RouteNet`:
   - **What it serves:** for one configured origin and path prefix, `http://<ha>:8123/eb-ha/<frontend tag>/`, it answers GETs from the partition.
   - **What passes:** every other URL on that origin (the WebSocket, `/api`, `/auth`) goes to the network unchanged.
   - **Origin:** the page's origin is HA's, so the same-origin rule (j2-design section 6) is untouched.
-  - **Bytecode:** a script whose bytes come from the mount carries its bytecode handle, and the host loads it with `Engine::from_bytecode`. Its `unsafe` contract holds: the bytes come from this build, checked by build id.
-- **Flash:** an estimated 4–6 MiB for the partition. #88: stripped bytecode is 5.29 MiB for the stock graph, less for a lean one. Flash layout is owner question 3.
+  - **Bytecode:** a script whose bytes come from the mount carries its bytecode handle, and the host loads it with `Engine::from_bytecode`. Its `unsafe` contract holds: the bytes come from this build, checked by bytecode id.
+- **Flash:** an estimated 4–6 MiB for the partition. #88: stripped bytecode is 5.29 MiB for the stock graph, less for a lean one.
+  - **The board** (`boards/p4-function-ev/partitions.csv`): 16 MB of flash, a 14 MB factory app slot with no OTA, and 1.9 MB of `storage`. The real image is 8.58 MB (#82).
+  - **So it fits** with the factory slot cut to about 9.5 MB, but then there is no room for OTA slots.
+  - **If OTA is wanted:** the partition moves to SD, with a signature checked at install (a new dependency) or the device MAC after a first verified copy.
+  - Flash layout is owner question 3.
 
 ### 2.8 Lazy-function QuickJS fork
 
@@ -332,6 +347,7 @@ So at `F` = 24 both levers are expected to be needed, unless G0 measures the lea
 - **No automatic reload:** J2's rule that a reload can loop stands.
 
 **Heap-cap tier `p4-ha`:**
+- **Report only until the levers land.** Before G2's levers are built, the eager bundle does not fit (above). The tier reports from C4 on and is enforced once Q2 and I1, or whichever G2 picks, are in.
 - **What it runs:** the heap-cap gate (wasm32, allocator-enforced caps) with the replay of the lean bundle against the 125- and 500-entity fixtures.
 - **Caps:** the profile's `page_heap` + 2.0 for the engine, and `F` less the transient terms for the device total.
 - **Where:** it runs in the CI job that builds the bundle (section 5).
@@ -384,7 +400,7 @@ Times on the host are scaled by the P4 factor of 10–20× (docs/m1/truncate.md)
 
 | gate | after | go | stop (back to the owner) |
 |---|---|---|---|
-| **G0** bundle shape | C0 | single file: source ≤ 5 MiB and eager code ≤ 12 MiB | the lean graph is no smaller than stock: the entry pulls the app shell; fix the entry before anything else |
+| **G0** bundle shape | C0 | **one file** if source ≤ 5 MiB and eager code ≤ 12 MiB; otherwise **JSONP** (H3 moves into phase 0) | the chunks the dashboard loads under JSONP are no smaller than stock's 4.30 MiB: the entry pulls the app shell, so fix the entry before anything else |
 | **G1** integrated | C4 | live data ≤ 9.5 + (`F` − 24) MiB at 125 entities, and the dashboard renders and toggles; load ≤ 2 s on the host (≤ 40 s P4 est., before precompiled bytecode) | live data more than 2.5 MiB over the go line (no route fits even with every lever), or the page needs an API the plan has no chunk for. In between: back to the owner with the numbers |
 | **G2** levers | E2, Q1, L1 | the measured code and `Intl` terms decide: lazy fork (Q2) if code is over its share, native `Intl` (I1) if the polyfills are; both expected at `F` = 24 | the total with both levers' estimated savings is still over `page_heap` |
 | **G3** hardware | D1 | firmware-truth `F` ≥ the profile's sum; warm load to first render ≤ 10 s; toggle touch→pixel p95 ≤ 300 ms; full GC at the steady heap ≤ 200 ms; no abort in a 24 h soak against `eb-ha` | any of them missed by more than 2×. Smaller misses go to fix chunks (GC threshold tuning, collection at idle) |
@@ -401,26 +417,27 @@ Worker-sized, with what each needs. Up to 4 builders at once; each row says what
 
 | # | chunk (proposed node) | phase | needs | parallel with | size | done when |
 |---|---|---|---|---|---|---|
-| C0 | `ha-lean-build` | 0 | — | C1, C2 | 1 wk | `ha.toml`, `tools/ha-lean/` (entry, rspack overlay), the CI job and artifact; G0 numbers |
+| C0 | `ha-lean-build` | 0 | — | C1, C2 | 1 wk | `ha.toml`, `tools/ha-lean/` (entry with the login form, rspack overlay), the CI job and artifact; G0 numbers |
 | C1 | `ha-eb-ha-fixtures` | 0 | — | C0, C2 | 3–5 d | `eb-ha.sh`, fixtures recorded in CI (125 and 500 entities), the replay harness against the artifact |
 | C2 | `j2-web-components-basics` | 0 | — | C0, C1 | 2 wk | custom elements, `ElementInternals` storage, `createTreeWalker`, `importNode`, `composedPath`, the Shadow DOM and `adoptedStyleSheets` shims (section 1), the J2 stub log on the bundle |
 | C3 | `ha-profile` | 0 | C2's feature names | after C0 starts | 1 wk | the features, `Limits::p4_ha`, `stream_bytes`, the time budgets, the app mount (from a host folder for now), the out-of-memory screen |
-| C4 | `ha-integrate` | 0 | C0–C3 | — | 1 wk | the phase 0 deliverable (section 1); **G1** |
-| E0 | `eng-shadow-spike` | 0 (time-boxed 3 d) | — | C0–C2 | 3 d | PR 892's model on our fork, Lit's `<style>` path against the adopted path: parse time, heap, the WPT crash reproduced or not |
+| C4 | `ha-integrate` | 0 | C0–C3 | — | 1 wk | the phase 0 deliverable (section 1), in the measuring configuration; **G1** |
+| C5 | `ha-bytecode-probe` | 0 | — | C0–C2 | 2–3 d | bytecode written by the wasm32 tool (htmx, the J2 corpus, one bundle chunk) loads and runs in P4 QEMU with the same results; the bytecode id defined |
+| E0 | `eng-shadow-spike` | 0 (time-boxed 3 d) | — | C0–C2 | 3 d | section 2.3's spike on PR 892's own base: a synthetic many-root page, per-root `<style>` against a shared sheet, the WPT crash reproduced or not |
 | E1 | `eng-shadow-dom` | 1 | G1, E0 | Q1, H2, S1 | 3–5 wk | section 2.3's fork side, `::slotted`, `::part`, `:state()`, the walk table, exact goldens; ADR 0009 amendment with the pin |
 | E2 | `eng-constructable-sheets` | 1 | E1 | H1 | 1–2 wk | `CSSStyleSheet`, `adoptedStyleSheets`, interned `<style>` contents, cache teardown |
 | H1 | `j2-shadow-bindings` | 1 | E1 | E2 | 1–2 wk | the host side of 2.3: bindings, slots, retargeting, sweep and anchors across roots; the shim removed |
 | H2 | `j2-observers` | 1 | G1 | E1, Q1, S1 | 1–2 wk | section 2.6 |
 | S1 | `eng-svg-path-icons` | 1 | G1 | E1, Q1, H2 | 1 wk | section 2.5 |
-| Q1 | `ha-bundle-partition` | 1 | C3 | E1, H2, S1 | 1–2 wk | section 2.7: the image, the build id check, bytecode through the mount, the wasm32-to-RISC-V load check in P4 QEMU |
-| L1 | `eng-ledger-shadow` | 1 | E2, H1 | — | 1 wk | section 3's refit and the `p4-ha` heap-cap tier in CI; **G2** |
+| Q1 | `ha-bundle-partition` | 1 | C3, C5 | E1, H2, S1 | 1–2 wk | section 2.7: the image, the bytecode id check, bytecode through the mount, the partition table (after owner question 3) |
+| L1 | `eng-ledger-shadow` | 1 | E2, H1 | — | 1 wk | section 3's refit and the `p4-ha` heap-cap tier in CI (report only); **G2** |
 | H3 | `j2-script-inserted` | 1, if G0 or G1 says | C4 | any | 1 wk | section 2.1's JSONP path |
 | Q2 | `js-quickjs-lazy` | 1, if G2 says | G2, Q1 | I1 | 2–4 wk | section 2.8 |
 | I1 | `js-intl-native` | 1, if G2 says | G2 | Q2 | 2–3 wk | section 2.4 |
 | D1 | `ha-p4-device` | 2 | L1 (and Q2 and I1 if built), fw-truth (#82) | — | 1–2 wk | the profile on P4 hardware, firmware-truth `F`, flash, times, GC, the 24 h soak; **G3** |
 
 **Builders at once:**
-- phase 0: C0, C1, C2 and E0 (E0 is short), then C3, then C4;
+- phase 0: C0, C1 and C2, with C5 and E0 (both short) beside them, then C3, then C4;
 - phase 1: E1, Q1, H2 and S1, then E2 and H1, then L1;
 - after G2: Q2 and I1 in parallel.
 
@@ -434,10 +451,10 @@ The fork chunks (E1, E2, S1) work on separate fork branches and are pinned toget
    - **The alternative:** HA's `/local/`, as HA-lite was. It needs no flash partition, but the user copies files into HA, and a cold compile happens once per version.
    - Device by default?
 2. **Version drift.** When HA is upgraded, the panel runs a bundle built for the previous release, with a banner, until a firmware (or partition) update arrives. Acceptable, or must the update be same-day?
-3. **P4 flash layout.** The real P4 image is already 8.58 MB, over 8 MiB (#82), and this adds:
+3. **P4 flash layout.** The board has 16 MB: a 14 MB factory slot (no OTA) and 1.9 MB of `storage`. The real image is 8.58 MB (#82), and this adds:
    - the web-components code, the fork's Shadow DOM and SVG paths, and native `Intl` (an estimated 0.3–0.8 MiB of app);
    - a 4–6 MiB data partition.
 
-   This needs a larger app partition and the data partition, within the board's flash.
+   The factory slot cut to about 9.5 MB fits it all, with no OTA. If OTA slots are wanted, the bundle goes to SD (section 2.7). Which one?
 4. **Custom cards** (HACS and `/local/` resources) are out: they are ES modules loaded at run time. Confirm they are a non-goal, at least until G3.
 5. **Locales.** English first, with HA's English translations. Other languages later, through the native `Intl` data and HA's translation files in the partition?
