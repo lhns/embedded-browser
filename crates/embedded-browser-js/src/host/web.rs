@@ -214,8 +214,14 @@ fn run_storage(cx: &mut HostCx, memory: &Rc<RefCell<Memory>>, session: bool, op:
                 cx.net.store().put(&key, &area.encode());
             }
         }
-    } else if let Some(slot) = memory.borrow_mut().areas.last_mut() {
-        slot.1 = area;
+    } else {
+        // The area goes back where `last` put its place (an empty one is not kept).
+        let mut m = memory.borrow_mut();
+        if area.items.is_empty() {
+            m.areas.pop();
+        } else if let Some(slot) = m.areas.last_mut() {
+            slot.1 = area;
+        }
     }
     out
 }
@@ -569,18 +575,33 @@ pub(crate) fn named_controls(d: &dyn Dom, form: NodeHandle) -> Vec<(NodeHandle, 
         .collect()
 }
 
-/// The `get` trap of the prototype above `HTMLFormElement.prototype`: a name that no member
-/// has reaches here, and a control of that name answers (`form.fieldName`); a list when
-/// several share it (radio buttons). Anything else is what `Reflect.get` gives.
+/// The `get` trap of the prototype above `HTMLFormElement.prototype`: it sees the names no
+/// member, expando or inherited member has. What `Reflect.get(target, key, receiver)` finds
+/// is the answer; when that is `undefined` and a control has the name, the control answers
+/// (`form.fieldName`), a list when several share it (radio buttons). So a control's name never
+/// shadows a member (a browser lets it), and the selector query runs only for a name that
+/// nothing else has.
 pub(crate) fn form_trap_get<'js>(
     ctx: &Ctx<'js>,
     _this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let (target, key, receiver) = (args.get(0), args.get(1), args.get(2));
+    let s = shared(ctx)?;
+    let get = bind::kept(ctx, &s, Keep::ReflectGet)?
+        .ok_or_else(|| Exception::throw_internal(ctx, "no Reflect.get"))?;
+    let found = table::call_fn(
+        ctx,
+        &get,
+        &Value::new_undefined(ctx.clone()),
+        &[target, key.clone(), receiver.clone()],
+    )?;
+    if !found.is_undefined() {
+        return Ok(found);
+    }
     let name = key.as_string().and_then(|k| k.to_string().ok());
     if let (Some(name), Some(form)) = (name, bind::node_handle(&receiver)) {
-        let found: Vec<NodeHandle> = bind::on_node(ctx, &receiver, |d, _| {
+        let controls: Vec<NodeHandle> = bind::on_node(ctx, &receiver, |d, _| {
             named_controls(d, form)
                 .into_iter()
                 .filter(|(_, n)| n.as_deref() == Some(name.as_str()))
@@ -588,21 +609,13 @@ pub(crate) fn form_trap_get<'js>(
                 .collect()
         })?
         .unwrap_or_default();
-        match found.as_slice() {
+        match controls.as_slice() {
             [] => {}
             [one] => return bind::wrap_node(ctx, Some(*one)),
-            _ => return wrap_list(ctx, found),
+            _ => return wrap_list(ctx, controls),
         }
     }
-    let s = shared(ctx)?;
-    let get = bind::kept(ctx, &s, Keep::ReflectGet)?
-        .ok_or_else(|| Exception::throw_internal(ctx, "no Reflect.get"))?;
-    table::call_fn(
-        ctx,
-        &get,
-        &Value::new_undefined(ctx.clone()),
-        &[target, key, receiver],
-    )
+    Ok(found)
 }
 
 pub(crate) fn select_options(d: &dyn Dom, select: NodeHandle) -> Vec<NodeHandle> {

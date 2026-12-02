@@ -309,6 +309,17 @@ fn htmx(args: &[String]) {
             virtual_time(&mut b, &mut clock, 3_000.0);
         }
         b.render_raw(&mut fb, w);
+        // The three taps landed on the buttons: each made its request.
+        let hits = ["/door/toggle", "/details", "/setpoint"]
+            .iter()
+            .filter(|p| b.net().requests.iter().any(|r| r.url.ends_with(**p)))
+            .count();
+        let polls = b
+            .net()
+            .requests
+            .iter()
+            .filter(|r| r.url.ends_with("/status"))
+            .count();
         let running = b.host().is_running();
         let (js_peak, js_live) = (b.host().heap_peak().unwrap_or(0), meter.used());
         let limit = meter.limit();
@@ -319,14 +330,16 @@ fn htmx(args: &[String]) {
         b.render_raw(&mut fb, w);
         let nav = alloc::snapshot();
         let still = (b.host().is_running(), meter.used());
-        (running, js_peak, js_live, limit, page, nav, still)
+        (
+            running, js_peak, js_live, limit, page, nav, still, hits, polls,
+        )
     });
     alloc::set_caps(isize::MAX, isize::MAX);
-    let (running, js_peak, js_live, limit, page, nav, still) = r;
+    let (running, js_peak, js_live, limit, page, nav, still, hits, polls) = r;
     println!(
         "page=script-htmx{} engine_peak={} total_peak={} js_peak={js_peak} js_live={js_live} \
          js_heap={js_heap} js_limit={limit} running={running} nav_engine_peak={} nav_total_peak={} \
-         js_after_nav={} running_after_nav={}",
+         js_after_nav={} running_after_nav={} taps_hit={hits} polls={polls}",
         if s3 { "-s3" } else { "" },
         rel(page.engine_peak),
         rel(page.peak),

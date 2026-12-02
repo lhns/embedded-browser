@@ -414,15 +414,17 @@ fn the_dashboard_reads_its_theme_from_local_storage_after_a_reload() {
     b.host_mut()
         .queue_eval("localStorage.setItem('theme', 'dark')");
     b.tick();
-    let kept = b.store().clone();
-    let mut again = open(kept);
+    // A new browser on the same store: the dashboard's `localStorage.getItem('theme')` at load
+    // adds the class.
+    let mut again = open(b.store().clone());
+    let lines = Rc::new(RefCell::new(Vec::<String>::new()));
+    let l = lines.clone();
+    again.set_logger(move |line| l.borrow_mut().push(line.message));
     again
         .host_mut()
         .queue_eval("console.log('body ' + document.body.className)");
     again.tick();
-    // `localStorage.getItem('theme') === 'dark'` ran at load and added the class.
-    let reloaded = again.store().clone();
-    assert!(reloaded.0.borrow().keys().any(|k| k.starts_with("ls.http")));
+    assert_eq!(*lines.borrow(), ["body dark"]);
 }
 
 #[test]

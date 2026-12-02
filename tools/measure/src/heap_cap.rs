@@ -741,11 +741,13 @@ pub fn run(args: &[String]) {
                 let device = get("total_peak").max(get("nav_total_peak"));
                 let ok = engine as f64 <= cap * MB
                     && device as f64 <= total * MB
+                    && get("taps_hit") == 3
+                    && get("polls") >= 5
                     && field(&line, "running_after_nav") == "false"
                     && get("js_after_nav") == 0;
                 failed |= !ok;
                 println!(
-                    "| {label} | {} | | {} | {} | | JS heap peak {} KB, live {} KB, of js_heap {} KB and a limit of {} KB; scripts running at the end of the run: {}; navigation: engine {} MB, JS bytes left {} |",
+                    "| {label} | {} | | {} | {} | | JS heap peak {} KB, live {} KB, of js_heap {} KB and a limit of {} KB; scripts running at the end of the run: {}; navigation: engine {} MB, JS bytes left {}; taps that hit: {} of 3, polls: {} |",
                     mb(engine),
                     mb(device),
                     if ok { "pass" } else { "**fail**" },
@@ -756,6 +758,8 @@ pub fn run(args: &[String]) {
                     field(&line, "running"),
                     mb(get("nav_engine_peak")),
                     get("js_after_nav"),
+                    get("taps_hit"),
+                    get("polls"),
                 );
             }
             Err(err) => {

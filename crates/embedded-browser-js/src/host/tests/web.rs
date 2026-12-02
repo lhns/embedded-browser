@@ -172,8 +172,8 @@ fn local_storage_on_a_store_is_per_origin_and_kept_across_pages() {
             "console.log('theme', localStorage.getItem('theme'), localStorage.length)",
         );
     }
-    // Back on the first origin the value is there, and `sessionStorage` is not (a tab's
-    // session is per origin).
+    // Back on the first origin the value is there, and so is its `sessionStorage`: the host
+    // keeps each origin's session across the visits to others.
     b.load("http://dev.local/");
     for _ in 0..50 {
         b.tick();
@@ -305,7 +305,8 @@ fn select_value_options_and_selected_index() {
 fn a_form_answers_to_its_field_names() {
     let mut p = Page::open(
         "<form id=f><input name=a value=1><input id=bid value=2><input type=radio name=r value=x><input type=radio name=r value=y>
-           <button name=go>Go</button></form><script>0</script>",
+           <button name=go>Go</button></form>
+         <form id=g name=gname><input name=id value=x><input name=remove><input name=sub value=s></form><script>0</script>",
     );
     let got = p.run(
         "const f = document.getElementById('f');
@@ -314,14 +315,19 @@ fn a_form_answers_to_its_field_names() {
                      f.elements.a === f.a, f instanceof HTMLElement, f instanceof HTMLFormElement,
                      typeof f.addEventListener, f.name === '', f.querySelector('input') === f.a);
          f.a.value = '9'; console.log(f.a.value);
-         const late = document.createElement('input'); late.name = 'late'; f.appendChild(late); console.log(f.late === late)",
+         const late = document.createElement('input'); late.name = 'late'; f.appendChild(late); console.log(f.late === late);
+         const g = document.getElementById('g');
+         console.log(g.id, typeof g.remove, g.name, g.sub.value, typeof g.addEventListener)",
     );
     assert_eq!(
         got,
         [
             "1 2 BUTTON 2 y undefined 5 true true true function true true",
             "9",
-            "true"
+            "true",
+            // A member wins over a control of the same name; a name that is no member is the
+            // control's.
+            "g function gname s function"
         ],
         "{:?}",
         p.lines()
