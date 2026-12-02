@@ -46,7 +46,7 @@ mod cut;
 mod damage;
 mod host;
 mod input;
-mod load;
+pub(crate) mod load;
 mod render;
 
 #[cfg(any(test, feature = "alloc-tag"))]

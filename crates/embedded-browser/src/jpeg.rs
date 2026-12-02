@@ -19,17 +19,25 @@ impl Header {
         u64::from(self.width) * u64::from(self.height)
     }
 
+    /// The output size at 1/`div` (1, 2, 4 or 8): DCT scaling rounds up.
+    pub fn scaled(&self, div: u32) -> (u32, u32) {
+        (self.width.div_ceil(div), self.height.div_ceil(div))
+    }
+
     /// Heap the decode peaks at, besides the encoded bytes: the decoded component planes (1 B
     /// per sample) and the output; a progressive frame's coefficients (2 B each) too. Then the
-    /// output and its RGBA expansion, if the allocator cannot grow the buffer in place.
-    pub fn decode_peak(&self) -> usize {
-        let px = self.pixels() as usize;
+    /// output and its RGBA expansion, if the allocator cannot grow the buffer in place. At
+    /// 1/`div` the planes and the output shrink; a progressive frame's coefficients do not.
+    pub fn decode_peak(&self, div: u32) -> usize {
+        let (w, h) = self.scaled(div);
+        let px = w as usize * h as usize;
         let coefficients = if self.progressive {
             128 * self.blocks
         } else {
             0
         };
-        let decode = coefficients + 64 * self.blocks + self.out_bytes * px;
+        let planes = 64 * self.blocks / (div * div) as usize;
+        let decode = coefficients + planes + self.out_bytes * px;
         decode.max((self.out_bytes + 4) * px)
     }
 }
@@ -98,13 +106,38 @@ fn frame(seg: &[u8], progressive: bool) -> Option<Header> {
     })
 }
 
-/// Decode at full size into RGBA8. The decoder goes before the expansion, and with it a
-/// progressive frame's coefficients; the expansion reuses the output buffer.
+/// Decode at full size into RGBA8.
+#[cfg(test)]
 pub(crate) fn decode(bytes: &[u8], header: &Header) -> Result<Vec<u8>, String> {
-    let mut out = jpeg_decoder::Decoder::new(bytes)
-        .decode()
-        .map_err(|e| e.to_string())?;
-    let px = header.pixels() as usize;
+    decode_scaled(bytes, header, 1).map(|(_, rgba)| rgba)
+}
+
+/// Decode at 1/`div` (1, 2, 4 or 8) of the size into RGBA8, with the output size: at most
+/// `header.scaled(div)` (a very thin image can come out smaller on one axis, and the charge
+/// holds). The decoder goes before the expansion, and with it a progressive frame's
+/// coefficients; the expansion reuses the output buffer.
+pub(crate) fn decode_scaled(
+    bytes: &[u8],
+    header: &Header,
+    div: u32,
+) -> Result<((u32, u32), Vec<u8>), String> {
+    let mut decoder = jpeg_decoder::Decoder::new(bytes);
+    let (mut w, mut h) = (header.width, header.height);
+    if div > 1 {
+        let (rw, rh) = header.scaled(div);
+        // The decoder picks the smallest scale that gives at least this on one axis.
+        let got = decoder
+            .scale(rw as u16, rh as u16)
+            .map_err(|e| e.to_string())?;
+        (w, h) = (u32::from(got.0), u32::from(got.1));
+        if w > rw || h > rh {
+            return Err(format!("JPEG: scaled to {w} x {h}, over {rw} x {rh}"));
+        }
+    }
+    let mut out = decoder.decode().map_err(|e| e.to_string())?;
+    // The coefficients of a progressive frame go before the expansion moves the buffer.
+    drop(decoder);
+    let px = w as usize * h as usize;
     if px == 0 || out.len() % px != 0 {
         return Err(format!("JPEG: {} bytes for {px} pixels", out.len()));
     }
@@ -134,5 +167,5 @@ pub(crate) fn decode(bytes: &[u8], header: &Header) -> Result<Vec<u8>, String> {
         };
         out[4 * p..4 * p + 4].copy_from_slice(&rgba);
     }
-    Ok(out)
+    Ok(((w, h), out))
 }
