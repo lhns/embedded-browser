@@ -14,6 +14,8 @@ build = "build.rs"
 harness = ["rquickjs/loader"]
 # The device measurement suite and its embedded corpus.
 bench = ["harness"]
+# A `Net` that replays the corpus fixtures (`replay`), for tools/measure; tests have it always.
+replay = []
 # For cross builds (ESP32), where no pre-generated bindings exist.
 bindgen = ["rquickjs/bindgen"]
 
@@ -33,8 +35,8 @@ rquickjs = { version = "0.14.0", default-features = false, features = ["std", "a
 rquickjs = { version = "0.14.0", default-features = false, features = ["disable-assertions"] }
 
 [dev-dependencies]
-# The host's tests drive timers on a virtual clock.
-embedded-browser = { path = "../embedded-browser", features = ["test-clock"] }
+# The host's tests drive timers on a virtual clock, and the soak counts the page's nodes.
+embedded-browser = { path = "../embedded-browser", features = ["test-clock", "alloc-tag"] }
 
 [[example]]
 name = "bench"

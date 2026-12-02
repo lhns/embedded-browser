@@ -515,6 +515,40 @@ fn navigation_unloads_the_host_and_runs_the_next_page() {
     assert_eq!(calls(&b).started[1][0].source, "b");
 }
 
+#[test]
+fn the_host_navigates_after_its_call_and_goes_back() {
+    let net = SiteNet::default()
+        .page(URL, "<script>a</script>")
+        .page("http://t/b.html", "<script>b</script>");
+    // Relative, and another origin is allowed: a navigation is not a request. Other schemes
+    // are ignored.
+    let mut visits = 0;
+    let host = Mock {
+        on_start: Some(Box::new(move |cx, scripts| {
+            visits += 1;
+            if scripts[0].source == "a" && visits == 1 {
+                cx.net.navigate("javascript:alert(1)");
+                cx.net.navigate("b.html");
+            } else if scripts[0].source == "b" {
+                cx.net.back();
+            }
+        })),
+        ..Mock::default()
+    };
+    let mut b = open(Config::default(), net, host, URL);
+    // `b.html` ran its start, which went back to `a`: three starts in all.
+    for _ in 0..50 {
+        b.tick();
+    }
+    let starts: Vec<_> = calls(&b)
+        .started
+        .iter()
+        .map(|s| s[0].source.clone())
+        .collect();
+    assert_eq!(starts, ["a", "b", "a"]);
+    assert_eq!(b.url(), Some(URL));
+}
+
 // ---- the facade ----
 
 /// Open `page` and run `f` in the host's `start`.

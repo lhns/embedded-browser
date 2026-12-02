@@ -21,6 +21,12 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Tasmota's and ESPHome's scripts are not committed (licences): fetched here, pinned and
+      # checked, so their corpus tests run instead of skipping. A digest mismatch fails the job; a
+      # network failure is a warning and the tests skip.
+      - name: Fetch the third-party corpus scripts
+        if: runner.os == 'Linux'
+        run: python3 tools/js-spike/fetch_corpus.py --no-ha --skip-on-network-error
       - run: cargo test --workspace
       # The device measurement suite (feature bench) is not enabled by any workspace member.
       - run: cargo clippy -p embedded-browser-js --all-targets --all-features -- -D warnings
@@ -104,6 +110,7 @@ jobs:
               - 'crates/**'
               - 'testpages/**'
               - 'tools/measure/**'
+              - 'tools/js-spike/fetch_corpus.py'
               - 'Cargo.lock'
               - '.github/workflows/ci.yml'
             s3:
@@ -148,6 +155,26 @@ jobs:
       - name: Heap cap
         shell: bash
         run: ./target/release/measure heap-cap --wasm target/wasm32-wasip1/release/measure.wasm --cap-mb 12 --total-cap-mb 18 --s3-mb 4 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The simulated 24 hours of the J2 corpus (docs/js/j2-design.md section 9) in a release build:
+  # every timer wake is a tick with a style and layout pass, which takes the better part of an
+  # hour in a debug build. `cargo test` runs a short version of the same code.
+  js-soak:
+    needs: changes
+    if: needs.changes.outputs.heap == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Fetch the third-party corpus scripts
+        run: python3 tools/js-spike/fetch_corpus.py --no-ha --skip-on-network-error
+      - name: 24 virtual hours of each item
+        env:
+          EB_SOAK: day
+        shell: bash
+        run: cargo test -p embedded-browser-js --release soak -- --nocapture --test-threads=1 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
 
   # P4 firmware cross-build in the Docker image (ADR 0006) and the app image size gate.
   cross-p4:

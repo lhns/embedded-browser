@@ -10,6 +10,22 @@ use embedded_browser::{Browser, Config, LogLevel, LogLine, NoStore, ScriptHost, 
 
 use super::{HostOptions, QuickJsHost};
 
+/// A `BlobStore` over a shared map, for tests of what a store keeps across pages.
+#[derive(Clone, Default)]
+pub(crate) struct MapStore(pub(crate) Rc<RefCell<std::collections::HashMap<String, Vec<u8>>>>);
+
+impl embedded_browser::BlobStore for MapStore {
+    fn get(&mut self, key: &str) -> Option<Vec<u8>> {
+        self.0.borrow().get(key).cloned()
+    }
+    fn put(&mut self, key: &str, value: &[u8]) {
+        self.0.borrow_mut().insert(key.to_owned(), value.to_vec());
+    }
+    fn remove(&mut self, key: &str) {
+        self.0.borrow_mut().remove(key);
+    }
+}
+
 type B = Browser<FixtureNet, NoStore, QuickJsHost>;
 
 const URL: &str = "http://dev.local/";
@@ -263,7 +279,7 @@ fn table_members_check_this_and_arguments_and_reflect_attributes() {
         p.info(),
         [
             "TypeError TypeError TypeError no error",
-            "renamed true style,dataset,hidden,innerText",
+            "renamed true style,dataset,hidden,innerText,focus,blur,getBoundingClientRect,scrollIntoView",
             "function 1 querySelector true"
         ]
     );
@@ -579,3 +595,4 @@ fn the_stack_probe_page_recurses_to_the_limit_and_parses_at_depth() {
         .unwrap();
 }
 mod dom;
+mod web;

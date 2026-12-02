@@ -13,10 +13,10 @@ publish = false
 svg = ["blitz-dom/svg", "blitz-paint/svg"]
 
 [dependencies]
-embedded-browser = { path = "../../crates/embedded-browser", features = ["alloc-tag", "bench"] }
+embedded-browser = { path = "../../crates/embedded-browser", features = ["alloc-tag", "bench", "test-clock"] }
 # QuickJS for `js-heap` (the engine's heap count against the allocator's) and the script rows
 # of `heap-cap`. Its C builds for wasm32-wasip1 with the wasi-sdk rquickjs-sys downloads.
-embedded-browser-js = { path = "../../crates/embedded-browser-js" }
+embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["replay"] }
 # Minimal Blitz: no system fonts, no ICU text-transform, no a11y, no net, no SVG.
 # `floats` is on because real articles need it (it is not in Blitz's defaults).
 blitz-dom = { version = "=0.3.0-beta.6", default-features = false, features = ["floats"] }

@@ -53,6 +53,8 @@ pub(crate) enum Data<'js> {
     Ws(Box<stream::Ws>),
     /// An inert event target (`xhr.upload`).
     Target,
+    /// `localStorage` (false) or `sessionStorage` (true).
+    Storage(bool),
 }
 
 // SAFETY: the only lifetime is 'js, and it is replaced as a whole.
@@ -79,7 +81,7 @@ impl<'js> Trace<'js> for Native<'js> {
                 r.signal.trace(tracer);
             }
             Data::Response(r) => r.headers.trace(tracer),
-            Data::Es(_) | Data::Ws(_) | Data::Target => {}
+            Data::Es(_) | Data::Ws(_) | Data::Target | Data::Storage(_) => {}
         }
     }
 }
@@ -118,6 +120,7 @@ pub(crate) enum Tag {
     Es,
     Ws,
     Target,
+    Storage,
 }
 
 impl Data<'_> {
@@ -133,6 +136,7 @@ impl Data<'_> {
             Data::Es(_) => Tag::Es,
             Data::Ws(_) => Tag::Ws,
             Data::Target => Tag::Target,
+            Data::Storage(_) => Tag::Storage,
         }
     }
 }
@@ -172,6 +176,7 @@ pub(crate) enum Proto {
     Response,
     Es,
     Ws,
+    Storage,
 }
 
 /// A `Native` of the given interface.
@@ -909,7 +914,7 @@ const INTERFACES: [(&str, Proto); 11] = [
 pub(crate) fn install(ctx: &Ctx, shared: &std::rc::Rc<Shared>) -> Result<()> {
     let new = || Object::new(ctx.clone());
     // In `Proto` order.
-    let protos = (0..14).map(|_| new()).collect::<Result<Vec<_>>>()?;
+    let protos = (0..15).map(|_| new()).collect::<Result<Vec<_>>>()?;
     let at = |p: Proto| &protos[p as usize];
     // Network events are plain objects; `instanceof Event` holds through the DOM's `Event`.
     at(Proto::Event).set_prototype(Some(&super::node::proto(
@@ -938,6 +943,7 @@ pub(crate) fn install(ctx: &Ctx, shared: &std::rc::Rc<Shared>) -> Result<()> {
         (Proto::Response, On::Response),
         (Proto::Es, On::Es),
         (Proto::Ws, On::Ws),
+        (Proto::Storage, On::Storage),
     ] {
         table::install(ctx, at(p), on)?;
     }

@@ -12,6 +12,9 @@ mod quickjs;
 pub mod bench;
 #[cfg(feature = "harness")]
 pub mod harness;
+/// A `Net` that replays a corpus item's fixtures (tests, `tools/measure`).
+#[cfg(any(test, feature = "replay"))]
+pub mod replay;
 
 pub use host::{HostOptions, QuickJsHost};
 pub use quickjs::QuickJs;

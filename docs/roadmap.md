@@ -276,8 +276,8 @@ flowchart TB
 | QuickJS script host and size probe | ✔ done · mixed | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. |
 | Table-driven bindings for the S3 | ✔ done · unrated | Make each script-visible property and method cost far less flash, so more of the script features fit on the S3. |
 | Choose the S3's font coverage | ✔ done · n/a | Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit. |
-| Corpus pages and a simulated day | ○ next | Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing. |
-| Scripts in the board firmware | ⛔ blocked | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. |
+| ESPHome v1's log stops the page | ⚠ open | ESPHome's page appends every log line to one element; after about six hours its scripts are stopped and the page stops following the device, where the design says the log should just stop growing. |
+| Scripts in the board firmware | ○ next | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. |
 | P4 script speed and soak | ⛔ blocked | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. |
 | Cache compiled scripts on storage | ⛔ blocked | Keep compiled scripts on the SD card so pages load faster, but only if the hardware shows that compiling is too slow. |
 | Scripts for small dashboard pages | ⛔ blocked | Give scripts a small DOM and the web calls small dashboards use. |
@@ -292,7 +292,7 @@ flowchart TB
 **host**
 
 - `js-defect-noscript-shown`: Noscript text shows when scripts run
-- `js-j2-corpus-soak`: Corpus pages and a simulated day
+- `js-defect-esphome-log-stop`: ESPHome v1's log stops the page
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
 - `plat-epd-e3-page-flip`: Page flipping instead of dragging
@@ -302,6 +302,7 @@ flowchart TB
 **docker**
 
 - `js-defect-s3-gcc-mismatch`: Mixed GCC releases on the ESP32-S3
+- `js-j2-on-device`: Scripts in the board firmware
 - `plat-defect-p4-qemu-alloc-abort`: Unexplained 64 MB allocation abort
 - `plat-epd-e5-s3-qemu`: E-paper estimates on S3 emulator
 <!-- END GENERATED: ready-now -->
@@ -335,7 +336,7 @@ Generated on 2026-12-02.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 32 done</summary>
+<details><summary><b>Dec 2026</b>: 33 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -365,6 +366,7 @@ Generated on 2026-12-02.
 - `eng-engine-split`: Split the engine file into modules (✔ done · unrated). Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it.
 - `eng-image-b1a-jpeg-decoder`: jpeg-decoder replaces zune-jpeg (✔ done · unrated). Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller.
 - `eng-stream-a1-cut-instead-of-refuse`: Cut big pages, do not refuse (✔ done · unrated). A page larger than the size limit shows its first part with a note, instead of an error page.
+- `js-j2-corpus-soak`: Corpus pages and a simulated day (✔ done · unrated). Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing.
 - `js-j2-dom-bindings`: DOM bindings and events for scripts (✔ done · unrated). Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity.
 - `plat-defect-esp-spi-bounce`: SPI panels reuse a busy buffer (✔ fixed). On SPI and I80 displays the transfer buffer is reused before the previous transfer finished.
 - `plat-epd-e1-pixel-format`: Pixel formats beyond RGB565 (✔ done · unrated). The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported.
@@ -448,7 +450,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 62 nodes (50 done, 4 next, 1 blocked, 6 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 24 nodes (12 done, 4 next, 7 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 32 nodes (17 done, 3 next, 6 blocked, 2 parked, 4 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 33 nodes (18 done, 4 next, 5 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)
 <!-- END GENERATED: tracks -->
