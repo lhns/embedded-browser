@@ -19,6 +19,10 @@ harness = false
 # `js-bench` adds the device measurement suite (docs/js/quickjs-emulated.md).
 js = ["dep:embedded-browser-js"]
 js-bench = ["js", "embedded-browser-js/bench"]
+# The HTTPS test (scripts/qemu-s3-browser.sh, mode https): the page from the job's TLS server,
+# verified against the certificate bundle with the job's test CA added
+# (sdkconfig.defaults.tls-test), with the heap during the handshake. Never in a gated image.
+https-test = []
 
 [dependencies]
 # fonts-wgl4: the S3 ships the WGL4 font subset (crates/embedded-browser-assets/fonts-wgl4).

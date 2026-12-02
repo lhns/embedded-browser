@@ -29,6 +29,11 @@ const PAGE: &[u8] = include_bytes!("../../../testpages/dashboard.html");
 const FLASH_URL: &str = "flash:///dashboard.html";
 /// The host as seen from QEMU's user-mode network (slirp).
 const HTTP_URL: &str = "http://10.0.2.2:8000/dashboard.html";
+/// The network page: over TLS from the job's server in the HTTPS test.
+#[cfg(not(feature = "https-test"))]
+const NET_URL: &str = HTTP_URL;
+#[cfg(feature = "https-test")]
+const NET_URL: &str = "https://10.0.2.2:8443/dashboard.html";
 
 fn main() {
     sys::link_patches();
@@ -53,7 +58,12 @@ fn main() {
 }
 
 fn run(mut panel: EspLcdPanel, eth_up: bool) {
-    let net = EspNet::new(EspNetConfig::default()).expect("start HTTP workers");
+    #[cfg_attr(not(feature = "https-test"), allow(unused_mut))]
+    let mut net = EspNet::new(EspNetConfig::default()).expect("start HTTP workers");
+    #[cfg(feature = "https-test")]
+    if eth_up {
+        tls::probe(&mut net);
+    }
     let net = FlashNet {
         inner: net,
         next: 0,
@@ -65,15 +75,15 @@ fn run(mut panel: EspLcdPanel, eth_up: bool) {
     #[cfg(not(feature = "js"))]
     let mut browser = browser;
     let t = Instant::now();
-    // Over HTTP if the host serves the page, else the copy in flash. `eb: loading` names
-    // the page that ends up shown (the QEMU script checks it).
+    // Over the network if the host serves the page, else the copy in flash. `eb: loading`
+    // names the page that ends up shown (the QEMU script checks it).
     let mut url = FLASH_URL;
     if eth_up {
-        browser.load(HTTP_URL);
-        settle(&mut browser, Duration::from_secs(30));
-        println!("eb: try {HTTP_URL}: {:?}", browser.load_status());
+        browser.load(NET_URL);
+        settle(&mut browser, Duration::from_secs(60));
+        println!("eb: try {NET_URL}: {:?}", browser.load_status());
         if *browser.load_status() == LoadStatus::Loaded {
-            url = HTTP_URL;
+            url = NET_URL;
         }
     }
     println!("eb: loading {url}");
@@ -221,6 +231,77 @@ fn ethernet() -> Result<BlockingEth<EspEth<'static, esp_idf_svc::eth::OpenEth>>,
         ip.ip
     );
     Ok(eth)
+}
+
+/// The HTTPS test's measurements: one fetch at a time straight through [`EspNet`], with the
+/// heap's low-water mark over just that fetch (ESP-IDF's local minimum-free monitor). The
+/// plain-HTTP fetch of the same page is the baseline; the `.local` fetch checks that lwIP
+/// resolves mDNS names (the job runs a responder, which QEMU's user network may not reach).
+#[cfg(feature = "https-test")]
+mod tls {
+    use std::time::{Duration, Instant};
+
+    use embedded_browser::{Net, Request};
+    use embedded_browser_esp::EspNet;
+    use esp_idf_svc::sys;
+
+    const URLS: [&str; 3] = [
+        super::HTTP_URL,
+        "https://10.0.2.2:8443/dashboard.html",
+        "https://eb-test.local:8443/dashboard.html",
+    ];
+
+    pub fn probe(net: &mut EspNet) {
+        for url in URLS {
+            fetch(net, url);
+        }
+    }
+
+    fn free(caps: u32) -> (usize, usize) {
+        // SAFETY: plain queries of the allocator's statistics.
+        unsafe {
+            (
+                sys::heap_caps_get_free_size(caps),
+                sys::heap_caps_get_minimum_free_size(caps),
+            )
+        }
+    }
+
+    fn fetch(net: &mut EspNet, url: &str) {
+        let (int_free, _) = free(sys::MALLOC_CAP_INTERNAL);
+        let (ps_free, _) = free(sys::MALLOC_CAP_SPIRAM);
+        // SAFETY: resets the heaps' minimum-free marks to now until the matching stop.
+        sys::esp!(unsafe { sys::heap_caps_monitor_local_minimum_free_size_start() })
+            .expect("heap monitor");
+        let t = Instant::now();
+        let id = net.fetch(Request::get(url, 512 << 10));
+        let result = loop {
+            match net.poll() {
+                Some((done, result)) if done == id => break Some(result),
+                Some(_) => {}
+                None if t.elapsed() > Duration::from_secs(90) => break None,
+                None => std::thread::sleep(Duration::from_millis(1)),
+            }
+        };
+        let ms = t.elapsed().as_millis();
+        let (_, int_min) = free(sys::MALLOC_CAP_INTERNAL);
+        let (_, ps_min) = free(sys::MALLOC_CAP_SPIRAM);
+        // SAFETY: ends the monitor started above.
+        unsafe { sys::heap_caps_monitor_local_minimum_free_size_stop() };
+        let outcome = match result {
+            Some(Ok(r)) => format!("{} {} bytes", r.status, r.body.len()),
+            Some(Err(e)) => format!("error {e:?}"),
+            None => "timeout".into(),
+        };
+        // Peaks above the use before the fetch, in bytes: what this connection needed.
+        println!(
+            "eb: tls fetch {url}: {outcome} in {ms} ms; internal peak +{} B (free before {} B), \
+             psram peak +{} B",
+            int_free.saturating_sub(int_min),
+            int_free,
+            ps_free.saturating_sub(ps_min)
+        );
+    }
 }
 
 /// Page scripts in QuickJS-ng (crates/embedded-browser-js): the host on the engine thread,

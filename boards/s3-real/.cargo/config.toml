@@ -1,0 +1,17 @@
+[build]
+# The software-atomics S3 spec (ADR 0007): every atomic is an ESP-IDF libcall, PSRAM-safe.
+target = "targets/xtensa-esp32s3-espidf.json"
+
+[target.'cfg(target_os = "espidf")']
+linker = "ldproxy"
+rustflags = ["--cfg", "espidf_time64"]
+
+[unstable]
+build-std = ["std", "panic_abort"]
+json-target-spec = true
+
+[env]
+MCU = "esp32s3"
+ESP_IDF_VERSION = "v5.5.5"
+# The Docker build copies the crate outside the repo; esp-idf-sys finds sdkconfig.defaults here.
+CARGO_WORKSPACE_DIR = { value = "", relative = true }

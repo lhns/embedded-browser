@@ -5,7 +5,11 @@
 #   flash  no HTTP server: the firmware renders the copy of testpages/dashboard.html in flash
 #   http   the script serves testpages/ on the container's port 8000; the firmware fetches the
 #          page over QEMU's user network (OpenCores Ethernet) and renders that
-# Both must match the same golden.
+#   https  (FEATURES=https-test) the same over TLS from port 8443: the script makes a throwaway
+#          test CA and server certificate (out/tls, never committed), the build adds the CA to the
+#          certificate bundle (sdkconfig.defaults.tls-test), the firmware logs the heap during
+#          the handshake and tries eb-test.local through an mDNS responder
+# All must match the same golden.
 #
 #   scripts/qemu-s3-browser.sh                  build, run both modes, compare
 #   scripts/qemu-s3-browser.sh --update-golden  write the golden from the flash run
@@ -14,7 +18,7 @@
 #      EB_S3_CACHE (volume or host dir for target dir, ESP-IDF tools, cargo registry; default eb-s3-cache),
 #      OUT_DIR (default out/qemu-s3-browser), MODES (default "flash http"), FUZZ (per-channel %, default 2),
 #      MAX_DIFF_PX (default 0.1% of pixels), READY_TIMEOUT (s, default 900),
-#      FEATURES (cargo features of the board, e.g. js or js-bench; default none). With js the
+#      FEATURES (cargo features of the board, e.g. js, js-bench or https-test; default none). With js the
 #      firmware runs the stack probe page's scripts first, and the run needs its log line; with
 #      js-bench it also runs the JS measurements before that, and the run needs "js: done".
 set -euo pipefail
@@ -30,11 +34,28 @@ if [[ ${1:-} != --inner ]]; then
   if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     docker build -f "$ROOT/docker/s3.Dockerfile" -t "$IMAGE" "$ROOT/docker"
   fi
+  sdkconfig=
+  if [[ " ${MODES:-} " == *" https "* ]]; then
+    # A throwaway CA and a server certificate for the guest's view of the host (IP 10.0.2.2,
+    # and eb-test.local for the mDNS try), made per run; the CA goes into the test image only.
+    tls=$OUT_DIR/tls && rm -rf "$tls" && mkdir -p "$tls"
+    MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/CN=embedded-browser test CA" \
+      -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+      -keyout "$tls/ca.key" -out "$tls/ca.pem" 2>/dev/null
+    MSYS_NO_PATHCONV=1 openssl req -newkey rsa:2048 -nodes -subj "/CN=10.0.2.2" \
+      -keyout "$tls/server.key" -out "$tls/server.csr" 2>/dev/null
+    printf '%s\n' "subjectAltName=IP:10.0.2.2,DNS:eb-test.local" "basicConstraints=CA:FALSE" \
+      "extendedKeyUsage=serverAuth" > "$tls/ext.cnf"
+    openssl x509 -req -days 7 -in "$tls/server.csr" -CA "$tls/ca.pem" -CAkey "$tls/ca.key" -CAcreateserial \
+      -extfile "$tls/ext.cnf" -out "$tls/server.pem" 2>/dev/null
+    chmod -R a+r "$tls"
+    sdkconfig="sdkconfig.defaults;sdkconfig.defaults.tls-test"
+  fi
   # MSYS_NO_PATHCONV stops Git Bash on Windows from rewriting the container paths.
   MSYS_NO_PATHCONV=1 docker run --rm --name "eb-s3-browser-$$" \
     -v "$ROOT":/src:ro -v "$OUT_DIR":/out -v "${EB_S3_CACHE:-eb-s3-cache}":/cache \
     -e MODES="${MODES:-flash http}" -e FUZZ="${FUZZ:-2}" -e READY_TIMEOUT="${READY_TIMEOUT:-900}" \
-    -e FEATURES="${FEATURES:-}" \
+    -e FEATURES="${FEATURES:-}" ${sdkconfig:+-e ESP_IDF_SDKCONFIG_DEFAULTS="$sdkconfig"} \
     ${MAX_DIFF_PX:+-e MAX_DIFF_PX="$MAX_DIFF_PX"} ${CI:+-e CI=1} \
     "$IMAGE" bash /src/scripts/qemu-s3-browser.sh --inner "${1:-}" && status=0 || status=$?
   if [[ ${1:-} == --update-golden && -f $OUT_DIR/flash/screen.png ]]; then
@@ -83,6 +104,18 @@ REL=$CARGO_TARGET_DIR/xtensa-esp32s3-espidf/release
 ELF=$REL/s3-qemu-browser
 TOOLS=$(dirname "$(ls /home/esp/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32s3-elf-nm)")
 cp "$ELF" /out/firmware.elf
+# Size attribution: Rust crates from the symbols, C libraries (Wi-Fi, mbedTLS, the certificate
+# bundle, lwIP, ...) from the linker map (build.rs writes it next to the ELF).
+"$TOOLS/xtensa-esp32s3-elf-nm" -S --size-sort -C "$ELF" > /out/nm.txt
+python3 /src/scripts/size-attribution.py 30 < /out/nm.txt > /out/attribution.txt
+cp "$REL/firmware.map" /out/firmware.map
+python3 /src/scripts/map-attribution.py /out/firmware.map > /out/map-attribution.txt
+sed -n '1,20p' /out/map-attribution.txt
+sdk=$(ls -t "$CARGO_TARGET_DIR"/xtensa-esp32s3-espidf/release/build/esp-idf-sys-*/out/sdkconfig 2>/dev/null | head -1 || true)
+if [[ -n $sdk ]]; then
+  cp "$sdk" /out/sdkconfig
+  grep -E '^CONFIG_(LWIP_DNS_SUPPORT_MDNS_QUERIES|MBEDTLS_CERTIFICATE_BUNDLE|MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE.*)=' /out/sdkconfig || true
+fi
 "$TOOLS/xtensa-esp32s3-elf-objdump" -d --no-show-raw-insn "$ELF" | python3 /src/scripts/scan-xtensa-realign.py
 espflash save-image --chip esp32s3 --flash-size 16mb --partition-table partitions.csv "$ELF" /out/app.bin \
   | tee /out/save-image.txt
@@ -101,6 +134,13 @@ for mode in $MODES; do
     python3 -m http.server 8000 --bind 127.0.0.1 --directory /src/testpages >$out/http.log 2>&1 &
     SPID=$!
     expect="eb: loading http://10.0.2.2:8000/dashboard.html"
+  elif [[ $mode == https ]]; then
+    # Plain HTTP too: the firmware's baseline fetch for the TLS heap figures.
+    python3 -m http.server 8000 --bind 127.0.0.1 --directory /src/testpages >$out/http.log 2>&1 &
+    SPID=$!
+    python3 /src/scripts/qemu-tls-servers.py /src/testpages /out/tls/server.pem /out/tls/server.key >$out/https.log 2>&1 &
+    SPID="$SPID $!"
+    expect="eb: loading https://10.0.2.2:8443/dashboard.html"
   else
     expect="eb: loading flash:///dashboard.html"
   fi
@@ -134,7 +174,9 @@ PY
   fi
   kill $QPID 2>/dev/null || true
   wait $QPID 2>/dev/null || true
+  # shellcheck disable=SC2086 # one or two pids
   [[ -n $SPID ]] && kill $SPID 2>/dev/null || true
+  [[ $mode == https ]] && { grep -E '^(https|mdns):' $out/https.log || true; }
   if [[ ! -f $out/screen.ppm ]]; then echo "$mode: no READY"; status=1; continue; fi
   tr -d '\r' < $out/serial.log | grep -qxF "$expect" || { echo "$mode: expected '$expect'"; status=1; }
   if [[ $FEATURES == *js-bench* ]] && ! grep -q '^js: done' $out/serial.log; then
