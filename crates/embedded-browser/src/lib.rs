@@ -114,7 +114,7 @@ pub use panel::{
 pub use pixel::PanelPixel;
 pub use script::{
     Dom, DomError, DomRect, HostCx, HostNet, JsMeter, LogLevel, LogLine, NoScripts, NodeKind,
-    PageScript, ScriptHost, ScriptPolicy,
+    PageScript, ScriptHost, ScriptPolicy, js_slack,
 };
 
 use embedded_graphics_core::draw_target::DrawTarget;

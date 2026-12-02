@@ -4,8 +4,8 @@
 //! at the next navigation. Every call into JS goes through [`Page::enter`]: it lends the
 //! bindings the core's [`HostCx`], moves the JS stack limit's origin to the current stack
 //! (`JS_UpdateStackTop`) and arms the time budget. After each entry the page is stopped,
-//! and stays a static page, when it ran out of memory, was interrupted three times or used
-//! up its load budget.
+//! and stays a static page, when it ran out of memory, was interrupted three times within a
+//! minute or used up its load budget.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use embedded_browser::{
     DomEvent, EventKind, HostCx, JsMeter, LogLevel, LogLine, NetError, NodeHandle, Outcome,
-    PageScript, ReqId, Response, ScriptHost, StreamEvent,
+    PageScript, ReqId, Response, ScriptHost, StreamEvent, js_slack,
 };
 use rquickjs::{Array, Ctx, Persistent, Value, qjs};
 
@@ -51,7 +51,8 @@ pub struct HostOptions {
     /// Time inside JS from the first page script to the end of the `load` handlers. Past it
     /// the page's scripts are stopped.
     pub load_ms: u32,
-    /// The page's scripts are stopped at this many interrupted entries.
+    /// The page's scripts are stopped at this many interrupted entries within a minute of
+    /// engine clock.
     pub interrupts: u32,
 }
 
@@ -228,7 +229,8 @@ struct Page {
     loading: bool,
     /// Time inside JS while loading.
     load_time: Duration,
-    interrupts: u32,
+    /// Engine clock of the latest interrupted entries, at most `HostOptions::interrupts`.
+    interrupts: Vec<u64>,
     meter: JsMeter,
     /// The engine clock at the last periodic collection, and whether JS ran since.
     last_gc: u64,
@@ -248,6 +250,8 @@ struct Entry {
     elapsed: Duration,
     out_of_memory: bool,
     interrupted: bool,
+    /// The engine clock at the entry.
+    at_ms: u64,
 }
 
 impl Page {
@@ -289,7 +293,7 @@ impl Page {
             engine,
             loading: true,
             load_time: Duration::ZERO,
-            interrupts: 0,
+            interrupts: Vec::new(),
             meter: meter.clone(),
             last_gc: 0,
             ran: false,
@@ -330,7 +334,10 @@ impl Page {
         let deadline = start + Duration::from_millis(budget_ms.into());
         self.engine.set_deadline(Some(deadline));
         shared.deadline.set(Some(deadline));
-        let mut end = Entry::default();
+        let mut end = Entry {
+            at_ms: cx.now_ms,
+            ..Entry::default()
+        };
         self.engine.context().with(|ctx| {
             // SAFETY: the runtime is alive and used on this thread only. Without rquickjs's
             // `parallel` feature nothing else moves the stack top, so the 256 KB limit
@@ -361,16 +368,23 @@ impl Page {
             }
         }
         if end.interrupted {
-            self.interrupts += 1;
-            if self.interrupts >= options.interrupts {
-                return Some(format!("interrupted {} times", self.interrupts));
+            // A window, not the page's lifetime: a handler that passes its budget now and then
+            // (one that grows with the page) is not a runaway; three in a row of a minute are.
+            let since = end.at_ms.saturating_sub(INTERRUPT_WINDOW_MS);
+            self.interrupts.retain(|&t| t >= since);
+            self.interrupts.push(end.at_ms);
+            let n = self.interrupts.len();
+            if n >= options.interrupts as usize {
+                return Some(format!("interrupted {n} times within a minute"));
             }
         }
         if end.out_of_memory {
-            // Out of memory may be a spike that is garbage now; stop only if it is not.
+            // Out of memory may be a spike that is garbage now; stop only if it is not: when
+            // the heap cannot take its slack more, which the page side always leaves it
+            // (`js_slack`), so only the scripts' own bytes can get it there.
             self.engine.gc();
             let used = self.engine.heap().current;
-            if used > self.meter.limit() / 4 * 3 {
+            if used + js_slack(used) > self.meter.limit() {
                 return Some(format!("out of memory, {} KB in use", used / 1024));
             }
         }
@@ -389,6 +403,9 @@ impl Page {
 
 /// Engine-clock time between periodic collections.
 const GC_MS: u64 = 10_000;
+
+/// Interrupted entries count toward the stop within this much engine clock.
+const INTERRUPT_WINDOW_MS: u64 = 60_000;
 
 /// Lends the core's context to the bindings for one entry, and takes it back on drop (also
 /// when unwinding).

@@ -69,3 +69,13 @@ Owner decision. The decision's fixed reservation now holds for the first cut onl
   - Later cuts depend on GC timing; the first cut stays deterministic.
   - A cut page's scripts get the hold-back's room, which settles the open "no room for script-created nodes on a cut page" item.
   - A full GC of a multi-MB heap may pass the 30 ms tick budget on the P4 (an estimated 25–100 ms at 5 MB). A ceiling on the JS share is open.
+
+## Amendment (2026-12-02): the scripts' share of the shared budget
+Proposed in the fix of `js-defect-esphome-log-stop` and `js-defect-node-flood-slab`, for the coordinator's and the owner's review (docs/js/j2-design.md section 16). The first amendment's invariant (ledger plus live JS bytes within `page_heap`) holds; what the page side may take of it changes:
+- **A claim, not just the live bytes:** DOM writes, later cuts and resource deliveries leave the scripts their live bytes, plus `js_slack` (an eighth of the heap, 64 KB to 1 MB), plus two copies of the longest string that crossed the facade on the page. The page's own writes can no longer leave the JS heap out of memory: a full page refuses its writes (`RangeError`), and its scripts keep running.
+- **Out of memory stops the scripts only when the heap, after a collection, cannot take `js_slack` more** (the 75 % of the limit before). The page side always leaves that much, so only the scripts' own bytes get there.
+- **Three interrupts within a minute** of engine clock stop the scripts, not three over the page's life: a handler whose work grows with the page may pass its budget now and then.
+- **The facade recounts** the page from the tree when a write would not fit or the JS limit gets tight, so charges that only grow between two cut checks (repeated `innerHTML +=`) no longer fill the budget with copies that are gone.
+- **Slots:** facade creates stop at `Limits::dom_nodes` slab slots, and one that would double the slab's buffer needs room for the new buffer.
+
+Consequences: a page whose scripts hold most of the room loses that slack of laid-out content at its next cut; a page that reads or writes long strings keeps two of them as slack for its life.
