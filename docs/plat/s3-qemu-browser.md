@@ -34,7 +34,7 @@ S3 tier settings (`src/main.rs`): bands of 32 rows, `strip_margin` 64, limits we
   certificate bundle. `fetch` queues; worker threads (2, 24 KB stacks in PSRAM) do the blocking I/O; `poll`
   drains completions on the engine thread. Queues are `Mutex` + `Condvar`, not `std::sync::mpsc`, whose
   64-byte-aligned `CachePadded` would hit the Xtensa realignment bug. It does not follow redirects (the core does, `wire.rs`), enforces `max_bytes` while reading, and sends no `Accept-Encoding` (no gzip decoder yet).
-  `file:` URLs are read like `FileNet`. HTTP verified in QEMU; HTTPS compiles and links but is untested.
+  `file:` URLs are read like `FileNet`. HTTP and HTTPS verified in QEMU (HTTPS against a test CA in the bundle, [firmware-size.md](firmware-size.md)).
 - **`touch`**: `TouchController` trait, `TouchTracker` (down/move/up from successive reads) and minimal FT6x36 and
   GT911 drivers over `embedded_hal::i2c::I2c`. **Unverified**: compile-checked only; QEMU has no I2C touch model.
 - `spawn_psram` (thread with its stack in PSRAM) and `HeapReport` (internal and PSRAM use and peak).
@@ -72,7 +72,8 @@ tier's 4 MB engine budget (the host heap-cap gate measures the dashboard at abou
 
 App image 7,508,416 bytes (7.16 MiB; 7.06 MiB before the BlobStore merge), 51 % of the 14 MB factory partition, under the 8 MiB budget
 (`budget.toml`, `[s3-qemu-browser]`, checked in CI). That is the full Noto fonts, all three image codecs, lwIP,
-Ethernet, esp_http_client, mbedTLS and the certificate bundle; Wi-Fi is not linked (QEMU has none). The realign
+Ethernet, esp_http_client, mbedTLS and the certificate bundle; Wi-Fi is not linked (QEMU has none), so the image as it would
+ship is larger ([firmware-size.md](firmware-size.md): `s3-real`, over 8 MiB). The realign
 scan finds 0 functions, so std's `CachePadded` and the rest of the new code are clear of the Xtensa bug.
 
 ### Internal RAM: malloc threshold 0
@@ -93,12 +94,11 @@ The heap lines are printed right after the first render, before the post-`READY`
 `emulation-results.md` listed open_eth only as a capability. It works: `CONFIG_ETH_USE_OPENETH`,
 `EthDriver::new_openeth` and `-nic user,model=open_eth` give a DHCP lease (10.0.2.15) in about 1.3 s, and the guest
 reaches the container's loopback at 10.0.2.2. IDF logs harmless `esp_eth` errors at start (`remove mac address from
-filter not supported`). Only plain HTTP was exercised; HTTPS would need a TLS server in the container with a
-certificate the bundle trusts, so it stays untested.
+filter not supported`). HTTPS runs too, against a per-run test CA added to the bundle of a test image
+([firmware-size.md](firmware-size.md)).
 
 ### Not verified
 
-- HTTPS (cert bundle attach compiles and links; no TLS server in the test).
 - POST bodies, redirects and `TooLarge` through `EspNet` (code paths written, only a 200 GET ran).
 - Touch drivers (no I2C touch model in QEMU).
 - `EspLcdPanel` on real RGB, DSI, SPI or I80 panels; SPI/I80 need a transfer-done wait first.

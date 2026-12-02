@@ -34,8 +34,12 @@ component_dirs = ["components"]
 # Wi-Fi: the P4 has no radio. esp_wifi_remote gives it the esp_wifi API (esp-idf-svc's
 # EspWifi on the P4), forwarded by esp-hosted (pulled in by esp_wifi_remote for the P4) over SDIO
 # to the C6 on the Function-EV, which runs the esp-hosted slave firmware.
+# Pinned (no component lock is committed): the versions the first CI build resolved, 2026-12-02.
 [[package.metadata.esp-idf-sys.extra_components]]
-remote_component = { name = "espressif/esp_wifi_remote", version = "*" }
+remote_component = { name = "espressif/esp_wifi_remote", version = "==1.6.5" }
+
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp_hosted", version = "==3.1.0" }
 
 [profile.release]
 opt-level = "s"
