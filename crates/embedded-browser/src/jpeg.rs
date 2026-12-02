@@ -109,25 +109,34 @@ fn frame(seg: &[u8], progressive: bool) -> Option<Header> {
 /// Decode at full size into RGBA8.
 #[cfg(test)]
 pub(crate) fn decode(bytes: &[u8], header: &Header) -> Result<Vec<u8>, String> {
-    decode_scaled(bytes, header, 1)
+    decode_scaled(bytes, header, 1).map(|(_, rgba)| rgba)
 }
 
-/// Decode at 1/`div` (1, 2, 4 or 8) of the size, `header.scaled(div)`, into RGBA8. The decoder
-/// goes before the expansion, and with it a progressive frame's coefficients; the expansion
-/// reuses the output buffer.
-pub(crate) fn decode_scaled(bytes: &[u8], header: &Header, div: u32) -> Result<Vec<u8>, String> {
+/// Decode at 1/`div` (1, 2, 4 or 8) of the size into RGBA8, with the output size: at most
+/// `header.scaled(div)` (a very thin image can come out smaller on one axis, and the charge
+/// holds). The decoder goes before the expansion, and with it a progressive frame's
+/// coefficients; the expansion reuses the output buffer.
+pub(crate) fn decode_scaled(
+    bytes: &[u8],
+    header: &Header,
+    div: u32,
+) -> Result<((u32, u32), Vec<u8>), String> {
     let mut decoder = jpeg_decoder::Decoder::new(bytes);
-    let (w, h) = header.scaled(div);
+    let (mut w, mut h) = (header.width, header.height);
     if div > 1 {
-        // Asks for the smallest scale at least this large: exactly 1/`div`.
+        let (rw, rh) = header.scaled(div);
+        // The decoder picks the smallest scale that gives at least this on one axis.
         let got = decoder
-            .scale(w as u16, h as u16)
+            .scale(rw as u16, rh as u16)
             .map_err(|e| e.to_string())?;
-        if (u32::from(got.0), u32::from(got.1)) != (w, h) {
-            return Err(format!("JPEG: scaled to {got:?}, not {w} x {h}"));
+        (w, h) = (u32::from(got.0), u32::from(got.1));
+        if w > rw || h > rh {
+            return Err(format!("JPEG: scaled to {w} x {h}, over {rw} x {rh}"));
         }
     }
     let mut out = decoder.decode().map_err(|e| e.to_string())?;
+    // The coefficients of a progressive frame go before the expansion moves the buffer.
+    drop(decoder);
     let px = w as usize * h as usize;
     if px == 0 || out.len() % px != 0 {
         return Err(format!("JPEG: {} bytes for {px} pixels", out.len()));
@@ -158,5 +167,5 @@ pub(crate) fn decode_scaled(bytes: &[u8], header: &Header, div: u32) -> Result<V
         };
         out[4 * p..4 * p + 4].copy_from_slice(&rgba);
     }
-    Ok(out)
+    Ok(((w, h), out))
 }

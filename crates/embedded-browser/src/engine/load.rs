@@ -213,13 +213,13 @@ impl Engine {
             };
             // JPEGs are decoded here (ADR 0014), at 1/div; Blitz decodes PNG and GIF.
             if let Some(header) = jpeg::header(&body) {
-                let rgba = match jpeg::decode_scaled(&body, &header, div) {
-                    Ok(rgba) => rgba,
+                let (size, rgba) = match jpeg::decode_scaled(&body, &header, div) {
+                    Ok(decoded) => decoded,
                     Err(e) => return handler.error(response.url, e),
                 };
                 drop(body);
                 let natural = (header.width, header.height);
-                handler.pixels(response.url, natural, header.scaled(div), Arc::new(rgba));
+                handler.pixels(response.url, natural, size, Arc::new(rgba));
             } else {
                 handler.bytes(response.url, Bytes::from(body));
             }
@@ -521,7 +521,7 @@ const SCALES: [u32; 4] = [1, 2, 4, 8];
 /// How an image is delivered: the JPEG divisor (1 for anything else) and its cost, or `None`
 /// for a placeholder. A JPEG that fits at full size is decoded in full; one that does not
 /// (pixel cap or `room` in the ledger) is decoded at the largest of 1/2, 1/4 and 1/8 that
-/// fits, but no smaller than a `panel_width`-wide display needs.
+/// fits, but no larger than a `panel_width`-wide display needs.
 pub(crate) fn image_plan(
     bytes: &[u8],
     limits: &Limits,

@@ -159,7 +159,8 @@ fn progressive_jpegs_charge_their_coefficients_at_any_scale() {
     // Fewer planes and output bytes than at full size, but the coefficients stay.
     assert!(h.decode_peak(8) < h.decode_peak(1));
     assert_eq!(h.scaled(8), (8, 4));
-    let rgba = jpeg::decode_scaled(&jpg, &h, 8).unwrap();
+    let (size, rgba) = jpeg::decode_scaled(&jpg, &h, 8).unwrap();
+    assert_eq!(size, (8, 4));
     assert_eq!(rgba.len(), 8 * 4 * 4);
 }
 
