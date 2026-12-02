@@ -263,7 +263,7 @@ fn table_members_check_this_and_arguments_and_reflect_attributes() {
         p.info(),
         [
             "TypeError TypeError TypeError no error",
-            "renamed true style,dataset,hidden,innerText,title",
+            "renamed true style,dataset,hidden,innerText",
             "function 1 querySelector true"
         ]
     );

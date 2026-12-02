@@ -14,7 +14,7 @@ use super::bind::{self, Keep, shared, undefined};
 use super::dom_api::mutate;
 use super::events::data;
 use super::node::Wrapper;
-use super::table::{Argv, string, to_string, truthy};
+use super::table::{self, Argv, string, to_string, truthy};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -77,46 +77,6 @@ impl<'js> JsClass<'js> for View<'js> {
         set(ctx, node, kind, &atom, value)?;
         Ok(true)
     }
-
-    fn exotic_delete_property(
-        this: &JsCell<'js, Self>,
-        ctx: &Ctx<'js>,
-        atom: Atom<'js>,
-    ) -> Result<bool> {
-        let (node, kind) = facts(this);
-        if let Some(name) = name_of(&atom)? {
-            match kind {
-                Kind::Style => {
-                    let css = css_name(&name);
-                    bind::dom(ctx, |cx| cx.dom.remove_style_property(node, &css))?;
-                }
-                Kind::Dataset => {
-                    let attr = data_name(&name);
-                    bind::dom(ctx, |cx| cx.dom.remove_attr(node, &attr))?;
-                }
-                Kind::ClassList => {}
-            }
-        }
-        Ok(true)
-    }
-
-    fn exotic_has_property(
-        this: &JsCell<'js, Self>,
-        ctx: &Ctx<'js>,
-        atom: Atom<'js>,
-    ) -> Result<bool> {
-        let (node, kind) = facts(this);
-        let Some(name) = name_of(&atom)? else {
-            return Ok(false);
-        };
-        Ok(match kind {
-            Kind::Dataset => {
-                let attr = data_name(&name);
-                bind::dom(ctx, |cx| cx.dom.attr(node, &attr).is_some())?
-            }
-            _ => !get(ctx, node, kind, &atom)?.is_undefined(),
-        })
-    }
 }
 
 fn facts<'js>(this: &JsCell<'js, View<'js>>) -> (NodeHandle, Kind) {
@@ -173,14 +133,13 @@ fn get<'js>(ctx: &Ctx<'js>, node: NodeHandle, kind: Kind, atom: &Atom<'js>) -> R
         return undefined(ctx);
     };
     let methods = match kind {
-        Kind::Style => Some(Keep::StyleMethods),
         Kind::ClassList => Some(Keep::ClassListMethods),
-        Kind::Dataset => None,
+        _ => None,
     };
     if let Some(m) = methods
         && let Some(o) = bind::kept(ctx, &*shared(ctx)?, m)?.and_then(|o| o.into_object())
     {
-        let f: Value = o.get(name.as_str())?;
+        let f = table::prop(&o, name.as_str())?;
         if !f.is_undefined() {
             return Ok(f);
         }
@@ -272,7 +231,7 @@ fn view<'js>(ctx: &Ctx<'js>, this: &Value<'js>, kind: Kind) -> Result<Value<'js>
         Kind::ClassList => "cl",
     };
     let d = data(ctx, &w)?;
-    let v: Value = d.get(key)?;
+    let v = table::prop(&d, key)?;
     if !v.is_undefined() {
         return Ok(v);
     }
@@ -285,7 +244,7 @@ fn view<'js>(ctx: &Ctx<'js>, this: &Value<'js>, kind: Kind) -> Result<Value<'js>
         },
     )?
     .into_value();
-    d.set(key, v.clone())?;
+    table::put(&d, key, v.clone())?;
     Ok(v)
 }
 
@@ -318,53 +277,6 @@ fn view_node(this: &Value) -> Result<NodeHandle> {
     Ok(Class::<View>::from_value(this)?.borrow().node)
 }
 
-// ---- style methods ----
-
-pub(crate) fn set_property<'js>(
-    ctx: &Ctx<'js>,
-    this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let n = view_node(this)?;
-    let name = args.string(0)?;
-    let v = args.get(1);
-    let v = match v.is_null() || v.is_undefined() {
-        true => String::new(),
-        false => to_string(v)?,
-    };
-    bind::dom(ctx, |cx| match v.is_empty() {
-        true => cx.dom.remove_style_property(n, &name),
-        false => cx.dom.set_style_property(n, &name, &v),
-    })?;
-    undefined(ctx)
-}
-
-pub(crate) fn get_property<'js>(
-    ctx: &Ctx<'js>,
-    this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let n = view_node(this)?;
-    let name = args.string(0)?;
-    let v = bind::dom(ctx, |cx| cx.dom.style_property(n, &name))?;
-    string(ctx, v.as_deref().unwrap_or(""))
-}
-
-pub(crate) fn remove_property<'js>(
-    ctx: &Ctx<'js>,
-    this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let n = view_node(this)?;
-    let name = args.string(0)?;
-    let old = bind::dom(ctx, |cx| {
-        let old = cx.dom.style_property(n, &name);
-        cx.dom.remove_style_property(n, &name);
-        old
-    })?;
-    string(ctx, old.as_deref().unwrap_or(""))
-}
-
 // ---- classList methods ----
 
 fn classes(ctx: &Ctx, node: NodeHandle) -> Result<Vec<String>> {
@@ -378,29 +290,81 @@ fn classes(ctx: &Ctx, node: NodeHandle) -> Result<Vec<String>> {
     Ok(out)
 }
 
-fn write_classes(ctx: &Ctx, node: NodeHandle, classes: &[String]) -> Result<()> {
-    let s = shared(ctx)?;
-    let v = classes.join(" ");
-    mutate(ctx, &s, &mut |d: &mut dyn Dom| {
-        d.set_attr(node, "class", &v).map(|_| None)
-    })?;
-    Ok(())
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Add,
+    Remove,
+    Toggle,
+    Contains,
 }
 
-/// A class token argument: a SyntaxError when empty, InvalidCharacterError with whitespace.
-fn token(ctx: &Ctx, args: &Argv, i: usize) -> Result<String> {
-    let t = args.string(i)?;
-    if t.is_empty() {
-        return Err(Exception::throw_dom(ctx, "SyntaxError", "empty token"));
+/// The classList methods' one body: the tokens, the class list, what changes, the result.
+#[inline(never)]
+fn class_op<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+    op: Op,
+) -> Result<Value<'js>> {
+    let n = view_node(this)?;
+    let count = match op {
+        Op::Add | Op::Remove => args.len(),
+        _ => 1,
+    };
+    let mut tokens = Vec::with_capacity(count);
+    for i in 0..count {
+        let t = args.string(i)?;
+        if op != Op::Contains {
+            if t.is_empty() {
+                return Err(Exception::throw_dom(ctx, "SyntaxError", "empty token"));
+            }
+            if t.contains(|c: char| c.is_ascii_whitespace()) {
+                return Err(Exception::throw_dom(
+                    ctx,
+                    "InvalidCharacterError",
+                    "token with whitespace",
+                ));
+            }
+        }
+        tokens.push(t);
     }
-    if t.contains(|c: char| c.is_ascii_whitespace()) {
-        return Err(Exception::throw_dom(
-            ctx,
-            "InvalidCharacterError",
-            "token with whitespace",
-        ));
+    let mut cl = classes(ctx, n)?;
+    let before = cl.len();
+    let mut result = true;
+    match op {
+        Op::Contains => return Ok(Value::new_bool(ctx.clone(), cl.contains(&tokens[0]))),
+        Op::Add => {
+            for t in tokens {
+                if !cl.contains(&t) {
+                    cl.push(t);
+                }
+            }
+        }
+        Op::Remove => cl.retain(|c| !tokens.contains(c)),
+        Op::Toggle => {
+            let has = cl.contains(&tokens[0]);
+            result = match args.len() > 1 && !args.get(1).is_undefined() {
+                true => truthy(&args.get(1)),
+                false => !has,
+            };
+            match (result, has) {
+                (true, false) => cl.push(tokens.swap_remove(0)),
+                (false, true) => cl.retain(|c| *c != tokens[0]),
+                _ => {}
+            }
+        }
     }
-    Ok(t)
+    if cl.len() != before {
+        let s = shared(ctx)?;
+        let v = cl.join(" ");
+        mutate(ctx, &s, &mut |d: &mut dyn Dom| {
+            d.set_attr(n, "class", &v).map(|_| None)
+        })?;
+    }
+    match op {
+        Op::Toggle => Ok(Value::new_bool(ctx.clone(), result)),
+        _ => undefined(ctx),
+    }
 }
 
 pub(crate) fn class_add<'js>(
@@ -408,16 +372,7 @@ pub(crate) fn class_add<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let n = view_node(this)?;
-    let mut cl = classes(ctx, n)?;
-    for i in 0..args.len() {
-        let t = token(ctx, args, i)?;
-        if !cl.contains(&t) {
-            cl.push(t);
-        }
-    }
-    write_classes(ctx, n, &cl)?;
-    undefined(ctx)
+    class_op(ctx, this, args, Op::Add)
 }
 
 pub(crate) fn class_remove<'js>(
@@ -425,16 +380,7 @@ pub(crate) fn class_remove<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let n = view_node(this)?;
-    let mut cl = classes(ctx, n)?;
-    for i in 0..args.len() {
-        let t = token(ctx, args, i)?;
-        cl.retain(|c| *c != t);
-    }
-    if bind::dom(ctx, |cx| cx.dom.attr(n, "class").is_some())? {
-        write_classes(ctx, n, &cl)?;
-    }
-    undefined(ctx)
+    class_op(ctx, this, args, Op::Remove)
 }
 
 pub(crate) fn class_toggle<'js>(
@@ -442,22 +388,7 @@ pub(crate) fn class_toggle<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let n = view_node(this)?;
-    let t = token(ctx, args, 0)?;
-    let mut cl = classes(ctx, n)?;
-    let has = cl.contains(&t);
-    let want = match args.len() > 1 && !args.get(1).is_undefined() {
-        true => truthy(&args.get(1)),
-        false => !has,
-    };
-    if want != has {
-        match want {
-            true => cl.push(t),
-            false => cl.retain(|c| *c != t),
-        }
-        write_classes(ctx, n, &cl)?;
-    }
-    Ok(Value::new_bool(ctx.clone(), want))
+    class_op(ctx, this, args, Op::Toggle)
 }
 
 pub(crate) fn class_contains<'js>(
@@ -465,43 +396,5 @@ pub(crate) fn class_contains<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let n = view_node(this)?;
-    let t = args.string(0)?;
-    Ok(Value::new_bool(ctx.clone(), classes(ctx, n)?.contains(&t)))
-}
-
-pub(crate) fn class_replace<'js>(
-    ctx: &Ctx<'js>,
-    this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let n = view_node(this)?;
-    let (old, new) = (token(ctx, args, 0)?, token(ctx, args, 1)?);
-    let mut cl = classes(ctx, n)?;
-    let Some(i) = cl.iter().position(|c| *c == old) else {
-        return Ok(Value::new_bool(ctx.clone(), false));
-    };
-    cl[i] = new.clone();
-    let mut seen = Vec::new();
-    cl.retain(|c| {
-        let keep = !seen.contains(c);
-        seen.push(c.clone());
-        keep
-    });
-    write_classes(ctx, n, &cl)?;
-    Ok(Value::new_bool(ctx.clone(), true))
-}
-
-pub(crate) fn class_item<'js>(
-    ctx: &Ctx<'js>,
-    this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let n = view_node(this)?;
-    let i = args.number(0)?.unwrap_or(0.0);
-    let cl = classes(ctx, n)?;
-    match (i >= 0.0).then(|| cl.get(i as usize)).flatten() {
-        Some(c) => string(ctx, c),
-        None => Ok(Value::new_null(ctx.clone())),
-    }
+    class_op(ctx, this, args, Op::Contains)
 }

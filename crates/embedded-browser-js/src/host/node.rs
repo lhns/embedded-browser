@@ -14,7 +14,7 @@
 //! Neither the map nor any `NodeObj` is borrowed across a JS allocation or a `Value` drop: either
 //! can run a finalizer, which removes a map entry.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use embedded_browser::{Dom, NodeHandle, NodeKind};
@@ -281,9 +281,32 @@ pub(crate) fn adopt(ctx: &Ctx, s: &Rc<Shared>, x: NodeHandle, old_root: NodeHand
     Ok(())
 }
 
+fn key(n: NodeHandle) -> u64 {
+    u64::from(n.idx) | (u64::from(n.generation) << 32)
+}
+
+/// A set of handles, as a sorted list (no second hash-table instance in the image).
+struct Keys(Vec<u64>);
+
+impl Keys {
+    fn of(nodes: impl IntoIterator<Item = NodeHandle>) -> Self {
+        let mut v: Vec<u64> = nodes.into_iter().map(key).collect();
+        v.sort_unstable();
+        Self(v)
+    }
+
+    fn contains(&self, n: &NodeHandle) -> bool {
+        self.0.binary_search(&key(*n)).is_ok()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 /// Moves `found` from their anchors to `target`.
 fn move_to<'js>(found: &[Wrapper<'js>], target: &Wrapper<'js>) {
-    let moving: HashSet<NodeHandle> = found.iter().filter_map(|w| w.borrow().node).collect();
+    let moving = Keys::of(found.iter().filter_map(|w| w.borrow().node));
     let mut olds: Vec<Wrapper> = Vec::new();
     for w in found {
         let a = w.borrow().anchor.clone();
@@ -345,11 +368,9 @@ pub(crate) fn note_root(s: &Shared, node: NodeHandle) {
 /// (a wrapper anywhere in a detached tree implies one on its root, its anchor).
 pub(crate) fn sweep(s: &Shared, d: &mut dyn Dom) {
     let mut roots = std::mem::take(&mut *s.dom.borrow().roots.borrow_mut());
-    let mut seen = HashSet::with_capacity(roots.len());
+    roots.sort_unstable_by_key(|&n| key(n));
+    roots.dedup();
     roots.retain(|&r| {
-        if !seen.insert(r) {
-            return false;
-        }
         if !d.exists(r) || d.parent(r).is_some() || d.is_connected(r) {
             return false;
         }
@@ -380,9 +401,12 @@ pub(crate) fn prune(ctx: &Ctx, s: &Shared) -> Result<()> {
     let Some(doc) = doc else { return Ok(()) };
     let doc = doc.restore(ctx)?;
     let handles: Vec<NodeHandle> = doc.borrow().members.iter().map(|(n, _)| *n).collect();
-    let dead: HashSet<NodeHandle> = bind::cx(ctx, s, |cx| {
-        handles.into_iter().filter(|&n| !cx.dom.exists(n)).collect()
-    })?;
+    let dead = Keys::of(bind::cx(ctx, s, |cx| {
+        handles
+            .into_iter()
+            .filter(|&n| !cx.dom.exists(n))
+            .collect::<Vec<_>>()
+    })?);
     if dead.is_empty() {
         return Ok(());
     }

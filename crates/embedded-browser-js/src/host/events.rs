@@ -16,7 +16,7 @@ use rquickjs::{Array, Class, Constructor, Ctx, Exception, JsLifetime, Object, Re
 use super::Shared;
 use super::bind::{self, If, Keep, cx, shared, undefined};
 use super::node::{self, Wrapper};
-use super::table::{self, Argv, string, truthy};
+use super::table::{self, Argv, string, to_string, truthy};
 
 pub(crate) type Event<'js> = Class<'js, EventObj<'js>>;
 
@@ -30,9 +30,6 @@ pub(crate) struct EventObj<'js> {
     pub(crate) prevented: bool,
     stopped: bool,
     immediate: bool,
-    phase: u8,
-    trusted: bool,
-    time: f64,
 }
 
 // SAFETY: as for NodeObj.
@@ -55,14 +52,12 @@ impl<'js> JsClass<'js> for EventObj<'js> {
     }
 }
 
-/// A new event with the prototype of interface `iface`.
+/// A new event with the prototype `proto`.
 pub(crate) fn make<'js>(
-    s: &Shared,
     proto: Object<'js>,
     kind: &str,
     bubbles: bool,
     cancelable: bool,
-    trusted: bool,
 ) -> Result<Event<'js>> {
     let obj = EventObj {
         kind: kind.to_owned(),
@@ -73,9 +68,6 @@ pub(crate) fn make<'js>(
         prevented: false,
         stopped: false,
         immediate: false,
-        phase: 0,
-        trusted,
-        time: s.now.get() as f64,
     };
     Class::instance_proto(obj, proto)
 }
@@ -89,7 +81,7 @@ pub(crate) fn new_event<'js>(
 ) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let kind = args.string(0)?;
-    let proto = match target.as_object().map(|t| t.get::<_, Value>("prototype")) {
+    let proto = match target.as_object().map(|t| table::prop(t, "prototype")) {
         Some(Ok(p)) if p.is_object() => p.into_object(),
         _ => None,
     };
@@ -100,23 +92,16 @@ pub(crate) fn new_event<'js>(
     let init = args.get(1).into_object();
     let flag = |k: &str| -> Result<bool> {
         Ok(match &init {
-            Some(o) => truthy(&o.get::<_, Value>(k)?),
+            Some(o) => truthy(&table::prop(o, k)?),
             None => false,
         })
     };
-    let ev = make(
-        &s,
-        proto,
-        &kind,
-        flag("bubbles")?,
-        flag("cancelable")?,
-        false,
-    )?;
+    let ev = make(proto, &kind, flag("bubbles")?, flag("cancelable")?)?;
     if let Some(init) = init {
         let keys: Vec<String> = init.keys::<String>().collect::<Result<_>>()?;
         for k in keys {
             if !matches!(k.as_str(), "bubbles" | "cancelable" | "composed") {
-                ev.set(k.as_str(), init.get::<_, Value>(k.as_str())?)?;
+                table::put(&ev, k.as_str(), table::prop(&init, k.as_str())?)?;
             }
         }
     }
@@ -157,21 +142,6 @@ pub(crate) fn event_cancelable<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result
         ctx.clone(),
         event(this)?.borrow().cancelable,
     ))
-}
-
-pub(crate) fn event_phase<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    Ok(Value::new_int(
-        ctx.clone(),
-        event(this)?.borrow().phase.into(),
-    ))
-}
-
-pub(crate) fn event_trusted<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    Ok(Value::new_bool(ctx.clone(), event(this)?.borrow().trusted))
-}
-
-pub(crate) fn event_time<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    Ok(Value::new_float(ctx.clone(), event(this)?.borrow().time))
 }
 
 pub(crate) fn prevent_default<'js>(
@@ -247,7 +217,7 @@ pub(crate) fn data<'js>(ctx: &Ctx<'js>, w: &Wrapper<'js>) -> Result<Object<'js>>
 fn listeners<'js>(w: &Wrapper<'js>) -> Result<Option<Array<'js>>> {
     let d = w.borrow().data.clone();
     match d {
-        Some(d) => Ok(d.get::<_, Value>("l")?.into_array()),
+        Some(d) => Ok(table::prop(&d, "l")?.into_array()),
         None => Ok(None),
     }
 }
@@ -256,8 +226,8 @@ fn listeners<'js>(w: &Wrapper<'js>) -> Result<Option<Array<'js>>> {
 fn options(v: &Value) -> Result<(bool, bool)> {
     match v.as_object() {
         Some(o) => Ok((
-            truthy(&o.get::<_, Value>("capture")?),
-            truthy(&o.get::<_, Value>("once")?),
+            truthy(&table::prop(o, "capture")?),
+            truthy(&table::prop(o, "once")?),
         )),
         None => Ok((truthy(v), false)),
     }
@@ -280,11 +250,11 @@ pub(crate) fn add_listener<'js>(
     let (capture, once) = options(&args.get(2))?;
     let t = target_of(ctx, &s, this)?;
     let d = data(ctx, &t.holder)?;
-    let list = match d.get::<_, Value>("l")?.into_array() {
+    let list = match table::prop(&d, "l")?.into_array() {
         Some(l) => l,
         None => {
             let l = Array::new(ctx.clone())?;
-            d.set("l", l.clone())?;
+            table::put(&d, "l", l.clone().into_value())?;
             l
         }
     };
@@ -292,13 +262,20 @@ pub(crate) fn add_listener<'js>(
         return undefined(ctx);
     }
     let e = Array::new(ctx.clone())?;
-    e.set(0, string(ctx, &kind)?)?;
-    e.set(1, f)?;
-    e.set(2, capture)?;
-    e.set(3, once)?;
-    e.set(4, false)?;
-    list.set(list.len(), e)?;
+    table::put_item(&e, 0, string(ctx, &kind)?)?;
+    table::put_item(&e, 1, f)?;
+    table::put_item(&e, 2, Value::new_bool(ctx.clone(), capture))?;
+    table::put_item(&e, 3, Value::new_bool(ctx.clone(), once))?;
+    table::put_item(&e, 4, Value::new_bool(ctx.clone(), false))?;
+    table::put_item(&list, list.len(), e.into_value())?;
     undefined(ctx)
+}
+
+/// Listener entry `i` of a list.
+fn entry<'js>(list: &Array<'js>, i: usize) -> Result<Array<'js>> {
+    table::item(list, i)?
+        .into_array()
+        .ok_or(rquickjs::Error::Exception)
 }
 
 /// The index of a live entry for `(kind, f, capture)`.
@@ -309,11 +286,11 @@ fn find<'js>(
     capture: bool,
 ) -> Result<Option<usize>> {
     for i in 0..list.len() {
-        let e: Array = list.get(i)?;
-        if e.get::<String>(0)? == kind
-            && e.get::<Value>(1)? == *f
-            && e.get::<bool>(2)? == capture
-            && !e.get::<bool>(4)?
+        let e = entry(list, i)?;
+        if to_string(table::item(&e, 0)?)? == kind
+            && table::item(&e, 1)? == *f
+            && truthy(&table::item(&e, 2)?) == capture
+            && !truthy(&table::item(&e, 4)?)
         {
             return Ok(Some(i));
         }
@@ -323,13 +300,13 @@ fn find<'js>(
 
 /// Marks entry `i` removed (a dispatch in progress skips it) and takes it out of the list.
 fn unlist<'js>(ctx: &Ctx<'js>, w: &Wrapper<'js>, list: &Array<'js>, i: usize) -> Result<()> {
-    let e: Array = list.get(i)?;
-    e.set(4, true)?;
+    let e = entry(list, i)?;
+    table::put_item(&e, 4, Value::new_bool(ctx.clone(), true))?;
     let rest = Array::new(ctx.clone())?;
     for (n, j) in (0..list.len()).filter(|&j| j != i).enumerate() {
-        rest.set(n, list.get::<Value>(j)?)?;
+        table::put_item(&rest, n, table::item(list, j)?)?;
     }
-    data(ctx, w)?.set("l", rest)?;
+    table::put(&data(ctx, w)?, "l", rest.into_value())?;
     Ok(())
 }
 
@@ -381,7 +358,6 @@ pub(crate) fn dispatch_event<'js>(
         e.prevented = false;
         e.stopped = false;
         e.immediate = false;
-        e.trusted = false;
     }
     let prevented = dispatch(ctx, &s, &ev, &chain)?;
     Ok(Value::new_bool(ctx.clone(), !prevented))
@@ -466,14 +442,14 @@ pub(crate) fn from_core(
         path
     };
     let proto = node::proto(ctx, s, iface)?;
-    let ev = make(s, proto, kind, bubbles, e.cancelable, true)?;
+    let ev = make(proto, kind, bubbles, e.cancelable)?;
     if let Some(p) = e.point {
-        ev.set("clientX", p.x)?;
-        ev.set("clientY", p.y)?;
-        ev.set("button", 0)?;
+        table::put(&ev, "clientX", Value::new_int(ctx.clone(), p.x))?;
+        table::put(&ev, "clientY", Value::new_int(ctx.clone(), p.y))?;
+        table::put(&ev, "button", Value::new_int(ctx.clone(), 0))?;
     }
     if let Some(key) = &e.key {
-        ev.set("key", string(ctx, key)?)?;
+        table::put(&ev, "key", string(ctx, key)?)?;
     }
     let chain = targets(ctx, s, path, kind)?;
     dispatch(ctx, s, &ev, &chain)
@@ -488,7 +464,7 @@ pub(crate) fn fire(
     bubbles: bool,
 ) -> Result<bool> {
     let proto = node::proto(ctx, s, If::Event)?;
-    let ev = make(s, proto, kind, bubbles, false, true)?;
+    let ev = make(proto, kind, bubbles, false)?;
     let chain = targets(ctx, s, path, kind)?;
     dispatch(ctx, s, &ev, &chain)
 }
@@ -522,7 +498,6 @@ pub(crate) fn dispatch<'js>(
     }
     let mut e = ev.borrow_mut();
     e.current = None;
-    e.phase = 0;
     Ok(e.prevented)
 }
 
@@ -540,9 +515,11 @@ fn invoke<'js>(
         Some(list) => {
             let mut v = Vec::new();
             for i in 0..list.len() {
-                let e: Array = list.get(i)?;
-                let capture = e.get::<bool>(2)?;
-                if e.get::<String>(0)? == kind && (phase == 2 || capture == (phase == 1)) {
+                let e = entry(&list, i)?;
+                let capture = truthy(&table::item(&e, 2)?);
+                if to_string(table::item(&e, 0)?)? == kind
+                    && (phase == 2 || capture == (phase == 1))
+                {
                     v.push(e);
                 }
             }
@@ -560,7 +537,6 @@ fn invoke<'js>(
     {
         let mut e = ev.borrow_mut();
         e.current = Some(t.this.clone());
-        e.phase = phase;
     }
     let arg = [ev.clone().into_value()];
     if let Some(h) = handler {
@@ -582,19 +558,19 @@ fn invoke<'js>(
         if ev.borrow().immediate {
             break;
         }
-        if e.get::<bool>(4)? {
+        if truthy(&table::item(&e, 4)?) {
             continue;
         }
-        let f: Value = e.get(1)?;
-        if e.get::<bool>(3)?
+        let f = table::item(&e, 1)?;
+        if truthy(&table::item(&e, 3)?)
             && let Some(list) = listeners(&t.holder)?
-            && let Some(i) = find(&list, &kind, &f, e.get::<bool>(2)?)?
+            && let Some(i) = find(&list, &kind, &f, truthy(&table::item(&e, 2)?))?
         {
             unlist(ctx, &t.holder, &list, i)?;
         }
         let r = match f.is_function() {
             true => table::call_fn(ctx, &f, &t.this, &arg),
-            false => match f.as_object().map(|o| o.get::<_, Value>("handleEvent")) {
+            false => match f.as_object().map(|o| table::prop(o, "handleEvent")) {
                 Some(Ok(h)) if h.is_function() => table::call_fn(ctx, &h, &f, &arg),
                 _ => Ok(Value::new_undefined(ctx.clone())),
             },
@@ -624,7 +600,7 @@ fn handler_fn<'js>(
     if let Some(d) = &d
         && d.contains_key(key.as_str())?
     {
-        let f: Value = d.get(key.as_str())?;
+        let f = table::prop(d, key.as_str())?;
         return Ok(f.is_function().then_some(f));
     }
     let node = t.holder.borrow().node;
@@ -654,10 +630,10 @@ fn inline<'js>(
 ) -> Result<Option<Value<'js>>> {
     let d = data(ctx, w)?;
     let key = format!("@{kind}");
-    if let Some(c) = d.get::<_, Value>(key.as_str())?.into_array()
-        && c.get::<String>(0)? == src
+    if let Some(c) = table::prop(&d, key.as_str())?.into_array()
+        && to_string(table::item(&c, 0)?)? == src
     {
-        return Ok(Some(c.get(1)?));
+        return Ok(Some(table::item(&c, 1)?));
     }
     let Some(ctor) = bind::kept(ctx, s, Keep::Function)? else {
         return Ok(None);
@@ -673,9 +649,9 @@ fn inline<'js>(
         }
     };
     let c = Array::new(ctx.clone())?;
-    c.set(0, string(ctx, src)?)?;
-    c.set(1, f.clone())?;
-    d.set(key.as_str(), c)?;
+    table::put_item(&c, 0, string(ctx, src)?)?;
+    table::put_item(&c, 1, f.clone())?;
+    table::put(&d, key.as_str(), c.into_value())?;
     Ok(Some(f))
 }
 
@@ -700,5 +676,5 @@ pub(crate) fn set_handler<'js>(
         true => v,
         false => Value::new_null(ctx.clone()),
     };
-    data(ctx, &t.holder)?.set(format!("on{kind}").as_str(), v)
+    table::put(&data(ctx, &t.holder)?, format!("on{kind}").as_str(), v)
 }

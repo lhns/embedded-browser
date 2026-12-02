@@ -136,24 +136,9 @@ fn nodes_of(ctx: &Ctx, s: &Rc<Shared>, args: &Argv) -> Result<Vec<NodeHandle>> {
 
 // ---- Node ----
 
-pub(crate) fn node_name(d: &dyn Dom, n: NodeHandle) -> String {
-    match d.kind(n) {
-        Some(NodeKind::Element) => d.tag(n).unwrap_or_default().to_ascii_uppercase(),
-        Some(NodeKind::Text) => "#text".into(),
-        Some(NodeKind::Comment) => "#comment".into(),
-        Some(NodeKind::Document) => "#document".into(),
-        Some(NodeKind::Fragment) => "#document-fragment".into(),
-        _ => String::new(),
-    }
-}
-
 pub(crate) fn parent_element(d: &dyn Dom, n: NodeHandle) -> Option<NodeHandle> {
     d.parent(n)
         .filter(|&p| d.kind(p) == Some(NodeKind::Element))
-}
-
-pub(crate) fn owner_document(d: &dyn Dom, n: NodeHandle) -> Option<NodeHandle> {
-    (d.kind(n) != Some(NodeKind::Document)).then(|| d.document())
 }
 
 pub(crate) fn element_children(d: &dyn Dom, n: NodeHandle) -> Vec<NodeHandle> {
@@ -310,15 +295,6 @@ pub(crate) fn contains<'js>(
     Ok(Value::new_bool(ctx.clone(), yes))
 }
 
-pub(crate) fn has_child_nodes<'js>(
-    ctx: &Ctx<'js>,
-    this: &Value<'js>,
-    _args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let yes = bind::on_node(ctx, this, |d, n| d.first_child(n).is_some())?;
-    Ok(Value::new_bool(ctx.clone(), yes.unwrap_or(false)))
-}
-
 pub(crate) fn append<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
@@ -379,14 +355,13 @@ pub(crate) fn remove<'js>(
     undefined(ctx)
 }
 
-/// `before`, `after` and `replaceWith`: the nodes go before `this`, or before its next sibling
-/// that is not one of them.
+/// `before` and `after`: the nodes go before `this`, or before its next sibling that is not
+/// one of them.
 fn beside<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
     after: bool,
-    replace: bool,
 ) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let Some(n) = this_node(this)? else {
@@ -397,7 +372,7 @@ fn beside<'js>(
     let Some(parent) = parent else {
         return undefined(ctx);
     };
-    let before = match after || replace {
+    let before = match after {
         true => cx(ctx, &s, |cx| {
             let mut at = next;
             while let Some(x) = at.filter(|x| nodes.contains(x)) {
@@ -412,9 +387,6 @@ fn beside<'js>(
             insert(ctx, &s, parent, m, before)?;
         }
     }
-    if replace && !nodes.contains(&n) {
-        detach(ctx, &s, n)?;
-    }
     undefined(ctx)
 }
 
@@ -423,7 +395,7 @@ pub(crate) fn before<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    beside(ctx, this, args, false, false)
+    beside(ctx, this, args, false)
 }
 
 pub(crate) fn after<'js>(
@@ -431,15 +403,7 @@ pub(crate) fn after<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    beside(ctx, this, args, true, false)
-}
-
-pub(crate) fn replace_with<'js>(
-    ctx: &Ctx<'js>,
-    this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    beside(ctx, this, args, false, true)
+    beside(ctx, this, args, true)
 }
 
 /// `textContent` and `innerText` setters.
@@ -528,9 +492,9 @@ pub(crate) fn attributes<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value
     let a = Array::new(ctx.clone())?;
     for (i, (name, value)) in attrs.into_iter().enumerate() {
         let o = Object::new(ctx.clone())?;
-        o.set("name", string(ctx, &name)?)?;
-        o.set("value", string(ctx, &value)?)?;
-        a.set(i, o)?;
+        table::put(&o, "name", string(ctx, &name)?)?;
+        table::put(&o, "value", string(ctx, &value)?)?;
+        table::put_item(&a, i, o.into_value())?;
     }
     Ok(a.into_value())
 }
@@ -557,44 +521,6 @@ pub(crate) fn remove_attribute<'js>(
     let name = args.string(0)?.to_ascii_lowercase();
     bind::on_node_mut(ctx, this, |d, n| d.remove_attr(n, &name))?;
     undefined(ctx)
-}
-
-pub(crate) fn toggle_attribute<'js>(
-    ctx: &Ctx<'js>,
-    this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let s = shared(ctx)?;
-    let name = args.string(0)?.to_ascii_lowercase();
-    let force = (args.len() > 1).then(|| table::truthy(&args.get(1)));
-    let Some(n) = this_node(this)? else {
-        return undefined(ctx);
-    };
-    let has = cx(ctx, &s, |cx| cx.dom.attr(n, &name).is_some())?;
-    let want = force.unwrap_or(!has);
-    if want && !has {
-        mutate(ctx, &s, &mut |d| d.set_attr(n, &name, "").map(|_| None))?;
-    } else if !want && has {
-        cx(ctx, &s, |cx| cx.dom.remove_attr(n, &name))?;
-    }
-    Ok(Value::new_bool(ctx.clone(), want))
-}
-
-pub(crate) fn by_class_name(d: &dyn Dom, n: NodeHandle, names: &str) -> DomResult<Vec<NodeHandle>> {
-    let mut sel = String::new();
-    for c in names.split_ascii_whitespace() {
-        sel.push('.');
-        for ch in c.chars() {
-            if !(ch.is_alphanumeric() || ch == '-' || ch == '_') {
-                sel.push('\\');
-            }
-            sel.push(ch);
-        }
-    }
-    match sel.is_empty() {
-        true => Ok(Vec::new()),
-        false => d.query_selector_all(n, &sel),
-    }
 }
 
 // ---- Document ----
@@ -755,7 +681,7 @@ pub(crate) fn form_elements<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Va
             if let Some(name) = name.filter(|k| !k.is_empty() && k.parse::<u32>().is_err())
                 && !a.contains_key(name.as_str())?
             {
-                a.set(name.as_str(), bind::wrap(ctx, &s, Some(n))?)?;
+                table::put(a, name.as_str(), bind::wrap(ctx, &s, Some(n))?)?;
             }
         }
     }
@@ -775,7 +701,7 @@ pub(crate) fn template_content<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result
     else {
         return Ok(Value::new_null(ctx.clone()));
     };
-    super::events::data(ctx, &w)?.set("tpl", this.clone())?;
+    table::put(&super::events::data(ctx, &w)?, "tpl", this.clone())?;
     Ok(w.into_value())
 }
 

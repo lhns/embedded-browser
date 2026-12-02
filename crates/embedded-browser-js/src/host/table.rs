@@ -326,6 +326,29 @@ pub(crate) fn call_fn<'js>(
     }
 }
 
+// One instance each of rquickjs's typed property access: member bodies use these, so each
+// value type does not instantiate its own copy.
+
+#[inline(never)]
+pub(crate) fn prop<'js>(o: &Object<'js>, key: &str) -> Result<Value<'js>> {
+    o.get(key)
+}
+
+#[inline(never)]
+pub(crate) fn put<'js>(o: &Object<'js>, key: &str, v: Value<'js>) -> Result<()> {
+    o.set(key, v)
+}
+
+#[inline(never)]
+pub(crate) fn item<'js>(a: &rquickjs::Array<'js>, i: usize) -> Result<Value<'js>> {
+    a.get(i)
+}
+
+#[inline(never)]
+pub(crate) fn put_item<'js>(a: &rquickjs::Array<'js>, i: usize, v: Value<'js>) -> Result<()> {
+    a.set(i, v)
+}
+
 /// A borrowed value (`this`, an argument) as an owned `Value`.
 fn borrowed<'js>(ctx: &Ctx<'js>, v: qjs::JSValue) -> Value<'js> {
     // SAFETY: `v` is a live value of this context; the dup makes the reference ours.

@@ -98,7 +98,6 @@ pub(crate) enum Keep {
     StubTraps,
     /// The stub, made on first use.
     Stub,
-    StyleMethods,
     ClassListMethods,
 }
 
@@ -142,14 +141,12 @@ pub(crate) enum On {
     Control,
     Input,
     Form,
-    Anchor,
     Template,
     Table,
     CharData,
     ParsedDoc,
     DOMParser,
     StubTraps,
-    StyleMethods,
     ClassListMethods,
 }
 
@@ -204,7 +201,6 @@ pub(crate) const MEMBERS: &[Member] = &[
         1,
         Method::StrToNode(|d, n, s| d.query_selector(n, s)),
     ),
-    Member::get(On::Node, c"nodeName", Read::Str(api::node_name)),
     Member::get(On::Node, c"parentElement", Read::Node(api::parent_element)),
     Member::get(On::Node, c"childNodes", Read::List(|d, n| d.children(n))),
     Member::get(On::Node, c"firstChild", Read::Node(|d, n| d.first_child(n))),
@@ -224,17 +220,11 @@ pub(crate) const MEMBERS: &[Member] = &[
         c"isConnected",
         Read::Bool(|d, n| d.is_connected(n)),
     ),
-    Member::get(On::Node, c"ownerDocument", Read::Node(api::owner_document)),
     Member::get(On::Node, c"children", Read::List(api::element_children)),
     Member::get(
         On::Node,
         c"firstElementChild",
         Read::Node(|d, n| api::element_children(d, n).first().copied()),
-    ),
-    Member::get(
-        On::Node,
-        c"lastElementChild",
-        Read::Node(|d, n| api::element_children(d, n).last().copied()),
     ),
     Member::method(
         On::Node,
@@ -250,14 +240,12 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Node, c"getRootNode", 0, api::root_node),
     Member::call(On::Node, c"isSameNode", 1, api::is_same_node),
     Member::call(On::Node, c"contains", 1, api::contains),
-    Member::call(On::Node, c"hasChildNodes", 0, api::has_child_nodes),
     Member::call(On::Node, c"append", 0, api::append),
     Member::call(On::Node, c"prepend", 0, api::prepend),
     Member::call(On::Node, c"replaceChildren", 0, api::replace_children),
     Member::call(On::Node, c"remove", 0, api::remove),
     Member::call(On::Node, c"before", 0, api::before),
     Member::call(On::Node, c"after", 0, api::after),
-    Member::call(On::Node, c"replaceWith", 0, api::replace_with),
     // ---- Element ----
     Member::get(
         On::Element,
@@ -288,7 +276,6 @@ pub(crate) const MEMBERS: &[Member] = &[
         Method::StrToBool(|d, n, s| Ok(d.attr(n, &s.to_ascii_lowercase()).is_some())),
     ),
     Member::call(On::Element, c"removeAttribute", 1, api::remove_attribute),
-    Member::call(On::Element, c"toggleAttribute", 1, api::toggle_attribute),
     Member::method(
         On::Element,
         c"matches",
@@ -317,23 +304,6 @@ pub(crate) const MEMBERS: &[Member] = &[
         On::Element,
         c"nextElementSibling",
         Read::Node(|d, n| api::element_sibling(d, n, true)),
-    ),
-    Member::get(
-        On::Element,
-        c"previousElementSibling",
-        Read::Node(|d, n| api::element_sibling(d, n, false)),
-    ),
-    Member::method(
-        On::Element,
-        c"getElementsByTagName",
-        1,
-        Method::StrToList(|d, n, s| d.query_selector_all(n, s)),
-    ),
-    Member::method(
-        On::Element,
-        c"getElementsByClassName",
-        1,
-        Method::StrToList(api::by_class_name),
     ),
     Member::method(
         On::Element,
@@ -393,12 +363,8 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     Member::call(On::Event, c"preventDefault", 0, ev::prevent_default),
     Member::call(On::Event, c"stopPropagation", 0, ev::stop_propagation),
-    Member::get(On::Event, c"srcElement", Read::Js(ev::event_target)),
     Member::get(On::Event, c"bubbles", Read::Js(ev::event_bubbles)),
     Member::get(On::Event, c"cancelable", Read::Js(ev::event_cancelable)),
-    Member::get(On::Event, c"eventPhase", Read::Js(ev::event_phase)),
-    Member::get(On::Event, c"isTrusted", Read::Js(ev::event_trusted)),
-    Member::get(On::Event, c"timeStamp", Read::Js(ev::event_time)),
     Member::call(
         On::Event,
         c"stopImmediatePropagation",
@@ -441,24 +407,6 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     Member::prop(
         On::Handlers,
-        c"onkeydown",
-        Read::Handler("keydown"),
-        Write::Handler("keydown"),
-    ),
-    Member::prop(
-        On::Handlers,
-        c"onfocus",
-        Read::Handler("focus"),
-        Write::Handler("focus"),
-    ),
-    Member::prop(
-        On::Handlers,
-        c"onblur",
-        Read::Handler("blur"),
-        Write::Handler("blur"),
-    ),
-    Member::prop(
-        On::Handlers,
         c"onload",
         Read::Handler("load"),
         Write::Handler("load"),
@@ -468,18 +416,6 @@ pub(crate) const MEMBERS: &[Member] = &[
         c"onerror",
         Read::Handler("error"),
         Write::Handler("error"),
-    ),
-    Member::prop(
-        On::Handlers,
-        c"onpointerdown",
-        Read::Handler("pointerdown"),
-        Write::Handler("pointerdown"),
-    ),
-    Member::prop(
-        On::Handlers,
-        c"onpointerup",
-        Read::Handler("pointerup"),
-        Write::Handler("pointerup"),
     ),
     // ---- HTMLElement ----
     Member::prop(
@@ -501,7 +437,6 @@ pub(crate) const MEMBERS: &[Member] = &[
         Read::Str(|d, n| d.text(n)),
         Write::Js(api::set_text),
     ),
-    Member::reflect(On::HTMLElement, c"title", "title"),
     // ---- form controls (input, select, textarea, button, option) ----
     Member::reflect(On::Control, c"name", "name"),
     Member::get(On::Control, c"type", Read::Str(api::control_type)),
@@ -566,9 +501,6 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     Member::get(On::Form, c"elements", Read::Js(api::form_elements)),
     Member::reflect(On::Form, c"name", "name"),
-    Member::reflect(On::Form, c"action", "action"),
-    Member::reflect(On::Form, c"method", "method"),
-    Member::reflect(On::Anchor, c"href", "href"),
     Member::get(On::Template, c"content", Read::Js(api::template_content)),
     Member::get(On::Table, c"rows", Read::List(api::table_rows)),
     Member::prop(
@@ -585,32 +517,16 @@ pub(crate) const MEMBERS: &[Member] = &[
         Read::Node(|_, n| Some(n)),
     ),
     Member::get(On::ParsedDoc, c"head", Read::Node(|_, _| None)),
-    Member::get(On::ParsedDoc, c"title", Read::Str(|_, _| String::new())),
     Member::call(On::DOMParser, c"parseFromString", 1, api::parse_from_string),
     // ---- the stub's proxy traps ----
     Member::call(On::StubTraps, c"get", 2, stubs::trap_get),
     Member::call(On::StubTraps, c"apply", 0, stubs::trap_any),
     Member::call(On::StubTraps, c"construct", 0, stubs::trap_any),
-    // ---- views ----
-    Member::call(On::StyleMethods, c"setProperty", 2, views::set_property),
-    Member::call(
-        On::StyleMethods,
-        c"getPropertyValue",
-        1,
-        views::get_property,
-    ),
-    Member::call(
-        On::StyleMethods,
-        c"removeProperty",
-        1,
-        views::remove_property,
-    ),
+    // ---- classList methods ----
     Member::call(On::ClassListMethods, c"add", 0, views::class_add),
     Member::call(On::ClassListMethods, c"remove", 0, views::class_remove),
     Member::call(On::ClassListMethods, c"toggle", 1, views::class_toggle),
     Member::call(On::ClassListMethods, c"contains", 1, views::class_contains),
-    Member::call(On::ClassListMethods, c"replace", 2, views::class_replace),
-    Member::call(On::ClassListMethods, c"item", 1, views::class_item),
 ];
 
 /// The interfaces, in [`If`] order (docs/js/j2-design.md section 3: the prototype chain).
@@ -644,12 +560,7 @@ pub(crate) const IFACES: &[Iface] = &[
     iface(c"HTMLTextAreaElement", Some(If::Control), None, None),
     iface(c"HTMLButtonElement", Some(If::Control), None, None),
     iface(c"HTMLOptionElement", Some(If::Control), None, None),
-    iface(
-        c"HTMLAnchorElement",
-        Some(If::HTMLElement),
-        Some(On::Anchor),
-        None,
-    ),
+    iface(c"HTMLAnchorElement", Some(If::HTMLElement), None, None),
     iface(
         c"HTMLTemplateElement",
         Some(If::HTMLElement),
@@ -802,7 +713,6 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     let win = Class::instance(ctx.clone(), NodeObj::window())?;
     for (k, on) in [
         (Keep::StubTraps, On::StubTraps),
-        (Keep::StyleMethods, On::StyleMethods),
         (Keep::ClassListMethods, On::ClassListMethods),
     ] {
         let o = Object::new(ctx.clone())?;
@@ -870,7 +780,7 @@ pub(crate) fn wrap_list<'js>(ctx: &Ctx<'js>, nodes: Vec<NodeHandle>) -> Result<V
     for n in nodes {
         let w = wrap(ctx, &s, Some(n))?;
         if !w.is_null() {
-            a.set(i, w)?;
+            table::put_item(&a, i, w)?;
             i += 1;
         }
     }

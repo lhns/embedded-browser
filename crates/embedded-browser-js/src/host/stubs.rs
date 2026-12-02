@@ -102,8 +102,12 @@ pub(crate) fn match_media<'js>(
     let stub = deep(ctx, &s)?;
     let o = Object::new(ctx.clone())?;
     o.set_prototype(stub.as_object())?;
-    o.set("matches", false)?;
-    o.set("media", string(ctx, &args.string(0).unwrap_or_default())?)?;
+    table::put(&o, "matches", Value::new_bool(ctx.clone(), false))?;
+    table::put(
+        &o,
+        "media",
+        string(ctx, &args.string(0).unwrap_or_default())?,
+    )?;
     Ok(o.into_value())
 }
 
@@ -127,7 +131,7 @@ pub(crate) fn new_empty<'js>(
     let s = shared(ctx)?;
     log_once(&s, "Blob");
     let o = Object::new(ctx.clone())?;
-    if let Some(Ok(p)) = target.as_object().map(|t| t.get::<_, Value>("prototype"))
+    if let Some(Ok(p)) = target.as_object().map(|t| table::prop(t, "prototype"))
         && let Some(p) = p.as_object()
     {
         o.set_prototype(Some(p))?;
