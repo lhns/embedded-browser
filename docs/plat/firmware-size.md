@@ -26,15 +26,15 @@ the build if Wi-Fi (S3), esp-hosted (P4), mbedTLS, the bundle, lwIP or the LCD d
 
 | image (`budget.toml`) | bytes | MiB | headroom under 8 MiB |
 |---|---|---|---|
-| `p4-function-ev-real` | 8,517,792 | 8.12 | **-129,184** (over) |
-| `s3-real` | 8,585,904 | 8.19 | **-197,296** (over) |
-| `s3-qemu-browser-js` (the old S3 figure) | 8,228,112 | 7.85 | +160,496 |
-| `s3-qemu-browser` | 7,442,192 | 7.10 | +946,416 |
+| `p4-function-ev-real` | 8,583,488 | 8.19 | **-194,880** (over) |
+| `s3-real` | 8,651,856 | 8.25 | **-263,248** (over) |
+| `s3-qemu-browser-js` (the old S3 figure) | 8,242,768 | 7.86 | +145,840 |
+| `s3-qemu-browser` | 7,452,064 | 7.11 | +936,544 |
 
-**Both shipping images are over 8 MiB.** Their budget sections are provisional at 8.25 MiB, which
+**Both shipping images are over 8 MiB.** Their budget sections are provisional at 8.5 MiB, which
 keeps CI green and catches growth. The owner decides the budget; the factory partition (14 MiB) is
-the hard limit. The ESP stream code for J2 (`EspNet` streams, `ws:`) is not in these numbers yet and
-will add to them.
+the hard limit. Sizes are with the `EspNet` streams (EventSource, WebSocket; #79), which added about
+66 KB to each real image (the attribution below is from the build before them).
 
 ## Attribution
 
