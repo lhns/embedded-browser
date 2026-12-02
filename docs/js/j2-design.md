@@ -1,6 +1,6 @@
 # J2: a minimal DOM and web APIs for small scripts (design)
 
-Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. Chunk 3 (`js-j2-quickjs-host`) is built, with the S3 size probe and the stack measurements ([section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01)), and so are its leaner table-driven bindings, the pattern chunks 4 and 5 use (`js-lean`, end of section 12). Chunk 5 (`js-j2-network-apis`) is built ([section 13](#13-chunk-5-as-built-js-j2-network-apis-2026-12-01)). Chunk 4 (`js-j2-dom-bindings`) is built: [section 14](#14-chunk-4-as-built-js-j2-dom-bindings-2026-12-02). The rest is design.
+Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. Chunk 3 (`js-j2-quickjs-host`) is built, with the S3 size probe and the stack measurements ([section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01)), and so are its leaner table-driven bindings, the pattern chunks 4 and 5 use (`js-lean`, end of section 12). Chunk 5 (`js-j2-network-apis`) is built ([section 13](#13-chunk-5-as-built-js-j2-network-apis-2026-12-01)). Chunk 4 (`js-j2-dom-bindings`) is built: [section 14](#14-chunk-4-as-built-js-j2-dom-bindings-2026-12-02). Chunk 6 (`js-j2-corpus-soak`) is built: [section 15](#15-chunk-6-as-built-js-j2-corpus-soak-2026-12-02). The rest is design.
 
 Inputs: ADR 0003 (single DOM thread), ADR 0004 (QuickJS-ng through rquickjs, JS on the S3 too), ADR 0009 (Blitz fork), ADR 0010 (storage); [docs/m0/js-spike-results.md](../m0/js-spike-results.md) (the API inventory), [docs/js/quickjs-emulated.md](quickjs-emulated.md) (flash, heap, the open J2 inputs), [docs/m1/truncate.md](../m1/truncate.md) ("Style, then cut").
 
@@ -921,6 +921,102 @@ Wrappers, anchors and the sweep in `host/node.rs`; DOM bodies in `host/dom_api.r
 **Open:**
 - Form named access, `select` members and the P3 members (chunk 6, as the corpus needs them).
 - Chunk 5's targets keep their own listener lists and plain event objects (section 13). Merged here: their event prototype's parent is the DOM's `Event` prototype, so `instanceof Event` holds, and their fields are own data properties (the parent has getters of those names; `network_events_are_instances_of_event`). One `EventTarget` for both would save flash; not done here.
+
+## 15. Chunk 6 as built (`js-j2-corpus-soak`, 2026-12-02)
+
+P3 in `crates/embedded-browser-js/src/host/web.rs` (rows `web::MEMBERS`, a third list after `bind::MEMBERS` and `net::MEMBERS`), the replayer in `src/replay.rs`, the corpus and soak tests in `host/corpus_tests.rs` and `host/soak_tests.rs`, the P3 tests in `host/tests/web.rs`, and the script rows of the heap-cap gate in `tools/measure/src/heap_script.rs`.
+
+**Core (additive):**
+- `HostNet::navigate(url)` and `HostNet::back()`. The request is kept in `JsPage::nav` and runs at the end of the tick's `run_scripts`, through the engine's own `navigate` (a link click's path) and `back`. Only `http`, `https` and `file` URLs count, any origin. Test: `the_host_navigates_after_its_call_and_goes_back`.
+
+**P3 members built (section 5):**
+- `location` (an accessor on the window, so `location = url` navigates; also `document.location`): `href` (set navigates), `origin`, `protocol`, `host`, `hostname`, `port`, `pathname`, `search`, `hash` (set changes the fragment, nothing loads), `assign`, `replace`, `reload`, `toString`. It is read from `HostNet::page_url`, as `history` last set it.
+- `history`: `length`, `state`, `pushState`, `replaceState` (same-origin URLs only, else `SecurityError`), `back`, `go(n)` for a negative `n`.
+- `localStorage` and `sessionStorage`: `getItem`, `setItem`, `removeItem`, `clear`, `key`, `length`; a `QuotaExceededError` at 64 KB (keys and values) per origin. One implementation, two backings:
+  - `localStorage` on a browser with a `BlobStore` is one blob per origin under `ls.<origin>`, the origin's bytes outside `[0-9a-z.-]` written as `_` and two hex digits (a store's keys are `[0-9a-z._-]`). Each call reads (and a change writes) the whole blob: no copy is kept in RAM. The store may drop it at any time (`BlobStore`), and the page then sees an empty area.
+  - `sessionStorage`, and `localStorage` with no store, live in memory in the host, per origin, across pages (a navigation keeps them; the host's end drops them): at most 128 KB in all, counted by the same cap.
+- `CSS.escape` (CSSOM's serialisation), `XPathEvaluator` (`createExpression`, `evaluate`, and an empty result: `iterateNext()` is `null`, `snapshotLength` 0) and `document.evaluate`, `navigator.userAgent`, `language`, `onLine`, `requestAnimationFrame` and `cancelAnimationFrame` (a 16 ms timer), `Node.TEXT_NODE` and the other type constants (on the constructor and the prototype).
+- Elements: `getBoundingClientRect` (the last layout's border box), `focus`, `blur`, `scrollIntoView` (a logged stub: the facade has no scroll call).
+- `select`: `value`, `selectedIndex`, `options`; `option`: `value`, `selected`, `text`, `index`. A select's state is the `selected` attribute of its options, the last one that has it, else the first. Setting `value` to what no option has leaves the first option selected (a browser selects none).
+- **Form named access:** `form.fieldName`, a list for several controls of one name. `HTMLFormElement.prototype` inherits from a proxy over an empty object that inherits from `HTMLElement.prototype`; the proxy's `get` trap answers a name that no member has with the control, and anything else with `Reflect.get(target, key, receiver)`. So `instanceof` and every member and expando are as before, and a control's name never shadows a member (a browser lets it).
+- **`Symbol.toStringTag` on every interface:** `String(event)` is `[object Event]`. This is Tasmota's first request: `la` is the `load` listener and takes the event as its suffix, so a browser requests `.?m=1[object Event]` (M0's stub made it `[object Object]`).
+- `document.activeElement` is the body after `blur()` (Blitz reports the root when nothing has focus).
+
+**Not built:** `innerWidth`, `innerHeight`, `devicePixelRatio` (the facade has no viewport), `Storage`'s named properties (`localStorage.theme`) and the `Storage` global, `popstate`, `history.forward`, `click()`, `XPathResult`, `performance.now` on the engine clock (QuickJS's own, on the wall clock). `fetch` and XHR resolve relative URLs against the page, not against a `pushState` URL.
+
+**The corpus (`host/corpus_tests.rs`):**
+- **Replayer (`replay.rs`, feature `replay` and tests, not in the firmware):** a `Net` over an item's `fixtures.json`, with the M0 harness's semantics: HTTP by substring and method (a leading `.` of a pattern is dropped, since requests are resolved: `.?m=1` is `/?m=1`), WebSocket replies by pattern with `$ID`, SSE rows as `text/event-stream` bytes, files served by exact URL (or read when asked and cut at `max_bytes`, for `tools/measure`), outages (requests that hang, then fail), `pulse()` (the server's periodic messages again) and `drop_streams()`. The fixtures are parsed by a 60-line JSON reader, since `serde_json` is not in the lock file.
+- **Phases as M0's:** load, 10 s of timers and network on the virtual clock, a tap on every element with a click handler (real touch events at the element's last layout), then a value and `change` for the select and the slider, which Blitz cannot operate. Oracle: the requests in the order each first appeared (M0's network log; polls repeat as often as the timeline lets them), no JS error, no `console.error`, and the DOM the fixtures imply.
+- Tasmota's and ESPHome's scripts are read from `testpages/fetched` when it exists; the tests print a message and pass without it. CI fetches them (`tools/js-spike/fetch_corpus.py`, pinned and checked) so the tests run there.
+- **Found by the run, now fixed:** `Node.TEXT_NODE` was missing (htmx tested `child.nodeType !== Node.TEXT_NODE`, so it processed text nodes and threw on every swap); `String(event)` was `[object Object]`; a form control had no `form.fieldName`.
+- **Results (every item: no JS error, no `console.error`, the DOM below):**
+
+| item | requests (first-seen order, as M0's log) | DOM at the end |
+|---|---|---|
+| dashboard | `GET /api/states`, the socket (auth, then `subscribe_events`), `POST light/toggle`, `POST switch/toggle`, `GET /api/states` again from the Refresh button's inline `onclick` | five cards (the fifth from the pushed `state_changed`), `#conn` online, theme in `localStorage` and `body.dark` |
+| htmx | `GET /status` (5 to 7 polls in 10 s), `POST /door/toggle`, `GET /details`, `POST /setpoint` with `temp=21` | the status swapped in, the out-of-band `#alerts`, `#details` replaced by the list, `#result` "Setpoint saved" |
+| Tasmota | `GET /?m=1[object Event]`, polls of `/?m=1` every 2.3 s, `d0=42` from the slider's inline `onchange` (`value` is the input's), `o=1`, `o=2` from the buttons' `onclick` | `#l1` with the four rows of the fixture, controls named after their ids by `jd()` |
+| ESPHome v1 | the `EventSource` on `/events`, `POST` relay, lamp (percent-encoded), blind open and close, and `select/mode/set?option=Manual` | the five state rows (both id forms, `CSS.escape` in the selector), the log with three coloured spans and the plain line |
+
+**The soak (`host/soak_tests.rs`):**
+- **What it does:** a day is 24 periods of an hour of virtual time. Each minute the replayer pushes its periodic messages (`pulse`: the SSE rows, the WebSocket's event replies), a tap lands every ten minutes (real touches), and from minute 30 of every hour for two minutes the network is out (requests hang, then fail with a reset; streams drop, so the dashboard's socket reconnects after 5 s and EventSource after its `retry`). At the end of each period the host collects and reads: wrappers, detached roots, listeners (the ones that were not removed, on all wrappers and the window), timers, open requests and streams, the JS heap by QuickJS's count, the meter (heap plus wrappers and bodies), and the page's node count.
+- **Flat means equal after the first period:** every count except the heap and the meter must not move at all; the heap and the meter may move by 5 % and 16 KB.
+- **Cost:** a day takes about 5 minutes for the four items in a release build, and the better part of an hour in a debug build (each timer wake is a tick with a style and layout pass). So `cargo test` runs the same code for five periods of six minutes (22 s, debug), and CI's `js-soak` job runs `EB_SOAK=day` in release. That job runs Tasmota and ESPHome too (it fetches their scripts).
+- **Results (CI, release, 24 periods):**
+
+| item | wrappers | listeners | timers | streams | detached roots | JS heap after a collection | nodes |
+|---|---|---|---|---|---|---|---|
+| dashboard | 25 | 4 | 1 | 1 | 0 | 317 504 B, constant | 70 |
+| htmx | 19 | 9 | 2 | 0 | 3 | 705 to 714 KB (moves by 8 KB, inside the slack) | 52 |
+| Tasmota | 7 | 2 | 1 | 0 | 0 | 288 920 B, constant | 87 |
+| ESPHome v1 | 36 | 5 | 0 | 1 | 0 | 290 784 B, constant, until period 6 | 632 per hour of log, to 2 855 |
+
+- **ESPHome v1 does not run a day.** `www.js` appends each log line with `log.innerHTML += ...` and never trims the log. With the replayer's one pulse a minute (three log spans and a plain line) the log grows 522 nodes an hour, and every event serialises and parses all of it again, so an event costs time proportional to the log: 0.3 s at 1 000 nodes in a debug build, about 14 ms at 2 700 nodes in a release build (the slowest minute, which holds one pulse, is 41 ms), so about the 200 ms callback budget at the 10 to 20 times of the P4. In period 6 the page's budget is full (2 855 nodes): the handler's write is refused (`RangeError: page heap exhausted`, the first ones are the design's "the newest lines fall off the end"), then a wrapper cannot be made (`InternalError: out of memory`), and the stop policy sees the JS heap above 75 % of the little room that is left: *scripts stopped (out of memory, 283 KB in use); the page stays static*. After that the page shows its last states and log and no longer follows the device. Nothing leaks and nothing aborts; the counts of everything else were flat until then. Section 9 expected the log to stop at a cut and the page to go on working: that does not hold, because the budget is shared with the JS heap and the wrappers, and the log takes all of it.
+  - *Not changed here:* the fix is on the page's side (ESPHome's script is not ours) or a policy (trim a `<pre>` appended to by `innerHTML +=`, or stop only the handler). Owner's call; see open.
+
+**Heap-cap rows (`tools/measure/src/heap_script.rs`, wasm32-wasip1 as in CI):**
+
+| row | engine heap MB (cap 12; S3 cap 4) | device total MB (cap 18) | outcome |
+|---|---|---|---|
+| script-fill (Rust filler, through the meter) | 9.87 | 11.06 | the section is cut, 54 fills refused (as before) |
+| script-fill, QuickJS (strings until out of memory) | 9.49 | 10.67 | out of memory caught by the script, the section is cut (as before) |
+| script-fill, QuickJS, **S3 config** | 2.52 | 3.25 | the same on the S3: 1.88 MB of script before the reveal |
+| **node flood**, QuickJS (detached nodes until a `RangeError`) | 10.82 | 12.00 | refused at 2.23 MB of script, the section is cut |
+| node flood, QuickJS, **S3 config** | 2.40 | 3.13 | refused at 0.63 MB |
+| **htmx**, 10 s of polling and its three buttons, then a navigation to the 1.8 MB text page | 8.51 (the navigation) | 9.70 | the scripts end with the document: 0 JS bytes left, `is_running` false |
+| htmx on the **S3 config** | 2.52 | 3.26 | the same |
+
+- **htmx's JS heap on the S3 is 769 KB at its peak (597 KB live at the end), against the S3's `js_heap` of 1 MB and the limit of 1 968 KB that the shared budget leaves the scripts there** (the page is tiny; the limit is the room, not `js_heap`, once the scripts run, section 4). The scripts keep running through the run, and the navigation to the heavy page peaks at 2.52 MB of the S3's 4. The native x86_64 run of the same row peaks at 897 to 918 KB (M0: 64-bit heaps are 1.15 to 1.3 times larger).
+- **The node flood is the tightest row of the gate: 10.82 MB of 12.** It ends at a `RangeError` with the budget, and the engine heap passes through the slab's doubling (Blitz's node vector grows to 6.5 MB at the 16 385th slot, with the old 3.3 MB live beside it). On a 64-bit host the same flood aborts at 12 MB (an allocation in Blitz's slab fails); the gate's 32-bit layout is the device's. Nothing in the facade bounds the flood by slot count; the budget does it by bytes, and the doubling is the margin's.
+- The rows `reveal-then-cut` and `out of memory` are the two QuickJS `script-fill` rows, which chunk 4 had; they now also run on the S3 config. The heavy page of the navigation row is the generated text page of `heap-cap` (`heap-cap-truncated`, 1.8 MB, cut to the S3's document cap there).
+- The corpus items at the end of their run are the htmx row; the other three (dashboard, Tasmota, ESPHome) are in the soak's counts instead (their heaps are 0.29 to 0.32 MB, section 15, soak).
+
+**Heap-cap rows (`tools/measure/src/heap_script.rs`):** TBD
+
+**S3 flash (production `js` image, `espflash save-image`, CI of PR 71):**
+
+| image | bytes | delta | left under 8 MiB |
+|---|---|---|---|
+| main 61904e7 (the merge base), `js` | 8 235 728 | | 152 880 |
+| this chunk on it | 8 267 632 | **+31 904** | **120 976** |
+
+- The non-JS S3 image is unchanged (7 480 576 B against 7 480 800 B). The P4 `js` image is not measured here.
+- Section 14 refitted the rest of J2 at 23-86 KB, P3 at 10-20 KB; P3 here is 31.9 KB. The 64 KB margin is kept with 56.9 KB over it, which is what the WebSocket client of chunk 7 (10-60 KB) and the bytecode cache (3-6 KB) have left: `esp_websocket_client` fits, `tungstenite` (40-60 KB) fits only at its low end.
+- *Levers if needed* (none taken): `Symbol.toStringTag` on all interfaces (about 40 properties made per page, little code), the `XPathEvaluator` and `document.evaluate` rows, the in-memory storage fallback (`Memory`, which a board with a store does not use), and the select and option rows.
+
+**Calls made here (deviations):**
+1. **`location.reload()` and `history.back()` go through the engine's link path:** a reload adds a history entry.
+2. **Counts, not times:** the corpus compares the first-seen order of requests and checks ranges for the polls, not M0's exact counts, which depended on its own timeline.
+3. **The storage key is the whole origin escaped,** not a hash: no collisions between origins, at the price of keys up to a host name's length (a store's names are short ASCII).
+4. **`Storage` has no named properties** (`localStorage.theme = 'x'` sets a plain expando that is not stored) and no global. The corpus uses the methods.
+5. **A write that the budget refuses reads as the web API's own errors:** `RangeError` from the facade, `QuotaExceededError` from storage.
+6. **The corpus tests are not the M0 harness:** they check the first-seen order and a range for the polls, the DOM and "no errors", and the replayer answers a pattern by substring after the page's URL resolution.
+
+**Open:**
+- **ESPHome v1 stops itself** (above). Options: a policy (the stop could skip pages whose JS heap is small and whose DOM is what filled the budget, so only the handler fails and the rest of the page, the states, goes on), or a page-side fix (the user's `js_include`).
+- **Tasmota's and ESPHome's scripts are fetched in CI** from their pinned sources (`tools/js-spike/fetch_corpus.py`, checked by SHA-256); a failed download skips their tests with a message.
+- `popstate`, `history.forward`, `innerWidth` and `innerHeight`, `Storage`'s named properties, `scrollIntoView` and `click()` are not built; each is a row and a few lines when a page needs it.
+- `eng-select-and-range-inputs` is still what lets a finger change ESPHome's select and Tasmota's slider; here a value is set by script and `change` dispatched.
 
 ## Owner decisions (2026-12-01)
 

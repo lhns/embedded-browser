@@ -180,8 +180,7 @@ fn apply(area: &mut Area, op: Op, room: usize) -> (Out, bool) {
 fn storage_op(ctx: &Ctx, session: bool, op: Op) -> Result<Out> {
     let s = shared(ctx)?;
     let memory = s.memory.clone();
-    let r = cx(ctx, &s, |cx| run_storage(cx, &memory, session, op))?;
-    Ok(r)
+    cx(ctx, &s, |cx| run_storage(cx, &memory, session, op))
 }
 
 /// One storage call: the area is taken out of memory or the store, changed and put back.
@@ -456,8 +455,11 @@ pub(crate) fn new_xpath<'js>(
 }
 
 /// `createExpression`, `evaluate`: the object itself, which is also the empty result.
-fn xpath_self<'js>(ctx: &Ctx<'js>, this: &Value<'js>, _args: &Argv<'_, 'js>) -> Result<Value<'js>> {
-    let _ = ctx;
+fn xpath_self<'js>(
+    _ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    _args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
     Ok(this.clone())
 }
 

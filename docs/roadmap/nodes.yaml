@@ -934,26 +934,26 @@
   title: "Corpus pages and a simulated day"
   track: js
   kind: experiment
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence: ["docs/js/j2-design.md", "crates/embedded-browser-js/src/host/web.rs", "crates/embedded-browser-js/src/host/corpus_tests.rs", "crates/embedded-browser-js/src/host/soak_tests.rs", "crates/embedded-browser-js/src/replay.rs", "tools/measure/src/heap_script.rs", "PR #71"]
   verdict_quote: ""
-  headline: ""
+  headline: "The four corpus pages run to their expected DOM and requests with no JS error; three of them run a simulated day flat, ESPHome v1 fills its budget with its own log and is stopped"
   depends_on: [js-j2-dom-bindings, js-j2-network-apis]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-02
+  end: 2026-12-02
   folded: []
   overview: false
   plain: "Check that the dashboard, Tasmota, ESPHome and htmx pages work on the host, and that a simulated 24 hours of each leaks nothing."
-  notes: "Done when: the phase 3 members and localStorage on BlobStore are in, the four corpus items match the M0 network log with no JS exceptions and the expected DOM, a virtual-clock 24 h soak per item keeps node, wrapper, listener, timer and heap counts flat, and the heap-cap gate covers the script-page cases of docs/js/j2-design.md section 9."
+  notes: "Done when: the phase 3 members and localStorage on BlobStore are in, the four corpus items match the M0 network log with no JS exceptions and the expected DOM, a virtual-clock 24 h soak per item keeps node, wrapper, listener, timer and heap counts flat, and the heap-cap gate covers the script-page cases of docs/js/j2-design.md section 9. Built 2026-12-02 (design section 15): location, history, localStorage and sessionStorage (one blob per origin on the store, 64 KB), CSS.escape, XPath stubs, select and form named access, navigation through a new HostNet::navigate; a fixture replayer; the corpus tests (Tasmota and ESPHome when fetched); a soak that runs 24 virtual hours in CI in release (a short run in cargo test) with outages and taps. Dashboard, htmx and Tasmota stay flat all day. ESPHome v1 appends every log line with innerHTML += and never trims: its log fills the page budget in about six hours at a line a minute, its handlers then fail and the host stops the page, which stays static. Heap-cap script rows on wasm32: node flood (10.82 MB of 12), htmx then a 1.8 MB page, and S3 rows; htmx on the S3 peaks at 769 KB of JS heap against its 1 MB js_heap. S3 js image: +31.9 KB over main (8 235 728 B to 8 267 632 B, 121 KB left under 8 MiB)."
 
 - id: js-j2-on-device
   title: "Scripts in the board firmware"
   track: js
   kind: feature
-  state: blocked
+  state: next
   outcome: unrated
   evidence: []
   verdict_quote: ""
