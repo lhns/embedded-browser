@@ -78,6 +78,8 @@ pub mod instrument {
 #[cfg(test)]
 mod cache_tests;
 #[cfg(test)]
+mod cut_doc_tests;
+#[cfg(test)]
 mod image_tests;
 #[cfg(test)]
 mod input_tests;
@@ -263,7 +265,9 @@ impl Default for Config {
 /// Caps that turn oversized content into placeholders instead of exhausting the heap.
 #[derive(Clone, Debug)]
 pub struct Limits {
-    /// HTML document body. Over the cap, a placeholder page is shown.
+    /// HTML document body. Over the cap the download is cut there (`Request::truncate`) and the
+    /// page shows its first part with a note; an adapter that refuses it with `TooLarge` gets
+    /// a placeholder.
     pub document_bytes: usize,
     /// Stylesheets, fonts and other non-image subresources. Over the cap, the resource is
     /// dropped (an oversized stylesheet does not apply).
@@ -389,8 +393,9 @@ pub enum LoadStatus {
     Loading,
     /// The document arrived (HTTP status below 400) and was parsed, cut short or not.
     Loaded,
-    /// The document did not load: a network error, an HTTP error status, or a body over
-    /// [`Limits::document_bytes`]. The page shows a message (or the server's error page).
+    /// The document did not load: a network error, an HTTP error status, or (from an adapter
+    /// that ignores [`Request::truncate`]) a body over [`Limits::document_bytes`]. A body over
+    /// it from one that honours it is `Loaded`, cut short. The page shows a message (or the server's error page).
     Failed(String),
 }
 

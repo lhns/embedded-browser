@@ -121,6 +121,10 @@ impl Net for TestNet {
                 );
                 r.content_type = Some("text/html".into());
                 r.headers = p.headers.clone();
+                if request.truncate && r.body.len() > request.max_bytes {
+                    r.body.truncate(request.max_bytes);
+                    r.truncated = true;
+                }
                 Ok(r)
             }
         };
@@ -290,16 +294,35 @@ fn no_store_is_not_stored() {
 }
 
 #[test]
-fn over_limit_body_is_not_stored() {
+fn truncated_body_is_not_stored() {
     let mut net = TestNet::default();
     net.page(A, &[("Cache-Control", "max-age=60")], PAGE_A);
     let mut config = Config::default();
     config.limits.document_bytes = 10;
     let mut b = browser(config, net, MemStore::default());
     load(&mut b, A);
+    assert!(b.net().log[0].truncate);
     assert!(b.store().map.is_empty());
+    assert!(has(&b, CUT_SHORT_ID), "the page is cut, not refused");
     load(&mut b, A);
     assert_eq!(fetches(&b), 2);
+}
+
+#[test]
+fn a_truncated_reply_drops_the_stored_copy() {
+    // The page grew past the limit: the older whole copy must not be served for it again.
+    let mut net = TestNet::default();
+    net.page(A, &[("Cache-Control", "max-age=60")], "<p>small</p>");
+    let mut config = Config::default();
+    config.limits.document_bytes = 100;
+    let mut b = browser(config, net, MemStore::default());
+    load(&mut b, A);
+    assert!(!b.store().map.is_empty());
+    b.net_mut()
+        .page(A, &[("Cache-Control", "max-age=60")], &"x".repeat(5000));
+    set_now(T0 + 120);
+    load(&mut b, A);
+    assert!(b.store().map.is_empty());
 }
 
 #[test]

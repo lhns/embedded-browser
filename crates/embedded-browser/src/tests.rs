@@ -193,11 +193,14 @@ fn document_text(b: &mut Browser<FileNet>) -> String {
 }
 
 #[test]
-fn oversized_document_becomes_a_placeholder() {
+fn oversized_document_is_cut_not_refused() {
     let mut config = Config::default();
     config.limits.document_bytes = 1024;
     let mut b = open(&page_url("dashboard.html"), config);
-    assert!(document_text(&mut b).contains("larger than the 1 KB limit"));
+    let text = document_text(&mut b);
+    assert!(text.contains("Page cut short"));
+    assert!(!text.contains("larger than"));
+    assert_eq!(*b.load_status(), LoadStatus::Loaded);
 }
 
 #[test]

@@ -683,20 +683,19 @@ fn decoded_size_is_limited_while_decoding() {
     let mut config = Config::default();
     config.limits.document_bytes = 64 << 10;
     let mut b = browser_with(config, net, Mem::default());
+    // A document is cut at the limit, not refused; the decoder never builds the 8 MB.
     load(&mut b, "http://t/bomb");
-    assert_eq!(
-        *b.load_status(),
-        LoadStatus::Failed("response too large".into())
-    );
+    assert_eq!(*b.load_status(), LoadStatus::Loaded);
     load(&mut b, "http://t/ok");
     assert!(has(&b, "ok"));
 
     // The decoder stops at the limit instead of producing the whole body.
-    let out = crate::encoding::decode("gzip", &bomb, 1000);
+    let out = crate::encoding::decode("gzip", &bomb, 1000, false, false);
     assert_eq!(out, Err(NetError::TooLarge));
     assert_eq!(
-        crate::encoding::decode("gzip", &bomb, 8 << 20)
+        crate::encoding::decode("gzip", &bomb, 8 << 20, false, false)
             .unwrap()
+            .0
             .len(),
         8 << 20
     );
@@ -787,11 +786,9 @@ fn load_status_follows_the_document() {
         *b.load_status(),
         LoadStatus::Failed("response too large".into())
     );
+    // A body over the limit from an adapter that ignored `truncate` is cut by the core.
     load(&mut b, "http://t/huge");
-    assert_eq!(
-        *b.load_status(),
-        LoadStatus::Failed("response too large".into())
-    );
+    assert_eq!(*b.load_status(), LoadStatus::Loaded);
 
     load(&mut b, "http://t/ok");
     assert_eq!(*b.load_status(), LoadStatus::Loaded);

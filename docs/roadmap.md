@@ -243,7 +243,6 @@ flowchart TB
 | Decode images at display size | ○ next | Large photos are decoded at a half, quarter or eighth of their size, so they show instead of becoming grey boxes. |
 | Photo page in P4 speed suite | ⛔ blocked | Measure how long decoding photos takes on the P4 emulator. |
 | Decode images off the DOM thread | ⏸ parked | If decoding a photo stalls the screen for too long, decode it on another task. |
-| Cut big pages, do not refuse | ○ next | A page larger than the size limit shows its first part with a note, instead of an error page. |
 | Parse pages while downloading | ⏸ parked | Start reading a page before it has fully downloaded, and stop the download once enough is read. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
@@ -297,7 +296,6 @@ flowchart TB
 - `eng-lazy-text-layout`: Lay out text near the screen
 - `plat-epd-e4-sim-panel`: E-paper mode in the simulator
 - `eng-image-b1b-scaled-decode`: Decode images at display size
-- `eng-stream-a1-cut-instead-of-refuse`: Cut big pages, do not refuse
 
 **docker**
 
@@ -335,7 +333,7 @@ Generated on 2026-12-02.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 32 done</summary>
+<details><summary><b>Dec 2026</b>: 33 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -364,6 +362,7 @@ Generated on 2026-12-02.
 - `plat-s3-font-subset`: Smaller font set on the ESP32-S3 (✔ done · unrated). Ship the ESP32-S3 with fonts cut down to Latin, Greek, Cyrillic and common symbols, so the page-script features fit in its flash.
 - `eng-engine-split`: Split the engine file into modules (✔ done · unrated). Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it.
 - `eng-image-b1a-jpeg-decoder`: jpeg-decoder replaces zune-jpeg (✔ done · unrated). Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller.
+- `eng-stream-a1-cut-instead-of-refuse`: Cut big pages, do not refuse (✔ done · unrated). A page larger than the size limit shows its first part with a note, instead of an error page.
 - `js-j2-dom-bindings`: DOM bindings and events for scripts (✔ done · unrated). Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity.
 - `plat-defect-esp-spi-bounce`: SPI panels reuse a busy buffer (✔ fixed). On SPI and I80 displays the transfer buffer is reused before the previous transfer finished.
 - `plat-epd-e1-pixel-format`: Pixel formats beyond RGB565 (✔ done · unrated). The browser can draw into grey and black-and-white pixels as well as colour, so e-paper screens can be supported.
@@ -446,7 +445,7 @@ Generated on 2026-12-02.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 62 nodes (49 done, 5 next, 1 blocked, 6 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 62 nodes (50 done, 4 next, 1 blocked, 6 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 24 nodes (13 done, 3 next, 7 blocked, 1 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 32 nodes (17 done, 3 next, 6 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
