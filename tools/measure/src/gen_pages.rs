@@ -228,3 +228,40 @@ pub(crate) fn photo_page() -> PathBuf {
     std::fs::write(&path, html).expect("write the photo page");
     path
 }
+
+/// A page of big photos, over the pixel cap and the ledger before scaled decoding
+/// (docs/m1/streaming-and-images.md, B1b): a 1280 x 853 progressive JPEG (1.09 MP, just over the
+/// P4's 1 MP; a fixture Pillow made once, since `image`'s encoder is baseline only) and a
+/// generated 2400 x 1600 baseline one. Before, both are grey; after, both are shown. The
+/// progressive one comes first: each image takes the largest scale that fits what the earlier
+/// ones left, and the baseline one at 1/2 (0.96 MP, 7.7 MB) would leave no room for the other.
+/// Written under `target/`.
+pub(crate) fn photo_big_page() -> PathBuf {
+    use image::ImageEncoder;
+    let dir = PathBuf::from("target/heap-cap-photo-big");
+    std::fs::create_dir_all(&dir).expect("photo dir");
+    let (w, h) = (2400, 1600);
+    let mut baseline = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut baseline, 60)
+        .write_image(&photo_pixels(w, h, 4), w, h, image::ExtendedColorType::Rgb8)
+        .expect("encode jpeg");
+    assert!(
+        baseline.len() < 1 << 20,
+        "wide.jpg is over the image byte cap"
+    );
+    std::fs::write(dir.join("wide.jpg"), baseline).expect("write jpeg");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../testpages/jpeg/photo-progressive.jpg"
+        ),
+        dir.join("steady.jpg"),
+    )
+    .expect("copy the progressive photo");
+    let html = format!(
+        "<!doctype html><title>photo</title><body>{KB_INPUT}<h1>Big photos</h1>         <img src='heap-cap-photo-big/steady.jpg'><p>The picture of the day.</p>         <img src='heap-cap-photo-big/wide.jpg'><p>Another picture.</p>"
+    );
+    let path = PathBuf::from("target/heap-cap-photo-big.html");
+    std::fs::write(&path, html).expect("write the photo page");
+    path
+}
