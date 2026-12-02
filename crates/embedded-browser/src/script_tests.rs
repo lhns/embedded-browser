@@ -1876,3 +1876,45 @@ fn facade_creates_stop_at_dom_nodes_slots() {
     assert!((550..600).contains(&made[0]), "{made:?}");
     assert_eq!(made[1], 100);
 }
+
+#[test]
+fn hiding_a_subtree_of_script_made_nodes_after_a_tap_does_not_panic() {
+    // A script-made node, a tap, then a later task hides its ancestor: the damage pass
+    // must not ask a node for a position through a layout parent that is gone.
+    let page = "<section id=s><div id=f></div>\
+        <button id=b style='width:200px;height:50px'>go</button></section><script>s</script>";
+    let tapped = Rc::new(RefCell::new(false));
+    let (t1, t2) = (tapped.clone(), tapped.clone());
+    let host = Mock {
+        on_start: Some(Box::new(|cx, _| {
+            let f = cx.dom.element_by_id("f").unwrap();
+            let label = cx.dom.create_element("label").unwrap();
+            let text = cx.dom.create_text("User").unwrap();
+            cx.dom.insert_before(label, text, None).unwrap();
+            cx.dom.insert_before(f, label, None).unwrap();
+        })),
+        on_event: Some(Box::new(move |_, ev| {
+            if ev.kind == EventKind::Click {
+                *t1.borrow_mut() = true;
+            }
+            false
+        })),
+        on_tasks: Some(Box::new(move |cx| {
+            if *t2.borrow() {
+                let s = cx.dom.element_by_id("s").unwrap();
+                cx.dom.set_attr(s, "hidden", "").unwrap();
+            }
+        })),
+        ..Mock::default()
+    };
+    let mut b = open(
+        Config::default(),
+        SiteNet::default().page(URL, page),
+        host,
+        URL,
+    );
+    tap(&mut b, "b");
+    for _ in 0..30 {
+        b.tick();
+    }
+}
