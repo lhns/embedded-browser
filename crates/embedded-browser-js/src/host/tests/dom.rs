@@ -527,3 +527,35 @@ fn a_log_appended_with_inner_html_stops_growing_and_the_page_keeps_running() {
     let state = p.run("console.log(document.getElementById('state').textContent)");
     assert_eq!(state, ["360"]);
 }
+
+/// Thousands of tiny text nodes appended to one element (heap-cap's attached flood): each
+/// is charged an inline element's weight while connected, the flood ends in a `RangeError`,
+/// and when the cut drops the flood, what was charged for it goes too, so the JS limit never
+/// falls under what JS holds.
+#[test]
+fn an_attached_text_flood_is_refused_and_its_cut_gives_the_charge_back() {
+    let mut config = Config::default();
+    config.limits.page_heap = 2 << 20;
+    let mut p = Page::with_config(
+        "<div id=box>x</div><p>after</p>
+         <script>
+           const box = document.getElementById('box'); let n = 0;
+           try { for (;;) { box.appendChild(document.createTextNode(' t' + n)); n++ } }
+           catch (e) { console.log(e.name + ' ' + (n < 1500)) }
+         </script>",
+        HostOptions::default(),
+        config,
+    );
+    p.advance(1000);
+    assert!(p.has("RangeError true"), "{:?}", p.lines());
+    let meter = p.b.host().meter().unwrap();
+    assert!(
+        meter.used() <= meter.limit(),
+        "{} > {}",
+        meter.used(),
+        meter.limit()
+    );
+    assert_eq!(super::super::budget_violations(), 0);
+    assert!(!p.has("uncaught"), "{:?}", p.lines());
+    assert!(p.b.host().is_running());
+}

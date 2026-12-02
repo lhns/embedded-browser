@@ -214,6 +214,14 @@ pub(crate) fn detached_unit() -> usize {
     HIDDEN
 }
 
+/// What a text node that a script made costs once laid out, beyond its text: an inline
+/// element's weight. The layout bound gives text nodes none, which holds for parsed pages,
+/// where adjacent text is one node; a script can append thousands of separate tiny ones to one
+/// element (heap-cap's attached flood: about 1.2 KB each on x86_64 against 0.5 KB charged).
+pub(crate) fn script_text_unit() -> usize {
+    INLINE
+}
+
 /// A detached node: the unit plus the parse bound's text weight per byte of its text and
 /// attributes.
 pub(crate) fn detached_cost(node: &Node) -> usize {

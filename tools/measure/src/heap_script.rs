@@ -152,8 +152,9 @@ fn reveal<H: ScriptHost>(
     settle(b);
     b.render_raw(fb, w);
     let filled = meter.used();
+    // Only the attached flood may be cut before the reveal: its own nodes fill the page.
     assert!(
-        b.element_by_id(CUT_SHORT_ID).is_none(),
+        b.element_by_id(CUT_SHORT_ID).is_none() || url.contains("flood-attached"),
         "cut before the reveal"
     );
     b.touch(TouchEvent::Down(Point::new(50, 50)));

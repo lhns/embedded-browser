@@ -520,7 +520,14 @@ impl DomFacade<'_> {
         for &i in &ids {
             self.st.note_slot(i);
             if let Some(n) = self.doc.get_node(i) {
-                let w = written_of(n);
+                // A text node a script made carries its laid-out weight while connected
+                // (`cost::script_text_unit`), counted with its written bytes.
+                let unit = if n.text_data().is_some() {
+                    cost::script_text_unit() / 2
+                } else {
+                    0
+                };
+                let w = written_of(n) + unit;
                 if w > 0 {
                     self.st.written.insert(i, w);
                 }
@@ -1031,6 +1038,17 @@ impl Dom for DomFacade<'_> {
                 (c, was, cost, written)
             })
             .collect();
+        // Joining the document charges what a node's written bytes add to its detached charge
+        // (script-made text nodes' laid-out weight).
+        if self.connected(pid) {
+            let extra: usize = (measured.iter())
+                .filter(|m| !m.1)
+                .map(|&(_, _, cost, written)| (2 * written).saturating_sub(cost))
+                .sum();
+            if extra > 0 {
+                self.room_for(extra)?;
+            }
+        }
         {
             let mut m = self.doc.mutate();
             match before {
@@ -1081,6 +1099,9 @@ impl Dom for DomFacade<'_> {
             NodeData::Element(_) => {
                 // All or nothing: the new text node first, then the children go.
                 let kids: Vec<NodeId> = n.children.to_vec();
+                if n.flags.is_in_document() && !text.is_empty() {
+                    self.room_for(cost::script_text_unit() + 2 * text.len())?;
+                }
                 let child = match text.is_empty() {
                     true => None,
                     false => Some(self.create_text(text)?),

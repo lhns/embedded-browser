@@ -165,7 +165,7 @@ impl Engine {
         };
         // Scripts (docs/js/j2-design.md, sections 2-4): what they made and wrote is charged,
         // and a page whose scripts may run is cut with `js_heap` held back.
-        let charge = if self.js.phase == dom::Phase::Off && self.js.dom.roots.is_empty() {
+        let mut charge = if self.js.phase == dom::Phase::Off && self.js.dom.roots.is_empty() {
             0
         } else {
             self.js.dom.recount(doc);
@@ -262,6 +262,11 @@ impl Engine {
             note = Some(figure);
             cost::trim(doc, at);
             self.full = true;
+            // What scripts wrote on the nodes the cut dropped goes with them.
+            if charge > 0 {
+                self.js.dom.recount(doc);
+                charge = self.js.dom.charge();
+            }
         }
         self.ledger = self.rules + self.images + charge;
         self.js.charged = charge;
