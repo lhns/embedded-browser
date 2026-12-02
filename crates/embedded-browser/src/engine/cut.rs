@@ -157,7 +157,7 @@ impl Engine {
             self.css_reserve
         } else if idle {
             let held: usize = (self.held.iter())
-                .filter_map(|(_, _, r)| image_cost(&r.body))
+                .filter_map(|(_, _, r)| image_cost(&r.body, &self.config.limits))
                 .sum();
             held.min(cost::image_reserve(self.config.limits.page_heap))
         } else {

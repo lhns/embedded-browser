@@ -1,7 +1,6 @@
 //! JPEGs decoded in the core and handed to Blitz as pixels (ADR 0014), and the fork's natural
 //! size: pixels smaller than the image keep its layout and paint scaled up.
 
-use std::cell::Cell;
 use std::path::Path;
 
 use blitz_dom::LocalName;
@@ -11,27 +10,6 @@ use crate::*;
 
 const W: usize = 1024;
 const H: usize = 600;
-
-thread_local! {
-    /// Hand decoded JPEGs to Blitz at half size, as a scaled decode (B1b) will.
-    static HALVE: Cell<bool> = const { Cell::new(false) };
-}
-
-/// The deliver hook: the pixels Blitz gets for a JPEG of `natural` size.
-pub(crate) fn scaled(natural: (u32, u32), rgba: Vec<u8>) -> ((u32, u32), Vec<u8>) {
-    if !HALVE.get() {
-        return (natural, rgba);
-    }
-    let (w, h) = (natural.0 as usize / 2, natural.1 as usize / 2);
-    let mut out = Vec::with_capacity(w * h * 4);
-    for y in 0..h {
-        for x in 0..w {
-            let s = (2 * y * natural.0 as usize + 2 * x) * 4;
-            out.extend_from_slice(&rgba[s..s + 4]);
-        }
-    }
-    ((w as u32, h as u32), out)
-}
 
 fn file(name: &str) -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -46,11 +24,15 @@ fn file_url(name: &str) -> String {
 }
 
 fn open_img(name: &str) -> Browser<FileNet> {
+    open_img_with(name, Config::default())
+}
+
+fn open_img_with(name: &str, config: Config) -> Browser<FileNet> {
     let html = format!(
         "data:text/html,<body style='margin:0'><img style='display:block' src='{}'>",
         file_url(name)
     );
-    let mut b = Browser::new(Config::default(), FileNet::default());
+    let mut b = Browser::new(config, FileNet::default());
     b.load(&html);
     for _ in 0..1000 {
         b.tick();
@@ -110,12 +92,18 @@ fn jpegs_are_decoded_in_the_core() {
     }
 }
 
+/// split.jpg over a pixel cap: decoded at 1/2, 1/4 or 1/8, laid out at its natural size.
+fn capped(pixels: u64) -> Browser<FileNet> {
+    let mut config = Config::default();
+    config.limits.image_pixels = pixels;
+    open_img_with("jpeg/split.jpg", config)
+}
+
 #[test]
 fn fewer_pixels_keep_the_natural_size() {
     // The fork patch (ADR 0009): layout uses the natural size, paint scales the pixels up.
-    HALVE.set(true);
-    let mut b = open_img("jpeg/split.jpg");
-    HALVE.set(false);
+    // 64 x 32 is 2048 pixels; a half is 512, a quarter 128, an eighth 32.
+    let mut b = capped(600);
     assert_eq!(img(&mut b), ((64.0, 32.0), (32, 16), (64, 32)));
     let fb = frame(&mut b);
     // Covered as at full size: red to x 31, blue from x 32 to 63, white after.
@@ -127,6 +115,52 @@ fn fewer_pixels_keep_the_natural_size() {
     }
     assert_eq!(fb[2 * W + 66], 0xffff);
     assert_eq!(fb[34 * W + 2], 0xffff);
+    assert_eq!(img(&mut capped(200)).1, (16, 8));
+    assert_eq!(img(&mut capped(32)).1, (8, 4));
+    // Under 1/8: the placeholder.
+    assert_eq!(img(&mut capped(31)).1, (1, 1));
+    // At the cap exactly: full size, as today.
+    assert_eq!(img(&mut capped(2048)).1, (64, 32));
+}
+
+#[test]
+fn scale_follows_the_ledger_and_the_panel() {
+    use crate::engine::load::image_plan;
+    let jpg = std::fs::read(file("jpeg/split.jpg")).unwrap();
+    let limits = Limits::default();
+    let h = jpeg::header(&jpg).unwrap();
+    let cost = |div| jpg.len() + h.decode_peak(div);
+    let raster = |div| 8 * h.scaled(div).0 as usize * h.scaled(div).1 as usize;
+    let at = |div| cost(div).max(raster(div));
+    // Full size where it fits, whatever the panel.
+    assert_eq!(image_plan(&jpg, &limits, at(1), 8), Some((1, at(1))));
+    // One byte short: the next scale down.
+    assert_eq!(image_plan(&jpg, &limits, at(1) - 1, 1024), Some((2, at(2))));
+    assert_eq!(image_plan(&jpg, &limits, at(2) - 1, 1024), Some((4, at(4))));
+    assert_eq!(image_plan(&jpg, &limits, at(4) - 1, 1024), Some((8, at(8))));
+    assert_eq!(image_plan(&jpg, &limits, at(8) - 1, 1024), None);
+    // Not more detail than the panel shows: over the room, a 20 px panel needs 1/2 (32 px),
+    // an 8 px panel 1/8.
+    assert_eq!(image_plan(&jpg, &limits, at(1) - 1, 20).unwrap().0, 2);
+    assert_eq!(image_plan(&jpg, &limits, at(1) - 1, 8).unwrap().0, 8);
+    // The encoded size cap is still a placeholder.
+    let tight = Limits {
+        image_bytes: jpg.len() - 1,
+        ..limits
+    };
+    assert_eq!(image_plan(&jpg, &tight, usize::MAX, 8), None);
+}
+
+#[test]
+fn progressive_jpegs_charge_their_coefficients_at_any_scale() {
+    let jpg = std::fs::read(file("jpeg/split-progressive.jpg")).unwrap();
+    let h = jpeg::header(&jpg).unwrap();
+    assert!(h.decode_peak(8) >= 128 * h.blocks);
+    // Fewer planes and output bytes than at full size, but the coefficients stay.
+    assert!(h.decode_peak(8) < h.decode_peak(1));
+    assert_eq!(h.scaled(8), (8, 4));
+    let rgba = jpeg::decode_scaled(&jpg, &h, 8).unwrap();
+    assert_eq!(rgba.len(), 8 * 4 * 4);
 }
 
 #[test]
@@ -160,15 +194,15 @@ fn jpeg_charge_follows_the_decode_peak() {
         (64, 32, false, 48)
     );
     // Below the raster's 8 B per pixel: RGB and its RGBA expansion.
-    assert_eq!(h.decode_peak(), 7 * 64 * 32);
+    assert_eq!(h.decode_peak(1), 7 * 64 * 32);
     let h = jpeg::header(&read("jpeg/split-progressive.jpg")).unwrap();
     assert!(h.progressive);
-    assert_eq!(h.decode_peak(), 48 * 192 + 3 * 64 * 32);
+    assert_eq!(h.decode_peak(1), 48 * 192 + 3 * 64 * 32);
     // No chroma subsampling: every coefficient of three full planes, over 8 B per pixel.
     let h = jpeg::header(&read("jpeg/split-444-progressive.jpg")).unwrap();
     assert_eq!(h.blocks, 96);
-    assert_eq!(h.decode_peak(), 96 * 192 + 3 * 64 * 32);
-    assert!(h.decode_peak() > 8 * 64 * 32);
+    assert_eq!(h.decode_peak(1), 96 * 192 + 3 * 64 * 32);
+    assert!(h.decode_peak(1) > 8 * 64 * 32);
     // Not a JPEG frame: no header.
     assert_eq!(jpeg::header(b"\xff\xd8\xff\xd9"), None);
 }

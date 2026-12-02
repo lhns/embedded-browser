@@ -370,6 +370,24 @@ Roadmap node `eng-image-b1a-jpeg-decoder`. The core decodes every JPEG with jpeg
 - **heap-cap:** `heap-cap-photo` (generated 1000 x 1000 JPEG, two PNGs, 14 JPEG thumbnails) peaks at 8.30 MB, was 9.23; S3 2.35, was 2.44. Still 1 shown and 16 grey: the charge did not change for baseline JPEGs. Boxing `ImageData::Raster` in the fork (it sits inline in every element's background and mask layers) lowers pages without images too: heap-cap-pseudo 10.65 -> 10.13 MB, with the keyboard 11.52 -> 11.00 (S3 3.37 -> 3.25). Other rows are unchanged.
 - **Thread-free, through a fork:** upstream jpeg-decoder has no switch for its worker and, on non-wasm targets, decodes images over 128 px wide with one `std::thread` per component (wasm uses the inline worker). That would have put three pthreads per JPEG on the boards, against owner decision 3, while the wasm gate measured the inline path. Our fork `lhns/jpeg-decoder` (`350b9160`, ADR 0009) always takes the inline worker; test `jpegs_decode_on_the_calling_thread` checks it on Linux.
 
+## B1b results (2026-12-02)
+
+Roadmap node `eng-image-b1b-scaled-decode`. JPEGs that would be a grey placeholder are decoded at 1/2, 1/4 or 1/8 (`jpeg::decode_scaled`, jpeg-decoder's `scale()`; `image_plan` in `engine/load.rs`). PNG and GIF are unchanged: no reduced decode, as before (the chunk table's PNG rows and GIF first frame stay a follow-up).
+
+- **Rule:** a JPEG that fits at full size (pixel cap, encoded cap, ledger room) is decoded in full, byte for byte as in B1a: goldens unchanged. Otherwise the largest of 1/2, 1/4 and 1/8 whose output is under `image_pixels` and whose cost fits the room; then no larger than the panel needs, that is the largest divisor whose width is still at least `Config::width` (the CSS box is unknown in `deliver`), when that is smaller. None fits: the placeholder.
+- **Charge** from the header, as in B1a, at the scaled size: the larger of the raster (8 B per output pixel) and the encoded bytes plus the decode peak (planes 64 B per block over div squared, the output, and its RGBA expansion); a progressive frame's coefficients (128 B per block, about 3 B per source pixel) are charged at every scale. The cut's reserve for held images uses the smallest scale under the pixel cap.
+- **Greedy:** each image takes the largest scale that fits what the earlier ones left, so the order on the page matters. A 2400 x 1600 photo at 1/2 (0.96 MP) costs 7.7 MB and leaves nothing; a page of several such photos shows the first at 1/2 and the rest smaller or grey.
+- **heap-cap** (wasm32, P4 config, cap 12 MB; before is main `f83159a`):
+
+| row | before: shown + grey, peak | after: shown + grey, peak |
+|---|---|---|
+| heap-cap-photo (1000 x 1000 JPEG, two PNGs, 14 JPEGs of 640 x 360) | 1 + 16, 9.20 MB | 7 + 10, 9.20 MB |
+| heap-cap-photo-big (1280 x 853 progressive, 2400 x 1600 baseline) | 0 + 2, 0.59 MB | 2 + 0, 4.92 MB |
+
+  S3 config: heap-cap-photo 2.55 to 2.91 MB, heap-cap-photo-big 0.59 to 2.38 MB, both under 4 MB. Every other row, corpus included, is identical before and after (`bigpage` stays at 4 + 2).
+- **Fixture:** `testpages/jpeg/photo-progressive.jpg` (1280 x 853, 21 KB, synthetic, made once with Pillow): `image`'s encoder is baseline only, and `jpeg-encoder` carries the IJG licence, which `deny.toml` does not allow.
+- **Not measured here:** the fetched APOD and Wikipedia pages (they need the network); the generated rows stand in for them.
+
 ## Reproduce
 
 The scratch patches are small and not pushed: flags `--stream-parse`, `--cut-doc` and `--s3` on `heap-cap-page`, a `FileNet` that truncates under `--cut-doc`, and counters for the stop and the placeholders. Pages: the corpus, `heap-cap`'s generated pages, `testpages/fetch.sh` with more `fetch` lines (listed under Measurements). The decoder bench (`imgbench`) uses Wikimedia Commons featured pictures, some resized or re-encoded with Pillow (progressive, Adam7), and a counting allocator.

@@ -2342,26 +2342,26 @@
   title: "Decode images at display size"
   track: eng
   kind: feature
-  state: next
+  state: done
   outcome: unrated
   evidence: ["docs/m1/streaming-and-images.md"]
   verdict_quote: ""
-  headline: ""
+  headline: "Big JPEGs decode at 1/2, 1/4, 1/8 instead of going grey; photo row 1 + 16 grey to 7 + 10"
   depends_on: [eng-image-b1a-jpeg-decoder]
   replaced_by: []
   lane: host
-  start: 
-  end: 
+  start: 2026-12-02
+  end: 2026-12-02
   folded: []
   overview: false
   plain: "Large photos are decoded at a half, quarter or eighth of their size, so they show instead of becoming grey boxes."
-  notes: "B1b: scale choice, working-memory charge, PNG rows with box filter, GIF first frame; placeholder counts in heap-cap-page; a photo row with a 2400 x 1600 baseline and a progressive JPEG (heap-cap-photo exists since eng-defect-image-undercharge: extend it or add a second row). Done when: placeholder counts fall on the corpus and fetched set, nothing else changes, photo row under 12 MB."
+  notes: "Done 2026-12-02 (PR img-b1b): JPEGs over the pixel cap or the ledger decode at the largest of 1/2, 1/4, 1/8 that fits (jpeg-decoder scale(), image_plan in engine/load.rs), no smaller than the panel width needs; a JPEG that fits stays full size, goldens unchanged. Progressive frames charge their coefficients (about 3 B per source pixel) at every scale. PNG and GIF unchanged (no reduced decode). heap-cap-photo 1 shown + 16 grey to 7 + 10 at 9.20 MB; new heap-cap-photo-big (1280 x 853 progressive fixture, 2400 x 1600 baseline) 0 + 2 to 2 + 0 at 4.92 MB; S3 rows under 4 MB; every other row identical. Images take the largest scale that fits what earlier ones left, so page order matters. The earlier note follows.  B1b: scale choice, working-memory charge, PNG rows with box filter, GIF first frame; placeholder counts in heap-cap-page; a photo row with a 2400 x 1600 baseline and a progressive JPEG (heap-cap-photo exists since eng-defect-image-undercharge: extend it or add a second row). Done when: placeholder counts fall on the corpus and fetched set, nothing else changes, photo row under 12 MB."
 
 - id: eng-image-b1c-photo-speed
   title: "Photo page in P4 speed suite"
   track: eng
   kind: tooling
-  state: blocked
+  state: next
   outcome: unrated
   evidence: ["docs/m1/streaming-and-images.md", "docs/m1/p4-speed-estimate.md"]
   verdict_quote: ""
