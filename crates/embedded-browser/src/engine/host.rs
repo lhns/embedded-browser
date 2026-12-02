@@ -301,7 +301,8 @@ impl Engine {
         match self.js.nav.take() {
             Some(dom::Nav::Load(url)) => {
                 let options = NavigationOptions::new(url, None, 0);
-                self.navigate(net, host, options);
+                let page = self.js.url.clone();
+                self.navigate(net, host, options, Some(&page));
             }
             Some(dom::Nav::Back) => {
                 self.back(net, host);
@@ -332,7 +333,8 @@ impl Engine {
                 ),
                 (Some(src), None) if self.subresources < limits.subresources => {
                     self.subresources += 1;
-                    let id = net.fetch(Request::get(src.clone(), limits.script_bytes));
+                    let request = Request::get(src.clone(), limits.script_bytes);
+                    let id = net.fetch(request.from_page(&self.js.url));
                     self.js.script_reqs.insert(id, i);
                     None
                 }

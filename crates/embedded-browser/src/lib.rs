@@ -103,7 +103,10 @@ mod truncate_tests;
 pub use blob::{BlobStore, NoStore};
 pub use embedded_graphics_core;
 pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
-pub use net::{FileNet, Method, Net, NetError, ReqId, Request, Response};
+pub use net::{
+    FileNet, Method, Net, NetError, PRIVATE_REFUSED, ReqId, Request, Response, is_private_ip,
+    is_private_url, resolve_public,
+};
 pub use net::{Message, StreamEvent, StreamKind};
 pub use panel::{
     Area, FrameKind, GhostBudget, PROGRESS_MS, Panel, PanelCaps, PanelKind, Presented, Refresh,
@@ -114,6 +117,12 @@ pub use script::{
     Dom, DomError, DomRect, HostCx, HostNet, JsMeter, LogLevel, LogLine, NoScripts, NodeKind,
     PageScript, ScriptHost, ScriptPolicy, js_slack,
 };
+
+/// Whether a script on `page` may reach `target` (the rule `fetch` uses): same scheme, host and
+/// port; `file:` pages reach `file:` URLs only.
+pub fn same_origin(page: &str, target: &str) -> bool {
+    dom::same_origin_str(page, target)
+}
 
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::pixelcolor::Rgb565;
