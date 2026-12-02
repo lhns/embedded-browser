@@ -32,6 +32,9 @@ pub(crate) type Get = for<'js> fn(&Ctx<'js>, &Value<'js>) -> Result<Value<'js>>;
 pub(crate) type Set = for<'js> fn(&Ctx<'js>, &Value<'js>, Value<'js>) -> Result<()>;
 /// A method over rquickjs values: `this` and the arguments.
 pub(crate) type Call = for<'js> fn(&Ctx<'js>, &Value<'js>, &Argv<'_, 'js>) -> Result<Value<'js>>;
+/// A constructor: `new.target` and the arguments.
+pub(crate) type Construct =
+    for<'js> fn(&Ctx<'js>, &Value<'js>, &Argv<'_, 'js>) -> Result<Value<'js>>;
 
 /// How a property reads. The facade variants read `this`'s node; a wrapper without a live
 /// node reads as `""`, `null` or `0`.
@@ -43,6 +46,27 @@ pub(crate) enum Read {
     Int(fn(&dyn Dom, NodeHandle) -> i32),
     /// A reflected content attribute: `""` when absent.
     Attr(&'static str),
+    Bool(fn(&dyn Dom, NodeHandle) -> bool),
+    /// Nodes, as an array of wrappers (a static list).
+    List(fn(&dyn Dom, NodeHandle) -> Vec<NodeHandle>),
+    /// A reflected boolean attribute: whether it is present.
+    Flag(&'static str),
+    /// An event handler property (`onclick`): its event type.
+    Handler(&'static str),
+    /// A known but unmodelled member: logged at its first use, then the stub's value.
+    Stub(&'static str, Stub),
+}
+
+/// What a stub member gives (docs/js/j2-design.md section 5, stub-and-log).
+#[derive(Clone, Copy)]
+pub(crate) enum Stub {
+    /// A callable, constructible object whose members are further stubs.
+    Deep,
+    False,
+    True,
+    Null,
+    Empty,
+    Undefined,
 }
 
 /// How a property writes. The facade variants take the value as a string (`String(v)`) and
@@ -55,6 +79,10 @@ pub(crate) enum Write {
     /// A reflected content attribute (`setAttribute`).
     Attr(&'static str),
     Js(Set),
+    Bool(fn(&mut dyn Dom, NodeHandle, bool)),
+    /// A reflected boolean attribute: set (empty) when truthy, removed otherwise.
+    Flag(&'static str),
+    Handler(&'static str),
 }
 
 /// How a method is called.
@@ -63,6 +91,13 @@ pub(crate) enum Method {
     Js(Call),
     /// One string argument (`String(v)`, required), a node or `null` back.
     StrToNode(fn(&dyn Dom, NodeHandle, &str) -> DomResult<Option<NodeHandle>>),
+    /// One string argument, an array of wrappers back.
+    StrToList(fn(&dyn Dom, NodeHandle, &str) -> DomResult<Vec<NodeHandle>>),
+    /// One string argument, a boolean back.
+    StrToBool(fn(&dyn Dom, NodeHandle, &str) -> DomResult<bool>),
+    /// One string argument, a string or `null` back.
+    StrToStr(fn(&dyn Dom, NodeHandle, &str) -> Option<String>),
+    Stub(&'static str, Stub),
 }
 
 #[derive(Clone, Copy)]
@@ -284,6 +319,7 @@ impl<'js> Argv<'_, 'js> {
 
     /// Argument `i` as a function; `None` when missing, `undefined` or `null`, a TypeError
     /// for anything else.
+    #[allow(dead_code)]
     pub(crate) fn function(&self, i: usize) -> Result<Option<Function<'js>>> {
         let v = self.get(i);
         if v.is_undefined() || v.is_null() {
@@ -296,6 +332,12 @@ impl<'js> Argv<'_, 'js> {
     }
 }
 
+/// `Boolean(v)`.
+pub(crate) fn truthy(v: &Value) -> bool {
+    // SAFETY: a live value of its context.
+    unsafe { qjs::JS_ToBool(v.ctx().as_raw().as_ptr(), v.as_raw()) > 0 }
+}
+
 /// `String(v)`.
 pub(crate) fn to_string(v: Value) -> Result<String> {
     v.get::<Coerced<String>>().map(|s| s.0)
@@ -304,6 +346,57 @@ pub(crate) fn to_string(v: Value) -> Result<String> {
 /// A JS string.
 pub(crate) fn string<'js>(ctx: &Ctx<'js>, s: &str) -> Result<Value<'js>> {
     rquickjs::String::from_str(ctx.clone(), s).map(|s| s.into_value())
+}
+
+/// Calls `f` with `this` and `args` (one instance for every caller, unlike rquickjs's generic
+/// `call`).
+#[inline(never)]
+pub(crate) fn call_fn<'js>(
+    ctx: &Ctx<'js>,
+    f: &Value<'js>,
+    this: &Value<'js>,
+    args: &[Value<'js>],
+) -> Result<Value<'js>> {
+    let mut raw: Vec<qjs::JSValue> = args.iter().map(|a| a.as_raw()).collect();
+    // SAFETY: live values of this context; the result is owned and freed by Value.
+    let v = unsafe {
+        let r = qjs::JS_Call(
+            ctx.as_raw().as_ptr(),
+            f.as_raw(),
+            this.as_raw(),
+            raw.len() as c_int,
+            raw.as_mut_ptr(),
+        );
+        Value::from_raw(ctx.clone(), r)
+    };
+    if v.is_exception() {
+        Err(Error::Exception)
+    } else {
+        Ok(v)
+    }
+}
+
+// One instance each of rquickjs's typed property access: member bodies use these, so each
+// value type does not instantiate its own copy.
+
+#[inline(never)]
+pub(crate) fn prop<'js>(o: &Object<'js>, key: &str) -> Result<Value<'js>> {
+    o.get(key)
+}
+
+#[inline(never)]
+pub(crate) fn put<'js>(o: &Object<'js>, key: &str, v: Value<'js>) -> Result<()> {
+    o.set(key, v)
+}
+
+#[inline(never)]
+pub(crate) fn item<'js>(a: &rquickjs::Array<'js>, i: usize) -> Result<Value<'js>> {
+    a.get(i)
+}
+
+#[inline(never)]
+pub(crate) fn put_item<'js>(a: &rquickjs::Array<'js>, i: usize, v: Value<'js>) -> Result<()> {
+    a.set(i, v)
 }
 
 /// A borrowed value (`this`, an argument) as an owned `Value`.
@@ -377,13 +470,27 @@ fn read<'js>(ctx: &Ctx<'js>, this: &Value<'js>, read: Read) -> Result<Value<'js>
             let n = bind::on_node(ctx, this, |d, n| f(d, n))?.unwrap_or(0);
             Ok(Value::new_int(ctx.clone(), n))
         }
+        Read::Bool(f) => {
+            let b = bind::on_node(ctx, this, |d, n| f(d, n))?.unwrap_or(false);
+            Ok(Value::new_bool(ctx.clone(), b))
+        }
+        Read::Flag(attr) => {
+            let b = bind::on_node(ctx, this, |d, n| d.attr(n, attr).is_some())?;
+            Ok(Value::new_bool(ctx.clone(), b.unwrap_or(false)))
+        }
+        Read::List(f) => {
+            let nodes = bind::on_node(ctx, this, |d, n| f(d, n))?.unwrap_or_default();
+            bind::wrap_list(ctx, nodes)
+        }
+        Read::Handler(kind) => crate::host::events::handler(ctx, this, kind),
+        Read::Stub(name, stub) => crate::host::stubs::value(ctx, name, stub),
     }
 }
 
 /// A facade write that the page's budget refused is retried once after a GC: the JS heap may
 /// hold garbage the page can use (the shared budget, docs/js/j2-design.md section 4). The
 /// collection runs here, outside the core's call.
-fn retrying<T>(
+pub(crate) fn retrying<T>(
     ctx: &Ctx,
     mut op: impl FnMut() -> Result<Option<DomResult<T>>>,
 ) -> Result<Option<DomResult<T>>> {
@@ -393,6 +500,8 @@ fn retrying<T>(
     }
     // SAFETY: the runtime is alive; a collection may run from inside a native function.
     unsafe { qjs::JS_RunGC(qjs::JS_GetRuntime(ctx.as_raw().as_ptr())) };
+    // The detached trees whose wrappers the collection freed give their charge back.
+    bind::sweep_now(ctx);
     #[cfg(test)]
     RETRIES.with(|r| r.set(r.get() + 1));
     op()
@@ -423,6 +532,22 @@ fn write<'js>(ctx: &Ctx<'js>, this: &Value<'js>, write: Write, v: Value<'js>) ->
             })?
         }
         Write::Js(f) => return f(ctx, this, v),
+        Write::Bool(f) => {
+            let b = v.as_bool().unwrap_or_else(|| truthy(&v));
+            bind::on_node_mut(ctx, this, |d, n| f(d, n, b))?;
+            return Ok(());
+        }
+        Write::Flag(attr) => {
+            if truthy(&v) {
+                retrying(ctx, || {
+                    bind::on_node_mut(ctx, this, |d, n| d.set_attr(n, attr, ""))
+                })?
+            } else {
+                bind::on_node_mut(ctx, this, |d, n| d.remove_attr(n, attr))?;
+                return Ok(());
+            }
+        }
+        Write::Handler(kind) => return crate::host::events::set_handler(ctx, this, kind, v),
     };
     r.transpose().map_err(|e| bind::dom_error(ctx, e)).map(drop)
 }
@@ -485,7 +610,98 @@ unsafe extern "C" fn call(
                         .flatten();
                     bind::wrap_node(ctx, node)
                 }
+                Shape::Call(Method::StrToList(f), _) => {
+                    let s = args.string(0)?;
+                    let nodes = bind::on_node(ctx, this, |d, n| f(d, n, &s))?
+                        .transpose()
+                        .map_err(|e| bind::dom_error(ctx, e))?
+                        .unwrap_or_default();
+                    bind::wrap_list(ctx, nodes)
+                }
+                Shape::Call(Method::StrToBool(f), _) => {
+                    let s = args.string(0)?;
+                    let b = bind::on_node(ctx, this, |d, n| f(d, n, &s))?
+                        .transpose()
+                        .map_err(|e| bind::dom_error(ctx, e))?
+                        .unwrap_or(false);
+                    Ok(Value::new_bool(ctx.clone(), b))
+                }
+                Shape::Call(Method::StrToStr(f), _) => {
+                    let s = args.string(0)?;
+                    match bind::on_node(ctx, this, |d, n| f(d, n, &s))?.flatten() {
+                        Some(v) => string(ctx, &v),
+                        None => Ok(Value::new_null(ctx.clone())),
+                    }
+                }
+                Shape::Call(Method::Stub(name, stub), _) => {
+                    crate::host::stubs::value(ctx, name, stub)
+                }
                 Shape::Prop(..) | Shape::Const(_) => unreachable!("not a method row"),
+            }
+        })
+    }
+}
+
+/// An interface: its constructor and prototype, the prototype's parent and members. Rows of
+/// [`IFACES`](super::bind::IFACES); the index is the constructor's `magic`.
+pub(crate) struct Iface {
+    pub(crate) name: &'static CStr,
+    /// The prototype's prototype: another row's index, or `Object.prototype`.
+    pub(crate) parent: Option<usize>,
+    /// The members on the prototype.
+    pub(crate) rows: Option<On>,
+    /// `new Name(...)`; `None`: "Illegal constructor".
+    pub(crate) ctor: Option<Construct>,
+}
+
+/// The constructor of interface `index`, with `proto` as its `prototype`.
+pub(crate) fn constructor<'js>(
+    ctx: &Ctx<'js>,
+    index: usize,
+    proto: &Object<'js>,
+) -> Result<Object<'js>> {
+    let row = &bind::IFACES[index];
+    // SAFETY: the name is static; the function is owned by the returned value.
+    unsafe {
+        let ft = qjs::JSCFunctionType {
+            generic_magic: Some(construct),
+        };
+        let raw = qjs::JS_NewCFunction2(
+            ctx.as_raw().as_ptr(),
+            ft.generic,
+            row.name.as_ptr(),
+            0,
+            qjs::JSCFunctionEnum_JS_CFUNC_constructor_magic,
+            index as c_int,
+        );
+        let f = Value::from_raw(ctx.clone(), raw);
+        let f = f
+            .into_object()
+            .ok_or_else(|| Exception::throw_internal(ctx, "constructor"))?;
+        qjs::JS_SetConstructor(ctx.as_raw().as_ptr(), f.as_raw(), proto.as_raw());
+        Ok(f)
+    }
+}
+
+unsafe extern "C" fn construct(
+    ctx: *mut qjs::JSContext,
+    new_target: qjs::JSValue,
+    argc: c_int,
+    argv: *mut qjs::JSValue,
+    magic: c_int,
+) -> qjs::JSValue {
+    // SAFETY: QuickJS passes `argc` live values at `argv`.
+    let raw = match argc {
+        0 => &[][..],
+        n => unsafe { std::slice::from_raw_parts(argv, n as usize) },
+    };
+    // SAFETY: called by QuickJS.
+    unsafe {
+        trampoline(ctx, new_target, |ctx, target| {
+            let args = Argv { ctx, raw };
+            match bind::IFACES[magic as usize].ctor {
+                Some(f) => f(ctx, target, &args),
+                None => Err(Exception::throw_type(ctx, "Illegal constructor")),
             }
         })
     }

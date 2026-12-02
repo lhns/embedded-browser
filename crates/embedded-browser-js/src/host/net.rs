@@ -434,14 +434,36 @@ pub(crate) fn event<'js>(ctx: &Ctx<'js>, kind: &str, target: &Object<'js>) -> Re
         .clone()
         .restore(ctx)?;
     let ev = Object::new_proto(ctx.clone(), Some(&proto))?;
-    ev.set("type", kind)?;
-    ev.set("target", target.clone())?;
-    ev.set("currentTarget", target.clone())?;
-    ev.set("bubbles", false)?;
-    ev.set("cancelable", false)?;
-    ev.set("defaultPrevented", false)?;
-    ev.set("isTrusted", true)?;
+    // Own data properties: the DOM's `Event` prototype (the parent) has getters of these names.
+    let no = || Value::new_bool(ctx.clone(), false);
+    own(&ev, c"type", text(ctx, kind)?)?;
+    own(&ev, c"target", target.clone().into_value())?;
+    own(&ev, c"currentTarget", target.clone().into_value())?;
+    own(&ev, c"bubbles", no())?;
+    own(&ev, c"cancelable", no())?;
+    own(&ev, c"defaultPrevented", no())?;
+    own(&ev, c"isTrusted", Value::new_bool(ctx.clone(), true))?;
     Ok(ev)
+}
+
+/// Defines a writable own data property (not a set, which would reach an inherited getter).
+fn own<'js>(o: &Object<'js>, key: &std::ffi::CStr, v: Value<'js>) -> Result<()> {
+    let ctx = o.ctx();
+    // SAFETY: live values of this context; the call takes the extra reference made here.
+    let r = unsafe {
+        let raw = rquickjs::qjs::JS_DupValue(ctx.as_raw().as_ptr(), v.as_raw());
+        rquickjs::qjs::JS_DefinePropertyValueStr(
+            ctx.as_raw().as_ptr(),
+            o.as_raw(),
+            key.as_ptr(),
+            raw,
+            rquickjs::qjs::JS_PROP_C_W_E as _,
+        )
+    };
+    match r < 0 {
+        true => Err(rquickjs::Error::Exception),
+        false => Ok(()),
+    }
 }
 
 /// Fires an event of `kind` at `target`, after `fill` added its fields.
@@ -889,6 +911,12 @@ pub(crate) fn install(ctx: &Ctx, shared: &std::rc::Rc<Shared>) -> Result<()> {
     // In `Proto` order.
     let protos = (0..14).map(|_| new()).collect::<Result<Vec<_>>>()?;
     let at = |p: Proto| &protos[p as usize];
+    // Network events are plain objects; `instanceof Event` holds through the DOM's `Event`.
+    at(Proto::Event).set_prototype(Some(&super::node::proto(
+        ctx,
+        shared,
+        super::bind::If::Event,
+    )?))?;
     // Headers, URLSearchParams and FormData share the pairs members; the targets share
     // `addEventListener`.
     for p in [Proto::Headers, Proto::Params, Proto::Form] {

@@ -1,111 +1,33 @@
-//! The glue between QuickJS and the core's `Dom` facade: globals, timers, console, and the
-//! few DOM members chunk 3's size probe needs (docs/js/j2-design.md, section 12): `innerHTML`
-//! get and set, `querySelector`, `addEventListener` with a dispatched event, and some
-//! getters. The rest of the DOM is chunk 4 (`js-j2-dom-bindings`), which replaces the strong
-//! identity map here with the weak one and its tree anchors (section 3).
+//! The glue between QuickJS and the core's `Dom` facade: the registration lists ([`MEMBERS`],
+//! [`IFACES`]), the globals, timers and console, and the helpers member bodies share
+//! (docs/js/j2-design.md, sections 3, 5 and 12).
 //!
-//! Wrappers are instances of one class (`Node`) whose prototype is picked by node kind; the
-//! class holds the node's handle and its listeners, which it reports to QuickJS's cycle
-//! collector. Members are rows of [`MEMBERS`], served by the trampolines in `table.rs` (the
-//! binding pattern, docs/js/j2-design.md section 12): facade rows are plain functions over
-//! `Dom`, `Js` rows are the bodies here, which find the host's state in the runtime's userdata.
+//! Members are rows of [`MEMBERS`], served by the trampolines in `table.rs` (the binding
+//! pattern, docs/js/j2-design.md section 12): facade rows are plain functions over `Dom`, `Js`
+//! rows are bodies that find the host's state in the runtime's userdata. The DOM bodies live in
+//! `dom_api.rs`, events in `events.rs`, wrappers and anchors in `node.rs`, the style, dataset
+//! and class-list views in `views.rs`, the stub-and-log table in `stubs.rs`.
 
 use std::any::Any;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
 
 use embedded_browser::{Dom, DomError, HostCx, LogLevel, NodeHandle, NodeKind};
-use rquickjs::class::{JsClass, Trace, Tracer, Writable};
-use rquickjs::function::{Args, This};
+use rquickjs::function::Args;
 use rquickjs::prelude::Coerced;
 use rquickjs::{
-    Array, Class, Constructor, Ctx, Exception, Function, JsLifetime, Object, Persistent, Result,
-    Value,
+    Array, Class, Ctx, Exception, Function, JsLifetime, Object, Persistent, Result, Value,
 };
 
 use super::Shared;
-use super::table::{self, Argv, Member, Method, Read, Write, string};
+use super::dom_api as api;
+use super::events as ev;
+use super::node::{self, NodeObj, Wrapper};
+use super::stubs;
+use super::table::{self, Argv, Iface, Member, Method, Read, Stub, Write};
+use super::views;
 
-type Wrapper<'js> = Class<'js, NodeObj<'js>>;
-type Event<'js> = Class<'js, EventObj<'js>>;
-
-/// The bindings' state outside the JS heap. Everything here roots JS values, so `clear`
-/// runs before the context is freed.
-#[derive(Default)]
-pub(crate) struct DomState {
-    /// Handle to wrapper. Strong for now: a wrapper lives as long as the page (chunk 4 makes
-    /// this weak, with tree anchors).
-    nodes: HashMap<NodeHandle, Persistent<Wrapper<'static>>>,
-    element_proto: Option<Persistent<Object<'static>>>,
-    document_proto: Option<Persistent<Object<'static>>>,
-    /// The window's listeners.
-    window: Option<Persistent<Wrapper<'static>>>,
-}
-
-impl DomState {
-    pub(crate) fn clear(&mut self) {
-        *self = Self::default();
-    }
-}
-
-/// A node's wrapper, or (with no node) the window's event target.
-pub(crate) struct NodeObj<'js> {
-    node: Option<NodeHandle>,
-    listeners: Vec<(String, Function<'js>)>,
-}
-
-// SAFETY: the only lifetime is 'js, and it is replaced as a whole.
-unsafe impl<'js> JsLifetime<'js> for NodeObj<'js> {
-    type Changed<'to> = NodeObj<'to>;
-}
-
-impl<'js> Trace<'js> for NodeObj<'js> {
-    fn trace<'a>(&self, tracer: Tracer<'a, 'js>) {
-        for (_, f) in &self.listeners {
-            f.as_value().trace(tracer);
-        }
-    }
-}
-
-impl<'js> JsClass<'js> for NodeObj<'js> {
-    const NAME: &'static str = "Node";
-    type Mutable = Writable;
-    fn constructor(_ctx: &Ctx<'js>) -> Result<Option<Constructor<'js>>> {
-        Ok(None)
-    }
-}
-
-/// An event in flight.
-pub(crate) struct EventObj<'js> {
-    kind: String,
-    target: Option<Value<'js>>,
-    current: Option<Value<'js>>,
-    cancelable: bool,
-    prevented: bool,
-    stopped: bool,
-}
-
-// SAFETY: as for NodeObj.
-unsafe impl<'js> JsLifetime<'js> for EventObj<'js> {
-    type Changed<'to> = EventObj<'to>;
-}
-
-impl<'js> Trace<'js> for EventObj<'js> {
-    fn trace<'a>(&self, tracer: Tracer<'a, 'js>) {
-        for v in [&self.target, &self.current].into_iter().flatten() {
-            v.trace(tracer);
-        }
-    }
-}
-
-impl<'js> JsClass<'js> for EventObj<'js> {
-    const NAME: &'static str = "Event";
-    type Mutable = Writable;
-    fn constructor(_ctx: &Ctx<'js>) -> Result<Option<Constructor<'js>>> {
-        Ok(None)
-    }
-}
+pub(crate) use super::node::DomState;
 
 /// The host's state in the runtime, for the bindings.
 struct HostData(Rc<Shared>);
@@ -124,7 +46,7 @@ pub(crate) fn shared(ctx: &Ctx) -> Result<Rc<Shared>> {
 
 /// `f` with the core's context; a JS error outside an entry (which cannot happen while the
 /// host only runs JS inside entries).
-fn cx<R>(ctx: &Ctx, s: &Shared, f: impl FnOnce(&mut HostCx) -> R) -> Result<R> {
+pub(crate) fn cx<R>(ctx: &Ctx, s: &Shared, f: impl FnOnce(&mut HostCx) -> R) -> Result<R> {
     s.with_cx(f)
         .ok_or_else(|| Exception::throw_internal(ctx, "no document"))
 }
@@ -147,49 +69,61 @@ pub(crate) fn dom_error(ctx: &Ctx, e: DomError) -> rquickjs::Error {
 }
 
 /// The wrapper of `node`, made on first use; `null` for a handle that no longer resolves.
-fn wrap<'js>(ctx: &Ctx<'js>, s: &Shared, node: Option<NodeHandle>) -> Result<Value<'js>> {
-    let Some(node) = node else {
-        return Ok(Value::new_null(ctx.clone()));
-    };
-    let known = s.dom.borrow().nodes.get(&node).cloned();
-    if let Some(w) = known {
-        return Ok(w.restore(ctx)?.into_value());
+pub(crate) fn wrap<'js>(
+    ctx: &Ctx<'js>,
+    s: &Rc<Shared>,
+    node: Option<NodeHandle>,
+) -> Result<Value<'js>> {
+    match node.map(|n| node::wrap(ctx, s, n)).transpose()?.flatten() {
+        Some(w) => Ok(w.into_value()),
+        None => Ok(Value::new_null(ctx.clone())),
     }
-    let Some(kind) = cx(ctx, s, |cx| cx.dom.kind(node))? else {
-        return Ok(Value::new_null(ctx.clone()));
-    };
-    let proto = match kind {
-        NodeKind::Element => s.dom.borrow().element_proto.clone(),
-        NodeKind::Document => s.dom.borrow().document_proto.clone(),
-        _ => None,
-    };
-    let proto = match proto {
-        Some(p) => p.restore(ctx)?,
-        None => Class::<NodeObj>::prototype(ctx)?
-            .ok_or_else(|| Exception::throw_internal(ctx, "no Node prototype"))?,
-    };
-    let obj = NodeObj {
-        node: Some(node),
-        listeners: Vec::new(),
-    };
-    let w = Class::instance_proto(obj, proto)?;
-    s.dom
-        .borrow_mut()
-        .nodes
-        .insert(node, Persistent::save(ctx, w.clone()));
-    Ok(w.into_value())
 }
 
-/// The wrapper of `node` only if JS has seen the node (no listeners otherwise).
-fn existing<'js>(ctx: &Ctx<'js>, s: &Shared, node: NodeHandle) -> Result<Option<Wrapper<'js>>> {
-    let w = s.dom.borrow().nodes.get(&node).cloned();
-    w.map(|w| w.restore(ctx)).transpose()
-}
-
-fn window<'js>(ctx: &Ctx<'js>, s: &Shared) -> Result<Wrapper<'js>> {
-    let w = s.dom.borrow().window.clone();
+/// The window's event target (its listeners and handlers; `this` for them is the global).
+pub(crate) fn window<'js>(ctx: &Ctx<'js>, s: &Shared) -> Result<Wrapper<'js>> {
+    let w = s.dom.borrow().window.borrow().clone();
     w.ok_or_else(|| Exception::throw_internal(ctx, "no window"))?
         .restore(ctx)
+}
+
+/// Values the bindings keep, by index into `DomState::kept`.
+#[derive(Clone, Copy)]
+pub(crate) enum Keep {
+    /// The page's original `Function`, which compiles inline handlers.
+    Function,
+    /// The page's original `Proxy`, for the stub.
+    Proxy,
+    /// The stub's handler.
+    StubTraps,
+    /// The stub, made on first use.
+    Stub,
+    ClassListMethods,
+}
+
+pub(crate) fn kept<'js>(ctx: &Ctx<'js>, s: &Shared, k: Keep) -> Result<Option<Value<'js>>> {
+    let v = s
+        .dom
+        .borrow()
+        .kept
+        .borrow()
+        .get(k as usize)
+        .cloned()
+        .flatten();
+    v.map(|v| v.restore(ctx)).transpose()
+}
+
+pub(crate) fn keep<'js>(ctx: &Ctx<'js>, s: &Shared, k: Keep, v: Value<'js>) {
+    let p = Persistent::save(ctx, v);
+    let st = s.dom.borrow();
+    let mut kept = st.kept.borrow_mut();
+    if kept.len() <= k as usize {
+        kept.resize(k as usize + 1, None);
+    }
+    let old = kept[k as usize].replace(p);
+    drop(kept);
+    drop(st);
+    drop(old);
 }
 
 /// Where a member is defined. Each object's rows are contiguous in [`MEMBERS`].
@@ -201,6 +135,19 @@ pub(crate) enum On {
     Element,
     Document,
     Event,
+    EventTarget,
+    Handlers,
+    HTMLElement,
+    Control,
+    Input,
+    Form,
+    Template,
+    Table,
+    CharData,
+    ParsedDoc,
+    DOMParser,
+    StubTraps,
+    ClassListMethods,
     // The network objects (`net.rs`).
     Net,
     Target,
@@ -221,15 +168,31 @@ pub(crate) enum On {
 }
 
 /// The bound members (docs/js/j2-design.md, section 12: the binding pattern). Facade rows
-/// are plain functions over [`Dom`]; `Js` rows are the bodies below.
+/// are plain functions over [`Dom`]; `Js` rows are the bodies in this crate's modules.
 pub(crate) const MEMBERS: &[Member] = &[
     // ---- window ----
     Member::get(On::Global, c"document", Read::Js(document)),
-    Member::call(On::Global, c"addEventListener", 2, window_add_listener),
     Member::call(On::Global, c"setTimeout", 1, set_timeout),
     Member::call(On::Global, c"setInterval", 1, set_interval),
     Member::call(On::Global, c"clearTimeout", 0, clear_timer),
     Member::call(On::Global, c"clearInterval", 0, clear_timer),
+    Member::call(On::Global, c"matchMedia", 1, stubs::match_media),
+    Member::call(On::Global, c"getComputedStyle", 1, stubs::computed_style),
+    Member::get(
+        On::Global,
+        c"MutationObserver",
+        Read::Stub("MutationObserver", Stub::Deep),
+    ),
+    Member::get(
+        On::Global,
+        c"IntersectionObserver",
+        Read::Stub("IntersectionObserver", Stub::Deep),
+    ),
+    Member::get(
+        On::Global,
+        c"ResizeObserver",
+        Read::Stub("ResizeObserver", Stub::Deep),
+    ),
     // ---- console ----
     Member::call(On::Console, c"log", 0, console_info),
     Member::call(On::Console, c"info", 0, console_info),
@@ -243,14 +206,63 @@ pub(crate) const MEMBERS: &[Member] = &[
         Read::Int(|d, n| node_type(d.kind(n))),
     ),
     Member::get(On::Node, c"parentNode", Read::Node(|d, n| d.parent(n))),
-    Member::get(On::Node, c"textContent", Read::Str(|d, n| d.text(n))),
+    Member::prop(
+        On::Node,
+        c"textContent",
+        Read::Str(|d, n| d.text(n)),
+        Write::Js(api::set_text),
+    ),
     Member::method(
         On::Node,
         c"querySelector",
         1,
         Method::StrToNode(|d, n, s| d.query_selector(n, s)),
     ),
-    Member::call(On::Node, c"addEventListener", 2, add_listener),
+    Member::get(On::Node, c"parentElement", Read::Node(api::parent_element)),
+    Member::get(On::Node, c"childNodes", Read::List(|d, n| d.children(n))),
+    Member::get(On::Node, c"firstChild", Read::Node(|d, n| d.first_child(n))),
+    Member::get(On::Node, c"lastChild", Read::Node(|d, n| d.last_child(n))),
+    Member::get(
+        On::Node,
+        c"nextSibling",
+        Read::Node(|d, n| d.next_sibling(n)),
+    ),
+    Member::get(
+        On::Node,
+        c"previousSibling",
+        Read::Node(|d, n| d.previous_sibling(n)),
+    ),
+    Member::get(
+        On::Node,
+        c"isConnected",
+        Read::Bool(|d, n| d.is_connected(n)),
+    ),
+    Member::get(On::Node, c"children", Read::List(api::element_children)),
+    Member::get(
+        On::Node,
+        c"firstElementChild",
+        Read::Node(|d, n| api::element_children(d, n).first().copied()),
+    ),
+    Member::method(
+        On::Node,
+        c"querySelectorAll",
+        1,
+        Method::StrToList(|d, n, s| d.query_selector_all(n, s)),
+    ),
+    Member::call(On::Node, c"appendChild", 1, api::append_child),
+    Member::call(On::Node, c"insertBefore", 2, api::insert_before),
+    Member::call(On::Node, c"removeChild", 1, api::remove_child),
+    Member::call(On::Node, c"replaceChild", 2, api::replace_child),
+    Member::call(On::Node, c"cloneNode", 0, api::clone_node),
+    Member::call(On::Node, c"getRootNode", 0, api::root_node),
+    Member::call(On::Node, c"isSameNode", 1, api::is_same_node),
+    Member::call(On::Node, c"contains", 1, api::contains),
+    Member::call(On::Node, c"append", 0, api::append),
+    Member::call(On::Node, c"prepend", 0, api::prepend),
+    Member::call(On::Node, c"replaceChildren", 0, api::replace_children),
+    Member::call(On::Node, c"remove", 0, api::remove),
+    Member::call(On::Node, c"before", 0, api::before),
+    Member::call(On::Node, c"after", 0, api::after),
     // ---- Element ----
     Member::get(
         On::Element,
@@ -262,20 +274,427 @@ pub(crate) const MEMBERS: &[Member] = &[
         On::Element,
         c"innerHTML",
         Read::Str(|d, n| d.inner_html(n)),
-        Write::Str(|d, n, s| d.set_inner_html(n, s)),
+        Write::Js(api::set_inner_html),
+    ),
+    Member::reflect(On::Element, c"className", "class"),
+    Member::get(On::Element, c"classList", Read::Js(views::class_list)),
+    Member::get(On::Element, c"attributes", Read::Js(api::attributes)),
+    Member::method(
+        On::Element,
+        c"getAttribute",
+        1,
+        Method::StrToStr(|d, n, s| d.attr(n, &s.to_ascii_lowercase())),
+    ),
+    Member::call(On::Element, c"setAttribute", 2, api::set_attribute),
+    Member::method(
+        On::Element,
+        c"hasAttribute",
+        1,
+        Method::StrToBool(|d, n, s| Ok(d.attr(n, &s.to_ascii_lowercase()).is_some())),
+    ),
+    Member::call(On::Element, c"removeAttribute", 1, api::remove_attribute),
+    Member::method(
+        On::Element,
+        c"matches",
+        1,
+        Method::StrToBool(|d, n, s| d.matches(n, s)),
+    ),
+    Member::method(
+        On::Element,
+        c"closest",
+        1,
+        Method::StrToNode(|d, n, s| d.closest(n, s)),
+    ),
+    Member::prop(
+        On::Element,
+        c"outerHTML",
+        Read::Str(|d, n| d.outer_html(n)),
+        Write::Js(api::set_outer_html),
+    ),
+    Member::call(
+        On::Element,
+        c"insertAdjacentHTML",
+        2,
+        api::insert_adjacent_html,
+    ),
+    Member::get(
+        On::Element,
+        c"nextElementSibling",
+        Read::Node(|d, n| api::element_sibling(d, n, true)),
+    ),
+    Member::method(
+        On::Element,
+        c"animate",
+        0,
+        Method::Stub("Element.animate", Stub::Deep),
+    ),
+    Member::method(
+        On::Element,
+        c"getContext",
+        0,
+        Method::Stub("getContext", Stub::Deep),
     ),
     // ---- Document ----
     Member::get(On::Document, c"body", Read::Node(|d, _| d.body())),
+    Member::get(On::Document, c"head", Read::Node(|d, _| d.head())),
+    Member::get(
+        On::Document,
+        c"documentElement",
+        Read::Node(|d, _| d.document_element()),
+    ),
+    Member::prop(
+        On::Document,
+        c"title",
+        Read::Str(api::title),
+        Write::Js(api::set_title),
+    ),
+    Member::get(
+        On::Document,
+        c"activeElement",
+        Read::Node(|d, _| d.focused().or_else(|| d.body())),
+    ),
+    Member::get(On::Document, c"readyState", Read::Js(api::ready_state)),
+    Member::method(
+        On::Document,
+        c"getElementById",
+        1,
+        Method::StrToNode(|d, _, s| Ok(d.element_by_id(s))),
+    ),
+    Member::call(On::Document, c"createElement", 1, api::create_element),
+    Member::call(On::Document, c"createTextNode", 1, api::create_text),
+    Member::call(On::Document, c"createComment", 1, api::create_comment),
+    Member::call(
+        On::Document,
+        c"createDocumentFragment",
+        0,
+        api::create_fragment,
+    ),
     // ---- Event ----
-    Member::get(On::Event, c"type", Read::Js(event_type)),
-    Member::get(On::Event, c"target", Read::Js(event_target)),
-    Member::get(On::Event, c"currentTarget", Read::Js(event_current)),
-    Member::get(On::Event, c"defaultPrevented", Read::Js(event_prevented)),
-    Member::call(On::Event, c"preventDefault", 0, prevent_default),
-    Member::call(On::Event, c"stopPropagation", 0, stop_propagation),
+    Member::get(On::Event, c"type", Read::Js(ev::event_type)),
+    Member::get(On::Event, c"target", Read::Js(ev::event_target)),
+    Member::get(On::Event, c"currentTarget", Read::Js(ev::event_current)),
+    Member::get(
+        On::Event,
+        c"defaultPrevented",
+        Read::Js(ev::event_prevented),
+    ),
+    Member::call(On::Event, c"preventDefault", 0, ev::prevent_default),
+    Member::call(On::Event, c"stopPropagation", 0, ev::stop_propagation),
+    Member::get(On::Event, c"bubbles", Read::Js(ev::event_bubbles)),
+    Member::get(On::Event, c"cancelable", Read::Js(ev::event_cancelable)),
+    Member::call(
+        On::Event,
+        c"stopImmediatePropagation",
+        0,
+        ev::stop_immediate,
+    ),
+    // ---- EventTarget (nodes and the window) ----
+    Member::call(On::EventTarget, c"addEventListener", 2, ev::add_listener),
+    Member::call(
+        On::EventTarget,
+        c"removeEventListener",
+        2,
+        ev::remove_listener,
+    ),
+    Member::call(On::EventTarget, c"dispatchEvent", 1, ev::dispatch_event),
+    // ---- event handler properties (nodes and the window) ----
+    Member::prop(
+        On::Handlers,
+        c"onclick",
+        Read::Handler("click"),
+        Write::Handler("click"),
+    ),
+    Member::prop(
+        On::Handlers,
+        c"onchange",
+        Read::Handler("change"),
+        Write::Handler("change"),
+    ),
+    Member::prop(
+        On::Handlers,
+        c"oninput",
+        Read::Handler("input"),
+        Write::Handler("input"),
+    ),
+    Member::prop(
+        On::Handlers,
+        c"onsubmit",
+        Read::Handler("submit"),
+        Write::Handler("submit"),
+    ),
+    Member::prop(
+        On::Handlers,
+        c"onload",
+        Read::Handler("load"),
+        Write::Handler("load"),
+    ),
+    Member::prop(
+        On::Handlers,
+        c"onerror",
+        Read::Handler("error"),
+        Write::Handler("error"),
+    ),
+    // ---- HTMLElement ----
+    Member::prop(
+        On::HTMLElement,
+        c"style",
+        Read::Js(views::style),
+        Write::Js(views::set_style),
+    ),
+    Member::get(On::HTMLElement, c"dataset", Read::Js(views::dataset)),
+    Member::prop(
+        On::HTMLElement,
+        c"hidden",
+        Read::Flag("hidden"),
+        Write::Flag("hidden"),
+    ),
+    Member::prop(
+        On::HTMLElement,
+        c"innerText",
+        Read::Str(|d, n| d.text(n)),
+        Write::Js(api::set_text),
+    ),
+    // ---- form controls (input, select, textarea, button, option) ----
+    Member::reflect(On::Control, c"name", "name"),
+    Member::get(On::Control, c"type", Read::Str(api::control_type)),
+    Member::prop(
+        On::Control,
+        c"value",
+        Read::Str(|d, n| d.value(n).unwrap_or_default()),
+        Write::Str(|d, n, s| d.set_value(n, s)),
+    ),
+    Member::prop(
+        On::Control,
+        c"disabled",
+        Read::Flag("disabled"),
+        Write::Flag("disabled"),
+    ),
+    Member::get(On::Control, c"form", Read::Node(api::form_of)),
+    Member::get(
+        On::Control,
+        c"willValidate",
+        Read::Stub("willValidate", Stub::False),
+    ),
+    Member::get(On::Control, c"validity", Read::Stub("validity", Stub::Deep)),
+    Member::get(
+        On::Control,
+        c"validationMessage",
+        Read::Stub("validationMessage", Stub::Empty),
+    ),
+    Member::method(
+        On::Control,
+        c"checkValidity",
+        0,
+        Method::Stub("checkValidity", Stub::True),
+    ),
+    Member::method(
+        On::Control,
+        c"reportValidity",
+        0,
+        Method::Stub("reportValidity", Stub::True),
+    ),
+    Member::method(
+        On::Control,
+        c"setCustomValidity",
+        1,
+        Method::Stub("setCustomValidity", Stub::Undefined),
+    ),
+    Member::get(
+        On::Control,
+        c"selectionStart",
+        Read::Stub("selectionStart", Stub::Null),
+    ),
+    Member::get(
+        On::Control,
+        c"selectionEnd",
+        Read::Stub("selectionEnd", Stub::Null),
+    ),
+    // ---- tag-specific ----
+    Member::prop(
+        On::Input,
+        c"checked",
+        Read::Bool(|d, n| d.checked(n).unwrap_or(false)),
+        Write::Bool(|d, n, b| d.set_checked(n, b)),
+    ),
+    Member::get(On::Form, c"elements", Read::Js(api::form_elements)),
+    Member::reflect(On::Form, c"name", "name"),
+    Member::get(On::Template, c"content", Read::Js(api::template_content)),
+    Member::get(On::Table, c"rows", Read::List(api::table_rows)),
+    Member::prop(
+        On::CharData,
+        c"data",
+        Read::Str(|d, n| d.text(n)),
+        Write::Str(|d, n, s| d.set_text(n, s)),
+    ),
+    // ---- what DOMParser returns: a fragment that answers as a document ----
+    Member::get(On::ParsedDoc, c"body", Read::Node(|_, n| Some(n))),
+    Member::get(
+        On::ParsedDoc,
+        c"documentElement",
+        Read::Node(|_, n| Some(n)),
+    ),
+    Member::get(On::ParsedDoc, c"head", Read::Node(|_, _| None)),
+    Member::call(On::DOMParser, c"parseFromString", 1, api::parse_from_string),
+    // ---- the stub's proxy traps ----
+    Member::call(On::StubTraps, c"get", 2, stubs::trap_get),
+    Member::call(On::StubTraps, c"apply", 0, stubs::trap_any),
+    Member::call(On::StubTraps, c"construct", 0, stubs::trap_any),
+    // ---- classList methods ----
+    Member::call(On::ClassListMethods, c"add", 0, views::class_add),
+    Member::call(On::ClassListMethods, c"remove", 0, views::class_remove),
+    Member::call(On::ClassListMethods, c"toggle", 1, views::class_toggle),
+    Member::call(On::ClassListMethods, c"contains", 1, views::class_contains),
 ];
 
-/// Defines the globals: `window`, `document`, timers, `console` and the probe's members.
+/// The interfaces, in [`If`] order (docs/js/j2-design.md section 3: the prototype chain).
+/// Every name a corpus script tests with `instanceof` exists; `Blob`, `File` and `ShadowRoot`
+/// are not modelled, so no object is an instance of them.
+pub(crate) const IFACES: &[Iface] = &[
+    iface(c"EventTarget", None, Some(On::EventTarget), None),
+    iface(c"Node", Some(If::EventTarget), Some(On::Node), None),
+    iface(c"Element", Some(If::Node), Some(On::Element), None),
+    iface(
+        c"HTMLElement",
+        Some(If::Element),
+        Some(On::HTMLElement),
+        None,
+    ),
+    // Form controls share their members on a prototype of their own, with no global.
+    iface(c"", Some(If::HTMLElement), Some(On::Control), None),
+    iface(
+        c"HTMLFormElement",
+        Some(If::HTMLElement),
+        Some(On::Form),
+        None,
+    ),
+    iface(
+        c"HTMLInputElement",
+        Some(If::Control),
+        Some(On::Input),
+        None,
+    ),
+    iface(c"HTMLSelectElement", Some(If::Control), None, None),
+    iface(c"HTMLTextAreaElement", Some(If::Control), None, None),
+    iface(c"HTMLButtonElement", Some(If::Control), None, None),
+    iface(c"HTMLOptionElement", Some(If::Control), None, None),
+    iface(c"HTMLAnchorElement", Some(If::HTMLElement), None, None),
+    iface(
+        c"HTMLTemplateElement",
+        Some(If::HTMLElement),
+        Some(On::Template),
+        None,
+    ),
+    iface(
+        c"HTMLTableElement",
+        Some(If::HTMLElement),
+        Some(On::Table),
+        None,
+    ),
+    iface(c"CharacterData", Some(If::Node), Some(On::CharData), None),
+    iface(c"Text", Some(If::CharacterData), None, None),
+    iface(c"Comment", Some(If::CharacterData), None, None),
+    iface(c"Document", Some(If::Node), Some(On::Document), None),
+    iface(
+        c"DocumentFragment",
+        Some(If::Node),
+        None,
+        Some(api::new_fragment),
+    ),
+    iface(c"", Some(If::DocumentFragment), Some(On::ParsedDoc), None),
+    iface(c"Event", None, Some(On::Event), Some(ev::new_event)),
+    iface(c"CustomEvent", Some(If::Event), None, Some(ev::new_event)),
+    iface(c"UIEvent", Some(If::Event), None, Some(ev::new_event)),
+    iface(c"MouseEvent", Some(If::UIEvent), None, Some(ev::new_event)),
+    iface(
+        c"PointerEvent",
+        Some(If::MouseEvent),
+        None,
+        Some(ev::new_event),
+    ),
+    iface(
+        c"KeyboardEvent",
+        Some(If::UIEvent),
+        None,
+        Some(ev::new_event),
+    ),
+    iface(c"FocusEvent", Some(If::UIEvent), None, Some(ev::new_event)),
+    iface(c"InputEvent", Some(If::UIEvent), None, Some(ev::new_event)),
+    iface(c"SubmitEvent", Some(If::Event), None, Some(ev::new_event)),
+    iface(c"MessageEvent", Some(If::Event), None, Some(ev::new_event)),
+    iface(c"ProgressEvent", Some(If::Event), None, Some(ev::new_event)),
+    iface(
+        c"DOMParser",
+        None,
+        Some(On::DOMParser),
+        Some(api::new_parser),
+    ),
+    iface(c"Blob", None, None, Some(stubs::new_empty)),
+    iface(c"File", Some(If::Blob), None, Some(stubs::new_empty)),
+    iface(c"ShadowRoot", Some(If::DocumentFragment), None, None),
+];
+
+const fn iface(
+    name: &'static std::ffi::CStr,
+    parent: Option<If>,
+    rows: Option<On>,
+    ctor: Option<table::Construct>,
+) -> Iface {
+    Iface {
+        name,
+        parent: match parent {
+            Some(p) => Some(p as usize),
+            None => None,
+        },
+        rows,
+        ctor,
+    }
+}
+
+/// An interface: its index in [`IFACES`].
+/// Some are only named as a parent in [`IFACES`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(clippy::upper_case_acronyms, dead_code)]
+pub(crate) enum If {
+    EventTarget,
+    Node,
+    Element,
+    HTMLElement,
+    Control,
+    HTMLFormElement,
+    HTMLInputElement,
+    HTMLSelectElement,
+    HTMLTextAreaElement,
+    HTMLButtonElement,
+    HTMLOptionElement,
+    HTMLAnchorElement,
+    HTMLTemplateElement,
+    HTMLTableElement,
+    CharacterData,
+    Text,
+    Comment,
+    Document,
+    DocumentFragment,
+    ParsedDocument,
+    Event,
+    CustomEvent,
+    UIEvent,
+    MouseEvent,
+    PointerEvent,
+    KeyboardEvent,
+    FocusEvent,
+    InputEvent,
+    SubmitEvent,
+    MessageEvent,
+    ProgressEvent,
+    DOMParser,
+    Blob,
+    File,
+    ShadowRoot,
+}
+
+const _: () = assert!(IFACES.len() == If::ShadowRoot as usize + 1);
+
+/// Defines the globals: `window`, `document`, the interfaces, timers, `console`.
 pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     if ctx.store_userdata(HostData(shared.clone())).is_err() {
         return Err(Exception::throw_internal(ctx, "host data"));
@@ -284,38 +703,52 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     g.set("window", g.clone())?;
     g.set("self", g.clone())?;
     table::install(ctx, &g, On::Global)?;
+    table::install(ctx, &g, On::EventTarget)?;
+    table::install(ctx, &g, On::Handlers)?;
 
     let console = Object::new(ctx.clone())?;
     table::install(ctx, &console, On::Console)?;
     g.set("console", console)?;
 
-    let node_proto = Class::<NodeObj>::prototype(ctx)?
-        .ok_or_else(|| Exception::throw_internal(ctx, "no Node prototype"))?;
-    table::install(ctx, &node_proto, On::Node)?;
-    let element_proto = Object::new(ctx.clone())?;
-    element_proto.set_prototype(Some(&node_proto))?;
-    table::install(ctx, &element_proto, On::Element)?;
-    let document_proto = Object::new(ctx.clone())?;
-    document_proto.set_prototype(Some(&node_proto))?;
-    table::install(ctx, &document_proto, On::Document)?;
+    let mut protos: Vec<Object> = Vec::with_capacity(IFACES.len());
+    for (i, row) in IFACES.iter().enumerate() {
+        let proto = Object::new(ctx.clone())?;
+        if let Some(p) = row.parent {
+            proto.set_prototype(Some(&protos[p]))?;
+        }
+        if let Some(on) = row.rows {
+            table::install(ctx, &proto, on)?;
+        }
+        if !row.name.is_empty() {
+            let f = table::constructor(ctx, i, &proto)?;
+            g.set(row.name.to_str().unwrap_or(""), f)?;
+        }
+        protos.push(proto);
+    }
+    table::install(ctx, &protos[If::Node as usize], On::Handlers)?;
 
-    let event_proto = Class::<EventObj>::prototype(ctx)?
-        .ok_or_else(|| Exception::throw_internal(ctx, "no Event prototype"))?;
-    table::install(ctx, &event_proto, On::Event)?;
+    let win = Class::instance(ctx.clone(), NodeObj::window())?;
+    for (k, on) in [
+        (Keep::StubTraps, On::StubTraps),
+        (Keep::ClassListMethods, On::ClassListMethods),
+    ] {
+        let o = Object::new(ctx.clone())?;
+        table::install(ctx, &o, on)?;
+        keep(ctx, shared, k, o.into_value());
+    }
+    keep(ctx, shared, Keep::Function, g.get("Function")?);
+    keep(ctx, shared, Keep::Proxy, g.get("Proxy")?);
 
+    let protos: Vec<_> = protos
+        .into_iter()
+        .map(|p| Persistent::save(ctx, p))
+        .collect();
+    let st = shared.dom.borrow();
+    *st.protos.borrow_mut() = protos;
+    *st.window.borrow_mut() = Some(Persistent::save(ctx, win));
+    drop(st);
+    // The network objects (chunk 5), whose events inherit from `Event`.
     super::net::install(ctx, shared)?;
-
-    let win = Class::instance(
-        ctx.clone(),
-        NodeObj {
-            node: None,
-            listeners: Vec::new(),
-        },
-    )?;
-    let mut dom = shared.dom.borrow_mut();
-    dom.element_proto = Some(Persistent::save(ctx, element_proto));
-    dom.document_proto = Some(Persistent::save(ctx, document_proto));
-    dom.window = Some(Persistent::save(ctx, win));
     Ok(())
 }
 
@@ -355,7 +788,23 @@ fn visit(ctx: &Ctx, this: &Value, f: &mut dyn FnMut(&mut dyn Dom, NodeHandle)) -
 
 /// The wrapper of `node`, or `null`.
 pub(crate) fn wrap_node<'js>(ctx: &Ctx<'js>, node: Option<NodeHandle>) -> Result<Value<'js>> {
-    wrap(ctx, &*shared(ctx)?, node)
+    wrap(ctx, &shared(ctx)?, node)
+}
+
+/// The wrappers of `nodes`, as an array (a static list).
+#[inline(never)]
+pub(crate) fn wrap_list<'js>(ctx: &Ctx<'js>, nodes: Vec<NodeHandle>) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let a = Array::new(ctx.clone())?;
+    let mut i = 0;
+    for n in nodes {
+        let w = wrap(ctx, &s, Some(n))?;
+        if !w.is_null() {
+            table::put_item(&a, i, w)?;
+            i += 1;
+        }
+    }
+    Ok(a.into_value())
 }
 
 /// Keeps a binding's panic until the entry is back in Rust.
@@ -371,12 +820,19 @@ pub(crate) fn node_handle(v: &Value) -> Option<NodeHandle> {
 }
 
 /// The node of a wrapper `this`; a TypeError for anything else.
-fn node_of(this: &Value) -> Result<Option<NodeHandle>> {
+pub(crate) fn node_of(this: &Value) -> Result<Option<NodeHandle>> {
     Ok(Wrapper::from_value(this)?.borrow().node)
 }
 
-fn undefined<'js>(ctx: &Ctx<'js>) -> Result<Value<'js>> {
+pub(crate) fn undefined<'js>(ctx: &Ctx<'js>) -> Result<Value<'js>> {
     Ok(Value::new_undefined(ctx.clone()))
+}
+
+/// Sweeps from inside a binding (after a collection there).
+pub(crate) fn sweep_now(ctx: &Ctx) {
+    if let Ok(s) = shared(ctx) {
+        s.with_cx(|cx| node::sweep(&s, &mut *cx.dom));
+    }
 }
 
 // ---- Node ----
@@ -392,81 +848,12 @@ fn node_type(kind: Option<NodeKind>) -> i32 {
     }
 }
 
-/// Adds a listener to a wrapper (or the window's target), once per type and function.
-fn listen<'js>(ctx: &Ctx<'js>, target: &Wrapper<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
-    let kind = args.string(0)?;
-    if let Some(f) = args.function(1)? {
-        let mut obj = target.borrow_mut();
-        if !obj.listeners.iter().any(|(k, g)| *k == kind && *g == f) {
-            obj.listeners.push((kind, f));
-        }
-    }
-    undefined(ctx)
-}
-
-fn add_listener<'js>(
-    ctx: &Ctx<'js>,
-    this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    listen(ctx, &Wrapper::from_value(this)?, args)
-}
-
-fn window_add_listener<'js>(
-    ctx: &Ctx<'js>,
-    _this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    listen(ctx, &window(ctx, &*shared(ctx)?)?, args)
-}
-
 // ---- Document ----
 
 fn document<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let doc = cx(ctx, &s, |cx| cx.dom.document())?;
     wrap(ctx, &s, Some(doc))
-}
-
-// ---- Event ----
-
-fn event_type<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    string(ctx, &Event::from_value(this)?.borrow().kind)
-}
-
-fn event_target<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let t = Event::from_value(this)?.borrow().target.clone();
-    Ok(t.unwrap_or_else(|| Value::new_null(ctx.clone())))
-}
-
-fn event_current<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let t = Event::from_value(this)?.borrow().current.clone();
-    Ok(t.unwrap_or_else(|| Value::new_null(ctx.clone())))
-}
-
-fn event_prevented<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let prevented = Event::from_value(this)?.borrow().prevented;
-    Ok(Value::new_bool(ctx.clone(), prevented))
-}
-
-fn prevent_default<'js>(
-    ctx: &Ctx<'js>,
-    this: &Value<'js>,
-    _: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let ev = Event::from_value(this)?;
-    let mut e = ev.borrow_mut();
-    e.prevented |= e.cancelable;
-    undefined(ctx)
-}
-
-fn stop_propagation<'js>(
-    ctx: &Ctx<'js>,
-    this: &Value<'js>,
-    _: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    Event::from_value(this)?.borrow_mut().stopped = true;
-    undefined(ctx)
 }
 
 // ---- timers ----
@@ -592,73 +979,6 @@ fn to_text(v: &Value) -> String {
         Ok(s) => s.0,
         Err(_) => format!("[{}]", v.type_name()),
     }
-}
-
-// ---- events ----
-
-/// Fires `kind` along `path` (root first; the last node is the target), then at the window
-/// if it bubbles (or when the path is empty). Target and bubble phases only for now.
-/// Returns whether a listener prevented the default action.
-pub(crate) fn fire(
-    ctx: &Ctx,
-    s: &Rc<Shared>,
-    kind: &str,
-    path: &[NodeHandle],
-    bubbles: bool,
-    cancelable: bool,
-) -> Result<bool> {
-    let target = match path.last() {
-        Some(&t) => wrap(ctx, s, Some(t))?,
-        None => window(ctx, s)?.into_value(),
-    };
-    let ev = Class::instance(
-        ctx.clone(),
-        EventObj {
-            kind: kind.to_owned(),
-            target: Some(target),
-            current: None,
-            cancelable,
-            prevented: false,
-            stopped: false,
-        },
-    )?;
-    let mut order: Vec<Wrapper> = Vec::new();
-    for (i, &n) in path.iter().rev().enumerate() {
-        if i > 0 && !bubbles {
-            break;
-        }
-        order.extend(existing(ctx, s, n)?);
-    }
-    if bubbles || path.is_empty() {
-        order.push(window(ctx, s)?);
-    }
-    for at in order {
-        let listeners: Vec<Function> = at
-            .borrow()
-            .listeners
-            .iter()
-            .filter(|(k, _)| k == kind)
-            .map(|(_, f)| f.clone())
-            .collect();
-        if listeners.is_empty() {
-            continue;
-        }
-        ev.borrow_mut().current = Some(at.clone().into_value());
-        for f in listeners {
-            if f.call::<_, Value>((This(at.clone()), ev.clone())).is_err() {
-                super::report(ctx, s);
-                if s.past_deadline() {
-                    return Ok(ev.borrow().prevented);
-                }
-            }
-        }
-        if ev.borrow().stopped {
-            break;
-        }
-    }
-    let mut e = ev.borrow_mut();
-    e.current = None;
-    Ok(e.prevented)
 }
 
 impl Shared {
