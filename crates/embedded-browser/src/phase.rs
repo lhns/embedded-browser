@@ -22,6 +22,28 @@ pub enum Phase {
 #[cfg(feature = "bench")]
 const PHASES: usize = 7;
 
+/// A point in a load where tools/measure reads the heap (feature `alloc-tag`).
+#[cfg(feature = "alloc-tag")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// The document is parsed and its bytes are freed.
+    Parsed,
+    /// The page is styled, before it is cut and laid out.
+    Styled,
+}
+
+/// Called at each [`Mark`] (feature `alloc-tag`).
+#[cfg(feature = "alloc-tag")]
+pub static ON_MARK: std::sync::OnceLock<fn(Mark)> = std::sync::OnceLock::new();
+
+/// Report `m` to [`ON_MARK`].
+#[cfg(feature = "alloc-tag")]
+pub(crate) fn mark(m: Mark) {
+    if let Some(f) = ON_MARK.get() {
+        f(m);
+    }
+}
+
 #[inline(always)]
 pub(crate) fn timed<R>(phase: Phase, f: impl FnOnce() -> R) -> R {
     #[cfg(feature = "bench")]

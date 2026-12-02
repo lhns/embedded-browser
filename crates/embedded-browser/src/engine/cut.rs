@@ -186,8 +186,8 @@ impl Engine {
             return false;
         }
         #[cfg(feature = "alloc-tag")]
-        if first && let Some(f) = crate::strips::ON_STYLED.get() {
-            f();
+        if first {
+            crate::phase::mark(crate::phase::Mark::Styled);
         }
         let parse_stopped = first.then_some(cut.parsed).flatten();
         // A page that fits but whose parse stopped ends on the block the parse stopped in.

@@ -48,7 +48,9 @@ mod script;
 mod strips;
 mod wire;
 #[cfg(feature = "alloc-tag")]
-pub use strips::{ON_PARSED, ON_STYLED, STRIP_ALLOC};
+pub use phase::{Mark, ON_MARK};
+#[cfg(feature = "alloc-tag")]
+pub use strips::STRIP_ALLOC;
 
 #[cfg(test)]
 mod cache_tests;

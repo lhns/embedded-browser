@@ -23,7 +23,8 @@ use std::process::Command;
 use std::collections::VecDeque;
 
 use embedded_browser::{
-    Browser, CUT_SHORT_ID, Config, FileNet, Limits, Net, NetError, ReqId, Request, Response,
+    Browser, CUT_SHORT_ID, Config, FileNet, Limits, Mark, Net, NetError, ON_MARK, ReqId, Request,
+    Response,
 };
 
 use crate::alloc::{self, Cat};
@@ -168,16 +169,19 @@ pub fn page(args: &[String]) {
     // bytes freed): the peak restarts in between, so the engine peak is the larger of the two.
     static PARSED: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
     static STYLED: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
-    let _ = embedded_browser::ON_PARSED.set(|| {
+    let _ = ON_MARK.set(|mark| {
         use std::sync::atomic::Ordering::Relaxed;
-        if PARSED.load(Relaxed) == 0 {
-            PARSED.store(alloc::snapshot().engine_peak, Relaxed);
-            alloc::reset_peak();
+        match mark {
+            Mark::Parsed => {
+                if PARSED.load(Relaxed) == 0 {
+                    PARSED.store(alloc::snapshot().engine_peak, Relaxed);
+                    alloc::reset_peak();
+                }
+            }
+            Mark::Styled => {
+                let _ = STYLED.compare_exchange(0, alloc::snapshot().engine_peak, Relaxed, Relaxed);
+            }
         }
-    });
-    let _ = embedded_browser::ON_STYLED.set(|| {
-        use std::sync::atomic::Ordering::Relaxed;
-        let _ = STYLED.compare_exchange(0, alloc::snapshot().engine_peak, Relaxed, Relaxed);
     });
     alloc::set_caps(
         base.total + (engine_cap * MB) as isize,

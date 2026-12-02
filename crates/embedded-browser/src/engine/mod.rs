@@ -286,9 +286,7 @@ impl Engine {
                 Some(Pending::Document { push_from }) => {
                     timed(Phase::Parse, || self.on_document(result));
                     #[cfg(feature = "alloc-tag")]
-                    if let Some(f) = crate::strips::ON_PARSED.get() {
-                        f();
-                    }
+                    crate::phase::mark(crate::phase::Mark::Parsed);
                     self.commit_history(push_from);
                 }
                 Some(Pending::Resource(url, handler)) => {
