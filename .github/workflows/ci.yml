@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p target/esp-host
-          for m in addr headers jobs limits streams; do
+          for m in addr headers jobs limits streams transfer; do
             rustc --edition 2024 --test crates/embedded-browser-esp/src/$m.rs -o target/esp-host/$m
             target/esp-host/$m
           done

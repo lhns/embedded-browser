@@ -703,3 +703,42 @@ fn pressed_rect_unites_an_inline_links_line_fragments() {
     let r = b.pressed_rect().expect("inline link");
     assert!(r.contains(60, 10) && r.height > 30, "{r:?}");
 }
+
+#[test]
+fn a_page_mode_swipe_presents_one_flip_after_the_settle_time() {
+    let config = Config {
+        scroll: ScrollMode::page(H),
+        ..config()
+    };
+    let mut b = Browser::new(config, HoldNet::new(PAGE)).with_format::<Gray2>();
+    at(&mut b, 0.0);
+    b.load("http://t/page");
+    for _ in 0..100 {
+        b.tick();
+    }
+    let mut panel = FakeEpaper::new(rows_caps());
+    at(&mut b, 1000.0);
+    done(b.present(&mut panel).unwrap());
+    panel.wait();
+    // A swipe up over a third of the screen.
+    at(&mut b, 2000.0);
+    b.touch(TouchEvent::Down(Point::new(200, 250)));
+    for y in (150..250).rev().step_by(20) {
+        b.touch(TouchEvent::Move(Point::new(200, y)));
+        b.tick();
+        assert_eq!(b.scroll_y(), 0);
+        assert!(matches!(
+            b.present(&mut panel).unwrap(),
+            Presented::Deferred { .. }
+        ));
+    }
+    b.touch(TouchEvent::Up(Point::new(200, 150)));
+    b.tick();
+    assert_eq!(b.scroll_y(), u32::from(H - H / 10));
+    at(&mut b, 2200.0);
+    let (damage, refresh) = done(b.present(&mut panel).unwrap());
+    assert_eq!(damage.kind(), FrameKind::Flip);
+    assert_eq!(refresh, screen(false));
+    panel.wait();
+    panel.assert_ok();
+}
