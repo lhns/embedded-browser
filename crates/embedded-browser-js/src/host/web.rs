@@ -24,6 +24,10 @@ use super::net::{Data, Proto, make, me, null};
 use super::node;
 use super::table::{self, Argv, Member, Read, Write, string, to_string};
 
+/// Charged per item on top of key and value bytes: the list entry and two string headers.
+/// Without it, thousands of empty items would cost far more memory than the quota says.
+const ITEM_OVERHEAD: usize = 64;
+
 /// What one origin may keep in `localStorage` or `sessionStorage` (section 4).
 pub(crate) const AREA_BYTES: usize = 64 << 10;
 /// What the host's memory areas may hold in all.
@@ -61,7 +65,10 @@ struct Area {
 
 impl Area {
     fn bytes(&self) -> usize {
-        self.items.iter().map(|(k, v)| k.len() + v.len()).sum()
+        self.items
+            .iter()
+            .map(|(k, v)| ITEM_OVERHEAD + k.len() + v.len())
+            .sum()
     }
 
     fn encode(&self) -> Vec<u8> {
@@ -147,8 +154,8 @@ fn apply(area: &mut Area, op: Op, room: usize) -> (Out, bool) {
                 .items
                 .iter()
                 .find(|(x, _)| x == k)
-                .map_or(0, |(_, v)| v.len() + k.len());
-            if area.bytes() - old + k.len() + v.len() > room {
+                .map_or(0, |(_, v)| ITEM_OVERHEAD + v.len() + k.len());
+            if area.bytes() - old + ITEM_OVERHEAD + k.len() + v.len() > room {
                 return (Out::Quota, false);
             }
             match area.items.iter_mut().find(|(x, _)| x == k) {
@@ -353,7 +360,9 @@ fn change_history<'js>(ctx: &Ctx<'js>, args: &Argv<'_, 'js>, push: bool) -> Resu
         let to = cur.join(&to_string(target)?).map_err(|_| {
             Exception::throw_dom(ctx, "SecurityError", "invalid URL for the history")
         })?;
-        if to.origin() != cur.origin() {
+        // `same_origin` also accepts ws(s) for http(s); a history URL must keep the scheme.
+        if to.scheme() != cur.scheme() || !embedded_browser::same_origin(cur.as_str(), to.as_str())
+        {
             return Err(Exception::throw_dom(
                 ctx,
                 "SecurityError",
