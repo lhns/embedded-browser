@@ -125,11 +125,11 @@ flowchart TB
         js_lean_bindings["js · ✔ Table-driven<br/>bindings for the S3"]
         js_decide_j2_s3_fonts{{"js · ✔ Choose the S3's<br/>font coverage"}}
         eng_raster_speed[/"eng · ✔ Faster<br/>drawing, same pixels"/]
+        eng_design_streaming_images["eng · ✔ Design: stream<br/>parsing, smaller image<br/>decodes"]
         plat_design_epaper["plat · ✔ Design:<br/>e-paper panel support"]
     end
     subgraph bd_2["Now (in progress)"]
         eng_paint_fidelity_effects["eng · ▶ Paint fidelity<br/>rules and faster<br/>effects"]
-        eng_design_streaming_images["eng · ▶ Design: stream<br/>parsing, smaller image<br/>decodes"]
     end
     subgraph bd_3["Later (blocked or parked)"]
         plat_h1_p4_gate[/"plat · ⛔ First test on<br/>an ESP32-P4 board"/]
@@ -163,12 +163,13 @@ flowchart TB
     js_j2_script_hook ~~~ js_lean_bindings
     js_shared_budget ~~~ js_decide_j2_s3_fonts
     js_j2_quickjs_host ~~~ eng_raster_speed
-    js_lean_bindings ~~~ plat_design_epaper
-    js_decide_j2_s3_fonts ~~~ eng_paint_fidelity_effects
-    eng_raster_speed ~~~ eng_design_streaming_images
-    plat_design_epaper ~~~ eng_design_streaming_images
+    js_lean_bindings ~~~ eng_design_streaming_images
+    js_decide_j2_s3_fonts ~~~ plat_design_epaper
+    eng_raster_speed ~~~ plat_design_epaper
+    eng_design_streaming_images ~~~ plat_design_epaper
+    plat_design_epaper ~~~ eng_paint_fidelity_effects
     eng_paint_fidelity_effects ~~~ plat_h1_p4_gate
-    eng_design_streaming_images ~~~ plat_h2_s3_gate
+    eng_paint_fidelity_effects ~~~ plat_h2_s3_gate
     plat_h1_p4_gate ~~~ plat_m2_p4_firmware
     plat_h2_s3_gate ~~~ plat_m3_s3_firmware
     plat_h2_s3_gate ~~~ js_j2_minimal_dom_apis
@@ -212,10 +213,10 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design,js_decide_j2_s3_fonts decided
     class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host mixed
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blobstore_http_cache,js_shared_budget,js_lean_bindings,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,plat_design_epaper unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blobstore_http_cache,js_shared_budget,js_lean_bindings,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,eng_design_streaming_images,plat_design_epaper unrated
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,js_j2_minimal_dom_apis blocked
     class js_quickjs_emulated,js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_cut_after_style,eng_raster_speed succ
-    class eng_paint_fidelity_effects,eng_design_streaming_images inprog
+    class eng_paint_fidelity_effects inprog
 ```
 <!-- END GENERATED: overview -->
 
@@ -241,8 +242,14 @@ flowchart TB
 | Measure real bytes at the cut | ⏸ parked | Cut a too-large page by the memory it really uses rather than by an estimate from counts, which over-predicts Wikipedia pages by 0.8–2.8 MB and so cuts them shorter than needed. |
 | Faster drawing, same pixels | ✔ done · successful | Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4. |
 | Paint fidelity rules and faster effects | ▶ in progress | Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules. |
-| Design: stream parsing, smaller image decodes | ▶ in progress | Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time. |
+| Design: stream parsing, smaller image decodes | ✔ done · unrated | Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time. |
 | Split the engine file into modules | ⛔ blocked | Split the engine's largest source file into load, cut, input, render and host modules, moving code without changing it. |
+| jpeg-decoder replaces zune-jpeg | ⛔ blocked | Switch JPEG decoding to a decoder that can shrink pictures while decoding, and let the layout keep a picture's real size when it is drawn smaller. |
+| Decode images at display size | ⛔ blocked | Large photos are decoded at a half, quarter or eighth of their size, so they show instead of becoming grey boxes. |
+| Photo page in P4 speed suite | ⛔ blocked | Measure how long decoding photos takes on the P4 emulator. |
+| Decode images off the DOM thread | ⏸ parked | If decoding a photo stalls the screen for too long, decode it on another task. |
+| Cut big pages, do not refuse | ⛔ blocked | A page larger than the size limit shows its first part with a note, instead of an error page. |
+| Parse pages while downloading | ⏸ parked | Start reading a page before it has fully downloaded, and stop the download once enough is read. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -315,7 +322,6 @@ flowchart TB
 **host**
 
 - `eng-paint-fidelity-effects`: Paint fidelity rules and faster effects
-- `eng-design-streaming-images`: Design: stream parsing, smaller image decodes
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -335,13 +341,13 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-01.
+Generated on 2026-12-02.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 20 done</summary>
+<details><summary><b>Dec 2026</b>: 23 done</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -349,7 +355,10 @@ Generated on 2026-12-01.
 - `eng-decide-shadow-shortcut`: Shadow shortcut: accept one-step pixel changes (✔ done · n/a). The owner chose to draw box shadows faster even though, rarely, a pixel comes out one colour step different.
 - `eng-defect-decode-error-stale`: Bad encoding gets a stale copy (✔ fixed). When a server sends a body the browser can't decompress, the cache shows the saved copy as if the network were down.
 - `eng-defect-form-attribute`: Form attribute controls are ignored (✔ fixed). Fields and buttons tied to a form with the form attribute, from outside it, are ignored by Enter and by submit.
+- `eng-defect-image-undercharge`: Images charged half their memory (✔ fixed). A picture costs the browser about twice the memory it was counted for, so photo-heavy pages came close to the P4 memory limit.
+- `eng-defect-s3-page-heap-over-tier`: S3 pages exceed 4 MB tier (✔ fixed). On the ESP32-S3 some pages used more than the 4 MB of memory the S3 is planned for, and the memory check did not notice.
 - `eng-defect-sim-eventsource-close`: Closed SimNet EventSource keeps thread (✔ fixed). A closed event stream in the PC simulator keeps its thread waiting until the server sends something.
+- `eng-design-streaming-images`: Design: stream parsing, smaller image decodes (✔ done · unrated). Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time.
 - `eng-raster-speed`: Faster drawing, same pixels (✔ done · successful). Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4.
 - `js-decide-j2-design`: Accept the page-script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
 - `js-decide-j2-s3-flash`: Make room for J2 on S3 (✔ done · n/a). Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed.
@@ -440,7 +449,7 @@ Generated on 2026-12-01.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 54 nodes (43 done, 2 in progress, 3 next, 1 blocked, 4 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 62 nodes (46 done, 1 in progress, 3 next, 5 blocked, 6 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 24 nodes (9 done, 2 next, 12 blocked, 1 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 32 nodes (15 done, 2 next, 9 blocked, 2 parked, 4 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)

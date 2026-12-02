@@ -121,7 +121,7 @@ Date: 2026-11-29 (history from here). Design and prototype; implemented on main 
   - Painting does not cull inside a block, and Parley's line data grows with it.
   - Hence the 120 B per byte past 16 KB of one text node. Without that term, a 1.5 MB log page cut at 186 KB of text aborts.
 - **CSS is per rule, not per byte:** Wikipedia's sheet is 180 B per rule and bigpage's 80 B, at a similar heap per rule.
-- **Images** are exact at 4 B per pixel: RGBA8, one copy in Blitz's image cache.
+- **Images** cost 8 B per pixel (2026-12-01; first fitted at 4): Blitz's RGBA8 copy plus the premultiplied copy vello_cpu keeps of the images a band draws (docs/m1/streaming-and-images.md).
 - **Ledger weights:** the bound rounded (2.4 MB fixed, 720, 42, 1300 B), plus the long-text term.
 
 ## 3. What style, layout and the first render add
@@ -216,7 +216,7 @@ As on the prototype branch:
   - If the parse stopped, append the note: a `<p>` with `clear: both` at the end of `<body>`, built with the `DocumentMutator`. "Page cut short: it is too large for this device. Showing the first N KB of M KB."
 - **`deliver`:**
   - **Stylesheet:** costs 1300 B per `{`. Over `page_heap - ledger`, drop it, like an oversized sheet today. Otherwise add it to the ledger and take it off `css_reserve`.
-  - **Image:** costs 4 B per pixel from `image_pixels()`. Over `page_heap - ledger - css_reserve`, use the placeholder. Otherwise add it to the ledger.
+  - **Image:** costs 8 B per pixel from `image_pixels()` (`cost::IMAGE_PIXEL`). Over `page_heap - ledger - css_reserve`, use the placeholder. Otherwise add it to the ledger.
 - **Tests (host, deterministic):**
   - A generated page over a small `page_heap` shows its first part and the note (golden).
   - A page under the budget is unchanged.
