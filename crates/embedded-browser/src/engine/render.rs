@@ -12,7 +12,7 @@ use super::{Engine, PageRect};
 use crate::phase::{Phase, timed};
 use crate::pixel::PanelPixel;
 use crate::strips::Strips;
-use crate::{Config, DamageRects, Rect};
+use crate::{Config, DamageRects, FrameKind, Rect};
 
 /// The raster state that depends on the pixel format, owned by `Browser`: the strip cache and
 /// the buffer a raster converts into.
@@ -134,6 +134,13 @@ impl Engine {
         let bh = usize::from(self.config.band_height.max(1));
         let scroll = scroll_row_of(&self.config, doc);
         let full_out = self.full || scroll != self.shown_scroll;
+        out.1 = if self.shown_doc != Some(doc.id()) {
+            FrameKind::Navigation
+        } else if scroll != self.shown_scroll {
+            FrameKind::Flip
+        } else {
+            FrameKind::Damage
+        };
         if self.full {
             pix.strips.clear();
             self.damage.clear();
@@ -318,6 +325,7 @@ impl Engine {
             Ok(()) => {
                 self.full = false;
                 self.shown_scroll = scroll;
+                self.shown_doc = Some(doc.id());
                 Ok(out)
             }
             Err(e) => {

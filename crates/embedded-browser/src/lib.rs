@@ -41,6 +41,7 @@ mod events;
 pub mod fixture;
 mod keyboard;
 mod net;
+mod panel;
 mod phase;
 mod pixel;
 mod psl;
@@ -79,6 +80,8 @@ mod keyboard_tests;
 #[cfg(test)]
 mod net_tests;
 #[cfg(test)]
+mod panel_tests;
+#[cfg(test)]
 mod script_tests;
 #[cfg(test)]
 mod scroll_tests;
@@ -94,6 +97,10 @@ pub use embedded_graphics_core;
 pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
 pub use net::{FileNet, Method, Net, NetError, ReqId, Request, Response};
 pub use net::{Message, StreamEvent, StreamKind};
+pub use panel::{
+    Area, FrameKind, GhostBudget, PROGRESS_MS, Panel, PanelCaps, PanelKind, Presented, Refresh,
+    RefreshArea, RefreshMs, RefreshPolicy, SETTLE_MS, Shape,
+};
 pub use pixel::PanelPixel;
 pub use script::{
     Dom, DomError, DomRect, HostCx, HostNet, JsMeter, LogLevel, LogLine, NoScripts, NodeKind,
@@ -276,9 +283,14 @@ impl Rect {
 /// `position: fixed` boxes come last and cover what was written before.
 /// The on-screen keyboard's rects come after those, on rows below the page's viewport.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DamageRects(Vec<Rect>);
+pub struct DamageRects(Vec<Rect>, FrameKind);
 
 impl DamageRects {
+    /// What the page's part of the render was: a new document, a scroll, or damage.
+    pub fn kind(&self) -> FrameKind {
+        self.1
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -375,6 +387,8 @@ pub struct Browser<
     keyboard_enabled: bool,
     /// Present while the keyboard shows.
     keyboard: Option<Keyboard<P>>,
+    /// [`Browser::present`]'s refresh count and rest timing.
+    present: panel::PresentState,
 }
 
 impl<N: Net> Browser<N> {
@@ -402,6 +416,7 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
             screen: self.screen,
             keyboard_enabled: self.keyboard_enabled,
             keyboard: self.keyboard,
+            present: self.present,
         }
     }
 
@@ -426,6 +441,7 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
             screen: (config.width, config.height),
             keyboard_enabled: config.keyboard,
             raster: engine::Raster::new(&config),
+            present: panel::PresentState::new(config.width, config.height),
             engine: engine::Engine::new(config),
             net,
             store,
@@ -465,6 +481,7 @@ impl<N: Net, S: BlobStore, H: ScriptHost> Browser<N, S, H> {
             keyboard_enabled: self.keyboard_enabled,
             // Shown again in `Q` by the next tick or input, if a field still has focus.
             keyboard: None,
+            present: self.present,
         }
     }
 }
@@ -564,6 +581,7 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
     /// link, submitting a form, toggling a checkbox, focusing a text input). A touch that
     /// moves further is a drag and never clicks. Navigation goes through the [`Net`].
     pub fn touch(&mut self, event: TouchEvent) {
+        self.present.last_input = self.engine.now_ms();
         if self.keyboard_touch(event) {
             return;
         }
@@ -576,6 +594,7 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
 
     /// Insert text at the caret of the focused text input.
     pub fn text_input(&mut self, text: &str) {
+        self.present.last_input = self.engine.now_ms();
         let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
         self.engine
             .text_input(&mut net!(self), sink, &mut self.host, text);
@@ -585,6 +604,7 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
 
     /// Press an editing key in the focused text input.
     pub fn key(&mut self, key: Key) {
+        self.present.last_input = self.engine.now_ms();
         let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
         self.engine.key(&mut net!(self), sink, &mut self.host, key);
         self.flush_log();

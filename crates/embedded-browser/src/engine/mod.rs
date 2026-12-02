@@ -119,6 +119,9 @@ pub(crate) struct Engine {
     fling: Option<Fling>,
     /// The scroll row the panel shows after the last render.
     shown_scroll: i64,
+    /// The document the panel shows after the last render (Blitz's document id), for
+    /// [`FrameKind::Navigation`](crate::FrameKind::Navigation).
+    shown_doc: Option<usize>,
     /// Visible bands that tick rasterized while scrolling; the next render blits them.
     ready: Vec<u32>,
     /// A fixed box changed: redraw the fixed overlay.
@@ -204,6 +207,7 @@ impl Engine {
             touch: None,
             fling: None,
             shown_scroll: 0,
+            shown_doc: None,
             ready: Vec::new(),
             fixed_dirty: false,
             fixed_prev: Vec::new(),
