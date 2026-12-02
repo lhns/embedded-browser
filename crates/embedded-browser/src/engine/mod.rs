@@ -36,7 +36,8 @@ use blitz_traits::shell::{ColorScheme, Viewport};
 use embedded_graphics_core::prelude::Point;
 use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, SourceCache};
 
-use self::input::{Fling, Touch, is_control};
+use self::cut::PageCut;
+use self::input::{Fling, Touch};
 use crate::cost::{self, IMAGE_PIXEL, RULE_COST, count_rules};
 use crate::dom::{self, EngineNet, JsPage};
 use crate::events::NodeHandle;
@@ -49,6 +50,8 @@ use crate::{Config, DamageRects, LoadStatus, Rect};
 mod host;
 
 mod input;
+
+mod cut;
 
 pub(crate) type Queue = Arc<Mutex<Vec<(BlitzRequest, Box<dyn NetHandler>)>>>;
 
@@ -145,30 +148,6 @@ impl Bounds {
             }
         }
     }
-}
-
-/// How long the first cut waits for the subresources still in flight once the page is styled
-/// (ms after the first attempt, once the head's stylesheets are in). Until they are in, the cut must hold room for them: an image
-/// still loading cost a test page a quarter of its text (docs/m1/truncate.md). Meanwhile nothing
-/// is laid out or drawn, and the panel keeps its last frame.
-const CUT_WAIT_MS: f64 = 2000.0;
-
-/// What cutting a styled page needs from its parse (docs/m1/truncate.md).
-struct PageCut {
-    /// Nodes created and input bytes parsed, after each parse chunk.
-    marks: Vec<(u32, u32)>,
-    /// Input bytes parsed, if the parse stopped early.
-    parsed: Option<usize>,
-    /// Input bytes of the document.
-    total: usize,
-    /// Nodes the parse created: the node slab keeps their slots after a cut.
-    nodes: usize,
-    /// Whether the page was styled and cut once; until then images are held.
-    styled: bool,
-    /// When the first cut was first tried (`now_ms`).
-    since: Option<f64>,
-    /// Input bytes shown, once cut.
-    shown: Option<usize>,
 }
 
 pub(crate) struct Engine {
@@ -790,242 +769,6 @@ impl Engine {
         self.full = true;
         self.damage.clear();
         self.bounds = Bounds::default();
-    }
-
-    /// Restyle and relayout, collecting damage unless a full redraw is due anyway.
-    fn resolve(&mut self) {
-        // Animation time, in seconds: the test clock when one is set.
-        let now = self.now_ms() / 1000.0;
-        let Some(doc) = self.doc.as_mut() else {
-            self.dirty = false;
-            return;
-        };
-        // `resolve()` would ingest loaded resources itself, after the point where damage
-        // is read; ingest them first so their restyle is seen.
-        doc.handle_messages();
-        if doc.has_pending_critical_resources() {
-            return;
-        }
-        if doc.root_node().first_element_child().is_some() {
-            timed(Phase::Style, || doc.resolve_stylist(now));
-        }
-        // Styles can show what was hidden (a late stylesheet, `:hover`, `<details>`), so the
-        // styled page is checked against the budget before every layout. Until the first cut,
-        // nothing is laid out (`dirty` stays set, so the next tick tries again).
-        if !timed(Phase::Cut, || self.fit_page()) {
-            return;
-        }
-        let Some(doc) = self.doc.as_mut() else { return };
-        let track = !self.full;
-        let touched = std::mem::take(&mut self.touched);
-        let fixed = fixed_boxes(doc);
-        let mut restyled = Vec::new();
-        if track {
-            // Styles are resolved above. Only controls repaint without a restyle or resize
-            // (caret, checkmark); a tap on the page itself must not damage the whole body.
-            let mut candidates: Vec<NodeId> = touched
-                .iter()
-                .copied()
-                .filter(|&id| is_control(doc, box_owner(doc, id)))
-                .collect();
-            candidates.extend(
-                doc.tree()
-                    .iter()
-                    .filter(|(_, n)| n.damage().is_some_and(|d| !d.is_empty()))
-                    .map(|(id, _)| id),
-            );
-            for id in candidates {
-                if in_fixed(doc, &fixed, id) {
-                    self.fixed_dirty = true;
-                } else {
-                    restyled.push(box_owner(doc, id));
-                }
-            }
-        }
-        let old: Vec<_> = restyled
-            .iter()
-            .map(|&id| (self.bounds.get(id), self.bounds.ink(id)))
-            .collect();
-        timed(Phase::Layout, || doc.resolve(now));
-        let bounds = collect_bounds(doc);
-        if track {
-            for (&id, (was, ink)) in restyled.iter().zip(old) {
-                let now = bounds.get(id);
-                // A box with a shadow or outline that kept its place and what it paints
-                // outside its border box (a background change, a transition frame) repaints
-                // its border box only. Other boxes keep their visual rect, which is barely
-                // larger, so their damage stays as it was.
-                if was.is_some() && was == now && ink.is_some() && ink == bounds.ink(id) {
-                    if let Some(node) = doc.get_node(id) {
-                        self.damage.push(border_rect(node));
-                    }
-                } else {
-                    self.damage.extend(was.into_iter().chain(now));
-                }
-            }
-            let mut moved = Vec::new();
-            self.bounds.diff(&bounds, &mut moved);
-            for (id, r) in moved {
-                if in_fixed(doc, &fixed, id) {
-                    self.fixed_dirty = true;
-                } else {
-                    self.damage.push(r);
-                }
-            }
-            self.damage.retain(|r| !r.is_empty());
-        }
-        self.bounds = bounds;
-        self.dirty = doc.is_animating();
-    }
-
-    /// Cut the styled page where its layout would pass the budget, and update the ledger. The
-    /// first time, also deliver the images held until then. Returns false while the first cut
-    /// waits for subresources (`CUT_WAIT_MS`).
-    fn fit_page(&mut self) -> bool {
-        let now = self.now_ms();
-        let (Some(doc), Some(cut)) = (self.doc.as_mut(), self.cut.as_mut()) else {
-            return true;
-        };
-        let first = !cut.styled;
-        // What is shown changes only with layout-relevant damage (a display, text or tree change,
-        // a late stylesheet) or a delivery (which sets `full`): skip the walk otherwise.
-        if !first && !self.full && !cost::layout_may_change(doc) {
-            return true;
-        }
-        #[cfg(test)]
-        {
-            self.cut_walks += 1;
-        }
-        // The first cut holds room back for what is still to come, so text wins: the image
-        // reserve, and what is left of the stylesheet reserve. With every subresource in, only
-        // the held images need room, up to the image reserve.
-        let idle = self.pending.is_empty() && lock(&self.queue).is_empty();
-        if idle {
-            self.css_reserve = 0;
-        }
-        let reserve = if !first {
-            self.css_reserve
-        } else if idle {
-            let held: usize = (self.held.iter())
-                .filter_map(|(_, _, r)| image_pixels(&r.body))
-                .map(|px| IMAGE_PIXEL * px as usize)
-                .sum();
-            held.min(cost::image_reserve(self.config.limits.page_heap))
-        } else {
-            self.css_reserve + cost::image_reserve(self.config.limits.page_heap)
-        };
-        // Scripts (docs/js/j2-design.md, sections 2-4): what they made and wrote is charged,
-        // and a page whose scripts may run is cut with `js_heap` held back.
-        let charge = if self.js.phase == dom::Phase::Off && self.js.dom.roots.is_empty() {
-            0
-        } else {
-            self.js.dom.recount(doc);
-            self.js.dom.charge()
-        };
-        let js_live = if self.js.ran { self.meter.used() } else { 0 };
-        let fixed = self.rules + self.images + reserve + self.js.reserve + js_live + charge;
-        let budget = self.config.limits.page_heap.saturating_sub(fixed);
-        // Room for the note a cut appends, so that the next check does not cut the note itself.
-        let room = budget.saturating_sub(cost::NOTE);
-        // Node slots: the parse's, plus those scripts' nodes took beyond it.
-        let slots = cut.nodes + self.js.dom.slab_extra;
-        let cost = cost::layout_cost(doc) + cost::slab_cost(slots, doc);
-        let js_try = first && self.js.phase == dom::Phase::Pending && dom::scan(doc, None).kept;
-        let js_room = room.saturating_sub(self.config.limits.js_heap);
-        // A page that loses content to the cut waits for its subresources, up to a point: past
-        // it, a request that hangs costs content, not memory.
-        let since = *cut.since.get_or_insert(now);
-        let wait_room = if js_try { js_room } else { room };
-        if first && !idle && now - since < CUT_WAIT_MS && (cut.parsed.is_some() || cost > wait_room)
-        {
-            return false;
-        }
-        #[cfg(feature = "alloc-tag")]
-        if first && let Some(f) = crate::strips::ON_STYLED.get() {
-            f();
-        }
-        let parse_stopped = first.then_some(cut.parsed).flatten();
-        // A page that fits but whose parse stopped ends on the block the parse stopped in.
-        let ends = |at: Option<cost::Cut>| {
-            at.or_else(|| parse_stopped.and_then(|_| cost::last_block(doc)))
-        };
-        let mut at = None;
-        let mut js_on = false;
-        if js_try {
-            // Cut with the reservation; the scripts run only if that keeps all of them. Else
-            // the page is cut as if it had none (the tree is not trimmed yet).
-            let with = ends(cost::find_cut(doc, js_room, slots));
-            let scan = dom::scan(doc, with.as_ref().map(|c| c.node));
-            js_on = scan.kept && !scan.dropped;
-            if js_on {
-                at = with;
-            } else if scan.dropped {
-                self.logs.push(LogLine::new(
-                    LogLevel::Warn,
-                    "page cut short before a script: scripts off",
-                ));
-            }
-        }
-        if first && self.js.phase == dom::Phase::Pending {
-            self.js.phase = if js_on {
-                self.js.reserve = self.config.limits.js_heap;
-                dom::Phase::Collect
-            } else {
-                dom::Phase::Off
-            };
-        }
-        // Live JS bytes would cost the page content: let the host collect first (`tick` does,
-        // then resolves again), once per tick.
-        if !first && cost > budget && js_live > 0 && !self.gc_tried {
-            self.gc_wanted = true;
-            return false;
-        }
-        if !js_on {
-            at = ends(
-                (first || cost > budget)
-                    .then(|| cost::find_cut(doc, room, slots))
-                    .flatten(),
-            );
-        }
-        // The note: with the input bytes shown, unless scripts ran (their nodes take slots in
-        // any order, so a slot no longer maps to the bytes parsed before it).
-        let mut note = parse_stopped.map(Some);
-        if let Some(at) = &at {
-            let figure = (!self.js.ran).then(|| {
-                // Input bytes before the chunk that created the node: slab slots follow
-                // creation, counted from the document node's.
-                let created = Bounds::slot(at.node) - Bounds::slot(doc.root_node().id);
-                let i = cut
-                    .marks
-                    .partition_point(|&(nodes, _)| (nodes as usize) < created);
-                let before = i.checked_sub(1).map_or(0, |i| cut.marks[i].1 as usize);
-                // A later cut only drops more; a node created after the parse (in a reused
-                // slot) must not make it claim more.
-                let at_bytes = before + at.keep_text.unwrap_or(0);
-                cut.shown.map_or(at_bytes, |s| s.min(at_bytes))
-            });
-            note = Some(figure);
-            cost::trim(doc, at);
-            self.full = true;
-        }
-        self.ledger = self.rules + self.images + charge;
-        self.js.charged = charge;
-        if let Some(figure) = note {
-            if figure.is_some() {
-                cut.shown = figure;
-            }
-            cut_short_note(doc, figure, cut.total);
-            self.ledger += cost::layout_cost(doc) + cost::slab_cost(slots, doc);
-        } else {
-            self.ledger += cost;
-        }
-        if first {
-            cut.styled = true;
-            for (url, handler, response) in std::mem::take(&mut self.held) {
-                self.deliver(&url, handler, Ok(response));
-            }
-        }
-        true
     }
 
     pub(crate) fn now_ms(&self) -> f64 {
@@ -1850,43 +1593,6 @@ fn box_owner(doc: &BaseDocument, mut id: NodeId) -> NodeId {
         }
     }
     id
-}
-
-/// Append the "page cut short" note at the end of the body.
-fn cut_short_note(doc: &mut BaseDocument, parsed: Option<usize>, total: usize) {
-    use blitz_dom::node::Attribute;
-    use blitz_dom::{QualName, local_name, ns};
-    let Some(body) = doc.query_selector("body").ok().flatten() else {
-        return;
-    };
-    let mut m = doc.mutate();
-    let style = "clear:both;margin:16px;padding:8px;border-top:1px solid #999;                 color:#555;font:14px sans-serif";
-    let attr = |name: &str, value: String| Attribute {
-        name: QualName::new(None, ns!(), name.into()),
-        value,
-    };
-    // For hosts and tools: `Browser::element_by_id(CUT_SHORT_ID)` finds the note, and its
-    // `data-shown` is the input bytes shown. Without a figure (scripts ran) the note says only
-    // that the page was cut.
-    let mut attrs = vec![
-        attr("style", style.into()),
-        attr("id", crate::CUT_SHORT_ID.into()),
-    ];
-    let text = match parsed {
-        Some(parsed) => {
-            attrs.push(attr("data-shown", parsed.to_string()));
-            format!(
-                "Page cut short — showing the first {} KB of {} KB.",
-                parsed >> 10,
-                total >> 10
-            )
-        }
-        None => "Page cut short.".to_owned(),
-    };
-    let p = m.create_element(QualName::new(None, ns!(html), local_name!("p")), attrs);
-    let text = m.create_text_node(&text);
-    m.append_children(p, &[text]);
-    m.append_children(body, &[p]);
 }
 
 fn has_box(node: &Node) -> bool {
