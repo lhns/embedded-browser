@@ -104,16 +104,14 @@ fn run(item: &Item, plan: &Plan, day: &Day, allowed: &[&str]) -> Option<Vec<Samp
     }
     // A failed request is the page's to report (htmx logs `htmx:sendError` with `console.error`
     // during an outage); what must not happen is an uncaught error. ESPHome's log is the one
-    // page that may fill the page's budget, and then its handlers fail and the host stops it.
+    // page that fills the page's budget, and then its log writes are refused.
     let faults: Vec<String> = c
         .faults()
         .into_iter()
         .filter(|e| !allowed.iter().any(|a| e.contains(a)))
         .collect();
     assert_eq!(faults, Vec::<String>::new(), "faults during the day");
-    if allowed.is_empty() {
-        assert!(c.b.host().is_running(), "the scripts were stopped");
-    }
+    assert!(c.b.host().is_running(), "the scripts were stopped");
     Some(samples)
 }
 
@@ -196,47 +194,34 @@ fn tasmota_runs_a_day_flat() {
 }
 
 /// ESPHome's `www.js` appends every log line with `log.innerHTML += ...` and never trims. The
-/// nodes rise until the page's budget is full. Then its handlers fail (`RangeError`: a write is
-/// refused, and a wrapper cannot be made), an out-of-memory error finds the JS heap above
-/// three quarters of the room that is left, and the host stops the page's scripts (section 4):
-/// it stays as it is, a static page, and the states it shows stop following the device. The
-/// day pins that behaviour and the flat counts before it.
-///
-/// **KNOWN DEFECT (`js-defect-esphome-log-stop`), not a pass.** Section 9 says the log stops
-/// growing and the page keeps working; this is the current, wrong behaviour. When it is fixed
-/// this test must assert a running page at the end of the day (and fail until then).
+/// nodes rise until the page's budget is full; from then on the log's writes are refused
+/// (`RangeError`, uncaught in its handler), the log stays as it is, and the rest of the page
+/// keeps following the device (section 9). Until `js-defect-esphome-log-stop` was fixed the
+/// scripts stopped in hour six: the charge kept every copy of the log that the handler's
+/// re-parses made, the JS limit fell to what JS held, and an out-of-memory error stopped them.
 #[test]
-fn esphome_known_defect_the_log_stops_the_page_in_hour_six() {
+fn esphome_runs_a_day_and_its_log_stops_growing_at_the_budget() {
     let day = day();
     let plan = Plan {
         taps: &["#switch-relay button", "#cover-blind button"],
         pulse_ms: MINUTE,
     };
-    let allowed = [
-        "page heap exhausted",
-        "out of memory",
-        "scripts stopped (out of memory",
-    ];
-    let Some(samples) = run(&ESPHOME, &plan, &day, &allowed) else {
+    let Some(samples) = run(&ESPHOME, &plan, &day, &["page heap exhausted"]) else {
         return;
     };
+    assert!(
+        samples.iter().all(|s| s.stats.is_some()),
+        "the scripts were stopped"
+    );
     flat_state(&samples);
     let nodes: Vec<usize> = samples.iter().map(|s| s.nodes).collect();
     assert!(nodes.windows(2).all(|w| w[1] >= w[0]), "{nodes:?}");
     if day.full {
-        let stopped = samples.iter().position(|s| s.stats.is_none());
-        eprintln!(
-            "esphome-v1: the scripts stopped in period {:?}",
-            stopped.map(|p| p + 1)
-        );
-        assert!(
-            stopped.is_some_and(|p| samples[p..].iter().all(|s| s.stats.is_none())),
-            "KNOWN DEFECT js-defect-esphome-log-stop: expected the page stopped (current behaviour), the design wants it running: {nodes:?}"
-        );
+        // Full, and bounded: the last hours add nothing.
         let end = &nodes[nodes.len() - 3..];
         assert!(
             end.iter().all(|&n| n == end[0]),
-            "and its log still: {nodes:?}"
+            "the log still grows: {nodes:?}"
         );
     }
 }

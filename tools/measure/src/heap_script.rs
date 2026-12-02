@@ -104,6 +104,22 @@ pub(crate) fn flood_page(s3: bool) -> PathBuf {
     )
 }
 
+/// The second flood shape: text nodes appended to an element in the document (connected, so
+/// charged as laid out once styled, and kept by the tree, not by JS) until the budget or the
+/// slab's slot cap refuses one, then the `:hover` reveal.
+pub(crate) fn flood_attached_page(s3: bool) -> PathBuf {
+    page_with(
+        &format!(
+            "target/heap-cap-script-flood-attached{}.html",
+            if s3 { "-s3" } else { "" }
+        ),
+        s3,
+        "var box = document.getElementById('top'), n = 0; try { for (;;) { \
+         box.appendChild(document.createTextNode(' node ' + n)); n++ } } \
+         catch (e) { console.log('refused after ' + n + ' ' + e.name) }",
+    )
+}
+
 /// The hidden section has 1000 paragraphs, or 100 for the S3, whose 2 MB page heap would cut a
 /// page of 1000 before the script ran.
 fn page_with(path: &str, s3: bool, script: &str) -> PathBuf {
@@ -136,8 +152,9 @@ fn reveal<H: ScriptHost>(
     settle(b);
     b.render_raw(fb, w);
     let filled = meter.used();
+    // Only the attached flood may be cut before the reveal: its own nodes fill the page.
     assert!(
-        b.element_by_id(CUT_SHORT_ID).is_none(),
+        b.element_by_id(CUT_SHORT_ID).is_none() || url.contains("flood-attached"),
         "cut before the reveal"
     );
     b.touch(TouchEvent::Down(Point::new(50, 50)));
