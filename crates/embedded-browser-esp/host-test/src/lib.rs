@@ -2,6 +2,8 @@
 //! the host (the crate itself builds only for the ESP targets).
 #![cfg(test)]
 
+#[path = "../../src/headers.rs"]
+mod headers;
 #[path = "../../src/session.rs"]
 mod session;
 

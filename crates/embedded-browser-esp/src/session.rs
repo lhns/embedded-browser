@@ -1,5 +1,6 @@
-//! What a stream thread does, apart from its socket: the WebSocket client (tungstenite over
-//! any `Read + Write`) and the EventSource body pump. No ESP-IDF types, so it builds and
+//! What a stream thread does, apart from its socket: the WebSocket client (our own handshake,
+//! tungstenite's framing without its `handshake` feature, which would add `http`, `httparse`,
+//! `sha1` and `data-encoding`: about 60 KB of flash on the S3, over any `Read + Write`) and the EventSource body pump. No ESP-IDF types, so it builds and
 //! tests on the host (`crates/embedded-browser-esp/host-test`, run by CI; the crate itself
 //! builds only for the ESP targets).
 //!
@@ -13,10 +14,8 @@ use std::time::{Duration, Instant};
 
 use tungstenite::Error;
 use tungstenite::error::CapacityError;
-use tungstenite::handshake::HandshakeError;
-use tungstenite::http::{HeaderName, HeaderValue, Request};
 use tungstenite::protocol::frame::coding::CloseCode;
-use tungstenite::protocol::{CloseFrame, WebSocketConfig};
+use tungstenite::protocol::{CloseFrame, Role, WebSocket, WebSocketConfig};
 
 /// The largest WebSocket message; the same as one queue (`streams::QUEUE_LIMIT`).
 pub const MAX_MESSAGE: usize = 64 * 1024;
@@ -95,61 +94,259 @@ pub struct Target {
     pub port: u16,
 }
 
+/// The handshake request, ready to serialise.
+#[derive(Clone, Debug)]
+pub struct WsRequest {
+    /// Request target: path and query.
+    path: String,
+    /// `Host` header value.
+    host: String,
+    headers: Vec<(String, String)>,
+    protocols: Vec<String>,
+}
+
 /// The handshake request for `url` (`ws:`, `wss:`, or `http:`/`https:` taken as those): the
 /// core's headers (`Cookie`) except `Accept-Encoding` and the `Sec-WebSocket-*` ones, which
-/// are the handshake's, and the offered subprotocols.
+/// are the handshake's, and the offered subprotocols. Headers that could break the request
+/// apart (CR, LF) are an error.
 pub fn ws_request(
     url: &str,
     headers: &[(String, String)],
     protocols: &[String],
     user_agent: &str,
-) -> Result<(Request<()>, Target), String> {
-    use tungstenite::client::IntoClientRequest;
+) -> Result<(WsRequest, Target), String> {
     let url = match url.strip_prefix("http") {
         Some(rest) => format!("ws{rest}"),
         None => url.to_owned(),
     };
-    let mut req = url
-        .as_str()
-        .into_client_request()
-        .map_err(|e| e.to_string())?;
-    let secure = match req.uri().scheme_str() {
-        Some("ws") => false,
-        Some("wss") => true,
+    let u = url::Url::parse(&url).map_err(|e| e.to_string())?;
+    let secure = match u.scheme() {
+        "ws" => false,
+        "wss" => true,
         other => return Err(format!("unsupported scheme {other:?}")),
     };
-    let host = req.uri().host().ok_or("no host")?;
-    let host = host
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .to_owned();
-    let port = req
-        .uri()
-        .port_u16()
+    let host_str = u.host_str().ok_or("no host")?;
+    let port = u
+        .port_or_known_default()
         .unwrap_or(if secure { 443 } else { 80 });
-    let h = req.headers_mut();
-    if let Ok(v) = HeaderValue::from_str(user_agent) {
-        h.insert("User-Agent", v);
+    let default = if secure { 443 } else { 80 };
+    let host_header = if port == default {
+        host_str.to_owned()
+    } else {
+        format!("{host_str}:{port}")
+    };
+    let mut path = u.path().to_owned();
+    if let Some(q) = u.query() {
+        path.push('?');
+        path.push_str(q);
     }
+    let mut sent = vec![("User-Agent".to_owned(), user_agent.to_owned())];
     for (k, v) in headers {
         if k.eq_ignore_ascii_case("accept-encoding")
             || k.to_ascii_lowercase().starts_with("sec-websocket-")
         {
             continue;
         }
-        if let (Ok(k), Ok(v)) = (
-            HeaderName::from_bytes(k.as_bytes()),
-            HeaderValue::from_str(v),
-        ) {
-            h.append(k, v);
+        sent.push((k.clone(), v.clone()));
+    }
+    for (k, v) in &sent {
+        if !crate::headers::sendable(k, v) {
+            return Err(format!("header {k:?} is not sendable"));
         }
     }
-    if !protocols.is_empty()
-        && let Ok(v) = HeaderValue::from_str(&protocols.join(", "))
-    {
-        h.insert("Sec-WebSocket-Protocol", v);
+    if protocols.iter().any(|p| {
+        p.is_empty() || !crate::headers::sendable("Sec-WebSocket-Protocol", p) || p.contains(',')
+    }) {
+        return Err("bad subprotocol".into());
     }
-    Ok((req, Target { secure, host, port }))
+    let target = Target {
+        secure,
+        host: host_str
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_owned(),
+        port,
+    };
+    Ok((
+        WsRequest {
+            path,
+            host: host_header,
+            headers: sent,
+            protocols: protocols.to_vec(),
+        },
+        target,
+    ))
+}
+
+impl WsRequest {
+    pub fn wire(&self, key: &str) -> String {
+        let mut r = format!(
+            "GET {} HTTP/1.1\r\nHost: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n",
+            self.path, self.host
+        );
+        for (k, v) in &self.headers {
+            r.push_str(&format!("{k}: {v}\r\n"));
+        }
+        if !self.protocols.is_empty() {
+            r.push_str(&format!(
+                "Sec-WebSocket-Protocol: {}\r\n",
+                self.protocols.join(", ")
+            ));
+        }
+        r.push_str("\r\n");
+        r
+    }
+}
+
+/// SHA-1 (RFC 3174), for `Sec-WebSocket-Accept` only: a crate for it costs more flash than
+/// this does.
+fn sha1(data: &[u8]) -> [u8; 20] {
+    let mut h: [u32; 5] = [
+        0x6745_2301,
+        0xEFCD_AB89,
+        0x98BA_DCFE,
+        0x1032_5476,
+        0xC3D2_E1F0,
+    ];
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&((data.len() as u64) * 8).to_be_bytes());
+    for block in msg.chunks_exact(64) {
+        let mut w = [0u32; 80];
+        for (i, c) in block.chunks_exact(4).enumerate() {
+            w[i] = u32::from_be_bytes([c[0], c[1], c[2], c[3]]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e] = h;
+        for (i, wi) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | (!b & d), 0x5A82_7999),
+                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
+                _ => (b ^ c ^ d, 0xCA62_C1D6),
+            };
+            let t = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(*wi);
+            (e, d, c, b, a) = (d, c, b.rotate_left(30), a, t);
+        }
+        for (x, y) in h.iter_mut().zip([a, b, c, d, e]) {
+            *x = x.wrapping_add(y);
+        }
+    }
+    let mut out = [0u8; 20];
+    for (o, x) in out.chunks_exact_mut(4).zip(h) {
+        o.copy_from_slice(&x.to_be_bytes());
+    }
+    out
+}
+
+fn base64(data: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= c.len() {
+                s.push(A[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                s.push('=');
+            }
+        }
+    }
+    s
+}
+
+pub fn accept_for(key: &str) -> String {
+    base64(&sha1(
+        format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
+    ))
+}
+
+/// Most bytes of response head read before giving up.
+const MAX_HEAD: usize = 16 * 1024;
+
+/// The server's answer to the upgrade: status line and headers (names in lower case), checked
+/// like a browser does. Returns the open event's data and the bytes read past the head.
+fn read_handshake<S: Read>(
+    stream: &mut S,
+    key: &str,
+    protocols: &[String],
+    limit: Duration,
+) -> Result<(u16, Vec<(String, String)>, Option<String>, Vec<u8>), String> {
+    let start = Instant::now();
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 512];
+    let head_end = loop {
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i + 4;
+        }
+        if buf.len() > MAX_HEAD {
+            return Err("handshake response too large".into());
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) => return Err("connection closed during handshake".into()),
+            Ok(n) => {
+                buf.try_reserve(n).map_err(|_| "out of memory".to_owned())?;
+                buf.extend_from_slice(&chunk[..n]);
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                if start.elapsed() > limit {
+                    return Err("handshake timed out".into());
+                }
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    let rest = buf.split_off(head_end);
+    let head = String::from_utf8_lossy(&buf).into_owned();
+    let mut lines = head.split("\r\n");
+    let status: u16 = lines
+        .next()
+        .and_then(|l| l.split(' ').nth(1))
+        .and_then(|c| c.parse().ok())
+        .ok_or("bad handshake response")?;
+    let headers: Vec<(String, String)> = lines
+        .filter_map(|l| l.split_once(':'))
+        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_owned()))
+        .collect();
+    if status != 101 {
+        return Err(format!("handshake refused: HTTP {status}"));
+    }
+    let get = |n: &str| {
+        headers
+            .iter()
+            .find(|(k, _)| k == n)
+            .map(|(_, v)| v.as_str())
+    };
+    if !get("upgrade").is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
+        || !get("connection").is_some_and(|v| v.to_ascii_lowercase().contains("upgrade"))
+        || get("sec-websocket-accept") != Some(accept_for(key).as_str())
+    {
+        return Err("bad handshake response".into());
+    }
+    let protocol = get("sec-websocket-protocol").map(str::to_owned);
+    if let Some(p) = &protocol
+        && !protocols.iter().any(|o| o == p)
+    {
+        return Err("server chose a subprotocol that was not offered".into());
+    }
+    Ok((status, headers, protocol, rest))
 }
 
 fn config() -> WebSocketConfig {
@@ -181,37 +378,34 @@ fn deliver(port: &mut impl Port, mut out: Out) -> bool {
 
 /// Run a WebSocket on `stream` (connected, its read timeout set for the handshake) to its
 /// end. Reports through `port`: `Open` once, messages, then one `Closed`.
-pub fn ws_run<S: Timed>(stream: S, request: Request<()>, port: &mut impl Port) {
+pub fn ws_run<S: Timed>(
+    mut stream: S,
+    request: WsRequest,
+    handshake: Duration,
+    port: &mut impl Port,
+) {
     let closed = |e: String| Out::Closed(Err(e));
-    let (mut socket, response) =
-        match tungstenite::client::client_with_config(request, stream, Some(config())) {
-            Ok(c) => c,
-            Err(HandshakeError::Failure(Error::Http(r))) => {
-                let status = r.status().as_u16();
-                deliver(port, closed(format!("handshake refused: HTTP {status}")));
-                return;
-            }
-            Err(HandshakeError::Failure(e)) => {
-                deliver(port, closed(e.to_string()));
-                return;
-            }
-            Err(HandshakeError::Interrupted(_)) => {
-                deliver(port, closed("handshake timed out".into()));
+    let key = base64(&rand::random::<[u8; 16]>());
+    if let Err(e) = stream
+        .write_all(request.wire(&key).as_bytes())
+        .and_then(|()| stream.flush())
+    {
+        deliver(port, closed(e.to_string()));
+        return;
+    }
+    let (status, headers, protocol, rest) =
+        match read_handshake(&mut stream, &key, &request.protocols, handshake) {
+            Ok(r) => r,
+            Err(e) => {
+                deliver(port, closed(e));
                 return;
             }
         };
+    let mut socket = WebSocket::from_partially_read(stream, rest, Role::Client, Some(config()));
     let open = Out::Open {
-        status: response.status().as_u16(),
-        headers: response
-            .headers()
-            .iter()
-            .filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned())))
-            .collect(),
-        protocol: response
-            .headers()
-            .get("sec-websocket-protocol")
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned),
+        status,
+        headers,
+        protocol,
     };
     if !deliver(port, open) {
         return;
