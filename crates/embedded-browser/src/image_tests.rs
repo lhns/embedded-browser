@@ -28,12 +28,20 @@ fn open_img(name: &str) -> Browser<FileNet> {
 }
 
 fn open_img_with(name: &str, config: Config) -> Browser<FileNet> {
+    // A `file:` page: only those may load `file:` images (network safety, `wire.rs`).
     let html = format!(
-        "data:text/html,<body style='margin:0'><img style='display:block' src='{}'>",
+        "<body style='margin:0'><img style='display:block' src='{}'>",
         file_url(name)
     );
+    // One file per call: tests run in parallel.
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let page = std::env::temp_dir().join(format!("eb-image-{}-{n}.html", std::process::id()));
+
+    std::fs::write(&page, html).unwrap();
     let mut b = Browser::new(config, FileNet::default());
-    b.load(&html);
+    b.load(url::Url::from_file_path(&page).unwrap().as_str());
+
     for _ in 0..1000 {
         b.tick();
         if b.is_idle() {

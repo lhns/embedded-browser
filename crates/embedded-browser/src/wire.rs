@@ -119,8 +119,8 @@ fn mark(request: &mut Request) {
 }
 
 /// Why the core will not send `request`, if it will not: a private host for a request with
-/// [`Request::block_private`], or a `file:` URL for one whose initiator is not a `file:`
-/// page.
+/// [`Request::block_private`] or a public initiator, or a `file:` URL for one whose
+/// initiator is not a `file:` page.
 pub(crate) fn refusal(request: &Request) -> Option<NetError> {
     let target = Url::parse(&request.url).ok()?;
     if target.scheme() == "file"
@@ -131,7 +131,8 @@ pub(crate) fn refusal(request: &Request) -> Option<NetError> {
             "file: URL from a non-file page: {target}"
         )));
     }
-    if request.block_private && target.host().is_some_and(|h| is_private_host(&h)) {
+    let block = request.block_private || request.initiator.as_deref().is_some_and(is_public_page);
+    if block && target.host().is_some_and(|h| is_private_host(&h)) {
         return Some(NetError::Unsupported(format!(
             "private network address from a public page: {target}"
         )));

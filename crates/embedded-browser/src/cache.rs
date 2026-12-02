@@ -69,6 +69,8 @@ struct Pending {
     max_bytes: usize,
     /// The request carried validators, so a 304 is for us.
     conditional: bool,
+    /// The stored copy may not answer it (see `fetch`): no stale copy either.
+    no_copy: bool,
 }
 
 impl Default for Cache {
@@ -288,6 +290,9 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
 
     /// The stored copy of `p`, if any, for a request that failed on the network.
     fn stale_copy(&mut self, p: &Pending) -> Option<Response> {
+        if p.no_copy {
+            return None;
+        }
         let key = key(&p.url);
         let head = self.load_head(&key, &p.url)?;
         let body = self
@@ -365,7 +370,16 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
         }
         let key = key(&request.url);
         let mut conditional = false;
-        if let Some(head) = self.load_head(&key, &request.url) {
+        // A copy that came through a redirect is not served where its final URL is refused
+        // (a public page asking for a URL that once redirected to the private network).
+        let head = self.load_head(&key, &request.url);
+        let no_copy = head.as_ref().is_some_and(|h| {
+            let mut to = Request::get(h.final_url.clone(), 0);
+            to.initiator.clone_from(&request.initiator);
+            to.block_private = request.block_private;
+            crate::wire::refusal(&to).is_some()
+        });
+        if let Some(head) = head.filter(|_| !no_copy) {
             if request.allow_stale || head.is_fresh(self.now()) {
                 if let Some(body) = self.load_body(&key, &head) {
                     let result = if body.len() > request.max_bytes {
@@ -393,7 +407,9 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
             url: request.url.clone(),
             max_bytes: request.max_bytes,
             conditional,
+            no_copy,
         };
+
         let id = self.net.fetch(request);
         self.cache.pending.insert(id, pending);
         id
