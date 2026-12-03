@@ -20,7 +20,7 @@ Re-lands the technical decision of ADR 0017 from the closed design PR #89 (branc
   - a shadow root is a `display: contents` node whose `parent` is its host but which is not among the host's `children`;
   - each root has its own Stylo `AuthorStyles`.
 - **Per-node cost stays small:** shadow state (host link, slot assignment, root styles) is held out of line, so a node grows by at most one pointer with the feature on and not at all with it off. The non-shadow paths do not allocate more than today.
-- **We add what the PR leaves out:** `::slotted`, `::part` with `exportparts`, `:host-context()` (rewritten before parsing into a `:host()` form Stylo accepts), `:defined`, `:state()`, closed mode, and constructable stylesheets.
+- **We add what the PR leaves out:** `::slotted`, `::part` with `exportparts`, `:host-context()` (rewritten before parsing into `:host(:state(<hidden id>))`, the hidden state kept by the fork from the host's shadow-including ancestors), `:defined`, `:state()`, closed mode, and constructable stylesheets.
 - **Constructable stylesheets:** `CSSStyleSheet` and `replaceSync` parse once into a shared sheet, and `adoptedStyleSheets` hands the same sheet to every root, so a component's rules are parsed once and cascaded once per distinct sheet list. A `<style>` in a shadow tree whose text equals a live sheet's reuses its contents.
 - **Every tree walk declares its tree** (docs/js/shadow-dom.md): composed for rendering and the event path; light within its scope for the DOM APIs; light plus shadow for document bookkeeping (in-document flags, cut, ledger, sweep, wrapper anchors, upgrades).
 - **Events:** the core builds the composed path (a slotted node's parent is its slot); the J2 host retargets and implements `composedPath()`.
@@ -31,5 +31,5 @@ Re-lands the technical decision of ADR 0017 from the closed design PR #89 (branc
 - **The node model is hard to reverse.** Once the cut, the ledger, the sweep, wrapper anchors and damage know about shadow roots, removing them is a rewrite.
 - **Upkeep:** on a Blitz bump the shadow patches are the largest rebase. If upstream lands Shadow DOM differently, we move to theirs (a port of the walk table) or keep ours.
 - **Pages without shadow roots render bit for bit as before** with the feature on (ADR 0015 exact tier); the goldens check it.
-- **`:host-context()` is a rewrite, not a Stylo change:** it matches the host and its ancestors within the host's own tree, not across further shadow boundaries.
+- **`:host-context()` is a rewrite, not a Stylo change:** its hidden state is recomputed after tree, attribute and state changes, not after hover, focus or active changes.
 - **Ledger weights** for shadow roots, slots and shared sheets may need a refit (docs/m1/truncate.md method).

@@ -43,7 +43,7 @@ Shadow roots, slots, scoped styles, constructable sheets, retargeted events, `:d
 ## Sheets
 - `CSSStyleSheet` parses once (`replaceSync`, `replace`) into one shared sheet; every root that adopts it holds the same pointer, so roots with the same list share one `CascadeData` (Stylo's `author_data_cache`).
 - A `<style>` in a shadow tree whose text equals a live one's reuses its parsed sheet.
-- `:host-context(X)` is rewritten before parsing into a `:host()` form (selectors 0.24 does not parse it).
+- `:host-context(X)` is rewritten before parsing into `:host(:state(--eb-host-context-<hash>))` (selectors 0.24 does not parse it); the fork sets that hidden state on hosts whose shadow-including ancestors match X, after tree, attribute and state changes.
 
 ## Events (J2 host)
 - The core hands the composed path (root first). For each listener the host computes `target` and `relatedTarget` by retargeting against the listener's tree; `composedPath()` returns the path, without nodes inside closed roots the listener's tree cannot see. An event with `composed: false` that starts in a shadow tree stops at its root.
