@@ -80,12 +80,13 @@ fn slots_distribute_the_light_children_and_fall_back_when_unassigned() {
     );
     p.advance(20);
     // The `p`'s margin collapses through its host; the fallback no longer takes room.
-    let more = p.run("console.log(R(late), g.getBoundingClientRect().height);");
+    let more = p.run("console.log(R(late), g.getBoundingClientRect().height, R(fb));");
     // The slotted child sits inside the wrapper's padding; the fallback shows when empty and
     // gives way to an assigned child.
     assert_eq!(lines[0], "7,7,30,10", "{:?}", p.lines());
     assert_eq!(lines[1], "0,24,5,6", "{:?}", p.lines());
-    assert_eq!(more, ["0,40,9,9 9"], "{:?}", p.lines());
+    // The fallback left the flat tree: no box (not its last one).
+    assert_eq!(more, ["0,40,9,9 9 0,0,0,0"], "{:?}", p.lines());
 }
 
 #[test]
@@ -253,6 +254,38 @@ fn one_sheet_serves_many_roots_and_replace_sync_restyles_them() {
     p.run("document.body.appendChild(document.createElement('u'));");
     p.advance(20);
     assert_eq!(w(&mut p), third, "{:?}", p.lines());
+    assert!(!p.has("uncaught"), "{:?}", p.lines());
+}
+
+#[test]
+fn adopting_no_sheets_restyles_the_root() {
+    // `i` keeps its block box and loses its width; `b` turns from a block into an empty
+    // inline, so the `p` after it moves up.
+    let mut p = open(
+        "<script>
+           const sheet = new CSSStyleSheet();
+           sheet.replaceSync('i { width: 10px } b { display: block; height: 2px }');
+           globalThis.roots = [];
+           for (let i = 0; i < 2; i++) {
+             const h = document.createElement('x-box'); h.style.display = 'block';
+             document.body.appendChild(h);
+             const r = h.attachShadow({ mode: 'open' });
+             r.adoptedStyleSheets = [sheet];
+             r.innerHTML = '<i style=\"display: block; height: 1px\"></i><b></b><p style=\"margin: 0; height: 3px\"></p>';
+             roots.push(r);
+           }
+         </script>",
+    );
+    let w = |p: &mut Page| {
+        p.run("console.log(roots.map(r => { const t = r.host.getBoundingClientRect().y; return r.firstChild.getBoundingClientRect().width + '/' + (r.lastChild.getBoundingClientRect().y - t); }).join(','));")
+    };
+    assert_eq!(w(&mut p), ["10/3,10/3"], "{:?}", p.lines());
+    p.run("roots[0].adoptedStyleSheets = [];");
+    p.advance(20);
+    assert_eq!(w(&mut p), ["1024/1,10/3"], "{:?}", p.lines());
+    p.run("roots[0].adoptedStyleSheets = [sheet];");
+    p.advance(20);
+    assert_eq!(w(&mut p), ["10/3,10/3"], "{:?}", p.lines());
     assert!(!p.has("uncaught"), "{:?}", p.lines());
 }
 
