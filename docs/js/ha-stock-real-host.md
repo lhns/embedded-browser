@@ -449,7 +449,7 @@ Date: 2026-12-03. A fresh `eb-ha` container from the same image (`sha256:24e541d
 - **The 10.89 MB of "allocator overhead" is QuickJS's own arena, not glibc and not the meter's model.** Our QuickJS-ng fork serves every block up to 504 B from size-classed 4 KB arenas. `malloc_size` charges each block its class size, which includes an 8-byte header per block (`ref_count` and the GC type live there). The census row was `malloc_size` minus QuickJS's walk of its own structures, and the walk also misses real data. The meter counts the arenas, so it already includes all of this.
 - **On the device the meter under-counts slightly** (a defect, [below](#the-meter-on-the-device-a-small-under-count)). TLSF adds 4 B per backing block, and the `memalign` path that Rust takes on ESP-IDF strands up to 20 B more. Replayed through ESP-IDF's own TLSF, that is about 0.5 MB on HA (1 %), plus about 1 MB of fragmentation high-water.
 - **`Intl` is the big lever: 18.4 MB, not 9.55.** HA loads its `Intl` polyfills because QuickJS has no `Intl`. A test-only shim that passes all of HA's feature tests stops every polyfill from loading. The page renders the same, and the JS heap at rest drops from 44.65 to 26.22 MB.
-- **New minimal cap with the shim: `page_heap` = 35 MB** at 32-bit, against 57 MB. That is pending the 33 MB run; see [the bisection](#minimal-cap-with-the-shim). At that cap the page measures **33.7 MB at rest** and 34.0 MB at peak.
+- **New minimal cap with the shim: `page_heap` = 35 MB** at 32-bit, against 57 MB, with 34 and 33 MB failing ([bisection](#minimal-cap-with-the-shim)). At that cap the page measures **33.7 MB at rest** and 34.0 MB at peak.
 - **Best case with every known lever: about 25 MB at rest** (about 26 MB on the device), against the 22–24 MB working figure. The levers are native `Intl`, the blobs on SD, the icon packs dropped, a smaller arena header and lazy atoms. Without the arena-header change it is about 27 MB.
 - **Time factor:** calibrated on JS execution in P4 QEMU against host callgrind, it is **1.46** (compile 1.49–1.55), against the assumed 1.6. P4 times in this doc are 3–9 % pessimistic.
 - **Native `Intl` sizes, for the `js-intl` work:**
@@ -537,16 +537,18 @@ QuickJS-ng has no `Intl`. HA's `intl-polyfill` module runs formatjs's `should-po
   - With it **no polyfill loads**: 122 modules instead of 132, and no locale or time-zone data.
   - The page renders the same: 4 781 nodes against 4 780, 28 `hui-card`, and the push and the tap work.
 
-| 32-bit, at 57 MB, at rest | polyfills (baseline) | shim | difference |
-|---|---|---|---|
-| JS heap (meter) | 44.65 | 26.22 | **−18.43** |
-| of which lazy blobs | 7.00 | 6.18 | −0.82 (the polyfill chunks) |
-| QuickJS `malloc_size` | 36.97 | 18.67 | −18.30 |
-| objects / arrays | 216 208 / 111 376 | 76 283 / 9 844 | |
-| strings / atoms (MB) | 3.95 / 2.60 | 2.44 / 1.94 | |
-| engine and page (process − JS heap − strips − framebuffer) | 7.05 | 6.41 | −0.64 |
-| **total** (process heap − framebuffer) | **54.08** | **35.01** | **−19.07** |
-| peak during load | 54.74 | 35.69 | |
+| 32-bit, at 57 MB, at rest | polyfills (baseline) | shim for `DateTimeFormat` only | full shim | baseline − full shim |
+|---|---|---|---|---|
+| JS heap (meter) | 44.65 | 30.28 | 26.22 | **−18.43** |
+| of which lazy blobs | 7.00 | 6.93 | 6.18 | −0.82 (the polyfill chunks) |
+| QuickJS `malloc_size` | 36.97 | 21.88 | 18.67 | −18.30 |
+| objects / arrays | 216 208 / 111 376 | 88 466 / 15 510 | 76 283 / 9 844 | |
+| strings / atoms (MB) | 3.95 / 2.60 | 2.63 / 2.55 | 2.44 / 1.94 | |
+| engine and page (process − JS heap − strips − framebuffer) | 7.05 | 6.57 | 6.41 | −0.64 |
+| **total** (process heap − framebuffer) | **54.08** | **39.23** | **35.01** | **−19.07** |
+| peak during load | 54.74 | 40.05 | 35.69 | |
+
+- **`DateTimeFormat` alone accounts for 14.4 MB:** its polyfill, its locale data and the time-zone table. The other eight polyfills cost 4.1 MB more. In the `DateTimeFormat`-only run, 131 modules loaded and every other polyfill installed; the page was the same (4 783 nodes).
 
 - **Why −18.4 and not −9.55:** the census counted only `tzData` (9.55 MB). The polyfills' own state goes too: formatjs's locale-matching tables, the `Locale` data, number-format patterns, and the parsed locale data. Arrays drop from 111 000 to 9 800 and objects by 140 000.
 - **The shim's own heap is negligible** (one 14 KB script). A native `Intl` costs no heap for its tables if they are read from flash in place.
@@ -561,7 +563,8 @@ Same scenario and pass criteria as the [bisection above](#the-bisection-32-bit-p
 | 39 MB | 31.40 | 25.87 | passes (no push in this run: the harness fired it late) |
 | 37 MB | 29.40 | 25.84 | passes (no push, as above) |
 | **35 MB** | 27.40 | 25.82 | **passes**: push seen, tap toggles, 4 781 nodes, 0 refused blocks |
-| 33 MB | | | PENDING |
+| 34 MB | 30.37 | 25.62 | **fails**: `node not found` 310 times, 1 874 nodes, and the tap target never rendered |
+| 33 MB | 28.12 | 25.77 | **fails**: the facade refuses DOM writes (`node not found` 232 times). 10 of 28 cards render, 2 664 nodes |
 
 At 35 MB, 32-bit, at rest, the page totals **33.66 MB**: JS heap 25.36 MB (blobs 6.18), engine and page 5.92 MB, strips 2.38 MB. Peak during load is 33.93 MB, and 33.87 MB over the push and the tap. The peak is the heap at rest: it grows steadily during load and has no transient spike.
 
@@ -677,3 +680,50 @@ No ESP32-P4 part or board has more than 32 MB of PSRAM.
 - **Third-party boards** found in a search (Waveshare, Olimex, Adafruit) carry 16 or 32 MB.
 
 32 MB stays the ceiling.
+
+### Read-only data in mapped flash: what QuickJS writes
+
+With the shim at rest, atoms are 1.94 MB (34 560), strings 2.44 MB (22 219) and function objects 2.19 MB (18 568, of which bytecode 0.28 MB).
+- **Atoms from code:** about 0.9–1.2 MB of the 1.94 MB. home-assistant-real.md section 5 measured 0.94 MiB of atoms for the functions that ran and 1.22 MiB for all chunks. The rest are created at run time, mostly property names from JSON: states, attributes and translations.
+- **Strings:** mostly run-time data: states, translations (0.36 MB), icon packs (0.6 MB), CSS texts. Code constants (constant-pool strings and template strings Lit keeps) are an estimated 0.3–0.5 MB. This was not measured directly: a JS probe cannot see which strings a constant pool holds.
+- **Upper bound of an "immortal read-only data in flash" patch:** about 1.5–2 MB (code atoms, resident bytecode and constant strings).
+
+**Where QuickJS-ng writes into these objects** (our fork, `quickjs.c`):
+- **Every string, atom and function is refcounted.** `ref_count` lives in the 8-byte arena header just before the object (`JSMallocBlockHeader`), and every dup and free writes it. Predefined atoms (below `JS_ATOM_END`) are the only constants exempt (`__JS_AtomIsConst`).
+- **The GC writes the mark bit** in the same header during cycle collection, for functions and other GC objects.
+- **Atoms are hash-chained** through `JSString.hash_next`, written on insert and removal. A string can be turned into an atom in place (`atom_type`, `hash`). `first_weak_ref` is written when a symbol is used as a weak key.
+- **Bytecode is written once at load:** every atom operand is rewritten from the file's index to this runtime's atom (`JS_ReadFunctionBytecode`). The lazy fork also writes the function header when it loads or evicts a body.
+- **Inline caches:** none in this version. `JS_READ_OBJ_ROM_DATA` is 0 and documented as "obsolete, broken by ICs": upstream QuickJS-ng once had inline caches that patched the bytecode at run time, which made read-only bytecode impossible, and the flag was dropped with them. Without ICs the remaining writers are the load-time atom rewrite, the refcounts and the GC header.
+
+**Sizing such a patch:**
+- an atom range reserved at runtime start for the store's atoms, with fixed indices, so that bytecode needs no rewrite and the atoms need no refcount (like the predefined atoms);
+- the hash chains of those atoms built into the flash image;
+- immortal function and string objects whose header stays in RAM or is never written: a flag test in the dup and free paths, which are the hottest code in the interpreter.
+
+It is weeks of fork work for at most about 2 MB.
+
+### Dropping quiet data to SD (the data twin of lazy functions)
+
+**Peak.** The heap at rest is the peak: at 35 MB, 33.9 MB at load against 33.7 MB at rest. Without the shim the largest structure, the time-zone table, is built in one JS run: `response.json()` followed by `__addTZData`'s unpacking, one job. The cap is hit inside that run, and nothing can be dropped between runs. With the shim no single run builds more than the translations (0.36 MB parsed in one `JSON.parse`).
+
+**Plain-data subtrees.** With the shim, uncapped and at rest, a probe (`datacensus.js`) walked everything reachable from the global object, `<home-assistant>` and every custom element's own properties. It looked for subtrees of plain objects, arrays, strings and numbers (no functions, no other classes) in which every inner object is reached once, sized them with a 32-bit QuickJS model, and wrapped the largest in Proxies that note any read during the push and the tap.
+
+| subtree | size | read in push or tap |
+|---|---|---|
+| `<home-assistant>.__resources` (translations) | 231 KB | no |
+| `hass.services` | 220 KB | no |
+| `hass.devices` | 70 KB | **yes** |
+| `ha-state-icon` icon task data | 38 + 9 KB | no |
+| `hass.translationMetadata` | 12 KB | **yes** |
+| `_localizationCache` entries | a few KB | no |
+| **all single-entry plain subtrees of 2 KB or more** | **0.57 MB** | 0.08 MB read, 0.49 MB not |
+
+- **The probe reached 16 200 of about 76 000 objects.** The rest are module-level and closure state that JavaScript cannot enumerate: Lit's template caches, the icon packs (0.6 MB, held in `ha-icon`'s module map) and HA's connection collections.
+- **`hass.states` is not a candidate.** Its entity objects are shared by many elements (more than one entry edge), and HA replaces them on every push.
+- **So the visible candidates for "drop to SD, reload on touch" are about 0.5 MB, plus the 0.6 MB of icon packs** that an IndexedDB would release anyway. A native census inside QuickJS would be needed to see the module-level rest. At this size the lever is small against the 1.5–2 MB of the levers above.
+
+**Placeholders without touching the interpreter's fast paths.**
+- `JS_GetPropertyInternal` first looks up the object's own shape (`find_own_property`). Only if the property is missing and the object has `is_exotic` set does it consult the class's exotic hooks (`get_property` or `get_own_property`, and likewise for set, has, delete and own keys). For fast arrays it takes the `fast_array` branch first. A placeholder class with exotic hooks and an empty shape would therefore intercept every access without changing the fast paths.
+- **The catch is identity:**
+  - references held elsewhere point at the original object, so dropping it means turning that object into a placeholder in place (class id, shape and `is_exotic`) and back on reload. That is internal C in the fork, not reachable through the API;
+  - arrays lose `Array.isArray` and their `length` semantics while dropped, unless the placeholder keeps the array class.
