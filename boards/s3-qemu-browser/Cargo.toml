@@ -36,7 +36,7 @@ https-test = []
 
 [dependencies]
 # fonts-wgl4: the S3 ships the WGL4 font subset (crates/embedded-browser-assets/fonts-wgl4).
-embedded-browser = { path = "../../crates/embedded-browser", features = ["fonts-wgl4"] }
+embedded-browser = { path = "../../crates/embedded-browser", features = ["fonts-wgl4", "svg-path"] }
 embedded-browser-esp = { path = "../../crates/embedded-browser-esp", features = ["qemu-rgb"] }
 esp-idf-svc = "0.54"
 # bindgen: rquickjs-sys ships no bindings for the ESP targets (scripts/esp-cc-env.sh sets it up).
@@ -70,12 +70,12 @@ opt-level = "s"
 [patch.crates-io]
 memmap2 = { path = "../patches/memmap2" }
 fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee879ad754aa93cac9fa90b3b3b99e49279" }
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "619cb574011cb4af3b0f24963f4b7102fbfcef58" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "619cb574011cb4af3b0f24963f4b7102fbfcef58" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "619cb574011cb4af3b0f24963f4b7102fbfcef58" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "619cb574011cb4af3b0f24963f4b7102fbfcef58" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "619cb574011cb4af3b0f24963f4b7102fbfcef58" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "619cb574011cb4af3b0f24963f4b7102fbfcef58" }
 parley = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 parley_engine = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 fontique = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
