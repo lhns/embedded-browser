@@ -186,7 +186,7 @@ pub(crate) struct Engine {
     js: JsPage,
     /// Lines for the board's log, drained by `Browser`.
     logs: Vec<LogLine>,
-    /// Milliseconds spent in host calls in this tick, against `TICK_JS_MS`.
+    /// Milliseconds spent in host calls in this tick, against `Limits::js_tick_ms`.
     js_ms: f64,
     /// The script engine's heap, from the host: its live bytes share the page budget.
     meter: JsMeter,

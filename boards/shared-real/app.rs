@@ -14,7 +14,9 @@ use std::time::Duration;
 use embedded_browser::{Browser, Config, LogLine, Presented};
 use embedded_browser_esp::touch::{Gt911, TouchTracker};
 use embedded_browser_esp::{EspLcdPanel, EspNet, EspNetConfig, HeapReport, spawn_psram};
-use embedded_browser_js::{HostOptions, QuickJsHost};
+use embedded_browser_js::{
+    DEFAULT_JS_STACK, HostOptions, LARGE_SITES_JS_STACK, QuickJsHost, engine_stack,
+};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::i2c::I2cDriver;
 use esp_idf_svc::hal::modem::Modem;
@@ -22,8 +24,6 @@ use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 use esp_idf_svc::sys;
 use esp_idf_svc::wifi::{BlockingWifi, ClientConfiguration, Configuration, EspWifi};
 
-/// The DOM thread's stack, as boards/s3-qemu-browser (docs/js/j2-design.md, section 12).
-const ENGINE_STACK: usize = 768 * 1024;
 /// Shown when NVS has no `url`: a LAN page by its mDNS name over plain HTTP.
 const DEFAULT_URL: &str = "http://homeassistant.local:8123/";
 
@@ -44,6 +44,10 @@ pub struct Board {
     pub modem: Modem<'static>,
     pub touch: I2cDriver<'static>,
     pub touch_address: u8,
+    /// The script budgets and JS stack of `HostOptions::large_sites` (180 s per page load; a
+    /// runaway page can hang the panel that long), and the engine thread's stack for them
+    /// (1 MB, against 768 KB: docs/js/j2-design.md, section 12). Off on the S3.
+    pub large_sites: bool,
 }
 
 pub fn run(board: Board) -> ! {
@@ -75,8 +79,14 @@ pub fn run(board: Board) -> ! {
     let config = board.config;
     let url = settings.url;
 
-    let engine = spawn_psram("engine", ENGINE_STACK, move || {
-        engine(config, panel, touch, &url)
+    let large_sites = board.large_sites;
+    let stack = engine_stack(if large_sites {
+        LARGE_SITES_JS_STACK
+    } else {
+        DEFAULT_JS_STACK
+    });
+    let engine = spawn_psram("engine", stack, move || {
+        engine(config, large_sites, panel, touch, &url)
     })
     .expect("spawn engine thread");
     engine.join().expect("engine thread panicked");
@@ -84,9 +94,16 @@ pub fn run(board: Board) -> ! {
 }
 
 /// The device loop; never returns.
-fn engine(config: Config, mut panel: EspLcdPanel, mut touch: Gt911<I2cDriver<'static>>, url: &str) {
+fn engine(
+    config: Config,
+    large_sites: bool,
+    mut panel: EspLcdPanel, mut touch: Gt911<I2cDriver<'static>>, url: &str) {
     let net = EspNet::new(EspNetConfig::default()).expect("start HTTP workers");
-    let options = HostOptions::new(&config.limits);
+    let options = if large_sites {
+        HostOptions::large_sites(&config.limits)
+    } else {
+        HostOptions::new(&config.limits)
+    };
     let mut browser = Browser::new(config, net).with_scripts(QuickJsHost::new(options));
     browser.set_logger(|line: LogLine| println!("eb: log {:?}: {}", line.level, line.message));
     browser.load(url);

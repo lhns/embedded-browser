@@ -232,7 +232,7 @@ impl QuickJs {
     }
 
     #[cfg(feature = "js-lazy-functions")]
-    fn raw_runtime(&self) -> *mut qjs::JSRuntime {
+    pub(crate) fn raw_runtime(&self) -> *mut qjs::JSRuntime {
         raw_rt(&self.ctx)
     }
 }

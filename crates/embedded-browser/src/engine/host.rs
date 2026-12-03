@@ -15,9 +15,6 @@ use crate::events::{DomEvent, EventKind, NodeHandle};
 use crate::net::{Net, NetError, ReqId, Request, Response, StreamEvent};
 use crate::script::{HostCx, JsMeter, LogLevel, LogLine, ScriptHost};
 
-/// How often the host's tasks may run per tick, in ms (docs/js/j2-design.md, section 1).
-const TICK_JS_MS: u32 = 30;
-
 /// What a host call needs besides the document: built per call, and inside event dispatch,
 /// where Blitz's driver holds the document and hands it to the handler.
 pub(super) struct HostEnv<'a, H> {
@@ -30,6 +27,7 @@ pub(super) struct HostEnv<'a, H> {
     pub(super) now_ms: u64,
     pub(super) room: usize,
     pub(super) script_bytes: usize,
+    pub(super) store_secret: Option<crate::StoreSecret>,
     pub(super) user_agent: &'a str,
 }
 
@@ -55,6 +53,7 @@ impl<H: ScriptHost> HostEnv<'_, H> {
             page: &js.url,
             script_bytes: self.script_bytes,
             nav: &mut js.nav,
+            store_secret: self.store_secret,
         };
         let logs = &mut *self.logs;
         let mut log = |line: LogLine| logs.push(line);
@@ -109,6 +108,7 @@ impl Engine {
             now_ms: now,
             room,
             script_bytes: self.config.limits.script_bytes,
+            store_secret: self.config.store_secret,
             user_agent: &self.config.user_agent,
         };
         let t0 = Instant::now();
@@ -133,6 +133,8 @@ impl Engine {
             self.ledger = rest + st.laid + self.js.charged;
             st.laid_at_call = st.laid;
         }
+        let refused = std::mem::take(&mut self.js.dom.refusals.get_mut().lines);
+        self.logs.extend(refused);
         self.touched.append(&mut self.js.dom.touched);
         let released = std::mem::take(&mut self.js.dom.released);
         if let Some(doc) = self.doc.as_mut() {
@@ -322,7 +324,7 @@ impl Engine {
         }
         if self.js.running() {
             // What the tick's other JS entries (responses, the page scripts) took counts too.
-            let left = (f64::from(TICK_JS_MS) - self.js_ms).max(0.0) as u32;
+            let left = (f64::from(self.config.limits.js_tick_ms) - self.js_ms).max(0.0) as u32;
             self.call_host(net, host, |h, cx| h.run_tasks(cx, left));
         }
         let quiet = self.pending.is_empty() && lock(&self.queue).is_empty();

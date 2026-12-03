@@ -580,8 +580,10 @@ fn open_password() -> Browser<FormNet> {
     b
 }
 
-/// The pixels of the field `id`, as rendered.
+/// The pixels of the field `id`, from a full redraw: a render into a fresh buffer only
+/// holds what was damaged since the last one, which depends on what each tick repainted.
 fn field_pixels(b: &mut Browser<FormNet>, id: &str) -> Vec<u16> {
+    b.invalidate();
     let (x, y, w, h) = rect_of(b, id);
     let mut fb = vec![0u16; W * H];
     b.render_raw(&mut fb, W);

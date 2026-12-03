@@ -65,6 +65,25 @@ pub struct HostOptions {
     /// The page's scripts are stopped at this many interrupted entries within a minute of
     /// engine clock.
     pub interrupts: u32,
+    /// The engine clock the interrupts count within, in ms.
+    pub interrupt_window_ms: u32,
+}
+
+/// The JS stack limit of the default options (docs/js/j2-design.md, section 12).
+pub const DEFAULT_JS_STACK: usize = 256 << 10;
+/// The JS stack limit of the large-sites preset: what Home Assistant's frontend needed
+/// (docs/js/ha-stock-real-host.md).
+pub const LARGE_SITES_JS_STACK: usize = 512 << 10;
+/// What the engine thread needs besides the JS stack limit: native code that JS calls at its
+/// limit and that recurses with the tree (about 264 KB at the parse's 256-level bound, 456
+/// and 468 KB measured with a 256 KB limit, 54 KB for the engine alone), plus margin.
+const ENGINE_BEYOND_JS_STACK: usize = 512 << 10;
+
+/// The engine thread's stack for a JS stack limit: the engine's own high-water mark with
+/// room for the JS stack, plus margin. 768 KB for the default, 1 MB for the large-sites
+/// preset.
+pub const fn engine_stack(js_stack: usize) -> usize {
+    js_stack + ENGINE_BEYOND_JS_STACK
 }
 
 impl HostOptions {
@@ -72,11 +91,27 @@ impl HostOptions {
     pub fn new(limits: &embedded_browser::Limits) -> Self {
         Self {
             memory: limits.js_heap,
-            stack: 256 << 10,
+            stack: DEFAULT_JS_STACK,
             script_ms: 2_000,
             callback_ms: 200,
             load_ms: 5_000,
             interrupts: 3,
+            interrupt_window_ms: 60_000,
+        }
+    }
+
+    /// For big single-page apps (Home Assistant's frontend) on a board with the PSRAM and
+    /// the CPU for them: 180 s per page load, 30 s per script, 2 s per callback and a
+    /// 512 KB JS stack ([`engine_stack`] gives the thread's size). The per-tick budget stays
+    /// `Limits::js_tick_ms`. **A runaway page can hang the panel for that long**: a script
+    /// loop is interrupted only after 30 s, and the page is stopped only after three of them.
+    pub fn large_sites(limits: &embedded_browser::Limits) -> Self {
+        Self {
+            stack: LARGE_SITES_JS_STACK,
+            script_ms: 30_000,
+            callback_ms: 2_000,
+            load_ms: 180_000,
+            ..Self::new(limits)
         }
     }
 }
@@ -167,6 +202,18 @@ impl QuickJsHost {
         self.page.as_ref().map(|p| p.shared.compile.get())
     }
 
+    /// Bytes the page's lazy bodies keep in RAM: blobs without a store, MAC tables with one.
+    #[cfg(all(test, feature = "js-lazy-functions"))]
+    pub(crate) fn lazy_resident(&self) -> Option<usize> {
+        self.page.as_ref().map(|p| p.engine.lazy().resident())
+    }
+
+    /// Compiles the current page read from the store (tests).
+    #[cfg(all(test, feature = "js-lazy-functions"))]
+    pub(crate) fn store_hits(&self) -> u64 {
+        self.page.as_ref().map_or(0, |p| p.engine.lazy().hits())
+    }
+
     /// The JS heap in use, by the engine's own accounting.
     pub fn heap_bytes(&self) -> Option<usize> {
         self.page.as_ref().map(|p| p.engine.heap().current)
@@ -228,6 +275,9 @@ pub(crate) struct Shared {
     /// The page's modules and the scripts waiting to run (`modules.rs`).
     #[cfg(feature = "js-modules")]
     modules: RefCell<modules::Modules>,
+    /// The engine's lazy reader, for compiles through the store (`compile_page`).
+    #[cfg(feature = "js-lazy-functions")]
+    lazy: crate::lazy::Lazy,
 }
 
 impl Shared {
@@ -306,6 +356,8 @@ struct Entry {
     compile: Duration,
     /// The engine clock at the entry.
     at_ms: u64,
+    /// Compiled code in the store failed a check or a read (`code_cache.rs`).
+    store_failed: bool,
 }
 
 impl Page {
@@ -341,6 +393,8 @@ impl Page {
             compile: Cell::new(Duration::ZERO),
             #[cfg(feature = "js-modules")]
             modules: RefCell::default(),
+            #[cfg(feature = "js-lazy-functions")]
+            lazy: engine.lazy().clone(),
         });
         engine
             .context()
@@ -429,6 +483,11 @@ impl Page {
         #[cfg(feature = "js-lazy-functions")]
         {
             end.elapsed = end.elapsed.saturating_sub(self.engine.lazy().take_spent());
+            // Dropped, so the next load compiles them again.
+            for key in self.engine.lazy().take_failed() {
+                cx.net.store().remove(&key);
+                end.store_failed = true;
+            }
         }
         end.interrupted = self.engine.take_interrupted();
         if let Some(panic) = shared.panic.take() {
@@ -443,6 +502,10 @@ impl Page {
         if self.shared.modules.borrow().broken {
             return Some("out of memory while loading modules".into());
         }
+        if end.store_failed {
+            // A function's body cannot be read: the page cannot run on.
+            return Some("its compiled code in the store failed a check".into());
+        }
         if self.loading {
             self.load_time += end.elapsed;
             if self.load_time > Duration::from_millis(options.load_ms.into()) {
@@ -452,26 +515,30 @@ impl Page {
             // Compiling is outside the entries' budgets, so after load it has an allowance of
             // its own: `load_ms` within a minute (a page that inserts a large script on every
             // timer would otherwise compile forever).
-            let since = end.at_ms.saturating_sub(INTERRUPT_WINDOW_MS);
+            let since = end.at_ms.saturating_sub(options.interrupt_window_ms.into());
             self.compiles.retain(|&(t, _)| t >= since);
             self.compiles.push((end.at_ms, end.compile));
             let total: Duration = self.compiles.iter().map(|&(_, d)| d).sum();
             if total > Duration::from_millis(options.load_ms.into()) {
                 return Some(format!(
-                    "compiled for over {} ms within a minute",
-                    options.load_ms
+                    "compiled for over {} ms within {}",
+                    options.load_ms,
+                    span(options.interrupt_window_ms)
                 ));
             }
         }
         if end.interrupted {
             // A window, not the page's lifetime: a handler that passes its budget now and then
             // (one that grows with the page) is not a runaway; three in a row of a minute are.
-            let since = end.at_ms.saturating_sub(INTERRUPT_WINDOW_MS);
+            let since = end.at_ms.saturating_sub(options.interrupt_window_ms.into());
             self.interrupts.retain(|&t| t >= since);
             self.interrupts.push(end.at_ms);
             let n = self.interrupts.len();
             if n >= options.interrupts as usize {
-                return Some(format!("interrupted {n} times within a minute"));
+                return Some(format!(
+                    "interrupted {n} times within {}",
+                    span(options.interrupt_window_ms)
+                ));
             }
         }
         if end.out_of_memory {
@@ -505,8 +572,14 @@ impl Page {
 /// Engine-clock time between periodic collections.
 const GC_MS: u64 = 10_000;
 
-/// Interrupted entries count toward the stop within this much engine clock.
-const INTERRUPT_WINDOW_MS: u64 = 60_000;
+/// A window for the log: "a minute" for the default.
+fn span(ms: u32) -> String {
+    if ms == 60_000 {
+        "a minute".into()
+    } else {
+        format!("{ms} ms")
+    }
+}
 
 /// Lends the core's context to the bindings for one entry, and takes it back on drop (also
 /// when unwinding).
@@ -536,7 +609,7 @@ impl Drop for Lent<'_> {
 /// against the entry's budget (`Shared::compiled`).
 fn eval_script(ctx: &Ctx, shared: &Shared, name: &str, source: &str) -> rquickjs::Result<()> {
     let t = Instant::now();
-    let f = compile(ctx, name, source, qjs::JS_EVAL_TYPE_GLOBAL);
+    let f = compile_page(ctx, shared, name, source, qjs::JS_EVAL_TYPE_GLOBAL);
     shared.compiled(t.elapsed());
     let f = f.ok_or(rquickjs::Error::Exception)?;
     // SAFETY: JS_EvalFunction takes the function; the result is owned and freed by Value.
@@ -546,6 +619,48 @@ fn eval_script(ctx: &Ctx, shared: &Shared, name: &str, source: &str) -> rquickjs
     } else {
         Ok(())
     }
+}
+
+/// [`compile`] for the page's own code: with lazy bodies, a store and a secret, through the
+/// store (`Lazy::compile_cached`): read from it when it holds the compiled code, else compiled
+/// and kept there.
+fn compile_page(
+    ctx: &Ctx,
+    shared: &Shared,
+    name: &str,
+    source: &str,
+    kind: u32,
+) -> Option<qjs::JSValue> {
+    #[cfg(feature = "js-lazy-functions")]
+    {
+        let store = shared.with_cx(|cx| {
+            let secret = cx.net.store_secret()?;
+            let store: *mut (dyn embedded_browser::BlobStore + '_) = cx.net.store();
+            // SAFETY: only the lifetime is erased; the pointer is used in this entry only.
+            let store: *mut (dyn embedded_browser::BlobStore + 'static) =
+                unsafe { std::mem::transmute(store) };
+            Some((store, secret))
+        });
+        if let Some(Some((store, secret))) = store {
+            let k = if kind == qjs::JS_EVAL_TYPE_MODULE {
+                crate::code_cache::Kind::Module
+            } else {
+                crate::code_cache::Kind::Script
+            };
+            // SAFETY: the core's store, reached through the context this entry lends, valid
+            // for the entry; a compile runs no bindings that use it, only nested compiles.
+            return unsafe {
+                shared
+                    .lazy
+                    .compile_cached(ctx, store, &secret.0, k, name, source, || {
+                        compile(ctx, name, source, kind)
+                    })
+            };
+        }
+    }
+    #[cfg(not(feature = "js-lazy-functions"))]
+    let _ = shared;
+    compile(ctx, name, source, kind)
 }
 
 /// Compiles without running (`kind`: `JS_EVAL_TYPE_GLOBAL` or `_MODULE`); `None` with the
@@ -840,3 +955,6 @@ mod module_tests;
 
 #[cfg(test)]
 mod compile_tests;
+
+#[cfg(all(test, feature = "js-lazy-functions"))]
+mod store_tests;

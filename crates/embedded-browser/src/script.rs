@@ -313,6 +313,12 @@ pub trait HostNet {
     /// is why it is reached through the network.
     fn store(&mut self) -> &mut dyn BlobStore;
 
+    /// [`Config::store_secret`](crate::Config::store_secret): what the host may key and
+    /// authenticate the code it keeps in the store with. `None`: keep no code there.
+    fn store_secret(&self) -> Option<crate::StoreSecret> {
+        None
+    }
+
     /// Fetch a script's code (a module, a module's import, a script element JS inserted) by
     /// the rule for `src` scripts: any origin, as a classic `src` (a script runs as the
     /// page's own code), with the network safety rules for the page's requests
