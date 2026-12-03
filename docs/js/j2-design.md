@@ -1114,7 +1114,15 @@ A general browser feature, for every site: `<script type="module">`, static `imp
 
 **Tests:** `host/module_tests.rs` (tree order with classic scripts, `nomodule`, `DOMContentLoaded` and `load`; a module-only page; a cycle with live bindings; `import()` waiting for its graph, two at once, the same namespace again without a fetch, relative to a module; `import.meta.url` of an inline module and after a redirect; failures: 404, network error, syntax error, a failed import of a module, bare specifiers, import attributes, HTML instead of JS, a retry after a failure, the page going on; another origin's module and its hidden error; inserted scripts: `src` before and after insertion, text, module, `load` and `error`, `innerHTML` scripts never, removed after insertion still runs; over `script_bytes`; navigation mid-graph; a cycle with a broken member; 25 modules while the page holds 14 of the 16 requests; the stop policy mid-graph cancelling its fetches; the meter back at zero after a page left with modules waiting; `next_wake` while work is ready), `host/modules/scan.rs` (the scanner), `host/compile_tests.rs`, and the core's `script_tests.rs` (`modules`: collection, the cut rule, inserted-script detection, `fetch_script`'s rule). CI runs the js crate with all features and the core with `js-modules`; the corpus and soak run with it off (workspace) and on (`--all-features`).
 
-**S3 flash:** TBD (CI).
+**S3 flash** (production `js` image, `espflash save-image`, CI of PR 94; the feature was turned on for the S3 image in one measurement commit, then reverted; that run also passed the S3 QEMU stack probe and dashboard golden with modules on):
+
+| image | bytes | delta | left under 8 MiB |
+|---|---|---|---|
+| main 3a92b3f, `js` | 8 248 368 | | 140 240 |
+| this branch, `js` (feature off, as shipped on the S3) | 8 250 688 | +2 320 | 137 920 |
+| this branch, `js` + `js-modules` | 8 281 088 | **+30 400** over off | 107 520 |
+
+The feature-off cost is the compile split and the defaulted seams (the non-JS image is +1 760 B for the core's seams). With the feature the S3 would keep the 64 KB margin (43.5 KB over it), but it stays off there: no board needs it yet, and the P4 has room. No CI job builds a device image with the feature on.
 
 **Not built (each general, none needed by the tests):** import maps and bare specifiers, JSON and CSS modules, `import.meta.resolve`, `document.currentScript`, `<link rel=modulepreload>`, workers; inserted inline scripts run after the inserting task, not inside `appendChild`; `async = false` ordering of inserted scripts; `load` on the page's own `src` scripts. The scanner is a heuristic: a specifier it misses fails that import (counted, 0 in the tests).
 
