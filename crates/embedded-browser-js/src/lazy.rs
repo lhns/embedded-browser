@@ -157,6 +157,8 @@ struct Inner {
     counter: Rc<Counter>,
     deadline: Rc<Cell<Option<Instant>>>,
     spent: Rc<Cell<Duration>>,
+    /// Bytes the live stores keep in RAM.
+    resident: Rc<Cell<usize>>,
 }
 
 /// One script's store, owned by QuickJS through `opaque` until it calls `release`.
@@ -166,6 +168,7 @@ struct Source {
     counter: Rc<Counter>,
     deadline: Rc<Cell<Option<Instant>>>,
     spent: Rc<Cell<Duration>>,
+    resident: Rc<Cell<usize>>,
     started: Option<Instant>,
 }
 
@@ -199,6 +202,7 @@ unsafe extern "C" fn release(_rt: *mut qjs::JSRuntime, opaque: *mut c_void) {
     // SAFETY: QuickJS calls this exactly once, after the last read.
     let src = unsafe { Box::from_raw(opaque.cast::<Source>()) };
     src.counter.discharge(src.charged);
+    src.resident.set(src.resident.get() - src.charged);
 }
 
 /// The compile hook: keeps a copy of the blob in RAM as the script's store.
@@ -238,8 +242,10 @@ impl Inner {
             counter: self.counter.clone(),
             deadline: self.deadline.clone(),
             spent: self.spent.clone(),
+            resident: self.resident.clone(),
             started: None,
         });
+        self.resident.set(self.resident.get() + charged);
         Some(JsLazySource {
             read: Some(read_body),
             done: Some(body_done),
@@ -262,6 +268,7 @@ impl Lazy {
             counter,
             deadline,
             spent: Rc::new(Cell::new(Duration::ZERO)),
+            resident: Rc::new(Cell::new(0)),
         }));
         lazy.set_options(rt, LazyOptions::default());
         lazy
@@ -273,6 +280,11 @@ impl Lazy {
         // SAFETY: a live runtime; `Inner` stays at this address until the engine drops it,
         // after its runtime.
         unsafe { JS_SetLazyCompile(rt, Some(store_blob), opaque, options.write_flags() as c_int) };
+    }
+
+    /// Bytes the live scripts' blobs keep in RAM (charged to the meter).
+    pub(crate) fn resident(&self) -> usize {
+        self.0.resident.get()
     }
 
     /// Time spent reading bodies since the last call.

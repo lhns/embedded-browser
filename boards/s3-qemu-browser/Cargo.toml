@@ -17,10 +17,10 @@ harness = false
 # QuickJS-ng (crates/embedded-browser-js, ADR 0004): pages' scripts run in its script host on
 # the engine thread, checked with the stack probe page before the dashboard (docs/js/j2-design.md).
 # `js-bench` adds the device measurement suite (docs/js/quickjs-emulated.md).
-js = ["dep:embedded-browser-js", "embedded-browser-js/js-lazy-functions"]
+js = ["dep:embedded-browser-js"]
 js-bench = ["js", "embedded-browser-js/bench"]
 # Lazy function bodies (ADR 0018): page functions start as headers and are read from the
-# script's bytecode on their first call.
+# script's bytecode on their first call. Off by default here: +9.6 KB of flash.
 js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
 
 [dependencies]

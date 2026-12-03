@@ -9,7 +9,7 @@ Date: 2026-12-03
 - **Two ways to keep a body out of RAM until its first call:**
   - **Lazy compile** (V8's preparser): parse only to find function boundaries and compile a body on its first call. QuickJS resolves closures across the whole function tree while compiling, so a skipped body needs the scope analysis of a full parse, and its source must stay reachable (4.88 MiB for HA). Every body that runs is parsed twice. Compiling costs about 838 instructions per source byte against 45 to read bytecode (docs/js/quickjs-emulated.md, P4 counts). Not prototyped.
   - **Lazy load:** compile once, write bytecode in which every function record can be skipped, read it back keeping each nested function as a header only, and read its body from the blob on the first call. QuickJS's bytecode reader is already per function and reloading needs no parser state.
-- **Measured** (docs/js/lazy-functions.md): see the RAM and time tables there.
+- **Measured** (docs/js/lazy-functions.md, 32-bit): HA's heap at rest after start-up, a push and a tap is 5.9–6.1 MB lower than with stripped eager bytecode (11.5–11.7 MB lower than today's host, which keeps sources), the blob in RAM included; host time within about 10 %. The J2 corpus changes little (htmx −120 KB peak). Flash: +5.8 KB on the P4, +9.6 KB on the S3.
 
 ## Decision
 - **Lazy load from stored bytecode, in our QuickJS-ng fork** (`QJS_LAZY_FUNCTIONS`, ADR 0009 amendment of 2026-12-03), behind the `js-lazy-functions` cargo feature of `embedded-browser-js`.
@@ -21,11 +21,11 @@ Date: 2026-12-03
 - **The store** is the script's blob in RAM, charged to the JS meter for as long as any of its functions lives. A store on flash or SD is a later step (below).
 - **Time:** reading a body moves the current call's deadline by the time it took and is not counted in the page's load budget: it is memory work, not the script's.
 - **Defaults:** records under 64 B are read at once; line tables are kept (stack traces keep positions); sources are not kept, so `Function.prototype.toString` of a page function returns QuickJS's `[native code]` stub, as stripped bytecode does (j2-design section 7). Kept sources are read again from the store on each `toString`.
-- **Boards:** the P4's `js` feature turns it on; the S3 keeps it off unless its flash cost is near zero (measured: docs/js/lazy-functions.md).
+- **Boards:** the P4's `js` feature turns it on; the S3 keeps it off (9.6 KB of its 140 KB left) and can opt in with `js-lazy-functions`.
 
 ## Consequences
 - A function that never runs costs its header instead of its body, and a cold body can be dropped under memory pressure and read again later.
-- The blob is a second copy of every body in RAM, compact, for the page's life; the saving is the difference between QuickJS's in-RAM form and the blob's. The full saving needs the blob off the heap.
+- The blob is a second copy of every body in RAM, compact, for the page's life (7.1–7.3 MB for HA); the measured saving already pays for it. Taking it off the heap saves that much more.
 - First calls pay a read and a parse (about 45 instructions per byte of the function's record on the P4 estimate); a script is compiled and then written and read once more at load.
 - `toString` of page functions loses its source by default.
 - A fork of QuickJS-ng and of rquickjs to keep up to date: about 800 lines in `quickjs.c`, all under `#ifdef QJS_LAZY_FUNCTIONS`; off, the C is stock.
