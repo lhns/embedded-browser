@@ -245,7 +245,51 @@ impl OptionsSource for Opts<'_> {
 
 /// `ToString` (a Symbol is a TypeError).
 fn to_str<'js>(_ctx: &Ctx<'js>, v: Value<'js>) -> Result<String> {
-    table::to_string(v)
+    to_string_lossy(v)
+}
+
+/// `ToString` as Rust text for every string the bindings read. A lone surrogate becomes U+FFFD
+/// (as in V8's collation and number parsing), where `rquickjs`'s own conversion throws:
+/// QuickJS hands it out as an unpaired 3-byte sequence that UTF-8 rejects.
+fn to_string_lossy(v: Value) -> Result<String> {
+    let s = v.get::<Coerced<rquickjs::String>>()?.0;
+    let ctx = s.as_value().ctx().clone();
+    let mut len = 0usize;
+    // SAFETY: a live context and string; the C string is freed right after the copy.
+    unsafe {
+        let ptr = qjs::JS_ToCStringLen(ctx.as_raw().as_ptr(), &mut len, s.as_value().as_raw());
+        if ptr.is_null() {
+            return Err(Error::Unknown);
+        }
+        let out = wtf8_lossy(std::slice::from_raw_parts(ptr.cast::<u8>(), len));
+        qjs::JS_FreeCString(ctx.as_raw().as_ptr(), ptr);
+        Ok(out)
+    }
+}
+
+/// UTF-8 with unpaired surrogates (`ED A0..BF xx`) as text: each is one U+FFFD.
+fn wtf8_lossy(mut b: &[u8]) -> String {
+    let mut out = String::with_capacity(b.len());
+    loop {
+        let e = match std::str::from_utf8(b) {
+            Ok(s) => {
+                out.push_str(s);
+                return out;
+            }
+            Err(e) => e,
+        };
+        let (ok, rest) = b.split_at(e.valid_up_to());
+        out.push_str(std::str::from_utf8(ok).unwrap_or_default());
+        out.push('\u{FFFD}');
+        let surrogate =
+            rest.len() >= 3 && rest[0] == 0xED && rest[1] >= 0xA0 && rest[2] & 0xC0 == 0x80;
+        let skip = if surrogate {
+            3
+        } else {
+            e.error_len().unwrap_or(rest.len())
+        };
+        b = &rest[skip..];
+    }
 }
 
 /// `ToPrimitive(v, number)`.
@@ -295,10 +339,10 @@ fn to_number<'js>(ctx: &Ctx<'js>, v: Value<'js>) -> Result<f64> {
 fn number_input<'js>(ctx: &Ctx<'js>, v: Value<'js>) -> Result<NumberInput> {
     let v = to_primitive(ctx, v)?;
     if v.is_big_int() {
-        return Ok(NumberInput::BigInt(table::to_string(v)?));
+        return Ok(NumberInput::BigInt(to_string_lossy(v)?));
     }
     if v.is_string() {
-        return Ok(NumberInput::String(table::to_string(v)?));
+        return Ok(NumberInput::String(to_string_lossy(v)?));
     }
     to_number(ctx, v).map(NumberInput::Number)
 }
@@ -319,7 +363,7 @@ fn locales<'js>(ctx: &Ctx<'js>, v: Value<'js>) -> Result<Vec<String>> {
         return Ok(Vec::new());
     }
     if v.is_string() {
-        return Ok(vec![table::to_string(v)?]);
+        return Ok(vec![to_string_lossy(v)?]);
     }
     if v.is_null() {
         return Err(Exception::throw_type(
@@ -347,11 +391,11 @@ fn locales<'js>(ctx: &Ctx<'js>, v: Value<'js>) -> Result<Vec<String>> {
         }
         let e: Value = o.get(i)?;
         if e.is_string() {
-            out.push(table::to_string(e)?);
+            out.push(to_string_lossy(e)?);
         } else if e.is_object() {
             match locale_tag(&e) {
                 Some(t) => out.push(t),
-                None => out.push(table::to_string(e)?),
+                None => out.push(to_string_lossy(e)?),
             }
         } else {
             return Err(Exception::throw_type(
@@ -402,7 +446,7 @@ fn string_list<'js>(ctx: &Ctx<'js>, v: Value<'js>) -> Result<Vec<String>> {
     let not_iterable = || Exception::throw_type(ctx, "list is not iterable");
     if v.is_string() {
         // A string iterates its code points.
-        return Ok(table::to_string(v)?.chars().map(String::from).collect());
+        return Ok(to_string_lossy(v)?.chars().map(String::from).collect());
     }
     let Some(o) = v.as_object() else {
         return Err(not_iterable());
@@ -428,7 +472,7 @@ fn string_list<'js>(ctx: &Ctx<'js>, v: Value<'js>) -> Result<Vec<String>> {
                 "Iterable yielded a non-String value",
             ));
         }
-        out.push(table::to_string(value)?);
+        out.push(to_string_lossy(value)?);
     }
 }
 
@@ -1127,7 +1171,7 @@ fn number_to_locale<'js>(
     .ok_or_else(|| illegal(ctx))?;
     let v = call_fn(ctx, &value_of, this, &[])?;
     let x = if big {
-        NumberInput::BigInt(table::to_string(v)?)
+        NumberInput::BigInt(to_string_lossy(v)?)
     } else {
         NumberInput::Number(v.get::<Coerced<f64>>()?.0)
     };

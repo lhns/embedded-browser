@@ -26,6 +26,8 @@ const G_CUR: u32 = 6 << 24;
 const G_DIGIT: u32 = 7 << 24;
 const G_LATIN: u32 = 8 << 24;
 const G_OTHER: u32 = 9 << 24;
+/// U+FFFD (what a lone surrogate reads as) sorts after everything, as in ICU.
+const G_REPLACEMENT: u32 = 10 << 24;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sensitivity {
@@ -256,6 +258,7 @@ impl Collator {
                     l.s = 0x21;
                 }
             }
+            '\u{FFFD}' => out.push(simple(G_REPLACEMENT, compat, false)),
             'ı' => out.push(latin('i', compat, 2)),
             'ł' | 'Ł' | 'ø' | 'Ø' | 'đ' | 'Đ' | 'ħ' | 'Ħ' | 'ŧ' | 'Ŧ' => {
                 let (b, m) = match c.to_lowercase().next().unwrap_or(c) {

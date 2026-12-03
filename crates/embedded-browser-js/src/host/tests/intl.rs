@@ -995,3 +995,43 @@ fn the_zone_table_is_not_copied() {
         "names are slices of the one static table"
     );
 }
+
+/// A lone surrogate in a string argument is read as U+FFFD (WTF-16 lossily), never an internal
+/// error.
+#[test]
+fn lone_surrogates_are_replaced_not_thrown() {
+    let mut p = page();
+    check(
+        &mut p,
+        &[
+            ("'\\ud800'.localeCompare('a')", "1"),
+            ("'a'.localeCompare('\\udfff')", "-1"),
+            ("new Intl.Collator().compare('\\ud800', '\\ud800')", "0"),
+            (
+                "new Intl.ListFormat('en').format(['\\ud800']).charCodeAt(0)",
+                "65533",
+            ),
+            ("new Intl.NumberFormat('en').format('\\ud800')", "NaN"),
+            (
+                "new Intl.DisplayNames('en', {type: 'region'}).of('\\ud800')",
+                "RangeError: Invalid argument: \u{fffd}",
+            ),
+            (
+                "new Intl.RelativeTimeFormat('en').format(1, '\\ud800')",
+                "RangeError: Invalid unit argument for format() '\u{fffd}'",
+            ),
+            (
+                "Intl.getCanonicalLocales('\\ud800')[0]",
+                "RangeError: Incorrect locale information provided: \u{fffd}",
+            ),
+            (
+                "new Intl.Locale('en-\\ud800')",
+                "RangeError: Incorrect locale information provided: en-\u{fffd}",
+            ),
+            (
+                "(1).toLocaleString(['\\ud800'])",
+                "RangeError: Incorrect locale information provided: \u{fffd}",
+            ),
+        ],
+    );
+}
