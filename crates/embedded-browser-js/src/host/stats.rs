@@ -40,6 +40,7 @@ impl QuickJsHost {
             p.engine.evict(true);
         }
         let st = self.stats()?;
+        crate::alloc::trace::mark();
         let page = self.page.as_ref()?;
         let m = page.engine.runtime().memory_usage();
         let mb = |n: i64| n as f64 / (1 << 20) as f64;

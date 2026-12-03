@@ -35,7 +35,7 @@ The gate measurement after modules, custom elements and the shadow shim, and laz
   - the WebSocket queue cap of 64 KB, which closed HA's socket at its 155 KB start-up frame;
   - unhandled promise rejections, which were never logged.
 - **Not fixed (big):** Shadow DOM slots and scoping in the engine (4–8 weeks, ADR 0017), SVG paths (about 1 week), and the memory itself (no single lever; see [Fit](#fit-on-the-p4)).
-- **Owner decision:** the user agent. With our default `navigator.userAgent`, HA serves its legacy ES5 build, which stops in `core.js` on the launch screen. The stock frontend needs a Chrome-like UA string. This measurement set one through a measurement-only option.
+- **User agent (since decided on `main`):** with the old default `navigator.userAgent`, HA served its legacy ES5 build, which stops in `core.js` on the launch screen. The stock frontend needs a Chrome-like UA string. These runs set one with the simulator's `--user-agent`; the default `Config::user_agent` is now Chrome-like as well (see [User agent](#user-agent)).
 
 ## Method
 
@@ -57,7 +57,7 @@ That is the P4 `js` image's set plus the web-component features. The P4 image do
 | `load_ms`, `script_ms`, `callback_ms`, `interrupts` | 5 s, 2 s, 200 ms, 3 | 600 s, 60 s, 60 s, 1 000 | start-up runs far past 5 s (Time) |
 | `stream_queue` (new option) | 64 KB | 4 MB | the WebSocket closes with 1009 at HA's 155 KB coalesced frame. HA then shows "Unable to connect" and retries in a loop |
 | JS `stack` | 256 KB | 1 MB | `Maximum call stack size exceeded` while the Overview's chunks load (webpack's require chain), and the page stops at 1 217 nodes. 512 KB is enough on this build. Untested on the P4, where frames are smaller (GCC, riscv32) |
-| `navigator.userAgent` (new option) | `Mozilla/5.0 (compatible; embedded-browser/0.0.0)` | `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36` | HA's `isModern` test fails, and the ES5 build loads and stops (see [User agent](#user-agent)) |
+| user agent (`--user-agent`, sets `Config::user_agent`: the `User-Agent` header and `navigator.userAgent`) | then `Mozilla/5.0 (compatible; embedded-browser/0.0.0)`; now Chrome-like | `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36` | with the old default HA's `isModern` test failed, and the ES5 build loaded and stopped (see [User agent](#user-agent)) |
 
 **Login.** The Overview ran from a store holding the frontend's own saved tokens. The first run logged in through HA's login page in the browser, steps `--type`, `--tap`, `--type`, `--tap` on "keep me logged in", `--tap` on "Log in", with the keyboard off so the button is on screen. The harness seed (`--seed-storage`) was built but not needed.
 
@@ -184,7 +184,7 @@ PSRAM is 32 MB. The usable ceiling is not known yet; the working figure is 24 MB
   - Route 3 (stock frontend, lazy fork, bytecode cache) was estimated at 21.6–28.1 MB. Measured, it is 54.9 MB.
   - Route 1, the lean build, saves code (about 23 % of executed code) and the tz data, but keeps the hass model, which is where the excess is. It cannot close a 24–31 MB gap either.
 - **Time does not fit either.** Start-up is 45–126 s on the P4 estimate, against J2's 5 s load budget. A push is 0.4–0.9 s, past the 200 ms callback budget.
-- **Uncapped, the stock frontend is past the P4** in memory and in time, by a factor of 2 or more, with every engine wall still open. Shadow DOM in the engine will change the page (fewer shim nodes, real slots) but not the JS heap. **HA-lite (PR #84) stays the route that fits.**
+- **Uncapped, the stock frontend is past the P4** in memory and in time, by a factor of 2 or more, with every engine wall still open. Shadow DOM in the engine will change the page (fewer shim nodes, real slots) but not the JS heap. With native `Intl` and the other levers measured later the page comes to about 25–26 MB at rest on the device, against 24 MB ([below](#allocator-intl-entities-and-time-can-it-reach-about-30-mb)).
 
 ## Gaps fixed
 
@@ -195,7 +195,7 @@ All general web platform, each covered by a test in `host/tests/gaps.rs`; no HA 
 | **`internals.states` and `element.style` shared the wrapper's `st` key** (bug) | once a component touched `states` (webawesome does), `this.style` returned the state set: `style.setProperty` "not a function" across the app | states use their own key |
 | **stream queue fixed at 64 KB** | HA's 155 KB coalesced start-up frame closed the socket (1009): "Unable to connect" | `HostOptions::stream_queue` (default 64 KB, unchanged); the close is logged |
 | **unhandled promise rejections were silent** | every async failure (most of HA's) vanished | QuickJS's rejection tracker. Logged as `js: unhandled rejection ...` after the jobs that could still handle it; plain objects as JSON. Uncaught errors now carry their first stack frames too |
-| `crypto` missing | the login redirect (`crypto.getRandomValues` for the OAuth state) | `crypto.getRandomValues` (integer arrays, 64 KB cap) and `randomUUID`: SipHash keyed from the OS entropy through `RandomState`, over a counter (no new dependency). No `crypto.subtle` (HA falls back to no PKCE) |
+| `crypto` missing | the login redirect (`crypto.getRandomValues` for the OAuth state) | `crypto.getRandomValues` (any integer typed array, 64 KB cap) and `randomUUID`, filled from the OS's entropy on every call (`getrandom`; `esp_fill_random` on the boards). No `crypto.subtle` (HA falls back to no PKCE) |
 | `style.setProperty`, `getPropertyValue`, `removeProperty` | custom properties (`--direction`, sizes) everywhere | the style view's methods, custom properties included |
 | `replaceWith` | Lit's SVG templates | `Node.replaceWith` |
 | `compareDocumentPosition` and `Node.DOCUMENT_POSITION_*` | list items sorted in DOM order | tree-order comparison; nodes in different trees are disconnected, ordered by handle |
@@ -211,16 +211,16 @@ All general web platform, each covered by a test in `host/tests/gaps.rs`; no HA 
 - `--wait`, `--eval`, `--seed-storage`;
 - `--stats`, `--trace`, `--heap-report`, `--log`.
 
-The host side gained two public, doc-hidden calls: `HostOptions::user_agent` and `QuickJsHost::queue_eval` (was test-only), plus `memory_report` (host builds only) and `local_storage_entry`.
+The host side gained a public, doc-hidden call, `QuickJsHost::queue_eval` (was test-only); the user agent is `Config::user_agent` (from `main`), plus `memory_report` (host builds only) and `local_storage_entry`.
 
 ## User agent
 
 HA's page decides between its modern and its ES5 build by `navigator.userAgent` (a Chrome, Firefox, Safari, Edge or Samsung version test, plus `Array.prototype.findLast`).
-- **Ours does not match.** The ES5 build loads: `core` 158 KB and `app` 713 KB of transpiled code.
-- It stops at once with `TypeError: not a function` in `core.js`, and the page stays on the launch screen (58 nodes).
+- **The old default (`compatible; embedded-browser`) did not match.** The ES5 build loaded: `core` 158 KB and `app` 713 KB of transpiled code.
+- It stopped at once with `TypeError: not a function` in `core.js`, and the page stayed on the launch screen (58 nodes).
 - The modern build needs a UA string with, for example, `Chrome/140`.
 
-Which UA the browser sends is a general web-compatibility choice, and it affects every site that sniffs. So it is an owner decision. The default is unchanged here.
+Which UA the browser sends is a general web-compatibility choice that affects every site that sniffs. It was decided on `main`: one `Config::user_agent`, Chrome-like by default, sent as the `User-Agent` header and as `navigator.userAgent`. The runs here set Chrome 140's string with `--user-agent`.
 
 ## Remaining gaps
 
@@ -231,7 +231,7 @@ Which UA the browser sends is a general web-compatibility choice, and it affects
 | the JS heap | 44.5 MB at 32-bit at the minimal cap | traced ([census](#capped-fit-and-heap-census)): native `Intl` removes 9.55 MB, blobs on SD 7.0 MB; together still 12 MB over |
 | start-up time | 45–126 s on the P4 estimate | bytecode cache (1–2 weeks) saves the compile only (13–32 s) |
 | password masking | `type=password` shows its text (every site) | days, in the engine (Blitz fork) |
-| user agent | default UA gets the broken ES5 build | owner decision; hours |
+| user agent | the old default UA got the broken ES5 build | done on `main` (`Config::user_agent`, Chrome-like) |
 | `Worker` | the markdown card | weeks; not needed for the dashboard |
 | `indexedDB` | HA's caches; it carries on without | weeks; not needed |
 | `MutationObserver`, `ResizeObserver` | stubs; the dashboard rendered without them | about 1 week each (home-assistant-real.md) |
@@ -242,7 +242,7 @@ Which UA the browser sends is a general web-compatibility choice, and it affects
 Not added to the tree here; for the owner or the coordinator.
 
 1. **`js-ha-real-heap-census`** (host, days): done in [Capped fit and heap census](#capped-fit-and-heap-census): the gap is HA's `Intl` time-zone table and the stub's own share.
-2. **`js-decide-user-agent`** (owner): which `navigator.userAgent` the browser reports.
+2. **`js-decide-user-agent`** (owner): decided on `main`, `Config::user_agent`.
 3. **`eng-password-masking`** (engine, days): mask `type=password` inputs.
 4. **`js-p4-stack-ha`** (P4, QEMU): the JS stack HA's chunk graph needs on the device.
 5. **This gate itself** (no node existed for it): done with this doc. Outcome: renders with the shim; uncapped upper bound 54.9 MB against 24 MB at 32-bit, start-up 45–126 s (capped fit below).
@@ -309,7 +309,7 @@ Date: 2026-12-03. A fresh `eb-ha` container from the same image (`sha256:24e541d
   - blobs on SD remove 7.0 MB;
   - the icon packs remove 0.6 MB.
 
-  With all three, the page still needs about 36 MB, 12 MB over. **HA-lite stays the route.**
+  With all three, the page still needs about 36 MB, 12 MB over. A later measurement puts native `Intl` at −18.4 MB, not −9.55, and the best case at about 25–26 MB ([below](#allocator-intl-entities-and-time-can-it-reach-about-30-mb)).
 
 ### Method
 
@@ -439,3 +439,241 @@ As the first [Rerun](#rerun), with these changes:
 - `--heap-report` for the census. A probe that empties `Intl.DateTimeFormat.tzData` in place, followed by an empty `--eval`, reads its size.
 
 The stub side: `cargo build --release -p js-spike --example ha_time --features lazy --target wasm32-wasip1`, then run it under Node's WASI on `<s>/fe` with `index-time.html` and `fx.json` (set `EB_MODULES` in the WASI env for the module list).
+
+## Allocator, Intl, entities and time: can it reach about 30 MB?
+
+Date: 2026-12-03. A fresh `eb-ha` container from the same image (`sha256:24e541dd…be847`, HA 2026.11.3, `default_config:` and `demo:`, 125 entities), with a new config directory, removed afterwards with its image. No real install was contacted. Everything here is measurement: the browser is unchanged, and nothing HA-specific went into it.
+
+### Short answer
+
+- **The 10.89 MB of "allocator overhead" is QuickJS's own arena, not glibc and not the meter's model.** Our QuickJS-ng fork serves every block up to 504 B from size-classed 4 KB arenas. `malloc_size` charges each block its class size, which includes an 8-byte header per block (`ref_count` and the GC type live there). The census row was `malloc_size` minus QuickJS's walk of its own structures, and the walk also misses real data. The meter counts the arenas, so it already includes all of this.
+- **On the device the meter under-counts slightly** (a defect, [below](#the-meter-on-the-device-a-small-under-count)). TLSF adds 4 B per backing block, and the `memalign` path that Rust takes on ESP-IDF strands up to 20 B more. Replayed through ESP-IDF's own TLSF, that is about 0.5 MB on HA (1 %), plus about 1 MB of fragmentation high-water.
+- **`Intl` is the big lever: 18.4 MB, not 9.55.** HA loads its `Intl` polyfills because QuickJS has no `Intl`. A test-only shim that passes all of HA's feature tests stops every polyfill from loading. The page renders the same, and the JS heap at rest drops from 44.65 to 26.22 MB.
+- **New minimal cap with the shim: `page_heap` = 35 MB** at 32-bit, against 57 MB. That is pending the 33 MB run; see [the bisection](#minimal-cap-with-the-shim). At that cap the page measures **33.7 MB at rest** and 34.0 MB at peak.
+- **Best case with every known lever: about 25 MB at rest** (about 26 MB on the device), against the 22–24 MB working figure. The levers are native `Intl`, the blobs on SD, the icon packs dropped, a smaller arena header and lazy atoms. Without the arena-header change it is about 27 MB.
+- **Time factor:** calibrated on JS execution in P4 QEMU against host callgrind, it is **1.46** (compile 1.49–1.55), against the assumed 1.6. P4 times in this doc are 3–9 % pessimistic.
+- **Native `Intl` sizes, for the `js-intl` work:**
+  - icu4x with compiled data is about 0.87 MB of code and data for date, number, plural and relative-time formatting in English (wasm proxy). Date formatting alone is 0.83 MB.
+  - jiff's time-zone database is 0.27 MB, and chrono-tz is 0.94 MB.
+  - A hand-written English subset with a current-rules zone table is about 20–40 KB.
+  - The RAM cost is near zero when the tables stay in flash.
+
+### What the 10.89 MB is
+
+- **The census row** "allocator overhead (8 B per block plus rounding)" was `malloc_size − memory_used_size` from `JS_ComputeMemoryUsage`.
+  - `malloc_size` charges a small block (up to 504 B) at its arena class size (16, 24, … 128, then steps of 16 and 32 up to 512). The class size includes the 8-byte `JSMallocBlockHeader`, which holds the block index, the size class, and the GC fields `ref_count`, type and mark that the fork moved out of the objects. A large block is charged at its usable size plus 8.
+  - `memory_used_size` is QuickJS's walk of its own structures, an estimate that misses some blocks.
+- **glibc never sees these blocks.** Below QuickJS it gets one request per 4 KB arena and one per large block. On i686 its own cost for those is within 0.15 MB of the meter at rest.
+- **The meter (`alloc.rs`) counts those backing blocks** at usable size plus 8 B, so it already includes the arena headers, the rounding and the arenas' free slots.
+- **The split**, measured at rest with the full `Intl` shim:
+  - 328 332 blocks, from a 32-bit build whose arena passes every block to the counting allocator (`CFLAGS_i686_unknown_linux_gnu=-D__SANITIZE_ADDRESS__`, the fork's own switch for that). Its page reached the same 4 781 nodes.
+  - The live histogram comes from the allocation trace (`EB_ALLOC_TRACE`, below).
+
+| | MB |
+|---|---|
+| requested by QuickJS: small blocks (326 630) + large (1 702) | 11.98 + 2.85 = 14.83 |
+| arena header, 8 B per small block | **2.49** |
+| rounding to 8 B | 0.61 |
+| class steps above 128 B | 0.05 |
+| arenas' free slots and headers (the meter's JS heap minus blobs minus `malloc_size`) | 1.37 |
+| data the walk does not count (`memory_used_size` 12.94 against 14.83 requested) | 1.89 |
+
+  - At this point `malloc_size − memory_used_size` is 5.73 MB. Per-block cost is 3.15 MB of it, and the rest is data the walk misses.
+  - Without the shim (755 000 blocks) the header alone is 5.8 MB of the 10.89.
+- **Block sizes:** 27 % are 16 B or less, 23 % 17–32 B, 37 % 33–64 B, 11 % 65–128 B, and 2 % larger.
+
+**A pooled small-block allocator already exists: it is this arena.** What is left to gain is the header.
+- **Header-less size classes** (8-byte steps to 128 B, then 16 and 32), with the class found from the arena's address: the same small blocks would cost 12.64 MB instead of 15.13. That is −2.5 MB as an upper bound.
+- **Realistic: about −1.7 MB.** GC objects (about 105 000 of the 327 000 blocks: objects, functions, shapes) need their `ref_count` and mark back in the object, while property arrays, strings and the rest need no header.
+- **Effort:** a fork change in `js_arena_malloc`/`js_arena_free` and in the GC's header access. It is general, not tied to HA. Finer classes gain nothing: class steps are 0.05 MB.
+
+### The meter on the device: a small under-count
+
+On the P4, Rust's `System` allocator sees `align_of::<u64>()` = 8 from rquickjs, above ESP-IDF's `MIN_ALIGN` of 4. So every QuickJS backing block goes through `posix_memalign(8, …)` → `heap_caps_aligned_alloc_default` → `multi_heap_aligned_alloc_offs` → `tlsf_memalign_offs` (IDF 5.5.5; the P4 has no ROM TLSF).
+- **TLSF's cost per block:** the 4-byte size word. The `memalign` path searches for size + 8 + 16 B. Whenever the free block starts 4 bytes off an 8-byte boundary, which follows every used block whose size is a multiple of 8, it splits off a 16 B free block plus its 4 B header in front. Only requests of 16 B or less, on the plain `malloc` path, can reuse that block.
+- **`realloc`** takes Rust's fallback (allocate, copy, free) on the same path.
+
+**Replay.** The trace of the baseline run at 57 MB (187 000 backing-block operations: arenas and large blocks) was replayed against IDF 5.5.5's `tlsf.c`, built with `-m32`. Each block goes through the device's exact path: rquickjs's riscv32 rounding to 8 with an 8 B header, then `tlsf_memalign(8, …)`.
+
+| at rest (peak) | MB |
+|---|---|
+| meter, riscv32 model (usable + 8 per block) | 37.66 (37.97) |
+| TLSF, as its heap accounting sees it (block + 4) | 37.70 (38.21) |
+| stranded `memalign` gaps at rest (9 704 free blocks under 64 B) | 0.19 |
+| TLSF high-water (address space the pool needed) | 38.64 (38.64) |
+| the same blocks through `tlsf_malloc` (no aligned path): high-water | 38.66 |
+| i686 glibc, `mallinfo2` in use / arena | 37.81 / 38.32 |
+
+- **The rest of the process** (54 000 blocks: engine, DOM, style, strips) goes through plain `malloc` and pays the 4-byte header: +0.27 MB (`--heap-report`'s new "TLSF malloc" figure). Those blocks are not metered by QuickJS's counter, but by the core's ledger.
+- **Defect:**
+  - The meter models a backing block as usable + 8. The device charges usable + 8 + 4, plus up to 20 on the `memalign` path when the gap is stranded.
+  - On HA that is about 0.2 MB in the JS heap and 0.5 MB in the process, about 1 %. The fragmentation high-water adds about 1 MB, which any allocator has.
+  - Small pages lose a few hundred bytes. CI's P4 idle check agrees: 151 664 B by the meter against 152 468 B by the system heap. The system heap does not see stranded gaps, since it counts them as free.
+- **Corrected per-block model:** `usable + 8 + 4`, and `+ 20` for blocks that took the `memalign` path. Alternatively, keep the model and reserve 2 % of the budget.
+- **Fix options** (not done here):
+  - charge 12 B per block in `alloc.rs` on `espidf`;
+  - give QuickJS a device allocator that calls `heap_caps_malloc` for its 4 KB arenas, laid out so that 4-byte alignment suffices. That would avoid the aligned path and the gaps.
+
+### Intl: the feature tests and a shim
+
+QuickJS-ng has no `Intl`. HA's `intl-polyfill` module runs formatjs's `should-polyfill` tests and imports each polyfill that fails. The shipped `app.js` of 2026.11.3 matches the fork's `src/resources/polyfills/intl-polyfill.ts`, except that the shipped `PluralRules` test is formatjs's.
+
+| polyfill | what HA's test requires (shipped code) |
+|---|---|
+| `getCanonicalLocales` | exists, and `getCanonicalLocales("und-x-private")[0] !== "x-private"` |
+| `Locale` | `new Intl.Locale("und-x-private").toString() !== "x-private"`; an `en-US` locale has `getWeekInfo`, `getCalendars`, `getCollations`, `getHourCycles`, `getNumberingSystems`, `getTimeZones` and `getTextInfo`; the prototype has a `variants` getter |
+| **`DateTimeFormat`, then the time-zone data** | `typeof BigInt !== "undefined"` (true in QuickJS), and all of: `formatToParts` and `formatRange` on the prototype; `formatToParts(0)` of `{hourCycle: "h11", hour: "numeric"}` has `dayPeriod` as its third part; `{dateStyle: "short", hour: "numeric"}` throws; `resolvedOptions().dateStyle` is kept; `supportedLocalesOf([locale])` keeps the locale |
+| `DurationFormat` | exists (and `BigInt`) |
+| `DisplayNames` | region `CA` is not `"CA"`, script `arab` is `"Arabic"`; `supportedLocalesOf` |
+| `ListFormat` | `supportedLocalesOf` |
+| `NumberFormat` | `{style: "unit", unit: "bit", unitDisplay: "long", notation: "scientific"}` formats `1e4` as `1E4 bits`; compact with 3 significant and 2 fraction digits and `roundingPriority: "morePrecision"` formats `1e8` as `100.00M`; `formatRange`, `formatRangeToParts`, `formatToParts`; `supportedLocalesOf(["es"])` non-empty |
+| `PluralRules` | `new Intl.PluralRules("en", {minimumFractionDigits: 2}).select(1) !== "one"`; `supportedLocalesOf` |
+| `RelativeTimeFormat` | `supportedLocalesOf`; `resolvedOptions()` has `numberingSystem` |
+
+- **The time-zone table loads only with the `DateTimeFormat` polyfill.** `polyfillTimeZoneData` fetches `add-all-tz.json` (1.35 MB) and calls `Intl.DateTimeFormat.__addTZData`. That call **unpacks every zone eagerly, in one call**: `tzData[zone] = transitions.map(...)`, one 4-element array per transition, 452 zones, transitions to 2099.
+- **Zones HA asks for: one.** Over load, push and tap HA built 5 `DateTimeFormat`s, all for the user's zone. That zone is `UTC` in the test instance, whose `time_zone` is `UTC` and whose user setting is `local`.
+- **The shim** is test-only: injected into the test instance's `index.html` before HA's scripts, and not in the browser.
+  - 226 lines (14 KB) of English, UTC-only `Intl`: `getCanonicalLocales`, `Locale`, `DateTimeFormat`, `NumberFormat`, `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `DisplayNames` and `DurationFormat`. It passes every test above.
+  - With it **no polyfill loads**: 122 modules instead of 132, and no locale or time-zone data.
+  - The page renders the same: 4 781 nodes against 4 780, 28 `hui-card`, and the push and the tap work.
+
+| 32-bit, at 57 MB, at rest | polyfills (baseline) | shim | difference |
+|---|---|---|---|
+| JS heap (meter) | 44.65 | 26.22 | **−18.43** |
+| of which lazy blobs | 7.00 | 6.18 | −0.82 (the polyfill chunks) |
+| QuickJS `malloc_size` | 36.97 | 18.67 | −18.30 |
+| objects / arrays | 216 208 / 111 376 | 76 283 / 9 844 | |
+| strings / atoms (MB) | 3.95 / 2.60 | 2.44 / 1.94 | |
+| engine and page (process − JS heap − strips − framebuffer) | 7.05 | 6.41 | −0.64 |
+| **total** (process heap − framebuffer) | **54.08** | **35.01** | **−19.07** |
+| peak during load | 54.74 | 35.69 | |
+
+- **Why −18.4 and not −9.55:** the census counted only `tzData` (9.55 MB). The polyfills' own state goes too: formatjs's locale-matching tables, the `Locale` data, number-format patterns, and the parsed locale data. Arrays drop from 111 000 to 9 800 and objects by 140 000.
+- **The shim's own heap is negligible** (one 14 KB script). A native `Intl` costs no heap for its tables if they are read from flash in place.
+
+### Minimal cap with the shim
+
+Same scenario and pass criteria as the [bisection above](#the-bisection-32-bit-page_heap): load, the DOM checks, a REST push, a tap, 4 781 nodes after it, and no refused write, out of memory or unavailable body. One run per cap.
+
+| `page_heap` | meter limit at rest | used at rest | result |
+|---|---|---|---|
+| 57 MB | 49.40 | 26.68 | passes |
+| 39 MB | 31.40 | 25.87 | passes (no push in this run: the harness fired it late) |
+| 37 MB | 29.40 | 25.84 | passes (no push, as above) |
+| **35 MB** | 27.40 | 25.82 | **passes**: push seen, tap toggles, 4 781 nodes, 0 refused blocks |
+| 33 MB | | | PENDING |
+
+At 35 MB, 32-bit, at rest, the page totals **33.66 MB**: JS heap 25.36 MB (blobs 6.18), engine and page 5.92 MB, strips 2.38 MB. Peak during load is 33.93 MB, and 33.87 MB over the push and the tap. The peak is the heap at rest: it grows steadily during load and has no transient spike.
+
+### Native Intl: size
+
+Measured as `wasm32-unknown-unknown` release builds (`opt-level = "z"`, LTO, strip) of a one-call program per crate, minus an empty program's 22 KB. Riscv32 or Xtensa code is typically 1–1.5× wasm. Each program uses the API HA needs in English.
+
+| crate(s) | what | size | licence (ADR 0005/0008) |
+|---|---|---|---|
+| `icu` 2.1 + `icu_experimental` 0.4, `compiled_data` | DateTimeFormat + decimal NumberFormat + PluralRules + RelativeTimeFormat, `en` | **868 KB** | Unicode-3.0: allowed |
+| `icu` 2.1, `compiled_data` | DateTimeFormat only | 834 KB | |
+| `icu` 2.1, `compiled_data` | decimal + plural rules | 59 KB | |
+| `jiff` 0.2, `tzdb-bundle-always` | zone lookup + formatting, all IANA zones | 475 KB = 208 KB code + 267 KB tzdb (204 KB of it the concatenated TZif data) | Unlicense OR MIT: MIT allowed |
+| `chrono-tz` 0.10 + `chrono` | the same | 939 KB (zones compiled as code) | MIT OR Apache-2.0 |
+| hand-written (estimate) | English `DateTimeFormat`/`NumberFormat`/`PluralRules`/`RelativeTimeFormat` as HA uses them: the shim's 14 KB of JS is the logic | 20–40 KB of code | ours |
+
+Time-zone tables, measured on the data:
+
+| table | size |
+|---|---|
+| HA's `add-all-tz.json` | 1.35 MB of JSON, 9.55 MB unpacked in the heap |
+| the same 452 zones and 89 268 transitions (to 2099), packed: varint time deltas, a per-zone type table | 325 KB (279 KB from 1970) |
+| IANA tzdata 2026f compiled TZif, 598 zones | 350 KB |
+| **current rules only**: zone names plus each zone's POSIX TZ footer (correct from the last rule change on, which covers live dashboards and recent history) | **17 KB** |
+
+- **(a) Compiled into the firmware and read in place from flash** (`.rodata`, mapped through the cache): flash is the table plus the code. The RAM cost is one small native object per formatter (HA built 5) and no table bytes.
+  - English subset with current rules: about 40–60 KB of flash.
+  - Full transitions instead: about +0.3 MB.
+  - icu4x: about 0.9–1.3 MB.
+- **(b) The table as a store file, read per zone:** flash or SD holds 17–350 KB. RAM holds the one zone in use: a POSIX rule is about 30 B, and a zone's full transitions are at most a few KB. The cost is one read per zone on first use.
+- **Recommendation for `js-intl`:** hand-written English formatters plus the current-rules table compiled in. HA asks for one zone, and the tests above define the surface. icu4x is about 20× larger in flash, for locales the device does not need.
+
+### Time factor, calibrated
+
+Before this section, P4 time assumed P4 instructions = 1.6 × host x86_64 instructions, fitted on compile and bytecode load only.
+
+**Method.** The same build and inputs on both sides: the `js-bench` suite of the CI run on `main` at `b6051fc` (cross-p4 job, QEMU `-icount shift=0`, so a printed guest ms is a million instructions), against callgrind on the same commit. The host was x86_64 release with QuickJS assertions off as on the device (`--features bench,js-lazy-functions,rquickjs/disable-assertions`), valgrind 3.19, inclusive counts.
+
+| work | host (callgrind) | P4 (QEMU icount) | P4 / host |
+|---|---|---|---|
+| cold compile, 104 400 B | 63.9 M (`QuickJs::compile_raw`) | 94.9 M | **1.49** |
+| page scripts' compile, dashboard and htmx, both passes | 53.5 M (`compile_classic` within the page run) | 2 × 41.4 M | **1.55** |
+| page scripts' top-level run, both passes | 4.0 M | 2 × 2.6 M | 1.29 (small) |
+| **event phase**: timers, clicks, and the stub DOM in JS, both passes | 871 M (the event loop and the click calls) | 2 × 635.8 M | **1.46** |
+
+- **Run time 1.46, compile 1.49–1.55**, against the assumed 1.6. The event phase is the first measured JS-execution figure; before, 1.6 was assumed there.
+- **Caveat:** the P4 prints the event phase of the first pass only. The stripped-bytecode pass runs the same scripts and events, so it is taken as equal.
+- **Effect:** P4 times in this doc scale by 0.91–0.97. For example, start-up at the cap becomes about 50–163 s instead of 55–168 s. The verdict on time stands.
+
+### Best case with all known levers (32-bit, at rest)
+
+| step | MB |
+|---|---|
+| stock frontend at the old minimal cap (57 MB), this instance | 54.08 |
+| native `Intl` (the shim stands in), at its minimal cap (35 MB) | **33.66** |
+| lazy blobs on SD (`js-lazy-store-sd`) | −6.18 → 27.48 |
+| icon packs not kept (an IndexedDB, [below](#indexeddb-what-ha-uses)) | −0.6 → 26.9 |
+| arena header for non-GC blocks (fork change) | −1.7 → 25.2 |
+| lazy atoms and the shim's duplicate style keys ([lazy-functions.md](lazy-functions.md) open items, census suspects) | −0.5 → **24.7** |
+| device: TLSF headers and `memalign` gaps | +0.5 → **25.2** |
+| fragmentation headroom (TLSF high-water) | about +1 |
+
+- **About 25–26 MB on the device**, about 27 MB without the fork's arena change. That is 1–4 MB over the 22–24 MB target and well under "about 30". Peak is at most 0.3 MB above rest at this scale.
+- **Not counted:**
+  - the strips (2.38 MB; a one-screen strip cache was estimated at 1.25 MB in home-assistant-real.md);
+  - Shadow DOM in the engine, which changes the page's node count;
+  - more entities ([below](#500-entities)).
+
+### 500 entities
+
+PENDING (the run is queued).
+
+### IndexedDB: what HA uses
+
+All of HA's IndexedDB use in the shipped frontend is `idb-keyval`, and its only store is the icon cache (`hass-icon-db` / `mdi-icon-store`).
+- **The calls:**
+  - `indexedDB.open(name)`, with no version, and `onupgradeneeded` → `result.createObjectStore(name)`;
+  - `onsuccess`/`onerror` on the request, and `db.onclose`;
+  - `db.transaction(store, "readonly" | "readwrite").objectStore(store)`;
+  - `store.get(key)`, `store.put(value, key)` and `store.clear()`;
+  - each request's `onsuccess`/`onerror` and `result`, and the transaction's `oncomplete`/`onabort`/`onerror`.
+- **What HA does not use:** no `getAll`, no cursors, no indexes, no key ranges, no versions, no `deleteDatabase`. (The `createIndex` hits in the bundle are Fuse.js search.)
+- **Keys and values:** keys are strings, the icon names plus `_version`. Values are strings, the SVG paths.
+- **A minimal IndexedDB on the `BlobStore`** is therefore one string-keyed map per database and store, with asynchronous request objects. With it, the icon packs (0.6 MB here, up to 3.25 MB) leave the heap after HA's debounced write.
+
+### Memory-mapped flash
+
+**Window limits (IDF 5.5.5 `soc_caps.h`, `ext_mem_defs.h`, `Kconfig.cache`):**
+
+| | P4 | S3 |
+|---|---|---|
+| MMU | one per target, flash and PSRAM, each 1 024 entries × 64 KB = 64 MB of virtual space (flash at `0x4000_0000`, PSRAM at `0x4800_0000`) | one shared MMU, 512 entries × 64 KB = 32 MB of data space (`0x3C00_0000`–`0x3E00_0000`) for flash `.rodata`, mapped partitions and PSRAM together |
+| room left | the whole 16 MB flash and 32 MB PSRAM fit at once | 32 MB minus PSRAM (8 MB, 128 pages) minus the app's mapped `.rodata` |
+| cache | L2 128 KB by default (256 or 512 KB selectable), shared by flash and PSRAM, plus L1 | D-cache 32 KB by default (16 or 64 KB) |
+| reads on a miss | flash QSPI at 80 MHz (about 40 MB/s) against hex PSRAM at 200 MHz DDR (several hundred MB/s): flash misses are roughly 10× slower | flash QIO at 80 MHz (about 40 MB/s) against octal PSRAM at 80 MHz DDR (about 160 MB/s): about 4× |
+
+Writing to flash suspends the cache for anything mapped. A store partition rewritten while the page runs therefore stalls readers.
+
+- **(a) Native `Intl` tables in a mapped partition, or simply in `.rodata`:** fits easily, at 17–350 KB, and is read in place. Lookups touch one zone, so cache misses do not matter.
+- **(b) The lazy bodies in a mapped partition instead of on SD:**
+  - **Reads:** a mapped store saves the SD read call and its buffer, but a body is still copied into the heap when loaded. `JS_ReadFunctionBytecode` rewrites every atom operand in place (`put_u32(bc_buf + pos + 1, atom)`): file atom indices become this runtime's atoms. `JSFunctionBytecode` and its constant pool are refcounted GC objects.
+  - **Executing in place** would need atom operands that do not depend on the runtime: a fixed atom table pinned at runtime start, like the predefined atoms below `JS_ATOM_END` that are never refcounted. It would also need immortal, read-only function objects. The saving is only the resident bytecode: 0.28 MB at rest (function code) out of 2.27 MB of function objects. Headers, closures and constant pools stay in RAM.
+  - **`JS_READ_OBJ_ROM_DATA`** is defined as 0 in our QuickJS-ng ("obsolete, broken by ICs"). Upstream's inline caches wrote into the bytecode; this version has no ICs (no opcode writes into `byte_code_buf`), but the reader still copies and rewrites atoms.
+  - **Flash room on the P4 board:** 16 MB flash; nvs and phy below 64 KB; the app is about 8.6 MB against a 12 MiB budget. A mapped data partition gets about 3.9 MB with a 12 MiB app slot, or about 7 MB if the app slot is cut to about 9 MB. HA's 6.2–7.0 MB of blobs only fit in the second case, so SD stays the store for HA-sized sites.
+
+**Page faults are not available.** An access to an invalid MMU entry raises a cache error interrupt on both chips: "MMU entry fault" on the S3, and an L1/L2 access error on the P4. It is not a precise, restartable exception. IDF routes it to `ETS_CACHEERR_INUM` and panics (`components/esp_system/port/soc/esp32{s3,p4}/cache_err_int.c`: "We use that here to panic the CPU"). So a "map on first touch, then retry the instruction" scheme cannot be built on the MMU. Swapping data needs software checks: a placeholder object, as below.
+
+### More PSRAM?
+
+No ESP32-P4 part or board has more than 32 MB of PSRAM.
+- **The chip:** the [ESP32-P4 datasheet](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_datasheet_en.pdf) (chip revision v1.3, datasheet v1.2) lists ESP32-P4NRW16 (16 MB) and ESP32-P4NRW32 (32 MB) in-package PSRAM. It says that "PSRAM is not pinned out", so a board cannot add external PSRAM. The controller and MMU address up to 64 MB, but no part fills it.
+- **Espressif's boards:** the [ESP32-P4X-Function-EV-Board](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32p4/esp32-p4x-function-ev-board/user_guide.html) ships with 32 MB. The [ESP32-P4-Function-EV-Board guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32p4/esp32-p4-function-ev-board/user_guide.html) says the chip "supports up to 32 MB PSRAM".
+- **Third-party boards** found in a search (Waveshare, Olimex, Adafruit) carry 16 or 32 MB.
+
+32 MB stays the ceiling.
