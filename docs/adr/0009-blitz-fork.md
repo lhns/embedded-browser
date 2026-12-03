@@ -104,3 +104,12 @@ Date: 2026-11-28
 - **Why:** a `[patch]` cannot change C that a crate vendors, so the C fork needs the -sys crate forked as well.
 - **Without the feature the C is stock QuickJS-ng,** so builds that leave it off run the same engine as before.
 - **Bump rule:** on an rquickjs bump, new branches from its release commit and from its `quickjs` submodule commit, cherry-pick, re-pin all three manifests.
+
+## Amendment, 2026-12-03: password masking
+- **Parley fork:** branch `text-mask`, one commit on `adf3664` (`embedded-browser-patches` can fast-forward to it). Pinned at `d65fb091e4dd0617bb83b49eea371a6b3547fe83`.
+  - `d65fb091`: `PlainEditor::set_mask(Option<char>)`. The buffer, the layout and the selection hold one mask character per character, so caret, selection, hit-testing and the IME preedit follow what is drawn. A shadow `String` holds the real text and every buffer edit goes through one `splice`, which edits both. `text()` and `raw_text()` return the real text, `selected_text()` returns `None` (no copy or cut of a password), and `Debug` prints the real text nowhere.
+- **Blitz patch, pin now `76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c`** (blitz-dom; branch `password-mask`, one commit on `image-natural-size`):
+  - `76c534f5`: `create_text_editor` sets the mask (U+2022) for a single-line `input type=password` and clears it for any other type, so a "show password" toggle works both ways. The Blitz fork's own Parley pin moves to `d65fb091`.
+- **Wiring:** the Blitz pin and the Parley pin in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser`.
+- **Why:** every site's `type=password` field drew its text in clear (a defect). Masking in the editor, not in paint, keeps one text model: form submission, `change` events and the core's value reads (`editor.text()`) are unchanged and see the real value.
+- **Bump rule:** as for Blitz and Parley above; the Parley commit touches only `editing/editor.rs`.

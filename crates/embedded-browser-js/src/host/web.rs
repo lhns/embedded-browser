@@ -521,7 +521,14 @@ fn app_version<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
 /// Chrome's vendor, when the user agent says Chrome; empty otherwise.
 fn vendor<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
     let ua = ua_string(ctx)?;
-    string(ctx, if chrome_major(&ua).is_some() { "Google Inc." } else { "" })
+    string(
+        ctx,
+        if chrome_major(&ua).is_some() {
+            "Google Inc."
+        } else {
+            ""
+        },
+    )
 }
 
 fn platform<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {

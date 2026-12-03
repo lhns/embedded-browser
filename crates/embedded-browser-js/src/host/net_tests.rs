@@ -706,14 +706,20 @@ fn the_user_agent_header_and_navigator_agree() {
               console.log('data ' + (d ? d.brands.map(b => b.brand + b.version).join() + d.mobile + d.platform : d));
             </script>",
         );
-        net.page("http://dev.local/a.css", 200, &[("content-type", "text/css")], b"p{}");
+        net.page(
+            "http://dev.local/a.css",
+            200,
+            &[("content-type", "text/css")],
+            b"p{}",
+        );
         net.page("http://dev.local/data", 200, &[], b"x");
         net.echo("ws://dev.local/ws");
         let config = Config {
             user_agent: ua.into(),
             ..Config::default()
         };
-        let mut b = Browser::new(config, net).with_scripts(QuickJsHost::new(HostOptions::default()));
+        let mut b =
+            Browser::new(config, net).with_scripts(QuickJsHost::new(HostOptions::default()));
         let log = Rc::new(RefCell::new(Vec::new()));
         let l = log.clone();
         b.set_logger(move |line: LogLine| l.borrow_mut().push(line.message));
@@ -723,7 +729,11 @@ fn the_user_agent_header_and_navigator_agree() {
             b.tick();
         }
         let sent = &b.net().requests;
-        assert!(sent.len() >= 4, "{:?}", sent.iter().map(|r| &r.url).collect::<Vec<_>>());
+        assert!(
+            sent.len() >= 4,
+            "{:?}",
+            sent.iter().map(|r| &r.url).collect::<Vec<_>>()
+        );
         for r in sent {
             let agents: Vec<_> = r
                 .headers
