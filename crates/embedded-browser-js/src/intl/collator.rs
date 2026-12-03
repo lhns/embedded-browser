@@ -259,6 +259,11 @@ impl Collator {
                 }
             }
             '\u{FFFD}' => out.push(simple(G_REPLACEMENT, compat, false)),
+            // The Latin ligatures of Alphabetic Presentation Forms: their letters, compatibility.
+            '\u{FB00}'..='\u{FB06}' => {
+                let letters = ["ff", "fi", "fl", "ffi", "ffl", "st", "st"];
+                expand(letters[(u - 0xFB00) as usize], out);
+            }
             'ı' => out.push(latin('i', compat, 2)),
             'ł' | 'Ł' | 'ø' | 'Ø' | 'đ' | 'Đ' | 'ħ' | 'Ħ' | 'ŧ' | 'Ŧ' => {
                 let (b, m) = match c.to_lowercase().next().unwrap_or(c) {

@@ -28,8 +28,13 @@ with the board feature `js-intl`. Without the feature there is no `Intl` and the
   rule). Dates before a zone's last rule change use today's rules. Zones whose TZif lists
   transitions beyond the table's date (Cuba, Gaza, Hebron) also keep those from one year before
   to 15 years after it, explicitly (`tz.bin` v2), and follow the footer rule after that (Gaza and
-  Hebron's Ramadan-driven changes past 2041 are approximated by the footer). `Date`'s own local time (`getHours`, `toString`) still comes from libc's
-  `TZ`, not `Config::time_zone`: the board sets both.
+  Hebron's Ramadan-driven changes past 2041 are approximated by the footer). `Date`'s own local time (`getHours`, `toString`) comes from libc's
+  `TZ`, not `Config::time_zone`: the real boards (`boards/shared-real/app.rs`) read the NVS key
+  `tz` (an IANA name, default `UTC`) into `Config::time_zone` and, with the zone table
+  (`js-intl`, the P4), give libc `TZ` and `tzset` from `embedded_browser_js::posix_tz(name)`, the
+  zone's POSIX rule. On the S3 (no `js-intl`) `posix_tz` is `None`, `TZ` stays unset and `Date`
+  is UTC. Compile-only: no board has run it; newlib's handling of `<+03>3`-style names is
+  unverified.
 - `supportedValuesOf("timeZone")` lists the 345 primary identifiers (452 names with links).
 - `Collator` approximates the UCA: NFKD folding of the Latin letters (Latin-1 to Latin Extended Additional), punctuation before digits
   before letters, accents, then case. No other scripts, no tailorings.
@@ -39,6 +44,22 @@ with the board feature `js-intl`. Without the feature there is no `Intl` and the
 - `DurationFormat` takes NaN fields as zero.
 - The `format` and `compare` bound functions are named `""` and have `length` 1 and 2, as in the
   spec; `new.target` subclassing of the constructors is not supported.
+
+- Limits on page input (nothing the watchdog cannot interrupt may scale with it):
+  a numeric string of more than 4096 characters, 1000 significant digits or an exponent beyond
+  1000 (and a BigInt of more than 4096 digits) is read as the JS number, not exactly; `0x`/`0o`/`0b`
+  strings are exact up to 1000 decimal digits, else an f64 fold. A `locales` array-like longer
+  than 1000 is a RangeError (`Too many locales`); a `ListFormat` list longer than 100000 items
+  too (`Too many list items`); a language tag longer than 255 characters is an invalid tag, and
+  RangeError messages show at most 64 characters of the input. `format()` builds its text
+  directly (one integer part), `ListFormat` walks the iterator without keeping the list, and
+  `Collator.compare` streams collation elements in constant memory.
+- A lone surrogate in a string argument reads as U+FFFD (V8 keeps it in `ListFormat` output);
+  `localeCompare` sorts U+FFFD last, as ICU does.
+- Date formatting differences from Node that remain: `formatRange` of a date with a time in
+  `en` pads 2-digit fields as `format` does (Node's interval patterns may not), and
+  `{hour, second}` without minute prints `h:mm:ss`, where Node prints a fallback with
+  `(second: 0)`.
 
 ## Regenerating the tables
 Tools in `tools/intl/` (generated files say so in their first lines):

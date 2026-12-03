@@ -446,8 +446,10 @@ fn time_pattern(hc: HourCycle, f: &Fields, en_gb: bool, style: bool) -> String {
         };
         p.push(l);
         // en-GB's `k` (h24) pattern is not padded, nor is `H` before seconds and a zone name.
+        // A requested 2-digit minute makes en-GB's hour numeric (`0:05`), a numeric one not.
         let unpadded = en_gb
             && ((hc == HourCycle::H24 && f.minute.is_some())
+                || (!style && w == W::Numeric && f.minute == Some(W::TwoDigit))
                 || (!style
                     && f.second.is_some()
                     && matches!(f.tz, Some(TzName::Short | TzName::Long))));
@@ -600,8 +602,12 @@ fn make_pat(
             ", "
         };
     } else {
-        date_pat = (f.any_date() || f.era.is_some())
-            .then(|| expand_date(data::DATE_PATTERNS[loc.index()][date_key(f)], f));
+        // An era with time fields only is the era, then the time (`AD, 12 AM`).
+        date_pat = if f.any_date() {
+            Some(expand_date(data::DATE_PATTERNS[loc.index()][date_key(f)], f))
+        } else {
+            f.era.map(|_| expand_date("G", f))
+        };
         let tf = Fields {
             weekday: None,
             era: None,
@@ -618,6 +624,7 @@ fn make_pat(
             " at "
         } else if (loc == DataLocale::En || f.minute.is_some())
             && f.weekday.is_some()
+            && f.tz.is_none()
             && f.year.is_none()
             && f.month.is_none()
             && f.day.is_none()
@@ -1135,6 +1142,18 @@ impl DateTimeFormat {
                     && f.year.is_none()
                 {
                     f.year = num;
+                }
+            }
+        }
+        // English interval patterns (`h:mm - h:mm a`, `M/d - M/d`, `d - d`) are used as they
+        // are: a 2-digit 12-hour hour (time only), month with day, or day shows no zero.
+        if self.data == DataLocale::En && ds.is_none() && self.date_style.is_none() {
+            if !has_date && matches!(self.hc, HourCycle::H11 | HourCycle::H12) {
+                f.hour = f.hour.map(|h| if h == W::TwoDigit { W::Numeric } else { h });
+            }
+            if has_date && !has_time && f.day.is_some() && diff <= Diff::Day {
+                for w in [&mut f.day, &mut f.month] {
+                    *w = w.map(|x| if x == W::TwoDigit { W::Numeric } else { x });
                 }
             }
         }
