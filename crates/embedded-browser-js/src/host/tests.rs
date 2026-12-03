@@ -646,6 +646,45 @@ fn the_stack_probe_page_recurses_to_the_limit_and_parses_at_depth() {
         .join()
         .unwrap();
 }
+#[test]
+fn default_options_are_the_designs_budgets() {
+    let limits = Config::default().limits;
+    let o = HostOptions::new(&limits);
+    assert_eq!(
+        (o.stack, o.script_ms, o.callback_ms, o.load_ms),
+        (256 << 10, 2_000, 200, 5_000)
+    );
+    assert_eq!((o.interrupts, o.interrupt_window_ms), (3, 60_000));
+    assert_eq!(limits.js_tick_ms, 30);
+    assert_eq!(super::engine_stack(o.stack), 768 << 10);
+}
+
+#[test]
+fn the_large_sites_preset_applies() {
+    let limits = Config::default().limits;
+    let o = HostOptions::large_sites(&limits);
+    assert_eq!(
+        (o.stack, o.script_ms, o.callback_ms, o.load_ms),
+        (512 << 10, 30_000, 2_000, 180_000)
+    );
+    // The rest as the defaults.
+    let d = HostOptions::new(&limits);
+    assert_eq!(
+        (o.memory, o.interrupts, o.interrupt_window_ms),
+        (d.memory, d.interrupts, d.interrupt_window_ms)
+    );
+    assert_eq!(super::engine_stack(o.stack), 1024 << 10);
+    // A page runs under it, and its callback budget is the preset's: a 300 ms callback (over
+    // the default's 200 ms) is not interrupted.
+    let mut p = Page::with(
+        "<script>setTimeout(() => { const t = Date.now(); while (Date.now() - t < 300); console.log('done'); }, 10);</script>",
+        o,
+    );
+    p.advance(600);
+    assert!(p.has("done"));
+    assert!(!p.has("interrupted"));
+}
+
 mod dom;
 mod wc;
 mod web;

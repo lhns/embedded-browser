@@ -15,9 +15,6 @@ use crate::events::{DomEvent, EventKind, NodeHandle};
 use crate::net::{Net, NetError, ReqId, Request, Response, StreamEvent};
 use crate::script::{HostCx, JsMeter, LogLevel, LogLine, ScriptHost};
 
-/// How often the host's tasks may run per tick, in ms (docs/js/j2-design.md, section 1).
-const TICK_JS_MS: u32 = 30;
-
 /// What a host call needs besides the document: built per call, and inside event dispatch,
 /// where Blitz's driver holds the document and hands it to the handler.
 pub(super) struct HostEnv<'a, H> {
@@ -133,6 +130,8 @@ impl Engine {
             self.ledger = rest + st.laid + self.js.charged;
             st.laid_at_call = st.laid;
         }
+        let refused = std::mem::take(&mut self.js.dom.refusals.get_mut().lines);
+        self.logs.extend(refused);
         self.touched.append(&mut self.js.dom.touched);
         let released = std::mem::take(&mut self.js.dom.released);
         if let Some(doc) = self.doc.as_mut() {
@@ -322,7 +321,7 @@ impl Engine {
         }
         if self.js.running() {
             // What the tick's other JS entries (responses, the page scripts) took counts too.
-            let left = (f64::from(TICK_JS_MS) - self.js_ms).max(0.0) as u32;
+            let left = (f64::from(self.config.limits.js_tick_ms) - self.js_ms).max(0.0) as u32;
             self.call_host(net, host, |h, cx| h.run_tasks(cx, left));
         }
         let quiet = self.pending.is_empty() && lock(&self.queue).is_empty();

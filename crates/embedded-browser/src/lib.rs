@@ -318,6 +318,9 @@ pub struct Limits {
     /// One script's source, one response body for a script, one string crossing the
     /// [`Dom`] facade.
     pub script_bytes: usize,
+    /// JS time per tick for timers and other queued tasks, in ms (docs/js/j2-design.md,
+    /// section 1). Page scripts and events in the same tick count against it.
+    pub js_tick_ms: u32,
 }
 
 impl Default for Limits {
@@ -336,6 +339,7 @@ impl Default for Limits {
             cookie_bytes: 64 << 10,
             js_heap: 3 << 19, // 1.5 MB
             script_bytes: 512 << 10,
+            js_tick_ms: 30,
         }
     }
 }

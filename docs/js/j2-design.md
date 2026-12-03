@@ -1195,6 +1195,13 @@ The feature-off cost is the compile split and the defaulted seams (the non-JS im
 
 **Not built (each general, none needed by the tests):** import maps and bare specifiers, JSON and CSS modules, `import.meta.resolve`, `document.currentScript`, `<link rel=modulepreload>`, workers; inserted inline scripts run after the inserting task, not inside `appendChild`; `async = false` ordering of inserted scripts; `load` on the page's own `src` scripts. The scanner is a heuristic: a specifier it misses fails that import (counted, 0 in the tests).
 
+## 20. Board-settable limits and the large-sites preset (`board-limits`, 2026-12-03)
+
+- **Settable per board:** `HostOptions` has the page load (`load_ms`, 5 s), script (`script_ms`, 2 s) and callback (`callback_ms`, 200 ms) budgets, the JS stack limit (`stack`, 256 KB) and the interrupt rule (`interrupts` 3 within `interrupt_window_ms` 60 s). The per-tick JS budget is the core's `Limits::js_tick_ms` (30 ms). The defaults are unchanged.
+- **`HostOptions::large_sites`:** load 180 s, script 30 s, callback 2 s, JS stack 512 KB (Home Assistant's frontend needed it on the host, `docs/js/ha-stock-real-host.md`); tick unchanged. Boards opt in: `p4-function-ev-real` with its `large-sites` feature (off by default), the S3 not at all. **A runaway page can then hang the panel that long**: a script loop is interrupted only after 30 s, and the page is stopped at the third.
+- **`ENGINE_STACK` = `engine_stack(js_stack)`** = JS stack limit + 512 KB. The 512 KB is what the engine needs besides the JS limit: native code that JS calls at its limit and that recurses with the tree (456 and 468 KB measured with the 256 KB limit, so about 200-212 KB; about 264 KB at the parse's 256-level bound) plus margin, as before. 768 KB for the default (S3 unchanged), 1 MB for the preset (PSRAM, `spawn_psram`). Derived from the section 12 measurements, not re-measured: the preset's 1 MB is for H1 to confirm with the stack probe at the 512 KB limit.
+- **Refused DOM writes** (page heap, node slots, parse bounds, string length) log one warning per kind per page with the sizes, through the board's logger. They were silent before.
+
 ## Owner decisions (2026-12-01)
 
 
