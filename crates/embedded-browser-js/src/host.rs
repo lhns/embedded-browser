@@ -70,9 +70,6 @@ pub struct HostOptions {
     /// What one EventSource's or WebSocket's events may hold while they wait for JS: past it
     /// the stream is closed (1009). One message larger than this closes it too.
     pub stream_queue: usize,
-    /// `navigator.userAgent`, when not the browser's own (measurement: some sites pick their
-    /// build by it). `None` by default.
-    pub user_agent: Option<String>,
 }
 
 impl HostOptions {
@@ -86,7 +83,6 @@ impl HostOptions {
             load_ms: 5_000,
             interrupts: 3,
             stream_queue: net::STREAM_QUEUE,
-            user_agent: None,
         }
     }
 }
@@ -243,8 +239,6 @@ pub(crate) struct Shared {
     /// The page's modules and the scripts waiting to run (`modules.rs`).
     #[cfg(feature = "js-modules")]
     modules: RefCell<modules::Modules>,
-    /// `HostOptions::user_agent`.
-    user_agent: Option<String>,
     /// Promises rejected with no handler during the current jobs (by address), with the
     /// reason's text: logged once the jobs ran, unless a handler came meanwhile.
     rejections: RefCell<Vec<(u64, String)>>,
@@ -367,7 +361,6 @@ impl Page {
             compile: Cell::new(Duration::ZERO),
             #[cfg(feature = "js-modules")]
             modules: RefCell::default(),
-            user_agent: options.user_agent.clone(),
             rejections: RefCell::default(),
         });
         let weak = Rc::downgrade(&shared);

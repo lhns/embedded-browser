@@ -20,6 +20,8 @@
 //! `--swipe dy` is a finger moving dy pixels up the middle of the screen (down for a negative
 //! dy), `--page-down` and `--page-up` the page buttons.
 //!
+//! `--user-agent text` sets `Config::user_agent` (the `User-Agent` header and `navigator.userAgent`).
+//!
 //! `--cache-dir` keeps HTTP responses in a folder (default cap 64 MB, `--cache-size`), so
 //! a repeated run or a back step can skip the network. Off by default.
 //!
@@ -97,6 +99,13 @@ fn run(args: &[String]) -> Result<(), String> {
         config.height = h;
     }
     config.keyboard = !args.iter().any(|a| a == "--no-keyboard");
+    if let Some(ua) = opt("--user-agent") {
+        config.user_agent = ua.into();
+    }
+    #[cfg(not(feature = "js"))]
+    if args.iter().any(|a| a == "--js") {
+        eprintln!("warning: --js ignored, this build has no `js` feature");
+    }
     #[cfg(feature = "js")]
     js::apply_limits(args, &mut config.limits)?;
     let panel = match opt("--panel") {

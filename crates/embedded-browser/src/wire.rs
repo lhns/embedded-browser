@@ -51,6 +51,8 @@ const MAX_REDIRECTS: usize = 10;
 pub(crate) struct Wire {
     pub jar: Jar,
     pub now: fn() -> u64,
+    /// [`Config::user_agent`](crate::Config::user_agent), sent on every http(s) and ws(s) request.
+    pub user_agent: String,
     /// The request in flight under each host id: the id the caller holds, the request as
     /// sent (to replay on a redirect) and the redirects left.
     flights: HashMap<ReqId, Flight>,
@@ -80,6 +82,7 @@ impl Wire {
         Self {
             jar,
             now: wall_clock,
+            user_agent: crate::DEFAULT_USER_AGENT.into(),
             flights: HashMap::new(),
             streams: HashMap::new(),
             refused: VecDeque::new(),
@@ -184,6 +187,14 @@ impl<N: Net> WireNet<'_, N> {
         }
     }
 
+    fn add_user_agent(&self, request: &mut Request) {
+        if (is_http(&request.url) || is_ws(&request.url)) && !has_header(request, "user-agent") {
+            request
+                .headers
+                .push(("User-Agent".into(), self.wire.user_agent.clone()));
+        }
+    }
+
     fn add_cookie(&mut self, request: &mut Request) {
         if (is_http(&request.url) || is_ws(&request.url))
             && !has_header(request, "cookie")
@@ -256,6 +267,7 @@ impl<N: Net> WireNet<'_, N> {
                 .headers
                 .push(("Accept-Encoding".into(), encoding::ACCEPT_ENCODING.into()));
         }
+        self.add_user_agent(&mut request);
         self.add_cookie(&mut request);
         let id = self.net.fetch(request.clone());
         let caller = caller.unwrap_or(id);
@@ -303,6 +315,7 @@ impl<N: Net> WireNet<'_, N> {
             Ok(n) => n,
             Err(e) => return Some(StreamEvent::Closed(Err(e))),
         };
+        self.add_user_agent(&mut next);
         self.add_cookie(&mut next);
         match self.net.open(next.clone(), flight.kind.clone()) {
             Some(nid) => {
@@ -398,6 +411,7 @@ impl<N: Net> Net for WireNet<'_, N> {
         if refusal(&request).is_some() {
             return None;
         }
+        self.add_user_agent(&mut request);
         self.add_cookie(&mut request);
         let id = self.net.open(request.clone(), kind.clone())?;
         self.wire.streams.insert(

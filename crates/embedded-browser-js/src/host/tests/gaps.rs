@@ -200,18 +200,6 @@ fn an_uncaught_error_is_logged_with_where_it_was_thrown() {
 }
 
 #[test]
-fn the_user_agent_can_be_set_for_measurement() {
-    let options = HostOptions {
-        user_agent: Some("Test/1.0".into()),
-        ..HostOptions::default()
-    };
-    let mut p = Page::with("<script>0</script>", options);
-    assert_eq!(p.run("console.log(navigator.userAgent)"), ["Test/1.0"]);
-    let mut q = Page::open("<script>0</script>");
-    assert!(q.run("console.log(navigator.userAgent)")[0].contains("embedded-browser"));
-}
-
-#[test]
 fn local_storage_entries_seed_a_store() {
     let (key, blob) = super::super::local_storage_entry(
         "http://dev.local",

@@ -26,19 +26,19 @@ opt-level = 2
 # Our Blitz fork (ADR 0009): table captions, input placeholders, input size, text heap. Every
 # crate we use from the Blitz repo is patched, so none is built twice (e.g. two blitz-traits).
 [patch.crates-io]
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "a4e354c7c0377d35a42cb44c05fc3096e8423669" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "a4e354c7c0377d35a42cb44c05fc3096e8423669" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "a4e354c7c0377d35a42cb44c05fc3096e8423669" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "a4e354c7c0377d35a42cb44c05fc3096e8423669" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "a4e354c7c0377d35a42cb44c05fc3096e8423669" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "a4e354c7c0377d35a42cb44c05fc3096e8423669" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
 
 # Our Parley fork (ADR 0009): Layout::shrink_to_fit for the Blitz fork. The crates of the
 # Parley repo we use, except parlance (the published one, as the release resolves it).
-parley = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
-parley_engine = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
-fontique = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
-parley_data = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
+parley = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
+parley_engine = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
+fontique = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
+parley_data = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 # Our jpeg-decoder fork (ADR 0009): decodes on the calling thread, no worker threads.
 jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
 # Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng

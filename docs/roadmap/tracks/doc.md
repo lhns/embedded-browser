@@ -13,9 +13,10 @@ flowchart TB
     doc_public_repo{{"✔ Make the repository<br/>public"}}
     doc_corpus_choice{{"✔ Choose the test page<br/>corpus"}}
     doc_repo_cleanup_2026_12["✔ Repo cleanup, first<br/>pass"]
+    doc_decide_english_first{{"✔ English first"}}
     doc_name_embedded_browser ~~~ doc_repo_cleanup_2026_12
-    doc_public_repo ~~~ doc_repo_cleanup_2026_12
-    doc_corpus_choice ~~~ doc_repo_cleanup_2026_12
+    doc_public_repo ~~~ doc_decide_english_first
+    doc_corpus_choice ~~~ doc_decide_english_first
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -30,7 +31,7 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class doc_name_embedded_browser,doc_public_repo,doc_corpus_choice decided
+    class doc_name_embedded_browser,doc_public_repo,doc_corpus_choice,doc_decide_english_first decided
     class doc_repo_cleanup_2026_12 unrated
 ```
 <!-- END GENERATED: track-doc -->
@@ -44,6 +45,7 @@ flowchart TB
 | `doc-public-repo` | Make the repository public | owner-decision | owner | done | n/a | 2026-11-27 | 2026-11-27 |  |  |  |  | docs/adr/0005-licensing.md |
 | `doc-corpus-choice` | Choose the test page corpus | owner-decision | owner | done | n/a | 2026-11-27 | 2026-11-27 |  |  |  |  | docs/adr/0005-licensing.md |
 | `doc-repo-cleanup-2026-12` | Repo cleanup, first pass | tooling | host | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  | Docs current, ESP net unsafe audited, cancel and redirect-stale bugs fixed, Wokwi draft removed | docs/api.md; README.md; crates/embedded-browser-esp/src/jobs.rs |
+| `doc-decide-english-first` | English first | owner-decision | owner | done | n/a | 2026-12-03 | 2026-12-03 |  |  |  |  | owner decision 2026-12-03 |
 
 ### Details per node
 
@@ -53,4 +55,5 @@ flowchart TB
 | `doc-public-repo` | Make the repository public |  |  | The repository is public under MIT OR Apache-2.0, so test pages must be safe to publish. |  |  |  |  |  |
 | `doc-corpus-choice` | Choose the test page corpus |  |  | Test pages are Home Assistant-like, server-rendered sites and a simple custom dashboard. |  |  |  |  |  |
 | `doc-repo-cleanup-2026-12` | Repo cleanup, first pass |  | Docs current, ESP net unsafe audited, cancel and redirect-stale bugs fixed, Wokwi draft removed | A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed. | Done 2026-12-01 in #45 (hygiene: .cache ignored, s3 path filter watches scripts/size-*), #46 (README status, ADR index, current-first heap/truncate docs, ADR 0003 changelog moved to docs/api.md) and #49 (EspNet unsafe audit: user_data lifetime, 64 KB header cap, no body for HEAD/204/304, short bodies are errors; NetError::Redirect so the cache no longer serves a stale copy for the core's own redirect errors; CacheNet and SimNet cancel fixes; shared header/clock helpers; sim stream and measure modules split; wokwi/ removed, owner decision: QEMU only). Planned next: the engine.rs split into load, cut, input, render and host modules as pure moves. |  |  |  |  |
+| `doc-decide-english-first` | English first |  |  | The owner decided the browser's own text and docs are English first; other languages come later. | Decided 2026-12-03, paraphrased from the owner's call. |  |  |  |  |
 <!-- END GENERATED: table-doc -->

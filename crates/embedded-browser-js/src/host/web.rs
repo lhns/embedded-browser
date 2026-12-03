@@ -584,18 +584,63 @@ pub(crate) fn document_evaluate<'js>(
 
 // ---- navigator ----
 
+/// `Config::user_agent`, the string the core also sends as the `User-Agent` header.
+fn ua_string(ctx: &Ctx) -> Result<String> {
+    dom(ctx, |cx| cx.user_agent.to_owned())
+}
+
+/// The major version after `Chrome/` in the user agent, if it names Chrome.
+fn chrome_major(ua: &str) -> Option<&str> {
+    let v = ua.split("Chrome/").nth(1)?.split('.').next()?;
+    (!v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())).then_some(v)
+}
+
 fn user_agent<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
-    if let Some(ua) = &shared(ctx)?.user_agent {
-        return string(ctx, ua);
-    }
+    string(ctx, &ua_string(ctx)?)
+}
+
+/// The user agent without `Mozilla/`, as browsers report it.
+fn app_version<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    let ua = ua_string(ctx)?;
+    string(ctx, ua.strip_prefix("Mozilla/").unwrap_or(&ua))
+}
+
+/// Chrome's vendor, when the user agent says Chrome; empty otherwise.
+fn vendor<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    let ua = ua_string(ctx)?;
     string(
         ctx,
-        concat!(
-            "Mozilla/5.0 (compatible; embedded-browser/",
-            env!("CARGO_PKG_VERSION"),
-            ")"
-        ),
+        if chrome_major(&ua).is_some() {
+            "Google Inc."
+        } else {
+            ""
+        },
     )
+}
+
+fn platform<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    string(ctx, "Linux")
+}
+
+/// `navigator.userAgentData` (the basics: `brands`, `mobile`, `platform`), only when the user
+/// agent says Chrome, with the version it names.
+fn user_agent_data<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    let ua = ua_string(ctx)?;
+    let Some(major) = chrome_major(&ua) else {
+        return undefined(ctx);
+    };
+    let brands = rquickjs::Array::new(ctx.clone())?;
+    for (i, brand) in ["Chromium", "Google Chrome"].into_iter().enumerate() {
+        let b = Object::new(ctx.clone())?;
+        b.set("brand", brand)?;
+        b.set("version", major)?;
+        brands.set(i, b)?;
+    }
+    let o = Object::new(ctx.clone())?;
+    o.set("brands", brands)?;
+    o.set("mobile", false)?;
+    o.set("platform", "Linux")?;
+    Ok(o.into_value())
 }
 
 fn zero<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
@@ -934,6 +979,10 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(On::Storage, c"length", Read::Js(storage_length)),
     // ---- navigator ----
     Member::get(On::Navigator, c"userAgent", Read::Js(user_agent)),
+    Member::get(On::Navigator, c"appVersion", Read::Js(app_version)),
+    Member::get(On::Navigator, c"vendor", Read::Js(vendor)),
+    Member::get(On::Navigator, c"platform", Read::Js(platform)),
+    Member::get(On::Navigator, c"userAgentData", Read::Js(user_agent_data)),
     Member::get(On::Navigator, c"language", Read::Js(language)),
     Member::get(On::Navigator, c"onLine", Read::Js(on_line)),
     // ---- crypto ----

@@ -1,0 +1,8 @@
+# The HTTPS test only (feature https-test, scripts/qemu-s3-browser.sh mode https), on top of
+# sdkconfig.defaults: the job's throwaway test CA, generated per run and written to /out/tls by the
+# script, joins the certificate bundle, so EspNet's crt_bundle_attach verifies the test server as
+# it would a public one. Never in a gated or shipped image.
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="/out/tls/ca.pem"
+# `.local` names as mDNS queries (as the real boards); the test tries eb-test.local.
+CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES=y

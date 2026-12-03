@@ -7,7 +7,7 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0001](0001-std-only-esp-idf-targets.md) | Engine targets ESP-IDF std only | Accepted |
 | [0002](0002-blitz-engine-stack.md) | Blitz as the engine stack | Accepted (owner decision after M0, 2026-11-27) |
 | [0003](0003-core-api-single-dom-thread.md) | Core API on a single DOM thread (the API as built: [docs/api.md](../api.md)) | Accepted |
-| [0004](0004-js-hybrid-strategy.md) | Hybrid JavaScript strategy (amended 2026-11-30: QuickJS-ng accepted as the engine, JS on the S3 too) | Accepted for the on-device engine; remote mode Proposed |
+| [0004](0004-js-hybrid-strategy.md) | Hybrid JavaScript strategy (amended 2026-11-30: QuickJS-ng accepted as the engine, JS on the S3 too) | Accepted for the on-device engine; remote-mode clause superseded by 0019 |
 | [0005](0005-licensing.md) | Licensing and corpus policy | Accepted (deny part superseded by 0008) |
 | [0006](0006-build-in-docker.md) | Build firmware in Docker | Accepted |
 | [0007](0007-xtensa-fork-and-soft-atomics.md) | Xtensa: fearless_simd fork and software atomics | Accepted |
@@ -20,3 +20,4 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0014](0014-cut-documents-and-scaled-images.md) | Cut documents at the download limit, and decode images scaled in the core | Accepted (owner, 2026-12-01) |
 | [0015](0015-paint-fidelity.md) | Paint fidelity tiers | Accepted (owner and advisor, 2026-12-01) |
 | [0018](0018-lazy-function-bodies.md) | Lazy function bodies from stored bytecode | Proposed |
+| [0019](0019-home-assistant-through-general-browser-features.md) | Home Assistant through general browser features (supersedes 0004's remote mode) | Accepted (owner, 2026-12-03) |

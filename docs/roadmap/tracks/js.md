@@ -11,6 +11,7 @@ Scope: on-device JS and remote mode.
 flowchart TB
     js_no_js_in_v1{{"✔ No JavaScript in v1"}}
     js_host_spike[/"✔ Run corpus scripts<br/>in QuickJS"/]
+    js_j3_remote_mode["↷ Remote browser mode"]
     js_rust_engine_boa[/"✖ Boa as the device JS<br/>engine"/]
     js_rust_engine_nova[/"✖ Nova as the device<br/>JS engine"/]
     js_rust_engine_brimstone[/"✖ Brimstone as the<br/>device JS engine"/]
@@ -25,7 +26,7 @@ flowchart TB
     js_defect_j2_hook_review>"✔ Script hook review<br/>gaps"]
     js_shared_budget["✔ Page and scripts<br/>share one budget"]
     js_j2_quickjs_host["✔ QuickJS script host<br/>and size probe"]
-    js_decide_j2_s3_flash{{"✔ Make room for J2 on<br/>S3"}}
+    js_decide_j2_s3_flash{{"✔ Make room for<br/>scripts on S3"}}
     js_lean_bindings["✔ Table-driven<br/>bindings for the S3"]
     js_decide_j2_s3_fonts{{"✔ Choose the S3's font<br/>coverage"}}
     js_j2_dom_bindings["✔ DOM bindings and<br/>events for scripts"]
@@ -33,23 +34,42 @@ flowchart TB
     js_j2_corpus_soak[/"✔ Corpus pages and a<br/>simulated day"/]
     js_defect_esphome_log_stop>"✔ ESPHome v1's log<br/>stops the page"]
     js_defect_node_flood_slab>"✔ Script node floods<br/>passed the cap"]
+    js_ha_real_measure[/"✔ Home Assistant's<br/>real frontend measured"/]
+    js_web_components["✔ Custom elements and<br/>shadow shim"]
+    js_modules["✔ ES modules and<br/>inserted scripts"]
+    js_decide_slow_big_sites{{"✔ Slow big sites are<br/>acceptable"}}
+    js_lazy_functions["✔ Lazy function bodies"]
+    js_decide_user_agent{{"✔ Look like Chrome"}}
+    js_time_limits_per_board["▶ Script time limits<br/>per board"]
+    js_user_agent["▶ Chrome-like user<br/>agent"]
     js_defect_s3_gcc_mismatch>"⚠ Mixed GCC releases<br/>on the ESP32-S3"]
-    js_j1_quickjs_on_p4[/"⛔ J1 QuickJS on the P4"/]
-    js_gc_pause_on_p4[/"⛔ Measure GC pauses on<br/>the P4"/]
+    js_j1_quickjs_on_p4[/"⛔ QuickJS on the P4<br/>board"/]
+    js_j2_bytecode_cache["↷ Cache compiled<br/>scripts on storage"]
+    js_store["⏳ Compiled scripts in<br/>the store"]
+    js_gc_pause_on_p4[/"⛔ Measure garbage-<br/>collection pauses on<br/>P4"/]
     js_defect_noscript_shown>"⚠ Noscript text shows<br/>when scripts run"]
     js_j2_on_device["○ Scripts in the board<br/>firmware"]
     js_j2_hardware_targets[/"⛔ P4 script speed and<br/>soak"/]
-    js_j2_bytecode_cache["⛔ Cache compiled<br/>scripts on storage"]
     js_j2_minimal_dom_apis["⛔ Scripts for small<br/>dashboard pages"]
-    js_j3_remote_mode["⏸ J3 remote browser<br/>mode"]
-    js_j4_auto_mode["⏸ J4 auto local or<br/>remote mode"]
+    js_j4_auto_mode["↷ Automatic local or<br/>remote mode"]
+    js_decide_ha_general_features{{"✔ Home Assistant<br/>through general<br/>features"}}
+    js_ha_real_fit["▶ Home Assistant's<br/>frontend fits the P4"]
     js_esphome_p4_handler_time[/"⛔ ESPHome log handler<br/>time on P4"/]
-    js_no_js_in_v1 ~~~ js_rust_engine_boa
+    js_store_sd_board[/"⛔ Script store on an<br/>SD board"/]
+    js_store_hw_time[/"⛔ Store load times on<br/>the P4"/]
+    js_lazy_header_trim["○ Slimmer lazy<br/>function headers"]
+    js_lazy_atoms["○ Load atoms on demand"]
+    js_lazy_p4_time[/"○ Lazy loading time on<br/>the P4"/]
+    js_intl_native["○ Native Intl in the<br/>engine"]
+    js_observers["○ MutationObserver and<br/>ResizeObserver"]
+    js_defect_p4_js_stack>"⚠ Script stack<br/>overflow on host build"]
+    js_no_js_in_v1 ~~~ js_j3_remote_mode
+    js_host_spike ~~~ js_rust_engine_boa
     js_host_spike ~~~ js_rust_engine_nova
-    js_host_spike ~~~ js_rust_engine_brimstone
+    js_j3_remote_mode ~~~ js_rust_engine_brimstone
     js_rust_engine_boa ~~~ js_rust_engine_viperjs
     js_rust_engine_nova ~~~ js_rust_engine_viperjs
-    js_rust_engine_brimstone ~~~ js_rust_engine_viperjs
+    js_rust_engine_brimstone ~~~ js_engine_bakeoff
     js_rust_engine_viperjs ~~~ js_engine_bakeoff
     js_engine_bakeoff ~~~ js_engine_quickjs_ng
     js_engine_bakeoff ~~~ js_on_device_s3
@@ -73,20 +93,43 @@ flowchart TB
     js_j2_network_apis ~~~ js_j2_corpus_soak
     js_j2_corpus_soak ~~~ js_defect_esphome_log_stop
     js_j2_corpus_soak ~~~ js_defect_node_flood_slab
-    js_j2_corpus_soak ~~~ js_defect_s3_gcc_mismatch
-    js_defect_esphome_log_stop ~~~ js_j1_quickjs_on_p4
-    js_defect_node_flood_slab ~~~ js_j1_quickjs_on_p4
-    js_defect_s3_gcc_mismatch ~~~ js_j1_quickjs_on_p4
-    js_j1_quickjs_on_p4 ~~~ js_gc_pause_on_p4
-    js_j1_quickjs_on_p4 ~~~ js_defect_noscript_shown
-    js_j1_quickjs_on_p4 ~~~ js_j2_on_device
-    js_gc_pause_on_p4 ~~~ js_j2_hardware_targets
-    js_defect_noscript_shown ~~~ js_j2_bytecode_cache
-    js_j2_on_device ~~~ js_j2_bytecode_cache
+    js_j2_corpus_soak ~~~ js_ha_real_measure
+    js_defect_esphome_log_stop ~~~ js_web_components
+    js_defect_node_flood_slab ~~~ js_modules
+    js_ha_real_measure ~~~ js_decide_slow_big_sites
+    js_web_components ~~~ js_lazy_functions
+    js_modules ~~~ js_decide_user_agent
+    js_decide_slow_big_sites ~~~ js_time_limits_per_board
+    js_lazy_functions ~~~ js_user_agent
+    js_decide_user_agent ~~~ js_defect_s3_gcc_mismatch
+    js_time_limits_per_board ~~~ js_j1_quickjs_on_p4
+    js_user_agent ~~~ js_j2_bytecode_cache
+    js_defect_s3_gcc_mismatch ~~~ js_j2_bytecode_cache
+    js_j1_quickjs_on_p4 ~~~ js_j2_bytecode_cache
+    js_j2_bytecode_cache ~~~ js_store
+    js_j2_bytecode_cache ~~~ js_gc_pause_on_p4
+    js_j2_bytecode_cache ~~~ js_defect_noscript_shown
+    js_store ~~~ js_j2_on_device
+    js_gc_pause_on_p4 ~~~ js_j2_on_device
+    js_defect_noscript_shown ~~~ js_j2_on_device
+    js_j2_on_device ~~~ js_j2_hardware_targets
     js_j2_hardware_targets ~~~ js_j2_minimal_dom_apis
-    js_j2_bytecode_cache ~~~ js_j3_remote_mode
     js_j2_minimal_dom_apis ~~~ js_j4_auto_mode
-    js_j3_remote_mode ~~~ js_esphome_p4_handler_time
+    js_j4_auto_mode ~~~ js_decide_ha_general_features
+    js_decide_ha_general_features ~~~ js_ha_real_fit
+    js_decide_ha_general_features ~~~ js_esphome_p4_handler_time
+    js_decide_ha_general_features ~~~ js_store_sd_board
+    js_ha_real_fit ~~~ js_store_hw_time
+    js_esphome_p4_handler_time ~~~ js_lazy_header_trim
+    js_store_sd_board ~~~ js_lazy_atoms
+    js_store_hw_time ~~~ js_lazy_p4_time
+    js_lazy_header_trim ~~~ js_intl_native
+    js_lazy_atoms ~~~ js_observers
+    js_lazy_p4_time ~~~ js_defect_p4_js_stack
+    js_intl_native ~~~ js_defect_p4_js_stack
+    js_observers ~~~ js_defect_p4_js_stack
+    js_host_spike --> js_j3_remote_mode
+    js_j3_remote_mode -.-> js_decide_ha_general_features
     js_host_spike --> js_rust_engine_boa
     js_host_spike --> js_rust_engine_nova
     js_host_spike --> js_rust_engine_brimstone
@@ -115,21 +158,43 @@ flowchart TB
     js_j2_corpus_soak -.-> js_defect_esphome_log_stop
     js_j2_corpus_soak --> js_defect_esphome_log_stop
     js_j2_corpus_soak --> js_defect_node_flood_slab
+    js_j2_corpus_soak --> js_ha_real_measure
+    js_j2_dom_bindings --> js_web_components
+    js_j2_dom_bindings --> js_modules
+    js_decide_slow_big_sites --> js_lazy_functions
+    js_ha_real_measure --> js_lazy_functions
+    js_modules --> js_time_limits_per_board
+    js_decide_user_agent --> js_user_agent
     js_quickjs_emulated --> js_defect_s3_gcc_mismatch
     js_quickjs_emulated --> js_j1_quickjs_on_p4
+    js_j2_corpus_soak --> js_j2_bytecode_cache
+    js_j1_quickjs_on_p4 --> js_j2_bytecode_cache
+    js_j2_bytecode_cache -.-> js_store
+    js_lazy_functions --> js_store
+    js_modules --> js_store
     js_j1_quickjs_on_p4 --> js_gc_pause_on_p4
     js_j2_script_hook --> js_defect_noscript_shown
     js_j2_corpus_soak --> js_j2_on_device
     js_j2_on_device --> js_j2_hardware_targets
     js_j1_quickjs_on_p4 --> js_j2_hardware_targets
-    js_j2_corpus_soak --> js_j2_bytecode_cache
-    js_j1_quickjs_on_p4 --> js_j2_bytecode_cache
     js_j2_hardware_targets --> js_j2_minimal_dom_apis
-    js_host_spike --> js_j3_remote_mode
     js_j2_minimal_dom_apis --> js_j4_auto_mode
     js_j3_remote_mode --> js_j4_auto_mode
+    js_j4_auto_mode -.-> js_decide_ha_general_features
+    js_ha_real_measure --> js_decide_ha_general_features
+    js_lazy_functions --> js_ha_real_fit
+    js_modules --> js_ha_real_fit
+    js_web_components --> js_ha_real_fit
+    js_decide_ha_general_features --> js_ha_real_fit
     js_j2_on_device --> js_esphome_p4_handler_time
-    linkStyle 57,68 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    js_store --> js_store_sd_board
+    js_store --> js_store_hw_time
+    js_lazy_functions --> js_lazy_header_trim
+    js_lazy_functions --> js_lazy_atoms
+    js_lazy_functions --> js_lazy_p4_time
+    js_ha_real_measure --> js_intl_native
+    js_web_components --> js_observers
+    linkStyle 81,92 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -144,15 +209,16 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class js_no_js_in_v1,js_engine_quickjs_ng,js_on_device_s3,js_decide_j2_design,js_decide_j2_s3_flash,js_decide_j2_s3_fonts decided
+    class js_no_js_in_v1,js_engine_quickjs_ng,js_on_device_s3,js_decide_j2_design,js_decide_j2_s3_flash,js_decide_j2_s3_fonts,js_decide_slow_big_sites,js_decide_user_agent,js_decide_ha_general_features decided
     class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host mixed
-    class js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs dead
+    class js_j3_remote_mode,js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs,js_j2_bytecode_cache,js_j4_auto_mode dead
     class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review,js_defect_esphome_log_stop,js_defect_node_flood_slab succ
-    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak unrated
-    class js_defect_s3_gcc_mismatch,js_defect_noscript_shown finding
-    class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_j2_bytecode_cache,js_j2_minimal_dom_apis,js_esphome_p4_handler_time blocked
-    class js_j2_on_device next
-    class js_j3_remote_mode,js_j4_auto_mode parked
+    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions unrated
+    class js_time_limits_per_board,js_user_agent,js_ha_real_fit inprog
+    class js_defect_s3_gcc_mismatch,js_defect_noscript_shown,js_defect_p4_js_stack finding
+    class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_j2_minimal_dom_apis,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time blocked
+    class js_store waiting
+    class js_j2_on_device,js_lazy_header_trim,js_lazy_atoms,js_lazy_p4_time,js_intl_native,js_observers next
 ```
 <!-- END GENERATED: track-js -->
 
@@ -172,8 +238,8 @@ flowchart TB
 | `js-on-device-s3` | JavaScript on the S3 boards too | owner-decision | owner | done | n/a | 2026-11-30 | 2026-11-30 | js-engine-bakeoff |  |  |  | docs/adr/0004-js-hybrid-strategy.md |
 | `js-quickjs-emulated` | QuickJS runs in the emulators | experiment | docker | done | successful | 2026-11-30 | 2026-11-30 | js-engine-quickjs-ng, js-on-device-s3 |  |  | QuickJS-ng adds 0.51 MiB on the P4 and 0.45 MiB on the S3 (7.65 of 8 MiB), idles at 152 KB and ends runaway scripts as JS errors; load times only estimated | docs/js/quickjs-emulated.md; crates/embedded-browser-js; scripts/esp-cc-env.sh |
 | `js-defect-s3-gcc-mismatch` | Mixed GCC releases on the ESP32-S3 | defect | docker | next | unrated |  |  | js-quickjs-emulated |  |  |  | docs/js/quickjs-emulated.md |
-| `js-j1-quickjs-on-p4` | J1 QuickJS on the P4 | experiment | hardware | blocked | unrated |  |  | js-host-spike, js-engine-bakeoff, js-quickjs-emulated, plat-h1-p4-gate |  |  |  |  |
-| `js-gc-pause-on-p4` | Measure GC pauses on the P4 | experiment | hardware | blocked | unrated |  |  | js-j1-quickjs-on-p4 |  |  |  |  |
+| `js-j1-quickjs-on-p4` | QuickJS on the P4 board | experiment | hardware | blocked | unrated |  |  | js-host-spike, js-engine-bakeoff, js-quickjs-emulated, plat-h1-p4-gate |  |  |  |  |
+| `js-gc-pause-on-p4` | Measure garbage-collection pauses on P4 | experiment | hardware | blocked | unrated |  |  | js-j1-quickjs-on-p4 |  |  |  |  |
 | `js-decide-j2-design` | Accept the page-script design | owner-decision | owner | done | n/a | 2026-11-30 | 2026-12-01 | js-quickjs-emulated |  |  |  | docs/js/j2-design.md; docs/adr/0011-script-host-on-the-dom-thread.md |
 | `js-j2-script-hook` | Script hook in the core | feature | host | done | successful | 2026-12-01 | 2026-12-01 | js-decide-j2-design |  | js-defect-j2-hook-review | Scripts collected after the cut and handed to a host with a DOM facade; pages without a host unchanged | docs/js/j2-design.md; docs/adr/0003-core-api-single-dom-thread.md; crates/embedded-browser/src/script.rs; crates/embedded-browser/src/dom.rs; crates/embedded-browser/src/script_tests.rs; PR #40 |
 | `js-j2-net-streams` | Streaming connections on the network seam | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | js-decide-j2-design |  |  |  | docs/js/j2-design.md; crates/embedded-browser/src/net.rs; crates/embedded-browser/src/wire.rs; crates/embedded-browser/src/fixture.rs; crates/embedded-browser-sim/src/net.rs |
@@ -181,7 +247,7 @@ flowchart TB
 | `js-defect-noscript-shown` | Noscript text shows when scripts run | defect | host | next | unrated |  |  | js-j2-script-hook |  |  |  | docs/js/j2-design.md |
 | `js-shared-budget` | Page and scripts share one budget | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | js-j2-script-hook |  |  | Page ledger plus live JS bytes within page_heap; the first cut keeps the js_heap hold-back, released at start | PR #50; docs/adr/0011-script-host-on-the-dom-thread.md; docs/js/j2-design.md; crates/embedded-browser/src/script_tests.rs; tools/measure/src/heap_script.rs |
 | `js-j2-quickjs-host` | QuickJS script host and size probe | feature | host | done | mixed | 2026-12-01 | 2026-12-01 | js-j2-script-hook |  |  | Scripts run in QuickJS on the DOM thread; the S3 probe shows the rest of J2 does not fit 8 MiB as designed | docs/js/j2-design.md; crates/embedded-browser-js/src/host.rs; crates/embedded-browser-js/src/host/bind.rs; crates/embedded-browser-js/src/host/tests.rs; testpages/js/stack-probe.html; PR #44 |
-| `js-decide-j2-s3-flash` | Make room for J2 on S3 | owner-decision | owner | done | n/a | 2026-12-01 | 2026-12-01 | js-j2-quickjs-host |  |  |  | docs/js/j2-design.md |
+| `js-decide-j2-s3-flash` | Make room for scripts on S3 | owner-decision | owner | done | n/a | 2026-12-01 | 2026-12-01 | js-j2-quickjs-host |  |  |  | docs/js/j2-design.md |
 | `js-lean-bindings` | Table-driven bindings for the S3 | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | js-decide-j2-s3-flash |  |  | Members cost 0.07-0.36 KB instead of 1.35 KB and 144 KB are left on the S3, still not enough for all of J2 with margin | docs/js/j2-design.md; crates/embedded-browser-js/src/host/table.rs; crates/embedded-browser-js/src/host/bind.rs |
 | `js-decide-j2-s3-fonts` | Choose the S3's font coverage | owner-decision | owner | done | n/a | 2026-12-01 | 2026-12-01 | js-lean-bindings |  |  |  | docs/js/j2-design.md |
 | `js-j2-dom-bindings` | DOM bindings and events for scripts | feature | host | done | unrated | 2026-12-01 | 2026-12-02 | js-j2-quickjs-host, plat-s3-font-subset |  |  | Scripts read and change the page through one wrapper per node, with events, inline handlers and stubs; the dashboard's template cards render and toggle | docs/js/j2-design.md; crates/embedded-browser-js/src/host/node.rs; crates/embedded-browser-js/src/host/events.rs; crates/embedded-browser-js/src/host/tests/dom.rs; PR #65 |
@@ -190,12 +256,31 @@ flowchart TB
 | `js-defect-esphome-log-stop` | ESPHome v1's log stops the page | defect | host | done | unrated | 2026-12-02 | 2026-12-02 | js-j2-corpus-soak |  |  | Charges only grew between cut checks and a refused write re-added the log; fixed by recounting, neutral refusals and a JS claim. ESPHome runs the day, its log stops at 3,569 nodes. | PR #78; docs/js/j2-design.md; crates/embedded-browser-js/src/host/soak_tests.rs |
 | `js-j2-on-device` | Scripts in the board firmware | feature | docker | next | unrated |  |  | js-j2-corpus-soak, js-j2-net-streams |  |  |  |  |
 | `js-j2-hardware-targets` | P4 script speed and soak | experiment | hardware | blocked | unrated |  |  | js-j2-on-device, js-j1-quickjs-on-p4 |  |  |  |  |
-| `js-j2-bytecode-cache` | Cache compiled scripts on storage | feature | host | blocked | unrated |  |  | js-j2-corpus-soak, js-j1-quickjs-on-p4 |  |  |  |  |
+| `js-j2-bytecode-cache` | Cache compiled scripts on storage | feature | host | abandoned | superseded | 2026-12-02 | 2026-12-03 | js-j2-corpus-soak, js-j1-quickjs-on-p4 | js-store |  |  | PR #96 |
 | `js-j2-minimal-dom-apis` | Scripts for small dashboard pages | feature | host | blocked | unrated |  |  | js-j2-on-device, js-j2-hardware-targets, eng-select-and-range-inputs |  |  |  |  |
-| `js-j3-remote-mode` | J3 remote browser mode | feature | docker | parked | unrated |  |  | js-host-spike |  |  |  |  |
-| `js-j4-auto-mode` | J4 auto local or remote mode | feature | host | parked | unrated |  |  | js-j2-minimal-dom-apis, js-j3-remote-mode |  |  |  |  |
+| `js-j3-remote-mode` | Remote browser mode | feature | docker | abandoned | superseded | 2026-11-27 | 2026-12-03 | js-host-spike | js-decide-ha-general-features |  |  | docs/adr/0019-home-assistant-through-general-browser-features.md |
+| `js-j4-auto-mode` | Automatic local or remote mode | feature | host | abandoned | superseded | 2026-11-27 | 2026-12-03 | js-j2-minimal-dom-apis, js-j3-remote-mode | js-decide-ha-general-features |  |  | docs/adr/0019-home-assistant-through-general-browser-features.md |
 | `js-defect-node-flood-slab` | Script node floods passed the cap | defect | host | done | unrated | 2026-12-02 | 2026-12-02 | js-j2-corpus-soak |  |  | Element count capped; slab growth charged | PR #78; crates/embedded-browser/src/dom.rs |
 | `js-esphome-p4-handler-time` | ESPHome log handler time on P4 | experiment | docker | blocked | unrated |  |  | js-j2-on-device |  |  |  | docs/js/j2-design.md |
+| `js-ha-real-measure` | Home Assistant's real frontend measured | experiment | host | done | unrated | 2026-12-02 | 2026-12-03 | js-j2-corpus-soak |  |  | 1.78 of 4.30 MiB of loaded JS runs | PR #88; PR #91; docs/js/home-assistant-real.md |
+| `js-web-components` | Custom elements and shadow shim | feature | host | done | unrated | 2026-12-02 | 2026-12-03 | js-j2-dom-bindings |  |  |  | PR #93; docs/js/j2-design.md |
+| `js-modules` | ES modules and inserted scripts | feature | host | done | unrated | 2026-12-02 | 2026-12-03 | js-j2-dom-bindings |  |  | +30,400 B S3 flash with the feature on | PR #94; docs/js/j2-design.md |
+| `js-decide-slow-big-sites` | Slow big sites are acceptable | owner-decision | owner | done | n/a | 2026-12-03 | 2026-12-03 |  |  |  |  | docs/adr/0018-lazy-function-bodies.md; PR #95; PR #96 |
+| `js-lazy-functions` | Lazy function bodies | feature | host | done | unrated | 2026-12-03 | 2026-12-03 | js-j2-quickjs-host, js-decide-slow-big-sites, js-ha-real-measure |  |  | -11.5 to -11.7 MB heap on Home Assistant's frontend | PR #95; docs/adr/0018-lazy-function-bodies.md; docs/js/lazy-functions.md |
+| `js-decide-ha-general-features` | Home Assistant through general features | owner-decision | owner | done | n/a | 2026-12-03 | 2026-12-03 | js-ha-real-measure |  |  |  | docs/adr/0019-home-assistant-through-general-browser-features.md |
+| `js-decide-user-agent` | Look like Chrome | owner-decision | owner | done | n/a | 2026-12-03 | 2026-12-03 |  |  |  |  | PR #97; PR #98 |
+| `js-store` | Compiled scripts in the store | feature | host | in-progress | unrated | 2026-12-03 |  | js-lazy-functions, js-modules, js-decide-slow-big-sites |  |  | -7.45 MB heap at rest on Home Assistant's frontend | PR #96; docs/js/j2-design.md |
+| `js-store-sd-board` | Script store on an SD board | experiment | hardware | blocked | unrated |  |  | js-store |  |  |  |  |
+| `js-store-hw-time` | Store load times on the P4 | experiment | hardware | blocked | unrated |  |  | js-store, plat-h1-p4-gate |  |  |  |  |
+| `js-lazy-header-trim` | Slimmer lazy function headers | feature | host | next | unrated |  |  | js-lazy-functions |  |  |  | PR #95 |
+| `js-lazy-atoms` | Load atoms on demand | feature | host | next | unrated |  |  | js-lazy-functions |  |  |  | PR #95 |
+| `js-lazy-p4-time` | Lazy loading time on the P4 | experiment | docker | next | unrated |  |  | js-lazy-functions |  |  |  | PR #95 |
+| `js-ha-real-fit` | Home Assistant's frontend fits the P4 | feature | host | in-progress | unrated | 2026-12-03 |  | js-lazy-functions, js-modules, js-web-components, js-decide-ha-general-features |  |  | 53-55 MB against about 29.6 MiB free | PR #97; docs/js/ha-stock-real-host.md (branch ha-stock-host) |
+| `js-intl-native` | Native Intl in the engine | feature | host | next | unrated |  |  | js-ha-real-measure |  |  |  | docs/js/ha-stock-real-host.md (branch ha-stock-host) |
+| `js-observers` | MutationObserver and ResizeObserver | feature | host | next | unrated |  |  | js-web-components |  |  |  | PR #97 |
+| `js-time-limits-per-board` | Script time limits per board | feature | host | in-progress | unrated | 2026-12-03 |  | js-modules |  |  |  | docs/js/j2-design.md |
+| `js-user-agent` | Chrome-like user agent | feature | host | in-progress | unrated | 2026-12-03 |  | js-decide-user-agent |  |  |  | PR #98 |
+| `js-defect-p4-js-stack` | Script stack overflow on host build | defect | host | next | unrated |  |  |  |  |  |  | PR #97 |
 
 ### Details per node
 
@@ -212,8 +297,8 @@ flowchart TB
 | `js-on-device-s3` | JavaScript on the S3 boards too |  |  | The owner decided that the S3 boards also run JavaScript on the device, although their flash is nearly full; room comes from trimming elsewhere, and raising the 8 MiB image budget needs the owner's approval. |  |  |  |  |  |
 | `js-quickjs-emulated` | QuickJS runs in the emulators | In the emulators QuickJS-ng builds for both chips, fits their flash, stays far under J1's idle RAM limit and ends every runaway script as a JS error. | QuickJS-ng adds 0.51 MiB on the P4 and 0.45 MiB on the S3 (7.65 of 8 MiB), idles at 152 KB and ends runaway scripts as JS errors; load times only estimated | Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts. | Done when: firmware with the js feature builds for both chips and runs in both QEMUs to a done line, with flash added, idle RAM, corpus peak heap, 100 KB cold compile and cached-bytecode load measured against J1's targets, the runaway guards ending as JS errors, a clean realign scan on the S3 and CI size gates for both images. Result 2026-11-30: P4 +0.51 MiB, S3 +0.45 MiB (0.35 MiB left under 8 MiB with the engine, 0.12 MiB with the suite), idle heap 152 KB, htmx peak 936 KB (as M0); memory, endless loop and recursion end as JS errors on both. Speed not settled: the P4 instruction count estimates 100 KB cold at 0.22-0.44 s and cached at 15-31 ms (400 MHz, IPC 1.0-0.5; the S3's QEMU has wall clock only), so it stays open on J1. The S3 build needs -fno-pic (15 KB of DRAM otherwise) and no Atomics (S32C1I); no fork. | 2026-11-30 |  |  |  |
 | `js-defect-s3-gcc-mismatch` | Mixed GCC releases on the ESP32-S3 |  |  | On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2). | Recorded in docs/js/quickjs-emulated.md (Method, and an H1 watch item): it links and runs; pointing cc-rs at the IDF toolchain would make them one release. Fix before anything libc-related misbehaves. |  |  |  |  |
-| `js-j1-quickjs-on-p4` | J1 QuickJS on the P4 |  |  | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. | Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). Un-parked after the bake-off (docs/m0/js-engine-bakeoff.md): the emulated part is js-quickjs-emulated (docs/js/quickjs-emulated.md: builds, flash, idle RAM and runaway handling shown; load times only estimated from QEMU instruction counts); speed stays open here until H1. Keep the engine behind a small trait so a Rust engine can replace it later. |  |  |  |  |
-| `js-gc-pause-on-p4` | Measure GC pauses on the P4 |  |  | Time how long the script engine pauses to clean up a large heap on the real P4, and limit how much memory scripts may take only if that pause is too long. | From js-shared-budget (PR #50): scripts may now use whatever the page leaves, several MB. A full QuickJS GC of a 5 MB heap took 2-8 ms on the host (measure js-heap), an estimated 25-100 ms on the P4 (10-20x), against the 30 ms tick budget; QuickJS has no incremental GC, and the pacer of js-gc-threshold collects more often near the limit. Measure on hardware: the pause at 1.5, 5 and 8 MB, all live and half garbage. Only if it is too slow, cap the JS share (a ceiling on the meter's limit). |  |  |  |  |
+| `js-j1-quickjs-on-p4` | QuickJS on the P4 board |  |  | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. | Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). Un-parked after the bake-off (docs/m0/js-engine-bakeoff.md): the emulated part is js-quickjs-emulated (docs/js/quickjs-emulated.md: builds, flash, idle RAM and runaway handling shown; load times only estimated from QEMU instruction counts); speed stays open here until H1. Keep the engine behind a small trait so a Rust engine can replace it later. |  |  |  |  |
+| `js-gc-pause-on-p4` | Measure garbage-collection pauses on P4 |  |  | Time how long the script engine pauses to clean up a large heap on the real P4, and limit how much memory scripts may take only if that pause is too long. | From js-shared-budget (PR #50): scripts may now use whatever the page leaves, several MB. A full QuickJS GC of a 5 MB heap took 2-8 ms on the host (measure js-heap), an estimated 25-100 ms on the P4 (10-20x), against the 30 ms tick budget; QuickJS has no incremental GC, and the pacer of js-gc-threshold collects more often near the limit. Measure on hardware: the pause at 1.5, 5 and 8 MB, all live and half garbage. Only if it is too slow, cap the JS share (a ceiling on the meter's limit). |  |  |  |  |
 | `js-decide-j2-design` | Accept the page-script design |  |  | The owner accepted the design for running page scripts on the device, with scripts on for every site by default. | Decided 2026-12-01. The owner chose that scripts run on all sites by default: Config::scripts is the switch, defaulting to every origin including file: pages, with a list of origins or off to restrict it. The owner accepted knowingly that every page with a script, most of Wikipedia included, gets the 1.5 MB reservation and shows 17-32 % less when cut. The 1.5 MB JS reservation out of page_heap on script pages is accepted, and so are the design and ADR 0011. Decided earlier by the coordinator: the swap point above the bindings, deferred scripts after the cut, stop scripts on OOM, same-origin requests only, S3 CI gating the production js image, the bytecode cache only if hardware shows compile time matters, the WebSocket client picked in the device chunk (Rust by default). |  |  |  |  |
 | `js-j2-script-hook` | Script hook in the core | J2 chunk 1 (`js-j2-script-hook`), built as designed in docs/js/j2-design.md (ADR 0011). | Scripts collected after the cut and handed to a host with a DOM facade; pages without a host unchanged | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. | Done when: the Config::scripts policy (All by default, file: included; Origins and Off restrict it), ScriptHost, NoScripts, HostCx and the Dom facade over DocumentMutator exist (no Blitz or engine types in the API), HtmlProvider is set, scripts of the kept tree are collected in order with defer/async/module handling, a page whose cut or parse stop dropped a script runs none and is cut without the reservation, script fetches do not hold the first cut's subresource wait, every facade mutation leaves relayout damage that layout_may_change sees, js_heap is reserved on allowed script pages, detached nodes and script-written bytes are charged, fit_page no longer assumes slab slots follow parse order (marks, data-shown, slab_cost), script requests are same-origin only, next_wake exists, submit and change are synthesised, and mock-host tests cover all of it (docs/js/j2-design.md sections 0-3). Can run in parallel with js-j2-net-streams. Built 2026-12-01 (design section 11): the hook, policy, facade (50 methods), charge, slab fix and synthesised submit/change/load, with 32 mock-host tests; goldens and heap-cap unchanged. Calls recorded there: HtmlProvider used by the facade, not set on the document (iframes); HostNet::fetch returns a Result; the store through cx.net; on_stream left to js-j2-net-streams. Open: a page the cut filled leaves scripts no room for nodes. | 2026-12-01 |  |  |  |
 | `js-j2-net-streams` | Streaming connections on the network seam |  |  | Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods. | Done when: Net has defaulted open/send/close/poll_stream, Method is #[non_exhaustive] (it is not today) with Put, Delete, Patch, Head and Options, the cookie layer covers streams, SimNet implements WebSocket (tungstenite) and streaming GET, and a fixture Net replays corpus fixtures for tests (docs/js/j2-design.md section 6). Can run in parallel with js-j2-script-hook. |  |  |  |  |
@@ -221,7 +306,7 @@ flowchart TB
 | `js-defect-noscript-shown` | Noscript text shows when scripts run |  |  | A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off. | Recorded as open in docs/js/j2-design.md section 11: a parser setting (scripting_enabled). Fix: parse with scripting on for pages whose scripts will run. |  |  |  |  |
 | `js-shared-budget` | Page and scripts share one budget |  | Page ledger plus live JS bytes within page_heap; the first cut keeps the js_heap hold-back, released at start | Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit. | Built in PR #50 (owner decision 2026-12-01; ADR 0011 amendment, design section 4). JsMeter shared by host and core; the QuickJS allocator refuses past its limit; DOM writes checked against the live JS bytes and retried once after a GC; the cut asks for a GC before cutting for JS bytes. Checks: both sides in one turn never pass the room (mock-host tests); QuickJS count / allocator 1.000 at 5 MB (x86_64, wasm32); heap-cap script-fill rows pass (wasm32: Rust filler 9.87/11.06 MB, QuickJS row in CI); GC of a 5 MB heap 2-8 ms on the host, an estimated 25-100 ms on the P4, so a ceiling on the JS share is open. |  |  |  |  |
 | `js-j2-quickjs-host` | QuickJS script host and size probe | Refitted, the rest of J2 needs 285–365 KB against 117 KB left. **It does not fit as designed.** | Scripts run in QuickJS on the DOM thread; the S3 probe shows the rest of J2 does not fit 8 MiB as designed | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. | Done when: QuickJsHost creates a runtime per document, enters JS with JS_UpdateStackTop and time budgets (2 s per script, 5 s per page load, 200 ms per callback), runs timers, console and microtasks, stops a page's scripts on OOM, three interrupts or the load budget, a size probe (innerHTML, querySelector, one event) measures the S3 image delta and refits the flash table in docs/js/j2-design.md section 8 (one docker run), and the engine thread's stack high-water mark on both QEMUs sets ENGINE_STACK (planned 768 KB). Built 2026-12-01 (design section 12): host, timers, console, stop policy and 15 probe members, with host tests through the real Browser. S3 production js image: +102 KB fixed (the whole Dom facade links once a host is wired), then 1.35-1.4 KB per bound member; 117 KB left, against 285-365 KB refitted for the rest of J2. js-bench no longer fits the S3, so the S3 CI gate moved to the js image now. Stack: 456 KB (P4) and 468 KB (S3) worst case (a 200-deep tree serialised at the JS limit), 54 KB without JS, so ENGINE_STACK is 768 KB on both boards. Options for the owner in section 12 (Latin-1 fonts on the S3 about -370 KB, table-driven bindings, codecs). | 2026-12-01 |  |  |  |
-| `js-decide-j2-s3-flash` | Make room for J2 on S3 |  |  | Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed. | Decided 2026-12-01: make the bindings leaner first, with no visible loss; come back with font options only if that is not enough; budget.toml stays. Built in js-lean-bindings: not enough with the 64 KB margin, so the font choice is js-decide-j2-s3-fonts. |  |  |  |  |
+| `js-decide-j2-s3-flash` | Make room for scripts on S3 |  |  | Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed. | Decided 2026-12-01: make the bindings leaner first, with no visible loss; come back with font options only if that is not enough; budget.toml stays. Built in js-lean-bindings: not enough with the 64 KB margin, so the font choice is js-decide-j2-s3-fonts. |  |  |  |  |
 | `js-lean-bindings` | Table-driven bindings for the S3 |  | Members cost 0.07-0.36 KB instead of 1.35 KB and 144 KB are left on the S3, still not enough for all of J2 with margin | Make each script-visible property and method cost far less flash, so more of the script features fit on the S3. | Built 2026-12-01 (design section 12, the binding pattern chunks 4 and 5 use): every member is a row of one static table, served by three native trampolines (getter, setter, method) that dispatch on QuickJS's magic index; members that only use the Dom facade are plain functions over it. S3 js image, slope of 20 to 40 added getters: reflected attribute 67 B, facade row 130 B, Js row 360 B (chunk 3: 1.35-1.4 KB). QuickJS built with NDEBUG on the devices drops its asserts and dump code (JS_ComputeMemoryUsage and friends): -36.7 KB. The printf family is also used by ESP-IDF (nothing to gain); the scanf family (about 10 KB) comes from newlib tzset via QuickJS's localtime_r and needs a QuickJS patch. Fixed host cost unchanged at about 91 KB: dyn Dom links the whole facade (34 KB beyond the probe's methods), which chunks 4 and 5 need anyway. Image 8 244 272 bytes on main b165523, 144 KB left (main itself: 90 KB); NDEBUG is a call for the owner to veto (without it about 107 KB left). Rest of J2 refitted at 82-189 KB: does not fit with the 64 KB margin even at the low end (62 KB). Stack unchanged (S3 468 KB, P4 455 KB). |  |  |  |  |
 | `js-decide-j2-s3-fonts` | Choose the S3's font coverage |  |  | Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit. | Decided 2026-12-01: the owner chose the ~WGL4 subset on the S3 (Latin, Greek, Cyrillic and common symbols; 172 KB, saves about 235 KB); the P4 keeps the full fonts. The owner also accepted building QuickJS with assertions disabled (NDEBUG) on device targets only, saving 36.7 KB; host builds keep them. Built in plat-s3-font-subset. |  |  |  |  |
 | `js-j2-dom-bindings` | DOM bindings and events for scripts |  | Scripts read and change the page through one wrapper per node, with events, inline handlers and stubs; the dashboard's template cards render and toggle | Let scripts find, read and change page elements and react to taps and input, with each element keeping one identity. | Done when: wrappers with prototypes, the weak identity map with tree anchors (a detached tree is kept and collected as a whole) and the sweep work, the phase 1 DOM core and events of docs/js/j2-design.md section 5 pass host tests (inline handlers with element scope included), and the stub-and-log table is in. Can run in parallel with js-j2-network-apis. Built 2026-12-02 (design section 13): weak identity map with tree anchors (a detached root anchors itself without an edge), re-anchoring at mutation time, a sweep after each JS turn and a GC every 10 s of engine clock; about 150 table rows (phase 1 DOM core, EventTarget with capture and bubble, handler properties, inline on* handlers with element, form and document scope, style/dataset/classList as one exotic view class) and the stub-and-log table. Wrapper bytes outside the JS heap are metered on the JsMeter, so the shared budget covers them. The dashboard render() runs from the committed dashboard.js with a prelude for the phase 2-3 APIs. S3 js image: +104.9 KB against main with chunk 5 (8 220 944 B, 167.7 KB left under 8 MiB), over the 28-62 KB per-phase estimate; the rest of J2 refits at 23-86 KB, so it still fits with the 64 KB margin. |  |  |  |  |
@@ -230,10 +315,29 @@ flowchart TB
 | `js-defect-esphome-log-stop` | ESPHome v1's log stops the page |  | Charges only grew between cut checks and a refused write re-added the log; fixed by recounting, neutral refusals and a JS claim. ESPHome runs the day, its log stops at 3,569 nodes. | ESPHome's page appends every log line to one element; after about six hours its scripts are stopped and the page stops following the device, where the design says the log should just stop growing. | Fixed 2026-12-02 in PR #78. Found by the 24 h soak (design section 15): at 2 855 nodes the handler's write is refused (RangeError), a wrapper cannot be made (out of memory) and the stop policy stops the page with 283 KB of JS in use. Section 9 expects the log to stop at the cut and the page to go on. To diagnose: which page_heap the soak uses, the ledger, charge, slab term and JS used and limit at the refusal; whether a script's own page writes shrink its JS limit to what it already uses; whether the three-interrupt rule counts lifetime or consecutive interrupts (the handler's cost grows with the log, 14 ms at 2 700 nodes in release). A likely fix is a guaranteed JS floor, so a full page gives catchable write errors while scripts keep running. Done when the soak's ESPHome day ends with a running page and a bounded log. |  |  |  |  |
 | `js-j2-on-device` | Scripts in the board firmware |  |  | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. | 2026-12-02: EspNet streams done in PR #79 (EventSource, WebSocket on tungstenite without its handshake feature, about +62 KB on the S3 js image, about 95 KB left; host-tested and QEMU-verified in a probe). Open: board wiring (FlashNet and Net wrappers forward the stream calls), the S3 gate with streams reachable, the corpus in both QEMUs, block_private in EspNet. Done when: EspNet implements streams (the WebSocket client chosen by measured S3 flash: tungstenite, the owner's Rust preference, unless the room rules it out, against esp_websocket_client; a streaming GET for SSE), the js feature wires QuickJsHost and the board's script policy, the S3 size gate checks the production js image within 8 MiB (budget unchanged), and the corpus runs in both QEMUs with P4 instruction counts for load and touch-to-pixel. |  |  |  |  |
 | `js-j2-hardware-targets` | P4 script speed and soak |  |  | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. | Done when: touch-to-pixel p95 <=100ms over the corpus taps and a 24 h soak without leaks pass on the P4 (docs/js/j2-design.md section 9). |  |  |  |  |
-| `js-j2-bytecode-cache` | Cache compiled scripts on storage |  |  | Keep compiled scripts on the SD card so pages load faster, but only if the hardware shows that compiling is too slow. | Done when: only if J1 or js-j2-hardware-targets show page-script compile time missing a target: stripped bytecode is cached in BlobStore under a keyed source hash with the build id and a SipHash-128 MAC under a per-device secret kept in NVS, only a verified entry reaches the unsafe from_bytecode, and host tests cover forged, corrupt, stale-build and other-source entries (docs/js/j2-design.md section 7). If the numbers show compile time does not matter, this node is abandoned. |  |  |  |  |
+| `js-j2-bytecode-cache` | Cache compiled scripts on storage | Owner decision 2026-12-03: any site's compiled scripts may be kept on SD or flash after the first load (not HA-specific); big sites may load slowly. |  | Keep compiled scripts on the SD card so pages load faster. | Replaced on 2026-12-03 by js-store: the owner decided that any site's compiled scripts may be kept on SD or flash, no longer only if the hardware shows compiling is too slow. |  |  |  |  |
 | `js-j2-minimal-dom-apis` | Scripts for small dashboard pages |  |  | Give scripts a small DOM and the web calls small dashboards use. | Done when: querySelector, attributes, text, classList, style, events, timers, fetch/XHR, WebSocket and EventSource work, unsupported APIs are stubbed and logged, the custom dashboard, Tasmota, ESPHome v1 and htmx pages work, touch-to-pixel p95 is <=100ms and a 24h soak passes. Design: docs/js/j2-design.md (ADR 0011, Proposed); the work is split into the js-j2-* chunks, and this node is done when they are. |  |  |  |  |
-| `js-j3-remote-mode` | J3 remote browser mode |  |  | Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer. | Done when: a VNC-style client and a companion container (Chromium kiosk, Xvfb, x11vnc, usable as an HA add-on) show HA Lovelace and Grafana with touch-to-visible p95 <=150ms. |  |  |  |  |
-| `js-j4-auto-mode` | J4 auto local or remote mode |  |  | Pick local or remote rendering for each site automatically. | Done when: each origin is routed to local or remote mode based on detected customElements, attachShadow or canvas use. |  |  |  |  |
+| `js-j3-remote-mode` | Remote browser mode | Remote mode (J3) and automatic mode (J4) are out. |  | Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer. | Out since the owner decision of 2026-12-03 (ADR 0019): the panel opens Home Assistant's own URL and its stock frontend is supported through general browser features. Original aim: a VNC-style client and a companion Chromium container with touch-to-visible p95 <=150ms. |  |  |  |  |
+| `js-j4-auto-mode` | Automatic local or remote mode | Remote mode (J3) and automatic mode (J4) are out. |  | Pick local or remote rendering for each site automatically. | Out with remote mode (ADR 0019). Original aim: route each origin to local or remote mode from detected customElements, attachShadow or canvas use. |  |  |  |  |
 | `js-defect-node-flood-slab` | Script node floods passed the cap |  | Element count capped; slab growth charged | Scripts could create so many page elements that memory ran out; now the number of elements is capped. | Facade creates were bounded by bytes only; the slab's doubling and tiny text nodes passed the cap. Fixed: dom_nodes slot cap, room for slab growth, 1,610 B per script text node, recount after a cut; node flood 10.82 to 8.55 MB, new attached flood 3.36 MB (S3 1.67 MB). |  |  |  |  |
 | `js-esphome-p4-handler-time` | ESPHome log handler time on P4 |  |  | Check in the P4 emulator whether ESPHome's log handler stays under the 200 ms callback limit when its log is full. | Estimated 140-280 ms per event at 2,700-3,569 nodes on the P4 (10-20x host). Remedies if over: a lower log bound on the P4, or a callback budget that scales with what the page writes. |  |  |  |  |
+| `js-ha-real-measure` | Home Assistant's real frontend measured |  | 1.78 of 4.30 MiB of loaded JS runs | Measured how much memory and time Home Assistant's own frontend needs in QuickJS, to see whether the panel could run it. | HA 2026.11.3 demo, default dashboard plus one toggle. QuickJS 32-bit code RAM: eager 10.90 MiB, executed-only 6.13 MiB, lazy fork estimated 4.2-4.4 MiB. Live data about 13.7 MiB (upper bound); page 4,444 nodes incl. 258 shadow roots. Time (PR #91, estimates from callgrind): start-up misses the 5 s page budget by 2-10x with or without a bytecode cache; push and tap handlers are workable. The memory fit needed lean build, lazy functions, native Intl and one-screen strips. Led to the lazy-functions and stock-frontend work. |  |  |  |  |
+| `js-web-components` | Custom elements and shadow shim |  |  | Scripts can define their own page elements (custom elements), walk the page with a tree walker, and use a light-DOM stand-in for shadow DOM. | Cargo features js-custom-elements, js-dom-traversal, js-shadow-shim (js-web-components = all three), off by default and on the S3. Custom elements with lifecycle callbacks and ElementInternals; createTreeWalker, importNode, adoptNode; attachShadow returns a display:contents container with scoped adopted style sheets. Limits: j2-design.md section 18. Open in the fork: :state() and :defined matching, slot distribution. |  |  |  |  |
+| `js-modules` | ES modules and inserted scripts |  | +30,400 B S3 flash with the feature on | Pages can use script type=module with import and export, dynamic import(), and scripts that other scripts insert. | Cargo feature js-modules, off by default and off on the S3 (S3 flash +2,320 B with it off, +30,400 B on). The host fetches the static graph first (6 at a time), modules compile within the tick budget. Compile time now moves the script deadlines, with or without the feature. Per-board time limits are proposed, not built (js-time-limits-per-board). |  |  |  |  |
+| `js-decide-slow-big-sites` | Slow big sites are acceptable |  |  | The owner accepted that big sites load slowly, so lazy function bodies are built and compiled scripts of any site may be stored on SD or flash. | Decided 2026-12-03, paraphrased: build lazy function preparation in QuickJS; slow loading of big sites is acceptable; compiled scripts may be kept after the first load, for any site and not only Home Assistant. |  |  |  |  |
+| `js-lazy-functions` | Lazy function bodies |  | -11.5 to -11.7 MB heap on Home Assistant's frontend | QuickJS keeps a function's compiled body out of memory until the first call, and can drop it again, which saves most of the script memory of big sites. | Lazy load from stored bytecode, not lazy compile (ADR 0018, still Proposed). In QuickJS-ng and rquickjs forks, behind js-lazy-functions: on in the P4 js image, off on the S3. HA frontend at 32-bit: -5.9 to -6.1 MB against stripped eager bytecode. J2 corpus within +-10 KB except htmx -120 KB. Host time within about 10 %. Flash: P4 +5,840 B, S3 +9,600 B. Follow-ups: js-lazy-header-trim, js-lazy-atoms, js-lazy-p4-time, js-store. |  |  |  |  |
+| `js-decide-ha-general-features` | Home Assistant through general features |  |  | The owner decided there is nothing Home Assistant-specific in the browser or the firmware: the panel opens HA's own URL and HA's stock frontend is supported through general browser features. Remote mode is out. | Decided 2026-12-03, paraphrased: no HA code, bundle, version pin or profile; HA-lite (a page served from HA's www folder) stays only as a test fixture. Supersedes the remote-mode part of ADR 0004. Honest gap: docs/js/ha-stock-real-host.md (branch ha-stock-host, PR #97) measures 53-55 MB against about 29.6 MiB free on the P4; work is ongoing (js-ha-real-fit). |  |  |  |  |
+| `js-decide-user-agent` | Look like Chrome |  |  | The owner decided the browser identifies itself like Chrome, because sites such as Home Assistant serve an old build to an unknown browser. | Decided 2026-12-03, paraphrased: one Chrome-like user agent everywhere. With the old default, HA served its ES5 build, which stops on the launch screen (PR #97). |  |  |  |  |
+| `js-store` | Compiled scripts in the store |  | -7.45 MB heap at rest on Home Assistant's frontend | Scripts of 2 KiB or more compile once, are kept on SD or flash with integrity checks, and later loads and lazy function bodies read from the store instead of RAM. | In review. Every read is MAC-checked and a failed read drops the entry. HA harness (x86_64): at rest 51.27 to 43.82 MB; later loads compile 174-337 ms instead of 1,032 ms. Flash: P4 js +14,880 B, S3 default +176 B. The flash store on the S3 reboots in QEMU (plat-defect-s3-flash-store-reboot). |  | review of PR #96 |  |  |
+| `js-store-sd-board` | Script store on an SD board |  |  | Mount an SD card on a board that has a slot and measure card read and write times for the script store. | Proposed in PR #96. Done when: the store runs from SD on a real board and read and write times are recorded. |  |  |  |  |
+| `js-store-hw-time` | Store load times on the P4 |  |  | Measure on P4 hardware how much faster a page loads when its compiled scripts are already stored. | Proposed in PR #96. Done when: cold and warm load times of the Home Assistant frontend and a corpus page are measured on the P4. |  |  |  |  |
+| `js-lazy-header-trim` | Slimmer lazy function headers |  |  | Keep less debug data in the header each not-yet-loaded function leaves in memory. | Proposed in PR #95. Done when: header size drops and the HA frontend's heap at rest is re-measured. |  |  |  |  |
+| `js-lazy-atoms` | Load atoms on demand |  |  | Keep QuickJS's table of names (atoms) out of memory until a function needs them. | Proposed in PR #95. The HA frontend has 53,210 atoms (3.6 MB). |  |  |  |  |
+| `js-lazy-p4-time` | Lazy loading time on the P4 |  |  | Count instructions in the P4 emulator to see what lazy loading costs in time on the device. | Proposed in PR #95. Done when: QEMU instruction counts for start-up, a push and a tap, with and without lazy functions. |  |  |  |  |
+| `js-ha-real-fit` | Home Assistant's frontend fits the P4 |  | 53-55 MB against about 29.6 MiB free | Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has. | Stock HA 2026.11.3 renders login and the whole Overview in the simulator (26 hui-card). Gaps: 32-bit total 53.3 MB at rest under a cap (54.9 MB uncapped) against about 29.6 MiB free (estimate); 9.55 MB of it is the Intl polyfill's time-zone table; start-up estimated 45-126 s on the P4; layout wrong without slot distribution; icons blank (no SVG). General host fixes landed in PR #97 (not HA-specific). Done when: the Overview and a toggle work on the P4 within memory and the page time budget. Follow-ups: js-intl-native, eng-svg-path-icons, js-observers, eng-shadow-dom-upstream, js-defect-p4-js-stack. |  |  |  |  |
+| `js-intl-native` | Native Intl in the engine |  |  | Provide date, number and time-zone formatting (Intl) from native code instead of a script polyfill, which costs about 9.6 MB of memory for the time-zone table alone. | Done when: Intl.DateTimeFormat (with timeZone), NumberFormat, PluralRules and RelativeTimeFormat work natively, English first, and the HA frontend's heap is re-measured without the polyfill. |  |  |  |  |
+| `js-observers` | MutationObserver and ResizeObserver |  |  | Let scripts watch the page for changes and for size changes, as web components and UI libraries expect. | Done when: MutationObserver and ResizeObserver exist with tests and the HA frontend no longer logs them as missing. |  |  |  |  |
+| `js-time-limits-per-board` | Script time limits per board |  |  | Give each board its own limits on how long scripts may compile and run, instead of one default. | Proposed in the design doc with PR #94 (compile time now moves the deadlines). Done when: the P4 and S3 boards set their own limits and the tests cover them. |  |  |  |  |
+| `js-user-agent` | Chrome-like user agent |  |  | Every request and navigator.userAgent carry one Chrome-like string with the browser's name at the end. | In PR #98: Config::user_agent with a Chrome 130-style default; the core adds the header to every http(s) and ws(s) request, so EspNet and the simulator no longer add their own (a request carried two). navigator gets appVersion, vendor, platform and userAgentData. |  |  |  |  |
+| `js-defect-p4-js-stack` | Script stack overflow on host build |  |  | The 256 KB script stack overflowed while running Home Assistant's frontend on the host build, so the P4 may need a bigger one. | Recorded in PR #97's proposed nodes. Done when: the needed stack is measured and set for the P4 config. |  |  |  |  |
 <!-- END GENERATED: table-js -->

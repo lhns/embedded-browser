@@ -7,7 +7,6 @@
 //!                            script_bytes, document_bytes, subresource_bytes, subresources, dom_nodes
 //! --js-option name=value     override a `HostOptions` field: load_ms, script_ms, callback_ms,
 //!                            interrupts, stack, stream_queue
-//! --user-agent text         `navigator.userAgent` instead of the browser's own
 //! --seed-storage origin key file
 //!                            put `key` (the file's text) into `localStorage` for `origin` before
 //!                            the load (a test harness's login; needs `--cache-dir`)
@@ -101,8 +100,23 @@ fn size(v: &str) -> Result<usize, String> {
         _ => (v, 1),
     };
     n.parse::<usize>()
-        .map(|n| n * mul)
-        .map_err(|_| format!("bad size {v}"))
+        .ok()
+        .and_then(|n| n.checked_mul(mul))
+        .ok_or_else(|| format!("bad size {v}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::size;
+
+    #[test]
+    fn sizes_parse_and_overflow_is_an_error() {
+        assert_eq!(size("64K"), Ok(64 << 10));
+        assert_eq!(size("2m"), Ok(2 << 20));
+        assert_eq!(size("7"), Ok(7));
+        assert!(size("18446744073709551615M").is_err());
+        assert!(size("x").is_err());
+    }
 }
 
 pub fn apply_limits(args: &[String], limits: &mut Limits) -> Result<(), String> {
@@ -171,9 +185,6 @@ pub fn host<S: BlobStore>(
             "stream_queue" => options.stream_queue = n as usize,
             _ => return Err(format!("unknown --js-option {name}")),
         }
-    }
-    if let Some(i) = args.iter().position(|a| a == "--user-agent") {
-        options.user_agent = Some(args.get(i + 1).ok_or("--user-agent needs a value")?.clone());
     }
     let stats = args.iter().any(|a| a == "--stats");
     let heap_report = args.iter().any(|a| a == "--heap-report");
