@@ -1,0 +1,89 @@
+# DateTimeFormat locale negotiation: requested locale, options, resolved locale, hourCycle, hour12, calendar, numberingSystem, format(i0)
+en		en			gregory	latn	1/5/2027
+en	hour=numeric	en	h12	true	gregory	latn	3 PM
+en	hour=numeric;hour12=true	en	h12	true	gregory	latn	3 PM
+en	hourCycle=h23;hour=numeric	en	h23	false	gregory	latn	15
+en-US		en-US			gregory	latn	1/5/2027
+en-US	hour=numeric	en-US	h12	true	gregory	latn	3 PM
+en-US	hour=numeric;hour12=true	en-US	h12	true	gregory	latn	3 PM
+en-US	hourCycle=h23;hour=numeric	en-US	h23	false	gregory	latn	15
+en-GB		en-GB			gregory	latn	05/01/2027
+en-GB	hour=numeric	en-GB	h23	false	gregory	latn	15
+en-GB	hour=numeric;hour12=true	en-GB	h12	true	gregory	latn	3 pm
+en-GB	hourCycle=h23;hour=numeric	en-GB	h23	false	gregory	latn	15
+en-AU		en-AU			gregory	latn	05/01/2027
+en-AU	hour=numeric	en-AU	h12	true	gregory	latn	3 pm
+en-AU	hour=numeric;hour12=true	en-AU	h12	true	gregory	latn	3 pm
+en-AU	hourCycle=h23;hour=numeric	en-AU	h23	false	gregory	latn	15
+en-001		en-001			gregory	latn	05/01/2027
+en-001	hour=numeric	en-001	h12	true	gregory	latn	3 pm
+en-001	hour=numeric;hour12=true	en-001	h12	true	gregory	latn	3 pm
+en-001	hourCycle=h23;hour=numeric	en-001	h23	false	gregory	latn	15
+de		de			gregory	latn	5.1.2027
+de	hour=numeric	de	h23	false	gregory	latn	15 Uhr
+fr-FR		fr-FR			gregory	latn	05/01/2027
+fr-FR	hour=numeric	fr-FR	h23	false	gregory	latn	15 h
+es-419		es-419			gregory	latn	5/1/2027
+es-419	hour=numeric	es-419	h12	true	gregory	latn	3 p.m.
+ja-JP		ja-JP			gregory	latn	2027/1/5
+ja-JP	hour=numeric	ja-JP	h23	false	gregory	latn	15時
+zh-Hant-TW		zh-Hant-TW			gregory	latn	2027/1/5
+zh-Hant-TW	hour=numeric	zh-Hant-TW	h12	true	gregory	latn	下午3時
+ar-EG		ar-EG			gregory	arab	٥‏/١‏/٢٠٢٧
+ar-EG	hour=numeric	ar-EG	h12	true	gregory	arab	٣ م
+xx		de-DE			gregory	latn	5.1.2027
+xx	hour=numeric	de-DE	h23	false	gregory	latn	15 Uhr
+xx	hour=numeric;hour12=true	de-DE	h12	true	gregory	latn	3 PM
+xx	hourCycle=h23;hour=numeric	de-DE	h23	false	gregory	latn	15 Uhr
+und		de-DE			gregory	latn	5.1.2027
+und	hour=numeric	de-DE	h23	false	gregory	latn	15 Uhr
+en-GB-u-hc-h12		en-GB-u-hc-h12			gregory	latn	05/01/2027
+en-GB-u-hc-h12	hour=numeric	en-GB-u-hc-h12	h12	true	gregory	latn	3 pm
+en-GB-u-hc-h12	hour=numeric;hour12=true	en-GB-u-hc-h12	h12	true	gregory	latn	3 pm
+en-GB-u-hc-h12	hourCycle=h23;hour=numeric	en-GB	h23	false	gregory	latn	15
+en-US-u-hc-h23		en-US-u-hc-h23			gregory	latn	1/5/2027
+en-US-u-hc-h23	hour=numeric	en-US-u-hc-h23	h23	false	gregory	latn	15
+en-US-u-hc-h23	hour=numeric;hour12=true	en-US	h12	true	gregory	latn	3 PM
+en-US-u-hc-h23	hourCycle=h23;hour=numeric	en-US-u-hc-h23	h23	false	gregory	latn	15
+en-u-hc-h11		en-u-hc-h11			gregory	latn	1/5/2027
+en-u-hc-h11	hour=numeric	en-u-hc-h11	h11	true	gregory	latn	3 PM
+en-u-hc-h11	hour=numeric;hour12=true	en-u-hc-h11	h11	true	gregory	latn	3 PM
+en-u-hc-h11	hourCycle=h23;hour=numeric	en	h23	false	gregory	latn	15
+en-US-u-ca-gregory		en-US-u-ca-gregory			gregory	latn	1/5/2027
+en-US-u-ca-gregory	hour=numeric	en-US-u-ca-gregory	h12	true	gregory	latn	3 PM
+en-US-u-ca-gregory	hour=numeric;hour12=true	en-US-u-ca-gregory	h12	true	gregory	latn	3 PM
+en-US-u-ca-gregory	hourCycle=h23;hour=numeric	en-US-u-ca-gregory	h23	false	gregory	latn	15
+en-u-nu-latn		en-u-nu-latn			gregory	latn	1/5/2027
+en-u-nu-latn	hour=numeric	en-u-nu-latn	h12	true	gregory	latn	3 PM
+en-u-nu-latn	hour=numeric;hour12=true	en-u-nu-latn	h12	true	gregory	latn	3 PM
+en-u-nu-latn	hourCycle=h23;hour=numeric	en-u-nu-latn	h23	false	gregory	latn	15
+en-u-ca-buddhist		en-u-ca-buddhist			buddhist	latn	1/5/2570 BE
+en-u-ca-buddhist	hour=numeric	en-u-ca-buddhist	h12	true	buddhist	latn	3 PM
+en-u-ca-buddhist	hour=numeric;hour12=true	en-u-ca-buddhist	h12	true	buddhist	latn	3 PM
+en-u-ca-buddhist	hourCycle=h23;hour=numeric	en-u-ca-buddhist	h23	false	buddhist	latn	15
+en-u-hc-xx		en			gregory	latn	1/5/2027
+en-u-hc-xx	hour=numeric	en	h12	true	gregory	latn	3 PM
+en-u-hc-xx	hour=numeric;hour12=true	en	h12	true	gregory	latn	3 PM
+en-u-hc-xx	hourCycle=h23;hour=numeric	en	h23	false	gregory	latn	15
+en-u-nu-arab		en-u-nu-arab			gregory	arab	١/٥/٢٠٢٧
+en-u-nu-arab	hour=numeric	en-u-nu-arab	h12	true	gregory	arab	٣ PM
+en-u-nu-arab	hour=numeric;hour12=true	en-u-nu-arab	h12	true	gregory	arab	٣ PM
+en-u-nu-arab	hourCycle=h23;hour=numeric	en-u-nu-arab	h23	false	gregory	arab	١٥
+en-u-ca-gregory-hc-h24		en-u-ca-gregory-hc-h24			gregory	latn	1/5/2027
+en-u-ca-gregory-hc-h24	hour=numeric	en-u-ca-gregory-hc-h24	h24	false	gregory	latn	15
+en-u-ca-gregory-hc-h24	hour=numeric;hour12=true	en-u-ca-gregory	h12	true	gregory	latn	3 PM
+en-u-ca-gregory-hc-h24	hourCycle=h23;hour=numeric	en-u-ca-gregory	h23	false	gregory	latn	15
+en-GB-u-hc-h24-nu-latn		en-GB-u-hc-h24-nu-latn			gregory	latn	05/01/2027
+en-GB-u-hc-h24-nu-latn	hour=numeric	en-GB-u-hc-h24-nu-latn	h24	false	gregory	latn	15
+en-GB-u-hc-h24-nu-latn	hour=numeric;hour12=true	en-GB-u-nu-latn	h12	true	gregory	latn	3 pm
+en-GB-u-hc-h24-nu-latn	hourCycle=h23;hour=numeric	en-GB-u-nu-latn	h23	false	gregory	latn	15
+de-DE-u-hc-h12		de-DE-u-hc-h12			gregory	latn	5.1.2027
+de-DE-u-hc-h12	hour=numeric	de-DE-u-hc-h12	h12	true	gregory	latn	3 PM
+en-x-private		en			gregory	latn	1/5/2027
+en-x-private	hour=numeric	en	h12	true	gregory	latn	3 PM
+en-x-private	hour=numeric;hour12=true	en	h12	true	gregory	latn	3 PM
+en-x-private	hourCycle=h23;hour=numeric	en	h23	false	gregory	latn	15
+x-private		!RangeError
+x-private	hour=numeric	!RangeError
+x-private	hour=numeric;hour12=true	!RangeError
+x-private	hourCycle=h23;hour=numeric	!RangeError

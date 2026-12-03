@@ -1,0 +1,310 @@
+# Node Intl 78.2/CLDR 48.0
+of	"en"	{"type":"region","style":"long","fallback":"code"}	"DE"		Germany
+of	"en"	{"type":"region","style":"long","fallback":"code"}	"PS"		Palestinian Territories
+of	"en"	{"type":"region","style":"long","fallback":"code"}	"001"		world
+of	"en"	{"type":"region","style":"long","fallback":"code"}	"021"		Northern America
+of	"en"	{"type":"region","style":"long","fallback":"code"}	"USA"		!RangeError
+of	"en"	{"type":"region","style":"long","fallback":"code"}	"u1"		!RangeError
+of	"en"	{"type":"region","style":"long","fallback":"code"}	"CD"		Congo - Kinshasa
+of	"en"	{"type":"region","style":"long","fallback":"none"}	"MO"		Macao SAR China
+of	"en"	{"type":"region","style":"long","fallback":"none"}	"AA"		undefined
+of	"en"	{"type":"region","style":"long","fallback":"none"}	"UM"		U.S. Outlying Islands
+of	"en"	{"type":"region","style":"long","fallback":"none"}	"419"		Latin America
+of	"en"	{"type":"region","style":"long","fallback":"none"}	"021"		Northern America
+of	"en"	{"type":"region","style":"long","fallback":"none"}	"USA"		!RangeError
+of	"en"	{"type":"region","style":"long","fallback":"none"}	"1234"		!RangeError
+of	"en"	{"type":"region","style":"short","fallback":"code"}	"BA"		Bosnia
+of	"en"	{"type":"region","style":"short","fallback":"code"}	"us"		us
+of	"en"	{"type":"region","style":"short","fallback":"code"}	"142"		Asia
+of	"en"	{"type":"region","style":"short","fallback":"code"}	"12"		!RangeError
+of	"en"	{"type":"region","style":"short","fallback":"code"}	"TR"		Türkiye
+of	"en"	{"type":"region","style":"short","fallback":"code"}	"FK"		Falkland Islands
+of	"en"	{"type":"region","style":"short","fallback":"code"}	"AX"		Åland Islands
+of	"en"	{"type":"region","style":"short","fallback":"none"}	"GB"		UK
+of	"en"	{"type":"region","style":"short","fallback":"none"}	"MM"		Myanmar
+of	"en"	{"type":"region","style":"short","fallback":"none"}	"EU"		European Union
+of	"en"	{"type":"region","style":"short","fallback":"none"}	"UM"		U.S. Outlying Islands
+of	"en"	{"type":"region","style":"short","fallback":"none"}	"Us"		undefined
+of	"en"	{"type":"region","style":"short","fallback":"none"}	"005"		South America
+of	"en"	{"type":"region","style":"short","fallback":"none"}	"12"		!RangeError
+of	"en"	{"type":"region","style":"narrow","fallback":"code"}	"US"		US
+of	"en"	{"type":"region","style":"narrow","fallback":"code"}	"USA"		!RangeError
+of	"en"	{"type":"region","style":"narrow","fallback":"code"}	"CG"		Congo - Brazzaville
+of	"en"	{"type":"region","style":"narrow","fallback":"none"}	"005"		South America
+of	"en"	{"type":"region","style":"narrow","fallback":"none"}	"CG"		Congo - Brazzaville
+of	"en"	{"type":"region","style":"narrow","fallback":"none"}	"TW"		Taiwan
+of	"en-GB"	{"type":"region","style":"long","fallback":"code"}	"GB"		United Kingdom
+of	"en-GB"	{"type":"region","style":"long","fallback":"code"}	"KN"		St Kitts & Nevis
+of	"en-GB"	{"type":"region","style":"short","fallback":"code"}	"US"		US
+of	"en-GB"	{"type":"region","style":"short","fallback":"code"}	"VC"		St Vincent & the Grenadines
+of	"en-GB"	{"type":"region","style":"narrow","fallback":"code"}	"US"		US
+of	"en"	{"type":"script","style":"long","fallback":"code"}	"Zyyy"		Common
+of	"en"	{"type":"script","style":"long","fallback":"code"}	"latn"		latn
+of	"en"	{"type":"script","style":"long","fallback":"code"}	"LATN"		LATN
+of	"en"	{"type":"script","style":"long","fallback":"code"}	"Hrkt"		Japanese syllabaries
+of	"en"	{"type":"script","style":"long","fallback":"none"}	"Hant"		Traditional
+of	"en"	{"type":"script","style":"long","fallback":"none"}	"Hrkt"		Japanese syllabaries
+of	"en"	{"type":"script","style":"long","fallback":"none"}	"Lat"		!RangeError
+of	"en"	{"type":"script","style":"long","fallback":"none"}	"Hira"		Hiragana
+of	"en"	{"type":"script","style":"short","fallback":"code"}	"Hant"		Traditional
+of	"en"	{"type":"script","style":"short","fallback":"code"}	"Xsux"		S-A Cuneiform
+of	"en"	{"type":"script","style":"short","fallback":"code"}	"Zzzz"		Unknown Script
+of	"en"	{"type":"script","style":"short","fallback":"code"}	"Kana"		Katakana
+of	"en"	{"type":"script","style":"short","fallback":"none"}	"Cyrl"		Cyrillic
+of	"en"	{"type":"script","style":"short","fallback":"none"}	"Zinh"		Inherited
+of	"en"	{"type":"script","style":"short","fallback":"none"}	"latn"		undefined
+of	"en"	{"type":"script","style":"short","fallback":"none"}	"Zxxx"		Unwritten
+of	"en"	{"type":"script","style":"narrow","fallback":"code"}	"Latn"		Latin
+of	"en"	{"type":"script","style":"narrow","fallback":"code"}	"Qaaa"		Qaaa
+of	"en"	{"type":"script","style":"narrow","fallback":"none"}	"Jpan"		Japanese
+of	"en"	{"type":"script","style":"narrow","fallback":"none"}	"Hira"		Hiragana
+of	"en-GB"	{"type":"script","style":"long","fallback":"code"}	"Hans"		Simplified
+of	"en-GB"	{"type":"script","style":"short","fallback":"code"}	"Hans"		Simplified
+of	"en-GB"	{"type":"script","style":"narrow","fallback":"code"}	"Hans"		Simplified
+of	"en"	{"type":"language","style":"long","fallback":"code"}	"de-AT"		Austrian German
+of	"en"	{"type":"language","style":"long","fallback":"code"}	"es"		Spanish
+of	"en"	{"type":"language","style":"long","fallback":"code"}	"zh-Hans"		Simplified Chinese
+of	"en"	{"type":"language","style":"long","fallback":"code"}	"zh-Hant"		Traditional Chinese
+of	"en"	{"type":"language","style":"long","fallback":"code"}	"ar"		Arabic
+of	"en"	{"type":"language","style":"long","fallback":"code"}	"ff"		Fula
+of	"en"	{"type":"language","style":"long","fallback":"code"}	"en-Latn-GB"		English (Latin, United Kingdom)
+of	"en"	{"type":"language","style":"long","fallback":"code"}	"ja"		Japanese
+of	"en"	{"type":"language","style":"long","fallback":"code"}	"und-Latn"		root (Latin)
+of	"en"	{"type":"language","style":"long","fallback":"code"}	"en-"		!RangeError
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"standard"}	"en-CA"		English (Canada)
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"standard"}	"de-CH"		German (Switzerland)
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"standard"}	"pt-BR"		Portuguese (Brazil)
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"standard"}	"fil"		Filipino
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"standard"}	"yue"		Cantonese
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"standard"}	"ceb"		Cebuano
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"standard"}	"zz"		zz
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"standard"}	"en-GB-oxendict"		English (United Kingdom, Oxford English Dictionary spelling)
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"dialect"}	"en-US"		American English
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"dialect"}	"en-CA"		Canadian English
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"dialect"}	"de"		German
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"dialect"}	"es-MX"		Mexican Spanish
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"dialect"}	"zh-Hans-CN"		Chinese (Simplified, China)
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"dialect"}	"nl-BE"		Flemish
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"dialect"}	"ru"		Russian
+of	"en"	{"type":"language","style":"long","fallback":"code","languageDisplay":"dialect"}	"en-US-posix"		American English (Computer)
+of	"en"	{"type":"language","style":"long","fallback":"none"}	"zh-Hant-TW"		Chinese (Traditional, Taiwan)
+of	"en"	{"type":"language","style":"long","fallback":"none"}	"fa-AF"		Dari
+of	"en"	{"type":"language","style":"long","fallback":"none"}	"mo"		Romanian
+of	"en"	{"type":"language","style":"long","fallback":"none"}	"sw-CD"		Congo Swahili
+of	"en"	{"type":"language","style":"long","fallback":"none"}	"zz"		undefined
+of	"en"	{"type":"language","style":"long","fallback":"none"}	"xx"		undefined
+of	"en"	{"type":"language","style":"long","fallback":"none"}	"en-Latn"		English (Latin)
+of	"en"	{"type":"language","style":"long","fallback":"none"}	"hi"		Hindi
+of	"en"	{"type":"language","style":"long","fallback":"none"}	"english"		undefined
+of	"en"	{"type":"language","style":"long","fallback":"none"}	"en-x-foo"		!RangeError
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"standard"}	"fr"		French
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"standard"}	"de-CH"		German (Switzerland)
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"standard"}	"ar-001"		Arabic (world)
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"standard"}	"mo"		Romanian
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"standard"}	"sr-Latn"		Serbian (Latin)
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"standard"}	"ff"		Fula
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"standard"}	"yue"		Cantonese
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"standard"}	"zz"		undefined
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"dialect"}	"en"		English
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"dialect"}	"fr-CA"		Canadian French
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"dialect"}	"zh"		Chinese
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"dialect"}	"zh-Hans"		Simplified Chinese
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"dialect"}	"zh-Hant"		Traditional Chinese
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"dialect"}	"zz"		undefined
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"dialect"}	"root"		!RangeError
+of	"en"	{"type":"language","style":"long","fallback":"none","languageDisplay":"dialect"}	"ko"		Korean
+of	"en"	{"type":"language","style":"short","fallback":"code"}	"en-US"		US English
+of	"en"	{"type":"language","style":"short","fallback":"code"}	"fr-CH"		Swiss French
+of	"en"	{"type":"language","style":"short","fallback":"code"}	"pt-BR"		Brazilian Portuguese
+of	"en"	{"type":"language","style":"short","fallback":"code"}	"nl-BE"		Flemish
+of	"en"	{"type":"language","style":"short","fallback":"code"}	"fa-AF"		Dari
+of	"en"	{"type":"language","style":"short","fallback":"code"}	"az"		Azeri
+of	"en"	{"type":"language","style":"short","fallback":"code"}	"fil"		Filipino
+of	"en"	{"type":"language","style":"short","fallback":"code"}	"und-Latn"		root (Latin)
+of	"en"	{"type":"language","style":"short","fallback":"code"}	"english"		english
+of	"en"	{"type":"language","style":"short","fallback":"code"}	"tlh"		Klingon
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"standard"}	"fr-CH"		French (Switzerland)
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"standard"}	"zh"		Chinese
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"standard"}	"ar"		Arabic
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"standard"}	"ar-001"		Arabic (world)
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"standard"}	"sr-Latn"		Serbian (Latin)
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"standard"}	"und"		root
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"standard"}	"hi"		Hindi
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"standard"}	"en-GB-oxendict"		English (UK, Oxford English Dictionary spelling)
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"dialect"}	"en-AU"		Australian English
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"dialect"}	"en-CA"		Canadian English
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"dialect"}	"pt-PT"		European Portuguese
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"dialect"}	"zh"		Chinese
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"dialect"}	"zh-Hant-TW"		Chinese (Traditional, Taiwan)
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"dialect"}	"haw"		Hawaiian
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"dialect"}	"EN"		English
+of	"en"	{"type":"language","style":"short","fallback":"code","languageDisplay":"dialect"}	"und-Latn"		root (Latin)
+of	"en"	{"type":"language","style":"short","fallback":"none"}	"en-GB"		UK English
+of	"en"	{"type":"language","style":"short","fallback":"none"}	"zh-Hans"		Simplified Chinese
+of	"en"	{"type":"language","style":"short","fallback":"none"}	"fa-AF"		Dari
+of	"en"	{"type":"language","style":"short","fallback":"none"}	"ro-MD"		Moldavian
+of	"en"	{"type":"language","style":"short","fallback":"none"}	"az"		Azeri
+of	"en"	{"type":"language","style":"short","fallback":"none"}	"En-gb"		UK English
+of	"en"	{"type":"language","style":"short","fallback":"none"}	"en-gb"		UK English
+of	"en"	{"type":"language","style":"short","fallback":"none"}	"ko"		Korean
+of	"en"	{"type":"language","style":"short","fallback":"none"}	"e"		!RangeError
+of	"en"	{"type":"language","style":"short","fallback":"none"}	"grc"		Ancient Greek
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"standard"}	"en-UK"		English (UK)
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"standard"}	"de"		German
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"standard"}	"es-ES"		Spanish (Spain)
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"standard"}	"ar-001"		Arabic (world)
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"standard"}	"und"		undefined
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"standard"}	"en-001"		English (world)
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"standard"}	"en-US-posix"		English (US, Computer)
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"standard"}	"english"		undefined
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"dialect"}	"en-AU"		Australian English
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"dialect"}	"de-AT"		Austrian German
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"dialect"}	"es"		Spanish
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"dialect"}	"ro-MD"		Moldavian
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"dialect"}	"mo"		Romanian
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"dialect"}	"sw-CD"		Congo Swahili
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"dialect"}	"en-001"		English (world)
+of	"en"	{"type":"language","style":"short","fallback":"none","languageDisplay":"dialect"}	"en-US-posix"		US English (Computer)
+of	"en"	{"type":"language","style":"narrow","fallback":"code"}	"en"		English
+of	"en"	{"type":"language","style":"narrow","fallback":"code"}	"de"		German
+of	"en"	{"type":"language","style":"narrow","fallback":"code"}	"sr-Latn"		Serbian (Latin)
+of	"en"	{"type":"language","style":"narrow","fallback":"code"}	"ru"		Russian
+of	"en"	{"type":"language","style":"narrow","fallback":"none"}	"en-UK"		UK English
+of	"en"	{"type":"language","style":"narrow","fallback":"none"}	"es"		Spanish
+of	"en"	{"type":"language","style":"narrow","fallback":"none"}	"zh-Hans-CN"		Chinese (Simplified, China)
+of	"en"	{"type":"language","style":"narrow","fallback":"none"}	"yue"		Cantonese
+of	"en-GB"	{"type":"language","style":"long","fallback":"code"}	"ff"		Fulah
+of	"en-GB"	{"type":"language","style":"short","fallback":"code"}	"en-US"		US English
+of	"en-GB"	{"type":"language","style":"narrow","fallback":"code"}	"en"		English
+of	"en"	{"type":"currency","style":"long","fallback":"code"}	"JPY"		Japanese Yen
+of	"en"	{"type":"currency","style":"long","fallback":"code"}	"CNY"		Chinese Yuan
+of	"en"	{"type":"currency","style":"long","fallback":"code"}	"BTC"		BTC
+of	"en"	{"type":"currency","style":"long","fallback":"code"}	"BGN"		Bulgarian Lev
+of	"en"	{"type":"currency","style":"long","fallback":"none"}	"JPY"		Japanese Yen
+of	"en"	{"type":"currency","style":"long","fallback":"none"}	"CNY"		Chinese Yuan
+of	"en"	{"type":"currency","style":"long","fallback":"none"}	"XTS"		Testing Currency Code
+of	"en"	{"type":"currency","style":"long","fallback":"none"}	""		!RangeError
+of	"en"	{"type":"currency","style":"short","fallback":"code"}	"GBP"		British Pound
+of	"en"	{"type":"currency","style":"short","fallback":"code"}	"XAF"		Central African CFA Franc
+of	"en"	{"type":"currency","style":"short","fallback":"code"}	"VES"		Venezuelan Bolívar
+of	"en"	{"type":"currency","style":"short","fallback":"code"}	"CZK"		Czech Koruna
+of	"en"	{"type":"currency","style":"short","fallback":"none"}	"US"		!RangeError
+of	"en"	{"type":"currency","style":"short","fallback":"none"}	"CHF"		Swiss Franc
+of	"en"	{"type":"currency","style":"short","fallback":"none"}	"INR"		Indian Rupee
+of	"en"	{"type":"currency","style":"short","fallback":"none"}	"BGN"		Bulgarian Lev
+of	"en"	{"type":"currency","style":"narrow","fallback":"code"}	"XAF"		Central African CFA Franc
+of	"en"	{"type":"currency","style":"narrow","fallback":"code"}	"Usd"		US Dollar
+of	"en"	{"type":"currency","style":"narrow","fallback":"none"}	"USD"		US Dollar
+of	"en"	{"type":"currency","style":"narrow","fallback":"none"}	"Usd"		US Dollar
+of	"en-GB"	{"type":"currency","style":"long","fallback":"code"}	"EUR"		Euro
+of	"en-GB"	{"type":"currency","style":"short","fallback":"code"}	"EUR"		Euro
+of	"en-GB"	{"type":"currency","style":"narrow","fallback":"code"}	"USD"		US Dollar
+of	"en"	{"type":"calendar","style":"long","fallback":"code"}	"ethioaa"		Ethiopic Amete Alem Calendar
+of	"en"	{"type":"calendar","style":"long","fallback":"code"}	"indian"		Indian National Calendar
+of	"en"	{"type":"calendar","style":"long","fallback":"code"}	"islamic-umalqura"		Hijri Calendar (Umm al-Qura)
+of	"en"	{"type":"calendar","style":"long","fallback":"code"}	"islamicc"		islamicc
+of	"en"	{"type":"calendar","style":"long","fallback":"none"}	"chinese"		Chinese Calendar
+of	"en"	{"type":"calendar","style":"long","fallback":"none"}	"coptic"		Coptic Calendar
+of	"en"	{"type":"calendar","style":"long","fallback":"none"}	"roc"		Minguo Calendar
+of	"en"	{"type":"calendar","style":"long","fallback":"none"}	"foo"		undefined
+of	"en"	{"type":"calendar","style":"short","fallback":"code"}	"gregory"		Gregorian Calendar
+of	"en"	{"type":"calendar","style":"short","fallback":"code"}	"buddhist"		Buddhist Calendar
+of	"en"	{"type":"calendar","style":"short","fallback":"code"}	"indian"		Indian National Calendar
+of	"en"	{"type":"calendar","style":"short","fallback":"code"}	"islamic"		Hijri Calendar
+of	"en"	{"type":"calendar","style":"short","fallback":"none"}	"gregorian"		!RangeError
+of	"en"	{"type":"calendar","style":"short","fallback":"none"}	"ethiopic"		Ethiopic Calendar
+of	"en"	{"type":"calendar","style":"short","fallback":"none"}	"islamic-tbla"		Hijri Calendar (tabular, astronomical epoch)
+of	"en"	{"type":"calendar","style":"short","fallback":"none"}	"islamic-umalqura"		Hijri Calendar (Umm al-Qura)
+of	"en"	{"type":"calendar","style":"narrow","fallback":"code"}	"gregory"		Gregorian Calendar
+of	"en"	{"type":"calendar","style":"narrow","fallback":"code"}	"islamic-rgsa"		Hijri Calendar (Saudi Arabia, sighting)
+of	"en"	{"type":"calendar","style":"narrow","fallback":"none"}	"gregory"		Gregorian Calendar
+of	"en"	{"type":"calendar","style":"narrow","fallback":"none"}	"ethioaa"		Ethiopic Amete Alem Calendar
+of	"en-GB"	{"type":"calendar","style":"long","fallback":"code"}	"gregory"		Gregorian Calendar
+of	"en-GB"	{"type":"calendar","style":"short","fallback":"code"}	"gregory"		Gregorian Calendar
+of	"en-GB"	{"type":"calendar","style":"narrow","fallback":"code"}	"gregory"		Gregorian Calendar
+of	"en"	{"type":"dateTimeField","style":"long","fallback":"code"}	"era"		era
+of	"en"	{"type":"dateTimeField","style":"long","fallback":"code"}	"weekOfYear"		week
+of	"en"	{"type":"dateTimeField","style":"long","fallback":"code"}	"dayPeriod"		AM/PM
+of	"en"	{"type":"dateTimeField","style":"long","fallback":"none"}	"weekday"		day of the week
+of	"en"	{"type":"dateTimeField","style":"long","fallback":"none"}	"Year"		!RangeError
+of	"en"	{"type":"dateTimeField","style":"long","fallback":"none"}	"week"		!RangeError
+of	"en"	{"type":"dateTimeField","style":"short","fallback":"code"}	"day"		day
+of	"en"	{"type":"dateTimeField","style":"short","fallback":"code"}	"week"		!RangeError
+of	"en"	{"type":"dateTimeField","style":"short","fallback":"code"}	""		!RangeError
+of	"en"	{"type":"dateTimeField","style":"short","fallback":"none"}	"day"		day
+of	"en"	{"type":"dateTimeField","style":"short","fallback":"none"}	"hour"		hr.
+of	"en"	{"type":"dateTimeField","style":"short","fallback":"none"}	"foo"		!RangeError
+of	"en"	{"type":"dateTimeField","style":"narrow","fallback":"code"}	"month"		mo
+of	"en"	{"type":"dateTimeField","style":"narrow","fallback":"none"}	"month"		mo
+of	"en-GB"	{"type":"dateTimeField","style":"long","fallback":"code"}	"second"		second
+of	"en-GB"	{"type":"dateTimeField","style":"short","fallback":"code"}	"year"		yr
+of	"en"	{"type":"region"}	5		!RangeError
+of	"en"	undefined	"US"		!TypeError
+of	"en"	null	"US"		!TypeError
+of	"en"	{}	"US"		!TypeError
+of	"en"	{"type":"foo"}	"US"		!RangeError
+of	"en"	{"type":"region","style":"foo"}	"US"		!RangeError
+of	"en"	{"type":"region","fallback":"foo"}	"US"		!RangeError
+of	"en"	{"type":"language","languageDisplay":"foo"}	"US"		!RangeError
+of	"en"	{"type":"region","languageDisplay":"foo"}	"US"		!RangeError
+of	"en"	{"type":"region","localeMatcher":"foo"}	"US"		!RangeError
+of	"en"	{"type":5}	"US"		!RangeError
+of	"en"	{"type":"timeZone"}	"US"		!RangeError
+of	"en"	{"type":"collation"}	"US"		!RangeError
+of	"en"	{"type":"variant"}	"US"		!RangeError
+resolved	"en"	{"type":"region"}			{"locale":"en","style":"long","type":"region","fallback":"code"}
+resolved	"en-GB"	{"type":"region"}			{"locale":"en-GB","style":"long","type":"region","fallback":"code"}
+resolved	undefined	{"type":"region"}			{"locale":"de-DE","style":"long","type":"region","fallback":"code"}
+resolved	["xx","en-US"]	{"type":"region"}			{"locale":"en-US","style":"long","type":"region","fallback":"code"}
+resolved	"en"	{"type":"region","fallback":"none"}			{"locale":"en","style":"long","type":"region","fallback":"none"}
+resolved	"en"	{"type":"region","style":"short"}			{"locale":"en","style":"short","type":"region","fallback":"code"}
+resolved	"en"	{"type":"region","style":"short","fallback":"none"}			{"locale":"en","style":"short","type":"region","fallback":"none"}
+resolved	"en"	{"type":"region","style":"narrow"}			{"locale":"en","style":"narrow","type":"region","fallback":"code"}
+resolved	"en"	{"type":"region","style":"narrow","fallback":"none"}			{"locale":"en","style":"narrow","type":"region","fallback":"none"}
+resolved	"en"	{"type":"script"}			{"locale":"en","style":"long","type":"script","fallback":"code"}
+resolved	"en-GB"	{"type":"script"}			{"locale":"en-GB","style":"long","type":"script","fallback":"code"}
+resolved	undefined	{"type":"script"}			{"locale":"de-DE","style":"long","type":"script","fallback":"code"}
+resolved	["xx","en-US"]	{"type":"script"}			{"locale":"en-US","style":"long","type":"script","fallback":"code"}
+resolved	"en"	{"type":"script","fallback":"none"}			{"locale":"en","style":"long","type":"script","fallback":"none"}
+resolved	"en"	{"type":"script","style":"short"}			{"locale":"en","style":"short","type":"script","fallback":"code"}
+resolved	"en"	{"type":"script","style":"short","fallback":"none"}			{"locale":"en","style":"short","type":"script","fallback":"none"}
+resolved	"en"	{"type":"script","style":"narrow"}			{"locale":"en","style":"narrow","type":"script","fallback":"code"}
+resolved	"en"	{"type":"script","style":"narrow","fallback":"none"}			{"locale":"en","style":"narrow","type":"script","fallback":"none"}
+resolved	"en"	{"type":"language"}			{"locale":"en","style":"long","type":"language","fallback":"code","languageDisplay":"dialect"}
+resolved	"en-GB"	{"type":"language"}			{"locale":"en-GB","style":"long","type":"language","fallback":"code","languageDisplay":"dialect"}
+resolved	undefined	{"type":"language"}			{"locale":"de-DE","style":"long","type":"language","fallback":"code","languageDisplay":"dialect"}
+resolved	["xx","en-US"]	{"type":"language"}			{"locale":"en-US","style":"long","type":"language","fallback":"code","languageDisplay":"dialect"}
+resolved	"en"	{"type":"language","fallback":"none"}			{"locale":"en","style":"long","type":"language","fallback":"none","languageDisplay":"dialect"}
+resolved	"en"	{"type":"language","style":"short"}			{"locale":"en","style":"short","type":"language","fallback":"code","languageDisplay":"dialect"}
+resolved	"en"	{"type":"language","style":"short","fallback":"none"}			{"locale":"en","style":"short","type":"language","fallback":"none","languageDisplay":"dialect"}
+resolved	"en"	{"type":"language","style":"narrow"}			{"locale":"en","style":"narrow","type":"language","fallback":"code","languageDisplay":"dialect"}
+resolved	"en"	{"type":"language","style":"narrow","fallback":"none"}			{"locale":"en","style":"narrow","type":"language","fallback":"none","languageDisplay":"dialect"}
+resolved	"en"	{"type":"currency"}			{"locale":"en","style":"long","type":"currency","fallback":"code"}
+resolved	"en-GB"	{"type":"currency"}			{"locale":"en-GB","style":"long","type":"currency","fallback":"code"}
+resolved	undefined	{"type":"currency"}			{"locale":"de-DE","style":"long","type":"currency","fallback":"code"}
+resolved	["xx","en-US"]	{"type":"currency"}			{"locale":"en-US","style":"long","type":"currency","fallback":"code"}
+resolved	"en"	{"type":"currency","fallback":"none"}			{"locale":"en","style":"long","type":"currency","fallback":"none"}
+resolved	"en"	{"type":"currency","style":"short"}			{"locale":"en","style":"short","type":"currency","fallback":"code"}
+resolved	"en"	{"type":"currency","style":"short","fallback":"none"}			{"locale":"en","style":"short","type":"currency","fallback":"none"}
+resolved	"en"	{"type":"currency","style":"narrow"}			{"locale":"en","style":"narrow","type":"currency","fallback":"code"}
+resolved	"en"	{"type":"currency","style":"narrow","fallback":"none"}			{"locale":"en","style":"narrow","type":"currency","fallback":"none"}
+resolved	"en"	{"type":"calendar"}			{"locale":"en","style":"long","type":"calendar","fallback":"code"}
+resolved	"en-GB"	{"type":"calendar"}			{"locale":"en-GB","style":"long","type":"calendar","fallback":"code"}
+resolved	undefined	{"type":"calendar"}			{"locale":"de-DE","style":"long","type":"calendar","fallback":"code"}
+resolved	["xx","en-US"]	{"type":"calendar"}			{"locale":"en-US","style":"long","type":"calendar","fallback":"code"}
+resolved	"en"	{"type":"calendar","fallback":"none"}			{"locale":"en","style":"long","type":"calendar","fallback":"none"}
+resolved	"en"	{"type":"calendar","style":"short"}			{"locale":"en","style":"short","type":"calendar","fallback":"code"}
+resolved	"en"	{"type":"calendar","style":"short","fallback":"none"}			{"locale":"en","style":"short","type":"calendar","fallback":"none"}
+resolved	"en"	{"type":"calendar","style":"narrow"}			{"locale":"en","style":"narrow","type":"calendar","fallback":"code"}
+resolved	"en"	{"type":"calendar","style":"narrow","fallback":"none"}			{"locale":"en","style":"narrow","type":"calendar","fallback":"none"}
+resolved	"en"	{"type":"dateTimeField"}			{"locale":"en","style":"long","type":"dateTimeField","fallback":"code"}
+resolved	"en-GB"	{"type":"dateTimeField"}			{"locale":"en-GB","style":"long","type":"dateTimeField","fallback":"code"}
+resolved	undefined	{"type":"dateTimeField"}			{"locale":"de-DE","style":"long","type":"dateTimeField","fallback":"code"}
+resolved	["xx","en-US"]	{"type":"dateTimeField"}			{"locale":"en-US","style":"long","type":"dateTimeField","fallback":"code"}
+resolved	"en"	{"type":"dateTimeField","fallback":"none"}			{"locale":"en","style":"long","type":"dateTimeField","fallback":"none"}
+resolved	"en"	{"type":"dateTimeField","style":"short"}			{"locale":"en","style":"short","type":"dateTimeField","fallback":"code"}
+resolved	"en"	{"type":"dateTimeField","style":"short","fallback":"none"}			{"locale":"en","style":"short","type":"dateTimeField","fallback":"none"}
+resolved	"en"	{"type":"dateTimeField","style":"narrow"}			{"locale":"en","style":"narrow","type":"dateTimeField","fallback":"code"}
+resolved	"en"	{"type":"dateTimeField","style":"narrow","fallback":"none"}			{"locale":"en","style":"narrow","type":"dateTimeField","fallback":"none"}
+resolved	"en"	{"type":"language","languageDisplay":"standard"}			{"locale":"en","style":"long","type":"language","fallback":"code","languageDisplay":"standard"}
+resolved	"en"	{"type":"language","languageDisplay":"dialect"}			{"locale":"en","style":"long","type":"language","fallback":"code","languageDisplay":"dialect"}

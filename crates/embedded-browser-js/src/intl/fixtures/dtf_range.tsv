@@ -1,0 +1,452 @@
+# DateTimeFormat formatRange: locale, options, ms1, ms2, text, parts
+en-US		1799161629123	1799161629123	1/5/2027	M1=L1=d1=L1=y4=
+en-US		1799139600000	1799145900000	1/5/2027	M1=L1=d1=L1=y4=
+en-US		1799146800000	1799154000000	1/5/2027	M1=L1=d1=L1=y4=
+en-US		1799139600000	1805554800000	1/5/2027 – 3/20/2027	M1<L1<d1<L1<y4<L3=M1>L1>d2>L1>y4>
+en-US		1799139600000	1938416400000	1/5/2027 – 6/5/2031	M1<L1<d1<L1<y4<L3=M1>L1>d1>L1>y4>
+en-US		1799193570000	1799193630000	1/5/2027 – 1/6/2027	M1<L1<d1<L1<y4<L3=M1>L1>d1>L1>y4>
+en-US	dateStyle=short	1799139600000	1799163000000	1/5/27	M1=L1=d1=L1=y2=
+en-US	dateStyle=short	1799139600000	1799140800000	1/5/27	M1=L1=d1=L1=y2=
+en-US	dateStyle=short	1799139600000	1799506800000	1/5/27 – 1/9/27	M1<L1<d1<L1<y2<L3=M1>L1>d1>L1>y2>
+en-US	dateStyle=short	1798448400000	1798988400000	12/28/26 – 1/3/27	M2<L1<d2<L1<y2<L3=M1>L1>d1>L1>y2>
+en-US	dateStyle=short	1799139600100	1799139600600	1/5/27	M1=L1=d1=L1=y2=
+en-US	dateStyle=medium	1799161629123	1799161629123	Jan 5, 2027	M3=L1=d1=L2=y4=
+en-US	dateStyle=medium	1799139600000	1799145900000	Jan 5, 2027	M3=L1=d1=L2=y4=
+en-US	dateStyle=medium	1799146800000	1799154000000	Jan 5, 2027	M3=L1=d1=L2=y4=
+en-US	dateStyle=medium	1799139600000	1805554800000	Jan 5 – Mar 20, 2027	M3<L1<d1<L3=M3>L1>d2>L2=y4=
+en-US	dateStyle=medium	1799139600000	1938416400000	Jan 5, 2027 – Jun 5, 2031	M3<L1<d1<L2<y4<L3=M3>L1>d1>L2>y4>
+en-US	dateStyle=medium	1799193570000	1799193630000	Jan 5 – 6, 2027	M3=L1=d1<L3=d1>L2=y4=
+en-US	dateStyle=long	1799139600000	1799163000000	January 5, 2027	M7=L1=d1=L2=y4=
+en-US	dateStyle=long	1799139600000	1799140800000	January 5, 2027	M7=L1=d1=L2=y4=
+en-US	dateStyle=long	1799139600000	1799506800000	January 5 – 9, 2027	M7=L1=d1<L3=d1>L2=y4=
+en-US	dateStyle=long	1798448400000	1798988400000	December 28, 2026 – January 3, 2027	M8<L1<d2<L2<y4<L3=M7>L1>d1>L2>y4>
+en-US	dateStyle=long	1799139600100	1799139600600	January 5, 2027	M7=L1=d1=L2=y4=
+en-US	dateStyle=full	1799161629123	1799161629123	Tuesday, January 5, 2027	W7=L2=M7=L1=d1=L2=y4=
+en-US	dateStyle=full	1799139600000	1799145900000	Tuesday, January 5, 2027	W7=L2=M7=L1=d1=L2=y4=
+en-US	dateStyle=full	1799146800000	1799154000000	Tuesday, January 5, 2027	W7=L2=M7=L1=d1=L2=y4=
+en-US	dateStyle=full	1799139600000	1805554800000	Tuesday, January 5 – Saturday, March 20, 2027	W7<L2<M7<L1<d1<L3=W8>L2>M5>L1>d2>L2=y4=
+en-US	dateStyle=full	1799139600000	1938416400000	Tuesday, January 5, 2027 – Thursday, June 5, 2031	W7<L2<M7<L1<d1<L2<y4<L3=W8>L2>M4>L1>d1>L2>y4>
+en-US	dateStyle=full	1799193570000	1799193630000	Tuesday, January 5 – Wednesday, January 6, 2027	W7<L2<M7<L1<d1<L3=W9>L2>M7>L1>d1>L2=y4=
+en-US	timeStyle=short	1799139600000	1799163000000	9:00 AM – 3:30 PM	h1<L1<m2<L1<p2<L3=h1>L1>m2>L1>p2>
+en-US	timeStyle=short	1799139600000	1799140800000	9:00 – 9:20 AM	h1<L1<m2<L3=h1>L1>m2>L1=p2=
+en-US	timeStyle=short	1799139600000	1799506800000	1/5/2027, 9:00 AM – 1/9/2027, 3:00 PM	M1<L1<d1<L1<y4<L2<h1<L1<m2<L1<p2<L3=M1>L1>d1>L1>y4>L2>h1>L1>m2>L1>p2>
+en-US	timeStyle=short	1798448400000	1798988400000	12/28/2026, 9:00 AM – 1/3/2027, 3:00 PM	M2<L1<d2<L1<y4<L2<h1<L1<m2<L1<p2<L3=M1>L1>d1>L1>y4>L2>h1>L1>m2>L1>p2>
+en-US	timeStyle=short	1799139600100	1799139600600	9:00 AM	h1=L1=m2=L1=p2=
+en-US	timeStyle=medium	1799161629123	1799161629123	3:07:09 PM	h1=L1=m2=L1=s2=L1=p2=
+en-US	timeStyle=medium	1799139600000	1799145900000	9:00:00 AM – 10:45:00 AM	h1<L1<m2<L1<s2<L1<p2<L3=h2>L1>m2>L1>s2>L1>p2>
+en-US	timeStyle=medium	1799146800000	1799154000000	11:00:00 AM – 1:00:00 PM	h2<L1<m2<L1<s2<L1<p2<L3=h1>L1>m2>L1>s2>L1>p2>
+en-US	timeStyle=medium	1799139600000	1805554800000	1/5/2027, 9:00:00 AM – 3/20/2027, 3:00:00 PM	M1<L1<d1<L1<y4<L2<h1<L1<m2<L1<s2<L1<p2<L3=M1>L1>d2>L1>y4>L2>h1>L1>m2>L1>s2>L1>p2>
+en-US	timeStyle=medium	1799139600000	1938416400000	1/5/2027, 9:00:00 AM – 6/5/2031, 9:00:00 AM	M1<L1<d1<L1<y4<L2<h1<L1<m2<L1<s2<L1<p2<L3=M1>L1>d1>L1>y4>L2>h1>L1>m2>L1>s2>L1>p2>
+en-US	timeStyle=medium	1799193570000	1799193630000	1/5/2027, 11:59:30 PM – 1/6/2027, 12:00:30 AM	M1<L1<d1<L1<y4<L2<h2<L1<m2<L1<s2<L1<p2<L3=M1>L1>d1>L1>y4>L2>h2>L1>m2>L1>s2>L1>p2>
+en-US	dateStyle=short;timeStyle=short	1799139600000	1799163000000	1/5/27, 9:00 AM – 3:30 PM	M1=L1=d1=L1=y2=L2=h1<L1<m2<L1<p2<L3=h1>L1>m2>L1>p2>
+en-US	dateStyle=short;timeStyle=short	1799139600000	1799140800000	1/5/27, 9:00 – 9:20 AM	M1=L1=d1=L1=y2=L2=h1<L1<m2<L3=h1>L1>m2>L1=p2=
+en-US	dateStyle=short;timeStyle=short	1799139600000	1799506800000	1/5/27, 9:00 AM – 1/9/27, 3:00 PM	M1<L1<d1<L1<y2<L2<h1<L1<m2<L1<p2<L3=M1>L1>d1>L1>y2>L2>h1>L1>m2>L1>p2>
+en-US	dateStyle=short;timeStyle=short	1798448400000	1798988400000	12/28/26, 9:00 AM – 1/3/27, 3:00 PM	M2<L1<d2<L1<y2<L2<h1<L1<m2<L1<p2<L3=M1>L1>d1>L1>y2>L2>h1>L1>m2>L1>p2>
+en-US	dateStyle=short;timeStyle=short	1799139600100	1799139600600	1/5/27, 9:00 AM	M1=L1=d1=L1=y2=L2=h1=L1=m2=L1=p2=
+en-US	dateStyle=medium;timeStyle=short	1799161629123	1799161629123	Jan 5, 2027, 3:07 PM	M3=L1=d1=L2=y4=L2=h1=L1=m2=L1=p2=
+en-US	dateStyle=medium;timeStyle=short	1799139600000	1799145900000	Jan 5, 2027, 9:00 – 10:45 AM	M3=L1=d1=L2=y4=L2=h1<L1<m2<L3=h2>L1>m2>L1=p2=
+en-US	dateStyle=medium;timeStyle=short	1799146800000	1799154000000	Jan 5, 2027, 11:00 AM – 1:00 PM	M3=L1=d1=L2=y4=L2=h2<L1<m2<L1<p2<L3=h1>L1>m2>L1>p2>
+en-US	dateStyle=medium;timeStyle=short	1799139600000	1805554800000	Jan 5, 2027, 9:00 AM – Mar 20, 2027, 3:00 PM	M3<L1<d1<L2<y4<L2<h1<L1<m2<L1<p2<L3=M3>L1>d2>L2>y4>L2>h1>L1>m2>L1>p2>
+en-US	dateStyle=medium;timeStyle=short	1799139600000	1938416400000	Jan 5, 2027, 9:00 AM – Jun 5, 2031, 9:00 AM	M3<L1<d1<L2<y4<L2<h1<L1<m2<L1<p2<L3=M3>L1>d1>L2>y4>L2>h1>L1>m2>L1>p2>
+en-US	dateStyle=medium;timeStyle=short	1799193570000	1799193630000	Jan 5, 2027, 11:59 PM – Jan 6, 2027, 12:00 AM	M3<L1<d1<L2<y4<L2<h2<L1<m2<L1<p2<L3=M3>L1>d1>L2>y4>L2>h2>L1>m2>L1>p2>
+en-US	dateStyle=long;timeStyle=short	1799139600000	1799163000000	January 5, 2027, 9:00 AM – 3:30 PM	M7=L1=d1=L2=y4=L2=h1<L1<m2<L1<p2<L3=h1>L1>m2>L1>p2>
+en-US	dateStyle=long;timeStyle=short	1799139600000	1799140800000	January 5, 2027, 9:00 – 9:20 AM	M7=L1=d1=L2=y4=L2=h1<L1<m2<L3=h1>L1>m2>L1=p2=
+en-US	dateStyle=long;timeStyle=short	1799139600000	1799506800000	January 5, 2027 at 9:00 AM – January 9, 2027 at 3:00 PM	M7<L1<d1<L2<y4<L4<h1<L1<m2<L1<p2<L3=M7>L1>d1>L2>y4>L4>h1>L1>m2>L1>p2>
+en-US	dateStyle=long;timeStyle=short	1798448400000	1798988400000	December 28, 2026 at 9:00 AM – January 3, 2027 at 3:00 PM	M8<L1<d2<L2<y4<L4<h1<L1<m2<L1<p2<L3=M7>L1>d1>L2>y4>L4>h1>L1>m2>L1>p2>
+en-US	dateStyle=long;timeStyle=short	1799139600100	1799139600600	January 5, 2027 at 9:00 AM	M7=L1=d1=L2=y4=L4=h1=L1=m2=L1=p2=
+en-US	dateStyle=full;timeStyle=full	1799161629123	1799161629123	Tuesday, January 5, 2027 at 3:07:09 PM Coordinated Universal Time	W7=L2=M7=L1=d1=L2=y4=L4=h1=L1=m2=L1=s2=L1=p2=L1=z26=
+en-US	dateStyle=full;timeStyle=full	1799139600000	1799145900000	Tuesday, January 5, 2027, 9:00:00 AM UTC – 10:45:00 AM UTC	W7=L2=M7=L1=d1=L2=y4=L2=h1<L1<m2<L1<s2<L1<p2<L1<z3<L3=h2>L1>m2>L1>s2>L1>p2>L1>z3>
+en-US	dateStyle=full;timeStyle=full	1799146800000	1799154000000	Tuesday, January 5, 2027, 11:00:00 AM UTC – 1:00:00 PM UTC	W7=L2=M7=L1=d1=L2=y4=L2=h2<L1<m2<L1<s2<L1<p2<L1<z3<L3=h1>L1>m2>L1>s2>L1>p2>L1>z3>
+en-US	dateStyle=full;timeStyle=full	1799139600000	1805554800000	Tuesday, January 5, 2027 at 9:00:00 AM Coordinated Universal Time – Saturday, March 20, 2027 at 3:00:00 PM Coordinated Universal Time	W7<L2<M7<L1<d1<L2<y4<L4<h1<L1<m2<L1<s2<L1<p2<L1<z26<L3=W8>L2>M5>L1>d2>L2>y4>L4>h1>L1>m2>L1>s2>L1>p2>L1>z26>
+en-US	dateStyle=full;timeStyle=full	1799139600000	1938416400000	Tuesday, January 5, 2027 at 9:00:00 AM Coordinated Universal Time – Thursday, June 5, 2031 at 9:00:00 AM Coordinated Universal Time	W7<L2<M7<L1<d1<L2<y4<L4<h1<L1<m2<L1<s2<L1<p2<L1<z26<L3=W8>L2>M4>L1>d1>L2>y4>L4>h1>L1>m2>L1>s2>L1>p2>L1>z26>
+en-US	dateStyle=full;timeStyle=full	1799193570000	1799193630000	Tuesday, January 5, 2027 at 11:59:30 PM Coordinated Universal Time – Wednesday, January 6, 2027 at 12:00:30 AM Coordinated Universal Time	W7<L2<M7<L1<d1<L2<y4<L4<h2<L1<m2<L1<s2<L1<p2<L1<z26<L3=W9>L2>M7>L1>d1>L2>y4>L4>h2>L1>m2>L1>s2>L1>p2>L1>z26>
+en-US	year=numeric;month=numeric;day=numeric	1799139600000	1799163000000	1/5/2027	M1=L1=d1=L1=y4=
+en-US	year=numeric;month=numeric;day=numeric	1799139600000	1799140800000	1/5/2027	M1=L1=d1=L1=y4=
+en-US	year=numeric;month=numeric;day=numeric	1799139600000	1799506800000	1/5/2027 – 1/9/2027	M1<L1<d1<L1<y4<L3=M1>L1>d1>L1>y4>
+en-US	year=numeric;month=numeric;day=numeric	1798448400000	1798988400000	12/28/2026 – 1/3/2027	M2<L1<d2<L1<y4<L3=M1>L1>d1>L1>y4>
+en-US	year=numeric;month=numeric;day=numeric	1799139600100	1799139600600	1/5/2027	M1=L1=d1=L1=y4=
+en-US	year=numeric;month=short;day=numeric	1799161629123	1799161629123	Jan 5, 2027	M3=L1=d1=L2=y4=
+en-US	year=numeric;month=short;day=numeric	1799139600000	1799145900000	Jan 5, 2027	M3=L1=d1=L2=y4=
+en-US	year=numeric;month=short;day=numeric	1799146800000	1799154000000	Jan 5, 2027	M3=L1=d1=L2=y4=
+en-US	year=numeric;month=short;day=numeric	1799139600000	1805554800000	Jan 5 – Mar 20, 2027	M3<L1<d1<L3=M3>L1>d2>L2=y4=
+en-US	year=numeric;month=short;day=numeric	1799139600000	1938416400000	Jan 5, 2027 – Jun 5, 2031	M3<L1<d1<L2<y4<L3=M3>L1>d1>L2>y4>
+en-US	year=numeric;month=short;day=numeric	1799193570000	1799193630000	Jan 5 – 6, 2027	M3=L1=d1<L3=d1>L2=y4=
+en-US	year=numeric;month=long;day=numeric	1799139600000	1799163000000	January 5, 2027	M7=L1=d1=L2=y4=
+en-US	year=numeric;month=long;day=numeric	1799139600000	1799140800000	January 5, 2027	M7=L1=d1=L2=y4=
+en-US	year=numeric;month=long;day=numeric	1799139600000	1799506800000	January 5 – 9, 2027	M7=L1=d1<L3=d1>L2=y4=
+en-US	year=numeric;month=long;day=numeric	1798448400000	1798988400000	December 28, 2026 – January 3, 2027	M8<L1<d2<L2<y4<L3=M7>L1>d1>L2>y4>
+en-US	year=numeric;month=long;day=numeric	1799139600100	1799139600600	January 5, 2027	M7=L1=d1=L2=y4=
+en-US	month=short;day=numeric	1799161629123	1799161629123	Jan 5	M3=L1=d1=
+en-US	month=short;day=numeric	1799139600000	1799145900000	Jan 5	M3=L1=d1=
+en-US	month=short;day=numeric	1799146800000	1799154000000	Jan 5	M3=L1=d1=
+en-US	month=short;day=numeric	1799139600000	1805554800000	Jan 5 – Mar 20	M3<L1<d1<L3=M3>L1>d2>
+en-US	month=short;day=numeric	1799139600000	1938416400000	Jan 5, 2027 – Jun 5, 2031	M3<L1<d1<L2<y4<L3=M3>L1>d1>L2>y4>
+en-US	month=short;day=numeric	1799193570000	1799193630000	Jan 5 – 6	M3=L1=d1<L3=d1>
+en-US	month=long;day=numeric	1799139600000	1799163000000	January 5	M7=L1=d1=
+en-US	month=long;day=numeric	1799139600000	1799140800000	January 5	M7=L1=d1=
+en-US	month=long;day=numeric	1799139600000	1799506800000	January 5 – 9	M7=L1=d1<L3=d1>
+en-US	month=long;day=numeric	1798448400000	1798988400000	December 28, 2026 – January 3, 2027	M8<L1<d2<L2<y4<L3=M7>L1>d1>L2>y4>
+en-US	month=long;day=numeric	1799139600100	1799139600600	January 5	M7=L1=d1=
+en-US	month=long	1799161629123	1799161629123	January	M7=
+en-US	month=long	1799139600000	1799145900000	January	M7=
+en-US	month=long	1799146800000	1799154000000	January	M7=
+en-US	month=long	1799139600000	1805554800000	January – March	M7<L3=M5>
+en-US	month=long	1799139600000	1938416400000	January – June	M7<L3=M4>
+en-US	month=long	1799193570000	1799193630000	January	M7=
+en-US	month=short	1799139600000	1799163000000	Jan	M3=
+en-US	month=short	1799139600000	1799140800000	Jan	M3=
+en-US	month=short	1799139600000	1799506800000	Jan	M3=
+en-US	month=short	1798448400000	1798988400000	Dec – Jan	M3<L3=M3>
+en-US	month=short	1799139600100	1799139600600	Jan	M3=
+en-US	year=numeric;month=long	1799161629123	1799161629123	January 2027	M7=L1=y4=
+en-US	year=numeric;month=long	1799139600000	1799145900000	January 2027	M7=L1=y4=
+en-US	year=numeric;month=long	1799146800000	1799154000000	January 2027	M7=L1=y4=
+en-US	year=numeric;month=long	1799139600000	1805554800000	January – March 2027	M7<L3=M5>L1=y4=
+en-US	year=numeric;month=long	1799139600000	1938416400000	January 2027 – June 2031	M7<L1<y4<L3=M4>L1>y4>
+en-US	year=numeric;month=long	1799193570000	1799193630000	January 2027	M7=L1=y4=
+en-US	year=numeric;month=short	1799139600000	1799163000000	Jan 2027	M3=L1=y4=
+en-US	year=numeric;month=short	1799139600000	1799140800000	Jan 2027	M3=L1=y4=
+en-US	year=numeric;month=short	1799139600000	1799506800000	Jan 2027	M3=L1=y4=
+en-US	year=numeric;month=short	1798448400000	1798988400000	Dec 2026 – Jan 2027	M3<L1<y4<L3=M3>L1>y4>
+en-US	year=numeric;month=short	1799139600100	1799139600600	Jan 2027	M3=L1=y4=
+en-US	year=numeric	1799161629123	1799161629123	2027	y4=
+en-US	year=numeric	1799139600000	1799145900000	2027	y4=
+en-US	year=numeric	1799146800000	1799154000000	2027	y4=
+en-US	year=numeric	1799139600000	1805554800000	2027	y4=
+en-US	year=numeric	1799139600000	1938416400000	2027 – 2031	y4<L3=y4>
+en-US	year=numeric	1799193570000	1799193630000	2027	y4=
+en-US	day=numeric	1799139600000	1799163000000	5	d1=
+en-US	day=numeric	1799139600000	1799140800000	5	d1=
+en-US	day=numeric	1799139600000	1799506800000	5 – 9	d1<L3=d1>
+en-US	day=numeric	1798448400000	1798988400000	12/28/2026 – 1/3/2027	M2<L1<d2<L1<y4<L3=M1>L1>d1>L1>y4>
+en-US	day=numeric	1799139600100	1799139600600	5	d1=
+en-US	month=numeric;day=numeric	1799161629123	1799161629123	1/5	M1=L1=d1=
+en-US	month=numeric;day=numeric	1799139600000	1799145900000	1/5	M1=L1=d1=
+en-US	month=numeric;day=numeric	1799146800000	1799154000000	1/5	M1=L1=d1=
+en-US	month=numeric;day=numeric	1799139600000	1805554800000	1/5 – 3/20	M1<L1<d1<L3=M1>L1>d2>
+en-US	month=numeric;day=numeric	1799139600000	1938416400000	1/5/2027 – 6/5/2031	M1<L1<d1<L1<y4<L3=M1>L1>d1>L1>y4>
+en-US	month=numeric;day=numeric	1799193570000	1799193630000	1/5 – 1/6	M1<L1<d1<L3=M1>L1>d1>
+en-US	weekday=long;month=long;day=numeric	1799139600000	1799163000000	Tuesday, January 5	W7=L2=M7=L1=d1=
+en-US	weekday=long;month=long;day=numeric	1799139600000	1799140800000	Tuesday, January 5	W7=L2=M7=L1=d1=
+en-US	weekday=long;month=long;day=numeric	1799139600000	1799506800000	Tuesday, January 5 – Saturday, January 9	W7<L2<M7<L1<d1<L3=W8>L2>M7>L1>d1>
+en-US	weekday=long;month=long;day=numeric	1798448400000	1798988400000	Monday, December 28, 2026 – Sunday, January 3, 2027	W6<L2<M8<L1<d2<L2<y4<L3=W6>L2>M7>L1>d1>L2>y4>
+en-US	weekday=long;month=long;day=numeric	1799139600100	1799139600600	Tuesday, January 5	W7=L2=M7=L1=d1=
+en-US	weekday=short;month=short;day=numeric;year=numeric	1799161629123	1799161629123	Tue, Jan 5, 2027	W3=L2=M3=L1=d1=L2=y4=
+en-US	weekday=short;month=short;day=numeric;year=numeric	1799139600000	1799145900000	Tue, Jan 5, 2027	W3=L2=M3=L1=d1=L2=y4=
+en-US	weekday=short;month=short;day=numeric;year=numeric	1799146800000	1799154000000	Tue, Jan 5, 2027	W3=L2=M3=L1=d1=L2=y4=
+en-US	weekday=short;month=short;day=numeric;year=numeric	1799139600000	1805554800000	Tue, Jan 5 – Sat, Mar 20, 2027	W3<L2<M3<L1<d1<L3=W3>L2>M3>L1>d2>L2=y4=
+en-US	weekday=short;month=short;day=numeric;year=numeric	1799139600000	1938416400000	Tue, Jan 5, 2027 – Thu, Jun 5, 2031	W3<L2<M3<L1<d1<L2<y4<L3=W3>L2>M3>L1>d1>L2>y4>
+en-US	weekday=short;month=short;day=numeric;year=numeric	1799193570000	1799193630000	Tue, Jan 5 – Wed, Jan 6, 2027	W3<L2<M3<L1<d1<L3=W3>L2>M3>L1>d1>L2=y4=
+en-US	weekday=long	1799139600000	1799163000000	Tuesday	W7=
+en-US	weekday=long	1799139600000	1799140800000	Tuesday	W7=
+en-US	weekday=long	1799139600000	1799506800000	Tuesday – Saturday	W7<L3=W8>
+en-US	weekday=long	1798448400000	1798988400000	Monday – Sunday	W6<L3=W6>
+en-US	weekday=long	1799139600100	1799139600600	Tuesday	W7=
+en-US	hour=numeric	1799161629123	1799161629123	3 PM	h1=L1=p2=
+en-US	hour=numeric	1799139600000	1799145900000	9 – 10 AM	h1<L3=h2>L1=p2=
+en-US	hour=numeric	1799146800000	1799154000000	11 AM – 1 PM	h2<L1<p2<L3=h1>L1>p2>
+en-US	hour=numeric	1799139600000	1805554800000	1/5/2027, 9 AM – 3/20/2027, 3 PM	M1<L1<d1<L1<y4<L2<h1<L1<p2<L3=M1>L1>d2>L1>y4>L2>h1>L1>p2>
+en-US	hour=numeric	1799139600000	1938416400000	1/5/2027, 9 AM – 6/5/2031, 9 AM	M1<L1<d1<L1<y4<L2<h1<L1<p2<L3=M1>L1>d1>L1>y4>L2>h1>L1>p2>
+en-US	hour=numeric	1799193570000	1799193630000	1/5/2027, 11 PM – 1/6/2027, 12 AM	M1<L1<d1<L1<y4<L2<h2<L1<p2<L3=M1>L1>d1>L1>y4>L2>h2>L1>p2>
+en-US	hour=numeric;minute=numeric	1799139600000	1799163000000	9:00 AM – 3:30 PM	h1<L1<m2<L1<p2<L3=h1>L1>m2>L1>p2>
+en-US	hour=numeric;minute=numeric	1799139600000	1799140800000	9:00 – 9:20 AM	h1<L1<m2<L3=h1>L1>m2>L1=p2=
+en-US	hour=numeric;minute=numeric	1799139600000	1799506800000	1/5/2027, 9:00 AM – 1/9/2027, 3:00 PM	M1<L1<d1<L1<y4<L2<h1<L1<m2<L1<p2<L3=M1>L1>d1>L1>y4>L2>h1>L1>m2>L1>p2>
+en-US	hour=numeric;minute=numeric	1798448400000	1798988400000	12/28/2026, 9:00 AM – 1/3/2027, 3:00 PM	M2<L1<d2<L1<y4<L2<h1<L1<m2<L1<p2<L3=M1>L1>d1>L1>y4>L2>h1>L1>m2>L1>p2>
+en-US	hour=numeric;minute=numeric	1799139600100	1799139600600	9:00 AM	h1=L1=m2=L1=p2=
+en-US	hour=numeric;minute=numeric;second=numeric	1799161629123	1799161629123	3:07:09 PM	h1=L1=m2=L1=s2=L1=p2=
+en-US	hour=numeric;minute=numeric;second=numeric	1799139600000	1799145900000	9:00:00 AM – 10:45:00 AM	h1<L1<m2<L1<s2<L1<p2<L3=h2>L1>m2>L1>s2>L1>p2>
+en-US	hour=numeric;minute=numeric;second=numeric	1799146800000	1799154000000	11:00:00 AM – 1:00:00 PM	h2<L1<m2<L1<s2<L1<p2<L3=h1>L1>m2>L1>s2>L1>p2>
+en-US	hour=numeric;minute=numeric;second=numeric	1799139600000	1805554800000	1/5/2027, 9:00:00 AM – 3/20/2027, 3:00:00 PM	M1<L1<d1<L1<y4<L2<h1<L1<m2<L1<s2<L1<p2<L3=M1>L1>d2>L1>y4>L2>h1>L1>m2>L1>s2>L1>p2>
+en-US	hour=numeric;minute=numeric;second=numeric	1799139600000	1938416400000	1/5/2027, 9:00:00 AM – 6/5/2031, 9:00:00 AM	M1<L1<d1<L1<y4<L2<h1<L1<m2<L1<s2<L1<p2<L3=M1>L1>d1>L1>y4>L2>h1>L1>m2>L1>s2>L1>p2>
+en-US	hour=numeric;minute=numeric;second=numeric	1799193570000	1799193630000	1/5/2027, 11:59:30 PM – 1/6/2027, 12:00:30 AM	M1<L1<d1<L1<y4<L2<h2<L1<m2<L1<s2<L1<p2<L3=M1>L1>d1>L1>y4>L2>h2>L1>m2>L1>s2>L1>p2>
+en-US	hour=numeric;minute=numeric;hour12=false	1799139600000	1799163000000	09:00 – 15:30	h2<L1<m2<L3=h2>L1>m2>
+en-US	hour=numeric;minute=numeric;hour12=false	1799139600000	1799140800000	09:00 – 09:20	h2<L1<m2<L3=h2>L1>m2>
+en-US	hour=numeric;minute=numeric;hour12=false	1799139600000	1799506800000	1/5/2027, 09:00 – 1/9/2027, 15:00	M1<L1<d1<L1<y4<L2<h2<L1<m2<L3=M1>L1>d1>L1>y4>L2>h2>L1>m2>
+en-US	hour=numeric;minute=numeric;hour12=false	1798448400000	1798988400000	12/28/2026, 09:00 – 1/3/2027, 15:00	M2<L1<d2<L1<y4<L2<h2<L1<m2<L3=M1>L1>d1>L1>y4>L2>h2>L1>m2>
+en-US	hour=numeric;minute=numeric;hour12=false	1799139600100	1799139600600	09:00	h2=L1=m2=
+en-US	hour=numeric;hourCycle=h23	1799161629123	1799161629123	15	h2=
+en-US	hour=numeric;hourCycle=h23	1799139600000	1799145900000	09 – 10	h2<L3=h2>
+en-US	hour=numeric;hourCycle=h23	1799146800000	1799154000000	11 – 13	h2<L3=h2>
+en-US	hour=numeric;hourCycle=h23	1799139600000	1805554800000	1/5/2027, 09 – 3/20/2027, 15	M1<L1<d1<L1<y4<L2<h2<L3=M1>L1>d2>L1>y4>L2>h2>
+en-US	hour=numeric;hourCycle=h23	1799139600000	1938416400000	1/5/2027, 09 – 6/5/2031, 09	M1<L1<d1<L1<y4<L2<h2<L3=M1>L1>d1>L1>y4>L2>h2>
+en-US	hour=numeric;hourCycle=h23	1799193570000	1799193630000	1/5/2027, 23 – 1/6/2027, 00	M1<L1<d1<L1<y4<L2<h2<L3=M1>L1>d1>L1>y4>L2>h2>
+en-US	minute=numeric;second=numeric	1799139600000	1799163000000	00:00 – 30:00	m2<L1<s2<L3=m2>L1>s2>
+en-US	minute=numeric;second=numeric	1799139600000	1799140800000	00:00 – 20:00	m2<L1<s2<L3=m2>L1>s2>
+en-US	minute=numeric;second=numeric	1799139600000	1799506800000	1/5/2027, 00:00 – 1/9/2027, 00:00	M1<L1<d1<L1<y4<L2<m2<L1<s2<L3=M1>L1>d1>L1>y4>L2>m2>L1>s2>
+en-US	minute=numeric;second=numeric	1798448400000	1798988400000	12/28/2026, 00:00 – 1/3/2027, 00:00	M2<L1<d2<L1<y4<L2<m2<L1<s2<L3=M1>L1>d1>L1>y4>L2>m2>L1>s2>
+en-US	minute=numeric;second=numeric	1799139600100	1799139600600	00:00	m2=L1=s2=
+en-US	hour=numeric;minute=numeric;timeZoneName=short	1799161629123	1799161629123	3:07 PM UTC	h1=L1=m2=L1=p2=L1=z3=
+en-US	hour=numeric;minute=numeric;timeZoneName=short	1799139600000	1799145900000	9:00 – 10:45 AM UTC	h1<L1<m2<L3=h2>L1>m2>L1=p2=L1=z3=
+en-US	hour=numeric;minute=numeric;timeZoneName=short	1799146800000	1799154000000	11:00 AM – 1:00 PM UTC	h2<L1<m2<L1<p2<L3=h1>L1>m2>L1>p2>L1=z3=
+en-US	hour=numeric;minute=numeric;timeZoneName=short	1799139600000	1805554800000	1/5/2027, 9:00 AM UTC – 3/20/2027, 3:00 PM UTC	M1<L1<d1<L1<y4<L2<h1<L1<m2<L1<p2<L1<z3<L3=M1>L1>d2>L1>y4>L2>h1>L1>m2>L1>p2>L1>z3>
+en-US	hour=numeric;minute=numeric;timeZoneName=short	1799139600000	1938416400000	1/5/2027, 9:00 AM UTC – 6/5/2031, 9:00 AM UTC	M1<L1<d1<L1<y4<L2<h1<L1<m2<L1<p2<L1<z3<L3=M1>L1>d1>L1>y4>L2>h1>L1>m2>L1>p2>L1>z3>
+en-US	hour=numeric;minute=numeric;timeZoneName=short	1799193570000	1799193630000	1/5/2027, 11:59 PM UTC – 1/6/2027, 12:00 AM UTC	M1<L1<d1<L1<y4<L2<h2<L1<m2<L1<p2<L1<z3<L3=M1>L1>d1>L1>y4>L2>h2>L1>m2>L1>p2>L1>z3>
+en-US	hour=numeric;minute=numeric;timeZone=America/New_York;timeZoneName=short	1799139600000	1799163000000	4:00 – 10:30 AM EST	h1<L1<m2<L3=h2>L1>m2>L1=p2=L1=z3=
+en-US	hour=numeric;minute=numeric;timeZone=America/New_York;timeZoneName=short	1799139600000	1799140800000	4:00 – 4:20 AM EST	h1<L1<m2<L3=h1>L1>m2>L1=p2=L1=z3=
+en-US	hour=numeric;minute=numeric;timeZone=America/New_York;timeZoneName=short	1799139600000	1799506800000	1/5/2027, 4:00 AM EST – 1/9/2027, 10:00 AM EST	M1<L1<d1<L1<y4<L2<h1<L1<m2<L1<p2<L1<z3<L3=M1>L1>d1>L1>y4>L2>h2>L1>m2>L1>p2>L1>z3>
+en-US	hour=numeric;minute=numeric;timeZone=America/New_York;timeZoneName=short	1798448400000	1798988400000	12/28/2026, 4:00 AM EST – 1/3/2027, 10:00 AM EST	M2<L1<d2<L1<y4<L2<h1<L1<m2<L1<p2<L1<z3<L3=M1>L1>d1>L1>y4>L2>h2>L1>m2>L1>p2>L1>z3>
+en-US	hour=numeric;minute=numeric;timeZone=America/New_York;timeZoneName=short	1799139600100	1799139600600	4:00 AM EST	h1=L1=m2=L1=p2=L1=z3=
+en-US	month=short;day=numeric;hour=numeric;minute=numeric	1799161629123	1799161629123	Jan 5, 3:07 PM	M3=L1=d1=L2=h1=L1=m2=L1=p2=
+en-US	month=short;day=numeric;hour=numeric;minute=numeric	1799139600000	1799145900000	Jan 5, 9:00 – 10:45 AM	M3=L1=d1=L2=h1<L1<m2<L3=h2>L1>m2>L1=p2=
+en-US	month=short;day=numeric;hour=numeric;minute=numeric	1799146800000	1799154000000	Jan 5, 11:00 AM – 1:00 PM	M3=L1=d1=L2=h2<L1<m2<L1<p2<L3=h1>L1>m2>L1>p2>
+en-US	month=short;day=numeric;hour=numeric;minute=numeric	1799139600000	1805554800000	Jan 5, 9:00 AM – Mar 20, 3:00 PM	M3<L1<d1<L2<h1<L1<m2<L1<p2<L3=M3>L1>d2>L2>h1>L1>m2>L1>p2>
+en-US	month=short;day=numeric;hour=numeric;minute=numeric	1799139600000	1938416400000	Jan 5, 2027, 9:00 AM – Jun 5, 2031, 9:00 AM	M3<L1<d1<L2<y4<L2<h1<L1<m2<L1<p2<L3=M3>L1>d1>L2>y4>L2>h1>L1>m2>L1>p2>
+en-US	month=short;day=numeric;hour=numeric;minute=numeric	1799193570000	1799193630000	Jan 5, 11:59 PM – Jan 6, 12:00 AM	M3<L1<d1<L2<h2<L1<m2<L1<p2<L3=M3>L1>d1>L2>h2>L1>m2>L1>p2>
+en-US	year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric	1799139600000	1799163000000	1/5/2027, 9:00 AM – 3:30 PM	M1=L1=d1=L1=y4=L2=h1<L1<m2<L1<p2<L3=h1>L1>m2>L1>p2>
+en-US	year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric	1799139600000	1799140800000	1/5/2027, 9:00 – 9:20 AM	M1=L1=d1=L1=y4=L2=h1<L1<m2<L3=h1>L1>m2>L1=p2=
+en-US	year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric	1799139600000	1799506800000	1/5/2027, 9:00 AM – 1/9/2027, 3:00 PM	M1<L1<d1<L1<y4<L2<h1<L1<m2<L1<p2<L3=M1>L1>d1>L1>y4>L2>h1>L1>m2>L1>p2>
+en-US	year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric	1798448400000	1798988400000	12/28/2026, 9:00 AM – 1/3/2027, 3:00 PM	M2<L1<d2<L1<y4<L2<h1<L1<m2<L1<p2<L3=M1>L1>d1>L1>y4>L2>h1>L1>m2>L1>p2>
+en-US	year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric	1799139600100	1799139600600	1/5/2027, 9:00 AM	M1=L1=d1=L1=y4=L2=h1=L1=m2=L1=p2=
+en-US	year=numeric;month=long;day=numeric;hour=numeric;minute=numeric	1799161629123	1799161629123	January 5, 2027 at 3:07 PM	M7=L1=d1=L2=y4=L4=h1=L1=m2=L1=p2=
+en-US	year=numeric;month=long;day=numeric;hour=numeric;minute=numeric	1799139600000	1799145900000	January 5, 2027, 9:00 – 10:45 AM	M7=L1=d1=L2=y4=L2=h1<L1<m2<L3=h2>L1>m2>L1=p2=
+en-US	year=numeric;month=long;day=numeric;hour=numeric;minute=numeric	1799146800000	1799154000000	January 5, 2027, 11:00 AM – 1:00 PM	M7=L1=d1=L2=y4=L2=h2<L1<m2<L1<p2<L3=h1>L1>m2>L1>p2>
+en-US	year=numeric;month=long;day=numeric;hour=numeric;minute=numeric	1799139600000	1805554800000	January 5, 2027 at 9:00 AM – March 20, 2027 at 3:00 PM	M7<L1<d1<L2<y4<L4<h1<L1<m2<L1<p2<L3=M5>L1>d2>L2>y4>L4>h1>L1>m2>L1>p2>
+en-US	year=numeric;month=long;day=numeric;hour=numeric;minute=numeric	1799139600000	1938416400000	January 5, 2027 at 9:00 AM – June 5, 2031 at 9:00 AM	M7<L1<d1<L2<y4<L4<h1<L1<m2<L1<p2<L3=M4>L1>d1>L2>y4>L4>h1>L1>m2>L1>p2>
+en-US	year=numeric;month=long;day=numeric;hour=numeric;minute=numeric	1799193570000	1799193630000	January 5, 2027 at 11:59 PM – January 6, 2027 at 12:00 AM	M7<L1<d1<L2<y4<L4<h2<L1<m2<L1<p2<L3=M7>L1>d1>L2>y4>L4>h2>L1>m2>L1>p2>
+en-US	weekday=short;hour=numeric;minute=numeric	1799139600000	1799163000000	Tue, 9:00 AM – 3:30 PM	W3=L2=h1<L1<m2<L1<p2<L3=h1>L1>m2>L1>p2>
+en-US	weekday=short;hour=numeric;minute=numeric	1799139600000	1799140800000	Tue, 9:00 – 9:20 AM	W3=L2=h1<L1<m2<L3=h1>L1>m2>L1=p2=
+en-US	weekday=short;hour=numeric;minute=numeric	1799139600000	1799506800000	5 Tue, 9:00 AM – 9 Sat, 3:00 PM	d1<L1<W3<L2<h1<L1<m2<L1<p2<L3=d1>L1>W3>L2>h1>L1>m2>L1>p2>
+en-US	weekday=short;hour=numeric;minute=numeric	1798448400000	1798988400000	Mon, 12/28/2026, 9:00 AM – Sun, 1/3/2027, 3:00 PM	W3<L2<M2<L1<d2<L1<y4<L2<h1<L1<m2<L1<p2<L3=W3>L2>M1>L1>d1>L1>y4>L2>h1>L1>m2>L1>p2>
+en-US	weekday=short;hour=numeric;minute=numeric	1799139600100	1799139600600	Tue 9:00 AM	W3=L1=h1=L1=m2=L1=p2=
+en-US	dayPeriod=long;hour=numeric	1799161629123	1799161629123	3 in the afternoon	h1=L1=p16=
+en-US	dayPeriod=long;hour=numeric	1799139600000	1799145900000	9 – 10 in the morning	h1<L3=h2>L1=p14=
+en-US	dayPeriod=long;hour=numeric	1799146800000	1799154000000	11 in the morning – 1 in the afternoon	h2<L1<p14<L3=h1>L1>p16>
+en-US	dayPeriod=long;hour=numeric	1799139600000	1805554800000	1/5/2027, 9 in the morning – 3/20/2027, 3 in the afternoon	M1<L1<d1<L1<y4<L2<h1<L1<p14<L3=M1>L1>d2>L1>y4>L2>h1>L1>p16>
+en-US	dayPeriod=long;hour=numeric	1799139600000	1938416400000	1/5/2027, 9 in the morning – 6/5/2031, 9 in the morning	M1<L1<d1<L1<y4<L2<h1<L1<p14<L3=M1>L1>d1>L1>y4>L2>h1>L1>p14>
+en-US	dayPeriod=long;hour=numeric	1799193570000	1799193630000	1/5/2027, 11 at night – 1/6/2027, 12 in the morning	M1<L1<d1<L1<y4<L2<h2<L1<p8<L3=M1>L1>d1>L1>y4>L2>h2>L1>p14>
+en-US	hour=numeric;minute=numeric;second=numeric;fractionalSecondDigits=3	1799139600000	1799163000000	9:00:00.000 AM – 3:30:00.000 PM	h1<L1<m2<L1<s2<L1<f3<L1<p2<L3=h1>L1>m2>L1>s2>L1>f3>L1>p2>
+en-US	hour=numeric;minute=numeric;second=numeric;fractionalSecondDigits=3	1799139600000	1799140800000	9:00:00.000 AM – 9:20:00.000 AM	h1<L1<m2<L1<s2<L1<f3<L1<p2<L3=h1>L1>m2>L1>s2>L1>f3>L1>p2>
+en-US	hour=numeric;minute=numeric;second=numeric;fractionalSecondDigits=3	1799139600000	1799506800000	1/5/2027, 9:00:00.000 AM – 1/9/2027, 3:00:00.000 PM	M1<L1<d1<L1<y4<L2<h1<L1<m2<L1<s2<L1<f3<L1<p2<L3=M1>L1>d1>L1>y4>L2>h1>L1>m2>L1>s2>L1>f3>L1>p2>
+en-US	hour=numeric;minute=numeric;second=numeric;fractionalSecondDigits=3	1798448400000	1798988400000	12/28/2026, 9:00:00.000 AM – 1/3/2027, 3:00:00.000 PM	M2<L1<d2<L1<y4<L2<h1<L1<m2<L1<s2<L1<f3<L1<p2<L3=M1>L1>d1>L1>y4>L2>h1>L1>m2>L1>s2>L1>f3>L1>p2>
+en-US	hour=numeric;minute=numeric;second=numeric;fractionalSecondDigits=3	1799139600100	1799139600600	9:00:00.100 AM – 9:00:00.600 AM	h1<L1<m2<L1<s2<L1<f3<L1<p2<L3=h1>L1>m2>L1>s2>L1>f3>L1>p2>
+en-US	era=short;year=numeric;month=short;day=numeric	1799161629123	1799161629123	Jan 5, 2027 AD	M3=L1=d1=L2=y4=L1=G2=
+en-US	era=short;year=numeric;month=short;day=numeric	1799139600000	1799145900000	Jan 5, 2027 AD	M3=L1=d1=L2=y4=L1=G2=
+en-US	era=short;year=numeric;month=short;day=numeric	1799146800000	1799154000000	Jan 5, 2027 AD	M3=L1=d1=L2=y4=L1=G2=
+en-US	era=short;year=numeric;month=short;day=numeric	1799139600000	1805554800000	Jan 5 – Mar 20, 2027 AD	M3<L1<d1<L3=M3>L1>d2>L2=y4=L1=G2=
+en-US	era=short;year=numeric;month=short;day=numeric	1799139600000	1938416400000	Jan 5, 2027 – Jun 5, 2031 AD	M3<L1<d1<L2<y4<L3=M3>L1>d1>L2>y4>L1=G2=
+en-US	era=short;year=numeric;month=short;day=numeric	1799193570000	1799193630000	Jan 5 – 6, 2027 AD	M3=L1=d1<L3=d1>L2=y4=L1=G2=
+en-GB		1799139600000	1799163000000	05/01/2027	d2=L1=M2=L1=y4=
+en-GB		1799139600000	1799140800000	05/01/2027	d2=L1=M2=L1=y4=
+en-GB		1799139600000	1799506800000	05/01/2027 – 09/01/2027	d2<L1<M2<L1<y4<L3=d2>L1>M2>L1>y4>
+en-GB		1798448400000	1798988400000	28/12/2026 – 03/01/2027	d2<L1<M2<L1<y4<L3=d2>L1>M2>L1>y4>
+en-GB		1799139600100	1799139600600	05/01/2027	d2=L1=M2=L1=y4=
+en-GB	dateStyle=short	1799161629123	1799161629123	05/01/2027	d2=L1=M2=L1=y4=
+en-GB	dateStyle=short	1799139600000	1799145900000	05/01/2027	d2=L1=M2=L1=y4=
+en-GB	dateStyle=short	1799146800000	1799154000000	05/01/2027	d2=L1=M2=L1=y4=
+en-GB	dateStyle=short	1799139600000	1805554800000	05/01/2027 – 20/03/2027	d2<L1<M2<L1<y4<L3=d2>L1>M2>L1>y4>
+en-GB	dateStyle=short	1799139600000	1938416400000	05/01/2027 – 05/06/2031	d2<L1<M2<L1<y4<L3=d2>L1>M2>L1>y4>
+en-GB	dateStyle=short	1799193570000	1799193630000	05/01/2027 – 06/01/2027	d2<L1<M2<L1<y4<L3=d2>L1>M2>L1>y4>
+en-GB	dateStyle=medium	1799139600000	1799163000000	5 Jan 2027	d1=L1=M3=L1=y4=
+en-GB	dateStyle=medium	1799139600000	1799140800000	5 Jan 2027	d1=L1=M3=L1=y4=
+en-GB	dateStyle=medium	1799139600000	1799506800000	5 – 9 Jan 2027	d1<L3=d1>L1=M3=L1=y4=
+en-GB	dateStyle=medium	1798448400000	1798988400000	28 Dec 2026 – 3 Jan 2027	d2<L1<M3<L1<y4<L3=d1>L1>M3>L1>y4>
+en-GB	dateStyle=medium	1799139600100	1799139600600	5 Jan 2027	d1=L1=M3=L1=y4=
+en-GB	dateStyle=long	1799161629123	1799161629123	5 January 2027	d1=L1=M7=L1=y4=
+en-GB	dateStyle=long	1799139600000	1799145900000	5 January 2027	d1=L1=M7=L1=y4=
+en-GB	dateStyle=long	1799146800000	1799154000000	5 January 2027	d1=L1=M7=L1=y4=
+en-GB	dateStyle=long	1799139600000	1805554800000	5 January – 20 March 2027	d1<L1<M7<L3=d2>L1>M5>L1=y4=
+en-GB	dateStyle=long	1799139600000	1938416400000	5 January 2027 – 5 June 2031	d1<L1<M7<L1<y4<L3=d1>L1>M4>L1>y4>
+en-GB	dateStyle=long	1799193570000	1799193630000	5 – 6 January 2027	d1<L3=d1>L1=M7=L1=y4=
+en-GB	dateStyle=full	1799139600000	1799163000000	Tuesday, 5 January 2027	W7=L2=d1=L1=M7=L1=y4=
+en-GB	dateStyle=full	1799139600000	1799140800000	Tuesday, 5 January 2027	W7=L2=d1=L1=M7=L1=y4=
+en-GB	dateStyle=full	1799139600000	1799506800000	Tuesday 5 January – Saturday 9 January 2027	W7<L1<d1<L1<M7<L3=W8>L1>d1>L1>M7>L1=y4=
+en-GB	dateStyle=full	1798448400000	1798988400000	Monday 28 December 2026 – Sunday 3 January 2027	W6<L1<d2<L1<M8<L1<y4<L3=W6>L1>d1>L1>M7>L1>y4>
+en-GB	dateStyle=full	1799139600100	1799139600600	Tuesday, 5 January 2027	W7=L2=d1=L1=M7=L1=y4=
+en-GB	timeStyle=short	1799161629123	1799161629123	15:07	h2=L1=m2=
+en-GB	timeStyle=short	1799139600000	1799145900000	09:00–10:45	h2<L1<m2<L1=h2>L1>m2>
+en-GB	timeStyle=short	1799146800000	1799154000000	11:00–13:00	h2<L1<m2<L1=h2>L1>m2>
+en-GB	timeStyle=short	1799139600000	1805554800000	05/01/2027, 09:00 – 20/03/2027, 15:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	timeStyle=short	1799139600000	1938416400000	05/01/2027, 09:00 – 05/06/2031, 09:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	timeStyle=short	1799193570000	1799193630000	05/01/2027, 23:59 – 06/01/2027, 00:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	timeStyle=medium	1799139600000	1799163000000	09:00:00 – 15:30:00	h2<L1<m2<L1<s2<L3=h2>L1>m2>L1>s2>
+en-GB	timeStyle=medium	1799139600000	1799140800000	09:00:00 – 09:20:00	h2<L1<m2<L1<s2<L3=h2>L1>m2>L1>s2>
+en-GB	timeStyle=medium	1799139600000	1799506800000	05/01/2027, 09:00:00 – 09/01/2027, 15:00:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L1<s2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>L1>s2>
+en-GB	timeStyle=medium	1798448400000	1798988400000	28/12/2026, 09:00:00 – 03/01/2027, 15:00:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L1<s2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>L1>s2>
+en-GB	timeStyle=medium	1799139600100	1799139600600	09:00:00	h2=L1=m2=L1=s2=
+en-GB	dateStyle=short;timeStyle=short	1799161629123	1799161629123	05/01/2027, 15:07	d2=L1=M2=L1=y4=L2=h2=L1=m2=
+en-GB	dateStyle=short;timeStyle=short	1799139600000	1799145900000	05/01/2027, 09:00–10:45	d2=L1=M2=L1=y4=L2=h2<L1<m2<L1=h2>L1>m2>
+en-GB	dateStyle=short;timeStyle=short	1799146800000	1799154000000	05/01/2027, 11:00–13:00	d2=L1=M2=L1=y4=L2=h2<L1<m2<L1=h2>L1>m2>
+en-GB	dateStyle=short;timeStyle=short	1799139600000	1805554800000	05/01/2027, 09:00 – 20/03/2027, 15:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	dateStyle=short;timeStyle=short	1799139600000	1938416400000	05/01/2027, 09:00 – 05/06/2031, 09:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	dateStyle=short;timeStyle=short	1799193570000	1799193630000	05/01/2027, 23:59 – 06/01/2027, 00:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	dateStyle=medium;timeStyle=short	1799139600000	1799163000000	5 Jan 2027, 09:00–15:30	d1=L1=M3=L1=y4=L2=h2<L1<m2<L1=h2>L1>m2>
+en-GB	dateStyle=medium;timeStyle=short	1799139600000	1799140800000	5 Jan 2027, 09:00–09:20	d1=L1=M3=L1=y4=L2=h2<L1<m2<L1=h2>L1>m2>
+en-GB	dateStyle=medium;timeStyle=short	1799139600000	1799506800000	5 Jan 2027, 09:00 – 9 Jan 2027, 15:00	d1<L1<M3<L1<y4<L2<h2<L1<m2<L3=d1>L1>M3>L1>y4>L2>h2>L1>m2>
+en-GB	dateStyle=medium;timeStyle=short	1798448400000	1798988400000	28 Dec 2026, 09:00 – 3 Jan 2027, 15:00	d2<L1<M3<L1<y4<L2<h2<L1<m2<L3=d1>L1>M3>L1>y4>L2>h2>L1>m2>
+en-GB	dateStyle=medium;timeStyle=short	1799139600100	1799139600600	5 Jan 2027, 09:00	d1=L1=M3=L1=y4=L2=h2=L1=m2=
+en-GB	dateStyle=long;timeStyle=short	1799161629123	1799161629123	5 January 2027 at 15:07	d1=L1=M7=L1=y4=L4=h2=L1=m2=
+en-GB	dateStyle=long;timeStyle=short	1799139600000	1799145900000	5 January 2027, 09:00–10:45	d1=L1=M7=L1=y4=L2=h2<L1<m2<L1=h2>L1>m2>
+en-GB	dateStyle=long;timeStyle=short	1799146800000	1799154000000	5 January 2027, 11:00–13:00	d1=L1=M7=L1=y4=L2=h2<L1<m2<L1=h2>L1>m2>
+en-GB	dateStyle=long;timeStyle=short	1799139600000	1805554800000	5 January 2027 at 09:00 – 20 March 2027 at 15:00	d1<L1<M7<L1<y4<L4<h2<L1<m2<L3=d2>L1>M5>L1>y4>L4>h2>L1>m2>
+en-GB	dateStyle=long;timeStyle=short	1799139600000	1938416400000	5 January 2027 at 09:00 – 5 June 2031 at 09:00	d1<L1<M7<L1<y4<L4<h2<L1<m2<L3=d1>L1>M4>L1>y4>L4>h2>L1>m2>
+en-GB	dateStyle=long;timeStyle=short	1799193570000	1799193630000	5 January 2027 at 23:59 – 6 January 2027 at 00:00	d1<L1<M7<L1<y4<L4<h2<L1<m2<L3=d1>L1>M7>L1>y4>L4>h2>L1>m2>
+en-GB	dateStyle=full;timeStyle=full	1799139600000	1799163000000	Tuesday, 5 January 2027, 09:00:00 UTC – 15:30:00 UTC	W7=L2=d1=L1=M7=L1=y4=L2=h2<L1<m2<L1<s2<L1<z3<L3=h2>L1>m2>L1>s2>L1>z3>
+en-GB	dateStyle=full;timeStyle=full	1799139600000	1799140800000	Tuesday, 5 January 2027, 09:00:00 UTC – 09:20:00 UTC	W7=L2=d1=L1=M7=L1=y4=L2=h2<L1<m2<L1<s2<L1<z3<L3=h2>L1>m2>L1>s2>L1>z3>
+en-GB	dateStyle=full;timeStyle=full	1799139600000	1799506800000	Tuesday, 5 January 2027 at 09:00:00 Coordinated Universal Time – Saturday, 9 January 2027 at 15:00:00 Coordinated Universal Time	W7<L2<d1<L1<M7<L1<y4<L4<h2<L1<m2<L1<s2<L1<z26<L3=W8>L2>d1>L1>M7>L1>y4>L4>h2>L1>m2>L1>s2>L1>z26>
+en-GB	dateStyle=full;timeStyle=full	1798448400000	1798988400000	Monday, 28 December 2026 at 09:00:00 Coordinated Universal Time – Sunday, 3 January 2027 at 15:00:00 Coordinated Universal Time	W6<L2<d2<L1<M8<L1<y4<L4<h2<L1<m2<L1<s2<L1<z26<L3=W6>L2>d1>L1>M7>L1>y4>L4>h2>L1>m2>L1>s2>L1>z26>
+en-GB	dateStyle=full;timeStyle=full	1799139600100	1799139600600	Tuesday, 5 January 2027 at 09:00:00 Coordinated Universal Time	W7=L2=d1=L1=M7=L1=y4=L4=h2=L1=m2=L1=s2=L1=z26=
+en-GB	year=numeric;month=numeric;day=numeric	1799161629123	1799161629123	05/01/2027	d2=L1=M2=L1=y4=
+en-GB	year=numeric;month=numeric;day=numeric	1799139600000	1799145900000	05/01/2027	d2=L1=M2=L1=y4=
+en-GB	year=numeric;month=numeric;day=numeric	1799146800000	1799154000000	05/01/2027	d2=L1=M2=L1=y4=
+en-GB	year=numeric;month=numeric;day=numeric	1799139600000	1805554800000	05/01/2027 – 20/03/2027	d2<L1<M2<L1<y4<L3=d2>L1>M2>L1>y4>
+en-GB	year=numeric;month=numeric;day=numeric	1799139600000	1938416400000	05/01/2027 – 05/06/2031	d2<L1<M2<L1<y4<L3=d2>L1>M2>L1>y4>
+en-GB	year=numeric;month=numeric;day=numeric	1799193570000	1799193630000	05/01/2027 – 06/01/2027	d2<L1<M2<L1<y4<L3=d2>L1>M2>L1>y4>
+en-GB	year=numeric;month=short;day=numeric	1799139600000	1799163000000	5 Jan 2027	d1=L1=M3=L1=y4=
+en-GB	year=numeric;month=short;day=numeric	1799139600000	1799140800000	5 Jan 2027	d1=L1=M3=L1=y4=
+en-GB	year=numeric;month=short;day=numeric	1799139600000	1799506800000	5 – 9 Jan 2027	d1<L3=d1>L1=M3=L1=y4=
+en-GB	year=numeric;month=short;day=numeric	1798448400000	1798988400000	28 Dec 2026 – 3 Jan 2027	d2<L1<M3<L1<y4<L3=d1>L1>M3>L1>y4>
+en-GB	year=numeric;month=short;day=numeric	1799139600100	1799139600600	5 Jan 2027	d1=L1=M3=L1=y4=
+en-GB	year=numeric;month=long;day=numeric	1799161629123	1799161629123	5 January 2027	d1=L1=M7=L1=y4=
+en-GB	year=numeric;month=long;day=numeric	1799139600000	1799145900000	5 January 2027	d1=L1=M7=L1=y4=
+en-GB	year=numeric;month=long;day=numeric	1799146800000	1799154000000	5 January 2027	d1=L1=M7=L1=y4=
+en-GB	year=numeric;month=long;day=numeric	1799139600000	1805554800000	5 January – 20 March 2027	d1<L1<M7<L3=d2>L1>M5>L1=y4=
+en-GB	year=numeric;month=long;day=numeric	1799139600000	1938416400000	5 January 2027 – 5 June 2031	d1<L1<M7<L1<y4<L3=d1>L1>M4>L1>y4>
+en-GB	year=numeric;month=long;day=numeric	1799193570000	1799193630000	5 – 6 January 2027	d1<L3=d1>L1=M7=L1=y4=
+en-GB	month=short;day=numeric	1799139600000	1799163000000	5 Jan	d1=L1=M3=
+en-GB	month=short;day=numeric	1799139600000	1799140800000	5 Jan	d1=L1=M3=
+en-GB	month=short;day=numeric	1799139600000	1799506800000	5 – 9 Jan	d1<L3=d1>L1=M3=
+en-GB	month=short;day=numeric	1798448400000	1798988400000	28 Dec 2026 – 3 Jan 2027	d2<L1<M3<L1<y4<L3=d1>L1>M3>L1>y4>
+en-GB	month=short;day=numeric	1799139600100	1799139600600	5 Jan	d1=L1=M3=
+en-GB	month=long;day=numeric	1799161629123	1799161629123	5 January	d1=L1=M7=
+en-GB	month=long;day=numeric	1799139600000	1799145900000	5 January	d1=L1=M7=
+en-GB	month=long;day=numeric	1799146800000	1799154000000	5 January	d1=L1=M7=
+en-GB	month=long;day=numeric	1799139600000	1805554800000	5 January – 20 March	d1<L1<M7<L3=d2>L1>M5>
+en-GB	month=long;day=numeric	1799139600000	1938416400000	5 January 2027 – 5 June 2031	d1<L1<M7<L1<y4<L3=d1>L1>M4>L1>y4>
+en-GB	month=long;day=numeric	1799193570000	1799193630000	5 – 6 January	d1<L3=d1>L1=M7=
+en-GB	month=long	1799139600000	1799163000000	January	M7=
+en-GB	month=long	1799139600000	1799140800000	January	M7=
+en-GB	month=long	1799139600000	1799506800000	January	M7=
+en-GB	month=long	1798448400000	1798988400000	December – January	M8<L3=M7>
+en-GB	month=long	1799139600100	1799139600600	January	M7=
+en-GB	month=short	1799161629123	1799161629123	Jan	M3=
+en-GB	month=short	1799139600000	1799145900000	Jan	M3=
+en-GB	month=short	1799146800000	1799154000000	Jan	M3=
+en-GB	month=short	1799139600000	1805554800000	Jan – Mar	M3<L3=M3>
+en-GB	month=short	1799139600000	1938416400000	Jan – Jun	M3<L3=M3>
+en-GB	month=short	1799193570000	1799193630000	Jan	M3=
+en-GB	year=numeric;month=long	1799139600000	1799163000000	January 2027	M7=L1=y4=
+en-GB	year=numeric;month=long	1799139600000	1799140800000	January 2027	M7=L1=y4=
+en-GB	year=numeric;month=long	1799139600000	1799506800000	January 2027	M7=L1=y4=
+en-GB	year=numeric;month=long	1798448400000	1798988400000	December 2026 – January 2027	M8<L1<y4<L3=M7>L1>y4>
+en-GB	year=numeric;month=long	1799139600100	1799139600600	January 2027	M7=L1=y4=
+en-GB	year=numeric;month=short	1799161629123	1799161629123	Jan 2027	M3=L1=y4=
+en-GB	year=numeric;month=short	1799139600000	1799145900000	Jan 2027	M3=L1=y4=
+en-GB	year=numeric;month=short	1799146800000	1799154000000	Jan 2027	M3=L1=y4=
+en-GB	year=numeric;month=short	1799139600000	1805554800000	Jan – Mar 2027	M3<L3=M3>L1=y4=
+en-GB	year=numeric;month=short	1799139600000	1938416400000	Jan 2027 – Jun 2031	M3<L1<y4<L3=M3>L1>y4>
+en-GB	year=numeric;month=short	1799193570000	1799193630000	Jan 2027	M3=L1=y4=
+en-GB	year=numeric	1799139600000	1799163000000	2027	y4=
+en-GB	year=numeric	1799139600000	1799140800000	2027	y4=
+en-GB	year=numeric	1799139600000	1799506800000	2027	y4=
+en-GB	year=numeric	1798448400000	1798988400000	2026 – 2027	y4<L3=y4>
+en-GB	year=numeric	1799139600100	1799139600600	2027	y4=
+en-GB	day=numeric	1799161629123	1799161629123	5	d1=
+en-GB	day=numeric	1799139600000	1799145900000	5	d1=
+en-GB	day=numeric	1799146800000	1799154000000	5	d1=
+en-GB	day=numeric	1799139600000	1805554800000	05/01 – 20/03	d2<L1<M2<L3=d2>L1>M2>
+en-GB	day=numeric	1799139600000	1938416400000	05/01/2027 – 05/06/2031	d2<L1<M2<L1<y4<L3=d2>L1>M2>L1>y4>
+en-GB	day=numeric	1799193570000	1799193630000	5 – 6	d1<L3=d1>
+en-GB	month=numeric;day=numeric	1799139600000	1799163000000	05/01	d2=L1=M2=
+en-GB	month=numeric;day=numeric	1799139600000	1799140800000	05/01	d2=L1=M2=
+en-GB	month=numeric;day=numeric	1799139600000	1799506800000	05/01 – 09/01	d2<L1<M2<L3=d2>L1>M2>
+en-GB	month=numeric;day=numeric	1798448400000	1798988400000	28/12/2026 – 03/01/2027	d2<L1<M2<L1<y4<L3=d2>L1>M2>L1>y4>
+en-GB	month=numeric;day=numeric	1799139600100	1799139600600	05/01	d2=L1=M2=
+en-GB	weekday=long;month=long;day=numeric	1799161629123	1799161629123	Tuesday 5 January	W7=L1=d1=L1=M7=
+en-GB	weekday=long;month=long;day=numeric	1799139600000	1799145900000	Tuesday 5 January	W7=L1=d1=L1=M7=
+en-GB	weekday=long;month=long;day=numeric	1799146800000	1799154000000	Tuesday 5 January	W7=L1=d1=L1=M7=
+en-GB	weekday=long;month=long;day=numeric	1799139600000	1805554800000	Tuesday 5 January – Saturday 20 March	W7<L1<d1<L1<M7<L3=W8>L1>d2>L1>M5>
+en-GB	weekday=long;month=long;day=numeric	1799139600000	1938416400000	Tuesday, 5 January 2027 – Thursday, 5 June 2031	W7<L2<d1<L1<M7<L1<y4<L3=W8>L2>d1>L1>M4>L1>y4>
+en-GB	weekday=long;month=long;day=numeric	1799193570000	1799193630000	Tuesday 5 January – Wednesday 6 January	W7<L1<d1<L1<M7<L3=W9>L1>d1>L1>M7>
+en-GB	weekday=short;month=short;day=numeric;year=numeric	1799139600000	1799163000000	Tue, 5 Jan 2027	W3=L2=d1=L1=M3=L1=y4=
+en-GB	weekday=short;month=short;day=numeric;year=numeric	1799139600000	1799140800000	Tue, 5 Jan 2027	W3=L2=d1=L1=M3=L1=y4=
+en-GB	weekday=short;month=short;day=numeric;year=numeric	1799139600000	1799506800000	Tue, 5 Jan – Sat, 9 Jan 2027	W3<L2<d1<L1<M3<L3=W3>L2>d1>L1>M3>L1=y4=
+en-GB	weekday=short;month=short;day=numeric;year=numeric	1798448400000	1798988400000	Mon, 28 Dec 2026 – Sun, 3 Jan 2027	W3<L2<d2<L1<M3<L1<y4<L3=W3>L2>d1>L1>M3>L1>y4>
+en-GB	weekday=short;month=short;day=numeric;year=numeric	1799139600100	1799139600600	Tue, 5 Jan 2027	W3=L2=d1=L1=M3=L1=y4=
+en-GB	weekday=long	1799161629123	1799161629123	Tuesday	W7=
+en-GB	weekday=long	1799139600000	1799145900000	Tuesday	W7=
+en-GB	weekday=long	1799146800000	1799154000000	Tuesday	W7=
+en-GB	weekday=long	1799139600000	1805554800000	Tuesday – Saturday	W7<L3=W8>
+en-GB	weekday=long	1799139600000	1938416400000	Tuesday – Thursday	W7<L3=W8>
+en-GB	weekday=long	1799193570000	1799193630000	Tuesday – Wednesday	W7<L3=W9>
+en-GB	hour=numeric	1799139600000	1799163000000	09–15	h2<L1=h2>
+en-GB	hour=numeric	1799139600000	1799140800000	09	h2=
+en-GB	hour=numeric	1799139600000	1799506800000	05/01/2027, 09 – 09/01/2027, 15	d2<L1<M2<L1<y4<L2<h2<L3=d2>L1>M2>L1>y4>L2>h2>
+en-GB	hour=numeric	1798448400000	1798988400000	28/12/2026, 09 – 03/01/2027, 15	d2<L1<M2<L1<y4<L2<h2<L3=d2>L1>M2>L1>y4>L2>h2>
+en-GB	hour=numeric	1799139600100	1799139600600	09	h2=
+en-GB	hour=numeric;minute=numeric	1799161629123	1799161629123	15:07	h2=L1=m2=
+en-GB	hour=numeric;minute=numeric	1799139600000	1799145900000	09:00–10:45	h2<L1<m2<L1=h2>L1>m2>
+en-GB	hour=numeric;minute=numeric	1799146800000	1799154000000	11:00–13:00	h2<L1<m2<L1=h2>L1>m2>
+en-GB	hour=numeric;minute=numeric	1799139600000	1805554800000	05/01/2027, 09:00 – 20/03/2027, 15:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	hour=numeric;minute=numeric	1799139600000	1938416400000	05/01/2027, 09:00 – 05/06/2031, 09:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	hour=numeric;minute=numeric	1799193570000	1799193630000	05/01/2027, 23:59 – 06/01/2027, 00:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	hour=numeric;minute=numeric;second=numeric	1799139600000	1799163000000	09:00:00 – 15:30:00	h2<L1<m2<L1<s2<L3=h2>L1>m2>L1>s2>
+en-GB	hour=numeric;minute=numeric;second=numeric	1799139600000	1799140800000	09:00:00 – 09:20:00	h2<L1<m2<L1<s2<L3=h2>L1>m2>L1>s2>
+en-GB	hour=numeric;minute=numeric;second=numeric	1799139600000	1799506800000	05/01/2027, 09:00:00 – 09/01/2027, 15:00:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L1<s2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>L1>s2>
+en-GB	hour=numeric;minute=numeric;second=numeric	1798448400000	1798988400000	28/12/2026, 09:00:00 – 03/01/2027, 15:00:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L1<s2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>L1>s2>
+en-GB	hour=numeric;minute=numeric;second=numeric	1799139600100	1799139600600	09:00:00	h2=L1=m2=L1=s2=
+en-GB	hour=numeric;minute=numeric;hour12=false	1799161629123	1799161629123	15:07	h2=L1=m2=
+en-GB	hour=numeric;minute=numeric;hour12=false	1799139600000	1799145900000	09:00–10:45	h2<L1<m2<L1=h2>L1>m2>
+en-GB	hour=numeric;minute=numeric;hour12=false	1799146800000	1799154000000	11:00–13:00	h2<L1<m2<L1=h2>L1>m2>
+en-GB	hour=numeric;minute=numeric;hour12=false	1799139600000	1805554800000	05/01/2027, 09:00 – 20/03/2027, 15:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	hour=numeric;minute=numeric;hour12=false	1799139600000	1938416400000	05/01/2027, 09:00 – 05/06/2031, 09:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	hour=numeric;minute=numeric;hour12=false	1799193570000	1799193630000	05/01/2027, 23:59 – 06/01/2027, 00:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	hour=numeric;hourCycle=h23	1799139600000	1799163000000	09–15	h2<L1=h2>
+en-GB	hour=numeric;hourCycle=h23	1799139600000	1799140800000	09	h2=
+en-GB	hour=numeric;hourCycle=h23	1799139600000	1799506800000	05/01/2027, 09 – 09/01/2027, 15	d2<L1<M2<L1<y4<L2<h2<L3=d2>L1>M2>L1>y4>L2>h2>
+en-GB	hour=numeric;hourCycle=h23	1798448400000	1798988400000	28/12/2026, 09 – 03/01/2027, 15	d2<L1<M2<L1<y4<L2<h2<L3=d2>L1>M2>L1>y4>L2>h2>
+en-GB	hour=numeric;hourCycle=h23	1799139600100	1799139600600	09	h2=
+en-GB	minute=numeric;second=numeric	1799161629123	1799161629123	07:09	m2=L1=s2=
+en-GB	minute=numeric;second=numeric	1799139600000	1799145900000	00:00 – 45:00	m2<L1<s2<L3=m2>L1>s2>
+en-GB	minute=numeric;second=numeric	1799146800000	1799154000000	00:00 – 00:00	m2<L1<s2<L3=m2>L1>s2>
+en-GB	minute=numeric;second=numeric	1799139600000	1805554800000	05/01/2027, 00:00 – 20/03/2027, 00:00	d2<L1<M2<L1<y4<L2<m2<L1<s2<L3=d2>L1>M2>L1>y4>L2>m2>L1>s2>
+en-GB	minute=numeric;second=numeric	1799139600000	1938416400000	05/01/2027, 00:00 – 05/06/2031, 00:00	d2<L1<M2<L1<y4<L2<m2<L1<s2<L3=d2>L1>M2>L1>y4>L2>m2>L1>s2>
+en-GB	minute=numeric;second=numeric	1799193570000	1799193630000	05/01/2027, 59:30 – 06/01/2027, 00:30	d2<L1<M2<L1<y4<L2<m2<L1<s2<L3=d2>L1>M2>L1>y4>L2>m2>L1>s2>
+en-GB	hour=numeric;minute=numeric;timeZoneName=short	1799139600000	1799163000000	09:00–15:30 UTC	h2<L1<m2<L1=h2>L1>m2>L1=z3=
+en-GB	hour=numeric;minute=numeric;timeZoneName=short	1799139600000	1799140800000	09:00–09:20 UTC	h2<L1<m2<L1=h2>L1>m2>L1=z3=
+en-GB	hour=numeric;minute=numeric;timeZoneName=short	1799139600000	1799506800000	05/01/2027, 09:00 UTC – 09/01/2027, 15:00 UTC	d2<L1<M2<L1<y4<L2<h2<L1<m2<L1<z3<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>L1>z3>
+en-GB	hour=numeric;minute=numeric;timeZoneName=short	1798448400000	1798988400000	28/12/2026, 09:00 UTC – 03/01/2027, 15:00 UTC	d2<L1<M2<L1<y4<L2<h2<L1<m2<L1<z3<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>L1>z3>
+en-GB	hour=numeric;minute=numeric;timeZoneName=short	1799139600100	1799139600600	09:00 UTC	h2=L1=m2=L1=z3=
+en-GB	hour=numeric;minute=numeric;timeZone=America/New_York;timeZoneName=short	1799161629123	1799161629123	10:07 GMT-5	h2=L1=m2=L1=z5=
+en-GB	hour=numeric;minute=numeric;timeZone=America/New_York;timeZoneName=short	1799139600000	1799145900000	04:00–05:45 GMT-5	h2<L1<m2<L1=h2>L1>m2>L1=z5=
+en-GB	hour=numeric;minute=numeric;timeZone=America/New_York;timeZoneName=short	1799146800000	1799154000000	06:00–08:00 GMT-5	h2<L1<m2<L1=h2>L1>m2>L1=z5=
+en-GB	hour=numeric;minute=numeric;timeZone=America/New_York;timeZoneName=short	1799139600000	1805554800000	05/01/2027, 04:00 GMT-5 – 20/03/2027, 11:00 GMT-4	d2<L1<M2<L1<y4<L2<h2<L1<m2<L1<z5<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>L1>z5>
+en-GB	hour=numeric;minute=numeric;timeZone=America/New_York;timeZoneName=short	1799139600000	1938416400000	05/01/2027, 04:00 GMT-5 – 05/06/2031, 05:00 GMT-4	d2<L1<M2<L1<y4<L2<h2<L1<m2<L1<z5<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>L1>z5>
+en-GB	hour=numeric;minute=numeric;timeZone=America/New_York;timeZoneName=short	1799193570000	1799193630000	18:59–19:00 GMT-5	h2<L1<m2<L1=h2>L1>m2>L1=z5=
+en-GB	month=short;day=numeric;hour=numeric;minute=numeric	1799139600000	1799163000000	5 Jan, 09:00–15:30	d1=L1=M3=L2=h2<L1<m2<L1=h2>L1>m2>
+en-GB	month=short;day=numeric;hour=numeric;minute=numeric	1799139600000	1799140800000	5 Jan, 09:00–09:20	d1=L1=M3=L2=h2<L1<m2<L1=h2>L1>m2>
+en-GB	month=short;day=numeric;hour=numeric;minute=numeric	1799139600000	1799506800000	5 Jan, 09:00 – 9 Jan, 15:00	d1<L1<M3<L2<h2<L1<m2<L3=d1>L1>M3>L2>h2>L1>m2>
+en-GB	month=short;day=numeric;hour=numeric;minute=numeric	1798448400000	1798988400000	28 Dec 2026, 09:00 – 3 Jan 2027, 15:00	d2<L1<M3<L1<y4<L2<h2<L1<m2<L3=d1>L1>M3>L1>y4>L2>h2>L1>m2>
+en-GB	month=short;day=numeric;hour=numeric;minute=numeric	1799139600100	1799139600600	5 Jan, 09:00	d1=L1=M3=L2=h2=L1=m2=
+en-GB	year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric	1799161629123	1799161629123	05/01/2027, 15:07	d2=L1=M2=L1=y4=L2=h2=L1=m2=
+en-GB	year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric	1799139600000	1799145900000	05/01/2027, 09:00–10:45	d2=L1=M2=L1=y4=L2=h2<L1<m2<L1=h2>L1>m2>
+en-GB	year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric	1799146800000	1799154000000	05/01/2027, 11:00–13:00	d2=L1=M2=L1=y4=L2=h2<L1<m2<L1=h2>L1>m2>
+en-GB	year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric	1799139600000	1805554800000	05/01/2027, 09:00 – 20/03/2027, 15:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric	1799139600000	1938416400000	05/01/2027, 09:00 – 05/06/2031, 09:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric	1799193570000	1799193630000	05/01/2027, 23:59 – 06/01/2027, 00:00	d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	year=numeric;month=long;day=numeric;hour=numeric;minute=numeric	1799139600000	1799163000000	5 January 2027, 09:00–15:30	d1=L1=M7=L1=y4=L2=h2<L1<m2<L1=h2>L1>m2>
+en-GB	year=numeric;month=long;day=numeric;hour=numeric;minute=numeric	1799139600000	1799140800000	5 January 2027, 09:00–09:20	d1=L1=M7=L1=y4=L2=h2<L1<m2<L1=h2>L1>m2>
+en-GB	year=numeric;month=long;day=numeric;hour=numeric;minute=numeric	1799139600000	1799506800000	5 January 2027 at 09:00 – 9 January 2027 at 15:00	d1<L1<M7<L1<y4<L4<h2<L1<m2<L3=d1>L1>M7>L1>y4>L4>h2>L1>m2>
+en-GB	year=numeric;month=long;day=numeric;hour=numeric;minute=numeric	1798448400000	1798988400000	28 December 2026 at 09:00 – 3 January 2027 at 15:00	d2<L1<M8<L1<y4<L4<h2<L1<m2<L3=d1>L1>M7>L1>y4>L4>h2>L1>m2>
+en-GB	year=numeric;month=long;day=numeric;hour=numeric;minute=numeric	1799139600100	1799139600600	5 January 2027 at 09:00	d1=L1=M7=L1=y4=L4=h2=L1=m2=
+en-GB	weekday=short;hour=numeric;minute=numeric	1799161629123	1799161629123	Tue 15:07	W3=L1=h2=L1=m2=
+en-GB	weekday=short;hour=numeric;minute=numeric	1799139600000	1799145900000	Tue, 09:00–10:45	W3=L2=h2<L1<m2<L1=h2>L1>m2>
+en-GB	weekday=short;hour=numeric;minute=numeric	1799146800000	1799154000000	Tue, 11:00–13:00	W3=L2=h2<L1<m2<L1=h2>L1>m2>
+en-GB	weekday=short;hour=numeric;minute=numeric	1799139600000	1805554800000	Tue 05/01, 09:00 – Sat 20/03, 15:00	W3<L1<d2<L1<M2<L2<h2<L1<m2<L3=W3>L1>d2>L1>M2>L2>h2>L1>m2>
+en-GB	weekday=short;hour=numeric;minute=numeric	1799139600000	1938416400000	Tue, 05/01/2027, 09:00 – Thu, 05/06/2031, 09:00	W3<L2<d2<L1<M2<L1<y4<L2<h2<L1<m2<L3=W3>L2>d2>L1>M2>L1>y4>L2>h2>L1>m2>
+en-GB	weekday=short;hour=numeric;minute=numeric	1799193570000	1799193630000	Tue 5, 23:59 – Wed 6, 00:00	W3<L1<d1<L2<h2<L1<m2<L3=W3>L1>d1>L2>h2>L1>m2>
+en-GB	dayPeriod=long;hour=numeric	1799139600000	1799163000000	09–15	h2<L1=h2>
+en-GB	dayPeriod=long;hour=numeric	1799139600000	1799140800000	09	h2=
+en-GB	dayPeriod=long;hour=numeric	1799139600000	1799506800000	05/01/2027, 09 – 09/01/2027, 15	d2<L1<M2<L1<y4<L2<h2<L3=d2>L1>M2>L1>y4>L2>h2>
+en-GB	dayPeriod=long;hour=numeric	1798448400000	1798988400000	28/12/2026, 09 – 03/01/2027, 15	d2<L1<M2<L1<y4<L2<h2<L3=d2>L1>M2>L1>y4>L2>h2>
+en-GB	dayPeriod=long;hour=numeric	1799139600100	1799139600600	09	h2=
+en-GB	hour=numeric;minute=numeric;second=numeric;fractionalSecondDigits=3	1799161629123	1799161629123	15:07:09.123	h2=L1=m2=L1=s2=L1=f3=
+en-GB	hour=numeric;minute=numeric;second=numeric;fractionalSecondDigits=3	1799139600000	1799145900000	09:00:00.000 – 10:45:00.000	h2<L1<m2<L1<s2<L1<f3<L3=h2>L1>m2>L1>s2>L1>f3>
+en-GB	hour=numeric;minute=numeric;second=numeric;fractionalSecondDigits=3	1799146800000	1799154000000	11:00:00.000 – 13:00:00.000	h2<L1<m2<L1<s2<L1<f3<L3=h2>L1>m2>L1>s2>L1>f3>
+en-GB	hour=numeric;minute=numeric;second=numeric;fractionalSecondDigits=3	1799139600000	1805554800000	05/01/2027, 09:00:00.000 – 20/03/2027, 15:00:00.000	d2<L1<M2<L1<y4<L2<h2<L1<m2<L1<s2<L1<f3<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>L1>s2>L1>f3>
+en-GB	hour=numeric;minute=numeric;second=numeric;fractionalSecondDigits=3	1799139600000	1938416400000	05/01/2027, 09:00:00.000 – 05/06/2031, 09:00:00.000	d2<L1<M2<L1<y4<L2<h2<L1<m2<L1<s2<L1<f3<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>L1>s2>L1>f3>
+en-GB	hour=numeric;minute=numeric;second=numeric;fractionalSecondDigits=3	1799193570000	1799193630000	05/01/2027, 23:59:30.000 – 06/01/2027, 00:00:30.000	d2<L1<M2<L1<y4<L2<h2<L1<m2<L1<s2<L1<f3<L3=d2>L1>M2>L1>y4>L2>h2>L1>m2>L1>s2>L1>f3>
+en-GB	era=short;year=numeric;month=short;day=numeric	1799139600000	1799163000000	5 Jan 2027 AD	d1=L1=M3=L1=y4=L1=G2=
+en-GB	era=short;year=numeric;month=short;day=numeric	1799139600000	1799140800000	5 Jan 2027 AD	d1=L1=M3=L1=y4=L1=G2=
+en-GB	era=short;year=numeric;month=short;day=numeric	1799139600000	1799506800000	5 – 9 Jan 2027 AD	d1<L3=d1>L1=M3=L1=y4=L1=G2=
+en-GB	era=short;year=numeric;month=short;day=numeric	1798448400000	1798988400000	28 Dec 2026 – 3 Jan 2027 AD	d2<L1<M3<L1<y4<L3=d1>L1>M3>L1>y4>L1=G2=
+en-GB	era=short;year=numeric;month=short;day=numeric	1799139600100	1799139600600	5 Jan 2027 AD	d1=L1=M3=L1=y4=L1=G2=
