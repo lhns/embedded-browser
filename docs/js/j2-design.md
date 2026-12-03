@@ -1121,7 +1121,16 @@ General web features for pages built from web components (Lit and the like; Home
 
 **Tests** (`host/tests/wc.rs`, run with `--all-features` in CI): lifecycle order of an upgrade on `define`, attribute reactions (observed only, removal, `toggleAttribute`), removal and moves; `createElement`, `new` and `whenDefined`; the refusals of `define`; upgrades on insertion but not in detached trees; clones upgrade, template content and its clones stay inert; a throwing constructor and a throwing callback; internals, validity, `invalid` events and states; the tree walker's seven steps with skip and reject filters; a walker over the document walking an imported fragment; the element members; the shadow root's members, refusals and clone strip; one style per sheet and tag across five instances, applied (layout sizes), rewritten by `replaceSync` and removed when unused; and a small Lit-style library written for the test (reactive properties from attributes, batched microtask updates, cached templates with comment and attribute markers found by one walker over the document, `importNode`d instances, a shadow root with an adopted sheet, `?attr` and `@event` parts), whose component renders, counts a real tap and re-renders its child; `template.innerHTML` with table rows; `adoptedCallback` from `adoptNode` out of a template's content. `scope.rs` has unit tests for the rewrite. Real Lit has not run on the host yet (open).
 
-**S3 flash:** SIZES
+**S3 flash** (production `js` image, `espflash save-image`, CI):
+
+| image | bytes | delta | left under 8 MiB |
+|---|---|---|---|
+| main 3a92b3f (the merge base), `js` | 8 248 368 | | 140 240 |
+| this PR with `js-web-components` on (measurement commit, reverted; before the last fixes) | 8 356 768 | **+108 400** | 31 840 |
+| this PR as merged (features off) | OFFSIZE | | |
+
+- **With the features on, the S3 would fall under the 64 KB margin** (31.8 KB left), so they stay off there, as planned (the HA profile is P4-only). The cost is about 108 KB for about 70 rows and the reaction, upgrade, walker, sheet and rewrite machinery, the same order as chunk 4's DOM core (section 14).
+- The non-JS S3 image is unchanged (7 457 648 B on both). The stack probe page used 469 of 768 KB with the features on (468 KB before).
 
 **Open:**
 - `:state()` and `:defined` (fork, above); slots, retargeting and real scoping (the engine's Shadow DOM, ADR 0017).
