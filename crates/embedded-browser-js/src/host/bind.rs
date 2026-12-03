@@ -281,7 +281,6 @@ pub(crate) enum On {
     Sheet,
     #[cfg(feature = "js-shadow-shim")]
     ShadowGlobal,
-<<<<<<< HEAD
     // The native `Intl` (`intl.rs`).
     #[cfg(feature = "js-intl")]
     IntlNs,
@@ -318,6 +317,8 @@ pub(crate) enum On {
     IntlBigInt,
     #[cfg(feature = "js-intl")]
     IntlString,
+    #[cfg(feature = "js-shadow-shim")]
+    Slot,
 }
 
 impl On {
@@ -347,10 +348,6 @@ impl On {
         }
         true
     }
-=======
-    #[cfg(feature = "js-shadow-shim")]
-    Slot,
->>>>>>> origin/main
 }
 
 /// The bound members (docs/js/j2-design.md, section 12: the binding pattern). Facade rows
