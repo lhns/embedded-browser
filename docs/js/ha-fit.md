@@ -12,7 +12,8 @@ Date: 2026-12-03. The owner's goal (ADR 0019) is Home Assistant's dashboard on t
 - **All methods composed** (compiled code in the store, a built-in Intl, an IndexedDB in the store, a one-screen strip cache):
   - 125 entities: **28.2 / 27.8 MB** (28.5 / 28.1 with ESP-IDF's per-block cost) at `page_heap` 31.5 MB;
   - 500 entities: **29.4 / 29.0 MB** (29.7 / 29.3 with the per-block cost) at 33 MB.
-- **Against the pass line:** neither is safe (24 MB). At 125 entities the page works without margin, 1.1 MB under 29.6 MB at its peak. At 500 it sits on the line: 0.1 MB over at the peak, 0.3 MB under at rest.
+- **Against the pass line:** neither is safe (24 MB). At 125 entities the page works without margin, 1.1 MB under 29.6 MB at its peak. At 500 it sits on the line: 0.1 MB over at the peak, 0.3 MB under at rest. The Intl row is a best case, and composed sits only 0.1 to 1.1 MB from the line.
+- **What "500 entities" is:** the `demo:` install plus 375 `input_boolean`s in no area. They add states and registry entries and one tile card, not a larger dashboard. A real install with 500 entities placed in areas renders more cards and needs more.
 - **Worth building, in order:**
   1. **Built-in Intl** (−19.3 MB at 125 and at 500): the one large lever. HA's Intl polyfills hold twice what PR #97 attributed to the time-zone table alone.
   2. **Compiled code on storage** (−7.6 MB at 125, −7.7 at 500): merged in PR #96; only the board's store and secret are left.
@@ -21,7 +22,9 @@ Date: 2026-12-03. The owner's goal (ADR 0019) is Home Assistant's dashboard on t
 - **Not worth building:**
   - **Allocator pools in `alloc.rs`:** QuickJS's small blocks never reach it. The fork already pools blocks up to 512 B in 4 KB arenas, and `alloc.rs` sees about 10 000 arenas. ESP-IDF's per-block cost on everything is 0.3 to 0.4 MB. PR #97's "10.9 MB allocator overhead" lives inside QuickJS's arenas (8-byte block headers that carry the GC fields, and partly used arenas).
   - **Plain data dropped and reloaded:** the bound is 0.2 to 0.6 MB (0.6 to 1.0 MB of QuickJS's own blocks), under the 3 MB kill number.
-- **Code constants mapped from flash** has an upper bound of **4.2 MB**: function records 2.2 MB and atoms 1.9 MB at 500 entities, composed. That is over 3 MB, but only as an upper bound. A large share of it is GC-managed and cannot sit in flash without deep fork changes. Size the mappable part before building.
+- **Code constants mapped from flash** has an upper bound of **4.2 MB**: function records 2.2 MB and atoms 1.9 MB at 500 entities, composed.
+  - By the rule this is above the 3 MB kill number, so it qualifies.
+  - My recommendation is to size the mappable part before building. A large share of the bound is GC-managed records and atoms that come from data, and keeping them in flash needs deep fork changes.
 - **A finding on the way:** main's default user agent says Chrome 130. HA 2026.11 serves its modern build only to Chrome 132 or later; with the default it serves the ES5 build, which stops on the launch screen. All runs here say Chrome 140. A general web-compatibility choice; the owner's.
 
 
@@ -91,26 +94,26 @@ The single methods add up to −28.73 MB; composed they save −27.68. They over
 | 7. code constants mapped from flash: QuickJS function records + atoms (upper bound) | 2.22 + 1.91 = **4.13 MB** | 2.23 + 1.94 = **4.17 MB** | 3 MB | over only as an upper bound: size the mappable part first |
 | 8. plain data dropped and reloaded: JS heap freed by dropping the data model in place | **0.23 MB** (QuickJS blocks 0.56; JSON 0.23 MB) | **0.62 MB** (QuickJS blocks 1.02; JSON 0.41 MB) | 3 MB | under: do not build |
 
-**The cap holds the page where #97 found it.** At each floor the pacer and the evictions ran as in PR #97: 8 collections (PR #97: 8), 12 eviction passes (14), no refused block (0). Just below each floor the dashboard comes up short (fewer elements, or fewer nodes after the tap), with no JS block refused: the page side sets the floor, as in PR #97.
+**The cap holds the page where #97 found it.** At each floor the pacer and the evictions ran as in PR #97: 8 collections (PR #97: 8), 12 eviction passes (14), no refused block (0). Just below each floor the dashboard comes up short (fewer elements, or fewer nodes after the tap). The page side sets the floor, as in PR #97. At 57.5 MB at 125 entities the facade refused one write (`script write refused, page heap exhausted`), the dialog's `importNode` failed, and the page ended with 5 261 nodes instead of 6 183; the JS meter refused no block.
 
 **Against PR #97 (i686, live):** the baseline floor is 58 MB against 57, the peak 55.75 MB against 54.74, at rest 55.43 against 53.33. JS heap at the floor 46.1 against 44.5, the page 6.9 against 6.5. wasm32 aligns `u64` to 8 like riscv32 (i686 packs it to 4), and "at rest" here keeps the dialog open; both make the replay the larger and the closer to the device.
 
 **Runs near a floor can be slow:** just under it, a page can spend minutes collecting (wasm), then fail its checks. Scripts still have a two-minute budget, and the search kills a run after 15 minutes as a fail; no run reached that here.
 
-**Repeatability:** the composed configuration at 31.5 MB run twice gave identical bytes, collections, evictions and body reads; the search's own run of the same cap differed by 0.01 MB at the peak (`Date.now` is still wall time).
+**Repeatability:** the composed configuration at 31.5 MB, run twice and again with the committed tool, gave identical bytes, collections, evictions and body reads; the search's own run of the same cap differed by 0.01 MB at the peak (`Date.now` is still wall time). The searches before the 500-entity `store` and `idb` rows ran with the script budgets off; the committed tool keeps two minutes per script, which no passing run comes near.
 
 
 ## Pricing: requested bytes and allocator overhead
 
 The yardstick counts **requested bytes**: each allocation's size as Rust's global allocator sees it. Three layers sit around them (125 entities, baseline at its floor; composed in brackets):
 
-1. **Inside QuickJS** (inside the requested bytes): QuickJS reports 37.5 MB (18.3) of `malloc`, against 27.3 MB (13.0) of its own objects, strings and arrays by its census. The difference, 10.2 MB (5.2), is the fork's small-block arenas: each block up to 512 B lives in a 4 KB arena with an 8-byte header (769 000 blocks, 5.9 MB), and the rest are free slots in partly used arenas. This is PR #97's "10.9 MB allocator overhead", which it priced from QuickJS's block count. The header carries the reference count and GC mark that used to sit in each object, so for GC objects it is not new overhead.
+1. **Inside QuickJS** (inside the requested bytes): QuickJS reports 37.5 MB (18.3) of `malloc`, against 27.3 MB (13.0) of its own objects, strings and arrays by its census. The difference, 10.2 MB (5.2), is the fork's small-block arenas. Each block up to 512 B lives in a 4 KB arena with an 8-byte header, and the arenas keep free slots. As an estimate (QuickJS's census counts its objects, not its blocks): about 769 000 headers, 5.9 MB, and 4.4 MB (2.7) of free slots. This is PR #97's "10.9 MB allocator overhead", which it priced from QuickJS's block count. The header carries the reference count and GC mark that used to sit in each object, so for GC objects it is not new overhead.
 2. **`RustAllocator`'s header** (inside the requested bytes): 8 bytes on each block QuickJS asks `alloc.rs` for. That is about 10 000 arenas and large blocks, so 0.08 MB.
 3. **ESP-IDF's heap** (added on top): TLSF in IDF 5.5 (espressif/tlsf at 2867f68, a PSRAM pool), priced per live block by `tlsf_cost`. Each block costs its size rounded up to 4 bytes, 12 bytes at least, plus the 4-byte size field. Requests of 128 B or more through `malloc` (alignment up to 4) are also rounded up to TLSF's second-level class, a 32nd of their power of two. 8-aligned requests go through `posix_memalign`, which trims back to the request. Over 61 700 live blocks (57 000) this adds **0.38 MB (0.29)** at rest and at the peak. That is the "device" column.
 
 Not priced: fragmentation (the 16-byte gaps `posix_memalign` searches room for and gives back, and free blocks between live ones), and IDF's own heap metadata.
 
-**Method 5 (allocator).** QuickJS's blocks do pass through `alloc.rs`, but only as arenas and large blocks: the fork already serves everything up to 512 B from size-classed 4 KB arenas. A size-class pool in `alloc.rs` would see about 10 000 blocks and could save at most the TLSF cost of them, a few tens of KB. So no prototype was built. What is left is inside the fork: about 4.4 MB (2.7 composed) of partly used arenas at rest. Giving empty arenas back is a fork change, worth a look before a pool; it is not measured here.
+**Method 5 (allocator).** QuickJS's blocks do pass through `alloc.rs`, but only as arenas and large blocks: the fork already serves everything up to 512 B from size-classed 4 KB arenas. A size-class pool in `alloc.rs` would see about 10 000 blocks and could save at most the TLSF cost of them, a few tens of KB. So no prototype was built. What is left is inside the fork, and it has no cheap lever. The fork already frees an arena when its last block goes, so the 4.4 MB (2.7 composed) is free slots spread over partly used arenas: fragmentation, which only moving objects could undo.
 
 
 ## Method notes
@@ -119,7 +122,7 @@ Not priced: fragmentation (the 16-byte gaps `posix_memalign` searches room for a
 - **2. Compiled code on storage** (PR #96, main): `Config::store_secret` with the run's `FolderStore` (a warm store, as on a device that has shown the page before). The lazy blobs, 7.2 MB in RAM, leave the heap; 0.11 MB of MAC tables and read window stay.
 - **3. Built-in date/time.** No shim had been pushed to `ha-stock-host`, so `ha-fit/intl.js` is the harness's own. It is English and UTC only, and it passes every one of HA's `shouldPolyfill` checks: `getCanonicalLocales`, `Locale` (week info, `variants`), `DateTimeFormat` (`formatToParts`, `formatRange`, the `h11` day-period check, `dateStyle`), `NumberFormat` (scientific units, compact with `roundingPriority`), `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `DisplayNames` and `DurationFormat`. With it, HA requests none of its 10 polyfill chunks and none of the 6 `locale-data` files (the request log), and the page shows the same text ("Weather −24.4 °C · Rainy", "Lights 5 on").
   - The saving is 19.3 MB, not PR #97's 9.55 MB. At 64-bit the census drops 140 000 objects (9.6 MB), 101 000 arrays (7.3 MB), 245 000 properties (4.0 MB), 32 000 strings (2.0 MB) and 19 000 atoms (1.0 MB). The time-zone table is half of it; the polyfills' locale data, their code and their caches are the rest.
-  - The shim's own objects stay on the heap and are counted. A native Intl would keep its data in flash, so it would save at least this much.
+  - The shim's own objects stay on the heap and are counted. Read the row as the best case for a native Intl: its data would sit in flash, but its formatter objects could take more heap than this English-only, UTC-only shim's.
 - **4. IndexedDB.** `ha-fit/idb.js` is the smallest API a key-value cache uses. A value put is counted, then dropped (as a store on SD would take it off the heap); a get misses, and the page loads the value again. HA's icon cache then writes its packs and stops holding them: −0.5 MB. More packs are touched in a longer session; PR #97 put the ceiling at 3.25 MB if every pack is used.
 - **5. Allocator:** see [Pricing](#pricing-requested-bytes-and-allocator-overhead).
 - **6. One-screen strip cache:** `Config::strip_margin = 0`, so the cache holds the screen and nothing above or below: 1.19 MB against 2.38. It is a board setting with no code. The 2.38 MB baseline is the unscrolled page; a scrolled one fills the default cache to 3.8 MB (`Config::strip_cache_bytes`), so the saving on a scrolled page is up to 2.6 MB. Scrolling then draws bands as it goes.
