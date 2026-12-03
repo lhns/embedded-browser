@@ -302,3 +302,78 @@ unsafe impl Allocator for CountingAllocator {
         unsafe { RustAllocator::usable_size(ptr) }
     }
 }
+
+/// Arena pages for our QuickJS fork's compact arenas (`QJS_COMPACT_ARENA`, ADR 0021): blocks up
+/// to 512 bytes live in 4 KiB pages aligned to 4 KiB, without a header each. The pages come from
+/// Rust's allocator and are counted like any other block (`OVERHEAD` included, as a model of the
+/// heap's own cost per block). QuickJS takes its page functions from the creating thread when a
+/// runtime is made, so [`PageDefaults`] is held around `Runtime::new_with_alloc`.
+#[cfg(feature = "js-compact-arena")]
+pub(crate) mod pages {
+    use super::{Counter, OVERHEAD, trace};
+    use std::alloc::{Layout, alloc, dealloc};
+    use std::ffi::c_void;
+    use std::rc::Rc;
+
+    const PAGE: usize = 4096;
+
+    #[repr(C)]
+    struct JSArenaPageFunctions {
+        page_alloc: Option<unsafe extern "C" fn(*mut c_void) -> *mut c_void>,
+        page_free: Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>,
+    }
+
+    unsafe extern "C" {
+        fn JS_SetArenaPageDefaults(pf: *const JSArenaPageFunctions, opaque: *mut c_void);
+    }
+
+    fn layout() -> Layout {
+        Layout::from_size_align(PAGE, PAGE).expect("page layout")
+    }
+
+    unsafe extern "C" fn page_alloc(opaque: *mut c_void) -> *mut c_void {
+        // SAFETY: the opaque is the counter of the runtime's CountingAllocator, which the
+        // runtime owns and drops only after JS_FreeRuntime has returned every page.
+        let counter = unsafe { &*(opaque as *const Counter) };
+        if !counter.admits(PAGE + OVERHEAD) {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: a non-zero size.
+        let p = unsafe { alloc(layout()) };
+        if !p.is_null() {
+            trace::record(b'a', p, PAGE, None);
+            counter.add(PAGE + OVERHEAD);
+        }
+        p.cast()
+    }
+
+    unsafe extern "C" fn page_free(opaque: *mut c_void, page: *mut c_void) {
+        // SAFETY: as in `page_alloc`; QuickJS returns only pages `page_alloc` gave it.
+        let counter = unsafe { &*(opaque as *const Counter) };
+        trace::record(b'f', page.cast(), 0, None);
+        counter.sub(PAGE + OVERHEAD);
+        unsafe { dealloc(page.cast(), layout()) };
+    }
+
+    /// While held, runtimes this thread creates take their arena pages from `counter`.
+    pub(crate) struct PageDefaults;
+
+    impl PageDefaults {
+        pub(crate) fn set(counter: &Rc<Counter>) -> Self {
+            let pf = JSArenaPageFunctions {
+                page_alloc: Some(page_alloc),
+                page_free: Some(page_free),
+            };
+            // SAFETY: QuickJS copies the functions; the opaque outlives the runtime (above).
+            unsafe { JS_SetArenaPageDefaults(&pf, Rc::as_ptr(counter) as *mut c_void) };
+            PageDefaults
+        }
+    }
+
+    impl Drop for PageDefaults {
+        fn drop(&mut self) {
+            // SAFETY: clears the thread's defaults.
+            unsafe { JS_SetArenaPageDefaults(std::ptr::null(), std::ptr::null_mut()) };
+        }
+    }
+}

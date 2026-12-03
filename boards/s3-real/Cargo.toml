@@ -61,5 +61,6 @@ parley_data = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617b
 jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
 # Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
-# bodies out of RAM until their first call. Without the feature the C is stock QuickJS-ng.
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "932e6e1c294aa07cd34851305b5cf88d028ab9b9" }
+# bodies out of RAM until their first call, and QJS_COMPACT_ARENA (with it, ADR 0021) drops the
+# arena's header per block. Without the feature the C is stock QuickJS-ng.
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "df6c48c9cf676a9a804161810085d4023b9c3cd8" }

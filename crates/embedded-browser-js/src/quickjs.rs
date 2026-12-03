@@ -166,8 +166,12 @@ impl QuickJs {
 
     fn with_counter(limits: &Limits, counter: Counter) -> Result<Self, Error> {
         let counter = Rc::new(counter);
+        #[cfg(feature = "js-compact-arena")]
+        let pages = crate::alloc::pages::PageDefaults::set(&counter);
         let rt = Runtime::new_with_alloc(CountingAllocator(counter.clone()))
             .map_err(|e| Error::Engine(format!("runtime: {e}")))?;
+        #[cfg(feature = "js-compact-arena")]
+        drop(pages);
         rt.set_memory_limit(limits.memory);
         rt.set_max_stack_size(limits.stack);
         let deadline = Rc::new(Cell::new(None::<Instant>));
