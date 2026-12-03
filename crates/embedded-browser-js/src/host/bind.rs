@@ -601,19 +601,6 @@ pub(crate) const MEMBERS: &[Member] = &[
         0,
         Method::Stub("scrollIntoView", Stub::Undefined),
     ),
-    // Web Animations: an animation that never runs (its members are the stub's).
-    Member::method(
-        On::HTMLElement,
-        c"animate",
-        1,
-        Method::Stub("animate", Stub::Deep),
-    ),
-    Member::method(
-        On::HTMLElement,
-        c"getAnimations",
-        0,
-        Method::Stub("getAnimations", Stub::Deep),
-    ),
     // ---- form controls (input, select, textarea, button, option) ----
     Member::reflect(On::Control, c"name", "name"),
     Member::prop(

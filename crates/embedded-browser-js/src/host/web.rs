@@ -644,7 +644,9 @@ pub(crate) fn bounding_rect<'js>(
 }
 
 /// `getClientRects()`: the border box as the one rect of an element that has a box (from the
-/// last layout), else empty (`display: none`, not laid out).
+/// last layout), else empty. The facade cannot tell a box from none (`display: none` gives a
+/// zero-size rect at its place), so a zero-size rect counts as none; pages use the length as a
+/// visibility test.
 pub(crate) fn client_rects<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
@@ -652,7 +654,7 @@ pub(crate) fn client_rects<'js>(
 ) -> Result<Value<'js>> {
     let boxed = bind::on_node(ctx, this, |d, n| d.border_box(n))?
         .flatten()
-        .is_some();
+        .is_some_and(|r| r.width > 0.0 || r.height > 0.0);
     let list = rquickjs::Array::new(ctx.clone())?;
     if boxed {
         list.set(0, bounding_rect(ctx, this, args)?)?;

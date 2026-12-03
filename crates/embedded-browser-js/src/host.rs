@@ -33,7 +33,7 @@ mod node;
 mod scope;
 #[cfg(feature = "js-shadow-shim")]
 mod shadow;
-#[cfg(test)]
+#[cfg(any(test, not(target_os = "espidf")))]
 mod stats;
 mod stubs;
 mod table;

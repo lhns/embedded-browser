@@ -416,8 +416,8 @@ pub(crate) fn after<'js>(
     beside(ctx, this, args, true)
 }
 
-/// `replaceWith(...nodes)`: the nodes go where `this` was (after it, then it leaves, unless it
-/// is one of them).
+/// `replaceWith(...nodes)`: the nodes go where `this` was, `this` too if it is one of them;
+/// otherwise it leaves.
 pub(crate) fn replace_with<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
@@ -427,16 +427,23 @@ pub(crate) fn replace_with<'js>(
     let Some(n) = this_node(this)? else {
         return undefined(ctx);
     };
-    if cx(ctx, &s, |cx| cx.dom.parent(n))?.is_none() {
+    let Some(parent) = cx(ctx, &s, |cx| cx.dom.parent(n))? else {
         return undefined(ctx);
-    }
-    let mut kept = false;
-    for i in 0..args.len() {
-        kept |= this_node(&args.get(i)).ok().flatten() == Some(n);
-    }
-    beside(ctx, this, args, true)?;
-    if !kept {
+    };
+    let nodes = nodes_of(ctx, &s, args)?;
+    // The first sibling after `this` that is not moving.
+    let before = cx(ctx, &s, |cx| {
+        let mut at = cx.dom.next_sibling(n);
+        while let Some(x) = at.filter(|x| nodes.contains(x)) {
+            at = cx.dom.next_sibling(x);
+        }
+        at
+    })?;
+    if !nodes.contains(&n) {
         detach(ctx, &s, n)?;
+    }
+    for &m in &nodes {
+        insert(ctx, &s, parent, m, before)?;
     }
     undefined(ctx)
 }

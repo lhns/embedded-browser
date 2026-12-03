@@ -462,9 +462,12 @@ struct Headless<'a> {
 
 /// What a headless run tells its hook (`--js`): a step about to run, and each phase done
 /// (the load, then each step) with the time spent in the browser's calls for it.
+#[cfg_attr(not(feature = "js"), allow(dead_code))]
 pub(crate) enum Event<'a> {
     Step(&'a Step),
     Done(&'a str, Duration),
+    /// After the last step.
+    End,
 }
 
 type Hook<'r, S, H> = dyn FnMut(&mut Browser<SimNet, S, H>, Event) + 'r;
@@ -517,6 +520,7 @@ fn headless<S: BlobStore, H: ScriptHost>(
         busy += t.elapsed();
         hook(&mut browser, Event::Done(&format!("{step:?}"), busy));
     }
+    hook(&mut browser, Event::End);
     if run.print_url {
         println!("{}", browser.url().unwrap_or_default());
     }

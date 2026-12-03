@@ -12,6 +12,7 @@
 //!                            put `key` (the file's text) into `localStorage` for `origin` before
 //!                            the load (a test harness's login; needs `--cache-dir`)
 //! --eval file              (a step) run the file as a script of the page, then settle
+//! --heap-report             at the end: collect, then QuickJS's breakdown of the JS heap
 //! --stats                    after the load and each step: heap (process, peak since the last
 //!                            line), JS heap, page nodes, time in the browser's calls
 //! ```
@@ -172,12 +173,19 @@ pub fn host<S: BlobStore>(
         options.user_agent = Some(args.get(i + 1).ok_or("--user-agent needs a value")?.clone());
     }
     let stats = args.iter().any(|a| a == "--stats");
+    let heap_report = args.iter().any(|a| a == "--heap-report");
     let hook: Hook<S> = Box::new(move |browser, event| match event {
         Event::Step(Step::Eval(file)) => match std::fs::read_to_string(file) {
             Ok(src) => browser.host_mut().queue_eval(&src),
             Err(e) => eprintln!("--eval {file}: {e}"),
         },
         Event::Step(_) => {}
+        Event::End if heap_report => {
+            if let Some(r) = browser.host_mut().memory_report() {
+                println!("heap report {r}");
+            }
+        }
+        Event::End => {}
         Event::Done(phase, busy) => {
             if stats {
                 println!("{}", line(phase, browser, busy));
