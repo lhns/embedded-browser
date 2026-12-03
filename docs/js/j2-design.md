@@ -1237,6 +1237,8 @@ Owner decision (2026-12-03): any site's compiled scripts may be kept on SD or fl
 - **Time:** a later load reads instead of compiling (compile −67 to −83 %), start-up −32 to −37 %. The first load pays the write, its MACs and the folder store's eviction scan per entry (128 files on an NTFS disk with a virus scanner); on SD the write is the cost to measure.
 - **Same page:** the DOM checks (element hashes before and after the push) and the error count match in every run.
 - **Bytes read:** 3.28 MB for 3 981 bodies, now each function's own body (the layout before read nested records too: 9.1 MB for 4 534 bodies on lazy-functions.md's run).
+- **Fork checks:** QuickJS-ng's `tests.conf` (0/115 errors) and the test262 fast subset with every script and module through the split writer and reader and every idle body evicted at each GC and interrupt poll (`QJS_LAZY_FORCE` + `QJS_LAZY_STRESS`): 49 errors in 51 747 runs, the same as stock QuickJS-ng in the same container (Alpine, musl). The forced run found that a module read back lost its imports' attributes (fixed in the fork).
+- **Our tests:** `host/store_tests.rs` (a later load read from the store; no secret, nothing kept; bytes changed under a running page stop its scripts and the entry is compiled again; a module graph with a cycle cold, warm and with one entry missing), `code_cache.rs` (keys, ranges, changed bytes, other key or secret), `folder_store.rs` (pins).
 - **Device:** not measured (no SD on the CI boards). The reads are checked 1 KiB chunks in one 16 KiB window, so a body costs one or two small reads on the card.
 
 ## Owner decisions (2026-12-01)
