@@ -661,6 +661,39 @@ mod tests {
     }
 
     #[test]
+    fn cyclic_garbage_is_collected_before_the_limit_with_a_large_blob() {
+        // As the host test of the same name, with a blob of about a tenth of the limit
+        // charged to the meter: the collector must be paced against what QuickJS itself may
+        // still take, or the garbage runs into the limit.
+        let meter = embedded_browser::JsMeter::default();
+        let e = QuickJs::metered(
+            &Limits {
+                memory: usize::MAX,
+                stack: 256 << 10,
+                time: None,
+            },
+            meter.clone(),
+        )
+        .unwrap();
+        let funcs = (0..4000)
+            .map(|i| format!("function g{i}(a) {{ var s = 0; for (var j = 0; j < a; j++) s += j * {i} + 'pad'.length; return s; }}
+"))
+            .collect::<String>();
+        e.run(e.compile("blob.js", &funcs).unwrap()).unwrap();
+        e.gc();
+        let blob = e.lazy().resident();
+        meter.set_limit(4 << 20);
+        assert!(blob > (4 << 20) / 16, "blob {blob}");
+        let r = e.eval(
+            "c.js",
+            "function cycle() { const a = {}; const b = { a }; a.b = b; a.pad = 'x'.repeat(4 << 10); return a }
+             const keep = []; for (let i = 0; i < 250; i++) keep.push(cycle());
+             try { for (let i = 0; i < 2000; i++) cycle(); 'allocated' } catch (e) { 'failed: ' + e }",
+        );
+        assert_eq!(r.unwrap(), "allocated");
+    }
+
+    #[test]
     fn lazy_reading_keeps_unused_bodies_out_of_the_heap() {
         // 200 functions of about 20 statements each, one of which runs.
         let body = (0..20)
