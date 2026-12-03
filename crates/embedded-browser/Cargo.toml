@@ -27,7 +27,7 @@ js-modules = []
 # measurement and the icons golden only.
 svg = ["blitz-dom/svg", "blitz-paint/svg"]
 # Inline `<svg>` icons made only of `<path>` and `<g>`, filled by the Blitz fork's own painter
-# without usvg (docs/m1/svg-icons.md): the P4 boards' choice. A path without `fill` takes the
+# without usvg (docs/m1/svg-icons.md): the boards' choice. A path without `fill` takes the
 # CSS `color`. Anything else in the SVG stays blank. `svg` wins when both are on.
 svg-path = ["blitz-dom/svg-path", "blitz-paint/svg-path"]
 # The WGL4 font subset instead of the full Noto Sans, for the ESP32-S3 (flash budget).

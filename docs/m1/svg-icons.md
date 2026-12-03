@@ -2,7 +2,7 @@
 
 Date: 2026-12-03. Question: do inline `<svg viewBox="0 0 24 24"><path d="..."/></svg>` icons (Material Design Icons, Home Assistant) render with Blitz's own SVG support, and what does it cost?
 
-`embedded-browser` feature `svg` turns on `blitz-dom/svg` and `blitz-paint/svg` (usvg, svgtypes, fontdb, anyrender_svg). Blitz serializes the `<svg>` element, resolves `currentColor` in attributes to the element's computed `color`, and hands it to usvg; the result is a replaced element sized like an image. Verdict: **not enabled on any board**, because it costs about 870 KB of flash on the P4 (below). The feature stays for host measurement and the icons golden.
+`embedded-browser` feature `svg` turns on `blitz-dom/svg` and `blitz-paint/svg` (usvg, svgtypes, fontdb, anyrender_svg). Blitz serializes the `<svg>` element, resolves `currentColor` in attributes to the element's computed `color`, and hands it to usvg; the result is a replaced element sized like an image. Verdict: **not enabled on any board**, because it costs about 870 KB of flash on the P4 (below). The feature stays for host measurement and the icons golden. The boards draw icons with the fork's path-only painter instead (`svg-path`, last section).
 
 ## Result (host, x86_64, release)
 
@@ -14,11 +14,25 @@ Date: 2026-12-03. Question: do inline `<svg viewBox="0 0 24 24"><path d="..."/><
 
 The MDI-style paths in `testpages/icons.html` are from the Material Icons set (Apache-2.0, Google) or written for the test.
 
-## Minimal path-only painter (design, not built)
+## Path-only painter (feature `svg-path`, built)
 
-For the same icons without usvg: in the Blitz fork, treat an inline `<svg>` whose children are only `<path d fill?>` (and `<g>` without transforms) as a replaced element.
+`embedded-browser` feature `svg-path` turns on the Blitz fork's `svg-path` (`blitz-dom/src/node/svg_path.rs`, ADR 0009 amendment of 2026-12-03). It is on for every firmware board that runs the engine: `p4-function-ev-real`, `p4-qemu-browser`, `s3-real` and `s3-qemu-browser`. `boards/p4-function-ev` (the speed gate build) leaves it off, as for `svg`.
 
-- **Parse:** `kurbo::BezPath::from_svg` (kurbo is already linked, handles arcs and relative commands) for `d`; `viewBox`, `width`, `height` from attributes; fill from the `fill` attribute with `currentColor` resolved to the element's computed `color` (as the fork's serializer does today), `none` skipped, default black. Anything else (stroke, transform, gradients, `<use>`, text) makes the element fall back to blank.
-- **Layout and paint:** intrinsic size and aspect from `width`/`height`/`viewBox`, sized by CSS like an image; paint one `scene.fill` per path with the viewBox-to-content-box affine (anyrender `PaintScene`, as box shadows and borders already do).
-- **Estimates:** flash 10-25 KB (the path glue; no new crates), heap about 1-3 KB per MDI icon (a path of 30-60 segments at 32-56 B each) and no 165 KB database, paint cost one vello_cpu fill per icon, below the usvg figures above. About 200-300 lines in `lhns/blitz` plus a pin bump in the 7 manifests.
-- **Open:** the stylesheet-`fill` case (Home Assistant). With our own painter a path without `fill` could take the text colour, which deviates from the SVG default (black) but matches how icon sets are used; the owner decides.
+- **Scope:** an inline `<svg>` whose content is only `<path>`, `<g>`, `<title>` and `<desc>` is a replaced element. `d` is parsed with `kurbo::BezPath::from_svg` at box construction. The intrinsic size comes from `width`/`height` (px) and the `viewBox` ratio, and paint does one fill per path in the viewBox-to-content-box transform (`preserveAspectRatio` alignments with `meet`, or `none`), with `fill-rule`.
+- **Fill:** the `style` attribute's `fill`, then the `fill` attribute, inherited through `<g>` and `<svg>`. `currentColor` resolves to the path's CSS `color` at paint time, and `none` skips the path. `fill-opacity` and `opacity` multiply into the alpha.
+- **Deviations (owner decision):**
+  - A path with no `fill` anywhere takes the CSS `color` (currentColor), not black, so a stylesheet `svg { color: red }` gives red icons and Home Assistant's stylesheet-coloured icons take the text colour.
+  - `opacity` on a `<g>` or the `<svg>` multiplies into each path instead of compositing the group, which differs only where its paths overlap.
+- **Fallback:** anything else that changes the rendering leaves the box blank but sized: other elements, `transform` (on the paths, groups or the `<svg>` attribute), a stroke other than `none`, `url()` or other non-colour fills, `clip-path`, `mask`, `filter`, markers, `slice`. The first such SVG logs once at debug level through `tracing`. No board turns on `blitz-dom/tracing`, so on the boards the log is compiled out.
+- **Golden:** `testpages/golden/icons-path.png` (test `icons_path`, runs with `--features svg-path`) renders `icons.html`. The `fill="currentColor"` icons match the usvg golden `icons.png` within the golden tolerance. Every other icon differs only by colour: black there, the CSS colour here. Unit tests are in `crates/embedded-browser/src/svg_path_tests.rs` (fill resolution, fill-rule, opacity, fallback, size, redraw after changing `d`, `fill`, a class or adding a path) and the fork's `svg_path` module.
+- **Flash (CI, app images against main `407d13e`):**
+
+  | image | main | `svg-path` | delta |
+  |---|---|---|---|
+  | `p4-function-ev-real` | 8,633,376 | 8,647,952 | +14,576 (14.2 KB) |
+  | `s3-real` | 8,667,344 | 8,683,152 | +15,808 (15.4 KB) |
+  | `s3-qemu-browser` | 7,462,848 | 7,477,168 | +14,320 (14.0 KB) |
+
+  The S3 deltas are under the 30 KB bar, so the S3 boards keep it on. Colours are parsed by Stylo, which is already linked.
+- **Heap** (`measure heap`, peak of dom+style+layout, bytes): 50 icons 712,196 against 659,056 without the feature, so about 1.06 KB per icon. 1 icon 409,670 against 408,078 (+1.6 KB). It is the parsed path, at 56 B per segment and trimmed to its length. There is no one-off cost: usvg's font database is not linked.
+- **Host time** (`measure raster --iters 15`, warm full frame, vello_cpu, two runs each): 5.4 and 6.7 ms without the feature, 6.7 and 7.6 ms with it, so about +1 ms for 50 icons, almost all in paint (scene building). usvg added 1.5-3 ms. At the 30-120x host-to-P4 ratio, that is roughly 30-120 ms on the P4 for this page of 50 icons. The P4 speed gate builds `boards/p4-function-ev` without the feature, and the corpus has no inline SVG, so its counts are unchanged.
