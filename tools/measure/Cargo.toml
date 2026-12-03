@@ -11,6 +11,8 @@ publish = false
 [features]
 # Inline SVG (usvg) costs heap and code size; off unless measuring its delta.
 svg = ["blitz-dom/svg", "blitz-paint/svg"]
+# The fork's path-only inline SVG painter (the P4 boards' choice); off unless measuring it.
+svg-path = ["blitz-dom/svg-path", "blitz-paint/svg-path"]
 
 [dependencies]
 embedded-browser = { path = "../../crates/embedded-browser", features = ["alloc-tag", "bench", "test-clock"] }
