@@ -3,9 +3,10 @@
 //! (`wire.rs` hooks it in).
 //!
 //! Scope: name and value, `Domain`, `Path`, `Expires`, `Max-Age`, `Secure`, `HttpOnly`.
-//! `SameSite` is parsed and kept but not enforced: with no JS and no initiator on a
-//! [`Request`](crate::Request) there is no cross-site context to judge, so every cookie
-//! that matches the URL is sent.
+//! `SameSite`: a request a page makes ([`Request::initiator`](crate::Request::initiator)) to
+//! another site (registrable domain, [`site`]) carries no `Lax` or `Strict` cookie: its
+//! subresources, its scripts' requests and the navigations its scripts start. A navigation
+//! the user starts carries them all; so does every request with `SameSite` unset or `None`.
 //!
 //! Public suffixes: the Public Suffix List, as a compact table in [`crate::psl`]. A `Domain`
 //! attribute is refused when it is a public suffix (`com`, `co.uk`, `github.io`, `*.ck`) or
@@ -94,6 +95,23 @@ fn path_match(request: &str, cookie: &str) -> bool {
 
 fn is_ip(host: &str) -> bool {
     host.starts_with('[') || host.parse::<std::net::Ipv4Addr>().is_ok()
+}
+
+/// The site of a host, for `SameSite`: its registrable domain (one label below its public
+/// suffix), the host itself for an IP address or a public suffix.
+pub(crate) fn site(host: &str) -> String {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if is_ip(&host) || is_public_suffix(&host) {
+        return host;
+    }
+    let mut below = host.as_str();
+    while let Some((_, rest)) = below.split_once('.') {
+        if is_public_suffix(rest) {
+            return below.to_owned();
+        }
+        below = rest;
+    }
+    host
 }
 
 /// The directory of a request path, the default `Path` of a cookie.
@@ -254,8 +272,9 @@ impl Jar {
     }
 
     /// The `Cookie` header value for a request to `url`, if any cookie applies. Longer
-    /// paths come first, then older cookies.
-    pub fn header(&mut self, url: &Url, now: u64) -> Option<String> {
+    /// paths come first, then older cookies. Without `same_site` (a cross-site request by a
+    /// page) `Lax` and `Strict` cookies are left out.
+    pub fn header(&mut self, url: &Url, same_site: bool, now: u64) -> Option<String> {
         self.purge(now);
         let host = host_of(url)?;
         let https = url.scheme() == "https";
@@ -263,6 +282,7 @@ impl Jar {
             .cookies
             .iter()
             .filter(|c| c.matches(&host, url.path(), https))
+            .filter(|c| same_site || !matches!(c.same_site, SameSite::Lax | SameSite::Strict))
             .collect();
         hits.sort_by_key(|c| std::cmp::Reverse(c.path.len()));
         let pairs: Vec<String> = hits

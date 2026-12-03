@@ -241,12 +241,12 @@ fn parts<'js>(ctx: &Ctx<'js>, input: &Value<'js>, init: &Value<'js>) -> Result<P
 }
 
 /// The core's request for `parts`.
-fn request_of(p: &Parts, url: String) -> Request {
+fn request_of(p: Parts, url: String) -> Request {
     let mut r = Request::get(url, 0);
     r.method = method_of(&p.method).unwrap_or(Method::Get);
-    r.headers = p.headers.clone();
+    r.headers = p.headers;
     if r.method.has_body() {
-        r.body = p.body.clone().unwrap_or_default();
+        r.body = p.body.unwrap_or_default();
     }
     r
 }
@@ -293,7 +293,7 @@ fn start_fetch<'js>(ctx: &Ctx<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> 
         return reject_with(ctx, reason);
     }
     let url: String = resolve(ctx, &s, &p.url)?.into();
-    let request = request_of(&p, url);
+    let request = request_of(p, url);
     let (promise, res, rej) = Promise::new(ctx)?;
     let started = s.with_cx(|cx| cx.net.fetch(request));
     match started {
@@ -629,13 +629,20 @@ pub(crate) fn xhr_set_header<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let (k, v) = (args.string(0)?, args.string(1)?);
+    let (k, v) = (args.string(0)?, args.string(1)?.trim().to_owned());
     me!(ctx, this, Xhr(x));
     if x.state != 1 || x.sent {
         return Err(Exception::throw_dom(
             ctx,
             "InvalidStateError",
             "the request is not open",
+        ));
+    }
+    if !pairs::valid_header(&k, &v) {
+        return Err(Exception::throw_dom(
+            ctx,
+            "SyntaxError",
+            "invalid header name or value",
         ));
     }
     match x
@@ -690,7 +697,7 @@ pub(crate) fn xhr_send<'js>(
             }
             p.body = Some(b);
         }
-        request_of(&p, x.url.clone())
+        request_of(p, x.url.clone())
     };
     let timeout = {
         me!(ctx, this, Xhr(x));
@@ -716,7 +723,7 @@ pub(crate) fn xhr_send<'js>(
             n.reqs
                 .insert(id.0, Pending::Xhr(Persistent::save(ctx, obj.clone())));
             if timeout > 0 {
-                n.after(now + u64::from(timeout), What::Timeout(id.0));
+                n.after(now.saturating_add(u64::from(timeout)), What::Timeout(id.0));
             }
         }
         other => {

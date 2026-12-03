@@ -119,6 +119,10 @@ impl<N: StoreNet + ?Sized> EngineNet for RouteNet<'_, N> {
     fn clear_host(&mut self) {
         self.routes.clear(&mut *self.net);
     }
+
+    fn host_requests(&self) -> usize {
+        self.routes.host.len() + self.routes.done.len()
+    }
 }
 
 #[cfg(test)]

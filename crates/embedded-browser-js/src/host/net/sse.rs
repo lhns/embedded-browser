@@ -15,10 +15,18 @@ pub(crate) enum Item {
     Retry(u64),
 }
 
+/// The longest line and the most `data` one event may accumulate; an event past either is
+/// dropped whole, so a stream's memory stays bounded.
+const MAX_FIELD: usize = 64 << 10;
+
 #[derive(Default)]
 pub(crate) struct Parser {
-    /// Bytes of the line being read.
+    /// Bytes of the line being read (at most `MAX_FIELD`).
     line: Vec<u8>,
+    /// The line being read passed `MAX_FIELD`; its extra bytes were discarded.
+    line_over: bool,
+    /// The current event passed a limit: nothing is dispatched until the next blank line.
+    skipping: bool,
     /// The last byte fed was a CR: a following LF belongs to it.
     after_cr: bool,
     /// Nothing was fed yet: a leading BOM is dropped.
@@ -57,11 +65,19 @@ impl Parser {
                 b'\r' | b'\n' => {
                     self.after_cr = b == b'\r';
                     let line = std::mem::take(&mut self.line);
-                    self.process(&line, &mut out);
+                    if std::mem::take(&mut self.line_over) {
+                        self.skipping = true;
+                    } else {
+                        self.process(&line, &mut out);
+                    }
                 }
                 _ => {
                     self.after_cr = false;
-                    self.line.push(b);
+                    if self.line.len() < MAX_FIELD {
+                        self.line.push(b);
+                    } else {
+                        self.line_over = true;
+                    }
                 }
             }
         }
@@ -71,6 +87,8 @@ impl Parser {
     /// A new connection: a half-read line and event are dropped, the last id stays.
     pub fn reset(&mut self) {
         self.line.clear();
+        self.line_over = false;
+        self.skipping = false;
         self.after_cr = false;
         self.started = false;
         self.head.clear();
@@ -81,7 +99,7 @@ impl Parser {
 
     fn process(&mut self, line: &[u8], out: &mut Vec<Item>) {
         if line.is_empty() {
-            if self.has_data {
+            if self.has_data && !self.skipping {
                 if self.data.ends_with('\n') {
                     self.data.pop();
                 }
@@ -99,9 +117,10 @@ impl Parser {
             self.kind.clear();
             self.data.clear();
             self.has_data = false;
+            self.skipping = false;
             return;
         }
-        if line[0] == b':' {
+        if line[0] == b':' || self.skipping {
             return;
         }
         let (name, value) = match line.iter().position(|&b| b == b':') {
@@ -114,6 +133,10 @@ impl Parser {
         let value = String::from_utf8_lossy(value);
         match name {
             b"event" => self.kind = value.into_owned(),
+            b"data" if self.data.len() + value.len() + 1 > MAX_FIELD => {
+                self.skipping = true;
+                self.data.clear();
+            }
             b"data" => {
                 self.data.push_str(&value);
                 self.data.push('\n');
@@ -199,5 +222,28 @@ mod tests {
         p.reset();
         // The connection ended mid-event; the next one starts clean, with the id kept.
         assert_eq!(p.feed(b"data: c\n\n"), [ev("message", "c", "")]);
+    }
+
+    #[test]
+    fn an_event_past_the_limits_is_dropped_whole() {
+        let mut p = Parser::default();
+        // A line past the cap: its event is dropped, the next one is fine.
+        let mut s = b"data: ok\ndata: ".to_vec();
+        s.resize(s.len() + 3 * MAX_FIELD, b'x');
+        s.extend_from_slice(b"\ndata: more\n\ndata: next\n\n");
+        let mut out = Vec::new();
+        for c in s.chunks(1000) {
+            out.extend(p.feed(c));
+            assert!(p.line.len() <= MAX_FIELD);
+        }
+        assert_eq!(out, [ev("message", "next", "")]);
+        // Many short data lines past the cap in total.
+        let mut s = Vec::new();
+        for _ in 0..MAX_FIELD / 100 + 10 {
+            s.extend_from_slice(&[b"data: ".as_slice(), &[b'y'; 99], b"\n"].concat());
+        }
+        s.extend_from_slice(b"\ndata: after\n\n");
+        assert_eq!(p.feed(&s), [ev("message", "after", "")]);
+        assert!(p.data.is_empty());
     }
 }

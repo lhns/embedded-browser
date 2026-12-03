@@ -636,7 +636,7 @@ pub(super) fn fixed_rects(
     fixed
         .iter()
         .filter_map(|&id| {
-            let r = visual_rect(doc.get_node(id)?);
+            let r = visual_rect(doc, doc.get_node(id)?)?;
             let x0 = r.x0.max(0.0).floor();
             let y0 = r.y0.max(0.0).floor();
             let x1 = r.x1.min(f32::from(width)).ceil();

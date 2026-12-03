@@ -58,6 +58,19 @@ fn sort_by_name(v: &mut [(String, String)]) {
     }
 }
 
+/// An RFC 7230 token: what header names and WebSocket subprotocols are made of.
+pub(crate) fn is_token(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
+/// Whether a header may be sent: a token name, and a (trimmed) value with no CR, LF or NUL,
+/// which would otherwise end the header line and inject another.
+pub(crate) fn valid_header(name: &str, value: &str) -> bool {
+    is_token(name) && !value.contains(['\r', '\n', '\0'])
+}
+
 fn name_of(p: &Pairs, name: String) -> String {
     if p.kind == Kind::Headers {
         name.to_ascii_lowercase()
@@ -143,6 +156,9 @@ pub(crate) fn collect_headers<'js>(
     for (k, v) in &mut list {
         *k = k.to_ascii_lowercase();
         *v = v.trim().to_owned();
+        if !valid_header(k, v) {
+            return Err(Exception::throw_type(ctx, "invalid header name or value"));
+        }
     }
     Ok(list)
 }
@@ -284,6 +300,9 @@ pub(crate) fn append<'js>(
     let (k, v) = (args.string(0)?, args.string(1)?);
     edit!(ctx, this, p, {
         let (k, v) = (name_of(p, k), value_of(p, v));
+        if p.kind == Kind::Headers && !valid_header(&k, &v) {
+            return Err(Exception::throw_type(ctx, "invalid header name or value"));
+        }
         p.list.push((k, v));
     });
     undefined(ctx)
@@ -310,6 +329,9 @@ pub(crate) fn set<'js>(
     let (k, v) = (args.string(0)?, args.string(1)?);
     edit!(ctx, this, p, {
         let (k, v) = (name_of(p, k), value_of(p, v));
+        if p.kind == Kind::Headers && !valid_header(&k, &v) {
+            return Err(Exception::throw_type(ctx, "invalid header name or value"));
+        }
         match p.list.iter().position(|(n, _)| *n == k) {
             Some(i) => {
                 p.list[i].1 = v;
