@@ -106,9 +106,8 @@ impl Engine {
                 // its border box only. Other boxes keep their visual rect, which is barely
                 // larger, so their damage stays as it was.
                 if was.is_some() && was == now && ink.is_some() && ink == bounds.ink(id) {
-                    if let Some(node) = doc.get_node(id) {
-                        self.damage.push(border_rect(node));
-                    }
+                    let rect = doc.get_node(id).and_then(|node| border_rect(doc, node));
+                    self.damage.extend(rect);
                 } else {
                     self.damage.extend(was.into_iter().chain(now));
                 }
