@@ -25,7 +25,7 @@ The gate measurement after modules, custom elements and the shadow shim, and laz
   - the toggle handler 2–9 ms, then 32–76 ms to render the reply.
 
   On the P4 by the docs' factor that is about 45–125 s, 0.4–0.9 s, and 25–210 ms plus 0.4–1.7 s.
-- **Verdict: it does not fit the P4.** Against the 24 MB working figure the gap is **about 31 MB** (2.3×) on the Overview and 26 MB on the Lights panel.
+- **Uncapped upper bound, not a fit test.** These runs raised the heap limits, so lazy eviction (above half the limit) and GC pacing (near it) never ran. Against the 24 MB working figure the uncapped gap is **about 31 MB** (2.3×) on the Overview and 26 MB on the Lights panel. [Capped fit and heap census](#capped-fit-and-heap-census) measures it under a cap.
   - Even with the blobs moved to flash or SD, the gap is 24 MB.
   - The JS heap alone is about twice the budget.
   - Start-up is 9–25× past J2's 5 s load budget.
@@ -184,7 +184,7 @@ PSRAM is 32 MB. The usable ceiling is not known yet; the working figure is 24 MB
   - Route 3 (stock frontend, lazy fork, bytecode cache) was estimated at 21.6–28.1 MB. Measured, it is 54.9 MB.
   - Route 1, the lean build, saves code (about 23 % of executed code) and the tz data, but keeps the hass model, which is where the excess is. It cannot close a 24–31 MB gap either.
 - **Time does not fit either.** Start-up is 45–126 s on the P4 estimate, against J2's 5 s load budget. A push is 0.4–0.9 s, past the 200 ms callback budget.
-- **So the stock frontend does not fit the P4,** in memory or in time, by a factor of 2 or more, with every engine wall still open. Shadow DOM in the engine will change the page (fewer shim nodes, real slots) but not the JS heap. **HA-lite (PR #84) stays the route that fits.**
+- **Uncapped, the stock frontend is past the P4** in memory and in time, by a factor of 2 or more, with every engine wall still open. Shadow DOM in the engine will change the page (fewer shim nodes, real slots) but not the JS heap. **HA-lite (PR #84) stays the route that fits.**
 
 ## Gaps fixed
 
@@ -245,7 +245,7 @@ Not added to the tree here; for the owner or the coordinator.
 2. **`js-decide-user-agent`** (owner): which `navigator.userAgent` the browser reports.
 3. **`eng-password-masking`** (engine, days): mask `type=password` inputs.
 4. **`js-p4-stack-ha`** (P4, QEMU): the JS stack HA's chunk graph needs on the device.
-5. **This gate itself** (no node existed for it): done with this doc. Outcome: renders with the shim, does not fit (54.9 MB against 24 MB at 32-bit, start-up 45–126 s); HA-lite stays the route.
+5. **This gate itself** (no node existed for it): done with this doc. Outcome: renders with the shim; uncapped upper bound 54.9 MB against 24 MB at 32-bit, start-up 45–126 s (capped fit below).
 
 ## Open
 
