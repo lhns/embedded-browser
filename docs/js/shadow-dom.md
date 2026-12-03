@@ -1,0 +1,49 @@
+# Shadow DOM in the engine (design, ADR 0020)
+
+Shadow roots, slots, scoped styles, constructable sheets, retargeted events, `:defined` and `:state()` in the Blitz fork, the core's `Dom` facade and the J2 host. General web-platform work for pages built from web components (ADR 0019).
+
+## Features
+- **`blitz-dom/shadow-dom`** (fork): the tree, slots, the composed view, Stylo's shadow hooks, `:defined`, `:state()`, constructable sheets.
+- **`embedded-browser/shadow-dom`**: turns the fork's on and adds the facade calls below. Off: the `Dom` trait and the core are unchanged (the S3 links the facade whole).
+- **`embedded-browser-js/js-shadow-dom`**: turns on `js-web-components` and the core feature. The shim's rows stay; its seam (`shadow::attach_shadow`, `shadow_root`, `shadow_host`, `adopt`) calls the facade, and the container, the CSS rewrite (`scope.rs`) and the clone strip are not used. With both on, the engine wins.
+- **S3:** off. **P4:** a board feature, measured, off by default until owner decision.
+
+## Model (fork)
+- `Node::children` is the light tree. A shadow root's `parent` is its host, but it is not among the host's `children`; Stylo never sees it as an element, and it boxes as `display: contents`.
+- The composed tree is a view: a host yields its root's children, a slot its assigned nodes (its own children when none), any other node its children. Style traversal, box construction, layout, paint and hit testing walk it.
+- Shadow state is held out of line: one pointer per node at most with the feature on, nothing with it off.
+- Ids in a shadow tree are not in the document's id map; each root looks them up in its own tree.
+
+## Every walk declares its tree
+
+| walk | tree |
+|---|---|
+| Stylo traversal, box construction, layout, paint, hit testing, damage up to the box owner (`box_owner`, `in_fixed`) | composed |
+| UI event path (Blitz `node_chain`) and the core's `path_of` | composed parents: slot for a slotted node, root, then host; roots stay in the path |
+| JS `dispatchEvent` path | composed, cut at the root when `composed: false`; `target` retargeted per listener |
+| facade reads: `parent`, `children`, siblings, `text`, `inner_html`, `query_selector`, `matches`, `closest`, `element_by_id` | light, within the scope it is called on; `parent(root)` is `None` |
+| `is_connected` | shadow-including (through the host) |
+| `getRootNode()` | the root; with `{ composed: true }`, through hosts to the document |
+| `contains`, TreeWalker | light, within the scope |
+| ledger and recount: `subtree_ids`, `subtree_cost`, `settled_cost`, `cost::walk` counts, `layout_may_change` | light plus shadow: every node once, a host's root with it |
+| cut position (`find_cut`, `trim`, `last_block`) | light plus shadow for cost; a host is cut whole (never inside a shadow tree) |
+| detached gate (`release`, `recount` roots, `sweep`) | Blitz parent: a root is never a detached root; it lives and dies with its host, and `release` of a host frees its shadow tree |
+| wrapper anchors (`node::tree_root` for `wrap`, `adopt`) | through roots to the host: a shadow tree belongs to its host's anchor |
+| custom element upgrades (`node::subtree` in `custom.rs`, `define`) | light plus shadow |
+| page scripts scan (`walk`, `scan`) | light (scripts are not run from shadow trees) |
+| form owner, label toggle, radio groups | within the node's own tree (a form does not own controls across a shadow boundary) |
+| `pressed_rect` | composed |
+
+## Facade (`embedded-browser/shadow-dom`)
+- `attach_shadow(host, open) -> Result<NodeHandle, DomError>`, `shadow_root(host)`, `shadow_host(root)`, `composed_parent(node)`.
+- `assigned_nodes(slot, flatten) -> Vec<NodeHandle>`, `assigned_slot(node)`, `take_slot_changes() -> Vec<NodeHandle>` (for `slotchange`).
+- `sheet_new() -> Result<SheetHandle, DomError>`, `sheet_replace(sheet, css) -> Result<(), DomError>`, `sheet_release(sheet)`, `adopt_sheets(scope, &[SheetHandle])` (scope: the document or a root).
+- `set_defined(node, bool)`, `set_custom_state(node, name, bool)`.
+
+## Sheets
+- `CSSStyleSheet` parses once (`replaceSync`, `replace`) into one shared sheet; every root that adopts it holds the same pointer, so roots with the same list share one `CascadeData` (Stylo's `author_data_cache`).
+- A `<style>` in a shadow tree whose text equals a live one's reuses its parsed sheet.
+- `:host-context(X)` is rewritten before parsing into a `:host()` form (selectors 0.24 does not parse it).
+
+## Events (J2 host)
+- The core hands the composed path (root first). For each listener the host computes `target` and `relatedTarget` by retargeting against the listener's tree; `composedPath()` returns the path, without nodes inside closed roots the listener's tree cannot see. An event with `composed: false` that starts in a shadow tree stops at its root.
