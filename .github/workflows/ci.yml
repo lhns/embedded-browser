@@ -303,7 +303,7 @@ jobs:
         # bash -o pipefail: without it the step's status is tee's, and a failed gate passes.
         shell: bash
         run: |
-          EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=js MODES=flash READY_TIMEOUT=1800 OUT_DIR="$PWD/out/qemu-s3-browser-js" \
+          EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=js-modules MODES=flash READY_TIMEOUT=1800 OUT_DIR="$PWD/out/qemu-s3-browser-js" \
             scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - run: scripts/size-gate.sh s3-qemu-browser-js out/qemu-s3-browser-js/app.bin
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
