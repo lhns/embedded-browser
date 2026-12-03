@@ -59,7 +59,11 @@ fn run(mut panel: EspLcdPanel, eth_up: bool) {
         next: 0,
         done: VecDeque::new(),
     };
-    let browser = Browser::new(config(), net);
+    let config = Config {
+        store_secret: store_secret(),
+        ..config()
+    };
+    let browser = Browser::with_store(config, net, store());
     #[cfg(feature = "js")]
     let mut browser = js::with_scripts(browser);
     #[cfg(not(feature = "js"))]
@@ -111,6 +115,35 @@ fn run(mut panel: EspLcdPanel, eth_up: bool) {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+}
+
+/// The browser's store: with `store-fat`, the `storage` FAT partition (HTTP cache, cookies,
+/// compiled scripts), else none.
+#[cfg(feature = "store-fat")]
+type Store = embedded_browser::FolderStore;
+#[cfg(not(feature = "store-fat"))]
+type Store = embedded_browser::NoStore;
+
+#[cfg(feature = "store-fat")]
+fn store() -> Store {
+    embedded_browser_esp::store::mount_flash_store("storage", "/store", 1 << 20)
+        .expect("mount the storage partition")
+}
+
+#[cfg(not(feature = "store-fat"))]
+fn store() -> Store {
+    embedded_browser::NoStore
+}
+
+/// With `store-fat`, the device's store secret (made at the first boot, kept in NVS).
+fn store_secret() -> Option<embedded_browser::StoreSecret> {
+    #[cfg(feature = "store-fat")]
+    {
+        let nvs = esp_idf_svc::nvs::EspDefaultNvsPartition::take().ok()?;
+        embedded_browser_esp::store::store_secret(nvs).ok()
+    }
+    #[cfg(not(feature = "store-fat"))]
+    None
 }
 
 /// Sized for the S3's 8 MB PSRAM tier: a small strip margin (the cache is framebuffer-class
@@ -231,17 +264,17 @@ mod js {
     use std::time::Duration;
 
     use embedded_browser::embedded_graphics_core::prelude::Point;
-    use embedded_browser::{Browser, LogLine, NoStore, TouchEvent};
+    use embedded_browser::{Browser, LogLine, TouchEvent};
     use embedded_browser_js::{HostOptions, QuickJsHost};
 
-    use super::FlashNet;
+    use super::{FlashNet, Store};
 
     pub const PROBE_URL: &str = "flash:///stack-probe.html";
     pub const PROBE: &[u8] = include_bytes!("../../../testpages/js/stack-probe.html");
 
     /// The page's scripts run in QuickJS on the engine thread. QEMU's wall clock runs 5-20x
     /// slower than the chip's, so the time budgets are ten times the design's.
-    pub fn with_scripts(browser: Browser<FlashNet>) -> Browser<FlashNet, NoStore, QuickJsHost> {
+    pub fn with_scripts(browser: Browser<FlashNet, Store>) -> Browser<FlashNet, Store, QuickJsHost> {
         let mut options = HostOptions::new(&super::config().limits);
         options.script_ms *= 10;
         options.callback_ms *= 10;

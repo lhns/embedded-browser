@@ -1499,6 +1499,7 @@ pub(crate) struct HostIo<'a> {
     pub page: &'a str,
     pub script_bytes: usize,
     pub nav: &'a mut Option<Nav>,
+    pub store_secret: Option<crate::StoreSecret>,
 }
 
 /// Headers the core or the adapter sets, which JS may not: the Fetch API's forbidden list,
@@ -1653,6 +1654,10 @@ impl HostNet for HostIo<'_> {
 
     fn store(&mut self) -> &mut dyn BlobStore {
         self.net.store()
+    }
+
+    fn store_secret(&self) -> Option<crate::StoreSecret> {
+        self.store_secret
     }
 
     #[cfg(feature = "js-modules")]

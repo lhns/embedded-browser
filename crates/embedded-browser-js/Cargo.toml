@@ -24,8 +24,10 @@ js-modules = ["embedded-browser/js-modules"]
 bindgen = ["rquickjs/bindgen"]
 # Lazy function bodies (ADR 0018): page scripts are compiled once and their nested functions
 # read on the first call, from a blob charged to the JS heap; cold bodies can be dropped again.
-# Needs our QuickJS-ng fork (QJS_LAZY_FUNCTIONS), which every workspace patches in.
-js-lazy-functions = ["dep:rquickjs-sys", "rquickjs-sys/lazy-functions"]
+# With a store and a secret (`Config::store_secret`) the blob is kept in the store instead and
+# serves later loads too (docs/js/j2-design.md section 20). Needs our QuickJS-ng fork
+# (QJS_LAZY_FUNCTIONS), which every workspace patches in.
+js-lazy-functions = ["dep:rquickjs-sys", "rquickjs-sys/lazy-functions", "dep:siphasher"]
 # Web components in the J2 host (docs/js/j2-design.md section 19), each off by default and off
 # on the S3 (flash). `customElements`, reactions and `ElementInternals`:
 js-custom-elements = []
@@ -48,6 +50,8 @@ url = "2"
 rquickjs = { version = "0.14.0", default-features = false, features = ["std", "allocator"] }
 # Only to turn on the fork's `lazy-functions` C define (feature js-lazy-functions).
 rquickjs-sys = { version = "0.14.0", optional = true }
+# The compiled-script cache's keys and MACs (js-lazy-functions); already in every lock file.
+siphasher = { version = "1.0.4", optional = true }
 
 # On the devices QuickJS is built with NDEBUG: no assert() and none of its dump code (bytecode,
 # objects, JS_ComputeMemoryUsage and JS_DumpMemoryUsage), which it compiles in otherwise and
@@ -56,8 +60,9 @@ rquickjs-sys = { version = "0.14.0", optional = true }
 rquickjs = { version = "0.14.0", default-features = false, features = ["disable-assertions"] }
 
 [dev-dependencies]
-# The host's tests drive timers on a virtual clock, and the soak counts the page's nodes.
-embedded-browser = { path = "../embedded-browser", features = ["test-clock", "alloc-tag"] }
+# The host's tests drive timers on a virtual clock, the soak counts the page's nodes, and the
+# compiled-script cache's tests keep a folder store.
+embedded-browser = { path = "../embedded-browser", features = ["test-clock", "alloc-tag", "store-folder"] }
 
 [[example]]
 name = "bench"

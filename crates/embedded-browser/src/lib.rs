@@ -42,6 +42,8 @@ mod encoding;
 mod engine;
 mod events;
 pub mod fixture;
+#[cfg(feature = "store-folder")]
+mod folder_store;
 mod jpeg;
 mod keyboard;
 mod net;
@@ -100,9 +102,11 @@ mod tests;
 #[cfg(test)]
 mod truncate_tests;
 
-pub use blob::{BlobStore, NoStore};
+pub use blob::{BlobStore, NoStore, PinnedBlob, StoreSecret};
 pub use embedded_graphics_core;
 pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
+#[cfg(feature = "store-folder")]
+pub use folder_store::FolderStore;
 pub use net::{
     FileNet, Method, Net, NetError, PRIVATE_REFUSED, ReqId, Request, Response, is_private_ip,
     is_private_url, resolve_public,
@@ -175,6 +179,12 @@ pub struct Config {
     /// How a swipe scrolls: the page follows the finger ([`ScrollMode::Drag`], the default)
     /// or flips by a screen ([`ScrollMode::Page`], for e-paper).
     pub scroll: ScrollMode,
+    /// A secret of this device for what the [`BlobStore`] keeps that runs as code (compiled
+    /// scripts, docs/js/j2-design.md section 7): its first half keys the entries, its second
+    /// authenticates them, so a card written elsewhere cannot run code here. Make it once
+    /// with the hardware RNG and keep it in NVS. `None` (the default): no compiled code is
+    /// kept, scripts are compiled at every load.
+    pub store_secret: Option<StoreSecret>,
 }
 
 /// How a swipe scrolls the page.
@@ -267,6 +277,7 @@ impl Default for Config {
             scroll_raster_budget_us: 0,
             paint_quality: PaintQuality::Exact,
             scroll: ScrollMode::Drag,
+            store_secret: None,
         }
     }
 }

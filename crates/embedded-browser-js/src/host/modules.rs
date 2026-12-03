@@ -30,7 +30,7 @@ use embedded_browser::{
 };
 use rquickjs::{Ctx, Exception, Function, Persistent, Promise, Value, qjs};
 
-use super::{Page, QuickJsHost, Shared, bind, compile, eval_script, events, report};
+use super::{Page, QuickJsHost, Shared, bind, compile, compile_page, eval_script, events, report};
 use crate::quickjs::exception_text;
 
 mod scan;
@@ -616,7 +616,7 @@ fn load_module(ctx: &Ctx, shared: &Shared, name: &str) -> *mut qjs::JSModuleDef 
         m.compiling == 1
     };
     let t = Instant::now();
-    let v = compile(ctx, name, &text, qjs::JS_EVAL_TYPE_MODULE);
+    let v = compile_page(ctx, shared, name, &text, qjs::JS_EVAL_TYPE_MODULE);
     // A cycle member compiles inside its root's compile, which counts its time.
     if outer {
         shared.compiled(t.elapsed());

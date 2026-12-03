@@ -24,6 +24,9 @@ test-clock = []
 js-modules = []
 # The WGL4 font subset instead of the full Noto Sans, for the ESP32-S3 (flash budget).
 fonts-wgl4 = ["embedded-browser-assets/fonts-wgl4"]
+# `FolderStore`: a `BlobStore` over a folder of the file system (the simulator's disk, a FAT
+# volume on an SD card or flash partition of a board). std::fs only.
+store-folder = []
 
 [dependencies]
 embedded-browser-assets = { path = "../embedded-browser-assets" }

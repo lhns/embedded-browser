@@ -167,6 +167,18 @@ impl QuickJsHost {
         self.page.as_ref().map(|p| p.shared.compile.get())
     }
 
+    /// Bytes the page's lazy bodies keep in RAM: blobs without a store, MAC tables with one.
+    #[cfg(all(test, feature = "js-lazy-functions"))]
+    pub(crate) fn lazy_resident(&self) -> Option<usize> {
+        self.page.as_ref().map(|p| p.engine.lazy().resident())
+    }
+
+    /// Compiles the current page read from the store (tests).
+    #[cfg(all(test, feature = "js-lazy-functions"))]
+    pub(crate) fn store_hits(&self) -> u64 {
+        self.page.as_ref().map_or(0, |p| p.engine.lazy().hits())
+    }
+
     /// The JS heap in use, by the engine's own accounting.
     pub fn heap_bytes(&self) -> Option<usize> {
         self.page.as_ref().map(|p| p.engine.heap().current)
@@ -228,6 +240,9 @@ pub(crate) struct Shared {
     /// The page's modules and the scripts waiting to run (`modules.rs`).
     #[cfg(feature = "js-modules")]
     modules: RefCell<modules::Modules>,
+    /// The engine's lazy reader, for compiles through the store (`compile_page`).
+    #[cfg(feature = "js-lazy-functions")]
+    lazy: crate::lazy::Lazy,
 }
 
 impl Shared {
@@ -306,6 +321,8 @@ struct Entry {
     compile: Duration,
     /// The engine clock at the entry.
     at_ms: u64,
+    /// Compiled code in the store failed a check or a read (`code_cache.rs`).
+    store_failed: bool,
 }
 
 impl Page {
@@ -341,6 +358,8 @@ impl Page {
             compile: Cell::new(Duration::ZERO),
             #[cfg(feature = "js-modules")]
             modules: RefCell::default(),
+            #[cfg(feature = "js-lazy-functions")]
+            lazy: engine.lazy().clone(),
         });
         engine
             .context()
@@ -429,6 +448,11 @@ impl Page {
         #[cfg(feature = "js-lazy-functions")]
         {
             end.elapsed = end.elapsed.saturating_sub(self.engine.lazy().take_spent());
+            // Dropped, so the next load compiles them again.
+            for key in self.engine.lazy().take_failed() {
+                cx.net.store().remove(&key);
+                end.store_failed = true;
+            }
         }
         end.interrupted = self.engine.take_interrupted();
         if let Some(panic) = shared.panic.take() {
@@ -442,6 +466,10 @@ impl Page {
         #[cfg(feature = "js-modules")]
         if self.shared.modules.borrow().broken {
             return Some("out of memory while loading modules".into());
+        }
+        if end.store_failed {
+            // A function's body cannot be read: the page cannot run on.
+            return Some("its compiled code in the store failed a check".into());
         }
         if self.loading {
             self.load_time += end.elapsed;
@@ -536,7 +564,7 @@ impl Drop for Lent<'_> {
 /// against the entry's budget (`Shared::compiled`).
 fn eval_script(ctx: &Ctx, shared: &Shared, name: &str, source: &str) -> rquickjs::Result<()> {
     let t = Instant::now();
-    let f = compile(ctx, name, source, qjs::JS_EVAL_TYPE_GLOBAL);
+    let f = compile_page(ctx, shared, name, source, qjs::JS_EVAL_TYPE_GLOBAL);
     shared.compiled(t.elapsed());
     let f = f.ok_or(rquickjs::Error::Exception)?;
     // SAFETY: JS_EvalFunction takes the function; the result is owned and freed by Value.
@@ -546,6 +574,48 @@ fn eval_script(ctx: &Ctx, shared: &Shared, name: &str, source: &str) -> rquickjs
     } else {
         Ok(())
     }
+}
+
+/// [`compile`] for the page's own code: with lazy bodies, a store and a secret, through the
+/// store (`Lazy::compile_cached`): read from it when it holds the compiled code, else compiled
+/// and kept there.
+fn compile_page(
+    ctx: &Ctx,
+    shared: &Shared,
+    name: &str,
+    source: &str,
+    kind: u32,
+) -> Option<qjs::JSValue> {
+    #[cfg(feature = "js-lazy-functions")]
+    {
+        let store = shared.with_cx(|cx| {
+            let secret = cx.net.store_secret()?;
+            let store: *mut (dyn embedded_browser::BlobStore + '_) = cx.net.store();
+            // SAFETY: only the lifetime is erased; the pointer is used in this entry only.
+            let store: *mut (dyn embedded_browser::BlobStore + 'static) =
+                unsafe { std::mem::transmute(store) };
+            Some((store, secret))
+        });
+        if let Some(Some((store, secret))) = store {
+            let k = if kind == qjs::JS_EVAL_TYPE_MODULE {
+                crate::code_cache::Kind::Module
+            } else {
+                crate::code_cache::Kind::Script
+            };
+            // SAFETY: the core's store, reached through the context this entry lends, valid
+            // for the entry; a compile runs no bindings that use it, only nested compiles.
+            return unsafe {
+                shared
+                    .lazy
+                    .compile_cached(ctx, store, &secret.0, k, name, source, || {
+                        compile(ctx, name, source, kind)
+                    })
+            };
+        }
+    }
+    #[cfg(not(feature = "js-lazy-functions"))]
+    let _ = shared;
+    compile(ctx, name, source, kind)
 }
 
 /// Compiles without running (`kind`: `JS_EVAL_TYPE_GLOBAL` or `_MODULE`); `None` with the
@@ -840,3 +910,6 @@ mod module_tests;
 
 #[cfg(test)]
 mod compile_tests;
+
+#[cfg(all(test, feature = "js-lazy-functions"))]
+mod store_tests;

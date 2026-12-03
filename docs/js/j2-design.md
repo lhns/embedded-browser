@@ -1,6 +1,6 @@
 # J2: a minimal DOM and web APIs for small scripts (design)
 
-Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. Chunk 3 (`js-j2-quickjs-host`) is built, with the S3 size probe and the stack measurements ([section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01)), and so are its leaner table-driven bindings, the pattern chunks 4 and 5 use (`js-lean`, end of section 12). Chunk 5 (`js-j2-network-apis`) is built ([section 13](#13-chunk-5-as-built-js-j2-network-apis-2026-12-01)). Chunk 4 (`js-j2-dom-bindings`) is built: [section 14](#14-chunk-4-as-built-js-j2-dom-bindings-2026-12-02). Chunk 6 (`js-j2-corpus-soak`) is built: [section 15](#15-chunk-6-as-built-js-j2-corpus-soak-2026-12-02). The network safety rules are in [section 17](#17-network-safety-as-built-net-safety-2026-12-02). Web components (custom elements, `ElementInternals`, the tree walker and a Shadow DOM shim, behind features that are off on the S3) are in [section 18](#18-web-components-as-built-js-ce-2026-12-03). ES modules and inserted scripts (feature `js-modules`) are [section 19](#19-es-modules-and-inserted-scripts-as-built-js-modules-2026-12-03). The rest is design.
+Roadmap node `js-decide-j2-design` (owner decision, done 2026-12-01), chunks `js-j2-*`. ADR: [0011](../adr/0011-script-host-on-the-dom-thread.md) (Accepted by the owner, 2026-12-01). Date: 2026-11-30, owner decisions recorded 2026-12-01. Chunk 1 (`js-j2-script-hook`, the core hook) is built; [section 11](#11-chunk-1-as-built-js-j2-script-hook-2026-12-01) lists its API and the calls made while building it. Chunk 3 (`js-j2-quickjs-host`) is built, with the S3 size probe and the stack measurements ([section 12](#12-chunk-3-as-built-js-j2-quickjs-host-2026-12-01)), and so are its leaner table-driven bindings, the pattern chunks 4 and 5 use (`js-lean`, end of section 12). Chunk 5 (`js-j2-network-apis`) is built ([section 13](#13-chunk-5-as-built-js-j2-network-apis-2026-12-01)). Chunk 4 (`js-j2-dom-bindings`) is built: [section 14](#14-chunk-4-as-built-js-j2-dom-bindings-2026-12-02). Chunk 6 (`js-j2-corpus-soak`) is built: [section 15](#15-chunk-6-as-built-js-j2-corpus-soak-2026-12-02). The network safety rules are in [section 17](#17-network-safety-as-built-net-safety-2026-12-02). Web components (custom elements, `ElementInternals`, the tree walker and a Shadow DOM shim, behind features that are off on the S3) are in [section 18](#18-web-components-as-built-js-ce-2026-12-03). ES modules and inserted scripts (feature `js-modules`) are [section 19](#19-es-modules-and-inserted-scripts-as-built-js-modules-2026-12-03). Section 7's bytecode cache is built together with lazy bodies read from the store: [section 20](#20-compiled-scripts-in-the-store-as-built-js-store-2026-12-03). The rest is design.
 
 Inputs: ADR 0003 (single DOM thread), ADR 0004 (QuickJS-ng through rquickjs, JS on the S3 too), ADR 0009 (Blitz fork), ADR 0010 (storage); [docs/m0/js-spike-results.md](../m0/js-spike-results.md) (the API inventory), [docs/js/quickjs-emulated.md](quickjs-emulated.md) (flash, heap, the open J2 inputs), [docs/m1/truncate.md](../m1/truncate.md) ("Style, then cut").
 
@@ -483,6 +483,8 @@ trait Net {
 - **Host tests:** `streams.rs`, `limits.rs`, `session.rs` against tungstenite as the peer (`crates/embedded-browser-esp/host-test`, cargo).
 
 ## 7. Bytecode cache (later, only if compile time matters)
+
+**Built (2026-12-03), with the lazy bodies: [section 20](#20-compiled-scripts-in-the-store-as-built-js-store-2026-12-03).** It differs from the design below in that the stored bytecode is the lazy blob, keyed by name and source, checked per KiB on every read rather than once, and kept for every script of 2 KiB or more.
 
 **Not part of the main J2 path.** The cache is its own chunk (`js-j2-bytecode-cache`), started only if hardware numbers (J1 or chunk 8) show that compiling page scripts misses a target. The quickjs-emulated estimate is 88–176 ms for htmx and 3–8 ms for the other three items, inside every target. Until then:
 - scripts are compiled at every load;
@@ -1194,6 +1196,48 @@ A general browser feature, for every site: `<script type="module">`, static `imp
 The feature-off cost is the compile split and the defaulted seams (the non-JS image is +1 760 B for the core's seams). With the feature the S3 would keep the 64 KB margin (43.5 KB over it), but it stays off there: no board needs it yet, and the P4 has room. No CI job builds a device image with the feature on.
 
 **Not built (each general, none needed by the tests):** import maps and bare specifiers, JSON and CSS modules, `import.meta.resolve`, `document.currentScript`, `<link rel=modulepreload>`, workers; inserted inline scripts run after the inserting task, not inside `appendChild`; `async = false` ordering of inserted scripts; `load` on the page's own `src` scripts. The scanner is a heuristic: a specifier it misses fails that import (counted, 0 in the tests).
+
+## 20. Compiled scripts in the store as built (`js-store`, 2026-12-03)
+
+Owner decision (2026-12-03): any site's compiled scripts may be kept on SD or flash after the first load, not only Home Assistant's; big sites may load slowly. This builds section 7's cache together with the open step of the lazy bodies (docs/js/lazy-functions.md): the lazy blob (ADR 0018) is written to the browser's `BlobStore` and the function bodies are read from there instead of RAM, and a later load reads the stored blob instead of compiling. Behind `js-lazy-functions` (the cache needs its split bytecode); it acts only with a store and `Config::store_secret`. Code: `crates/embedded-browser-js/src/code_cache.rs`, `Lazy::compile_cached` in `lazy.rs`, `compile_page` in `host.rs`; the fork changes are in ADR 0009's amendment of 2026-12-03 (second).
+
+**Flow** (every classic script and module the host compiles, sources of 2 KiB or more):
+- **Key** `jsbc.<32 hex>`: SipHash-2-4-128 under k1 (the secret's first half) of the build id, the format, the lazy options (sources kept, line tables kept), script or module, the name (the URL, or `inline script n`) and the source. The source arrives through the HTTP cache first, so the store saves compiling, not fetching; a changed source never finds an old entry.
+- **Miss:** the script compiles; the fork's compile hook hands over the lazy blob and its head length; it is written to the store (`put_parts`: header and blob, no second copy in RAM), pinned, and the script's bodies are read from that entry. A store that keeps nothing or cannot pin falls back to the blob in RAM, as without a store.
+- **Hit:** the entry is pinned and its header checked; the head (the atom table and the top-level function's own body, `head_len` bytes) is read and checked, and `JS_ReadObjectLazy` builds the script or module from it, every nested function a header whose body stays in the store. A module is resolved after the read (`JS_ResolveModule`). An entry that fails a check is dropped and the script compiled.
+- **Build id** (`BUILD_ID`): the crate version, the target and rquickjs-sys's `source_hash`, a hash of the QuickJS C sources and defines that our rquickjs-sys fork exports (`links = "quickjs"`). Bytecode never crosses engine builds; the build fails if the feature is on without the fork's hash.
+
+**Integrity** (section 7's threat model: the card can be rewritten, and QuickJS does not validate bytecode):
+- **Entry:** magic `EBJS`, format, chunk size, head length, blob length, the key's hash, a SipHash-2-4-64 MAC per KiB of bytecode (bound to the key and the chunk index), a SipHash-2-4-128 MAC of all that, then the bytecode. Both MACs are under k2. Another device's entries, an entry copied onto another key and a changed header all fail.
+- **Every read is checked,** not only the load: the chunk MACs stay in RAM (8 B per KiB of bytecode, about 57 KB for Home Assistant's 7.3 MB), and each read checks the chunks it touches. One window of 16 checked chunks (16 KiB) per page serves neighbouring reads. A card changed while the page runs therefore cannot feed QuickJS either.
+- **A failed read** (a MAC mismatch, an I/O error, a card pulled) throws `InternalError: function body unavailable` in the function that needed the body; at the end of that entry the host stops the page's scripts (`its compiled code in the store failed a check`) and removes the entry, so the next load compiles again. Recompiling mid-page is not possible: the live functions belong to the stored bytecode.
+- **`from_bytecode` stays `unsafe`** and is not used; QuickJS reads stored bytes only through a `code_cache::Verified`, which only `code_cache::load` makes after the checks.
+
+**Storage API (core):** `BlobStore` gains `pin(key) -> Option<Box<dyn PinnedBlob>>` (default `None`) and `put_parts` (default: joins the parts); `PinnedBlob` has `len` and `read_at(offset, buf)`. While a pin lives the store neither evicts nor replaces the value, and a `remove` waits for the last pin. `NoStore` and stores without pins keep the blob in RAM as before. `Config::store_secret: Option<StoreSecret>` (32 bytes, `Debug` does not print them) and `HostNet::store_secret()` (default `None`) carry the secret to the host.
+
+**Stores:**
+- **`FolderStore`** moved from the simulator into the core behind `store-folder` (std::fs only): pins are bookkeeping, and at most two files are open for the pinned values' reads (FAT's open-file limit); a value that does not fit the cap beside the pinned ones is not written; a rename onto an existing file falls back to remove and rename (FAT's rename does not replace).
+- **ESP (`embedded-browser-esp`, feature `store-fat`):** `store::mount_flash_store(label, base, cap)` mounts a wear-levelled FAT partition into the VFS and returns a `FolderStore`; `store::store_secret(nvs)` makes the secret once with the hardware RNG and keeps it in NVS. The S3 board's `store-fat` feature mounts its `storage` partition (now `data, fat`, 1.9 MB) with a 1 MiB cap and sets the secret; off by default. Compile-only: no board hardware in CI. An SD card mounts the same way (`esp_vfs_fat_sdmmc_mount`, the board's pins); not wired.
+
+**Deadline:** a body read's time is credited per the rule in `lazy.rs` (ADR 0018): only successful reads, at most the call's budget in total. With the store the read includes the chunk checks.
+
+**Measured: Home Assistant** (`tools/js-spike/examples/ha_time.rs`, the Overview page of docs/js/lazy-functions.md with its fixtures, native x86_64 release on Windows, the M0 harness; `EB_STORE=<dir>` keeps the modules in a `FolderStore` there; one run each, the store's first run on an empty folder). This frontend copy loads 128 modules; the figures are 64-bit, so they are larger than lazy-functions.md's 32-bit ones.
+
+| | lazy, blob in RAM | store, first load (compile, write) | store, later loads (read) |
+|---|---|---|---|
+| heap peak | 53.07 MB | 45.62 MB | 45.05 MB |
+| heap at rest | 51.27 MB | 43.82 MB | 43.24 MB |
+| of which lazy bodies' RAM (blobs; MAC tables and window) | 7.53 MB | 83 KB | 67 KB |
+| modules read from the store | — | 0 | 128 |
+| compile | 1 032 ms | 3 142 ms | 174–337 ms |
+| start-up | 3 021 ms | 6 924 ms | 1 904–2 058 ms |
+| push | 24.9 ms | 26.4 ms | 18.8–25.2 ms |
+
+- **RAM:** the store takes the blobs off the heap: −7.45 MB at rest (−14.5 %), what lazy-functions.md expected. The entries take 7.6 MB in the folder.
+- **Time:** a later load reads instead of compiling (compile −67 to −83 %), start-up −32 to −37 %. The first load pays the write, its MACs and the folder store's eviction scan per entry (128 files on an NTFS disk with a virus scanner); on SD the write is the cost to measure.
+- **Same page:** the DOM checks (element hashes before and after the push) and the error count match in every run.
+- **Bytes read:** 3.28 MB for 3 981 bodies, now each function's own body (the layout before read nested records too: 9.1 MB for 4 534 bodies on lazy-functions.md's run).
+- **Device:** not measured (no SD on the CI boards). The reads are checked 1 KiB chunks in one 16 KiB window, so a body costs one or two small reads on the card.
 
 ## Owner decisions (2026-12-01)
 

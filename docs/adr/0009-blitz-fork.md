@@ -104,3 +104,13 @@ Date: 2026-11-28
 - **Why:** a `[patch]` cannot change C that a crate vendors, so the C fork needs the -sys crate forked as well.
 - **Without the feature the C is stock QuickJS-ng,** so builds that leave it off run the same engine as before.
 - **Bump rule:** on an rquickjs bump, new branches from its release commit and from its `quickjs` submodule commit, cherry-pick, re-pin all three manifests.
+
+## Amendment, 2026-12-03 (second): lazy bodies read from the store
+- **`lhns/quickjs-ng`**, branch `embedded-browser-patches`:
+  - `8fad0228`: split function records. A function is a header (with its body's offset and length) where its parent's constant pool holds it, and a body laid out depth first after the top-level function's, holding only its nested functions' headers; a lazy load reads exactly its own body (before: its whole record, nested records included). `JS_ReadObjectLazy` needs only the blob's head (`JSLazySource.head_len`, set for the compile hook) and reads the rest through the source; lazy blobs carry no checksum (their store checks integrity). A module is written with its record and read back as a new module def that replaces the parsed one, so a store can serve it whole; a module read from bytecode resolves its imports after the whole record is read (a cycle resolves the importer by name). All under `#ifdef QJS_LAZY_FUNCTIONS`.
+  - `2abc695b`: a lazy module record keeps its imports' attributes (`with { type: ... }`), which plain bytecode does not write (found by test262 in the forced build).
+- **`lhns/rquickjs`**, branch `embedded-browser-patches`:
+  - `b4db6d9a`: the submodule at `8fad0228`; rquickjs-sys declares `links = "quickjs"` and exports `source_hash` (the C sources, defines and target), which `embedded-browser-js` builds into its stored bytecode's build id.
+  - `1d9f7b39`: the submodule at `2abc695b`.
+- **Pin:** `1d9f7b39997e25260ca4ff29acb040510fb1d9ad` in the root manifest and both boards. No upstream contact.
+- **Why:** docs/js/j2-design.md section 20.

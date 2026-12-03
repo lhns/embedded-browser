@@ -431,6 +431,7 @@ impl Engine {
         let scripts = self.scripts_on && self.js.running();
         let (now, room) = (self.now_ms() as u64, self.script_room());
         let script_bytes = self.config.limits.script_bytes;
+        let store_secret = self.config.store_secret;
         let Some(doc) = self.doc.as_mut() else { return };
         let mut key_prevented = false;
         // Nodes a handler releases are freed after the driver is done with the event.
@@ -449,6 +450,7 @@ impl Engine {
                 now_ms: now,
                 room,
                 script_bytes,
+                store_secret,
             }),
         };
         EventDriver::new(doc, handler).handle_ui_event(event);

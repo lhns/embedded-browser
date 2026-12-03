@@ -1,23 +1,25 @@
 //! Lazy function bodies (feature `js-lazy-functions`, ADR 0018). Every script and module the
-//! runtime compiles is written as bytecode whose function records can be skipped and read back
-//! at once, so each nested function is only a header until its first call. Its body is then
-//! read from the script's [`BodyStore`] (the blob in RAM, charged to the JS heap), and cold
-//! bodies can be dropped again ([`QuickJs::evict`](crate::QuickJs::evict)).
+//! runtime compiles is written as bytecode whose functions are split into headers and bodies
+//! and read back at once, so each nested function is only a header until its first call. Its
+//! body is then read from the script's [`BodyStore`], and cold bodies can be dropped again
+//! ([`QuickJs::evict`](crate::QuickJs::evict)). The store is the browser's [`BlobStore`] when
+//! the host has one and a secret ([`Lazy::compile_cached`], `code_cache.rs`), else the blob in
+//! RAM, charged to the JS heap.
 //!
 //! The C side is the `QJS_LAZY_FUNCTIONS` patch of our QuickJS-ng fork (lhns/quickjs-ng):
 //! `JS_SetLazyCompile`, `JS_ReadObjectLazy`, `JS_EvictFunctionBodies`. They are declared here
 //! because rquickjs-sys's pre-generated bindings do not have them.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_void};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-#[cfg(test)]
-use rquickjs::Ctx;
-use rquickjs::qjs;
+use embedded_browser::BlobStore;
+use rquickjs::{Ctx, qjs};
 
 use crate::alloc::Counter;
+use crate::code_cache::{self, Key, Keys, Kind, Loaded, Reads, Verified};
 
 /// `JS_WRITE_OBJ_LAZY`: sized function records.
 #[cfg(test)]
@@ -32,6 +34,8 @@ struct JsLazySource {
     release: Option<unsafe extern "C" fn(*mut qjs::JSRuntime, *mut c_void)>,
     opaque: *mut c_void,
     min_size: u32,
+    /// Set by QuickJS for the compile hook: the blob's head, all `JS_ReadObjectLazy` needs.
+    head_len: u32,
 }
 
 type StoreFn = unsafe extern "C" fn(
@@ -63,7 +67,6 @@ unsafe extern "C" {
         opaque: *mut c_void,
         write_flags: c_int,
     );
-    #[cfg(test)]
     fn JS_ReadObjectLazy(
         ctx: *mut qjs::JSContext,
         buf: *const u8,
@@ -79,7 +82,7 @@ unsafe extern "C" {
 ///
 /// Every read must return exactly those bytes: QuickJS does not validate bytecode, so a store
 /// outside RAM must check each read's integrity (j2-design section 7's threat model), not only
-/// the blob's at load time.
+/// the blob's at load time ([`StoredBlob`]).
 pub trait BodyStore {
     /// Copies `buf.len()` bytes at `offset` of the blob into `buf`; false if it cannot (the
     /// call that needed the body then throws an `InternalError`).
@@ -148,9 +151,11 @@ impl LazyOptions {
 }
 
 /// The engine's side of lazy reading: the options, the meter that a blob in RAM is charged
-/// to, the call deadline that a store's read time moves, and that time. Boxed: QuickJS holds
-/// its address as the compile hook's `opaque`.
-pub(crate) struct Lazy(Box<Inner>);
+/// to, the call deadline that a store's read time moves, and that time. Shared (the host keeps
+/// a handle for its compiles); QuickJS holds the address of `Inner` as the compile hook's
+/// `opaque`.
+#[derive(Clone)]
+pub(crate) struct Lazy(Rc<Inner>);
 
 struct Inner {
     options: Cell<LazyOptions>,
@@ -158,6 +163,38 @@ struct Inner {
     credit: Credit,
     /// Bytes the live stores keep in RAM.
     resident: Rc<Cell<usize>>,
+    /// Where the hook writes the next compile's bytecode (`compile_cached`).
+    target: RefCell<Option<Target>>,
+    /// The stored blobs' read window and failures.
+    reads: Rc<Reads>,
+    /// Whether the window is charged to the meter (with the first stored blob).
+    window_charged: Cell<bool>,
+    /// Compiles served from the store.
+    hits: Cell<u64>,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        if self.window_charged.get() {
+            self.counter.discharge(Reads::WINDOW_BYTES);
+        }
+    }
+}
+
+/// The store entry of the compile in progress.
+struct Target {
+    /// Valid while the target is set (`compile_cached`'s contract).
+    store: *mut dyn BlobStore,
+    keys: Keys,
+    key: Key,
+}
+
+/// How a read of stored bytecode went.
+enum Read {
+    /// The value, or `None` with the exception pending (as a compile's error).
+    Done(Option<qjs::JSValue>),
+    /// The stored bytes failed (dropped from the store) or the meter refused them: compile.
+    Compile,
 }
 
 /// What a store's reads may add to the current call's deadline. Only the read itself counts
@@ -238,18 +275,30 @@ unsafe extern "C" fn store_blob(
     if !inner.options.get().enabled {
         return -1;
     }
+    let bytes = unsafe { std::slice::from_raw_parts(blob, len) };
+    if let Some(t) = inner.target.borrow_mut().take() {
+        // SAFETY: `compile_cached` set the target around the compile this hook runs in, and
+        // holds the store's borrow until it clears it; nothing else uses the store meanwhile.
+        let store = unsafe { &mut *t.store };
+        let head_len = unsafe { (*src).head_len };
+        let stored = code_cache::write(store, &t.keys, &t.key, bytes, head_len, &inner.reads);
+        if let Some(spec) = stored.and_then(|s| inner.stored_source(s)) {
+            unsafe { *src = spec };
+            return 0;
+        }
+    }
     // The meter first: the copy can be several MB. Refused, the script stays as compiled.
     if !inner.counter.charge(len) {
         return -1;
     }
-    let mut bytes = Vec::new();
-    let copied = bytes.try_reserve_exact(len).is_ok();
+    let mut copy = Vec::new();
+    let copied = copy.try_reserve_exact(len).is_ok();
     inner.counter.discharge(len);
     if !copied {
         return -1;
     }
-    bytes.extend_from_slice(unsafe { std::slice::from_raw_parts(blob, len) });
-    match inner.source(Box::new(bytes)) {
+    copy.extend_from_slice(bytes);
+    match inner.source(Box::new(copy)) {
         Some(spec) => {
             unsafe { *src = spec };
             0
@@ -259,6 +308,17 @@ unsafe extern "C" fn store_blob(
 }
 
 impl Inner {
+    /// A source over stored bytecode, with the read window charged on the first one.
+    fn stored_source(&self, blob: code_cache::StoredBlob) -> Option<JsLazySource> {
+        if !self.window_charged.get() {
+            if !self.counter.charge(Reads::WINDOW_BYTES) {
+                return None;
+            }
+            self.window_charged.set(true);
+        }
+        self.source(Box::new(blob))
+    }
+
     /// A source over `store`, its RAM charged to the meter; `None` if the meter refuses it.
     fn source(&self, store: Box<dyn BodyStore>) -> Option<JsLazySource> {
         let charged = store.resident();
@@ -279,6 +339,7 @@ impl Inner {
             release: Some(release),
             opaque: Box::into_raw(src).cast(),
             min_size: self.options.get().min_size,
+            head_len: 0,
         })
     }
 }
@@ -290,7 +351,7 @@ impl Lazy {
         counter: Rc<Counter>,
         deadline: Rc<Cell<Option<Instant>>>,
     ) -> Self {
-        let lazy = Self(Box::new(Inner {
+        let lazy = Self(Rc::new(Inner {
             options: Cell::new(LazyOptions::default()),
             counter,
             credit: Credit {
@@ -299,6 +360,10 @@ impl Lazy {
                 spent: Rc::new(Cell::new(Duration::ZERO)),
             },
             resident: Rc::new(Cell::new(0)),
+            target: RefCell::new(None),
+            reads: Rc::default(),
+            window_charged: Cell::new(false),
+            hits: Cell::new(0),
         }));
         lazy.set_options(rt, LazyOptions::default());
         lazy
@@ -306,15 +371,26 @@ impl Lazy {
 
     pub(crate) fn set_options(&self, rt: *mut qjs::JSRuntime, options: LazyOptions) {
         self.0.options.set(options);
-        let opaque = (&*self.0 as *const Inner).cast_mut().cast();
-        // SAFETY: a live runtime; `Inner` stays at this address until the engine drops it,
-        // after its runtime.
+        let opaque = Rc::as_ptr(&self.0).cast_mut().cast();
+        // SAFETY: a live runtime; `Inner` stays at this address until the engine drops its
+        // handle, after its runtime (the host's handle drops with the page, before it).
         unsafe { JS_SetLazyCompile(rt, Some(store_blob), opaque, options.write_flags() as c_int) };
     }
 
-    /// Bytes the live scripts' blobs keep in RAM (charged to the meter).
+    /// Bytes the live scripts' blobs keep in RAM (charged to the meter), the stored blobs'
+    /// read window included.
     pub(crate) fn resident(&self) -> usize {
-        self.0.resident.get()
+        let window = if self.0.window_charged.get() {
+            Reads::WINDOW_BYTES
+        } else {
+            0
+        };
+        self.0.resident.get() + window
+    }
+
+    /// Compiles served from the store so far.
+    pub(crate) fn hits(&self) -> u64 {
+        self.0.hits.get()
     }
 
     /// Read time credited to calls since the last call of this.
@@ -348,6 +424,97 @@ impl Lazy {
             qjs::js_free(c, buf.cast());
             Some(blob)
         }
+    }
+
+    /// Entries of the store whose bytecode failed a check or a read since the last call: the
+    /// functions that needed them threw, and the host stops the page's scripts and drops them.
+    pub(crate) fn take_failed(&self) -> Vec<String> {
+        std::mem::take(&mut *self.0.reads.failed.borrow_mut())
+    }
+
+    /// Compiles `source` (`compile`, `None` with the exception pending) through the store:
+    /// with an entry for it, reads that instead; without one, the hook writes the compile's
+    /// bytecode there and serves the bodies from it. Without room in the store, or for a
+    /// short source, the blob stays in RAM as without a store.
+    ///
+    /// # Safety
+    ///
+    /// `store` is valid for the whole call, and nothing else uses it meanwhile except nested
+    /// calls of this (a module's imports, compiled from inside its compile or read).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) unsafe fn compile_cached(
+        &self,
+        ctx: &Ctx,
+        store: *mut dyn BlobStore,
+        secret: &[u8; 32],
+        kind: Kind,
+        name: &str,
+        source: &str,
+        compile: impl FnOnce() -> Option<qjs::JSValue>,
+    ) -> Option<qjs::JSValue> {
+        let options = self.0.options.get();
+        // SAFETY (each `&mut *store` here): valid per the contract, and no reference to it is
+        // held across the reads and compiles that may nest.
+        if !options.enabled
+            || source.len() < code_cache::MIN_SOURCE
+            || !unsafe { &*store }.enabled()
+        {
+            return compile();
+        }
+        let keys = Keys::new(secret);
+        let key = Key::new(&keys, kind, name, source, &options);
+        let loaded = code_cache::load(unsafe { &mut *store }, &keys, &key, &self.0.reads);
+        if let Loaded::Hit(v) = loaded {
+            match self.read_verified(ctx, v, kind, &key) {
+                Read::Done(v) => {
+                    self.0.hits.set(self.0.hits.get() + 1);
+                    return v;
+                }
+                Read::Compile => unsafe { &mut *store }.remove(&key.name),
+            }
+        }
+        let outer = self.0.target.replace(Some(Target { store, keys, key }));
+        let v = compile();
+        self.0.target.replace(outer);
+        v
+    }
+
+    /// Reads checked stored bytecode, a module resolved.
+    fn read_verified(&self, ctx: &Ctx, v: Verified, kind: Kind, key: &Key) -> Read {
+        let (head, blob) = v.into_parts();
+        let Some(spec) = self.0.source(Box::new(blob)) else {
+            return Read::Compile;
+        };
+        let c = ctx.as_raw().as_ptr();
+        // SAFETY: `head` and every read the source serves passed `Verified`'s checks: bytes
+        // this build wrote. QuickJS owns `opaque` from here and calls `release` exactly once.
+        let v = unsafe {
+            JS_ReadObjectLazy(
+                c,
+                head.as_ptr(),
+                head.len(),
+                qjs::JS_READ_OBJ_BYTECODE as c_int,
+                &spec,
+            )
+        };
+        drop(head);
+        // SAFETY: a value just returned. A module that fails to resolve is freed by QuickJS
+        // with the other unresolved ones, so its value is not touched after.
+        let ok = !unsafe { qjs::JS_IsException(v) }
+            && (kind == Kind::Script || unsafe { qjs::JS_ResolveModule(c, v) } >= 0);
+        if ok {
+            return Read::Done(Some(v));
+        }
+        let mut failed = self.0.reads.failed.borrow_mut();
+        if failed.contains(&key.name) {
+            // The store, not the code: compile instead.
+            failed.retain(|k| *k != key.name);
+            drop(failed);
+            let _ = ctx.catch();
+            return Read::Compile;
+        }
+        // The code's own error (an import that failed): as its compile would report it.
+        Read::Done(None)
     }
 
     /// Reads lazy bytecode `bytes`, whose bodies `store` serves later.
@@ -772,6 +939,7 @@ mod tests {
             release: None,
             opaque: std::ptr::null_mut(),
             min_size: 0,
+            head_len: 0,
         };
         // No room for a copy: refused (the script then stays as compiled), nothing kept.
         meter.set_limit(e.heap().current + (64 << 10));

@@ -30,3 +30,6 @@ Date: 2026-12-03
 - `toString` of page functions loses its source by default.
 - A fork of QuickJS-ng and of rquickjs to keep up to date: about 800 lines in `quickjs.c`, all under `#ifdef QJS_LAZY_FUNCTIONS`; off, the C is stock.
 - **Later, not decided here:** a flash or SD store. `BlobStore` has no ranged read and may drop an entry at any time, so it needs a store pinned for the page's life with an integrity check on every read (the card can change between reads; QuickJS does not validate bytecode), and a miss must be survivable (recompile the script). With it, the j2-design section 7 cache could serve the same blob across loads.
+
+## Amendment, 2026-12-03: the store on flash or SD
+The later step above is built (`js-store`, docs/js/j2-design.md section 20): with a store that pins entries and `Config::store_secret`, the blob is written to the `BlobStore`, pinned for the page's life and read in checked ranges (a MAC per KiB), a load reads only the function's own body, and the same entry serves later loads instead of a compile. A failed read stops the page's scripts and drops the entry. Without a store or secret the blob stays in RAM as decided here.
