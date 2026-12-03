@@ -686,5 +686,7 @@ fn the_large_sites_preset_applies() {
 }
 
 mod dom;
+#[cfg(feature = "js-shadow-dom")]
+mod shadow;
 mod wc;
 mod web;

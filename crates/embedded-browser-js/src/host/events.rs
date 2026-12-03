@@ -450,7 +450,13 @@ fn targets<'js>(
     let (nodes, connected) = cx(ctx, s, |cx| {
         let d = &*cx.dom;
         let doc = d.document();
-        let connected = path.first().is_some_and(|&n| n == doc || d.is_connected(n));
+        // A path that starts at a shadow root was cut there (`composed: false`): it does not
+        // reach the document.
+        #[cfg(feature = "js-shadow-dom")]
+        let cut = path.first().is_some_and(|&n| d.shadow_host(n).is_some());
+        #[cfg(not(feature = "js-shadow-dom"))]
+        let cut = false;
+        let connected = !cut && path.first().is_some_and(|&n| n == doc || d.is_connected(n));
         let mut nodes: Vec<(NodeHandle, bool)> = Vec::with_capacity(path.len() + 1);
         if connected && path.first() != Some(&doc) {
             nodes.push((doc, false));
@@ -631,8 +637,16 @@ fn begin<'js>(
             }
             None => (false, None),
         };
+        // The document is a target of the chain, though not of the core's path.
+        let mut full = path.to_vec();
+        if let Some(doc) = cx(ctx, s, |cx| cx.dom.document()).ok()
+            && full.first() != Some(&doc)
+            && chain.iter().any(|t| t.holder.borrow().node == Some(doc))
+        {
+            full.insert(0, doc);
+        }
         let mut e = ev.borrow_mut();
-        e.sh.path = path.to_vec();
+        e.sh.path = full;
         e.sh.window = chain
             .first()
             .is_some_and(|t| t.holder.borrow().node.is_none());

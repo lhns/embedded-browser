@@ -470,7 +470,7 @@ mod shadow {
     feature = "js-dom-traversal",
     feature = "js-shadow-shim"
 ))]
-mod lit_style {
+pub(super) mod lit_style {
     use super::*;
 
     /// The `<style>` elements in the document at the end of `read`.
@@ -480,7 +480,7 @@ mod lit_style {
         "3"
     };
 
-    const LIB: &str = r#"
+    pub(super) const LIB: &str = r#"
       const walker = document.createTreeWalker(document, 129);
       const cache = new Map();
       const MARK = 'm$';
@@ -585,8 +585,16 @@ mod lit_style {
         static styles = css(':host { display: block } b { display: block; width: 10px; height: 10px }');
         render() { return html`<b>${this.n}</b>`; }
       }
+      class TFrame extends Reactive {
+        static props = { taps: 0 };
+        static styles = css(':host { display: block; width: 200px } .box { display: block; padding: 10px } span { display: block; height: 4px }');
+        render() {
+          return html`<span>${this.taps}</span><div class="box" @click=${() => this.taps++}><slot><i>empty</i></slot></div>`;
+        }
+      }
       TCount.define('t-count');
       TBadge.define('t-badge');
+      TFrame.define('t-frame');
     "#;
 
     #[test]
@@ -642,6 +650,50 @@ mod lit_style {
             "console.log(document.getElementById('c').shadowRoot.querySelector('.row').getBoundingClientRect().height);",
         );
         assert_eq!(h, ["30"], "{:?}", p.lines());
+        assert!(!p.has("uncaught"), "{:?}", p.lines());
+    }
+}
+
+#[cfg(all(
+    feature = "js-custom-elements",
+    feature = "js-dom-traversal",
+    feature = "js-shadow-dom"
+))]
+mod lit_slots {
+    use super::*;
+
+    /// The Lit-style component with a `<slot>`: its light child is laid out inside the
+    /// component, a real tap on it is counted by the listener in the component's template
+    /// (the event path goes slot, box, root, host), and the re-render keeps the slotted child.
+    #[test]
+    fn a_slotted_light_child_is_laid_out_inside_and_taps_reach_the_component() {
+        let mut p = Page::open(&format!(
+            "<style>body {{ margin: 0 }}</style>
+             <t-frame id=f><button id=b style='display:block;width:50px;height:20px'>go</button></t-frame>
+             <script>{}</script>",
+            super::lit_style::LIB
+        ));
+        p.advance(20);
+        let rects = p.run(
+            "{ const r = e => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width].join(','); };
+             const f = document.getElementById('f');
+             console.log(r(document.getElementById('b')), r(f.shadowRoot.querySelector('.box')),
+                         f.shadowRoot.querySelector('span').textContent,
+                         document.getElementById('b').assignedSlot === f.shadowRoot.querySelector('slot'),
+                         f.shadowRoot.querySelector('slot').assignedElements().length); }",
+        );
+        // 10px of the box's padding around the button (content-box: 50px plus its own padding and
+        // border), below the 4px counter row.
+        assert_eq!(rects, ["10,14,64 0,4,200 0 true 1"], "{:?}", p.lines());
+        p.tap(15, 20);
+        p.advance(20);
+        let after = p.run(
+            "{ const f = document.getElementById('f');
+             console.log(f.shadowRoot.querySelector('span').textContent, f.updates,
+                         f.firstElementChild === document.getElementById('b'),
+                         f.shadowRoot.querySelector('slot').assignedElements().length); }",
+        );
+        assert_eq!(after, ["1 2 true 1"], "{:?}", p.lines());
         assert!(!p.has("uncaught"), "{:?}", p.lines());
     }
 }
