@@ -43,7 +43,6 @@ pub struct EspNetConfig {
     /// Longest a fetch may take in all. A server that trickles bytes would hold a worker
     /// (and with two of them, all networking) for as long as it liked otherwise.
     pub deadline: Duration,
-    pub user_agent: String,
     /// Streams (EventSource, WebSocket) open at once, each on its own thread; `Net::open`
     /// answers `None` past this. A WebSocket over TLS costs about 22 KB of buffers.
     pub max_streams: usize,
@@ -58,7 +57,6 @@ impl Default for EspNetConfig {
             stack_size: 24 * 1024,
             timeout: Duration::from_secs(20),
             deadline: Duration::from_secs(120),
-            user_agent: "embedded-browser/0.0 (ESP-IDF)".into(),
             max_streams: 2,
             stream_stack_size: 32 * 1024,
         }
@@ -287,7 +285,7 @@ fn event_source(request: &Request, config: &EspNetConfig, port: &mut StreamPort)
     let result = (|| {
         refuse_private(request)?;
         let mut client = Client::new(config.timeout)?;
-        let mut sent: Vec<(&str, &str)> = vec![("User-Agent", &config.user_agent)];
+        let mut sent: Vec<(&str, &str)> = Vec::new();
         sent.extend(
             request
                 .headers
@@ -347,12 +345,7 @@ fn web_socket(
     config: &EspNetConfig,
     port: &mut StreamPort,
 ) {
-    let (req, target) = match session::ws_request(
-        &request.url,
-        &request.headers,
-        protocols,
-        &config.user_agent,
-    ) {
+    let (req, target) = match session::ws_request(&request.url, &request.headers, protocols) {
         Ok(r) => r,
         Err(e) => return fail(port, e),
     };
@@ -521,7 +514,7 @@ fn http(request: &Request, config: &EspNetConfig, budget: &Budget) -> Result<Res
     refuse_private(request)?;
     let mut client = Client::new(config.timeout)?;
     // Accept-Encoding and Cookie come from the core in `request.headers`; it decodes the body.
-    let mut sent: Vec<(&str, &str)> = vec![("User-Agent", &config.user_agent)];
+    let mut sent: Vec<(&str, &str)> = Vec::new();
     sent.extend(
         request
             .headers

@@ -21,6 +21,8 @@ const SEARCH: &str = r#"<!doctype html><body style="margin:0"><form action="/fin
 /// Two text fields: Enter submits only through a submit button. The first button is the
 /// default one; its name and value go with the request.
 const TWO_BUTTONS: &str = r#"<!doctype html><body style="margin:0"><form action="/find"><input id="a" name="a" style="position:absolute;left:40px;top:100px;width:300px;height:40px"><input name="b" style="position:absolute;left:40px;top:160px;width:300px;height:40px"><button type="button" name="x" value="0">no</button><button name="go" value="1">Go</button><input type="submit" name="go2" value="2"></form></body>"#;
+/// A password field and a text field, with the same style.
+const PASSWORD: &str = r#"<!doctype html><body style="margin:0"><form action="/login"><input id="pw" name="pw" type="password" style="position:absolute;left:40px;top:100px;width:300px;height:40px;font-size:24px"><input id="tx" name="tx" style="position:absolute;left:40px;top:200px;width:300px;height:40px;font-size:24px"><button>go</button></form></body>"#;
 const TWO_FIELDS: &str = r#"<!doctype html><body style="margin:0"><form action="/find"><input id="a" name="a" style="position:absolute;left:40px;top:100px;width:300px;height:40px"><input name="b" style="position:absolute;left:40px;top:160px;width:300px;height:40px"></form></body>"#;
 /// The first field and the button are outside the form and tied to it with `form=`.
 const OUTSIDE: &str = r#"<!doctype html><body style="margin:0"><input id="a" name="a" form="f" style="position:absolute;left:40px;top:100px;width:300px;height:40px"><form id="f" action="/find"><input name="b" style="position:absolute;left:40px;top:160px;width:300px;height:40px"></form><button form="f" name="go" value="1">Go</button></body>"#;
@@ -47,6 +49,8 @@ impl Net for FormNet {
             OUTSIDE
         } else if request.url == "http://t/tied.html" {
             TIED_FIELDS
+        } else if request.url == "http://t/password.html" {
+            PASSWORD
         } else if request.url == "http://t/fields.html" {
             TWO_FIELDS
         } else {
@@ -567,4 +571,81 @@ fn the_keyboard_draws_in_gray() {
     assert!(rows.contains(&0) && rows.contains(&3));
     // 1024 x 240 gray cache, and 1024 x 60 RGBA scratch.
     assert_eq!(b.keyboard_bytes(), 1024 * 240 + 1024 * 60 * 4);
+}
+
+fn open_password() -> Browser<FormNet> {
+    let mut b = Browser::new(Config::default(), FormNet::default());
+    b.load("http://t/password.html");
+    settle(&mut b);
+    b
+}
+
+/// The pixels of the field `id`, as rendered.
+fn field_pixels(b: &mut Browser<FormNet>, id: &str) -> Vec<u16> {
+    let (x, y, w, h) = rect_of(b, id);
+    let mut fb = vec![0u16; W * H];
+    b.render_raw(&mut fb, W);
+    let (x, y, w, h) = (x as usize, y as usize, w as usize, h as usize);
+    (y..y + h)
+        .flat_map(|row| fb[row * W + x..row * W + x + w].to_vec())
+        .collect()
+}
+
+fn type_into(b: &mut Browser<FormNet>, id: &str, text: &str) {
+    tap_field(b, id);
+    b.text_input(text);
+    settle(b);
+}
+
+#[test]
+fn a_password_shows_bullets_not_its_text() {
+    // Two different passwords of one length (one of wide letters) look the same: only bullets
+    // are drawn, so neither the glyphs nor the width of the text show.
+    let mut a = open_password();
+    let mut b = open_password();
+    type_into(&mut a, "pw", "iiiiiiii");
+    type_into(&mut b, "pw", "WWWWWWWW");
+    let (pa, pb) = (field_pixels(&mut a, "pw"), field_pixels(&mut b, "pw"));
+    assert_eq!(pa, pb, "the field shows the text");
+    // Bullets are drawn at all, and not as a text field draws the same text.
+    assert_ne!(pa, field_pixels(&mut open_password(), "pw"), "no bullets");
+    type_into(&mut a, "tx", "iiiiiiii");
+    assert_ne!(field_pixels(&mut a, "tx"), pa, "shown as text");
+    // The width follows the character count.
+    type_into(&mut b, "pw", "W");
+    assert_ne!(field_pixels(&mut b, "pw"), pa, "the count does not show");
+}
+
+#[test]
+fn a_password_form_submits_the_real_value() {
+    let mut b = open_password();
+    type_into(&mut b, "pw", "s3cr\u{e9}t&1");
+    b.key(Key::Enter);
+    settle(&mut b);
+    assert_eq!(
+        b.net().log.last().unwrap().url,
+        "http://t/login?pw=s3cr%C3%A9t%261&tx="
+    );
+}
+
+#[test]
+fn the_mask_follows_the_type_attribute() {
+    let mut b = open_password();
+    type_into(&mut b, "pw", "iiiiiiii");
+    let masked = field_pixels(&mut b, "pw");
+    let set_type = |b: &mut Browser<FormNet>, t: &str| {
+        let doc = b.engine.doc_mut();
+        let id = doc.get_element_by_id("pw").unwrap();
+        let name = blitz_dom::QualName::new(None, blitz_dom::Namespace::from(""), "type".into());
+        doc.mutate().set_attribute(id, name, t);
+        settle(b);
+    };
+    set_type(&mut b, "text");
+    assert_ne!(
+        field_pixels(&mut b, "pw"),
+        masked,
+        "a text field still masks"
+    );
+    set_type(&mut b, "password");
+    assert_eq!(field_pixels(&mut b, "pw"), masked, "does not mask again");
 }
