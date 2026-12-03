@@ -20,9 +20,8 @@ harness = false
 large-sites = []
 
 [dependencies]
-# The P4 ships the core's default fonts. svg: inline icons (Material Design Icons) through Blitz's
-# SVG support; the S3 boards leave it off (flash, docs/m1/svg-icons.md).
-embedded-browser = { path = "../../crates/embedded-browser", features = ["svg"] }
+# The P4 ships the core's default fonts.
+embedded-browser = { path = "../../crates/embedded-browser" }
 embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
 # bindgen: rquickjs-sys ships no bindings for the ESP targets (scripts/esp-cc-env.sh sets it up).
 # js-lazy-functions: the P4's `js` turns it on (ADR 0018). Modules and web components stay at

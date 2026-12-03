@@ -14,8 +14,7 @@ name = "p4-qemu-browser"
 harness = false
 
 [dependencies]
-# svg: as boards/p4-function-ev-real, so this image's size matches what ships.
-embedded-browser = { path = "../../crates/embedded-browser", features = ["svg"] }
+embedded-browser = { path = "../../crates/embedded-browser" }
 embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
 esp-idf-svc = "0.54"
 
