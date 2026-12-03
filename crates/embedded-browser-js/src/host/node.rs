@@ -224,6 +224,8 @@ fn iface_of(kind: NodeKind, tag: Option<&str>) -> If {
             "a" => If::HTMLAnchorElement,
             "template" => If::HTMLTemplateElement,
             "table" => If::HTMLTableElement,
+            #[cfg(feature = "js-modules")]
+            "script" => If::HTMLScriptElement,
             _ => If::HTMLElement,
         },
     }

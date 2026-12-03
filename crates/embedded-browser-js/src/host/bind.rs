@@ -148,6 +148,9 @@ pub(crate) enum On {
     Form,
     Template,
     Table,
+    /// `src` and `type` of a script element, which chunk loaders set before inserting it.
+    #[cfg(feature = "js-modules")]
+    Script,
     CharData,
     ParsedDoc,
     DOMParser,
@@ -601,6 +604,10 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(On::OptionEl, c"index", Read::Int(web::option_index)),
     Member::get(On::Template, c"content", Read::Js(api::template_content)),
     Member::get(On::Table, c"rows", Read::List(api::table_rows)),
+    #[cfg(feature = "js-modules")]
+    Member::reflect(On::Script, c"src", "src"),
+    #[cfg(feature = "js-modules")]
+    Member::reflect(On::Script, c"type", "type"),
     Member::prop(
         On::CharData,
         c"data",
@@ -679,6 +686,13 @@ pub(crate) const IFACES: &[Iface] = &[
         c"HTMLTableElement",
         Some(If::HTMLElement),
         Some(On::Table),
+        None,
+    ),
+    #[cfg(feature = "js-modules")]
+    iface(
+        c"HTMLScriptElement",
+        Some(If::HTMLElement),
+        Some(On::Script),
         None,
     ),
     iface(c"CharacterData", Some(If::Node), Some(On::CharData), None),
@@ -766,6 +780,8 @@ pub(crate) enum If {
     HTMLAnchorElement,
     HTMLTemplateElement,
     HTMLTableElement,
+    #[cfg(feature = "js-modules")]
+    HTMLScriptElement,
     CharacterData,
     Text,
     Comment,

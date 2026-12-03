@@ -98,6 +98,8 @@ pub(crate) struct Slot {
     pub node: NodeId,
     pub src: Option<String>,
     pub source: Option<Option<String>>,
+    /// A module script (only when the host runs modules).
+    pub module: bool,
 }
 
 /// One document's script state. Replaced at every navigation.
@@ -115,6 +117,9 @@ pub(crate) struct JsPage {
     pub source_bytes: usize,
     /// `src` fetches in flight, by request, with their slot.
     pub script_reqs: HashMap<ReqId, usize>,
+    /// The host's script fetches in flight (`HostNet::fetch_script`): they follow the `src`
+    /// rule, not the same-origin one.
+    pub host_scripts: Vec<ReqId>,
     /// The host's open streams (`true`: a WebSocket, which delivers its `Closed` after
     /// `close`). Events of any other stream are dropped.
     pub streams: Streams,
@@ -196,6 +201,13 @@ pub(crate) struct DomState {
     /// Template content fragments handed out, with their template: never released on their
     /// own (the template keeps its link to them), dropped with it.
     pub contents: HashMap<NodeId, NodeId>,
+    /// Script elements JS created that have not run (`Dom::inserted_scripts`), and those that
+    /// became ready to since the host last asked. Only while the host runs modules.
+    #[cfg(feature = "js-modules")]
+    pub scripts_new: Vec<NodeId>,
+    #[cfg(feature = "js-modules")]
+    pub scripts_ready: Vec<NodeId>,
+    pub track_scripts: bool,
 }
 
 impl DomState {
@@ -586,6 +598,26 @@ impl DomFacade<'_> {
         self.st.mutated = true;
     }
 
+    /// A script element JS created becomes ready to run once it is connected and has a `src`
+    /// or text (HTML's "prepare the script element"), once.
+    #[cfg(feature = "js-modules")]
+    fn script_may_run(&mut self, id: NodeId) {
+        let Some(i) = self.st.scripts_new.iter().position(|&s| s == id) else {
+            return;
+        };
+        let Some(n) = self.doc.get_node(id).filter(|n| n.flags.is_in_document()) else {
+            return;
+        };
+        let src = n
+            .element_data()
+            .and_then(|e| e.attr(local_name!("src")))
+            .is_some_and(|s| !s.is_empty());
+        if src || !n.text_content().is_empty() {
+            self.st.scripts_new.swap_remove(i);
+            self.st.scripts_ready.push(id);
+        }
+    }
+
     /// Charge `new` written bytes of a node in place of `old`: room-checked when they grow.
     fn charge_written(&mut self, id: NodeId, old: usize, new: usize) -> Result<(), DomError> {
         if new > old {
@@ -896,6 +928,10 @@ impl Dom for DomFacade<'_> {
         self.charge_written(id, old, name.len() + value.len())?;
         self.doc.mutate().set_attribute(id, qual(name), value);
         self.st.mutated = true;
+        #[cfg(feature = "js-modules")]
+        if name == "src" {
+            self.script_may_run(id);
+        }
         Ok(())
     }
 
@@ -914,6 +950,10 @@ impl Dom for DomFacade<'_> {
         self.room_for_nodes(1, cost::detached_unit())?;
         let id = self.doc.mutate().create_element(html_name(tag), Vec::new());
         self.created(id);
+        #[cfg(feature = "js-modules")]
+        if self.st.track_scripts && tag.eq_ignore_ascii_case("script") {
+            self.st.scripts_new.push(id);
+        }
         Ok(handle(id))
     }
 
@@ -1060,6 +1100,17 @@ impl Dom for DomFacade<'_> {
         }
         for (c, was, cost, written) in measured {
             self.moved(c, was, cost, written);
+        }
+        #[cfg(feature = "js-modules")]
+        if !self.st.scripts_new.is_empty() && self.connected(pid) {
+            // Inserted scripts in the moved subtrees, or text put into a script.
+            let mut ids = vec![pid];
+            for &c in &moving {
+                subtree_ids(self.doc, c, &mut ids);
+            }
+            for id in ids {
+                self.script_may_run(id);
+            }
         }
         self.st.mutated = true;
         Ok(())
@@ -1360,6 +1411,17 @@ impl Dom for DomFacade<'_> {
         self.doc.set_focus_to(id_of(node))
     }
 
+    #[cfg(feature = "js-modules")]
+    fn inserted_scripts(&mut self) -> Vec<NodeHandle> {
+        // A script runs once it was ready, also if JS removed it since (as in browsers).
+        let ready = std::mem::take(&mut self.st.scripts_ready);
+        ready
+            .into_iter()
+            .filter(|&id| self.doc.get_node(id).is_some())
+            .map(handle)
+            .collect()
+    }
+
     fn blur(&mut self) {
         self.doc.clear_focus();
     }
@@ -1407,6 +1469,8 @@ pub(crate) fn release_now(doc: &mut BaseDocument, st: &mut DomState, id: NodeId)
         .filter_map(|&i| doc.get_node(i)?.element_data()?.template_contents)
         .collect();
     let cost = subtree_cost(doc, id);
+    #[cfg(feature = "js-modules")]
+    st.scripts_new.retain(|s| !ids.contains(s));
     doc.mutate().remove_and_drop_node(id);
     st.detached = st.detached.saturating_sub(cost);
     st.roots.retain(|&r| r != id);
@@ -1421,6 +1485,8 @@ pub(crate) fn release_now(doc: &mut BaseDocument, st: &mut DomState, id: NodeId)
 pub(crate) struct HostIo<'a> {
     pub net: &'a mut dyn EngineNet,
     pub streams: &'a mut Streams,
+    #[cfg(feature = "js-modules")]
+    pub scripts: &'a mut Vec<ReqId>,
     pub page: &'a str,
     pub script_bytes: usize,
     pub nav: &'a mut Option<Nav>,
@@ -1579,6 +1645,27 @@ impl HostNet for HostIo<'_> {
     fn store(&mut self) -> &mut dyn BlobStore {
         self.net.store()
     }
+
+    #[cfg(feature = "js-modules")]
+    fn fetch_script(&mut self, url: &str) -> Result<ReqId, NetError> {
+        if self.net.host_requests() >= MAX_HOST_REQUESTS {
+            return Err(NetError::Unsupported(format!(
+                "more than {MAX_HOST_REQUESTS} requests in flight"
+            )));
+        }
+        let url = url::Url::parse(self.page)
+            .and_then(|p| p.join(url))
+            .map_err(|e| NetError::Failed(e.to_string()))?;
+        if !matches!(url.scheme(), "http" | "https" | "file") {
+            return Err(NetError::Unsupported(format!("script URL {url}")));
+        }
+        // As a `src` script (`collect_scripts`); the core refuses `file:` from a page that is
+        // not `file:`, and private targets from a public page.
+        let request = Request::get(String::from(url), self.script_bytes).from_page(self.page);
+        let id = self.net.fetch_host(request);
+        self.scripts.push(id);
+        Ok(id)
+    }
 }
 
 /// Whether a script on `page` may reach `target`: the same host and port, `http`/`ws` on an
@@ -1695,15 +1782,28 @@ pub(crate) struct ScriptScan {
     pub dropped: bool,
 }
 
-pub(crate) fn scan(doc: &BaseDocument, cut: Option<NodeId>) -> ScriptScan {
+/// Whether a node is a script that runs: a classic one, or a module one when the host runs
+/// modules (then a classic one marked `nomodule` does not).
+fn runs(node: &Node, modules: bool) -> bool {
+    if !is_script(node) {
+        return false;
+    }
+    let Some(e) = node.element_data() else {
+        return false;
+    };
+    match script_type(e) {
+        ScriptType::Classic => !(modules && e.attr(local_name!("nomodule")).is_some()),
+        ScriptType::Module => modules,
+        ScriptType::Other => false,
+    }
+}
+
+pub(crate) fn scan(doc: &BaseDocument, cut: Option<NodeId>, modules: bool) -> ScriptScan {
     let mut out = ScriptScan::default();
     // A cut inside a script (its text) drops it.
     let mut inside = cut.and_then(|c| doc.get_node(c)).and_then(|n| n.parent);
     while let Some(p) = inside.and_then(|p| doc.get_node(p)) {
-        if is_script(p)
-            && p.element_data()
-                .is_some_and(|e| script_type(e) == ScriptType::Classic)
-        {
+        if runs(p, modules) {
             out.dropped = true;
         }
         inside = p.parent;
@@ -1711,14 +1811,11 @@ pub(crate) fn scan(doc: &BaseDocument, cut: Option<NodeId>) -> ScriptScan {
     let mut past = false;
     walk(doc, |node| {
         past |= Some(node.id) == cut;
-        let classic = is_script(node)
-            && node
-                .element_data()
-                .is_some_and(|e| script_type(e) == ScriptType::Classic);
+        let script = runs(node, modules);
         if past {
-            out.dropped |= classic;
+            out.dropped |= script;
         } else {
-            out.kept |= classic || has_handler(node);
+            out.kept |= script || has_handler(node);
         }
         !(out.dropped && past)
     });
@@ -1730,9 +1827,15 @@ pub(crate) fn has_script_tag(rest: &[u8]) -> bool {
     rest.windows(7).any(|w| w.eq_ignore_ascii_case(b"<script"))
 }
 
-/// The kept tree's scripts in tree order: classic ones (modules are logged and skipped, so
-/// `nomodule` ones run), inline with their text, external with their URL resolved.
-pub(crate) fn collect(doc: &BaseDocument, base: &str, log: &mut Vec<String>) -> Vec<Slot> {
+/// The kept tree's scripts in tree order, inline with their text, external with their URL
+/// resolved: classic ones, and module ones when the host runs modules (then `nomodule` ones
+/// are skipped; else modules are logged and skipped, so `nomodule` ones run).
+pub(crate) fn collect(
+    doc: &BaseDocument,
+    base: &str,
+    log: &mut Vec<String>,
+    modules: bool,
+) -> Vec<Slot> {
     let base = url::Url::parse(base).ok();
     let mut out = Vec::new();
     walk(doc, |node| {
@@ -1742,13 +1845,13 @@ pub(crate) fn collect(doc: &BaseDocument, base: &str, log: &mut Vec<String>) -> 
         let Some(el) = node.element_data() else {
             return true;
         };
-        match script_type(el) {
-            ScriptType::Module => {
-                log.push("module scripts are not supported; skipped".into());
-                return true;
-            }
-            ScriptType::Other => return true,
-            ScriptType::Classic => {}
+        let module = script_type(el) == ScriptType::Module;
+        if module && !modules {
+            log.push("module scripts are not supported; skipped".into());
+            return true;
+        }
+        if !runs(node, modules) {
+            return true;
         }
         let slot = match el.attr(local_name!("src")).filter(|s| !s.trim().is_empty()) {
             Some(src) => {
@@ -1757,12 +1860,14 @@ pub(crate) fn collect(doc: &BaseDocument, base: &str, log: &mut Vec<String>) -> 
                     node: node.id,
                     source: url.is_none().then_some(None),
                     src: Some(url.map_or_else(|| src.to_owned(), Into::into)),
+                    module,
                 }
             }
             None => Slot {
                 node: node.id,
                 src: None,
                 source: Some(Some(node.text_content())),
+                module,
             },
         };
         out.push(slot);
@@ -1780,6 +1885,7 @@ pub(crate) fn page_scripts(slots: &[Slot]) -> Vec<PageScript> {
                 node: handle(s.node),
                 src: s.src.clone(),
                 source: s.source.clone()??,
+                module: s.module,
             })
         })
         .collect()

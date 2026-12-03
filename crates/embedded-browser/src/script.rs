@@ -54,16 +54,19 @@ impl ScriptPolicy {
     }
 }
 
-/// A classic script of the page, in tree order, ready to run.
+/// A script of the page, in tree order, ready to run.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct PageScript {
     /// The `<script>` element.
     pub node: NodeHandle,
-    /// The resolved `src` URL, or `None` for an inline script.
+    /// The resolved `src` URL (after redirects, for a module), or `None` for an inline script.
     pub src: Option<String>,
     /// The script's text.
     pub source: String,
+    /// A module script (`type="module"`): only for a host whose
+    /// [`modules`](ScriptHost::modules) says yes; its imports are the host's to fetch.
+    pub module: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,7 +111,9 @@ pub trait ScriptHost {
     /// Run the page's scripts in order, then fire `DOMContentLoaded`. Called in the tick after
     /// the first cut once every `src` script arrived or failed (failed ones are left out and
     /// logged). The core dispatches `load` ([`EventKind::Load`](crate::EventKind::Load)) at a
-    /// later tick, once no subresource is in flight.
+    /// later tick, once no subresource is in flight. A host that fetches more first (a module's
+    /// imports) runs the rest from [`run_tasks`](Self::run_tasks), and holds `load` until
+    /// `DOMContentLoaded` has fired.
     fn start(&mut self, cx: &mut HostCx, scripts: &[PageScript]);
 
     /// An event before its default action, as for [`EventSink`](crate::EventSink): `path`
@@ -146,6 +151,15 @@ pub trait ScriptHost {
     /// Collect garbage now. The core calls it outside JS entries, before it would cut the page
     /// or refuse a resource because of the live JS bytes.
     fn gc(&mut self) {}
+
+    /// Whether the host runs module scripts (`type="module"`) and fetches their imports with
+    /// [`HostNet::fetch_script`]. Then the core hands it module scripts too, skips `nomodule`
+    /// ones, and reports the script elements JS inserts ([`Dom::inserted_scripts`]). Only
+    /// with the core's `js-modules` feature; without it, or when this says no, module
+    /// scripts are skipped and inserted scripts never run.
+    fn modules(&self) -> bool {
+        false
+    }
 }
 
 /// Live bytes of a script engine's heap and the most it may hold, shared by the host and the
@@ -294,6 +308,18 @@ pub trait HostNet {
     /// The browser's store (`localStorage` lives there). The HTTP cache holds it too, which
     /// is why it is reached through the network.
     fn store(&mut self) -> &mut dyn BlobStore;
+
+    /// Fetch a script's code (a module, a module's import, a script element JS inserted) by
+    /// the rule for `src` scripts: any origin, as a classic `src` (a script runs as the
+    /// page's own code), with the network safety rules for the page's requests
+    /// ([`Request::from_page`]), through the cache, at most
+    /// [`Limits::script_bytes`](crate::Limits::script_bytes). `url` is resolved against the
+    /// page; only `http`, `https` and `file` URLs. The response comes through
+    /// [`ScriptHost::on_response`], from wherever redirects led (its `url`). `Unsupported`
+    /// without the core's `js-modules` feature.
+    fn fetch_script(&mut self, _url: &str) -> Result<ReqId, NetError> {
+        Err(NetError::Unsupported("script fetches".into()))
+    }
 }
 
 /// What a node is.
@@ -450,4 +476,13 @@ pub trait Dom {
     fn focused(&self) -> Option<NodeHandle>;
     fn focus(&mut self, node: NodeHandle) -> bool;
     fn blur(&mut self);
+
+    // ---- scripts ----
+    /// Script elements that JS created (`createElement`) and that became ready to run since
+    /// the last call: connected with a `src` or text, each once (also if removed since). Scripts parsed from markup
+    /// (`innerHTML`, `insertAdjacentHTML`, `DOMParser`) never run, as in browsers. Empty
+    /// unless the host runs [modules](ScriptHost::modules) (the core's `js-modules` feature).
+    fn inserted_scripts(&mut self) -> Vec<NodeHandle> {
+        Vec::new()
+    }
 }

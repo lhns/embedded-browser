@@ -178,6 +178,9 @@ pub(crate) struct Engine {
     bounds: Bounds,
     /// A script host runs (`ScriptHost::enabled`); without one, no script code runs.
     scripts_on: bool,
+    /// The host runs module scripts and inserted ones (`ScriptHost::modules`, feature
+    /// `js-modules`).
+    script_modules: bool,
     /// The current document's scripts (docs/js/j2-design.md).
     js: JsPage,
     /// Lines for the board's log, drained by `Browser`.
@@ -237,6 +240,7 @@ impl Engine {
             damage: Vec::new(),
             bounds: Bounds::default(),
             scripts_on: false,
+            script_modules: false,
             js: JsPage::default(),
             logs: Vec::new(),
             js_ms: 0.0,

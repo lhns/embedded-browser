@@ -18,6 +18,10 @@ bench = []
 # `Browser::set_clock`: a virtual engine clock, for script hosts' tests in other crates
 # (timers over a simulated day). No cost when off.
 test-clock = []
+# ES modules and script elements that scripts insert, for a script host that supports them
+# (`ScriptHost::modules`; docs/js/j2-design.md, section 18). Off: module scripts are skipped and
+# inserted scripts never run, as before.
+js-modules = []
 # The WGL4 font subset instead of the full Noto Sans, for the ESP32-S3 (flash budget).
 fonts-wgl4 = ["embedded-browser-assets/fonts-wgl4"]
 
