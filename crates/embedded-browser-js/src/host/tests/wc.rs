@@ -257,6 +257,34 @@ mod custom {
     }
 }
 
+#[test]
+fn template_inner_html_parses_table_rows_into_its_content() {
+    let (_, lines) = run("<script>
+        const t = document.createElement('template');
+        t.innerHTML = '<tr><td>x</td></tr>';
+        console.log(t.content.childNodes.length, t.content.firstChild && t.content.firstChild.tagName);
+      </script>");
+    assert_eq!(lines, ["1 TR"]);
+}
+
+#[cfg(all(feature = "js-custom-elements", feature = "js-dom-traversal"))]
+#[test]
+fn adopting_a_custom_element_out_of_template_content_runs_adopted_callback() {
+    let (_, lines) = run("<template id=t></template>
+         <script>
+           let n = 0;
+           customElements.define('x-ad', class extends HTMLElement { adoptedCallback() { n++; } });
+           const t = document.getElementById('t');
+           const el = document.createElement('x-ad');
+           t.content.appendChild(el);
+           document.adoptNode(el);
+           const plain = document.createElement('x-ad');
+           document.adoptNode(plain);
+           console.log(n, el.parentNode);
+         </script>");
+    assert_eq!(lines, ["1 null"]);
+}
+
 #[cfg(feature = "js-dom-traversal")]
 mod traversal {
     use super::*;

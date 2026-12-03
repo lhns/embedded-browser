@@ -437,11 +437,24 @@ pub(crate) fn set_inner_html<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'j
     let Some(n) = this_node(this)? else {
         return Ok(());
     };
-    // A template's markup goes to its content.
-    let n = cx(ctx, &s, |cx| match cx.dom.tag(n).as_deref() {
-        Some("template") => cx.dom.template_content(n).unwrap_or(n),
-        _ => n,
+    // A template's markup goes to its content: parsed in the template's context (so table
+    // rows stay), then moved there.
+    let content = cx(ctx, &s, |cx| match cx.dom.tag(n).as_deref() {
+        Some("template") => cx.dom.template_content(n),
+        _ => None,
     })?;
+    if let Some(c) = content {
+        return replace_kids(ctx, &s, c, &mut |d| {
+            for k in d.children(c) {
+                d.detach(k);
+            }
+            d.set_inner_html(n, &html)?;
+            for k in d.children(n) {
+                d.insert_before(c, k, None)?;
+            }
+            Ok(None)
+        });
+    }
     replace_kids(ctx, &s, n, &mut |d| {
         d.set_inner_html(n, &html).map(|_| None)
     })

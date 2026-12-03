@@ -166,6 +166,7 @@ pub(crate) fn is_root(ctx: &Ctx, s: &Rc<Shared>, n: NodeHandle) -> Result<bool> 
 }
 
 /// `host`'s shadow root as a value (`ElementInternals.shadowRoot`: closed ones too).
+#[cfg(feature = "js-custom-elements")]
 pub(crate) fn root_of<'js>(ctx: &Ctx<'js>, host: &Wrapper<'js>) -> Result<Value<'js>> {
     Ok(match shadow_root(host)? {
         Some(r) => r.into_value(),

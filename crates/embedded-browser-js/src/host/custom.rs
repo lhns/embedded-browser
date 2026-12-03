@@ -319,10 +319,19 @@ fn drain(ctx: &Ctx, mark: usize) {
         };
         if ok.is_err() {
             super::report(ctx, &s);
+            // Past the deadline or out of memory every further reaction would fail at once.
+            if stopping(&s) {
+                break;
+            }
         }
     }
     let _ = truncate(&q, mark);
     PENDING.with(|p| p.set(mark));
+}
+
+/// Whether the entry is out of time or memory.
+fn stopping(s: &Shared) -> bool {
+    s.past_deadline() || s.out_of_memory.get()
 }
 
 /// Queues `[w, kind, args...]`.
@@ -428,6 +437,9 @@ fn upgrade<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, w: &Wrapper<'js>, def: u16) -> R
             ];
             if callback(ctx, s, w, "ab", &args).is_err() {
                 super::report(ctx, s);
+                if stopping(s) {
+                    return Ok(());
+                }
             }
         }
     }
