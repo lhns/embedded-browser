@@ -189,7 +189,23 @@ impl Engine {
     ) {
         if let Some(slot) = self.js.script_reqs.remove(&id) {
             let src = self.js.scripts[slot].src.clone().unwrap_or_default();
+            let module = self.js.scripts[slot].module;
             let source = match result {
+                // Module code must be JavaScript when the server says what it is (a JSON or
+                // HTML answer is not run), as for the host's fetches.
+                Ok(r)
+                    if module
+                        && r.status < 400
+                        && r.content_type.as_deref().is_some_and(|t| {
+                            let t = t.to_ascii_lowercase();
+                            !(t.contains("javascript") || t.contains("ecmascript"))
+                        }) =>
+                {
+                    Err(format!(
+                        "not JavaScript ({})",
+                        r.content_type.unwrap_or_default()
+                    ))
+                }
                 Ok(r) if r.status < 400 => {
                     // A module's imports resolve against where redirects led.
                     if self.js.scripts[slot].module && !r.url.is_empty() {

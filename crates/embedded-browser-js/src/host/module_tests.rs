@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use embedded_browser::fixture::FixtureNet;
-use embedded_browser::{Browser, Config, LogLine, NetError, NoStore};
+use embedded_browser::{Browser, Config, LogLine, NetError, NoStore, ScriptHost};
 
 use super::{HostOptions, QuickJsHost};
 
@@ -471,4 +471,152 @@ fn navigation_and_a_stop_mid_graph_end_cleanly() {
     p.settle();
     assert_eq!(p.said(), ["next"]);
     assert!(!p.b.net().cancelled.is_empty());
+}
+
+#[test]
+fn a_cycle_with_a_broken_member_fails_every_import_of_it_and_nothing_dangles() {
+    let mut p = Page::open(
+        r#"<script>
+          const tell = n => import(n).then(() => console.log('>' + n + ' ok'), e => console.log('>' + n + ' ' + e.name));
+          tell('./a.js').then(() => tell('./b.js')).then(() => tell('./a.js'));
+        </script>"#,
+        &[
+            ("/a.js", "import { b } from './b.js'; export const a = 1;"),
+            (
+                "/b.js",
+                "import { a } from './a.js'; export const b = 2; this is not javascript",
+            ),
+        ],
+    );
+    let said = p.said();
+    assert_eq!(said.len(), 3, "{:?}", p.lines());
+    assert!(said.iter().all(|s| !s.ends_with(" ok")), "{said:?}");
+    p.run("console.log('>alive')");
+    assert!(p.said().contains(&"alive".to_string()));
+    assert_eq!(p.misses(), 0);
+}
+
+#[test]
+fn a_wide_graph_loads_past_the_fetch_limits() {
+    // 24 modules, while the page's own requests hold 14 of the core's 16 slots.
+    let mut files: Vec<(String, String)> = (0..24)
+        .map(|i| (format!("/w/{i}.js"), format!("export const v = {i};")))
+        .collect();
+    let imports: String = (0..24)
+        .map(|i| format!("import {{ v as v{i} }} from './w/{i}.js';"))
+        .collect();
+    let sum: String = (0..24).map(|i| format!("v{i}+")).collect();
+    files.push((
+        "/root.js".into(),
+        format!("{imports} console.log('>sum ' + ({sum}0));"),
+    ));
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    let p = Page::with(
+        r#"<script>for (let i = 0; i < 14; i++) fetch('/slow?' + i);</script>
+           <script type="module" src="/root.js"></script>"#,
+        &files,
+        HostOptions::default(),
+        Config::default(),
+        |net| {
+            for i in 0..14 {
+                net.hang(&format!("http://dev.local/slow?{i}"));
+            }
+        },
+    );
+    assert_eq!(p.said(), ["sum 276"], "{:?}", p.lines());
+    assert_eq!(p.misses(), 0);
+}
+
+#[test]
+fn stopping_the_scripts_mid_graph_cancels_its_fetches() {
+    let options = HostOptions {
+        interrupts: 1,
+        callback_ms: 20,
+        ..HostOptions::default()
+    };
+    let mut p = Page::with(
+        r#"<script>import('./slow.js'); setTimeout(() => { for (;;) {} }, 10);</script>"#,
+        &[("/slow.js", "import './hang.js';")],
+        options,
+        Config::default(),
+        |net| {
+            net.hang("http://dev.local/hang.js");
+        },
+    );
+    p.b.set_clock(100.0);
+    p.settle();
+    assert!(p.has("scripts stopped"), "{:?}", p.lines());
+    let hang =
+        p.b.net()
+            .requests
+            .iter()
+            .position(|r| r.url == "http://dev.local/hang.js")
+            .expect("fetched");
+    let _ = hang;
+    assert!(!p.b.net().cancelled.is_empty());
+    assert!(!p.b.host().is_running());
+}
+
+#[test]
+fn the_meter_returns_to_zero_after_a_page_with_modules_waiting() {
+    let mut p = Page::with(
+        r#"<script type="module" src="/root.js"></script>"#,
+        &[
+            ("/root.js", "import './a.js'; import './hang.js';"),
+            ("/a.js", "export const a = 'x'.repeat(10);"),
+        ],
+        HostOptions::default(),
+        Config::default(),
+        |net| {
+            net.hang("http://dev.local/hang.js");
+            net.page(
+                "http://dev.local/plain",
+                200,
+                &[("content-type", "text/html")],
+                b"<p>plain</p>",
+            );
+        },
+    );
+    let meter = p.b.host().meter().unwrap();
+    assert!(meter.used() > 0);
+    p.b.load("http://dev.local/plain");
+    p.settle();
+    assert_eq!(meter.used(), 0);
+}
+
+#[test]
+fn work_ready_in_memory_asks_for_the_next_tick() {
+    let mut net = FixtureNet::new();
+    let html = (0..6)
+        .map(|i| format!("<script type=module>console.log('>m{i}')</script>"))
+        .collect::<String>();
+    net.page(URL, 200, &[("content-type", "text/html")], html.as_bytes());
+    let mut b =
+        Browser::new(Config::default(), net).with_scripts(QuickJsHost::new(HostOptions::default()));
+    let log: Rc<RefCell<Vec<LogLine>>> = Rc::default();
+    let l = log.clone();
+    b.set_logger(move |line| l.borrow_mut().push(line));
+    b.set_clock(0.0);
+    b.load(URL);
+    let ran = |log: &Rc<RefCell<Vec<LogLine>>>| {
+        log.borrow()
+            .iter()
+            .filter(|l| l.message.starts_with(">m"))
+            .count()
+    };
+    for _ in 0..200 {
+        b.tick();
+        if ran(&log) == 6 {
+            break;
+        }
+        // Once the scripts started, what is left needs no network: the board must tick again
+        // at once.
+        if b.host().is_running() {
+            assert_eq!(b.next_wake(), Some(0), "{} ran", ran(&log));
+        }
+    }
+    assert_eq!(ran(&log), 6);
 }

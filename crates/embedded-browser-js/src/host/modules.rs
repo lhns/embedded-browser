@@ -665,7 +665,7 @@ pub(super) fn response_or(
     {
         m.inflight -= 1;
         let key = m.entries[i].key.clone();
-        match code(result) {
+        match code(result, true) {
             Ok((text, url)) => {
                 if !url.is_empty() {
                     m.entries[i].base = url;
@@ -687,7 +687,7 @@ pub(super) fn response_or(
     else {
         return Some(result);
     };
-    let new = match code(result) {
+    let new = match code(result, false) {
         Ok((text, _)) if shared.meter.fits(text.len()) => {
             shared.meter.add(text.len());
             Code::Ready(text, true)
@@ -707,8 +707,9 @@ pub(super) fn response_or(
 }
 
 /// A script response's text and final URL. Module code must be JavaScript when the server
-/// says what it is (a JSON or HTML answer is not run).
-fn code(result: Result<Response, NetError>) -> Result<(String, String), String> {
+/// says what it is (a JSON or HTML answer is not run); classic code is not checked, as a
+/// page's `src` script is not.
+fn code(result: Result<Response, NetError>, module: bool) -> Result<(String, String), String> {
     let r = result.map_err(|e| e.to_string())?;
     if r.status >= 400 {
         return Err(format!("HTTP {}", r.status));
@@ -719,7 +720,8 @@ fn code(result: Result<Response, NetError>) -> Result<(String, String), String> 
         .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
         .map(|(_, v)| v.to_ascii_lowercase());
     if let Some(k) = kind
-        && !(k.contains("javascript") || k.contains("ecmascript"))
+        && module
+        && !is_javascript(&k)
     {
         return Err(format!("not JavaScript ({k})"));
     }
@@ -841,6 +843,17 @@ pub(super) fn page_items(shared: &Shared, cx: &mut HostCx, scripts: &[PageScript
 }
 
 impl Modules {
+    /// Whether something can run or compile now (`next_wake`): the board must not sleep.
+    pub(crate) fn busy(&self) -> bool {
+        self.compilable().is_some()
+            || self.items.front().is_some_and(|i| self.ready(i, false))
+            || self.inserted.iter().any(|i| self.ready(i, false))
+            || self
+                .waits
+                .iter()
+                .any(|w| !matches!(self.closure(&w.url), Closure::Waiting))
+    }
+
     /// Whether an item can run: its code is in (a module: its graph, and nothing left for
     /// `precompile`, which `more` says).
     fn ready(&self, item: &Item, more: bool) -> bool {
@@ -954,6 +967,22 @@ impl QuickJsHost {
             });
             self.settle(cx, end);
         }
+        self.poll_modules(cx);
+    }
+
+    /// Reports the module evaluations that ended (top-level `await`, or a callback's work).
+    pub(super) fn poll_modules(&mut self, cx: &mut HostCx) {
+        let Some(page) = self.page.as_mut() else {
+            return;
+        };
+        if page.shared.modules.borrow().evaluating.is_empty() {
+            return;
+        }
+        let end = page.enter(cx, self.options.callback_ms, |ctx, shared| {
+            poll_evaluating(ctx, shared);
+            Ok(())
+        });
+        self.settle(cx, end);
     }
 
     /// Compiles fetched modules whose imports are compiled, each in an entry of its own, while
@@ -1113,4 +1142,10 @@ fn fire_at(ctx: &Ctx, shared: &Rc<Shared>, node: NodeHandle, kind: &str) -> rqui
         })
         .unwrap_or_default();
     events::fire(ctx, shared, kind, &path, false).map(drop)
+}
+
+/// A JavaScript MIME type (`text/javascript` and its legacy names), by its essence.
+pub(crate) fn is_javascript(content_type: &str) -> bool {
+    let k = content_type.to_ascii_lowercase();
+    k.contains("javascript") || k.contains("ecmascript")
 }

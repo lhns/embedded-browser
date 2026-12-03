@@ -712,6 +712,9 @@ impl ScriptHost for QuickJsHost {
             });
             self.settle(cx, end);
         }
+        // Module evaluations that this tick's callbacks may have finished.
+        #[cfg(feature = "js-modules")]
+        self.poll_modules(cx);
         if let Some(page) = self.page.as_mut() {
             page.after(cx, true);
         }
@@ -721,6 +724,11 @@ impl ScriptHost for QuickJsHost {
         let shared = &self.page.as_ref()?.shared;
         let timer = shared.timers.borrow().next_due();
         let net = shared.net.borrow().next_wake(shared.now.get());
+        // Scripts or modules ready to run or compile: the next tick, at once.
+        #[cfg(feature = "js-modules")]
+        if shared.modules.borrow().busy() {
+            return Some(shared.now.get());
+        }
         timer.into_iter().chain(net).min()
     }
 
