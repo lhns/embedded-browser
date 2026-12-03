@@ -181,6 +181,15 @@ fn icons() {
     check("icons");
 }
 
+/// The same page through the Blitz fork's path-only painter (`svg-path`, without usvg). Icons
+/// without a `fill` take the CSS colour (a deliberate deviation), so unlike `icons.png` every
+/// icon is coloured; the `fill="currentColor"` icons match it.
+#[cfg(all(feature = "svg-path", not(feature = "svg")))]
+#[test]
+fn icons_path() {
+    compare("icons-path", render("icons.html"));
+}
+
 #[test]
 fn effects() {
     check("effects");
