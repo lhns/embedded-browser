@@ -71,10 +71,13 @@ fn number_strings_over_the_digit_caps_read_as_f64() {
     assert_eq!(out, "\u{221e}");
     let out = bounded(SECOND, || f.format(&NumberInput::BigInt(big.clone())));
     assert_eq!(out, "\u{221e}");
-    let parts = bounded(SECOND, || f.format_to_parts(&NumberInput::String(big.clone())));
+    let parts = bounded(SECOND, || {
+        f.format_to_parts(&NumberInput::String(big.clone()))
+    });
     assert_eq!(parts.len(), 1);
     let range = bounded(SECOND, || {
-        f.format_range(&NumberInput::String(big.clone()), &NumberInput::Number(2.0)).unwrap()
+        f.format_range(&NumberInput::String(big.clone()), &NumberInput::Number(2.0))
+            .unwrap()
     });
     assert!(range.contains('2'), "{range}");
     for (s, want) in [

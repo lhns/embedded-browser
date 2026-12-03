@@ -378,10 +378,7 @@ impl Iterator for Elements<'_> {
             if self.c.numeric && c.is_ascii_digit() {
                 // Leading zeros are dropped; the run's length comes first.
                 let zeros = rest.bytes().take_while(|b| *b == b'0').count();
-                let run = rest[zeros..]
-                    .bytes()
-                    .take_while(u8::is_ascii_digit)
-                    .count();
+                let run = rest[zeros..].bytes().take_while(u8::is_ascii_digit).count();
                 self.chars = rest[zeros..].chars();
                 self.digits = run;
                 self.buf

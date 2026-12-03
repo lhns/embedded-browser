@@ -28,14 +28,14 @@ pub(crate) mod data;
 pub(crate) mod date;
 pub(crate) mod display;
 pub(crate) mod duration;
+#[cfg(test)]
+mod limits_tests;
 pub(crate) mod list;
 pub(crate) mod locale;
 pub(crate) mod number;
 pub(crate) mod plural;
 pub(crate) mod relative;
 pub(crate) mod tz;
-#[cfg(test)]
-mod limits_tests;
 
 use std::fmt;
 

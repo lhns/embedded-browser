@@ -144,7 +144,10 @@ mod posix_tz_tests {
         assert_eq!(posix_tz("europe/berlin"), posix_tz("Europe/Berlin"));
         assert_eq!(posix_tz("US/Pacific"), posix_tz("America/Los_Angeles"));
         assert_eq!(posix_tz("Asia/Kolkata"), Some("IST-5:30"));
-        assert_eq!(posix_tz("Asia/Gaza"), Some("EET-2EEST,M3.4.4/50,M10.4.4/50"));
+        assert_eq!(
+            posix_tz("Asia/Gaza"),
+            Some("EET-2EEST,M3.4.4/50,M10.4.4/50")
+        );
         assert_eq!(posix_tz("Europe/Nowhere"), None);
         assert_eq!(posix_tz("+05:00"), None);
         assert_eq!(posix_tz(""), None);

@@ -604,7 +604,10 @@ fn make_pat(
     } else {
         // An era with time fields only is the era, then the time (`AD, 12 AM`).
         date_pat = if f.any_date() {
-            Some(expand_date(data::DATE_PATTERNS[loc.index()][date_key(f)], f))
+            Some(expand_date(
+                data::DATE_PATTERNS[loc.index()][date_key(f)],
+                f,
+            ))
         } else {
             f.era.map(|_| expand_date("G", f))
         };
@@ -1149,7 +1152,9 @@ impl DateTimeFormat {
         // are: a 2-digit 12-hour hour (time only), month with day, or day shows no zero.
         if self.data == DataLocale::En && ds.is_none() && self.date_style.is_none() {
             if !has_date && matches!(self.hc, HourCycle::H11 | HourCycle::H12) {
-                f.hour = f.hour.map(|h| if h == W::TwoDigit { W::Numeric } else { h });
+                f.hour = f
+                    .hour
+                    .map(|h| if h == W::TwoDigit { W::Numeric } else { h });
             }
             if has_date && !has_time && f.day.is_some() && diff <= Diff::Day {
                 for w in [&mut f.day, &mut f.month] {

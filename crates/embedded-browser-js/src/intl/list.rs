@@ -95,8 +95,8 @@ impl ListFormat {
         Ok(out)
     }
 
-    /// `formatToParts`: `element` and `literal` parts. Every item is a string (the binding
-    /// throws a TypeError otherwise).
+    /// `formatToParts` over a slice (tests; the binding streams).
+    #[cfg(test)]
     pub(crate) fn format_to_parts<S: AsRef<str>>(&self, items: &[S]) -> Vec<Part> {
         let mut it = items.iter();
         match self.format_to_parts_with(|| Ok::<_, std::convert::Infallible>(it.next())) {
@@ -105,6 +105,7 @@ impl ListFormat {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn format<S: AsRef<str>>(&self, items: &[S]) -> String {
         let mut it = items.iter();
         match self.format_with(|| Ok::<_, std::convert::Infallible>(it.next())) {

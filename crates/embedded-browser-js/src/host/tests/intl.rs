@@ -1059,8 +1059,14 @@ fn hostile_sizes_are_capped() {
                 "1",
             ),
             // Locale lists: 1000 entries at most.
-            ("Intl.getCanonicalLocales({length: 4e9})", "RangeError: Too many locales (at most 1000)"),
-            ("Intl.getCanonicalLocales({length: 1001})", "RangeError: Too many locales (at most 1000)"),
+            (
+                "Intl.getCanonicalLocales({length: 4e9})",
+                "RangeError: Too many locales (at most 1000)",
+            ),
+            (
+                "Intl.getCanonicalLocales({length: 1001})",
+                "RangeError: Too many locales (at most 1000)",
+            ),
             ("Intl.getCanonicalLocales({length: 1000}).length", "0"),
             (
                 "Intl.getCanonicalLocales(Array.from({length: 1000}, (_, i) => 'en-u-x' + i.toString(36).padStart(3, '0')).slice(0, 2))",
@@ -1096,13 +1102,14 @@ fn hostile_sizes_are_capped() {
                 "new Intl.ListFormat('en').formatToParts(['a', 'b', 'c']).map(p => p.value).join('|')",
                 "a|, |b|, and |c",
             ),
-            (
-                "'a'.repeat(1e6).localeCompare('a'.repeat(1e6) + 'b')",
-                "-1",
-            ),
+            ("'a'.repeat(1e6).localeCompare('a'.repeat(1e6) + 'b')", "-1"),
         ],
     );
-    assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "{:?}",
+        started.elapsed()
+    );
 }
 
 /// Differences from Node found by review, each with Node 25's answer.
@@ -1143,18 +1150,42 @@ fn formatting_matches_node_in_the_reviewed_corners() {
 fn range_formatting_with_two_digit_fields_matches_node() {
     let dash = "\u{2009}\u{2013}\u{2009}";
     let cases = [
-        ("{hour: '2-digit', minute: '2-digit'}", "0, 600000", format!("12:00{dash}12:10 AM")),
-        ("{hour: '2-digit', minute: '2-digit'}", "0, 7200000", format!("12:00{dash}2:00 AM")),
+        (
+            "{hour: '2-digit', minute: '2-digit'}",
+            "0, 600000",
+            format!("12:00{dash}12:10 AM"),
+        ),
+        (
+            "{hour: '2-digit', minute: '2-digit'}",
+            "0, 7200000",
+            format!("12:00{dash}2:00 AM"),
+        ),
         ("{hour: '2-digit'}", "0, 7200000", format!("12{dash}2 AM")),
-        ("{hour: '2-digit', minute: '2-digit'}", "7200000, 18000000", format!("2:00{dash}5:00 AM")),
-        ("{hour: '2-digit', minute: '2-digit'}", "46800000, 54000000", format!("1:00{dash}3:00 PM")),
+        (
+            "{hour: '2-digit', minute: '2-digit'}",
+            "7200000, 18000000",
+            format!("2:00{dash}5:00 AM"),
+        ),
+        (
+            "{hour: '2-digit', minute: '2-digit'}",
+            "46800000, 54000000",
+            format!("1:00{dash}3:00 PM"),
+        ),
         (
             "{hour: '2-digit', minute: '2-digit', second: '2-digit'}",
             "7200000, 18000000",
             format!("2:00:00 AM{dash}5:00:00 AM"),
         ),
-        ("{hour: '2-digit', minute: '2-digit', hour12: false}", "0, 600000", format!("00:00{dash}00:10")),
-        ("{year: '2-digit', month: '2-digit', day: '2-digit'}", "0, 259200000", format!("1/1/70{dash}1/4/70")),
+        (
+            "{hour: '2-digit', minute: '2-digit', hour12: false}",
+            "0, 600000",
+            format!("00:00{dash}00:10"),
+        ),
+        (
+            "{year: '2-digit', month: '2-digit', day: '2-digit'}",
+            "0, 259200000",
+            format!("1/1/70{dash}1/4/70"),
+        ),
     ];
     let exprs: Vec<String> = cases
         .iter()
@@ -1176,32 +1207,110 @@ fn time_pattern_corners_match_node() {
     check(
         &mut page(),
         &[
-            ("new Intl.DateTimeFormat('en', {weekday: 'short', hour: 'numeric', timeZone: 'UTC'}).format(0)", "Thu 12 AM"),
-            ("new Intl.DateTimeFormat('en', {weekday: 'short', hour: 'numeric', timeZoneName: 'short', timeZone: 'UTC'}).format(0)", "Thu, 12 AM UTC"),
-            ("new Intl.DateTimeFormat('en', {weekday: 'short', hour: 'numeric', minute: 'numeric', timeZoneName: 'short', timeZone: 'UTC'}).format(0)", "Thu, 12:00 AM UTC"),
-            ("new Intl.DateTimeFormat('en', {weekday: 'long', hour: 'numeric', timeZoneName: 'long', timeZone: 'UTC'}).format(0)", "Thursday, 12 AM Coordinated Universal Time"),
-            ("new Intl.DateTimeFormat('en', {weekday: 'short', hour: 'numeric', minute: 'numeric', timeZone: 'UTC'}).format(0)", "Thu 12:00 AM"),
-            ("new Intl.DateTimeFormat('en', {day: 'numeric', hour: 'numeric', timeZoneName: 'short', timeZone: 'UTC'}).format(0)", "1, 12 AM UTC"),
-            ("new Intl.DateTimeFormat('en', {month: 'short', hour: 'numeric', timeZoneName: 'short', timeZone: 'UTC'}).format(0)", "Jan, 12 AM UTC"),
-            ("new Intl.DateTimeFormat('en', {era: 'short', minute: 'numeric', timeZone: 'UTC'}).format(0)", "AD, 0"),
-            ("new Intl.DateTimeFormat('en', {era: 'short', second: 'numeric', timeZone: 'UTC'}).format(0)", "AD, 0"),
-            ("new Intl.DateTimeFormat('en', {era: 'short', minute: 'numeric', second: 'numeric', timeZone: 'UTC'}).format(0)", "AD, 00:00"),
-            ("new Intl.DateTimeFormat('en', {era: 'short', hour: 'numeric', timeZone: 'UTC'}).format(0)", "AD, 12 AM"),
-            ("new Intl.DateTimeFormat('en', {era: 'short', hour: 'numeric', minute: 'numeric', timeZone: 'UTC'}).format(0)", "AD, 12:00 AM"),
-            ("new Intl.DateTimeFormat('en', {era: 'short', timeZoneName: 'short', timeZone: 'UTC'}).format(0)", "1/1/1970 AD, UTC"),
-            ("new Intl.DateTimeFormat('en', {era: 'long', minute: '2-digit', second: '2-digit', timeZone: 'UTC'}).format(0)", "Anno Domini, 00:00"),
-            ("new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: '2-digit', timeZone: 'UTC'}).format(300000)", "0:05"),
-            ("new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: 'numeric', timeZone: 'UTC'}).format(300000)", "00:05"),
-            ("new Intl.DateTimeFormat('en-GB', {hour: '2-digit', minute: '2-digit', timeZone: 'UTC'}).format(300000)", "00:05"),
-            ("new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: '2-digit', timeZone: 'UTC'}).format(46800000)", "13:00"),
-            ("new Intl.DateTimeFormat('en-GB', {hour: 'numeric', timeZone: 'UTC'}).format(300000)", "00"),
-            ("new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: 'UTC'}).format(300000)", "0:05:00"),
-            ("new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'UTC'}).format(300000)", "12:05 am"),
-            ("new Intl.DateTimeFormat('en', {hour: 'numeric', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC'}).format(300000)", "00:05"),
-            ("new Intl.DateTimeFormat('en', {hour: 'numeric', minute: 'numeric', hour12: false, timeZone: 'UTC'}).format(300000)", "00:05"),
-            ("new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC'}).format(300000)", "0:05"),
-            ("new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: '2-digit', hourCycle: 'h24', timeZone: 'UTC'}).format(300000)", "24:05"),
-            ("new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: '2-digit', hour12: false, timeZone: 'UTC'}).format(300000)", "0:05"),
+            (
+                "new Intl.DateTimeFormat('en', {weekday: 'short', hour: 'numeric', timeZone: 'UTC'}).format(0)",
+                "Thu 12 AM",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {weekday: 'short', hour: 'numeric', timeZoneName: 'short', timeZone: 'UTC'}).format(0)",
+                "Thu, 12 AM UTC",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {weekday: 'short', hour: 'numeric', minute: 'numeric', timeZoneName: 'short', timeZone: 'UTC'}).format(0)",
+                "Thu, 12:00 AM UTC",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {weekday: 'long', hour: 'numeric', timeZoneName: 'long', timeZone: 'UTC'}).format(0)",
+                "Thursday, 12 AM Coordinated Universal Time",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {weekday: 'short', hour: 'numeric', minute: 'numeric', timeZone: 'UTC'}).format(0)",
+                "Thu 12:00 AM",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {day: 'numeric', hour: 'numeric', timeZoneName: 'short', timeZone: 'UTC'}).format(0)",
+                "1, 12 AM UTC",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {month: 'short', hour: 'numeric', timeZoneName: 'short', timeZone: 'UTC'}).format(0)",
+                "Jan, 12 AM UTC",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {era: 'short', minute: 'numeric', timeZone: 'UTC'}).format(0)",
+                "AD, 0",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {era: 'short', second: 'numeric', timeZone: 'UTC'}).format(0)",
+                "AD, 0",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {era: 'short', minute: 'numeric', second: 'numeric', timeZone: 'UTC'}).format(0)",
+                "AD, 00:00",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {era: 'short', hour: 'numeric', timeZone: 'UTC'}).format(0)",
+                "AD, 12 AM",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {era: 'short', hour: 'numeric', minute: 'numeric', timeZone: 'UTC'}).format(0)",
+                "AD, 12:00 AM",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {era: 'short', timeZoneName: 'short', timeZone: 'UTC'}).format(0)",
+                "1/1/1970 AD, UTC",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {era: 'long', minute: '2-digit', second: '2-digit', timeZone: 'UTC'}).format(0)",
+                "Anno Domini, 00:00",
+            ),
+            (
+                "new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: '2-digit', timeZone: 'UTC'}).format(300000)",
+                "0:05",
+            ),
+            (
+                "new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: 'numeric', timeZone: 'UTC'}).format(300000)",
+                "00:05",
+            ),
+            (
+                "new Intl.DateTimeFormat('en-GB', {hour: '2-digit', minute: '2-digit', timeZone: 'UTC'}).format(300000)",
+                "00:05",
+            ),
+            (
+                "new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: '2-digit', timeZone: 'UTC'}).format(46800000)",
+                "13:00",
+            ),
+            (
+                "new Intl.DateTimeFormat('en-GB', {hour: 'numeric', timeZone: 'UTC'}).format(300000)",
+                "00",
+            ),
+            (
+                "new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: 'UTC'}).format(300000)",
+                "0:05:00",
+            ),
+            (
+                "new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'UTC'}).format(300000)",
+                "12:05 am",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {hour: 'numeric', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC'}).format(300000)",
+                "00:05",
+            ),
+            (
+                "new Intl.DateTimeFormat('en', {hour: 'numeric', minute: 'numeric', hour12: false, timeZone: 'UTC'}).format(300000)",
+                "00:05",
+            ),
+            (
+                "new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC'}).format(300000)",
+                "0:05",
+            ),
+            (
+                "new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: '2-digit', hourCycle: 'h24', timeZone: 'UTC'}).format(300000)",
+                "24:05",
+            ),
+            (
+                "new Intl.DateTimeFormat('en-GB', {hour: 'numeric', minute: '2-digit', hour12: false, timeZone: 'UTC'}).format(300000)",
+                "0:05",
+            ),
         ],
     );
 }
