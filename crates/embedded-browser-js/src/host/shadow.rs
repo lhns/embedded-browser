@@ -1,5 +1,5 @@
 //! The Shadow DOM host shim (docs/js/j2-design.md section 18; feature `js-shadow-shim`), until
-//! the engine has Shadow DOM (ADR 0017, proposed).
+//! the engine has Shadow DOM (ADR 0020, proposed).
 //!
 //! - **A shadow root is a light-DOM container:** `attachShadow` inserts an `eb-shadow-root`
 //!   element with an inline `display: contents` as the host's first child, and gives it a

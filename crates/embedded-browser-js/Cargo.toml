@@ -33,7 +33,7 @@ js-custom-elements = []
 # Lit-style template code walks with (`getAttributeNames`, `toggleAttribute`, `localName`, ...):
 js-dom-traversal = []
 # `attachShadow` as a light-DOM container, `CSSStyleSheet` and `adoptedStyleSheets` (a host shim
-# until Shadow DOM is in the engine, ADR 0017):
+# until Shadow DOM is in the engine, ADR 0020):
 js-shadow-shim = []
 # All three, what Lit needs.
 js-web-components = ["js-custom-elements", "js-dom-traversal", "js-shadow-shim"]
