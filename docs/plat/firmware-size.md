@@ -24,16 +24,15 @@ read at run time, so LTO keeps the code. CI checks this. `scripts/map-attributio
 the build if Wi-Fi (S3), esp-hosted (P4), mbedTLS, the bundle, lwIP or the LCD driver links nothing.
 **No board has run these images**: pins, panel init and Wi-Fi are unverified until H1/H2.
 
-| image (`budget.toml`) | bytes | MiB | headroom under 8 MiB |
-|---|---|---|---|
-| `p4-function-ev-real` | 8,583,488 | 8.19 | **-194,880** (over) |
-| `s3-real` | 8,651,856 | 8.25 | **-263,248** (over) |
-| `s3-qemu-browser-js` (the old S3 figure) | 8,242,768 | 7.86 | +145,840 |
-| `s3-qemu-browser` | 7,452,064 | 7.11 | +936,544 |
+| image (`budget.toml`) | bytes | MiB | against the old 8 MiB | headroom under 12 MiB |
+|---|---|---|---|---|
+| `p4-function-ev-real` | 8,583,488 | 8.19 | -194,880 (over) | +3,999,424 |
+| `s3-real` | 8,651,856 | 8.25 | -263,248 (over) | +3,931,056 |
+| `s3-qemu-browser-js` (the old S3 figure) | 8,242,768 | 7.86 | +145,840 | +4,340,144 |
+| `s3-qemu-browser` | 7,452,064 | 7.11 | +936,544 | +5,130,848 |
 
-**Both shipping images are over 8 MiB.** Their budget sections are provisional at 8.5 MiB, which
-keeps CI green and catches growth. The owner decides the budget; the factory partition (14 MiB) is
-the hard limit. Sizes are with the `EspNet` streams (EventSource, WebSocket; #79), which added about
+**Both shipping images were over the 8 MiB target.** The owner set the budget to 12 MiB for every
+image on both boards (2026-12-03): the factory slot is 14 MiB and there is no OTA. Sizes are with the `EspNet` streams (EventSource, WebSocket; #79), which added about
 66 KB to each real image (CI run 46908095589; the attribution below is from the same run).
 
 ## Attribution

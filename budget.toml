@@ -1,31 +1,30 @@
 # Flash budgets for the firmware app images, checked by scripts/size-gate.sh in CI.
-# M0 thresholds (plan): go <= 8 MB, fallback 8-14 MB, stop > 14 MB (the factory partition).
 # The image is the app binary written by `espflash save-image` (what goes into the factory partition).
+# Owner decision 2026-12-03: 12 MiB on both boards, for every image. The factory slot is 14 MiB and
+# there is no OTA, so 2 MiB stays as margin. This replaces the M0 plan's 8 MB target: the images as
+# they would ship were over it (docs/plat/firmware-size.md).
 
 [p4-function-ev]
-app_image_max_bytes = 8388608 # 8 MiB
+app_image_max_bytes = 12582912 # 12 MiB
 
-# The engine on the S3 (QEMU board; the S3 7" boards get the same budget). 16 MB flash.
+# The engine on the S3 (QEMU board). 16 MB flash.
 [s3-qemu-browser]
-app_image_max_bytes = 8388608 # 8 MiB
+app_image_max_bytes = 12582912 # 12 MiB
 
-# The same images with QuickJS-ng and the JS measurement suite (feature js-bench; ADR 0004,
-# docs/js/quickjs-emulated.md). Same budget: JS on the device must fit in 8 MiB on both chips.
+# The same images with QuickJS-ng (and, on the P4, the JS measurement suite; ADR 0004,
+# docs/js/quickjs-emulated.md).
 [p4-function-ev-js]
-app_image_max_bytes = 8388608 # 8 MiB
+app_image_max_bytes = 12582912 # 12 MiB
 
 [s3-qemu-browser-js]
-app_image_max_bytes = 8388608 # 8 MiB
+app_image_max_bytes = 12582912 # 12 MiB
 
 # The firmware as it would ship (boards/*-real, compile-only): engine, JS, Wi-Fi (native on the
-# S3, esp-hosted to the C6 on the P4), HTTPS with the full certificate bundle, EspNet, the
-# board's panel and GT911 touch (docs/plat/firmware-size.md). This is the number the 8 MiB target
-# is about; the images above leave out parts of it.
-# PROVISIONAL, awaiting the owner's decision: both are over 8 MiB (2026-12-02, with the EspNet
-# streams: P4 8,583,488 bytes, S3 8,651,856 bytes). 8.5 MiB keeps CI green and catches growth;
-# the factory partition (14 MiB) is the hard limit.
+# S3, esp-hosted to the C6 on the P4), HTTPS with the full certificate bundle, EspNet, the board's
+# panel and GT911 touch (docs/plat/firmware-size.md). The number the budget is about; the images
+# above leave out parts of it. 2026-12-02: P4 8,583,488 bytes, S3 8,651,856 bytes.
 [p4-function-ev-real]
-app_image_max_bytes = 8912896 # 8.5 MiB, provisional
+app_image_max_bytes = 12582912 # 12 MiB
 
 [s3-real]
-app_image_max_bytes = 8912896 # 8.5 MiB, provisional
+app_image_max_bytes = 12582912 # 12 MiB
