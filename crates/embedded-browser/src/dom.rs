@@ -246,6 +246,7 @@ enum Refusal {
     Slots = 2,
     Parse = 4,
     Length = 8,
+    #[cfg(feature = "shadow-dom")]
     Styles = 16,
 }
 
