@@ -102,7 +102,6 @@ fn client(
         &format!("ws://127.0.0.1:{port}{path}"),
         &headers,
         &protocols,
-        "eb-test",
     )
     .unwrap();
     assert_eq!(target.port, port);
@@ -162,12 +161,12 @@ fn request_keeps_cookie_drops_encoding_and_maps_http() {
         ("Cookie".to_owned(), "a=b".to_owned()),
         ("Accept-Encoding".to_owned(), "gzip".to_owned()),
         ("Sec-WebSocket-Key".to_owned(), "evil".to_owned()),
+        ("User-Agent".to_owned(), "ua".to_owned()),
     ];
     let (r, t) = ws_request(
         "https://dev.local:8443/x?y=1",
         &headers,
         &["a".into(), "b".into()],
-        "ua",
     )
     .unwrap();
     assert_eq!(
@@ -190,7 +189,7 @@ fn request_keeps_cookie_drops_encoding_and_maps_http() {
     assert!(w.contains("Sec-WebSocket-Protocol: a, b\r\n"), "{w}");
     assert!(!w.contains("gzip") && !w.contains("evil"), "{w}");
     assert!(w.ends_with("\r\n\r\n"));
-    let (r, t) = ws_request("ws://[::1]/", &[], &[], "ua").unwrap();
+    let (r, t) = ws_request("ws://[::1]/", &[], &[]).unwrap();
     assert_eq!(
         t,
         Target {
@@ -200,11 +199,11 @@ fn request_keeps_cookie_drops_encoding_and_maps_http() {
         }
     );
     assert!(r.wire("K").contains("Host: [::1]\r\n"));
-    assert!(ws_request("file:///x", &[], &[], "ua").is_err());
+    assert!(ws_request("file:///x", &[], &[]).is_err());
     // Nothing can split the request.
     let bad = [("Cookie".to_owned(), "a\r\nX: 1".to_owned())];
-    assert!(ws_request("ws://h/", &bad, &[], "ua").is_err());
-    assert!(ws_request("ws://h/", &[], &["a\r\nX: 1".into()], "ua").is_err());
+    assert!(ws_request("ws://h/", &bad, &[]).is_err());
+    assert!(ws_request("ws://h/", &[], &["a\r\nX: 1".into()]).is_err());
 }
 
 #[test]

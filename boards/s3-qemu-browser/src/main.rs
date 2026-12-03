@@ -29,6 +29,11 @@ const PAGE: &[u8] = include_bytes!("../../../testpages/dashboard.html");
 const FLASH_URL: &str = "flash:///dashboard.html";
 /// The host as seen from QEMU's user-mode network (slirp).
 const HTTP_URL: &str = "http://10.0.2.2:8000/dashboard.html";
+/// The network page: over TLS from the job's server in the HTTPS test.
+#[cfg(not(feature = "https-test"))]
+const NET_URL: &str = HTTP_URL;
+#[cfg(feature = "https-test")]
+const NET_URL: &str = "https://10.0.2.2:8443/dashboard.html";
 
 fn main() {
     sys::link_patches();
@@ -53,7 +58,12 @@ fn main() {
 }
 
 fn run(mut panel: EspLcdPanel, eth_up: bool) {
-    let net = EspNet::new(EspNetConfig::default()).expect("start HTTP workers");
+    #[cfg_attr(not(feature = "https-test"), allow(unused_mut))]
+    let mut net = EspNet::new(EspNetConfig::default()).expect("start HTTP workers");
+    #[cfg(feature = "https-test")]
+    if eth_up {
+        tls::probe(&mut net, &tls::URLS);
+    }
     let net = FlashNet {
         inner: net,
         next: 0,
@@ -65,15 +75,15 @@ fn run(mut panel: EspLcdPanel, eth_up: bool) {
     #[cfg(not(feature = "js"))]
     let mut browser = browser;
     let t = Instant::now();
-    // Over HTTP if the host serves the page, else the copy in flash. `eb: loading` names
-    // the page that ends up shown (the QEMU script checks it).
+    // Over the network if the host serves the page, else the copy in flash. `eb: loading`
+    // names the page that ends up shown (the QEMU script checks it).
     let mut url = FLASH_URL;
     if eth_up {
-        browser.load(HTTP_URL);
-        settle(&mut browser, Duration::from_secs(30));
-        println!("eb: try {HTTP_URL}: {:?}", browser.load_status());
+        browser.load(NET_URL);
+        settle(&mut browser, Duration::from_secs(60));
+        println!("eb: try {NET_URL}: {:?}", browser.load_status());
         if *browser.load_status() == LoadStatus::Loaded {
-            url = HTTP_URL;
+            url = NET_URL;
         }
     }
     println!("eb: loading {url}");
@@ -222,6 +232,11 @@ fn ethernet() -> Result<BlockingEth<EspEth<'static, esp_idf_svc::eth::OpenEth>>,
     );
     Ok(eth)
 }
+
+/// The HTTPS test's measurements (shared with boards/p4-qemu-browser).
+#[cfg(feature = "https-test")]
+#[path = "../../shared-qemu/tls.rs"]
+mod tls;
 
 /// Page scripts in QuickJS-ng (crates/embedded-browser-js): the host on the engine thread,
 /// checked with the stack probe page before the dashboard. `js-bench` first runs the

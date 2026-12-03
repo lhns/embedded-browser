@@ -449,6 +449,7 @@ impl Engine {
                 now_ms: now,
                 room,
                 script_bytes,
+                user_agent: &self.config.user_agent,
             }),
         };
         EventDriver::new(doc, handler).handle_ui_event(event);

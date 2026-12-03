@@ -70,9 +70,6 @@ pub struct HostOptions {
     /// What one EventSource's or WebSocket's events may hold while they wait for JS: past it
     /// the stream is closed (1009). One message larger than this closes it too.
     pub stream_queue: usize,
-    /// `navigator.userAgent`, when not the browser's own (measurement: some sites pick their
-    /// build by it). `None` by default.
-    pub user_agent: Option<String>,
 }
 
 impl HostOptions {
@@ -86,7 +83,6 @@ impl HostOptions {
             load_ms: 5_000,
             interrupts: 3,
             stream_queue: net::STREAM_QUEUE,
-            user_agent: None,
         }
     }
 }
@@ -243,11 +239,13 @@ pub(crate) struct Shared {
     /// The page's modules and the scripts waiting to run (`modules.rs`).
     #[cfg(feature = "js-modules")]
     modules: RefCell<modules::Modules>,
-    /// `HostOptions::user_agent`.
-    user_agent: Option<String>,
-    /// Promises rejected with no handler during the current jobs (by address), with the
-    /// reason's text: logged once the jobs ran, unless a handler came meanwhile.
-    rejections: RefCell<Vec<(u64, String)>>,
+    /// Promises rejected with no handler during the current jobs, with their reasons: logged
+    /// once the jobs ran, unless a handler came meanwhile. The promise is held so its identity
+    /// (`identity`) cannot be reused; the reason is only formatted after the jobs, outside this
+    /// borrow, because formatting runs page JS (`toString`, `toJSON`, `stack`).
+    rejections: RefCell<Vec<Rejection>>,
+    /// Rejections past `MAX_REJECTIONS` in the current jobs, not tracked.
+    rejections_dropped: Cell<u32>,
 }
 
 impl Shared {
@@ -284,6 +282,7 @@ impl Shared {
         #[cfg(feature = "js-modules")]
         self.modules.borrow_mut().clear(&self.meter);
         self.timers.borrow_mut().clear_all();
+        self.rejections.borrow_mut().clear();
         self.dom.borrow_mut().clear();
         self.net.borrow_mut().clear();
         self.web.borrow_mut().clear();
@@ -367,23 +366,29 @@ impl Page {
             compile: Cell::new(Duration::ZERO),
             #[cfg(feature = "js-modules")]
             modules: RefCell::default(),
-            user_agent: options.user_agent.clone(),
             rejections: RefCell::default(),
+            rejections_dropped: Cell::new(0),
         });
         let weak = Rc::downgrade(&shared);
         engine
             .runtime()
             .set_host_promise_rejection_tracker(Some(Box::new(
-                move |_ctx, promise, reason, handled| {
+                move |ctx, promise, reason, handled| {
                     let Some(s) = weak.upgrade() else {
                         return;
                     };
                     let key = identity(&promise);
                     let mut list = s.rejections.borrow_mut();
                     if handled {
-                        list.retain(|(k, _)| *k != key);
-                    } else if list.len() < 64 {
-                        list.push((key, rejection_text(&reason)));
+                        list.retain(|r| r.key != key);
+                    } else if list.len() < MAX_REJECTIONS {
+                        list.push(Rejection {
+                            key,
+                            _promise: Persistent::save(&ctx, promise),
+                            reason: Persistent::save(&ctx, reason),
+                        });
+                    } else {
+                        s.rejections_dropped.set(s.rejections_dropped.get() + 1);
                     }
                 },
             )));
@@ -640,8 +645,19 @@ fn report(ctx: &Ctx, shared: &Shared) {
     shared.log(LogLevel::Error, format!("js: uncaught {text}"));
 }
 
-/// An object's identity while it lives: its value's bits (a pointer and a tag, or one NaN-boxed
-/// word on 32-bit targets).
+/// The most unhandled rejections one batch of jobs tracks.
+const MAX_REJECTIONS: usize = 64;
+
+/// A promise rejected with no handler yet.
+struct Rejection {
+    key: u64,
+    /// Keeps the promise alive, so `key` stays its identity until it is handled or reported.
+    _promise: Persistent<Value<'static>>,
+    reason: Persistent<Value<'static>>,
+}
+
+/// An object's identity while a reference to it is held: its value's bits (a pointer and a tag,
+/// or one NaN-boxed word on 32-bit targets).
 fn identity(v: &Value) -> u64 {
     let raw = v.as_raw();
     // SAFETY: reads the plain bytes of a `JSValue` (no padding in either layout).
@@ -693,10 +709,22 @@ fn rejection_text(reason: &Value) -> String {
 }
 
 /// Logs the promises the last jobs rejected that still have no handler.
-fn report_rejections(shared: &Shared) {
+fn report_rejections(ctx: &Ctx, shared: &Shared) {
+    // Taken out first: formatting a reason runs page JS, which may reject more promises.
     let list = std::mem::take(&mut *shared.rejections.borrow_mut());
-    for (_, text) in list {
+    for r in list {
+        let Ok(reason) = r.reason.restore(ctx) else {
+            continue;
+        };
+        let text = rejection_text(&reason);
         shared.log(LogLevel::Error, format!("js: unhandled rejection {text}"));
+    }
+    let dropped = shared.rejections_dropped.replace(0);
+    if dropped > 0 {
+        shared.log(
+            LogLevel::Error,
+            format!("js: {dropped} more unhandled rejections not tracked (limit {MAX_REJECTIONS})"),
+        );
     }
 }
 
@@ -704,7 +732,7 @@ fn report_rejections(shared: &Shared) {
 /// Rejections left without a handler are logged after them.
 fn run_jobs(ctx: &Ctx, shared: &Shared) {
     run_jobs_only(ctx, shared);
-    report_rejections(shared);
+    report_rejections(ctx, shared);
 }
 
 fn run_jobs_only(ctx: &Ctx, shared: &Shared) {

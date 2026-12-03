@@ -443,23 +443,26 @@ fn history_go<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> 
 
 // ---- crypto ----
 
-/// Fills `out` with random bytes: SipHash, keyed from the OS's entropy by `RandomState`
-/// (getrandom; `esp_fill_random` on the boards), over a counter. A keyed PRF, so the output is
-/// unpredictable without the key; no new dependency. `crypto.subtle` is not provided.
-fn random_bytes(out: &mut [u8]) {
-    use std::hash::{BuildHasher, Hasher};
-    thread_local! {
-        static KEY: (std::collections::hash_map::RandomState, std::cell::Cell<u64>) =
-            (std::collections::hash_map::RandomState::new(), std::cell::Cell::new(0));
+/// Fills `out` from the OS's entropy on every call (`getrandom`; `esp_fill_random` on the
+/// boards, which is only random with RF on or the bootloader's RNG enabled: docs/api.md).
+/// `crypto.subtle` is not provided.
+fn random_bytes(ctx: &Ctx, out: &mut [u8]) -> Result<()> {
+    getrandom::fill(out)
+        .map_err(|_| Exception::throw_dom(ctx, "OperationError", "no source of random numbers"))
+}
+
+/// The bytes of an integer typed array (any subclass), `None` for other values.
+fn integer_array_bytes<'js>(obj: &Object<'js>) -> Option<std::ptr::NonNull<[u8]>> {
+    use rquickjs::{TypedArray, U8Clamped};
+    macro_rules! try_kinds {
+        ($($t:ty),*) => {$(
+            if let Ok(a) = TypedArray::<$t>::from_object(obj.clone()) {
+                return a.as_raw();
+            }
+        )*};
     }
-    KEY.with(|(key, n)| {
-        for chunk in out.chunks_mut(8) {
-            let mut h = key.build_hasher();
-            h.write_u64(n.get());
-            n.set(n.get() + 1);
-            chunk.copy_from_slice(&h.finish().to_le_bytes()[..chunk.len()]);
-        }
-    });
+    try_kinds!(i8, u8, i16, u16, i32, u32, i64, u64, U8Clamped);
+    None
 }
 
 /// `crypto.getRandomValues(view)`: an integer typed array of at most 64 KB, filled in place.
@@ -471,29 +474,17 @@ fn get_random_values<'js>(
     let view = args.get(0);
     let mismatch = || Exception::throw_dom(ctx, "TypeMismatchError", "not an integer array");
     let obj = view.as_object().ok_or_else(mismatch)?;
-    let kind: String = obj
-        .get::<_, Object>("constructor")
-        .and_then(|c| c.get("name"))
-        .unwrap_or_default();
-    if !kind.ends_with("Array") || kind.starts_with("Float") || kind == "Array" {
-        return Err(mismatch());
-    }
-    let (off, len): (usize, usize) = (obj.get("byteOffset")?, obj.get("byteLength")?);
-    if len > 65_536 {
+    let mut raw = integer_array_bytes(obj).ok_or_else(mismatch)?;
+    // SAFETY: the buffer is live and not detached (as_raw), and no JS runs while it is written.
+    let bytes = unsafe { raw.as_mut() };
+    if bytes.len() > 65_536 {
         return Err(Exception::throw_dom(
             ctx,
             "QuotaExceededError",
             "getRandomValues takes at most 65536 bytes",
         ));
     }
-    let buffer = rquickjs::ArrayBuffer::from_object(obj.get("buffer")?).ok_or_else(mismatch)?;
-    let mut raw = buffer.as_raw().ok_or_else(mismatch)?;
-    // SAFETY: the buffer is live and not detached (as_raw), and no JS runs while it is written.
-    let all = unsafe { raw.as_mut() };
-    let bytes = all
-        .get_mut(off..off.saturating_add(len))
-        .ok_or_else(mismatch)?;
-    random_bytes(bytes);
+    random_bytes(ctx, bytes)?;
     Ok(view)
 }
 
@@ -504,7 +495,7 @@ fn random_uuid<'js>(
     _args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let mut b = [0u8; 16];
-    random_bytes(&mut b);
+    random_bytes(ctx, &mut b)?;
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
@@ -584,18 +575,63 @@ pub(crate) fn document_evaluate<'js>(
 
 // ---- navigator ----
 
+/// `Config::user_agent`, the string the core also sends as the `User-Agent` header.
+fn ua_string(ctx: &Ctx) -> Result<String> {
+    dom(ctx, |cx| cx.user_agent.to_owned())
+}
+
+/// The major version after `Chrome/` in the user agent, if it names Chrome.
+fn chrome_major(ua: &str) -> Option<&str> {
+    let v = ua.split("Chrome/").nth(1)?.split('.').next()?;
+    (!v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())).then_some(v)
+}
+
 fn user_agent<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
-    if let Some(ua) = &shared(ctx)?.user_agent {
-        return string(ctx, ua);
-    }
+    string(ctx, &ua_string(ctx)?)
+}
+
+/// The user agent without `Mozilla/`, as browsers report it.
+fn app_version<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    let ua = ua_string(ctx)?;
+    string(ctx, ua.strip_prefix("Mozilla/").unwrap_or(&ua))
+}
+
+/// Chrome's vendor, when the user agent says Chrome; empty otherwise.
+fn vendor<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    let ua = ua_string(ctx)?;
     string(
         ctx,
-        concat!(
-            "Mozilla/5.0 (compatible; embedded-browser/",
-            env!("CARGO_PKG_VERSION"),
-            ")"
-        ),
+        if chrome_major(&ua).is_some() {
+            "Google Inc."
+        } else {
+            ""
+        },
     )
+}
+
+fn platform<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    string(ctx, "Linux")
+}
+
+/// `navigator.userAgentData` (the basics: `brands`, `mobile`, `platform`), only when the user
+/// agent says Chrome, with the version it names.
+fn user_agent_data<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    let ua = ua_string(ctx)?;
+    let Some(major) = chrome_major(&ua) else {
+        return undefined(ctx);
+    };
+    let brands = rquickjs::Array::new(ctx.clone())?;
+    for (i, brand) in ["Chromium", "Google Chrome"].into_iter().enumerate() {
+        let b = Object::new(ctx.clone())?;
+        b.set("brand", brand)?;
+        b.set("version", major)?;
+        brands.set(i, b)?;
+    }
+    let o = Object::new(ctx.clone())?;
+    o.set("brands", brands)?;
+    o.set("mobile", false)?;
+    o.set("platform", "Linux")?;
+    Ok(o.into_value())
 }
 
 fn zero<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
@@ -934,6 +970,10 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(On::Storage, c"length", Read::Js(storage_length)),
     // ---- navigator ----
     Member::get(On::Navigator, c"userAgent", Read::Js(user_agent)),
+    Member::get(On::Navigator, c"appVersion", Read::Js(app_version)),
+    Member::get(On::Navigator, c"vendor", Read::Js(vendor)),
+    Member::get(On::Navigator, c"platform", Read::Js(platform)),
+    Member::get(On::Navigator, c"userAgentData", Read::Js(user_agent_data)),
     Member::get(On::Navigator, c"language", Read::Js(language)),
     Member::get(On::Navigator, c"onLine", Read::Js(on_line)),
     // ---- crypto ----

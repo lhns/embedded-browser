@@ -70,4 +70,6 @@ flowchart TB
 
 - `ci-licence-check`: Licence check in CI
   - Wikipedia-scale heap test page (2026-11-28, session record)
+- `ci-house-pins-and-cache`: CI pin checks and pinned actions
+  - pin-project-lite 0.2.19 after 0.2.18 was yanked, all six lockfiles (2026-12-03, commit 1fc90a7)
 <!-- END GENERATED: table-ci -->

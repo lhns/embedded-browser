@@ -1,9 +1,8 @@
 //! Members a large component site needed (Home Assistant's frontend on the host,
 //! docs/js/ha-stock-real-host.md): `crypto`, `replaceWith`, `compareDocumentPosition`, the style
 //! declaration's methods, control setters, `dialog`, `Window`, `getClientRects`, unhandled
-//! rejections in the log, and the user agent option.
+//! rejections in the log.
 
-use super::super::HostOptions;
 use super::Page;
 
 #[test]
@@ -65,6 +64,77 @@ fn compare_document_position_orders_nodes() {
                      Node.DOCUMENT_POSITION_FOLLOWING, document.DOCUMENT_POSITION_CONTAINED_BY)",
     );
     assert_eq!(got, ["4 2 20 10 0 1 4 16"], "{:?}", p.lines());
+}
+
+#[test]
+fn crypto_takes_typed_array_subclasses_and_all_integer_kinds() {
+    let mut p = Page::open("<script>0</script>");
+    let got = p.run(
+        "class Bytes extends Uint8Array {}
+         const a = new Bytes(32); crypto.getRandomValues(a);
+         const c = new Uint8ClampedArray(32); crypto.getRandomValues(c);
+         const big = new BigUint64Array(4); crypto.getRandomValues(big);
+         const part = new Uint8Array(new ArrayBuffer(16), 4, 8); crypto.getRandomValues(part);
+         const errs = [];
+         for (const bad of [[1, 2], new Float64Array(2), new DataView(new ArrayBuffer(4)), {}])
+           try { crypto.getRandomValues(bad) } catch (e) { errs.push(e.name) }
+         const whole = new Uint8Array(part.buffer);
+         console.log(a.some(x => x), c.some(x => x), big.some(x => x),
+                     whole.slice(0, 4).every(x => x === 0), whole.slice(12).every(x => x === 0),
+                     errs.join())",
+    );
+    assert_eq!(
+        got,
+        [
+            "true true true true true TypeMismatchError,TypeMismatchError,TypeMismatchError,TypeMismatchError"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn replace_with_reads_the_parent_after_converting_its_arguments() {
+    let mut p = Page::open("<div id=a><i id=c></i></div><div id=b></div><script>0</script>");
+    let got = p.run(
+        "const c = document.getElementById('c');
+         c.replaceWith({ toString() { document.getElementById('b').appendChild(c); return 'x' } });
+         console.log(document.getElementById('a').innerHTML, document.getElementById('b').innerHTML)",
+    );
+    assert_eq!(got, [" x"], "{:?}", p.lines());
+}
+
+#[test]
+fn replace_with_an_ancestor_throws_and_leaves_the_tree_alone() {
+    let mut p = Page::open("<div id=a><p id=p><i id=c></i></p></div><script>0</script>");
+    let got = p.run(
+        "const [a, pp, c] = ['a', 'p', 'c'].map(id => document.getElementById(id));
+         let name = '';
+         try { c.replaceWith(a) } catch (e) { name = e.name }
+         try { c.replaceWith(pp) } catch (e) { name += ',' + e.name }
+         console.log(name, a.innerHTML)",
+    );
+    assert_eq!(
+        got,
+        ["HierarchyRequestError,HierarchyRequestError <p id=\"p\"><i id=\"c\" /></p>"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn style_set_property_ignores_bad_names_and_oversized_values() {
+    let mut p = Page::open("<div id=d></div><script>0</script>");
+    let got = p.run(
+        "const s = document.getElementById('d').style;
+         s.setProperty('COLOR', 'red');
+         for (const bad of ['', '--', 'a;b', 'color:blue;x', 'x{y', 'a'.repeat(65), '--' + 'a'.repeat(70)])
+           s.setProperty(bad, 'green');
+         s.setProperty('--big', 'x'.repeat(9000));
+         s.setProperty('--ok', '1');
+         console.log(s.cssText, JSON.stringify(s.removeProperty('a;b')), s.removeProperty('color'))",
+    );
+    assert_eq!(got, ["color: red; --ok: 1; \"\" red"], "{:?}", p.lines());
 }
 
 #[test]
@@ -188,6 +258,37 @@ fn unhandled_rejections_are_logged_once_the_jobs_ran() {
 }
 
 #[test]
+fn a_rejection_reason_that_rejects_again_does_not_panic() {
+    let mut p = Page::open("<script>0</script>");
+    p.run("Promise.reject({ toString() { Promise.reject(2); return 'x' } })");
+    let errors: Vec<_> = p
+        .lines()
+        .into_iter()
+        .filter(|l| l.starts_with("js: unhandled rejection"))
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    p.run("1");
+    assert!(p.lines().iter().any(|l| l == "js: unhandled rejection 2"));
+}
+
+#[test]
+fn rejections_past_the_cap_are_counted() {
+    let mut p = Page::open("<script>0</script>");
+    p.run("for (let i = 0; i < 70; i++) Promise.reject(i)");
+    let lines = p.lines();
+    let n = lines
+        .iter()
+        .filter(|l| l.starts_with("js: unhandled rejection "))
+        .count();
+    assert_eq!(n, 64, "{lines:?}");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("6 more unhandled rejections"))
+    );
+}
+
+#[test]
 fn an_uncaught_error_is_logged_with_where_it_was_thrown() {
     let p = Page::open("<script>function f() { null.x } f()</script>");
     assert!(
@@ -197,18 +298,6 @@ fn an_uncaught_error_is_logged_with_where_it_was_thrown() {
         "{:?}",
         p.lines()
     );
-}
-
-#[test]
-fn the_user_agent_can_be_set_for_measurement() {
-    let options = HostOptions {
-        user_agent: Some("Test/1.0".into()),
-        ..HostOptions::default()
-    };
-    let mut p = Page::with("<script>0</script>", options);
-    assert_eq!(p.run("console.log(navigator.userAgent)"), ["Test/1.0"]);
-    let mut q = Page::open("<script>0</script>");
-    assert!(q.run("console.log(navigator.userAgent)")[0].contains("embedded-browser"));
 }
 
 #[test]

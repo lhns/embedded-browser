@@ -86,8 +86,7 @@ pub(crate) fn agent(public_only: bool) -> ureq::Agent {
     let config = ureq::Agent::config_builder()
         .http_status_as_error(false)
         // The core follows redirects, so it sees each hop's cookies.
-        .max_redirects(0)
-        .user_agent("embedded-browser-sim/0.0");
+        .max_redirects(0);
     if public_only {
         let config = config.proxy(None).build();
         ureq::Agent::with_parts(config, DefaultConnector::new(), PublicOnly::default())

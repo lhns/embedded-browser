@@ -15,7 +15,7 @@ JavaScript:
 - QuickJS-ng (via `rquickjs`) builds into the P4 and S3 firmware and meets the J1 targets in QEMU; speed on the chips is an estimate until H1 ([docs/js/quickjs-emulated.md](docs/js/quickjs-emulated.md)).
 - The script host (J2: DOM facade, events, same-origin fetch, streams; [docs/js/j2-design.md](docs/js/j2-design.md), ADR 0011) is in progress: the script hook in the core, the stream API on `Net` and the QuickJS host have landed; the remaining chunks are open.
 
-Emulator only, untested on hardware: the P4 and S3 firmware (`boards/`), the ESP adapters (`EspNet`, `EspLcdPanel`), touch on a real panel, timings (P4 numbers are QEMU instruction counts and estimates), real PSRAM use, Wi-Fi and TLS on the device.
+Emulator only, untested on hardware: the P4 and S3 firmware (`boards/`), the ESP adapters (`EspNet`, `EspLcdPanel`), touch on a real panel, timings (P4 numbers are QEMU instruction counts and estimates), real PSRAM use, Wi-Fi and TLS on the device (HTTPS runs in QEMU; the images as they would ship build in CI at about 8.2 MiB of the 12 MiB budget, [docs/plat/firmware-size.md](docs/plat/firmware-size.md)).
 
 ## Scope
 

@@ -427,10 +427,26 @@ pub(crate) fn replace_with<'js>(
     let Some(n) = this_node(this)? else {
         return undefined(ctx);
     };
+    // The nodes first: converting them runs page JS (`toString`), which may move `this`.
+    let nodes = nodes_of(ctx, &s, args)?;
     let Some(parent) = cx(ctx, &s, |cx| cx.dom.parent(n))? else {
         return undefined(ctx);
     };
-    let nodes = nodes_of(ctx, &s, args)?;
+    // Checked before `this` leaves: an insert that fails afterwards would lose it.
+    let cycle = cx(ctx, &s, |cx| {
+        let d = &*cx.dom;
+        let mut at = Some(parent);
+        while let Some(a) = at {
+            if nodes.contains(&a) {
+                return true;
+            }
+            at = d.parent(a);
+        }
+        false
+    })?;
+    if cycle {
+        return Err(dom_error(ctx, DomError::Hierarchy));
+    }
     // The first sibling after `this` that is not moving.
     let before = cx(ctx, &s, |cx| {
         let mut at = cx.dom.next_sibling(n);
