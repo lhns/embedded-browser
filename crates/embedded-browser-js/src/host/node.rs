@@ -478,6 +478,12 @@ pub(crate) struct DomState {
     /// Some `slotchange` listener exists: slot changes are asked for after bound calls.
     #[cfg(feature = "js-shadow-dom")]
     pub(crate) slot_watch: std::cell::Cell<bool>,
+    /// Slots to fire `slotchange` at, in order, and whether the microtask that fires them is
+    /// queued.
+    #[cfg(feature = "js-shadow-dom")]
+    pub(crate) slots_pending: std::cell::RefCell<Vec<NodeHandle>>,
+    #[cfg(feature = "js-shadow-dom")]
+    pub(crate) slots_queued: std::cell::Cell<bool>,
     /// Engine sheets whose objects were collected, to release at the next checkpoint.
     #[cfg(feature = "js-shadow-dom")]
     pub(crate) sheets_dead: std::cell::RefCell<Vec<embedded_browser::SheetHandle>>,
@@ -497,7 +503,11 @@ impl DomState {
         self.roots.take();
         self.logged.take();
         #[cfg(feature = "js-shadow-dom")]
-        self.sheets_dead.take();
+        {
+            self.sheets_dead.take();
+            self.slots_pending.take();
+            self.slots_queued.set(false);
+        }
         #[cfg(feature = "js-custom-elements")]
         self.custom.take();
     }

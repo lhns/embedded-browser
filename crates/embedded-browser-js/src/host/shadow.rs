@@ -101,7 +101,14 @@ pub(crate) const MEMBERS: &[Member] = &[
         }),
     ),
     Member::konst(On::ShadowRootR, c"nodeType", 11),
+    #[cfg(not(feature = "js-shadow-dom"))]
     Member::get(On::ShadowRootR, c"activeElement", Read::Node(|_, _| None)),
+    #[cfg(feature = "js-shadow-dom")]
+    Member::get(
+        On::ShadowRootR,
+        c"activeElement",
+        Read::Node(|d, root| retarget(d, d.focused()?, Some(root))),
+    ),
     Member::get(On::ShadowRootR, c"delegatesFocus", Read::Bool(|_, _| false)),
     // ---- Document ----
     Member::prop(
@@ -1097,6 +1104,26 @@ fn assigned_slot<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     bind::wrap(ctx, &s, Some(slot))
 }
 
+/// `node` retargeted against the tree of `scope` (a shadow root, or the document for
+/// `None`): the node itself when it is in that tree, else the host of the root it is in, and
+/// so on outwards (DOM's retargeting, as `activeElement` reads it). `None` when no node on the
+/// way is in that tree.
+#[cfg(feature = "js-shadow-dom")]
+pub(crate) fn retarget(
+    d: &dyn embedded_browser::Dom,
+    mut node: NodeHandle,
+    scope: Option<NodeHandle>,
+) -> Option<NodeHandle> {
+    loop {
+        let root = node::local_root(d, node);
+        match d.shadow_host(root) {
+            Some(_) if Some(root) == scope => return Some(node),
+            Some(host) => node = host,
+            None => return scope.is_none().then_some(node),
+        }
+    }
+}
+
 /// A `slotchange` listener exists: from now on the checkpoint asks the engine for changed
 /// slots (before it, the engine's list is dropped, so a first listener sees only later changes).
 #[cfg(feature = "js-shadow-dom")]
@@ -1106,10 +1133,10 @@ pub(crate) fn watch_slots(ctx: &Ctx, s: &Rc<Shared>) {
     }
 }
 
-/// After a bound call: releases the engine sheets whose objects were collected, and fires
-/// `slotchange` (bubbling, not composed) at each slot whose assigned nodes changed, once per
-/// slot. The call's pending exception is kept. Called from [`super::wc::reactions`], the
-/// choke point every DOM-changing call passes.
+/// After a bound call: releases the engine sheets whose objects were collected, and takes the
+/// slots whose assigned nodes changed: `slotchange` is fired at them from a microtask (DOM's
+/// "signal a slot change"), queued once until it runs. Called from [`super::wc::reactions`],
+/// the choke point every DOM-changing call passes.
 #[cfg(feature = "js-shadow-dom")]
 pub(crate) fn checkpoint<'js>(ctx: &Ctx<'js>, r: Result<Value<'js>>) -> Result<Value<'js>> {
     let Ok(s) = shared(ctx) else { return r };
@@ -1131,22 +1158,66 @@ pub(crate) fn checkpoint<'js>(ctx: &Ctx<'js>, r: Result<Value<'js>>) -> Result<V
     if !watch {
         return r;
     }
-    let Ok(mut slots) = cx(ctx, &s, |cx| cx.dom.take_slot_changes()) else {
+    let Ok(slots) = cx(ctx, &s, |cx| cx.dom.take_slot_changes()) else {
         return r;
     };
     if slots.is_empty() {
         return r;
     }
-    slots.dedup();
-    let pending = match &r {
-        Err(rquickjs::Error::Exception) => Some(ctx.catch()),
-        _ => None,
+    let queue = {
+        let st = s.dom.borrow();
+        let mut pending = st.slots_pending.borrow_mut();
+        for slot in slots {
+            if !pending.contains(&slot) {
+                pending.push(slot);
+            }
+        }
+        !st.slots_queued.replace(true)
     };
-    for slot in slots {
-        let _ = events::fire_at(ctx, &s, "slotchange", slot);
+    if queue {
+        let pending = match &r {
+            Err(rquickjs::Error::Exception) => Some(ctx.catch()),
+            _ => None,
+        };
+        if queue_slotchange(ctx, &s).is_err() {
+            let _ = ctx.catch();
+            s.dom.borrow().slots_queued.set(false);
+        }
+        if let Some(e) = pending {
+            return Err(ctx.throw(e));
+        }
     }
-    match pending {
-        Some(e) => Err(ctx.throw(e)),
-        None => r,
-    }
+    r
+}
+
+/// Queues the microtask that fires the pending `slotchange` events.
+#[cfg(feature = "js-shadow-dom")]
+fn queue_slotchange(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
+    let queue = bind::kept(ctx, s, Keep::QueueMicrotask)?
+        .ok_or_else(|| Exception::throw_internal(ctx, "no queueMicrotask"))?;
+    let job = rquickjs::Function::new(ctx.clone(), |ctx: Ctx| -> Result<()> {
+        let s = shared(&ctx)?;
+        // Changes since the last checkpoint join them; changes the listeners make queue the
+        // next microtask.
+        if let Ok(more) = cx(&ctx, &s, |cx| cx.dom.take_slot_changes()) {
+            let st = s.dom.borrow();
+            let mut pending = st.slots_pending.borrow_mut();
+            for slot in more {
+                if !pending.contains(&slot) {
+                    pending.push(slot);
+                }
+            }
+        }
+        let slots = {
+            let st = s.dom.borrow();
+            st.slots_queued.set(false);
+            st.slots_pending.take()
+        };
+        for slot in slots {
+            let _ = events::fire_at(&ctx, &s, "slotchange", slot);
+        }
+        Ok(())
+    })?;
+    table::call_fn(ctx, &queue, &undefined(ctx)?, &[job.into_value()])?;
+    Ok(())
 }

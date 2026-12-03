@@ -110,20 +110,27 @@ fn assigned_nodes_elements_slots_and_slotchange() {
          const a = document.getElementById('a');
          console.log(a.assignedSlot === sx, document.getElementById('c').assignedSlot === sd,
                      h.assignedSlot, a.slot);
-         h.append(document.createElement('s'), document.createElement('s'));
-         console.log(events.join(' '));
-         events.length = 0;
-         h.appendChild(Object.assign(document.createElement('q'), { slot: 'x' }));
-         console.log(events.join(' '));
-         events.length = 0;
-         a.slot = '';
-         console.log(events.join(' '), sx.assignedNodes().length);",
+         (async () => {
+           h.append(document.createElement('s'), document.createElement('s'));
+           console.log(events.length);
+           await null;
+           console.log(events.join(' '));
+           events.length = 0;
+           h.appendChild(Object.assign(document.createElement('q'), { slot: 'x' }));
+           await null;
+           console.log(events.join(' '));
+           events.length = 0;
+           a.slot = '';
+           await null;
+           console.log(events.join(' '), sx.assignedNodes().length);
+         })();",
     );
     assert_eq!(
         lines,
         [
             "x a #text,c c #text,c a",
             "true true null x",
+            "0",
             "sd:true:false:sd:4",
             "sx:true:false:sx:2",
             "sx:true:false:sx:1 sd:true:false:sd:5 1",
@@ -439,4 +446,274 @@ fn defined_and_state_follow_the_page() {
         "{:?}",
         p.lines()
     );
+}
+
+// ---- review fixes (PR #101) ----
+
+/// `document.activeElement` is the focused node retargeted against the document (its
+/// outermost host), never a node inside a shadow tree; a root's `activeElement` is the focused
+/// node retargeted against that root.
+#[test]
+fn active_element_is_retargeted_out_of_shadow_trees() {
+    let mut p = open("<div id=h></div><div id=o></div>");
+    let lines = p.run(
+        "const h = document.getElementById('h');
+         const r = h.attachShadow({ mode: 'closed' });
+         r.innerHTML = '<div id=inner></div><input id=secret>';
+         const inner = r.getElementById('inner');
+         const r2 = inner.attachShadow({ mode: 'open' });
+         r2.innerHTML = '<input id=deep>';
+         r.getElementById('secret').focus();
+         console.log(document.activeElement === h, r.activeElement.id, r2.activeElement);
+         r2.firstChild.focus();
+         console.log(document.activeElement === h, r.activeElement === inner, r2.activeElement.id);
+         const o = document.getElementById('o').attachShadow({ mode: 'open' });
+         console.log(o.activeElement);
+         r2.firstChild.blur();
+         console.log(document.activeElement === document.body, r.activeElement, r2.activeElement);",
+    );
+    assert_eq!(
+        lines,
+        [
+            "true secret null",
+            "true true deep",
+            "null",
+            "true null null"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+/// A slot moved from one root to another before anything asked for its nodes takes the new
+/// host's children (and lays them out).
+#[test]
+fn a_slot_moved_between_roots_takes_the_new_hosts_children() {
+    let mut p = open(
+        "<div id=a><b id=la>A</b></div><div id=b><b id=lb style='display:block;width:20px;height:5px'>B</b></div>",
+    );
+    let lines = p.run(
+        "const a = document.getElementById('a'), b = document.getElementById('b');
+         const ra = a.attachShadow({ mode: 'open' }), rb = b.attachShadow({ mode: 'open' });
+         const s = document.createElement('slot');
+         ra.appendChild(s);
+         console.log(s.assignedNodes().map(n => n.id).join());
+         rb.appendChild(s);
+         console.log(s.assignedNodes().map(n => n.id).join(),
+                     document.getElementById('lb').assignedSlot === s,
+                     document.getElementById('la').assignedSlot);",
+    );
+    p.advance(20);
+    let later = p.run(
+        "console.log(document.getElementById('b').shadowRoot.firstChild.assignedNodes().length,
+                     document.getElementById('lb').getBoundingClientRect().width);",
+    );
+    assert_eq!(lines, ["la", "lb true null"], "{:?}", p.lines());
+    assert_eq!(later, ["1 20"], "{:?}", p.lines());
+}
+
+/// An id'd element moved into a detached host's shadow tree leaves the document's id map:
+/// once the host is collected, `getElementById` finds nothing (it panicked on the freed node).
+#[test]
+fn ids_moved_into_detached_shadow_trees_are_not_found_after_a_collection() {
+    for (case, script) in [
+        (
+            "freed with its root's children",
+            "const host = document.createElement('div');
+             const r = host.attachShadow({ mode: 'open' });
+             r.appendChild(document.getElementById('zz'));
+             console.log('moved', document.getElementById('zz'));
+             r.innerHTML = '';",
+        ),
+        (
+            "parked in a detached element",
+            "const host = document.createElement('div');
+             const r = host.attachShadow({ mode: 'open' });
+             const x = document.getElementById('zz');
+             r.appendChild(x);
+             const d = document.createElement('div');
+             d.appendChild(x);
+             console.log('moved', document.getElementById('zz'));
+             d.removeChild(x);
+             window.keepd = d;",
+        ),
+        (
+            "freed with its host",
+            "const host = document.createElement('div');
+             host.attachShadow({ mode: 'open' }).appendChild(document.getElementById('zz'));
+             console.log('moved', document.getElementById('zz'));",
+        ),
+    ] {
+        let mut p = open("<div id=keep></div><i id=zz>x</i>");
+        let lines = p.run(&format!(
+            "document.getElementById('keep').attachShadow({{ mode: 'open' }});
+             (() => {{ {script} }})();"
+        ));
+        for _ in 0..5 {
+            p.b.host_mut().gc();
+            p.advance(50);
+        }
+        let after = p.run("console.log('after', document.getElementById('zz'));");
+        assert_eq!(lines, ["moved null"], "{case}: {:?}", p.lines());
+        assert_eq!(after, ["after null"], "{case}: {:?}", p.lines());
+    }
+}
+
+/// `slotchange` is fired from a microtask, once per slot for the changes before it, and a
+/// listener that changes the assignment again gets the next event in a later microtask, not
+/// from inside its own call.
+#[test]
+fn slotchange_is_batched_in_a_microtask_without_recursion() {
+    let mut p = open("<div id=h><b id=c>c</b></div>");
+    let lines = p.run(
+        "const h = document.getElementById('h'), c = document.getElementById('c');
+         const r = h.attachShadow({ mode: 'open' });
+         r.innerHTML = '<slot name=a></slot><slot></slot>';
+         globalThis.n = 0; globalThis.depth = 0; globalThis.deepest = 0;
+         r.addEventListener('slotchange', () => {
+           n++; depth++; deepest = Math.max(deepest, depth);
+           if (n < 50) c.slot = c.slot === 'a' ? '' : 'a';
+           depth--;
+         });
+         c.slot = 'a';
+         c.slot = '';
+         c.slot = 'a';
+         console.log('sync', n);",
+    );
+    // Each move changes both slots: two events per microtask.
+    let after = p.run("console.log('after', n >= 50 && n <= 52, deepest);");
+    assert_eq!(lines, ["sync 0"], "{:?}", p.lines());
+    assert_eq!(after, ["after true 1"], "{:?}", p.lines());
+}
+
+/// Each distinct adopted list builds its own cascade data: the page is charged per list and
+/// refused past its room, while roots sharing one list cost one.
+#[test]
+fn distinct_adopted_lists_are_charged_and_refused_past_the_room() {
+    let run = |mode: &str| {
+        let mut p = open("<div id=app></div>");
+        let lines = p.run(&format!(
+            "const MODE = '{mode}';
+             const app = document.getElementById('app');
+             const big = new CSSStyleSheet();
+             let css = '';
+             for (let r = 0; r < 400; r++) css += '.c' + r + ' > .d' + r + ':hover span.x' + r + ' {{ color: red; margin: ' + (r % 7) + 'px }} ';
+             big.replaceSync(css);
+             const keep = [];
+             let made = 0, refused = 0, kind = '';
+             for (let i = 0; i < 150; i++) {{
+               try {{
+                 const h = document.createElement('div');
+                 const r = h.attachShadow({{ mode: 'open' }});
+                 if (MODE === 'dup') {{ const e = new CSSStyleSheet(); keep.push(e); r.adoptedStyleSheets = [big, e]; }}
+                 else r.adoptedStyleSheets = [big];
+                 r.innerHTML = '<span class=\"x1\">t</span>';
+                 app.appendChild(h);
+                 made++;
+               }} catch (e) {{ refused++; kind = e.name; }}
+             }}
+             console.log(made, refused, kind);"
+        ));
+        assert_eq!(lines.len(), 1, "{:?}", p.lines());
+        let words: Vec<String> = lines[0].split(' ').map(String::from).collect();
+        (
+            words[0].parse::<usize>().unwrap(),
+            words[1].parse::<usize>().unwrap(),
+            p,
+        )
+    };
+    let (made, refused, p) = run("shared");
+    assert_eq!((made, refused), (150, 0), "{:?}", p.lines());
+    let (made, refused, p) = run("dup");
+    assert!(
+        refused > 0 && made > 10,
+        "made {made}, refused {refused}: {:?}",
+        p.lines()
+    );
+}
+
+/// `<style>` elements with distinct text in shadow trees build distinct cascade data too: past
+/// the room the engine leaves their rules out instead of building more.
+#[test]
+fn distinct_shadow_styles_stop_building_cascade_data_past_the_room() {
+    let mut p = open("<div id=app></div>");
+    let lines = p.run(
+        "const app = document.getElementById('app');
+         let css = '';
+         for (let r = 0; r < 400; r++) css += '.c' + r + ' > .d' + r + ':hover span.x' + r + ' { color: red } ';
+         let made = 0;
+         for (let i = 0; i < 150; i++) {
+           try {
+             const h = document.createElement('div');
+             h.attachShadow({ mode: 'open' }).innerHTML =
+               '<style>' + css + '.u' + i + ' { display: block; width: 33px; height: 7px }</style><span class=u' + i + '>t</span>';
+             app.appendChild(h);
+             made++;
+           } catch (e) {}
+         }
+         console.log(made);",
+    );
+    assert_eq!(lines.len(), 1, "{:?}", p.lines());
+    p.advance(20);
+    let after = p.run(
+        "const hosts = document.getElementById('app').children;
+         const w = h => h.shadowRoot.lastChild.getBoundingClientRect().width;
+         console.log(hosts.length, w(hosts[0]), w(hosts[hosts.length - 1]) === 33);",
+    );
+    let made: usize = lines[0].parse().unwrap();
+    assert!(made > 10, "{:?}", p.lines());
+    assert_eq!(after, [format!("{made} 33 false")], "{:?}", p.lines());
+}
+
+/// The review's random shadow DOM operations (attach, move, slots, sheets, events, clones,
+/// collection) run without a panic.
+#[test]
+fn random_shadow_operations_do_not_panic() {
+    let mut p = open("<div id=top></div>");
+    for round in 0..12 {
+        let src = r#"(() => {
+              let seed = ROUND * 7919 + 13;
+              const rnd = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+              window.pool = window.pool || [document.getElementById('top')];
+              window.sheets = window.sheets || [];
+              const pool = window.pool;
+              const tags = ['div', 'slot', 'span', 'x-a', 'style', 'p', 'section'];
+              for (let i = 0; i < 300; i++) {
+                try {
+                  const op = rnd(16);
+                  const x = pool[rnd(pool.length)], y = pool[rnd(pool.length)];
+                  if (op === 0) { const e = document.createElement(tags[rnd(tags.length)]); if (e.localName === 'style') e.textContent = ':host { display:block } ::slotted(*) { color: red } :host-context(div) b { color: blue }'; pool.push(e); x.appendChild(e); }
+                  else if (op === 1) { if (x.attachShadow) pool.push(x.attachShadow({ mode: rnd(2) ? 'open' : 'closed' })); }
+                  else if (op === 2) { y.appendChild(x); }
+                  else if (op === 3) { if (x.remove) x.remove(); }
+                  else if (op === 4) { if (x.setAttribute) x.setAttribute(rnd(2) ? 'slot' : 'name', ['', 'a', 'b'][rnd(3)]); }
+                  else if (op === 5) { if (x.assignedNodes) x.assignedNodes({ flatten: !!rnd(2) }); }
+                  else if (op === 6) { if (x.insertBefore && y.parentNode) y.parentNode.insertBefore(x, y); }
+                  else if (op === 7) { x.dispatchEvent(new Event('e', { bubbles: true, composed: !!rnd(2) })); }
+                  else if (op === 8) { x.addEventListener('e', ev => ev.composedPath()); x.addEventListener('slotchange', () => {}); }
+                  else if (op === 9) { if (x.innerHTML !== undefined) x.innerHTML = '<slot name=a><b slot=a id=q>f</b></slot><slot></slot><i>t</i>'; }
+                  else if (op === 10) { const s = new CSSStyleSheet(); s.replaceSync(':host { color: red } ::slotted(b) { color: blue } :host-context(.k) { top: 1px }'); sheets.push(s); }
+                  else if (op === 11) { if ('adoptedStyleSheets' in x) x.adoptedStyleSheets = sheets.slice(rnd(sheets.length + 1)); }
+                  else if (op === 12) { if (x.cloneNode) pool.push(x.cloneNode(true)); }
+                  else if (op === 13) { if (x.getBoundingClientRect) x.getBoundingClientRect(); document.getElementById('q'); document.activeElement; }
+                  else if (op === 14) { if (x.textContent !== undefined && rnd(4) === 0) x.textContent = 'z'; }
+                  else { document.body.appendChild(x); }
+                } catch (e) {}
+              }
+              if (pool.length > 400) pool.splice(1, 200);
+              if (sheets.length > 30) sheets.splice(0, 15);
+              console.log('round', ROUND);
+            })()"#
+            .replace("ROUND", &round.to_string());
+        let lines = p.run(&src);
+        assert_eq!(lines, [format!("round {round}")], "{:?}", p.lines());
+        p.advance(20);
+    }
+    p.b.host_mut().gc();
+    p.advance(20);
+    p.run("window.pool = null; window.sheets = null;");
+    p.b.host_mut().gc();
+    p.advance(20);
+    let last = p.run("document.getElementById('q'); console.log('done');");
+    assert_eq!(last, ["done"], "{:?}", p.lines());
 }

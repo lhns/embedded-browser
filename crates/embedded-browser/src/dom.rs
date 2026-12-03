@@ -217,6 +217,11 @@ pub(crate) struct DomState {
     pub sheet_bytes: usize,
     #[cfg(feature = "shadow-dom")]
     pub next_sheet: u64,
+    /// What the engine's shadow styles hold beside the sheets: the cascade data of each
+    /// distinct sheet list and the `:host-context()` registry (`cost::shadow_styles_cost`).
+    /// Read from the engine at every sync, so it falls when roots go.
+    #[cfg(feature = "shadow-dom")]
+    pub shadow_styles: usize,
     /// Writes the facade refused on this page, for the log (see [`Refusals`]).
     pub refusals: std::cell::RefCell<Refusals>,
 }
@@ -252,7 +257,7 @@ impl DomState {
         let sheets = {
             #[cfg(feature = "shadow-dom")]
             {
-                self.sheet_bytes
+                self.sheet_bytes + self.shadow_styles
             }
             #[cfg(not(feature = "shadow-dom"))]
             {
@@ -336,7 +341,10 @@ impl DomState {
         self.contents
             .retain(|&c, &mut t| doc.get_node(c).is_some() && doc.get_node(t).is_some());
         #[cfg(feature = "shadow-dom")]
-        self.reconcile_sheets(doc);
+        {
+            self.reconcile_sheets(doc);
+            self.shadow_styles = cost::shadow_styles_cost(doc);
+        }
         self.fresh = 0;
     }
 
@@ -656,6 +664,8 @@ impl DomFacade<'_> {
     /// `DomState::sync`, recounting first when the JS limit would fall below what the scripts
     /// hold and their slack.
     fn sync(&mut self) {
+        #[cfg(feature = "shadow-dom")]
+        self.sync_shadow_styles();
         self.st.sync();
         if self.st.meter.limit() < self.st.claim(self.st.meter.used()) {
             self.settle();
@@ -1728,9 +1738,13 @@ impl Dom for DomFacade<'_> {
             return Err(DomError::NotFound);
         };
         let (id, old) = (self.st.sheets[at].id, self.st.sheets[at].charge);
-        let new = cost::sheet_cost(cost::count_rules(css.as_bytes()));
-        if new > old {
-            self.room_for(new - old)?;
+        let selectors = cost::count_selectors(css.as_bytes());
+        let new = cost::sheet_cost(selectors);
+        // Every distinct list holding the sheet rebuilds its cascade data with the new rules.
+        let (uses, before) = self.doc.shadow_cascade_uses_of_sheet(id);
+        let rebuilt = uses * cost::CASCADE_SELECTOR * selectors.saturating_sub(before);
+        if new + rebuilt > old {
+            self.room_for(new + rebuilt - old)?;
         }
         self.doc
             .mutate()
@@ -1765,6 +1779,9 @@ impl Dom for DomFacade<'_> {
             (_, true) => SheetScope::ShadowRoot(id_of(scope)),
             _ => return Err(DomError::Hierarchy),
         };
+        if sheets.len() > blitz_dom::shadow::MAX_ADOPTED_SHEETS {
+            return Err(DomError::HeapExhausted);
+        }
         let mut ids = Vec::with_capacity(sheets.len());
         for &s in sheets {
             let at = self.sheet_at(s).ok_or(DomError::NotFound)?;
@@ -1772,6 +1789,15 @@ impl Dom for DomFacade<'_> {
                 return Err(DomError::NotFound);
             }
             ids.push(self.st.sheets[at].id);
+        }
+        // A list no root built yet gets cascade data of its own: charged, and refused past the
+        // room (the engine's count is exact once pending lists are built).
+        if let SheetScope::ShadowRoot(root) = scope {
+            self.doc.flush_shadow_styles();
+            let selectors = self.doc.shadow_cascade_cost_of_adoption(root, &ids);
+            if selectors > 0 {
+                self.room_for(cost::cascade_cost(1, selectors))?;
+            }
         }
         self.doc
             .mutate()
@@ -1819,6 +1845,19 @@ impl Dom for DomFacade<'_> {
 
 #[cfg(feature = "shadow-dom")]
 impl DomFacade<'_> {
+    /// Read the engine's shadow style charge, and bound the cascade data it may build at its
+    /// next flush (a `<style>` with new text in a shadow tree, a list no root built yet) to
+    /// what the room leaves: past it the engine leaves a root's sheets out.
+    fn sync_shadow_styles(&mut self) {
+        let st = &mut *self.st;
+        st.shadow_styles = cost::shadow_styles_cost(self.doc);
+        let limit = (st.room != usize::MAX).then(|| {
+            let free = (st.room()).saturating_sub(st.charge() + st.claim(st.meter.used()));
+            self.doc.shadow_cascade_stats().selectors + free / cost::CASCADE_SELECTOR
+        });
+        self.doc.set_shadow_cascade_limit(limit);
+    }
+
     /// The entry of a sheet handle the host still holds.
     fn sheet_at(&self, sheet: SheetHandle) -> Option<usize> {
         self.st.sheets.iter().position(|s| s.handle == sheet.raw())

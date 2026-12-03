@@ -154,3 +154,15 @@ Date: 2026-11-28
 - **Wiring:** the same Blitz pin in the root manifest and every board manifest (`scripts/check-pins.py`).
 - **Why:** ADR 0020.
 - **Bump rule:** as for Blitz above.
+
+## Amendment, 2026-12-04: Shadow DOM review fixes
+- **Blitz patch, pin now `8e7c0e3f121d8e987b0a4f006bae9b1e065a0858`** (blitz-dom; branch `shadow-dom-review`, one commit on `shadow-dom-svg` (`4b3a1201`), from PR #101's review):
+  - ids leave the document's id map whenever a node leaves the document, also into a detached host's shadow tree; the document lookup skips freed nodes (a page could make it index a freed node and panic);
+  - the `:host-context()` registry is per document (shared with its stylesheet loads, dropped with them), at most 256 arguments of at most 1024 bytes, and reports its bytes for the ledger (it was process-wide and never shrank);
+  - the distinct sheet lists of shadow roots (each its own `CascadeData`) are counted (`shadow_cascade_stats`), and a new list past the embedder's limit (`set_shadow_cascade_limit`) leaves its root without sheets; `shadow_cascade_cost_of_adoption` and `shadow_cascade_uses_of_sheet` let the core charge and refuse first;
+  - a slot moved between two roots before a flush keeps its new assignment; the slot change list and the dirty hosts are ordered sets that forget freed nodes, the change list at most 1024;
+  - `adoptedStyleSheets` lists are deduplicated and at most 1024 long.
+  - All of it is behind `blitz-dom/shadow-dom`, off by default.
+- **Wiring:** the same Blitz pin in the root manifest and every board manifest (`scripts/check-pins.py`).
+- **Why:** ADR 0020; the review of PR #101 (docs/js/shadow-dom.md).
+- **Bump rule:** as for Blitz above.

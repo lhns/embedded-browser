@@ -138,6 +138,9 @@ pub(crate) enum Keep {
     /// Set once a shadow root exists on the page.
     #[cfg(all(feature = "js-shadow-shim", not(feature = "js-shadow-dom")))]
     ShadowAny,
+    /// The page's original `queueMicrotask`, which `slotchange` is fired from.
+    #[cfg(feature = "js-shadow-dom")]
+    QueueMicrotask,
     /// The shim's document styles by scoped text.
     #[cfg(all(feature = "js-shadow-shim", not(feature = "js-shadow-dom")))]
     Styles,
@@ -484,9 +487,11 @@ pub(crate) const MEMBERS: &[Member] = &[
         c"activeElement",
         Read::Node(|d, _| {
             // Blitz reports the root when nothing has focus.
-            d.focused()
-                .filter(|&n| Some(n) != d.document_element())
-                .or_else(|| d.body())
+            let focused = d.focused().filter(|&n| Some(n) != d.document_element());
+            // Never a node inside a shadow tree: its outermost host (closed roots too).
+            #[cfg(feature = "js-shadow-dom")]
+            let focused = focused.and_then(|n| super::shadow::retarget(d, n, None));
+            focused.or_else(|| d.body())
         }),
     ),
     Member::get(On::Document, c"readyState", Read::Js(api::ready_state)),
@@ -1052,6 +1057,8 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     keep(ctx, shared, Keep::ReflectGet, reflect.get("get")?);
     keep(ctx, shared, Keep::Function, g.get("Function")?);
     keep(ctx, shared, Keep::Proxy, g.get("Proxy")?);
+    #[cfg(feature = "js-shadow-dom")]
+    keep(ctx, shared, Keep::QueueMicrotask, g.get("queueMicrotask")?);
 
     let protos: Vec<_> = protos
         .into_iter()
