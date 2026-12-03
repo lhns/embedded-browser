@@ -4,7 +4,7 @@
 
 [Back to the page](../roadmap.md)
 
-Generated on 2026-12-02. Open bars end on that date.
+Generated on 2026-12-03. Open bars end on that date.
 
 <!-- BEGIN GENERATED: timeline -->
 ```mermaid
@@ -17,19 +17,19 @@ gantt
     Measure peak heap by category :eng_peak_heap, 2026-11-27, 2026-11-27
     Estimate raster speed :eng_raster_estimate, 2026-11-27, 2026-11-27
     Go or no-go on Blitz :eng_m0_go_no_go, 2026-11-27, 2026-11-27
-    M1 host MVP :crit, eng_m1_host_mvp, 2026-11-27, 2026-11-27
+    First browser on the host :crit, eng_m1_host_mvp, 2026-11-27, 2026-11-27
     First render through the core :eng_m1_render, 2026-11-27, 2026-11-27
     Touch, events and forms :eng_m1_touch_events_forms, 2026-11-28, 2026-11-28
     Scrolling from a strip cache :eng_m1_scroll_strip_cache, 2026-11-28, 2026-11-28
-    M1 on-screen keyboard :eng_m1_onscreen_keyboard, 2026-11-29, 2026-11-29
+    On-screen keyboard :eng_m1_onscreen_keyboard, 2026-11-29, 2026-11-29
     Storage and HTTP cache :eng_m1_blobstore_http_cache, 2026-11-29, 2026-11-29
     Fix Blitz rendering gaps in fork :eng_m1_blitz_fork_gaps, 2026-11-28, 2026-11-28
     Heap on text-heavy pages :eng_m1_heap_text_pages, 2026-11-28, 2026-11-28
     Fork - cut text layout heap :eng_fork_text_heap, 2026-11-29, 2026-11-29
     Node limit checked after parse :eng_defect_parse_before_node_limit, 2026-11-29, 2026-11-29
-    Decide - strip cache in gate :eng_decide_strip_cache_in_gate, 2026-11-29, 2026-11-29
-    Decide - node limit default :eng_decide_dom_nodes_limit, 2026-11-29, 2026-11-29
-    Decide - dither RGB565 :eng_decide_dithering, 2026-11-29, 2026-11-29
+    Strip cache in the memory gate :eng_decide_strip_cache_in_gate, 2026-11-29, 2026-11-29
+    Default limit on page elements :eng_decide_dom_nodes_limit, 2026-11-29, 2026-11-29
+    Dither images on the panel :eng_decide_dithering, 2026-11-29, 2026-11-29
     Ordered dither in RGB565 :eng_dither_rgb565, 2026-11-29, 2026-11-29
     Old page kept during navigation :eng_defect_navigation_overlap, 2026-11-29, 2026-11-29
     Pages over the heap abort :eng_defect_nodes_over_heap_abort, 2026-11-29, 2026-11-29
@@ -59,12 +59,14 @@ gantt
     Closed SimNet EventSource keeps thread :eng_defect_sim_eventsource_close, 2026-12-01, 2026-12-01
     Form attribute controls are ignored :eng_defect_form_attribute, 2026-12-01, 2026-12-01
     Bad encoding gets a stale copy :eng_defect_decode_error_stale, 2026-12-01, 2026-12-01
-    Images charged half their memory :eng_defect_image_undercharge, 2026-12-01, 2026-12-02
-    S3 pages exceed 4 MB tier :eng_defect_s3_page_heap_over_tier, 2026-12-01, 2026-12-02
+    Images charged half their memory :eng_defect_image_undercharge, 2026-12-01, 2026-12-03
+    S3 pages exceed 4 MB tier :eng_defect_s3_page_heap_over_tier, 2026-12-01, 2026-12-03
     jpeg-decoder replaces zune-jpeg :eng_image_b1a_jpeg_decoder, 2026-12-02, 2026-12-02
     Decode images at display size :eng_image_b1b_scaled_decode, 2026-12-02, 2026-12-02
     Cut big pages, do not refuse :eng_stream_a1_cut_instead_of_refuse, 2026-12-02, 2026-12-02
     Keep public pages off home devices :eng_net_safety, 2026-12-02, 2026-12-02
+    Hiding script-made nodes panicked :eng_defect_damage_hidden_panic, 2026-12-02, 2026-12-03
+    Password fields show their text :active, eng_defect_password_in_clear, 2026-12-03, 2026-12-03
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     Smaller font set on the ESP32-S3 :plat_s3_font_subset, 2026-12-01, 2026-12-01
@@ -80,6 +82,10 @@ gantt
     Panel backends and refresh policy :plat_epd_e2_refresh_model, 2026-12-02, 2026-12-02
     Page flipping instead of dragging :plat_epd_e3_page_flip, 2026-12-02, 2026-12-02
     E-paper mode in the simulator :plat_epd_e4_sim_panel, 2026-12-02, 2026-12-02
+    Block private addresses in EspNet :plat_espnet_block_private, 2026-12-02, 2026-12-02
+    Firmware sizes as they would ship :plat_firmware_as_shipped, 2026-12-02, 2026-12-03
+    Flash budget of 12 MiB :plat_decide_flash_budget, 2026-12-03, 2026-12-03
+    S3 reboots using the flash store :plat_defect_s3_flash_store_reboot, 2026-12-03, 2026-12-03
     section js - JavaScript
     No JavaScript in v1 :js_no_js_in_v1, 2026-11-27, 2026-11-27
     Run corpus scripts in QuickJS :js_host_spike, 2026-11-27, 2026-11-27
@@ -97,14 +103,28 @@ gantt
     Script hook review gaps :js_defect_j2_hook_review, 2026-12-01, 2026-12-01
     Page and scripts share one budget :js_shared_budget, 2026-12-01, 2026-12-01
     QuickJS script host and size probe :js_j2_quickjs_host, 2026-12-01, 2026-12-01
-    Make room for J2 on S3 :js_decide_j2_s3_flash, 2026-12-01, 2026-12-01
+    Make room for scripts on S3 :js_decide_j2_s3_flash, 2026-12-01, 2026-12-01
     Table-driven bindings for the S3 :js_lean_bindings, 2026-12-01, 2026-12-01
     Choose the S3's font coverage :js_decide_j2_s3_fonts, 2026-12-01, 2026-12-01
     DOM bindings and events for scripts :js_j2_dom_bindings, 2026-12-01, 2026-12-02
     Network APIs for scripts :js_j2_network_apis, 2026-12-01, 2026-12-01
     Corpus pages and a simulated day :js_j2_corpus_soak, 2026-12-02, 2026-12-02
     ESPHome v1's log stops the page :js_defect_esphome_log_stop, 2026-12-02, 2026-12-02
+    Cache compiled scripts on storage :crit, js_j2_bytecode_cache, 2026-12-02, 2026-12-03
+    Remote browser mode :crit, js_j3_remote_mode, 2026-11-27, 2026-12-03
+    Automatic local or remote mode :crit, js_j4_auto_mode, 2026-11-27, 2026-12-03
     Script node floods passed the cap :js_defect_node_flood_slab, 2026-12-02, 2026-12-02
+    Home Assistant's real frontend measured :js_ha_real_measure, 2026-12-02, 2026-12-03
+    Custom elements and shadow shim :js_web_components, 2026-12-02, 2026-12-03
+    ES modules and inserted scripts :js_modules, 2026-12-02, 2026-12-03
+    Slow big sites are acceptable :js_decide_slow_big_sites, 2026-12-03, 2026-12-03
+    Lazy function bodies :js_lazy_functions, 2026-12-03, 2026-12-03
+    Home Assistant through general features :js_decide_ha_general_features, 2026-12-03, 2026-12-03
+    Look like Chrome :js_decide_user_agent, 2026-12-03, 2026-12-03
+    Compiled scripts in the store :active, js_store, 2026-12-03, 2026-12-03
+    Home Assistant's frontend fits the P4 :active, js_ha_real_fit, 2026-12-03, 2026-12-03
+    Script time limits per board :active, js_time_limits_per_board, 2026-12-03, 2026-12-03
+    Chrome-like user agent :active, js_user_agent, 2026-12-03, 2026-12-03
     section ci - build and test
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27
@@ -117,7 +137,8 @@ gantt
     Make the repository public :doc_public_repo, 2026-11-27, 2026-11-27
     Choose the test page corpus :doc_corpus_choice, 2026-11-27, 2026-11-27
     Repo cleanup, first pass :doc_repo_cleanup_2026_12, 2026-12-01, 2026-12-01
+    English first :doc_decide_english_first, 2026-12-03, 2026-12-03
 ```
 
-Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-real-bytes-at-cut`, `eng-image-b1c-photo-speed`, `eng-image-b2-decode-executor`, `eng-stream-a2-full-streaming`, `eng-image-fair-share`, `eng-image-png-gif-scaled`, `eng-net-split-dns`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `plat-defect-p4-qemu-alloc-abort`, `plat-epd-e5-s3-qemu`, `plat-epd-e6-fastepd-backend`, `plat-epd-e7-power`, `plat-epd-hardware-gate`, `plat-espnet-block-private`, `plat-spi-panel-hardware-check`, `js-defect-s3-gcc-mismatch`, `js-j1-quickjs-on-p4`, `js-gc-pause-on-p4`, `js-defect-noscript-shown`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-bytecode-cache`, `js-j2-minimal-dom-apis`, `js-j3-remote-mode`, `js-j4-auto-mode`, `js-esphome-p4-handler-time`
+Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-shadow-dom-upstream`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-real-bytes-at-cut`, `eng-image-b1c-photo-speed`, `eng-image-b2-decode-executor`, `eng-stream-a2-full-streaming`, `eng-image-fair-share`, `eng-image-png-gif-scaled`, `eng-net-split-dns`, `eng-svg-path-icons`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `plat-defect-p4-qemu-alloc-abort`, `plat-epd-e5-s3-qemu`, `plat-epd-e6-fastepd-backend`, `plat-epd-e7-power`, `plat-epd-hardware-gate`, `plat-spi-panel-hardware-check`, `plat-defect-p4-tls-internal-ram`, `plat-p4-psram-ceiling`, `plat-real-firmware-bringup`, `js-defect-s3-gcc-mismatch`, `js-j1-quickjs-on-p4`, `js-gc-pause-on-p4`, `js-defect-noscript-shown`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-minimal-dom-apis`, `js-esphome-p4-handler-time`, `js-store-sd-board`, `js-store-hw-time`, `js-lazy-header-trim`, `js-lazy-atoms`, `js-lazy-p4-time`, `js-intl-native`, `js-observers`, `js-defect-p4-js-stack`
 <!-- END GENERATED: timeline -->

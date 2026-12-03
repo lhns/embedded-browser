@@ -104,10 +104,15 @@ jobs:
               - 'Cargo.toml'
               - 'boards/p4-*/**'
               - 'boards/patches/**'
+              - 'boards/shared-real/**'
+              - 'boards/shared-qemu/**'
               - 'docker/p4*'
               - 'scripts/build-firmware.sh'
+              - 'scripts/map-*'
               - 'scripts/esp-*'
               - 'scripts/qemu-p4*'
+              - 'scripts/qemu-tls-*'
+              - 'scripts/tls-*'
               - 'scripts/qemu-patch-*'
               - 'scripts/size-*'
               - 'budget.toml'
@@ -133,11 +138,15 @@ jobs:
               - 'boards/s3-*/**'
               - 'boards/p4-*/**'
               - 'boards/patches/**'
+              - 'boards/shared-real/**'
+              - 'boards/shared-qemu/**'
               - 'scripts/qemu*'
+              - 'scripts/tls-*'
               - 'scripts/build-*'
               - 'scripts/scan-*'
               - 'scripts/esp-*'
               - 'scripts/size-*'
+              - 'scripts/map-*'
               - '.github/workflows/ci.yml'
 
   # The corpus through the core API on 32-bit wasm under a capped heap: fails over the P4
@@ -242,6 +251,15 @@ jobs:
         run: |
           EB_QEMU_IMAGE=eb-p4-build:ci JS=1 SPEED=1 ICOUNT=0 TIMEOUT=2400 OUT_DIR="$PWD/out/qemu-p4-js" \
             scripts/qemu-p4-hello-blitz.sh "$PWD/out/qemu/p4-function-ev-esp32p4" | tee -a "$GITHUB_STEP_SUMMARY"
+      # Whether the P4 QEMU machine can carry the HTTPS test as the S3's does: it needs a NIC
+      # (the S3 uses open_eth). Informational; QEMU says if the machine does not take the NIC.
+      - name: Does QEMU's esp32p4 machine take a NIC?
+        shell: bash
+        run: |
+          { echo '### P4 QEMU NIC probe'; echo '```'
+            docker run --rm --entrypoint bash eb-p4-build:ci -c \
+              'truncate -s 16M /tmp/f.bin; timeout 10 qemu-system-riscv32 -machine esp32p4 -drive file=/tmp/f.bin,if=mtd,format=raw -nic user,model=open_eth -nographic -serial null -monitor none 2>&1; echo "exit $? (124: ran until the timeout)"; qemu-system-riscv32 -machine esp32p4 -nic model=help 2>&1 | head -20' || true
+            echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -306,6 +324,14 @@ jobs:
           EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=js MODES=flash READY_TIMEOUT=1800 OUT_DIR="$PWD/out/qemu-s3-browser-js" \
             scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - run: scripts/size-gate.sh s3-qemu-browser-js out/qemu-s3-browser-js/app.bin
+      # HTTPS through EspNet: a TLS server in the container with a test CA made in this step,
+      # added to the certificate bundle of this (ungated) test image only; the heap during the
+      # handshake and an mDNS try (docs/plat/firmware-size.md). Last: it rebuilds ESP-IDF.
+      - name: Engine over HTTPS on the S3 in QEMU (test CA, TLS heap, .local try)
+        shell: bash
+        run: |
+          EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=https-test MODES=https OUT_DIR="$PWD/out/qemu-s3-browser-https" \
+            scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -319,5 +345,118 @@ jobs:
             out/qemu-s3-browser/*/diff.png
             out/qemu-s3-browser/*/serial.log
             out/qemu-s3-browser/save-image.txt
+            out/qemu-s3-browser/*attribution.txt
+            out/qemu-s3-browser/firmware.map
             out/qemu-s3-browser-js/*/serial.log
             out/qemu-s3-browser-js/save-image.txt
+            out/qemu-s3-browser-js/*attribution.txt
+            out/qemu-s3-browser-js/firmware.map
+            out/qemu-s3-browser-https/*/serial.log
+            out/qemu-s3-browser-https/*/screen.png
+            out/qemu-s3-browser-https/*/https.log
+
+  # The firmware as it would ship, compile-only (no board runs it yet): engine, JS, Wi-Fi, HTTPS
+  # with the certificate bundle, EspNet, the board's panel and GT911 touch (boards/*-real,
+  # docs/plat/firmware-size.md). The map check fails the build if Wi-Fi, mbedTLS, the bundle or
+  # the panel driver is missing from the image, so the size gate measures what would ship.
+  real-p4:
+    needs: changes
+    if: needs.changes.outputs.cross == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Free disk space for the image and the target dir
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: docker/p4.Dockerfile
+          tags: eb-p4-build:ci
+          load: true
+          cache-from: type=gha,scope=p4-image
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/eb-cache
+          key: p4-real-cargo-${{ hashFiles('boards/p4-function-ev-real/Cargo.lock', 'boards/p4-function-ev-real/sdkconfig.defaults', 'boards/p4-qemu-browser/Cargo.lock', 'docker/p4.Dockerfile') }}
+          restore-keys: p4-real-cargo-
+      - name: Build the P4 firmware as it would ship
+        run: |
+          mkdir -p ~/eb-cache/registry ~/eb-cache/target
+          docker run --rm -v "$PWD:/repo" -v ~/eb-cache/registry:/opt/rust/cargo/registry \
+            -v ~/eb-cache/target:/tmp/eb-target -e OUT_DIR=/repo/out -e BOARD=p4-function-ev-real \
+            -e MAP_REQUIRE="esp-hosted mbedtls cert lwip lcd" eb-p4-build:ci \
+            bash /repo/scripts/build-firmware.sh
+          sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
+      - name: Size gate and attribution
+        shell: bash
+        run: |
+          { echo '### p4-function-ev-real'; echo '```'; cat out/p4-function-ev-real-esp32p4/map-attribution.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          scripts/size-gate.sh p4-function-ev-real out/p4-function-ev-real-esp32p4/app.bin | tee -a "$GITHUB_STEP_SUMMARY"
+      # The S3's HTTPS test on the P4 in QEMU (boards/p4-qemu-browser): QEMU's esp32p4 takes an
+      # open_eth NIC (docs/plat/firmware-size.md).
+      - name: Build the P4 QEMU HTTPS test firmware (test CA in its bundle)
+        run: |
+          scripts/tls-test-certs.sh out/tls
+          mkdir -p ~/eb-cache/target-qemu-browser
+          docker run --rm -v "$PWD:/repo" -v ~/eb-cache/registry:/opt/rust/cargo/registry \
+            -v ~/eb-cache/target-qemu-browser:/tmp/eb-target -e OUT_DIR=/repo/out -e BOARD=p4-qemu-browser eb-p4-build:ci \
+            bash /repo/scripts/build-firmware.sh
+          sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
+      - name: P4 in QEMU over HTTPS (TLS heap, .local try, render)
+        shell: bash
+        run: scripts/qemu-p4-browser.sh "$PWD/out/p4-qemu-browser-esp32p4" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: p4-function-ev-real-firmware
+          path: |
+            out/*/app.bin
+            out/*/*.txt
+            out/*/*.lock
+            out/*/sdkconfig
+            out/*/firmware.map
+            out/qemu-p4-browser/serial.log
+            out/qemu-p4-browser/https.log
+
+  real-s3:
+    needs: changes
+    if: needs.changes.outputs.s3 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Free disk space for the image and the target dir
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: docker
+          file: docker/s3.Dockerfile
+          tags: eb-s3:dev
+          load: true
+          cache-from: type=gha,scope=eb-s3
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/eb-s3
+          key: eb-s3-real-${{ hashFiles('boards/s3-real/Cargo.lock', 'boards/s3-real/sdkconfig.defaults', 'docker/s3.Dockerfile') }}
+          restore-keys: eb-s3-real-
+      - name: Build the S3 firmware as it would ship (and scan for stack realignment)
+        run: |
+          mkdir -p .cache/eb-s3 && chmod 777 .cache/eb-s3
+          sudo chown -R 1000:1000 .cache/eb-s3
+          BOARD=s3-real MAP_REQUIRE="wi-fi mbedtls cert lwip lcd" EB_S3_CACHE="$PWD/.cache/eb-s3" scripts/build-s3-hello.sh
+      - name: Size gate and attribution
+        shell: bash
+        run: |
+          { echo '### s3-real'; echo '```'; cat out/s3-real-esp32s3/map-attribution.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          scripts/size-gate.sh s3-real out/s3-real-esp32s3/app.bin | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: s3-real-firmware
+          path: |
+            out/*/app.bin
+            out/*/*.txt
+            out/*/firmware.map

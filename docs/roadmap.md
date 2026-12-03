@@ -89,7 +89,9 @@ Owner calls are the purple shape. A decided owner call is drawn; an open one is 
 ## Ratings
 
 <!-- BEGIN GENERATED: ratings -->
-17 of 17 rated nodes are confirmed by the owner.
+17 of 20 rated nodes are confirmed by the owner.
+
+Not yet confirmed: `js-j2-bytecode-cache`, `js-j3-remote-mode`, `js-j4-auto-mode`.
 <!-- END GENERATED: ratings -->
 
 ## Overview
@@ -101,7 +103,6 @@ flowchart TB
         eng_std_only_esp_idf{{"eng · ✔ Target ESP-IDF<br/>std only"}}
         js_no_js_in_v1{{"js · ✔ No JavaScript<br/>in v1"}}
         plat_boards_p4_first{{"plat · ✔ ESP32-P4<br/>first, then S3"}}
-        js_host_spike[/"js · ✔ Run corpus<br/>scripts in QuickJS"/]
         eng_m0_go_no_go{{"eng · ✔ Go or no-go on<br/>Blitz"}}
         eng_m1_render["eng · ✔ First render<br/>through the core"]
         plat_defect_s3_paint_crash>"plat · ✔ ESP32-S3<br/>crash in first paint"]
@@ -115,19 +116,21 @@ flowchart TB
     end
     subgraph bd_1["Week 49, 2026 (30 Nov - 6 Dec)"]
         js_engine_quickjs_ng{{"js · ✔ QuickJS-ng as<br/>the JS engine"}}
-        js_quickjs_emulated[/"js · ✔ QuickJS runs in<br/>the emulators"/]
         js_decide_j2_design{{"js · ✔ Accept the<br/>page-script design"}}
-        eng_cut_after_style["eng · ✔ Cut the page<br/>after styling it"]
         plat_p4_speed_emulated[/"plat · ✔ ESP32-P4<br/>speed estimated in<br/>QEMU"/]
         js_j2_script_hook["js · ✔ Script hook in<br/>the core"]
         js_shared_budget["js · ✔ Page and<br/>scripts share one<br/>budget"]
         js_j2_quickjs_host["js · ✔ QuickJS script<br/>host and size probe"]
-        js_lean_bindings["js · ✔ Table-driven<br/>bindings for the S3"]
-        js_decide_j2_s3_fonts{{"js · ✔ Choose the S3's<br/>font coverage"}}
         eng_raster_speed[/"eng · ✔ Faster<br/>drawing, same pixels"/]
         eng_paint_fidelity_effects["eng · ✔ Paint fidelity<br/>rules and faster<br/>effects"]
-        eng_design_streaming_images["eng · ✔ Design: stream<br/>parsing, smaller image<br/>decodes"]
         plat_design_epaper["plat · ✔ Design:<br/>e-paper panel support"]
+        eng_net_safety["eng · ✔ Keep public<br/>pages off home devices"]
+        plat_firmware_as_shipped[/"plat · ✔ Firmware<br/>sizes as they would<br/>ship"/]
+        js_ha_real_measure[/"js · ✔ Home<br/>Assistant's real<br/>frontend measured"/]
+        js_web_components["js · ✔ Custom elements<br/>and shadow shim"]
+        js_modules["js · ✔ ES modules and<br/>inserted scripts"]
+        js_lazy_functions["js · ✔ Lazy function<br/>bodies"]
+        js_decide_ha_general_features{{"js · ✔ Home Assistant<br/>through general<br/>features"}}
     end
     subgraph bd_2["Later (blocked or parked)"]
         plat_h1_p4_gate[/"plat · ⛔ First test on<br/>an ESP32-P4 board"/]
@@ -136,10 +139,10 @@ flowchart TB
         plat_m3_s3_firmware["plat · ⛔ Browser<br/>firmware for the<br/>ESP32-S3"]
         js_j2_minimal_dom_apis["js · ⛔ Scripts for<br/>small dashboard pages"]
     end
-    eng_std_only_esp_idf ~~~ js_host_spike
+    eng_std_only_esp_idf ~~~ eng_m0_go_no_go
     js_no_js_in_v1 ~~~ eng_m0_go_no_go
     plat_boards_p4_first ~~~ eng_m0_go_no_go
-    js_host_spike ~~~ eng_m1_render
+    eng_m0_go_no_go ~~~ eng_m1_render
     eng_m0_go_no_go ~~~ plat_defect_s3_paint_crash
     eng_m1_render ~~~ eng_m1_touch_events_forms
     plat_defect_s3_paint_crash ~~~ eng_m1_scroll_strip_cache
@@ -150,24 +153,26 @@ flowchart TB
     js_engine_bakeoff ~~~ eng_truncate_page
     ci_gate_engine_and_device_heap ~~~ eng_truncate_page
     plat_esp_adapters_s3_qemu ~~~ js_engine_quickjs_ng
-    eng_truncate_page ~~~ js_engine_quickjs_ng
-    js_engine_quickjs_ng ~~~ js_quickjs_emulated
-    js_quickjs_emulated ~~~ js_decide_j2_design
-    js_quickjs_emulated ~~~ eng_cut_after_style
-    js_decide_j2_design ~~~ plat_p4_speed_emulated
-    eng_cut_after_style ~~~ js_j2_script_hook
-    plat_p4_speed_emulated ~~~ js_shared_budget
+    eng_truncate_page ~~~ js_decide_j2_design
+    eng_truncate_page ~~~ plat_p4_speed_emulated
+    js_engine_quickjs_ng ~~~ js_j2_script_hook
+    js_decide_j2_design ~~~ js_j2_script_hook
+    plat_p4_speed_emulated ~~~ js_j2_script_hook
+    js_j2_script_hook ~~~ js_shared_budget
     js_j2_script_hook ~~~ js_j2_quickjs_host
-    js_j2_script_hook ~~~ js_lean_bindings
-    js_shared_budget ~~~ js_decide_j2_s3_fonts
-    js_j2_quickjs_host ~~~ eng_raster_speed
-    js_lean_bindings ~~~ eng_raster_speed
-    js_decide_j2_s3_fonts ~~~ eng_paint_fidelity_effects
-    eng_raster_speed ~~~ eng_design_streaming_images
-    eng_raster_speed ~~~ plat_design_epaper
-    eng_paint_fidelity_effects ~~~ plat_h1_p4_gate
-    eng_design_streaming_images ~~~ plat_h2_s3_gate
-    plat_design_epaper ~~~ plat_h2_s3_gate
+    js_j2_script_hook ~~~ eng_raster_speed
+    js_shared_budget ~~~ eng_paint_fidelity_effects
+    js_j2_quickjs_host ~~~ plat_design_epaper
+    eng_raster_speed ~~~ eng_net_safety
+    eng_paint_fidelity_effects ~~~ plat_firmware_as_shipped
+    plat_design_epaper ~~~ js_ha_real_measure
+    eng_net_safety ~~~ js_web_components
+    plat_firmware_as_shipped ~~~ js_modules
+    js_ha_real_measure ~~~ js_lazy_functions
+    js_web_components ~~~ js_decide_ha_general_features
+    js_modules ~~~ plat_h1_p4_gate
+    js_lazy_functions ~~~ plat_h2_s3_gate
+    js_decide_ha_general_features ~~~ plat_h2_s3_gate
     plat_h1_p4_gate ~~~ plat_m2_p4_firmware
     plat_h2_s3_gate ~~~ plat_m3_s3_firmware
     plat_h2_s3_gate ~~~ js_j2_minimal_dom_apis
@@ -178,17 +183,14 @@ flowchart TB
     eng_m1_render --> plat_esp_adapters_s3_qemu
     plat_defect_s3_paint_crash --> plat_esp_adapters_s3_qemu
     js_engine_bakeoff --> js_engine_quickjs_ng
-    js_engine_quickjs_ng --> js_quickjs_emulated
-    js_quickjs_emulated --> js_decide_j2_design
-    js_quickjs_emulated --> plat_p4_speed_emulated
     eng_m1_scroll_strip_cache --> plat_p4_speed_emulated
-    eng_cut_after_style --> plat_p4_speed_emulated
     js_decide_j2_design --> js_j2_script_hook
     js_j2_script_hook --> js_shared_budget
     js_j2_script_hook --> js_j2_quickjs_host
-    js_lean_bindings --> js_decide_j2_s3_fonts
     plat_p4_speed_emulated --> eng_raster_speed
     eng_raster_speed --> eng_paint_fidelity_effects
+    js_ha_real_measure --> js_lazy_functions
+    js_ha_real_measure --> js_decide_ha_general_features
     plat_h1_p4_gate --> plat_m2_p4_firmware
     eng_m1_touch_events_forms --> plat_m2_p4_firmware
     eng_m1_scroll_strip_cache --> plat_m2_p4_firmware
@@ -209,11 +211,11 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design,js_decide_j2_s3_fonts decided
-    class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host mixed
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blobstore_http_cache,js_shared_budget,js_lean_bindings,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,eng_paint_fidelity_effects,eng_design_streaming_images,plat_design_epaper unrated
+    class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design,js_decide_ha_general_features decided
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blobstore_http_cache,js_shared_budget,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,eng_paint_fidelity_effects,plat_design_epaper,eng_net_safety,plat_firmware_as_shipped,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions unrated
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,js_j2_minimal_dom_apis blocked
-    class js_quickjs_emulated,js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_cut_after_style,eng_raster_speed succ
+    class js_engine_bakeoff,js_j2_quickjs_host mixed
+    class js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_raster_speed succ
 ```
 <!-- END GENERATED: overview -->
 
@@ -230,22 +232,23 @@ flowchart TB
 | Storage and HTTP cache | ✔ done · unrated | Pages and their files are kept on storage, so a repeated visit or the back button needs no network. |
 | Compare renders with real browsers | ○ next | The owner compares our rendering with a real browser and signs off. |
 | Touch-operable selects and sliders | ○ next | Let a finger open a drop-down list and pick an option, and drag a slider; Blitz cannot operate either today. |
-| Shadow DOM in Blitz | ⏸ parked | Contribute shadow DOM support to Blitz, the path to running Home Assistant on the device. Tracked, not planned. |
+| Shadow DOM in the engine | ⏸ parked | Real shadow DOM in the engine, so web components keep their own styles and slots; held while the light-DOM shim in PR #93 carries the load. |
 | Fork fix for 64-bit atomics | ⏸ parked | blitz-dom and anyrender use 64-bit atomics everywhere; patching our own fork of them would let us drop the custom target specs. |
 | Fork fix for font file mapping | ⏸ parked | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. |
 | Cut a too-large page short | ✔ done · unrated | A page that is too big for the device's memory is now shown from its start and ends with a note saying it was cut short, instead of being refused or crashing. |
-| Cut the page after styling it | ✔ done · successful | Large pages are now cut after the browser knows what is hidden and what makes a box, so the estimate is closer to the real memory and long articles show more, with the same safety margin. |
 | Lay out text near the screen | ○ next | Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole. |
 | Measure real bytes at the cut | ⏸ parked | Cut a too-large page by the memory it really uses rather than by an estimate from counts, which over-predicts Wikipedia pages by 0.8–2.8 MB and so cuts them shorter than needed. |
 | Faster drawing, same pixels | ✔ done · successful | Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4. |
 | Paint fidelity rules and faster effects | ✔ done · unrated | Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules. |
-| Design: stream parsing, smaller image decodes | ✔ done · unrated | Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time. |
 | Photo page in P4 speed suite | ○ next | Measure how long decoding photos takes on the P4 emulator. |
 | Decode images off the DOM thread | ⏸ parked | If decoding a photo stalls the screen for too long, decode it on another task. |
 | Parse pages while downloading | ⏸ parked | Start reading a page before it has fully downloaded, and stop the download once enough is read. |
 | Fair memory share between images | ○ next | Share image memory fairly so one huge photo doesn't leave the next ones grey. |
 | Shrink large PNG and GIF images | ○ next | Large PNG and GIF images still show grey; shrink them after decoding. |
+| Keep public pages off home devices | ✔ done · unrated | A public website shown on the panel can no longer make it send requests to devices on the home network, or read files on the SD card. |
 | Treat split-DNS home names as local | ⏸ parked | Let a page on a public-looking name that points into the home network reach its own devices. |
+| SVG path icons | ○ next | Draw simple SVG icons (path shapes), which web apps use for every icon; today they are blank. |
+| Password fields show their text | ⚠ open | A password field drew what was typed in clear on every site; it should show bullets and not allow copying. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -261,30 +264,44 @@ flowchart TB
 | FastEPD driver and PaperS3 firmware | ⛔ blocked | The real e-paper driver for the M5Stack PaperS3 and its board firmware. |
 | Sleep for e-paper dashboards | ⛔ blocked | Battery dashboards sleep between updates and wake on a timer or button. |
 | First test on an e-paper board | ⏸ parked | Measure real refresh times, ghosting, grey levels and battery life on a PaperS3. |
-| Block private addresses in EspNet | ○ next | On the device, public pages may not connect to home-network addresses, checked after the name is resolved. |
 | Verify SPI display path on hardware | ⛔ blocked | On a real SPI display, check the transfer-finished signal, the timeout and the recovery path. |
+| Firmware sizes as they would ship | ✔ done · unrated | Builds the P4 and S3 firmware the way it would ship (Wi-Fi, TLS, certificates), shows from the linker map where flash goes, and runs HTTPS in both emulators. Both real images were over the old 8 MiB target. |
+| P4 TLS uses internal RAM | ⚠ open | Each HTTPS fetch on the P4 takes about 17 KB of the scarce internal RAM, against 2 KB on the S3, and nobody knows why. |
+| PSRAM ceiling on a real P4 | ⛔ blocked | Measure how much PSRAM is really free on a P4 board; the 29.6 MiB figure is an estimate and Home Assistant's frontend needs about 53-55 MB. |
+| Boot the real firmware | ⛔ blocked | Boot the full firmware (Wi-Fi, HTTPS, display, touch) on a real board for the first time. |
+| S3 reboots using the flash store | ⚠ open | With the compiled-script store on flash, the S3 emulator reboots as soon as the engine thread uses it. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
-| Run corpus scripts in QuickJS | ✔ done · mixed | On the host, run the small corpus scripts in QuickJS-ng to learn how much memory and which web APIs they need. |
 | Rust JS engines against QuickJS | ✔ done · mixed | The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts. |
 | QuickJS-ng as the JS engine | ✔ done · n/a | The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later. |
-| QuickJS runs in the emulators | ✔ done · successful | Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts. |
 | Mixed GCC releases on the ESP32-S3 | ⚠ open | On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2). |
-| J1 QuickJS on the P4 | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
-| Measure GC pauses on the P4 | ⛔ blocked | Time how long the script engine pauses to clean up a large heap on the real P4, and limit how much memory scripts may take only if that pause is too long. |
+| QuickJS on the P4 board | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
+| Measure garbage-collection pauses on P4 | ⛔ blocked | Time how long the script engine pauses to clean up a large heap on the real P4, and limit how much memory scripts may take only if that pause is too long. |
 | Accept the page-script design | ✔ done · n/a | The owner accepted the design for running page scripts on the device, with scripts on for every site by default. |
 | Script hook in the core | ✔ done · successful ⚠ | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
 | Noscript text shows when scripts run | ⚠ open | A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off. |
 | Page and scripts share one budget | ✔ done · unrated | Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit. |
 | QuickJS script host and size probe | ✔ done · mixed | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. |
-| Table-driven bindings for the S3 | ✔ done · unrated | Make each script-visible property and method cost far less flash, so more of the script features fit on the S3. |
-| Choose the S3's font coverage | ✔ done · n/a | Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit. |
 | Scripts in the board firmware | ○ next | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. |
 | P4 script speed and soak | ⛔ blocked | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. |
-| Cache compiled scripts on storage | ⛔ blocked | Keep compiled scripts on the SD card so pages load faster, but only if the hardware shows that compiling is too slow. |
 | Scripts for small dashboard pages | ⛔ blocked | Give scripts a small DOM and the web calls small dashboards use. |
-| J3 remote browser mode | ⏸ parked | Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer. |
-| J4 auto local or remote mode | ⏸ parked | Pick local or remote rendering for each site automatically. |
 | ESPHome log handler time on P4 | ⛔ blocked | Check in the P4 emulator whether ESPHome's log handler stays under the 200 ms callback limit when its log is full. |
+| Home Assistant's real frontend measured | ✔ done · unrated | Measured how much memory and time Home Assistant's own frontend needs in QuickJS, to see whether the panel could run it. |
+| Custom elements and shadow shim | ✔ done · unrated | Scripts can define their own page elements (custom elements), walk the page with a tree walker, and use a light-DOM stand-in for shadow DOM. |
+| ES modules and inserted scripts | ✔ done · unrated | Pages can use script type=module with import and export, dynamic import(), and scripts that other scripts insert. |
+| Lazy function bodies | ✔ done · unrated | QuickJS keeps a function's compiled body out of memory until the first call, and can drop it again, which saves most of the script memory of big sites. |
+| Home Assistant through general features | ✔ done · n/a | The owner decided there is nothing Home Assistant-specific in the browser or the firmware: the panel opens HA's own URL and HA's stock frontend is supported through general browser features. Remote mode is out. |
+| Compiled scripts in the store | ⏳ waiting | Scripts of 2 KiB or more compile once, are kept on SD or flash with integrity checks, and later loads and lazy function bodies read from the store instead of RAM. |
+| Script store on an SD board | ⛔ blocked | Mount an SD card on a board that has a slot and measure card read and write times for the script store. |
+| Store load times on the P4 | ⛔ blocked | Measure on P4 hardware how much faster a page loads when its compiled scripts are already stored. |
+| Slimmer lazy function headers | ○ next | Keep less debug data in the header each not-yet-loaded function leaves in memory. |
+| Load atoms on demand | ○ next | Keep QuickJS's table of names (atoms) out of memory until a function needs them. |
+| Lazy loading time on the P4 | ○ next | Count instructions in the P4 emulator to see what lazy loading costs in time on the device. |
+| Home Assistant's frontend fits the P4 | ▶ in progress | Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has. |
+| Native Intl in the engine | ○ next | Provide date, number and time-zone formatting (Intl) from native code instead of a script polyfill, which costs about 9.6 MB of memory for the time-zone table alone. |
+| MutationObserver and ResizeObserver | ○ next | Let scripts watch the page for changes and for size changes, as web components and UI libraries expect. |
+| Script time limits per board | ▶ in progress | Give each board its own limits on how long scripts may compile and run, instead of one default. |
+| Chrome-like user agent | ▶ in progress | Every request and navigator.userAgent carry one Chrome-like string with the browser's name at the end. |
+| Script stack overflow on host build | ⚠ open | The 256 KB script stack overflowed while running Home Assistant's frontend on the host build, so the P4 may need a bigger one. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 <!-- END GENERATED: plain-words -->
 
@@ -298,6 +315,12 @@ flowchart TB
 - `eng-lazy-text-layout`: Lay out text near the screen
 - `eng-image-fair-share`: Fair memory share between images
 - `eng-image-png-gif-scaled`: Shrink large PNG and GIF images
+- `js-lazy-header-trim`: Slimmer lazy function headers
+- `js-lazy-atoms`: Load atoms on demand
+- `js-intl-native`: Native Intl in the engine
+- `eng-svg-path-icons`: SVG path icons
+- `js-observers`: MutationObserver and ResizeObserver
+- `js-defect-p4-js-stack`: Script stack overflow on host build
 
 **docker**
 
@@ -306,19 +329,27 @@ flowchart TB
 - `plat-defect-p4-qemu-alloc-abort`: Unexplained 64 MB allocation abort
 - `plat-epd-e5-s3-qemu`: E-paper estimates on S3 emulator
 - `eng-image-b1c-photo-speed`: Photo page in P4 speed suite
-- `plat-espnet-block-private`: Block private addresses in EspNet
+- `plat-defect-p4-tls-internal-ram`: P4 TLS uses internal RAM
+- `plat-defect-s3-flash-store-reboot`: S3 reboots using the flash store
+- `js-lazy-p4-time`: Lazy loading time on the P4
 <!-- END GENERATED: ready-now -->
 
 ## Running
 
 <!-- BEGIN GENERATED: running -->
-_None._
+**host**
+
+- `js-ha-real-fit`: Home Assistant's frontend fits the P4
+- `js-time-limits-per-board`: Script time limits per board
+- `js-user-agent`: Chrome-like user agent
 <!-- END GENERATED: running -->
 
 ## Built, waiting
 
 <!-- BEGIN GENERATED: built-waiting -->
-_None._
+**review of PR #96**
+
+- `js-store`: Compiled scripts in the store
 <!-- END GENERATED: built-waiting -->
 
 ## Waiting on the owner
@@ -332,13 +363,13 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-02.
+Generated on 2026-12-03.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 39 done</summary>
+<details><summary><b>Dec 2026</b>: 51 done, 3 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -353,7 +384,7 @@ Generated on 2026-12-02.
 - `eng-paint-fidelity-effects`: Paint fidelity rules and faster effects (✔ done · unrated). Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules.
 - `eng-raster-speed`: Faster drawing, same pixels (✔ done · successful). Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4.
 - `js-decide-j2-design`: Accept the page-script design (✔ done · n/a). The owner accepted the design for running page scripts on the device, with scripts on for every site by default.
-- `js-decide-j2-s3-flash`: Make room for J2 on S3 (✔ done · n/a). Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed.
+- `js-decide-j2-s3-flash`: Make room for scripts on S3 (✔ done · n/a). Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed.
 - `js-decide-j2-s3-fonts`: Choose the S3's font coverage (✔ done · n/a). Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit.
 - `js-defect-j2-hook-review`: Script hook review gaps (✔ fixed). A review of the script hook found ways for page scripts to use more memory than the page is allowed, and a few rules that were only half enforced.
 - `js-j2-net-streams`: Streaming connections on the network seam (✔ done · unrated). Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods.
@@ -379,6 +410,21 @@ Generated on 2026-12-02.
 - `plat-epd-e2-refresh-model`: Panel backends and refresh policy (✔ done · unrated). Screens get a common driver interface that knows partial and full refreshes, and the browser picks the right one.
 - `plat-epd-e3-page-flip`: Page flipping instead of dragging (✔ done · unrated). On e-paper a swipe turns the page by a screen instead of scrolling smoothly.
 - `plat-epd-e4-sim-panel`: E-paper mode in the simulator (✔ done · unrated). The PC simulator can pretend to be an e-paper screen, with slow refreshes and ghosting, so e-paper can be tested without a board.
+- `plat-espnet-block-private`: Block private addresses in EspNet (✔ done · unrated). On the device, public pages may not connect to home-network addresses, checked after the name is resolved.
+- `doc-decide-english-first`: English first (✔ done · n/a). The owner decided the browser's own text and docs are English first; other languages come later.
+- `eng-defect-damage-hidden-panic`: Hiding script-made nodes panicked (✔ fixed). Hiding a part of the page that scripts had filled, after a tap, crashed the engine and rebooted the device.
+- `js-decide-ha-general-features`: Home Assistant through general features (✔ done · n/a). The owner decided there is nothing Home Assistant-specific in the browser or the firmware: the panel opens HA's own URL and HA's stock frontend is supported through general browser features. Remote mode is out.
+- `js-decide-slow-big-sites`: Slow big sites are acceptable (✔ done · n/a). The owner accepted that big sites load slowly, so lazy function bodies are built and compiled scripts of any site may be stored on SD or flash.
+- `js-decide-user-agent`: Look like Chrome (✔ done · n/a). The owner decided the browser identifies itself like Chrome, because sites such as Home Assistant serve an old build to an unknown browser.
+- `js-ha-real-measure`: Home Assistant's real frontend measured (✔ done · unrated). Measured how much memory and time Home Assistant's own frontend needs in QuickJS, to see whether the panel could run it.
+- `js-j2-bytecode-cache`: Cache compiled scripts on storage (↷ superseded). Keep compiled scripts on the SD card so pages load faster.
+- `js-j3-remote-mode`: Remote browser mode (↷ superseded). Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer.
+- `js-j4-auto-mode`: Automatic local or remote mode (↷ superseded). Pick local or remote rendering for each site automatically.
+- `js-lazy-functions`: Lazy function bodies (✔ done · unrated). QuickJS keeps a function's compiled body out of memory until the first call, and can drop it again, which saves most of the script memory of big sites.
+- `js-modules`: ES modules and inserted scripts (✔ done · unrated). Pages can use script type=module with import and export, dynamic import(), and scripts that other scripts insert.
+- `js-web-components`: Custom elements and shadow shim (✔ done · unrated). Scripts can define their own page elements (custom elements), walk the page with a tree walker, and use a light-DOM stand-in for shadow DOM.
+- `plat-decide-flash-budget`: Flash budget of 12 MiB (✔ done · n/a). The owner set the firmware size budget to 12 MiB for every image on both boards.
+- `plat-firmware-as-shipped`: Firmware sizes as they would ship (✔ done · unrated). Builds the P4 and S3 firmware the way it would ship (Wi-Fi, TLS, certificates), shows from the linker map where flash goes, and runs HTTPS in both emulators. Both real images were over the old 8 MiB target.
 
 </details>
 
@@ -391,7 +437,7 @@ Generated on 2026-12-02.
 - `doc-public-repo`: Make the repository public (✔ done · n/a). The repository is public under MIT OR Apache-2.0, so test pages must be safe to publish.
 - `eng-blitz-builds-esp`: Blitz builds for ESP32 targets (✔ done · mixed). Find out whether Blitz compiles for the P4 and S3, how big the P4 image is, and whether Stylo spawns threads.
 - `eng-m0-go-no-go`: Go or no-go on Blitz (✔ done · n/a). The owner chose go with Blitz: it builds for the P4 with two shallow shims, the image is 6.3 MiB and peak heap is at most 10.5 MB.
-- `eng-m1-host-mvp`: M1 host MVP (↷ superseded). The core engine and simulator render the test pages on a PC, and taps follow links. Split into rendering, input, scrolling and keyboard slices.
+- `eng-m1-host-mvp`: First browser on the host (↷ superseded). The core engine and simulator render the test pages on a PC, and taps follow links. Split into rendering, input, scrolling and keyboard slices.
 - `eng-m1-render`: First render through the core (✔ done · unrated). The core library and the PC simulator load and draw the test pages, redrawing only what changed, within the memory budget.
 - `eng-peak-heap`: Measure peak heap by category (✔ done · successful). Measure how much memory the engine needs for each corpus page, split by what uses it.
 - `eng-raster-estimate`: Estimate raster speed (✔ done · mixed). Time the two software rasterizers on the host to guess how fast the P4 will draw.
@@ -409,9 +455,9 @@ Generated on 2026-12-02.
 - `ci-gate-engine-and-device-heap`: Gate engine heap and device total (✔ done · unrated). The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit.
 - `eng-content-encoding`: gzip and deflate in the core (✔ done · unrated). Pages are fetched compressed, which saves network time and bandwidth, and a tiny compressed file that expands to gigabytes cannot exhaust memory.
 - `eng-cookie-jar`: Cookie jar in the core (✔ done · unrated). Sites that remember a login or a setting through cookies now work, and the cookies that should last are kept across restarts.
-- `eng-decide-dithering`: Decide: dither RGB565 (✔ done · n/a). The owner turned dithering on for the 16-bit colour conversion, since an earlier experiment showed it removes the gradient bands.
-- `eng-decide-dom-nodes-limit`: Decide: node limit default (✔ done · n/a). The owner chose to keep the limit at 20 000 elements.
-- `eng-decide-strip-cache-in-gate`: Decide: strip cache in gate (✔ done · n/a). The owner decided the scroll cache counts as device memory: the gate holds the engine heap to 12 MB and engine plus scroll cache to 18 MB, each measured on its own.
+- `eng-decide-dithering`: Dither images on the panel (✔ done · n/a). The owner turned dithering on for the 16-bit colour conversion, since an earlier experiment showed it removes the gradient bands.
+- `eng-decide-dom-nodes-limit`: Default limit on page elements (✔ done · n/a). The owner chose to keep the limit at 20 000 elements.
+- `eng-decide-strip-cache-in-gate`: Strip cache in the memory gate (✔ done · n/a). The owner decided the scroll cache counts as device memory: the gate holds the engine heap to 12 MB and engine plus scroll cache to 18 MB, each measured on its own.
 - `eng-defect-ledger-light-blocks`: Heap bound light for tiny blocks (✔ fixed). The memory estimate that decides where a too-large page is cut was too low for some page shapes; it is now fitted to many more pages and stays above all of them, at the price of showing less of large articles.
 - `eng-defect-navigation-overlap`: Old page kept during navigation (✔ fixed). Opening a second page parsed it while the first was still in memory, so two pages' worth of memory was needed at once; the old page is now released first.
 - `eng-defect-nodes-over-heap-abort`: Pages over the heap abort (✔ fixed). With the node limit kept at 20 000, a text-heavy page of 12 000 to 20 000 elements is accepted but needs more memory than the P4's engine budget, and the program stops with an out-of-memory error instead of showing a placeholder.
@@ -420,7 +466,7 @@ Generated on 2026-12-02.
 - `eng-fork-text-heap`: Fork: cut text layout heap (✔ done · unrated). Change our Blitz (and if needed Parley) fork so text takes about half the memory, which lets medium-size articles fit on the P4.
 - `eng-load-status`: Load status of the last navigation (✔ done · unrated). Firmware can ask whether the page loaded instead of fetching it a second time to find out.
 - `eng-m1-blobstore-http-cache`: Storage and HTTP cache (✔ done · unrated). Pages and their files are kept on storage, so a repeated visit or the back button needs no network.
-- `eng-m1-onscreen-keyboard`: M1 on-screen keyboard (✔ done · unrated). A small keyboard drawn on the screen lets you type into text fields.
+- `eng-m1-onscreen-keyboard`: On-screen keyboard (✔ done · unrated). A small keyboard drawn on the screen lets you type into text fields.
 - `eng-nav-heap-overhead`: Navigation costs about 1 MB extra (✔ done · unrated). Opening a page right after a heavy one used about 1 MB more memory than opening it fresh, because the old page was still in memory while the new one downloaded; the old page is now freed first.
 - `eng-truncate-page`: Cut a too-large page short (✔ done · unrated). A page that is too big for the device's memory is now shown from its start and ends with a note saying it was cut short, instead of being refused or crashing.
 - `js-engine-bakeoff`: Rust JS engines against QuickJS (✔ done · mixed). The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts.
@@ -430,6 +476,7 @@ Generated on 2026-12-02.
 - `js-rust-engine-viperjs`: ViperJS as the device JS engine (✖ dead end). Check whether ViperJS, a young dependency-free JavaScript engine written in Rust with heap and time budgets, could replace QuickJS-ng on the device.
 - `plat-esp-adapters-s3-qemu`: Engine on the ESP32-S3 in QEMU (✔ done · successful). The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot.
 - `ci-house-pins-and-cache`: CI pin checks and pinned actions (✔ done · unrated). CI fails when the Blitz, Parley and fearless_simd fork pins differ between the root and board manifests or when two stylo versions are built; third-party actions are pinned by commit; the over-limit GitHub cache was pruned to the newest entries.
+  - pin-project-lite 0.2.19 after 0.2.18 was yanked, all six lockfiles (2026-12-03)
 - `ci-keyboard-heap-gate`: Keyboard in the heap gate (✔ done · unrated). The memory test now shows the on-screen keyboard and checks that the device still fits.
 - `eng-cache-stale-on-error`: Stale copy on network error (✔ done · unrated). With the network down, a page you visited before still opens instead of an error.
 - `eng-cut-after-style`: Cut the page after styling it (✔ done · successful). Large pages are now cut after the browser knows what is hidden and what makes a box, so the estimate is closer to the real memory and long articles show more, with the same safety margin.
@@ -456,9 +503,9 @@ Generated on 2026-12-02.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 66 nodes (52 done, 6 next, 7 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 26 nodes (14 done, 3 next, 8 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 35 nodes (20 done, 3 next, 6 blocked, 2 parked, 4 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 69 nodes (53 done, 1 in progress, 7 next, 7 parked, 1 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 32 nodes (17 done, 4 next, 10 blocked, 1 parked)
+- [js - JavaScript](roadmap/tracks/js.md): 54 nodes (27 done, 4 in progress, 9 next, 7 blocked, 7 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
-- [doc - documentation](roadmap/tracks/doc.md): 4 nodes (4 done)
+- [doc - documentation](roadmap/tracks/doc.md): 5 nodes (5 done)
 <!-- END GENERATED: tracks -->

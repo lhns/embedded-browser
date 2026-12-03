@@ -262,6 +262,8 @@ pub struct HostCx<'a> {
     pub net: &'a mut dyn HostNet,
     /// The engine clock in milliseconds.
     pub now_ms: u64,
+    /// [`Config::user_agent`](crate::Config::user_agent): what `navigator.userAgent` says.
+    pub user_agent: &'a str,
     /// The board's log.
     pub log: &'a mut dyn FnMut(LogLine),
 }

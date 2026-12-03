@@ -1,0 +1,76 @@
+[package]
+name = "p4-function-ev-real"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "The P4 Function-EV firmware as it would ship (compile-only until H1): engine, JS, Wi-Fi through esp-hosted on the C6, HTTPS with the certificate bundle, MIPI-DSI panel, GT911 touch"
+publish = false
+
+# Its own workspace: this crate builds for the ESP-IDF targets only (excluded from the host workspace).
+[workspace]
+
+[[bin]]
+name = "p4-function-ev-real"
+harness = false
+
+[dependencies]
+# The P4 ships the core's default fonts.
+embedded-browser = { path = "../../crates/embedded-browser" }
+embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
+# bindgen: rquickjs-sys ships no bindings for the ESP targets (scripts/esp-cc-env.sh sets it up).
+# js-lazy-functions: the P4's `js` turns it on (ADR 0018). Modules and web components stay at
+# their defaults (off), as in boards/p4-function-ev.
+embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen", "js-lazy-functions"] }
+esp-idf-svc = "0.54"
+
+[build-dependencies]
+embuild = { version = "0.33.7", features = ["espidf"] }
+
+[package.metadata.esp-idf-sys]
+esp_idf_sdkconfig_defaults = ["sdkconfig.defaults"]
+
+# The DSI panel constructor (components/eb_board), in C against esp_lcd.
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["components"]
+
+# Wi-Fi: the P4 has no radio. esp_wifi_remote gives it the esp_wifi API (esp-idf-svc's
+# EspWifi on the P4), forwarded by esp-hosted (pulled in by esp_wifi_remote for the P4) over SDIO
+# to the C6 on the Function-EV, which runs the esp-hosted slave firmware.
+# Pinned (no component lock is committed): the versions the first CI build resolved, 2026-12-02.
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp_wifi_remote", version = "==1.6.5" }
+
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp_hosted", version = "==3.1.0" }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+debug = false
+
+[profile.dev]
+opt-level = "s"
+
+# The same patches as boards/s3-qemu-browser and boards/p4-function-ev (keep the revisions in step with them and the root
+# Cargo.toml): memmap2 stand-in, the fearless_simd Xtensa alignment fork (ADR 0007), and the
+# Blitz and Parley forks (ADR 0009).
+[patch.crates-io]
+memmap2 = { path = "../patches/memmap2" }
+fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee879ad754aa93cac9fa90b3b3b99e49279" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c" }
+parley = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
+parley_engine = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
+fontique = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
+parley_data = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
+# Our jpeg-decoder fork (ADR 0009): decodes on the calling thread, no worker threads.
+jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
+# Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng
+# fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
+# bodies out of RAM until their first call. Without the feature the C is stock QuickJS-ng.
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "932e6e1c294aa07cd34851305b5cf88d028ab9b9" }

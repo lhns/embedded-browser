@@ -191,10 +191,6 @@ fn connect(
     };
     let mut req = url.as_str().into_client_request()?;
     let headers = req.headers_mut();
-    headers.insert(
-        "User-Agent",
-        HeaderValue::from_static("embedded-browser-sim/0.0"),
-    );
     for (k, v) in &request.headers {
         // The handshake is tungstenite's, and nothing is compressed.
         if k.eq_ignore_ascii_case("accept-encoding")

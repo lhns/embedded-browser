@@ -1,0 +1,56 @@
+# ESP32-P4 in Espressif's QEMU, test only (the HTTPS test, scripts/qemu-p4-browser.sh). Engine
+# settings as boards/p4-function-ev-real; the QEMU parts as boards/p4-function-ev's
+# sdkconfig.defaults.qemu and boards/s3-qemu-browser.
+
+# 16 MB flash. The partition table (partitions.csv, ~14 MB factory app) is written by espflash
+# (espflash.toml, `--partition-table`), not by the ESP-IDF build: esp-idf-sys generates the CMake
+# project in the target dir, where a relative CONFIG_PARTITION_TABLE_CUSTOM_FILENAME isn't found.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# PSRAM as part of the malloc heap. With a 4096-byte threshold Stylo's many small allocations
+# filled the S3's internal RAM (446 of 457 KB before the first paint), so only tiny ones stay
+# internal now; 96 KB of internal RAM stays reserved for DMA, Wi-Fi and internal-only allocations.
+# On the S3 this also puts small Arcs in PSRAM: it needs the software-atomics target there.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=98304
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# The engine thread's 512 KB stack is allocated in PSRAM (see src/main.rs).
+CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
+
+# Big stacks: the main task only spawns the engine thread, but Rust std needs headroom.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=32768
+CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=32768
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=8192
+
+# Rendering runs for seconds on one core: don't trip the idle-task watchdog.
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=n
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
+CONFIG_FREERTOS_HZ=1000
+
+# ESP32-P4 Function-EV / Guition JC1060P470: 32 MB in-package hex PSRAM at 200 MHz.
+CONFIG_SPIRAM_SPEED_200M=y
+# Chip revision: ESP-IDF v5.5 builds for v3.01+ silicon by default and such an image doesn't boot
+# on v0.x/v1.x chips (and vice versa). For an older board (check with `espflash board-info`),
+# add sdkconfig.defaults.p4-rev1; see docs/m0/esp-build-results.md.
+
+# TLS: dynamic record buffers in PSRAM, the full certificate bundle (as boards/s3-qemu-browser).
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+
+# `.local` names (homeassistant.local): lwIP sends them as mDNS queries to 224.0.0.251:5353, so
+# getaddrinfo, and with it esp_http_client, resolves them. No mDNS responder component needed.
+CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES=y
+
+# QEMU only. QEMU's esp32p4 fails the PSRAM chip probe: boot on without it, main() adds the window.
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+# Every malloc tries PSRAM first (as sdkconfig.defaults.qemu of boards/p4-function-ev).
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0
+# The OpenCores Ethernet MAC that QEMU emulates (-nic user,model=open_eth), as on the S3.
+CONFIG_ETH_USE_OPENETH=y
+# The job's throwaway test CA (made per run by scripts/qemu-p4-browser.sh) joins the bundle.
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="/repo/out/tls/ca.pem"

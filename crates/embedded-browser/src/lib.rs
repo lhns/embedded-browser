@@ -185,7 +185,18 @@ pub struct Config {
     /// with the hardware RNG and keep it in NVS. `None` (the default): no compiled code is
     /// kept, scripts are compiled at every load.
     pub store_secret: Option<StoreSecret>,
+    /// The one user agent: the `User-Agent` header of every `http(s)` and `ws(s)` request (the
+    /// core adds it, so each [`Net`] sends it as given) and `navigator.userAgent` in scripts.
+    /// Looks like Chrome so sites send their modern pages ([`DEFAULT_USER_AGENT`]).
+    pub user_agent: String,
 }
+
+/// The default [`Config::user_agent`]: Chrome's form with this crate's version at the end.
+pub const DEFAULT_USER_AGENT: &str = concat!(
+    "Mozilla/5.0 (X11; Linux) AppleWebKit/537.36 (KHTML, like Gecko) ",
+    "Chrome/130.0.0.0 Safari/537.36 embedded-browser/",
+    env!("CARGO_PKG_VERSION")
+);
 
 /// How a swipe scrolls the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -278,6 +289,7 @@ impl Default for Config {
             paint_quality: PaintQuality::Exact,
             scroll: ScrollMode::Drag,
             store_secret: None,
+            user_agent: DEFAULT_USER_AGENT.into(),
         }
     }
 }
@@ -513,6 +525,7 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
             config.limits.cookies_per_domain,
             config.limits.cookie_bytes,
         ));
+        wire.user_agent.clone_from(&config.user_agent);
         if store.enabled()
             && let Some(saved) = store.get(cookies::STORE_KEY)
         {

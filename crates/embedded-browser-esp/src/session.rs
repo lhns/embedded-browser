@@ -113,7 +113,6 @@ pub fn ws_request(
     url: &str,
     headers: &[(String, String)],
     protocols: &[String],
-    user_agent: &str,
 ) -> Result<(WsRequest, Target), String> {
     let url = match url.strip_prefix("http") {
         Some(rest) => format!("ws{rest}"),
@@ -140,7 +139,7 @@ pub fn ws_request(
         path.push('?');
         path.push_str(q);
     }
-    let mut sent = vec![("User-Agent".to_owned(), user_agent.to_owned())];
+    let mut sent = Vec::new();
     for (k, v) in headers {
         if k.eq_ignore_ascii_case("accept-encoding")
             || k.to_ascii_lowercase().starts_with("sec-websocket-")

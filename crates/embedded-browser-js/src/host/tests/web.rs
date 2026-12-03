@@ -412,3 +412,15 @@ fn a_file_page_may_push_state_to_another_file_path() {
     }
     assert_eq!(*log.borrow(), ["ok file:///sd/b.html"]);
 }
+
+#[test]
+fn a_password_field_gives_scripts_its_real_value() {
+    let mut p = Page::open("<input id=i type=password value=hunter2><script>0</script>");
+    let got = p.run(
+        "const i = document.getElementById('i');
+         console.log(i.value, i.type);
+         i.value = 'pässwörd';
+         console.log(i.value, i.value.length);",
+    );
+    assert_eq!(got, ["hunter2 password", "pässwörd 8"]);
+}
