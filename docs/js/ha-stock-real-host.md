@@ -18,7 +18,7 @@ The gate measurement after modules, custom elements and the shadow shim, and laz
   - strip cache 2.4 MB;
   - **total 54.9 MB**, peak 55.2 MB.
 
-  The stub harness measured 38.9 MB of JS heap at rest. That figure carried its JS stub DOM and 5.3 MB of fixtures, so the real host holds about 15 MB more of HA's own JS state. The cause is not traced (see [open items](#open)).
+  The stub harness measured 38.9 MB of JS heap at rest. That figure carried its JS stub DOM and 5.3 MB of fixtures, which suggested about 15 MB more of HA's own JS state. The census below traces it: 9.55 MB is HA's `Intl` time-zone table, and the stub held less of its own share than assumed (see [Capped fit and heap census](#capped-fit-and-heap-census)).
 - **Time on the host, 64-bit:**
   - start-up 3.9–5.5 s of work, of which 1.1–1.4 s compile;
   - a state push 35–39 ms;
@@ -137,9 +137,9 @@ At rest is after the scenario, by the host's own periodic collections; `--heap-r
 | shapes | 7 690 (1.6 MB) |
 | node wrappers | 2 885, with 1 107 listeners and 100 detached roots kept |
 
-- **Against the stub harness:** the harness's 38.9 MB at rest held its JS stub DOM (about 2.3 MB of nodes) and 5.28 MB of fixtures, so HA's own share was about 31 MB. The real host holds 46.0 MB with a native DOM, about 15 MB more.
+- **Against the stub harness:** the harness's 38.9 MB at rest held its JS stub DOM (about 2.3 MB of nodes) and 5.28 MB of fixtures, so HA's own share was about 31 MB. The real host holds 46.0 MB with a native DOM, about 15 MB more. The census below corrects this: at rest the stub held about 3.3 MB of its own, not 7.6, and the real gap is mostly the `Intl` time-zone table (9.55 MB).
 - The blobs are the same and the functions read are similar, so the difference is data: objects, arrays and strings.
-- 111 000 arrays and 215 000 objects for a page of 2 885 wrapped nodes point at state built per state or per template part, not at the DOM bindings. This was not traced further (open item 1).
+- The 111 000 arrays are mostly HA's `Intl` time-zone table: 89 268 four-element arrays, 9.55 MB at 32-bit ([census](#census-real-host-against-the-stub-harness-32-bit-at-rest-every-idle-body-evicted-after-a-gc)).
 - **32-bit against 64-bit:** the JS heap is 0.70× (QuickJS's 8-byte against 16-byte `JSValue`), and the engine and page 0.75×. Both are close to what the docs saw (code 0.83×, engine 0.75–0.8×).
 
 ## Time
@@ -228,7 +228,7 @@ Which UA the browser sends is a general web-compatibility choice, and it affects
 |---|---|---|
 | Shadow DOM in the engine: slots, scoping, retargeting, `composedPath` (ADR 0017) | card contents outside the cards; labels under buttons; the tap reaches the card instead of the icon; probably the empty first screen | 4–8 weeks (home-assistant-real.md wall (a)) |
 | SVG paths | 40 blank icons | about 1 week |
-| the JS heap | 46 MB at 32-bit, the binding problem | first trace it (open item 1, days); no known engine lever closes 20+ MB |
+| the JS heap | 44.5 MB at 32-bit at the minimal cap | traced ([census](#capped-fit-and-heap-census)): native `Intl` removes 9.55 MB, blobs on SD 7.0 MB; together still 12 MB over |
 | start-up time | 45–126 s on the P4 estimate | bytecode cache (1–2 weeks) saves the compile only (13–32 s) |
 | password masking | `type=password` shows its text (every site) | days, in the engine (Blitz fork) |
 | user agent | default UA gets the broken ES5 build | owner decision; hours |
@@ -254,6 +254,31 @@ Not added to the tree here; for the owner or the coordinator.
 3. P4 time is an estimate from host time with one factor. The P4 run (QEMU) needs the whole frontend in flash.
 
 
+## Rerun
+
+On the host, against a test instance only. `<s>` is a scratch directory.
+
+```sh
+docker run -d --name eb-ha -p 127.0.0.1:18123:8123 -v <s>/config:/config ghcr.io/home-assistant/home-assistant:2026.11.3   # configuration.yaml: default_config:, demo:
+# onboarding: POST /api/onboarding/users, /auth/token, then /api/onboarding/{core_config,analytics,integration}
+cargo build --release -p embedded-browser-sim --features js-lazy-functions
+UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+SIM="target/release/embedded-browser-sim --js --log --stats --no-keyboard --user-agent $UA --cache-dir <s>/c \
+  --limit page_heap=400M --limit js_heap=200M --limit script_bytes=4M --limit subresources=2000 \
+  --limit dom_nodes=200000 --limit subresource_bytes=8M --js-option load_ms=600000 --js-option script_ms=60000 \
+  --js-option callback_ms=60000 --js-option interrupts=1000 --js-option stream_queue=4194304 --js-option stack=1048576"
+# log in once through HA's page (the store keeps the tokens):
+$SIM --headless http://127.0.0.1:18123/ --out login.png --wait 8000 --type test --tap 500,318 --type <password> \
+  --tap 355,387 --tap 528,457 --wait 30000
+# Overview, with a push from outside during the last wait (REST light/toggle) and --trace to place it:
+$SIM --headless http://127.0.0.1:18123/ --out ov.png --trace --heap-report --wait 25000 --wait 15000
+# Lights, the toggle as the harness fired it (an --eval file dispatching `action` on the tile icon):
+$SIM --headless http://127.0.0.1:18123/light --out lt.png --trace --wait 20000 --eval tap.js --wait 4000
+docker rm -f eb-ha
+```
+
+32-bit: the same build for `i686-unknown-linux-gnu` in `rust:1-slim-bookworm` (`gcc-multilib`, `python3`), run in `debian:bookworm-slim` (`libc6-i386`, `lib32gcc-s1`) with `--network container:eb-ha` against `http://127.0.0.1:8123/`. Log in there once the same way, since tokens belong to their origin.
+
 ## Capped fit and heap census
 
 Date: 2026-12-03. A fresh `eb-ha` container from the same image (`sha256:24e541ddae5818bf8eb27898b9ba00d0c344a655aa5097e9e9bd4b19356be847`, HA 2026.11.3, `default_config:` and `demo:`, 125 entities), removed afterwards with its image. No real install was contacted.
@@ -273,12 +298,12 @@ Date: 2026-12-03. A fresh `eb-ha` container from the same image (`sha256:24e541d
   - translations 0.36 MB.
 
   Nothing was fixed. The counters and the census were added for measurement.
-- **Time at the equivalent cap (64-bit):**
-  - start-up 6.8–7.4 s of work, the same as uncapped in the same session (6.8–7.7 s);
-  - a push 30–45 ms;
-  - the tap 0.41–0.49 s of work, largest tick 102–132 ms.
+- **Time at the equivalent cap (64-bit, warm cache):**
+  - start-up 4.8–7.3 s of work (median 5.2 s), against 4.3–5.4 s uncapped;
+  - a push 28–51 ms;
+  - the tap 0.38–0.75 s of work, largest tick 95–161 ms.
 
-  On the P4 by the docs' factor that is about 78–171 s, 0.35–1.0 s, and 4.7–11 s. The extra collections (8 against 5) do not show above the noise.
+  On the P4 by the docs' factor that is about 55–168 s, 0.3–1.2 s, and 4.4–17 s. The extra collections (8 against 5) stay within the noise.
 - **Fit verdict against 24 MB: no.** At the minimal working cap the page needs 53–55 MB, 2.2–2.3× the budget. The levers measured here do not close the gap:
   - native `Intl` removes the 9.55 MB time-zone table;
   - blobs on SD remove 7.0 MB;
@@ -318,7 +343,7 @@ Date: 2026-12-03. A fresh `eb-ha` container from the same image (`sha256:24e541d
 | `page_heap` | runs | result |
 |---|---|---|
 | 52 MB | 1 | **fails at load:** 7 of 26 cards. The facade refused DOM writes, and Lit failed on null nodes; nothing names the cause in the log |
-| 54 MB | 1 | renders. The push never shows; the tap's dialog render gets `page heap exhausted` and the dashboard falls to 1 card |
+| 54 MB | 1 | renders. The push did not show within the wait (at 58 MB it also showed late once); the tap's dialog render gets `page heap exhausted` and the dashboard falls to 1 card |
 | 55 MB | 1 | renders, push and dialog, but 3 refused writes during the tap (degraded) |
 | 56 MB | 3 | one refused write during the tap in both complete runs; 5 662 nodes after it instead of 6 183 (degraded). The third run's load was slowed by a parallel build (no verdict) |
 | **57 MB** | 2 | **passes** both runs: no refused write, 6 183 nodes |
@@ -343,7 +368,7 @@ Uncapped, at 4 collections, the pacer's floor (live + limit/64, about 6 MB at a 
 
 ### Census: real host against the stub harness (32-bit, at rest, every idle body evicted, after a GC)
 
-MB. Host: the Overview at rest. Stub: `ha_time` on the Chrome-derived fixtures (the run behind lazy-functions.md's 38.9 MB), wasm32. The QuickJS rows are requested bytes (`JS_ComputeMemoryUsage`). The allocator rows differ by allocator (glibc against wasm dlmalloc).
+MB. Host: the Overview at rest. Stub: the brief named `ha_real`, which measures bytecode only; the page run of the stub harness is `ha_time` (the run behind lazy-functions.md's 38.9 MB), wasm32. Its fixtures come from an earlier `eb-ha` instance of the same image; all 134 chunk names (content hashes) exist in this container. The QuickJS rows are requested bytes (`JS_ComputeMemoryUsage`). The allocator rows differ by allocator (glibc against wasm dlmalloc).
 
 | category | host | host without `tzData` | stub | host − stub |
 |---|---|---|---|---|
@@ -369,7 +394,7 @@ MB. Host: the Overview at rest. Stub: `ha_time` on the Chrome-derived fixtures (
 - **The difference is `tzData`.**
   - Dropping it in place collected 9.55 MB: 89 720 objects, 446 340 array elements, 269 362 blocks (about 107 B per transition at 32-bit).
   - Without it the host's QuickJS heap is the stub's within 0.5 MB, although the stub's heap still holds its fixtures (about 2.9 MB of strings) and its JS DOM (0.43 MB).
-  - Allowing for those, the host keeps about 1 MB more of HA's own state: the icon packs (0.6 MB) and the native DOM's per-node JS objects.
+  - Allowing for those, the host keeps 1.5 MB (requested bytes) to 2.8 MB (`malloc_size`) more of HA's own state: the icon packs (0.6 MB) and the native DOM's per-node JS objects.
 - **The earlier "about 15 MB" was too high.** It subtracted 7.6 MB for the stub's DOM and fixtures, but at rest the stub holds about 3.3 MB of them.
 - **Allocator overhead is a quarter of the QuickJS heap** (10.9 of 36.8 MB): 755 000 blocks at 8 B each plus glibc's rounding. A device allocator (TLSF in PSRAM) has a per-block header too, so this is not a host artefact. Small blocks are its cost. `tzData` alone is 270 000 of them.
 
@@ -381,58 +406,36 @@ MB. Host: the Overview at rest. Stub: `ha_time` on the Chrome-derived fixtures (
 | **the shim's CSS copies per sheet and tag** | **real, small, bounded; not fixed** | 76 distinct scoped styles. Each scoped text is held as the `Keep::Styles` key (an atom, 0.11 MB in all), again in each sheet's per-tag entry (about 0.11 MB), and as the `<style>` text in the DOM (150 KB with the page's own styles), besides Stylo's parsed rules. About 0.2 MB in JS is redundant; it is freed with the last use and capped at 256 styles. Keying by a hash would remove it; recommended, not done (under 1 % of the budget, and not a leak) |
 | **`Intl` polyfill and time-zone data** | **real, HA's, the largest item** | QuickJS has no `Intl`, so HA installs formatjs and loads `add-all-tz.json` (1.35 MB). `Intl.DateTimeFormat.tzData`: 452 zones, 89 268 transitions, 9.55 MB collected when dropped. The locale data of all polyfills (`localeData`): 0.29 MB. The remedy is native `Intl` (home-assistant-real.md wall 5b, 2–3 weeks), which moves this to flash |
 | **translations and icons kept as strings** | **real, small, HA's** | Translations: three files (283 KB of JSON) parse to 0.36 MB. The stub held the same, so they are not in the diff. Icons: the Overview fetched 11 MDI packs (582 KB of JSON), 0.61 MB parsed (re-fetched and kept in a probe; the delta at the next report) |
-| **what HA caches when `indexedDB` is missing** | **real: the icon packs stay** | In the shipped `ha-icon`, a fetched pack waits in a module-level map until a debounced write copies it into IndexedDB. Only that write's transaction deletes it from the map. Without `indexedDB` the store's `open` throws (the two logged rejections), the transaction never runs, and every pack the page touched stays for its life: 0.6 MB here, up to 3.25 MB if all packs are touched. Chrome on a cold start holds them too, until the write. Nothing else HA does depends on IndexedDB on this page |
+| **what HA caches when `indexedDB` is missing** | **real: the icon packs stay** | In the shipped `ha-icon`, a fetched pack waits in a module-level map until a debounced write copies it into IndexedDB. Only that write's transaction deletes it from the map. Without `indexedDB` the store's `open` throws (the two logged rejections), the transaction never runs, and every pack the page touched stays for its life: 0.6 MB here, up to 3.25 MB if all packs are touched. Chrome on a cold start holds them too, until the write. In the loaded chunks `ha-icon` is the only importer of the IndexedDB module |
 
 No suspect is a leak in our code, so nothing was fixed. The census tooling is the change.
 
 ### Time at the cap (64-bit)
 
-The 32-bit cap does not carry to 64-bit, where the heap is 1.48× larger. The equivalent cap gives the same headroom over the heap at rest (meter limit minus used: 4.8 MB at 32-bit). That is `page_heap` = 79 MB: meter limit 69.0 MB, used 66.8 MB. All four runs passed the oracle (6 183–6 189 nodes after the tap, push and dialog seen). Native Windows x86_64 release, wall clock, on a machine shared with other builds. This session's uncapped start-up (6.8–7.7 s) is above the earlier 3.9–5.5 s for that reason, so compare within the session.
+The 32-bit cap does not carry to 64-bit, where the heap is 1.48× larger. The equivalent cap gives the same headroom over the heap at rest (meter limit minus used: 4.8 MB at 32-bit). That is `page_heap` = 79 MB: meter limit 69.0 MB, used 66.8 MB. Every capped run passed the oracle (6 183–6 189 nodes after the tap, push and dialog seen, no refused write).
 
-| | uncapped (3 runs) | **capped at 79 MB** (4 runs) | P4 estimate (×11.5–23) |
+Native Windows x86_64 release, wall clock, on a machine shared with other builds. Runs alternated, capped and uncapped. Each started from a copy of one warm HTTP cache, as the earlier measurement's runs did. With a fresh cache dir per run, start-up measured 6.8–7.7 s both capped and uncapped: cold-cache runs, not comparable to the earlier 3.9–5.5 s.
+
+| warm cache | uncapped (4 runs) | **capped at 79 MB** (5 runs) | P4 estimate, capped (×11.5–23) |
 |---|---|---|---|
-| Overview start-up, work | 6.80–7.70 s | **6.75–7.43 s** (one run 14.9 s under load) | **78–171 s** |
-| of which compile | 1.18–1.30 s | 1.07–1.27 s | 12–29 s |
+| Overview start-up, work | 4.3–5.4 s (one 9.8 s) | **4.8–7.3 s** (median 5.2) | **55–168 s** |
+| of which compile | 1.07–1.58 s | 1.17–1.95 s | 13–45 s |
 | collections in start-up | 5 | 8 | |
 | eviction passes, bodies evicted | 0 | 5, about 9 200 | |
-| push (largest tick) | 34–39 ms (one 1.9 s stall) | **30–45 ms** | **0.35–1.0 s** |
-| tap opening more-info: work over 8 s (largest tick) | 0.42–0.57 s (113–133 ms) | **0.41–0.49 s (102–132 ms)** | **4.7–11 s (1.2–3.0 s)** |
+| push (largest tick) | 35–43 ms | **28–51 ms** | **0.32–1.2 s** |
+| tap opening more-info: work over 8 s (largest tick) | 0.34–0.62 s (98–134 ms) | **0.38–0.75 s (95–161 ms)** | **4.4–17 s (1.1–3.7 s)** |
 
-- **The GC cost of the cap does not show.** Three more collections in start-up cost about 15 M host instructions each (home-assistant-real.md), tens of ms on the host, within the run-to-run spread. On the P4 that is 0.2–0.4 s more of the 78–171 s.
-- **Body reloads after eviction** are copies from the blob in RAM, so they also stay within the noise.
-- **The verdict on time stands:** start-up is 15–35× past J2's 5 s load budget, and a push is past the 200 ms callback budget at IPC 0.5.
+- **The cap's cost is within the noise:** the capped median start-up is about 0.3 s above the uncapped one, and compile time, which the cap does not touch, varies as much.
+  - Three more collections in start-up cost about 15 M host instructions each (home-assistant-real.md), tens of ms on the host; on the P4 that is 0.2–0.4 s.
+  - Body reloads after eviction are copies from the blob in RAM.
+- **The verdict on time stands:** start-up is 11–34× past J2's 5 s load budget, and a push passes the 200 ms callback budget.
 
 ### Rerun
 
-As [Rerun](#rerun) above, with these changes:
+As the first [Rerun](#rerun), with these changes:
 - `--limit page_heap=57M` (32-bit) or `79M` (64-bit), and no `js_heap`, `dom_nodes` or `stream_queue` above the defaults or 256 KB;
 - `--seed-storage http://127.0.0.1:8123 hassTokens <file>` with a token from the refresh grant (`hassUrl` the page's origin, `clientId` the onboarding client), instead of logging in through the page;
 - the steps `--wait 150000 --eval census.js --eval state.js --wait 30000 --eval state.js --eval tap.js --wait 10000 --eval state.js --eval census.js`, with the REST toggle 5 s after the census line;
 - `--heap-report` for the census. A probe that empties `Intl.DateTimeFormat.tzData` in place, followed by an empty `--eval`, reads its size.
 
 The stub side: `cargo build --release -p js-spike --example ha_time --features lazy --target wasm32-wasip1`, then run it under Node's WASI on `<s>/fe` with `index-time.html` and `fx.json` (set `EB_MODULES` in the WASI env for the module list).
-
-## Rerun
-
-On the host, against a test instance only. `<s>` is a scratch directory.
-
-```sh
-docker run -d --name eb-ha -p 127.0.0.1:18123:8123 -v <s>/config:/config ghcr.io/home-assistant/home-assistant:2026.11.3   # configuration.yaml: default_config:, demo:
-# onboarding: POST /api/onboarding/users, /auth/token, then /api/onboarding/{core_config,analytics,integration}
-cargo build --release -p embedded-browser-sim --features js-lazy-functions
-UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
-SIM="target/release/embedded-browser-sim --js --log --stats --no-keyboard --user-agent $UA --cache-dir <s>/c \
-  --limit page_heap=400M --limit js_heap=200M --limit script_bytes=4M --limit subresources=2000 \
-  --limit dom_nodes=200000 --limit subresource_bytes=8M --js-option load_ms=600000 --js-option script_ms=60000 \
-  --js-option callback_ms=60000 --js-option interrupts=1000 --js-option stream_queue=4194304 --js-option stack=1048576"
-# log in once through HA's page (the store keeps the tokens):
-$SIM --headless http://127.0.0.1:18123/ --out login.png --wait 8000 --type test --tap 500,318 --type <password> \
-  --tap 355,387 --tap 528,457 --wait 30000
-# Overview, with a push from outside during the last wait (REST light/toggle) and --trace to place it:
-$SIM --headless http://127.0.0.1:18123/ --out ov.png --trace --heap-report --wait 25000 --wait 15000
-# Lights, the toggle as the harness fired it (an --eval file dispatching `action` on the tile icon):
-$SIM --headless http://127.0.0.1:18123/light --out lt.png --trace --wait 20000 --eval tap.js --wait 4000
-docker rm -f eb-ha
-```
-
-32-bit: the same build for `i686-unknown-linux-gnu` in `rust:1-slim-bookworm` (`gcc-multilib`, `python3`), run in `debian:bookworm-slim` (`libc6-i386`, `lib32gcc-s1`) with `--network container:eb-ha` against `http://127.0.0.1:8123/`. Log in there once the same way, since tokens belong to their origin.
