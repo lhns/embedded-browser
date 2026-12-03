@@ -1,0 +1,57 @@
+[package]
+name = "p4-qemu-browser"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "P4 firmware for Espressif's QEMU: the engine fetches a page over HTTPS through EspNet (OpenCores Ethernet), test only"
+publish = false
+
+# Its own workspace: this crate builds for the ESP-IDF targets only (excluded from the host workspace).
+[workspace]
+
+[[bin]]
+name = "p4-qemu-browser"
+harness = false
+
+[dependencies]
+embedded-browser = { path = "../../crates/embedded-browser" }
+embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
+esp-idf-svc = "0.54"
+
+[build-dependencies]
+embuild = { version = "0.33.7", features = ["espidf"] }
+
+[package.metadata.esp-idf-sys]
+esp_idf_sdkconfig_defaults = ["sdkconfig.defaults"]
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+debug = false
+
+[profile.dev]
+opt-level = "s"
+
+# The same patches as boards/s3-qemu-browser and boards/p4-function-ev (keep the revisions in step with them and the root
+# Cargo.toml): memmap2 stand-in, the fearless_simd Xtensa alignment fork (ADR 0007), and the
+# Blitz and Parley forks (ADR 0009).
+[patch.crates-io]
+memmap2 = { path = "../patches/memmap2" }
+fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee879ad754aa93cac9fa90b3b3b99e49279" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "a4e354c7c0377d35a42cb44c05fc3096e8423669" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "a4e354c7c0377d35a42cb44c05fc3096e8423669" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "a4e354c7c0377d35a42cb44c05fc3096e8423669" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "a4e354c7c0377d35a42cb44c05fc3096e8423669" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "a4e354c7c0377d35a42cb44c05fc3096e8423669" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "a4e354c7c0377d35a42cb44c05fc3096e8423669" }
+parley = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
+parley_engine = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
+fontique = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
+parley_data = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
+# Our jpeg-decoder fork (ADR 0009): decodes on the calling thread, no worker threads.
+jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
+# Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng
+# fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
+# bodies out of RAM until their first call. Without the feature the C is stock QuickJS-ng.
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "1029d6301ef673f113f5a7ba5914a1da8e16062a" }
