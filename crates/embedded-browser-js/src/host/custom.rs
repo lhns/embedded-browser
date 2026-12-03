@@ -1188,7 +1188,8 @@ fn internals_form<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> 
 /// `states`: a `Set` with `CustomStateSet`'s prototype, made on first use.
 fn states<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     let (_, data, _) = element_of(ctx, this)?;
-    let v = table::prop(&data, "st")?;
+    // Not "st": the element's data object also keeps its `style` view under that key.
+    let v = table::prop(&data, "ss")?;
     if !v.is_undefined() {
         return Ok(v);
     }
@@ -1199,7 +1200,7 @@ fn states<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     if let Some(o) = v.as_object() {
         o.set_prototype(Some(&kept_object(ctx, &s, Keep::StatesProto)?))?;
     }
-    table::put(&data, "st", v.clone())?;
+    table::put(&data, "ss", v.clone())?;
     Ok(v)
 }
 

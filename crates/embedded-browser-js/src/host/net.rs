@@ -287,8 +287,9 @@ pub(crate) enum Work {
     Due(What),
 }
 
-/// A stream's events that wait in the queue count against this (section 6).
-const STREAM_QUEUE: usize = 64 << 10;
+/// A stream's events that wait in the queue count against this by default (section 6;
+/// `HostOptions::stream_queue`).
+pub(crate) const STREAM_QUEUE: usize = 64 << 10;
 
 #[derive(Default)]
 pub(crate) struct NetState {
@@ -308,12 +309,15 @@ pub(crate) struct NetState {
     pub(crate) meter: JsMeter,
     /// A refused request was logged.
     pub(crate) refused: bool,
+    /// What one stream's waiting events may hold ([`STREAM_QUEUE`] unless the options say).
+    queue_cap: usize,
 }
 
 impl NetState {
-    pub(crate) fn new(meter: JsMeter) -> Self {
+    pub(crate) fn new(meter: JsMeter, queue_cap: usize) -> Self {
         Self {
             meter,
+            queue_cap,
             ..Self::default()
         }
     }
@@ -322,6 +326,7 @@ impl NetState {
     pub(crate) fn clear(&mut self) {
         *self = Self {
             meter: self.meter.clone(),
+            queue_cap: self.queue_cap,
             ..Self::default()
         };
     }
@@ -333,7 +338,7 @@ impl NetState {
         }
     }
 
-    /// An event of a stream. A stream whose events pass [`STREAM_QUEUE`] unread is closed with
+    /// An event of a stream. A stream whose events pass its queue cap unread is closed with
     /// 1009 (a WebSocket) or reconnected (an EventSource, which takes any `Closed`).
     pub(crate) fn stream(&mut self, cx: &mut HostCx, id: ReqId, event: StreamEvent) {
         let id = id.0;
@@ -347,10 +352,17 @@ impl NetState {
             _ => 0,
         };
         let total = self.queued.get(&id).copied().unwrap_or(0) + len;
-        if total <= STREAM_QUEUE {
+        if total <= self.queue_cap {
             self.queued.insert(id, total);
         }
-        if total > STREAM_QUEUE {
+        if total > self.queue_cap {
+            (cx.log)(embedded_browser::LogLine::new(
+                LogLevel::Warn,
+                format!(
+                    "js: stream closed: {total} bytes waiting, over its {} B queue",
+                    self.queue_cap
+                ),
+            ));
             self.queued.remove(&id);
             self.overflowed.push(id);
             self.inbox

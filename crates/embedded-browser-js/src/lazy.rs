@@ -164,6 +164,8 @@ struct Inner {
     credit: Credit,
     /// Bytes the live stores keep in RAM.
     resident: Rc<Cell<usize>>,
+    /// Scripts the meter kept eager (their blob did not fit).
+    refused: Cell<u64>,
     /// Where the hook writes the next compile's bytecode (`compile_cached`).
     target: RefCell<Option<Target>>,
     /// The stored blobs' read window and failures.
@@ -306,14 +308,18 @@ unsafe extern "C" fn store_blob(
         }
     }
     // The meter first: the copy can be several MB. Refused, the script stays as compiled.
+    let refuse = || {
+        inner.refused.set(inner.refused.get() + 1);
+        -1
+    };
     if !inner.counter.charge(len) {
-        return -1;
+        return refuse();
     }
     let mut copy = Vec::new();
     let copied = copy.try_reserve_exact(len).is_ok();
     inner.counter.discharge(len);
     if !copied {
-        return -1;
+        return refuse();
     }
     copy.extend_from_slice(bytes);
     match inner.source(Box::new(copy)) {
@@ -321,7 +327,7 @@ unsafe extern "C" fn store_blob(
             unsafe { *src = spec };
             0
         }
-        None => -1,
+        None => refuse(),
     }
 }
 
@@ -379,6 +385,7 @@ impl Lazy {
                 spent: Rc::new(Cell::new(Duration::ZERO)),
             },
             resident: Rc::new(Cell::new(0)),
+            refused: Cell::new(0),
             target: RefCell::new(None),
             reads: Rc::default(),
             window_charged: Cell::new(false),
@@ -398,7 +405,6 @@ impl Lazy {
 
     /// Bytes the live scripts' blobs keep in RAM (charged to the meter), the stored blobs'
     /// read window included.
-    #[cfg(any(test, feature = "harness"))]
     pub(crate) fn resident(&self) -> usize {
         let window = if self.0.window_charged.get() {
             Reads::WINDOW_BYTES
@@ -409,9 +415,14 @@ impl Lazy {
     }
 
     /// Compiles served from the store so far.
-    #[cfg(any(test, feature = "harness"))]
+    #[cfg(any(test, feature = "harness", not(target_os = "espidf")))]
     pub(crate) fn hits(&self) -> u64 {
         self.0.hits.get()
+    }
+
+    /// Scripts compiled eagerly because the meter refused their blob.
+    pub(crate) fn refused(&self) -> u64 {
+        self.0.refused.get()
     }
 
     /// Read time credited to calls since the last call of this.
@@ -1199,6 +1210,8 @@ pub(crate) mod tests {
             matches!(&r, Err(Error::Js(t)) if t.contains("out of memory")),
             "{r:?}"
         );
+        // The measurement counters saw the refusal.
+        assert!(e.pacing().1 > 0);
         meter.set_limit(usize::MAX);
         assert_eq!(e.eval("x.js", "wrap()").unwrap(), "11");
     }
@@ -1239,6 +1252,7 @@ pub(crate) mod tests {
         assert_eq!(r, -1);
         assert!(spec.opaque.is_null());
         assert_eq!(e.lazy().resident(), 0);
+        assert_eq!(e.lazy().refused(), 1);
         // With room it keeps a copy, charged.
         meter.set_limit(usize::MAX);
         let before = e.heap().current;
