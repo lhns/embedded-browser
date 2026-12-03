@@ -6,6 +6,8 @@ use std::time::Duration;
 
 mod alloc;
 mod host;
+#[cfg(feature = "js-lazy-functions")]
+pub mod lazy;
 mod quickjs;
 
 #[cfg(feature = "bench")]

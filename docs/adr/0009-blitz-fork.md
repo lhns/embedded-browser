@@ -89,3 +89,16 @@ Date: 2026-11-28
 - **Wiring:** `jpeg-decoder` is patched at that revision in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser` (`scripts/check-pins.py` checks it with the other root patches).
 - **Why:** the core decodes JPEGs itself (ADR 0014) and stays thread-free (owner decision, docs/m1/streaming-and-images.md); on ESP-IDF each worker thread would take a pthread stack, and the wasm heap gate measured only the inline path. Test `jpegs_decode_on_the_calling_thread` (Linux) fails if a decode starts worker threads.
 - **Bump rule:** as for Blitz: a new branch from the new release commit, cherry-pick, re-pin all three manifests.
+
+## Amendment, 2026-12-03: QuickJS-ng and rquickjs forks
+- **Forks:**
+  - `lhns/quickjs-ng`, branch `embedded-browser-patches`, on `0fdea21ff1090084e91dad812b343d92e79ba9d9`: the `quickjs` submodule commit of rquickjs 0.14.0 (QuickJS-ng 0.16.2 plus 26 commits). Its C files match the published rquickjs-sys 0.14.0 byte for byte.
+    - `bf2a3b7e`: lazy function bodies, all under `#ifdef QJS_LAZY_FUNCTIONS` (ADR 0018), with two test-only switches (`QJS_LAZY_FORCE`, `QJS_LAZY_STRESS`).
+    - `e5c1e8f9`: a body is read in its function's realm; template objects read from bytecode keep a fixed `length` (both found by test262 in the forced build).
+  - `lhns/rquickjs`, branch `embedded-browser-patches`, on `d7ef5eeae702fea24c03643064de454f1c1dd4b0`, the 0.14.0 release commit (from rquickjs-sys's `.cargo_vcs_info.json`). Pinned at `ead4697631a99221796151b8ae1a11b92ae04038`.
+    - `8b3a4f1e`: the `quickjs` submodule points at `lhns/quickjs-ng`; rquickjs-sys gains a `lazy-functions` feature that defines `QJS_LAZY_FUNCTIONS`.
+    - `ead46976`: the submodule at `e5c1e8f9`.
+- **Wiring:** `rquickjs-sys` is patched at that revision in the root manifest, `boards/p4-function-ev` and `boards/s3-qemu-browser` (`scripts/check-pins.py`). rquickjs and rquickjs-core stay the published crates. `embedded-browser-js` depends on rquickjs-sys directly only to turn the feature on (`js-lazy-functions`).
+- **Why:** a `[patch]` cannot change C that a crate vendors, so the C fork needs the -sys crate forked as well.
+- **Without the feature the C is stock QuickJS-ng,** so builds that leave it off run the same engine as before.
+- **Bump rule:** on an rquickjs bump, new branches from its release commit and from its `quickjs` submodule commit, cherry-pick, re-pin all three manifests.

@@ -121,6 +121,9 @@ pub struct Outcome {
     pub interactions: usize,
     pub net: Vec<String>,
     pub body_text: String,
+    /// What lazy reading did (feature `js-lazy-functions`).
+    #[cfg(feature = "js-lazy-functions")]
+    pub lazy: crate::lazy::LazyStats,
 }
 
 impl Outcome {
@@ -336,6 +339,12 @@ fn run_compiled<'js>(ctx: &Ctx<'js>, func: Compiled) -> Result<Value<'js>, Strin
 }
 
 /// Runs `item` once.
+#[cfg(feature = "js-lazy-functions")]
+fn raw_runtime(ctx: &Context) -> *mut qjs::JSRuntime {
+    // SAFETY: a live context.
+    ctx.with(|c| unsafe { qjs::JS_GetRuntime(c.as_raw().as_ptr()) })
+}
+
 pub fn run(files: Rc<dyn Files>, item: &Item, opts: &Options) -> Outcome {
     let (cap, strip_pages) = (opts.cap, opts.strip_pages);
     let mut out = Outcome::default();
@@ -383,6 +392,14 @@ pub fn run(files: Rc<dyn Files>, item: &Item, opts: &Options) -> Outcome {
             return out;
         }
     };
+    // Every compile from here on goes through the lazy writer (ADR 0018). The runtime calls
+    // the hook only while compiling, so `_lazy` may drop before it.
+    #[cfg(feature = "js-lazy-functions")]
+    let _lazy = crate::lazy::Lazy::install(
+        raw_runtime(&ctx),
+        counter.clone(),
+        Rc::new(std::cell::Cell::new(None)),
+    );
     out.context = counter.current();
     out.phases.push("context");
 
@@ -615,6 +632,10 @@ pub fn run(files: Rc<dyn Files>, item: &Item, opts: &Options) -> Outcome {
     });
     out.peak = counter.peak();
     out.end = counter.current();
+    #[cfg(feature = "js-lazy-functions")]
+    {
+        out.lazy = crate::lazy::stats(raw_runtime(&ctx));
+    }
     let mu = rt.memory_usage();
     out.qjs_malloc_size = mu.malloc_size;
     out.qjs_obj_count = mu.obj_count;

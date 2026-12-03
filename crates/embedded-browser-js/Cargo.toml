@@ -18,6 +18,10 @@ bench = ["harness"]
 replay = []
 # For cross builds (ESP32), where no pre-generated bindings exist.
 bindgen = ["rquickjs/bindgen"]
+# Lazy function bodies (ADR 0018): page scripts are compiled once and their nested functions
+# read on the first call, from a blob charged to the JS heap; cold bodies can be dropped again.
+# Needs our QuickJS-ng fork (QJS_LAZY_FUNCTIONS), which every workspace patches in.
+js-lazy-functions = ["dep:rquickjs-sys", "rquickjs-sys/lazy-functions"]
 
 [dependencies]
 # The script hook (ScriptHost, Dom) the host implements.
@@ -27,6 +31,8 @@ url = "2"
 # Bundles quickjs-ng (0.16.2 in rquickjs-sys 0.14.0) with pre-generated bindings for
 # x86_64 Windows/Linux and i686 Linux, so no clang/bindgen is needed on those hosts.
 rquickjs = { version = "0.14.0", default-features = false, features = ["std", "allocator"] }
+# Only to turn on the fork's `lazy-functions` C define (feature js-lazy-functions).
+rquickjs-sys = { version = "0.14.0", optional = true }
 
 # On the devices QuickJS is built with NDEBUG: no assert() and none of its dump code (bytecode,
 # objects, JS_ComputeMemoryUsage and JS_DumpMemoryUsage), which it compiles in otherwise and

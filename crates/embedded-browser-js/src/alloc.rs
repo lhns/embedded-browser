@@ -138,6 +138,20 @@ impl Counter {
             m.sub(n);
         }
     }
+    /// Counts `n` bytes held for QuickJS outside its heap (a lazy script's blob in RAM) as
+    /// heap, if the meter admits them.
+    #[cfg(feature = "js-lazy-functions")]
+    pub(crate) fn charge(&self, n: usize) -> bool {
+        if !self.admits(n) {
+            return false;
+        }
+        self.add(n);
+        true
+    }
+    #[cfg(feature = "js-lazy-functions")]
+    pub(crate) fn discharge(&self, n: usize) {
+        self.sub(n);
+    }
     pub fn current(&self) -> usize {
         self.cur.get()
     }
