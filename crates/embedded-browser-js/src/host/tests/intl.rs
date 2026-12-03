@@ -937,25 +937,29 @@ fn no_heap_per_zone() {
          one = null;",
     );
     let one = p.b.host_mut().stats().unwrap().heap;
-    // A formatter for every zone, each used, then dropped.
-    let live = p.run(
-        "var all = zones.map(z => new Intl.DateTimeFormat('en', {timeZone: z, dateStyle: 'full', timeStyle: 'long'}));
+    // A formatter for every zone, each used, then dropped; twice. The first round may leave
+    // one-time growth (atoms for the zone names, arena slots); the second must leave none, so
+    // nothing is kept per zone.
+    let round = "var all = zones.map(z => new Intl.DateTimeFormat('en', {timeZone: z, dateStyle: 'full', timeStyle: 'long'}));
          var n = 0; for (var f of all) { n += f.format(1720000000000).length + f.format(1720000000000 + 86400000 * 200).length; }
-         console.log(n);",
-    );
+         console.log(n);";
+    let live = p.run(round);
     let alive = p.b.host_mut().stats().unwrap().heap;
+    p.run("all = null; f = null;");
+    let first = p.b.host_mut().stats().unwrap().heap;
+    p.run(round);
     p.run("all = null; f = null;");
     let all = p.b.host_mut().stats().unwrap().heap;
     eprintln!(
-        "heap: base {base}, after one formatter {one}, {zones} formatters alive {alive} ({} per formatter), dropped {all}; {live:?}",
+        "heap: base {base}, after one formatter {one}, {zones} formatters alive {alive} ({} per formatter), dropped {first}, again {all}; {live:?}",
         (alive - one) / zones
     );
     assert!(one <= base + 4096, "one reused formatter: {base} -> {one}");
     assert!(
-        all <= one + 4096,
-        "{zones} formatters dropped: {one} -> {all}"
+        first <= one + 8192,
+        "{zones} formatters dropped: {one} -> {first}"
     );
-    assert!(all <= base + 4096, "{base} -> {all}");
+    assert!(all <= first + 1024, "second round: {first} -> {all}");
     // A formatter is a small object, not a decoded zone.
     assert!(
         (alive - one) / zones < 1024,
