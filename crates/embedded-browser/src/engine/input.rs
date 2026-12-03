@@ -163,7 +163,7 @@ impl Engine {
             if node.element_data().is_some_and(is_pressable) {
                 break node;
             }
-            at = node.parent;
+            at = dom::composed_parent(doc, node.id);
         };
         // Viewport-relative, with the line fragments of an inline link united. A fixed box
         // is laid out where it shows, so the viewport scroll is not taken off it.
@@ -497,7 +497,7 @@ pub(super) fn path_of(doc: &BaseDocument, target: NodeId) -> Vec<NodeHandle> {
     let mut at = Some(target);
     while let Some(id) = at {
         path.push(dom::handle(id));
-        at = doc.get_node(id).and_then(|n| n.parent);
+        at = dom::composed_parent(doc, id);
     }
     path.reverse();
     path
@@ -560,7 +560,7 @@ fn toggle_of(doc: &BaseDocument, target: NodeId) -> Option<NodeId> {
             && el.name.local == local_name!("label")
         {
             if let Some(f) = el.attr(local_name!("for")) {
-                return doc.get_element_by_id(f).and_then(toggle);
+                return dom::element_in(doc, dom::scope_of(doc, id), f).and_then(toggle);
             }
             let mut ids = Vec::new();
             let mut stack = vec![id];
@@ -574,7 +574,7 @@ fn toggle_of(doc: &BaseDocument, target: NodeId) -> Option<NodeId> {
             }
             return ids.into_iter().find_map(toggle);
         }
-        at = node.parent;
+        at = dom::light_parent(node);
     }
     None
 }
@@ -587,7 +587,7 @@ fn submitted_form(doc: &BaseDocument, target: NodeId) -> Option<NodeId> {
         if node.element_data().is_some_and(is_submit_button) {
             return form_owner(doc, id);
         }
-        at = node.parent;
+        at = dom::light_parent(node);
     }
     None
 }
@@ -606,15 +606,16 @@ fn form_owner(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
         .get_node(id)?
         .element_data()?
         .attr(local_name!("form"))
-        .and_then(|name| doc.get_element_by_id(name))
+        .and_then(|name| dom::element_in(doc, dom::scope_of(doc, id), name))
         .filter(|&form| is_form(form));
     named.or_else(|| {
-        let mut at = doc.get_node(id)?.parent;
+        // A form does not own controls across a shadow boundary: stop at the root.
+        let mut at = dom::light_parent(doc.get_node(id)?);
         while let Some(a) = at {
             if is_form(a) {
                 return Some(a);
             }
-            at = doc.get_node(a)?.parent;
+            at = dom::light_parent(doc.get_node(a)?);
         }
         None
     })
@@ -792,10 +793,13 @@ fn radio_peers(doc: &BaseDocument, id: NodeId) -> Vec<NodeId> {
     let Some(group) = doc.get_node(id).and_then(radio) else {
         return Vec::new();
     };
+    // A group lives in one tree.
+    let scope = dom::scope_of(doc, id);
     doc.tree()
         .iter()
         .filter(|(_, n)| radio(n).is_some_and(|g| g == group))
         .map(|(i, _)| i)
+        .filter(|&i| dom::scope_of(doc, i) == scope)
         .collect()
 }
 
@@ -820,7 +824,8 @@ fn implicit_submission(doc: &BaseDocument) -> Option<(NodeId, Option<NodeId>)> {
 /// The form's controls in tree order: those it owns, inside it or tied to it by `form`.
 fn form_controls(doc: &BaseDocument, form: NodeId) -> Vec<NodeId> {
     let mut out = Vec::new();
-    let mut stack = vec![doc.root_node().id];
+    // The form's own tree: the document's, or the shadow root's it is in.
+    let mut stack = vec![dom::scope_of(doc, form).unwrap_or(doc.root_node().id)];
     while let Some(id) = stack.pop() {
         let Some(node) = doc.get_node(id) else {
             continue;

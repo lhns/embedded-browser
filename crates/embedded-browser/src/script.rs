@@ -14,6 +14,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::blob::BlobStore;
+#[cfg(feature = "shadow-dom")]
+use crate::events::SheetHandle;
 use crate::events::{DomEvent, NodeHandle, Outcome};
 use crate::net::{Message, NetError, ReqId, Request, Response, StreamEvent, StreamKind};
 
@@ -493,4 +495,54 @@ pub trait Dom {
     fn inserted_scripts(&mut self) -> Vec<NodeHandle> {
         Vec::new()
     }
+
+    // ---- shadow DOM (feature `shadow-dom`; docs/js/shadow-dom.md) ----
+    /// Attach a shadow root to the element `host` (`attachShadow`) and return it. A root has
+    /// [`NodeKind::Fragment`] and no tag, its [`parent`](Self::parent) is `None`, and its
+    /// children are its own light tree; the host's children are rendered only where the root's
+    /// slots take them. Charged like a created node. `Hierarchy` if `host` is not an element or
+    /// already has a root.
+    #[cfg(feature = "shadow-dom")]
+    fn attach_shadow(&mut self, host: NodeHandle, open: bool) -> Result<NodeHandle, DomError>;
+    /// The shadow root of `host`, whatever its mode (hiding a closed one is the host's job).
+    #[cfg(feature = "shadow-dom")]
+    fn shadow_root(&self, host: NodeHandle) -> Option<NodeHandle>;
+    /// The host of a shadow root.
+    #[cfg(feature = "shadow-dom")]
+    fn shadow_host(&self, root: NodeHandle) -> Option<NodeHandle>;
+    /// The parent on the event path: a slotted node's slot, a root's host, else the parent
+    /// (`None` for a light child of a host that no slot takes).
+    #[cfg(feature = "shadow-dom")]
+    fn composed_parent(&mut self, node: NodeHandle) -> Option<NodeHandle>;
+    /// `assignedNodes({ flatten })` of a slot (empty for a node that is no slot).
+    #[cfg(feature = "shadow-dom")]
+    fn assigned_nodes(&mut self, slot: NodeHandle, flatten: bool) -> Vec<NodeHandle>;
+    /// The slot a node is assigned to.
+    #[cfg(feature = "shadow-dom")]
+    fn assigned_slot(&mut self, node: NodeHandle) -> Option<NodeHandle>;
+    /// Slots whose assigned nodes changed since the last call, for `slotchange`.
+    #[cfg(feature = "shadow-dom")]
+    fn take_slot_changes(&mut self) -> Vec<NodeHandle>;
+    /// A new empty constructed stylesheet. `HeapExhausted` past the page's room or the
+    /// engine's limit on sheets.
+    #[cfg(feature = "shadow-dom")]
+    fn sheet_new(&mut self) -> Result<SheetHandle, DomError>;
+    /// Replace a sheet's rules (`replaceSync`); every scope that adopted it sees them.
+    /// `NotFound` for a released sheet.
+    #[cfg(feature = "shadow-dom")]
+    fn sheet_replace(&mut self, sheet: SheetHandle, css: &str) -> Result<(), DomError>;
+    /// Drop the host's handle: the engine frees the sheet once no scope adopts it.
+    #[cfg(feature = "shadow-dom")]
+    fn sheet_release(&mut self, sheet: SheetHandle);
+    /// Set the adopted sheets of the document or of a shadow root (`adoptedStyleSheets`), in
+    /// order; they cascade after the scope's own `<style>` sheets. `Hierarchy` if `scope` is
+    /// neither, `NotFound` for a released sheet.
+    #[cfg(feature = "shadow-dom")]
+    fn adopt_sheets(&mut self, scope: NodeHandle, sheets: &[SheetHandle]) -> Result<(), DomError>;
+    /// Mark a custom element defined or not (`:defined`).
+    #[cfg(feature = "shadow-dom")]
+    fn set_defined(&mut self, node: NodeHandle, defined: bool);
+    /// Set or clear a custom state (`:state(name)`, `ElementInternals.states`).
+    #[cfg(feature = "shadow-dom")]
+    fn set_custom_state(&mut self, node: NodeHandle, name: &str, on: bool);
 }

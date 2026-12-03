@@ -34,6 +34,9 @@ jobs:
       # The core's side of ES modules and inserted scripts (off in the workspace run above).
       - run: cargo clippy -p embedded-browser --all-targets --features js-modules -- -D warnings
       - run: cargo test -p embedded-browser --features js-modules
+      # Shadow DOM in the core (docs/js/shadow-dom.md): the facade, the walks, the goldens with it on.
+      - run: cargo clippy -p embedded-browser --all-targets --features js-modules,shadow-dom -- -D warnings
+      - run: cargo test -p embedded-browser --features js-modules,shadow-dom
       # The esp crate builds only for the ESP targets; its ESP-free modules test on the host.
       - name: ESP-free modules of embedded-browser-esp
         if: runner.os == 'Linux'

@@ -26,6 +26,8 @@ use blitz_dom::{BaseDocument, LocalName, Node, NodeData, NodeId, QualName, local
 use crate::blob::BlobStore;
 use crate::cost;
 use crate::events::NodeHandle;
+#[cfg(feature = "shadow-dom")]
+use crate::events::SheetHandle;
 use crate::net::{Message, Net, NetError, ReqId, Request, Response, StreamKind};
 use crate::script::{Dom, DomError, DomRect, HostNet, NodeKind, PageScript, js_slack};
 
@@ -208,11 +210,58 @@ pub(crate) struct DomState {
     #[cfg(feature = "js-modules")]
     pub scripts_ready: Vec<NodeId>,
     pub track_scripts: bool,
+    /// Constructed stylesheets the host holds, and their charge (`DomFacade::sheet_replace`).
+    #[cfg(feature = "shadow-dom")]
+    pub sheets: Vec<SheetEntry>,
+    #[cfg(feature = "shadow-dom")]
+    pub sheet_bytes: usize,
+    #[cfg(feature = "shadow-dom")]
+    pub next_sheet: u64,
+}
+
+/// A constructed stylesheet the host holds: the facade's handle, the engine's id and what it
+/// is charged. A released sheet stays here while a scope still adopts it.
+#[cfg(feature = "shadow-dom")]
+pub(crate) struct SheetEntry {
+    pub handle: u64,
+    pub id: blitz_dom::shadow::SheetId,
+    pub charge: usize,
+    pub released: bool,
 }
 
 impl DomState {
     pub fn charge(&self) -> usize {
-        self.detached + 2 * self.written_connected + self.fresh
+        let sheets = {
+            #[cfg(feature = "shadow-dom")]
+            {
+                self.sheet_bytes
+            }
+            #[cfg(not(feature = "shadow-dom"))]
+            {
+                0
+            }
+        };
+        self.detached + 2 * self.written_connected + self.fresh + sheets
+    }
+
+    /// Forget the released sheets the engine freed (the last adopter let go of them): while a
+    /// scope adopts a released sheet the engine keeps it, so its charge stays. The engine
+    /// does not say which went, so the smallest charges go first (the total stays an upper
+    /// bound).
+    #[cfg(feature = "shadow-dom")]
+    pub fn reconcile_sheets(&mut self, doc: &BaseDocument) {
+        let live = doc.constructed_sheet_count();
+        while self.sheets.len() > live {
+            let Some(i) = (self.sheets.iter().enumerate())
+                .filter(|(_, s)| s.released)
+                .min_by_key(|(_, s)| s.charge)
+                .map(|(i, _)| i)
+            else {
+                break;
+            };
+            let gone = self.sheets.swap_remove(i);
+            self.sheet_bytes = self.sheet_bytes.saturating_sub(gone.charge);
+        }
     }
 
     /// The room, with the page's terms as recounted since it was set.
@@ -268,6 +317,8 @@ impl DomState {
             .sum();
         self.contents
             .retain(|&c, &mut t| doc.get_node(c).is_some() && doc.get_node(t).is_some());
+        #[cfg(feature = "shadow-dom")]
+        self.reconcile_sheets(doc);
         self.fresh = 0;
     }
 
@@ -310,6 +361,64 @@ pub(crate) fn handle(id: NodeId) -> NodeHandle {
 
 const FRAGMENT: &str = "#document-fragment";
 
+/// Push what a ledger walk visits below `node`: its light children and, with Shadow DOM, its
+/// shadow root, so every node is visited once and a host's root goes with it.
+pub(crate) fn push_children(doc: &BaseDocument, node: &Node, stack: &mut Vec<NodeId>) {
+    stack.extend(node.children.iter().copied());
+    #[cfg(feature = "shadow-dom")]
+    stack.extend(doc.shadow_root_of(node.id));
+    #[cfg(not(feature = "shadow-dom"))]
+    let _ = doc;
+}
+
+/// The parent that tree-scoped walks follow (forms, labels, radio groups): none at a shadow
+/// root, which ends its tree.
+pub(crate) fn light_parent(node: &Node) -> Option<NodeId> {
+    if node.is_shadow_root() {
+        None
+    } else {
+        node.parent
+    }
+}
+
+/// The parent on the event path and in paint (the composed tree): a slotted node's slot, a
+/// shadow root's host, else the parent. Roots stay on the path.
+pub(crate) fn composed_parent(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
+    let parent = doc.get_node(id)?.parent;
+    #[cfg(feature = "shadow-dom")]
+    return doc.composed_parent(id).or(parent);
+    #[cfg(not(feature = "shadow-dom"))]
+    parent
+}
+
+/// The shadow root whose tree holds `id`, `None` in the document's tree.
+pub(crate) fn scope_of(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
+    #[cfg(feature = "shadow-dom")]
+    return doc.containing_shadow_root(id);
+    #[cfg(not(feature = "shadow-dom"))]
+    {
+        let _ = (doc, id);
+        None
+    }
+}
+
+/// The element with id `name` in the tree `scope` names (a shadow root, or the document).
+pub(crate) fn element_in(doc: &BaseDocument, scope: Option<NodeId>, name: &str) -> Option<NodeId> {
+    #[cfg(feature = "shadow-dom")]
+    if let Some(root) = scope {
+        return doc.get_element_by_id_in(root, name);
+    }
+    let _ = scope;
+    document_element_by_id(doc, name)
+}
+
+/// The document's element with id `name`: the fork's id map also lists ids inside shadow
+/// trees (it answers with the only one), which the document does not see.
+pub(crate) fn document_element_by_id(doc: &BaseDocument, name: &str) -> Option<NodeId> {
+    doc.get_element_by_id(name)
+        .filter(|&id| scope_of(doc, id).is_none())
+}
+
 /// Charge of a subtree: each node at `cost::detached_cost`.
 fn subtree_cost(doc: &BaseDocument, root: NodeId) -> usize {
     let mut total = 0;
@@ -319,7 +428,7 @@ fn subtree_cost(doc: &BaseDocument, root: NodeId) -> usize {
             continue;
         };
         total += cost::detached_cost(node);
-        stack.extend(node.children.iter().copied());
+        push_children(doc, node, &mut stack);
     }
     total
 }
@@ -351,7 +460,7 @@ fn subtree_ids(doc: &BaseDocument, root: NodeId, out: &mut Vec<NodeId>) {
             continue;
         };
         out.push(id);
-        stack.extend(node.children.iter().copied());
+        push_children(doc, node, &mut stack);
     }
 }
 
@@ -366,6 +475,8 @@ fn html_name(tag: &str) -> QualName {
 fn kind_of(node: &Node) -> Option<NodeKind> {
     Some(match &node.data {
         NodeData::Document(_) => NodeKind::Document,
+        // A shadow root is a document fragment of the DOM.
+        NodeData::Element(_) if node.is_shadow_root() => NodeKind::Fragment,
         NodeData::Element(e) if &*e.name.local == FRAGMENT => NodeKind::Fragment,
         NodeData::Element(_) => NodeKind::Element,
         NodeData::Text(_) => NodeKind::Text,
@@ -440,8 +551,10 @@ impl DomFacade<'_> {
         kind_of(node).map(|_| node)
     }
 
+    /// An element: a shadow root is a fragment, not an element.
     fn element(&self, h: NodeHandle) -> Option<&Node> {
-        self.node(h).filter(|n| n.is_element())
+        self.node(h)
+            .filter(|n| n.is_element() && !n.is_shadow_root())
     }
 
     fn connected(&self, id: NodeId) -> bool {
@@ -588,7 +701,7 @@ impl DomFacade<'_> {
         let Some(node) = self.doc.get_node(id) else {
             return;
         };
-        if node.parent.is_none() {
+        if node.parent.is_none() || node.is_shadow_root() {
             return;
         }
         let (was, cost, written) = self.measure(id);
@@ -764,12 +877,15 @@ impl DomFacade<'_> {
         let Some(group) = self.doc.get_node(id).and_then(radio) else {
             return;
         };
+        // A group lives in one tree: a shadow root's own, or the document's.
+        let scope = scope_of(self.doc, id);
         let peers: Vec<NodeId> = self
             .doc
             .tree()
             .iter()
             .filter(|(i, n)| *i != id && radio(n).is_some_and(|g| g == group))
             .map(|(i, _)| i)
+            .filter(|&i| scope_of(self.doc, i) == scope)
             .collect();
         for p in peers {
             if let Some(c) = self
@@ -821,7 +937,7 @@ impl Dom for DomFacade<'_> {
     }
 
     fn parent(&self, node: NodeHandle) -> Option<NodeHandle> {
-        self.node(node)?.parent.map(handle)
+        light_parent(self.node(node)?).map(handle)
     }
 
     fn children(&self, node: NodeHandle) -> Vec<NodeHandle> {
@@ -878,7 +994,7 @@ impl Dom for DomFacade<'_> {
     }
 
     fn element_by_id(&self, id: &str) -> Option<NodeHandle> {
-        self.doc.get_element_by_id(id).map(handle)
+        document_element_by_id(self.doc, id).map(handle)
     }
 
     fn template_content(&mut self, node: NodeHandle) -> Option<NodeHandle> {
@@ -981,7 +1097,7 @@ impl Dom for DomFacade<'_> {
         let Some(n) = self.node(node) else {
             return Err(DomError::NotFound);
         };
-        if matches!(n.data, NodeData::Document(_)) {
+        if matches!(n.data, NodeData::Document(_)) || n.is_shadow_root() {
             return Err(DomError::Hierarchy);
         }
         let id = id_of(node);
@@ -1056,6 +1172,7 @@ impl Dom for DomFacade<'_> {
             pk,
             Some(NodeKind::Element | NodeKind::Document | NodeKind::Fragment)
         ) || nk == Some(NodeKind::Document)
+            || n.is_shadow_root()
         {
             return Err(DomError::Hierarchy);
         }
@@ -1394,7 +1511,9 @@ impl Dom for DomFacade<'_> {
 
     fn border_box(&self, node: NodeHandle) -> Option<DomRect> {
         let n = self.node(node)?;
-        if !(n.is_element() || matches!(n.data, NodeData::Document(_))) || !n.flags.is_in_document()
+        if !(n.is_element() || matches!(n.data, NodeData::Document(_)))
+            || n.is_shadow_root()
+            || !n.flags.is_in_document()
         {
             return None;
         }
@@ -1433,6 +1552,215 @@ impl Dom for DomFacade<'_> {
 
     fn blur(&mut self) {
         self.doc.clear_focus();
+    }
+
+    #[cfg(feature = "shadow-dom")]
+    fn attach_shadow(&mut self, host: NodeHandle, open: bool) -> Result<NodeHandle, DomError> {
+        use blitz_dom::shadow::{ShadowError, ShadowRootMode};
+        if self.node(host).is_none() {
+            return Err(DomError::NotFound);
+        }
+        let id = id_of(host);
+        // The root is a node and carries its out-of-line state: charged like a created node.
+        self.room_for_nodes(1, cost::detached_unit() + cost::SHADOW_ROOT_UNIT)?;
+        let before = self.doc.get_node(id).map_or(0, cost::detached_cost);
+        let mode = if open {
+            ShadowRootMode::Open
+        } else {
+            ShadowRootMode::Closed
+        };
+        let root = match self.doc.mutate().attach_shadow(id, mode) {
+            Ok(root) => root,
+            Err(ShadowError::TooManySheets) => return Err(DomError::HeapExhausted),
+            Err(_) => return Err(DomError::Hierarchy),
+        };
+        self.st.note_slot(root);
+        // The host's out-of-line state and the root, in the tree of the host: counted as
+        // detached with it, or as fresh once it is connected.
+        let after = self.doc.get_node(id).map_or(0, cost::detached_cost);
+        let added =
+            after.saturating_sub(before) + self.doc.get_node(root).map_or(0, cost::detached_cost);
+        if self.connected(id) {
+            self.st.fresh += added;
+        } else {
+            self.st.detached += added;
+        }
+        self.st.mutated = true;
+        self.sync();
+        Ok(handle(root))
+    }
+
+    #[cfg(feature = "shadow-dom")]
+    fn shadow_root(&self, host: NodeHandle) -> Option<NodeHandle> {
+        self.node(host)?;
+        self.doc.shadow_root_of(id_of(host)).map(handle)
+    }
+
+    #[cfg(feature = "shadow-dom")]
+    fn shadow_host(&self, root: NodeHandle) -> Option<NodeHandle> {
+        self.node(root)?;
+        self.doc.shadow_host_of(id_of(root)).map(handle)
+    }
+
+    #[cfg(feature = "shadow-dom")]
+    fn composed_parent(&mut self, node: NodeHandle) -> Option<NodeHandle> {
+        self.node(node)?;
+        self.doc.flush_shadow_state();
+        self.doc.composed_parent(id_of(node)).map(handle)
+    }
+
+    #[cfg(feature = "shadow-dom")]
+    fn assigned_nodes(&mut self, slot: NodeHandle, flatten: bool) -> Vec<NodeHandle> {
+        if self.node(slot).is_none() {
+            return Vec::new();
+        }
+        self.doc.flush_shadow_state();
+        let nodes = self.doc.assigned_nodes(id_of(slot), flatten);
+        nodes.into_iter().map(handle).collect()
+    }
+
+    #[cfg(feature = "shadow-dom")]
+    fn assigned_slot(&mut self, node: NodeHandle) -> Option<NodeHandle> {
+        self.node(node)?;
+        self.doc.flush_shadow_state();
+        self.doc.assigned_slot(id_of(node)).map(handle)
+    }
+
+    #[cfg(feature = "shadow-dom")]
+    fn take_slot_changes(&mut self) -> Vec<NodeHandle> {
+        self.doc.flush_shadow_state();
+        let slots = self.doc.take_slot_changes();
+        slots
+            .into_iter()
+            .filter(|&s| self.doc.get_node(s).is_some())
+            .map(handle)
+            .collect()
+    }
+
+    #[cfg(feature = "shadow-dom")]
+    fn sheet_new(&mut self) -> Result<SheetHandle, DomError> {
+        self.st.reconcile_sheets(self.doc);
+        self.room_for(cost::sheet_cost(0))?;
+        let id = self
+            .doc
+            .mutate()
+            .create_sheet()
+            .map_err(|_| DomError::HeapExhausted)?;
+        let handle = self.st.next_sheet;
+        self.st.next_sheet += 1;
+        let charge = cost::sheet_cost(0);
+        self.st.sheets.push(SheetEntry {
+            handle,
+            id,
+            charge,
+            released: false,
+        });
+        self.st.sheet_bytes += charge;
+        self.sync();
+        Ok(SheetHandle::from_raw(handle))
+    }
+
+    #[cfg(feature = "shadow-dom")]
+    fn sheet_replace(&mut self, sheet: SheetHandle, css: &str) -> Result<(), DomError> {
+        self.check_len(css)?;
+        let Some(at) = self.sheet_at(sheet) else {
+            return Err(DomError::NotFound);
+        };
+        let (id, old) = (self.st.sheets[at].id, self.st.sheets[at].charge);
+        let new = cost::sheet_cost(cost::count_rules(css.as_bytes()));
+        if new > old {
+            self.room_for(new - old)?;
+        }
+        self.doc
+            .mutate()
+            .replace_sheet(id, css)
+            .map_err(|_| DomError::NotFound)?;
+        self.st.sheets[at].charge = new;
+        self.st.sheet_bytes = (self.st.sheet_bytes + new).saturating_sub(old);
+        self.st.mutated = true;
+        self.sync();
+        Ok(())
+    }
+
+    #[cfg(feature = "shadow-dom")]
+    fn sheet_release(&mut self, sheet: SheetHandle) {
+        let Some(at) = self.sheet_at(sheet) else {
+            return;
+        };
+        self.doc.mutate().release_sheet(self.st.sheets[at].id);
+        self.st.sheets[at].released = true;
+        self.st.reconcile_sheets(self.doc);
+        self.sync();
+    }
+
+    #[cfg(feature = "shadow-dom")]
+    fn adopt_sheets(&mut self, scope: NodeHandle, sheets: &[SheetHandle]) -> Result<(), DomError> {
+        use blitz_dom::shadow::SheetScope;
+        let Some(n) = self.node(scope) else {
+            return Err(DomError::NotFound);
+        };
+        let scope = match (&n.data, n.is_shadow_root()) {
+            (NodeData::Document(_), _) => SheetScope::Document,
+            (_, true) => SheetScope::ShadowRoot(id_of(scope)),
+            _ => return Err(DomError::Hierarchy),
+        };
+        let mut ids = Vec::with_capacity(sheets.len());
+        for &s in sheets {
+            let at = self.sheet_at(s).ok_or(DomError::NotFound)?;
+            if self.st.sheets[at].released {
+                return Err(DomError::NotFound);
+            }
+            ids.push(self.st.sheets[at].id);
+        }
+        self.doc
+            .mutate()
+            .set_adopted_sheets(scope, &ids)
+            .map_err(|_| DomError::NotFound)?;
+        // Sheets the old list held alone may be gone now.
+        self.st.reconcile_sheets(self.doc);
+        self.st.mutated = true;
+        self.sync();
+        Ok(())
+    }
+
+    #[cfg(feature = "shadow-dom")]
+    fn set_defined(&mut self, node: NodeHandle, defined: bool) {
+        if self.element(node).is_some() {
+            self.doc.mutate().set_defined(id_of(node), defined);
+            self.st.mutated = true;
+        }
+    }
+
+    #[cfg(feature = "shadow-dom")]
+    fn set_custom_state(&mut self, node: NodeHandle, name: &str, on: bool) {
+        if self.element(node).is_none() || name.is_empty() || self.check_len(name).is_err() {
+            return;
+        }
+        let id = id_of(node);
+        let had = self.doc.has_custom_state(id, name);
+        if had == on {
+            return;
+        }
+        // The state's atom and its slot in the list, as written bytes.
+        let weight = name.len() + 8;
+        let charged = if on {
+            self.charge_written(id, 0, weight)
+        } else {
+            self.charge_written(id, weight, 0)
+        };
+        if charged.is_err() {
+            return;
+        }
+        self.doc.mutate().set_custom_state(id, name, on);
+        self.st.mutated = true;
+    }
+}
+
+#[cfg(feature = "shadow-dom")]
+impl DomFacade<'_> {
+    /// The entry of a sheet handle the host still holds.
+    fn sheet_at(&self, sheet: SheetHandle) -> Option<usize> {
+        self.st.sheets.iter().position(|s| s.handle == sheet.raw())
     }
 }
 

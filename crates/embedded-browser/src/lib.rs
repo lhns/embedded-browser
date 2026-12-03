@@ -102,6 +102,8 @@ mod truncate_tests;
 
 pub use blob::{BlobStore, NoStore};
 pub use embedded_graphics_core;
+#[cfg(feature = "shadow-dom")]
+pub use events::SheetHandle;
 pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
 pub use net::{
     FileNet, Method, Net, NetError, PRIVATE_REFUSED, ReqId, Request, Response, is_private_ip,
