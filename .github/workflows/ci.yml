@@ -40,6 +40,9 @@ jobs:
       # The `ha-fit` yardstick (docs/js/ha-fit.md); its tapes are not committed, so only built.
       - run: cargo clippy -p measure --all-targets --features ha-fit -- -D warnings
       - run: cargo test -p measure --features ha-fit -- tape tlsf
+      # Inline SVG icons (the P4 boards' `svg`): its golden runs only with the feature.
+      - run: cargo clippy -p embedded-browser --all-targets --features svg -- -D warnings
+      - run: cargo test -p embedded-browser --features svg
       # The esp crate builds only for the ESP targets; its ESP-free modules test on the host.
       - name: ESP-free modules of embedded-browser-esp
         if: runner.os == 'Linux'
