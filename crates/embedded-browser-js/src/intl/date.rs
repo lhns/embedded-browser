@@ -1033,6 +1033,7 @@ impl DateTimeFormat {
                     kind,
                     value,
                     source,
+                    unit: None,
                 }),
             }
         }
@@ -1261,6 +1262,7 @@ impl DateTimeFormat {
             }
             .to_owned(),
             source: Some("shared"),
+            unit: None,
         };
         let (lo, hi, wide) = if diff <= Diff::Day {
             let numeric_month = items

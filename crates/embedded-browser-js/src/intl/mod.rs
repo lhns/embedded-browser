@@ -26,8 +26,15 @@
 #![allow(dead_code)]
 
 pub(crate) mod data;
+pub(crate) mod collator;
 pub(crate) mod date;
+pub(crate) mod display;
+pub(crate) mod duration;
+pub(crate) mod list;
 pub(crate) mod locale;
+pub(crate) mod number;
+pub(crate) mod plural;
+pub(crate) mod relative;
 pub(crate) mod tz;
 
 use std::fmt;
@@ -69,6 +76,20 @@ pub(crate) trait OptionsSource {
     fn get_bool(&self, name: &str) -> Result<Option<bool>>;
     /// `ToNumber(value)` (may be NaN).
     fn get_number(&self, name: &str) -> Result<Option<f64>>;
+    /// For `useGrouping` (GetBooleanOrStringNumberFormatOption): `None` for undefined,
+    /// `Bool(true)` only for the boolean `true`, `Bool(false)` for any other falsy value
+    /// (`false`, `0`, `""`, `null`, NaN), else `Str(ToString(value))`. The default reads the
+    /// property as a string only; the binding overrides it with the `typeof` test.
+    fn get_bool_or_string(&self, name: &str) -> Result<Option<BoolOrStr>> {
+        Ok(self.get_string(name)?.map(BoolOrStr::Str))
+    }
+}
+
+/// See [`OptionsSource::get_bool_or_string`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum BoolOrStr {
+    Bool(bool),
+    Str(String),
 }
 
 /// `undefined` options.
@@ -93,6 +114,19 @@ pub(crate) struct Part {
     pub value: String,
     /// `startRange`, `endRange` or `shared` (range formats only).
     pub source: Option<&'static str>,
+    /// The `unit` property of `RelativeTimeFormat.formatToParts` number parts (`day`, ...).
+    pub unit: Option<&'static str>,
+}
+
+impl Part {
+    pub(crate) fn new(kind: &'static str, value: impl Into<String>) -> Self {
+        Self {
+            kind,
+            value: value.into(),
+            source: None,
+            unit: None,
+        }
+    }
 }
 
 /// A `resolvedOptions()` value.
@@ -195,6 +229,318 @@ pub(crate) mod fixtures {
             }
         }
         out
+    }
+
+    /// A fixture value token (`tools/intl/fixtures_misc.mjs` header): JSON plus `undefined`,
+    /// `NaN`, `Infinity`, `-0` and BigInt literals (`123n`). As an options bag it is an
+    /// [`OptionsSource`](super::OptionsSource) with JS conversions.
+    #[derive(Debug, Clone, PartialEq)]
+    pub(crate) enum Tok {
+        Undef,
+        Null,
+        Bool(bool),
+        Num(f64),
+        Str(String),
+        Big(String),
+        Arr(Vec<Tok>),
+        Obj(Vec<(String, Tok)>),
+    }
+
+    impl Tok {
+        pub(crate) fn parse(s: &str) -> Tok {
+            if s.trim().is_empty() {
+                return Tok::Undef;
+            }
+            let chars: Vec<char> = s.chars().collect();
+            let mut i = 0;
+            let t = Self::value(&chars, &mut i);
+            assert!(i == chars.len(), "trailing token text in {s:?}");
+            t
+        }
+
+        fn skip(c: &[char], i: &mut usize) {
+            while *i < c.len() && c[*i].is_whitespace() {
+                *i += 1;
+            }
+        }
+
+        fn value(c: &[char], i: &mut usize) -> Tok {
+            Self::skip(c, i);
+            match c[*i] {
+                '"' => Tok::Str(Self::string(c, i)),
+                '[' => {
+                    *i += 1;
+                    let mut v = Vec::new();
+                    loop {
+                        Self::skip(c, i);
+                        if c[*i] == ']' {
+                            *i += 1;
+                            return Tok::Arr(v);
+                        }
+                        v.push(Self::value(c, i));
+                        Self::skip(c, i);
+                        if c[*i] == ',' {
+                            *i += 1;
+                        }
+                    }
+                }
+                '{' => {
+                    *i += 1;
+                    let mut v = Vec::new();
+                    loop {
+                        Self::skip(c, i);
+                        if c[*i] == '}' {
+                            *i += 1;
+                            return Tok::Obj(v);
+                        }
+                        let k = Self::string(c, i);
+                        Self::skip(c, i);
+                        assert_eq!(c[*i], ':');
+                        *i += 1;
+                        v.push((k, Self::value(c, i)));
+                        Self::skip(c, i);
+                        if c[*i] == ',' {
+                            *i += 1;
+                        }
+                    }
+                }
+                _ => {
+                    let st = *i;
+                    while *i < c.len() && !matches!(c[*i], ',' | ']' | '}') {
+                        *i += 1;
+                    }
+                    let w: String = c[st..*i].iter().collect();
+                    let w = w.trim();
+                    match w {
+                        "undefined" => Tok::Undef,
+                        "null" => Tok::Null,
+                        "true" => Tok::Bool(true),
+                        "false" => Tok::Bool(false),
+                        "NaN" => Tok::Num(f64::NAN),
+                        "Infinity" => Tok::Num(f64::INFINITY),
+                        "-Infinity" => Tok::Num(f64::NEG_INFINITY),
+                        "-0" => Tok::Num(-0.0),
+                        _ => match w.strip_suffix('n') {
+                            Some(d) => Tok::Big(d.to_owned()),
+                            None => Tok::Num(w.parse().unwrap_or_else(|_| panic!("token {w:?}"))),
+                        },
+                    }
+                }
+            }
+        }
+
+        fn string(c: &[char], i: &mut usize) -> String {
+            assert_eq!(c[*i], '"');
+            *i += 1;
+            let mut out = String::new();
+            let mut units: Vec<u16> = Vec::new();
+            let flush = |units: &mut Vec<u16>, out: &mut String| {
+                out.push_str(&String::from_utf16_lossy(units));
+                units.clear();
+            };
+            loop {
+                let ch = c[*i];
+                *i += 1;
+                match ch {
+                    '"' => {
+                        flush(&mut units, &mut out);
+                        return out;
+                    }
+                    '\\' => {
+                        let e = c[*i];
+                        *i += 1;
+                        if e == 'u' {
+                            let h: String = c[*i..*i + 4].iter().collect();
+                            *i += 4;
+                            units.push(u16::from_str_radix(&h, 16).unwrap());
+                            continue;
+                        }
+                        flush(&mut units, &mut out);
+                        out.push(match e {
+                            'n' => '\n',
+                            't' => '\t',
+                            'r' => '\r',
+                            'b' => '\u{8}',
+                            'f' => '\u{c}',
+                            o => o,
+                        });
+                    }
+                    o => {
+                        flush(&mut units, &mut out);
+                        out.push(o);
+                    }
+                }
+            }
+        }
+
+        /// ECMAScript ToString for the scalar tokens.
+        pub(crate) fn to_js_string(&self) -> String {
+            match self {
+                Tok::Undef => "undefined".into(),
+                Tok::Null => "null".into(),
+                Tok::Bool(b) => b.to_string(),
+                Tok::Num(n) if n.is_nan() => "NaN".into(),
+                Tok::Num(n) if n.is_infinite() => {
+                    if *n > 0.0 { "Infinity" } else { "-Infinity" }.into()
+                }
+                Tok::Num(n) => format!("{n}"),
+                Tok::Str(s) | Tok::Big(s) => s.clone(),
+                Tok::Arr(v) => v.iter().map(Tok::to_js_string).collect::<Vec<_>>().join(","),
+                Tok::Obj(_) => "[object Object]".into(),
+            }
+        }
+
+        pub(crate) fn to_js_number(&self) -> f64 {
+            match self {
+                Tok::Undef => f64::NAN,
+                Tok::Null => 0.0,
+                Tok::Bool(b) => f64::from(u8::from(*b)),
+                Tok::Num(n) => *n,
+                Tok::Str(s) => {
+                    let t = s.trim();
+                    if t.is_empty() { 0.0 } else { t.parse().unwrap_or(f64::NAN) }
+                }
+                _ => f64::NAN,
+            }
+        }
+
+        pub(crate) fn to_js_bool(&self) -> bool {
+            match self {
+                Tok::Undef | Tok::Null => false,
+                Tok::Bool(b) => *b,
+                Tok::Num(n) => *n != 0.0 && !n.is_nan(),
+                Tok::Str(s) => !s.is_empty(),
+                _ => true,
+            }
+        }
+
+        fn prop(&self, name: &str) -> Option<&Tok> {
+            match self {
+                Tok::Obj(v) => v
+                    .iter()
+                    .find(|(k, _)| k == name)
+                    .map(|(_, t)| t)
+                    .filter(|t| **t != Tok::Undef),
+                _ => None,
+            }
+        }
+
+        /// The locale list argument: a string, an array of strings, or `undefined`.
+        pub(crate) fn locales(&self) -> Vec<String> {
+            match self {
+                Tok::Str(s) => vec![s.clone()],
+                Tok::Arr(v) => v.iter().map(Tok::to_js_string).collect(),
+                _ => Vec::new(),
+            }
+        }
+    }
+
+    impl super::OptionsSource for Tok {
+        fn get_string(&self, name: &str) -> super::Result<Option<String>> {
+            Ok(self.prop(name).map(Tok::to_js_string))
+        }
+        fn get_bool(&self, name: &str) -> super::Result<Option<bool>> {
+            Ok(self.prop(name).map(Tok::to_js_bool))
+        }
+        fn get_number(&self, name: &str) -> super::Result<Option<f64>> {
+            Ok(self.prop(name).map(Tok::to_js_number))
+        }
+        fn get_bool_or_string(&self, name: &str) -> super::Result<Option<super::BoolOrStr>> {
+            Ok(self.prop(name).map(|t| match t {
+                Tok::Bool(true) => super::BoolOrStr::Bool(true),
+                t if !t.to_js_bool() => super::BoolOrStr::Bool(false),
+                t => super::BoolOrStr::Str(t.to_js_string()),
+            }))
+        }
+    }
+
+    /// `JSON.stringify` of a string.
+    pub(crate) fn json_str(s: &str) -> String {
+        let mut o = String::from("\"");
+        for c in s.chars() {
+            match c {
+                '"' => o.push_str("\\\""),
+                '\\' => o.push_str("\\\\"),
+                '\n' => o.push_str("\\n"),
+                '\r' => o.push_str("\\r"),
+                '\t' => o.push_str("\\t"),
+                '\u{8}' => o.push_str("\\b"),
+                '\u{c}' => o.push_str("\\f"),
+                c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+                c => o.push(c),
+            }
+        }
+        o.push('"');
+        o
+    }
+
+    /// The fixtures' `parts` text.
+    pub(crate) fn parts_json(parts: &[super::Part]) -> String {
+        let items: Vec<String> = parts
+            .iter()
+            .map(|p| {
+                let mut s = format!(
+                    "{{\"type\":{},\"value\":{}",
+                    json_str(p.kind),
+                    json_str(&p.value)
+                );
+                if let Some(u) = p.unit {
+                    s.push_str(&format!(",\"unit\":{}", json_str(u)));
+                }
+                if let Some(u) = p.source {
+                    s.push_str(&format!(",\"source\":{}", json_str(u)));
+                }
+                s.push('}');
+                s
+            })
+            .collect();
+        format!("[{}]", items.join(","))
+    }
+
+    /// The fixtures' `resolved` text.
+    pub(crate) fn resolved_json(r: &[(&'static str, super::ResolvedValue)]) -> String {
+        use super::ResolvedValue as V;
+        let items: Vec<String> = r
+            .iter()
+            .map(|(k, v)| {
+                let v = match v {
+                    V::Str(s) => json_str(s),
+                    V::Bool(b) => b.to_string(),
+                    V::Int(i) => i.to_string(),
+                    V::Strs(a) => format!(
+                        "[{}]",
+                        a.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",")
+                    ),
+                };
+                format!("{}:{v}", json_str(k))
+            })
+            .collect();
+        format!("{{{}}}", items.join(","))
+    }
+
+    /// `!RangeError` / `!TypeError`.
+    pub(crate) fn err_text(e: &super::IntlError) -> String {
+        match e {
+            super::IntlError::Range(_) => "!RangeError".into(),
+            super::IntlError::Type(_) => "!TypeError".into(),
+        }
+    }
+
+    /// Reports a fixture comparison: every mismatch beyond the `tolerated` documented
+    /// deviations fails the test.
+    pub(crate) fn report(name: &str, total: usize, bad: &[String], tolerated: usize) {
+        eprintln!(
+            "{name}: {}/{} match ({} documented deviations)",
+            total - bad.len(),
+            total,
+            bad.len()
+        );
+        assert!(
+            bad.len() <= tolerated,
+            "{} mismatches of {total} (tolerated {tolerated}):\n{}",
+            bad.len(),
+            bad.iter().take(80).cloned().collect::<Vec<_>>().join("\n")
+        );
     }
 
     /// An options bag written `k=v;k=v` (values never contain `;` or `=`): a test
