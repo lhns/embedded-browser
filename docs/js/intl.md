@@ -50,7 +50,7 @@ Tools in `tools/intl/` (generated files say so in their first lines):
 ## Sizes
 - Flash: tables are `static` data read in place (`tz.bin` 14.7 KB; `data.rs` and
   `collation_data.rs` are the largest sources, 219 KB and 20 KB of text). The image cost on
-  `p4-function-ev-real` is +357,152 bytes (+349 KB; CI size gate, PR #108); the S3 is not measured.
+  `p4-function-ev-real` is +357,152 bytes (+349 KB; CI size gate, PR #108): code +186 KB, tables and strings +171 KB, DRAM unchanged. The S3 is not measured.
 - Heap: the install costs 14.1 KB of the JS heap (the namespace, nine constructors and prototypes,
   the `Locale` getters; methods are lazy rows). A formatter is about 300 bytes. A formatter for each
   of the 345 zones, used and dropped, leaves the heap where it was (`host/tests/intl.rs`).

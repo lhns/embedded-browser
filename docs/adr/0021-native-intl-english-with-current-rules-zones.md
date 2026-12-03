@@ -30,7 +30,7 @@ Date: 2026-12-03
 
 ## Consequences
 - Sites skip their `Intl` polyfills: HA's heap drops by about 18 MB. Instances cost one small object (about 320 B); the install costs about 14 KB of JS heap; the tables stay in flash.
-- **Flash: +357,152 bytes (+349 KB)** on `p4-function-ev-real` (9,021,360 against 8,664,208 bytes on main, CI size gate, PR #108), 8.60 of 12 MiB. About 180 KB is named code and data of the Intl modules; the rest is the English strings' text. The S3 was not measured (feature off).
+- **Flash: +357,152 bytes (+349 KB)** on `p4-function-ev-real` (9,021,360 against 8,664,208 bytes on main, CI size gate, PR #108), 8.60 of 12 MiB. Of it, `.flash.text` (code) +186,066 and `.flash.rodata` (tables and strings) +171,080; DRAM `.data`/`.bss` unchanged, so no RAM. The S3 was not measured (feature off). Cuts if needed: the 3-letter language names (about 28 KB), the likely-subtags table, ICU's zone-alias table and the per-zone long names.
 - Dates before a zone's last rule change use today's rules (e.g. US dates before 2007, or a zone's offset before it moved). Regenerating the table picks up new tzdata; announced future changes count from the table's date.
 - Non-English pages format in English. A second language is new string tables, not new code.
 - `Date`'s own local time (`getHours`, `toString`) still comes from libc's zone (`TZ`), not from `Config::time_zone`; the board sets both.
