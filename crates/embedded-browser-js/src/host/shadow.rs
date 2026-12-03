@@ -429,8 +429,77 @@ fn css_for(st: &Object, tag: &str) -> Result<String> {
     Ok(scope::scope(&text, tag))
 }
 
-/// Counts one more (or one less) use of `sheet` by roots of `tag`: the first makes its
-/// `<style>`, the last takes it out of the head.
+/// The most `<style>` elements the shim keeps in the head; past it, sheets with new text are
+/// not applied (logged once).
+const MAX_STYLES: usize = 256;
+
+/// The most text one sheet holds (`replaceSync`, `insertRule` past it: `RangeError`).
+const MAX_SHEET_BYTES: usize = 256 << 10;
+
+/// The shim's styles by scoped text (`Keep::Styles`): key to `[count, <style> or null]`. Roots
+/// whose sheets scope to the same text share one style, so a component that makes a sheet per
+/// instance still adds one style.
+fn styles<'js>(ctx: &Ctx<'js>, s: &Shared) -> Result<Object<'js>> {
+    if let Some(o) = bind::kept(ctx, s, Keep::Styles)?.and_then(|v| v.into_object()) {
+        return Ok(o);
+    }
+    let o = Object::new(ctx.clone())?;
+    o.set_prototype(None)?;
+    bind::keep(ctx, s, Keep::Styles, o.clone().into_value());
+    Ok(o)
+}
+
+/// One more use of the style with text `css` (its key is the text).
+fn acquire<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, css: &str) -> Result<()> {
+    let all = styles(ctx, s)?;
+    if let Some(e) = table::prop(&all, css)?.as_array() {
+        let n = table::item(e, 0)?.as_int().unwrap_or(0);
+        return table::put_item(e, 0, Value::new_int(ctx.clone(), n + 1));
+    }
+    let style = match all.keys::<String>().count() < MAX_STYLES {
+        true => {
+            let n = api::mutate(ctx, s, &mut |d| d.create_element("style").map(Some))?
+                .ok_or_else(|| Exception::throw_internal(ctx, "no style"))?;
+            note_root(s, n);
+            let w = bind::wrap(ctx, s, Some(n))?;
+            api::set_text(ctx, &w, string(ctx, css)?)?;
+            let head = cx(ctx, s, |cx| {
+                cx.dom.head().or_else(|| cx.dom.document_element())
+            })?
+            .ok_or_else(|| Exception::throw_internal(ctx, "no head"))?;
+            api::insert(ctx, s, head, n, None)?;
+            w
+        }
+        false => {
+            super::stubs::log_once(s, "more than 256 distinct adopted style sheets");
+            Value::new_null(ctx.clone())
+        }
+    };
+    let e = Array::new(ctx.clone())?;
+    table::put_item(&e, 0, Value::new_int(ctx.clone(), 1))?;
+    table::put_item(&e, 1, style)?;
+    table::put(&all, css, e.into_value())
+}
+
+/// One less use of the style with key `css`; the last takes it out of the head.
+fn release<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, css: &str) -> Result<()> {
+    let all = styles(ctx, s)?;
+    let Some(e) = table::prop(&all, css)?.into_array() else {
+        return Ok(());
+    };
+    let n = table::item(&e, 0)?.as_int().unwrap_or(0) - 1;
+    if n > 0 {
+        return table::put_item(&e, 0, Value::new_int(ctx.clone(), n));
+    }
+    if let Some(style) = bind::node_handle(&table::item(&e, 1)?) {
+        api::detach(ctx, s, style)?;
+    }
+    all.remove(css)?;
+    Ok(())
+}
+
+/// Counts one more (or one less) use of `sheet` by roots of `tag`. A sheet keeps, per tag, its
+/// count and the key of the style it uses (`u`).
 fn uses<'js>(
     ctx: &Ctx<'js>,
     s: &Rc<Shared>,
@@ -450,19 +519,11 @@ fn uses<'js>(
             table::put_item(e, 0, Value::new_int(ctx.clone(), n + 1))?;
         }
         (None, true) => {
-            let style = api::mutate(ctx, s, &mut |d| d.create_element("style").map(Some))?
-                .ok_or_else(|| Exception::throw_internal(ctx, "no style"))?;
-            note_root(s, style);
-            let w = bind::wrap(ctx, s, Some(style))?;
-            api::set_text(ctx, &w, string(ctx, &css_for(&st, tag)?)?)?;
-            let head = cx(ctx, s, |cx| {
-                cx.dom.head().or_else(|| cx.dom.document_element())
-            })?
-            .ok_or_else(|| Exception::throw_internal(ctx, "no head"))?;
-            api::insert(ctx, s, head, style, None)?;
+            let css = css_for(&st, tag)?;
+            acquire(ctx, s, &css)?;
             let e = Array::new(ctx.clone())?;
             table::put_item(&e, 0, Value::new_int(ctx.clone(), 1))?;
-            table::put_item(&e, 1, w)?;
+            table::put_item(&e, 1, string(ctx, &css)?)?;
             table::put(&u, key, e.into_value())?;
         }
         (Some(e), false) => {
@@ -470,10 +531,9 @@ fn uses<'js>(
             if n > 0 {
                 table::put_item(e, 0, Value::new_int(ctx.clone(), n))?;
             } else {
-                if let Some(style) = bind::node_handle(&table::item(e, 1)?) {
-                    api::detach(ctx, s, style)?;
-                }
+                let css = to_string(table::item(e, 1)?)?;
                 u.remove(key)?;
+                release(ctx, s, &css)?;
             }
         }
         (None, false) => {}
@@ -481,8 +541,8 @@ fn uses<'js>(
     Ok(())
 }
 
-/// Rewrites every style of a sheet in use, after its rules changed.
-fn refresh<'js>(ctx: &Ctx<'js>, st: &Object<'js>) -> Result<()> {
+/// Moves every use of a sheet to the styles of its new rules.
+fn refresh<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, st: &Object<'js>) -> Result<()> {
     let Some(u) = table::prop(st, "u")?.into_object() else {
         return Ok(());
     };
@@ -492,10 +552,29 @@ fn refresh<'js>(ctx: &Ctx<'js>, st: &Object<'js>) -> Result<()> {
             continue;
         };
         let tag = if key == "#document" { "" } else { key.as_str() };
+        let old = to_string(table::item(&e, 1)?)?;
         let css = css_for(st, tag)?;
-        api::set_text(ctx, &table::item(&e, 1)?, string(ctx, &css)?)?;
+        if css != old {
+            acquire(ctx, s, &css)?;
+            table::put_item(&e, 1, string(ctx, &css)?)?;
+            release(ctx, s, &old)?;
+        }
     }
     Ok(())
+}
+
+/// Whether a rule is an `@import` (any case), which constructed sheets ignore.
+fn is_import(rule: &str) -> bool {
+    rule.get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("@import"))
+}
+
+/// Refuses a sheet's text past [`MAX_SHEET_BYTES`].
+fn bounded(ctx: &Ctx, len: usize) -> Result<()> {
+    match len > MAX_SHEET_BYTES {
+        true => Err(Exception::throw_range(ctx, "style sheet too large")),
+        false => Ok(()),
+    }
 }
 
 // ---- CSSStyleSheet ----
@@ -528,17 +607,18 @@ fn new_sheet<'js>(
 /// Sets a sheet's rules from `text` (`@import` is ignored, as in constructed sheets).
 fn set_rules<'js>(ctx: &Ctx<'js>, this: &Value<'js>, text: &str) -> Result<()> {
     let s = shared(ctx)?;
+    bounded(ctx, text.len())?;
     let st = sheet_state(ctx, &s, this)?;
     let rules = Array::new(ctx.clone())?;
     let mut i = 0;
     for r in scope::rules(text) {
-        if !r.starts_with("@import") {
+        if !is_import(&r) {
             table::put_item(&rules, i, string(ctx, &r)?)?;
             i += 1;
         }
     }
     table::put(&st, "r", rules.into_value())?;
-    refresh(ctx, &st)
+    refresh(ctx, &s, &st)
 }
 
 fn replace_sync<'js>(
@@ -595,12 +675,27 @@ fn store_rules<'js>(ctx: &Ctx<'js>, st: &Object<'js>, v: Vec<Value<'js>>) -> Res
         table::put_item(&a, i, r)?;
     }
     table::put(st, "r", a.into_value())?;
-    refresh(ctx, st)
+    refresh(ctx, &shared(ctx)?, st)
 }
 
 fn insert_rule<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
     let rule = args.string(0)?;
+    if is_import(rule.trim_start()) {
+        return Err(Exception::throw_dom(
+            ctx,
+            "SyntaxError",
+            "@import is not allowed in a constructed sheet",
+        ));
+    }
     let (st, mut v) = rule_list(ctx, this)?;
+    let total: usize = rule.len()
+        + v.iter()
+            .map(|r| {
+                r.as_string()
+                    .map_or(0, |s| s.to_string().map_or(0, |s| s.len()))
+            })
+            .sum::<usize>();
+    bounded(ctx, total)?;
     let at = args.number(1)?.unwrap_or(0.0) as usize;
     if at > v.len() {
         return Err(Exception::throw_dom(

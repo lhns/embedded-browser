@@ -17,9 +17,16 @@
 /// The tag of the shim's shadow root container.
 pub(crate) const ROOT_TAG: &str = "eb-shadow-root";
 
+/// How deep at-rule blocks are rewritten; rules nested deeper are dropped.
+const MAX_NESTING: usize = 8;
+
 /// The top-level rules and statements of `css`, comments dropped.
 pub(crate) fn rules(css: &str) -> Vec<String> {
-    let css = strip_comments(css);
+    split_rules(&strip_comments(css))
+}
+
+/// The top-level rules and statements of `css` (no comments).
+fn split_rules(css: &str) -> Vec<String> {
     let mut out = Vec::new();
     let b = css.as_bytes();
     let mut start = 0;
@@ -61,13 +68,13 @@ fn push_rule(out: &mut Vec<String>, r: &str) {
 pub(crate) fn scope(css: &str, host: &str) -> String {
     let mut out = String::with_capacity(css.len() + css.len() / 4);
     for rule in rules(css) {
-        scope_rule(&rule, host, &mut out);
+        scope_rule(&rule, host, &mut out, 0);
         out.push('\n');
     }
     out
 }
 
-fn scope_rule(rule: &str, host: &str, out: &mut String) {
+fn scope_rule(rule: &str, host: &str, out: &mut String, depth: usize) {
     let Some(open) = find_top(rule, b'{') else {
         out.push_str(rule);
         return;
@@ -82,11 +89,15 @@ fn scope_rule(rule: &str, host: &str, out: &mut String) {
             name,
             "media" | "supports" | "layer" | "container" | "document"
         ) {
+            if depth + 1 >= MAX_NESTING {
+                return;
+            }
             out.push_str(prelude);
             out.push_str(" {\n");
-            let inner = &block[1..block.len().saturating_sub(1)];
-            for r in rules(inner) {
-                scope_rule(&r, host, out);
+            let inner = block.strip_prefix('{').unwrap_or(block);
+            let inner = inner.strip_suffix('}').unwrap_or(inner);
+            for r in split_rules(inner) {
+                scope_rule(&r, host, out, depth + 1);
                 out.push('\n');
             }
             out.push('}');
@@ -121,7 +132,7 @@ pub(crate) fn selector(sel: &str, host: &str) -> String {
     // `::slotted(X)`: the host's light children.
     for p in &parts {
         if let Some(x) = func_arg(p, "::slotted(") {
-            return format!("{host} > {}", x.trim());
+            return list(&x, |x| format!("{host} > {x}"));
         }
     }
     let first = parts.first().map(String::as_str).unwrap_or("");
@@ -133,7 +144,7 @@ pub(crate) fn selector(sel: &str, host: &str) -> String {
         } else {
             format!(" > {ROOT_TAG}{tail}")
         };
-        return format!("{} {host}{rest}{into}", x.trim());
+        return list(&x, |x| format!("{x} {host}{rest}{into}"));
     }
     if let Some(after) = first.strip_prefix(":host") {
         let (inner, rest) = match func_arg(first, ":host(") {
@@ -149,6 +160,15 @@ pub(crate) fn selector(sel: &str, host: &str) -> String {
     }
     let body: String = parts.iter().map(|p| part(p)).collect();
     format!("{root} {}", body.trim())
+}
+
+/// `f` of each selector of the list `x`, as a list.
+fn list(x: &str, f: impl Fn(&str) -> String) -> String {
+    split_top(x, b',')
+        .iter()
+        .map(|s| f(s.trim()))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A compound (or a combinator token) with `::part(n)` rewritten.
@@ -225,8 +245,11 @@ fn compounds(sel: &str) -> Vec<String> {
                 continue;
             }
             b'\\' if i + 1 < b.len() => {
-                cur.push_str(&sel[i..i + 2]);
-                i += 2;
+                // The escaped character whole, whatever its length.
+                let ch = sel[i + 1..].chars().next().unwrap_or(' ');
+                cur.push('\\');
+                cur.push(ch);
+                i += 1 + ch.len_utf8();
                 continue;
             }
             b'(' | b'[' => depth += 1,
@@ -382,6 +405,36 @@ mod tests {
             s("x-icon::part(svg)"),
             "x-card > eb-shadow-root x-icon > eb-shadow-root [part~=\"svg\"]"
         );
+    }
+
+    #[test]
+    fn broken_and_deep_css_does_not_panic() {
+        // Unterminated blocks, non-ASCII after a brace and after an escape.
+        for css in [
+            "@media x {",
+            "@media x { \u{e9}",
+            ".a\\\u{e9} {}",
+            "a { b",
+            "\\",
+        ] {
+            scope(css, "x-c");
+        }
+        assert_eq!(
+            selector(".a\\\u{e9}", "x-c"),
+            "x-c > eb-shadow-root .a\\\u{e9}"
+        );
+        // Deep nesting is bounded: rules past the limit are dropped.
+        let deep = "@media a{".repeat(20_000) + "p{}" + &"}".repeat(20_000);
+        let out = scope(&deep, "x-c");
+        assert!(!out.contains("p {}") && out.len() < 1000, "{}", out.len());
+        let ok = "@media a{".repeat(3) + "p{}" + &"}".repeat(3);
+        assert!(scope(&ok, "x-c").contains("x-c > eb-shadow-root p {}"));
+    }
+
+    #[test]
+    fn selector_lists_in_functions_scope_each() {
+        assert_eq!(selector("::slotted(a, b)", "x-c"), "x-c > a, x-c > b");
+        assert_eq!(selector(":host-context(.a, .b)", "x-c"), ".a x-c, .b x-c");
     }
 
     #[test]

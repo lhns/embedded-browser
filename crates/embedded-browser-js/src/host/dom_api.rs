@@ -444,11 +444,12 @@ pub(crate) fn set_inner_html<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'j
         _ => None,
     })?;
     if let Some(c) = content {
+        // The parse comes first: a write it refuses leaves the old content.
         return replace_kids(ctx, &s, c, &mut |d| {
+            d.set_inner_html(n, &html)?;
             for k in d.children(c) {
                 d.detach(k);
             }
-            d.set_inner_html(n, &html)?;
             for k in d.children(n) {
                 d.insert_before(c, k, None)?;
             }
@@ -458,6 +459,18 @@ pub(crate) fn set_inner_html<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'j
     replace_kids(ctx, &s, n, &mut |d| {
         d.set_inner_html(n, &html).map(|_| None)
     })
+}
+
+/// `innerHTML`: a template's is its content's.
+pub(crate) fn inner_html<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let html = bind::on_node_mut(ctx, this, |d, n| {
+        let content = match d.tag(n).as_deref() {
+            Some("template") => d.template_content(n),
+            _ => None,
+        };
+        d.inner_html(content.unwrap_or(n))
+    })?;
+    string(ctx, &html.unwrap_or_default())
 }
 
 pub(crate) fn set_outer_html<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {

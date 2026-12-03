@@ -137,6 +137,9 @@ pub(crate) enum Keep {
     /// Set once a shadow root exists on the page.
     #[cfg(feature = "js-shadow-shim")]
     ShadowAny,
+    /// The shim's document styles by scoped text.
+    #[cfg(feature = "js-shadow-shim")]
+    Styles,
 }
 
 pub(crate) fn kept<'js>(ctx: &Ctx<'js>, s: &Shared, k: Keep) -> Result<Option<Value<'js>>> {
@@ -361,7 +364,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::prop(
         On::Element,
         c"innerHTML",
-        Read::Str(|d, n| d.inner_html(n)),
+        Read::Js(api::inner_html),
         Write::Js(api::set_inner_html),
     ),
     Member::reflect(On::Element, c"className", "class"),

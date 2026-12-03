@@ -196,7 +196,22 @@ fn by_ctor<'js>(ctx: &Ctx<'js>, s: &Shared, ctor: &Value<'js>) -> Result<Option<
             return Ok(Some(i as u16));
         }
     }
+    // A constructor without the slot (frozen when it was defined).
+    for i in 0..defs.len() {
+        if let Some(d) = table::item(&defs, i)?.as_object()
+            && table::prop(d, "c")? == *ctor
+        {
+            return Ok(Some(i as u16));
+        }
+    }
     Ok(None)
+}
+
+/// `f` of definition `i`'s Rust side; `None` if there is no such definition.
+fn with_def<R>(s: &Shared, i: u16, f: impl FnOnce(&Def) -> R) -> Option<R> {
+    let st = s.dom.borrow();
+    let r = st.custom.borrow();
+    r.defs.get(i as usize).map(f)
 }
 
 /// Cuts array `a` to `n` items.
@@ -421,11 +436,7 @@ fn upgrade<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, w: &Wrapper<'js>, def: u16) -> R
         ));
     }
     w.borrow().ce.set(def + 1);
-    let observed = {
-        let st = s.dom.borrow();
-        let r = st.custom.borrow();
-        r.defs[def as usize].observed.clone()
-    };
+    let observed = with_def(s, def, |d| d.observed.clone()).unwrap_or_default();
     let (attrs, connected) = cx(ctx, s, |cx| (cx.dom.attrs(n), cx.dom.is_connected(n)))?;
     for (name, value) in attrs {
         if observed.contains(&name) {
@@ -682,11 +693,7 @@ pub(crate) fn watch(
     if st == 0 || st == FAILED {
         return Ok(None);
     }
-    let observed = {
-        let st2 = s.dom.borrow();
-        let r = st2.custom.borrow();
-        r.defs[(st - 1) as usize].observed.iter().any(|o| o == name)
-    };
+    let observed = with_def(s, st - 1, |d| d.observed.iter().any(|o| o == name)).unwrap_or(false);
     if !observed {
         return Ok(None);
     }
@@ -703,6 +710,10 @@ pub(crate) fn changed(ctx: &Ctx, s: &Rc<Shared>, note: AttrNote) -> Result<()> {
         return Ok(());
     };
     let new = cx(ctx, s, |cx| cx.dom.attr(note.node, &note.name))?;
+    // Removing an attribute that was not there changes nothing.
+    if note.old.is_none() && new.is_none() {
+        return Ok(());
+    }
     let opt = |v: Option<String>| match v {
         Some(v) => string(ctx, &v),
         None => Ok(Value::new_null(ctx.clone())),
@@ -754,10 +765,8 @@ pub(crate) fn html_element<'js>(
         }
         return Ok(w);
     }
-    let name = {
-        let st = s.dom.borrow();
-        let r = st.custom.borrow();
-        r.defs[def as usize].name.clone()
+    let Some(name) = with_def(&s, def, |d| d.name.clone()) else {
+        return Err(Exception::throw_type(ctx, "Illegal constructor"));
     };
     let n = api::mutate(ctx, &s, &mut |d| d.create_element(&name).map(Some))?
         .ok_or_else(|| Exception::throw_internal(ctx, "no element"))?;
@@ -808,14 +817,6 @@ fn define<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> Resu
             "customized built-in elements are not supported",
         ));
     }
-    let defs = kept_array(ctx, &s, Keep::Defs)?;
-    if defs.len() >= MAX_DEFS {
-        return Err(Exception::throw_dom(
-            ctx,
-            "NotSupportedError",
-            "too many custom element definitions",
-        ));
-    }
     let c = ctor
         .as_object()
         .cloned()
@@ -858,9 +859,25 @@ fn define<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> Resu
     let no_internals = strings(ctx, &table::prop(&c, "disabledFeatures")?)?
         .iter()
         .any(|f| f == "internals");
+    // The getters above ran page code, which may have defined this name or constructor: check
+    // again, then register with no page code in between.
+    if by_name(&s, &name).is_some() || by_ctor(ctx, &s, &ctor)?.is_some() {
+        return Err(Exception::throw_dom(
+            ctx,
+            "NotSupportedError",
+            "the name or constructor is already defined",
+        ));
+    }
+    let defs = kept_array(ctx, &s, Keep::Defs)?;
+    if defs.len() >= MAX_DEFS {
+        return Err(Exception::throw_dom(
+            ctx,
+            "NotSupportedError",
+            "too many custom element definitions",
+        ));
+    }
     let index = defs.len();
     table::put_item(&defs, index, d.into_value())?;
-    c.set(slot(ctx, &s)?, index as i32)?;
     {
         let st = s.dom.borrow();
         let mut r = st.custom.borrow_mut();
@@ -876,16 +893,18 @@ fn define<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> Resu
             .unwrap_or_else(|e| e);
         r.by_name.insert(at, (name.clone(), index as u16));
     }
-    // The document's elements of that name, in tree order.
+    // The slot speeds up finding the definition; a frozen constructor goes without it.
+    if c.set(slot(ctx, &s)?, index as i32).is_err() {
+        let _ = ctx.catch();
+    }
+    // The document's elements of that name, in tree order (by tag: a name with `.` is no
+    // selector).
     let found = cx(ctx, &s, |cx| {
         let d = &*cx.dom;
-        match d.query_selector_all(d.document(), &name) {
-            Ok(v) => v,
-            Err(_) => node::subtree(d, d.document())
-                .into_iter()
-                .filter(|&n| d.tag(n).as_deref() == Some(name.as_str()))
-                .collect(),
-        }
+        node::subtree(d, d.document())
+            .into_iter()
+            .filter(|&n| d.tag(n).as_deref() == Some(name.as_str()))
+            .collect::<Vec<_>>()
     })?;
     for n in found {
         try_upgrade(ctx, &s, n, &name)?;
@@ -928,7 +947,7 @@ fn get_name<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> Re
     let s = shared(ctx)?;
     match by_ctor(ctx, &s, &args.get(0))? {
         Some(i) => {
-            let name = s.dom.borrow().custom.borrow().defs[i as usize].name.clone();
+            let name = with_def(&s, i, |d| d.name.clone()).unwrap_or_default();
             string(ctx, &name)
         }
         None => Ok(Value::new_null(ctx.clone())),
@@ -1000,7 +1019,7 @@ fn attach_internals<'js>(
     if state(&w) == 0 {
         return not("attachInternals before the element is constructed");
     }
-    if s.dom.borrow().custom.borrow().defs[def as usize].no_internals {
+    if with_def(&s, def, |d| d.no_internals).unwrap_or(true) {
         return not("internals are disabled for this element");
     }
     let data = events::data(ctx, &w)?;
@@ -1024,7 +1043,7 @@ fn element_of<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<(Wrapper<'js>, O
     let w =
         Wrapper::from_value(&el).map_err(|_| Exception::throw_type(ctx, "Illegal invocation"))?;
     let form = match def_of(ctx, &s, &w)? {
-        Some(d) => s.dom.borrow().custom.borrow().defs[d as usize].form,
+        Some(d) => with_def(&s, d, |d| d.form).unwrap_or(false),
         None => false,
     };
     let data = events::data(ctx, &w)?;

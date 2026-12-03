@@ -617,3 +617,125 @@ mod lit_style {
         assert!(!p.has("uncaught"), "{:?}", p.lines());
     }
 }
+
+/// Regressions from the review of the first version.
+#[cfg(all(
+    feature = "js-custom-elements",
+    feature = "js-dom-traversal",
+    feature = "js-shadow-shim"
+))]
+mod review {
+    use super::*;
+
+    #[test]
+    fn broken_page_css_in_an_adopted_sheet_does_not_panic() {
+        let (_, lines) = run(r"<script>
+          const r = document.createElement('x-c'); document.body.appendChild(r);
+          const h = r.attachShadow({mode:'open'});
+          for (const css of ['@media x {', '.a\\é {color:red}', '@media x { é',
+                             '@media a{'.repeat(20000) + 'p{}' + '}'.repeat(20000)]) {
+            const t = new CSSStyleSheet(); t.replaceSync(css); h.adoptedStyleSheets = [t];
+          }
+          console.log('ok');
+        </script>");
+        assert_eq!(lines, ["ok"]);
+    }
+
+    #[test]
+    fn a_frozen_constructor_defines_and_later_definitions_work() {
+        let (p, lines) = run("<script>
+          const A = class extends HTMLElement {}; Object.freeze(A);
+          customElements.define('x-a', A);
+          console.log(customElements.get('x-a') === A, customElements.getName(A));
+          class B extends HTMLElement {}
+          customElements.define('x-b', B);
+          document.body.innerHTML = '<x-a></x-a><x-b></x-b>';
+          console.log(document.body.firstChild instanceof A, document.body.lastChild instanceof B,
+                      document.createElement('x-a') instanceof A);
+        </script>");
+        assert_eq!(lines, ["true x-a", "true true true"], "{:?}", p.lines());
+    }
+
+    #[test]
+    fn define_from_a_getter_of_define_is_refused_once() {
+        let (_, lines) = run("<script>
+          class D extends HTMLElement {
+            static get observedAttributes() { customElements.define('x-d', class extends HTMLElement {}); return []; }
+            attributeChangedCallback() {}
+          }
+          try { customElements.define('x-d', D); } catch (e) { console.log(e.name); }
+          console.log(customElements.get('x-d') === D, typeof customElements.get('x-d'));
+          document.body.innerHTML = '<x-d></x-d>';
+          console.log(document.body.firstChild instanceof D);
+        </script>");
+        assert_eq!(lines, ["NotSupportedError", "false function", "false"]);
+    }
+
+    #[test]
+    fn a_refused_template_write_keeps_the_content_and_inner_html_reads_it() {
+        let (_, lines) = run("<script>
+          const t = document.createElement('template'); t.innerHTML = '<p>keep</p>';
+          console.log(t.innerHTML, t.content.childNodes.length);
+          try { t.innerHTML = '<i>'.repeat(100000); } catch (e) { console.log('threw', e.name); }
+          console.log(t.innerHTML, t.content.childNodes.length);
+        </script>");
+        assert_eq!(
+            lines,
+            ["<p>keep</p> 1", "threw RangeError", "<p>keep</p> 1"]
+        );
+    }
+
+    #[test]
+    fn a_sheet_per_instance_adds_one_style_and_distinct_ones_are_capped() {
+        let (p, lines) = run("<script>
+          class C extends HTMLElement { constructor() { super(); const r = this.attachShadow({mode:'open'});
+            const s = new CSSStyleSheet(); s.replaceSync('p{color:red}'); r.adoptedStyleSheets = [s]; } }
+          customElements.define('x-c', C);
+          for (let i = 0; i < 300; i++) { const e = document.createElement('x-c'); document.body.appendChild(e); e.remove(); }
+          console.log(document.querySelectorAll('style').length);
+          for (let i = 0; i < 300; i++) {
+            const e = document.createElement('x-c'); document.body.appendChild(e);
+            const s = new CSSStyleSheet(); s.replaceSync('p{width:' + i + 'px}');
+            e.shadowRoot.adoptedStyleSheets = [s];
+          }
+          console.log(document.querySelectorAll('style').length);
+          try { new CSSStyleSheet().replaceSync('a{}'.repeat(100000)); } catch (e) { console.log(e.name); }
+        </script>");
+        assert_eq!(lines, ["1", "256", "RangeError"], "{:?}", p.lines());
+        assert!(p.has("more than 256 distinct adopted style sheets"));
+    }
+
+    #[test]
+    fn attribute_callbacks_only_for_real_changes() {
+        let (_, lines) = run("<script>
+          class Q extends HTMLElement { static get observedAttributes() { return ['a', 'hidden']; }
+            attributeChangedCallback(n, o, v) { console.log('cb', n, o, v); } }
+          customElements.define('x-q', Q);
+          const e = document.createElement('x-q'); document.body.appendChild(e);
+          e.removeAttribute('a'); e.hidden = false; e.toggleAttribute('a', false);
+          e.hidden = true; e.setAttribute('a', '1'); e.setAttribute('a', '1');
+        </script>");
+        assert_eq!(lines, ["cb hidden null ", "cb a null 1", "cb a 1 1"]);
+    }
+
+    #[test]
+    fn a_name_with_a_dot_upgrades_only_its_own_elements() {
+        let (_, lines) = run("<x-a class=b></x-a><script>
+          customElements.define('x-a.b', class extends HTMLElement { constructor() { super(); console.log('ctor', this.localName); } });
+          document.body.appendChild(document.createElement('x-a.b'));
+          console.log('done');
+        </script>");
+        assert_eq!(lines, ["ctor x-a.b", "done"]);
+    }
+
+    #[test]
+    fn imports_are_ignored_in_any_case() {
+        let (_, lines) = run("<script>
+          const s = new CSSStyleSheet();
+          s.replaceSync('@IMPORT \"x.css\"; p { color: red }');
+          console.log(s.cssRules.length);
+          try { s.insertRule('@Import \"y.css\"'); } catch (e) { console.log(e.name); }
+        </script>");
+        assert_eq!(lines, ["1", "SyntaxError"]);
+    }
+}

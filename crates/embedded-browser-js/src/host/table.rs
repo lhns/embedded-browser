@@ -559,7 +559,10 @@ fn write<'js>(ctx: &Ctx<'js>, this: &Value<'js>, write: Write, v: Value<'js>) ->
             let r = retrying(ctx, || {
                 bind::on_node_mut(ctx, this, |d, n| d.set_attr(n, attr, &s))
             })?;
-            wc::changed_this(ctx, w)?;
+            // A refused write changed nothing.
+            if !matches!(r, Some(Err(_))) {
+                wc::changed_this(ctx, w)?;
+            }
             r
         }
         Write::Js(f) => return f(ctx, this, v),
@@ -578,7 +581,10 @@ fn write<'js>(ctx: &Ctx<'js>, this: &Value<'js>, write: Write, v: Value<'js>) ->
                 bind::on_node_mut(ctx, this, |d, n| d.remove_attr(n, attr))?;
                 None
             };
-            wc::changed_this(ctx, w)?;
+            // A refused write changed nothing.
+            if !matches!(r, Some(Err(_))) {
+                wc::changed_this(ctx, w)?;
+            }
             r
         }
         Write::Handler(kind) => return crate::host::events::set_handler(ctx, this, kind, v),
