@@ -11,6 +11,7 @@ use super::Shared;
 use super::bind::{self, If, cx, dom_error, shared, undefined};
 use super::node::{self, Wrapper, note_root, tree_root};
 use super::table::{self, Argv, string, to_string};
+use super::wc;
 
 type DomResult<T> = std::result::Result<T, DomError>;
 
@@ -63,13 +64,14 @@ pub(crate) fn insert(
     // moved wrappers without one.
     let dest = cx(ctx, s, |cx| tree_root(&*cx.dom, parent))?;
     node::wrap(ctx, s, dest)?;
+    let was = wc::before(ctx, s, &mut moved.iter().map(|m| m.0))?;
     mutate(ctx, s, &mut |d| {
         d.insert_before(parent, node, before).map(|_| None)
     })?;
-    for (n, old) in moved {
+    for &(n, old) in &moved {
         node::adopt(ctx, s, n, old)?;
     }
-    Ok(())
+    wc::after(ctx, s, was, &mut moved.iter().map(|m| m.0))
 }
 
 /// Takes `node` out of its parent; it becomes a detached root.
@@ -83,10 +85,11 @@ pub(crate) fn detach(ctx: &Ctx, s: &Rc<Shared>, node: NodeHandle) -> Result<()> 
         return Ok(());
     };
     node::prepare_root(ctx, s, node)?;
+    let was = wc::before(ctx, s, &mut std::iter::once(node))?;
     cx(ctx, s, |cx| cx.dom.detach(node))?;
     node::adopt(ctx, s, node, old)?;
     note_root(s, node);
-    Ok(())
+    wc::after(ctx, s, was, &mut std::iter::empty())
 }
 
 /// Runs `f`, which replaces `node`'s children inside the core (`innerHTML`, `textContent`),
@@ -103,6 +106,7 @@ fn replace_kids(
     for &k in &kids {
         node::prepare_root(ctx, s, k)?;
     }
+    let was = wc::before(ctx, s, &mut kids.iter().copied())?;
     mutate(ctx, s, f)?;
     for k in kids {
         let gone = cx(ctx, s, |cx| cx.dom.parent(k) != Some(node))?;
@@ -111,7 +115,7 @@ fn replace_kids(
             note_root(s, k);
         }
     }
-    Ok(())
+    wc::after_children(ctx, s, was, node)
 }
 
 /// The arguments of `append` and the like: nodes as they are, anything else as text.
@@ -242,7 +246,9 @@ pub(crate) fn clone_node<'js>(
         return Ok(Value::new_null(ctx.clone()));
     };
     let new = mutate(ctx, &s, &mut |d| d.clone_node(n, deep).map(Some))?;
-    created(ctx, &s, new)
+    let v = created(ctx, &s, new)?;
+    wc::cloned(ctx, &s, n, new, false)?;
+    Ok(v)
 }
 
 /// A node JS made: noted for the sweep, and its wrapper.
@@ -258,6 +264,10 @@ pub(crate) fn root_node<'js>(
     this: &Value<'js>,
     _args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
+    #[cfg(feature = "js-shadow-shim")]
+    if let Some(r) = super::shadow::root_node(ctx, this, _args)? {
+        return Ok(r);
+    }
     let root = bind::on_node(ctx, this, |d, n| tree_root(d, n))?;
     bind::wrap_node(ctx, root)
 }
@@ -427,6 +437,11 @@ pub(crate) fn set_inner_html<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'j
     let Some(n) = this_node(this)? else {
         return Ok(());
     };
+    // A template's markup goes to its content.
+    let n = cx(ctx, &s, |cx| match cx.dom.tag(n).as_deref() {
+        Some("template") => cx.dom.template_content(n).unwrap_or(n),
+        _ => n,
+    })?;
     replace_kids(ctx, &s, n, &mut |d| {
         d.set_inner_html(n, &html).map(|_| None)
     })
@@ -508,7 +523,9 @@ pub(crate) fn set_attribute<'js>(
     let name = args.string(0)?.to_ascii_lowercase();
     let value = args.string(1)?;
     if let Some(n) = this_node(this)? {
+        let w = wc::watch(ctx, &s, Some(n), &name)?;
         mutate(ctx, &s, &mut |d| d.set_attr(n, &name, &value).map(|_| None))?;
+        wc::changed(ctx, &s, w)?;
     }
     undefined(ctx)
 }
@@ -519,7 +536,9 @@ pub(crate) fn remove_attribute<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let name = args.string(0)?.to_ascii_lowercase();
+    let w = wc::watch_this(ctx, this, &name)?;
     bind::on_node_mut(ctx, this, |d, n| d.remove_attr(n, &name))?;
+    wc::changed_this(ctx, w)?;
     undefined(ctx)
 }
 
@@ -563,6 +582,9 @@ pub(crate) fn create_element<'js>(
 ) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let tag = args.string(0)?.to_ascii_lowercase();
+    if let Some(v) = wc::construct(ctx, &s, &tag)? {
+        return Ok(v);
+    }
     let n = mutate(ctx, &s, &mut |d| d.create_element(&tag).map(Some))?;
     created(ctx, &s, n)
 }

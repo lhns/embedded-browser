@@ -22,6 +22,7 @@ use rquickjs::{Ctx, Error, Exception, Function, Object, Result, Value, qjs};
 
 use super::bind::{self, MEMBERS, On};
 use super::net;
+use super::wc;
 use super::web;
 
 /// What a facade call returns.
@@ -167,17 +168,34 @@ impl Member {
     }
 }
 
-/// Every row: the base list, then the network's, then phase 3's. A row's index is its `magic`.
-const COUNT: usize = MEMBERS.len() + net::MEMBERS.len() + web::MEMBERS.len();
+/// Every row: the base list, then the network's, phase 3's and the web-component features'
+/// (empty without them). A row's index is its `magic`.
+const LISTS: [&[Member]; 6] = [
+    MEMBERS,
+    net::MEMBERS,
+    web::MEMBERS,
+    wc::CUSTOM,
+    wc::TRAVERSAL,
+    wc::SHADOW,
+];
 
-const fn member(i: usize) -> &'static Member {
-    if i < MEMBERS.len() {
-        &MEMBERS[i]
-    } else if i < MEMBERS.len() + net::MEMBERS.len() {
-        &net::MEMBERS[i - MEMBERS.len()]
-    } else {
-        &web::MEMBERS[i - MEMBERS.len() - net::MEMBERS.len()]
+const COUNT: usize = {
+    let mut n = 0;
+    let mut l = 0;
+    while l < LISTS.len() {
+        n += LISTS[l].len();
+        l += 1;
     }
+    n
+};
+
+const fn member(mut i: usize) -> &'static Member {
+    let mut l = 0;
+    while i >= LISTS[l].len() {
+        i -= LISTS[l].len();
+        l += 1;
+    }
+    &LISTS[l][i]
 }
 
 /// QuickJS's rows for [`MEMBERS`], in the same order: the index is the `magic`.
@@ -424,7 +442,11 @@ unsafe fn trampoline(
     // SAFETY: QuickJS calls with a live context (never null).
     let ctx = unsafe { Ctx::from_raw(NonNull::new_unchecked(ctx)) };
     let this = borrowed(&ctx, this);
-    match catch_unwind(AssertUnwindSafe(|| f(&ctx, &this))) {
+    // Custom element reactions the call queues run before it returns (`[CEReactions]`).
+    let mark = wc::mark();
+    match catch_unwind(AssertUnwindSafe(|| {
+        wc::reactions(&ctx, mark, f(&ctx, &this))
+    })) {
         Ok(Ok(v)) => {
             // SAFETY: an owned reference for QuickJS; `v` drops its own.
             unsafe { qjs::JS_DupValue(ctx.as_raw().as_ptr(), v.as_raw()) }
@@ -533,9 +555,12 @@ fn write<'js>(ctx: &Ctx<'js>, this: &Value<'js>, write: Write, v: Value<'js>) ->
         }
         Write::Attr(attr) => {
             let s = to_string(v)?;
-            retrying(ctx, || {
+            let w = wc::watch_this(ctx, this, attr)?;
+            let r = retrying(ctx, || {
                 bind::on_node_mut(ctx, this, |d, n| d.set_attr(n, attr, &s))
-            })?
+            })?;
+            wc::changed_this(ctx, w)?;
+            r
         }
         Write::Js(f) => return f(ctx, this, v),
         Write::Bool(f) => {
@@ -544,14 +569,17 @@ fn write<'js>(ctx: &Ctx<'js>, this: &Value<'js>, write: Write, v: Value<'js>) ->
             return Ok(());
         }
         Write::Flag(attr) => {
-            if truthy(&v) {
+            let w = wc::watch_this(ctx, this, attr)?;
+            let r = if truthy(&v) {
                 retrying(ctx, || {
                     bind::on_node_mut(ctx, this, |d, n| d.set_attr(n, attr, ""))
                 })?
             } else {
                 bind::on_node_mut(ctx, this, |d, n| d.remove_attr(n, attr))?;
-                return Ok(());
-            }
+                None
+            };
+            wc::changed_this(ctx, w)?;
+            r
         }
         Write::Handler(kind) => return crate::host::events::set_handler(ctx, this, kind, v),
     };
