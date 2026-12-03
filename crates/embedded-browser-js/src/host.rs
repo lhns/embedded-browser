@@ -21,16 +21,25 @@ use crate::quickjs::{QuickJs, exception_text};
 use crate::{Engine, Limits};
 
 mod bind;
+#[cfg(feature = "js-custom-elements")]
+mod custom;
 mod dom_api;
 mod events;
 mod net;
 mod node;
+#[cfg(feature = "js-shadow-shim")]
+mod scope;
+#[cfg(feature = "js-shadow-shim")]
+mod shadow;
 #[cfg(test)]
 mod stats;
 mod stubs;
 mod table;
 mod timers;
+#[cfg(feature = "js-dom-traversal")]
+mod traversal;
 mod views;
+mod wc;
 mod web;
 
 use timers::{Fired, Timers};

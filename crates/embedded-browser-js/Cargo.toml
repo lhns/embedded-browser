@@ -22,6 +22,17 @@ bindgen = ["rquickjs/bindgen"]
 # read on the first call, from a blob charged to the JS heap; cold bodies can be dropped again.
 # Needs our QuickJS-ng fork (QJS_LAZY_FUNCTIONS), which every workspace patches in.
 js-lazy-functions = ["dep:rquickjs-sys", "rquickjs-sys/lazy-functions"]
+# Web components in the J2 host (docs/js/j2-design.md section 18), each off by default and off
+# on the S3 (flash). `customElements`, reactions and `ElementInternals`:
+js-custom-elements = []
+# `document.createTreeWalker`, `NodeFilter`, `importNode`, `adoptNode` and the element members
+# Lit-style template code walks with (`getAttributeNames`, `toggleAttribute`, `localName`, ...):
+js-dom-traversal = []
+# `attachShadow` as a light-DOM container, `CSSStyleSheet` and `adoptedStyleSheets` (a host shim
+# until Shadow DOM is in the engine, ADR 0017):
+js-shadow-shim = []
+# All three, what Lit needs.
+js-web-components = ["js-custom-elements", "js-dom-traversal", "js-shadow-shim"]
 
 [dependencies]
 # The script hook (ScriptHost, Dom) the host implements.
