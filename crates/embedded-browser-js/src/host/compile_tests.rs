@@ -1,4 +1,4 @@
-//! Compile time does not count against a script's budget (docs/js/j2-design.md, section 18).
+//! Compile time does not count against a script's budget (docs/js/j2-design.md, section 19).
 
 use std::cell::RefCell;
 use std::rc::Rc;

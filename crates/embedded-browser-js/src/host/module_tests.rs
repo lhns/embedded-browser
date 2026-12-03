@@ -1,5 +1,5 @@
 //! Modules and inserted scripts through the real `Browser` with a fixture `Net` (feature
-//! `js-modules`; docs/js/j2-design.md, section 18).
+//! `js-modules`; docs/js/j2-design.md, section 19).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -619,4 +619,63 @@ fn work_ready_in_memory_asks_for_the_next_tick() {
         }
     }
     assert_eq!(ran(&log), 6);
+}
+
+/// With custom elements: a module script JS inserts defines an element the page already has.
+/// `define` upgrades the document's elements of that name in tree order (constructor,
+/// observed attributes, `connectedCallback`) before the module's next statement, and an element
+/// inserted after the script upgrades on insertion.
+#[cfg(feature = "js-custom-elements")]
+#[test]
+fn an_inserted_module_that_defines_a_custom_element_upgrades_the_page_in_order() {
+    let p = Page::open(
+        r#"<x-greet id=a mood=calm></x-greet><p><x-greet id=b></x-greet></p>
+           <script>
+             customElements.whenDefined('x-greet').then(() => console.log('>whenDefined'));
+             const s = document.createElement('script');
+             s.type = 'module';
+             s.src = '/greet.js';
+             s.onload = () => {
+               console.log('>script load');
+               const c = document.createElement('x-greet');
+               c.id = 'c';
+               document.body.appendChild(c);
+               console.log('>after insert ' + (c instanceof customElements.get('x-greet')));
+             };
+             document.head.appendChild(s);
+             console.log('>inserted');
+           </script>"#,
+        &[(
+            "/greet.js",
+            "import { tag } from './tag.js';
+             class Greet extends HTMLElement {
+               static get observedAttributes() { return ['mood']; }
+               constructor() { super(); console.log('>construct ' + this.id); }
+               attributeChangedCallback(n, o, v) { console.log('>attr ' + this.id + ' ' + n + '=' + v); }
+               connectedCallback() { console.log('>connected ' + this.id); }
+             }
+             customElements.define(tag, Greet);
+             console.log('>defined ' + (document.getElementById('a') instanceof Greet));",
+        ), ("/tag.js", "export const tag = 'x-greet';")],
+    );
+    assert_eq!(
+        p.said(),
+        [
+            "inserted",
+            "construct a",
+            "attr a mood=calm",
+            "connected a",
+            "construct b",
+            "connected b",
+            "defined true",
+            "whenDefined",
+            "script load",
+            "construct ",
+            "connected c",
+            "after insert true",
+        ],
+        "{:?}",
+        p.lines()
+    );
+    assert_eq!(p.misses(), 0);
 }

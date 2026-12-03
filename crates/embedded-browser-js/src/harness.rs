@@ -121,6 +121,10 @@ pub struct Outcome {
     pub interactions: usize,
     pub net: Vec<String>,
     pub body_text: String,
+    /// Timed phases (start-up, push, tap), only with a scenario.
+    pub marks: Vec<Mark>,
+    /// `Scenario::check` at each step.
+    pub checks: Vec<String>,
 }
 
 impl Outcome {
@@ -335,11 +339,73 @@ fn run_compiled<'js>(ctx: &Ctx<'js>, func: Compiled) -> Result<Value<'js>, Strin
     Ok(r)
 }
 
+/// A timed scenario after load (docs/js/home-assistant-real.md, "Time"): one WebSocket push
+/// and one tap, each measured on its own.
+#[derive(Debug, Clone)]
+pub struct Scenario {
+    /// A WebSocket message delivered to the page's socket; `$ID` becomes the id of its
+    /// `subscribe_*` command.
+    pub push: String,
+    /// Taps in order, each `(name, tag@key=value)`: the first element named `tag` that has a
+    /// tap listener, inside the card whose `_config[key]` is `value`. With an `action:` prefix the tap is the
+    /// `action` event HA's action handler fires once it has resolved a pointer tap (it needs
+    /// layout to resolve one, which the stub has not); otherwise pointer events and a click.
+    pub taps: Vec<(&'static str, String)>,
+    /// A JS expression evaluated on the page before the push, after it and after each tap, to
+    /// show the DOM changed.
+    pub check: String,
+}
+
+/// Wall time and collections of one phase of a run.
+#[derive(Debug, Clone)]
+pub struct Mark {
+    pub name: &'static str,
+    pub wall: Duration,
+    pub gcs: usize,
+}
+
+// Empty functions with stable names, so `valgrind --tool=callgrind --dump-before=eb_mark_*`
+// cuts the instruction counts at the same points as `Outcome::marks`.
+macro_rules! marks {
+    ($($f:ident = $n:expr),*) => { $(
+        #[unsafe(no_mangle)]
+        #[inline(never)]
+        pub extern "C" fn $f() {
+            // A distinct body per mark, or the linker folds them into one symbol.
+            std::hint::black_box($n);
+        }
+    )* };
+}
+marks!(
+    eb_mark_scripts = 1,
+    eb_mark_render = 2,
+    eb_mark_push = 3,
+    eb_mark_tap = 4,
+    eb_mark_done = 5,
+    eb_mark_end = 6
+);
+
 /// Runs `item` once.
 pub fn run(files: Rc<dyn Files>, item: &Item, opts: &Options) -> Outcome {
+    run_with(files, item, opts, None)
+}
+
+/// Runs `item` once, then the optional timed scenario.
+pub fn run_with(
+    files: Rc<dyn Files>,
+    item: &Item,
+    opts: &Options,
+    scenario: Option<&Scenario>,
+) -> Outcome {
     let (cap, strip_pages) = (opts.cap, opts.strip_pages);
     let mut out = Outcome::default();
-    let counter = Rc::new(Counter::default());
+    // A scenario counts collections, which needs the metered counter; unlimited, so QuickJS's
+    // own pacing stays.
+    let counter = Rc::new(if scenario.is_some() {
+        Counter::metered(embedded_browser::JsMeter::default())
+    } else {
+        Counter::default()
+    });
     let errors = Rc::new(RefCell::new(Vec::<String>::new()));
     let apis = Rc::new(RefCell::new(BTreeSet::<String>::new()));
     let mstats = Rc::new(RefCell::new(ModuleStats::default()));
@@ -383,6 +449,10 @@ pub fn run(files: Rc<dyn Files>, item: &Item, opts: &Options) -> Outcome {
             return out;
         }
     };
+    if scenario.is_some() {
+        // SAFETY: a live context of this runtime.
+        counter.set_runtime(ctx.with(|c| unsafe { qjs::JS_GetRuntime(c.as_raw().as_ptr()) }));
+    }
     out.context = counter.current();
     out.phases.push("context");
 
@@ -462,6 +532,9 @@ pub fn run(files: Rc<dyn Files>, item: &Item, opts: &Options) -> Outcome {
                 .collect();
             out.phases.push("dom");
 
+            let t_scripts = Instant::now();
+            let gc0 = counter.gc_count();
+            eb_mark_scripts();
             for (i, (src, inline, ty)) in scripts.iter().enumerate() {
                 let module = ty == "module";
                 if !(ty.is_empty()
@@ -585,6 +658,68 @@ pub fn run(files: Rc<dyn Files>, item: &Item, opts: &Options) -> Outcome {
             };
             run_loop(LOAD_LOOP_MS)?;
             out.phases.push("event-loop");
+            if scenario.is_some() {
+                eb_mark_render();
+                out.marks.push(Mark {
+                    name: "startup",
+                    wall: t_scripts.elapsed(),
+                    gcs: counter.gc_count() - gc0,
+                });
+            }
+            if let Some(sc) = scenario {
+                let card = call("evalCheck")?;
+                let mut checks = vec![];
+                let read = |checks: &mut Vec<String>| {
+                    checks.push(card.call((sc.check.clone(),)).unwrap_or_default());
+                };
+                read(&mut checks);
+                let push = call("wsPush")?;
+                let find = call("findTap")?;
+                let mut timed = |name: &'static str,
+                                 mark: extern "C" fn(),
+                                 f: &mut dyn FnMut() -> Result<(), String>|
+                 -> Result<(), String> {
+                    let (g, t) = (counter.gc_count(), Instant::now());
+                    mark();
+                    f()?;
+                    drain_jobs(&ctx);
+                    run_loop(INTERACT_LOOP_MS)?;
+                    eb_mark_done();
+                    out.marks.push(Mark {
+                        name,
+                        wall: t.elapsed(),
+                        gcs: counter.gc_count() - g,
+                    });
+                    Ok(())
+                };
+                timed("push", eb_mark_push, &mut || {
+                    push.call::<_, ()>((sc.push.clone(),))
+                        .map_err(|_| format!("wsPush: {}", exception_text(&ctx)))
+                })?;
+                read(&mut checks);
+                let interact = call("interact")?;
+                let tap_action = call("tapAction")?;
+                for (name, spec) in &sc.taps {
+                    let found: i32 = find
+                        .call((spec.clone(),))
+                        .map_err(|_| format!("findTap: {}", exception_text(&ctx)))?;
+                    if found < 0 {
+                        return Err(format!("no tap target {spec}"));
+                    }
+                    let f = if spec.starts_with("action:") {
+                        &tap_action
+                    } else {
+                        &interact
+                    };
+                    timed(name, eb_mark_tap, &mut || {
+                        f.call::<_, ()>((found,))
+                            .map_err(|_| format!("interact: {}", exception_text(&ctx)))
+                    })?;
+                }
+                read(&mut checks);
+                out.checks = checks;
+                eb_mark_end();
+            }
 
             let targets: usize = call("collectTargets")?
                 .call(())

@@ -81,7 +81,7 @@ Proposed in the fix of `js-defect-esphome-log-stop` and `js-defect-node-flood-sl
 Consequences: a page whose scripts hold most of the room loses that slack of laid-out content at its next cut; a page that reads or writes long strings keeps two of them as slack for its life.
 
 ## Amendment (2026-12-03): ES modules and inserted scripts (proposed)
-Proposed for the owner's review with `js-modules` (docs/js/j2-design.md, section 18). The decision's "there are no modules" holds without the cargo feature `js-modules`; with it:
+Proposed for the owner's review with `js-modules` (docs/js/j2-design.md, section 19). The decision's "there are no modules" holds without the cargo feature `js-modules`; with it:
 - **Modules run** (`<script type="module">`, `import`, `import()`, `import.meta`), and so do script elements JS inserts. Module scripts keep the page order (deferred), `nomodule` ones are skipped.
 - **The host fetches a module's static graph before it compiles any of it** (QuickJS resolves static imports at compile time through a synchronous loader), with a lexer for the specifiers; `import()` of a module not yet fetched settles through a thenable stand-in module. No QuickJS fork.
 - **Code follows the `src` rule** (any origin, network safety rules, `script_bytes`), not the same-origin rule for data: another origin's compile errors are hidden from JS, non-JavaScript answers and import attributes are refused.

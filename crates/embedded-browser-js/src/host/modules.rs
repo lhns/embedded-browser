@@ -1,5 +1,5 @@
 //! ES modules and the script elements JS inserts (feature `js-modules`; docs/js/j2-design.md,
-//! section 18).
+//! section 19).
 //!
 //! QuickJS-ng loads modules through a synchronous loader, and resolves a module's static
 //! imports while it compiles it. So nothing is compiled before the whole static graph is in

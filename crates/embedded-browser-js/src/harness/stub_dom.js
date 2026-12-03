@@ -1482,6 +1482,7 @@
       if (s.rs !== 1) throw new Error('InvalidStateError: WebSocket is not open');
       const msg = String(data);
       net.push(`WS send ${msg.slice(0, 80)}`);
+      if (msg.includes('"type":"subscribe_entities"')) { const m = /"id":\s*(\d+)/.exec(msg); if (m) { subId = m[1]; subWs = s; } }
       let delay = NET_DELAY;
       for (const [pattern, reply] of fixtures.ws) {
         if (pattern != null && msg.includes(pattern)) {
@@ -1511,6 +1512,7 @@
     });
     return pub;
   }, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+  let subId = 0, subWs = null;
   function wsMessage(s, data) { if (s.rs === 1) s.pub.dispatchEvent(makeEvent(MessageEvent, 'message', { data, origin: '' })); }
 
   iface('EventSource', EventTarget, {
@@ -1669,7 +1671,7 @@
   // ---------------------------------------------------------------------------------------
   // Control object for Rust.
   let interactTargets = [];
-  return {
+  const ctl = {
     load(html, fixtureJson) {
       fixtures = Object.assign(fixtures, JSON.parse(fixtureJson));
       location = wrap(Location.prototype, { url: S(make(URL, fixtures.url)).raw });
@@ -1745,6 +1747,28 @@
         dispatch(n, makeEvent(MouseEvent, 'click', { bubbles: true, cancelable: true, button: 0 }));
       }
     },
+    // Timed scenarios (harness::Scenario): a push on the entity subscription's socket, and the
+    // index (for `interact`) of the first element named `tag`, shadow roots included.
+    wsPush(tpl) { if (subWs) wsMessage(subWs, tpl.replace(/"id":\s*"?\$ID"?/g, () => `"id":${subId}`)); },
+    findTap(spec) {
+      const act = spec.startsWith('action:');
+      const [tag, owner] = (act ? spec.slice(7) : spec).split('@');
+      const [key, val] = owner ? owner.split('=') : [];
+      const want = tag.toUpperCase();
+      const deep = (n, out) => { for (const k of kids(n)) { out.push(k); const sh = S(k).shadow; if (sh) deep(sh, out); deep(k, out); } return out; };
+      const owns = (k) => { for (let p = k; p; p = S(p).parent || S(p).host) { const c = S(p).pub && S(p).pub._config; if (c && c[key] === val) return true; } return false; };
+      const taps = (k) => { const l = S(k).ls; return l && (l.has('touchstart') || l.has('click') || l.has('action')); };
+      const n = deep(document, []).find((k) => S(k).t === 1 && S(k).name === want && connected(k) && taps(k) && (!key || owns(k)));
+      // An action handler listens on a node inside the element, not on the element itself.
+      const raw = (k) => { const l = S(k).ls; return l && (l.has('touchstart') || l.has('mousedown') || l.has('click')); };
+      const t = n && (act || raw(n) ? n : deep(n, []).find((k) => S(k).t === 1 && raw(k)) || n);
+      interactTargets = t ? [t] : [];
+      return t ? 0 : -1;
+    },
+    // What HA's action handler does once it has resolved a tap: fire `action` at the element.
+    tapAction(i) { const n = interactTargets[i]; if (n) dispatch(n, makeEvent(CustomEvent, 'action', { bubbles: true, composed: true, detail: { action: 'tap' } })); },
+    // Evaluates a page-side check expression (harness::Scenario::check).
+    evalCheck(js) { try { return String((0, eval)(js)); } catch (e) { return 'ERR ' + e; } },
     summary() {
       const all = descendants(document, []);
       return {
@@ -1757,4 +1781,5 @@
       };
     },
   };
+  return ctl;
 })()
