@@ -24,6 +24,11 @@ js-bench = ["js", "embedded-browser-js/bench"]
 js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
 # ES modules and inserted scripts (docs/js/j2-design.md, section 19). Off on the S3: flash.
 js-modules = ["js", "embedded-browser-js/js-modules"]
+# The browser's store on the `storage` FAT partition (HTTP cache, cookies; with
+# js-lazy-functions also compiled scripts, read from there instead of RAM) and its secret in
+# NVS (docs/js/j2-design.md section 21). Off: no store, as before. Reboots in QEMU for now:
+# flash writes from the engine thread's PSRAM stack (section 21).
+store-fat = ["embedded-browser-esp/store-fat"]
 # The HTTPS test (scripts/qemu-s3-browser.sh, mode https): the page from the job's TLS server,
 # verified against the certificate bundle with the job's test CA added
 # (sdkconfig.defaults.tls-test), with the heap during the handshake. Never in a gated image.
@@ -80,4 +85,4 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
 # bodies out of RAM until their first call. Without the feature the C is stock QuickJS-ng.
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "1029d6301ef673f113f5a7ba5914a1da8e16062a" }
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "932e6e1c294aa07cd34851305b5cf88d028ab9b9" }

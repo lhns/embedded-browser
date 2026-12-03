@@ -62,6 +62,103 @@ pub struct Options {
     /// How compiles are read back (feature `js-lazy-functions`).
     #[cfg(feature = "js-lazy-functions")]
     pub lazy: crate::lazy::LazyOptions,
+    /// Modules compiled through a store (feature `js-lazy-functions`, `code_cache.rs`): their
+    /// bodies read from it, and later runs read them instead of compiling.
+    #[cfg(feature = "js-lazy-functions")]
+    pub store: Option<HarnessStore>,
+}
+
+/// A store and its secret for [`Options::store`].
+#[cfg(feature = "js-lazy-functions")]
+#[derive(Clone)]
+pub struct HarnessStore {
+    pub store: Rc<RefCell<dyn embedded_browser::BlobStore>>,
+    pub secret: [u8; 32],
+}
+
+#[cfg(feature = "js-lazy-functions")]
+impl std::fmt::Debug for HarnessStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HarnessStore")
+    }
+}
+
+/// The engine's lazy reader and the store modules compile through, once both exist.
+#[cfg(feature = "js-lazy-functions")]
+type Cache = Rc<RefCell<Option<(crate::lazy::Lazy, HarnessStore)>>>;
+#[cfg(not(feature = "js-lazy-functions"))]
+type Cache = Rc<()>;
+
+/// Declares a module: compiled, or through the store when there is one.
+fn declare<'js>(
+    ctx: &Ctx<'js>,
+    name: &str,
+    source: &str,
+    cache: &Cache,
+) -> rquickjs::Result<Module<'js, Declared>> {
+    #[cfg(feature = "js-lazy-functions")]
+    if let Some((lazy, hs)) = cache.borrow().clone() {
+        let store = hs.store.as_ptr();
+        // SAFETY: the store lives in `hs` for the call, and only nested declares use it.
+        let v = unsafe {
+            lazy.compile_cached(
+                ctx,
+                store,
+                &hs.secret,
+                crate::code_cache::Kind::Module,
+                name,
+                source,
+                || compile_module(ctx, name, source),
+            )
+        };
+        return module_from_value(ctx, name, v.ok_or(rquickjs::Error::Exception)?);
+    }
+    #[cfg(not(feature = "js-lazy-functions"))]
+    let _ = cache;
+    Module::declare(ctx.clone(), name, source)
+}
+
+/// `Module::declare` without the wrapper: the module value, `None` with the exception pending.
+#[cfg(feature = "js-lazy-functions")]
+fn compile_module(ctx: &Ctx, name: &str, source: &str) -> Option<qjs::JSValue> {
+    let (src, cname) = (CString::new(source).ok()?, CString::new(name).ok()?);
+    let flags =
+        qjs::JS_EVAL_TYPE_MODULE | qjs::JS_EVAL_FLAG_STRICT | qjs::JS_EVAL_FLAG_COMPILE_ONLY;
+    // SAFETY: NUL-terminated input; the value is checked before use.
+    let v = unsafe {
+        qjs::JS_Eval(
+            ctx.as_raw().as_ptr(),
+            src.as_ptr(),
+            source.len() as _,
+            cname.as_ptr(),
+            flags as i32,
+        )
+    };
+    (!unsafe { qjs::JS_IsException(v) }).then_some(v)
+}
+
+#[cfg(feature = "js-lazy-functions")]
+thread_local! {
+    static MODULE_DEF: std::cell::Cell<*mut qjs::JSModuleDef> =
+        const { std::cell::Cell::new(std::ptr::null_mut()) };
+}
+
+/// rquickjs's `Module` of a module value (its only way in is a load function).
+#[cfg(feature = "js-lazy-functions")]
+fn module_from_value<'js>(
+    ctx: &Ctx<'js>,
+    name: &str,
+    v: qjs::JSValue,
+) -> rquickjs::Result<Module<'js, Declared>> {
+    unsafe extern "C" fn take(
+        _ctx: *mut qjs::JSContext,
+        _name: *const std::ffi::c_char,
+    ) -> *mut qjs::JSModuleDef {
+        MODULE_DEF.with(|m| m.replace(std::ptr::null_mut()))
+    }
+    // SAFETY: a module value of this context; QuickJS's module list owns the module.
+    MODULE_DEF.with(|m| m.set(unsafe { qjs::JS_VALUE_GET_PTR(v) }.cast()));
+    unsafe { Module::from_load_fn(ctx.clone(), name, take) }
 }
 
 impl Default for Options {
@@ -73,6 +170,8 @@ impl Default for Options {
             wall_limit: Duration::from_secs(20),
             #[cfg(feature = "js-lazy-functions")]
             lazy: crate::lazy::LazyOptions::default(),
+            #[cfg(feature = "js-lazy-functions")]
+            store: None,
         }
     }
 }
@@ -138,6 +237,9 @@ pub struct Outcome {
     pub lazy: crate::lazy::LazyStats,
     #[cfg(feature = "js-lazy-functions")]
     pub lazy_blobs: usize,
+    /// Modules read from the store instead of compiled (feature `js-lazy-functions`).
+    #[cfg(feature = "js-lazy-functions")]
+    pub store_hits: u64,
     /// Timed phases (start-up, push, tap), only with a scenario.
     pub marks: Vec<Mark>,
     /// `Scenario::check` at each step.
@@ -209,6 +311,7 @@ struct FileLoader {
     stats: Rc<RefCell<ModuleStats>>,
     root: PathBuf,
     origin: String,
+    cache: Cache,
 }
 
 /// Gives a module an http `import.meta.url` under the page origin, since bundles resolve
@@ -248,7 +351,15 @@ impl Loader for FileLoader {
             .read(Path::new(name))
             .ok_or_else(|| rquickjs::Error::new_loading(name))?;
         let t = Instant::now();
-        let m = Module::declare(ctx.clone(), name, src.clone())?;
+        #[cfg(feature = "js-lazy-functions")]
+        let lazy = self.cache.borrow().as_ref().map(|(l, _)| l.clone());
+        #[cfg(feature = "js-lazy-functions")]
+        let m = match lazy {
+            Some(l) => l.nested(|| declare(ctx, name, &src, &self.cache))?,
+            None => declare(ctx, name, &src, &self.cache)?,
+        };
+        #[cfg(not(feature = "js-lazy-functions"))]
+        let m = declare(ctx, name, &src, &self.cache)?;
         set_meta_url(&m, name, &self.root, &self.origin);
         let mut s = self.stats.borrow_mut();
         s.names.push(name.to_string());
@@ -456,6 +567,7 @@ pub fn run_with(
         })));
     }
     let root = item.page.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let cache = Cache::default();
     rt.set_loader(
         PathResolver { root: root.clone() },
         FileLoader {
@@ -463,6 +575,7 @@ pub fn run_with(
             stats: mstats.clone(),
             root: root.clone(),
             origin: fixture_origin(&item.fixtures),
+            cache: cache.clone(),
         },
     );
 
@@ -484,6 +597,10 @@ pub fn run_with(
     );
     #[cfg(feature = "js-lazy-functions")]
     _lazy.set_options(raw_runtime(&ctx), opts.lazy);
+    #[cfg(feature = "js-lazy-functions")]
+    if let Some(hs) = &opts.store {
+        *cache.borrow_mut() = Some((_lazy.clone(), hs.clone()));
+    }
     if scenario.is_some() {
         // SAFETY: a live context of this runtime.
         counter.set_runtime(ctx.with(|c| unsafe { qjs::JS_GetRuntime(c.as_raw().as_ptr()) }));
@@ -606,7 +723,7 @@ pub fn run_with(
                 };
                 if module {
                     let t = Instant::now();
-                    let declared = Module::declare(ctx.clone(), name.clone(), source.clone());
+                    let declared = declare(&ctx, &name, &source, &cache);
                     stat.compile = t.elapsed();
                     if let Ok(m) = &declared {
                         set_meta_url(m, &name, &root, &fixture_origin(&item.fixtures));
@@ -789,6 +906,7 @@ pub fn run_with(
     {
         out.lazy = crate::lazy::stats(raw_runtime(&ctx));
         out.lazy_blobs = _lazy.resident();
+        out.store_hits = _lazy.hits();
     }
     let mu = rt.memory_usage();
     out.qjs_malloc_size = mu.malloc_size;

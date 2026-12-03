@@ -208,6 +208,24 @@ pub(crate) struct DomState {
     #[cfg(feature = "js-modules")]
     pub scripts_ready: Vec<NodeId>,
     pub track_scripts: bool,
+    /// Writes the facade refused on this page, for the log (see [`Refusals`]).
+    pub refusals: std::cell::RefCell<Refusals>,
+}
+
+/// Why a write was refused, one log line per kind per page.
+#[derive(Clone, Copy)]
+enum Refusal {
+    Heap = 1,
+    Slots = 2,
+    Parse = 4,
+    Length = 8,
+}
+
+/// The refused writes' log lines, not yet taken by the core, and the kinds already logged.
+#[derive(Default)]
+pub(crate) struct Refusals {
+    seen: u8,
+    pub lines: Vec<crate::script::LogLine>,
 }
 
 impl DomState {
@@ -460,7 +478,15 @@ impl DomFacade<'_> {
         if self.st.fits(extra) {
             Ok(())
         } else {
-            Err(DomError::HeapExhausted)
+            Err(self.refuse(
+                Refusal::Heap,
+                format!(
+                    "page heap exhausted: {extra} B more needed, charge {} B, JS live {} B, room {} B",
+                    self.st.charge(),
+                    self.st.meter.used(),
+                    self.st.room()
+                ),
+            ))
         }
     }
 
@@ -475,7 +501,13 @@ impl DomFacade<'_> {
             return self.room_for(extra);
         }
         if top + new > self.st.dom_nodes {
-            return Err(DomError::HeapExhausted);
+            return Err(self.refuse(
+                Refusal::Slots,
+                format!(
+                    "node slots exhausted: {top} in use, {new} more needed, cap {}",
+                    self.st.dom_nodes
+                ),
+            ));
         }
         // Slot 0 is the slab's sentinel.
         let len = top + 1;
@@ -517,10 +549,39 @@ impl DomFacade<'_> {
         }
     }
 
+    /// Log a refused write, the first of its kind on this page, and give the error.
+    fn refuse(&self, kind: Refusal, detail: String) -> DomError {
+        let mut r = self.st.refusals.borrow_mut();
+        if r.seen & kind as u8 == 0 {
+            r.seen |= kind as u8;
+            r.lines.push(crate::script::LogLine::new(
+                crate::script::LogLevel::Warn,
+                format!("script write refused, {detail}"),
+            ));
+        }
+        DomError::HeapExhausted
+    }
+
+    fn parse_refused(&self, nodes: usize, depth: usize) -> DomError {
+        self.refuse(
+            Refusal::Parse,
+            format!(
+                "HTML of {nodes} nodes, depth {depth} over the bounds {PARSE_NODES} and {PARSE_DEPTH}"
+            ),
+        )
+    }
+
     fn check_len(&self, s: &str) -> Result<(), DomError> {
         self.st.crossed(s.len());
         if s.len() > self.st.script_bytes {
-            Err(DomError::HeapExhausted)
+            Err(self.refuse(
+                Refusal::Length,
+                format!(
+                    "string of {} B over the {} B script limit",
+                    s.len(),
+                    self.st.script_bytes
+                ),
+            ))
         } else {
             Ok(())
         }
@@ -655,7 +716,7 @@ impl DomFacade<'_> {
     fn parse_into(&mut self, id: NodeId, html: &str) -> Result<(), DomError> {
         let (nodes, depth) = parse_bounds(html);
         if nodes > PARSE_NODES || depth > PARSE_DEPTH {
-            return Err(DomError::HeapExhausted);
+            return Err(self.parse_refused(nodes, depth));
         }
         self.room_for_nodes(nodes, nodes * cost::detached_unit() + 2 * html.len())?;
         let detached = !self.connected(id);
@@ -1220,7 +1281,7 @@ impl Dom for DomFacade<'_> {
         // keeps trying to grow a full log costs no restyle per try.
         let (nodes, depth) = parse_bounds(html);
         if nodes > PARSE_NODES || depth > PARSE_DEPTH {
-            return Err(DomError::HeapExhausted);
+            return Err(self.parse_refused(nodes, depth));
         }
         self.room_for_nodes(nodes, nodes * cost::detached_unit() + 2 * html.len())?;
         // A refused write leaves the charge as it was: the old children are back where they
@@ -1499,6 +1560,7 @@ pub(crate) struct HostIo<'a> {
     pub page: &'a str,
     pub script_bytes: usize,
     pub nav: &'a mut Option<Nav>,
+    pub store_secret: Option<crate::StoreSecret>,
 }
 
 /// Headers the core or the adapter sets, which JS may not: the Fetch API's forbidden list,
@@ -1653,6 +1715,10 @@ impl HostNet for HostIo<'_> {
 
     fn store(&mut self) -> &mut dyn BlobStore {
         self.net.store()
+    }
+
+    fn store_secret(&self) -> Option<crate::StoreSecret> {
+        self.store_secret
     }
 
     #[cfg(feature = "js-modules")]

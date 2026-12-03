@@ -24,7 +24,7 @@ js = [
 js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
 
 [dependencies]
-embedded-browser = { path = "../embedded-browser" }
+embedded-browser = { path = "../embedded-browser", features = ["store-folder"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 url = "2"
 # WebSocket for scripts (docs/js/j2-design.md section 6); TLS through rustls like ureq's.

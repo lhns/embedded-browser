@@ -130,13 +130,14 @@ impl QuickJsHost {
             let l = p.engine.lazy_stats();
             format!(
                 "; evict passes {}, evict-alls on OOM {}, scripts kept eager {}, headers {}, \
-                 bodies read {}, evicted {}",
+                 bodies read {}, evicted {}, store hits {}",
                 p.cold_passes.get(),
                 p.oom_evicts,
                 p.engine.lazy().refused(),
                 l.stubs,
                 l.loads,
-                l.evictions
+                l.evictions,
+                p.engine.lazy().hits()
             )
         };
         #[cfg(not(feature = "js-lazy-functions"))]

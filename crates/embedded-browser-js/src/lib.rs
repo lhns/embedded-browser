@@ -5,6 +5,8 @@
 use std::time::Duration;
 
 mod alloc;
+#[cfg(feature = "js-lazy-functions")]
+mod code_cache;
 mod host;
 #[cfg(feature = "js-lazy-functions")]
 pub mod lazy;
@@ -18,7 +20,10 @@ pub mod harness;
 #[cfg(any(test, feature = "replay"))]
 pub mod replay;
 
-pub use host::{HostOptions, QuickJsHost, local_storage_entry};
+pub use host::{
+    DEFAULT_JS_STACK, HostOptions, LARGE_SITES_JS_STACK, QuickJsHost, engine_stack,
+    local_storage_entry,
+};
 pub use quickjs::QuickJs;
 
 /// Resource limits of one engine instance.

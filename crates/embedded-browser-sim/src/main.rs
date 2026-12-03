@@ -33,7 +33,6 @@
 //! update log on stderr, and `--out` gets the glass at the end; the window shows the glass as
 //! it refreshes (time is real there) and prints the log.
 
-mod folder_store;
 #[cfg(feature = "js")]
 mod js;
 #[cfg(test)]
@@ -49,11 +48,10 @@ use embedded_browser::embedded_graphics_core::pixelcolor::{
 };
 use embedded_browser::embedded_graphics_core::prelude::Point;
 use embedded_browser::{
-    BlobStore, Browser, Config, FrameKind, Key, LogLine, Net, NoScripts, NoStore, PaintQuality,
-    PanelCaps, PanelPixel, Presented, Refresh, ScriptHost, ScrollMode, TouchEvent,
+    BlobStore, Browser, Config, FolderStore, FrameKind, Key, LogLine, Net, NoScripts, NoStore,
+    PaintQuality, PanelCaps, PanelPixel, Presented, Refresh, ScriptHost, ScrollMode, TouchEvent,
 };
 
-use crate::folder_store::FolderStore;
 use crate::net::SimNet;
 use crate::panel::{Format, Profile, SimPanel};
 

@@ -42,6 +42,8 @@ mod encoding;
 mod engine;
 mod events;
 pub mod fixture;
+#[cfg(feature = "store-folder")]
+mod folder_store;
 mod jpeg;
 mod keyboard;
 mod net;
@@ -100,9 +102,11 @@ mod tests;
 #[cfg(test)]
 mod truncate_tests;
 
-pub use blob::{BlobStore, NoStore};
+pub use blob::{BlobStore, NoStore, PinnedBlob, StoreSecret};
 pub use embedded_graphics_core;
 pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
+#[cfg(feature = "store-folder")]
+pub use folder_store::FolderStore;
 pub use net::{
     FileNet, Method, Net, NetError, PRIVATE_REFUSED, ReqId, Request, Response, is_private_ip,
     is_private_url, resolve_public,
@@ -175,6 +179,12 @@ pub struct Config {
     /// How a swipe scrolls: the page follows the finger ([`ScrollMode::Drag`], the default)
     /// or flips by a screen ([`ScrollMode::Page`], for e-paper).
     pub scroll: ScrollMode,
+    /// A secret of this device for what the [`BlobStore`] keeps that runs as code (compiled
+    /// scripts, docs/js/j2-design.md section 7): its first half keys the entries, its second
+    /// authenticates them, so a card written elsewhere cannot run code here. Make it once
+    /// with the hardware RNG and keep it in NVS. `None` (the default): no compiled code is
+    /// kept, scripts are compiled at every load.
+    pub store_secret: Option<StoreSecret>,
     /// The one user agent: the `User-Agent` header of every `http(s)` and `ws(s)` request (the
     /// core adds it, so each [`Net`] sends it as given) and `navigator.userAgent` in scripts.
     /// Looks like Chrome so sites send their modern pages ([`DEFAULT_USER_AGENT`]).
@@ -278,6 +288,7 @@ impl Default for Config {
             scroll_raster_budget_us: 0,
             paint_quality: PaintQuality::Exact,
             scroll: ScrollMode::Drag,
+            store_secret: None,
             user_agent: DEFAULT_USER_AGENT.into(),
         }
     }
@@ -318,6 +329,9 @@ pub struct Limits {
     /// One script's source, one response body for a script, one string crossing the
     /// [`Dom`] facade.
     pub script_bytes: usize,
+    /// JS time per tick for timers and other queued tasks, in ms (docs/js/j2-design.md,
+    /// section 1). Page scripts and events in the same tick count against it.
+    pub js_tick_ms: u32,
 }
 
 impl Default for Limits {
@@ -336,6 +350,7 @@ impl Default for Limits {
             cookie_bytes: 64 << 10,
             js_heap: 3 << 19, // 1.5 MB
             script_bytes: 512 << 10,
+            js_tick_ms: 30,
         }
     }
 }

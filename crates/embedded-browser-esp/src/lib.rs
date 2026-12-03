@@ -14,6 +14,8 @@ mod limits;
 mod net;
 mod panel;
 mod session;
+#[cfg(feature = "store-fat")]
+pub mod store;
 mod streams;
 mod transfer;
 pub mod touch;

@@ -6,7 +6,7 @@
 //! --limit name=value         override a `Limits` field (bytes take K or M): page_heap, js_heap,
 //!                            script_bytes, document_bytes, subresource_bytes, subresources, dom_nodes
 //! --js-option name=value     override a `HostOptions` field: load_ms, script_ms, callback_ms,
-//!                            interrupts, stack, stream_queue
+//!                            interrupts, interrupt_window_ms, stack, stream_queue
 //! --seed-storage origin key file
 //!                            put `key` (the file's text) into `localStorage` for `origin` before
 //!                            the load (a test harness's login; needs `--cache-dir`)
@@ -182,6 +182,7 @@ pub fn host<S: BlobStore>(
             "script_ms" => options.script_ms = n,
             "callback_ms" => options.callback_ms = n,
             "interrupts" => options.interrupts = n,
+            "interrupt_window_ms" => options.interrupt_window_ms = n,
             "stack" => options.stack = n as usize,
             "stream_queue" => options.stream_queue = n as usize,
             _ => return Err(format!("unknown --js-option {name}")),

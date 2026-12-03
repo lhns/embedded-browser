@@ -141,6 +141,18 @@ fn main() {
         Ok("stripped") => opts.lazy.min_size = u32::MAX,
         _ => {}
     }
+    // EB_STORE=<dir>: modules compile through a folder store there, their bodies read from it;
+    // a second run (or one on a filled folder) reads them instead of compiling.
+    #[cfg(feature = "lazy")]
+    if let Ok(dir) = std::env::var("EB_STORE") {
+        opts.store = Some(harness::HarnessStore {
+            store: Rc::new(std::cell::RefCell::new(embedded_browser::FolderStore::new(
+                dir,
+                1 << 30,
+            ))),
+            secret: [7; 32],
+        });
+    }
     // Taps need the light panel; on the overview only start-up and the push are measured.
     let light = a[2].contains("light");
     let sc = Scenario {
@@ -184,8 +196,8 @@ fn main() {
         );
         #[cfg(feature = "lazy")]
         println!(
-            "  lazy: {} headers, {} bodies read ({} B), blobs in RAM at the end {} B",
-            o.lazy.stubs, o.lazy.loads, o.lazy.bytes_read, o.lazy_blobs
+            "  lazy: {} headers, {} bodies read ({} B), blobs in RAM at the end {} B, {} modules from the store",
+            o.lazy.stubs, o.lazy.loads, o.lazy.bytes_read, o.lazy_blobs, o.store_hits
         );
         for m in &o.marks {
             println!("  {} wall {:.1} ms, gcs {}", m.name, ms(m.wall), m.gcs);
