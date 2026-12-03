@@ -56,10 +56,10 @@ with the board feature `js-intl`. Without the feature there is no `Intl` and the
   `Collator.compare` streams collation elements in constant memory.
 - A lone surrogate in a string argument reads as U+FFFD (V8 keeps it in `ListFormat` output);
   `localeCompare` sorts U+FFFD last, as ICU does.
-- Date formatting differences from Node that remain: `formatRange` of a date with a time in
-  `en` pads 2-digit fields as `format` does (Node's interval patterns may not), and
-  `{hour, second}` without minute prints `h:mm:ss`, where Node prints a fallback with
-  `(second: 0)`.
+- Date formatting differences from Node that remain: an hour with seconds but no minute
+  (Node prints an ICU fallback, `12 AM UTC (second: 0)`); `formatRange` of 2-digit fields is
+  matched for time-only and date-only ranges in `en`, not for ranges that carry both a date
+  and a time.
 
 ## Regenerating the tables
 Tools in `tools/intl/` (generated files say so in their first lines):
