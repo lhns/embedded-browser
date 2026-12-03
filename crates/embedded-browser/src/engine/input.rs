@@ -345,7 +345,10 @@ impl Engine {
         let Some(node) = doc.get_focussed_node_id().and_then(|id| doc.get_node(id)) else {
             return;
         };
-        let top = f64::from(node.absolute_position(0.0, 0.0).y);
+        let Some((_, top)) = super::damage::page_position(doc, node) else {
+            return;
+        };
+        let top = f64::from(top);
         let bottom = top + f64::from(node.final_layout().size.height);
         let (scroll, view) = (doc.viewport_scroll().y, f64::from(self.config.height));
         if top - MARGIN < scroll || bottom - top + 2.0 * MARGIN > view {

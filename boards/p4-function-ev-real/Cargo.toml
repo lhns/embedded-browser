@@ -18,7 +18,9 @@ harness = false
 embedded-browser = { path = "../../crates/embedded-browser" }
 embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
 # bindgen: rquickjs-sys ships no bindings for the ESP targets (scripts/esp-cc-env.sh sets it up).
-embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen"] }
+# js-lazy-functions: the P4's `js` turns it on (ADR 0018). Modules and web components stay at
+# their defaults (off), as in boards/p4-function-ev.
+embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen", "js-lazy-functions"] }
 esp-idf-svc = "0.54"
 
 [build-dependencies]
@@ -68,3 +70,7 @@ fontique = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33
 parley_data = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
 # Our jpeg-decoder fork (ADR 0009): decodes on the calling thread, no worker threads.
 jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
+# Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng
+# fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
+# bodies out of RAM until their first call. Without the feature the C is stock QuickJS-ng.
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "1029d6301ef673f113f5a7ba5914a1da8e16062a" }

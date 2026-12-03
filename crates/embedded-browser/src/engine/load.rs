@@ -341,6 +341,7 @@ impl Engine {
             self.js.dom.slab_top = dom::slab_top(&doc);
             self.js.dom.top = self.js.dom.slab_top;
             self.js.dom.dom_nodes = self.config.limits.dom_nodes;
+            self.js.dom.track_scripts = self.script_modules;
             self.js.phase = if dropped {
                 self.log(
                     LogLevel::Warn,

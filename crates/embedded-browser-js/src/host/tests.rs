@@ -275,12 +275,18 @@ fn table_members_check_this_and_arguments_and_reflect_attributes() {
            console.log(typeof setTimeout, setTimeout.length, box.querySelector.name, 'querySelector' in box);
          </script>",
     );
+    // `attachInternals` joins `HTMLElement`'s members with custom elements.
+    let members = "style,dataset,hidden,innerText,focus,blur,getBoundingClientRect,scrollIntoView";
+    let members = match cfg!(feature = "js-custom-elements") {
+        true => format!("{members},attachInternals"),
+        false => members.to_owned(),
+    };
     assert_eq!(
         p.info(),
         [
-            "TypeError TypeError TypeError no error",
-            "renamed true style,dataset,hidden,innerText,focus,blur,getBoundingClientRect,scrollIntoView",
-            "function 1 querySelector true"
+            "TypeError TypeError TypeError no error".to_owned(),
+            format!("renamed true {members}"),
+            "function 1 querySelector true".to_owned()
         ]
     );
 }
@@ -641,4 +647,5 @@ fn the_stack_probe_page_recurses_to_the_limit_and_parses_at_depth() {
         .unwrap();
 }
 mod dom;
+mod wc;
 mod web;

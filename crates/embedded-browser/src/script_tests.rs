@@ -107,6 +107,8 @@ struct Mock {
     meter: JsMeter,
     /// `gc` frees every live byte.
     gc_frees: bool,
+    /// Says it runs modules (`ScriptHost::modules`).
+    modules: bool,
 }
 
 impl ScriptHost for Mock {
@@ -165,6 +167,10 @@ impl ScriptHost for Mock {
         if self.gc_frees {
             self.meter.set_used(0);
         }
+    }
+
+    fn modules(&self) -> bool {
+        self.modules
     }
 }
 
@@ -1875,4 +1881,296 @@ fn facade_creates_stop_at_dom_nodes_slots() {
     // The page's own nodes took the first slots.
     assert!((550..600).contains(&made[0]), "{made:?}");
     assert_eq!(made[1], 100);
+}
+
+// ---- modules and inserted scripts (feature `js-modules`) ----
+
+#[cfg(feature = "js-modules")]
+mod modules {
+    use super::*;
+
+    fn host() -> Mock {
+        Mock {
+            modules: true,
+            ..Mock::default()
+        }
+    }
+
+    #[test]
+    fn module_scripts_are_handed_over_and_nomodule_ones_skipped() {
+        let page = r#"<script>one</script>
+            <script type="module" src="/old/m.js"></script>
+            <script type="module">inline</script>
+            <script nomodule>legacy</script>
+            <script>two</script>"#;
+        let net = SiteNet::default()
+            .page(URL, page)
+            .redirect("http://t/old/m.js", "http://t/new/m.js")
+            .page("http://t/new/m.js", "module");
+        let b = open(Config::default(), net, host(), URL);
+        assert_eq!(sources(&b), ["one", "module", "inline", "two"]);
+        let s = &calls(&b).started[0];
+        assert_eq!(
+            s.iter().map(|s| s.module).collect::<Vec<_>>(),
+            [false, true, true, false]
+        );
+        // A module's imports resolve against where redirects led.
+        assert_eq!(s[1].src.as_deref(), Some("http://t/new/m.js"));
+        // Without the host's say-so, as before.
+        let net = SiteNet::default()
+            .page(URL, page)
+            .redirect("http://t/old/m.js", "http://t/new/m.js")
+            .page("http://t/new/m.js", "module");
+        let b = open(Config::default(), net, Mock::default(), URL);
+        assert_eq!(sources(&b), ["one", "legacy", "two"]);
+    }
+
+    #[test]
+    fn a_page_with_only_module_scripts_runs_them_and_holds_the_reservation() {
+        let page = r#"<p>x</p><script type="module">m</script>"#;
+        let b = open(
+            Config::default(),
+            SiteNet::default().page(URL, page),
+            host(),
+            URL,
+        );
+        assert_eq!(sources(&b), ["m"]);
+        let b = open(
+            Config::default(),
+            SiteNet::default().page(URL, page),
+            Mock::default(),
+            URL,
+        );
+        assert_eq!(calls(&b).any, 0);
+    }
+
+    #[test]
+    fn a_module_lost_to_the_cut_stops_every_script() {
+        let page = long_page(4000, "<script type=\"module\">late</script>", true);
+        let b = open(small(), SiteNet::default().page(URL, &page), host(), URL);
+        assert!(calls(&b).started.is_empty());
+    }
+
+    #[test]
+    fn scripts_js_inserts_are_reported_once_when_ready() {
+        let got = Rc::new(RefCell::new(Vec::<String>::new()));
+        let g = got.clone();
+        let mut mock = host();
+        mock.on_start = Some(Box::new(move |cx, _| {
+            let d = &mut *cx.dom;
+            let body = d.body().unwrap();
+            let names = |d: &mut dyn Dom| {
+                let ready = d.inserted_scripts();
+                ready
+                    .iter()
+                    .map(|&n| d.attr(n, "id").unwrap_or_default())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
+            // A src set before it is inserted.
+            let a = d.create_element("script").unwrap();
+            d.set_attr(a, "id", "a").unwrap();
+            d.set_attr(a, "src", "/a.js").unwrap();
+            g.borrow_mut().push(names(d));
+            d.insert_before(body, a, None).unwrap();
+            g.borrow_mut().push(names(d));
+            // Inserted empty, then a src.
+            let b = d.create_element("script").unwrap();
+            d.set_attr(b, "id", "b").unwrap();
+            d.insert_before(body, b, None).unwrap();
+            g.borrow_mut().push(names(d));
+            d.set_attr(b, "src", "/b.js").unwrap();
+            // Inserted empty, then text.
+            let c = d.create_element("script").unwrap();
+            d.set_attr(c, "id", "c").unwrap();
+            d.insert_before(body, c, None).unwrap();
+            d.set_text(c, "code").unwrap();
+            // Inside a fragment.
+            let f = d.create_fragment().unwrap();
+            let e = d.create_element("script").unwrap();
+            d.set_attr(e, "id", "e").unwrap();
+            d.set_text(e, "code").unwrap();
+            d.insert_before(f, e, None).unwrap();
+            d.insert_before(body, f, None).unwrap();
+            g.borrow_mut().push(names(d));
+            // Moving a script that ran does not run it again; markup never runs.
+            d.insert_before(body, a, None).unwrap();
+            d.set_inner_html(body, "<script id=x>never</script>")
+                .unwrap();
+            let p = d.parse_fragment("<script id=y>never</script>").unwrap();
+            d.insert_before(body, p, None).unwrap();
+            // Never inserted.
+            let n = d.create_element("script").unwrap();
+            d.set_attr(n, "src", "/n.js").unwrap();
+            g.borrow_mut().push(names(d));
+        }));
+        let b = open(
+            Config::default(),
+            SiteNet::default().page(URL, "<script>s</script>"),
+            mock,
+            URL,
+        );
+        drop(b);
+        assert_eq!(*got.borrow(), ["", "a", "", "b,c,e", ""]);
+    }
+
+    #[test]
+    fn script_fetches_follow_the_src_rule() {
+        let ids = Rc::new(RefCell::new(Vec::new()));
+        let i = ids.clone();
+        let mut mock = host();
+        mock.on_start = Some(Box::new(move |cx, _| {
+            let mut i = i.borrow_mut();
+            for u in [
+                "/m.js",
+                "http://cdn.example/lib.js",
+                "http://t/away.js",
+                "data:text/javascript,1",
+            ] {
+                i.push((u, cx.net.fetch_script(u)));
+            }
+        }));
+        let net = SiteNet::default()
+            .page(URL, "<script>s</script>")
+            .page("http://t/m.js", "m")
+            .page("http://cdn.example/lib.js", "lib")
+            .redirect("http://t/away.js", "http://cdn.example/lib.js");
+        let mut b = browser(Config::default(), net, mock);
+        b.load(URL);
+        settle(&mut b);
+        for _ in 0..5 {
+            b.tick();
+        }
+        let ids = ids.borrow();
+        let ok: Vec<_> = ids
+            .iter()
+            .filter(|(_, r)| r.is_ok())
+            .map(|(u, _)| *u)
+            .collect();
+        assert_eq!(
+            ok,
+            ["/m.js", "http://cdn.example/lib.js", "http://t/away.js"]
+        );
+        let c = calls(&b);
+        let body = |u: &str| {
+            let id = *ids
+                .iter()
+                .find(|(v, _)| *v == u)
+                .unwrap()
+                .1
+                .as_ref()
+                .unwrap();
+            c.responses
+                .iter()
+                .find(|(i, _)| *i == id)
+                .and_then(|(_, r)| r.as_ref().ok())
+                .map(|r| (r.url.clone(), String::from_utf8_lossy(&r.body).into_owned()))
+        };
+        assert_eq!(body("/m.js"), Some(("http://t/m.js".into(), "m".into())));
+        // Another origin, and a redirect to one, answer: code is not data.
+        assert_eq!(
+            body("http://t/away.js").unwrap().0,
+            "http://cdn.example/lib.js"
+        );
+        let sent = b
+            .net()
+            .log
+            .iter()
+            .find(|r| r.url == "http://cdn.example/lib.js")
+            .unwrap();
+        assert_eq!(sent.initiator.as_deref(), Some(URL));
+        assert_eq!(sent.max_bytes, Limits::default().script_bytes);
+    }
+}
+
+#[test]
+fn hiding_a_subtree_of_script_made_nodes_after_a_tap_does_not_panic() {
+    // A script-made node, a tap, then a later task hides its ancestor: the damage pass
+    // must not ask a node for a position through a layout parent that is gone.
+    let page = "<section id=s><div id=f></div>\
+        <button id=b style='width:200px;height:50px'>go</button></section><script>s</script>";
+    let tapped = Rc::new(RefCell::new(false));
+    let (t1, t2) = (tapped.clone(), tapped.clone());
+    let host = Mock {
+        on_start: Some(Box::new(|cx, _| {
+            let f = cx.dom.element_by_id("f").unwrap();
+            let label = cx.dom.create_element("label").unwrap();
+            let text = cx.dom.create_text("User").unwrap();
+            cx.dom.insert_before(label, text, None).unwrap();
+            cx.dom.insert_before(f, label, None).unwrap();
+        })),
+        on_event: Some(Box::new(move |_, ev| {
+            if ev.kind == EventKind::Click {
+                *t1.borrow_mut() = true;
+            }
+            false
+        })),
+        on_tasks: Some(Box::new(move |cx| {
+            if *t2.borrow() {
+                let s = cx.dom.element_by_id("s").unwrap();
+                cx.dom.set_attr(s, "hidden", "").unwrap();
+            }
+        })),
+        ..Mock::default()
+    };
+    let mut b = open(
+        Config::default(),
+        SiteNet::default().page(URL, page),
+        host,
+        URL,
+    );
+    tap(&mut b, "b");
+    for _ in 0..30 {
+        b.tick();
+    }
+}
+
+#[test]
+fn a_rect_query_after_hiding_a_subtree_of_script_made_nodes_does_not_panic() {
+    let page = "<section id=s><div id=f></div>        <button id=b style='width:200px;height:50px'>go</button></section><script>s</script>";
+    let tapped = Rc::new(RefCell::new(false));
+    let label = Rc::new(RefCell::new(None));
+    let (t1, t2, l1, l2) = (tapped.clone(), tapped.clone(), label.clone(), label.clone());
+    let host = Mock {
+        on_start: Some(Box::new(move |cx, _| {
+            let f = cx.dom.element_by_id("f").unwrap();
+            let el = cx.dom.create_element("label").unwrap();
+            let text = cx.dom.create_text("User").unwrap();
+            cx.dom.insert_before(el, text, None).unwrap();
+            cx.dom.insert_before(f, el, None).unwrap();
+            *l1.borrow_mut() = Some(el);
+        })),
+        on_event: Some(Box::new(move |_, ev| {
+            if ev.kind == EventKind::Click {
+                *t1.borrow_mut() = true;
+            }
+            false
+        })),
+        on_tasks: Some(Box::new(move |cx| {
+            if *t2.borrow() {
+                let s = cx.dom.element_by_id("s").unwrap();
+                cx.dom.set_attr(s, "hidden", "").unwrap();
+                let el = l2.borrow().unwrap();
+                for h in [
+                    el,
+                    s,
+                    cx.dom.element_by_id("f").unwrap(),
+                    cx.dom.element_by_id("b").unwrap(),
+                ] {
+                    let _ = cx.dom.border_box(h);
+                }
+            }
+        })),
+        ..Mock::default()
+    };
+    let mut b = open(
+        Config::default(),
+        SiteNet::default().page(URL, page),
+        host,
+        URL,
+    );
+    tap(&mut b, "b");
+    for _ in 0..30 {
+        b.tick();
+    }
 }

@@ -139,6 +139,11 @@ fn corpus(cfg: &BenchConfig, r: &mut Report) {
             best.errors.len(),
             if best.completed() { "yes" } else { "no" },
         ));
+        #[cfg(feature = "js-lazy-functions")]
+        r.line(&format!(
+            "corpus {name} lazy: {} headers, {} bodies read ({} B)",
+            best.lazy.stubs, best.lazy.loads, best.lazy.bytes_read
+        ));
         if !best.completed() || !best.errors.is_empty() {
             let first = best.errors.first().map_or("", String::as_str);
             let first: String = first.chars().take(200).collect();

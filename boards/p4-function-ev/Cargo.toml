@@ -28,8 +28,14 @@ qemu = []
 # QuickJS-ng (crates/embedded-browser-js, ADR 0004): the engine, checked with a one-line eval
 # after the page; with `speed` as well, the core's script host on the stack probe page
 # (docs/js/j2-design.md). `js-bench` adds the device measurement suite (docs/js/quickjs-emulated.md).
-js = ["dep:embedded-browser-js"]
+# Page functions are read lazily (js-lazy-functions, ADR 0018; +5.8 KB of flash).
+js = ["dep:embedded-browser-js", "embedded-browser-js/js-lazy-functions"]
 js-bench = ["js", "embedded-browser-js/bench"]
+# Lazy function bodies (ADR 0018): page functions start as headers and are read from the
+# script's bytecode on their first call.
+js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
+# ES modules and inserted scripts (docs/js/j2-design.md, section 19).
+js-modules = ["js", "embedded-browser-js/js-modules"]
 # Speed estimate (docs/m1/p4-speed-estimate.md): after the hello page (and JS), the core
 # engine runs the corpus through its speed suite and prints per-phase times. Under QEMU
 # -icount they are instruction counts. Emulator runs only; never in hardware images.
@@ -97,3 +103,7 @@ fontique = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33
 parley_data = { git = "https://github.com/lhns/parley", rev = "adf3664abf8ba77c6f33fafd9ca21a086d089329" }
 # Our jpeg-decoder fork (ADR 0009): decodes on the calling thread, no worker threads.
 jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
+# Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng
+# fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
+# bodies out of RAM until their first call. Without the feature the C is stock QuickJS-ng.
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "1029d6301ef673f113f5a7ba5914a1da8e16062a" }

@@ -76,7 +76,10 @@ pub(super) fn collect_bounds(doc: &BaseDocument) -> Bounds {
     let mut bounds = Bounds::default();
     for (id, node) in doc.tree().iter() {
         if has_box(node) {
-            bounds.insert(id, visual_rect(node));
+            let Some(rect) = visual_rect(doc, node) else {
+                continue;
+            };
+            bounds.insert(id, rect);
             if let Some(ink) = outside_ink(node) {
                 bounds.1.insert(id, ink);
             }
@@ -117,30 +120,51 @@ fn outside_ink(node: &Node) -> Option<u64> {
     Some(h.finish())
 }
 
-/// Border box in page coordinates, grown by a pixel for its antialiased edges.
-pub(super) fn border_rect(node: &Node) -> PageRect {
-    let p = node.absolute_position(0.0, 0.0);
-    let s = node.final_layout().size;
-    PageRect {
-        x0: p.x - 1.0,
-        y0: p.y - 1.0,
-        x1: p.x + s.width + 1.0,
-        y1: p.y + s.height + 1.0,
+/// `node`'s page position, like `Node::absolute_position` but `None` when the chain of
+/// containing blocks reaches a node that is gone: a box the layout has not rebuilt yet
+/// (a hidden subtree's anonymous boxes) keeps its old layout parent, and Blitz unwraps it.
+pub(crate) fn page_position(doc: &BaseDocument, node: &Node) -> Option<(f32, f32)> {
+    let (mut x, mut y) = (0.0, 0.0);
+    let mut node = node;
+    // The chain is a tree path; the bound only stops a corrupt cycle.
+    for _ in 0..4096 {
+        let at = node.final_layout().location;
+        let scroll = node.scroll_offset();
+        x += at.x - scroll.x as f32;
+        y += at.y - scroll.y as f32;
+        match node.containing_block() {
+            Some(id) => node = doc.get_node(id)?,
+            None => return Some((x, y)),
+        }
     }
+    None
+}
+
+/// Border box in page coordinates, grown by a pixel for its antialiased edges; `None` for
+/// a box without a place.
+pub(super) fn border_rect(doc: &BaseDocument, node: &Node) -> Option<PageRect> {
+    let (x, y) = page_position(doc, node)?;
+    let s = node.final_layout().size;
+    Some(PageRect {
+        x0: x - 1.0,
+        y0: y - 1.0,
+        x1: x + s.width + 1.0,
+        y1: y + s.height + 1.0,
+    })
 }
 
 /// Border box in page coordinates, grown by outset shadows and the outline.
-pub(super) fn visual_rect(node: &Node) -> PageRect {
-    let p = node.absolute_position(0.0, 0.0);
+pub(super) fn visual_rect(doc: &BaseDocument, node: &Node) -> Option<PageRect> {
+    let (x, y) = page_position(doc, node)?;
     let s = node.final_layout().size;
     let mut r = PageRect {
-        x0: p.x,
-        y0: p.y,
-        x1: p.x + s.width,
-        y1: p.y + s.height,
+        x0: x,
+        y0: y,
+        x1: x + s.width,
+        y1: y + s.height,
     };
     if r.is_empty() {
-        return r;
+        return Some(r);
     }
     let mut grow = 1.0f32; // antialiased edges
     if let Some(style) = node.primary_styles() {
@@ -161,5 +185,5 @@ pub(super) fn visual_rect(node: &Node) -> PageRect {
     r.y0 -= grow;
     r.x1 += grow;
     r.y1 += grow;
-    r
+    Some(r)
 }

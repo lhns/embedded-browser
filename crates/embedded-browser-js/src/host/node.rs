@@ -38,6 +38,10 @@ pub(crate) struct NodeObj<'js> {
     pub(crate) members: Vec<(NodeHandle, Wrapper<'js>)>,
     /// JS data kept on the wrapper: listeners, handlers, views (`events.rs`, `views.rs`).
     pub(crate) data: Option<Object<'js>>,
+    /// Its custom element state (`custom.rs`): 0 undefined, `custom::FAILED`, else one more
+    /// than its definition's index.
+    #[cfg(feature = "js-custom-elements")]
+    pub(crate) ce: std::cell::Cell<u16>,
     serial: u32,
     host: Option<Rc<Shared>>,
 }
@@ -50,6 +54,8 @@ impl<'js> NodeObj<'js> {
             anchor: None,
             members: Vec::new(),
             data: None,
+            #[cfg(feature = "js-custom-elements")]
+            ce: Default::default(),
             serial: 0,
             host: None,
         }
@@ -176,6 +182,8 @@ pub(crate) fn wrapper<'js>(
         anchor: anchor.clone(),
         members: Vec::new(),
         data: None,
+        #[cfg(feature = "js-custom-elements")]
+        ce: Default::default(),
         serial,
         host: Some(s.clone()),
     };
@@ -224,6 +232,8 @@ fn iface_of(kind: NodeKind, tag: Option<&str>) -> If {
             "a" => If::HTMLAnchorElement,
             "template" => If::HTMLTemplateElement,
             "table" => If::HTMLTableElement,
+            #[cfg(feature = "js-modules")]
+            "script" => If::HTMLScriptElement,
             _ => If::HTMLElement,
         },
     }
@@ -440,6 +450,9 @@ pub(crate) struct DomState {
     pub(crate) logged: std::cell::RefCell<Vec<&'static str>>,
     /// `document.readyState`: 0 loading, 1 interactive, 2 complete.
     pub(crate) ready: std::cell::Cell<u8>,
+    /// The custom element registry's Rust side.
+    #[cfg(feature = "js-custom-elements")]
+    pub(crate) custom: std::cell::RefCell<super::custom::Registry>,
 }
 
 impl DomState {
@@ -452,6 +465,8 @@ impl DomState {
         drop((document, window, protos, kept));
         self.roots.take();
         self.logged.take();
+        #[cfg(feature = "js-custom-elements")]
+        self.custom.take();
     }
 
     /// Live wrappers.

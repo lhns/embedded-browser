@@ -104,6 +104,42 @@ pub(crate) enum Keep {
     Location,
     /// `Reflect.get`, for the form's trap.
     ReflectGet,
+    // The web-component features (`wc.rs`).
+    /// The hidden-state symbol of their plain objects.
+    #[cfg(any(
+        feature = "js-custom-elements",
+        feature = "js-dom-traversal",
+        feature = "js-shadow-shim"
+    ))]
+    Slot,
+    /// The definitions' constructors and callbacks.
+    #[cfg(feature = "js-custom-elements")]
+    Defs,
+    /// The reaction queue.
+    #[cfg(feature = "js-custom-elements")]
+    CeQueue,
+    /// The elements being upgraded.
+    #[cfg(feature = "js-custom-elements")]
+    CeStack,
+    /// `whenDefined`'s promises, by name.
+    #[cfg(feature = "js-custom-elements")]
+    WhenDefined,
+    #[cfg(feature = "js-custom-elements")]
+    SetCtor,
+    #[cfg(feature = "js-custom-elements")]
+    InternalsProto,
+    #[cfg(feature = "js-custom-elements")]
+    StatesProto,
+    #[cfg(feature = "js-dom-traversal")]
+    WalkerProto,
+    #[cfg(feature = "js-shadow-shim")]
+    SheetProto,
+    /// Set once a shadow root exists on the page.
+    #[cfg(feature = "js-shadow-shim")]
+    ShadowAny,
+    /// The shim's document styles by scoped text.
+    #[cfg(feature = "js-shadow-shim")]
+    Styles,
 }
 
 pub(crate) fn kept<'js>(ctx: &Ctx<'js>, s: &Shared, k: Keep) -> Result<Option<Value<'js>>> {
@@ -148,6 +184,9 @@ pub(crate) enum On {
     Form,
     Template,
     Table,
+    /// `src` and `type` of a script element, which chunk loaders set before inserting it.
+    #[cfg(feature = "js-modules")]
+    Script,
     CharData,
     ParsedDoc,
     DOMParser,
@@ -183,6 +222,37 @@ pub(crate) enum On {
     XPath,
     FormTraps,
     WebGlobal,
+    // The web-component features (`wc.rs`).
+    #[cfg(feature = "js-custom-elements")]
+    CeRegistry,
+    #[cfg(feature = "js-custom-elements")]
+    CeGlobal,
+    #[cfg(feature = "js-custom-elements")]
+    CeElement,
+    #[cfg(feature = "js-custom-elements")]
+    Internals,
+    #[cfg(feature = "js-dom-traversal")]
+    TravDocument,
+    #[cfg(feature = "js-dom-traversal")]
+    TravElement,
+    #[cfg(feature = "js-dom-traversal")]
+    TravNode,
+    #[cfg(feature = "js-dom-traversal")]
+    TravGlobal,
+    #[cfg(feature = "js-dom-traversal")]
+    Walker,
+    #[cfg(feature = "js-dom-traversal")]
+    NodeFilterK,
+    #[cfg(feature = "js-shadow-shim")]
+    ShadowElement,
+    #[cfg(feature = "js-shadow-shim")]
+    ShadowRootR,
+    #[cfg(feature = "js-shadow-shim")]
+    ShadowDoc,
+    #[cfg(feature = "js-shadow-shim")]
+    Sheet,
+    #[cfg(feature = "js-shadow-shim")]
+    ShadowGlobal,
 }
 
 /// The bound members (docs/js/j2-design.md, section 12: the binding pattern). Facade rows
@@ -297,7 +367,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::prop(
         On::Element,
         c"innerHTML",
-        Read::Str(|d, n| d.inner_html(n)),
+        Read::Js(api::inner_html),
         Write::Js(api::set_inner_html),
     ),
     Member::reflect(On::Element, c"className", "class"),
@@ -601,6 +671,10 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(On::OptionEl, c"index", Read::Int(web::option_index)),
     Member::get(On::Template, c"content", Read::Js(api::template_content)),
     Member::get(On::Table, c"rows", Read::List(api::table_rows)),
+    #[cfg(feature = "js-modules")]
+    Member::reflect(On::Script, c"src", "src"),
+    #[cfg(feature = "js-modules")]
+    Member::reflect(On::Script, c"type", "type"),
     Member::prop(
         On::CharData,
         c"data",
@@ -638,7 +712,7 @@ pub(crate) const IFACES: &[Iface] = &[
         c"HTMLElement",
         Some(If::Element),
         Some(On::HTMLElement),
-        None,
+        HTML_ELEMENT_CTOR,
     ),
     // Form controls share their members on a prototype of their own, with no global.
     iface(c"", Some(If::HTMLElement), Some(On::Control), None),
@@ -679,6 +753,13 @@ pub(crate) const IFACES: &[Iface] = &[
         c"HTMLTableElement",
         Some(If::HTMLElement),
         Some(On::Table),
+        None,
+    ),
+    #[cfg(feature = "js-modules")]
+    iface(
+        c"HTMLScriptElement",
+        Some(If::HTMLElement),
+        Some(On::Script),
         None,
     ),
     iface(c"CharacterData", Some(If::Node), Some(On::CharData), None),
@@ -730,6 +811,12 @@ pub(crate) const IFACES: &[Iface] = &[
     iface(c"ShadowRoot", Some(If::DocumentFragment), None, None),
 ];
 
+/// `HTMLElement`'s constructor: `super()` of a custom element class.
+#[cfg(feature = "js-custom-elements")]
+const HTML_ELEMENT_CTOR: Option<table::Construct> = Some(super::custom::html_element);
+#[cfg(not(feature = "js-custom-elements"))]
+const HTML_ELEMENT_CTOR: Option<table::Construct> = None;
+
 const fn iface(
     name: &'static std::ffi::CStr,
     parent: Option<If>,
@@ -766,6 +853,8 @@ pub(crate) enum If {
     HTMLAnchorElement,
     HTMLTemplateElement,
     HTMLTableElement,
+    #[cfg(feature = "js-modules")]
+    HTMLScriptElement,
     CharacterData,
     Text,
     Comment,
@@ -863,6 +952,7 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     // The network objects (chunk 5), whose events inherit from `Event`.
     super::net::install(ctx, shared)?;
     web::install(ctx, shared)?;
+    super::wc::install(ctx, shared)?;
     Ok(())
 }
 
