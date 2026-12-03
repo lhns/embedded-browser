@@ -124,7 +124,7 @@ impl<T> Timers<T> {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, not(target_os = "espidf")))]
     pub fn len(&self) -> usize {
         self.timers.len()
     }

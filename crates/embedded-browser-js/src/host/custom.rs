@@ -1285,7 +1285,8 @@ fn internals_form<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> 
 /// `states`: a `Set` with `CustomStateSet`'s prototype, made on first use.
 fn states<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     let (_w, data, _) = element_of(ctx, this)?;
-    let v = table::prop(&data, "st")?;
+    // Not "st": the element's data object also keeps its `style` view under that key.
+    let v = table::prop(&data, "ss")?;
     if !v.is_undefined() {
         return Ok(v);
     }
@@ -1299,7 +1300,7 @@ fn states<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
         #[cfg(feature = "js-shadow-dom")]
         o.set(slot(ctx, &s)?, _w.clone())?;
     }
-    table::put(&data, "st", v.clone())?;
+    table::put(&data, "ss", v.clone())?;
     Ok(v)
 }
 

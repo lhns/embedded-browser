@@ -133,14 +133,23 @@ Date: 2026-11-28
 - **Why:** every site's `type=password` field drew its text in clear (a defect). Masking in the editor, not in paint, keeps one text model: form submission, `change` events and the core's value reads (`editor.text()`) are unchanged and see the real value.
 - **Bump rule:** as for Blitz and Parley above; the Parley commit touches only `editing/editor.rs`.
 
+## Amendment, 2026-12-03: path-only inline SVG
+- **Blitz patch, pin now `619cb574011cb4af3b0f24963f4b7102fbfcef58`** (blitz-dom, blitz-paint; branch `svg-path`, one commit on `password-mask`):
+  - `619cb574`: feature `svg-path` (in both crates). An inline `<svg>` whose content is only `<path>`, untransformed `<g>`, `<title>` and `<desc>` is a replaced element (`SpecialElementData::SvgPath`): `d` parsed with `kurbo::BezPath::from_svg` at box construction, intrinsic size from `width`/`height`/`viewBox`, and paint fills each path in the viewBox-to-content-box transform with its `fill-rule`. Fill comes from the `style` attribute, then the `fill` attribute, inherited from `<g>` and `<svg>`; `currentColor` resolves to the path's CSS `color` at paint time; `fill-opacity` and `opacity` multiply into the alpha. Anything else that changes the rendering (other elements, `transform`, a stroke, `url()` fills, clips, masks, filters, `preserveAspectRatio` with `slice`) leaves the box blank, with a one-time `tracing` debug log. Not detected: `display`/`visibility` attributes, CSS `visibility` and stylesheet `opacity` on paths (drawn as if unset). `svg` takes precedence when both features are on.
+- **Deviations, owner decision (docs/m1/svg-icons.md):** a path with no `fill` anywhere takes the CSS `color` instead of black, since icon sets and Home Assistant set `fill: currentColor` in stylesheets, which Stylo's servo build cannot express. `opacity` on a `<g>` or the `<svg>` multiplies into each path instead of compositing the group, which differs only where its paths overlap.
+- **Wiring:** the same pin in the root manifest and every board manifest (`scripts/check-pins.py`). `embedded-browser/svg-path` turns it on; the engine's firmware boards (`p4-function-ev-real`, `p4-qemu-browser`, `s3-real`, `s3-qemu-browser`) enable it.
+- **Why:** Blitz's own `svg` (usvg) costs about 870 KB of flash on the P4; this draws the same MDI-style icons for a few KB.
+- **Bump rule:** as for Blitz above. The commit adds one module (`node/svg_path.rs`) and small hooks in construction, layout, damage and paint, independent of the shadow DOM work on the same base.
+
 ## Amendment, 2026-12-03: Shadow DOM
-- **Blitz patch, pin now `6525626d70b98a498cfbbc6e94239fcdddc036d2`** (blitz-dom; branch `shadow-dom`, six commits on `password-mask` (`76c534f5`)):
+- **Blitz patch, pin now `4b3a1201b092117cf38b230cc1ab0e251a3984aa`** (blitz-dom; branch `shadow-dom-svg`: branch `shadow-dom`, six commits on `password-mask` (`76c534f5`), merged with `svg-path` (`619cb574`, above)):
   - `9e9d5962`: Shadow DOM behind the feature (roots, slots, scoped styles, constructable sheets, `:defined`, `:state()`).
   - `23bcea9e`: styles dropped outside the flat tree; flat-tree walks.
   - `7a381071`: `slotted_nodes`, freed ids, `<link>` and `:host-context`.
   - `be4697a5`: `:host-context` ancestors through a hidden state.
   - `95088cd8`: nodes leaving the flat tree lose their boxes; document id lookup never returns shadow nodes.
   - `6525626d`: dropping a host with slotted children no longer panics (damage walk past a removed ancestor).
+  - `4b3a1201`: the merge with `svg-path`; the two touch separate code, and its shadow-root test lays the `<svg>` out as a block so it needs no fonts.
   - All of it is behind `blitz-dom/shadow-dom`, off by default, so builds without the feature are unchanged.
 - **Wiring:** the same Blitz pin in the root manifest and every board manifest (`scripts/check-pins.py`).
 - **Why:** ADR 0020.

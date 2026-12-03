@@ -15,6 +15,8 @@ svg = ["blitz-dom/svg", "blitz-paint/svg"]
 # for `shadow-heap`.
 js-web-components = ["embedded-browser-js/js-web-components"]
 js-shadow-dom = ["embedded-browser-js/js-shadow-dom"]
+# The fork's path-only inline SVG painter (the P4 boards' choice); off unless measuring it.
+svg-path = ["blitz-dom/svg-path", "blitz-paint/svg-path"]
 
 [dependencies]
 embedded-browser = { path = "../../crates/embedded-browser", features = ["alloc-tag", "bench", "test-clock"] }

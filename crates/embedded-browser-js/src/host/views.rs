@@ -135,7 +135,8 @@ fn get<'js>(ctx: &Ctx<'js>, node: NodeHandle, kind: Kind, atom: &Atom<'js>) -> R
     };
     let methods = match kind {
         Kind::ClassList => Some(Keep::ClassListMethods),
-        _ => None,
+        Kind::Style => Some(Keep::StyleMethods),
+        Kind::Dataset => None,
     };
     if let Some(m) = methods
         && let Some(o) = bind::kept(ctx, &*shared(ctx)?, m)?.and_then(|o| o.into_object())
@@ -372,6 +373,84 @@ fn class_op<'js>(
         Op::Toggle => Ok(Value::new_bool(ctx.clone(), result)),
         _ => undefined(ctx),
     }
+}
+
+// ---- CSSStyleDeclaration methods ----
+
+/// The longest property name and value `setProperty` takes; longer ones are ignored.
+const MAX_STYLE_NAME: usize = 64;
+const MAX_STYLE_VALUE: usize = 8 << 10;
+
+/// A property name for `setProperty` and `removeProperty`: a custom property (`--x`) as given,
+/// any other lowercased, so only identifier characters get through (no `;`, `{` or `:` to
+/// start another declaration); `None` for anything else.
+fn style_name(name: &str) -> Option<String> {
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    if name.is_empty() || name.len() > MAX_STYLE_NAME || !name.chars().all(ident) {
+        return None;
+    }
+    match name.starts_with("--") {
+        true => (name.len() > 2).then(|| name.to_owned()),
+        false => Some(name.to_ascii_lowercase()),
+    }
+}
+
+/// `style.setProperty(name, value)`: the CSS name as given (custom properties included); an
+/// empty value removes it. The priority argument is ignored.
+pub(crate) fn style_set_property<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let node = view_node(this)?;
+    let name = args.string(0)?;
+    let v = args.get(1);
+    let v = match v.is_null() || v.is_undefined() {
+        true => String::new(),
+        false => to_string(v)?,
+    };
+    let Some(name) = style_name(&name) else {
+        return undefined(ctx);
+    };
+    if v.len() > MAX_STYLE_VALUE {
+        return undefined(ctx);
+    }
+    bind::dom(ctx, |cx| match v.is_empty() {
+        true => cx.dom.remove_style_property(node, &name),
+        false => cx.dom.set_style_property(node, &name, &v),
+    })?;
+    undefined(ctx)
+}
+
+pub(crate) fn style_get_property<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let node = view_node(this)?;
+    let name = args.string(0)?;
+    let v = bind::dom(ctx, |cx| {
+        cx.dom.style_property(node, &name).unwrap_or_default()
+    })?;
+    string(ctx, &v)
+}
+
+/// `style.removeProperty(name)`: returns the old value.
+pub(crate) fn style_remove_property<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let node = view_node(this)?;
+    let Some(name) = style_name(&args.string(0)?) else {
+        return string(ctx, "");
+    };
+    let old = bind::dom(ctx, |cx| {
+        let old = cx.dom.style_property(node, &name).unwrap_or_default();
+        cx.dom.remove_style_property(node, &name);
+        old
+    })?;
+    string(ctx, &old)
 }
 
 pub(crate) fn class_add<'js>(

@@ -51,19 +51,16 @@ use super::scope::ROOT_TAG;
 use super::table::{self, Argv, Member, Method, Read, Write, string, to_string};
 
 pub(crate) const MEMBERS: &[Member] = &[
+    // ---- HTMLSlotElement: the shim's would-be assignment, or the engine's ----
+    Member::reflect(On::Slot, c"name", "name"),
+    Member::call(On::Slot, c"assignedNodes", 0, assigned_nodes),
+    Member::call(On::Slot, c"assignedElements", 0, assigned_elements),
     // ---- Element ----
     Member::call(On::ShadowElement, c"attachShadow", 1, attach),
     Member::get(On::ShadowElement, c"shadowRoot", Read::Js(open_root)),
     Member::reflect(On::ShadowElement, c"slot", "slot"),
     #[cfg(feature = "js-shadow-dom")]
     Member::get(On::ShadowElement, c"assignedSlot", Read::Js(assigned_slot)),
-    // ---- HTMLSlotElement ----
-    #[cfg(feature = "js-shadow-dom")]
-    Member::reflect(On::SlotEl, c"name", "name"),
-    #[cfg(feature = "js-shadow-dom")]
-    Member::call(On::SlotEl, c"assignedNodes", 0, assigned_nodes),
-    #[cfg(feature = "js-shadow-dom")]
-    Member::call(On::SlotEl, c"assignedElements", 0, assigned_elements),
     // ---- Event ----
     #[cfg(feature = "js-shadow-dom")]
     Member::get(
@@ -241,6 +238,82 @@ pub(crate) fn shadow_host<'js>(root: &Wrapper<'js>) -> Result<Option<Wrapper<'js
 /// Whether `n` is a shadow root.
 pub(crate) fn is_root(ctx: &Ctx, s: &Rc<Shared>, n: NodeHandle) -> Result<bool> {
     cx(ctx, s, |cx| cx.dom.shadow_host(n).is_some())
+}
+
+/// `slot.assignedNodes()` and `assignedElements()`: the host's light children whose `slot`
+/// attribute names this slot (none for the default slot; text goes there too), or with
+/// `{ flatten: true }` and none, the slot's own children. The shim does not move them: they
+/// render after the shadow content (section 18).
+#[cfg(not(feature = "js-shadow-dom"))]
+fn assigned<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+    elements: bool,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let Some(slot) = bind::node_of(this)? else {
+        return bind::wrap_list(ctx, Vec::new());
+    };
+    let flatten = args
+        .get(0)
+        .as_object()
+        .and_then(|o| o.get::<_, bool>("flatten").ok())
+        .unwrap_or(false);
+    // The nearest container above the slot, and its host.
+    let mut n = cx(ctx, &s, |cx| cx.dom.parent(slot))?;
+    let mut host = None;
+    while let Some(p) = n {
+        if is_root(ctx, &s, p)? {
+            host = cx(ctx, &s, |cx| cx.dom.parent(p))?;
+            break;
+        }
+        n = cx(ctx, &s, |cx| cx.dom.parent(p))?;
+    }
+    let nodes = cx(ctx, &s, |cx| {
+        let d = &*cx.dom;
+        let name = d.attr(slot, "name").unwrap_or_default();
+        let element = |x| d.kind(x) == Some(NodeKind::Element);
+        let mut out: Vec<NodeHandle> = match host {
+            Some(h) => d
+                .children(h)
+                .into_iter()
+                .filter(|&x| d.tag(x).as_deref() != Some(ROOT_TAG))
+                .filter(|&x| match d.kind(x) {
+                    Some(NodeKind::Element) => d.attr(x, "slot").unwrap_or_default() == name,
+                    Some(NodeKind::Text) => name.is_empty(),
+                    _ => false,
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        if out.is_empty() && flatten {
+            out = d.children(slot);
+        }
+        if elements {
+            out.retain(|&x| element(x));
+        }
+        out
+    })?;
+    bind::wrap_list(ctx, nodes)
+}
+
+#[cfg(not(feature = "js-shadow-dom"))]
+fn assigned_nodes<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    assigned(ctx, this, args, false)
+}
+
+#[cfg(not(feature = "js-shadow-dom"))]
+fn assigned_elements<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    assigned(ctx, this, args, true)
 }
 
 #[cfg(not(feature = "js-shadow-dom"))]
@@ -585,6 +658,21 @@ fn styles<'js>(ctx: &Ctx<'js>, s: &Shared) -> Result<Object<'js>> {
     o.set_prototype(None)?;
     bind::keep(ctx, s, Keep::Styles, o.clone().into_value());
     Ok(o)
+}
+
+/// The shim's distinct styles and the bytes of their keys (measurement).
+#[cfg(not(target_os = "espidf"))]
+#[cfg(not(feature = "js-shadow-dom"))]
+pub(crate) fn census(ctx: &Ctx, s: &Shared) -> Result<(usize, usize)> {
+    let Some(all) = bind::kept(ctx, s, Keep::Styles)?.and_then(|v| v.into_object()) else {
+        return Ok((0, 0));
+    };
+    let mut c = (0, 0);
+    for k in all.keys::<String>() {
+        c.0 += 1;
+        c.1 += k?.len();
+    }
+    Ok(c)
 }
 
 #[cfg(not(feature = "js-shadow-dom"))]

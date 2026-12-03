@@ -20,6 +20,8 @@
 //! `--swipe dy` is a finger moving dy pixels up the middle of the screen (down for a negative
 //! dy), `--page-down` and `--page-up` the page buttons.
 //!
+//! `--user-agent text` sets `Config::user_agent` (the `User-Agent` header and `navigator.userAgent`).
+//!
 //! `--cache-dir` keeps HTTP responses in a folder (default cap 64 MB, `--cache-size`), so
 //! a repeated run or a back step can skip the network. Off by default.
 //!
@@ -31,6 +33,8 @@
 //! update log on stderr, and `--out` gets the glass at the end; the window shows the glass as
 //! it refreshes (time is real there) and prints the log.
 
+#[cfg(feature = "js")]
+mod js;
 #[cfg(test)]
 mod js_e2e;
 mod net;
@@ -44,8 +48,8 @@ use embedded_browser::embedded_graphics_core::pixelcolor::{
 };
 use embedded_browser::embedded_graphics_core::prelude::Point;
 use embedded_browser::{
-    BlobStore, Browser, Config, FolderStore, FrameKind, Key, Net, NoScripts, NoStore, PaintQuality,
-    PanelCaps, PanelPixel, Presented, Refresh, ScrollMode, TouchEvent,
+    BlobStore, Browser, Config, FolderStore, FrameKind, Key, LogLine, Net, NoScripts, NoStore,
+    PaintQuality, PanelCaps, PanelPixel, Presented, Refresh, ScriptHost, ScrollMode, TouchEvent,
 };
 
 use crate::net::SimNet;
@@ -53,7 +57,20 @@ use crate::panel::{Format, Profile, SimPanel};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Err(e) = run(&args) {
+    // Page scripts get the stack of a board's script thread and more (`--js-option stack`
+    // sets the JS limit inside it); the main thread's is 1 MB on Windows.
+    #[cfg(feature = "js")]
+    let result = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn({
+            let args = args.clone();
+            move || run(&args)
+        })
+        .map_err(|e| e.to_string())
+        .and_then(|t| t.join().unwrap_or_else(|_| Err("panicked".into())));
+    #[cfg(not(feature = "js"))]
+    let result = run(&args);
+    if let Err(e) = result {
         eprintln!("error: {e}");
         eprintln!(
             "usage: embedded-browser-sim --headless <url-or-file> --out page.png [--size WxH]\n       \
@@ -80,6 +97,15 @@ fn run(args: &[String]) -> Result<(), String> {
         config.height = h;
     }
     config.keyboard = !args.iter().any(|a| a == "--no-keyboard");
+    if let Some(ua) = opt("--user-agent") {
+        config.user_agent = ua.into();
+    }
+    #[cfg(not(feature = "js"))]
+    if args.iter().any(|a| a == "--js") {
+        eprintln!("warning: --js ignored, this build has no `js` feature");
+    }
+    #[cfg(feature = "js")]
+    js::apply_limits(args, &mut config.limits)?;
     let panel = match opt("--panel") {
         Some(name) => Some(panel_setup(
             name,
@@ -152,8 +178,31 @@ fn run_with<S: BlobStore>(
         let steps = parse_steps(args)?;
         let print_url = args.iter().any(|a| a == "--print-url");
         let url = to_url(target)?;
+        let log = args.iter().any(|a| a == "--log");
+        TRACE.with(|t| t.set(args.iter().any(|a| a == "--trace")));
         let Some(panel) = panel else {
-            return headless(config, store, &url, out, &steps, print_url);
+            #[cfg(feature = "js")]
+            if args.iter().any(|a| a == "--js") {
+                let mut store = store;
+                js::seed_storage(args, &mut store)?;
+                let (host, mut hook) = js::host(args, &config)?;
+                let run = Headless {
+                    url: &url,
+                    out,
+                    steps: &steps,
+                    print_url,
+                    log,
+                };
+                return headless(config, store, host, run, &mut hook);
+            }
+            let run = Headless {
+                url: &url,
+                out,
+                steps: &steps,
+                print_url,
+                log,
+            };
+            return headless(config, store, NoScripts, run, &mut |_, _| {});
         };
         let run = PanelRun {
             config,
@@ -184,7 +233,7 @@ fn run_with<S: BlobStore>(
     }
 }
 
-const FLAGS_WITH_VALUE: [&str; 12] = [
+const FLAGS_WITH_VALUE: [&str; 18] = [
     "--size",
     "--tap",
     "--scroll",
@@ -197,6 +246,12 @@ const FLAGS_WITH_VALUE: [&str; 12] = [
     "--cache-size",
     "--panel",
     "--format",
+    "--wait",
+    "--limit",
+    "--js-option",
+    "--user-agent",
+    "--seed-storage",
+    "--eval",
 ];
 
 /// A run through a simulated panel: headless (`--out`, steps, `--print-url`) or windowed.
@@ -245,6 +300,10 @@ enum Step {
     Type(String),
     Key(Key),
     Back,
+    /// Keep ticking for this many milliseconds: a page's scripts, timers and streams run.
+    Wait(u64),
+    /// Run this file as a script of the page (`--js`; the hook queues it).
+    Eval(String),
 }
 
 fn parse_steps(args: &[String]) -> Result<Vec<Step>, String> {
@@ -262,7 +321,11 @@ fn parse_steps(args: &[String]) -> Result<Vec<Step>, String> {
             steps.push(step);
             continue;
         }
-        if !["--tap", "--scroll", "--swipe", "--type", "--key"].contains(&arg.as_str()) {
+        if ![
+            "--tap", "--scroll", "--swipe", "--type", "--key", "--wait", "--eval",
+        ]
+        .contains(&arg.as_str())
+        {
             continue;
         }
         let v = it.next().ok_or_else(|| format!("{arg} needs a value"))?;
@@ -283,6 +346,11 @@ fn parse_steps(args: &[String]) -> Result<Vec<Step>, String> {
                     .map_err(|_| format!("bad --swipe {v}, expected pixels"))?,
             ),
             "--type" => Step::Type(v.clone()),
+            "--eval" => Step::Eval(v.clone()),
+            "--wait" => Step::Wait(
+                v.parse()
+                    .map_err(|_| format!("bad --wait {v}, expected milliseconds"))?,
+            ),
             _ => Step::Key(parse_key(v).ok_or_else(|| format!("unknown --key {v}"))?),
         });
     }
@@ -316,51 +384,158 @@ fn to_url(target: &str) -> Result<String, String> {
         .map_err(|()| format!("not a file path: {target}"))
 }
 
+thread_local! {
+    /// Ticks of over a millisecond since the last `take_work`: their time and count. An idle
+    /// tick costs well under that, so this is the time the page's work took.
+    static WORK: std::cell::Cell<(Duration, u32)> = const { std::cell::Cell::new((Duration::ZERO, 0)) };
+    /// `--trace`: print each tick of over a millisecond (wall clock, duration) to stderr.
+    static TRACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The work ticks since the last call (`--stats`).
+#[cfg_attr(not(feature = "js"), allow(dead_code))]
+fn take_work() -> (Duration, u32) {
+    WORK.with(|w| w.replace((Duration::ZERO, 0)))
+}
+
+/// One tick, timed.
+fn timed_tick<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel>(
+    browser: &mut Browser<N, S, H, P>,
+) -> Duration {
+    let t = Instant::now();
+    browser.tick();
+    let took = t.elapsed();
+    if took > Duration::from_millis(1) {
+        if TRACE.with(std::cell::Cell::get) {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default();
+            eprintln!(
+                "tick {:.3} {:.2} ms",
+                now.as_secs_f64(),
+                took.as_secs_f64() * 1e3
+            );
+        }
+        WORK.with(|w| {
+            let (d, n) = w.get();
+            w.set((d + took, n + 1));
+        });
+    }
+    took
+}
+
 /// Tick until the page has loaded (or `timeout`), sleeping while requests are in flight.
-fn settle<N: Net, S: BlobStore, P: PanelPixel>(
-    browser: &mut Browser<N, S, NoScripts, P>,
+/// Returns the time spent inside `tick`.
+fn settle<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel>(
+    browser: &mut Browser<N, S, H, P>,
     timeout: Duration,
-) {
+) -> Duration {
     let start = Instant::now();
+    let mut busy = Duration::ZERO;
     while !browser.is_idle() && start.elapsed() < timeout {
-        browser.tick();
+        busy += timed_tick(browser);
         if !browser.is_idle() {
             std::thread::sleep(Duration::from_millis(2));
         }
     }
+    busy
 }
 
-fn headless<S: BlobStore>(
+/// Tick for `ms` of wall time, sleeping until the page's next timer (at most 5 ms at a time,
+/// for network and stream events). Returns the time spent inside `tick`.
+fn wait<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel>(
+    browser: &mut Browser<N, S, H, P>,
+    ms: u64,
+) -> Duration {
+    let start = Instant::now();
+    let mut busy = Duration::ZERO;
+    while start.elapsed() < Duration::from_millis(ms) {
+        busy += timed_tick(browser);
+        let nap = browser.next_wake().unwrap_or(5).clamp(1, 5);
+        std::thread::sleep(Duration::from_millis(nap));
+    }
+    busy
+}
+
+/// What a plain headless run does besides the page: its output, steps and flags.
+struct Headless<'a> {
+    url: &'a str,
+    out: &'a str,
+    steps: &'a [Step],
+    print_url: bool,
+    /// Print the page's log lines (script errors, stubs) to stderr.
+    log: bool,
+}
+
+/// What a headless run tells its hook (`--js`): a step about to run, and each phase done
+/// (the load, then each step) with the time spent in the browser's calls for it.
+#[cfg_attr(not(feature = "js"), allow(dead_code))]
+pub(crate) enum Event<'a> {
+    Step(&'a Step),
+    Done(&'a str, Duration),
+    /// After the last step.
+    End,
+}
+
+type Hook<'r, S, H> = dyn FnMut(&mut Browser<SimNet, S, H>, Event) + 'r;
+
+fn headless<S: BlobStore, H: ScriptHost>(
     config: Config,
     store: S,
-    url: &str,
-    out: &str,
-    steps: &[Step],
-    print_url: bool,
+    host: H,
+    run: Headless,
+    hook: &mut Hook<S, H>,
 ) -> Result<(), String> {
     let (w, h) = (usize::from(config.width), usize::from(config.height));
-    let mut browser = Browser::with_store(config, SimNet::default(), store);
-    browser.load(url);
-    settle(&mut browser, Duration::from_secs(60));
+    let mut browser = Browser::with_store(config, SimNet::default(), store).with_scripts(host);
+    if run.log {
+        let start = Instant::now();
+        browser.set_logger(move |l: LogLine| {
+            eprintln!(
+                "[{:>7.1} s] {:?}: {}",
+                start.elapsed().as_secs_f64(),
+                l.level,
+                l.message
+            );
+        });
+    }
+    let t = Instant::now();
+    browser.load(run.url);
+    let mut busy = t.elapsed() + settle(&mut browser, Duration::from_secs(60));
     if !browser.is_idle() {
         eprintln!("warning: page still loading after 60 s; rendering what is there");
     }
     let mut fb = vec![0u16; w * h];
     // Paint the page first so that every step's damage is incremental, as on a device.
+    let t = Instant::now();
     browser.render_raw(&mut fb, w);
-    for step in steps {
-        run_step(&mut browser, step, (w as u16, h as u16));
-        settle(&mut browser, Duration::from_secs(60));
+    busy += t.elapsed();
+    hook(&mut browser, Event::Done("load", busy));
+    for step in run.steps {
+        hook(&mut browser, Event::Step(step));
+        let t = Instant::now();
+        let mut busy = match step {
+            Step::Wait(ms) => wait(&mut browser, *ms),
+            _ => {
+                run_step(&mut browser, step, (w as u16, h as u16));
+                t.elapsed()
+            }
+        };
+        busy += settle(&mut browser, Duration::from_secs(60));
+        let t = Instant::now();
         browser.render_raw(&mut fb, w);
+        busy += t.elapsed();
+        hook(&mut browser, Event::Done(&format!("{step:?}"), busy));
     }
-    if print_url {
+    hook(&mut browser, Event::End);
+    if run.print_url {
         println!("{}", browser.url().unwrap_or_default());
     }
-    save_png(out, &fb, w, h)
+    save_png(run.out, &fb, w, h)
 }
 
-fn run_step<N: Net, S: BlobStore, P: PanelPixel>(
-    browser: &mut Browser<N, S, NoScripts, P>,
+fn run_step<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel>(
+    browser: &mut Browser<N, S, H, P>,
     step: &Step,
     (w, h): (u16, u16),
 ) {
@@ -395,6 +570,10 @@ fn run_step<N: Net, S: BlobStore, P: PanelPixel>(
         Step::Back => {
             browser.back();
         }
+        Step::Wait(ms) => {
+            wait(browser, *ms);
+        }
+        Step::Eval(_) => {}
     }
 }
 

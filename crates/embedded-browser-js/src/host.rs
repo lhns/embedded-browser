@@ -17,7 +17,7 @@ use embedded_browser::{
 };
 use rquickjs::{Array, Ctx, Persistent, Value, qjs};
 
-use crate::quickjs::{QuickJs, exception_text};
+use crate::quickjs::QuickJs;
 use crate::{Engine, Limits};
 
 mod bind;
@@ -35,7 +35,7 @@ mod node;
 mod scope;
 #[cfg(feature = "js-shadow-shim")]
 mod shadow;
-#[cfg(test)]
+#[cfg(any(test, not(target_os = "espidf")))]
 mod stats;
 mod stubs;
 mod table;
@@ -45,6 +45,8 @@ mod traversal;
 mod views;
 mod wc;
 mod web;
+
+pub use web::local_storage_entry;
 
 use timers::{Fired, Timers};
 
@@ -67,6 +69,9 @@ pub struct HostOptions {
     /// The page's scripts are stopped at this many interrupted entries within a minute of
     /// engine clock.
     pub interrupts: u32,
+    /// What one EventSource's or WebSocket's events may hold while they wait for JS: past it
+    /// the stream is closed (1009). One message larger than this closes it too.
+    pub stream_queue: usize,
     /// The engine clock the interrupts count within, in ms.
     pub interrupt_window_ms: u32,
 }
@@ -98,6 +103,7 @@ impl HostOptions {
             callback_ms: 200,
             load_ms: 5_000,
             interrupts: 3,
+            stream_queue: net::STREAM_QUEUE,
             interrupt_window_ms: 60_000,
         }
     }
@@ -132,8 +138,7 @@ pub struct QuickJsHost {
     meter: JsMeter,
     /// What `sessionStorage` (and `localStorage` without a store) keeps across pages.
     memory: Rc<RefCell<web::Memory>>,
-    /// Sources a test runs at the next `run_tasks`.
-    #[cfg(test)]
+    /// Sources a test harness runs at the next `run_tasks`.
     test_eval: Vec<String>,
 }
 
@@ -144,14 +149,14 @@ impl QuickJsHost {
             page: None,
             meter: JsMeter::default(),
             memory: Rc::default(),
-            #[cfg(test)]
             test_eval: Vec::new(),
         }
     }
 
-    /// Runs `source` at the next tick's tasks (tests).
-    #[cfg(test)]
-    pub(crate) fn queue_eval(&mut self, source: &str) {
+    /// Runs `source` as a classic script of the page at the next tick's tasks: for tests and
+    /// test harnesses (the simulator's `--eval`), never for page content.
+    #[doc(hidden)]
+    pub fn queue_eval(&mut self, source: &str) {
         self.test_eval.push(source.to_owned());
     }
 
@@ -204,9 +209,10 @@ impl QuickJsHost {
         self.page.as_ref().map(|p| p.shared.compile.get())
     }
 
-    /// Bytes the page's lazy bodies keep in RAM: blobs without a store, MAC tables with one.
-    #[cfg(all(test, feature = "js-lazy-functions"))]
-    pub(crate) fn lazy_resident(&self) -> Option<usize> {
+    /// Bytes the page's lazy bodies keep in RAM (blobs without a store, MAC tables and the
+    /// read window with one), included in [`heap_bytes`](Self::heap_bytes).
+    #[cfg(feature = "js-lazy-functions")]
+    pub fn blob_bytes(&self) -> Option<usize> {
         self.page.as_ref().map(|p| p.engine.lazy().resident())
     }
 
@@ -277,6 +283,13 @@ pub(crate) struct Shared {
     /// The page's modules and the scripts waiting to run (`modules.rs`).
     #[cfg(feature = "js-modules")]
     modules: RefCell<modules::Modules>,
+    /// Promises rejected with no handler during the current jobs, with their reasons: logged
+    /// once the jobs ran, unless a handler came meanwhile. The promise is held so its identity
+    /// (`identity`) cannot be reused; the reason is only formatted after the jobs, outside this
+    /// borrow, because formatting runs page JS (`toString`, `toJSON`, `stack`).
+    rejections: RefCell<Vec<Rejection>>,
+    /// Rejections past `MAX_REJECTIONS` in the current jobs, not tracked.
+    rejections_dropped: Cell<u32>,
     /// The engine's lazy reader, for compiles through the store (`compile_page`).
     #[cfg(feature = "js-lazy-functions")]
     lazy: crate::lazy::Lazy,
@@ -316,6 +329,7 @@ impl Shared {
         #[cfg(feature = "js-modules")]
         self.modules.borrow_mut().clear(&self.meter);
         self.timers.borrow_mut().clear_all();
+        self.rejections.borrow_mut().clear();
         self.dom.borrow_mut().clear();
         self.net.borrow_mut().clear();
         self.web.borrow_mut().clear();
@@ -339,6 +353,12 @@ struct Page {
     /// The engine clock at the last periodic collection, and whether JS ran since.
     last_gc: u64,
     ran: bool,
+    /// Eviction passes run because the heap held over half its limit, and evict-alls after
+    /// out of memory (measurement: whether eviction ran).
+    #[cfg(feature = "js-lazy-functions")]
+    cold_passes: Cell<u64>,
+    #[cfg(feature = "js-lazy-functions")]
+    oom_evicts: u64,
 }
 
 impl Drop for Page {
@@ -387,7 +407,7 @@ impl Page {
             timers: RefCell::new(Timers::default()),
             dom: RefCell::new(bind::DomState::default()),
             meter: meter.clone(),
-            net: RefCell::new(net::NetState::new(meter.clone())),
+            net: RefCell::new(net::NetState::new(meter.clone(), options.stream_queue)),
             web: RefCell::new(web::Web::default()),
             memory: memory.clone(),
             panic: Cell::new(None),
@@ -395,9 +415,34 @@ impl Page {
             compile: Cell::new(Duration::ZERO),
             #[cfg(feature = "js-modules")]
             modules: RefCell::default(),
+            rejections: RefCell::default(),
+            rejections_dropped: Cell::new(0),
             #[cfg(feature = "js-lazy-functions")]
             lazy: engine.lazy().clone(),
         });
+        let weak = Rc::downgrade(&shared);
+        engine
+            .runtime()
+            .set_host_promise_rejection_tracker(Some(Box::new(
+                move |ctx, promise, reason, handled| {
+                    let Some(s) = weak.upgrade() else {
+                        return;
+                    };
+                    let key = identity(&promise);
+                    let mut list = s.rejections.borrow_mut();
+                    if handled {
+                        list.retain(|r| r.key != key);
+                    } else if list.len() < MAX_REJECTIONS {
+                        list.push(Rejection {
+                            key,
+                            _promise: Persistent::save(&ctx, promise),
+                            reason: Persistent::save(&ctx, reason),
+                        });
+                    } else {
+                        s.rejections_dropped.set(s.rejections_dropped.get() + 1);
+                    }
+                },
+            )));
         engine
             .context()
             .with(|ctx| bind::install(&ctx, &shared))
@@ -412,6 +457,10 @@ impl Page {
             meter: meter.clone(),
             last_gc: 0,
             ran: false,
+            #[cfg(feature = "js-lazy-functions")]
+            cold_passes: Cell::new(0),
+            #[cfg(feature = "js-lazy-functions")]
+            oom_evicts: 0,
         })
     }
 
@@ -440,6 +489,7 @@ impl Page {
         #[cfg(feature = "js-lazy-functions")]
         if self.engine.heap().current > self.meter.limit() / 2 {
             self.engine.evict(false);
+            self.cold_passes.set(self.cold_passes.get() + 1);
         }
     }
 
@@ -548,7 +598,10 @@ impl Page {
             // the heap cannot take its slack more, which the page side always leaves it
             // (`js_slack`), so only the scripts' own bytes can get it there.
             #[cfg(feature = "js-lazy-functions")]
-            self.engine.evict(true);
+            {
+                self.engine.evict(true);
+                self.oom_evicts += 1;
+            }
             self.engine.gc();
             let used = self.engine.heap().current;
             if used + js_slack(used) > self.meter.limit() {
@@ -692,7 +745,11 @@ fn compile(ctx: &Ctx, name: &str, source: &str, kind: u32) -> Option<qjs::JSValu
 
 /// Logs the pending exception; a null one is out of memory.
 fn report(ctx: &Ctx, shared: &Shared) {
-    let text = exception_text(ctx);
+    let v = ctx.catch();
+    let text = match v.is_null() || v.is_undefined() {
+        true => "out of memory (null exception)".to_owned(),
+        false => rejection_text(&v),
+    };
     // Null (no memory for the error object) or an InternalError QuickJS could still build.
     if text.contains("out of memory") {
         shared.out_of_memory.set(true);
@@ -700,8 +757,97 @@ fn report(ctx: &Ctx, shared: &Shared) {
     shared.log(LogLevel::Error, format!("js: uncaught {text}"));
 }
 
+/// The most unhandled rejections one batch of jobs tracks.
+const MAX_REJECTIONS: usize = 64;
+
+/// A promise rejected with no handler yet.
+struct Rejection {
+    key: u64,
+    /// Keeps the promise alive, so `key` stays its identity until it is handled or reported.
+    _promise: Persistent<Value<'static>>,
+    reason: Persistent<Value<'static>>,
+}
+
+/// An object's identity while a reference to it is held: its value's bits (a pointer and a tag,
+/// or one NaN-boxed word on 32-bit targets).
+fn identity(v: &Value) -> u64 {
+    let raw = v.as_raw();
+    // SAFETY: reads the plain bytes of a `JSValue` (no padding in either layout).
+    let bytes = unsafe {
+        std::slice::from_raw_parts(
+            (&raw as *const qjs::JSValue).cast::<u8>(),
+            size_of_val(&raw),
+        )
+    };
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3)
+    })
+}
+
+/// A rejection reason as the log shows it: an error's `name: message` and the first frames of
+/// its stack, anything else as a string.
+fn rejection_text(reason: &Value) -> String {
+    let mut text = reason
+        .get::<rquickjs::Coerced<String>>()
+        .map_or_else(|_| "(unprintable)".to_owned(), |c| c.0);
+    // A plain object (not an error): its JSON says more.
+    if text == "[object Object]" {
+        match reason.ctx().json_stringify(reason.clone()) {
+            Ok(Some(json)) => text = json.to_string().unwrap_or(text),
+            Ok(None) => {}
+            // A cycle or a throwing toJSON: drop its exception.
+            Err(_) => drop(reason.ctx().catch()),
+        }
+    }
+    let at = reason
+        .as_object()
+        .and_then(|o| o.get::<_, String>("stack").ok())
+        .map(|s| {
+            let frames: Vec<&str> = s
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .take(3)
+                .collect();
+            frames.join(", ")
+        })
+        .filter(|s| !s.is_empty());
+    let mut text = match at {
+        Some(at) => format!("{text} ({at})"),
+        None => text,
+    };
+    text.truncate(text.floor_char_boundary(400));
+    text
+}
+
+/// Logs the promises the last jobs rejected that still have no handler.
+fn report_rejections(ctx: &Ctx, shared: &Shared) {
+    // Taken out first: formatting a reason runs page JS, which may reject more promises.
+    let list = std::mem::take(&mut *shared.rejections.borrow_mut());
+    for r in list {
+        let Ok(reason) = r.reason.restore(ctx) else {
+            continue;
+        };
+        let text = rejection_text(&reason);
+        shared.log(LogLevel::Error, format!("js: unhandled rejection {text}"));
+    }
+    let dropped = shared.rejections_dropped.replace(0);
+    if dropped > 0 {
+        shared.log(
+            LogLevel::Error,
+            format!("js: {dropped} more unhandled rejections not tracked (limit {MAX_REJECTIONS})"),
+        );
+    }
+}
+
 /// Runs the pending promise jobs (microtasks); a failed one is logged and the rest still run.
+/// Rejections left without a handler are logged after them.
 fn run_jobs(ctx: &Ctx, shared: &Shared) {
+    run_jobs_only(ctx, shared);
+    report_rejections(ctx, shared);
+}
+
+fn run_jobs_only(ctx: &Ctx, shared: &Shared) {
     // SAFETY: the runtime of this live context.
     let rt = unsafe { qjs::JS_GetRuntime(ctx.as_raw().as_ptr()) };
     loop {
@@ -835,7 +981,6 @@ impl ScriptHost for QuickJsHost {
         let now = cx.now_ms;
         #[cfg(feature = "js-modules")]
         self.run_scripts(cx, budget_ms);
-        #[cfg(test)]
         for source in std::mem::take(&mut self.test_eval) {
             let Some(page) = self.page.as_mut() else {
                 return;

@@ -97,6 +97,8 @@ mod script_tests;
 mod scroll_tests;
 #[cfg(test)]
 mod stream_tests;
+#[cfg(all(test, feature = "svg-path", not(feature = "svg")))]
+mod svg_path_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

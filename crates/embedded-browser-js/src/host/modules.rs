@@ -195,6 +195,34 @@ impl Modules {
         }
     }
 
+    /// What the map holds (measurement): entries; those waiting as text, with the bytes held
+    /// for them; compiled; failed; and the bytes of classic scripts' texts waiting to run.
+    #[cfg(not(target_os = "espidf"))]
+    pub(crate) fn census(&self) -> [usize; 6] {
+        let mut c = [self.entries.len(), 0, 0, 0, 0, 0];
+        for e in &self.entries {
+            match &e.state {
+                State::Source { held, .. } => {
+                    c[1] += 1;
+                    c[2] += held;
+                }
+                State::Compiled => c[3] += 1,
+                State::Failed(_) => c[4] += 1,
+                _ => {}
+            }
+        }
+        for item in self.items.iter().chain(&self.inserted) {
+            if let Item::Classic {
+                code: Code::Ready(text, _),
+                ..
+            } = item
+            {
+                c[5] += text.len();
+            }
+        }
+        c
+    }
+
     fn find(&self, key: &str) -> Option<&Entry> {
         self.entries.iter().find(|e| e.key == key)
     }
