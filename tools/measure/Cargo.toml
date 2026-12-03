@@ -11,6 +11,16 @@ publish = false
 [features]
 # Inline SVG (usvg) costs heap and code size; off unless measuring its delta.
 svg = ["blitz-dom/svg", "blitz-paint/svg"]
+# `ha-fit` (docs/js/ha-fit.md): a recorded web app in the QuickJS host with the P4's script
+# features and web components, under a bisected page budget. Off so the heap-cap gate's binary
+# keeps its own features.
+ha-fit = [
+    "embedded-browser/js-modules",
+    "embedded-browser/store-folder",
+    "embedded-browser-js/js-modules",
+    "embedded-browser-js/js-web-components",
+    "embedded-browser-js/js-lazy-functions",
+]
 # The fork's path-only inline SVG painter (the P4 boards' choice); off unless measuring it.
 svg-path = ["blitz-dom/svg-path", "blitz-paint/svg-path"]
 
@@ -35,6 +45,8 @@ data-url = "0.3"
 # blitz-dom pulls `image` with no codecs: PNG for the corpus, JPEG and GIF for fetched pages.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
 rayon = "1"
+# `ha-fit`: the page the tape recorded, decoded to put the harness's shims in (the core's decoder).
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 ttf-noto-sans = { version = "0.1.2", features = ["regular", "bold"] }
 
 [target.'cfg(windows)'.dependencies]

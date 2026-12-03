@@ -196,7 +196,7 @@ pub struct Config {
 /// The default [`Config::user_agent`]: Chrome's form with this crate's version at the end.
 pub const DEFAULT_USER_AGENT: &str = concat!(
     "Mozilla/5.0 (X11; Linux) AppleWebKit/537.36 (KHTML, like Gecko) ",
-    "Chrome/130.0.0.0 Safari/537.36 embedded-browser/",
+    "Chrome/140.0.0.0 Safari/537.36 embedded-browser/",
     env!("CARGO_PKG_VERSION")
 );
 

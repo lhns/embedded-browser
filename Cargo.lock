@@ -1414,6 +1414,7 @@ dependencies = [
  "embedded-browser-js",
  "image",
  "kurbo",
+ "miniz_oxide 0.9.1",
  "parley",
  "rayon",
  "ttf-noto-sans",

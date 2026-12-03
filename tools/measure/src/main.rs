@@ -15,17 +15,24 @@
 //!   heap-nav <first> <second>                           whose bytes a navigation's peak holds
 //!   parse-stats <page>                                  what the ledger counts, for a refit
 //!   speed [<page>...]                                   the P4 speed suite (or some pages), host time
+//!   ha-fit --tape t --tokens f --work dir [--wasm m.wasm] [--methods a,b]
+//!                                                       feature ha-fit: a recorded web app's
+//!                                                       smallest page budget (docs/js/ha-fit.md)
 
 mod alloc;
 mod attr;
 mod engine;
 mod fit;
 mod gen_pages;
+#[cfg(feature = "ha-fit")]
+mod ha_fit;
 mod heap_cap;
 mod heap_script;
 mod js_heap;
 mod m0;
 mod nav;
+#[cfg(feature = "ha-fit")]
+mod tape;
 mod threads;
 
 use std::path::{Path, PathBuf};
@@ -65,6 +72,10 @@ fn main() {
         "heap-nav" => nav::run(rest),
         "parse-stats" => fit::run(rest),
         "speed" => speed(rest),
+        #[cfg(feature = "ha-fit")]
+        "ha-fit" => ha_fit::run(rest),
+        #[cfg(feature = "ha-fit")]
+        "ha-fit-run" => ha_fit::page(rest),
         _ => {
             eprintln!("usage: measure heap|heap-all|raster|band|damage|png ... (see src/main.rs)");
             std::process::exit(2);
