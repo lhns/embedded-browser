@@ -564,9 +564,6 @@ fn load_module(ctx: &Ctx, shared: &Shared, name: &str) -> *mut qjs::JSModuleDef 
             shared.out_of_memory.set(true);
         }
         shared.log(LogLevel::Error, format!("js: module {name}: {msg}"));
-        if let Some(e) = shared.modules.borrow_mut().find_mut(name) {
-            e.state = State::Failed(msg.clone());
-        }
         // Another origin's code is not the page's to read, even in an error.
         let page = shared.modules.borrow().page.clone();
         let shown = if same_origin(&page, &base) {
@@ -574,6 +571,9 @@ fn load_module(ctx: &Ctx, shared: &Shared, name: &str) -> *mut qjs::JSModuleDef 
         } else {
             "the module failed to compile".into()
         };
+        if let Some(e) = shared.modules.borrow_mut().find_mut(name) {
+            e.state = State::Failed(shown.clone());
+        }
         return failed(ctx, shared, name, &shown);
     };
     let m = module_def(v);
@@ -846,9 +846,7 @@ impl Modules {
     fn ready(&self, item: &Item, more: bool) -> bool {
         match item {
             Item::Classic { code, .. } => !matches!(code, Code::Fetching(_) | Code::Queued(_)),
-            Item::Module { key, .. } => {
-                !more && !matches!(self.closure(key), Closure::Waiting)
-            }
+            Item::Module { key, .. } => !more && !matches!(self.closure(key), Closure::Waiting),
         }
     }
 
