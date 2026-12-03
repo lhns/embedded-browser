@@ -682,3 +682,77 @@ fn header_and_protocol_injection_is_refused() {
     assert!(h.iter().all(|(_, v)| !v.contains(['\r', '\n'])));
     assert!(h.iter().any(|(k, v)| k == "X-Ok" && v == "fine"));
 }
+
+/// One user agent: the header of the document, a subresource, a script's fetch and a stream,
+/// each exactly once, and `navigator.userAgent` and friends say the same.
+#[test]
+fn the_user_agent_header_and_navigator_agree() {
+    for ua in [
+        "Mozilla/5.0 (X11; Linux) Chrome/131.2.3 Safari/537.36 test/1",
+        "Plain/2",
+    ] {
+        let mut net = FixtureNet::new();
+        net.page(
+            URL,
+            200,
+            HTML,
+            b"<link rel=stylesheet href=/a.css><script>
+              fetch('/data').then(() => {});
+              new WebSocket('ws://dev.local/ws');
+              console.log('ua ' + navigator.userAgent);
+              console.log('av ' + navigator.appVersion);
+              console.log('vendor ' + navigator.vendor);
+              const d = navigator.userAgentData;
+              console.log('data ' + (d ? d.brands.map(b => b.brand + b.version).join() + d.mobile + d.platform : d));
+            </script>",
+        );
+        net.page("http://dev.local/a.css", 200, &[("content-type", "text/css")], b"p{}");
+        net.page("http://dev.local/data", 200, &[], b"x");
+        net.echo("ws://dev.local/ws");
+        let config = Config {
+            user_agent: ua.into(),
+            ..Config::default()
+        };
+        let mut b = Browser::new(config, net).with_scripts(QuickJsHost::new(HostOptions::default()));
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let l = log.clone();
+        b.set_logger(move |line: LogLine| l.borrow_mut().push(line.message));
+        b.set_clock(0.0);
+        b.load(URL);
+        for _ in 0..50 {
+            b.tick();
+        }
+        let sent = &b.net().requests;
+        assert!(sent.len() >= 4, "{:?}", sent.iter().map(|r| &r.url).collect::<Vec<_>>());
+        for r in sent {
+            let agents: Vec<_> = r
+                .headers
+                .iter()
+                .filter(|(k, _)| k.eq_ignore_ascii_case("user-agent"))
+                .collect();
+            assert_eq!(agents.len(), 1, "{}: {agents:?}", r.url);
+            assert_eq!(agents[0].1, ua, "{}", r.url);
+        }
+        let log = log.borrow();
+        assert!(log.contains(&format!("ua {ua}")), "{log:?}");
+        let version = ua.strip_prefix("Mozilla/").unwrap_or(ua);
+        assert!(log.contains(&format!("av {version}")), "{log:?}");
+        if ua.contains("Chrome/") {
+            assert!(log.contains(&"vendor Google Inc.".into()), "{log:?}");
+            assert!(
+                log.contains(&"data Chromium131,Google Chrome131falseLinux".into()),
+                "{log:?}"
+            );
+        } else {
+            assert!(log.contains(&"vendor ".into()), "{log:?}");
+            assert!(log.contains(&"data undefined".into()), "{log:?}");
+        }
+    }
+}
+
+#[test]
+fn the_default_user_agent_looks_like_chrome() {
+    let ua = Config::default().user_agent;
+    assert_eq!(ua, embedded_browser::DEFAULT_USER_AGENT);
+    assert!(ua.starts_with("Mozilla/5.0 (X11; Linux) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 embedded-browser/"));
+}
