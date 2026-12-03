@@ -247,7 +247,12 @@ mod custom {
                 "true true",
                 "false",
                 // `:state()` parses but does not match (a Blitz fork follow-up).
-                "true true 1 false",
+                // The shim has no `:state()`; the engine matches it.
+                if cfg!(feature = "js-shadow-dom") {
+                    "true true 1 true"
+                } else {
+                    "true true 1 false"
+                },
                 "button",
                 "NotSupportedError",
                 "NotSupportedError",
@@ -406,6 +411,7 @@ mod shadow {
         );
     }
 
+    #[cfg(not(feature = "js-shadow-dom"))]
     #[test]
     fn adopted_sheets_become_one_style_per_sheet_and_tag_and_apply() {
         let mut p = Page::open(
@@ -466,6 +472,13 @@ mod shadow {
 ))]
 mod lit_style {
     use super::*;
+
+    /// The `<style>` elements in the document at the end of `read`.
+    const STYLES: &str = if cfg!(feature = "js-shadow-dom") {
+        "1"
+    } else {
+        "3"
+    };
 
     const LIB: &str = r#"
       const walker = document.createTreeWalker(document, 129);
@@ -589,8 +602,13 @@ mod lit_style {
              console.log(r.querySelector('.row').textContent, badge.shadowRoot.textContent,
                          c.updates, badge.updates, r.querySelector('.row').hasAttribute('on'),
                          document.querySelectorAll('style').length); }";
-        // The page's style and one per component tag.
-        assert_eq!(p.run(read), ["Clicks: 0 0 1 1 false 3"], "{:?}", p.lines());
+        // The page's style, and with the shim one per component tag.
+        assert_eq!(
+            p.run(read),
+            [format!("Clicks: 0 0 1 1 false {STYLES}")],
+            "{:?}",
+            p.lines()
+        );
         // A tap on the button: its listener from the template counts up, and the child updates.
         let rect = p.run(
             "{ const b = document.getElementById('c').shadowRoot.querySelector('button').getBoundingClientRect();
@@ -604,11 +622,21 @@ mod lit_style {
         assert!(rect[0].ends_with(" 50"), "{rect:?}");
         p.tap(xy[0], xy[1]);
         p.advance(20);
-        assert_eq!(p.run(read), ["Clicks: 1 1 2 2 true 3"], "{:?}", p.lines());
+        assert_eq!(
+            p.run(read),
+            [format!("Clicks: 1 1 2 2 true {STYLES}")],
+            "{:?}",
+            p.lines()
+        );
         // An attribute change reaches the property and renders once.
         p.run("document.getElementById('c').setAttribute('label', 'Taps');");
         p.advance(20);
-        assert_eq!(p.run(read), ["Taps: 1 1 3 2 true 3"], "{:?}", p.lines());
+        assert_eq!(
+            p.run(read),
+            [format!("Taps: 1 1 3 2 true {STYLES}")],
+            "{:?}",
+            p.lines()
+        );
         // The row's `[on]` style from the scoped sheet applies.
         let h = p.run(
             "console.log(document.getElementById('c').shadowRoot.querySelector('.row').getBoundingClientRect().height);",
@@ -629,16 +657,18 @@ mod review {
 
     #[test]
     fn broken_page_css_in_an_adopted_sheet_does_not_panic() {
-        let (_, lines) = run(r"<script>
+        let (p, lines) = run(r"<script>
           const r = document.createElement('x-c'); document.body.appendChild(r);
           const h = r.attachShadow({mode:'open'});
           for (const css of ['@media x {', '.a\\é {color:red}', '@media x { é',
                              '@media a{'.repeat(20000) + 'p{}' + '}'.repeat(20000)]) {
-            const t = new CSSStyleSheet(); t.replaceSync(css); h.adoptedStyleSheets = [t];
+            // The engine refuses a text it would charge too much for (RangeError).
+            try { const t = new CSSStyleSheet(); t.replaceSync(css); h.adoptedStyleSheets = [t]; }
+            catch (e) { if (!(e instanceof RangeError)) throw e; }
           }
           console.log('ok');
         </script>");
-        assert_eq!(lines, ["ok"]);
+        assert_eq!(lines, ["ok"], "{:?}", p.lines());
     }
 
     #[test]
@@ -685,6 +715,7 @@ mod review {
         );
     }
 
+    #[cfg(not(feature = "js-shadow-dom"))]
     #[test]
     fn a_sheet_per_instance_adds_one_style_and_distinct_ones_are_capped() {
         let (p, lines) = run("<script>

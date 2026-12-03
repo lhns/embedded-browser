@@ -29,7 +29,9 @@ mod events;
 mod modules;
 mod net;
 mod node;
+// With `js-shadow-dom` only the rule splitter is used (`cssRules`).
 #[cfg(feature = "js-shadow-shim")]
+#[cfg_attr(feature = "js-shadow-dom", allow(dead_code))]
 mod scope;
 #[cfg(feature = "js-shadow-shim")]
 mod shadow;

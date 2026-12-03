@@ -103,7 +103,91 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(On::Internals, c"states", Read::Js(states)),
     Member::get(On::Internals, c"shadowRoot", Read::Js(internals_shadow)),
     Member::get(On::Internals, c"labels", Read::Js(labels)),
+    // `CustomStateSet`'s writes reach the engine's `:state()`.
+    #[cfg(feature = "js-shadow-dom")]
+    Member::call(On::CeStates, c"add", 1, states_add),
+    #[cfg(feature = "js-shadow-dom")]
+    Member::call(On::CeStates, c"delete", 1, states_delete),
+    #[cfg(feature = "js-shadow-dom")]
+    Member::call(On::CeStates, c"clear", 0, states_clear),
 ];
+
+/// `Set.prototype.<name>` called on `this`.
+#[cfg(feature = "js-shadow-dom")]
+fn set_call<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    name: &str,
+    args: &[Value<'js>],
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let set = kept_object(ctx, &s, Keep::SetCtor)?;
+    let f = table::prop(
+        &table::prop(&set, "prototype")?
+            .into_object()
+            .ok_or(Error::Exception)?,
+        name,
+    )?;
+    table::call_fn(ctx, &f, this, args)
+}
+
+/// The element a state set belongs to, and the engine's `:state()` for `name`.
+#[cfg(feature = "js-shadow-dom")]
+fn state_on<'js>(ctx: &Ctx<'js>, this: &Value<'js>, name: &str, on: bool) -> Result<()> {
+    let s = shared(ctx)?;
+    let el = match this.as_object() {
+        Some(o) => o.get::<_, Value>(slot(ctx, &s)?)?,
+        None => Value::new_undefined(ctx.clone()),
+    };
+    if let Some(n) = bind::node_handle(&el) {
+        cx(ctx, &s, |cx| cx.dom.set_custom_state(n, name, on))?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "js-shadow-dom")]
+fn states_add<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+    let name = args.string(0)?;
+    let r = set_call(ctx, this, "add", &[string(ctx, &name)?])?;
+    state_on(ctx, this, &name, true)?;
+    Ok(r)
+}
+
+#[cfg(feature = "js-shadow-dom")]
+fn states_delete<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let name = args.string(0)?;
+    let r = set_call(ctx, this, "delete", &[string(ctx, &name)?])?;
+    state_on(ctx, this, &name, false)?;
+    Ok(r)
+}
+
+#[cfg(feature = "js-shadow-dom")]
+fn states_clear<'js>(ctx: &Ctx<'js>, this: &Value<'js>, _: &Argv<'_, 'js>) -> Result<Value<'js>> {
+    let mut names = Vec::new();
+    if let Some(o) = this.as_object() {
+        let size = table::prop(o, "size")?.as_int().unwrap_or(0);
+        if size > 0 {
+            let all = set_call(ctx, this, "values", &[])?;
+            // An iterator: spread it through `Array.from`.
+            let from: Value = ctx.globals().get::<_, Object>("Array")?.get("from")?;
+            let list = table::call_fn(ctx, &from, &undefined(ctx)?, &[all])?;
+            if let Some(a) = list.as_array() {
+                for i in 0..a.len() {
+                    names.push(to_string(table::item(a, i)?)?);
+                }
+            }
+        }
+    }
+    let r = set_call(ctx, this, "clear", &[])?;
+    for n in names {
+        state_on(ctx, this, &n, false)?;
+    }
+    Ok(r)
+}
 
 pub(crate) fn install(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     let g = ctx.globals();
@@ -128,6 +212,8 @@ pub(crate) fn install(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     elements.set_prototype(Some(&registry))?;
     g.set("customElements", elements)?;
     table::install(ctx, &node::proto(ctx, s, If::HTMLElement)?, On::CeElement)?;
+    #[cfg(feature = "js-shadow-dom")]
+    table::install(ctx, &states, On::CeStates)?;
     for (k, v) in [
         (Keep::Defs, Array::new(ctx.clone())?.into_value()),
         (Keep::CeQueue, Array::new(ctx.clone())?.into_value()),
@@ -409,6 +495,15 @@ fn callback<'js>(
     table::call_fn(ctx, &f, &w.clone().into_value(), args).map(drop)
 }
 
+/// The engine's `:defined` for an element that has a definition now (custom names start
+/// undefined there).
+#[inline(always)]
+#[allow(unused_variables)]
+fn defined(ctx: &Ctx, s: &Shared, n: NodeHandle) {
+    #[cfg(feature = "js-shadow-dom")]
+    let _ = cx(ctx, s, |cx| cx.dom.set_defined(n, true));
+}
+
 /// Upgrades `w` to definition `def`: the constructor, then `attributeChangedCallback` for
 /// each observed attribute it has, then `connectedCallback` if it is in the document.
 fn upgrade<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, w: &Wrapper<'js>, def: u16) -> Result<()> {
@@ -436,6 +531,7 @@ fn upgrade<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, w: &Wrapper<'js>, def: u16) -> R
         ));
     }
     w.borrow().ce.set(def + 1);
+    defined(ctx, s, n);
     let observed = with_def(s, def, |d| d.observed.clone()).unwrap_or_default();
     let (attrs, connected) = cx(ctx, s, |cx| (cx.dom.attrs(n), cx.dom.is_connected(n)))?;
     for (name, value) in attrs {
@@ -773,6 +869,7 @@ pub(crate) fn html_element<'js>(
     note_root(&s, n);
     let w = node::wrapper(ctx, &s, n, None, proto, false)?;
     w.borrow().ce.set(def + 1);
+    defined(ctx, &s, n);
     Ok(w.into_value())
 }
 
@@ -1187,7 +1284,7 @@ fn internals_form<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> 
 
 /// `states`: a `Set` with `CustomStateSet`'s prototype, made on first use.
 fn states<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let (_, data, _) = element_of(ctx, this)?;
+    let (_w, data, _) = element_of(ctx, this)?;
     let v = table::prop(&data, "st")?;
     if !v.is_undefined() {
         return Ok(v);
@@ -1198,6 +1295,9 @@ fn states<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     let v = construct(ctx, &set)?;
     if let Some(o) = v.as_object() {
         o.set_prototype(Some(&kept_object(ctx, &s, Keep::StatesProto)?))?;
+        // The engine's `:state()` follows the set: it knows its element.
+        #[cfg(feature = "js-shadow-dom")]
+        o.set(slot(ctx, &s)?, _w.clone())?;
     }
     table::put(&data, "st", v.clone())?;
     Ok(v)

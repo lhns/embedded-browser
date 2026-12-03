@@ -39,6 +39,10 @@ js-dom-traversal = []
 js-shadow-shim = []
 # All three, what Lit needs.
 js-web-components = ["js-custom-elements", "js-dom-traversal", "js-shadow-shim"]
+# Real Shadow DOM in the engine (ADR 0020, docs/js/shadow-dom.md): the shim's seam calls the
+# core's facade, with slots, retargeted events, scoped styles, `:defined` and `:state()`. The
+# shim's container and CSS rewrite are left out. Off on the S3 (flash).
+js-shadow-dom = ["js-web-components", "embedded-browser/shadow-dom"]
 
 [dependencies]
 # The script hook (ScriptHost, Dom) the host implements.

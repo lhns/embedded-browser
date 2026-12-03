@@ -130,10 +130,22 @@ pub(crate) fn known<'js>(ctx: &Ctx<'js>, s: &Shared, node: NodeHandle) -> Option
     Wrapper::from_value(&v).ok()
 }
 
-/// The root of `node`'s tree (the document for a node in it).
-pub(crate) fn tree_root(d: &dyn Dom, mut node: NodeHandle) -> NodeHandle {
+/// The root of `node`'s tree (the document for a node in it); a shadow root for a node in a
+/// shadow tree (what `getRootNode()` returns, and the shim's view of a shadow tree).
+pub(crate) fn local_root(d: &dyn Dom, mut node: NodeHandle) -> NodeHandle {
     while let Some(p) = d.parent(node) {
         node = p;
+    }
+    node
+}
+
+/// The anchor root of `node`: [`local_root`], except that a shadow tree belongs to its host's
+/// anchor, so its wrappers live and die with the host's tree (never swept alone).
+pub(crate) fn tree_root(d: &dyn Dom, node: NodeHandle) -> NodeHandle {
+    let mut node = local_root(d, node);
+    #[cfg(feature = "js-shadow-dom")]
+    while let Some(h) = d.shadow_host(node) {
+        node = local_root(d, h);
     }
     node
 }
@@ -231,6 +243,8 @@ fn iface_of(kind: NodeKind, tag: Option<&str>) -> If {
             "option" => If::HTMLOptionElement,
             "a" => If::HTMLAnchorElement,
             "template" => If::HTMLTemplateElement,
+            #[cfg(feature = "js-shadow-dom")]
+            "slot" => If::HTMLSlotElement,
             "table" => If::HTMLTableElement,
             #[cfg(feature = "js-modules")]
             "script" => If::HTMLScriptElement,
@@ -358,13 +372,16 @@ fn move_to<'js>(found: &[Wrapper<'js>], target: &Wrapper<'js>) {
     drop(trash);
 }
 
-/// `x` and its descendants, without recursion (the walk may run at the JS stack limit).
+/// `x` and its descendants, without recursion (the walk may run at the JS stack limit). With
+/// shadow DOM a host's shadow root (and its tree) follows the host.
 pub(crate) fn subtree(d: &dyn Dom, x: NodeHandle) -> Vec<NodeHandle> {
     let mut out = Vec::new();
     let mut stack = vec![x];
     while let Some(n) = stack.pop() {
         out.push(n);
         stack.extend(d.children(n).into_iter().rev());
+        #[cfg(feature = "js-shadow-dom")]
+        stack.extend(d.shadow_root(n));
     }
     out
 }
@@ -450,6 +467,15 @@ pub(crate) struct DomState {
     pub(crate) logged: std::cell::RefCell<Vec<&'static str>>,
     /// `document.readyState`: 0 loading, 1 interactive, 2 complete.
     pub(crate) ready: std::cell::Cell<u8>,
+    /// A shadow root or a constructed sheet exists on the page (`shadow.rs`).
+    #[cfg(feature = "js-shadow-dom")]
+    pub(crate) shadow_on: std::cell::Cell<bool>,
+    /// Some `slotchange` listener exists: slot changes are asked for after bound calls.
+    #[cfg(feature = "js-shadow-dom")]
+    pub(crate) slot_watch: std::cell::Cell<bool>,
+    /// Engine sheets whose objects were collected, to release at the next checkpoint.
+    #[cfg(feature = "js-shadow-dom")]
+    pub(crate) sheets_dead: std::cell::RefCell<Vec<embedded_browser::SheetHandle>>,
     /// The custom element registry's Rust side.
     #[cfg(feature = "js-custom-elements")]
     pub(crate) custom: std::cell::RefCell<super::custom::Registry>,
@@ -465,6 +491,8 @@ impl DomState {
         drop((document, window, protos, kept));
         self.roots.take();
         self.logged.take();
+        #[cfg(feature = "js-shadow-dom")]
+        self.sheets_dead.take();
         #[cfg(feature = "js-custom-elements")]
         self.custom.take();
     }

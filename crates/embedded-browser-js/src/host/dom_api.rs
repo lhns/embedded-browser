@@ -268,7 +268,7 @@ pub(crate) fn root_node<'js>(
     if let Some(r) = super::shadow::root_node(ctx, this, _args)? {
         return Ok(r);
     }
-    let root = bind::on_node(ctx, this, |d, n| tree_root(d, n))?;
+    let root = bind::on_node(ctx, this, |d, n| node::local_root(d, n))?;
     bind::wrap_node(ctx, root)
 }
 

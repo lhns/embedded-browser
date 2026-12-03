@@ -135,10 +135,10 @@ pub(crate) enum Keep {
     #[cfg(feature = "js-shadow-shim")]
     SheetProto,
     /// Set once a shadow root exists on the page.
-    #[cfg(feature = "js-shadow-shim")]
+    #[cfg(all(feature = "js-shadow-shim", not(feature = "js-shadow-dom")))]
     ShadowAny,
     /// The shim's document styles by scoped text.
-    #[cfg(feature = "js-shadow-shim")]
+    #[cfg(all(feature = "js-shadow-shim", not(feature = "js-shadow-dom")))]
     Styles,
 }
 
@@ -253,6 +253,14 @@ pub(crate) enum On {
     Sheet,
     #[cfg(feature = "js-shadow-shim")]
     ShadowGlobal,
+    #[cfg(feature = "js-shadow-dom")]
+    SlotEl,
+    /// `Event.composed`, `eventPhase` and `composedPath`.
+    #[cfg(feature = "js-shadow-dom")]
+    ShadowEvent,
+    /// `CustomStateSet`'s writes.
+    #[cfg(feature = "js-shadow-dom")]
+    CeStates,
 }
 
 /// The bound members (docs/js/j2-design.md, section 12: the binding pattern). Facade rows
@@ -809,6 +817,13 @@ pub(crate) const IFACES: &[Iface] = &[
     iface(c"Blob", None, None, Some(stubs::new_empty)),
     iface(c"File", Some(If::Blob), None, Some(stubs::new_empty)),
     iface(c"ShadowRoot", Some(If::DocumentFragment), None, None),
+    #[cfg(feature = "js-shadow-dom")]
+    iface(
+        c"HTMLSlotElement",
+        Some(If::HTMLElement),
+        Some(On::SlotEl),
+        None,
+    ),
 ];
 
 /// `HTMLElement`'s constructor: `super()` of a custom element class.
@@ -877,9 +892,14 @@ pub(crate) enum If {
     Blob,
     File,
     ShadowRoot,
+    #[cfg(feature = "js-shadow-dom")]
+    HTMLSlotElement,
 }
 
+#[cfg(not(feature = "js-shadow-dom"))]
 const _: () = assert!(IFACES.len() == If::ShadowRoot as usize + 1);
+#[cfg(feature = "js-shadow-dom")]
+const _: () = assert!(IFACES.len() == If::HTMLSlotElement as usize + 1);
 
 /// Defines the globals: `window`, `document`, the interfaces, timers, `console`.
 pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {

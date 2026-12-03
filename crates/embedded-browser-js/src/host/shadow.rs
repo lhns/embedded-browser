@@ -19,24 +19,66 @@
 //!
 //! The limits (the light DOM sees the container, slots are not distributed, styles are scoped
 //! by tag) are listed in the design doc.
+//!
+//! **With `js-shadow-dom` the engine wins** (ADR 0020, docs/js/shadow-dom.md): the seam calls
+//! the core's facade, a root is a real shadow root (not in the host's children, slots
+//! distribute), a `CSSStyleSheet` is an engine sheet shared by every root that adopts it, and
+//! the container, the rewrite and the clone strip are not used.
 
 use std::rc::Rc;
 
-use embedded_browser::{NodeHandle, NodeKind};
+use embedded_browser::NodeHandle;
+#[cfg(not(feature = "js-shadow-dom"))]
+use embedded_browser::NodeKind;
+#[cfg(feature = "js-shadow-dom")]
+use embedded_browser::SheetHandle;
+#[cfg(feature = "js-shadow-dom")]
+use rquickjs::class::{JsClass, Trace, Tracer, Writable};
 use rquickjs::{Array, Ctx, Exception, Object, Promise, Result, Value};
+#[cfg(feature = "js-shadow-dom")]
+use rquickjs::{Class, Constructor, JsLifetime};
 
 use super::Shared;
 use super::bind::{self, If, Keep, On, cx, shared, undefined};
 use super::dom_api as api;
 use super::events;
-use super::node::{self, Wrapper, note_root};
-use super::scope::{self, ROOT_TAG};
+#[cfg(not(feature = "js-shadow-dom"))]
+use super::node::note_root;
+use super::node::{self, Wrapper};
+use super::scope;
+#[cfg(not(feature = "js-shadow-dom"))]
+use super::scope::ROOT_TAG;
 use super::table::{self, Argv, Member, Method, Read, Write, string, to_string};
 
 pub(crate) const MEMBERS: &[Member] = &[
     // ---- Element ----
     Member::call(On::ShadowElement, c"attachShadow", 1, attach),
     Member::get(On::ShadowElement, c"shadowRoot", Read::Js(open_root)),
+    Member::reflect(On::ShadowElement, c"slot", "slot"),
+    #[cfg(feature = "js-shadow-dom")]
+    Member::get(On::ShadowElement, c"assignedSlot", Read::Js(assigned_slot)),
+    // ---- HTMLSlotElement ----
+    #[cfg(feature = "js-shadow-dom")]
+    Member::reflect(On::SlotEl, c"name", "name"),
+    #[cfg(feature = "js-shadow-dom")]
+    Member::call(On::SlotEl, c"assignedNodes", 0, assigned_nodes),
+    #[cfg(feature = "js-shadow-dom")]
+    Member::call(On::SlotEl, c"assignedElements", 0, assigned_elements),
+    // ---- Event ----
+    #[cfg(feature = "js-shadow-dom")]
+    Member::get(
+        On::ShadowEvent,
+        c"composed",
+        Read::Js(events::event_composed),
+    ),
+    #[cfg(feature = "js-shadow-dom")]
+    Member::get(
+        On::ShadowEvent,
+        c"eventPhase",
+        Read::Js(events::event_phase),
+    ),
+    #[cfg(feature = "js-shadow-dom")]
+    Member::call(On::ShadowEvent, c"composedPath", 0, events::composed_path),
     // ---- ShadowRoot ----
     Member::get(On::ShadowRootR, c"host", Read::Js(host)),
     Member::get(On::ShadowRootR, c"mode", Read::Js(mode)),
@@ -84,6 +126,8 @@ pub(crate) fn install(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     table::install(ctx, &node::proto(ctx, s, If::Element)?, On::ShadowElement)?;
     table::install(ctx, &node::proto(ctx, s, If::ShadowRoot)?, On::ShadowRootR)?;
     table::install(ctx, &node::proto(ctx, s, If::Document)?, On::ShadowDoc)?;
+    #[cfg(feature = "js-shadow-dom")]
+    table::install(ctx, &node::proto(ctx, s, If::Event)?, On::ShadowEvent)?;
     let g = ctx.globals();
     table::install(ctx, &g, On::ShadowGlobal)?;
     let proto = Object::new(ctx.clone())?;
@@ -105,6 +149,42 @@ fn this_wrapper<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Wrapper<'js>> 
 
 // ---- the seam (the engine's facade calls later) ----
 
+#[cfg(feature = "js-shadow-dom")]
+/// `attach_shadow(host, mode)` on the engine: a real root, wrapped as a `ShadowRoot` in the
+/// host's anchor (a shadow tree lives and dies with its host's tree).
+pub(crate) fn attach_shadow<'js>(
+    ctx: &Ctx<'js>,
+    s: &Rc<Shared>,
+    host: &Wrapper<'js>,
+    open: bool,
+) -> Result<Wrapper<'js>> {
+    let Some(h) = host.borrow().node else {
+        return Err(Exception::throw_type(ctx, "not an element"));
+    };
+    let n = api::mutate(ctx, s, &mut |d| d.attach_shadow(h, open).map(Some))?
+        .ok_or_else(|| Exception::throw_internal(ctx, "no root"))?;
+    let anchor = host.borrow().anchor.clone().unwrap_or_else(|| host.clone());
+    let root = node::wrapper(
+        ctx,
+        s,
+        n,
+        Some(anchor),
+        node::proto(ctx, s, If::ShadowRoot)?,
+        false,
+    )?;
+    let data = events::data(ctx, &root)?;
+    table::put(&data, "host", host.clone().into_value())?;
+    table::put(
+        &data,
+        "mode",
+        string(ctx, if open { "open" } else { "closed" })?,
+    )?;
+    table::put(&events::data(ctx, host)?, "sr", root.clone().into_value())?;
+    s.dom.borrow().shadow_on.set(true);
+    Ok(root)
+}
+
+#[cfg(not(feature = "js-shadow-dom"))]
 /// `attach_shadow(host, mode)`: a container as the host's first child, wrapped as a
 /// `ShadowRoot`.
 pub(crate) fn attach_shadow<'js>(
@@ -157,6 +237,13 @@ pub(crate) fn shadow_host<'js>(root: &Wrapper<'js>) -> Result<Option<Wrapper<'js
     }
 }
 
+#[cfg(feature = "js-shadow-dom")]
+/// Whether `n` is a shadow root.
+pub(crate) fn is_root(ctx: &Ctx, s: &Rc<Shared>, n: NodeHandle) -> Result<bool> {
+    Ok(cx(ctx, s, |cx| cx.dom.shadow_host(n).is_some())?)
+}
+
+#[cfg(not(feature = "js-shadow-dom"))]
 /// Whether `n` is a shadow root.
 pub(crate) fn is_root(ctx: &Ctx, s: &Rc<Shared>, n: NodeHandle) -> Result<bool> {
     match node::known(ctx, s, n) {
@@ -174,6 +261,7 @@ pub(crate) fn root_of<'js>(ctx: &Ctx<'js>, host: &Wrapper<'js>) -> Result<Value<
     })
 }
 
+#[cfg(not(feature = "js-shadow-dom"))]
 /// Takes the containers a deep clone copied out of it: a clone has no shadow root.
 pub(crate) fn strip(ctx: &Ctx, s: &Rc<Shared>, new: NodeHandle) -> Result<()> {
     if bind::kept(ctx, s, Keep::ShadowAny)?.is_none() {
@@ -192,6 +280,34 @@ pub(crate) fn strip(ctx: &Ctx, s: &Rc<Shared>, new: NodeHandle) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "js-shadow-dom")]
+/// `getRootNode()`: the tree's root (a shadow root inside a shadow tree), through the hosts to
+/// the document with `{ composed: true }`.
+pub(crate) fn root_node<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Option<Value<'js>>> {
+    let composed = match args.get(0).as_object() {
+        Some(o) => table::truthy(&table::prop(o, "composed")?),
+        None => false,
+    };
+    let s = shared(ctx)?;
+    let Some(n) = bind::node_of(this)? else {
+        return Ok(None);
+    };
+    let root = cx(ctx, &s, |cx| {
+        let d = &*cx.dom;
+        let mut r = node::local_root(d, n);
+        while composed && let Some(h) = d.shadow_host(r) {
+            r = node::local_root(d, h);
+        }
+        r
+    })?;
+    Ok(Some(bind::wrap(ctx, &s, Some(root))?))
+}
+
+#[cfg(not(feature = "js-shadow-dom"))]
 /// `getRootNode()` inside a shadow tree: its root, unless `{ composed: true }`. `None` outside
 /// one (the tree's root, as before).
 pub(crate) fn root_node<'js>(
@@ -326,6 +442,7 @@ fn mode<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
 
 // ---- adoptedStyleSheets ----
 
+#[cfg(not(feature = "js-shadow-dom"))]
 /// The host tag a root's styles are scoped to; `""` for the document.
 fn scope_of(ctx: &Ctx, s: &Rc<Shared>, w: &Wrapper) -> Result<Option<String>> {
     let Some(n) = w.borrow().node else {
@@ -358,7 +475,12 @@ fn adopted<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
 fn set_adopted<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
     let s = shared(ctx)?;
     let w = this_wrapper(ctx, this)?;
+    #[cfg(not(feature = "js-shadow-dom"))]
     let Some(tag) = scope_of(ctx, &s, &w)? else {
+        return Ok(());
+    };
+    #[cfg(feature = "js-shadow-dom")]
+    let Some(scope) = w.borrow().node else {
         return Ok(());
     };
     let Some(new) = v.as_array() else {
@@ -378,7 +500,19 @@ fn set_adopted<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<
     }
     let data = events::data(ctx, &w)?;
     let old = table::prop(&data, "as")?;
+    #[cfg(not(feature = "js-shadow-dom"))]
     adopt(ctx, &s, &tag, old.as_array(), &sheets)?;
+    #[cfg(feature = "js-shadow-dom")]
+    {
+        let _ = &old;
+        let mut handles = Vec::with_capacity(sheets.len());
+        for sh in &sheets {
+            handles.push(fin(ctx, &sheet_state(ctx, &s, sh)?)?);
+        }
+        api::mutate(ctx, &s, &mut |d| {
+            d.adopt_sheets(scope, &handles).map(|_| None)
+        })?;
+    }
     let keep = Array::new(ctx.clone())?;
     for (i, sh) in sheets.into_iter().enumerate() {
         table::put_item(&keep, i, sh)?;
@@ -386,6 +520,7 @@ fn set_adopted<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<
     table::put(&data, "as", keep.into_value())
 }
 
+#[cfg(not(feature = "js-shadow-dom"))]
 /// A root's (or the document's, `tag` empty) sheets change from `old` to `new`.
 pub(crate) fn adopt<'js>(
     ctx: &Ctx<'js>,
@@ -416,6 +551,7 @@ fn sheet_state<'js>(ctx: &Ctx<'js>, s: &Shared, sheet: &Value<'js>) -> Result<Ob
         .ok_or_else(|| Exception::throw_type(ctx, "not a CSSStyleSheet"))
 }
 
+#[cfg(not(feature = "js-shadow-dom"))]
 /// The CSS of a sheet's rules for `tag`.
 fn css_for(st: &Object, tag: &str) -> Result<String> {
     let rules = table::prop(st, "r")?;
@@ -429,6 +565,7 @@ fn css_for(st: &Object, tag: &str) -> Result<String> {
     Ok(scope::scope(&text, tag))
 }
 
+#[cfg(not(feature = "js-shadow-dom"))]
 /// The most `<style>` elements the shim keeps in the head; past it, sheets with new text are
 /// not applied (logged once).
 const MAX_STYLES: usize = 256;
@@ -436,6 +573,7 @@ const MAX_STYLES: usize = 256;
 /// The most text one sheet holds (`replaceSync`, `insertRule` past it: `RangeError`).
 const MAX_SHEET_BYTES: usize = 256 << 10;
 
+#[cfg(not(feature = "js-shadow-dom"))]
 /// The shim's styles by scoped text (`Keep::Styles`): key to `[count, <style> or null]`. Roots
 /// whose sheets scope to the same text share one style, so a component that makes a sheet per
 /// instance still adds one style.
@@ -449,6 +587,7 @@ fn styles<'js>(ctx: &Ctx<'js>, s: &Shared) -> Result<Object<'js>> {
     Ok(o)
 }
 
+#[cfg(not(feature = "js-shadow-dom"))]
 /// One more use of the style with text `css` (its key is the text).
 fn acquire<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, css: &str) -> Result<()> {
     let all = styles(ctx, s)?;
@@ -481,6 +620,7 @@ fn acquire<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, css: &str) -> Result<()> {
     table::put(&all, css, e.into_value())
 }
 
+#[cfg(not(feature = "js-shadow-dom"))]
 /// One less use of the style with key `css`; the last takes it out of the head.
 fn release<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, css: &str) -> Result<()> {
     let all = styles(ctx, s)?;
@@ -498,6 +638,7 @@ fn release<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, css: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(feature = "js-shadow-dom"))]
 /// Counts one more (or one less) use of `sheet` by roots of `tag`. A sheet keeps, per tag, its
 /// count and the key of the style it uses (`u`).
 fn uses<'js>(
@@ -541,6 +682,7 @@ fn uses<'js>(
     Ok(())
 }
 
+#[cfg(not(feature = "js-shadow-dom"))]
 /// Moves every use of a sheet to the styles of its new rules.
 fn refresh<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, st: &Object<'js>) -> Result<()> {
     let Some(u) = table::prop(st, "u")?.into_object() else {
@@ -597,7 +739,23 @@ fn new_sheet<'js>(
     };
     let st = Object::new(ctx.clone())?;
     table::put(&st, "r", Array::new(ctx.clone())?.into_value())?;
+    #[cfg(not(feature = "js-shadow-dom"))]
     table::put(&st, "u", Object::new(ctx.clone())?.into_value())?;
+    #[cfg(feature = "js-shadow-dom")]
+    {
+        let h = table::retrying(ctx, || cx(ctx, &s, |cx| cx.dom.sheet_new()).map(Some))?
+            .ok_or_else(|| Exception::throw_internal(ctx, "no sheet"))?
+            .map_err(|e| bind::dom_error(ctx, e))?;
+        let f = Class::instance_proto(
+            SheetFin {
+                handle: h,
+                host: Some(s.clone()),
+            },
+            Object::new(ctx.clone())?,
+        )?;
+        table::put(&st, "f", f.into_value())?;
+        s.dom.borrow().shadow_on.set(true);
+    }
     let o = Object::new(ctx.clone())?;
     o.set_prototype(Some(&proto))?;
     o.set(slot(ctx, &s)?, st)?;
@@ -619,6 +777,71 @@ fn set_rules<'js>(ctx: &Ctx<'js>, this: &Value<'js>, text: &str) -> Result<()> {
     }
     table::put(&st, "r", rules.into_value())?;
     refresh(ctx, &s, &st)
+}
+
+/// Gives the engine the sheet's rules (`replaceSync` and the like); every scope that adopted
+/// it restyles.
+#[cfg(feature = "js-shadow-dom")]
+fn refresh<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, st: &Object<'js>) -> Result<()> {
+    let mut text = String::new();
+    if let Some(r) = table::prop(st, "r")?.as_array() {
+        for i in 0..r.len() {
+            text.push_str(&to_string(table::item(r, i)?)?);
+            text.push('\n');
+        }
+    }
+    let h = fin(ctx, st)?;
+    api::mutate(ctx, s, &mut |d| d.sheet_replace(h, &text).map(|_| None)).map(drop)
+}
+
+/// A sheet's engine handle.
+#[cfg(feature = "js-shadow-dom")]
+fn fin<'js>(ctx: &Ctx<'js>, st: &Object<'js>) -> Result<SheetHandle> {
+    let v = table::prop(st, "f")?;
+    let f = Class::<SheetFin>::from_value(&v)
+        .map_err(|_| Exception::throw_internal(ctx, "no sheet handle"))?;
+    let h = f.borrow().handle;
+    Ok(h)
+}
+
+/// A sheet's engine handle, kept on its state: when the sheet object is collected, the
+/// handle goes on the page's list to release (the engine frees the sheet once no scope
+/// adopts it).
+#[cfg(feature = "js-shadow-dom")]
+pub(crate) struct SheetFin {
+    handle: SheetHandle,
+    host: Option<Rc<Shared>>,
+}
+
+#[cfg(feature = "js-shadow-dom")]
+impl Drop for SheetFin {
+    fn drop(&mut self) {
+        if let Some(host) = self.host.take()
+            && let Ok(st) = host.dom.try_borrow()
+        {
+            st.sheets_dead.borrow_mut().push(self.handle);
+        }
+    }
+}
+
+// SAFETY: no lifetime but 'js, which does not occur.
+#[cfg(feature = "js-shadow-dom")]
+unsafe impl<'js> JsLifetime<'js> for SheetFin {
+    type Changed<'to> = SheetFin;
+}
+
+#[cfg(feature = "js-shadow-dom")]
+impl<'js> Trace<'js> for SheetFin {
+    fn trace<'a>(&self, _: Tracer<'a, 'js>) {}
+}
+
+#[cfg(feature = "js-shadow-dom")]
+impl<'js> JsClass<'js> for SheetFin {
+    const NAME: &'static str = "SheetFin";
+    type Mutable = Writable;
+    fn constructor(_ctx: &Ctx<'js>) -> Result<Option<Constructor<'js>>> {
+        Ok(None)
+    }
 }
 
 fn replace_sync<'js>(
@@ -722,4 +945,120 @@ fn delete_rule<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> 
     v.remove(at as usize);
     store_rules(ctx, &st, v)?;
     undefined(ctx)
+}
+
+// ---- slots (engine) ----
+
+/// `slot.assignedNodes({ flatten })`.
+#[cfg(feature = "js-shadow-dom")]
+fn assigned_nodes<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    assigned(ctx, this, args, false)
+}
+
+/// `slot.assignedElements({ flatten })`.
+#[cfg(feature = "js-shadow-dom")]
+fn assigned_elements<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    assigned(ctx, this, args, true)
+}
+
+#[cfg(feature = "js-shadow-dom")]
+fn assigned<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+    elements: bool,
+) -> Result<Value<'js>> {
+    let flatten = match args.get(0).as_object() {
+        Some(o) => table::truthy(&table::prop(o, "flatten")?),
+        None => false,
+    };
+    let nodes = bind::on_node_mut(ctx, this, |d, n| {
+        let mut v = d.assigned_nodes(n, flatten);
+        if elements {
+            v.retain(|&x| d.kind(x) == Some(embedded_browser::NodeKind::Element));
+        }
+        v
+    })?
+    .unwrap_or_default();
+    bind::wrap_list(ctx, nodes)
+}
+
+/// `node.assignedSlot`: the slot, `null` when it is in a closed root.
+#[cfg(feature = "js-shadow-dom")]
+fn assigned_slot<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let slot = bind::on_node_mut(ctx, this, |d, n| d.assigned_slot(n))?.flatten();
+    let Some(slot) = slot else {
+        return Ok(Value::new_null(ctx.clone()));
+    };
+    let root = cx(ctx, &s, |cx| node::local_root(&*cx.dom, slot))?;
+    if let Some(w) = node::known(ctx, &s, root)
+        && let Some(data) = w.borrow().data.clone()
+        && to_string(table::prop(&data, "mode")?)? == "closed"
+    {
+        return Ok(Value::new_null(ctx.clone()));
+    }
+    bind::wrap(ctx, &s, Some(slot))
+}
+
+/// A `slotchange` listener exists: from now on the checkpoint asks the engine for changed
+/// slots (before it, the engine's list is dropped, so a first listener sees only later changes).
+#[cfg(feature = "js-shadow-dom")]
+pub(crate) fn watch_slots(ctx: &Ctx, s: &Rc<Shared>) {
+    if !s.dom.borrow().slot_watch.replace(true) {
+        let _ = cx(ctx, s, |cx| cx.dom.take_slot_changes());
+    }
+}
+
+/// After a bound call: releases the engine sheets whose objects were collected, and fires
+/// `slotchange` (bubbling, not composed) at each slot whose assigned nodes changed, once per
+/// slot. The call's pending exception is kept. Called from [`super::wc::reactions`], the
+/// choke point every DOM-changing call passes.
+#[cfg(feature = "js-shadow-dom")]
+pub(crate) fn checkpoint<'js>(ctx: &Ctx<'js>, r: Result<Value<'js>>) -> Result<Value<'js>> {
+    let Ok(s) = shared(ctx) else { return r };
+    let (on, watch) = {
+        let st = s.dom.borrow();
+        (st.shadow_on.get(), st.slot_watch.get())
+    };
+    if !on {
+        return r;
+    }
+    let dead = std::mem::take(&mut *s.dom.borrow().sheets_dead.borrow_mut());
+    if !dead.is_empty() {
+        let _ = cx(ctx, &s, |cx| {
+            for h in dead {
+                cx.dom.sheet_release(h);
+            }
+        });
+    }
+    if !watch {
+        return r;
+    }
+    let Ok(mut slots) = cx(ctx, &s, |cx| cx.dom.take_slot_changes()) else {
+        return r;
+    };
+    if slots.is_empty() {
+        return r;
+    }
+    slots.dedup();
+    let pending = match &r {
+        Err(rquickjs::Error::Exception) => Some(ctx.catch()),
+        _ => None,
+    };
+    for slot in slots {
+        let _ = events::fire_at(ctx, &s, "slotchange", slot);
+    }
+    match pending {
+        Some(e) => Err(ctx.throw(e)),
+        None => r,
+    }
 }
