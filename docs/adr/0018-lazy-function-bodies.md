@@ -19,7 +19,7 @@ Date: 2026-12-03
   - *Evicted:* `JS_EvictFunctionBodies` drops bodies not called since the last pass, except running functions, generators and async functions (they keep a pc into their code while suspended). Constant pools stay, so template objects and nested functions keep their identity (Lit keys its template cache by the strings array).
 - **The header** keeps what closures and reflection need before a call: flags, kind, name, argument counts, closure variables, file, line and column. On 32-bit that is about 100 B plus 8 B per closure variable.
 - **The store** is the script's blob in RAM, charged to the JS meter for as long as any of its functions lives; the GC pacer counts it as outside QuickJS's own heap. A store on flash or SD is a later step (below).
-- **Time:** reading a body moves the current call's deadline by the time it took and is not counted in the page's load budget: it is memory work, not the script's.
+- **Time:** a store's read time (only that, only when the read succeeds, at most the call's budget in total) moves the call's deadline and is left out of the page's load budget: it is I/O the script did not ask for. Parsing a body counts as script time, so a page cannot buy time by retrying loads.
 - **Defaults:** records under 64 B are read at once; line tables are kept (stack traces keep positions); sources are not kept, so `Function.prototype.toString` of a page function returns QuickJS's `[native code]` stub, as stripped bytecode does (j2-design section 7). Kept sources are read again from the store on each `toString`.
 - **Boards:** the P4's `js` feature turns it on; the S3 keeps it off (9.6 KB of its 140 KB left) and can opt in with `js-lazy-functions`.
 

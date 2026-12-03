@@ -77,6 +77,8 @@ impl QuickJs {
     /// Starts a call's time budget.
     fn arm(&self) {
         self.deadline.set(self.time.map(|t| Instant::now() + t));
+        #[cfg(feature = "js-lazy-functions")]
+        self.lazy.set_allowance(self.time.unwrap_or_default());
     }
 
     fn compile_raw(&self, name: &str, source: &str) -> Result<qjs::JSValue, Error> {
@@ -217,6 +219,11 @@ impl QuickJs {
     /// budgets), until set back to `None`.
     pub(crate) fn set_deadline(&self, deadline: Option<Instant>) {
         self.deadline.set(deadline);
+        #[cfg(feature = "js-lazy-functions")]
+        self.lazy
+            .set_allowance(deadline.map_or(Duration::ZERO, |d| {
+                d.saturating_duration_since(Instant::now())
+            }));
     }
 
     /// Whether the interrupt ended a call since the last time this was asked.

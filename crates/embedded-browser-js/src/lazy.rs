@@ -148,17 +148,49 @@ impl LazyOptions {
 }
 
 /// The engine's side of lazy reading: the options, the meter that a blob in RAM is charged
-/// to, the call deadline that reading a body does not count against, and the time spent
-/// reading bodies. Boxed: QuickJS holds its address as the compile hook's `opaque`.
+/// to, the call deadline that a store's read time moves, and that time. Boxed: QuickJS holds
+/// its address as the compile hook's `opaque`.
 pub(crate) struct Lazy(Box<Inner>);
 
 struct Inner {
     options: Cell<LazyOptions>,
     counter: Rc<Counter>,
-    deadline: Rc<Cell<Option<Instant>>>,
-    spent: Rc<Cell<Duration>>,
+    credit: Credit,
     /// Bytes the live stores keep in RAM.
     resident: Rc<Cell<usize>>,
+}
+
+/// What a store's reads may add to the current call's deadline. Only the read itself counts
+/// (not parsing the body, nor a GC during the load), only when it succeeds, and at most the
+/// call's own budget in total, so a script that retries a failing or huge load in a loop
+/// still ends at about twice its budget.
+#[derive(Clone)]
+struct Credit {
+    deadline: Rc<Cell<Option<Instant>>>,
+    /// Left to give in this call.
+    left: Rc<Cell<Duration>>,
+    /// Given since the host last took it.
+    spent: Rc<Cell<Duration>>,
+}
+
+impl Credit {
+    fn give(&self, took: Duration) {
+        let took = took.min(self.left.get());
+        self.left.set(self.left.get() - took);
+        self.spent.set(self.spent.get() + took);
+        if let Some(d) = self.deadline.get() {
+            self.deadline.set(Some(d + took));
+        }
+    }
+}
+
+/// The clock reads are timed with; tests move it by hand.
+fn now() -> Instant {
+    #[cfg(test)]
+    if let Some(t) = tests::CLOCK.with(Cell::get) {
+        return t;
+    }
+    Instant::now()
 }
 
 /// One script's store, owned by QuickJS through `opaque` until it calls `release`.
@@ -166,35 +198,22 @@ struct Source {
     store: Box<dyn BodyStore>,
     charged: usize,
     counter: Rc<Counter>,
-    deadline: Rc<Cell<Option<Instant>>>,
-    spent: Rc<Cell<Duration>>,
+    credit: Credit,
     resident: Rc<Cell<usize>>,
-    started: Option<Instant>,
 }
 
 unsafe extern "C" fn read_body(opaque: *mut c_void, buf: *mut u8, off: u32, len: u32) -> c_int {
     // SAFETY: `opaque` is the `Source` QuickJS holds, alive until `release`; QuickJS passes a
     // buffer of `len` bytes.
     let src = unsafe { &mut *opaque.cast::<Source>() };
-    src.started = Some(Instant::now());
     let buf = unsafe { std::slice::from_raw_parts_mut(buf, len as usize) };
+    let start = now();
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| src.store.read(off, buf))) {
-        Ok(true) => 0,
-        _ => -1,
-    }
-}
-
-unsafe extern "C" fn body_done(opaque: *mut c_void) {
-    // SAFETY: as in `read_body`.
-    let src = unsafe { &mut *opaque.cast::<Source>() };
-    if let Some(t) = src.started.take() {
-        // Reading a body is memory work the script did not ask for: it moves the call's
-        // deadline instead of using it up.
-        let took = t.elapsed();
-        src.spent.set(src.spent.get() + took);
-        if let Some(d) = src.deadline.get() {
-            src.deadline.set(Some(d + took));
+        Ok(true) => {
+            src.credit.give(now().saturating_duration_since(start));
+            0
         }
+        _ => -1,
     }
 }
 
@@ -219,7 +238,17 @@ unsafe extern "C" fn store_blob(
     if !inner.options.get().enabled {
         return -1;
     }
-    let bytes = unsafe { std::slice::from_raw_parts(blob, len) }.to_vec();
+    // The meter first: the copy can be several MB. Refused, the script stays as compiled.
+    if !inner.counter.charge(len) {
+        return -1;
+    }
+    let mut bytes = Vec::new();
+    let copied = bytes.try_reserve_exact(len).is_ok();
+    inner.counter.discharge(len);
+    if !copied {
+        return -1;
+    }
+    bytes.extend_from_slice(unsafe { std::slice::from_raw_parts(blob, len) });
     match inner.source(Box::new(bytes)) {
         Some(spec) => {
             unsafe { *src = spec };
@@ -240,15 +269,13 @@ impl Inner {
             store,
             charged,
             counter: self.counter.clone(),
-            deadline: self.deadline.clone(),
-            spent: self.spent.clone(),
+            credit: self.credit.clone(),
             resident: self.resident.clone(),
-            started: None,
         });
         self.resident.set(self.resident.get() + charged);
         Some(JsLazySource {
             read: Some(read_body),
-            done: Some(body_done),
+            done: None,
             release: Some(release),
             opaque: Box::into_raw(src).cast(),
             min_size: self.options.get().min_size,
@@ -266,8 +293,11 @@ impl Lazy {
         let lazy = Self(Box::new(Inner {
             options: Cell::new(LazyOptions::default()),
             counter,
-            deadline,
-            spent: Rc::new(Cell::new(Duration::ZERO)),
+            credit: Credit {
+                deadline,
+                left: Rc::new(Cell::new(Duration::ZERO)),
+                spent: Rc::new(Cell::new(Duration::ZERO)),
+            },
             resident: Rc::new(Cell::new(0)),
         }));
         lazy.set_options(rt, LazyOptions::default());
@@ -287,9 +317,14 @@ impl Lazy {
         self.0.resident.get()
     }
 
-    /// Time spent reading bodies since the last call.
+    /// Read time credited to calls since the last call of this.
     pub(crate) fn take_spent(&self) -> Duration {
-        self.0.spent.replace(Duration::ZERO)
+        self.0.credit.spent.replace(Duration::ZERO)
+    }
+
+    /// A call with `budget` starts: its reads may move its deadline by at most that much.
+    pub(crate) fn set_allowance(&self, budget: Duration) {
+        self.0.credit.left.set(budget);
     }
 
     /// The lazy bytecode of `func` (borrowed), or `None` with an exception pending.
@@ -366,6 +401,11 @@ mod tests {
 
     use super::*;
     use crate::{Engine, Error, Limits, QuickJs};
+
+    thread_local! {
+        /// A hand-moved clock for `now()` (None: the real one).
+        pub(super) static CLOCK: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
 
     /// Every nested function lazy, whatever its size.
     fn engine() -> QuickJs {
@@ -566,7 +606,10 @@ mod tests {
 
     impl BodyStore for Flaky {
         fn read(&mut self, offset: u32, buf: &mut [u8]) -> bool {
-            std::thread::sleep(self.stall);
+            match CLOCK.with(Cell::get) {
+                Some(t) => CLOCK.with(|c| c.set(Some(t + self.stall))),
+                None => std::thread::sleep(self.stall),
+            }
             !self.fail.get() && self.blob.read(offset, buf)
         }
         fn resident(&self) -> usize {
@@ -630,6 +673,139 @@ mod tests {
         flaky(&e, src, Duration::from_millis(60));
         // Four body reads of 60 ms each in one 150 ms call.
         assert_eq!(e.eval("x.js", "a() + b() + c() + d()").unwrap(), "10");
+    }
+
+    /// Read time credited to calls, on a hand-moved clock: only successful reads, and at most
+    /// the call's budget in total.
+    #[test]
+    fn only_successful_reads_are_credited_and_at_most_the_budget() {
+        let mut e = QuickJs::new(&Limits {
+            memory: 64 << 20,
+            stack: 256 << 10,
+            time: Some(Duration::from_secs(10)),
+        })
+        .unwrap();
+        e.set_lazy_options(LazyOptions {
+            min_size: 0,
+            ..Default::default()
+        });
+        let src = (0..8)
+            .map(|i| format!("globalThis.f{i} = function () {{ return {i}; }};"))
+            .collect::<String>();
+        let fail = flaky(&e, &src, Duration::from_secs(3));
+        CLOCK.with(|c| c.set(Some(Instant::now())));
+        e.lazy().take_spent();
+        // One successful read of 3 s.
+        assert_eq!(e.eval("x.js", "f0()").unwrap(), "0");
+        assert_eq!(e.lazy().take_spent(), Duration::from_secs(3));
+        // A failing load retried in a loop earns nothing.
+        fail.set(true);
+        let r = e.eval(
+            "x.js",
+            "let n = 0; for (let i = 0; i < 50; i++) try { f1() } catch (e) { n++ } n",
+        );
+        assert_eq!(r.unwrap(), "50");
+        assert_eq!(e.lazy().take_spent(), Duration::ZERO);
+        // Five reads of 3 s in one call of 10 s earn 10 s, not 15.
+        fail.set(false);
+        assert_eq!(
+            e.eval("x.js", "f1() + f2() + f3() + f4() + f5()").unwrap(),
+            "15"
+        );
+        assert_eq!(e.lazy().take_spent(), Duration::from_secs(10));
+        CLOCK.with(|c| c.set(None));
+    }
+
+    #[test]
+    fn reloading_an_evicted_wrapper_that_does_not_fit_fails_cleanly() {
+        // A bundle-style wrapper: its record holds every nested record, so reading it again
+        // needs a buffer of nearly the whole blob, which the meter must refuse cleanly.
+        let meter = embedded_browser::JsMeter::default();
+        let mut e = QuickJs::metered(
+            &Limits {
+                memory: usize::MAX,
+                stack: 256 << 10,
+                time: None,
+            },
+            meter.clone(),
+        )
+        .unwrap();
+        e.set_lazy_options(LazyOptions {
+            min_size: 0,
+            ..Default::default()
+        });
+        let inner = (0..300)
+            .map(|i| format!("function g{i}(x) {{ return x * {i} + 'pad{i}'.length; }}"))
+            .collect::<String>();
+        let src = format!("globalThis.wrap = function () {{ {inner} return g7(1); }};");
+        e.run(e.compile("w.js", &src).unwrap()).unwrap();
+        assert_eq!(e.eval("x.js", "wrap()").unwrap(), "11");
+        assert!(e.evict(true) > 0);
+        e.gc();
+        meter.set_limit(e.heap().current + 4096);
+        let r = e.eval("x.js", "wrap()");
+        assert!(
+            matches!(&r, Err(Error::Js(t)) if t.contains("out of memory")),
+            "{r:?}"
+        );
+        meter.set_limit(usize::MAX);
+        assert_eq!(e.eval("x.js", "wrap()").unwrap(), "11");
+    }
+
+    #[test]
+    fn the_hook_asks_the_meter_before_it_copies_a_blob() {
+        let meter = embedded_browser::JsMeter::default();
+        let e = QuickJs::metered(
+            &Limits {
+                memory: usize::MAX,
+                stack: 256 << 10,
+                time: None,
+            },
+            meter.clone(),
+        )
+        .unwrap();
+        let blob = vec![0u8; 1 << 20];
+        let inner: *const Inner = &*e.lazy().0;
+        let mut spec = JsLazySource {
+            read: None,
+            done: None,
+            release: None,
+            opaque: std::ptr::null_mut(),
+            min_size: 0,
+        };
+        // No room for a copy: refused (the script then stays as compiled), nothing kept.
+        meter.set_limit(e.heap().current + (64 << 10));
+        let r = unsafe {
+            store_blob(
+                std::ptr::null_mut(),
+                inner.cast_mut().cast(),
+                blob.as_ptr(),
+                blob.len(),
+                &mut spec,
+            )
+        };
+        assert_eq!(r, -1);
+        assert!(spec.opaque.is_null());
+        assert_eq!(e.lazy().resident(), 0);
+        // With room it keeps a copy, charged.
+        meter.set_limit(usize::MAX);
+        let before = e.heap().current;
+        let r = unsafe {
+            store_blob(
+                std::ptr::null_mut(),
+                inner.cast_mut().cast(),
+                blob.as_ptr(),
+                blob.len(),
+                &mut spec,
+            )
+        };
+        assert_eq!(r, 0);
+        assert_eq!(e.lazy().resident(), 1 << 20);
+        assert_eq!(e.heap().current - before, 1 << 20);
+        // SAFETY: the source the hook made, released as QuickJS would.
+        unsafe { release(std::ptr::null_mut(), spec.opaque) };
+        assert_eq!(e.lazy().resident(), 0);
+        assert_eq!(e.heap().current, before);
     }
 
     #[test]
