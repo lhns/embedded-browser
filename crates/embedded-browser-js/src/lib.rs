@@ -18,7 +18,7 @@ pub mod harness;
 #[cfg(any(test, feature = "replay"))]
 pub mod replay;
 
-pub use host::{HostOptions, QuickJsHost};
+pub use host::{HostOptions, QuickJsHost, local_storage_entry};
 pub use quickjs::QuickJs;
 
 /// Resource limits of one engine instance.

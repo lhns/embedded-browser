@@ -231,9 +231,12 @@ fn iface_of(kind: NodeKind, tag: Option<&str>) -> If {
             "option" => If::HTMLOptionElement,
             "a" => If::HTMLAnchorElement,
             "template" => If::HTMLTemplateElement,
+            "dialog" => If::HTMLDialogElement,
             "table" => If::HTMLTableElement,
             #[cfg(feature = "js-modules")]
             "script" => If::HTMLScriptElement,
+            #[cfg(feature = "js-shadow-shim")]
+            "slot" => If::HTMLSlotElement,
             _ => If::HTMLElement,
         },
     }

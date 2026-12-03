@@ -226,6 +226,10 @@ impl QuickJs {
             }));
     }
 
+    pub(crate) fn runtime(&self) -> &Runtime {
+        &self.rt
+    }
+
     /// Whether the interrupt ended a call since the last time this was asked.
     pub(crate) fn take_interrupted(&self) -> bool {
         self.interrupted.replace(false)

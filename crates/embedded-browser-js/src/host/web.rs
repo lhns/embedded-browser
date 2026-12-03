@@ -121,6 +121,15 @@ enum Out {
     Quota,
 }
 
+/// The store entry (key and blob) of `origin`'s `localStorage` holding `items`: for test
+/// harnesses that start a page with stored items (the simulator's `--seed-storage`).
+pub fn local_storage_entry(origin: &str, items: &[(String, String)]) -> (String, Vec<u8>) {
+    let area = Area {
+        items: items.to_vec(),
+    };
+    (store_key(origin), area.encode())
+}
+
 /// The store key of an origin: `[0-9a-z._-]` only, each other byte as `_` and two hex digits.
 fn store_key(origin: &str) -> String {
     let mut k = String::from("ls.");
@@ -432,6 +441,84 @@ fn history_go<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> 
 
 // ---- CSS.escape ----
 
+// ---- crypto ----
+
+/// Fills `out` with random bytes: SipHash, keyed from the OS's entropy by `RandomState`
+/// (getrandom; `esp_fill_random` on the boards), over a counter. A keyed PRF, so the output is
+/// unpredictable without the key; no new dependency. `crypto.subtle` is not provided.
+fn random_bytes(out: &mut [u8]) {
+    use std::hash::{BuildHasher, Hasher};
+    thread_local! {
+        static KEY: (std::collections::hash_map::RandomState, std::cell::Cell<u64>) =
+            (std::collections::hash_map::RandomState::new(), std::cell::Cell::new(0));
+    }
+    KEY.with(|(key, n)| {
+        for chunk in out.chunks_mut(8) {
+            let mut h = key.build_hasher();
+            h.write_u64(n.get());
+            n.set(n.get() + 1);
+            chunk.copy_from_slice(&h.finish().to_le_bytes()[..chunk.len()]);
+        }
+    });
+}
+
+/// `crypto.getRandomValues(view)`: an integer typed array of at most 64 KB, filled in place.
+fn get_random_values<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let view = args.get(0);
+    let mismatch = || Exception::throw_dom(ctx, "TypeMismatchError", "not an integer array");
+    let obj = view.as_object().ok_or_else(mismatch)?;
+    let kind: String = obj
+        .get::<_, Object>("constructor")
+        .and_then(|c| c.get("name"))
+        .unwrap_or_default();
+    if !kind.ends_with("Array") || kind.starts_with("Float") || kind == "Array" {
+        return Err(mismatch());
+    }
+    let (off, len): (usize, usize) = (obj.get("byteOffset")?, obj.get("byteLength")?);
+    if len > 65_536 {
+        return Err(Exception::throw_dom(
+            ctx,
+            "QuotaExceededError",
+            "getRandomValues takes at most 65536 bytes",
+        ));
+    }
+    let buffer = rquickjs::ArrayBuffer::from_object(obj.get("buffer")?).ok_or_else(mismatch)?;
+    let mut raw = buffer.as_raw().ok_or_else(mismatch)?;
+    // SAFETY: the buffer is live and not detached (as_raw), and no JS runs while it is written.
+    let all = unsafe { raw.as_mut() };
+    let bytes = all
+        .get_mut(off..off.saturating_add(len))
+        .ok_or_else(mismatch)?;
+    random_bytes(bytes);
+    Ok(view)
+}
+
+/// `crypto.randomUUID()`: a version 4 UUID.
+fn random_uuid<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    _args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let mut b = [0u8; 16];
+    random_bytes(&mut b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    let uuid = format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    );
+    string(ctx, &uuid)
+}
+
 /// CSSOM's "serialize an identifier".
 fn css_escape<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
     let input = args.string(0)?;
@@ -498,6 +585,9 @@ pub(crate) fn document_evaluate<'js>(
 // ---- navigator ----
 
 fn user_agent<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    if let Some(ua) = &shared(ctx)?.user_agent {
+        return string(ctx, ua);
+    }
     string(
         ctx,
         concat!(
@@ -551,6 +641,23 @@ pub(crate) fn bounding_rect<'js>(
         table::put(&o, k, Value::new_float(ctx.clone(), v))?;
     }
     Ok(o.into_value())
+}
+
+/// `getClientRects()`: the border box as the one rect of an element that has a box (from the
+/// last layout), else empty (`display: none`, not laid out).
+pub(crate) fn client_rects<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let boxed = bind::on_node(ctx, this, |d, n| d.border_box(n))?
+        .flatten()
+        .is_some();
+    let list = rquickjs::Array::new(ctx.clone())?;
+    if boxed {
+        list.set(0, bounding_rect(ctx, this, args)?)?;
+    }
+    Ok(list.into_value())
 }
 
 pub(crate) fn focus<'js>(
@@ -827,6 +934,9 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(On::Navigator, c"userAgent", Read::Js(user_agent)),
     Member::get(On::Navigator, c"language", Read::Js(language)),
     Member::get(On::Navigator, c"onLine", Read::Js(on_line)),
+    // ---- crypto ----
+    Member::call(On::Crypto, c"getRandomValues", 1, get_random_values),
+    Member::call(On::Crypto, c"randomUUID", 0, random_uuid),
     // ---- CSS ----
     Member::call(On::Css, c"escape", 1, css_escape),
     // ---- XPath: the object is its own expression and empty result ----
@@ -861,6 +971,7 @@ pub(crate) fn install(ctx: &Ctx, s: &Rc<super::Shared>) -> Result<()> {
     g.set("history", object(On::History)?)?;
     g.set("navigator", object(On::Navigator)?)?;
     g.set("CSS", object(On::Css)?)?;
+    g.set("crypto", object(On::Crypto)?)?;
     for (name, session) in [("localStorage", false), ("sessionStorage", true)] {
         g.set(name, make(ctx, Proto::Storage, Data::Storage(session))?)?;
     }

@@ -34,6 +34,10 @@ use super::scope::{self, ROOT_TAG};
 use super::table::{self, Argv, Member, Method, Read, Write, string, to_string};
 
 pub(crate) const MEMBERS: &[Member] = &[
+    // ---- HTMLSlotElement: what would be assigned, without distribution ----
+    Member::reflect(On::Slot, c"name", "name"),
+    Member::call(On::Slot, c"assignedNodes", 0, assigned_nodes),
+    Member::call(On::Slot, c"assignedElements", 0, assigned_elements),
     // ---- Element ----
     Member::call(On::ShadowElement, c"attachShadow", 1, attach),
     Member::get(On::ShadowElement, c"shadowRoot", Read::Js(open_root)),
@@ -155,6 +159,79 @@ pub(crate) fn shadow_host<'js>(root: &Wrapper<'js>) -> Result<Option<Wrapper<'js
         Some(d) => Ok(Wrapper::from_value(&table::prop(&d, "host")?).ok()),
         None => Ok(None),
     }
+}
+
+/// `slot.assignedNodes()` and `assignedElements()`: the host's light children whose `slot`
+/// attribute names this slot (none for the default slot; text goes there too), or with
+/// `{ flatten: true }` and none, the slot's own children. The shim does not move them: they
+/// render after the shadow content (section 18).
+fn assigned<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+    elements: bool,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let Some(slot) = bind::node_of(this)? else {
+        return bind::wrap_list(ctx, Vec::new());
+    };
+    let flatten = args
+        .get(0)
+        .as_object()
+        .and_then(|o| o.get::<_, bool>("flatten").ok())
+        .unwrap_or(false);
+    // The nearest container above the slot, and its host.
+    let mut n = cx(ctx, &s, |cx| cx.dom.parent(slot))?;
+    let mut host = None;
+    while let Some(p) = n {
+        if is_root(ctx, &s, p)? {
+            host = cx(ctx, &s, |cx| cx.dom.parent(p))?;
+            break;
+        }
+        n = cx(ctx, &s, |cx| cx.dom.parent(p))?;
+    }
+    let nodes = cx(ctx, &s, |cx| {
+        let d = &*cx.dom;
+        let name = d.attr(slot, "name").unwrap_or_default();
+        let element = |x| d.kind(x) == Some(NodeKind::Element);
+        let mut out: Vec<NodeHandle> = match host {
+            Some(h) => d
+                .children(h)
+                .into_iter()
+                .filter(|&x| d.tag(x).as_deref() != Some(ROOT_TAG))
+                .filter(|&x| match d.kind(x) {
+                    Some(NodeKind::Element) => d.attr(x, "slot").unwrap_or_default() == name,
+                    Some(NodeKind::Text) => name.is_empty(),
+                    _ => false,
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        if out.is_empty() && flatten {
+            out = d.children(slot);
+        }
+        if elements {
+            out.retain(|&x| element(x));
+        }
+        out
+    })?;
+    bind::wrap_list(ctx, nodes)
+}
+
+fn assigned_nodes<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    assigned(ctx, this, args, false)
+}
+
+fn assigned_elements<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    assigned(ctx, this, args, true)
 }
 
 /// Whether `n` is a shadow root.

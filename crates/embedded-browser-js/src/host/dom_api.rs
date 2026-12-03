@@ -416,6 +416,120 @@ pub(crate) fn after<'js>(
     beside(ctx, this, args, true)
 }
 
+/// `replaceWith(...nodes)`: the nodes go where `this` was (after it, then it leaves, unless it
+/// is one of them).
+pub(crate) fn replace_with<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let Some(n) = this_node(this)? else {
+        return undefined(ctx);
+    };
+    if cx(ctx, &s, |cx| cx.dom.parent(n))?.is_none() {
+        return undefined(ctx);
+    }
+    let mut kept = false;
+    for i in 0..args.len() {
+        kept |= this_node(&args.get(i)).ok().flatten() == Some(n);
+    }
+    beside(ctx, this, args, true)?;
+    if !kept {
+        detach(ctx, &s, n)?;
+    }
+    undefined(ctx)
+}
+
+/// `dialog.show()` and `showModal()`: the `open` attribute. No top layer, no modality.
+pub(crate) fn dialog_show<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    _args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    if let Some(n) = this_node(this)? {
+        mutate(ctx, &s, &mut |d| d.set_attr(n, "open", "").map(|_| None))?;
+    }
+    undefined(ctx)
+}
+
+/// `dialog.close()`: removes `open` and fires `close` if it was open.
+pub(crate) fn dialog_close<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    _args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let Some(n) = this_node(this)? else {
+        return undefined(ctx);
+    };
+    if cx(ctx, &s, |cx| cx.dom.attr(n, "open"))?.is_none() {
+        return undefined(ctx);
+    }
+    mutate(ctx, &s, &mut |d| {
+        d.remove_attr(n, "open");
+        Ok(None)
+    })?;
+    super::events::fire(ctx, &s, "close", &[n], false)?;
+    undefined(ctx)
+}
+
+/// `compareDocumentPosition(other)`: the `Node.DOCUMENT_POSITION_*` bits of `other` relative
+/// to `this`. Nodes in different trees are disconnected, ordered by handle.
+pub(crate) fn compare_document_position<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let (Some(a), b) = (this_node(this)?, arg_node(ctx, &args.get(0))?) else {
+        return Err(Exception::throw_type(ctx, "not a node"));
+    };
+    let bits = cx(ctx, &s, |cx| position(&*cx.dom, a, b))?;
+    Ok(Value::new_int(ctx.clone(), bits))
+}
+
+fn position(d: &dyn Dom, a: NodeHandle, b: NodeHandle) -> i32 {
+    const PRECEDING: i32 = 2;
+    const FOLLOWING: i32 = 4;
+    if a == b {
+        return 0;
+    }
+    // Root first.
+    let chain = |mut n: NodeHandle| {
+        let mut out = vec![n];
+        while let Some(p) = d.parent(n) {
+            out.push(p);
+            n = p;
+        }
+        out.reverse();
+        out
+    };
+    let (ca, cb) = (chain(a), chain(b));
+    if ca[0] != cb[0] {
+        let order = if a.idx < b.idx { FOLLOWING } else { PRECEDING };
+        return 1 | 32 | order;
+    }
+    let common = ca.iter().zip(&cb).take_while(|(x, y)| x == y).count();
+    if common == ca.len() {
+        return 16 | FOLLOWING; // b is inside a
+    }
+    if common == cb.len() {
+        return 8 | PRECEDING; // a is inside b
+    }
+    // The children of the common ancestor on each path: is b's after a's?
+    let (xa, xb) = (ca[common], cb[common]);
+    let mut n = d.next_sibling(xa);
+    while let Some(x) = n {
+        if x == xb {
+            return FOLLOWING;
+        }
+        n = d.next_sibling(x);
+    }
+    PRECEDING
+}
+
 /// `textContent` and `innerText` setters.
 pub(crate) fn set_text<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
     let s = shared(ctx)?;
