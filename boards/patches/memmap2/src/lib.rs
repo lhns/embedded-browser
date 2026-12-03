@@ -1,5 +1,5 @@
 //! Minimal `memmap2` API for targets without `mmap` (ESP-IDF): [`Mmap::map`] reads the whole
-//! file into memory. Only what fontique uses is provided.
+//! file into memory. Only what fontique and fontdb (usvg, feature `svg`) use is provided.
 
 use std::fs::File;
 use std::io::{self, Read};
@@ -19,6 +19,29 @@ impl Mmap {
         let mut data = Vec::new();
         (&*file).read_to_end(&mut data)?;
         Ok(Mmap { data })
+    }
+}
+
+/// `MmapOptions::new().map(&file)`, as fontdb calls it; no option is supported.
+pub struct MmapOptions;
+
+impl MmapOptions {
+    pub fn new() -> MmapOptions {
+        MmapOptions
+    }
+
+    /// Reads `file` like [`Mmap::map`].
+    ///
+    /// # Safety
+    /// Always safe here; `unsafe` only mirrors memmap2's signature.
+    pub unsafe fn map(&self, file: &File) -> io::Result<Mmap> {
+        unsafe { Mmap::map(file) }
+    }
+}
+
+impl Default for MmapOptions {
+    fn default() -> Self {
+        MmapOptions::new()
     }
 }
 
