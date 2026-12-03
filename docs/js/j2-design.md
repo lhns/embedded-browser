@@ -1128,10 +1128,10 @@ General web features for pages built from web components (Lit and the like; Home
 |---|---|---|---|
 | main 3a92b3f (the merge base), `js` | 8 248 368 | | 140 240 |
 | this PR with `js-web-components` on (measurement commit, reverted; before the last fixes) | 8 356 768 | **+108 400** | 31 840 |
-| this PR as merged (features off) | OFFSIZE | | |
+| this PR (9cc2dce, on main 1f9adad, which is the same size as 3a92b3f), features off | 8 249 264 | +896 | 139 344 |
 
 - **With the features on, the S3 would fall under the 64 KB margin** (31.8 KB left), so they stay off there, as planned (the HA profile is P4-only). The cost is about 108 KB for about 70 rows and the reaction, upgrade, walker, sheet and rewrite machinery, the same order as chunk 4's DOM core (section 14).
-- The non-JS S3 image is unchanged (7 457 648 B on both). The stack probe page used 469 of 768 KB with the features on (468 KB before).
+- The default build grows by 896 B: the template fixes (`innerHTML` into and out of the content) and the hooks' call sites. The non-JS S3 image is unchanged (7 457 648 B on both). The stack probe page used 469 of 768 KB with the features on (468 KB before).
 
 **Open:**
 - `:state()` and `:defined` (fork, above); slots, retargeting and real scoping (the engine's Shadow DOM, ADR 0017).
