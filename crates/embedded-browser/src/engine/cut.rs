@@ -184,7 +184,9 @@ impl Engine {
         // Node slots: the parse's, plus those scripts' nodes took beyond it.
         let slots = cut.nodes + self.js.dom.slab_extra;
         let cost = cost::layout_cost(doc) + cost::slab_cost(slots, doc);
-        let js_try = first && self.js.phase == dom::Phase::Pending && dom::scan(doc, None).kept;
+        let js_try = first
+            && self.js.phase == dom::Phase::Pending
+            && dom::scan(doc, None, self.script_modules).kept;
         let js_room = room.saturating_sub(self.config.limits.js_heap);
         // A page that loses content to the cut waits for its subresources, up to a point: past
         // it, a request that hangs costs content, not memory.
@@ -209,7 +211,7 @@ impl Engine {
             // Cut with the reservation; the scripts run only if that keeps all of them. Else
             // the page is cut as if it had none (the tree is not trimmed yet).
             let with = ends(cost::find_cut(doc, js_room, slots));
-            let scan = dom::scan(doc, with.as_ref().map(|c| c.node));
+            let scan = dom::scan(doc, with.as_ref().map(|c| c.node), self.script_modules);
             js_on = scan.kept && !scan.dropped;
             if js_on {
                 at = with;

@@ -31,6 +31,9 @@ jobs:
       # The device measurement suite (feature bench) is not enabled by any workspace member.
       - run: cargo clippy -p embedded-browser-js --all-targets --all-features -- -D warnings
       - run: cargo test -p embedded-browser-js --all-features
+      # The core's side of ES modules and inserted scripts (off in the workspace run above).
+      - run: cargo clippy -p embedded-browser --all-targets --features js-modules -- -D warnings
+      - run: cargo test -p embedded-browser --features js-modules
       # The esp crate builds only for the ESP targets; its ESP-free modules test on the host.
       - name: ESP-free modules of embedded-browser-esp
         if: runner.os == 'Linux'

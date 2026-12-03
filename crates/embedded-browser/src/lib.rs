@@ -471,7 +471,7 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
     /// Run pages' scripts in `host`, under [`Config::scripts`].
     pub fn with_scripts<H: ScriptHost>(self, host: H) -> Browser<N, S, H> {
         let mut engine = self.engine;
-        engine.set_scripts(host.enabled(), host.meter());
+        engine.set_scripts(host.enabled(), host.meter(), host.modules());
         Browser {
             engine,
             raster: self.raster,

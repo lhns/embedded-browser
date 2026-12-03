@@ -208,6 +208,11 @@ impl QuickJs {
         &self.ctx
     }
 
+    /// The cell `set_deadline` writes, for a host that moves the deadline from inside a call.
+    pub(crate) fn deadline_cell(&self) -> Rc<Cell<Option<Instant>>> {
+        self.deadline.clone()
+    }
+
     /// Ends JS calls at `deadline` instead of the per-call time limit (the script host's
     /// budgets), until set back to `None`.
     pub(crate) fn set_deadline(&self, deadline: Option<Instant>) {

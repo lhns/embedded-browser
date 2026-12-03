@@ -22,6 +22,8 @@ js-bench = ["js", "embedded-browser-js/bench"]
 # Lazy function bodies (ADR 0018): page functions start as headers and are read from the
 # script's bytecode on their first call. Off by default here: +9.6 KB of flash.
 js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
+# ES modules and inserted scripts (docs/js/j2-design.md, section 19). Off on the S3: flash.
+js-modules = ["js", "embedded-browser-js/js-modules"]
 
 [dependencies]
 # fonts-wgl4: the S3 ships the WGL4 font subset (crates/embedded-browser-assets/fonts-wgl4).
@@ -74,4 +76,4 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
 # bodies out of RAM until their first call. Without the feature the C is stock QuickJS-ng.
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "ead4697631a99221796151b8ae1a11b92ae04038" }
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "1029d6301ef673f113f5a7ba5914a1da8e16062a" }
