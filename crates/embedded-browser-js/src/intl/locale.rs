@@ -114,7 +114,8 @@ fn keyword_value(key: &str, value: &str) -> String {
         ("ks", "primary") => "level1",
         ("ks", "tertiary") => "level3",
         ("ms", "imperial") => "uksystem",
-        (_, "yes") => "true",
+        // `yes` and `no` are the boolean keys' only; an unknown key keeps its value.
+        ("kb" | "kc" | "kh" | "kk" | "kn", "yes") => "true",
         ("kb" | "kc" | "kh" | "kk" | "kn", "no") => "false",
         _ => value,
     };
@@ -874,9 +875,32 @@ mod tests {
     use crate::intl::fixtures::{Kv, rows};
 
     #[test]
+    fn formatjs_canonicalization_probes() {
+        for (tag, want) in [
+            ("en-u-aa-yes", "en-u-aa-yes"),
+            ("en-u-kn-yes", "en-u-kn"),
+            ("en-atom1", "en-atom1"),
+            ("und-x-private", "und-x-private"),
+        ] {
+            assert_eq!(canonicalize(tag).unwrap(), want);
+        }
+        let l = Locale::new("en-US-posix", &Kv::parse("")).unwrap();
+        assert_eq!(l.to_string(), "en-US-u-va-posix");
+        assert_eq!(
+            Locale::new("en-atom1", &Kv::parse("")).unwrap().to_string(),
+            "en-atom1"
+        );
+    }
+
+    #[test]
     fn canonical_locales_match_node() {
         let mut bad_rows = Vec::new();
         for r in rows(include_str!("fixtures/canon.tsv")) {
+            // The one deliberate difference: Node drops `yes` of an unknown key, which
+            // formatjs's should-polyfill test calls a bug (docs/js/intl.md).
+            if r[0] == "en-u-aa-yes" {
+                continue;
+            }
             let got = match canonicalize(&r[0]) {
                 Ok(s) => s,
                 Err(_) => "!RangeError".to_owned(),

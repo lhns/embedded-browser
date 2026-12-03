@@ -320,13 +320,8 @@ impl DisplayNames {
                 && let Some(e) = find3(data::LANGUAGE_DIALECTS, data::LANGUAGE_DIALECTS_GB, gb, &k)
             {
                 name = Some(self.pick(e.1, e.2));
-                if script.is_some() && region.is_some() {
-                    script = None;
-                    region = None;
-                } else {
-                    script = None;
-                    region = None;
-                }
+                script = None;
+                region = None;
             }
         }
         let mut missing = false;

@@ -225,7 +225,7 @@ impl Collator {
                     out.push(simple(G_PUNCT | i as u32, compat, true));
                 } else if let Some(i) = SYMBOLS.find(c) {
                     out.push(simple(G_SYM | i as u32, compat, false));
-                } else if let Some(i) = DECOMP.binary_search_by_key(&u, |e| e.0).ok() {
+                } else if let Ok(i) = DECOMP.binary_search_by_key(&u, |e| e.0) {
                     for d in DECOMP[i].1.chars() {
                         self.push_char(d, DECOMP[i].2 == 1 || compat, out);
                     }

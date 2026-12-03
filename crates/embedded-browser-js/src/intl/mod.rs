@@ -6,7 +6,7 @@
 //! options):
 //! - Shared (this file): [`IntlError`] (`Range` -> RangeError, `Type` -> TypeError), [`Result`],
 //!   [`OptionsSource`] (read a property as string / bool / number, `None` for undefined; the
-//!   binding implements it over the JS object and must be called in spec order), [`NoOptions`],
+//!   binding implements it over the JS object and must be called in spec order),
 //!   [`Part`] (`kind`, `value`, `source`), [`ResolvedValue`], and the spec's option readers
 //!   [`get_enum`] (GetOption with allowed values), [`get_string`], [`get_bool`],
 //!   [`get_number`] (GetNumberOption: range, floor, RangeError) and [`default_number`].
@@ -22,12 +22,9 @@
 //! - `data`: generated English tables (`tools/intl/gen_cldr.mjs`; CLDR via Node's ICU).
 //! - Fixtures (`fixtures/*.tsv`, tests only): `tools/intl/gen_fixtures.mjs`, line format in
 //!   `tools/intl/fixture_io.mjs`; [`fixtures`] below parses them.
-// bindings: host/intl.rs (the bindings remove this when they use the core)
-#![allow(dead_code)]
-
-pub(crate) mod data;
 pub(crate) mod collation_data;
 pub(crate) mod collator;
+pub(crate) mod data;
 pub(crate) mod date;
 pub(crate) mod display;
 pub(crate) mod duration;
@@ -93,21 +90,6 @@ pub(crate) enum BoolOrStr {
     Str(String),
 }
 
-/// `undefined` options.
-pub(crate) struct NoOptions;
-
-impl OptionsSource for NoOptions {
-    fn get_string(&self, _: &str) -> Result<Option<String>> {
-        Ok(None)
-    }
-    fn get_bool(&self, _: &str) -> Result<Option<bool>> {
-        Ok(None)
-    }
-    fn get_number(&self, _: &str) -> Result<Option<f64>> {
-        Ok(None)
-    }
-}
-
 /// `Intl.supportedValuesOf(key)`: the values this engine supports, sorted; RangeError for an
 /// unknown key.
 pub(crate) fn supported_values_of(key: &str) -> Result<Vec<String>> {
@@ -117,7 +99,10 @@ pub(crate) fn supported_values_of(key: &str) -> Result<Vec<String>> {
         "collation" => own(&["emoji", "eor"]),
         "currency" => data::CURRENCIES.iter().map(|c| c.0.to_owned()).collect(),
         "numberingSystem" => own(&["latn"]),
-        "timeZone" => tz::primary_names_sorted().into_iter().map(str::to_owned).collect(),
+        "timeZone" => tz::primary_names_sorted()
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
         "unit" => own(data::UNIT_NAMES),
         _ => return Err(IntlError::range(format!("Invalid key : {key}"))),
     })
@@ -401,7 +386,11 @@ pub(crate) mod fixtures {
                 }
                 Tok::Num(n) => format!("{n}"),
                 Tok::Str(s) | Tok::Big(s) => s.clone(),
-                Tok::Arr(v) => v.iter().map(Tok::to_js_string).collect::<Vec<_>>().join(","),
+                Tok::Arr(v) => v
+                    .iter()
+                    .map(Tok::to_js_string)
+                    .collect::<Vec<_>>()
+                    .join(","),
                 Tok::Obj(_) => "[object Object]".into(),
             }
         }
@@ -414,7 +403,11 @@ pub(crate) mod fixtures {
                 Tok::Num(n) => *n,
                 Tok::Str(s) => {
                     let t = s.trim();
-                    if t.is_empty() { 0.0 } else { t.parse().unwrap_or(f64::NAN) }
+                    if t.is_empty() {
+                        0.0
+                    } else {
+                        t.parse().unwrap_or(f64::NAN)
+                    }
                 }
                 _ => f64::NAN,
             }
@@ -606,12 +599,24 @@ mod tests {
 
     #[test]
     fn supported_values() {
-        for k in ["calendar", "collation", "currency", "numberingSystem", "timeZone", "unit"] {
+        for k in [
+            "calendar",
+            "collation",
+            "currency",
+            "numberingSystem",
+            "timeZone",
+            "unit",
+        ] {
             let v = supported_values_of(k).unwrap();
             assert!(!v.is_empty() && v.windows(2).all(|w| w[0] < w[1]), "{k}");
         }
         assert!(supported_values_of("bogus").is_err());
-        assert!(supported_values_of("timeZone").unwrap().iter().any(|z| z == "Europe/Berlin"));
+        assert!(
+            supported_values_of("timeZone")
+                .unwrap()
+                .iter()
+                .any(|z| z == "Europe/Berlin")
+        );
     }
 
     #[test]

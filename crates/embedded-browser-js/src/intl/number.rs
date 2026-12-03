@@ -98,11 +98,7 @@ impl Value {
         let (m, e) = s.split_once('e').unwrap_or((&s, "0"));
         let e: i32 = e.parse().unwrap_or(0);
         let frac = m.split_once('.').map_or(0, |(_, f)| f.len() as i32);
-        let digits = m
-            .bytes()
-            .filter(|b| *b != b'.')
-            .map(|b| b - b'0')
-            .collect();
+        let digits = m.bytes().filter(|b| *b != b'.').map(|b| b - b'0').collect();
         Value::Fin(Dec::from_digits(neg, digits, e - frac))
     }
 
@@ -458,13 +454,11 @@ impl DigitOptions {
             }
         }
         let (mut mnsd, mut mxsd, mut mnfd, mut mxfd) = (1.0, 21.0, 0.0, 0.0);
-        if need_sd {
-            if has_sd {
-                mnsd = default_number(mnsd_v, "minimumSignificantDigits", 1.0, 21.0, Some(1.0))?
-                    .unwrap_or(1.0);
-                mxsd = default_number(mxsd_v, "maximumSignificantDigits", mnsd, 21.0, Some(21.0))?
-                    .unwrap_or(21.0);
-            }
+        if need_sd && has_sd {
+            mnsd = default_number(mnsd_v, "minimumSignificantDigits", 1.0, 21.0, Some(1.0))?
+                .unwrap_or(1.0);
+            mxsd = default_number(mxsd_v, "maximumSignificantDigits", mnsd, 21.0, Some(21.0))?
+                .unwrap_or(21.0);
         }
         if need_fd {
             if has_fd {
@@ -685,7 +679,9 @@ fn type_sequence_ok(s: &str) -> bool {
 /// A simple sanctioned unit, or `x-per-y` of two.
 fn unit_well_formed(u: &str) -> bool {
     let simple = |s: &str| data::UNIT_NAMES.binary_search(&s).is_ok();
-    simple(u) || u.split_once("-per-").is_some_and(|(a, b)| simple(a) && simple(b))
+    simple(u)
+        || u.split_once("-per-")
+            .is_some_and(|(a, b)| simple(a) && simple(b))
 }
 
 pub(crate) fn lookup<'a, T>(
@@ -702,7 +698,15 @@ pub(crate) fn lookup<'a, T>(
         .map(|i| &base[i].1)
 }
 
-type CurrencyRow = (&'static str, u8, &'static str, &'static str, &'static str, &'static str, &'static str);
+type CurrencyRow = (
+    &'static str,
+    u8,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
 
 fn currency_row(data_loc: DataLocale, code: &str) -> Option<&'static CurrencyRow> {
     if data_loc == DataLocale::EnGb
@@ -737,11 +741,7 @@ impl NumberFormat {
         {
             return Err(IntlError::range(format!("Invalid numberingSystem : {v}")));
         }
-        let kept: Vec<(&str, &str)> = res
-            .keywords
-            .iter()
-            .map(|(k, v)| (*k, v.as_str()))
-            .collect();
+        let kept: Vec<(&str, &str)> = res.keywords.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let locale = res.locale_with(&kept);
 
         let style = match get_enum(o, "style", &["decimal", "percent", "currency", "unit"])? {
@@ -772,7 +772,9 @@ impl NumberFormat {
                 return Err(IntlError::type_error("Unit is required with unit style."));
             }
             Some(u) if !unit_well_formed(u) => {
-                return Err(IntlError::range(format!("Invalid unit argument for Intl.NumberFormat() '{u}'")));
+                return Err(IntlError::range(format!(
+                    "Invalid unit argument for Intl.NumberFormat() '{u}'"
+                )));
             }
             _ => {}
         }
@@ -787,7 +789,10 @@ impl NumberFormat {
             Some("compact") => Notation::Compact,
             _ => Notation::Standard,
         };
-        let cur = currency.as_deref().map(str::to_ascii_uppercase).unwrap_or_default();
+        let cur = currency
+            .as_deref()
+            .map(str::to_ascii_uppercase)
+            .unwrap_or_default();
         let (mnfd_default, mxfd_default) = match style {
             Style::Currency if notation == Notation::Standard => {
                 let d = currency_digits(&cur);
@@ -796,14 +801,9 @@ impl NumberFormat {
             Style::Percent => (0, 0),
             _ => (0, 3),
         };
-        let digits = DigitOptions::read(
-            o,
-            mnfd_default,
-            mxfd_default,
-            notation == Notation::Compact,
-        )?;
-        let compact_display =
-            get_enum(o, "compactDisplay", &["short", "long"])?.unwrap_or("short");
+        let digits =
+            DigitOptions::read(o, mnfd_default, mxfd_default, notation == Notation::Compact)?;
+        let compact_display = get_enum(o, "compactDisplay", &["short", "long"])?.unwrap_or("short");
         let default_grouping = if notation == Notation::Compact {
             Grouping::Min2
         } else {
@@ -855,7 +855,12 @@ impl NumberFormat {
 
     /// A plain decimal format with explicit digits and no grouping option changes: for
     /// `RelativeTimeFormat`, `DurationFormat` and friends.
-    pub(crate) fn plain(data: DataLocale, locale: &str, digits: DigitOptions, grouping: bool) -> Self {
+    pub(crate) fn plain(
+        data: DataLocale,
+        locale: &str,
+        digits: DigitOptions,
+        grouping: bool,
+    ) -> Self {
         NumberFormat {
             locale: locale.to_owned(),
             data,
@@ -868,7 +873,11 @@ impl NumberFormat {
             notation: Notation::Standard,
             compact_display: "short",
             sign_display: SignDisplay::Auto,
-            grouping: if grouping { Grouping::Auto } else { Grouping::Off },
+            grouping: if grouping {
+                Grouping::Auto
+            } else {
+                Grouping::Off
+            },
             digits,
         }
     }
@@ -889,10 +898,6 @@ impl NumberFormat {
             .copied()
             .unwrap_or("short");
         f
-    }
-
-    pub(crate) fn digit_options(&self) -> &DigitOptions {
-        &self.digits
     }
 
     pub(crate) fn resolved(&self) -> Vec<(&'static str, ResolvedValue)> {
@@ -958,14 +963,29 @@ impl NumberFormat {
 impl DigitOptions {
     /// `minimumIntegerDigits` .. `maximumSignificantDigits` of `resolvedOptions`.
     pub(crate) fn resolved(&self) -> Vec<(&'static str, ResolvedValue)> {
-        let mut v = vec![("minimumIntegerDigits", ResolvedValue::Int(i64::from(self.mnid)))];
+        let mut v = vec![(
+            "minimumIntegerDigits",
+            ResolvedValue::Int(i64::from(self.mnid)),
+        )];
         if self.rtype != RoundType::Significant {
-            v.push(("minimumFractionDigits", ResolvedValue::Int(i64::from(self.mnfd))));
-            v.push(("maximumFractionDigits", ResolvedValue::Int(i64::from(self.mxfd))));
+            v.push((
+                "minimumFractionDigits",
+                ResolvedValue::Int(i64::from(self.mnfd)),
+            ));
+            v.push((
+                "maximumFractionDigits",
+                ResolvedValue::Int(i64::from(self.mxfd)),
+            ));
         }
         if self.rtype != RoundType::Fraction {
-            v.push(("minimumSignificantDigits", ResolvedValue::Int(i64::from(self.mnsd))));
-            v.push(("maximumSignificantDigits", ResolvedValue::Int(i64::from(self.mxsd))));
+            v.push((
+                "minimumSignificantDigits",
+                ResolvedValue::Int(i64::from(self.mnsd)),
+            ));
+            v.push((
+                "maximumSignificantDigits",
+                ResolvedValue::Int(i64::from(self.mxsd)),
+            ));
         }
         v
     }
@@ -973,7 +993,10 @@ impl DigitOptions {
     /// `roundingIncrement` .. `trailingZeroDisplay`.
     pub(crate) fn resolved_tail(&self) -> Vec<(&'static str, ResolvedValue)> {
         vec![
-            ("roundingIncrement", ResolvedValue::Int(i64::from(self.increment))),
+            (
+                "roundingIncrement",
+                ResolvedValue::Int(i64::from(self.increment)),
+            ),
             ("roundingMode", ResolvedValue::s(self.mode.name())),
             ("roundingPriority", ResolvedValue::s(self.priority)),
             (
@@ -1021,7 +1044,10 @@ fn text(parts: &[Part]) -> String {
 }
 
 fn same(a: &[Part], b: &[Part]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.kind == y.kind && x.value == y.value)
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| x.kind == y.kind && x.value == y.value)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1104,7 +1130,11 @@ impl NumberFormat {
         let r = match self.notation {
             Notation::Standard => self.digits.format(&d),
             Notation::Scientific | Notation::Engineering => {
-                let interval = if self.notation == Notation::Scientific { 1 } else { 3 };
+                let interval = if self.notation == Notation::Scientific {
+                    1
+                } else {
+                    3
+                };
                 let mut e = if d.is_zero() {
                     0
                 } else {
@@ -1153,7 +1183,7 @@ impl NumberFormat {
             return vec![Part::new("integer", int)];
         }
         let mut out = Vec::new();
-        let first = if n % 3 == 0 { 3 } else { n % 3 };
+        let first = if n.is_multiple_of(3) { 3 } else { n % 3 };
         out.push(Part::new("integer", &int[..first]));
         let mut i = first;
         while i < n {
@@ -1195,10 +1225,8 @@ impl NumberFormat {
         let gb = self.gb();
         let u = self.unit.as_str();
         let simple = |name: &str| {
-            lookup(data::UNITS, data::UNITS_GB, gb, name).map_or_else(
-                || "{0}".to_owned(),
-                |p| p[idx].to_owned(),
-            )
+            lookup(data::UNITS, data::UNITS_GB, gb, name)
+                .map_or_else(|| "{0}".to_owned(), |p| p[idx].to_owned())
         };
         let Some((num, den)) = u.split_once("-per-") else {
             return simple(u);
@@ -1236,9 +1264,11 @@ impl NumberFormat {
                     l.body.push(Part::new("fraction", &n.r.frac));
                 }
                 if let Some(e) = n.exponent {
-                    l.inner.push(Part::new("exponentSeparator", data::NUM_EXPONENT));
+                    l.inner
+                        .push(Part::new("exponentSeparator", data::NUM_EXPONENT));
                     if e < 0 {
-                        l.inner.push(Part::new("exponentMinusSign", data::NUM_MINUS));
+                        l.inner
+                            .push(Part::new("exponentMinusSign", data::NUM_MINUS));
                     }
                     l.inner
                         .push(Part::new("exponentInteger", e.unsigned_abs().to_string()));
@@ -1247,7 +1277,11 @@ impl NumberFormat {
                     // ICU has no long compact pattern next to a currency symbol.
                     let long = self.compact_display == "long"
                         && (self.style != Style::Currency || self.currency_display == "name");
-                    let tbl = if self.gb() { &data::COMPACT_GB } else { &data::COMPACT };
+                    let tbl = if self.gb() {
+                        &data::COMPACT_GB
+                    } else {
+                        &data::COMPACT
+                    };
                     let word = tbl[usize::from(long)][n.compact - 1];
                     if long {
                         l.inner.push(Part::new("literal", data::COMPACT_LONG_SEP));
@@ -1280,8 +1314,10 @@ impl NumberFormat {
                 let row = currency_row(self.data, &self.currency);
                 if self.currency_display == "name" {
                     l.mid_pre.extend(sign_part);
-                    let name = row.map_or(self.currency.as_str(), |r| if is_one { r.4 } else { r.5 });
-                    l.outer_post.push(Part::new("literal", data::NUM_CURRENCY_NAME_SPACE));
+                    let name =
+                        row.map_or(self.currency.as_str(), |r| if is_one { r.4 } else { r.5 });
+                    l.outer_post
+                        .push(Part::new("literal", data::NUM_CURRENCY_NAME_SPACE));
                     l.outer_post.push(Part::new("currency", name));
                 } else {
                     let code = self.currency.as_str();
@@ -1302,7 +1338,8 @@ impl NumberFormat {
                     };
                     let paren = self.currency_sign == "accounting" && sign == Sign::Minus;
                     if paren {
-                        l.mid_pre.push(Part::new("literal", data::NUM_ACCOUNTING_OPEN));
+                        l.mid_pre
+                            .push(Part::new("literal", data::NUM_ACCOUNTING_OPEN));
                         l.mid_post
                             .push(Part::new("literal", data::NUM_ACCOUNTING_CLOSE));
                     } else {
@@ -1329,11 +1366,6 @@ impl NumberFormat {
 
     pub(crate) fn format_to_parts(&self, x: &NumberInput) -> Vec<Part> {
         self.parts_of(&Value::from_input(x))
-    }
-
-    /// Formats an already converted value.
-    pub(crate) fn format_value(&self, v: &Value) -> Vec<Part> {
-        self.parts_of(v)
     }
 
     fn range_parts(&self, x: &NumberInput, y: &NumberInput) -> Result<Vec<Part>> {
@@ -1519,9 +1551,11 @@ mod tests {
             total += 1;
             // Locales without data (ADR 0021): Node formats these with de, fr, en-AU data or
             // Arabic digits, we fall back to en.
-            let unsupported = loc.locales().first().is_none_or(|t| {
-                !t.starts_with("en") || t == "en-AU" || t.contains("nu-arab")
-            }) || r[2].contains(r#""numberingSystem":"arab""#);
+            let unsupported = loc
+                .locales()
+                .first()
+                .is_none_or(|t| !t.starts_with("en") || t == "en-AU" || t.contains("nu-arab"))
+                || r[2].contains(r#""numberingSystem":"arab""#);
             let x = Tok::parse(&r[3]);
             let got = match make(&loc, &o) {
                 Err(e) => err_text(&e),
