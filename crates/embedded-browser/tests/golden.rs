@@ -173,6 +173,14 @@ fn dashboard() {
     check("dashboard");
 }
 
+/// 50 inline MDI-style `<svg><path>` icons sized by CSS, filled with currentColor. Needs Blitz's
+/// SVG support (docs/m1/svg-icons.md); without it the icons stay blank.
+#[cfg(feature = "svg")]
+#[test]
+fn icons() {
+    check("icons");
+}
+
 #[test]
 fn effects() {
     check("effects");
