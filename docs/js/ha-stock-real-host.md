@@ -631,11 +631,23 @@ Before this section, P4 time assumed P4 instructions = 1.6 × host x86_64 instru
 - **Not counted:**
   - the strips (2.38 MB; a one-screen strip cache was estimated at 1.25 MB in home-assistant-real.md);
   - Shadow DOM in the engine, which changes the page's node count;
-  - more entities ([below](#500-entities)).
+  - more entities: about +0.5 MB for 500 ([below](#500-entities)).
 
 ### 500 entities
 
-PENDING (the run is queued).
+The same instance with 375 template sensors added (`sensor.fixture_000` to `_374`, each a `template:` sensor with state `{{ i * 3 }}` in W and no area, appended to `configuration.yaml`), 500 entities in all. `/api/states` grows from 59 KB to 189 KB; a fixture is about 350 B of JSON. The overview renders as before (4 781 nodes): HA's home view shows areas and summaries, and the fixtures have no area. So this measures HA's entity store, not a page that shows 500 entities. Full shim, 32-bit, the same scenario and checks.
+
+| at rest, after a GC (MB) | 125 entities (at 57 MB) | 500 entities (at 400 MB) | difference |
+|---|---|---|---|
+| JS heap (meter) | 26.22 | 26.74 | **+0.52** |
+| QuickJS `malloc_size` | 18.67 | 19.17 | +0.50 |
+| objects / strings | 76 283 / 22 219 | 78 523 / 25 219 | +2 240 / +3 000 |
+| **total** (process heap − framebuffer) | 35.01 | 35.42 | +0.41 |
+| JS heap peak during load | 26.63 | 27.18 | +0.55 |
+
+- **About 1.4 KB of heap per entity**, about 4× its JSON. These are minimal entities; entities with more attributes cost more, roughly in proportion to their JSON.
+- **At the 35 MB cap: not measured** (the run's files were lost). With 125 entities that cap left 1.6 MB of meter headroom at rest, and 34 MB already failed. So 500 entities likely need 35–36 MB.
+- **Extrapolated:** 1 000 such entities add about 1.2 MB over 125. A dashboard that shows them adds DOM and card objects on top, which this run does not measure.
 
 ### IndexedDB: what HA uses
 
