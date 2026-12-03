@@ -34,9 +34,18 @@ jobs:
       # The core's side of ES modules and inserted scripts (off in the workspace run above).
       - run: cargo clippy -p embedded-browser --all-targets --features js-modules -- -D warnings
       - run: cargo test -p embedded-browser --features js-modules
-      # Inline SVG icons (the P4 boards' `svg`): its golden runs only with the feature.
+      # The simulator with page scripts (`--js`, docs/js/ha-stock-real-host.md); off by default.
+      - run: cargo clippy -p embedded-browser-sim --all-targets --features js-lazy-functions -- -D warnings
+      - run: cargo test -p embedded-browser-sim --features js-lazy-functions
+      # The `ha-fit` yardstick (docs/js/ha-fit.md); its tapes are not committed, so only built.
+      - run: cargo clippy -p measure --all-targets --features ha-fit -- -D warnings
+      - run: cargo test -p measure --features ha-fit -- tape tlsf
+      # Inline SVG icons through usvg (`svg`, on no board): its golden runs only with the feature.
       - run: cargo clippy -p embedded-browser --all-targets --features svg -- -D warnings
       - run: cargo test -p embedded-browser --features svg
+      # The fork's path-only SVG painter (the boards' `svg-path`): its tests and golden.
+      - run: cargo clippy -p embedded-browser --all-targets --features svg-path -- -D warnings
+      - run: cargo test -p embedded-browser --features svg-path
       # The esp crate builds only for the ESP targets; its ESP-free modules test on the host.
       - name: ESP-free modules of embedded-browser-esp
         if: runner.os == 'Linux'

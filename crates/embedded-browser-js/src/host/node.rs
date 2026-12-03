@@ -231,9 +231,12 @@ fn iface_of(kind: NodeKind, tag: Option<&str>) -> If {
             "option" => If::HTMLOptionElement,
             "a" => If::HTMLAnchorElement,
             "template" => If::HTMLTemplateElement,
+            "dialog" => If::HTMLDialogElement,
             "table" => If::HTMLTableElement,
             #[cfg(feature = "js-modules")]
             "script" => If::HTMLScriptElement,
+            #[cfg(feature = "js-shadow-shim")]
+            "slot" => If::HTMLSlotElement,
             _ => If::HTMLElement,
         },
     }
@@ -470,7 +473,7 @@ impl DomState {
     }
 
     /// Live wrappers.
-    #[cfg(test)]
+    #[cfg(any(test, not(target_os = "espidf")))]
     pub(crate) fn count(&self) -> usize {
         self.ids.borrow().len()
     }
@@ -482,9 +485,9 @@ impl DomState {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, not(target_os = "espidf")))]
 impl DomState {
-    /// The live wrappers (tests).
+    /// The live wrappers (tests, measurement).
     pub(crate) fn live<'js>(&self, ctx: &Ctx<'js>) -> Vec<Wrapper<'js>> {
         let raws: Vec<qjs::JSValue> = self.ids.borrow().values().map(|e| e.0).collect();
         raws.into_iter()
