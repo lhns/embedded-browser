@@ -26,6 +26,7 @@
 #![allow(dead_code)]
 
 pub(crate) mod data;
+pub(crate) mod collation_data;
 pub(crate) mod collator;
 pub(crate) mod date;
 pub(crate) mod display;
@@ -105,6 +106,21 @@ impl OptionsSource for NoOptions {
     fn get_number(&self, _: &str) -> Result<Option<f64>> {
         Ok(None)
     }
+}
+
+/// `Intl.supportedValuesOf(key)`: the values this engine supports, sorted; RangeError for an
+/// unknown key.
+pub(crate) fn supported_values_of(key: &str) -> Result<Vec<String>> {
+    let own = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    Ok(match key {
+        "calendar" => own(&["gregory"]),
+        "collation" => own(&["emoji", "eor"]),
+        "currency" => data::CURRENCIES.iter().map(|c| c.0.to_owned()).collect(),
+        "numberingSystem" => own(&["latn"]),
+        "timeZone" => tz::primary_names_sorted().into_iter().map(str::to_owned).collect(),
+        "unit" => own(data::UNIT_NAMES),
+        _ => return Err(IntlError::range(format!("Invalid key : {key}"))),
+    })
 }
 
 /// One element of `formatToParts` / `formatRangeToParts`.
@@ -587,6 +603,16 @@ pub(crate) mod fixtures {
 mod tests {
     use super::fixtures::Kv;
     use super::*;
+
+    #[test]
+    fn supported_values() {
+        for k in ["calendar", "collation", "currency", "numberingSystem", "timeZone", "unit"] {
+            let v = supported_values_of(k).unwrap();
+            assert!(!v.is_empty() && v.windows(2).all(|w| w[0] < w[1]), "{k}");
+        }
+        assert!(supported_values_of("bogus").is_err());
+        assert!(supported_values_of("timeZone").unwrap().iter().any(|z| z == "Europe/Berlin"));
+    }
 
     #[test]
     fn enum_option_validates() {
