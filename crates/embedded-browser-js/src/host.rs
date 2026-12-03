@@ -367,6 +367,7 @@ impl Page {
         if periodic && self.ran && cx.now_ms.saturating_sub(self.last_gc) >= GC_MS {
             self.ran = false;
             self.last_gc = cx.now_ms;
+            self.evict_cold();
             self.engine.gc();
             let shared = self.shared.clone();
             let _lent = Lent::new(&shared, cx);
@@ -375,6 +376,15 @@ impl Page {
             });
         }
         node::sweep(&self.shared, &mut *cx.dom);
+    }
+
+    /// Drops function bodies not called since the last pass when the heap holds over half of
+    /// its limit (ADR 0018); they are read again on their next call.
+    fn evict_cold(&self) {
+        #[cfg(feature = "js-lazy-functions")]
+        if self.engine.heap().current > self.meter.limit() / 2 {
+            self.engine.evict(false);
+        }
     }
 
     /// One entry into JS: `f` runs with the core's context lent to the bindings, the stack
@@ -415,6 +425,11 @@ impl Page {
         end.out_of_memory = shared.out_of_memory.replace(false);
         end.elapsed = start.elapsed();
         end.compile = shared.compile.get().saturating_sub(compiled);
+        // Reading function bodies is memory work, not the script's time (ADR 0018).
+        #[cfg(feature = "js-lazy-functions")]
+        {
+            end.elapsed = end.elapsed.saturating_sub(self.engine.lazy().take_spent());
+        }
         end.interrupted = self.engine.take_interrupted();
         if let Some(panic) = shared.panic.take() {
             std::panic::resume_unwind(panic);
@@ -463,6 +478,8 @@ impl Page {
             // Out of memory may be a spike that is garbage now; stop only if it is not: when
             // the heap cannot take its slack more, which the page side always leaves it
             // (`js_slack`), so only the scripts' own bytes can get it there.
+            #[cfg(feature = "js-lazy-functions")]
+            self.engine.evict(true);
             self.engine.gc();
             let used = self.engine.heap().current;
             if used + js_slack(used) > self.meter.limit() {
@@ -773,6 +790,7 @@ impl ScriptHost for QuickJsHost {
 
     fn gc(&mut self) {
         if let Some(page) = &self.page {
+            page.evict_cold();
             page.engine.gc();
         }
     }

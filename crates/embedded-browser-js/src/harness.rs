@@ -59,6 +59,9 @@ pub struct Options {
     pub stack: usize,
     /// Wall-clock limit of the whole run, enforced by the interrupt handler.
     pub wall_limit: Duration,
+    /// How compiles are read back (feature `js-lazy-functions`).
+    #[cfg(feature = "js-lazy-functions")]
+    pub lazy: crate::lazy::LazyOptions,
 }
 
 impl Default for Options {
@@ -68,6 +71,8 @@ impl Default for Options {
             strip_pages: false,
             stack: 512 << 10,
             wall_limit: Duration::from_secs(20),
+            #[cfg(feature = "js-lazy-functions")]
+            lazy: crate::lazy::LazyOptions::default(),
         }
     }
 }
@@ -121,6 +126,12 @@ pub struct Outcome {
     pub interactions: usize,
     pub net: Vec<String>,
     pub body_text: String,
+    /// What lazy reading did, and the bytes of blobs in RAM at the end (feature
+    /// `js-lazy-functions`; they are part of `end` and `peak`).
+    #[cfg(feature = "js-lazy-functions")]
+    pub lazy: crate::lazy::LazyStats,
+    #[cfg(feature = "js-lazy-functions")]
+    pub lazy_blobs: usize,
     /// Timed phases (start-up, push, tap), only with a scenario.
     pub marks: Vec<Mark>,
     /// `Scenario::check` at each step.
@@ -386,6 +397,12 @@ marks!(
 );
 
 /// Runs `item` once.
+#[cfg(feature = "js-lazy-functions")]
+fn raw_runtime(ctx: &Context) -> *mut qjs::JSRuntime {
+    // SAFETY: a live context.
+    ctx.with(|c| unsafe { qjs::JS_GetRuntime(c.as_raw().as_ptr()) })
+}
+
 pub fn run(files: Rc<dyn Files>, item: &Item, opts: &Options) -> Outcome {
     run_with(files, item, opts, None)
 }
@@ -449,6 +466,16 @@ pub fn run_with(
             return out;
         }
     };
+    // Every compile from here on goes through the lazy writer (ADR 0018). The runtime calls
+    // the hook only while compiling, so `_lazy` may drop before it.
+    #[cfg(feature = "js-lazy-functions")]
+    let _lazy = crate::lazy::Lazy::install(
+        raw_runtime(&ctx),
+        counter.clone(),
+        Rc::new(std::cell::Cell::new(None)),
+    );
+    #[cfg(feature = "js-lazy-functions")]
+    _lazy.set_options(raw_runtime(&ctx), opts.lazy);
     if scenario.is_some() {
         // SAFETY: a live context of this runtime.
         counter.set_runtime(ctx.with(|c| unsafe { qjs::JS_GetRuntime(c.as_raw().as_ptr()) }));
@@ -750,6 +777,11 @@ pub fn run_with(
     });
     out.peak = counter.peak();
     out.end = counter.current();
+    #[cfg(feature = "js-lazy-functions")]
+    {
+        out.lazy = crate::lazy::stats(raw_runtime(&ctx));
+        out.lazy_blobs = _lazy.resident();
+    }
     let mu = rt.memory_usage();
     out.qjs_malloc_size = mu.malloc_size;
     out.qjs_obj_count = mu.obj_count;

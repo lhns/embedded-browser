@@ -34,6 +34,9 @@ pub struct Counter {
     set: Cell<usize>,
     /// Collections seen: QuickJS's resets of the threshold.
     gcs: Cell<usize>,
+    /// Bytes charged that QuickJS did not allocate (lazy scripts' blobs): they fill the
+    /// meter but not QuickJS's own count, which the threshold is in.
+    external: Cell<usize>,
 }
 
 impl Default for Counter {
@@ -46,6 +49,7 @@ impl Default for Counter {
             chosen: Cell::new(0),
             set: Cell::new(0),
             gcs: Cell::new(0),
+            external: Cell::new(0),
         }
     }
 }
@@ -86,6 +90,8 @@ impl Counter {
         let next = if limit == usize::MAX {
             chosen
         } else {
+            // The limit as QuickJS's own count sees it.
+            let limit = limit.saturating_sub(self.external.get());
             // Three quarters of the way from the live heap to the limit, and never closer
             // than a sixteenth of the limit to it (QuickJS checks only at object allocations,
             // and a few strings can take the last quarter of a small gap).
@@ -137,6 +143,23 @@ impl Counter {
         if let Some(m) = &self.meter {
             m.sub(n);
         }
+    }
+    /// Counts `n` bytes held for QuickJS outside its heap (a lazy script's blob in RAM) as
+    /// heap, if the meter admits them.
+    #[cfg(feature = "js-lazy-functions")]
+    pub(crate) fn charge(&self, n: usize) -> bool {
+        if !self.admits(n) {
+            return false;
+        }
+        self.add(n);
+        self.external.set(self.external.get() + n);
+        self.pace();
+        true
+    }
+    #[cfg(feature = "js-lazy-functions")]
+    pub(crate) fn discharge(&self, n: usize) {
+        self.sub(n);
+        self.external.set(self.external.get() - n);
     }
     pub fn current(&self) -> usize {
         self.cur.get()

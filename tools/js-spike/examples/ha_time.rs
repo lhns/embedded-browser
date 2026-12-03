@@ -127,10 +127,20 @@ fn main() {
         page,
         fixtures: std::fs::read_to_string(&a[2]).expect("fixtures"),
     };
-    let opts = Options {
+    #[allow(unused_mut)]
+    let mut opts = Options {
         wall_limit: Duration::from_secs(600),
         ..Options::default()
     };
+    // EB_LAZY=off (every body in RAM), source (lazy, sources kept) or stripped (no source,
+    // every body read at once): baselines for the lazy default.
+    #[cfg(feature = "lazy")]
+    match std::env::var("EB_LAZY").as_deref() {
+        Ok("off") => opts.lazy.enabled = false,
+        Ok("source") => opts.lazy.keep_source = true,
+        Ok("stripped") => opts.lazy.min_size = u32::MAX,
+        _ => {}
+    }
     // Taps need the light panel; on the overview only start-up and the push are measured.
     let light = a[2].contains("light");
     let sc = Scenario {
@@ -158,12 +168,24 @@ fn main() {
             ms(compile),
             ms(startup.saturating_sub(compile))
         );
+        for e in o.errors.iter().take(5) {
+            println!("  error {}", e.chars().take(200).collect::<String>());
+        }
         for n in o.net.iter().filter(|n| n.contains("call_service")) {
             println!("  net {}", n.chars().take(160).collect::<String>());
         }
         println!(
             "  check before push / after push / after tap: {:?}",
             o.checks
+        );
+        println!(
+            "  heap: peak {} B, end {} B (after the final GC)",
+            o.peak, o.end
+        );
+        #[cfg(feature = "lazy")]
+        println!(
+            "  lazy: {} headers, {} bodies read ({} B), blobs in RAM at the end {} B",
+            o.lazy.stubs, o.lazy.loads, o.lazy.bytes_read, o.lazy_blobs
         );
         for m in &o.marks {
             println!("  {} wall {:.1} ms, gcs {}", m.name, ms(m.wall), m.gcs);

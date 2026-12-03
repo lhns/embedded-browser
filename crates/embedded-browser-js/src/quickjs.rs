@@ -23,6 +23,8 @@ pub struct QuickJs {
     /// Set by the interrupt handler when it ends a call; read by the script host.
     interrupted: Rc<Cell<bool>>,
     time: Option<Duration>,
+    #[cfg(feature = "js-lazy-functions")]
+    lazy: crate::lazy::Lazy,
 }
 
 /// A compiled function, freed on drop unless `run` consumes it.
@@ -75,6 +77,8 @@ impl QuickJs {
     /// Starts a call's time budget.
     fn arm(&self) {
         self.deadline.set(self.time.map(|t| Instant::now() + t));
+        #[cfg(feature = "js-lazy-functions")]
+        self.lazy.set_allowance(self.time.unwrap_or_default());
     }
 
     fn compile_raw(&self, name: &str, source: &str) -> Result<qjs::JSValue, Error> {
@@ -177,11 +181,14 @@ impl QuickJs {
             late
         })));
         let ctx = Context::full(&rt).map_err(|e| Error::Engine(format!("context: {e}")))?;
-        // SAFETY: a live context of this runtime.
-        counter.set_runtime(ctx.with(|c| unsafe { qjs::JS_GetRuntime(c.as_raw().as_ptr()) }));
+        counter.set_runtime(raw_rt(&ctx));
+        #[cfg(feature = "js-lazy-functions")]
+        let lazy = crate::lazy::Lazy::install(raw_rt(&ctx), counter.clone(), deadline.clone());
         Ok(Self {
             ctx,
             rt,
+            #[cfg(feature = "js-lazy-functions")]
+            lazy,
             counter,
             deadline,
             interrupted,
@@ -212,12 +219,59 @@ impl QuickJs {
     /// budgets), until set back to `None`.
     pub(crate) fn set_deadline(&self, deadline: Option<Instant>) {
         self.deadline.set(deadline);
+        #[cfg(feature = "js-lazy-functions")]
+        self.lazy
+            .set_allowance(deadline.map_or(Duration::ZERO, |d| {
+                d.saturating_duration_since(Instant::now())
+            }));
     }
 
     /// Whether the interrupt ended a call since the last time this was asked.
     pub(crate) fn take_interrupted(&self) -> bool {
         self.interrupted.replace(false)
     }
+
+    #[cfg(feature = "js-lazy-functions")]
+    fn raw_runtime(&self) -> *mut qjs::JSRuntime {
+        raw_rt(&self.ctx)
+    }
+}
+
+/// Lazy function bodies (ADR 0018).
+#[cfg(feature = "js-lazy-functions")]
+impl QuickJs {
+    /// How later scripts are compiled for lazy reading.
+    pub fn set_lazy_options(&mut self, options: crate::lazy::LazyOptions) {
+        self.lazy.set_options(self.raw_runtime(), options);
+    }
+
+    /// Drops the bodies of functions not called since the last pass (with `all`, of every
+    /// function that is not running), to be read again on their next call. Returns how many.
+    pub fn evict(&self, all: bool) -> usize {
+        crate::lazy::evict(self.raw_runtime(), all)
+    }
+
+    pub fn lazy_stats(&self) -> crate::lazy::LazyStats {
+        crate::lazy::stats(self.raw_runtime())
+    }
+
+    pub(crate) fn lazy(&self) -> &crate::lazy::Lazy {
+        &self.lazy
+    }
+
+    #[cfg(test)]
+    pub(crate) fn to_lazy_bytecode(&self, script: &Script<'_>) -> Vec<u8> {
+        // SAFETY: the script's value is a live function of this context.
+        self.ctx
+            .with(|ctx| unsafe { self.lazy.write(&ctx, script.value) })
+            .expect("lazy bytecode")
+    }
+}
+
+/// The raw runtime of `ctx`.
+fn raw_rt(ctx: &Context) -> *mut qjs::JSRuntime {
+    // SAFETY: a live context.
+    ctx.with(|c| unsafe { qjs::JS_GetRuntime(c.as_raw().as_ptr()) })
 }
 
 impl Engine for QuickJs {
