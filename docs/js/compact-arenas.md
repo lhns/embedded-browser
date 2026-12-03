@@ -9,8 +9,8 @@ Date: 2026-12-03. Design: [ADR 0021](../adr/0021-compact-arenas.md). Code: the l
   - 500 entities: peak 29.73 → **28.38 MB**, at rest 29.33 → **27.97 MB** (−1.35 MB); smallest passing `page_heap` 33 → 31.5 MB.
   - At 500 entities the page is now 1.2 MB under the 29.6 MB line at its peak, where it was 0.1 MB over.
 - **Less than the 1.7 MB estimate:** strings, BigInts and modules still need a 4-byte `ref_count`, and GC objects keep their 8 bytes in the object. What goes is the header on everything else and the rounding it caused.
-- **J2 corpus (32-bit):** peaks −16 KB (dashboard), +3 KB (Tasmota), −17 KB (ESPHome), −74 KB (htmx).
-- **Speed:** on par. x86_64 callgrind against the header arenas: −2.1 % on an allocation-heavy script, −0.8 % compiling htmx, +0.4 % on QuickJS's `test_builtin.js`. The P4 speed suite: see [Speed](#speed).
+- **J2 corpus:** peaks −16 KB (dashboard), +3 KB (Tasmota), −17 KB (ESPHome), −74 KB (htmx) on wasm32; on the P4 in QEMU, dashboard −15 KB and htmx −110 KB.
+- **Speed:** on par. P4 in QEMU: compiling −1.0 to −1.6 %, htmx's and the dashboard's event phases +1.3 to +1.7 % (instruction counts). x86_64 callgrind: −2.1 % on an allocation-heavy script, −0.8 % compiling htmx, +0.4 % on QuickJS's `test_builtin.js`. P4 flash +1.4 KB.
 - **Correctness:** QuickJS-ng's `tests.conf` and the test262 fast subset give the same results as stock, plain, with every script lazy (forced) and with every body evicted at each GC (stressed), and under ASan with no report, with the arenas bypassed and with them kept and their free blocks poisoned. Our crate's tests pass with the feature on and off.
 
 ## What changed
@@ -41,12 +41,12 @@ The yardstick of [ha-fit.md](ha-fit.md): the same tapes and scenario, wasm32 in 
 
 | item | peak before / after | end before / after |
 |---|---|---|
-| custom dashboard | 310 425 / 294 774 B | 299 425 / 278 289 B |
-| Tasmota | 387 096 / 390 281 B | 293 609 / 321 721 B |
-| ESPHome v1 | 329 416 / 312 760 B | 297 200 / 284 296 B |
-| htmx | 858 291 / 784 571 B | 746 603 / 675 731 B |
+| custom dashboard | 310 425 / 294 758 B | 299 425 / 278 273 B |
+| Tasmota | 387 096 / 390 265 B | 293 609 / 321 705 B |
+| ESPHome v1 | 329 416 / 312 744 B | 297 200 / 284 280 B |
+| htmx | 858 291 / 784 555 B | 746 603 / 675 715 B |
 
-- Bodies read and headers are the same in both. Tasmota's end is 28 KB higher: its run ends before a collection that the other build reaches earlier, so the garbage is still there.
+- Bodies read and headers are the same in both, and every item completes without errors. Tasmota ends 28 KB higher; not looked into (its peak is within 3 KB).
 
 ## Speed
 
@@ -59,26 +59,41 @@ The yardstick of [ha-fit.md](ha-fit.md): the same tapes and scenario, wasm32 in 
 | `tests/test_builtin.js` | 26 403 282 | 26 509 030 | +0.4 % |
 
 - The first version looked a block up twice per free (its charge, then the free) through the 64-bit tree: +22 % on the allocation-heavy script. One lookup per call and the leaf cache took that back.
-- **P4 (QEMU, instruction counts, the CI speed suite):** PENDING
+- **P4** (CI `cross-p4`: `js-bench` in QEMU with `-icount shift=0`, so a printed ms is a million guest instructions; this PR's run against the base branch's, `ha-fit` at 84f7584):
+
+| | base | compact arenas | change |
+|---|---|---|---|
+| dashboard: compile / run / events | 1.9 / 0.8 / 60.8 | 1.8 / 0.8 / 61.6 | events +1.3 % |
+| htmx: compile / run / events | 38.3 / 1.8 / 575.3 | 37.7 / 1.8 / 585.1 | compile −1.6 %, events +1.7 % |
+| cold compile, 104 400 B | 92.7 | 91.8 | −1.0 % |
+| bytecode load, 134 087 B | 5.5 | 5.5 | |
+| dashboard peak / end | 299 598 / 279 193 B | 284 497 / 270 049 B | −15 / −9 KB |
+| htmx peak / end | 870 643 / 738 667 B | 761 115 / 692 123 B | −110 / −47 KB |
+| idle runtime | 151 664 B | 149 872 B | |
+
+- The page speed suite stays within its 15 % gate. Flash: the P4 `js` image grows by 1 376 B.
 
 ## Correctness
 
 | suite | stock | compact | forced (`QJS_LAZY_FORCE`) | stressed (`QJS_LAZY_STRESS`) |
 |---|---|---|---|---|
-| QuickJS-ng `tests.conf` | PENDING | | | |
-| test262 fast subset | PENDING | | | |
+| QuickJS-ng `tests.conf` (x86_64 / i686) | 0 errors / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| test262 fast subset, 81 192 runs (x86_64 / i686) | 52 known errors / 52 | 52 / 52 | 52 / 52 | 52 / 52 |
 
-ASan (gcc 12, `-fsanitize=address`), compact arenas with lazy bodies:
+- gcc 12 on Debian, `-O2`; i686 with `-m32`, which takes the 32-bit page map. "Compact", "forced" and "stressed" are compact arenas with lazy bodies (`QJS_LAZY_FUNCTIONS`); lazy bodies alone also give 52. The 52 errors are the same 37 test files in every build.
+- `run-test262` makes its runtimes with `JS_NewRuntime`, so the arenas use the default system pages.
+
+ASan (gcc 12, `-fsanitize=address -O1`), compact arenas with lazy bodies:
 
 | build | `tests.conf` | test262 fast subset | ASan reports |
 |---|---|---|---|
-| arenas bypassed (every block through `malloc`), forced | PENDING | | |
-| arenas kept, free blocks poisoned (`QJS_ARENA_ASAN`) | | | |
-| the same, stressed | | | |
+| arenas bypassed (every block through `malloc`), forced | 0 errors | 52 known errors | 0 |
+| arenas kept, free blocks poisoned (`QJS_ARENA_ASAN`) | 0 | 52 | 0 |
+| the same, forced and stressed | 0 | 52 | 0 |
 
-- **Our tests:** `cargo test -p embedded-browser-js` with `js-lazy-functions,js-web-components,js-modules` and without features: PENDING.
+- **Our tests:** `cargo test -p embedded-browser-js` with `js-lazy-functions,js-web-components,js-modules` (229 tests) and without features (137) pass; clippy is clean.
 
 ## Rerun
 
-- Fork tests: build `run-test262` from the fork with `-DQJS_COMPACT_ARENA -DQJS_LAZY_FUNCTIONS [-DQJS_LAZY_FORCE [-DQJS_LAZY_STRESS]]`, for ASan add `-fsanitize=address` and optionally `-DQJS_ARENA_ASAN`; run `run-test262 -c tests.conf` and `run-test262 -m -c test262.conf -c test262-fast.conf -a`. Keep test262 on a Linux file system: read over a Windows bind mount, directory listings came back short and the totals varied between runs.
+- Fork tests: build `run-test262` from the fork with `-DQJS_COMPACT_ARENA -DQJS_LAZY_FUNCTIONS [-DQJS_LAZY_FORCE [-DQJS_LAZY_STRESS]]`, for ASan add `-fsanitize=address` and optionally `-DQJS_ARENA_ASAN`; run `run-test262 -c tests.conf` and `run-test262 -m -c test262.conf -c test262-fast.conf -a`. Run test262 from a Linux file system and glibc: over a Windows bind mount, and in an Alpine (musl) container, the totals varied between runs of the same build.
 - HA: [ha-fit.md](ha-fit.md#rerun), with `--methods store,intl,idb,strips`.

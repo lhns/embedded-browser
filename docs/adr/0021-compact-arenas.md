@@ -20,7 +20,7 @@ Date: 2026-12-03
 
 ## Consequences
 - **Measured** ([docs/js/compact-arenas.md](../js/compact-arenas.md)): Home Assistant composed, device column, −1.29 MB at 125 entities (peak 27.16 MB) and −1.35 MB at 500 (28.38 MB), smallest passing page budget 1 to 1.5 MB lower. Less than the 1.7 MB estimate: strings, BigInts and modules keep a 4-byte `ref_count`.
-- **Speed on par:** x86_64 callgrind −2.1 % to +0.4 % against the header arenas, once each allocator call looks a block up only once.
+- **Speed on par:** on the P4 in QEMU compiling is 1.0–1.6 % faster and event phases 1.3–1.7 % slower (instruction counts); x86_64 callgrind −2.1 % to +0.4 %, once each allocator call looks a block up only once. P4 flash +1.4 KB.
 - **4-byte size classes on 32-bit** would save another 0.15 MB on Home Assistant; not taken, as blocks holding 8-byte values would then be only 4-aligned.
 - The allocator's hot paths change: freeing reads the page map (two or three loads) instead of the header in front of the block.
 - An arena page is a 4 KB request aligned to 4 KB. ESP-IDF's TLSF serves it through `posix_memalign`, whose leading gap goes back to its free lists.
