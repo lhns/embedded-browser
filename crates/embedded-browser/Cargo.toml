@@ -26,6 +26,10 @@ js-modules = []
 # the facade's shadow, slot, sheet and custom-state calls. Off: the `Dom` trait and the core
 # are unchanged.
 shadow-dom = ["blitz-dom/shadow-dom"]
+# Inline `<svg>` and SVG images through Blitz's own SVG support (usvg, anyrender_svg): icons such as
+# Material Design Icons. Costs about 870 KB of flash on the P4, so no board enables it (docs/m1/svg-icons.md); host
+# measurement and the icons golden only.
+svg = ["blitz-dom/svg", "blitz-paint/svg"]
 # The WGL4 font subset instead of the full Noto Sans, for the ESP32-S3 (flash budget).
 fonts-wgl4 = ["embedded-browser-assets/fonts-wgl4"]
 # `FolderStore`: a `BlobStore` over a folder of the file system (the simulator's disk, a FAT
