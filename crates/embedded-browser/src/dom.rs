@@ -222,6 +222,9 @@ pub(crate) struct DomState {
     /// Read from the engine at every sync, so it falls when roots go.
     #[cfg(feature = "shadow-dom")]
     pub shadow_styles: usize,
+    /// The sheet lists the engine refused so far (logged once per page).
+    #[cfg(feature = "shadow-dom")]
+    pub cascade_refused: usize,
     /// Writes the facade refused on this page, for the log (see [`Refusals`]).
     pub refusals: std::cell::RefCell<Refusals>,
 }
@@ -243,6 +246,7 @@ enum Refusal {
     Slots = 2,
     Parse = 4,
     Length = 8,
+    Styles = 16,
 }
 
 /// The refused writes' log lines, not yet taken by the core, and the kinds already logged.
@@ -1741,6 +1745,8 @@ impl Dom for DomFacade<'_> {
         let selectors = cost::count_selectors(css.as_bytes());
         let new = cost::sheet_cost(selectors);
         // Every distinct list holding the sheet rebuilds its cascade data with the new rules.
+        self.doc.flush_shadow_styles();
+        self.sync_shadow_styles();
         let (uses, before) = self.doc.shadow_cascade_uses_of_sheet(id);
         let rebuilt = uses * cost::CASCADE_SELECTOR * selectors.saturating_sub(before);
         if new + rebuilt > old {
@@ -1794,6 +1800,7 @@ impl Dom for DomFacade<'_> {
         // room (the engine's count is exact once pending lists are built).
         if let SheetScope::ShadowRoot(root) = scope {
             self.doc.flush_shadow_styles();
+            self.sync_shadow_styles();
             let selectors = self.doc.shadow_cascade_cost_of_adoption(root, &ids);
             if selectors > 0 {
                 self.room_for(cost::cascade_cost(1, selectors))?;
@@ -1851,11 +1858,22 @@ impl DomFacade<'_> {
     fn sync_shadow_styles(&mut self) {
         let st = &mut *self.st;
         st.shadow_styles = cost::shadow_styles_cost(self.doc);
+        let stats = self.doc.shadow_cascade_stats();
         let limit = (st.room != usize::MAX).then(|| {
             let free = (st.room()).saturating_sub(st.charge() + st.claim(st.meter.used()));
-            self.doc.shadow_cascade_stats().selectors + free / cost::CASCADE_SELECTOR
+            stats.selectors + free / cost::CASCADE_SELECTOR
         });
         self.doc.set_shadow_cascade_limit(limit);
+        if stats.refused > st.cascade_refused {
+            st.cascade_refused = stats.refused;
+            let _ = self.refuse(
+                Refusal::Styles,
+                format!(
+                    "shadow styles past the room: {} sheet lists left out",
+                    stats.refused
+                ),
+            );
+        }
     }
 
     /// The entry of a sheet handle the host still holds.
