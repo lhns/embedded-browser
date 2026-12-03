@@ -1,6 +1,6 @@
 # 0004. Hybrid JavaScript strategy
 
-Status: Accepted for the on-device engine and the S3 (owner, 2026-11-30); the remote-mode part stays Proposed
+Status: Accepted for the on-device engine and the S3 (owner, 2026-11-30); the remote-mode part is superseded by ADR 0019 (2026-12-03)
 Date: 2026-11-27, amended 2026-11-30
 
 ## Context

@@ -23,6 +23,10 @@ flowchart TB
     plat_epd_e2_refresh_model["✔ Panel backends and<br/>refresh policy"]
     plat_epd_e3_page_flip["✔ Page flipping<br/>instead of dragging"]
     plat_epd_e4_sim_panel["✔ E-paper mode in the<br/>simulator"]
+    plat_espnet_block_private["✔ Block private<br/>addresses in EspNet"]
+    plat_firmware_as_shipped[/"✔ Firmware sizes as<br/>they would ship"/]
+    plat_decide_flash_budget{{"✔ Flash budget of 12<br/>MiB"}}
+    plat_defect_s3_flash_store_reboot>"⚠ S3 reboots using the<br/>flash store"]
     plat_h1_p4_gate[/"⛔ First test on an<br/>ESP32-P4 board"/]
     plat_h2_s3_gate[/"⛔ First test on an<br/>ESP32-S3 board"/]
     plat_m2_p4_firmware["⛔ Browser firmware for<br/>the ESP32-P4"]
@@ -33,8 +37,10 @@ flowchart TB
     plat_epd_e6_fastepd_backend["⛔ FastEPD driver and<br/>PaperS3 firmware"]
     plat_epd_e7_power["⛔ Sleep for e-paper<br/>dashboards"]
     plat_epd_hardware_gate["⏸ First test on an<br/>e-paper board"]
-    plat_espnet_block_private["○ Block private<br/>addresses in EspNet"]
     plat_spi_panel_hardware_check[/"⛔ Verify SPI display<br/>path on hardware"/]
+    plat_defect_p4_tls_internal_ram>"⚠ P4 TLS uses internal<br/>RAM"]
+    plat_p4_psram_ceiling[/"⛔ PSRAM ceiling on a<br/>real P4"/]
+    plat_real_firmware_bringup["⛔ Boot the real<br/>firmware"]
     plat_boards_p4_first ~~~ plat_esp_adapters_s3_qemu
     plat_defect_s3_paint_crash ~~~ plat_espnet_all_headers
     plat_defect_s3_paint_crash ~~~ plat_s3_load_status
@@ -49,25 +55,32 @@ flowchart TB
     plat_epd_e1_pixel_format ~~~ plat_epd_e2_refresh_model
     plat_epd_e2_refresh_model ~~~ plat_epd_e3_page_flip
     plat_epd_e3_page_flip ~~~ plat_epd_e4_sim_panel
-    plat_epd_e3_page_flip ~~~ plat_h1_p4_gate
-    plat_epd_e3_page_flip ~~~ plat_h2_s3_gate
-    plat_epd_e4_sim_panel ~~~ plat_m2_p4_firmware
-    plat_h1_p4_gate ~~~ plat_m3_s3_firmware
-    plat_h2_s3_gate ~~~ plat_p4_malloc_threshold
+    plat_epd_e3_page_flip ~~~ plat_espnet_block_private
+    plat_epd_e3_page_flip ~~~ plat_firmware_as_shipped
+    plat_epd_e4_sim_panel ~~~ plat_decide_flash_budget
+    plat_espnet_block_private ~~~ plat_defect_s3_flash_store_reboot
+    plat_firmware_as_shipped ~~~ plat_h1_p4_gate
+    plat_decide_flash_budget ~~~ plat_h2_s3_gate
+    plat_defect_s3_flash_store_reboot ~~~ plat_m2_p4_firmware
+    plat_h1_p4_gate ~~~ plat_m2_p4_firmware
+    plat_h2_s3_gate ~~~ plat_m3_s3_firmware
+    plat_m2_p4_firmware ~~~ plat_p4_malloc_threshold
     plat_m2_p4_firmware ~~~ plat_defect_p4_qemu_alloc_abort
     plat_m3_s3_firmware ~~~ plat_epd_e5_s3_qemu
     plat_p4_malloc_threshold ~~~ plat_epd_e6_fastepd_backend
-    plat_defect_p4_qemu_alloc_abort ~~~ plat_epd_e7_power
-    plat_epd_e5_s3_qemu ~~~ plat_epd_hardware_gate
-    plat_epd_e6_fastepd_backend ~~~ plat_espnet_block_private
-    plat_epd_e7_power ~~~ plat_spi_panel_hardware_check
-    plat_epd_hardware_gate ~~~ plat_spi_panel_hardware_check
-    plat_espnet_block_private ~~~ plat_spi_panel_hardware_check
+    plat_defect_p4_qemu_alloc_abort ~~~ plat_epd_e6_fastepd_backend
+    plat_epd_e5_s3_qemu ~~~ plat_epd_e7_power
+    plat_epd_e6_fastepd_backend ~~~ plat_epd_hardware_gate
+    plat_epd_e6_fastepd_backend ~~~ plat_spi_panel_hardware_check
+    plat_epd_e7_power ~~~ plat_defect_p4_tls_internal_ram
+    plat_epd_hardware_gate ~~~ plat_p4_psram_ceiling
+    plat_spi_panel_hardware_check ~~~ plat_real_firmware_bringup
     plat_defect_s3_paint_crash --> plat_esp_adapters_s3_qemu
     plat_design_epaper --> plat_epd_e1_pixel_format
     plat_epd_e1_pixel_format --> plat_epd_e2_refresh_model
     plat_epd_e2_refresh_model --> plat_epd_e3_page_flip
     plat_epd_e3_page_flip --> plat_epd_e4_sim_panel
+    plat_firmware_as_shipped --> plat_decide_flash_budget
     plat_h1_p4_gate --> plat_m2_p4_firmware
     plat_h2_s3_gate --> plat_m3_s3_firmware
     plat_p4_speed_emulated --> plat_p4_malloc_threshold
@@ -77,6 +90,11 @@ flowchart TB
     plat_epd_e6_fastepd_backend --> plat_epd_e7_power
     plat_epd_e6_fastepd_backend --> plat_epd_hardware_gate
     plat_defect_esp_spi_bounce --> plat_spi_panel_hardware_check
+    plat_firmware_as_shipped --> plat_defect_p4_tls_internal_ram
+    plat_h1_p4_gate --> plat_p4_psram_ceiling
+    plat_firmware_as_shipped --> plat_p4_psram_ceiling
+    plat_h1_p4_gate --> plat_real_firmware_bringup
+    plat_firmware_as_shipped --> plat_real_firmware_bringup
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -91,12 +109,12 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class plat_boards_p4_first decided
+    class plat_boards_p4_first,plat_decide_flash_budget decided
     class plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,plat_defect_esp_panel_unsafe_new,plat_defect_esp_spi_bounce succ
-    class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_s3_font_subset,plat_design_epaper,plat_epd_e1_pixel_format,plat_epd_e2_refresh_model,plat_epd_e3_page_flip,plat_epd_e4_sim_panel unrated
-    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold,plat_epd_e6_fastepd_backend,plat_epd_e7_power,plat_spi_panel_hardware_check blocked
-    class plat_defect_p4_qemu_alloc_abort finding
-    class plat_epd_e5_s3_qemu,plat_espnet_block_private next
+    class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_s3_font_subset,plat_design_epaper,plat_epd_e1_pixel_format,plat_epd_e2_refresh_model,plat_epd_e3_page_flip,plat_epd_e4_sim_panel,plat_espnet_block_private,plat_firmware_as_shipped unrated
+    class plat_defect_s3_flash_store_reboot,plat_defect_p4_qemu_alloc_abort,plat_defect_p4_tls_internal_ram finding
+    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold,plat_epd_e6_fastepd_backend,plat_epd_e7_power,plat_spi_panel_hardware_check,plat_p4_psram_ceiling,plat_real_firmware_bringup blocked
+    class plat_epd_e5_s3_qemu next
     class plat_epd_hardware_gate parked
 ```
 <!-- END GENERATED: track-plat -->
@@ -130,8 +148,14 @@ flowchart TB
 | `plat-epd-e6-fastepd-backend` | FastEPD driver and PaperS3 firmware | feature | hardware | blocked | unrated |  |  | plat-epd-e2-refresh-model |  |  |  | docs/plat/epaper.md |
 | `plat-epd-e7-power` | Sleep for e-paper dashboards | feature | hardware | blocked | unrated |  |  | plat-epd-e6-fastepd-backend |  |  |  | docs/plat/epaper.md |
 | `plat-epd-hardware-gate` | First test on an e-paper board | feature | hardware | parked | unrated |  |  | plat-epd-e6-fastepd-backend |  |  |  | docs/plat/epaper.md |
-| `plat-espnet-block-private` | Block private addresses in EspNet | feature | docker | next | unrated |  |  | eng-net-safety |  |  |  | crates/embedded-browser-esp/src/addr.rs |
+| `plat-espnet-block-private` | Block private addresses in EspNet | feature | docker | done | unrated | 2026-12-02 | 2026-12-02 | eng-net-safety |  |  |  | PR #86; PR #83 |
 | `plat-spi-panel-hardware-check` | Verify SPI display path on hardware | experiment | hardware | blocked | unrated |  |  | plat-defect-esp-spi-bounce |  |  |  | crates/embedded-browser-esp/src/panel.rs |
+| `plat-firmware-as-shipped` | Firmware sizes as they would ship | experiment | docker | done | unrated | 2026-12-02 | 2026-12-03 | js-j2-net-streams |  |  | 8,583,488 B P4 and 8,651,856 B S3 image, over 8 MiB | PR #82; docs/plat/firmware-size.md |
+| `plat-decide-flash-budget` | Flash budget of 12 MiB | owner-decision | owner | done | n/a | 2026-12-03 | 2026-12-03 | plat-firmware-as-shipped |  |  |  | docs/plat/firmware-size.md; PR #82 |
+| `plat-defect-p4-tls-internal-ram` | P4 TLS uses internal RAM | defect | docker | next | unrated |  |  | plat-firmware-as-shipped |  |  |  | PR #82; docs/plat/firmware-size.md |
+| `plat-p4-psram-ceiling` | PSRAM ceiling on a real P4 | experiment | hardware | blocked | unrated |  |  | plat-h1-p4-gate, plat-firmware-as-shipped |  |  |  |  |
+| `plat-real-firmware-bringup` | Boot the real firmware | feature | hardware | blocked | unrated |  |  | plat-h1-p4-gate, plat-firmware-as-shipped |  |  |  |  |
+| `plat-defect-s3-flash-store-reboot` | S3 reboots using the flash store | defect | docker | next | unrated | 2026-12-03 |  | js-lazy-functions |  |  |  | PR #96 |
 
 ### Details per node
 
@@ -161,8 +185,14 @@ flowchart TB
 | `plat-epd-e6-fastepd-backend` | FastEPD driver and PaperS3 firmware |  |  | The real e-paper driver for the M5Stack PaperS3 and its board firmware. | E6: FastEPD compiled as C with a small shim, run on a panel task; boards/m5-papers3. Compile-only until hardware. Owner: no board bought yet (2026-12-01). |  |  |  |  |
 | `plat-epd-e7-power` | Sleep for e-paper dashboards |  |  | Battery dashboards sleep between updates and wake on a timer or button. | E7: refresh_hint from meta refresh, deep-sleep and light-sleep loops. |  |  |  |  |
 | `plat-epd-hardware-gate` | First test on an e-paper board |  |  | Measure real refresh times, ghosting, grey levels and battery life on a PaperS3. | H-E: parked; the owner decided not to buy a PaperS3 for now (2026-12-01). |  |  |  |  |
-| `plat-espnet-block-private` | Block private addresses in EspNet |  |  | On the device, public pages may not connect to home-network addresses, checked after the name is resolved. | The classifier is in addr.rs with host tests (PR #79). Wire Request::block_private (PR #83: call embedded_browser::resolve_public at the top of http() and event_source() and before Transport::connect; then delete addr.rs and drop it from the CI module loop) into the fetch and stream paths: resolve, check, connect to the checked IP keeping Host and SNI correct. |  |  |  |  |
+| `plat-espnet-block-private` | Block private addresses in EspNet |  |  | On the device, public pages may not connect to home-network addresses, checked after the name is resolved. | Done in PR #86: http(), the EventSource path and the WebSocket connect call the core's resolve_public and refuse with Unsupported; the device-only classifier addr.rs is deleted. Open: esp_http_client and esp_transport resolve the name again, so a DNS rebinding between the two lookups is not caught; closing it needs a connect to the checked address with Host and SNI kept, tested on hardware. Not exercised in QEMU, because firmware page loads are user navigations. |  |  |  |  |
 | `plat-spi-panel-hardware-check` | Verify SPI display path on hardware |  |  | On a real SPI display, check the transfer-finished signal, the timeout and the recovery path. | QEMU's RGB panel copies synchronously, so the queued SPI/I80 path, the IRAM callback and lost-transfer recovery never ran. S3-BOX-3 (M3). |  |  |  |  |
+| `plat-firmware-as-shipped` | Firmware sizes as they would ship |  | 8,583,488 B P4 and 8,651,856 B S3 image, over 8 MiB | Builds the P4 and S3 firmware the way it would ship (Wi-Fi, TLS, certificates), shows from the linker map where flash goes, and runs HTTPS in both emulators. Both real images were over the old 8 MiB target. | 2026-12-03: the owner set a 12 MiB budget (plat-decide-flash-budget). HTTPS and https://eb-test.local work in QEMU on both chips (test CA only in test images; mDNS through lwIP, 4 KB). P4 free PSRAM for engine, strips and JS is about 29.6 MiB, an estimate from the map and sdkconfig because QEMU does not model PSRAM. A TLS fetch costs P4 +17 KB internal RAM (unexplained), S3 +2 KB. No board has run the real images (pins, panel init, Wi-Fi) and they lack a provisioning UI, BlobStore and OTA, so the sizes are a floor. |  |  |  |  |
+| `plat-decide-flash-budget` | Flash budget of 12 MiB |  |  | The owner set the firmware size budget to 12 MiB for every image on both boards. | Decided 2026-12-03, paraphrased: the real images are over 8 MiB, the factory slot is 14 MiB and there is no OTA. Replaces the provisional 8.5 MiB budgets in CI. |  |  |  |  |
+| `plat-defect-p4-tls-internal-ram` | P4 TLS uses internal RAM |  |  | Each HTTPS fetch on the P4 takes about 17 KB of the scarce internal RAM, against 2 KB on the S3, and nobody knows why. | Measured in QEMU with HTTPS on both chips (PR #82). Done when: the cause is found, and the cost is fixed or recorded as a limit for concurrent fetches. |  |  |  |  |
+| `plat-p4-psram-ceiling` | PSRAM ceiling on a real P4 |  |  | Measure how much PSRAM is really free on a P4 board; the 29.6 MiB figure is an estimate and Home Assistant's frontend needs about 53-55 MB. | Done when: free PSRAM after the frame buffer, stacks and network is measured at boot on the P4 with the real image, and the 18 MB device-total gate and the 29.6 MiB estimate are corrected from it. |  |  |  |  |
+| `plat-real-firmware-bringup` | Boot the real firmware |  |  | Boot the full firmware (Wi-Fi, HTTPS, display, touch) on a real board for the first time. | Done when: the real images from PR #82 boot on the P4 and an S3 board and load an HTTPS page. Open from PR #82: pins, panel init, Wi-Fi, a provisioning UI, BlobStore and OTA. |  |  |  |  |
+| `plat-defect-s3-flash-store-reboot` | S3 reboots using the flash store |  |  | With the compiled-script store on flash, the S3 emulator reboots as soon as the engine thread uses it. | Found in a measurement build of PR #96. Likely cause: ESP-IDF refuses flash writes from a task whose stack is in PSRAM. A flash FAT store needs its I/O on an internal-stack task, or an SD card. The store feature stays off on the S3 until then. |  |  |  |  |
 
 ### Folded items per node
 
