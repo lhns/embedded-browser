@@ -71,6 +71,15 @@ static BLOCKS_AT_PEAK: AtomicIsize = AtomicIsize::new(0);
 /// Peak of the live total without the strip cache (the engine heap), and the strip bytes at
 /// that moment.
 static ENGINE_PEAK: AtomicIsize = AtomicIsize::new(0);
+/// What the live blocks would take in ESP-IDF 5.5's heap (TLSF, `tlsf_cost`), and its value
+/// at the peak. The difference to `TOTAL` is the device allocator's overhead.
+static DEVICE: AtomicIsize = AtomicIsize::new(0);
+static DEVICE_AT_PEAK: AtomicIsize = AtomicIsize::new(0);
+/// Live blocks by requested size: up to 16, 32, 64, 128, 256, 1 KiB, 4 KiB, and larger
+/// (count and bytes), for where the per-block overhead comes from.
+pub const SIZE_CLASSES: [usize; 7] = [16, 32, 64, 128, 256, 1024, 4096];
+static HIST_N: [AtomicIsize; 8] = [const { AtomicIsize::new(0) }; 8];
+static HIST_B: [AtomicIsize; 8] = [const { AtomicIsize::new(0) }; 8];
 /// Allocations that would take the live total past this fail (return null), as on a
 /// device whose heap is full. `isize::MAX` means no cap.
 static CAP: AtomicIsize = AtomicIsize::new(isize::MAX);
@@ -96,6 +105,39 @@ fn strip_flag() -> bool {
     embedded_browser::instrument::STRIP_ALLOC.load(Relaxed)
 }
 
+/// The bytes a block of `size` takes in ESP-IDF 5.5's default heap on a 32-bit target (TLSF,
+/// no poisoning; espressif/tlsf at 2867f68, a PSRAM pool over 256 KB): the request rounded up
+/// to 4 and to TLSF's 12-byte minimum block, plus the 4-byte size field each used block keeps
+/// (`block_header_overhead`). Rust's allocator on `espidf` calls `malloc` for alignments up to
+/// 4: TLSF's `mapping_search` then rounds a request of 128 B or more up to its second-level
+/// class (a 32nd of its power of two) and the block keeps that size. Larger alignments go to
+/// `posix_memalign`, which trims the block back to the request; the 16-byte leading gap it
+/// searches room for goes back to the free lists (fragmentation, not counted here).
+pub fn tlsf_cost(size: usize, align: usize) -> usize {
+    let adjust = size.div_ceil(4).max(3) * 4;
+    let adjust = if align <= 4 && adjust >= 128 {
+        let round = 1usize << (usize::BITS - 1 - adjust.leading_zeros() - 5);
+        adjust.div_ceil(round) * round
+    } else {
+        adjust
+    };
+    adjust + 4
+}
+
+fn class(size: usize) -> usize {
+    SIZE_CLASSES
+        .iter()
+        .position(|&c| size <= c)
+        .unwrap_or(SIZE_CLASSES.len())
+}
+
+fn track(size: usize, align: usize, sign: isize) {
+    DEVICE.fetch_add(sign * tlsf_cost(size, align) as isize, Relaxed);
+    let c = class(size);
+    HIST_N[c].fetch_add(sign, Relaxed);
+    HIST_B[c].fetch_add(sign * size as isize, Relaxed);
+}
+
 /// Header size in front of each block: enough for the tag and the block's alignment.
 fn header(align: usize) -> usize {
     align.max(16)
@@ -115,6 +157,7 @@ impl Counting {
         if total > PEAK.load(Relaxed) {
             PEAK.store(total, Relaxed);
             BLOCKS_AT_PEAK.store(BLOCKS.load(Relaxed), Relaxed);
+            DEVICE_AT_PEAK.store(DEVICE.load(Relaxed), Relaxed);
             for (i, live) in LIVE.iter().enumerate() {
                 AT_PEAK[i].store(live.load(Relaxed), Relaxed);
             }
@@ -147,6 +190,7 @@ unsafe impl GlobalAlloc for Counting {
             let user = base.add(h);
             *user.sub(1) = cat;
             BLOCKS.fetch_add(1, Relaxed);
+            track(layout.size(), layout.align(), 1);
             Self::charge(cat, layout.size() as isize);
             user
         }
@@ -158,6 +202,7 @@ unsafe impl GlobalAlloc for Counting {
         unsafe {
             let cat = *ptr.sub(1);
             BLOCKS.fetch_sub(1, Relaxed);
+            track(layout.size(), layout.align(), -1);
             Self::charge(cat, -(layout.size() as isize));
             let outer =
                 Layout::from_size_align_unchecked(layout.size() + h, layout.align().max(16));
@@ -182,6 +227,8 @@ unsafe impl GlobalAlloc for Counting {
             let user = base.add(h);
             let cat = PHASE.load(Relaxed);
             *user.sub(1) = cat;
+            track(layout.size(), layout.align(), -1);
+            track(new_size, layout.align(), 1);
             Self::charge(old_cat, -(layout.size() as isize));
             Self::charge(cat, new_size as isize);
             user
@@ -211,6 +258,17 @@ pub struct Snapshot {
     pub engine_peak: isize,
     pub at_peak: [isize; N],
     pub blocks_at_peak: isize,
+    /// Live blocks now (`ha-fit`).
+    #[cfg_attr(not(feature = "ha-fit"), allow(dead_code))]
+    pub blocks: isize,
+    /// The live blocks' cost in the device heap (`tlsf_cost`), now and at the peak (`ha-fit`).
+    #[cfg_attr(not(feature = "ha-fit"), allow(dead_code))]
+    pub device: isize,
+    #[cfg_attr(not(feature = "ha-fit"), allow(dead_code))]
+    pub device_at_peak: isize,
+    /// Live blocks by `SIZE_CLASSES` (and larger): count and requested bytes (`ha-fit`).
+    #[cfg_attr(not(feature = "ha-fit"), allow(dead_code))]
+    pub hist: [(isize, isize); 8],
 }
 
 impl Snapshot {
@@ -230,8 +288,14 @@ pub fn snapshot() -> Snapshot {
         peak: PEAK.load(Relaxed),
         engine_peak: ENGINE_PEAK.load(Relaxed),
         blocks_at_peak: BLOCKS_AT_PEAK.load(Relaxed),
+        blocks: BLOCKS.load(Relaxed),
+        device: DEVICE.load(Relaxed),
+        device_at_peak: DEVICE_AT_PEAK.load(Relaxed),
         ..Default::default()
     };
+    for (i, h) in s.hist.iter_mut().enumerate() {
+        *h = (HIST_N[i].load(Relaxed), HIST_B[i].load(Relaxed));
+    }
     for i in 0..N {
         s.live[i] = LIVE[i].load(Relaxed);
         s.at_peak[i] = AT_PEAK[i].load(Relaxed);
@@ -247,7 +311,23 @@ pub fn reset_peak() {
         Relaxed,
     );
     BLOCKS_AT_PEAK.store(BLOCKS.load(Relaxed), Relaxed);
+    DEVICE_AT_PEAK.store(DEVICE.load(Relaxed), Relaxed);
     for i in 0..N {
         AT_PEAK[i].store(LIVE[i].load(Relaxed), Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tlsf_cost;
+
+    #[test]
+    fn tlsf_rounds_malloc_requests_to_its_classes() {
+        assert_eq!(tlsf_cost(1, 1), 16);
+        assert_eq!(tlsf_cost(100, 4), 104);
+        // 4104 B: the class of 4096..8192 is 128 B wide.
+        assert_eq!(tlsf_cost(4104, 4), 4224 + 4);
+        // posix_memalign trims back to the request.
+        assert_eq!(tlsf_cost(4104, 8), 4104 + 4);
     }
 }

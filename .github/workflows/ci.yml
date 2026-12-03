@@ -44,6 +44,9 @@ jobs:
       # The simulator with page scripts (`--js`, docs/js/ha-stock-real-host.md); off by default.
       - run: cargo clippy -p embedded-browser-sim --all-targets --features js-lazy-functions -- -D warnings
       - run: cargo test -p embedded-browser-sim --features js-lazy-functions
+      # The `ha-fit` yardstick (docs/js/ha-fit.md); its tapes are not committed, so only built.
+      - run: cargo clippy -p measure --all-targets --features ha-fit -- -D warnings
+      - run: cargo test -p measure --features ha-fit -- tape tlsf
       # Inline SVG icons through usvg (`svg`, on no board): its golden runs only with the feature.
       - run: cargo clippy -p embedded-browser --all-targets --features svg -- -D warnings
       - run: cargo test -p embedded-browser --features svg
