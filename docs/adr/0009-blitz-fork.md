@@ -134,12 +134,13 @@ Date: 2026-11-28
 - **Bump rule:** as for Blitz and Parley above; the Parley commit touches only `editing/editor.rs`.
 
 ## Amendment, 2026-12-03: Shadow DOM
-- **Blitz patch, pin now `95088cd89008853ff5ac0f729029a261ea702692`** (blitz-dom; branch `shadow-dom`, five commits on `password-mask` (`76c534f5`)):
+- **Blitz patch, pin now `6525626d70b98a498cfbbc6e94239fcdddc036d2`** (blitz-dom; branch `shadow-dom`, six commits on `password-mask` (`76c534f5`)):
   - `9e9d5962`: Shadow DOM behind the feature (roots, slots, scoped styles, constructable sheets, `:defined`, `:state()`).
   - `23bcea9e`: styles dropped outside the flat tree; flat-tree walks.
   - `7a381071`: `slotted_nodes`, freed ids, `<link>` and `:host-context`.
   - `be4697a5`: `:host-context` ancestors through a hidden state.
   - `95088cd8`: nodes leaving the flat tree lose their boxes; document id lookup never returns shadow nodes.
+  - `6525626d`: dropping a host with slotted children no longer panics (damage walk past a removed ancestor).
   - All of it is behind `blitz-dom/shadow-dom`, off by default, so builds without the feature are unchanged.
 - **Wiring:** the same Blitz pin in the root manifest and every board manifest (`scripts/check-pins.py`).
 - **Why:** ADR 0020.
