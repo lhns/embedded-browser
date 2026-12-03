@@ -100,6 +100,7 @@ pub(crate) enum Keep {
     /// The stub, made on first use.
     Stub,
     ClassListMethods,
+    StyleMethods,
     /// The `location` object.
     Location,
     /// `Reflect.get`, for the form's trap.
@@ -183,6 +184,7 @@ pub(crate) enum On {
     Input,
     Form,
     Template,
+    Dialog,
     Table,
     /// `src` and `type` of a script element, which chunk loaders set before inserting it.
     #[cfg(feature = "js-modules")]
@@ -192,6 +194,7 @@ pub(crate) enum On {
     DOMParser,
     StubTraps,
     ClassListMethods,
+    StyleMethods,
     // The network objects (`net.rs`).
     Net,
     Target,
@@ -218,6 +221,7 @@ pub(crate) enum On {
     History,
     Storage,
     Navigator,
+    Crypto,
     Css,
     XPath,
     FormTraps,
@@ -253,6 +257,8 @@ pub(crate) enum On {
     Sheet,
     #[cfg(feature = "js-shadow-shim")]
     ShadowGlobal,
+    #[cfg(feature = "js-shadow-shim")]
+    Slot,
 }
 
 /// The bound members (docs/js/j2-design.md, section 12: the binding pattern). Facade rows
@@ -266,6 +272,18 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Global, c"clearInterval", 0, clear_timer),
     Member::call(On::Global, c"matchMedia", 1, stubs::match_media),
     Member::call(On::Global, c"getComputedStyle", 1, stubs::computed_style),
+    Member::method(
+        On::Global,
+        c"scrollTo",
+        0,
+        Method::Stub("scrollTo", Stub::Undefined),
+    ),
+    Member::method(
+        On::Global,
+        c"scrollBy",
+        0,
+        Method::Stub("scrollBy", Stub::Undefined),
+    ),
     Member::get(
         On::Global,
         c"MutationObserver",
@@ -351,12 +369,25 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Node, c"remove", 0, api::remove),
     Member::call(On::Node, c"before", 0, api::before),
     Member::call(On::Node, c"after", 0, api::after),
+    Member::call(On::Node, c"replaceWith", 0, api::replace_with),
+    Member::call(
+        On::Node,
+        c"compareDocumentPosition",
+        1,
+        api::compare_document_position,
+    ),
     // ---- Node's constants (on the constructor and the prototype) ----
     Member::konst(On::NodeK, c"ELEMENT_NODE", 1),
     Member::konst(On::NodeK, c"TEXT_NODE", 3),
     Member::konst(On::NodeK, c"COMMENT_NODE", 8),
     Member::konst(On::NodeK, c"DOCUMENT_NODE", 9),
     Member::konst(On::NodeK, c"DOCUMENT_FRAGMENT_NODE", 11),
+    Member::konst(On::NodeK, c"DOCUMENT_POSITION_DISCONNECTED", 1),
+    Member::konst(On::NodeK, c"DOCUMENT_POSITION_PRECEDING", 2),
+    Member::konst(On::NodeK, c"DOCUMENT_POSITION_FOLLOWING", 4),
+    Member::konst(On::NodeK, c"DOCUMENT_POSITION_CONTAINS", 8),
+    Member::konst(On::NodeK, c"DOCUMENT_POSITION_CONTAINED_BY", 16),
+    Member::konst(On::NodeK, c"DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC", 32),
     // ---- Element ----
     Member::get(
         On::Element,
@@ -563,6 +594,7 @@ pub(crate) const MEMBERS: &[Member] = &[
         0,
         web::bounding_rect,
     ),
+    Member::call(On::HTMLElement, c"getClientRects", 0, web::client_rects),
     Member::method(
         On::HTMLElement,
         c"scrollIntoView",
@@ -571,7 +603,26 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     // ---- form controls (input, select, textarea, button, option) ----
     Member::reflect(On::Control, c"name", "name"),
-    Member::get(On::Control, c"type", Read::Str(api::control_type)),
+    Member::prop(
+        On::Control,
+        c"type",
+        Read::Str(api::control_type),
+        Write::Attr("type"),
+    ),
+    Member::prop(
+        On::Control,
+        c"required",
+        Read::Flag("required"),
+        Write::Flag("required"),
+    ),
+    Member::prop(
+        On::Control,
+        c"readOnly",
+        Read::Flag("readonly"),
+        Write::Flag("readonly"),
+    ),
+    Member::reflect(On::Control, c"placeholder", "placeholder"),
+    Member::reflect(On::Control, c"autocomplete", "autocomplete"),
     Member::prop(
         On::Control,
         c"value",
@@ -670,6 +721,11 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     Member::get(On::OptionEl, c"index", Read::Int(web::option_index)),
     Member::get(On::Template, c"content", Read::Js(api::template_content)),
+    // ---- dialog: `open` and the methods that set it; no modality, no top layer ----
+    Member::prop(On::Dialog, c"open", Read::Flag("open"), Write::Flag("open")),
+    Member::call(On::Dialog, c"show", 0, api::dialog_show),
+    Member::call(On::Dialog, c"showModal", 0, api::dialog_show),
+    Member::call(On::Dialog, c"close", 0, api::dialog_close),
     Member::get(On::Table, c"rows", Read::List(api::table_rows)),
     #[cfg(feature = "js-modules")]
     Member::reflect(On::Script, c"src", "src"),
@@ -699,6 +755,25 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::ClassListMethods, c"remove", 0, views::class_remove),
     Member::call(On::ClassListMethods, c"toggle", 1, views::class_toggle),
     Member::call(On::ClassListMethods, c"contains", 1, views::class_contains),
+    // ---- CSSStyleDeclaration methods ----
+    Member::call(
+        On::StyleMethods,
+        c"setProperty",
+        2,
+        views::style_set_property,
+    ),
+    Member::call(
+        On::StyleMethods,
+        c"getPropertyValue",
+        1,
+        views::style_get_property,
+    ),
+    Member::call(
+        On::StyleMethods,
+        c"removeProperty",
+        1,
+        views::style_remove_property,
+    ),
 ];
 
 /// The interfaces, in [`If`] order (docs/js/j2-design.md section 3: the prototype chain).
@@ -750,6 +825,12 @@ pub(crate) const IFACES: &[Iface] = &[
         None,
     ),
     iface(
+        c"HTMLDialogElement",
+        Some(If::HTMLElement),
+        Some(On::Dialog),
+        None,
+    ),
+    iface(
         c"HTMLTableElement",
         Some(If::HTMLElement),
         Some(On::Table),
@@ -760,6 +841,13 @@ pub(crate) const IFACES: &[Iface] = &[
         c"HTMLScriptElement",
         Some(If::HTMLElement),
         Some(On::Script),
+        None,
+    ),
+    #[cfg(feature = "js-shadow-shim")]
+    iface(
+        c"HTMLSlotElement",
+        Some(If::HTMLElement),
+        Some(On::Slot),
         None,
     ),
     iface(c"CharacterData", Some(If::Node), Some(On::CharData), None),
@@ -852,9 +940,12 @@ pub(crate) enum If {
     HTMLOptionElement,
     HTMLAnchorElement,
     HTMLTemplateElement,
+    HTMLDialogElement,
     HTMLTableElement,
     #[cfg(feature = "js-modules")]
     HTMLScriptElement,
+    #[cfg(feature = "js-shadow-shim")]
+    HTMLSlotElement,
     CharacterData,
     Text,
     Comment,
@@ -888,6 +979,20 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     }
     let g = ctx.globals();
     g.set("window", g.clone())?;
+    // `Window`, for `x instanceof Window`: true for the global only. Not constructible.
+    let window = Function::new(ctx.clone(), |ctx: Ctx<'_>| -> Result<()> {
+        Err(Exception::throw_type(&ctx, "Illegal constructor"))
+    })?;
+    let has_instance: Value = g.get::<_, Object>("Symbol")?.get("hasInstance")?;
+    let check = Function::new(ctx.clone(), |v: Value<'_>| {
+        v.as_object().is_some_and(|o| *o == v.ctx().globals())
+    })?;
+    // Defined, not set: `Function.prototype[Symbol.hasInstance]` is read-only.
+    window.prop(
+        rquickjs::Atom::from_value(ctx.clone(), &has_instance)?,
+        rquickjs::object::Property::from(check),
+    )?;
+    g.set("Window", window)?;
     g.set("self", g.clone())?;
     table::install(ctx, &g, On::Global)?;
     table::install(ctx, &g, On::EventTarget)?;
@@ -931,6 +1036,7 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     for (k, on) in [
         (Keep::StubTraps, On::StubTraps),
         (Keep::ClassListMethods, On::ClassListMethods),
+        (Keep::StyleMethods, On::StyleMethods),
     ] {
         let o = Object::new(ctx.clone())?;
         table::install(ctx, &o, on)?;

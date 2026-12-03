@@ -121,6 +121,15 @@ enum Out {
     Quota,
 }
 
+/// The store entry (key and blob) of `origin`'s `localStorage` holding `items`: for test
+/// harnesses that start a page with stored items (the simulator's `--seed-storage`).
+pub fn local_storage_entry(origin: &str, items: &[(String, String)]) -> (String, Vec<u8>) {
+    let area = Area {
+        items: items.to_vec(),
+    };
+    (store_key(origin), area.encode())
+}
+
 /// The store key of an origin: `[0-9a-z._-]` only, each other byte as `_` and two hex digits.
 fn store_key(origin: &str) -> String {
     let mut k = String::from("ls.");
@@ -432,6 +441,75 @@ fn history_go<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> 
 
 // ---- CSS.escape ----
 
+// ---- crypto ----
+
+/// Fills `out` from the OS's entropy on every call (`getrandom`; `esp_fill_random` on the
+/// boards, which is only random with RF on or the bootloader's RNG enabled: docs/api.md).
+/// `crypto.subtle` is not provided.
+fn random_bytes(ctx: &Ctx, out: &mut [u8]) -> Result<()> {
+    getrandom::fill(out)
+        .map_err(|_| Exception::throw_dom(ctx, "OperationError", "no source of random numbers"))
+}
+
+/// The bytes of an integer typed array (any subclass), `None` for other values.
+fn integer_array_bytes<'js>(obj: &Object<'js>) -> Option<std::ptr::NonNull<[u8]>> {
+    use rquickjs::{TypedArray, U8Clamped};
+    macro_rules! try_kinds {
+        ($($t:ty),*) => {$(
+            if let Ok(a) = TypedArray::<$t>::from_object(obj.clone()) {
+                return a.as_raw();
+            }
+        )*};
+    }
+    try_kinds!(i8, u8, i16, u16, i32, u32, i64, u64, U8Clamped);
+    None
+}
+
+/// `crypto.getRandomValues(view)`: an integer typed array of at most 64 KB, filled in place.
+fn get_random_values<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let view = args.get(0);
+    let mismatch = || Exception::throw_dom(ctx, "TypeMismatchError", "not an integer array");
+    let obj = view.as_object().ok_or_else(mismatch)?;
+    let mut raw = integer_array_bytes(obj).ok_or_else(mismatch)?;
+    // SAFETY: the buffer is live and not detached (as_raw), and no JS runs while it is written.
+    let bytes = unsafe { raw.as_mut() };
+    if bytes.len() > 65_536 {
+        return Err(Exception::throw_dom(
+            ctx,
+            "QuotaExceededError",
+            "getRandomValues takes at most 65536 bytes",
+        ));
+    }
+    random_bytes(ctx, bytes)?;
+    Ok(view)
+}
+
+/// `crypto.randomUUID()`: a version 4 UUID.
+fn random_uuid<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    _args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let mut b = [0u8; 16];
+    random_bytes(ctx, &mut b)?;
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    let uuid = format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    );
+    string(ctx, &uuid)
+}
+
 /// CSSOM's "serialize an identifier".
 fn css_escape<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
     let input = args.string(0)?;
@@ -599,6 +677,25 @@ pub(crate) fn bounding_rect<'js>(
         table::put(&o, k, Value::new_float(ctx.clone(), v))?;
     }
     Ok(o.into_value())
+}
+
+/// `getClientRects()`: the border box as the one rect of an element that has a box (from the
+/// last layout), else empty. The facade cannot tell a box from none (`display: none` gives a
+/// zero-size rect at its place), so a zero-size rect counts as none; pages use the length as a
+/// visibility test.
+pub(crate) fn client_rects<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let boxed = bind::on_node(ctx, this, |d, n| d.border_box(n))?
+        .flatten()
+        .is_some_and(|r| r.width > 0.0 || r.height > 0.0);
+    let list = rquickjs::Array::new(ctx.clone())?;
+    if boxed {
+        list.set(0, bounding_rect(ctx, this, args)?)?;
+    }
+    Ok(list.into_value())
 }
 
 pub(crate) fn focus<'js>(
@@ -879,6 +976,9 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(On::Navigator, c"userAgentData", Read::Js(user_agent_data)),
     Member::get(On::Navigator, c"language", Read::Js(language)),
     Member::get(On::Navigator, c"onLine", Read::Js(on_line)),
+    // ---- crypto ----
+    Member::call(On::Crypto, c"getRandomValues", 1, get_random_values),
+    Member::call(On::Crypto, c"randomUUID", 0, random_uuid),
     // ---- CSS ----
     Member::call(On::Css, c"escape", 1, css_escape),
     // ---- XPath: the object is its own expression and empty result ----
@@ -913,6 +1013,7 @@ pub(crate) fn install(ctx: &Ctx, s: &Rc<super::Shared>) -> Result<()> {
     g.set("history", object(On::History)?)?;
     g.set("navigator", object(On::Navigator)?)?;
     g.set("CSS", object(On::Css)?)?;
+    g.set("crypto", object(On::Crypto)?)?;
     for (name, session) in [("localStorage", false), ("sessionStorage", true)] {
         g.set(name, make(ctx, Proto::Storage, Data::Storage(session))?)?;
     }

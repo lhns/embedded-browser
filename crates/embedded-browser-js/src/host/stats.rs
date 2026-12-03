@@ -27,7 +27,130 @@ pub(crate) struct Stats {
 }
 
 impl QuickJsHost {
-    /// Collects, then counts (tests).
+    /// Evicts every idle function body (lazy builds), collects, then describes the page's JS
+    /// heap by category: the meter's terms (the QuickJS heap with the lazy blobs, node
+    /// wrappers, the module map's texts, the rest: response bodies held for scripts), the
+    /// shim's styles, and QuickJS's own breakdown. For measurement tools (the simulator's
+    /// `--heap-report`); QuickJS computes the breakdown only in host builds.
+    #[doc(hidden)]
+    #[cfg(not(target_os = "espidf"))]
+    pub fn memory_report(&mut self) -> Option<String> {
+        #[cfg(feature = "js-lazy-functions")]
+        if let Some(p) = &self.page {
+            p.engine.evict(true);
+        }
+        let st = self.stats()?;
+        let page = self.page.as_ref()?;
+        let m = page.engine.runtime().memory_usage();
+        let mb = |n: i64| n as f64 / (1 << 20) as f64;
+        let mbu = |n: usize| n as f64 / (1 << 20) as f64;
+        #[cfg(feature = "js-lazy-functions")]
+        let blobs = page.engine.lazy().resident();
+        #[cfg(not(feature = "js-lazy-functions"))]
+        let blobs = 0;
+        #[cfg(feature = "js-modules")]
+        let mods = page.shared.modules.borrow().census();
+        #[cfg(not(feature = "js-modules"))]
+        let mods = [0; 6];
+        #[cfg(feature = "js-shadow-shim")]
+        let shim = page
+            .engine
+            .context()
+            .with(|ctx| super::shadow::census(&ctx, &page.shared))
+            .unwrap_or_default();
+        #[cfg(not(feature = "js-shadow-shim"))]
+        let shim = (0, 0);
+        let wrappers = st.wrappers * super::node::WRAPPER_BYTES;
+        let rest = st
+            .meter
+            .saturating_sub(st.heap + wrappers + mods[2] + mods[5]);
+        Some(format!(
+            "after evicting idle bodies and a GC: meter {:.2} MB of limit {:.2} MB = heap \
+             {:.2} MB (of which blobs {:.2}) + wrappers {:.2} MB ({}) + module texts {:.2} MB \
+             + classic texts {:.2} MB + rest {:.2} MB; modules {} ({} waiting as text, {} \
+             compiled, {} failed); shim styles {} (keys {:.2} MB); listeners {}, detached \
+             roots {}; QuickJS: malloc {:.2} MB, objects {} ({:.2} MB), properties {} ({:.2} \
+             MB), shapes {} ({:.2} MB), strings {} ({:.2} MB), atoms {} ({:.2} MB), functions \
+             {} ({:.2} MB, code {:.2} MB, line tables {:.2} MB), arrays {} (fast {}, {} \
+             elements, {:.2} MB), binary objects {} ({:.2} MB), C functions {}, memory blocks \
+             {} ({:.2} MB)",
+            mbu(st.meter),
+            mbu(page.meter.limit()),
+            mbu(st.heap),
+            mbu(blobs),
+            mbu(wrappers),
+            st.wrappers,
+            mbu(mods[2]),
+            mbu(mods[5]),
+            mbu(rest),
+            mods[0],
+            mods[1],
+            mods[3],
+            mods[4],
+            shim.0,
+            mbu(shim.1),
+            st.listeners,
+            st.roots,
+            mb(m.malloc_size),
+            m.obj_count,
+            mb(m.obj_size),
+            m.prop_count,
+            mb(m.prop_size),
+            m.shape_count,
+            mb(m.shape_size),
+            m.str_count,
+            mb(m.str_size),
+            m.atom_count,
+            mb(m.atom_size),
+            m.js_func_count,
+            mb(m.js_func_size),
+            mb(m.js_func_code_size),
+            mb(m.js_func_pc2line_size),
+            m.array_count,
+            m.fast_array_count,
+            m.fast_array_elements,
+            mb(m.fast_array_elements * std::mem::size_of::<rquickjs::qjs::JSValue>() as i64),
+            m.binary_object_count,
+            mb(m.binary_object_size),
+            m.c_func_count,
+            m.memory_used_count,
+            mb(m.memory_used_size),
+        ))
+    }
+
+    /// The heap's pressure so far (measurement): the meter's limit, collections (and those the
+    /// pacer brought forward), blocks refused, eviction passes and bodies.
+    #[doc(hidden)]
+    pub fn pressure(&self) -> Option<String> {
+        let p = self.page.as_ref()?;
+        let (paced, refused) = p.engine.pacing();
+        #[cfg(feature = "js-lazy-functions")]
+        let lazy = {
+            let l = p.engine.lazy_stats();
+            format!(
+                "; evict passes {}, evict-alls on OOM {}, scripts kept eager {}, headers {}, \
+                 bodies read {}, evicted {}",
+                p.cold_passes.get(),
+                p.oom_evicts,
+                p.engine.lazy().refused(),
+                l.stubs,
+                l.loads,
+                l.evictions
+            )
+        };
+        #[cfg(not(feature = "js-lazy-functions"))]
+        let lazy = String::new();
+        Some(format!(
+            "meter limit {:.2} MB, used {:.2} MB; gcs {}, paced {}, refused blocks {}{lazy}",
+            p.meter.limit() as f64 / (1 << 20) as f64,
+            p.meter.used() as f64 / (1 << 20) as f64,
+            p.engine.gc_count(),
+            paced,
+            refused,
+        ))
+    }
+
+    /// Collects, then counts.
     pub(crate) fn stats(&mut self) -> Option<Stats> {
         let page = self.page.as_mut()?;
         page.engine.gc();

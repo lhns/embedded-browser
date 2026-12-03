@@ -11,6 +11,17 @@ publish = false
 [features]
 # The window needs SDL2 (system library), so it is opt-in: `--features window`.
 window = ["dep:embedded-graphics-simulator", "dep:embedded-graphics"]
+# Page scripts in the headless run (`--js`): the QuickJS host with ES modules and web
+# components, plus the measurement flags (`--limit`, `--js-option`, `--stats`). Off by default.
+js = [
+    "dep:embedded-browser-js",
+    "embedded-browser-js/js-modules",
+    "embedded-browser-js/js-web-components",
+    "embedded-browser/js-modules",
+    "embedded-browser/alloc-tag",
+]
+# Lazy function bodies too (ADR 0018), as the P4's `js` image has them.
+js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
 
 [dependencies]
 embedded-browser = { path = "../embedded-browser", features = ["store-folder"] }
@@ -22,6 +33,7 @@ tungstenite = { version = "0.28", default-features = false, features = ["handsha
 # Content-Encoding (ureq would otherwise decode and the core's decoder is never reached).
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 embedded-graphics = { version = "0.8", optional = true }
+embedded-browser-js = { path = "../embedded-browser-js", optional = true }
 embedded-graphics-simulator = { version = "0.8", optional = true }
 
 [dev-dependencies]
