@@ -88,7 +88,11 @@ impl Page {
     }
 
     fn misses(&self) -> usize {
-        self.b.host().module_misses()
+        self.b.host().module_counts().0
+    }
+
+    fn nested(&self) -> usize {
+        self.b.host().module_counts().1
     }
 
     fn fetched(&self, url: &str) -> usize {
@@ -141,9 +145,10 @@ fn module_scripts_run_in_tree_order_with_classic_ones_and_dom_content_loaded_wai
         "{:?}",
         p.lines()
     );
-    // Each module once, fetched once.
+    // Each module once, fetched once; each compiled on its own, imports first.
     assert_eq!(p.fetched("http://dev.local/lib/dep.js"), 1);
     assert_eq!(p.misses(), 0);
+    assert_eq!(p.nested(), 0);
 }
 
 #[test]
@@ -177,6 +182,8 @@ fn cycles_instantiate_once_with_live_bindings() {
         p.lines()
     );
     assert_eq!(p.misses(), 0);
+    // A cycle compiles with its root.
+    assert!(p.nested() > 0);
 }
 
 #[test]

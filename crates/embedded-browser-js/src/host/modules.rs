@@ -22,7 +22,7 @@ use std::collections::VecDeque;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr::NonNull;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use embedded_browser::{
     DomEvent, EventKind, HostCx, LogLevel, LogLine, NetError, NodeHandle, PageScript, ReqId,
@@ -78,6 +78,8 @@ struct Wait {
 }
 
 enum Code {
+    /// Waiting for a fetch slot (`MAX_INFLIGHT`, and the core's bound on requests).
+    Queued(String),
     Fetching(ReqId),
     /// The text, and whether it is counted on the meter (fetched by the host).
     Ready(String, bool),
@@ -129,11 +131,31 @@ pub(crate) struct Modules {
     inline: u32,
     /// Modules the loader was asked for that were not fetched (the scan missed an import).
     pub(crate) misses: usize,
+    /// Modules compiled inside another one's compile (a cycle's members).
+    pub(crate) nested: usize,
+    /// The loader failed (out of memory): QuickJS may hold dangling module links, so the
+    /// page's scripts stop.
+    pub(crate) broken: bool,
 }
 
 impl Modules {
-    /// Drops what roots JS values.
-    pub(crate) fn clear(&mut self) {
+    /// Drops what roots JS values, and takes the texts still held off the meter.
+    pub(crate) fn clear(&mut self, meter: &embedded_browser::JsMeter) {
+        for e in &self.entries {
+            if let State::Source { text, .. } = &e.state {
+                meter.sub(text.len());
+            }
+        }
+        for item in self.items.iter().chain(&self.inserted) {
+            if let Item::Classic {
+                code: Code::Ready(text, true),
+                ..
+            } = item
+            {
+                meter.sub(text.len());
+            }
+        }
+        self.entries.clear();
         self.waits.clear();
         self.evaluating.clear();
         self.items.clear();
@@ -198,8 +220,32 @@ impl Modules {
         true
     }
 
-    /// Start queued fetches, up to `MAX_INFLIGHT`.
+    /// Start queued fetches, up to `MAX_INFLIGHT`: inserted scripts first, then modules.
     fn pump(&mut self, cx: &mut HostCx) {
+        for item in &mut self.inserted {
+            if self.inflight >= MAX_INFLIGHT {
+                return;
+            }
+            let Item::Classic {
+                code: code @ Code::Queued(_),
+                ..
+            } = item
+            else {
+                continue;
+            };
+            let Code::Queued(url) = &*code else { continue };
+            *code = match cx.net.fetch_script(url) {
+                Ok(id) => {
+                    self.inflight += 1;
+                    Code::Fetching(id)
+                }
+                Err(NetError::Unsupported(e)) if e.contains("in flight") => return,
+                Err(e) => {
+                    log(cx, format!("script {url} failed: {e}"));
+                    Code::Failed(e.to_string())
+                }
+            };
+        }
         while self.inflight < MAX_INFLIGHT {
             let Some(url) = self.queue.pop_front() else {
                 return;
@@ -464,6 +510,7 @@ unsafe extern "C" fn load(
     if m.is_null() {
         // Only out of memory: a failed resolve can leave dangling links, so the page stops.
         shared.out_of_memory.set(true);
+        shared.modules.borrow_mut().broken = true;
     }
     m
 }
@@ -498,7 +545,13 @@ fn load_module(ctx: &Ctx, shared: &Shared, name: &str) -> *mut qjs::JSModuleDef 
         Ok(t) => t,
         Err(msg) => return failed(ctx, shared, name, &msg),
     };
-    shared.modules.borrow_mut().compiling += 1;
+    {
+        let mut m = shared.modules.borrow_mut();
+        if m.compiling > 0 {
+            m.nested += 1;
+        }
+        m.compiling += 1;
+    }
     let t = Instant::now();
     let v = compile(ctx, name, &text, qjs::JS_EVAL_TYPE_MODULE);
     shared.compiled(t.elapsed());
@@ -507,6 +560,9 @@ fn load_module(ctx: &Ctx, shared: &Shared, name: &str) -> *mut qjs::JSModuleDef 
     drop(text);
     let Some(v) = v else {
         let msg = exception_text(ctx);
+        if msg.contains("out of memory") {
+            shared.out_of_memory.set(true);
+        }
         shared.log(LogLevel::Error, format!("js: module {name}: {msg}"));
         if let Some(e) = shared.modules.borrow_mut().find_mut(name) {
             e.state = State::Failed(msg.clone());
@@ -583,10 +639,12 @@ fn module_def(v: qjs::JSValue) -> *mut qjs::JSModuleDef {
     unsafe { qjs::JS_VALUE_GET_PTR(v).cast() }
 }
 
+/// Whether the page may read what a module from `b` says: the same origin, or `file:` on a
+/// `file:` page.
 fn same_origin(a: &str, b: &str) -> bool {
     match (url::Url::parse(a), url::Url::parse(b)) {
+        (Ok(a), Ok(b)) if a.scheme() == "file" => b.scheme() == "file",
         (Ok(a), Ok(b)) => a.origin() == b.origin() && a.origin().is_tuple(),
-        // `file:` pages: their modules are theirs.
         _ => false,
     }
 }
@@ -712,18 +770,14 @@ pub(super) fn take_inserted(shared: &Shared, cx: &mut HostCx) {
                 },
             },
             (Some(src), false) => {
-                let code = match cx.net.fetch_script(src.trim()) {
-                    Ok(id) => {
-                        m.inflight += 1;
-                        Code::Fetching(id)
-                    }
-                    Err(e) => {
-                        log(cx, format!("script {src} failed: {e}"));
-                        Code::Failed(e.to_string())
-                    }
+                // Named by its URL: an `import()` in it resolves against that.
+                let url = url::Url::parse(&m.page).and_then(|p| p.join(src.trim()));
+                let (name, code) = match url {
+                    Ok(u) => (String::from(u.clone()), Code::Queued(u.into())),
+                    Err(e) => (src, Code::Failed(e.to_string())),
                 };
                 Item::Classic {
-                    name: src,
+                    name,
                     node: Some(node),
                     code,
                 }
@@ -747,6 +801,7 @@ pub(super) fn take_inserted(shared: &Shared, cx: &mut HostCx) {
         };
         m.inserted.push(item);
     }
+    m.pump(cx);
 }
 
 /// The page's scripts as items, in order: modules go into the map.
@@ -786,32 +841,60 @@ pub(super) fn page_items(shared: &Shared, cx: &mut HostCx, scripts: &[PageScript
 }
 
 impl Modules {
-    fn ready(&self, item: &Item) -> bool {
+    /// Whether an item can run: its code is in (a module: its graph, and nothing left for
+    /// `precompile`, which `more` says).
+    fn ready(&self, item: &Item, more: bool) -> bool {
         match item {
-            Item::Classic { code, .. } => !matches!(code, Code::Fetching(_)),
-            Item::Module { key, .. } => !matches!(self.closure(key), Closure::Waiting),
+            Item::Classic { code, .. } => !matches!(code, Code::Fetching(_) | Code::Queued(_)),
+            Item::Module { key, .. } => {
+                !more && !matches!(self.closure(key), Closure::Waiting)
+            }
         }
+    }
+
+    /// A fetched module whose imports are all compiled: it compiles without the loader
+    /// compiling anything else inside it.
+    fn compilable(&self) -> Option<String> {
+        let compiled = |u: &String| matches!(self.find(u).map(|e| &e.state), Some(State::Compiled));
+        self.entries
+            .iter()
+            .find(|e| match &e.state {
+                State::Source { deps, .. } => deps.iter().all(|d| d.as_ref().is_ok_and(compiled)),
+                _ => false,
+            })
+            .map(|e| e.key.clone())
     }
 }
 
 impl QuickJsHost {
     /// Runs what is ready: `import()`s whose graph is in, the page's scripts in order (then
     /// `DOMContentLoaded`, and `load` if the core sent it), inserted scripts as they come.
-    pub(super) fn run_scripts(&mut self, cx: &mut HostCx) {
+    ///
+    /// Fetched modules compile first, one per entry and within `budget_ms` (at least one), so
+    /// a large graph compiles over several ticks; what waits for a graph runs once nothing in
+    /// it is left to compile that way (a cycle's members compile with their root).
+    pub(super) fn run_scripts(&mut self, cx: &mut HostCx, budget_ms: u32) {
         let Some(page) = self.page.as_mut() else {
             return;
         };
         page.shared.modules.borrow_mut().pump(cx);
+        let more = self.precompile(cx, Duration::from_millis(budget_ms.into()));
+        let Some(page) = self.page.as_mut() else {
+            return;
+        };
         let settle = {
             let m = page.shared.modules.borrow();
-            m.waits
-                .iter()
-                .any(|w| !matches!(m.closure(&w.url), Closure::Waiting))
+            !more
+                && m.waits
+                    .iter()
+                    .any(|w| !matches!(m.closure(&w.url), Closure::Waiting))
                 || !m.evaluating.is_empty()
         };
         if settle {
             let end = page.enter(cx, self.options.callback_ms, |ctx, shared| {
-                settle_waits(ctx, shared);
+                if !more {
+                    settle_waits(ctx, shared);
+                }
                 poll_evaluating(ctx, shared);
                 Ok(())
             });
@@ -825,7 +908,7 @@ impl QuickJsHost {
             let item = {
                 let mut m = page.shared.modules.borrow_mut();
                 match m.items.front() {
-                    Some(i) if m.ready(i) => m.items.pop_front(),
+                    Some(i) if m.ready(i, more) => m.items.pop_front(),
                     _ => None,
                 }
             };
@@ -864,12 +947,36 @@ impl QuickJsHost {
             };
             let item = {
                 let mut m = page.shared.modules.borrow_mut();
-                let i = (0..m.inserted.len()).find(|&i| m.ready(&m.inserted[i]));
+                let i = (0..m.inserted.len()).find(|&i| m.ready(&m.inserted[i], more));
                 i.map(|i| m.inserted.remove(i))
             };
             let Some(item) = item else { break };
             let end = page.enter(cx, self.options.script_ms, |ctx, shared| {
                 run_item(ctx, shared, item)
+            });
+            self.settle(cx, end);
+        }
+    }
+
+    /// Compiles fetched modules whose imports are compiled, each in an entry of its own, while
+    /// `budget` lasts (at least one). True if more could compile.
+    fn precompile(&mut self, cx: &mut HostCx, budget: Duration) -> bool {
+        let start = Instant::now();
+        let mut first = true;
+        loop {
+            let Some(page) = self.page.as_mut() else {
+                return false;
+            };
+            let Some(key) = page.shared.modules.borrow().compilable() else {
+                return false;
+            };
+            if !first && start.elapsed() >= budget {
+                return true;
+            }
+            first = false;
+            let end = page.enter(cx, self.options.script_ms, |ctx, shared| {
+                load_module(ctx, shared, &key);
+                Ok(())
             });
             self.settle(cx, end);
         }
@@ -903,7 +1010,7 @@ fn run_item(ctx: &Ctx, shared: &Rc<Shared>, item: Item) -> rquickjs::Result<()> 
                     }
                     true
                 }
-                Code::Failed(_) | Code::Fetching(_) => false,
+                Code::Failed(_) | Code::Fetching(_) | Code::Queued(_) => false,
             };
             if let Some(node) = node {
                 fire_at(ctx, shared, node, if ok { "load" } else { "error" })?;

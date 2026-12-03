@@ -142,12 +142,14 @@ impl QuickJsHost {
         self.page.as_ref().map(|p| p.engine.heap().peak)
     }
 
-    /// Modules the loader was asked for that were not fetched first (tests).
+    /// Modules the loader was asked for that were not fetched first, and modules compiled
+    /// inside another one's compile (tests).
     #[cfg(all(test, feature = "js-modules"))]
-    pub(crate) fn module_misses(&self) -> usize {
-        self.page
-            .as_ref()
-            .map_or(0, |p| p.shared.modules.borrow().misses)
+    pub(crate) fn module_counts(&self) -> (usize, usize) {
+        self.page.as_ref().map_or((0, 0), |p| {
+            let m = p.shared.modules.borrow();
+            (m.misses, m.nested)
+        })
     }
 
     /// Time spent compiling the current page's scripts and modules (it does not count
@@ -251,7 +253,7 @@ impl Shared {
     /// Drops every value that roots JS objects, so the context can be freed.
     fn clear(&self) {
         #[cfg(feature = "js-modules")]
-        self.modules.borrow_mut().clear();
+        self.modules.borrow_mut().clear(&self.meter);
         self.timers.borrow_mut().clear_all();
         self.dom.borrow_mut().clear();
         self.net.borrow_mut().clear();
@@ -405,6 +407,10 @@ impl Page {
 
     /// The stop policy after an entry; `Some(reason)` when the page's scripts must stop.
     fn check(&mut self, end: Entry, options: &HostOptions) -> Option<String> {
+        #[cfg(feature = "js-modules")]
+        if self.shared.modules.borrow().broken {
+            return Some("out of memory while loading modules".into());
+        }
         if self.loading {
             self.load_time += end.elapsed;
             if self.load_time > Duration::from_millis(options.load_ms.into()) {
@@ -598,7 +604,7 @@ impl ScriptHost for QuickJsHost {
             modules::install(&page, cx);
             modules::page_items(&page.shared, cx, scripts);
             self.page = Some(page);
-            self.run_scripts(cx);
+            self.run_scripts(cx, 0);
         }
         #[cfg(not(feature = "js-modules"))]
         self.run_classic(cx, page, scripts);
@@ -663,7 +669,7 @@ impl ScriptHost for QuickJsHost {
         let budget = Duration::from_millis(budget_ms.into());
         let now = cx.now_ms;
         #[cfg(feature = "js-modules")]
-        self.run_scripts(cx);
+        self.run_scripts(cx, budget_ms);
         #[cfg(test)]
         for source in std::mem::take(&mut self.test_eval) {
             let Some(page) = self.page.as_mut() else {
