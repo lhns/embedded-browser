@@ -70,6 +70,11 @@ pub struct HostOptions {
     /// What one EventSource's or WebSocket's events may hold while they wait for JS: past it
     /// the stream is closed (1009). One message larger than this closes it too.
     pub stream_queue: usize,
+    /// Measurement only: compile page scripts with every body in RAM (lazy bodies off), to
+    /// price what they save. On by default.
+    #[doc(hidden)]
+    #[cfg(feature = "js-lazy-functions")]
+    pub lazy: bool,
     /// The engine clock the interrupts count within, in ms.
     pub interrupt_window_ms: u32,
 }
@@ -102,6 +107,8 @@ impl HostOptions {
             load_ms: 5_000,
             interrupts: 3,
             stream_queue: net::STREAM_QUEUE,
+            #[cfg(feature = "js-lazy-functions")]
+            lazy: true,
             interrupt_window_ms: 60_000,
         }
     }
@@ -400,7 +407,15 @@ impl Page {
         if meter.limit() == usize::MAX {
             meter.set_limit(options.memory);
         }
-        let engine = QuickJs::metered(&limits, meter.clone())?;
+        #[allow(unused_mut)]
+        let mut engine = QuickJs::metered(&limits, meter.clone())?;
+        #[cfg(feature = "js-lazy-functions")]
+        if !options.lazy {
+            engine.set_lazy_options(crate::lazy::LazyOptions {
+                enabled: false,
+                ..Default::default()
+            });
+        }
         let shared = Rc::new(Shared {
             cx: Cell::new(std::ptr::null_mut()),
             now: Cell::new(0),

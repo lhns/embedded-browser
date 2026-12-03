@@ -58,6 +58,9 @@ pub struct SimNet {
     pub(crate) streams: HashMap<ReqId, Stream>,
     stream_tx: Sender<Event>,
     stream_rx: Receiver<Event>,
+    /// `EB_RECORD` (measurement, `record.rs`): the tape.
+    #[cfg(feature = "js")]
+    tape: Option<crate::record::Tape>,
 }
 
 impl Default for SimNet {
@@ -76,6 +79,8 @@ impl Default for SimNet {
             streams: HashMap::new(),
             stream_tx,
             stream_rx,
+            #[cfg(feature = "js")]
+            tape: crate::record::Tape::from_env(),
         }
     }
 }
@@ -139,6 +144,10 @@ impl Net for SimNet {
     fn fetch(&mut self, request: Request) -> ReqId {
         self.next += 1;
         let id = ReqId(self.next);
+        #[cfg(feature = "js")]
+        if let Some(tape) = &mut self.tape {
+            tape.request(id, request.method.as_str(), &request.url);
+        }
         if request.url.starts_with("http://") || request.url.starts_with("https://") {
             let agent = if request.block_private {
                 self.public_agent.clone()
@@ -157,19 +166,19 @@ impl Net for SimNet {
     }
 
     fn poll(&mut self) -> Option<Completion> {
-        if let Some(next) = self.local.pop_front() {
-            return Some(next);
+        let next = self.poll_inner();
+        #[cfg(feature = "js")]
+        if let (Some(tape), Some((id, Ok(response)))) = (&mut self.tape, &next) {
+            tape.response(*id, response);
         }
-        loop {
-            let next = self.rx.try_recv().ok()?;
-            self.in_flight.remove(&next.0);
-            if !self.cancelled.remove(&next.0) {
-                return Some(next);
-            }
-        }
+        next
     }
 
     fn cancel(&mut self, id: ReqId) {
+        #[cfg(feature = "js")]
+        if let Some(tape) = &mut self.tape {
+            tape.cancel(id);
+        }
         self.local.retain(|(i, _)| *i != id);
         // Only a request still in flight is remembered: the ids of finished or unknown ones
         // would never be removed.
@@ -182,6 +191,8 @@ impl Net for SimNet {
         let http = request.url.starts_with("http://") || request.url.starts_with("https://");
         let ws = request.url.starts_with("ws://") || request.url.starts_with("wss://");
         let id = ReqId(self.next + 1);
+        #[cfg(feature = "js")]
+        let request_url = request.url.clone();
         let tx = self.stream_tx.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let (mut cmd, mut own_agent) = (None, None);
@@ -203,6 +214,10 @@ impl Net for SimNet {
             _ => return None,
         }
         self.next += 1;
+        #[cfg(feature = "js")]
+        if let Some(tape) = &mut self.tape {
+            tape.open(id.0, &request_url);
+        }
         self.streams.insert(
             id,
             Stream {
@@ -215,6 +230,10 @@ impl Net for SimNet {
     }
 
     fn send(&mut self, id: ReqId, message: Message) {
+        #[cfg(feature = "js")]
+        if let (Some(tape), Message::Text(text)) = (&mut self.tape, &message) {
+            tape.send(id.0, text);
+        }
         if let Some(Stream { cmd: Some(cmd), .. }) = self.streams.get(&id) {
             let _ = cmd.send(Cmd::Send(message));
         }
@@ -243,7 +262,28 @@ impl Net for SimNet {
             if matches!(event, StreamEvent::Closed(_)) {
                 self.streams.remove(&id);
             }
+            #[cfg(feature = "js")]
+            if let (Some(tape), StreamEvent::Message(Message::Text(text))) =
+                (&mut self.tape, &event)
+            {
+                tape.recv(id.0, text);
+            }
             return Some((id, event));
+        }
+    }
+}
+
+impl SimNet {
+    fn poll_inner(&mut self) -> Option<Completion> {
+        if let Some(next) = self.local.pop_front() {
+            return Some(next);
+        }
+        loop {
+            let next = self.rx.try_recv().ok()?;
+            self.in_flight.remove(&next.0);
+            if !self.cancelled.remove(&next.0) {
+                return Some(next);
+            }
         }
     }
 }

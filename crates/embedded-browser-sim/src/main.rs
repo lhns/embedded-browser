@@ -39,6 +39,8 @@ mod js;
 mod js_e2e;
 mod net;
 mod panel;
+#[cfg(feature = "js")]
+mod record;
 mod stream;
 
 use std::time::{Duration, Instant};

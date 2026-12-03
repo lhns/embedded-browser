@@ -7,8 +7,12 @@ const [wasmPath, ...args] = process.argv.slice(2);
 const wasi = new WASI({
   version: "preview1",
   args: ["measure", ...args],
-  env: {},
-  preopens: { "/repo": process.cwd() },
+  // ha-fit's switches (HA_FIT_TRACE, HA_FIT_PROBE) reach the run.
+  env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("HA_FIT_"))),
+  // ha-fit's tapes and scratch folders live outside the repo: HA_FIT_DATA is seen as /data.
+  preopens: process.env.HA_FIT_DATA
+    ? { "/repo": process.cwd(), "/data": process.env.HA_FIT_DATA }
+    : { "/repo": process.cwd() },
 });
 const module = await WebAssembly.compile(await readFile(wasmPath));
 const instance = await WebAssembly.instantiate(module, wasi.getImportObject());
