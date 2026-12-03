@@ -14,10 +14,10 @@ Date: 2026-12-03. The owner's goal (ADR 0019) is Home Assistant's dashboard on t
   - 500 entities: **29.4 / 29.0 MB** (29.7 / 29.3 with the per-block cost) at 33 MB.
 - **Against the pass line:** neither is safe (24 MB). At 125 entities the page works without margin, 1.1 MB under 29.6 MB at its peak. At 500 it sits on the line: 0.1 MB over at the peak, 0.3 MB under at rest.
 - **Worth building, in order:**
-  1. **Built-in Intl** (−19.3 MB at 125, −19.3 at 500): the one large lever. HA's Intl polyfills hold twice what PR #97 attributed to the time-zone table alone.
-  2. **Compiled code on storage** (−7.6 MB): merged in PR #96; only the board's store and secret are left.
+  1. **Built-in Intl** (−19.3 MB at 125 and at 500): the one large lever. HA's Intl polyfills hold twice what PR #97 attributed to the time-zone table alone.
+  2. **Compiled code on storage** (−7.6 MB at 125, −7.7 at 500): merged in PR #96; only the board's store and secret are left.
   3. **One-screen strip cache** (−1.2 MB): a board config value, free.
-  4. **IndexedDB in the store** (−0.5 MB): too small to justify weeks of work for memory; build it only if apps need it.
+  4. **IndexedDB in the store** (−0.5 MB at 125, −0.6 at 500): too small to justify weeks of work for memory; build it only if apps need it.
 - **Not worth building:**
   - **Allocator pools in `alloc.rs`:** QuickJS's small blocks never reach it. The fork already pools blocks up to 512 B in 4 KB arenas, and `alloc.rs` sees about 10 000 arenas. ESP-IDF's per-block cost on everything is 0.3 to 0.4 MB. PR #97's "10.9 MB allocator overhead" lives inside QuickJS's arenas (8-byte block headers that carry the GC fields, and partly used arenas).
   - **Plain data dropped and reloaded:** the bound is 0.2 to 0.6 MB (0.6 to 1.0 MB of QuickJS's own blocks), under the 3 MB kill number.
@@ -76,9 +76,9 @@ The single methods add up to −28.73 MB; composed they save −27.68. They over
 | configuration | `page_heap` | peak, requested / device | at rest, requested / device | Δ peak | JS heap | strips |
 |---|---|---|---|---|---|---|
 | **baseline: lazy bodies (today)** | **59.5** | **57.12 / 57.52** | **56.77 / 57.18** | — | 47.05 | 2.38 |
-@@E500STORE@@
+| 2. compiled code in the store (`store`) | 52 | 49.52 / 49.85 | 49.17 / 49.50 | −7.67 | 39.38 | 2.38 |
 | 3. built-in Intl (`intl`) | 40.5 | 37.81 / 38.18 | 37.46 / 37.83 | −19.34 | 27.74 | 2.38 |
-@@E500IDB@@
+| 4. IndexedDB in the store (`idb`) | 59 | 56.50 / 56.91 | 56.08 / 56.48 | −0.61 | 46.33 | 2.38 |
 | 6. one-screen strip cache (`strips`) | 59.5 | 55.92 / 56.32 | 55.57 / 55.98 | −1.20 | 47.05 | 1.19 |
 | **2+3+4+6 composed** | **33** | **29.42 / 29.73** | **29.02 / 29.33** | **−27.79** | 20.42 | 1.19 |
 
@@ -94,6 +94,8 @@ The single methods add up to −28.73 MB; composed they save −27.68. They over
 **The cap holds the page where #97 found it.** At each floor the pacer and the evictions ran as in PR #97: 8 collections (PR #97: 8), 12 eviction passes (14), no refused block (0). Just below each floor the dashboard comes up short (fewer elements, or fewer nodes after the tap), with no JS block refused: the page side sets the floor, as in PR #97.
 
 **Against PR #97 (i686, live):** the baseline floor is 58 MB against 57, the peak 55.75 MB against 54.74, at rest 55.43 against 53.33. JS heap at the floor 46.1 against 44.5, the page 6.9 against 6.5. wasm32 aligns `u64` to 8 like riscv32 (i686 packs it to 4), and "at rest" here keeps the dialog open; both make the replay the larger and the closer to the device.
+
+**Runs near a floor can be slow:** just under it, a page can spend minutes collecting (wasm), then fail its checks. Scripts still have a two-minute budget, and the search kills a run after 15 minutes as a fail; no run reached that here.
 
 **Repeatability:** the composed configuration at 31.5 MB run twice gave identical bytes, collections, evictions and body reads; the search's own run of the same cap differed by 0.01 MB at the peak (`Date.now` is still wall time).
 
