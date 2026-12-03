@@ -15,6 +15,7 @@ use super::dom_api::mutate;
 use super::events::data;
 use super::node::Wrapper;
 use super::table::{self, Argv, string, to_string, truthy};
+use super::wc;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -207,12 +208,16 @@ fn set<'js>(
         }
         Kind::Dataset => {
             let attr = data_name(&name);
+            let w = wc::watch(ctx, &s, Some(node), &attr)?;
             mutate(ctx, &s, &mut |d| d.set_attr(node, &attr, &v).map(|_| None))?;
+            wc::changed(ctx, &s, w)?;
         }
         Kind::ClassList if name == "value" => {
+            let w = wc::watch(ctx, &s, Some(node), "class")?;
             mutate(ctx, &s, &mut |d| {
                 d.set_attr(node, "class", &v).map(|_| None)
             })?;
+            wc::changed(ctx, &s, w)?;
         }
         Kind::ClassList => {}
     }
@@ -357,9 +362,11 @@ fn class_op<'js>(
     if cl.len() != before {
         let s = shared(ctx)?;
         let v = cl.join(" ");
+        let w = wc::watch(ctx, &s, Some(n), "class")?;
         mutate(ctx, &s, &mut |d: &mut dyn Dom| {
             d.set_attr(n, "class", &v).map(|_| None)
         })?;
+        wc::changed(ctx, &s, w)?;
     }
     match op {
         Op::Toggle => Ok(Value::new_bool(ctx.clone(), result)),
