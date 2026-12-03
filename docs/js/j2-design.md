@@ -1139,7 +1139,7 @@ General web features for pages built from web components (Lit and the like; Home
 - `:state()` and `:defined` (fork, above); slots, retargeting and real scoping (the engine's Shadow DOM, ADR 0017).
 - Form participation of form-associated elements (`FormData` from a form, `formResetCallback`, `formDisabledCallback`); `MutationObserver` stays a stub, so polyfills that need it (Lit does not) do not work.
 - `Event.composedPath` and `HTMLSlotElement` members, which HA uses; scoped registries (HA ships a polyfill that runs on top).
-- A smoke run of the real Lit (and of HA's bundle) on the host, to find the members it needs that the fixture does not use (section 14's list of unbound members: `replaceWith`, `ownerDocument`, ...).
+- ~~A smoke run of the real Lit (and of HA's bundle) on the host~~: done in [ha-stock-real-host.md](ha-stock-real-host.md) (2026-12-03). HA's stock frontend renders through the shim; the members it was missing are bound there.
 
 ## 19. ES modules and inserted scripts as built (`js-modules`, 2026-12-03)
 

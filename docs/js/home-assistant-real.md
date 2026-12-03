@@ -2,6 +2,8 @@
 
 Owner goal (2026-12-02): run Home Assistant's own frontend on the P4 panel. No proxy and no remote server. Load what matters first, leave the rest out or swap it to the SD card. This is the measurement before choosing a route. Date: 2026-12-02.
 
+**Update 2026-12-03:** the stock frontend has since run in the real browser on the host: [ha-stock-real-host.md](ha-stock-real-host.md) (it renders; 54.9 MB at 32-bit, far over the P4).
+
 It follows [home-assistant.md on branch `ha-design`](https://github.com/lhns/embedded-browser/blob/ha-design/docs/js/home-assistant.md) (PR #84, not merged). That doc called the real frontend a dead end because loading all 128 chunks of the default dashboard eagerly costs 11.27 MiB of QuickJS RAM at 32-bit. This doc measures what actually runs, what stays live, and what the page costs.
 
 **Test instance:** Home Assistant 2026.11.3 (frontend 20261028.8), the same image digest as `ha-design`, `default_config:` plus `demo:` (125 entities), in a fresh container `eb-ha`. It was removed afterwards with its image. No real install was contacted, and no token or HA code is committed.

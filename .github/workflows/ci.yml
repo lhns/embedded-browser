@@ -34,6 +34,9 @@ jobs:
       # The core's side of ES modules and inserted scripts (off in the workspace run above).
       - run: cargo clippy -p embedded-browser --all-targets --features js-modules -- -D warnings
       - run: cargo test -p embedded-browser --features js-modules
+      # The simulator with page scripts (`--js`, docs/js/ha-stock-real-host.md); off by default.
+      - run: cargo clippy -p embedded-browser-sim --all-targets --features js-lazy-functions -- -D warnings
+      - run: cargo test -p embedded-browser-sim --features js-lazy-functions
       # Inline SVG icons (the P4 boards' `svg`): its golden runs only with the feature.
       - run: cargo clippy -p embedded-browser --all-targets --features svg -- -D warnings
       - run: cargo test -p embedded-browser --features svg
