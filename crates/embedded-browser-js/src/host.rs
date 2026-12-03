@@ -25,6 +25,8 @@ mod bind;
 mod custom;
 mod dom_api;
 mod events;
+#[cfg(feature = "js-intl")]
+mod intl;
 #[cfg(feature = "js-modules")]
 mod modules;
 mod net;
