@@ -293,77 +293,99 @@ impl Collator {
         }
     }
 
-    fn elements(&self, s: &str) -> Vec<Ce> {
-        let chars: Vec<char> = s.chars().collect();
-        let mut out = Vec::with_capacity(chars.len());
-        let mut i = 0;
-        while i < chars.len() {
-            if self.numeric && chars[i].is_ascii_digit() {
-                let mut j = i;
-                while j < chars.len() && chars[j].is_ascii_digit() {
-                    j += 1;
-                }
-                let run: Vec<char> = chars[i..j]
-                    .iter()
-                    .copied()
-                    .skip_while(|c| *c == '0')
-                    .collect();
-                out.push(simple(G_DIGIT | run.len().min(0xFFFF) as u32, false, false));
-                for d in run {
-                    out.push(simple(
-                        G_DIGIT | 0x20000 | (d as u32 - '0' as u32),
-                        false,
-                        false,
-                    ));
-                }
-                i = j;
-                continue;
-            }
-            self.push_char(chars[i], false, &mut out);
-            i += 1;
+    /// The collation elements of `s`, made one character at a time.
+    fn elements<'a>(&'a self, s: &'a str) -> impl Iterator<Item = Ce> + 'a {
+        Elements {
+            c: self,
+            chars: s.chars(),
+            buf: Vec::new(),
+            pos: 0,
+            digits: 0,
         }
-        if self.ignore_punctuation {
-            out.retain(|c| !c.variable);
-        }
-        out
+        .filter(move |ce| !(self.ignore_punctuation && ce.variable))
     }
 
-    /// `compare(a, b)`: -1, 0 or 1. The strings are already `ToString`-converted.
+    /// `compare(a, b)`: -1, 0 or 1. The strings are already `ToString`-converted. Each level
+    /// walks both strings again through [`Collator::elements`], so the memory is constant
+    /// whatever the length (the work is linear).
     pub(crate) fn compare(&self, a: &str, b: &str) -> i32 {
-        let (x, y) = (self.elements(a), self.elements(b));
-        let prim = |v: &[Ce]| {
-            v.iter()
-                .filter(|c| c.p != 0)
-                .map(|c| c.p)
-                .collect::<Vec<_>>()
-        };
+        let (x, y) = (|| self.elements(a), || self.elements(b));
         let flip = self.case_first == "upper";
         let ord = |o: std::cmp::Ordering| o as i32;
-        let c = prim(&x).cmp(&prim(&y));
+        let c = x()
+            .filter(|c| c.p != 0)
+            .map(|c| c.p)
+            .cmp(y().filter(|c| c.p != 0).map(|c| c.p));
         if c.is_ne() || self.sensitivity == Sensitivity::Base {
             return ord(c);
         }
         if self.sensitivity != Sensitivity::Case {
-            let c = x.iter().map(|c| c.s).cmp(y.iter().map(|c| c.s));
+            let c = x().map(|c| c.s).cmp(y().map(|c| c.s));
             if c.is_ne() || self.sensitivity == Sensitivity::Accent {
                 return ord(c);
             }
         }
-        let case = |v: &[Ce]| {
-            v.iter()
-                .filter(|c| c.p != 0)
-                .map(|c| c.upper != flip)
-                .collect::<Vec<_>>()
-        };
         if self.sensitivity == Sensitivity::Case {
-            return ord(case(&x).cmp(&case(&y)));
+            let case = |s| {
+                let it = self.elements(s);
+                it.filter(|c| c.p != 0).map(move |c| c.upper != flip)
+            };
+            return ord(case(a).cmp(case(b)));
         }
-        let t = |v: &[Ce]| {
-            v.iter()
-                .map(|c| if flip { c.t ^ 2 } else { c.t })
-                .collect::<Vec<_>>()
-        };
-        ord(t(&x).cmp(&t(&y)))
+        let t = |c: Ce| if flip { c.t ^ 2 } else { c.t };
+        ord(x().map(t).cmp(y().map(t)))
+    }
+}
+
+/// The lazy [`Collator::elements`]: expansions of one character wait in `buf`, the digits of a
+/// numeric run (`kn`) are read from `chars` as they are due.
+struct Elements<'a> {
+    c: &'a Collator,
+    chars: std::str::Chars<'a>,
+    buf: Vec<Ce>,
+    pos: usize,
+    /// Digits of the numeric run still to come.
+    digits: usize,
+}
+
+impl Iterator for Elements<'_> {
+    type Item = Ce;
+
+    fn next(&mut self) -> Option<Ce> {
+        loop {
+            if let Some(ce) = self.buf.get(self.pos) {
+                self.pos += 1;
+                return Some(*ce);
+            }
+            if self.digits > 0 {
+                self.digits -= 1;
+                let d = self.chars.next()?;
+                return Some(simple(
+                    G_DIGIT | 0x20000 | (d as u32 - '0' as u32),
+                    false,
+                    false,
+                ));
+            }
+            self.buf.clear();
+            self.pos = 0;
+            let rest = self.chars.as_str();
+            let c = rest.chars().next()?;
+            if self.c.numeric && c.is_ascii_digit() {
+                // Leading zeros are dropped; the run's length comes first.
+                let zeros = rest.bytes().take_while(|b| *b == b'0').count();
+                let run = rest[zeros..]
+                    .bytes()
+                    .take_while(u8::is_ascii_digit)
+                    .count();
+                self.chars = rest[zeros..].chars();
+                self.digits = run;
+                self.buf
+                    .push(simple(G_DIGIT | run.min(0xFFFF) as u32, false, false));
+                continue;
+            }
+            self.chars.next();
+            self.c.push_char(c, false, &mut self.buf);
+        }
     }
 }
 

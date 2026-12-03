@@ -126,6 +126,11 @@ fn find3(
         .map(|i| &base[i])
 }
 
+/// The RangeError of a malformed code.
+fn invalid(code: &str) -> IntlError {
+    IntlError::range(format!("Invalid argument: {}", super::clip(code)))
+}
+
 impl DisplayNames {
     pub(crate) fn new(locales: &[String], o: &dyn OptionsSource) -> Result<Self> {
         let locales = locale::canonicalize_list(locales)?;
@@ -196,7 +201,7 @@ impl DisplayNames {
         let ok = (b.len() == 2 && b.iter().all(u8::is_ascii_alphabetic))
             || (b.len() == 3 && b.iter().all(u8::is_ascii_digit));
         if !ok {
-            return Err(IntlError::range(format!("Invalid argument: {code}")));
+            return Err(invalid(code));
         }
         let up = code.to_ascii_uppercase();
         Ok(match self.region_name(&up) {
@@ -207,7 +212,7 @@ impl DisplayNames {
 
     fn of_script(&self, code: &str) -> Result<Option<String>> {
         if code.len() != 4 || !code.bytes().all(|b| b.is_ascii_alphabetic()) {
-            return Err(IntlError::range(format!("Invalid argument: {code}")));
+            return Err(invalid(code));
         }
         let t = format!(
             "{}{}",
@@ -222,7 +227,7 @@ impl DisplayNames {
 
     fn of_currency(&self, code: &str) -> Result<Option<String>> {
         if code.len() != 3 || !code.bytes().all(|b| b.is_ascii_alphabetic()) {
-            return Err(IntlError::range(format!("Invalid argument: {code}")));
+            return Err(invalid(code));
         }
         let up = code.to_ascii_uppercase();
         let row = if self.gb() {
@@ -255,7 +260,7 @@ impl DisplayNames {
                 (3..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric())
             });
         if !ok {
-            return Err(IntlError::range(format!("Invalid argument: {code}")));
+            return Err(invalid(code));
         }
         let lower = code.to_ascii_lowercase();
         Ok(
@@ -268,7 +273,7 @@ impl DisplayNames {
 
     fn of_field(&self, code: &str) -> Result<Option<String>> {
         let Ok(i) = data::DATE_TIME_FIELDS.binary_search_by_key(&code, |e| e.0) else {
-            return Err(IntlError::range(format!("Invalid argument: {code}")));
+            return Err(invalid(code));
         };
         let base = data::DATE_TIME_FIELDS[i];
         let e = if self.gb() {
@@ -301,7 +306,7 @@ impl DisplayNames {
             || !t.keywords.is_empty()
             || t.private.is_some()
         {
-            return Err(IntlError::range(format!("Invalid argument: {code}")));
+            return Err(invalid(code));
         }
         let lang = t.language.as_str();
         let gb = self.gb();

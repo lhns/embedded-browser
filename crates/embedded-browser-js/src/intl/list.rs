@@ -30,9 +30,13 @@ impl ListFormat {
         })
     }
 
-    /// `formatToParts`: `element` and `literal` parts. The binding makes sure every item is a
-    /// string (TypeError otherwise).
-    pub(crate) fn format_to_parts<S: AsRef<str>>(&self, items: &[S]) -> Vec<Part> {
+    /// The items of `next` (`Ok(None)` ends them; an error aborts) as `element` and `literal`
+    /// pieces handed to `emit`, with two items of lookahead and no copy of the list.
+    fn walk<S: AsRef<str>, E>(
+        &self,
+        mut next: impl FnMut() -> core::result::Result<Option<S>, E>,
+        mut emit: impl FnMut(&'static str, &str),
+    ) -> core::result::Result<(), E> {
         let key = format!("{}-{}", self.kind, self.style);
         let pat = lookup(
             data::LIST,
@@ -43,30 +47,70 @@ impl ListFormat {
         .copied()
         .unwrap_or([", "; 4]);
         let [two, start, middle, end] = pat;
-        let n = items.len();
-        let mut out = Vec::new();
-        for (i, it) in items.iter().enumerate() {
-            if i > 0 {
-                let sep = match (n, i) {
-                    (2, _) => two,
-                    (_, 1) => start,
-                    (_, i) if i == n - 1 => end,
+        let Some(mut cur) = next()? else {
+            return Ok(());
+        };
+        let mut ahead = next()?;
+        let mut i = 0;
+        loop {
+            if !cur.as_ref().is_empty() {
+                emit("element", cur.as_ref());
+            }
+            let Some(following) = ahead.take() else {
+                return Ok(());
+            };
+            let after = next()?;
+            emit(
+                "literal",
+                match (i, after.is_none()) {
+                    (0, true) => two,
+                    (0, false) => start,
+                    (_, true) => end,
                     _ => middle,
-                };
-                out.push(Part::new("literal", sep));
-            }
-            if !it.as_ref().is_empty() {
-                out.push(Part::new("element", it.as_ref()));
-            }
+                },
+            );
+            cur = following;
+            ahead = after;
+            i += 1;
         }
-        out
+    }
+
+    /// `formatToParts` over items that can fail to arrive (the binding's iterator).
+    pub(crate) fn format_to_parts_with<S: AsRef<str>, E>(
+        &self,
+        next: impl FnMut() -> core::result::Result<Option<S>, E>,
+    ) -> core::result::Result<Vec<Part>, E> {
+        let mut out = Vec::new();
+        self.walk(next, |kind, text| out.push(Part::new(kind, text)))?;
+        Ok(out)
+    }
+
+    /// `format` over items that can fail to arrive: the text only, no parts.
+    pub(crate) fn format_with<S: AsRef<str>, E>(
+        &self,
+        next: impl FnMut() -> core::result::Result<Option<S>, E>,
+    ) -> core::result::Result<String, E> {
+        let mut out = String::new();
+        self.walk(next, |_, text| out.push_str(text))?;
+        Ok(out)
+    }
+
+    /// `formatToParts`: `element` and `literal` parts. Every item is a string (the binding
+    /// throws a TypeError otherwise).
+    pub(crate) fn format_to_parts<S: AsRef<str>>(&self, items: &[S]) -> Vec<Part> {
+        let mut it = items.iter();
+        match self.format_to_parts_with(|| Ok::<_, std::convert::Infallible>(it.next())) {
+            Ok(p) => p,
+            Err(e) => match e {},
+        }
     }
 
     pub(crate) fn format<S: AsRef<str>>(&self, items: &[S]) -> String {
-        self.format_to_parts(items)
-            .into_iter()
-            .map(|p| p.value)
-            .collect()
+        let mut it = items.iter();
+        match self.format_with(|| Ok::<_, std::convert::Infallible>(it.next())) {
+            Ok(p) => p,
+            Err(e) => match e {},
+        }
     }
 
     pub(crate) fn resolved(&self) -> Vec<(&'static str, ResolvedValue)> {

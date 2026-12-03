@@ -34,6 +34,8 @@ pub(crate) mod number;
 pub(crate) mod plural;
 pub(crate) mod relative;
 pub(crate) mod tz;
+#[cfg(test)]
+mod limits_tests;
 
 use std::fmt;
 
@@ -63,6 +65,15 @@ impl fmt::Display for IntlError {
 }
 
 pub(crate) type Result<T> = core::result::Result<T, IntlError>;
+
+/// `s` for an error message: at most 64 characters, so that hostile input is not copied into
+/// every error it causes.
+pub(crate) fn clip(s: &str) -> std::borrow::Cow<'_, str> {
+    match s.char_indices().nth(64) {
+        Some((i, _)) => format!("{}...", &s[..i]).into(),
+        None => s.into(),
+    }
+}
 
 /// The options bag, as the binding reads it. Each call is one `Get(options, name)` followed by
 /// the conversion; `Ok(None)` is `undefined`. The `Err` is an exception thrown by a getter or

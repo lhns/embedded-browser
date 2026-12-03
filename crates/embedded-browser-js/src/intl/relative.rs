@@ -59,7 +59,8 @@ impl RelativeTimeFormat {
         let singular = unit.strip_suffix('s').unwrap_or(unit);
         let Some(&unit_name) = UNITS.iter().find(|u| **u == singular) else {
             return Err(IntlError::range(format!(
-                "Invalid unit argument for format() '{unit}'"
+                "Invalid unit argument for format() '{}'",
+                super::clip(unit)
             )));
         };
         let key = format!("{unit_name}-{}", self.style);

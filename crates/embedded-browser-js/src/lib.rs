@@ -13,6 +13,8 @@ pub(crate) mod intl;
 #[cfg(feature = "js-lazy-functions")]
 pub mod lazy;
 mod quickjs;
+#[cfg(all(test, feature = "js-intl"))]
+mod testalloc;
 
 #[cfg(feature = "bench")]
 pub mod bench;

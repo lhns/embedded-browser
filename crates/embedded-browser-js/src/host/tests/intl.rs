@@ -1035,3 +1035,72 @@ fn lone_surrogates_are_replaced_not_thrown() {
         ],
     );
 }
+
+/// Hostile sizes: each finishes at once and fails (or is capped) as documented in
+/// docs/js/intl.md, instead of spinning where the watchdog cannot interrupt.
+#[test]
+fn hostile_sizes_are_capped() {
+    let mut p = page();
+    let started = std::time::Instant::now();
+    check(
+        &mut p,
+        &[
+            // Number strings over the caps read as the JS number.
+            (
+                "new Intl.NumberFormat('en').format('1'.repeat(1e6))",
+                "\u{221e}",
+            ),
+            (
+                "new Intl.NumberFormat('en').format('0x' + 'f'.repeat(1e5))",
+                "\u{221e}",
+            ),
+            (
+                "new Intl.NumberFormat('en').formatToParts('1e100000').length",
+                "1",
+            ),
+            // Locale lists: 1000 entries at most.
+            ("Intl.getCanonicalLocales({length: 4e9})", "RangeError: Too many locales (at most 1000)"),
+            ("Intl.getCanonicalLocales({length: 1001})", "RangeError: Too many locales (at most 1000)"),
+            ("Intl.getCanonicalLocales({length: 1000}).length", "0"),
+            (
+                "Intl.getCanonicalLocales(Array.from({length: 1000}, (_, i) => 'en-u-x' + i.toString(36).padStart(3, '0')).slice(0, 2))",
+                "[\"en-u-x000\",\"en-u-x001\"]",
+            ),
+            // Tags: 255 characters at most.
+            (
+                "Intl.getCanonicalLocales('en-' + 'a'.repeat(300)).length",
+                "RangeError: Incorrect locale information provided: en-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...",
+            ),
+            (
+                "new Intl.DisplayNames('en', {type: 'language'}).of('en-' + 'a'.repeat(1e6)).length",
+                "RangeError: Incorrect locale information provided: en-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...",
+            ),
+            (
+                "new Intl.DisplayNames('en', {type: 'region'}).of('a'.repeat(1e6)).length",
+                "RangeError: Invalid argument: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...",
+            ),
+            // Lists: 100000 items at most.
+            (
+                "new Intl.ListFormat('en').format(Array(100000).fill('x')).length",
+                "300002",
+            ),
+            (
+                "new Intl.ListFormat('en').format(Array(100001).fill('x')).length",
+                "RangeError: Too many list items (at most 100000)",
+            ),
+            (
+                "new Intl.ListFormat('en').format('x'.repeat(100001)).length",
+                "RangeError: Too many list items (at most 100000)",
+            ),
+            (
+                "new Intl.ListFormat('en').formatToParts(['a', 'b', 'c']).map(p => p.value).join('|')",
+                "a|, |b|, and |c",
+            ),
+            (
+                "'a'.repeat(1e6).localeCompare('a'.repeat(1e6) + 'b')",
+                "-1",
+            ),
+        ],
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
+}

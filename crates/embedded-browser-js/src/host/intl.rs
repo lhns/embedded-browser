@@ -384,6 +384,13 @@ fn locales<'js>(ctx: &Ctx<'js>, v: Value<'js>) -> Result<Vec<String>> {
     } else {
         len.clamp(0.0, 4_294_967_295.0)
     } as u32;
+    // The scan below cannot be interrupted: a length like 4e9 would spin for minutes.
+    if len as usize > MAX_LOCALES {
+        return Err(Exception::throw_range(
+            ctx,
+            &format!("Too many locales (at most {MAX_LOCALES})"),
+        ));
+    }
     let mut out = Vec::new();
     for i in 0..len {
         if !o.contains_key(i)? {
@@ -406,6 +413,12 @@ fn locales<'js>(ctx: &Ctx<'js>, v: Value<'js>) -> Result<Vec<String>> {
     }
     Ok(out)
 }
+
+/// The longest `locales` array-like read (V8 has no limit, but a page does not name more).
+const MAX_LOCALES: usize = 1000;
+
+/// The most items of a `ListFormat` list.
+const MAX_LIST_ITEMS: usize = 100_000;
 
 /// `Config::time_zone`: the default zone of date formats.
 fn default_zone(ctx: &Ctx) -> Result<String> {
@@ -438,41 +451,96 @@ fn required_date<'js>(ctx: &Ctx<'js>, v: Value<'js>) -> Result<f64> {
     to_number(ctx, v)
 }
 
-/// The strings of an iterable (`ListFormat`); a TypeError for a non-string item.
-fn string_list<'js>(ctx: &Ctx<'js>, v: Value<'js>) -> Result<Vec<String>> {
-    if v.is_undefined() {
-        return Ok(Vec::new());
+/// The strings of an iterable (`ListFormat`), one at a time (a TypeError for a non-string
+/// item, a RangeError past [`MAX_LIST_ITEMS`]): the formatter keeps no list.
+struct Items<'js> {
+    ctx: Ctx<'js>,
+    src: ItemSource<'js>,
+    count: usize,
+}
+
+enum ItemSource<'js> {
+    Done,
+    /// A string iterates its code points: the text and the offset of the next.
+    Text(String, usize),
+    Iter {
+        it: Value<'js>,
+        next: Value<'js>,
+    },
+}
+
+impl<'js> Items<'js> {
+    fn new(ctx: &Ctx<'js>, v: Value<'js>) -> Result<Self> {
+        let not_iterable = || Exception::throw_type(ctx, "list is not iterable");
+        let src = if v.is_undefined() {
+            ItemSource::Done
+        } else if v.is_string() {
+            ItemSource::Text(to_string_lossy(v)?, 0)
+        } else {
+            let o = v.as_object().ok_or_else(not_iterable)?;
+            let method: Value = o.get(rquickjs::Symbol::iterator(ctx.clone()))?;
+            if !method.is_function() {
+                return Err(not_iterable());
+            }
+            let it = call_fn(ctx, &method, &v, &[])?;
+            let it_obj = it.clone().into_object().ok_or_else(not_iterable)?;
+            let next: Value = prop(&it_obj, "next")?;
+            ItemSource::Iter { it, next }
+        };
+        Ok(Self {
+            ctx: ctx.clone(),
+            src,
+            count: 0,
+        })
     }
-    let not_iterable = || Exception::throw_type(ctx, "list is not iterable");
-    if v.is_string() {
-        // A string iterates its code points.
-        return Ok(to_string_lossy(v)?.chars().map(String::from).collect());
-    }
-    let Some(o) = v.as_object() else {
-        return Err(not_iterable());
-    };
-    let method: Value = o.get(rquickjs::Symbol::iterator(ctx.clone()))?;
-    if !method.is_function() {
-        return Err(not_iterable());
-    }
-    let it = call_fn(ctx, &method, &v, &[])?;
-    let it_obj = it.clone().into_object().ok_or_else(not_iterable)?;
-    let next: Value = prop(&it_obj, "next")?;
-    let mut out = Vec::new();
-    loop {
-        let step = call_fn(ctx, &next, &it, &[])?;
-        let step = step.into_object().ok_or_else(not_iterable)?;
-        if truthy(&prop(&step, "done")?) {
-            return Ok(out);
-        }
-        let value = prop(&step, "value")?;
-        if !value.is_string() {
-            return Err(Exception::throw_type(
+
+    fn next(&mut self) -> Result<Option<String>> {
+        let ctx = &self.ctx;
+        let item = match &mut self.src {
+            ItemSource::Done => return Ok(None),
+            ItemSource::Text(s, at) => {
+                let Some(c) = s[*at..].chars().next() else {
+                    return Ok(None);
+                };
+                *at += c.len_utf8();
+                c.to_string()
+            }
+            ItemSource::Iter { it, next } => {
+                let step = call_fn(ctx, next, it, &[])?;
+                let step = step
+                    .into_object()
+                    .ok_or_else(|| Exception::throw_type(ctx, "list is not iterable"))?;
+                if truthy(&prop(&step, "done")?) {
+                    return Ok(None);
+                }
+                let value = prop(&step, "value")?;
+                if !value.is_string() {
+                    return Err(Exception::throw_type(
+                        ctx,
+                        "Iterable yielded a non-String value",
+                    ));
+                }
+                to_string_lossy(value)?
+            }
+        };
+        self.count += 1;
+        if self.count > MAX_LIST_ITEMS {
+            return Err(Exception::throw_range(
                 ctx,
-                "Iterable yielded a non-String value",
+                &format!("Too many list items (at most {MAX_LIST_ITEMS})"),
             ));
         }
-        out.push(to_string_lossy(value)?);
+        Ok(Some(item))
+    }
+}
+
+/// The `ListFormat` of `this`, copied out: the items' iterator runs script, which must not
+/// find the instance borrowed.
+fn list_format<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<ListFormat> {
+    let cell = expect(ctx, this, Tag::Lf)?;
+    match &cell.borrow().kind {
+        Kind::Lf(f) => Ok((**f).clone()),
+        _ => Err(illegal(ctx)),
     }
 }
 
@@ -818,10 +886,9 @@ fn rtf_format_to_parts<'js>(
 }
 
 fn lf_format<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
-    let cell = expect(ctx, this, Tag::Lf)?;
-    let items = string_list(ctx, args.get(0))?;
-    formatter!(ctx, cell, Lf(f));
-    string(ctx, &f.format(&items))
+    let f = list_format(ctx, this)?;
+    let mut items = Items::new(ctx, args.get(0))?;
+    string(ctx, &f.format_with(|| items.next())?)
 }
 
 fn lf_format_to_parts<'js>(
@@ -829,10 +896,9 @@ fn lf_format_to_parts<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let cell = expect(ctx, this, Tag::Lf)?;
-    let items = string_list(ctx, args.get(0))?;
-    formatter!(ctx, cell, Lf(f));
-    parts_array(ctx, &f.format_to_parts(&items))
+    let f = list_format(ctx, this)?;
+    let mut items = Items::new(ctx, args.get(0))?;
+    parts_array(ctx, &f.format_to_parts_with(|| items.next())?)
 }
 
 fn dn_of<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {

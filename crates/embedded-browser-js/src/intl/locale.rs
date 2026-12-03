@@ -43,8 +43,15 @@ fn title(s: &str) -> String {
 }
 
 fn bad(tag: &str) -> IntlError {
-    IntlError::range(format!("Incorrect locale information provided: {tag}"))
+    IntlError::range(format!(
+        "Incorrect locale information provided: {}",
+        super::clip(tag)
+    ))
 }
+
+/// The longest language tag looked at: no valid tag is longer, and the checks below (duplicate
+/// variants, attributes and keys) are quadratic in the number of subtags.
+const MAX_TAG: usize = 255;
 
 /// `language` alias replacements; the replacement may carry a script.
 fn language_alias(l: &str) -> Option<(&'static str, Option<&'static str>)> {
@@ -130,6 +137,7 @@ impl LangTag {
     /// Parses and canonicalizes; RangeError when not a `unicode_locale_id`.
     pub(crate) fn parse(tag: &str) -> Result<LangTag> {
         if tag.is_empty()
+            || tag.len() > MAX_TAG
             || tag.starts_with('-')
             || tag.ends_with('-')
             || !tag.bytes().all(|b| b == b'-' || b.is_ascii_alphanumeric())
@@ -409,9 +417,10 @@ pub(crate) fn canonicalize(tag: &str) -> Result<String> {
 /// CanonicalizeLocaleList over the already collected strings: duplicates dropped, order kept.
 pub(crate) fn canonicalize_list<S: AsRef<str>>(tags: &[S]) -> Result<Vec<String>> {
     let mut out: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for t in tags {
         let c = canonicalize(t.as_ref())?;
-        if !out.contains(&c) {
+        if seen.insert(c.clone()) {
             out.push(c);
         }
     }

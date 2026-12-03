@@ -14,6 +14,12 @@ use std::cmp::Ordering;
 
 // ---- exact decimals ----
 
+/// Limits of exact string input (`Value::parse_string`): characters (after trimming), significant
+/// digits and the absolute value of the exponent. A BigInt is exact up to `MAX_LEN` digits.
+const MAX_LEN: usize = 4096;
+const MAX_DIGITS: usize = 1000;
+const MAX_EXP: i64 = 1000;
+
 /// What the binding hands in: a JS number, a BigInt (decimal digits with an optional sign), or a
 /// string (parsed as an exact StringNumericLiteral).
 #[derive(Debug, Clone, PartialEq)]
@@ -105,6 +111,9 @@ impl Value {
     pub(crate) fn from_input(i: &NumberInput) -> Value {
         match i {
             NumberInput::Number(x) => Value::from_f64(*x),
+            NumberInput::BigInt(s) if s.len() > MAX_LEN => {
+                Value::from_f64(s.parse::<f64>().unwrap_or(f64::NAN))
+            }
             NumberInput::BigInt(s) => {
                 let (neg, d) = match s.strip_prefix('-') {
                     Some(r) => (true, r),
@@ -117,7 +126,10 @@ impl Value {
         }
     }
 
-    /// StringToNumber, but exact (ToIntlMathematicalValue).
+    /// StringToNumber, but exact (ToIntlMathematicalValue) up to the caps below, `Number(s)`
+    /// beyond them: a string of more than [`MAX_LEN`] characters (after trimming), more than
+    /// [`MAX_DIGITS`] significant digits or an exponent past [`MAX_EXP`] has the value of the
+    /// JS number, so that no input makes the work or the memory grow with its length.
     pub(crate) fn parse_string(s: &str) -> Value {
         let t = s.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
         if t.is_empty() {
@@ -138,73 +150,95 @@ impl Value {
             _ => 10,
         };
         if radix != 10 {
-            let mut acc: Vec<u8> = Vec::new();
-            if body.len() == 2 {
-                return Value::Nan;
-            }
-            for c in body[2..].chars() {
-                let Some(dv) = c.to_digit(radix) else {
-                    return Value::Nan;
-                };
-                let mut carry = dv;
-                for d in acc.iter_mut().rev() {
-                    let v = u32::from(*d) * radix + carry;
-                    *d = (v % 10) as u8;
-                    carry = v / 10;
-                }
-                while carry > 0 {
-                    acc.insert(0, (carry % 10) as u8);
-                    carry /= 10;
-                }
-            }
-            return Value::Fin(Dec::from_digits(false, acc, 0));
+            return Value::parse_radix(&body[2..], radix);
         }
         let b = body.as_bytes();
-        let mut i = 0;
-        let mut digits: Vec<u8> = Vec::new();
-        let mut frac = 0i32;
-        let int_start = i;
-        while i < b.len() && b[i].is_ascii_digit() {
-            digits.push(b[i] - b'0');
-            i += 1;
-        }
-        let int_len = i - int_start;
+        let int_len = b.iter().take_while(|c| c.is_ascii_digit()).count();
+        let mut i = int_len;
         let mut frac_len = 0;
         if i < b.len() && b[i] == b'.' {
             i += 1;
-            while i < b.len() && b[i].is_ascii_digit() {
-                digits.push(b[i] - b'0');
-                frac += 1;
-                frac_len += 1;
-                i += 1;
-            }
+            frac_len = b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+            i += frac_len;
         }
         if int_len + frac_len == 0 {
             return Value::Nan;
         }
-        let mut e: i32 = 0;
+        let mantissa_end = i;
+        let mut exp: i64 = 0;
         if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
             i += 1;
-            let mut eneg = false;
+            let eneg = i < b.len() && b[i] == b'-';
             if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
-                eneg = b[i] == b'-';
                 i += 1;
             }
             let st = i;
             while i < b.len() && b[i].is_ascii_digit() {
+                exp = (exp * 10 + i64::from(b[i] - b'0')).min(1 << 40);
                 i += 1;
             }
             if st == i {
                 return Value::Nan;
             }
-            let v: i64 = body[st..i].parse().unwrap_or(i64::MAX);
-            let v = v.min(100_000) as i32;
-            e = if eneg { -v } else { v };
+            if eneg {
+                exp = -exp;
+            }
         }
         if i != b.len() {
             return Value::Nan;
         }
-        Value::Fin(Dec::from_digits(neg, digits, e - frac))
+        let mantissa = &b[..mantissa_end];
+        let lead = mantissa
+            .iter()
+            .filter(|c| **c != b'.')
+            .take_while(|c| **c == b'0')
+            .count();
+        let sig = int_len + frac_len - lead;
+        if t.len() > MAX_LEN || sig > MAX_DIGITS || exp.abs() > MAX_EXP {
+            let x = body.parse::<f64>().unwrap_or(f64::NAN);
+            return Value::from_f64(if neg { -x } else { x });
+        }
+        let digits = mantissa
+            .iter()
+            .filter(|c| **c != b'.')
+            .map(|c| c - b'0')
+            .collect();
+        Value::Fin(Dec::from_digits(neg, digits, exp as i32 - frac_len as i32))
+    }
+
+    /// The digits after `0x`, `0o` or `0b`, exact up to [`MAX_DIGITS`] decimal digits (one
+    /// pass over the input, the decimal digits least significant first), else the JS number.
+    fn parse_radix(digits: &str, radix: u32) -> Value {
+        if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+            return Value::Nan;
+        }
+        let as_f64 = || {
+            let x = digits.chars().fold(0.0, |acc, c| {
+                acc * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0))
+            });
+            Value::from_f64(x)
+        };
+        if digits.len() > MAX_LEN {
+            return as_f64();
+        }
+        let mut acc: Vec<u8> = Vec::new();
+        for c in digits.chars() {
+            let mut carry = c.to_digit(radix).unwrap_or(0);
+            for d in &mut acc {
+                let v = u32::from(*d) * radix + carry;
+                *d = (v % 10) as u8;
+                carry = v / 10;
+            }
+            while carry > 0 {
+                acc.push((carry % 10) as u8);
+                carry /= 10;
+            }
+            if acc.len() > MAX_DIGITS {
+                return as_f64();
+            }
+        }
+        acc.reverse();
+        Value::Fin(Dec::from_digits(false, acc, 0))
     }
 }
 
@@ -1172,7 +1206,9 @@ impl NumberFormat {
         }
     }
 
-    fn integer_parts(&self, int: &str) -> Vec<Part> {
+    /// The integer digits with their group separators; `flat` makes one part of them (for the
+    /// text of `format`, which does not need the pieces).
+    fn integer_parts(&self, int: &str, flat: bool) -> Vec<Part> {
         let n = int.len();
         let min = match self.grouping {
             Grouping::Off => usize::MAX,
@@ -1182,8 +1218,17 @@ impl NumberFormat {
         if n < min {
             return vec![Part::new("integer", int)];
         }
-        let mut out = Vec::new();
         let first = if n.is_multiple_of(3) { 3 } else { n % 3 };
+        if flat {
+            let mut text = String::with_capacity(n + n / 3 * data::NUM_GROUP.len());
+            text.push_str(&int[..first]);
+            for i in (first..n).step_by(3) {
+                text.push_str(data::NUM_GROUP);
+                text.push_str(&int[i..i + 3]);
+            }
+            return vec![Part::new("integer", text)];
+        }
+        let mut out = Vec::new();
         out.push(Part::new("integer", &int[..first]));
         let mut i = first;
         while i < n {
@@ -1244,7 +1289,7 @@ impl NumberFormat {
         }
     }
 
-    fn layers(&self, v: &Value) -> Layers {
+    fn layers(&self, v: &Value, flat: bool) -> Layers {
         let mut l = Layers::default();
         let (neg, zero, nan, num) = match v {
             Value::Nan => (false, false, true, None),
@@ -1258,7 +1303,7 @@ impl NumberFormat {
         let is_one = num.as_ref().is_some_and(|n| n.one);
         match (&num, v) {
             (Some(n), _) => {
-                l.body = self.integer_parts(&n.r.int);
+                l.body = self.integer_parts(&n.r.int, flat);
                 if !n.r.frac.is_empty() {
                     l.body.push(Part::new("decimal", data::NUM_DECIMAL));
                     l.body.push(Part::new("fraction", &n.r.frac));
@@ -1356,16 +1401,16 @@ impl NumberFormat {
         l
     }
 
-    fn parts_of(&self, v: &Value) -> Vec<Part> {
-        self.layers(v).all()
+    fn parts_of(&self, v: &Value, flat: bool) -> Vec<Part> {
+        self.layers(v, flat).all()
     }
 
     pub(crate) fn format(&self, x: &NumberInput) -> String {
-        text(&self.parts_of(&Value::from_input(x)))
+        text(&self.parts_of(&Value::from_input(x), true))
     }
 
     pub(crate) fn format_to_parts(&self, x: &NumberInput) -> Vec<Part> {
-        self.parts_of(&Value::from_input(x))
+        self.parts_of(&Value::from_input(x), false)
     }
 
     fn range_parts(&self, x: &NumberInput, y: &NumberInput) -> Result<Vec<Part>> {
@@ -1373,7 +1418,7 @@ impl NumberFormat {
         if vx == Value::Nan || vy == Value::Nan {
             return Err(IntlError::range("Invalid number value: NaN in formatRange"));
         }
-        let (l1, l2) = (self.layers(&vx), self.layers(&vy));
+        let (l1, l2) = (self.layers(&vx, false), self.layers(&vy, false));
         let tag = |mut v: Vec<Part>, s: &'static str| {
             for p in &mut v {
                 p.source = Some(s);
