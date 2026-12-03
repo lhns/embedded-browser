@@ -105,6 +105,25 @@ Date: 2026-11-28
 - **Without the feature the C is stock QuickJS-ng,** so builds that leave it off run the same engine as before.
 - **Bump rule:** on an rquickjs bump, new branches from its release commit and from its `quickjs` submodule commit, cherry-pick, re-pin all three manifests.
 
+## Amendment, 2026-12-03 (second): lazy bodies read from the store
+- **`lhns/quickjs-ng`**, branch `embedded-browser-patches`:
+  - `8fad0228`: split function records. A function is a header (with its body's offset and length) where its parent's constant pool holds it, and a body laid out depth first after the top-level function's, holding only its nested functions' headers; a lazy load reads exactly its own body (before: its whole record, nested records included). `JS_ReadObjectLazy` needs only the blob's head (`JSLazySource.head_len`, set for the compile hook) and reads the rest through the source; lazy blobs carry no checksum (their store checks integrity). A module is written with its record and read back as a new module def that replaces the parsed one, so a store can serve it whole; a module read from bytecode resolves its imports after the whole record is read (a cycle resolves the importer by name). All under `#ifdef QJS_LAZY_FUNCTIONS`.
+  - `2abc695b`: a lazy module record keeps its imports' attributes (`with { type: ... }`), which plain bytecode does not write (found by test262 in the forced build).
+- **`lhns/rquickjs`**, branch `embedded-browser-patches`:
+  - `b4db6d9a`: the submodule at `8fad0228`; rquickjs-sys declares `links = "quickjs"` and exports `source_hash` (the C sources, defines and target), which `embedded-browser-js` builds into its stored bytecode's build id.
+  - `1d9f7b39`: the submodule at `2abc695b`.
+- **Pin:** `1d9f7b39997e25260ca4ff29acb040510fb1d9ad` in the root manifest and both boards. No upstream contact.
+- **Why:** docs/js/j2-design.md section 21.
+
+## Amendment, 2026-12-03 (third): modules read from the store, after review
+- **`lhns/quickjs-ng` `66ecf41f`** (branch `embedded-browser-patches`, under `QJS_LAZY_FUNCTIONS`):
+  - a module is flagged while its bytecode is read, and `js_free_modules()` skips it: a nested resolve that failed (out of memory) freed the half-read importer, which the read then wrote into or freed again;
+  - once its imports resolve, other modules may hold it by name, so a failure marks it failed (resolved, evaluated with the exception) instead of freeing it;
+  - `JS_ResolveModuleLazy()`: resolves without the global free of unresolved modules, and marks the module (and any left resolved with an import missing) failed;
+  - a nested body that lies in the buffer being read is read from it, not through the store.
+- **`lhns/rquickjs` `932e6e1c`:** the submodule at `66ecf41f`.
+- **Pin:** `932e6e1c294aa07cd34851305b5cf88d028ab9b9` in the root manifest and every board manifest (`scripts/check-pins.py`). No upstream contact.
+
 ## Amendment, 2026-12-03: password masking
 - **Parley fork:** branch `text-mask`, one commit on `adf3664` (`embedded-browser-patches` can fast-forward to it). Pinned at `d65fb091e4dd0617bb83b49eea371a6b3547fe83`.
   - `d65fb091`: `PlainEditor::set_mask(Option<char>)`. The buffer, the layout and the selection hold one mask character per character, so caret, selection, hit-testing and the IME preedit follow what is drawn. A shadow `String` holds the real text and every buffer edit goes through one `splice`, which edits both. `text()` and `raw_text()` return the real text, `selected_text()` returns `None` (no copy or cut of a password), and `Debug` prints the real text nowhere.

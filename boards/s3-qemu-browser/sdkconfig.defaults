@@ -38,3 +38,8 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
 
 # QEMU only: the OpenCores Ethernet MAC that Espressif's QEMU emulates (-nic user,model=open_eth).
 CONFIG_ETH_USE_OPENETH=y
+
+# The browser's store (feature store-fat): FAT with long file names, its keys are up to 37
+# characters. No cost unless FATFS is linked.
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_MAX_LFN=64

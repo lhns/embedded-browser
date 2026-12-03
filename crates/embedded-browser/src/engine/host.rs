@@ -27,6 +27,7 @@ pub(super) struct HostEnv<'a, H> {
     pub(super) now_ms: u64,
     pub(super) room: usize,
     pub(super) script_bytes: usize,
+    pub(super) store_secret: Option<crate::StoreSecret>,
     pub(super) user_agent: &'a str,
 }
 
@@ -52,6 +53,7 @@ impl<H: ScriptHost> HostEnv<'_, H> {
             page: &js.url,
             script_bytes: self.script_bytes,
             nav: &mut js.nav,
+            store_secret: self.store_secret,
         };
         let logs = &mut *self.logs;
         let mut log = |line: LogLine| logs.push(line);
@@ -106,6 +108,7 @@ impl Engine {
             now_ms: now,
             room,
             script_bytes: self.config.limits.script_bytes,
+            store_secret: self.config.store_secret,
             user_agent: &self.config.user_agent,
         };
         let t0 = Instant::now();

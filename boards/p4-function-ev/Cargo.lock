@@ -858,6 +858,7 @@ dependencies = [
  "embedded-browser",
  "rquickjs",
  "rquickjs-sys",
+ "siphasher",
  "url",
 ]
 
@@ -2656,7 +2657,7 @@ dependencies = [
 [[package]]
 name = "rquickjs-sys"
 version = "0.14.0"
-source = "git+https://github.com/lhns/rquickjs?rev=1029d6301ef673f113f5a7ba5914a1da8e16062a#1029d6301ef673f113f5a7ba5914a1da8e16062a"
+source = "git+https://github.com/lhns/rquickjs?rev=932e6e1c294aa07cd34851305b5cf88d028ab9b9#932e6e1c294aa07cd34851305b5cf88d028ab9b9"
 dependencies = [
  "bindgen",
  "cc",
