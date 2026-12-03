@@ -16,9 +16,13 @@ harness = ["rquickjs/loader"]
 bench = ["harness"]
 # A `Net` that replays the corpus fixtures (`replay`), for tools/measure; tests have it always.
 replay = []
+# ES modules (`<script type="module">`, `import`, `import()`, `import.meta`) and the script
+# elements JS inserts (docs/js/j2-design.md, section 19). Off: as before, modules are skipped
+# and inserted scripts never run. Off on the S3 (flash).
+js-modules = ["embedded-browser/js-modules"]
 # For cross builds (ESP32), where no pre-generated bindings exist.
 bindgen = ["rquickjs/bindgen"]
-# Web components in the J2 host (docs/js/j2-design.md section 18), each off by default and off
+# Web components in the J2 host (docs/js/j2-design.md section 19), each off by default and off
 # on the S3 (flash). `customElements`, reactions and `ElementInternals`:
 js-custom-elements = []
 # `document.createTreeWalker`, `NodeFilter`, `importNode`, `adoptNode` and the element members

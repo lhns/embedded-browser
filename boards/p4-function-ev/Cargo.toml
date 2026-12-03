@@ -30,6 +30,8 @@ qemu = []
 # (docs/js/j2-design.md). `js-bench` adds the device measurement suite (docs/js/quickjs-emulated.md).
 js = ["dep:embedded-browser-js"]
 js-bench = ["js", "embedded-browser-js/bench"]
+# ES modules and inserted scripts (docs/js/j2-design.md, section 19).
+js-modules = ["js", "embedded-browser-js/js-modules"]
 # Speed estimate (docs/m1/p4-speed-estimate.md): after the hello page (and JS), the core
 # engine runs the corpus through its speed suite and prints per-phase times. Under QEMU
 # -icount they are instruction counts. Emulator runs only; never in hardware images.

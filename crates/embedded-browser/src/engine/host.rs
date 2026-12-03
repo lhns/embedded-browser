@@ -49,6 +49,8 @@ impl<H: ScriptHost> HostEnv<'_, H> {
         let mut io = HostIo {
             net: &mut *self.net,
             streams: &mut js.streams,
+            #[cfg(feature = "js-modules")]
+            scripts: &mut js.host_scripts,
             page: &js.url,
             script_bytes: self.script_bytes,
             nav: &mut js.nav,
@@ -187,8 +189,30 @@ impl Engine {
     ) {
         if let Some(slot) = self.js.script_reqs.remove(&id) {
             let src = self.js.scripts[slot].src.clone().unwrap_or_default();
+            let module = self.js.scripts[slot].module;
             let source = match result {
-                Ok(r) if r.status < 400 => Ok(String::from_utf8_lossy(&r.body).into_owned()),
+                // Module code must be JavaScript when the server says what it is (a JSON or
+                // HTML answer is not run), as for the host's fetches.
+                Ok(r)
+                    if module
+                        && r.status < 400
+                        && r.content_type.as_deref().is_some_and(|t| {
+                            let t = t.to_ascii_lowercase();
+                            !(t.contains("javascript") || t.contains("ecmascript"))
+                        }) =>
+                {
+                    Err(format!(
+                        "not JavaScript ({})",
+                        r.content_type.unwrap_or_default()
+                    ))
+                }
+                Ok(r) if r.status < 400 => {
+                    // A module's imports resolve against where redirects led.
+                    if self.js.scripts[slot].module && !r.url.is_empty() {
+                        self.js.scripts[slot].src = Some(r.url.clone());
+                    }
+                    Ok(String::from_utf8_lossy(&r.body).into_owned())
+                }
                 Ok(r) => Err(format!("HTTP {}", r.status)),
                 Err(e) => Err(e.to_string()),
             };
@@ -200,6 +224,17 @@ impl Engine {
             return;
         }
         if !self.js.running() {
+            return;
+        }
+        // Script code follows the `src` rule (any origin, as stored): only its own fetches.
+        if let Some(i) = self.js.host_scripts.iter().position(|&s| s == id) {
+            self.js.host_scripts.swap_remove(i);
+            let max = self.config.limits.script_bytes;
+            let result = match result {
+                Ok(r) if r.body.len() > max => Err(NetError::TooLarge),
+                r => r,
+            };
+            self.call_host(net, host, |h, cx| h.on_response(cx, id, result));
             return;
         }
         // Scripts see the network as it is: no stored copy for a failed request, and no
@@ -316,7 +351,7 @@ impl Engine {
     fn collect_scripts(&mut self, net: &mut dyn Net) {
         let Some(doc) = self.doc.as_ref() else { return };
         let mut notes = Vec::new();
-        let mut slots = dom::collect(doc, &self.js.url, &mut notes);
+        let mut slots = dom::collect(doc, &self.js.url, &mut notes, self.script_modules);
         for n in notes {
             self.log(LogLevel::Warn, &n);
         }
@@ -360,8 +395,9 @@ impl Engine {
         self.js.running()
     }
 
-    pub fn set_scripts(&mut self, on: bool, meter: Option<JsMeter>) {
+    pub fn set_scripts(&mut self, on: bool, meter: Option<JsMeter>, modules: bool) {
         self.scripts_on = on;
+        self.script_modules = on && modules && cfg!(feature = "js-modules");
         self.meter = meter.unwrap_or_default();
     }
 

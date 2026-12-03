@@ -25,6 +25,8 @@ mod bind;
 mod custom;
 mod dom_api;
 mod events;
+#[cfg(feature = "js-modules")]
+mod modules;
 mod net;
 mod node;
 #[cfg(feature = "js-shadow-shim")]
@@ -149,6 +151,22 @@ impl QuickJsHost {
         self.page.as_ref().map(|p| p.engine.heap().peak)
     }
 
+    /// Modules the loader was asked for that were not fetched first, and modules compiled
+    /// inside another one's compile (tests).
+    #[cfg(all(test, feature = "js-modules"))]
+    pub(crate) fn module_counts(&self) -> (usize, usize) {
+        self.page.as_ref().map_or((0, 0), |p| {
+            let m = p.shared.modules.borrow();
+            (m.misses, m.nested)
+        })
+    }
+
+    /// Time spent compiling the current page's scripts and modules (it does not count
+    /// against a script's or callback's budget, only against the load budget).
+    pub fn compile_time(&self) -> Option<Duration> {
+        self.page.as_ref().map(|p| p.shared.compile.get())
+    }
+
     /// The JS heap in use, by the engine's own accounting.
     pub fn heap_bytes(&self) -> Option<usize> {
         self.page.as_ref().map(|p| p.engine.heap().current)
@@ -163,6 +181,8 @@ impl QuickJsHost {
         if let Some(reason) = reason {
             // Its requests and streams end with it.
             page.shared.net.borrow_mut().abort_all(cx);
+            #[cfg(feature = "js-modules")]
+            page.shared.modules.borrow().abort_all(cx);
             // The detached nodes JS made or detached go with the scripts.
             node::release_all(&page.shared, &mut *cx.dom);
             self.page = None;
@@ -201,6 +221,13 @@ pub(crate) struct Shared {
     /// A binding's panic, resumed once the entry is back in Rust (unwinding cannot cross
     /// QuickJS's frames).
     panic: Cell<Option<Box<dyn std::any::Any + Send>>>,
+    /// The engine's own deadline (its interrupt handler's), moved with `deadline`.
+    engine_deadline: Rc<Cell<Option<Instant>>>,
+    /// Time spent compiling the page's scripts and modules.
+    compile: Cell<Duration>,
+    /// The page's modules and the scripts waiting to run (`modules.rs`).
+    #[cfg(feature = "js-modules")]
+    modules: RefCell<modules::Modules>,
 }
 
 impl Shared {
@@ -221,8 +248,21 @@ impl Shared {
         self.with_cx(|cx| (cx.log)(LogLine::new(level, message)));
     }
 
+    /// A compile took `took`: it does not count against the entry's time (the parser cannot
+    /// be interrupted, and `script_bytes` bounds it), so the deadline moves by as much. The
+    /// load budget still counts it.
+    pub(crate) fn compiled(&self, took: Duration) {
+        self.compile.set(self.compile.get() + took);
+        if let Some(d) = self.deadline.get() {
+            self.deadline.set(Some(d + took));
+            self.engine_deadline.set(Some(d + took));
+        }
+    }
+
     /// Drops every value that roots JS objects, so the context can be freed.
     fn clear(&self) {
+        #[cfg(feature = "js-modules")]
+        self.modules.borrow_mut().clear(&self.meter);
         self.timers.borrow_mut().clear_all();
         self.dom.borrow_mut().clear();
         self.net.borrow_mut().clear();
@@ -240,6 +280,9 @@ struct Page {
     load_time: Duration,
     /// Engine clock of the latest interrupted entries, at most `HostOptions::interrupts`.
     interrupts: Vec<u64>,
+    /// Engine clock and compile time of the entries after load that compiled, within a
+    /// minute.
+    compiles: Vec<(u64, Duration)>,
     meter: JsMeter,
     /// The engine clock at the last periodic collection, and whether JS ran since.
     last_gc: u64,
@@ -259,6 +302,8 @@ struct Entry {
     elapsed: Duration,
     out_of_memory: bool,
     interrupted: bool,
+    /// Time it spent compiling (outside its budget, `Shared::compiled`).
+    compile: Duration,
     /// The engine clock at the entry.
     at_ms: u64,
 }
@@ -292,6 +337,10 @@ impl Page {
             web: RefCell::new(web::Web::default()),
             memory: memory.clone(),
             panic: Cell::new(None),
+            engine_deadline: engine.deadline_cell(),
+            compile: Cell::new(Duration::ZERO),
+            #[cfg(feature = "js-modules")]
+            modules: RefCell::default(),
         });
         engine
             .context()
@@ -303,6 +352,7 @@ impl Page {
             loading: true,
             load_time: Duration::ZERO,
             interrupts: Vec::new(),
+            compiles: Vec::new(),
             meter: meter.clone(),
             last_gc: 0,
             ran: false,
@@ -343,6 +393,7 @@ impl Page {
         let deadline = start + Duration::from_millis(budget_ms.into());
         self.engine.set_deadline(Some(deadline));
         shared.deadline.set(Some(deadline));
+        let compiled = shared.compile.get();
         let mut end = Entry {
             at_ms: cx.now_ms,
             ..Entry::default()
@@ -356,11 +407,14 @@ impl Page {
                 report(&ctx, &shared);
             }
             run_jobs(&ctx, &shared);
+            #[cfg(feature = "js-modules")]
+            modules::take_inserted(&ctx, &shared);
         });
         self.engine.set_deadline(None);
         shared.deadline.set(None);
         end.out_of_memory = shared.out_of_memory.replace(false);
         end.elapsed = start.elapsed();
+        end.compile = shared.compile.get().saturating_sub(compiled);
         end.interrupted = self.engine.take_interrupted();
         if let Some(panic) = shared.panic.take() {
             std::panic::resume_unwind(panic);
@@ -370,10 +424,28 @@ impl Page {
 
     /// The stop policy after an entry; `Some(reason)` when the page's scripts must stop.
     fn check(&mut self, end: Entry, options: &HostOptions) -> Option<String> {
+        #[cfg(feature = "js-modules")]
+        if self.shared.modules.borrow().broken {
+            return Some("out of memory while loading modules".into());
+        }
         if self.loading {
             self.load_time += end.elapsed;
             if self.load_time > Duration::from_millis(options.load_ms.into()) {
                 return Some(format!("over the {} ms load budget", options.load_ms));
+            }
+        } else if !end.compile.is_zero() {
+            // Compiling is outside the entries' budgets, so after load it has an allowance of
+            // its own: `load_ms` within a minute (a page that inserts a large script on every
+            // timer would otherwise compile forever).
+            let since = end.at_ms.saturating_sub(INTERRUPT_WINDOW_MS);
+            self.compiles.retain(|&(t, _)| t >= since);
+            self.compiles.push((end.at_ms, end.compile));
+            let total: Duration = self.compiles.iter().map(|&(_, d)| d).sum();
+            if total > Duration::from_millis(options.load_ms.into()) {
+                return Some(format!(
+                    "compiled for over {} ms within a minute",
+                    options.load_ms
+                ));
             }
         }
         if end.interrupted {
@@ -400,13 +472,16 @@ impl Page {
         None
     }
 
+    #[cfg(not(feature = "js-modules"))]
     fn eval(&mut self, cx: &mut HostCx, budget_ms: u32, script: &PageScript, n: usize) -> Entry {
         let name = script
             .src
             .clone()
             .unwrap_or_else(|| format!("inline script {n}"));
         let source = script.source.as_str();
-        self.enter(cx, budget_ms, |ctx, _| eval_script(ctx, &name, source))
+        self.enter(cx, budget_ms, |ctx, shared| {
+            eval_script(ctx, shared, &name, source)
+        })
     }
 }
 
@@ -440,28 +515,45 @@ impl Drop for Lent<'_> {
     }
 }
 
-/// Compiles and runs a classic script in the global scope.
-fn eval_script(ctx: &Ctx, name: &str, source: &str) -> rquickjs::Result<()> {
-    let csrc = std::ffi::CString::new(source)
-        .map_err(|_| rquickjs::Exception::throw_syntax(ctx, "script contains NUL"))?;
-    let cname = std::ffi::CString::new(name.replace('\0', ""))
-        .map_err(|_| rquickjs::Exception::throw_internal(ctx, "bad script name"))?;
-    // SAFETY: csrc and cname are NUL-terminated; the result is owned and freed by Value.
-    let r = unsafe {
-        let raw = qjs::JS_Eval(
-            ctx.as_raw().as_ptr(),
-            csrc.as_ptr(),
-            source.len() as _,
-            cname.as_ptr(),
-            qjs::JS_EVAL_TYPE_GLOBAL as i32,
-        );
-        Value::from_raw(ctx.clone(), raw)
-    };
+/// Compiles and runs a classic script in the global scope. The compile does not count
+/// against the entry's budget (`Shared::compiled`).
+fn eval_script(ctx: &Ctx, shared: &Shared, name: &str, source: &str) -> rquickjs::Result<()> {
+    let t = Instant::now();
+    let f = compile(ctx, name, source, qjs::JS_EVAL_TYPE_GLOBAL);
+    shared.compiled(t.elapsed());
+    let f = f.ok_or(rquickjs::Error::Exception)?;
+    // SAFETY: JS_EvalFunction takes the function; the result is owned and freed by Value.
+    let r = unsafe { Value::from_raw(ctx.clone(), qjs::JS_EvalFunction(ctx.as_raw().as_ptr(), f)) };
     if r.is_exception() {
         Err(rquickjs::Error::Exception)
     } else {
         Ok(())
     }
+}
+
+/// Compiles without running (`kind`: `JS_EVAL_TYPE_GLOBAL` or `_MODULE`); `None` with the
+/// exception pending. A module's value belongs to QuickJS's module list, a script's to the
+/// caller.
+fn compile(ctx: &Ctx, name: &str, source: &str, kind: u32) -> Option<qjs::JSValue> {
+    let (Ok(src), Ok(name)) = (
+        std::ffi::CString::new(source),
+        std::ffi::CString::new(name.replace('\0', "")),
+    ) else {
+        let _ = rquickjs::Exception::throw_syntax(ctx, "script contains NUL");
+        return None;
+    };
+    // SAFETY: NUL-terminated input; the value is checked before use.
+    let v = unsafe {
+        qjs::JS_Eval(
+            ctx.as_raw().as_ptr(),
+            src.as_ptr(),
+            source.len() as _,
+            name.as_ptr(),
+            (kind | qjs::JS_EVAL_FLAG_COMPILE_ONLY) as i32,
+        )
+    };
+    // SAFETY: a value just returned.
+    (!unsafe { qjs::JS_IsException(v) }).then_some(v)
 }
 
 /// Logs the pending exception; a null one is out of memory.
@@ -496,21 +588,10 @@ fn run_jobs(ctx: &Ctx, shared: &Shared) {
     }
 }
 
-impl ScriptHost for QuickJsHost {
-    fn start(&mut self, cx: &mut HostCx, scripts: &[PageScript]) {
-        self.page = None;
-        let mut page = match Page::new(&self.options, &self.meter, &self.memory) {
-            Ok(p) => p,
-            Err(e) => {
-                (cx.log)(LogLine::new(
-                    LogLevel::Error,
-                    format!("js: no context: {e}"),
-                ));
-                return;
-            }
-        };
-        page.last_gc = cx.now_ms;
-        page.shared.dom.borrow().ready.set(1);
+impl QuickJsHost {
+    /// The page's classic scripts in order, then `DOMContentLoaded`.
+    #[cfg(not(feature = "js-modules"))]
+    fn run_classic(&mut self, cx: &mut HostCx, page: Page, scripts: &[PageScript]) {
         self.page = Some(page);
         for (n, script) in scripts.iter().enumerate() {
             let Some(page) = self.page.as_mut() else {
@@ -529,6 +610,35 @@ impl ScriptHost for QuickJsHost {
             events::fire(ctx, shared, "DOMContentLoaded", &[doc], true).map(drop)
         });
         self.settle(cx, end);
+    }
+}
+
+impl ScriptHost for QuickJsHost {
+    fn start(&mut self, cx: &mut HostCx, scripts: &[PageScript]) {
+        self.page = None;
+        let mut page = match Page::new(&self.options, &self.meter, &self.memory) {
+            Ok(p) => p,
+            Err(e) => {
+                (cx.log)(LogLine::new(
+                    LogLevel::Error,
+                    format!("js: no context: {e}"),
+                ));
+                return;
+            }
+        };
+        page.last_gc = cx.now_ms;
+        page.shared.dom.borrow().ready.set(1);
+        // Modules: the scripts run in order as their graphs come in (`run_scripts`), also
+        // from `run_tasks`.
+        #[cfg(feature = "js-modules")]
+        {
+            modules::install(&page, cx);
+            modules::page_items(&page.shared, cx, scripts);
+            self.page = Some(page);
+            self.run_scripts(cx, 0);
+        }
+        #[cfg(not(feature = "js-modules"))]
+        self.run_classic(cx, page, scripts);
         if let Some(page) = self.page.as_mut() {
             page.after(cx, false);
         }
@@ -536,6 +646,10 @@ impl ScriptHost for QuickJsHost {
 
     fn dispatch(&mut self, cx: &mut HostCx, event: &DomEvent, path: &[NodeHandle]) -> Outcome {
         let mut outcome = Outcome::default();
+        #[cfg(feature = "js-modules")]
+        if self.hold_load(event, path) {
+            return outcome;
+        }
         let Some(page) = self.page.as_mut() else {
             return outcome;
         };
@@ -562,6 +676,14 @@ impl ScriptHost for QuickJsHost {
 
     fn on_response(&mut self, _cx: &mut HostCx, id: ReqId, result: Result<Response, NetError>) {
         // Queued; `run_tasks` runs it (a JS task, within the tick's budget).
+        #[cfg(feature = "js-modules")]
+        let result = match &self.page {
+            Some(p) => match modules::response_or(&p.shared, _cx, id, result) {
+                Some(r) => r,
+                None => return,
+            },
+            None => result,
+        };
         if let Some(page) = &self.page {
             page.shared.net.borrow_mut().response(id, result);
         }
@@ -577,13 +699,15 @@ impl ScriptHost for QuickJsHost {
         let start = Instant::now();
         let budget = Duration::from_millis(budget_ms.into());
         let now = cx.now_ms;
+        #[cfg(feature = "js-modules")]
+        self.run_scripts(cx, budget_ms);
         #[cfg(test)]
         for source in std::mem::take(&mut self.test_eval) {
             let Some(page) = self.page.as_mut() else {
                 return;
             };
-            let end = page.enter(cx, self.options.script_ms, |ctx, _| {
-                eval_script(ctx, "test", &source)
+            let end = page.enter(cx, self.options.script_ms, |ctx, shared| {
+                eval_script(ctx, shared, "test", &source)
             });
             self.settle(cx, end);
         }
@@ -619,6 +743,9 @@ impl ScriptHost for QuickJsHost {
             });
             self.settle(cx, end);
         }
+        // Module evaluations that this tick's callbacks may have finished.
+        #[cfg(feature = "js-modules")]
+        self.poll_modules(cx);
         if let Some(page) = self.page.as_mut() {
             page.after(cx, true);
         }
@@ -628,6 +755,11 @@ impl ScriptHost for QuickJsHost {
         let shared = &self.page.as_ref()?.shared;
         let timer = shared.timers.borrow().next_due();
         let net = shared.net.borrow().next_wake(shared.now.get());
+        // Scripts or modules ready to run or compile: the next tick, at once.
+        #[cfg(feature = "js-modules")]
+        if shared.modules.borrow().busy() {
+            return Some(shared.now.get());
+        }
         timer.into_iter().chain(net).min()
     }
 
@@ -643,6 +775,11 @@ impl ScriptHost for QuickJsHost {
         if let Some(page) = &self.page {
             page.engine.gc();
         }
+    }
+
+    #[cfg(feature = "js-modules")]
+    fn modules(&self) -> bool {
+        true
     }
 }
 
@@ -679,3 +816,9 @@ mod soak_tests;
 
 #[cfg(test)]
 mod safety_tests;
+
+#[cfg(all(test, feature = "js-modules"))]
+mod module_tests;
+
+#[cfg(test)]
+mod compile_tests;
