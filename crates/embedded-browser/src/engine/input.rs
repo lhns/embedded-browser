@@ -452,6 +452,7 @@ impl Engine {
                 script_bytes,
                 store_secret,
                 user_agent: &self.config.user_agent,
+                time_zone: &self.config.time_zone,
             }),
         };
         EventDriver::new(doc, handler).handle_ui_event(event);
