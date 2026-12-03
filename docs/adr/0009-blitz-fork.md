@@ -108,8 +108,19 @@ Date: 2026-11-28
 ## Amendment, 2026-12-03: password masking
 - **Parley fork:** branch `text-mask`, one commit on `adf3664` (`embedded-browser-patches` can fast-forward to it). Pinned at `d65fb091e4dd0617bb83b49eea371a6b3547fe83`.
   - `d65fb091`: `PlainEditor::set_mask(Option<char>)`. The buffer, the layout and the selection hold one mask character per character, so caret, selection, hit-testing and the IME preedit follow what is drawn. A shadow `String` holds the real text and every buffer edit goes through one `splice`, which edits both. `text()` and `raw_text()` return the real text, `selected_text()` returns `None` (no copy or cut of a password), and `Debug` prints the real text nowhere.
-- **Blitz patch, pin now `76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c`** (blitz-dom; branch `password-mask`, one commit on `image-natural-size`):
+- **Blitz patch, pin before Shadow DOM `76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c`** (blitz-dom; branch `password-mask`, one commit on `image-natural-size`):
   - `76c534f5`: `create_text_editor` sets the mask (U+2022) for a single-line `input type=password` and clears it for any other type, so a "show password" toggle works both ways. The Blitz fork's own Parley pin moves to `d65fb091`.
 - **Wiring:** the Blitz pin and the Parley pin in the root manifest and every board manifest (`scripts/check-pins.py`).
 - **Why:** every site's `type=password` field drew its text in clear (a defect). Masking in the editor, not in paint, keeps one text model: form submission, `change` events and the core's value reads (`editor.text()`) are unchanged and see the real value.
 - **Bump rule:** as for Blitz and Parley above; the Parley commit touches only `editing/editor.rs`.
+
+## Amendment, 2026-12-03: Shadow DOM
+- **Blitz patch, pin now `be4697a550b059c375c1df0e851f1086864b2dc4`** (blitz-dom; branch `shadow-dom`, four commits on `password-mask` (`76c534f5`)):
+  - `9e9d5962`: Shadow DOM behind the feature (roots, slots, scoped styles, constructable sheets, `:defined`, `:state()`).
+  - `23bcea9e`: styles dropped outside the flat tree; flat-tree walks.
+  - `7a381071`: `slotted_nodes`, freed ids, `<link>` and `:host-context`.
+  - `be4697a5`: `:host-context` ancestors through a hidden state.
+  - All of it is behind `blitz-dom/shadow-dom`, off by default, so builds without the feature are unchanged.
+- **Wiring:** the same Blitz pin in the root manifest and every board manifest (`scripts/check-pins.py`).
+- **Why:** ADR 0020.
+- **Bump rule:** as for Blitz above.
