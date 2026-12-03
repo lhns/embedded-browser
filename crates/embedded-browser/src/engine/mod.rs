@@ -52,6 +52,7 @@ mod render;
 #[cfg(any(test, feature = "alloc-tag"))]
 pub use self::cut::CUT_SHORT_ID;
 
+pub(crate) use self::damage::page_position;
 pub(crate) use self::load::font_ctx;
 #[cfg(test)]
 pub(crate) use self::render::RASTERS;

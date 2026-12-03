@@ -1339,11 +1339,12 @@ impl Dom for DomFacade<'_> {
         {
             return None;
         }
-        let p = n.absolute_position(0.0, 0.0);
+        // A box whose layout parent is gone has no place; Blitz's own walk would panic.
+        let (x, y) = crate::engine::page_position(self.doc, n)?;
         let s = n.final_layout().size;
         Some(DomRect {
-            x: p.x,
-            y: p.y,
+            x,
+            y,
             width: s.width,
             height: s.height,
         })
