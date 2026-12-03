@@ -87,4 +87,4 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
 # bodies out of RAM until their first call, and QJS_COMPACT_ARENA (with it, ADR 0021) drops the
 # arena's header per block. Without the feature the C is stock QuickJS-ng.
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "df6c48c9cf676a9a804161810085d4023b9c3cd8" }
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "b41dcfc3ab8b27ce9db2869d4b5cfa232f1b5d65" }
