@@ -43,6 +43,8 @@ js-web-components = ["js-custom-elements", "js-dom-traversal", "js-shadow-shim"]
 embedded-browser = { path = "../embedded-browser" }
 # URL, URLSearchParams and FormData encoding; the core links it already.
 url = "2"
+# crypto.getRandomValues and randomUUID: fresh OS entropy per call (esp_fill_random on the boards).
+getrandom = "0.4"
 # Bundles quickjs-ng (0.16.2 in rquickjs-sys 0.14.0) with pre-generated bindings for
 # x86_64 Windows/Linux and i686 Linux, so no clang/bindgen is needed on those hosts.
 rquickjs = { version = "0.14.0", default-features = false, features = ["std", "allocator"] }

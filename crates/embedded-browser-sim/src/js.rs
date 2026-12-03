@@ -105,20 +105,6 @@ fn size(v: &str) -> Result<usize, String> {
         .ok_or_else(|| format!("bad size {v}"))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::size;
-
-    #[test]
-    fn sizes_parse_and_overflow_is_an_error() {
-        assert_eq!(size("64K"), Ok(64 << 10));
-        assert_eq!(size("2m"), Ok(2 << 20));
-        assert_eq!(size("7"), Ok(7));
-        assert!(size("18446744073709551615M").is_err());
-        assert!(size("x").is_err());
-    }
-}
-
 pub fn apply_limits(args: &[String], limits: &mut Limits) -> Result<(), String> {
     for (name, v) in pairs(args, "--limit")? {
         let field = match name {
@@ -263,4 +249,18 @@ fn line<S: BlobStore>(phase: &str, b: &Browser<SimNet, S, QuickJsHost>, busy: Du
         page.as_ref().map_or(0, |p| p.text_nodes),
         page.as_ref().map_or(0, |p| p.ws_text_nodes),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::size;
+
+    #[test]
+    fn sizes_parse_and_overflow_is_an_error() {
+        assert_eq!(size("64K"), Ok(64 << 10));
+        assert_eq!(size("2m"), Ok(2 << 20));
+        assert_eq!(size("7"), Ok(7));
+        assert!(size("18446744073709551615M").is_err());
+        assert!(size("x").is_err());
+    }
 }

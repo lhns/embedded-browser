@@ -443,23 +443,26 @@ fn history_go<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> 
 
 // ---- crypto ----
 
-/// Fills `out` with random bytes: SipHash, keyed from the OS's entropy by `RandomState`
-/// (getrandom; `esp_fill_random` on the boards), over a counter. A keyed PRF, so the output is
-/// unpredictable without the key; no new dependency. `crypto.subtle` is not provided.
-fn random_bytes(out: &mut [u8]) {
-    use std::hash::{BuildHasher, Hasher};
-    thread_local! {
-        static KEY: (std::collections::hash_map::RandomState, std::cell::Cell<u64>) =
-            (std::collections::hash_map::RandomState::new(), std::cell::Cell::new(0));
+/// Fills `out` from the OS's entropy on every call (`getrandom`; `esp_fill_random` on the
+/// boards, which is only random with RF on or the bootloader's RNG enabled: docs/api.md).
+/// `crypto.subtle` is not provided.
+fn random_bytes(ctx: &Ctx, out: &mut [u8]) -> Result<()> {
+    getrandom::fill(out)
+        .map_err(|_| Exception::throw_dom(ctx, "OperationError", "no source of random numbers"))
+}
+
+/// The bytes of an integer typed array (any subclass), `None` for other values.
+fn integer_array_bytes<'js>(obj: &Object<'js>) -> Option<std::ptr::NonNull<[u8]>> {
+    use rquickjs::{TypedArray, U8Clamped};
+    macro_rules! try_kinds {
+        ($($t:ty),*) => {$(
+            if let Ok(a) = TypedArray::<$t>::from_object(obj.clone()) {
+                return a.as_raw();
+            }
+        )*};
     }
-    KEY.with(|(key, n)| {
-        for chunk in out.chunks_mut(8) {
-            let mut h = key.build_hasher();
-            h.write_u64(n.get());
-            n.set(n.get() + 1);
-            chunk.copy_from_slice(&h.finish().to_le_bytes()[..chunk.len()]);
-        }
-    });
+    try_kinds!(i8, u8, i16, u16, i32, u32, i64, u64, U8Clamped);
+    None
 }
 
 /// `crypto.getRandomValues(view)`: an integer typed array of at most 64 KB, filled in place.
@@ -471,29 +474,17 @@ fn get_random_values<'js>(
     let view = args.get(0);
     let mismatch = || Exception::throw_dom(ctx, "TypeMismatchError", "not an integer array");
     let obj = view.as_object().ok_or_else(mismatch)?;
-    let kind: String = obj
-        .get::<_, Object>("constructor")
-        .and_then(|c| c.get("name"))
-        .unwrap_or_default();
-    if !kind.ends_with("Array") || kind.starts_with("Float") || kind == "Array" {
-        return Err(mismatch());
-    }
-    let (off, len): (usize, usize) = (obj.get("byteOffset")?, obj.get("byteLength")?);
-    if len > 65_536 {
+    let mut raw = integer_array_bytes(obj).ok_or_else(mismatch)?;
+    // SAFETY: the buffer is live and not detached (as_raw), and no JS runs while it is written.
+    let bytes = unsafe { raw.as_mut() };
+    if bytes.len() > 65_536 {
         return Err(Exception::throw_dom(
             ctx,
             "QuotaExceededError",
             "getRandomValues takes at most 65536 bytes",
         ));
     }
-    let buffer = rquickjs::ArrayBuffer::from_object(obj.get("buffer")?).ok_or_else(mismatch)?;
-    let mut raw = buffer.as_raw().ok_or_else(mismatch)?;
-    // SAFETY: the buffer is live and not detached (as_raw), and no JS runs while it is written.
-    let all = unsafe { raw.as_mut() };
-    let bytes = all
-        .get_mut(off..off.saturating_add(len))
-        .ok_or_else(mismatch)?;
-    random_bytes(bytes);
+    random_bytes(ctx, bytes)?;
     Ok(view)
 }
 
@@ -504,7 +495,7 @@ fn random_uuid<'js>(
     _args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let mut b = [0u8; 16];
-    random_bytes(&mut b);
+    random_bytes(ctx, &mut b)?;
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();

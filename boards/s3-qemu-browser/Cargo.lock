@@ -798,6 +798,7 @@ name = "embedded-browser-js"
 version = "0.0.0"
 dependencies = [
  "embedded-browser",
+ "getrandom 0.4.3",
  "rquickjs",
  "rquickjs-sys",
  "url",
