@@ -307,3 +307,60 @@ docker rm -f eb-ha
 ```
 
 On Windows' Git Bash, set `MSYS_NO_PATHCONV=1` so `/d` reaches WASI unchanged. `ha_gate.rs`, `chunks.mjs`, `index-eb.html`, `mk_fixtures.py`, `wasi.mjs` and `ws_call.py` are unchanged copies from `ha-design`.
+
+## Time
+
+Date: 2026-12-03. Same frontend, same method as above, now for time: start-up, one state push and one toggle tap in the M0 harness (stub DOM in JS, fixtures from Chrome's frames, regenerated from a fresh `eb-ha` demo instance, removed afterwards with its image; the onboarding steps `core_config`, `analytics` and `integration` must be completed first, or Chrome records the onboarding page). Everything here is an **estimate**: host instructions from callgrind in an `eb-time` container (x86_64, release, valgrind 3.19), converted to the P4 with the factors of [p4-speed-estimate.md](../m1/p4-speed-estimate.md) (400 MHz, IPC 1.0–0.5, scalar). H1 stays the gate.
+
+**Conversion.** The P4 estimates are a cold compile of 104 400 B at 87.5 M instructions (838 per byte) and a stripped-bytecode load of 134 087 B at 6.1 M (45 per byte) ([quickjs-emulated.md](quickjs-emulated.md)). On the same QuickJS build the host spends 504–528 instructions per source byte to compile this frontend and 29 per byte to load its bytecode, so one factor fits both: **P4 instructions = 1.6 x host x86_64 instructions** (1.59–1.66 compile, 1.55 load). It is applied to the run, push and tap counts as well, which is an assumption (nothing in QEMU confirms it for JS run time). Time = instructions / 400 MHz / IPC.
+
+### What was measured
+
+- **Pages:** `/` (Overview, 116 chunks) and `/light` (the Lights panel, 130 chunks; its six tiles include `light.bed_light`). Both are started from the Chrome-derived fixtures, `index-time.html` (the `detail` fix, no tracing) and run 10 s of virtual time after `DOMContentLoaded`.
+- **Start-up:** from the first page script to the end of that event loop. Compile is the sum of `Module::declare` over the two entry scripts and every chunk the page `import()`s (callgrind: inclusive `JS_Eval`); run is the rest (top levels, rendering, timers). The harness loads chunks dynamically, so compile happens inside the loop.
+- **Push:** a `subscribe_entities` change `{"c":{"light.bed_light":{"+":{"s":"off",...}}}}` delivered on the page's socket, then 3 s of virtual time. Checked in the DOM: on `/light` the bed light's `ha-card` loses its `active` class; on `/` the page's element/text hash changes (910 elements). The tile's own text did not change in the stub ("71%" stayed), so the check is the card class, not the label.
+- **Toggle tap:** the `action` event (`{action:"tap"}`) on the bed light's `ha-tile-icon`, which is what HA's action handler fires once it has resolved a click, then 3 s of virtual time. HA's own handler picks the icon by hit-testing, which needs layout the stub lacks, so the pointer events themselves are not replayed. The page sends `call_service light turn_on` (it was off after the push). The host's reply is not in the fixtures, so the state stays off.
+- **GCs:** `Counter::gc_count()` (QuickJS's threshold resets, unlimited heap so QuickJS paces itself).
+- **Not measured:** layout and paint (those are the engine's, see p4-speed-estimate.md). The stub DOM is JS, so these run/push/tap counts include its work; J2's native DOM moves that into Rust, so they overstate the JS side by an unknown share.
+
+### Results
+
+Host wall: native Windows x86_64 release, 3–5 runs, no profiler. Host instructions: callgrind, one run (deterministic). P4 time: instructions x 1.6 / 400 MHz at IPC 1.0 and 0.5.
+
+| | host instr | P4 instr | P4 time (IPC 1.0–0.5) | host wall | GCs | budget |
+|---|---|---|---|---|---|---|
+| **Overview start-up** | 6.18 G | 9.9 G | **24.7–49.4 s** | 2.1–2.2 s | 5 | 5 s per page load |
+| of which compile (5.0 MB source) | 2.64 G | 4.2 G | 10.6–21.1 s | 0.81–0.92 s | | |
+| of which run and render | 3.54 G | 5.7 G | 14.1–28.3 s | 1.15–1.37 s | | |
+| **Overview start-up, bytecode cache** | 3.73 G | 6.0 G | **14.9–29.8 s** | | 5 | 5 s per page load |
+| of which bytecode load (6.06 MiB) | 0.19 G | 0.30 G | 0.75–1.5 s | 0.09 s | | |
+| **Lights start-up** | 4.63 G | 7.4 G | **18.5–37.1 s** | 1.8–2.1 s | 5 | 5 s per page load |
+| of which compile (5.1 MB source) | 2.58 G | 4.1 G | 10.3–20.6 s | 0.92–1.15 s | | |
+| of which run and render | 2.06 G | 3.3 G | 8.2–16.5 s | 0.91–0.95 s | | |
+| **Lights start-up, bytecode cache** | 2.25 G | 3.6 G | **9.0–18.0 s** | | 5 | 5 s per page load |
+| **Push, Overview** (lights-on count and cards update) | 49.8 M | 80 M | **0.20–0.40 s** | 15–22 ms | 0 | 200 ms per callback, 30 ms per tick |
+| **Push, Lights** (bed light tile) | 19.4 M | 31 M | **78–155 ms** | 8–15 ms | 0 | 200 ms per callback, 30 ms per tick |
+| **Toggle tap handler** (Lights) | 2.26 M | 3.6 M | **9–18 ms** | 0.9–1.4 ms | 0 | 200 ms per callback, 30 ms per tick |
+
+- **Bytecode cache:** `ha_time cache` compiles the 134 chunks of both pages (5.12 MB of source) to stripped bytecode (6.06 MiB, 1.24x the source) and loads them into a fresh runtime. The cached start-up is the uncached one minus the compile, plus that load; the run part is unchanged (the loaded functions still run the same). The load was measured for all 134 chunks, a few more than either page uses, so it is slightly high.
+- **GCs:** start-up runs 5 collections, `JS_RunGC` is 75 M host instructions of the 6.2 G (1.2 %; about 15 M host, 24 M P4, 60–120 ms each on the P4). A push or tap ran none at this heap size; one would add that 60–120 ms. A cached start-up allocates less (no parser temporaries), so its count is at most 5.
+- **Per script and per callback:** the 2 s per script budget includes the compile of the entry script. `app.js` is 618 KB: its compile alone is 0.52 G P4 instructions (1.3–2.6 s), and its top level (0.27 s on the host) adds on the order of another 1 G, so it is past 2 s at IPC 0.5 and likely at 1.0. The chunks arrive through `import()` in microtasks and timers, each within the 200 ms callback budget: a chunk over 48 KB compiles in more than 200 ms at IPC 0.5, over 95 KB at IPC 1.0. The two pages load 17 and 9 chunks that large (the largest 450, 358, 305 and 245 KB). Cached, a chunk costs 45 instructions per byte, so even 450 KB loads in 51 ms at IPC 0.5.
+
+### Verdict
+
+**Start-up does not fit J2's budgets, with or without a bytecode cache.** Compiling alone is 10–21 s on the P4 (2–4x the 5 s page budget); the cache removes it and leaves 9–30 s of running the top levels and rendering, still 2–6x the budget at IPC 1.0 and worse at 0.5. Cached start-up is about half of uncached on the Lights panel and 60 % on the Overview, because run time is more than half of the total. A push (78–400 ms) is within the 200 ms callback budget on the Lights panel at both IPCs and past it for the Overview at IPC 0.5, and it overruns the 30 ms tick on both, so it would stall flings and band prefetch for that long (the tick only stops starting new tasks; it does not preempt one). The toggle tap (9–18 ms) fits both. So interaction on an already running page is workable; loading the page is not, by an order of magnitude. This agrees with the memory result (section 10): the full frontend does not fit; a lean build or a different route is needed, and the cost to cut is run time as much as compile time.
+
+### Rerun
+
+Needs the `<s>/fe/hass_frontend` and fixtures of [Rerun](#rerun) (also finish onboarding with `POST /api/onboarding/{core_config,analytics,integration}`), `index-time.html` copied next to the chunks, and `sed 's|8123/"|8123/light"|'` on `fx.json` for the Lights page.
+
+```sh
+cargo run --release -p js-spike --example ha_time -- <s>/fe/hass_frontend index-time.html fx.json 5          # wall, GCs, checks (fx-light.json: with the tap)
+cargo run --release -p js-spike --example ha_time -- cache <s>/fe/hass_frontend list.txt                     # bytecode cache
+# instructions: build in a Linux container and cut at the phase functions
+valgrind --tool=callgrind --callgrind-out-file=ov.%p --dump-before=eb_mark_scripts --dump-before=eb_mark_render \
+  --dump-before=eb_mark_push --dump-before=eb_mark_tap --dump-before=eb_mark_done ha_time <dir> index-time.html fx.json 1
+callgrind_annotate --inclusive=yes ov.<pid>.2 | grep ' JS_Eval '    # dump 2 = start-up, 4 = push (6 = tap on /light)
+```
+
+The harness gained `run_with` and `Scenario` (`crates/embedded-browser-js/src/harness.rs`) and four control functions in `stub_dom.js` (`wsPush`, `findTap`, `tapAction`, `evalCheck`); `run` is unchanged. Not done: P4 QEMU (the harness needs the 32-bit device build and the 5 MB of chunks in flash), and a run on the J2 host with native DOM, which would show how much of run/push/tap is the stub.
