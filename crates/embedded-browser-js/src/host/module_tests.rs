@@ -679,3 +679,280 @@ fn an_inserted_module_that_defines_a_custom_element_upgrades_the_page_in_order()
     );
     assert_eq!(p.misses(), 0);
 }
+
+// ---- fixes after review ----
+
+/// An error text that contains "in flight" (the old busy check matched the text) must not
+/// stall the queue: a `data:` import fails, and the next import still loads.
+#[test]
+fn a_failed_import_with_any_text_does_not_block_the_fetch_queue() {
+    let p = Page::open(
+        r#"<script>
+          import('data:text/javascript,in flight').catch(e => console.log('>data ' + e.name));
+          import('./ok.js').then(n => console.log('>ok ' + n.v), e => console.log('>okfail ' + e.message));
+          document.addEventListener('DOMContentLoaded', () => console.log('>dcl'));
+        </script>
+        <script type="module">import './ok.js'; console.log('>module');</script>"#,
+        &[("/ok.js", "export const v = 1;")],
+    );
+    let said = p.said();
+    assert!(said.contains(&"ok 1".to_string()), "{:?}", p.lines());
+    assert!(
+        said.contains(&"data TypeError".to_string()),
+        "{:?}",
+        p.lines()
+    );
+    assert!(said.contains(&"dcl".to_string()), "{:?}", p.lines());
+}
+
+/// Nothing another origin's module says reaches the page: not a bare specifier in its source,
+/// not the status or type of its answers, not the URLs it imports.
+#[test]
+fn another_origins_failures_are_generic() {
+    let p = Page::with(
+        r#"<script>
+          for (const u of ['bare', 'status', 'kind', 'deep'])
+            import('http://other.local/' + u + '.js').catch(e => console.log('>' + u + ' ' + e.message));
+        </script>"#,
+        &[],
+        HostOptions::default(),
+        Config::default(),
+        |net| {
+            net.page(
+                "http://other.local/bare.js",
+                200,
+                JS,
+                b"import 'bare-secret-token'; export {};",
+            );
+            net.page(
+                "http://other.local/status.js",
+                200,
+                JS,
+                b"import './gone-secret.js'; export {};",
+            );
+            net.page(
+                "http://other.local/kind.js",
+                200,
+                JS,
+                b"import './data-secret.js'; export {};",
+            );
+            net.page(
+                "http://other.local/data-secret.js",
+                200,
+                &[("content-type", "application/json-secret")],
+                b"{}",
+            );
+            net.page(
+                "http://other.local/deep.js",
+                200,
+                JS,
+                b"import 'http://dev.local/missing-secret.js';",
+            );
+        },
+    );
+    let said = p.said();
+    assert_eq!(said.len(), 4, "{:?}", p.lines());
+    for s in &said {
+        assert!(
+            !s.contains("secret") && !s.contains("404") && !s.contains("json"),
+            "{s}"
+        );
+    }
+}
+
+/// After load, compiling has an allowance: a timer that inserts a large script each time is
+/// stopped, as a timer that runs as long would be.
+#[test]
+fn compiling_forever_after_load_stops_the_scripts() {
+    let mut body = String::from("function unused() {");
+    for i in 0..1500 {
+        body += &format!("function f{i}(a) {{ return [a, {i}].map(x => x * 2).join(); }}");
+    }
+    body += "}";
+    let options = HostOptions {
+        load_ms: 300,
+        ..HostOptions::default()
+    };
+    let mut p = Page::with(
+        r#"<script>
+          setInterval(() => { const s = document.createElement('script'); s.textContent = BIG; document.body.appendChild(s); }, 20);
+        </script>"#,
+        &[],
+        options,
+        Config::default(),
+        |_| {},
+    );
+    p.b.host_mut()
+        .queue_eval(&format!("globalThis.BIG = {:?};", body));
+    let mut clock = 0.0;
+    for _ in 0..400 {
+        clock += 25.0;
+        p.b.set_clock(clock);
+        p.b.tick();
+        if p.has("compiled for over") {
+            break;
+        }
+    }
+    assert!(p.has("compiled for over 300 ms"), "{:?}", p.lines().last());
+    assert!(!p.b.host().is_running());
+}
+
+/// A page cannot insert scripts without end.
+#[test]
+fn inserted_scripts_are_capped_per_page() {
+    // A few at a time, so the bound on scripts waiting at once is never reached.
+    let mut p = Page::open(
+        r#"<script>
+          globalThis.n = 0;
+          const id = setInterval(() => {
+            for (let i = 0; i < 20; i++) { const s = document.createElement('script'); s.textContent = 'n++'; document.body.appendChild(s); }
+            if (n >= 1100) clearInterval(id);
+          }, 10);
+          setTimeout(() => console.log('>ran ' + n), 2000);
+        </script>"#,
+        &[],
+    );
+    let mut clock = 0.0;
+    for _ in 0..300 {
+        clock += 10.0;
+        p.b.set_clock(clock);
+        p.b.tick();
+    }
+    assert!(p.has("too many inserted scripts"), "{:?}", p.lines().last());
+    assert_eq!(p.said(), ["ran 1024"]);
+}
+
+/// A cycle member compiles inside its root's compile: its time counts once, so a cycle
+/// counts about what the same module alone does.
+#[test]
+fn a_cycles_compile_time_counts_once() {
+    let mut body = String::from("export function b() { return 1; } function unused() {");
+    for i in 0..3000 {
+        body += &format!("function f{i}(a) {{ return [a, {i}].map(x => x * 2).join(); }}");
+    }
+    body += "}";
+    let mut config = Config::default();
+    config.limits.js_heap = 6 << 20;
+    let time = |files: &[(&str, &str)]| {
+        let p = Page::with(
+            r#"<script type="module" src="/a.js"></script>"#,
+            files,
+            HostOptions::default(),
+            config.clone(),
+            |_| {},
+        );
+        (p.b.host().compile_time().unwrap(), p.nested())
+    };
+    let cycle = format!("import {{ a }} from './a.js'; {body}");
+    let (alone, _) = time(&[
+        ("/a.js", "import { b } from './b.js'; export const a = 1;"),
+        ("/b.js", &body),
+    ]);
+    let (both, nested) = time(&[
+        ("/a.js", "import { b } from './b.js'; export const a = 1;"),
+        ("/b.js", &cycle),
+    ]);
+    assert!(nested > 0);
+    assert!(
+        both.as_secs_f64() < alone.as_secs_f64() * 1.5,
+        "cycle {both:?}, alone {alone:?}"
+    );
+}
+
+/// An inserted script that JS removed and dropped before its code came: the host holds its
+/// node until it ran, so a node made later in its slot gets none of its events.
+#[test]
+fn an_inserted_script_dropped_by_js_fires_at_nothing_else() {
+    let mut net = FixtureNet::new();
+    let mut html = String::from("<script>");
+    // Six module fetches take the slots, so the script's own fetch waits a tick.
+    for i in 0..6 {
+        html += &format!("import('./m{i}.js');");
+    }
+    html += "(() => { const s = document.createElement('script'); s.src = '/x.js';
+               document.body.appendChild(s); s.remove(); })();
+             setTimeout(() => { globalThis.made = [];
+               for (let i = 0; i < 50; i++) { const d = document.createElement('div');
+                 d.addEventListener('load', () => console.log('>wrong load'));
+                 d.addEventListener('error', () => console.log('>wrong error')); made.push(d); } }, 0);
+             </script>";
+    net.page(URL, 200, &[("content-type", "text/html")], html.as_bytes());
+    for i in 0..6 {
+        net.page(&format!("http://dev.local/m{i}.js"), 200, JS, b"export {};");
+    }
+    net.page("http://dev.local/x.js", 200, JS, b"console.log('>x ran')");
+    let mut b =
+        Browser::new(Config::default(), net).with_scripts(QuickJsHost::new(HostOptions::default()));
+    let log: Rc<RefCell<Vec<LogLine>>> = Rc::default();
+    let l = log.clone();
+    b.set_logger(move |line| l.borrow_mut().push(line));
+    b.set_clock(0.0);
+    b.load(URL);
+    for _ in 0..100 {
+        b.tick();
+        b.host_mut().gc();
+    }
+    let lines: Vec<String> = log.borrow().iter().map(|l| l.message.clone()).collect();
+    assert!(lines.contains(&">x ran".to_string()), "{lines:?}");
+    assert!(!lines.iter().any(|l| l.starts_with(">wrong")), "{lines:?}");
+}
+
+/// Stand-ins that settled do not count: a page may wait on many imports over its life.
+#[test]
+fn many_imports_over_a_pages_life_do_not_run_out_of_stand_ins() {
+    let files: Vec<(String, String)> = (0..300)
+        .map(|i| (format!("/n/{i}.js"), format!("export const v = {i};")))
+        .collect();
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    let mut p = Page::open(
+        r#"<script>
+          (async () => { let sum = 0; for (let i = 0; i < 300; i++) sum += (await import('./n/' + i + '.js')).v;
+                         console.log('>sum ' + sum); })().catch(e => console.log('>failed ' + e.message));
+        </script>"#,
+        &files,
+    );
+    for _ in 0..10 {
+        if !p.said().is_empty() {
+            break;
+        }
+        p.settle();
+    }
+    assert_eq!(p.said(), ["sum 44850"], "{:?}", p.lines().last());
+}
+
+/// Text put into a connected script JS made runs it, on the script or on its text child.
+#[test]
+fn text_put_into_an_inserted_script_runs_it() {
+    let p = Page::open(
+        r#"<script>
+          const a = document.createElement('script'); document.body.appendChild(a);
+          a.textContent = "console.log('>a')";
+          const b = document.createElement('script'); b.appendChild(document.createTextNode(''));
+          document.body.appendChild(b);
+          b.firstChild.textContent = "console.log('>b')";
+        </script>"#,
+        &[],
+    );
+    assert_eq!(p.said(), ["a", "b"], "{:?}", p.lines());
+}
+
+/// A specifier cannot forge a stand-in's name: a module importing `x pending 0` fails.
+#[test]
+fn a_specifier_cannot_pose_as_a_stand_in() {
+    let p = Page::open(
+        r#"<script type="module" src="/forge.js"></script>
+           <script>import('./forge.js').then(() => console.log('>loaded'), e => console.log('>refused'));</script>"#,
+        // The scan misses the import (it reads the `/` after `)` as a division), so only the
+        // loader sees the specifier.
+        &[(
+            "/forge.js",
+            "if (true) /\"/.test('x'); import 'x pending 0'; console.log('>forged ran');",
+        )],
+    );
+    let said = p.said();
+    assert!(!said.contains(&"forged ran".to_string()), "{:?}", p.lines());
+    assert!(said.contains(&"refused".to_string()), "{:?}", p.lines());
+}

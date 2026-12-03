@@ -30,19 +30,26 @@ use embedded_browser::{
 };
 use rquickjs::{Ctx, Exception, Function, Persistent, Promise, Value, qjs};
 
-use super::{Page, QuickJsHost, Shared, compile, eval_script, events, report};
+use super::{Page, QuickJsHost, Shared, bind, compile, eval_script, events, report};
 use crate::quickjs::exception_text;
 
 mod scan;
 
 /// Most modules a page may know (fetched, failed or waiting); past it imports fail.
 const MAX_MODULES: usize = 512;
-/// Most stand-ins for `import()`s that waited for a fetch, per page.
+/// Most `import()` stand-ins waiting for their graph at once, per page.
 const MAX_STUBS: usize = 256;
 /// Most module and script fetches in flight; the rest wait their turn.
 const MAX_INFLIGHT: usize = 6;
 /// Most script elements JS inserted that wait for their code.
 const MAX_INSERTED: usize = 64;
+/// Most script elements JS may insert over a page's life.
+const MAX_INSERTED_TOTAL: usize = 1024;
+/// What a page learns of a module from another origin that failed.
+const FAILED_ELSEWHERE: &str = "a module failed to load";
+
+/// A script element held for its `load` or `error`: its wrapper, which also keeps the node.
+type El = Option<Persistent<Value<'static>>>;
 
 const STUB: &str = "export function then(f, r) { import.meta.ready.then(() => import(import.meta.url)).then(f, r); }";
 const FAILED: &str = "throw new TypeError(import.meta.error);";
@@ -55,6 +62,8 @@ enum State {
     Source {
         text: String,
         deps: Vec<Result<String, String>>,
+        /// Bytes counted on the meter for it: the text and the imports kept.
+        held: usize,
     },
     Compiled,
     Failed(String),
@@ -91,12 +100,12 @@ enum Item {
     Classic {
         name: String,
         /// An inserted `src` script gets `load` or `error`.
-        node: Option<NodeHandle>,
+        node: El,
         code: Code,
     },
     Module {
         key: String,
-        node: Option<NodeHandle>,
+        node: El,
     },
 }
 
@@ -114,7 +123,8 @@ pub(crate) struct Modules {
     queue: VecDeque<String>,
     inflight: usize,
     waits: Vec<Wait>,
-    stubs: usize,
+    /// The stand-ins' names and their URLs: only these names are stand-ins.
+    stubs: Vec<(String, String)>,
     serial: u32,
     /// Inside the loader's compile: a specifier there is a static import.
     compiling: u32,
@@ -124,7 +134,11 @@ pub(crate) struct Modules {
     items: VecDeque<Item>,
     inserted: Vec<Item>,
     /// Module evaluations still running (top-level `await`), with the element to tell.
-    evaluating: Vec<(Persistent<Promise<'static>>, Option<NodeHandle>)>,
+    evaluating: Vec<(Persistent<Promise<'static>>, El)>,
+    /// Script elements JS inserted on this page.
+    inserted_total: usize,
+    /// A module arrived, failed or compiled since `run_scripts` last settled the stand-ins.
+    fresh: bool,
     pub(crate) dcl: bool,
     /// The core's `load`, held until `DOMContentLoaded` has fired.
     load: Option<(DomEvent, Vec<NodeHandle>)>,
@@ -142,8 +156,8 @@ impl Modules {
     /// Drops what roots JS values, and takes the texts still held off the meter.
     pub(crate) fn clear(&mut self, meter: &embedded_browser::JsMeter) {
         for e in &self.entries {
-            if let State::Source { text, .. } = &e.state {
-                meter.sub(text.len());
+            if let State::Source { held, .. } = &e.state {
+                meter.sub(*held);
             }
         }
         for item in self.items.iter().chain(&self.inserted) {
@@ -195,7 +209,11 @@ impl Modules {
         if let Some(e) = self.find(name) {
             return e.base.clone();
         }
-        let url = name.rsplit_once(" pending ").map_or(name, |(u, _)| u);
+        let url = self
+            .stubs
+            .iter()
+            .find(|(n, _)| n == name)
+            .map_or(name, |(_, u)| u.as_str());
         match url::Url::parse(url) {
             Ok(u) => u.into(),
             Err(_) => self.page.clone(),
@@ -234,19 +252,22 @@ impl Modules {
                 continue;
             };
             let Code::Queued(url) = &*code else { continue };
+            // The page's other requests hold every slot: try again after the next answer.
+            if !cx.net.can_fetch() {
+                return;
+            }
             *code = match cx.net.fetch_script(url) {
                 Ok(id) => {
                     self.inflight += 1;
                     Code::Fetching(id)
                 }
-                Err(NetError::Unsupported(e)) if e.contains("in flight") => return,
                 Err(e) => {
                     log(cx, format!("script {url} failed: {e}"));
                     Code::Failed(e.to_string())
                 }
             };
         }
-        while self.inflight < MAX_INFLIGHT {
+        while self.inflight < MAX_INFLIGHT && cx.net.can_fetch() {
             let Some(url) = self.queue.pop_front() else {
                 return;
             };
@@ -255,14 +276,10 @@ impl Modules {
                     self.inflight += 1;
                     State::Fetching(id)
                 }
-                // The page's other requests hold every slot: try again after the next answer.
-                Err(NetError::Unsupported(e)) if e.contains("in flight") => {
-                    self.queue.push_front(url);
-                    return;
-                }
                 Err(e) => {
                     log(cx, format!("js: module {url} failed: {e}"));
-                    State::Failed(e.to_string())
+                    self.fresh = true;
+                    State::Failed(self.shown(&url, e.to_string()))
                 }
             };
             if let Some(e) = self.find_mut(&url) {
@@ -271,25 +288,38 @@ impl Modules {
         }
     }
 
-    /// Whether `url` and its static imports are in, recursively.
+    /// Whether `url` and its static imports are in, recursively. A failure names its module
+    /// only when the page could know of it: a module named by the page or by a module of the
+    /// page's origin (the stored messages are already generic for other origins).
     fn closure(&self, url: &str) -> Closure {
-        let mut seen: Vec<&str> = Vec::new();
-        let mut stack = vec![url];
+        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        let mut stack = vec![(url, true)];
         let mut waiting = false;
-        while let Some(u) = stack.pop() {
-            if seen.contains(&u) {
+        let failed = |u: &str, named: bool, m: &str| {
+            Closure::Failed(if named {
+                format!("{u}: {m}")
+            } else {
+                FAILED_ELSEWHERE.into()
+            })
+        };
+        while let Some((u, named)) = stack.pop() {
+            if !seen.insert(u) {
                 continue;
             }
-            seen.push(u);
-            match self.find(u).map(|e| &e.state) {
-                None | Some(State::Queued | State::Fetching(_)) => waiting = true,
-                Some(State::Failed(m)) => return Closure::Failed(format!("{u}: {m}")),
-                Some(State::Compiled) => {}
-                Some(State::Source { deps, .. }) => {
+            let Some(e) = self.find(u) else {
+                waiting = true;
+                continue;
+            };
+            match &e.state {
+                State::Queued | State::Fetching(_) => waiting = true,
+                State::Failed(m) => return failed(u, named, m),
+                State::Compiled => {}
+                State::Source { deps, .. } => {
+                    let names = named && same_origin(&self.page, &e.base);
                     for d in deps {
                         match d {
-                            Ok(d) => stack.push(d),
-                            Err(m) => return Closure::Failed(format!("{u}: {m}")),
+                            Ok(d) => stack.push((d, names)),
+                            Err(m) => return failed(u, named, m),
                         }
                     }
                 }
@@ -334,14 +364,25 @@ impl Modules {
         i: usize,
         text: String,
     ) {
-        if !meter.fits(text.len()) {
+        self.fresh = true;
+        let key = self.entries[i].key.clone();
+        let base = self.entries[i].base.clone();
+        let specs = match scan::static_imports(&text) {
+            Ok(specs) => specs,
+            Err(e) => {
+                log(cx, format!("js: module {key} failed: {e}"));
+                self.entries[i].state = State::Failed(self.shown(&base, e));
+                return;
+            }
+        };
+        let held = text.len() + specs.iter().map(String::len).sum::<usize>();
+        if !meter.fits(held) {
             self.entries[i].state = State::Failed("out of memory".into());
             return;
         }
-        meter.add(text.len());
-        let base = self.entries[i].base.clone();
-        let mut deps = Vec::new();
-        for spec in scan::static_imports(&text) {
+        meter.add(held);
+        let mut deps = Vec::with_capacity(specs.len());
+        for spec in specs {
             let dep = resolve(&base, &spec)
                 .ok_or_else(|| format!("cannot resolve the import {spec:?}"))
                 .and_then(|u| {
@@ -350,10 +391,11 @@ impl Modules {
                     } else {
                         Err("too many modules".into())
                     }
-                });
+                })
+                .map_err(|e| self.shown(&base, e));
             deps.push(dep);
         }
-        self.entries[i].state = State::Source { text, deps };
+        self.entries[i].state = State::Source { text, deps, held };
         self.pump(cx);
     }
 
@@ -379,14 +421,15 @@ impl Modules {
 
     /// The name QuickJS gets for `spec` imported from `base` (the normalizer).
     fn normalize(&mut self, cx: &mut HostCx, base: &str, spec: &str) -> Result<String, String> {
-        let Some(url) = resolve(&self.base_of(base), spec) else {
-            // An entry's own name (a root module) stays as it is.
-            if self.find(spec).is_some() {
-                return Ok(spec.to_owned());
-            }
-            let msg = format!("cannot resolve the import {spec:?}");
+        let base_url = self.base_of(base);
+        let Some(url) = resolve(&base_url, spec) else {
+            let msg = self.shown(&base_url, format!("cannot resolve the import {spec:?}"));
             if self.compiling > 0 {
-                return Ok(self.failing(spec, msg));
+                return Ok(self.failing(msg));
+            }
+            // An inline module's own name (`run_item` loads roots by name).
+            if spec.starts_with("inline module ") && self.find(spec).is_some() {
+                return Ok(spec.to_owned());
             }
             return Err(msg);
         };
@@ -397,7 +440,7 @@ impl Modules {
         if matches!(closure, Closure::Complete) {
             return Ok(url);
         }
-        if self.stubs >= MAX_STUBS || !self.ensure(&url) {
+        if self.waits.len() >= MAX_STUBS || !self.ensure(&url) {
             return Err(format!("too many modules: {url}"));
         }
         if matches!(closure, Closure::Failed(_)) {
@@ -405,28 +448,43 @@ impl Modules {
         }
         self.pump(cx);
         let n = self.find(&url).map_or(0, |e| e.generation);
-        Ok(format!("{url} pending {n}"))
+        let name = format!("{url} pending {n}");
+        if !self.stubs.iter().any(|(s, _)| *s == name) {
+            self.stubs.push((name.clone(), url));
+        }
+        Ok(name)
     }
 
-    /// A name for a module that throws `msg`.
-    fn failing(&mut self, what: &str, msg: String) -> String {
+    /// A name for a module that throws `msg` (made here: a specifier cannot forge it).
+    fn failing(&mut self, msg: String) -> String {
         self.serial += 1;
-        let name = format!("{what} failed {}", self.serial);
+        let name = format!("failed module {}", self.serial);
         self.errors.push((name.clone(), msg));
         name
+    }
+
+    /// `msg` as the page may see it for a module at `url`: generic for another origin.
+    fn shown(&self, url: &str, msg: String) -> String {
+        if same_origin(&self.page, url) {
+            msg
+        } else {
+            FAILED_ELSEWHERE.into()
+        }
     }
 }
 
 /// A specifier as a URL: absolute, or relative with `/`, `./` or `../`. Bare specifiers need an
 /// import map, which J2 has not.
 fn resolve(base: &str, spec: &str) -> Option<String> {
-    if let Ok(u) = url::Url::parse(spec) {
-        return Some(u.into());
-    }
-    if !(spec.starts_with('/') || spec.starts_with("./") || spec.starts_with("../")) {
+    let url = if let Ok(u) = url::Url::parse(spec) {
+        u
+    } else if spec.starts_with('/') || spec.starts_with("./") || spec.starts_with("../") {
+        url::Url::parse(base).ok()?.join(spec).ok()?
+    } else {
         return None;
-    }
-    url::Url::parse(base).ok()?.join(spec).ok().map(Into::into)
+    };
+    // Only what `fetch_script` can fetch (no `data:`, `blob:`, `javascript:`).
+    matches!(url.scheme(), "http" | "https" | "file").then(|| url.into())
 }
 
 fn log(cx: &mut HostCx, message: String) {
@@ -516,8 +574,11 @@ unsafe extern "C" fn load(
 }
 
 fn load_module(ctx: &Ctx, shared: &Shared, name: &str) -> *mut qjs::JSModuleDef {
-    if let Some((url, _)) = name.rsplit_once(" pending ") {
-        return stub(ctx, shared, name, url);
+    let stub_url = (shared.modules.borrow().stubs.iter())
+        .find(|(n, _)| n == name)
+        .map(|(_, u)| u.clone());
+    if let Some(url) = stub_url {
+        return stub(ctx, shared, name, &url);
     }
     let what = {
         let mut m = shared.modules.borrow_mut();
@@ -525,7 +586,7 @@ fn load_module(ctx: &Ctx, shared: &Shared, name: &str) -> *mut qjs::JSModuleDef 
             Err(m.errors.swap_remove(i).1)
         } else if let Some(e) = m.find_mut(name) {
             match std::mem::replace(&mut e.state, State::Compiled) {
-                State::Source { text, .. } => Ok((text, e.base.clone())),
+                State::Source { text, held, .. } => Ok((text, e.base.clone(), held)),
                 State::Failed(msg) => {
                     e.state = State::Failed(msg.clone());
                     Err(msg)
@@ -541,22 +602,27 @@ fn load_module(ctx: &Ctx, shared: &Shared, name: &str) -> *mut qjs::JSModuleDef 
             Err("not fetched before its importer was compiled".into())
         }
     };
-    let (text, base) = match what {
+    let (text, base, held) = match what {
         Ok(t) => t,
         Err(msg) => return failed(ctx, shared, name, &msg),
     };
-    {
+    let outer = {
         let mut m = shared.modules.borrow_mut();
+        m.fresh = true;
         if m.compiling > 0 {
             m.nested += 1;
         }
         m.compiling += 1;
-    }
+        m.compiling == 1
+    };
     let t = Instant::now();
     let v = compile(ctx, name, &text, qjs::JS_EVAL_TYPE_MODULE);
-    shared.compiled(t.elapsed());
+    // A cycle member compiles inside its root's compile, which counts its time.
+    if outer {
+        shared.compiled(t.elapsed());
+    }
     shared.modules.borrow_mut().compiling -= 1;
-    shared.meter.sub(text.len());
+    shared.meter.sub(held);
     drop(text);
     let Some(v) = v else {
         let msg = exception_text(ctx);
@@ -593,7 +659,6 @@ fn stub(ctx: &Ctx, shared: &Shared, name: &str, url: &str) -> *mut qjs::JSModule
     set_meta(ctx, m, "url", js_string(ctx, url));
     set_meta(ctx, m, "ready", Some(promise.into_value()));
     let mut mods = shared.modules.borrow_mut();
-    mods.stubs += 1;
     mods.waits.push(Wait {
         url: url.to_owned(),
         resolve: Persistent::save(ctx, resolve),
@@ -674,7 +739,8 @@ pub(super) fn response_or(
             }
             Err(e) => {
                 log(cx, format!("js: module {key} failed: {e}"));
-                m.entries[i].state = State::Failed(e);
+                m.fresh = true;
+                m.entries[i].state = State::Failed(m.shown(&key, e));
                 m.pump(cx);
             }
         }
@@ -728,31 +794,38 @@ fn code(result: Result<Response, NetError>, module: bool) -> Result<(String, Str
     Ok((String::from_utf8_lossy(&r.body).into_owned(), r.url))
 }
 
-/// The script elements JS inserted since the last entry: fetch their code.
-pub(super) fn take_inserted(shared: &Shared, cx: &mut HostCx) {
-    let nodes = cx.dom.inserted_scripts();
-    if nodes.is_empty() {
-        return;
-    }
-    let mut m = shared.modules.borrow_mut();
+/// The script elements JS inserted in this entry: fetch their code. Each is held by its
+/// wrapper until it ran, so its `load` or `error` reaches it even if JS dropped it.
+pub(super) fn take_inserted(ctx: &Ctx, shared: &Rc<Shared>) {
+    let nodes = shared
+        .with_cx(|cx| cx.dom.inserted_scripts())
+        .unwrap_or_default();
     for node in nodes {
-        if m.inserted.len() >= MAX_INSERTED {
-            log(
-                cx,
-                "js: too many inserted scripts waiting; one skipped".into(),
-            );
-            continue;
+        let el = bind::wrap_node(ctx, Some(node))
+            .ok()
+            .map(|v| Persistent::save(ctx, v));
+        shared.with_cx(|cx| take_one(shared, cx, node, el));
+    }
+}
+
+fn take_one(shared: &Shared, cx: &mut HostCx, node: NodeHandle, el: El) {
+    let mut m = shared.modules.borrow_mut();
+    {
+        if m.inserted.len() >= MAX_INSERTED || m.inserted_total >= MAX_INSERTED_TOTAL {
+            log(cx, "js: too many inserted scripts; one skipped".into());
+            return;
         }
+        m.inserted_total += 1;
         let d = &*cx.dom;
         let kind = d.attr(node, "type").map(|t| t.trim().to_ascii_lowercase());
         let module = match kind.as_deref() {
             Some("module") => true,
             None | Some("") => false,
-            Some(t) if t.contains("javascript") || t.contains("ecmascript") => false,
-            Some(_) => continue,
+            Some(t) if is_javascript(t) => false,
+            Some(_) => return,
         };
         if !module && d.attr(node, "nomodule").is_some() {
-            continue;
+            return;
         }
         let src = d.attr(node, "src").filter(|s| !s.trim().is_empty());
         let item = match (src, module) {
@@ -760,14 +833,11 @@ pub(super) fn take_inserted(shared: &Shared, cx: &mut HostCx) {
                 Ok(url) if m.ensure(url.as_str()) => {
                     let url = String::from(url);
                     m.pump(cx);
-                    Item::Module {
-                        key: url,
-                        node: Some(node),
-                    }
+                    Item::Module { key: url, node: el }
                 }
                 _ => Item::Classic {
                     name: src,
-                    node: Some(node),
+                    node: el,
                     code: Code::Failed("bad URL".into()),
                 },
             },
@@ -780,7 +850,7 @@ pub(super) fn take_inserted(shared: &Shared, cx: &mut HostCx) {
                 };
                 Item::Classic {
                     name,
-                    node: Some(node),
+                    node: el,
                     code,
                 }
             }
@@ -848,10 +918,8 @@ impl Modules {
         self.compilable().is_some()
             || self.items.front().is_some_and(|i| self.ready(i, false))
             || self.inserted.iter().any(|i| self.ready(i, false))
-            || self
-                .waits
-                .iter()
-                .any(|w| !matches!(self.closure(&w.url), Closure::Waiting))
+            || (self.fresh
+                && (self.waits.iter()).any(|w| !matches!(self.closure(&w.url), Closure::Waiting)))
     }
 
     /// Whether an item can run: its code is in (a module: its graph, and nothing left for
@@ -910,6 +978,9 @@ impl QuickJsHost {
                 Ok(())
             });
             self.settle(cx, end);
+        }
+        if !more && let Some(page) = self.page.as_ref() {
+            page.shared.modules.borrow_mut().fresh = false;
         }
         // The page's scripts, in order.
         loop {
@@ -1130,7 +1201,15 @@ fn poll_evaluating(ctx: &Ctx, shared: &Rc<Shared>) {
 }
 
 /// `load` or `error` at a script element (not bubbling).
-fn fire_at(ctx: &Ctx, shared: &Rc<Shared>, node: NodeHandle, kind: &str) -> rquickjs::Result<()> {
+fn fire_at(
+    ctx: &Ctx,
+    shared: &Rc<Shared>,
+    el: Persistent<Value<'static>>,
+    kind: &str,
+) -> rquickjs::Result<()> {
+    let Some(node) = bind::node_handle(&el.restore(ctx)?) else {
+        return Ok(());
+    };
     let path = shared
         .with_cx(|cx| {
             let mut path = vec![node];

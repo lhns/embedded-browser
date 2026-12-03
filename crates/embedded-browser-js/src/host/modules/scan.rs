@@ -8,8 +8,15 @@
 //! expression may start (the usual heuristic: after a `)` it is a division). A specifier it
 //! finds in code that is not an import costs a fetch; one it misses fails that import.
 
-/// The specifiers in source order, each once.
-pub(crate) fn static_imports(src: &str) -> Vec<String> {
+/// Most static imports one module may have; past it the module fails.
+pub(crate) const MAX_IMPORTS: usize = 512;
+/// The longest specifier; a longer one fails the module.
+pub(crate) const MAX_SPECIFIER: usize = 2048;
+
+/// The specifiers in source order, each once. Linear in the source; fails past
+/// `MAX_IMPORTS` specifiers or for one longer than `MAX_SPECIFIER` bytes, so what a module
+/// keeps of its imports is bounded.
+pub(crate) fn static_imports(src: &str) -> Result<Vec<String>, String> {
     let mut lex = Lexer {
         s: src.as_bytes(),
         i: 0,
@@ -17,6 +24,7 @@ pub(crate) fn static_imports(src: &str) -> Vec<String> {
         regex_ok: true,
     };
     let mut out: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut st = St::Idle;
     let mut prev_dot = false;
     while let Some(t) = lex.next() {
@@ -29,8 +37,14 @@ pub(crate) fn static_imports(src: &str) -> Vec<String> {
                 (St::Idle, Tok::Ident(b"export")) if !prev_dot => St::Export,
                 (St::Idle, _) => St::Idle,
                 (St::Import, Tok::Str(s)) | (St::From, Tok::Str(s)) => {
+                    if s.len() > MAX_SPECIFIER {
+                        return Err("an import specifier is too long".into());
+                    }
                     let s = lex.string(s.clone());
-                    if !out.contains(&s) {
+                    if seen.insert(s.clone()) {
+                        if out.len() == MAX_IMPORTS {
+                            return Err(format!("more than {MAX_IMPORTS} imports"));
+                        }
                         out.push(s);
                     }
                     St::Idle
@@ -54,7 +68,7 @@ pub(crate) fn static_imports(src: &str) -> Vec<String> {
         }
         prev_dot = matches!(t, Tok::Punct(b'.'));
     }
-    out
+    Ok(out)
 }
 
 #[derive(Clone, Copy)]
@@ -298,7 +312,7 @@ mod tests {
     use super::static_imports;
 
     fn imports(src: &str) -> Vec<String> {
-        static_imports(src)
+        static_imports(src).unwrap()
     }
 
     #[test]
@@ -377,5 +391,56 @@ mod tests {
             import "./ok.js";
         "#;
         assert_eq!(imports(src), ["./ok.js"]);
+    }
+}
+
+#[cfg(test)]
+mod bounds {
+    use super::{MAX_IMPORTS, static_imports};
+
+    /// A 512 KB module of distinct imports: linear, and refused past the cap (it took 21 s
+    /// in a debug build while each specifier was checked against all before it).
+    #[test]
+    fn many_distinct_imports_are_cut_off_quickly() {
+        let mut s = String::new();
+        let mut n = 0;
+        while s.len() < 512 << 10 {
+            s += &format!("import\"{n}\";");
+            n += 1;
+        }
+        let t = std::time::Instant::now();
+        assert!(static_imports(&s).is_err());
+        assert!(t.elapsed().as_millis() < 1000, "{:?}", t.elapsed());
+        let ok: String = (0..MAX_IMPORTS)
+            .map(|i| format!("import \"./{i}.js\";"))
+            .collect();
+        assert_eq!(static_imports(&ok).unwrap().len(), MAX_IMPORTS);
+        let long = format!("import \"{}\";", "a".repeat(4096));
+        assert!(static_imports(&long).is_err());
+    }
+
+    /// Random token soup never panics or loops.
+    #[test]
+    fn fuzz() {
+        let alphabet = [
+            "import", "export", "from", "{", "}", "(", ")", "/", "*", "`", "${", "'", "\"", "\\",
+            "
+", "é", "😀", "/*", "//", "a", " ", ",", ".", "0", "#", "<", "x",
+        ];
+        let mut seed: u64 = 12345;
+        for _ in 0..20_000 {
+            let mut s = String::new();
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let len = (seed >> 58) as usize + 1;
+            for _ in 0..len {
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                s += alphabet[(seed >> 33) as usize % alphabet.len()];
+            }
+            let _ = static_imports(&s);
+        }
     }
 }

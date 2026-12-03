@@ -280,6 +280,9 @@ struct Page {
     load_time: Duration,
     /// Engine clock of the latest interrupted entries, at most `HostOptions::interrupts`.
     interrupts: Vec<u64>,
+    /// Engine clock and compile time of the entries after load that compiled, within a
+    /// minute.
+    compiles: Vec<(u64, Duration)>,
     meter: JsMeter,
     /// The engine clock at the last periodic collection, and whether JS ran since.
     last_gc: u64,
@@ -299,6 +302,8 @@ struct Entry {
     elapsed: Duration,
     out_of_memory: bool,
     interrupted: bool,
+    /// Time it spent compiling (outside its budget, `Shared::compiled`).
+    compile: Duration,
     /// The engine clock at the entry.
     at_ms: u64,
 }
@@ -347,6 +352,7 @@ impl Page {
             loading: true,
             load_time: Duration::ZERO,
             interrupts: Vec::new(),
+            compiles: Vec::new(),
             meter: meter.clone(),
             last_gc: 0,
             ran: false,
@@ -387,6 +393,7 @@ impl Page {
         let deadline = start + Duration::from_millis(budget_ms.into());
         self.engine.set_deadline(Some(deadline));
         shared.deadline.set(Some(deadline));
+        let compiled = shared.compile.get();
         let mut end = Entry {
             at_ms: cx.now_ms,
             ..Entry::default()
@@ -400,13 +407,14 @@ impl Page {
                 report(&ctx, &shared);
             }
             run_jobs(&ctx, &shared);
+            #[cfg(feature = "js-modules")]
+            modules::take_inserted(&ctx, &shared);
         });
         self.engine.set_deadline(None);
         shared.deadline.set(None);
-        #[cfg(feature = "js-modules")]
-        modules::take_inserted(&shared, cx);
         end.out_of_memory = shared.out_of_memory.replace(false);
         end.elapsed = start.elapsed();
+        end.compile = shared.compile.get().saturating_sub(compiled);
         end.interrupted = self.engine.take_interrupted();
         if let Some(panic) = shared.panic.take() {
             std::panic::resume_unwind(panic);
@@ -424,6 +432,20 @@ impl Page {
             self.load_time += end.elapsed;
             if self.load_time > Duration::from_millis(options.load_ms.into()) {
                 return Some(format!("over the {} ms load budget", options.load_ms));
+            }
+        } else if !end.compile.is_zero() {
+            // Compiling is outside the entries' budgets, so after load it has an allowance of
+            // its own: `load_ms` within a minute (a page that inserts a large script on every
+            // timer would otherwise compile forever).
+            let since = end.at_ms.saturating_sub(INTERRUPT_WINDOW_MS);
+            self.compiles.retain(|&(t, _)| t >= since);
+            self.compiles.push((end.at_ms, end.compile));
+            let total: Duration = self.compiles.iter().map(|&(_, d)| d).sum();
+            if total > Duration::from_millis(options.load_ms.into()) {
+                return Some(format!(
+                    "compiled for over {} ms within a minute",
+                    options.load_ms
+                ));
             }
         }
         if end.interrupted {

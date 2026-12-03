@@ -320,6 +320,12 @@ pub trait HostNet {
     fn fetch_script(&mut self, _url: &str) -> Result<ReqId, NetError> {
         Err(NetError::Unsupported("script fetches".into()))
     }
+
+    /// Whether a request may start now: false while the page's scripts hold every slot of the
+    /// core's bound on requests in flight (a host queues its own fetches until then).
+    fn can_fetch(&self) -> bool {
+        true
+    }
 }
 
 /// What a node is.

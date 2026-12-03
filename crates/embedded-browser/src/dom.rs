@@ -1169,6 +1169,14 @@ impl Dom for DomFacade<'_> {
             _ => {}
         }
         self.st.mutated = true;
+        // Text put into a script JS made (on the script, or on its text child) makes it ready.
+        #[cfg(feature = "js-modules")]
+        if !self.st.scripts_new.is_empty() {
+            self.script_may_run(id);
+            if let Some(p) = self.doc.get_node(id).and_then(|n| n.parent) {
+                self.script_may_run(p);
+            }
+        }
         Ok(())
     }
 
@@ -1645,6 +1653,11 @@ impl HostNet for HostIo<'_> {
 
     fn store(&mut self) -> &mut dyn BlobStore {
         self.net.store()
+    }
+
+    #[cfg(feature = "js-modules")]
+    fn can_fetch(&self) -> bool {
+        self.net.host_requests() < MAX_HOST_REQUESTS
     }
 
     #[cfg(feature = "js-modules")]
