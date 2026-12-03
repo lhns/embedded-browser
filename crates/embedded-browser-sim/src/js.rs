@@ -12,9 +12,12 @@
 //!                            put `key` (the file's text) into `localStorage` for `origin` before
 //!                            the load (a test harness's login; needs `--cache-dir`)
 //! --eval file              (a step) run the file as a script of the page, then settle
-//! --heap-report             at the end: collect, then QuickJS's breakdown of the JS heap
+//! --heap-report             at the end and after each --eval: evict idle function bodies,
+//!                            collect, then the JS heap by category (the meter's terms,
+//!                            QuickJS's breakdown)
 //! --stats                    after the load and each step: heap (process, peak since the last
-//!                            line), JS heap, page nodes, time in the browser's calls
+//!                            line), JS heap, page nodes, time in the browser's calls; the
+//!                            meter's limit, collections and evictions so far
 //! ```
 //!
 //! The defaults are the board's; the flags are for measurement only.
@@ -180,20 +183,35 @@ pub fn host<S: BlobStore>(
             Err(e) => eprintln!("--eval {file}: {e}"),
         },
         Event::Step(_) => {}
-        Event::End if heap_report => {
-            if let Some(r) = browser.host_mut().memory_report() {
-                println!("heap report {r}");
-            }
-        }
+        Event::End if heap_report => report(browser, "end"),
         Event::End => {}
         Event::Done(phase, busy) => {
+            // After an `--eval` too, so a probe can drop something and see what it held.
+            if heap_report && phase.starts_with("Eval") {
+                report(browser, phase);
+            }
             if stats {
                 println!("{}", line(phase, browser, busy));
+                if let Some(p) = browser.host().pressure() {
+                    println!("pressure {phase}: {p}");
+                }
             }
             PEAK.store(CURRENT.load(Relaxed), Relaxed);
         }
     });
     Ok((QuickJsHost::new(options), hook))
+}
+
+/// `--heap-report`: the process heap and the host's census of the JS heap.
+fn report<S: BlobStore>(browser: &mut Browser<SimNet, S, QuickJsHost>, phase: &str) {
+    if let Some(r) = browser.host_mut().memory_report() {
+        const MB: f64 = (1 << 20) as f64;
+        println!(
+            "heap report {phase}: process heap {:.2} MB, strips {:.2} MB; {r}",
+            CURRENT.load(Relaxed) as f64 / MB,
+            browser.strip_cache_bytes() as f64 / MB
+        );
+    }
 }
 
 #[cfg(feature = "js-lazy-functions")]

@@ -190,5 +190,47 @@ fn main() {
         for m in &o.marks {
             println!("  {} wall {:.1} ms, gcs {}", m.name, ms(m.wall), m.gcs);
         }
+        // The census of docs/js/ha-stock-real-host.md: the same categories as the host's
+        // `--heap-report`, after evicting every idle body and a GC.
+        if let Some(m) = &o.settled_usage {
+            let mb = |n: i64| n as f64 / (1 << 20) as f64;
+            println!(
+                "settled: heap {} B (stub DOM {} B); QuickJS: malloc {:.2} MB, objects {} \
+                 ({:.2} MB), properties {} ({:.2} MB), shapes {} ({:.2} MB), strings {} ({:.2} \
+                 MB), atoms {} ({:.2} MB), functions {} ({:.2} MB, code {:.2} MB, line tables \
+                 {:.2} MB), arrays {} (fast {}, {} elements), binary objects {} ({:.2} MB), C \
+                 functions {}, memory blocks {} ({:.2} MB)",
+                o.settled,
+                o.stub_qjs,
+                mb(m.malloc_size),
+                m.obj_count,
+                mb(m.obj_size),
+                m.prop_count,
+                mb(m.prop_size),
+                m.shape_count,
+                mb(m.shape_size),
+                m.str_count,
+                mb(m.str_size),
+                m.atom_count,
+                mb(m.atom_size),
+                m.js_func_count,
+                mb(m.js_func_size),
+                mb(m.js_func_code_size),
+                mb(m.js_func_pc2line_size),
+                m.array_count,
+                m.fast_array_count,
+                m.fast_array_elements,
+                m.binary_object_count,
+                mb(m.binary_object_size),
+                m.c_func_count,
+                m.memory_used_count,
+                mb(m.memory_used_size),
+            );
+        }
+        if std::env::var_os("EB_MODULES").is_some() {
+            for n in &o.module_names {
+                println!("  module {n}");
+            }
+        }
     }
 }

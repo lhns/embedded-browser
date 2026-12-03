@@ -37,6 +37,10 @@ pub struct Counter {
     /// Bytes charged that QuickJS did not allocate (lazy scripts' blobs): they fill the
     /// meter but not QuickJS's own count, which the threshold is in.
     external: Cell<usize>,
+    /// Collections while the pacer held the threshold below QuickJS's choice, and blocks the
+    /// meter refused (measurement: whether pacing ran).
+    paced: Cell<u64>,
+    refusals: Cell<u64>,
 }
 
 impl Default for Counter {
@@ -50,6 +54,8 @@ impl Default for Counter {
             set: Cell::new(0),
             gcs: Cell::new(0),
             external: Cell::new(0),
+            paced: Cell::new(0),
+            refusals: Cell::new(0),
         }
     }
 }
@@ -64,6 +70,12 @@ impl Counter {
     /// Collections seen since the runtime was made.
     pub fn gc_count(&self) -> usize {
         self.gcs.get()
+    }
+
+    /// Collections while the pacer held the threshold below QuickJS's choice, and blocks the
+    /// meter refused, since the runtime was made.
+    pub fn pacing(&self) -> (u64, u64) {
+        (self.paced.get(), self.refusals.get())
     }
 
     fn pace(&self) {
@@ -81,9 +93,12 @@ impl Counter {
             return;
         }
         if t != self.set.get() {
-            self.chosen.set(t);
+            let before = self.chosen.replace(t);
             if self.set.get() != 0 {
                 self.gcs.set(self.gcs.get() + 1);
+                if self.set.get() < before {
+                    self.paced.set(self.paced.get() + 1);
+                }
             }
         }
         let (chosen, limit) = (self.chosen.get(), m.limit());
@@ -121,6 +136,9 @@ impl Counter {
     fn admits(&self, n: usize) -> bool {
         let ok = self.meter.as_ref().is_none_or(|m| m.fits(n));
         let rt = self.rt.get();
+        if !ok {
+            self.refusals.set(self.refusals.get() + 1);
+        }
         if !ok && !rt.is_null() {
             // SAFETY: as in `pace`.
             unsafe { qjs::JS_SetGCThreshold(rt, 0) };

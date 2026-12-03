@@ -526,6 +526,20 @@ fn styles<'js>(ctx: &Ctx<'js>, s: &Shared) -> Result<Object<'js>> {
     Ok(o)
 }
 
+/// The shim's distinct styles and the bytes of their keys (measurement).
+#[cfg(not(target_os = "espidf"))]
+pub(crate) fn census(ctx: &Ctx, s: &Shared) -> Result<(usize, usize)> {
+    let Some(all) = bind::kept(ctx, s, Keep::Styles)?.and_then(|v| v.into_object()) else {
+        return Ok((0, 0));
+    };
+    let mut c = (0, 0);
+    for k in all.keys::<String>() {
+        c.0 += 1;
+        c.1 += k?.len();
+    }
+    Ok(c)
+}
+
 /// One more use of the style with text `css` (its key is the text).
 fn acquire<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, css: &str) -> Result<()> {
     let all = styles(ctx, s)?;

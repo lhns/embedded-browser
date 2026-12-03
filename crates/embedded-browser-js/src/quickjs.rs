@@ -201,6 +201,11 @@ impl QuickJs {
         self.counter.gc_count()
     }
 
+    /// Collections while the pacer held the threshold down, and blocks the meter refused.
+    pub fn pacing(&self) -> (u64, u64) {
+        self.counter.pacing()
+    }
+
     /// Runs a garbage collection (heap figures at rest).
     pub fn gc(&self) {
         self.rt.run_gc();

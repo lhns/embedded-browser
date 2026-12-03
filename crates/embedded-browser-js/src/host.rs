@@ -307,6 +307,12 @@ struct Page {
     /// The engine clock at the last periodic collection, and whether JS ran since.
     last_gc: u64,
     ran: bool,
+    /// Eviction passes run because the heap held over half its limit, and evict-alls after
+    /// out of memory (measurement: whether eviction ran).
+    #[cfg(feature = "js-lazy-functions")]
+    cold_passes: Cell<u64>,
+    #[cfg(feature = "js-lazy-functions")]
+    oom_evicts: u64,
 }
 
 impl Drop for Page {
@@ -395,6 +401,10 @@ impl Page {
             meter: meter.clone(),
             last_gc: 0,
             ran: false,
+            #[cfg(feature = "js-lazy-functions")]
+            cold_passes: Cell::new(0),
+            #[cfg(feature = "js-lazy-functions")]
+            oom_evicts: 0,
         })
     }
 
@@ -423,6 +433,7 @@ impl Page {
         #[cfg(feature = "js-lazy-functions")]
         if self.engine.heap().current > self.meter.limit() / 2 {
             self.engine.evict(false);
+            self.cold_passes.set(self.cold_passes.get() + 1);
         }
     }
 
@@ -518,7 +529,10 @@ impl Page {
             // the heap cannot take its slack more, which the page side always leaves it
             // (`js_slack`), so only the scripts' own bytes can get it there.
             #[cfg(feature = "js-lazy-functions")]
-            self.engine.evict(true);
+            {
+                self.engine.evict(true);
+                self.oom_evicts += 1;
+            }
             self.engine.gc();
             let used = self.engine.heap().current;
             if used + js_slack(used) > self.meter.limit() {

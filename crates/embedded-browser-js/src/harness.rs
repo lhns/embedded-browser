@@ -114,6 +114,12 @@ pub struct Outcome {
     /// QuickJS's own accounting at the end (what `set_memory_limit` is checked against).
     pub qjs_malloc_size: i64,
     pub qjs_obj_count: i64,
+    /// After the end: every idle function body evicted (lazy builds) and a GC, the heap
+    /// (allocator view) and QuickJS's breakdown.
+    pub settled: usize,
+    pub settled_usage: Option<rquickjs::qjs::JSMemoryUsage>,
+    /// The modules imported, in order.
+    pub module_names: Vec<String>,
     pub scripts: Vec<ScriptStat>,
     pub modules_loaded: usize,
     pub module_bytes: usize,
@@ -192,6 +198,7 @@ pub fn normalize(p: &Path) -> PathBuf {
 
 #[derive(Default)]
 struct ModuleStats {
+    names: Vec<String>,
     count: usize,
     bytes: usize,
     compile: Duration,
@@ -244,6 +251,7 @@ impl Loader for FileLoader {
         let m = Module::declare(ctx.clone(), name, src.clone())?;
         set_meta_url(&m, name, &self.root, &self.origin);
         let mut s = self.stats.borrow_mut();
+        s.names.push(name.to_string());
         s.count += 1;
         s.bytes += src.len();
         s.compile += t.elapsed();
@@ -785,7 +793,13 @@ pub fn run_with(
     let mu = rt.memory_usage();
     out.qjs_malloc_size = mu.malloc_size;
     out.qjs_obj_count = mu.obj_count;
+    #[cfg(feature = "js-lazy-functions")]
+    crate::lazy::evict(raw_runtime(&ctx), true);
+    rt.run_gc();
+    out.settled = counter.current();
+    out.settled_usage = Some(rt.memory_usage());
     let ms = mstats.borrow();
+    out.module_names = ms.names.clone();
     out.modules_loaded = ms.count;
     out.module_bytes = ms.bytes;
     if ms.count > 0 {

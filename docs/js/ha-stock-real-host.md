@@ -25,7 +25,7 @@ The gate measurement after modules, custom elements and the shadow shim, and laz
   - the toggle handler 2–9 ms, then 32–76 ms to render the reply.
 
   On the P4 by the docs' factor that is about 45–125 s, 0.4–0.9 s, and 25–210 ms plus 0.4–1.7 s.
-- **Uncapped upper bound, not a fit test.** These runs raised the heap limits, so lazy eviction (above half the limit) and GC pacing (near it) never ran. Against the 24 MB working figure the uncapped gap is **about 31 MB** (2.3×) on the Overview and 26 MB on the Lights panel. [Capped fit and heap census](#capped-fit-and-heap-census) measures it under a cap.
+- **Verdict: it does not fit the P4, also under a cap.** The figures above are an uncapped upper bound (eviction and pacing never ran). Under a cap, with both live, the smallest `page_heap` that loads the Overview and survives a push and a tap is **57 MB**, and the page then measures **53.3 MB at rest and 54.7 MB at peak** at 32-bit: 29–31 MB over the 24 MB working figure. Of that, **9.6 MB is the `Intl` polyfill's time-zone table**, which also explains the gap to the stub harness. See [Capped fit and heap census](#capped-fit-and-heap-census).
   - Even with the blobs moved to flash or SD, the gap is 24 MB.
   - The JS heap alone is about twice the budget.
   - Start-up is 9–25× past J2's 5 s load budget.
@@ -51,7 +51,7 @@ That is the P4 `js` image's set plus the web-component features. The P4 image do
 | setting | default (P4) | here | what the default does to HA |
 |---|---|---|---|
 | `script_bytes` | 512 KB | 4 MB | `app.js` is 618 KB and is refused |
-| `js_heap` | 1.5 MB | 200 MB | the 5 MB of module sources alone pass it |
+| `js_heap` | 1.5 MB | 200 MB | not needed: it caps only the document's own scripts (`core.js`, `app.js` and inline), not the modules the host fetches; the capped runs below keep the 1.5 MB default |
 | `page_heap` | 9 MB | 400 MB | the shared budget refuses the JS heap |
 | `subresources`, `subresource_bytes`, `dom_nodes` | 128, 512 KB, 20 000 | 2 000, 8 MB, 200 000 | raised so no cap could interfere (not individually tested) |
 | `load_ms`, `script_ms`, `callback_ms`, `interrupts` | 5 s, 2 s, 200 ms, 3 | 600 s, 60 s, 60 s, 1 000 | start-up runs far past 5 s (Time) |
@@ -241,7 +241,7 @@ Which UA the browser sends is a general web-compatibility choice, and it affects
 
 Not added to the tree here; for the owner or the coordinator.
 
-1. **`js-ha-real-heap-census`** (host, days): attribute the real host's JS heap by constructor and retainer (QuickJS object walk or a heap snapshot), to find the about 15 MB the real host holds over the harness. Unblocks any decision on the real frontend.
+1. **`js-ha-real-heap-census`** (host, days): done in [Capped fit and heap census](#capped-fit-and-heap-census): the gap is HA's `Intl` time-zone table and the stub's own share.
 2. **`js-decide-user-agent`** (owner): which `navigator.userAgent` the browser reports.
 3. **`eng-password-masking`** (engine, days): mask `type=password` inputs.
 4. **`js-p4-stack-ha`** (P4, QEMU): the JS stack HA's chunk graph needs on the device.
@@ -249,9 +249,168 @@ Not added to the tree here; for the owner or the coordinator.
 
 ## Open
 
-1. Why the real host's JS heap is about 15 MB above the harness. The harness and the host ran the same code against the same instance. Candidates: per-node state that the stub's lighter nodes never got (Lit parts, listeners), the 25 s of timers and subscriptions the host ran against the harness's 10 s of virtual time, and the shim's styles and wrappers.
+1. ~~Why the real host's JS heap is about 15 MB above the harness.~~ Answered in [Capped fit and heap census](#capped-fit-and-heap-census).
 2. The first screen's empty content area: traced only as far as "the dashboard starts 1 000 px down".
 3. P4 time is an estimate from host time with one factor. The P4 run (QEMU) needs the whole frontend in flash.
+
+
+## Capped fit and heap census
+
+Date: 2026-12-03. A fresh `eb-ha` container from the same image (`sha256:24e541ddae5818bf8eb27898b9ba00d0c344a655aa5097e9e9bd4b19356be847`, HA 2026.11.3, `default_config:` and `demo:`, 125 entities), removed afterwards with its image. No real install was contacted.
+
+### Short answer
+
+- **Smallest working cap: `page_heap` = 57 MB at 32-bit.** It is the meter's budget: the core gives the JS heap what the page's ledger and reserves leave, here a meter limit of 49.7 MB at the Overview at rest.
+- **The measured page at that cap:** 53.3 MB at rest, after a forced eviction of every idle body and a full GC; 53.6 MB peak during load; 54.7 MB peak with the push and the tap.
+  - JS heap 44.5 MB, of which 7.0 MB is lazy blobs;
+  - engine and page 6.45 MB;
+  - strips 2.38 MB.
+- **Eviction and pacing ran:** 14 eviction passes dropped about 9 800 bodies, and about 1 600 were read again. One collection was paced, and the meter refused no block. Against the uncapped run this saves 1.5 MB of JS heap (46.0 to 44.5 MB). Pacing had almost nothing to reclaim: the heap at rest is live data.
+- **What the extra JS state is:** HA's `Intl.DateTimeFormat` polyfill keeps its time-zone table, `tzData`, as 89 268 four-element arrays. They take **9.55 MB** at 32-bit. The stub harness never held them, because its `Intl` was a stub that swallowed the data. Without them, the real host's QuickJS heap is the harness's within 0.5 MB (27.0 against 27.5 MB).
+- **No leak in our code.** The module map keeps no source. The shim keeps two redundant copies of each scoped style text, about 0.2 MB in all, which is bounded. The other suspects are HA's own data:
+  - time-zone data 9.55 MB, locale data 0.29 MB;
+  - icon packs 0.6 MB, kept because `indexedDB` is missing;
+  - translations 0.36 MB.
+
+  Nothing was fixed. The counters and the census were added for measurement.
+- **Time at the equivalent cap (64-bit):**
+  - start-up 6.8–7.4 s of work, the same as uncapped in the same session (6.8–7.7 s);
+  - a push 30–45 ms;
+  - the tap 0.41–0.49 s of work, largest tick 102–132 ms.
+
+  On the P4 by the docs' factor that is about 78–171 s, 0.35–1.0 s, and 4.7–11 s. The extra collections (8 against 5) do not show above the noise.
+- **Fit verdict against 24 MB: no.** At the minimal working cap the page needs 53–55 MB, 2.2–2.3× the budget. The levers measured here do not close the gap:
+  - native `Intl` removes the 9.55 MB time-zone table;
+  - blobs on SD remove 7.0 MB;
+  - the icon packs remove 0.6 MB.
+
+  With all three, the page still needs about 36 MB, 12 MB over. **HA-lite stays the route.**
+
+### Method
+
+- **Build:** the simulator with `js-lazy-functions` (P4 `js` set plus web components), i686 in a container on `eb-ha`'s network, as above. The task asked for "32-bit wasm", but the simulator needs sockets, which `wasm32-wasip1` lacks. i686 has 4-byte pointers like the P4 and wasm32, but aligns `u64` to 4.
+- **Limits:**
+  - P4 defaults, `js_heap` (1.5 MB) and `dom_nodes` included;
+  - raised where HA needs it: `script_bytes` and `subresource_bytes` 2 MB, `subresources` 2 000, `stream_queue` 256 KB, stack 1 MB, and the time budgets;
+  - the Chrome user agent.
+
+  `page_heap` was bisected.
+- **Scenario, Overview:**
+  - load and run 150 s;
+  - check the DOM (26 `hui-card`, 10/3/3, 125 states);
+  - a push: `light.bed_light` toggled over REST, then 30 s;
+  - a tap: `action` on the first Overview tile, `weather.demo_weather_north`. It opens the more-info dialog and imports its chunks, so it is the heavier tap. Then 10 s.
+- **Pass:** all of these:
+  - the DOM checks;
+  - the push shows in `hass.states`;
+  - the dialog is open;
+  - 6 183 page nodes after the tap, as uncapped;
+  - no `page heap exhausted`, out of memory or `function body unavailable`.
+
+  Boundary runs used no `--heap-report`, which would collect after each `--eval`. Totals at rest come from a separate run at the cap.
+- **Measurement additions:**
+  - `--stats` prints a `pressure` line: the meter's limit, collections, those the pacer brought forward, blocks refused, eviction passes, evict-alls on out of memory, scripts kept eager, and bodies read and evicted;
+  - `--heap-report` (`QuickJsHost::memory_report`) evicts every idle body and collects. It then prints the meter's terms (QuickJS heap with blobs, node wrappers, module-map texts, classic texts, the rest), module states, the shim's styles, and QuickJS's `JS_ComputeMemoryUsage`. It also runs after each `--eval`, so a probe can drop data and read the delta;
+  - the stub harness (`ha_time`) prints the same breakdown after an evict-all and a GC, and the imported module names with `EB_MODULES`.
+
+### The bisection (32-bit, `page_heap`)
+
+| `page_heap` | runs | result |
+|---|---|---|
+| 52 MB | 1 | **fails at load:** 7 of 26 cards. The facade refused DOM writes, and Lit failed on null nodes; nothing names the cause in the log |
+| 54 MB | 1 | renders. The push never shows; the tap's dialog render gets `page heap exhausted` and the dashboard falls to 1 card |
+| 55 MB | 1 | renders, push and dialog, but 3 refused writes during the tap (degraded) |
+| 56 MB | 3 | one refused write during the tap in both complete runs; 5 662 nodes after it instead of 6 183 (degraded). The third run's load was slowed by a parallel build (no verdict) |
+| **57 MB** | 2 | **passes** both runs: no refused write, 6 183 nodes |
+| 58 MB | 3 | passes (one run loaded slowly under load, then completed) |
+
+The floor is set by the page side: the facade refuses DOM writes before the JS meter refuses a block (0 refused blocks at every cap). With 57 MB the core leaves the JS heap a limit of 49.7 MB, of which it uses 44.9 MB at rest. The ledger's estimate of the page plus reserves is about 7.3 MB of the budget; the bytes the page measures are 6.45 MB.
+
+| at 57 MB, 32-bit | at rest (evict-all + GC) | peak (load) | peak (push and tap) | uncapped at rest (same session) |
+|---|---|---|---|---|
+| JS heap | 44.50 (blobs 7.00) | 44.78 | 45.54 | 46.04 |
+| engine and page (incl. wrappers 0.44) | 6.45 | | | 6.42 |
+| strips | 2.38 | 2.38 | 2.38 | 2.38 |
+| **total** (process heap minus the 1.17 MB framebuffer) | **53.33** | **53.59** | **54.74** | **54.84** |
+
+**Counters at the cap** (end of the scenario):
+- 8 collections, 1 paced, 0 refused blocks;
+- 14 eviction passes (10 during load), about 9 800 bodies evicted;
+- 6 300 bodies read against 4 750 uncapped;
+- no evict-all on out of memory, no script kept eager.
+
+Uncapped, at 4 collections, the pacer's floor (live + limit/64, about 6 MB at a 400 MB limit) alone explains the fewer collections. So the count is not evidence of pacing; the 1 paced collection is.
+
+### Census: real host against the stub harness (32-bit, at rest, every idle body evicted, after a GC)
+
+MB. Host: the Overview at rest. Stub: `ha_time` on the Chrome-derived fixtures (the run behind lazy-functions.md's 38.9 MB), wasm32. The QuickJS rows are requested bytes (`JS_ComputeMemoryUsage`). The allocator rows differ by allocator (glibc against wasm dlmalloc).
+
+| category | host | host without `tzData` | stub | host − stub |
+|---|---|---|---|---|
+| objects | 215 349 / 7.39 | 125 629 / 4.31 | 108 535 / 4.14 | +3.25 |
+| properties | 3.90 | 3.21 | 2.88 | +1.02 |
+| shapes | 1.49 | 1.48 | 1.23 | +0.26 |
+| arrays' elements | 510 541 / 3.90 | 64 201 / 0.49 | 40 955 / 0.31 | +3.59 |
+| strings | 54 496 / 3.89 | 3.89 | 21 788 / 6.79 | −2.90 (the stub's fixtures) |
+| atoms | 2.59 | 2.59 | 2.40 | +0.19 |
+| functions (of which bytecode) | 2.26 (0.28) | 2.26 | 2.31 (0.31) | −0.05 |
+| **blocks, requested** | 755 483 / **25.90** | 486 121 / 18.71 | 415 908 / **20.50** | +5.40 |
+| allocator overhead (8 B per block plus rounding) | 10.89 | 8.30 | 7.00 | +3.89 |
+| **QuickJS `malloc_size`** | **36.79** | 27.01 | **27.50** | +9.29 |
+| lazy blobs | 7.00 | 7.00 | 7.29 | −0.29 |
+| counter residual (real allocator against QuickJS's count) | 1.56 | 1.79 | 3.39 | |
+| **JS heap (meter)** | **45.35** | 35.80 | **38.18** | +7.17 |
+| node wrappers (meter, Rust) | 0.44 | | — | |
+| module texts, classic texts, response bodies (meter) | 0 | | — | |
+| stub DOM (inside the QuickJS rows) | — | | 0.43 | |
+| engine and page: DOM, style, layout, Stylo, fixed (Rust) | 6.45 (incl. wrappers) | | — (stub DOM in JS) | |
+| strips | 2.38 | | — | |
+
+- **The difference is `tzData`.**
+  - Dropping it in place collected 9.55 MB: 89 720 objects, 446 340 array elements, 269 362 blocks (about 107 B per transition at 32-bit).
+  - Without it the host's QuickJS heap is the stub's within 0.5 MB, although the stub's heap still holds its fixtures (about 2.9 MB of strings) and its JS DOM (0.43 MB).
+  - Allowing for those, the host keeps about 1 MB more of HA's own state: the icon packs (0.6 MB) and the native DOM's per-node JS objects.
+- **The earlier "about 15 MB" was too high.** It subtracted 7.6 MB for the stub's DOM and fixtures, but at rest the stub holds about 3.3 MB of them.
+- **Allocator overhead is a quarter of the QuickJS heap** (10.9 of 36.8 MB): 755 000 blocks at 8 B each plus glibc's rounding. A device allocator (TLSF in PSRAM) has a per-block header too, so this is not a host artefact. Small blocks are its cost. `tzData` alone is 270 000 of them.
+
+### The suspects
+
+| suspect | verdict | evidence |
+|---|---|---|
+| **module map keeps source after compile** | **cleared** | 132 entries, all compiled, 0 waiting as text, 0 B held. Functions keep 0.28 MB of bytecode and 0.05 MB of line tables and no source (the lazy writer strips it). The core moves the page scripts' sources out at start and keeps none |
+| **the shim's CSS copies per sheet and tag** | **real, small, bounded; not fixed** | 76 distinct scoped styles. Each scoped text is held as the `Keep::Styles` key (an atom, 0.11 MB in all), again in each sheet's per-tag entry (about 0.11 MB), and as the `<style>` text in the DOM (150 KB with the page's own styles), besides Stylo's parsed rules. About 0.2 MB in JS is redundant; it is freed with the last use and capped at 256 styles. Keying by a hash would remove it; recommended, not done (under 1 % of the budget, and not a leak) |
+| **`Intl` polyfill and time-zone data** | **real, HA's, the largest item** | QuickJS has no `Intl`, so HA installs formatjs and loads `add-all-tz.json` (1.35 MB). `Intl.DateTimeFormat.tzData`: 452 zones, 89 268 transitions, 9.55 MB collected when dropped. The locale data of all polyfills (`localeData`): 0.29 MB. The remedy is native `Intl` (home-assistant-real.md wall 5b, 2–3 weeks), which moves this to flash |
+| **translations and icons kept as strings** | **real, small, HA's** | Translations: three files (283 KB of JSON) parse to 0.36 MB. The stub held the same, so they are not in the diff. Icons: the Overview fetched 11 MDI packs (582 KB of JSON), 0.61 MB parsed (re-fetched and kept in a probe; the delta at the next report) |
+| **what HA caches when `indexedDB` is missing** | **real: the icon packs stay** | In the shipped `ha-icon`, a fetched pack waits in a module-level map until a debounced write copies it into IndexedDB. Only that write's transaction deletes it from the map. Without `indexedDB` the store's `open` throws (the two logged rejections), the transaction never runs, and every pack the page touched stays for its life: 0.6 MB here, up to 3.25 MB if all packs are touched. Chrome on a cold start holds them too, until the write. Nothing else HA does depends on IndexedDB on this page |
+
+No suspect is a leak in our code, so nothing was fixed. The census tooling is the change.
+
+### Time at the cap (64-bit)
+
+The 32-bit cap does not carry to 64-bit, where the heap is 1.48× larger. The equivalent cap gives the same headroom over the heap at rest (meter limit minus used: 4.8 MB at 32-bit). That is `page_heap` = 79 MB: meter limit 69.0 MB, used 66.8 MB. All four runs passed the oracle (6 183–6 189 nodes after the tap, push and dialog seen). Native Windows x86_64 release, wall clock, on a machine shared with other builds. This session's uncapped start-up (6.8–7.7 s) is above the earlier 3.9–5.5 s for that reason, so compare within the session.
+
+| | uncapped (3 runs) | **capped at 79 MB** (4 runs) | P4 estimate (×11.5–23) |
+|---|---|---|---|
+| Overview start-up, work | 6.80–7.70 s | **6.75–7.43 s** (one run 14.9 s under load) | **78–171 s** |
+| of which compile | 1.18–1.30 s | 1.07–1.27 s | 12–29 s |
+| collections in start-up | 5 | 8 | |
+| eviction passes, bodies evicted | 0 | 5, about 9 200 | |
+| push (largest tick) | 34–39 ms (one 1.9 s stall) | **30–45 ms** | **0.35–1.0 s** |
+| tap opening more-info: work over 8 s (largest tick) | 0.42–0.57 s (113–133 ms) | **0.41–0.49 s (102–132 ms)** | **4.7–11 s (1.2–3.0 s)** |
+
+- **The GC cost of the cap does not show.** Three more collections in start-up cost about 15 M host instructions each (home-assistant-real.md), tens of ms on the host, within the run-to-run spread. On the P4 that is 0.2–0.4 s more of the 78–171 s.
+- **Body reloads after eviction** are copies from the blob in RAM, so they also stay within the noise.
+- **The verdict on time stands:** start-up is 15–35× past J2's 5 s load budget, and a push is past the 200 ms callback budget at IPC 0.5.
+
+### Rerun
+
+As [Rerun](#rerun) above, with these changes:
+- `--limit page_heap=57M` (32-bit) or `79M` (64-bit), and no `js_heap`, `dom_nodes` or `stream_queue` above the defaults or 256 KB;
+- `--seed-storage http://127.0.0.1:8123 hassTokens <file>` with a token from the refresh grant (`hassUrl` the page's origin, `clientId` the onboarding client), instead of logging in through the page;
+- the steps `--wait 150000 --eval census.js --eval state.js --wait 30000 --eval state.js --eval tap.js --wait 10000 --eval state.js --eval census.js`, with the REST toggle 5 s after the census line;
+- `--heap-report` for the census. A probe that empties `Intl.DateTimeFormat.tzData` in place, followed by an empty `--eval`, reads its size.
+
+The stub side: `cargo build --release -p js-spike --example ha_time --features lazy --target wasm32-wasip1`, then run it under Node's WASI on `<s>/fe` with `index-time.html` and `fx.json` (set `EB_MODULES` in the WASI env for the module list).
 
 ## Rerun
 

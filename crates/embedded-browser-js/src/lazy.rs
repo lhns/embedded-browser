@@ -158,6 +158,8 @@ struct Inner {
     credit: Credit,
     /// Bytes the live stores keep in RAM.
     resident: Rc<Cell<usize>>,
+    /// Scripts the meter kept eager (their blob did not fit).
+    refused: Cell<u64>,
 }
 
 /// What a store's reads may add to the current call's deadline. Only the read itself counts
@@ -239,14 +241,18 @@ unsafe extern "C" fn store_blob(
         return -1;
     }
     // The meter first: the copy can be several MB. Refused, the script stays as compiled.
+    let refuse = || {
+        inner.refused.set(inner.refused.get() + 1);
+        -1
+    };
     if !inner.counter.charge(len) {
-        return -1;
+        return refuse();
     }
     let mut bytes = Vec::new();
     let copied = bytes.try_reserve_exact(len).is_ok();
     inner.counter.discharge(len);
     if !copied {
-        return -1;
+        return refuse();
     }
     bytes.extend_from_slice(unsafe { std::slice::from_raw_parts(blob, len) });
     match inner.source(Box::new(bytes)) {
@@ -254,7 +260,7 @@ unsafe extern "C" fn store_blob(
             unsafe { *src = spec };
             0
         }
-        None => -1,
+        None => refuse(),
     }
 }
 
@@ -299,6 +305,7 @@ impl Lazy {
                 spent: Rc::new(Cell::new(Duration::ZERO)),
             },
             resident: Rc::new(Cell::new(0)),
+            refused: Cell::new(0),
         }));
         lazy.set_options(rt, LazyOptions::default());
         lazy
@@ -315,6 +322,11 @@ impl Lazy {
     /// Bytes the live scripts' blobs keep in RAM (charged to the meter).
     pub(crate) fn resident(&self) -> usize {
         self.0.resident.get()
+    }
+
+    /// Scripts compiled eagerly because the meter refused their blob.
+    pub(crate) fn refused(&self) -> u64 {
+        self.0.refused.get()
     }
 
     /// Read time credited to calls since the last call of this.
@@ -748,6 +760,8 @@ mod tests {
             matches!(&r, Err(Error::Js(t)) if t.contains("out of memory")),
             "{r:?}"
         );
+        // The measurement counters saw the refusal.
+        assert!(e.pacing().1 > 0);
         meter.set_limit(usize::MAX);
         assert_eq!(e.eval("x.js", "wrap()").unwrap(), "11");
     }
@@ -787,6 +801,7 @@ mod tests {
         assert_eq!(r, -1);
         assert!(spec.opaque.is_null());
         assert_eq!(e.lazy().resident(), 0);
+        assert_eq!(e.lazy().refused(), 1);
         // With room it keeps a copy, charged.
         meter.set_limit(usize::MAX);
         let before = e.heap().current;
