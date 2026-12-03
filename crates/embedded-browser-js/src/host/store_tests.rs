@@ -88,7 +88,7 @@ fn compiled_code_is_kept_in_the_store_and_read_on_the_next_load() {
     assert!(first.iter().any(|l| l.starts_with("late ")), "{first:?}");
     assert_eq!(entries(&dir).len(), 1);
     // The bodies are read from the store: only its MAC table and read window stay in RAM.
-    let resident = b.host().lazy_resident().unwrap();
+    let resident = b.host().blob_bytes().unwrap();
     let blob = std::fs::metadata(&entries(&dir)[0]).unwrap().len() as usize;
     assert!(resident < blob / 2, "resident {resident}, entry {blob}");
 
@@ -99,9 +99,9 @@ fn compiled_code_is_kept_in_the_store_and_read_on_the_next_load() {
     assert_eq!(b.host().store_hits(), 1);
     // A page that only read from the store is charged the read window too.
     assert!(
-        b.host().lazy_resident().unwrap() >= crate::code_cache::Reads::WINDOW_BYTES,
+        b.host().blob_bytes().unwrap() >= crate::code_cache::Reads::WINDOW_BYTES,
         "{:?}",
-        b.host().lazy_resident()
+        b.host().blob_bytes()
     );
     assert_eq!(entries(&dir).len(), 1);
     drop(b);
@@ -115,7 +115,7 @@ fn without_a_secret_nothing_is_kept() {
     let lines = load(&mut b, &log);
     assert!(lines.iter().any(|l| l.starts_with("late ")), "{lines:?}");
     assert!(entries(&dir).is_empty());
-    assert!(b.host().lazy_resident().unwrap() > 20_000);
+    assert!(b.host().blob_bytes().unwrap() > 20_000);
     drop(b);
     let _ = std::fs::remove_dir_all(dir);
 }

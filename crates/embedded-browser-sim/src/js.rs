@@ -6,7 +6,7 @@
 //! --limit name=value         override a `Limits` field (bytes take K or M): page_heap, js_heap,
 //!                            script_bytes, document_bytes, subresource_bytes, subresources, dom_nodes
 //! --js-option name=value     override a `HostOptions` field: load_ms, script_ms, callback_ms,
-//!                            interrupts, stack, stream_queue
+//!                            interrupts, interrupt_window_ms, stack, stream_queue
 //! --seed-storage origin key file
 //!                            put `key` (the file's text) into `localStorage` for `origin` before
 //!                            the load (a test harness's login; needs `--cache-dir`)
@@ -36,11 +36,26 @@ struct Counting;
 
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
+/// Live blocks, and what ESP-IDF's TLSF heap would charge for them through `malloc` (the
+/// size rounded to 4 bytes, at least 12, plus its 4-byte header): for `--heap-report`.
+static BLOCKS: AtomicUsize = AtomicUsize::new(0);
+static TLSF: AtomicUsize = AtomicUsize::new(0);
+
+fn tlsf(n: usize) -> usize {
+    n.div_ceil(4).max(3) * 4 + 4
+}
 
 impl Counting {
     fn add(n: usize) {
         let now = CURRENT.fetch_add(n, Relaxed) + n;
         PEAK.fetch_max(now, Relaxed);
+        BLOCKS.fetch_add(1, Relaxed);
+        TLSF.fetch_add(tlsf(n), Relaxed);
+    }
+    fn sub(n: usize) {
+        CURRENT.fetch_sub(n, Relaxed);
+        BLOCKS.fetch_sub(1, Relaxed);
+        TLSF.fetch_sub(tlsf(n), Relaxed);
     }
 }
 
@@ -65,13 +80,13 @@ unsafe impl GlobalAlloc for Counting {
     unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
         // SAFETY: as above.
         unsafe { System.dealloc(p, layout) };
-        CURRENT.fetch_sub(layout.size(), Relaxed);
+        Self::sub(layout.size());
     }
     unsafe fn realloc(&self, p: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         // SAFETY: as above.
         let q = unsafe { System.realloc(p, layout, size) };
         if !q.is_null() {
-            CURRENT.fetch_sub(layout.size(), Relaxed);
+            Self::sub(layout.size());
             Self::add(size);
         }
         q
@@ -167,6 +182,7 @@ pub fn host<S: BlobStore>(
             "script_ms" => options.script_ms = n,
             "callback_ms" => options.callback_ms = n,
             "interrupts" => options.interrupts = n,
+            "interrupt_window_ms" => options.interrupt_window_ms = n,
             "stack" => options.stack = n as usize,
             "stream_queue" => options.stream_queue = n as usize,
             _ => return Err(format!("unknown --js-option {name}")),
@@ -204,8 +220,11 @@ fn report<S: BlobStore>(browser: &mut Browser<SimNet, S, QuickJsHost>, phase: &s
     if let Some(r) = browser.host_mut().memory_report() {
         const MB: f64 = (1 << 20) as f64;
         println!(
-            "heap report {phase}: process heap {:.2} MB, strips {:.2} MB; {r}",
+            "heap report {phase}: process heap {:.2} MB in {} blocks (TLSF malloc {:.2} MB), \
+             strips {:.2} MB; {r}",
             CURRENT.load(Relaxed) as f64 / MB,
+            BLOCKS.load(Relaxed),
+            TLSF.load(Relaxed) as f64 / MB,
             browser.strip_cache_bytes() as f64 / MB
         );
     }

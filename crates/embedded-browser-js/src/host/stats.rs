@@ -40,6 +40,7 @@ impl QuickJsHost {
             p.engine.evict(true);
         }
         let st = self.stats()?;
+        crate::alloc::trace::mark();
         let page = self.page.as_ref()?;
         let m = page.engine.runtime().memory_usage();
         let mb = |n: i64| n as f64 / (1 << 20) as f64;
@@ -129,13 +130,14 @@ impl QuickJsHost {
             let l = p.engine.lazy_stats();
             format!(
                 "; evict passes {}, evict-alls on OOM {}, scripts kept eager {}, headers {}, \
-                 bodies read {}, evicted {}",
+                 bodies read {}, evicted {}, store hits {}",
                 p.cold_passes.get(),
                 p.oom_evicts,
                 p.engine.lazy().refused(),
                 l.stubs,
                 l.loads,
-                l.evictions
+                l.evictions,
+                p.engine.lazy().hits()
             )
         };
         #[cfg(not(feature = "js-lazy-functions"))]

@@ -38,7 +38,7 @@ Collected from the sections below; the defaults are the ones those sections stat
 | `Config::keyboard` | on | Events and input (keyboard) |
 | `Config::keyboard_height()` | 40 % of the screen in 16 px steps (240 px at 600) | Events and input (keyboard) |
 | `Config::scripts: ScriptPolicy` | `All` (`Origins(Vec<String>)`, `Off`) | Scripts |
-| `Config::user_agent: String` | `DEFAULT_USER_AGENT`: `Mozilla/5.0 (X11; Linux) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 embedded-browser/<crate version>` | Net and streams (user agent) |
+| `Config::user_agent: String` | `DEFAULT_USER_AGENT`: `Mozilla/5.0 (X11; Linux) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 embedded-browser/<crate version>` | Net and streams (user agent) |
 | `Limits::cookies_per_domain` | 50 | Net and streams |
 | `Limits::cookie_bytes` | 64 KB | Net and streams |
 | `Limits::js_heap` | 1.5 MB, held back by the first cut on pages whose scripts run; released when they start (one budget after that) | Scripts |
@@ -59,7 +59,7 @@ Streams: `Net::open(Request, StreamKind) -> Option<ReqId>` and `Net::send(ReqId,
 
 ### User agent
 
-Built 2026-12-03 (owner decision: look like Chrome so sites send their modern pages). `Config::user_agent` (default `DEFAULT_USER_AGENT`, `Mozilla/5.0 (X11; Linux) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 embedded-browser/<crate version>`) is the one user agent. The core adds it as `User-Agent` to every `http(s)` and `ws(s)` request that has none (`wire.rs`: documents, subresources, script requests, streams, every redirect hop), so a `Net` sends it as given and adds none of its own (scripts cannot set the header). `HostCx::user_agent` carries it to the script host, whose `navigator.userAgent` is the same string, `appVersion` is it without `Mozilla/`, `platform` is `Linux`, and `vendor` and `userAgentData` (`brands`, `mobile`, `platform`) follow the `Chrome/<major>` token: a custom string without one gets an empty `vendor` and no `userAgentData`. `EspNetConfig::user_agent` and the simulator's own agent strings are gone.
+Built 2026-12-03 (owner decision: look like Chrome so sites send their modern pages). `Config::user_agent` (default `DEFAULT_USER_AGENT`, `Mozilla/5.0 (X11; Linux) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 embedded-browser/<crate version>`) is the one user agent. The Chrome major is kept current, because sites gate their modern build on it: Home Assistant 2026.11 serves its modern frontend only to Chrome 132 or later, and its ES5 build stops on the launch screen (docs/js/ha-fit.md). 140 since 2026-12-03, up from 130. The core adds it as `User-Agent` to every `http(s)` and `ws(s)` request that has none (`wire.rs`: documents, subresources, script requests, streams, every redirect hop), so a `Net` sends it as given and adds none of its own (scripts cannot set the header). `HostCx::user_agent` carries it to the script host, whose `navigator.userAgent` is the same string, `appVersion` is it without `Mozilla/`, `platform` is `Linux`, and `vendor` and `userAgentData` (`brands`, `mobile`, `platform`) follow the `Chrome/<major>` token: a custom string without one gets an empty `vendor` and no `userAgentData`. `EspNetConfig::user_agent` and the simulator's own agent strings are gone.
 
 ### Network safety
 

@@ -214,15 +214,10 @@ impl QuickJsHost {
         self.page.as_ref().map(|p| p.shared.compile.get())
     }
 
-    /// Bytes of the lazy bodies' blobs in RAM, included in [`heap_bytes`](Self::heap_bytes).
+    /// Bytes the page's lazy bodies keep in RAM (blobs without a store, MAC tables and the
+    /// read window with one), included in [`heap_bytes`](Self::heap_bytes).
     #[cfg(feature = "js-lazy-functions")]
     pub fn blob_bytes(&self) -> Option<usize> {
-        self.page.as_ref().map(|p| p.engine.lazy().resident())
-    }
-
-    /// Bytes the page's lazy bodies keep in RAM: blobs without a store, MAC tables with one.
-    #[cfg(all(test, feature = "js-lazy-functions"))]
-    pub(crate) fn lazy_resident(&self) -> Option<usize> {
         self.page.as_ref().map(|p| p.engine.lazy().resident())
     }
 

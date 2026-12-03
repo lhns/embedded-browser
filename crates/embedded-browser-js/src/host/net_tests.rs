@@ -764,5 +764,5 @@ fn the_user_agent_header_and_navigator_agree() {
 fn the_default_user_agent_looks_like_chrome() {
     let ua = Config::default().user_agent;
     assert_eq!(ua, embedded_browser::DEFAULT_USER_AGENT);
-    assert!(ua.starts_with("Mozilla/5.0 (X11; Linux) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 embedded-browser/"));
+    assert!(ua.starts_with("Mozilla/5.0 (X11; Linux) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 embedded-browser/"));
 }

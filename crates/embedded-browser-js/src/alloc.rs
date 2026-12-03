@@ -192,6 +192,57 @@ impl Counter {
 
 const OVERHEAD: usize = 8;
 
+/// Measurement, host builds only: with `EB_ALLOC_TRACE=<file>` every block QuickJS takes from or
+/// returns to this allocator is appended to the file, so a replay can charge the same sequence
+/// to another allocator (docs/js/ha-stock-real-host.md, allocator section). Records are
+/// little-endian: an op byte (`a` alloc, `c` calloc, `f` free, `r` realloc, `m` mark), then the
+/// pointer and the requested size as `usize`, and for `r` the new pointer. The first byte of the
+/// file is `size_of::<usize>()`.
+#[cfg(not(target_os = "espidf"))]
+pub(crate) mod trace {
+    use std::fs::File;
+    use std::io::{BufWriter, Write};
+    use std::sync::Mutex;
+    use std::sync::OnceLock;
+
+    static OUT: OnceLock<Option<Mutex<BufWriter<File>>>> = OnceLock::new();
+
+    fn out() -> Option<&'static Mutex<BufWriter<File>>> {
+        OUT.get_or_init(|| {
+            let path = std::env::var_os("EB_ALLOC_TRACE")?;
+            let mut w = BufWriter::with_capacity(1 << 20, File::create(path).ok()?);
+            w.write_all(&[size_of::<usize>() as u8]).ok()?;
+            Some(Mutex::new(w))
+        })
+        .as_ref()
+    }
+
+    pub(crate) fn record(op: u8, ptr: *mut u8, size: usize, new: Option<*mut u8>) {
+        let Some(m) = out() else { return };
+        let Ok(mut w) = m.lock() else { return };
+        let _ = w.write_all(&[op]);
+        let _ = w.write_all(&(ptr as usize).to_le_bytes());
+        let _ = w.write_all(&size.to_le_bytes());
+        if let Some(n) = new {
+            let _ = w.write_all(&(n as usize).to_le_bytes());
+        }
+    }
+
+    /// A point the replay reports at (the heap at rest), flushed so a killed run keeps it.
+    pub(crate) fn mark() {
+        record(b'm', std::ptr::null_mut(), 0, None);
+        if let Some(Ok(mut w)) = out().map(Mutex::lock) {
+            let _ = w.flush();
+        }
+    }
+}
+
+#[cfg(target_os = "espidf")]
+mod trace {
+    #[inline(always)]
+    pub(crate) fn record(_: u8, _: *mut u8, _: usize, _: Option<*mut u8>) {}
+}
+
 pub struct CountingAllocator(pub Rc<Counter>);
 
 // SAFETY: every call is forwarded to RustAllocator, which upholds the trait's contract; we only
@@ -203,6 +254,7 @@ unsafe impl Allocator for CountingAllocator {
         }
         let p = RustAllocator.alloc(size);
         if !p.is_null() {
+            trace::record(b'a', p, size, None);
             self.0
                 .add(unsafe { RustAllocator::usable_size(p) } + OVERHEAD);
         }
@@ -214,6 +266,7 @@ unsafe impl Allocator for CountingAllocator {
         }
         let p = RustAllocator.calloc(count, size);
         if !p.is_null() {
+            trace::record(b'c', p, count * size, None);
             self.0
                 .add(unsafe { RustAllocator::usable_size(p) } + OVERHEAD);
         }
@@ -221,6 +274,7 @@ unsafe impl Allocator for CountingAllocator {
     }
     unsafe fn dealloc(&mut self, ptr: *mut u8) {
         unsafe {
+            trace::record(b'f', ptr, 0, None);
             self.0.sub(RustAllocator::usable_size(ptr) + OVERHEAD);
             RustAllocator.dealloc(ptr);
         }
@@ -237,6 +291,7 @@ unsafe impl Allocator for CountingAllocator {
             }
             let p = RustAllocator.realloc(ptr, new_size);
             if !p.is_null() {
+                trace::record(b'r', ptr, new_size, Some(p));
                 self.0.sub(old);
                 self.0.add(RustAllocator::usable_size(p) + OVERHEAD);
             }

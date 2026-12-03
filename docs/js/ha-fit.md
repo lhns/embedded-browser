@@ -25,7 +25,7 @@ Date: 2026-12-03. The owner's goal (ADR 0019) is Home Assistant's dashboard on t
 - **Code constants mapped from flash** has an upper bound of **4.2 MB**: function records 2.2 MB and atoms 1.9 MB at 500 entities, composed.
   - By the rule this is above the 3 MB kill number, so it qualifies.
   - My recommendation is to size the mappable part before building. A large share of the bound is GC-managed records and atoms that come from data, and keeping them in flash needs deep fork changes.
-- **A finding on the way:** main's default user agent says Chrome 130. HA 2026.11 serves its modern build only to Chrome 132 or later; with the default it serves the ES5 build, which stops on the launch screen. All runs here say Chrome 140. A general web-compatibility choice; the owner's.
+- **A finding on the way:** the default user agent said Chrome 130. HA 2026.11 serves its modern build only to Chrome 132 or later; with Chrome 130 it served the ES5 build, which stops on the launch screen. The default is now Chrome 140 (`DEFAULT_USER_AGENT`), as in all runs here.
 
 
 ## The yardstick

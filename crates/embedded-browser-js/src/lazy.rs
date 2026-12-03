@@ -415,7 +415,7 @@ impl Lazy {
     }
 
     /// Compiles served from the store so far.
-    #[allow(dead_code)]
+    #[cfg(any(test, feature = "harness", not(target_os = "espidf")))]
     pub(crate) fn hits(&self) -> u64 {
         self.0.hits.get()
     }

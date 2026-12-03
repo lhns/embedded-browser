@@ -50,9 +50,6 @@ use crate::tape::TapeNet;
 const MB: f64 = 1024.0 * 1024.0;
 const SHIM_PREFIX: &str = "/__ha_fit/";
 const PUSH_MARKER: &str = "light.bed_light";
-/// The UA HA's modern build needs (Chrome 132 or later; the default says 130).
-const UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) \
-                  Chrome/140.0.0.0 Safari/537.36";
 
 const STATE_JS: &str = include_str!("../ha-fit/state.js");
 const TAP_JS: &str = include_str!("../ha-fit/tap.js");
@@ -90,7 +87,6 @@ fn origin(url: &str) -> String {
 fn config(page_heap: usize, m: &[String]) -> Config {
     let mut c = Config {
         keyboard: false,
-        user_agent: UA.into(),
         ..Config::default()
     };
     c.limits.page_heap = page_heap;
