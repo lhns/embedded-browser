@@ -39,6 +39,9 @@ js-dom-traversal = []
 js-shadow-shim = []
 # All three, what Lit needs.
 js-web-components = ["js-custom-elements", "js-dom-traversal", "js-shadow-shim"]
+# A native English `Intl` (ADR 0021): the pure formatting core in `src/intl/`, tables in flash.
+# Off on the S3 (flash), on with the P4's `js`.
+js-intl = []
 
 [dependencies]
 # The script hook (ScriptHost, Dom) the host implements.

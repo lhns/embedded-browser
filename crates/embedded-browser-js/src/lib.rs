@@ -8,6 +8,8 @@ mod alloc;
 #[cfg(feature = "js-lazy-functions")]
 mod code_cache;
 mod host;
+#[cfg(feature = "js-intl")]
+pub(crate) mod intl;
 #[cfg(feature = "js-lazy-functions")]
 pub mod lazy;
 mod quickjs;
