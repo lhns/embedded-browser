@@ -25,4 +25,6 @@ rand = "0.9"
 qemu-rgb = []
 # `store`: the browser's BlobStore on a FAT partition in flash and the store secret in NVS
 # (ADR 0010; compiled code in it, docs/js/j2-design.md section 20).
+# Not usable yet from the engine thread: the S3 in QEMU reboots once it writes to flash from a
+# PSRAM-stack task (j2-design section 20).
 store-fat = ["embedded-browser/store-folder"]

@@ -97,6 +97,12 @@ fn compiled_code_is_kept_in_the_store_and_read_on_the_next_load() {
     let second = load(&mut b, &log);
     assert_eq!(first, second);
     assert_eq!(b.host().store_hits(), 1);
+    // A page that only read from the store is charged the read window too.
+    assert!(
+        b.host().lazy_resident().unwrap() >= crate::code_cache::Reads::WINDOW_BYTES,
+        "{:?}",
+        b.host().lazy_resident()
+    );
     assert_eq!(entries(&dir).len(), 1);
     drop(b);
     let _ = std::fs::remove_dir_all(dir);
@@ -244,6 +250,54 @@ fn module_graphs_with_a_cycle_load_from_the_store_as_compiled() {
     assert_eq!(mixed, expected, "{lines:?}");
     assert_eq!(b.host().store_hits(), 2);
     assert_eq!(entries(&dir).len(), 3);
+    drop(b);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The importer's write failing (as out of memory would) leaves its target set: the modules
+/// compiled while it resolves (here a short cycle member, compiled inside its root's compile)
+/// must not be kept under the importer's key.
+#[cfg(feature = "js-modules")]
+#[test]
+fn an_import_never_writes_under_its_importers_key() {
+    let pad = format!("\n/* {} */", "x".repeat(crate::code_cache::MIN_SOURCE));
+    let a =
+        format!("import {{ s }} from './s.js'; export const a = 'A'; console.log('>a ' + s);{pad}");
+    let short = "import { a } from './a.js'; export const s = 'S'; console.log('>s');";
+    let dir = temp("poison");
+    let mut net = FixtureNet::new();
+    net.page(
+        URL,
+        200,
+        &[("content-type", "text/html")],
+        br#"<script type="module" src="/a.js"></script>"#,
+    );
+    for (path, body) in [("a.js", a.as_str()), ("s.js", short)] {
+        net.page(
+            &format!("{URL}{path}"),
+            200,
+            &[("content-type", "text/javascript")],
+            body.as_bytes(),
+        );
+    }
+    let config = Config {
+        store_secret: Some(SECRET),
+        ..Config::default()
+    };
+    let mut b = Browser::with_store(config, net, FolderStore::new(&dir, 64 << 20))
+        .with_scripts(QuickJsHost::new(HostOptions::default()));
+    let log: Rc<RefCell<Vec<LogLine>>> = Rc::default();
+    let l = log.clone();
+    b.set_logger(move |line| l.borrow_mut().push(line));
+    b.set_clock(0.0);
+    crate::lazy::tests::SKIP_HOOK.with(|c| c.set(true));
+    let first = load(&mut b, &log);
+    let skipped = !crate::lazy::tests::SKIP_HOOK.with(|c| c.replace(false));
+    assert!(skipped && first.contains(&">a S".to_string()), "{first:?}");
+    // `a` was not written (its hook was skipped), and nothing else under its key.
+    assert!(entries(&dir).is_empty(), "{:?}", entries(&dir));
+    let second = load(&mut b, &log);
+    assert_eq!(first, second);
     drop(b);
     let _ = std::fs::remove_dir_all(dir);
 }

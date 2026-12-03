@@ -33,8 +33,9 @@ pub fn mount_flash_store(label: &str, base: &str, cap_bytes: u64) -> Result<Fold
     Ok(FolderStore::new(format!("{base}/eb"), cap_bytes))
 }
 
-/// The device's secret for the store (`Config::store_secret`): 32 bytes from the hardware RNG,
-/// made at the first boot and kept in NVS (namespace `eb`, key `store_secret`).
+/// The device's secret for the store (`Config::store_secret`): 32 bytes from the hardware RNG
+/// with its ADC entropy source on, made at the first boot and kept in NVS (namespace `eb`, key
+/// `store_secret`). Call it before Wi-Fi or Bluetooth start.
 pub fn store_secret(nvs: EspDefaultNvsPartition) -> Result<StoreSecret, EspError> {
     let nvs = EspNvs::new(nvs, "eb", true)?;
     let mut secret = [0u8; 32];
@@ -44,8 +45,15 @@ pub fn store_secret(nvs: EspDefaultNvsPartition) -> Result<StoreSecret, EspError
     {
         return Ok(StoreSecret(secret));
     }
-    // SAFETY: fills the buffer it is given.
-    unsafe { sys::esp_fill_random(secret.as_mut_ptr().cast(), secret.len()) };
+    // Without the radio on (Ethernet boards, the P4 has none) the RNG has little entropy;
+    // the SAR ADC entropy source makes it a true RNG for this read. Call before starting
+    // Wi-Fi or Bluetooth, which use the ADC themselves.
+    // SAFETY: enable and disable around one fill of the buffer it is given.
+    unsafe {
+        sys::bootloader_random_enable();
+        sys::esp_fill_random(secret.as_mut_ptr().cast(), secret.len());
+        sys::bootloader_random_disable();
+    }
     nvs.set_blob("store_secret", &secret)?;
     Ok(StoreSecret(secret))
 }

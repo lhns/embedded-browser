@@ -344,6 +344,14 @@ impl Loader for FileLoader {
             .read(Path::new(name))
             .ok_or_else(|| rquickjs::Error::new_loading(name))?;
         let t = Instant::now();
+        #[cfg(feature = "js-lazy-functions")]
+        let lazy = self.cache.borrow().as_ref().map(|(l, _)| l.clone());
+        #[cfg(feature = "js-lazy-functions")]
+        let m = match lazy {
+            Some(l) => l.nested(|| declare(ctx, name, &src, &self.cache))?,
+            None => declare(ctx, name, &src, &self.cache)?,
+        };
+        #[cfg(not(feature = "js-lazy-functions"))]
         let m = declare(ctx, name, &src, &self.cache)?;
         set_meta_url(&m, name, &self.root, &self.origin);
         let mut s = self.stats.borrow_mut();

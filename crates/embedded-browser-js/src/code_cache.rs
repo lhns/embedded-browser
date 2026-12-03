@@ -30,6 +30,7 @@ use embedded_browser::{BlobStore, PinnedBlob};
 use siphasher::sip::SipHasher24;
 use siphasher::sip128::{Hasher128, SipHasher24 as SipHasher128};
 
+use crate::alloc::Counter;
 use crate::lazy::{BodyStore, LazyOptions};
 
 /// The engine build stored bytecode must come from: the QuickJS sources and defines and the
@@ -43,6 +44,9 @@ pub const CHUNK: u32 = 1024;
 pub const MIN_SOURCE: usize = 2048;
 
 const MAGIC: &[u8; 4] = b"EBJS";
+/// The entry layout below. Bump it with any change to the header, the MACs' inputs or the
+/// chunk size; the bytecode's own format is covered by [`BUILD_ID`]. It is part of the key,
+/// so old entries are never read, only evicted.
 const FORMAT: u8 = 1;
 /// Magic, format, 3 reserved, chunk size, head length, blob length, key hash.
 const HEADER: usize = 4 + 1 + 3 + 4 + 4 + 8 + 16;
@@ -132,8 +136,8 @@ fn chunks(len: u64) -> usize {
 #[derive(Default)]
 pub struct Reads {
     window: RefCell<Window>,
-    /// Entries whose bytecode failed a check or a read since the host last asked.
-    pub failed: RefCell<Vec<String>>,
+    /// Blobs (id, entry) whose bytecode failed a check or a read since the host last asked.
+    pub failed: RefCell<Vec<(u64, String)>>,
     blobs: std::cell::Cell<u64>,
 }
 
@@ -168,6 +172,11 @@ pub struct StoredBlob {
 }
 
 impl StoredBlob {
+    /// Its id among the engine's stored blobs, as `Reads::failed` names it.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
     fn new(
         file: Box<dyn PinnedBlob>,
         key: &Key,
@@ -215,7 +224,10 @@ impl StoredBlob {
     fn fail(&mut self) -> bool {
         if !self.bad {
             self.bad = true;
-            self.reads.failed.borrow_mut().push(self.key.name.clone());
+            self.reads
+                .failed
+                .borrow_mut()
+                .push((self.id, self.key.name.clone()));
         }
         false
     }
@@ -275,12 +287,19 @@ pub enum Loaded {
     Bad,
 }
 
-/// The entry for `key`, checked, its head read; later failures in `reads.failed`.
-pub fn load(store: &mut dyn BlobStore, keys: &Keys, key: &Key, reads: &Rc<Reads>) -> Loaded {
+/// The entry for `key`, checked, its head read (charged to `counter` until the caller
+/// discharges it, `Verified::head`); later failures in `reads.failed`.
+pub fn load(
+    store: &mut dyn BlobStore,
+    keys: &Keys,
+    key: &Key,
+    reads: &Rc<Reads>,
+    counter: &Counter,
+) -> Loaded {
     let Some(file) = store.pin(&key.name) else {
         return Loaded::Miss;
     };
-    match verify(file, keys, key, reads) {
+    match verify(file, keys, key, reads, counter) {
         Some(v) => Loaded::Hit(v),
         None => {
             store.remove(&key.name);
@@ -289,51 +308,91 @@ pub fn load(store: &mut dyn BlobStore, keys: &Keys, key: &Key, reads: &Rc<Reads>
     }
 }
 
+/// A buffer of `len` zeros charged to `counter`; `None` if the meter or the allocator refuses.
+fn charged_buf(counter: &Counter, len: usize) -> Option<Vec<u8>> {
+    if !counter.charge(len) {
+        return None;
+    }
+    let mut v = Vec::new();
+    if v.try_reserve_exact(len).is_err() {
+        counter.discharge(len);
+        return None;
+    }
+    v.resize(len, 0);
+    Some(v)
+}
+
 fn verify(
     mut file: Box<dyn PinnedBlob>,
     keys: &Keys,
     key: &Key,
     reads: &Rc<Reads>,
+    counter: &Counter,
 ) -> Option<Verified> {
-    let mut header = vec![0; HEADER];
-    if !file.read_at(0, &mut header) || &header[..4] != MAGIC || header[4] != FORMAT {
+    // The fixed part says how long the MAC table is; nothing else is taken from this read:
+    // every field below comes from the one read the MAC covers.
+    let mut fixed = [0u8; HEADER];
+    if !file.read_at(0, &mut fixed) {
         return None;
     }
-    let u32_at = |at: usize| u32::from_le_bytes(header[at..at + 4].try_into().unwrap());
-    let (chunk, head_len) = (u32_at(8), u32_at(12));
-    let len = u64::from_le_bytes(header[16..24].try_into().unwrap());
-    if chunk != CHUNK
-        || header[24..40] != key.hash
-        || head_len as u64 > len
-        || len > u32::MAX as u64
-    {
+    let len = u64::from_le_bytes(fixed[16..24].try_into().unwrap());
+    if len == 0 || len > u32::MAX as u64 {
         return None;
     }
     let n = chunks(len);
-    let data = (HEADER + n * 8 + MAC128) as u64;
-    if file.len() != data + len {
+    let size = HEADER + n * 8 + MAC128;
+    if file.len() != size as u64 + len {
         return None;
     }
-    header.resize(HEADER + n * 8 + MAC128, 0);
-    if !file.read_at(0, &mut header) {
+    let mut header = charged_buf(counter, size)?;
+    let checked = verify_header(&mut *file, &mut header, keys, key, n);
+    counter.discharge(size);
+    let (head_len, data, len, macs) = checked?;
+    let mut blob = StoredBlob::new(file, key, keys.k2, data, len, macs, reads);
+    let mut head = charged_buf(counter, head_len as usize)?;
+    if !blob.read(0, &mut head) {
+        // Not a failure of a running page: the caller compiles instead.
+        let id = blob.id;
+        reads.failed.borrow_mut().retain(|(b, _)| *b != id);
+        counter.discharge(head.len());
         return None;
     }
-    let (signed, mac) = header.split_at(HEADER + n * 8);
+    Some(Verified { head, blob })
+}
+
+/// Reads the header and table into `buf` (sized for `n` chunks) once, checks its MAC and
+/// parses it: head length, where the bytecode starts, its length, the chunk MACs.
+fn verify_header(
+    file: &mut dyn PinnedBlob,
+    buf: &mut [u8],
+    keys: &Keys,
+    key: &Key,
+    n: usize,
+) -> Option<(u32, u64, u64, Vec<u64>)> {
+    if !file.read_at(0, buf) {
+        return None;
+    }
+    let (signed, mac) = buf.split_at(HEADER + n * 8);
     if header_mac(&keys.k2, signed) != mac {
+        return None;
+    }
+    let u32_at = |at: usize| u32::from_le_bytes(signed[at..at + 4].try_into().unwrap());
+    let (chunk, head_len) = (u32_at(8), u32_at(12));
+    let len = u64::from_le_bytes(signed[16..24].try_into().unwrap());
+    if &signed[..4] != MAGIC
+        || signed[4] != FORMAT
+        || chunk != CHUNK
+        || signed[24..40] != key.hash
+        || chunks(len) != n
+        || head_len as u64 > len
+    {
         return None;
     }
     let macs = signed[HEADER..]
         .chunks(8)
         .map(|m| u64::from_le_bytes(m.try_into().unwrap()))
         .collect();
-    let mut blob = StoredBlob::new(file, key, keys.k2, data, len, macs, reads);
-    let mut head = vec![0; head_len as usize];
-    if !blob.read(0, &mut head) {
-        // Not a failure of a running page: the caller compiles instead.
-        reads.failed.borrow_mut().retain(|k| *k != key.name);
-        return None;
-    }
-    Some(Verified { head, blob })
+    Some((head_len, (HEADER + n * 8 + MAC128) as u64, len, macs))
 }
 
 /// Writes `blob` (lazy bytecode just compiled, `head_len` its head) under `key` and pins it;
@@ -380,12 +439,12 @@ pub fn write(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A store in RAM whose values can be changed under a pin, as a swapped card would.
-    #[derive(Default)]
-    struct Mem(Rc<RefCell<std::collections::HashMap<String, Vec<u8>>>>);
+    #[derive(Default, Clone)]
+    pub(crate) struct Mem(pub(crate) Rc<RefCell<std::collections::HashMap<String, Vec<u8>>>>);
 
     struct MemPin(
         Rc<RefCell<std::collections::HashMap<String, Vec<u8>>>>,
@@ -489,7 +548,8 @@ mod tests {
         let mut buf = vec![0; 3000];
         assert!(w.read(1000, &mut buf));
         assert_eq!(buf, blob[1000..4000]);
-        let Loaded::Hit(v) = load(&mut store, &keys(), &key("s"), &reads) else {
+        let Loaded::Hit(v) = load(&mut store, &keys(), &key("s"), &reads, &Counter::default())
+        else {
             panic!("not found")
         };
         let (head, mut r) = v.into_parts();
@@ -509,7 +569,8 @@ mod tests {
         let reads: Rc<Reads> = Rc::default();
         write(&mut store, &keys(), &key("s"), &blob, 10, &reads).unwrap();
         let name = key("s").name;
-        let Loaded::Hit(v) = load(&mut store, &keys(), &key("s"), &reads) else {
+        let Loaded::Hit(v) = load(&mut store, &keys(), &key("s"), &reads, &Counter::default())
+        else {
             panic!()
         };
         let (_, mut r) = v.into_parts();
@@ -519,15 +580,73 @@ mod tests {
         let mut buf = [0; 8];
         assert!(r.read(0, &mut buf), "chunks read before stay good");
         assert!(!r.read(2048, &mut buf));
-        assert_eq!(*reads.failed.borrow(), vec![name.clone()]);
+        assert_eq!(reads.failed.borrow().len(), 1);
+        assert_eq!(reads.failed.borrow()[0].1, name);
         assert!(!r.read(0, &mut buf), "a failed blob stays failed");
         // At the next load the entry is dropped (here: its header is fine, its head is not).
         store.0.borrow_mut().get_mut(&name).unwrap()[at - 2048] ^= 1;
         assert!(matches!(
-            load(&mut store, &keys(), &key("s"), &reads),
+            load(&mut store, &keys(), &key("s"), &reads, &Counter::default()),
             Loaded::Bad
         ));
         assert!(store.0.borrow().get(&name).is_none());
+    }
+
+    /// Reads that give one header first and the stored bytes after, as a card changed
+    /// between two reads would.
+    struct TwoFaced {
+        first: Option<Vec<u8>>,
+        bytes: Vec<u8>,
+    }
+
+    impl PinnedBlob for TwoFaced {
+        fn len(&self) -> u64 {
+            self.bytes.len() as u64
+        }
+        fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> bool {
+            let src = match self.first.take() {
+                Some(f) => f,
+                None => self.bytes.clone(),
+            };
+            match src.get(offset as usize..offset as usize + buf.len()) {
+                Some(s) => {
+                    buf.copy_from_slice(s);
+                    true
+                }
+                None => false,
+            }
+        }
+    }
+
+    #[test]
+    fn every_header_field_comes_from_the_checked_read() {
+        let blob: Vec<u8> = (0..4000u32).map(|i| i as u8).collect();
+        let mut store = Mem::default();
+        let reads: Rc<Reads> = Rc::default();
+        write(&mut store, &keys(), &key("s"), &blob, 100, &reads).unwrap();
+        let bytes = store.0.borrow()[&key("s").name].clone();
+        // The first read claims a longer head; the checked read has the real one.
+        let mut forged = bytes[..HEADER].to_vec();
+        forged[12..16].copy_from_slice(&3000u32.to_le_bytes());
+        let file = Box::new(TwoFaced {
+            first: Some(forged),
+            bytes,
+        });
+        let v = verify(file, &keys(), &key("s"), &reads, &Counter::default()).unwrap();
+        let (head, _) = v.into_parts();
+        assert_eq!(head.len(), 100);
+    }
+
+    #[test]
+    fn a_failure_names_its_blob() {
+        let blob = vec![5u8; 3000];
+        let mut store = Mem::default();
+        let reads: Rc<Reads> = Rc::default();
+        let a = write(&mut store, &keys(), &key("s"), &blob, 10, &reads).unwrap();
+        let mut b = write(&mut store, &keys(), &key("s"), &blob, 10, &reads).unwrap();
+        assert_ne!(a.id(), b.id());
+        assert!(!b.read(2999, &mut [0; 2]));
+        assert_eq!(reads.failed.borrow()[0], (b.id(), key("s").name));
     }
 
     #[test]
@@ -540,7 +659,7 @@ mod tests {
         // Copied onto another key: its hash does not match.
         store.put(&key("t").name, &entry);
         assert!(matches!(
-            load(&mut store, &keys(), &key("t"), &reads),
+            load(&mut store, &keys(), &key("t"), &reads, &Counter::default()),
             Loaded::Bad
         ));
         // Another device's secret.
@@ -549,9 +668,12 @@ mod tests {
             name: key("s").name,
             hash: key("s").hash,
         };
-        assert!(matches!(load(&mut store, &other, &k, &reads), Loaded::Bad));
         assert!(matches!(
-            load(&mut store, &keys(), &key("s"), &reads),
+            load(&mut store, &other, &k, &reads, &Counter::default()),
+            Loaded::Bad
+        ));
+        assert!(matches!(
+            load(&mut store, &keys(), &key("s"), &reads, &Counter::default()),
             Loaded::Miss
         ));
     }

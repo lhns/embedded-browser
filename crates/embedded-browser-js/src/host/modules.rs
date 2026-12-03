@@ -564,6 +564,10 @@ unsafe extern "C" fn load(
             CStr::from_ptr(name).to_string_lossy().into_owned(),
         )
     };
+    // An import's compiles must not write under the importer's key (`Lazy::nested`).
+    #[cfg(feature = "js-lazy-functions")]
+    let m = shared.lazy.nested(|| load_module(&c, shared, &name));
+    #[cfg(not(feature = "js-lazy-functions"))]
     let m = load_module(&c, shared, &name);
     if m.is_null() {
         // Only out of memory: a failed resolve can leave dangling links, so the page stops.

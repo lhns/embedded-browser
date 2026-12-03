@@ -1,12 +1,14 @@
 //! [`BlobStore`] over a folder (feature `store-folder`): one file per key, a cap on the total
-//! size, least recently used out first (by file modification time, which `get` and `pin`
-//! refresh). The simulator keeps it on the host's disk; the ESP boards on a FAT file system
+//! size, least recently used out first. Uses are kept in RAM: FAT's modification times are
+//! coarse and may never be set (no clock, no `set_modified` on ESP-IDF), so they only order
+//! the files not used since the store was made. The simulator keeps it on the host's disk; the ESP boards on a FAT file system
 //! (SD card or a flash partition) mounted into the VFS.
 //!
 //! Every I/O error is a miss or a dropped write, as the trait asks.
 
+use std::cell::Cell;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -20,6 +22,9 @@ pub struct FolderStore {
     cap: u64,
     /// Keys with open handles, shared with them.
     pins: Rc<RefCell<Pins>>,
+    /// The last use of each key since the store was made (a counter, the latest highest).
+    uses: RefCell<HashMap<String, u64>>,
+    clock: Cell<u64>,
 }
 
 #[derive(Default)]
@@ -27,7 +32,7 @@ struct Pins {
     /// Handles per pinned key.
     open: HashMap<String, usize>,
     /// Keys removed while pinned: deleted when their last handle drops.
-    doomed: Vec<String>,
+    doomed: HashSet<String>,
     /// Files open for the handles' reads, the most recent last: at most [`OPEN_FILES`], so a
     /// page with many pinned scripts stays within FAT's limit on open files.
     files: Vec<(String, File)>,
@@ -52,6 +57,8 @@ impl FolderStore {
             dir,
             cap: cap_bytes,
             pins: Rc::default(),
+            uses: RefCell::default(),
+            clock: Cell::new(0),
         }
     }
 
@@ -76,7 +83,9 @@ impl FolderStore {
         };
         let pins = self.pins.borrow();
         let mut total = incoming;
-        let mut files: Vec<(SystemTime, PathBuf, u64)> = Vec::new();
+        let uses = self.uses.borrow();
+        // Never used since the store was made (oldest file first), then by last use.
+        let mut files: Vec<(u64, SystemTime, PathBuf, u64)> = Vec::new();
         for e in entries.filter_map(Result::ok) {
             let Ok(m) = e.metadata() else { continue };
             if !m.is_file() || e.path() == keep {
@@ -84,17 +93,19 @@ impl FolderStore {
             }
             total += m.len();
             let name = e.file_name();
-            if pins.open.contains_key(name.to_string_lossy().as_ref()) {
+            let name = name.to_string_lossy();
+            if pins.open.contains_key(name.as_ref()) {
                 continue;
             }
             files.push((
+                uses.get(name.as_ref()).copied().unwrap_or(0),
                 m.modified().unwrap_or(SystemTime::UNIX_EPOCH),
                 e.path(),
                 m.len(),
             ));
         }
         files.sort();
-        for (_, path, len) in files {
+        for (_, _, path, len) in files {
             if total <= self.cap {
                 break;
             }
@@ -105,7 +116,12 @@ impl FolderStore {
         total <= self.cap
     }
 
-    fn touch(path: &Path) {
+    /// A use of `key`: in the index, and in the file's time where the file system keeps one.
+    fn touch(&self, key: &str, path: &Path) {
+        self.clock.set(self.clock.get() + 1);
+        self.uses
+            .borrow_mut()
+            .insert(key.to_owned(), self.clock.get());
         if let Ok(f) = File::options().write(true).open(path) {
             let _ = f.set_modified(SystemTime::now());
         }
@@ -116,7 +132,7 @@ impl BlobStore for FolderStore {
     fn get(&mut self, key: &str) -> Option<Vec<u8>> {
         let path = self.path(key)?;
         let value = fs::read(&path).ok()?;
-        Self::touch(&path);
+        self.touch(key, &path);
         Some(value)
     }
 
@@ -151,7 +167,12 @@ impl BlobStore for FolderStore {
         let renamed = written.is_ok()
             && (fs::rename(&tmp, &path).is_ok()
                 || (fs::remove_file(&path).is_ok() && fs::rename(&tmp, &path).is_ok()));
-        if !renamed {
+        if renamed {
+            self.clock.set(self.clock.get() + 1);
+            self.uses
+                .borrow_mut()
+                .insert(key.to_owned(), self.clock.get());
+        } else {
             let _ = fs::remove_file(&tmp);
         }
     }
@@ -159,16 +180,17 @@ impl BlobStore for FolderStore {
     fn remove(&mut self, key: &str) {
         let Some(path) = self.path(key) else { return };
         if self.pinned(key) {
-            self.pins.borrow_mut().doomed.push(key.to_owned());
+            self.pins.borrow_mut().doomed.insert(key.to_owned());
         } else {
             let _ = fs::remove_file(path);
+            self.uses.borrow_mut().remove(key);
         }
     }
 
     fn pin(&mut self, key: &str) -> Option<Box<dyn PinnedBlob>> {
         let path = self.path(key)?;
         let len = fs::metadata(&path).ok().filter(|m| m.is_file())?.len();
-        Self::touch(&path);
+        self.touch(key, &path);
         *self
             .pins
             .borrow_mut()
@@ -237,8 +259,7 @@ impl Drop for PinnedFile {
             pins.open.remove(&self.key);
             // Closed first: FAT does not delete an open file.
             pins.files.retain(|(k, _)| *k != self.key);
-            if let Some(i) = pins.doomed.iter().position(|k| *k == self.key) {
-                pins.doomed.swap_remove(i);
+            if pins.doomed.remove(&self.key) {
                 let _ = fs::remove_file(&self.path);
             }
         }
@@ -337,6 +358,47 @@ mod tests {
         drop(p);
         assert!(s.get("a").is_none());
         assert!(s.pin("missing").is_none());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn eviction_follows_uses_where_file_times_say_nothing() {
+        // FAT on a board: every file has the same time.
+        let dir = temp("lru");
+        let mut s = FolderStore::new(&dir, 100);
+        s.put("a", &[1; 40]);
+        s.put("b", &[2; 40]);
+        for k in ["a", "b"] {
+            age(&s, k, 0);
+        }
+        let same = SystemTime::now() - Duration::from_secs(1000);
+        for k in ["a", "b"] {
+            let f = File::options().write(true).open(dir.join(k)).unwrap();
+            f.set_modified(same).unwrap();
+        }
+        assert!(s.get("a").is_some());
+        let f = File::options().write(true).open(dir.join("a")).unwrap();
+        f.set_modified(same).unwrap();
+        s.put("c", &[3; 40]);
+        assert!(s.get("b").is_none(), "b was used least recently");
+        assert!(s.get("a").is_some());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_removal_while_pinned_deletes_only_that_value() {
+        let dir = temp("doomed");
+        let mut s = FolderStore::new(&dir, 1000);
+        s.put("k", b"old");
+        let p = s.pin("k").unwrap();
+        s.remove("k");
+        s.remove("k");
+        drop(p);
+        assert!(s.get("k").is_none());
+        // A new value under the same key outlives a pin of its own.
+        s.put("k", b"new");
+        drop(s.pin("k").unwrap());
+        assert_eq!(s.get("k").as_deref(), Some(&b"new"[..]));
         let _ = fs::remove_dir_all(dir);
     }
 

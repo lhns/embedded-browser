@@ -75,6 +75,7 @@ unsafe extern "C" {
         src: *const JsLazySource,
     ) -> qjs::JSValue;
     fn JS_EvictFunctionBodies(rt: *mut qjs::JSRuntime, flags: c_int) -> c_int;
+    fn JS_ResolveModuleLazy(ctx: *mut qjs::JSContext, obj: qjs::JSValue) -> c_int;
     fn JS_GetLazyStats(rt: *mut qjs::JSRuntime, stats: *mut LazyStats);
 }
 
@@ -200,9 +201,12 @@ enum Read {
 /// What a store's reads may add to the current call's deadline. Only the read itself counts
 /// (not parsing the body, nor a GC during the load), only when it succeeds, and at most the
 /// call's own budget in total, so a script that retries a failing or huge load in a loop
-/// still ends at about twice its budget.
+/// still ends at about twice its budget. Nothing during a compile through the store: the
+/// compile's time already moves the deadline (and counts against the load budget).
 #[derive(Clone)]
 struct Credit {
+    /// Compiles through the store in progress.
+    compiling: Rc<Cell<u32>>,
     deadline: Rc<Cell<Option<Instant>>>,
     /// Left to give in this call.
     left: Rc<Cell<Duration>>,
@@ -212,6 +216,9 @@ struct Credit {
 
 impl Credit {
     fn give(&self, took: Duration) {
+        if self.compiling.get() > 0 {
+            return;
+        }
         let took = took.min(self.left.get());
         self.left.set(self.left.get() - took);
         self.spent.set(self.spent.get() + took);
@@ -245,6 +252,12 @@ unsafe extern "C" fn read_body(opaque: *mut c_void, buf: *mut u8, off: u32, len:
     let src = unsafe { &mut *opaque.cast::<Source>() };
     let buf = unsafe { std::slice::from_raw_parts_mut(buf, len as usize) };
     let start = now();
+    #[cfg(test)]
+    tests::STALL.with(|s| {
+        if let Some(f) = s.borrow().as_ref() {
+            f()
+        }
+    });
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| src.store.read(off, buf))) {
         Ok(true) => {
             src.credit.give(now().saturating_duration_since(start));
@@ -273,6 +286,11 @@ unsafe extern "C" fn store_blob(
     // its runtime; QuickJS passes `len` readable bytes and a source to fill.
     let inner = unsafe { &*opaque.cast::<Inner>() };
     if !inner.options.get().enabled {
+        return -1;
+    }
+    // Tests: as if this compile's write had failed before reaching the hook.
+    #[cfg(test)]
+    if inner.target.borrow().is_some() && tests::SKIP_HOOK.with(|c| c.replace(false)) {
         return -1;
     }
     let bytes = unsafe { std::slice::from_raw_parts(blob, len) };
@@ -355,6 +373,7 @@ impl Lazy {
             options: Cell::new(LazyOptions::default()),
             counter,
             credit: Credit {
+                compiling: Rc::new(Cell::new(0)),
                 deadline,
                 left: Rc::new(Cell::new(Duration::ZERO)),
                 spent: Rc::new(Cell::new(Duration::ZERO)),
@@ -379,6 +398,7 @@ impl Lazy {
 
     /// Bytes the live scripts' blobs keep in RAM (charged to the meter), the stored blobs'
     /// read window included.
+    #[cfg(any(test, feature = "harness"))]
     pub(crate) fn resident(&self) -> usize {
         let window = if self.0.window_charged.get() {
             Reads::WINDOW_BYTES
@@ -389,6 +409,7 @@ impl Lazy {
     }
 
     /// Compiles served from the store so far.
+    #[cfg(any(test, feature = "harness"))]
     pub(crate) fn hits(&self) -> u64 {
         self.0.hits.get()
     }
@@ -429,7 +450,23 @@ impl Lazy {
     /// Entries of the store whose bytecode failed a check or a read since the last call: the
     /// functions that needed them threw, and the host stops the page's scripts and drops them.
     pub(crate) fn take_failed(&self) -> Vec<String> {
-        std::mem::take(&mut *self.0.reads.failed.borrow_mut())
+        let mut keys: Vec<String> = std::mem::take(&mut *self.0.reads.failed.borrow_mut())
+            .into_iter()
+            .map(|(_, k)| k)
+            .collect();
+        keys.sort();
+        keys.dedup();
+        keys
+    }
+
+    /// Runs `f` (a module loader: the compiles of a module's imports) with no target set, so
+    /// none of its compiles writes under the key of the compile it is nested in (whose own
+    /// write may have failed and left the target set).
+    pub(crate) fn nested<R>(&self, f: impl FnOnce() -> R) -> R {
+        let outer = self.0.target.replace(None);
+        let r = f();
+        self.0.target.replace(outer);
+        r
     }
 
     /// Compiles `source` (`compile`, `None` with the exception pending) through the store:
@@ -453,36 +490,51 @@ impl Lazy {
         compile: impl FnOnce() -> Option<qjs::JSValue>,
     ) -> Option<qjs::JSValue> {
         let options = self.0.options.get();
+        let compiling = &self.0.credit.compiling;
         // SAFETY (each `&mut *store` here): valid per the contract, and no reference to it is
         // held across the reads and compiles that may nest.
         if !options.enabled
             || source.len() < code_cache::MIN_SOURCE
             || !unsafe { &*store }.enabled()
         {
-            return compile();
+            compiling.set(compiling.get() + 1);
+            let v = self.nested(compile);
+            compiling.set(compiling.get() - 1);
+            return v;
         }
+        compiling.set(compiling.get() + 1);
         let keys = Keys::new(secret);
         let key = Key::new(&keys, kind, name, source, &options);
-        let loaded = code_cache::load(unsafe { &mut *store }, &keys, &key, &self.0.reads);
-        if let Loaded::Hit(v) = loaded {
-            match self.read_verified(ctx, v, kind, &key) {
-                Read::Done(v) => {
+        let reads = &self.0.reads;
+        let loaded = code_cache::load(unsafe { &mut *store }, &keys, &key, reads, &self.0.counter);
+        let mut v = None;
+        if let Loaded::Hit(hit) = loaded {
+            match self.read_verified(ctx, hit, kind) {
+                Read::Done(r) => {
                     self.0.hits.set(self.0.hits.get() + 1);
-                    return v;
+                    v = Some(r);
                 }
                 Read::Compile => unsafe { &mut *store }.remove(&key.name),
             }
         }
-        let outer = self.0.target.replace(Some(Target { store, keys, key }));
-        let v = compile();
-        self.0.target.replace(outer);
+        let v = v.unwrap_or_else(|| {
+            // Only this compile's own hook takes the target: nested compiles run in `nested`.
+            let outer = self.0.target.replace(Some(Target { store, keys, key }));
+            let v = compile();
+            self.0.target.replace(outer);
+            v
+        });
+        compiling.set(compiling.get() - 1);
         v
     }
 
     /// Reads checked stored bytecode, a module resolved.
-    fn read_verified(&self, ctx: &Ctx, v: Verified, kind: Kind, key: &Key) -> Read {
+    fn read_verified(&self, ctx: &Ctx, v: Verified, kind: Kind) -> Read {
         let (head, blob) = v.into_parts();
-        let Some(spec) = self.0.source(Box::new(blob)) else {
+        let id = blob.id();
+        // `load` charged the head to the meter.
+        let Some(spec) = self.0.stored_source(blob) else {
+            self.0.counter.discharge(head.len());
             return Read::Compile;
         };
         let c = ctx.as_raw().as_ptr();
@@ -497,18 +549,22 @@ impl Lazy {
                 &spec,
             )
         };
+        self.0.counter.discharge(head.len());
         drop(head);
-        // SAFETY: a value just returned. A module that fails to resolve is freed by QuickJS
-        // with the other unresolved ones, so its value is not touched after.
+        // SAFETY: a value just returned. `JS_ResolveModuleLazy`, not `JS_ResolveModule`: on
+        // failure the latter frees every unresolved module, among them importers whose read is
+        // still in progress further up this stack; the lazy one frees nothing and marks the
+        // module failed (importing it throws), so `v` stays valid either way.
         let ok = !unsafe { qjs::JS_IsException(v) }
-            && (kind == Kind::Script || unsafe { qjs::JS_ResolveModule(c, v) } >= 0);
+            && (kind == Kind::Script || unsafe { JS_ResolveModuleLazy(c, v) } >= 0);
         if ok {
             return Read::Done(Some(v));
         }
         let mut failed = self.0.reads.failed.borrow_mut();
-        if failed.contains(&key.name) {
-            // The store, not the code: compile instead.
-            failed.retain(|k| *k != key.name);
+        if failed.iter().any(|(b, _)| *b == id) {
+            // This blob's bytes failed (the read stopped before the module was exposed, so
+            // QuickJS freed what it had read): compile instead.
+            failed.retain(|(b, _)| *b != id);
             drop(failed);
             let _ = ctx.catch();
             return Read::Compile;
@@ -563,7 +619,7 @@ pub(crate) fn stats(rt: *mut qjs::JSRuntime) -> LazyStats {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::time::Duration;
 
     use super::*;
@@ -572,6 +628,234 @@ mod tests {
     thread_local! {
         /// A hand-moved clock for `now()` (None: the real one).
         pub(super) static CLOCK: Cell<Option<Instant>> = const { Cell::new(None) };
+        /// Runs at each body read (moves the hand clock).
+        pub(crate) static STALL: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+        /// The next hook with a target set returns at once, without taking it.
+        pub(crate) static SKIP_HOOK: Cell<bool> = const { Cell::new(false) };
+        /// The module loader of `modules_engine`.
+        static LOADER: RefCell<Option<TestLoader>> = const { RefCell::new(None) };
+    }
+
+    const SECRET: [u8; 32] = [3; 32];
+
+    /// Modules by name, compiled through a store, as the host's loader does; normalising
+    /// `fail_at.0` fails on its `fail_at.1`-th time.
+    struct TestLoader {
+        lazy: Lazy,
+        store: crate::code_cache::tests::Mem,
+        sources: std::collections::HashMap<String, String>,
+        fail_at: Option<(String, u32)>,
+        seen: u32,
+    }
+
+    unsafe extern "C" fn test_normalize(
+        ctx: *mut qjs::JSContext,
+        _base: *const std::ffi::c_char,
+        name: *const std::ffi::c_char,
+        _opaque: *mut c_void,
+    ) -> *mut std::ffi::c_char {
+        let n = unsafe { std::ffi::CStr::from_ptr(name) };
+        let fail = LOADER.with(|l| {
+            let mut l = l.borrow_mut();
+            let l = l.as_mut().unwrap();
+            match &l.fail_at {
+                Some((f, at)) if f.as_bytes() == n.to_bytes() => {
+                    l.seen += 1;
+                    l.seen == *at
+                }
+                _ => false,
+            }
+        });
+        if fail {
+            unsafe { qjs::JS_ThrowOutOfMemory(ctx) };
+            return std::ptr::null_mut();
+        }
+        let len = n.to_bytes_with_nul().len();
+        // SAFETY: QuickJS frees the name with js_free.
+        unsafe {
+            let p = qjs::js_malloc(ctx, len as _).cast::<std::ffi::c_char>();
+            if !p.is_null() {
+                std::ptr::copy_nonoverlapping(n.as_ptr(), p, len);
+            }
+            p
+        }
+    }
+
+    unsafe extern "C" fn test_load(
+        ctx: *mut qjs::JSContext,
+        name: *const std::ffi::c_char,
+        _opaque: *mut c_void,
+    ) -> *mut qjs::JSModuleDef {
+        let name = unsafe { std::ffi::CStr::from_ptr(name) }
+            .to_string_lossy()
+            .into_owned();
+        let (lazy, mut store, src) = LOADER.with(|l| {
+            let l = l.borrow();
+            let l = l.as_ref().unwrap();
+            (
+                l.lazy.clone(),
+                l.store.clone(),
+                l.sources.get(&name).cloned(),
+            )
+        });
+        let Some(src) = src else {
+            return std::ptr::null_mut();
+        };
+        let c = unsafe { Ctx::from_raw(std::ptr::NonNull::new_unchecked(ctx)) };
+        let store: *mut dyn BlobStore = &mut store;
+        let v = lazy.nested(|| unsafe {
+            lazy.compile_cached(&c, store, &SECRET, Kind::Module, &name, &src, || {
+                module_compile(ctx, &name, &src)
+            })
+        });
+        v.map_or(std::ptr::null_mut(), |v| {
+            unsafe { qjs::JS_VALUE_GET_PTR(v) }.cast()
+        })
+    }
+
+    fn module_compile(ctx: *mut qjs::JSContext, name: &str, src: &str) -> Option<qjs::JSValue> {
+        let (csrc, cname) = (
+            std::ffi::CString::new(src).unwrap(),
+            std::ffi::CString::new(name).unwrap(),
+        );
+        let flags = qjs::JS_EVAL_TYPE_MODULE | qjs::JS_EVAL_FLAG_COMPILE_ONLY;
+        let v = unsafe {
+            qjs::JS_Eval(
+                ctx,
+                csrc.as_ptr(),
+                src.len() as _,
+                cname.as_ptr(),
+                flags as c_int,
+            )
+        };
+        (!unsafe { qjs::JS_IsException(v) }).then_some(v)
+    }
+
+    /// An engine whose modules come from `sources` through `store`.
+    fn modules_engine(
+        store: &crate::code_cache::tests::Mem,
+        sources: &[(&str, String)],
+        fail_at: Option<(&str, u32)>,
+        min_size: u32,
+    ) -> QuickJs {
+        // A call budget, so read time could be credited.
+        let mut e = QuickJs::new(&Limits {
+            memory: 64 << 20,
+            stack: 256 << 10,
+            time: Some(Duration::from_secs(100)),
+        })
+        .unwrap();
+        e.set_lazy_options(LazyOptions {
+            min_size,
+            ..Default::default()
+        });
+        LOADER.with(|l| {
+            *l.borrow_mut() = Some(TestLoader {
+                lazy: e.lazy().clone(),
+                store: store.clone(),
+                sources: sources
+                    .iter()
+                    .map(|(n, s)| (n.to_string(), s.clone()))
+                    .collect(),
+                fail_at: fail_at.map(|(n, at)| (n.to_string(), at)),
+                seen: 0,
+            })
+        });
+        // SAFETY: a live runtime; the functions only use the thread's LOADER.
+        unsafe {
+            qjs::JS_SetModuleLoaderFunc(
+                e.raw_runtime(),
+                Some(test_normalize),
+                Some(test_load),
+                std::ptr::null_mut(),
+            )
+        };
+        e
+    }
+
+    /// Imports `name` from a small module of its own and returns what `check` gives, or the
+    /// error.
+    fn import(e: &QuickJs, name: &str, check: &str) -> Result<String, Error> {
+        e.eval(
+            "main.js",
+            &format!(
+                "globalThis.out = 'pending'; import('{name}').then(m => {{ out = {check}; }},                  err => {{ out = 'failed: ' + err.message; }}); 1"
+            ),
+        )?;
+        e.eval("x.js", "out")
+    }
+
+    fn padded(src: &str) -> String {
+        format!("{src}\n/* {} */", "x".repeat(crate::code_cache::MIN_SOURCE))
+    }
+
+    #[test]
+    fn a_failed_resolve_inside_a_read_frees_nothing_still_held() {
+        let store = crate::code_cache::tests::Mem::default();
+        let sources = [
+            (
+                "a.js",
+                padded(
+                    "import { b } from 'b.js'; import { c } from 'c.js'; export const a = b + c;",
+                ),
+            ),
+            (
+                "b.js",
+                padded("import { x } from 'x.js'; export const b = x * 2;"),
+            ),
+            ("x.js", padded("export const x = 3;")),
+            ("c.js", padded("export const c = 4;")),
+        ];
+        // Cold: compiled and kept.
+        let e = modules_engine(&store, &sources, None, 0);
+        assert_eq!(import(&e, "a.js", "m.a").unwrap(), "10");
+        drop(e);
+        assert_eq!(store.0.borrow().len(), 4);
+        // Warm, with `b`'s resolve failing (out of memory) while `a` is half read: `b`'s read
+        // resolves `x` once, its resolve a second time.
+        let e = modules_engine(&store, &sources, Some(("x.js", 2)), 0);
+        let r = import(&e, "a.js", "m.a").unwrap();
+        assert!(r.starts_with("failed"), "{r}");
+        assert_eq!(e.eval("x.js", "1 + 1").unwrap(), "2");
+        e.gc();
+        drop(e);
+        // A fresh engine still loads the graph from the store.
+        let e = modules_engine(&store, &sources, None, 0);
+        assert_eq!(import(&e, "a.js", "m.a").unwrap(), "10");
+        assert_eq!(e.lazy().hits(), 4);
+    }
+
+    #[test]
+    fn reads_during_a_compile_through_the_store_are_not_credited() {
+        let store = crate::code_cache::tests::Mem::default();
+        // Small functions are read with their parent, during the compile.
+        let src = padded(
+            &(0..200)
+                .map(|i| format!("export function f{i}() {{ return {i}; }}\n"))
+                .collect::<String>(),
+        );
+        let sources = [("s.js", src)];
+        let e = modules_engine(&store, &sources, None, u32::MAX);
+        assert_eq!(import(&e, "s.js", "m.f7()").unwrap(), "7");
+        drop(e);
+        let e = modules_engine(&store, &sources, None, u32::MAX);
+        e.lazy().take_spent();
+        CLOCK.with(|c| c.set(Some(Instant::now())));
+        let stalls = Rc::new(Cell::new(0u32));
+        let st = stalls.clone();
+        STALL.with(|s| {
+            *s.borrow_mut() = Some(Box::new(move || {
+                st.set(st.get() + 1);
+                CLOCK.with(|c| c.set(c.get().map(|t| t + Duration::from_millis(5))));
+            }))
+        });
+        let r = import(&e, "s.js", "m.f150()");
+        STALL.with(|s| *s.borrow_mut() = None);
+        CLOCK.with(|c| c.set(None));
+        assert_eq!(r.unwrap(), "150");
+        assert_eq!(e.lazy().hits(), 1);
+        assert!(stalls.get() > 0);
+        assert_eq!(e.lazy().take_spent(), Duration::ZERO);
     }
 
     /// Every nested function lazy, whatever its size.

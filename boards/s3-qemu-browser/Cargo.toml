@@ -26,7 +26,8 @@ js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
 js-modules = ["js", "embedded-browser-js/js-modules"]
 # The browser's store on the `storage` FAT partition (HTTP cache, cookies; with
 # js-lazy-functions also compiled scripts, read from there instead of RAM) and its secret in
-# NVS (docs/js/j2-design.md section 20). Off: no store, as before.
+# NVS (docs/js/j2-design.md section 20). Off: no store, as before. Reboots in QEMU for now:
+# flash writes from the engine thread's PSRAM stack (section 20).
 store-fat = ["embedded-browser-esp/store-fat"]
 
 [dependencies]
@@ -80,4 +81,4 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
 # bodies out of RAM until their first call. Without the feature the C is stock QuickJS-ng.
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "1d9f7b39997e25260ca4ff29acb040510fb1d9ad" }
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "932e6e1c294aa07cd34851305b5cf88d028ab9b9" }

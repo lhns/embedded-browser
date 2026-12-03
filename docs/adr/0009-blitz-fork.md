@@ -114,3 +114,12 @@ Date: 2026-11-28
   - `1d9f7b39`: the submodule at `2abc695b`.
 - **Pin:** `1d9f7b39997e25260ca4ff29acb040510fb1d9ad` in the root manifest and both boards. No upstream contact.
 - **Why:** docs/js/j2-design.md section 20.
+
+## Amendment, 2026-12-03 (third): modules read from the store, after review
+- **`lhns/quickjs-ng` `66ecf41f`** (branch `embedded-browser-patches`, under `QJS_LAZY_FUNCTIONS`):
+  - a module is flagged while its bytecode is read, and `js_free_modules()` skips it: a nested resolve that failed (out of memory) freed the half-read importer, which the read then wrote into or freed again;
+  - once its imports resolve, other modules may hold it by name, so a failure marks it failed (resolved, evaluated with the exception) instead of freeing it;
+  - `JS_ResolveModuleLazy()`: resolves without the global free of unresolved modules, and marks the module (and any left resolved with an import missing) failed;
+  - a nested body that lies in the buffer being read is read from it, not through the store.
+- **`lhns/rquickjs` `932e6e1c`:** the submodule at `66ecf41f`.
+- **Pin:** `932e6e1c294aa07cd34851305b5cf88d028ab9b9` in the root manifest and both boards (`scripts/check-pins.py`). No upstream contact.
