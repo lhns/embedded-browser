@@ -599,3 +599,86 @@ fn navigation_closes_the_pages_streams_and_requests() {
     p.settle();
     assert!(!p.has("late"));
 }
+
+#[test]
+fn an_overflowing_retry_is_clamped_and_still_reconnects() {
+    let mut p = Page::open(
+        // Opened at 100 ms: `now + retry` must not overflow.
+        &script(
+            "setTimeout(() => { var e = new EventSource('/s'); e.onerror = () => console.log('err') }, 100);",
+        ),
+        |n| {
+            n.stream(
+                "http://dev.local/s",
+                vec![
+                    open_event(event_stream()),
+                    StreamEvent::Data(b"retry: 18446744073709551615\n\n".to_vec()),
+                    StreamEvent::Closed(Ok(None)),
+                ],
+            );
+        },
+    );
+    p.advance(200);
+    p.expect("err");
+    let opens = |p: &Page| {
+        p.net()
+            .requests
+            .iter()
+            .filter(|r| r.url.ends_with("/s"))
+            .count()
+    };
+    assert_eq!(opens(&p), 1);
+    // Clamped to an hour: not before, then it reconnects.
+    p.advance(3_599_000);
+    assert_eq!(opens(&p), 1);
+    p.advance(2_000);
+    assert_eq!(opens(&p), 2);
+}
+
+#[test]
+fn header_and_protocol_injection_is_refused() {
+    let p = Page::open(
+        &script(
+            "var x = new XMLHttpRequest(); x.open('GET', '/a');
+             try { x.setRequestHeader('X-A', '1\\r\\nCookie: evil=1') } catch (e) { console.log('xhr ' + e.name) }
+             try { x.setRequestHeader('bad name', '1') } catch (e) { console.log('xhr name ' + e.name) }
+             x.setRequestHeader('X-Ok', ' fine '); x.send();
+             fetch('/b', { headers: { 'x-b': 'q\\r\\nHost: 192.168.1.50' } })
+               .catch(e => console.log('fetch ' + e.name));
+             fetch('/b', { headers: [['a b', '1']] }).catch(e => console.log('fetch name ' + e.name));
+             try { new Headers({ 'x': 'a\\0b' }) } catch (e) { console.log('headers ' + e.name) }
+             var h = new Headers(); try { h.append('x', 'a\\nb') } catch (e) { console.log('append ' + e.name) }
+             try { h.set('x y', 'v') } catch (e) { console.log('set ' + e.name) }
+             h.set('X-Fine', 'v'); console.log('fine ' + h.get('x-fine'));
+             try { new WebSocket('ws://dev.local/ws', ['a b']) } catch (e) { console.log('ws ' + e.name) }
+             try { new WebSocket('ws://dev.local/ws', ['a', 'a']) } catch (e) { console.log('ws dup ' + e.name) }
+             try { new WebSocket('ws://dev.local/ws', 'a\\r\\nb') } catch (e) { console.log('ws crlf ' + e.name) }",
+        ),
+        |n| {
+            n.page("http://dev.local/a", 200, HTML, b"");
+            n.page("http://dev.local/b", 200, HTML, b"");
+        },
+    );
+    for l in [
+        "xhr SyntaxError",
+        "xhr name SyntaxError",
+        "fetch TypeError",
+        "fetch name TypeError",
+        "headers TypeError",
+        "append TypeError",
+        "set TypeError",
+        "fine v",
+        "ws SyntaxError",
+        "ws dup SyntaxError",
+        "ws crlf SyntaxError",
+    ] {
+        p.expect(l);
+    }
+    // Only the page and the one clean XHR went out.
+    let reqs: Vec<_> = p.net().requests.iter().filter(|r| r.url != URL).collect();
+    assert!(reqs.iter().all(|r| r.url.ends_with("/a")));
+    assert_eq!(reqs.len(), 1);
+    let h = &reqs[0].headers;
+    assert!(h.iter().all(|(_, v)| !v.contains(['\r', '\n'])));
+    assert!(h.iter().any(|(k, v)| k == "X-Ok" && v == "fine"));
+}

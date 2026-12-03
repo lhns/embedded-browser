@@ -482,7 +482,7 @@ impl Engine {
         }
         let navigation = std::mem::take(&mut *lock(&self.nav)).into_iter().next();
         if let Some(options) = navigation {
-            self.navigate(net, host, options);
+            self.navigate(net, host, options, None);
         }
     }
 }
