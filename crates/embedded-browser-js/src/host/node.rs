@@ -142,12 +142,16 @@ pub(crate) fn local_root(d: &dyn Dom, mut node: NodeHandle) -> NodeHandle {
 /// The anchor root of `node`: [`local_root`], except that a shadow tree belongs to its host's
 /// anchor, so its wrappers live and die with the host's tree (never swept alone).
 pub(crate) fn tree_root(d: &dyn Dom, node: NodeHandle) -> NodeHandle {
-    let mut node = local_root(d, node);
     #[cfg(feature = "js-shadow-dom")]
-    while let Some(h) = d.shadow_host(node) {
-        node = local_root(d, h);
+    {
+        let mut node = local_root(d, node);
+        while let Some(h) = d.shadow_host(node) {
+            node = local_root(d, h);
+        }
+        node
     }
-    node
+    #[cfg(not(feature = "js-shadow-dom"))]
+    local_root(d, node)
 }
 
 /// The wrapper of `node`, made on first use, in its tree's anchor; `None` for a handle that

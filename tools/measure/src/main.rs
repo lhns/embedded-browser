@@ -26,6 +26,7 @@ mod heap_script;
 mod js_heap;
 mod m0;
 mod nav;
+mod shadow_heap;
 mod threads;
 
 use std::path::{Path, PathBuf};
@@ -61,6 +62,7 @@ fn main() {
         "heap-cap" => heap_cap::run(rest),
         "heap-cap-page" => heap_cap::page(rest),
         "js-heap" => js_heap::run(rest),
+        "shadow-heap" => shadow_heap::run(rest),
         "heap-cap-script" => heap_script::page(rest),
         "heap-nav" => nav::run(rest),
         "parse-stats" => fit::run(rest),

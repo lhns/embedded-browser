@@ -46,4 +46,5 @@ Shadow roots, slots, scoped styles, constructable sheets, retargeted events, `:d
 - `:host-context(X)` is rewritten before parsing into `:host(:state(--eb-host-context-<hash>))` (selectors 0.24 does not parse it); the fork sets that hidden state on hosts whose shadow-including ancestors match X, after tree, attribute and state changes.
 
 ## Events (J2 host)
+- A light child of a host that no slot takes has no composed parent in the engine; the host's path for it falls back to its light parent (the host), so a `dispatchEvent` on it still reaches the host and the document.
 - The core hands the composed path (root first). For each listener the host computes `target` and `relatedTarget` by retargeting against the listener's tree; `composedPath()` returns the path, without nodes inside closed roots the listener's tree cannot see. An event with `composed: false` that starts in a shadow tree stops at its root.

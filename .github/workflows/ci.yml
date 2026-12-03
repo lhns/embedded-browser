@@ -31,6 +31,10 @@ jobs:
       # The device measurement suite (feature bench) is not enabled by any workspace member.
       - run: cargo clippy -p embedded-browser-js --all-targets --all-features -- -D warnings
       - run: cargo test -p embedded-browser-js --all-features
+      # --all-features runs the engine's Shadow DOM (js-shadow-dom, ADR 0020); every other feature
+      # without it keeps the shim path (the S3's Shadow DOM stand-in) tested.
+      - run: cargo clippy -p embedded-browser-js --all-targets --features harness,bench,replay,js-modules,bindgen,js-lazy-functions,js-custom-elements,js-dom-traversal,js-shadow-shim,js-web-components -- -D warnings
+      - run: cargo test -p embedded-browser-js --features harness,bench,replay,js-modules,bindgen,js-lazy-functions,js-custom-elements,js-dom-traversal,js-shadow-shim,js-web-components
       # The core's side of ES modules and inserted scripts (off in the workspace run above).
       - run: cargo clippy -p embedded-browser --all-targets --features js-modules -- -D warnings
       - run: cargo test -p embedded-browser --features js-modules

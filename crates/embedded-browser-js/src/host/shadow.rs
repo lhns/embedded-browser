@@ -240,7 +240,7 @@ pub(crate) fn shadow_host<'js>(root: &Wrapper<'js>) -> Result<Option<Wrapper<'js
 #[cfg(feature = "js-shadow-dom")]
 /// Whether `n` is a shadow root.
 pub(crate) fn is_root(ctx: &Ctx, s: &Rc<Shared>, n: NodeHandle) -> Result<bool> {
-    Ok(cx(ctx, s, |cx| cx.dom.shadow_host(n).is_some())?)
+    cx(ctx, s, |cx| cx.dom.shadow_host(n).is_some())
 }
 
 #[cfg(not(feature = "js-shadow-dom"))]

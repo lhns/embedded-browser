@@ -721,7 +721,7 @@ fn adjust<'js>(
                 o.set("relatedTarget", v)?;
             }
         }
-        return Ok(cur == Some(rt));
+        Ok(cur == Some(rt))
     }
     #[cfg(not(feature = "js-shadow-dom"))]
     Ok(i == last)

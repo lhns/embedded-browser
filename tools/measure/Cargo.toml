@@ -11,6 +11,10 @@ publish = false
 [features]
 # Inline SVG (usvg) costs heap and code size; off unless measuring its delta.
 svg = ["blitz-dom/svg", "blitz-paint/svg"]
+# The J2 host's web components: the Shadow DOM shim, or real Shadow DOM in the engine (ADR 0020),
+# for `shadow-heap`.
+js-web-components = ["embedded-browser-js/js-web-components"]
+js-shadow-dom = ["embedded-browser-js/js-shadow-dom"]
 
 [dependencies]
 embedded-browser = { path = "../../crates/embedded-browser", features = ["alloc-tag", "bench", "test-clock"] }
