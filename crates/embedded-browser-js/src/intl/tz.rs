@@ -1,6 +1,8 @@
 //! Time zones over `tz.bin` (format: `tools/intl/gen_tz.py`), read in place from flash with no
 //! heap allocation: a zone is an index into the name table and its offset comes from the
-//! POSIX TZ rule of the table (current rules only, ADR 0021).
+//! POSIX TZ rule of the table (current rules only, ADR 0021), or, for the few zones whose TZif
+//! lists transitions beyond the table's date (Cuba, Gaza, Hebron), the explicit list up to its
+//! end and the rule from then on.
 
 use super::date::{civil_from_days, days_from_civil, days_in_month, weekday_of_days};
 
@@ -19,26 +21,35 @@ struct Layout {
     names: usize,
     countries: usize,
     rules: usize,
+    lists: usize,
     n: usize,
     c: usize,
+    nl: usize,
     name_text: usize,
     rule_text: usize,
+    list_text: usize,
 }
 
 fn layout() -> Layout {
     debug_assert_eq!(&TZ[..4], b"EBTZ");
-    let (n, r, c) = (u16_at(5), u16_at(7), u16_at(9));
-    let names = 11;
+    debug_assert_eq!(TZ[4], 2);
+    let (n, r, c, nl) = (u16_at(5), u16_at(7), u16_at(9), u16_at(11));
+    let names = 13;
     let countries = names + 5 * n;
     let rules = countries + 4 * c;
+    let lists = rules + 3 * r;
+    let texts = lists + 6 * nl;
     Layout {
         names,
         countries,
         rules,
+        lists,
         n,
         c,
-        name_text: u32_at(rules + 3 * r),
-        rule_text: u32_at(rules + 3 * r + 4),
+        nl,
+        name_text: u32_at(texts),
+        rule_text: u32_at(texts + 4),
+        list_text: u32_at(texts + 8),
     }
 }
 
@@ -195,15 +206,53 @@ pub(crate) fn offset_at(tz: TimeZone, utc_ms: f64) -> ZoneOffset {
             dst: false,
             abbr: "",
         },
-        TimeZone::Named(z) => match Rule::parse(z.rule()) {
-            Some(r) => r.at((utc_ms / 1000.0).floor() as i64),
-            None => ZoneOffset {
-                secs: 0,
-                dst: false,
-                abbr: "",
-            },
-        },
+        TimeZone::Named(z) => {
+            let t = (utc_ms / 1000.0).floor() as i64;
+            if let Some(o) = explicit_at(z, t) {
+                return o;
+            }
+            match Rule::parse(z.rule()) {
+                Some(r) => r.at(t),
+                None => ZoneOffset {
+                    secs: 0,
+                    dst: false,
+                    abbr: "",
+                },
+            }
+        }
     }
+}
+
+/// The offset from the zone's explicit transition list (format: `tools/intl/gen_tz.py`), when
+/// it has one and `t` (UTC seconds) is before its end.
+fn explicit_at(z: Zone, t: i64) -> Option<ZoneOffset> {
+    let l = layout();
+    let entry = (0..l.nl).find(|&i| u16_at(l.lists + 6 * i) == z.0 as usize)?;
+    let list = l.list_text + u32_at(l.lists + 6 * entry + 2);
+    let (n, end) = (u16_at(list), u32_at(list + 2));
+    if t >= end as i64 {
+        return None;
+    }
+    let rec = list + 6;
+    // The last record starting at or before `t`; record 0 starts at 0 and also serves earlier t.
+    let start = |i: usize| u32_at(rec + 16 * i) as i64;
+    let (mut lo, mut hi) = (0, n + 1);
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2;
+        if start(mid) <= t {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let p = rec + 16 * lo;
+    let abbr = &TZ[p + 9..p + 16];
+    let len = abbr.iter().position(|b| *b == 0).unwrap_or(7);
+    Some(ZoneOffset {
+        secs: i32::from_le_bytes([TZ[p + 4], TZ[p + 5], TZ[p + 6], TZ[p + 7]]),
+        dst: TZ[p + 8] != 0,
+        abbr: text(p + 9, len),
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -459,7 +508,7 @@ mod tests {
             let s = text(l.rule_text + u16_at(p), TZ[p + 2] as usize);
             assert!(Rule::parse(s).is_some(), "{s}");
         }
-        assert_eq!(rules, 93);
+        assert_eq!(rules, 94);
     }
 
     #[test]
@@ -581,27 +630,11 @@ mod tests {
         assert!(p.contains(&"Europe/Berlin") && !p.contains(&"Asia/Calcutta"));
     }
 
-    /// Zones where Python's full history differs from the table's current rule: Cuba (DST kept
-    /// until November 2027, table keeps one fixed offset), Morocco and Western Sahara (negative
-    /// DST during Ramadan in the file), Gaza and Hebron (Ramadan-driven changes the footer only
-    /// approximates).
-    const SKIP: &[&str] = &[
-        "America/Havana",
-        "Cuba",
-        "Africa/Casablanca",
-        "Africa/El_Aaiun",
-        "Asia/Gaza",
-        "Asia/Hebron",
-    ];
-
     #[test]
     fn matches_the_python_oracle() {
         let mut checked = 0;
         for r in rows(include_str!("fixtures/tz.tsv")) {
             let zone = TimeZone::Named(lookup(&r[0]).unwrap());
-            if SKIP.contains(&r[0].as_str()) {
-                continue;
-            }
             let at = |t: i64| offset_at(zone, t as f64 * 1000.0).secs;
             let jan = 1_798_761_600 + 14 * 86400 + 43200_i64; // 2027-01-15T12:00Z
             let jul = 1_798_761_600 + 195 * 86400 + 43200_i64; // 2027-07-15T12:00Z
@@ -615,5 +648,36 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 580, "{checked}");
+    }
+
+    /// Zones whose TZif lists transitions beyond the table's date (Cuba, Gaza, Hebron): every
+    /// stored transition, one second either side.
+    #[test]
+    fn explicit_transitions_match_the_python_oracle() {
+        let mut zones = 0;
+        for r in rows(include_str!("fixtures/tz_explicit.tsv")) {
+            let zone = TimeZone::Named(lookup(&r[0]).unwrap());
+            let at = |t: i64| offset_at(zone, t as f64 * 1000.0).secs;
+            for tr in &r[1..] {
+                let v: Vec<i64> = tr.split(':').map(|x| x.parse().unwrap()).collect();
+                assert_eq!(at(v[0] - 1), v[1] as i32, "{} before {}", r[0], v[0]);
+                assert_eq!(at(v[0]), v[2] as i32, "{} after {}", r[0], v[0]);
+            }
+            zones += 1;
+        }
+        assert_eq!(zones, 4);
+    }
+
+    #[test]
+    fn explicit_zones_keep_their_abbreviations_and_daylight_flag() {
+        let z = |n| TimeZone::parse(n).unwrap();
+        // Havana: DST until 2027-11-07T05:00Z, standard time after, the footer's rule from then.
+        let o = offset_at(z("America/Havana"), 1_800_000_000_000.0);
+        assert_eq!((o.secs, o.dst, o.abbr), (-14400, true, "CDT"));
+        let o = offset_at(z("America/Havana"), 1_830_000_000_000.0);
+        assert_eq!((o.secs, o.dst, o.abbr), (-18000, false, "CST"));
+        // Gaza in 2086-07 (past the stored window): the footer rule.
+        let o = offset_at(z("Asia/Gaza"), 3_680_000_000_000.0);
+        assert_eq!((o.secs, o.abbr), (10800, "EEST"));
     }
 }

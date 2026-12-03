@@ -25,8 +25,10 @@ with the board feature `js-intl`. Without the feature there is no `Intl` and the
   negotiates to `en`. `supportedLocalesOf` keeps every well-formed tag (RangeError for a malformed
   one), because formatjs loads its polyfill for any locale it drops.
 - Zones use the current rules only (`tz.bin`: names, links, countries and each zone's POSIX TZ
-  rule). Dates before a zone's last rule change use today's rules. Cuba's DST kept until November
-  2027 is a fixed offset. `Date`'s own local time (`getHours`, `toString`) still comes from libc's
+  rule). Dates before a zone's last rule change use today's rules. Zones whose TZif lists
+  transitions beyond the table's date (Cuba, Gaza, Hebron) also keep those from one year before
+  to 15 years after it, explicitly (`tz.bin` v2), and follow the footer rule after that (Gaza and
+  Hebron's Ramadan-driven changes past 2041 are approximated by the footer). `Date`'s own local time (`getHours`, `toString`) still comes from libc's
   `TZ`, not `Config::time_zone`: the board sets both.
 - `supportedValuesOf("timeZone")` lists the 345 primary identifiers (452 names with links).
 - `Collator` approximates the UCA: NFKD folding of the Latin letters (Latin-1 to Latin Extended Additional), punctuation before digits
@@ -40,7 +42,7 @@ with the board feature `js-intl`. Without the feature there is no `Intl` and the
 
 ## Regenerating the tables
 Tools in `tools/intl/` (generated files say so in their first lines):
-- `python3 tools/intl/gen_tz.py <tzdata wheel>` writes `src/intl/tz.bin` (14.7 KB, pinned
+- `python3 tools/intl/gen_tz.py <tzdata wheel>` writes `src/intl/tz.bin` (15.4 KB, pinned
   `tzdata` 2026.6 wheel).
 - `node tools/intl/gen_cldr.mjs` writes `src/intl/data.rs` (English strings of CLDR via Node's ICU)
   and `python3 tools/intl/gen_collation.py` writes `src/intl/collation_data.rs`.
@@ -48,7 +50,7 @@ Tools in `tools/intl/` (generated files say so in their first lines):
   `src/intl/fixtures/` (Node's answers; tests need neither Node nor Python).
 
 ## Sizes
-- Flash: tables are `static` data read in place (`tz.bin` 14.7 KB; `data.rs` and
+- Flash: tables are `static` data read in place (`tz.bin` 15.4 KB; `data.rs` and
   `collation_data.rs` are the largest sources, 219 KB and 20 KB of text). The image cost on
   `p4-function-ev-real` is +357,152 bytes (+349 KB; CI size gate, PR #108): code +186 KB, tables and strings +171 KB, DRAM unchanged. The S3 is not measured.
 - Heap: the install costs 14.1 KB of the JS heap (the namespace, nine constructors and prototypes,

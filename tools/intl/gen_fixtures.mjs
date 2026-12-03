@@ -16,6 +16,7 @@
 //
 // Files (first field = file kind of the row layout):
 //   tz.tsv         zone, offset 2027-01-15T12:00Z, offset 2027-07-15T12:00Z, then `time:before:after` x<=2
+//   tz_explicit.tsv  zones with TZif transitions after the table's date: zone, every stored transition
 //   dtf.tsv        locale, options, epoch ms, formatted, parts, resolved ("k=v;k=v", Node's order,
 //                  (empty = not checked, e.g. ICU's "(month: x)" fallbacks whose literal letters leak into it; without calendar/numberingSystem (gregory/latn) and without timeZone when UTC)
 //   dtf_range.tsv  locale, options, ms1, ms2, formatRange, parts (with sources)
@@ -46,6 +47,9 @@ const put = (name, header, rows) => {
   const r = spawnSync("python3", ["-I", fileURLToPath(new URL("./tz_oracle.py", import.meta.url)), wheel], { encoding: "utf8", maxBuffer: 1 << 26 });
   if (r.status !== 0) throw new Error(r.stderr);
   put("tz.tsv", "tzdata 2026f via zoneinfo: zone, offset 2027-01-15T12:00Z, 2027-07-15T12:00Z, transitions time:before:after", r.stdout.trim().split(/\r?\n/).map((l) => l.split("\t")));
+  const e = spawnSync("python3", ["-I", fileURLToPath(new URL("./tz_oracle.py", import.meta.url)), wheel, "explicit"], { encoding: "utf8", maxBuffer: 1 << 26 });
+  if (e.status !== 0) throw new Error(e.stderr);
+  put("tz_explicit.tsv", "tzdata 2026f via zoneinfo: zones whose TZif lists transitions after the table's date, then every transition in [GENERATED-1y, GENERATED+15y) as time:before:after", e.stdout.trim().split(/\r?\n/).map((l) => l.split("\t")));
 }
 
 // ---- helpers ----
