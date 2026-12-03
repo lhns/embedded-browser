@@ -215,10 +215,11 @@
   start: 2026-11-27
   end: 2026-11-27
   folded: []
-  overview: true
+  overview: false
   plain: "On the host, run the small corpus scripts in QuickJS-ng to learn how much memory and which web APIs they need."
   notes: "Done when: the custom dashboard, Tasmota, ESPHome v1 and htmx scripts run under a memory cap with a logging stub DOM, with peak heap, parse time and the list of web APIs touched recorded. The Home Assistant bundle is measured for information only. Result: all four (and petite-vue) complete with no exceptions under 1 MB at 32-bit (peak 0.3-0.94 MB incl. runtime); J2 needs about 140 logged API paths on 35 interfaces, no shadow DOM or canvas, and a JS stack of at least 256 KB. Cold compile is 3-6 KB/ms on the host (0.7-2.5 s per 100 KB at a provisional 20-75x P4 derate) while stripped bytecode loads 10-30x faster. QuickJS-ng adds about 0.55-0.75 MB flash. HA pulls 4.6 MB of modules and 34 MB heap before rendering, confirming remote mode."
   confirmed: 2026-11-27
+
 - id: eng-m0-go-no-go
   title: "Go or no-go on Blitz"
   track: eng
@@ -239,7 +240,7 @@
   notes: "Done when: the owner has read the M0 numbers (build, image size, peak heap) and chosen go, fallback or stop. Go means M1 starts; fallback or stop always comes back to the owner."
 
 - id: eng-m1-host-mvp
-  title: "M1 host MVP"
+  title: "First browser on the host"
   track: eng
   kind: feature
   state: abandoned
@@ -316,7 +317,7 @@
   notes: "Done when: drag scroll blits from a cache of rasterized strips (about one screen above and below), new strips are rasterized one band per tick, position:fixed elements no longer repeat per band, and the cache size is counted in the heap-cap test."
 
 - id: eng-m1-onscreen-keyboard
-  title: "M1 on-screen keyboard"
+  title: "On-screen keyboard"
   track: eng
   kind: feature
   state: done
@@ -619,7 +620,7 @@
   start: 2026-11-30
   end: 2026-11-30
   folded: []
-  overview: true
+  overview: false
   plain: "Build the QuickJS-ng engine into the P4 and S3 firmware and measure it in the emulators before the hardware arrives: flash cost, memory, script load times and runaway scripts."
   notes: "Done when: firmware with the js feature builds for both chips and runs in both QEMUs to a done line, with flash added, idle RAM, corpus peak heap, 100 KB cold compile and cached-bytecode load measured against J1's targets, the runaway guards ending as JS errors, a clean realign scan on the S3 and CI size gates for both images. Result 2026-11-30: P4 +0.51 MiB, S3 +0.45 MiB (0.35 MiB left under 8 MiB with the engine, 0.12 MiB with the suite), idle heap 152 KB, htmx peak 936 KB (as M0); memory, endless loop and recursion end as JS errors on both. Speed not settled: the P4 instruction count estimates 100 KB cold at 0.22-0.44 s and cached at 15-31 ms (400 MHz, IPC 1.0-0.5; the S3's QEMU has wall clock only), so it stays open on J1. The S3 build needs -fno-pic (15 KB of DRAM otherwise) and no Atomics (S32C1I); no fork."
 
@@ -643,7 +644,7 @@
   notes: "Recorded in docs/js/quickjs-emulated.md (Method, and an H1 watch item): it links and runs; pointing cc-rs at the IDF toolchain would make them one release. Fix before anything libc-related misbehaves."
 
 - id: js-j1-quickjs-on-p4
-  title: "J1 QuickJS on the P4"
+  title: "QuickJS on the P4 board"
   track: js
   kind: experiment
   state: blocked
@@ -662,7 +663,7 @@
   notes: "Done when: QuickJS-ng runs on the P4 via rquickjs (fallback: Espressif component via bindgen) with flash cost <=1.5MB, idle RAM <=1MB, a 100KB script cold-loaded in <=3s, and loaded from cached bytecode (BlobStore) in <=300ms (split target, owner decision 2026-11-27). Un-parked after the bake-off (docs/m0/js-engine-bakeoff.md): the emulated part is js-quickjs-emulated (docs/js/quickjs-emulated.md: builds, flash, idle RAM and runaway handling shown; load times only estimated from QEMU instruction counts); speed stays open here until H1. Keep the engine behind a small trait so a Rust engine can replace it later."
 
 - id: js-gc-pause-on-p4
-  title: "Measure GC pauses on the P4"
+  title: "Measure garbage-collection pauses on P4"
   track: js
   kind: experiment
   state: blocked
@@ -817,7 +818,7 @@
   confirmed: 2026-12-01
 
 - id: js-decide-j2-s3-flash
-  title: "Make room for J2 on S3"
+  title: "Make room for scripts on S3"
   track: js
   kind: owner-decision
   state: done
@@ -850,7 +851,7 @@
   start: 2026-12-01
   end: 2026-12-01
   folded: []
-  overview: true
+  overview: false
   plain: "Make each script-visible property and method cost far less flash, so more of the script features fit on the S3."
   notes: "Built 2026-12-01 (design section 12, the binding pattern chunks 4 and 5 use): every member is a row of one static table, served by three native trampolines (getter, setter, method) that dispatch on QuickJS's magic index; members that only use the Dom facade are plain functions over it. S3 js image, slope of 20 to 40 added getters: reflected attribute 67 B, facade row 130 B, Js row 360 B (chunk 3: 1.35-1.4 KB). QuickJS built with NDEBUG on the devices drops its asserts and dump code (JS_ComputeMemoryUsage and friends): -36.7 KB. The printf family is also used by ESP-IDF (nothing to gain); the scanf family (about 10 KB) comes from newlib tzset via QuickJS's localtime_r and needs a QuickJS patch. Fixed host cost unchanged at about 91 KB: dyn Dom links the whole facade (34 KB beyond the probe's methods), which chunks 4 and 5 need anyway. Image 8 244 272 bytes on main b165523, 144 KB left (main itself: 90 KB); NDEBUG is a call for the owner to veto (without it about 107 KB left). Rest of J2 refitted at 82-189 KB: does not fit with the 64 KB margin even at the low end (62 KB). Stack unchanged (S3 468 KB, P4 455 KB)."
 
@@ -869,7 +870,7 @@
   start: 2026-12-01
   end: 2026-12-01
   folded: []
-  overview: true
+  overview: false
   plain: "Decide which alphabets the S3 boards can show, since smaller fonts are what makes the page-script features fit."
   notes: "Decided 2026-12-01: the owner chose the ~WGL4 subset on the S3 (Latin, Greek, Cyrillic and common symbols; 172 KB, saves about 235 KB); the P4 keeps the full fonts. The owner also accepted building QuickJS with assertions disabled (NDEBUG) on device targets only, saving 36.7 KB; host builds keep them. Built in plat-s3-font-subset."
 
@@ -1011,20 +1012,20 @@
   title: "Cache compiled scripts on storage"
   track: js
   kind: feature
-  state: blocked
-  outcome: unrated
-  evidence: []
-  verdict_quote: ""
+  state: "abandoned"
+  outcome: "superseded"
+  evidence: ["PR #96"]
+  verdict_quote: "Owner decision 2026-12-03: any site's compiled scripts may be kept on SD or flash after the first load (not HA-specific); big sites may load slowly."
   headline: ""
   depends_on: [js-j2-corpus-soak, js-j1-quickjs-on-p4]
-  replaced_by: []
+  replaced_by: ["js-store"]
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-02
+  end: 2026-12-03
   folded: []
   overview: false
-  plain: "Keep compiled scripts on the SD card so pages load faster, but only if the hardware shows that compiling is too slow."
-  notes: "Done when: only if J1 or js-j2-hardware-targets show page-script compile time missing a target: stripped bytecode is cached in BlobStore under a keyed source hash with the build id and a SipHash-128 MAC under a per-device secret kept in NVS, only a verified entry reaches the unsafe from_bytecode, and host tests cover forged, corrupt, stale-build and other-source entries (docs/js/j2-design.md section 7). If the numbers show compile time does not matter, this node is abandoned."
+  plain: "Keep compiled scripts on the SD card so pages load faster."
+  notes: "Replaced on 2026-12-03 by js-store: the owner decided that any site's compiled scripts may be kept on SD or flash, no longer only if the hardware shows compiling is too slow."
 
 - id: eng-select-and-range-inputs
   title: "Touch-operable selects and sliders"
@@ -1065,50 +1066,50 @@
   notes: "Done when: querySelector, attributes, text, classList, style, events, timers, fetch/XHR, WebSocket and EventSource work, unsupported APIs are stubbed and logged, the custom dashboard, Tasmota, ESPHome v1 and htmx pages work, touch-to-pixel p95 is <=100ms and a 24h soak passes. Design: docs/js/j2-design.md (ADR 0011, Proposed); the work is split into the js-j2-* chunks, and this node is done when they are."
 
 - id: js-j3-remote-mode
-  title: "J3 remote browser mode"
+  title: "Remote browser mode"
   track: js
   kind: feature
-  state: parked
-  outcome: unrated
-  evidence: []
-  verdict_quote: ""
+  state: "abandoned"
+  outcome: "superseded"
+  evidence: ["docs/adr/0019-home-assistant-through-general-browser-features.md"]
+  verdict_quote: "Remote mode (J3) and automatic mode (J4) are out."
   headline: ""
   depends_on: [js-host-spike]
-  replaced_by: []
+  replaced_by: ["js-decide-ha-general-features"]
   lane: docker
-  start: ""
-  end: ""
+  start: 2026-11-27
+  end: 2026-12-03
   folded: []
   overview: false
   plain: "Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer."
-  notes: "Done when: a VNC-style client and a companion container (Chromium kiosk, Xvfb, x11vnc, usable as an HA add-on) show HA Lovelace and Grafana with touch-to-visible p95 <=150ms."
+  notes: "Out since the owner decision of 2026-12-03 (ADR 0019): the panel opens Home Assistant's own URL and its stock frontend is supported through general browser features. Original aim: a VNC-style client and a companion Chromium container with touch-to-visible p95 <=150ms."
 
 - id: js-j4-auto-mode
-  title: "J4 auto local or remote mode"
+  title: "Automatic local or remote mode"
   track: js
   kind: feature
-  state: parked
-  outcome: unrated
-  evidence: []
-  verdict_quote: ""
+  state: "abandoned"
+  outcome: "superseded"
+  evidence: ["docs/adr/0019-home-assistant-through-general-browser-features.md"]
+  verdict_quote: "Remote mode (J3) and automatic mode (J4) are out."
   headline: ""
   depends_on: [js-j2-minimal-dom-apis, js-j3-remote-mode]
-  replaced_by: []
+  replaced_by: ["js-decide-ha-general-features"]
   lane: host
-  start: ""
-  end: ""
+  start: 2026-11-27
+  end: 2026-12-03
   folded: []
   overview: false
   plain: "Pick local or remote rendering for each site automatically."
-  notes: "Done when: each origin is routed to local or remote mode based on detected customElements, attachShadow or canvas use."
+  notes: "Out with remote mode (ADR 0019). Original aim: route each origin to local or remote mode from detected customElements, attachShadow or canvas use."
 
 - id: eng-shadow-dom-upstream
-  title: "Shadow DOM in Blitz"
+  title: "Shadow DOM in the engine"
   track: eng
   kind: feature
-  state: parked
+  state: "parked"
   outcome: unrated
-  evidence: []
+  evidence: ["docs/adr/0017-shadow-dom-in-the-blitz-fork.md (branch ha-real-design, closed PR #89)", "PR #93"]
   verdict_quote: ""
   headline: ""
   depends_on: []
@@ -1118,8 +1119,8 @@
   end: ""
   folded: []
   overview: false
-  plain: "Contribute shadow DOM support to Blitz, the path to running Home Assistant on the device. Tracked, not planned."
-  notes: "Done when: Blitz upstream supports shadow DOM and custom elements well enough for Home Assistant's frontend."
+  plain: "Real shadow DOM in the engine, so web components keep their own styles and slots; held while the light-DOM shim in PR #93 carries the load."
+  notes: "Held, not planned. ADR 0017 (drafted on closed PR #89, not on main) proposes it in the Blitz fork. The shim (js-web-components) has limits: no slot distribution, so Home Assistant's layout is wrong (PR #97 measurement). Its interface (attach_shadow, shadow_root, shadow_host, adopt) is what the engine's shadow DOM would replace. Done when: shadow trees, slots and scoped styles work in the fork and HA's overview lays out right."
 
 - id: eng-fork-atomic-u64
   title: "Fork fix for 64-bit atomics"
@@ -1254,7 +1255,7 @@
   notes: "Found 2026-11-28: the Albert Einstein article (1.9 MB HTML, 28k nodes, within the 2 MB document limit) peaks at 13.6 MB during parse before Limits::dom_nodes (20k) rejects it. Done when: oversized documents are rejected before the parse can pass the cap (e.g. a cheap tag count before parsing, or a dom_nodes default consistent with 12 MB, an owner call), with a heap-cap case. Done 2026-11-29: engine::estimate_nodes counts start tags, comments and text runs before parsing (91-99 % of the parsed count, never above); over Limits::dom_nodes the placeholder is shown unparsed. Einstein peaks at 1.93 MB; heap-cap runs a generated 50 k-node page (1.75 MB, 15.86 without the pre-scan). The default limit is unchanged; 10 k is proposed (eng-decide-dom-nodes-limit)."
 
 - id: eng-decide-strip-cache-in-gate
-  title: "Decide: strip cache in gate"
+  title: "Strip cache in the memory gate"
   track: eng
   kind: owner-decision
   state: done
@@ -1273,7 +1274,7 @@
   notes: "Decided 2026-11-29. Counts. The gate is split: engine heap without the strip cache at most 12 MB, device total (engine plus strip cache, after a worst-case scroll and navigation) at most 18 MB. Built in ci-gate-engine-and-device-heap; budget in docs/m1/heap.md."
 
 - id: eng-decide-dom-nodes-limit
-  title: "Decide: node limit default"
+  title: "Default limit on page elements"
   track: eng
   kind: owner-decision
   state: done
@@ -1291,9 +1292,8 @@
   plain: "The owner chose to keep the limit at 20 000 elements."
   notes: "Decided 2026-11-29: Limits::dom_nodes stays 20 000 (the 10 000 proposal was not taken). Consequence: text-heavy pages of roughly 8 000 to 20 000 elements pass the limit but exceed the heap cap and abort, see eng-defect-nodes-over-heap-abort."
 
-
 - id: eng-decide-dithering
-  title: "Decide: dither RGB565"
+  title: "Dither images on the panel"
   track: eng
   kind: owner-decision
   state: done
@@ -1574,7 +1574,7 @@
   start: 2026-11-30
   end: 2026-11-30
   folded: []
-  overview: true
+  overview: false
   plain: "Large pages are now cut after the browser knows what is hidden and what makes a box, so the estimate is closer to the real memory and long articles show more, with the same safety margin."
   notes: "Done 2026-11-30, owner decision of the same day (keep the safe cut, estimate smarter). The parse stops on a bound of the parsed and styled tree (770 B/node, 2 B/text byte, 790 B/rule, plus the larger of the document bytes and the CSS reserve) or a read-ahead limit (the previous ledger at 4/5). At the first resolve, Stylo styles the parsed tree; src/cost.rs walks it and cuts on a block boundary where the styled bound (2.0 MB + 380 B per hidden node, 1610 per shown inline element, 2910 per box, 980 per ::before/::after, 280 per whitespace text node, 41 per text byte, 87 per long-text byte rounded up to a power of two, 790 per rule, 4 per pixel, plus emptied node slots) passes page_heap (9 MB, unchanged). Checked again before every layout. LP over 129 pages: Wikipedia over-predicted by 0.8-2.8 MB (main's weights: 2.5-4 MB; a parser-count bound refit with the new shapes: 1.6-6.9); 7 held-out pages under it; leave-one-out misses up to 1.52 MB for shapes unlike any other. Found and fixed: main's ledger is 3.4 MB under ::before/::after rows, and the 6000-row heap-cap-pseudo aborts on main. A linear long-text charge let a 68 KB pre reach 11.94 MB; now rounded up to a power of two. Node slots of a cut stay allocated (1.4 MB on Einstein without read-ahead limit). Time: styling the dropped part plus the walks adds about 150-250 ms (20-30 %) to a cut page's load on host wasm, 5 ms to an uncut one. Evaluated, not built: ballast (page_heap 10 MB under a 13 MB cap passes everything, highest 11.94 MB, ESP32 275 KB, Einstein 343 KB; same as raising page_heap 1 MB, nondeterministic on the device; owner call eng-decide-page-heap-10), lazy text layout (eng-lazy-text-layout). Real allocator bytes in the core were not used: the brief requires no allocator reads in the core."
   confirmed: 2026-12-01
@@ -1650,7 +1650,7 @@
   lane: host
   start: 2026-11-30
   end: 2026-11-30
-  folded: []
+  folded: ["pin-project-lite 0.2.19 after 0.2.18 was yanked, all six lockfiles (2026-12-03, commit 1fc90a7)"]
   overview: false
   plain: "CI fails when the Blitz, Parley and fearless_simd fork pins differ between the root and board manifests or when two stylo versions are built; third-party actions are pinned by commit; the over-limit GitHub cache was pruned to the newest entries."
 
@@ -1955,7 +1955,7 @@
   start: 2026-12-01
   end: 2026-12-01
   folded: []
-  overview: true
+  overview: false
   plain: "Design how to parse a page while it is still downloading, and how to decode images straight to the size they are shown at, to save memory and time."
   notes: "Design only. Done when: a reviewed design doc exists. Done 2026-12-01: docs/m1/streaming-and-images.md, accepted by the owner (ADR 0014). Build order: the two defects, then after the engine split B1a, B1b, B1c, B2 if needed, A1; full streaming (A2) waits for the first board test."
 
@@ -2495,20 +2495,20 @@
   title: "Block private addresses in EspNet"
   track: plat
   kind: feature
-  state: next
+  state: "done"
   outcome: unrated
-  evidence: ["crates/embedded-browser-esp/src/addr.rs"]
+  evidence: ["PR #86", "PR #83"]
   verdict_quote: ""
   headline: ""
   depends_on: [eng-net-safety]
   replaced_by: []
   lane: docker
-  start: ""
-  end: ""
+  start: 2026-12-02
+  end: 2026-12-02
   folded: []
   overview: false
   plain: "On the device, public pages may not connect to home-network addresses, checked after the name is resolved."
-  notes: "The classifier is in addr.rs with host tests (PR #79). Wire Request::block_private (PR #83: call embedded_browser::resolve_public at the top of http() and event_source() and before Transport::connect; then delete addr.rs and drop it from the CI module loop) into the fetch and stream paths: resolve, check, connect to the checked IP keeping Host and SNI correct."
+  notes: "Done in PR #86: http(), the EventSource path and the WebSocket connect call the core's resolve_public and refuse with Unsupported; the device-only classifier addr.rs is deleted. Open: esp_http_client and esp_transport resolve the name again, so a DNS rebinding between the two lookups is not caught; closing it needs a connect to the checked address with Host and SNI kept, tested on hardware. Not exercised in QEMU, because firmware page loads are user navigations."
 
 - id: plat-spi-panel-hardware-check
   title: "Verify SPI display path on hardware"
@@ -2573,7 +2573,7 @@
   kind: feature
   state: done
   outcome: unrated
-  evidence: ["PR #83", "docs/api.md"]
+  evidence: ["PR #83", "PR #86", "docs/api.md"]
   verdict_quote: ""
   headline: "Private Network Access in the core; file: isolation; bounds; header checks; SameSite"
   depends_on: [js-j2-network-apis]
@@ -2582,7 +2582,7 @@
   start: 2026-12-02
   end: 2026-12-02
   folded: []
-  overview: false
+  overview: true
   plain: "A public website shown on the panel can no longer make it send requests to devices on the home network, or read files on the SD card."
   notes: "Found by an independent review on 2026-12-02 (a hidden img could toggle a Tasmota plug). Fixed in PR #83: Request::initiator and block_private (Private Network Access, every redirect hop, cache too), file: only from file: pages, SimNet checks the resolved address, bounded script requests, streams and SSE events, header and subprotocol checks, SameSite, pushState on file:, storage item overhead. Open: split-DNS names count as public; data: and flash: pages count as public."
 
@@ -2604,3 +2604,554 @@
   overview: false
   plain: "Let a page on a public-looking name that points into the home network reach its own devices."
   notes: "E.g. ha.example.com or *.fritz.box resolving to the LAN counts as public today. Fix: the adapter reports the address a document came from."
+- id: plat-firmware-as-shipped
+  title: "Firmware sizes as they would ship"
+  track: "plat"
+  kind: "experiment"
+  state: "done"
+  outcome: "unrated"
+  evidence: ["PR #82", "docs/plat/firmware-size.md"]
+  verdict_quote: ""
+  headline: "8,583,488 B P4 and 8,651,856 B S3 image, over 8 MiB"
+  depends_on: ["js-j2-net-streams"]
+  replaced_by: []
+  lane: "docker"
+  start: 2026-12-02
+  end: 2026-12-03
+  folded: []
+  overview: true
+  plain: "Builds the P4 and S3 firmware the way it would ship (Wi-Fi, TLS, certificates), shows from the linker map where flash goes, and runs HTTPS in both emulators. Both real images were over the old 8 MiB target."
+  notes: "2026-12-03: the owner set a 12 MiB budget (plat-decide-flash-budget). HTTPS and https://eb-test.local work in QEMU on both chips (test CA only in test images; mDNS through lwIP, 4 KB). P4 free PSRAM for engine, strips and JS is about 29.6 MiB, an estimate from the map and sdkconfig because QEMU does not model PSRAM. A TLS fetch costs P4 +17 KB internal RAM (unexplained), S3 +2 KB. No board has run the real images (pins, panel init, Wi-Fi) and they lack a provisioning UI, BlobStore and OTA, so the sizes are a floor."
+
+- id: plat-decide-flash-budget
+  title: "Flash budget of 12 MiB"
+  track: "plat"
+  kind: "owner-decision"
+  state: "done"
+  outcome: "n/a"
+  evidence: ["docs/plat/firmware-size.md", "PR #82"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["plat-firmware-as-shipped"]
+  replaced_by: []
+  lane: "owner"
+  start: 2026-12-03
+  end: 2026-12-03
+  folded: []
+  overview: false
+  plain: "The owner set the firmware size budget to 12 MiB for every image on both boards."
+  notes: "Decided 2026-12-03, paraphrased: the real images are over 8 MiB, the factory slot is 14 MiB and there is no OTA. Replaces the provisional 8.5 MiB budgets in CI."
+
+- id: plat-defect-p4-tls-internal-ram
+  title: "P4 TLS uses internal RAM"
+  track: "plat"
+  kind: "defect"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #82", "docs/plat/firmware-size.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["plat-firmware-as-shipped"]
+  replaced_by: []
+  lane: "docker"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Each HTTPS fetch on the P4 takes about 17 KB of the scarce internal RAM, against 2 KB on the S3, and nobody knows why."
+  notes: "Measured in QEMU with HTTPS on both chips (PR #82). Done when: the cause is found, and the cost is fixed or recorded as a limit for concurrent fetches."
+
+- id: plat-p4-psram-ceiling
+  title: "PSRAM ceiling on a real P4"
+  track: "plat"
+  kind: "experiment"
+  state: "blocked"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["plat-h1-p4-gate", "plat-firmware-as-shipped"]
+  replaced_by: []
+  lane: "hardware"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Measure how much PSRAM is really free on a P4 board; the 29.6 MiB figure is an estimate and Home Assistant's frontend needs about 53-55 MB."
+  notes: "Done when: free PSRAM after the frame buffer, stacks and network is measured at boot on the P4 with the real image, and the 18 MB device-total gate and the 29.6 MiB estimate are corrected from it."
+
+- id: plat-real-firmware-bringup
+  title: "Boot the real firmware"
+  track: "plat"
+  kind: "feature"
+  state: "blocked"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["plat-h1-p4-gate", "plat-firmware-as-shipped"]
+  replaced_by: []
+  lane: "hardware"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Boot the full firmware (Wi-Fi, HTTPS, display, touch) on a real board for the first time."
+  notes: "Done when: the real images from PR #82 boot on the P4 and an S3 board and load an HTTPS page. Open from PR #82: pins, panel init, Wi-Fi, a provisioning UI, BlobStore and OTA."
+
+- id: plat-defect-s3-flash-store-reboot
+  title: "S3 reboots using the flash store"
+  track: "plat"
+  kind: "defect"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #96"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-lazy-functions"]
+  replaced_by: []
+  lane: "docker"
+  start: 2026-12-03
+  end: ""
+  folded: []
+  overview: false
+  plain: "With the compiled-script store on flash, the S3 emulator reboots as soon as the engine thread uses it."
+  notes: "Found in a measurement build of PR #96. Likely cause: ESP-IDF refuses flash writes from a task whose stack is in PSRAM. A flash FAT store needs its I/O on an internal-stack task, or an SD card. The store feature stays off on the S3 until then."
+
+- id: eng-defect-damage-hidden-panic
+  title: "Hiding script-made nodes panicked"
+  track: "eng"
+  kind: "defect"
+  state: "done"
+  outcome: "unrated"
+  evidence: ["PR #87"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-j2-dom-bindings"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-02
+  end: 2026-12-03
+  folded: []
+  overview: false
+  plain: "Hiding a part of the page that scripts had filled, after a tap, crashed the engine and rebooted the device."
+  notes: "Fixed in PR #87: the damage pass walked a stale layout parent (blitz_dom absolute_position unwrap); it now walks the containing-block chain itself and skips boxes where it breaks. Core only. Test: script_tests::hiding_a_subtree_of_script_made_nodes_after_a_tap_does_not_panic."
+
+- id: js-ha-real-measure
+  title: "Home Assistant's real frontend measured"
+  track: "js"
+  kind: "experiment"
+  state: "done"
+  outcome: "unrated"
+  evidence: ["PR #88", "PR #91", "docs/js/home-assistant-real.md"]
+  verdict_quote: ""
+  headline: "1.78 of 4.30 MiB of loaded JS runs"
+  depends_on: ["js-j2-corpus-soak"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-02
+  end: 2026-12-03
+  folded: []
+  overview: true
+  plain: "Measured how much memory and time Home Assistant's own frontend needs in QuickJS, to see whether the panel could run it."
+  notes: "HA 2026.11.3 demo, default dashboard plus one toggle. QuickJS 32-bit code RAM: eager 10.90 MiB, executed-only 6.13 MiB, lazy fork estimated 4.2-4.4 MiB. Live data about 13.7 MiB (upper bound); page 4,444 nodes incl. 258 shadow roots. Time (PR #91, estimates from callgrind): start-up misses the 5 s page budget by 2-10x with or without a bytecode cache; push and tap handlers are workable. The memory fit needed lean build, lazy functions, native Intl and one-screen strips. Led to the lazy-functions and stock-frontend work."
+
+- id: js-web-components
+  title: "Custom elements and shadow shim"
+  track: "js"
+  kind: "feature"
+  state: "done"
+  outcome: "unrated"
+  evidence: ["PR #93", "docs/js/j2-design.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-j2-dom-bindings"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-02
+  end: 2026-12-03
+  folded: []
+  overview: true
+  plain: "Scripts can define their own page elements (custom elements), walk the page with a tree walker, and use a light-DOM stand-in for shadow DOM."
+  notes: "Cargo features js-custom-elements, js-dom-traversal, js-shadow-shim (js-web-components = all three), off by default and on the S3. Custom elements with lifecycle callbacks and ElementInternals; createTreeWalker, importNode, adoptNode; attachShadow returns a display:contents container with scoped adopted style sheets. Limits: j2-design.md section 18. Open in the fork: :state() and :defined matching, slot distribution."
+
+- id: js-modules
+  title: "ES modules and inserted scripts"
+  track: "js"
+  kind: "feature"
+  state: "done"
+  outcome: "unrated"
+  evidence: ["PR #94", "docs/js/j2-design.md"]
+  verdict_quote: ""
+  headline: "+30,400 B S3 flash with the feature on"
+  depends_on: ["js-j2-dom-bindings"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-02
+  end: 2026-12-03
+  folded: []
+  overview: true
+  plain: "Pages can use script type=module with import and export, dynamic import(), and scripts that other scripts insert."
+  notes: "Cargo feature js-modules, off by default and off on the S3 (S3 flash +2,320 B with it off, +30,400 B on). The host fetches the static graph first (6 at a time), modules compile within the tick budget. Compile time now moves the script deadlines, with or without the feature. Per-board time limits are proposed, not built (js-time-limits-per-board)."
+
+- id: js-decide-slow-big-sites
+  title: "Slow big sites are acceptable"
+  track: "js"
+  kind: "owner-decision"
+  state: "done"
+  outcome: "n/a"
+  evidence: ["docs/adr/0018-lazy-function-bodies.md", "PR #95", "PR #96"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "owner"
+  start: 2026-12-03
+  end: 2026-12-03
+  folded: []
+  overview: false
+  plain: "The owner accepted that big sites load slowly, so lazy function bodies are built and compiled scripts of any site may be stored on SD or flash."
+  notes: "Decided 2026-12-03, paraphrased: build lazy function preparation in QuickJS; slow loading of big sites is acceptable; compiled scripts may be kept after the first load, for any site and not only Home Assistant."
+
+- id: js-lazy-functions
+  title: "Lazy function bodies"
+  track: "js"
+  kind: "feature"
+  state: "done"
+  outcome: "unrated"
+  evidence: ["PR #95", "docs/adr/0018-lazy-function-bodies.md", "docs/js/lazy-functions.md"]
+  verdict_quote: ""
+  headline: "-11.5 to -11.7 MB heap on Home Assistant's frontend"
+  depends_on: ["js-j2-quickjs-host", "js-decide-slow-big-sites", "js-ha-real-measure"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-03
+  end: 2026-12-03
+  folded: []
+  overview: true
+  plain: "QuickJS keeps a function's compiled body out of memory until the first call, and can drop it again, which saves most of the script memory of big sites."
+  notes: "Lazy load from stored bytecode, not lazy compile (ADR 0018, still Proposed). In QuickJS-ng and rquickjs forks, behind js-lazy-functions: on in the P4 js image, off on the S3. HA frontend at 32-bit: -5.9 to -6.1 MB against stripped eager bytecode. J2 corpus within +-10 KB except htmx -120 KB. Host time within about 10 %. Flash: P4 +5,840 B, S3 +9,600 B. Follow-ups: js-lazy-header-trim, js-lazy-atoms, js-lazy-p4-time, js-store."
+
+- id: js-decide-ha-general-features
+  title: "Home Assistant through general features"
+  track: "js"
+  kind: "owner-decision"
+  state: "done"
+  outcome: "n/a"
+  evidence: ["docs/adr/0019-home-assistant-through-general-browser-features.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-ha-real-measure"]
+  replaced_by: []
+  lane: "owner"
+  start: 2026-12-03
+  end: 2026-12-03
+  folded: []
+  overview: true
+  plain: "The owner decided there is nothing Home Assistant-specific in the browser or the firmware: the panel opens HA's own URL and HA's stock frontend is supported through general browser features. Remote mode is out."
+  notes: "Decided 2026-12-03, paraphrased: no HA code, bundle, version pin or profile; HA-lite (a page served from HA's www folder) stays only as a test fixture. Supersedes the remote-mode part of ADR 0004. Honest gap: docs/js/ha-stock-real-host.md (branch ha-stock-host, PR #97) measures 53-55 MB against about 29.6 MiB free on the P4; work is ongoing (js-ha-real-fit)."
+
+- id: js-decide-user-agent
+  title: "Look like Chrome"
+  track: "js"
+  kind: "owner-decision"
+  state: "done"
+  outcome: "n/a"
+  evidence: ["PR #97", "PR #98"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "owner"
+  start: 2026-12-03
+  end: 2026-12-03
+  folded: []
+  overview: false
+  plain: "The owner decided the browser identifies itself like Chrome, because sites such as Home Assistant serve an old build to an unknown browser."
+  notes: "Decided 2026-12-03, paraphrased: one Chrome-like user agent everywhere. With the old default, HA served its ES5 build, which stops on the launch screen (PR #97)."
+
+- id: doc-decide-english-first
+  title: "English first"
+  track: "doc"
+  kind: "owner-decision"
+  state: "done"
+  outcome: "n/a"
+  evidence: ["owner decision 2026-12-03"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "owner"
+  start: 2026-12-03
+  end: 2026-12-03
+  folded: []
+  overview: false
+  plain: "The owner decided the browser's own text and docs are English first; other languages come later."
+  notes: "Decided 2026-12-03, paraphrased from the owner's call."
+
+- id: js-store
+  title: "Compiled scripts in the store"
+  track: "js"
+  kind: "feature"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: ["PR #96", "docs/js/j2-design.md"]
+  verdict_quote: ""
+  headline: "-7.45 MB heap at rest on Home Assistant's frontend"
+  depends_on: ["js-lazy-functions", "js-modules", "js-decide-slow-big-sites"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-03
+  end: ""
+  folded: []
+  overview: false
+  plain: "Scripts of 2 KiB or more compile once, are kept on SD or flash with integrity checks, and later loads and lazy function bodies read from the store instead of RAM."
+  notes: "In review. Every read is MAC-checked and a failed read drops the entry. HA harness (x86_64): at rest 51.27 to 43.82 MB; later loads compile 174-337 ms instead of 1,032 ms. Flash: P4 js +14,880 B, S3 default +176 B. The flash store on the S3 reboots in QEMU (plat-defect-s3-flash-store-reboot)."
+  waiting_on: "review of PR #96"
+
+- id: js-store-sd-board
+  title: "Script store on an SD board"
+  track: "js"
+  kind: "experiment"
+  state: "blocked"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-store"]
+  replaced_by: []
+  lane: "hardware"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Mount an SD card on a board that has a slot and measure card read and write times for the script store."
+  notes: "Proposed in PR #96. Done when: the store runs from SD on a real board and read and write times are recorded."
+
+- id: js-store-hw-time
+  title: "Store load times on the P4"
+  track: "js"
+  kind: "experiment"
+  state: "blocked"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-store", "plat-h1-p4-gate"]
+  replaced_by: []
+  lane: "hardware"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Measure on P4 hardware how much faster a page loads when its compiled scripts are already stored."
+  notes: "Proposed in PR #96. Done when: cold and warm load times of the Home Assistant frontend and a corpus page are measured on the P4."
+
+- id: js-lazy-header-trim
+  title: "Slimmer lazy function headers"
+  track: "js"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #95"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-lazy-functions"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Keep less debug data in the header each not-yet-loaded function leaves in memory."
+  notes: "Proposed in PR #95. Done when: header size drops and the HA frontend's heap at rest is re-measured."
+
+- id: js-lazy-atoms
+  title: "Load atoms on demand"
+  track: "js"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #95"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-lazy-functions"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Keep QuickJS's table of names (atoms) out of memory until a function needs them."
+  notes: "Proposed in PR #95. The HA frontend has 53,210 atoms (3.6 MB)."
+
+- id: js-lazy-p4-time
+  title: "Lazy loading time on the P4"
+  track: "js"
+  kind: "experiment"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #95"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-lazy-functions"]
+  replaced_by: []
+  lane: "docker"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Count instructions in the P4 emulator to see what lazy loading costs in time on the device."
+  notes: "Proposed in PR #95. Done when: QEMU instruction counts for start-up, a push and a tap, with and without lazy functions."
+
+- id: js-ha-real-fit
+  title: "Home Assistant's frontend fits the P4"
+  track: "js"
+  kind: "feature"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: ["PR #97", "docs/js/ha-stock-real-host.md (branch ha-stock-host)"]
+  verdict_quote: ""
+  headline: "53-55 MB against about 29.6 MiB free"
+  depends_on: ["js-lazy-functions", "js-modules", "js-web-components", "js-decide-ha-general-features"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-03
+  end: ""
+  folded: []
+  overview: false
+  plain: "Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has."
+  notes: "Stock HA 2026.11.3 renders login and the whole Overview in the simulator (26 hui-card). Gaps: 32-bit total 53.3 MB at rest under a cap (54.9 MB uncapped) against about 29.6 MiB free (estimate); 9.55 MB of it is the Intl polyfill's time-zone table; start-up estimated 45-126 s on the P4; layout wrong without slot distribution; icons blank (no SVG). General host fixes landed in PR #97 (not HA-specific). Done when: the Overview and a toggle work on the P4 within memory and the page time budget. Follow-ups: js-intl-native, eng-svg-path-icons, js-observers, eng-shadow-dom-upstream, js-defect-p4-js-stack."
+
+- id: js-intl-native
+  title: "Native Intl in the engine"
+  track: "js"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["docs/js/ha-stock-real-host.md (branch ha-stock-host)"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-ha-real-measure"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Provide date, number and time-zone formatting (Intl) from native code instead of a script polyfill, which costs about 9.6 MB of memory for the time-zone table alone."
+  notes: "Done when: Intl.DateTimeFormat (with timeZone), NumberFormat, PluralRules and RelativeTimeFormat work natively, English first, and the HA frontend's heap is re-measured without the polyfill."
+
+- id: eng-svg-path-icons
+  title: "SVG path icons"
+  track: "eng"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #97"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Draw simple SVG icons (path shapes), which web apps use for every icon; today they are blank."
+  notes: "Home Assistant's icons are blank in the simulator (PR #97). Done when: inline SVG paths with fill render and the HA Overview shows its icons."
+
+- id: js-observers
+  title: "MutationObserver and ResizeObserver"
+  track: "js"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #97"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-web-components"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Let scripts watch the page for changes and for size changes, as web components and UI libraries expect."
+  notes: "Done when: MutationObserver and ResizeObserver exist with tests and the HA frontend no longer logs them as missing."
+
+- id: js-time-limits-per-board
+  title: "Script time limits per board"
+  track: "js"
+  kind: "feature"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: ["docs/js/j2-design.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-modules"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-03
+  end: ""
+  folded: []
+  overview: false
+  plain: "Give each board its own limits on how long scripts may compile and run, instead of one default."
+  notes: "Proposed in the design doc with PR #94 (compile time now moves the deadlines). Done when: the P4 and S3 boards set their own limits and the tests cover them."
+
+- id: js-user-agent
+  title: "Chrome-like user agent"
+  track: "js"
+  kind: "feature"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: ["PR #98"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-decide-user-agent"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-03
+  end: ""
+  folded: []
+  overview: false
+  plain: "Every request and navigator.userAgent carry one Chrome-like string with the browser's name at the end."
+  notes: "In PR #98: Config::user_agent with a Chrome 130-style default; the core adds the header to every http(s) and ws(s) request, so EspNet and the simulator no longer add their own (a request carried two). navigator gets appVersion, vendor, platform and userAgentData."
+
+- id: eng-defect-password-in-clear
+  title: "Password fields show their text"
+  track: "eng"
+  kind: "defect"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: ["PR #98"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-03
+  end: ""
+  folded: []
+  overview: false
+  plain: "A password field drew what was typed in clear on every site; it should show bullets and not allow copying."
+  notes: "In PR #98: a mask in the Parley and Blitz forks (ADR 0009 amended); caret and selection follow the bullets, the real text stays for forms and scripts."
+
+- id: js-defect-p4-js-stack
+  title: "Script stack overflow on host build"
+  track: "js"
+  kind: "defect"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #97"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "The 256 KB script stack overflowed while running Home Assistant's frontend on the host build, so the P4 may need a bigger one."
+  notes: "Recorded in PR #97's proposed nodes. Done when: the needed stack is measured and set for the P4 config."
