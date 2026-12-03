@@ -24,7 +24,7 @@ rand = "0.9"
 # EspLcdPanel::qemu_rgb: needs the esp_lcd_qemu_rgb component declared by the board (S3 QEMU only).
 qemu-rgb = []
 # `store`: the browser's BlobStore on a FAT partition in flash and the store secret in NVS
-# (ADR 0010; compiled code in it, docs/js/j2-design.md section 20).
+# (ADR 0010; compiled code in it, docs/js/j2-design.md section 21).
 # Not usable yet from the engine thread: the S3 in QEMU reboots once it writes to flash from a
-# PSRAM-stack task (j2-design section 20).
+# PSRAM-stack task (j2-design section 21).
 store-fat = ["embedded-browser/store-folder"]

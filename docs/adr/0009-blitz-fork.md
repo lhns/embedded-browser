@@ -113,7 +113,7 @@ Date: 2026-11-28
   - `b4db6d9a`: the submodule at `8fad0228`; rquickjs-sys declares `links = "quickjs"` and exports `source_hash` (the C sources, defines and target), which `embedded-browser-js` builds into its stored bytecode's build id.
   - `1d9f7b39`: the submodule at `2abc695b`.
 - **Pin:** `1d9f7b39997e25260ca4ff29acb040510fb1d9ad` in the root manifest and both boards. No upstream contact.
-- **Why:** docs/js/j2-design.md section 20.
+- **Why:** docs/js/j2-design.md section 21.
 
 ## Amendment, 2026-12-03 (third): modules read from the store, after review
 - **`lhns/quickjs-ng` `66ecf41f`** (branch `embedded-browser-patches`, under `QJS_LAZY_FUNCTIONS`):

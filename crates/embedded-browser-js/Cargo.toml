@@ -25,7 +25,7 @@ bindgen = ["rquickjs/bindgen"]
 # Lazy function bodies (ADR 0018): page scripts are compiled once and their nested functions
 # read on the first call, from a blob charged to the JS heap; cold bodies can be dropped again.
 # With a store and a secret (`Config::store_secret`) the blob is kept in the store instead and
-# serves later loads too (docs/js/j2-design.md section 20). Needs our QuickJS-ng fork
+# serves later loads too (docs/js/j2-design.md section 21). Needs our QuickJS-ng fork
 # (QJS_LAZY_FUNCTIONS), which every workspace patches in.
 js-lazy-functions = ["dep:rquickjs-sys", "rquickjs-sys/lazy-functions", "dep:siphasher"]
 # Web components in the J2 host (docs/js/j2-design.md section 19), each off by default and off

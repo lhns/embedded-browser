@@ -1,5 +1,5 @@
 //! Compiled scripts kept in the browser's [`BlobStore`] (docs/js/j2-design.md section 7, as
-//! built in section 20): after a script's or module's first compile its lazy bytecode (ADR
+//! built in section 21): after a script's or module's first compile its lazy bytecode (ADR
 //! 0018) is written to the store, and its function bodies are read from there instead of
 //! RAM; a later load with the same key reads the stored bytecode instead of compiling.
 //!

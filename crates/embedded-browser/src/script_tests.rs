@@ -740,6 +740,75 @@ fn a_string_over_script_bytes_is_refused() {
 }
 
 #[test]
+fn refused_writes_are_logged_once_per_kind() {
+    let mut config = small();
+    config.limits.script_bytes = 1000;
+    let host = Mock {
+        on_start: Some(Box::new(|cx, _| {
+            let p = cx.dom.element_by_id("p").unwrap();
+            // Twice each: the string limit, the parse bounds, the page heap.
+            for _ in 0..2 {
+                let _ = cx.dom.set_attr(p, "data-x", &"y".repeat(1001));
+                let _ = cx.dom.parse_fragment(&"<b>".repeat(300));
+                while cx.dom.create_element("div").is_ok() {}
+            }
+        })),
+        ..Mock::default()
+    };
+    let lines = Rc::new(RefCell::new(Vec::<String>::new()));
+    let l = lines.clone();
+    let mut b = browser(
+        config,
+        SiteNet::default().page(URL, "<p id=p>x</p><script>s</script>"),
+        host,
+    );
+    b.set_logger(move |line| l.borrow_mut().push(line.message));
+    b.load(URL);
+    settle(&mut b);
+    let lines = lines.borrow();
+    let refused: Vec<_> = lines
+        .iter()
+        .filter(|m| m.contains("write refused"))
+        .collect();
+    assert_eq!(refused.len(), 3, "{refused:?}");
+    for (kind, sizes) in [
+        ("string of 1001 B", "1000 B"),
+        ("HTML of", "bounds"),
+        ("page heap exhausted", "room"),
+    ] {
+        let n = refused.iter().filter(|m| m.contains(kind)).count();
+        assert_eq!(n, 1, "{kind}: {refused:?}");
+        assert!(
+            refused
+                .iter()
+                .any(|m| m.contains(kind) && m.contains(sizes))
+        );
+    }
+}
+
+#[test]
+fn the_tick_budget_is_a_limit() {
+    let mut config = Config::default();
+    assert_eq!(config.limits.js_tick_ms, 30);
+    config.limits.js_tick_ms = 100;
+    let host = Mock {
+        on_start: Some(Box::new(|_, _| {
+            std::thread::sleep(std::time::Duration::from_millis(5))
+        })),
+        ..Mock::default()
+    };
+    let b = open(
+        config,
+        SiteNet::default().page(URL, "<script>s</script>"),
+        host,
+        URL,
+    );
+    let c = calls(&b);
+    // The default 30 ms would leave nothing after the script; 100 ms leaves most of it.
+    assert!(c.budgets[0] > 30 && c.budgets[0] <= 95, "{:?}", c.budgets);
+}
+
+#[test]
 fn form_controls_take_values_and_checkedness() {
     let res = Rc::new(RefCell::new(Vec::new()));
     let r = res.clone();

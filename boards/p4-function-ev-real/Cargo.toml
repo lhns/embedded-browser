@@ -13,6 +13,12 @@ publish = false
 name = "p4-function-ev-real"
 harness = false
 
+[features]
+# The large-sites preset (`HostOptions::large_sites`): 180 s page load, 30 s script, 2 s callback,
+# 512 KB JS stack and a 1 MB engine thread stack, for Home Assistant's frontend. Off by default:
+# a runaway page can then hang the panel for that long.
+large-sites = []
+
 [dependencies]
 # The P4 ships the core's default fonts.
 embedded-browser = { path = "../../crates/embedded-browser" }

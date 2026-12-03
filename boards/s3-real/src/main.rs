@@ -32,6 +32,7 @@ fn main() {
         modem: p.modem,
         touch,
         touch_address: Gt911::<I2cDriver>::ADDRESS,
+        large_sites: false,
     })
 }
 

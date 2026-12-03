@@ -1,4 +1,4 @@
-//! Compiled scripts in the browser's store (`code_cache.rs`, docs/js/j2-design.md section 20),
+//! Compiled scripts in the browser's store (`code_cache.rs`, docs/js/j2-design.md section 21),
 //! through the real `Browser` with a folder store.
 
 use std::cell::RefCell;
