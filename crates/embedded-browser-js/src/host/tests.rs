@@ -689,5 +689,26 @@ mod dom;
 mod gaps;
 #[cfg(feature = "js-shadow-dom")]
 mod shadow;
+#[cfg(feature = "js-intl")]
+mod intl;
 mod wc;
 mod web;
+
+/// Without `js-intl` there is no `Intl`, and the built-ins keep QuickJS's own members (the
+/// default image does not change).
+#[cfg(not(feature = "js-intl"))]
+#[test]
+fn there_is_no_intl_without_the_feature() {
+    let mut p = Page::open("<p>x</p><script>0</script>");
+    let got = p.run(
+        "console.log(typeof Intl, 'Intl' in globalThis,
+           typeof Date.prototype.toLocaleString, typeof ''.localeCompare,
+           (1234.5).toLocaleString(), 'a'.localeCompare('b'))",
+    );
+    assert_eq!(
+        got,
+        ["undefined false function function 1234.5 -1"],
+        "{:?}",
+        p.lines()
+    );
+}

@@ -22,3 +22,4 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0018](0018-lazy-function-bodies.md) | Lazy function bodies from stored bytecode | Proposed |
 | [0019](0019-home-assistant-through-general-browser-features.md) | Home Assistant through general browser features (supersedes 0004's remote mode) | Accepted (owner, 2026-12-03) |
 | [0020](0020-shadow-dom-in-the-blitz-fork.md) | Shadow DOM in the Blitz fork (re-lands closed PR #89's 0017 without its HA parts; walk table: [docs/js/shadow-dom.md](../js/shadow-dom.md)) | Proposed |
+| [0021](0021-native-intl-english-with-current-rules-zones.md) | Native Intl: hand-written English, a current-rules zone table in flash | Proposed |

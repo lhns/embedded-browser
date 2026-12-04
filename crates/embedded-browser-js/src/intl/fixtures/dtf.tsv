@@ -1,0 +1,984 @@
+# DateTimeFormat: locale, options, ms, format, parts, resolved
+en-US	timeStyle=full	1799161629123	3:07:09 PM Coordinated Universal Time	h1L1m2L1s2L1p2L1z26	locale=en-US;hourCycle=h12;hour12=true;timeStyle=full
+en-US	timeStyle=long	1815609600000	12:00:00 AM UTC	h2L1m2L1s2L1p2L1z3	
+en-US	timeStyle=short	1796299200000	12:00 PM	h2L1m2L1p2	locale=en-US;hourCycle=h12;hour12=true;timeStyle=short
+en-US	dateStyle=full	1780995903007	Tuesday, June 9, 2026	W7L2M4L1d1L2y4	
+en-US	dateStyle=full;timeStyle=long	1805068799999	Sunday, March 14, 2027 at 11:59:59 PM UTC	W6L2M5L1d2L2y4L4h2L1m2L1s2L1p2L1z3	locale=en-US;hourCycle=h12;hour12=true;dateStyle=full;timeStyle=long
+en-US	dateStyle=full;timeStyle=medium	1825039800000	Monday, November 1, 2027 at 3:30:00 AM	W6L2M8L1d1L2y4L4h1L1m2L1s2L1p2	
+en-US	dateStyle=long	1799161629123	January 5, 2027	M7L1d1L2y4	locale=en-US;dateStyle=long
+en-US	dateStyle=long;timeStyle=full	1815609600000	July 15, 2027 at 12:00:00 AM Coordinated Universal Time	M4L1d2L2y4L4h2L1m2L1s2L1p2L1z26	
+en-US	dateStyle=long;timeStyle=medium	1796299200000	December 3, 2026 at 12:00:00 PM	M8L1d1L2y4L4h2L1m2L1s2L1p2	locale=en-US;hourCycle=h12;hour12=true;dateStyle=long;timeStyle=medium
+en-US	dateStyle=long;timeStyle=short	1780995903007	June 9, 2026 at 9:05 AM	M4L1d1L2y4L4h1L1m2L1p2	
+en-US	dateStyle=medium;timeStyle=full	1805068799999	Mar 14, 2027, 11:59:59 PM Coordinated Universal Time	M3L1d2L2y4L2h2L1m2L1s2L1p2L1z26	locale=en-US;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=full
+en-US	dateStyle=medium;timeStyle=long	1825039800000	Nov 1, 2027, 3:30:00 AM UTC	M3L1d1L2y4L2h1L1m2L1s2L1p2L1z3	
+en-US	dateStyle=medium;timeStyle=short	1799161629123	Jan 5, 2027, 3:07 PM	M3L1d1L2y4L2h1L1m2L1p2	locale=en-US;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=short
+en-US	dateStyle=short	1815609600000	7/15/27	M1L1d2L1y2	
+en-US	dateStyle=short;timeStyle=long	1796299200000	12/3/26, 12:00:00 PM UTC	M2L1d1L1y2L2h2L1m2L1s2L1p2L1z3	locale=en-US;hourCycle=h12;hour12=true;dateStyle=short;timeStyle=long
+en-US	dateStyle=short;timeStyle=medium	1780995903007	6/9/26, 9:05:03 AM	M1L1d1L1y2L2h1L1m2L1s2L1p2	
+en-US		1805068799999	3/14/2027	M1L1d2L1y4	locale=en-US;year=numeric;month=numeric;day=numeric
+en-US	day=numeric	1825039800000	1	d1	
+en-US	month=numeric	1799161629123	1	M1	locale=en-US;month=numeric
+en-US	month=numeric;day=numeric	1815609600000	7/15	M1L1d2	
+en-US	month=short	1796299200000	Dec	M3	locale=en-US;month=short
+en-US	month=short;day=numeric	1780995903007	Jun 9	M3L1d1	
+en-US	month=long	1805068799999	March	M5	locale=en-US;month=long
+en-US	month=long;day=numeric	1825039800000	November 1	M8L1d1	
+en-US	year=numeric	1799161629123	2027	y4	locale=en-US;year=numeric
+en-US	year=numeric;day=numeric	1815609600000	2027 (day: 15)	y4L7d2L1	
+en-US	year=numeric;month=numeric	1796299200000	12/2026	M2L1y4	locale=en-US;year=numeric;month=numeric
+en-US	year=numeric;month=numeric;day=numeric	1780995903007	6/9/2026	M1L1d1L1y4	
+en-US	year=numeric;month=short	1805068799999	Mar 2027	M3L1y4	locale=en-US;year=numeric;month=short
+en-US	year=numeric;month=short;day=numeric	1825039800000	Nov 1, 2027	M3L1d1L2y4	
+en-US	year=numeric;month=long	1799161629123	January 2027	M7L1y4	locale=en-US;year=numeric;month=long
+en-US	year=numeric;month=long;day=numeric	1815609600000	July 15, 2027	M4L1d2L2y4	
+en-US	year=2-digit	1796299200000	26	y2	locale=en-US;year=2-digit
+en-US	year=2-digit;day=numeric	1780995903007	9 26	d1L1y2	
+en-US	year=2-digit;month=numeric	1805068799999	3/27	M1L1y2	locale=en-US;year=2-digit;month=numeric
+en-US	year=2-digit;month=numeric;day=numeric	1825039800000	11/1/27	M2L1d1L1y2	
+en-US	year=2-digit;month=short	1799161629123	Jan 27	M3L1y2	locale=en-US;year=2-digit;month=short
+en-US	year=2-digit;month=short;day=numeric	1815609600000	Jul 15, 27	M3L1d2L2y2	
+en-US	year=2-digit;month=long	1796299200000	December 26	M8L1y2	locale=en-US;year=2-digit;month=long
+en-US	year=2-digit;month=long;day=numeric	1780995903007	June 9, 26	M4L1d1L2y2	
+en-US	weekday=short	1805068799999	Sun	W3	locale=en-US;weekday=short
+en-US	weekday=short;day=numeric	1825039800000	1 Mon	d1L1W3	
+en-US	weekday=short;month=numeric	1799161629123	1 Tue	M1L1W3	locale=en-US;weekday=short;month=numeric
+en-US	weekday=short;month=numeric;day=numeric	1815609600000	Thu, 7/15	W3L2M1L1d2	
+en-US	weekday=short;month=short	1796299200000	Dec Thu	M3L1W3	locale=en-US;weekday=short;month=short
+en-US	weekday=short;month=short;day=numeric	1780995903007	Tue, Jun 9	W3L2M3L1d1	
+en-US	weekday=short;month=long	1805068799999	Sun (month: March)	W3L9M5L1	
+en-US	weekday=short;month=long;day=numeric	1825039800000	Mon, November 1	W3L2M8L1d1	
+en-US	weekday=short;year=numeric	1799161629123	2027 Tue	y4L1W3	locale=en-US;weekday=short;year=numeric
+en-US	weekday=short;year=numeric;day=numeric	1815609600000	15 Thu 2027	d2L1W3L1y4	
+en-US	weekday=short;year=numeric;month=numeric	1796299200000	12/2026 Thu	M2L1y4L1W3	locale=en-US;weekday=short;year=numeric;month=numeric
+en-US	weekday=short;year=numeric;month=numeric;day=numeric	1780995903007	Tue, 6/9/2026	W3L2M1L1d1L1y4	
+en-US	weekday=short;year=numeric;month=short	1805068799999	Mar 2027 Sun	M3L1y4L1W3	locale=en-US;weekday=short;year=numeric;month=short
+en-US	weekday=short;year=numeric;month=short;day=numeric	1825039800000	Mon, Nov 1, 2027	W3L2M3L1d1L2y4	
+en-US	weekday=short;year=numeric;month=long	1799161629123	January 2027 Tue	M7L1y4L1W3	locale=en-US;weekday=short;year=numeric;month=long
+en-US	weekday=short;year=numeric;month=long;day=numeric	1815609600000	Thu, July 15, 2027	W3L2M4L1d2L2y4	
+en-US	weekday=short;year=2-digit	1796299200000	Thu 26	W3L1y2	locale=en-US;weekday=short;year=2-digit
+en-US	weekday=short;year=2-digit;day=numeric	1780995903007	9 Tue 26	d1L1W3L1y2	
+en-US	weekday=short;year=2-digit;month=numeric	1805068799999	3/27 Sun	M1L1y2L1W3	locale=en-US;weekday=short;year=2-digit;month=numeric
+en-US	weekday=short;year=2-digit;month=numeric;day=numeric	1825039800000	Mon, 11/1/27	W3L2M2L1d1L1y2	
+en-US	weekday=short;year=2-digit;month=short	1799161629123	Jan 27 Tue	M3L1y2L1W3	locale=en-US;weekday=short;year=2-digit;month=short
+en-US	weekday=short;year=2-digit;month=short;day=numeric	1815609600000	Thu, Jul 15, 27	W3L2M3L1d2L2y2	
+en-US	weekday=short;year=2-digit;month=long	1796299200000	December 26 Thu	M8L1y2L1W3	locale=en-US;weekday=short;year=2-digit;month=long
+en-US	weekday=short;year=2-digit;month=long;day=numeric	1780995903007	Tue, June 9, 26	W3L2M4L1d1L2y2	
+en-US	weekday=long	1805068799999	Sunday	W6	locale=en-US;weekday=long
+en-US	weekday=long;day=numeric	1825039800000	1 Monday	d1L1W6	
+en-US	weekday=long;month=numeric	1799161629123	1 Tuesday	M1L1W7	locale=en-US;weekday=long;month=numeric
+en-US	weekday=long;month=numeric;day=numeric	1815609600000	Thursday, 7/15	W8L2M1L1d2	
+en-US	weekday=long;month=short	1796299200000	Dec Thursday	M3L1W8	locale=en-US;weekday=long;month=short
+en-US	weekday=long;month=short;day=numeric	1780995903007	Tuesday, Jun 9	W7L2M3L1d1	
+en-US	weekday=long;month=long	1805068799999	March Sunday	M5L1W6	locale=en-US;weekday=long;month=long
+en-US	weekday=long;month=long;day=numeric	1825039800000	Monday, November 1	W6L2M8L1d1	
+en-US	weekday=long;year=numeric	1799161629123	2027 Tuesday	y4L1W7	locale=en-US;weekday=long;year=numeric
+en-US	weekday=long;year=numeric;day=numeric	1815609600000	15 Thursday 2027	d2L1W8L1y4	
+en-US	weekday=long;year=numeric;month=numeric	1796299200000	12/2026 Thursday	M2L1y4L1W8	locale=en-US;weekday=long;year=numeric;month=numeric
+en-US	weekday=long;year=numeric;month=numeric;day=numeric	1780995903007	Tuesday, 6/9/2026	W7L2M1L1d1L1y4	
+en-US	weekday=long;year=numeric;month=short	1805068799999	Mar 2027 Sunday	M3L1y4L1W6	locale=en-US;weekday=long;year=numeric;month=short
+en-US	weekday=long;year=numeric;month=short;day=numeric	1825039800000	Monday, Nov 1, 2027	W6L2M3L1d1L2y4	
+en-US	weekday=long;year=numeric;month=long	1799161629123	January 2027 Tuesday	M7L1y4L1W7	locale=en-US;weekday=long;year=numeric;month=long
+en-US	weekday=long;year=numeric;month=long;day=numeric	1815609600000	Thursday, July 15, 2027	W8L2M4L1d2L2y4	
+en-US	weekday=long;year=2-digit	1796299200000	26 Thursday	y2L1W8	locale=en-US;weekday=long;year=2-digit
+en-US	weekday=long;year=2-digit;day=numeric	1780995903007	9 Tuesday 26	d1L1W7L1y2	
+en-US	weekday=long;year=2-digit;month=numeric	1805068799999	3/27 Sunday	M1L1y2L1W6	locale=en-US;weekday=long;year=2-digit;month=numeric
+en-US	weekday=long;year=2-digit;month=numeric;day=numeric	1825039800000	Monday, 11/1/27	W6L2M2L1d1L1y2	
+en-US	weekday=long;year=2-digit;month=short	1799161629123	Jan 27 Tuesday	M3L1y2L1W7	locale=en-US;weekday=long;year=2-digit;month=short
+en-US	weekday=long;year=2-digit;month=short;day=numeric	1815609600000	Thursday, Jul 15, 27	W8L2M3L1d2L2y2	
+en-US	weekday=long;year=2-digit;month=long	1796299200000	December 26 Thursday	M8L1y2L1W8	locale=en-US;weekday=long;year=2-digit;month=long
+en-US	weekday=long;year=2-digit;month=long;day=numeric	1780995903007	Tuesday, June 9, 26	W7L2M4L1d1L2y2	
+en-US	weekday=narrow	1805068799999	S	W1	locale=en-US;weekday=narrow
+en-US	weekday=narrow;year=numeric;month=long;day=numeric	1825039800000	M, November 1, 2027	W1L2M8L1d1L2y4	
+en-US	month=2-digit;day=numeric	1799161629123	01/5	M2L1d1	locale=en-US;month=2-digit;day=numeric
+en-US	year=numeric;month=2-digit	1815609600000	07/2027	M2L1y4	
+en-US	month=narrow	1796299200000	D	M1	locale=en-US;month=narrow
+en-US	month=narrow;day=numeric	1780995903007	J 9	M1L1d1	
+en-US	year=numeric;month=narrow;day=2-digit	1805068799999	M 14, 2027	M1L1d2L2y4	locale=en-US;year=numeric;month=narrow;day=2-digit
+en-US	era=short	1825039800000	11/1/2027 AD	M2L1d1L1y4L1G2	
+en-US	era=short;year=numeric;month=long;day=numeric	1799161629123	January 5, 2027 AD	M7L1d1L2y4L1G2	locale=en-US;era=short;year=numeric;month=long;day=numeric
+en-US	era=short;year=2-digit;month=short	1815609600000	Jul 27 AD	M3L1y2L1G2	
+en-US	era=long;year=numeric	1796299200000	2026 Anno Domini	y4L1G11	locale=en-US;era=long;year=numeric
+en-US	era=long;year=numeric;month=long;day=numeric	1780995903007	June 9, 2026 Anno Domini	M4L1d1L2y4L1G11	
+en-US	era=narrow	1805068799999	3/14/2027 A	M1L1d2L1y4L1G1	locale=en-US;era=narrow;year=numeric;month=numeric;day=numeric
+en-US	era=narrow;year=numeric	1825039800000	2027 A	y4L1G1	
+en-US	era=narrow;year=2-digit;month=short	1799161629123	Jan 27 A	M3L1y2L1G1	locale=en-US;era=narrow;year=2-digit;month=short
+en-US	hour=numeric	1815609600000	12 AM	h2L1p2	
+en-US	hour=numeric;minute=numeric	1796299200000	12:00 PM	h2L1m2L1p2	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit
+en-US	hour=2-digit;minute=2-digit	1780995903007	09:05 AM	h2L1m2L1p2	
+en-US	hour=numeric;minute=numeric;second=numeric	1805068799999	11:59:59 PM	h2L1m2L1s2L1p2	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;second=2-digit
+en-US	hour=2-digit;minute=2-digit;second=2-digit	1825039800000	03:30:00 AM	h2L1m2L1s2L1p2	
+en-US	hour12=true;hour=2-digit	1799161629123	03 PM	h2L1p2	locale=en-US;hourCycle=h12;hour12=true;hour=2-digit
+en-US	hour12=true;hour=numeric;minute=numeric	1815609600000	12:00 AM	h2L1m2L1p2	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit
+en-US	hour12=true;hour=numeric;minute=2-digit;second=2-digit	1796299200000	12:00:00 PM	h2L1m2L1s2L1p2	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;second=2-digit
+en-US	hour12=true;hour=numeric;minute=numeric;second=numeric	1780995903007	9:05:03 AM	h1L1m2L1s2L1p2	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;second=2-digit
+en-US	hour12=false;hour=numeric	1805068799999	23	h2	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit
+en-US	hour12=false;hour=2-digit	1825039800000	03	h2	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit
+en-US	hour12=false;hour=2-digit;minute=2-digit	1799161629123	15:07	h2L1m2	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit
+en-US	hour12=false;hour=numeric;minute=2-digit;second=2-digit	1815609600000	00:00:00	h2L1m2L1s2	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit
+en-US	hour12=false;hour=2-digit;minute=2-digit;second=2-digit	1796299200000	12:00:00	h2L1m2L1s2	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit
+en-US	hourCycle=h11;hour=numeric	1780995903007	9 AM	h1L1p2	locale=en-US;hourCycle=h11;hour12=true;hour=numeric
+en-US	hourCycle=h11;hour=numeric;minute=numeric	1805068799999	11:59 PM	h2L1m2L1p2	locale=en-US;hourCycle=h11;hour12=true;hour=numeric;minute=2-digit
+en-US	hourCycle=h11;hour=2-digit;minute=2-digit	1825039800000	03:30 AM	h2L1m2L1p2	locale=en-US;hourCycle=h11;hour12=true;hour=2-digit;minute=2-digit
+en-US	hourCycle=h11;hour=numeric;minute=numeric;second=numeric	1799161629123	3:07:09 PM	h1L1m2L1s2L1p2	locale=en-US;hourCycle=h11;hour12=true;hour=numeric;minute=2-digit;second=2-digit
+en-US	hourCycle=h11;hour=2-digit;minute=2-digit;second=2-digit	1815609600000	00:00:00 AM	h2L1m2L1s2L1p2	locale=en-US;hourCycle=h11;hour12=true;hour=2-digit;minute=2-digit;second=2-digit
+en-US	hourCycle=h12;hour=2-digit	1796299200000	12 PM	h2L1p2	locale=en-US;hourCycle=h12;hour12=true;hour=2-digit
+en-US	hourCycle=h12;hour=numeric;minute=numeric	1780995903007	9:05 AM	h1L1m2L1p2	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit
+en-US	hourCycle=h12;hour=numeric;minute=2-digit;second=2-digit	1805068799999	11:59:59 PM	h2L1m2L1s2L1p2	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;second=2-digit
+en-US	hourCycle=h12;hour=numeric;minute=numeric;second=numeric	1825039800000	3:30:00 AM	h1L1m2L1s2L1p2	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;second=2-digit
+en-US	hourCycle=h23;hour=numeric	1799161629123	15	h2	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit
+en-US	hourCycle=h23;hour=2-digit	1815609600000	00	h2	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit
+en-US	hourCycle=h23;hour=2-digit;minute=2-digit	1796299200000	12:00	h2L1m2	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit
+en-US	hourCycle=h23;hour=numeric;minute=2-digit;second=2-digit	1780995903007	09:05:03	h2L1m2L1s2	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit
+en-US	hourCycle=h23;hour=2-digit;minute=2-digit;second=2-digit	1805068799999	23:59:59	h2L1m2L1s2	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit
+en-US	hourCycle=h24;hour=numeric	1825039800000	03	h2	locale=en-US;hourCycle=h24;hour12=false;hour=2-digit
+en-US	hourCycle=h24;hour=numeric;minute=numeric	1799161629123	15:07	h2L1m2	locale=en-US;hourCycle=h24;hour12=false;hour=2-digit;minute=2-digit
+en-US	hourCycle=h24;hour=2-digit;minute=2-digit	1815609600000	24:00	h2L1m2	locale=en-US;hourCycle=h24;hour12=false;hour=2-digit;minute=2-digit
+en-US	hourCycle=h24;hour=numeric;minute=numeric;second=numeric	1796299200000	12:00:00	h2L1m2L1s2	locale=en-US;hourCycle=h24;hour12=false;hour=2-digit;minute=2-digit;second=2-digit
+en-US	hourCycle=h24;hour=2-digit;minute=2-digit;second=2-digit	1780995903007	09:05:03	h2L1m2L1s2	locale=en-US;hourCycle=h24;hour12=false;hour=2-digit;minute=2-digit;second=2-digit
+en-US	minute=2-digit	1805068799999	59	m2	locale=en-US;minute=numeric
+en-US	second=numeric	1825039800000	0	s1	
+en-US	minute=numeric;second=numeric	1799161629123	07:09	m2L1s2	locale=en-US;minute=2-digit;second=2-digit
+en-US	minute=2-digit;second=2-digit	1815609600000	00:00	m2L1s2	
+en-US	fractionalSecondDigits=1	1796299200000	0	f1	locale=en-US;fractionalSecondDigits=1
+en-US	second=numeric;fractionalSecondDigits=1	1780995903007	3.0	s1L1f1	
+en-US	fractionalSecondDigits=2	1805068799999	99	f2	locale=en-US;fractionalSecondDigits=2
+en-US	second=numeric;fractionalSecondDigits=2	1825039800000	0.00	s1L1f2	
+en-US	fractionalSecondDigits=3	1799161629123	123	f3	locale=en-US;fractionalSecondDigits=3
+en-US	second=numeric;fractionalSecondDigits=3	1815609600000	0.000	s1L1f3	
+en-US	dayPeriod=long	1796299200000	noon	p4	locale=en-US;dayPeriod=long
+en-US	hour=numeric;dayPeriod=long	1780995903007	9 in the morning	h1L1p14	
+en-US	hour=numeric;minute=numeric;hour12=false;dayPeriod=long	1805068799999	23:59	h2L1m2	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit
+en-US	dayPeriod=short	1825039800000	in the morning	p14	
+en-US	hour=numeric;minute=numeric;dayPeriod=short	1799161629123	3:07 in the afternoon	h1L1m2L1p16	locale=en-US;hourCycle=h12;hour12=true;dayPeriod=short;hour=numeric;minute=2-digit
+en-US	hour=numeric;minute=numeric;hour12=false;dayPeriod=short	1815609600000	00:00	h2L1m2	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit
+en-US	hour=numeric;dayPeriod=narrow	1796299200000	12 n	h2L1p1	locale=en-US;hourCycle=h12;hour12=true;dayPeriod=narrow;hour=numeric
+en-US	hour=numeric;minute=numeric;dayPeriod=narrow	1780995903007	9:05 in the morning	h1L1m2L1p14	
+en-US	month=numeric;day=numeric;hour=numeric	1805068799999	3/14, 11 PM	M1L1d2L2h2L1p2	locale=en-US;hourCycle=h12;hour12=true;month=numeric;day=numeric;hour=numeric
+en-US	month=numeric;day=numeric;hour=numeric;minute=numeric	1825039800000	11/1, 3:30 AM	M2L1d1L2h1L1m2L1p2	
+en-US	weekday=short;month=numeric;day=numeric;hour=numeric	1799161629123	Tue, 1/5, 3 PM	W3L2M1L1d1L2h1L1p2	locale=en-US;hourCycle=h12;hour12=true;weekday=short;month=numeric;day=numeric;hour=numeric
+en-US	weekday=short;month=numeric;day=numeric;hour=numeric;minute=numeric	1815609600000	Thu, 7/15, 12:00 AM	W3L2M1L1d2L2h2L1m2L1p2	
+en-US	weekday=long;month=numeric;day=numeric;hour=numeric	1796299200000	Thursday, 12/3, 12 PM	W8L2M2L1d1L2h2L1p2	locale=en-US;hourCycle=h12;hour12=true;weekday=long;month=numeric;day=numeric;hour=numeric
+en-US	weekday=long;month=numeric;day=numeric;hour=numeric;minute=numeric	1780995903007	Tuesday, 6/9, 9:05 AM	W7L2M1L1d1L2h1L1m2L1p2	
+en-US	month=short;day=numeric;hour=numeric	1805068799999	Mar 14, 11 PM	M3L1d2L2h2L1p2	locale=en-US;hourCycle=h12;hour12=true;month=short;day=numeric;hour=numeric
+en-US	month=short;day=numeric;hour=numeric;minute=numeric	1825039800000	Nov 1, 3:30 AM	M3L1d1L2h1L1m2L1p2	
+en-US	weekday=short;month=short;day=numeric;hour=numeric	1799161629123	Tue, Jan 5, 3 PM	W3L2M3L1d1L2h1L1p2	locale=en-US;hourCycle=h12;hour12=true;weekday=short;month=short;day=numeric;hour=numeric
+en-US	weekday=short;month=short;day=numeric;hour=numeric;minute=numeric	1815609600000	Thu, Jul 15, 12:00 AM	W3L2M3L1d2L2h2L1m2L1p2	
+en-US	weekday=long;month=short;day=numeric;hour=numeric	1796299200000	Thursday, Dec 3, 12 PM	W8L2M3L1d1L2h2L1p2	locale=en-US;hourCycle=h12;hour12=true;weekday=long;month=short;day=numeric;hour=numeric
+en-US	weekday=long;month=short;day=numeric;hour=numeric;minute=numeric	1780995903007	Tuesday, Jun 9, 9:05 AM	W7L2M3L1d1L2h1L1m2L1p2	
+en-US	month=long;day=numeric;hour=numeric	1805068799999	March 14 at 11 PM	M5L1d2L4h2L1p2	locale=en-US;hourCycle=h12;hour12=true;month=long;day=numeric;hour=numeric
+en-US	month=long;day=numeric;hour=numeric;minute=numeric	1825039800000	November 1 at 3:30 AM	M8L1d1L4h1L1m2L1p2	
+en-US	weekday=short;month=long;day=numeric;hour=numeric	1799161629123	Tue, January 5 at 3 PM	W3L2M7L1d1L4h1L1p2	locale=en-US;hourCycle=h12;hour12=true;weekday=short;month=long;day=numeric;hour=numeric
+en-US	weekday=short;month=long;day=numeric;hour=numeric;minute=numeric	1815609600000	Thu, July 15 at 12:00 AM	W3L2M4L1d2L4h2L1m2L1p2	
+en-US	weekday=long;month=long;day=numeric;hour=numeric	1796299200000	Thursday, December 3 at 12 PM	W8L2M8L1d1L4h2L1p2	locale=en-US;hourCycle=h12;hour12=true;weekday=long;month=long;day=numeric;hour=numeric
+en-US	weekday=long;month=long;day=numeric;hour=numeric;minute=numeric	1780995903007	Tuesday, June 9 at 9:05 AM	W7L2M4L1d1L4h1L1m2L1p2	
+en-US	year=numeric;month=short;day=numeric;hour=numeric;minute=numeric	1805068799999	Mar 14, 2027, 11:59 PM	M3L1d2L2y4L2h2L1m2L1p2	locale=en-US;hourCycle=h12;hour12=true;year=numeric;month=short;day=numeric;hour=numeric;minute=2-digit
+en-US	year=numeric;month=long;day=numeric;hour=numeric;minute=numeric	1825039800000	November 1, 2027 at 3:30 AM	M8L1d1L2y4L4h1L1m2L1p2	
+en-US	year=2-digit;month=2-digit;day=2-digit;hour=numeric;minute=numeric	1799161629123	01/05/27, 3:07 PM	M2L1d2L1y2L2h1L1m2L1p2	locale=en-US;hourCycle=h12;hour12=true;year=2-digit;month=2-digit;day=2-digit;hour=numeric;minute=2-digit
+en-US	weekday=long;year=numeric;month=long;day=numeric;hour=numeric;minute=numeric	1815609600000	Thursday, July 15, 2027 at 12:00 AM	W8L2M4L1d2L2y4L4h2L1m2L1p2	
+en-US	weekday=long;hour=numeric;minute=numeric	1796299200000	Thursday 12:00 PM	W8L1h2L1m2L1p2	locale=en-US;hourCycle=h12;hour12=true;weekday=long;hour=numeric;minute=2-digit
+en-US	month=long;year=numeric;hour=numeric;minute=numeric	1780995903007	June 2026 at 9:05 AM	M4L1y4L4h1L1m2L1p2	
+en-US	hour=numeric;minute=numeric;hour12=false;month=short;day=numeric	1805068799999	Mar 14, 23:59	M3L1d2L2h2L1m2	locale=en-US;hourCycle=h23;hour12=false;month=short;day=numeric;hour=2-digit;minute=2-digit
+en-US	year=numeric;month=short;day=numeric;hour=numeric;minute=numeric;second=numeric	1825039800000	Nov 1, 2027, 3:30:00 AM	M3L1d1L2y4L2h1L1m2L1s2L1p2	
+en-US	year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/5/2027, 3:07:09 PM	M1L1d1L1y4L2h1L1m2L1s2L1p2	locale=en-US;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en-US	year=2-digit;month=2-digit;day=2-digit;hour=numeric;minute=numeric;second=numeric	1815609600000	07/15/27, 12:00:00 AM	M2L1d2L1y2L2h2L1m2L1s2L1p2	
+en-US	weekday=short;hour=numeric;minute=numeric;second=numeric	1796299200000	Thu 12:00:00 PM	W3L1h2L1m2L1s2L1p2	locale=en-US;hourCycle=h12;hour12=true;weekday=short;hour=numeric;minute=2-digit;second=2-digit
+en-US	weekday=long;hour=numeric;minute=numeric;second=numeric	1780995903007	Tuesday 9:05:03 AM	W7L1h1L1m2L1s2L1p2	
+en-US	era=short;year=numeric;hour=numeric;minute=numeric;second=numeric	1805068799999	2027 AD, 11:59:59 PM	y4L1G2L2h2L1m2L1s2L1p2	locale=en-US;hourCycle=h12;hour12=true;era=short;year=numeric;hour=numeric;minute=2-digit;second=2-digit
+en-US	hour=numeric;minute=numeric;second=numeric;hour12=false;month=short;day=numeric	1825039800000	Nov 1, 03:30:00	M3L1d1L2h2L1m2L1s2	locale=en-US;hourCycle=h23;hour12=false;month=short;day=numeric;hour=2-digit;minute=2-digit;second=2-digit
+en-US	year=numeric;month=long;day=numeric;hour=numeric	1799161629123	January 5, 2027 at 3 PM	M7L1d1L2y4L4h1L1p2	locale=en-US;hourCycle=h12;hour12=true;year=numeric;month=long;day=numeric;hour=numeric
+en-US	year=numeric;month=numeric;day=numeric;hour=numeric	1815609600000	7/15/2027, 12 AM	M1L1d2L1y4L2h2L1p2	
+en-US	weekday=long;year=numeric;month=long;day=numeric;hour=numeric	1796299200000	Thursday, December 3, 2026 at 12 PM	W8L2M8L1d1L2y4L4h2L1p2	locale=en-US;hourCycle=h12;hour12=true;weekday=long;year=numeric;month=long;day=numeric;hour=numeric
+en-US	weekday=short;hour=numeric	1780995903007	Tue 9 AM	W3L1h1L1p2	
+en-US	month=long;year=numeric;hour=numeric	1805068799999	March 2027 at 11 PM	M5L1y4L4h2L1p2	locale=en-US;hourCycle=h12;hour12=true;year=numeric;month=long;hour=numeric
+en-US	era=short;year=numeric;hour=numeric	1825039800000	2027 AD, 3 AM	y4L1G2L2h1L1p2	
+en-US	month=long;day=numeric;year=numeric;hourCycle=h23;hour=numeric;minute=numeric	1799161629123	January 5, 2027 at 15:07	M7L1d1L2y4L4h2L1m2	locale=en-US;hourCycle=h23;hour12=false;year=numeric;month=long;day=numeric;hour=2-digit;minute=2-digit
+en-US	timeZoneName=short	1799161629123	1/5/2027, UTC	M1L1d1L1y4L2z3	
+en-US	timeZoneName=short	1815646830456	7/15/2027, UTC	M1L1d2L1y4L2z3	locale=en-US;year=numeric;month=numeric;day=numeric;timeZoneName=short
+en-US	hour=numeric;minute=numeric;timeZoneName=short	1799161629123	3:07 PM UTC	h1L1m2L1p2L1z3	
+en-US	hour=numeric;minute=numeric;timeZoneName=short	1815646830456	10:20 AM UTC	h2L1m2L1p2L1z3	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=short
+en-US	hour=numeric;timeZoneName=short	1799161629123	3 PM UTC	h1L1p2L1z3	
+en-US	hour=numeric;timeZoneName=short	1815646830456	10 AM UTC	h2L1p2L1z3	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;timeZoneName=short
+en-US	year=numeric;month=long;day=numeric;timeZoneName=short	1799161629123	January 5, 2027 at UTC	M7L1d1L2y4L4z3	
+en-US	year=numeric;month=long;day=numeric;timeZoneName=short	1815646830456	July 15, 2027 at UTC	M4L1d2L2y4L4z3	locale=en-US;year=numeric;month=long;day=numeric;timeZoneName=short
+en-US	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=short	1799161629123	15:07:09 UTC	h2L1m2L1s2L1z3	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=short
+en-US	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=short	1815646830456	10:20:30 UTC	h2L1m2L1s2L1z3	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=short
+en-US	timeZoneName=long	1799161629123	1/5/2027, Coordinated Universal Time	M1L1d1L1y4L2z26	
+en-US	timeZoneName=long	1815646830456	7/15/2027, Coordinated Universal Time	M1L1d2L1y4L2z26	locale=en-US;year=numeric;month=numeric;day=numeric;timeZoneName=long
+en-US	hour=numeric;minute=numeric;timeZoneName=long	1799161629123	3:07 PM Coordinated Universal Time	h1L1m2L1p2L1z26	
+en-US	hour=numeric;minute=numeric;timeZoneName=long	1815646830456	10:20 AM Coordinated Universal Time	h2L1m2L1p2L1z26	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=long
+en-US	hour=numeric;timeZoneName=long	1799161629123	3 PM Coordinated Universal Time	h1L1p2L1z26	
+en-US	hour=numeric;timeZoneName=long	1815646830456	10 AM Coordinated Universal Time	h2L1p2L1z26	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;timeZoneName=long
+en-US	year=numeric;month=long;day=numeric;timeZoneName=long	1799161629123	January 5, 2027 at Coordinated Universal Time	M7L1d1L2y4L4z26	
+en-US	year=numeric;month=long;day=numeric;timeZoneName=long	1815646830456	July 15, 2027 at Coordinated Universal Time	M4L1d2L2y4L4z26	locale=en-US;year=numeric;month=long;day=numeric;timeZoneName=long
+en-US	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=long	1799161629123	15:07:09 Coordinated Universal Time	h2L1m2L1s2L1z26	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=long
+en-US	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=long	1815646830456	10:20:30 Coordinated Universal Time	h2L1m2L1s2L1z26	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=long
+en-US	timeZoneName=shortOffset	1799161629123	1/5/2027, GMT+0	M1L1d1L1y4L2z5	
+en-US	timeZoneName=shortOffset	1815646830456	7/15/2027, GMT+0	M1L1d2L1y4L2z5	locale=en-US;year=numeric;month=numeric;day=numeric;timeZoneName=shortOffset
+en-US	hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	3:07 PM GMT+0	h1L1m2L1p2L1z5	
+en-US	hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	10:20 AM GMT+0	h2L1m2L1p2L1z5	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en-US	hour=numeric;timeZoneName=shortOffset	1799161629123	3 PM GMT+0	h1L1p2L1z5	
+en-US	hour=numeric;timeZoneName=shortOffset	1815646830456	10 AM GMT+0	h2L1p2L1z5	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;timeZoneName=shortOffset
+en-US	year=numeric;month=long;day=numeric;timeZoneName=shortOffset	1799161629123	January 5, 2027 at GMT+0	M7L1d1L2y4L4z5	
+en-US	year=numeric;month=long;day=numeric;timeZoneName=shortOffset	1815646830456	July 15, 2027 at GMT+0	M4L1d2L2y4L4z5	locale=en-US;year=numeric;month=long;day=numeric;timeZoneName=shortOffset
+en-US	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=shortOffset	1799161629123	15:07:09 GMT+0	h2L1m2L1s2L1z5	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=shortOffset
+en-US	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=shortOffset	1815646830456	10:20:30 GMT+0	h2L1m2L1s2L1z5	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=shortOffset
+en-US	timeZoneName=longOffset	1799161629123	1/5/2027, GMT+00:00	M1L1d1L1y4L2z9	
+en-US	timeZoneName=longOffset	1815646830456	7/15/2027, GMT+00:00	M1L1d2L1y4L2z9	locale=en-US;year=numeric;month=numeric;day=numeric;timeZoneName=longOffset
+en-US	hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	3:07 PM GMT+00:00	h1L1m2L1p2L1z9	
+en-US	hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	10:20 AM GMT+00:00	h2L1m2L1p2L1z9	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longOffset
+en-US	hour=numeric;timeZoneName=longOffset	1799161629123	3 PM GMT+00:00	h1L1p2L1z9	
+en-US	hour=numeric;timeZoneName=longOffset	1815646830456	10 AM GMT+00:00	h2L1p2L1z9	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;timeZoneName=longOffset
+en-US	year=numeric;month=long;day=numeric;timeZoneName=longOffset	1799161629123	January 5, 2027 at GMT+00:00	M7L1d1L2y4L4z9	
+en-US	year=numeric;month=long;day=numeric;timeZoneName=longOffset	1815646830456	July 15, 2027 at GMT+00:00	M4L1d2L2y4L4z9	locale=en-US;year=numeric;month=long;day=numeric;timeZoneName=longOffset
+en-US	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=longOffset	1799161629123	15:07:09 GMT+00:00	h2L1m2L1s2L1z9	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=longOffset
+en-US	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=longOffset	1815646830456	10:20:30 GMT+00:00	h2L1m2L1s2L1z9	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=longOffset
+en-US	timeZoneName=shortGeneric	1799161629123	1/5/2027, GMT+0	M1L1d1L1y4L2z5	
+en-US	timeZoneName=shortGeneric	1815646830456	7/15/2027, GMT+0	M1L1d2L1y4L2z5	locale=en-US;year=numeric;month=numeric;day=numeric;timeZoneName=shortGeneric
+en-US	hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	3:07 PM GMT+0	h1L1m2L1p2L1z5	
+en-US	hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	10:20 AM GMT+0	h2L1m2L1p2L1z5	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortGeneric
+en-US	hour=numeric;timeZoneName=shortGeneric	1799161629123	3 PM GMT+0	h1L1p2L1z5	
+en-US	hour=numeric;timeZoneName=shortGeneric	1815646830456	10 AM GMT+0	h2L1p2L1z5	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;timeZoneName=shortGeneric
+en-US	year=numeric;month=long;day=numeric;timeZoneName=shortGeneric	1799161629123	January 5, 2027 at GMT+0	M7L1d1L2y4L4z5	
+en-US	year=numeric;month=long;day=numeric;timeZoneName=shortGeneric	1815646830456	July 15, 2027 at GMT+0	M4L1d2L2y4L4z5	locale=en-US;year=numeric;month=long;day=numeric;timeZoneName=shortGeneric
+en-US	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=shortGeneric	1799161629123	15:07:09 GMT+0	h2L1m2L1s2L1z5	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=shortGeneric
+en-US	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=shortGeneric	1815646830456	10:20:30 GMT+0	h2L1m2L1s2L1z5	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=shortGeneric
+en-US	timeZoneName=longGeneric	1799161629123	1/5/2027, GMT+00:00	M1L1d1L1y4L2z9	
+en-US	timeZoneName=longGeneric	1815646830456	7/15/2027, GMT+00:00	M1L1d2L1y4L2z9	locale=en-US;year=numeric;month=numeric;day=numeric;timeZoneName=longGeneric
+en-US	hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	3:07 PM GMT+00:00	h1L1m2L1p2L1z9	
+en-US	hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	10:20 AM GMT+00:00	h2L1m2L1p2L1z9	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en-US	hour=numeric;timeZoneName=longGeneric	1799161629123	3 PM GMT+00:00	h1L1p2L1z9	
+en-US	hour=numeric;timeZoneName=longGeneric	1815646830456	10 AM GMT+00:00	h2L1p2L1z9	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;timeZoneName=longGeneric
+en-US	year=numeric;month=long;day=numeric;timeZoneName=longGeneric	1799161629123	January 5, 2027 at GMT+00:00	M7L1d1L2y4L4z9	
+en-US	year=numeric;month=long;day=numeric;timeZoneName=longGeneric	1815646830456	July 15, 2027 at GMT+00:00	M4L1d2L2y4L4z9	locale=en-US;year=numeric;month=long;day=numeric;timeZoneName=longGeneric
+en-US	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=longGeneric	1799161629123	15:07:09 GMT+00:00	h2L1m2L1s2L1z9	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=longGeneric
+en-US	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=longGeneric	1815646830456	10:20:30 GMT+00:00	h2L1m2L1s2L1z9	locale=en-US;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=longGeneric
+en-US	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	3:07 PM UTC	h1L1m2L1p2L1z3	
+en-US	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	10:20 AM UTC	h2L1m2L1p2L1z3	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=short
+en-US	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	3:07 PM Coordinated Universal Time	h1L1m2L1p2L1z26	
+en-US	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	10:20 AM Coordinated Universal Time	h2L1m2L1p2L1z26	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=long
+en-US	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	3:07 PM GMT+0	h1L1m2L1p2L1z5	
+en-US	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	10:20 AM GMT+0	h2L1m2L1p2L1z5	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en-US	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	3:07 PM GMT+00:00	h1L1m2L1p2L1z9	
+en-US	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	10:20 AM GMT+00:00	h2L1m2L1p2L1z9	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longOffset
+en-US	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	3:07 PM GMT+0	h1L1m2L1p2L1z5	
+en-US	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	10:20 AM GMT+0	h2L1m2L1p2L1z5	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortGeneric
+en-US	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	3:07 PM GMT+00:00	h1L1m2L1p2L1z9	
+en-US	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	10:20 AM GMT+00:00	h2L1m2L1p2L1z9	locale=en-US;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en-US	timeZone=UTC;dateStyle=full;timeStyle=full	1815609600000	Thursday, July 15, 2027 at 12:00:00 AM Coordinated Universal Time	W8L2M4L1d2L2y4L4h2L1m2L1s2L1p2L1z26	
+en-US	timeZone=UTC;dateStyle=medium;timeStyle=short	1796299200000	Dec 3, 2026, 12:00 PM	M3L1d1L2y4L2h2L1m2L1p2	locale=en-US;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=short
+en-US	timeZone=UTC;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1780995903007	6/9/2026, 9:05:03 AM	M1L1d1L1y4L2h1L1m2L1s2L1p2	
+en-US	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	4:07 PM GMT+1	h1L1m2L1p2L1z5	locale=en-US;timeZone=Europe/Berlin;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=short
+en-US	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	12:20 PM GMT+2	h2L1m2L1p2L1z5	
+en-US	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	4:07 PM Central European Standard Time	h1L1m2L1p2L1z30	locale=en-US;timeZone=Europe/Berlin;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=long
+en-US	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	12:20 PM Central European Summer Time	h2L1m2L1p2L1z28	
+en-US	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	4:07 PM GMT+1	h1L1m2L1p2L1z5	locale=en-US;timeZone=Europe/Berlin;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en-US	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	12:20 PM GMT+2	h2L1m2L1p2L1z5	
+en-US	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	4:07 PM GMT+01:00	h1L1m2L1p2L1z9	locale=en-US;timeZone=Europe/Berlin;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longOffset
+en-US	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	12:20 PM GMT+02:00	h2L1m2L1p2L1z9	
+en-US	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	4:07 PM Germany Time	h1L1m2L1p2L1z12	locale=en-US;timeZone=Europe/Berlin;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortGeneric
+en-US	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	12:20 PM Germany Time	h2L1m2L1p2L1z12	
+en-US	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	4:07 PM Central European Time	h1L1m2L1p2L1z21	locale=en-US;timeZone=Europe/Berlin;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en-US	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	12:20 PM Central European Time	h2L1m2L1p2L1z21	
+en-US	timeZone=Europe/Berlin;dateStyle=full;timeStyle=full	1799161629123	Tuesday, January 5, 2027 at 4:07:09 PM Central European Standard Time	W7L2M7L1d1L2y4L4h1L1m2L1s2L1p2L1z30	locale=en-US;timeZone=Europe/Berlin;hourCycle=h12;hour12=true;dateStyle=full;timeStyle=full
+en-US	timeZone=Europe/Berlin;dateStyle=full;timeStyle=full	1815646830456	Thursday, July 15, 2027 at 12:20:30 PM Central European Summer Time	W8L2M4L1d2L2y4L4h2L1m2L1s2L1p2L1z28	
+en-US	timeZone=Europe/Berlin;dateStyle=medium;timeStyle=short	1799161629123	Jan 5, 2027, 4:07 PM	M3L1d1L2y4L2h1L1m2L1p2	locale=en-US;timeZone=Europe/Berlin;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=short
+en-US	timeZone=Europe/Berlin;dateStyle=medium;timeStyle=short	1815646830456	Jul 15, 2027, 12:20 PM	M3L1d2L2y4L2h2L1m2L1p2	
+en-US	timeZone=Europe/Berlin;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/5/2027, 4:07:09 PM	M1L1d1L1y4L2h1L1m2L1s2L1p2	locale=en-US;timeZone=Europe/Berlin;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en-US	timeZone=Europe/Berlin;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 12:20:30 PM	M1L1d2L1y4L2h2L1m2L1s2L1p2	
+en-US	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	10:07 AM EST	h2L1m2L1p2L1z3	locale=en-US;timeZone=America/New_York;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=short
+en-US	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	6:20 AM EDT	h1L1m2L1p2L1z3	
+en-US	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	10:07 AM Eastern Standard Time	h2L1m2L1p2L1z21	locale=en-US;timeZone=America/New_York;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=long
+en-US	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	6:20 AM Eastern Daylight Time	h1L1m2L1p2L1z21	
+en-US	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	10:07 AM GMT-5	h2L1m2L1p2L1z5	locale=en-US;timeZone=America/New_York;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en-US	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	6:20 AM GMT-4	h1L1m2L1p2L1z5	
+en-US	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	10:07 AM GMT-05:00	h2L1m2L1p2L1z9	locale=en-US;timeZone=America/New_York;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longOffset
+en-US	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	6:20 AM GMT-04:00	h1L1m2L1p2L1z9	
+en-US	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	10:07 AM ET	h2L1m2L1p2L1z2	locale=en-US;timeZone=America/New_York;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortGeneric
+en-US	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	6:20 AM ET	h1L1m2L1p2L1z2	
+en-US	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	10:07 AM Eastern Time	h2L1m2L1p2L1z12	locale=en-US;timeZone=America/New_York;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en-US	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	6:20 AM Eastern Time	h1L1m2L1p2L1z12	
+en-US	timeZone=America/New_York;dateStyle=full;timeStyle=full	1799161629123	Tuesday, January 5, 2027 at 10:07:09 AM Eastern Standard Time	W7L2M7L1d1L2y4L4h2L1m2L1s2L1p2L1z21	locale=en-US;timeZone=America/New_York;hourCycle=h12;hour12=true;dateStyle=full;timeStyle=full
+en-US	timeZone=America/New_York;dateStyle=full;timeStyle=full	1815646830456	Thursday, July 15, 2027 at 6:20:30 AM Eastern Daylight Time	W8L2M4L1d2L2y4L4h1L1m2L1s2L1p2L1z21	
+en-US	timeZone=America/New_York;dateStyle=medium;timeStyle=short	1799161629123	Jan 5, 2027, 10:07 AM	M3L1d1L2y4L2h2L1m2L1p2	locale=en-US;timeZone=America/New_York;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=short
+en-US	timeZone=America/New_York;dateStyle=medium;timeStyle=short	1815646830456	Jul 15, 2027, 6:20 AM	M3L1d2L2y4L2h1L1m2L1p2	
+en-US	timeZone=America/New_York;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/5/2027, 10:07:09 AM	M1L1d1L1y4L2h2L1m2L1s2L1p2	locale=en-US;timeZone=America/New_York;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en-US	timeZone=America/New_York;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 6:20:30 AM	M1L1d2L1y4L2h1L1m2L1s2L1p2	
+en-US	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	8:37 PM GMT+5:30	h1L1m2L1p2L1z8	locale=en-US;timeZone=Asia/Calcutta;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=short
+en-US	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	3:50 PM GMT+5:30	h1L1m2L1p2L1z8	
+en-US	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	8:37 PM India Standard Time	h1L1m2L1p2L1z19	locale=en-US;timeZone=Asia/Calcutta;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=long
+en-US	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	3:50 PM India Standard Time	h1L1m2L1p2L1z19	
+en-US	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	8:37 PM GMT+5:30	h1L1m2L1p2L1z8	locale=en-US;timeZone=Asia/Calcutta;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en-US	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	3:50 PM GMT+5:30	h1L1m2L1p2L1z8	
+en-US	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	8:37 PM GMT+05:30	h1L1m2L1p2L1z9	locale=en-US;timeZone=Asia/Calcutta;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longOffset
+en-US	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	3:50 PM GMT+05:30	h1L1m2L1p2L1z9	
+en-US	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	8:37 PM India Time	h1L1m2L1p2L1z10	locale=en-US;timeZone=Asia/Calcutta;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortGeneric
+en-US	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	3:50 PM India Time	h1L1m2L1p2L1z10	
+en-US	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	8:37 PM India Standard Time	h1L1m2L1p2L1z19	locale=en-US;timeZone=Asia/Calcutta;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en-US	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	3:50 PM India Standard Time	h1L1m2L1p2L1z19	
+en-US	timeZone=Asia/Kolkata;dateStyle=full;timeStyle=full	1799161629123	Tuesday, January 5, 2027 at 8:37:09 PM India Standard Time	W7L2M7L1d1L2y4L4h1L1m2L1s2L1p2L1z19	locale=en-US;timeZone=Asia/Calcutta;hourCycle=h12;hour12=true;dateStyle=full;timeStyle=full
+en-US	timeZone=Asia/Kolkata;dateStyle=full;timeStyle=full	1815646830456	Thursday, July 15, 2027 at 3:50:30 PM India Standard Time	W8L2M4L1d2L2y4L4h1L1m2L1s2L1p2L1z19	
+en-US	timeZone=Asia/Kolkata;dateStyle=medium;timeStyle=short	1799161629123	Jan 5, 2027, 8:37 PM	M3L1d1L2y4L2h1L1m2L1p2	locale=en-US;timeZone=Asia/Calcutta;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=short
+en-US	timeZone=Asia/Kolkata;dateStyle=medium;timeStyle=short	1815646830456	Jul 15, 2027, 3:50 PM	M3L1d2L2y4L2h1L1m2L1p2	
+en-US	timeZone=Asia/Kolkata;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/5/2027, 8:37:09 PM	M1L1d1L1y4L2h1L1m2L1s2L1p2	locale=en-US;timeZone=Asia/Calcutta;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en-US	timeZone=Asia/Kolkata;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 3:50:30 PM	M1L1d2L1y4L2h1L1m2L1s2L1p2	
+en-US	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	8:37 PM GMT+5:30	h1L1m2L1p2L1z8	locale=en-US;timeZone=+05:30;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=short
+en-US	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	3:50 PM GMT+5:30	h1L1m2L1p2L1z8	
+en-US	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	8:37 PM GMT+05:30	h1L1m2L1p2L1z9	locale=en-US;timeZone=+05:30;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=long
+en-US	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	3:50 PM GMT+05:30	h1L1m2L1p2L1z9	
+en-US	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	8:37 PM GMT+5:30	h1L1m2L1p2L1z8	locale=en-US;timeZone=+05:30;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en-US	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	3:50 PM GMT+5:30	h1L1m2L1p2L1z8	
+en-US	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	8:37 PM GMT+05:30	h1L1m2L1p2L1z9	locale=en-US;timeZone=+05:30;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longOffset
+en-US	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	3:50 PM GMT+05:30	h1L1m2L1p2L1z9	
+en-US	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	8:37 PM GMT+5:30	h1L1m2L1p2L1z8	locale=en-US;timeZone=+05:30;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortGeneric
+en-US	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	3:50 PM GMT+5:30	h1L1m2L1p2L1z8	
+en-US	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	8:37 PM GMT+05:30	h1L1m2L1p2L1z9	locale=en-US;timeZone=+05:30;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en-US	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	3:50 PM GMT+05:30	h1L1m2L1p2L1z9	
+en-US	timeZone=+05:30;dateStyle=full;timeStyle=full	1799161629123	Tuesday, January 5, 2027 at 8:37:09 PM GMT+05:30	W7L2M7L1d1L2y4L4h1L1m2L1s2L1p2L1z9	locale=en-US;timeZone=+05:30;hourCycle=h12;hour12=true;dateStyle=full;timeStyle=full
+en-US	timeZone=+05:30;dateStyle=full;timeStyle=full	1815646830456	Thursday, July 15, 2027 at 3:50:30 PM GMT+05:30	W8L2M4L1d2L2y4L4h1L1m2L1s2L1p2L1z9	
+en-US	timeZone=+05:30;dateStyle=medium;timeStyle=short	1799161629123	Jan 5, 2027, 8:37 PM	M3L1d1L2y4L2h1L1m2L1p2	locale=en-US;timeZone=+05:30;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=short
+en-US	timeZone=+05:30;dateStyle=medium;timeStyle=short	1815646830456	Jul 15, 2027, 3:50 PM	M3L1d2L2y4L2h1L1m2L1p2	
+en-US	timeZone=+05:30;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/5/2027, 8:37:09 PM	M1L1d1L1y4L2h1L1m2L1s2L1p2	locale=en-US;timeZone=+05:30;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en-US	timeZone=+05:30;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 3:50:30 PM	M1L1d2L1y4L2h1L1m2L1s2L1p2	
+en-US	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	7:07 AM GMT-8	h1L1m2L1p2L1z5	locale=en-US;timeZone=-08:00;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=short
+en-US	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	2:20 AM GMT-8	h1L1m2L1p2L1z5	
+en-US	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	7:07 AM GMT-08:00	h1L1m2L1p2L1z9	locale=en-US;timeZone=-08:00;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=long
+en-US	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	2:20 AM GMT-08:00	h1L1m2L1p2L1z9	
+en-US	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	7:07 AM GMT-8	h1L1m2L1p2L1z5	locale=en-US;timeZone=-08:00;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en-US	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	2:20 AM GMT-8	h1L1m2L1p2L1z5	
+en-US	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	7:07 AM GMT-08:00	h1L1m2L1p2L1z9	locale=en-US;timeZone=-08:00;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longOffset
+en-US	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	2:20 AM GMT-08:00	h1L1m2L1p2L1z9	
+en-US	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	7:07 AM GMT-8	h1L1m2L1p2L1z5	locale=en-US;timeZone=-08:00;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortGeneric
+en-US	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	2:20 AM GMT-8	h1L1m2L1p2L1z5	
+en-US	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	7:07 AM GMT-08:00	h1L1m2L1p2L1z9	locale=en-US;timeZone=-08:00;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en-US	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	2:20 AM GMT-08:00	h1L1m2L1p2L1z9	
+en-US	timeZone=-08:00;dateStyle=full;timeStyle=full	1799161629123	Tuesday, January 5, 2027 at 7:07:09 AM GMT-08:00	W7L2M7L1d1L2y4L4h1L1m2L1s2L1p2L1z9	locale=en-US;timeZone=-08:00;hourCycle=h12;hour12=true;dateStyle=full;timeStyle=full
+en-US	timeZone=-08:00;dateStyle=full;timeStyle=full	1815646830456	Thursday, July 15, 2027 at 2:20:30 AM GMT-08:00	W8L2M4L1d2L2y4L4h1L1m2L1s2L1p2L1z9	
+en-US	timeZone=-08:00;dateStyle=medium;timeStyle=short	1799161629123	Jan 5, 2027, 7:07 AM	M3L1d1L2y4L2h1L1m2L1p2	locale=en-US;timeZone=-08:00;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=short
+en-US	timeZone=-08:00;dateStyle=medium;timeStyle=short	1815646830456	Jul 15, 2027, 2:20 AM	M3L1d2L2y4L2h1L1m2L1p2	
+en-US	timeZone=-08:00;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/5/2027, 7:07:09 AM	M1L1d1L1y4L2h1L1m2L1s2L1p2	locale=en-US;timeZone=-08:00;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en-US	timeZone=-08:00;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 2:20:30 AM	M1L1d2L1y4L2h1L1m2L1s2L1p2	
+en-US	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	3:07 PM GMT	h1L1m2L1p2L1z3	locale=en-US;timeZone=Europe/London;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=short
+en-US	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	11:20 AM GMT+1	h2L1m2L1p2L1z5	
+en-US	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	3:07 PM Greenwich Mean Time	h1L1m2L1p2L1z19	locale=en-US;timeZone=Europe/London;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=long
+en-US	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	11:20 AM British Summer Time	h2L1m2L1p2L1z19	
+en-US	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	3:07 PM GMT+0	h1L1m2L1p2L1z5	locale=en-US;timeZone=Europe/London;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en-US	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	11:20 AM GMT+1	h2L1m2L1p2L1z5	
+en-US	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	3:07 PM GMT+00:00	h1L1m2L1p2L1z9	locale=en-US;timeZone=Europe/London;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longOffset
+en-US	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	11:20 AM GMT+01:00	h2L1m2L1p2L1z9	
+en-US	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	3:07 PM United Kingdom Time	h1L1m2L1p2L1z19	locale=en-US;timeZone=Europe/London;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortGeneric
+en-US	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	11:20 AM United Kingdom Time	h2L1m2L1p2L1z19	
+en-US	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	3:07 PM United Kingdom Time	h1L1m2L1p2L1z19	locale=en-US;timeZone=Europe/London;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en-US	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	11:20 AM United Kingdom Time	h2L1m2L1p2L1z19	
+en-US	timeZone=Europe/London;dateStyle=full;timeStyle=full	1799161629123	Tuesday, January 5, 2027 at 3:07:09 PM Greenwich Mean Time	W7L2M7L1d1L2y4L4h1L1m2L1s2L1p2L1z19	locale=en-US;timeZone=Europe/London;hourCycle=h12;hour12=true;dateStyle=full;timeStyle=full
+en-US	timeZone=Europe/London;dateStyle=full;timeStyle=full	1815646830456	Thursday, July 15, 2027 at 11:20:30 AM British Summer Time	W8L2M4L1d2L2y4L4h2L1m2L1s2L1p2L1z19	
+en-US	timeZone=Europe/London;dateStyle=medium;timeStyle=short	1799161629123	Jan 5, 2027, 3:07 PM	M3L1d1L2y4L2h1L1m2L1p2	locale=en-US;timeZone=Europe/London;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=short
+en-US	timeZone=Europe/London;dateStyle=medium;timeStyle=short	1815646830456	Jul 15, 2027, 11:20 AM	M3L1d2L2y4L2h2L1m2L1p2	
+en-US	timeZone=Europe/London;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/5/2027, 3:07:09 PM	M1L1d1L1y4L2h1L1m2L1s2L1p2	locale=en-US;timeZone=Europe/London;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en-US	timeZone=Europe/London;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 11:20:30 AM	M1L1d2L1y4L2h2L1m2L1s2L1p2	
+en-US	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	2:07 AM GMT+11	h1L1m2L1p2L1z6	locale=en-US;timeZone=Australia/Sydney;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=short
+en-US	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	8:20 PM GMT+10	h1L1m2L1p2L1z6	
+en-US	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	2:07 AM Australian Eastern Daylight Time	h1L1m2L1p2L1z32	locale=en-US;timeZone=Australia/Sydney;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=long
+en-US	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	8:20 PM Australian Eastern Standard Time	h1L1m2L1p2L1z32	
+en-US	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	2:07 AM GMT+11	h1L1m2L1p2L1z6	locale=en-US;timeZone=Australia/Sydney;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en-US	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	8:20 PM GMT+10	h1L1m2L1p2L1z6	
+en-US	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	2:07 AM GMT+11:00	h1L1m2L1p2L1z9	locale=en-US;timeZone=Australia/Sydney;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longOffset
+en-US	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	8:20 PM GMT+10:00	h1L1m2L1p2L1z9	
+en-US	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	2:07 AM Sydney Time	h1L1m2L1p2L1z11	locale=en-US;timeZone=Australia/Sydney;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortGeneric
+en-US	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	8:20 PM Sydney Time	h1L1m2L1p2L1z11	
+en-US	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	2:07 AM Australian Eastern Time	h1L1m2L1p2L1z23	locale=en-US;timeZone=Australia/Sydney;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en-US	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	8:20 PM Australian Eastern Time	h1L1m2L1p2L1z23	
+en-US	timeZone=Australia/Sydney;dateStyle=full;timeStyle=full	1799161629123	Wednesday, January 6, 2027 at 2:07:09 AM Australian Eastern Daylight Time	W9L2M7L1d1L2y4L4h1L1m2L1s2L1p2L1z32	locale=en-US;timeZone=Australia/Sydney;hourCycle=h12;hour12=true;dateStyle=full;timeStyle=full
+en-US	timeZone=Australia/Sydney;dateStyle=full;timeStyle=full	1815646830456	Thursday, July 15, 2027 at 8:20:30 PM Australian Eastern Standard Time	W8L2M4L1d2L2y4L4h1L1m2L1s2L1p2L1z32	
+en-US	timeZone=Australia/Sydney;dateStyle=medium;timeStyle=short	1799161629123	Jan 6, 2027, 2:07 AM	M3L1d1L2y4L2h1L1m2L1p2	locale=en-US;timeZone=Australia/Sydney;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=short
+en-US	timeZone=Australia/Sydney;dateStyle=medium;timeStyle=short	1815646830456	Jul 15, 2027, 8:20 PM	M3L1d2L2y4L2h1L1m2L1p2	
+en-US	timeZone=Australia/Sydney;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/6/2027, 2:07:09 AM	M1L1d1L1y4L2h1L1m2L1s2L1p2	locale=en-US;timeZone=Australia/Sydney;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en-US	timeZone=Australia/Sydney;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 8:20:30 PM	M1L1d2L1y4L2h1L1m2L1s2L1p2	
+en-US	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	8:52 PM GMT+5:45	h1L1m2L1p2L1z8	locale=en-US;timeZone=Asia/Katmandu;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=short
+en-US	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	4:05 PM GMT+5:45	h1L1m2L1p2L1z8	
+en-US	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	8:52 PM Nepal Time	h1L1m2L1p2L1z10	locale=en-US;timeZone=Asia/Katmandu;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=long
+en-US	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	4:05 PM Nepal Time	h1L1m2L1p2L1z10	
+en-US	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	8:52 PM GMT+5:45	h1L1m2L1p2L1z8	locale=en-US;timeZone=Asia/Katmandu;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en-US	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	4:05 PM GMT+5:45	h1L1m2L1p2L1z8	
+en-US	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	8:52 PM GMT+05:45	h1L1m2L1p2L1z9	locale=en-US;timeZone=Asia/Katmandu;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longOffset
+en-US	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	4:05 PM GMT+05:45	h1L1m2L1p2L1z9	
+en-US	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	8:52 PM Nepal Time	h1L1m2L1p2L1z10	locale=en-US;timeZone=Asia/Katmandu;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortGeneric
+en-US	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	4:05 PM Nepal Time	h1L1m2L1p2L1z10	
+en-US	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	8:52 PM Nepal Time	h1L1m2L1p2L1z10	locale=en-US;timeZone=Asia/Katmandu;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en-US	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	4:05 PM Nepal Time	h1L1m2L1p2L1z10	
+en-US	timeZone=Asia/Kathmandu;dateStyle=full;timeStyle=full	1799161629123	Tuesday, January 5, 2027 at 8:52:09 PM Nepal Time	W7L2M7L1d1L2y4L4h1L1m2L1s2L1p2L1z10	locale=en-US;timeZone=Asia/Katmandu;hourCycle=h12;hour12=true;dateStyle=full;timeStyle=full
+en-US	timeZone=Asia/Kathmandu;dateStyle=full;timeStyle=full	1815646830456	Thursday, July 15, 2027 at 4:05:30 PM Nepal Time	W8L2M4L1d2L2y4L4h1L1m2L1s2L1p2L1z10	
+en-US	timeZone=Asia/Kathmandu;dateStyle=medium;timeStyle=short	1799161629123	Jan 5, 2027, 8:52 PM	M3L1d1L2y4L2h1L1m2L1p2	locale=en-US;timeZone=Asia/Katmandu;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=short
+en-US	timeZone=Asia/Kathmandu;dateStyle=medium;timeStyle=short	1815646830456	Jul 15, 2027, 4:05 PM	M3L1d2L2y4L2h1L1m2L1p2	
+en-US	timeZone=Asia/Kathmandu;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/5/2027, 8:52:09 PM	M1L1d1L1y4L2h1L1m2L1s2L1p2	locale=en-US;timeZone=Asia/Katmandu;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en-US	timeZone=Asia/Kathmandu;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 4:05:30 PM	M1L1d2L1y4L2h1L1m2L1s2L1p2	
+en-US	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	12:07 PM GMT-3	h2L1m2L1p2L1z5	locale=en-US;timeZone=America/Sao_Paulo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=short
+en-US	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	7:20 AM GMT-3	h1L1m2L1p2L1z5	
+en-US	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	12:07 PM Brasilia Standard Time	h2L1m2L1p2L1z22	locale=en-US;timeZone=America/Sao_Paulo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=long
+en-US	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	7:20 AM Brasilia Standard Time	h1L1m2L1p2L1z22	
+en-US	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	12:07 PM GMT-3	h2L1m2L1p2L1z5	locale=en-US;timeZone=America/Sao_Paulo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en-US	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	7:20 AM GMT-3	h1L1m2L1p2L1z5	
+en-US	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	12:07 PM GMT-03:00	h2L1m2L1p2L1z9	locale=en-US;timeZone=America/Sao_Paulo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longOffset
+en-US	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	7:20 AM GMT-03:00	h1L1m2L1p2L1z9	
+en-US	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	12:07 PM São Paulo Time	h2L1m2L1p2L1z14	locale=en-US;timeZone=America/Sao_Paulo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortGeneric
+en-US	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	7:20 AM São Paulo Time	h1L1m2L1p2L1z14	
+en-US	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	12:07 PM Brasilia Standard Time	h2L1m2L1p2L1z22	locale=en-US;timeZone=America/Sao_Paulo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en-US	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	7:20 AM Brasilia Standard Time	h1L1m2L1p2L1z22	
+en-US	timeZone=America/Sao_Paulo;dateStyle=full;timeStyle=full	1799161629123	Tuesday, January 5, 2027 at 12:07:09 PM Brasilia Standard Time	W7L2M7L1d1L2y4L4h2L1m2L1s2L1p2L1z22	locale=en-US;timeZone=America/Sao_Paulo;hourCycle=h12;hour12=true;dateStyle=full;timeStyle=full
+en-US	timeZone=America/Sao_Paulo;dateStyle=full;timeStyle=full	1815646830456	Thursday, July 15, 2027 at 7:20:30 AM Brasilia Standard Time	W8L2M4L1d2L2y4L4h1L1m2L1s2L1p2L1z22	
+en-US	timeZone=America/Sao_Paulo;dateStyle=medium;timeStyle=short	1799161629123	Jan 5, 2027, 12:07 PM	M3L1d1L2y4L2h2L1m2L1p2	locale=en-US;timeZone=America/Sao_Paulo;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=short
+en-US	timeZone=America/Sao_Paulo;dateStyle=medium;timeStyle=short	1815646830456	Jul 15, 2027, 7:20 AM	M3L1d2L2y4L2h1L1m2L1p2	
+en-US	timeZone=America/Sao_Paulo;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/5/2027, 12:07:09 PM	M1L1d1L1y4L2h2L1m2L1s2L1p2	locale=en-US;timeZone=America/Sao_Paulo;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en-US	timeZone=America/Sao_Paulo;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 7:20:30 AM	M1L1d2L1y4L2h1L1m2L1s2L1p2	
+en-US	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	12:07 AM GMT+9	h2L1m2L1p2L1z5	locale=en-US;timeZone=Asia/Tokyo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=short
+en-US	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	7:20 PM GMT+9	h1L1m2L1p2L1z5	
+en-US	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	12:07 AM Japan Standard Time	h2L1m2L1p2L1z19	locale=en-US;timeZone=Asia/Tokyo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=long
+en-US	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	7:20 PM Japan Standard Time	h1L1m2L1p2L1z19	
+en-US	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	12:07 AM GMT+9	h2L1m2L1p2L1z5	locale=en-US;timeZone=Asia/Tokyo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en-US	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	7:20 PM GMT+9	h1L1m2L1p2L1z5	
+en-US	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	12:07 AM GMT+09:00	h2L1m2L1p2L1z9	locale=en-US;timeZone=Asia/Tokyo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longOffset
+en-US	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	7:20 PM GMT+09:00	h1L1m2L1p2L1z9	
+en-US	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	12:07 AM Japan Time	h2L1m2L1p2L1z10	locale=en-US;timeZone=Asia/Tokyo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortGeneric
+en-US	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	7:20 PM Japan Time	h1L1m2L1p2L1z10	
+en-US	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	12:07 AM Japan Standard Time	h2L1m2L1p2L1z19	locale=en-US;timeZone=Asia/Tokyo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en-US	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	7:20 PM Japan Standard Time	h1L1m2L1p2L1z19	
+en-US	timeZone=Asia/Tokyo;dateStyle=full;timeStyle=full	1799161629123	Wednesday, January 6, 2027 at 12:07:09 AM Japan Standard Time	W9L2M7L1d1L2y4L4h2L1m2L1s2L1p2L1z19	locale=en-US;timeZone=Asia/Tokyo;hourCycle=h12;hour12=true;dateStyle=full;timeStyle=full
+en-US	timeZone=Asia/Tokyo;dateStyle=full;timeStyle=full	1815646830456	Thursday, July 15, 2027 at 7:20:30 PM Japan Standard Time	W8L2M4L1d2L2y4L4h1L1m2L1s2L1p2L1z19	
+en-US	timeZone=Asia/Tokyo;dateStyle=medium;timeStyle=short	1799161629123	Jan 6, 2027, 12:07 AM	M3L1d1L2y4L2h2L1m2L1p2	locale=en-US;timeZone=Asia/Tokyo;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=short
+en-US	timeZone=Asia/Tokyo;dateStyle=medium;timeStyle=short	1815646830456	Jul 15, 2027, 7:20 PM	M3L1d2L2y4L2h1L1m2L1p2	
+en-US	timeZone=Asia/Tokyo;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/6/2027, 12:07:09 AM	M1L1d1L1y4L2h2L1m2L1s2L1p2	locale=en-US;timeZone=Asia/Tokyo;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en-US	timeZone=Asia/Tokyo;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 7:20:30 PM	M1L1d2L1y4L2h1L1m2L1s2L1p2	
+en-US	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	4:07 AM GMT+13	h1L1m2L1p2L1z6	locale=en-US;timeZone=Pacific/Auckland;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=short
+en-US	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	10:20 PM GMT+12	h2L1m2L1p2L1z6	
+en-US	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	4:07 AM New Zealand Daylight Time	h1L1m2L1p2L1z25	locale=en-US;timeZone=Pacific/Auckland;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=long
+en-US	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	10:20 PM New Zealand Standard Time	h2L1m2L1p2L1z25	
+en-US	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	4:07 AM GMT+13	h1L1m2L1p2L1z6	locale=en-US;timeZone=Pacific/Auckland;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en-US	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	10:20 PM GMT+12	h2L1m2L1p2L1z6	
+en-US	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	4:07 AM GMT+13:00	h1L1m2L1p2L1z9	locale=en-US;timeZone=Pacific/Auckland;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longOffset
+en-US	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	10:20 PM GMT+12:00	h2L1m2L1p2L1z9	
+en-US	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	4:07 AM New Zealand Time	h1L1m2L1p2L1z16	locale=en-US;timeZone=Pacific/Auckland;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortGeneric
+en-US	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	10:20 PM New Zealand Time	h2L1m2L1p2L1z16	
+en-US	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	4:07 AM New Zealand Time	h1L1m2L1p2L1z16	locale=en-US;timeZone=Pacific/Auckland;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en-US	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	10:20 PM New Zealand Time	h2L1m2L1p2L1z16	
+en-US	timeZone=Pacific/Auckland;dateStyle=full;timeStyle=full	1799161629123	Wednesday, January 6, 2027 at 4:07:09 AM New Zealand Daylight Time	W9L2M7L1d1L2y4L4h1L1m2L1s2L1p2L1z25	locale=en-US;timeZone=Pacific/Auckland;hourCycle=h12;hour12=true;dateStyle=full;timeStyle=full
+en-US	timeZone=Pacific/Auckland;dateStyle=full;timeStyle=full	1815646830456	Thursday, July 15, 2027 at 10:20:30 PM New Zealand Standard Time	W8L2M4L1d2L2y4L4h2L1m2L1s2L1p2L1z25	
+en-US	timeZone=Pacific/Auckland;dateStyle=medium;timeStyle=short	1799161629123	Jan 6, 2027, 4:07 AM	M3L1d1L2y4L2h1L1m2L1p2	locale=en-US;timeZone=Pacific/Auckland;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=short
+en-US	timeZone=Pacific/Auckland;dateStyle=medium;timeStyle=short	1815646830456	Jul 15, 2027, 10:20 PM	M3L1d2L2y4L2h2L1m2L1p2	
+en-US	timeZone=Pacific/Auckland;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/6/2027, 4:07:09 AM	M1L1d1L1y4L2h1L1m2L1s2L1p2	locale=en-US;timeZone=Pacific/Auckland;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en-US	timeZone=Pacific/Auckland;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 10:20:30 PM	M1L1d2L1y4L2h2L1m2L1s2L1p2	
+en-US	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	5:07 PM GMT+2	h1L1m2L1p2L1z5	locale=en-US;timeZone=Africa/Cairo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=short
+en-US	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	1:20 PM GMT+3	h1L1m2L1p2L1z5	
+en-US	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	5:07 PM Eastern European Standard Time	h1L1m2L1p2L1z30	locale=en-US;timeZone=Africa/Cairo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=long
+en-US	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	1:20 PM Eastern European Summer Time	h1L1m2L1p2L1z28	
+en-US	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	5:07 PM GMT+2	h1L1m2L1p2L1z5	locale=en-US;timeZone=Africa/Cairo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en-US	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	1:20 PM GMT+3	h1L1m2L1p2L1z5	
+en-US	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	5:07 PM GMT+02:00	h1L1m2L1p2L1z9	locale=en-US;timeZone=Africa/Cairo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longOffset
+en-US	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	1:20 PM GMT+03:00	h1L1m2L1p2L1z9	
+en-US	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	5:07 PM Egypt Time	h1L1m2L1p2L1z10	locale=en-US;timeZone=Africa/Cairo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortGeneric
+en-US	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	1:20 PM Egypt Time	h1L1m2L1p2L1z10	
+en-US	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	5:07 PM Eastern European Time	h1L1m2L1p2L1z21	locale=en-US;timeZone=Africa/Cairo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en-US	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	1:20 PM Eastern European Time	h1L1m2L1p2L1z21	
+en-US	timeZone=Africa/Cairo;dateStyle=full;timeStyle=full	1799161629123	Tuesday, January 5, 2027 at 5:07:09 PM Eastern European Standard Time	W7L2M7L1d1L2y4L4h1L1m2L1s2L1p2L1z30	locale=en-US;timeZone=Africa/Cairo;hourCycle=h12;hour12=true;dateStyle=full;timeStyle=full
+en-US	timeZone=Africa/Cairo;dateStyle=full;timeStyle=full	1815646830456	Thursday, July 15, 2027 at 1:20:30 PM Eastern European Summer Time	W8L2M4L1d2L2y4L4h1L1m2L1s2L1p2L1z28	
+en-US	timeZone=Africa/Cairo;dateStyle=medium;timeStyle=short	1799161629123	Jan 5, 2027, 5:07 PM	M3L1d1L2y4L2h1L1m2L1p2	locale=en-US;timeZone=Africa/Cairo;hourCycle=h12;hour12=true;dateStyle=medium;timeStyle=short
+en-US	timeZone=Africa/Cairo;dateStyle=medium;timeStyle=short	1815646830456	Jul 15, 2027, 1:20 PM	M3L1d2L2y4L2h1L1m2L1p2	
+en-US	timeZone=Africa/Cairo;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/5/2027, 5:07:09 PM	M1L1d1L1y4L2h1L1m2L1s2L1p2	locale=en-US;timeZone=Africa/Cairo;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en-US	timeZone=Africa/Cairo;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 1:20:30 PM	M1L1d2L1y4L2h1L1m2L1s2L1p2	
+en-GB	timeStyle=long	1780995903007	09:05:03 UTC	h2L1m2L1s2L1z3	locale=en-GB;hourCycle=h23;hour12=false;timeStyle=long
+en-GB	timeStyle=short	1805068799999	23:59	h2L1m2	
+en-GB	dateStyle=full;timeStyle=full	1825039800000	Monday, 1 November 2027 at 03:30:00 Coordinated Universal Time	W6L2d1L1M8L1y4L4h2L1m2L1s2L1z26	locale=en-GB;hourCycle=h23;hour12=false;dateStyle=full;timeStyle=full
+en-GB	dateStyle=full;timeStyle=medium	1799161629123	Tuesday, 5 January 2027 at 15:07:09	W7L2d1L1M7L1y4L4h2L1m2L1s2	
+en-GB	dateStyle=long	1815609600000	15 July 2027	d2L1M4L1y4	locale=en-GB;dateStyle=long
+en-GB	dateStyle=long;timeStyle=long	1796299200000	3 December 2026 at 12:00:00 UTC	d1L1M8L1y4L4h2L1m2L1s2L1z3	
+en-GB	dateStyle=long;timeStyle=short	1780995903007	9 June 2026 at 09:05	d1L1M4L1y4L4h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;dateStyle=long;timeStyle=short
+en-GB	dateStyle=medium;timeStyle=full	1805068799999	14 Mar 2027, 23:59:59 Coordinated Universal Time	d2L1M3L1y4L2h2L1m2L1s2L1z26	
+en-GB	dateStyle=medium;timeStyle=medium	1825039800000	1 Nov 2027, 03:30:00	d1L1M3L1y4L2h2L1m2L1s2	locale=en-GB;hourCycle=h23;hour12=false;dateStyle=medium;timeStyle=medium
+en-GB	dateStyle=short	1799161629123	05/01/2027	d2L1M2L1y4	
+en-GB	dateStyle=short;timeStyle=long	1815609600000	15/07/2027, 00:00:00 UTC	d2L1M2L1y4L2h2L1m2L1s2L1z3	locale=en-GB;hourCycle=h23;hour12=false;dateStyle=short;timeStyle=long
+en-GB	dateStyle=short;timeStyle=short	1796299200000	03/12/2026, 12:00	d2L1M2L1y4L2h2L1m2	
+en-GB	day=numeric	1780995903007	9	d1	locale=en-GB;day=numeric
+en-GB	month=numeric	1805068799999	3	M1	
+en-GB	month=numeric;day=2-digit	1825039800000	01/11	d2L1M2	locale=en-GB;month=numeric;day=2-digit
+en-GB	month=short;day=numeric	1799161629123	5 Jan	d1L1M3	
+en-GB	month=long	1815609600000	July	M4	locale=en-GB;month=long
+en-GB	month=long;day=2-digit	1796299200000	03 December	d2L1M8	
+en-GB	year=numeric;day=numeric	1780995903007	2026 (day: 9)	y4L7d1L1	
+en-GB	year=numeric;month=numeric	1805068799999	03/2027	M2L1y4	
+en-GB	year=numeric;month=numeric;day=2-digit	1825039800000	01/11/2027	d2L1M2L1y4	locale=en-GB;year=numeric;month=numeric;day=2-digit
+en-GB	year=numeric;month=short;day=numeric	1799161629123	5 Jan 2027	d1L1M3L1y4	
+en-GB	year=numeric;month=long	1815609600000	July 2027	M4L1y4	locale=en-GB;year=numeric;month=long
+en-GB	year=numeric;month=long;day=2-digit	1796299200000	03 December 2026	d2L1M8L1y4	
+en-GB	year=2-digit;day=numeric	1780995903007	9 26	d1L1y2	locale=en-GB;year=2-digit;day=numeric
+en-GB	year=2-digit;month=numeric	1805068799999	03/27	M2L1y2	
+en-GB	year=2-digit;month=numeric;day=2-digit	1825039800000	01/11/27	d2L1M2L1y2	locale=en-GB;year=2-digit;month=numeric;day=2-digit
+en-GB	year=2-digit;month=short;day=numeric	1799161629123	5 Jan 27	d1L1M3L1y2	
+en-GB	year=2-digit;month=long	1815609600000	July 27	M4L1y2	locale=en-GB;year=2-digit;month=long
+en-GB	year=2-digit;month=long;day=2-digit	1796299200000	03 December 26	d2L1M8L1y2	
+en-GB	weekday=short;day=numeric	1780995903007	Tue 9	W3L1d1	locale=en-GB;weekday=short;day=numeric
+en-GB	weekday=short;month=numeric	1805068799999	3 Sun	M1L1W3	
+en-GB	weekday=short;month=numeric;day=2-digit	1825039800000	Mon 01/11	W3L1d2L1M2	locale=en-GB;weekday=short;month=2-digit;day=2-digit
+en-GB	weekday=short;month=short;day=numeric	1799161629123	Tue 5 Jan	W3L1d1L1M3	
+en-GB	weekday=short;month=long	1815609600000	Thu (month: July)	W3L9M4L1	
+en-GB	weekday=short;month=long;day=2-digit	1796299200000	Thu 03 December	W3L1d2L1M8	
+en-GB	weekday=short;year=numeric;day=numeric	1780995903007	Tue 9 2026	W3L1d1L1y4	locale=en-GB;weekday=short;year=numeric;day=numeric
+en-GB	weekday=short;year=numeric;month=numeric	1805068799999	03/2027 Sun	M2L1y4L1W3	
+en-GB	weekday=short;year=numeric;month=numeric;day=2-digit	1825039800000	Mon, 01/11/2027	W3L2d2L1M2L1y4	locale=en-GB;weekday=short;year=numeric;month=2-digit;day=2-digit
+en-GB	weekday=short;year=numeric;month=short;day=numeric	1799161629123	Tue, 5 Jan 2027	W3L2d1L1M3L1y4	
+en-GB	weekday=short;year=numeric;month=long	1815609600000	July 2027 Thu	M4L1y4L1W3	locale=en-GB;weekday=short;year=numeric;month=long
+en-GB	weekday=short;year=numeric;month=long;day=2-digit	1796299200000	Thu, 03 December 2026	W3L2d2L1M8L1y4	
+en-GB	weekday=short;year=2-digit;day=numeric	1780995903007	Tue 9 26	W3L1d1L1y2	locale=en-GB;weekday=short;year=2-digit;day=numeric
+en-GB	weekday=short;year=2-digit;month=numeric	1805068799999	03/27 Sun	M2L1y2L1W3	
+en-GB	weekday=short;year=2-digit;month=numeric;day=2-digit	1825039800000	Mon, 01/11/27	W3L2d2L1M2L1y2	locale=en-GB;weekday=short;year=2-digit;month=2-digit;day=2-digit
+en-GB	weekday=short;year=2-digit;month=short;day=numeric	1799161629123	Tue, 5 Jan 27	W3L2d1L1M3L1y2	
+en-GB	weekday=short;year=2-digit;month=long	1815609600000	July 27 Thu	M4L1y2L1W3	locale=en-GB;weekday=short;year=2-digit;month=long
+en-GB	weekday=short;year=2-digit;month=long;day=2-digit	1796299200000	Thu, 03 December 26	W3L2d2L1M8L1y2	
+en-GB	weekday=long;day=numeric	1780995903007	Tuesday 9	W7L1d1	locale=en-GB;weekday=long;day=numeric
+en-GB	weekday=long;month=numeric	1805068799999	3 Sunday	M1L1W6	
+en-GB	weekday=long;month=numeric;day=2-digit	1825039800000	Monday 01/11	W6L1d2L1M2	locale=en-GB;weekday=long;month=2-digit;day=2-digit
+en-GB	weekday=long;month=short;day=numeric	1799161629123	Tuesday 5 Jan	W7L1d1L1M3	
+en-GB	weekday=long;month=long	1815609600000	July Thursday	M4L1W8	locale=en-GB;weekday=long;month=long
+en-GB	weekday=long;month=long;day=2-digit	1796299200000	Thursday 03 December	W8L1d2L1M8	
+en-GB	weekday=long;year=numeric;day=numeric	1780995903007	Tuesday 9 2026	W7L1d1L1y4	locale=en-GB;weekday=long;year=numeric;day=numeric
+en-GB	weekday=long;year=numeric;month=numeric	1805068799999	03/2027 Sunday	M2L1y4L1W6	
+en-GB	weekday=long;year=numeric;month=numeric;day=2-digit	1825039800000	Monday, 01/11/2027	W6L2d2L1M2L1y4	locale=en-GB;weekday=long;year=numeric;month=2-digit;day=2-digit
+en-GB	weekday=long;year=numeric;month=short;day=numeric	1799161629123	Tuesday, 5 Jan 2027	W7L2d1L1M3L1y4	
+en-GB	weekday=long;year=numeric;month=long	1815609600000	July 2027 Thursday	M4L1y4L1W8	locale=en-GB;weekday=long;year=numeric;month=long
+en-GB	weekday=long;year=numeric;month=long;day=2-digit	1796299200000	Thursday, 03 December 2026	W8L2d2L1M8L1y4	
+en-GB	weekday=long;year=2-digit;day=numeric	1780995903007	Tuesday 9 26	W7L1d1L1y2	locale=en-GB;weekday=long;year=2-digit;day=numeric
+en-GB	weekday=long;year=2-digit;month=numeric	1805068799999	03/27 Sunday	M2L1y2L1W6	
+en-GB	weekday=long;year=2-digit;month=numeric;day=2-digit	1825039800000	Monday, 01/11/27	W6L2d2L1M2L1y2	locale=en-GB;weekday=long;year=2-digit;month=2-digit;day=2-digit
+en-GB	weekday=long;year=2-digit;month=short;day=numeric	1799161629123	Tuesday, 5 Jan 27	W7L2d1L1M3L1y2	
+en-GB	weekday=long;year=2-digit;month=long	1815609600000	July 27 Thursday	M4L1y2L1W8	locale=en-GB;weekday=long;year=2-digit;month=long
+en-GB	weekday=long;year=2-digit;month=long;day=2-digit	1796299200000	Thursday, 03 December 26	W8L2d2L1M8L1y2	
+en-GB	weekday=narrow;year=numeric;month=long;day=numeric	1780995903007	T, 9 June 2026	W1L2d1L1M4L1y4	locale=en-GB;weekday=narrow;year=numeric;month=long;day=numeric
+en-GB	month=2-digit;day=numeric	1805068799999	14/03	d2L1M2	
+en-GB	year=numeric;month=2-digit;day=2-digit	1825039800000	01/11/2027	d2L1M2L1y4	locale=en-GB;year=numeric;month=2-digit;day=2-digit
+en-GB	month=narrow;day=numeric	1799161629123	5 J	d1L1M1	
+en-GB	year=numeric;month=narrow;day=2-digit	1815609600000	15 J 2027	d2L1M1L1y4	locale=en-GB;year=numeric;month=narrow;day=2-digit
+en-GB	era=short;year=numeric	1796299200000	2026 AD	y4L1G2	
+en-GB	era=short;year=2-digit;month=short	1780995903007	Jun 26 AD	M3L1y2L1G2	locale=en-GB;era=short;year=2-digit;month=short
+en-GB	era=long;year=numeric	1805068799999	2027 Anno Domini	y4L1G11	
+en-GB	era=long;year=2-digit;month=short	1825039800000	Nov 27 Anno Domini	M3L1y2L1G11	locale=en-GB;era=long;year=2-digit;month=short
+en-GB	era=narrow;year=numeric	1799161629123	2027 A	y4L1G1	
+en-GB	era=narrow;year=2-digit;month=short	1815609600000	Jul 27 A	M3L1y2L1G1	locale=en-GB;era=narrow;year=2-digit;month=short
+en-GB	hour=2-digit	1796299200000	12	h2	
+en-GB	hour=2-digit;minute=2-digit	1780995903007	09:05	h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit
+en-GB	hour=numeric;minute=numeric;second=numeric	1805068799999	23:59:59	h2L1m2L1s2	
+en-GB	hour12=true;hour=numeric	1825039800000	3 am	h1L1p2	locale=en-GB;hourCycle=h12;hour12=true;hour=numeric
+en-GB	hour12=true;hour=numeric;minute=numeric	1799161629123	3:07 pm	h1L1m2L1p2	locale=en-GB;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit
+en-GB	hour12=true;hour=numeric;minute=2-digit;second=2-digit	1815609600000	12:00:00 am	h2L1m2L1s2L1p2	locale=en-GB;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;second=2-digit
+en-GB	hour12=true;hour=2-digit;minute=2-digit;second=2-digit	1796299200000	12:00:00 pm	h2L1m2L1s2L1p2	locale=en-GB;hourCycle=h12;hour12=true;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	hour12=false;hour=2-digit	1780995903007	09	h2	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit
+en-GB	hour12=false;hour=2-digit;minute=2-digit	1805068799999	23:59	h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit
+en-GB	hour12=false;hour=numeric;minute=numeric;second=numeric	1825039800000	03:30:00	h2L1m2L1s2	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	hourCycle=h11;hour=numeric	1799161629123	3 pm	h1L1p2	locale=en-GB;hourCycle=h11;hour12=true;hour=numeric
+en-GB	hourCycle=h11;hour=2-digit	1815609600000	00 am	h2L1p2	locale=en-GB;hourCycle=h11;hour12=true;hour=2-digit
+en-GB	hourCycle=h11;hour=numeric;minute=numeric	1796299200000	0:00 pm	h1L1m2L1p2	locale=en-GB;hourCycle=h11;hour12=true;hour=numeric;minute=2-digit
+en-GB	hourCycle=h11;hour=2-digit;minute=2-digit	1780995903007	09:05 am	h2L1m2L1p2	locale=en-GB;hourCycle=h11;hour12=true;hour=2-digit;minute=2-digit
+en-GB	hourCycle=h11;hour=numeric;minute=2-digit;second=2-digit	1805068799999	11:59:59 pm	h2L1m2L1s2L1p2	locale=en-GB;hourCycle=h11;hour12=true;hour=numeric;minute=2-digit;second=2-digit
+en-GB	hourCycle=h11;hour=numeric;minute=numeric;second=numeric	1825039800000	3:30:00 am	h1L1m2L1s2L1p2	locale=en-GB;hourCycle=h11;hour12=true;hour=numeric;minute=2-digit;second=2-digit
+en-GB	hourCycle=h11;hour=2-digit;minute=2-digit;second=2-digit	1799161629123	03:07:09 pm	h2L1m2L1s2L1p2	locale=en-GB;hourCycle=h11;hour12=true;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	hourCycle=h12;hour=numeric	1815609600000	12 am	h2L1p2	locale=en-GB;hourCycle=h12;hour12=true;hour=numeric
+en-GB	hourCycle=h12;hour=2-digit	1796299200000	12 pm	h2L1p2	locale=en-GB;hourCycle=h12;hour12=true;hour=2-digit
+en-GB	hourCycle=h12;hour=numeric;minute=numeric	1780995903007	9:05 am	h1L1m2L1p2	locale=en-GB;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit
+en-GB	hourCycle=h12;hour=2-digit;minute=2-digit	1805068799999	11:59 pm	h2L1m2L1p2	locale=en-GB;hourCycle=h12;hour12=true;hour=2-digit;minute=2-digit
+en-GB	hourCycle=h12;hour=numeric;minute=2-digit;second=2-digit	1825039800000	3:30:00 am	h1L1m2L1s2L1p2	locale=en-GB;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;second=2-digit
+en-GB	hourCycle=h12;hour=numeric;minute=numeric;second=numeric	1799161629123	3:07:09 pm	h1L1m2L1s2L1p2	locale=en-GB;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;second=2-digit
+en-GB	hourCycle=h12;hour=2-digit;minute=2-digit;second=2-digit	1815609600000	12:00:00 am	h2L1m2L1s2L1p2	locale=en-GB;hourCycle=h12;hour12=true;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	hourCycle=h23;hour=numeric	1796299200000	12	h2	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit
+en-GB	hourCycle=h23;hour=2-digit	1780995903007	09	h2	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit
+en-GB	hourCycle=h23;hour=numeric;minute=numeric	1805068799999	23:59	h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit
+en-GB	hourCycle=h23;hour=2-digit;minute=2-digit	1825039800000	03:30	h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit
+en-GB	hourCycle=h23;hour=numeric;minute=2-digit;second=2-digit	1799161629123	15:07:09	h2L1m2L1s2	locale=en-GB;hourCycle=h23;hour12=false;hour=numeric;minute=2-digit;second=2-digit
+en-GB	hourCycle=h23;hour=numeric;minute=numeric;second=numeric	1815609600000	00:00:00	h2L1m2L1s2	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	hourCycle=h23;hour=2-digit;minute=2-digit;second=2-digit	1796299200000	12:00:00	h2L1m2L1s2	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	hourCycle=h24;hour=numeric	1780995903007	09	h2	locale=en-GB;hourCycle=h24;hour12=false;hour=2-digit
+en-GB	hourCycle=h24;hour=2-digit	1805068799999	23	h2	locale=en-GB;hourCycle=h24;hour12=false;hour=2-digit
+en-GB	hourCycle=h24;hour=numeric;minute=numeric	1825039800000	3:30	h1L1m2	locale=en-GB;hourCycle=h24;hour12=false;hour=numeric;minute=2-digit
+en-GB	hourCycle=h24;hour=2-digit;minute=2-digit	1799161629123	15:07	h2L1m2	locale=en-GB;hourCycle=h24;hour12=false;hour=2-digit;minute=2-digit
+en-GB	hourCycle=h24;hour=numeric;minute=2-digit;second=2-digit	1815609600000	24:00:00	h2L1m2L1s2	locale=en-GB;hourCycle=h24;hour12=false;hour=numeric;minute=2-digit;second=2-digit
+en-GB	hourCycle=h24;hour=numeric;minute=numeric;second=numeric	1796299200000	12:00:00	h2L1m2L1s2	locale=en-GB;hourCycle=h24;hour12=false;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	hourCycle=h24;hour=2-digit;minute=2-digit;second=2-digit	1780995903007	09:05:03	h2L1m2L1s2	locale=en-GB;hourCycle=h24;hour12=false;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	minute=numeric	1805068799999	59	m2	
+en-GB	second=numeric	1825039800000	0	s1	locale=en-GB;second=numeric
+en-GB	minute=numeric;second=numeric	1799161629123	07:09	m2L1s2	
+en-GB	minute=numeric;second=2-digit	1815609600000	00:00	m2L1s2	locale=en-GB;minute=2-digit;second=2-digit
+en-GB	second=numeric;fractionalSecondDigits=1	1796299200000	0.0	s1L1f1	
+en-GB	fractionalSecondDigits=2	1780995903007	00	f2	locale=en-GB;fractionalSecondDigits=2
+en-GB	hour=numeric;minute=numeric;second=numeric;fractionalSecondDigits=2	1805068799999	23:59:59.99	h2L1m2L1s2L1f2	
+en-GB	second=numeric;fractionalSecondDigits=3	1825039800000	0.000	s1L1f3	locale=en-GB;second=numeric;fractionalSecondDigits=3
+en-GB	dayPeriod=long	1799161629123	in the afternoon	p16	
+en-GB	hour=numeric;minute=numeric;dayPeriod=long	1815609600000	00:00	h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit
+en-GB	dayPeriod=short	1796299200000	noon	p4	
+en-GB	hour=numeric;minute=numeric;dayPeriod=short	1780995903007	09:05	h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit
+en-GB	dayPeriod=narrow	1805068799999	at night	p8	
+en-GB	hour=numeric;minute=numeric;dayPeriod=narrow	1825039800000	03:30	h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit
+en-GB	month=numeric;day=numeric;hour=numeric	1799161629123	05/01, 15	d2L1M2L2h2	
+en-GB	month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815609600000	15/07, 00:00:00	d2L1M2L2h2L1m2L1s2	locale=en-GB;hourCycle=h23;hour12=false;month=2-digit;day=2-digit;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	weekday=short;month=numeric;day=numeric;hour=numeric;minute=numeric	1796299200000	Thu 03/12, 12:00	W3L1d2L1M2L2h2L1m2	
+en-GB	weekday=long;month=numeric;day=numeric;hour=numeric	1780995903007	Tuesday 09/06, 09	W7L1d2L1M2L2h2	locale=en-GB;hourCycle=h23;hour12=false;weekday=long;month=2-digit;day=2-digit;hour=2-digit
+en-GB	weekday=long;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1805068799999	Sunday 14/03, 23:59:59	W6L1d2L1M2L2h2L1m2L1s2	
+en-GB	month=short;day=numeric;hour=numeric;minute=numeric	1825039800000	1 Nov, 03:30	d1L1M3L2h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;month=short;day=numeric;hour=2-digit;minute=2-digit
+en-GB	weekday=short;month=short;day=numeric;hour=numeric	1799161629123	Tue 5 Jan, 15	W3L1d1L1M3L2h2	
+en-GB	weekday=short;month=short;day=numeric;hour=numeric;minute=numeric;second=numeric	1815609600000	Thu 15 Jul, 00:00:00	W3L1d2L1M3L2h2L1m2L1s2	locale=en-GB;hourCycle=h23;hour12=false;weekday=short;month=short;day=numeric;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	weekday=long;month=short;day=numeric;hour=numeric;minute=numeric	1796299200000	Thursday 3 Dec, 12:00	W8L1d1L1M3L2h2L1m2	
+en-GB	month=long;day=numeric;hour=numeric	1780995903007	9 June at 09	d1L1M4L4h2	locale=en-GB;hourCycle=h23;hour12=false;month=long;day=numeric;hour=2-digit
+en-GB	month=long;day=numeric;hour=numeric;minute=numeric;second=numeric	1805068799999	14 March at 23:59:59	d2L1M5L4h2L1m2L1s2	
+en-GB	weekday=short;month=long;day=numeric;hour=numeric;minute=numeric	1825039800000	Mon 1 November at 03:30	W3L1d1L1M8L4h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;weekday=short;month=long;day=numeric;hour=2-digit;minute=2-digit
+en-GB	weekday=long;month=long;day=numeric;hour=numeric	1799161629123	Tuesday 5 January at 15	W7L1d1L1M7L4h2	
+en-GB	weekday=long;month=long;day=numeric;hour=numeric;minute=numeric;second=numeric	1815609600000	Thursday 15 July at 00:00:00	W8L1d2L1M4L4h2L1m2L1s2	locale=en-GB;hourCycle=h23;hour12=false;weekday=long;month=long;day=numeric;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	year=numeric;month=long;day=numeric;hour=numeric;minute=numeric	1796299200000	3 December 2026 at 12:00	d1L1M8L1y4L4h2L1m2	
+en-GB	year=2-digit;month=2-digit;day=2-digit;hour=numeric;minute=numeric	1780995903007	09/06/26, 09:05	d2L1M2L1y2L2h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;year=2-digit;month=2-digit;day=2-digit;hour=2-digit;minute=2-digit
+en-GB	weekday=short;hour=numeric;minute=numeric	1805068799999	Sun 23:59	W3L1h2L1m2	
+en-GB	month=long;year=numeric;hour=numeric;minute=numeric	1825039800000	November 2027 at 03:30	M8L1y4L4h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;year=numeric;month=long;hour=2-digit;minute=2-digit
+en-GB	hour=numeric;minute=numeric;hour12=false;month=short;day=numeric	1799161629123	5 Jan, 15:07	d1L1M3L2h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;month=short;day=numeric;hour=2-digit;minute=2-digit
+en-GB	year=numeric;month=long;day=numeric;hour=numeric;minute=numeric;second=numeric	1815609600000	15 July 2027 at 00:00:00	d2L1M4L1y4L4h2L1m2L1s2	locale=en-GB;hourCycle=h23;hour12=false;year=numeric;month=long;day=numeric;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	year=2-digit;month=2-digit;day=2-digit;hour=numeric;minute=numeric;second=numeric	1796299200000	03/12/26, 12:00:00	d2L1M2L1y2L2h2L1m2L1s2	
+en-GB	weekday=short;hour=numeric;minute=numeric;second=numeric	1780995903007	Tue 09:05:03	W3L1h2L1m2L1s2	locale=en-GB;hourCycle=h23;hour12=false;weekday=short;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	month=long;year=numeric;hour=numeric;minute=numeric;second=numeric	1805068799999	March 2027 at 23:59:59	M5L1y4L4h2L1m2L1s2	
+en-GB	hour=numeric;minute=numeric;second=numeric;hour12=false;month=short;day=numeric	1825039800000	1 Nov, 03:30:00	d1L1M3L2h2L1m2L1s2	locale=en-GB;hourCycle=h23;hour12=false;month=short;day=numeric;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	year=numeric;month=long;day=numeric;hour=numeric	1799161629123	5 January 2027 at 15	d1L1M7L1y4L4h2	
+en-GB	year=2-digit;month=2-digit;day=2-digit;hour=numeric	1815609600000	15/07/27, 00	d2L1M2L1y2L2h2	locale=en-GB;hourCycle=h23;hour12=false;year=2-digit;month=2-digit;day=2-digit;hour=2-digit
+en-GB	weekday=short;hour=numeric	1796299200000	Thu, 12	W3L2h2	
+en-GB	month=long;year=numeric;hour=numeric	1780995903007	June 2026 at 09	M4L1y4L4h2	locale=en-GB;hourCycle=h23;hour12=false;year=numeric;month=long;hour=2-digit
+en-GB	hour=numeric;hour12=false;month=short;day=numeric	1805068799999	14 Mar, 23	d2L1M3L2h2	locale=en-GB;hourCycle=h23;hour12=false;month=short;day=numeric;hour=2-digit
+en-GB	month=long;day=numeric;year=numeric;hourCycle=h23;hour=numeric;minute=numeric	1825039800000	1 November 2027 at 03:30	d1L1M8L1y4L4h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;year=numeric;month=long;day=numeric;hour=2-digit;minute=2-digit
+en-GB	timeZoneName=short	1799161629123	05/01/2027, UTC	d2L1M2L1y4L2z3	
+en-GB	timeZoneName=short	1815646830456	15/07/2027, UTC	d2L1M2L1y4L2z3	locale=en-GB;year=numeric;month=2-digit;day=2-digit;timeZoneName=short
+en-GB	hour=numeric;minute=numeric;timeZoneName=short	1799161629123	15:07 UTC	h2L1m2L1z3	
+en-GB	hour=numeric;minute=numeric;timeZoneName=short	1815646830456	10:20 UTC	h2L1m2L1z3	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=short
+en-GB	hour=numeric;timeZoneName=short	1799161629123	15h UTC	h2L2z3	
+en-GB	hour=numeric;timeZoneName=short	1815646830456	10h UTC	h2L2z3	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;timeZoneName=short
+en-GB	year=numeric;month=long;day=numeric;timeZoneName=short	1799161629123	5 January 2027 at UTC	d1L1M7L1y4L4z3	
+en-GB	year=numeric;month=long;day=numeric;timeZoneName=short	1815646830456	15 July 2027 at UTC	d2L1M4L1y4L4z3	locale=en-GB;year=numeric;month=long;day=numeric;timeZoneName=short
+en-GB	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=short	1799161629123	15:07:09 UTC	h2L1m2L1s2L1z3	locale=en-GB;hourCycle=h23;hour12=false;hour=numeric;minute=2-digit;second=2-digit;timeZoneName=short
+en-GB	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=short	1815646830456	10:20:30 UTC	h2L1m2L1s2L1z3	locale=en-GB;hourCycle=h23;hour12=false;hour=numeric;minute=2-digit;second=2-digit;timeZoneName=short
+en-GB	timeZoneName=long	1799161629123	05/01/2027, Coordinated Universal Time	d2L1M2L1y4L2z26	
+en-GB	timeZoneName=long	1815646830456	15/07/2027, Coordinated Universal Time	d2L1M2L1y4L2z26	locale=en-GB;year=numeric;month=2-digit;day=2-digit;timeZoneName=long
+en-GB	hour=numeric;minute=numeric;timeZoneName=long	1799161629123	15:07 Coordinated Universal Time	h2L1m2L1z26	
+en-GB	hour=numeric;minute=numeric;timeZoneName=long	1815646830456	10:20 Coordinated Universal Time	h2L1m2L1z26	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=long
+en-GB	hour=numeric;timeZoneName=long	1799161629123	15h Coordinated Universal Time	h2L2z26	
+en-GB	hour=numeric;timeZoneName=long	1815646830456	10h Coordinated Universal Time	h2L2z26	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;timeZoneName=long
+en-GB	year=numeric;month=long;day=numeric;timeZoneName=long	1799161629123	5 January 2027 at Coordinated Universal Time	d1L1M7L1y4L4z26	
+en-GB	year=numeric;month=long;day=numeric;timeZoneName=long	1815646830456	15 July 2027 at Coordinated Universal Time	d2L1M4L1y4L4z26	locale=en-GB;year=numeric;month=long;day=numeric;timeZoneName=long
+en-GB	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=long	1799161629123	15:07:09 Coordinated Universal Time	h2L1m2L1s2L1z26	locale=en-GB;hourCycle=h23;hour12=false;hour=numeric;minute=2-digit;second=2-digit;timeZoneName=long
+en-GB	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=long	1815646830456	10:20:30 Coordinated Universal Time	h2L1m2L1s2L1z26	locale=en-GB;hourCycle=h23;hour12=false;hour=numeric;minute=2-digit;second=2-digit;timeZoneName=long
+en-GB	timeZoneName=shortOffset	1799161629123	05/01/2027, GMT+0	d2L1M2L1y4L2z5	
+en-GB	timeZoneName=shortOffset	1815646830456	15/07/2027, GMT+0	d2L1M2L1y4L2z5	locale=en-GB;year=numeric;month=2-digit;day=2-digit;timeZoneName=shortOffset
+en-GB	hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	15:07 GMT+0	h2L1m2L1z5	
+en-GB	hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	10:20 GMT+0	h2L1m2L1z5	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortOffset
+en-GB	hour=numeric;timeZoneName=shortOffset	1799161629123	15h GMT+0	h2L2z5	
+en-GB	hour=numeric;timeZoneName=shortOffset	1815646830456	10h GMT+0	h2L2z5	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;timeZoneName=shortOffset
+en-GB	year=numeric;month=long;day=numeric;timeZoneName=shortOffset	1799161629123	5 January 2027 at GMT+0	d1L1M7L1y4L4z5	
+en-GB	year=numeric;month=long;day=numeric;timeZoneName=shortOffset	1815646830456	15 July 2027 at GMT+0	d2L1M4L1y4L4z5	locale=en-GB;year=numeric;month=long;day=numeric;timeZoneName=shortOffset
+en-GB	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=shortOffset	1799161629123	15:07:09 GMT+0	h2L1m2L1s2L1z5	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=shortOffset
+en-GB	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=shortOffset	1815646830456	10:20:30 GMT+0	h2L1m2L1s2L1z5	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=shortOffset
+en-GB	timeZoneName=longOffset	1799161629123	05/01/2027, GMT+00:00	d2L1M2L1y4L2z9	
+en-GB	timeZoneName=longOffset	1815646830456	15/07/2027, GMT+00:00	d2L1M2L1y4L2z9	locale=en-GB;year=numeric;month=2-digit;day=2-digit;timeZoneName=longOffset
+en-GB	hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	15:07 GMT+00:00	h2L1m2L1z9	
+en-GB	hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	10:20 GMT+00:00	h2L1m2L1z9	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longOffset
+en-GB	hour=numeric;timeZoneName=longOffset	1799161629123	15h GMT+00:00	h2L2z9	
+en-GB	hour=numeric;timeZoneName=longOffset	1815646830456	10h GMT+00:00	h2L2z9	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;timeZoneName=longOffset
+en-GB	year=numeric;month=long;day=numeric;timeZoneName=longOffset	1799161629123	5 January 2027 at GMT+00:00	d1L1M7L1y4L4z9	
+en-GB	year=numeric;month=long;day=numeric;timeZoneName=longOffset	1815646830456	15 July 2027 at GMT+00:00	d2L1M4L1y4L4z9	locale=en-GB;year=numeric;month=long;day=numeric;timeZoneName=longOffset
+en-GB	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=longOffset	1799161629123	15:07:09 GMT+00:00	h2L1m2L1s2L1z9	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=longOffset
+en-GB	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=longOffset	1815646830456	10:20:30 GMT+00:00	h2L1m2L1s2L1z9	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=longOffset
+en-GB	timeZoneName=shortGeneric	1799161629123	05/01/2027, GMT+0	d2L1M2L1y4L2z5	
+en-GB	timeZoneName=shortGeneric	1815646830456	15/07/2027, GMT+0	d2L1M2L1y4L2z5	locale=en-GB;year=numeric;month=2-digit;day=2-digit;timeZoneName=shortGeneric
+en-GB	hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	15:07 GMT+0	h2L1m2L1z5	
+en-GB	hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	10:20 GMT+0	h2L1m2L1z5	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortGeneric
+en-GB	hour=numeric;timeZoneName=shortGeneric	1799161629123	15h GMT+0	h2L2z5	
+en-GB	hour=numeric;timeZoneName=shortGeneric	1815646830456	10h GMT+0	h2L2z5	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;timeZoneName=shortGeneric
+en-GB	year=numeric;month=long;day=numeric;timeZoneName=shortGeneric	1799161629123	5 January 2027 at GMT+0	d1L1M7L1y4L4z5	
+en-GB	year=numeric;month=long;day=numeric;timeZoneName=shortGeneric	1815646830456	15 July 2027 at GMT+0	d2L1M4L1y4L4z5	locale=en-GB;year=numeric;month=long;day=numeric;timeZoneName=shortGeneric
+en-GB	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=shortGeneric	1799161629123	15:07:09 GMT+0	h2L1m2L1s2L1z5	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=shortGeneric
+en-GB	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=shortGeneric	1815646830456	10:20:30 GMT+0	h2L1m2L1s2L1z5	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=shortGeneric
+en-GB	timeZoneName=longGeneric	1799161629123	05/01/2027, GMT+00:00	d2L1M2L1y4L2z9	
+en-GB	timeZoneName=longGeneric	1815646830456	15/07/2027, GMT+00:00	d2L1M2L1y4L2z9	locale=en-GB;year=numeric;month=2-digit;day=2-digit;timeZoneName=longGeneric
+en-GB	hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	15:07 GMT+00:00	h2L1m2L1z9	
+en-GB	hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	10:20 GMT+00:00	h2L1m2L1z9	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longGeneric
+en-GB	hour=numeric;timeZoneName=longGeneric	1799161629123	15h GMT+00:00	h2L2z9	
+en-GB	hour=numeric;timeZoneName=longGeneric	1815646830456	10h GMT+00:00	h2L2z9	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;timeZoneName=longGeneric
+en-GB	year=numeric;month=long;day=numeric;timeZoneName=longGeneric	1799161629123	5 January 2027 at GMT+00:00	d1L1M7L1y4L4z9	
+en-GB	year=numeric;month=long;day=numeric;timeZoneName=longGeneric	1815646830456	15 July 2027 at GMT+00:00	d2L1M4L1y4L4z9	locale=en-GB;year=numeric;month=long;day=numeric;timeZoneName=longGeneric
+en-GB	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=longGeneric	1799161629123	15:07:09 GMT+00:00	h2L1m2L1s2L1z9	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=longGeneric
+en-GB	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=longGeneric	1815646830456	10:20:30 GMT+00:00	h2L1m2L1s2L1z9	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=longGeneric
+en-GB	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	15:07 UTC	h2L1m2L1z3	
+en-GB	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	10:20 UTC	h2L1m2L1z3	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=short
+en-GB	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	15:07 Coordinated Universal Time	h2L1m2L1z26	
+en-GB	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	10:20 Coordinated Universal Time	h2L1m2L1z26	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=long
+en-GB	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	15:07 GMT+0	h2L1m2L1z5	
+en-GB	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	10:20 GMT+0	h2L1m2L1z5	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortOffset
+en-GB	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	15:07 GMT+00:00	h2L1m2L1z9	
+en-GB	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	10:20 GMT+00:00	h2L1m2L1z9	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longOffset
+en-GB	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	15:07 GMT+0	h2L1m2L1z5	
+en-GB	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	10:20 GMT+0	h2L1m2L1z5	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortGeneric
+en-GB	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	15:07 GMT+00:00	h2L1m2L1z9	
+en-GB	timeZone=UTC;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	10:20 GMT+00:00	h2L1m2L1z9	locale=en-GB;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longGeneric
+en-GB	timeZone=UTC;dateStyle=full;timeStyle=full	1799161629123	Tuesday, 5 January 2027 at 15:07:09 Coordinated Universal Time	W7L2d1L1M7L1y4L4h2L1m2L1s2L1z26	
+en-GB	timeZone=UTC;dateStyle=medium;timeStyle=short	1815609600000	15 Jul 2027, 00:00	d2L1M3L1y4L2h2L1m2	locale=en-GB;hourCycle=h23;hour12=false;dateStyle=medium;timeStyle=short
+en-GB	timeZone=UTC;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1796299200000	03/12/2026, 12:00:00	d2L1M2L1y4L2h2L1m2L1s2	
+en-GB	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	16:07 CET	h2L1m2L1z3	locale=en-GB;timeZone=Europe/Berlin;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=short
+en-GB	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	12:20 CEST	h2L1m2L1z4	
+en-GB	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	16:07 Central European Standard Time	h2L1m2L1z30	locale=en-GB;timeZone=Europe/Berlin;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=long
+en-GB	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	12:20 Central European Summer Time	h2L1m2L1z28	
+en-GB	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	16:07 GMT+1	h2L1m2L1z5	locale=en-GB;timeZone=Europe/Berlin;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortOffset
+en-GB	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	12:20 GMT+2	h2L1m2L1z5	
+en-GB	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	16:07 GMT+01:00	h2L1m2L1z9	locale=en-GB;timeZone=Europe/Berlin;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longOffset
+en-GB	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	12:20 GMT+02:00	h2L1m2L1z9	
+en-GB	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	16:07 CET	h2L1m2L1z3	locale=en-GB;timeZone=Europe/Berlin;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortGeneric
+en-GB	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	12:20 CET	h2L1m2L1z3	
+en-GB	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	16:07 Central European Time	h2L1m2L1z21	locale=en-GB;timeZone=Europe/Berlin;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longGeneric
+en-GB	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	12:20 Central European Time	h2L1m2L1z21	
+en-GB	timeZone=Europe/Berlin;dateStyle=full;timeStyle=full	1799161629123	Tuesday, 5 January 2027 at 16:07:09 Central European Standard Time	W7L2d1L1M7L1y4L4h2L1m2L1s2L1z30	locale=en-GB;timeZone=Europe/Berlin;hourCycle=h23;hour12=false;dateStyle=full;timeStyle=full
+en-GB	timeZone=Europe/Berlin;dateStyle=full;timeStyle=full	1815646830456	Thursday, 15 July 2027 at 12:20:30 Central European Summer Time	W8L2d2L1M4L1y4L4h2L1m2L1s2L1z28	
+en-GB	timeZone=Europe/Berlin;dateStyle=medium;timeStyle=short	1799161629123	5 Jan 2027, 16:07	d1L1M3L1y4L2h2L1m2	locale=en-GB;timeZone=Europe/Berlin;hourCycle=h23;hour12=false;dateStyle=medium;timeStyle=short
+en-GB	timeZone=Europe/Berlin;dateStyle=medium;timeStyle=short	1815646830456	15 Jul 2027, 12:20	d2L1M3L1y4L2h2L1m2	
+en-GB	timeZone=Europe/Berlin;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	05/01/2027, 16:07:09	d2L1M2L1y4L2h2L1m2L1s2	locale=en-GB;timeZone=Europe/Berlin;hourCycle=h23;hour12=false;year=numeric;month=2-digit;day=2-digit;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	timeZone=Europe/Berlin;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	15/07/2027, 12:20:30	d2L1M2L1y4L2h2L1m2L1s2	
+en-GB	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	10:07 GMT-5	h2L1m2L1z5	locale=en-GB;timeZone=America/New_York;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=short
+en-GB	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	06:20 GMT-4	h2L1m2L1z5	
+en-GB	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	10:07 Eastern Standard Time	h2L1m2L1z21	locale=en-GB;timeZone=America/New_York;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=long
+en-GB	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	06:20 Eastern Daylight Time	h2L1m2L1z21	
+en-GB	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	10:07 GMT-5	h2L1m2L1z5	locale=en-GB;timeZone=America/New_York;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortOffset
+en-GB	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	06:20 GMT-4	h2L1m2L1z5	
+en-GB	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	10:07 GMT-05:00	h2L1m2L1z9	locale=en-GB;timeZone=America/New_York;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longOffset
+en-GB	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	06:20 GMT-04:00	h2L1m2L1z9	
+en-GB	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	10:07 New York Time	h2L1m2L1z13	locale=en-GB;timeZone=America/New_York;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortGeneric
+en-GB	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	06:20 New York Time	h2L1m2L1z13	
+en-GB	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	10:07 Eastern Time	h2L1m2L1z12	locale=en-GB;timeZone=America/New_York;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longGeneric
+en-GB	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	06:20 Eastern Time	h2L1m2L1z12	
+en-GB	timeZone=America/New_York;dateStyle=full;timeStyle=full	1799161629123	Tuesday, 5 January 2027 at 10:07:09 Eastern Standard Time	W7L2d1L1M7L1y4L4h2L1m2L1s2L1z21	locale=en-GB;timeZone=America/New_York;hourCycle=h23;hour12=false;dateStyle=full;timeStyle=full
+en-GB	timeZone=America/New_York;dateStyle=full;timeStyle=full	1815646830456	Thursday, 15 July 2027 at 06:20:30 Eastern Daylight Time	W8L2d2L1M4L1y4L4h2L1m2L1s2L1z21	
+en-GB	timeZone=America/New_York;dateStyle=medium;timeStyle=short	1799161629123	5 Jan 2027, 10:07	d1L1M3L1y4L2h2L1m2	locale=en-GB;timeZone=America/New_York;hourCycle=h23;hour12=false;dateStyle=medium;timeStyle=short
+en-GB	timeZone=America/New_York;dateStyle=medium;timeStyle=short	1815646830456	15 Jul 2027, 06:20	d2L1M3L1y4L2h2L1m2	
+en-GB	timeZone=America/New_York;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	05/01/2027, 10:07:09	d2L1M2L1y4L2h2L1m2L1s2	locale=en-GB;timeZone=America/New_York;hourCycle=h23;hour12=false;year=numeric;month=2-digit;day=2-digit;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	timeZone=America/New_York;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	15/07/2027, 06:20:30	d2L1M2L1y4L2h2L1m2L1s2	
+en-GB	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	20:37 GMT+5:30	h2L1m2L1z8	locale=en-GB;timeZone=Asia/Calcutta;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=short
+en-GB	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	15:50 GMT+5:30	h2L1m2L1z8	
+en-GB	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	20:37 India Standard Time	h2L1m2L1z19	locale=en-GB;timeZone=Asia/Calcutta;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=long
+en-GB	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	15:50 India Standard Time	h2L1m2L1z19	
+en-GB	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	20:37 GMT+5:30	h2L1m2L1z8	locale=en-GB;timeZone=Asia/Calcutta;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortOffset
+en-GB	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	15:50 GMT+5:30	h2L1m2L1z8	
+en-GB	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	20:37 GMT+05:30	h2L1m2L1z9	locale=en-GB;timeZone=Asia/Calcutta;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longOffset
+en-GB	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	15:50 GMT+05:30	h2L1m2L1z9	
+en-GB	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	20:37 India Time	h2L1m2L1z10	locale=en-GB;timeZone=Asia/Calcutta;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortGeneric
+en-GB	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	15:50 India Time	h2L1m2L1z10	
+en-GB	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	20:37 India Standard Time	h2L1m2L1z19	locale=en-GB;timeZone=Asia/Calcutta;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longGeneric
+en-GB	timeZone=Asia/Kolkata;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	15:50 India Standard Time	h2L1m2L1z19	
+en-GB	timeZone=Asia/Kolkata;dateStyle=full;timeStyle=full	1799161629123	Tuesday, 5 January 2027 at 20:37:09 India Standard Time	W7L2d1L1M7L1y4L4h2L1m2L1s2L1z19	locale=en-GB;timeZone=Asia/Calcutta;hourCycle=h23;hour12=false;dateStyle=full;timeStyle=full
+en-GB	timeZone=Asia/Kolkata;dateStyle=full;timeStyle=full	1815646830456	Thursday, 15 July 2027 at 15:50:30 India Standard Time	W8L2d2L1M4L1y4L4h2L1m2L1s2L1z19	
+en-GB	timeZone=Asia/Kolkata;dateStyle=medium;timeStyle=short	1799161629123	5 Jan 2027, 20:37	d1L1M3L1y4L2h2L1m2	locale=en-GB;timeZone=Asia/Calcutta;hourCycle=h23;hour12=false;dateStyle=medium;timeStyle=short
+en-GB	timeZone=Asia/Kolkata;dateStyle=medium;timeStyle=short	1815646830456	15 Jul 2027, 15:50	d2L1M3L1y4L2h2L1m2	
+en-GB	timeZone=Asia/Kolkata;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	05/01/2027, 20:37:09	d2L1M2L1y4L2h2L1m2L1s2	locale=en-GB;timeZone=Asia/Calcutta;hourCycle=h23;hour12=false;year=numeric;month=2-digit;day=2-digit;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	timeZone=Asia/Kolkata;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	15/07/2027, 15:50:30	d2L1M2L1y4L2h2L1m2L1s2	
+en-GB	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	20:37 GMT+5:30	h2L1m2L1z8	locale=en-GB;timeZone=+05:30;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=short
+en-GB	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	15:50 GMT+5:30	h2L1m2L1z8	
+en-GB	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	20:37 GMT+05:30	h2L1m2L1z9	locale=en-GB;timeZone=+05:30;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=long
+en-GB	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	15:50 GMT+05:30	h2L1m2L1z9	
+en-GB	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	20:37 GMT+5:30	h2L1m2L1z8	locale=en-GB;timeZone=+05:30;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortOffset
+en-GB	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	15:50 GMT+5:30	h2L1m2L1z8	
+en-GB	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	20:37 GMT+05:30	h2L1m2L1z9	locale=en-GB;timeZone=+05:30;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longOffset
+en-GB	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	15:50 GMT+05:30	h2L1m2L1z9	
+en-GB	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	20:37 GMT+5:30	h2L1m2L1z8	locale=en-GB;timeZone=+05:30;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortGeneric
+en-GB	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	15:50 GMT+5:30	h2L1m2L1z8	
+en-GB	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	20:37 GMT+05:30	h2L1m2L1z9	locale=en-GB;timeZone=+05:30;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longGeneric
+en-GB	timeZone=+05:30;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	15:50 GMT+05:30	h2L1m2L1z9	
+en-GB	timeZone=+05:30;dateStyle=full;timeStyle=full	1799161629123	Tuesday, 5 January 2027 at 20:37:09 GMT+05:30	W7L2d1L1M7L1y4L4h2L1m2L1s2L1z9	locale=en-GB;timeZone=+05:30;hourCycle=h23;hour12=false;dateStyle=full;timeStyle=full
+en-GB	timeZone=+05:30;dateStyle=full;timeStyle=full	1815646830456	Thursday, 15 July 2027 at 15:50:30 GMT+05:30	W8L2d2L1M4L1y4L4h2L1m2L1s2L1z9	
+en-GB	timeZone=+05:30;dateStyle=medium;timeStyle=short	1799161629123	5 Jan 2027, 20:37	d1L1M3L1y4L2h2L1m2	locale=en-GB;timeZone=+05:30;hourCycle=h23;hour12=false;dateStyle=medium;timeStyle=short
+en-GB	timeZone=+05:30;dateStyle=medium;timeStyle=short	1815646830456	15 Jul 2027, 15:50	d2L1M3L1y4L2h2L1m2	
+en-GB	timeZone=+05:30;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	05/01/2027, 20:37:09	d2L1M2L1y4L2h2L1m2L1s2	locale=en-GB;timeZone=+05:30;hourCycle=h23;hour12=false;year=numeric;month=2-digit;day=2-digit;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	timeZone=+05:30;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	15/07/2027, 15:50:30	d2L1M2L1y4L2h2L1m2L1s2	
+en-GB	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	07:07 GMT-8	h2L1m2L1z5	locale=en-GB;timeZone=-08:00;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=short
+en-GB	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	02:20 GMT-8	h2L1m2L1z5	
+en-GB	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	07:07 GMT-08:00	h2L1m2L1z9	locale=en-GB;timeZone=-08:00;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=long
+en-GB	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	02:20 GMT-08:00	h2L1m2L1z9	
+en-GB	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	07:07 GMT-8	h2L1m2L1z5	locale=en-GB;timeZone=-08:00;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortOffset
+en-GB	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	02:20 GMT-8	h2L1m2L1z5	
+en-GB	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	07:07 GMT-08:00	h2L1m2L1z9	locale=en-GB;timeZone=-08:00;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longOffset
+en-GB	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	02:20 GMT-08:00	h2L1m2L1z9	
+en-GB	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	07:07 GMT-8	h2L1m2L1z5	locale=en-GB;timeZone=-08:00;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortGeneric
+en-GB	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	02:20 GMT-8	h2L1m2L1z5	
+en-GB	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	07:07 GMT-08:00	h2L1m2L1z9	locale=en-GB;timeZone=-08:00;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longGeneric
+en-GB	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	02:20 GMT-08:00	h2L1m2L1z9	
+en-GB	timeZone=-08:00;dateStyle=full;timeStyle=full	1799161629123	Tuesday, 5 January 2027 at 07:07:09 GMT-08:00	W7L2d1L1M7L1y4L4h2L1m2L1s2L1z9	locale=en-GB;timeZone=-08:00;hourCycle=h23;hour12=false;dateStyle=full;timeStyle=full
+en-GB	timeZone=-08:00;dateStyle=full;timeStyle=full	1815646830456	Thursday, 15 July 2027 at 02:20:30 GMT-08:00	W8L2d2L1M4L1y4L4h2L1m2L1s2L1z9	
+en-GB	timeZone=-08:00;dateStyle=medium;timeStyle=short	1799161629123	5 Jan 2027, 07:07	d1L1M3L1y4L2h2L1m2	locale=en-GB;timeZone=-08:00;hourCycle=h23;hour12=false;dateStyle=medium;timeStyle=short
+en-GB	timeZone=-08:00;dateStyle=medium;timeStyle=short	1815646830456	15 Jul 2027, 02:20	d2L1M3L1y4L2h2L1m2	
+en-GB	timeZone=-08:00;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	05/01/2027, 07:07:09	d2L1M2L1y4L2h2L1m2L1s2	locale=en-GB;timeZone=-08:00;hourCycle=h23;hour12=false;year=numeric;month=2-digit;day=2-digit;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	timeZone=-08:00;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	15/07/2027, 02:20:30	d2L1M2L1y4L2h2L1m2L1s2	
+en-GB	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	15:07 GMT	h2L1m2L1z3	locale=en-GB;timeZone=Europe/London;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=short
+en-GB	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	11:20 BST	h2L1m2L1z3	
+en-GB	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	15:07 Greenwich Mean Time	h2L1m2L1z19	locale=en-GB;timeZone=Europe/London;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=long
+en-GB	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	11:20 British Summer Time	h2L1m2L1z19	
+en-GB	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	15:07 GMT+0	h2L1m2L1z5	locale=en-GB;timeZone=Europe/London;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortOffset
+en-GB	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	11:20 GMT+1	h2L1m2L1z5	
+en-GB	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	15:07 GMT+00:00	h2L1m2L1z9	locale=en-GB;timeZone=Europe/London;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longOffset
+en-GB	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	11:20 GMT+01:00	h2L1m2L1z9	
+en-GB	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	15:07 United Kingdom Time	h2L1m2L1z19	locale=en-GB;timeZone=Europe/London;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortGeneric
+en-GB	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	11:20 United Kingdom Time	h2L1m2L1z19	
+en-GB	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	15:07 United Kingdom Time	h2L1m2L1z19	locale=en-GB;timeZone=Europe/London;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longGeneric
+en-GB	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	11:20 United Kingdom Time	h2L1m2L1z19	
+en-GB	timeZone=Europe/London;dateStyle=full;timeStyle=full	1799161629123	Tuesday, 5 January 2027 at 15:07:09 Greenwich Mean Time	W7L2d1L1M7L1y4L4h2L1m2L1s2L1z19	locale=en-GB;timeZone=Europe/London;hourCycle=h23;hour12=false;dateStyle=full;timeStyle=full
+en-GB	timeZone=Europe/London;dateStyle=full;timeStyle=full	1815646830456	Thursday, 15 July 2027 at 11:20:30 British Summer Time	W8L2d2L1M4L1y4L4h2L1m2L1s2L1z19	
+en-GB	timeZone=Europe/London;dateStyle=medium;timeStyle=short	1799161629123	5 Jan 2027, 15:07	d1L1M3L1y4L2h2L1m2	locale=en-GB;timeZone=Europe/London;hourCycle=h23;hour12=false;dateStyle=medium;timeStyle=short
+en-GB	timeZone=Europe/London;dateStyle=medium;timeStyle=short	1815646830456	15 Jul 2027, 11:20	d2L1M3L1y4L2h2L1m2	
+en-GB	timeZone=Europe/London;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	05/01/2027, 15:07:09	d2L1M2L1y4L2h2L1m2L1s2	locale=en-GB;timeZone=Europe/London;hourCycle=h23;hour12=false;year=numeric;month=2-digit;day=2-digit;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	timeZone=Europe/London;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	15/07/2027, 11:20:30	d2L1M2L1y4L2h2L1m2L1s2	
+en-GB	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	02:07 GMT+11	h2L1m2L1z6	locale=en-GB;timeZone=Australia/Sydney;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=short
+en-GB	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	20:20 GMT+10	h2L1m2L1z6	
+en-GB	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	02:07 Australian Eastern Daylight Time	h2L1m2L1z32	locale=en-GB;timeZone=Australia/Sydney;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=long
+en-GB	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	20:20 Australian Eastern Standard Time	h2L1m2L1z32	
+en-GB	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	02:07 GMT+11	h2L1m2L1z6	locale=en-GB;timeZone=Australia/Sydney;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortOffset
+en-GB	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	20:20 GMT+10	h2L1m2L1z6	
+en-GB	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	02:07 GMT+11:00	h2L1m2L1z9	locale=en-GB;timeZone=Australia/Sydney;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longOffset
+en-GB	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	20:20 GMT+10:00	h2L1m2L1z9	
+en-GB	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	02:07 Sydney Time	h2L1m2L1z11	locale=en-GB;timeZone=Australia/Sydney;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortGeneric
+en-GB	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	20:20 Sydney Time	h2L1m2L1z11	
+en-GB	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	02:07 Australian Eastern Time	h2L1m2L1z23	locale=en-GB;timeZone=Australia/Sydney;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longGeneric
+en-GB	timeZone=Australia/Sydney;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	20:20 Australian Eastern Time	h2L1m2L1z23	
+en-GB	timeZone=Australia/Sydney;dateStyle=full;timeStyle=full	1799161629123	Wednesday, 6 January 2027 at 02:07:09 Australian Eastern Daylight Time	W9L2d1L1M7L1y4L4h2L1m2L1s2L1z32	locale=en-GB;timeZone=Australia/Sydney;hourCycle=h23;hour12=false;dateStyle=full;timeStyle=full
+en-GB	timeZone=Australia/Sydney;dateStyle=full;timeStyle=full	1815646830456	Thursday, 15 July 2027 at 20:20:30 Australian Eastern Standard Time	W8L2d2L1M4L1y4L4h2L1m2L1s2L1z32	
+en-GB	timeZone=Australia/Sydney;dateStyle=medium;timeStyle=short	1799161629123	6 Jan 2027, 02:07	d1L1M3L1y4L2h2L1m2	locale=en-GB;timeZone=Australia/Sydney;hourCycle=h23;hour12=false;dateStyle=medium;timeStyle=short
+en-GB	timeZone=Australia/Sydney;dateStyle=medium;timeStyle=short	1815646830456	15 Jul 2027, 20:20	d2L1M3L1y4L2h2L1m2	
+en-GB	timeZone=Australia/Sydney;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	06/01/2027, 02:07:09	d2L1M2L1y4L2h2L1m2L1s2	locale=en-GB;timeZone=Australia/Sydney;hourCycle=h23;hour12=false;year=numeric;month=2-digit;day=2-digit;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	timeZone=Australia/Sydney;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	15/07/2027, 20:20:30	d2L1M2L1y4L2h2L1m2L1s2	
+en-GB	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	20:52 GMT+5:45	h2L1m2L1z8	locale=en-GB;timeZone=Asia/Katmandu;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=short
+en-GB	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	16:05 GMT+5:45	h2L1m2L1z8	
+en-GB	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	20:52 Nepal Time	h2L1m2L1z10	locale=en-GB;timeZone=Asia/Katmandu;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=long
+en-GB	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	16:05 Nepal Time	h2L1m2L1z10	
+en-GB	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	20:52 GMT+5:45	h2L1m2L1z8	locale=en-GB;timeZone=Asia/Katmandu;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortOffset
+en-GB	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	16:05 GMT+5:45	h2L1m2L1z8	
+en-GB	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	20:52 GMT+05:45	h2L1m2L1z9	locale=en-GB;timeZone=Asia/Katmandu;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longOffset
+en-GB	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	16:05 GMT+05:45	h2L1m2L1z9	
+en-GB	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	20:52 Nepal Time	h2L1m2L1z10	locale=en-GB;timeZone=Asia/Katmandu;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortGeneric
+en-GB	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	16:05 Nepal Time	h2L1m2L1z10	
+en-GB	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	20:52 Nepal Time	h2L1m2L1z10	locale=en-GB;timeZone=Asia/Katmandu;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longGeneric
+en-GB	timeZone=Asia/Kathmandu;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	16:05 Nepal Time	h2L1m2L1z10	
+en-GB	timeZone=Asia/Kathmandu;dateStyle=full;timeStyle=full	1799161629123	Tuesday, 5 January 2027 at 20:52:09 Nepal Time	W7L2d1L1M7L1y4L4h2L1m2L1s2L1z10	locale=en-GB;timeZone=Asia/Katmandu;hourCycle=h23;hour12=false;dateStyle=full;timeStyle=full
+en-GB	timeZone=Asia/Kathmandu;dateStyle=full;timeStyle=full	1815646830456	Thursday, 15 July 2027 at 16:05:30 Nepal Time	W8L2d2L1M4L1y4L4h2L1m2L1s2L1z10	
+en-GB	timeZone=Asia/Kathmandu;dateStyle=medium;timeStyle=short	1799161629123	5 Jan 2027, 20:52	d1L1M3L1y4L2h2L1m2	locale=en-GB;timeZone=Asia/Katmandu;hourCycle=h23;hour12=false;dateStyle=medium;timeStyle=short
+en-GB	timeZone=Asia/Kathmandu;dateStyle=medium;timeStyle=short	1815646830456	15 Jul 2027, 16:05	d2L1M3L1y4L2h2L1m2	
+en-GB	timeZone=Asia/Kathmandu;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	05/01/2027, 20:52:09	d2L1M2L1y4L2h2L1m2L1s2	locale=en-GB;timeZone=Asia/Katmandu;hourCycle=h23;hour12=false;year=numeric;month=2-digit;day=2-digit;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	timeZone=Asia/Kathmandu;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	15/07/2027, 16:05:30	d2L1M2L1y4L2h2L1m2L1s2	
+en-GB	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	12:07 GMT-3	h2L1m2L1z5	locale=en-GB;timeZone=America/Sao_Paulo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=short
+en-GB	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	07:20 GMT-3	h2L1m2L1z5	
+en-GB	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	12:07 Brasilia Standard Time	h2L1m2L1z22	locale=en-GB;timeZone=America/Sao_Paulo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=long
+en-GB	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	07:20 Brasilia Standard Time	h2L1m2L1z22	
+en-GB	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	12:07 GMT-3	h2L1m2L1z5	locale=en-GB;timeZone=America/Sao_Paulo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortOffset
+en-GB	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	07:20 GMT-3	h2L1m2L1z5	
+en-GB	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	12:07 GMT-03:00	h2L1m2L1z9	locale=en-GB;timeZone=America/Sao_Paulo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longOffset
+en-GB	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	07:20 GMT-03:00	h2L1m2L1z9	
+en-GB	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	12:07 São Paulo Time	h2L1m2L1z14	locale=en-GB;timeZone=America/Sao_Paulo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortGeneric
+en-GB	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	07:20 São Paulo Time	h2L1m2L1z14	
+en-GB	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	12:07 Brasilia Standard Time	h2L1m2L1z22	locale=en-GB;timeZone=America/Sao_Paulo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longGeneric
+en-GB	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	07:20 Brasilia Standard Time	h2L1m2L1z22	
+en-GB	timeZone=America/Sao_Paulo;dateStyle=full;timeStyle=full	1799161629123	Tuesday, 5 January 2027 at 12:07:09 Brasilia Standard Time	W7L2d1L1M7L1y4L4h2L1m2L1s2L1z22	locale=en-GB;timeZone=America/Sao_Paulo;hourCycle=h23;hour12=false;dateStyle=full;timeStyle=full
+en-GB	timeZone=America/Sao_Paulo;dateStyle=full;timeStyle=full	1815646830456	Thursday, 15 July 2027 at 07:20:30 Brasilia Standard Time	W8L2d2L1M4L1y4L4h2L1m2L1s2L1z22	
+en-GB	timeZone=America/Sao_Paulo;dateStyle=medium;timeStyle=short	1799161629123	5 Jan 2027, 12:07	d1L1M3L1y4L2h2L1m2	locale=en-GB;timeZone=America/Sao_Paulo;hourCycle=h23;hour12=false;dateStyle=medium;timeStyle=short
+en-GB	timeZone=America/Sao_Paulo;dateStyle=medium;timeStyle=short	1815646830456	15 Jul 2027, 07:20	d2L1M3L1y4L2h2L1m2	
+en-GB	timeZone=America/Sao_Paulo;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	05/01/2027, 12:07:09	d2L1M2L1y4L2h2L1m2L1s2	locale=en-GB;timeZone=America/Sao_Paulo;hourCycle=h23;hour12=false;year=numeric;month=2-digit;day=2-digit;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	timeZone=America/Sao_Paulo;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	15/07/2027, 07:20:30	d2L1M2L1y4L2h2L1m2L1s2	
+en-GB	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	00:07 GMT+9	h2L1m2L1z5	locale=en-GB;timeZone=Asia/Tokyo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=short
+en-GB	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	19:20 GMT+9	h2L1m2L1z5	
+en-GB	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	00:07 Japan Standard Time	h2L1m2L1z19	locale=en-GB;timeZone=Asia/Tokyo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=long
+en-GB	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	19:20 Japan Standard Time	h2L1m2L1z19	
+en-GB	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	00:07 GMT+9	h2L1m2L1z5	locale=en-GB;timeZone=Asia/Tokyo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortOffset
+en-GB	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	19:20 GMT+9	h2L1m2L1z5	
+en-GB	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	00:07 GMT+09:00	h2L1m2L1z9	locale=en-GB;timeZone=Asia/Tokyo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longOffset
+en-GB	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	19:20 GMT+09:00	h2L1m2L1z9	
+en-GB	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	00:07 Japan Time	h2L1m2L1z10	locale=en-GB;timeZone=Asia/Tokyo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortGeneric
+en-GB	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	19:20 Japan Time	h2L1m2L1z10	
+en-GB	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	00:07 Japan Standard Time	h2L1m2L1z19	locale=en-GB;timeZone=Asia/Tokyo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longGeneric
+en-GB	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	19:20 Japan Standard Time	h2L1m2L1z19	
+en-GB	timeZone=Asia/Tokyo;dateStyle=full;timeStyle=full	1799161629123	Wednesday, 6 January 2027 at 00:07:09 Japan Standard Time	W9L2d1L1M7L1y4L4h2L1m2L1s2L1z19	locale=en-GB;timeZone=Asia/Tokyo;hourCycle=h23;hour12=false;dateStyle=full;timeStyle=full
+en-GB	timeZone=Asia/Tokyo;dateStyle=full;timeStyle=full	1815646830456	Thursday, 15 July 2027 at 19:20:30 Japan Standard Time	W8L2d2L1M4L1y4L4h2L1m2L1s2L1z19	
+en-GB	timeZone=Asia/Tokyo;dateStyle=medium;timeStyle=short	1799161629123	6 Jan 2027, 00:07	d1L1M3L1y4L2h2L1m2	locale=en-GB;timeZone=Asia/Tokyo;hourCycle=h23;hour12=false;dateStyle=medium;timeStyle=short
+en-GB	timeZone=Asia/Tokyo;dateStyle=medium;timeStyle=short	1815646830456	15 Jul 2027, 19:20	d2L1M3L1y4L2h2L1m2	
+en-GB	timeZone=Asia/Tokyo;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	06/01/2027, 00:07:09	d2L1M2L1y4L2h2L1m2L1s2	locale=en-GB;timeZone=Asia/Tokyo;hourCycle=h23;hour12=false;year=numeric;month=2-digit;day=2-digit;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	timeZone=Asia/Tokyo;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	15/07/2027, 19:20:30	d2L1M2L1y4L2h2L1m2L1s2	
+en-GB	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	04:07 GMT+13	h2L1m2L1z6	locale=en-GB;timeZone=Pacific/Auckland;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=short
+en-GB	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	22:20 GMT+12	h2L1m2L1z6	
+en-GB	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	04:07 New Zealand Daylight Time	h2L1m2L1z25	locale=en-GB;timeZone=Pacific/Auckland;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=long
+en-GB	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	22:20 New Zealand Standard Time	h2L1m2L1z25	
+en-GB	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	04:07 GMT+13	h2L1m2L1z6	locale=en-GB;timeZone=Pacific/Auckland;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortOffset
+en-GB	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	22:20 GMT+12	h2L1m2L1z6	
+en-GB	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	04:07 GMT+13:00	h2L1m2L1z9	locale=en-GB;timeZone=Pacific/Auckland;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longOffset
+en-GB	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	22:20 GMT+12:00	h2L1m2L1z9	
+en-GB	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	04:07 New Zealand Time	h2L1m2L1z16	locale=en-GB;timeZone=Pacific/Auckland;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortGeneric
+en-GB	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	22:20 New Zealand Time	h2L1m2L1z16	
+en-GB	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	04:07 New Zealand Time	h2L1m2L1z16	locale=en-GB;timeZone=Pacific/Auckland;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longGeneric
+en-GB	timeZone=Pacific/Auckland;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	22:20 New Zealand Time	h2L1m2L1z16	
+en-GB	timeZone=Pacific/Auckland;dateStyle=full;timeStyle=full	1799161629123	Wednesday, 6 January 2027 at 04:07:09 New Zealand Daylight Time	W9L2d1L1M7L1y4L4h2L1m2L1s2L1z25	locale=en-GB;timeZone=Pacific/Auckland;hourCycle=h23;hour12=false;dateStyle=full;timeStyle=full
+en-GB	timeZone=Pacific/Auckland;dateStyle=full;timeStyle=full	1815646830456	Thursday, 15 July 2027 at 22:20:30 New Zealand Standard Time	W8L2d2L1M4L1y4L4h2L1m2L1s2L1z25	
+en-GB	timeZone=Pacific/Auckland;dateStyle=medium;timeStyle=short	1799161629123	6 Jan 2027, 04:07	d1L1M3L1y4L2h2L1m2	locale=en-GB;timeZone=Pacific/Auckland;hourCycle=h23;hour12=false;dateStyle=medium;timeStyle=short
+en-GB	timeZone=Pacific/Auckland;dateStyle=medium;timeStyle=short	1815646830456	15 Jul 2027, 22:20	d2L1M3L1y4L2h2L1m2	
+en-GB	timeZone=Pacific/Auckland;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	06/01/2027, 04:07:09	d2L1M2L1y4L2h2L1m2L1s2	locale=en-GB;timeZone=Pacific/Auckland;hourCycle=h23;hour12=false;year=numeric;month=2-digit;day=2-digit;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	timeZone=Pacific/Auckland;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	15/07/2027, 22:20:30	d2L1M2L1y4L2h2L1m2L1s2	
+en-GB	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=short	1799161629123	17:07 EET	h2L1m2L1z3	locale=en-GB;timeZone=Africa/Cairo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=short
+en-GB	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=short	1815646830456	13:20 EEST	h2L1m2L1z4	
+en-GB	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=long	1799161629123	17:07 Eastern European Standard Time	h2L1m2L1z30	locale=en-GB;timeZone=Africa/Cairo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=long
+en-GB	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=long	1815646830456	13:20 Eastern European Summer Time	h2L1m2L1z28	
+en-GB	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	17:07 GMT+2	h2L1m2L1z5	locale=en-GB;timeZone=Africa/Cairo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortOffset
+en-GB	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	13:20 GMT+3	h2L1m2L1z5	
+en-GB	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=longOffset	1799161629123	17:07 GMT+02:00	h2L1m2L1z9	locale=en-GB;timeZone=Africa/Cairo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longOffset
+en-GB	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=longOffset	1815646830456	13:20 GMT+03:00	h2L1m2L1z9	
+en-GB	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1799161629123	17:07 EET	h2L1m2L1z3	locale=en-GB;timeZone=Africa/Cairo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=shortGeneric
+en-GB	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=shortGeneric	1815646830456	13:20 EET	h2L1m2L1z3	
+en-GB	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	17:07 Eastern European Time	h2L1m2L1z21	locale=en-GB;timeZone=Africa/Cairo;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;timeZoneName=longGeneric
+en-GB	timeZone=Africa/Cairo;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	13:20 Eastern European Time	h2L1m2L1z21	
+en-GB	timeZone=Africa/Cairo;dateStyle=full;timeStyle=full	1799161629123	Tuesday, 5 January 2027 at 17:07:09 Eastern European Standard Time	W7L2d1L1M7L1y4L4h2L1m2L1s2L1z30	locale=en-GB;timeZone=Africa/Cairo;hourCycle=h23;hour12=false;dateStyle=full;timeStyle=full
+en-GB	timeZone=Africa/Cairo;dateStyle=full;timeStyle=full	1815646830456	Thursday, 15 July 2027 at 13:20:30 Eastern European Summer Time	W8L2d2L1M4L1y4L4h2L1m2L1s2L1z28	
+en-GB	timeZone=Africa/Cairo;dateStyle=medium;timeStyle=short	1799161629123	5 Jan 2027, 17:07	d1L1M3L1y4L2h2L1m2	locale=en-GB;timeZone=Africa/Cairo;hourCycle=h23;hour12=false;dateStyle=medium;timeStyle=short
+en-GB	timeZone=Africa/Cairo;dateStyle=medium;timeStyle=short	1815646830456	15 Jul 2027, 13:20	d2L1M3L1y4L2h2L1m2	
+en-GB	timeZone=Africa/Cairo;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	05/01/2027, 17:07:09	d2L1M2L1y4L2h2L1m2L1s2	locale=en-GB;timeZone=Africa/Cairo;hourCycle=h23;hour12=false;year=numeric;month=2-digit;day=2-digit;hour=2-digit;minute=2-digit;second=2-digit
+en-GB	timeZone=Africa/Cairo;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	15/07/2027, 13:20:30	d2L1M2L1y4L2h2L1m2L1s2	
+en	timeStyle=full	1815609600000	12:00:00 AM Coordinated Universal Time	h2L1m2L1s2L1p2L1z26	locale=en;hourCycle=h12;hour12=true;timeStyle=full
+en	dateStyle=long;timeStyle=medium	1796299200000	December 3, 2026 at 12:00:00 PM	M8L1d1L2y4L4h2L1m2L1s2L1p2	
+en		1780995903007	6/9/2026	M1L1d1L1y4	locale=en;year=numeric;month=numeric;day=numeric
+en	year=numeric	1805068799999	2027	y4	
+en	year=2-digit	1825039800000	27	y2	locale=en;year=2-digit
+en	weekday=short	1799161629123	Tue	W3	
+en	weekday=short;year=numeric	1815609600000	2027 Thu	y4L1W3	locale=en;weekday=short;year=numeric
+en	weekday=short;year=2-digit	1796299200000	Thu 26	W3L1y2	
+en	weekday=long	1780995903007	Tuesday	W7	locale=en;weekday=long
+en	weekday=long;year=numeric	1805068799999	2027 Sunday	y4L1W6	
+en	weekday=long;year=2-digit	1825039800000	27 Monday	y2L1W6	locale=en;weekday=long;year=2-digit
+en	weekday=narrow	1799161629123	T	W1	
+en	era=short;year=numeric;month=long;day=numeric	1815609600000	July 15, 2027 AD	M4L1d2L2y4L1G2	locale=en;era=short;year=numeric;month=long;day=numeric
+en	hour=numeric;minute=numeric	1796299200000	12:00 PM	h2L1m2L1p2	
+en	hour12=false;hour=numeric	1780995903007	09	h2	locale=en;hourCycle=h23;hour12=false;hour=2-digit
+en	hourCycle=h11;hour=numeric;minute=numeric;second=numeric	1805068799999	11:59:59 PM	h2L1m2L1s2L1p2	locale=en;hourCycle=h11;hour12=true;hour=numeric;minute=2-digit;second=2-digit
+en	hourCycle=h23;hour=2-digit;minute=2-digit	1825039800000	03:30	h2L1m2	locale=en;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit
+en	minute=2-digit	1799161629123	7	m1	
+en	fractionalSecondDigits=3	1815609600000	000	f3	locale=en;fractionalSecondDigits=3
+en	hour=numeric;dayPeriod=narrow	1796299200000	12 n	h2L1p1	
+en	month=short;day=numeric;hour=numeric	1780995903007	Jun 9, 9 AM	M3L1d1L2h1L1p2	locale=en;hourCycle=h12;hour12=true;month=short;day=numeric;hour=numeric
+en	weekday=short;month=long;day=numeric;hour=numeric	1805068799999	Sun, March 14 at 11 PM	W3L2M5L1d2L4h2L1p2	
+en	weekday=long;hour=numeric;minute=numeric	1825039800000	Monday 3:30 AM	W6L1h1L1m2L1p2	locale=en;hourCycle=h12;hour12=true;weekday=long;hour=numeric;minute=2-digit
+en	era=short;year=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	2027 AD, 3:07:09 PM	y4L1G2L2h1L1m2L1s2L1p2	
+en	month=long;day=numeric;year=numeric;hourCycle=h23;hour=numeric;minute=numeric	1815609600000	July 15, 2027 at 00:00	M4L1d2L2y4L4h2L1m2	locale=en;hourCycle=h23;hour12=false;year=numeric;month=long;day=numeric;hour=2-digit;minute=2-digit
+en	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=long	1799161629123	15:07:09 Coordinated Universal Time	h2L1m2L1s2L1z26	locale=en;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=long
+en	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=long	1815646830456	10:20:30 Coordinated Universal Time	h2L1m2L1s2L1z26	locale=en;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=long
+en	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=longOffset	1799161629123	15:07:09 GMT+00:00	h2L1m2L1s2L1z9	locale=en;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=longOffset
+en	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=longOffset	1815646830456	10:20:30 GMT+00:00	h2L1m2L1s2L1z9	locale=en;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=longOffset
+en	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=longGeneric	1799161629123	15:07:09 GMT+00:00	h2L1m2L1s2L1z9	locale=en;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=longGeneric
+en	hour=numeric;minute=numeric;second=numeric;hour12=false;timeZoneName=longGeneric	1815646830456	10:20:30 GMT+00:00	h2L1m2L1s2L1z9	locale=en;hourCycle=h23;hour12=false;hour=2-digit;minute=2-digit;second=2-digit;timeZoneName=longGeneric
+en	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	4:07 PM GMT+1	h1L1m2L1p2L1z5	
+en	timeZone=Europe/Berlin;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	12:20 PM GMT+2	h2L1m2L1p2L1z5	locale=en;timeZone=Europe/Berlin;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	10:07 AM Eastern Time	h2L1m2L1p2L1z12	
+en	timeZone=America/New_York;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	6:20 AM Eastern Time	h1L1m2L1p2L1z12	locale=en;timeZone=America/New_York;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en	timeZone=Asia/Kolkata;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/5/2027, 8:37:09 PM	M1L1d1L1y4L2h1L1m2L1s2L1p2	
+en	timeZone=Asia/Kolkata;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 3:50:30 PM	M1L1d2L1y4L2h1L1m2L1s2L1p2	locale=en;timeZone=Asia/Calcutta;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	7:07 AM GMT-8	h1L1m2L1p2L1z5	
+en	timeZone=-08:00;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	2:20 AM GMT-8	h1L1m2L1p2L1z5	locale=en;timeZone=-08:00;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	3:07 PM United Kingdom Time	h1L1m2L1p2L1z19	
+en	timeZone=Europe/London;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	11:20 AM United Kingdom Time	h2L1m2L1p2L1z19	locale=en;timeZone=Europe/London;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en	timeZone=Australia/Sydney;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/6/2027, 2:07:09 AM	M1L1d1L1y4L2h1L1m2L1s2L1p2	
+en	timeZone=Australia/Sydney;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 8:20:30 PM	M1L1d2L1y4L2h1L1m2L1s2L1p2	locale=en;timeZone=Australia/Sydney;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit
+en	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=shortOffset	1799161629123	12:07 PM GMT-3	h2L1m2L1p2L1z5	
+en	timeZone=America/Sao_Paulo;hour=numeric;minute=numeric;timeZoneName=shortOffset	1815646830456	7:20 AM GMT-3	h1L1m2L1p2L1z5	locale=en;timeZone=America/Sao_Paulo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=shortOffset
+en	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=longGeneric	1799161629123	12:07 AM Japan Standard Time	h2L1m2L1p2L1z19	
+en	timeZone=Asia/Tokyo;hour=numeric;minute=numeric;timeZoneName=longGeneric	1815646830456	7:20 PM Japan Standard Time	h1L1m2L1p2L1z19	locale=en;timeZone=Asia/Tokyo;hourCycle=h12;hour12=true;hour=numeric;minute=2-digit;timeZoneName=longGeneric
+en	timeZone=Pacific/Auckland;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1799161629123	1/6/2027, 4:07:09 AM	M1L1d1L1y4L2h1L1m2L1s2L1p2	
+en	timeZone=Pacific/Auckland;year=numeric;month=numeric;day=numeric;hour=numeric;minute=numeric;second=numeric	1815646830456	7/15/2027, 10:20:30 PM	M1L1d2L1y4L2h2L1m2L1s2L1p2	locale=en;timeZone=Pacific/Auckland;hourCycle=h12;hour12=true;year=numeric;month=numeric;day=numeric;hour=numeric;minute=2-digit;second=2-digit

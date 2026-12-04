@@ -6,7 +6,8 @@
 //! - `js-custom-elements` (`custom.rs`): the registry, reactions and `ElementInternals`;
 //! - `js-dom-traversal` (`traversal.rs`): `TreeWalker`, `importNode` and the members Lit-style
 //!   template code walks with;
-//! - `js-shadow-shim` (`shadow.rs`, `scope.rs`): `attachShadow` and sheets, as light DOM.
+//! - `js-shadow-shim` (`shadow.rs`, `scope.rs`): `attachShadow` and sheets, as light DOM;
+//! - `js-intl` (`intl.rs`, ADR 0021): the native English `Intl` and the `toLocale*String` family.
 
 use rquickjs::{Ctx, Result};
 
@@ -26,6 +27,11 @@ pub(crate) const TRAVERSAL: &[Member] = &[];
 pub(crate) const SHADOW: &[Member] = super::shadow::MEMBERS;
 #[cfg(not(feature = "js-shadow-shim"))]
 pub(crate) const SHADOW: &[Member] = &[];
+
+#[cfg(feature = "js-intl")]
+pub(crate) const INTL: &[Member] = super::intl::MEMBERS;
+#[cfg(not(feature = "js-intl"))]
+pub(crate) const INTL: &[Member] = &[];
 
 /// Installs the features' globals and prototype rows (after the base interfaces).
 #[allow(unused_variables)]
@@ -48,6 +54,8 @@ pub(crate) fn install(ctx: &Ctx, s: &std::rc::Rc<super::Shared>) -> Result<()> {
     super::traversal::install(ctx, s)?;
     #[cfg(feature = "js-shadow-shim")]
     super::shadow::install(ctx, s)?;
+    #[cfg(feature = "js-intl")]
+    super::intl::install(ctx, s)?;
     Ok(())
 }
 

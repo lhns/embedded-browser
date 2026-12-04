@@ -29,6 +29,7 @@ pub(super) struct HostEnv<'a, H> {
     pub(super) script_bytes: usize,
     pub(super) store_secret: Option<crate::StoreSecret>,
     pub(super) user_agent: &'a str,
+    pub(super) time_zone: &'a str,
 }
 
 impl<H: ScriptHost> HostEnv<'_, H> {
@@ -62,6 +63,7 @@ impl<H: ScriptHost> HostEnv<'_, H> {
             net: &mut io,
             now_ms: self.now_ms,
             user_agent: self.user_agent,
+            time_zone: self.time_zone,
             log: &mut log,
         };
         f(self.host, &mut cx)
@@ -110,6 +112,7 @@ impl Engine {
             script_bytes: self.config.limits.script_bytes,
             store_secret: self.config.store_secret,
             user_agent: &self.config.user_agent,
+            time_zone: &self.config.time_zone,
         };
         let t0 = Instant::now();
         let r = env.call(doc, f);

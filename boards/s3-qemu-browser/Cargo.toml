@@ -24,6 +24,8 @@ js-bench = ["js", "embedded-browser-js/bench"]
 js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
 # ES modules and inserted scripts (docs/js/j2-design.md, section 19). Off on the S3: flash.
 js-modules = ["js", "embedded-browser-js/js-modules"]
+# A native English `Intl` (ADR 0021). Off: flash (ADR 0021).
+js-intl = ["js", "embedded-browser-js/js-intl"]
 # The browser's store on the `storage` FAT partition (HTTP cache, cookies; with
 # js-lazy-functions also compiled scripts, read from there instead of RAM) and its secret in
 # NVS (docs/js/j2-design.md section 21). Off: no store, as before. Reboots in QEMU for now:

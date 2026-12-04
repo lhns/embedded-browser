@@ -8,9 +8,13 @@ mod alloc;
 #[cfg(feature = "js-lazy-functions")]
 mod code_cache;
 mod host;
+#[cfg(feature = "js-intl")]
+pub(crate) mod intl;
 #[cfg(feature = "js-lazy-functions")]
 pub mod lazy;
 mod quickjs;
+#[cfg(all(test, feature = "js-intl"))]
+mod testalloc;
 
 #[cfg(feature = "bench")]
 pub mod bench;
@@ -104,4 +108,48 @@ pub trait Engine: Sized {
     fn eval(&self, name: &str, source: &str) -> Result<String, Error>;
     fn heap(&self) -> Heap;
     fn reset_peak(&self);
+}
+
+/// The POSIX `TZ` rule of an IANA zone name (`CET-1CEST,M3.5.0,M10.5.0/3`), for the board to
+/// give libc so that `Date`'s own local time (`getHours`, `toString`, via `localtime_r`) agrees
+/// with [`embedded_browser::Config::time_zone`]. `None` for an unknown name or a fixed offset,
+/// and without feature `js-intl` (no zone table): leave `TZ` unset then. A zone with listed
+/// upcoming transitions (Cuba, Gaza) gets its footer rule, which is what follows them.
+pub fn posix_tz(zone: &str) -> Option<&'static str> {
+    #[cfg(feature = "js-intl")]
+    {
+        match intl::tz::TimeZone::parse(zone)? {
+            intl::tz::TimeZone::Named(z) => Some(z.rule()),
+            intl::tz::TimeZone::Offset(_) => None,
+        }
+    }
+    #[cfg(not(feature = "js-intl"))]
+    {
+        let _ = zone;
+        None
+    }
+}
+
+#[cfg(all(test, feature = "js-intl"))]
+mod posix_tz_tests {
+    use super::posix_tz;
+
+    #[test]
+    fn rules_of_names_links_and_unknowns() {
+        assert_eq!(posix_tz("UTC"), Some("UTC0"));
+        assert_eq!(
+            posix_tz("Europe/Berlin"),
+            Some("CET-1CEST,M3.5.0,M10.5.0/3")
+        );
+        assert_eq!(posix_tz("europe/berlin"), posix_tz("Europe/Berlin"));
+        assert_eq!(posix_tz("US/Pacific"), posix_tz("America/Los_Angeles"));
+        assert_eq!(posix_tz("Asia/Kolkata"), Some("IST-5:30"));
+        assert_eq!(
+            posix_tz("Asia/Gaza"),
+            Some("EET-2EEST,M3.4.4/50,M10.4.4/50")
+        );
+        assert_eq!(posix_tz("Europe/Nowhere"), None);
+        assert_eq!(posix_tz("+05:00"), None);
+        assert_eq!(posix_tz(""), None);
+    }
 }

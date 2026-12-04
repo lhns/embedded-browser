@@ -111,6 +111,10 @@ pub(crate) enum Shape {
     Call(Method, u8),
     /// A constructor (`new X(...)`; `this` is `new.target`), with its `length`.
     Ctor(Call, u8),
+    /// A constructor that `X(...)` also calls (`this` is `undefined` then), with its `length`:
+    /// QuickJS's `JS_CFUNC_constructor_or_func`, for `Intl.NumberFormat` and its kin.
+    #[cfg_attr(not(feature = "js-intl"), allow(dead_code))]
+    CtorOrFunc(Call, u8),
     /// A read-only integer constant.
     Const(i32),
 }
@@ -159,6 +163,15 @@ impl Member {
         }
     }
 
+    #[cfg_attr(not(feature = "js-intl"), allow(dead_code))]
+    pub(crate) const fn ctor_or_func(on: On, name: &'static CStr, length: u8, f: Call) -> Self {
+        Self {
+            on,
+            name,
+            shape: Shape::CtorOrFunc(f, length),
+        }
+    }
+
     pub(crate) const fn konst(on: On, name: &'static CStr, value: i32) -> Self {
         Self {
             on,
@@ -170,13 +183,14 @@ impl Member {
 
 /// Every row: the base list, then the network's, phase 3's and the web-component features'
 /// (empty without them). A row's index is its `magic`.
-const LISTS: [&[Member]; 6] = [
+const LISTS: [&[Member]; 7] = [
     MEMBERS,
     net::MEMBERS,
     web::MEMBERS,
     wc::CUSTOM,
     wc::TRAVERSAL,
     wc::SHADOW,
+    wc::INTL,
 ];
 
 const COUNT: usize = {
@@ -219,6 +233,12 @@ impl<const N: usize> Table<N> {
         let mut i = 0;
         while i < N {
             let m = member(i);
+            // Built-ins are not enumerable; the DOM's members are.
+            let enumerable = if m.on.enumerable() {
+                qjs::JS_PROP_ENUMERABLE
+            } else {
+                0
+            };
             let (def_type, prop_flags, u) = match m.shape {
                 Shape::Const(v) => (
                     qjs::JS_DEF_PROP_INT32,
@@ -238,9 +258,22 @@ impl<const N: usize> Table<N> {
                         },
                     },
                 ),
+                Shape::CtorOrFunc(_, length) => (
+                    qjs::JS_DEF_CFUNC,
+                    qjs::JS_PROP_CONFIGURABLE | qjs::JS_PROP_WRITABLE,
+                    qjs::JSCFunctionListEntry__bindgen_ty_1 {
+                        func: qjs::JSCFunctionListEntry__bindgen_ty_1__bindgen_ty_1 {
+                            length,
+                            cproto: qjs::JSCFunctionEnum_JS_CFUNC_constructor_or_func_magic as u8,
+                            cfunc: qjs::JSCFunctionType {
+                                generic_magic: Some(call),
+                            },
+                        },
+                    },
+                ),
                 Shape::Call(_, length) => (
                     qjs::JS_DEF_CFUNC,
-                    qjs::JS_PROP_C_W_E,
+                    qjs::JS_PROP_CONFIGURABLE | qjs::JS_PROP_WRITABLE | enumerable,
                     qjs::JSCFunctionListEntry__bindgen_ty_1 {
                         func: qjs::JSCFunctionListEntry__bindgen_ty_1__bindgen_ty_1 {
                             length,
@@ -253,7 +286,7 @@ impl<const N: usize> Table<N> {
                 ),
                 Shape::Prop(_, write) => (
                     qjs::JS_DEF_CGETSET_MAGIC,
-                    qjs::JS_PROP_CONFIGURABLE | qjs::JS_PROP_ENUMERABLE,
+                    qjs::JS_PROP_CONFIGURABLE | enumerable,
                     qjs::JSCFunctionListEntry__bindgen_ty_1 {
                         getset: qjs::JSCFunctionListEntry__bindgen_ty_1__bindgen_ty_2 {
                             get: qjs::JSCFunctionType {
@@ -311,7 +344,13 @@ pub(crate) struct Argv<'a, 'js> {
     raw: &'a [qjs::JSValue],
 }
 
-impl<'js> Argv<'_, 'js> {
+impl<'a, 'js> Argv<'a, 'js> {
+    /// The arguments QuickJS passed (`raw` live for the call).
+    #[cfg_attr(not(feature = "js-intl"), allow(dead_code))]
+    pub(super) fn new(ctx: &'a Ctx<'js>, raw: &'a [qjs::JSValue]) -> Self {
+        Self { ctx, raw }
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.raw.len()
     }
@@ -423,7 +462,7 @@ pub(crate) fn put_item<'js>(a: &rquickjs::Array<'js>, i: usize, v: Value<'js>) -
 }
 
 /// A borrowed value (`this`, an argument) as an owned `Value`.
-fn borrowed<'js>(ctx: &Ctx<'js>, v: qjs::JSValue) -> Value<'js> {
+pub(super) fn borrowed<'js>(ctx: &Ctx<'js>, v: qjs::JSValue) -> Value<'js> {
     // SAFETY: `v` is a live value of this context; the dup makes the reference ours.
     unsafe { Value::from_raw(ctx.clone(), qjs::JS_DupValue(ctx.as_raw().as_ptr(), v)) }
 }
@@ -434,7 +473,7 @@ fn borrowed<'js>(ctx: &Ctx<'js>, v: qjs::JSValue) -> Value<'js> {
 /// # Safety
 ///
 /// `ctx` and `this` come from QuickJS, for a call on this thread.
-unsafe fn trampoline(
+pub(super) unsafe fn trampoline(
     ctx: *mut qjs::JSContext,
     this: qjs::JSValue,
     f: impl for<'js> FnOnce(&Ctx<'js>, &Value<'js>) -> Result<Value<'js>>,
@@ -641,7 +680,9 @@ unsafe extern "C" fn call(
         trampoline(ctx, this, |ctx, this| {
             let args = Argv { ctx, raw };
             match shape(magic) {
-                Shape::Call(Method::Js(f), _) | Shape::Ctor(f, _) => f(ctx, this, &args),
+                Shape::Call(Method::Js(f), _) | Shape::Ctor(f, _) | Shape::CtorOrFunc(f, _) => {
+                    f(ctx, this, &args)
+                }
                 Shape::Call(Method::StrToNode(f), _) => {
                     let s = args.string(0)?;
                     let node = bind::on_node(ctx, this, |d, n| f(d, n, &s))?

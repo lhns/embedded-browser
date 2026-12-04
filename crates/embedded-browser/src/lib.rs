@@ -193,6 +193,10 @@ pub struct Config {
     /// core adds it, so each [`Net`] sends it as given) and `navigator.userAgent` in scripts.
     /// Looks like Chrome so sites send their modern pages ([`DEFAULT_USER_AGENT`]).
     pub user_agent: String,
+    /// The IANA name of the user's time zone, the default zone of `Intl.DateTimeFormat` and
+    /// `Date.prototype.toLocale*String` (feature `js-intl`). The board sets it; an unknown name
+    /// falls back to `UTC`. `Date`'s own local time still follows the C library's `TZ`.
+    pub time_zone: String,
 }
 
 /// The default [`Config::user_agent`]: Chrome's form with this crate's version at the end.
@@ -294,6 +298,7 @@ impl Default for Config {
             scroll: ScrollMode::Drag,
             store_secret: None,
             user_agent: DEFAULT_USER_AGENT.into(),
+            time_zone: "UTC".into(),
         }
     }
 }

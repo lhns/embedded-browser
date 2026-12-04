@@ -1,0 +1,124 @@
+# Node Intl 78.2/CLDR 48.0
+select	"en"	{"type":"cardinal"}	-1		one
+select	"en"	{"type":"cardinal"}	0		other
+select	"en"	{"type":"cardinal"}	-0		other
+select	"en"	{"type":"cardinal"}	1000		other
+select	"en"	{"type":"cardinal"}	1000000		other
+select	"en"	{"type":"cardinal"}	1.0000001		one
+select	"en"	{"type":"cardinal"}	Infinity		other
+select	"en"	{"type":"cardinal"}	"2"		other
+select	"en-GB"	{"type":"cardinal"}	1		one
+select	"en-GB"	{"type":"cardinal"}	3		other
+select	"en-GB"	{"type":"cardinal"}	23		other
+select	"en-GB"	{"type":"cardinal"}	100		other
+select	"en-GB"	{"type":"cardinal"}	102		other
+select	"en-GB"	{"type":"cardinal"}	103		other
+select	"en-GB"	{"type":"cardinal"}	113		other
+select	"en-GB"	{"type":"cardinal"}	undefined		other
+select	"en"	{"type":"ordinal"}	-1		one
+select	"en"	{"type":"ordinal"}	0		other
+select	"en"	{"type":"ordinal"}	10		other
+select	"en"	{"type":"ordinal"}	102		two
+select	"en"	{"type":"ordinal"}	121		one
+select	"en"	{"type":"ordinal"}	1e+21		other
+select	"en"	{"type":"ordinal"}	Infinity		other
+select	"en"	{"type":"ordinal"}	undefined		other
+select	"en-GB"	{"type":"ordinal"}	-1		one
+select	"en-GB"	{"type":"ordinal"}	0		other
+select	"en-GB"	{"type":"ordinal"}	2		two
+select	"en-GB"	{"type":"ordinal"}	12		other
+select	"en-GB"	{"type":"ordinal"}	13		other
+select	"en-GB"	{"type":"ordinal"}	103		few
+select	"en-GB"	{"type":"ordinal"}	112		other
+select	"en-GB"	{"type":"ordinal"}	1e+21		other
+select	"en"	undefined	-0		other
+select	"en"	undefined	1		one
+select	"en"	undefined	24		other
+select	"en"	undefined	100		other
+select	"en"	undefined	112		other
+select	"en"	undefined	1.000000000000001e+21		other
+select	"en"	undefined	NaN		other
+select	"en"	undefined	"1"		one
+select	"en-GB"	undefined	-1		one
+select	"en-GB"	undefined	0		other
+select	"en-GB"	undefined	3		other
+select	"en-GB"	undefined	101		other
+select	"en-GB"	undefined	112		other
+select	"en-GB"	undefined	1000		other
+select	"en-GB"	undefined	12345678901234567890n		!TypeError
+select	"en-GB"	undefined	undefined		other
+select	"en"	{"minimumFractionDigits":1}	0		other
+select	"en"	{"minimumFractionDigits":1}	1		other
+select	"en"	{"minimumFractionDigits":1}	1.05		other
+select	"en"	{"minimumFractionDigits":2}	1.5		other
+select	"en"	{"minimumFractionDigits":2}	1.99		other
+select	"en"	{"minimumFractionDigits":2}	1.05		other
+select	"en"	{"maximumFractionDigits":0}	0.99		one
+select	"en"	{"maximumFractionDigits":0}	1.001		one
+select	"en"	{"maximumFractionDigits":0}	0.5		one
+select	"en"	{"maximumFractionDigits":1}	1.001		one
+select	"en"	{"maximumFractionDigits":1}	1000000		other
+select	"en"	{"maximumFractionDigits":1}	0.5		other
+select	"en"	{"minimumIntegerDigits":3}	2.5		other
+select	"en"	{"minimumIntegerDigits":3}	0.99		other
+select	"en"	{"minimumIntegerDigits":3}	1.001		other
+select	"en"	{"minimumSignificantDigits":3}	1.99		other
+select	"en"	{"minimumSignificantDigits":3}	2		other
+select	"en"	{"minimumSignificantDigits":3}	1e+21		other
+select	"en"	{"maximumSignificantDigits":1}	0.999		one
+select	"en"	{"maximumSignificantDigits":1}	1.001		one
+select	"en"	{"maximumSignificantDigits":1}	1.05		one
+select	"en"	{"maximumSignificantDigits":2}	21		other
+select	"en"	{"maximumSignificantDigits":2}	1.001		one
+select	"en"	{"maximumSignificantDigits":2}	0.5		other
+select	"en"	{"type":"ordinal","minimumFractionDigits":1}	1.99		other
+select	"en"	{"type":"ordinal","minimumFractionDigits":1}	2		two
+select	"en"	{"type":"ordinal","minimumFractionDigits":1}	1.001		other
+select	"en"	{"type":"ordinal","maximumFractionDigits":0}	0		other
+select	"en"	{"type":"ordinal","maximumFractionDigits":0}	0.999		one
+select	"en"	{"type":"ordinal","maximumFractionDigits":0}	1.05		one
+select	"en"	{"roundingIncrement":5,"minimumFractionDigits":1,"maximumFractionDigits":1}	1.99		other
+select	"en"	{"roundingIncrement":5,"minimumFractionDigits":1,"maximumFractionDigits":1}	21		other
+select	"en"	{"roundingIncrement":5,"minimumFractionDigits":1,"maximumFractionDigits":1}	1000000		other
+select	"en"	{"roundingMode":"floor","maximumFractionDigits":0}	0		other
+select	"en"	{"roundingMode":"floor","maximumFractionDigits":0}	2		other
+select	"en"	{"roundingMode":"floor","maximumFractionDigits":0}	0.999		other
+select	"en"	{"roundingPriority":"morePrecision","maximumSignificantDigits":2,"maximumFractionDigits":1}	0		other
+select	"en"	{"roundingPriority":"morePrecision","maximumSignificantDigits":2,"maximumFractionDigits":1}	2		other
+select	"en"	{"roundingPriority":"morePrecision","maximumSignificantDigits":2,"maximumFractionDigits":1}	21		other
+select	"en"	{"trailingZeroDisplay":"stripIfInteger","minimumFractionDigits":2}	2.5		other
+select	"en"	{"trailingZeroDisplay":"stripIfInteger","minimumFractionDigits":2}	100		other
+select	"en"	{"trailingZeroDisplay":"stripIfInteger","minimumFractionDigits":2}	1.05		other
+resolved	"en"	undefined			{"locale":"en","type":"cardinal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"pluralCategories":["one","other"],"roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+resolved	"en-GB"	undefined			{"locale":"en","type":"cardinal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"pluralCategories":["one","other"],"roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+resolved	"en-US"	undefined			{"locale":"en","type":"cardinal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"pluralCategories":["one","other"],"roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+resolved	undefined	undefined			{"locale":"de-DE","type":"cardinal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"pluralCategories":["one","other"],"roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+resolved	["xx","en-GB"]	undefined			{"locale":"en","type":"cardinal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"pluralCategories":["one","other"],"roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+resolved	"en-u-nu-latn"	undefined			{"locale":"en","type":"cardinal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"pluralCategories":["one","other"],"roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+resolved	"en"	{"type":"ordinal"}			{"locale":"en","type":"ordinal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"pluralCategories":["one","two","few","other"],"roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+resolved	"en"	{"minimumFractionDigits":2}			{"locale":"en","type":"cardinal","minimumIntegerDigits":1,"minimumFractionDigits":2,"maximumFractionDigits":3,"pluralCategories":["one","other"],"roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+resolved	"en"	{"maximumFractionDigits":0}			{"locale":"en","type":"cardinal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":0,"pluralCategories":["one","other"],"roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+resolved	"en"	{"minimumSignificantDigits":2,"maximumSignificantDigits":4}			{"locale":"en","type":"cardinal","minimumIntegerDigits":1,"minimumSignificantDigits":2,"maximumSignificantDigits":4,"pluralCategories":["one","other"],"roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+resolved	"en"	{"type":"ordinal","maximumFractionDigits":0}			{"locale":"en","type":"ordinal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":0,"pluralCategories":["one","two","few","other"],"roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+resolved	"en"	{"roundingIncrement":5}			!RangeError
+resolved	"en"	{"roundingMode":"floor"}			{"locale":"en","type":"cardinal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"pluralCategories":["one","other"],"roundingIncrement":1,"roundingMode":"floor","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+resolved	"en"	{"type":"bogus"}			!RangeError
+resolved	"en"	{"minimumFractionDigits":101}			!RangeError
+resolved	"en"	{"roundingIncrement":3}			!RangeError
+resolved	"en"	{"notation":"compact"}			{"locale":"en","type":"cardinal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"pluralCategories":["one","other"],"roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+range	"en"	undefined	0	0	other
+range	"en"	undefined	21	22	other
+range	"en"	undefined	NaN	1	!RangeError
+range	"en"	undefined	1n	2n	!TypeError
+range	"en"	{"type":"ordinal"}	1	1	other
+range	"en"	{"type":"ordinal"}	1	5	other
+range	"en"	{"type":"ordinal"}	1	1000	other
+range	"en"	{"type":"ordinal"}	"1"	"2"	other
+range	"en"	{"minimumFractionDigits":1}	1	5	other
+range	"en"	{"minimumFractionDigits":1}	0	0	other
+range	"en"	{"minimumFractionDigits":1}	1	1000	other
+range	"en"	{"minimumFractionDigits":1}	-1	1	other
+range	"en"	{"type":"ordinal","maximumFractionDigits":0}	1	2	other
+range	"en"	{"type":"ordinal","maximumFractionDigits":0}	1	5	other
+range	"en"	{"type":"ordinal","maximumFractionDigits":0}	"1"	"2"	other
+range	"en"	{"type":"ordinal","maximumFractionDigits":0}	1n	2n	!TypeError

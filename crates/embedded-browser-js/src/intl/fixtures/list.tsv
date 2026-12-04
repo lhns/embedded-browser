@@ -1,0 +1,88 @@
+# Node Intl 78.2/CLDR 48.0
+format	"en"	{"type":"conjunction","style":"long"}	["Apples"]		Apples
+format	"en"	{"type":"conjunction","style":"long"}	["Apples","Pears","Plums","Figs"]		Apples, Pears, Plums, and Figs
+parts	"en"	{"type":"conjunction","style":"long"}	["5 km","10 m","3 s"]		[{"type":"element","value":"5 km"},{"type":"literal","value":", "},{"type":"element","value":"10 m"},{"type":"literal","value":", and "},{"type":"element","value":"3 s"}]
+format	"en"	{"type":"conjunction","style":"short"}	["Apples","Pears"]		Apples & Pears
+parts	"en"	{"type":"conjunction","style":"short"}	["Apples","Pears","Plums"]		[{"type":"element","value":"Apples"},{"type":"literal","value":", "},{"type":"element","value":"Pears"},{"type":"literal","value":", & "},{"type":"element","value":"Plums"}]
+format	"en"	{"type":"conjunction","style":"short"}	["","x"]		 & x
+format	"en"	{"type":"conjunction","style":"narrow"}	["Apples"]		Apples
+parts	"en"	{"type":"conjunction","style":"narrow"}	["Apples","Pears","Plums"]		[{"type":"element","value":"Apples"},{"type":"literal","value":", "},{"type":"element","value":"Pears"},{"type":"literal","value":", "},{"type":"element","value":"Plums"}]
+format	"en"	{"type":"conjunction","style":"narrow"}	["1","2","3"]		1, 2, 3
+parts	"en"	{"type":"disjunction","style":"long"}	[]		[]
+format	"en"	{"type":"disjunction","style":"long"}	["Apples"]		Apples
+format	"en"	{"type":"disjunction","style":"long"}	["a, b","c and d","e"]		a, b, c and d, or e
+format	"en"	{"type":"disjunction","style":"short"}	[]		
+format	"en"	{"type":"disjunction","style":"short"}	["","x"]		 or x
+parts	"en"	{"type":"disjunction","style":"short"}	["1","2","3"]		[{"type":"element","value":"1"},{"type":"literal","value":", "},{"type":"element","value":"2"},{"type":"literal","value":", or "},{"type":"element","value":"3"}]
+format	"en"	{"type":"disjunction","style":"narrow"}	["1","2","3"]		1, 2, or 3
+format	"en"	{"type":"disjunction","style":"narrow"}	["5 km","10 m","3 s"]		5 km, 10 m, or 3 s
+parts	"en"	{"type":"disjunction","style":"narrow"}	["5 km","10 m","3 s"]		[{"type":"element","value":"5 km"},{"type":"literal","value":", "},{"type":"element","value":"10 m"},{"type":"literal","value":", or "},{"type":"element","value":"3 s"}]
+format	"en"	{"type":"unit","style":"long"}	["Apples"]		Apples
+format	"en"	{"type":"unit","style":"long"}	["Apples","Pears","Plums","Figs"]		Apples, Pears, Plums, Figs
+parts	"en"	{"type":"unit","style":"long"}	["1","2","3"]		[{"type":"element","value":"1"},{"type":"literal","value":", "},{"type":"element","value":"2"},{"type":"literal","value":", "},{"type":"element","value":"3"}]
+parts	"en"	{"type":"unit","style":"short"}	[]		[]
+format	"en"	{"type":"unit","style":"short"}	["Apples","Pears"]		Apples, Pears
+format	"en"	{"type":"unit","style":"short"}	["","x"]		, x
+format	"en"	{"type":"unit","style":"narrow"}	["1","2","3"]		1 2 3
+parts	"en"	{"type":"unit","style":"narrow"}	["1","2","3"]		[{"type":"element","value":"1"},{"type":"literal","value":" "},{"type":"element","value":"2"},{"type":"literal","value":" "},{"type":"element","value":"3"}]
+format	"en"	{"type":"unit","style":"narrow"}	["5 km","10 m","3 s"]		5 km 10 m 3 s
+format	"en-GB"	{"type":"conjunction","style":"long"}	["Apples","Pears","Plums","Figs"]		Apples, Pears, Plums and Figs
+format	"en-GB"	{"type":"conjunction","style":"long"}	["1","2","3"]		1, 2 and 3
+parts	"en-GB"	{"type":"conjunction","style":"long"}	["1","2","3"]		[{"type":"element","value":"1"},{"type":"literal","value":", "},{"type":"element","value":"2"},{"type":"literal","value":" and "},{"type":"element","value":"3"}]
+format	"en-GB"	{"type":"conjunction","style":"short"}	["Apples"]		Apples
+format	"en-GB"	{"type":"conjunction","style":"short"}	["","x"]		 and x
+parts	"en-GB"	{"type":"conjunction","style":"short"}	["5 km","10 m","3 s"]		[{"type":"element","value":"5 km"},{"type":"literal","value":", "},{"type":"element","value":"10 m"},{"type":"literal","value":" and "},{"type":"element","value":"3 s"}]
+format	"en-GB"	{"type":"conjunction","style":"narrow"}	[]		
+format	"en-GB"	{"type":"conjunction","style":"narrow"}	["","x"]		, x
+parts	"en-GB"	{"type":"conjunction","style":"narrow"}	["","x"]		[{"type":"literal","value":", "},{"type":"element","value":"x"}]
+parts	"en-GB"	{"type":"disjunction","style":"long"}	[]		[]
+format	"en-GB"	{"type":"disjunction","style":"long"}	["Apples"]		Apples
+format	"en-GB"	{"type":"disjunction","style":"long"}	["Apples","Pears"]		Apples or Pears
+parts	"en-GB"	{"type":"disjunction","style":"short"}	["","x"]		[{"type":"literal","value":" or "},{"type":"element","value":"x"}]
+format	"en-GB"	{"type":"disjunction","style":"short"}	["1","2","3"]		1, 2 or 3
+format	"en-GB"	{"type":"disjunction","style":"short"}	["5 km","10 m","3 s"]		5 km, 10 m or 3 s
+format	"en-GB"	{"type":"disjunction","style":"narrow"}	["Apples"]		Apples
+format	"en-GB"	{"type":"disjunction","style":"narrow"}	["","x"]		 or x
+parts	"en-GB"	{"type":"disjunction","style":"narrow"}	["","x"]		[{"type":"literal","value":" or "},{"type":"element","value":"x"}]
+parts	"en-GB"	{"type":"unit","style":"long"}	[]		[]
+format	"en-GB"	{"type":"unit","style":"long"}	["Apples","Pears","Plums","Figs","Dates"]		Apples, Pears, Plums, Figs, Dates
+format	"en-GB"	{"type":"unit","style":"long"}	["a, b","c and d","e"]		a, b, c and d, e
+format	"en-GB"	{"type":"unit","style":"short"}	["Apples"]		Apples
+format	"en-GB"	{"type":"unit","style":"short"}	["a, b","c and d","e"]		a, b, c and d, e
+parts	"en-GB"	{"type":"unit","style":"short"}	["","x"]		[{"type":"literal","value":", "},{"type":"element","value":"x"}]
+format	"en-GB"	{"type":"unit","style":"narrow"}	["a, b","c and d","e"]		a, b c and d e
+parts	"en-GB"	{"type":"unit","style":"narrow"}	["a, b","c and d","e"]		[{"type":"element","value":"a, b"},{"type":"literal","value":" "},{"type":"element","value":"c and d"},{"type":"literal","value":" "},{"type":"element","value":"e"}]
+format	"en-GB"	{"type":"unit","style":"narrow"}	["5 km","10 m","3 s"]		5 km 10 m 3 s
+format	"en-US"	{"type":"conjunction","style":"long"}	["Apples"]		Apples
+format	"en-US"	{"type":"conjunction","style":"short"}	[]		
+format	"en-US"	{"type":"conjunction","style":"narrow"}	[]		
+format	"en-US"	{"type":"disjunction","style":"long"}	["a, b","c and d","e"]		a, b, c and d, or e
+format	"en-US"	{"type":"disjunction","style":"short"}	["","x"]		 or x
+format	"en-US"	{"type":"disjunction","style":"narrow"}	["5 km","10 m","3 s"]		5 km, 10 m, or 3 s
+format	"en-US"	{"type":"unit","style":"long"}	["","x"]		, x
+format	"en-US"	{"type":"unit","style":"short"}	["1","2","3"]		1, 2, 3
+format	"en-US"	{"type":"unit","style":"narrow"}	["5 km","10 m","3 s"]		5 km 10 m 3 s
+format	"en"	undefined	["a","b","c"]		a, b, and c
+format	"en"	{}	["a","b","c"]		a, b, and c
+format	"en"	{"style":"short"}	["a","b","c"]		a, b, & c
+format	"en"	{"type":"unit"}	["a","b","c"]		a, b, c
+format	"en"	{"type":"disjunction"}	["a","b","c"]		a, b, or c
+format	"en"	{"type":"bogus"}	["a","b","c"]		!RangeError
+format	"en"	{"style":"bogus"}	["a","b","c"]		!RangeError
+format	"en"	{"localeMatcher":"lookup"}	["a","b","c"]		a, b, and c
+format	"en"	{"localeMatcher":"bogus"}	["a","b","c"]		!RangeError
+format	"en"	null	["a","b","c"]		!TypeError
+format	"en"	{"type":"bogus"}	["a","b"]		!RangeError
+format	"en"	{"style":"bogus"}	["a","b"]		!RangeError
+format	"en"	{"localeMatcher":"bogus"}	["a","b"]		!RangeError
+format	"en"	null	["a","b"]		!TypeError
+format	"en"	undefined	[undefined]		!TypeError
+resolved	"en"	undefined			{"locale":"en","type":"conjunction","style":"long"}
+resolved	"en-GB"	undefined			{"locale":"en-GB","type":"conjunction","style":"long"}
+resolved	"en-US"	undefined			{"locale":"en-US","type":"conjunction","style":"long"}
+resolved	undefined	undefined			{"locale":"de-DE","type":"conjunction","style":"long"}
+resolved	["xx","en-GB"]	undefined			{"locale":"en-GB","type":"conjunction","style":"long"}
+resolved	"en-u-nu-latn"	undefined			{"locale":"en","type":"conjunction","style":"long"}
+resolved	"en"	{"type":"unit","style":"narrow"}			{"locale":"en","type":"unit","style":"narrow"}
+resolved	"en"	{"type":"disjunction"}			{"locale":"en","type":"disjunction","style":"long"}
+resolved	"en"	{"style":"short"}			{"locale":"en","type":"conjunction","style":"short"}

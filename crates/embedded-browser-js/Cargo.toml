@@ -43,6 +43,9 @@ js-web-components = ["js-custom-elements", "js-dom-traversal", "js-shadow-shim"]
 # core's facade, with slots, retargeted events, scoped styles, `:defined` and `:state()`. The
 # shim's container and CSS rewrite are left out. Off on the S3 (flash).
 js-shadow-dom = ["js-web-components", "embedded-browser/shadow-dom"]
+# A native English `Intl` (ADR 0021): the pure formatting core in `src/intl/`, tables in flash.
+# Off on the S3 (flash), on with the P4's `js`.
+js-intl = []
 
 [dependencies]
 # The script hook (ScriptHost, Dom) the host implements.

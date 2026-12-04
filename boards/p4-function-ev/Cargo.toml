@@ -28,8 +28,10 @@ qemu = []
 # QuickJS-ng (crates/embedded-browser-js, ADR 0004): the engine, checked with a one-line eval
 # after the page; with `speed` as well, the core's script host on the stack probe page
 # (docs/js/j2-design.md). `js-bench` adds the device measurement suite (docs/js/quickjs-emulated.md).
-# Page functions are read lazily (js-lazy-functions, ADR 0018; +5.8 KB of flash).
-js = ["dep:embedded-browser-js", "embedded-browser-js/js-lazy-functions"]
+# Page functions are read lazily (js-lazy-functions, ADR 0018; +5.8 KB of flash). A native
+# English `Intl` comes with it (js-intl, ADR 0021): the tables stay in flash, so sites skip
+# their polyfills' ~18 MB of heap.
+js = ["dep:embedded-browser-js", "embedded-browser-js/js-lazy-functions", "embedded-browser-js/js-intl"]
 js-bench = ["js", "embedded-browser-js/bench"]
 # Lazy function bodies (ADR 0018): page functions start as headers and are read from the
 # script's bytecode on their first call.

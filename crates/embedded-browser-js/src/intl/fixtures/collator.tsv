@@ -1,0 +1,543 @@
+# Node Intl 78.2/CLDR 48.0
+compare	"en"	undefined	"a"	"b"	-1
+compare	"en"	undefined	"B"	"a"	1
+compare	"en"	undefined	"Apple"	"apple"	1
+compare	"en"	undefined	"Zebra"	"apple"	1
+compare	"en"	undefined	"resume"	"résumé"	-1
+compare	"en"	undefined	"resume"	"resumé"	-1
+compare	"en"	undefined	"cote"	"côte"	-1
+compare	"en"	undefined	"coté"	"côte"	-1
+compare	"en"	undefined	"Zürich"	"Zz"	-1
+compare	"en"	undefined	"ł"	"m"	-1
+compare	"en"	undefined	"ı"	"i"	1
+compare	"en"	undefined	"ç"	"c"	1
+compare	"en"	undefined	"ÿ"	"y"	1
+compare	"en"	undefined	"ĳ"	"ij"	1
+compare	"en"	undefined	"a2"	"a10"	1
+compare	"en"	undefined	"a10"	"a2"	-1
+compare	"en"	undefined	"a02"	"a2"	-1
+compare	"en"	undefined	"1"	"2"	-1
+compare	"en"	undefined	"9"	"10"	1
+compare	"en"	undefined	"1a"	"1b"	-1
+compare	"en"	undefined	"a"	"1"	1
+compare	"en"	undefined	"a-b"	"a b"	1
+compare	"en"	undefined	"a'b"	"ab"	-1
+compare	"en"	undefined	"ABC"	"abd"	-1
+compare	"en"	undefined	"abc"	"ABC"	-1
+compare	"en"	undefined	"i"	"I"	-1
+compare	"en"	undefined	"a"	"á"	-1
+compare	"en"	undefined	"ä"	"å"	1
+compare	"en"	undefined	"ć"	"č"	-1
+compare	"en"	undefined	"ĉ"	"c"	1
+compare	"en"	undefined	"日本"	"a"	1
+compare	"en"	undefined	"α"	"a"	1
+compare	"en"	undefined	"я"	"z"	1
+compare	"en"	{"numeric":true}	"a"	"b"	-1
+compare	"en"	{"numeric":true}	"a"	"B"	-1
+compare	"en"	{"numeric":true}	"apple"	"Apple"	-1
+compare	"en"	{"numeric":true}	"zebra"	"Apple"	1
+compare	"en"	{"numeric":true}	""	""	0
+compare	"en"	{"numeric":true}	"résumé"	"resume"	1
+compare	"en"	{"numeric":true}	"résumé"	"résumé"	0
+compare	"en"	{"numeric":true}	"côte"	"coté"	1
+compare	"en"	{"numeric":true}	"coté"	"côte"	-1
+compare	"en"	{"numeric":true}	"Zürich"	"Zurich"	1
+compare	"en"	{"numeric":true}	"ö"	"z"	-1
+compare	"en"	{"numeric":true}	"ß"	"ss"	1
+compare	"en"	{"numeric":true}	"ø"	"o"	1
+compare	"en"	{"numeric":true}	"đ"	"d"	1
+compare	"en"	{"numeric":true}	"ĳ"	"ij"	1
+compare	"en"	{"numeric":true}	"1.5"	"1.10"	-1
+compare	"en"	{"numeric":true}	"1a"	"1b"	-1
+compare	"en"	{"numeric":true}	"1"	"a"	-1
+compare	"en"	{"numeric":true}	"_"	"1"	-1
+compare	"en"	{"numeric":true}	"a-b"	"ab"	-1
+compare	"en"	{"numeric":true}	"?"	"!"	1
+compare	"en"	{"numeric":true}	"aBc"	"Abc"	-1
+compare	"en"	{"numeric":true}	"aa"	"Aa"	-1
+compare	"en"	{"numeric":true}	"Aa"	"aA"	1
+compare	"en"	{"numeric":true}	"à"	"á"	1
+compare	"en"	{"numeric":true}	"â"	"ã"	-1
+compare	"en"	{"numeric":true}	"ě"	"ę"	-1
+compare	"en"	{"numeric":true}	"ğ"	"g"	1
+compare	"en"	{"numeric":true}	"ģ"	"g"	1
+compare	"en"	{"numeric":true}	"ş"	"s"	1
+compare	"en"	{"numeric":true}	"ż"	"z"	1
+compare	"en"	{"numeric":true}	"½"	"1/2"	1
+compare	"en"	{"numeric":true}	"я"	"z"	1
+compare	"en"	{"sensitivity":"base"}	"apple"	"apples"	-1
+compare	"en"	{"sensitivity":"base"}	"Zebra"	"apple"	1
+compare	"en"	{"sensitivity":"base"}	"résumé"	"résumé"	0
+compare	"en"	{"sensitivity":"base"}	"role"	"rôle"	0
+compare	"en"	{"sensitivity":"base"}	"coté"	"côte"	0
+compare	"en"	{"sensitivity":"base"}	"Ångström"	"Zebra"	-1
+compare	"en"	{"sensitivity":"base"}	"o"	"ö"	0
+compare	"en"	{"sensitivity":"base"}	"æ"	"af"	-1
+compare	"en"	{"sensitivity":"base"}	"İ"	"i"	0
+compare	"en"	{"sensitivity":"base"}	"ő"	"o"	0
+compare	"en"	{"sensitivity":"base"}	"a2"	"a02"	1
+compare	"en"	{"sensitivity":"base"}	"file1"	"file01"	1
+compare	"en"	{"sensitivity":"base"}	"10"	"9"	-1
+compare	"en"	{"sensitivity":"base"}	"1.5"	"1.10"	1
+compare	"en"	{"sensitivity":"base"}	"a"	"1"	1
+compare	"en"	{"sensitivity":"base"}	"_"	"a"	-1
+compare	"en"	{"sensitivity":"base"}	"a b"	"ab"	-1
+compare	"en"	{"sensitivity":"base"}	"a.b"	"ab"	-1
+compare	"en"	{"sensitivity":"base"}	"a'b"	"ab"	-1
+compare	"en"	{"sensitivity":"base"}	"$a"	"a"	-1
+compare	"en"	{"sensitivity":"base"}	"a"	"(a)"	1
+compare	"en"	{"sensitivity":"base"}	"aBc"	"Abc"	0
+compare	"en"	{"sensitivity":"base"}	"hello world"	"hello  world"	1
+compare	"en"	{"sensitivity":"base"}	"Ö"	"ö"	0
+compare	"en"	{"sensitivity":"base"}	"AA"	"aa"	0
+compare	"en"	{"sensitivity":"base"}	"a"	"á"	0
+compare	"en"	{"sensitivity":"base"}	"ą"	"ć"	-1
+compare	"en"	{"sensitivity":"base"}	"ĉ"	"c"	0
+compare	"en"	{"sensitivity":"base"}	"ŕ"	"r"	0
+compare	"en"	{"sensitivity":"base"}	"ş"	"s"	0
+compare	"en"	{"sensitivity":"base"}	"ů"	"u"	0
+compare	"en"	{"sensitivity":"base"}	"a b"	"a b"	0
+compare	"en"	{"sensitivity":"base"}	"😀"	"a"	-1
+compare	"en"	{"sensitivity":"accent"}	"côte"	"coté"	1
+compare	"en"	{"sensitivity":"accent"}	"ö"	"p"	-1
+compare	"en"	{"sensitivity":"accent"}	"ß"	"ss"	1
+compare	"en"	{"sensitivity":"accent"}	"ø"	"p"	-1
+compare	"en"	{"sensitivity":"accent"}	"ĳ"	"ij"	0
+compare	"en"	{"sensitivity":"accent"}	"9"	"10"	1
+compare	"en"	{"sensitivity":"accent"}	"A"	"1"	1
+compare	"en"	{"sensitivity":"accent"}	"a"	"$a"	1
+compare	"en"	{"sensitivity":"accent"}	"a"	"(a)"	1
+compare	"en"	{"sensitivity":"accent"}	"ŷ"	"y"	1
+compare	"en"	{"sensitivity":"accent"}	"a b"	"a b"	0
+compare	"en"	{"sensitivity":"case"}	"resume"	"resumé"	0
+compare	"en"	{"sensitivity":"case"}	"role"	"rôle"	0
+compare	"en"	{"sensitivity":"case"}	"a"	"$a"	1
+compare	"en"	{"sensitivity":"case"}	"é"	"é"	0
+compare	"en"	{"sensitivity":"case"}	"Hello World"	"hello world"	1
+compare	"en"	{"sensitivity":"case"}	"Ö"	"ö"	1
+compare	"en"	{"sensitivity":"case"}	"á"	"à"	0
+compare	"en"	{"sensitivity":"case"}	"ě"	"ę"	0
+compare	"en"	{"sensitivity":"case"}	"ů"	"u"	0
+compare	"en"	{"sensitivity":"case"}	"a b"	"a b"	0
+compare	"en"	{"sensitivity":"case"}	"😀"	"a"	-1
+compare	"en"	{"sensitivity":"variant"}	""	""	0
+compare	"en"	{"sensitivity":"variant"}	"Café"	"cafe"	1
+compare	"en"	{"sensitivity":"variant"}	"Zürich"	"Zurich"	1
+compare	"en"	{"sensitivity":"variant"}	"Ångström"	"Zebra"	-1
+compare	"en"	{"sensitivity":"variant"}	"ø"	"p"	-1
+compare	"en"	{"sensitivity":"variant"}	"ĳ"	"ij"	1
+compare	"en"	{"sensitivity":"variant"}	"ABC"	"abc"	1
+compare	"en"	{"sensitivity":"variant"}	"aa"	"Aa"	-1
+compare	"en"	{"sensitivity":"variant"}	"ě"	"ę"	-1
+compare	"en"	{"sensitivity":"variant"}	"ů"	"u"	1
+compare	"en"	{"sensitivity":"variant"}	"日本"	"中国"	1
+compare	"en"	{"ignorePunctuation":true}	"A"	"a"	1
+compare	"en"	{"ignorePunctuation":true}	"résumé"	"résumé"	0
+compare	"en"	{"ignorePunctuation":true}	"cote"	"coté"	-1
+compare	"en"	{"ignorePunctuation":true}	"coté"	"côte"	-1
+compare	"en"	{"ignorePunctuation":true}	"café"	"cafes"	-1
+compare	"en"	{"ignorePunctuation":true}	"naive"	"naïve"	-1
+compare	"en"	{"ignorePunctuation":true}	"Ångström"	"Zebra"	-1
+compare	"en"	{"ignorePunctuation":true}	"ö"	"z"	-1
+compare	"en"	{"ignorePunctuation":true}	"ö"	"p"	-1
+compare	"en"	{"ignorePunctuation":true}	"ł"	"l"	1
+compare	"en"	{"ignorePunctuation":true}	"ł"	"m"	-1
+compare	"en"	{"ignorePunctuation":true}	"ő"	"o"	1
+compare	"en"	{"ignorePunctuation":true}	"ĳ"	"ij"	1
+compare	"en"	{"ignorePunctuation":true}	"a1"	"a2"	-1
+compare	"en"	{"ignorePunctuation":true}	"file2"	"file10"	1
+compare	"en"	{"ignorePunctuation":true}	"1.5"	"1.10"	1
+compare	"en"	{"ignorePunctuation":true}	"a_b"	"ab"	0
+compare	"en"	{"ignorePunctuation":true}	"co-op"	"co op"	0
+compare	"en"	{"ignorePunctuation":true}	"coop"	"co-op"	0
+compare	"en"	{"ignorePunctuation":true}	" a"	"a"	0
+compare	"en"	{"ignorePunctuation":true}	"a "	"a"	0
+compare	"en"	{"ignorePunctuation":true}	"?"	"!"	0
+compare	"en"	{"ignorePunctuation":true}	"a"	"ä"	-1
+compare	"en"	{"ignorePunctuation":true}	"ä"	"b"	-1
+compare	"en"	{"ignorePunctuation":true}	"ABC"	"abd"	-1
+compare	"en"	{"ignorePunctuation":true}	"á"	"à"	-1
+compare	"en"	{"ignorePunctuation":true}	"ä"	"å"	1
+compare	"en"	{"ignorePunctuation":true}	"ń"	"n"	1
+compare	"en"	{"ignorePunctuation":true}	"ş"	"s"	1
+compare	"en"	{"ignorePunctuation":true}	"ť"	"t"	1
+compare	"en"	{"ignorePunctuation":true}	"ŷ"	"y"	1
+compare	"en"	{"ignorePunctuation":true}	"日本"	"中国"	1
+compare	"en"	{"ignorePunctuation":true}	"я"	"z"	1
+compare	"en"	{"caseFirst":"upper"}	"Café"	"cafe"	1
+compare	"en"	{"caseFirst":"upper"}	"a2"	"a10"	1
+compare	"en"	{"caseFirst":"upper"}	"a2"	"a02"	1
+compare	"en"	{"caseFirst":"upper"}	"file1"	"file01"	1
+compare	"en"	{"caseFirst":"upper"}	"1a"	"1b"	-1
+compare	"en"	{"caseFirst":"upper"}	"ä"	"b"	-1
+compare	"en"	{"caseFirst":"upper"}	"ABC"	"abc"	-1
+compare	"en"	{"caseFirst":"upper"}	"ä"	"å"	1
+compare	"en"	{"caseFirst":"upper"}	"ĉ"	"c"	1
+compare	"en"	{"caseFirst":"upper"}	"a b"	"a b"	1
+compare	"en"	{"caseFirst":"upper"}	"ａ"	"a"	1
+compare	"en"	{"caseFirst":"lower"}	"apple"	"apples"	-1
+compare	"en"	{"caseFirst":"lower"}	"Zebra"	"apple"	1
+compare	"en"	{"caseFirst":"lower"}	"role"	"rôle"	-1
+compare	"en"	{"caseFirst":"lower"}	"Zürich"	"Zurich"	1
+compare	"en"	{"caseFirst":"lower"}	"Ångström"	"Zebra"	-1
+compare	"en"	{"caseFirst":"lower"}	"đ"	"d"	1
+compare	"en"	{"caseFirst":"lower"}	"Š"	"s"	1
+compare	"en"	{"caseFirst":"lower"}	"abc"	"ABD"	-1
+compare	"en"	{"caseFirst":"lower"}	"Hello World"	"hello world"	1
+compare	"en"	{"caseFirst":"lower"}	"ĉ"	"c"	1
+compare	"en"	{"caseFirst":"lower"}	"ń"	"n"	1
+compare	"en"	{"caseFirst":"false"}	"côte"	"coté"	1
+compare	"en"	{"caseFirst":"false"}	"Café"	"cafe"	1
+compare	"en"	{"caseFirst":"false"}	"ß"	"ss"	1
+compare	"en"	{"caseFirst":"false"}	"ø"	"p"	-1
+compare	"en"	{"caseFirst":"false"}	"ĳ"	"ij"	1
+compare	"en"	{"caseFirst":"false"}	"co-op"	"co op"	1
+compare	"en"	{"caseFirst":"false"}	"a"	"$a"	1
+compare	"en"	{"caseFirst":"false"}	" a"	"a"	-1
+compare	"en"	{"caseFirst":"false"}	"é"	"é"	0
+compare	"en"	{"caseFirst":"false"}	"á"	"à"	-1
+compare	"en"	{"caseFirst":"false"}	"ů"	"u"	1
+compare	"en"	{"usage":"search"}	"a"	"A"	-1
+compare	"en"	{"usage":"search"}	"Ångström"	"Zebra"	-1
+compare	"en"	{"usage":"search"}	"ö"	"p"	-1
+compare	"en"	{"usage":"search"}	"đ"	"d"	1
+compare	"en"	{"usage":"search"}	"ç"	"d"	-1
+compare	"en"	{"usage":"search"}	"ĳ"	"ij"	1
+compare	"en"	{"usage":"search"}	"Ö"	"ö"	1
+compare	"en"	{"usage":"search"}	"ě"	"ę"	-1
+compare	"en"	{"usage":"search"}	"ĉ"	"c"	1
+compare	"en"	{"usage":"search"}	"ś"	"s"	1
+compare	"en"	{"usage":"search"}	"a b"	"a b"	1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"A"	"b"	-1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"B"	"a"	1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"apple"	"apples"	-1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"apple"	"banana"	-1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"Zebra"	"apple"	1
+compare	"en"	{"usage":"search","sensitivity":"base"}	""	"a"	-1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"cote"	"coté"	0
+compare	"en"	{"usage":"search","sensitivity":"base"}	"café"	"cafes"	-1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"Ångström"	"Angstrom"	0
+compare	"en"	{"usage":"search","sensitivity":"base"}	"ç"	"c"	0
+compare	"en"	{"usage":"search","sensitivity":"base"}	"a1"	"a2"	-1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"1"	"2"	-1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"10"	"9"	-1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"1.5"	"1.10"	1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"1a"	"1b"	-1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"a"	"1"	1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"-"	"a"	-1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"co-op"	"co op"	1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"a’b"	"ab"	-1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"a "	"a"	1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"?"	"!"	1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"\\t"	" "	-1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"a­"	"a"	0
+compare	"en"	{"usage":"search","sensitivity":"base"}	"é"	"é"	0
+compare	"en"	{"usage":"search","sensitivity":"base"}	"hello world"	"hello  world"	1
+compare	"en"	{"usage":"search","sensitivity":"base"}	"x"	"X"	0
+compare	"en"	{"usage":"search","sensitivity":"base"}	"ö"	"Ö"	0
+compare	"en"	{"usage":"search","sensitivity":"base"}	"ä"	"å"	0
+compare	"en"	{"usage":"search","sensitivity":"base"}	"ğ"	"g"	0
+compare	"en"	{"usage":"search","sensitivity":"base"}	"ĺ"	"l"	0
+compare	"en"	{"usage":"search","sensitivity":"base"}	"ŕ"	"r"	0
+compare	"en"	{"usage":"search","sensitivity":"base"}	"a b"	"a b"	0
+compare	"en"	{"usage":"search","sensitivity":"base"}	"①"	"1"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"a"	"b"	-1
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"apple"	"Apple"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"apple"	"apples"	-1
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"Zebra"	"apple"	1
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"résumé"	"resume"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"résumé"	"résumé"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"role"	"rôle"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"côte"	"coté"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"cafe"	"cafes"	-1
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"café"	"cafes"	-1
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"Zürich"	"Zurich"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"æ"	"ae"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"đ"	"d"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"ç"	"d"	-1
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"Š"	"s"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"a10"	"a2"	1
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"file2"	"file10"	-1
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"10"	"9"	1
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"a_b"	"ab"	-1
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"a "	"a"	1
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"?"	"!"	1
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"ABC"	"abd"	-1
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"ABC"	"abc"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"Abc"	"aBc"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"Ab"	"aB"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"aa"	"Aa"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"á"	"à"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"à"	"á"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"ĉ"	"c"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"ģ"	"g"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"ŕ"	"r"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"ű"	"u"	0
+compare	"en"	{"numeric":true,"sensitivity":"base"}	"ａ"	"a"	0
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"apple"	"apples"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"apple"	"banana"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"role"	"rôle"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"cote"	"côte"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"Café"	"cafe"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"Ångström"	"Zebra"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"o"	"ö"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"ß"	"ss"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"ž"	"z"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"Š"	"s"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"ŝ"	"s"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"ő"	"o"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"a02"	"a2"	0
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"1a"	"1b"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"1"	"_"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"a.b"	"ab"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"coop"	"co-op"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"$a"	"a"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"#"	"a"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"a "	"a"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"Ä"	"ä"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"ABC"	"abc"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"Abc"	"aBc"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"hello world"	"hello  world"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"i"	"I"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"Ö"	"ö"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"aa"	"Aa"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"e"	"ë"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"ē"	"e"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"ě"	"ę"	-1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"a b"	"a b"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"①"	"1"	1
+compare	"en"	{"numeric":true,"caseFirst":"upper"}	"日本"	"a"	1
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"b"	"a"	1
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"a"	"a"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"apple"	"Apple"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	""	""	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"résumé"	"résumé"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"café"	"cafe"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"o"	"ö"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"æ"	"af"	-1
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"ñ"	"n"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"ç"	"d"	-1
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"9"	"10"	1
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"1"	"a"	-1
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"co-op"	"coop"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"co-op"	"co op"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"a,b"	"ab"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"$a"	"a"	-1
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"#"	"a"	-1
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"@"	"#"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	" a"	"a"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"(a)"	"a"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"ABC"	"abc"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"Abc"	"aBc"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"Hello World"	"hello world"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"æ"	"Æ"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"a"	"á"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"ä"	"å"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"ī"	"i"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"ķ"	"k"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"ĺ"	"l"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"ŕ"	"r"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"ś"	"s"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"①"	"1"	0
+compare	"en"	{"ignorePunctuation":true,"sensitivity":"base"}	"日本"	"a"	1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"b"	"a"	1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"a"	"B"	-1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	""	"a"	-1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"a"	""	1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"Café"	"cafe"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"Zürich"	"Zz"	-1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"æ"	"ae"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"ø"	"o"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"ø"	"p"	-1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"đ"	"d"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"İ"	"i"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"Š"	"s"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"ő"	"o"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"a1"	"a2"	-1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"a2"	"a02"	1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"9"	"10"	1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"A"	"1"	1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"ab"	"a b"	1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"a'b"	"ab"	-1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"a’b"	"ab"	-1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"a"	" a"	1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"(a)"	"a"	-1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"abc"	"ABD"	-1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"hello world"	"hello  world"	1
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"x"	"X"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"ä"	"å"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"ī"	"i"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"ń"	"n"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"ś"	"s"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"ť"	"t"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"ů"	"u"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"ŷ"	"y"	0
+compare	"en"	{"sensitivity":"base","caseFirst":"upper"}	"ż"	"z"	0
+compare	"en"	{"numeric":false}	"a"	"A"	-1
+compare	"en"	{"numeric":false}	"A"	"b"	-1
+compare	"en"	{"numeric":false}	"apple"	"apples"	-1
+compare	"en"	{"numeric":false}	""	""	0
+compare	"en"	{"numeric":false}	"Zürich"	"Zurich"	1
+compare	"en"	{"numeric":false}	"đ"	"d"	1
+compare	"en"	{"numeric":false}	"ç"	"d"	-1
+compare	"en"	{"numeric":false}	"A"	"1"	1
+compare	"en"	{"numeric":false}	"Ö"	"ö"	1
+compare	"en"	{"numeric":false}	"ś"	"s"	1
+compare	"en"	{"numeric":false}	"日本"	"中国"	1
+compare	"en"	{"collation":"eor"}	"resume"	"resumé"	-1
+compare	"en"	{"collation":"eor"}	"Ångström"	"Zebra"	-1
+compare	"en"	{"collation":"eor"}	"đ"	"d"	1
+compare	"en"	{"collation":"eor"}	"ç"	"d"	-1
+compare	"en"	{"collation":"eor"}	"!"	"?"	-1
+compare	"en"	{"collation":"eor"}	"i"	"I"	-1
+compare	"en"	{"collation":"eor"}	"aa"	"Aa"	-1
+compare	"en"	{"collation":"eor"}	"ĉ"	"c"	1
+compare	"en"	{"collation":"eor"}	"ś"	"s"	1
+compare	"en"	{"collation":"eor"}	"ŷ"	"y"	1
+compare	"en"	{"collation":"eor"}	"日本"	"中国"	1
+compare	"en"	{"collation":"emoji"}	"resume"	"resumé"	-1
+compare	"en"	{"collation":"emoji"}	"Ångström"	"Zebra"	-1
+compare	"en"	{"collation":"emoji"}	"đ"	"d"	1
+compare	"en"	{"collation":"emoji"}	"a2"	"a10"	1
+compare	"en"	{"collation":"emoji"}	"1"	"_"	1
+compare	"en"	{"collation":"emoji"}	"a-b"	"a b"	1
+compare	"en"	{"collation":"emoji"}	"a.b"	"ab"	-1
+compare	"en"	{"collation":"emoji"}	"á"	"à"	-1
+compare	"en"	{"collation":"emoji"}	"ě"	"ę"	-1
+compare	"en"	{"collation":"emoji"}	"ａ"	"a"	1
+compare	"en"	{"collation":"emoji"}	"日本"	"中国"	1
+compare	"en"	{"collation":"foo"}	"ø"	"p"	-1
+compare	"en"	{"collation":"foo"}	"file1"	"file01"	1
+compare	"en"	{"collation":"foo"}	"1a"	"1b"	-1
+compare	"en"	{"collation":"foo"}	"1"	"_"	1
+compare	"en"	{"collation":"foo"}	"a.b"	"ab"	-1
+compare	"en"	{"collation":"foo"}	" a"	"a"	-1
+compare	"en"	{"collation":"foo"}	"ABC"	"abc"	1
+compare	"en"	{"collation":"foo"}	"i"	"I"	-1
+compare	"en"	{"collation":"foo"}	"Ö"	"ö"	1
+compare	"en"	{"collation":"foo"}	"日本"	"中国"	1
+compare	"en"	{"collation":"foo"}	"😀"	"a"	-1
+compare	"en-GB"	undefined	"role"	"rôle"	-1
+compare	"en-GB"	undefined	"ß"	"ss"	1
+compare	"en-GB"	undefined	"ž"	"z"	1
+compare	"en-GB"	undefined	"ć"	"č"	-1
+compare	"en-GB"	undefined	"ű"	"u"	1
+compare	"en-US"	undefined	"B"	"a"	1
+compare	"en-US"	undefined	"role"	"rôle"	-1
+compare	"en-US"	undefined	"ß"	"ss"	1
+compare	"en-US"	undefined	"Abc"	"aBc"	1
+compare	"en-US"	undefined	"à"	"á"	1
+compare	undefined	undefined	"a"	"b"	-1
+compare	undefined	undefined	"cafe"	"cafes"	-1
+compare	undefined	undefined	"ı"	"i"	1
+compare	undefined	undefined	"1"	"a"	-1
+compare	undefined	undefined	"a"	"(a)"	1
+compare	["xx","en-GB"]	undefined	"cafe"	"cafes"	-1
+compare	["xx","en-GB"]	undefined	"1"	"a"	-1
+compare	["xx","en-GB"]	undefined	"coop"	"co-op"	1
+compare	["xx","en-GB"]	undefined	"@"	"#"	-1
+compare	["xx","en-GB"]	undefined	"😀"	"a"	-1
+compare	"en-u-kn-true"	undefined	"ø"	"o"	1
+compare	"en-u-kn-true"	undefined	"a2"	"a02"	0
+compare	"en-u-kn-true"	undefined	"hello world"	"hello  world"	1
+compare	"en-u-kn-true"	undefined	"日本"	"中国"	1
+compare	"en-u-kn"	undefined	"a2"	"a02"	0
+compare	"en-u-kn"	undefined	"1"	"a"	-1
+compare	"en-u-kn"	undefined	" a"	"a"	-1
+compare	"en-u-kn"	undefined	"hello world"	"hello  world"	1
+compare	"en-u-kn-false"	undefined	"a"	"b"	-1
+compare	"en-u-kn-false"	undefined	"1"	"a"	-1
+compare	"en-u-kn-false"	undefined	"a_b"	"ab"	-1
+compare	"en-u-kn-false"	undefined	"ģ"	"g"	1
+compare	"en-u-kf-upper"	undefined	"a"	"b"	-1
+compare	"en-u-kf-upper"	undefined	" a"	"a"	-1
+compare	"en-u-kf-upper"	undefined	"hello world"	"hello  world"	1
+compare	"en-u-kf-upper"	undefined	"ű"	"u"	1
+compare	"en-u-kf-lower"	undefined	"apple"	"banana"	-1
+compare	"en-u-kf-lower"	undefined	"Zürich"	"Zurich"	1
+compare	"en-u-kf-lower"	undefined	"ű"	"u"	1
+compare	"en-u-kf-lower"	undefined	"日本"	"中国"	1
+compare	"en-u-kf-false"	undefined	"a2"	"a02"	1
+compare	"en-u-kf-false"	undefined	" a"	"a"	-1
+compare	"en-u-kf-false"	undefined	"a"	"ä"	-1
+compare	"en-u-kf-false"	undefined	"hello world"	"hello  world"	1
+compare	"en-GB-u-kn"	undefined	"Zürich"	"Zurich"	1
+compare	"en-GB-u-kn"	undefined	"a2"	"a02"	0
+compare	"en-GB-u-kn"	undefined	"1"	"a"	-1
+compare	"en-GB-u-kn"	undefined	"a_b"	"ab"	-1
+compare	"en-u-co-eor"	undefined	"a2"	"a02"	1
+compare	"en-u-co-eor"	undefined	"a_b"	"ab"	-1
+compare	"en-u-co-eor"	undefined	"hello world"	"hello  world"	1
+compare	"en-u-co-eor"	undefined	"ű"	"u"	1
+compare	"en-u-co-emoji"	undefined	"a"	"b"	-1
+compare	"en-u-co-emoji"	undefined	"cote"	"côte"	-1
+compare	"en-u-co-emoji"	undefined	"ÿ"	"y"	1
+compare	"en-u-co-emoji"	undefined	"a2"	"a02"	1
+compare	"en-u-co-standard"	undefined	"a"	"b"	-1
+compare	"en-u-co-standard"	undefined	"apple"	"banana"	-1
+compare	"en-u-co-standard"	undefined	"a_b"	"ab"	-1
+compare	"en-u-co-standard"	undefined	"ģ"	"g"	1
+compare	"en-u-ka-shifted"	undefined	"cote"	"côte"	-1
+compare	"en-u-ka-shifted"	undefined	"a_b"	"ab"	-1
+compare	"en-u-ka-shifted"	undefined	"a"	"ä"	-1
+compare	"en-u-ka-shifted"	undefined	"á"	"à"	-1
+compare	"en-u-kn-true-kf-upper"	undefined	"apple"	"banana"	-1
+compare	"en-u-kn-true-kf-upper"	undefined	"cote"	"côte"	-1
+compare	"en-u-kn-true-kf-upper"	undefined	"Zürich"	"Zurich"	1
+compare	"en-u-kn-true-kf-upper"	undefined	"a_b"	"ab"	-1
+compare	"en-u-kc-false"	undefined	"ÿ"	"y"	1
+compare	"en-u-kc-false"	undefined	"a2"	"a02"	1
+compare	"en-u-kc-false"	undefined	"1"	"a"	-1
+compare	"en-u-kc-false"	undefined	"a_b"	"ab"	-1
+compare	"en-u-ks-level1"	undefined	"Zürich"	"Zurich"	1
+compare	"en-u-ks-level1"	undefined	"ÿ"	"y"	1
+compare	"en-u-ks-level1"	undefined	"hello world"	"hello  world"	1
+compare	"en-u-ks-level1"	undefined	"ű"	"u"	1
+compare	"en-u-ks-level2"	undefined	"a"	"b"	-1
+compare	"en-u-ks-level2"	undefined	"ø"	"o"	1
+compare	"en-u-ks-level2"	undefined	"hello world"	"hello  world"	1
+compare	"en-u-ks-level2"	undefined	"ģ"	"g"	1
+compare	"en-u-kb"	undefined	"a"	"b"	-1
+compare	"en-u-kb"	undefined	"ø"	"o"	1
+compare	"en-u-kb"	undefined	"a_b"	"ab"	-1
+compare	"en-u-kb"	undefined	"ű"	"u"	1
+compare	"en-u-kf-upper"	{"caseFirst":"lower"}	"1"	"_"	1
+compare	"en-u-kn-false"	{"numeric":true}	"co-op"	"co op"	1
+compare	"en-u-kf-upper"	{"caseFirst":"lower"}	"co-op"	"co op"	1
+compare	"en-u-kn-false"	{"numeric":true}	" a"	"a"	-1
+compare	"en-u-kn-false"	{"numeric":true}	"é"	"é"	0
+compare	"en-u-kf-upper"	{"caseFirst":"lower"}	"é"	"é"	0
+compare	"en-u-kf-upper"	{"caseFirst":"lower"}	"Ö"	"ö"	1
+compare	"en-u-kn-true"	{"numeric":false}	"ä"	"å"	1
+compare	"en-u-kn-true"	{"numeric":false}	"ī"	"i"	1
+compare	"en-u-kn-false"	{"numeric":true}	"ａ"	"a"	1
+compare	"en-u-kn-true"	{"numeric":false}	"ａ"	"a"	1
+compare	"en-u-kn-true"	{"numeric":false}	"я"	"z"	1
+compare	"en"	{"usage":"foo"}	"a"	"b"	!RangeError
+compare	"en"	{"sensitivity":"foo"}	"a"	"b"	!RangeError
+compare	"en"	{"caseFirst":"foo"}	"a"	"b"	!RangeError
+compare	"en"	{"numeric":"x"}	"a"	"b"	-1
+compare	"en"	{"ignorePunctuation":"x"}	"a"	"b"	-1
+compare	"en"	{"localeMatcher":"foo"}	"a"	"b"	!RangeError
+compare	"en"	null	"a"	"b"	!TypeError
+compare	"en"	undefined	"a"	undefined	-1
+compare	"en"	undefined	undefined	undefined	0
+resolved	"en"	undefined			{"locale":"en","usage":"sort","sensitivity":"variant","ignorePunctuation":false,"collation":"default","numeric":false,"caseFirst":"false"}
+resolved	"en-GB"	undefined			{"locale":"en","usage":"sort","sensitivity":"variant","ignorePunctuation":false,"collation":"default","numeric":false,"caseFirst":"false"}
+resolved	"en-US"	undefined			{"locale":"en-US","usage":"sort","sensitivity":"variant","ignorePunctuation":false,"collation":"default","numeric":false,"caseFirst":"false"}
+resolved	undefined	undefined			{"locale":"de-DE","usage":"sort","sensitivity":"variant","ignorePunctuation":false,"collation":"default","numeric":false,"caseFirst":"false"}
+resolved	["xx","en-GB"]	undefined			{"locale":"en","usage":"sort","sensitivity":"variant","ignorePunctuation":false,"collation":"default","numeric":false,"caseFirst":"false"}
+resolved	"en-u-kn-true"	undefined			{"locale":"en-u-kn","usage":"sort","sensitivity":"variant","ignorePunctuation":false,"collation":"default","numeric":true,"caseFirst":"false"}
+resolved	"en-u-kf-upper"	undefined			{"locale":"en-u-kf-upper","usage":"sort","sensitivity":"variant","ignorePunctuation":false,"collation":"default","numeric":false,"caseFirst":"upper"}
+resolved	"en-u-co-eor"	undefined			{"locale":"en-u-co-eor","usage":"sort","sensitivity":"variant","ignorePunctuation":false,"collation":"eor","numeric":false,"caseFirst":"false"}
+resolved	"en-u-kn-false"	undefined			{"locale":"en-u-kn-false","usage":"sort","sensitivity":"variant","ignorePunctuation":false,"collation":"default","numeric":false,"caseFirst":"false"}
+resolved	"en-u-ka-shifted"	undefined			{"locale":"en","usage":"sort","sensitivity":"variant","ignorePunctuation":false,"collation":"default","numeric":false,"caseFirst":"false"}
+resolved	"en"	{"numeric":true}			{"locale":"en","usage":"sort","sensitivity":"variant","ignorePunctuation":false,"collation":"default","numeric":true,"caseFirst":"false"}
+resolved	"en"	{"sensitivity":"base"}			{"locale":"en","usage":"sort","sensitivity":"base","ignorePunctuation":false,"collation":"default","numeric":false,"caseFirst":"false"}
+resolved	"en"	{"usage":"search"}			{"locale":"en","usage":"search","sensitivity":"variant","ignorePunctuation":false,"collation":"default","numeric":false,"caseFirst":"false"}
+resolved	"en"	{"caseFirst":"upper"}			{"locale":"en","usage":"sort","sensitivity":"variant","ignorePunctuation":false,"collation":"default","numeric":false,"caseFirst":"upper"}
+resolved	"en"	{"ignorePunctuation":true}			{"locale":"en","usage":"sort","sensitivity":"variant","ignorePunctuation":true,"collation":"default","numeric":false,"caseFirst":"false"}
+resolved	"en"	{"collation":"eor"}			{"locale":"en-u-co-eor","usage":"sort","sensitivity":"variant","ignorePunctuation":false,"collation":"eor","numeric":false,"caseFirst":"false"}
+resolved	"en"	{"collation":"foo"}			{"locale":"en","usage":"sort","sensitivity":"variant","ignorePunctuation":false,"collation":"default","numeric":false,"caseFirst":"false"}
+resolved	"en"	{"sensitivity":"accent","numeric":true,"caseFirst":"lower"}			{"locale":"en","usage":"sort","sensitivity":"accent","ignorePunctuation":false,"collation":"default","numeric":true,"caseFirst":"lower"}
+resolved	"en"	{"usage":"search","sensitivity":"case"}			{"locale":"en","usage":"search","sensitivity":"case","ignorePunctuation":false,"collation":"default","numeric":false,"caseFirst":"false"}

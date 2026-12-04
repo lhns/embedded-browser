@@ -50,7 +50,7 @@ pub struct Board {
     pub large_sites: bool,
 }
 
-pub fn run(board: Board) -> ! {
+pub fn run(mut board: Board) -> ! {
     println!(
         "eb: {} {}x{}",
         board.name, board.config.width, board.config.height
@@ -58,6 +58,8 @@ pub fn run(board: Board) -> ! {
     let sysloop = EspSystemEventLoop::take().expect("event loop");
     let nvs = EspDefaultNvsPartition::take().expect("nvs partition");
     let settings = Settings::read(&nvs);
+    board.config.time_zone = settings.time_zone.clone();
+    set_libc_time_zone(&settings.time_zone);
     // Kept for the whole run: dropping it stops Wi-Fi.
     let _wifi = match &settings.wifi {
         Some((ssid, pass)) => wifi(board.modem, sysloop, nvs, ssid, pass)
@@ -131,10 +133,29 @@ fn engine(
     }
 }
 
-/// Provisioned settings in NVS (namespace `eb`): `ssid`, `pass`, `url`.
+/// Gives libc the POSIX rule of the zone, so that `Date`'s local time (QuickJS: `localtime_r`)
+/// agrees with `Config::time_zone`. Without the zone table (no `js-intl`: the S3) or for an
+/// unknown name `TZ` stays unset and `Date` is UTC. Runs before Wi-Fi and the engine thread start.
+fn set_libc_time_zone(zone: &str) {
+    unsafe extern "C" {
+        fn tzset();
+    }
+    let Some(rule) = embedded_browser_js::posix_tz(zone) else {
+        return;
+    };
+    // SAFETY: before Wi-Fi and the engine thread start, nothing else reads the environment; `tzset` reads TZ.
+    unsafe {
+        std::env::set_var("TZ", rule);
+        tzset();
+    }
+}
+
+/// Provisioned settings in NVS (namespace `eb`): `ssid`, `pass`, `url`, `tz` (an IANA zone name,
+/// `UTC` when absent).
 struct Settings {
     wifi: Option<(String, String)>,
     url: String,
+    time_zone: String,
 }
 
 impl Settings {
@@ -154,6 +175,7 @@ impl Settings {
         Self {
             wifi: get("ssid").map(|ssid| (ssid, get("pass").unwrap_or_default())),
             url: get("url").unwrap_or_else(|| DEFAULT_URL.into()),
+            time_zone: get("tz").unwrap_or_else(|| "UTC".into()),
         }
     }
 }
