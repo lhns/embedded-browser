@@ -28,6 +28,8 @@ const HEADER: usize = 12;
 const SEQ_KEY: &str = "tier.seq";
 /// Stamps reserved per write of the high-water mark.
 pub const STAMP_BLOCK: u64 = 1024;
+/// Keys remembered by tier.
+const LOCATED_MAX: usize = 512;
 
 pub struct TieredStore {
     tiers: Vec<Box<dyn BlobStore>>,
@@ -36,7 +38,8 @@ pub struct TieredStore {
     limit: u64,
     /// The tier holding the newest copy of each key looked up or written this run, by a hash of
     /// the key (a collision costs a miss in the wrong tier and a new lookup): 16 bytes a
-    /// bucket, 21 KB at the 1024 keys a tier keeps at most.
+    /// bucket; a lookup cache only, emptied at [`LOCATED_MAX`] keys (the next lookup of a key
+    /// asks the tiers again), so it never holds more than 17 KB of buckets.
     located: HashMap<u64, u8>,
 }
 
@@ -81,6 +84,13 @@ impl TieredStore {
         parse(&h)
     }
 
+    fn remember(&mut self, key: &str, tier: usize) {
+        if self.located.len() >= LOCATED_MAX {
+            self.located.clear();
+        }
+        self.located.insert(hash(key), tier as u8);
+    }
+
     /// The tier with the newest copy of `key` among those not in `skip`; the stale copies in
     /// the others are removed.
     fn locate(&mut self, key: &str, skip: &[bool]) -> Option<usize> {
@@ -107,7 +117,7 @@ impl TieredStore {
             self.tiers[i].remove(key);
         }
         self.next = self.next.max(stamp + 1);
-        self.located.insert(hash(key), winner as u8);
+        self.remember(key, winner);
         Some(winner)
     }
 }
@@ -173,7 +183,7 @@ impl BlobStore for TieredStore {
                 t.remove(key);
             }
         }
-        self.located.insert(hash(key), kept as u8);
+        self.remember(key, kept);
         Put::Stored
     }
 
@@ -419,5 +429,20 @@ mod tests {
         assert!(!TieredStore::new(vec![Box::new(crate::NoStore)]).enabled());
         let (sd, flash) = pair();
         assert!(store(&sd, &flash).enabled());
+    }
+
+    #[test]
+    fn the_lookup_cache_is_bounded() {
+        let (sd, flash) = pair();
+        let mut s = store(&sd, &flash);
+        for i in 0..(LOCATED_MAX * 3) {
+            s.put(&format!("k{i}"), b"x", Class::Cache);
+        }
+        assert!(s.located.len() <= LOCATED_MAX);
+        assert_eq!(
+            s.get("k0").as_deref(),
+            Some(&b"x"[..]),
+            "found again by asking the tiers"
+        );
     }
 }

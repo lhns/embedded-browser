@@ -34,7 +34,7 @@ pub type SdMount =
 const SD_BASE: &str = "/sdcard";
 const FLASH_BASE: &str = "/store";
 /// Files the flash tier keeps at most: with the SD tier's 1024 (`FolderStore`'s default) the
-/// indexes of both tiers and the layer's are under 90 KB in the worst case.
+/// indexes of both tiers and the layer's are 70 KB at most (computed).
 const FLASH_MAX_ENTRIES: usize = 512;
 /// Stack of the flash tier's thread: internal RAM, FATFS and the wear levelling run on it.
 const FLASH_THREAD_STACK: usize = 16 * 1024;

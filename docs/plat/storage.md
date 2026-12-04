@@ -14,8 +14,8 @@ The browser's one `BlobStore` is a `TieredStore` (ADR 0024, `crates/embedded-bro
 
 | Board | Slot | Pins | Source |
 |---|---|---|---|
-| p4-function-ev-real (ESP32-P4-Function-EV-Board) | SDMMC slot 0, 4-bit, no card-detect | IO MUX: CLK 43, CMD 44, D0 39, D1 40, D2 41, D3 42; I/O supply from on-chip LDO channel 4 | esp-bsp `bsp/esp32_p4_function_ev_board` (`bsp_sdcard_sdmmc_mount`, `BSP_SD_*`). The C6 (esp-hosted) is on slot 1; `sdmmc_host_init` returns OK when the host is up, and a failed mount deinits only its own slot (ESP-IDF v5.5.5 `vfs_fat_sdmmc.c`, `sdmmc_host.c`). |
-| s3-real (Sunton ESP32-8048S070) | SPI2, 1-bit | CS 10, MOSI 11, SCK 12, MISO 13 | the board's schematic and community pin lists; **unverified**. Not panel pins (`eb_board.c`), touch is I2C on 19/20. |
+| p4-function-ev-real (ESP32-P4-Function-EV-Board) | SDMMC slot 0, 4-bit, no card-detect | IO MUX: CLK 43, CMD 44, D0 39, D1 40, D2 41, D3 42; I/O supply from on-chip LDO channel 4 | esp-bsp `bsp/esp32_p4_function_ev_board` (`bsp_sdcard_sdmmc_mount`, `BSP_SD_*`). The C6 (esp-hosted) is on slot 1; `sdmmc_host_init` returns OK when the host is already up, and `sdmmc_host_deinit_slot` counts initialised slots and tears the host down only when the last one goes (ESP-IDF v5.5.5 `sdmmc_host.c`), so a failed or absent card does not take esp-hosted down. The mount also runs before Wi-Fi starts. |
+| s3-real (Sunton ESP32-8048S070) | SPI2, 1-bit | CS 10, MOSI 11, SCK 12, MISO 13 | Blakadder template and ESP3D page for this board (two web sources that agree, not the schematic); **unverified on hardware**. Another 7" board (Waveshare ESP32-S3-Touch-LCD-7) shares MOSI/SCK/MISO but not CS. Not panel pins (`eb_board.c`), touch is I2C on 19/20. |
 | s3-qemu-browser | none | | flash only; the QEMU job needs the `eb: store: flash cap` line |
 
 There is no Guition JC1060P470 board directory; the S3-BOX-3 has no slot. A board without a slot passes `None` to `mount_store` and uses flash only.
@@ -24,4 +24,4 @@ There is no Guition JC1060P470 board directory; the S3-BOX-3 has no slot. A boar
 
 - Host tests: the layer (newest wins across boots, falls through on a failing tier, a full tier does not spill, class order, pins), `ThreadStore`, `FolderStore` eviction by class, and the choice and caps (`crates/embedded-browser-esp/src/store_plan.rs`: SD ok, no card, mount error, no slot).
 - The S3 in QEMU (feature `store-fat`): the flash tier mounts and formats, and the run logs `eb: store: flash cap ...`.
-- **Needs a board:** the real card (the 4-bit bus, the LDO, the Sunton pins), hot unplug of a mounted card (the layer treats failures as misses; FAT may log errors), the SDMMC host shared with esp-hosted on the P4, and flash writes from the store thread on real silicon.
+- **Needs a board:** the real card (the 4-bit bus, the LDO, the Sunton pins), hot unplug of a mounted card (the layer treats failed reads and writes as misses and writes go to flash; **a pinned compiled-code entry that fails mid-page stops that page's scripts** as any failed body read does, j2-design section 21; and every store call retries the dead SD tier first, which may stall the engine thread: not measured), the SDMMC host shared with esp-hosted on the P4, and flash writes from the store thread on real silicon.

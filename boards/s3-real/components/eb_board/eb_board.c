@@ -47,9 +47,12 @@ esp_err_t eb_board_panel_new(uint16_t width, uint16_t height, esp_lcd_panel_hand
     return gpio_set_level(2, 1);
 }
 
-// The microSD slot of the Sunton ESP32-8048S070 (the board's schematic and community pin lists;
-// not in esp-bsp): wired for SPI, not SDMMC, so 1-bit: CS GPIO10, MOSI GPIO11, SCK GPIO12,
-// MISO GPIO13 on SPI2. None of them is a panel pin (above), the touch's I2C is on 19/20 and the
+// The microSD slot of the Sunton ESP32-8048S070 (not in esp-bsp). Pins from the Blakadder
+// template (templates.blakadder.com/sunton_ESP32-8048S070.html) and the ESP3D page for this
+// board (esp3d.io/esp3d-tft/version_1x/hardware/esp32-s3/sunton-70-8048/), two web sources
+// that agree, not the schematic: wired for SPI, not SDMMC, so 1-bit: CS GPIO10, MOSI GPIO11,
+// SCK GPIO12, MISO GPIO13 on SPI2 (another 7" board, the Waveshare ESP32-S3-Touch-LCD-7, has
+// the same three but its CS is behind an I/O expander). None of them is a panel pin (above), the touch's I2C is on 19/20 and the
 // backlight is GPIO2. Unverified, as the rest of this file: compile-only, no board on hand.
 //
 // Mounts the card's FAT at `base` and never formats it. Fills in the volume's size.

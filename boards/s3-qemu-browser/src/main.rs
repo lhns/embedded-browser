@@ -52,15 +52,25 @@ fn main() {
 
     // On the main task: mounting formats a fresh partition, a flash write (embedded-browser-esp
     // store.rs). QEMU has no SD slot, so the log shows the flash tier alone.
+    // Both on the main task: the secret is an NVS write and the mount can format flash, which
+    // the engine thread's PSRAM stack must not do.
+    let secret = store_secret();
     let mounted = mount();
-    let engine = spawn_psram("engine", ENGINE_STACK, move || run(panel, eth_up, &mounted))
-        .expect("spawn engine thread");
+    let engine = spawn_psram("engine", ENGINE_STACK, move || {
+        run(panel, eth_up, &mounted, secret)
+    })
+    .expect("spawn engine thread");
     // The engine thread never returns; `eth` lives as long as main.
     engine.join().expect("engine thread panicked");
     drop(eth);
 }
 
-fn run(mut panel: EspLcdPanel, eth_up: bool, mounted: &Mounted) {
+fn run(
+    mut panel: EspLcdPanel,
+    eth_up: bool,
+    mounted: &Mounted,
+    secret: Option<embedded_browser::StoreSecret>,
+) {
     #[cfg_attr(not(feature = "https-test"), allow(unused_mut))]
     let mut net = EspNet::new(EspNetConfig::default()).expect("start HTTP workers");
     #[cfg(feature = "https-test")]
@@ -73,7 +83,7 @@ fn run(mut panel: EspLcdPanel, eth_up: bool, mounted: &Mounted) {
         done: VecDeque::new(),
     };
     let config = Config {
-        store_secret: store_secret(),
+        store_secret: secret,
         ..config()
     };
     let browser = Browser::with_store(config, net, opened(mounted));
