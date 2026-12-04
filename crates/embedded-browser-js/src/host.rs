@@ -238,6 +238,13 @@ impl QuickJsHost {
         self.page.as_ref().map(|p| p.engine.code_census())
     }
 
+    /// See `QuickJs::code_to_store`.
+    #[cfg(feature = "js-code-census")]
+    #[doc(hidden)]
+    pub fn code_to_store(&self) -> Option<String> {
+        self.page.as_ref().map(|p| p.engine.code_to_store())
+    }
+
     /// See `QuickJs::code_body_bytes_ptr`.
     #[cfg(feature = "js-code-census")]
     #[doc(hidden)]

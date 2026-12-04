@@ -278,6 +278,12 @@ impl QuickJs {
         crate::census::compute(self.raw_runtime())
     }
 
+    /// The code-to-store census line (feature `js-code-census`).
+    #[cfg(feature = "js-code-census")]
+    pub fn code_to_store(&self) -> String {
+        crate::census::code_to_store(self.raw_runtime())
+    }
+
     /// Where the runtime counts its resident lazy body bytes, for a tool that reads it at an
     /// instant of its own (an allocator's peak). Valid while the runtime lives.
     #[cfg(feature = "js-code-census")]

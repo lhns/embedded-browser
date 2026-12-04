@@ -319,6 +319,11 @@ fn htmx(args: &[String]) {
         b.load(&format!("{site}/"));
         virtual_time(&mut b, &mut clock, 10_000.0);
         b.render_raw(&mut fb, w);
+        #[cfg(feature = "ha-fit-code-census")]
+        println!(
+            "htmx-cts at=load {}",
+            b.host().code_to_store().unwrap_or_default()
+        );
         // The buttons of the page, where the corpus test found them.
         for (x, y) in [(61, 121), (150, 121), (37, 223)] {
             b.touch(TouchEvent::Down(Point::new(x, y)));
@@ -326,6 +331,27 @@ fn htmx(args: &[String]) {
             virtual_time(&mut b, &mut clock, 3_000.0);
         }
         b.render_raw(&mut fb, w);
+        #[cfg(feature = "ha-fit-code-census")]
+        {
+            println!(
+                "htmx-cts at=end {}",
+                b.host().code_to_store().unwrap_or_default()
+            );
+            println!(
+                "htmx-census at=end {}",
+                b.host().code_census().map(|c| c.line()).unwrap_or_default()
+            );
+            let report = b.host_mut().memory_report().unwrap_or_default();
+            println!("htmx-report {report}");
+            println!(
+                "htmx-cts at=rest {}",
+                b.host().code_to_store().unwrap_or_default()
+            );
+            println!(
+                "htmx-census at=rest {}",
+                b.host().code_census().map(|c| c.line()).unwrap_or_default()
+            );
+        }
         // The three taps landed on the buttons: each made its request.
         let hits = ["/door/toggle", "/details", "/setpoint"]
             .iter()

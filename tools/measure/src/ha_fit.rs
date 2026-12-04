@@ -141,6 +141,8 @@ mod code_census {
         pub samples: usize,
         /// (engine ms, allocator peak, live total, census) of the last sample.
         pub at_peak: Option<(f64, isize, isize, CodeCensus)>,
+        /// The code-to-store census at the same sample.
+        pub cts_at_peak: String,
     }
 
     thread_local! {
@@ -178,6 +180,7 @@ mod code_census {
             let live = alloc::snapshot().total;
             s.samples += 1;
             s.at_peak = Some((ms, peak - s.base, live - s.base, c));
+            s.cts_at_peak = b.host().code_to_store().unwrap_or_default();
             s.last_peak = alloc::peak_now();
         });
     }
@@ -409,6 +412,8 @@ pub fn page(args: &[String]) {
     run_for(&mut b, &mut clock, 150_000.0);
     fill_strips(&mut b, &mut fb, w);
     eval(&mut b, &mut clock, STATE_JS);
+    #[cfg(feature = "ha-fit-code-census")]
+    let cts_load = b.host().code_to_store().unwrap_or_default();
     if let Some(f) = std::env::var_os("HA_FIT_PROBE") {
         let src = std::fs::read_to_string(f).expect("HA_FIT_PROBE");
         eval(&mut b, &mut clock, &src);
@@ -417,6 +422,8 @@ pub fn page(args: &[String]) {
     run_for(&mut b, &mut clock, 30_000.0);
     fill_strips(&mut b, &mut fb, w);
     eval(&mut b, &mut clock, STATE_JS);
+    #[cfg(feature = "ha-fit-code-census")]
+    let cts_push = b.host().code_to_store().unwrap_or_default();
     eval(&mut b, &mut clock, TAP_JS);
     run_for(&mut b, &mut clock, 10_000.0);
     fill_strips(&mut b, &mut fb, w);
@@ -426,9 +433,13 @@ pub fn page(args: &[String]) {
     let peak = alloc::snapshot();
     #[cfg(feature = "ha-fit-code-census")]
     let census_end = b.host().code_census().expect("a page");
+    #[cfg(feature = "ha-fit-code-census")]
+    let cts_end = b.host().code_to_store().unwrap_or_default();
     let census = b.host_mut().memory_report().unwrap_or_default();
     #[cfg(feature = "ha-fit-code-census")]
     let census_rest = b.host().code_census().expect("a page");
+    #[cfg(feature = "ha-fit-code-census")]
+    let cts_rest = b.host().code_to_store().unwrap_or_default();
     let rest = alloc::snapshot();
     alloc::trace::mark();
     alloc::trace::end();
@@ -504,6 +515,14 @@ pub fn page(args: &[String]) {
             alloc::body::at_peak(),
             at_peak.line()
         );
+        println!(
+            "ha-fit-cts at=peak {}",
+            code_census::SAMPLER.with(|s| s.borrow().cts_at_peak.clone())
+        );
+        println!("ha-fit-cts at=load {cts_load}");
+        println!("ha-fit-cts at=push {cts_push}");
+        println!("ha-fit-cts at=end {cts_end}");
+        println!("ha-fit-cts at=rest {cts_rest}");
         println!("ha-fit-code-census at=end {}", census_end.line());
         println!("ha-fit-code-census at=rest {}", census_rest.line());
         print!(

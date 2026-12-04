@@ -51,6 +51,24 @@ pub struct CodeCensus {
 unsafe extern "C" {
     fn JS_ComputeCodeCensus(rt: *mut qjs::JSRuntime, c: *mut CodeCensus);
     fn JS_CodeBodyBytesPtr(rt: *mut qjs::JSRuntime) -> *const i64;
+    fn JS_ComputeCodeToStore(rt: *mut qjs::JSRuntime, out: *mut i64, count: i32);
+    fn JS_CodeToStoreNames() -> *const core::ffi::c_char;
+}
+
+/// The code-to-store census (docs/js/code-to-store.md) as `name=value` pairs on one line.
+pub(crate) fn code_to_store(rt: *mut qjs::JSRuntime) -> String {
+    // SAFETY: a static NUL-terminated string.
+    let names = unsafe { core::ffi::CStr::from_ptr(JS_CodeToStoreNames()) }.to_string_lossy();
+    let names: Vec<&str> = names.split_whitespace().collect();
+    let mut v = vec![0i64; names.len()];
+    // SAFETY: a live runtime; `v` holds `names.len()` values.
+    unsafe { JS_ComputeCodeToStore(rt, v.as_mut_ptr(), v.len() as i32) };
+    names
+        .iter()
+        .zip(v)
+        .map(|(n, x)| format!("{n}={x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Where the runtime counts its resident lazy body bytes (the next `i64` is the high-water
