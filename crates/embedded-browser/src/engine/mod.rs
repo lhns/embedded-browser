@@ -414,6 +414,20 @@ impl Engine {
         self.doc.as_ref().map(crate::cost::page_counts)
     }
 
+    #[cfg(all(feature = "alloc-tag", feature = "shadow-dom"))]
+    pub fn shadow_counts(&self) -> Option<crate::cost::ShadowCounts> {
+        let mut c = self.doc.as_ref().map(crate::cost::shadow_counts)?;
+        c.sheet_charge = self.js.dom.sheet_bytes;
+        c.styles_charge = self.js.dom.shadow_styles;
+        Some(c)
+    }
+
+    /// The page's layout ledger and the script writes' charge (`DomState::charge`).
+    #[cfg(feature = "alloc-tag")]
+    pub fn charges(&self) -> (usize, usize) {
+        (self.ledger, self.js.dom.charge())
+    }
+
     #[cfg(test)]
     pub fn mark_dirty(&mut self) {
         self.dirty = true;
