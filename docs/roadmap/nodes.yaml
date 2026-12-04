@@ -3271,9 +3271,9 @@
   title: "Code constants read from flash"
   track: "js"
   kind: "feature"
-  state: "in-progress"
+  state: "blocked"
   outcome: "unrated"
-  evidence: ["PR #106", "PR #107", "docs/js/ha-fit.md"]
+  evidence: ["PR #106", "PR #107", "PR #115", "docs/js/ha-fit.md"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-decide-memory-margin", "js-ha-fit-yardstick"]
@@ -3284,7 +3284,7 @@
   folded: []
   overview: false
   plain: "Keep the constants of compiled code (strings, atoms, numbers) in flash instead of memory, the second saving the owner approved."
-  notes: "In progress: an Opus design is running on branch design-flash-code and will become ADR 0023. Upper bound 4.2 MB on Home Assistant (PR #106); PR #107 sized what QuickJS-ng writes into strings, atoms and bytecode and the hooks for drop-and-reload placeholders. Done when: the constants are read in place from the store and the ha-fit yardstick shows the saving."
+  notes: "Blocked on a host-only census (running) and an owner decision. The design is draft PR #115 (ADR 0023, Proposed) and mostly refutes the approved method: the mappable share is about 1.7-1.9 MB (design B), under the 3 MB kill threshold, derived and not measured; the census measures it. Original upper bound 4.2 MB on Home Assistant (PR #106); PR #107 sized what QuickJS-ng writes into strings, atoms and bytecode and the hooks for drop-and-reload placeholders. Done when: the constants are read in place from the store and the ha-fit yardstick shows the saving."
 
 - id: js-date-local-time
   title: "Date uses the board time zone"
@@ -3531,3 +3531,22 @@
   overview: false
   plain: "Check whether a double tap in a masked password field selects one bullet instead of the whole field."
   notes: "Unconfirmed: PR #113 inferred it from the field value staying at 8 characters. Done when: a test taps twice in a password field (with a controllable clock, see eng-defect-blitz-click-wall-clock) and shows what is selected, and a fix or a decision to leave it follows."
+
+- id: plat-p4-code-store
+  title: "Compiled-code store on the P4"
+  track: "plat"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #106", "docs/js/ha-fit.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "The Home Assistant memory plan assumes compiled code is kept in a store of at least 7.3 MB, but no P4 board mounts one yet."
+  notes: "The ha-fit composed row assumes a store of at least 7.3 MB (method 2, -7.6 MB). The P4 real boards mount no store today: the 1.94 MB storage partition is unused, and only s3-qemu-browser mounts one. The owner decides SD card or flash. Done when: a P4 board mounts a store of at least 7.3 MB and the compiled-code store runs on it."

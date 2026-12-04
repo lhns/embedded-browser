@@ -273,6 +273,7 @@ flowchart TB
 | PSRAM ceiling on a real P4 | ⛔ blocked | Measure how much PSRAM is really free on a P4 board; the 29.6 MiB figure is an estimate and Home Assistant's frontend needs about 53-55 MB. |
 | Boot the real firmware | ⛔ blocked | Boot the full firmware (Wi-Fi, HTTPS, display, touch) on a real board for the first time. |
 | S3 reboots using the flash store | ⚠ open | With the compiled-script store on flash, the S3 emulator reboots as soon as the engine thread uses it. |
+| Compiled-code store on the P4 | ○ next | The Home Assistant memory plan assumes compiled code is kept in a store of at least 7.3 MB, but no P4 board mounts one yet. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | Rust JS engines against QuickJS | ✔ done · mixed | The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts. |
 | QuickJS-ng as the JS engine | ✔ done · n/a | The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later. |
@@ -303,7 +304,7 @@ flowchart TB
 | MutationObserver and ResizeObserver | ○ next | Let scripts watch the page for changes and for size changes, as web components and UI libraries expect. |
 | Script stack overflow on host build | ⚠ open | The 256 KB script stack overflowed while running Home Assistant's frontend on the host build, so the P4 may need a bigger one. |
 | Replayed Home Assistant yardstick | ✔ done · unrated | A repeatable way to measure Home Assistant's memory on the panel: its frontend is recorded once and replayed in the real browser under a counting allocator, then each memory-saving method is priced alone and combined. |
-| Code constants read from flash | ▶ in progress | Keep the constants of compiled code (strings, atoms, numbers) in flash instead of memory, the second saving the owner approved. |
+| Code constants read from flash | ⛔ blocked | Keep the constants of compiled code (strings, atoms, numbers) in flash instead of memory, the second saving the owner approved. |
 | Date uses the board time zone | ○ next | Make a script's Date use the board's configured time zone for local time, so it agrees with Intl; the board wiring is in, the host and a device check are not. |
 | Trim the native Intl flash size | ○ next | Cut the native Intl's firmware size if the 12 MiB flash budget needs the room. |
 | Native Intl on the ESP32-S3 | ○ next | Turn on native Intl on the S3 board too, which has an opt-in feature that was never compiled. |
@@ -343,6 +344,7 @@ flowchart TB
 - `js-arena-block-placement`: Arena blocks fill fullest page first
 - `eng-defect-blitz-click-wall-clock`: Blitz double-click uses the wall clock
 - `eng-exp-password-double-tap`: Double tap in a password field
+- `plat-p4-code-store`: Compiled-code store on the P4
 
 **docker**
 
@@ -363,7 +365,6 @@ flowchart TB
 **host**
 
 - `js-ha-real-fit`: Home Assistant's frontend fits the P4
-- `js-code-constants-flash`: Code constants read from flash
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -540,8 +541,8 @@ Generated on 2026-12-04.
 Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 73 nodes (57 done, 9 next, 6 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 32 nodes (17 done, 4 next, 10 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 70 nodes (36 done, 2 in progress, 18 next, 7 blocked, 7 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 33 nodes (17 done, 5 next, 10 blocked, 1 parked)
+- [js - JavaScript](roadmap/tracks/js.md): 70 nodes (36 done, 1 in progress, 18 next, 8 blocked, 7 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 5 nodes (5 done)
 <!-- END GENERATED: tracks -->
