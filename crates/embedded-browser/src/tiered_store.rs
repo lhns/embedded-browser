@@ -104,8 +104,8 @@ impl TieredStore {
             self.limit = self.next + STAMP_BLOCK;
             let mark = self.limit.to_le_bytes();
             let skip = self.skipped();
-            for i in 0..self.tiers.len() {
-                if !skip[i] && self.tiers[i].put(SEQ_KEY, &mark, Class::Data) == Put::Failed {
+            for (i, &skipped) in skip.iter().enumerate() {
+                if !skipped && self.tiers[i].put(SEQ_KEY, &mark, Class::Data) == Put::Failed {
                     self.mark_down(i);
                 }
             }
