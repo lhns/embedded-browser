@@ -350,7 +350,8 @@ jobs:
       - name: Engine with the store on the S3 in QEMU (the flash tier mounts, golden from flash)
         shell: bash
         run: |
-          EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=store-fat MODES=flash OUT_DIR="$PWD/out/qemu-s3-browser-store" \n            scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=store-fat MODES=flash OUT_DIR="$PWD/out/qemu-s3-browser-store" \
+            scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
       # HTTPS through EspNet: a TLS server in the container with a test CA made in this step,
       # added to the certificate bundle of this (ungated) test image only; the heap during the
       # handshake and an mDNS try (docs/plat/firmware-size.md). Last: it rebuilds ESP-IDF.
