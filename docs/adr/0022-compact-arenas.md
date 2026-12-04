@@ -1,4 +1,4 @@
-# 0021. Compact arenas: QuickJS's small blocks without a header
+# 0022. Compact arenas: QuickJS's small blocks without a header
 
 Status: Proposed
 Date: 2026-12-03

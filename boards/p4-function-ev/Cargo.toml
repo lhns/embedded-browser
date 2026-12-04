@@ -28,8 +28,10 @@ qemu = []
 # QuickJS-ng (crates/embedded-browser-js, ADR 0004): the engine, checked with a one-line eval
 # after the page; with `speed` as well, the core's script host on the stack probe page
 # (docs/js/j2-design.md). `js-bench` adds the device measurement suite (docs/js/quickjs-emulated.md).
-# Page functions are read lazily (js-lazy-functions, ADR 0018; +5.8 KB of flash).
-js = ["dep:embedded-browser-js", "embedded-browser-js/js-lazy-functions"]
+# Page functions are read lazily (js-lazy-functions, ADR 0018; +5.8 KB of flash). A native
+# English `Intl` comes with it (js-intl, ADR 0021): the tables stay in flash, so sites skip
+# their polyfills' ~18 MB of heap.
+js = ["dep:embedded-browser-js", "embedded-browser-js/js-lazy-functions", "embedded-browser-js/js-intl"]
 js-bench = ["js", "embedded-browser-js/bench"]
 # Lazy function bodies (ADR 0018): page functions start as headers and are read from the
 # script's bytecode on their first call.
@@ -105,6 +107,6 @@ parley_data = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617b
 jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
 # Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
-# bodies out of RAM until their first call, and QJS_COMPACT_ARENA (with it, ADR 0021) drops the
+# bodies out of RAM until their first call, and QJS_COMPACT_ARENA (with it, ADR 0022) drops the
 # arena's header per block. Without the feature the C is stock QuickJS-ng.
 rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "b41dcfc3ab8b27ce9db2869d4b5cfa232f1b5d65" }

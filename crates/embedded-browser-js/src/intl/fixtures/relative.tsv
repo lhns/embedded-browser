@@ -1,0 +1,188 @@
+# Node Intl 78.2/CLDR 48.0
+format	"en"	{"style":"long","numeric":"always"}	-2	year	2 years ago
+format	"en"	{"style":"long","numeric":"always"}	0	year	in 0 years
+format	"en"	{"style":"long","numeric":"always"}	1234.5	year	in 1,234.5 years
+format	"en"	{"style":"long","numeric":"always"}	-0	quarter	0 quarters ago
+format	"en"	{"style":"long","numeric":"always"}	0	quarter	in 0 quarters
+format	"en"	{"style":"long","numeric":"always"}	-1.5	quarter	1.5 quarters ago
+format	"en"	{"style":"long","numeric":"always"}	0.5	quarter	in 0.5 quarters
+parts	"en"	{"style":"long","numeric":"always"}	1	month	[{"type":"literal","value":"in "},{"type":"integer","value":"1","unit":"month"},{"type":"literal","value":" month"}]
+format	"en"	{"style":"long","numeric":"always"}	1000	month	in 1,000 months
+format	"en"	{"style":"long","numeric":"always"}	1234.5	month	in 1,234.5 months
+format	"en"	{"style":"long","numeric":"always"}	0	week	in 0 weeks
+parts	"en"	{"style":"long","numeric":"always"}	-1	day	[{"type":"integer","value":"1","unit":"day"},{"type":"literal","value":" day ago"}]
+format	"en"	{"style":"long","numeric":"always"}	1	day	in 1 day
+format	"en"	{"style":"long","numeric":"always"}	-1.5	day	1.5 days ago
+format	"en"	{"style":"long","numeric":"always"}	1234.5	day	in 1,234.5 days
+format	"en"	{"style":"long","numeric":"always"}	-1	hour	1 hour ago
+format	"en"	{"style":"long","numeric":"always"}	-0	hour	0 hours ago
+format	"en"	{"style":"long","numeric":"always"}	1.5	hour	in 1.5 hours
+format	"en"	{"style":"long","numeric":"always"}	1234.5	hour	in 1,234.5 hours
+parts	"en"	{"style":"long","numeric":"always"}	-1	minute	[{"type":"integer","value":"1","unit":"minute"},{"type":"literal","value":" minute ago"}]
+format	"en"	{"style":"long","numeric":"always"}	1	minute	in 1 minute
+parts	"en"	{"style":"long","numeric":"always"}	1234.5	minute	[{"type":"literal","value":"in "},{"type":"integer","value":"1","unit":"minute"},{"type":"group","value":",","unit":"minute"},{"type":"integer","value":"234","unit":"minute"},{"type":"decimal","value":".","unit":"minute"},{"type":"fraction","value":"5","unit":"minute"},{"type":"literal","value":" minutes"}]
+parts	"en"	{"style":"long","numeric":"always"}	1	second	[{"type":"literal","value":"in "},{"type":"integer","value":"1","unit":"second"},{"type":"literal","value":" second"}]
+parts	"en"	{"style":"long","numeric":"always"}	1234.5	second	[{"type":"literal","value":"in "},{"type":"integer","value":"1","unit":"second"},{"type":"group","value":",","unit":"second"},{"type":"integer","value":"234","unit":"second"},{"type":"decimal","value":".","unit":"second"},{"type":"fraction","value":"5","unit":"second"},{"type":"literal","value":" seconds"}]
+parts	"en"	{"style":"long","numeric":"auto"}	-1	year	[{"type":"literal","value":"last year"}]
+format	"en"	{"style":"long","numeric":"auto"}	-1.5	year	1.5 years ago
+format	"en"	{"style":"long","numeric":"auto"}	3	year	in 3 years
+format	"en"	{"style":"long","numeric":"auto"}	0.5	year	in 0.5 years
+format	"en"	{"style":"long","numeric":"auto"}	1	quarter	next quarter
+format	"en"	{"style":"long","numeric":"auto"}	3	quarter	in 3 quarters
+format	"en"	{"style":"long","numeric":"auto"}	-2	month	2 months ago
+format	"en"	{"style":"long","numeric":"auto"}	0.5	month	in 0.5 months
+format	"en"	{"style":"long","numeric":"auto"}	0	week	this week
+format	"en"	{"style":"long","numeric":"auto"}	1	week	next week
+parts	"en"	{"style":"long","numeric":"auto"}	1234.5	week	[{"type":"literal","value":"in "},{"type":"integer","value":"1","unit":"week"},{"type":"group","value":",","unit":"week"},{"type":"integer","value":"234","unit":"week"},{"type":"decimal","value":".","unit":"week"},{"type":"fraction","value":"5","unit":"week"},{"type":"literal","value":" weeks"}]
+format	"en"	{"style":"long","numeric":"auto"}	-1	day	yesterday
+format	"en"	{"style":"long","numeric":"auto"}	1	day	tomorrow
+format	"en"	{"style":"long","numeric":"auto"}	1000	day	in 1,000 days
+parts	"en"	{"style":"long","numeric":"auto"}	1.5	hour	[{"type":"literal","value":"in "},{"type":"integer","value":"1","unit":"hour"},{"type":"decimal","value":".","unit":"hour"},{"type":"fraction","value":"5","unit":"hour"},{"type":"literal","value":" hours"}]
+format	"en"	{"style":"long","numeric":"auto"}	1000	hour	in 1,000 hours
+format	"en"	{"style":"long","numeric":"auto"}	1234.5	minute	in 1,234.5 minutes
+format	"en"	{"style":"long","numeric":"auto"}	0.5	minute	in 0.5 minutes
+format	"en"	{"style":"long","numeric":"auto"}	-2	second	2 seconds ago
+parts	"en"	{"style":"long","numeric":"auto"}	-1	second	[{"type":"integer","value":"1","unit":"second"},{"type":"literal","value":" second ago"}]
+format	"en"	{"style":"long","numeric":"auto"}	0	second	now
+parts	"en"	{"style":"long","numeric":"auto"}	1	second	[{"type":"literal","value":"in "},{"type":"integer","value":"1","unit":"second"},{"type":"literal","value":" second"}]
+parts	"en"	{"style":"long","numeric":"auto"}	1.5	second	[{"type":"literal","value":"in "},{"type":"integer","value":"1","unit":"second"},{"type":"decimal","value":".","unit":"second"},{"type":"fraction","value":"5","unit":"second"},{"type":"literal","value":" seconds"}]
+format	"en"	{"style":"long","numeric":"auto"}	0.5	second	in 0.5 seconds
+format	"en"	{"style":"short","numeric":"always"}	1.5	year	in 1.5 yr.
+format	"en"	{"style":"short","numeric":"always"}	-2	quarter	2 qtrs. ago
+format	"en"	{"style":"short","numeric":"always"}	-2	month	2 mo. ago
+format	"en"	{"style":"short","numeric":"always"}	1.5	week	in 1.5 wk.
+format	"en"	{"style":"short","numeric":"always"}	1	day	in 1 day
+format	"en"	{"style":"short","numeric":"always"}	2	day	in 2 days
+format	"en"	{"style":"short","numeric":"always"}	-1	minute	1 min. ago
+format	"en"	{"style":"short","numeric":"always"}	1	minute	in 1 min.
+format	"en"	{"style":"short","numeric":"always"}	1.5	minute	in 1.5 min.
+format	"en"	{"style":"short","numeric":"always"}	-0	minute	0 min. ago
+format	"en"	{"style":"short","numeric":"auto"}	0	year	this yr.
+format	"en"	{"style":"short","numeric":"auto"}	2	quarter	in 2 qtrs.
+format	"en"	{"style":"short","numeric":"auto"}	-2	month	2 mo. ago
+format	"en"	{"style":"short","numeric":"auto"}	-0	week	this wk.
+format	"en"	{"style":"short","numeric":"auto"}	0	day	today
+format	"en"	{"style":"short","numeric":"auto"}	0	hour	this hour
+format	"en"	{"style":"short","numeric":"auto"}	1	hour	in 1 hr.
+format	"en"	{"style":"short","numeric":"auto"}	2	hour	in 2 hr.
+format	"en"	{"style":"short","numeric":"auto"}	2	minute	in 2 min.
+format	"en"	{"style":"short","numeric":"auto"}	0	second	now
+format	"en"	{"style":"narrow","numeric":"always"}	-1	year	1y ago
+format	"en"	{"style":"narrow","numeric":"always"}	0	quarter	in 0q
+format	"en"	{"style":"narrow","numeric":"always"}	1	quarter	in 1q
+format	"en"	{"style":"narrow","numeric":"always"}	2	month	in 2mo
+format	"en"	{"style":"narrow","numeric":"always"}	-2	month	2mo ago
+format	"en"	{"style":"narrow","numeric":"always"}	-0	week	0w ago
+format	"en"	{"style":"narrow","numeric":"always"}	-2	day	2d ago
+format	"en"	{"style":"narrow","numeric":"always"}	-0	hour	0h ago
+format	"en"	{"style":"narrow","numeric":"always"}	-2	minute	2m ago
+format	"en"	{"style":"narrow","numeric":"always"}	-0	second	0s ago
+format	"en"	{"style":"narrow","numeric":"auto"}	1.5	year	in 1.5y
+format	"en"	{"style":"narrow","numeric":"auto"}	1	quarter	next qtr.
+format	"en"	{"style":"narrow","numeric":"auto"}	2	quarter	in 2q
+format	"en"	{"style":"narrow","numeric":"auto"}	1.5	quarter	in 1.5q
+format	"en"	{"style":"narrow","numeric":"auto"}	-2	month	2mo ago
+format	"en"	{"style":"narrow","numeric":"auto"}	1.5	month	in 1.5mo
+format	"en"	{"style":"narrow","numeric":"auto"}	1	day	tomorrow
+format	"en"	{"style":"narrow","numeric":"auto"}	0	hour	this hour
+format	"en"	{"style":"narrow","numeric":"auto"}	-2	hour	2h ago
+format	"en"	{"style":"narrow","numeric":"auto"}	-1	minute	1m ago
+format	"en-GB"	{"style":"long","numeric":"always"}	2	year	in 2 years
+format	"en-GB"	{"style":"long","numeric":"always"}	-0	year	0 years ago
+format	"en-GB"	{"style":"long","numeric":"always"}	-2	hour	2 hours ago
+format	"en-GB"	{"style":"long","numeric":"always"}	0	minute	in 0 minutes
+format	"en-GB"	{"style":"long","numeric":"always"}	2	minute	in 2 minutes
+format	"en-GB"	{"style":"long","numeric":"always"}	1.5	minute	in 1.5 minutes
+format	"en-GB"	{"style":"long","numeric":"always"}	-1	second	1 second ago
+format	"en-GB"	{"style":"long","numeric":"always"}	1	second	in 1 second
+format	"en-GB"	{"style":"long","numeric":"always"}	2	second	in 2 seconds
+format	"en-GB"	{"style":"long","numeric":"always"}	-0	second	0 seconds ago
+format	"en-GB"	{"style":"long","numeric":"auto"}	1	month	next month
+format	"en-GB"	{"style":"long","numeric":"auto"}	1.5	month	in 1.5 months
+format	"en-GB"	{"style":"long","numeric":"auto"}	-1	week	last week
+format	"en-GB"	{"style":"long","numeric":"auto"}	0	day	today
+format	"en-GB"	{"style":"long","numeric":"auto"}	1	day	tomorrow
+format	"en-GB"	{"style":"long","numeric":"auto"}	1.5	hour	in 1.5 hours
+format	"en-GB"	{"style":"long","numeric":"auto"}	-0	minute	this minute
+format	"en-GB"	{"style":"long","numeric":"auto"}	0	second	now
+format	"en-GB"	{"style":"long","numeric":"auto"}	2	second	in 2 seconds
+format	"en-GB"	{"style":"long","numeric":"auto"}	-0	second	now
+format	"en-GB"	{"style":"short","numeric":"always"}	1	year	in 1 yr
+format	"en-GB"	{"style":"short","numeric":"always"}	-0	year	0 yr ago
+format	"en-GB"	{"style":"short","numeric":"always"}	2	quarter	in 2 qtr
+format	"en-GB"	{"style":"short","numeric":"always"}	0	month	in 0 mo
+format	"en-GB"	{"style":"short","numeric":"always"}	1.5	month	in 1.5 mo
+format	"en-GB"	{"style":"short","numeric":"always"}	0	week	in 0 wk
+format	"en-GB"	{"style":"short","numeric":"always"}	1	day	in 1 day
+format	"en-GB"	{"style":"short","numeric":"always"}	1	hour	in 1 hr
+format	"en-GB"	{"style":"short","numeric":"always"}	-2	hour	2 hr ago
+format	"en-GB"	{"style":"short","numeric":"always"}	-0	hour	0 hr ago
+format	"en-GB"	{"style":"short","numeric":"auto"}	-1	year	last yr
+format	"en-GB"	{"style":"short","numeric":"auto"}	-2	year	2 yr ago
+format	"en-GB"	{"style":"short","numeric":"auto"}	2	month	in 2 mo
+format	"en-GB"	{"style":"short","numeric":"auto"}	1.5	month	in 1.5 mo
+format	"en-GB"	{"style":"short","numeric":"auto"}	-1	week	last wk
+format	"en-GB"	{"style":"short","numeric":"auto"}	1	week	next wk
+format	"en-GB"	{"style":"short","numeric":"auto"}	1.5	hour	in 1.5 hr
+format	"en-GB"	{"style":"short","numeric":"auto"}	0	minute	this minute
+format	"en-GB"	{"style":"short","numeric":"auto"}	0	second	now
+format	"en-GB"	{"style":"short","numeric":"auto"}	1	second	in 1 sec
+format	"en-GB"	{"style":"narrow","numeric":"always"}	0	quarter	in 0 qtr
+format	"en-GB"	{"style":"narrow","numeric":"always"}	2	quarter	in 2 qtr
+format	"en-GB"	{"style":"narrow","numeric":"always"}	-0	quarter	0 qtr ago
+format	"en-GB"	{"style":"narrow","numeric":"always"}	-0	week	0 wk ago
+format	"en-GB"	{"style":"narrow","numeric":"always"}	-1	day	1 day ago
+format	"en-GB"	{"style":"narrow","numeric":"always"}	2	hour	in 2 hr
+format	"en-GB"	{"style":"narrow","numeric":"always"}	-2	hour	2 hr ago
+format	"en-GB"	{"style":"narrow","numeric":"always"}	-1	second	1 sec ago
+format	"en-GB"	{"style":"narrow","numeric":"always"}	1	second	in 1 sec
+format	"en-GB"	{"style":"narrow","numeric":"always"}	2	second	in 2 sec
+format	"en-GB"	{"style":"narrow","numeric":"auto"}	-2	year	2 yr ago
+format	"en-GB"	{"style":"narrow","numeric":"auto"}	1.5	year	in 1.5 yr
+format	"en-GB"	{"style":"narrow","numeric":"auto"}	-2	quarter	2 qtr ago
+format	"en-GB"	{"style":"narrow","numeric":"auto"}	2	month	in 2 mo
+format	"en-GB"	{"style":"narrow","numeric":"auto"}	-2	month	2 mo ago
+format	"en-GB"	{"style":"narrow","numeric":"auto"}	-1	week	last wk
+format	"en-GB"	{"style":"narrow","numeric":"auto"}	2	day	in 2 days
+format	"en-GB"	{"style":"narrow","numeric":"auto"}	0	hour	this hour
+format	"en-GB"	{"style":"narrow","numeric":"auto"}	2	hour	in 2 hr
+format	"en-GB"	{"style":"narrow","numeric":"auto"}	-2	minute	2 min ago
+parts	"en"	{"style":"short","numeric":"auto"}	-1	hour	[{"type":"integer","value":"1","unit":"hour"},{"type":"literal","value":" hr. ago"}]
+parts	"en"	{"style":"narrow","numeric":"auto"}	-1	second	[{"type":"integer","value":"1","unit":"second"},{"type":"literal","value":"s ago"}]
+parts	"en"	{"style":"short","numeric":"auto"}	1	year	[{"type":"literal","value":"next yr."}]
+parts	"en"	{"style":"short","numeric":"auto"}	1	quarter	[{"type":"literal","value":"next qtr."}]
+parts	"en"	{"style":"narrow","numeric":"auto"}	1	quarter	[{"type":"literal","value":"next qtr."}]
+parts	"en"	{"style":"narrow","numeric":"auto"}	1	month	[{"type":"literal","value":"next mo."}]
+parts	"en"	{"style":"narrow","numeric":"auto"}	1	minute	[{"type":"literal","value":"in "},{"type":"integer","value":"1","unit":"minute"},{"type":"literal","value":"m"}]
+parts	"en"	{"style":"short","numeric":"auto"}	2	year	[{"type":"literal","value":"in "},{"type":"integer","value":"2","unit":"year"},{"type":"literal","value":" yr."}]
+parts	"en"	{"style":"short","numeric":"auto"}	2	day	[{"type":"literal","value":"in "},{"type":"integer","value":"2","unit":"day"},{"type":"literal","value":" days"}]
+parts	"en"	{"style":"narrow","numeric":"auto"}	2	quarter	[{"type":"literal","value":"in "},{"type":"integer","value":"2","unit":"quarter"},{"type":"literal","value":"q"}]
+format	"en"	undefined	2	years	in 2 years
+format	"en"	undefined	1	weeks	in 1 week
+format	"en"	undefined	1	days	in 1 day
+format	"en"	undefined	2	minutes	in 2 minutes
+format	"en"	undefined	1	""	!RangeError
+format	"en"	undefined	"abc"	"day"	!RangeError
+format	"en"	undefined	true	"day"	in 1 day
+format	"en"	undefined	1	"millisecond"	!RangeError
+format	"en"	{"style":"bogus"}	1	day	!RangeError
+format	"en"	{"numeric":"bogus"}	1	day	!RangeError
+format	"en"	{"numberingSystem":"foo"}	1	day	in 1 day
+format	"en"	null	1	day	!TypeError
+resolved	"en"	undefined			{"locale":"en","style":"long","numeric":"always","numberingSystem":"latn"}
+resolved	"en-GB"	undefined			{"locale":"en-GB","style":"long","numeric":"always","numberingSystem":"latn"}
+resolved	"en-US"	undefined			{"locale":"en-US","style":"long","numeric":"always","numberingSystem":"latn"}
+resolved	undefined	undefined			{"locale":"de-DE","style":"long","numeric":"always","numberingSystem":"latn"}
+resolved	["xx","en-GB"]	undefined			{"locale":"en-GB","style":"long","numeric":"always","numberingSystem":"latn"}
+resolved	"en-u-nu-latn"	undefined			{"locale":"en-u-nu-latn","style":"long","numeric":"always","numberingSystem":"latn"}
+resolved	"en-u-nu-arab"	undefined			{"locale":"en-u-nu-arab","style":"long","numeric":"always","numberingSystem":"arab"}
+resolved	"en"	{"style":"short"}			{"locale":"en","style":"short","numeric":"always","numberingSystem":"latn"}
+resolved	"en"	{"numeric":"auto"}			{"locale":"en","style":"long","numeric":"auto","numberingSystem":"latn"}
+resolved	"en"	{"style":"narrow","numeric":"auto"}			{"locale":"en","style":"narrow","numeric":"auto","numberingSystem":"latn"}
+resolved	"en"	{}			{"locale":"en","style":"long","numeric":"always","numberingSystem":"latn"}
+resolved	"en-GB"	{}			{"locale":"en-GB","style":"long","numeric":"always","numberingSystem":"latn"}
+resolved	"en-US"	{}			{"locale":"en-US","style":"long","numeric":"always","numberingSystem":"latn"}
+resolved	undefined	{}			{"locale":"de-DE","style":"long","numeric":"always","numberingSystem":"latn"}
+resolved	["xx","en-GB"]	{}			{"locale":"en-GB","style":"long","numeric":"always","numberingSystem":"latn"}
+resolved	"en-u-nu-latn"	{}			{"locale":"en-u-nu-latn","style":"long","numeric":"always","numberingSystem":"latn"}
+resolved	"en-u-nu-arab"	{}			{"locale":"en-u-nu-arab","style":"long","numeric":"always","numberingSystem":"arab"}

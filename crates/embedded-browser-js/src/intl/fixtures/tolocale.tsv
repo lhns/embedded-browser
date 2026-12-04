@@ -1,0 +1,136 @@
+# toLocale{Date,Time,}String: kind, locale, options (timeZone defaults to UTC), ms, result
+date	en-US		1799161629123	1/5/2027
+time	en-US		1799161629123	3:07:09 PM
+datetime	en-US		1799161629123	1/5/2027, 3:07:09 PM
+date	en-US	hour12=false	1815609600000	7/15/2027
+time	en-US	hour12=false	1815609600000	00:00:00
+datetime	en-US	hour12=false	1815609600000	7/15/2027, 00:00:00
+date	en-US	month=long	1796299200000	December
+time	en-US	month=long	1796299200000	December at 12:00:00 PM
+datetime	en-US	month=long	1796299200000	December
+date	en-US	year=numeric;month=short;day=numeric	1780995903007	Jun 9, 2026
+time	en-US	year=numeric;month=short;day=numeric	1780995903007	Jun 9, 2026, 9:05:03 AM
+datetime	en-US	year=numeric;month=short;day=numeric	1780995903007	Jun 9, 2026
+date	en-US	weekday=long	1805068799999	Sunday
+time	en-US	weekday=long	1805068799999	Sunday 11:59:59 PM
+datetime	en-US	weekday=long	1805068799999	Sunday
+date	en-US	hour=numeric;minute=numeric	1825039800000	11/1/2027, 3:30 AM
+time	en-US	hour=numeric;minute=numeric	1825039800000	3:30 AM
+datetime	en-US	hour=numeric;minute=numeric	1825039800000	3:30 AM
+date	en-US	dateStyle=medium	1799161629123	Jan 5, 2027
+time	en-US	dateStyle=medium	1799161629123	!TypeError
+datetime	en-US	dateStyle=medium	1799161629123	Jan 5, 2027
+date	en-US	timeStyle=short	1815609600000	!TypeError
+time	en-US	timeStyle=short	1815609600000	12:00 AM
+datetime	en-US	timeStyle=short	1815609600000	12:00 AM
+date	en-US	dateStyle=short;timeStyle=short	1796299200000	!TypeError
+time	en-US	dateStyle=short;timeStyle=short	1796299200000	!TypeError
+datetime	en-US	dateStyle=short;timeStyle=short	1796299200000	12/3/26, 12:00 PM
+date	en-US	timeZone=America/New_York	1780995903007	6/9/2026
+time	en-US	timeZone=America/New_York	1780995903007	5:05:03 AM
+datetime	en-US	timeZone=America/New_York	1780995903007	6/9/2026, 5:05:03 AM
+date	en-US	timeZone=Europe/Berlin;timeZoneName=short	1805068799999	3/15/2027, GMT+1
+time	en-US	timeZone=Europe/Berlin;timeZoneName=short	1805068799999	12:59:59 AM GMT+1
+datetime	en-US	timeZone=Europe/Berlin;timeZoneName=short	1805068799999	3/15/2027, 12:59:59 AM GMT+1
+date	en-US	hour=2-digit;minute=2-digit;hourCycle=h23	1825039800000	11/1/2027, 03:30
+time	en-US	hour=2-digit;minute=2-digit;hourCycle=h23	1825039800000	03:30
+datetime	en-US	hour=2-digit;minute=2-digit;hourCycle=h23	1825039800000	03:30
+date	en-US	second=numeric	1799161629123	1/5/2027, 9
+time	en-US	second=numeric	1799161629123	9
+datetime	en-US	second=numeric	1799161629123	9
+date	en-US	year=numeric	1815609600000	2027
+time	en-US	year=numeric	1815609600000	2027, 12:00:00 AM
+datetime	en-US	year=numeric	1815609600000	2027
+date	en-US	dayPeriod=long	1796299200000	12/3/2026, noon
+time	en-US	dayPeriod=long	1796299200000	noon
+datetime	en-US	dayPeriod=long	1796299200000	noon
+date	en-GB		1799161629123	05/01/2027
+time	en-GB		1799161629123	15:07:09
+datetime	en-GB		1799161629123	05/01/2027, 15:07:09
+date	en-GB	hour12=false	1815609600000	15/07/2027
+time	en-GB	hour12=false	1815609600000	00:00:00
+datetime	en-GB	hour12=false	1815609600000	15/07/2027, 00:00:00
+date	en-GB	month=long	1796299200000	December
+time	en-GB	month=long	1796299200000	December at 12:00:00
+datetime	en-GB	month=long	1796299200000	December
+date	en-GB	year=numeric;month=short;day=numeric	1780995903007	9 Jun 2026
+time	en-GB	year=numeric;month=short;day=numeric	1780995903007	9 Jun 2026, 09:05:03
+datetime	en-GB	year=numeric;month=short;day=numeric	1780995903007	9 Jun 2026
+date	en-GB	weekday=long	1805068799999	Sunday
+time	en-GB	weekday=long	1805068799999	Sunday 23:59:59
+datetime	en-GB	weekday=long	1805068799999	Sunday
+date	en-GB	hour=numeric;minute=numeric	1825039800000	01/11/2027, 03:30
+time	en-GB	hour=numeric;minute=numeric	1825039800000	03:30
+datetime	en-GB	hour=numeric;minute=numeric	1825039800000	03:30
+date	en-GB	dateStyle=medium	1799161629123	5 Jan 2027
+time	en-GB	dateStyle=medium	1799161629123	!TypeError
+datetime	en-GB	dateStyle=medium	1799161629123	5 Jan 2027
+date	en-GB	timeStyle=short	1815609600000	!TypeError
+time	en-GB	timeStyle=short	1815609600000	00:00
+datetime	en-GB	timeStyle=short	1815609600000	00:00
+date	en-GB	dateStyle=short;timeStyle=short	1796299200000	!TypeError
+time	en-GB	dateStyle=short;timeStyle=short	1796299200000	!TypeError
+datetime	en-GB	dateStyle=short;timeStyle=short	1796299200000	03/12/2026, 12:00
+date	en-GB	timeZone=America/New_York	1780995903007	09/06/2026
+time	en-GB	timeZone=America/New_York	1780995903007	05:05:03
+datetime	en-GB	timeZone=America/New_York	1780995903007	09/06/2026, 05:05:03
+date	en-GB	timeZone=Europe/Berlin;timeZoneName=short	1805068799999	15/03/2027, CET
+time	en-GB	timeZone=Europe/Berlin;timeZoneName=short	1805068799999	0:59:59 CET
+datetime	en-GB	timeZone=Europe/Berlin;timeZoneName=short	1805068799999	15/03/2027, 0:59:59 CET
+date	en-GB	hour=2-digit;minute=2-digit;hourCycle=h23	1825039800000	01/11/2027, 03:30
+time	en-GB	hour=2-digit;minute=2-digit;hourCycle=h23	1825039800000	03:30
+datetime	en-GB	hour=2-digit;minute=2-digit;hourCycle=h23	1825039800000	03:30
+date	en-GB	second=numeric	1799161629123	05/01/2027, 9
+time	en-GB	second=numeric	1799161629123	9
+datetime	en-GB	second=numeric	1799161629123	9
+date	en-GB	year=numeric	1815609600000	2027
+time	en-GB	year=numeric	1815609600000	2027, 00:00:00
+datetime	en-GB	year=numeric	1815609600000	2027
+date	en-GB	dayPeriod=long	1796299200000	03/12/2026, noon
+time	en-GB	dayPeriod=long	1796299200000	noon
+datetime	en-GB	dayPeriod=long	1796299200000	noon
+date	en		1799161629123	1/5/2027
+time	en		1799161629123	3:07:09 PM
+datetime	en		1799161629123	1/5/2027, 3:07:09 PM
+date	en	hour12=false	1815609600000	7/15/2027
+time	en	hour12=false	1815609600000	00:00:00
+datetime	en	hour12=false	1815609600000	7/15/2027, 00:00:00
+date	en	month=long	1796299200000	December
+time	en	month=long	1796299200000	December at 12:00:00 PM
+datetime	en	month=long	1796299200000	December
+date	en	year=numeric;month=short;day=numeric	1780995903007	Jun 9, 2026
+time	en	year=numeric;month=short;day=numeric	1780995903007	Jun 9, 2026, 9:05:03 AM
+datetime	en	year=numeric;month=short;day=numeric	1780995903007	Jun 9, 2026
+date	en	weekday=long	1805068799999	Sunday
+time	en	weekday=long	1805068799999	Sunday 11:59:59 PM
+datetime	en	weekday=long	1805068799999	Sunday
+date	en	hour=numeric;minute=numeric	1825039800000	11/1/2027, 3:30 AM
+time	en	hour=numeric;minute=numeric	1825039800000	3:30 AM
+datetime	en	hour=numeric;minute=numeric	1825039800000	3:30 AM
+date	en	dateStyle=medium	1799161629123	Jan 5, 2027
+time	en	dateStyle=medium	1799161629123	!TypeError
+datetime	en	dateStyle=medium	1799161629123	Jan 5, 2027
+date	en	timeStyle=short	1815609600000	!TypeError
+time	en	timeStyle=short	1815609600000	12:00 AM
+datetime	en	timeStyle=short	1815609600000	12:00 AM
+date	en	dateStyle=short;timeStyle=short	1796299200000	!TypeError
+time	en	dateStyle=short;timeStyle=short	1796299200000	!TypeError
+datetime	en	dateStyle=short;timeStyle=short	1796299200000	12/3/26, 12:00 PM
+date	en	timeZone=America/New_York	1780995903007	6/9/2026
+time	en	timeZone=America/New_York	1780995903007	5:05:03 AM
+datetime	en	timeZone=America/New_York	1780995903007	6/9/2026, 5:05:03 AM
+date	en	timeZone=Europe/Berlin;timeZoneName=short	1805068799999	3/15/2027, GMT+1
+time	en	timeZone=Europe/Berlin;timeZoneName=short	1805068799999	12:59:59 AM GMT+1
+datetime	en	timeZone=Europe/Berlin;timeZoneName=short	1805068799999	3/15/2027, 12:59:59 AM GMT+1
+date	en	hour=2-digit;minute=2-digit;hourCycle=h23	1825039800000	11/1/2027, 03:30
+time	en	hour=2-digit;minute=2-digit;hourCycle=h23	1825039800000	03:30
+datetime	en	hour=2-digit;minute=2-digit;hourCycle=h23	1825039800000	03:30
+date	en	second=numeric	1799161629123	1/5/2027, 9
+time	en	second=numeric	1799161629123	9
+datetime	en	second=numeric	1799161629123	9
+date	en	year=numeric	1815609600000	2027
+time	en	year=numeric	1815609600000	2027, 12:00:00 AM
+datetime	en	year=numeric	1815609600000	2027
+date	en	dayPeriod=long	1796299200000	12/3/2026, noon
+time	en	dayPeriod=long	1796299200000	noon
+datetime	en	dayPeriod=long	1796299200000	noon

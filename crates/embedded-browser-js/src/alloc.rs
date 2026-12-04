@@ -303,7 +303,7 @@ unsafe impl Allocator for CountingAllocator {
     }
 }
 
-/// Arena pages for our QuickJS fork's compact arenas (`QJS_COMPACT_ARENA`, ADR 0021): blocks up
+/// Arena pages for our QuickJS fork's compact arenas (`QJS_COMPACT_ARENA`, ADR 0022): blocks up
 /// to 512 bytes live in 4 KiB pages aligned to 4 KiB, without a header each. The pages come from
 /// Rust's allocator and are counted like any other block (`OVERHEAD` included, as a model of the
 /// heap's own cost per block). QuickJS takes its page functions from the creating thread when a

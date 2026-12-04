@@ -1,6 +1,6 @@
 # Compact arenas: QuickJS's small blocks without a header
 
-Date: 2026-12-03. Design: [ADR 0021](../adr/0021-compact-arenas.md). Code: the lhns/quickjs-ng fork (`QJS_COMPACT_ARENA`, branch `js-arena`), the lhns/rquickjs fork (`rquickjs-sys` feature `compact-arena`), and `crates/embedded-browser-js` (feature `js-compact-arena`, on with `js-lazy-functions`).
+Date: 2026-12-03. Design: [ADR 0022](../adr/0022-compact-arenas.md). Code: the lhns/quickjs-ng fork (`QJS_COMPACT_ARENA`, branch `js-arena`), the lhns/rquickjs fork (`rquickjs-sys` feature `compact-arena`), and `crates/embedded-browser-js` (feature `js-compact-arena`, on with `js-lazy-functions`).
 
 ## Short answer
 

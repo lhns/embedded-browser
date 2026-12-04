@@ -24,6 +24,8 @@ js-bench = ["js", "embedded-browser-js/bench"]
 js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
 # ES modules and inserted scripts (docs/js/j2-design.md, section 19). Off on the S3: flash.
 js-modules = ["js", "embedded-browser-js/js-modules"]
+# A native English `Intl` (ADR 0021). Off: flash (ADR 0021).
+js-intl = ["js", "embedded-browser-js/js-intl"]
 # The browser's store on the `storage` FAT partition (HTTP cache, cookies; with
 # js-lazy-functions also compiled scripts, read from there instead of RAM) and its secret in
 # NVS (docs/js/j2-design.md section 21). Off: no store, as before. Reboots in QEMU for now:
@@ -85,6 +87,6 @@ parley_data = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617b
 jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
 # Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
-# bodies out of RAM until their first call, and QJS_COMPACT_ARENA (with it, ADR 0021) drops the
+# bodies out of RAM until their first call, and QJS_COMPACT_ARENA (with it, ADR 0022) drops the
 # arena's header per block. Without the feature the C is stock QuickJS-ng.
 rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "b41dcfc3ab8b27ce9db2869d4b5cfa232f1b5d65" }

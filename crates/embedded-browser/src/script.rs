@@ -264,6 +264,8 @@ pub struct HostCx<'a> {
     pub now_ms: u64,
     /// [`Config::user_agent`](crate::Config::user_agent): what `navigator.userAgent` says.
     pub user_agent: &'a str,
+    /// [`Config::time_zone`](crate::Config::time_zone): the default zone of `Intl`.
+    pub time_zone: &'a str,
     /// The board's log.
     pub log: &'a mut dyn FnMut(LogLine),
 }
