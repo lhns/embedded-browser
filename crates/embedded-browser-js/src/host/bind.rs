@@ -116,6 +116,30 @@ pub(crate) enum Keep {
     /// The definitions' constructors and callbacks.
     #[cfg(feature = "js-custom-elements")]
     Defs,
+    /// The prototypes of the `Intl` constructors (`intl.rs`), in its `CLASSES` order.
+    #[cfg(feature = "js-intl")]
+    IntlDtf,
+    #[cfg(feature = "js-intl")]
+    IntlNf,
+    #[cfg(feature = "js-intl")]
+    IntlPr,
+    #[cfg(feature = "js-intl")]
+    IntlRtf,
+    #[cfg(feature = "js-intl")]
+    IntlLf,
+    #[cfg(feature = "js-intl")]
+    IntlDn,
+    #[cfg(feature = "js-intl")]
+    IntlDur,
+    #[cfg(feature = "js-intl")]
+    IntlCollator,
+    #[cfg(feature = "js-intl")]
+    IntlLocale,
+    /// `Number.prototype.valueOf` and `BigInt.prototype.valueOf`, for `toLocaleString`.
+    #[cfg(feature = "js-intl")]
+    IntlNumValueOf,
+    #[cfg(feature = "js-intl")]
+    IntlBigValueOf,
     /// The reaction queue.
     #[cfg(feature = "js-custom-elements")]
     CeQueue,
@@ -257,8 +281,73 @@ pub(crate) enum On {
     Sheet,
     #[cfg(feature = "js-shadow-shim")]
     ShadowGlobal,
+    // The native `Intl` (`intl.rs`).
+    #[cfg(feature = "js-intl")]
+    IntlNs,
+    /// `supportedLocalesOf`, on each constructor.
+    #[cfg(feature = "js-intl")]
+    IntlStatic,
+    /// `resolvedOptions`, on each prototype but `Locale`'s.
+    #[cfg(feature = "js-intl")]
+    IntlResolved,
+    #[cfg(feature = "js-intl")]
+    IntlDtf,
+    #[cfg(feature = "js-intl")]
+    IntlNf,
+    #[cfg(feature = "js-intl")]
+    IntlPr,
+    #[cfg(feature = "js-intl")]
+    IntlRtf,
+    #[cfg(feature = "js-intl")]
+    IntlLf,
+    #[cfg(feature = "js-intl")]
+    IntlDn,
+    #[cfg(feature = "js-intl")]
+    IntlDur,
+    #[cfg(feature = "js-intl")]
+    IntlCollator,
+    #[cfg(feature = "js-intl")]
+    IntlLocale,
+    /// `toLocale*String` and `localeCompare` on the built-in prototypes.
+    #[cfg(feature = "js-intl")]
+    IntlDate,
+    #[cfg(feature = "js-intl")]
+    IntlNumber,
+    #[cfg(feature = "js-intl")]
+    IntlBigInt,
+    #[cfg(feature = "js-intl")]
+    IntlString,
     #[cfg(feature = "js-shadow-shim")]
     Slot,
+}
+
+impl On {
+    /// Whether the object's members are enumerable: the DOM's are, the built-ins' are not.
+    pub(crate) const fn enumerable(self) -> bool {
+        #[cfg(feature = "js-intl")]
+        if matches!(
+            self,
+            On::IntlNs
+                | On::IntlStatic
+                | On::IntlResolved
+                | On::IntlDtf
+                | On::IntlNf
+                | On::IntlPr
+                | On::IntlRtf
+                | On::IntlLf
+                | On::IntlDn
+                | On::IntlDur
+                | On::IntlCollator
+                | On::IntlLocale
+                | On::IntlDate
+                | On::IntlNumber
+                | On::IntlBigInt
+                | On::IntlString
+        ) {
+            return false;
+        }
+        true
+    }
 }
 
 /// The bound members (docs/js/j2-design.md, section 12: the binding pattern). Facade rows
