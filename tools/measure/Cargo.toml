@@ -21,6 +21,9 @@ ha-fit = [
     "embedded-browser-js/js-web-components",
     "embedded-browser-js/js-lazy-functions",
 ]
+# `ha-fit` with the engine's native English `Intl` (js-intl, ADR 0021) in place of the test-only
+# `intl` shim: build with this feature and `--methods` without `intl` (the shim is then skipped).
+ha-fit-native-intl = ["ha-fit", "embedded-browser-js/js-intl"]
 # The fork's path-only inline SVG painter (the P4 boards' choice); off unless measuring it.
 svg-path = ["blitz-dom/svg-path", "blitz-paint/svg-path"]
 
