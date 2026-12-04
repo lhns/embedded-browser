@@ -6,15 +6,15 @@ Date: 2026-12-04
 ## Context
 - **Owner decision (2026-12-03):** build "code constants mapped from flash" toward Home Assistant under a safe ~24 MB on the P4. The method's census bound was 4.17 MB (ha-fit.md, bound 7) against a 3 MB kill number.
 - **That bound counts what cannot be mapped.** It is `js_func_size` (2.23 MB) plus `atom_size` (1.94 MB) at rest.
-  - 1.95 MB of it is the 108-byte `JSFunctionBytecode` of about 18 900 functions. QuickJS writes that GC object (refcount, mark, list link, `called` bits, body pointers).
+  - Most of it is the `JSFunctionBytecode` of about 18 900 functions (104 B each on 32-bit since compact arenas, 1.87 MB). QuickJS writes that GC object (refcount, mark, list link, `called` bits, body pointers).
   - Resident bytecode is 0.28 MB and line tables 0.05 MB, since lazy bodies are evicted.
   - The reader rewrites atom operands in the bytecode to runtime atom ids, and atoms carry refcounts and hash links.
-- **Derived shares** (docs/js/flash-code.md; struct sizes from the fork compiled for i686; the HA tapes were not available to measure):
-  - lean headers in RAM (A): about 0.9 MB;
-  - bodies and descriptors read in place from a mapped partition (B): about 1.7 MB;
-  - B plus ROM code atoms (C): 2.2 to 2.9 MB.
+- **Derived shares** (docs/js/flash-code.md; struct sizes from the fork compiled with GCC -m32; the HA tapes were not available to measure):
+  - lean headers in RAM (A): 0.6 to 0.9 MB;
+  - bodies and descriptors read in place from a mapped partition (B): 1.7 to 1.9 MB;
+  - B plus ROM code atoms (C): 2.2 to 3.5 MB, the top only with every code atom and constant string in ROM.
   
-  All are under 3 MB, and none closes the gap to 24 MB (3.4 MB at 125 entities, 4.6 MB at 500).
+  A and B are under 3 MB, C reaches it only at its top end, and none closes the gap to 24 MB (3.4 MB at 125 entities, 4.6 MB at 500).
 - **Device constraints:**
   - no demand paging (an MMU miss panics);
   - only flash maps, and FAT over wear levelling cannot be mapped;
@@ -31,7 +31,7 @@ Date: 2026-12-04
   - bodies used in place, each 1 KiB chunk MAC-checked at its first use per pin and trusted until the unpin, since the store never writes a pinned entry;
   - a copy fallback per body;
   - the S3 opted out.
-- **Otherwise B and C are not built.** Lean headers (A) are offered to the owner on their own merit, about 0.9 MB, RAM only.
+- **Otherwise B and C are not built.** Lean headers (A) are offered to the owner on their own merit, 0.6 to 0.9 MB, RAM only.
 
 ## Consequences
 - **Building waits** for 2 to 3 days of census work, plus re-recording the HA tapes (or the owner's copy).
