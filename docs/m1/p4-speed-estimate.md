@@ -188,6 +188,15 @@ Only shadows and transitions were worth optimising. Opacity layers, gradients an
 
 - **Run time:** the hello page, the JS suite and the speed suite together took 28 s in QEMU on the CI runner (5.5 minutes on the busy local host).
 
+## Body reloads from a store (`js-reload`, 2026-12-04)
+
+Until now nothing in this suite read an evicted function body back from a store: the board mounts no store, the JS suite's corpus runs keep their blobs in RAM and evict only after their last call, and no `js:` line is gated. The changes planned in docs/js/code-to-store.md change what a body's record holds and what a reload rebuilds, so they need a gate on exactly that.
+
+- **The case** (`crates/embedded-browser-js/src/bench/reload.rs`, run by the JS suite in lazy builds): a script of 600 functions compiled through an in-RAM `BlobStore` that pins, with a secret, so its bytecode is kept in the store and every body read is MAC-checked as from a card (without the card's I/O). Their records average about 570 B with about 18 atoms each that no other function uses, a tagged template in every third (half held by the page, half not) and a nested function in every fourth: shaped on the code census. No async functions or generators: today they are never evicted.
+- **Measured:** every function is called once, then a pass with every body resident (`warm_us`) and a pass after evicting all of them (753 bodies read again); `reload_us` is the difference, so the functions' own run time is left out. The line also gives `bodies`, the record `bytes` read, and the time per body (`body_ns`) and per KiB (`kb_ns`).
+- **Gated:** `reload_us` and `warm_us` of page `js-reload` with a **5 %** limit (`PAGE_MAX_RISE` in the gate script) instead of 15 %, and the 0.5 M floor. The workload is fixed, so `reload_us` is the time per body; per KiB is reported but not gated, since moving bytes into the record makes records longer and can make the time per KiB fall while a reload gets slower.
+- **Baseline:** the `[js-reload]` section was added by hand from the CI run (`--write` would rewrite every page).
+
 ## Open
 
 - **H1:** every figure is an estimate. The IPC range is an assumption, and the panel push and real PSRAM latency are not in the count. The hardware gate decides.

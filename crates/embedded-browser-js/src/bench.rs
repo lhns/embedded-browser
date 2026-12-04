@@ -1,9 +1,13 @@
 //! The device measurement suite: engine idle heap, the J2 corpus through the stub-DOM
-//! harness, a cold load of a 104 KB script, and the runaway guards. Every line starts with
-//! `js: ` and carries `key value` figures (bytes as `N B`, times as `N.N ms`) so a serial log
-//! can be grepped. `js: done` is printed only when every check passed.
+//! harness, a cold load of a 104 KB script, body reloads from a store (lazy builds), and the
+//! runaway guards. Every line starts with `js: ` and carries `key value` figures (bytes as
+//! `N B`, times as `N.N ms`) so a serial log can be grepped; with
+//! [`BenchConfig::speed_lines`] the reloads also print a `speed: page=js-reload` line for the
+//! P4 speed gate. `js: done` is printed only when every check passed.
 
 mod corpus;
+#[cfg(feature = "js-lazy-functions")]
+pub mod reload;
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -28,6 +32,8 @@ pub struct BenchConfig {
     pub repeat: usize,
     /// Also run each corpus item from stripped bytecode (doubles the corpus time).
     pub stripped: bool,
+    /// Also print the reloads as a `speed: page=js-reload` line (scripts/qemu-p4-speed-gate.py).
+    pub speed_lines: bool,
 }
 
 impl Default for BenchConfig {
@@ -40,6 +46,7 @@ impl Default for BenchConfig {
             wall_limit: Duration::from_secs(600),
             repeat: 1,
             stripped: true,
+            speed_lines: false,
         }
     }
 }
@@ -52,6 +59,10 @@ struct Report<'a> {
 impl Report<'_> {
     fn line(&mut self, s: &str) {
         (self.out)(&format!("js: {s}"));
+    }
+    #[cfg(feature = "js-lazy-functions")]
+    fn raw(&mut self, s: &str) {
+        (self.out)(s);
     }
     fn fail(&mut self, what: &str) {
         self.ok = false;
@@ -70,6 +81,8 @@ pub fn run(cfg: &BenchConfig, out: &mut dyn FnMut(&str)) -> bool {
     idle(cfg, &mut r);
     corpus(cfg, &mut r);
     cold(cfg, &mut r);
+    #[cfg(feature = "js-lazy-functions")]
+    reloads(cfg, &mut r);
     runaway(cfg, &mut r);
     if r.ok {
         r.line("done");
@@ -241,6 +254,41 @@ fn cold(cfg: &BenchConfig, r: &mut Report) {
         bytecode.len(),
         ms(load)
     ));
+}
+
+/// Every body of a stored script evicted and read again (`reload.rs`): the time per body and
+/// per KiB of record.
+#[cfg(feature = "js-lazy-functions")]
+fn reloads(cfg: &BenchConfig, r: &mut Report) {
+    let result = QuickJs::new(&limits(cfg))
+        .map_err(|e| e.to_string())
+        .and_then(|e| reload::run(&e, cfg.repeat));
+    let m = match result {
+        Ok(m) => m,
+        Err(e) => return r.fail(&format!("reload: {e}")),
+    };
+    let us = |d: Duration| d.as_micros() as u64;
+    let reload_us = us(m.reload());
+    let body_ns = reload_us * 1000 / m.bodies;
+    let kb_ns = reload_us * 1000 * 1024 / m.bytes.max(1);
+    r.line(&format!(
+        "reload {} bodies, {} B: resident {} ms, evicted {} ms, reload {} ms,          {:.1} us per body, {:.1} us per KiB",
+        m.bodies,
+        m.bytes,
+        ms(m.warm),
+        ms(m.cold),
+        ms(m.reload()),
+        body_ns as f64 / 1000.0,
+        kb_ns as f64 / 1000.0,
+    ));
+    if cfg.speed_lines {
+        r.raw(&format!(
+            "speed: page=js-reload reload_us={reload_us} warm_us={} bodies={} bytes={}              body_ns={body_ns} kb_ns={kb_ns}",
+            us(m.warm),
+            m.bodies,
+            m.bytes,
+        ));
+    }
 }
 
 fn runaway(cfg: &BenchConfig, r: &mut Report) {
