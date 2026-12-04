@@ -34,13 +34,17 @@ pub struct Counter {
     set: Cell<usize>,
     /// Collections seen: QuickJS's resets of the threshold.
     gcs: Cell<usize>,
-    /// Bytes charged that QuickJS did not allocate (lazy scripts' blobs): they fill the
-    /// meter but not QuickJS's own count, which the threshold is in.
+    /// Bytes charged that QuickJS did not allocate (lazy scripts' blobs, arena pages not
+    /// handed out yet): they fill the meter but not QuickJS's own count, which the threshold
+    /// is in.
     external: Cell<usize>,
     /// Collections while the pacer held the threshold below QuickJS's choice, and blocks the
     /// meter refused (measurement: whether pacing ran).
     paced: Cell<u64>,
     refusals: Cell<u64>,
+    /// The runtime's arena pages (`js-compact-arena`).
+    #[cfg(feature = "js-compact-arena")]
+    pool: std::cell::RefCell<pages::Pool>,
 }
 
 impl Default for Counter {
@@ -56,6 +60,8 @@ impl Default for Counter {
             external: Cell::new(0),
             paced: Cell::new(0),
             refusals: Cell::new(0),
+            #[cfg(feature = "js-compact-arena")]
+            pool: Default::default(),
         }
     }
 }
@@ -65,6 +71,12 @@ impl Counter {
     pub(crate) fn set_runtime(&self, rt: *mut qjs::JSRuntime) {
         self.rt.set(rt);
         self.pace();
+    }
+
+    /// Arena pages the runtime holds (`js-compact-arena`).
+    #[cfg(feature = "js-compact-arena")]
+    pub(crate) fn arena_pages(&self) -> usize {
+        self.pool.borrow().pages()
     }
 
     /// Collections seen since the runtime was made.
@@ -304,10 +316,18 @@ unsafe impl Allocator for CountingAllocator {
 }
 
 /// Arena pages for our QuickJS fork's compact arenas (`QJS_COMPACT_ARENA`, ADR 0022): blocks up
-/// to 512 bytes live in 4 KiB pages aligned to 4 KiB, without a header each. The pages come from
-/// Rust's allocator and are counted like any other block (`OVERHEAD` included, as a model of the
-/// heap's own cost per block). QuickJS takes its page functions from the creating thread when a
-/// runtime is made, so [`PageDefaults`] is held around `Runtime::new_with_alloc`.
+/// to 512 bytes live in 4 KiB pages aligned to 4 KiB, without a header each. QuickJS takes its
+/// page functions from the creating thread when a runtime is made, so [`PageDefaults`] is held
+/// around `Runtime::new_with_alloc`.
+///
+/// The pages are carved from chunks of [`CHUNK_PAGES`] pages, each one allocation aligned to
+/// 4 KiB. ESP-IDF's TLSF serves an aligned request by finding a free block of the size plus the
+/// alignment and giving the gap in front back to its free lists: page by page, that left a
+/// 4 KiB hole next to every page, which only blocks of 4 KiB or less could fill (replayed
+/// through ESP-IDF's TLSF, Home Assistant's heap needed 39.4 MB of address space for 26.9 MB
+/// in use). A chunk has one such gap, which other blocks reuse. The meter counts a chunk whole
+/// (its free pages too) while any of its pages is in use, and the collector's pacer counts the
+/// free pages as outside QuickJS's own heap, like a lazy script's blob.
 #[cfg(feature = "js-compact-arena")]
 pub(crate) mod pages {
     use super::{Counter, OVERHEAD, trace};
@@ -316,6 +336,11 @@ pub(crate) mod pages {
     use std::rc::Rc;
 
     const PAGE: usize = 4096;
+    /// 16 KiB. In the TLSF replay of Home Assistant, chunks of 4 to 16 pages needed the same
+    /// address space within 0.25 MB, and 4 kept no free pages. Free pages of a chunk that is still
+    /// in use are lost to large blocks: with 16 pages a heap of cyclic garbage and 4 KiB strings
+    /// ran out of memory, and with 8 small pages (the J2 corpus) ended up to 120 KB larger.
+    pub(crate) const CHUNK_PAGES: usize = 4;
 
     #[repr(C)]
     struct JSArenaPageFunctions {
@@ -327,32 +352,119 @@ pub(crate) mod pages {
         fn JS_SetArenaPageDefaults(pf: *const JSArenaPageFunctions, opaque: *mut c_void);
     }
 
-    fn layout() -> Layout {
-        Layout::from_size_align(PAGE, PAGE).expect("page layout")
+    /// A chunk: `pages` pages from `base`, a bit per page in use.
+    struct Chunk {
+        base: *mut u8,
+        pages: usize,
+        used: u32,
+    }
+
+    impl Chunk {
+        fn layout(&self) -> Layout {
+            Layout::from_size_align(self.pages * PAGE, PAGE).expect("chunk layout")
+        }
+        fn full(&self) -> bool {
+            self.used.count_ones() as usize == self.pages
+        }
+        fn holds(&self, p: *mut u8) -> bool {
+            (p as usize).wrapping_sub(self.base as usize) < self.pages * PAGE
+        }
+    }
+
+    /// The chunks of one runtime.
+    #[derive(Default)]
+    pub(crate) struct Pool {
+        chunks: Vec<Chunk>,
+    }
+
+    impl Pool {
+        /// Pages in use.
+        pub(crate) fn pages(&self) -> usize {
+            self.chunks
+                .iter()
+                .map(|c| c.used.count_ones() as usize)
+                .sum()
+        }
+    }
+
+    /// A new chunk of `pages` pages, if the meter admits it.
+    fn new_chunk(counter: &Counter, pages: usize) -> Option<Chunk> {
+        let bytes = pages * PAGE;
+        if !counter.admits(bytes + OVERHEAD) {
+            return None;
+        }
+        let layout = Layout::from_size_align(bytes, PAGE).expect("chunk layout");
+        // SAFETY: a non-zero size.
+        let base = unsafe { alloc(layout) };
+        if base.is_null() {
+            return None;
+        }
+        trace::record(b'a', base, bytes, None);
+        counter.external.set(counter.external.get() + bytes);
+        counter.add(bytes + OVERHEAD);
+        Some(Chunk {
+            base,
+            pages,
+            used: 0,
+        })
     }
 
     unsafe extern "C" fn page_alloc(opaque: *mut c_void) -> *mut c_void {
         // SAFETY: the opaque is the counter of the runtime's CountingAllocator, which the
         // runtime owns and drops only after JS_FreeRuntime has returned every page.
         let counter = unsafe { &*(opaque as *const Counter) };
-        if !counter.admits(PAGE + OVERHEAD) {
-            return std::ptr::null_mut();
-        }
-        // SAFETY: a non-zero size.
-        let p = unsafe { alloc(layout()) };
-        if !p.is_null() {
-            trace::record(b'a', p, PAGE, None);
-            counter.add(PAGE + OVERHEAD);
-        }
-        p.cast()
+        let mut pool = counter.pool.borrow_mut();
+        // The fullest chunk with room, so that sparse chunks can empty and go.
+        let found = pool
+            .chunks
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| !c.full())
+            .max_by_key(|(_, c)| c.used.count_ones())
+            .map(|(i, _)| i);
+        let i = match found {
+            Some(i) => i,
+            None => {
+                // A whole chunk, or one page when the heap or the meter has no room for one.
+                let Some(c) = new_chunk(counter, CHUNK_PAGES).or_else(|| new_chunk(counter, 1))
+                else {
+                    return std::ptr::null_mut();
+                };
+                pool.chunks.push(c);
+                pool.chunks.len() - 1
+            }
+        };
+        let c = &mut pool.chunks[i];
+        // The lowest free page: below `pages`, as the chunk is not full.
+        let k = c.used.trailing_ones() as usize;
+        c.used |= 1 << k;
+        counter.external.set(counter.external.get() - PAGE);
+        // SAFETY: page `k` lies inside the chunk.
+        unsafe { c.base.add(k * PAGE) }.cast()
     }
 
     unsafe extern "C" fn page_free(opaque: *mut c_void, page: *mut c_void) {
         // SAFETY: as in `page_alloc`; QuickJS returns only pages `page_alloc` gave it.
         let counter = unsafe { &*(opaque as *const Counter) };
-        trace::record(b'f', page.cast(), 0, None);
-        counter.sub(PAGE + OVERHEAD);
-        unsafe { dealloc(page.cast(), layout()) };
+        let mut pool = counter.pool.borrow_mut();
+        let page = page.cast::<u8>();
+        let Some(i) = pool.chunks.iter().position(|c| c.holds(page)) else {
+            debug_assert!(false, "a page from no chunk");
+            return;
+        };
+        let c = &mut pool.chunks[i];
+        c.used &= !(1 << ((page as usize - c.base as usize) / PAGE));
+        counter.external.set(counter.external.get() + PAGE);
+        if c.used == 0 {
+            let c = pool.chunks.swap_remove(i);
+            counter
+                .external
+                .set(counter.external.get() - c.pages * PAGE);
+            trace::record(b'f', c.base, 0, None);
+            counter.sub(c.pages * PAGE + OVERHEAD);
+            // SAFETY: allocated in `new_chunk` with this layout; none of its pages is in use.
+            unsafe { dealloc(c.base, c.layout()) };
+        }
     }
 
     /// While held, runtimes this thread creates take their arena pages from `counter`.

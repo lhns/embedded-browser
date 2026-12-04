@@ -591,6 +591,8 @@ pub fn run_with(
             return out;
         }
     };
+    #[cfg(feature = "js-compact-arena")]
+    debug_assert!(counter.arena_pages() > 0, "the runtime took no arena pages");
     // Every compile from here on goes through the lazy writer (ADR 0018). The runtime calls
     // the hook only while compiling, so `_lazy` may drop before it.
     #[cfg(feature = "js-lazy-functions")]
