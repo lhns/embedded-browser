@@ -13,5 +13,9 @@ runs:
         fi
         echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
         export PATH="$HOME/.cargo/bin:$PATH"
+        # Same for the test harness: its default is one thread per node CPU, and the timing
+        # tests (the 200 ms script watchdog) then fail in the CPU-limited pod.
         echo "CARGO_BUILD_JOBS=4" >> "$GITHUB_ENV"
+        echo "RUST_TEST_THREADS=4" >> "$GITHUB_ENV"
+        cat /sys/fs/cgroup/cpu.max /sys/fs/cgroup/memory.max 2>/dev/null || true
         rustup show active-toolchain || rustup toolchain install
