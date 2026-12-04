@@ -23,7 +23,8 @@ large-sites = []
 # The P4 ships the core's default fonts, and inline SVG icons through the path-only painter
 # (svg-path, docs/m1/svg-icons.md).
 embedded-browser = { path = "../../crates/embedded-browser", features = ["svg-path"] }
-embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
+# store-fat: the store on the SD card, else the `storage` partition (ADR 0024).
+embedded-browser-esp = { path = "../../crates/embedded-browser-esp", features = ["store-fat"] }
 # bindgen: rquickjs-sys ships no bindings for the ESP targets (scripts/esp-cc-env.sh sets it up).
 # js-lazy-functions: the P4's `js` turns it on (ADR 0018), and js-intl (the native English
 # `Intl`, ADR 0021). Modules and web components stay at their defaults (off), as in
@@ -83,4 +84,4 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # bodies out of RAM until their first call, and QJS_COMPACT_ARENA (with it, ADR 0022) drops the
 # arena's header per block. Without the feature the C is stock QuickJS-ng except that a tagged
 # template's raw strings share the cooked ones when equal (always on, no behaviour change).
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "a0e666a188add5bfe12eeec1d4f3cfa45cfe474c" }
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "8ffbbfa5f7dd74dba93061ed12e9a1aa1b78fe1c" }

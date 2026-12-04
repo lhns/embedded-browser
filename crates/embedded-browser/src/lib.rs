@@ -55,6 +55,8 @@ mod psl_data;
 mod route;
 mod script;
 mod strips;
+mod thread_store;
+mod tiered_store;
 mod wire;
 #[cfg(test)]
 use engine::CUT_SHORT_ID;
@@ -72,7 +74,7 @@ pub mod instrument {
     /// Heap attribution (feature `alloc-tag`, docs/m1/heap.md).
     #[cfg(feature = "alloc-tag")]
     pub use crate::{
-        cost::PageCounts,
+        cost::{LedgerTerms, PageCounts},
         engine::CUT_SHORT_ID,
         phase::{Mark, ON_MARK},
         strips::STRIP_ALLOC,
@@ -106,7 +108,7 @@ mod tests;
 #[cfg(test)]
 mod truncate_tests;
 
-pub use blob::{BlobStore, NoStore, PinnedBlob, StoreSecret};
+pub use blob::{BlobStore, Class, Lookup, NoStore, PinnedBlob, Put, StoreSecret};
 pub use embedded_graphics_core;
 #[cfg(feature = "shadow-dom")]
 pub use events::SheetHandle;
@@ -127,6 +129,8 @@ pub use script::{
     Dom, DomError, DomRect, HostCx, HostNet, JsMeter, LogLevel, LogLine, NoScripts, NodeKind,
     PageScript, ScriptHost, ScriptPolicy, js_slack,
 };
+pub use thread_store::ThreadStore;
+pub use tiered_store::TieredStore;
 
 /// Whether a script on `page` may reach `target` (the rule `fetch` uses): same scheme, host and
 /// port; `file:` pages reach `file:` URLs only.
@@ -658,7 +662,8 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
             .tick(&mut net!(self), &mut self.host, &mut self.raster);
         self.flush_log();
         if self.wire.jar.take_dirty() && self.store.enabled() {
-            self.store.put(cookies::STORE_KEY, &self.wire.jar.encode());
+            self.store
+                .put(cookies::STORE_KEY, &self.wire.jar.encode(), Class::Data);
         }
         self.sync_keyboard();
         draw || self.keyboard.as_ref().is_some_and(Keyboard::is_dirty)
@@ -905,6 +910,13 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
     #[cfg(all(feature = "alloc-tag", feature = "shadow-dom"))]
     pub fn shadow_counts(&self) -> Option<instrument::ShadowCounts> {
         self.engine.shadow_counts()
+    }
+
+    /// The page budget's terms now, for measurement tools.
+    #[doc(hidden)]
+    #[cfg(feature = "alloc-tag")]
+    pub fn ledger_terms(&self) -> instrument::LedgerTerms {
+        self.engine.ledger_terms()
     }
 
     /// Make the next render redraw the whole screen, e.g. after the panel lost its contents.

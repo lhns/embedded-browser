@@ -16,6 +16,8 @@ mod panel;
 mod session;
 #[cfg(feature = "store-fat")]
 pub mod store;
+#[cfg(feature = "store-fat")]
+mod store_plan;
 mod streams;
 mod transfer;
 pub mod touch;

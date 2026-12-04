@@ -11,6 +11,8 @@
 //!     step above again. Prints every verdict and the answer's full output.
 //! ha-fit-run --tape <file> --tokens <file> --store <dir> [--page-heap-mb N] [--methods a,b]
 //!            [--bounds]
+//!     (both take `--store-cap-mb N`: the store's cap, 256 by default; the result line's
+//!     `store_written` is the bytes the page load put into the store)
 //!     one run (a fresh process): the scenario, the probes, the `ha-fit-result` line, the
 //!     live blocks by size, the host's pressure and census; `--bounds` then drops the app's
 //!     data in place and reports what that freed (bound 8).
@@ -42,7 +44,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 
-use embedded_browser::{BlobStore, Browser, Config, FolderStore, LogLine, StoreSecret};
+use embedded_browser::{
+    BlobStore, Browser, Class, Config, FolderStore, LogLine, PinnedBlob, Put, StoreSecret,
+    TieredStore,
+};
 use embedded_browser_js::{HostOptions, QuickJsHost, local_storage_entry};
 
 use crate::alloc::{self, Cat, SIZE_CLASSES};
@@ -123,7 +128,40 @@ fn host_options(c: &Config, m: &[String]) -> HostOptions {
     o
 }
 
-type B = Browser<TapeNet, FolderStore, QuickJsHost>;
+type B = Browser<TapeNet, Counted, QuickJsHost>;
+
+/// The run's store: the layer the boards use (ADR 0024) over one folder, counting the bytes it
+/// is asked to write (flash wear: every accepted put is a rewrite of that many bytes).
+/// With `flat`, `Cache` and `Code` count as one class (the comparison of ADR 0024's ordering).
+struct Counted(TieredStore, Rc<std::cell::Cell<u64>>, bool);
+
+impl BlobStore for Counted {
+    fn get(&mut self, key: &str) -> Option<Vec<u8>> {
+        self.0.get(key)
+    }
+    fn put(&mut self, key: &str, value: &[u8], class: Class) -> Put {
+        self.put_parts(key, &[value], class)
+    }
+    fn put_parts(&mut self, key: &str, parts: &[&[u8]], class: Class) -> Put {
+        let class = if self.2 && class == Class::Cache {
+            Class::Code
+        } else {
+            class
+        };
+        let ok = self.0.put_parts(key, parts, class);
+        if ok.stored() {
+            self.1
+                .set(self.1.get() + parts.iter().map(|p| p.len() as u64).sum::<u64>());
+        }
+        ok
+    }
+    fn remove(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+    fn pin(&mut self, key: &str) -> Option<Box<dyn PinnedBlob>> {
+        self.0.pin(key)
+    }
+}
 
 /// The code census at the allocator's peak (feature `ha-fit-code-census`): the census is taken
 /// whenever the peak has grown by 32 KB since the last one (checked after each tick batch), so
@@ -263,6 +301,83 @@ mod code_census {
     }
 }
 
+/// The page budget against the allocator: the ledger's terms at the allocator's peak (sampled
+/// after each tick batch once the peak grew by 32 KB) and at the ledger's own peak.
+mod ledger {
+    use std::cell::RefCell;
+
+    use embedded_browser::instrument::{LedgerTerms, PageCounts};
+
+    use super::{B, MB, alloc};
+
+    #[derive(Default)]
+    pub struct Sampler {
+        base: isize,
+        last_peak: isize,
+        /// Allocator peak and live bytes, strips, JS heap, the terms and counts at that sample.
+        pub at_alloc_peak: Option<(isize, isize, isize, usize, LedgerTerms, PageCounts)>,
+        /// The terms when their total was largest, with the live bytes then.
+        pub at_ledger_peak: Option<(LedgerTerms, isize, usize)>,
+    }
+
+    thread_local! {
+        pub static SAMPLER: RefCell<Sampler> = RefCell::default();
+    }
+
+    pub fn start(base: isize) {
+        SAMPLER.with(|s| {
+            *s.borrow_mut() = Sampler {
+                base,
+                ..Sampler::default()
+            }
+        });
+    }
+
+    pub fn sample(b: &B) {
+        let snap = alloc::snapshot();
+        let t = b.ledger_terms();
+        let js = b.host().heap_bytes().unwrap_or(0);
+        SAMPLER.with(|s| {
+            let mut s = s.borrow_mut();
+            let live = snap.total - s.base;
+            if s.at_ledger_peak
+                .is_none_or(|(p, _, _)| t.total() > p.total())
+            {
+                s.at_ledger_peak = Some((t, live, js));
+            }
+            if snap.peak - s.last_peak >= 32 << 10 {
+                s.last_peak = snap.peak;
+                let strips = snap.live[alloc::Cat::Strip as usize];
+                let counts = b.page_counts().unwrap_or_default();
+                s.at_alloc_peak = Some((snap.peak - s.base, live, strips, js, t, counts));
+            }
+        });
+    }
+
+    fn mb(v: usize) -> String {
+        format!("{:.2}", v as f64 / MB)
+    }
+
+    pub fn line(t: &LedgerTerms) -> String {
+        format!(
+            "total={} page_heap={} rules={} images={} laid={} charge={} css_reserve={}              js_reserve={} note={} js_used={} js_limit={} slack={} crossing2={}",
+            mb(t.total()),
+            mb(t.page_heap),
+            mb(t.rules),
+            mb(t.images),
+            mb(t.laid),
+            mb(t.charge),
+            mb(t.css_reserve),
+            mb(t.js_reserve),
+            mb(t.note),
+            mb(t.js_used),
+            mb(t.js_limit.min(1 << 30)),
+            mb(t.slack),
+            mb(t.crossing2),
+        )
+    }
+}
+
 fn trace() -> bool {
     std::env::var_os("HA_FIT_TRACE").is_some()
 }
@@ -284,6 +399,7 @@ fn run_for(b: &mut B, clock: &mut f64, ms: f64) {
         }
         #[cfg(feature = "ha-fit-code-census")]
         code_census::sample(b, *clock);
+        ledger::sample(b);
         if *clock >= end {
             return;
         }
@@ -317,6 +433,7 @@ fn fill_strips(b: &mut B, fb: &mut [u16], w: usize) {
     }
     #[cfg(feature = "ha-fit-code-census")]
     code_census::sample(b, f64::NAN);
+    ledger::sample(b);
 }
 
 /// `HA_FIT_SHOT=<prefix>`: the screen as `<prefix>-<name>.png` (the panel's RGB565, widened),
@@ -386,9 +503,19 @@ pub fn page(args: &[String]) {
             }),
         ));
     }
-    let mut store = FolderStore::new(&store_dir, 256 << 20);
+    // `--store-cap-mb`: the store's cap (a flash partition's usable size, say); 256 MB else.
+    let cap_mb: f64 = opt(args, "--store-cap-mb").map_or(256.0, |v| v.parse().expect("mb"));
+    let written = Rc::new(std::cell::Cell::new(0u64));
+    let mut store = Counted(
+        TieredStore::new(vec![Box::new(FolderStore::new(
+            &store_dir,
+            (cap_mb * MB) as u64,
+        ))]),
+        written.clone(),
+        args.iter().any(|a| a == "--flat-cache-code"),
+    );
     let (key, blob) = local_storage_entry(&origin(&url), &[("hassTokens".into(), tokens)]);
-    store.put(&key, &blob);
+    store.put(&key, &blob, Class::Data);
     assert!(
         store.get(&key).is_some(),
         "the store keeps nothing in {store_dir:?}"
@@ -398,9 +525,11 @@ pub fn page(args: &[String]) {
     let log: Rc<RefCell<Vec<String>>> = Rc::default();
     alloc::reset_peak();
     alloc::trace::start();
+    written.set(0);
     let base = alloc::snapshot();
     #[cfg(feature = "ha-fit-code-census")]
     code_census::start(base.total);
+    ledger::start(base.total);
     let mut b: B = Browser::with_store(config, net, store).with_scripts(QuickJsHost::new(options));
     {
         let log = log.clone();
@@ -478,7 +607,7 @@ pub fn page(args: &[String]) {
         "ha-fit-result page_heap={heap_mb} probes={} nodes={nodes} elements={} elements_push={} \
          states={} bed={},{} dialog={} roots={} containers={} styles={} cards={} refused={} problems={problems} pushed={pushed} \
          http_miss={} ws_by_type={} ws_unknown={} rest={} rest_device={} peak={} peak_device={} \
-         js={} strips={} blocks={} blocks_peak={}",
+         js={} strips={} blocks={} blocks_peak={} store_written={}",
         states.len(),
         probe(0, "elements"),
         probe(1, "elements"),
@@ -506,6 +635,7 @@ pub fn page(args: &[String]) {
         mbs(strips),
         rest.blocks - base.blocks,
         peak.blocks_at_peak - base.blocks,
+        written.get(),
     );
     let hist: Vec<String> = rest
         .hist
@@ -519,6 +649,43 @@ pub fn page(args: &[String]) {
             format!("{name}={}/{}", r.0 - b0.0, mbs(r.1 - b0.1))
         })
         .collect();
+    ledger::SAMPLER.with(|s| {
+        let s = s.borrow();
+        if let Some((peak, live, strips, js, t, c)) = &s.at_alloc_peak {
+            println!(
+                "ha-fit-ledger at=alloc-peak peak={} live={} strips={} js_heap={} nodes={}                  hidden={} inline={} boxes={} pseudos={} text_nodes={} ws_text_nodes={} text={}                  long_text={} {}",
+                mbs(*peak),
+                mbs(*live),
+                mbs(*strips),
+                mbs(*js as isize),
+                c.nodes,
+                c.hidden,
+                c.inline,
+                c.boxes,
+                c.pseudos,
+                c.text_nodes,
+                c.ws_text_nodes,
+                c.text,
+                c.long_text,
+                ledger::line(t)
+            );
+        }
+        if let Some((t, live, js)) = &s.at_ledger_peak {
+            println!(
+                "ha-fit-ledger at=ledger-peak live={} js_heap={} {}",
+                mbs(*live),
+                mbs(*js as isize),
+                ledger::line(t)
+            );
+        }
+    });
+    let t = b.ledger_terms();
+    println!(
+        "ha-fit-ledger at=rest live={} js_heap={} {}",
+        mbs(rest.total - base.total),
+        mbs(js as isize),
+        ledger::line(&t)
+    );
     println!("ha-fit-blocks {}", hist.join(" "));
     println!("ha-fit-page {counts:?}");
     #[cfg(feature = "ha-fit-shadow-dom")]
@@ -581,7 +748,7 @@ pub fn page(args: &[String]) {
         println!("ha-fit-census-after-drop {after}");
     }
     for l in lines.iter().filter(|l| !l.starts_with("ha-")).take(5) {
-        println!("ha-fit-log {}", l.chars().take(200).collect::<String>());
+        println!("ha-fit-log {}", l.chars().take(600).collect::<String>());
     }
     for u in misses.http.iter().take(5) {
         println!("ha-fit-miss http {u}");
@@ -710,21 +877,26 @@ pub fn run(args: &[String]) {
         if let Some(src) = from {
             copy_dir(src, &dir);
         }
-        let r = spawn(
-            wasm,
-            &[
-                "--tape".into(),
-                data(tape),
-                "--tokens".into(),
-                data(tokens),
-                "--store".into(),
-                data(&dir.to_string_lossy()),
-                "--page-heap-mb".into(),
-                mb.to_string(),
-                "--methods".into(),
-                m.clone(),
-            ],
-        );
+        let mut run_args: Vec<String> = Vec::new();
+        if args.iter().any(|a| a == "--flat-cache-code") {
+            run_args.push("--flat-cache-code".into());
+        }
+        if let Some(cap) = opt(args, "--store-cap-mb") {
+            run_args.extend(["--store-cap-mb".into(), cap.to_owned()]);
+        }
+        run_args.extend([
+            "--tape".into(),
+            data(tape),
+            "--tokens".into(),
+            data(tokens),
+            "--store".into(),
+            data(&dir.to_string_lossy()),
+            "--page-heap-mb".into(),
+            mb.to_string(),
+            "--methods".into(),
+            m.clone(),
+        ]);
+        let r = spawn(wasm, &run_args);
         // A run from nothing is the priming run: its folder is kept.
         if from.is_some() {
             let _ = std::fs::remove_dir_all(&dir);

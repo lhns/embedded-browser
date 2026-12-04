@@ -272,6 +272,50 @@ impl QuickJs {
         crate::lazy::stats(self.raw_runtime())
     }
 
+    /// Compiles a global script through `store` as the script host does for page scripts
+    /// (`Lazy::compile_cached`): read from the store when it holds the script, else compiled
+    /// and written there, its bodies then read from it.
+    ///
+    /// # Safety
+    ///
+    /// `store` is valid for the call and nothing else uses it meanwhile.
+    #[cfg(feature = "bench")]
+    pub(crate) unsafe fn compile_stored<'e>(
+        &'e self,
+        store: *mut dyn embedded_browser::BlobStore,
+        secret: &[u8; 32],
+        name: &str,
+        source: &str,
+    ) -> Result<Script<'e>, Error> {
+        let csrc = CString::new(source).map_err(|_| Error::Engine("source contains NUL".into()))?;
+        let cname = CString::new(name).map_err(|_| Error::Engine("name contains NUL".into()))?;
+        let flags = (qjs::JS_EVAL_TYPE_GLOBAL | qjs::JS_EVAL_FLAG_COMPILE_ONLY) as i32;
+        self.arm();
+        let value = self.ctx.with(|ctx| {
+            let kind = crate::code_cache::Kind::Script;
+            let c = ctx.as_raw().as_ptr();
+            // SAFETY: per this function's contract; csrc is NUL-terminated as JS_Eval requires.
+            let v = unsafe {
+                self.lazy
+                    .compile_cached(&ctx, store, secret, kind, name, source, || {
+                        let v = qjs::JS_Eval(
+                            c,
+                            csrc.as_ptr(),
+                            source.len() as _,
+                            cname.as_ptr(),
+                            flags,
+                        );
+                        (!qjs::JS_IsException(v)).then_some(v)
+                    })
+            };
+            v.ok_or_else(|| js_err(&ctx))
+        })?;
+        Ok(Script {
+            engine: self,
+            value,
+        })
+    }
+
     /// Code memory by category, from the fork's census (feature `js-code-census`).
     #[cfg(feature = "js-code-census")]
     pub fn code_census(&self) -> crate::census::CodeCensus {

@@ -32,7 +32,7 @@ the build if Wi-Fi (S3), esp-hosted (P4), mbedTLS, the bundle, lwIP or the LCD d
 | `s3-qemu-browser` | 7,452,064 | 7.11 | +936,544 | +5,130,848 |
 
 **Both shipping images were over the 8 MiB target.** The owner set the budget to 12 MiB for every
-image on both boards (2026-12-03): the factory slot is 14 MiB and there is no OTA. Sizes are with the `EspNet` streams (EventSource, WebSocket; #79), which added about
+image on both boards (2026-12-03): the factory slot is 12 MiB (owner decision 2026-12-04: it was 14 MiB; the rest of the 16 MB flash is the `storage` FAT partition, 3.9 MiB, ADR 0024) and there is no OTA. Sizes are with the `EspNet` streams (EventSource, WebSocket; #79), which added about
 66 KB to each real image (CI run 46908095589; the attribution below is from the same run).
 
 ## Attribution

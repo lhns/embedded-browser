@@ -1,6 +1,6 @@
 # Common to all MCUs; sdkconfig.defaults.<mcu> adds the chip-specific PSRAM settings.
 
-# 16 MB flash. The partition table (partitions.csv, ~14 MB factory app) is written by espflash
+# 16 MB flash. The partition table (partitions.csv, 12 MiB factory app) is written by espflash
 # (espflash.toml, `--partition-table`), not by the ESP-IDF build: esp-idf-sys generates the CMake
 # project in the target dir, where a relative CONFIG_PARTITION_TABLE_CUSTOM_FILENAME isn't found.
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y

@@ -615,8 +615,9 @@ impl Lazy {
     }
 }
 
-/// Drops the bodies not called since the last pass (all of them with `all`), except running
-/// functions, generators and async functions. Returns how many were dropped.
+/// Drops the bodies not called since the last pass (all of them with `all`), except pinned ones:
+/// a function with a running or suspended frame (generators, async functions), or being
+/// written. Returns how many were dropped.
 pub(crate) fn evict(rt: *mut qjs::JSRuntime, all: bool) -> usize {
     // SAFETY: a live runtime, not inside a GC (callers are outside QuickJS).
     unsafe { JS_EvictFunctionBodies(rt, if all { EVICT_ALL } else { 0 }) as usize }
@@ -975,9 +976,34 @@ pub(crate) mod tests {
             g.next(); g.next();
         "#;
         run(&e, src, "1");
-        // Generators keep a pc into their code, so they are never evicted.
+        // The suspended frame pins the body it resumes into.
         e.evict(true);
         assert_eq!(e.eval("x.js", "g.next().value").unwrap(), "2");
+    }
+
+    #[test]
+    fn generator_and_async_bodies_go_once_no_frame_is_left() {
+        let e = engine();
+        let src = r#"
+            function* gen() { let i = 0; while (true) yield i++ + [1, 2, 3, 4, 5, 6, 7, 8].length; }
+            async function wait(p) { const v = await p; return v + [1, 2, 3, 4, 5, 6, 7, 8].length; }
+            globalThis.g = gen(); g.next();
+            globalThis.res = 0;
+            wait(new Promise(r => { globalThis.go = r; })).then(v => { res = v; });
+        "#;
+        run(&e, src, "1");
+        e.evict(true);
+        // Both suspended: they resume into the bodies they pinned.
+        assert_eq!(e.eval("x.js", "go(1); g.next().value").unwrap(), "9");
+        assert_eq!(e.eval("x.js", "res").unwrap(), "9");
+        // No frame left: the bodies go, and the next calls read them again.
+        e.eval("x.js", "g = null; 0").unwrap();
+        e.evict(true);
+        let before = e.lazy_stats().loads;
+        e.eval("x.js", "globalThis.g2 = gen(); 0").unwrap();
+        assert_eq!(e.lazy_stats().loads, before + 1, "generator body evicted");
+        e.eval("x.js", "wait(1); 0").unwrap();
+        assert_eq!(e.lazy_stats().loads, before + 2, "async body evicted");
     }
 
     #[test]
