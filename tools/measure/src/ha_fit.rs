@@ -32,8 +32,10 @@
 //!
 //! **Methods** (`--methods`, each a switch): `store` (compiled code in the browser's store;
 //! every run starts from the priming run's store, so it is warm), `intl` and `idb` (test-only
-//! shims put in front of the page, `ha-fit/*.js`; with the feature `ha-fit-native-intl` the `intl` shim is skipped and the engine's native `Intl` is the row), `strips` (a strip cache of one screen),
-//! `eager` (lazy function bodies off, for the lazy row).
+//! shims put in front of the page, `ha-fit/*.js`; with the feature `ha-fit-native-intl` the
+//! `intl` shim is skipped and the engine's native `Intl` is the row), `strips` (a strip cache of
+//! one screen), `eager` (lazy function bodies off, for the lazy row). With the feature
+//! `ha-fit-shadow-dom` the engine's Shadow DOM replaces the host's shim.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -317,6 +319,28 @@ fn fill_strips(b: &mut B, fb: &mut [u16], w: usize) {
     code_census::sample(b, f64::NAN);
 }
 
+/// `HA_FIT_SHOT=<prefix>`: the screen as `<prefix>-<name>.png` (the panel's RGB565, widened),
+/// to compare what two builds show.
+fn shot(fb: &[u16], w: usize, h: usize, name: &str) {
+    let Some(prefix) = std::env::var_os("HA_FIT_SHOT") else {
+        return;
+    };
+    let rgba: Vec<u8> = fb
+        .iter()
+        .flat_map(|&p| {
+            let (r, g, b) = ((p >> 11) & 31, (p >> 5) & 63, p & 31);
+            [
+                (r << 3 | r >> 2) as u8,
+                (g << 2 | g >> 4) as u8,
+                (b << 3 | b >> 2) as u8,
+                255,
+            ]
+        })
+        .collect();
+    let path = PathBuf::from(format!("{}-{name}.png", prefix.to_string_lossy()));
+    crate::engine::save_png(&path, &rgba, w as u32, h as u32);
+}
+
 fn eval(b: &mut B, clock: &mut f64, src: &str) {
     b.host_mut().queue_eval(src);
     run_for(b, clock, 100.0);
@@ -416,12 +440,18 @@ pub fn page(args: &[String]) {
     let pushed = b.net_mut().push(PUSH_MARKER);
     run_for(&mut b, &mut clock, 30_000.0);
     fill_strips(&mut b, &mut fb, w);
+    shot(&fb, w, h, "push");
     eval(&mut b, &mut clock, STATE_JS);
     eval(&mut b, &mut clock, TAP_JS);
     run_for(&mut b, &mut clock, 10_000.0);
     fill_strips(&mut b, &mut fb, w);
+    shot(&fb, w, h, "tap");
     eval(&mut b, &mut clock, STATE_JS);
-    let nodes = b.page_counts().map_or(0, |c| c.nodes);
+    let counts = b.page_counts().unwrap_or_default();
+    let charges = b.page_charges();
+    let nodes = counts.nodes;
+    #[cfg(feature = "ha-fit-shadow-dom")]
+    let shadow = b.shadow_counts().unwrap_or_default();
     let pressure = b.host().pressure().unwrap_or_default();
     let peak = alloc::snapshot();
     #[cfg(feature = "ha-fit-code-census")]
@@ -446,7 +476,7 @@ pub fn page(args: &[String]) {
     let mbs = |v: isize| format!("{:.2}", v as f64 / MB);
     println!(
         "ha-fit-result page_heap={heap_mb} probes={} nodes={nodes} elements={} elements_push={} \
-         states={} bed={},{} dialog={} cards={} refused={} problems={problems} pushed={pushed} \
+         states={} bed={},{} dialog={} roots={} containers={} styles={} cards={} refused={} problems={problems} pushed={pushed} \
          http_miss={} ws_by_type={} ws_unknown={} rest={} rest_device={} peak={} peak_device={} \
          js={} strips={} blocks={} blocks_peak={}",
         states.len(),
@@ -456,6 +486,9 @@ pub fn page(args: &[String]) {
         probe(0, "bed"),
         probe(1, "bed"),
         probe(2, "dialog"),
+        probe(2, "roots"),
+        probe(2, "containers"),
+        probe(2, "styles"),
         states
             .get(1)
             .and_then(|l| l.split("cards=").nth(1))
@@ -487,6 +520,21 @@ pub fn page(args: &[String]) {
         })
         .collect();
     println!("ha-fit-blocks {}", hist.join(" "));
+    println!("ha-fit-page {counts:?}");
+    #[cfg(feature = "ha-fit-shadow-dom")]
+    println!(
+        "ha-fit-shadow roots={} slots={} sheets={} cascade_lists={} cascade_selectors={} \
+         host_context_bytes={} sheet_charge={} styles_charge={}",
+        shadow.roots,
+        shadow.slots,
+        shadow.sheets,
+        shadow.cascade_lists,
+        shadow.cascade_selectors,
+        shadow.host_context_bytes,
+        shadow.sheet_charge,
+        shadow.styles_charge
+    );
+    println!("ha-fit-charge ledger={} script={}", charges.0, charges.1);
     println!("ha-fit-pressure {pressure}");
     println!("ha-fit-census {census}");
     #[cfg(feature = "ha-fit-code-census")]

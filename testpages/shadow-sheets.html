@@ -1,0 +1,75 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Shadow sheets</title>
+<style>body { margin: 0; font: 12px sans-serif } .dark { background: #222 }</style></head>
+<body class="dark"><div id="app"></div>
+<!-- A component library's shape, synthetic: 40 component kinds, 4 instances of each (160
+     hosts). Every kind adopts the library's two shared sheets (40 and 20 rules, with
+     `:host-context()` rules) then its own sheet of 10 rules, as a class's `static styles` list
+     does, so each kind's list is distinct while most of its rules are shared. Every fifth kind
+     also renders a `<style>` in its template (the same text in every instance). Each host has
+     a named and a default slot with two light children, and every root holds one `x-leaf`
+     (lists `[base, leaf]`): 320 roots, 41 distinct lists. `measure shadow-heap
+     testpages/shadow-sheets.html` loads it with the shim (`js-web-components`) and with the
+     engine (`js-shadow-dom`). -->
+<script>
+  const app = document.getElementById('app');
+  function rules(prefix, n, seed) {
+    let css = '';
+    for (let r = 0; r < n; r++) {
+      css += ' .' + prefix + r + ' { color: #' + ((seed * 7 + r * 13) % 256).toString(16).padStart(2, '0') +
+             '3366; padding: ' + (r % 4) + 'px; margin: 1px }';
+    }
+    return css;
+  }
+  const base = new CSSStyleSheet();
+  base.replaceSync(':host { display: block; border: 1px solid #888 } :host([hidden]) { display: none }' +
+    ' :host-context(.dark) { color: #eee } :host-context(.rtl) .b0 { direction: rtl }' +
+    ' ::slotted(p) { margin: 0 } ::slotted([slot=head]) { font-weight: bold }' + rules('b', 34, 1));
+  const typo = new CSSStyleSheet();
+  typo.replaceSync(rules('t', 20, 2));
+  const KINDS = 40;
+  const leaf = new CSSStyleSheet();
+  leaf.replaceSync(rules('l', 6, 0));
+  customElements.define('x-leaf', class extends HTMLElement {
+    constructor() {
+      super();
+      const root = this.attachShadow({ mode: 'open' });
+      root.adoptedStyleSheets = [base, leaf];
+      root.innerHTML = '<i class="b2 l0">leaf</i>';
+    }
+  });
+  for (let k = 0; k < KINDS; k++) {
+    const own = new CSSStyleSheet();
+    own.replaceSync(rules('o', 10, k + 3));
+    const style = k % 5 === 0 ? '<style>.s0 { outline: 1px dotted red } .s1 { color: blue }</style>' : '';
+    customElements.define('x-s' + k, class extends HTMLElement {
+      constructor() {
+        super();
+        const root = this.attachShadow({ mode: 'open' });
+        root.adoptedStyleSheets = [base, typo, own];
+        root.innerHTML = style + '<div class="b0 t0 o0"><slot name="head"></slot>' +
+          '<span class="b1 t1 o1">title</span><slot></slot><x-leaf></x-leaf></div>';
+      }
+    });
+  }
+  for (let k = 0; k < KINDS; k++) {
+    for (let i = 0; i < 4; i++) {
+      const host = document.createElement('x-s' + k);
+      // appendChild, not innerHTML: with the shim a host's innerHTML would take its root away.
+      const head = document.createElement('p');
+      head.slot = 'head';
+      head.textContent = 'head ' + k + '.' + i;
+      const body = document.createElement('p');
+      body.textContent = 'body';
+      host.appendChild(head);
+      host.appendChild(body);
+      app.appendChild(host);
+    }
+  }
+  let leaves = 0;
+  for (const h of app.children) {
+    const leaf = h.shadowRoot && h.shadowRoot.querySelector('x-leaf');
+    if (leaf && leaf.shadowRoot) leaves++;
+  }
+  console.log('hosts', app.children.length, 'leaves', leaves);
+</script></body></html>
