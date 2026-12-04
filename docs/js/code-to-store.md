@@ -11,17 +11,19 @@ Lazy bodies are already evicted and read back from the store. What an evicted fu
 | item | saving at the peak, 125 / 500 | at rest, 125 / 500 | htmx (end / rest) | store cost | effort |
 |---|---|---|---|---|---|
 | **2a. a template's raw strings shared with its cooked strings** (RAM only) | **0.46 / 0.46 MB** | 0.46 / 0.46 MB | 0 / 0 | none | 1 to 2 days |
-| **4a. async and generator bodies evicted when no frame is suspended** | **0.47 / 0.48 MB** | 0.47 / 0.48 MB | 0 / 0 | one read per evicted body called again, as for any function | 2 to 3 days |
-| **1. lean headers** (48 of 104 B per header without a body) | **0.79 / 0.79 MB** | 0.82 / 0.83 MB | 2.9 / 14.1 KB | ~10 B more per body read, no extra reads | 1 to 2 weeks |
+| **4a. async and generator bodies evicted when no frame is suspended** | **0.44 to 0.47 / 0.44 to 0.48 MB** | 0.44 to 0.47 / 0.44 to 0.48 MB | 0 / 0 | one read per evicted body called again, as for any function | 2 to 3 days |
+| **1. lean headers** (40 to 48 of 104 B per header without a body) | **0.66 to 0.79 / 0.66 to 0.79 MB** | 0.69 to 0.82 / 0.69 to 0.83 MB | 2.9 / 14.1 KB | about 10 B more per body read (estimated), no extra reads | 1 to 2 weeks |
 | **3. atoms only evicted code uses, and the blobs' atom tables** | **0.55 / 0.55 MB** | 0.61 / 0.61 MB | 6.5 / 17.6 KB | +34 % bytes per body read (220 B on 643), no extra reads; interning on every read | 2 to 3 weeks |
 | **2b + 4b. pool entries released with the body** (template objects, strings, nested headers) | **0.36 / 0.36 MB** (0.31 after 2a) | 0.41 / 0.41 MB (0.34 after 2a) | 0 / 12.1 KB | none: the pool is already inside the body's record | 1 week |
-| all five, overlaps removed | **≈ 2.5 / 2.5 MB** | ≈ 2.6 / 2.6 MB | ≈ 9 / 40 KB | | 5 to 7 weeks |
+| all five, overlaps removed | **≈ 2.3 to 2.5 / 2.3 to 2.5 MB** | ≈ 2.5 to 2.6 / 2.5 to 2.6 MB | ≈ 9 / 40 KB | | 5 to 7 weeks |
 
-- **Pool strings: what can go is the duplicate, not the template.** 316 of the 485 template objects in evicted functions' pools are held by another strong reference (Lit's template results) and 88 only through a weak reference (a `WeakMap` key), so releasing them would change identity a page can see; only 81 (0.09 MB) can go at the peak (2b). But 1 511 of the 1 513 raw strings equal their cooked string character for character and are separate copies: **0.46 MB** of the 0.76 MB of pool strings. One string can serve both (strings have no identity), so 2a takes them off whatever pins the template. 2a is not a store item, but it is the cheapest RAM in this doc.
-- **The largest surprise is 4a:** async functions and generators are never evicted today (`JS_EvictFunctionBodies` skips every `func_kind` but normal), so 488 of their bodies, 0.47 MB, stay resident at the peak and at rest. 0.44 MB of that belongs to functions whose closure is already gone.
+htmx is the corpus page in `heap-cap-script --htmx` (its polling and three taps): it runs without a store (the blob in RAM), the same census applies; "end" is after its taps, not its heap's peak, and "at rest" after the host evicts every idle body.
+
+- **Pool strings: what can go is the duplicate, not the template.** 316 of the 485 template objects in evicted functions' pools are held by another strong reference (Lit's template results) and 88 only through a weak reference (a `WeakMap` key), so releasing them would change identity a page can see; only 81 (0.08 MB) can go at the peak (2b). But 1 511 of the 1 513 raw strings equal their cooked string character for character and are separate copies: **0.46 MB** of the 0.76 MB of pool strings. One string can serve both (strings have no identity), so 2a takes them off whatever pins the template. 2a is not a store item, but it is the cheapest RAM in this doc.
+- **The largest surprise is 4a:** async functions and generators are never evicted today (`JS_EvictFunctionBodies` skips every `func_kind` but normal), so 488 of their bodies, 0.47 MB, stay resident at the peak and at rest. 0.44 MB of that belongs to functions whose closure is already gone, so no frame of theirs can be suspended; the rest is evictable only while none is.
 - **Atoms (3):** 7 233 atoms (0.33 MB with headers) are referenced only by the blobs' atom tables at the peak, 8 593 (0.39 MB) at rest. Releasing them needs each body record to carry its own atoms' strings, so the 0.21 MB of tables go too. No symbol or private atom sits in a blob table.
-- **Store reads per interaction do not grow;** bytes do, mostly by item 3. The push reads 380 bodies (98 KB) at 125 entities and the tap 598 (161 KB); item 3 adds 28 and 67 KB to them, item 1 about 4 and 6 KB, 2a, 2b and 4b nothing, and 4a the async bodies the push or tap calls again.
-- **Against the gap:** together about 2.5 MB at the peak, against 3.15 MB at 125 entities and 4.38 MB at 500 to the 24 MB line (flash-code.md). They do not close it alone; they are general (htmx gains 8 % of its JS heap at rest) and need no flash.
+- **Store reads per interaction do not grow;** bytes do, mostly by item 3. These are record bytes, what QuickJS asks the store for; the store reads whole 1 KiB chunks into its 16 KiB window and checks each one's MAC (below). The push reads 380 bodies (98 KB) at 125 entities and the tap 598 (161 KB), at 500 entities 488 (114 KB) and 802 (192 KB); item 3 adds 28 and 67 KB to them at 125 (33 and 78 KB at 500), item 1 about 4 and 6 KB, 2a, 2b and 4b nothing, and 4a the async bodies the push or tap calls again.
+- **Against the gap:** together about 2.3 to 2.5 MB at the peak, against 3.15 MB at 125 entities and 4.38 MB at 500 to the 24 MB line (flash-code.md). They do not close it alone; they are general (htmx gains 8 % of its JS heap at rest) and need no flash.
 - **Recommendation and order:** 2a and 4a first (days each, 0.46 and 0.47 MB, no format change, can run in parallel), then 1 (the header split, which 3 and 4b build on), then 3 (a store-format change, the one with a speed risk), then 2b + 4b. Each is checked by the kill rule after it is built: at least 80 % of its measured saving on ha-fit's peak, and P4 event phases (`qemu js-bench speed`) no more than 5 % slower.
 
 ## What an evicted function keeps today
@@ -69,9 +71,9 @@ Split `JSFunctionBytecode` into a header that a function needs without its body 
 | `source_len`, `pc2line_len`, `pc2line_buf`, `source` | 76 | 16 | no (`toString` and backtraces load or run the body) | body |
 | `lazy_blob`, `lazy_off`, `lazy_len` | 92 | 12 | yes | stays |
 
-- **The header becomes 56 B** (104 − 44 moved − 4 for `cpool_count` in the padding), the body record 44 B (a 48-byte block). A header block is 104 + 8 B per closure variable, in 8-byte classes up to 128 B and 16-byte classes above, so the saving is 48 B on average (40 to 56 B per block).
-- **Measured bound:** stubs × 48 B: 17 310 / 17 215 at the peak (125 / 500 entities): **0.79 / 0.79 MB**; 17 959 / 18 072 at rest: 0.82 / 0.83 MB. Loaded functions pay the same as today (header 56 + record 48). htmx: 61 stubs at the end of its taps (2.9 KB), 293 at rest (14.1 KB).
-- **Store:** the moved fields are in the header record today (`JS_ReadFunctionSized` reads them from the parent's body), so they move to the body record: about 10 B (LEB128) more per body read, the same less per header. No extra reads; the store format version changes, so old entries compile again once.
+- **The header becomes 56 B** (104 − 44 moved − 4 for `cpool_count` in the padding), the body record 44 B (a 48-byte block). A pool of more than 65 535 entries needs the 32-bit count: either such a function stays eager (only huge top-level functions come near it), or the count stays 32-bit for all and the header is 60 B, a 64-byte block, saving 40 B instead of 48. A header block is 104 + 8 B per closure variable, in 8-byte classes up to 128 B and 16-byte classes above, so the saving is 48 B on average (40 to 56 B per block).
+- **Measured bound:** stubs × 48 B (× 40 B with a 32-bit pool count): 17 310 / 17 215 at the peak (125 / 500 entities): **0.79 / 0.79 MB** (0.66 / 0.66); 17 959 / 18 072 at rest: 0.82 / 0.83 MB (0.69 / 0.69). Loaded functions pay the same as today (header 56 + record 48). htmx: 61 stubs at the end of its taps (2.9 KB), 293 at rest (14.1 KB).
+- **Store:** the moved fields are in the header record today (`JS_ReadFunctionSized` reads them from the parent's body), so they move to the body record: about 10 B (LEB128) more per body read, the same less per header (an estimate from the field list, not measured). No extra reads; the store format version changes, so old entries compile again once.
 - **Risks:** a mechanical change at about 200 `b->field` sites under `QJS_LAZY_FUNCTIONS`; one more pointer load at call set-up. The getters for file and line read the store (rare). GC: none (the body record is not a GC object). test262 and the fork's suites, forced and stressed, as for ADR 0018.
 - **Effort:** 1 to 2 weeks.
 
@@ -125,16 +127,16 @@ At 500 entities the same within 0.01 MB (7 184 and 8 579 atoms). htmx: 65 atoms 
 
 - **Why not keep the table:** a released atom's slot is reused by another string, so a table of atom ids without references goes stale. A table of offsets into the head's atom section keeps 4 B per entry and needs an extra store read per missing atom.
 - **Measured bound:** atoms only blob tables hold plus the tables: **0.55 / 0.55 MB** at the peak (125 / 500), 0.61 / 0.61 MB at rest; 0.03 MB more with 4b.
-- **Store cost:** 18.4 distinct atoms per body read on average, 182 characters, 220 B as written strings, against 643 B per read today: **+34 % bytes, no extra reads**. Per interaction at 125 entities: the push +28 KB (on 98 KB), the tap +67 KB (on 161 KB); at 500, +33 and +78 KB. The store grows by the duplicated strings, about the same 34 % (the SD card has the room).
+- **Store cost:** 18.4 distinct atoms per body read on average, 182 characters, 220 B as written strings, against 643 B per read today: **+34 % bytes, no extra reads**. Per interaction at 125 entities: the push +28 KB (on 98 KB), the tap +67 KB (on 161 KB); at 500, +33 and +78 KB. On the card the store reads whole 1 KiB chunks (`code_cache.rs`: a 16-chunk window, a MAC per chunk), so a 643 B record costs one card read of 1 to 2 chunks unless the window already holds them; a record 220 B longer crosses a chunk boundary about 0.2 times more often, so card bytes grow by roughly 13 % (about 0.2 KiB per read), and the number of card reads not at all. The store grows by the duplicated strings, about the same 34 % (the SD card has the room).
 - **Cost of the rewrite:** today a read maps each operand through the table and takes a reference (34 operands per read). With per-record atoms it also hashes each distinct string and looks it up (`__JS_NewAtom`): about 18 lookups and 180 characters hashed per read, on top of parsing 643 B. A rough P4 figure (45 instructions per byte read, quickjs-emulated.md) puts this at up to +30 to +40 % per body read; reads are a part of an event's time, not all of it. This item is the one most likely to hit the 5 % rule; measure it in `qemu js-bench speed` first.
-- **Risks:** atoms are not observable by identity, so re-interning is safe; symbols and private names must never be released (none in the tables, measured; the writer keeps them in the blob). The reader's atom table must accept strings mid-record. The store format version changes.
+- **Risks:** atoms are not observable by identity, so re-interning is safe; symbols and private names must never be released (none in the tables, measured; the writer keeps them in the blob). The reader's atom table must accept strings mid-record. The store format version changes. QuickJS-ng's `tests.conf` and the test262 fast subset, plain, forced and stressed (`QJS_LAZY_FORCE`, `QJS_LAZY_STRESS`), as for ADR 0018.
 - **Effort:** 2 to 3 weeks (writer, reader, head, blob, format version).
 
 ## 4. Other things that stay resident
 
 ### 4a. Async and generator bodies are never evicted
 
-`JS_EvictFunctionBodies` skips every function whose `func_kind` is not normal, because a suspended generator or async call keeps a program counter into its code. So the body of every async function called once stays: **488 bodies, 0.47 MB at the peak and at rest (125 entities), 501 and 0.48 MB at 500**. 0.44 MB of it belongs to functions whose only reference is their parent's pool: no closure, so no suspended frame can exist.
+`JS_EvictFunctionBodies` skips every function whose `func_kind` is not normal, because a suspended generator or async call keeps a program counter into its code. So the body of every async function called once stays: **488 bodies, 0.47 MB at the peak and at rest (125 entities), 501 and 0.48 MB at 500**. 0.44 MB of it belongs to functions whose only reference is their parent's pool: no closure, so no suspended frame can exist. The census does not see frames, so the other 0.03 to 0.04 MB is evictable only for bodies with no suspended call: **0.44 to 0.47 MB**.
 
 - **Design:** count the live frames per header (a 16-bit counter in the flags' padding, or in the header's slack): increment where `async_func_init` creates a frame, decrement where the frame is freed. Evict a non-normal body when its counter is 0.
 - **Store cost:** an evicted async body is read again at its next call, like a normal one: one read and its record's bytes. The census cannot say how many of the 488 a push or a tap calls; at most all of them (about 0.5 MB, and an upper bound for a cold path).
@@ -152,6 +154,7 @@ A nested function's header lives in its parent's pool. Once the closures made fr
 ### Considered, not worth it
 
 - **Top-level bodies** (no lazy locator): 246 bodies, 18 KB. Too small.
+- **The store's MAC tables and read window** (0.11 MB, flash-code.md): 8 B per KiB of stored code and one 16 KiB window; they are what makes reading from the card safe and are the store's own.
 - **Closure variables** (0.18 MB): needed to create a closure without reading the child's body; moving them to the body would cost a store read per closure creation.
 - **Template objects' shapes:** 0.12 MB of shapes with a count of 1 belong to the 601 template arrays; they go with released templates (included above) and stay with pinned ones.
 
@@ -162,8 +165,8 @@ As in flash-code.md: after building, an item must lower ha-fit's composed peak b
 | item | 80 % of the measured saving at the peak (125 / 500) | speed risk |
 |---|---|---|
 | 2a | 0.37 / 0.37 MB | one string compare per template element read |
-| 4a | 0.38 / 0.38 MB | none expected (one counter per frame) |
-| 1 | 0.63 / 0.63 MB | one load per call |
+| 4a | 0.35 / 0.35 MB (from 0.44) | none expected (one counter per frame) |
+| 1 | 0.63 / 0.63 MB (0.53 with a 32-bit pool count) | one load per call |
 | 3 | 0.44 / 0.44 MB | interning per body read: the one to measure first |
 | 2b + 4b | 0.25 / 0.25 MB (after 2a) | more work per eviction pass |
 
