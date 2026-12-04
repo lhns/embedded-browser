@@ -18,6 +18,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install toolchain from rust-toolchain.toml
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/rust-linux
+      - name: Install toolchain from rust-toolchain.toml
+        if: runner.os != 'Linux'
         run: rustup show active-toolchain || rustup toolchain install
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -179,10 +183,9 @@ jobs:
     runs-on: embedded-browser
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Install toolchain and the wasm32-wasip1 target
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          rustup target add wasm32-wasip1
+      - uses: ./.github/actions/rust-linux
+      - name: The wasm32-wasip1 target
+        run: rustup target add wasm32-wasip1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22.12.0"
@@ -202,8 +205,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Install toolchain from rust-toolchain.toml
-        run: rustup show active-toolchain || rustup toolchain install
+      - uses: ./.github/actions/rust-linux
       - name: Fetch the third-party corpus scripts
         run: python3 tools/js-spike/fetch_corpus.py --no-ha --skip-on-network-error
       - name: 24 virtual hours of each item
@@ -242,7 +244,7 @@ jobs:
         run: |
           mkdir -p ~/eb-cache/registry ~/eb-cache/target
           docker run --rm -v "$PWD:/repo" -v ~/eb-cache/registry:/opt/rust/cargo/registry \
-            -v ~/eb-cache/target:/tmp/eb-target -e OUT_DIR=/repo/out -e FEATURES=measured-set eb-p4-build:ci \
+            -v ~/eb-cache/target:/tmp/eb-target -e CARGO_BUILD_JOBS=4 -e CMAKE_BUILD_PARALLEL_LEVEL=4 -e OUT_DIR=/repo/out -e FEATURES=measured-set eb-p4-build:ci \
             bash /repo/scripts/build-firmware.sh
           sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
       - run: scripts/size-gate.sh p4-function-ev out/p4-function-ev-esp32p4/app.bin
@@ -250,7 +252,7 @@ jobs:
       - name: Build firmware with JS
         run: |
           docker run --rm -v "$PWD:/repo" -v ~/eb-cache/registry:/opt/rust/cargo/registry \
-            -v ~/eb-cache/target:/tmp/eb-target -e OUT_DIR=/repo/out/js -e FEATURES="measured-set js-bench" eb-p4-build:ci \
+            -v ~/eb-cache/target:/tmp/eb-target -e CARGO_BUILD_JOBS=4 -e CMAKE_BUILD_PARALLEL_LEVEL=4 -e OUT_DIR=/repo/out/js -e FEATURES="measured-set js-bench" eb-p4-build:ci \
             bash /repo/scripts/build-firmware.sh
           sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
       - run: scripts/size-gate.sh p4-function-ev-js out/js/p4-function-ev-esp32p4/app.bin
@@ -262,7 +264,7 @@ jobs:
         run: |
           mkdir -p ~/eb-cache/target-qemu
           docker run --rm -v "$PWD:/repo" -v ~/eb-cache/registry:/opt/rust/cargo/registry \
-            -v ~/eb-cache/target-qemu:/tmp/eb-target -e OUT_DIR=/repo/out/qemu -e FEATURES="qemu js-bench speed" \
+            -v ~/eb-cache/target-qemu:/tmp/eb-target -e CARGO_BUILD_JOBS=4 -e CMAKE_BUILD_PARALLEL_LEVEL=4 -e OUT_DIR=/repo/out/qemu -e FEATURES="qemu js-bench speed" \
             -e NO_DEFAULT_FEATURES=1 -e ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.qemu" eb-p4-build:ci \
             bash /repo/scripts/build-firmware.sh
           sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
@@ -406,7 +408,7 @@ jobs:
         run: |
           mkdir -p ~/eb-cache/registry ~/eb-cache/target
           docker run --rm -v "$PWD:/repo" -v ~/eb-cache/registry:/opt/rust/cargo/registry \
-            -v ~/eb-cache/target:/tmp/eb-target -e OUT_DIR=/repo/out -e BOARD=p4-function-ev-real \
+            -v ~/eb-cache/target:/tmp/eb-target -e CARGO_BUILD_JOBS=4 -e CMAKE_BUILD_PARALLEL_LEVEL=4 -e OUT_DIR=/repo/out -e BOARD=p4-function-ev-real \
             -e MAP_REQUIRE="esp-hosted mbedtls cert lwip lcd" eb-p4-build:ci \
             bash /repo/scripts/build-firmware.sh
           sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
@@ -422,7 +424,7 @@ jobs:
           scripts/tls-test-certs.sh out/tls
           mkdir -p ~/eb-cache/target-qemu-browser
           docker run --rm -v "$PWD:/repo" -v ~/eb-cache/registry:/opt/rust/cargo/registry \
-            -v ~/eb-cache/target-qemu-browser:/tmp/eb-target -e OUT_DIR=/repo/out -e BOARD=p4-qemu-browser eb-p4-build:ci \
+            -v ~/eb-cache/target-qemu-browser:/tmp/eb-target -e CARGO_BUILD_JOBS=4 -e CMAKE_BUILD_PARALLEL_LEVEL=4 -e OUT_DIR=/repo/out -e BOARD=p4-qemu-browser eb-p4-build:ci \
             bash /repo/scripts/build-firmware.sh
           sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
       - name: P4 in QEMU over HTTPS (TLS heap, .local try, render)

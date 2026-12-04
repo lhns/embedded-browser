@@ -1,0 +1,17 @@
+name: Rust toolchain on Linux
+description: >
+  Installs rustup when the runner lacks it (self-hosted images carry no Rust; ubuntu-latest does),
+  then the toolchain of rust-toolchain.toml, and pins cargo's parallelism (nproc reports the
+  node on the self-hosted pods, not their memory limit).
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        if ! command -v rustup >/dev/null 2>&1 && [ ! -x "$HOME/.cargo/bin/rustup" ]; then
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+        fi
+        echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+        export PATH="$HOME/.cargo/bin:$PATH"
+        echo "CARGO_BUILD_JOBS=4" >> "$GITHUB_ENV"
+        rustup show active-toolchain || rustup toolchain install
