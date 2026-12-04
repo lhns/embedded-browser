@@ -175,3 +175,13 @@ Date: 2026-11-28
 - **`lhns/rquickjs` `5f30d623`** (branch `code-census`): `rquickjs-sys` feature `code-census`, and the submodule at `4e9bf707`.
 - **Pin:** `5f30d62325ba1b2586b3d6ab99b781a881f94f49` in the root manifest and every board manifest (`scripts/check-pins.py`). No upstream contact. Only `embedded-browser-js/js-code-census` (measurement) turns the define on.
 - **Why:** docs/js/flash-code.md chunk 0 replaces its derived numbers with measured ones (docs/js/ha-fit.md, "Code census").
+
+## Amendment, 2026-12-04: Shadow DOM costs nothing on pages without it
+- **Blitz patch, pin now `2458c361343dd0d56f542501db2b986b22555096`** (blitz-dom; branch `shadow-dom-perf`, one commit on `shadow-dom-review` (`8e7c0e3f`)):
+  - the Stylo hooks Shadow DOM implements (flat-tree parent, `as_element`, `containing_shadow`, the traversal iterator) keep a one-branch fast path inline and move the shadow walk out of line, and the hottest are `inline(always)`: at the P4's `opt-level = "s"` they had grown past the inliner;
+  - `has_part_attr`/`exports_any_part` skip their attribute scan while the document has no shadow root;
+  - `has_shadow_roots()` is public, and `has_shadow_state()` (sticky once any node had shadow state, a custom state included) lets the core's ledger walks skip their per-node shadow checks.
+  - All of it is behind `blitz-dom/shadow-dom`.
+- **Wiring:** the same Blitz pin in the root manifest and every board manifest (`scripts/check-pins.py`).
+- **Why:** with `js-shadow-dom` on, the P4 speed suite styled pages without a shadow root 6-14 % slower and cut them 26-41 % slower (PR #121). A feature must not slow pages that do not use it.
+- **Bump rule:** as for Blitz above.

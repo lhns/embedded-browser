@@ -993,3 +993,21 @@ fn selectors_are_counted_per_comma_separated_selector() {
     assert_eq!(count_selectors(long.as_bytes()), 500);
     assert_eq!(crate::cost::count_rules(long.as_bytes()), 1);
 }
+
+/// Shadow state without any root (a custom state from `ElementInternals`) is still charged:
+/// the ledger walks skip the per-node shadow checks only while no node ever had such state.
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn custom_states_without_a_root_are_charged() {
+    let html = "<!doctype html><body><p id=a>one</p><p>two</p>";
+    let url = site("shadow-state-charge", &[("index.html", html.into_bytes())]);
+    let mut b = open(&url, Config::default());
+    let doc = b.engine.doc_mut();
+    assert!(!doc.has_shadow_state());
+    let before = crate::cost::layout_cost(doc);
+    let a = doc.get_element_by_id("a").unwrap();
+    doc.mutate().set_custom_state(a, "on", true);
+    assert!(doc.has_shadow_state() && !doc.has_shadow_roots());
+    let after = crate::cost::layout_cost(doc);
+    assert_eq!(after - before, crate::cost::BOX_WEIGHT, "the state's box is charged");
+}
