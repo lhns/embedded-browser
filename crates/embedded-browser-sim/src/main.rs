@@ -51,7 +51,8 @@ use embedded_browser::embedded_graphics_core::pixelcolor::{
 use embedded_browser::embedded_graphics_core::prelude::Point;
 use embedded_browser::{
     BlobStore, Browser, Config, FolderStore, FrameKind, Key, LogLine, Net, NoScripts, NoStore,
-    PaintQuality, PanelCaps, PanelPixel, Presented, Refresh, ScriptHost, ScrollMode, TouchEvent,
+    PaintQuality, PanelCaps, PanelPixel, Presented, Refresh, ScriptHost, ScrollMode, TieredStore,
+    TouchEvent,
 };
 
 use crate::net::SimNet;
@@ -125,7 +126,9 @@ fn run(args: &[String]) -> Result<(), String> {
         Some(v) => v.parse().map_err(|_| format!("bad --cache-size {v}"))?,
         None => 64,
     };
-    run_with(args, config, FolderStore::new(dir, mb << 20), panel)
+    // The same layer as the boards (ADR 0024), with the one tier the host has.
+    let store = TieredStore::new(vec![Box::new(FolderStore::new(dir, mb << 20))]);
+    run_with(args, config, store, panel)
 }
 
 /// A simulated panel's profile, format and caps.

@@ -36,9 +36,10 @@ impl BlobStore for Mem {
         self.map.borrow().get(key).cloned()
     }
 
-    fn put(&mut self, key: &str, value: &[u8]) {
+    fn put(&mut self, key: &str, value: &[u8], _class: Class) -> Put {
         self.puts.borrow_mut().push(key.to_owned());
         self.map.borrow_mut().insert(key.to_owned(), value.to_vec());
+        Put::Stored
     }
 
     fn remove(&mut self, key: &str) {

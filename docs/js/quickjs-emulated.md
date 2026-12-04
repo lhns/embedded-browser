@@ -66,7 +66,7 @@ App image (`espflash save-image`) sizes in bytes; budget 8 MiB = 8 388 608.
   - QuickJS has no build switch for BigInt, regexp or the Unicode tables in 0.16.2, so cutting them means a fork that stubs whole intrinsics (`Context::custom` with fewer intrinsics drops their C only if nothing else references them).
   - `JS_ComputeMemoryUsage`/`JS_DumpMemoryUsage` (6.4 KB on the P4) and the `fprintf` family they pull in (about 20 KB) go if rquickjs's `memory_usage` is never linked.
   - The usual engine-side trims: font bytes and Stylo property tables (docs/m0/esp-build-results.md attribution).
-- **Partitions:** both boards have one 14 MiB factory partition and no OTA slot (`partitions.csv`), so 8 MiB is a budget, not a partition limit. OTA would halve the space per slot and is not planned for M0.
+- **Partitions:** both boards have one factory partition (14 MiB then, 12 MiB since 2026-12-04, the budget) and no OTA slot (`partitions.csv`), so 8 MiB was a budget, not a partition limit. OTA would halve the space per slot and is not planned for M0.
 
 ## RAM
 

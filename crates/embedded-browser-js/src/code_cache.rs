@@ -426,7 +426,13 @@ pub fn write(
     }
     let mac = header_mac(&keys.k2, &header);
     header.extend_from_slice(&mac);
-    store.put_parts(&key.name, &[&header, blob]);
+    // Refused (full, card gone): the blob stays in RAM, as without a store.
+    if !store
+        .put_parts(&key.name, &[&header, blob], embedded_browser::Class::Code)
+        .stored()
+    {
+        return None;
+    }
     let Some(file) = store.pin(&key.name) else {
         store.remove(&key.name);
         return None;
@@ -474,8 +480,14 @@ pub(crate) mod tests {
         fn get(&mut self, key: &str) -> Option<Vec<u8>> {
             self.0.borrow().get(key).cloned()
         }
-        fn put(&mut self, key: &str, value: &[u8]) {
+        fn put(
+            &mut self,
+            key: &str,
+            value: &[u8],
+            _class: embedded_browser::Class,
+        ) -> embedded_browser::Put {
             self.0.borrow_mut().insert(key.into(), value.into());
+            embedded_browser::Put::Stored
         }
         fn remove(&mut self, key: &str) {
             self.0.borrow_mut().remove(key);
@@ -657,7 +669,7 @@ pub(crate) mod tests {
         write(&mut store, &keys(), &key("s"), &blob, 10, &reads).unwrap();
         let entry = store.0.borrow()[&key("s").name].clone();
         // Copied onto another key: its hash does not match.
-        store.put(&key("t").name, &entry);
+        store.put(&key("t").name, &entry, embedded_browser::Class::Code);
         assert!(matches!(
             load(&mut store, &keys(), &key("t"), &reads, &Counter::default()),
             Loaded::Bad

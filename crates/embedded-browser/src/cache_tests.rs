@@ -40,11 +40,13 @@ impl BlobStore for MemStore {
         self.map.get(key).cloned()
     }
 
-    fn put(&mut self, key: &str, value: &[u8]) {
-        if !self.broken {
-            self.puts += 1;
-            self.map.insert(key.to_owned(), value.to_vec());
+    fn put(&mut self, key: &str, value: &[u8], _class: Class) -> Put {
+        if self.broken {
+            return Put::Failed;
         }
+        self.puts += 1;
+        self.map.insert(key.to_owned(), value.to_vec());
+        Put::Stored
     }
 
     fn remove(&mut self, key: &str) {

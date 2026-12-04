@@ -17,7 +17,8 @@ harness = false
 # fonts-wgl4: the S3 ships the WGL4 font subset, as boards/s3-qemu-browser; svg-path: inline SVG
 # icons through the path-only painter (+15.8 KB, docs/m1/svg-icons.md).
 embedded-browser = { path = "../../crates/embedded-browser", features = ["fonts-wgl4", "svg-path"] }
-embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
+# store-fat: the store on the SD card, else the `storage` partition (ADR 0024).
+embedded-browser-esp = { path = "../../crates/embedded-browser-esp", features = ["store-fat"] }
 # bindgen: rquickjs-sys ships no bindings for the ESP targets (scripts/esp-cc-env.sh sets it up).
 embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen"] }
 esp-idf-svc = "0.54"

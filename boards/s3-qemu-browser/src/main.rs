@@ -50,14 +50,27 @@ fn main() {
     let eth_up = eth.is_some();
     let panel = EspLcdPanel::qemu_rgb(WIDTH, HEIGHT, 16).expect("QEMU RGB panel");
 
-    let engine = spawn_psram("engine", ENGINE_STACK, move || run(panel, eth_up))
-        .expect("spawn engine thread");
+    // On the main task: mounting formats a fresh partition, a flash write (embedded-browser-esp
+    // store.rs). QEMU has no SD slot, so the log shows the flash tier alone.
+    // Both on the main task: the secret is an NVS write and the mount can format flash, which
+    // the engine thread's PSRAM stack must not do.
+    let secret = store_secret();
+    let mounted = mount();
+    let engine = spawn_psram("engine", ENGINE_STACK, move || {
+        run(panel, eth_up, &mounted, secret)
+    })
+    .expect("spawn engine thread");
     // The engine thread never returns; `eth` lives as long as main.
     engine.join().expect("engine thread panicked");
     drop(eth);
 }
 
-fn run(mut panel: EspLcdPanel, eth_up: bool) {
+fn run(
+    mut panel: EspLcdPanel,
+    eth_up: bool,
+    mounted: &Mounted,
+    secret: Option<embedded_browser::StoreSecret>,
+) {
     #[cfg_attr(not(feature = "https-test"), allow(unused_mut))]
     let mut net = EspNet::new(EspNetConfig::default()).expect("start HTTP workers");
     #[cfg(feature = "https-test")]
@@ -70,10 +83,10 @@ fn run(mut panel: EspLcdPanel, eth_up: bool) {
         done: VecDeque::new(),
     };
     let config = Config {
-        store_secret: store_secret(),
+        store_secret: secret,
         ..config()
     };
-    let browser = Browser::with_store(config, net, store());
+    let browser = Browser::with_store(config, net, opened(mounted));
     #[cfg(feature = "js")]
     let mut browser = js::with_scripts(browser);
     #[cfg(not(feature = "js"))]
@@ -127,22 +140,50 @@ fn run(mut panel: EspLcdPanel, eth_up: bool) {
     }
 }
 
-/// The browser's store: with `store-fat`, the `storage` FAT partition (HTTP cache, cookies,
-/// compiled scripts), else none.
+/// The browser's store: with `store-fat`, the layer of ADR 0024 (QEMU has no SD slot, so its one
+/// tier is the `storage` partition; the run's log says so: `eb: store: flash cap ...`), else none.
 #[cfg(feature = "store-fat")]
-type Store = embedded_browser::FolderStore;
-#[cfg(not(feature = "store-fat"))]
-type Store = embedded_browser::NoStore;
+type Store = embedded_browser::TieredStore;
+#[cfg(feature = "store-fat")]
+type Mounted = embedded_browser_esp::store::Mounted;
+#[cfg(feature = "store-fat")]
+fn mount() -> Mounted {
+    embedded_browser_esp::store::mount_store(None, "storage")
+}
 
+/// The store, after a write, a read and a remove from this (the engine) thread: the flash write
+/// that rebooted the S3 when it came from here (plat-defect-s3-flash-store-reboot) now happens
+/// on the store's own thread. The log line is the QEMU job's evidence.
 #[cfg(feature = "store-fat")]
-fn store() -> Store {
-    embedded_browser_esp::store::mount_flash_store("storage", "/store", 1 << 20)
-        .expect("mount the storage partition")
+fn opened(mounted: &Mounted) -> Store {
+    use embedded_browser::{BlobStore, Class};
+    let mut store = mounted.open();
+    let value = [0x5a_u8; 8192];
+    let ok = store.put("selftest", &value, Class::Cache).stored()
+        && store.get("selftest").as_deref() == Some(&value[..]);
+    store.remove("selftest");
+    println!("eb: store: self-test {}", if ok { "ok" } else { "FAILED" });
+    store
 }
 
 #[cfg(not(feature = "store-fat"))]
-fn store() -> Store {
-    embedded_browser::NoStore
+fn opened(mounted: &Mounted) -> Store {
+    mounted.open()
+}
+
+#[cfg(not(feature = "store-fat"))]
+type Store = embedded_browser::NoStore;
+#[cfg(not(feature = "store-fat"))]
+struct Mounted;
+#[cfg(not(feature = "store-fat"))]
+impl Mounted {
+    fn open(&self) -> Store {
+        embedded_browser::NoStore
+    }
+}
+#[cfg(not(feature = "store-fat"))]
+fn mount() -> Mounted {
+    Mounted
 }
 
 /// With `store-fat`, the device's store secret (made at the first boot, kept in NVS).
@@ -289,7 +330,9 @@ mod js {
 
     /// The page's scripts run in QuickJS on the engine thread. QEMU's wall clock runs 5-20x
     /// slower than the chip's, so the time budgets are ten times the design's.
-    pub fn with_scripts(browser: Browser<FlashNet, Store>) -> Browser<FlashNet, Store, QuickJsHost> {
+    pub fn with_scripts(
+        browser: Browser<FlashNet, Store>,
+    ) -> Browser<FlashNet, Store, QuickJsHost> {
         let mut options = HostOptions::new(&super::config().limits);
         options.script_ms *= 10;
         options.callback_ms *= 10;
