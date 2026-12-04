@@ -1000,7 +1000,10 @@ fn selectors_are_counted_per_comma_separated_selector() {
 #[test]
 fn custom_states_without_a_root_are_charged() {
     let html = "<!doctype html><body><p id=a>one</p><p>two</p>";
-    let url = site("shadow-state-charge", &[("index.html", html.into_bytes())]);
+    let url = site(
+        "shadow-state-charge",
+        &[("index.html", html.as_bytes().to_vec())],
+    );
     let mut b = open(&url, Config::default());
     let doc = b.engine.doc_mut();
     assert!(!doc.has_shadow_state());
@@ -1009,5 +1012,9 @@ fn custom_states_without_a_root_are_charged() {
     doc.mutate().set_custom_state(a, "on", true);
     assert!(doc.has_shadow_state() && !doc.has_shadow_roots());
     let after = crate::cost::layout_cost(doc);
-    assert_eq!(after - before, crate::cost::BOX_WEIGHT, "the state's box is charged");
+    assert_eq!(
+        after - before,
+        crate::cost::BOX_WEIGHT,
+        "the state's box is charged"
+    );
 }
