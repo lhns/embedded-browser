@@ -261,7 +261,16 @@ impl Engine {
                 cut.shown.map_or(at_bytes, |s| s.min(at_bytes))
             });
             note = Some(figure);
+            let before = doc.tree().len();
             cost::trim(doc, at);
+            // A cut that drops content is never silent (a host's whole tree can go with it).
+            self.logs.push(LogLine::new(
+                LogLevel::Warn,
+                format!(
+                    "page cut to fit the heap: {} of {before} nodes kept",
+                    doc.tree().len()
+                ),
+            ));
             self.full = true;
             // What scripts wrote on the nodes the cut dropped goes with them.
             if charge > 0 {
