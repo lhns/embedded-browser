@@ -45,7 +45,7 @@ flowchart TB
     js_ha_fit_yardstick[/"✔ Replayed Home<br/>Assistant yardstick"/]
     js_ha_real_census[/"✔ Home Assistant<br/>memory census"/]
     js_decide_time_zone_rules{{"✔ Current-rules time<br/>zones"}}
-    js_intl_native["⏳ Native Intl in the<br/>engine"]
+    js_intl_native["✔ Native Intl in the<br/>engine"]
     js_decide_memory_margin{{"✔ Build both memory<br/>savings"}}
     js_quickjs_arena["⏳ Smaller QuickJS<br/>memory blocks"]
     js_defect_s3_gcc_mismatch>"⚠ Mixed GCC releases<br/>on the ESP32-S3"]
@@ -69,12 +69,15 @@ flowchart TB
     js_observers["○ MutationObserver and<br/>ResizeObserver"]
     js_defect_p4_js_stack>"⚠ Script stack<br/>overflow on host build"]
     js_code_constants_flash["○ Code constants read<br/>from flash"]
-    js_date_local_time["⛔ Date uses the board<br/>time zone"]
-    js_intl_flash_trim["⛔ Trim the native Intl<br/>flash size"]
-    js_intl_s3["⛔ Native Intl on the<br/>ESP32-S3"]
+    js_date_local_time["○ Date uses the board<br/>time zone"]
+    js_intl_flash_trim["○ Trim the native Intl<br/>flash size"]
+    js_intl_s3["○ Native Intl on the<br/>ESP32-S3"]
     js_get_animations["○ Element<br/>getAnimations for<br/>scripts"]
     js_defect_meter_tlsf_undercount>"⚠ Memory meter misses<br/>TLSF headers"]
-    js_shadow_ledger_refit["⛔ Refit the page<br/>memory ledger"]
+    js_shadow_ledger_refit["○ Refit the page<br/>memory ledger"]
+    js_shadow_style_refusal_visible["○ Report shadow styles<br/>dropped for room"]
+    js_intl_listformat_parts["○ ListFormat parts<br/>with huge lists"]
+    js_intl_capped_number_precision["○ Long number text<br/>rounds as float"]
     js_no_js_in_v1 ~~~ js_j3_remote_mode
     js_host_spike ~~~ js_rust_engine_boa
     js_host_spike ~~~ js_rust_engine_nova
@@ -152,8 +155,11 @@ flowchart TB
     js_date_local_time ~~~ js_get_animations
     js_intl_flash_trim ~~~ js_defect_meter_tlsf_undercount
     js_intl_s3 ~~~ js_shadow_ledger_refit
-    js_get_animations ~~~ js_shadow_ledger_refit
-    js_defect_meter_tlsf_undercount ~~~ js_shadow_ledger_refit
+    js_get_animations ~~~ js_shadow_style_refusal_visible
+    js_defect_meter_tlsf_undercount ~~~ js_intl_listformat_parts
+    js_shadow_ledger_refit ~~~ js_intl_capped_number_precision
+    js_shadow_style_refusal_visible ~~~ js_intl_capped_number_precision
+    js_intl_listformat_parts ~~~ js_intl_capped_number_precision
     js_host_spike --> js_j3_remote_mode
     js_j3_remote_mode -.-> js_decide_ha_general_features
     js_host_spike --> js_rust_engine_boa
@@ -230,7 +236,9 @@ flowchart TB
     js_intl_native --> js_intl_flash_trim
     js_intl_native --> js_intl_s3
     js_web_components --> js_get_animations
-    linkStyle 95,106 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    js_intl_native --> js_intl_listformat_parts
+    js_intl_native --> js_intl_capped_number_precision
+    linkStyle 98,109 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -249,11 +257,11 @@ flowchart TB
     class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host mixed
     class js_j3_remote_mode,js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs,js_j2_bytecode_cache,js_j4_auto_mode dead
     class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review,js_defect_esphome_log_stop,js_defect_node_flood_slab succ
-    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_store unrated
-    class js_intl_native,js_quickjs_arena waiting
+    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_store unrated
+    class js_quickjs_arena waiting
     class js_defect_s3_gcc_mismatch,js_defect_noscript_shown,js_defect_p4_js_stack,js_defect_meter_tlsf_undercount finding
-    class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_j2_minimal_dom_apis,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time,js_date_local_time,js_intl_flash_trim,js_intl_s3,js_shadow_ledger_refit blocked
-    class js_j2_on_device,js_lazy_header_trim,js_lazy_atoms,js_lazy_p4_time,js_observers,js_code_constants_flash,js_get_animations next
+    class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_j2_minimal_dom_apis,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time blocked
+    class js_j2_on_device,js_lazy_header_trim,js_lazy_atoms,js_lazy_p4_time,js_observers,js_code_constants_flash,js_date_local_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_shadow_ledger_refit,js_shadow_style_refusal_visible,js_intl_listformat_parts,js_intl_capped_number_precision next
     class js_ha_real_fit inprog
 ```
 <!-- END GENERATED: track-js -->
@@ -311,8 +319,8 @@ flowchart TB
 | `js-lazy-header-trim` | Slimmer lazy function headers | feature | host | next | unrated |  |  | js-lazy-functions |  |  |  | PR #95 |
 | `js-lazy-atoms` | Load atoms on demand | feature | host | next | unrated |  |  | js-lazy-functions |  |  |  | PR #95 |
 | `js-lazy-p4-time` | Lazy loading time on the P4 | experiment | docker | next | unrated |  |  | js-lazy-functions |  |  |  | PR #95 |
-| `js-ha-real-fit` | Home Assistant's frontend fits the P4 | feature | host | in-progress | unrated | 2026-12-03 |  | js-lazy-functions, js-modules, js-web-components, js-decide-ha-general-features, js-store, js-ha-fit-yardstick, js-decide-memory-margin |  |  | 28.45 / 29.73 MB composed at 125 / 500 entities (P4 pass line: 24 MB safe, 29.6 MB without margin) | PR #97; PR #102; PR #106; PR #107; PR #109; docs/js/ha-stock-real-host.md; docs/js/ha-fit.md |
-| `js-intl-native` | Native Intl in the engine | feature | host | in-progress | unrated | 2026-12-03 |  | js-ha-real-measure, js-decide-time-zone-rules, doc-decide-english-first |  |  | +357,152 B P4 flash; replaces about 18 MB of HA polyfills | PR #108; docs/js/ha-stock-real-host.md; docs/adr (ADR 0021, proposed in PR #108) |
+| `js-ha-real-fit` | Home Assistant's frontend fits the P4 | feature | host | in-progress | unrated | 2026-12-03 |  | js-lazy-functions, js-modules, js-web-components, js-decide-ha-general-features, js-store, js-ha-fit-yardstick, js-decide-memory-margin |  |  | 28.45 / 29.73 MB composed at 125 / 500 entities (P4 pass line: 24 MB safe, 29.6 MB without margin) | PR #97; PR #102; PR #106; PR #107; PR #109; PR #111; docs/js/ha-stock-real-host.md; docs/js/ha-fit.md |
+| `js-intl-native` | Native Intl in the engine | feature | host | done | unrated | 2026-12-03 | 2026-12-04 | js-ha-real-measure, js-decide-time-zone-rules, doc-decide-english-first |  |  | +357,152 B P4 flash; replaces about 18 MB of HA polyfills | PR #108; docs/js/intl.md; docs/js/ha-stock-real-host.md; docs/adr/0021-native-intl-english-with-current-rules-zones.md |
 | `js-observers` | MutationObserver and ResizeObserver | feature | host | next | unrated |  |  | js-web-components |  |  |  | PR #97 |
 | `js-time-limits-per-board` | Script time limits per board | feature | host | done | unrated | 2026-12-03 | 2026-12-03 | js-modules |  |  |  | docs/js/j2-design.md; PR #100 |
 | `js-user-agent` | Chrome-like user agent | feature | host | done | unrated | 2026-12-03 | 2026-12-03 | js-decide-user-agent |  |  |  | PR #98; PR #106 |
@@ -323,12 +331,15 @@ flowchart TB
 | `js-decide-memory-margin` | Build both memory savings | owner-decision | owner | done | n/a | 2026-12-03 | 2026-12-03 | js-ha-fit-yardstick |  |  |  | owner decision 2026-12-03; PR #109; docs/js/ha-fit.md |
 | `js-quickjs-arena` | Smaller QuickJS memory blocks | feature | host | in-progress | unrated | 2026-12-03 |  | js-lazy-functions, js-decide-memory-margin |  |  | 28.45 -> 27.16 MB peak at 125 entities | PR #109; docs/js/compact-arenas.md |
 | `js-code-constants-flash` | Code constants read from flash | feature | host | next | unrated |  |  | js-decide-memory-margin, js-ha-fit-yardstick |  |  |  | PR #106; PR #107; docs/js/ha-fit.md |
-| `js-date-local-time` | Date uses the board time zone | feature | host | blocked | unrated |  |  | js-intl-native |  |  |  | PR #108 |
-| `js-intl-flash-trim` | Trim the native Intl flash size | feature | host | blocked | unrated |  |  | js-intl-native |  |  |  | PR #108 |
-| `js-intl-s3` | Native Intl on the ESP32-S3 | feature | docker | blocked | unrated |  |  | js-intl-native |  |  |  | PR #108 |
+| `js-date-local-time` | Date uses the board time zone | feature | host | next | unrated |  |  | js-intl-native |  |  |  | PR #108; docs/js/intl.md |
+| `js-intl-flash-trim` | Trim the native Intl flash size | feature | host | next | unrated |  |  | js-intl-native |  |  |  | PR #108 |
+| `js-intl-s3` | Native Intl on the ESP32-S3 | feature | docker | next | unrated |  |  | js-intl-native |  |  |  | PR #108 |
 | `js-get-animations` | Element getAnimations for scripts | feature | host | next | unrated |  |  | js-web-components |  |  |  | PR #108 |
 | `js-defect-meter-tlsf-undercount` | Memory meter misses TLSF headers | defect | host | next | unrated |  |  |  |  |  |  | docs/js/ha-stock-real-host.md; PR #106 |
-| `js-shadow-ledger-refit` | Refit the page memory ledger | feature | host | blocked | unrated |  |  | eng-shadow-dom-upstream |  |  |  | docs/js/ha-stock-real-host.md; PR #101 |
+| `js-shadow-ledger-refit` | Refit the page memory ledger | feature | host | next | unrated |  |  | eng-shadow-dom-upstream |  |  |  | docs/js/ha-stock-real-host.md; PR #101 |
+| `js-shadow-style-refusal-visible` | Report shadow styles dropped for room | feature | host | next | unrated |  |  | eng-shadow-dom-upstream |  |  |  | PR #101; docs/js/shadow-dom.md |
+| `js-intl-listformat-parts` | ListFormat parts with huge lists | feature | host | next | unrated |  |  | js-intl-native |  |  |  | PR #108; docs/js/intl.md |
+| `js-intl-capped-number-precision` | Long number text rounds as float | feature | host | next | unrated |  |  | js-intl-native |  |  |  | PR #108; docs/js/intl.md |
 
 ### Details per node
 
@@ -382,8 +393,8 @@ flowchart TB
 | `js-lazy-header-trim` | Slimmer lazy function headers |  |  | Keep less debug data in the header each not-yet-loaded function leaves in memory. | Proposed in PR #95. Done when: header size drops and the HA frontend's heap at rest is re-measured. |  |  |  |  |
 | `js-lazy-atoms` | Load atoms on demand |  |  | Keep QuickJS's table of names (atoms) out of memory until a function needs them. | Proposed in PR #95. The HA frontend has 53,210 atoms (3.6 MB). |  |  |  |  |
 | `js-lazy-p4-time` | Lazy loading time on the P4 |  |  | Count instructions in the P4 emulator to see what lazy loading costs in time on the device. | Proposed in PR #95. Done when: QEMU instruction counts for start-up, a push and a tap, with and without lazy functions. |  |  |  |  |
-| `js-ha-real-fit` | Home Assistant's frontend fits the P4 |  | 28.45 / 29.73 MB composed at 125 / 500 entities (P4 pass line: 24 MB safe, 29.6 MB without margin) | Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has. | Stock HA 2026.11.3 renders login and the whole Overview in the simulator (26 hui-card). PR #97 measured 54.9 MB (32-bit) against about 29.6 MiB free. PR #106's replayed yardstick prices the memory methods: with the compiled-code store, built-in Intl, IndexedDB in the store and one-screen strips composed, 28.45 MB (125 entities) and 29.73 MB (500) at the peak, device-priced: 125 works without margin, 500 is on the line. PR #107: 500 entities cost only +0.52 MB; a test-only Intl shim alone gets the cap to 35 MB. PR #109 (compact arenas, in review) takes 1.3 MB more: 27.16 and 28.38 MB. Still open: layout (two-column sections, dialog centring), start-up time (45-126 s estimated on the P4). Done when: the Overview and a toggle work on the P4 within memory and the page time budget. Follow-ups: js-intl-native, js-quickjs-arena, js-code-constants-flash, eng-shadow-dom-upstream, eng-ha-layout-gaps, js-defect-p4-js-stack. |  |  |  |  |
-| `js-intl-native` | Native Intl in the engine |  | +357,152 B P4 flash; replaces about 18 MB of HA polyfills | Provide date, number, list and time-zone formatting (Intl) from native code, English first, instead of a script polyfill that costs about 18 MB of memory on Home Assistant. | PR #108 (branch js-intl, ADR 0021 proposed): DateTimeFormat, NumberFormat, PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, DurationFormat, Locale and a basic Collator; formatjs's own should-polyfill checks pass. Zones use current rules only (tz.bin 14.7 KB read in place from flash). Intl install costs about 14 KB of heap. On with the P4 js build, off on the S3. Deviations: Date's local time still comes from libc TZ; English data for every locale. Not exercised on riscv32 in QEMU; formatter boxes not metered. Done when: merged and the HA frontend's heap is re-measured without the polyfill. |  | review of PR #108 |  |  |
+| `js-ha-real-fit` | Home Assistant's frontend fits the P4 |  | 28.45 / 29.73 MB composed at 125 / 500 entities (P4 pass line: 24 MB safe, 29.6 MB without margin) | Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has. | Stock HA 2026.11.3 renders login and the whole Overview in the simulator (26 hui-card). PR #97 measured 54.9 MB (32-bit) against about 29.6 MiB free. PR #106's replayed yardstick prices the memory methods: with the compiled-code store, built-in Intl, IndexedDB in the store and one-screen strips composed, 28.45 MB (125 entities) and 29.73 MB (500) at the peak, device-priced: 125 works without margin, 500 is on the line. PR #107: 500 entities cost only +0.52 MB; a test-only Intl shim alone gets the cap to 35 MB. PR #111 re-measured with the native Intl (js-intl-native, PR #108) in place of the shim: 28.43 / 29.73 MB, equal to the shim within 0.02 MB; the polyfills are skipped. PR #109 (compact arenas, in review) takes 1.3 MB more: 27.16 and 28.38 MB. Still open: layout (two-column sections, dialog centring), start-up time (45-126 s estimated on the P4). Done when: the Overview and a toggle work on the P4 within memory and the page time budget. Follow-ups: js-intl-native, js-quickjs-arena, js-code-constants-flash, eng-shadow-dom-upstream, eng-ha-layout-gaps, js-defect-p4-js-stack. |  |  |  |  |
+| `js-intl-native` | Native Intl in the engine |  | +357,152 B P4 flash; replaces about 18 MB of HA polyfills | Date, number, list and time-zone formatting (Intl) now comes from native code, English first, instead of a script polyfill that costs about 18 MB of memory on Home Assistant; merged. | Merged as PR #108 (ADR 0021): DateTimeFormat, NumberFormat, PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, DurationFormat, Locale and a basic Collator; formatjs's should-polyfill checks pass. Zones use current rules only (tz.bin 14.7 KB read in place from flash). Intl install costs about 14 KB of heap. On with the P4 js build, off on the S3. Deviations: English data for every locale. Not exercised on riscv32 in QEMU; formatter boxes not metered. HA re-measured with it: PR #111 (see js-ha-real-fit). Open: js-intl-listformat-parts, js-intl-capped-number-precision. |  |  |  |  |
 | `js-observers` | MutationObserver and ResizeObserver |  |  | Let scripts watch the page for changes and for size changes, as web components and UI libraries expect. | Done when: MutationObserver and ResizeObserver exist with tests and the HA frontend no longer logs them as missing. |  |  |  |  |
 | `js-time-limits-per-board` | Script time limits per board |  |  | Give each board its own limits on how long scripts may compile and run, instead of one default. | Merged in PR #100: HostOptions and Limits::js_tick_ms set per-board time limits; a large-sites preset (P4 real firmware, feature off by default; a runaway page can hang the panel up to 30 s per script); the engine stack derives from the script stack (768 KB default, 1 MB preset); refused DOM writes log one line per kind per page. |  |  |  |  |
 | `js-user-agent` | Chrome-like user agent |  |  | Every request and navigator.userAgent carry one Chrome-like string with the browser's name at the end. | Merged in PR #98: Config::user_agent with a Chrome-style default; the core adds the header to every http(s) and ws(s) request, so EspNet and the simulator no longer add their own (a request carried two). navigator gets appVersion, vendor, platform and userAgentData. PR #106 raised the default to Chrome/140 because HA 2026.11 wants 132 or later. |  |  |  |  |
@@ -392,20 +403,26 @@ flowchart TB
 | `js-ha-real-census` | Home Assistant memory census |  | 57 MB to 35 MB page_heap with a test Intl shim | Measured where the rest of Home Assistant's memory goes: the Intl polyfills, the plain data and what QuickJS writes into strings, atoms and bytecode. | Measurement only. A test-only Intl shim that passes HA's feature tests gets page_heap to 35 MB at 32-bit (against 57); a date-only shim keeps 14.4 of the 18.4 MB the polyfills cost. Plain single-entry data reachable from JS: 0.57 MB. 500 entities add only 0.52 MB (about 1.4 KB each). The 35 MB cap run at 500 entities was lost and is not measured. |  |  |  |  |
 | `js-decide-time-zone-rules` | Current-rules time zones |  |  | The owner accepted that dates before a zone's last rule change may be slightly off, so the browser carries one compact table of current zone rules. | Decided 2026-12-03, paraphrased: older dates may be slightly off. The table (tz.bin, 14.7 KB, tzdata 2026f) is read in place from flash. |  |  |  |  |
 | `js-decide-memory-margin` | Build both memory savings |  |  | The owner decided to build both remaining memory savings, for every site, to get a real margin under about 24 MB for Home Assistant. | Decided 2026-12-03, paraphrased: build code constants from flash and the leaner arena layout (js-code-constants-flash, js-quickjs-arena). Finding recorded with it: no ESP32-P4 board has more than 32 MB of PSRAM, so more memory cannot be bought. |  |  |  |  |
-| `js-quickjs-arena` | Smaller QuickJS memory blocks |  | 28.45 -> 27.16 MB peak at 125 entities | QuickJS's small blocks lose their 8-byte header each, which saves memory on every page. | PR #109 (branch js-arena, ADR 0021 proposed): arenas become 4 KB pages found by address mask, with a page map; the GC fields move back into the objects. Fork commits in lhns/quickjs-ng and lhns/rquickjs (ADR 0009). On Home Assistant, device-priced: 125 entities peak 28.45 to 27.16 MB, 500 entities 29.73 to 28.38 MB. Speed on x86_64: -2.1 % to +0.4 %. QuickJS tests and test262 match stock, plain and under ASan. The P4 speed suite runs in the PR's CI. |  | review of PR #109 |  |  |
+| `js-quickjs-arena` | Smaller QuickJS memory blocks |  | 28.45 -> 27.16 MB peak at 125 entities | QuickJS's small blocks lose their 8-byte header each, which saves memory on every page. | PR #109 (branch js-arena, ADR 0022 proposed): arenas become 4 KB pages found by address mask, with a page map; the GC fields move back into the objects. Fork commits in lhns/quickjs-ng and lhns/rquickjs (ADR 0009). On Home Assistant, device-priced: 125 entities peak 28.45 to 27.16 MB, 500 entities 29.73 to 28.38 MB. Speed on x86_64: -2.1 % to +0.4 %. QuickJS tests and test262 match stock, plain and under ASan. The P4 speed suite runs in the PR's CI. |  | review of PR #109 |  |  |
 | `js-code-constants-flash` | Code constants read from flash |  |  | Keep the constants of compiled code (strings, atoms, numbers) in flash instead of memory, the second saving the owner approved. | Next after the arenas. Upper bound 4.2 MB on Home Assistant (PR #106); PR #107 sized what QuickJS-ng writes into strings, atoms and bytecode and the hooks for drop-and-reload placeholders. Done when: the constants are read in place from the store and the ha-fit yardstick shows the saving. |  |  |  |  |
-| `js-date-local-time` | Date uses the board time zone |  |  | Make a script's Date use the board's configured time zone for local time, so it agrees with Intl. | Today Date's local time still comes from libc's TZ while Intl uses Config::time_zone (UTC by default). Done when: new Date().getHours() and toString follow Config::time_zone on the host and the boards, with tests. |  |  |  |  |
+| `js-date-local-time` | Date uses the board time zone |  |  | Make a script's Date use the board's configured time zone for local time, so it agrees with Intl; the board wiring is in, the host and a device check are not. | PR #108 wired the tz NVS key into Config::time_zone and, on the P4 (js-intl), libc TZ and tzset from posix_tz(name). Compile-only: no board has run it, and newlib's reading of <+03>3-style names is unverified. Not wired: the host/simulator (Date keeps libc TZ there) and the S3 (UTC). Done when: new Date().getHours() and toString follow Config::time_zone on the host and the boards, with tests, and a P4 board run confirms newlib parses the posix_tz names. |  |  |  |  |
 | `js-intl-flash-trim` | Trim the native Intl flash size |  |  | Cut the native Intl's firmware size if the 12 MiB flash budget needs the room. | Intl adds 357,152 B to the P4 real image (8.60 of 12 MiB). ADR 0021 lists cuts: 3-letter language names (about 28 KB), the likely-subtags table, the zone-alias table, per-zone long names. Done when: the cuts needed are made and the size gate passes. |  |  |  |  |
 | `js-intl-s3` | Native Intl on the ESP32-S3 |  |  | Turn on native Intl on the S3 board too, which has an opt-in feature that was never compiled. | Done when: the S3 feature compiles, its flash cost is measured against the S3 budget and an Intl call runs in the S3 and P4 emulators (no QEMU step calls Intl on riscv32 yet). |  |  |  |  |
 | `js-get-animations` | Element getAnimations for scripts |  |  | Give elements the getAnimations call that UI libraries use to wait for animations to finish. | Listed as an open item for Home Assistant's frontend. Done when: getAnimations returns an empty list (or real animations) with a test and the HA frontend no longer logs it as missing. |  |  |  |  |
 | `js-defect-meter-tlsf-undercount` | Memory meter misses TLSF headers |  |  | On the device the allocator adds 4 bytes per block and strands a few more that the memory meter does not count, so the meter under-reports. | About 0.5 MB on Home Assistant (1 %) plus about 1 MB of fragmentation high-water (PR #97 doc, section on the meter). ha-fit prices it with ESP-IDF's TLSF, the live meter does not. Done when: the meter adds the per-block cost or the page budget accounts for it. |  |  |  |  |
-| `js-shadow-ledger-refit` | Refit the page memory ledger |  |  | Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim. | The ledger estimates the page plus reserves at about 7.3 MB where the measured bytes are 6.45 MB (PR #97 doc). Shadow trees change both. Done when: the weights are refitted against measured bytes with shadow DOM on, and the memory gate still passes. |  |  |  |  |
+| `js-shadow-ledger-refit` | Refit the page memory ledger |  |  | Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim, including how page style sheets and shadow selectors are priced. | The ledger estimates the page plus reserves at about 7.3 MB where the measured bytes are 6.45 MB (PR #97 doc). Shadow trees change both. Open from PR #101: page style sheets are still charged per brace (RULE_COST) while shadow sheets are charged per selector, and the 430 B CASCADE_SELECTOR weight was fit on a 150-root page and not measured on real components. Done when: the weights (page sheets per selector, the 430 B) are refitted against measured bytes with shadow DOM on, and the memory gate still passes. |  |  |  |  |
+| `js-shadow-style-refusal-visible` | Report shadow styles dropped for room |  |  | A style inside a shadow tree that does not fit in the page's memory room is dropped without any message, so the component just looks unstyled. | A shadow-tree style with new text past the room leaves its root with no sheets, silently (only adoptedStyleSheets is refused with a RangeError). Done when: the refusal is logged or raised to the script, with a test. |  |  |  |  |
+| `js-intl-listformat-parts` | ListFormat parts with huge lists |  |  | ListFormat.formatToParts on a list of 100,000 items builds 200,000 script objects, far more memory than format() needs. | format() builds its text directly and ListFormat walks the iterator, but formatToParts returns two parts per item. Done when: the parts path is bounded (lower cap or a memory charge) with a test. |  |  |  |  |
+| `js-intl-capped-number-precision` | Long number text rounds as float |  |  | Very long number strings (over the digit caps) are formatted from a rounded float instead of exactly. | A numeric string over 4096 characters or 1000 digits, a BigInt over 4096 digits and hex/octal/binary strings over 1000 digits go through f64, so Intl output differs from V8. Done when: the long path is exact (or fails with a RangeError) and a test shows hex, octal and BigInt strings past the caps no longer go through f64; intl.md lists no such deviation. |  |  |  |  |
 
 ### Folded items per node
 
 - `js-ha-real-fit`: Home Assistant's frontend fits the P4
   - General host gaps found by running HA's stock frontend: style properties, replaceWith, slots, dialog, Window, crypto, unhandled rejections, stream queue (2026-12-03, commit 3776445)
   - Review fixes for the host gaps (2026-12-03, PR #102, merged into PR #97's branch)
+  - Re-measured with the native Intl instead of the shim: equal within 0.02 MB, 28.43 MB peak at 125 entities and 29.73 MB at 500; HA skips its polyfills (2026-12-04, commit 5db0e9c)
+- `js-intl-native`: Native Intl in the engine
+  - Review fixes: Gaza, Hebron and Havana keep their listed TZif transitions (tz.bin v2); native allocation caps and linear-time parsing of page input; lone surrogates read as U+FFFD; the tz NVS key sets Config::time_zone and, on the P4, libc TZ; formatting parity corners checked against Node (2026-12-04, commit a68c5c3)
 - `js-user-agent`: Chrome-like user agent
   - Default agent bumped to Chrome/140: HA 2026.11 serves its ES5 build to Chrome/130 (2026-12-03, commit 898994e)
 <!-- END GENERATED: table-js -->

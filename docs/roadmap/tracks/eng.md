@@ -63,7 +63,7 @@ flowchart TB
     eng_stream_a1_cut_instead_of_refuse["✔ Cut big pages, do<br/>not refuse"]
     eng_net_safety["✔ Keep public pages<br/>off home devices"]
     eng_defect_damage_hidden_panic>"✔ Hiding script-made<br/>nodes panicked"]
-    eng_shadow_dom_upstream["⏳ Shadow DOM in the<br/>engine"]
+    eng_shadow_dom_upstream["✔ Shadow DOM in the<br/>engine"]
     eng_defect_password_in_clear>"✔ Password fields show<br/>their text"]
     eng_svg_blitz_measured[/"✔ SVG through Blitz,<br/>measured"/]
     eng_svg_path_icons["✔ SVG path icons"]
@@ -78,7 +78,7 @@ flowchart TB
     eng_image_fair_share["○ Fair memory share<br/>between images"]
     eng_image_png_gif_scaled["○ Shrink large PNG and<br/>GIF images"]
     eng_net_split_dns["⏸ Treat split-DNS home<br/>names as local"]
-    eng_ha_layout_gaps["⛔ Home Assistant<br/>layout gaps"]
+    eng_ha_layout_gaps["○ Home Assistant<br/>layout gaps"]
     eng_std_only_esp_idf ~~~ eng_raster_estimate
     eng_blitz_builds_esp ~~~ eng_m0_go_no_go
     eng_peak_heap ~~~ eng_m0_go_no_go
@@ -239,11 +239,9 @@ flowchart TB
     class eng_blitz_builds_esp,eng_raster_estimate mixed
     class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_implicit_submit_multifield,eng_defect_ledger_light_blocks,eng_cut_after_style,eng_defect_cut_before_subresources,eng_defect_cut_note_recut,eng_defect_cut_after_body,eng_defect_cut_mid_word,eng_raster_speed,eng_defect_sim_eventsource_close,eng_defect_form_attribute,eng_defect_decode_error_stale,eng_defect_image_undercharge,eng_defect_s3_page_heap_over_tier,eng_defect_damage_hidden_panic,eng_defect_password_in_clear succ
     class eng_m1_host_mvp dead
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table,eng_paint_fidelity_effects,eng_design_streaming_images,eng_engine_split,eng_image_b1a_jpeg_decoder,eng_image_b1b_scaled_decode,eng_stream_a1_cut_instead_of_refuse,eng_net_safety,eng_svg_blitz_measured,eng_svg_path_icons unrated
-    class eng_shadow_dom_upstream waiting
-    class eng_select_and_range_inputs,eng_lazy_text_layout,eng_image_b1c_photo_speed,eng_image_fair_share,eng_image_png_gif_scaled next
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table,eng_paint_fidelity_effects,eng_design_streaming_images,eng_engine_split,eng_image_b1a_jpeg_decoder,eng_image_b1b_scaled_decode,eng_stream_a1_cut_instead_of_refuse,eng_net_safety,eng_shadow_dom_upstream,eng_svg_blitz_measured,eng_svg_path_icons unrated
+    class eng_select_and_range_inputs,eng_lazy_text_layout,eng_image_b1c_photo_speed,eng_image_fair_share,eng_image_png_gif_scaled,eng_ha_layout_gaps next
     class eng_fork_atomic_u64,eng_fork_memmap_shim,eng_real_bytes_at_cut,eng_image_b2_decode_executor,eng_stream_a2_full_streaming,eng_net_split_dns parked
-    class eng_ha_layout_gaps blocked
 ```
 <!-- END GENERATED: track-eng -->
 
@@ -266,7 +264,7 @@ flowchart TB
 | `eng-m1-side-by-side-review` | Compare renders with real browsers | owner-decision | owner | next | n/a |  |  | eng-m1-render |  |  |  |  |
 | `eng-m1-blitz-fork-gaps` | Fix Blitz rendering gaps in fork | feature | host | done | unrated | 2026-11-28 | 2026-11-28 | eng-m1-render |  |  | Captions, placeholders and input width fixed in our Blitz fork; gradient is RGB565 banding | https://github.com/lhns/embedded-browser/pull/16; https://github.com/lhns/blitz/tree/embedded-browser-patches; docs/adr/0009-blitz-fork.md; docs/m1/side-by-side.md; testpages/golden |
 | `eng-select-and-range-inputs` | Touch-operable selects and sliders | feature | host | next | unrated |  |  |  |  |  |  |  |
-| `eng-shadow-dom-upstream` | Shadow DOM in the engine | feature | host | in-progress | unrated | 2026-12-03 |  |  |  |  |  | docs/adr/0017-shadow-dom-in-the-blitz-fork.md (branch ha-real-design, closed PR #89); PR #93; PR #101 |
+| `eng-shadow-dom-upstream` | Shadow DOM in the engine | feature | host | done | unrated | 2026-12-03 | 2026-12-04 |  |  |  | 78.8 MB process heap, 4,629 nodes on HA's first screen after 25 s (host) | docs/adr/0017-shadow-dom-in-the-blitz-fork.md (branch ha-real-design, closed PR #89); docs/adr/0020-shadow-dom-in-the-blitz-fork.md; docs/js/shadow-dom.md; PR #93; PR #101 |
 | `eng-fork-atomic-u64` | Fork fix for 64-bit atomics | feature | owner | parked | unrated |  |  | eng-blitz-builds-esp |  |  |  |  |
 | `eng-fork-memmap-shim` | Fork fix for font file mapping | feature | owner | parked | unrated |  |  | eng-blitz-builds-esp |  |  |  |  |
 | `eng-m1-heap-text-pages` | Heap on text-heavy pages | experiment | host | done | unrated | 2026-11-28 | 2026-11-28 | eng-m1-render |  |  | Short articles fit the P4's 12 MB, medium and long ones do not; Parley text layout is the biggest owner | docs/m1/heap.md; tools/measure/src/attr.rs; testpages/textpage.html |
@@ -322,7 +320,7 @@ flowchart TB
 | `eng-svg-path-icons` | SVG path icons | feature | host | done | unrated | 2026-12-03 | 2026-12-03 | eng-svg-blitz-measured |  |  | +14,576 B P4 flash (usvg: +888,512 B) | PR #105; PR #97; docs/m1/svg-icons.md |
 | `eng-defect-password-in-clear` | Password fields show their text | defect | host | done | unrated | 2026-12-03 | 2026-12-03 |  |  |  |  | PR #98; PR #104 |
 | `eng-svg-blitz-measured` | SVG through Blitz, measured | experiment | host | done | unrated | 2026-12-03 | 2026-12-03 |  |  |  | +888,512 B P4 flash | PR #103; docs/m1/svg-icons.md |
-| `eng-ha-layout-gaps` | Home Assistant layout gaps | feature | host | blocked | unrated |  |  | eng-shadow-dom-upstream |  |  |  | PR #97; PR #101 |
+| `eng-ha-layout-gaps` | Home Assistant layout gaps | feature | host | next | unrated |  |  | eng-shadow-dom-upstream |  |  |  | PR #97; PR #101 |
 
 ### Details per node
 
@@ -342,7 +340,7 @@ flowchart TB
 | `eng-m1-side-by-side-review` | Compare renders with real browsers |  |  | The owner compares our rendering with a real browser and signs off. | Done when: the owner has reviewed engine and reference screenshots side by side and signed off; the goldens are then frozen for regression. |  |  |  |  |
 | `eng-m1-blitz-fork-gaps` | Fix Blitz rendering gaps in fork |  | Captions, placeholders and input width fixed in our Blitz fork; gradient is RGB565 banding | The table caption, the search box's grey placeholder and the search box's width now render like Chromium, through our own copy of Blitz. The gradient difference turned out to be the screen's 16-bit colour, not a Blitz bug. | Done 2026-11-28. Fork lhns/blitz, branch embedded-browser-patches on the 0.3.0-beta.6 release commit 1c447cb, pinned at 0abb928 in the root and board manifests (ADR 0009); nothing upstream. Captions: the table node lays out the wrapper box and insets its own box (self-contained in blitz-dom, no Taffy fork). Placeholders: upstream Blitz PR 1815's code plus a #757575 UA colour. Inputs: size characters at 0.6em (182px vs Chromium's 191px). Also forms on file: pages submit. linear-gradient(160deg): matches the spec within 4 levels everywhere; the visible difference is RGB565 banding, so dithering in the RGB565 conversion is the remedy if wanted. Article vs Chromium: see docs/m1/side-by-side.md. |  |  |  |  |
 | `eng-select-and-range-inputs` | Touch-operable selects and sliders |  |  | Let a finger open a drop-down list and pick an option, and drag a slider; Blitz cannot operate either today. | Done when: a <select> opens an option list on tap and a choice updates its value, and an <input type=range> follows a drag, with input and change events, on the host and in the goldens; a Blitz fork patch (ADR 0009) or a picker drawn by the core like the on-screen keyboard. Found while designing J2 (docs/js/j2-design.md section 5): at the fork pin 6ab4e72b blitz-dom knows select only as focusable, a form owner and an accessibility role, and range only as a role. ESPHome v1 (mode select) and Tasmota (slider) need it for the J2 corpus to work by touch. |  |  |  |  |
-| `eng-shadow-dom-upstream` | Shadow DOM in the engine |  |  | Real shadow DOM in the engine, so web components keep their own styles and slots; being built in PR #101 to replace the light-DOM shim. | PR #101 (branch shadow-dom, ADR 0020 re-lands ADR 0017's technical decision without its Home Assistant parts): shadow DOM in the Blitz fork behind a shadow-dom feature, wired to the J2 host's shadow API; off on the S3 and, after a flash measurement that was reverted, in the P4 and S3 CI images. The branch already renders HA's Overview with SVG icons and a tap that turns a light on. Review fixes are running. The shim (js-web-components) has no slot distribution, so Home Assistant's layout is wrong (PR #97 measurement). Done when: shadow trees, slots and scoped styles work in the fork and HA's overview lays out right. |  | review fixes on PR #101 |  |  |
+| `eng-shadow-dom-upstream` | Shadow DOM in the engine |  | 78.8 MB process heap, 4,629 nodes on HA's first screen after 25 s (host) | Real shadow DOM in the engine (Blitz fork, behind a feature flag), so web components keep their own styles and slots instead of the light-DOM shim; merged, with the Blitz pin at 8e7c0e3f. | Merged as PR #101 (ADR 0020 re-lands ADR 0017's technical decision without its Home Assistant parts), after 10 review fixes. Shadow DOM in the Blitz fork behind a shadow-dom feature, wired to the J2 host's shadow API; off on the S3 and, after a flash measurement that was reverted, in the P4 and S3 CI images. Renders HA's Overview with SVG icons and a tap that turns a light on. Open: page stylesheets are still charged per brace and the 430 B per-selector weight was fit on a 150-root page, not measured (both in js-shadow-ledger-refit); a shadow style past the room goes unstyled silently (js-shadow-style-refusal-visible). |  |  |  |  |
 | `eng-fork-atomic-u64` | Fork fix for 64-bit atomics |  |  | blitz-dom and anyrender use 64-bit atomics everywhere; patching our own fork of them would let us drop the custom target specs. | Done when: blitz-dom (src/tree.rs) and anyrender (src/pattern.rs) in our fork (git fork + [patch.crates-io], fixed revision) build on targets without 64-bit atomics and the max-atomic-width target specs are removed. Nothing is filed upstream (owner decision 2026-11-27). Only worth doing if the target specs cause trouble. |  |  |  |  |
 | `eng-fork-memmap-shim` | Fork fix for font file mapping |  |  | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. | Done when: our fork of fontique works without memmap2 on ESP-IDF and boards/patches/memmap2 is removed. Nothing is filed upstream (owner decision 2026-11-27). Only worth doing if the stand-in causes trouble. |  |  |  |  |
 | `eng-m1-heap-text-pages` | Heap on text-heavy pages |  | Short articles fit the P4's 12 MB, medium and long ones do not; Parley text layout is the biggest owner | Found where the memory goes on pages with a lot of text, cut some of it in our own code, and worked out which real pages fit on each board. | Done when: the 32-bit heap is attributed by owner on a 6k-node text page and bigpage, the Wikipedia vs synthetic gap is explained, levers are ranked and measured, our-code levers are implemented, and a text-heavy page is reported (not gated) by heap-cap. Result: Parley costs about 2.5 KB per text block plus 52 B per character, about half of it buffer slack; markers 2.4 KB per li; CSS about 1.1 KB per rule. Wikipedia's 6k nodes hold only 325 text blocks. Compacting layouts after resolve and bounding vello_cpu's image cache cut gate peaks by 0.6-1.05 MB and live heap after load by up to 4.7 MB. ESP32 (medium article) still peaks at 12.50 MB; Blitz-fork changes (build-time compaction, shared markers, lazy text layout) are specified. |  |  |  |  |
@@ -402,6 +400,8 @@ flowchart TB
 
 ### Folded items per node
 
+- `eng-shadow-dom-upstream`: Shadow DOM in the engine
+  - Ten review fixes: ids leave the document map with a detached host, a per-document capped :host-context registry, shadow cascade lists counted and limited, slot moves and dirty hosts bounded, adoptedStyleSheets deduplicated and capped at 1024, style charge refreshed after a flush, refused sheets logged (2026-12-04, commit 47486da, Blitz pin 8e7c0e3f, ADR 0009 amendment)
 - `eng-defect-password-in-clear`: Password fields show their text
   - Flaky password-bullets test on Windows CI: compare full redraws (2026-12-03, commit 348079f)
 <!-- END GENERATED: table-eng -->
