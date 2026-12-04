@@ -22,7 +22,7 @@
 #      firmware runs the stack probe page's scripts first, and the run needs its log line; with
 #      js-bench it also runs the JS measurements before that, and the run needs "js: done". With
 #      store-fat the browser's store is mounted (the flash partition: QEMU has no SD slot) and the
-#      run needs its "eb: store: flash cap" line.
+#      run needs its "eb: store: flash cap" and "eb: store: self-test ok" lines (a write from the engine thread, which rebooted the S3 before the store had its own thread).
 set -euo pipefail
 
 IMAGE=${EB_S3_IMAGE:-eb-s3:dev}
@@ -183,6 +183,10 @@ PY
   # The store layer mounted the flash partition (QEMU has no SD slot: ADR 0024).
   if [[ $FEATURES == *store-fat* ]] && ! grep -q '^eb: store: flash cap [0-9]* bytes' $out/serial.log; then
     echo "$mode: no 'eb: store: flash cap' line"; status=1
+  fi
+  # A write, a read and a remove from the engine thread, through the flash tier's own thread.
+  if [[ $FEATURES == *store-fat* ]] && ! grep -q '^eb: store: self-test ok' $out/serial.log; then
+    echo "$mode: no 'eb: store: self-test ok' line"; status=1
   fi
   # The script host ran the stack probe page's click handler (docs/js/j2-design.md, section 1).
   if [[ $FEATURES == *js* ]] && ! grep -q 'eb: log Info: probe: recursion' $out/serial.log; then

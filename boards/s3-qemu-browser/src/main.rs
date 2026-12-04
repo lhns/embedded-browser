@@ -76,7 +76,7 @@ fn run(mut panel: EspLcdPanel, eth_up: bool, mounted: &Mounted) {
         store_secret: store_secret(),
         ..config()
     };
-    let browser = Browser::with_store(config, net, mounted.open());
+    let browser = Browser::with_store(config, net, opened(mounted));
     #[cfg(feature = "js")]
     let mut browser = js::with_scripts(browser);
     #[cfg(not(feature = "js"))]
@@ -139,6 +139,26 @@ type Mounted = embedded_browser_esp::store::Mounted;
 #[cfg(feature = "store-fat")]
 fn mount() -> Mounted {
     embedded_browser_esp::store::mount_store(None, "storage")
+}
+
+/// The store, after a write, a read and a remove from this (the engine) thread: the flash write
+/// that rebooted the S3 when it came from here (plat-defect-s3-flash-store-reboot) now happens
+/// on the store's own thread. The log line is the QEMU job's evidence.
+#[cfg(feature = "store-fat")]
+fn opened(mounted: &Mounted) -> Store {
+    use embedded_browser::{BlobStore, Class};
+    let mut store = mounted.open();
+    let value = [0x5a_u8; 8192];
+    let ok = store.put("selftest", &value, Class::Cache).stored()
+        && store.get("selftest").as_deref() == Some(&value[..]);
+    store.remove("selftest");
+    println!("eb: store: self-test {}", if ok { "ok" } else { "FAILED" });
+    store
+}
+
+#[cfg(not(feature = "store-fat"))]
+fn opened(mounted: &Mounted) -> Store {
+    mounted.open()
 }
 
 #[cfg(not(feature = "store-fat"))]
