@@ -1111,16 +1111,16 @@
   outcome: unrated
   evidence: ["docs/adr/0017-shadow-dom-in-the-blitz-fork.md (branch ha-real-design, closed PR #89)", "docs/adr/0020-shadow-dom-in-the-blitz-fork.md", "docs/js/shadow-dom.md", "PR #93", "PR #101"]
   verdict_quote: ""
-  headline: "Blitz fork pin 8e7c0e3f; shadow DOM behind the shadow-dom feature, off on the S3"
+  headline: "78.8 MB process heap, 4,629 nodes on HA's first screen after 25 s (host)"
   depends_on: []
   replaced_by: []
   lane: host
   start: 2026-12-03
   end: 2026-12-04
-  folded: ["Review fixes (10): ids leave the document map with a detached host, a per-document capped :host-context registry, shadow cascade lists counted and limited, slot moves and dirty hosts bounded, adoptedStyleSheets deduplicated and capped at 1024, style charge refreshed after a flush and refused sheets logged (2026-12-04, PR #101, ADR 0009 amendment)"]
+  folded: ["Ten review fixes: ids leave the document map with a detached host, a per-document capped :host-context registry, shadow cascade lists counted and limited, slot moves and dirty hosts bounded, adoptedStyleSheets deduplicated and capped at 1024, style charge refreshed after a flush, refused sheets logged (2026-12-04, commit 47486da, Blitz pin 8e7c0e3f, ADR 0009 amendment)"]
   overview: true
   plain: "Real shadow DOM in the engine (Blitz fork, behind a feature flag), so web components keep their own styles and slots instead of the light-DOM shim; merged, with the Blitz pin at 8e7c0e3f."
-  notes: "Merged as PR #101 (ADR 0020 re-lands ADR 0017's technical decision without its Home Assistant parts), after 10 review fixes. Shadow DOM in the Blitz fork behind a shadow-dom feature, wired to the J2 host's shadow API; off on the S3 and, after a flash measurement that was reverted, in the P4 and S3 CI images. Renders HA's Overview with SVG icons and a tap that turns a light on. Open: page stylesheets are still charged per brace (js-shadow-page-sheet-charge), the 430 B per-selector weight was fit on a 150-root page and not measured on a device (js-shadow-selector-weight), a shadow style past the room goes unstyled silently (js-shadow-style-refusal-visible). The shim (js-web-components) stays until HA layout is checked (eng-ha-layout-gaps)."
+  notes: "Merged as PR #101 (ADR 0020 re-lands ADR 0017's technical decision without its Home Assistant parts), after 10 review fixes. Shadow DOM in the Blitz fork behind a shadow-dom feature, wired to the J2 host's shadow API; off on the S3 and, after a flash measurement that was reverted, in the P4 and S3 CI images. Renders HA's Overview with SVG icons and a tap that turns a light on. Open: page stylesheets are still charged per brace and the 430 B per-selector weight was fit on a 150-root page, not measured (both in js-shadow-ledger-refit); a shadow style past the room goes unstyled silently (js-shadow-style-refusal-visible)."
 - id: eng-fork-atomic-u64
   title: "Fork fix for 64-bit atomics"
   track: eng
@@ -3016,7 +3016,7 @@
   lane: "host"
   start: 2026-12-03
   end: ""
-  folded: ["General host gaps found by running HA's stock frontend: style properties, replaceWith, slots, dialog, Window, crypto, unhandled rejections, stream queue (2026-12-03, commit 3776445)", "Review fixes for the host gaps (2026-12-03, PR #102, merged into PR #97's branch)", "Re-measured with the native Intl instead of the shim: equal within 0.02 MB, 28.43 MB peak at 125 entities and 29.73 MB at 500; HA skips its polyfills (2026-12-04, PR #111)"]
+  folded: ["General host gaps found by running HA's stock frontend: style properties, replaceWith, slots, dialog, Window, crypto, unhandled rejections, stream queue (2026-12-03, commit 3776445)", "Review fixes for the host gaps (2026-12-03, PR #102, merged into PR #97's branch)", "Re-measured with the native Intl instead of the shim: equal within 0.02 MB, 28.43 MB peak at 125 entities and 29.73 MB at 500; HA skips its polyfills (2026-12-04, commit 5db0e9c)"]
   overview: false
   plain: "Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has."
   notes: "Stock HA 2026.11.3 renders login and the whole Overview in the simulator (26 hui-card). PR #97 measured 54.9 MB (32-bit) against about 29.6 MiB free. PR #106's replayed yardstick prices the memory methods: with the compiled-code store, built-in Intl, IndexedDB in the store and one-screen strips composed, 28.45 MB (125 entities) and 29.73 MB (500) at the peak, device-priced: 125 works without margin, 500 is on the line. PR #107: 500 entities cost only +0.52 MB; a test-only Intl shim alone gets the cap to 35 MB. PR #111 re-measured with the native Intl (js-intl-native, PR #108) in place of the shim: 28.43 / 29.73 MB, equal to the shim within 0.02 MB; the polyfills are skipped. PR #109 (compact arenas, in review) takes 1.3 MB more: 27.16 and 28.38 MB. Still open: layout (two-column sections, dialog centring), start-up time (45-126 s estimated on the P4). Done when: the Overview and a toggle work on the P4 within memory and the page time budget. Follow-ups: js-intl-native, js-quickjs-arena, js-code-constants-flash, eng-shadow-dom-upstream, eng-ha-layout-gaps, js-defect-p4-js-stack."
@@ -3035,7 +3035,7 @@
   lane: "host"
   start: 2026-12-03
   end: 2026-12-04
-  folded: ["Review fixes: zones keep the TZif transitions listed past the table date for Gaza, Hebron and Havana (tz.bin v2) (2026-12-04, PR #108)", "Review fixes: native allocation caps and linear-time parsing of page input (digits, locales, list items, tag length, error text) (2026-12-04, PR #108)", "Review fixes: lone surrogates read as U+FFFD instead of failing (2026-12-04, PR #108)", "Review fixes: the tz NVS key sets Config::time_zone and, on the P4, libc TZ through posix_tz (2026-12-04, PR #108)", "Review fixes: formatting parity corners checked against Node (2026-12-04, PR #108)"]
+  folded: ["Review fixes: Gaza, Hebron and Havana keep their listed TZif transitions (tz.bin v2); native allocation caps and linear-time parsing of page input; lone surrogates read as U+FFFD; the tz NVS key sets Config::time_zone and, on the P4, libc TZ; formatting parity corners checked against Node (2026-12-04, commit a68c5c3)"]
   overview: true
   plain: "Date, number, list and time-zone formatting (Intl) now comes from native code, English first, instead of a script polyfill that costs about 18 MB of memory on Home Assistant; merged."
   notes: "Merged as PR #108 (ADR 0021): DateTimeFormat, NumberFormat, PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, DurationFormat, Locale and a basic Collator; formatjs's should-polyfill checks pass. Zones use current rules only (tz.bin 14.7 KB read in place from flash). Intl install costs about 14 KB of heap. On with the P4 js build, off on the S3. Deviations: English data for every locale. Not exercised on riscv32 in QEMU; formatter boxes not metered. HA re-measured with it: PR #111 (see js-ha-real-fit). Open: js-intl-listformat-parts, js-intl-capped-number-precision."
@@ -3298,13 +3298,13 @@
   headline: ""
   depends_on: ["js-intl-native"]
   replaced_by: []
-  lane: hardware
+  lane: host
   start: ""
   end: ""
   folded: []
   overview: false
-  plain: "Check on a real board that a script's Date follows the board's time zone; the wiring is in, only newlib's reading of names like <+03>3 is unverified."
-  notes: "PR #108 wired the tz NVS key into Config::time_zone and, on the P4 (js-intl), libc TZ and tzset from posix_tz(name); on the S3 TZ stays unset and Date is UTC. Compile-only: no board has run it. Done when: on a P4 board with a zone such as Europe/Istanbul (POSIX <+03>-3 form), new Date().getHours() and toString follow the tz key, and a host test covers posix_tz output."
+  plain: "Make a script's Date use the board's configured time zone for local time, so it agrees with Intl; the board wiring is in, the host and a device check are not."
+  notes: "PR #108 wired the tz NVS key into Config::time_zone and, on the P4 (js-intl), libc TZ and tzset from posix_tz(name). Compile-only: no board has run it, and newlib's reading of <+03>3-style names is unverified. Not wired: the host/simulator (Date keeps libc TZ there) and the S3 (UTC). Done when: new Date().getHours() and toString follow Config::time_zone on the host and the boards, with tests, and a P4 board run confirms newlib parses the posix_tz names."
 
 - id: js-intl-flash-trim
   title: "Trim the native Intl flash size"
@@ -3417,47 +3417,8 @@
   end: ""
   folded: []
   overview: false
-  plain: "Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim."
-  notes: "The ledger estimates the page plus reserves at about 7.3 MB where the measured bytes are 6.45 MB (PR #97 doc). Shadow trees change both. Done when: the weights are refitted against measured bytes with shadow DOM on, and the memory gate still passes."
-
-- id: js-shadow-page-sheet-charge
-  title: "Charge page styles per selector"
-  track: js
-  kind: feature
-  state: next
-  outcome: unrated
-  evidence: ["PR #101", "docs/js/shadow-dom.md"]
-  verdict_quote: ""
-  headline: ""
-  depends_on: [eng-shadow-dom-upstream]
-  replaced_by: []
-  lane: host
-  start: ""
-  end: ""
-  folded: []
-  overview: false
-  plain: "Page style sheets are still priced per brace while shadow sheets are priced per selector, so the two memory estimates disagree."
-  notes: "Page sheets (style, link) keep RULE_COST per `{`, the fitted weights; shadow sheets use count_selectors. Done when: page sheets are charged per selector with weights refitted (see js-shadow-ledger-refit) and the memory gate still passes."
-
-- id: js-shadow-selector-weight
-  title: "Measure the shadow selector weight"
-  track: js
-  kind: experiment
-  state: next
-  outcome: unrated
-  evidence: ["PR #101", "docs/js/shadow-dom.md"]
-  verdict_quote: ""
-  headline: ""
-  depends_on: [eng-shadow-dom-upstream]
-  replaced_by: []
-  lane: host
-  start: ""
-  end: ""
-  folded: []
-  overview: false
-  plain: "The memory price of one style selector inside a shadow tree (430 B) was fitted on a synthetic page, never measured on real components."
-  notes: "CASCADE_SELECTOR is 430 B, fit on the review's 150-root page. Done when: it is measured on Home Assistant's real shadow trees (and the P4 allocator) and the weight is kept or changed with the result written up."
-
+  plain: "Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim, including how page style sheets and shadow selectors are priced."
+  notes: "The ledger estimates the page plus reserves at about 7.3 MB where the measured bytes are 6.45 MB (PR #97 doc). Shadow trees change both. Open from PR #101: page style sheets are still charged per brace (RULE_COST) while shadow sheets are charged per selector, and the 430 B CASCADE_SELECTOR weight was fit on a 150-root page and not measured on real components. Done when: the weights (page sheets per selector, the 430 B) are refitted against measured bytes with shadow DOM on, and the memory gate still passes."
 - id: js-shadow-style-refusal-visible
   title: "Report shadow styles dropped for room"
   track: js
@@ -3480,13 +3441,13 @@
 - id: js-intl-listformat-parts
   title: "ListFormat parts with huge lists"
   track: js
-  kind: defect
+  kind: feature
   state: next
   outcome: unrated
   evidence: ["PR #108", "docs/js/intl.md"]
   verdict_quote: ""
   headline: ""
-  depends_on: []
+  depends_on: [js-intl-native]
   replaced_by: []
   lane: host
   start: ""
@@ -3499,13 +3460,13 @@
 - id: js-intl-capped-number-precision
   title: "Long number text rounds as float"
   track: js
-  kind: defect
+  kind: feature
   state: next
   outcome: unrated
   evidence: ["PR #108", "docs/js/intl.md"]
   verdict_quote: ""
   headline: ""
-  depends_on: []
+  depends_on: [js-intl-native]
   replaced_by: []
   lane: host
   start: ""
@@ -3513,4 +3474,4 @@
   folded: []
   overview: false
   plain: "Very long number strings (over the digit caps) are formatted from a rounded float instead of exactly."
-  notes: "A numeric string over 4096 characters or 1000 digits, a BigInt over 4096 digits and hex/octal/binary strings over 1000 digits go through f64, so Intl output differs from V8. Done when: the cap is documented as a deviation with a test, or the long path is exact."
+  notes: "A numeric string over 4096 characters or 1000 digits, a BigInt over 4096 digits and hex/octal/binary strings over 1000 digits go through f64, so Intl output differs from V8. Done when: the long path is exact (or fails with a RangeError) and a test shows hex, octal and BigInt strings past the caps no longer go through f64; intl.md lists no such deviation."

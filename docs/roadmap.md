@@ -303,17 +303,15 @@ flowchart TB
 | Replayed Home Assistant yardstick | ✔ done · unrated | A repeatable way to measure Home Assistant's memory on the panel: its frontend is recorded once and replayed in the real browser under a counting allocator, then each memory-saving method is priced alone and combined. |
 | Smaller QuickJS memory blocks | ⏳ waiting | QuickJS's small blocks lose their 8-byte header each, which saves memory on every page. |
 | Code constants read from flash | ○ next | Keep the constants of compiled code (strings, atoms, numbers) in flash instead of memory, the second saving the owner approved. |
-| Date uses the board time zone | ○ next | Check on a real board that a script's Date follows the board's time zone; the wiring is in, only newlib's reading of names like <+03>3 is unverified. |
+| Date uses the board time zone | ○ next | Make a script's Date use the board's configured time zone for local time, so it agrees with Intl; the board wiring is in, the host and a device check are not. |
 | Trim the native Intl flash size | ○ next | Cut the native Intl's firmware size if the 12 MiB flash budget needs the room. |
 | Native Intl on the ESP32-S3 | ○ next | Turn on native Intl on the S3 board too, which has an opt-in feature that was never compiled. |
 | Element getAnimations for scripts | ○ next | Give elements the getAnimations call that UI libraries use to wait for animations to finish. |
 | Memory meter misses TLSF headers | ⚠ open | On the device the allocator adds 4 bytes per block and strands a few more that the memory meter does not count, so the meter under-reports. |
-| Refit the page memory ledger | ○ next | Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim. |
-| Charge page styles per selector | ○ next | Page style sheets are still priced per brace while shadow sheets are priced per selector, so the two memory estimates disagree. |
-| Measure the shadow selector weight | ○ next | The memory price of one style selector inside a shadow tree (430 B) was fitted on a synthetic page, never measured on real components. |
+| Refit the page memory ledger | ○ next | Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim, including how page style sheets and shadow selectors are priced. |
 | Report shadow styles dropped for room | ○ next | A style inside a shadow tree that does not fit in the page's memory room is dropped without any message, so the component just looks unstyled. |
-| ListFormat parts with huge lists | ⚠ open | ListFormat.formatToParts on a list of 100,000 items builds 200,000 script objects, far more memory than format() needs. |
-| Long number text rounds as float | ⚠ open | Very long number strings (over the digit caps) are formatted from a rounded float instead of exactly. |
+| ListFormat parts with huge lists | ○ next | ListFormat.formatToParts on a list of 100,000 items builds 200,000 script objects, far more memory than format() needs. |
+| Long number text rounds as float | ○ next | Very long number strings (over the digit caps) are formatted from a rounded float instead of exactly. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 <!-- END GENERATED: plain-words -->
 
@@ -332,13 +330,12 @@ flowchart TB
 - `js-observers`: MutationObserver and ResizeObserver
 - `js-defect-p4-js-stack`: Script stack overflow on host build
 - `js-code-constants-flash`: Code constants read from flash
+- `js-date-local-time`: Date uses the board time zone
 - `js-intl-flash-trim`: Trim the native Intl flash size
 - `js-get-animations`: Element getAnimations for scripts
 - `eng-ha-layout-gaps`: Home Assistant layout gaps
 - `js-defect-meter-tlsf-undercount`: Memory meter misses TLSF headers
 - `js-shadow-ledger-refit`: Refit the page memory ledger
-- `js-shadow-page-sheet-charge`: Charge page styles per selector
-- `js-shadow-selector-weight`: Measure the shadow selector weight
 - `js-shadow-style-refusal-visible`: Report shadow styles dropped for room
 - `js-intl-listformat-parts`: ListFormat parts with huge lists
 - `js-intl-capped-number-precision`: Long number text rounds as float
@@ -354,10 +351,6 @@ flowchart TB
 - `plat-defect-s3-flash-store-reboot`: S3 reboots using the flash store
 - `js-lazy-p4-time`: Lazy loading time on the P4
 - `js-intl-s3`: Native Intl on the ESP32-S3
-
-**hardware**
-
-- `js-date-local-time`: Date uses the board time zone
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -463,6 +456,7 @@ Generated on 2026-12-04.
 - `plat-firmware-as-shipped`: Firmware sizes as they would ship (✔ done · unrated). Builds the P4 and S3 firmware the way it would ship (Wi-Fi, TLS, certificates), shows from the linker map where flash goes, and runs HTTPS in both emulators. Both real images were over the old 8 MiB target.
 - `eng-shadow-dom-upstream`: Shadow DOM in the engine (✔ done · unrated). Real shadow DOM in the engine (Blitz fork, behind a feature flag), so web components keep their own styles and slots instead of the light-DOM shim; merged, with the Blitz pin at 8e7c0e3f.
 - `js-intl-native`: Native Intl in the engine (✔ done · unrated). Date, number, list and time-zone formatting (Intl) now comes from native code, English first, instead of a script polyfill that costs about 18 MB of memory on Home Assistant; merged.
+  - Review fixes: Gaza, Hebron and Havana keep their listed TZif transitions (tz.bin v2); native allocation caps and linear-time parsing of page input; lone surrogates read as U+FFFD; the tz NVS key sets Config::time_zone and, on the P4, libc TZ; formatting parity corners checked against Node (2026-12-04)
 
 </details>
 
@@ -543,7 +537,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 71 nodes (57 done, 7 next, 6 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 32 nodes (17 done, 4 next, 10 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 71 nodes (35 done, 2 in progress, 20 next, 7 blocked, 7 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 69 nodes (35 done, 2 in progress, 18 next, 7 blocked, 7 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 5 nodes (5 done)
 <!-- END GENERATED: tracks -->
