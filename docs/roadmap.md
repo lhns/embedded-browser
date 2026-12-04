@@ -287,7 +287,7 @@ flowchart TB
 | Boot the real firmware | ⛔ blocked | Boot the full firmware (Wi-Fi, HTTPS, display, touch) on a real board for the first time. |
 | S3 reboots using the flash store | ⚠ open | With the compiled-script store on flash, the S3 emulator reboots as soon as the engine thread uses it. |
 | Compiled-code store on the P4 | ▶ in progress | The Home Assistant memory plan assumes compiled code is kept in a store of at least 7.3 MB; a worker is building one layered store for the P4 that uses the SD card, else flash. |
-| HA features in the P4 firmware | ○ next | The real P4 firmware does not yet include the web-component, module and shadow-DOM support that Home Assistant's frontend needs; turn them on and see what they cost in flash. |
+| Modern web features in the P4 firmware | ○ next | The real P4 firmware does not yet include web components, ES modules and shadow DOM, which many sites use; turn them on and see what they cost in flash. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | Rust JS engines against QuickJS | ✔ done · mixed | The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts. |
 | QuickJS-ng as the JS engine | ✔ done · n/a | The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later. |
@@ -332,8 +332,8 @@ flowchart TB
 | Compiled-code memory census | ✔ done · unrated | Measured how much memory each way of keeping compiled code in flash would really save on Home Assistant: mapping the code headers and bytecode saves under 2 MB, less than the 3 MB bar, and the biggest design needs that one first. |
 | Store on SD, else flash | ✔ done · n/a | The owner decided that everything the browser stores goes on the SD card when there is one, and in flash otherwise. |
 | One storage layer | ✔ done · n/a | The owner decided on one layered store that tries the SD card and then flash without its users noticing; memory stays each user's own last resort. |
-| HA fit with real Shadow DOM | ○ next | Every Home Assistant memory figure so far was measured with the light-DOM stand-in; repeat the measurement with the real shadow DOM before saying Home Assistant fits. |
-| Run-time strings on HA | ○ next | Home Assistant creates 2.44 MB of text strings while it runs; look for a way to make them smaller. |
+| Memory cost of real Shadow DOM | ○ next | Memory figures so far were measured with the light-DOM stand-in for shadow DOM; measure what the real shadow DOM costs in memory, on the Home Assistant yardstick and the corpus pages. |
+| Run-time strings in page memory | ○ next | Pages create text strings while they run (2.44 MB on the Home Assistant yardstick); look for a way to make them smaller. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 | Cleanup pass over #96 to #116 | ○ next | A review-and-fix pass over the last batch of Home Assistant memory work, before the next release. |
 <!-- END GENERATED: plain-words -->
@@ -364,8 +364,8 @@ flowchart TB
 - `js-arena-block-placement`: Arena blocks fill fullest page first
 - `eng-defect-blitz-click-wall-clock`: Blitz double-click uses the wall clock
 - `eng-exp-password-double-tap`: Double tap in a password field
-- `js-ha-fit-real-shadow-dom`: HA fit with real Shadow DOM
-- `js-ha-run-time-strings`: Run-time strings on HA
+- `js-shadow-dom-memory-cost`: Memory cost of real Shadow DOM
+- `js-runtime-strings`: Run-time strings in page memory
 - `doc-cleanup-pr96-116`: Cleanup pass over #96 to #116
 
 **docker**
@@ -379,7 +379,7 @@ flowchart TB
 - `plat-defect-s3-flash-store-reboot`: S3 reboots using the flash store
 - `js-lazy-p4-time`: Lazy loading time on the P4
 - `js-intl-s3`: Native Intl on the ESP32-S3
-- `plat-ha-features-in-p4-firmware`: HA features in the P4 firmware
+- `plat-web-features-in-p4-firmware`: Modern web features in the P4 firmware
 <!-- END GENERATED: ready-now -->
 
 ## Running
