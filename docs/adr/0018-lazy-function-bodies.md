@@ -33,3 +33,9 @@ Date: 2026-12-03
 
 ## Amendment, 2026-12-03: the store on flash or SD
 The later step above is built (`js-store`, docs/js/j2-design.md section 21): with a store that pins entries and `Config::store_secret`, the blob is written to the `BlobStore`, pinned for the page's life and read in checked ranges (a MAC per KiB), a load reads only the function's own body, and the same entry serves later loads instead of a compile. A failed read stops the page's scripts and drops the entry. Without a store or secret the blob stays in RAM as decided here.
+
+## Amendment, 2026-12-04: pins decide eviction
+- **Owner decision (2026-12-04):** one generic rule instead of exceptions: a function's body stays while anything pins it, and eviction gives back exactly the bodies with no pin.
+- **Pins** (`js_function_pin`/`js_function_unpin` on the `JSFunctionBytecode`, a 16-bit count in the header's padding): every frame of the function holds one, running (`JS_CallInternal`) or suspended (a generator, async function or async generator, from `async_func_init` to `async_func_free`), and the writer holds one while it writes the function. A suspended frame also holds a reference to the bytecode, so its unpin reaches it when a cycle collection finalizes the function object first. The count saturates at 65 535 and then never falls: the body stays for good, never goes early.
+- **Replaces** the stack walk that marked running functions and the rule that never evicted generators and async functions: async bodies with no frame left now go like any other (docs/js/code-to-store.md item 4a; measured in docs/js/lazy-functions.md).
+- **For later steps:** whatever the function's record comes to own (cold header fields, the pool, nested headers, atoms) is dropped and rebuilt under the same rule: nothing pinned is touched.
