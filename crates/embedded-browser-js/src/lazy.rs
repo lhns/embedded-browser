@@ -1026,6 +1026,40 @@ pub(crate) mod tests {
         assert!(e.lazy_stats().loads > before.loads);
     }
 
+    /// A template's raw strings that equal their cooked strings are the same string (one
+    /// reference each), also after an eviction and a reload; escapes keep both.
+    #[test]
+    fn template_raw_strings_share_the_cooked_ones() {
+        let e = engine();
+        let src = r#"
+            function tag(s) { return s; }
+            globalThis.same = () => tag`aa${1}bb${2}cc`;
+            globalThis.esc = () => tag`x\n${1}yy`;
+            globalThis.s1 = same();
+            globalThis.s2 = esc();
+        "#;
+        let check = r#"[s1.raw.join('|'), s1.join('|'), s2.raw.join('|'), s2.join('|'),
+            Object.isFrozen(s1) + ',' + Object.isFrozen(s1.raw), s1.length, s1.raw.length,
+            (same() === s1) + ',' + (esc() === s2)].join(';')"#;
+        let want = "aa|bb|cc;aa|bb|cc;x\\n|yy;x\n|yy;true,true;3;3;true,true";
+        assert_eq!(run(&e, src, check), want);
+        #[cfg(feature = "js-code-census")]
+        {
+            // The census counts a string once however many references it has.
+            let census = |src: &str| {
+                let e = engine();
+                run(&e, src, "1");
+                e.code_census().cpool_str_count
+            };
+            let tag = "function tag(s) { return s; } globalThis.f = () => ";
+            // Equal pairs: 3 strings, not 6. The escape's pair stays two strings.
+            assert_eq!(census(&format!("{tag}tag`aa${{1}}bb${{2}}cc`; f();")), 3);
+            assert!(census(&format!("{tag}tag`x\\n${{1}}yy`; f();")) >= 2);
+        }
+        assert!(e.evict(true) >= 2);
+        assert_eq!(e.eval("x.js", check).unwrap(), want);
+    }
+
     #[test]
     fn cold_bodies_are_evicted_and_called_ones_kept() {
         let e = engine();
