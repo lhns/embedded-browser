@@ -199,3 +199,9 @@ Date: 2026-11-28
 - **Why:** with `js-shadow-dom` on, the P4 speed suite styled pages without a shadow root 6-14 % slower and cut them 26-41 % slower (PR #121). A feature should not slow pages that do not use it.
 - **Result (P4 QEMU instructions vs main):** cut back at parity; style +1-9 % (was +6-14 %, textpage worst); parse +2-3 % (unchanged). The rest is per-node checks that Stylo's sharing cache and Blitz's mutation walks make on every element (a pointer chase to the tree's root count); removing it needs a per-node flag or changes in Stylo.
 - **Bump rule:** as for Blitz above.
+
+## Amendment, 2026-12-04: a node flag for pages with shadow roots
+- **Blitz patch, pin now `371deeb56ec41c3c227c4de46937b4d91b65a200`** (blitz-dom; branch `shadow-dom-perf-2`, one commit on `shadow-dom-perf` (`2458c361`)): `NodeFlags::IN_SHADOW_PAGE`, a free bit set on every node once the tree has had a shadow root, lets the shadow-aware hooks skip the tree's root count (a load through the node's tree pointer) on every call. `:defined` skips the name scan for static atoms; `insert_damage_box_owner` indexes once. Behind `blitz-dom/shadow-dom`; `Node` does not grow.
+- **Wiring:** the same Blitz pin in the root manifest and every board manifest (`scripts/check-pins.py`).
+- **Why:** the amendment above left style +1-9 % and parse +2-3 % on pages without shadow roots (P4 QEMU); those hooks run per element in Stylo's sharing cache and in the parser's dirty and damage walks.
+- **Bump rule:** as for Blitz above.
