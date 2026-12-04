@@ -60,5 +60,5 @@ Extends: [ADR 0018](0018-lazy-function-bodies.md). Design and measured bounds: [
   - the atoms depend on their speed.
 - **Calls get one more pointer load** (the record behind the stub). The JS corpus's event times in `cross-p4` (not gated) show it. Reloads also rebuild the pool entries that were given back, where today they skip the pool, and the reload bench measures that.
 - About 200 `b->field` sites in `quickjs.c` change, all under `QJS_LAZY_FUNCTIONS`. With the define off, the C is stock.
-- `Function.prototype.fileName`, `lineNumber` and `columnNumber` (fork getters) load the record.
+- `Function.prototype.fileName`, `lineNumber` and `columnNumber` (fork getters) load the record, so on an evicted function they can now throw (the store unreadable, or out of memory), where they only read the header before.
 - Old store entries compile once more after the update.
