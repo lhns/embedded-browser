@@ -199,3 +199,9 @@ Date: 2026-11-28
 - **Why:** with `js-shadow-dom` on, the P4 speed suite styled pages without a shadow root 6-14 % slower and cut them 26-41 % slower (PR #121). A feature should not slow pages that do not use it.
 - **Result (P4 QEMU instructions vs main):** cut back at parity; style +1-9 % (was +6-14 %, textpage worst); parse +2-3 % (unchanged). The rest is per-node checks that Stylo's sharing cache and Blitz's mutation walks make on every element (a pointer chase to the tree's root count); removing it needs a per-node flag or changes in Stylo.
 - **Bump rule:** as for Blitz above.
+
+## Amendment, 2026-12-04: a function is a stub plus a record
+- **`lhns/quickjs-ng` `7334d9ff`** (branch `function-record`, one commit on `f81c8924`, under `QJS_LAZY_FUNCTIONS`): the `JSFunctionBytecode` is a stub (56 B on 32-bit, closure variables inline after it) and a `JSFunctionRecord` behind `b->rec` that holds the code, variables, counts, position, line table and source; for a sized record one block, given back whole at eviction. The lazy format is format 2: the header keeps what the stub holds, the body starts with every count and length, and each constant-pool entry has its own length. `lazy-record-test.c` is the targeted test (ADR 0025, chunk 1).
+- **`lhns/rquickjs` `25b2459f`** (branch `function-record`, one commit on `8ffbbfa5`): the submodule at `7334d9ff`.
+- **Pin:** `25b2459fa085c47acb75fd3496a7d3dd03308e58` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Why:** docs/js/code-to-store.md chunk 1, measured there ("Chunk 1, built and measured").

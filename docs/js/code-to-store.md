@@ -1,6 +1,6 @@
 # Code to the store: a lazy function is a stub plus a record
 
-Date: 2026-12-04. Status: design, with measured bounds. Only the census and the reload bench are built. Decision: [ADR 0025](../adr/0025-function-stub-and-record.md), which extends ADR 0018.
+Date: 2026-12-04. Status: chunk 1 built and measured ([below](#chunk-1-built-and-measured)); chunks 2 and 3 designed, with measured bounds. Decision: [ADR 0025](../adr/0025-function-stub-and-record.md), which extends ADR 0018.
 
 **Owner's goal:** less in RAM and more on the SD card, for every site, through **one storage layer**: the compiled-code store of j2-design section 21, SD then flash (ADR 0024, PR #117). No mapped partition and no second path. This replaces design C of [flash-code.md](flash-code.md) (ROM atoms and strings in a mapped partition).
 
@@ -231,6 +231,27 @@ Every chunk is done only when all of these pass:
   - Chunk 2 comes before 3: it needs no format change and has no flagged speed risk.
   - Chunk 3 is last, because it can fail its gate and then stops behind its flag.
   - 2a and 4a land first and independently.
+
+## Chunk 1, built and measured
+
+The stub and the record as section 1 lays them out, behind `QJS_LAZY_FUNCTIONS` (fork branch `function-record`, ADR 0009 amendment). With the define off the C is stock.
+- **Stub:** 56 B on 32-bit (a static assertion), the closure variables inline after it (`js_closure_vars(b)` is `b + 1`). **Record:** 48 B; for a sized record one block with its variables, code, line table and kept source after it, given back whole at eviction. Code paths read the moved fields through `JS_BREC(b)`, which is `b` itself with the define off.
+- **Format 2** (`code_cache.rs` `FORMAT` 2, the blob's version byte `BC_VERSION_LAZY` changed too): the header keeps the flags, name, `defined_arg_count` and the closure variables; the body begins with every count and length (arguments, variables, stack, var refs, pool, code, and with debug the file, line, column, line-table and source lengths); each pool entry has its own LEB128 length. A reload after an eviction already skips the kept pool entry by entry with those lengths.
+- **Not one block:** a top level read from a sized record (a lazy script's or module's) is stub, record and pool as three blocks like any lazy function, since its sizes are only known once its body is read (ADR 0025 note).
+- **The getters** `fileName`, `lineNumber` and `columnNumber` read the record, loading it if it was evicted.
+
+**ha-fit** (composed `store,intl,idb,strips`, `--features ha-fit-native-intl,ha-fit-shadow-dom`, wasm32 in Node 26 in a Linux container, each build with its own primed store, the same cap before and after: 30.5 MB at 125 entities, 32 at 500). Before is `main` at `eb16b58` (2a and 4a in). MB:
+
+| | TLSF peak | TLSF at rest | TLSF high-water | requested peak / at rest | QuickJS malloc at rest |
+|---|---|---|---|---|---|
+| 125, before | 26.18 | 25.83 | 27.09 | 25.71 / 25.49 | 15.66 |
+| 125, chunk 1 | **25.30** (−0.88) | **24.92** (−0.91) | 26.62 | 24.83 / 24.58 | 14.81 |
+| 500, before | 27.23 | 26.71 | 27.94 | 26.74 / 26.35 | 16.51 |
+| 500, chunk 1 | **26.47** (−0.76) | **25.91** (−0.80) | 27.56 | 25.98 / 25.55 | 15.65 |
+
+- **Memory gate met:** the TLSF peak falls by 0.88 and 0.76 MB, 111 % and 96 % of the census's 0.79 MB; the high-water mark falls too. More than the census at 125 entities: the record's one block replaces three blocks per loaded body.
+- **Store reads per push and tap** (`ha-fit-pressure-at`, the cumulative `bodies read`): 125 entities 382 / 623 before, 383 / 626 after; 500 entities 501 / 840 before, 501 / 842 after. The census's 380 / 598 and 488 / 802 were taken on its own build; these pairs are on the same build and tapes. **Up by 1 to 3 per interaction**, and load reads by 59 and 61: the counts moved into the body make about 430 more bodies reach the 64-byte `min_size` (headers at the load 11 401 → 11 835 at 125 entities, 11 402 → 11 837 at 500), so they are read on their own first call instead of with their parent. Not tuned (owner's call).
+- **Checks:** probes, nodes (5 996 / 6 170), the push and the dialog as before; refused 0, problems 0.
 
 ## Measured bounds (the census)
 
