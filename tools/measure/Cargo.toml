@@ -28,6 +28,9 @@ ha-fit = [
 # `ha-fit` with the engine's native English `Intl` (js-intl, ADR 0021) in place of the test-only
 # `intl` shim: build with this feature and `--methods` without `intl` (the shim is then skipped).
 ha-fit-native-intl = ["ha-fit", "embedded-browser-js/js-intl"]
+# `ha-fit` with real Shadow DOM in the engine (js-shadow-dom, ADR 0020) in place of the host's
+# light-DOM shim; the probes walk into open shadow roots.
+ha-fit-shadow-dom = ["ha-fit", "embedded-browser-js/js-shadow-dom"]
 # `ha-fit` with the fork's code memory census (docs/js/flash-code.md chunk 0): prints the census at
 # the peak and at rest. Off by default; the sampling adds a few KB of transient allocations.
 ha-fit-code-census = ["ha-fit", "embedded-browser-js/js-code-census"]

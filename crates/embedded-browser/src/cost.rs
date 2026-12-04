@@ -435,6 +435,51 @@ pub(crate) fn page_counts(doc: &BaseDocument) -> PageCounts {
     c
 }
 
+/// Shadow DOM state of a page, for measurement tools (`ha-fit`, docs/js/ha-fit.md).
+#[doc(hidden)]
+#[cfg(all(feature = "alloc-tag", feature = "shadow-dom"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShadowCounts {
+    /// Shadow roots and `<slot>`s in the document.
+    pub roots: usize,
+    pub slots: usize,
+    /// Live constructed sheets.
+    pub sheets: usize,
+    /// Distinct sheet lists of roots (each its own cascade data), and their selectors.
+    pub cascade_lists: usize,
+    pub cascade_selectors: usize,
+    /// The `:host-context()` registry (the fork's estimate).
+    pub host_context_bytes: usize,
+    /// What the facade charges the constructed sheets, and the cascade data and registry.
+    pub sheet_charge: usize,
+    pub styles_charge: usize,
+}
+
+#[cfg(all(feature = "alloc-tag", feature = "shadow-dom"))]
+pub(crate) fn shadow_counts(doc: &BaseDocument) -> ShadowCounts {
+    let stats = doc.shadow_cascade_stats();
+    let mut c = ShadowCounts {
+        sheets: doc.constructed_sheet_count(),
+        cascade_lists: stats.entries,
+        cascade_selectors: stats.selectors,
+        host_context_bytes: doc.host_context_bytes(),
+        ..ShadowCounts::default()
+    };
+    // Light plus shadow from the document (the slab also holds detached nodes, such as
+    // template contents).
+    let mut stack = vec![doc.root_node().id];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else {
+            continue;
+        };
+        c.roots += usize::from(node.is_shadow_root());
+        c.slots += usize::from(node.is_slot());
+        stack.extend(node.children.iter().copied());
+        stack.extend(doc.shadow_root_of(id));
+    }
+    c
+}
+
 /// Where a styled tree is cut.
 pub(crate) struct Cut {
     /// The first node not kept whole (it goes, with everything after it).
