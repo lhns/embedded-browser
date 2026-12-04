@@ -231,6 +231,20 @@ impl QuickJsHost {
         self.page.as_ref().map_or(0, |p| p.engine.lazy().hits())
     }
 
+    /// Code memory by category (feature `js-code-census`), for measurement tools.
+    #[cfg(feature = "js-code-census")]
+    #[doc(hidden)]
+    pub fn code_census(&self) -> Option<crate::census::CodeCensus> {
+        self.page.as_ref().map(|p| p.engine.code_census())
+    }
+
+    /// See `QuickJs::code_body_bytes_ptr`.
+    #[cfg(feature = "js-code-census")]
+    #[doc(hidden)]
+    pub fn code_body_bytes_ptr(&self) -> Option<*const i64> {
+        self.page.as_ref().map(|p| p.engine.code_body_bytes_ptr())
+    }
+
     /// The JS heap in use, by the engine's own accounting.
     pub fn heap_bytes(&self) -> Option<usize> {
         self.page.as_ref().map(|p| p.engine.heap().current)

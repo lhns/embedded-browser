@@ -5,6 +5,8 @@
 use std::time::Duration;
 
 mod alloc;
+#[cfg(feature = "js-code-census")]
+pub mod census;
 #[cfg(feature = "js-lazy-functions")]
 mod code_cache;
 mod host;

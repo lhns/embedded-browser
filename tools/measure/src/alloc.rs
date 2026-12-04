@@ -163,6 +163,8 @@ impl Counting {
             for (i, live) in LIVE.iter().enumerate() {
                 AT_PEAK[i].store(live.load(Relaxed), Relaxed);
             }
+            #[cfg(feature = "ha-fit-code-census")]
+            body::at_peak_update();
         }
     }
 }
@@ -379,6 +381,40 @@ pub fn snapshot() -> Snapshot {
         s.at_peak[i] = AT_PEAK[i].load(Relaxed);
     }
     s
+}
+
+/// The runtime's resident lazy body bytes at the allocator's peak instant: the counter is read
+/// where the peak is set (`ha-fit-code-census`).
+#[cfg(feature = "ha-fit-code-census")]
+pub mod body {
+    use std::sync::atomic::{AtomicI64, AtomicPtr, Ordering::Relaxed};
+
+    static PTR: AtomicPtr<i64> = AtomicPtr::new(std::ptr::null_mut());
+    static AT_PEAK: AtomicI64 = AtomicI64::new(-1);
+
+    /// Watches the counter at `p` (null: none; call before the runtime is dropped).
+    pub fn watch(p: *const i64) {
+        PTR.store(p.cast_mut(), Relaxed);
+    }
+
+    pub(super) fn at_peak_update() {
+        let p = PTR.load(Relaxed);
+        if !p.is_null() {
+            // SAFETY: the engine thread owns the runtime; `watch(null)` precedes its drop.
+            AT_PEAK.store(unsafe { *p }, Relaxed);
+        }
+    }
+
+    /// The body bytes when the peak was last raised (-1: never watched).
+    pub fn at_peak() -> i64 {
+        AT_PEAK.load(Relaxed)
+    }
+}
+
+/// The peak live total so far (cheap: one load).
+#[cfg(feature = "ha-fit-code-census")]
+pub fn peak_now() -> isize {
+    PEAK.load(Relaxed)
 }
 
 /// Restart peak tracking from the current live total.

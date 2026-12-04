@@ -166,3 +166,12 @@ Date: 2026-11-28
 - **Wiring:** the same Blitz pin in the root manifest and every board manifest (`scripts/check-pins.py`).
 - **Why:** ADR 0020; the review of PR #101 (docs/js/shadow-dom.md).
 - **Bump rule:** as for Blitz above.
+
+## Amendment, 2026-12-04: code census
+- **`lhns/quickjs-ng` `4e9bf707`** (branch `code-census`, three commits on `15fa0d8`, under `QJS_CODE_CENSUS`, off by default):
+  - `JS_ComputeCodeCensus()`: function headers, closure variables, resident variable definitions, constant-pool slots and strings (also those of tagged templates' string arrays), resident bytecode, line tables and source, the lazy blobs' atom tables, and the atoms split into those code refers to and the others;
+  - a counter of resident lazy body bytes with a high-water mark (updated at body read, eviction and free), and `JS_CodeBodyBytesPtr()` so a tool can read it at an instant of its own.
+  - With the define off nothing is compiled in.
+- **`lhns/rquickjs` `5f30d623`** (branch `code-census`): `rquickjs-sys` feature `code-census`, and the submodule at `4e9bf707`.
+- **Pin:** `5f30d62325ba1b2586b3d6ab99b781a881f94f49` in the root manifest and every board manifest (`scripts/check-pins.py`). No upstream contact. Only `embedded-browser-js/js-code-census` (measurement) turns the define on.
+- **Why:** docs/js/flash-code.md chunk 0 replaces its derived numbers with measured ones (docs/js/ha-fit.md, "Code census").

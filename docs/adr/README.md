@@ -24,3 +24,4 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0020](0020-shadow-dom-in-the-blitz-fork.md) | Shadow DOM in the Blitz fork (re-lands closed PR #89's 0017 without its HA parts; walk table: [docs/js/shadow-dom.md](../js/shadow-dom.md)) | Proposed |
 | [0021](0021-native-intl-english-with-current-rules-zones.md) | Native Intl: hand-written English, a current-rules zone table in flash | Proposed |
 | [0022](0022-compact-arenas.md) | Compact arenas: QuickJS's small blocks without a header | Proposed |
+| [0023](0023-code-constants-from-flash.md) | Code constants from flash: measure first, map only if it pays (design: [docs/js/flash-code.md](../js/flash-code.md)) | Proposed |
