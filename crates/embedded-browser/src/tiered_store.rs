@@ -19,6 +19,7 @@
 //! lookup are removed. Entries without the header (an older layout) are misses.
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use crate::blob::{BlobStore, Class, PinnedBlob, Put};
 
@@ -30,6 +31,8 @@ const SEQ_KEY: &str = "tier.seq";
 pub const STAMP_BLOCK: u64 = 1024;
 /// Keys remembered by tier.
 const LOCATED_MAX: usize = 512;
+/// How long a tier that failed is left alone before the next call tries it again.
+pub const RETRY: Duration = Duration::from_secs(30);
 
 pub struct TieredStore {
     tiers: Vec<Box<dyn BlobStore>>,
@@ -41,6 +44,11 @@ pub struct TieredStore {
     /// bucket; a lookup cache only, emptied at [`LOCATED_MAX`] keys (the next lookup of a key
     /// asks the tiers again), so it never holds more than 17 KB of buckets.
     located: HashMap<u64, u8>,
+    /// Per tier, until when it is skipped: set when a write fails (a pulled card) or a copy the
+    /// layer had located cannot be read. A dead card can take long to fail, so it is not asked on
+    /// every call; after [`RETRY`] the next call probes it again.
+    down: Vec<Option<Instant>>,
+    retry: Duration,
 }
 
 impl TieredStore {
@@ -54,19 +62,52 @@ impl TieredStore {
             .unwrap_or(0)
             .max(1);
         Self {
+            down: vec![None; tiers.len()],
             tiers,
             next,
             limit: next,
             located: HashMap::new(),
+            retry: RETRY,
         }
+    }
+
+    /// How long a failed tier is skipped (default [`RETRY`]).
+    pub fn with_retry(mut self, retry: Duration) -> Self {
+        self.retry = retry;
+        self
+    }
+
+    fn mark_down(&mut self, i: usize) {
+        self.down[i] = Some(Instant::now() + self.retry);
+        self.located.retain(|_, &mut t| usize::from(t) != i);
+    }
+
+    /// The tiers to skip now: those marked down whose time has not come. One whose time has
+    /// come is cleared, so this call probes it.
+    fn skipped(&mut self) -> Vec<bool> {
+        let now = Instant::now();
+        self.down
+            .iter_mut()
+            .map(|d| match *d {
+                Some(until) if now < until => true,
+                Some(_) => {
+                    *d = None;
+                    false
+                }
+                None => false,
+            })
+            .collect()
     }
 
     fn stamp(&mut self) -> u64 {
         if self.next >= self.limit {
             self.limit = self.next + STAMP_BLOCK;
             let mark = self.limit.to_le_bytes();
-            for t in &mut self.tiers {
-                t.put(SEQ_KEY, &mark, Class::Data);
+            let skip = self.skipped();
+            for i in 0..self.tiers.len() {
+                if !skip[i] && self.tiers[i].put(SEQ_KEY, &mark, Class::Data) == Put::Failed {
+                    self.mark_down(i);
+                }
             }
         }
         self.next += 1;
@@ -136,7 +177,7 @@ fn parse(h: &[u8]) -> Option<u64> {
 
 impl BlobStore for TieredStore {
     fn get(&mut self, key: &str) -> Option<Vec<u8>> {
-        let mut skip = vec![false; self.tiers.len()];
+        let mut skip = self.skipped();
         while let Some(i) = self.locate(key, &skip) {
             if let Some(mut v) = self.tiers[i].get(key)
                 && parse(&v).is_some()
@@ -144,6 +185,7 @@ impl BlobStore for TieredStore {
                 v.drain(..HEADER);
                 return Some(v);
             }
+            self.mark_down(i);
             self.located.remove(&hash(key));
             skip[i] = true;
         }
@@ -165,23 +207,22 @@ impl BlobStore for TieredStore {
         // put (the store's class order) and is not skipped, so flash only sees what the card
         // cannot take for being missing or failing.
         let mut kept = None;
-        for i in 0..self.tiers.len() {
+        let skip = self.skipped();
+        for i in (0..self.tiers.len()).filter(|&i| !skip[i]) {
             match self.tiers[i].put_parts(key, &all, class) {
                 Put::Stored => {
                     kept = Some(i);
                     break;
                 }
                 Put::Full => return Put::Full,
-                Put::Failed => {}
+                Put::Failed => self.mark_down(i),
             }
         }
         let Some(kept) = kept else {
             return Put::Failed;
         };
-        for (i, t) in self.tiers.iter_mut().enumerate() {
-            if i != kept {
-                t.remove(key);
-            }
+        for i in (0..self.tiers.len()).filter(|&i| i != kept && !skip[i]) {
+            self.tiers[i].remove(key);
         }
         self.remember(key, kept);
         Put::Stored
@@ -189,18 +230,25 @@ impl BlobStore for TieredStore {
 
     fn remove(&mut self, key: &str) {
         self.located.remove(&hash(key));
-        for t in &mut self.tiers {
-            t.remove(key);
+        let skip = self.skipped();
+        for i in (0..self.tiers.len()).filter(|&i| !skip[i]) {
+            self.tiers[i].remove(key);
         }
     }
 
     fn pin(&mut self, key: &str) -> Option<Box<dyn PinnedBlob>> {
-        let mut skip = vec![false; self.tiers.len()];
+        let mut skip = self.skipped();
         while let Some(i) = self.locate(key, &skip) {
+            // A tier that cannot pin at all says so with `None`, which is not a failure; one
+            // that pins and then cannot read the header is.
             if let Some(mut p) = self.tiers[i].pin(key) {
                 let mut h = [0u8; HEADER];
-                if p.len() >= HEADER as u64 && p.read_at(0, &mut h) && parse(&h).is_some() {
-                    return Some(Box::new(Shifted(p)));
+                if p.len() >= HEADER as u64 && p.read_at(0, &mut h) {
+                    if parse(&h).is_some() {
+                        return Some(Box::new(Shifted(p)));
+                    }
+                } else {
+                    self.mark_down(i);
                 }
             }
             self.located.remove(&hash(key));
@@ -244,6 +292,8 @@ mod tests {
         down: Rc<Cell<bool>>,
         full: Rc<Cell<bool>>,
         pins: bool,
+        /// Calls made to the tier, of any kind.
+        calls: Rc<Cell<u32>>,
     }
 
     struct MemPin(Vec<u8>);
@@ -263,9 +313,11 @@ mod tests {
 
     impl BlobStore for Tier {
         fn get(&mut self, key: &str) -> Option<Vec<u8>> {
+            self.calls.set(self.calls.get() + 1);
             (!self.down.get()).then(|| self.map.borrow().get(key).cloned())?
         }
         fn put(&mut self, key: &str, value: &[u8], _class: Class) -> Put {
+            self.calls.set(self.calls.get() + 1);
             if self.down.get() {
                 return Put::Failed;
             }
@@ -276,11 +328,13 @@ mod tests {
             Put::Stored
         }
         fn remove(&mut self, key: &str) {
+            self.calls.set(self.calls.get() + 1);
             if !self.down.get() {
                 self.map.borrow_mut().remove(key);
             }
         }
         fn pin(&mut self, key: &str) -> Option<Box<dyn PinnedBlob>> {
+            self.calls.set(self.calls.get() + 1);
             if !self.pins {
                 return None;
             }
@@ -319,7 +373,7 @@ mod tests {
     #[test]
     fn a_failing_tier_falls_through_but_a_full_one_does_not_spill() {
         let (sd, flash) = pair();
-        let mut s = store(&sd, &flash);
+        let mut s = store(&sd, &flash).with_retry(Duration::ZERO);
         // A card that is full evicts on the card (its own business); flash is left alone.
         sd.full.set(true);
         assert_eq!(s.put("k", b"a", Class::Cache), Put::Full);
@@ -444,5 +498,43 @@ mod tests {
             Some(&b"x"[..]),
             "found again by asking the tiers"
         );
+    }
+
+    #[test]
+    fn a_failed_tier_is_skipped_and_probed_again_after_the_backoff() {
+        let (sd, flash) = pair();
+        let mut s = store(&sd, &flash).with_retry(Duration::from_secs(3600));
+        assert!(s.put("a", b"1", Class::Cache).stored());
+        sd.down.set(true);
+        // The first write to the dead card fails and marks it down; flash takes it.
+        assert!(s.put("b", b"2", Class::Cache).stored());
+        let calls = sd.calls.get();
+        // Reads, pins, writes and removes no longer touch the card.
+        assert_eq!(s.get("b").as_deref(), Some(&b"2"[..]));
+        assert!(s.get("zz").is_none());
+        assert!(s.pin("b").is_none());
+        assert!(s.put("c", b"3", Class::Cache).stored());
+        s.remove("c");
+        assert_eq!(sd.calls.get(), calls, "a dead tier is not asked again");
+        // With no backoff the card is asked again, and answers once it is back.
+        let mut s = store(&sd, &flash).with_retry(Duration::ZERO);
+        assert!(s.put("d", b"4", Class::Cache).stored());
+        let failed = sd.calls.get();
+        assert!(failed > calls);
+        sd.down.set(false);
+        assert!(s.put("e", b"5", Class::Cache).stored());
+        assert!(has(&sd, "e"), "back on the card after the backoff");
+    }
+
+    #[test]
+    fn a_read_that_fails_after_a_scan_found_the_copy_marks_the_tier_down() {
+        let (sd, flash) = pair();
+        let mut s = store(&sd, &flash).with_retry(Duration::from_secs(3600));
+        assert!(s.put("a", b"1", Class::Cache).stored());
+        sd.down.set(true);
+        assert!(s.get("a").is_none());
+        let calls = sd.calls.get();
+        assert!(s.get("a").is_none());
+        assert_eq!(sd.calls.get(), calls);
     }
 }
