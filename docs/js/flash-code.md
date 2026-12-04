@@ -1,6 +1,8 @@
 # Code constants from flash: design
 
-Date: 2026-12-04. Status: design; chunk 0 (the census) measured, nothing else built. ADR: [0023](../adr/0023-code-constants-from-flash.md) (Proposed). Goal (owner, 2026-12-03, `js-decide-memory-margin`): Home Assistant's frontend under a safe ~24 MB on the P4, through general mechanisms only. The owner approved building "code constants mapped from flash"; this doc sizes it before any fork work.
+Date: 2026-12-04. Status: design; chunk 0 (the census) measured, nothing else built.
+
+**Superseded in part (2026-12-04):** the owner wants one storage layer (the compiled-code store, SD then flash) and no mapped partition, so design C (ROM atoms and constant strings in a mapped partition) is superseded by [code-to-store.md](code-to-store.md), which takes the same atoms and strings off RAM through the store and sizes lean headers (A) on the same census. B stays killed (below). ADR: [0023](../adr/0023-code-constants-from-flash.md) (Proposed). Goal (owner, 2026-12-03, `js-decide-memory-margin`): Home Assistant's frontend under a safe ~24 MB on the P4, through general mechanisms only. The owner approved building "code constants mapped from flash"; this doc sizes it before any fork work.
 
 Inputs: [ha-fit.md](ha-fit.md) (yardstick, census bound 7), [lazy-functions.md](lazy-functions.md) and ADR 0018 (header plus body), [compact-arenas.md](compact-arenas.md) and ADR 0022, [ha-stock-real-host.md](ha-stock-real-host.md) ("Read-only data in mapped flash", PR #107), j2-design.md section 21 (the compiled-code store, PR #96), the fork's `quickjs.c` at the pinned rquickjs rev `b41dcfc`.
 
@@ -122,6 +124,8 @@ Measured census (ha-fit.md, "Code census (measured)"): the composed row with nat
 - **Cost:** weeks of fork work in the interpreter's hot path, plus a new store and a partition change. It does not fit HA on the reference board's flash.
 
 ### C. B plus ROM code atoms
+
+*Superseded by [code-to-store.md](code-to-store.md) (items 2 and 3): atoms and pool entries released with the body and read back from the store, no mapping.*
 
 - **What:** the blob's atoms become immortal and are never refcounted, like the predefined atoms below `JS_ATOM_END`.
   - Either as atoms whose characters stay in the mapping (a new external-characters string kind: a RAM header with a pointer, saving the characters);
