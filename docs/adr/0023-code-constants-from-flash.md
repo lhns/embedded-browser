@@ -21,6 +21,8 @@ Date: 2026-12-04
   - the P4's flash MMU is its own (1 024 × 64 KB); the S3's is shared (512 entries);
   - HA's 7.3 MB store entry does not fit the ≤ 3.9 MB raw partition a 16 MB board leaves with a 12 MiB app slot.
 
+- **Chunk 0 result (2026-12-04, measured, PR for the code census):** composed row, native Intl, compact arenas, at the peak, 125 / 500 entities: A 0.59 to 0.79 MB, **B 1.92 / 1.96 MB**, C 2.42 to 3.31 / 2.46 to 3.36 MB; at rest B 1.81 / 1.83 MB. Constant strings in constant pools are 0.03 MB, not the 0.3 to 0.5 MB derived. By the rule below B and C are not built. The firmware also has no compiled-code store today: its page is 6.4 MB higher than the composed row (docs/js/ha-fit.md).
+
 ## Decision
 - **Measure before building.** Chunk 0 adds a code census to the fork and to `ha-fit-run`, at the peak and at rest. It reports per category: headers, constant header fields, closure variables, constant-pool slots, resident bytecode, line tables and `vardefs`, atoms split into headers, characters and tables, the atoms the blobs reference, and constant-pool strings. It runs on the composed row at 125 and 500 entities.
 - **B is built only if** its measured share at the peak is at least 3 MB **and** the owner provides flash room for HA's entry. B as designed in docs/js/flash-code.md:

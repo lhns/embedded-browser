@@ -25,6 +25,7 @@ Date: 2026-12-03. The owner's goal (ADR 0019) is Home Assistant's dashboard on t
 - **Code constants mapped from flash** has an upper bound of **4.2 MB**: function records 2.2 MB and atoms 1.9 MB at 500 entities, composed.
   - By the rule this is above the 3 MB kill number, so it qualifies.
   - My recommendation is to size the mappable part before building. A large share of the bound is GC-managed records and atoms that come from data, and keeping them in flash needs deep fork changes.
+- **Measured since (compact arenas, PR #109; the numbers above are from before it):** [the code census](#code-census-measured) splits the 4.2 MB bound by category at the peak and at rest, and [the rows without a compiled-code store](#without-a-compiled-code-store-what-the-p4-has-today) are the firmware as it stands. Composed with the store, the floors fall to 30.5 MB (125 entities) and 31.5 MB (500), with 27.15 and 28.38 MB at the peak with ESP-IDF's per-block cost; without a store the same page needs 37 and 38 MB (33.6 and 34.9 MB at the peak).
 - **A finding on the way:** the default user agent said Chrome 130. HA 2026.11 serves its modern build only to Chrome 132 or later; with Chrome 130 it served the ES5 build, which stops on the launch screen. The default is now Chrome 140 (`DEFAULT_USER_AGENT`), as in all runs here.
 
 
@@ -113,6 +114,62 @@ The two `native Intl` rows replace the `intl` shim with the engine's own English
 - **Pass checks hold:** probes, cards, states and nodes equal the uncapped run's (6 196 nodes and 1 524 elements at 125, 6 378 and 1 581 at 500), the push and the dialog work, refused 0, problems 0, no request missing from the tape.
 - **The pass line is unchanged:** 125 entities sits 1.1 MB under 29.6 MB at its peak; 500 sits 0.1 MB over at the peak and 0.3 MB under at rest. The native Intl costs +357 KB of P4 flash (PR #108), not heap.
 
+### Code census (measured)
+
+`measure ha-fit-run` and `measure ha-fit` print QuickJS's compiled-code memory by category (docs/js/flash-code.md, chunk 0), built with `--features ha-fit-native-intl,ha-fit-code-census`. Off by default and not compiled in: the fork's `JS_ComputeCodeCensus` (`QJS_CODE_CENSUS`, ADR 0009 amendment) and `QuickJsHost::code_census`.
+- **What it counts:**
+  - function headers (`JSFunctionBytecode`), closure variables, constant-pool slots, and the non-atom strings in constant pools;
+  - the resident bodies' bytecode, line tables and `vardefs`, with a **high-water counter** of resident body bytes kept by the fork at every read, eviction and free (exact, not sampled);
+  - atoms split into those code refers to (a function's name and file, its variables and closure variables, the atom operands of resident bytecode, and the atom table of every lazy blob, which holds a reference to each atom its bodies use) and all the others, each as headers and characters, plus the array and hash table.
+- **At the peak** means a sample taken whenever the allocator's peak had grown by 32 KB since the last sample (after each batch of ticks). The last sample is the census at the peak, to a tick: 26.84 MB against the run's 26.87 (125 entities), 28.07 against 28.08 (500). **At rest** is after the host evicts every idle body and collects, as in the other rows.
+- **Rows:** the composed configuration with native Intl (`store,intl,idb,strips`), searched again after compact arenas (PR #109): `page_heap` 30.5 MB at 125 entities and 31.5 MB at 500 (31.5 and 33 before #109). Peak / at rest, requested bytes: 26.87 / 26.53 MB at 125 (device, with the per-block cost: 27.15 / 26.81) and 28.08 / 27.68 at 500 (28.38 / 27.98).
+
+| category (MB) | count, 125 / 500 | 125 peak | 125 rest | 500 peak | 500 rest |
+|---|---|---|---|---|---|
+| function headers, 104 B | 18 692 / 18 818 | 1.85 | 1.85 | 1.87 | 1.87 |
+| closure variables, 8 B | 23 286 / 23 457 | 0.18 | 0.18 | 0.18 | 0.18 |
+| constant-pool slots, 8 B | 20 320 / 20 496 | 0.16 | 0.16 | 0.16 | 0.16 |
+| constant strings in pools (not atoms) | 610 / 622 | 0.03 | 0.03 | 0.03 | 0.03 |
+| `vardefs` of resident bodies, 20 B | | 0.18 | 0.15 | 0.20 | 0.15 |
+| resident bytecode | | 0.35 | 0.28 | 0.37 | 0.29 |
+| resident line tables | | 0.07 | 0.05 | 0.07 | 0.06 |
+| *resident bodies in all (code, lines, `vardefs`)* | 1 372 / 1 593 at the peak, 734 / 747 at rest | *0.59* | *0.47* | *0.62* | *0.48* |
+| atoms referenced by code: headers, 20 B | 24 934 / 25 036 | 0.67 | 0.67 | 0.67 | 0.67 |
+| atoms referenced by code: characters | | 0.50 | 0.50 | 0.50 | 0.50 |
+| all other atoms: headers | 7 864 / 8 627 | 0.21 | 0.21 | 0.23 | 0.22 |
+| all other atoms: characters | | 0.38 | 0.38 | 0.39 | 0.39 |
+| atom array and hash table | | 0.28 | 0.28 | 0.28 | 0.28 |
+| predefined atoms | 242 | 0.01 | 0.01 | 0.01 | 0.01 |
+| lazy blobs' atom tables (counted in the RAM above) | 55 966 / 56 230 entries, 251 blobs | 0.21 | 0.21 | 0.21 | 0.21 |
+
+High-water of resident body bytes over the run (the fork's counter of code, lines and `vardefs`): 1.76 MB at both sizes, against 0.59 MB at the sampled peak: bodies were resident in larger numbers between the eviction passes, when the heap was not at its peak.
+- **Against the derived census (flash-code.md, before this):**
+  - headers 1.85 MB at rest against 1.87 derived (the count is 18 692, not 18 900);
+  - resident bytecode 0.28 and line tables 0.05, as derived;
+  - atoms referenced by code are 1.17 MB with their headers (0.50 of it characters): 75 % of the atoms by count and 66 % of their bytes (the table apart); the others are 0.59 MB;
+  - **constant strings in constant pools are 0.03 MB, not the 0.3 to 0.5 MB estimated.** QuickJS pushes string literals as atoms, so Lit's template strings are among the code atoms above.
+- **At the cap the peak holds few bodies.** The page's pacer and eviction passes keep 1 372 of 18 692 bodies (0.59 MB) in RAM at the peak, 734 at rest. An uncapped run (no pressure, cold store, 125 entities) keeps 11 258 bodies resident at the end of the scenario: 1.80 MB of bodies, 0.97 MB of it bytecode. A mapped design gets its share where the cap forces eviction, so the peak share in the table is the one to use.
+- **Cost of measuring:** a census sample allocates about 5 KB (a bitmap with a bit per atom) while it runs, and the run's peak can include it; the committed rows above were searched with the census compiled in, with the floors as the other rows (30.5 and 31.5 MB, whole 0.5 MB steps).
+
+### Without a compiled-code store (what the P4 has today)
+
+The P4 firmware mounts no compiled-code store: its lazy blobs stay in the JS heap (6.4 MB here, against 0.11 MB with a store: method 2). `idb` also needs a store (its saving assumes values go to storage), so the honest row has neither. Same tapes, same search, native Intl (`--methods intl,idb,strips` and `--methods intl,strips`), compact arenas. MB, wasm32; peak / at rest, requested / device (with ESP-IDF's per-block cost, TLSF).
+
+| configuration | entities | `page_heap` | peak, requested / device | at rest, requested / device | JS heap |
+|---|---|---|---|---|---|
+| store, native Intl, `idb`, `strips` (composed, as above) | 125 | 30.5 | 26.87 / 27.15 | 26.53 / 26.81 | 18.32 |
+| no store: `intl,idb,strips` | 125 | 37 | 33.27 / 33.61 | 32.93 / 33.27 | 24.77 |
+| **no store: `intl,strips`** | 125 | **37.5** | **33.90 / 34.25** | **33.57 / 33.91** | 25.43 |
+| store, native Intl, `idb`, `strips` (composed, as above) | 500 | 31.5 | 28.08 / 28.38 | 27.68 / 27.98 | 19.05 |
+| no store: `intl,idb,strips` | 500 | 38 | 34.57 / 34.93 | 34.17 / 34.53 | 25.60 |
+| **no store: `intl,strips`** | 500 | **39** | **35.20 / 35.57** | **34.85 / 35.21** | 26.32 |
+
+- **Without a store the page needs 6.4 to 6.5 MB more at the peak** (33.27 against 26.87 at 125, 34.57 against 28.08 at 500, both with `idb`). That is the lazy blobs, 6.4 MB in RAM (0.11 MB of MAC tables and read window stay with a store).
+- **`idb` is worth 0.6 MB** (33.90 against 33.27 at 125, 35.20 against 34.57 at 500). The shim drops what a page writes, as a store would; with no store, the values would stay on the heap, so `intl,strips` is the row for the firmware as it is and `intl,idb,strips` the best case.
+- **Against the pass lines** (peak, requested bytes, `intl,strips`): 4.3 MB over 29.6 MB at 125 entities and 5.6 MB at 500, and 9.9 and 11.2 MB over the 24 MB safe line (10.25 and 11.57 with the per-block cost).
+- **The floors moved with PR #109** (compact arenas): the composed row's floor is 30.5 and 31.5 MB, from 31.5 and 33, and its peak 26.87 and 28.08 MB, from 28.14 and 29.41. The no-store rows have no earlier measurement here; the older "today" baseline (58 and 59.5 MB) had the polyfills in.
+- **The code census of the `intl,idb,strips` rows is the stored row's, to a byte** (18 692 headers, 24 934 code atoms, 1 372 bodies at the peak): where the blobs live does not change the functions or the eviction passes. Without `idb` the page has 18 662 functions and 34 430 atoms at 125 entities.
+
 ## Pricing: requested bytes and allocator overhead
 
 The yardstick counts **requested bytes**: each allocation's size as Rust's global allocator sees it. Three layers sit around them (125 entities, baseline at its floor; composed in brackets):
@@ -165,6 +222,9 @@ HA_FIT_DATA=<w> target/release/measure ha-fit --wasm <w>/m.wasm --tape <w>/e125.
 #    --methods: any of store, intl, idb, strips, eager; empty for the baseline
 #    bounds: HA_FIT_DATA=<w> node tools/measure/wasi-run.mjs <w>/m.wasm ha-fit-run --tape /data/e125.tape \
 #      --tokens /data/tokens.json --store /data/b --methods store,intl,idb,strips --bounds
+#    the code census (docs/js/flash-code.md chunk 0): add the feature `ha-fit-code-census` to both builds
+#    (`--features ha-fit-native-intl,ha-fit-code-census`); `ha-fit-run` then prints `ha-fit-code-census at=peak|end|rest`
+#    lines and a table
 ```
 
 Paths under `HA_FIT_DATA` are seen as `/data` inside the wasm run. Here it ran in a `node:current-bookworm-slim` container with a Linux build of `measure`; three things to know:
