@@ -18,8 +18,14 @@ impl embedded_browser::BlobStore for MapStore {
     fn get(&mut self, key: &str) -> Option<Vec<u8>> {
         self.0.borrow().get(key).cloned()
     }
-    fn put(&mut self, key: &str, value: &[u8]) {
+    fn put(
+        &mut self,
+        key: &str,
+        value: &[u8],
+        _class: embedded_browser::Class,
+    ) -> embedded_browser::Put {
         self.0.borrow_mut().insert(key.to_owned(), value.to_vec());
+        embedded_browser::Put::Stored
     }
     fn remove(&mut self, key: &str) {
         self.0.borrow_mut().remove(key);

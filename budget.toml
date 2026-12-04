@@ -1,7 +1,8 @@
 # Flash budgets for the firmware app images, checked by scripts/size-gate.sh in CI.
 # The image is the app binary written by `espflash save-image` (what goes into the factory partition).
-# Owner decision 2026-12-03: 12 MiB on both boards, for every image. The factory slot is 14 MiB and
-# there is no OTA, so 2 MiB stays as margin. This replaces the M0 plan's 8 MB target: the images as
+# Owner decision 2026-12-03: 12 MiB on both boards, for every image. The factory slot is 12 MiB since
+# 2026-12-04 (partitions.csv; the rest of the flash is the browser's `storage` partition, ADR 0024), so
+# the budget is the slot and a larger image fails the size gate and the link, with no OTA. This replaces the M0 plan's 8 MB target: the images as
 # they would ship were over it (docs/plat/firmware-size.md).
 
 [p4-function-ev]

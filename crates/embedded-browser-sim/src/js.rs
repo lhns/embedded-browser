@@ -160,7 +160,7 @@ pub fn seed_storage<S: BlobStore>(args: &[String], store: &mut S) -> Result<(), 
     }
     for (origin, items) in by_origin {
         let (key, blob) = embedded_browser_js::local_storage_entry(&origin, &items);
-        store.put(&key, &blob);
+        store.put(&key, &blob, embedded_browser::Class::Data);
     }
     Ok(())
 }

@@ -4,6 +4,9 @@
 //! against the certificate bundle; `.local` names resolve through lwIP's mDNS queries), the
 //! board's panel (components/eb_board) and GT911 touch.
 //!
+//! The browser's store is one layer over the SD card (if one mounts) and the `storage` flash
+//! partition (ADR 0024); each board's `eb_board_sd_mount` is its slot.
+//!
 //! **Compile-only**: these images exist so the flash budget is measured on what would ship
 //! (docs/plat/firmware-size.md). No board has run them. Everything that could be decided at
 //! compile time is read at run time instead (credentials, start page), so nothing on the
@@ -12,6 +15,7 @@
 use std::time::Duration;
 
 use embedded_browser::{Browser, Config, LogLine, Presented};
+use embedded_browser_esp::store::{Mounted, SdMount, mount_store, store_secret};
 use embedded_browser_esp::touch::{Gt911, TouchTracker};
 use embedded_browser_esp::{EspLcdPanel, EspNet, EspNetConfig, HeapReport, spawn_psram};
 use embedded_browser_js::{
@@ -36,6 +40,18 @@ unsafe extern "C" {
     ) -> sys::esp_err_t;
 }
 
+/// The board's SD slot (components/eb_board/eb_board.c).
+const SD: SdMount = {
+    unsafe extern "C" {
+        fn eb_board_sd_mount(
+            base: *const std::ffi::c_char,
+            total: *mut u64,
+            free: *mut u64,
+        ) -> sys::esp_err_t;
+    }
+    eb_board_sd_mount
+};
+
 pub struct Board {
     pub name: &'static str,
     pub config: Config,
@@ -58,6 +74,13 @@ pub fn run(mut board: Board) -> ! {
     let sysloop = EspSystemEventLoop::take().expect("event loop");
     let nvs = EspDefaultNvsPartition::take().expect("nvs partition");
     let settings = Settings::read(&nvs);
+    // Before Wi-Fi and the engine thread, on the main task: the secret (the radio's ADC use
+    // spoils the RNG's entropy source) and the volumes (formatting the flash partition writes
+    // flash, which the engine thread's PSRAM stack must not do).
+    board.config.store_secret = store_secret(nvs.clone())
+        .map_err(|e| println!("eb: store secret: {e}"))
+        .ok();
+    let mounted = mount_store(Some(SD), "storage");
     board.config.time_zone = settings.time_zone.clone();
     set_libc_time_zone(&settings.time_zone);
     // Kept for the whole run: dropping it stops Wi-Fi.
@@ -88,7 +111,7 @@ pub fn run(mut board: Board) -> ! {
         DEFAULT_JS_STACK
     });
     let engine = spawn_psram("engine", stack, move || {
-        engine(config, large_sites, panel, touch, &url)
+        engine(config, large_sites, panel, touch, &url, &mounted)
     })
     .expect("spawn engine thread");
     engine.join().expect("engine thread panicked");
@@ -99,14 +122,19 @@ pub fn run(mut board: Board) -> ! {
 fn engine(
     config: Config,
     large_sites: bool,
-    mut panel: EspLcdPanel, mut touch: Gt911<I2cDriver<'static>>, url: &str) {
+    mut panel: EspLcdPanel,
+    mut touch: Gt911<I2cDriver<'static>>,
+    url: &str,
+    mounted: &Mounted,
+) {
     let net = EspNet::new(EspNetConfig::default()).expect("start HTTP workers");
     let options = if large_sites {
         HostOptions::large_sites(&config.limits)
     } else {
         HostOptions::new(&config.limits)
     };
-    let mut browser = Browser::new(config, net).with_scripts(QuickJsHost::new(options));
+    let mut browser =
+        Browser::with_store(config, net, mounted.open()).with_scripts(QuickJsHost::new(options));
     browser.set_logger(|line: LogLine| println!("eb: log {:?}: {}", line.level, line.message));
     browser.load(url);
     println!("eb: loading {url}; heap {}", HeapReport::now());

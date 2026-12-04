@@ -14,7 +14,7 @@ use std::fmt::Write;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use embedded_browser::{BlobStore, PinnedBlob};
+use embedded_browser::{BlobStore, Class, PinnedBlob, Put};
 use rquickjs::Function;
 
 use crate::{Engine, QuickJs};
@@ -69,8 +69,9 @@ impl BlobStore for RamStore {
     fn get(&mut self, key: &str) -> Option<Vec<u8>> {
         self.0.get(key).map(|v| v.to_vec())
     }
-    fn put(&mut self, key: &str, value: &[u8]) {
+    fn put(&mut self, key: &str, value: &[u8], _class: Class) -> Put {
         self.0.insert(key.into(), Rc::new(value.to_vec()));
+        Put::Stored
     }
     fn remove(&mut self, key: &str) {
         self.0.remove(key);

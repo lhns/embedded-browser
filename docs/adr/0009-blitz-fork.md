@@ -176,6 +176,12 @@ Date: 2026-11-28
 - **Pin:** `5f30d62325ba1b2586b3d6ab99b781a881f94f49` in the root manifest and every board manifest (`scripts/check-pins.py`). No upstream contact. Only `embedded-browser-js/js-code-census` (measurement) turns the define on.
 - **Why:** docs/js/flash-code.md chunk 0 replaces its derived numbers with measured ones (docs/js/ha-fit.md, "Code census").
 
+## Amendment, 2026-12-04: pins decide eviction
+- **`lhns/quickjs-ng` `ec2e8d6a`** (branch `evict-suspendable`, one commit on `code-census` `4e9bf707`, under `QJS_LAZY_FUNCTIONS`): every frame of a function, running or suspended (generators, async functions, async generators), and the writer pin its body (`js_function_pin`/`js_function_unpin`, a saturating 16-bit count in the header's padding); `JS_EvictFunctionBodies` drops exactly the bodies with no pin, so async bodies with no frame left are evicted too. A suspended frame holds a marked reference to its bytecode for the unpin. `QJS_LAZY_STRESS` asserts at each pass that every reachable frame holds a pin; `lazy-pin-test.c` is the targeted test (ADR 0018, amendment 2026-12-04).
+- **`lhns/rquickjs` `7a2657c3`** (branch `evict-suspendable`): the submodule at `ec2e8d6a`.
+- **Pin:** `7a2657c35b69e337557949d62771d5faeabc2d5e` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Why:** docs/js/code-to-store.md item 4a: async and generator bodies stayed resident for good.
+
 ## Amendment, 2026-12-04: Shadow DOM's cost on pages without shadow roots
 - **Blitz patch, pin now `2458c361343dd0d56f542501db2b986b22555096`** (blitz-dom; branch `shadow-dom-perf`, one commit on `shadow-dom-review` (`8e7c0e3f`)):
   - the Stylo hooks Shadow DOM implements (flat-tree parent, `as_element`, `containing_shadow`, the traversal iterator) keep a one-branch fast path inline and move the shadow walk out of line, and the hottest are `inline(always)`: at the P4's `opt-level = "s"` they had grown past the inliner;

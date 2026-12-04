@@ -33,7 +33,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::blob::BlobStore;
+use crate::blob::{BlobStore, Class};
 use crate::net::{
     Message, Method, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind, header,
     is_http,
@@ -332,8 +332,9 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
         if r.body.len() > p.max_bytes || u32::try_from(r.body.len()).is_err() || !head.fits() {
             return;
         }
-        self.store.put(&body_key(&key), &r.body);
-        self.store.put(&head_key(&key), &head.encode());
+        self.store.put(&body_key(&key), &r.body, Class::Cache);
+        self.store
+            .put(&head_key(&key), &head.encode(), Class::Cache);
     }
 
     /// A 304 for a conditional request: the stored copy is current again.
@@ -350,7 +351,8 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
             head.etag = etag.replace('\n', " ");
         }
         if head.fits() {
-            self.store.put(&head_key(&key), &head.encode());
+            self.store
+                .put(&head_key(&key), &head.encode(), Class::Cache);
         }
         if body.len() > p.max_bytes {
             return Err(NetError::TooLarge);
