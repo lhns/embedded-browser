@@ -30,16 +30,18 @@ qemu = []
 # (docs/js/j2-design.md). `js-bench` adds the device measurement suite (docs/js/quickjs-emulated.md).
 # Page functions are read lazily (js-lazy-functions, ADR 0018; +5.8 KB of flash). A native
 # English `Intl` comes with it (js-intl, ADR 0021): the tables stay in flash, so sites skip
-# their polyfills' ~18 MB of heap.
-js = ["dep:embedded-browser-js", "embedded-browser-js/js-lazy-functions", "embedded-browser-js/js-intl", "embedded-browser-js/js-modules", "embedded-browser-js/js-web-components"]
+# their polyfills' ~18 MB of heap. Also on: js-modules, js-web-components (custom elements,
+# ElementInternals) and js-shadow-dom (ADR 0020), as boards/p4-function-ev-real ships them.
+js = ["dep:embedded-browser-js", "embedded-browser-js/js-lazy-functions", "embedded-browser-js/js-intl", "embedded-browser-js/js-modules", "embedded-browser-js/js-web-components", "embedded-browser-js/js-shadow-dom"]
 js-bench = ["js", "embedded-browser-js/bench"]
 # Lazy function bodies (ADR 0018): page functions start as headers and are read from the
 # script's bytecode on their first call.
 js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
-# ES modules and inserted scripts (docs/js/j2-design.md, section 19).
-js-modules = ["js", "embedded-browser-js/js-modules", "embedded-browser-js/js-web-components"]
+# ES modules and inserted scripts (docs/js/j2-design.md, section 19). On with `js`; the
+# separate features remain as aliases.
+js-modules = ["js", "embedded-browser-js/js-modules"]
 # Shadow DOM in the engine (ADR 0020, docs/js/shadow-dom.md): real roots, slots, scoped styles and
-# retargeted events for web components. Off by default until the owner decides.
+# retargeted events for web components. On with `js`.
 js-shadow-dom = ["js", "embedded-browser-js/js-shadow-dom"]
 # Speed estimate (docs/m1/p4-speed-estimate.md): after the hello page (and JS), the core
 # engine runs the corpus through its speed suite and prints per-phase times. Under QEMU

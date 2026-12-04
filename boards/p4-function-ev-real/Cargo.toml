@@ -25,10 +25,12 @@ large-sites = []
 embedded-browser = { path = "../../crates/embedded-browser", features = ["svg-path"] }
 embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
 # bindgen: rquickjs-sys ships no bindings for the ESP targets (scripts/esp-cc-env.sh sets it up).
-# js-lazy-functions: the P4's `js` turns it on (ADR 0018), and js-intl (the native English
-# `Intl`, ADR 0021). Modules and web components stay at their defaults (off), as in
-# boards/p4-function-ev.
-embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen", "js-lazy-functions", "js-intl", "js-modules", "js-web-components"] }
+# js-lazy-functions (ADR 0018), js-intl (the native English `Intl`, ADR 0021), js-modules (ES
+# modules, dynamic import), js-web-components (custom elements, ElementInternals, DOM traversal)
+# and js-shadow-dom (real Shadow DOM in the engine, ADR 0020; it replaces the shim's container).
+# The same set as the `js` feature of boards/p4-function-ev. Image sizes per feature:
+# docs/plat/firmware-size.md.
+embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen", "js-lazy-functions", "js-intl", "js-modules", "js-web-components", "js-shadow-dom"] }
 esp-idf-svc = "0.54"
 
 [build-dependencies]
