@@ -48,6 +48,9 @@ flowchart TB
     js_intl_native["✔ Native Intl in the<br/>engine"]
     js_decide_memory_margin{{"✔ Build both memory<br/>savings"}}
     js_quickjs_arena["✔ Smaller QuickJS<br/>memory blocks"]
+    js_code_census_measured[/"✔ Compiled-code memory<br/>census"/]
+    js_decide_store_sd_else_flash{{"✔ Store on SD, else<br/>flash"}}
+    js_decide_one_storage_layer{{"✔ One storage layer"}}
     js_defect_s3_gcc_mismatch>"⚠ Mixed GCC releases<br/>on the ESP32-S3"]
     js_j1_quickjs_on_p4[/"⛔ QuickJS on the P4<br/>board"/]
     js_j2_bytecode_cache["↷ Cache compiled<br/>scripts on storage"]
@@ -56,7 +59,7 @@ flowchart TB
     js_defect_noscript_shown>"⚠ Noscript text shows<br/>when scripts run"]
     js_j2_on_device["○ Scripts in the board<br/>firmware"]
     js_j2_hardware_targets[/"⛔ P4 script speed and<br/>soak"/]
-    js_j2_minimal_dom_apis["⛔ Scripts for small<br/>dashboard pages"]
+    js_j2_minimal_dom_apis["▶ Scripts for small<br/>dashboard pages"]
     js_j4_auto_mode["↷ Automatic local or<br/>remote mode"]
     js_decide_ha_general_features{{"✔ Home Assistant<br/>through general<br/>features"}}
     js_ha_real_fit["▶ Home Assistant's<br/>frontend fits the P4"]
@@ -79,6 +82,8 @@ flowchart TB
     js_intl_listformat_parts["○ ListFormat parts<br/>with huge lists"]
     js_intl_capped_number_precision["○ Long number text<br/>rounds as float"]
     js_arena_block_placement["○ Arena blocks fill<br/>fullest page first"]
+    js_ha_fit_real_shadow_dom[/"○ HA fit with real<br/>Shadow DOM"/]
+    js_ha_run_time_strings[/"○ Run-time strings on<br/>HA"/]
     js_no_js_in_v1 ~~~ js_j3_remote_mode
     js_host_spike ~~~ js_rust_engine_boa
     js_host_spike ~~~ js_rust_engine_nova
@@ -125,9 +130,13 @@ flowchart TB
     js_decide_time_zone_rules ~~~ js_intl_native
     js_decide_time_zone_rules ~~~ js_decide_memory_margin
     js_intl_native ~~~ js_quickjs_arena
-    js_decide_memory_margin ~~~ js_defect_s3_gcc_mismatch
-    js_decide_memory_margin ~~~ js_j1_quickjs_on_p4
-    js_quickjs_arena ~~~ js_j2_bytecode_cache
+    js_decide_memory_margin ~~~ js_code_census_measured
+    js_quickjs_arena ~~~ js_decide_store_sd_else_flash
+    js_code_census_measured ~~~ js_decide_store_sd_else_flash
+    js_decide_store_sd_else_flash ~~~ js_decide_one_storage_layer
+    js_decide_store_sd_else_flash ~~~ js_defect_s3_gcc_mismatch
+    js_decide_store_sd_else_flash ~~~ js_j1_quickjs_on_p4
+    js_decide_one_storage_layer ~~~ js_j2_bytecode_cache
     js_defect_s3_gcc_mismatch ~~~ js_j2_bytecode_cache
     js_j1_quickjs_on_p4 ~~~ js_j2_bytecode_cache
     js_j2_bytecode_cache ~~~ js_store
@@ -160,7 +169,10 @@ flowchart TB
     js_defect_meter_tlsf_undercount ~~~ js_intl_listformat_parts
     js_shadow_ledger_refit ~~~ js_intl_capped_number_precision
     js_shadow_style_refusal_visible ~~~ js_arena_block_placement
-    js_intl_listformat_parts ~~~ js_arena_block_placement
+    js_intl_listformat_parts ~~~ js_ha_fit_real_shadow_dom
+    js_intl_capped_number_precision ~~~ js_ha_run_time_strings
+    js_arena_block_placement ~~~ js_ha_run_time_strings
+    js_ha_fit_real_shadow_dom ~~~ js_ha_run_time_strings
     js_host_spike --> js_j3_remote_mode
     js_j3_remote_mode -.-> js_decide_ha_general_features
     js_host_spike --> js_rust_engine_boa
@@ -204,6 +216,10 @@ flowchart TB
     js_decide_time_zone_rules --> js_intl_native
     js_ha_fit_yardstick --> js_decide_memory_margin
     js_decide_memory_margin --> js_quickjs_arena
+    js_ha_fit_yardstick --> js_code_census_measured
+    js_ha_real_census --> js_code_census_measured
+    js_code_census_measured --> js_decide_store_sd_else_flash
+    js_decide_store_sd_else_flash --> js_decide_one_storage_layer
     js_quickjs_emulated --> js_defect_s3_gcc_mismatch
     js_quickjs_emulated --> js_j1_quickjs_on_p4
     js_j2_corpus_soak --> js_j2_bytecode_cache
@@ -233,6 +249,7 @@ flowchart TB
     js_lazy_functions --> js_lazy_p4_time
     js_web_components --> js_observers
     js_decide_memory_margin --> js_code_constants_flash
+    js_code_census_measured --> js_code_constants_flash
     js_intl_native --> js_date_local_time
     js_intl_native --> js_intl_flash_trim
     js_intl_native --> js_intl_s3
@@ -240,7 +257,9 @@ flowchart TB
     js_intl_native --> js_intl_listformat_parts
     js_intl_native --> js_intl_capped_number_precision
     js_quickjs_arena --> js_arena_block_placement
-    linkStyle 98,109 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    js_ha_fit_yardstick --> js_ha_fit_real_shadow_dom
+    js_code_census_measured --> js_ha_run_time_strings
+    linkStyle 105,116 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -255,15 +274,15 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class js_no_js_in_v1,js_engine_quickjs_ng,js_on_device_s3,js_decide_j2_design,js_decide_j2_s3_flash,js_decide_j2_s3_fonts,js_decide_slow_big_sites,js_decide_user_agent,js_decide_time_zone_rules,js_decide_memory_margin,js_decide_ha_general_features decided
+    class js_no_js_in_v1,js_engine_quickjs_ng,js_on_device_s3,js_decide_j2_design,js_decide_j2_s3_flash,js_decide_j2_s3_fonts,js_decide_slow_big_sites,js_decide_user_agent,js_decide_time_zone_rules,js_decide_memory_margin,js_decide_store_sd_else_flash,js_decide_one_storage_layer,js_decide_ha_general_features decided
     class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host mixed
     class js_j3_remote_mode,js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs,js_j2_bytecode_cache,js_j4_auto_mode dead
     class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review,js_defect_esphome_log_stop,js_defect_node_flood_slab succ
-    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_store unrated
+    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_code_census_measured,js_store unrated
     class js_defect_s3_gcc_mismatch,js_defect_noscript_shown,js_defect_p4_js_stack,js_defect_meter_tlsf_undercount finding
-    class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_j2_minimal_dom_apis,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time,js_code_constants_flash blocked
-    class js_j2_on_device,js_lazy_header_trim,js_lazy_atoms,js_lazy_p4_time,js_observers,js_date_local_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_shadow_ledger_refit,js_shadow_style_refusal_visible,js_intl_listformat_parts,js_intl_capped_number_precision,js_arena_block_placement next
-    class js_ha_real_fit inprog
+    class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time,js_code_constants_flash blocked
+    class js_j2_on_device,js_lazy_header_trim,js_lazy_atoms,js_lazy_p4_time,js_observers,js_date_local_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_shadow_ledger_refit,js_shadow_style_refusal_visible,js_intl_listformat_parts,js_intl_capped_number_precision,js_arena_block_placement,js_ha_fit_real_shadow_dom,js_ha_run_time_strings next
+    class js_j2_minimal_dom_apis,js_ha_real_fit inprog
 ```
 <!-- END GENERATED: track-js -->
 
@@ -302,7 +321,7 @@ flowchart TB
 | `js-j2-on-device` | Scripts in the board firmware | feature | docker | next | unrated |  |  | js-j2-corpus-soak, js-j2-net-streams |  |  |  |  |
 | `js-j2-hardware-targets` | P4 script speed and soak | experiment | hardware | blocked | unrated |  |  | js-j2-on-device, js-j1-quickjs-on-p4 |  |  |  |  |
 | `js-j2-bytecode-cache` | Cache compiled scripts on storage | feature | host | abandoned | superseded | 2026-12-02 | 2026-12-03 | js-j2-corpus-soak, js-j1-quickjs-on-p4 | js-store |  |  | PR #96 |
-| `js-j2-minimal-dom-apis` | Scripts for small dashboard pages | feature | host | blocked | unrated |  |  | js-j2-on-device, js-j2-hardware-targets, eng-select-and-range-inputs |  |  |  |  |
+| `js-j2-minimal-dom-apis` | Scripts for small dashboard pages | feature | host | in-progress | unrated |  |  | js-j2-on-device, js-j2-hardware-targets, eng-select-and-range-inputs |  |  |  |  |
 | `js-j3-remote-mode` | Remote browser mode | feature | docker | abandoned | superseded | 2026-11-27 | 2026-12-03 | js-host-spike | js-decide-ha-general-features |  |  | docs/adr/0019-home-assistant-through-general-browser-features.md |
 | `js-j4-auto-mode` | Automatic local or remote mode | feature | host | abandoned | superseded | 2026-11-27 | 2026-12-03 | js-j2-minimal-dom-apis, js-j3-remote-mode | js-decide-ha-general-features |  |  | docs/adr/0019-home-assistant-through-general-browser-features.md |
 | `js-defect-node-flood-slab` | Script node floods passed the cap | defect | host | done | unrated | 2026-12-02 | 2026-12-02 | js-j2-corpus-soak |  |  | Element count capped; slab growth charged | PR #78; crates/embedded-browser/src/dom.rs |
@@ -320,7 +339,7 @@ flowchart TB
 | `js-lazy-header-trim` | Slimmer lazy function headers | feature | host | next | unrated |  |  | js-lazy-functions |  |  |  | PR #95 |
 | `js-lazy-atoms` | Load atoms on demand | feature | host | next | unrated |  |  | js-lazy-functions |  |  |  | PR #95 |
 | `js-lazy-p4-time` | Lazy loading time on the P4 | experiment | docker | next | unrated |  |  | js-lazy-functions |  |  |  | PR #95 |
-| `js-ha-real-fit` | Home Assistant's frontend fits the P4 | feature | host | in-progress | unrated | 2026-12-03 |  | js-lazy-functions, js-modules, js-web-components, js-decide-ha-general-features, js-store, js-ha-fit-yardstick, js-decide-memory-margin |  |  | 28.45 / 29.73 MB composed at 125 / 500 entities (P4 pass line: 24 MB safe, 29.6 MB without margin) | PR #97; PR #102; PR #106; PR #107; PR #109; PR #111; docs/js/ha-stock-real-host.md; docs/js/ha-fit.md |
+| `js-ha-real-fit` | Home Assistant's frontend fits the P4 | feature | host | in-progress | unrated | 2026-12-03 |  | js-lazy-functions, js-modules, js-web-components, js-decide-ha-general-features, js-store, js-ha-fit-yardstick, js-decide-memory-margin |  |  | 28.45 / 29.73 MB composed at 125 / 500 entities (P4 pass line: 24 MB safe, 29.6 MB without margin) | PR #97; PR #102; PR #106; PR #107; PR #109; PR #111; PR #116; docs/js/ha-stock-real-host.md; docs/js/ha-fit.md |
 | `js-intl-native` | Native Intl in the engine | feature | host | done | unrated | 2026-12-03 | 2026-12-04 | js-ha-real-measure, js-decide-time-zone-rules, doc-decide-english-first |  |  | +357,152 B P4 flash; replaces about 18 MB of HA polyfills | PR #108; docs/js/intl.md; docs/js/ha-stock-real-host.md; docs/adr/0021-native-intl-english-with-current-rules-zones.md |
 | `js-observers` | MutationObserver and ResizeObserver | feature | host | next | unrated |  |  | js-web-components |  |  |  | PR #97 |
 | `js-time-limits-per-board` | Script time limits per board | feature | host | done | unrated | 2026-12-03 | 2026-12-03 | js-modules |  |  |  | docs/js/j2-design.md; PR #100 |
@@ -331,7 +350,7 @@ flowchart TB
 | `js-decide-time-zone-rules` | Current-rules time zones | owner-decision | owner | done | n/a | 2026-12-03 | 2026-12-03 |  |  |  |  | owner decision 2026-12-03; docs/adr (ADR 0021, proposed in PR #108) |
 | `js-decide-memory-margin` | Build both memory savings | owner-decision | owner | done | n/a | 2026-12-03 | 2026-12-03 | js-ha-fit-yardstick |  |  |  | owner decision 2026-12-03; PR #109; docs/js/ha-fit.md |
 | `js-quickjs-arena` | Smaller QuickJS memory blocks | feature | host | done | unrated | 2026-12-03 | 2026-12-04 | js-lazy-functions, js-decide-memory-margin |  |  | about 1.3 MB saved on the Home Assistant yardstick, on the real espressif TLSF | PR #109; docs/adr/0022-compact-arenas.md; docs/js/compact-arenas.md |
-| `js-code-constants-flash` | Code constants read from flash | feature | host | blocked | unrated |  |  | js-decide-memory-margin, js-ha-fit-yardstick |  |  |  | PR #106; PR #107; PR #115; docs/js/ha-fit.md |
+| `js-code-constants-flash` | Code constants read from flash | feature | host | blocked | unrated |  |  | js-decide-memory-margin, js-ha-fit-yardstick, js-code-census-measured |  |  |  | PR #106; PR #107; PR #115; PR #116; docs/js/flash-code.md; docs/js/ha-fit.md |
 | `js-date-local-time` | Date uses the board time zone | feature | host | next | unrated |  |  | js-intl-native |  |  |  | PR #108; docs/js/intl.md |
 | `js-intl-flash-trim` | Trim the native Intl flash size | feature | host | next | unrated |  |  | js-intl-native |  |  |  | PR #108 |
 | `js-intl-s3` | Native Intl on the ESP32-S3 | feature | docker | next | unrated |  |  | js-intl-native |  |  |  | PR #108 |
@@ -342,6 +361,11 @@ flowchart TB
 | `js-intl-listformat-parts` | ListFormat parts with huge lists | feature | host | next | unrated |  |  | js-intl-native |  |  |  | PR #108; docs/js/intl.md |
 | `js-intl-capped-number-precision` | Long number text rounds as float | feature | host | next | unrated |  |  | js-intl-native |  |  |  | PR #108; docs/js/intl.md |
 | `js-arena-block-placement` | Arena blocks fill fullest page first | feature | host | next | unrated |  |  | js-quickjs-arena |  |  |  | PR #109; docs/adr/0022-compact-arenas.md; docs/js/compact-arenas.md |
+| `js-code-census-measured` | Compiled-code memory census | experiment | host | done | unrated | 2026-12-04 | 2026-12-04 | js-ha-fit-yardstick, js-ha-real-census |  |  | design B saves 1.92 / 1.96 MB at 125 / 500 entities, under the 3 MB threshold | PR #116; PR #115 (closed draft); docs/js/flash-code.md; docs/adr/0023-code-constants-from-flash.md; docs/js/ha-fit.md |
+| `js-decide-store-sd-else-flash` | Store on SD, else flash | owner-decision | owner | done | n/a | 2026-12-04 | 2026-12-04 | js-code-census-measured |  |  |  | owner decision 2026-12-04 |
+| `js-decide-one-storage-layer` | One storage layer | owner-decision | owner | done | n/a | 2026-12-04 | 2026-12-04 | js-decide-store-sd-else-flash |  |  |  | owner decision 2026-12-04 |
+| `js-ha-fit-real-shadow-dom` | HA fit with real Shadow DOM | experiment | host | next | unrated |  |  | eng-shadow-dom-upstream, js-ha-fit-yardstick |  |  |  | PR #101; docs/js/shadow-dom.md; docs/js/ha-fit.md |
+| `js-ha-run-time-strings` | Run-time strings on HA | experiment | host | next | unrated |  |  | js-code-census-measured |  |  |  | docs/js/flash-code.md; docs/js/ha-stock-real-host.md |
 
 ### Details per node
 
@@ -377,7 +401,7 @@ flowchart TB
 | `js-j2-on-device` | Scripts in the board firmware |  |  | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. | 2026-12-02: EspNet streams done in PR #79 (EventSource, WebSocket on tungstenite without its handshake feature, about +62 KB on the S3 js image, about 95 KB left; host-tested and QEMU-verified in a probe). Open: board wiring (FlashNet and Net wrappers forward the stream calls), the S3 gate with streams reachable, the corpus in both QEMUs, block_private in EspNet. Done when: EspNet implements streams (the WebSocket client chosen by measured S3 flash: tungstenite, the owner's Rust preference, unless the room rules it out, against esp_websocket_client; a streaming GET for SSE), the js feature wires QuickJsHost and the board's script policy, the S3 size gate checks the production js image within 8 MiB (budget unchanged), and the corpus runs in both QEMUs with P4 instruction counts for load and touch-to-pixel. |  |  |  |  |
 | `js-j2-hardware-targets` | P4 script speed and soak |  |  | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. | Done when: touch-to-pixel p95 <=100ms over the corpus taps and a 24 h soak without leaks pass on the P4 (docs/js/j2-design.md section 9). |  |  |  |  |
 | `js-j2-bytecode-cache` | Cache compiled scripts on storage | Owner decision 2026-12-03: any site's compiled scripts may be kept on SD or flash after the first load (not HA-specific); big sites may load slowly. |  | Keep compiled scripts on the SD card so pages load faster. | Replaced on 2026-12-03 by js-store: the owner decided that any site's compiled scripts may be kept on SD or flash, no longer only if the hardware shows compiling is too slow. |  |  |  |  |
-| `js-j2-minimal-dom-apis` | Scripts for small dashboard pages |  |  | Give scripts a small DOM and the web calls small dashboards use. | Done when: querySelector, attributes, text, classList, style, events, timers, fetch/XHR, WebSocket and EventSource work, unsupported APIs are stubbed and logged, the custom dashboard, Tasmota, ESPHome v1 and htmx pages work, touch-to-pixel p95 is <=100ms and a 24h soak passes. Design: docs/js/j2-design.md (ADR 0011, Proposed); the work is split into the js-j2-* chunks, and this node is done when they are. |  |  |  |  |
+| `js-j2-minimal-dom-apis` | Scripts for small dashboard pages |  |  | Give scripts a small DOM and the web calls small dashboards use. | Done when: querySelector, attributes, text, classList, style, events, timers, fetch/XHR, WebSocket and EventSource work, unsupported APIs are stubbed and logged, the custom dashboard, Tasmota, ESPHome v1 and htmx pages work, touch-to-pixel p95 is <=100ms and a 24h soak passes. Design: docs/js/j2-design.md (ADR 0011, Proposed); the work is split into the js-j2-* chunks, and this node is done when they are. Checked 2026-12-04: the DOM bindings (js-j2-dom-bindings), the network APIs (js-j2-network-apis) and the corpus soak (js-j2-corpus-soak: the four corpus pages, a simulated 24 h) are done on the host, so the criterion is not met only by hardware-bound work and one input feature: js-j2-on-device (next), js-j2-hardware-targets (touch-to-pixel p95 and a 24 h soak on a real P4, needs a board) and eng-select-and-range-inputs (next). Not superseded: the J2 design still stands. |  |  |  |  |
 | `js-j3-remote-mode` | Remote browser mode | Remote mode (J3) and automatic mode (J4) are out. |  | Show Home Assistant by streaming a real browser running on a server. This bypasses our renderer. | Out since the owner decision of 2026-12-03 (ADR 0019): the panel opens Home Assistant's own URL and its stock frontend is supported through general browser features. Original aim: a VNC-style client and a companion Chromium container with touch-to-visible p95 <=150ms. |  |  |  |  |
 | `js-j4-auto-mode` | Automatic local or remote mode | Remote mode (J3) and automatic mode (J4) are out. |  | Pick local or remote rendering for each site automatically. | Out with remote mode (ADR 0019). Original aim: route each origin to local or remote mode from detected customElements, attachShadow or canvas use. |  |  |  |  |
 | `js-defect-node-flood-slab` | Script node floods passed the cap |  | Element count capped; slab growth charged | Scripts could create so many page elements that memory ran out; now the number of elements is capped. | Facade creates were bounded by bytes only; the slab's doubling and tiny text nodes passed the cap. Fixed: dom_nodes slot cap, room for slab growth, 1,610 B per script text node, recount after a cut; node flood 10.82 to 8.55 MB, new attached flood 3.36 MB (S3 1.67 MB). |  |  |  |  |
@@ -395,7 +419,7 @@ flowchart TB
 | `js-lazy-header-trim` | Slimmer lazy function headers |  |  | Keep less debug data in the header each not-yet-loaded function leaves in memory. | Proposed in PR #95. Done when: header size drops and the HA frontend's heap at rest is re-measured. |  |  |  |  |
 | `js-lazy-atoms` | Load atoms on demand |  |  | Keep QuickJS's table of names (atoms) out of memory until a function needs them. | Proposed in PR #95. The HA frontend has 53,210 atoms (3.6 MB). |  |  |  |  |
 | `js-lazy-p4-time` | Lazy loading time on the P4 |  |  | Count instructions in the P4 emulator to see what lazy loading costs in time on the device. | Proposed in PR #95. Done when: QEMU instruction counts for start-up, a push and a tap, with and without lazy functions. |  |  |  |  |
-| `js-ha-real-fit` | Home Assistant's frontend fits the P4 |  | 28.45 / 29.73 MB composed at 125 / 500 entities (P4 pass line: 24 MB safe, 29.6 MB without margin) | Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has. | Stock HA 2026.11.3 renders login and the whole Overview in the simulator (26 hui-card). PR #97 measured 54.9 MB (32-bit) against about 29.6 MiB free. PR #106's replayed yardstick prices the memory methods: with the compiled-code store, built-in Intl, IndexedDB in the store and one-screen strips composed, 28.45 MB (125 entities) and 29.73 MB (500) at the peak, device-priced: 125 works without margin, 500 is on the line. PR #107: 500 entities cost only +0.52 MB; a test-only Intl shim alone gets the cap to 35 MB. PR #111 re-measured with the native Intl (js-intl-native, PR #108) in place of the shim: 28.43 / 29.73 MB, equal to the shim within 0.02 MB; the polyfills are skipped. PR #109 (compact arenas, merged) takes 1.3 MB more; device-real numbers (replayed through the espressif TLSF): 125 entities 26.90 MB at rest, 27.37 MB peak, 28.33 MB high-water; 500 entities 28.07 / 28.60 / 29.40 MB. Still open: layout (two-column sections, dialog centring), start-up time (45-126 s estimated on the P4). Done when: the Overview and a toggle work on the P4 within memory and the page time budget. Follow-ups: js-intl-native, js-quickjs-arena, js-code-constants-flash, eng-shadow-dom-upstream, eng-ha-layout-gaps, js-defect-p4-js-stack. |  |  |  |  |
+| `js-ha-real-fit` | Home Assistant's frontend fits the P4 |  | 28.45 / 29.73 MB composed at 125 / 500 entities (P4 pass line: 24 MB safe, 29.6 MB without margin) | Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has. | Stock HA 2026.11.3 renders login and the whole Overview in the simulator (26 hui-card). PR #97 measured 54.9 MB (32-bit) against about 29.6 MiB free. PR #106's replayed yardstick prices the memory methods: with the compiled-code store, built-in Intl, IndexedDB in the store and one-screen strips composed, 28.45 MB (125 entities) and 29.73 MB (500) at the peak, device-priced: 125 works without margin, 500 is on the line. PR #107: 500 entities cost only +0.52 MB; a test-only Intl shim alone gets the cap to 35 MB. PR #111 re-measured with the native Intl (js-intl-native, PR #108) in place of the shim: 28.43 / 29.73 MB, equal to the shim within 0.02 MB; the polyfills are skipped. PR #109 (compact arenas, merged) takes 1.3 MB more; device-real numbers (replayed through the espressif TLSF): 125 entities 26.90 MB at rest, 27.37 MB peak, 28.33 MB high-water; 500 entities 28.07 / 28.60 / 29.40 MB. PR #116 measured the no-store rows (what the P4 mounts today): P4 as it is 34.25 MB peak at 125 entities and 35.57 MB at 500; with a store 27.15 / 28.38 MB. Every row so far ran with the light-DOM shim (see js-ha-fit-real-shadow-dom). Still open: layout (two-column sections, dialog centring), start-up time (45-126 s estimated on the P4). Done when: the Overview and a toggle work on the P4 within memory and the page time budget. Follow-ups: js-intl-native, js-quickjs-arena, js-code-constants-flash, eng-shadow-dom-upstream, eng-ha-layout-gaps, js-defect-p4-js-stack. |  |  |  |  |
 | `js-intl-native` | Native Intl in the engine |  | +357,152 B P4 flash; replaces about 18 MB of HA polyfills | Date, number, list and time-zone formatting (Intl) now comes from native code, English first, instead of a script polyfill that costs about 18 MB of memory on Home Assistant; merged. | Merged as PR #108 (ADR 0021): DateTimeFormat, NumberFormat, PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, DurationFormat, Locale and a basic Collator; formatjs's should-polyfill checks pass. Zones use current rules only (tz.bin 14.7 KB read in place from flash). Intl install costs about 14 KB of heap. On with the P4 js build, off on the S3. Deviations: English data for every locale. Not exercised on riscv32 in QEMU; formatter boxes not metered. HA re-measured with it: PR #111 (see js-ha-real-fit). Open: js-intl-listformat-parts, js-intl-capped-number-precision. |  |  |  |  |
 | `js-observers` | MutationObserver and ResizeObserver |  |  | Let scripts watch the page for changes and for size changes, as web components and UI libraries expect. | Done when: MutationObserver and ResizeObserver exist with tests and the HA frontend no longer logs them as missing. |  |  |  |  |
 | `js-time-limits-per-board` | Script time limits per board |  |  | Give each board its own limits on how long scripts may compile and run, instead of one default. | Merged in PR #100: HostOptions and Limits::js_tick_ms set per-board time limits; a large-sites preset (P4 real firmware, feature off by default; a runaway page can hang the panel up to 30 s per script); the engine stack derives from the script stack (768 KB default, 1 MB preset); refused DOM writes log one line per kind per page. |  |  |  |  |
@@ -406,7 +430,7 @@ flowchart TB
 | `js-decide-time-zone-rules` | Current-rules time zones |  |  | The owner accepted that dates before a zone's last rule change may be slightly off, so the browser carries one compact table of current zone rules. | Decided 2026-12-03, paraphrased: older dates may be slightly off. The table (tz.bin, 14.7 KB, tzdata 2026f) is read in place from flash. |  |  |  |  |
 | `js-decide-memory-margin` | Build both memory savings |  |  | The owner decided to build both remaining memory savings, for every site, to get a real margin under about 24 MB for Home Assistant. | Decided 2026-12-03, paraphrased: build code constants from flash and the leaner arena layout (js-code-constants-flash, js-quickjs-arena). Finding recorded with it: no ESP32-P4 board has more than 32 MB of PSRAM, so more memory cannot be bought. |  |  |  |  |
 | `js-quickjs-arena` | Smaller QuickJS memory blocks |  | about 1.3 MB saved on the Home Assistant yardstick, on the real espressif TLSF | QuickJS's small blocks lose their 8-byte header each, which saves memory on every page: about 1.3 MB on Home Assistant. | Merged as PR #109 (ADR 0022): arenas become 4 KB pages found by address mask, with a page map; the GC fields move back into the objects. Pages are carved from 16 KB chunks (one 4 KB-aligned allocation each, freed with its last page), so TLSF leaves one alignment gap per chunk; pages aligned one by one needed 39.4 MB. Fork commits in lhns/quickjs-ng and lhns/rquickjs (ADR 0009). Replayed through ESP-IDF's tlsf.c: 125 entities 28.17 / 28.64 -> 26.90 / 27.37 MB (at rest / peak), 500 entities 29.40 / 29.93 -> 28.07 / 28.60 MB; smallest passing page_heap 31.5 -> 30.5 and 33 -> 31.5 MB. J2 corpus peaks -5 KB (dashboard), +15 KB (Tasmota), -9 KB (ESPHome), -58 KB (htmx); Tasmota ends 106 KB higher (see js-arena-block-placement). Speed: P4 QEMU compile -1.1 to -1.3 %, event phases +1.3 to +1.7 %; x86_64 -2.1 % to +0.4 %; P4 flash +2.5 KB. QuickJS tests and test262 match stock, plain and under ASan. |  |  |  |  |
-| `js-code-constants-flash` | Code constants read from flash |  |  | Keep the constants of compiled code (strings, atoms, numbers) in flash instead of memory, the second saving the owner approved. | Blocked on a host-only census (running) and an owner decision. The design is draft PR #115 (ADR 0023, Proposed) and mostly refutes the approved method: the mappable share is about 1.7-1.9 MB (design B), under the 3 MB kill threshold, derived and not measured; the census measures it. Original upper bound 4.2 MB on Home Assistant (PR #106); PR #107 sized what QuickJS-ng writes into strings, atoms and bytecode and the hooks for drop-and-reload placeholders. Done when: the constants are read in place from the store and the ha-fit yardstick shows the saving. |  |  |  |  |
+| `js-code-constants-flash` | Code constants read from flash |  |  | Keep the constants of compiled code (strings, atoms, numbers) in flash instead of memory, the second saving the owner approved. | Blocked only on an owner decision: kill design B, or build A or C. Census (PR #116, js-code-census-measured), peak at 125 / 500 entities: A (lean headers) saves 0.59-0.79 MB; B (mapped headers and bytecode) 1.92 / 1.96 MB, under the 3 MB kill threshold; C (B plus ROM code atoms and strings) 3.12-4.04 / 3.16-4.09 MB, but built on B. The design is docs/js/flash-code.md (ADR 0023, Proposed; draft PR #115 closed), which recommends killing B. Any mapped-code partition must go through the single storage layer (js-decide-one-storage-layer). Original upper bound 4.2 MB on Home Assistant (PR #106); PR #107 sized what QuickJS-ng writes into strings, atoms and bytecode and the hooks for drop-and-reload placeholders. Done when: the constants are read in place from the store and the ha-fit yardstick shows the saving. |  |  |  |  |
 | `js-date-local-time` | Date uses the board time zone |  |  | Make a script's Date use the board's configured time zone for local time, so it agrees with Intl; the board wiring is in, the host and a device check are not. | PR #108 wired the tz NVS key into Config::time_zone and, on the P4 (js-intl), libc TZ and tzset from posix_tz(name). Compile-only: no board has run it, and newlib's reading of <+03>3-style names is unverified. Not wired: the host/simulator (Date keeps libc TZ there) and the S3 (UTC). Done when: new Date().getHours() and toString follow Config::time_zone on the host and the boards, with tests, and a P4 board run confirms newlib parses the posix_tz names. |  |  |  |  |
 | `js-intl-flash-trim` | Trim the native Intl flash size |  |  | Cut the native Intl's firmware size if the 12 MiB flash budget needs the room. | Intl adds 357,152 B to the P4 real image (8.60 of 12 MiB). ADR 0021 lists cuts: 3-letter language names (about 28 KB), the likely-subtags table, the zone-alias table, per-zone long names. Done when: the cuts needed are made and the size gate passes. |  |  |  |  |
 | `js-intl-s3` | Native Intl on the ESP32-S3 |  |  | Turn on native Intl on the S3 board too, which has an opt-in feature that was never compiled. | Done when: the S3 feature compiles, its flash cost is measured against the S3 budget and an Intl call runs in the S3 and P4 emulators (no QEMU step calls Intl on riscv32 yet). |  |  |  |  |
@@ -417,6 +441,11 @@ flowchart TB
 | `js-intl-listformat-parts` | ListFormat parts with huge lists |  |  | ListFormat.formatToParts on a list of 100,000 items builds 200,000 script objects, far more memory than format() needs. | format() builds its text directly and ListFormat walks the iterator, but formatToParts returns two parts per item. Done when: the parts path is bounded (lower cap or a memory charge) with a test. |  |  |  |  |
 | `js-intl-capped-number-precision` | Long number text rounds as float |  |  | Very long number strings (over the digit caps) are formatted from a rounded float instead of exactly. | A numeric string over 4096 characters or 1000 digits, a BigInt over 4096 digits and hex/octal/binary strings over 1000 digits go through f64, so Intl output differs from V8. Done when: the long path is exact (or fails with a RangeError) and a test shows hex, octal and BigInt strings past the caps no longer go through f64; intl.md lists no such deviation. |  |  |  |  |
 | `js-arena-block-placement` | Arena blocks fill fullest page first |  |  | Place each new small block in the fullest page of its size class, so sparse pages empty out and whole chunks can be freed. | Follow-up named in ADR 0022. On Tasmota the heap ends 106 KB higher with chunks: 25 sparse arena pages hold 11 chunks with 18 free pages. Needs a change to block placement in the lhns/quickjs-ng fork (ADR 0009). Done when: the J2 corpus (Tasmota first) ends no higher than stock and the Home Assistant yardstick does not get worse. |  |  |  |  |
+| `js-code-census-measured` | Compiled-code memory census |  | design B saves 1.92 / 1.96 MB at 125 / 500 entities, under the 3 MB threshold | Measured how much memory each way of keeping compiled code in flash would really save on Home Assistant: mapping the code headers and bytecode saves under 2 MB, less than the 3 MB bar, and the biggest design needs that one first. | Merged as PR #116 (design doc docs/js/flash-code.md, ADR 0023 Proposed; draft PR #115 closed). Fork census hooks (lhns/quickjs-ng code-census, off by default), measured on the composed row (native Intl, compact arenas), peak at 125 / 500 entities: A (lean headers) 0.59-0.79 MB; B (mapped headers and bytecode) 1.92 / 1.96 MB, under the 3 MB threshold, bodies resident at the peak 0.59 / 0.62 MB; C (B plus ROM code atoms and strings) 3.12-4.04 / 3.16-4.09 MB. Constant strings in pools 0.76 / 0.77 MB against 0.3-0.5 derived. No-store rows, what the P4 mounts today: 34.25 MB peak at 125 entities, 35.57 MB at 500; with a store 27.15 / 28.38 MB. Recommendation: kill B; the owner decides (js-code-constants-flash). |  |  |  |  |
+| `js-decide-store-sd-else-flash` | Store on SD, else flash |  |  | The owner decided that everything the browser stores goes on the SD card when there is one, and in flash otherwise. | Decided 2026-12-04, paraphrased: everything the browser stores (compiled code, IndexedDB, caches) prefers the SD card, else flash. Settles the SD-or-flash question of plat-p4-code-store. |  |  |  |  |
+| `js-decide-one-storage-layer` | One storage layer |  |  | The owner decided on one layered store that tries the SD card and then flash without its users noticing; memory stays each user's own last resort. | Decided 2026-12-04, paraphrased: a single layered store does SD then flash transparently. RAM stays each consumer's own last resort. Any future mapped-code partition (js-code-constants-flash) must go through this layer. Being built as plat-p4-code-store (branch store-sd-else-flash). |  |  |  |  |
+| `js-ha-fit-real-shadow-dom` | HA fit with real Shadow DOM |  |  | Every Home Assistant memory figure so far was measured with the light-DOM stand-in; repeat the measurement with the real shadow DOM before saying Home Assistant fits. | Every ha-fit row ran with the light-DOM shim. Real Shadow DOM (PR #101, eng-shadow-dom-upstream) needs its own ha-fit run before any claim that HA fits; that node quotes 78.8 MB of process heap on the host on HA's first screen. Related: js-shadow-ledger-refit. Done when: the yardstick is replayed with shadow DOM on at 125 and 500 entities and the composed row is restated. |  |  |  |  |
+| `js-ha-run-time-strings` | Run-time strings on HA |  |  | Home Assistant creates 2.44 MB of text strings while it runs; look for a way to make them smaller. | 2.44 MB of strings at rest (22,219 strings, docs/js/ha-stock-real-host.md), mostly run-time data and not code constants, so the flash designs do not reach them. No existing node covers it (js-ha-real-census only sized them). Done when: a write-up of what the strings are and a measured saving, or a finding that none is worth building. |  |  |  |  |
 
 ### Folded items per node
 

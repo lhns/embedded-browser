@@ -89,6 +89,7 @@ gantt
     Firmware sizes as they would ship :plat_firmware_as_shipped, 2026-12-02, 2026-12-03
     Flash budget of 12 MiB :plat_decide_flash_budget, 2026-12-03, 2026-12-03
     S3 reboots using the flash store :plat_defect_s3_flash_store_reboot, 2026-12-03, 2026-12-04
+    Compiled-code store on the P4 :active, plat_p4_code_store, 2026-12-04, 2026-12-04
     section js - JavaScript
     No JavaScript in v1 :js_no_js_in_v1, 2026-11-27, 2026-11-27
     Run corpus scripts in QuickJS :js_host_spike, 2026-11-27, 2026-11-27
@@ -134,6 +135,9 @@ gantt
     Current-rules time zones :js_decide_time_zone_rules, 2026-12-03, 2026-12-03
     Build both memory savings :js_decide_memory_margin, 2026-12-03, 2026-12-03
     Smaller QuickJS memory blocks :js_quickjs_arena, 2026-12-03, 2026-12-04
+    Compiled-code memory census :js_code_census_measured, 2026-12-04, 2026-12-04
+    Store on SD, else flash :js_decide_store_sd_else_flash, 2026-12-04, 2026-12-04
+    One storage layer :js_decide_one_storage_layer, 2026-12-04, 2026-12-04
     section ci - build and test
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27
@@ -149,5 +153,5 @@ gantt
     English first :doc_decide_english_first, 2026-12-03, 2026-12-03
 ```
 
-Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-real-bytes-at-cut`, `eng-image-b1c-photo-speed`, `eng-image-b2-decode-executor`, `eng-stream-a2-full-streaming`, `eng-image-fair-share`, `eng-image-png-gif-scaled`, `eng-net-split-dns`, `eng-ha-layout-gaps`, `eng-defect-blitz-click-wall-clock`, `eng-exp-password-double-tap`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `plat-defect-p4-qemu-alloc-abort`, `plat-epd-e5-s3-qemu`, `plat-epd-e6-fastepd-backend`, `plat-epd-e7-power`, `plat-epd-hardware-gate`, `plat-spi-panel-hardware-check`, `plat-defect-p4-tls-internal-ram`, `plat-p4-psram-ceiling`, `plat-real-firmware-bringup`, `plat-p4-code-store`, `js-defect-s3-gcc-mismatch`, `js-j1-quickjs-on-p4`, `js-gc-pause-on-p4`, `js-defect-noscript-shown`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-minimal-dom-apis`, `js-esphome-p4-handler-time`, `js-store-sd-board`, `js-store-hw-time`, `js-lazy-header-trim`, `js-lazy-atoms`, `js-lazy-p4-time`, `js-observers`, `js-defect-p4-js-stack`, `js-code-constants-flash`, `js-date-local-time`, `js-intl-flash-trim`, `js-intl-s3`, `js-get-animations`, `js-defect-meter-tlsf-undercount`, `js-shadow-ledger-refit`, `js-shadow-style-refusal-visible`, `js-intl-listformat-parts`, `js-intl-capped-number-precision`, `js-arena-block-placement`
+Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-real-bytes-at-cut`, `eng-image-b1c-photo-speed`, `eng-image-b2-decode-executor`, `eng-stream-a2-full-streaming`, `eng-image-fair-share`, `eng-image-png-gif-scaled`, `eng-net-split-dns`, `eng-ha-layout-gaps`, `eng-defect-blitz-click-wall-clock`, `eng-exp-password-double-tap`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `plat-defect-p4-qemu-alloc-abort`, `plat-epd-e5-s3-qemu`, `plat-epd-e6-fastepd-backend`, `plat-epd-e7-power`, `plat-epd-hardware-gate`, `plat-spi-panel-hardware-check`, `plat-defect-p4-tls-internal-ram`, `plat-p4-psram-ceiling`, `plat-real-firmware-bringup`, `plat-ha-features-in-p4-firmware`, `js-defect-s3-gcc-mismatch`, `js-j1-quickjs-on-p4`, `js-gc-pause-on-p4`, `js-defect-noscript-shown`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-minimal-dom-apis`, `js-esphome-p4-handler-time`, `js-store-sd-board`, `js-store-hw-time`, `js-lazy-header-trim`, `js-lazy-atoms`, `js-lazy-p4-time`, `js-observers`, `js-defect-p4-js-stack`, `js-code-constants-flash`, `js-date-local-time`, `js-intl-flash-trim`, `js-intl-s3`, `js-get-animations`, `js-defect-meter-tlsf-undercount`, `js-shadow-ledger-refit`, `js-shadow-style-refusal-visible`, `js-intl-listformat-parts`, `js-intl-capped-number-precision`, `js-arena-block-placement`, `js-ha-fit-real-shadow-dom`, `js-ha-run-time-strings`, `doc-cleanup-pr96-116`
 <!-- END GENERATED: timeline -->
