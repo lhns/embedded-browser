@@ -1050,7 +1050,7 @@
   title: "Scripts for small dashboard pages"
   track: js
   kind: feature
-  state: in-progress
+  state: blocked
   outcome: unrated
   evidence: []
   verdict_quote: ""

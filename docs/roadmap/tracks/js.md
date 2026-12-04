@@ -59,7 +59,7 @@ flowchart TB
     js_defect_noscript_shown>"⚠ Noscript text shows<br/>when scripts run"]
     js_j2_on_device["○ Scripts in the board<br/>firmware"]
     js_j2_hardware_targets[/"⛔ P4 script speed and<br/>soak"/]
-    js_j2_minimal_dom_apis["▶ Scripts for small<br/>dashboard pages"]
+    js_j2_minimal_dom_apis["⛔ Scripts for small<br/>dashboard pages"]
     js_j4_auto_mode["↷ Automatic local or<br/>remote mode"]
     js_decide_ha_general_features{{"✔ Home Assistant<br/>through general<br/>features"}}
     js_ha_real_fit["▶ Home Assistant's<br/>frontend fits the P4"]
@@ -280,9 +280,9 @@ flowchart TB
     class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review,js_defect_esphome_log_stop,js_defect_node_flood_slab succ
     class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_code_census_measured,js_store unrated
     class js_defect_s3_gcc_mismatch,js_defect_noscript_shown,js_defect_p4_js_stack,js_defect_meter_tlsf_undercount finding
-    class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time,js_code_constants_flash blocked
+    class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_j2_minimal_dom_apis,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time,js_code_constants_flash blocked
     class js_j2_on_device,js_lazy_header_trim,js_lazy_atoms,js_lazy_p4_time,js_observers,js_date_local_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_shadow_ledger_refit,js_shadow_style_refusal_visible,js_intl_listformat_parts,js_intl_capped_number_precision,js_arena_block_placement,js_shadow_dom_memory_cost,js_runtime_strings next
-    class js_j2_minimal_dom_apis,js_ha_real_fit inprog
+    class js_ha_real_fit inprog
 ```
 <!-- END GENERATED: track-js -->
 
@@ -321,7 +321,7 @@ flowchart TB
 | `js-j2-on-device` | Scripts in the board firmware | feature | docker | next | unrated |  |  | js-j2-corpus-soak, js-j2-net-streams |  |  |  |  |
 | `js-j2-hardware-targets` | P4 script speed and soak | experiment | hardware | blocked | unrated |  |  | js-j2-on-device, js-j1-quickjs-on-p4 |  |  |  |  |
 | `js-j2-bytecode-cache` | Cache compiled scripts on storage | feature | host | abandoned | superseded | 2026-12-02 | 2026-12-03 | js-j2-corpus-soak, js-j1-quickjs-on-p4 | js-store |  |  | PR #96 |
-| `js-j2-minimal-dom-apis` | Scripts for small dashboard pages | feature | host | in-progress | unrated |  |  | js-j2-on-device, js-j2-hardware-targets, eng-select-and-range-inputs |  |  |  |  |
+| `js-j2-minimal-dom-apis` | Scripts for small dashboard pages | feature | host | blocked | unrated |  |  | js-j2-on-device, js-j2-hardware-targets, eng-select-and-range-inputs |  |  |  |  |
 | `js-j3-remote-mode` | Remote browser mode | feature | docker | abandoned | superseded | 2026-11-27 | 2026-12-03 | js-host-spike | js-decide-ha-general-features |  |  | docs/adr/0019-home-assistant-through-general-browser-features.md |
 | `js-j4-auto-mode` | Automatic local or remote mode | feature | host | abandoned | superseded | 2026-11-27 | 2026-12-03 | js-j2-minimal-dom-apis, js-j3-remote-mode | js-decide-ha-general-features |  |  | docs/adr/0019-home-assistant-through-general-browser-features.md |
 | `js-defect-node-flood-slab` | Script node floods passed the cap | defect | host | done | unrated | 2026-12-02 | 2026-12-02 | js-j2-corpus-soak |  |  | Element count capped; slab growth charged | PR #78; crates/embedded-browser/src/dom.rs |

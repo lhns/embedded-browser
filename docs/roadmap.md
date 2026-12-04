@@ -136,14 +136,12 @@ flowchart TB
         js_store["js · ✔ Compiled<br/>scripts in the store"]
         js_decide_ha_general_features{{"js · ✔ Home Assistant<br/>through general<br/>features"}}
     end
-    subgraph bd_2["Now (in progress)"]
-        js_j2_minimal_dom_apis["js · ▶ Scripts for<br/>small dashboard pages"]
-    end
-    subgraph bd_3["Later (blocked or parked)"]
+    subgraph bd_2["Later (blocked or parked)"]
         plat_h1_p4_gate[/"plat · ⛔ First test on<br/>an ESP32-P4 board"/]
         plat_h2_s3_gate[/"plat · ⛔ First test on<br/>an ESP32-S3 board"/]
         plat_m2_p4_firmware["plat · ⛔ Browser<br/>firmware for the<br/>ESP32-P4"]
         plat_m3_s3_firmware["plat · ⛔ Browser<br/>firmware for the<br/>ESP32-S3"]
+        js_j2_minimal_dom_apis["js · ⛔ Scripts for<br/>small dashboard pages"]
     end
     eng_std_only_esp_idf ~~~ eng_m0_go_no_go
     js_no_js_in_v1 ~~~ eng_m0_go_no_go
@@ -183,13 +181,12 @@ flowchart TB
     js_decide_store_sd_else_flash ~~~ js_decide_one_storage_layer
     js_decide_store_sd_else_flash ~~~ js_store
     js_decide_store_sd_else_flash ~~~ js_decide_ha_general_features
-    js_decide_one_storage_layer ~~~ js_j2_minimal_dom_apis
-    js_store ~~~ js_j2_minimal_dom_apis
-    js_decide_ha_general_features ~~~ js_j2_minimal_dom_apis
-    js_j2_minimal_dom_apis ~~~ plat_h1_p4_gate
-    js_j2_minimal_dom_apis ~~~ plat_h2_s3_gate
+    js_decide_one_storage_layer ~~~ plat_h1_p4_gate
+    js_store ~~~ plat_h2_s3_gate
+    js_decide_ha_general_features ~~~ plat_h2_s3_gate
     plat_h1_p4_gate ~~~ plat_m2_p4_firmware
     plat_h2_s3_gate ~~~ plat_m3_s3_firmware
+    plat_h2_s3_gate ~~~ js_j2_minimal_dom_apis
     eng_m0_go_no_go --> eng_m1_render
     eng_m1_render --> eng_m1_touch_events_forms
     eng_m1_touch_events_forms --> eng_m1_blobstore_http_cache
@@ -229,10 +226,9 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design,js_decide_ha_general_features,js_decide_store_sd_else_flash,js_decide_one_storage_layer decided
     class eng_m1_render,eng_m1_touch_events_forms,eng_m1_blobstore_http_cache,eng_shadow_dom_upstream,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,eng_paint_fidelity_effects,eng_net_safety,plat_firmware_as_shipped,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_store,js_intl_native,js_ha_fit_yardstick,js_code_census_measured unrated
-    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware blocked
+    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,js_j2_minimal_dom_apis blocked
     class js_engine_bakeoff,js_j2_quickjs_host mixed
     class js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_raster_speed succ
-    class js_j2_minimal_dom_apis inprog
 ```
 <!-- END GENERATED: overview -->
 
@@ -300,7 +296,7 @@ flowchart TB
 | QuickJS script host and size probe | ✔ done · mixed | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. |
 | Scripts in the board firmware | ○ next | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. |
 | P4 script speed and soak | ⛔ blocked | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. |
-| Scripts for small dashboard pages | ▶ in progress | Give scripts a small DOM and the web calls small dashboards use. |
+| Scripts for small dashboard pages | ⛔ blocked | Give scripts a small DOM and the web calls small dashboards use. |
 | ESPHome log handler time on P4 | ⛔ blocked | Check in the P4 emulator whether ESPHome's log handler stays under the 200 ms callback limit when its log is full. |
 | Home Assistant's real frontend measured | ✔ done · unrated | Measured how much memory and time Home Assistant's own frontend needs in QuickJS, to see whether the panel could run it. |
 | Custom elements and shadow shim | ✔ done · unrated | Scripts can define their own page elements (custom elements), walk the page with a tree walker, and use a light-DOM stand-in for shadow DOM. |
@@ -387,7 +383,6 @@ flowchart TB
 <!-- BEGIN GENERATED: running -->
 **host**
 
-- `js-j2-minimal-dom-apis`: Scripts for small dashboard pages
 - `js-ha-real-fit`: Home Assistant's frontend fits the P4
 - `plat-p4-code-store`: Compiled-code store on the P4
 <!-- END GENERATED: running -->
@@ -570,7 +565,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 73 nodes (57 done, 9 next, 6 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 34 nodes (17 done, 1 in progress, 5 next, 10 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 75 nodes (39 done, 2 in progress, 20 next, 7 blocked, 7 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 75 nodes (39 done, 1 in progress, 20 next, 8 blocked, 7 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (5 done, 1 next)
 <!-- END GENERATED: tracks -->
