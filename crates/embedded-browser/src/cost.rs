@@ -439,8 +439,9 @@ impl Blocks {
     }
 }
 
-/// Count one node into `c`; returns whether its children are shown.
-fn count(
+/// Count one node into `c`; returns whether its children are shown. `SHADOW`: whether any
+/// node may carry shadow state (see [`walk`]).
+fn count<const SHADOW: bool>(
     doc: &BaseDocument,
     node: &Node,
     visible: bool,
@@ -448,11 +449,15 @@ fn count(
     blocks: &mut Blocks,
 ) -> bool {
     c.nodes += 1;
-    c.shadow += shadow_weight(node);
-    if node.is_shadow_root() {
-        // No box of its own: its children show as far as the host does.
-        c.hidden += 1;
-        return visible;
+    // Hosts, roots, slots, slotted nodes and custom states have shadow state.
+    #[cfg(feature = "shadow-dom")]
+    if SHADOW && node.shadow.is_some() {
+        c.shadow += shadow_weight(node);
+        if node.is_shadow_root() {
+            // No box of its own: its children show as far as the host does.
+            c.hidden += 1;
+            return visible;
+        }
     }
     if !visible {
         c.hidden += 1;
@@ -627,7 +632,7 @@ pub(crate) fn shadow_styles_cost(doc: &BaseDocument) -> usize {
 /// The out-of-line `ShadowData` of a host, a slot, a slotted node or a root, with the
 /// allocator's header and rounding.
 #[cfg(feature = "shadow-dom")]
-const BOX_WEIGHT: usize = size_of::<blitz_dom::shadow::ShadowData>() + 16;
+pub(crate) const BOX_WEIGHT: usize = size_of::<blitz_dom::shadow::ShadowData>() + 16;
 /// A root's own data (its `AuthorStyles`, three lists, the mode) and an estimate of the
 /// cascade data it builds for its sheets: not a measurement (the board's heap run decides).
 #[cfg(feature = "shadow-dom")]
@@ -659,6 +664,17 @@ fn shadow_weight(_: &Node) -> usize {
     0
 }
 
+/// Whether any node may carry shadow state (`Node::shadow`): never without the feature.
+fn has_shadow_state(doc: &BaseDocument) -> bool {
+    #[cfg(feature = "shadow-dom")]
+    return doc.has_shadow_state();
+    #[cfg(not(feature = "shadow-dom"))]
+    {
+        let _ = doc;
+        false
+    }
+}
+
 /// Layout cost of what `c` counts (rules and images excluded).
 fn cost_of(c: &PageCounts) -> usize {
     HIDDEN * c.hidden
@@ -688,6 +704,20 @@ fn walk(doc: &BaseDocument, f: impl FnMut(&Node, &PageCounts) -> bool) -> PageCo
 fn walk_blocks(
     doc: &BaseDocument,
     before: Option<NodeId>,
+    f: impl FnMut(&Node, &PageCounts) -> bool,
+) -> (PageCounts, Blocks) {
+    // A page whose nodes never had shadow state walks without a single shadow check (the cut
+    // runs this walk over every node, several times per load).
+    if has_shadow_state(doc) {
+        walk_in::<true>(doc, before, f)
+    } else {
+        walk_in::<false>(doc, before, f)
+    }
+}
+
+fn walk_in<const SHADOW: bool>(
+    doc: &BaseDocument,
+    before: Option<NodeId>,
     mut f: impl FnMut(&Node, &PageCounts) -> bool,
 ) -> (PageCounts, Blocks) {
     let mut c = PageCounts::default();
@@ -700,14 +730,15 @@ fn walk_blocks(
             }
             continue;
         };
-        let children_visible = count(doc, node, visible, &mut c, &mut blocks);
+        let children_visible = count::<SHADOW>(doc, node, visible, &mut c, &mut blocks);
         if !f(node, &c) {
             break;
         }
         stack.extend(node.children.iter().rev().map(|&k| (k, children_visible)));
         // A host's shadow tree comes right after the host, before its light children.
-        #[cfg(feature = "shadow-dom")]
-        stack.extend(doc.shadow_root_of(id).map(|r| (r, children_visible)));
+        if SHADOW && let Some(root) = crate::dom::shadow_root(doc, node) {
+            stack.push((root, children_visible));
+        }
     }
     (c, blocks)
 }
@@ -723,6 +754,14 @@ pub(crate) fn layout_cost(doc: &BaseDocument) -> usize {
 /// what scripts wrote, attributes and comments, is charged apart), not as hidden. Without
 /// scripts' changes it is `layout_cost`.
 pub(crate) fn settled_cost(doc: &BaseDocument) -> usize {
+    if has_shadow_state(doc) {
+        settled_cost_in::<true>(doc)
+    } else {
+        settled_cost_in::<false>(doc)
+    }
+}
+
+fn settled_cost_in<const SHADOW: bool>(doc: &BaseDocument) -> usize {
     let mut c = PageCounts::default();
     let mut blocks = Blocks::default();
     let mut fresh = 0;
@@ -746,10 +785,11 @@ pub(crate) fn settled_cost(doc: &BaseDocument) -> usize {
             }
             continue;
         }
-        let children_visible = count(doc, node, visible, &mut c, &mut blocks);
+        let children_visible = count::<SHADOW>(doc, node, visible, &mut c, &mut blocks);
         stack.extend(node.children.iter().map(|&k| (k, children_visible)));
-        #[cfg(feature = "shadow-dom")]
-        stack.extend(doc.shadow_root_of(id).map(|r| (r, children_visible)));
+        if SHADOW && let Some(root) = crate::dom::shadow_root(doc, node) {
+            stack.push((root, children_visible));
+        }
     }
     cost_of(&c) + fresh
 }

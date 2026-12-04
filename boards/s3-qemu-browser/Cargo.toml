@@ -26,10 +26,11 @@ js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
 js-modules = ["js", "embedded-browser-js/js-modules"]
 # A native English `Intl` (ADR 0021). Off: flash (ADR 0021).
 js-intl = ["js", "embedded-browser-js/js-intl"]
-# The browser's store on the `storage` FAT partition (HTTP cache, cookies; with
-# js-lazy-functions also compiled scripts, read from there instead of RAM) and its secret in
-# NVS (docs/js/j2-design.md section 21). Off: no store, as before. Reboots in QEMU for now:
-# flash writes from the engine thread's PSRAM stack (section 21).
+# The browser's store through the tier layer (ADR 0024; QEMU has no SD slot, so the `storage`
+# FAT partition: HTTP cache, cookies; with js-lazy-functions also compiled scripts, read from
+# there instead of RAM) and its secret in NVS (docs/js/j2-design.md section 21). Off: no store.
+# The flash tier runs on a thread of its own: ESP-IDF aborts a flash write from the engine
+# thread's PSRAM stack.
 store-fat = ["embedded-browser-esp/store-fat"]
 # The HTTPS test (scripts/qemu-s3-browser.sh, mode https): the page from the job's TLS server,
 # verified against the certificate bundle with the job's test CA added
@@ -73,12 +74,12 @@ opt-level = "s"
 [patch.crates-io]
 memmap2 = { path = "../patches/memmap2" }
 fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee879ad754aa93cac9fa90b3b3b99e49279" }
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
 parley = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 parley_engine = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 fontique = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
@@ -88,5 +89,6 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
 # bodies out of RAM until their first call, and QJS_COMPACT_ARENA (with it, ADR 0022) drops the
-# arena's header per block. Without the feature the C is stock QuickJS-ng.
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "5f30d62325ba1b2586b3d6ab99b781a881f94f49" }
+# arena's header per block. Without the feature the C is stock QuickJS-ng except that a tagged
+# template's raw strings share the cooked ones when equal (always on, no behaviour change).
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "8ffbbfa5f7dd74dba93061ed12e9a1aa1b78fe1c" }

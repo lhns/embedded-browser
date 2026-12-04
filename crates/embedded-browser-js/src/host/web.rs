@@ -227,7 +227,9 @@ fn run_storage(cx: &mut HostCx, memory: &Rc<RefCell<Memory>>, session: bool, op:
             if area.items.is_empty() {
                 cx.net.store().remove(&key);
             } else {
-                cx.net.store().put(&key, &area.encode());
+                cx.net
+                    .store()
+                    .put(&key, &area.encode(), embedded_browser::Class::Data);
             }
         }
     } else {

@@ -11,6 +11,8 @@
 //!     step above again. Prints every verdict and the answer's full output.
 //! ha-fit-run --tape <file> --tokens <file> --store <dir> [--page-heap-mb N] [--methods a,b]
 //!            [--bounds]
+//!     (both take `--store-cap-mb N`: the store's cap, 256 by default; the result line's
+//!     `store_written` is the bytes the page load put into the store)
 //!     one run (a fresh process): the scenario, the probes, the `ha-fit-result` line, the
 //!     live blocks by size, the host's pressure and census; `--bounds` then drops the app's
 //!     data in place and reports what that freed (bound 8).
@@ -42,7 +44,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 
-use embedded_browser::{BlobStore, Browser, Config, FolderStore, LogLine, StoreSecret};
+use embedded_browser::{
+    BlobStore, Browser, Class, Config, FolderStore, LogLine, PinnedBlob, Put, StoreSecret,
+    TieredStore,
+};
 use embedded_browser_js::{HostOptions, QuickJsHost, local_storage_entry};
 
 use crate::alloc::{self, Cat, SIZE_CLASSES};
@@ -123,7 +128,40 @@ fn host_options(c: &Config, m: &[String]) -> HostOptions {
     o
 }
 
-type B = Browser<TapeNet, FolderStore, QuickJsHost>;
+type B = Browser<TapeNet, Counted, QuickJsHost>;
+
+/// The run's store: the layer the boards use (ADR 0024) over one folder, counting the bytes it
+/// is asked to write (flash wear: every accepted put is a rewrite of that many bytes).
+/// With `flat`, `Cache` and `Code` count as one class (the comparison of ADR 0024's ordering).
+struct Counted(TieredStore, Rc<std::cell::Cell<u64>>, bool);
+
+impl BlobStore for Counted {
+    fn get(&mut self, key: &str) -> Option<Vec<u8>> {
+        self.0.get(key)
+    }
+    fn put(&mut self, key: &str, value: &[u8], class: Class) -> Put {
+        self.put_parts(key, &[value], class)
+    }
+    fn put_parts(&mut self, key: &str, parts: &[&[u8]], class: Class) -> Put {
+        let class = if self.2 && class == Class::Cache {
+            Class::Code
+        } else {
+            class
+        };
+        let ok = self.0.put_parts(key, parts, class);
+        if ok.stored() {
+            self.1
+                .set(self.1.get() + parts.iter().map(|p| p.len() as u64).sum::<u64>());
+        }
+        ok
+    }
+    fn remove(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+    fn pin(&mut self, key: &str) -> Option<Box<dyn PinnedBlob>> {
+        self.0.pin(key)
+    }
+}
 
 /// The code census at the allocator's peak (feature `ha-fit-code-census`): the census is taken
 /// whenever the peak has grown by 32 KB since the last one (checked after each tick batch), so
@@ -465,9 +503,19 @@ pub fn page(args: &[String]) {
             }),
         ));
     }
-    let mut store = FolderStore::new(&store_dir, 256 << 20);
+    // `--store-cap-mb`: the store's cap (a flash partition's usable size, say); 256 MB else.
+    let cap_mb: f64 = opt(args, "--store-cap-mb").map_or(256.0, |v| v.parse().expect("mb"));
+    let written = Rc::new(std::cell::Cell::new(0u64));
+    let mut store = Counted(
+        TieredStore::new(vec![Box::new(FolderStore::new(
+            &store_dir,
+            (cap_mb * MB) as u64,
+        ))]),
+        written.clone(),
+        args.iter().any(|a| a == "--flat-cache-code"),
+    );
     let (key, blob) = local_storage_entry(&origin(&url), &[("hassTokens".into(), tokens)]);
-    store.put(&key, &blob);
+    store.put(&key, &blob, Class::Data);
     assert!(
         store.get(&key).is_some(),
         "the store keeps nothing in {store_dir:?}"
@@ -477,6 +525,7 @@ pub fn page(args: &[String]) {
     let log: Rc<RefCell<Vec<String>>> = Rc::default();
     alloc::reset_peak();
     alloc::trace::start();
+    written.set(0);
     let base = alloc::snapshot();
     #[cfg(feature = "ha-fit-code-census")]
     code_census::start(base.total);
@@ -558,7 +607,7 @@ pub fn page(args: &[String]) {
         "ha-fit-result page_heap={heap_mb} probes={} nodes={nodes} elements={} elements_push={} \
          states={} bed={},{} dialog={} roots={} containers={} styles={} cards={} refused={} problems={problems} pushed={pushed} \
          http_miss={} ws_by_type={} ws_unknown={} rest={} rest_device={} peak={} peak_device={} \
-         js={} strips={} blocks={} blocks_peak={}",
+         js={} strips={} blocks={} blocks_peak={} store_written={}",
         states.len(),
         probe(0, "elements"),
         probe(1, "elements"),
@@ -586,6 +635,7 @@ pub fn page(args: &[String]) {
         mbs(strips),
         rest.blocks - base.blocks,
         peak.blocks_at_peak - base.blocks,
+        written.get(),
     );
     let hist: Vec<String> = rest
         .hist
@@ -829,21 +879,26 @@ pub fn run(args: &[String]) {
         if let Some(src) = from {
             copy_dir(src, &dir);
         }
-        let r = spawn(
-            wasm,
-            &[
-                "--tape".into(),
-                data(tape),
-                "--tokens".into(),
-                data(tokens),
-                "--store".into(),
-                data(&dir.to_string_lossy()),
-                "--page-heap-mb".into(),
-                mb.to_string(),
-                "--methods".into(),
-                m.clone(),
-            ],
-        );
+        let mut run_args: Vec<String> = Vec::new();
+        if args.iter().any(|a| a == "--flat-cache-code") {
+            run_args.push("--flat-cache-code".into());
+        }
+        if let Some(cap) = opt(args, "--store-cap-mb") {
+            run_args.extend(["--store-cap-mb".into(), cap.to_owned()]);
+        }
+        run_args.extend([
+            "--tape".into(),
+            data(tape),
+            "--tokens".into(),
+            data(tokens),
+            "--store".into(),
+            data(&dir.to_string_lossy()),
+            "--page-heap-mb".into(),
+            mb.to_string(),
+            "--methods".into(),
+            m.clone(),
+        ]);
+        let r = spawn(wasm, &run_args);
         // A run from nothing is the priming run: its folder is kept.
         if from.is_some() {
             let _ = std::fs::remove_dir_all(&dir);

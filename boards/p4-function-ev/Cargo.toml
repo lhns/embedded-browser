@@ -30,16 +30,18 @@ qemu = []
 # (docs/js/j2-design.md). `js-bench` adds the device measurement suite (docs/js/quickjs-emulated.md).
 # Page functions are read lazily (js-lazy-functions, ADR 0018; +5.8 KB of flash). A native
 # English `Intl` comes with it (js-intl, ADR 0021): the tables stay in flash, so sites skip
-# their polyfills' ~18 MB of heap.
-js = ["dep:embedded-browser-js", "embedded-browser-js/js-lazy-functions", "embedded-browser-js/js-intl"]
+# their polyfills' ~18 MB of heap. Also on: js-modules, js-web-components (custom elements,
+# ElementInternals) and js-shadow-dom (ADR 0020), as boards/p4-function-ev-real ships them.
+js = ["dep:embedded-browser-js", "embedded-browser-js/js-lazy-functions", "embedded-browser-js/js-intl", "embedded-browser-js/js-modules", "embedded-browser-js/js-web-components", "embedded-browser-js/js-shadow-dom"]
 js-bench = ["js", "embedded-browser-js/bench"]
 # Lazy function bodies (ADR 0018): page functions start as headers and are read from the
 # script's bytecode on their first call.
 js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
-# ES modules and inserted scripts (docs/js/j2-design.md, section 19).
+# ES modules and inserted scripts (docs/js/j2-design.md, section 19). On with `js`; the
+# separate features remain as aliases.
 js-modules = ["js", "embedded-browser-js/js-modules"]
 # Shadow DOM in the engine (ADR 0020, docs/js/shadow-dom.md): real roots, slots, scoped styles and
-# retargeted events for web components. Off by default until the owner decides.
+# retargeted events for web components. On with `js`.
 js-shadow-dom = ["js", "embedded-browser-js/js-shadow-dom"]
 # Speed estimate (docs/m1/p4-speed-estimate.md): after the hello page (and JS), the core
 # engine runs the corpus through its speed suite and prints per-phase times. Under QEMU
@@ -93,12 +95,12 @@ fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee8
 
 # Our Blitz fork (ADR 0009): table captions, input placeholders, input size, text heap. Every
 # crate we use from the Blitz repo is patched, so none is built twice (e.g. two blitz-traits).
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
 
 # Our Parley fork (ADR 0009): Layout::shrink_to_fit for the Blitz fork. The crates of the
 # Parley repo we use, except parlance (the published one, as the release resolves it).
@@ -111,5 +113,6 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
 # bodies out of RAM until their first call, and QJS_COMPACT_ARENA (with it, ADR 0022) drops the
-# arena's header per block. Without the feature the C is stock QuickJS-ng.
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "5f30d62325ba1b2586b3d6ab99b781a881f94f49" }
+# arena's header per block. Without the feature the C is stock QuickJS-ng except that a tagged
+# template's raw strings share the cooked ones when equal (always on, no behaviour change).
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "8ffbbfa5f7dd74dba93061ed12e9a1aa1b78fe1c" }

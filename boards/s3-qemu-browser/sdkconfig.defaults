@@ -1,7 +1,7 @@
 # ESP32-S3 with 8 MB octal PSRAM in Espressif's QEMU (S3 7" tier). Engine settings follow
 # boards/p4-function-ev/sdkconfig.defaults; the QEMU-only parts are marked.
 
-# 16 MB flash, ~14 MB factory app (partitions.csv, written by espflash).
+# 16 MB flash, 12 MiB factory app (partitions.csv, written by espflash).
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y

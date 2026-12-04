@@ -7,7 +7,10 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_ldo_regulator.h"
+#include "driver/sdmmc_host.h"
+#include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
+#include "sd_pwr_ctrl_by_on_chip_ldo.h"
 #include "freertos/task.h"
 
 static const char *TAG = "eb_board";
@@ -67,4 +70,41 @@ esp_err_t eb_board_panel_new(uint16_t width, uint16_t height, esp_lcd_panel_hand
     gpio_config_t bl = {.pin_bit_mask = 1ULL << 26, .mode = GPIO_MODE_OUTPUT};
     ESP_RETURN_ON_ERROR(gpio_config(&bl), TAG, "backlight");
     return gpio_set_level(26, 1);
+}
+
+// The microSD slot: SDMMC slot 0, 4-bit. Pins, LDO channel and defaults are Espressif's BSP for
+// this board (esp-bsp, bsp/esp32_p4_function_ev_board: esp32_p4_function_ev_board.c
+// `bsp_sdcard_sdmmc_mount`, header BSP_SD_*): slot 0 is IO MUX, so the pins are fixed and not
+// set here: CLK GPIO43, CMD GPIO44, D0 GPIO39, D1 GPIO40, D2 GPIO41, D3 GPIO42; no card-detect
+// or write-protect line. The card's I/O supply is the on-chip LDO channel 4. The C6 (esp-hosted)
+// is on SDMMC slot 1, so the host is shared: esp_vfs_fat_sdmmc_mount leaves it initialised when
+// it was. Unverified on hardware.
+//
+// Mounts the card's FAT at `base` and never formats it. Fills in the volume's size.
+esp_err_t eb_board_sd_mount(const char *base, uint64_t *total, uint64_t *free_bytes)
+{
+    sd_pwr_ctrl_handle_t pwr = NULL;
+    sd_pwr_ctrl_ldo_config_t ldo = {.ldo_chan_id = 4};
+    ESP_RETURN_ON_ERROR(sd_pwr_ctrl_new_on_chip_ldo(&ldo, &pwr), TAG, "sd ldo");
+
+    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    host.slot = SDMMC_HOST_SLOT_0;
+    host.max_freq_khz = SDMMC_FREQ_HIGHSPEED;
+    host.pwr_ctrl_handle = pwr;
+    sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+    slot.width = 4;
+    slot.cd = SDMMC_SLOT_NO_CD;
+    slot.wp = SDMMC_SLOT_NO_WP;
+    esp_vfs_fat_mount_config_t mount = {
+        .format_if_mount_failed = false,
+        .max_files = 5,
+        .allocation_unit_size = 0,
+    };
+    sdmmc_card_t *card = NULL;
+    esp_err_t err = esp_vfs_fat_sdmmc_mount(base, &host, &slot, &mount, &card);
+    if (err != ESP_OK) {
+        sd_pwr_ctrl_del_on_chip_ldo(pwr);
+        return err;
+    }
+    return esp_vfs_fat_info(base, total, free_bytes);
 }

@@ -161,7 +161,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/lhns/blitz?rev=8e7c0e3f121d8e987b0a4f006bae9b1e065a0858#8e7c0e3f121d8e987b0a4f006bae9b1e065a0858"
+source = "git+https://github.com/lhns/blitz?rev=2458c361343dd0d56f542501db2b986b22555096#2458c361343dd0d56f542501db2b986b22555096"
 dependencies = [
  "app_units",
  "atomic_refcell",
@@ -204,7 +204,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/lhns/blitz?rev=8e7c0e3f121d8e987b0a4f006bae9b1e065a0858#8e7c0e3f121d8e987b0a4f006bae9b1e065a0858"
+source = "git+https://github.com/lhns/blitz?rev=2458c361343dd0d56f542501db2b986b22555096#2458c361343dd0d56f542501db2b986b22555096"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -215,7 +215,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/lhns/blitz?rev=8e7c0e3f121d8e987b0a4f006bae9b1e065a0858#8e7c0e3f121d8e987b0a4f006bae9b1e065a0858"
+source = "git+https://github.com/lhns/blitz?rev=2458c361343dd0d56f542501db2b986b22555096#2458c361343dd0d56f542501db2b986b22555096"
 dependencies = [
  "anyrender",
  "blitz-dom",
@@ -234,7 +234,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/lhns/blitz?rev=8e7c0e3f121d8e987b0a4f006bae9b1e065a0858#8e7c0e3f121d8e987b0a4f006bae9b1e065a0858"
+source = "git+https://github.com/lhns/blitz?rev=2458c361343dd0d56f542501db2b986b22555096#2458c361343dd0d56f542501db2b986b22555096"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -646,7 +646,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://github.com/lhns/blitz?rev=8e7c0e3f121d8e987b0a4f006bae9b1e065a0858#8e7c0e3f121d8e987b0a4f006bae9b1e065a0858"
+source = "git+https://github.com/lhns/blitz?rev=2458c361343dd0d56f542501db2b986b22555096#2458c361343dd0d56f542501db2b986b22555096"
 
 [[package]]
 name = "defmt"
@@ -2416,7 +2416,7 @@ dependencies = [
 [[package]]
 name = "rquickjs-sys"
 version = "0.14.0"
-source = "git+https://github.com/lhns/rquickjs?rev=5f30d62325ba1b2586b3d6ab99b781a881f94f49#5f30d62325ba1b2586b3d6ab99b781a881f94f49"
+source = "git+https://github.com/lhns/rquickjs?rev=8ffbbfa5f7dd74dba93061ed12e9a1aa1b78fe1c#8ffbbfa5f7dd74dba93061ed12e9a1aa1b78fe1c"
 dependencies = [
  "bindgen",
  "cc",
@@ -2898,7 +2898,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/lhns/blitz?rev=8e7c0e3f121d8e987b0a4f006bae9b1e065a0858#8e7c0e3f121d8e987b0a4f006bae9b1e065a0858"
+source = "git+https://github.com/lhns/blitz?rev=2458c361343dd0d56f542501db2b986b22555096#2458c361343dd0d56f542501db2b986b22555096"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",

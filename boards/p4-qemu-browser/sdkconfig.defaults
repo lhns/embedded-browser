@@ -2,7 +2,7 @@
 # settings as boards/p4-function-ev-real; the QEMU parts as boards/p4-function-ev's
 # sdkconfig.defaults.qemu and boards/s3-qemu-browser.
 
-# 16 MB flash. The partition table (partitions.csv, ~14 MB factory app) is written by espflash
+# 16 MB flash. The partition table (partitions.csv, 12 MiB factory app) is written by espflash
 # (espflash.toml, `--partition-table`), not by the ESP-IDF build: esp-idf-sys generates the CMake
 # project in the target dir, where a relative CONFIG_PARTITION_TABLE_CUSTOM_FILENAME isn't found.
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y

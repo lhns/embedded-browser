@@ -175,3 +175,27 @@ Date: 2026-11-28
 - **`lhns/rquickjs` `5f30d623`** (branch `code-census`): `rquickjs-sys` feature `code-census`, and the submodule at `4e9bf707`.
 - **Pin:** `5f30d62325ba1b2586b3d6ab99b781a881f94f49` in the root manifest and every board manifest (`scripts/check-pins.py`). No upstream contact. Only `embedded-browser-js/js-code-census` (measurement) turns the define on.
 - **Why:** docs/js/flash-code.md chunk 0 replaces its derived numbers with measured ones (docs/js/ha-fit.md, "Code census").
+
+## Amendment, 2026-12-04: pins decide eviction
+- **`lhns/quickjs-ng` `ec2e8d6a`** (branch `evict-suspendable`, one commit on `code-census` `4e9bf707`, under `QJS_LAZY_FUNCTIONS`): every frame of a function, running or suspended (generators, async functions, async generators), and the writer pin its body (`js_function_pin`/`js_function_unpin`, a saturating 16-bit count in the header's padding); `JS_EvictFunctionBodies` drops exactly the bodies with no pin, so async bodies with no frame left are evicted too. A suspended frame holds a marked reference to its bytecode for the unpin. `QJS_LAZY_STRESS` asserts at each pass that every reachable frame holds a pin; `lazy-pin-test.c` is the targeted test (ADR 0018, amendment 2026-12-04).
+- **`lhns/rquickjs` `7a2657c3`** (branch `evict-suspendable`): the submodule at `ec2e8d6a`.
+- **Pin:** `7a2657c35b69e337557949d62771d5faeabc2d5e` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Why:** docs/js/code-to-store.md item 4a: async and generator bodies stayed resident for good.
+
+## Amendment, 2026-12-04: a template's raw strings share its cooked strings
+- **`lhns/quickjs-ng` `37e456b8`** (branch `template-raw-share-2`: the commit `37e456b8` on `4e9bf707`, merged with `embedded-browser-patches` at `ec2e8d6a` as `f81c8924`): `template_share_raw()` makes an element of a template object's `raw` array a reference to the cooked string when the two are equal (`js_string_eq`), and frees the raw copy. It runs where the object is built, at the end of `js_parse_template`, and where the bytecode reader builds it (`JS_ReadArray`, which also serves lazy bodies, ADR 0018, and the store's records). It edits the property slots, so the frozen arrays stay frozen. An element whose raw and cooked strings differ (an escape sequence) keeps both. Nothing is written differently: the bytecode format and the store's records are unchanged.
+- **`lhns/rquickjs` `8ffbbfa5`** (branch `template-raw-share-2`, `template-raw-share` merged with `embedded-browser-patches` at `7a2657c3`): the submodule at `f81c8924`.
+- **Pin:** `8ffbbfa5f7dd74dba93061ed12e9a1aa1b78fe1c` in the root manifest and every board manifest (`scripts/check-pins.py`). No upstream contact.
+- **Always on:** not behind a define, because it changes no behaviour and costs one string compare per template element; so "without the feature the C is stock QuickJS-ng" now has this one exception (also on the S3, which keeps lazy bodies off).
+- **Why:** 1 511 of 1 513 raw strings in HA's pools equal their cooked string (docs/js/code-to-store.md, item 2a); measured in docs/js/ha-fit.md, "Raw strings shared with the cooked ones".
+
+## Amendment, 2026-12-04: Shadow DOM's cost on pages without shadow roots
+- **Blitz patch, pin now `2458c361343dd0d56f542501db2b986b22555096`** (blitz-dom; branch `shadow-dom-perf`, one commit on `shadow-dom-review` (`8e7c0e3f`)):
+  - the Stylo hooks Shadow DOM implements (flat-tree parent, `as_element`, `containing_shadow`, the traversal iterator) keep a one-branch fast path inline and move the shadow walk out of line, and the hottest are `inline(always)`: at the P4's `opt-level = "s"` they had grown past the inliner;
+  - `has_part_attr`/`exports_any_part` skip their attribute scan while the document has no shadow root;
+  - `has_shadow_roots()` is public, and `has_shadow_state()` (sticky once any node had shadow state, a custom state included) lets the core's ledger walks skip their per-node shadow checks.
+  - All of it is behind `blitz-dom/shadow-dom`.
+- **Wiring:** the same Blitz pin in the root manifest and every board manifest (`scripts/check-pins.py`).
+- **Why:** with `js-shadow-dom` on, the P4 speed suite styled pages without a shadow root 6-14 % slower and cut them 26-41 % slower (PR #121). A feature should not slow pages that do not use it.
+- **Result (P4 QEMU instructions vs main):** cut back at parity; style +1-9 % (was +6-14 %, textpage worst); parse +2-3 % (unchanged). The rest is per-node checks that Stylo's sharing cache and Blitz's mutation walks make on every element (a pointer chase to the tree's root count); removing it needs a per-node flag or changes in Stylo.
+- **Bump rule:** as for Blitz above.

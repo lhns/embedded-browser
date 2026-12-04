@@ -63,7 +63,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p target/esp-host
-          for m in headers jobs limits streams transfer; do
+          for m in headers jobs limits store_plan streams transfer; do
             rustc --edition 2024 --test crates/embedded-browser-esp/src/$m.rs -o target/esp-host/$m
             target/esp-host/$m
           done
@@ -347,6 +347,13 @@ jobs:
           EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=js MODES=flash READY_TIMEOUT=1800 OUT_DIR="$PWD/out/qemu-s3-browser-js" \
             scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - run: scripts/size-gate.sh s3-qemu-browser-js out/qemu-s3-browser-js/app.bin
+      # The store layer (ADR 0024) on the S3 in QEMU: no SD slot, so the log must show the flash
+      # tier, and the dashboard still matches its golden. Real SD cannot be tested in CI.
+      - name: Engine with the store on the S3 in QEMU (the flash tier mounts, golden from flash)
+        shell: bash
+        run: |
+          EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=store-fat MODES=flash OUT_DIR="$PWD/out/qemu-s3-browser-store" \
+            scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
       # HTTPS through EspNet: a TLS server in the container with a test CA made in this step,
       # added to the certificate bundle of this (ungated) test image only; the heap during the
       # handshake and an mDNS try (docs/plat/firmware-size.md). Last: it rebuilds ESP-IDF.

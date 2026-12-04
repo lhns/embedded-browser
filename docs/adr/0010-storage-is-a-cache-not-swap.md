@@ -13,3 +13,6 @@ No swap. External storage is an application-level cache behind the planned `Blob
 - Storage does not raise the page-size ceiling. Pages over the engine heap budget are handled by the engine (node limit; cutting a page short is being designed).
 - The strip cache is the only large block of plain bytes; spilling off-screen strips to SD may help the 8 MB S3 boards, to be measured with real card timings at gate H2.
 - `BlobStore` gets a host implementation (a folder) in the simulator first, then an SD/flash FS one on the ESP.
+
+## Amendment 2026-12-04 (ADR 0024)
+`BlobStore::put` and `put_parts` take a `Class` (`Cache`, `Code`, `Data`: what a full store evicts first) and return a `Put` (`Stored`, `Full`, `Failed`) instead of nothing, so a layered store can fall through from a failing tier. A refused put is still not an error for the caller: the value is simply not kept. The decision stands; the store is now one `TieredStore` over the SD card and a flash partition.
