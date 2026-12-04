@@ -74,7 +74,7 @@ pub mod instrument {
     /// Heap attribution (feature `alloc-tag`, docs/m1/heap.md).
     #[cfg(feature = "alloc-tag")]
     pub use crate::{
-        cost::PageCounts,
+        cost::{LedgerTerms, PageCounts},
         engine::CUT_SHORT_ID,
         phase::{Mark, ON_MARK},
         strips::STRIP_ALLOC,
@@ -910,6 +910,13 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
     #[cfg(all(feature = "alloc-tag", feature = "shadow-dom"))]
     pub fn shadow_counts(&self) -> Option<instrument::ShadowCounts> {
         self.engine.shadow_counts()
+    }
+
+    /// The page budget's terms now, for measurement tools.
+    #[doc(hidden)]
+    #[cfg(feature = "alloc-tag")]
+    pub fn ledger_terms(&self) -> instrument::LedgerTerms {
+        self.engine.ledger_terms()
     }
 
     /// Make the next render redraw the whole screen, e.g. after the panel lost its contents.

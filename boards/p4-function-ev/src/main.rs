@@ -204,6 +204,8 @@ mod js {
         let cfg = BenchConfig {
             sys_heap_used: super::platform::SYS_HEAP_USED,
             runaway_time: std::time::Duration::from_millis(200),
+            // The body reloads join the speed suite's gate (scripts/qemu-p4-speed-gate.py).
+            speed_lines: cfg!(feature = "speed"),
             ..BenchConfig::default()
         };
         bench::run(&cfg, &mut |line| println!("{line}"));

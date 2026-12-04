@@ -14,6 +14,8 @@
 //!                                                       one page of `heap-cap`
 //!   heap-nav <first> <second>                           whose bytes a navigation's peak holds
 //!   parse-stats <page>                                  what the ledger counts, for a refit
+//!   page-gap <page | js dir> [--page-heap-mb M]         what the page budget charges against
+//!                                                       the page's measured bytes
 //!   speed [<page>...]                                   the P4 speed suite (or some pages), host time
 //!   ha-fit --tape t --tokens f --work dir [--wasm m.wasm] [--methods a,b]
 //!                                                       feature ha-fit: a recorded web app's
@@ -31,6 +33,7 @@ mod heap_script;
 mod js_heap;
 mod m0;
 mod nav;
+mod page_gap;
 mod shadow_heap;
 #[cfg(feature = "ha-fit")]
 mod tape;
@@ -73,6 +76,7 @@ fn main() {
         "heap-cap-script" => heap_script::page(rest),
         "heap-nav" => nav::run(rest),
         "parse-stats" => fit::run(rest),
+        "page-gap" => page_gap::run(rest),
         "speed" => speed(rest),
         #[cfg(feature = "ha-fit")]
         "ha-fit" => ha_fit::run(rest),

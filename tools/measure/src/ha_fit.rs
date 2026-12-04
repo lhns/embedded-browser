@@ -301,6 +301,83 @@ mod code_census {
     }
 }
 
+/// The page budget against the allocator: the ledger's terms at the allocator's peak (sampled
+/// after each tick batch once the peak grew by 32 KB) and at the ledger's own peak.
+mod ledger {
+    use std::cell::RefCell;
+
+    use embedded_browser::instrument::{LedgerTerms, PageCounts};
+
+    use super::{B, MB, alloc};
+
+    #[derive(Default)]
+    pub struct Sampler {
+        base: isize,
+        last_peak: isize,
+        /// Allocator peak and live bytes, strips, JS heap, the terms and counts at that sample.
+        pub at_alloc_peak: Option<(isize, isize, isize, usize, LedgerTerms, PageCounts)>,
+        /// The terms when their total was largest, with the live bytes then.
+        pub at_ledger_peak: Option<(LedgerTerms, isize, usize)>,
+    }
+
+    thread_local! {
+        pub static SAMPLER: RefCell<Sampler> = RefCell::default();
+    }
+
+    pub fn start(base: isize) {
+        SAMPLER.with(|s| {
+            *s.borrow_mut() = Sampler {
+                base,
+                ..Sampler::default()
+            }
+        });
+    }
+
+    pub fn sample(b: &B) {
+        let snap = alloc::snapshot();
+        let t = b.ledger_terms();
+        let js = b.host().heap_bytes().unwrap_or(0);
+        SAMPLER.with(|s| {
+            let mut s = s.borrow_mut();
+            let live = snap.total - s.base;
+            if s.at_ledger_peak
+                .is_none_or(|(p, _, _)| t.total() > p.total())
+            {
+                s.at_ledger_peak = Some((t, live, js));
+            }
+            if snap.peak - s.last_peak >= 32 << 10 {
+                s.last_peak = snap.peak;
+                let strips = snap.live[alloc::Cat::Strip as usize];
+                let counts = b.page_counts().unwrap_or_default();
+                s.at_alloc_peak = Some((snap.peak - s.base, live, strips, js, t, counts));
+            }
+        });
+    }
+
+    fn mb(v: usize) -> String {
+        format!("{:.2}", v as f64 / MB)
+    }
+
+    pub fn line(t: &LedgerTerms) -> String {
+        format!(
+            "total={} page_heap={} rules={} images={} laid={} charge={} css_reserve={}              js_reserve={} note={} js_used={} js_limit={} slack={} crossing2={}",
+            mb(t.total()),
+            mb(t.page_heap),
+            mb(t.rules),
+            mb(t.images),
+            mb(t.laid),
+            mb(t.charge),
+            mb(t.css_reserve),
+            mb(t.js_reserve),
+            mb(t.note),
+            mb(t.js_used),
+            mb(t.js_limit.min(1 << 30)),
+            mb(t.slack),
+            mb(t.crossing2),
+        )
+    }
+}
+
 fn trace() -> bool {
     std::env::var_os("HA_FIT_TRACE").is_some()
 }
@@ -322,6 +399,7 @@ fn run_for(b: &mut B, clock: &mut f64, ms: f64) {
         }
         #[cfg(feature = "ha-fit-code-census")]
         code_census::sample(b, *clock);
+        ledger::sample(b);
         if *clock >= end {
             return;
         }
@@ -355,6 +433,7 @@ fn fill_strips(b: &mut B, fb: &mut [u16], w: usize) {
     }
     #[cfg(feature = "ha-fit-code-census")]
     code_census::sample(b, f64::NAN);
+    ledger::sample(b);
 }
 
 /// `HA_FIT_SHOT=<prefix>`: the screen as `<prefix>-<name>.png` (the panel's RGB565, widened),
@@ -450,6 +529,7 @@ pub fn page(args: &[String]) {
     let base = alloc::snapshot();
     #[cfg(feature = "ha-fit-code-census")]
     code_census::start(base.total);
+    ledger::start(base.total);
     let mut b: B = Browser::with_store(config, net, store).with_scripts(QuickJsHost::new(options));
     {
         let log = log.clone();
@@ -569,6 +649,43 @@ pub fn page(args: &[String]) {
             format!("{name}={}/{}", r.0 - b0.0, mbs(r.1 - b0.1))
         })
         .collect();
+    ledger::SAMPLER.with(|s| {
+        let s = s.borrow();
+        if let Some((peak, live, strips, js, t, c)) = &s.at_alloc_peak {
+            println!(
+                "ha-fit-ledger at=alloc-peak peak={} live={} strips={} js_heap={} nodes={}                  hidden={} inline={} boxes={} pseudos={} text_nodes={} ws_text_nodes={} text={}                  long_text={} {}",
+                mbs(*peak),
+                mbs(*live),
+                mbs(*strips),
+                mbs(*js as isize),
+                c.nodes,
+                c.hidden,
+                c.inline,
+                c.boxes,
+                c.pseudos,
+                c.text_nodes,
+                c.ws_text_nodes,
+                c.text,
+                c.long_text,
+                ledger::line(t)
+            );
+        }
+        if let Some((t, live, js)) = &s.at_ledger_peak {
+            println!(
+                "ha-fit-ledger at=ledger-peak live={} js_heap={} {}",
+                mbs(*live),
+                mbs(*js as isize),
+                ledger::line(t)
+            );
+        }
+    });
+    let t = b.ledger_terms();
+    println!(
+        "ha-fit-ledger at=rest live={} js_heap={} {}",
+        mbs(rest.total - base.total),
+        mbs(js as isize),
+        ledger::line(&t)
+    );
     println!("ha-fit-blocks {}", hist.join(" "));
     println!("ha-fit-page {counts:?}");
     #[cfg(feature = "ha-fit-shadow-dom")]
@@ -631,7 +748,7 @@ pub fn page(args: &[String]) {
         println!("ha-fit-census-after-drop {after}");
     }
     for l in lines.iter().filter(|l| !l.starts_with("ha-")).take(5) {
-        println!("ha-fit-log {}", l.chars().take(200).collect::<String>());
+        println!("ha-fit-log {}", l.chars().take(600).collect::<String>());
     }
     for u in misses.http.iter().take(5) {
         println!("ha-fit-miss http {u}");

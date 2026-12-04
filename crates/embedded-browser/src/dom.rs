@@ -604,15 +604,25 @@ impl DomFacade<'_> {
         if self.st.fits(extra) {
             Ok(())
         } else {
-            Err(self.refuse(
-                Refusal::Heap,
-                format!(
-                    "page heap exhausted: {extra} B more needed, charge {} B, JS live {} B, room {} B",
-                    self.st.charge(),
-                    self.st.meter.used(),
-                    self.st.room()
-                ),
-            ))
+            #[allow(unused_mut)]
+            let mut detail = format!(
+                "page heap exhausted: {extra} B more needed, charge {} B, JS live {} B, room {} B",
+                self.st.charge(),
+                self.st.meter.used(),
+                self.st.room()
+            );
+            // The claim's terms, for measurement tools.
+            #[cfg(feature = "alloc-tag")]
+            detail.push_str(&format!(
+                " (laid {} B, detached {} B, written {} B, fresh {} B, slack {} B, crossing {} B)",
+                self.st.laid,
+                self.st.detached,
+                self.st.written_connected,
+                self.st.fresh,
+                js_slack(self.st.meter.used()),
+                self.st.crossing.get()
+            ));
+            Err(self.refuse(Refusal::Heap, detail))
         }
     }
 
@@ -725,11 +735,9 @@ impl DomFacade<'_> {
             if let Some(n) = self.doc.get_node(i) {
                 // A text node a script made carries its laid-out weight while connected
                 // (`cost::script_text_unit`), counted with its written bytes.
-                let unit = if n.text_data().is_some() {
-                    cost::script_text_unit() / 2
-                } else {
-                    0
-                };
+                let unit = n
+                    .text_data()
+                    .map_or(0, |t| cost::script_text_unit(&t.content) / 2);
                 let w = written_of(n) + unit;
                 if w > 0 {
                     self.st.written.insert(i, w);
@@ -823,6 +831,24 @@ impl DomFacade<'_> {
             self.st.detached = (self.st.detached + 2 * new).saturating_sub(2 * old);
         }
         self.sync();
+        Ok(())
+    }
+
+    /// Move a text node's unit (`cost::script_text_unit`, halved as written bytes) from `old`
+    /// to `new`. A detached node's charge does not hold its unit (`created`): only its entry
+    /// changes, which it carries into the document when it joins.
+    fn charge_text_unit(
+        &mut self,
+        id: NodeId,
+        connected: bool,
+        old: usize,
+        new: usize,
+    ) -> Result<(), DomError> {
+        if connected {
+            return self.charge_written(id, old, new);
+        }
+        let w = self.st.written.entry(id).or_default();
+        *w = (*w + new).saturating_sub(old);
         Ok(())
     }
 
@@ -1325,8 +1351,16 @@ impl Dom for DomFacade<'_> {
             NodeData::Text(t) => {
                 let (old, new) = (t.content.len(), text.len());
                 let connected = n.flags.is_in_document();
+                // The script text unit follows the text: whitespace and content differ.
+                let (was, now) = (
+                    cost::script_text_unit(&t.content) / 2,
+                    cost::script_text_unit(text) / 2,
+                );
                 if new > old {
                     self.room_for(2 * (new - old))?;
+                }
+                if was != now {
+                    self.charge_text_unit(id, connected, was, now)?;
                 }
                 // Connected text is counted by the next cut check; until then it is fresh.
                 if connected {
@@ -1346,7 +1380,7 @@ impl Dom for DomFacade<'_> {
                 // All or nothing: the new text node first, then the children go.
                 let kids: Vec<NodeId> = n.children.to_vec();
                 if n.flags.is_in_document() && !text.is_empty() {
-                    self.room_for(cost::script_text_unit() + 2 * text.len())?;
+                    self.room_for(cost::script_text_unit(text) + 2 * text.len())?;
                 }
                 let child = match text.is_empty() {
                     true => None,
