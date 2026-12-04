@@ -428,6 +428,34 @@ impl Engine {
         (self.ledger, self.js.dom.charge())
     }
 
+    /// The ledger's terms now, for measurement tools (feature `alloc-tag`).
+    #[cfg(feature = "alloc-tag")]
+    pub fn ledger_terms(&self) -> crate::cost::LedgerTerms {
+        let used = self.meter.used();
+        crate::cost::LedgerTerms {
+            page_heap: self.config.limits.page_heap,
+            rules: self.rules,
+            images: self.images,
+            laid: self.js.dom.laid,
+            charge: self.js.dom.charge(),
+            css_reserve: self.css_reserve,
+            js_reserve: self.js.reserve,
+            note: crate::cost::NOTE,
+            js_used: used,
+            js_limit: self.meter.limit(),
+            slack: if self.js.ran {
+                crate::script::js_slack(used)
+            } else {
+                0
+            },
+            crossing2: if self.js.ran {
+                2 * self.js.dom.crossing.get()
+            } else {
+                0
+            },
+        }
+    }
+
     #[cfg(test)]
     pub fn mark_dirty(&mut self) {
         self.dirty = true;
