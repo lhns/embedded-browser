@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [embedded-browser, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -81,7 +81,7 @@ jobs:
           cargo clippy -p embedded-browser-sim --features window -- -D warnings
 
   roadmap:
-    runs-on: ubuntu-latest
+    runs-on: embedded-browser
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -96,7 +96,7 @@ jobs:
       - run: python design-skills/skills/tech-tree/scripts/check.py --config tech-tree.yaml
 
   deny:
-    runs-on: ubuntu-latest
+    runs-on: embedded-browser
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
@@ -104,7 +104,7 @@ jobs:
           command: check
 
   changes:
-    runs-on: ubuntu-latest
+    runs-on: embedded-browser
     outputs:
       cross: ${{ steps.filter.outputs.cross }}
       heap: ${{ steps.filter.outputs.heap }}
@@ -176,7 +176,7 @@ jobs:
   heap-cap:
     needs: changes
     if: needs.changes.outputs.heap == 'true'
-    runs-on: ubuntu-latest
+    runs-on: embedded-browser
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install toolchain and the wasm32-wasip1 target
@@ -198,7 +198,7 @@ jobs:
   js-soak:
     needs: changes
     if: needs.changes.outputs.heap == 'true'
-    runs-on: ubuntu-latest
+    runs-on: embedded-browser
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -216,7 +216,7 @@ jobs:
   cross-p4:
     needs: changes
     if: needs.changes.outputs.cross == 'true'
-    runs-on: ubuntu-latest
+    runs-on: embedded-browser
     # First run (cold caches): ~15 min, of which ~8 min image build and ~5 min cargo build; the JS
     # builds add a feature rebuild and a second (QEMU) target dir, and the QEMU run ~3 min.
     timeout-minutes: 150
@@ -305,7 +305,7 @@ jobs:
   qemu-s3:
     needs: changes
     if: needs.changes.outputs.s3 == 'true'
-    runs-on: ubuntu-latest
+    runs-on: embedded-browser
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -383,7 +383,7 @@ jobs:
   real-p4:
     needs: changes
     if: needs.changes.outputs.cross == 'true'
-    runs-on: ubuntu-latest
+    runs-on: embedded-browser
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -444,7 +444,7 @@ jobs:
   real-s3:
     needs: changes
     if: needs.changes.outputs.s3 == 'true'
-    runs-on: ubuntu-latest
+    runs-on: embedded-browser
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
