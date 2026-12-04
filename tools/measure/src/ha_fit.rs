@@ -123,6 +123,132 @@ fn host_options(c: &Config, m: &[String]) -> HostOptions {
 
 type B = Browser<TapeNet, FolderStore, QuickJsHost>;
 
+/// The code census at the allocator's peak (feature `ha-fit-code-census`): the census is taken
+/// whenever the peak has grown by 32 KB since the last one (checked after each tick batch), so
+/// the last sample is the census at the peak, to a tick.
+#[cfg(feature = "ha-fit-code-census")]
+mod code_census {
+    use std::cell::RefCell;
+
+    use embedded_browser_js::census::CodeCensus;
+
+    use super::{B, MB, alloc};
+
+    #[derive(Default)]
+    pub struct Sampler {
+        base: isize,
+        last_peak: isize,
+        pub samples: usize,
+        /// (engine ms, allocator peak, live total, census) of the last sample.
+        pub at_peak: Option<(f64, isize, isize, CodeCensus)>,
+    }
+
+    thread_local! {
+        pub static SAMPLER: RefCell<Sampler> = RefCell::default();
+    }
+
+    pub fn start(base: isize) {
+        SAMPLER.with(|s| {
+            *s.borrow_mut() = Sampler {
+                base,
+                ..Sampler::default()
+            }
+        });
+    }
+
+    pub fn sample(b: &B, ms: f64) {
+        SAMPLER.with(|s| {
+            let mut s = s.borrow_mut();
+            let peak = alloc::peak_now();
+            if peak < s.last_peak + (32 << 10) {
+                return;
+            }
+            let Some(c) = b.host().code_census() else {
+                return;
+            };
+            let live = alloc::snapshot().total;
+            s.samples += 1;
+            s.at_peak = Some((ms, peak - s.base, live - s.base, c));
+            s.last_peak = alloc::peak_now();
+        });
+    }
+
+    fn mb(v: i64) -> String {
+        format!("{:.2}", v as f64 / MB)
+    }
+
+    /// One row per category: count, then bytes at the peak, at the end of the scenario and at rest.
+    pub fn table(peak: &CodeCensus, end: &CodeCensus, rest: &CodeCensus) -> String {
+        type F = fn(&CodeCensus) -> (i64, i64);
+        let rows: [(&str, F); 15] = [
+            ("function headers", |c| {
+                (c.func_count, c.func_count * c.header_size)
+            }),
+            ("  with a body in RAM", |c| (c.func_loaded, 0)),
+            ("closure variables", |c| {
+                (
+                    c.closure_var_count,
+                    c.closure_var_count * c.closure_var_size,
+                )
+            }),
+            ("vardefs (resident)", |c| {
+                (c.vardef_count, c.vardef_count * c.vardef_size)
+            }),
+            ("constant-pool slots", |c| {
+                (c.cpool_slots, c.cpool_slots * 8)
+            }),
+            ("constant strings in pools", |c| {
+                (c.cpool_str_count, c.cpool_str_bytes)
+            }),
+            ("bytecode (resident)", |c| (0, c.code_bytes)),
+            ("line tables (resident)", |c| (0, c.pc2line_bytes)),
+            ("source (resident)", |c| (0, c.source_bytes)),
+            ("resident body bytes, high-water", |c| (0, c.body_peak)),
+            ("lazy blobs' atom tables", |c| {
+                (c.blob_atom_entries, c.blob_table_bytes)
+            }),
+            ("atoms by code: headers", |c| {
+                (c.atom_code_count, c.atom_code_count * c.atom_header_size)
+            }),
+            ("atoms by code: characters", |c| (0, c.atom_code_chars)),
+            ("other atoms: headers", |c| {
+                (c.atom_other_count, c.atom_other_count * c.atom_header_size)
+            }),
+            ("other atoms: characters", |c| (0, c.atom_other_chars)),
+        ];
+        let mut out = String::from("category | count peak / end / rest | MB peak / end / rest\n");
+        for (name, f) in rows {
+            let (p, e, r) = (f(peak), f(end), f(rest));
+            out += &format!(
+                "ha-fit-code-census-row {name} | {} / {} / {} | {} / {} / {}\n",
+                p.0,
+                e.0,
+                r.0,
+                mb(p.1),
+                mb(e.1),
+                mb(r.1)
+            );
+        }
+        for (name, f) in [
+            (
+                "atom array and hash table",
+                (|c: &CodeCensus| c.atom_table_bytes) as fn(&CodeCensus) -> i64,
+            ),
+            ("predefined atoms (headers and characters)", |c| {
+                c.atom_builtin_count * c.atom_header_size + c.atom_builtin_chars
+            }),
+        ] {
+            out += &format!(
+                "ha-fit-code-census-row {name} | | {} / {} / {}\n",
+                mb(f(peak)),
+                mb(f(end)),
+                mb(f(rest))
+            );
+        }
+        out
+    }
+}
+
 fn trace() -> bool {
     std::env::var_os("HA_FIT_TRACE").is_some()
 }
@@ -142,6 +268,8 @@ fn run_for(b: &mut B, clock: &mut f64, ms: f64) {
                 break;
             }
         }
+        #[cfg(feature = "ha-fit-code-census")]
+        code_census::sample(b, *clock);
         if *clock >= end {
             return;
         }
@@ -173,6 +301,8 @@ fn fill_strips(b: &mut B, fb: &mut [u16], w: usize) {
             break;
         }
     }
+    #[cfg(feature = "ha-fit-code-census")]
+    code_census::sample(b, f64::NAN);
 }
 
 fn eval(b: &mut B, clock: &mut f64, src: &str) {
@@ -233,6 +363,8 @@ pub fn page(args: &[String]) {
     alloc::reset_peak();
     alloc::trace::start();
     let base = alloc::snapshot();
+    #[cfg(feature = "ha-fit-code-census")]
+    code_census::start(base.total);
     let mut b: B = Browser::with_store(config, net, store).with_scripts(QuickJsHost::new(options));
     {
         let log = log.clone();
@@ -278,7 +410,11 @@ pub fn page(args: &[String]) {
     let nodes = b.page_counts().map_or(0, |c| c.nodes);
     let pressure = b.host().pressure().unwrap_or_default();
     let peak = alloc::snapshot();
+    #[cfg(feature = "ha-fit-code-census")]
+    let census_end = b.host().code_census().expect("a page");
     let census = b.host_mut().memory_report().unwrap_or_default();
+    #[cfg(feature = "ha-fit-code-census")]
+    let census_rest = b.host().code_census().expect("a page");
     let rest = alloc::snapshot();
     alloc::trace::mark();
     alloc::trace::end();
@@ -339,6 +475,27 @@ pub fn page(args: &[String]) {
     println!("ha-fit-blocks {}", hist.join(" "));
     println!("ha-fit-pressure {pressure}");
     println!("ha-fit-census {census}");
+    #[cfg(feature = "ha-fit-code-census")]
+    {
+        let (ms, sample_peak, live, at_peak) = code_census::SAMPLER
+            .with(|s| s.borrow().at_peak)
+            .expect("a census sample");
+        let samples = code_census::SAMPLER.with(|s| s.borrow().samples);
+        println!(
+            "ha-fit-code-census at=peak samples={samples} t_ms={ms:.0} sample_peak={} live={} \
+             final_peak={} {}",
+            mbs(sample_peak),
+            mbs(live),
+            mbs(peak.peak - base.total),
+            at_peak.line()
+        );
+        println!("ha-fit-code-census at=end {}", census_end.line());
+        println!("ha-fit-code-census at=rest {}", census_rest.line());
+        print!(
+            "{}",
+            code_census::table(&at_peak, &census_end, &census_rest)
+        );
+    }
     // Bound 8: the app data a page could load again, dropped in place (destructive, so last).
     if args.iter().any(|a| a == "--bounds") {
         eval(&mut b, &mut clock, DROP_JS);

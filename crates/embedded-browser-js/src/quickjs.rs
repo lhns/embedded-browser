@@ -272,6 +272,12 @@ impl QuickJs {
         crate::lazy::stats(self.raw_runtime())
     }
 
+    /// Code memory by category, from the fork's census (feature `js-code-census`).
+    #[cfg(feature = "js-code-census")]
+    pub fn code_census(&self) -> crate::census::CodeCensus {
+        crate::census::compute(self.raw_runtime())
+    }
+
     pub(crate) fn lazy(&self) -> &crate::lazy::Lazy {
         &self.lazy
     }

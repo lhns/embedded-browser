@@ -381,6 +381,12 @@ pub fn snapshot() -> Snapshot {
     s
 }
 
+/// The peak live total so far (cheap: one load).
+#[cfg(feature = "ha-fit-code-census")]
+pub fn peak_now() -> isize {
+    PEAK.load(Relaxed)
+}
+
 /// Restart peak tracking from the current live total.
 pub fn reset_peak() {
     PEAK.store(TOTAL.load(Relaxed), Relaxed);

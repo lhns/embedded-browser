@@ -12,6 +12,8 @@ mod host;
 pub(crate) mod intl;
 #[cfg(feature = "js-lazy-functions")]
 pub mod lazy;
+#[cfg(feature = "js-code-census")]
+pub mod census;
 mod quickjs;
 #[cfg(all(test, feature = "js-intl"))]
 mod testalloc;
