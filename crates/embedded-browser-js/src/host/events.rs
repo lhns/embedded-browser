@@ -30,6 +30,31 @@ pub(crate) struct EventObj<'js> {
     pub(crate) prevented: bool,
     stopped: bool,
     immediate: bool,
+    /// The shadow DOM part of an event (`js-shadow-dom`).
+    #[cfg(feature = "js-shadow-dom")]
+    sh: Shadowed<'js>,
+}
+
+/// What an event keeps for shadow trees: `composed`, the phase, and the dispatch in progress
+/// (its path, root first, and the node of the listener being run).
+#[cfg(feature = "js-shadow-dom")]
+#[derive(Default)]
+struct Shadowed<'js> {
+    composed: bool,
+    phase: u8,
+    /// The path's nodes (shadow roots included) while the event is dispatched.
+    path: Vec<NodeHandle>,
+    /// The window ends the path.
+    window: bool,
+    /// The listener's node (`None`: the window), while it runs.
+    cur: Option<Option<NodeHandle>>,
+    /// Whether the dispatch is in progress.
+    active: bool,
+    /// The event's `relatedTarget` as dispatched, if it is a node.
+    related: Option<Value<'js>>,
+    /// The target and `relatedTarget` are cleared when the dispatch ends (they were in a
+    /// shadow tree).
+    clear: bool,
 }
 
 // SAFETY: as for NodeObj.
@@ -41,6 +66,8 @@ impl<'js> Trace<'js> for EventObj<'js> {
     fn trace<'a>(&self, tracer: Tracer<'a, 'js>) {
         self.target.trace(tracer);
         self.current.trace(tracer);
+        #[cfg(feature = "js-shadow-dom")]
+        self.sh.related.trace(tracer);
     }
 }
 
@@ -68,6 +95,8 @@ pub(crate) fn make<'js>(
         prevented: false,
         stopped: false,
         immediate: false,
+        #[cfg(feature = "js-shadow-dom")]
+        sh: Shadowed::default(),
     };
     Class::instance_proto(obj, proto)
 }
@@ -97,6 +126,10 @@ pub(crate) fn new_event<'js>(
         })
     };
     let ev = make(proto, &kind, flag("bubbles")?, flag("cancelable")?)?;
+    #[cfg(feature = "js-shadow-dom")]
+    {
+        ev.borrow_mut().sh.composed = flag("composed")?;
+    }
     if let Some(init) = init {
         let keys: Vec<String> = init.keys::<String>().collect::<Result<_>>()?;
         for k in keys {
@@ -248,6 +281,10 @@ pub(crate) fn add_listener<'js>(
         return Err(Exception::throw_type(ctx, "not a listener"));
     }
     let (capture, once) = options(&args.get(2))?;
+    #[cfg(feature = "js-shadow-dom")]
+    if kind == "slotchange" {
+        super::shadow::watch_slots(ctx, &s);
+    }
     let t = target_of(ctx, &s, this)?;
     let d = data(ctx, &t.holder)?;
     let list = match table::prop(&d, "l")?.into_array() {
@@ -337,21 +374,13 @@ pub(crate) fn dispatch_event<'js>(
     let v = args.get(0);
     let ev = Event::from_value(&v).map_err(|_| Exception::throw_type(ctx, "not an Event"))?;
     let kind = ev.borrow().kind.clone();
-    let chain = match bind::node_of(this) {
+    let (path, chain) = match bind::node_of(this) {
         Ok(Some(n)) => {
-            let path = cx(ctx, &s, |cx| {
-                let mut path = vec![n];
-                let mut at = n;
-                while let Some(p) = cx.dom.parent(at) {
-                    path.push(p);
-                    at = p;
-                }
-                path.reverse();
-                path
-            })?;
-            targets(ctx, &s, &path, &kind)?
+            let path = path_of(ctx, &s, n, composed(&ev))?;
+            let chain = targets(ctx, &s, &path, &kind)?;
+            (path, chain)
         }
-        _ => vec![target_of(ctx, &s, this)?],
+        _ => (Vec::new(), vec![target_of(ctx, &s, this)?]),
     };
     {
         let mut e = ev.borrow_mut();
@@ -359,8 +388,53 @@ pub(crate) fn dispatch_event<'js>(
         e.stopped = false;
         e.immediate = false;
     }
-    let prevented = dispatch(ctx, &s, &ev, &chain)?;
+    let prevented = dispatch(ctx, &s, &ev, &path, &chain)?;
     Ok(Value::new_bool(ctx.clone(), !prevented))
+}
+
+/// Whether `ev` crosses shadow roots (`composed`).
+#[inline(always)]
+fn composed(ev: &Event) -> bool {
+    #[cfg(feature = "js-shadow-dom")]
+    return ev.borrow().sh.composed;
+    #[cfg(not(feature = "js-shadow-dom"))]
+    {
+        let _ = ev;
+        true
+    }
+}
+
+/// The path of an event at `n`, root first: the parents up to the document, or with shadow
+/// DOM the composed parents (a slotted node's slot, a shadow root's host; a light child no
+/// slot takes goes to its parent). A `composed: false` event stops at the shadow root of its
+/// target.
+fn path_of(ctx: &Ctx, s: &Rc<Shared>, n: NodeHandle, composed: bool) -> Result<Vec<NodeHandle>> {
+    let _ = composed;
+    cx(ctx, s, |cx| {
+        let d = &mut *cx.dom;
+        let mut path = vec![n];
+        let mut at = n;
+        #[cfg(feature = "js-shadow-dom")]
+        let stop = {
+            let r = node::local_root(&*d, n);
+            (!composed && d.shadow_host(r).is_some()).then_some(r)
+        };
+        loop {
+            #[cfg(feature = "js-shadow-dom")]
+            if stop == Some(at) {
+                break;
+            }
+            #[cfg(feature = "js-shadow-dom")]
+            let up = d.composed_parent(at).or_else(|| d.parent(at));
+            #[cfg(not(feature = "js-shadow-dom"))]
+            let up = d.parent(at);
+            let Some(p) = up else { break };
+            path.push(p);
+            at = p;
+        }
+        path.reverse();
+        path
+    })
 }
 
 /// The targets along `path` (root first, the target last): the window and the document when
@@ -376,7 +450,13 @@ fn targets<'js>(
     let (nodes, connected) = cx(ctx, s, |cx| {
         let d = &*cx.dom;
         let doc = d.document();
-        let connected = path.first().is_some_and(|&n| n == doc || d.is_connected(n));
+        // A path that starts at a shadow root was cut there (`composed: false`): it does not
+        // reach the document.
+        #[cfg(feature = "js-shadow-dom")]
+        let cut = path.first().is_some_and(|&n| d.shadow_host(n).is_some());
+        #[cfg(not(feature = "js-shadow-dom"))]
+        let cut = false;
+        let connected = !cut && path.first().is_some_and(|&n| n == doc || d.is_connected(n));
         let mut nodes: Vec<(NodeHandle, bool)> = Vec::with_capacity(path.len() + 1);
         if connected && path.first() != Some(&doc) {
             nodes.push((doc, false));
@@ -425,8 +505,8 @@ fn core_event(kind: EventKind) -> Option<(&'static str, If, bool)> {
     })
 }
 
-/// Dispatches an event from the core along `path` (root first); `load` goes to the window
-/// only. Returns whether it was prevented.
+/// Dispatches an event from the core along `path` (root first, shadow roots included);
+/// `load` goes to the window only. Returns whether it was prevented.
 pub(crate) fn from_core(
     ctx: &Ctx,
     s: &Rc<Shared>,
@@ -443,6 +523,15 @@ pub(crate) fn from_core(
     };
     let proto = node::proto(ctx, s, iface)?;
     let ev = make(proto, kind, bubbles, e.cancelable)?;
+    // Pointer, mouse, key, focus and input events cross shadow roots; `submit`, `change` and
+    // `load` do not.
+    #[cfg(feature = "js-shadow-dom")]
+    {
+        ev.borrow_mut().sh.composed = !matches!(
+            e.kind,
+            EventKind::Submit | EventKind::Change | EventKind::Load
+        );
+    }
     if let Some(p) = e.point {
         table::put(&ev, "clientX", Value::new_int(ctx.clone(), p.x))?;
         table::put(&ev, "clientY", Value::new_int(ctx.clone(), p.y))?;
@@ -452,7 +541,7 @@ pub(crate) fn from_core(
         table::put(&ev, "key", string(ctx, key)?)?;
     }
     let chain = targets(ctx, s, path, kind)?;
-    dispatch(ctx, s, &ev, &chain)
+    dispatch(ctx, s, &ev, path, &chain)
 }
 
 /// Fires a plain event (`DOMContentLoaded`) along `path`.
@@ -466,50 +555,311 @@ pub(crate) fn fire(
     let proto = node::proto(ctx, s, If::Event)?;
     let ev = make(proto, kind, bubbles, false)?;
     let chain = targets(ctx, s, path, kind)?;
-    dispatch(ctx, s, &ev, &chain)
+    dispatch(ctx, s, &ev, path, &chain)
 }
 
-/// Delivers `ev` along `chain` (outermost first, the target last): capture, target, then
-/// bubble when the event bubbles. Returns whether it was prevented.
+/// Fires `slotchange` (it bubbles, it is not composed) at `slot`.
+#[cfg(feature = "js-shadow-dom")]
+pub(crate) fn fire_at(ctx: &Ctx, s: &Rc<Shared>, kind: &str, node: NodeHandle) -> Result<bool> {
+    let path = path_of(ctx, s, node, false)?;
+    fire(ctx, s, kind, &path, true)
+}
+
+/// Delivers `ev` along `chain` (outermost first, the target last): a capture pass (capture
+/// listeners; at the target, all of them in registration order), then a bubble pass from the
+/// target outwards (the others) that skips what is not a target (a host the event was
+/// retargeted to) when the event does not bubble. `path` is the same path as
+/// nodes (more than the chain's: only nodes with listeners are in it). Returns whether it was
+/// prevented.
 pub(crate) fn dispatch<'js>(
     ctx: &Ctx<'js>,
     s: &Rc<Shared>,
     ev: &Event<'js>,
+    path: &[NodeHandle],
     chain: &[Target<'js>],
 ) -> Result<bool> {
     let Some(target) = chain.last() else {
         return Ok(false);
     };
     ev.borrow_mut().target = Some(target.this.clone());
+    begin(ctx, s, ev, path, chain)?;
     let n = chain.len();
     let mut go = true;
-    for (i, t) in chain.iter().enumerate() {
-        go = invoke(ctx, s, ev, t, if i + 1 == n { 2 } else { 1 })?;
+    for i in 0..n {
+        go = invoke(ctx, s, ev, chain, i, false)?;
         if !go || ev.borrow().stopped {
             break;
         }
     }
-    if go && ev.borrow().bubbles && !ev.borrow().stopped {
-        for t in chain[..n - 1].iter().rev() {
-            if !invoke(ctx, s, ev, t, 3)? || ev.borrow().stopped {
+    if go && !ev.borrow().stopped {
+        for i in (0..n).rev() {
+            if !invoke(ctx, s, ev, chain, i, true)? || ev.borrow().stopped {
                 break;
             }
         }
     }
+    finish(ev, target);
     let mut e = ev.borrow_mut();
     e.current = None;
     Ok(e.prevented)
 }
 
-/// Runs `t`'s handler and listeners for `phase` (1 capture, 2 target, 3 bubble). Returns false
-/// when the entry is out of time.
+/// Starts a dispatch: what `composedPath()` and the retargeting need.
+#[inline(always)]
+#[allow(unused_variables)]
+fn begin<'js>(
+    ctx: &Ctx<'js>,
+    s: &Rc<Shared>,
+    ev: &Event<'js>,
+    path: &[NodeHandle],
+    chain: &[Target<'js>],
+) -> Result<()> {
+    #[cfg(feature = "js-shadow-dom")]
+    {
+        let origin = chain.last().and_then(|t| t.holder.borrow().node);
+        let (clear, related) = match origin {
+            Some(o) => {
+                let rel = ev
+                    .clone()
+                    .into_value()
+                    .as_object()
+                    .and_then(|e| e.get::<_, Value>("relatedTarget").ok())
+                    .filter(|v| bind::node_handle(v).is_some());
+                let rn = rel.as_ref().and_then(bind::node_handle);
+                let shadowed = cx(ctx, s, |cx| {
+                    let d = &*cx.dom;
+                    [Some(o), rn]
+                        .into_iter()
+                        .flatten()
+                        .any(|n| d.shadow_host(node::local_root(d, n)).is_some())
+                })?;
+                (shadowed, rel)
+            }
+            None => (false, None),
+        };
+        // The document is a target of the chain, though not of the core's path.
+        let mut full = path.to_vec();
+        if let Some(doc) = cx(ctx, s, |cx| cx.dom.document()).ok()
+            && full.first() != Some(&doc)
+            && chain.iter().any(|t| t.holder.borrow().node == Some(doc))
+        {
+            full.insert(0, doc);
+        }
+        let mut e = ev.borrow_mut();
+        e.sh.path = full;
+        e.sh.window = chain
+            .first()
+            .is_some_and(|t| t.holder.borrow().node.is_none());
+        e.sh.active = true;
+        e.sh.clear = clear;
+        e.sh.related = related;
+    }
+    Ok(())
+}
+
+/// Ends a dispatch: no path, no phase, and the targets cleared when they were in a shadow
+/// tree.
+#[inline(always)]
+#[allow(unused_variables)]
+fn finish<'js>(ev: &Event<'js>, target: &Target<'js>) {
+    #[cfg(feature = "js-shadow-dom")]
+    {
+        let (clear, related) = {
+            let mut e = ev.borrow_mut();
+            e.sh.path = Vec::new();
+            e.sh.active = false;
+            e.sh.cur = None;
+            e.sh.phase = 0;
+            (e.sh.clear, e.sh.related.take())
+        };
+        if clear {
+            ev.borrow_mut().target = None;
+            if let (Some(rel), Some(o)) = (related, ev.clone().into_value().as_object()) {
+                let _ = o.set("relatedTarget", Value::new_null(rel.ctx().clone()));
+            }
+        }
+    }
+}
+
+/// Sets what the listener of `chain[i]` sees: `target` and `relatedTarget` retargeted against
+/// it (DOM standard, "retargeting"). Returns whether it is a target of the event
+/// (`AT_TARGET`): the last of the chain, or a host that the retargeted target stands for.
+#[inline(always)]
+#[allow(unused_variables)]
+fn adjust<'js>(
+    ctx: &Ctx<'js>,
+    s: &Rc<Shared>,
+    ev: &Event<'js>,
+    chain: &[Target<'js>],
+    i: usize,
+) -> Result<bool> {
+    let last = chain.len() - 1;
+    #[cfg(feature = "js-shadow-dom")]
+    {
+        let cur = chain[i].holder.borrow().node;
+        ev.borrow_mut().sh.cur = Some(cur);
+        let Some(origin) = chain[last].holder.borrow().node else {
+            return Ok(i == last);
+        };
+        let related = ev.borrow().sh.related.clone();
+        let rn = related.as_ref().and_then(bind::node_handle);
+        let (rt, rr) = cx(ctx, s, |cx| {
+            let d = &*cx.dom;
+            (retarget(d, origin, cur), rn.map(|r| retarget(d, r, cur)))
+        })?;
+        let target = match rt == origin {
+            true => chain[last].this.clone(),
+            false => bind::wrap(ctx, s, Some(rt))?,
+        };
+        ev.borrow_mut().target = Some(target);
+        if let (Some(rr), Some(rel), Some(rn)) = (rr, related, rn) {
+            let v = match rr == rn {
+                true => rel,
+                false => bind::wrap(ctx, s, Some(rr))?,
+            };
+            if let Some(o) = ev.clone().into_value().as_object() {
+                o.set("relatedTarget", v)?;
+            }
+        }
+        Ok(cur == Some(rt))
+    }
+    #[cfg(not(feature = "js-shadow-dom"))]
+    Ok(i == last)
+}
+
+/// `t` as seen from `c` (`None`: from the window): while `t`'s root is a shadow root that `c`
+/// is not inside of (shadow-including), the host stands for it.
+#[cfg(feature = "js-shadow-dom")]
+fn retarget(d: &dyn embedded_browser::Dom, mut t: NodeHandle, c: Option<NodeHandle>) -> NodeHandle {
+    loop {
+        let root = node::local_root(d, t);
+        let Some(host) = d.shadow_host(root) else {
+            return t;
+        };
+        if c.is_some_and(|c| inside(d, root, c)) {
+            return t;
+        }
+        t = host;
+    }
+}
+
+/// Whether the shadow root `root` is a shadow-including ancestor of `c` (or `c`'s own tree).
+#[cfg(feature = "js-shadow-dom")]
+fn inside(d: &dyn embedded_browser::Dom, root: NodeHandle, c: NodeHandle) -> bool {
+    let mut r = node::local_root(d, c);
+    loop {
+        if r == root {
+            return true;
+        }
+        match d.shadow_host(r) {
+            Some(h) => r = node::local_root(d, h),
+            None => return false,
+        }
+    }
+}
+
+/// `event.composed`.
+#[cfg(feature = "js-shadow-dom")]
+pub(crate) fn event_composed<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    Ok(Value::new_bool(
+        ctx.clone(),
+        event(this)?.borrow().sh.composed,
+    ))
+}
+
+/// `event.eventPhase`: 0 outside a dispatch, then 1 capturing, 2 at target, 3 bubbling.
+#[cfg(feature = "js-shadow-dom")]
+pub(crate) fn event_phase<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    Ok(Value::new_int(
+        ctx.clone(),
+        i32::from(event(this)?.borrow().sh.phase),
+    ))
+}
+
+/// `event.composedPath()`: the path from the target outwards as the listener being run sees
+/// it, without nodes in closed shadow trees it is outside of; empty outside a dispatch.
+#[cfg(feature = "js-shadow-dom")]
+pub(crate) fn composed_path<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    _: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let ev = event(this)?;
+    let (path, window, cur, active) = {
+        let e = ev.borrow();
+        (
+            e.sh.path.clone(),
+            e.sh.window,
+            e.sh.cur.flatten(),
+            e.sh.active,
+        )
+    };
+    let out = Array::new(ctx.clone())?;
+    if !active {
+        return Ok(out.into_value());
+    }
+    // Which of the path's shadow roots are closed (the wrapper holds the mode).
+    let roots: Vec<NodeHandle> = cx(ctx, &s, |cx| {
+        let d = &*cx.dom;
+        path.iter()
+            .copied()
+            .filter(|&n| d.shadow_host(n).is_some())
+            .collect()
+    })?;
+    let mut closed = Vec::new();
+    for r in roots {
+        if let Some(w) = node::known(ctx, &s, r)
+            && let Some(data) = w.borrow().data.clone()
+            && to_string(table::prop(&data, "mode")?)? == "closed"
+        {
+            closed.push(r);
+        }
+    }
+    let seen: Vec<NodeHandle> = cx(ctx, &s, |cx| {
+        let d = &*cx.dom;
+        let visible = |n: NodeHandle| {
+            let mut r = node::local_root(d, n);
+            while let Some(h) = d.shadow_host(r) {
+                if closed.contains(&r) && !cur.is_some_and(|c| inside(d, r, c)) {
+                    return false;
+                }
+                r = node::local_root(d, h);
+            }
+            true
+        };
+        path.iter().rev().copied().filter(|&n| visible(n)).collect()
+    })?;
+    let mut i = 0;
+    for n in seen {
+        if let Some(w) = node::wrap(ctx, &s, n)? {
+            table::put_item(&out, i, w.into_value())?;
+            i += 1;
+        }
+    }
+    if window {
+        table::put_item(&out, i, ctx.globals().into_value())?;
+    }
+    Ok(out.into_value())
+}
+
+/// Runs the handler and listeners of `chain[i]` for the capture pass or the bubble pass.
+/// Returns false when the entry is out of time.
 fn invoke<'js>(
     ctx: &Ctx<'js>,
     s: &Rc<Shared>,
     ev: &Event<'js>,
-    t: &Target<'js>,
-    phase: u8,
+    chain: &[Target<'js>],
+    i: usize,
+    bubble: bool,
 ) -> Result<bool> {
+    let t = &chain[i];
+    // The target itself runs all its listeners at once, in registration order (the capture
+    // pass); the bubble pass skips it.
+    let target = i + 1 == chain.len();
+    if target && bubble {
+        return Ok(true);
+    }
     let kind = ev.borrow().kind.clone();
     let entries: Vec<Array> = match listeners(&t.holder)? {
         Some(list) => {
@@ -517,9 +867,7 @@ fn invoke<'js>(
             for i in 0..list.len() {
                 let e = entry(&list, i)?;
                 let capture = truthy(&table::item(&e, 2)?);
-                if to_string(table::item(&e, 0)?)? == kind
-                    && (phase == 2 || capture == (phase == 1))
-                {
+                if to_string(table::item(&e, 0)?)? == kind && (target || capture != bubble) {
                     v.push(e);
                 }
             }
@@ -527,16 +875,28 @@ fn invoke<'js>(
         }
         None => Vec::new(),
     };
-    let handler = match phase {
-        1 => None,
-        _ => handler_fn(ctx, s, t, &kind)?,
+    let handler = match target || bubble {
+        false => None,
+        true => handler_fn(ctx, s, t, &kind)?,
     };
     if entries.is_empty() && handler.is_none() {
+        return Ok(true);
+    }
+    let at_target = adjust(ctx, s, ev, chain, i)?;
+    if bubble && !at_target && !ev.borrow().bubbles {
         return Ok(true);
     }
     {
         let mut e = ev.borrow_mut();
         e.current = Some(t.this.clone());
+        #[cfg(feature = "js-shadow-dom")]
+        {
+            e.sh.phase = match (at_target, bubble) {
+                (true, _) => 2,
+                (false, false) => 1,
+                (false, true) => 3,
+            };
+        }
     }
     let arg = [ev.clone().into_value()];
     if let Some(h) = handler {
@@ -671,6 +1031,10 @@ pub(crate) fn set_handler<'js>(
     v: Value<'js>,
 ) -> Result<()> {
     let s = shared(ctx)?;
+    #[cfg(feature = "js-shadow-dom")]
+    if kind == "slotchange" {
+        super::shadow::watch_slots(ctx, &s);
+    }
     let t = target_of(ctx, &s, this)?;
     let v = match v.is_object() {
         true => v,

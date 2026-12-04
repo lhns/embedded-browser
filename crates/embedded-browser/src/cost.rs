@@ -92,6 +92,41 @@ pub(crate) fn count_rules(css: &[u8]) -> usize {
     css.iter().filter(|&&b| b == b'{').count()
 }
 
+/// Selectors of a stylesheet: each comma-separated selector of a rule's prelude (outside
+/// parentheses, strings and comments) counts, as each is its own entry in the cascade data;
+/// an at-rule's block counts one. An upper bound: commas in at-rule preludes count too.
+#[cfg(feature = "shadow-dom")]
+pub(crate) fn count_selectors(css: &[u8]) -> usize {
+    let (mut n, mut commas, mut parens, mut i) = (0, 0, 0usize, 0);
+    while i < css.len() {
+        match css[i] {
+            b'/' if css.get(i + 1) == Some(&b'*') => {
+                i = (i + 2..css.len().saturating_sub(1))
+                    .find(|&j| css[j] == b'*' && css[j + 1] == b'/')
+                    .map_or(css.len(), |j| j + 1);
+            }
+            q @ (b'"' | b'\'') => {
+                i += 1;
+                while i < css.len() && css[i] != q {
+                    i += if css[i] == b'\\' { 2 } else { 1 };
+                }
+            }
+            b'\\' => i += 1,
+            b'(' | b'[' => parens += 1,
+            b')' | b']' => parens = parens.saturating_sub(1),
+            b',' if parens == 0 => commas += 1,
+            b'{' => {
+                n += 1 + commas;
+                (commas, parens) = (0, 0);
+            }
+            b'}' | b';' => (commas, parens) = (0, 0),
+            _ => {}
+        }
+        i += 1;
+    }
+    n
+}
+
 /// What a styled page shows, counted from the tree and the computed styles (and, once laid
 /// out, its text layouts), for the ledger and for measurement tools.
 #[doc(hidden)]
@@ -119,6 +154,8 @@ pub struct PageCounts {
     pub inline_roots: usize,
     pub layout_text: usize,
     pub lines: usize,
+    /// Heap held beside the node slots by Shadow DOM state (`shadow_weight`); 0 without it.
+    pub shadow: usize,
 }
 
 enum Shown {
@@ -148,6 +185,12 @@ fn is_ws(s: &str) -> bool {
 /// Count one node into `c`; returns whether its children are shown.
 fn count(node: &Node, visible: bool, c: &mut PageCounts) -> bool {
     c.nodes += 1;
+    c.shadow += shadow_weight(node);
+    if node.is_shadow_root() {
+        // No box of its own: its children show as far as the host does.
+        c.hidden += 1;
+        return visible;
+    }
     if !visible {
         c.hidden += 1;
         return false;
@@ -201,7 +244,7 @@ pub(crate) fn layout_may_change(doc: &BaseDocument) -> bool {
             return true;
         }
         if node.has_damaged_descendants() {
-            stack.extend(node.children.iter().copied());
+            crate::dom::push_children(doc, node, &mut stack);
             stack.extend(node.before().into_iter().chain(node.after()));
         }
     }
@@ -230,7 +273,77 @@ pub(crate) fn detached_cost(node: &Node) -> usize {
             blitz_dom::NodeData::Comment { contents } => contents.len(),
             _ => 0,
         };
-    HIDDEN + PARSE_TEXT * (text + crate::dom::attr_bytes(node))
+    HIDDEN + PARSE_TEXT * (text + crate::dom::attr_bytes(node)) + shadow_weight(node)
+}
+
+/// A shadow root's charge when it is made, before the node: its out-of-line state and styles
+/// (what `shadow_weight` counts for it, and the host's own box).
+#[cfg(feature = "shadow-dom")]
+pub(crate) const SHADOW_ROOT_UNIT: usize = ROOT_WEIGHT + BOX_WEIGHT + BOX_WEIGHT;
+
+/// A constructed sheet's charge: the sheet and its share of rules, at `RULE_COST` per
+/// selector (`count_selectors`), so a long comma-separated list is not one rule.
+#[cfg(feature = "shadow-dom")]
+pub(crate) fn sheet_cost(selectors: usize) -> usize {
+    SHEET + RULE_COST * selectors
+}
+
+/// Cascade data shadow roots build per distinct sheet list, per selector of the list and per
+/// list. Fit: a page giving 150 roots `[big, unique_i]` (400 selectors in `big`) held 26.7 MB
+/// against 2.39 MB when they share `[big]` (x86-64, PR #101's review; not re-measured here):
+/// (26.7 - 2.39) MB / 149 lists / 400 selectors = 428 B. The per-list part is an estimate.
+#[cfg(feature = "shadow-dom")]
+pub(crate) const CASCADE_SELECTOR: usize = 430;
+#[cfg(feature = "shadow-dom")]
+const CASCADE_LIST: usize = 2048;
+
+/// The charge of `lists` distinct lists of `selectors` selectors in all.
+#[cfg(feature = "shadow-dom")]
+pub(crate) fn cascade_cost(lists: usize, selectors: usize) -> usize {
+    CASCADE_LIST * lists + CASCADE_SELECTOR * selectors
+}
+
+/// What the engine's shadow styles hold beside the sheets: cascade data of distinct lists and
+/// the `:host-context()` registry.
+#[cfg(feature = "shadow-dom")]
+pub(crate) fn shadow_styles_cost(doc: &BaseDocument) -> usize {
+    let c = doc.shadow_cascade_stats();
+    cascade_cost(c.entries, c.selectors) + doc.host_context_bytes()
+}
+
+/// The out-of-line `ShadowData` of a host, a slot, a slotted node or a root, with the
+/// allocator's header and rounding.
+#[cfg(feature = "shadow-dom")]
+const BOX_WEIGHT: usize = size_of::<blitz_dom::shadow::ShadowData>() + 16;
+/// A root's own data (its `AuthorStyles`, three lists, the mode) and an estimate of the
+/// cascade data it builds for its sheets: not a measurement (the board's heap run decides).
+#[cfg(feature = "shadow-dom")]
+const ROOT_WEIGHT: usize = size_of::<
+    style::author_styles::AuthorStyles<style::stylesheets::DocumentStyleSheet>,
+>() + 3 * 24
+    + 16
+    + 1024;
+/// A constructed sheet: its `Arc`ed contents and lock, beside its rules (an estimate).
+#[cfg(feature = "shadow-dom")]
+const SHEET: usize = 320;
+
+/// What Shadow DOM state holds beside the node slot (which `SLOT` counts), for the ledger.
+#[cfg(feature = "shadow-dom")]
+fn shadow_weight(node: &Node) -> usize {
+    let mut w = 0;
+    if node.shadow.is_some() {
+        w += BOX_WEIGHT;
+    }
+    if node.is_shadow_root() {
+        w += ROOT_WEIGHT;
+    }
+    w
+}
+
+#[cfg(not(feature = "shadow-dom"))]
+#[inline(always)]
+fn shadow_weight(_: &Node) -> usize {
+    0
 }
 
 /// Layout cost of what `c` counts (rules and images excluded).
@@ -242,6 +355,7 @@ fn cost_of(c: &PageCounts) -> usize {
         + WS_TEXT_NODE * c.ws_text_nodes
         + TEXT * c.text
         + LONG_TEXT * c.long_text
+        + c.shadow
 }
 
 /// The DOM in document order: `f` gets each node and the counts up to and including it, and
@@ -258,6 +372,9 @@ fn walk(doc: &BaseDocument, mut f: impl FnMut(&Node, &PageCounts) -> bool) -> Pa
             break;
         }
         stack.extend(node.children.iter().rev().map(|&k| (k, children_visible)));
+        // A host's shadow tree comes right after the host, before its light children.
+        #[cfg(feature = "shadow-dom")]
+        stack.extend(doc.shadow_root_of(id).map(|r| (r, children_visible)));
     }
     c
 }
@@ -280,18 +397,23 @@ pub(crate) fn settled_cost(doc: &BaseDocument) -> usize {
         let Some(node) = doc.get_node(id) else {
             continue;
         };
-        if visible && node.is_element() && node.primary_styles().is_none() {
+        if visible && node.is_element() && !node.is_shadow_root() && node.primary_styles().is_none()
+        {
             let mut sub = vec![id];
             while let Some(i) = sub.pop() {
                 if let Some(n) = doc.get_node(i) {
-                    fresh += HIDDEN + PARSE_TEXT * n.text_data().map_or(0, |t| t.content.len());
-                    sub.extend(n.children.iter().copied());
+                    fresh += HIDDEN
+                        + PARSE_TEXT * n.text_data().map_or(0, |t| t.content.len())
+                        + shadow_weight(n);
+                    crate::dom::push_children(doc, n, &mut sub);
                 }
             }
             continue;
         }
         let children_visible = count(node, visible, &mut c);
         stack.extend(node.children.iter().map(|&k| (k, children_visible)));
+        #[cfg(feature = "shadow-dom")]
+        stack.extend(doc.shadow_root_of(id).map(|r| (r, children_visible)));
     }
     cost_of(&c) + fresh
 }
@@ -335,7 +457,7 @@ pub(crate) fn find_cut(doc: &BaseDocument, budget: usize, parsed: usize) -> Opti
         }
         over.is_none()
     });
-    let id = over?;
+    let id = whole_host(doc, over?);
     let before = prefix_before(doc, id);
     // Only body content is cut: with a budget too small for the head, all of it goes. What comes
     // after the body (a comment after `</body>`) goes on its own.
@@ -415,11 +537,42 @@ pub(crate) fn last_block(doc: &BaseDocument) -> Option<Cut> {
         }
         true
     });
-    let b = last?;
+    let b = whole_host(doc, last?);
     (cost_of(&prefix_before(doc, b)) * 2 >= cost_of(&all)).then_some(Cut {
         node: b,
         keep_text: None,
     })
+}
+
+/// A cut never falls inside the shadow tree of a host in the body: `id` in one stands for the
+/// outermost such host, which goes whole. The shadow tree of the body itself (or of a host
+/// above it), which cannot go, is cut inside like the body; the root itself, which goes only
+/// with its host, stands for its first child (or the host's first light child, which follow
+/// it). Any other node is itself.
+fn whole_host(doc: &BaseDocument, id: NodeId) -> NodeId {
+    let body = body_of(doc);
+    let (mut cut, mut at) = (id, id);
+    while let Some(node) = doc.get_node(at) {
+        let Some(parent) = node.parent else { break };
+        if node.is_shadow_root() {
+            if !body.is_some_and(|b| inside_of(doc, b, parent)) {
+                break;
+            }
+            cut = parent;
+        }
+        at = parent;
+    }
+    match doc.get_node(cut) {
+        Some(root) if root.is_shadow_root() => {
+            let host = root.parent.and_then(|h| doc.get_node(h));
+            (root.children.first())
+                .or_else(|| host.and_then(|h| h.children.first()))
+                .copied()
+                .or(root.parent)
+                .unwrap_or(cut)
+        }
+        _ => cut,
+    }
 }
 
 /// Whether `n` is below `ancestor`.
@@ -475,6 +628,15 @@ pub(crate) fn trim(doc: &mut BaseDocument, cut: &Cut) {
     let mut drop = Vec::new();
     let mut id = cut.node;
     while let Some(parent) = doc.get_node(id).and_then(|n| n.parent) {
+        // A shadow root is not among its host's children: go on from the host, whose light
+        // children come after its shadow tree in the ledger's order (`walk`), so they go too.
+        // (Only the body's tree is cut inside, `whole_host`.)
+        if doc.get_node(id).is_some_and(Node::is_shadow_root) {
+            let light = &doc.get_node(parent).expect("host").children;
+            drop.extend(light.iter().rev().copied());
+            id = parent;
+            continue;
+        }
         let children = &doc.get_node(parent).expect("parent").children;
         let at = children.iter().position(|&c| c == id).expect("child");
         drop.extend(children[at + 1..].iter().rev().copied());

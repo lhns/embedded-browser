@@ -84,6 +84,8 @@ impl Net for SiteNet {
 struct Calls {
     started: Vec<Vec<PageScript>>,
     events: Vec<(EventKind, NodeHandle)>,
+    /// The path (root first) of each event in `events`.
+    paths: Vec<Vec<NodeHandle>>,
     responses: Vec<(ReqId, Result<Response, NetError>)>,
     tasks: usize,
     budgets: Vec<u32>,
@@ -122,10 +124,11 @@ impl ScriptHost for Mock {
         }
     }
 
-    fn dispatch(&mut self, cx: &mut HostCx, ev: &DomEvent, _path: &[NodeHandle]) -> Outcome {
+    fn dispatch(&mut self, cx: &mut HostCx, ev: &DomEvent, path: &[NodeHandle]) -> Outcome {
         let mut c = self.calls.borrow_mut();
         c.any += 1;
         c.events.push((ev.kind, ev.target));
+        c.paths.push(path.to_vec());
         drop(c);
         let prevent = self.on_event.as_mut().is_some_and(|f| f(cx, ev));
         Outcome {
@@ -396,7 +399,12 @@ fn the_reservation_shrinks_the_cut_deterministically() {
     assert!(with[0] < without, "{} >= {without}", with[0]);
     // About the reservation's worth of text less (41 B per text byte).
     let less = without - with[0];
-    assert!((3 << 10..12 << 10).contains(&less), "{less} B less");
+    // Less than the reservation's worth: the parse reads ahead by the budget, so the page
+    // with the reservation parsed fewer nodes, and each parsed node the cut drops stays in the
+    // slab (`cost::SLOT`). That gap of slots eats a share of the reservation that grows with
+    // the node's size: 3213 B less at 200 B a slot (stock Blitz), 2656 B at 208 (the
+    // `shadow-dom` feature adds a word to `Node`). The window holds for both.
+    assert!((2 << 10..12 << 10).contains(&less), "{less} B less");
 }
 
 #[test]
@@ -2241,5 +2249,291 @@ fn a_rect_query_after_hiding_a_subtree_of_script_made_nodes_does_not_panic() {
     tap(&mut b, "b");
     for _ in 0..30 {
         b.tick();
+    }
+}
+
+// ---- shadow DOM (feature `shadow-dom`; docs/js/shadow-dom.md) ----
+
+#[cfg(feature = "shadow-dom")]
+mod shadow {
+    use super::*;
+
+    /// The size of a node's box after the last layout.
+    fn size(b: &B, h: NodeHandle) -> (f32, f32) {
+        let doc = b.engine.doc().unwrap();
+        let s = doc
+            .get_node(crate::dom::id_of(h))
+            .unwrap()
+            .final_layout()
+            .size;
+        (s.width, s.height)
+    }
+
+    #[test]
+    fn the_facade_attaches_roots_and_reads_the_light_tree() {
+        let seen = Rc::new(RefCell::new(Vec::<bool>::new()));
+        let r = seen.clone();
+        let _b = with_dom(
+            r#"<body><div id=h><p id=light>light</p></div>text<script>s</script></body>"#,
+            move |cx, _| {
+                let d = &mut *cx.dom;
+                let mut r = r.borrow_mut();
+                let h = d.element_by_id("h").unwrap();
+                let light = d.element_by_id("light").unwrap();
+                let root = d.attach_shadow(h, true).unwrap();
+                // One root per element; only elements host one.
+                r.push(d.attach_shadow(h, false) == Err(DomError::Hierarchy));
+                r.push(d.attach_shadow(root, true) == Err(DomError::Hierarchy));
+                r.push(d.attach_shadow(d.document(), true) == Err(DomError::Hierarchy));
+                // A root is a fragment without a tag or parent; the host keeps its light children.
+                r.push(d.kind(root) == Some(NodeKind::Fragment) && d.tag(root).is_none());
+                r.push(d.parent(root).is_none());
+                r.push(d.shadow_root(h) == Some(root) && d.shadow_host(root) == Some(h));
+                r.push(d.shadow_root(light).is_none() && d.shadow_host(h).is_none());
+                r.push(d.children(h) == [light]);
+                // Content of the tree; ids stay out of the document, selectors stay in the tree.
+                d.set_inner_html(
+                    root,
+                    "<slot id=sl></slot><b id=inner class=x>in</b><i>two</i>",
+                )
+                .unwrap();
+                let slot = d.query_selector(root, "slot").unwrap().unwrap();
+                let inner = d.query_selector(root, "b").unwrap().unwrap();
+                r.push(d.children(root).len() == 3 && d.parent(inner) == Some(root));
+                r.push(d.element_by_id("inner").is_none());
+                r.push(d.query_selector(d.document(), "b").unwrap().is_none());
+                r.push(d.query_selector(h, "b").unwrap().is_none());
+                r.push(d.query_selector(h, "p").unwrap() == Some(light));
+                r.push(d.closest(inner, "div").unwrap().is_none());
+                r.push(d.closest(inner, ".x").unwrap() == Some(inner));
+                r.push(d.text(root) == "intwo");
+                r.push(d.is_connected(root) && d.is_connected(inner));
+                // Slots and the composed path.
+                r.push(d.assigned_nodes(slot, false) == [light]);
+                r.push(d.assigned_slot(light) == Some(slot));
+                r.push(d.composed_parent(light) == Some(slot));
+                r.push(d.composed_parent(slot) == Some(root));
+                r.push(d.composed_parent(root) == Some(h));
+                r.push(d.composed_parent(h) == d.parent(h));
+                r.push(d.take_slot_changes().contains(&slot));
+                r.push(d.take_slot_changes().is_empty());
+                // A root is neither moved nor cloned.
+                r.push(d.insert_before(d.body().unwrap(), root, None) == Err(DomError::Hierarchy));
+                r.push(d.clone_node(root, true) == Err(DomError::Hierarchy));
+                d.detach(root);
+                r.push(d.shadow_host(root) == Some(h) && d.parent(root).is_none());
+                r.push(!d.release(root));
+                r.push(d.matches(root, "*") == Ok(false));
+            },
+        );
+        let seen = seen.borrow();
+        assert!(!seen.is_empty());
+        for (i, ok) in seen.iter().enumerate() {
+            assert!(ok, "check {i} of {seen:?}");
+        }
+        assert_eq!(seen.len(), 30);
+    }
+
+    #[test]
+    fn sheets_defined_and_custom_states_restyle_the_host() {
+        let page = r#"<body style="margin:0"><x-a id=a></x-a><x-a id=b></x-a>
+            <x-a id=c></x-a><script>s</script></body>"#;
+        let sheets = Rc::new(RefCell::new(Vec::<bool>::new()));
+        let r = sheets.clone();
+        let b = with_dom(page, move |cx, _| {
+            let d = &mut *cx.dom;
+            let mut r = r.borrow_mut();
+            let (a, bb, c) = (
+                d.element_by_id("a").unwrap(),
+                d.element_by_id("b").unwrap(),
+                d.element_by_id("c").unwrap(),
+            );
+            let sheet = d.sheet_new().unwrap();
+            d.sheet_replace(
+                sheet,
+                ":host{display:block;height:10px} :host(:defined){width:50px} \
+                 :host(:state(on)){height:30px}",
+            )
+            .unwrap();
+            for h in [a, bb, c] {
+                let root = d.attach_shadow(h, true).unwrap();
+                r.push(d.adopt_sheets(root, &[sheet]).is_ok());
+            }
+            d.set_defined(a, true);
+            d.set_custom_state(a, "on", true);
+            d.set_custom_state(bb, "on", true);
+            d.set_custom_state(bb, "on", false);
+            // Not a root or the document: nowhere to adopt.
+            r.push(d.adopt_sheets(a, &[sheet]) == Err(DomError::Hierarchy));
+            // Replacing the sheet reaches every adopter, and its second use after release fails.
+            d.sheet_release(sheet);
+            r.push(d.sheet_replace(sheet, "").is_err());
+            r.push(d.adopt_sheets(d.document(), &[sheet]).is_err());
+        });
+        assert!(
+            sheets.borrow().iter().all(|&ok| ok),
+            "{:?}",
+            sheets.borrow()
+        );
+        let h = |id| b.element_by_id(id).unwrap();
+        let w = f32::from(Config::default().width);
+        assert_eq!(size(&b, h("a")), (50.0, 30.0));
+        // Undefined, state cleared again: the block's full width, the base height.
+        assert_eq!(size(&b, h("b")), (w, 10.0));
+        assert_eq!(size(&b, h("c")), (w, 10.0));
+    }
+
+    #[test]
+    fn a_shadow_tree_is_counted_with_its_host() {
+        let layout = |script: bool| {
+            let b = with_dom(
+                "<body><div id=h></div><script>s</script></body>",
+                move |cx, _| {
+                    if !script {
+                        return;
+                    }
+                    let d = &mut *cx.dom;
+                    let h = d.element_by_id("h").unwrap();
+                    let root = d.attach_shadow(h, true).unwrap();
+                    d.set_inner_html(root, &"<p>x</p>".repeat(10)).unwrap();
+                },
+            );
+            (
+                cost::layout_cost(b.engine.doc().unwrap()),
+                b.engine.ledger(),
+            )
+        };
+        let (plain, plain_ledger) = layout(false);
+        let (with, with_ledger) = layout(true);
+        // Ten boxes (2910 B each) and their text, besides the root's own weight.
+        assert!(with >= plain + 10 * 2910, "{plain} -> {with}");
+        assert!(
+            with_ledger > plain_ledger,
+            "{plain_ledger} -> {with_ledger}"
+        );
+    }
+
+    #[test]
+    fn releasing_a_detached_host_frees_its_shadow_tree() {
+        let seen = Rc::new(RefCell::new(Vec::<bool>::new()));
+        let r = seen.clone();
+        let b = with_dom("<body><script>s</script></body>", move |cx, _| {
+            let d = &mut *cx.dom;
+            let mut r = r.borrow_mut();
+            let host = d.create_element("div").unwrap();
+            let root = d.attach_shadow(host, false).unwrap();
+            d.set_inner_html(root, "<p>a</p><p>b<i>c</i></p>").unwrap();
+            let inner = d.query_selector_all(root, "p, i").unwrap();
+            let light = d.create_element("span").unwrap();
+            d.insert_before(host, light, None).unwrap();
+            // The root is no detached root of its own; the host's charge covers its tree.
+            r.push(!d.is_connected(root) && !d.release(root));
+            r.push(d.release(host));
+            r.push(!d.exists(host) && !d.exists(root) && !d.exists(light));
+            r.push(inner.iter().all(|&n| !d.exists(n)));
+            // The same, a host and its tree connected, detached and released.
+            let host = d.create_element("div").unwrap();
+            let root = d.attach_shadow(host, true).unwrap();
+            d.set_inner_html(root, "<p>a</p>").unwrap();
+            d.insert_before(d.body().unwrap(), host, None).unwrap();
+            r.push(d.is_connected(root));
+            d.detach(host);
+            r.push(!d.is_connected(root));
+            r.push(d.release(host) && !d.exists(root));
+        });
+        assert_eq!(seen.borrow().len(), 7);
+        assert!(seen.borrow().iter().all(|&ok| ok), "{:?}", seen.borrow());
+        // Nothing of it is charged or kept in the slab.
+        assert_eq!(b.engine.script_charge(), 0);
+        let live = b.engine.doc().unwrap().tree().len();
+        let plain = open(
+            Config::default(),
+            SiteNet::default().page(URL, "<body><script>s</script></body>"),
+            Mock::default(),
+            URL,
+        );
+        assert_eq!(live, plain.engine.doc().unwrap().tree().len());
+    }
+
+    /// A page whose hosts hold slotted content and a form.
+    fn tap_page() -> (B, Rc<RefCell<Vec<NodeHandle>>>) {
+        let handles = Rc::new(RefCell::new(Vec::new()));
+        let hs = handles.clone();
+        let host = Mock {
+            on_start: Some(Box::new(move |cx, _| {
+                let d = &mut *cx.dom;
+                let h = d.element_by_id("h").unwrap();
+                let root = d.attach_shadow(h, true).unwrap();
+                d.set_inner_html(
+                    root,
+                    "<div id=w style='width:300px;height:80px'><slot></slot></div>\
+                     <form id=f><button id=sb type=submit style='display:block;width:90px;height:30px'>go</button></form>",
+                )
+                .unwrap();
+                let slot = d.query_selector(root, "slot").unwrap().unwrap();
+                let w = d.query_selector(root, "#w").unwrap().unwrap();
+                let f = d.query_selector(root, "form").unwrap().unwrap();
+                let sb = d.query_selector(root, "button").unwrap().unwrap();
+                let s = d.element_by_id("s").unwrap();
+                *hs.borrow_mut() = vec![h, root, w, slot, s, f, sb];
+            })),
+            ..Mock::default()
+        };
+        let page = r#"<body style="margin:0;font:20px sans-serif">
+            <form id=o action="/o"><x-a id=h style="display:block"><b id=s style="display:block;height:40px">slotted</b></x-a></form>
+            <script>s</script></body>"#;
+        let c = Config {
+            keyboard: false,
+            ..Config::default()
+        };
+        let b = open(c, SiteNet::default().page(URL, page), host, URL);
+        (b, handles)
+    }
+
+    fn tap_at(b: &mut B, at: Point) {
+        b.touch(TouchEvent::Down(at));
+        b.touch(TouchEvent::Up(at));
+        settle(b);
+    }
+
+    #[test]
+    fn a_tap_on_slotted_content_dispatches_along_the_composed_path() {
+        let (mut b, handles) = tap_page();
+        let [h, root, w, slot, s, ..] = handles.borrow()[..] else {
+            panic!("handles");
+        };
+        let at = b.engine.center(s);
+        tap_at(&mut b, at);
+        let c = calls(&b);
+        let click = c
+            .events
+            .iter()
+            .position(|e| e.0 == EventKind::Click)
+            .expect("a click");
+        assert_eq!(c.events[click].1, s, "{:?} {:?}", c.events, c.paths[click]);
+        // The slotted node, its slot, the tree's nodes, the root, then the host and above.
+        let path = &c.paths[click];
+        let tail = &path[path.len() - 5..];
+        assert_eq!(tail, [h, root, w, slot, s].as_slice(), "{path:?}");
+    }
+
+    #[test]
+    fn a_submit_in_a_shadow_tree_goes_to_its_own_form_and_not_across_the_boundary() {
+        let (mut b, handles) = tap_page();
+        let [h, root, _, _, _, f, sb] = handles.borrow()[..] else {
+            panic!("handles");
+        };
+        let at = b.engine.center(sb);
+        tap_at(&mut b, at);
+        let c = calls(&b);
+        let submit: Vec<_> = (c.events.iter().enumerate())
+            .filter(|(_, e)| e.0 == EventKind::Submit)
+            .collect();
+        // Only the form in the shadow tree, not the light form around the host.
+        assert_eq!(submit.len(), 1, "{:?}", c.events);
+        assert_eq!(submit[0].1.1, f);
+        let path = &c.paths[submit[0].0];
+        let n = path.len();
+        assert_eq!(&path[n - 3..], [h, root, f].as_slice(), "{path:?}");
     }
 }

@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use super::PageRect;
+use crate::dom;
 use blitz_dom::{BaseDocument, Node, NodeId};
 
 /// Each box's visual rect from the last resolve, indexed by the node's slot, and for the
@@ -57,10 +58,11 @@ impl Bounds {
 /// own; their inline root does.
 pub(super) fn box_owner(doc: &BaseDocument, mut id: NodeId) -> NodeId {
     while let Some(node) = doc.get_node(id) {
-        if !(node.is_text_node() || node.is_non_atomic_inline()) {
+        // A shadow root has no box either: its host's does.
+        if !(node.is_text_node() || node.is_non_atomic_inline() || node.is_shadow_root()) {
             break;
         }
-        match node.parent {
+        match dom::composed_parent(doc, id) {
             Some(p) => id = p,
             None => break,
         }

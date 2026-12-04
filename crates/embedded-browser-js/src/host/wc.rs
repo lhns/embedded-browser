@@ -80,8 +80,10 @@ pub(crate) fn reactions<'js>(
     r: Result<rquickjs::Value<'js>>,
 ) -> Result<rquickjs::Value<'js>> {
     #[cfg(feature = "js-custom-elements")]
-    return super::custom::drain_after(ctx, mark, r);
-    #[cfg(not(feature = "js-custom-elements"))]
+    let r = super::custom::drain_after(ctx, mark, r);
+    // Then `slotchange` and the release of collected sheets (the engine's Shadow DOM).
+    #[cfg(feature = "js-shadow-dom")]
+    let r = super::shadow::checkpoint(ctx, r);
     r
 }
 
@@ -156,7 +158,7 @@ pub(crate) fn cloned(
     import: bool,
 ) -> Result<()> {
     let Some(new) = new else { return Ok(()) };
-    #[cfg(feature = "js-shadow-shim")]
+    #[cfg(all(feature = "js-shadow-shim", not(feature = "js-shadow-dom")))]
     super::shadow::strip(ctx, s, new)?;
     #[cfg(feature = "js-custom-elements")]
     super::custom::cloned(ctx, s, src, new, import)?;

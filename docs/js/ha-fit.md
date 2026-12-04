@@ -71,6 +71,7 @@ MB (MiB), wasm32. Each row is its own search: the smallest passing `page_heap`, 
 | 4. IndexedDB in the store (`idb`) | 57.5 | 55.20 / 55.59 | 54.83 / 55.21 | −0.54 | 45.48 | 2.38 |
 | 6. one-screen strip cache (`strips`) | 58 | 54.55 / 54.93 | 54.23 / 54.61 | −1.20 | 46.11 | 1.19 |
 | **2+3+4+6 composed** | **31.5** | **28.16 / 28.45** | **27.81 / 28.10** | **−27.68** | 19.62 | 1.19 |
+| 2+3+4+6 composed, native Intl (`js-intl`) | 31.5 | 28.14 / 28.43 | 27.80 / 28.10 | −27.70 | 19.59 | 1.19 |
 
 The single methods add up to −28.73 MB; composed they save −27.68. They overlap by about 1 MB: the store would have taken the Intl polyfills' compiled code off the heap too.
 
@@ -84,6 +85,7 @@ The single methods add up to −28.73 MB; composed they save −27.68. They over
 | 4. IndexedDB in the store (`idb`) | 59 | 56.50 / 56.91 | 56.08 / 56.48 | −0.61 | 46.33 | 2.38 |
 | 6. one-screen strip cache (`strips`) | 59.5 | 55.92 / 56.32 | 55.57 / 55.98 | −1.20 | 47.05 | 1.19 |
 | **2+3+4+6 composed** | **33** | **29.42 / 29.73** | **29.02 / 29.33** | **−27.79** | 20.42 | 1.19 |
+| 2+3+4+6 composed, native Intl (`js-intl`) | 33 | 29.41 / 29.73 | 29.01 / 29.32 | −27.80 | 20.40 | 1.19 |
 
 375 more entities cost 1.4 MB today and 1.3 MB composed (states, registry entries, one more tile card), about 3.5 KB per entity.
 
@@ -102,6 +104,14 @@ The single methods add up to −28.73 MB; composed they save −27.68. They over
 
 **Repeatability:** the composed configuration at 31.5 MB, run twice and again with the committed tool, gave identical bytes, collections, evictions and body reads; the search's own run of the same cap differed by 0.01 MB at the peak (`Date.now` is still wall time). The searches before the 500-entity `store` and `idb` rows ran with the script budgets off; the committed tool keeps two minutes per script, which no passing run comes near.
 
+
+### Composed with the native Intl (PR #108)
+
+The two `native Intl` rows replace the `intl` shim with the engine's own English `Intl` (`js-intl`, ADR 0021): built with `measure --features ha-fit-native-intl`, `--methods store,intl,idb,strips` (the `intl` shim is skipped, the other three are as in the rows above). Same primed store, same search, wasm32, Node 26 in a Linux container.
+- **Same floors, same bytes.** 31.5 MB at 125 entities and 33 MB at 500, within 0.02 MB of the shim at the peak and at rest (JS heap 19.59 against 19.62 MB, and 20.40 against 20.42). The shim's best-case caveat did not bite: the native formatter objects take no more heap than the English, UTC-only shim's.
+- **HA skips its polyfills.** A cold run requests 141 of the tape's 157 URLs (one of them the `idb` shim). The 17 it does not request are 11 `frontend_latest` chunks and all 6 `static/locale-data` files (the polyfills and their data; the shim run's count was 10 chunks, the extra chunk here was not identified). The page loads 123 modules and `Intl.DateTimeFormat` is `[native code]`.
+- **Pass checks hold:** probes, cards, states and nodes equal the uncapped run's (6 196 nodes and 1 524 elements at 125, 6 378 and 1 581 at 500), the push and the dialog work, refused 0, problems 0, no request missing from the tape.
+- **The pass line is unchanged:** 125 entities sits 1.1 MB under 29.6 MB at its peak; 500 sits 0.1 MB over at the peak and 0.3 MB under at rest. The native Intl costs +357 KB of P4 flash (PR #108), not heap.
 
 ## Pricing: requested bytes and allocator overhead
 

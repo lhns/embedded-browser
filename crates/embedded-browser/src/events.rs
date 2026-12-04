@@ -48,6 +48,24 @@ impl NodeHandle {
     }
 }
 
+/// A constructed stylesheet (`new CSSStyleSheet()`), from [`Dom::sheet_new`](crate::Dom::sheet_new).
+/// Stays valid until [`sheet_release`](crate::Dom::sheet_release); a stale one fails the calls
+/// that take it.
+#[cfg(feature = "shadow-dom")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SheetHandle(u64);
+
+#[cfg(feature = "shadow-dom")]
+impl SheetHandle {
+    pub(crate) fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    pub(crate) fn raw(self) -> u64 {
+        self.0
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EventKind {

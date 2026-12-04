@@ -127,7 +127,7 @@ Date: 2026-11-28
 ## Amendment, 2026-12-03: password masking
 - **Parley fork:** branch `text-mask`, one commit on `adf3664` (`embedded-browser-patches` can fast-forward to it). Pinned at `d65fb091e4dd0617bb83b49eea371a6b3547fe83`.
   - `d65fb091`: `PlainEditor::set_mask(Option<char>)`. The buffer, the layout and the selection hold one mask character per character, so caret, selection, hit-testing and the IME preedit follow what is drawn. A shadow `String` holds the real text and every buffer edit goes through one `splice`, which edits both. `text()` and `raw_text()` return the real text, `selected_text()` returns `None` (no copy or cut of a password), and `Debug` prints the real text nowhere.
-- **Blitz patch, pin now `76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c`** (blitz-dom; branch `password-mask`, one commit on `image-natural-size`):
+- **Blitz patch, pin before Shadow DOM `76c534f58fb5a5f2f70aaa68c71f43613fbd9d7c`** (blitz-dom; branch `password-mask`, one commit on `image-natural-size`):
   - `76c534f5`: `create_text_editor` sets the mask (U+2022) for a single-line `input type=password` and clears it for any other type, so a "show password" toggle works both ways. The Blitz fork's own Parley pin moves to `d65fb091`.
 - **Wiring:** the Blitz pin and the Parley pin in the root manifest and every board manifest (`scripts/check-pins.py`).
 - **Why:** every site's `type=password` field drew its text in clear (a defect). Masking in the editor, not in paint, keeps one text model: form submission, `change` events and the core's value reads (`editor.text()`) are unchanged and see the real value.
@@ -140,3 +140,29 @@ Date: 2026-11-28
 - **Wiring:** the same pin in the root manifest and every board manifest (`scripts/check-pins.py`). `embedded-browser/svg-path` turns it on; the engine's firmware boards (`p4-function-ev-real`, `p4-qemu-browser`, `s3-real`, `s3-qemu-browser`) enable it.
 - **Why:** Blitz's own `svg` (usvg) costs about 870 KB of flash on the P4; this draws the same MDI-style icons for a few KB.
 - **Bump rule:** as for Blitz above. The commit adds one module (`node/svg_path.rs`) and small hooks in construction, layout, damage and paint, independent of the shadow DOM work on the same base.
+
+## Amendment, 2026-12-03: Shadow DOM
+- **Blitz patch, pin now `4b3a1201b092117cf38b230cc1ab0e251a3984aa`** (blitz-dom; branch `shadow-dom-svg`: branch `shadow-dom`, six commits on `password-mask` (`76c534f5`), merged with `svg-path` (`619cb574`, above)):
+  - `9e9d5962`: Shadow DOM behind the feature (roots, slots, scoped styles, constructable sheets, `:defined`, `:state()`).
+  - `23bcea9e`: styles dropped outside the flat tree; flat-tree walks.
+  - `7a381071`: `slotted_nodes`, freed ids, `<link>` and `:host-context`.
+  - `be4697a5`: `:host-context` ancestors through a hidden state.
+  - `95088cd8`: nodes leaving the flat tree lose their boxes; document id lookup never returns shadow nodes.
+  - `6525626d`: dropping a host with slotted children no longer panics (damage walk past a removed ancestor).
+  - `4b3a1201`: the merge with `svg-path`; the two touch separate code, and its shadow-root test lays the `<svg>` out as a block so it needs no fonts.
+  - All of it is behind `blitz-dom/shadow-dom`, off by default, so builds without the feature are unchanged.
+- **Wiring:** the same Blitz pin in the root manifest and every board manifest (`scripts/check-pins.py`).
+- **Why:** ADR 0020.
+- **Bump rule:** as for Blitz above.
+
+## Amendment, 2026-12-04: Shadow DOM review fixes
+- **Blitz patch, pin now `8e7c0e3f121d8e987b0a4f006bae9b1e065a0858`** (blitz-dom; branch `shadow-dom-review`, one commit on `shadow-dom-svg` (`4b3a1201`), from PR #101's review):
+  - ids leave the document's id map whenever a node leaves the document, also into a detached host's shadow tree; the document lookup skips freed nodes (a page could make it index a freed node and panic);
+  - the `:host-context()` registry is per document (shared with its stylesheet loads, dropped with them), at most 256 arguments of at most 1024 bytes, and reports its bytes for the ledger (it was process-wide and never shrank);
+  - the distinct sheet lists of shadow roots (each its own `CascadeData`) are counted (`shadow_cascade_stats`), and a new list past the embedder's limit (`set_shadow_cascade_limit`) leaves its root without sheets; `shadow_cascade_cost_of_adoption` and `shadow_cascade_uses_of_sheet` let the core charge and refuse first;
+  - a slot moved between two roots before a flush keeps its new assignment; the slot change list and the dirty hosts are ordered sets that forget freed nodes, the change list at most 1024;
+  - `adoptedStyleSheets` lists are deduplicated and at most 1024 long.
+  - All of it is behind `blitz-dom/shadow-dom`, off by default.
+- **Wiring:** the same Blitz pin in the root manifest and every board manifest (`scripts/check-pins.py`).
+- **Why:** ADR 0020; the review of PR #101 (docs/js/shadow-dom.md).
+- **Bump rule:** as for Blitz above.

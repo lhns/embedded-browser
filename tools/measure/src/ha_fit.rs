@@ -32,7 +32,7 @@
 //!
 //! **Methods** (`--methods`, each a switch): `store` (compiled code in the browser's store;
 //! every run starts from the priming run's store, so it is warm), `intl` and `idb` (test-only
-//! shims put in front of the page, `ha-fit/*.js`), `strips` (a strip cache of one screen),
+//! shims put in front of the page, `ha-fit/*.js`; with the feature `ha-fit-native-intl` the `intl` shim is skipped and the engine's native `Intl` is the row), `strips` (a strip cache of one screen),
 //! `eager` (lazy function bodies off, for the lazy row).
 
 use std::cell::RefCell;
@@ -197,6 +197,8 @@ pub fn page(args: &[String]) {
     let shims: Vec<(&str, &str)> = [("intl", INTL_JS), ("idb", IDB_JS)]
         .into_iter()
         .filter(|(n, _)| m.iter().any(|x| x == n))
+        // The engine's own `Intl` (feature `ha-fit-native-intl`) replaces the shim.
+        .filter(|(n, _)| !(cfg!(feature = "ha-fit-native-intl") && *n == "intl"))
         .collect();
     if !shims.is_empty() {
         let tags: String = shims
