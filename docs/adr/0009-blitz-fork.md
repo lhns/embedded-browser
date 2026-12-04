@@ -188,3 +188,14 @@ Date: 2026-11-28
 - **Pin:** `8ffbbfa5f7dd74dba93061ed12e9a1aa1b78fe1c` in the root manifest and every board manifest (`scripts/check-pins.py`). No upstream contact.
 - **Always on:** not behind a define, because it changes no behaviour and costs one string compare per template element; so "without the feature the C is stock QuickJS-ng" now has this one exception (also on the S3, which keeps lazy bodies off).
 - **Why:** 1 511 of 1 513 raw strings in HA's pools equal their cooked string (docs/js/code-to-store.md, item 2a); measured in docs/js/ha-fit.md, "Raw strings shared with the cooked ones".
+
+## Amendment, 2026-12-04: Shadow DOM's cost on pages without shadow roots
+- **Blitz patch, pin now `2458c361343dd0d56f542501db2b986b22555096`** (blitz-dom; branch `shadow-dom-perf`, one commit on `shadow-dom-review` (`8e7c0e3f`)):
+  - the Stylo hooks Shadow DOM implements (flat-tree parent, `as_element`, `containing_shadow`, the traversal iterator) keep a one-branch fast path inline and move the shadow walk out of line, and the hottest are `inline(always)`: at the P4's `opt-level = "s"` they had grown past the inliner;
+  - `has_part_attr`/`exports_any_part` skip their attribute scan while the document has no shadow root;
+  - `has_shadow_roots()` is public, and `has_shadow_state()` (sticky once any node had shadow state, a custom state included) lets the core's ledger walks skip their per-node shadow checks.
+  - All of it is behind `blitz-dom/shadow-dom`.
+- **Wiring:** the same Blitz pin in the root manifest and every board manifest (`scripts/check-pins.py`).
+- **Why:** with `js-shadow-dom` on, the P4 speed suite styled pages without a shadow root 6-14 % slower and cut them 26-41 % slower (PR #121). A feature should not slow pages that do not use it.
+- **Result (P4 QEMU instructions vs main):** cut back at parity; style +1-9 % (was +6-14 %, textpage worst); parse +2-3 % (unchanged). The rest is per-node checks that Stylo's sharing cache and Blitz's mutation walks make on every element (a pointer chase to the tree's root count); removing it needs a per-node flag or changes in Stylo.
+- **Bump rule:** as for Blitz above.

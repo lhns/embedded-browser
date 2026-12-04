@@ -35,6 +35,24 @@ the build if Wi-Fi (S3), esp-hosted (P4), mbedTLS, the bundle, lwIP or the LCD d
 image on both boards (2026-12-03): the factory slot is 12 MiB (owner decision 2026-12-04: it was 14 MiB; the rest of the 16 MB flash is the `storage` FAT partition, 3.9 MiB, ADR 0024) and there is no OTA. Sizes are with the `EspNet` streams (EventSource, WebSocket; #79), which added about
 66 KB to each real image (CI run 46908095589; the attribution below is from the same run).
 
+## Web features on the P4 (2026-12-04)
+
+`js-modules` (ES modules, dynamic import), `js-web-components` (custom elements, ElementInternals,
+DOM traversal) and `js-shadow-dom` (real Shadow DOM, ADR 0020) are on in `p4-function-ev-real` and in
+the `js` feature of `p4-function-ev`. Real P4 image, from CI on the same base (bytes):
+
+| step | image | delta |
+|---|---|---|
+| before (main 75f225a) | 9,032,512 | |
+| + js-modules | 9,072,720 | +40,208 |
+| + js-web-components | 9,183,696 | +110,976 |
+| + js-shadow-dom | 9,300,336 | +116,640 |
+| total | 9,300,336 (8.87 MiB) | +267,824; 3,282,576 under 12 MiB |
+
+`p4-function-ev-js` goes from 7,392,160 to 7,483,472 (+91,312; only Shadow DOM in the core shows
+there, the other two are unused by the measurement suite). The S3 is unchanged and has not been
+measured with them.
+
 ## Attribution
 
 From the linker map (KB = 1024 bytes, in the image). Merged string sections are counted once.

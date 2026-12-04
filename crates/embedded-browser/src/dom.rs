@@ -396,10 +396,21 @@ const FRAGMENT: &str = "#document-fragment";
 /// shadow root, so every node is visited once and a host's root goes with it.
 pub(crate) fn push_children(doc: &BaseDocument, node: &Node, stack: &mut Vec<NodeId>) {
     stack.extend(node.children.iter().copied());
+    if let Some(root) = shadow_root(doc, node) {
+        stack.push(root);
+    }
+}
+
+/// The shadow root of `node`, if it hosts one. Nodes without shadow state (every node of a
+/// page without shadow roots) cost one branch: the ledger walks call this per node.
+#[inline]
+pub(crate) fn shadow_root(doc: &BaseDocument, node: &Node) -> Option<NodeId> {
     #[cfg(feature = "shadow-dom")]
-    stack.extend(doc.shadow_root_of(node.id));
-    #[cfg(not(feature = "shadow-dom"))]
-    let _ = doc;
+    if node.shadow.is_some() {
+        return doc.shadow_root_of(node.id);
+    }
+    let _ = (doc, node);
+    None
 }
 
 /// The parent that tree-scoped walks follow (forms, labels, radio groups): none at a shadow

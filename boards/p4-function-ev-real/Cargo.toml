@@ -26,10 +26,12 @@ embedded-browser = { path = "../../crates/embedded-browser", features = ["svg-pa
 # store-fat: the store on the SD card, else the `storage` partition (ADR 0024).
 embedded-browser-esp = { path = "../../crates/embedded-browser-esp", features = ["store-fat"] }
 # bindgen: rquickjs-sys ships no bindings for the ESP targets (scripts/esp-cc-env.sh sets it up).
-# js-lazy-functions: the P4's `js` turns it on (ADR 0018), and js-intl (the native English
-# `Intl`, ADR 0021). Modules and web components stay at their defaults (off), as in
-# boards/p4-function-ev.
-embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen", "js-lazy-functions", "js-intl"] }
+# js-lazy-functions (ADR 0018), js-intl (the native English `Intl`, ADR 0021), js-modules (ES
+# modules, dynamic import), js-web-components (custom elements, ElementInternals, DOM traversal)
+# and js-shadow-dom (real Shadow DOM in the engine, ADR 0020; it replaces the shim's container).
+# The same set as the `js` feature of boards/p4-function-ev. Image sizes per feature:
+# docs/plat/firmware-size.md.
+embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen", "js-lazy-functions", "js-intl", "js-modules", "js-web-components", "js-shadow-dom"] }
 esp-idf-svc = "0.54"
 
 [build-dependencies]
@@ -67,12 +69,12 @@ opt-level = "s"
 [patch.crates-io]
 memmap2 = { path = "../patches/memmap2" }
 fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee879ad754aa93cac9fa90b3b3b99e49279" }
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "2458c361343dd0d56f542501db2b986b22555096" }
 parley = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 parley_engine = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 fontique = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
