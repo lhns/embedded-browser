@@ -81,15 +81,18 @@ impl Mounted {
             .iter()
             .filter_map(|p| -> Option<Box<dyn BlobStore>> {
                 match p.kind {
-                    Kind::Sd => Some(Box::new(FolderStore::new(format!("{SD_BASE}/eb"), p.cap))),
+                    Kind::Sd => Some(Box::new(
+                        FolderStore::new(format!("{SD_BASE}/eb"), p.cap).with_cluster(p.cluster),
+                    )),
                     Kind::Flash => {
-                        let cap = p.cap;
+                        let (cap, cluster) = (p.cap, p.cluster);
                         let thread = std::thread::Builder::new()
                             .name("eb-store".into())
                             .stack_size(FLASH_THREAD_STACK);
                         ThreadStore::spawn(thread, cap, move || {
                             FolderStore::new(format!("{FLASH_BASE}/eb"), cap)
                                 .with_max_entries(FLASH_MAX_ENTRIES)
+                                .with_cluster(cluster)
                         })
                         .map_err(|e| println!("eb: store: flash thread: {e}"))
                         .ok()
@@ -111,7 +114,7 @@ fn mount_flash(label: &str, base: &str) -> Result<Space, EspError> {
     let mut cfg: sys::esp_vfs_fat_mount_config_t = unsafe { core::mem::zeroed() };
     cfg.format_if_mount_failed = true;
     cfg.max_files = 4;
-    cfg.allocation_unit_size = 4096;
+    cfg.allocation_unit_size = store_plan::FLASH_CLUSTER as usize;
     let mut wl: sys::wl_handle_t = -1;
     // SAFETY: NUL-terminated strings and a config that outlive the call; the volume stays
     // mounted for the program's life.

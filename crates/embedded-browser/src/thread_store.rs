@@ -12,13 +12,13 @@ use std::io;
 use std::sync::mpsc::{Sender, channel};
 use std::thread;
 
-use crate::blob::{BlobStore, Class, PinnedBlob, Put};
+use crate::blob::{BlobStore, Class, Lookup, PinnedBlob, Put};
 
 enum Req {
-    Get(String, Sender<Option<Vec<u8>>>),
+    Get(String, Sender<Lookup<Vec<u8>>>),
     Put(String, Vec<u8>, Class, Sender<Put>),
     Remove(String),
-    Pin(String, Sender<Option<(u64, u64)>>),
+    Pin(String, Sender<Lookup<(u64, u64)>>),
     Read(u64, u64, usize, Sender<Option<Vec<u8>>>),
     Unpin(u64),
 }
@@ -45,19 +45,23 @@ impl ThreadStore {
             for req in rx {
                 match req {
                     Req::Get(k, r) => {
-                        let _ = r.send(store.get(&k));
+                        let _ = r.send(store.lookup(&k));
                     }
                     Req::Put(k, v, c, r) => {
                         let _ = r.send(store.put(&k, &v, c));
                     }
                     Req::Remove(k) => store.remove(&k),
                     Req::Pin(k, r) => {
-                        let pin = store.pin(&k).map(|p| {
-                            next_pin += 1;
-                            let len = p.len();
-                            pins.insert(next_pin, p);
-                            (next_pin, len)
-                        });
+                        let pin = match store.lookup_pin(&k) {
+                            Lookup::Found(p) => {
+                                next_pin += 1;
+                                let len = p.len();
+                                pins.insert(next_pin, p);
+                                Lookup::Found((next_pin, len))
+                            }
+                            Lookup::Missing => Lookup::Missing,
+                            Lookup::Error => Lookup::Error,
+                        };
                         let _ = r.send(pin);
                     }
                     Req::Read(id, offset, len, r) => {
@@ -85,7 +89,13 @@ impl ThreadStore {
 
 impl BlobStore for ThreadStore {
     fn get(&mut self, key: &str) -> Option<Vec<u8>> {
-        self.call(|r| Req::Get(key.to_owned(), r))?
+        self.lookup(key).found()
+    }
+
+    /// A dead worker is an error.
+    fn lookup(&mut self, key: &str) -> Lookup<Vec<u8>> {
+        self.call(|r| Req::Get(key.to_owned(), r))
+            .unwrap_or(Lookup::Error)
     }
 
     fn put(&mut self, key: &str, value: &[u8], class: Class) -> Put {
@@ -97,7 +107,16 @@ impl BlobStore for ThreadStore {
         if len as u64 > self.max_value {
             return Put::Full;
         }
-        self.call(|r| Req::Put(key.to_owned(), parts.concat(), class, r))
+        // One copy of the value, made with a reservation that can fail: a value that does not
+        // fit in RAM is refused instead of aborting the program.
+        let mut buf = Vec::new();
+        if buf.try_reserve_exact(len).is_err() {
+            return Put::Full;
+        }
+        for p in parts {
+            buf.extend_from_slice(p);
+        }
+        self.call(|r| Req::Put(key.to_owned(), buf, class, r))
             .unwrap_or(Put::Failed)
     }
 
@@ -106,12 +125,19 @@ impl BlobStore for ThreadStore {
     }
 
     fn pin(&mut self, key: &str) -> Option<Box<dyn PinnedBlob>> {
-        let (id, len) = self.call(|r| Req::Pin(key.to_owned(), r))??;
-        Some(Box::new(RemotePin {
-            tx: self.tx.clone(),
-            id,
-            len,
-        }))
+        self.lookup_pin(key).found()
+    }
+
+    fn lookup_pin(&mut self, key: &str) -> Lookup<Box<dyn PinnedBlob>> {
+        match self.call(|r| Req::Pin(key.to_owned(), r)) {
+            Some(Lookup::Found((id, len))) => Lookup::Found(Box::new(RemotePin {
+                tx: self.tx.clone(),
+                id,
+                len,
+            })),
+            Some(Lookup::Missing) => Lookup::Missing,
+            Some(Lookup::Error) | None => Lookup::Error,
+        }
     }
 }
 

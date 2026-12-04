@@ -39,6 +39,23 @@ impl Kind {
 pub struct Planned {
     pub kind: Kind,
     pub cap: u64,
+    /// What a file is rounded up to on the volume, for the store's count against the cap.
+    pub cluster: u64,
+}
+
+/// The flash partition's cluster: `allocation_unit_size` at the mount (`store.rs`).
+pub const FLASH_CLUSTER: u64 = 4096;
+
+/// A card's cluster, guessed from its size as the usual formatters do (4 KB to 8 GB, then 8 KB,
+/// 16 KB, 32 KB): the volume's own is not read. Too small a guess costs a write that fails
+/// for room (`Full`, the store evicts), too large only some of the cap.
+pub fn sd_cluster(total: u64) -> u64 {
+    match total >> 30 {
+        0..=8 => 4096,
+        9..=16 => 8192,
+        17..=32 => 16384,
+        _ => 32768,
+    }
 }
 
 /// The card's cap at most (the browser's store is a cache, not a backup).
@@ -85,6 +102,7 @@ pub fn plan(m: &mut impl Mounter, log: &mut impl FnMut(String)) -> Vec<Planned> 
                 tiers.push(Planned {
                     kind: Kind::Sd,
                     cap,
+                    cluster: sd_cluster(card.space.total),
                 });
             }
         }
@@ -93,6 +111,7 @@ pub fn plan(m: &mut impl Mounter, log: &mut impl FnMut(String)) -> Vec<Planned> 
         Ok(space) => tiers.push(Planned {
             kind: Kind::Flash,
             cap: flash_cap(space),
+            cluster: FLASH_CLUSTER,
         }),
         Err(e) => log(format!("eb: store: flash: {e}")),
     }
@@ -155,11 +174,13 @@ mod tests {
             [
                 Planned {
                     kind: Kind::Sd,
-                    cap: SD_CAP_MAX
+                    cap: SD_CAP_MAX,
+                    cluster: 16384,
                 },
                 Planned {
                     kind: Kind::Flash,
-                    cap: 3_500_000
+                    cap: 3_500_000,
+                    cluster: FLASH_CLUSTER,
                 },
             ]
         );
@@ -195,6 +216,14 @@ mod tests {
         // The store holds 40 MB of the 100 MB the card has room for: still 50 MB, not 30.
         assert_eq!(sd_cap(card(60 << 20, 40 << 20)), 50 << 20);
         assert_eq!(sd_cap(card(u64::MAX, u64::MAX)), SD_CAP_MAX);
+    }
+
+    #[test]
+    fn the_cluster_follows_the_size_of_the_card() {
+        assert_eq!(sd_cluster(2 << 30), 4096);
+        assert_eq!(sd_cluster(16 << 30), 8192);
+        assert_eq!(sd_cluster(32 << 30), 16384);
+        assert_eq!(sd_cluster(128 << 30), 32768);
     }
 
     #[test]

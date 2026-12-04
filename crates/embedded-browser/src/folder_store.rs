@@ -1,48 +1,89 @@
 //! [`BlobStore`] over a folder (feature `store-folder`): one file per key, a cap on the total
 //! size, and when a put needs room the lowest [`Class`] out first, least recently used first
-//! within a class, never an entry of a higher class than the put's. A file is one byte of its
-//! class, then the value. Uses are kept in RAM: FAT's modification times are
-//! coarse and may never be set (no clock, no `set_modified` on ESP-IDF), so they only order
-//! the files not used since the store was made. The simulator keeps it on the host's disk; the ESP boards on a FAT file system
-//! (SD card or a flash partition) mounted into the VFS.
+//! within a class, never an entry of a higher class than the put's ([`Class::System`] never).
+//! A file is one byte of its class, then the value. The simulator keeps it on the host's disk;
+//! the ESP boards on a FAT file system (SD card or a flash partition) mounted into the VFS.
 //!
-//! Every I/O error is a miss or a dropped write, as the trait asks.
+//! **The index is built once**, when the store is made: one pass over the folder reads every
+//! file's size and class byte, and ranks them by file time (FAT's times are coarse and may
+//! never be set, so they only order the files not used since). From then on the sizes, classes
+//! and uses are kept in RAM, and a put that fits under the cap does no directory work at all;
+//! the folder is read (names only) only to evict. A size counts rounded up to the file
+//! system's cluster ([`FolderStore::with_cluster`]), which is what a file takes on FAT.
+//!
+//! Every I/O error is a miss or a dropped write, as the trait asks; a write that fails for
+//! want of room says [`Put::Full`], any other [`Put::Failed`], and a failed write leaves the
+//! old value as it was.
 
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::SystemTime;
 
-use crate::blob::{BlobStore, Class, PinnedBlob, Put};
+use crate::blob::{BlobStore, Class, Lookup, PinnedBlob, Put};
 
 pub struct FolderStore {
     dir: PathBuf,
     cap: u64,
     /// Keys with open handles, shared with them.
     pins: Rc<RefCell<Pins>>,
-    /// What the store knows of the keys used or written since it was made, by a hash of the key
-    /// (a collision only mixes up two entries' eviction order): 16 bytes a bucket, so the RAM
-    /// is at most `max_entries` x 16 B x ~1.3 (hash table load) = 21 KB at the default 1024.
-    index: RefCell<HashMap<u64, Meta>>,
+    index: RefCell<Index>,
     clock: Cell<u32>,
     /// At most this many files: the count is bounded for the RAM of an eviction pass (about 90
     /// bytes a file while it runs) and of the index, whatever the cap and the file sizes.
     max_entries: usize,
+    /// Bytes a file is rounded up to on the medium.
+    cluster: u64,
 }
 
-/// A key's last use (a counter, the latest highest) and its class, once known.
+/// What the store knows of every file, by a hash of the key (a collision would mix up two
+/// entries): a bucket is 16 bytes, so the table is at most 2048 x 17 B = 35 KB at the default
+/// 1024 entries (17 KB at the flash tier's 512).
+#[derive(Default)]
+struct Index {
+    map: HashMap<u64, Meta>,
+    /// The bytes the files take (each rounded to the cluster).
+    total: u64,
+}
+
+/// A key's last use (a counter, the latest highest), its size and its class, the last two
+/// packed.
 #[derive(Clone, Copy)]
 struct Meta {
     used: u32,
-    class: Option<Class>,
+    size_class: u32,
+}
+
+/// The size field holds 30 bits: a larger value is refused.
+const SIZE_MAX: u64 = (1 << 30) - 1;
+
+impl Meta {
+    fn new(used: u32, size: u64, class: Class) -> Self {
+        Self {
+            used,
+            size_class: (size.min(SIZE_MAX) as u32) | ((class as u32) << 30),
+        }
+    }
+
+    fn size(self) -> u64 {
+        u64::from(self.size_class & SIZE_MAX as u32)
+    }
+
+    fn class(self) -> Class {
+        Class::from_byte((self.size_class >> 30) as u8).unwrap_or(Class::Cache)
+    }
 }
 
 /// Files a store keeps at most, unless [`FolderStore::with_max_entries`] says otherwise.
 pub const MAX_ENTRIES: usize = 1024;
+
+/// Temporary files start with this, which a key cannot (keys are `[0-9a-z._-]`): no key's
+/// file is ever mistaken for one.
+const TMP_PREFIX: char = '~';
 
 fn hash(key: &str) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
@@ -65,32 +106,100 @@ struct Pins {
 /// Files kept open for pinned values.
 const OPEN_FILES: usize = 2;
 
+/// A failed write: for want of room, or not.
+fn put_of(e: &io::Error) -> Put {
+    match e.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::WriteZero => Put::Full,
+        _ => Put::Failed,
+    }
+}
+
 impl FolderStore {
+    /// Opens the store in `dir` (made if missing) and indexes what is in it: one pass that
+    /// opens every file to read its class, so it costs time on a large folder.
     pub fn new(dir: impl Into<PathBuf>, cap_bytes: u64) -> Self {
         let dir = dir.into();
         let _ = fs::create_dir_all(&dir);
-        // Left by a write that did not finish (power loss).
-        if let Ok(entries) = fs::read_dir(&dir) {
-            for e in entries.filter_map(Result::ok) {
-                if e.path().extension().is_some_and(|x| x == "tmp") {
-                    let _ = fs::remove_file(e.path());
-                }
-            }
-        }
-        Self {
+        let store = Self {
             dir,
             cap: cap_bytes,
             pins: Rc::default(),
             index: RefCell::default(),
             clock: Cell::new(0),
             max_entries: MAX_ENTRIES,
-        }
+            cluster: 1,
+        };
+        store.scan();
+        store
     }
 
     /// The most files kept (the default is [`MAX_ENTRIES`]).
     pub fn with_max_entries(mut self, n: usize) -> Self {
         self.max_entries = n;
         self
+    }
+
+    /// Rounds every file's size up to a multiple of `bytes` when counting against the cap: the
+    /// cluster of the FAT volume (the default is 1: exact sizes).
+    pub fn with_cluster(mut self, bytes: u64) -> Self {
+        self.cluster = bytes.max(1);
+        let total = self
+            .index
+            .borrow()
+            .map
+            .values()
+            .map(|m| self.alloc(m.size()))
+            .sum();
+        self.index.borrow_mut().total = total;
+        self
+    }
+
+    /// Builds the index from the files, and deletes what a crash left (temporary files, empty
+    /// files).
+    fn scan(&self) {
+        let Ok(entries) = fs::read_dir(&self.dir) else {
+            return;
+        };
+        let mut found: Vec<(SystemTime, u64, Meta)> = Vec::new();
+        for e in entries.filter_map(Result::ok) {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with(TMP_PREFIX) {
+                let _ = fs::remove_file(e.path());
+                continue;
+            }
+            let Ok(m) = e.metadata() else { continue };
+            if !m.is_file() {
+                continue;
+            }
+            let mut b = [0u8; 1];
+            let class = match File::open(e.path()).and_then(|mut f| f.read_exact(&mut b)) {
+                Ok(()) => Class::from_byte(b[0]).unwrap_or(Class::Cache),
+                Err(_) => {
+                    // Empty or unreadable: no value in it.
+                    let _ = fs::remove_file(e.path());
+                    continue;
+                }
+            };
+            found.push((
+                m.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                hash(&name),
+                Meta::new(0, m.len(), class),
+            ));
+        }
+        // Oldest first: the ranks are the uses.
+        found.sort_by_key(|&(t, h, _)| (t, h));
+        let mut index = self.index.borrow_mut();
+        for (rank, (_, h, mut meta)) in found.into_iter().enumerate() {
+            meta.used = rank as u32 + 1;
+            index.total += self.alloc(meta.size());
+            index.map.insert(h, meta);
+        }
+        self.clock.set(index.map.len() as u32);
+    }
+
+    fn alloc(&self, size: u64) -> u64 {
+        size.div_ceil(self.cluster) * self.cluster
     }
 
     fn path(&self, key: &str) -> Option<PathBuf> {
@@ -102,108 +211,106 @@ impl FolderStore {
         ok.then(|| self.dir.join(key))
     }
 
+    fn tmp_path(&self, key: &str) -> PathBuf {
+        self.dir.join(format!("{TMP_PREFIX}{key}"))
+    }
+
     fn pinned(&self, key: &str) -> bool {
         self.pins.borrow().open.contains_key(key)
     }
 
-    /// Delete files until `incoming` more bytes fit under the cap: lowest class first, then
-    /// the least recently used, none of a class above `class`. `Full` if they still do not
-    /// fit (pinned files stay, and count), `Failed` if the folder cannot be read.
-    fn make_room(&self, incoming: u64, keep: &Path, class: Class) -> Put {
+    /// Makes room for `incoming` bytes (a file of the key `keep`, which it replaces): nothing to
+    /// do while the total stays under the cap and the count under the maximum. Otherwise
+    /// deletes files, lowest class first, then the least recently used, none of a class above
+    /// `class`. `Full` if they still do not fit (pinned files stay, and count).
+    fn make_room(&self, incoming: u64, keep: &str, class: Class) -> Put {
+        let (mut total, mut count) = {
+            let ix = self.index.borrow();
+            let old = ix.map.get(&hash(keep));
+            (
+                ix.total - old.map_or(0, |m| self.alloc(m.size())) + incoming,
+                ix.map.len() - usize::from(old.is_some()) + 1,
+            )
+        };
+        let fits = |total: u64, count: usize| total <= self.cap && count <= self.max_entries;
+        if fits(total, count) {
+            return Put::Stored;
+        }
         let Ok(entries) = fs::read_dir(&self.dir) else {
             return Put::Failed;
         };
         let pins = self.pins.borrow();
-        let mut total = incoming;
-        // The incoming file counts, and so does the one it replaces (`keep`, not listed).
-        let mut count = 1usize;
-        // Lowest class first; within it, never used since the store was made (oldest file
-        // first), then by last use.
-        let mut files: Vec<(Class, u32, SystemTime, String, u64)> = Vec::new();
-        for e in entries.filter_map(Result::ok) {
-            let Ok(m) = e.metadata() else { continue };
-            if !m.is_file() || e.path() == keep {
-                continue;
+        // Names from the folder, the rest from the index.
+        let mut files: Vec<(Class, u32, String)> = Vec::new();
+        {
+            let ix = self.index.borrow();
+            for e in entries.filter_map(Result::ok) {
+                let name = e.file_name();
+                let name = name.to_string_lossy();
+                if name == keep || pins.open.contains_key(name.as_ref()) {
+                    continue;
+                }
+                let Some(m) = ix.map.get(&hash(&name)) else {
+                    continue;
+                };
+                let file_class = m.class();
+                // Never evicted for this put: more valuable than it, or bookkeeping.
+                if file_class > class || file_class == Class::System {
+                    continue;
+                }
+                files.push((file_class, m.used, name.into_owned()));
             }
-            total += m.len();
-            count += 1;
-            let name = e.file_name();
-            let name = name.to_string_lossy();
-            if pins.open.contains_key(name.as_ref()) {
-                continue;
-            }
-            let file_class = self.class_of(name.as_ref(), &e.path());
-            // Never evicted for this put: more valuable than it.
-            if file_class > class {
-                continue;
-            }
-            files.push((
-                file_class,
-                self.index
-                    .borrow()
-                    .get(&hash(name.as_ref()))
-                    .map_or(0, |m| m.used),
-                m.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-                name.into_owned(),
-                m.len(),
-            ));
         }
         files.sort();
-        for (_, _, _, name, len) in files {
-            if total <= self.cap && count <= self.max_entries {
+        for (_, _, name) in files {
+            if fits(total, count) {
                 break;
             }
             if fs::remove_file(self.dir.join(&name)).is_ok() {
-                total -= len;
+                total -= self.forget(&name);
                 count -= 1;
-                self.index.borrow_mut().remove(&hash(&name));
             }
         }
-        if total <= self.cap && count <= self.max_entries {
+        if fits(total, count) {
             Put::Stored
         } else {
             Put::Full
         }
     }
 
-    /// The class of the file `key`: as written this run, else its first byte (a file that has
-    /// none valid counts as the lowest class).
-    fn class_of(&self, key: &str, path: &Path) -> Class {
-        if let Some(c) = self.index.borrow().get(&hash(key)).and_then(|m| m.class) {
-            return c;
-        }
-        let mut b = [0u8; 1];
-        let c = File::open(path)
-            .and_then(|mut f| f.read_exact(&mut b))
-            .ok()
-            .and_then(|()| Class::from_byte(b[0]))
-            .unwrap_or(Class::Cache);
-        self.index
-            .borrow_mut()
-            .entry(hash(key))
-            .or_insert(Meta {
-                used: 0,
-                class: None,
-            })
-            .class = Some(c);
-        c
+    /// Drops `key` from the index; the bytes it took.
+    fn forget(&self, key: &str) -> u64 {
+        let mut ix = self.index.borrow_mut();
+        let Some(m) = ix.map.remove(&hash(key)) else {
+            return 0;
+        };
+        let bytes = self.alloc(m.size());
+        ix.total -= bytes;
+        bytes
     }
 
-    /// Marks a use of `key` (and sets its class, if given).
-    fn use_now(&self, key: &str, class: Option<Class>) {
-        self.clock.set(self.clock.get().wrapping_add(1));
-        let mut index = self.index.borrow_mut();
-        let m = index.entry(hash(key)).or_insert(Meta {
-            used: 0,
-            class: None,
-        });
-        m.used = self.clock.get();
-        m.class = class.or(m.class);
+    /// Records a file of `key` of `size` bytes and `class`, used now (or, with `None`, as it
+    /// was used before).
+    fn record(&self, key: &str, size: u64, class: Class, used_now: bool) {
+        let mut ix = self.index.borrow_mut();
+        let old = ix.map.get(&hash(key)).copied();
+        let used = if used_now || old.is_none() {
+            self.clock.set(self.clock.get().wrapping_add(1));
+            self.clock.get()
+        } else {
+            old.map_or(0, |m| m.used)
+        };
+        let meta = Meta::new(used, size, class);
+        ix.total = ix.total - old.map_or(0, |m| self.alloc(m.size())) + self.alloc(meta.size());
+        ix.map.insert(hash(key), meta);
     }
 
     /// A use of `key`: in the index, and in the file's time where the file system keeps one.
     fn touch(&self, key: &str, path: &Path) {
-        self.use_now(key, None);
+        let known = self.index.borrow().map.get(&hash(key)).copied();
+        if let Some(m) = known {
+            self.record(key, m.size(), m.class(), true);
+        }
         if let Ok(f) = File::options().write(true).open(path) {
             let _ = f.set_modified(SystemTime::now());
         }
@@ -212,14 +319,34 @@ impl FolderStore {
 
 impl BlobStore for FolderStore {
     fn get(&mut self, key: &str) -> Option<Vec<u8>> {
-        let path = self.path(key)?;
-        let mut value = fs::read(&path).ok()?;
+        self.lookup(key).found()
+    }
+
+    fn lookup(&mut self, key: &str) -> Lookup<Vec<u8>> {
+        let Some(path) = self.path(key) else {
+            return Lookup::Missing;
+        };
+        let mut value = match fs::read(&path) {
+            Ok(v) => v,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                self.forget(key);
+                return Lookup::Missing;
+            }
+            Err(_) => return Lookup::Error,
+        };
         if value.is_empty() {
-            return None;
+            return Lookup::Missing;
         }
+        // Self-healing: a file the index did not know of.
+        self.record(
+            key,
+            value.len() as u64,
+            Class::from_byte(value[0]).unwrap_or(Class::Cache),
+            false,
+        );
         value.remove(0);
         self.touch(key, &path);
-        Some(value)
+        Lookup::Found(value)
     }
 
     fn put(&mut self, key: &str, value: &[u8], class: Class) -> Put {
@@ -235,18 +362,19 @@ impl BlobStore for FolderStore {
             return Put::Full;
         }
         let len = 1 + parts.iter().map(|p| p.len() as u64).sum::<u64>();
-        if len > self.cap {
+        let incoming = self.alloc(len);
+        if len > SIZE_MAX || incoming > self.cap {
             let _ = fs::remove_file(&path);
-            self.index.borrow_mut().remove(&hash(key));
+            self.forget(key);
             return Put::Full;
         }
-        // Not counted: the value being replaced.
-        match self.make_room(len, &path, class) {
+        match self.make_room(incoming, key, class) {
             Put::Stored => {}
             other => return other,
         }
-        // Write beside the target and rename, so a reader never sees half a value.
-        let tmp = path.with_extension("tmp");
+        // Write beside the target and replace it only when whole: a reader never sees half a
+        // value, and a write that fails (no room) leaves the old one.
+        let tmp = self.tmp_path(key);
         let written = File::create(&tmp).and_then(|mut f| {
             f.write_all(&[class as u8])?;
             for p in parts {
@@ -254,16 +382,23 @@ impl BlobStore for FolderStore {
             }
             f.flush()
         });
-        // FAT's rename does not replace a file: then the old value goes first.
-        let renamed = written.is_ok()
-            && (fs::rename(&tmp, &path).is_ok()
-                || (fs::remove_file(&path).is_ok() && fs::rename(&tmp, &path).is_ok()));
-        if renamed {
-            self.use_now(key, Some(class));
-        } else {
+        if let Err(e) = written {
             let _ = fs::remove_file(&tmp);
+            return put_of(&e);
         }
-        if renamed { Put::Stored } else { Put::Failed }
+        // FAT's rename does not replace a file: then the old value goes first.
+        if fs::rename(&tmp, &path).is_err()
+            && !(fs::remove_file(&path).is_ok() && fs::rename(&tmp, &path).is_ok())
+        {
+            let _ = fs::remove_file(&tmp);
+            // The old value may be gone.
+            if !path.exists() {
+                self.forget(key);
+            }
+            return Put::Failed;
+        }
+        self.record(key, len, class, true);
+        Put::Stored
     }
 
     fn remove(&mut self, key: &str) {
@@ -272,18 +407,31 @@ impl BlobStore for FolderStore {
             self.pins.borrow_mut().doomed.insert(key.to_owned());
         } else {
             let _ = fs::remove_file(path);
-            self.index.borrow_mut().remove(&hash(key));
+            self.forget(key);
         }
     }
 
     fn pin(&mut self, key: &str) -> Option<Box<dyn PinnedBlob>> {
-        let path = self.path(key)?;
+        self.lookup_pin(key).found()
+    }
+
+    fn lookup_pin(&mut self, key: &str) -> Lookup<Box<dyn PinnedBlob>> {
+        let Some(path) = self.path(key) else {
+            return Lookup::Missing;
+        };
+        let size = match fs::metadata(&path) {
+            Ok(m) if m.is_file() => m.len(),
+            Ok(_) => return Lookup::Missing,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                self.forget(key);
+                return Lookup::Missing;
+            }
+            Err(_) => return Lookup::Error,
+        };
         // Less the class byte.
-        let len = fs::metadata(&path)
-            .ok()
-            .filter(|m| m.is_file())?
-            .len()
-            .checked_sub(1)?;
+        let Some(len) = size.checked_sub(1) else {
+            return Lookup::Missing;
+        };
         self.touch(key, &path);
         *self
             .pins
@@ -291,7 +439,7 @@ impl BlobStore for FolderStore {
             .open
             .entry(key.to_owned())
             .or_default() += 1;
-        Some(Box::new(PinnedFile {
+        Lookup::Found(Box::new(PinnedFile {
             len,
             key: key.to_owned(),
             path,
@@ -616,6 +764,113 @@ mod tests {
             s.put(&format!("k{i}"), &[0; 60], class);
         }
         assert_eq!(s.get("storage.origin").map(|v| v.len()), Some(30));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn keys_ending_in_tmp_are_not_mistaken_for_temporary_files() {
+        let dir = temp("tmpname");
+        let mut s = FolderStore::new(&dir, 1000);
+        assert!(s.put("x.tmp", b"real", Class::Cache).stored());
+        // The temporary file of `x` used to be `x.tmp`.
+        assert!(s.put("x", b"other", Class::Cache).stored());
+        assert_eq!(s.get("x.tmp").as_deref(), Some(&b"real"[..]));
+        assert!(s.put("a.b", b"1", Class::Cache).stored());
+        assert!(s.put("a.c", b"2", Class::Cache).stored());
+        drop(s);
+        // A new store deletes leftovers of a crash, not values.
+        fs::write(dir.join("~y"), b"half").unwrap();
+        let mut s = FolderStore::new(&dir, 1000);
+        assert!(!dir.join("~y").exists());
+        assert_eq!(s.get("x.tmp").as_deref(), Some(&b"real"[..]));
+        assert_eq!(s.get("a.b").as_deref(), Some(&b"1"[..]));
+        assert_eq!(s.get("a.c").as_deref(), Some(&b"2"[..]));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_put_that_fits_reads_no_directory() {
+        let dir = temp("noscan");
+        let mut s = FolderStore::new(&dir, 100);
+        // A file the store does not know of, made after it was indexed: a put that scanned the
+        // folder would count it (90 bytes) and evict it.
+        fs::write(dir.join("foreign"), [0u8; 90]).unwrap();
+        assert!(s.put("a", &[1; 50], Class::Cache).stored());
+        assert!(dir.join("foreign").exists());
+        // Over the cap the folder is read, and the files the index knows of go.
+        assert!(s.put("b", &[1; 50], Class::Cache).stored());
+        assert!(s.get("a").is_none());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn sizes_count_rounded_to_the_cluster() {
+        let dir = temp("cluster");
+        let mut s = FolderStore::new(&dir, 8192).with_cluster(4096);
+        assert!(s.put("a", b"1", Class::Cache).stored());
+        assert!(s.put("b", b"2", Class::Cache).stored());
+        // Two tiny files fill two clusters: the third makes room.
+        assert!(s.put("c", b"3", Class::Cache).stored());
+        assert!(s.get("a").is_none() && s.get("b").is_some() && s.get("c").is_some());
+        // More than the cap once rounded.
+        assert_eq!(s.put("big", &[0; 8192], Class::Cache), Put::Full);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_failed_write_leaves_the_old_value() {
+        let dir = temp("oldsurvives");
+        let mut s = FolderStore::new(&dir, 1000);
+        assert!(s.put("k", b"old", Class::Cache).stored());
+        // The temporary file cannot be made.
+        fs::create_dir(dir.join("~k")).unwrap();
+        assert_eq!(s.put("k", b"new", Class::Cache), Put::Failed);
+        assert_eq!(s.get("k").as_deref(), Some(&b"old"[..]));
+        // No room on the medium is `Full`, not a failure of the store.
+        assert_eq!(
+            put_of(&io::Error::from(io::ErrorKind::StorageFull)),
+            Put::Full
+        );
+        assert_eq!(
+            put_of(&io::Error::from(io::ErrorKind::WriteZero)),
+            Put::Full
+        );
+        assert_eq!(
+            put_of(&io::Error::from(io::ErrorKind::PermissionDenied)),
+            Put::Failed
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn lookup_tells_a_miss_from_a_failure() {
+        let dir = temp("lookup");
+        let mut s = FolderStore::new(&dir, 100);
+        assert!(matches!(s.lookup("nothing"), Lookup::Missing));
+        assert!(matches!(s.lookup_pin("nothing"), Lookup::Missing));
+        assert!(s.put("a", b"1", Class::Cache).stored());
+        assert!(matches!(s.lookup("a"), Lookup::Found(_)));
+        // An eviction behind the index's back is a miss too.
+        fs::remove_file(dir.join("a")).unwrap();
+        assert!(matches!(s.lookup("a"), Lookup::Missing));
+        // A directory where the file should be: the store cannot read it.
+        fs::create_dir(dir.join("d")).unwrap();
+        assert!(matches!(s.lookup("d"), Lookup::Error));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_system_class_is_never_evicted() {
+        let (mut s, dir) = full("system");
+        assert!(s.put("mark", &[0; 39], Class::System).stored());
+        assert!(s.put("d1", &[0; 39], Class::Data).stored());
+        assert!(s.put("d2", &[0; 39], Class::Data).stored());
+        assert!(s.get("d1").is_none() && s.get("mark").is_some());
+        // Not by a put of its own class either.
+        assert!(s.put("mark2", &[0; 39], Class::System).stored());
+        assert!(s.get("mark").is_some() && s.get("d2").is_none());
+        assert_eq!(s.put("mark3", &[0; 39], Class::System), Put::Full);
+        assert!(s.get("mark").is_some() && s.get("mark2").is_some());
         let _ = fs::remove_dir_all(dir);
     }
 }

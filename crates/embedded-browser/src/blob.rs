@@ -34,10 +34,42 @@ pub trait BlobStore {
         None
     }
 
+    /// [`get`](Self::get) that tells a miss from a failure. A layered store marks a tier down
+    /// only on [`Lookup::Error`]: a key that is not there (never written, evicted, a header-less
+    /// legacy entry) is `Missing` and says nothing about the tier's health. The default cannot
+    /// tell, so it reports every `None` as a miss.
+    fn lookup(&mut self, key: &str) -> Lookup<Vec<u8>> {
+        self.get(key).map_or(Lookup::Missing, Lookup::Found)
+    }
+
+    /// [`pin`](Self::pin) with the same distinction. A store that cannot pin at all says
+    /// `Missing`.
+    fn lookup_pin(&mut self, key: &str) -> Lookup<Box<dyn PinnedBlob>> {
+        self.pin(key).map_or(Lookup::Missing, Lookup::Found)
+    }
+
     /// Whether the store keeps anything. [`NoStore`] says no, and the engine then skips
     /// the cache bookkeeping entirely.
     fn enabled(&self) -> bool {
         true
+    }
+}
+
+/// The answer of a [`BlobStore::lookup`].
+pub enum Lookup<T> {
+    Found(T),
+    /// The store works and has no such key.
+    Missing,
+    /// The store could not look: an I/O error, a card pulled, a dead worker.
+    Error,
+}
+
+impl<T> Lookup<T> {
+    pub fn found(self) -> Option<T> {
+        match self {
+            Lookup::Found(v) => Some(v),
+            _ => None,
+        }
     }
 }
 
@@ -51,6 +83,8 @@ pub enum Class {
     Code = 1,
     /// `localStorage` and IndexedDB: a page expects them to persist, so they go last.
     Data = 2,
+    /// Bookkeeping of the layers above (the stamp high-water mark): never evicted.
+    System = 3,
 }
 
 impl Class {
@@ -59,6 +93,7 @@ impl Class {
             0 => Some(Class::Cache),
             1 => Some(Class::Code),
             2 => Some(Class::Data),
+            3 => Some(Class::System),
             _ => None,
         }
     }
