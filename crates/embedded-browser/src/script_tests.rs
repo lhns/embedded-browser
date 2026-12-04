@@ -1570,6 +1570,78 @@ fn script_attributes_stay_charged_when_parsed_ones_are_detached() {
     assert!(charge >= 20 << 10, "{charge}");
 }
 
+/// The script charge after a host that appends `n` text nodes of `text` to `#d`, then sets
+/// each to `then` and back `times` times.
+fn text_charge(text: &'static str, then: &'static str, times: usize) -> usize {
+    let b = with_dom_config(
+        Config::default(),
+        "<div id=d></div><script>s</script>",
+        move |cx, _| {
+            let d = &mut *cx.dom;
+            let div = d.element_by_id("d").unwrap();
+            for _ in 0..100 {
+                let t = d.create_text(text).unwrap();
+                d.insert_before(div, t, None).unwrap();
+                for _ in 0..times {
+                    d.set_text(t, then).unwrap();
+                    d.set_text(t, text).unwrap();
+                }
+            }
+        },
+    );
+    b.engine.script_charge()
+}
+
+#[test]
+fn script_text_of_only_whitespace_is_charged_less_and_follows_its_text() {
+    let content = text_charge("x", "x", 0);
+    let empty = text_charge("", "", 0);
+    let space = text_charge(" ", " ", 0);
+    // An inline element's weight per node with content, the whitespace weight without.
+    assert!(content >= 100 * cost::script_text_unit("x"), "{content}");
+    assert!(
+        empty < content / 4 && space < content / 4,
+        "{empty} {space}"
+    );
+    // Empty, then filled: charged as content; and flipping does not add up.
+    let filled = text_charge("", "x", 1);
+    assert_eq!(text_charge("", "x", 50), filled);
+    let to_content = with_dom_config(
+        Config::default(),
+        "<div id=d></div><script>s</script>",
+        |cx, _| {
+            let d = &mut *cx.dom;
+            let div = d.element_by_id("d").unwrap();
+            for _ in 0..100 {
+                let t = d.create_text("").unwrap();
+                d.insert_before(div, t, None).unwrap();
+                d.set_text(t, "x").unwrap();
+            }
+        },
+    )
+    .engine
+    .script_charge();
+    assert!(to_content >= content, "{to_content} {content}");
+    // Detached: emptying a node made with content takes off no more than its unit, which a
+    // detached node's charge does not hold.
+    let detached = |first: &'static str| {
+        with_dom_config(
+            Config::default(),
+            "<div id=d></div><script>s</script>",
+            move |cx, _| {
+                let d = &mut *cx.dom;
+                for _ in 0..100 {
+                    let t = d.create_text(first).unwrap();
+                    d.set_text(t, "").unwrap();
+                }
+            },
+        )
+        .engine
+        .script_charge()
+    };
+    assert!(detached("x") >= detached(""), "{} {}", detached("x"), detached(""));
+}
+
 #[test]
 fn set_text_on_an_element_is_all_or_nothing() {
     let page = "<div id=d><p>one</p><p>two</p><p>three</p><p>four</p></div><script>s</script>";
