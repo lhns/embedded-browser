@@ -1,7 +1,7 @@
 # ESP32-S3 7" board with 8 MB octal PSRAM, as it would ship (compile-only). Engine settings as
 # boards/s3-qemu-browser/sdkconfig.defaults (keep in step), without its QEMU-only Ethernet.
 
-# 16 MB flash, ~14 MB factory app (partitions.csv, written by espflash).
+# 16 MB flash, 12 MiB factory app (partitions.csv, written by espflash).
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
@@ -42,3 +42,8 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
 # `.local` names (homeassistant.local): lwIP sends them as mDNS queries to 224.0.0.251:5353, so
 # getaddrinfo, and with it esp_http_client, resolves them. No mDNS responder component needed.
 CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES=y
+
+# The browser's store (SD card, else the `storage` FAT partition; ADR 0024): long file names, its
+# keys are up to 37 characters. Without them every key fails to open, silently.
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_MAX_LFN=64

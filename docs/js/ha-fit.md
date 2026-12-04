@@ -154,7 +154,7 @@ High-water of resident body bytes over the run (the fork's counter of code, line
 
 ### Without a compiled-code store (what the P4 has today)
 
-The P4 firmware mounts no compiled-code store: its lazy blobs stay in the JS heap (6.4 MB here, against 0.11 MB with a store: method 2). `idb` also needs a store (its saving assumes values go to storage), so the honest row has neither. Same tapes, same search, native Intl (`--methods intl,idb,strips` and `--methods intl,strips`), compact arenas. MB, wasm32; peak / at rest, requested / device (with ESP-IDF's per-block cost, TLSF).
+The P4 firmware mounted no compiled-code store when this was measured (it now mounts one, ADR 0024: the SD card, else the flash partition; the flash-only rows are in the next section): its lazy blobs stay in the JS heap (6.4 MB here, against 0.11 MB with a store: method 2). `idb` also needs a store (its saving assumes values go to storage), so the honest row has neither. Same tapes, same search, native Intl (`--methods intl,idb,strips` and `--methods intl,strips`), compact arenas. MB, wasm32; peak / at rest, requested / device (with ESP-IDF's per-block cost, TLSF).
 
 | configuration | entities | `page_heap` | peak, requested / device | at rest, requested / device | JS heap |
 |---|---|---|---|---|---|

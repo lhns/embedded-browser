@@ -26,10 +26,11 @@ js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
 js-modules = ["js", "embedded-browser-js/js-modules"]
 # A native English `Intl` (ADR 0021). Off: flash (ADR 0021).
 js-intl = ["js", "embedded-browser-js/js-intl"]
-# The browser's store on the `storage` FAT partition (HTTP cache, cookies; with
-# js-lazy-functions also compiled scripts, read from there instead of RAM) and its secret in
-# NVS (docs/js/j2-design.md section 21). Off: no store, as before. Reboots in QEMU for now:
-# flash writes from the engine thread's PSRAM stack (section 21).
+# The browser's store through the tier layer (ADR 0024; QEMU has no SD slot, so the `storage`
+# FAT partition: HTTP cache, cookies; with js-lazy-functions also compiled scripts, read from
+# there instead of RAM) and its secret in NVS (docs/js/j2-design.md section 21). Off: no store.
+# The flash tier runs on a thread of its own: ESP-IDF aborts a flash write from the engine
+# thread's PSRAM stack.
 store-fat = ["embedded-browser-esp/store-fat"]
 # The HTTPS test (scripts/qemu-s3-browser.sh, mode https): the page from the job's TLS server,
 # verified against the certificate bundle with the job's test CA added

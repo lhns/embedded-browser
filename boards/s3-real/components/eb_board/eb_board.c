@@ -4,6 +4,9 @@
 #include "esp_check.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
+#include "driver/sdspi_host.h"
+#include "driver/spi_common.h"
+#include "esp_vfs_fat.h"
 
 static const char *TAG = "eb_board";
 
@@ -42,4 +45,41 @@ esp_err_t eb_board_panel_new(uint16_t width, uint16_t height, esp_lcd_panel_hand
     gpio_config_t bl = {.pin_bit_mask = 1ULL << 2, .mode = GPIO_MODE_OUTPUT};
     ESP_RETURN_ON_ERROR(gpio_config(&bl), TAG, "backlight");
     return gpio_set_level(2, 1);
+}
+
+// The microSD slot of the Sunton ESP32-8048S070 (the board's schematic and community pin lists;
+// not in esp-bsp): wired for SPI, not SDMMC, so 1-bit: CS GPIO10, MOSI GPIO11, SCK GPIO12,
+// MISO GPIO13 on SPI2. None of them is a panel pin (above), the touch's I2C is on 19/20 and the
+// backlight is GPIO2. Unverified, as the rest of this file: compile-only, no board on hand.
+//
+// Mounts the card's FAT at `base` and never formats it. Fills in the volume's size.
+esp_err_t eb_board_sd_mount(const char *base, uint64_t *total, uint64_t *free_bytes)
+{
+    spi_bus_config_t bus = {
+        .mosi_io_num = 11,
+        .miso_io_num = 13,
+        .sclk_io_num = 12,
+        .quadwp_io_num = -1,
+        .quadhd_io_num = -1,
+        .max_transfer_sz = 4096,
+    };
+    ESP_RETURN_ON_ERROR(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO), TAG, "sd spi bus");
+
+    sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+    host.slot = SPI2_HOST;
+    sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
+    slot.gpio_cs = 10;
+    slot.host_id = SPI2_HOST;
+    esp_vfs_fat_mount_config_t mount = {
+        .format_if_mount_failed = false,
+        .max_files = 5,
+        .allocation_unit_size = 0,
+    };
+    sdmmc_card_t *card = NULL;
+    esp_err_t err = esp_vfs_fat_sdspi_mount(base, &host, &slot, &mount, &card);
+    if (err != ESP_OK) {
+        spi_bus_free(SPI2_HOST);
+        return err;
+    }
+    return esp_vfs_fat_info(base, total, free_bytes);
 }

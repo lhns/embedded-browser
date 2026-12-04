@@ -20,7 +20,9 @@
 #      MAX_DIFF_PX (default 0.1% of pixels), READY_TIMEOUT (s, default 900),
 #      FEATURES (cargo features of the board, e.g. js, js-bench or https-test; default none). With js the
 #      firmware runs the stack probe page's scripts first, and the run needs its log line; with
-#      js-bench it also runs the JS measurements before that, and the run needs "js: done".
+#      js-bench it also runs the JS measurements before that, and the run needs "js: done". With
+#      store-fat the browser's store is mounted (the flash partition: QEMU has no SD slot) and the
+#      run needs its "eb: store: flash cap" line.
 set -euo pipefail
 
 IMAGE=${EB_S3_IMAGE:-eb-s3:dev}
@@ -177,6 +179,10 @@ PY
   tr -d '\r' < $out/serial.log | grep -qxF "$expect" || { echo "$mode: expected '$expect'"; status=1; }
   if [[ $FEATURES == *js-bench* ]] && ! grep -q '^js: done' $out/serial.log; then
     echo "$mode: no 'js: done' line"; status=1
+  fi
+  # The store layer mounted the flash partition (QEMU has no SD slot: ADR 0024).
+  if [[ $FEATURES == *store-fat* ]] && ! grep -q '^eb: store: flash cap [0-9]* bytes' $out/serial.log; then
+    echo "$mode: no 'eb: store: flash cap' line"; status=1
   fi
   # The script host ran the stack probe page's click handler (docs/js/j2-design.md, section 1).
   if [[ $FEATURES == *js* ]] && ! grep -q 'eb: log Info: probe: recursion' $out/serial.log; then

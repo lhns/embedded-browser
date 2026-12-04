@@ -25,3 +25,4 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0021](0021-native-intl-english-with-current-rules-zones.md) | Native Intl: hand-written English, a current-rules zone table in flash | Proposed |
 | [0022](0022-compact-arenas.md) | Compact arenas: QuickJS's small blocks without a header | Proposed |
 | [0023](0023-code-constants-from-flash.md) | Code constants from flash: measure first, map only if it pays (design: [docs/js/flash-code.md](../js/flash-code.md)) | Proposed |
+| [0024](0024-one-storage-layer-sd-then-flash.md) | One storage layer: SD, then flash; RAM is each consumer's own fallback (amends 0010's API) | Accepted (owner, 2026-12-04) |
