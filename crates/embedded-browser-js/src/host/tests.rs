@@ -687,10 +687,10 @@ fn the_large_sites_preset_applies() {
 
 mod dom;
 mod gaps;
-#[cfg(feature = "js-shadow-dom")]
-mod shadow;
 #[cfg(feature = "js-intl")]
 mod intl;
+#[cfg(feature = "js-shadow-dom")]
+mod shadow;
 mod wc;
 mod web;
 
