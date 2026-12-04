@@ -150,7 +150,7 @@ Side effects:
 
 The host already did this: a write refused for room is retried once after a GC and a sweep (`table.rs`, `retrying`). Two things were missing:
 - The refusal line stayed in the log, and ha-fit counts those, though the write went through. A retried write that succeeds now withdraws it (`Dom::withdraw_refusal`).
-- Nothing stopped a page that catches refusals in a loop from collecting at each one. The GC now runs only once the meter has grown half a slack (`js_slack`) since the last; the sweep runs every time. Test: 300 caught refusals of a 400 KB attribute next to a 2 MB live string collect at most twice.
+- Nothing stopped a page that catches refusals in a loop from collecting at each one. The GC now runs once per entry into scripts (the first refusal of an event, timer or script), then only once the meter has grown half a slack (`js_slack`) since the last; the sweep runs every time. Per entry, because garbage that holds DOM charge (a dropped listener cycle) frees no meter bytes. Test: 300 caught refusals of a 400 KB attribute next to a 2 MB live string collect at most twice.
 
 The HA floor at 125 entities did not move from this (27.5 before and with the retry fix alone): at 27.0 it is the node check that fails, not a refusal.
 
