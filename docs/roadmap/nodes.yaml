@@ -3609,7 +3609,7 @@
   notes: "Decided 2026-12-04, paraphrased: a single layered store does SD then flash transparently. RAM stays each consumer's own last resort. Any future mapped-code partition (js-code-constants-flash) must go through this layer. Being built as plat-p4-code-store (branch store-sd-else-flash)."
 
 - id: plat-web-features-in-p4-firmware
-  title: "Modern web features in the P4 firmware"
+  title: "Modern web features on the P4"
   track: "plat"
   kind: "experiment"
   state: "next"

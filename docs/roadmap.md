@@ -287,7 +287,7 @@ flowchart TB
 | Boot the real firmware | ⛔ blocked | Boot the full firmware (Wi-Fi, HTTPS, display, touch) on a real board for the first time. |
 | S3 reboots using the flash store | ⚠ open | With the compiled-script store on flash, the S3 emulator reboots as soon as the engine thread uses it. |
 | Compiled-code store on the P4 | ▶ in progress | The Home Assistant memory plan assumes compiled code is kept in a store of at least 7.3 MB; a worker is building one layered store for the P4 that uses the SD card, else flash. |
-| Modern web features in the P4 firmware | ○ next | The real P4 firmware does not yet include web components, ES modules and shadow DOM, which many sites use; turn them on and see what they cost in flash. |
+| Modern web features on the P4 | ○ next | The real P4 firmware does not yet include web components, ES modules and shadow DOM, which many sites use; turn them on and see what they cost in flash. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | Rust JS engines against QuickJS | ✔ done · mixed | The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts. |
 | QuickJS-ng as the JS engine | ✔ done · n/a | The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later. |
@@ -379,7 +379,7 @@ flowchart TB
 - `plat-defect-s3-flash-store-reboot`: S3 reboots using the flash store
 - `js-lazy-p4-time`: Lazy loading time on the P4
 - `js-intl-s3`: Native Intl on the ESP32-S3
-- `plat-web-features-in-p4-firmware`: Modern web features in the P4 firmware
+- `plat-web-features-in-p4-firmware`: Modern web features on the P4
 <!-- END GENERATED: ready-now -->
 
 ## Running

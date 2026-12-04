@@ -42,7 +42,7 @@ flowchart TB
     plat_defect_p4_tls_internal_ram>"⚠ P4 TLS uses internal<br/>RAM"]
     plat_p4_psram_ceiling[/"⛔ PSRAM ceiling on a<br/>real P4"/]
     plat_real_firmware_bringup["⛔ Boot the real<br/>firmware"]
-    plat_web_features_in_p4_firmware[/"○ Modern web features<br/>in the P4 firmware"/]
+    plat_web_features_in_p4_firmware[/"○ Modern web features<br/>on the P4"/]
     plat_boards_p4_first ~~~ plat_esp_adapters_s3_qemu
     plat_defect_s3_paint_crash ~~~ plat_espnet_all_headers
     plat_defect_s3_paint_crash ~~~ plat_s3_load_status
@@ -164,7 +164,7 @@ flowchart TB
 | `plat-real-firmware-bringup` | Boot the real firmware | feature | hardware | blocked | unrated |  |  | plat-h1-p4-gate, plat-firmware-as-shipped |  |  |  |  |
 | `plat-defect-s3-flash-store-reboot` | S3 reboots using the flash store | defect | docker | next | unrated | 2026-12-03 |  | js-lazy-functions |  |  |  | PR #96 |
 | `plat-p4-code-store` | Compiled-code store on the P4 | feature | host | in-progress | unrated | 2026-12-04 |  | js-decide-store-sd-else-flash, js-decide-one-storage-layer |  |  |  | PR #106; docs/js/ha-fit.md |
-| `plat-web-features-in-p4-firmware` | Modern web features in the P4 firmware | experiment | docker | next | unrated |  |  | js-web-components, js-modules, eng-shadow-dom-upstream, plat-decide-flash-budget |  |  |  | boards/p4-function-ev-real/Cargo.toml; boards/p4-function-ev/Cargo.toml |
+| `plat-web-features-in-p4-firmware` | Modern web features on the P4 | experiment | docker | next | unrated |  |  | js-web-components, js-modules, eng-shadow-dom-upstream, plat-decide-flash-budget |  |  |  | boards/p4-function-ev-real/Cargo.toml; boards/p4-function-ev/Cargo.toml |
 
 ### Details per node
 
@@ -203,7 +203,7 @@ flowchart TB
 | `plat-real-firmware-bringup` | Boot the real firmware |  |  | Boot the full firmware (Wi-Fi, HTTPS, display, touch) on a real board for the first time. | Done when: the real images from PR #82 boot on the P4 and an S3 board and load an HTTPS page. Open from PR #82: pins, panel init, Wi-Fi, a provisioning UI, BlobStore and OTA. |  |  |  |  |
 | `plat-defect-s3-flash-store-reboot` | S3 reboots using the flash store |  |  | With the compiled-script store on flash, the S3 emulator reboots as soon as the engine thread uses it. | Found in a measurement build of PR #96. Likely cause: ESP-IDF refuses flash writes from a task whose stack is in PSRAM. A flash FAT store needs its I/O on an internal-stack task, or an SD card. The store feature stays off on the S3 until then. |  |  |  |  |
 | `plat-p4-code-store` | Compiled-code store on the P4 |  |  | The Home Assistant memory plan assumes compiled code is kept in a store of at least 7.3 MB; a worker is building one layered store for the P4 that uses the SD card, else flash. | The ha-fit composed row assumes a store of at least 7.3 MB (method 2, -7.6 MB). The P4 real boards mount no store today: the 1.94 MB storage partition is unused, and only s3-qemu-browser mounts one. Owner decisions of 2026-12-04: the store prefers the SD card, else flash, behind one layered store (js-decide-store-sd-else-flash, js-decide-one-storage-layer). In progress: a worker builds the layered store on branch store-sd-else-flash. Done when: a P4 board mounts a store of at least 7.3 MB and the compiled-code store runs on it. |  |  |  |  |
-| `plat-web-features-in-p4-firmware` | Modern web features in the P4 firmware |  |  | The real P4 firmware does not yet include web components, ES modules and shadow DOM, which many sites use; turn them on and see what they cost in flash. | The real P4 board firmware (boards/p4-function-ev-real, and the js feature of boards/p4-function-ev) enables js-lazy-functions and js-intl, but not js-web-components, js-modules or js-shadow-dom. Home Assistant's frontend is one site that needs them. Done when: all three are on in the real P4 image and the size gate reports the flash cost against the 12 MiB budget (the image is 8.60 of 12 MiB with Intl). |  |  |  |  |
+| `plat-web-features-in-p4-firmware` | Modern web features on the P4 |  |  | The real P4 firmware does not yet include web components, ES modules and shadow DOM, which many sites use; turn them on and see what they cost in flash. | The real P4 board firmware (boards/p4-function-ev-real, and the js feature of boards/p4-function-ev) enables js-lazy-functions and js-intl, but not js-web-components, js-modules or js-shadow-dom. Home Assistant's frontend is one site that needs them. Done when: all three are on in the real P4 image and the size gate reports the flash cost against the 12 MiB budget (the image is 8.60 of 12 MiB with Intl). |  |  |  |  |
 
 ### Folded items per node
 
