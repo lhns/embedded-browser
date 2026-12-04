@@ -309,6 +309,8 @@ jobs:
     if: needs.changes.outputs.s3 == 'true'
     runs-on: embedded-browser
     timeout-minutes: 150
+    env:
+      CARGO_BUILD_JOBS: 4
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space for three firmware target dirs
@@ -448,6 +450,8 @@ jobs:
     if: needs.changes.outputs.s3 == 'true'
     runs-on: embedded-browser
     timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: 4
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space for the image and the target dir
