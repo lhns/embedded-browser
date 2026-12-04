@@ -955,8 +955,14 @@ fn no_heap_per_zone() {
         (alive - one) / zones
     );
     assert!(one <= base + 4096, "one reused formatter: {base} -> {one}");
+    // Compact arenas meter a page chunk whole while any page of it is in use, so the first
+    // round's one-time growth can round up by a chunk.
+    #[cfg(feature = "js-compact-arena")]
+    let chunk = crate::alloc::pages::CHUNK_PAGES * 4096;
+    #[cfg(not(feature = "js-compact-arena"))]
+    let chunk = 0;
     assert!(
-        first <= one + 8192,
+        first <= one + 8192 + chunk,
         "{zones} formatters dropped: {one} -> {first}"
     );
     assert!(all <= first + 1024, "second round: {first} -> {all}");
