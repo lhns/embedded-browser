@@ -28,7 +28,7 @@ embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
 # js-lazy-functions: the P4's `js` turns it on (ADR 0018), and js-intl (the native English
 # `Intl`, ADR 0021). Modules and web components stay at their defaults (off), as in
 # boards/p4-function-ev.
-embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen", "js-lazy-functions", "js-intl"] }
+embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen", "js-lazy-functions", "js-intl", "js-modules"] }
 esp-idf-svc = "0.54"
 
 [build-dependencies]
