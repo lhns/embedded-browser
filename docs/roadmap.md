@@ -126,16 +126,14 @@ flowchart TB
         js_ha_real_measure[/"js · ✔ Home<br/>Assistant's real<br/>frontend measured"/]
         js_web_components["js · ✔ Custom elements<br/>and shadow shim"]
         js_modules["js · ✔ ES modules and<br/>inserted scripts"]
+        eng_shadow_dom_upstream["eng · ✔ Shadow DOM in<br/>the engine"]
         js_lazy_functions["js · ✔ Lazy function<br/>bodies"]
         js_ha_fit_yardstick[/"js · ✔ Replayed Home<br/>Assistant yardstick"/]
+        js_intl_native["js · ✔ Native Intl in<br/>the engine"]
         js_store["js · ✔ Compiled<br/>scripts in the store"]
         js_decide_ha_general_features{{"js · ✔ Home Assistant<br/>through general<br/>features"}}
     end
-    subgraph bd_2["Now (in progress)"]
-        eng_shadow_dom_upstream["eng · ⏳ Shadow DOM in<br/>the engine"]
-        js_intl_native["js · ⏳ Native Intl in<br/>the engine"]
-    end
-    subgraph bd_3["Later (blocked or parked)"]
+    subgraph bd_2["Later (blocked or parked)"]
         plat_h1_p4_gate[/"plat · ⛔ First test on<br/>an ESP32-P4 board"/]
         plat_h2_s3_gate[/"plat · ⛔ First test on<br/>an ESP32-S3 board"/]
         plat_m2_p4_firmware["plat · ⛔ Browser<br/>firmware for the<br/>ESP32-P4"]
@@ -169,17 +167,17 @@ flowchart TB
     eng_paint_fidelity_effects ~~~ js_ha_real_measure
     eng_net_safety ~~~ js_web_components
     plat_firmware_as_shipped ~~~ js_modules
-    js_ha_real_measure ~~~ js_lazy_functions
+    js_ha_real_measure ~~~ eng_shadow_dom_upstream
     js_web_components ~~~ js_lazy_functions
     js_modules ~~~ js_lazy_functions
-    js_lazy_functions ~~~ js_ha_fit_yardstick
+    eng_shadow_dom_upstream ~~~ js_ha_fit_yardstick
+    js_lazy_functions ~~~ js_intl_native
     js_lazy_functions ~~~ js_store
-    js_lazy_functions ~~~ js_decide_ha_general_features
-    js_ha_fit_yardstick ~~~ eng_shadow_dom_upstream
-    js_store ~~~ js_intl_native
-    js_decide_ha_general_features ~~~ js_intl_native
-    eng_shadow_dom_upstream ~~~ plat_h1_p4_gate
-    js_intl_native ~~~ plat_h2_s3_gate
+    js_ha_fit_yardstick ~~~ js_decide_ha_general_features
+    js_intl_native ~~~ js_decide_ha_general_features
+    js_store ~~~ js_decide_ha_general_features
+    js_decide_ha_general_features ~~~ plat_h1_p4_gate
+    js_decide_ha_general_features ~~~ plat_h2_s3_gate
     plat_h1_p4_gate ~~~ plat_m2_p4_firmware
     plat_h2_s3_gate ~~~ plat_m3_s3_firmware
     plat_h2_s3_gate ~~~ js_j2_minimal_dom_apis
@@ -195,10 +193,10 @@ flowchart TB
     eng_raster_speed --> eng_paint_fidelity_effects
     js_ha_real_measure --> js_lazy_functions
     js_lazy_functions --> js_ha_fit_yardstick
+    js_ha_real_measure --> js_intl_native
     js_lazy_functions --> js_store
     js_modules --> js_store
     js_ha_real_measure --> js_decide_ha_general_features
-    js_ha_real_measure --> js_intl_native
     plat_h1_p4_gate --> plat_m2_p4_firmware
     eng_m1_touch_events_forms --> plat_m2_p4_firmware
     plat_h2_s3_gate --> plat_m3_s3_firmware
@@ -218,11 +216,10 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design,js_decide_ha_general_features decided
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_blobstore_http_cache,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,eng_paint_fidelity_effects,eng_net_safety,plat_firmware_as_shipped,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_store,js_ha_fit_yardstick unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_blobstore_http_cache,eng_shadow_dom_upstream,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,eng_paint_fidelity_effects,eng_net_safety,plat_firmware_as_shipped,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_store,js_intl_native,js_ha_fit_yardstick unrated
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,js_j2_minimal_dom_apis blocked
     class js_engine_bakeoff,js_j2_quickjs_host mixed
     class js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_raster_speed succ
-    class eng_shadow_dom_upstream,js_intl_native waiting
 ```
 <!-- END GENERATED: overview -->
 
@@ -238,7 +235,7 @@ flowchart TB
 | Storage and HTTP cache | ✔ done · unrated | Pages and their files are kept on storage, so a repeated visit or the back button needs no network. |
 | Compare renders with real browsers | ○ next | The owner compares our rendering with a real browser and signs off. |
 | Touch-operable selects and sliders | ○ next | Let a finger open a drop-down list and pick an option, and drag a slider; Blitz cannot operate either today. |
-| Shadow DOM in the engine | ⏳ waiting | Real shadow DOM in the engine, so web components keep their own styles and slots; being built in PR #101 to replace the light-DOM shim. |
+| Shadow DOM in the engine | ✔ done · unrated | Real shadow DOM in the engine (Blitz fork, behind a feature flag), so web components keep their own styles and slots instead of the light-DOM shim; merged, with the Blitz pin at 8e7c0e3f. |
 | Fork fix for 64-bit atomics | ⏸ parked | blitz-dom and anyrender use 64-bit atomics everywhere; patching our own fork of them would let us drop the custom target specs. |
 | Fork fix for font file mapping | ⏸ parked | The font library maps font files into memory, which ESP-IDF can't do; we swap in a stand-in that reads them instead. |
 | Cut a too-large page short | ✔ done · unrated | A page that is too big for the device's memory is now shown from its start and ends with a note saying it was cut short, instead of being refused or crashing. |
@@ -253,7 +250,7 @@ flowchart TB
 | Shrink large PNG and GIF images | ○ next | Large PNG and GIF images still show grey; shrink them after decoding. |
 | Keep public pages off home devices | ✔ done · unrated | A public website shown on the panel can no longer make it send requests to devices on the home network, or read files on the SD card. |
 | Treat split-DNS home names as local | ⏸ parked | Let a page on a public-looking name that points into the home network reach its own devices. |
-| Home Assistant layout gaps | ⛔ blocked | Fix how Home Assistant's dashboard is laid out: sections that should be two columns and dialogs that should be centred. |
+| Home Assistant layout gaps | ○ next | Fix how Home Assistant's dashboard is laid out: sections that should be two columns and dialogs that should be centred. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -300,18 +297,23 @@ flowchart TB
 | Load atoms on demand | ○ next | Keep QuickJS's table of names (atoms) out of memory until a function needs them. |
 | Lazy loading time on the P4 | ○ next | Count instructions in the P4 emulator to see what lazy loading costs in time on the device. |
 | Home Assistant's frontend fits the P4 | ▶ in progress | Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has. |
-| Native Intl in the engine | ⏳ waiting | Provide date, number, list and time-zone formatting (Intl) from native code, English first, instead of a script polyfill that costs about 18 MB of memory on Home Assistant. |
+| Native Intl in the engine | ✔ done · unrated | Date, number, list and time-zone formatting (Intl) now comes from native code, English first, instead of a script polyfill that costs about 18 MB of memory on Home Assistant; merged. |
 | MutationObserver and ResizeObserver | ○ next | Let scripts watch the page for changes and for size changes, as web components and UI libraries expect. |
 | Script stack overflow on host build | ⚠ open | The 256 KB script stack overflowed while running Home Assistant's frontend on the host build, so the P4 may need a bigger one. |
 | Replayed Home Assistant yardstick | ✔ done · unrated | A repeatable way to measure Home Assistant's memory on the panel: its frontend is recorded once and replayed in the real browser under a counting allocator, then each memory-saving method is priced alone and combined. |
 | Smaller QuickJS memory blocks | ⏳ waiting | QuickJS's small blocks lose their 8-byte header each, which saves memory on every page. |
 | Code constants read from flash | ○ next | Keep the constants of compiled code (strings, atoms, numbers) in flash instead of memory, the second saving the owner approved. |
-| Date uses the board time zone | ⛔ blocked | Make a script's Date use the board's configured time zone for local time, so it agrees with Intl. |
-| Trim the native Intl flash size | ⛔ blocked | Cut the native Intl's firmware size if the 12 MiB flash budget needs the room. |
-| Native Intl on the ESP32-S3 | ⛔ blocked | Turn on native Intl on the S3 board too, which has an opt-in feature that was never compiled. |
+| Date uses the board time zone | ○ next | Check on a real board that a script's Date follows the board's time zone; the wiring is in, only newlib's reading of names like <+03>3 is unverified. |
+| Trim the native Intl flash size | ○ next | Cut the native Intl's firmware size if the 12 MiB flash budget needs the room. |
+| Native Intl on the ESP32-S3 | ○ next | Turn on native Intl on the S3 board too, which has an opt-in feature that was never compiled. |
 | Element getAnimations for scripts | ○ next | Give elements the getAnimations call that UI libraries use to wait for animations to finish. |
 | Memory meter misses TLSF headers | ⚠ open | On the device the allocator adds 4 bytes per block and strands a few more that the memory meter does not count, so the meter under-reports. |
-| Refit the page memory ledger | ⛔ blocked | Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim. |
+| Refit the page memory ledger | ○ next | Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim. |
+| Charge page styles per selector | ○ next | Page style sheets are still priced per brace while shadow sheets are priced per selector, so the two memory estimates disagree. |
+| Measure the shadow selector weight | ○ next | The memory price of one style selector inside a shadow tree (430 B) was fitted on a synthetic page, never measured on real components. |
+| Report shadow styles dropped for room | ○ next | A style inside a shadow tree that does not fit in the page's memory room is dropped without any message, so the component just looks unstyled. |
+| ListFormat parts with huge lists | ⚠ open | ListFormat.formatToParts on a list of 100,000 items builds 200,000 script objects, far more memory than format() needs. |
+| Long number text rounds as float | ⚠ open | Very long number strings (over the digit caps) are formatted from a rounded float instead of exactly. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 <!-- END GENERATED: plain-words -->
 
@@ -330,8 +332,16 @@ flowchart TB
 - `js-observers`: MutationObserver and ResizeObserver
 - `js-defect-p4-js-stack`: Script stack overflow on host build
 - `js-code-constants-flash`: Code constants read from flash
+- `js-intl-flash-trim`: Trim the native Intl flash size
 - `js-get-animations`: Element getAnimations for scripts
+- `eng-ha-layout-gaps`: Home Assistant layout gaps
 - `js-defect-meter-tlsf-undercount`: Memory meter misses TLSF headers
+- `js-shadow-ledger-refit`: Refit the page memory ledger
+- `js-shadow-page-sheet-charge`: Charge page styles per selector
+- `js-shadow-selector-weight`: Measure the shadow selector weight
+- `js-shadow-style-refusal-visible`: Report shadow styles dropped for room
+- `js-intl-listformat-parts`: ListFormat parts with huge lists
+- `js-intl-capped-number-precision`: Long number text rounds as float
 
 **docker**
 
@@ -343,6 +353,11 @@ flowchart TB
 - `plat-defect-p4-tls-internal-ram`: P4 TLS uses internal RAM
 - `plat-defect-s3-flash-store-reboot`: S3 reboots using the flash store
 - `js-lazy-p4-time`: Lazy loading time on the P4
+- `js-intl-s3`: Native Intl on the ESP32-S3
+
+**hardware**
+
+- `js-date-local-time`: Date uses the board time zone
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -356,14 +371,6 @@ flowchart TB
 ## Built, waiting
 
 <!-- BEGIN GENERATED: built-waiting -->
-**review fixes on PR #101**
-
-- `eng-shadow-dom-upstream`: Shadow DOM in the engine
-
-**review of PR #108**
-
-- `js-intl-native`: Native Intl in the engine
-
 **review of PR #109**
 
 - `js-quickjs-arena`: Smaller QuickJS memory blocks
@@ -380,13 +387,13 @@ flowchart TB
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-03.
+Generated on 2026-12-04.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 61 done, 3 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 63 done, 3 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -454,6 +461,8 @@ Generated on 2026-12-03.
 - `js-web-components`: Custom elements and shadow shim (✔ done · unrated). Scripts can define their own page elements (custom elements), walk the page with a tree walker, and use a light-DOM stand-in for shadow DOM.
 - `plat-decide-flash-budget`: Flash budget of 12 MiB (✔ done · n/a). The owner set the firmware size budget to 12 MiB for every image on both boards.
 - `plat-firmware-as-shipped`: Firmware sizes as they would ship (✔ done · unrated). Builds the P4 and S3 firmware the way it would ship (Wi-Fi, TLS, certificates), shows from the linker map where flash goes, and runs HTTPS in both emulators. Both real images were over the old 8 MiB target.
+- `eng-shadow-dom-upstream`: Shadow DOM in the engine (✔ done · unrated). Real shadow DOM in the engine (Blitz fork, behind a feature flag), so web components keep their own styles and slots instead of the light-DOM shim; merged, with the Blitz pin at 8e7c0e3f.
+- `js-intl-native`: Native Intl in the engine (✔ done · unrated). Date, number, list and time-zone formatting (Intl) now comes from native code, English first, instead of a script polyfill that costs about 18 MB of memory on Home Assistant; merged.
 
 </details>
 
@@ -532,9 +541,9 @@ Generated on 2026-12-03.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 71 nodes (56 done, 1 in progress, 6 next, 1 blocked, 6 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 71 nodes (57 done, 7 next, 6 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 32 nodes (17 done, 4 next, 10 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 66 nodes (34 done, 3 in progress, 11 next, 11 blocked, 7 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 71 nodes (35 done, 2 in progress, 20 next, 7 blocked, 7 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 5 nodes (5 done)
 <!-- END GENERATED: tracks -->
