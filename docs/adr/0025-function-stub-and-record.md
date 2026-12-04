@@ -34,17 +34,21 @@ Extends: [ADR 0018](0018-lazy-function-bodies.md). Design and measured bounds: [
     - For a nested header, it also needs a pin count of 0 and that its own pool has nothing it must keep, recursively. Otherwise a reload would build a second header, and that header a second template object for the same site.
   - **A kept object stays in its pool slot.** The pool array is freed only when every slot was given back. Otherwise it stays with the given-back slots emptied (`JS_UNINITIALIZED`), and a reload fills only the empty slots. So a kept object is found again and never created twice.
   - The test costs O(1) per pool slot (two words read) plus the nested pools' slots. That is what the census did over the whole heap in one pass.
+  - A page cannot mark a template it does not hold: template arrays are frozen, and QuickJS-ng refuses private fields and brands on non-extensible objects.
 - **Pins decide what is given back.** With the pin count (4a), every live frame pins its function's record, running or suspended. A writer pins it too. Eviction gives back exactly the unpinned records, of every function kind.
 - **Atoms in the record sit behind a build flag** (`QJS_LAZY_RECORD_ATOMS`, cargo feature `js-lazy-record-atoms`, off by default). With it, each record carries the strings of the atoms it uses and re-interns them on load, and the blob keeps no atom table.
   - It stays off until the reload bench measures it under the 5 % rule, against an estimated +30 to 40 % per body read.
   - It is a C define, so it enters `BUILD_ID` and the store key with no new key field.
-- **Store format:** `code_cache.rs` `FORMAT` goes from 1 to 2 with the first chunk that moves fields between header and body records.
+- **Store format:** `code_cache.rs` `FORMAT` goes from 1 to 2 with chunk 1, the one card-format change of chunks 1 and 2. Chunk 1:
+  - moves fields between header and body records;
+  - puts every length of a record before its data, so that the record can be allocated as one block;
+  - gives each pool entry its own length, so that a reload can skip kept entries one by one.
   - `BUILD_ID` already changes with any change to the fork's sources or defines.
-  - Old entries are never read again (misses: the script compiles once more) and leave through the store's eviction (ADR 0024, class Code). There is no migration code.
+  - Old entries are never read again (misses: the script compiles once more). There is no migration code. They leave only through the store's eviction, which takes class Cache before class Code (ADR 0024). Whether to sweep them sooner on the flash tier is open.
 - **Gates for every chunk:**
   - store reads per push and per tap must not rise (380 and 598 at 125 entities, 488 and 802 at 500), atoms aside;
   - the P4 reload bench (`js-reload`, #126) may rise by at most 5 %;
-  - the ha-fit peak in the TLSF replay must drop by at least 80 % of the chunk's measured saving;
+  - the ha-fit peak in the TLSF replay (`tlsf_replay.c`, same budget before and after) must drop by at least 80 % of the chunk's measured saving;
   - ASan, plus test262 with forced and with stressed lazy loading, must show no difference from stock;
   - the identity tests must pass.
 
@@ -53,7 +57,7 @@ Extends: [ADR 0018](0018-lazy-function-bodies.md). Design and measured bounds: [
 - **Expected saving** at the ha-fit peak is about 2.3 to 2.5 MB with 2a and 4a (code-to-store.md, "Chunks"). The two flagged parts are open:
   - chunk 2's figure is an upper bound until the census is rerun with the recursive rule;
   - the atoms depend on their speed.
-- **Calls get one more pointer load** (the record behind the stub). Reloads also rebuild the pool entries that were given back, where today they skip the pool. The reload bench's resident and evicted passes measure both.
+- **Calls get one more pointer load** (the record behind the stub). The JS corpus's event times in `cross-p4` (not gated) show it. Reloads also rebuild the pool entries that were given back, where today they skip the pool, and the reload bench measures that.
 - About 200 `b->field` sites in `quickjs.c` change, all under `QJS_LAZY_FUNCTIONS`. With the define off, the C is stock.
 - `Function.prototype.fileName`, `lineNumber` and `columnNumber` (fork getters) load the record.
 - Old store entries compile once more after the update.

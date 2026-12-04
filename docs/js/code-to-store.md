@@ -32,7 +32,7 @@ Date: 2026-12-04. Status: design, with measured bounds. Only the census and the 
 
   A kept object stays in its pool slot. A reload fills only the emptied slots, so no object is ever created twice.
 - **Atoms in the record:** behind a build flag, off until the reload bench measures them, because the estimate was +30 to 40 % per body read.
-- **Store format** 1 → 2 with chunk 1. Old entries become misses and compile once more. There is no migration code.
+- **Store format** 1 → 2 with chunk 1, the only card-format change of chunks 1 and 2. It moves fields, puts every length of a record before its data, and gives each pool entry its own length. Old entries become misses and compile once more. There is no migration code.
 - **Memory truth:** each chunk is judged on the ha-fit peak replayed through ESP-IDF's TLSF, not on census bytes.
 - **Speed gate:** the new P4 reload bench (`js-reload`, PR #126) at 5 %, and store reads per push and tap must not rise.
 - **Expected saving at the ha-fit peak:** about **2.3 to 2.5 MB** at 125 and 500 entities, 2a and 4a included:
@@ -103,6 +103,9 @@ Offsets are the census build's (`offsetof`, wasm32, the ELF ABI riscv32 shares).
 - **The call path:** `JS_CallInternal` loads when the record pointer is NULL (as today with `byte_code_buf`), then reads the frame's sizes and the code through the record: one more pointer load per call. The bench's resident pass covers it.
 - **Kept in the stub, could move later:** each closure variable's `var_name` (4 of its 8 B). It is used only by running code (error messages, debug), but its entry is read at closure creation, so moving it splits the entry. About 0.09 MB plus the atoms only those names hold. Not measured, and not in the chunks.
 - **Mechanics:** about 200 `b->field` sites under `QJS_LAZY_FUNCTIONS`. The reader and writer move the 20 B of counts and the 12 B of position from the header record (in the parent's body) to the function's own body record: about 10 B (LEB128) more per body read, the same less per header (estimated from the field list).
+- **The body record's layout changes once, in chunk 1 (format 2):**
+  - **Every length comes before the data.** Today `JS_ReadFunctionBody` reads the local, pool and code counts first, but the line table's and the source's lengths only after the code. The one-block record must be sized before it is read.
+  - **Each pool entry gets its own length** (LEB128, 1 to 2 B an entry). Today the pool is one `cpool_size` span, skipped only as a whole on a reload. Template objects and nested header records have no length of their own. Chunk 2 must skip the kept entries one by one, so it needs these lengths. Putting them in chunk 1 means the card format changes once.
 
 ## 2. Identity: what giving back may drop
 
@@ -117,19 +120,22 @@ At eviction the record is freed. For each pool entry:
     - and nothing in its own pool that must be kept, recursively. A header released while its pool holds a pinned template would be read again as a second header, whose pool would make a second template object for the same site. The census did not apply this last condition (below).
 - **A kept object stays where it is:**
   - The pool array is freed only when every slot was given back. Otherwise it stays, with the given-back slots emptied (`JS_UNINITIALIZED`, which no constant can be).
-  - A reload reads the pool part of the record into the empty slots only, and skips the others' bytes. A kept object is therefore found again in its slot, never created twice.
+  - A reload reads the pool part of the record into the empty slots only, and skips the kept entries' bytes by their lengths (format 2, chunk 1). A kept object is therefore found again in its slot, never created twice.
   - The GC marks a kept pool through the stub's `cpool` as it does today.
 - **Cost of the test:** two words per pool slot (count and weak list) and the pin count; for nested headers, their pools' slots too. Census measured it for the whole heap in one pass; at eviction it runs per evicted record, after the walk that picks the records. Freeing a GC object unlinks it from `gc_obj_list`, so the pass collects first and frees after the walk.
 - **Pins (4a)** decide which records are given back at all: every live frame of a function pins its record, running (`JS_CallInternal`) or suspended (generators, async functions, async generators, from `async_func_init` to `async_func_free`), and the writer pins while writing. `JS_EvictFunctionBodies` gives back exactly the unpinned records, of every kind. The worker's API: `uint16_t pins` in the stub, `js_function_pin` and `js_function_unpin`, saturating at 65 535 (a body kept, never one freed early).
 - **Measured** (125 entities, the census): of the 485 template objects in evicted functions' pools at the peak, 316 are held by another strong reference and 88 only by a weak one; **81 (0.08 MB)** can go. Most nested headers stay too: 14 663 of the 17 310 bodiless headers belong to pools that stay, mostly because their closures live (class methods, module-level functions).
 - **The census's nested-header rule was not recursive** (`cts_freed` in `quickjs.c` on `code-to-store-census`: count 1 and parent evicted or released). So 4b's 0.26 MB is an upper bound until the census is rerun with the recursive rule (chunk 2, first step).
 
+- **No third channel:** a page cannot mark a template it does not hold. Template arrays are frozen, and QuickJS-ng refuses private fields and brands on non-extensible objects (`JS_DefinePrivateField`, `JS_AddBrand`), so the constructor-return trick throws. The tests check it, in case a QuickJS update changes it.
+
 **Tests** (`lazy.rs`, plain, and with `QJS_LAZY_STRESS` in the fork's own suites):
 1. the existing `evicted_bodies_reload_and_keep_template_identity`;
 2. a `WeakMap`-keyed variant: a template whose only other reference is a `WeakMap` key survives an eviction and is the same object after the reload (`wm.has(t())`);
 3. a closure made before an eviction next to one made after: `a = outer(); evict; b = outer()`. Both inner functions return the same template object, and `a` still runs. Its header was kept because `a` holds it.
 4. the recursive case: an inner function whose closures are all gone but whose template the page holds. Evict the outer function, call it again, and the inner function's template is the held object.
-5. unheld templates are given back and read again (the census's 81), and a primitive-only pool is freed whole.
+5. unheld templates are given back and read again (the census's 81), and a primitive-only pool is freed whole;
+6. stamping a private field on a template array through a constructor's return value throws.
 
 ## 3. Atoms in the record (flagged)
 
@@ -151,10 +157,13 @@ At eviction the record is freed. For each pool entry:
 
 ## 4. Store format and migration
 
-- `code_cache.rs` `FORMAT` goes **1 → 2 with chunk 1**, which moves the counts and the position from header records to body records. Chunks 2 and 3 change only what a record holds or how it is read: chunk 2 not at all on the card, chunk 3 behind its flag.
-- `BUILD_ID` (the QuickJS sources, defines and target) already changes with any fork change. The bump records the layout change in this crate.
-- **Old entries become misses.** Their keys are never computed again, so the script compiles once and is written under its new key. Old entries leave through the store's own eviction: least recently used within class Code (ADR 0024). No migration and no version check on the read path.
-- A store on a card shared between builds holds both until the old ones are evicted. That costs space, not correctness.
+- `code_cache.rs` `FORMAT` goes **1 → 2 with chunk 1**. Chunk 1 moves the counts and the position from header records to body records, puts lengths first and gives pool entries their own lengths (section 1). Chunk 2 then changes only how a record is read, not the card. Chunk 3 changes the card behind its flag.
+- `BUILD_ID` (the QuickJS sources, defines and target) already changes with any fork change. The bump records the layout change in this crate. Today `FORMAT`'s comment says it covers only the entry layout (header and MACs), with the bytecode left to `BUILD_ID`, so chunk 1 widens that comment to the record layout.
+- **Old entries become misses.** Their keys are never computed again, so the script compiles once and is written under its new key. No migration and no version check on the read path.
+- **Old entries leave late.** ADR 0024's store evicts the lowest class first: a Code put on a full tier removes HTTP-cache entries (class Cache) before any stale Code entry, and stale Code entries only then go, least recently used first.
+  - On the SD card that costs space, not correctness.
+  - On the 3.4 MB flash tier, stale code can outlive the whole HTTP cache after an update.
+  - **Open for the owner:** accept that, or sweep other builds' `jsbc.` entries at start. A sweep needs a listing `BlobStore` does not have, or keys that name the build so that a prefix can be dropped.
 
 ## 5. Memory truth: how each saving is checked
 
@@ -162,7 +171,8 @@ Census bytes are not peak bytes. A freed small block becomes a free slot in its 
 
 - **Method:**
   - Record `HA_FIT_ALLOC_TRACE` from `ha-fit-run`, composed row (`store,intl,idb,strips`), at the floor (`--page-heap-mb 30.5` at 125 entities, `31.5` at 500), before and after the chunk.
-  - Replay both traces through ESP-IDF's TLSF (`tools/measure/tlsf_replay.c`) with chunks of 4 aligned pages, as built (`K = -4`).
+  - Replay both traces through ESP-IDF's TLSF (`tools/measure/tlsf_replay.c`) as `replay <trace>`, with no page model. The trace already holds the 16 KB chunks the built allocator takes, so this is the invocation behind compact-arenas.md's 27.37 / 28.33 MB row. `K` modelled pages for traces of the earlier allocator.
+  - Before and after run at the same budget.
   - Compare **in use at the peak** and **address space (high-water)**.
 - **Pass:** the peak drops by at least 80 % of the chunk's saving below, at both sizes, and the high-water mark does not rise.
 - **Where each saving comes from, and why the replay may differ:**
@@ -190,8 +200,10 @@ Every chunk is done only when all of these pass:
 - **ASan:** QuickJS-ng's `tests.conf` and the test262 fast subset under ASan, with arenas bypassed and with free blocks poisoned (as compact-arenas did), plain, forced (`QJS_LAZY_FORCE`) and stressed (`QJS_LAZY_STRESS`), with no report.
 - **test262 forced and stressed:** the same 52 known errors as stock. The `QJS_LAZY_STATS` counts show loads and evictions, and for chunk 2 given-back pool entries.
 - **Identity tests:** section 2's list, plain and stressed, and our crate's tests with the feature on and off.
-- **ha-fit peak by TLSF replay:** at least 80 % of the chunk's saving at 125 and 500 entities (section 5). Store reads per push and tap do not rise: 380 / 598 bodies at 125 entities, 488 / 802 at 500, read from the `ha-fit-cts` counters. Atoms aside: chunk 3 adds bytes, not reads.
+- **ha-fit peak by TLSF replay:** at least 80 % of the chunk's saving at 125 and 500 entities (section 5).
+- **Store reads per push and tap do not rise:** 380 / 598 bodies at 125 entities, 488 / 802 at 500 (the census's figures). The counter is the cumulative `bodies read` of `QuickJsHost::pressure` (the engine's `lazy_stats().loads`, on main). Chunk 1 adds a few lines to `ha_fit.rs` to print it before and after the push and the tap; the census's `ha-fit-cts` lines are on a branch not for merge. Atoms aside: chunk 3 adds bytes, not reads.
 - **Reload bench:** the P4 `js-reload` (PR #126) `reload_us` and `warm_us` within **5 %** of the baseline in `cross-p4`.
+- **Call path:** the bench's resident pass is too coarse to resolve one more load per call (600 calls). For chunk 1, compare the JS corpus's `events` times in the `cross-p4` log (printed, not gated) before and after, as compact-arenas did (+1.3 to +1.7 % there).
 
 | # | chunk | depends on | saving at the peak (125 / 500) | speed risk | effort |
 |---|---|---|---|---|---|
@@ -204,7 +216,7 @@ Every chunk is done only when all of these pass:
 
 - **Chunk 1, stub and record.** Section 1's split, closure variables inline after the stub, record struct plus `vardefs`, code and line table in one block, the fork getters loading the record, `FORMAT` 2.
   - **Its saving:** 48 B on 17 310 stubs at the peak (17 215 at 500) = **0.79 MB**, 0.82 / 0.83 MB at rest. Loaded functions cost what they do today (56 + 48 B). htmx: 2.9 KB at the end, 14.1 KB at rest.
-  - **Its gate:** `warm_us` (the call path) and `reload_us`.
+  - **Its gate:** `reload_us`, and the corpus `events` times for the call path.
 - **Chunk 2, the record owns the pool.**
   - **First step:** rerun the census with the recursive nested-header rule, to replace the upper bound.
   - Then section 2: at eviction, give back primitives and unheld objects, empty their slots, and free the pool array when it is empty. At reload, read the pool part of the record into the empty slots.
@@ -304,5 +316,5 @@ Every chunk is done only when all of these pass:
   - Run one `ha-fit-run` that primes the store uncapped, then one at the floor (`--page-heap-mb 30.5` for 125 entities, `31.5` for 500), `--methods store,intl,idb,strips`.
   - htmx: `heap-cap-script <any page> --htmx`.
   - Each prints `ha-fit-cts at=peak|load|push|end|rest` with `name=value` pairs.
-- **The replay:** add `HA_FIT_ALLOC_TRACE=<file>` to the floor run, and build and run `tools/measure/tlsf_replay.c` as its header says, with `K = -4`.
+- **The replay:** add `HA_FIT_ALLOC_TRACE=<file>` to the floor run, build `tools/measure/tlsf_replay.c` as its header says, and run `replay <file>` (no `K`; compact-arenas.md's Rerun).
 - **The reload bench:** `cargo test -p embedded-browser-js --features bench,js-lazy-functions --lib bench::reload -- --nocapture` on the host. On the P4, the `cross-p4` job's QEMU run.
