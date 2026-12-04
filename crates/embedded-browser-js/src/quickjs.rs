@@ -278,6 +278,13 @@ impl QuickJs {
         crate::census::compute(self.raw_runtime())
     }
 
+    /// Where the runtime counts its resident lazy body bytes, for a tool that reads it at an
+    /// instant of its own (an allocator's peak). Valid while the runtime lives.
+    #[cfg(feature = "js-code-census")]
+    pub fn code_body_bytes_ptr(&self) -> *const i64 {
+        crate::census::body_bytes_ptr(self.raw_runtime())
+    }
+
     pub(crate) fn lazy(&self) -> &crate::lazy::Lazy {
         &self.lazy
     }

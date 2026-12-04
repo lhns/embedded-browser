@@ -19,9 +19,14 @@ pub struct CodeCensus {
     /// Variable definitions of loaded bodies.
     pub vardef_count: i64,
     pub cpool_slots: i64,
-    /// Strings in constant pools that are not atoms (shared ones counted by fraction).
+    /// Strings in constant pools that are not atoms, in the pool and in its template objects
+    /// (shared ones counted by fraction).
     pub cpool_str_count: i64,
     pub cpool_str_bytes: i64,
+    /// Template objects (a tagged template's strings array and its `raw` array) and their bytes;
+    /// their strings are in `cpool_str_*`.
+    pub cpool_tmpl_count: i64,
+    pub cpool_tmpl_bytes: i64,
     pub code_bytes: i64,
     pub pc2line_bytes: i64,
     pub source_bytes: i64,
@@ -45,6 +50,14 @@ pub struct CodeCensus {
 
 unsafe extern "C" {
     fn JS_ComputeCodeCensus(rt: *mut qjs::JSRuntime, c: *mut CodeCensus);
+    fn JS_CodeBodyBytesPtr(rt: *mut qjs::JSRuntime) -> *const i64;
+}
+
+/// Where the runtime counts its resident lazy body bytes (the next `i64` is the high-water
+/// mark). Valid while the runtime lives.
+pub(crate) fn body_bytes_ptr(rt: *mut qjs::JSRuntime) -> *const i64 {
+    // SAFETY: a live runtime.
+    unsafe { JS_CodeBodyBytesPtr(rt) }
 }
 
 pub(crate) fn compute(rt: *mut qjs::JSRuntime) -> CodeCensus {
@@ -60,7 +73,7 @@ impl CodeCensus {
         let h = self.func_count * self.header_size;
         let hdr = |n: i64| n * self.atom_header_size;
         format!(
-            "func_count={} func_loaded={} header_size={} header_bytes={h} closure_vars={}              closure_var_bytes={} vardefs={} vardef_bytes={} cpool_slots={} cpool_bytes={}              cpool_strs={} cpool_str_bytes={} code_bytes={} pc2line_bytes={} source_bytes={}              body_bytes={} body_peak={} blobs={} blob_atom_entries={} blob_table_bytes={}              atom_table_bytes={} atoms_builtin={} atoms_builtin_bytes={} atoms_code={}              atoms_code_header_bytes={} atoms_code_char_bytes={} atoms_other={}              atoms_other_header_bytes={} atoms_other_char_bytes={} marks_failed={}",
+            "func_count={} func_loaded={} header_size={} header_bytes={h} closure_vars={}              closure_var_bytes={} vardefs={} vardef_bytes={} cpool_slots={} cpool_bytes={}              cpool_strs={} cpool_str_bytes={} cpool_templates={} cpool_template_bytes={} code_bytes={} pc2line_bytes={} source_bytes={}              body_bytes={} body_peak={} blobs={} blob_atom_entries={} blob_table_bytes={}              atom_table_bytes={} atoms_builtin={} atoms_builtin_bytes={} atoms_code={}              atoms_code_header_bytes={} atoms_code_char_bytes={} atoms_other={}              atoms_other_header_bytes={} atoms_other_char_bytes={} marks_failed={}",
             self.func_count,
             self.func_loaded,
             self.header_size,
@@ -72,6 +85,8 @@ impl CodeCensus {
             self.cpool_slots * std::mem::size_of::<qjs::JSValue>() as i64,
             self.cpool_str_count,
             self.cpool_str_bytes,
+            self.cpool_tmpl_count,
+            self.cpool_tmpl_bytes,
             self.code_bytes,
             self.pc2line_bytes,
             self.source_bytes,

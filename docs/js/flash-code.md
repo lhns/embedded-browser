@@ -6,21 +6,21 @@ Inputs: [ha-fit.md](ha-fit.md) (yardstick, census bound 7), [lazy-functions.md](
 
 ## Short answer
 
-- **Chunk 0 is done: the census is measured** (ha-fit.md, "Code census (measured)"), on the composed row with native Intl, after compact arenas, at the peak and at rest, 125 and 500 entities. It replaces every number that used to be derived here. The derived figures were close, except for constant strings (0.03 MB measured, not 0.3 to 0.5).
+- **Chunk 0 is done: the census is measured** (ha-fit.md, "Code census (measured)"), on the composed row with native Intl, after compact arenas, at the peak and at rest, 125 and 500 entities. It replaces every number that used to be derived here. The derived figures were close; the constant strings are 0.76 MB (est. 0.3 to 0.5).
 - **The 4.17 MB bound is mostly not mappable.** At rest it is `js_func_size` (2.35 MB at 125 entities, 2.37 at 500) plus `atom_size` (2.04 and 2.07). Most of the function part is the fixed `JSFunctionBytecode` of about 18 700 functions: 1.85 MB at 104 B each. That struct is a GC object that QuickJS writes (refcount, mark, list link, `called` bits, body pointers). Resident bodies are 0.59 MB at the peak and 0.47 MB at rest (bytecode 0.28 to 0.35, line tables 0.05 to 0.07, `vardefs` 0.15 to 0.20), because the page's pacer evicts idle bodies.
 - **What a flash mapping can take, per category** (measured, 125 and 500 entities, peak and rest): constant header fields 1.14 MB (64 of 104 B per function), closure variables 0.18 MB, resident `vardefs` 0.15 to 0.20 MB, resident bytecode and line tables 0.33 to 0.44 MB. Atoms referenced by code are 1.17 MB with their headers (0.50 MB of it characters) and 0.19 MB of their slots in the atom array and hash table.
-- **No design reaches the 3 MB kill number except C at the very top of its range:**
+- **Only C reaches the 3 MB kill number, and C is built on B:**
 
 | design | saving at the peak (125 / 500) | saving at rest (125 / 500) | notes |
 |---|---|---|---|
 | A. lean headers, RAM only | 0.59 to 0.79 / 0.59 to 0.79 MB | 0.62 to 0.82 / 0.62 to 0.83 MB | 36 to 48 B of 104 per stub |
-| B. bodies and descriptors read in place from a mapped partition | **1.92 / 1.96 MB** | 1.81 / 1.83 MB | under 3 MB: killed by its own rule |
-| C. B plus ROM code atoms | 2.42 to 3.31 / 2.46 to 3.36 MB | 2.30 to 3.19 / 2.33 to 3.22 MB | the top needs ROM atom headers and slots too, and 0.03 MB of constant strings |
+| B. bodies and descriptors read in place from a mapped partition | **1.92 / 1.96 MB** | 1.81 / 1.83 MB | under 3 MB: fails its own rule |
+| C. B plus ROM code atoms and constant strings | 3.12 to 4.04 / 3.16 to 4.09 MB | 3.00 to 3.92 / 3.02 to 3.95 MB | the low end puts only characters in ROM (atoms 0.50, strings 0.70 MB); the top also headers, slots and string headers |
 
-  None closes the gap to 24 MB: at the peak, with ESP-IDF's per-block cost, the composed page is 27.15 MB at 125 entities (3.15 MB over) and 28.38 MB at 500 (4.38 MB over). C at the top of its range (3.31 MB) just covers the 125-entity gap and leaves 1.0 MB at 500.
+  None reliably closes the gap to 24 MB: at the peak, with ESP-IDF's per-block cost, the composed page is 27.15 MB at 125 entities (3.15 MB over) and 28.38 MB at 500 (4.38 MB over). C covers the 125-entity gap even at its low end (3.12 MB) and the 500-entity gap not at all (4.09 MB at the top, 0.29 MB short).
 - **B and C do not fit Home Assistant on the reference board.** Its store entry is about 7.3 MB. The P4 board has 16 MB of flash, with a 14 MB app slot holding a 9.0 MB image under a 12 MiB budget. A raw, mappable partition gets about 3.9 MB with a 12 MiB app slot. The current `storage` partition is 1.94 MB.
-- **The firmware mounts no compiled-code store today.** The honest page needs 33.9 MB at the peak at 125 entities and 35.2 MB at 500 (`intl,strips`, requested bytes), 6.4 MB more than the composed row (ha-fit.md, "Without a compiled-code store"). Code constants in flash would not help that row until it has a store: their saving comes on top of the store, whose partition would have to hold HA's 7.3 MB entry first.
-- **Recommendation:** by the kill rule below, **kill B and C**: B's measured share at the peak at 500 entities is 1.96 MB, under 3 MB, and the flash room is not there. A (lean headers) passes its own criterion (0.5 MB measured) and is the simplest design with most of the saving that needs no flash; building it is the owner's call.
+- **The firmware mounts no compiled-code store today.** The honest page needs 33.9 MB at the peak at 125 entities and 35.2 MB at 500 (`intl,strips`, requested bytes), 7.0 MB more than the composed row (6.4 MB with `idb`) (ha-fit.md, "Without a compiled-code store"). Code constants in flash would not help that row until it has a store: their saving comes on top of the store, whose partition would have to hold HA's 7.3 MB entry first.
+- **Recommendation (the owner decides):** by the kill rule below B fails: its measured share at the peak at 500 entities is 1.96 MB, under 3 MB, and the flash room is not there. C needs B and its extra (1.2 to 2.1 MB) is what only ROM atoms and ROM strings would give; that needs a design of its own (chars in flash without mapped bodies), which this doc does not size. A (lean headers) passes its own criterion (0.5 MB measured) and is the simplest design with most of the saving that needs no flash.
 
 ## Where 4.17 MB came from
 
@@ -61,7 +61,7 @@ Measured census (ha-fit.md, "Code census (measured)"): the composed row with nat
 | atoms by code, characters | 0.50 | yes once interned | **0.50** | C |
 | atoms by code, slots in the array and hash table | (0.19 of the 0.28) | no | 0.19 with a fixed ROM range | C |
 | all other atoms (7 864 / 8 627): headers 0.21 to 0.23, characters 0.38 to 0.39 | 0.59 to 0.62 | | 0: data atoms, not code | |
-| constant strings in constant pools (610 / 622) | **0.03** | refcounted `JSString`s | ≤ 0.03 as ROM strings | C |
+| constant strings in constant pools, mostly tagged templates' cooked and raw strings (3 466 / 3 649), headers and characters | **0.76 / 0.77** (0.70 of it characters); the 601 / 618 template objects holding them 0.09 / 0.10 | refcounted `JSString`s in frozen arrays | 0.70 characters, 0.76 with headers, as ROM strings | C |
 | lazy blobs' atom tables (251 blobs, 56 000 entries × 4 B) | 0.21 (counted in RAM above) | | stay, in B (blob-local indices) | |
 | the store's MAC table and read window | 0.11 | | ~0.02 (the 16 KiB window per stored blob) | B |
 
@@ -72,10 +72,10 @@ Measured census (ha-fit.md, "Code census (measured)"): the composed row with nat
 |---|---|---|---|
 | A | 36 to 48 of 104 B per header, kept in RAM but allocated only with a loaded body (17 320 and 17 225 stubs at the peak) | 0.59 to 0.79 / 0.59 to 0.79 MB | 0.62 to 0.82 / 0.62 to 0.83 MB |
 | B | 1.14 + 0.18 + 0.18 + 0.35 + 0.07 (125 peak) | **1.92 / 1.96 MB** | 1.81 / 1.83 MB |
-| C | B + code atoms 0.50 (low) or 1.17 + 0.19 + 0.03 (high) | 2.42 to 3.31 / 2.46 to 3.36 MB | 2.30 to 3.19 / 2.33 to 3.22 MB |
+| C | B + code atom characters 0.50 and string characters 0.70 (low), or atoms 1.17 + slots 0.19 + strings 0.76 (high) | 3.12 to 4.04 / 3.16 to 4.09 MB | 3.00 to 3.92 / 3.02 to 3.95 MB |
 
-  C's top end assumes ROM atoms take their headers and slots too, and every constant string becomes a ROM string (0.03 MB). It is at most 3.36 MB, and 0.5 to 1.4 MB over B.
-- **Against the derived figures:** B was derived as 1.7 to 1.9 MB at rest (measured 1.81 and 1.83), A 0.6 to 0.9 (0.62 to 0.83), C 2.2 to 3.5 (2.30 to 3.22). The top of C's range came down because constant strings are 0.03 MB, not up to 0.5. The code-atom characters are 0.50 MB, inside the derived 0.45 to 0.6.
+  C's low end puts only the characters of code atoms and constant strings in ROM (external characters), its top end also their headers and slots. Both assume every code atom and constant string is in ROM; C is 1.2 to 2.1 MB over B.
+- **Against the derived figures:** B was derived as 1.7 to 1.9 MB at rest (measured 1.81 and 1.83), A 0.6 to 0.9 (0.62 to 0.83), C 2.2 to 3.5 (2.30 to 3.22). Constant strings are 0.76 MB (derived up to 0.5), which lifts C's range; the code-atom characters are 0.50 MB, inside the derived 0.45 to 0.6.
 
 ## Device facts that shape every flash design
 
@@ -142,22 +142,22 @@ The simplest flash use is to keep the store's entries in a mapped partition and 
 
 | | A. lean headers | B. mapped bodies and descriptors | C. B + ROM atoms |
 |---|---|---|---|
-| saving at the peak, 125 / 500 (measured) | 0.59 to 0.79 MB | 1.92 / 1.96 MB | 2.42 to 3.31 / 2.46 to 3.36 MB |
-| saving at rest, 125 / 500 (measured) | 0.62 to 0.82 MB | 1.81 / 1.83 MB | 2.30 to 3.19 / 2.33 to 3.22 MB |
+| saving at the peak, 125 / 500 (measured) | 0.59 to 0.79 MB | 1.92 / 1.96 MB | 3.12 to 4.04 / 3.16 to 4.09 MB |
+| saving at rest, 125 / 500 (measured) | 0.62 to 0.82 MB | 1.81 / 1.83 MB | 3.00 to 3.92 / 3.02 to 3.95 MB |
 | fits HA on the 16 MB P4 | yes (no flash) | no: 7.3 MB entry against ≤ 3.9 MB partition | no |
 | fork work | 1 to 2 weeks, mechanical | 4 to 6 weeks: interpreter, reader, writer, a store, a partition | B + 3 to 4 weeks in the refcount paths |
 | speed risk | none measurable (one load per call) | atom operands +1 load; code read through the flash cache | flag test on every dup and free |
 | new trust surface | none | in-place reads of MAC-checked flash | the same |
 | flash wear and budget | none | partition writes on store misses; the app slot shrinks to 12 MiB | the same |
 | S3 | same code | opt out | opt out |
-| **verdict** | under 3 MB, cheap, general; passes its 0.5 MB criterion; owner's call | **killed:** 1.96 MB at the peak at 500 entities is under 3 MB, and it does not fit the flash | **killed with B:** ≥ 3 MB only at its top end, after B, and 0.5 to 1.4 MB over B |
+| **verdict** | under 3 MB, cheap, general; passes its 0.5 MB criterion; owner's call | **fails its rule:** 1.96 MB at the peak at 500 entities is under 3 MB, and it does not fit the flash; recommend kill | ≥ 3 MB, but only on top of B (1.2 to 2.1 MB over it); with B failing, recommend kill unless the owner wants a ROM-atoms-and-strings design without mapped bodies |
 
 ## Recommendation
 
 1. **Chunk 0 is done** (measured, above and in ha-fit.md).
-2. **Kill B and C** by the rule set before the measurement: B's measured share at the peak at 500 entities is **1.96 MB**, under 3 MB, and the owner's flash room is not there (HA's entry 7.3 MB against at most 3.9 MB). C needs B and adds 0.5 to 1.4 MB, reaching 3 MB only at the top of its range (3.36 MB), which needs ROM atom headers and slots.
+2. **Recommend killing B** by the rule set before the measurement (the owner decides): B's measured share at the peak at 500 entities is **1.96 MB**, under 3 MB, and the owner's flash room is not there (HA's entry 7.3 MB against at most 3.9 MB). C adds 1.2 to 2.1 MB (atom and string characters, 0.50 and 0.70 MB, up to their headers and slots) and reaches 3 MB (3.16 to 4.09 MB at the peak at 500 entities), but it is built on B's position-independent bytecode and store; ROM atoms and strings without mapped bodies would be a separate design, to be sized if the owner wants one.
 3. **A is the owner's call:** 0.59 to 0.79 MB at the peak (0.5 MB is its own bar), RAM only, a mechanical change to the fork's header, to be checked against the P4 speed suite (within 2 %).
-4. **Tell the owner:** code constants cannot close the gap to 24 MB: 3.15 MB at 125 entities and 4.38 MB at 500, at the peak with the per-block cost, against at most 3.36 MB with C at the top of its range and the full ROM atom design. The rest has to come from elsewhere (open questions). The firmware needs a compiled-code store first: without one the page is 6.4 MB higher (ha-fit.md).
+4. **Tell the owner:** the gap to 24 MB is 3.15 MB at 125 entities and 4.38 MB at 500 (peak, per-block cost). C's 3.12 to 4.04 / 3.16 to 4.09 MB closes the first and nearly the second only at its top end and with the whole flash design behind it. The firmware needs a compiled-code store first: without one the page is 6.4 to 7.0 MB higher (ha-fit.md).
 
 ## B in detail (if chunk 0 qualifies it)
 
@@ -231,12 +231,12 @@ Run on the host build only, with no change to the fork's behaviour. What was bui
 
 ## Kill criteria
 
-- **B:** measured B share at the peak < 3 MB on the composed row at 500 entities (**met: 1.96 MB**). Or no flash room: the owner keeps 16 MB boards and a 12 MiB app slot, so HA's entry cannot be mapped.
+- **B:** measured B share at the peak < 3 MB on the composed row at 500 entities (**met: 1.96 MB**, with 0.62 MB of bodies read at the peak instant). Or no flash room: the owner keeps 16 MB boards and a 12 MiB app slot, so HA's entry cannot be mapped.
 - **B, after building, before merge:**
   - the P4 speed suite (`qemu js-bench speed`) event phases slower by more than 5 %;
   - or ha-fit's peak not lower by at least 80 % of the measured share;
   - or any ASan or test262 difference from stock.
-- **C:** B killed (**met**), or C's extra share < 1 MB measured (0.5 to 1.4 MB).
+- **C:** B killed (follows if the owner accepts the B verdict), or C's extra share < 1 MB measured (not met: 1.2 to 2.1 MB).
 - **A:** measured saving < 0.5 MB (not met: 0.59 to 0.79 MB at the peak), or the P4 speed suite slower by more than 2 % (not measured).
 
 ## Implementation chunks
@@ -258,7 +258,7 @@ Chunk 0 gates everything.
 
 ## Open questions for the owner
 
-1. **The kill rule:** confirm that the 3 MB rule applies to the measured share at the peak (chunk 0), not to the 4.17 MB census bound. By it B and C are killed (B measured 1.96 MB at the peak at 500 entities).
+1. **The kill rule:** confirm that the 3 MB rule applies to the measured share at the peak (chunk 0), not to the 4.17 MB census bound. By it B fails (measured 1.96 MB at the peak at 500 entities); C is built on B.
 2. **Flash room for B:**
    - Is a board with 32 MB of flash an option?
    - Or can the app slot be cut to about 9 MB? The image is 9.0 MB today, so that is unrealistic.

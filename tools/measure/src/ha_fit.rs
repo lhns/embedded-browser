@@ -156,7 +156,16 @@ mod code_census {
         });
     }
 
+    /// Has the allocator read the runtime's body counter wherever it sets a new peak.
+    pub fn watch(b: &B) {
+        if let Some(p) = b.host().code_body_bytes_ptr() {
+            alloc::body::watch(p);
+        }
+    }
+
     pub fn sample(b: &B, ms: f64) {
+        // The page exists from the first tick on; a watch of the same counter is idempotent.
+        watch(b);
         SAMPLER.with(|s| {
             let mut s = s.borrow_mut();
             let peak = alloc::peak_now();
@@ -180,7 +189,7 @@ mod code_census {
     /// One row per category: count, then bytes at the peak, at the end of the scenario and at rest.
     pub fn table(peak: &CodeCensus, end: &CodeCensus, rest: &CodeCensus) -> String {
         type F = fn(&CodeCensus) -> (i64, i64);
-        let rows: [(&str, F); 15] = [
+        let rows: [(&str, F); 16] = [
             ("function headers", |c| {
                 (c.func_count, c.func_count * c.header_size)
             }),
@@ -199,6 +208,9 @@ mod code_census {
             }),
             ("constant strings in pools", |c| {
                 (c.cpool_str_count, c.cpool_str_bytes)
+            }),
+            ("template objects (both arrays)", |c| {
+                (c.cpool_tmpl_count, c.cpool_tmpl_bytes)
             }),
             ("bytecode (resident)", |c| (0, c.code_bytes)),
             ("line tables (resident)", |c| (0, c.pc2line_bytes)),
@@ -392,6 +404,8 @@ pub fn page(args: &[String]) {
     let mut clock = 0.0;
     b.set_clock(clock);
     b.load(&url);
+    #[cfg(feature = "ha-fit-code-census")]
+    code_census::watch(&b);
     run_for(&mut b, &mut clock, 150_000.0);
     fill_strips(&mut b, &mut fb, w);
     eval(&mut b, &mut clock, STATE_JS);
@@ -483,10 +497,11 @@ pub fn page(args: &[String]) {
         let samples = code_census::SAMPLER.with(|s| s.borrow().samples);
         println!(
             "ha-fit-code-census at=peak samples={samples} t_ms={ms:.0} sample_peak={} live={} \
-             final_peak={} {}",
+             final_peak={} body_at_peak={} {}",
             mbs(sample_peak),
             mbs(live),
             mbs(peak.peak - base.total),
+            alloc::body::at_peak(),
             at_peak.line()
         );
         println!("ha-fit-code-census at=end {}", census_end.line());
@@ -526,6 +541,8 @@ pub fn page(args: &[String]) {
     for t in misses.ws_unknown.iter().take(5) {
         println!("ha-fit-miss ws {t}");
     }
+    #[cfg(feature = "ha-fit-code-census")]
+    alloc::body::watch(std::ptr::null());
     drop(b);
     drop(fb);
 }
