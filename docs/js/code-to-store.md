@@ -306,7 +306,7 @@ Every chunk is done only when all of these pass:
   - Evict all, then time the same pass (753 bodies read again, about 430 KB). `reload_us` is the difference.
   - It also prints the time per body and per KiB.
 - **The gate:** `scripts/qemu-p4-speed-gate.py` gates page `js-reload` at 5 % instead of 15 %. Per KiB is reported but not gated: moving bytes into the record lowers the time per KiB while a reload may get slower.
-- **First figures:** PR #126 and docs/m1/p4-speed-estimate.md.
+- **First P4 figures** (QEMU, `cross-p4` of PR #126): 753 bodies, 429 623 B of records, `reload_us` 18 189 (18.2 M instructions). That is **24.2 k instructions per body and 43.4 k per KiB**, or 45 to 91 us per body at 400 MHz and IPC 1.0 to 0.5. The census's estimate of 45 instructions per byte read put a body at about 26 k with no MAC; the measured figure includes the MAC checks and the allocations. The 5 % gate is 0.91 M instructions, above the 0.5 M floor.
 
 ## Rerun
 
