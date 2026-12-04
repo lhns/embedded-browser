@@ -158,6 +158,45 @@ pub struct PageCounts {
     pub shadow: usize,
 }
 
+/// The page budget's terms at one moment, for measurement tools: the cut and the facade keep
+/// `rules + images + laid + charge + css_reserve + js_reserve + note + js_used + slack +
+/// crossing2` within `page_heap`.
+#[doc(hidden)]
+#[cfg(feature = "alloc-tag")]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LedgerTerms {
+    pub page_heap: usize,
+    pub rules: usize,
+    pub images: usize,
+    /// The layout and slab terms as of the last cut check or recount.
+    pub laid: usize,
+    pub charge: usize,
+    pub css_reserve: usize,
+    pub js_reserve: usize,
+    pub note: usize,
+    pub js_used: usize,
+    pub js_limit: usize,
+    pub slack: usize,
+    pub crossing2: usize,
+}
+
+#[cfg(feature = "alloc-tag")]
+impl LedgerTerms {
+    /// What the budget holds charged.
+    pub fn total(&self) -> usize {
+        self.rules
+            + self.images
+            + self.laid
+            + self.charge
+            + self.css_reserve
+            + self.js_reserve
+            + self.note
+            + self.js_used
+            + self.slack
+            + self.crossing2
+    }
+}
+
 enum Shown {
     No,
     Inline,
@@ -265,9 +304,15 @@ pub(crate) fn detached_unit() -> usize {
 /// What a text node that a script made costs once laid out, beyond its text: an inline
 /// element's weight. The layout bound gives text nodes none, which holds for parsed pages,
 /// where adjacent text is one node; a script can append thousands of separate tiny ones to one
-/// element (heap-cap's attached flood: about 1.2 KB each on x86_64 against 0.5 KB charged).
-pub(crate) fn script_text_unit() -> usize {
-    INLINE
+/// element (heap-cap's attached flood: about 1.2 KB each on x86_64 against 0.5 KB charged;
+/// 1.17 KB on wasm32 for ` node N`, 0.48 KB for `x`).
+///
+/// Text of only whitespace (or none: the empty nodes UI libraries keep as binding anchors)
+/// gets the whitespace node's weight once more instead: 8 000 such nodes in one element hold
+/// 0.35 KB each on wasm32, 0.47 KB under `white-space: pre`, against 0.31 KB charged by the
+/// layout bound alone (`measure page-gap`, docs/js/budget-gap.md).
+pub(crate) fn script_text_unit(text: &str) -> usize {
+    if is_ws(text) { WS_TEXT_NODE } else { INLINE }
 }
 
 /// A detached node: the unit plus the parse bound's text weight per byte of its text and
@@ -294,11 +339,13 @@ pub(crate) fn sheet_cost(selectors: usize) -> usize {
 }
 
 /// Cascade data shadow roots build per distinct sheet list, per selector of the list and per
-/// list. Fit: a page giving 150 roots `[big, unique_i]` (400 selectors in `big`) held 26.7 MB
-/// against 2.39 MB when they share `[big]` (x86-64, PR #101's review; not re-measured here):
-/// (26.7 - 2.39) MB / 149 lists / 400 selectors = 428 B. The per-list part is an estimate.
+/// list. First fit on x86-64 (PR #101): 428 B a selector. Refit on wasm32 with
+/// `testpages/shadow-sheets.html` (41 lists) against the same page with each kind's list
+/// one sheet shorter (800 selectors fewer, same lists, roots and sheets): 268 B a selector,
+/// rounded up; the variants with 3 lists stay under the charge too (docs/js/budget-gap.md).
+/// The per-list part is an estimate.
 #[cfg(feature = "shadow-dom")]
-pub(crate) const CASCADE_SELECTOR: usize = 430;
+pub(crate) const CASCADE_SELECTOR: usize = 280;
 #[cfg(feature = "shadow-dom")]
 const CASCADE_LIST: usize = 2048;
 
