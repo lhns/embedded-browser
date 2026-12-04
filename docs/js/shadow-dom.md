@@ -26,7 +26,7 @@ Shadow roots, slots, scoped styles, constructable sheets, retargeted events, `:d
 | `getRootNode()` | the root; with `{ composed: true }`, through hosts to the document |
 | `contains`, TreeWalker | light, within the scope |
 | ledger and recount: `subtree_ids`, `subtree_cost`, `settled_cost`, `cost::walk` counts, `layout_may_change` | light plus shadow: every node once, a host's root with it |
-| cut position (`find_cut`, `trim`, `last_block`) | light plus shadow for cost; a host in the body is cut whole (never inside its shadow tree); the shadow tree of the body itself is cut inside, and the body's light children, which come after it in the ledger's order, go with the rest |
+| cut position (`find_cut`, `trim`, `last_block`) | light plus shadow for cost; a cut descends into shadow trees at any depth, in the ledger's order (a host's tree, then its light children): the last content of the deepest tree goes first, and what follows it in the ledger's order goes too; a root is never the cut (it stands for its first child); a cut that drops content logs one line |
 | detached gate (`release`, `recount` roots, `sweep`) | Blitz parent: a root is never a detached root; it lives and dies with its host, and `release` of a host frees its shadow tree |
 | wrapper anchors (`node::tree_root` for `wrap`, `adopt`) | through roots to the host: a shadow tree belongs to its host's anchor |
 | custom element upgrades (`node::subtree` in `custom.rs`, `define`) | light plus shadow |

@@ -653,52 +653,259 @@ fn the_reserves_scale_down_with_the_page_heap() {
     assert!(shown * 2 >= all, "{shown} with both in flight, {all} idle");
 }
 
+/// A page whose host elements (`<div id=...>`, in the body) get shadow trees made of the given
+/// markup. Hosts are filled in order, so a later one may sit inside an earlier tree.
+#[cfg(feature = "shadow-dom")]
+struct ShadowPage {
+    b: Browser<FileNet>,
+}
+
+#[cfg(feature = "shadow-dom")]
+impl ShadowPage {
+    fn new(name: &str, body: &str, trees: &[(&str, String)]) -> Self {
+        use blitz_dom::shadow::ShadowRootMode;
+        let html = format!("<!doctype html><body>{body}");
+        let url = site(name, &[("index.html", html.into_bytes())]);
+        let mut b = open(&url, Config::default());
+        let doc = b.engine.doc_mut();
+        for (host, inner) in trees {
+            let host = Self::find(doc, host);
+            let mut m = doc.mutate();
+            let root = m.attach_shadow(host, ShadowRootMode::Open).unwrap();
+            blitz_html::DocumentHtmlParser::parse_inner_html_into_mutator(&mut m, root, inner);
+        }
+        doc.resolve_stylist(0.0);
+        Self { b }
+    }
+
+    fn find(doc: &blitz_dom::BaseDocument, id: &str) -> blitz_dom::NodeId {
+        let want = Some(id);
+        let attr = blitz_dom::local_name!("id");
+        let found = doc
+            .tree()
+            .iter()
+            .find(|(_, n)| n.attr(attr.clone()) == want);
+        found.unwrap_or_else(|| panic!("no #{id}")).0
+    }
+
+    fn doc(&mut self) -> &mut blitz_dom::BaseDocument {
+        self.b.engine.doc_mut()
+    }
+
+    /// Text nodes (of the whole slab, shadow trees included) that start with `prefix`.
+    fn count(&mut self, prefix: &str) -> usize {
+        let doc = self.doc();
+        let texts = doc.tree().iter().filter_map(|(_, n)| n.text_data());
+        texts.filter(|t| t.content.starts_with(prefix)).count()
+    }
+
+    /// The budget at `part` of `of` between the page's slots (which a cut charges as emptied,
+    /// so no budget below them keeps anything) and its whole cost.
+    fn budget(&mut self, part: usize, of: usize) -> usize {
+        let doc = self.doc();
+        let low = doc.tree().len() * crate::cost::SLOT;
+        let total = crate::cost::layout_cost(doc);
+        low + total.saturating_sub(low) * part / of
+    }
+
+    /// Cut at `budget` and trim; returns the node the cut landed on and the shadow root it was
+    /// in (both read before the trim, which drops the node).
+    fn trim_at(&mut self, budget: usize) -> Option<(blitz_dom::NodeId, Option<blitz_dom::NodeId>)> {
+        let doc = self.doc();
+        let slots = doc.tree().len();
+        let cut = crate::cost::find_cut(doc, budget, slots)?;
+        assert!(!doc.is_shadow_root(cut.node), "budget {budget}: a root");
+        let root = doc.containing_shadow_root(cut.node);
+        crate::cost::trim(doc, &cut);
+        doc.resolve_stylist(0.0);
+        Some((cut.node, root))
+    }
+}
+
+#[cfg(feature = "shadow-dom")]
+fn rows(prefix: &str, n: usize) -> String {
+    (0..n).map(|i| format!("<p>{prefix}{i}</p>")).collect()
+}
+
+/// One host holding the whole app (a web-component page): a cut that ends inside its tree
+/// keeps the host and the head of the tree and drops the tail, not the host whole.
 #[cfg(feature = "shadow-dom")]
 #[test]
-fn a_cut_never_falls_inside_a_shadow_tree() {
-    use blitz_dom::NodeId;
-    use blitz_dom::shadow::ShadowRootMode;
-    let mut html = String::from("<!doctype html><body>");
-    for i in 0..40 {
-        html += &format!("<p>before {i}</p>");
-    }
-    html += "<div id=h></div>";
-    for i in 0..40 {
-        html += &format!("<p>after {i}</p>");
-    }
-    let url = site("shadow-cut", &[("index.html", html.into_bytes())]);
-    let mut b = open(&url, Config::default());
-    let doc = b.engine.doc_mut();
-    let host = doc.get_element_by_id("h").unwrap();
-    let in_shadow = |doc: &blitz_dom::BaseDocument, id: NodeId| doc.containing_shadow_root(id);
-    {
-        let mut m = doc.mutate();
-        let root = m.attach_shadow(host, ShadowRootMode::Open).unwrap();
-        let inner = "<section><p>inside</p><p>a <b>bold</b> one</p></section>".repeat(30);
-        blitz_html::DocumentHtmlParser::parse_inner_html_into_mutator(&mut m, root, &inner);
-    }
-    doc.resolve_stylist(0.0);
-    let total = crate::cost::layout_cost(doc);
-    let slots = doc.tree().len();
-    let (mut at_host, mut seen) = (None, 0);
-    for budget in (500..total).step_by(300) {
-        let Some(cut) = crate::cost::find_cut(doc, budget, slots) else {
-            continue;
-        };
-        seen += 1;
-        assert_eq!(in_shadow(doc, cut.node), None, "budget {budget}");
-        if cut.node == host {
-            at_host = Some(budget);
+fn a_cut_trims_the_tail_of_the_only_host() {
+    let trees = [("app", format!("<h1>title</h1>{}", rows("row", 300)))];
+    let page = || ShadowPage::new("shadow-app-cut", "<div id=app></div>", &trees);
+    let mut p = page();
+    let mut last = 0;
+    // The budgets from the top of the tree to the whole page: the host stays, the rows kept
+    // never shrink with the budget, and the last row goes unless the page fits.
+    for step in 1..20 {
+        let budget = p.budget(step, 20);
+        let mut p = page();
+        let app = ShadowPage::find(p.doc(), "app");
+        let cut = p.trim_at(budget);
+        assert!(
+            p.doc().get_node(app).is_some(),
+            "budget {budget}: host gone"
+        );
+        let kept = p.count("row");
+        assert!(kept >= last, "budget {budget}: {kept} rows after {last}");
+        last = kept;
+        if cut.is_some() && step >= 2 {
+            assert!(kept > 0, "budget {budget}: tail kept nothing");
+            assert_eq!(p.count("title"), 1, "budget {budget}: the head");
+            assert!(kept < 300 && p.count("row299") == 0);
         }
     }
-    assert!(seen > 10, "{seen} cuts");
-    // Budgets that run out inside the shadow tree drop the host whole, and trimming there
-    // climbs from the host (a root is not among its host's children).
-    let budget = at_host.expect("a budget that ended inside the shadow tree");
-    let cut = crate::cost::find_cut(doc, budget, slots).unwrap();
-    crate::cost::trim(doc, &cut);
-    assert!(doc.get_node(host).is_none());
-    assert!(doc.query_selector_all("p").unwrap().len() <= 40);
+    assert!(last > 100, "{last} rows kept at the largest budget");
+}
+
+/// Hosts in hosts: the cut trims inside the deepest tree it ends in, and whatever follows it
+/// in the ledger's order (the rest of the outer tree) goes.
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn a_cut_descends_into_nested_shadow_trees() {
+    let outer = format!(
+        "<h1>outer title</h1><div id=inner></div>{}",
+        rows("outer-tail", 100)
+    );
+    let trees = [
+        ("outer", outer),
+        (
+            "inner",
+            format!("<h2>inner title</h2>{}", rows("inner", 200)),
+        ),
+    ];
+    let page = || ShadowPage::new("shadow-nested-cut", "<div id=outer></div>", &trees);
+    let mut p = page();
+    let (outer, inner) = (
+        ShadowPage::find(p.doc(), "outer"),
+        ShadowPage::find(p.doc(), "inner"),
+    );
+    let mut inside_inner = 0;
+    for step in 1..40 {
+        let budget = p.budget(step, 40);
+        let mut p = page();
+        let landed = p.trim_at(budget);
+        let inner_root = p.doc().shadow_root_of(inner);
+        let doc = p.doc();
+        let Some((_, in_root)) = landed else { continue };
+        // A budget below the head of the page drops the body's content, hosts included.
+        if in_root.is_none() {
+            continue;
+        }
+        assert!(doc.get_node(outer).is_some(), "budget {budget}: outer gone");
+        let in_inner = in_root == inner_root;
+        if in_inner && doc.get_node(inner).is_some() {
+            inside_inner += 1;
+            // The cut ended inside the inner tree: nothing of the outer tail is left.
+            assert_eq!(p.count("outer-tail"), 0, "budget {budget}");
+            if p.count("inner") > 0 {
+                assert!(p.count("inner199") == 0);
+            }
+        }
+    }
+    assert!(
+        inside_inner > 5,
+        "{inside_inner} budgets ended in the inner tree"
+    );
+    // Half the page: the inner host is kept with a head of its rows.
+    let mut p = page();
+    let budget = p.budget(1, 2);
+    p.trim_at(budget);
+    assert!(p.doc().get_node(inner).is_some());
+    assert!(p.count("inner") > 10 && p.count("inner199") == 0);
+}
+
+/// A host's light children are slotted into its tree but come after the whole tree in the
+/// ledger's order: a cut in the tree drops them; a cut among them keeps the tree.
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn a_cut_among_slotted_children_keeps_the_tree() {
+    let body = format!("<div id=app>{}</div>", rows("light", 200));
+    let trees = [(
+        "app",
+        format!("<h1>head</h1><slot></slot>{}", rows("tree", 40)),
+    )];
+    let page = || ShadowPage::new("shadow-slotted-cut", &body, &trees);
+    let mut p = page();
+    let app = ShadowPage::find(p.doc(), "app");
+    // Late in the page: the tree is whole, the light children lose their tail.
+    let mut p = page();
+    let budget = p.budget(3, 4);
+    p.trim_at(budget).expect("a cut");
+    assert!(p.doc().get_node(app).is_some());
+    assert_eq!(p.count("tree"), 40);
+    let light = p.count("light");
+    assert!(light > 0 && light < 200, "{light} light children");
+    // Early in the page: inside the tree, and no light child follows it.
+    let mut p = page();
+    let budget = p.budget(1, 10);
+    p.trim_at(budget).expect("a cut");
+    assert!(p.doc().get_node(app).is_some());
+    assert!(p.count("tree") < 40);
+    assert_eq!(p.count("light"), 0);
+}
+
+/// A root with nothing in it stands for the host's first light child (or the host).
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn a_cut_never_lands_on_a_shadow_root() {
+    let body = format!("<div id=app>{}</div><div id=bare></div>", rows("light", 50));
+    let trees = [("app", String::new()), ("bare", String::new())];
+    let mut p = ShadowPage::new("shadow-empty-root", &body, &trees);
+    let total = crate::cost::layout_cost(p.doc());
+    for budget in (50..total).step_by(40) {
+        let doc = p.doc();
+        let slots = doc.tree().len();
+        if let Some(cut) = crate::cost::find_cut(doc, budget, slots) {
+            assert!(!doc.is_shadow_root(cut.node), "budget {budget}");
+        }
+    }
+}
+
+/// Through the engine: a page that goes over its budget in a shadow tree is cut there, and
+/// the log says so (it was silent, with the host dropped whole).
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn a_cut_in_a_shadow_tree_is_logged_and_keeps_the_host() {
+    use blitz_dom::shadow::ShadowRootMode;
+    use std::{cell::RefCell, rc::Rc};
+    let url = site(
+        "shadow-log",
+        &[(
+            "index.html",
+            b"<!doctype html><body><div id=app></div>".to_vec(),
+        )],
+    );
+    let mut config = Config::default();
+    config.limits.page_heap = 2 << 20;
+    let mut b = open(&url, config);
+    let lines = Rc::new(RefCell::new(Vec::new()));
+    let sink = lines.clone();
+    b.set_logger(move |l| sink.borrow_mut().push(l));
+    let doc = b.engine.doc_mut();
+    let app = ShadowPage::find(doc, "app");
+    {
+        let mut m = doc.mutate();
+        let root = m.attach_shadow(app, ShadowRootMode::Open).unwrap();
+        let inner = format!("<h1>title</h1>{}", rows("row", 20_000));
+        blitz_html::DocumentHtmlParser::parse_inner_html_into_mutator(&mut m, root, &inner);
+    }
+    b.engine.mark_dirty();
+    for _ in 0..5 {
+        b.tick();
+    }
+    let doc = b.engine.doc_mut();
+    assert!(doc.get_node(app).is_some(), "the host went whole");
+    let kept = doc.tree().len();
+    assert!(kept > 500 && kept < 40_000, "{kept} nodes kept");
+    let lines = lines.borrow();
+    let cut: Vec<_> = lines
+        .iter()
+        .filter(|l| l.message.contains("page cut"))
+        .collect();
+    assert!(!cut.is_empty(), "no log line: {lines:?}");
+    assert!(cut[0].message.contains("nodes kept"), "{}", cut[0].message);
 }
 
 /// `<body>` as a host: a budget that runs out in its shadow tree cuts inside it (the body
