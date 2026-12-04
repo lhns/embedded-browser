@@ -1639,7 +1639,12 @@ fn script_text_of_only_whitespace_is_charged_less_and_follows_its_text() {
         .engine
         .script_charge()
     };
-    assert!(detached("x") >= detached(""), "{} {}", detached("x"), detached(""));
+    assert!(
+        detached("x") >= detached(""),
+        "{} {}",
+        detached("x"),
+        detached("")
+    );
 }
 
 #[test]
