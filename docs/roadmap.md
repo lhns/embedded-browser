@@ -251,6 +251,8 @@ flowchart TB
 | Keep public pages off home devices | ✔ done · unrated | A public website shown on the panel can no longer make it send requests to devices on the home network, or read files on the SD card. |
 | Treat split-DNS home names as local | ⏸ parked | Let a page on a public-looking name that points into the home network reach its own devices. |
 | Home Assistant layout gaps | ○ next | Fix how Home Assistant's dashboard is laid out: sections that should be two columns and dialogs that should be centred. |
+| Blitz double-click uses the wall clock | ⚠ open | Blitz decides whether two taps are a double tap with the real clock, not the engine's test clock, so double taps cannot be tested the same way every time. |
+| Double tap in a password field | ○ next | Check whether a double tap in a masked password field selects one bullet instead of the whole field. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -301,8 +303,7 @@ flowchart TB
 | MutationObserver and ResizeObserver | ○ next | Let scripts watch the page for changes and for size changes, as web components and UI libraries expect. |
 | Script stack overflow on host build | ⚠ open | The 256 KB script stack overflowed while running Home Assistant's frontend on the host build, so the P4 may need a bigger one. |
 | Replayed Home Assistant yardstick | ✔ done · unrated | A repeatable way to measure Home Assistant's memory on the panel: its frontend is recorded once and replayed in the real browser under a counting allocator, then each memory-saving method is priced alone and combined. |
-| Smaller QuickJS memory blocks | ⏳ waiting | QuickJS's small blocks lose their 8-byte header each, which saves memory on every page. |
-| Code constants read from flash | ○ next | Keep the constants of compiled code (strings, atoms, numbers) in flash instead of memory, the second saving the owner approved. |
+| Code constants read from flash | ▶ in progress | Keep the constants of compiled code (strings, atoms, numbers) in flash instead of memory, the second saving the owner approved. |
 | Date uses the board time zone | ○ next | Make a script's Date use the board's configured time zone for local time, so it agrees with Intl; the board wiring is in, the host and a device check are not. |
 | Trim the native Intl flash size | ○ next | Cut the native Intl's firmware size if the 12 MiB flash budget needs the room. |
 | Native Intl on the ESP32-S3 | ○ next | Turn on native Intl on the S3 board too, which has an opt-in feature that was never compiled. |
@@ -312,6 +313,7 @@ flowchart TB
 | Report shadow styles dropped for room | ○ next | A style inside a shadow tree that does not fit in the page's memory room is dropped without any message, so the component just looks unstyled. |
 | ListFormat parts with huge lists | ○ next | ListFormat.formatToParts on a list of 100,000 items builds 200,000 script objects, far more memory than format() needs. |
 | Long number text rounds as float | ○ next | Very long number strings (over the digit caps) are formatted from a rounded float instead of exactly. |
+| Arena blocks fill fullest page first | ○ next | Place each new small block in the fullest page of its size class, so sparse pages empty out and whole chunks can be freed. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 <!-- END GENERATED: plain-words -->
 
@@ -329,7 +331,6 @@ flowchart TB
 - `js-lazy-atoms`: Load atoms on demand
 - `js-observers`: MutationObserver and ResizeObserver
 - `js-defect-p4-js-stack`: Script stack overflow on host build
-- `js-code-constants-flash`: Code constants read from flash
 - `js-date-local-time`: Date uses the board time zone
 - `js-intl-flash-trim`: Trim the native Intl flash size
 - `js-get-animations`: Element getAnimations for scripts
@@ -339,6 +340,9 @@ flowchart TB
 - `js-shadow-style-refusal-visible`: Report shadow styles dropped for room
 - `js-intl-listformat-parts`: ListFormat parts with huge lists
 - `js-intl-capped-number-precision`: Long number text rounds as float
+- `js-arena-block-placement`: Arena blocks fill fullest page first
+- `eng-defect-blitz-click-wall-clock`: Blitz double-click uses the wall clock
+- `eng-exp-password-double-tap`: Double tap in a password field
 
 **docker**
 
@@ -359,14 +363,13 @@ flowchart TB
 **host**
 
 - `js-ha-real-fit`: Home Assistant's frontend fits the P4
+- `js-code-constants-flash`: Code constants read from flash
 <!-- END GENERATED: running -->
 
 ## Built, waiting
 
 <!-- BEGIN GENERATED: built-waiting -->
-**review of PR #109**
-
-- `js-quickjs-arena`: Smaller QuickJS memory blocks
+_None._
 <!-- END GENERATED: built-waiting -->
 
 ## Waiting on the owner
@@ -386,7 +389,7 @@ Generated on 2026-12-04.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 63 done, 3 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 64 done, 3 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -457,6 +460,7 @@ Generated on 2026-12-04.
 - `eng-shadow-dom-upstream`: Shadow DOM in the engine (✔ done · unrated). Real shadow DOM in the engine (Blitz fork, behind a feature flag), so web components keep their own styles and slots instead of the light-DOM shim; merged, with the Blitz pin at 8e7c0e3f.
 - `js-intl-native`: Native Intl in the engine (✔ done · unrated). Date, number, list and time-zone formatting (Intl) now comes from native code, English first, instead of a script polyfill that costs about 18 MB of memory on Home Assistant; merged.
   - Review fixes: Gaza, Hebron and Havana keep their listed TZif transitions (tz.bin v2); native allocation caps and linear-time parsing of page input; lone surrogates read as U+FFFD; the tz NVS key sets Config::time_zone and, on the P4, libc TZ; formatting parity corners checked against Node (2026-12-04)
+- `js-quickjs-arena`: Smaller QuickJS memory blocks (✔ done · unrated). QuickJS's small blocks lose their 8-byte header each, which saves memory on every page: about 1.3 MB on Home Assistant.
 
 </details>
 
@@ -535,9 +539,9 @@ Generated on 2026-12-04.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 71 nodes (57 done, 7 next, 6 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 73 nodes (57 done, 9 next, 6 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 32 nodes (17 done, 4 next, 10 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 69 nodes (35 done, 2 in progress, 18 next, 7 blocked, 7 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 70 nodes (36 done, 2 in progress, 18 next, 7 blocked, 7 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
 - [doc - documentation](roadmap/tracks/doc.md): 5 nodes (5 done)
 <!-- END GENERATED: tracks -->
