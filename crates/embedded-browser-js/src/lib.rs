@@ -5,6 +5,8 @@
 use std::time::Duration;
 
 mod alloc;
+#[cfg(feature = "js-code-census")]
+pub mod census;
 #[cfg(feature = "js-lazy-functions")]
 mod code_cache;
 mod host;
@@ -12,8 +14,6 @@ mod host;
 pub(crate) mod intl;
 #[cfg(feature = "js-lazy-functions")]
 pub mod lazy;
-#[cfg(feature = "js-code-census")]
-pub mod census;
 mod quickjs;
 #[cfg(all(test, feature = "js-intl"))]
 mod testalloc;
