@@ -41,6 +41,7 @@ flowchart TB
     plat_defect_p4_tls_internal_ram>"⚠ P4 TLS uses internal<br/>RAM"]
     plat_p4_psram_ceiling[/"⛔ PSRAM ceiling on a<br/>real P4"/]
     plat_real_firmware_bringup["⛔ Boot the real<br/>firmware"]
+    plat_p4_code_store["○ Compiled-code store<br/>on the P4"]
     plat_boards_p4_first ~~~ plat_esp_adapters_s3_qemu
     plat_defect_s3_paint_crash ~~~ plat_espnet_all_headers
     plat_defect_s3_paint_crash ~~~ plat_s3_load_status
@@ -75,6 +76,9 @@ flowchart TB
     plat_epd_e7_power ~~~ plat_defect_p4_tls_internal_ram
     plat_epd_hardware_gate ~~~ plat_p4_psram_ceiling
     plat_spi_panel_hardware_check ~~~ plat_real_firmware_bringup
+    plat_defect_p4_tls_internal_ram ~~~ plat_p4_code_store
+    plat_p4_psram_ceiling ~~~ plat_p4_code_store
+    plat_real_firmware_bringup ~~~ plat_p4_code_store
     plat_defect_s3_paint_crash --> plat_esp_adapters_s3_qemu
     plat_design_epaper --> plat_epd_e1_pixel_format
     plat_epd_e1_pixel_format --> plat_epd_e2_refresh_model
@@ -114,7 +118,7 @@ flowchart TB
     class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_s3_font_subset,plat_design_epaper,plat_epd_e1_pixel_format,plat_epd_e2_refresh_model,plat_epd_e3_page_flip,plat_epd_e4_sim_panel,plat_espnet_block_private,plat_firmware_as_shipped unrated
     class plat_defect_s3_flash_store_reboot,plat_defect_p4_qemu_alloc_abort,plat_defect_p4_tls_internal_ram finding
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_malloc_threshold,plat_epd_e6_fastepd_backend,plat_epd_e7_power,plat_spi_panel_hardware_check,plat_p4_psram_ceiling,plat_real_firmware_bringup blocked
-    class plat_epd_e5_s3_qemu next
+    class plat_epd_e5_s3_qemu,plat_p4_code_store next
     class plat_epd_hardware_gate parked
 ```
 <!-- END GENERATED: track-plat -->
@@ -156,6 +160,7 @@ flowchart TB
 | `plat-p4-psram-ceiling` | PSRAM ceiling on a real P4 | experiment | hardware | blocked | unrated |  |  | plat-h1-p4-gate, plat-firmware-as-shipped |  |  |  |  |
 | `plat-real-firmware-bringup` | Boot the real firmware | feature | hardware | blocked | unrated |  |  | plat-h1-p4-gate, plat-firmware-as-shipped |  |  |  |  |
 | `plat-defect-s3-flash-store-reboot` | S3 reboots using the flash store | defect | docker | next | unrated | 2026-12-03 |  | js-lazy-functions |  |  |  | PR #96 |
+| `plat-p4-code-store` | Compiled-code store on the P4 | feature | host | next | unrated |  |  |  |  |  |  | PR #106; docs/js/ha-fit.md |
 
 ### Details per node
 
@@ -193,6 +198,7 @@ flowchart TB
 | `plat-p4-psram-ceiling` | PSRAM ceiling on a real P4 |  |  | Measure how much PSRAM is really free on a P4 board; the 29.6 MiB figure is an estimate and Home Assistant's frontend needs about 53-55 MB. | Done when: free PSRAM after the frame buffer, stacks and network is measured at boot on the P4 with the real image, and the 18 MB device-total gate and the 29.6 MiB estimate are corrected from it. |  |  |  |  |
 | `plat-real-firmware-bringup` | Boot the real firmware |  |  | Boot the full firmware (Wi-Fi, HTTPS, display, touch) on a real board for the first time. | Done when: the real images from PR #82 boot on the P4 and an S3 board and load an HTTPS page. Open from PR #82: pins, panel init, Wi-Fi, a provisioning UI, BlobStore and OTA. |  |  |  |  |
 | `plat-defect-s3-flash-store-reboot` | S3 reboots using the flash store |  |  | With the compiled-script store on flash, the S3 emulator reboots as soon as the engine thread uses it. | Found in a measurement build of PR #96. Likely cause: ESP-IDF refuses flash writes from a task whose stack is in PSRAM. A flash FAT store needs its I/O on an internal-stack task, or an SD card. The store feature stays off on the S3 until then. |  |  |  |  |
+| `plat-p4-code-store` | Compiled-code store on the P4 |  |  | The Home Assistant memory plan assumes compiled code is kept in a store of at least 7.3 MB, but no P4 board mounts one yet. | The ha-fit composed row assumes a store of at least 7.3 MB (method 2, -7.6 MB). The P4 real boards mount no store today: the 1.94 MB storage partition is unused, and only s3-qemu-browser mounts one. The owner decides SD card or flash. Done when: a P4 board mounts a store of at least 7.3 MB and the compiled-code store runs on it. |  |  |  |  |
 
 ### Folded items per node
 
