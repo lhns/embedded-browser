@@ -48,6 +48,8 @@ jobs:
       - run: cargo clippy -p measure --all-targets --features ha-fit -- -D warnings
       # With the fork's code census compiled in (QJS_CODE_CENSUS, docs/js/flash-code.md chunk 0).
       - run: cargo clippy -p measure --all-targets --features ha-fit-code-census -- -D warnings
+      # With real Shadow DOM in the engine (docs/js/ha-fit.md, js-shadow-dom).
+      - run: cargo clippy -p measure --all-targets --features ha-fit-shadow-dom -- -D warnings
       - run: cargo test -p measure --features ha-fit -- tape tlsf
       # Inline SVG icons through usvg (`svg`, on no board): its golden runs only with the feature.
       - run: cargo clippy -p embedded-browser --all-targets --features svg -- -D warnings

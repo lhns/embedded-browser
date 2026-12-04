@@ -43,6 +43,8 @@ pub fn run(args: &[String]) {
         let js = b.host().heap_bytes().unwrap_or(0);
         let nodes = b.page_counts().map_or(0, |c| c.nodes);
         let shadow = b.page_counts().map_or(0, |c| c.shadow);
+        #[cfg(feature = "js-shadow-dom")]
+        println!("{:?}", b.shadow_counts().unwrap_or_default());
         (js, meter, nodes, shadow, alloc::snapshot())
     });
     let (js, meter, nodes, shadow, snap) = r;

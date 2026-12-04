@@ -66,6 +66,8 @@ use engine::CUT_SHORT_ID;
 #[doc(hidden)]
 #[cfg(any(feature = "alloc-tag", feature = "bench"))]
 pub mod instrument {
+    #[cfg(all(feature = "alloc-tag", feature = "shadow-dom"))]
+    pub use crate::cost::ShadowCounts;
     /// Load phase timers (feature `bench`, docs/m1/p4-speed-estimate.md).
     #[cfg(feature = "bench")]
     pub use crate::phase::{Phase, take as take_phases};
@@ -894,6 +896,20 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
     #[cfg(feature = "alloc-tag")]
     pub fn page_counts(&self) -> Option<instrument::PageCounts> {
         self.engine.page_counts()
+    }
+
+    /// The current page's layout ledger and script charge, for measurement tools.
+    #[doc(hidden)]
+    #[cfg(feature = "alloc-tag")]
+    pub fn page_charges(&self) -> (usize, usize) {
+        self.engine.charges()
+    }
+
+    /// The current page's Shadow DOM state, for measurement tools.
+    #[doc(hidden)]
+    #[cfg(all(feature = "alloc-tag", feature = "shadow-dom"))]
+    pub fn shadow_counts(&self) -> Option<instrument::ShadowCounts> {
+        self.engine.shadow_counts()
     }
 
     /// Make the next render redraw the whole screen, e.g. after the panel lost its contents.

@@ -435,6 +435,51 @@ pub(crate) fn page_counts(doc: &BaseDocument) -> PageCounts {
     c
 }
 
+/// Shadow DOM state of a page, for measurement tools (`ha-fit`, docs/js/ha-fit.md).
+#[doc(hidden)]
+#[cfg(all(feature = "alloc-tag", feature = "shadow-dom"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShadowCounts {
+    /// Shadow roots and `<slot>`s in the document.
+    pub roots: usize,
+    pub slots: usize,
+    /// Live constructed sheets.
+    pub sheets: usize,
+    /// Distinct sheet lists of roots (each its own cascade data), and their selectors.
+    pub cascade_lists: usize,
+    pub cascade_selectors: usize,
+    /// The `:host-context()` registry (the fork's estimate).
+    pub host_context_bytes: usize,
+    /// What the facade charges the constructed sheets, and the cascade data and registry.
+    pub sheet_charge: usize,
+    pub styles_charge: usize,
+}
+
+#[cfg(all(feature = "alloc-tag", feature = "shadow-dom"))]
+pub(crate) fn shadow_counts(doc: &BaseDocument) -> ShadowCounts {
+    let stats = doc.shadow_cascade_stats();
+    let mut c = ShadowCounts {
+        sheets: doc.constructed_sheet_count(),
+        cascade_lists: stats.entries,
+        cascade_selectors: stats.selectors,
+        host_context_bytes: doc.host_context_bytes(),
+        ..ShadowCounts::default()
+    };
+    // Light plus shadow from the document (the slab also holds detached nodes, such as
+    // template contents).
+    let mut stack = vec![doc.root_node().id];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else {
+            continue;
+        };
+        c.roots += usize::from(node.is_shadow_root());
+        c.slots += usize::from(node.is_slot());
+        stack.extend(node.children.iter().copied());
+        stack.extend(doc.shadow_root_of(id));
+    }
+    c
+}
+
 /// Where a styled tree is cut.
 pub(crate) struct Cut {
     /// The first node not kept whole (it goes, with everything after it).
@@ -457,7 +502,7 @@ pub(crate) fn find_cut(doc: &BaseDocument, budget: usize, parsed: usize) -> Opti
         }
         over.is_none()
     });
-    let id = whole_host(doc, over?);
+    let id = landing(doc, over?);
     let before = prefix_before(doc, id);
     // Only body content is cut: with a budget too small for the head, all of it goes. What comes
     // after the body (a comment after `</body>`) goes on its own.
@@ -480,6 +525,11 @@ pub(crate) fn find_cut(doc: &BaseDocument, budget: usize, parsed: usize) -> Opti
     let mut block = Some(id);
     while let Some(n) = block.and_then(|b| doc.get_node(b)) {
         if n.is_element() && matches!(shown(n), Shown::Box) {
+            break;
+        }
+        // A block is in one tree: not the host of the shadow tree the cut is in.
+        if n.is_shadow_root() {
+            block = None;
             break;
         }
         block = n.parent;
@@ -537,41 +587,29 @@ pub(crate) fn last_block(doc: &BaseDocument) -> Option<Cut> {
         }
         true
     });
-    let b = whole_host(doc, last?);
+    let b = landing(doc, last?);
     (cost_of(&prefix_before(doc, b)) * 2 >= cost_of(&all)).then_some(Cut {
         node: b,
         keep_text: None,
     })
 }
 
-/// A cut never falls inside the shadow tree of a host in the body: `id` in one stands for the
-/// outermost such host, which goes whole. The shadow tree of the body itself (or of a host
-/// above it), which cannot go, is cut inside like the body; the root itself, which goes only
-/// with its host, stands for its first child (or the host's first light child, which follow
-/// it). Any other node is itself.
-fn whole_host(doc: &BaseDocument, id: NodeId) -> NodeId {
-    let body = body_of(doc);
-    let (mut cut, mut at) = (id, id);
-    while let Some(node) = doc.get_node(at) {
-        let Some(parent) = node.parent else { break };
-        if node.is_shadow_root() {
-            if !body.is_some_and(|b| inside_of(doc, b, parent)) {
-                break;
-            }
-            cut = parent;
-        }
-        at = parent;
-    }
-    match doc.get_node(cut) {
+/// Where a cut at `id` lands. It goes into shadow trees, at any depth, in the ledger's order
+/// (`walk`): the last content of the deepest host's tree is trimmed first. A shadow root
+/// itself cannot be cut (it goes only with its host): it stands for its first child, or the
+/// host's first light child, which follows it, or the host when it has neither. Any other
+/// node is itself.
+fn landing(doc: &BaseDocument, id: NodeId) -> NodeId {
+    match doc.get_node(id) {
         Some(root) if root.is_shadow_root() => {
             let host = root.parent.and_then(|h| doc.get_node(h));
             (root.children.first())
                 .or_else(|| host.and_then(|h| h.children.first()))
                 .copied()
                 .or(root.parent)
-                .unwrap_or(cut)
+                .unwrap_or(id)
         }
-        _ => cut,
+        _ => id,
     }
 }
 
@@ -630,7 +668,7 @@ pub(crate) fn trim(doc: &mut BaseDocument, cut: &Cut) {
     while let Some(parent) = doc.get_node(id).and_then(|n| n.parent) {
         // A shadow root is not among its host's children: go on from the host, whose light
         // children come after its shadow tree in the ledger's order (`walk`), so they go too.
-        // (Only the body's tree is cut inside, `whole_host`.)
+        // (`landing` never picks a root.)
         if doc.get_node(id).is_some_and(Node::is_shadow_root) {
             let light = &doc.get_node(parent).expect("host").children;
             drop.extend(light.iter().rev().copied());

@@ -26,6 +26,7 @@ Date: 2026-12-03. The owner's goal (ADR 0019) is Home Assistant's dashboard on t
   - By the rule this is above the 3 MB kill number, so it qualifies.
   - My recommendation is to size the mappable part before building. A large share of the bound is GC-managed records and atoms that come from data, and keeping them in flash needs deep fork changes.
 - **Measured since (compact arenas, PR #109; the numbers above are from before it):** [the code census](#code-census-measured) splits the 4.2 MB bound by category at the peak and at rest, and [the rows without a compiled-code store](#without-a-compiled-code-store-what-the-p4-has-today) are the firmware as it stands. Composed with the store, the floors fall to 30.5 MB (125 entities) and 31.5 MB (500), with 27.15 and 28.38 MB at the peak with ESP-IDF's per-block cost; without a store the same page needs 37 and 38 MB (33.6 and 34.9 MB at the peak).
+- **Real Shadow DOM (`js-shadow-dom`, [rows](#real-shadow-dom-in-place-of-the-shim-js-shadow-dom))** in place of the shim takes 0.4 to 0.55 MB less at the peak (composed: 26.46 MB at 125 entities, 27.53 at 500) and draws HA's cards and dialog, which the shim does not. It needs 0.5 to 1 MB more `page_heap` (31 and 32.5 MB composed), because the facade charges its cascade data and sheets about 1.2 MB above the shim's. Below its floor the page goes blank rather than short.
 - **A finding on the way:** the default user agent said Chrome 130. HA 2026.11 serves its modern build only to Chrome 132 or later; with Chrome 130 it served the ES5 build, which stops on the launch screen. The default is now Chrome 140 (`DEFAULT_USER_AGENT`), as in all runs here.
 
 
@@ -198,7 +199,67 @@ The store is one layer over the SD card and the `storage` flash partition. Witho
 
   **The ordering earns its place:** with cache and code one class, a reload's HTTP-cache entries evict compiled code that is then compiled and written again, 4.5 MB written per reload instead of 37 KB (a 120-fold cut). Kept. On flash a cold load writes 6 MB once; a reload writes nothing worth counting (a refused put, a store full of pinned code, costs no wear). Flash writes are FAT and wear-levelling traffic on top of these figures.
 - The store the flash-only run ends with holds the code and the token and no HTTP-cache entry (the lowest class went first): the next load fetches its resources again, which the tape replays for free and a panel pays in network time.
-- **Store index RAM:** one 16-byte bucket per key a tier has seen (hash and a use stamp and class), and one per key the layer has located (at most 512), with hash tables at most half empty: 1024 files on SD and 512 in flash at most, so 70 KB in the worst case (computed from the bucket sizes, not measured on a device) and the same at a 256 MB card as at the flash cap. An eviction pass takes about 100 bytes a file while it runs.
+- **Store index RAM:** one 16-byte bucket per file a tier holds (hash, use, size and class; built when the store opens), and one per key the layer has located (at most 512), with hash tables at most half empty: 1024 files on SD and 512 in flash at most, so 70 KB in the worst case (computed from the bucket sizes, not measured on a device) and the same at a 256 MB card as at the flash cap. An eviction pass takes about 100 bytes a file while it runs.
+
+### Real Shadow DOM in place of the shim (`js-shadow-dom`)
+
+Every row above ran with the host's light-DOM shim (`js-web-components`). These rows run the engine's Shadow DOM (ADR 0020, docs/js/shadow-dom.md, PR #101), which the P4 is about to turn on. Build with `--features ha-fit-native-intl,ha-fit-shadow-dom`. Same tapes, search and methods (native Intl). The shim rows were searched again from the same commit: they give the floors and bytes above to 0.01 MB, so the probe change below did not move them. MB, wasm32; peak / at rest, requested / device (TLSF).
+
+| configuration | entities | `page_heap` shim → engine | peak, shim | peak, engine | at rest, shim | at rest, engine | JS heap shim / engine |
+|---|---|---|---|---|---|---|---|
+| store, native Intl, `idb`, `strips` | 125 | 30.5 → **31** | 26.87 / 27.16 | **26.46 / 26.75** | 26.53 / 26.82 | **26.24 / 26.52** | 18.32 / 18.01 |
+| store, native Intl, `idb`, `strips` | 500 | 31.5 → **32.5** | 28.08 / 28.39 | **27.53 / 27.83** | 27.68 / 27.98 | **27.16 / 27.46** | 19.05 / 18.74 |
+| no store: `intl,strips` | 125 | 37.5 → **38.5** | 33.91 / 34.25 | **33.52 / 33.86** | 33.57 / 33.91 | **33.29 / 33.63** | 25.43 / 25.14 |
+| no store: `intl,strips` | 500 | 39 → **39.5** | 35.21 / 35.57 | **34.66 / 35.01** | 34.85 / 35.21 | **34.33 / 34.69** | 26.32 / 26.01 |
+
+The shim run at the engine's floors (31, 32.5, 38.5 and 39.5 MB) gives its own floor's bytes to 0.01 MB, so the columns compare at the same cap too. Shim probes count 303 root containers at 125 entities (352 at 500), the engine's walk 303 roots (352).
+
+- **Real Shadow DOM takes less memory, not more:** 0.4 to 0.55 MB less at the peak and 0.3 to 0.5 MB less at rest, of which about 0.3 MB is JS heap (no rewritten CSS text, no container wrappers). Uncapped the same holds (composed: 27.00 against 27.39 MB at the peak at 125 entities, 28.30 against 28.84 at 500). Against the pass line, the composed row at 125 entities is 3.1 MB under 29.6 MB at its peak (device bytes 2.85), and at 500 entities 2.1 MB under.
+- **But it needs a larger `page_heap`:** +0.5 MB (composed, 125; no store, 500) to +1.0 MB (composed, 500; no store, 125). The floor follows the facade's charges, not the bytes. At the floor the script charge is 6.88 MB against the shim's 5.65 (125 entities) and 6.93 against 5.68 (500): +1.2 MB charged for 0.4 MB less memory. The engine's shadow charges at 125 entities are constructed sheets 0.85 MB (76 sheets, `RULE_COST` per selector), cascade data 0.55 MB (50 distinct lists, 1 028 selectors: 430 B a selector and 2 KB a list) and shadow state 0.45 MB (`page_counts().shadow`: 303 roots at about 1.2 KB, plus the boxes of hosts, slots and slotted nodes).
+- **The P4 change:** with `js-shadow-dom`, raise `page_heap` by 1 MB for this app (or refit the cascade charge, below), and expect 0.4 to 0.55 MB less heap in use. The 78.8 MB in shadow-dom.md was the simulator's process heap on x86-64, uncapped, with HA's Intl polyfills and no compiled-code store: not comparable to these rows.
+- **Pass checks:** probes, cards, states and nodes equal the engine's uncapped run (5 996 nodes and 1 190 elements at 125 entities, 6 170 and 1 237 at 500; the no-store rows 5 995 / 1 189 and 6 169 / 1 236), the push and the dialog work, refused 0, problems 0, no request missing from the tape.
+
+#### Same page, same final state
+
+The probes now walk into open shadow roots (`ha-fit/state.js`, `tap.js`); without that, `querySelectorAll` from the document finds 31 elements and no card with real Shadow DOM. With the shim the walk is unchanged (its container root is a light child of its host).
+
+- **The same DOM.** After the load, a tag histogram over the shadow-including tree (an `HA_FIT_PROBE` script) is equal tag for tag except two: the shim's 258 root containers and its 76 scoped `<style>` copies in the head. After the tap: shim 1 899 elements = engine 1 496 + 303 containers + 100 scoped styles, with no residue. Cards, states, `light.bed_light` off then on, the dialog, the tapped element (a `div` of the `weather.demo_weather_north` tile) and every log line (stubs, `Worker`, 1 211 refused timers) are the same in both builds.
+- **The engine draws HA; the shim does not.** Screens of the uncapped composed run at 125 entities after the push (`HA_FIT_SHOT=<prefix>` writes them): with the engine the sidebar, the header, the banner and the Summaries and Areas cards with their text ([engine](ha-fit-shadow-dom-engine.png)), and after the tap the weather more-info dialog ([tap](ha-fit-shadow-dom-engine-tap.png), at the left edge as shadow-dom.md notes). With the shim, the banner and the sidebar's labels without their layout, the header's actions stacked over the title, no cards and no dialog ([shim](ha-fit-shadow-dom-shim.png)). The shim leaves slotted content in place, so HA's layout components (drawer, toolbar, cards) lay out wrong. The layout counts show it: the engine lays out 694 boxes and 106 lines of text, the shim 742 boxes and 139 lines in a broken arrangement.
+- **Below the floor the page goes blank, silently.** With the shim, a cap 0.5 MB under the floor trims the page's tail (5 486 nodes instead of 6 196 at 30 MB, 125 entities). With the engine, the dialog's import at the tap pushes the page over its budget and the core's cut drops the body's last block whole: `home-assistant` is one host holding the whole app, so the page falls from 4 439 nodes to 38 within a tick. At 38 MB (no store, 125 entities) no log line says so (refused 0, problems 0); at 30.5 MB (composed) a facade write was refused too. Any app with one root component behaves this way: shadow-dom.md's rule "a host in the body is cut whole (never inside its shadow tree)". Fixed since: the cut descends into the host's shadow tree and trims its tail (shadow-dom.md), and every cut logs a line ("page cut to fit the heap").
+
+#### Where the engine's memory goes
+
+The candidates, measured in an uncapped composed run at 125 entities (native x86-64 under heaptrack, at the peak, by allocation stack; the engine build against the shim build), and on the synthetic page below. Byte figures are x86-64; wasm32 holds less (4-byte pointers).
+
+| cause | HA, engine only | measured | charged (wasm32 ledger) | note |
+|---|---|---|---|---|
+| 1. cascade data per distinct sheet list | 50 lists, 1 028 selectors | 0.22 MB (`CascadeData` rebuild, `add_styles`, selector maps): about 215 B a selector with the lists | 0.55 MB | the largest engine-only cost and the most overcharged; shared sheets are indexed again in every list (synthetic page: 0.77 MB for 41 lists, 2 862 selectors, 0.54 MB of it the class hash maps) |
+| 2. per-root and per-node shadow state | 303 roots, 331 slots | 0.24 MB in `attach_shadow` (the out-of-line `ShadowData` and `ShadowRootData` with its `AuthorStyles`) | 0.45 MB | `ROOT_WEIGHT` has 1 KB of estimated cascade data per root on top of the per-list charge; removing it moved no floor at 125 entities and one step at 500, and would undercharge the synthetic page, so it stays |
+| 3. slot bookkeeping and flushes | 331 slots | 0.10 MB (`flush_shadow_state`, `flush_shadow_styles`) | in 2 | |
+| 4. DOM node overhead | 5 996 nodes | +8 B a node: 0.05 MB | in the slab | `Node` is 200 B with the feature, 192 without |
+| 5. duplicated sheets | 76 constructed sheets, 8 `<style>`s | none found: sheets are parsed once (sheet parsing is 0.18 MB less than the shim's, which parses a scoped copy per tag) | 0.85 MB | `<style>` interning and shared constructed sheets work |
+| 6. the `:host-context()` registry | 0 arguments | 0 | 0 | HA's first screen uses none |
+
+What the shim spends instead, gone with the engine: the scoped copies of every adopted sheet (parse and rule data), the container elements and their wrappers, and the JS side of the rewrite (`host::shadow::acquire`, `adopt`, CSS text): about 0.9 MB at x86-64, against the engine's 0.56 MB above. Net the engine is 0.38 MB smaller there (37.35 against 37.73 MB at the peak), as in the wasm32 rows.
+
+**Proposed fixes** (none built here):
+1. **Refit the cascade charge on wasm32** (`CASCADE_SELECTOR` 430 B, `CASCADE_LIST` 2 KB, fit on x86-64 in PR #101): measured 215 to 270 B a selector at x86-64 here, less at wasm32. Charge saved on HA: about 0.3 MB of the 0.55; the floor gain is 0 to 0.5 MB (a cut of 0.31 to 0.36 MB of charge moved the floor by 0 at 125 entities and one step at 500, in the `ROOT_WEIGHT` trial). It needs a wasm32 measurement of the cascade bytes (`shadow-heap` on wasm with `shadow-sheets.html` against a variant sharing one list) before the constant changes.
+2. **Shrink each list's selector maps after a rebuild** (Stylo fork: shrink the class, id and local-name hash maps of a `CascadeData` to fit once built): the maps are 70 % of the synthetic page's cascade bytes. Estimate 0.05 to 0.1 MB on HA, more on pages with many lists. A small fork change in `CascadeData::rebuild`, to measure first.
+3. **One cascade per shared sheet, not per list** (Stylo: match a root against several `CascadeData`s, one per sheet, instead of one built per list): removes the re-indexing of shared sheets (synthetic page: most of its 0.77 MB). Deep fork work for 0.1 to 0.2 MB on HA; only worth it for pages with many distinct lists of large shared sheets.
+4. **Cut inside a host's shadow tree** (core and fork: let `find_cut` go into the shadow tree of the last host, as it does for the body's own root): not memory, but it turns the blank page below the floor into a trimmed one, as with the shim.
+
+#### A synthetic page: `testpages/shadow-sheets.html`
+
+A component library's shape without HA content, tracked with `measure shadow-heap` (x86-64 host build, settled and collected, allocator live bytes without the strip cache): 40 component kinds, 4 instances each; every kind adopts two shared sheets (40 and 20 rules, `:host-context()` included) and its own 10-rule sheet, every fifth kind renders a `<style>` too, each host has a named and a default slot with two slotted children, and each root holds a nested `x-leaf` (`[base, leaf]`). 320 roots, 41 distinct lists, 2 862 cascade selectors.
+
+| page | build | DOM nodes | allocator live | JS heap | rest (engine and DOM) |
+|---|---|---|---|---|---|
+| `shadow-components.html` (one sheet per kind) | shim | 3 118 | 6.81 MB | 0.81 MB | 6.00 MB |
+| | engine | 3 018 | 6.87 MB | 0.68 MB | 6.19 MB |
+| `shadow-sheets.html` (shared and own sheets, slots) | shim | 2 726 | 8.93 MB | 1.18 MB | 7.75 MB |
+| | engine | 2 482 | 6.43 MB | 0.73 MB | 5.70 MB |
+
+The engine is 2.5 MB smaller on the shared-sheet page: the shim parses a scoped copy of both shared sheets for each of the 41 tags. Its own largest cost there is the cascade data, 0.77 MB live against 1.31 MB charged (`styles_charge`). `measure shadow-heap` with `--features js-shadow-dom` now prints the `ShadowCounts`.
 
 ## Pricing: requested bytes and allocator overhead
 
@@ -255,6 +316,9 @@ HA_FIT_DATA=<w> target/release/measure ha-fit --wasm <w>/m.wasm --tape <w>/e125.
 #    the code census (docs/js/flash-code.md chunk 0): add the feature `ha-fit-code-census` to both builds
 #    (`--features ha-fit-native-intl,ha-fit-code-census`); `ha-fit-run` then prints `ha-fit-code-census at=peak|end|rest`
 #    lines and a table
+#    real Shadow DOM: `--features ha-fit-native-intl,ha-fit-shadow-dom` for both builds; `HA_FIT_SHOT=<prefix>`
+#    writes the screen after the push and after the tap (`<prefix>-push.png`, `<prefix>-tap.png`; the image
+#    buffer, 2.4 MB, then counts in that run's peak)
 ```
 
 Paths under `HA_FIT_DATA` are seen as `/data` inside the wasm run. Here it ran in a `node:current-bookworm-slim` container with a Linux build of `measure`; three things to know:
