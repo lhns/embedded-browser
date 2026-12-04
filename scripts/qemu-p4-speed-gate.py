@@ -6,7 +6,8 @@ line per corpus page under QEMU `-icount shift=0`, where a guest microsecond is 
 instructions (docs/m1/p4-speed-estimate.md). This prints a Markdown table (instructions and
 the time they would take at 400 MHz, IPC 1.0-0.5: an estimate, H1 on hardware decides) and
 fails if a timed step (`*_us`) of a page rose by more than --max-rise over the baseline and by
-more than --floor-us, or if a page, a step or the `speed: done` line is missing.
+more than --floor-us, or if a page, a step or the `speed: done` line is missing. Pages in
+PAGE_MAX_RISE have their own limit instead of --max-rise.
 
   qemu-p4-speed-gate.py BASELINE SERIAL_LOG            check
   qemu-p4-speed-gate.py BASELINE SERIAL_LOG --write    replace the baseline with the log's counts
@@ -18,6 +19,10 @@ import sys
 import tomllib
 
 MHZ = 400
+# Pages gated tighter than --max-rise. js-reload: lazy bodies read again from a store after an
+# eviction (crates/embedded-browser-js/src/bench/reload.rs), the 5 % rule of
+# docs/js/code-to-store.md for changes to what a body's record holds.
+PAGE_MAX_RISE = {"js-reload": 0.05}
 IPC = (1.0, 0.5)
 HEADER = """\
 # P4 speed baseline (docs/m1/p4-speed-estimate.md): guest microseconds of the `speed` suite under
@@ -101,7 +106,7 @@ def main():
                 continue
             change = (v - b) / b if b else 0.0
             flag = ""
-            if v > b * (1 + a.max_rise) and v - b > a.floor_us:
+            if v > b * (1 + PAGE_MAX_RISE.get(name, a.max_rise)) and v - b > a.floor_us:
                 errors.append(f"{name} {k}: {v} over baseline {b} ({change:+.0%})")
                 flag = " **over**"
             print(
