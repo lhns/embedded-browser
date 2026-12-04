@@ -43,7 +43,7 @@ pub fn run(args: &[String]) {
         let js = b.host().heap_bytes().unwrap_or(0);
         let nodes = b.page_counts().map_or(0, |c| c.nodes);
         let shadow = b.page_counts().map_or(0, |c| c.shadow);
-        #[cfg(feature = "js-shadow-dom")]
+        #[cfg(any(feature = "js-shadow-dom", feature = "ha-fit-shadow-dom"))]
         println!("{:?}", b.shadow_counts().unwrap_or_default());
         (js, meter, nodes, shadow, alloc::snapshot())
     });
@@ -53,7 +53,10 @@ pub fn run(args: &[String]) {
     println!(
         "mode={} nodes={nodes} node_bytes={} shadow_state={shadow} allocator_live={live} \
          js_heap={js} js_meter={meter} engine_and_dom_approx={} log={:?}",
-        if cfg!(feature = "js-shadow-dom") {
+        if cfg!(any(
+            feature = "js-shadow-dom",
+            feature = "ha-fit-shadow-dom"
+        )) {
             "engine"
         } else {
             "shim"
@@ -64,7 +67,10 @@ pub fn run(args: &[String]) {
     );
     println!(
         "| {} | {nodes} | {:.2} | {:.2} | {:.2} |",
-        if cfg!(feature = "js-shadow-dom") {
+        if cfg!(any(
+            feature = "js-shadow-dom",
+            feature = "ha-fit-shadow-dom"
+        )) {
             "engine"
         } else {
             "shim"

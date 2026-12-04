@@ -158,6 +158,45 @@ pub struct PageCounts {
     pub shadow: usize,
 }
 
+/// The page budget's terms at one moment, for measurement tools: the cut and the facade keep
+/// `rules + images + laid + charge + css_reserve + js_reserve + note + js_used + slack +
+/// crossing2` within `page_heap`.
+#[doc(hidden)]
+#[cfg(feature = "alloc-tag")]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LedgerTerms {
+    pub page_heap: usize,
+    pub rules: usize,
+    pub images: usize,
+    /// The layout and slab terms as of the last cut check or recount.
+    pub laid: usize,
+    pub charge: usize,
+    pub css_reserve: usize,
+    pub js_reserve: usize,
+    pub note: usize,
+    pub js_used: usize,
+    pub js_limit: usize,
+    pub slack: usize,
+    pub crossing2: usize,
+}
+
+#[cfg(feature = "alloc-tag")]
+impl LedgerTerms {
+    /// What the budget holds charged.
+    pub fn total(&self) -> usize {
+        self.rules
+            + self.images
+            + self.laid
+            + self.charge
+            + self.css_reserve
+            + self.js_reserve
+            + self.note
+            + self.js_used
+            + self.slack
+            + self.crossing2
+    }
+}
+
 enum Shown {
     No,
     Inline,
@@ -260,9 +299,15 @@ pub(crate) fn detached_unit() -> usize {
 /// What a text node that a script made costs once laid out, beyond its text: an inline
 /// element's weight. The layout bound gives text nodes none, which holds for parsed pages,
 /// where adjacent text is one node; a script can append thousands of separate tiny ones to one
-/// element (heap-cap's attached flood: about 1.2 KB each on x86_64 against 0.5 KB charged).
-pub(crate) fn script_text_unit() -> usize {
-    INLINE
+/// element (heap-cap's attached flood: about 1.2 KB each on x86_64 against 0.5 KB charged;
+/// 1.17 KB on wasm32 for ` node N`, 0.48 KB for `x`).
+///
+/// Text of only whitespace (or none: the empty nodes UI libraries keep as binding anchors)
+/// gets the whitespace node's weight once more instead: 8 000 such nodes in one element hold
+/// 0.35 KB each on wasm32, 0.47 KB under `white-space: pre`, against 0.31 KB charged by the
+/// layout bound alone (`measure page-gap`, docs/js/budget-gap.md).
+pub(crate) fn script_text_unit(text: &str) -> usize {
+    if is_ws(text) { WS_TEXT_NODE } else { INLINE }
 }
 
 /// A detached node: the unit plus the parse bound's text weight per byte of its text and
@@ -289,11 +334,13 @@ pub(crate) fn sheet_cost(selectors: usize) -> usize {
 }
 
 /// Cascade data shadow roots build per distinct sheet list, per selector of the list and per
-/// list. Fit: a page giving 150 roots `[big, unique_i]` (400 selectors in `big`) held 26.7 MB
-/// against 2.39 MB when they share `[big]` (x86-64, PR #101's review; not re-measured here):
-/// (26.7 - 2.39) MB / 149 lists / 400 selectors = 428 B. The per-list part is an estimate.
+/// list. First fit on x86-64 (PR #101): 428 B a selector. Refit on wasm32 with
+/// `testpages/shadow-sheets.html` (41 lists) against the same page with each kind's list
+/// one sheet shorter (800 selectors fewer, same lists, roots and sheets): 268 B a selector,
+/// rounded up; the variants with 3 lists stay under the charge too (docs/js/budget-gap.md).
+/// The per-list part is an estimate.
 #[cfg(feature = "shadow-dom")]
-pub(crate) const CASCADE_SELECTOR: usize = 430;
+pub(crate) const CASCADE_SELECTOR: usize = 280;
 #[cfg(feature = "shadow-dom")]
 const CASCADE_LIST: usize = 2048;
 
@@ -502,7 +549,7 @@ pub(crate) fn find_cut(doc: &BaseDocument, budget: usize, parsed: usize) -> Opti
         }
         over.is_none()
     });
-    let id = whole_host(doc, over?);
+    let id = landing(doc, over?);
     let before = prefix_before(doc, id);
     // Only body content is cut: with a budget too small for the head, all of it goes. What comes
     // after the body (a comment after `</body>`) goes on its own.
@@ -525,6 +572,11 @@ pub(crate) fn find_cut(doc: &BaseDocument, budget: usize, parsed: usize) -> Opti
     let mut block = Some(id);
     while let Some(n) = block.and_then(|b| doc.get_node(b)) {
         if n.is_element() && matches!(shown(n), Shown::Box) {
+            break;
+        }
+        // A block is in one tree: not the host of the shadow tree the cut is in.
+        if n.is_shadow_root() {
+            block = None;
             break;
         }
         block = n.parent;
@@ -582,41 +634,29 @@ pub(crate) fn last_block(doc: &BaseDocument) -> Option<Cut> {
         }
         true
     });
-    let b = whole_host(doc, last?);
+    let b = landing(doc, last?);
     (cost_of(&prefix_before(doc, b)) * 2 >= cost_of(&all)).then_some(Cut {
         node: b,
         keep_text: None,
     })
 }
 
-/// A cut never falls inside the shadow tree of a host in the body: `id` in one stands for the
-/// outermost such host, which goes whole. The shadow tree of the body itself (or of a host
-/// above it), which cannot go, is cut inside like the body; the root itself, which goes only
-/// with its host, stands for its first child (or the host's first light child, which follow
-/// it). Any other node is itself.
-fn whole_host(doc: &BaseDocument, id: NodeId) -> NodeId {
-    let body = body_of(doc);
-    let (mut cut, mut at) = (id, id);
-    while let Some(node) = doc.get_node(at) {
-        let Some(parent) = node.parent else { break };
-        if node.is_shadow_root() {
-            if !body.is_some_and(|b| inside_of(doc, b, parent)) {
-                break;
-            }
-            cut = parent;
-        }
-        at = parent;
-    }
-    match doc.get_node(cut) {
+/// Where a cut at `id` lands. It goes into shadow trees, at any depth, in the ledger's order
+/// (`walk`): the last content of the deepest host's tree is trimmed first. A shadow root
+/// itself cannot be cut (it goes only with its host): it stands for its first child, or the
+/// host's first light child, which follows it, or the host when it has neither. Any other
+/// node is itself.
+fn landing(doc: &BaseDocument, id: NodeId) -> NodeId {
+    match doc.get_node(id) {
         Some(root) if root.is_shadow_root() => {
             let host = root.parent.and_then(|h| doc.get_node(h));
             (root.children.first())
                 .or_else(|| host.and_then(|h| h.children.first()))
                 .copied()
                 .or(root.parent)
-                .unwrap_or(cut)
+                .unwrap_or(id)
         }
-        _ => cut,
+        _ => id,
     }
 }
 
@@ -675,7 +715,7 @@ pub(crate) fn trim(doc: &mut BaseDocument, cut: &Cut) {
     while let Some(parent) = doc.get_node(id).and_then(|n| n.parent) {
         // A shadow root is not among its host's children: go on from the host, whose light
         // children come after its shadow tree in the ledger's order (`walk`), so they go too.
-        // (Only the body's tree is cut inside, `whole_host`.)
+        // (`landing` never picks a root.)
         if doc.get_node(id).is_some_and(Node::is_shadow_root) {
             let light = &doc.get_node(parent).expect("host").children;
             drop.extend(light.iter().rev().copied());
