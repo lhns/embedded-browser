@@ -11,6 +11,10 @@ publish = false
 [features]
 # Inline SVG (usvg) costs heap and code size; off unless measuring its delta.
 svg = ["blitz-dom/svg", "blitz-paint/svg"]
+# The J2 host's web components: the Shadow DOM shim, or real Shadow DOM in the engine (ADR 0020),
+# for `shadow-heap`.
+js-web-components = ["embedded-browser-js/js-web-components"]
+js-shadow-dom = ["embedded-browser-js/js-shadow-dom"]
 # `ha-fit` (docs/js/ha-fit.md): a recorded web app in the QuickJS host with the P4's script
 # features and web components, under a bisected page budget. Off so the heap-cap gate's binary
 # keeps its own features.

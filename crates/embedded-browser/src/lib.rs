@@ -106,6 +106,8 @@ mod truncate_tests;
 
 pub use blob::{BlobStore, NoStore, PinnedBlob, StoreSecret};
 pub use embedded_graphics_core;
+#[cfg(feature = "shadow-dom")]
+pub use events::SheetHandle;
 pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
 #[cfg(feature = "store-folder")]
 pub use folder_store::FolderStore;

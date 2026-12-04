@@ -53,13 +53,14 @@ impl QuickJsHost {
         let mods = page.shared.modules.borrow().census();
         #[cfg(not(feature = "js-modules"))]
         let mods = [0; 6];
-        #[cfg(feature = "js-shadow-shim")]
+        // The engine's Shadow DOM keeps no shim styles.
+        #[cfg(all(feature = "js-shadow-shim", not(feature = "js-shadow-dom")))]
         let shim = page
             .engine
             .context()
             .with(|ctx| super::shadow::census(&ctx, &page.shared))
             .unwrap_or_default();
-        #[cfg(not(feature = "js-shadow-shim"))]
+        #[cfg(any(not(feature = "js-shadow-shim"), feature = "js-shadow-dom"))]
         let shim = (0, 0);
         let wrappers = st.wrappers * super::node::WRAPPER_BYTES;
         let rest = st

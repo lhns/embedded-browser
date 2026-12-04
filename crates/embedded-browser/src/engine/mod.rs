@@ -365,8 +365,7 @@ impl Engine {
 
     pub fn element_by_id(&self, id: &str) -> Option<NodeHandle> {
         let doc = self.doc.as_ref()?;
-        doc.get_element_by_id(id)
-            .map(|n| NodeHandle::from_raw(n.as_u64()))
+        crate::dom::document_element_by_id(doc, id).map(|n| NodeHandle::from_raw(n.as_u64()))
     }
 
     pub fn tag(&self, h: NodeHandle) -> Option<String> {

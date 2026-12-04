@@ -594,7 +594,7 @@ pub(super) fn in_fixed(doc: &BaseDocument, fixed: &[NodeId], mut id: NodeId) -> 
         if fixed.contains(&id) {
             return true;
         }
-        match doc.get_node(id).and_then(|n| n.parent) {
+        match crate::dom::composed_parent(doc, id) {
             Some(p) => id = p,
             None => return false,
         }

@@ -652,3 +652,137 @@ fn the_reserves_scale_down_with_the_page_heap() {
     println!("S3-sized heap: {shown} bytes shown with both in flight, {all} idle");
     assert!(shown * 2 >= all, "{shown} with both in flight, {all} idle");
 }
+
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn a_cut_never_falls_inside_a_shadow_tree() {
+    use blitz_dom::NodeId;
+    use blitz_dom::shadow::ShadowRootMode;
+    let mut html = String::from("<!doctype html><body>");
+    for i in 0..40 {
+        html += &format!("<p>before {i}</p>");
+    }
+    html += "<div id=h></div>";
+    for i in 0..40 {
+        html += &format!("<p>after {i}</p>");
+    }
+    let url = site("shadow-cut", &[("index.html", html.into_bytes())]);
+    let mut b = open(&url, Config::default());
+    let doc = b.engine.doc_mut();
+    let host = doc.get_element_by_id("h").unwrap();
+    let in_shadow = |doc: &blitz_dom::BaseDocument, id: NodeId| doc.containing_shadow_root(id);
+    {
+        let mut m = doc.mutate();
+        let root = m.attach_shadow(host, ShadowRootMode::Open).unwrap();
+        let inner = "<section><p>inside</p><p>a <b>bold</b> one</p></section>".repeat(30);
+        blitz_html::DocumentHtmlParser::parse_inner_html_into_mutator(&mut m, root, &inner);
+    }
+    doc.resolve_stylist(0.0);
+    let total = crate::cost::layout_cost(doc);
+    let slots = doc.tree().len();
+    let (mut at_host, mut seen) = (None, 0);
+    for budget in (500..total).step_by(300) {
+        let Some(cut) = crate::cost::find_cut(doc, budget, slots) else {
+            continue;
+        };
+        seen += 1;
+        assert_eq!(in_shadow(doc, cut.node), None, "budget {budget}");
+        if cut.node == host {
+            at_host = Some(budget);
+        }
+    }
+    assert!(seen > 10, "{seen} cuts");
+    // Budgets that run out inside the shadow tree drop the host whole, and trimming there
+    // climbs from the host (a root is not among its host's children).
+    let budget = at_host.expect("a budget that ended inside the shadow tree");
+    let cut = crate::cost::find_cut(doc, budget, slots).unwrap();
+    crate::cost::trim(doc, &cut);
+    assert!(doc.get_node(host).is_none());
+    assert!(doc.query_selector_all("p").unwrap().len() <= 40);
+}
+
+/// `<body>` as a host: a budget that runs out in its shadow tree cuts inside it (the body
+/// cannot go), and everything after the cut in the ledger's order goes, the body's light
+/// children included. The cut is never the root itself (it goes only with its host).
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn a_cut_trims_inside_the_shadow_tree_of_the_body() {
+    use blitz_dom::shadow::ShadowRootMode;
+    let mut html = String::from("<!doctype html><body>");
+    for i in 0..20 {
+        html += &format!("<p>light {i}</p>");
+    }
+    let url = site("shadow-body-cut", &[("index.html", html.into_bytes())]);
+    let page = || {
+        let mut b = open(&url, Config::default());
+        let doc = b.engine.doc_mut();
+        let body = doc.query_selector("body").unwrap().unwrap();
+        let root = {
+            let mut m = doc.mutate();
+            let root = m.attach_shadow(body, ShadowRootMode::Open).unwrap();
+            let inner = format!(
+                "<slot></slot>{}",
+                "<section><p>inside</p><p>a <b>bold</b> one</p></section>".repeat(40)
+            );
+            blitz_html::DocumentHtmlParser::parse_inner_html_into_mutator(&mut m, root, &inner);
+            root
+        };
+        doc.resolve_stylist(0.0);
+        (b, body, root)
+    };
+    let (mut b, body, root) = page();
+    let doc = b.engine.doc_mut();
+    let total = crate::cost::layout_cost(doc);
+    let slots = doc.tree().len();
+    // Every budget: never the root, and inside its tree once the budget ends there.
+    let mut first_inside = None;
+    for budget in (100..total).step_by(97) {
+        let Some(cut) = crate::cost::find_cut(doc, budget, slots) else {
+            continue;
+        };
+        assert!(!doc.is_shadow_root(cut.node), "budget {budget}");
+        if first_inside.is_none() && doc.containing_shadow_root(cut.node) == Some(root) {
+            first_inside = Some(budget);
+        }
+    }
+    let budget = total / 2;
+    let cut = crate::cost::find_cut(doc, budget, slots).expect("a cut");
+    assert_eq!(doc.containing_shadow_root(cut.node), Some(root));
+    let sections = doc.get_node(root).unwrap().children.len();
+    crate::cost::trim(doc, &cut);
+    doc.resolve_stylist(0.0);
+    assert!(doc.get_node(body).is_some());
+    assert!(doc.get_node(root).is_some());
+    let kept = doc.get_node(root).unwrap().children.len();
+    assert!(kept > 1 && kept < sections, "{kept} of {sections} kept");
+    let after = crate::cost::layout_cost(doc);
+    assert!(
+        after <= budget,
+        "{after} over the budget {budget} (was {total})"
+    );
+    // The smallest budgets that end in the root's tree trim and restyle too.
+    let first = first_inside.expect("a budget ending in the root's tree");
+    for budget in [100, first] {
+        let (mut b, body, root) = page();
+        let doc = b.engine.doc_mut();
+        if let Some(cut) = crate::cost::find_cut(doc, budget, slots) {
+            crate::cost::trim(doc, &cut);
+        }
+        doc.resolve_stylist(0.0);
+        assert!(doc.get_node(body).is_some() && doc.get_node(root).is_some());
+        assert_eq!(doc.shadow_root_of(body), Some(root));
+    }
+}
+
+/// Constructed sheets are charged per comma-separated selector, not per rule.
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn selectors_are_counted_per_comma_separated_selector() {
+    use crate::cost::count_selectors;
+    let css = "a, b > c, d { x: rgb(1, 2, 3) } @media all { e:is(f, g) { y: z } } \
+               /* h, i { } */ j[k=','] { content: 'a, {' }";
+    assert_eq!(count_selectors(css.as_bytes()), 6);
+    let long = format!("{} {{ color: red }}", vec!["p"; 500].join(","));
+    assert_eq!(count_selectors(long.as_bytes()), 500);
+    assert_eq!(crate::cost::count_rules(long.as_bytes()), 1);
+}

@@ -38,6 +38,9 @@ js-bench = ["js", "embedded-browser-js/bench"]
 js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
 # ES modules and inserted scripts (docs/js/j2-design.md, section 19).
 js-modules = ["js", "embedded-browser-js/js-modules"]
+# Shadow DOM in the engine (ADR 0020, docs/js/shadow-dom.md): real roots, slots, scoped styles and
+# retargeted events for web components. Off by default until the owner decides.
+js-shadow-dom = ["js", "embedded-browser-js/js-shadow-dom"]
 # Speed estimate (docs/m1/p4-speed-estimate.md): after the hello page (and JS), the core
 # engine runs the corpus through its speed suite and prints per-phase times. Under QEMU
 # -icount they are instruction counts. Emulator runs only; never in hardware images.
@@ -90,12 +93,12 @@ fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee8
 
 # Our Blitz fork (ADR 0009): table captions, input placeholders, input size, text heap. Every
 # crate we use from the Blitz repo is patched, so none is built twice (e.g. two blitz-traits).
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "619cb574011cb4af3b0f24963f4b7102fbfcef58" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "619cb574011cb4af3b0f24963f4b7102fbfcef58" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "619cb574011cb4af3b0f24963f4b7102fbfcef58" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "619cb574011cb4af3b0f24963f4b7102fbfcef58" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "619cb574011cb4af3b0f24963f4b7102fbfcef58" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "619cb574011cb4af3b0f24963f4b7102fbfcef58" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "8e7c0e3f121d8e987b0a4f006bae9b1e065a0858" }
 
 # Our Parley fork (ADR 0009): Layout::shrink_to_fit for the Blitz fork. The crates of the
 # Parley repo we use, except parlance (the published one, as the release resolves it).

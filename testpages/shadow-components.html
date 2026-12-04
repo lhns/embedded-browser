@@ -1,0 +1,39 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Shadow components</title>
+<style>body { margin: 0; font: 12px sans-serif }</style></head>
+<body><div id="app"></div>
+<!-- 250 hosts of 50 component kinds, five instances of each. Every kind has one constructed
+     sheet of 12 rules that its instances adopt, and every host has two slotted light children.
+     The page is built by script; `measure shadow-heap` loads it with the shim
+     (`js-web-components`) and with the engine (`js-shadow-dom`). -->
+<script>
+  const app = document.getElementById('app');
+  for (let k = 0; k < 50; k++) {
+    const sheet = new CSSStyleSheet();
+    let css = ':host { display: block; border: 1px solid #888; margin: 1px }';
+    for (let r = 0; r < 11; r++) {
+      css += ' .c' + r + ' { color: #' + ((k * 7 + r * 13) % 256).toString(16).padStart(2, '0') +
+             '3366; padding: ' + (r % 4) + 'px; margin: 1px; display: block }';
+    }
+    sheet.replaceSync(css);
+    customElements.define('x-k' + k, class extends HTMLElement {
+      constructor() {
+        super();
+        const root = this.attachShadow({ mode: 'open' });
+        root.adoptedStyleSheets = [sheet];
+        root.innerHTML = '<div class="c0"><span class="c1">title</span><slot></slot><b class="c2">foot</b></div>';
+      }
+    });
+    for (let i = 0; i < 5; i++) {
+      const host = document.createElement('x-k' + k);
+      // appendChild, not innerHTML: with the shim a host's innerHTML would take its root away.
+      for (const text of ['first child ' + k + '.' + i, 'second child']) {
+        const p = document.createElement('p');
+        p.textContent = text;
+        host.appendChild(p);
+      }
+      app.appendChild(host);
+    }
+  }
+  console.log('hosts', app.children.length);
+</script></body></html>
