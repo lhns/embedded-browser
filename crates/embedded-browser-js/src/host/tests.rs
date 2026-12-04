@@ -551,8 +551,8 @@ fn a_dom_write_refused_for_room_is_retried_after_a_gc() {
     let p = Page::with_config(
         "<p id=p>x</p><script>
          function junk() { const a = {}; const b = { a }; a.b = b; a.pad = 'x'.repeat(16 << 10); return a }
-         const html = '<b>' + 'y'.repeat(200 << 10) + '</b>';
-         let keep = []; for (let i = 0; i < 140; i++) keep.push(junk());
+         const html = '<b title=' + 'y'.repeat(200 << 10) + '>y</b>';
+         let keep = []; for (let i = 0; i < 120; i++) keep.push(junk());
          keep = null;
          try { document.querySelector('#p').innerHTML = html;
                console.log('written') } catch (e) { console.log('refused: ' + e) }</script>",
@@ -561,6 +561,54 @@ fn a_dom_write_refused_for_room_is_retried_after_a_gc() {
     );
     assert!(p.has("written"), "{:?}", p.lines());
     assert!(super::table::retries() > 0, "the write needed the GC");
+    // Not refused after all: no refusal is logged (`ha-fit` counts those lines).
+    assert!(!p.has("write refused"), "{:?}", p.lines());
+}
+
+#[test]
+fn refused_writes_caught_in_a_loop_do_not_collect_at_each() {
+    // A live string leaves no room for the attribute however often the page collects; the
+    // page catches the refusal 300 times. The retry's collection is paced by the meter's
+    // growth, which catching does not make.
+    let mut config = Config::default();
+    config.limits.page_heap = 3 << 20;
+    let before = super::table::retry_collections();
+    let p = Page::with_config(
+        "<p id=p>x</p><script>
+         globalThis.live = 'x'.repeat(2 << 20);
+         const v = 'y'.repeat(400 << 10), p = document.querySelector('#p');
+         let refused = 0;
+         for (let i = 0; i < 300; i++) { try { p.setAttribute('data-v', v) } catch (e) { refused++ } }
+         console.log('refused ' + refused);</script>",
+        HostOptions::default(),
+        config,
+    );
+    assert!(p.has("refused 300"), "{:?}", p.lines());
+    let collections = super::table::retry_collections() - before;
+    assert!(collections <= 2, "{collections} collections");
+}
+
+#[test]
+fn throwaway_detached_trees_many_times_the_budget_are_swept_without_refusals() {
+    // Each tree's wrappers die by reference count at once; the sweep at a refused write gives
+    // their charge back, whether or not the retry collects.
+    let mut config = Config::default();
+    config.limits.page_heap = 3 << 20;
+    let p = Page::with_config(
+        "<p id=p>x</p><script>
+         const v = 'z'.repeat(4000);
+         let made = 0;
+         for (let i = 0; i < 200; i++) {
+           const d = document.createElement('div');
+           for (let j = 0; j < 5; j++) d.appendChild(document.createElement('span')).setAttribute('data-v', v);
+           made++;
+         }
+         console.log('made ' + made);</script>",
+        HostOptions::default(),
+        config,
+    );
+    assert!(p.has("made 200"), "{:?}", p.lines());
+    assert!(!p.has("write refused"), "{:?}", p.lines());
 }
 
 #[test]

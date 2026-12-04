@@ -272,7 +272,7 @@ fn page_as<P: PanelPixel>(args: &[String]) {
          nav_engine_peak={} nav_total_peak={} second_engine_peak={} second_total_peak={} \
          settled_peak={} settled_live={} blocks_at_peak={} rendered_px={damage} shown={} html={} \
          c_nodes={} c_hidden={} c_inline={} c_boxes={} c_pseudos={} \
-         c_text_nodes={} c_ws_text_nodes={} c_text={} c_long_text={} c_inline_roots={} \
+         c_text_nodes={} c_ws_text_nodes={} c_text={} c_longest_block={} c_inline_roots={} \
          c_layout_text={} c_lines={} images_shown={} images_placeholder={} parsed_peak={} styled_peak={} load_ms={}          kb_engine_peak={kb_engine} kb_total_peak={kb_total} kb_bytes={kb_bytes}",
         page_name(&page),
         rel(a.engine_peak),
@@ -296,7 +296,7 @@ fn page_as<P: PanelPixel>(args: &[String]) {
         counts.text_nodes,
         counts.ws_text_nodes,
         counts.text,
-        counts.long_text,
+        counts.longest_block,
         counts.inline_roots,
         counts.layout_text,
         counts.lines,

@@ -361,6 +361,7 @@ impl Engine {
             styled: false,
             since: None,
             shown: None,
+            noted: false,
         });
     }
 

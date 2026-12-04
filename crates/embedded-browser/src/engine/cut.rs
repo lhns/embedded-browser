@@ -39,6 +39,8 @@ pub(super) struct PageCut {
     pub(super) since: Option<f64>,
     /// Input bytes shown, once cut.
     pub(super) shown: Option<usize>,
+    /// Whether the page has its note: its layout terms hold it then.
+    pub(super) noted: bool,
 }
 
 impl Engine {
@@ -183,7 +185,10 @@ impl Engine {
         let room = budget.saturating_sub(cost::NOTE);
         // Node slots: the parse's, plus those scripts' nodes took beyond it.
         let slots = cut.nodes + self.js.dom.slab_extra;
-        let cost = cost::layout_cost(doc) + cost::slab_cost(slots, doc);
+        let cost = cost::layout_cost(doc) + cost::slab_cost(slots, cut.nodes, doc);
+        // `find_cut` charges the emptied slots; the spare ones are taken off its room.
+        let spare = cost::slab_spare(slots, cut.nodes);
+        let room = room.saturating_sub(spare);
         let js_try = first
             && self.js.phase == dom::Phase::Pending
             && dom::scan(doc, None, self.script_modules).kept;
@@ -285,7 +290,8 @@ impl Engine {
                 cut.shown = figure;
             }
             cut_short_note(doc, figure, cut.total);
-            cost::layout_cost(doc) + cost::slab_cost(slots, doc)
+            cut.noted = true;
+            cost::layout_cost(doc) + cost::slab_cost(slots, cut.nodes, doc)
         } else {
             cost
         };

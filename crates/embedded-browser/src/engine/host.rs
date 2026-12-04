@@ -85,10 +85,16 @@ impl Engine {
     /// rest of the ledger and the reserves (the JS hold-back only until the scripts start).
     pub(super) fn script_room(&self) -> usize {
         let rest = self.ledger.saturating_sub(self.js.charged);
+        // Room for the note a later cut appends, unless `rest` holds it already.
+        let note = if self.cut.as_ref().is_some_and(|c| c.noted) {
+            0
+        } else {
+            cost::NOTE
+        };
         self.config
             .limits
             .page_heap
-            .saturating_sub(self.css_reserve + self.js.reserve + rest + cost::NOTE)
+            .saturating_sub(self.css_reserve + self.js.reserve + rest + note)
     }
 
     /// Call the host with the document. Returns `None` without a document.
@@ -136,7 +142,7 @@ impl Engine {
             self.ledger = rest + st.laid + self.js.charged;
             st.laid_at_call = st.laid;
         }
-        let refused = std::mem::take(&mut self.js.dom.refusals.get_mut().lines);
+        let refused = self.js.dom.refusals.get_mut().take();
         self.logs.extend(refused);
         self.touched.append(&mut self.js.dom.touched);
         let released = std::mem::take(&mut self.js.dom.released);

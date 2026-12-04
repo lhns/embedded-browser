@@ -25,6 +25,34 @@ SHAPES = {
     "detached": "window.keep=document.createElement('div');(function(){"
     "for(var i=0;i<N;i++){keep.appendChild(document.createElement('div'))}})()",
 }
+# Script text in separate runs of one length, with and without word breaks.
+for n in (1, 2, 4, 8, 16, 32, 64, 128, 256):
+    SHAPES[f"run{n}"] = (
+        f"var s='x'.repeat({n});for(var i=0;i<N;i++){{c.appendChild(document.createTextNode(s))}}"
+    )
+    SHAPES[f"words{n}"] = (
+        f"var s='ab cd '.repeat({n}).slice(0,{n});"
+        "for(var i=0;i<N;i++){c.appendChild(document.createTextNode(s))}"
+    )
+# Detached elements at slab sizes either side of a doubling, with attributes, nested, and
+# with every wrapper kept.
+for n in (4200, 8300):
+    SHAPES[f"detached{n}"] = (
+        "window.keep=document.createElement('div');(function(){"
+        f"for(var i=0;i<{n};i++){{keep.appendChild(document.createElement('div'))}}}})()"
+    )
+SHAPES["detattr"] = (
+    "window.keep=document.createElement('div');(function(){for(var i=0;i<N;i++){"
+    "var d=document.createElement('div');d.className='card item';d.id='d'+i;keep.appendChild(d)}})()"
+)
+SHAPES["dettree"] = (
+    "window.keep=document.createElement('div');(function(){for(var i=0;i<N/2;i++){"
+    "var d=document.createElement('div');d.appendChild(document.createElement('span'));"
+    "keep.appendChild(d)}})()"
+)
+SHAPES["detwrap"] = (
+    "window.keep=[];for(var i=0;i<N;i++){keep.push(document.createElement('div'))}"
+)
 
 out = pathlib.Path("target/gap")
 out.mkdir(parents=True, exist_ok=True)

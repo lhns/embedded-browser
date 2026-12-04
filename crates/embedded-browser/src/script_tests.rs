@@ -727,9 +727,10 @@ fn detached_nodes_are_charged_until_the_page_heap_is_exhausted() {
     });
     let (count, err) = made.borrow().clone();
     assert_eq!(err, Some(DomError::HeapExhausted));
-    // About (2 MB - the page) / 380 B would be 5 000 nodes, but the slab's buffer would double
-    // at 4 096 slots, and the new one (8 192 slots) does not fit beside the rest.
-    assert!((3900..4096).contains(&count), "{count} nodes");
+    // About (2 MB - the page and the note's room) / 460 B would be 3 500 nodes, but the slab's
+    // buffer would double at 2 048 slots, and the new one (4 096 slots) does not fit beside
+    // the rest.
+    assert!((1950..2048).contains(&count), "{count} nodes");
     // The charge is in the ledger once the page is checked again.
     assert!(b.engine.ledger() > count * 300, "{}", b.engine.ledger());
 }
@@ -1592,6 +1593,145 @@ fn text_charge(text: &'static str, then: &'static str, times: usize) -> usize {
     b.engine.script_charge()
 }
 
+type OnDiv = Box<dyn Fn(&mut dyn Dom, NodeHandle)>;
+
+/// The ledger after a host that runs `f` on `<div id=d>`, less the same page's without it.
+fn ledger_of(f: impl Fn(&mut dyn Dom, NodeHandle) + Clone + 'static) -> usize {
+    let page = "<div id=d></div><script>s</script>";
+    let run = |f: Option<OnDiv>| {
+        let b = with_dom_config(Config::default(), page, move |cx, _| {
+            let d = &mut *cx.dom;
+            let div = d.element_by_id("d").unwrap();
+            if let Some(f) = &f {
+                f(d, div);
+            }
+        });
+        b.engine.ledger()
+    };
+    run(Some(Box::new(f))) - run(None)
+}
+
+#[test]
+fn script_text_in_one_block_is_charged_as_one_block() {
+    // 256 nodes of 256 bytes in one `div` lay out as one block of 64 KB: on wasm32, 8 000
+    // nodes of 64 bytes held 64 MB against 34 MB charged node by node (`measure page-gap`).
+    // Words, so that no line is long (`a_line_that_cannot_break_is_charged_for_painting_all_of_it`).
+    let s = "x".repeat(255) + " ";
+    let w = s.clone();
+    let split = ledger_of(move |d, div| {
+        for _ in 0..256 {
+            let t = d.create_text(&w).unwrap();
+            d.insert_before(div, t, None).unwrap();
+        }
+    });
+    let whole = ledger_of(move |d, div| {
+        let t = d.create_text(&s.repeat(256)).unwrap();
+        d.insert_before(div, t, None).unwrap();
+    });
+    assert!(split >= whole, "{split} < {whole}");
+}
+
+/// The ledger of a page with `body`, less an empty page's, at a page heap it fits.
+fn page_ledger(body: &str) -> usize {
+    let mut config = Config::default();
+    config.limits.page_heap = 64 << 20;
+    let ledger = |body: &str| {
+        with_dom_config(config.clone(), body, |_, _| {})
+            .engine
+            .ledger()
+    };
+    ledger(body) - ledger("")
+}
+
+#[test]
+fn the_longest_block_of_text_is_charged_for_the_layout_scratch_it_keeps() {
+    // On wasm32 a `div` of 16 KB of words held 1.50 MB besides the empty page; it was charged
+    // 0.65 MB (`measure page-gap`).
+    let words = "lorem ipsum dolor sit amet ".repeat((16 << 10) / 27 + 1);
+    let one = page_ledger(&format!("<div>{}</div>", &words[..16 << 10]));
+    assert!(one >= 1_500_000, "{one}");
+}
+
+#[test]
+fn each_font_and_size_is_charged_the_glyphs_the_renderer_keeps() {
+    // On wasm32 the alphabet at 20 sizes held 2.34 MB besides the empty page, 2.1 MB of it
+    // the renderer's; it was charged 0.15 MB (`measure page-gap`).
+    let body: String = (6..26)
+        .map(|px| {
+            format!(
+                "<p style='font-size:{px}px;margin:0'>The quick brown fox jumps over the lazy                  dog 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz</p>"
+            )
+        })
+        .collect();
+    let charged = page_ledger(&body);
+    assert!(charged >= 2_340_000, "{charged}");
+}
+
+#[test]
+fn a_line_that_cannot_break_is_charged_for_painting_all_of_it() {
+    // Every band a line crosses paints all of its glyphs: on wasm32 a 64 KB word, and 64 KB
+    // of `nowrap` text, held 10.4 MB besides the fixed part (`measure page-gap`), the same
+    // text in lines 5.5 MB.
+    let mut config = Config::default();
+    config.limits.page_heap = 64 << 20;
+    let ledger = |body: String| {
+        let b = with_dom_config(config.clone(), &body, |_, _| {});
+        b.engine.ledger()
+    };
+    let word = ledger(format!("<div>{}</div>", "x".repeat(64 << 10)));
+    assert!(word >= 10_400_000, "{word}");
+    let nowrap = ledger(format!(
+        "<div style='white-space:nowrap'>{}</div>",
+        "ab cd ".repeat(64 << 10)[..64 << 10].to_owned()
+    ));
+    assert!(nowrap >= 10_400_000, "{nowrap}");
+    // Every line a screen shows paints so: four lines of 16 KB in a `pre` held 10.4 MB.
+    let four = ledger(format!(
+        "<pre>{}</pre>",
+        vec!["x".repeat(16 << 10); 4].join(
+            "
+"
+        )
+    ));
+    assert!(four >= 10_450_000, "{four}");
+    // And a box wider than any screen is one line: 66 KB of words in one 200 000 px wide held
+    // 10.6 MB.
+    let wide = ledger(format!(
+        "<div style='width:200000px'>{}</div>",
+        "ab cd ".repeat(11_000)
+    ));
+    assert!(wide >= 10_600_000, "{wide}");
+    // In lines it is not charged so.
+    let lines = ledger(format!(
+        "<div>{}</div>",
+        "ab cd ".repeat(64 << 10)[..64 << 10].to_owned()
+    ));
+    assert!(lines < word, "{lines} {word}");
+}
+
+#[test]
+fn detached_elements_are_charged_their_attributes_and_the_slab_they_grow() {
+    // Measured on wasm32 (`measure page-gap`, docs/js/budget-gap.md): 8 000 detached `div`s
+    // with one attribute held 781 B each, 4 200 plain ones 740 B each (the slab's buffer
+    // doubled to 8 192 slots for them), with their JS wrappers (186 B each, on the JS meter).
+    let detached = |n: usize, attr: bool| {
+        ledger_of(move |d, _| {
+            let keep = d.create_element("div").unwrap();
+            for _ in 0..n {
+                let e = d.create_element("div").unwrap();
+                if attr {
+                    d.set_attr(e, "data-a0", "v").unwrap();
+                }
+                d.insert_before(keep, e, None).unwrap();
+            }
+        }) / n
+    };
+    let with_attr = detached(2000, true);
+    assert!(with_attr >= 781 - 186, "{with_attr} B a node");
+    let grown = detached(4200, false);
+    assert!(grown >= 740 - 186, "{grown} B a node");
+}
+
 #[test]
 fn script_text_of_only_whitespace_is_charged_less_and_follows_its_text() {
     let content = text_charge("x", "x", 0);
@@ -1651,14 +1791,15 @@ fn script_text_of_only_whitespace_is_charged_less_and_follows_its_text() {
 fn set_text_on_an_element_is_all_or_nothing() {
     let page = "<div id=d><p>one</p><p>two</p><p>three</p><p>four</p></div><script>s</script>";
     let (res, kids) = on_small(page, |d| {
-        // Fill the room, then free two nodes' worth: enough for the text node, not for it and
-        // the children it detaches.
+        // Fill the room, then free four nodes' worth: enough for the text node (an inline
+        // element's weight), not for it and the children it detaches.
         let mut made = Vec::new();
         while let Ok(n) = d.create_element("i") {
             made.push(n);
         }
-        d.release(made.pop().unwrap());
-        d.release(made.pop().unwrap());
+        for _ in 0..4 {
+            d.release(made.pop().unwrap());
+        }
         let div = d.element_by_id("d").unwrap();
         (Some(d.set_text(div, "x")), d.children(div).len())
     });
@@ -1960,14 +2101,15 @@ fn log_page(writes: usize, at_once: bool) -> (usize, usize, usize, usize) {
 
 #[test]
 fn a_log_grown_by_inner_html_in_one_call_is_charged_as_written_at_once() {
-    // 300 lines are about a fifth of the small page's room once laid out; written one at a
-    // time in one call, every write re-parses the whole log. Before settling, the charge kept
-    // every copy (`fresh` never shrinks between cut checks) and the writes were refused from
-    // about line 120 on.
-    let (refused, ledger, charge, html) = log_page(300, false);
+    // 200 lines fit the small page with room for a copy (a `pre` of 300 held 1.6 MB on
+    // wasm32); written one at a time in one call, every write re-parses the whole log. Before
+    // settling, the charge kept every copy (`fresh` never shrinks between cut checks) and the
+    // writes were refused from about line 120 on.
+    let (refused, ledger, charge, html) = log_page(200, false);
     assert_eq!(refused, 0);
-    let (_, ledger1, charge1, html1) = log_page(300, true);
+    let (_, ledger1, charge1, html1) = log_page(200, true);
     assert_eq!(html, html1);
+    // Three nodes a line.
     let nodes = 600;
     // The same tree: the same layout term and charge; the slab term differs by the slots the
     // re-parses left emptied.

@@ -254,7 +254,17 @@ enum Refusal {
 #[derive(Default)]
 pub(crate) struct Refusals {
     seen: u8,
-    pub lines: Vec<crate::script::LogLine>,
+    lines: Vec<crate::script::LogLine>,
+    /// The kind of the last refusal, if it logged a line (`Dom::withdraw_refusal`).
+    last: Option<u8>,
+}
+
+impl Refusals {
+    /// The lines logged since the last take.
+    pub fn take(&mut self) -> Vec<crate::script::LogLine> {
+        self.last = None;
+        std::mem::take(&mut self.lines)
+    }
 }
 
 impl DomState {
@@ -667,8 +677,8 @@ impl DomFacade<'_> {
         let before = (st.detached, st.written_connected, st.fresh, st.laid);
         let total = st.charge() + st.laid;
         st.recount(self.doc);
-        st.laid =
-            cost::settled_cost(self.doc) + cost::slab_cost(st.parsed + st.slab_extra, self.doc);
+        st.laid = cost::settled_cost(self.doc)
+            + cost::slab_cost(st.parsed + st.slab_extra, st.parsed, self.doc);
         if st.charge() + st.laid > total {
             (st.detached, st.written_connected, st.fresh, st.laid) = before;
         }
@@ -690,8 +700,10 @@ impl DomFacade<'_> {
     /// Log a refused write, the first of its kind on this page, and give the error.
     fn refuse(&self, kind: Refusal, detail: String) -> DomError {
         let mut r = self.st.refusals.borrow_mut();
+        r.last = None;
         if r.seen & kind as u8 == 0 {
             r.seen |= kind as u8;
+            r.last = Some(kind as u8);
             r.lines.push(crate::script::LogLine::new(
                 crate::script::LogLevel::Warn,
                 format!("script write refused, {detail}"),
@@ -1142,8 +1154,21 @@ impl Dom for DomFacade<'_> {
             return Ok(());
         }
         let id = id_of(node);
-        let old = self.attr(node, name).map_or(0, |v| v.len() + name.len());
-        self.charge_written(id, old, name.len() + value.len())?;
+        let old = self.attr(node, name).map(|v| v.len() + name.len());
+        // A new attribute on a detached element may grow its attribute vector, which its
+        // charge holds (`cost::detached_cost`); laid-out elements' weights include theirs.
+        let growth = match old {
+            None if !self.connected(id) => self.node(node).map_or(0, cost::attr_growth),
+            _ => 0,
+        };
+        if growth > 0 {
+            self.room_for(growth)?;
+        }
+        self.charge_written(id, old.unwrap_or(0), name.len() + value.len())?;
+        if growth > 0 {
+            self.st.detached += growth;
+            self.sync();
+        }
         self.doc.mutate().set_attribute(id, qual(name), value);
         self.st.mutated = true;
         #[cfg(feature = "js-modules")]
@@ -1469,6 +1494,14 @@ impl Dom for DomFacade<'_> {
             return Err(e);
         }
         Ok(())
+    }
+
+    fn withdraw_refusal(&mut self) {
+        let r = self.st.refusals.get_mut();
+        if let Some(kind) = r.last.take() {
+            r.lines.pop();
+            r.seen &= !kind;
+        }
     }
 
     fn release(&mut self, node: NodeHandle) -> bool {

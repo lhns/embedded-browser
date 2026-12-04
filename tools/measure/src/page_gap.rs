@@ -82,6 +82,7 @@ pub fn run(args: &[String]) {
         run_for(&mut b, &mut clock, 1_000.0, &mut fb, w, &mut |_| {});
         let s = alloc::snapshot();
         let fixed = s.total - s.live[Cat::Strip as usize] - base.total;
+        let empty_live = s.live;
         alloc::reset_peak();
         let mut at_max: Option<(LedgerTerms, isize)> = None;
         let mut last_peak = 0;
@@ -115,8 +116,25 @@ pub fn run(args: &[String]) {
             mb(page_charged),
             terms(&t)
         );
+        // The page's live bytes by phase, past the empty page's: what parse, style, layout
+        // and scripts keep (`dom`), what painting keeps (`raster`).
+        let by_cat: Vec<String> = alloc::CATS
+            .iter()
+            .filter(|&&c| c != Cat::Strip)
+            .map(|&c| {
+                format!(
+                    "{}={}",
+                    c.name(),
+                    mb(r.live[c as usize] - empty_live[c as usize])
+                )
+            })
+            .filter(|s| !s.ends_with("=0.000"))
+            .collect();
+        println!("page-gap at=rest by_phase {}", by_cat.join(" "));
         let s = alloc::snapshot();
-        let nodes = b.page_counts().map_or(0, |c| c.nodes);
+        let c = b.page_counts().unwrap_or_default();
+        let nodes = c.nodes;
+        println!("page-gap fonts={} glyphs={}", c.fonts, c.glyphs);
         println!(
             "page-gap page={} page_heap={heap_mb} nodes={nodes} fixed={} engine_peak={} \
              page_peak={} js_heap={}",
@@ -186,7 +204,7 @@ fn run_for(
                 break;
             }
         }
-        b.render_raw(fb, w);
+        alloc::in_phase(Cat::Raster, || b.render_raw(fb, w));
         sample(b);
         let wake = b.next_wake().map_or(f64::INFINITY, |w| w.max(1) as f64);
         if *clock >= end {
