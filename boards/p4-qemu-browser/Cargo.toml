@@ -55,5 +55,6 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
 # bodies out of RAM until their first call, and QJS_COMPACT_ARENA (with it, ADR 0022) drops the
-# arena's header per block. Without the feature the C is stock QuickJS-ng.
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "7a2657c35b69e337557949d62771d5faeabc2d5e" }
+# arena's header per block. Without the feature the C is stock QuickJS-ng except that a tagged
+# template's raw strings share the cooked ones when equal (always on, no behaviour change).
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "8ffbbfa5f7dd74dba93061ed12e9a1aa1b78fe1c" }

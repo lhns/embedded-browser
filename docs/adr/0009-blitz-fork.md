@@ -181,3 +181,10 @@ Date: 2026-11-28
 - **`lhns/rquickjs` `7a2657c3`** (branch `evict-suspendable`): the submodule at `ec2e8d6a`.
 - **Pin:** `7a2657c35b69e337557949d62771d5faeabc2d5e` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Why:** docs/js/code-to-store.md item 4a: async and generator bodies stayed resident for good.
+
+## Amendment, 2026-12-04: a template's raw strings share its cooked strings
+- **`lhns/quickjs-ng` `37e456b8`** (branch `template-raw-share-2`: the commit `37e456b8` on `4e9bf707`, merged with `embedded-browser-patches` at `ec2e8d6a` as `f81c8924`): `template_share_raw()` makes an element of a template object's `raw` array a reference to the cooked string when the two are equal (`js_string_eq`), and frees the raw copy. It runs where the object is built, at the end of `js_parse_template`, and where the bytecode reader builds it (`JS_ReadArray`, which also serves lazy bodies, ADR 0018, and the store's records). It edits the property slots, so the frozen arrays stay frozen. An element whose raw and cooked strings differ (an escape sequence) keeps both. Nothing is written differently: the bytecode format and the store's records are unchanged.
+- **`lhns/rquickjs` `8ffbbfa5`** (branch `template-raw-share-2`, `template-raw-share` merged with `embedded-browser-patches` at `7a2657c3`): the submodule at `f81c8924`.
+- **Pin:** `8ffbbfa5f7dd74dba93061ed12e9a1aa1b78fe1c` in the root manifest and every board manifest (`scripts/check-pins.py`). No upstream contact.
+- **Always on:** not behind a define, because it changes no behaviour and costs one string compare per template element; so "without the feature the C is stock QuickJS-ng" now has this one exception (also on the S3, which keeps lazy bodies off).
+- **Why:** 1 511 of 1 513 raw strings in HA's pools equal their cooked string (docs/js/code-to-store.md, item 2a); measured in docs/js/ha-fit.md, "Raw strings shared with the cooked ones".

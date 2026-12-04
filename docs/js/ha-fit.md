@@ -289,6 +289,21 @@ Not priced: fragmentation (the 16-byte gaps `posix_memalign` searches room for a
 - **8. Plain data (bound).** `ha-fit/drop-data.js` empties, in place, the app's data model: states, entity, device, area and floor registries, services, translations, panels, themes, user and system data, and the socket library's copies of its subscriptions. The heap report after it gives the bound: 0.2 to 0.6 MB, and 0.41 MB of JSON at 500 entities. Far under 3 MB: HA's data is small next to its code and component trees.
 
 
+## Raw strings shared with the cooked ones (docs/js/code-to-store.md, item 2a)
+
+A tagged template's object keeps a cooked and a `raw` string array; 1 511 of 1 513 raw strings were separate copies of their cooked string (0.46 MB). The fork now makes them one string (ADR 0009, amendment 2026-12-04). Composed (`store,intl,idb,strips`), MB (MiB), wasm32, requested; the same tapes, Node 26 in a Linux container, `--features ha-fit-native-intl` and `ha-fit-native-intl,ha-fit-shadow-dom`, before = the pin `5f30d623`, after = `a0e666a1`. "Capped" is the run at each build's own smallest passing `page_heap`; "uncapped" the first run at 400 MB.
+
+| config | | uncapped peak | uncapped at rest | capped peak | capped at rest | `page_heap` |
+|---|---|---|---|---|---|---|
+| native Intl, 125 | before / after | 27.41 / 26.93 | 26.71 / 26.23 | 26.88 / 26.42 | 26.54 / 26.08 | 30.5 / 30 |
+| native Intl, 500 | before / after | 28.84 / 28.37 | 28.03 / 27.56 | 28.09 / 27.63 | 27.69 / 27.23 | 31.5 / 31 |
+| shadow DOM, 125 | before / after | 27.00 / 26.54 | 26.42 / 25.96 | 26.47 / 25.99 | 26.25 / 25.80 | 31 / 30.5 |
+| shadow DOM, 500 | before / after | 28.31 / 27.82 | 27.53 / 27.03 | 27.54 / 27.08 | 27.16 / 26.70 | 32.5 / 32 |
+
+- **Peak and rest fall by 0.46 to 0.49 MB in all eight pairs**, the whole of the census's 0.46 MB (the kill rule asks for 0.37). The floor falls by 0.5 MB, the search's step.
+- **J2 corpus** (`bench`, wasm32, lazy bodies): peaks and ends are byte-identical before and after (dashboard 305 281 B, Tasmota 402 025, ESPHome 320 520, htmx 799 987), because none of the four uses tagged templates.
+- Correctness: QuickJS's `tests.conf` 0 errors and the test262 fast subset 52 known errors in 81 192 runs, the same as the pin, in plain, lazy, forced, stressed and ASan builds (docs/js/compact-arenas.md, "Rerun"); `lazy::tests::template_raw_strings_share_the_cooked_ones` counts the strings with the census.
+
 ## Rerun
 
 ```sh
