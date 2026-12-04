@@ -171,6 +171,34 @@ The P4 firmware mounted no compiled-code store when this was measured (it now mo
 - **The floors moved with PR #109** (compact arenas): the composed row's floor is 30.5 and 31.5 MB, from 31.5 and 33, and its peak 26.86 and 28.08 MB, from 28.14 and 29.41. The no-store rows have no earlier measurement here; the older "today" baseline (58 and 59.5 MB) had the polyfills in.
 - **The code census of the `intl,idb,strips` rows is the stored row's, to a byte** (18 692 headers, 24 934 code atoms, 1 372 bodies at the peak): where the blobs live does not change the functions or the eviction passes. Without `idb` the page has 18 662 functions and 34 430 atoms at 125 entities.
 
+### With the store on flash only (no SD card; ADR 0024)
+
+The store is one layer over the SD card and the `storage` flash partition. Without a card the partition is all there is: 3.94 MiB of FAT, a cap of 7/8 of it, **3.3 MiB**. `measure ha-fit --store-cap-mb 3.3`, same tapes, search and native-Intl composed methods (`store,intl,idb,strips`), compact arenas; the store is the same `TieredStore` over a `FolderStore` of that cap, with the classes (cache, then code, then page data). MB, wasm32; peak / at rest, requested / device.
+
+| Store | Entities | Floor `page_heap` | Peak (requested / device) | At rest (requested / device) |
+|---|---|---|---|---|
+| none: `intl,strips` | 125 | 37.5 | 33.90 / 34.25 | 33.57 / 33.91 |
+| **flash only, 3.3 MiB** | 125 | **33.5** | **29.92 / 30.24** | **29.58 / 29.90** |
+| SD or any store big enough | 125 | 30.5 | 26.86 / 27.15 | 26.53 / 26.81 |
+| none: `intl,strips` | 500 | 39 | 35.20 / 35.57 | 34.85 / 35.21 |
+| **flash only, 3.3 MiB** | 500 | **35** | **31.24 / 31.58** | **30.80 / 31.14** |
+| SD or any store big enough | 500 | 31.5 | 28.08 / 28.38 | 27.68 / 27.98 |
+
+- **Flash only recovers about 3.5 MB of the 6.4 to 7 MB the store is worth** (peak 29.9 against 33.9 at 125; 31.2 against 35.2 at 500) and sits 3 MB above a store that holds everything. Checks hold at both: nodes 6 196 and 6 378, refused 0, problems 0.
+- **What stays resident:** the code the store holds is 3.46 MB of the 6.73 MB of compiled code at 125 entities (6.78 MB at 500): **51 % of the bytes (39 of 122 entries)**. The rest of the blobs stay in the JS heap (3.18 MB of blobs at rest at 125). A card holds all of it.
+- **Page data survives the flood:** after a cold load that writes 6.7 MB of code into 3.3 MiB, the `localStorage` entry (the HA token) is still there and the run passes its checks. Code and cache entries cannot evict a page-data entry (`Data` class); `page_data_survives_a_flood_of_code_and_cache` is the unit test.
+- **Writes (flash wear), bytes put into the store per page load** (125 entities; 500 is the same to 1 %):
+
+| Store | Cold load (empty store) | Reload (warm store) |
+|---|---|---|
+| uncapped (a card) | 12.15 MB | 15 KB |
+| flash only, classes cache < code < data | 5.98 MB | **37 KB** |
+| flash only, cache and code one class (LRU only) | 5.98 MB | 4.54 MB |
+
+  **The ordering earns its place:** with cache and code one class, a reload's HTTP-cache entries evict compiled code that is then compiled and written again, 4.5 MB written per reload instead of 37 KB (a 120-fold cut). Kept. On flash a cold load writes 6 MB once; a reload writes nothing worth counting (a refused put, a store full of pinned code, costs no wear). Flash writes are FAT and wear-levelling traffic on top of these figures.
+- The store the flash-only run ends with holds the code and the token and no HTTP-cache entry (the lowest class went first): the next load fetches its resources again, which the tape replays for free and a panel pays in network time.
+- **Store index RAM:** one 16-byte bucket per key a tier has seen (hash and a use stamp and class), and one per key the layer has located, with hash tables at most half empty: 1024 files on SD and 512 in flash at most, so under 90 KB in the worst case and the same at a 256 MB card as at the flash cap. An eviction pass takes about 100 bytes a file while it runs.
+
 ## Pricing: requested bytes and allocator overhead
 
 The yardstick counts **requested bytes**: each allocation's size as Rust's global allocator sees it. Three layers sit around them (125 entities, baseline at its floor; composed in brackets):
