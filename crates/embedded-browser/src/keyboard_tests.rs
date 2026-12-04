@@ -613,8 +613,12 @@ fn a_password_shows_bullets_not_its_text() {
     assert_ne!(pa, field_pixels(&mut open_password(), "pw"), "no bullets");
     type_into(&mut a, "tx", "iiiiiiii");
     assert_ne!(field_pixels(&mut a, "tx"), pa, "shown as text");
-    // The width follows the character count.
-    type_into(&mut b, "pw", "W");
+    // The width follows the character count. Typed into the focused field, not after a tap:
+    // a second tap on the same spot within 500 ms (Blitz's wall clock) is a double tap,
+    // which selects, so the "W" would replace a character instead of adding one.
+    b.text_input("W");
+    settle(&mut b);
+    assert_eq!(value(&b, "pw"), "W".repeat(9));
     assert_ne!(field_pixels(&mut b, "pw"), pa, "the count does not show");
 }
 
