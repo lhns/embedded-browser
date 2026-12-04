@@ -166,8 +166,12 @@ impl QuickJs {
 
     fn with_counter(limits: &Limits, counter: Counter) -> Result<Self, Error> {
         let counter = Rc::new(counter);
+        #[cfg(feature = "js-compact-arena")]
+        let pages = crate::alloc::pages::PageDefaults::set(&counter);
         let rt = Runtime::new_with_alloc(CountingAllocator(counter.clone()))
             .map_err(|e| Error::Engine(format!("runtime: {e}")))?;
+        #[cfg(feature = "js-compact-arena")]
+        drop(pages);
         rt.set_memory_limit(limits.memory);
         rt.set_max_stack_size(limits.stack);
         let deadline = Rc::new(Cell::new(None::<Instant>));
@@ -181,6 +185,10 @@ impl QuickJs {
             late
         })));
         let ctx = Context::full(&rt).map_err(|e| Error::Engine(format!("context: {e}")))?;
+        // A runtime made without the page defaults would put every block in its own
+        // allocation, silently.
+        #[cfg(feature = "js-compact-arena")]
+        debug_assert!(counter.arena_pages() > 0, "the runtime took no arena pages");
         counter.set_runtime(raw_rt(&ctx));
         #[cfg(feature = "js-lazy-functions")]
         let lazy = crate::lazy::Lazy::install(raw_rt(&ctx), counter.clone(), deadline.clone());
@@ -478,6 +486,27 @@ mod tests {
         for _ in 0..3 {
             assert_eq!(e.eval("t.js", "1+1").unwrap(), "2");
         }
+    }
+
+    #[cfg(feature = "js-compact-arena")]
+    #[test]
+    fn small_blocks_live_in_arena_pages_carved_from_chunks() {
+        // The page defaults reach the runtime before its first blocks, and the meter counts
+        // the chunks the pages come from, whole.
+        let e = engine(8 << 20, None);
+        let pages = e.counter.arena_pages();
+        assert!(pages > 0, "no arena pages");
+        let chunk = crate::alloc::pages::CHUNK_PAGES * 4096;
+        assert!(e.heap().current >= pages.div_ceil(crate::alloc::pages::CHUNK_PAGES) * chunk);
+        assert_eq!(
+            e.eval(
+                "t.js",
+                "globalThis.keep = [...Array(5000)].map((_, i) => ({ i })); keep.length"
+            )
+            .unwrap(),
+            "5000"
+        );
+        assert!(e.counter.arena_pages() > pages);
     }
 
     #[test]

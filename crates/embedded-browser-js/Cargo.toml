@@ -27,7 +27,10 @@ bindgen = ["rquickjs/bindgen"]
 # With a store and a secret (`Config::store_secret`) the blob is kept in the store instead and
 # serves later loads too (docs/js/j2-design.md section 21). Needs our QuickJS-ng fork
 # (QJS_LAZY_FUNCTIONS), which every workspace patches in.
-js-lazy-functions = ["dep:rquickjs-sys", "rquickjs-sys/lazy-functions", "dep:siphasher"]
+js-lazy-functions = ["dep:rquickjs-sys", "rquickjs-sys/lazy-functions", "js-compact-arena", "dep:siphasher"]
+# QuickJS's small blocks in arena pages without a header each (ADR 0022); the fork's
+# QJS_COMPACT_ARENA. On with js-lazy-functions, the build that carries our fork.
+js-compact-arena = ["dep:rquickjs-sys", "rquickjs-sys/compact-arena"]
 # Web components in the J2 host (docs/js/j2-design.md section 19), each off by default and off
 # on the S3 (flash). `customElements`, reactions and `ElementInternals`:
 js-custom-elements = []

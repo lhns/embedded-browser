@@ -231,6 +231,7 @@ pub fn page(args: &[String]) {
 
     let log: Rc<RefCell<Vec<String>>> = Rc::default();
     alloc::reset_peak();
+    alloc::trace::start();
     let base = alloc::snapshot();
     let mut b: B = Browser::with_store(config, net, store).with_scripts(QuickJsHost::new(options));
     {
@@ -279,6 +280,8 @@ pub fn page(args: &[String]) {
     let peak = alloc::snapshot();
     let census = b.host_mut().memory_report().unwrap_or_default();
     let rest = alloc::snapshot();
+    alloc::trace::mark();
+    alloc::trace::end();
     let js = b.host().heap_bytes().unwrap_or(0);
     let strips = rest.live[Cat::Strip as usize];
     let lines = log.borrow().clone();

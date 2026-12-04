@@ -111,8 +111,10 @@ fn strip_flag() -> bool {
 /// (`block_header_overhead`). Rust's allocator on `espidf` calls `malloc` for alignments up to
 /// 4: TLSF's `mapping_search` then rounds a request of 128 B or more up to its second-level
 /// class (a 32nd of its power of two) and the block keeps that size. Larger alignments go to
-/// `posix_memalign`, which trims the block back to the request; the 16-byte leading gap it
-/// searches room for goes back to the free lists (fragmentation, not counted here).
+/// `posix_memalign`, which trims the block back to the request. It searches for a free block of
+/// the request plus the alignment, and the gap it leaves in front (up to the alignment: 16 B for
+/// 8, up to 4 KiB for a 4 KiB page) goes back to the free lists; only smaller blocks can fill
+/// it. That fragmentation is not counted here (docs/js/compact-arenas.md, device replay).
 pub fn tlsf_cost(size: usize, align: usize) -> usize {
     let adjust = size.div_ceil(4).max(3) * 4;
     let adjust = if align <= 4 && adjust >= 128 {
@@ -190,6 +192,7 @@ unsafe impl GlobalAlloc for Counting {
             let user = base.add(h);
             *user.sub(1) = cat;
             BLOCKS.fetch_add(1, Relaxed);
+            trace::record(b'a', user as usize, layout.size(), layout.align(), 0);
             track(layout.size(), layout.align(), 1);
             Self::charge(cat, layout.size() as isize);
             user
@@ -202,6 +205,7 @@ unsafe impl GlobalAlloc for Counting {
         unsafe {
             let cat = *ptr.sub(1);
             BLOCKS.fetch_sub(1, Relaxed);
+            trace::record(b'f', ptr as usize, layout.size(), layout.align(), 0);
             track(layout.size(), layout.align(), -1);
             Self::charge(cat, -(layout.size() as isize));
             let outer =
@@ -227,12 +231,86 @@ unsafe impl GlobalAlloc for Counting {
             let user = base.add(h);
             let cat = PHASE.load(Relaxed);
             *user.sub(1) = cat;
+            trace::record(b'r', ptr as usize, new_size, layout.align(), user as usize);
             track(layout.size(), layout.align(), -1);
             track(new_size, layout.align(), 1);
             Self::charge(old_cat, -(layout.size() as isize));
             Self::charge(cat, new_size as isize);
             user
         }
+    }
+}
+
+/// `ha-fit` with `HA_FIT_ALLOC_TRACE=<file>`: every block taken or returned between
+/// [`trace_start`] and [`trace_end`] is appended to the file, so the run can be replayed
+/// through the device's own allocator (ESP-IDF's TLSF). Records are 17 bytes, little-endian:
+/// an op byte (`a` alloc, `f` free, `r` realloc, `m` the heap at rest), then the pointer, the
+/// size, the alignment and, for `r`, the new pointer, each as `u32`.
+#[cfg_attr(not(feature = "ha-fit"), allow(dead_code))]
+pub mod trace {
+    use std::fs::File;
+    use std::io::Write;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+    static ON: AtomicBool = AtomicBool::new(false);
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    static OUT: Mutex<Option<File>> = Mutex::new(None);
+    const CAP: usize = 1 << 20;
+    static mut BUF: [u8; CAP] = [0; CAP];
+    static mut LEN: usize = 0;
+
+    /// Start recording if `HA_FIT_ALLOC_TRACE` names a file.
+    pub fn start() {
+        let Some(path) = std::env::var_os("HA_FIT_ALLOC_TRACE") else {
+            return;
+        };
+        *OUT.lock().unwrap() = Some(File::create(path).expect("trace file"));
+        ON.store(true, Relaxed);
+    }
+
+    /// Mark the heap at rest.
+    pub fn mark() {
+        record(b'm', 0, 0, 0, 0);
+    }
+
+    /// Stop recording and flush.
+    pub fn end() {
+        if !ON.swap(false, Relaxed) {
+            return;
+        }
+        flush();
+        *OUT.lock().unwrap() = None;
+    }
+
+    #[allow(static_mut_refs)]
+    fn flush() {
+        // SAFETY: single engine thread; BUSY keeps the allocator from recording meanwhile.
+        unsafe {
+            if let Some(f) = OUT.lock().unwrap().as_mut() {
+                let _ = f.write_all(&BUF[..LEN]);
+            }
+            LEN = 0;
+        }
+    }
+
+    #[allow(static_mut_refs)]
+    pub(super) fn record(op: u8, ptr: usize, size: usize, align: usize, new: usize) {
+        if !ON.load(Relaxed) || BUSY.swap(true, Relaxed) {
+            return;
+        }
+        // SAFETY: as in `flush`.
+        unsafe {
+            if LEN + 17 > CAP {
+                flush();
+            }
+            BUF[LEN] = op;
+            for (i, v) in [ptr, size, align, new].into_iter().enumerate() {
+                BUF[LEN + 1 + 4 * i..LEN + 5 + 4 * i].copy_from_slice(&(v as u32).to_le_bytes());
+            }
+            LEN += 17;
+        }
+        BUSY.store(false, Relaxed);
     }
 }
 

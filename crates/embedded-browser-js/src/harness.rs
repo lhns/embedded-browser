@@ -546,6 +546,8 @@ pub fn run_with(
     let apis = Rc::new(RefCell::new(BTreeSet::<String>::new()));
     let mstats = Rc::new(RefCell::new(ModuleStats::default()));
 
+    #[cfg(feature = "js-compact-arena")]
+    let pages = crate::alloc::pages::PageDefaults::set(&counter);
     let rt = match Runtime::new_with_alloc(CountingAllocator(counter.clone())) {
         Ok(rt) => rt,
         Err(e) => {
@@ -553,6 +555,8 @@ pub fn run_with(
             return out;
         }
     };
+    #[cfg(feature = "js-compact-arena")]
+    drop(pages);
     rt.set_max_stack_size(opts.stack);
     let deadline = Instant::now() + opts.wall_limit;
     rt.set_interrupt_handler(Some(Box::new(move || Instant::now() > deadline)));
@@ -587,6 +591,8 @@ pub fn run_with(
             return out;
         }
     };
+    #[cfg(feature = "js-compact-arena")]
+    debug_assert!(counter.arena_pages() > 0, "the runtime took no arena pages");
     // Every compile from here on goes through the lazy writer (ADR 0018). The runtime calls
     // the hook only while compiling, so `_lazy` may drop before it.
     #[cfg(feature = "js-lazy-functions")]
