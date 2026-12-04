@@ -272,7 +272,7 @@ fn reloads(cfg: &BenchConfig, r: &mut Report) {
     let body_ns = reload_us * 1000 / m.bodies;
     let kb_ns = reload_us * 1000 * 1024 / m.bytes.max(1);
     r.line(&format!(
-        "reload {} bodies, {} B: resident {} ms, evicted {} ms, reload {} ms,          {:.1} us per body, {:.1} us per KiB",
+        "reload {} bodies, {} B: resident {} ms, evicted {} ms, reload {} ms, {:.1} us per body, {:.1} us per KiB",
         m.bodies,
         m.bytes,
         ms(m.warm),
@@ -283,7 +283,7 @@ fn reloads(cfg: &BenchConfig, r: &mut Report) {
     ));
     if cfg.speed_lines {
         r.raw(&format!(
-            "speed: page=js-reload reload_us={reload_us} warm_us={} bodies={} bytes={}              body_ns={body_ns} kb_ns={kb_ns}",
+            "speed: page=js-reload reload_us={reload_us} warm_us={} bodies={} bytes={} body_ns={body_ns} kb_ns={kb_ns}",
             us(m.warm),
             m.bodies,
             m.bytes,

@@ -196,6 +196,7 @@ Until now nothing in this suite read an evicted function body back from a store:
 - **Measured:** every function is called once, then a pass with every body resident (`warm_us`) and a pass after evicting all of them (753 bodies read again); `reload_us` is the difference, so the functions' own run time is left out. The line also gives `bodies`, the record `bytes` read, and the time per body (`body_ns`) and per KiB (`kb_ns`).
 - **Gated:** `reload_us` and `warm_us` of page `js-reload` with a **5 %** limit (`PAGE_MAX_RISE` in the gate script) instead of 15 %, and the 0.5 M floor. The workload is fixed, so `reload_us` is the time per body; per KiB is reported but not gated, since moving bytes into the record makes records longer and can make the time per KiB fall while a reload gets slower.
 - **Baseline:** the `[js-reload]` section was added by hand from the CI run (`--write` would rewrite every page).
+- **First P4 figures** (QEMU instruction counts, 1 us = 1000 instructions): 753 bodies and 429 623 B of records read again per pass. `reload_us` = 18 189 (18.2 M instructions): **24.2 k instructions per body and 43.4 k per KiB**, 45 to 91 us per body at 400 MHz and IPC 1.0 to 0.5. The resident pass (`warm_us`) is 21 550. 5 % of `reload_us` is 0.91 M, above the 0.5 M floor.
 
 ## Open
 
