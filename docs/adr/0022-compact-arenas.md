@@ -21,8 +21,8 @@ Date: 2026-12-03
 
 ## Consequences
 - **Measured** ([docs/js/compact-arenas.md](../js/compact-arenas.md)): Home Assistant composed, replayed through ESP-IDF's TLSF, −1.27 MB in use at 125 entities (peak 27.37 MB) and −1.33 MB at 500 (28.60 MB), and 1.3 MB less address space; smallest passing page budget 1 to 1.5 MB lower. Less than the 1.7 MB estimate: strings, BigInts and modules keep a 4-byte `ref_count`.
-- **Small pages can grow:** a chunk stays while any of its pages is in use, and its free pages serve only arenas. On the J2 corpus Tasmota ends 106 KB larger; the others are within ±15 KB or smaller.
-- **Speed on par:** on the P4 in QEMU compiling is 1.0–1.6 % faster and event phases 1.3–1.7 % slower (instruction counts); x86_64 callgrind −2.1 % to +0.4 %, once each allocator call looks a block up only once. P4 flash +1.4 KB.
+- **Small pages can grow:** a chunk stays while any of its pages is in use, and its free pages serve only arenas. On the J2 corpus Tasmota ends 106 KB larger (peak +15 KB, 4 %); the others are within ±15 KB or smaller. Its end heap keeps 25 arena pages under 10 % used, which hold 11 chunks with 18 free pages (72 KB); the remaining 28 KB is those sparse pages. No empty page or chunk is held. The fix would be in the fork's block placement (fill a class's fullest page first so sparse ones empty), not taken here.
+- **Speed on par:** on the P4 in QEMU compiling is 1.1–1.3 % faster and event phases 1.3–1.7 % slower (instruction counts); x86_64 callgrind −2.1 % to +0.4 %, once each allocator call looks a block up only once. P4 flash +2.5 KB.
 - **4-byte size classes on 32-bit** would save another 0.15 MB on Home Assistant; not taken, as blocks holding 8-byte values would then be only 4-aligned.
 - The allocator's hot paths change: freeing reads the page map (two or three loads) instead of the header in front of the block.
 - The fork carries one more patch to keep up to date: about 500 lines in `quickjs.c`, under `#ifdef QJS_COMPACT_ARENA` except small wrappers that report each block's charge.

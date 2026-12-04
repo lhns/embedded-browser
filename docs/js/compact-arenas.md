@@ -10,8 +10,8 @@ Date: 2026-12-03. Design: [ADR 0022](../adr/0022-compact-arenas.md). Code: the l
 - **The yardstick** (requested bytes priced per block, the meter's view): 125 entities peak 28.45 → 27.18 MB, 500 entities 29.73 → 28.40 MB; smallest passing `page_heap` 31.5 → 30.5 and 33 → 31.5 MB. At 500 entities the page is 1.2 MB under the 29.6 MB line at its peak, where it was 0.1 MB over.
 - **Pages come from 16 KB chunks.** The first version asked for each 4 KB page aligned to 4 KB. TLSF serves that from a free block of twice the size and leaves a hole of up to 4 KB in front, which only small blocks can fill. Replayed, Home Assistant then needed 39.4 MB of address space for 26.9 MB in use: more than the P4's 32 MB of PSRAM.
 - **Less than the 1.7 MB estimate:** strings, BigInts and modules still need a 4-byte `ref_count`, and GC objects keep their 8 bytes in the object. What goes is the header on everything else and the rounding it caused.
-- **J2 corpus (wasm32):** peaks −5 KB (dashboard), +15 KB (Tasmota), −9 KB (ESPHome), −58 KB (htmx).
-- **Speed:** on par. P4 in QEMU: compiling −1.0 to −1.6 %, htmx's and the dashboard's event phases +1.3 to +1.7 % (instruction counts). x86_64 callgrind: −2.1 % on an allocation-heavy script, −0.8 % compiling htmx, +0.4 % on QuickJS's `test_builtin.js`. P4 flash +1.4 KB.
+- **J2 corpus (wasm32):** peaks −5 KB (dashboard), +15 KB (Tasmota), −9 KB (ESPHome), −58 KB (htmx). Tasmota ends 106 KB higher: sparse arena pages hold part-used chunks (below).
+- **Speed:** on par. P4 in QEMU: compiling −1.1 to −1.3 %, htmx's and the dashboard's event phases +1.3 to +1.7 % (instruction counts). x86_64 callgrind: −2.1 % on an allocation-heavy script, −0.8 % compiling htmx, +0.4 % on QuickJS's `test_builtin.js`. P4 flash +2.5 KB.
 - **Correctness:** QuickJS-ng's `tests.conf` and the test262 fast subset give the same results as stock, plain, with every script lazy (forced) and with every body evicted at each GC (stressed), and under ASan with no report, with the arenas bypassed and with them kept and their free blocks poisoned. Our crate's tests pass with the feature on and off.
 
 ## What changed
@@ -66,7 +66,11 @@ The yardstick of [ha-fit.md](ha-fit.md): the same tapes and scenario, wasm32 in 
 | htmx | 858 291 / 799 987 B | 746 603 / 748 675 B |
 
 - Bodies read and headers are the same in both, and every item completes without errors.
-- **Tasmota ends 106 KB higher** (aligned pages one by one: +28 KB; 8-page chunks: +122 KB). Its heap ends with many part-used chunks, which the meter counts whole; on these small pages that outweighs the header saving. Not looked into further: a few hundred KB is far from any budget on the P4, and the J2 caps in CI pass.
+- **Tasmota ends 106 KB higher** (aligned pages one by one: +28 KB; 8-page chunks: +122 KB); its peak is 15 KB (4 %) higher. With header arenas its heap drops 94 KB from the peak by the end; with chunks it stays. The cause, counted at the end after the GC:
+  - **Sparse pages:** 25 of its 162 arena pages are less than 10 % used (the dashboard: 8 of 151), each held by a few live blocks of one size class; QuickJS returns every empty page (none is held empty).
+  - **Part-used chunks:** those pages keep 11 of its 45 chunks alive with 18 free pages between them (72 KB; dashboard 1, ESPHome 3, htmx 17). No chunk is held empty: one is freed with its last page. A free page serves the next arena page, never a large block; a part-used chunk holds at most 3.
+  - The rest (+28 KB) is the sparse pages themselves, as with pages one by one.
+  - Not fixed: the pool cannot return part of a chunk, and the lever is where the fork places blocks (filling the fullest page of a class so sparse ones empty), a change to the allocator's hot path with its own ASan and speed runs. A follow-up if a small page's end heap matters; the J2 caps in CI pass.
 
 ## Speed
 
@@ -79,19 +83,19 @@ The yardstick of [ha-fit.md](ha-fit.md): the same tapes and scenario, wasm32 in 
 | `tests/test_builtin.js` | 26 403 282 | 26 509 030 | +0.4 % |
 
 - The first version looked a block up twice per free (its charge, then the free) through the 64-bit tree: +22 % on the allocation-heavy script. One lookup per call and the leaf cache took that back.
-- **P4** (measured with the first version, pages aligned one by one; the chunks change only how often Rust's allocator is called) (CI `cross-p4`: `js-bench` in QEMU with `-icount shift=0`, so a printed ms is a million guest instructions; this PR's run against the base branch's, `ha-fit` at 84f7584):
+- **P4** (CI `cross-p4`: `js-bench` in QEMU with `-icount shift=0`, so a printed ms is a million guest instructions; the PR at 7dae2df merged into `main` at 47486da, against `main`'s own run there):
 
 | | base | compact arenas | change |
 |---|---|---|---|
 | dashboard: compile / run / events | 1.9 / 0.8 / 60.8 | 1.8 / 0.8 / 61.6 | events +1.3 % |
-| htmx: compile / run / events | 38.3 / 1.8 / 575.3 | 37.7 / 1.8 / 585.1 | compile −1.6 %, events +1.7 % |
-| cold compile, 104 400 B | 92.7 | 91.8 | −1.0 % |
+| htmx: compile / run / events | 38.3 / 1.8 / 575.3 | 37.8 / 1.8 / 585.3 | compile −1.3 %, events +1.7 % |
+| cold compile, 104 400 B | 92.7 | 91.7 | −1.1 % |
 | bytecode load, 134 087 B | 5.5 | 5.5 | |
-| dashboard peak / end | 299 598 / 279 193 B | 284 497 / 270 049 B | −15 / −9 KB |
-| htmx peak / end | 870 643 / 738 667 B | 761 115 / 692 123 B | −110 / −47 KB |
-| idle runtime | 151 664 B | 149 872 B | |
+| dashboard peak / end | 299 598 / 279 193 B | 272 585 / 269 689 B | −27 / −10 KB |
+| htmx peak / end | 870 643 / 738 667 B | 798 195 / 732 275 B | −72 / −6 KB |
+| idle runtime | 151 664 B | 149 680 B | |
 
-- The page speed suite stays within its 15 % gate. Flash: the P4 `js` image grows by 1 376 B.
+- The page speed suite stays within its 15 % gate. Flash: the P4 `js` image grows by 2 480 B.
 
 ## Correctness
 

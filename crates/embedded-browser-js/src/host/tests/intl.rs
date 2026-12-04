@@ -915,8 +915,15 @@ fn instances_survive_collection_and_cycles() {
     );
     let after = p.b.host_mut().stats().unwrap().heap;
     eprintln!("cycles: heap {before} -> {after}");
-    assert!(after <= before + 2048, "{before} -> {after}");
+    assert!(after <= before + 2048 + CHUNK, "{before} -> {after}");
 }
+
+/// Compact arenas meter arena pages whole, in chunks of this many bytes, so a heap delta can
+/// round up by a chunk.
+#[cfg(feature = "js-compact-arena")]
+const CHUNK: usize = crate::alloc::pages::CHUNK_PAGES * 4096;
+#[cfg(not(feature = "js-compact-arena"))]
+const CHUNK: usize = 0;
 
 // ---- the heap ----
 
@@ -954,18 +961,18 @@ fn no_heap_per_zone() {
         "heap: base {base}, after one formatter {one}, {zones} formatters alive {alive} ({} per formatter), dropped {first}, again {all}; {live:?}",
         (alive - one) / zones
     );
-    assert!(one <= base + 4096, "one reused formatter: {base} -> {one}");
-    // Compact arenas meter a page chunk whole while any page of it is in use, so the first
-    // round's one-time growth can round up by a chunk.
-    #[cfg(feature = "js-compact-arena")]
-    let chunk = crate::alloc::pages::CHUNK_PAGES * 4096;
-    #[cfg(not(feature = "js-compact-arena"))]
-    let chunk = 0;
     assert!(
-        first <= one + 8192 + chunk,
+        one <= base + 4096 + CHUNK,
+        "one reused formatter: {base} -> {one}"
+    );
+    assert!(
+        first <= one + 8192 + CHUNK,
         "{zones} formatters dropped: {one} -> {first}"
     );
-    assert!(all <= first + 1024, "second round: {first} -> {all}");
+    assert!(
+        all <= first + 1024 + CHUNK,
+        "second round: {first} -> {all}"
+    );
     // A formatter is a small object, not a decoded zone.
     assert!(
         (alive - one) / zones < 1024,
@@ -985,7 +992,12 @@ fn the_install_costs_little() {
 }
 
 /// The install cost measured (14.1 KB on the host, of a 286 KB page heap) plus a margin.
+#[cfg(not(feature = "js-compact-arena"))]
 const INSTALL_BOUND: usize = 20 * 1024;
+/// With compact arenas a small install rounds up further: a partly used page per size class
+/// (22.2 KB with pages metered one by one), then chunks (34.6 KB).
+#[cfg(feature = "js-compact-arena")]
+const INSTALL_BOUND: usize = 20 * 1024 + 2 * CHUNK;
 
 #[test]
 fn the_zone_table_is_not_copied() {
