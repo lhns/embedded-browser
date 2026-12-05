@@ -186,6 +186,9 @@ pub(crate) struct DomState {
     /// `settle`. `laid_at_call` is what `room` was computed with.
     pub laid: usize,
     pub laid_at_call: usize,
+    /// Whether `laid` holds the renderer's glyph base (the page shows a glyph): a later cut's
+    /// note needs less room then (`cost::note_room`).
+    pub laid_glyphs: bool,
     /// Charge changes so far, and the count at the last recount: no recount without a change.
     pub changes: u64,
     pub settled_at: u64,
@@ -254,7 +257,17 @@ enum Refusal {
 #[derive(Default)]
 pub(crate) struct Refusals {
     seen: u8,
-    pub lines: Vec<crate::script::LogLine>,
+    lines: Vec<crate::script::LogLine>,
+    /// The kind of the last refusal, if it logged a line (`Dom::withdraw_refusal`).
+    last: Option<u8>,
+}
+
+impl Refusals {
+    /// The lines logged since the last take.
+    pub fn take(&mut self) -> Vec<crate::script::LogLine> {
+        self.last = None;
+        std::mem::take(&mut self.lines)
+    }
 }
 
 impl DomState {
@@ -357,8 +370,12 @@ impl DomState {
         let slot = id.as_u64() as u32;
         self.top = self.top.max(slot);
         if slot > self.slab_top {
+            let spare = cost::slab_spare(self.parsed + self.slab_extra, self.parsed);
             self.slab_extra += (slot - self.slab_top) as usize;
             self.slab_top = slot;
+            // A buffer this grew: its spare slots count from now, not from the next recount.
+            let grown = cost::slab_spare(self.parsed + self.slab_extra, self.parsed);
+            self.laid += grown.saturating_sub(spare);
         }
     }
 
@@ -675,13 +692,26 @@ impl DomFacade<'_> {
             return;
         }
         let st = &mut *self.st;
-        let before = (st.detached, st.written_connected, st.fresh, st.laid);
+        let before = (
+            st.detached,
+            st.written_connected,
+            st.fresh,
+            st.laid,
+            st.laid_glyphs,
+        );
         let total = st.charge() + st.laid;
         st.recount(self.doc);
-        st.laid =
-            cost::settled_cost(self.doc) + cost::slab_cost(st.parsed + st.slab_extra, self.doc);
+        let (laid, glyphs) = cost::settled_cost(self.doc);
+        st.laid = laid + cost::slab_cost(st.parsed + st.slab_extra, st.parsed, self.doc);
+        st.laid_glyphs = glyphs;
         if st.charge() + st.laid > total {
-            (st.detached, st.written_connected, st.fresh, st.laid) = before;
+            (
+                st.detached,
+                st.written_connected,
+                st.fresh,
+                st.laid,
+                st.laid_glyphs,
+            ) = before;
         }
         st.sync();
         st.settled_at = st.changes;
@@ -701,13 +731,22 @@ impl DomFacade<'_> {
     /// Log a refused write, the first of its kind on this page, and give the error.
     fn refuse(&self, kind: Refusal, detail: String) -> DomError {
         let mut r = self.st.refusals.borrow_mut();
+        r.last = None;
         if r.seen & kind as u8 == 0 {
             r.seen |= kind as u8;
+            r.last = Some(kind as u8);
             r.lines.push(crate::script::LogLine::new(
                 crate::script::LogLevel::Warn,
                 format!("script write refused, {detail}"),
             ));
         }
+        DomError::HeapExhausted
+    }
+
+    /// A refusal that logs nothing: a retry that then succeeds must not withdraw an earlier
+    /// refusal's line.
+    fn exhausted(&self) -> DomError {
+        self.st.refusals.borrow_mut().last = None;
         DomError::HeapExhausted
     }
 
@@ -1153,8 +1192,21 @@ impl Dom for DomFacade<'_> {
             return Ok(());
         }
         let id = id_of(node);
-        let old = self.attr(node, name).map_or(0, |v| v.len() + name.len());
-        self.charge_written(id, old, name.len() + value.len())?;
+        let old = self.attr(node, name).map(|v| v.len() + name.len());
+        // A new attribute on a detached element may grow its attribute vector, which its
+        // charge holds (`cost::detached_cost`); laid-out elements' weights include theirs.
+        let growth = match old {
+            None if !self.connected(id) => self.node(node).map_or(0, cost::attr_growth),
+            _ => 0,
+        };
+        if growth > 0 {
+            self.room_for(growth)?;
+        }
+        self.charge_written(id, old.unwrap_or(0), name.len() + value.len())?;
+        if growth > 0 {
+            self.st.detached += growth;
+            self.sync();
+        }
         self.doc.mutate().set_attribute(id, qual(name), value);
         self.st.mutated = true;
         #[cfg(feature = "js-modules")]
@@ -1482,6 +1534,14 @@ impl Dom for DomFacade<'_> {
         Ok(())
     }
 
+    fn withdraw_refusal(&mut self) {
+        let r = self.st.refusals.get_mut();
+        if let Some(kind) = r.last.take() {
+            r.lines.pop();
+            r.seen &= !kind;
+        }
+    }
+
     fn release(&mut self, node: NodeHandle) -> bool {
         let Some(n) = self.node(node) else {
             return false;
@@ -1690,9 +1750,10 @@ impl Dom for DomFacade<'_> {
         } else {
             ShadowRootMode::Closed
         };
-        let root = match self.doc.mutate().attach_shadow(id, mode) {
+        let attached = self.doc.mutate().attach_shadow(id, mode);
+        let root = match attached {
             Ok(root) => root,
-            Err(ShadowError::TooManySheets) => return Err(DomError::HeapExhausted),
+            Err(ShadowError::TooManySheets) => return Err(self.exhausted()),
             Err(_) => return Err(DomError::Hierarchy),
         };
         self.st.note_slot(root);
@@ -1762,11 +1823,8 @@ impl Dom for DomFacade<'_> {
     fn sheet_new(&mut self) -> Result<SheetHandle, DomError> {
         self.st.reconcile_sheets(self.doc);
         self.room_for(cost::sheet_cost(0))?;
-        let id = self
-            .doc
-            .mutate()
-            .create_sheet()
-            .map_err(|_| DomError::HeapExhausted)?;
+        let created = self.doc.mutate().create_sheet();
+        let id = created.map_err(|_| self.exhausted())?;
         let handle = self.st.next_sheet;
         self.st.next_sheet += 1;
         let charge = cost::sheet_cost(0);
@@ -1832,7 +1890,7 @@ impl Dom for DomFacade<'_> {
             _ => return Err(DomError::Hierarchy),
         };
         if sheets.len() > blitz_dom::shadow::MAX_ADOPTED_SHEETS {
-            return Err(DomError::HeapExhausted);
+            return Err(self.exhausted());
         }
         let mut ids = Vec::with_capacity(sheets.len());
         for &s in sheets {

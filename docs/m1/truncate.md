@@ -7,7 +7,7 @@ A page that would not fit the engine heap is cut short, not rejected, and ends w
 - **Budget:** `Limits::page_heap` is 9 MB (12 MB engine heap = 2.0 MB fixed + 9 MB + 1 MB margin). `Limits::dom_nodes` (20 000) is a backstop stop. `Limits::js_heap` (1.5 MB) is held back from `page_heap` on pages whose scripts run.
 - **Parse:** html5ever runs in chunks (Blitz fork `from_html_until`) and stops when a cheap bound on the parsed and styled tree reaches the budget: 770 B per node, 2 B per text byte, 790 B per inline CSS rule, plus the larger of the document's bytes and the stylesheet reserve (1.25 MB); or when `dom_nodes` is reached.
 - **Cut:** at the first resolve, once linked stylesheets (and other subresources, or 2 s) are in, Stylo styles the tree and `cost.rs` walks it in document order. It cuts at the block that holds the first node over the budget, drops the rest, appends the note and lays out once. Every later resolve checks again.
-- **Styled bound weights (bytes):** node that makes nothing 380; shown inline element 1610; shown box 2910; `::before`/`::after` 980; whitespace-only text node 280; shown text byte 41; text node over 16 KB, 87 per byte of its size rounded up to a power of two, less 16 KB; CSS rule 790; decoded image pixel 4. Reserves: images 1 MB, stylesheets 1.25 MB.
+- **Styled bound weights (bytes):** node that makes nothing 380; shown inline element 1610; shown box 2910; `::before`/`::after` 980; whitespace-only text node 280; shown text byte 41; per byte of the longest block's text 48; per byte of the 48 longest unbreakable lines over 256 B 80; per distinct glyph (font, size, character) 2600, plus 96 KB once for any and 6 per shown text byte up to 256 KB (docs/js/budget-gap.md); CSS rule 790; decoded image pixel 4. Reserves: images 1 MB, stylesheets 1.25 MB.
 - **Text wins:** stylesheets and images that would pass the budget are dropped or get the grey placeholder.
 - **Navigation:** the old document is freed when a navigation starts, so the old page does not overlap the new bytes.
 - **Gate (CI run 46639853015, main 2e3646b, 2026-12-01, wasm32-wasip1, caps 12 MB engine / 18 MB total):** every page passes. Real and generated pages that are cut peak at 3.6 to 10.65 MB engine heap (highest `heap-cap-pseudo`, 10.65 MB), device total at most 14.28 MB; with the keyboard shown the heaviest page twice is 11.51 MB engine, 15.13 MB total. Full table: docs/m1/heap.md.
@@ -371,7 +371,10 @@ The cut moves from the parse to the styled tree. Both steps count things, never 
 | `::before` or `::after` | 980 |
 | text node of only whitespace | 280 |
 | shown text byte | 41 |
-| text node over 16 KB: per byte of its length rounded up to a power of two, less 16 KB | 87 |
+| per byte of the longest block's text, in all its text nodes | 48 |
+| per byte of the 48 longest lines over 256 B with no break opportunity | 80 |
+| per shown text byte, up to 256 KB (glyphs on screen) | 6 |
+| per distinct glyph (font, size, character) in shown text; 96 KB once for any (past a font's first 16 KB of ASCII, all 94 printable count) | 2600 |
 | CSS rule, inline or linked | 790 |
 | decoded image pixel | 4 |
 
@@ -387,9 +390,9 @@ The cut moves from the parse to the styled tree. Both steps count things, never 
   - Images that arrive before the cut are held, with their encoded bytes charged, and delivered after it.
   - With every subresource in, the cut holds back only what the held images decode to, up to the 1 MB image reserve, and no stylesheet reserve.
   - Text still wins: past the budget, images get the grey placeholder as before.
-- **Long text in steps:** a single `<pre>`'s buffers double.
-  - Charged linearly per byte, a 68 KB `<pre>` cut to fit 9 MB peaked at 11.94 MB, just past the 64 KB step.
-  - Rounded up to a power of two, it is cut at 63 KB and peaks at 8.80 MB.
+- **Long text:** layout keeps scratch sized to the longest block it laid out.
+  - Earlier builds' buffers doubled in steps: charged linearly per byte, a 68 KB `<pre>` cut to fit 9 MB peaked at 11.94 MB, just past the 64 KB step. That term (87 B a byte past 16 KB, rounded up to a power of two) was charged per text node, then per block.
+  - On wasm32 today one block holds 84 B a byte at any length from 1 KB to 256 KB, without steps, and the same bytes in many blocks 38: the term is now 48 B per byte of the longest block (docs/js/budget-gap.md).
 
 ### The node slab
 

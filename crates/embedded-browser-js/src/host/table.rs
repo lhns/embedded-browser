@@ -554,9 +554,14 @@ fn read<'js>(ctx: &Ctx<'js>, this: &Value<'js>, read: Read) -> Result<Value<'js>
     }
 }
 
-/// A facade write that the page's budget refused is retried once after a GC: the JS heap may
-/// hold garbage the page can use (the shared budget, docs/js/j2-design.md section 4). The
-/// collection runs here, outside the core's call.
+/// A facade write that the page's budget refused is retried once, after a sweep of the
+/// detached trees no wrapper reaches and, paced, a GC: the JS heap may hold garbage the page
+/// can use (the shared budget, docs/js/j2-design.md section 4). The collection runs here,
+/// outside the core's call. A retry that succeeds withdraws the refusal's log line.
+///
+/// The collection is paced like QuickJS's own: only once the meter has grown by half the
+/// scripts' slack (a sixteenth of the heap, at least 32 KB) since the last one here, so a
+/// page that catches refused writes in a loop does not collect at every one.
 pub(crate) fn retrying<T>(
     ctx: &Ctx,
     mut op: impl FnMut() -> Result<Option<DomResult<T>>>,
@@ -565,24 +570,53 @@ pub(crate) fn retrying<T>(
     if !matches!(r, Some(Err(DomError::HeapExhausted))) {
         return Ok(r);
     }
-    // SAFETY: the runtime is alive; a collection may run from inside a native function.
-    unsafe { qjs::JS_RunGC(qjs::JS_GetRuntime(ctx.as_raw().as_ptr())) };
-    // The detached trees whose wrappers the collection freed give their charge back.
+    let s = bind::shared(ctx)?;
+    // One collection per entry batch, then one each time the heap has grown half a slack
+    // since: a page catching refusals in a loop does not collect at each. Bytes freed without
+    // a collection (reference counts) lower the mark too.
+    let used = s.meter.used();
+    let due = match s.retry_gc_at.get() {
+        None => true,
+        Some(at) => {
+            let at = at.min(used);
+            s.retry_gc_at.set(Some(at));
+            used >= at + embedded_browser::js_slack(at) / 2
+        }
+    };
+    if due {
+        // SAFETY: the runtime is alive; a collection may run from inside a native function.
+        unsafe { qjs::JS_RunGC(qjs::JS_GetRuntime(ctx.as_raw().as_ptr())) };
+        s.retry_gc_at.set(Some(s.meter.used()));
+        #[cfg(test)]
+        COLLECTIONS.with(|r| r.set(r.get() + 1));
+    }
+    // The detached trees whose wrappers are gone give their charge back.
     bind::sweep_now(ctx);
     #[cfg(test)]
     RETRIES.with(|r| r.set(r.get() + 1));
-    op()
+    let r = op()?;
+    if matches!(r, Some(Ok(_))) {
+        bind::dom(ctx, |cx| cx.dom.withdraw_refusal())?;
+    }
+    Ok(r)
 }
 
 #[cfg(test)]
 thread_local! {
     static RETRIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static COLLECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Writes retried after a GC on this thread, for tests.
+/// Writes retried on this thread, for tests.
 #[cfg(test)]
 pub(crate) fn retries() -> usize {
     RETRIES.with(|r| r.get())
+}
+
+/// Collections a retry ran on this thread, for tests.
+#[cfg(test)]
+pub(crate) fn retry_collections() -> usize {
+    COLLECTIONS.with(|r| r.get())
 }
 
 fn write<'js>(ctx: &Ctx<'js>, this: &Value<'js>, write: Write, v: Value<'js>) -> Result<()> {

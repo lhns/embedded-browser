@@ -440,7 +440,11 @@ impl Engine {
             charge: self.js.dom.charge(),
             css_reserve: self.css_reserve,
             js_reserve: self.js.reserve,
-            note: crate::cost::NOTE,
+            note: if self.cut.as_ref().is_some_and(|c| c.noted) {
+                0
+            } else {
+                crate::cost::note_room(self.js.dom.laid_glyphs)
+            },
             js_used: used,
             js_limit: self.meter.limit(),
             slack: if self.js.ran {
