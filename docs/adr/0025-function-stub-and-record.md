@@ -1,6 +1,6 @@
 # 0025. A lazy function is a stub plus a record
 
-Status: Proposed
+Status: Accepted (chunk 1 built, 2026-12-04)
 Date: 2026-12-04
 Extends: [ADR 0018](0018-lazy-function-bodies.md). Design and measured bounds: [docs/js/code-to-store.md](../js/code-to-store.md).
 
@@ -27,6 +27,7 @@ Extends: [ADR 0018](0018-lazy-function-bodies.md). Design and measured bounds: [
   - with the atom flag below, the strings of the atoms the record uses.
   - For a lazy function the record is one block allocated at load: the record struct, `vardefs`, the code and the line table. The pool array is a separate block, because it can outlive the record.
   - A function without a locator (the top level, direct eval) is one block (stub, closure variables, record, pool, code) and is never evicted.
+    - As built (chunk 1): that holds for functions compiled from source or read from stock bytecode. A top level read from a sized record (a lazy script's or module's) has its stub, record and pool as three blocks like any lazy function, because the record's sizes are only known once its body is read. 246 such bodies at the ha-fit peak, 18 KB in all.
 - **Give-back rule (identity).** At eviction the record is freed, with every pool entry it may drop.
   - **Primitives always.** Strings, numbers and BigInts have no identity, so dropping the pool's reference is never visible.
   - **An object only if nothing else holds it, strongly or weakly.** That is a reference count of 1 (the pool's own) and no weak reference (`first_weak_ref == NULL`: no `WeakMap` or `WeakSet` key, no `WeakRef` or `FinalizationRegistry` target).
@@ -59,5 +60,5 @@ Extends: [ADR 0018](0018-lazy-function-bodies.md). Design and measured bounds: [
   - the atoms depend on their speed.
 - **Calls get one more pointer load** (the record behind the stub). The JS corpus's event times in `cross-p4` (not gated) show it. Reloads also rebuild the pool entries that were given back, where today they skip the pool, and the reload bench measures that.
 - About 200 `b->field` sites in `quickjs.c` change, all under `QJS_LAZY_FUNCTIONS`. With the define off, the C is stock.
-- `Function.prototype.fileName`, `lineNumber` and `columnNumber` (fork getters) load the record.
+- `Function.prototype.fileName`, `lineNumber` and `columnNumber` (fork getters) load the record, so on an evicted function they can now throw (the store unreadable, or out of memory), where they only read the header before.
 - Old store entries compile once more after the update.

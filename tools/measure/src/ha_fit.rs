@@ -562,6 +562,12 @@ pub fn page(args: &[String]) {
     run_for(&mut b, &mut clock, 150_000.0);
     fill_strips(&mut b, &mut fb, w);
     eval(&mut b, &mut clock, STATE_JS);
+    // Cumulative counts (`bodies read`) after the load and the push: the reads per push and tap
+    // are the differences to the next line (docs/js/code-to-store.md, the gates).
+    println!(
+        "ha-fit-pressure-at load {}",
+        b.host().pressure().unwrap_or_default()
+    );
     if let Some(f) = std::env::var_os("HA_FIT_PROBE") {
         let src = std::fs::read_to_string(f).expect("HA_FIT_PROBE");
         eval(&mut b, &mut clock, &src);
@@ -571,6 +577,10 @@ pub fn page(args: &[String]) {
     fill_strips(&mut b, &mut fb, w);
     shot(&fb, w, h, "push");
     eval(&mut b, &mut clock, STATE_JS);
+    println!(
+        "ha-fit-pressure-at push {}",
+        b.host().pressure().unwrap_or_default()
+    );
     eval(&mut b, &mut clock, TAP_JS);
     run_for(&mut b, &mut clock, 10_000.0);
     fill_strips(&mut b, &mut fb, w);

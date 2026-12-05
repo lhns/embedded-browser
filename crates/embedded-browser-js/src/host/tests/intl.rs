@@ -915,7 +915,8 @@ fn instances_survive_collection_and_cycles() {
     );
     let after = p.b.host_mut().stats().unwrap().heap;
     eprintln!("cycles: heap {before} -> {after}");
-    assert!(after <= before + 2048 + CHUNK, "{before} -> {after}");
+    // Pages are metered in chunks, so `before` and `after` can each sit a chunk off.
+    assert!(after <= before + 2048 + 2 * CHUNK, "{before} -> {after}");
 }
 
 /// Compact arenas meter arena pages whole, in chunks of this many bytes, so a heap delta can
