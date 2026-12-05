@@ -374,7 +374,7 @@ The cut moves from the parse to the styled tree. Both steps count things, never 
 | per byte of the longest block's text, in all its text nodes | 48 |
 | per byte of the 48 longest lines over 256 B with no break opportunity | 80 |
 | per shown text byte, up to 256 KB (glyphs on screen) | 6 |
-| per distinct glyph (font, size, character) in shown text; 96 KB once for any | 2600 |
+| per distinct glyph (font, size, character) in shown text; 96 KB once for any (past a font's first 16 KB of ASCII, all 94 printable count) | 2600 |
 | CSS rule, inline or linked | 790 |
 | decoded image pixel | 4 |
 

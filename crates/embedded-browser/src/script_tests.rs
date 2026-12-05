@@ -729,9 +729,28 @@ fn detached_nodes_are_charged_until_the_page_heap_is_exhausted() {
     assert_eq!(err, Some(DomError::HeapExhausted));
     // The slab's buffer doubles at 2 048 slots; the new one (4 096 slots) fits beside the rest,
     // and the heap runs out before it fills.
-    assert!((3900..4096).contains(&count), "{count} nodes");
+    assert!((3800..4096).contains(&count), "{count} nodes");
     // The charge is in the ledger once the page is checked again.
     assert!(b.engine.ledger() > count * 300, "{}", b.engine.ledger());
+}
+
+/// A flood refused just after it grew the slab's buffer: the new buffer's spare slots were
+/// charged when it grew, not at the next cut check, so that check finds the page fits.
+#[test]
+fn a_flood_that_grew_the_slab_is_not_cut() {
+    for kb in (2048..8192).step_by(128) {
+        let mut config = small();
+        config.limits.page_heap = kb << 10;
+        config.limits.dom_nodes = 1 << 16;
+        let b = with_dom_config(config, "<p>x</p><script>s</script>", |cx, _| {
+            let mut held = Vec::new();
+            while let Ok(n) = cx.dom.create_element("div") {
+                held.push(n);
+                assert!(held.len() < 100_000, "no limit");
+            }
+        });
+        assert_eq!(b.element_by_id(CUT_SHORT_ID), None, "{kb} KB");
+    }
 }
 
 #[test]
@@ -1045,8 +1064,11 @@ fn a_cut_after_scripts_ran_writes_the_note_without_a_figure() {
                     let Ok(t) = cx.dom.create_text(&format!("added paragraph {i}")) else {
                         break;
                     };
-                    cx.dom.insert_before(p, t, None).unwrap();
-                    cx.dom.insert_before(body, p, None).unwrap();
+                    if cx.dom.insert_before(p, t, None).is_err()
+                        || cx.dom.insert_before(body, p, None).is_err()
+                    {
+                        break;
+                    }
                 }
             }
         })),

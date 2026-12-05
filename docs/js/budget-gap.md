@@ -143,8 +143,20 @@ New floors, same bytes (real Shadow DOM build, composed configuration, wasm32, M
 At 125 entities the layout term grows 4.52 → 5.17 MB (glyphs 0.58: 187 in 10 fonts; the longest block is 59 B) and the note's room 0.18. The pass checks hold at both floors (refused 0, problems 0); at 28.0 (125) the node check fails. The shim build was not re-searched.
 
 Side effects:
-- The cut note's room (`cost::NOTE`) now holds its glyphs and the raster base: about 190 KB. The scripts' room leaves it out once the note is on the page (its layout terms hold it then).
+- The cut note's room (`cost::NOTE`) holds its 32 glyphs and the raster base: about 190 KB. The scripts' room leaves it out once the note is on the page (its layout terms hold it then), and leaves out the raster base while the page shows a glyph (`cost::note_room`): the base is charged once. The glyphs stay reserved, since page CSS can restyle the note into another font.
 - Tests resized with the honest charge: the `innerHTML` log test writes 200 lines, not 300 (300 hold 1.6 MB, too much for its 2 MB page with a copy), and the small page's detached flood stops at 2 048 slots, not 4 096.
+
+### The cut check's cost
+
+The glyph term made every cut check scan the shown text, and `find_cut` walks the page several times: the QEMU speed gate saw `cut_us` rise on text-heavy pages. Two changes:
+- **One text walk per check.** `layout_text` records the text terms after each node (`TextCosts`); `find_cut` and `last_block` reuse them and walk plain. Only the block a cut lands in is walked for text again.
+- **The scan saturates.** Past a font's first 16 KB of ASCII, all 94 printable characters count as its glyphs: never fewer than the text uses, at most 94 per font.
+
+Not taken: charging from Parley's shaped runs or glifo's outline cache. The first cut runs before any layout, so there are no runs to count, and the cache holds only what was drawn, not what the next render draws.
+
+HA's glyph weight was measured, not refit: the renderer holds 430 KB at 125 entities and 341 KB at 500 (wasm32), charged about 600 and 500 KB, about 1.7 KB a glyph. A lower weight would put `testpages/dashboard.html` under its bytes (its renderer keeps about 170 KB that is not glyphs), so 2 600 B stays.
+
+The scripts' running charge now counts a slab buffer they grew as it grows (`DomState::note_slot`), not at the next recount: until then its spare slots were missing, and a flood refused right after a growth left the next cut check over budget (`a_flood_that_grew_the_slab_is_not_cut`).
 
 ### Collecting before a refusal
 

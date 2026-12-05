@@ -370,8 +370,12 @@ impl DomState {
         let slot = id.as_u64() as u32;
         self.top = self.top.max(slot);
         if slot > self.slab_top {
+            let spare = cost::slab_spare(self.parsed + self.slab_extra, self.parsed);
             self.slab_extra += (slot - self.slab_top) as usize;
             self.slab_top = slot;
+            // A buffer this grew: its spare slots count from now, not from the next recount.
+            let grown = cost::slab_spare(self.parsed + self.slab_extra, self.parsed);
+            self.laid += grown.saturating_sub(spare);
         }
     }
 
