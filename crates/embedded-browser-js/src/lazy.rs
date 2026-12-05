@@ -58,6 +58,8 @@ pub struct LazyStats {
     pub evictions: u64,
     /// Bytes the loads read from their stores.
     pub bytes_read: u64,
+    /// Constant-pool entries given back with evicted bodies, read again on a reload.
+    pub given_back: u64,
 }
 
 unsafe extern "C" {

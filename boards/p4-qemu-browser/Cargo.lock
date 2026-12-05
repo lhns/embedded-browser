@@ -3665,4 +3665,4 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 [[patch.unused]]
 name = "rquickjs-sys"
 version = "0.14.0"
-source = "git+https://github.com/lhns/rquickjs?rev=38985639358925036f9d9193bdefedd9e49ac60f#38985639358925036f9d9193bdefedd9e49ac60f"
+source = "git+https://github.com/lhns/rquickjs?rev=860e59bc8ae23db42a9fd3ccfe594062e843ca52#860e59bc8ae23db42a9fd3ccfe594062e843ca52"
