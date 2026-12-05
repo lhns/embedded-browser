@@ -35,6 +35,10 @@ js-compact-arena = ["dep:rquickjs-sys", "rquickjs-sys/compact-arena"]
 # headers, constant pools, atoms and resident bodies for measurement tools. Off by default; with
 # it off the C code is not compiled in.
 js-code-census = ["js-lazy-functions", "rquickjs-sys/code-census"]
+# Each lazy function body carries the atoms it uses and interns them when it is read (the fork's
+# QJS_LAZY_RECORD_ATOMS, ADR 0025 chunk 3): the blob keeps no atom table, so atoms live only while
+# a stub or a loaded body uses them. Off by default: it costs reads (docs/js/code-to-store.md).
+js-lazy-record-atoms = ["js-lazy-functions", "rquickjs-sys/lazy-record-atoms"]
 # Web components in the J2 host (docs/js/j2-design.md section 19), each off by default and off
 # on the S3 (flash). `customElements`, reactions and `ElementInternals`:
 js-custom-elements = []

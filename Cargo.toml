@@ -46,4 +46,4 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # bodies out of RAM until their first call, and QJS_COMPACT_ARENA (with it, ADR 0022) drops the
 # arena's header per block. Without the feature the C is stock QuickJS-ng except that a tagged
 # template's raw strings share the cooked ones when equal (always on, no behaviour change).
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "38985639358925036f9d9193bdefedd9e49ac60f" }
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "0627276fb8505030747bd0dfee7b3bd5aabb4463" }
