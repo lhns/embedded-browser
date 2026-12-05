@@ -140,6 +140,8 @@ New floors, same bytes (real Shadow DOM build, composed configuration, wasm32, M
 | 125 | 27.5 → **28.5** | 26.46 / 26.74 | 26.24 |
 | 500 | 28.5 → **29.5** | | |
 
+On main after the lazy function bodies (#133), the same terms move the floors 26.0 → **26.5** (125 entities) and 27.0 → **28.0** (500); the cut-check changes below leave them there.
+
 At 125 entities the layout term grows 4.52 → 5.17 MB (glyphs 0.58: 187 in 10 fonts; the longest block is 59 B) and the note's room 0.18. The pass checks hold at both floors (refused 0, problems 0); at 28.0 (125) the node check fails. The shim build was not re-searched.
 
 Side effects:
