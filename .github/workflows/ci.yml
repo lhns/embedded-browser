@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [embedded-browser, windows-latest]
+        os: [${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -85,7 +85,7 @@ jobs:
           cargo clippy -p embedded-browser-sim --features window -- -D warnings
 
   roadmap:
-    runs-on: embedded-browser
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -100,7 +100,7 @@ jobs:
       - run: python design-skills/skills/tech-tree/scripts/check.py --config tech-tree.yaml
 
   deny:
-    runs-on: embedded-browser
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
@@ -108,7 +108,7 @@ jobs:
           command: check
 
   changes:
-    runs-on: embedded-browser
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     outputs:
       cross: ${{ steps.filter.outputs.cross }}
       heap: ${{ steps.filter.outputs.heap }}
@@ -180,7 +180,7 @@ jobs:
   heap-cap:
     needs: changes
     if: needs.changes.outputs.heap == 'true'
-    runs-on: embedded-browser
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-linux
@@ -201,7 +201,7 @@ jobs:
   js-soak:
     needs: changes
     if: needs.changes.outputs.heap == 'true'
-    runs-on: embedded-browser
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -218,10 +218,10 @@ jobs:
   cross-p4:
     needs: changes
     if: needs.changes.outputs.cross == 'true'
-    runs-on: embedded-browser
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     # First run (cold caches): ~15 min, of which ~8 min image build and ~5 min cargo build; the JS
     # builds add a feature rebuild and a second (QEMU) target dir, and the QEMU run ~3 min.
-    timeout-minutes: 240
+    timeout-minutes: ${{{{ vars.LINUX_RUNNER && {old} || {new} }}}}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space for the image and the target dir
@@ -310,8 +310,8 @@ jobs:
   qemu-s3:
     needs: changes
     if: needs.changes.outputs.s3 == 'true'
-    runs-on: embedded-browser
-    timeout-minutes: 360
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: ${{{{ vars.LINUX_RUNNER && {old} || {new} }}}}
     env:
       CARGO_BUILD_JOBS: 4
     steps:
@@ -393,8 +393,8 @@ jobs:
   real-p4:
     needs: changes
     if: needs.changes.outputs.cross == 'true'
-    runs-on: embedded-browser
-    timeout-minutes: 180
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: ${{{{ vars.LINUX_RUNNER && {old} || {new} }}}}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space for the image and the target dir
@@ -457,8 +457,8 @@ jobs:
   real-s3:
     needs: changes
     if: needs.changes.outputs.s3 == 'true'
-    runs-on: embedded-browser
-    timeout-minutes: 180
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: ${{{{ vars.LINUX_RUNNER && {old} || {new} }}}}
     env:
       CARGO_BUILD_JOBS: 4
     steps:
