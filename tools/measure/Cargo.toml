@@ -34,6 +34,8 @@ ha-fit-shadow-dom = ["ha-fit", "embedded-browser-js/js-shadow-dom"]
 # `ha-fit` with the fork's code memory census (docs/js/flash-code.md chunk 0): prints the census at
 # the peak and at rest. Off by default; the sampling adds a few KB of transient allocations.
 ha-fit-code-census = ["ha-fit", "embedded-browser-js/js-code-census"]
+# `ha-fit` with each lazy body's atoms in the body (js-lazy-record-atoms, ADR 0025 chunk 3).
+ha-fit-record-atoms = ["ha-fit", "embedded-browser-js/js-lazy-record-atoms"]
 # The fork's path-only inline SVG painter (the P4 boards' choice); off unless measuring it.
 svg-path = ["blitz-dom/svg-path", "blitz-paint/svg-path"]
 

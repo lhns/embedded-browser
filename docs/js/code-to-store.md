@@ -1,6 +1,6 @@
 # Code to the store: a lazy function is a stub plus a record
 
-Date: 2026-12-04. Status: chunk 1 built and measured ([below](#chunk-1-built-and-measured)); chunks 2 and 3 designed, with measured bounds. Decision: [ADR 0025](../adr/0025-function-stub-and-record.md), which extends ADR 0018.
+Date: 2026-12-04. Status: chunk 1 built and measured ([below](#chunk-1-built-and-measured)); chunk 3 built behind its flag, which stays off ([below](#chunk-3-built-and-measured)); chunk 2 built and parked (branch `function-record-2-parked`), with measured bounds. Decision: [ADR 0025](../adr/0025-function-stub-and-record.md), which extends ADR 0018.
 
 **Owner's goal:** less in RAM and more on the SD card, for every site, through **one storage layer**: the compiled-code store of j2-design section 21, SD then flash (ADR 0024, PR #117). No mapped partition and no second path. This replaces design C of [flash-code.md](flash-code.md) (ROM atoms and strings in a mapped partition).
 
@@ -255,6 +255,23 @@ The stub and the record as section 1 lays them out, behind `QJS_LAZY_FUNCTIONS` 
 - **Store reads per push and tap** (`ha-fit-pressure-at`, the cumulative `bodies read`, same build and tapes): 125 entities 382 / 623 before, 383 / 623 after; 500 entities 501 / 840 before, 501 / 839 after. Load reads 3 936 → 3 901 and 3 948 → 3 914. The census's 380 / 598 and 488 / 802 were taken on its own build.
 - **Speed** (`cross-p4`, before = main): `js-reload` `reload_us` 18 187 → 18 766 (**+3.2 %**, gate 5 %), `warm_us` +0.1 %. Call path, the corpus `events` times: dashboard 61.9 → 62.1 ms, htmx 588.0 → 589.9 ms (+0.3 %). Checking the bytecode's length per opcode in the reader cost 2 % more (19 316); it is checked at the atom fixups only, the one place that writes past an opcode's first byte. 18 187 µs, the baseline before any chunk, is the reference for the cumulative figure of each chunk.
 - **Checks:** probes, nodes (5 996 / 6 170), the push and the dialog as before; refused 0, problems 0. Fork suites: `tests.conf` 0 errors in every build below; the test262 fast subset 52 known errors in 81 192 runs, the same tests as stock, in stock, lazy, forced under ASan, stressed under ASan and stressed `-m32` builds; a stressed ASan build with poisoned arena blocks (`QJS_ARENA_ASAN`) runs `tests.conf` and the two lazy tests. `lazy-record-test` and `lazy-pin-test` pass in each lazy build.
+
+## Chunk 3, built and measured
+
+Section 3 behind `QJS_LAZY_RECORD_ATOMS` (cargo `js-lazy-record-atoms`; measure `ha-fit-record-atoms`; P4 board `js-lazy-record-atoms`), on chunk 1 without chunk 2. **Off by default, and it stays off: it fails its speed gate.**
+- **Format:** each body of a lazy blob starts with its own atom table (LEB128 count, then entries as in the blob's head table); its atom indexes are into it. The writer swaps a per-body table in around each body and moves it in front of the body once written; the table counts in the `min_size` prefix, so it adds bytes, not reads. A read interns the table, reads the body against it and drops it. The head keeps only the atoms outside bodies, and the blob none. `BC_VERSION_LAZY` (and `BUILD_ID`) differ with the define.
+- **ha-fit** (as chunk 1's table, the flag off → on on the same head, MB):
+
+| | TLSF peak | TLSF at rest | high-water | free below it | QuickJS malloc | atoms |
+|---|---|---|---|---|---|---|
+| 125 entities | 25.36 → **24.78** (−0.58) | 24.99 → 24.43 | 26.73 → 26.13 | 1.45 → 1.28 | 14.81 → 14.07 | 32 942 → 23 586 |
+| 500 entities | 26.51 → **25.96** (−0.55) | 25.97 → 25.41 | 27.66 → 27.13 | 1.39 → 1.42 | 15.66 → 14.92 | 33 503 → 24 147 |
+
+  The memory gate is met: 105 % and 100 % of the census's 0.55 MB, well over the 0.15 MB go/no-go on the peak. Store reads per push and tap are unchanged (383 / 623 and 501 / 839), load reads +2.
+- **Speed:** the reload bench reads 432 530 → 583 273 bytes (+35 %, the census said +34 %). On the P4 (`cross-p4`, the flag turned on in the board for one run of PR #134, then reverted) `js-reload` `reload_us` is **37 511**, +106 % on 18 187 (+100 % on chunk 1's 18 766); `warm_us` +0.4 %, the corpus `events` +0.2 % (dashboard 62.2 ms, htmx 591.2 ms). The estimate was +30 to 40 %: each body read interns about 18 atoms, and each intern allocates a string, hashes it and frees it again when the atom exists. With the flag off the P4 runs chunk 1's code.
+- **Per interaction:** a body read costs 24 926 instructions with the flag off and 49 815 with it on (the bench's `body_ns`, guest ns = instructions; its bodies are about as large as Home Assistant's). Times the reads per push and tap, at 400 MHz and IPC 1.0 to 0.5: at 125 entities the push (383 reads) +24 to 48 ms and the tap (623) +39 to 78 ms (78 to 155 ms in all); at 500 entities the push (501) +31 to 62 ms and the tap (839) +52 to 104 ms (104 to 209 ms in all). Against 0.55 to 0.58 MB at the peak.
+- **So the flag stays off,** as section "Chunks" decides for a rise over 5 %. The 0.55 MB would need interning at a fraction of today's cost per atom (a lookup without allocating, or the head's atom section by offset, section 3), measured again on the reload bench.
+- **Checks:** with the define, the fork's `tests.conf` 0 errors and the test262 fast subset 52 known errors in 81 192 runs, the same tests as stock, forced and stressed under ASan and stressed `-m32`; a stressed ASan build with poisoned arena blocks runs `tests.conf` and the lazy tests; `lazy-record-test` (now with the atom lifetime check) and `lazy-pin-test` pass in each forced build; the crate's 316 library tests pass with `js-lazy-record-atoms`. Without the define, the stressed ASan build passes the same suites (52 test262 errors) and `cross-p4` measures chunk 1's `js-reload` again (18 770, +3.2 %).
 
 ## Measured bounds (the census)
 

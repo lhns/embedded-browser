@@ -205,3 +205,9 @@ Date: 2026-11-28
 - **`lhns/rquickjs` `38985639`** (branch `function-record`, three commits on `8ffbbfa5`): the submodule at `ce49b216`.
 - **Pin:** `38985639358925036f9d9193bdefedd9e49ac60f` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Why:** docs/js/code-to-store.md chunk 1, measured there ("Chunk 1, built and measured").
+
+## Amendment, 2026-12-05: atoms in the record, behind a define
+- **`lhns/quickjs-ng` `ae9eabc3`** (branch `function-record-3`, two commits on `ce49b216`): under `QJS_LAZY_RECORD_ATOMS` (needs `QJS_LAZY_FUNCTIONS`, off by default) each body of a lazy blob starts with its own atom table and the blob keeps none, so an atom lives only while a stub or a loaded body holds it; `BC_VERSION_LAZY` differs with the define. `lazy-record-test.c` checks that names only an evicted body uses go with it (ADR 0025, chunk 3). The second commit interns an 8-bit atom table entry from the read buffer and allocates a string only for a new atom (`__JS_NewAtom8`, the insert half of `__JS_NewAtom` split out as `__JS_NewAtomHashed`); it applies without the define too, to the head's table.
+- **`lhns/rquickjs` `a543086d`** (branch `function-record-3`, two commits on `38985639`): the submodule at `ae9eabc3` and the sys feature `lazy-record-atoms`, which sets the define.
+- **Pin:** `a543086df11873d33c04f820ab02c1d205e6d2bb` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Why:** docs/js/code-to-store.md chunk 3, measured there ("Chunk 3, built and measured"): the flag stays off.
