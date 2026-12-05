@@ -15,15 +15,22 @@ flowchart TB
     ci_gate_engine_and_device_heap["✔ Gate engine heap and<br/>device total"]
     ci_keyboard_heap_gate["✔ Keyboard in the heap<br/>gate"]
     ci_house_pins_and_cache["✔ CI pin checks and<br/>pinned actions"]
+    ci_decide_fork_pr_approval{{"✔ Approve outside<br/>contributors' CI runs"}}
+    ci_self_hosted_runner["⏳ Self-hosted CI<br/>runner"]
+    ci_js_reload_speed_gate["✔ Store reload speed<br/>test"]
     ci_workspace_skeleton ~~~ ci_emulation_check
     ci_workspace_skeleton ~~~ ci_licence_check
     ci_workspace_skeleton ~~~ ci_gate_engine_and_device_heap
     ci_emulation_check ~~~ ci_keyboard_heap_gate
     ci_licence_check ~~~ ci_house_pins_and_cache
-    ci_gate_engine_and_device_heap ~~~ ci_house_pins_and_cache
+    ci_gate_engine_and_device_heap ~~~ ci_decide_fork_pr_approval
+    ci_keyboard_heap_gate ~~~ ci_self_hosted_runner
+    ci_house_pins_and_cache ~~~ ci_js_reload_speed_gate
+    ci_decide_fork_pr_approval ~~~ ci_js_reload_speed_gate
     ci_workspace_skeleton --> ci_emulation_check
     ci_workspace_skeleton --> ci_licence_check
     ci_licence_check --> ci_house_pins_and_cache
+    ci_decide_fork_pr_approval --> ci_self_hosted_runner
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -38,8 +45,10 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class ci_workspace_skeleton,ci_licence_check,ci_gate_engine_and_device_heap,ci_keyboard_heap_gate,ci_house_pins_and_cache unrated
+    class ci_workspace_skeleton,ci_licence_check,ci_gate_engine_and_device_heap,ci_keyboard_heap_gate,ci_house_pins_and_cache,ci_js_reload_speed_gate unrated
     class ci_emulation_check mixed
+    class ci_decide_fork_pr_approval decided
+    class ci_self_hosted_runner waiting
 ```
 <!-- END GENERATED: track-ci -->
 
@@ -54,6 +63,9 @@ flowchart TB
 | `ci-gate-engine-and-device-heap` | Gate engine heap and device total | tooling | host | done | unrated | 2026-11-29 | 2026-11-29 | eng-decide-strip-cache-in-gate, eng-fork-text-heap |  |  | heap-cap gates engine heap at 12 MB and engine plus scroll cache at 18 MB, after a worst-case navigation | docs/m1/heap.md; tools/measure/src/heap_cap.rs; tools/measure/src/alloc.rs; .github/workflows/ci.yml |
 | `ci-keyboard-heap-gate` | Keyboard in the heap gate | tooling | host | done | unrated | 2026-11-30 | 2026-11-30 | eng-m1-onscreen-keyboard |  |  | heap-cap taps a field on the heaviest page: engine 11.51 MB, total 15.14 MB with the keyboard shown | docs/m1/heap.md; tools/measure/src/heap_cap.rs |
 | `ci-house-pins-and-cache` | CI pin checks and pinned actions | tooling | host | done | unrated | 2026-11-30 | 2026-11-30 | ci-licence-check |  |  |  | scripts/check-pins.py; .github/workflows/ci.yml; docs/adr/0009-blitz-fork.md |
+| `ci-js-reload-speed-gate` | Store reload speed test | tooling | host | done | unrated | 2026-12-04 | 2026-12-04 | js-store |  |  | 24.2k instructions, 45-91 us at 400 MHz per body reload | PR #126; docs/js/code-to-store.md |
+| `ci-decide-fork-pr-approval` | Approve outside contributors' CI runs | owner-decision | owner | done | n/a | 2026-12-04 | 2026-12-04 |  |  |  |  | owner decision 2026-12-04 |
+| `ci-self-hosted-runner` | Self-hosted CI runner | tooling | owner | in-progress | unrated | 2026-12-04 |  | ci-decide-fork-pr-approval |  |  |  | PR #122 |
 
 ### Details per node
 
@@ -65,6 +77,9 @@ flowchart TB
 | `ci-gate-engine-and-device-heap` | Gate engine heap and device total |  | heap-cap gates engine heap at 12 MB and engine plus scroll cache at 18 MB, after a worst-case navigation | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. | Done when: strip bytes are measured (not subtracted), both numbers are gated, the device number comes from a worst-case run, and CI reports both. Done 2026-11-29: the core raises an alloc-tag flag while the strip cache allocates a band buffer (feature alloc-tag, only tools/measure enables it); the counting allocator tags those blocks, tracks the engine peak without them and applies a 12 MB cap to the engine heap and an 18 MB cap to the total; each run asserts the tagged bytes equal the cache's own count. Worst case: load, scroll until the cache is full, navigate to the heaviest page of the run (found in a first pass) and scroll that. The 18 MB derivation is a budget table in docs/m1/heap.md, an estimate until H1. The S3 tier (4 MB engine heap) stays informational; strip_margin must be set per board (800x480 at margin 600 is about 2.7 MB, too much for an 8 MB chip), see H2 and M3. Config::strip_margin doc and ADR 0003 corrected. |  |  |  |  |
 | `ci-keyboard-heap-gate` | Keyboard in the heap gate |  | heap-cap taps a field on the heaviest page: engine 11.51 MB, total 15.14 MB with the keyboard shown | The memory test now shows the on-screen keyboard and checks that the device still fits. | The keyboard allocates 737 280 B at 1024x600 while shown (Browser::keyboard_bytes), plus vello_cpu's canvas for one row and Parley's contexts, which are not counted. heap-cap never focuses a field, so none of it is measured or gated. Done when heap-cap taps a field on the form page at the worst-case step and reports the engine and total peaks with the keyboard shown, tagged like the strip cache if it is to be gated. Done 2026-11-30: every generated heap-cap page starts with a text field and three closing rows tap it after the worst-case run (tools/measure/src/heap_cap.rs). The keyboard is untagged, so it counts inside the engine heap. Heaviest page (heap-cap-pseudo) twice with the keyboard shown: engine 11.51 MB (10.66 before the tap, cap 12), device total 15.14 MB (cap 18). Cut page twice: 9.31 and 12.94 MB. Browser::keyboard_bytes is 737 280 B (720 KB); the keyboard adds about 0.85 MB to the engine peak, leaving 0.49 MB of the engine cap on the heaviest page. page_heap stays at 9 MB. |  |  |  |  |
 | `ci-house-pins-and-cache` | CI pin checks and pinned actions |  |  | CI fails when the Blitz, Parley and fearless_simd fork pins differ between the root and board manifests or when two stylo versions are built; third-party actions are pinned by commit; the over-limit GitHub cache was pruned to the newest entries. |  |  |  |  |  |
+| `ci-js-reload-speed-gate` | Store reload speed test |  | 24.2k instructions, 45-91 us at 400 MHz per body reload | A speed test for reading a function body back from the store, so later work that evicts more code can be checked against the time it costs. | The P4 speed suite never reloaded a body from a store: the board script host had no store and the corpus runs evict only after the last call. bench/reload.rs compiles 600 functions through an in-RAM store with a secret (every read MAC-checked as from a card, without the card's I/O), evicts all bodies and times the pass again. js-reload is gated at 5 %; reloading a body costs 24.2k instructions, 45-91 us at 400 MHz. The first CI run only prints the line; the baseline section is added from its log. |  |  |  |  |
+| `ci-decide-fork-pr-approval` | Approve outside contributors' CI runs |  |  | The owner decided that pull requests from outside contributors' forks need approval before CI runs. | Decided 2026-12-04, paraphrased: fork PRs from outside contributors wait for approval before their CI runs (repository setting all_external_contributors). Matters more once jobs run on a self-hosted runner (ci-self-hosted-runner). |  |  |  |  |
+| `ci-self-hosted-runner` | Self-hosted CI runner |  |  | Run the Linux CI jobs on a runner on the owner's own Kubernetes cluster instead of GitHub's. | PR #122 (open) moves the Linux jobs to the self-hosted embedded-browser runner scale set (Podman, at most 2 at once); windows-latest stays on GitHub. Do not merge before the runner is deployed, or the Linux jobs queue forever. Done when: PR #122 is merged and CI is green on the runner. |  | the runner deployed in the cluster repo |  |  |
 
 ### Folded items per node
 

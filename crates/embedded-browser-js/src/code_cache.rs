@@ -44,10 +44,12 @@ pub const CHUNK: u32 = 1024;
 pub const MIN_SOURCE: usize = 2048;
 
 const MAGIC: &[u8; 4] = b"EBJS";
-/// The entry layout below. Bump it with any change to the header, the MACs' inputs or the
-/// chunk size; the bytecode's own format is covered by [`BUILD_ID`]. It is part of the key,
-/// so old entries are never read, only evicted.
-const FORMAT: u8 = 1;
+/// The entry layout below and the layout of the function records in it. Bump it with any
+/// change to the header, the MACs' inputs, the chunk size or the record layout (any fork
+/// change also changes [`BUILD_ID`]). It is part of the key, so old entries are never read,
+/// only evicted. 2: a function's stub and record (ADR 0025): counts and position in the body,
+/// every length before its data, a length per constant-pool entry.
+const FORMAT: u8 = 2;
 /// Magic, format, 3 reserved, chunk size, head length, blob length, key hash.
 const HEADER: usize = 4 + 1 + 3 + 4 + 4 + 8 + 16;
 const MAC128: usize = 16;

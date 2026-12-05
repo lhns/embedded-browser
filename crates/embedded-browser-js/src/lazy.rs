@@ -1060,6 +1060,77 @@ pub(crate) mod tests {
         assert_eq!(e.eval("x.js", check).unwrap(), want);
     }
 
+    /// Identity across eviction (docs/js/code-to-store.md section 2, tests 2 to 4 and 6): a
+    /// template held only as a `WeakMap` key, closures made before and after an eviction, and a
+    /// nested function with no closure left whose template the page holds all find the same
+    /// object again; a page cannot stamp a private field on a template.
+    #[test]
+    fn evicted_records_keep_template_identity_whoever_holds_it() {
+        let e = engine();
+        let src = r#"
+            function tag(s) { return s; }
+            function wsite() { return tag`w${1}`; }
+            globalThis.wsite = wsite;
+            globalThis.wm = new WeakMap([[wsite(), 1]]);
+            function outer() { return function inner() { return tag`c${1}`; }; }
+            globalThis.outer = outer;
+            globalThis.a = outer();
+            globalThis.ta = a();
+            function outer2() { function inner2() { return tag`r${1}`; } return inner2(); }
+            globalThis.outer2 = outer2;
+            globalThis.held = outer2();
+            class Base { constructor(o) { return o; } }
+            class Stamp extends Base { #x = 1; static has(o) { return #x in o; } }
+            globalThis.stamp = (o) => { try { new Stamp(o); return 'stamped'; }
+                catch (err) { return err instanceof TypeError && !Stamp.has(o); } };
+        "#;
+        run(&e, src, "1");
+        e.gc();
+        assert!(e.evict(true) >= 4);
+        assert_eq!(
+            e.eval(
+                "x.js",
+                "[wm.has(wsite()), outer()() === ta, a() === ta, outer2() === held, \
+                 stamp(held)].join()"
+            )
+            .unwrap(),
+            "true,true,true,true,true"
+        );
+    }
+
+    /// What the stub keeps needs no record; what the record holds comes back with it.
+    #[test]
+    fn stubs_answer_without_their_record_and_positions_come_back() {
+        let e = engine();
+        let src = "function named(x, y, z) { return x + y + z; }\n\
+                   function mk(k) { return (q) => k + q; }\n\
+                   globalThis.named = named; globalThis.mk = mk;\n\
+                   globalThis.pos = [named.lineNumber, named.columnNumber].join();\n";
+        run(&e, src, "1");
+        e.evict(true);
+        let before = e.lazy_stats().loads;
+        assert_eq!(
+            e.eval("x.js", "named.name + named.length").unwrap(),
+            "named3"
+        );
+        assert_eq!(
+            e.lazy_stats().loads,
+            before,
+            "name and length are the stub's"
+        );
+        assert_eq!(e.eval("x.js", "mk(1).length").unwrap(), "1");
+        assert_eq!(e.lazy_stats().loads, before + 1, "only mk read");
+        e.evict(true);
+        assert_eq!(
+            e.eval(
+                "x.js",
+                "[named.lineNumber, named.columnNumber].join() === pos && named.fileName"
+            )
+            .unwrap(),
+            "lazy.js"
+        );
+    }
+
     #[test]
     fn cold_bodies_are_evicted_and_called_ones_kept() {
         let e = engine();

@@ -89,9 +89,9 @@ Owner calls are the purple shape. A decided owner call is drawn; an open one is 
 ## Ratings
 
 <!-- BEGIN GENERATED: ratings -->
-17 of 20 rated nodes are confirmed by the owner.
+17 of 25 rated nodes are confirmed by the owner.
 
-Not yet confirmed: `js-j2-bytecode-cache`, `js-j3-remote-mode`, `js-j4-auto-mode`.
+Not yet confirmed: `js-j2-bytecode-cache`, `js-j3-remote-mode`, `js-j4-auto-mode`, `js-lazy-header-trim`, `js-lazy-atoms`, `js-code-constants-flash`, `js-evict-by-pins`, `js-template-raw-share`.
 <!-- END GENERATED: ratings -->
 
 ## Overview
@@ -131,9 +131,10 @@ flowchart TB
         js_ha_fit_yardstick[/"js · ✔ Replayed Home<br/>Assistant yardstick"/]
         js_intl_native["js · ✔ Native Intl in<br/>the engine"]
         js_code_census_measured[/"js · ✔ Compiled-code<br/>memory census"/]
-        js_decide_store_sd_else_flash{{"js · ✔ Store on SD,<br/>else flash"}}
-        js_decide_one_storage_layer{{"js · ✔ One storage<br/>layer"}}
+        js_decide_generic_code_eviction{{"js · ✔ Evict code<br/>state generically"}}
+        eng_cut_into_shadow_trees["eng · ✔ Cut descends<br/>into shadow trees"]
         js_store["js · ✔ Compiled<br/>scripts in the store"]
+        plat_one_storage_layer["plat · ✔ One storage<br/>layer, SD then flash"]
         js_decide_ha_general_features{{"js · ✔ Home Assistant<br/>through general<br/>features"}}
     end
     subgraph bd_2["Later (blocked or parked)"]
@@ -177,12 +178,13 @@ flowchart TB
     js_lazy_functions ~~~ js_intl_native
     js_ha_fit_yardstick ~~~ js_code_census_measured
     js_intl_native ~~~ js_code_census_measured
-    js_code_census_measured ~~~ js_decide_store_sd_else_flash
-    js_decide_store_sd_else_flash ~~~ js_decide_one_storage_layer
-    js_decide_store_sd_else_flash ~~~ js_store
-    js_decide_store_sd_else_flash ~~~ js_decide_ha_general_features
-    js_decide_one_storage_layer ~~~ plat_h1_p4_gate
-    js_store ~~~ plat_h2_s3_gate
+    js_code_census_measured ~~~ js_decide_generic_code_eviction
+    js_code_census_measured ~~~ eng_cut_into_shadow_trees
+    js_code_census_measured ~~~ js_store
+    js_decide_generic_code_eviction ~~~ plat_one_storage_layer
+    eng_cut_into_shadow_trees ~~~ js_decide_ha_general_features
+    js_store ~~~ js_decide_ha_general_features
+    plat_one_storage_layer ~~~ plat_h1_p4_gate
     js_decide_ha_general_features ~~~ plat_h2_s3_gate
     plat_h1_p4_gate ~~~ plat_m2_p4_firmware
     plat_h2_s3_gate ~~~ plat_m3_s3_firmware
@@ -201,10 +203,11 @@ flowchart TB
     js_lazy_functions --> js_ha_fit_yardstick
     js_ha_real_measure --> js_intl_native
     js_ha_fit_yardstick --> js_code_census_measured
-    js_code_census_measured --> js_decide_store_sd_else_flash
-    js_decide_store_sd_else_flash --> js_decide_one_storage_layer
+    js_code_census_measured --> js_decide_generic_code_eviction
+    eng_shadow_dom_upstream --> eng_cut_into_shadow_trees
     js_lazy_functions --> js_store
     js_modules --> js_store
+    js_store --> plat_one_storage_layer
     js_ha_real_measure --> js_decide_ha_general_features
     plat_h1_p4_gate --> plat_m2_p4_firmware
     eng_m1_touch_events_forms --> plat_m2_p4_firmware
@@ -224,8 +227,8 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design,js_decide_ha_general_features,js_decide_store_sd_else_flash,js_decide_one_storage_layer decided
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_blobstore_http_cache,eng_shadow_dom_upstream,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,eng_paint_fidelity_effects,eng_net_safety,plat_firmware_as_shipped,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_store,js_intl_native,js_ha_fit_yardstick,js_code_census_measured unrated
+    class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design,js_decide_ha_general_features,js_decide_generic_code_eviction decided
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_blobstore_http_cache,eng_shadow_dom_upstream,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,eng_paint_fidelity_effects,eng_net_safety,plat_firmware_as_shipped,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_store,js_intl_native,js_ha_fit_yardstick,js_code_census_measured,plat_one_storage_layer,eng_cut_into_shadow_trees unrated
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,js_j2_minimal_dom_apis blocked
     class js_engine_bakeoff,js_j2_quickjs_host mixed
     class js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_raster_speed succ
@@ -262,6 +265,7 @@ flowchart TB
 | Home Assistant layout gaps | ○ next | Fix how Home Assistant's dashboard is laid out: sections that should be two columns and dialogs that should be centred. |
 | Blitz double-click uses the wall clock | ⚠ open | Blitz decides whether two taps are a double tap with the real clock, not the engine's test clock, so double taps cannot be tested the same way every time. |
 | Double tap in a password field | ○ next | Check whether a double tap in a masked password field selects one bullet instead of the whole field. |
+| Cut descends into shadow trees | ✔ done · unrated | When a page is over its memory budget the cut now trims inside a custom element's hidden tree at any depth, and logs it, instead of dropping a whole app element and leaving a blank page. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -281,9 +285,9 @@ flowchart TB
 | P4 TLS uses internal RAM | ⚠ open | Each HTTPS fetch on the P4 takes about 17 KB of the scarce internal RAM, against 2 KB on the S3, and nobody knows why. |
 | PSRAM ceiling on a real P4 | ⛔ blocked | Measure how much PSRAM is really free on a P4 board; the 29.6 MiB figure is an estimate and Home Assistant's frontend needs about 53-55 MB. |
 | Boot the real firmware | ⛔ blocked | Boot the full firmware (Wi-Fi, HTTPS, display, touch) on a real board for the first time. |
-| S3 reboots using the flash store | ⚠ open | With the compiled-script store on flash, the S3 emulator reboots as soon as the engine thread uses it. |
-| Compiled-code store on the P4 | ▶ in progress | The Home Assistant memory plan assumes compiled code is kept in a store of at least 7.3 MB; a worker is building one layered store for the P4 that uses the SD card, else flash. |
-| Modern web features on the P4 | ○ next | The real P4 firmware does not yet include web components, ES modules and shadow DOM, which many sites use; turn them on and see what they cost in flash. |
+| Compiled-code store on the P4 | ⛔ blocked | The Home Assistant memory plan assumes compiled code is kept in a store of at least 7.3 MB; the layered store that uses the SD card, else flash, is built and merged, and what is left needs a real P4 board. |
+| One storage layer, SD then flash | ✔ done · unrated | Everything the browser keeps (page cache, compiled code, saved page data) goes on the SD card when one is there and in flash otherwise, through one layer, so the rest of the browser does not care which. |
+| Shadow DOM speed on plain pages | ▶ in progress | Turning Shadow DOM on slows pages that do not use it; the aim is to take that cost away. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | Rust JS engines against QuickJS | ✔ done · mixed | The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts. |
 | QuickJS-ng as the JS engine | ✔ done · n/a | The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later. |
@@ -306,31 +310,29 @@ flowchart TB
 | Compiled scripts in the store | ✔ done · unrated | Scripts of 2 KiB or more compile once, are kept on SD or flash with integrity checks, and later loads and lazy function bodies read from the store instead of RAM. |
 | Script store on an SD board | ⛔ blocked | Mount an SD card on a board that has a slot and measure card read and write times for the script store. |
 | Store load times on the P4 | ⛔ blocked | Measure on P4 hardware how much faster a page loads when its compiled scripts are already stored. |
-| Slimmer lazy function headers | ○ next | Keep less debug data in the header each not-yet-loaded function leaves in memory. |
-| Load atoms on demand | ○ next | Keep QuickJS's table of names (atoms) out of memory until a function needs them. |
 | Lazy loading time on the P4 | ○ next | Count instructions in the P4 emulator to see what lazy loading costs in time on the device. |
 | Home Assistant's frontend fits the P4 | ▶ in progress | Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has. |
 | Native Intl in the engine | ✔ done · unrated | Date, number, list and time-zone formatting (Intl) now comes from native code, English first, instead of a script polyfill that costs about 18 MB of memory on Home Assistant; merged. |
 | MutationObserver and ResizeObserver | ○ next | Let scripts watch the page for changes and for size changes, as web components and UI libraries expect. |
 | Script stack overflow on host build | ⚠ open | The 256 KB script stack overflowed while running Home Assistant's frontend on the host build, so the P4 may need a bigger one. |
 | Replayed Home Assistant yardstick | ✔ done · unrated | A repeatable way to measure Home Assistant's memory on the panel: its frontend is recorded once and replayed in the real browser under a counting allocator, then each memory-saving method is priced alone and combined. |
-| Code constants read from flash | ⛔ blocked | Keep the constants of compiled code (strings, atoms, numbers) in flash instead of memory, the second saving the owner approved. |
 | Date uses the board time zone | ○ next | Make a script's Date use the board's configured time zone for local time, so it agrees with Intl; the board wiring is in, the host and a device check are not. |
 | Trim the native Intl flash size | ○ next | Cut the native Intl's firmware size if the 12 MiB flash budget needs the room. |
 | Native Intl on the ESP32-S3 | ○ next | Turn on native Intl on the S3 board too, which has an opt-in feature that was never compiled. |
 | Element getAnimations for scripts | ○ next | Give elements the getAnimations call that UI libraries use to wait for animations to finish. |
 | Memory meter misses TLSF headers | ⚠ open | On the device the allocator adds 4 bytes per block and strands a few more that the memory meter does not count, so the meter under-reports. |
 | Refit the page memory ledger | ○ next | Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim, including how page style sheets and shadow selectors are priced. |
-| Report shadow styles dropped for room | ○ next | A style inside a shadow tree that does not fit in the page's memory room is dropped without any message, so the component just looks unstyled. |
 | ListFormat parts with huge lists | ○ next | ListFormat.formatToParts on a list of 100,000 items builds 200,000 script objects, far more memory than format() needs. |
 | Long number text rounds as float | ○ next | Very long number strings (over the digit caps) are formatted from a rounded float instead of exactly. |
 | Arena blocks fill fullest page first | ○ next | Place each new small block in the fullest page of its size class, so sparse pages empty out and whole chunks can be freed. |
 | Compiled-code memory census | ✔ done · unrated | Measured how much memory each way of keeping compiled code in flash would really save on Home Assistant: mapping the code headers and bytecode saves under 2 MB, less than the 3 MB bar, and the biggest design needs that one first. |
-| Store on SD, else flash | ✔ done · n/a | The owner decided that everything the browser stores goes on the SD card when there is one, and in flash otherwise. |
-| One storage layer | ✔ done · n/a | The owner decided on one layered store that tries the SD card and then flash without its users noticing; memory stays each user's own last resort. |
-| Memory cost of real Shadow DOM | ○ next | Memory figures so far were measured with the light-DOM stand-in for shadow DOM; measure what the real shadow DOM costs in memory, on the Home Assistant yardstick and the corpus pages. |
 | Run-time strings in page memory | ○ next | Pages create text strings while they run (2.44 MB on the Home Assistant yardstick); look for a way to make them smaller. |
+| Evict code state generically | ✔ done · n/a | The owner asked for one general rule for what code state leaves memory, a stub and a record, instead of a separate fix for each item. |
+| Function records for evicted code | ▶ in progress | The generic mechanism: an evicted function keeps a small stub in memory and everything else in a record in the store, read back when it is called. |
+| Fix memory under-counts | ▶ in progress | Three places where the page memory budget charges less than the bytes used, by up to 0.34 MB on test pages, and a garbage collection before a script write is refused. |
+| Sweep old compiled code at start | ⏸ parked | After a firmware update, compiled code from the old build can stay on flash and crowd out newer code. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
+| Self-hosted CI runner | ⏳ waiting | Run the Linux CI jobs on a runner on the owner's own Kubernetes cluster instead of GitHub's. |
 | Cleanup pass over #96 to #116 | ○ next | A review-and-fix pass over the last batch of Home Assistant memory work, before the next release. |
 <!-- END GENERATED: plain-words -->
 
@@ -344,8 +346,6 @@ flowchart TB
 - `eng-lazy-text-layout`: Lay out text near the screen
 - `eng-image-fair-share`: Fair memory share between images
 - `eng-image-png-gif-scaled`: Shrink large PNG and GIF images
-- `js-lazy-header-trim`: Slimmer lazy function headers
-- `js-lazy-atoms`: Load atoms on demand
 - `js-observers`: MutationObserver and ResizeObserver
 - `js-defect-p4-js-stack`: Script stack overflow on host build
 - `js-date-local-time`: Date uses the board time zone
@@ -354,13 +354,11 @@ flowchart TB
 - `eng-ha-layout-gaps`: Home Assistant layout gaps
 - `js-defect-meter-tlsf-undercount`: Memory meter misses TLSF headers
 - `js-shadow-ledger-refit`: Refit the page memory ledger
-- `js-shadow-style-refusal-visible`: Report shadow styles dropped for room
 - `js-intl-listformat-parts`: ListFormat parts with huge lists
 - `js-intl-capped-number-precision`: Long number text rounds as float
 - `js-arena-block-placement`: Arena blocks fill fullest page first
 - `eng-defect-blitz-click-wall-clock`: Blitz double-click uses the wall clock
 - `eng-exp-password-double-tap`: Double tap in a password field
-- `js-shadow-dom-memory-cost`: Memory cost of real Shadow DOM
 - `js-runtime-strings`: Run-time strings in page memory
 - `doc-cleanup-pr96-116`: Cleanup pass over #96 to #116
 
@@ -372,10 +370,8 @@ flowchart TB
 - `plat-epd-e5-s3-qemu`: E-paper estimates on S3 emulator
 - `eng-image-b1c-photo-speed`: Photo page in P4 speed suite
 - `plat-defect-p4-tls-internal-ram`: P4 TLS uses internal RAM
-- `plat-defect-s3-flash-store-reboot`: S3 reboots using the flash store
 - `js-lazy-p4-time`: Lazy loading time on the P4
 - `js-intl-s3`: Native Intl on the ESP32-S3
-- `plat-web-features-in-p4-firmware`: Modern web features on the P4
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -384,13 +380,17 @@ flowchart TB
 **host**
 
 - `js-ha-real-fit`: Home Assistant's frontend fits the P4
-- `plat-p4-code-store`: Compiled-code store on the P4
+- `js-function-record`: Function records for evicted code
+- `js-fix-memory-under-counts`: Fix memory under-counts
+- `plat-shadow-dom-speed`: Shadow DOM speed on plain pages
 <!-- END GENERATED: running -->
 
 ## Built, waiting
 
 <!-- BEGIN GENERATED: built-waiting -->
-_None._
+**the runner deployed in the cluster repo**
+
+- `ci-self-hosted-runner`: Self-hosted CI runner
 <!-- END GENERATED: built-waiting -->
 
 ## Waiting on the owner
@@ -410,7 +410,7 @@ Generated on 2026-12-04.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 67 done, 3 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 79 done, 6 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -478,13 +478,28 @@ Generated on 2026-12-04.
 - `js-web-components`: Custom elements and shadow shim (✔ done · unrated). Scripts can define their own page elements (custom elements), walk the page with a tree walker, and use a light-DOM stand-in for shadow DOM.
 - `plat-decide-flash-budget`: Flash budget of 12 MiB (✔ done · n/a). The owner set the firmware size budget to 12 MiB for every image on both boards.
 - `plat-firmware-as-shipped`: Firmware sizes as they would ship (✔ done · unrated). Builds the P4 and S3 firmware the way it would ship (Wi-Fi, TLS, certificates), shows from the linker map where flash goes, and runs HTTPS in both emulators. Both real images were over the old 8 MiB target.
+- `ci-decide-fork-pr-approval`: Approve outside contributors' CI runs (✔ done · n/a). The owner decided that pull requests from outside contributors' forks need approval before CI runs.
+- `ci-js-reload-speed-gate`: Store reload speed test (✔ done · unrated). A speed test for reading a function body back from the store, so later work that evicts more code can be checked against the time it costs.
+- `eng-cut-into-shadow-trees`: Cut descends into shadow trees (✔ done · unrated). When a page is over its memory budget the cut now trims inside a custom element's hidden tree at any depth, and logs it, instead of dropping a whole app element and leaving a blank page.
 - `eng-shadow-dom-upstream`: Shadow DOM in the engine (✔ done · unrated). Real shadow DOM in the engine (Blitz fork, behind a feature flag), so web components keep their own styles and slots instead of the light-DOM shim; merged, with the Blitz pin at 8e7c0e3f.
 - `js-code-census-measured`: Compiled-code memory census (✔ done · unrated). Measured how much memory each way of keeping compiled code in flash would really save on Home Assistant: mapping the code headers and bytecode saves under 2 MB, less than the 3 MB bar, and the biggest design needs that one first.
+- `js-code-constants-flash`: Code constants read from flash (↷ superseded). Keep the constants of compiled code (strings, atoms, numbers) in flash instead of memory, the second saving the owner approved.
+- `js-code-to-store-design`: Function record design (✔ done · unrated). A measured plan for what an evicted function keeps in memory (a small stub) and what goes to the store (a record), with the saving of each piece.
+- `js-decide-generic-code-eviction`: Evict code state generically (✔ done · n/a). The owner asked for one general rule for what code state leaves memory, a stub and a record, instead of a separate fix for each item.
 - `js-decide-one-storage-layer`: One storage layer (✔ done · n/a). The owner decided on one layered store that tries the SD card and then flash without its users noticing; memory stays each user's own last resort.
 - `js-decide-store-sd-else-flash`: Store on SD, else flash (✔ done · n/a). The owner decided that everything the browser stores goes on the SD card when there is one, and in flash otherwise.
+- `js-evict-by-pins`: Pins decide code eviction (✔ done · mixed). A function body now stays in memory only while something is using it (a running or suspended call), so async functions and generators can be evicted too.
 - `js-intl-native`: Native Intl in the engine (✔ done · unrated). Date, number, list and time-zone formatting (Intl) now comes from native code, English first, instead of a script polyfill that costs about 18 MB of memory on Home Assistant; merged.
   - Review fixes: Gaza, Hebron and Havana keep their listed TZif transitions (tz.bin v2); native allocation caps and linear-time parsing of page input; lone surrogates read as U+FFFD; the tz NVS key sets Config::time_zone and, on the P4, libc TZ; formatting parity corners checked against Node (2026-12-04)
+- `js-lazy-atoms`: Load atoms on demand (↷ superseded). Keep QuickJS's table of names (atoms) out of memory until a function needs them.
+- `js-lazy-header-trim`: Slimmer lazy function headers (↷ superseded). Keep less debug data in the header each not-yet-loaded function leaves in memory.
 - `js-quickjs-arena`: Smaller QuickJS memory blocks (✔ done · unrated). QuickJS's small blocks lose their 8-byte header each, which saves memory on every page: about 1.3 MB on Home Assistant.
+- `js-script-text-budget`: Charge script whitespace as whitespace (✔ done · unrated). The page memory budget charged every script-made empty text node like a whole element; it now charges whitespace as whitespace, which removes an over-count of about 4.5 MB on Home Assistant.
+- `js-shadow-dom-memory-cost`: Memory cost of real Shadow DOM (✔ done · unrated). Memory figures so far were measured with the light-DOM stand-in for shadow DOM; measure what the real shadow DOM costs in memory, on the Home Assistant yardstick and the corpus pages.
+- `js-template-raw-share`: Template raw strings shared (✔ done · very-successful). In a tagged template the raw strings are now the same string as the cooked ones when they are equal, which saves memory with no change to the store.
+- `plat-defect-s3-flash-store-reboot`: S3 reboots using the flash store (✔ fixed). With the compiled-script store on flash, the S3 emulator reboots as soon as the engine thread uses it.
+- `plat-one-storage-layer`: One storage layer, SD then flash (✔ done · unrated). Everything the browser keeps (page cache, compiled code, saved page data) goes on the SD card when one is there and in flash otherwise, through one layer, so the rest of the browser does not care which.
+- `plat-web-features-in-p4-firmware`: Modern web features on the P4 (✔ done · unrated). The real P4 firmware does not yet include web components, ES modules and shadow DOM, which many sites use; turn them on and see what they cost in flash.
 
 </details>
 
@@ -563,9 +578,9 @@ Generated on 2026-12-04.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 73 nodes (57 done, 9 next, 6 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 34 nodes (17 done, 1 in progress, 5 next, 10 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 75 nodes (39 done, 1 in progress, 20 next, 8 blocked, 7 abandoned)
-- [ci - build and test](roadmap/tracks/ci.md): 6 nodes (6 done)
+- [eng - engine](roadmap/tracks/eng.md): 74 nodes (58 done, 9 next, 6 parked, 1 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 36 nodes (20 done, 1 in progress, 3 next, 11 blocked, 1 parked)
+- [js - JavaScript](roadmap/tracks/js.md): 82 nodes (45 done, 3 in progress, 16 next, 7 blocked, 1 parked, 10 abandoned)
+- [ci - build and test](roadmap/tracks/ci.md): 9 nodes (8 done, 1 in progress)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (5 done, 1 next)
 <!-- END GENERATED: tracks -->

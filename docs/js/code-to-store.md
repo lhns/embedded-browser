@@ -1,6 +1,6 @@
 # Code to the store: a lazy function is a stub plus a record
 
-Date: 2026-12-04. Status: design, with measured bounds. Only the census and the reload bench are built. Decision: [ADR 0025](../adr/0025-function-stub-and-record.md), which extends ADR 0018.
+Date: 2026-12-04. Status: chunk 1 built and measured ([below](#chunk-1-built-and-measured)); chunks 2 and 3 designed, with measured bounds. Decision: [ADR 0025](../adr/0025-function-stub-and-record.md), which extends ADR 0018.
 
 **Owner's goal:** less in RAM and more on the SD card, for every site, through **one storage layer**: the compiled-code store of j2-design section 21, SD then flash (ADR 0024, PR #117). No mapped partition and no second path. This replaces design C of [flash-code.md](flash-code.md) (ROM atoms and strings in a mapped partition).
 
@@ -231,6 +231,30 @@ Every chunk is done only when all of these pass:
   - Chunk 2 comes before 3: it needs no format change and has no flagged speed risk.
   - Chunk 3 is last, because it can fail its gate and then stops behind its flag.
   - 2a and 4a land first and independently.
+
+## Chunk 1, built and measured
+
+The stub and the record as section 1 lays them out, behind `QJS_LAZY_FUNCTIONS` (fork branch `function-record`, ADR 0009 amendment). With the define off the C is stock.
+- **Stub:** 56 B on 32-bit (a static assertion), the closure variables inline after it (`js_closure_vars(b)` is `b + 1`). **Record:** 48 B; for a sized record one block with its variables, code, line table and kept source after it, given back whole at eviction. Code paths read the moved fields through `JS_BREC(b)`, which is `b` itself with the define off.
+- **Format 2** (`code_cache.rs` `FORMAT` 2, the blob's version byte `BC_VERSION_LAZY` changed too): the header keeps the flags, name, `defined_arg_count` and the closure variables; the body begins with every count and length (arguments, variables, stack, var refs, pool, code, and with debug the file, line, column, line-table and source lengths); each pool entry has its own LEB128 length. A reload after an eviction already skips the kept pool entry by entry with those lengths.
+- **`min_size` as before:** a header byte holds what those lengths add over format 1's body, and the reader holds `body length − prefix` to the store's `min_size`. So the same functions are read with their parent as before chunk 1; without it about 430 more bodies crossed the 64 bytes and became headers of their own (below).
+- **Not one block:** a top level read from a sized record (a lazy script's or module's) is stub, record and pool as three blocks like any lazy function, since its sizes are only known once its body is read (ADR 0025 note).
+- **The getters** `fileName`, `lineNumber` and `columnNumber` read the record, loading it if it was evicted.
+
+**ha-fit** (composed `store,intl,idb,strips`, `--features ha-fit-native-intl,ha-fit-shadow-dom`, wasm32 in Node 26 in a Linux container, each build with its own primed store, the same cap before and after: 30.5 MB at 125 entities, 32 at 500). Before is `main` at `eb16b58` (2a and 4a in). MB:
+
+| | TLSF peak | TLSF at rest | TLSF high-water | free below it | requested peak / at rest | QuickJS malloc at rest |
+|---|---|---|---|---|---|---|
+| 125, before | 26.18 | 25.83 | 27.09 | 0.95 | 25.71 / 25.49 | 15.66 |
+| 125, chunk 1 | **25.36** (−0.82) | **24.99** (−0.84) | 26.71 | 1.43 | 24.89 / 24.64 | 14.81 |
+| 500, before | 27.23 | 26.71 | 27.94 | 0.68 | 26.74 / 26.35 | 16.51 |
+| 500, chunk 1 | **26.51** (−0.72) | **25.96** (−0.75) | 27.63 | 1.12 | 26.03 / 25.60 | 15.66 |
+
+- **Memory gate met:** the TLSF peak falls by 0.82 and 0.72 MB, 104 % and 91 % of the census's 0.79 MB; QuickJS's own malloc by 0.85 MB at both sizes. The freed stubs leave holes: free blocks below the high-water mark grow by about 0.45 MB, which is why the peak falls less than malloc.
+- **Without the prefix** (`min_size` measured on the format-2 body) the peak fell 0.06 / 0.04 MB more (25.30 and 26.47), with 59 / 61 more load reads and 1 to 3 more per push and tap; the prefix keeps the reads.
+- **Store reads per push and tap** (`ha-fit-pressure-at`, the cumulative `bodies read`, same build and tapes): 125 entities 382 / 623 before, 383 / 623 after; 500 entities 501 / 840 before, 501 / 839 after. Load reads 3 936 → 3 901 and 3 948 → 3 914. The census's 380 / 598 and 488 / 802 were taken on its own build.
+- **Speed** (`cross-p4`, before = main): `js-reload` `reload_us` 18 187 → 18 766 (**+3.2 %**, gate 5 %), `warm_us` +0.1 %. Call path, the corpus `events` times: dashboard 61.9 → 62.1 ms, htmx 588.0 → 589.9 ms (+0.3 %). Checking the bytecode's length per opcode in the reader cost 2 % more (19 316); it is checked at the atom fixups only, the one place that writes past an opcode's first byte. 18 187 µs, the baseline before any chunk, is the reference for the cumulative figure of each chunk.
+- **Checks:** probes, nodes (5 996 / 6 170), the push and the dialog as before; refused 0, problems 0. Fork suites: `tests.conf` 0 errors in every build below; the test262 fast subset 52 known errors in 81 192 runs, the same tests as stock, in stock, lazy, forced under ASan, stressed under ASan and stressed `-m32` builds; a stressed ASan build with poisoned arena blocks (`QJS_ARENA_ASAN`) runs `tests.conf` and the two lazy tests. `lazy-record-test` and `lazy-pin-test` pass in each lazy build.
 
 ## Measured bounds (the census)
 
