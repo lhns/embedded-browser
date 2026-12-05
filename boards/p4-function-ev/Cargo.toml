@@ -32,7 +32,7 @@ qemu = []
 # English `Intl` comes with it (js-intl, ADR 0021): the tables stay in flash, so sites skip
 # their polyfills' ~18 MB of heap. Also on: js-modules, js-web-components (custom elements,
 # ElementInternals) and js-shadow-dom (ADR 0020), as boards/p4-function-ev-real ships them.
-js = ["dep:embedded-browser-js", "embedded-browser-js/js-lazy-record-atoms", "embedded-browser-js/js-lazy-functions", "embedded-browser-js/js-intl", "embedded-browser-js/js-modules", "embedded-browser-js/js-web-components", "embedded-browser-js/js-shadow-dom"]
+js = ["dep:embedded-browser-js", "embedded-browser-js/js-lazy-functions", "embedded-browser-js/js-intl", "embedded-browser-js/js-modules", "embedded-browser-js/js-web-components", "embedded-browser-js/js-shadow-dom"]
 js-bench = ["js", "embedded-browser-js/bench"]
 # Lazy function bodies (ADR 0018): page functions start as headers and are read from the
 # script's bytecode on their first call.
