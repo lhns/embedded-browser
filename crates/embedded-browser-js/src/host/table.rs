@@ -595,7 +595,7 @@ pub(crate) fn retrying<T>(
     #[cfg(test)]
     RETRIES.with(|r| r.set(r.get() + 1));
     let r = op()?;
-    if !matches!(r, Some(Err(DomError::HeapExhausted))) {
+    if matches!(r, Some(Ok(_))) {
         bind::dom(ctx, |cx| cx.dom.withdraw_refusal())?;
     }
     Ok(r)

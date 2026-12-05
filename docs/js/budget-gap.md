@@ -173,3 +173,8 @@ The HA floor at 125 entities did not move from this (27.5 before and with the re
 ### Not done
 
 Script-built boxes are still charged 1.7 to 2.5 times their bytes (template clones, 8 000 attached `div`s). A separate weight for them could give back about 1 MB on HA; it was left out because the fit needs a wide set of script-built shapes and this pass already moved the weights.
+
+Known gaps, none new with this pass:
+- **Text a script writes** is charged without the layout and glyph terms until the next cut check, and the peak can fall inside the script run. The old term for long text had the same gap; the new terms are larger.
+- **GC pacing** follows meter growth, so garbage that holds DOM charge but few JS bytes is not collected after the first GC of an entry. Pacing on the charge a collection freed would be sturdier.
+- **Long-line blind spots:** flex and grid items laid out at `max-content`, `word-break: keep-all`, `::before`/`::after` content, and the font of slotted text.

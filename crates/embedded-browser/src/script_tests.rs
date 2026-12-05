@@ -766,6 +766,43 @@ fn a_string_over_script_bytes_is_refused() {
     assert_eq!(*res.borrow(), Some(Err(DomError::HeapExhausted)));
 }
 
+/// A refusal that logs nothing (the adopted-sheets cap) forgets the last logged one: a retry
+/// of it that then succeeds withdraws nothing, and the earlier heap refusal stays logged.
+#[cfg(feature = "shadow-dom")]
+#[test]
+fn a_silent_refusal_keeps_the_earlier_line_from_a_withdrawal() {
+    let host = Mock {
+        on_start: Some(Box::new(|cx, _| {
+            let d = &mut *cx.dom;
+            let sheet = d.sheet_new().unwrap();
+            while d.create_element("div").is_ok() {}
+            let many = vec![sheet; blitz_dom::shadow::MAX_ADOPTED_SHEETS + 1];
+            assert_eq!(
+                d.adopt_sheets(d.document(), &many),
+                Err(DomError::HeapExhausted)
+            );
+            // What the host does when its retry of that write succeeds.
+            d.withdraw_refusal();
+        })),
+        ..Mock::default()
+    };
+    let lines = Rc::new(RefCell::new(Vec::<String>::new()));
+    let l = lines.clone();
+    let mut b = browser(
+        small(),
+        SiteNet::default().page(URL, "<p>x</p><script>s</script>"),
+        host,
+    );
+    b.set_logger(move |line| l.borrow_mut().push(line.message));
+    b.load(URL);
+    settle(&mut b);
+    let lines = lines.borrow();
+    assert!(
+        lines.iter().any(|m| m.contains("page heap exhausted")),
+        "{lines:?}"
+    );
+}
+
 #[test]
 fn refused_writes_are_logged_once_per_kind() {
     let mut config = small();

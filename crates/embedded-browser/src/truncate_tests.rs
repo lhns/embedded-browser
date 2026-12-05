@@ -750,7 +750,8 @@ fn a_cut_trims_the_tail_of_the_only_host() {
         let kept = p.count("row");
         assert!(kept >= last, "budget {budget}: {kept} rows after {last}");
         last = kept;
-        // The first budgets go to the head and the renderer's glyphs (`cost::GLYPH`).
+        // From step 3: at step 2 the renderer's glyph base (`cost::RASTER`, `cost::GLYPH`)
+        // takes what the head leaves, so the tail keeps no row yet.
         if cut.is_some() && step >= 3 {
             assert!(kept > 0, "budget {budget}: tail kept nothing");
             assert_eq!(p.count("title"), 1, "budget {budget}: the head");

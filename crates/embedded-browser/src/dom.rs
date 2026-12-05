@@ -743,6 +743,13 @@ impl DomFacade<'_> {
         DomError::HeapExhausted
     }
 
+    /// A refusal that logs nothing: a retry that then succeeds must not withdraw an earlier
+    /// refusal's line.
+    fn exhausted(&self) -> DomError {
+        self.st.refusals.borrow_mut().last = None;
+        DomError::HeapExhausted
+    }
+
     fn parse_refused(&self, nodes: usize, depth: usize) -> DomError {
         self.refuse(
             Refusal::Parse,
@@ -1743,9 +1750,10 @@ impl Dom for DomFacade<'_> {
         } else {
             ShadowRootMode::Closed
         };
-        let root = match self.doc.mutate().attach_shadow(id, mode) {
+        let attached = self.doc.mutate().attach_shadow(id, mode);
+        let root = match attached {
             Ok(root) => root,
-            Err(ShadowError::TooManySheets) => return Err(DomError::HeapExhausted),
+            Err(ShadowError::TooManySheets) => return Err(self.exhausted()),
             Err(_) => return Err(DomError::Hierarchy),
         };
         self.st.note_slot(root);
@@ -1815,11 +1823,8 @@ impl Dom for DomFacade<'_> {
     fn sheet_new(&mut self) -> Result<SheetHandle, DomError> {
         self.st.reconcile_sheets(self.doc);
         self.room_for(cost::sheet_cost(0))?;
-        let id = self
-            .doc
-            .mutate()
-            .create_sheet()
-            .map_err(|_| DomError::HeapExhausted)?;
+        let created = self.doc.mutate().create_sheet();
+        let id = created.map_err(|_| self.exhausted())?;
         let handle = self.st.next_sheet;
         self.st.next_sheet += 1;
         let charge = cost::sheet_cost(0);
@@ -1885,7 +1890,7 @@ impl Dom for DomFacade<'_> {
             _ => return Err(DomError::Hierarchy),
         };
         if sheets.len() > blitz_dom::shadow::MAX_ADOPTED_SHEETS {
-            return Err(DomError::HeapExhausted);
+            return Err(self.exhausted());
         }
         let mut ids = Vec::with_capacity(sheets.len());
         for &s in sheets {
