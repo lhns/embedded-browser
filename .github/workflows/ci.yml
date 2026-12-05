@@ -221,7 +221,7 @@ jobs:
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     # First run (cold caches): ~15 min, of which ~8 min image build and ~5 min cargo build; the JS
     # builds add a feature rebuild and a second (QEMU) target dir, and the QEMU run ~3 min.
-    timeout-minutes: ${{{{ vars.LINUX_RUNNER && {old} || {new} }}}}
+    timeout-minutes: ${{ vars.LINUX_RUNNER && 240 || 150 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space for the image and the target dir
@@ -311,7 +311,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.s3 == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: ${{{{ vars.LINUX_RUNNER && {old} || {new} }}}}
+    timeout-minutes: ${{ vars.LINUX_RUNNER && 360 || 150 }}
     env:
       CARGO_BUILD_JOBS: 4
     steps:
@@ -394,7 +394,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.cross == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: ${{{{ vars.LINUX_RUNNER && {old} || {new} }}}}
+    timeout-minutes: ${{ vars.LINUX_RUNNER && 180 || 120 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Free disk space for the image and the target dir
@@ -458,7 +458,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.s3 == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: ${{{{ vars.LINUX_RUNNER && {old} || {new} }}}}
+    timeout-minutes: ${{ vars.LINUX_RUNNER && 180 || 120 }}
     env:
       CARGO_BUILD_JOBS: 4
     steps:
