@@ -186,6 +186,9 @@ pub(crate) struct DomState {
     /// `settle`. `laid_at_call` is what `room` was computed with.
     pub laid: usize,
     pub laid_at_call: usize,
+    /// Whether `laid` holds the renderer's glyph base (the page shows a glyph): a later cut's
+    /// note needs less room then (`cost::note_room`).
+    pub laid_glyphs: bool,
     /// Charge changes so far, and the count at the last recount: no recount without a change.
     pub changes: u64,
     pub settled_at: u64,
@@ -685,13 +688,26 @@ impl DomFacade<'_> {
             return;
         }
         let st = &mut *self.st;
-        let before = (st.detached, st.written_connected, st.fresh, st.laid);
+        let before = (
+            st.detached,
+            st.written_connected,
+            st.fresh,
+            st.laid,
+            st.laid_glyphs,
+        );
         let total = st.charge() + st.laid;
         st.recount(self.doc);
-        st.laid = cost::settled_cost(self.doc)
-            + cost::slab_cost(st.parsed + st.slab_extra, st.parsed, self.doc);
+        let (laid, glyphs) = cost::settled_cost(self.doc);
+        st.laid = laid + cost::slab_cost(st.parsed + st.slab_extra, st.parsed, self.doc);
+        st.laid_glyphs = glyphs;
         if st.charge() + st.laid > total {
-            (st.detached, st.written_connected, st.fresh, st.laid) = before;
+            (
+                st.detached,
+                st.written_connected,
+                st.fresh,
+                st.laid,
+                st.laid_glyphs,
+            ) = before;
         }
         st.sync();
         st.settled_at = st.changes;

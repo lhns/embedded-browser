@@ -65,8 +65,16 @@ const DRAWN: usize = 6;
 const DRAWN_UP_TO: usize = 256 << 10;
 
 /// The "page cut short" note once styled: a box and up to 64 bytes of text in a block of its
-/// own, in a font of its own (29 distinct glyphs at most), maybe the page's first.
+/// own, in a font of its own (29 distinct glyphs at most: page CSS can restyle it, so the
+/// page's glyphs may not cover them), maybe the page's first.
 pub(crate) const NOTE: usize = BOX + 64 * (TEXT + LONGEST_BLOCK + DRAWN) + 32 * GLYPH + RASTER;
+
+/// The room a later cut's note needs beside a page whose laid-out terms are counted: without the
+/// glyph base when they hold it already (a cut that drops every glyph drops that base with it).
+/// The cut search itself keeps the whole `NOTE`.
+pub(crate) fn note_room(laid_glyphs: bool) -> usize {
+    NOTE - if laid_glyphs { RASTER } else { 0 }
+}
 
 /// Held back while parsing, for linked stylesheets (Wikipedia's: about 1.1 MB) and images.
 pub(crate) const CSS_RESERVE: usize = 5 << 18;
@@ -247,19 +255,6 @@ fn is_ws(s: &str) -> bool {
     s.bytes().all(|b| b.is_ascii_whitespace())
 }
 
-/// The block a text node's text is laid out in: its nearest box-making ancestor (across a
-/// shadow root, the host's), or the root.
-fn block_of(doc: &BaseDocument, node: &Node) -> NodeId {
-    let mut p = node.parent;
-    while let Some(n) = p.and_then(|p| doc.get_node(p)) {
-        if n.is_element() && !n.is_shadow_root() && matches!(shown(n), Shown::Box) {
-            return n.id;
-        }
-        p = n.parent;
-    }
-    doc.root_node().id
-}
-
 /// How a text's lines may break, from its `white-space`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Wrap {
@@ -271,21 +266,6 @@ enum Wrap {
     No,
 }
 
-/// The nearest styled ancestor's styles (a shadow root has none of its own).
-fn parent_styles(
-    doc: &BaseDocument,
-    node: &Node,
-) -> Option<style::servo_arc::Arc<style::properties::ComputedValues>> {
-    let mut p = node.parent;
-    while let Some(n) = p.and_then(|p| doc.get_node(p)) {
-        if let Some(s) = n.primary_styles() {
-            return Some(s.clone());
-        }
-        p = n.parent;
-    }
-    None
-}
-
 fn wrap_of(s: &style::properties::ComputedValues) -> Wrap {
     use style::computed_values::text_wrap_mode::T as TextWrapMode;
     use style::computed_values::white_space_collapse::T as Collapse;
@@ -294,23 +274,6 @@ fn wrap_of(s: &style::properties::ComputedValues) -> Wrap {
         (TextWrapMode::Nowrap, Collapse::Collapse) => Wrap::No,
         (TextWrapMode::Nowrap, _) => Wrap::Newlines,
     }
-}
-
-/// How `node`'s text breaks (`styles` its parent's): not at all inside a box wider than any
-/// screen.
-fn wrap_at(
-    doc: &BaseDocument,
-    node: &Node,
-    styles: Option<&style::properties::ComputedValues>,
-) -> Wrap {
-    let mut p = node.parent;
-    while let Some(n) = p.and_then(|p| doc.get_node(p)) {
-        if n.primary_styles().is_some_and(|s| is_wide(&s)) {
-            return Wrap::No;
-        }
-        p = n.parent;
-    }
-    styles.map_or(Wrap::Spaces, wrap_of)
 }
 
 /// Whether a box with `s` is wider than any screen, so that its text does not wrap.
@@ -327,27 +290,31 @@ fn is_wide(s: &style::properties::ComputedValues) -> bool {
     })
 }
 
-/// Where a node sits for the text terms: its block (`block_of`), whether a box around it is
-/// wider than any screen, how its text wraps (`wrap_at`) and the parent's font (`font_key`,
-/// and the address of the font style struct it was hashed from). The walks carry it down
-/// instead of looking up per text node.
+/// Where a node sits for the text terms, carried down by the text walks instead of looked
+/// up per text node: its block (an index into `Blocks::blocks`: the nearest box-making
+/// ancestor, across a shadow root the host's, or the root), whether a box around it is wider
+/// than any screen, how its text wraps, and its parent's font (an index into `Blocks::fonts`,
+/// and the address of the font style struct it came from).
 #[derive(Clone, Copy)]
 struct At {
-    block: NodeId,
+    block: u32,
     wide: bool,
     wrap: Wrap,
-    font: Option<(usize, u64)>,
+    font: u32,
+    font_addr: usize,
 }
 
+/// `At::font` of a node without a styled parent.
+const NO_FONT: u32 = u32::MAX;
+
 impl At {
-    fn root(doc: &BaseDocument) -> Self {
-        At {
-            block: doc.root_node().id,
-            wide: false,
-            wrap: Wrap::Spaces,
-            font: None,
-        }
-    }
+    const ROOT: At = At {
+        block: 0,
+        wide: false,
+        wrap: Wrap::Spaces,
+        font: NO_FONT,
+        font_addr: 0,
+    };
 }
 
 /// Whether `b` may end a line. An upper bound on the runs between: a byte of a three- or
@@ -372,7 +339,14 @@ struct Block {
 struct Glyphs {
     ascii: u128,
     other: std::collections::HashSet<char>,
+    /// ASCII bytes looked at.
+    scanned: usize,
 }
+
+/// Past this many bytes of ASCII text in one font, every printable ASCII character counts as
+/// seen and its ASCII text is not looked at again: at most 94 glyphs more than shown, so that
+/// the walks, which run at every cut check, do not scan a long page's text byte by byte.
+const ASCII_SCAN: usize = 16 << 10;
 
 impl Glyphs {
     /// Add `text`'s glyphs (not whitespace); returns how many were new.
@@ -380,7 +354,15 @@ impl Glyphs {
         if text.is_ascii() {
             const WS: u128 =
                 1 << b' ' | 1 << b'\t' | 1 << b'\n' | 1 << 0x0b | 1 << 0x0c | 1 << b'\r';
-            let new = ascii_set(text.as_bytes()) & !WS & !self.ascii;
+            // `!` to `~`.
+            const PRINTABLE: u128 = ((1 << 0x7f) - 1) & !((1 << 0x21) - 1);
+            let seen = if self.scanned >= ASCII_SCAN {
+                PRINTABLE
+            } else {
+                self.scanned += text.len();
+                ascii_set(text.as_bytes()) & !WS
+            };
+            let new = seen & !self.ascii;
             self.ascii |= new;
             return new.count_ones() as usize;
         }
@@ -436,18 +418,20 @@ fn font_key(s: &style::properties::ComputedValues) -> u64 {
     h.finish()
 }
 
-/// What a walk keeps beside the counts: each block's text (`block_of`), the longest block's,
-/// the `LINES` longest lines (ended ones, or a block's last one, `Some(block)`, which may
-/// grow), and each font's glyphs.
+/// What a text walk keeps beside the counts: each block's text (in `At::block` order, the root
+/// first), the longest block's, the `LINES` longest lines (ended ones, or a block's last one,
+/// `Some(block)`, which may grow), and each font's glyphs.
 struct Blocks {
-    blocks: IdMap<NodeId, Block>,
+    blocks: Vec<Block>,
     longest: usize,
-    top: [(usize, Option<NodeId>); LINES],
+    top: [(usize, Option<u32>); LINES],
     /// The sum of `top`'s lines over `LONG_LINE_FROM`.
     lines: usize,
-    fonts: IdMap<u64, Glyphs>,
-    /// `font_key` by the address of a font style struct, which styles share.
-    keys: IdMap<usize, u64>,
+    fonts: Vec<Glyphs>,
+    /// Indices into `fonts` by `font_key`, and by the address of a font style struct (which
+    /// styles share), so that a key is hashed once per struct.
+    by_key: IdMap<u64, u32>,
+    by_addr: IdMap<usize, u32>,
 }
 
 /// A map keyed by ids, addresses and hashes: one multiply instead of SipHash per text node
@@ -480,20 +464,54 @@ impl std::hash::Hasher for IdHash {
 impl Default for Blocks {
     fn default() -> Self {
         Blocks {
-            blocks: Default::default(),
+            blocks: vec![Block::default()],
             longest: 0,
             top: [(0, None); LINES],
             lines: 0,
-            fonts: Default::default(),
-            keys: Default::default(),
+            fonts: Vec::new(),
+            by_key: Default::default(),
+            by_addr: Default::default(),
         }
     }
 }
 
 impl Blocks {
+    /// A copy of the text, without the fonts.
+    fn clone_text(&self) -> Blocks {
+        Blocks {
+            blocks: self.blocks.clone(),
+            longest: self.longest,
+            top: self.top,
+            lines: self.lines,
+            fonts: Vec::new(),
+            by_key: Default::default(),
+            by_addr: Default::default(),
+        }
+    }
+
+    /// A new block; returns its index.
+    fn open(&mut self) -> u32 {
+        self.blocks.push(Block::default());
+        (self.blocks.len() - 1) as u32
+    }
+
+    /// The index in `fonts` of `s`'s font, at `addr`.
+    fn font(&mut self, s: &style::properties::ComputedValues, addr: usize) -> u32 {
+        if let Some(&i) = self.by_addr.get(&addr) {
+            return i;
+        }
+        let next = self.fonts.len() as u32;
+        let i = *self.by_key.entry(font_key(s)).or_insert(next);
+        if i == next {
+            self.fonts.push(Glyphs::default());
+        }
+        self.by_addr.insert(addr, i);
+        i
+    }
+
     /// Count `text` into `block`; returns the new `longest_block` and `long_lines`.
-    fn add(&mut self, block: NodeId, text: &[u8], wrap: Wrap) -> (usize, usize) {
-        let b = self.blocks.entry(block).or_default();
+    fn add(&mut self, block: u32, text: &[u8], wrap: Wrap) -> (usize, usize) {
+        let b = &mut self.blocks[block as usize];
         b.text += text.len();
         self.longest = self.longest.max(b.text);
         let run = b.run;
@@ -505,7 +523,7 @@ impl Blocks {
             };
         } else {
             let run = self.long_runs(block, text, wrap, run);
-            self.blocks.get_mut(&block).unwrap().run = run;
+            self.blocks[block as usize].run = run;
         }
         (self.longest, self.lines)
     }
@@ -514,7 +532,7 @@ impl Blocks {
     /// bytes); returns the run at its end. It skips ahead: a break at most `LONG_LINE_FROM`
     /// bytes on means no long line starts before it, so in wrapping text it looks at a few
     /// bytes per `LONG_LINE_FROM`, not at every byte.
-    fn long_runs(&mut self, block: NodeId, text: &[u8], wrap: Wrap, mut carry: usize) -> usize {
+    fn long_runs(&mut self, block: u32, text: &[u8], wrap: Wrap, mut carry: usize) -> usize {
         let brk = |c: &u8| breaks(*c, wrap);
         let n = text.len();
         // The run being looked at: `carry` bytes, then `text[p..]`.
@@ -549,7 +567,7 @@ impl Blocks {
     }
 
     /// `block`'s last line is `len` bytes long, and `ended` if a break follows.
-    fn line(&mut self, block: NodeId, len: usize, ended: bool) {
+    fn line(&mut self, block: u32, len: usize, ended: bool) {
         // Shorter lines do not count, and a block's open line in `top` is longer.
         if len <= LONG_LINE_FROM {
             return;
@@ -568,9 +586,10 @@ impl Blocks {
     }
 }
 
-/// Count one node into `c`; returns whether its children are shown. `SHADOW`: whether any
-/// node may carry shadow state (see [`walk`]).
-fn count<const SHADOW: bool>(
+/// Count one node into `c`; returns whether its children are shown, and where they sit.
+/// `SHADOW`: whether any node may carry shadow state (see [`walk`]). `TEXT`: whether to count
+/// the text terms (`Blocks`); without, `at` is passed down unchanged.
+fn count<const SHADOW: bool, const TEXT: bool>(
     node: &Node,
     visible: bool,
     at: At,
@@ -596,15 +615,17 @@ fn count<const SHADOW: bool>(
         c.text += t.content.len();
         // Its parent's styles, or across a shadow root the host's, as `at` carries them.
         // Whitespace is in its block's text too, and may break its lines.
-        (c.longest_block, c.long_lines) = blocks.add(at.block, t.content.as_bytes(), at.wrap);
+        if TEXT {
+            (c.longest_block, c.long_lines) = blocks.add(at.block, t.content.as_bytes(), at.wrap);
+        }
         if is_ws(&t.content) {
             // No glyphs.
             c.ws_text_nodes += 1;
             return (true, at);
         }
         c.text_nodes += 1;
-        if let Some((_, font)) = at.font {
-            let glyphs = blocks.fonts.entry(font).or_default();
+        if TEXT && at.font != NO_FONT {
+            let glyphs = &mut blocks.fonts[at.font as usize];
             let new = glyphs.add(&t.content);
             c.fonts += usize::from(new > 0 && glyphs.len() == new);
             c.glyphs += new;
@@ -636,22 +657,27 @@ fn count<const SHADOW: bool>(
             .filter(|p| p.is_some())
             .count();
     }
+    if !TEXT {
+        return (true, at);
+    }
     let wide = at.wide || is_wide(&styles);
-    // Styles share font structs: hash only where the struct changes.
-    let addr = std::ptr::from_ref(styles.get_font()) as usize;
-    let font = match at.font {
-        Some((a, key)) if a == addr => key,
-        _ => *blocks.keys.entry(addr).or_insert_with(|| font_key(&styles)),
+    // Styles share font structs: look up only where the struct changes.
+    let font_addr = std::ptr::from_ref(styles.get_font()) as usize;
+    let font = if at.font != NO_FONT && at.font_addr == font_addr {
+        at.font
+    } else {
+        blocks.font(&styles, font_addr)
     };
     let inner = At {
         block: if matches!(shown, Shown::Box) {
-            node.id
+            blocks.open()
         } else {
             at.block
         },
         wide,
         wrap: if wide { Wrap::No } else { wrap_of(&styles) },
-        font: Some((addr, font)),
+        font,
+        font_addr,
     };
     (true, inner)
 }
@@ -846,43 +872,95 @@ fn cost_of(c: &PageCounts) -> usize {
         + c.shadow
 }
 
-/// The DOM in document order: `f` gets each node and the counts up to and including it, and
-/// returns whether to go on. Returns the counts.
-fn walk(doc: &BaseDocument, f: impl FnMut(&Node, &PageCounts) -> bool) -> PageCounts {
-    walk_blocks(doc, None, f).0
+/// The text terms of `c` (`longest_block`, `long_lines`, `glyphs`): what only a text walk
+/// counts.
+fn text_cost(c: &PageCounts) -> usize {
+    LONGEST_BLOCK * c.longest_block
+        + LONG_LINE * c.long_lines
+        + if c.glyphs > 0 {
+            RASTER + GLYPH * c.glyphs
+        } else {
+            0
+        }
 }
 
-/// `walk`, stopping before `before` if given, with the blocks' text where it stopped.
-fn walk_blocks(
-    doc: &BaseDocument,
-    before: Option<NodeId>,
-    f: impl FnMut(&Node, &PageCounts) -> bool,
-) -> (PageCounts, Blocks) {
-    // A page whose nodes never had shadow state walks without a single shadow check (the cut
-    // runs this walk over every node, several times per load).
-    if has_shadow_state(doc) {
-        walk_in::<true>(doc, before, f)
-    } else {
-        walk_in::<false>(doc, before, f)
+/// The text terms after each node of a text walk, by the number of nodes counted: what the cut
+/// search's later walks, which skip the text, add. It only grows along the walk. `glyphs`:
+/// whether the whole walk counted a glyph (and so the glyph base).
+pub(crate) struct TextCosts {
+    after: Vec<u32>,
+    pub glyphs: bool,
+}
+
+impl TextCosts {
+    /// After `nodes` nodes. Past the end (not reached on the same tree): the last, the most.
+    fn at(&self, nodes: usize) -> usize {
+        (self.after.get(nodes).or(self.after.last())).map_or(0, |&v| v as usize)
     }
 }
 
-fn walk_in<const SHADOW: bool>(
+/// The DOM in document order, counting the text terms: `f` gets each node and the counts up to
+/// and including it, and returns whether to go on. Returns the counts.
+fn walk(doc: &BaseDocument, f: impl FnMut(&Node, &PageCounts) -> bool) -> PageCounts {
+    walk_text(doc, None, None, f).0
+}
+
+/// `walk`, stopping before `before` if given, recording the text terms after each node into
+/// `record` if given. Returns the counts, the blocks' text where it stopped and where `before`
+/// sits.
+fn walk_text(
     doc: &BaseDocument,
     before: Option<NodeId>,
+    record: Option<&mut Vec<u32>>,
+    f: impl FnMut(&Node, &PageCounts) -> bool,
+) -> (PageCounts, Blocks, At) {
+    // A page whose nodes never had shadow state walks without a single shadow check (the cut
+    // runs this walk over every node, several times per load).
+    if has_shadow_state(doc) {
+        walk_in::<true, true>(doc, before, record, f)
+    } else {
+        walk_in::<false, true>(doc, before, record, f)
+    }
+}
+
+/// The DOM in document order without the text terms (they stay 0 in the counts): for the cut
+/// search, which takes them from a text walk's `TextCosts`.
+fn walk_plain(
+    doc: &BaseDocument,
+    before: Option<NodeId>,
+    f: impl FnMut(&Node, &PageCounts) -> bool,
+) -> PageCounts {
+    if has_shadow_state(doc) {
+        walk_in::<true, false>(doc, before, None, f).0
+    } else {
+        walk_in::<false, false>(doc, before, None, f).0
+    }
+}
+
+fn walk_in<const SHADOW: bool, const TEXT: bool>(
+    doc: &BaseDocument,
+    before: Option<NodeId>,
+    mut record: Option<&mut Vec<u32>>,
     mut f: impl FnMut(&Node, &PageCounts) -> bool,
-) -> (PageCounts, Blocks) {
+) -> (PageCounts, Blocks, At) {
     let mut c = PageCounts::default();
     let mut blocks = Blocks::default();
-    let mut stack: Vec<(NodeId, bool, At)> = vec![(doc.root_node().id, true, At::root(doc))];
+    if let Some(r) = record.as_deref_mut() {
+        r.push(0);
+    }
+    let mut stack: Vec<(NodeId, bool, At)> = vec![(doc.root_node().id, true, At::ROOT)];
     while let Some((id, visible, at)) = stack.pop() {
-        let Some(node) = doc.get_node(id).filter(|_| Some(id) != before) else {
-            if Some(id) == before {
-                break;
-            }
+        if Some(id) == before {
+            return (c, blocks, at);
+        }
+        let Some(node) = doc.get_node(id) else {
             continue;
         };
-        let (children_visible, inner) = count::<SHADOW>(node, visible, at, &mut c, &mut blocks);
+        let (children_visible, inner) =
+            count::<SHADOW, TEXT>(node, visible, at, &mut c, &mut blocks);
+        if let Some(r) = record.as_deref_mut() {
+            r.push(u32::try_from(text_cost(&c)).unwrap_or(u32::MAX));
+        }
         if !f(node, &c) {
             break;
         }
@@ -897,7 +975,7 @@ fn walk_in<const SHADOW: bool>(
             stack.push((root, children_visible, inner));
         }
     }
-    (c, blocks)
+    (c, blocks, At::ROOT)
 }
 
 /// Bound on the laid-out page, from the styled tree (rules and images excluded).
@@ -905,12 +983,21 @@ pub(crate) fn layout_cost(doc: &BaseDocument) -> usize {
     cost_of(&walk(doc, |_, _| true))
 }
 
+/// `layout_cost`, and the text terms along the walk for `find_cut` and `last_block`.
+pub(crate) fn layout_text(doc: &BaseDocument) -> (usize, TextCosts) {
+    let mut r = Vec::with_capacity(doc.tree().len() + 1);
+    let c = walk_text(doc, None, Some(&mut r), |_, _| true).0;
+    let glyphs = c.glyphs > 0;
+    (cost_of(&c), TextCosts { after: r, glyphs })
+}
+
 /// `layout_cost` between two cut checks, after scripts changed the tree: a shown element that
 /// has no styles yet was inserted since the last style pass, and its subtree is counted as the
 /// facade charges it until that pass (`fresh`: the unit and the text weight per byte of text;
 /// what scripts wrote, attributes and comments, is charged apart), not as hidden. Without
 /// scripts' changes it is `layout_cost`.
-pub(crate) fn settled_cost(doc: &BaseDocument) -> usize {
+/// Also whether it counted a glyph.
+pub(crate) fn settled_cost(doc: &BaseDocument) -> (usize, bool) {
     if has_shadow_state(doc) {
         settled_cost_in::<true>(doc)
     } else {
@@ -918,11 +1005,11 @@ pub(crate) fn settled_cost(doc: &BaseDocument) -> usize {
     }
 }
 
-fn settled_cost_in<const SHADOW: bool>(doc: &BaseDocument) -> usize {
+fn settled_cost_in<const SHADOW: bool>(doc: &BaseDocument) -> (usize, bool) {
     let mut c = PageCounts::default();
     let mut blocks = Blocks::default();
     let mut fresh = 0;
-    let mut stack: Vec<(NodeId, bool, At)> = vec![(doc.root_node().id, true, At::root(doc))];
+    let mut stack: Vec<(NodeId, bool, At)> = vec![(doc.root_node().id, true, At::ROOT)];
     while let Some((id, visible, at)) = stack.pop() {
         let Some(node) = doc.get_node(id) else {
             continue;
@@ -942,13 +1029,14 @@ fn settled_cost_in<const SHADOW: bool>(doc: &BaseDocument) -> usize {
             }
             continue;
         }
-        let (children_visible, inner) = count::<SHADOW>(node, visible, at, &mut c, &mut blocks);
+        let (children_visible, inner) =
+            count::<SHADOW, true>(node, visible, at, &mut c, &mut blocks);
         stack.extend(node.children.iter().map(|&k| (k, children_visible, inner)));
         if SHADOW && let Some(root) = crate::dom::shadow_root(doc, node) {
             stack.push((root, children_visible, inner));
         }
     }
-    cost_of(&c) + fresh
+    (cost_of(&c) + fresh, c.glyphs > 0)
 }
 
 #[cfg(feature = "alloc-tag")]
@@ -1025,19 +1113,32 @@ pub(crate) struct Cut {
 /// block it is in goes too, unless that would keep less than half the budget. `None` if the whole
 /// tree fits. The slots of the `parsed` nodes that the cut drops stay allocated in the node slab,
 /// so they are charged too.
+#[cfg(test)]
 pub(crate) fn find_cut(doc: &BaseDocument, budget: usize, parsed: usize) -> Option<Cut> {
-    // A prefix's cost, with the slots of every node after it charged as emptied.
-    let total = |c: &PageCounts| cost_of(c) + parsed.saturating_sub(c.nodes) * SLOT;
+    find_cut_in(doc, budget, parsed, &layout_text(doc).1)
+}
+
+/// `find_cut` with the text terms of a text walk of the same tree (`layout_text`): its own
+/// walks skip the text.
+pub(crate) fn find_cut_in(
+    doc: &BaseDocument,
+    budget: usize,
+    parsed: usize,
+    text: &TextCosts,
+) -> Option<Cut> {
+    // A prefix's cost (counted without the text terms), with the slots of every node after it
+    // charged as emptied.
+    let total =
+        |c: &PageCounts| cost_of(c) + text.at(c.nodes) + parsed.saturating_sub(c.nodes) * SLOT;
     let mut over = None;
-    walk(doc, |node, c| {
+    walk_plain(doc, None, |node, c| {
         if total(c) > budget {
             over = Some(node.id);
         }
         over.is_none()
     });
     let id = landing(doc, over?);
-    // What comes before the cut, with its blocks' text for a cut inside a text node.
-    let (before, blocks) = walk_blocks(doc, Some(id), |_, _| true);
+    let before = walk_plain(doc, Some(id), |_, _| true);
     // Only body content is cut: with a budget too small for the head, all of it goes. What comes
     // after the body (a comment after `</body>`) goes on its own.
     let body = body_of(doc)?;
@@ -1083,14 +1184,12 @@ pub(crate) fn find_cut(doc: &BaseDocument, budget: usize, parsed: usize) -> Opti
         // The most bytes whose cost fits the room (the cost only grows with the length), after
         // the text of its block before it.
         let room = budget.saturating_sub(total(&before));
-        let styles = parent_styles(doc, node);
-        let (block, wrap) = (block_of(doc, node), wrap_at(doc, node, styles.as_deref()));
-        let seen = before;
+        // The text before it, with where it sits.
+        let (seen, blocks, at) = walk_text(doc, Some(id), None, |_, _| true);
         let (longest, lines) = (blocks.longest, blocks.lines);
         // The node's new glyphs, all of them whatever is kept: an upper bound.
-        let glyphs = styles.map_or(0, |s| {
-            let mut g = blocks.fonts.get(&font_key(&s)).cloned().unwrap_or_default();
-            let new = g.add(&t.content);
+        let glyphs = blocks.fonts.get(at.font as usize).map_or(0, |g| {
+            let new = g.clone().add(&t.content);
             GLYPH * new
                 + if seen.glyphs == 0 && new > 0 {
                     RASTER
@@ -1099,21 +1198,8 @@ pub(crate) fn find_cut(doc: &BaseDocument, budget: usize, parsed: usize) -> Opti
                 }
         });
         let cost = |n: usize| {
-            // Only this block's text counts on.
-            let mut b = Blocks {
-                blocks: blocks
-                    .blocks
-                    .get(&block)
-                    .map(|b| (block, b.clone()))
-                    .into_iter()
-                    .collect(),
-                longest,
-                top: blocks.top,
-                lines,
-                fonts: Default::default(),
-                keys: Default::default(),
-            };
-            let (now_longest, now_lines) = b.add(block, &t.content.as_bytes()[..n], wrap);
+            let mut b = blocks.clone_text();
+            let (now_longest, now_lines) = b.add(at.block, &t.content.as_bytes()[..n], at.wrap);
             TEXT * n
                 + LONGEST_BLOCK * (now_longest - longest)
                 + LONG_LINE * (now_lines - lines)
@@ -1150,17 +1236,19 @@ pub(crate) fn find_cut(doc: &BaseDocument, budget: usize, parsed: usize) -> Opti
 /// For a page whose parse stopped and which fits: the block the parse stopped in, which may be
 /// cut mid-sentence. It is the last box-making element in document order (the deepest open
 /// one), dropped unless that would drop more than half the page.
-pub(crate) fn last_block(doc: &BaseDocument) -> Option<Cut> {
+/// `text`: the text terms of a text walk of the same tree (`layout_text`).
+pub(crate) fn last_block(doc: &BaseDocument, text: &TextCosts) -> Option<Cut> {
+    let cost = |c: &PageCounts| cost_of(c) + text.at(c.nodes);
     let body = body_of(doc)?;
     let mut last = None;
-    let all = walk(doc, |node, _| {
+    let all = walk_plain(doc, None, |node, _| {
         if node.id != body && node.is_element() && matches!(shown(node), Shown::Box) {
             last = Some(node.id);
         }
         true
     });
     let b = landing(doc, last?);
-    (cost_of(&prefix_before(doc, b)) * 2 >= cost_of(&all)).then_some(Cut {
+    (cost(&prefix_before(doc, b)) * 2 >= cost(&all)).then_some(Cut {
         node: b,
         keep_text: None,
     })
@@ -1205,17 +1293,9 @@ fn body_of(doc: &BaseDocument) -> Option<NodeId> {
     })
 }
 
-/// The counts of everything before `target` in document order.
+/// The counts of everything before `target` in document order, without the text terms.
 fn prefix_before(doc: &BaseDocument, target: NodeId) -> PageCounts {
-    let mut before = PageCounts::default();
-    walk(doc, |node, c| {
-        if node.id == target {
-            return false;
-        }
-        before = *c;
-        true
-    });
-    before
+    walk_plain(doc, Some(target), |_, _| true)
 }
 
 /// A node's slot in the document's slab: the node and the slot's version.
@@ -1316,7 +1396,7 @@ mod tests {
     fn the_skipping_line_scan_finds_what_a_byte_scan_finds() {
         for (text, carry) in texts() {
             for wrap in [Wrap::Spaces, Wrap::Newlines, Wrap::No] {
-                let id = NodeId::default();
+                let id = 0;
                 let mut fast = Blocks::default();
                 let mut slow = Blocks::default();
                 let run = fast.long_runs(id, &text, wrap, carry);
@@ -1333,6 +1413,16 @@ mod tests {
                 assert_eq!((run, fast.top, fast.lines), (r, slow.top, slow.lines));
             }
         }
+    }
+
+    #[test]
+    fn a_font_past_the_scan_counts_every_printable_glyph() {
+        let mut g = Glyphs::default();
+        let text = "ab ".repeat(ASCII_SCAN / 3 + 1);
+        assert_eq!(g.add(&text), 2);
+        // Never fewer than an exact count: all 94 from `!` to `~`.
+        assert_eq!(g.add("c"), 92);
+        assert_eq!(g.add("x~"), 0);
     }
 
     #[test]

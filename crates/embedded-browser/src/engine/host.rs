@@ -89,7 +89,7 @@ impl Engine {
         let note = if self.cut.as_ref().is_some_and(|c| c.noted) {
             0
         } else {
-            cost::NOTE
+            cost::note_room(self.js.dom.laid_glyphs)
         };
         self.config
             .limits

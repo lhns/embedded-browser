@@ -727,10 +727,9 @@ fn detached_nodes_are_charged_until_the_page_heap_is_exhausted() {
     });
     let (count, err) = made.borrow().clone();
     assert_eq!(err, Some(DomError::HeapExhausted));
-    // About (2 MB - the page and the note's room) / 460 B would be 3 500 nodes, but the slab's
-    // buffer would double at 2 048 slots, and the new one (4 096 slots) does not fit beside
-    // the rest.
-    assert!((1950..2048).contains(&count), "{count} nodes");
+    // The slab's buffer doubles at 2 048 slots; the new one (4 096 slots) fits beside the rest,
+    // and the heap runs out before it fills.
+    assert!((3900..4096).contains(&count), "{count} nodes");
     // The charge is in the ledger once the page is checked again.
     assert!(b.engine.ledger() > count * 300, "{}", b.engine.ledger());
 }
@@ -1868,7 +1867,8 @@ fn the_charge_leaves_room_for_the_cut_note() {
     let b = with_dom_config(small(), "<p>x</p><script>s</script>", |cx, _| {
         while cx.dom.create_element("i").is_ok() {}
     });
-    let used = b.engine.ledger() + b.engine.js_reserve() + crate::cost::NOTE;
+    // The page shows a glyph, so the note's room leaves out the glyph base.
+    let used = b.engine.ledger() + b.engine.js_reserve() + crate::cost::note_room(true);
     assert!(used <= 2 << 20, "{used}");
 }
 
