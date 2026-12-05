@@ -156,6 +156,8 @@ The glyph term made every cut check scan the shown text, and `find_cut` walks th
 
 Not taken: charging from Parley's shaped runs or glifo's outline cache. The first cut runs before any layout, so there are no runs to count, and the cache holds only what was drawn, not what the next render draws.
 
+The QEMU `cut_us` baseline was raised with the owner's approval (2026-12-05), since the honest charge costs scan time: article 2598 → 3384, links 281 → 979, textpage 6922 → 15358 (about +2, +2 and +20 ms at 400 MHz). `load_us` stays within the gate on every page, and bigpage's cut got faster (47187 → 26312).
+
 HA's glyph weight was measured, not refit: the renderer holds 430 KB at 125 entities and 341 KB at 500 (wasm32), charged about 600 and 500 KB, about 1.7 KB a glyph. A lower weight would put `testpages/dashboard.html` under its bytes (its renderer keeps about 170 KB that is not glyphs), so 2 600 B stays.
 
 The scripts' running charge now counts a slab buffer they grew as it grows (`DomState::note_slot`), not at the next recount: until then its spare slots were missing, and a flood refused right after a growth left the next cut check over budget (`a_flood_that_grew_the_slab_is_not_cut`).

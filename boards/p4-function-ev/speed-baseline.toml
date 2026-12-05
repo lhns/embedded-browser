@@ -29,7 +29,7 @@ drag_px = 0
 [article]
 parse_us = 6976
 style_us = 3887
-cut_us = 2598
+cut_us = 3384
 layout_us = 125574
 rest_us = 424
 load_us = 139459
@@ -58,7 +58,7 @@ drag_catchup_bands = 5
 [links]
 parse_us = 10685
 style_us = 8497
-cut_us = 281
+cut_us = 979
 layout_us = 38251
 rest_us = 372
 load_us = 58086
@@ -116,7 +116,7 @@ drag_catchup_bands = 5
 [textpage]
 parse_us = 44792
 style_us = 33533
-cut_us = 6922
+cut_us = 15358
 layout_us = 375348
 rest_us = 2151
 load_us = 462746
