@@ -45,7 +45,7 @@ if [[ ${1:-} != --inner ]]; then
   # MSYS_NO_PATHCONV stops Git Bash on Windows from rewriting the container paths.
   MSYS_NO_PATHCONV=1 docker run --rm --name "eb-s3-browser-$$" \
     -v "$ROOT":/src:ro -v "$OUT_DIR":/out -v "${EB_S3_CACHE:-eb-s3-cache}":/cache \
-    -e MODES="${MODES:-flash http}" -e FUZZ="${FUZZ:-2}" -e READY_TIMEOUT="${READY_TIMEOUT:-900}" \
+    ${CARGO_BUILD_JOBS:+-e CARGO_BUILD_JOBS -e CMAKE_BUILD_PARALLEL_LEVEL="$CARGO_BUILD_JOBS"} -e MODES="${MODES:-flash http}" -e FUZZ="${FUZZ:-2}" -e READY_TIMEOUT="${READY_TIMEOUT:-900}" \
     -e FEATURES="${FEATURES:-}" ${sdkconfig:+-e ESP_IDF_SDKCONFIG_DEFAULTS="$sdkconfig"} \
     ${MAX_DIFF_PX:+-e MAX_DIFF_PX="$MAX_DIFF_PX"} ${CI:+-e CI=1} \
     "$IMAGE" bash /src/scripts/qemu-s3-browser.sh --inner "${1:-}" && status=0 || status=$?
