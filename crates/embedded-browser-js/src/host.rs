@@ -245,6 +245,44 @@ impl QuickJsHost {
         self.page.as_ref().map(|p| p.engine.string_census_dump(path))
     }
 
+    /// The object census dump (measurement-only fork patch), and the node wrappers' host
+    /// state beside it in `<path>.w`: `W <object> <kind> <data> <ce> <anchor> <members>`.
+    #[cfg(feature = "js-code-census")]
+    #[doc(hidden)]
+    pub fn object_census_dump(&self, path: &str) -> Option<i32> {
+        use std::io::Write;
+        let p = self.page.as_ref()?;
+        let n = p.engine.object_census_dump(path);
+        let shared = p.shared.clone();
+        let lines = p.engine.context().with(|ctx| {
+            let all = shared.dom.borrow().live(&ctx);
+            let mut out = String::new();
+            for w in all {
+                let raw = w.as_raw();
+                // SAFETY: reads the pointer of a live object value.
+                let ptr = unsafe { rquickjs::qjs::JS_VALUE_GET_PTR(raw) } as usize;
+                let o = w.borrow();
+                let kind = format!("nodeobj{}/meter{}", std::mem::size_of::<node::NodeObj>(), node::WRAPPER_BYTES);
+                #[cfg(feature = "js-custom-elements")]
+                let ce = o.ce.get();
+                #[cfg(not(feature = "js-custom-elements"))]
+                let ce = 0;
+                out.push_str(&format!(
+                    "W {ptr:x} {kind} {} {ce} {} {}
+",
+                    o.data.is_some() as u8,
+                    o.anchor.is_none() as u8,
+                    o.members.len()
+                ));
+            }
+            out
+        });
+        if let Ok(mut f) = std::fs::File::create(format!("{path}.w")) {
+            let _ = f.write_all(lines.as_bytes());
+        }
+        Some(n)
+    }
+
     /// See `QuickJs::code_body_bytes_ptr`.
     #[cfg(feature = "js-code-census")]
     #[doc(hidden)]

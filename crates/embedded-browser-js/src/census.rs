@@ -53,6 +53,15 @@ unsafe extern "C" {
     fn JS_CodeBodyBytesPtr(rt: *mut qjs::JSRuntime) -> *const i64;
     fn JS_StringCensusDump(rt: *mut qjs::JSRuntime, path: *const std::ffi::c_char) -> i32;
     fn JS_StringCensusSeq() -> u32;
+    fn JS_ObjectCensusDump(rt: *mut qjs::JSRuntime, path: *const std::ffi::c_char) -> i32;
+}
+
+/// Writes every live GC object with its class, shape and origin to `path` (measurement-only
+/// fork patch, docs/js/runtime-objects.md).
+pub(crate) fn object_dump(rt: *mut qjs::JSRuntime, path: &str) -> i32 {
+    let c = std::ffi::CString::new(path).expect("path");
+    // SAFETY: a live runtime and a NUL-terminated path.
+    unsafe { JS_ObjectCensusDump(rt, c.as_ptr()) }
 }
 
 /// Writes every live string and rope with its origin to `path` (measurement-only fork patch).

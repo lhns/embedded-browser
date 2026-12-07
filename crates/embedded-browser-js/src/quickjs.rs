@@ -328,6 +328,12 @@ impl QuickJs {
         crate::census::string_dump(self.raw_runtime(), path)
     }
 
+    /// The object census dump (measurement-only fork patch).
+    #[cfg(feature = "js-code-census")]
+    pub fn object_census_dump(&self, path: &str) -> i32 {
+        crate::census::object_dump(self.raw_runtime(), path)
+    }
+
     /// Where the runtime counts its resident lazy body bytes, for a tool that reads it at an
     /// instant of its own (an allocator's peak). Valid while the runtime lives.
     #[cfg(feature = "js-code-census")]

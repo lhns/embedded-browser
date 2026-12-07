@@ -232,6 +232,21 @@ mod code_census {
                     );
                 }
             }
+            if let Some(dir) = std::env::var_os("HA_FIT_OC_DIR") {
+                let min: isize = std::env::var("HA_FIT_OC_MIN")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0);
+                if peak - s.base >= min {
+                    let path = format!("{}/oc-peak.txt", dir.to_string_lossy());
+                    let n = b.host().object_census_dump(&path).unwrap_or(-1);
+                    eprintln!(
+                        "ha-fit-oc peak t_ms={ms:.0} peak={} live={} n={n}",
+                        peak - s.base,
+                        live - s.base
+                    );
+                }
+            }
             s.samples += 1;
             s.at_peak = Some((ms, peak - s.base, live - s.base, c));
             s.last_peak = alloc::peak_now();
@@ -397,6 +412,12 @@ mod ledger {
 /// The string census at a phase (`HA_FIT_SC_DIR`; measurement-only fork patch).
 #[cfg(feature = "ha-fit-code-census")]
 fn sc_dump(b: &B, at: &str) {
+    if let Some(dir) = std::env::var_os("HA_FIT_OC_DIR") {
+        let path = format!("{}/oc-{at}.txt", dir.to_string_lossy());
+        let n = b.host().object_census_dump(&path).unwrap_or(-1);
+        let snap = alloc::snapshot();
+        eprintln!("ha-fit-oc {at} n={n} live={}", snap.total);
+    }
     if let Some(dir) = std::env::var_os("HA_FIT_SC_DIR") {
         let path = format!("{}/sc-{at}.bin", dir.to_string_lossy());
         let n = b.host().string_census_dump(&path).unwrap_or(-1);

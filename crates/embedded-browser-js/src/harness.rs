@@ -914,6 +914,12 @@ pub fn run_with(
         let n = crate::census::string_dump(raw_runtime(&ctx), &path);
         eprintln!("sc {} n={n}", item.name);
     }
+    #[cfg(feature = "js-code-census")]
+    if let Ok(dir) = std::env::var("HA_FIT_OC_DIR") {
+        let path = format!("{dir}/oc-{}.txt", item.name);
+        let n = crate::census::object_dump(raw_runtime(&ctx), &path);
+        eprintln!("oc {} n={n}", item.name);
+    }
     #[cfg(feature = "js-lazy-functions")]
     {
         out.lazy = crate::lazy::stats(raw_runtime(&ctx));
