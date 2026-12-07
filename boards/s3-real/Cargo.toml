@@ -66,5 +66,6 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # arena's header per block, and QJS_LAZY_RECORD_ATOMS (feature js-lazy-record-atoms, on for the P4 boards) moves
 # each body's atoms into its record. Without the features the C is stock QuickJS-ng except, always
 # on and with no behaviour change: a tagged template's raw strings share the cooked ones when
-# equal, and a bytecode atom table entry is looked up on its bytes (a string only for a new atom).
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "6bd83fdb8b2aaca45a9c468e4dfb59faec3f995f" }
+# equal, a bytecode atom table entry is looked up on its bytes (a string only for a new atom),
+# and a slice string that became an atom frees its parent with it (amendment 2026-12-07).
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "446f7e2f8e6bc6e3f6f47f8ce39cb74577337274" }
