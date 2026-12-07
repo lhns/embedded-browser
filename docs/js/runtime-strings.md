@@ -1,15 +1,17 @@
 # Run-time strings: what they are, and what would shrink them
 
-Date: 2026-12-07. Roadmap node `js-runtime-strings`. The question: Home Assistant's page holds 2.44 MB of strings at rest (22 219 strings, ha-stock-real-host.md, an older shim run counted by `JS_ComputeMemoryUsage`). It is the largest memory item left. What are those strings, and what generic mechanism would shrink them? Home Assistant is only the yardstick here; every mechanism below is generic.
+Date: 2026-12-07. Roadmap node `js-runtime-strings`. The question: Home Assistant's page holds 2.44 MB of strings at rest (22 219 strings, ha-stock-real-host.md, an older shim run counted by `JS_ComputeMemoryUsage`). It is the largest memory item left. What are those strings, and what generic mechanism would shrink them? That figure counted value strings only; ha-stock-real-host.md lists atoms apart, at 1.94 MB. Like for like it is now **1.64 MB of values at rest** (21 254 strings, 125 entities, device-like build), and 0.50 MB of that is code constants. The 2.84 MB below is values and atoms together, not growth. Home Assistant is only the yardstick here; every mechanism below is generic.
 
 ## Short answer
 
 - **Every live string, counted.** A measurement-only fork build lists every live `JSString` and rope, records where each was made, and dumps them at the peak, after the load, after the push, at the end and at rest (method below). On the device-like build, at the peak:
   - **125 entities:** 46 314 strings, **2.84 MB**: values 1.64 MB (21 258), string atoms 1.14 MB (22 724), symbols 0.05 MB.
   - **500 entities:** 50 793 strings, **3.19 MB**: values 1.94 MB, atoms 1.20 MB.
-  - **At rest** it is the same set: 2.78 and 3.01 MB. Only 0.06 and 0.18 MB of the peak's strings are gone at rest (mostly atoms of bodies that were read and then evicted).
+  - **At rest** it is nearly the same set: 2.78 and 3.01 MB.
+    - At 125 entities, 0.06 MB of the peak's strings are gone at rest: atoms of bodies that were read and then evicted.
+    - At 500, 0.18 MB is gone. 0.13 MB of it was made by `Response.json()` while a fetched JSON file was being parsed at the peak; the rest is atoms of evicted bodies.
 - **Where they come from** (values at the peak, 125 entities):
-  - JSON.parse, 0.58 MB. HA's WebSocket messages, parsed by the page, are 0.30 MB; `Response.json()` of the translation files is 0.28 MB.
+  - JSON.parse, 0.58 MB. HA's WebSocket messages, parsed by the page, are 0.30 MB; `Response.json()` of fetched files, the translation tables at 125 entities, is 0.28 MB. With their keys (0.30 MB of atoms) the translation tables hold about 0.58 MB.
   - Code constants read with function bodies, 0.50 MB: the CSS and template strings of Lit's `css` and `html`. These are code, not run-time data (code-to-store.md covers them).
   - Built-ins such as `toLowerCase`, `join`, `concat` (template literals) and `split`, 0.30 MB.
   - Host-made strings, 0.20 MB: the cssText of each constructed sheet rule is 0.12 MB, event-listener types 0.04 MB.
@@ -17,7 +19,12 @@ Date: 2026-12-07. Roadmap node `js-runtime-strings`. The question: Home Assistan
   - The atoms are code names (0.64 MB, read with bodies) and JSON object keys (0.42 MB, nearly all dotted translation keys).
 - **Nothing reaches the 0.5 MB build bar alone, so nothing was built.** The ranked candidates, measured at the peak on the device-like build (125 / 500 entities):
   1. **JSON.parse strings sized when they are made: 0.32 / 0.41 MB.** The JSON string parser starts every string in a 48-character buffer (a 72-byte block), and the compact arena never moves a block to a smaller class when it shrinks. A 4-letter state therefore holds 72 bytes where 32 would do. About half of all JSON.parse string bytes are this slack, keys included.
-  2. **Reuse an existing atom for an equal value: about 0.21 / 0.27 MB.** Counted at tight sizes, after fix 1. JSON.parse values equal to an existing atom are 0.08 / 0.12 MB, host-made strings (event types and the like) 0.07 MB, the rest from built-ins.
+  2. **Reuse an existing atom for an equal value: at most 0.15 / 0.20 MB.** Counted at tight sizes, after fix 1:
+     - JSON.parse values equal to an atom: 0.08 / 0.12 MB;
+     - host-made strings, event types and the like: 0.07 MB, of which listener types (0.04 MB) overlap design 3;
+     - built-ins add 0.06 / 0.07 MB, which this mechanism does not reach.
+
+     It is an upper bound, because the atoms were matched in the snapshot, not when each string was made.
   3. **Host: keep constructed-sheet rule text out of the JS heap: 0.12 MB; listener types as atoms: 0.04 MB.**
   4. **Measured zero, drop:**
      - narrowing 16-bit strings: no 16-bit string holds only Latin-1, and 16-bit strings are 1.7 % of value bytes;
@@ -35,7 +42,7 @@ Date: 2026-12-07. Roadmap node `js-runtime-strings`. The question: Home Assistan
   - QuickJS compiles `ENABLE_DUMPS` unless `NDEBUG` is set. Then every `JSString` carries the `JS_DUMP_LEAKS` list link: 28 bytes of header instead of 20.
   - The P4 builds QuickJS with `NDEBUG` (`disable-assertions`, crates/embedded-browser-js/Cargo.toml); `measure` and the bench on wasm32 do not.
   - With `disable-assertions` the same run peaks at **24.01 MB against 24.31 (125 entities) and 25.05 against 25.47 (500)**, requested bytes, same caps, the same checks passing. Every ha-fit and J2 figure so far carries this 0.30 to 0.42 MB.
-  - **Owner decision:** build `measure` with `disable-assertions` (it moves every baseline once; JS_ComputeMemoryUsage-based reports then read zero).
+  - **Owner decision:** build `measure` with `disable-assertions` (it moves every baseline once). The crate's Cargo.toml says `NDEBUG` also compiles out `JS_ComputeMemoryUsage`, so reports built on it would read nothing; this was not tried..
 
 ## Method
 
@@ -44,7 +51,7 @@ Date: 2026-12-07. Roadmap node `js-runtime-strings`. The question: Home Assistan
   - fork: `lhns/quickjs-ng` `runtime-strings-census` (`d145b1b`) and `lhns/rquickjs` `runtime-strings-census` (`6e477c2`);
   - this repo: `runtime-strings-census` (`6668201`), the dump calls and `tools/measure/string-census/` (the analysis script `sc.py` and the run script).
 - `QJS_STRING_CENSUS` (on with `QJS_CODE_CENSUS`, so `--features ...,ha-fit-code-census`) keeps a pointer table of every live string and rope. Its hooks sit exactly where QuickJS links and unlinks its `JS_DUMP_LEAKS` string list: allocation, free, atom creation from a copy, `StringBuffer` begin and end. A rope is added when it is made and removed when it is freed.
-- **The table lives in the C library's own `malloc`**, outside the JS heap and outside `measure`'s counting allocator, so the census does not change what it measures. The capped runs pass the same checks at the same caps, with the bytes of an uninstrumented build.
+- **The table lives in the C library's own `malloc`**, outside the JS heap and outside `measure`'s counting allocator, so the census does not change what it measures. The capped runs pass the same checks at the same caps. Their bytes were not compared with an uninstrumented build of the same head.
 - Per string the census records:
   - **The innermost frame:** the native function being called (by its `name`), else the bytecode function (name, file and line), else "no frame" (the host calling in).
   - **A site:**
@@ -66,7 +73,7 @@ Date: 2026-12-07. Roadmap node `js-runtime-strings`. The question: Home Assistan
 - ha-fit as code-to-store.md's chunk 3: composed `store,intl,idb,strips`, `--features ha-fit-native-intl,ha-fit-shadow-dom,ha-fit-record-atoms,ha-fit-code-census`, wasm32 under Node 26 in a Linux container, the tapes of ha-fit.md.
 - Each wasm has its own uncapped primed store, then one run at the cap: `page_heap` 30.5 MB at 125 entities, 32 MB at 500.
 - The device-like rows add rquickjs's `disable-assertions` (NDEBUG, as on the P4; header 20 B).
-- "At the peak" is the last dump taken whenever the allocator's peak had grown by 32 KB (above 23 or 24 MB), so to a tick; it fell in the tap at both sizes.
+- "At the peak" is the last dump taken whenever the allocator's peak had grown by 32 KB (above 23 or 24 MB), so to a tick. At 125 entities the last one fell in the tap (180 s of engine time).
 - Checks pass in every run: refused 0, problems 0, nodes 5 996 / 6 170, the dialog and the push.
 - J2: the bench example with the census, dumped at each page's end, without NDEBUG (header 28 B).
 
@@ -90,10 +97,10 @@ Date: 2026-12-07. Roadmap node `js-runtime-strings`. The question: Home Assistan
 | site | frame | 125 | 500 | what it is |
 |---|---|---|---|---|
 | JSON.parse | `JSON.parse` called by the page | 0.30 | 0.46 | WebSocket messages: entity ids, states, attributes (`'demo'`, `'device'`, `'Off'`, ULIDs) |
-| JSON.parse | host `Response.json()` | 0.28 | 0.39 | the translation files' values (`'Entities'`, `'Style'`, …) |
+| JSON.parse | host `Response.json()` | 0.28 | 0.39 | fetched JSON: the translation files' values (`'Entities'`, `'Style'`, …); at 500 also 0.13 MB of a file being parsed at the peak |
 | body read | while reading a function body | 0.50 | 0.50 | constant-pool strings: Lit `css` / `html` texts (the code census's "constant strings in pools", 0.36 MB, and template strings) |
 | built-ins (`StringBuffer`, other) | `toLowerCase`, `join`, `concat`, `bind` names, `toISOString`, … | 0.22 | 0.24 | case-folded keys, joined class lists, template-literal results (`concat`), `'bound …'` names |
-| host API | `replaceSync` | 0.12 | 0.13 | one cssText string per rule of each constructed sheet, kept by the host |
+| host API | `replaceSync` | 0.12 | 0.13 | one string per rule of each constructed sheet: `set_rules` (host/shadow.rs) keeps the rules as a JS array in the sheet's state, beside the page's own CSS text |
 | host API | `addEventListener` | 0.04 | 0.05 | the event type, one string per listener (`'click'` 156 times) |
 | host API | other (`attachShadow`, `getAttribute`, no frame) | 0.03 | 0.03 | `getAttribute` 0.002 MB; DOM text read back into JS is negligible |
 | substring | `split`, `exec`, `substring` | 0.09 | 0.09 | |
@@ -115,12 +122,12 @@ Atoms: read with bodies 0.64 MB (code names); JSON.parse keys 0.42 MB at 125 and
 - **Block slack** (block size over the tight class): 0.32 MB at 125 and 0.41 at 500. **All of it is JSON.parse** (values 0.26 / 0.33, keys 0.06 / 0.08); every other string sits in its tight class. J2 pages: 3 KB each.
 - **Duplicates** (same contents held more than once, extra copies at block size):
   - 0.51 MB at 125 and 0.64 at 500, of which 0.30 / 0.39 are values equal to an existing atom;
-  - at tight sizes (after the slack fix) they are about 0.21 / 0.27 equal to an atom and 0.15 / 0.17 equal only to other values;
+  - at tight sizes (after the slack fix) they are about 0.21 / 0.27 equal to an atom (all sites) and 0.15 / 0.17 equal only to other values;
   - the copies are mostly short identifiers (58 %), and JSON.parse makes 55 % of them.
 - **Lifetime:**
-  - 98 % of the peak's string bytes are still live at rest (0.06 MB gone at 125, 0.18 at 500: atoms of evicted bodies);
+  - 98 % of the peak's string bytes are still live at rest at 125 entities (0.06 MB gone: atoms of evicted bodies), and 94 % at 500 (0.18 MB gone: 0.13 MB from a JSON file parsed at the peak, the rest atoms of evicted bodies);
   - strings live with the app's data model, not as temporaries;
-  - a design that drops strings later would have nothing transient to drop.
+  - a design that drops strings later would find little to drop: at most 0.18 MB, and only part of that would show at the peak.
 
 ### J2 corpus (at each page's end, header 28 B)
 
@@ -138,8 +145,8 @@ The small pages hold about 0.1 MB of strings, three quarters of it the stub's an
 | # | design | peak saved, 125 / 500 | at rest | kind | cost | risk | generality |
 |---|---|---|---|---|---|---|---|
 | 1 | **JSON.parse strings sized when made**: a string without escapes is made straight from its source span at its length; one with escapes keeps the buffer, which `string_buffer_end` then moves to the tight class when that is smaller | **0.32 / 0.41** | same | avoids the allocation (the common path allocates once, tight) | a few dozen lines in `json_parse_string` and `string_buffer_end` | low: the same string contents, a test that counts block sizes | every page that parses JSON |
-| 2 | **Equal values reuse an existing atom**: JSON.parse and the host API look a short string up in the atom table (lookup only, no new atom) and return the atom's string | 0.21 / 0.27 | same | avoids the copy | a hash and a lookup per short string (≤ 32 characters keeps 96 % of it) | low to medium: atoms as values exist already (`JS_AtomToString`); the speed cost needs the P4 gate | every page |
-| 3 | **Host: no JS copy of constructed-sheet rule text** (cssText made on read), **listener types as atoms** | 0.12 + 0.04 | same | avoids the copy | host code (`js-shadow-dom` sheets, the event registry) | low | pages with constructed sheets and many listeners |
+| 2 | **Equal values reuse an existing atom**: JSON.parse and the host API look a short string up in the atom table (lookup only, no new atom) and return the atom's string | ≤ 0.15 / 0.20 | same | avoids the copy | a hash and a lookup per short string (≤ 32 characters keeps 96 % of it) | low to medium: atoms as values exist already (`JS_AtomToString`); the speed cost needs the P4 gate | every page |
+| 3 | **Host: no JS copy of constructed-sheet rule text** (keep the rules in the engine and make `cssRules[i].cssText` when it is read), **listener types as atoms** | 0.12 + 0.04 | same | avoids the copy | host code (`js-shadow-dom` sheets, the event registry) | low | pages with constructed sheets and many listeners |
 | 4 | hash-consing of all values (a dedup table) | 0.15 / 0.17 more than 2 | | avoids the copy | a table per string; churn | medium | |
 | — | narrowing 16-bit strings | 0 | | | | | |
 | — | rope flattening policy | 0 | | | | | |
@@ -155,7 +162,7 @@ The small pages hold about 0.1 MB of strings, three quarters of it the stub's an
 
 1. **Build design 1 (JSON strings sized when made) as a small fork change below the 0.5 MB bar?** It is 0.32 / 0.41 MB at the peak, generic, low risk, and should cost no speed. Recommended, but as its own small change, not as this node's build.
 2. **Build `measure` and the wasm bench with `disable-assertions`?** That makes the yardstick count strings as the device does, −0.30 / −0.42 MB on every ha-fit row, once.
-3. Design 2 (reuse atoms) and the host items (3) only if 0.2 MB is worth a speed check.
+3. Design 2 (reuse atoms, at most 0.15 / 0.20 MB) and the host items (3, 0.16 MB) only if that is worth a speed check.
 
 ## Rerun
 
