@@ -13,7 +13,7 @@ Date: 2026-12-07. The question: on the Home Assistant yardstick (ha-fit.md, "Wha
   - **plain objects 2.10 MB** (23 700, 4.7 properties on average; JSON.parse made 0.31 MB of all objects);
   - **arrays 0.88 MB** (10 400; 87 % fast);
   - **Map/Set 0.84 MB** (3 000; 10 800 records);
-  - **node wrappers 0.32 MB** of JS objects (4 390), plus the host's 72-byte cell per wrapper;
+  - **host-class objects 0.32 MB** (4 390, of them 4 212 node wrappers), plus the host's 72-byte cell per wrapper;
   - Promises and their functions 0.21 MB; everything else under 0.05 MB per class.
 - **Ranked generic mechanisms**, measured at the peak (125 / 500 entities):
   1. **Objects 40 bytes instead of 48 on 32-bit: 0.61 / 0.65 MB.** The 8 bytes are padding: the object's union holds a NaN-boxed `JSValue`, whose `uint64_t` is 8-aligned on wasm32 and riscv32 (not on i686, where QuickJS's objects are already 40). Stored as two 32-bit words, the union is 4-aligned and 12 bytes. It avoids the allocation, so it shows in full at the peak.
@@ -33,7 +33,7 @@ Date: 2026-12-07. The question: on the Home Assistant yardstick (ha-fit.md, "Wha
   - per shape: block, hash size, slots allocated and used, deleted slots, hashed or not, reference count, prototype, first names;
   - the other GC objects (var refs with detached / holding an object, async frames).
 - The host writes beside it (`<dump>.w`) each node wrapper's state: listeners or data, custom element, anchor, members.
-- **The tables live in the C library's own `malloc`**, outside the counting allocator. The census runs passed the same checks at the same caps (nodes 5 996 / 6 170, refused 0, problems 0) with requested peaks of 23.57 / 24.63 MB, as the uninstrumented NDEBUG baseline (ha-fit.md: 23.58 / 24.63).
+- **The fork's tables live in the C library's own `malloc`**, outside the counting allocator. The census runs passed the same checks at the same caps (nodes 5 996 / 6 170, refused 0, problems 0). A first run without the host's wrapper dump peaked at 23.57 / 24.63 MB requested, as the uninstrumented NDEBUG baseline (ha-fit.md: 23.58 / 24.63); the run the tables come from adds the wrapper dump, which goes through the counting allocator, and peaked at 23.67 / 24.76.
 - **Sizes are block sizes:** the arena class (8-byte steps to 128 B, then 16 and 32), or the request for larger blocks.
 - **Limits:** the site tags are the string census's (JSON.parse, body read, host API); everything else is "other", and the frames are those of minified bundles (most objects come from anonymous functions on one long line). Node kind (element, text) is not recorded: the host's DOM is out of reach outside a binding.
 
@@ -51,7 +51,7 @@ MB; "object" is the 48-byte blocks, "attached" the blocks hanging off the object
 | plain objects | 23 730 | 2.10 | 26 750 | 2.38 | 1.09 | 1.02 | | |
 | arrays | 10 380 | 0.88 | 11 365 | 0.96 | 0.48 | 0.12 | 0.29 | |
 | Map / Set / WeakMap | 3 012 | 0.84 | 3 219 | 0.88 | 0.14 | 0.05 | | 0.66 |
-| node wrappers (host class) | 4 390 | 0.32 | 4 483 | 0.34 | 0.20 | 0.12 | | |
+| host-class objects (4 212 / 4 287 of them node wrappers) | 4 390 | 0.32 | 4 483 | 0.34 | 0.20 | 0.12 | | |
 | Promise | 1 492 | 0.14 | 1 620 | 0.15 | 0.07 | 0.03 | | 0.05 |
 | promise / async functions | 912 | 0.07 | 984 | 0.08 | | | | |
 | native functions | 759 | 0.05 | 760 | 0.05 | | | | |
