@@ -51,6 +51,21 @@ pub struct CodeCensus {
 unsafe extern "C" {
     fn JS_ComputeCodeCensus(rt: *mut qjs::JSRuntime, c: *mut CodeCensus);
     fn JS_CodeBodyBytesPtr(rt: *mut qjs::JSRuntime) -> *const i64;
+    fn JS_StringCensusDump(rt: *mut qjs::JSRuntime, path: *const std::ffi::c_char) -> i32;
+    fn JS_StringCensusSeq() -> u32;
+}
+
+/// Writes every live string and rope with its origin to `path` (measurement-only fork patch).
+pub(crate) fn string_dump(rt: *mut qjs::JSRuntime, path: &str) -> i32 {
+    let c = std::ffi::CString::new(path).expect("path");
+    // SAFETY: a live runtime and a NUL-terminated path.
+    unsafe { JS_StringCensusDump(rt, c.as_ptr()) }
+}
+
+/// The census's allocation sequence number.
+pub fn string_seq() -> u32 {
+    // SAFETY: reads a counter.
+    unsafe { JS_StringCensusSeq() }
 }
 
 /// Where the runtime counts its resident lazy body bytes (the next `i64` is the high-water

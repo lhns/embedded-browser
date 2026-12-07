@@ -50,4 +50,4 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # equal, a bytecode atom table entry is looked up on its bytes (a string only for a new atom),
 # a slice string that became an atom frees its parent with it, and a JSON string is made at its
 # length (amendments 2026-12-07).
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "8f5e719afd574ffc0011831adebe35a638a1d435" }
+rquickjs-sys = { path = "/fork/rquickjs/sys" }

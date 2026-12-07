@@ -216,6 +216,22 @@ mod code_census {
                 return;
             };
             let live = alloc::snapshot().total;
+            if let Some(dir) = std::env::var_os("HA_FIT_SC_DIR") {
+                let min: isize = std::env::var("HA_FIT_SC_MIN")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0);
+                if peak - s.base >= min {
+                    let path = format!("{}/sc-peak.bin", dir.to_string_lossy());
+                    let n = b.host().string_census_dump(&path).unwrap_or(-1);
+                    eprintln!(
+                        "ha-fit-sc peak t_ms={ms:.0} peak={} live={} n={n} seq={}",
+                        peak - s.base,
+                        live - s.base,
+                        embedded_browser_js::census::string_seq()
+                    );
+                }
+            }
             s.samples += 1;
             s.at_peak = Some((ms, peak - s.base, live - s.base, c));
             s.last_peak = alloc::peak_now();
@@ -375,6 +391,21 @@ mod ledger {
             mb(t.slack),
             mb(t.crossing2),
         )
+    }
+}
+
+/// The string census at a phase (`HA_FIT_SC_DIR`; measurement-only fork patch).
+#[cfg(feature = "ha-fit-code-census")]
+fn sc_dump(b: &B, at: &str) {
+    if let Some(dir) = std::env::var_os("HA_FIT_SC_DIR") {
+        let path = format!("{}/sc-{at}.bin", dir.to_string_lossy());
+        let n = b.host().string_census_dump(&path).unwrap_or(-1);
+        let snap = alloc::snapshot();
+        eprintln!(
+            "ha-fit-sc {at} n={n} seq={} live={}",
+            embedded_browser_js::census::string_seq(),
+            snap.total
+        );
     }
 }
 
@@ -564,6 +595,8 @@ pub fn page(args: &[String]) {
     eval(&mut b, &mut clock, STATE_JS);
     // Cumulative counts (`bodies read`) after the load and the push: the reads per push and tap
     // are the differences to the next line (docs/js/code-to-store.md, the gates).
+    #[cfg(feature = "ha-fit-code-census")]
+    sc_dump(&b, "load");
     println!(
         "ha-fit-pressure-at load {}",
         b.host().pressure().unwrap_or_default()
@@ -577,6 +610,8 @@ pub fn page(args: &[String]) {
     fill_strips(&mut b, &mut fb, w);
     shot(&fb, w, h, "push");
     eval(&mut b, &mut clock, STATE_JS);
+    #[cfg(feature = "ha-fit-code-census")]
+    sc_dump(&b, "push");
     println!(
         "ha-fit-pressure-at push {}",
         b.host().pressure().unwrap_or_default()
@@ -595,9 +630,13 @@ pub fn page(args: &[String]) {
     let peak = alloc::snapshot();
     #[cfg(feature = "ha-fit-code-census")]
     let census_end = b.host().code_census().expect("a page");
+    #[cfg(feature = "ha-fit-code-census")]
+    sc_dump(&b, "end");
     let census = b.host_mut().memory_report().unwrap_or_default();
     #[cfg(feature = "ha-fit-code-census")]
     let census_rest = b.host().code_census().expect("a page");
+    #[cfg(feature = "ha-fit-code-census")]
+    sc_dump(&b, "rest");
     let rest = alloc::snapshot();
     alloc::trace::mark();
     alloc::trace::end();

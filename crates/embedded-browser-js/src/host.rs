@@ -238,6 +238,13 @@ impl QuickJsHost {
         self.page.as_ref().map(|p| p.engine.code_census())
     }
 
+    /// The string census dump (measurement-only fork patch).
+    #[cfg(feature = "js-code-census")]
+    #[doc(hidden)]
+    pub fn string_census_dump(&self, path: &str) -> Option<i32> {
+        self.page.as_ref().map(|p| p.engine.string_census_dump(path))
+    }
+
     /// See `QuickJs::code_body_bytes_ptr`.
     #[cfg(feature = "js-code-census")]
     #[doc(hidden)]
