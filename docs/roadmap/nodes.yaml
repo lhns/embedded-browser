@@ -3860,20 +3860,20 @@
   title: "Shadow DOM speed on plain pages"
   track: "plat"
   kind: "feature"
-  state: "blocked"
+  state: "done"
   outcome: "unrated"
   evidence: ["PR #121", "PR #132"]
   verdict_quote: ""
   headline: ""
   depends_on: ["plat-web-features-in-p4-firmware", "plat-decide-shadow-dom-speed-cost"]
   replaced_by: []
-  lane: "owner"
+  lane: "host"
   start: 2026-12-04
-  end: ""
+  end: 2026-12-07
   folded: []
   overview: false
   plain: "Turning Shadow DOM on slows pages that do not use it by a few percent; the cost is small and what is left needs a fork of the style engine, so the owner decides whether to accept it."
-  notes: "PR #121 restored the cut to parity. A per-node flag in the Blitz fork (PR #132, closed) changed nothing. The residual is style +1-9 % and parse +2-3 % on pages without shadow roots, from compiler code layout in Stylo generic code. A Stylo fork would buy about a third to a half of the style residual (an estimate). Waiting on plat-decide-shadow-dom-speed-cost; the recommendation is to accept it. Done when: the owner accepts the cost, or a fork brings style and parse back within the speed gate."
+  notes: "PR #121 restored the cut to parity. A per-node flag in the Blitz fork (PR #132, closed) changed nothing. The residual is style +1-9 % and parse +2-3 % on pages without shadow roots, from compiler code layout in Stylo generic code; a Stylo fork would buy about a third to a half of the style residual (an estimate). The owner accepted the residual (plat-decide-shadow-dom-speed-cost)."
 
 - id: "ci-decide-fork-pr-approval"
   title: "Approve outside contributors' CI runs"
@@ -3956,26 +3956,26 @@
   title: "Turn on names in the record"
   track: "js"
   kind: "owner-decision"
-  state: "next"
+  state: "done"
   outcome: "n/a"
-  evidence: ["PR #134"]
+  evidence: ["PR #134", "PR #137"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-function-record"]
   replaced_by: []
   lane: "owner"
-  start: ""
-  end: ""
+  start: 2026-12-07
+  end: 2026-12-07
   folded: []
   overview: false
   plain: "Decide whether evicted functions keep their property names in the store: it saves about 0.55 MB at the memory peak but makes each tap about 25 to 65 ms slower."
-  notes: "Waiting on the owner. Flag js-lazy-record-atoms (PR #134) is off by default. Weighs about 0.55 MB at the peak (-0.58 / -0.55 MB at 125 / 500 entities) against about +25-65 ms per tap (+63 % body reload). Done when: the owner turns the flag on or leaves it off for good."
+  notes: "The owner turned the flag on for the P4 boards (PR #137): 0.55 MB less at the peak was worth the slower body reads. Bodies are evicted only while the JS heap holds over half its limit, so smaller pages pay nothing. The js-reload speed baseline was re-written with the flag on (30 554 against 18 189 before the mechanism); ADR 0025 has an amendment."
 
 - id: "plat-decide-shadow-dom-speed-cost"
   title: "Accept the Shadow DOM speed cost"
   track: "plat"
   kind: "owner-decision"
-  state: "next"
+  state: "done"
   outcome: "n/a"
   evidence: ["PR #121", "PR #132"]
   verdict_quote: ""
@@ -3983,12 +3983,12 @@
   depends_on: ["plat-web-features-in-p4-firmware"]
   replaced_by: []
   lane: "owner"
-  start: ""
-  end: ""
+  start: 2026-12-07
+  end: 2026-12-07
   folded: []
   overview: false
   plain: "Decide whether to live with pages that do not use Shadow DOM being a few percent slower to style and parse, or to fork the style engine to win back a third to a half of it."
-  notes: "Waiting on the owner. Residual: style +1-9 %, parse +2-3 % on pages without shadow roots (plat-shadow-dom-speed). The recommendation is to accept it. Done when: the owner accepts or asks for the Stylo fork."
+  notes: "The owner accepted the residual (style +1-9 %, parse +2-3 % on pages without shadow roots). No Stylo fork."
 
 - id: "ci-faster-self-hosted-runner"
   title: "Faster self-hosted CI runner"
@@ -4013,17 +4013,17 @@
   title: "Long property names leak memory"
   track: "js"
   kind: "defect"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: ["PR #134"]
+  evidence: ["PR #134", "PR #136"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: "host"
   start: 2026-12-07
-  end: ""
+  end: 2026-12-07
   folded: []
   overview: false
   plain: "In the JavaScript engine, a property name longer than 512 characters that was cut out of a bigger string keeps that whole bigger string alive forever."
-  notes: "A slice string over 512 wide chars that becomes an atom leaks its parent (upstream QuickJS-ng bug), found during PR #134. Being fixed on branch slice-atom-leak. Done when: the fix is merged with a test that failed first."
+  notes: "A slice string over 512 wide chars that becomes an atom leaked its parent (upstream QuickJS-ng bug), found during PR #134. Fixed in PR #136 (fork commit 83c2b651): JS_FreeAtomStruct releases a slice or indirect string's target as js_free_string0 does; the api-test slice_string_atom failed first and passes under ASan."

@@ -63,7 +63,8 @@ flowchart TB
     js_script_text_budget["✔ Charge script<br/>whitespace as<br/>whitespace"]
     js_fix_memory_under_counts["✔ Fix memory under-<br/>counts"]
     js_arena_block_placement["✖ Arena blocks fill<br/>fullest page first"]
-    js_defect_long_name_atom_leak>"⚠ Long property names<br/>leak memory"]
+    js_decide_names_in_record{{"✔ Turn on names in the<br/>record"}}
+    js_defect_long_name_atom_leak>"✔ Long property names<br/>leak memory"]
     js_defect_s3_gcc_mismatch>"⚠ Mixed GCC releases<br/>on the ESP32-S3"]
     js_j1_quickjs_on_p4[/"⛔ QuickJS on the P4<br/>board"/]
     js_j2_bytecode_cache["↷ Cache compiled<br/>scripts on storage"]
@@ -157,10 +158,11 @@ flowchart TB
     js_template_raw_share ~~~ js_script_text_budget
     js_function_record ~~~ js_fix_memory_under_counts
     js_script_text_budget ~~~ js_arena_block_placement
-    js_script_text_budget ~~~ js_defect_long_name_atom_leak
-    js_fix_memory_under_counts ~~~ js_defect_s3_gcc_mismatch
-    js_arena_block_placement ~~~ js_j1_quickjs_on_p4
-    js_defect_long_name_atom_leak ~~~ js_j1_quickjs_on_p4
+    js_script_text_budget ~~~ js_decide_names_in_record
+    js_fix_memory_under_counts ~~~ js_defect_long_name_atom_leak
+    js_arena_block_placement ~~~ js_defect_s3_gcc_mismatch
+    js_decide_names_in_record ~~~ js_j1_quickjs_on_p4
+    js_defect_long_name_atom_leak ~~~ js_j2_bytecode_cache
     js_defect_s3_gcc_mismatch ~~~ js_j2_bytecode_cache
     js_j1_quickjs_on_p4 ~~~ js_j2_bytecode_cache
     js_j2_bytecode_cache ~~~ js_store
@@ -255,6 +257,7 @@ flowchart TB
     js_ha_fit_yardstick --> js_script_text_budget
     js_script_text_budget --> js_fix_memory_under_counts
     js_quickjs_arena --> js_arena_block_placement
+    js_function_record --> js_decide_names_in_record
     js_quickjs_emulated --> js_defect_s3_gcc_mismatch
     js_quickjs_emulated --> js_j1_quickjs_on_p4
     js_j2_corpus_soak --> js_j2_bytecode_cache
@@ -287,7 +290,7 @@ flowchart TB
     js_intl_native --> js_intl_listformat_parts
     js_intl_native --> js_intl_capped_number_precision
     js_code_census_measured --> js_runtime_strings
-    linkStyle 115,126 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 116,127 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -302,13 +305,13 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class js_no_js_in_v1,js_engine_quickjs_ng,js_on_device_s3,js_decide_j2_design,js_decide_j2_s3_flash,js_decide_j2_s3_fonts,js_decide_slow_big_sites,js_decide_user_agent,js_decide_time_zone_rules,js_decide_memory_margin,js_decide_store_sd_else_flash,js_decide_one_storage_layer,js_decide_generic_code_eviction,js_decide_ha_general_features decided
+    class js_no_js_in_v1,js_engine_quickjs_ng,js_on_device_s3,js_decide_j2_design,js_decide_j2_s3_flash,js_decide_j2_s3_fonts,js_decide_slow_big_sites,js_decide_user_agent,js_decide_time_zone_rules,js_decide_memory_margin,js_decide_store_sd_else_flash,js_decide_one_storage_layer,js_decide_generic_code_eviction,js_decide_names_in_record,js_decide_ha_general_features decided
     class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host,js_evict_by_pins mixed
     class js_j3_remote_mode,js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs,js_lazy_header_trim,js_lazy_atoms,js_code_constants_flash,js_arena_block_placement,js_j2_bytecode_cache,js_j4_auto_mode dead
-    class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review,js_defect_esphome_log_stop,js_defect_node_flood_slab succ
+    class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review,js_defect_esphome_log_stop,js_defect_node_flood_slab,js_defect_long_name_atom_leak succ
     class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_code_census_measured,js_shadow_dom_memory_cost,js_code_to_store_design,js_function_record,js_script_text_budget,js_fix_memory_under_counts,js_store unrated
     class js_template_raw_share vsucc
-    class js_defect_long_name_atom_leak,js_defect_s3_gcc_mismatch,js_defect_noscript_shown,js_defect_p4_js_stack,js_defect_meter_tlsf_undercount finding
+    class js_defect_s3_gcc_mismatch,js_defect_noscript_shown,js_defect_p4_js_stack,js_defect_meter_tlsf_undercount finding
     class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_j2_minimal_dom_apis,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time blocked
     class js_j2_on_device,js_lazy_p4_time,js_observers,js_date_local_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_shadow_ledger_refit,js_intl_listformat_parts,js_intl_capped_number_precision,js_runtime_strings next
     class js_ha_real_fit inprog
@@ -403,8 +406,8 @@ flowchart TB
 | `js-script-text-budget` | Charge script whitespace as whitespace | feature | host | done | unrated | 2026-12-04 | 2026-12-04 | eng-shadow-dom-upstream, js-ha-fit-yardstick |  |  | page_heap floor 31 -> 27.5 MB (Shadow DOM, 125 entities) | PR #128; docs/js/budget-gap.md |
 | `js-fix-memory-under-counts` | Fix memory under-counts | feature | host | done | unrated | 2026-12-04 | 2026-12-07 | js-script-text-budget |  |  | page_heap floor 26.5 / 28.0 MB at 125 / 500 entities (main before: 26.0 / 27.0) | PR #131; docs/js/budget-gap.md |
 | `js-sweep-old-code` | Sweep old compiled code at start | feature | host | parked | unrated |  |  | plat-one-storage-layer |  |  |  |  |
-| `js-decide-names-in-record` | Turn on names in the record | owner-decision | owner | next | n/a |  |  | js-function-record |  |  |  | PR #134 |
-| `js-defect-long-name-atom-leak` | Long property names leak memory | defect | host | in-progress | unrated | 2026-12-07 |  |  |  |  |  | PR #134 |
+| `js-decide-names-in-record` | Turn on names in the record | owner-decision | owner | done | n/a | 2026-12-07 | 2026-12-07 | js-function-record |  |  |  | PR #134; PR #137 |
+| `js-defect-long-name-atom-leak` | Long property names leak memory | defect | host | done | unrated | 2026-12-07 | 2026-12-07 |  |  |  |  | PR #134; PR #136 |
 
 ### Details per node
 
@@ -492,8 +495,8 @@ flowchart TB
 | `js-script-text-budget` | Charge script whitespace as whitespace |  | page_heap floor 31 -> 27.5 MB (Shadow DOM, 125 entities) | The page memory budget charged every script-made empty text node like a whole element; it now charges whitespace as whitespace, which removes an over-count of about 4.5 MB on Home Assistant. | Cause: every script-made text node was charged an inline element's weight (1 610 B), and Lit-style libraries keep thousands of empty anchors: 4.5 MB of the 6.6 MB script charge on HA (Shadow DOM, 125 entities). Now whitespace-only script text carries the whitespace node's 280 B, and CASCADE_SELECTOR is refit 430 -> 280 B on wasm32. Floors (composed, wasm32): Shadow DOM 31 -> 27.5 / 32.5 -> 28.5 MB at 125 / 500 entities; shim 30.5 -> 27 / 31.5 -> 28. No synthetic shape is under-charged (all at least 1.36 times its bytes). Open items are in js-fix-memory-under-counts. |  |  |  |  |
 | `js-fix-memory-under-counts` | Fix memory under-counts |  | page_heap floor 26.5 / 28.0 MB at 125 / 500 entities (main before: 26.0 / 27.0) | The page memory budget now never charges a page less than its bytes: no page of 130 test and corpus pages is charged below its size; a garbage collection runs before a script write is refused. | PR #131 closes the under-counts the page-gap sweep found: a glyph term and a saturating scan, one text walk per check, spare slab slots charged as they grow, and a garbage collection before refusing a write (rate-limited). The honest charge raises the Home Assistant page_heap floor on main to 26.5 MB at 125 entities and 28.0 MB at 500 (main before: 26.0 / 27.0). Known gaps are listed under "Not done" in docs/js/budget-gap.md. Its cost: slower page cuts in the QEMU speed baseline (see plat-decide-raise-cut-baseline). Done when: the synthetic shapes stay charged at least their bytes and the memory gate passes (met). |  |  |  |  |
 | `js-sweep-old-code` | Sweep old compiled code at start |  |  | After a firmware update, compiled code from the old build can stay on flash and crowd out newer code. | After a firmware update, stale compiled code can outlive the HTTP cache on the flash tier, because class Cache is evicted before Code. Needs a key listing in the store or build-tagged keys. Done when: old-build code is removed at start or never kept. |  |  |  |  |
-| `js-decide-names-in-record` | Turn on names in the record |  |  | Decide whether evicted functions keep their property names in the store: it saves about 0.55 MB at the memory peak but makes each tap about 25 to 65 ms slower. | Waiting on the owner. Flag js-lazy-record-atoms (PR #134) is off by default. Weighs about 0.55 MB at the peak (-0.58 / -0.55 MB at 125 / 500 entities) against about +25-65 ms per tap (+63 % body reload). Done when: the owner turns the flag on or leaves it off for good. |  |  |  |  |
-| `js-defect-long-name-atom-leak` | Long property names leak memory |  |  | In the JavaScript engine, a property name longer than 512 characters that was cut out of a bigger string keeps that whole bigger string alive forever. | A slice string over 512 wide chars that becomes an atom leaks its parent (upstream QuickJS-ng bug), found during PR #134. Being fixed on branch slice-atom-leak. Done when: the fix is merged with a test that failed first. |  |  |  |  |
+| `js-decide-names-in-record` | Turn on names in the record |  |  | Decide whether evicted functions keep their property names in the store: it saves about 0.55 MB at the memory peak but makes each tap about 25 to 65 ms slower. | The owner turned the flag on for the P4 boards (PR #137): 0.55 MB less at the peak was worth the slower body reads. Bodies are evicted only while the JS heap holds over half its limit, so smaller pages pay nothing. The js-reload speed baseline was re-written with the flag on (30 554 against 18 189 before the mechanism); ADR 0025 has an amendment. |  |  |  |  |
+| `js-defect-long-name-atom-leak` | Long property names leak memory |  |  | In the JavaScript engine, a property name longer than 512 characters that was cut out of a bigger string keeps that whole bigger string alive forever. | A slice string over 512 wide chars that becomes an atom leaked its parent (upstream QuickJS-ng bug), found during PR #134. Fixed in PR #136 (fork commit 83c2b651): JS_FreeAtomStruct releases a slice or indirect string's target as js_free_string0 does; the api-test slice_string_atom failed first and passes under ASan. |  |  |  |  |
 
 ### Folded items per node
 
