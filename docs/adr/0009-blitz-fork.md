@@ -216,3 +216,14 @@ Date: 2026-11-28
 - **`lhns/quickjs-ng` `83c2b651`** (branch `slice-atom-leak`, one commit on `472b9151`): `JS_FreeAtomStruct` releases what a slice or indirect string points to, as freeing any other string does. `__JS_NewAtom` keeps the string it is given, so a slice over 1 KiB used as a property key became the atom and leaked its parent when the atom was freed. Upstream QuickJS-ng has the same code. `api-test.c` `slice_string_atom` counts live allocations and failed before the fix.
 - **`lhns/rquickjs` `446f7e2f`** (branch `slice-atom-leak`, one commit on `6bd83fdb`): the submodule at `83c2b651`.
 - **Pin:** `446f7e2f8e6bc6e3f6f47f8ce39cb74577337274` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+
+## Amendment, 2026-12-07: JSON strings sized when they are made
+- **`lhns/quickjs-ng` `0811630`** (branch `json-string-size`, one commit on `83c2b651`):
+  - `json_parse_string` makes a string of printable ASCII without escapes from its source span at its length.
+  - Any other string gets a `StringBuffer` of its source length, which bounds its characters, instead of a fixed 48.
+  - Before, every JSON string and key kept a 72-byte block whatever its length, because the compact arena never moves a shrinking block to a smaller class.
+  - Contents and errors are unchanged. `json-string-test.c` counts the bytes per parsed string (96 before, 48 after on x86-64) and checks escapes, non-ASCII, empty and malformed strings.
+- **`lhns/rquickjs` `8f5e719a`** (branch `json-string-size`, one commit on `446f7e2f`): the submodule at `0811630`.
+- **Pin:** `8f5e719afd574ffc0011831adebe35a638a1d435` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Always on:** not behind a define, because it changes no behaviour and allocates less.
+- **Why:** docs/js/runtime-strings.md, design 1; measured there ("Design 1, built and measured").

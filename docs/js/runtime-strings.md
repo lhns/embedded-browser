@@ -165,6 +165,49 @@ The small pages hold about 0.1 MB of strings, three quarters of it the stub's an
   - 2 returns `js_dup` of an atom's `JSString`, which `JS_AtomToString` already does for every property-name read. An atom's string is refcounted like any value, and it frees its atom when the last reference goes.
 - **Why 1 is the one to build, if any:** it is the only design whose saving comes from not allocating at all on the common path, which is the kind that shows in full at the peak (template sharing showed 100 %). Its share grows with the data a page parses (0.41 MB at 500 entities). It is still under the 0.5 MB bar on this page, so this node stops at the design. Expected at the peak if built: 0.3 to 0.4 MB requested, about 1.4 % of the peak.
 
+## Design 1, built and measured
+
+The owner chose design 1 (2026-12-07). Fork `lhns/quickjs-ng` `0811630` and `lhns/rquickjs` `8f5e719a`, branches `json-string-size` (ADR 0009 amendment):
+- A JSON string of printable ASCII without escapes is made from its source span at its length.
+- Any other string gets a buffer of its source length.
+
+**ha-fit** (composed `store,intl,idb,strips`, `--features ha-fit-native-intl,ha-fit-shadow-dom,ha-fit-record-atoms`, wasm32 in Node 26 in a Linux container):
+- Each build has its own primed store and runs at main's floors, 26 MB at 125 entities and 27.5 MB at 500 (ha-fit.md, the combined measurement).
+- Before is main at `4f8c7ee`. TLSF is the replay of every block through ESP-IDF 5.5's TLSF (`tlsf_replay.c`).
+- MB:
+
+| | TLSF peak | TLSF at rest | TLSF high-water | free below it | requested peak / at rest | JS heap |
+|---|---|---|---|---|---|---|
+| 125, before | 24.77 | 24.41 | 25.80 | 0.97 | 24.29 / 24.06 | 15.86 |
+| 125, after | **24.45** (−0.32) | **24.10** (−0.31) | 25.63 | 1.10 | 23.98 / 23.75 | 15.55 |
+| 500, before | 25.96 | 25.41 | 27.20 | 1.47 | 25.47 / 25.05 | 16.67 |
+| 500, after | **25.53** (−0.43) | **24.99** (−0.42) | 26.56 | 1.27 | 25.04 / 24.63 | 16.25 |
+
+- **The saving shows in full at the peak:** −0.32 and −0.43 MB of TLSF peak, 100 % and 105 % of the census's 0.32 and 0.41 MB. The allocation is avoided, not freed later.
+- **Checks:** probes, nodes (5 996 / 6 170), the push and the dialog as before; refused 0, problems 0.
+- **Floors:** 500 entities passes at 27 MB, one step under main's 27.5. 125 entities still needs 26: at 25.5 the page comes up short (5 241 nodes, one refused write). The floor follows the facade's charges, which this change does not touch.
+
+**J2 corpus** (the bench on wasm32, lazy bodies, before / after, bytes):
+
+| page | peak | end |
+|---|---|---|
+| dashboard | 305 897 → 298 651 (−7 246) | 286 713 → 286 265 |
+| Tasmota | 401 981 → 385 589 (−16 392) | 382 693 → 382 693 |
+| ESPHome | 321 811 → 305 419 (−16 392) | 301 579 → 285 187 |
+| htmx | 797 567 → 797 567 | 742 183 → 758 575 (+16 392) |
+
+- **No peak rises.**
+- htmx's end grows by four arena pages (16 KB). Its strings land in smaller classes, whose arenas were not yet open. Its peak is unchanged.
+
+**Fork suites:**
+- `tests.conf`: 0 errors.
+- test262 fast subset: 52 known errors in 81 192 runs, the same as stock.
+- Builds: stock; lazy with record atoms; forced under ASan; stressed under ASan; stressed `-m32`.
+- `json-string-test` passes in each build (40 B per string on 32-bit) and failed before the change (96 B on x86-64).
+- `lazy-record-test` and `lazy-pin-test` pass under ASan (forced, record atoms).
+
+**Speed:** `cross-p4` in CI (below, PR).
+
 ## Decisions for the owner
 
 1. **Build design 1 (JSON strings sized when made) as a small fork change below the 0.5 MB bar?** It is 0.32 / 0.41 MB at the peak, generic, low risk, and should cost no speed. Recommended, but as its own small change, not as this node's build.
