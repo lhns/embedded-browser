@@ -193,9 +193,9 @@ tap_anim_frames = 0
 drag_px = 0
 
 [js-reload]
-reload_us = 18189
-warm_us = 21550
+reload_us = 30554
+warm_us = 21637
 bodies = 753
-bytes = 429623
-body_ns = 24155
-kb_ns = 43353
+bytes = 583273
+body_ns = 40576
+kb_ns = 53640
