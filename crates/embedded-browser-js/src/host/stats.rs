@@ -43,6 +43,7 @@ impl QuickJsHost {
         crate::alloc::trace::mark();
         let page = self.page.as_ref()?;
         let m = page.engine.runtime().memory_usage();
+        let d = page.engine.memory_detail();
         let mb = |n: i64| n as f64 / (1 << 20) as f64;
         let mbu = |n: usize| n as f64 / (1 << 20) as f64;
         #[cfg(feature = "js-lazy-functions")]
@@ -73,9 +74,10 @@ impl QuickJsHost {
              compiled, {} failed); shim styles {} (keys {:.2} MB); listeners {}, detached \
              roots {}; QuickJS: malloc {:.2} MB, objects {} ({:.2} MB), properties {} ({:.2} \
              MB), shapes {} ({:.2} MB), strings {} ({:.2} MB), atoms {} ({:.2} MB), functions \
-             {} ({:.2} MB, code {:.2} MB, line tables {:.2} MB), arrays {} (fast {}, {} \
-             elements, {:.2} MB), binary objects {} ({:.2} MB), C functions {}, memory blocks \
-             {} ({:.2} MB)",
+             {} ({:.2} MB, code {:.2} MB, line tables {:.2} MB), closure variables {} \
+             ({:.2} MB, of which var_refs arrays {:.2} MB), Map/Set {} ({} records, {:.2} \
+             MB), arrays {} (fast {}, {} elements, {:.2} MB), binary objects {} ({:.2} MB), \
+             C functions {}, memory blocks {} ({:.2} MB)",
             mbu(st.meter),
             mbu(page.meter.limit()),
             mbu(st.heap),
@@ -105,9 +107,16 @@ impl QuickJsHost {
             m.atom_count,
             mb(m.atom_size),
             m.js_func_count,
-            mb(m.js_func_size),
+            // the fork counts the closures' variables in js_func_size; shown apart
+            mb(m.js_func_size - d.var_ref_size - d.closure_var_size),
             mb(m.js_func_code_size),
             mb(m.js_func_pc2line_size),
+            d.var_ref_count,
+            mb(d.var_ref_size + d.closure_var_size),
+            mb(d.closure_var_size),
+            d.map_count,
+            d.map_record_count,
+            mb(d.map_size),
             m.array_count,
             m.fast_array_count,
             m.fast_array_elements,

@@ -412,6 +412,35 @@ Uncapped (`page_heap` 400):
 - **J2 corpus** (bench, wasm32, peak bytes, before / after): dashboard 298 651 / 282 251, Tasmota 385 589 / 369 189, ESPHome 305 419 / 289 019, htmx 797 567 / 797 559.
 - **The new baseline for later rows:** TLSF peak 24.06 MB at 125 entities and 25.12 MB at 500, floors 25.5 and 26.5 MB.
 
+## Objects 40 bytes, and the JS heap counted whole, 2026-12-07
+
+**The baseline for later rows** (main with objects 40 bytes on 32-bit, #143, docs/js/runtime-objects.md; configuration as in "Combined measurement on main": names in the record on, `store,intl,idb,strips`, NDEBUG, TLSF replay). MB:
+
+| entities | floor `page_heap` | peak req / device | rest req / device | TLSF peak / rest / high-water | JS heap |
+|---|---|---|---|---|---|
+| 125 | **25** | 22.96 / 23.24 | 22.74 / 23.01 | **23.44** / 23.08 / 24.85 | 14.53 |
+| 500 | **26** | 23.96 / 24.26 | 23.55 / 23.84 | **24.45** / 23.91 / 25.49 | 15.17 |
+
+Uncapped (`page_heap` 400): TLSF peak 24.73 (125) and 25.89 (500), at rest 23.28 and 24.24. Checks: nodes 5 996 / 6 170, refused 0, problems 0. This replaces the 24.06 / 25.12 MB of "The yardstick built like the device".
+
+**The JS heap by kind, at rest, now complete.** `JS_ComputeMemoryUsage` used to leave out closures' variables (it added them to `js_func_size`, then overwrote it) and Map/Set state and records (counted as blocks of no size); the fork counts both since `memory-usage-complete` (ADR 0009 amendment), and the census line shows them apart. Requested sizes, as `JS_ComputeMemoryUsage` counts them; 125 / 500 entities:
+
+| QuickJS, at rest | 125 | 500 |
+|---|---|---|
+| objects | 3.04 (79 637) | 3.24 (85 010) |
+| properties | 2.02 | 2.19 |
+| shapes | 1.22 | 1.28 |
+| strings | 1.30 | 1.42 |
+| atoms | 1.22 | 1.24 |
+| function records | 1.35 (18 766) | 1.36 (18 895) |
+| **closure variables** (var refs, 32 B each, and the closures' var_refs arrays, 0.21) | **1.21** (32 795) | **1.24** (33 549) |
+| **Map/Set state and records** | **0.64** (3 007; 10 811 records) | **0.67** (3 219; 11 313 records) |
+| arrays (fast-array values) | 0.26 | 0.28 |
+| node wrappers, host side (the meter's 186 B each; the cell is 72 B) | 0.70 (3 952) | 0.72 (4 049) |
+
+- Objects are 0.61 / 0.65 MB lower than in "What is left at the peak" (40 bytes each instead of 48). Strings and atoms differ from that table by NDEBUG (8 bytes less per string) and by the strings in Map/Set records and closure variables, now counted.
+- The two new rows are 1.85 / 1.91 MB that were in QuickJS's `malloc` but in no row.
+
 ## Rerun
 
 ```sh
