@@ -3461,10 +3461,10 @@
   title: "Arena blocks fill fullest page first"
   track: "js"
   kind: "feature"
-  state: "parked"
-  outcome: "unrated"
+  state: "abandoned"
+  outcome: "dead-end"
   evidence: ["PR #109", "docs/adr/0022-compact-arenas.md", "docs/js/compact-arenas.md"]
-  verdict_quote: ""
+  verdict_quote: "Block placement cannot reduce the slack; it is not pursued."
   headline: ""
   depends_on: ["js-quickjs-arena"]
   replaced_by: []
@@ -3474,7 +3474,7 @@
   folded: ["Fullest-page placement built and measured: no change (2026-12-07, session record)"]
   overview: true
   plain: "Tried placing each new small block in the fullest page of its size class; it changed nothing on Home Assistant or the JavaScript corpus, because the free slots appear after the last allocation."
-  notes: "Abandoned in practice (refuted by measurement); kept as parked because the check allows state abandoned only with a quoted dead-end rating and there is no quote. Built on the fork branch lhns/quickjs-ng arena-placement (not merged) and measured no change on the Home Assistant yardstick and the J2 corpus: the free slots come from garbage-collection frees after the last allocation, when there is nothing left to place. Home Assistant breakdown: free whole pages in part-used chunks under 12 KB; 1.1-1.4 MB of slack spread thin over about 30 size classes, about 0.8 MB of it in pages at least 25 % used; about 0.33 MB is page headers and rounding. No PR, so no quoted verdict and no dead-end rating. Original note: Follow-up named in ADR 0022; on Tasmota the heap ends 106 KB higher with chunks. PR #127 left about 0.19 MB of evicted bodies as free slots in partly used arenas."
+  notes: "Refuted; written up in docs/js/compact-arenas.md, "Block placement: refuted". Fork commits d06cb7c and 79c3fff. Built on the fork branch lhns/quickjs-ng arena-placement (not merged) and measured no change on the Home Assistant yardstick and the J2 corpus: the free slots come from garbage-collection frees after the last allocation, when there is nothing left to place. Home Assistant breakdown: free whole pages in part-used chunks under 12 KB; 1.1-1.4 MB of slack spread thin over about 30 size classes, about 0.8 MB of it in pages at least 25 % used; about 0.33 MB is page headers and rounding. Original note: Follow-up named in ADR 0022; on Tasmota the heap ends 106 KB higher with chunks. PR #127 left about 0.19 MB of evicted bodies as free slots in partly used arenas."
 
 - id: eng-defect-blitz-click-wall-clock
   title: "Blitz double-click uses the wall clock"

@@ -117,6 +117,18 @@ ASan (gcc 12, `-fsanitize=address -O1`), compact arenas with lazy bodies:
 
 - **Our tests:** `cargo test -p embedded-browser-js` with `js-lazy-functions,js-web-components,js-modules` (229 tests) and without features (137) pass; clippy is clean.
 
+## Block placement: refuted
+
+Follow-up named in ADR 0022: place each new small block in the fullest page of its size class, so sparse pages empty out and whole chunks can be freed. Built in the fork (lhns/quickjs-ng branch `arena-placement`, `d06cb7c`, and its second version `79c3fff`; not merged).
+
+- **Home Assistant:** the TLSF peak and rest did not move: 25.17 / 24.92 MB at 125 entities, 26.32 / 25.90 MB at 500.
+- **J2 corpus:** every page grew by 2 176 B.
+- **Why:** the free slots appear from GC frees after the last allocation, when there is nothing left to place.
+- **HA breakdown:** free pages in part-used chunks of at most 12 KB; free blocks of 1.13 MB at 125 entities, spread over about 30 size classes, about 0.8 MB of them in pages at least 25 % used; about 0.33 MB of page headers and rounding.
+- **Tasmota:** ends 105.5 KB above stock, of which 72 KB is free pages in part-used chunks.
+
+Block placement cannot reduce the slack; it is not pursued.
+
 ## Rerun
 
 - Fork tests: build `run-test262` from the fork with `-DQJS_COMPACT_ARENA -DQJS_LAZY_FUNCTIONS [-DQJS_LAZY_FORCE [-DQJS_LAZY_STRESS]]`, for ASan add `-fsanitize=address` and optionally `-DQJS_ARENA_ASAN`; run `run-test262 -c tests.conf` and `run-test262 -m -c test262.conf -c test262-fast.conf -a`. Run test262 from a Linux file system and glibc: over a Windows bind mount, and in an Alpine (musl) container, the totals varied between runs of the same build.
