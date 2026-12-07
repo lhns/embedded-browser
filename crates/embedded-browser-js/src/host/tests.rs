@@ -132,6 +132,37 @@ impl Page {
     fn has(&self, needle: &str) -> bool {
         self.lines().iter().any(|l| l.contains(needle))
     }
+
+    /// Value strings in the JS heap by QuickJS's count, after a collection: a string held
+    /// `n` times counts `1/n` each time, and atoms are not counted.
+    fn js_strings(&mut self) -> i64 {
+        let r = self.b.host_mut().memory_report().expect("a page");
+        let at = r.find(", strings ").expect("strings in the report") + ", strings ".len();
+        r[at..].split(' ').next().unwrap().parse().unwrap()
+    }
+}
+
+#[test]
+fn listeners_of_one_type_share_its_string() {
+    let mut p = Page::open("<div id=d></div><script>globalThis.fs = [];</script>");
+    let before = p.js_strings();
+    // A type made at run time, so the page holds no literal of it.
+    let got = p.run(
+        "const d = document.getElementById('d');
+         for (let i = 0; i < 300; i++) { const f = () => {}; fs.push(f); d.addEventListener(['c', 'l', 'i', 'c', 'k'].join(''), f); }
+         let n = 0; d.addEventListener('click', () => n++); d.dispatchEvent(new Event('click')); console.log(n);",
+    );
+    assert_eq!(got, ["1"], "{:?}", p.lines());
+    let after = p.js_strings();
+    // One string for the type (its atom, not counted), not one per listener.
+    assert!(after - before < 30, "{before} -> {after}");
+    // Removing by an equal type still finds the listener.
+    let got = p.run(
+        "for (const f of fs) d.removeEventListener('click', f);
+         let m = 0; for (const f of fs) d.addEventListener('click', () => m++, { once: true });
+         d.dispatchEvent(new Event('click')); d.dispatchEvent(new Event('click')); console.log(m);",
+    );
+    assert_eq!(got, ["300"], "{:?}", p.lines());
 }
 
 #[test]

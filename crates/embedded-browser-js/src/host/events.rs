@@ -11,7 +11,9 @@ use std::rc::Rc;
 
 use embedded_browser::{DomEvent, EventKind, NodeHandle};
 use rquickjs::class::{JsClass, Trace, Tracer, Writable};
-use rquickjs::{Array, Class, Constructor, Ctx, Exception, JsLifetime, Object, Result, Value};
+use rquickjs::{
+    Array, Atom, Class, Constructor, Ctx, Exception, JsLifetime, Object, Result, Value,
+};
 
 use super::Shared;
 use super::bind::{self, If, Keep, cx, shared, undefined};
@@ -299,7 +301,10 @@ pub(crate) fn add_listener<'js>(
         return undefined(ctx);
     }
     let e = Array::new(ctx.clone())?;
-    table::put_item(&e, 0, string(ctx, &kind)?)?;
+    // The type as its atom's string: every listener of one type shares it, and usually the
+    // page's own literal too.
+    let kind_str = Atom::from_str(ctx.clone(), &kind)?.to_js_string()?;
+    table::put_item(&e, 0, kind_str.into_value())?;
     table::put_item(&e, 1, f)?;
     table::put_item(&e, 2, Value::new_bool(ctx.clone(), capture))?;
     table::put_item(&e, 3, Value::new_bool(ctx.clone(), once))?;
