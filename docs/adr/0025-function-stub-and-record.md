@@ -62,3 +62,7 @@ Extends: [ADR 0018](0018-lazy-function-bodies.md). Design and measured bounds: [
 - About 200 `b->field` sites in `quickjs.c` change, all under `QJS_LAZY_FUNCTIONS`. With the define off, the C is stock.
 - `Function.prototype.fileName`, `lineNumber` and `columnNumber` (fork getters) load the record, so on an evicted function they can now throw (the store unreadable, or out of memory), where they only read the header before.
 - Old store entries compile once more after the update.
+
+## Amendment 2026-12-07
+
+The owner turned `js-lazy-record-atoms` on for the P4 boards, accepting the measured cost (body reload +63 %, about +25 to 65 ms per tap on the HA yardstick) for 0.55 to 0.58 MB at the peak. The 5 % rule above is waived for this flag; the `js-reload` baseline is re-written with it on.

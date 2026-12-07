@@ -1,6 +1,6 @@
 # Code to the store: a lazy function is a stub plus a record
 
-Date: 2026-12-04. Status: chunk 1 built and measured ([below](#chunk-1-built-and-measured)); chunk 3 built behind its flag, which stays off ([below](#chunk-3-built-and-measured)); chunk 2 built and parked (branch `function-record-2-parked`), with measured bounds. Decision: [ADR 0025](../adr/0025-function-stub-and-record.md), which extends ADR 0018.
+Date: 2026-12-04. Status: chunk 1 built and measured ([below](#chunk-1-built-and-measured)); chunk 3 built behind its flag, on for the P4 boards since 2026-12-07 by owner decision ([below](#chunk-3-built-and-measured)); chunk 2 built and parked (branch `function-record-2-parked`), with measured bounds. Decision: [ADR 0025](../adr/0025-function-stub-and-record.md), which extends ADR 0018.
 
 **Owner's goal:** less in RAM and more on the SD card, for every site, through **one storage layer**: the compiled-code store of j2-design section 21, SD then flash (ADR 0024, PR #117). No mapped partition and no second path. This replaces design C of [flash-code.md](flash-code.md) (ROM atoms and strings in a mapped partition).
 
@@ -258,7 +258,7 @@ The stub and the record as section 1 lays them out, behind `QJS_LAZY_FUNCTIONS` 
 
 ## Chunk 3, built and measured
 
-Section 3 behind `QJS_LAZY_RECORD_ATOMS` (cargo `js-lazy-record-atoms`; measure `ha-fit-record-atoms`; P4 board `js-lazy-record-atoms`), on chunk 1 without chunk 2. **Off by default, and it stays off: it fails its speed gate.**
+Section 3 behind `QJS_LAZY_RECORD_ATOMS` (cargo `js-lazy-record-atoms`; measure `ha-fit-record-atoms`; P4 board `js-lazy-record-atoms`), on chunk 1 without chunk 2. **Off by default in the crate. On for the P4 boards since 2026-12-07, by owner decision: the owner took the 0.55 MB at the peak over the slower body reads (about +25 to 65 ms per tap on the HA yardstick). Bodies are evicted only while the JS heap holds over half its limit, so pages under that pay nothing. The `js-reload` baseline was re-written with the flag on.**
 - **Format:** each body of a lazy blob starts with its own atom table (LEB128 count, then entries as in the blob's head table); its atom indexes are into it. The writer swaps a per-body table in around each body and moves it in front of the body once written; the table counts in the `min_size` prefix, so it adds bytes, not reads. The prefix is one byte and saturates at 255: a body under `min_size` (64 B) whose prefix (lengths and table) passes 255 B is measured larger than it is and stays a stub instead of being read with its parent. Kept one byte: only names over about 250 B in total make it, and the reads stay right, only one more of them. A read interns the table, reads the body against it and drops it. The head keeps only the atoms outside bodies, and the blob none. `BC_VERSION_LAZY` (and `BUILD_ID`) differ with the define.
 - **ha-fit** (as chunk 1's table, the flag off → on on the same head, MB):
 
