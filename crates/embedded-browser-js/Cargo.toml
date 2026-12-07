@@ -74,9 +74,12 @@ rquickjs-sys = { version = "0.14.0", optional = true }
 siphasher = { version = "1.0.4", optional = true }
 
 # On the devices QuickJS is built with NDEBUG: no assert() and none of its dump code (bytecode,
-# objects, JS_ComputeMemoryUsage and JS_DumpMemoryUsage), which it compiles in otherwise and
-# keeps reachable behind runtime flags (docs/js/j2-design.md, section 12). Host builds keep both.
-[target.'cfg(target_os = "espidf")'.dependencies]
+# objects, JS_DumpMemoryUsage, and the leak list that adds 8 bytes to every string on 32-bit),
+# which it compiles in otherwise and keeps reachable behind runtime flags (docs/js/j2-design.md,
+# section 12). JS_ComputeMemoryUsage stays. The wasm32 yardstick (measure, the bench) is built
+# the same way, so it counts strings as the device holds them (docs/js/runtime-strings.md).
+# Host builds keep both.
+[target.'cfg(any(target_os = "espidf", target_os = "wasi"))'.dependencies]
 rquickjs = { version = "0.14.0", default-features = false, features = ["disable-assertions"] }
 
 [dev-dependencies]

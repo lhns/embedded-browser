@@ -42,7 +42,7 @@ Date: 2026-12-07. Roadmap node `js-runtime-strings`. The question: Home Assistan
   - QuickJS compiles `ENABLE_DUMPS` unless `NDEBUG` is set. Then every `JSString` carries the `JS_DUMP_LEAKS` list link: 28 bytes of header instead of 20.
   - The P4 builds QuickJS with `NDEBUG` (`disable-assertions`, crates/embedded-browser-js/Cargo.toml); `measure` and the bench on wasm32 do not.
   - With `disable-assertions` the same run peaks at **24.01 MB against 24.31 (125 entities) and 25.05 against 25.47 (500)**, requested bytes, same caps, the same checks passing. Every ha-fit and J2 figure so far carries this 0.30 to 0.42 MB.
-  - **Owner decision:** build `measure` with `disable-assertions` (it moves every baseline once). The crate's Cargo.toml says `NDEBUG` also compiles out `JS_ComputeMemoryUsage`, so reports built on it would read nothing; this was not tried..
+  - **Owner decision:** build `measure` with `disable-assertions` (it moves every baseline once). The crate's Cargo.toml says `NDEBUG` also compiles out `JS_ComputeMemoryUsage`, so reports built on it would read nothing; this was not tried. **Done since (2026-12-07):** the wasm32 builds use `NDEBUG`, and `JS_ComputeMemoryUsage` still reports; the comment was wrong (ha-fit.md, "The yardstick built like the device").
 
 ## Method
 
@@ -211,12 +211,12 @@ The owner chose design 1 (2026-12-07). Fork `lhns/quickjs-ng` `0811630` and `lhn
 ## Decisions for the owner
 
 1. **Build design 1 (JSON strings sized when made) as a small fork change below the 0.5 MB bar?** It is 0.32 / 0.41 MB at the peak, generic, low risk, and should cost no speed. Recommended, but as its own small change, not as this node's build.
-2. **Build `measure` and the wasm bench with `disable-assertions`?** That makes the yardstick count strings as the device does, −0.30 / −0.42 MB on every ha-fit row, once.
+2. **Build `measure` and the wasm bench with `disable-assertions`?** That makes the yardstick count strings as the device does, −0.30 / −0.42 MB on every ha-fit row, once. **Done** (ha-fit.md, "The yardstick built like the device": TLSF peak −0.39 / −0.41 MB, floors one step lower).
 3. Design 2 (reuse atoms, at most 0.15 / 0.20 MB) and the host items (3, 0.16 MB) only if that is worth a speed check.
 
 ## Rerun
 
-- Build the census: this repo's branch `runtime-strings-census` (it pins `lhns/rquickjs` `6e477c2`; let cargo update the lock), `--features ha-fit-native-intl,ha-fit-shadow-dom,ha-fit-record-atoms,ha-fit-code-census`, wasm32 as ha-fit.md's Rerun. For the device-like rows, add `disable-assertions` to the `rquickjs` features in crates/embedded-browser-js/Cargo.toml.
+- Build the census: this repo's branch `runtime-strings-census` (it pins `lhns/rquickjs` `6e477c2`; let cargo update the lock), `--features ha-fit-native-intl,ha-fit-shadow-dom,ha-fit-record-atoms,ha-fit-code-census`, wasm32 as ha-fit.md's Rerun. Main's wasm32 builds are device-like since 2026-12-07; on the census branch, add `disable-assertions` to the `rquickjs` features in crates/embedded-browser-js/Cargo.toml.
 - Run: `tools/measure/string-census/run-sc.sh <wasm> <entities> <page_heap MB> <tag> <min peak bytes>`. It primes a store uncapped, then runs at the cap with `HA_FIT_SC_DIR` and `HA_FIT_SC_MIN` and writes `sc-peak|load|push|end|rest.bin`.
 - Read: `HDR=20 python3 sc.py sc-peak.bin sc-rest.bin` (use `HDR=28` without `NDEBUG`).
 - The bench writes `sc-<page>.bin` with `HA_FIT_DATA=<dir> HA_FIT_SC_DIR=/data`.

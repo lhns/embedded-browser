@@ -28,7 +28,7 @@ Date: 2026-12-03. The owner's goal (ADR 0019) is Home Assistant's dashboard on t
 - **Measured since (compact arenas, PR #109; the numbers above are from before it):** [the code census](#code-census-measured) splits the 4.2 MB bound by category at the peak and at rest, and [the rows without a compiled-code store](#without-a-compiled-code-store-what-the-p4-has-today) are the firmware as it stands. Composed with the store, the floors fall to 30.5 MB (125 entities) and 31.5 MB (500), with 27.15 and 28.38 MB at the peak with ESP-IDF's per-block cost; without a store the same page needs 37 and 38 MB (33.6 and 34.9 MB at the peak).
 - **Real Shadow DOM (`js-shadow-dom`, [rows](#real-shadow-dom-in-place-of-the-shim-js-shadow-dom))** in place of the shim takes 0.4 to 0.55 MB less at the peak (composed: 26.46 MB at 125 entities, 27.53 at 500) and draws HA's cards and dialog, which the shim does not. It needs 0.5 to 1 MB more `page_heap` (31 and 32.5 MB composed), because the facade charges its cascade data and sheets about 1.2 MB above the shim's. Below its floor the page goes blank rather than short.
 - **The budget gap closed (docs/js/budget-gap.md):** script-made empty and whitespace text nodes (Lit's anchors) were charged an inline element's weight each, 4.5 MB on this page. Charged as whitespace since, the composed rows with real Shadow DOM need `page_heap` 27.5 MB (125 entities) and 28.5 MB (500), from 31 and 32.5, for the same bytes (26.45 and 27.53 MB at the peak); with the shim 27 and 28 MB, from 30.5 and 31.5.
-- **Strings and a yardstick over-count (docs/js/runtime-strings.md):** the page holds 2.84 / 3.19 MB of strings at the peak (125 / 500 entities). The wasm32 `measure` build compiles QuickJS without `NDEBUG`, unlike the P4, so each string carries an 8-byte leak-list link the device does not have: the composed rows are 0.30 MB (125 entities) and 0.42 MB (500) above the device's figure, and rows with more strings are further above it.
+- **Strings and a yardstick over-count (docs/js/runtime-strings.md):** the page holds 2.84 / 3.19 MB of strings at the peak (125 / 500 entities). The wasm32 `measure` build compiles QuickJS without `NDEBUG`, unlike the P4, so each string carries an 8-byte leak-list link the device does not have: the composed rows are 0.30 MB (125 entities) and 0.42 MB (500) above the device's figure, and rows with more strings are further above it. Fixed on 2026-12-07: the wasm32 builds now use `NDEBUG` ([before / after](#the-yardstick-built-like-the-device-ndebug-2026-12-07)).
 - **A finding on the way:** the default user agent said Chrome 130. HA 2026.11 serves its modern build only to Chrome 132 or later; with Chrome 130 it served the ES5 build, which stops on the launch screen. The default is now Chrome 140 (`DEFAULT_USER_AGENT`), as in all runs here.
 
 
@@ -382,6 +382,35 @@ The ledger's terms for the non-JS part (budget charges, not bytes): layout `laid
 ### Reproduction
 
 As in [Rerun](#rerun) with `--methods store,intl,idb,strips`, the two feature sets above, `measure ha-fit --jobs 4` per tape, then `HA_FIT_ALLOC_TRACE=<file> ha-fit-run ... --page-heap-mb <400|floor>` and `replay <file>` (compile `tlsf_replay.c` with `-m32 -static` where the container has no 32-bit loader). Source for the ledger and census lines: the `ha-fit-ledger` and `ha-fit-census` output lines of the run.
+
+## The yardstick built like the device (NDEBUG), 2026-12-07
+
+**What changed.** From this date the wasm32 builds of `measure` and the bench compile QuickJS with `NDEBUG`, as the P4 and S3 do (rquickjs `disable-assertions`, crates/embedded-browser-js/Cargo.toml, `cfg(any(target_os = "espidf", target_os = "wasi"))`). Without it, every `JSString` carried QuickJS's 8-byte `JS_DUMP_LEAKS` list link, which the device does not have (docs/js/runtime-strings.md). Host builds keep the asserts and dumps.
+- Nothing else changes in the output: `JS_ComputeMemoryUsage` still reports (strings 1.28 MB against 1.43 at rest, 125 entities), and every `ha-fit-*` line keeps its fields.
+- **Rows above this section were measured without NDEBUG.** They are 0.3 to 0.45 MB above what the device holds; compare across the date with this table.
+
+**Before / after** (main `d4ad0ed`, JSON strings sized when made in; configuration as in "Combined measurement on main": names in the record on, `store,intl,idb,strips`, TLSF replay). MB:
+
+| | entities | floor `page_heap` | peak req / device | rest req / device | TLSF peak / rest / high-water | JS heap |
+|---|---|---|---|---|---|---|
+| before (no NDEBUG) | 125 | 26 | 23.98 / 24.26 | 23.75 / 24.03 | 24.45 / 24.10 / 25.63 | 15.55 |
+| **after (NDEBUG)** | 125 | **25.5** | 23.58 / 23.87 | 23.36 / 23.64 | **24.06** / 23.70 / 25.36 | 15.15 |
+| before (no NDEBUG) | 500 | 27 | 25.04 / 25.34 | 24.63 / 24.92 | 25.53 / 24.99 / 26.60 | 16.25 |
+| **after (NDEBUG)** | 500 | **26.5** | 24.63 / 24.93 | 24.22 / 24.51 | **25.12** / 24.58 / 26.25 | 15.84 |
+
+Uncapped (`page_heap` 400):
+
+| | entities | peak req / device | rest req / device | TLSF peak / rest / high-water |
+|---|---|---|---|---|
+| before | 125 | 25.27 / 25.56 | 23.94 / 24.22 | 25.75 / 24.28 / 26.39 |
+| after | 125 | 24.88 / 25.16 | 23.56 / 23.84 | 25.35 / 23.90 / 26.01 |
+| before | 500 | 26.49 / 26.79 | 24.96 / 25.25 | 26.98 / 25.31 / 27.76 |
+| after | 500 | 26.06 / 26.36 | 24.55 / 24.84 | 26.55 / 24.90 / 27.33 |
+
+- The yardstick falls by 0.39 MB (125) and 0.41 MB (500) at the TLSF peak, and the floors by one step. The page did not change: this is what the device never held.
+- Checks: nodes 5 996 / 6 170, refused 0, problems 0, the push and the dialog.
+- **J2 corpus** (bench, wasm32, peak bytes, before / after): dashboard 298 651 / 282 251, Tasmota 385 589 / 369 189, ESPHome 305 419 / 289 019, htmx 797 567 / 797 559.
+- **The new baseline for later rows:** TLSF peak 24.06 MB at 125 entities and 25.12 MB at 500, floors 25.5 and 26.5 MB.
 
 ## Rerun
 
