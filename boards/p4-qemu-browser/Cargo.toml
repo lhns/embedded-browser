@@ -59,6 +59,6 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # each body's atoms into its record. Without the features the C is stock QuickJS-ng except, always
 # on and with no behaviour change: a tagged template's raw strings share the cooked ones when
 # equal, a bytecode atom table entry is looked up on its bytes (a string only for a new atom),
-# a slice string that became an atom frees its parent with it, and a JSON string is made at its
-# length (amendments 2026-12-07).
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "8f5e719afd574ffc0011831adebe35a638a1d435" }
+# a slice string that became an atom frees its parent with it, a JSON string is made at its
+# length, and an object is 40 bytes on 32-bit targets (amendments 2026-12-07).
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "879354e35820600fa8bed89196ca28773d95d713" }
