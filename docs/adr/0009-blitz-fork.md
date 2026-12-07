@@ -237,3 +237,14 @@ Date: 2026-11-28
 - **Pin:** `879354e35820600fa8bed89196ca28773d95d713` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Always on:** not behind a define; the bytes were padding, and no behaviour changes.
 - **Why:** docs/js/runtime-objects.md, design 1.
+
+## Amendment, 2026-12-07: the memory report counts closure variables and Map/Set records
+- **`lhns/quickjs-ng` `b02b55b`** (branch `memory-usage-complete`, one commit on `ff4c6a1`):
+  - `JS_ComputeMemoryUsage` counts each var ref once from the GC list and each closure's var_refs array, in `js_func_size`. Before, it added them and then overwrote `js_func_size` with the bytecode sum.
+  - It counts Map/Set/WeakMap/WeakSet state, hash table and records (and the strings they hold) in `memory_used_size`. Before, each counted as a block of no size.
+  - `JS_ComputeMemoryUsageDetail` returns those parts apart. `JSMemoryUsage` keeps its layout, because rquickjs-sys bundles bindings per target.
+  - `memory-usage-test.c` fails on the old code (closures' variables missing from `js_func_size`) and checks the detail.
+- **`lhns/rquickjs` `7ad4f45`** (branch `memory-usage-complete`, one commit on `879354e`): the submodule at `b02b55b`.
+- **Pin:** `7ad4f45526d17becd70d40e3e4a9fc9d327f6371` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Always on:** it only changes what the report counts; nothing is allocated differently.
+- **Why:** docs/js/runtime-objects.md, owner decision 4; the host's memory report (`memory_report`, ha-fit's census line) prints the two categories.
