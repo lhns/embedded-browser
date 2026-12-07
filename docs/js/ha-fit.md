@@ -304,6 +304,84 @@ A tagged template's object keeps a cooked and a `raw` string array; 1 511 of 1 5
 - **J2 corpus** (`bench`, wasm32, lazy bodies): peaks and ends are byte-identical before and after (dashboard 305 281 B, Tasmota 402 025, ESPHome 320 520, htmx 799 987), because none of the four uses tagged templates.
 - Correctness: QuickJS's `tests.conf` 0 errors and the test262 fast subset 52 known errors in 81 192 runs, the same as the pin, in plain, lazy, forced, stressed and ASan builds (docs/js/compact-arenas.md, "Rerun"); `lazy::tests::template_raw_strings_share_the_cooked_ones` counts the strings with the census.
 
+## Combined measurement on main, 2026-12-07
+
+One fresh run of everything the P4 now ships, to replace the summed estimates (24.8 / 26.0 MB at the peak). Main `e394194` (#136), wasm32, Node 26 in a Linux container, the tapes of the other rows (125 and 500 entities), a primed store per run, search in 0.5 MB steps (`--jobs 4`, boundary clean at all four floors).
+
+**Configuration, exactly:** `measure` built with `--features ha-fit-native-intl,ha-fit-shadow-dom,ha-fit-record-atoms` ("names in the record on") and `ha-fit-native-intl,ha-fit-shadow-dom` ("off"), native and wasm32 builds with the same features; `--methods store,intl,idb,strips` (the shim `intl` is skipped under native Intl, so the composed methods are store, native Intl, `idb`, one-screen strips); real Shadow DOM; compact arenas and function records as on main (chunks 1 and 3 behind the flag). Device pricing: every block of the run replayed through ESP-IDF 5.5's TLSF (`tlsf_replay.c`, espressif/tlsf `2867f68`, `-m32`), one traced run uncapped (`page_heap` 400) and one at the floor, as in compact-arenas.md. The traced runs start after the harness's setup (framebuffer, tape index, store folder) and include the engine's fixed part and the strip cache.
+
+### Floors and totals
+
+MB (MiB). "Peak" and "at rest" are the allocator's, as in the rows above; "TLSF" is the replay (in use at its largest / at rest / address-space high-water). `page_heap` is the smallest passing cap; all checks equal the uncapped run's (nodes 5 996 at 125, 6 170 at 500; refused 0, problems 0).
+
+| names | entities | floor `page_heap` | peak req / device | rest req / device | TLSF peak / rest / high-water | JS heap |
+|---|---|---|---|---|---|---|
+| **on** | 125 | **26** | 24.29 / 24.57 | 24.07 / 24.35 | **24.77** / 24.41 / 25.83 | 15.86 |
+| **on** | 500 | **27.5** | 25.47 / 25.76 | 25.05 / 25.34 | **25.96** / 25.41 / 27.09 | 16.67 |
+| off | 125 | 26.5 | 24.88 / 25.16 | 24.64 / 24.92 | 25.35 / 24.98 / 26.64 | 16.43 |
+| off | 500 | 28 | 26.02 / 26.32 | 25.61 / 25.90 | 26.51 / 25.97 / 27.62 | 17.23 |
+
+Uncapped (`page_heap` 400, no pressure: bodies are not evicted early, so the peak is higher):
+
+| names | entities | peak req / device | rest req / device | TLSF peak / rest / high-water | JS heap |
+|---|---|---|---|---|---|
+| on | 125 | 25.62 / 25.90 | 24.30 / 24.58 | 26.10 / 24.65 / 26.76 | 16.09 |
+| on | 500 | 26.91 / 27.21 | 25.37 / 25.66 | 27.41 / 25.72 / 28.00 | 16.98 |
+| off | 125 | 26.12 / 26.40 | 24.81 / 25.09 | 26.57 / 25.16 / 27.22 | 16.60 |
+| off | 500 | 27.39 / 27.69 | 25.91 / 26.20 | 27.89 / 26.26 / 28.61 | 17.52 |
+
+### The flag's own effect (on against off)
+
+- Floor: 0.5 MB lower at both sizes (26 against 26.5, 27.5 against 28).
+- At the floor: TLSF peak -0.58 MB (125) and -0.55 (500), at rest -0.57 and -0.56, JS heap -0.57 and -0.56. Uncapped: TLSF peak -0.47 and -0.48. This matches the 0.55 to 0.58 MB of ADR 0025 / code-to-store.md.
+
+### Against the summed estimate
+
+| | 125 entities | 500 entities |
+|---|---|---|
+| summed estimate (roadmap: chunk 1 + chunk 3, TLSF peak) | 24.78 | 25.96 |
+| measured, TLSF peak at the floor | **24.77** | **25.96** |
+| measured, TLSF peak uncapped | 26.10 | 27.41 |
+
+The sum held to 0.01 MB. The estimates were taken at the floor, so the comparable figure is the capped one; an uncapped run peaks 1.3 to 1.5 MB higher (it holds more bodies and data when no cap presses it; a device runs with a cap).
+
+### Against the P4 pass line
+
+Two ways to read the total, both on names on:
+
+- **Measured (TLSF peak at the floor).** It holds the strips and the engine's fixed part (the page's allocations after setup). 24.77 MB at 125 entities and 25.96 at 500: **4.83 and 3.64 MB under 29.6 MB** (no margin), **0.77 and 1.96 MB over 24 MB** (safe). The address-space high-water (the TLSF holes included) is 25.83 and 27.09 MB: 3.77 and 2.51 MB under 29.6.
+- **Budget (budget-gap.md: floor + strips 1.19 + fixed part outside `page_heap`).** With the fixed part as measured for an empty page (0.40 MB): 27.59 MB at 125 and 29.09 at 500. With the design's 2 MB (truncate.md): 29.19 and 30.69. Names off: 28.09 / 29.59 (0.40 MB) and 29.69 / 31.19 (2 MB). This is the number the board's configured `page_heap` has to cover, not what the page allocates: at 500 entities with a 2 MB fixed part it is 1.1 MB over 29.6 MB, and the safe line is out of reach in both.
+- Charged against real, at the allocator's peak (floor runs): the ledger charges 26.05 MB against 24.29 requested at 125 (+1.76), 27.07 against 25.47 at 500 (+1.60); names off 26.56 against 24.88 (+1.68) and 27.63 against 26.02 (+1.61). The charge stays above the bytes everywhere.
+
+### What is left at the peak
+
+Names on, at the floor, requested bytes. 125 / 500 entities:
+
+| consumer | 125 | 500 |
+|---|---|---|
+| allocator peak | 24.29 | 25.47 |
+| JS heap (QuickJS and the host's wrappers, at the peak) | 15.92 | 16.79 |
+| strips (one-screen cache) | 1.19 | 1.19 |
+| everything else (DOM, style, layout, strings outside the JS heap; the remainder) | 7.18 | 7.49 |
+
+At rest, the JS heap by kind: QuickJS `malloc` **14.07 / 14.92 MB**, of which its census counts 11.44 / 12.12 MB in used blocks, so **arena free slots are about 2.63 / 2.80 MB**; the host's wrappers 0.70 / 0.72 (3 952 / 4 049); blobs 0.16.
+
+| QuickJS census, at rest | 125 | 500 |
+|---|---|---|
+| objects | 3.65 (79 637) | 3.89 (85 010) |
+| properties | 2.02 | 2.19 |
+| shapes | 1.22 | 1.28 |
+| strings | 1.43 | 1.57 |
+| atoms | 1.40 | 1.42 |
+| function records | 1.35 (18 766) | 1.36 (18 895) |
+| arrays | 0.26 | 0.28 |
+
+The ledger's terms for the non-JS part (budget charges, not bytes): layout `laid` 5.17 / 5.28 MB (694 / 725 boxes, 106 / 84 lines of text, 5 996 / 6 170 nodes, 2 851 / 3 109 of them hidden), the script-made node charge 3.03 / 2.98, shadow data (cascade data and sheets) 0.43 / 0.50, style rules 0.04. The biggest remaining consumers are the JS heap's objects, properties and shapes (6.9 MB of the 14 at 125 entities), layout, the arena free slots (2.6 to 2.8 MB, which only moving objects would recover), then strings and atoms.
+
+### Reproduction
+
+As in [Rerun](#rerun) with `--methods store,intl,idb,strips`, the two feature sets above, `measure ha-fit --jobs 4` per tape, then `HA_FIT_ALLOC_TRACE=<file> ha-fit-run ... --page-heap-mb <400|floor>` and `replay <file>` (compile `tlsf_replay.c` with `-m32 -static` where the container has no 32-bit loader). Source for the ledger and census lines: the `ha-fit-ledger` and `ha-fit-census` output lines of the run.
+
 ## Rerun
 
 ```sh
