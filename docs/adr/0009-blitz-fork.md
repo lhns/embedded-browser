@@ -228,13 +228,23 @@ Date: 2026-11-28
 - **Always on:** not behind a define, because it changes no behaviour and allocates less.
 - **Why:** docs/js/runtime-strings.md, design 1; measured there ("Design 1, built and measured").
 
+## Amendment, 2026-12-07: objects 40 bytes on 32-bit
+- **`lhns/quickjs-ng` `ff4c6a1`** (branch `runtime-objects`, one commit on `0811630`):
+  - With 32-bit NaN boxing, `JSObject.u.object_data` (the value of a Date, Number, String, Boolean, Symbol, BigInt or Error object) is stored as two `uint32_t` and read and written through `js_object_data()` / `js_object_data_set()`.
+  - The union is then 4-aligned and 12 bytes, so an object is 40 bytes instead of 48 where `uint64_t` is 8-aligned (wasm32, riscv32: the P4 and the yardstick). i686 already had 40; 64-bit builds are unchanged.
+  - A `static_assert` holds the 40 bytes on 32-bit compact-arena builds, so the P4's cross build checks it. `object-size-test.c` checks the block of an object (48 before, 40 after on wasm32) and every class that keeps a value in the object.
+- **`lhns/rquickjs` `879354e`** (branch `runtime-objects`, one commit on `8f5e719a`): the submodule at `ff4c6a1`.
+- **Pin:** `879354e35820600fa8bed89196ca28773d95d713` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Always on:** not behind a define; the bytes were padding, and no behaviour changes.
+- **Why:** docs/js/runtime-objects.md, design 1.
+
 ## Amendment, 2026-12-07: values equal to a string atom share its string
-- **`lhns/quickjs-ng` `bfaaedc`** (branch `string-atom-reuse`, one commit on `0811630`):
+- **`lhns/quickjs-ng` `b45e5de`** (branch `string-atom-reuse`: the commit `bfaaedc` on `0811630`, merged with `embedded-browser-patches` at `ff4c6a1`):
   - A JSON string of printable ASCII without escapes, and a plain-ASCII string from `JS_NewStringLen`, of at most 32 characters, is the string of an equal string atom when one exists (`js_find_atom_string8`), not a copy.
   - The lookup never makes an atom. The value's reference keeps the atom, which is freed with its last reference, as for `JS_AtomToString`'s results already. `JS_NewAtomLen` does not look up twice.
   - In-place concatenation no longer appends to an atom's string that a value holds alone. The atom's contents would stop matching its hash, and an equal string would then find another atom. Stock QuickJS-ng has this already through `Object.keys`.
   - `string-atom-test.c` checks the bytes per shared string (48 before, 0 after on x86-64), that the atom lives exactly as long as its last reference, use as a property key, and the concatenation case (it failed before for both).
-- **`lhns/rquickjs` `3259f907`** (branch `string-atom-reuse`, one commit on `8f5e719a`): the submodule at `bfaaedc`.
-- **Pin:** `3259f907b438a9f80c37bb064d82f90399639b70` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **`lhns/rquickjs` `fcd68274`** (branch `string-atom-reuse`, merged with `embedded-browser-patches` at `879354e3`): the submodule at `b45e5de`.
+- **Pin:** `fcd6827443ee85f0c131b52460dd2347effcf77a` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Always on:** not behind a define. A string's identity is not observable, so behaviour is unchanged; it allocates less.
 - **Why:** docs/js/runtime-strings.md, design 2; measured there ("Design 2, built and measured").
