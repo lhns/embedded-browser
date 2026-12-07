@@ -32,13 +32,13 @@ qemu = []
 # English `Intl` comes with it (js-intl, ADR 0021): the tables stay in flash, so sites skip
 # their polyfills' ~18 MB of heap. Also on: js-modules, js-web-components (custom elements,
 # ElementInternals) and js-shadow-dom (ADR 0020), as boards/p4-function-ev-real ships them.
-js = ["dep:embedded-browser-js", "embedded-browser-js/js-lazy-functions", "embedded-browser-js/js-intl", "embedded-browser-js/js-modules", "embedded-browser-js/js-web-components", "embedded-browser-js/js-shadow-dom"]
+js = ["dep:embedded-browser-js", "embedded-browser-js/js-lazy-functions", "embedded-browser-js/js-lazy-record-atoms", "embedded-browser-js/js-intl", "embedded-browser-js/js-modules", "embedded-browser-js/js-web-components", "embedded-browser-js/js-shadow-dom"]
 js-bench = ["js", "embedded-browser-js/bench"]
 # Lazy function bodies (ADR 0018): page functions start as headers and are read from the
 # script's bytecode on their first call.
 js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]
 # Each lazy body carries the atoms it uses (js-lazy-record-atoms, ADR 0025 chunk 3): less heap for
-# names only evicted code uses, more bytes per body read. Off (docs/js/code-to-store.md).
+# names only evicted code uses, more bytes per body read. On in `js` (owner decision 2026-12-07; docs/js/code-to-store.md).
 js-lazy-record-atoms = ["js", "embedded-browser-js/js-lazy-record-atoms"]
 # ES modules and inserted scripts (docs/js/j2-design.md, section 19). On with `js`; the
 # separate features remain as aliases.
@@ -116,7 +116,7 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # Our rquickjs fork (ADR 0009, amendment 2026-12-05): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018/0025) keeps function
 # bodies out of RAM until their first call, QJS_COMPACT_ARENA (with it, ADR 0022) drops the
-# arena's header per block, and QJS_LAZY_RECORD_ATOMS (feature js-lazy-record-atoms, off) moves
+# arena's header per block, and QJS_LAZY_RECORD_ATOMS (feature js-lazy-record-atoms, on for the P4) moves
 # each body's atoms into its record. Without the features the C is stock QuickJS-ng except, always
 # on and with no behaviour change: a tagged template's raw strings share the cooked ones when
 # equal, and a bytecode atom table entry is looked up on its bytes (a string only for a new atom).

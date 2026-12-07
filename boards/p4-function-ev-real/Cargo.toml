@@ -26,12 +26,13 @@ embedded-browser = { path = "../../crates/embedded-browser", features = ["svg-pa
 # store-fat: the store on the SD card, else the `storage` partition (ADR 0024).
 embedded-browser-esp = { path = "../../crates/embedded-browser-esp", features = ["store-fat"] }
 # bindgen: rquickjs-sys ships no bindings for the ESP targets (scripts/esp-cc-env.sh sets it up).
-# js-lazy-functions (ADR 0018), js-intl (the native English `Intl`, ADR 0021), js-modules (ES
+# js-lazy-functions (ADR 0018) with js-lazy-record-atoms (ADR 0025 chunk 3, owner decision
+# 2026-12-07), js-intl (the native English `Intl`, ADR 0021), js-modules (ES
 # modules, dynamic import), js-web-components (custom elements, ElementInternals, DOM traversal)
 # and js-shadow-dom (real Shadow DOM in the engine, ADR 0020; it replaces the shim's container).
 # The same set as the `js` feature of boards/p4-function-ev. Image sizes per feature:
 # docs/plat/firmware-size.md.
-embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen", "js-lazy-functions", "js-intl", "js-modules", "js-web-components", "js-shadow-dom"] }
+embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen", "js-lazy-functions", "js-lazy-record-atoms", "js-intl", "js-modules", "js-web-components", "js-shadow-dom"] }
 esp-idf-svc = "0.54"
 
 [build-dependencies]
