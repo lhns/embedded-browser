@@ -211,3 +211,8 @@ Date: 2026-11-28
 - **`lhns/rquickjs` `6bd83fdb`** (branch `function-record-3`, three commits on `38985639`): the submodule at `472b9151` and the sys feature `lazy-record-atoms`, which sets the define.
 - **Pin:** `6bd83fdb8b2aaca45a9c468e4dfb59faec3f995f` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Why:** docs/js/code-to-store.md chunk 3, measured there ("Chunk 3, built and measured"): the flag stays off.
+
+## Amendment, 2026-12-07: a slice atom frees its parent
+- **`lhns/quickjs-ng` `83c2b651`** (branch `slice-atom-leak`, one commit on `472b9151`): `JS_FreeAtomStruct` releases what a slice or indirect string points to, as freeing any other string does. `__JS_NewAtom` keeps the string it is given, so a slice over 1 KiB used as a property key became the atom and leaked its parent when the atom was freed. Upstream QuickJS-ng has the same code. `api-test.c` `slice_string_atom` counts live allocations and failed before the fix.
+- **`lhns/rquickjs` `446f7e2f`** (branch `slice-atom-leak`, one commit on `6bd83fdb`): the submodule at `83c2b651`.
+- **Pin:** `446f7e2f8e6bc6e3f6f47f8ce39cb74577337274` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
