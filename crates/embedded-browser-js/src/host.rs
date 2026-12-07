@@ -290,6 +290,9 @@ pub(crate) struct Shared {
     dom: RefCell<bind::DomState>,
     /// The JS heap's meter: wrappers count their bytes outside the JS heap on it.
     meter: JsMeter,
+    /// The meter's live bytes after the last collection a refused write ran in this entry
+    /// batch (`table::retrying`), which paces the next one; `None` until one ran.
+    retry_gc_at: Cell<Option<usize>>,
     /// The network objects' requests, streams and queue (`host/net.rs`).
     net: RefCell<net::NetState>,
     /// What `history` and `location` changed on this page (`web.rs`).
@@ -438,6 +441,7 @@ impl Page {
             timers: RefCell::new(Timers::default()),
             dom: RefCell::new(bind::DomState::default()),
             meter: meter.clone(),
+            retry_gc_at: Cell::new(None),
             net: RefCell::new(net::NetState::new(meter.clone(), options.stream_queue)),
             web: RefCell::new(web::Web::default()),
             memory: memory.clone(),
@@ -512,6 +516,8 @@ impl Page {
             });
         }
         node::sweep(&self.shared, &mut *cx.dom);
+        // A refused write may collect again, once, in the next batch.
+        self.shared.retry_gc_at.set(None);
     }
 
     /// Drops function bodies not called since the last pass when the heap holds over half of
