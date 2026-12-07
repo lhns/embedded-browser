@@ -212,7 +212,33 @@ The owner chose design 1 (2026-12-07). Fork `lhns/quickjs-ng` `0811630` and `lhn
 
 1. **Build design 1 (JSON strings sized when made) as a small fork change below the 0.5 MB bar?** It is 0.32 / 0.41 MB at the peak, generic, low risk, and should cost no speed. Recommended, but as its own small change, not as this node's build.
 2. **Build `measure` and the wasm bench with `disable-assertions`?** That makes the yardstick count strings as the device does, −0.30 / −0.42 MB on every ha-fit row, once. **Done** (ha-fit.md, "The yardstick built like the device": TLSF peak −0.39 / −0.41 MB, floors one step lower).
-3. Design 2 (reuse atoms, at most 0.15 / 0.20 MB) and the host items (3, 0.16 MB) only if that is worth a speed check.
+3. Design 2 (reuse atoms, at most 0.15 / 0.20 MB) and the host items (3, 0.16 MB) only if that is worth a speed check. **Design 3 built** (below): −0.17 / −0.21 MB at the TLSF peak.
+
+## Design 3, built and measured
+
+Host only, plus one Blitz accessor (ADR 0009, amendment "a constructed sheet's rules read back from the engine"; Blitz `1133a834`, branch `host-string-copies`). With `js-shadow-dom`:
+- **Constructed sheets keep no JS copy of their rules.** `replaceSync` and `replace` split the text, drop `@import` and hand the rules to the engine, as before. The sheet's state no longer keeps one JS string per rule. `cssRules`, `insertRule` and `deleteRule` read the rules back from the parsed sheet (`DomApi::sheet_rules`, Blitz `sheet_rule_texts`).
+  - **Behaviour change:** `cssText` is the serialized form, as in browsers (`p { color: red; }`, not the page's spelling), and a rule the engine cannot parse is not in `cssRules`.
+  - The shim (`js-shadow-shim` without `js-shadow-dom`, the S3) keeps its per-rule strings: it builds its scoped `<style>`s from them.
+- **A listener's type is its atom's string.** `addEventListener` stores `Atom::from_str(type)`'s string, so all `click` listeners share one string, usually the page's own literal.
+
+**Holding the page's string is not enough.** A first version kept the string the page passed to `replaceSync` instead of the rules. It saved 0.04 / 0.07 MB, not 0.16. The census showed why: 91 of HA's sheets get `text.replace(...)`, a temporary the page drops (0.104 MB of `[Symbol.replace]` results then lived on in the sheets). Only reading the rules back from the engine removes the bytes. A probe that kept nothing at all measured the same as the built version.
+
+**ha-fit** (as design 1: composed `store,intl,idb,strips`, `--features ha-fit-native-intl,ha-fit-shadow-dom,ha-fit-record-atoms`, NDEBUG, wasm32 in Node 26 in a Linux container, TLSF replay). Before is main `ffa467b`; both at main's floors, 25.5 MB at 125 entities and 26.5 at 500. MB:
+
+| | TLSF peak | TLSF at rest | TLSF high-water | requested peak / at rest | JS heap |
+|---|---|---|---|---|---|
+| 125, main | 24.06 | 23.71 | 25.43 | 23.59 / 23.36 | 15.15 |
+| 125, design 3 | **23.89** (−0.17) | **23.54** (−0.17) | 25.22 | 23.42 / 23.19 | 14.98 |
+| 500, main | 25.13 | 24.58 | 26.31 | 24.64 / 24.23 | 15.84 |
+| 500, design 3 | **24.92** (−0.21) | **24.38** (−0.20) | 26.00 | 24.44 / 24.02 | 15.64 |
+
+- **Floors:** being measured.
+- **The census at rest (125 entities, first version):** host-made values fall from 0.200 to 0.037 MB (`replaceSync` 0.123 and `addEventListener` 0.040 gone), while `[Symbol.replace]` results grow by 0.104 MB; the built version removes those too (the table above).
+- **Checks:** nodes 5 996 / 6 170, refused 0, problems 0, the push and the dialog, as before.
+- **J2 corpus** (bench, wasm32, lazy bodies): peaks and ends byte-identical to main (dashboard 282 251, Tasmota 369 189, ESPHome 289 019, htmx 797 559).
+- **Tests that failed first:** `a_sheet_keeps_no_copy_of_its_text_in_the_js_heap` (the JS heap grew 270 KB for a 70 KB text the page dropped; now under 24 KB) and `listeners_of_one_type_share_its_string` (300 listeners added 300 strings; now none). Blitz: `a_sheet_gives_its_rules_back_serialized`.
+- **Speed:** `cross-p4` in CI (PR).
 
 ## Rerun
 
