@@ -908,6 +908,12 @@ pub fn run_with(
     });
     out.peak = counter.peak();
     out.end = counter.current();
+    #[cfg(feature = "js-code-census")]
+    if let Ok(dir) = std::env::var("HA_FIT_SC_DIR") {
+        let path = format!("{dir}/sc-{}.bin", item.name);
+        let n = crate::census::string_dump(raw_runtime(&ctx), &path);
+        eprintln!("sc {} n={n}", item.name);
+    }
     #[cfg(feature = "js-lazy-functions")]
     {
         out.lazy = crate::lazy::stats(raw_runtime(&ctx));

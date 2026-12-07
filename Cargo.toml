@@ -49,4 +49,4 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # on and with no behaviour change: a tagged template's raw strings share the cooked ones when
 # equal, a bytecode atom table entry is looked up on its bytes (a string only for a new atom),
 # and a slice string that became an atom frees its parent with it (amendment 2026-12-07).
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "446f7e2f8e6bc6e3f6f47f8ce39cb74577337274" }
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "6e477c2db36b77cfad23d123d52c905574d57571" }
