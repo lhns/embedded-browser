@@ -210,7 +210,7 @@ The owner chose design 1 (2026-12-07). Fork `lhns/quickjs-ng` `0811630` and `lhn
 
 ## Design 2, built and measured
 
-Fork `lhns/quickjs-ng` `bfaaedc` and `lhns/rquickjs` `3259f907`, branches `string-atom-reuse` (ADR 0009 amendment).
+Fork `lhns/quickjs-ng` `b45e5de` and `lhns/rquickjs` `fcd68274`, branches `string-atom-reuse` (the change `bfaaedc` merged with `embedded-browser-patches`; ADR 0009 amendment).
 
 **Where it pays, from the census.** The census dumps (device-like build, at the peak) record each string's allocation sequence number, atoms included. A value can share an atom only if the atom already existed when the value was made. Counting those values at their tight size, at 125 / 500 entities:
 - JSON.parse values: 0.055 / 0.098 MB (`'demo'`, `'device'`, `'on'`, `'off'`, ULIDs; nearly all from WebSocket messages);
@@ -226,20 +226,20 @@ So the hook sits where a string is made from bytes and the bytes are at hand: JS
 - **JS semantics:** a string's identity is not observable, and QuickJS already hands out atoms' strings as values (`JS_AtomToString`, `Object.keys`). The value's reference counts on the atom's string, so the atom lives until its last atom or value reference goes and is freed then.
 - **A latent bug fixed on the way:** in-place concatenation (`a + b` with `a` held once and room in its block) appended to an atom's string that a value held alone. The atom's contents then no longer matched its hash, and an equal string found a different atom: `o[s]` missed a property named by the same text. The fork before this change, like upstream, reaches it through `Object.keys`; `string-atom-test` failed on it before for most lengths from 2 to 38. Concatenation now copies when the left string is an atom.
 
-**ha-fit** (as design 1; NDEBUG). Before is main `ffa467b`; both at main's floors, 25.5 MB at 125 entities and 26.5 at 500. MB:
+**ha-fit** (as design 1; NDEBUG). Before is main `aedfb40` (objects 40 bytes on 32-bit, #143); both at main's floors, 25 MB at 125 entities and 26 at 500. MB:
 
 | | TLSF peak | TLSF at rest | TLSF high-water | requested peak / at rest | JS heap |
 |---|---|---|---|---|---|
-| 125, main | 24.06 | 23.71 | 25.43 | 23.59 / 23.36 | 15.15 |
-| 125, design 2 | **23.97** (−0.095) | **23.61** (−0.095) | 25.16 | 23.49 / 23.27 | 15.06 |
-| 500, main | 25.13 | 24.58 | 26.31 | 24.64 / 24.23 | 15.84 |
-| 500, design 2 | **24.97** (−0.16) | **24.42** (−0.16) | 26.13 | 24.48 / 24.07 | 15.68 |
+| 125, main | 23.44 | 23.08 | 24.79 | 22.96 / 22.74 | 14.53 |
+| 125, design 2 | **23.34** (−0.093) | **22.99** (−0.093) | 24.77 | 22.87 / 22.64 | 14.43 |
+| 500, main | 24.45 | 23.91 | 25.63 | 23.96 / 23.55 | 15.17 |
+| 500, design 2 | **24.30** (−0.156) | **23.75** (−0.156) | 25.35 | 23.81 / 23.40 | 15.01 |
 
-- **Against the stop rule (under 0.08 MB at the peak):** 0.095 MB at 125 entities (24.0640 → 23.9689 MB, replay at four decimals) and 0.16 at 500.
-- **On top of design 3** (PR "host strings"), which already makes listener types atoms: 23.89 → 23.83 MB (−0.06) at 125 and 24.92 → 24.82 (−0.10) at 500. Both together against main: −0.23 / −0.32 MB. At 125 entities design 2's own share is under the 0.08 bar once design 3 is in.
+- **Against the stop rule (under 0.08 MB at the peak):** 0.093 MB at 125 entities (23.4364 → 23.3437 MB, replay at four decimals) and 0.156 at 500. On main before #143 (`ffa467b`) it measured 0.095 / 0.16.
+- **On top of design 3** (PR #144), which already makes listener types atoms: 23.28 → 23.22 MB (−0.062) at 125 and 24.27 → 24.14 (−0.125) at 500. Both together against main: −0.215 / −0.312 MB. **At 125 entities design 2's own share is under the 0.08 bar once design 3 is in.**
 - **Floors:** being measured.
 - **Checks:** nodes 5 996 / 6 170, refused 0, problems 0, the push and the dialog.
-- **J2 corpus** (bench, wasm32, lazy bodies): peaks and ends byte-identical to main.
+- **J2 corpus** (bench, wasm32, lazy bodies): peaks and ends byte-identical to main (peaks: dashboard 272 761, Tasmota 352 797, ESPHome 272 627, htmx 781 167).
 
 **Speed.** The P4 speed suite renders pages and parses no JSON, so its gate cannot see this change. A `JSON.parse` benchmark of the fork (x86-64, `-O2`, compact arena, instructions counted by callgrind, 20 000 strings, the same build before and after):
 
