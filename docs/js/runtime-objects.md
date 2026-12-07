@@ -195,10 +195,61 @@ No peak rises; the steps are arena pages (4 KB).
 - Every time is the same to the 0.1 ms: dashboard compile 1.8, run 0.9, events 62.2 → 62.1 ms; htmx compile 38.2, run 2.0, events 589.7 → 590.0 ms; cold compile 93.7 ms, bytecode load 5.5 ms, body reload 40.6 µs per body.
 - The P4 build compiles the `static_assert`, so its objects are 40 bytes; its peaks fall as on wasm32: dashboard 283 464 → 273 985 B, htmx 856 616 → 840 224 B (ends unchanged).
 
+## Design 2's first half, built and measured: no property array without properties
+
+The owner chose the zero-property half of design 2 (2026-12-08). Fork `lhns/quickjs-ng` `c95e8ab` and `lhns/rquickjs` `7d4b717`, branches `empty-props` (ADR 0009 amendment):
+- `JS_NewObjectFromShape` allocates the property array only when the shape has properties, and for arrays (it writes their `length` at once). Otherwise `prop` is NULL.
+- `add_property` allocates it with the first property, at the shape's `prop_size`, which is the size creation used to allocate. The capacity still comes from the shape (no per-object field), and the growth sequence (2, 3, 4, 6, 9, …) is unchanged.
+
+**Checked before building:**
+- **Which objects have no property** (census at the peak, 125 / 500 entities; 9 437 / 9 817 objects, 16 bytes each):
+  - host-class objects, nearly all node wrappers: 3 667 / 3 644;
+  - Map/Set: 2 931 / 3 126;
+  - plain objects: 1 287 / 1 337;
+  - Promises: 1 136 / 1 255;
+  - closures: 246; host exotic objects: 160 / 197; a few typed arrays and Proxies.
+- **Readers of `prop`:**
+  - GC mark, free, `JS_ComputeMemoryUsage`, the bytecode writer and the property lookups only reach `prop[i]` for `i < prop_count`, which is 0 here.
+  - Freeing NULL is a no-op. `JS_ComputeMemoryUsage` already checked for NULL.
+  - Shape changes (`js_shape_prepare_update`, prototype changes) keep `prop_count` at 0.
+  - `compact_properties` only runs on objects with deleted properties.
+  - The lazy-body code and the bytecode reader do not touch `prop` directly; they add properties through `add_property`.
+- **Writers of `prop[0]` right after creation:**
+  - Arrays (`length`): they keep their array.
+  - `arguments` and RegExp results: their shapes have properties.
+  - The C function case wrote a slot past its properties; that write is removed.
+- **Paths that make `prop` grow:**
+  - `add_property` covers both branches: a hit on a hashed shape now reallocates whenever `prop` is NULL, and an in-place add allocates first.
+  - `resize_properties` starts from NULL through `js_realloc`.
+- **Allocation failure:** `add_property` returns NULL, as it already did when a resize failed, and every caller checks it. The one unchecked caller, an Array created from an empty shape, keeps its array. The object's shape is unchanged when the allocation fails.
+
+**ha-fit** (as in "Design 1": composed, NDEBUG, TLSF replay, a floor search per build; before is main `de1e383`). MB:
+
+| | floor | TLSF peak | TLSF at rest | TLSF high-water | requested peak / at rest | properties (census) |
+|---|---|---|---|---|---|---|
+| 125, before | 25 | 23.44 | 23.08 | 24.85 | 22.96 / 22.74 | 2.02 |
+| 125, after | **24.5** | **23.28** (−0.16) | **22.92** (−0.16) | 24.44 | 22.80 / 22.58 | 1.88 |
+| 500, before | 26 | 24.45 | 23.91 | 25.49 | 23.96 / 23.55 | 2.19 |
+| 500, after | **25.5** | **24.31** (−0.14) | **23.77** (−0.14) | 25.49 | 23.82 / 23.41 | 2.05 |
+
+- Uncapped: TLSF peak 24.73 → 24.57 at 125 entities and 25.89 → 25.73 at 500 (−0.16 each).
+- The census predicted 0.14 / 0.15 MB, and the measurement matches it: the allocation is avoided.
+- Checks unchanged: nodes 5 996 / 6 170, refused 0, problems 0.
+
+**J2 corpus** (bytes, before → after): dashboard peak 272 761 → 272 001, end 269 865 → 253 473; Tasmota peak 352 797 = 352 797, end 317 117 → 333 509 (+16 KB: one arena page); ESPHome peak 272 627 =, end 268 787 → 252 395; htmx 781 167 = / 709 391 =. No peak rises.
+
+**Fork suites** (`c95e8ab`):
+- `tests.conf` 0 errors.
+- test262 fast: 52 known errors, in stock, forced ASan, stressed ASan and stressed `-m32` builds.
+- `empty-props-test` fails on the old code (x86-64: 120 bytes per empty object and 64 000 bytes of property arrays for 2 000 objects) and passes after (80 bytes, none). It also gives first properties to empty objects, Maps, Promises, Sets, an Array subclass, a frozen object, and an object after a delete and after a prototype change.
+- `memory-usage-test`, `object-size-test`, `json-string-test`, `lazy-record-test` and `lazy-pin-test` pass under ASan and `-m32 -malign-double`.
+
+**Speed:** `cross-p4` in CI (the PR).
+
 ## Decisions for the owner
 
 1. **Merge design 1?** −0.62 / −0.68 MB at the TLSF peak, a floor step lower at both sizes, generic, no behaviour change. Recommended.
-2. **Property arrays sized to use (design 2), at most 0.32 / 0.34 MB?** Its cheap part, no property array for objects without properties, is 0.14 / 0.15 MB. Worth a node of its own only if the owner wants the 0.3 MB; not built.
+2. **Property arrays sized to use (design 2), at most 0.32 / 0.34 MB?** Its first half, no property array for objects without properties (0.14 / 0.15 MB), is built since (above). The other half, about 0.18 MB, needs a per-object capacity.
 3. The other items (var refs 0.25 MB on a hot path, wrappers ≤ 0.27 MB freed later, shapes ≤ 0.17) are below the bar; recommended to drop unless the owner wants them.
 4. `JS_ComputeMemoryUsage` leaves out var refs and Map/Set records (about 1.9 MB on this page), so ha-fit.md's census rows under-count the JS heap's objects. Correct the report (a measurement fix in the fork), or leave it and use this census when it matters?
 

@@ -248,3 +248,15 @@ Date: 2026-11-28
 - **Pin:** `7ad4f45526d17becd70d40e3e4a9fc9d327f6371` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Always on:** it only changes what the report counts; nothing is allocated differently.
 - **Why:** docs/js/runtime-objects.md, owner decision 4; the host's memory report (`memory_report`, ha-fit's census line) prints the two categories.
+
+## Amendment, 2026-12-08: objects without properties hold no property array
+- **`lhns/quickjs-ng` `c95e8ab`** (branch `empty-props`, one commit on `b02b55b`):
+  - `JS_NewObjectFromShape` allocates the property array only for a shape with properties, and for arrays (whose `length` it writes at once). Otherwise `prop` is NULL.
+  - `add_property` allocates it with the first property, at the shape's `prop_size`, as creation did before. The capacity still comes from the shape, and the growth sequence is unchanged.
+  - The C function case no longer writes a slot past the object's properties.
+  - Everything else that reads `prop` loops over `prop_count` (0 here); freeing NULL is a no-op; `JS_ComputeMemoryUsage` already checked for NULL.
+  - `empty-props-test.c` fails on the old code (two slots per empty object) and runs the paths that give such an object its first properties.
+- **`lhns/rquickjs` `7d4b717`** (branch `empty-props`, one commit on `7ad4f45`): the submodule at `c95e8ab`.
+- **Pin:** `7d4b717ae79038e5bd6bcd153a8c7e8d52aa9908` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Always on:** no behaviour change, and it avoids an allocation.
+- **Why:** docs/js/runtime-objects.md, design 2's first half (owner's choice, 2026-12-08).
