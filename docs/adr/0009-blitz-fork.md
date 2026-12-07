@@ -238,13 +238,24 @@ Date: 2026-11-28
 - **Always on:** not behind a define; the bytes were padding, and no behaviour changes.
 - **Why:** docs/js/runtime-objects.md, design 1.
 
+## Amendment, 2026-12-07: the memory report counts closure variables and Map/Set records
+- **`lhns/quickjs-ng` `b02b55b`** (branch `memory-usage-complete`, one commit on `ff4c6a1`):
+  - `JS_ComputeMemoryUsage` counts each var ref once from the GC list and each closure's var_refs array, in `js_func_size`. Before, it added them and then overwrote `js_func_size` with the bytecode sum.
+  - It counts Map/Set/WeakMap/WeakSet state, hash table and records (and the strings they hold) in `memory_used_size`. Before, each counted as a block of no size.
+  - `JS_ComputeMemoryUsageDetail` returns those parts apart. `JSMemoryUsage` keeps its layout, because rquickjs-sys bundles bindings per target.
+  - `memory-usage-test.c` fails on the old code (closures' variables missing from `js_func_size`) and checks the detail.
+- **`lhns/rquickjs` `7ad4f45`** (branch `memory-usage-complete`, one commit on `879354e`): the submodule at `b02b55b`.
+- **Pin:** `7ad4f45526d17becd70d40e3e4a9fc9d327f6371` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Always on:** it only changes what the report counts; nothing is allocated differently.
+- **Why:** docs/js/runtime-objects.md, owner decision 4; the host's memory report (`memory_report`, ha-fit's census line) prints the two categories.
+
 ## Amendment, 2026-12-07: values equal to a string atom share its string
-- **`lhns/quickjs-ng` `b45e5de`** (branch `string-atom-reuse`: the commit `bfaaedc` on `0811630`, merged with `embedded-browser-patches` at `ff4c6a1`):
+- **`lhns/quickjs-ng` `c70fe7a`** (branch `string-atom-reuse`: the commit `bfaaedc` on `0811630`, merged with `embedded-browser-patches` at `b02b55b`):
   - A JSON string of printable ASCII without escapes, and a plain-ASCII string from `JS_NewStringLen`, of at most 32 characters, is the string of an equal string atom when one exists (`js_find_atom_string8`), not a copy.
   - The lookup never makes an atom. The value's reference keeps the atom, which is freed with its last reference, as for `JS_AtomToString`'s results already. `JS_NewAtomLen` does not look up twice.
   - In-place concatenation no longer appends to an atom's string that a value holds alone. The atom's contents would stop matching its hash, and an equal string would then find another atom. Stock QuickJS-ng has this already through `Object.keys`.
   - `string-atom-test.c` checks the bytes per shared string (48 before, 0 after on x86-64), that the atom lives exactly as long as its last reference, use as a property key, and the concatenation case (it failed before for both).
-- **`lhns/rquickjs` `fcd68274`** (branch `string-atom-reuse`, merged with `embedded-browser-patches` at `879354e3`): the submodule at `b45e5de`.
-- **Pin:** `fcd6827443ee85f0c131b52460dd2347effcf77a` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **`lhns/rquickjs` `696602d4`** (branch `string-atom-reuse`, merged with `embedded-browser-patches` at `7ad4f455`): the submodule at `c70fe7a`.
+- **Pin:** `696602d4893156419522d568284ee42ee8ea4101` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Always on:** not behind a define. A string's identity is not observable, so behaviour is unchanged; it allocates less.
 - **Why:** docs/js/runtime-strings.md, design 2; measured there ("Design 2, built and measured").

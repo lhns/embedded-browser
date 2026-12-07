@@ -343,6 +343,38 @@ impl QuickJs {
 }
 
 /// The raw runtime of `ctx`.
+/// `JSMemoryUsageDetail` in the fork's quickjs.h: the parts of `JS_ComputeMemoryUsage`'s
+/// totals that `JSMemoryUsage` has no field for (`js_func_size` includes the first two,
+/// `memory_used_size` the Map/Set part).
+#[cfg(not(target_os = "espidf"))]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct MemoryDetail {
+    pub var_ref_count: i64,
+    pub var_ref_size: i64,
+    pub closure_var_slots: i64,
+    pub closure_var_size: i64,
+    pub map_count: i64,
+    pub map_record_count: i64,
+    pub map_size: i64,
+}
+
+#[cfg(not(target_os = "espidf"))]
+unsafe extern "C" {
+    fn JS_ComputeMemoryUsageDetail(rt: *mut qjs::JSRuntime, d: *mut MemoryDetail);
+}
+
+#[cfg(not(target_os = "espidf"))]
+impl QuickJs {
+    /// Closure variables and Map/Set records, for the memory report.
+    pub(crate) fn memory_detail(&self) -> MemoryDetail {
+        let mut d = MemoryDetail::default();
+        // SAFETY: a live runtime and a struct of the C layout.
+        unsafe { JS_ComputeMemoryUsageDetail(raw_rt(&self.ctx), &mut d) };
+        d
+    }
+}
+
 fn raw_rt(ctx: &Context) -> *mut qjs::JSRuntime {
     // SAFETY: a live context.
     ctx.with(|c| unsafe { qjs::JS_GetRuntime(c.as_raw().as_ptr()) })

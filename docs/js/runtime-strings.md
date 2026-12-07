@@ -210,7 +210,7 @@ The owner chose design 1 (2026-12-07). Fork `lhns/quickjs-ng` `0811630` and `lhn
 
 ## Design 2, built and measured
 
-Fork `lhns/quickjs-ng` `b45e5de` and `lhns/rquickjs` `fcd68274`, branches `string-atom-reuse` (the change `bfaaedc` merged with `embedded-browser-patches`; ADR 0009 amendment).
+Fork `lhns/quickjs-ng` `c70fe7a` and `lhns/rquickjs` `696602d4`, branches `string-atom-reuse` (the change `bfaaedc` merged with `embedded-browser-patches`; ADR 0009 amendment).
 
 **Where it pays, from the census.** The census dumps (device-like build, at the peak) record each string's allocation sequence number, atoms included. A value can share an atom only if the atom already existed when the value was made. Counting those values at their tight size, at 125 / 500 entities:
 - JSON.parse values: 0.055 / 0.098 MB (`'demo'`, `'device'`, `'on'`, `'off'`, ULIDs; nearly all from WebSocket messages);
