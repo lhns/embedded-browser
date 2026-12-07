@@ -239,7 +239,7 @@ Host only, plus one Blitz accessor (ADR 0009, amendment "a constructed sheet's r
 - **Checks:** nodes 5 996 / 6 170, refused 0, problems 0, the push and the dialog, as before.
 - **J2 corpus** (bench, wasm32, lazy bodies): peaks and ends byte-identical to main (peaks: dashboard 272 761, Tasmota 352 797, ESPHome 272 627, htmx 781 167).
 - **Tests that failed first:** `a_sheet_keeps_no_copy_of_its_text_in_the_js_heap` (the JS heap grew 270 KB for a 70 KB text the page dropped; now under 24 KB) and `listeners_of_one_type_share_its_string` (300 listeners added 300 strings; now none). Blitz: `a_sheet_gives_its_rules_back_serialized`.
-- **Speed:** `cross-p4` in CI (PR).
+- **Speed:** `cross-p4` in CI (P4 in QEMU, instruction counts): the speed suite and the JS corpus's compile, run and event times within 0.1 % of main (one 2-count rise on a 119-count phase).
 
 ## Rerun
 
