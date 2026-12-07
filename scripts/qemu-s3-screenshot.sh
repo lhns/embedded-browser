@@ -26,7 +26,7 @@ if [[ ${1:-} != --inner ]]; then
   # MSYS_NO_PATHCONV stops Git Bash on Windows from rewriting the container paths.
   MSYS_NO_PATHCONV=1 docker run --rm \
     -v "$ROOT":/src:ro -v "$OUT_DIR":/out -v "${EB_S3_CACHE:-eb-s3-cache}":/cache \
-    ${CI:+-e CI=1} "$IMAGE" bash /src/scripts/qemu-s3-screenshot.sh --inner "${1:-}"
+    ${CARGO_BUILD_JOBS:+-e CARGO_BUILD_JOBS -e CMAKE_BUILD_PARALLEL_LEVEL="$CARGO_BUILD_JOBS"} ${CI:+-e CI=1} "$IMAGE" bash /src/scripts/qemu-s3-screenshot.sh --inner "${1:-}"
   status=$?
   # The golden lives in the repo; --update-golden hands the new one back via /out.
   if [[ ${1:-} == --update-golden && -f $OUT_DIR/screen.png ]]; then

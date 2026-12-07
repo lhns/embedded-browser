@@ -457,6 +457,9 @@ pub trait Dom {
     /// Free a detached subtree. Returns false (and does nothing) for a node in the document
     /// or one with a parent.
     fn release(&mut self, node: NodeHandle) -> bool;
+    /// The write refused last succeeded when the host retried it (after a collection): its
+    /// refusal is not logged after all. Within the same host call only.
+    fn withdraw_refusal(&mut self) {}
 
     // ---- selectors ----
     /// The first descendant of `root` that matches.

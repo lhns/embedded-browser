@@ -39,6 +39,8 @@ pub(super) struct PageCut {
     pub(super) since: Option<f64>,
     /// Input bytes shown, once cut.
     pub(super) shown: Option<usize>,
+    /// Whether the page has its note: its layout terms hold it then.
+    pub(super) noted: bool,
 }
 
 impl Engine {
@@ -183,7 +185,12 @@ impl Engine {
         let room = budget.saturating_sub(cost::NOTE);
         // Node slots: the parse's, plus those scripts' nodes took beyond it.
         let slots = cut.nodes + self.js.dom.slab_extra;
-        let cost = cost::layout_cost(doc) + cost::slab_cost(slots, doc);
+        // The cut search reuses this walk's text terms.
+        let (laid, text) = cost::layout_text(doc);
+        let cost = laid + cost::slab_cost(slots, cut.nodes, doc);
+        // `find_cut` charges the emptied slots; the spare ones are taken off its room.
+        let spare = cost::slab_spare(slots, cut.nodes);
+        let room = room.saturating_sub(spare);
         let js_try = first
             && self.js.phase == dom::Phase::Pending
             && dom::scan(doc, None, self.script_modules).kept;
@@ -203,14 +210,14 @@ impl Engine {
         let parse_stopped = first.then_some(cut.parsed).flatten();
         // A page that fits but whose parse stopped ends on the block the parse stopped in.
         let ends = |at: Option<cost::Cut>| {
-            at.or_else(|| parse_stopped.and_then(|_| cost::last_block(doc)))
+            at.or_else(|| parse_stopped.and_then(|_| cost::last_block(doc, &text)))
         };
         let mut at = None;
         let mut js_on = false;
         if js_try {
             // Cut with the reservation; the scripts run only if that keeps all of them. Else
             // the page is cut as if it had none (the tree is not trimmed yet).
-            let with = ends(cost::find_cut(doc, js_room, slots));
+            let with = ends(cost::find_cut_in(doc, js_room, slots, &text));
             let scan = dom::scan(doc, with.as_ref().map(|c| c.node), self.script_modules);
             js_on = scan.kept && !scan.dropped;
             if js_on {
@@ -239,7 +246,7 @@ impl Engine {
         if !js_on {
             at = ends(
                 (first || cost > budget)
-                    .then(|| cost::find_cut(doc, room, slots))
+                    .then(|| cost::find_cut_in(doc, room, slots, &text))
                     .flatten(),
             );
         }
@@ -280,12 +287,15 @@ impl Engine {
         }
         self.ledger = self.rules + self.images + charge;
         self.js.charged = charge;
+        let mut glyphs = text.glyphs;
         let laid = if let Some(figure) = note {
             if figure.is_some() {
                 cut.shown = figure;
             }
             cut_short_note(doc, figure, cut.total);
-            cost::layout_cost(doc) + cost::slab_cost(slots, doc)
+            cut.noted = true;
+            glyphs = true;
+            cost::layout_cost(doc) + cost::slab_cost(slots, cut.nodes, doc)
         } else {
             cost
         };
@@ -293,6 +303,7 @@ impl Engine {
         // What the facade recounts from between cut checks (`DomFacade::settle`).
         let st = &mut self.js.dom;
         (st.parsed, st.laid, st.laid_at_call) = (cut.nodes, laid, laid);
+        st.laid_glyphs = glyphs;
         st.settled_at = st.changes;
         if first {
             cut.styled = true;
