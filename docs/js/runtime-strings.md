@@ -212,7 +212,7 @@ The owner chose design 1 (2026-12-07). Fork `lhns/quickjs-ng` `0811630` and `lhn
 
 1. **Build design 1 (JSON strings sized when made) as a small fork change below the 0.5 MB bar?** It is 0.32 / 0.41 MB at the peak, generic, low risk, and should cost no speed. Recommended, but as its own small change, not as this node's build.
 2. **Build `measure` and the wasm bench with `disable-assertions`?** That makes the yardstick count strings as the device does, −0.30 / −0.42 MB on every ha-fit row, once. **Done** (ha-fit.md, "The yardstick built like the device": TLSF peak −0.39 / −0.41 MB, floors one step lower).
-3. Design 2 (reuse atoms, at most 0.15 / 0.20 MB) and the host items (3, 0.16 MB) only if that is worth a speed check. **Design 3 built** (below): −0.17 / −0.21 MB at the TLSF peak.
+3. Design 2 (reuse atoms, at most 0.15 / 0.20 MB) and the host items (3, 0.16 MB) only if that is worth a speed check. **Design 3 built** (below): −0.15 / −0.19 MB at the TLSF peak.
 
 ## Design 3, built and measured
 
@@ -224,19 +224,20 @@ Host only, plus one Blitz accessor (ADR 0009, amendment "a constructed sheet's r
 
 **Holding the page's string is not enough.** A first version kept the string the page passed to `replaceSync` instead of the rules. It saved 0.04 / 0.07 MB, not 0.16. The census showed why: 91 of HA's sheets get `text.replace(...)`, a temporary the page drops (0.104 MB of `[Symbol.replace]` results then lived on in the sheets). Only reading the rules back from the engine removes the bytes. A probe that kept nothing at all measured the same as the built version.
 
-**ha-fit** (as design 1: composed `store,intl,idb,strips`, `--features ha-fit-native-intl,ha-fit-shadow-dom,ha-fit-record-atoms`, NDEBUG, wasm32 in Node 26 in a Linux container, TLSF replay). Before is main `ffa467b`; both at main's floors, 25.5 MB at 125 entities and 26.5 at 500. MB:
+**ha-fit** (as design 1: composed `store,intl,idb,strips`, `--features ha-fit-native-intl,ha-fit-shadow-dom,ha-fit-record-atoms`, NDEBUG, wasm32 in Node 26 in a Linux container, TLSF replay). Before is main `aedfb40` (objects 40 bytes on 32-bit, #143); both at main's floors, 25 MB at 125 entities and 26 at 500. MB:
 
 | | TLSF peak | TLSF at rest | TLSF high-water | requested peak / at rest | JS heap |
 |---|---|---|---|---|---|
-| 125, main | 24.06 | 23.71 | 25.43 | 23.59 / 23.36 | 15.15 |
-| 125, design 3 | **23.89** (−0.17) | **23.54** (−0.17) | 25.22 | 23.42 / 23.19 | 14.98 |
-| 500, main | 25.13 | 24.58 | 26.31 | 24.64 / 24.23 | 15.84 |
-| 500, design 3 | **24.92** (−0.21) | **24.38** (−0.20) | 26.00 | 24.44 / 24.02 | 15.64 |
+| 125, main | 23.44 | 23.08 | 24.79 | 22.96 / 22.74 | 14.53 |
+| 125, design 3 | **23.28** (−0.15) | **22.93** (−0.15) | 24.66 | 22.81 / 22.58 | 14.37 |
+| 500, main | 24.45 | 23.91 | 25.63 | 23.96 / 23.55 | 15.17 |
+| 500, design 3 | **24.27** (−0.19) | **23.71** (−0.20) | 25.40 | 23.78 / 23.35 | 14.96 |
 
+- **On main before #143** (`ffa467b`, floors 25.5 / 26.5) the same change measured −0.17 / −0.21 MB at the TLSF peak.
 - **Floors:** being measured.
 - **The census at rest (125 entities, first version):** host-made values fall from 0.200 to 0.037 MB (`replaceSync` 0.123 and `addEventListener` 0.040 gone), while `[Symbol.replace]` results grow by 0.104 MB; the built version removes those too (the table above).
 - **Checks:** nodes 5 996 / 6 170, refused 0, problems 0, the push and the dialog, as before.
-- **J2 corpus** (bench, wasm32, lazy bodies): peaks and ends byte-identical to main (dashboard 282 251, Tasmota 369 189, ESPHome 289 019, htmx 797 559).
+- **J2 corpus** (bench, wasm32, lazy bodies): peaks and ends byte-identical to main (peaks: dashboard 272 761, Tasmota 352 797, ESPHome 272 627, htmx 781 167).
 - **Tests that failed first:** `a_sheet_keeps_no_copy_of_its_text_in_the_js_heap` (the JS heap grew 270 KB for a 70 KB text the page dropped; now under 24 KB) and `listeners_of_one_type_share_its_string` (300 listeners added 300 strings; now none). Blitz: `a_sheet_gives_its_rules_back_serialized`.
 - **Speed:** `cross-p4` in CI (PR).
 
