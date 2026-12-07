@@ -745,6 +745,7 @@ impl DomFacade<'_> {
 
     /// A refusal that logs nothing: a retry that then succeeds must not withdraw an earlier
     /// refusal's line.
+    #[cfg(feature = "shadow-dom")]
     fn exhausted(&self) -> DomError {
         self.st.refusals.borrow_mut().last = None;
         DomError::HeapExhausted
