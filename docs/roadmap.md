@@ -286,8 +286,6 @@ flowchart TB
 | Boot the real firmware | ⛔ blocked | Boot the full firmware (Wi-Fi, HTTPS, display, touch) on a real board for the first time. |
 | Compiled-code store on the P4 | ⛔ blocked | The Home Assistant memory plan assumes compiled code is kept in a store of at least 7.3 MB; the layered store that uses the SD card, else flash, is built and merged, and what is left needs a real P4 board. |
 | One storage layer, SD then flash | ✔ done · unrated | Everything the browser keeps (page cache, compiled code, saved page data) goes on the SD card when one is there and in flash otherwise, through one layer, so the rest of the browser does not care which. |
-| Shadow DOM speed on plain pages | ⛔ blocked | Turning Shadow DOM on slows pages that do not use it by a few percent; the cost is small and what is left needs a fork of the style engine, so the owner decides whether to accept it. |
-| Accept the Shadow DOM speed cost | ○ next | Decide whether to live with pages that do not use Shadow DOM being a few percent slower to style and parse, or to fork the style engine to win back a third to a half of it. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | Rust JS engines against QuickJS | ✔ done · mixed | The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts. |
 | QuickJS-ng as the JS engine | ✔ done · n/a | The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later. |
@@ -329,8 +327,6 @@ flowchart TB
 | Evict code state generically | ✔ done · n/a | The owner asked for one general rule for what code state leaves memory, a stub and a record, instead of a separate fix for each item. |
 | Function records for evicted code | ✔ done · unrated | The generic mechanism is built: an evicted function keeps a small stub in memory and the rest in a record in the store, read back when it is called. Chunk 2 is parked; chunk 3 is built but off by default. |
 | Sweep old compiled code at start | ⏸ parked | After a firmware update, compiled code from the old build can stay on flash and crowd out newer code. |
-| Turn on names in the record | ○ next | Decide whether evicted functions keep their property names in the store: it saves about 0.55 MB at the memory peak but makes each tap about 25 to 65 ms slower. |
-| Long property names leak memory | ⚠ open | In the JavaScript engine, a property name longer than 512 characters that was cut out of a bigger string keeps that whole bigger string alive forever. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 | Faster self-hosted CI runner | ⏸ parked | Make the self-hosted runner as fast as GitHub's so the repository variable can be flipped. |
 | Cleanup pass over #96 to #116 | ○ next | A review-and-fix pass over the last batch of Home Assistant memory work, before the next release. |
@@ -391,8 +387,6 @@ _None._
 
 <!-- BEGIN GENERATED: waiting-on-owner -->
 - `eng-m1-side-by-side-review`: Compare renders with real browsers
-- `js-decide-names-in-record`: Turn on names in the record
-- `plat-decide-shadow-dom-speed-cost`: Accept the Shadow DOM speed cost
 <!-- END GENERATED: waiting-on-owner -->
 
 ## Timeline
@@ -406,7 +400,7 @@ Generated on 2026-12-07.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 83 done, 7 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 87 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -500,9 +494,13 @@ Generated on 2026-12-07.
 - `plat-decide-raise-cut-baseline`: Raise the page-cut speed baseline (✔ done · n/a). The owner agreed to let the emulated page-cut time on the article, links and text-page tests rise, because charging memory honestly matters more than 2 to 20 ms per page load.
 - `js-arena-block-placement`: Arena blocks fill fullest page first (✖ dead end). Tried placing each new small block in the fullest page of its size class; it changed nothing on Home Assistant or the JavaScript corpus, because the free slots appear after the last allocation.
   - Fullest-page placement built and measured: no change (2026-12-07)
+- `js-decide-names-in-record`: Turn on names in the record (✔ done · n/a). Decide whether evicted functions keep their property names in the store: it saves about 0.55 MB at the memory peak but makes each tap about 25 to 65 ms slower.
+- `js-defect-long-name-atom-leak`: Long property names leak memory (✔ fixed). In the JavaScript engine, a property name longer than 512 characters that was cut out of a bigger string keeps that whole bigger string alive forever.
 - `js-fix-memory-under-counts`: Fix memory under-counts (✔ done · unrated). The page memory budget now never charges a page less than its bytes: no page of 130 test and corpus pages is charged below its size; a garbage collection runs before a script write is refused.
 - `js-function-record`: Function records for evicted code (✔ done · unrated). The generic mechanism is built: an evicted function keeps a small stub in memory and the rest in a record in the store, read back when it is called. Chunk 2 is parked; chunk 3 is built but off by default.
   - Chunk 2, the record owns the pool, parked: -0.05 MB at the peak (2026-12-07)
+- `plat-decide-shadow-dom-speed-cost`: Accept the Shadow DOM speed cost (✔ done · n/a). Decide whether to live with pages that do not use Shadow DOM being a few percent slower to style and parse, or to fork the style engine to win back a third to a half of it.
+- `plat-shadow-dom-speed`: Shadow DOM speed on plain pages (✔ done · unrated). Turning Shadow DOM on slows pages that do not use it by a few percent; the cost is small and what is left needs a fork of the style engine, so the owner decides whether to accept it.
 
 </details>
 
@@ -582,8 +580,8 @@ Generated on 2026-12-07.
 Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 74 nodes (58 done, 9 next, 6 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 38 nodes (21 done, 4 next, 12 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 84 nodes (47 done, 2 in progress, 16 next, 7 blocked, 1 parked, 11 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 38 nodes (23 done, 3 next, 11 blocked, 1 parked)
+- [js - JavaScript](roadmap/tracks/js.md): 84 nodes (49 done, 1 in progress, 15 next, 7 blocked, 1 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 10 nodes (9 done, 1 parked)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (5 done, 1 next)
 <!-- END GENERATED: tracks -->

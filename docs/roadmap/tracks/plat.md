@@ -28,8 +28,9 @@ flowchart TB
     plat_decide_flash_budget{{"✔ Flash budget of 12<br/>MiB"}}
     plat_defect_s3_flash_store_reboot>"✔ S3 reboots using the<br/>flash store"]
     plat_web_features_in_p4_firmware[/"✔ Modern web features<br/>on the P4"/]
-    plat_shadow_dom_speed["⛔ Shadow DOM speed on<br/>plain pages"]
     plat_decide_raise_cut_baseline{{"✔ Raise the page-cut<br/>speed baseline"}}
+    plat_decide_shadow_dom_speed_cost{{"✔ Accept the Shadow<br/>DOM speed cost"}}
+    plat_shadow_dom_speed["✔ Shadow DOM speed on<br/>plain pages"]
     plat_h1_p4_gate[/"⛔ First test on an<br/>ESP32-P4 board"/]
     plat_h2_s3_gate[/"⛔ First test on an<br/>ESP32-S3 board"/]
     plat_m2_p4_firmware["⛔ Browser firmware for<br/>the ESP32-P4"]
@@ -66,17 +67,17 @@ flowchart TB
     plat_espnet_block_private ~~~ plat_defect_s3_flash_store_reboot
     plat_firmware_as_shipped ~~~ plat_defect_s3_flash_store_reboot
     plat_decide_flash_budget ~~~ plat_web_features_in_p4_firmware
-    plat_defect_s3_flash_store_reboot ~~~ plat_web_features_in_p4_firmware
-    plat_web_features_in_p4_firmware ~~~ plat_shadow_dom_speed
-    plat_web_features_in_p4_firmware ~~~ plat_decide_raise_cut_baseline
-    plat_web_features_in_p4_firmware ~~~ plat_h1_p4_gate
-    plat_shadow_dom_speed ~~~ plat_h2_s3_gate
-    plat_decide_raise_cut_baseline ~~~ plat_m2_p4_firmware
-    plat_h1_p4_gate ~~~ plat_m2_p4_firmware
-    plat_h2_s3_gate ~~~ plat_m3_s3_firmware
-    plat_m2_p4_firmware ~~~ plat_one_storage_layer
-    plat_m3_s3_firmware ~~~ plat_p4_code_store
-    plat_one_storage_layer ~~~ plat_p4_malloc_threshold
+    plat_defect_s3_flash_store_reboot ~~~ plat_decide_raise_cut_baseline
+    plat_web_features_in_p4_firmware ~~~ plat_decide_shadow_dom_speed_cost
+    plat_decide_raise_cut_baseline ~~~ plat_decide_shadow_dom_speed_cost
+    plat_decide_shadow_dom_speed_cost ~~~ plat_shadow_dom_speed
+    plat_decide_shadow_dom_speed_cost ~~~ plat_h1_p4_gate
+    plat_decide_shadow_dom_speed_cost ~~~ plat_h2_s3_gate
+    plat_shadow_dom_speed ~~~ plat_m2_p4_firmware
+    plat_h1_p4_gate ~~~ plat_m3_s3_firmware
+    plat_h2_s3_gate ~~~ plat_one_storage_layer
+    plat_m2_p4_firmware ~~~ plat_p4_code_store
+    plat_m3_s3_firmware ~~~ plat_p4_malloc_threshold
     plat_one_storage_layer ~~~ plat_defect_p4_qemu_alloc_abort
     plat_p4_code_store ~~~ plat_epd_e5_s3_qemu
     plat_p4_malloc_threshold ~~~ plat_epd_e6_fastepd_backend
@@ -94,7 +95,8 @@ flowchart TB
     plat_epd_e3_page_flip --> plat_epd_e4_sim_panel
     plat_firmware_as_shipped --> plat_decide_flash_budget
     plat_decide_flash_budget --> plat_web_features_in_p4_firmware
-    plat_web_features_in_p4_firmware --> plat_shadow_dom_speed
+    plat_web_features_in_p4_firmware --> plat_decide_shadow_dom_speed_cost
+    plat_decide_shadow_dom_speed_cost --> plat_shadow_dom_speed
     plat_h1_p4_gate --> plat_m2_p4_firmware
     plat_h2_s3_gate --> plat_m3_s3_firmware
     plat_one_storage_layer --> plat_p4_code_store
@@ -124,10 +126,10 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class plat_boards_p4_first,plat_decide_flash_budget,plat_decide_raise_cut_baseline decided
+    class plat_boards_p4_first,plat_decide_flash_budget,plat_decide_raise_cut_baseline,plat_decide_shadow_dom_speed_cost decided
     class plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,plat_defect_esp_panel_unsafe_new,plat_defect_esp_spi_bounce,plat_defect_s3_flash_store_reboot succ
-    class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_s3_font_subset,plat_design_epaper,plat_epd_e1_pixel_format,plat_epd_e2_refresh_model,plat_epd_e3_page_flip,plat_epd_e4_sim_panel,plat_espnet_block_private,plat_firmware_as_shipped,plat_web_features_in_p4_firmware,plat_one_storage_layer unrated
-    class plat_shadow_dom_speed,plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_code_store,plat_p4_malloc_threshold,plat_epd_e6_fastepd_backend,plat_epd_e7_power,plat_spi_panel_hardware_check,plat_p4_psram_ceiling,plat_real_firmware_bringup blocked
+    class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_s3_font_subset,plat_design_epaper,plat_epd_e1_pixel_format,plat_epd_e2_refresh_model,plat_epd_e3_page_flip,plat_epd_e4_sim_panel,plat_espnet_block_private,plat_firmware_as_shipped,plat_web_features_in_p4_firmware,plat_shadow_dom_speed,plat_one_storage_layer unrated
+    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_code_store,plat_p4_malloc_threshold,plat_epd_e6_fastepd_backend,plat_epd_e7_power,plat_spi_panel_hardware_check,plat_p4_psram_ceiling,plat_real_firmware_bringup blocked
     class plat_defect_p4_qemu_alloc_abort,plat_defect_p4_tls_internal_ram finding
     class plat_epd_e5_s3_qemu next
     class plat_epd_hardware_gate parked
@@ -174,9 +176,9 @@ flowchart TB
 | `plat-p4-code-store` | Compiled-code store on the P4 | feature | hardware | blocked | unrated | 2026-12-04 |  | js-decide-store-sd-else-flash, js-decide-one-storage-layer, plat-one-storage-layer |  |  |  | PR #106; docs/js/ha-fit.md; PR #117; docs/adr/0024-one-storage-layer-sd-then-flash.md |
 | `plat-web-features-in-p4-firmware` | Modern web features on the P4 | experiment | docker | done | unrated | 2026-12-04 | 2026-12-04 | js-web-components, js-modules, eng-shadow-dom-upstream, plat-decide-flash-budget |  |  | +267,824 B; 9,300,336 B (8.87 MiB), 3,282,576 under 12 MiB | boards/p4-function-ev-real/Cargo.toml; boards/p4-function-ev/Cargo.toml; PR #121; docs/plat/firmware-size.md |
 | `plat-one-storage-layer` | One storage layer, SD then flash | feature | host | done | unrated | 2026-12-04 | 2026-12-04 | js-decide-store-sd-else-flash, js-decide-one-storage-layer, js-store |  |  | a reload writes 37 KB, against 4.5 MB with Cache and Code as one class | PR #117; docs/adr/0024-one-storage-layer-sd-then-flash.md; docs/plat/storage.md |
-| `plat-shadow-dom-speed` | Shadow DOM speed on plain pages | feature | owner | blocked | unrated | 2026-12-04 |  | plat-web-features-in-p4-firmware, plat-decide-shadow-dom-speed-cost |  |  |  | PR #121; PR #132 |
+| `plat-shadow-dom-speed` | Shadow DOM speed on plain pages | feature | host | done | unrated | 2026-12-04 | 2026-12-07 | plat-web-features-in-p4-firmware, plat-decide-shadow-dom-speed-cost |  |  |  | PR #121; PR #132 |
 | `plat-decide-raise-cut-baseline` | Raise the page-cut speed baseline | owner-decision | owner | done | n/a | 2026-12-05 | 2026-12-05 | js-fix-memory-under-counts |  |  |  | owner decision 2026-12-05 |
-| `plat-decide-shadow-dom-speed-cost` | Accept the Shadow DOM speed cost | owner-decision | owner | next | n/a |  |  | plat-web-features-in-p4-firmware |  |  |  | PR #121; PR #132 |
+| `plat-decide-shadow-dom-speed-cost` | Accept the Shadow DOM speed cost | owner-decision | owner | done | n/a | 2026-12-07 | 2026-12-07 | plat-web-features-in-p4-firmware |  |  |  | PR #121; PR #132 |
 
 ### Details per node
 
@@ -217,9 +219,9 @@ flowchart TB
 | `plat-p4-code-store` | Compiled-code store on the P4 |  |  | The Home Assistant memory plan assumes compiled code is kept in a store of at least 7.3 MB; the layered store that uses the SD card, else flash, is built and merged, and what is left needs a real P4 board. | The ha-fit composed row assumes a store of at least 7.3 MB (method 2, -7.6 MB). The build part is done: PR #117 (plat-one-storage-layer) wires the layered store, SD then flash, into the real P4 and S3 boards. What it could not test in CI is real SD (bus, LDO, pins), hot unplug, the SDMMC host shared with esp-hosted, and flash writes from the store thread on silicon. Blocked on a real board. Done when: a P4 board mounts a store of at least 7.3 MB and the compiled-code store runs on it. |  |  |  |  |
 | `plat-web-features-in-p4-firmware` | Modern web features on the P4 |  | +267,824 B; 9,300,336 B (8.87 MiB), 3,282,576 under 12 MiB | The real P4 firmware does not yet include web components, ES modules and shadow DOM, which many sites use; turn them on and see what they cost in flash. | js-modules, js-web-components and js-shadow-dom are on in boards/p4-function-ev-real and in the js feature of boards/p4-function-ev; the S3 is unchanged and unmeasured with them. PR #121 itself says "Sizes to follow"; the size-gate numbers are in docs/plat/firmware-size.md (real P4 image, CI, same base): +40,208 B modules, +110,976 web components, +116,640 Shadow DOM; p4-function-ev-js +91,312 B. Follow-up: plat-shadow-dom-speed. |  |  |  |  |
 | `plat-one-storage-layer` | One storage layer, SD then flash |  | a reload writes 37 KB, against 4.5 MB with Cache and Code as one class | Everything the browser keeps (page cache, compiled code, saved page data) goes on the SD card when one is there and in flash otherwise, through one layer, so the rest of the browser does not care which. | ADR 0024. Ordered tiers; classes Cache < Code < Data < System decide what a full store evicts first (System, the layer's own mark, is never evicted); the newest copy wins across boots; a failing tier is skipped for 30 s; a full tier evicts and does not spill to flash. The flash tier runs on its own thread because ESP-IDF aborts a flash write from the engine thread whose stack is in PSRAM. Pins: P4 Function-EV SDMMC slot 0; Sunton S3 on SPI2 (unverified on hardware). Flash-only Home Assistant (no card, store cap 3.3 MiB, wasm32, native Intl): peak 30.24 / 31.58 MB at 125 / 500 entities, 0.6 and 2.0 MB over the 29.6 MB no-margin line, so a card is what makes it fit; with the full store 27.15 / 28.38 MB. 51 % of the compiled code bytes stay in the store. Not tested in CI, needs a board: real SD (bus, LDO, Sunton pins), hot unplug, the SDMMC host shared with esp-hosted on the P4, flash writes from the store thread on silicon (see plat-p4-code-store). |  |  |  |  |
-| `plat-shadow-dom-speed` | Shadow DOM speed on plain pages |  |  | Turning Shadow DOM on slows pages that do not use it by a few percent; the cost is small and what is left needs a fork of the style engine, so the owner decides whether to accept it. | PR #121 restored the cut to parity. A per-node flag in the Blitz fork (PR #132, closed) changed nothing. The residual is style +1-9 % and parse +2-3 % on pages without shadow roots, from compiler code layout in Stylo generic code. A Stylo fork would buy about a third to a half of the style residual (an estimate). Waiting on plat-decide-shadow-dom-speed-cost; the recommendation is to accept it. Done when: the owner accepts the cost, or a fork brings style and parse back within the speed gate. |  |  |  |  |
+| `plat-shadow-dom-speed` | Shadow DOM speed on plain pages |  |  | Turning Shadow DOM on slows pages that do not use it by a few percent; the cost is small and what is left needs a fork of the style engine, so the owner decides whether to accept it. | PR #121 restored the cut to parity. A per-node flag in the Blitz fork (PR #132, closed) changed nothing. The residual is style +1-9 % and parse +2-3 % on pages without shadow roots, from compiler code layout in Stylo generic code; a Stylo fork would buy about a third to a half of the style residual (an estimate). The owner accepted the residual (plat-decide-shadow-dom-speed-cost). |  |  |  |  |
 | `plat-decide-raise-cut-baseline` | Raise the page-cut speed baseline |  |  | The owner agreed to let the emulated page-cut time on the article, links and text-page tests rise, because charging memory honestly matters more than 2 to 20 ms per page load. | Decided 2026-12-05, paraphrased: raise the QEMU cut_us baseline for article, links and textpage; an honest memory charge matters more than 2-20 ms per load. Follows from js-fix-memory-under-counts (PR #131). |  |  |  |  |
-| `plat-decide-shadow-dom-speed-cost` | Accept the Shadow DOM speed cost |  |  | Decide whether to live with pages that do not use Shadow DOM being a few percent slower to style and parse, or to fork the style engine to win back a third to a half of it. | Waiting on the owner. Residual: style +1-9 %, parse +2-3 % on pages without shadow roots (plat-shadow-dom-speed). The recommendation is to accept it. Done when: the owner accepts or asks for the Stylo fork. |  |  |  |  |
+| `plat-decide-shadow-dom-speed-cost` | Accept the Shadow DOM speed cost |  |  | Decide whether to live with pages that do not use Shadow DOM being a few percent slower to style and parse, or to fork the style engine to win back a third to a half of it. | The owner accepted the residual (style +1-9 %, parse +2-3 % on pages without shadow roots). No Stylo fork. |  |  |  |  |
 
 ### Folded items per node
 
