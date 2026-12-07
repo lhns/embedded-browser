@@ -191,7 +191,9 @@ No peak rises; the steps are arena pages (4 KB).
 - **`-m32 -malign-double`** makes `uint64_t` 8-aligned on i686, as on wasm32 and riscv32. It is the only x86 build that runs the new layout: on plain i686 objects were already 40 bytes, and 64-bit builds compile the old code.
 - `object-size-test` **fails before the change on wasm32** (an object's block 48 bytes, wasi-sdk 24) and passes after (40); it also checks every class that keeps a value in the object (Date, Number, String, Boolean, Symbol, BigInt, Error). It passes under ASan and `-m32 -malign-double`, with `json-string-test`, `lazy-record-test` and `lazy-pin-test` (forced, record atoms).
 
-**Speed:** `cross-p4` in CI (the PR).
+**Speed and the device** (`cross-p4` in CI, `js-bench` on the P4 build in QEMU, where a printed ms is a million guest instructions; main's run at `d4ad0ed` against the PR):
+- Every time is the same to the 0.1 ms: dashboard compile 1.8, run 0.9, events 62.2 → 62.1 ms; htmx compile 38.2, run 2.0, events 589.7 → 590.0 ms; cold compile 93.7 ms, bytecode load 5.5 ms, body reload 40.6 µs per body.
+- The P4 build compiles the `static_assert`, so its objects are 40 bytes; its peaks fall as on wasm32: dashboard 283 464 → 273 985 B, htmx 856 616 → 840 224 B (ends unchanged).
 
 ## Decisions for the owner
 
