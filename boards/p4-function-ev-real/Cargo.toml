@@ -81,9 +81,11 @@ fontique = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83
 parley_data = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 # Our jpeg-decoder fork (ADR 0009): decodes on the calling thread, no worker threads.
 jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
-# Our rquickjs fork (ADR 0009, amendment 2026-12-03): rquickjs-sys builds the lhns/quickjs-ng
-# fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018) keeps function
-# bodies out of RAM until their first call, and QJS_COMPACT_ARENA (with it, ADR 0022) drops the
-# arena's header per block. Without the feature the C is stock QuickJS-ng except that a tagged
-# template's raw strings share the cooked ones when equal (always on, no behaviour change).
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "38985639358925036f9d9193bdefedd9e49ac60f" }
+# Our rquickjs fork (ADR 0009, amendment 2026-12-05): rquickjs-sys builds the lhns/quickjs-ng
+# fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018/0025) keeps function
+# bodies out of RAM until their first call, QJS_COMPACT_ARENA (with it, ADR 0022) drops the
+# arena's header per block, and QJS_LAZY_RECORD_ATOMS (feature js-lazy-record-atoms, off) moves
+# each body's atoms into its record. Without the features the C is stock QuickJS-ng except, always
+# on and with no behaviour change: a tagged template's raw strings share the cooked ones when
+# equal, and a bytecode atom table entry is looked up on its bytes (a string only for a new atom).
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "6bd83fdb8b2aaca45a9c468e4dfb59faec3f995f" }
