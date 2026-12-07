@@ -227,3 +227,13 @@ Date: 2026-11-28
 - **Pin:** `8f5e719afd574ffc0011831adebe35a638a1d435` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Always on:** not behind a define, because it changes no behaviour and allocates less.
 - **Why:** docs/js/runtime-strings.md, design 1; measured there ("Design 1, built and measured").
+
+## Amendment, 2026-12-07: objects 40 bytes on 32-bit
+- **`lhns/quickjs-ng` `ff4c6a1`** (branch `runtime-objects`, one commit on `0811630`):
+  - With 32-bit NaN boxing, `JSObject.u.object_data` (the value of a Date, Number, String, Boolean, Symbol, BigInt or Error object) is stored as two `uint32_t` and read and written through `js_object_data()` / `js_object_data_set()`.
+  - The union is then 4-aligned and 12 bytes, so an object is 40 bytes instead of 48 where `uint64_t` is 8-aligned (wasm32, riscv32: the P4 and the yardstick). i686 already had 40; 64-bit builds are unchanged.
+  - A `static_assert` holds the 40 bytes on 32-bit compact-arena builds, so the P4's cross build checks it. `object-size-test.c` checks the block of an object (48 before, 40 after on wasm32) and every class that keeps a value in the object.
+- **`lhns/rquickjs` `879354e`** (branch `runtime-objects`, one commit on `8f5e719a`): the submodule at `ff4c6a1`.
+- **Pin:** `879354e35820600fa8bed89196ca28773d95d713` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Always on:** not behind a define; the bytes were padding, and no behaviour changes.
+- **Why:** docs/js/runtime-objects.md, design 1.
