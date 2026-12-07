@@ -143,7 +143,7 @@ gantt
     Build both memory savings :js_decide_memory_margin, 2026-12-03, 2026-12-03
     Smaller QuickJS memory blocks :js_quickjs_arena, 2026-12-03, 2026-12-04
     Code constants read from flash :crit, js_code_constants_flash, 2026-12-04, 2026-12-04
-    Arena blocks fill fullest page first :js_arena_block_placement, 2026-12-07, 2026-12-07
+    Arena blocks fill fullest page first :crit, js_arena_block_placement, 2026-12-07, 2026-12-07
     Compiled-code memory census :js_code_census_measured, 2026-12-04, 2026-12-04
     Store on SD, else flash :js_decide_store_sd_else_flash, 2026-12-04, 2026-12-04
     One storage layer :js_decide_one_storage_layer, 2026-12-04, 2026-12-04

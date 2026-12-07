@@ -89,9 +89,9 @@ Owner calls are the purple shape. A decided owner call is drawn; an open one is 
 ## Ratings
 
 <!-- BEGIN GENERATED: ratings -->
-17 of 25 rated nodes are confirmed by the owner.
+17 of 26 rated nodes are confirmed by the owner.
 
-Not yet confirmed: `js-j2-bytecode-cache`, `js-j3-remote-mode`, `js-j4-auto-mode`, `js-lazy-header-trim`, `js-lazy-atoms`, `js-code-constants-flash`, `js-evict-by-pins`, `js-template-raw-share`.
+Not yet confirmed: `js-j2-bytecode-cache`, `js-j3-remote-mode`, `js-j4-auto-mode`, `js-lazy-header-trim`, `js-lazy-atoms`, `js-code-constants-flash`, `js-arena-block-placement`, `js-evict-by-pins`, `js-template-raw-share`.
 <!-- END GENERATED: ratings -->
 
 ## Overview
@@ -136,8 +136,10 @@ flowchart TB
         plat_one_storage_layer["plat · ✔ One storage<br/>layer, SD then flash"]
         js_decide_ha_general_features{{"js · ✔ Home Assistant<br/>through general<br/>features"}}
     end
-    subgraph bd_2["Later (blocked or parked)"]
-        js_arena_block_placement["js · ⏸ Arena blocks<br/>fill fullest page<br/>first"]
+    subgraph bd_2["Week 50, 2026 (7-13 Dec)"]
+        js_arena_block_placement["js · ✖ Arena blocks<br/>fill fullest page<br/>first"]
+    end
+    subgraph bd_3["Later (blocked or parked)"]
         plat_h1_p4_gate[/"plat · ⛔ First test on<br/>an ESP32-P4 board"/]
         plat_h2_s3_gate[/"plat · ⛔ First test on<br/>an ESP32-S3 board"/]
         plat_m2_p4_firmware["plat · ⛔ Browser<br/>firmware for the<br/>ESP32-P4"]
@@ -183,10 +185,11 @@ flowchart TB
     js_function_record ~~~ plat_one_storage_layer
     js_store ~~~ js_decide_ha_general_features
     plat_one_storage_layer ~~~ js_arena_block_placement
-    js_decide_ha_general_features ~~~ plat_h1_p4_gate
-    js_decide_ha_general_features ~~~ plat_h2_s3_gate
-    js_arena_block_placement ~~~ plat_m2_p4_firmware
-    plat_h1_p4_gate ~~~ plat_m3_s3_firmware
+    js_decide_ha_general_features ~~~ js_arena_block_placement
+    js_arena_block_placement ~~~ plat_h1_p4_gate
+    js_arena_block_placement ~~~ plat_h2_s3_gate
+    plat_h1_p4_gate ~~~ plat_m2_p4_firmware
+    plat_h2_s3_gate ~~~ plat_m3_s3_firmware
     plat_h2_s3_gate ~~~ js_j2_minimal_dom_apis
     eng_m0_go_no_go --> eng_m1_render
     eng_m1_render --> eng_m1_touch_events_forms
@@ -228,7 +231,7 @@ flowchart TB
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,js_j2_minimal_dom_apis blocked
     class js_engine_bakeoff,js_j2_quickjs_host mixed
     class js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_raster_speed succ
-    class js_arena_block_placement parked
+    class js_arena_block_placement dead
 ```
 <!-- END GENERATED: overview -->
 
@@ -321,7 +324,7 @@ flowchart TB
 | Refit the page memory ledger | ○ next | Re-measure the weights the engine uses to estimate page memory once shadow DOM replaces the shim, including how page style sheets and shadow selectors are priced. |
 | ListFormat parts with huge lists | ○ next | ListFormat.formatToParts on a list of 100,000 items builds 200,000 script objects, far more memory than format() needs. |
 | Long number text rounds as float | ○ next | Very long number strings (over the digit caps) are formatted from a rounded float instead of exactly. |
-| Arena blocks fill fullest page first | ⏸ parked | Tried placing each new small block in the fullest page of its size class; it changed nothing on Home Assistant or the JavaScript corpus, because the free slots appear after the last allocation. |
+| Arena blocks fill fullest page first | ✖ dead end | Tried placing each new small block in the fullest page of its size class; it changed nothing on Home Assistant or the JavaScript corpus, because the free slots appear after the last allocation. |
 | Run-time strings in page memory | ○ next | Pages create text strings while they run (2.44 MB on the Home Assistant yardstick); look for a way to make them smaller. |
 | Evict code state generically | ✔ done · n/a | The owner asked for one general rule for what code state leaves memory, a stub and a record, instead of a separate fix for each item. |
 | Function records for evicted code | ✔ done · unrated | The generic mechanism is built: an evicted function keeps a small stub in memory and the rest in a record in the store, read back when it is called. Chunk 2 is parked; chunk 3 is built but off by default. |
@@ -403,7 +406,7 @@ Generated on 2026-12-07.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 83 done, 6 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 83 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -495,6 +498,8 @@ Generated on 2026-12-07.
 - `plat-web-features-in-p4-firmware`: Modern web features on the P4 (✔ done · unrated). The real P4 firmware does not yet include web components, ES modules and shadow DOM, which many sites use; turn them on and see what they cost in flash.
 - `ci-self-hosted-runner`: Self-hosted CI runner (✔ done · unrated). The Linux CI jobs can run on a runner on the owner's own Kubernetes cluster by setting one repository variable; by default they stay on GitHub's.
 - `plat-decide-raise-cut-baseline`: Raise the page-cut speed baseline (✔ done · n/a). The owner agreed to let the emulated page-cut time on the article, links and text-page tests rise, because charging memory honestly matters more than 2 to 20 ms per page load.
+- `js-arena-block-placement`: Arena blocks fill fullest page first (✖ dead end). Tried placing each new small block in the fullest page of its size class; it changed nothing on Home Assistant or the JavaScript corpus, because the free slots appear after the last allocation.
+  - Fullest-page placement built and measured: no change (2026-12-07)
 - `js-fix-memory-under-counts`: Fix memory under-counts (✔ done · unrated). The page memory budget now never charges a page less than its bytes: no page of 130 test and corpus pages is charged below its size; a garbage collection runs before a script write is refused.
 - `js-function-record`: Function records for evicted code (✔ done · unrated). The generic mechanism is built: an evicted function keeps a small stub in memory and the rest in a record in the store, read back when it is called. Chunk 2 is parked; chunk 3 is built but off by default.
   - Chunk 2, the record owns the pool, parked: -0.05 MB at the peak (2026-12-07)
@@ -578,7 +583,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 74 nodes (58 done, 9 next, 6 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 38 nodes (21 done, 4 next, 12 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 84 nodes (47 done, 2 in progress, 16 next, 7 blocked, 2 parked, 10 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 84 nodes (47 done, 2 in progress, 16 next, 7 blocked, 1 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 10 nodes (9 done, 1 parked)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (5 done, 1 next)
 <!-- END GENERATED: tracks -->
