@@ -77,6 +77,13 @@ Date: 2026-12-07. Roadmap node `js-runtime-strings`. The question: Home Assistan
 - Checks pass in every run: refused 0, problems 0, nodes 5 996 / 6 170, the dialog and the push.
 - J2: the bench example with the census, dumped at each page's end, without NDEBUG (header 28 B).
 
+**Against other counts.**
+- This census is the same head as ha-fit.md's combined run (main `e394194`, `ha-fit-record-atoms` on).
+- That run's JS heap holds strings 1.43 / 1.57 MB and atoms 1.40 / 1.42 MB at the peak (125 / 500 entities), counted by `JS_ComputeMemoryUsage` on the yardstick build (header 28 B).
+- The atoms agree with this census on the same build: 1.32 MB of string atoms and 0.07 MB of symbols at 125, so 1.39 MB.
+- The values differ (1.80 MB here at 125). `JS_ComputeMemoryUsage` counts the strings it reaches through object properties, by length. This census counts every live string block: it also includes strings held only by closures, the stack, constant pools and the host, plus block rounding.
+- The tables below use the device-like build. The figures at the peak and at rest are given apart.
+
 ## Census at the peak (device-like build, header 20 B)
 
 ### By kind
