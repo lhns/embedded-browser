@@ -237,7 +237,7 @@ So the hook sits where a string is made from bytes and the bytes are at hand: JS
 
 - **Against the stop rule (under 0.08 MB at the peak):** 0.093 MB at 125 entities (23.4364 → 23.3437 MB, replay at four decimals) and 0.156 at 500. On main before #143 (`ffa467b`) it measured 0.095 / 0.16.
 - **On top of design 3** (PR #144), which already makes listener types atoms: 23.28 → 23.22 MB (−0.062) at 125 and 24.27 → 24.14 (−0.125) at 500. Both together against main: −0.215 / −0.312 MB. **At 125 entities design 2's own share is under the 0.08 bar once design 3 is in.**
-- **Floors:** being measured.
+- **Floors:** 24.5 MB at 125 entities and 25.5 at 500, one 0.5 MB step under main's 25 / 26 (the search of ha-fit.md, `--jobs 4`; one step below fails at both sizes).
 - **Checks:** nodes 5 996 / 6 170, refused 0, problems 0, the push and the dialog.
 - **J2 corpus** (bench, wasm32, lazy bodies): peaks and ends byte-identical to main (peaks: dashboard 272 761, Tasmota 352 797, ESPHome 272 627, htmx 781 167).
 
@@ -250,6 +250,8 @@ So the hook sits where a string is made from bytes and the bytes are at hand: JS
 | objects shaped like HA's states (keys hit, values mixed) | −7.8 % |
 
 A miss costs a hash of up to 32 characters and a bucket walk. A hit, and every repeated JSON key, now skips an allocation and a free; keys used to be copied and then dropped for the existing atom. On a page whose JSON repeats its keys the change runs faster.
+
+`cross-p4` in CI (P4 in QEMU, instruction counts): the speed suite within 0.8 % of main on every page and phase, and the JS corpus's compile, run and event times unchanged.
 
 **Fork suites:**
 - `tests.conf`: 0 errors. test262 fast subset: 52 known errors in 81 192 runs, as stock.
