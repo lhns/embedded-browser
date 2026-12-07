@@ -3008,9 +3008,9 @@
   kind: "feature"
   state: "in-progress"
   outcome: "unrated"
-  evidence: ["PR #97", "PR #102", "PR #106", "PR #107", "PR #109", "PR #111", "PR #116", "docs/js/ha-stock-real-host.md", "docs/js/ha-fit.md", "PR #117", "PR #121", "PR #123", "PR #124", "PR #127", "PR #128", "PR #129"]
+  evidence: ["PR #97", "PR #102", "PR #106", "PR #107", "PR #109", "PR #111", "PR #116", "docs/js/ha-stock-real-host.md", "docs/js/ha-fit.md", "PR #117", "PR #121", "PR #123", "PR #124", "PR #127", "PR #128", "PR #129", "PR #131", "PR #133", "PR #134"]
   verdict_quote: ""
-  headline: "Peak 25.99 / 27.08 MB at 125 / 500 entities with Shadow DOM (#129; #127 measured separately -0.3 MB); P4 pass line 24 MB safe, 29.6 MB without margin"
+  headline: "Peak 25.36 / 26.51 MB at 125 / 500 entities with Shadow DOM after chunk 1; 24.78 / 25.96 with names in the record on (off by default); P4 pass line 24 MB safe, 29.6 MB without margin"
   depends_on: ["js-lazy-functions", "js-modules", "js-web-components", "js-decide-ha-general-features", "js-store", "js-ha-fit-yardstick", "js-decide-memory-margin"]
   replaced_by: []
   lane: "host"
@@ -3019,7 +3019,7 @@
   folded: ["General host gaps found by running HA's stock frontend: style properties, replaceWith, slots, dialog, Window, crypto, unhandled rejections, stream queue (2026-12-03, commit 3776445)", "Review fixes for the host gaps (2026-12-03, PR #102, merged into PR #97's branch)", "Re-measured with the native Intl instead of the shim: equal within 0.02 MB, 28.43 MB peak at 125 entities and 29.73 MB at 500; HA skips its polyfills (2026-12-04, commit 5db0e9c)"]
   overview: false
   plain: "Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has."
-  notes: "Stock HA 2026.11.3 renders login and the whole Overview in the simulator (26 hui-card). PR #97 measured 54.9 MB (32-bit) against about 29.6 MiB free. PR #106's replayed yardstick prices the memory methods: with the compiled-code store, built-in Intl, IndexedDB in the store and one-screen strips composed, 28.45 MB (125 entities) and 29.73 MB (500) at the peak, device-priced: 125 works without margin, 500 is on the line. PR #107: 500 entities cost only +0.52 MB; a test-only Intl shim alone gets the cap to 35 MB. PR #111 re-measured with the native Intl (js-intl-native, PR #108) in place of the shim: 28.43 / 29.73 MB, equal to the shim within 0.02 MB; the polyfills are skipped. PR #109 (compact arenas, merged) takes 1.3 MB more; device-real numbers (replayed through the espressif TLSF): 125 entities 26.90 MB at rest, 27.37 MB peak, 28.33 MB high-water; 500 entities 28.07 / 28.60 / 29.40 MB. PR #116 measured the no-store rows (what the P4 mounts today): P4 as it is 34.25 MB peak at 125 entities and 35.57 MB at 500; with a store 27.15 / 28.38 MB. Every row so far ran with the light-DOM shim (see js-shadow-dom-memory-cost). Still open: layout (two-column sections, dialog centring), start-up time (45-126 s estimated on the P4). Done when: the Overview and a toggle work on the P4 within memory and the page time budget. Follow-ups: js-intl-native, js-quickjs-arena, js-code-constants-flash, eng-shadow-dom-upstream, eng-ha-layout-gaps, js-defect-p4-js-stack. Since then the rows run with real Shadow DOM (PR #123, which draws the cards and dialog) and the budget over-count is gone (PR #128: floors 27.5 / 28.5 MB); PR #129 saves 0.46-0.49 MB and PR #127 about 0.3 MB more (measured separately). Flash-only, with no SD card (PR #117): 30.24 / 31.58 MB at the peak, over the 29.6 MB line, so the card is what makes it fit. The P4 now has modules, web components and Shadow DOM (PR #121)."
+  notes: "Stock HA 2026.11.3 renders login and the whole Overview in the simulator (26 hui-card). PR #97 measured 54.9 MB (32-bit) against about 29.6 MiB free. PR #106's replayed yardstick prices the memory methods: with the compiled-code store, built-in Intl, IndexedDB in the store and one-screen strips composed, 28.45 MB (125 entities) and 29.73 MB (500) at the peak, device-priced: 125 works without margin, 500 is on the line. PR #107: 500 entities cost only +0.52 MB; a test-only Intl shim alone gets the cap to 35 MB. PR #111 re-measured with the native Intl (js-intl-native, PR #108) in place of the shim: 28.43 / 29.73 MB, equal to the shim within 0.02 MB; the polyfills are skipped. PR #109 (compact arenas, merged) takes 1.3 MB more; device-real numbers (replayed through the espressif TLSF): 125 entities 26.90 MB at rest, 27.37 MB peak, 28.33 MB high-water; 500 entities 28.07 / 28.60 / 29.40 MB. PR #116 measured the no-store rows (what the P4 mounts today): P4 as it is 34.25 MB peak at 125 entities and 35.57 MB at 500; with a store 27.15 / 28.38 MB. Every row so far ran with the light-DOM shim (see js-shadow-dom-memory-cost). Still open: layout (two-column sections, dialog centring), start-up time (45-126 s estimated on the P4). Done when: the Overview and a toggle work on the P4 within memory and the page time budget. Follow-ups: js-intl-native, js-quickjs-arena, js-code-constants-flash, eng-shadow-dom-upstream, eng-ha-layout-gaps, js-defect-p4-js-stack. Since then the rows run with real Shadow DOM (PR #123, which draws the cards and dialog) and the budget over-count is gone (PR #128: floors 27.5 / 28.5 MB); PR #129 saves 0.46-0.49 MB and PR #127 about 0.3 MB more (measured separately). Flash-only, with no SD card (PR #117): 30.24 / 31.58 MB at the peak, over the 29.6 MB line, so the card is what makes it fit. The P4 now has modules, web components and Shadow DOM (PR #121). Since then: PR #131 makes the budget charge at least the bytes (page_heap floor 26.5 / 28.0 MB at 125 / 500 entities, main before 26.0 / 27.0); PR #133 (function record chunk 1) takes the TLSF peak from 26.18 / 27.23 to 25.36 / 26.51 MB; PR #134 (names in the record, off by default) takes it to 24.78 / 25.96 MB at the cost of +25-65 ms per tap (js-decide-names-in-record)."
 
 - id: js-intl-native
   title: "Native Intl in the engine"
@@ -3461,7 +3461,7 @@
   title: "Arena blocks fill fullest page first"
   track: "js"
   kind: "feature"
-  state: "next"
+  state: "parked"
   outcome: "unrated"
   evidence: ["PR #109", "docs/adr/0022-compact-arenas.md", "docs/js/compact-arenas.md"]
   verdict_quote: ""
@@ -3469,12 +3469,12 @@
   depends_on: ["js-quickjs-arena"]
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
-  folded: []
-  overview: false
-  plain: "Place each new small block in the fullest page of its size class, so sparse pages empty out and whole chunks can be freed."
-  notes: "Follow-up named in ADR 0022. On Tasmota the heap ends 106 KB higher with chunks: 25 sparse arena pages hold 11 chunks with 18 free pages. Needs a change to block placement in the lhns/quickjs-ng fork (ADR 0009). Done when: the J2 corpus (Tasmota first) ends no higher than stock and the Home Assistant yardstick does not get worse. PR #127 left about 0.19 MB of evicted bodies as free slots in partly used arenas, so free slots now bound every eviction saving of the function record work (js-function-record)."
+  start: 2026-12-07
+  end: 2026-12-07
+  folded: ["Fullest-page placement built and measured: no change (2026-12-07, session record)"]
+  overview: true
+  plain: "Tried placing each new small block in the fullest page of its size class; it changed nothing on Home Assistant or the JavaScript corpus, because the free slots appear after the last allocation."
+  notes: "Abandoned in practice (refuted by measurement); kept as parked because the check allows state abandoned only with a quoted dead-end rating and there is no quote. Built on the fork branch lhns/quickjs-ng arena-placement (not merged) and measured no change on the Home Assistant yardstick and the J2 corpus: the free slots come from garbage-collection frees after the last allocation, when there is nothing left to place. Home Assistant breakdown: free whole pages in part-used chunks under 12 KB; 1.1-1.4 MB of slack spread thin over about 30 size classes, about 0.8 MB of it in pages at least 25 % used; about 0.33 MB is page headers and rounding. No PR, so no quoted verdict and no dead-end rating. Original note: Follow-up named in ADR 0022; on Tasmota the heap ends 106 KB higher with chunks. PR #127 left about 0.19 MB of evicted bodies as free slots in partly used arenas."
 
 - id: eng-defect-blitz-click-wall-clock
   title: "Blitz double-click uses the wall clock"
@@ -3533,7 +3533,7 @@
   plain: "The Home Assistant memory plan assumes compiled code is kept in a store of at least 7.3 MB; the layered store that uses the SD card, else flash, is built and merged, and what is left needs a real P4 board."
   notes: "The ha-fit composed row assumes a store of at least 7.3 MB (method 2, -7.6 MB). The build part is done: PR #117 (plat-one-storage-layer) wires the layered store, SD then flash, into the real P4 and S3 boards. What it could not test in CI is real SD (bus, LDO, pins), hot unplug, the SDMMC host shared with esp-hosted, and flash writes from the store thread on silicon. Blocked on a real board. Done when: a P4 board mounts a store of at least 7.3 MB and the compiled-code store runs on it."
 
-- id: js-code-census-measured
+- id: "js-code-census-measured"
   title: "Compiled-code memory census"
   track: "js"
   kind: "experiment"
@@ -3548,7 +3548,7 @@
   start: 2026-12-04
   end: 2026-12-04
   folded: []
-  overview: true
+  overview: false
   plain: "Measured how much memory each way of keeping compiled code in flash would really save on Home Assistant: mapping the code headers and bytecode saves under 2 MB, less than the 3 MB bar, and the biggest design needs that one first."
   notes: "Merged as PR #116 (design doc docs/js/flash-code.md, ADR 0023 Proposed; draft PR #115 closed). Fork census hooks (lhns/quickjs-ng code-census, off by default), measured on the composed row (native Intl, compact arenas), peak at 125 / 500 entities: A (lean headers) 0.59-0.79 MB; B (mapped headers and bytecode) 1.92 / 1.96 MB, under the 3 MB threshold, bodies resident at the peak 0.59 / 0.62 MB; C (B plus ROM code atoms and strings) 3.12-4.04 / 3.16-4.09 MB. Constant strings in pools 0.76 / 0.77 MB against 0.3-0.5 derived. No-store rows, what the P4 mounts today: 34.25 MB peak at 125 entities, 35.57 MB at 500; with a store 27.15 / 28.38 MB. Recommendation: kill B; the owner decides (js-code-constants-flash)."
 
@@ -3784,20 +3784,20 @@
   title: "Function records for evicted code"
   track: "js"
   kind: "feature"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: ["PR #125", "docs/js/code-to-store.md", "docs/adr/0025-function-stub-and-record.md"]
+  evidence: ["PR #125", "PR #133", "PR #134", "docs/js/code-to-store.md", "docs/adr/0025-function-stub-and-record.md"]
   verdict_quote: ""
-  headline: ""
+  headline: "TLSF peak -0.82 / -0.72 MB at 125 / 500 entities (chunk 1)"
   depends_on: ["js-code-to-store-design", "js-evict-by-pins", "js-template-raw-share"]
   replaced_by: []
   lane: "host"
   start: 2026-12-04
-  end: ""
-  folded: []
-  overview: false
-  plain: "The generic mechanism: an evicted function keeps a small stub in memory and everything else in a record in the store, read back when it is called."
-  notes: "Chunks 1-3 of docs/js/code-to-store.md, each judged on the ha-fit peak replayed through ESP-IDF TLSF against the kill rule (pass: at least 80 % of the chunk's saving at both sizes, high-water not higher). Chunk 1: stub and record, 0.79 MB. Chunk 2: the record owns the pool, at most 0.23 MB. Chunk 3: atoms in the record, behind a flag, 0.55 MB. Replaces js-lazy-header-trim (chunk 1) and js-lazy-atoms (chunk 3). Done when: chunks 1-3 are merged and each passed its kill rule."
+  end: 2026-12-07
+  folded: ["Chunk 2, the record owns the pool, parked: -0.05 MB at the peak (2026-12-07, session record)"]
+  overview: true
+  plain: "The generic mechanism is built: an evicted function keeps a small stub in memory and the rest in a record in the store, read back when it is called. Chunk 2 is parked; chunk 3 is built but off by default."
+  notes: "Chunk 1 (PR #133, merged): stub and record, TLSF peak -0.82 / -0.72 MB at 125 / 500 entities, js-reload +3.2 %. Chunk 3 (PR #134, merged) puts atoms in the record behind the flag js-lazy-record-atoms, off by default: -0.55 to -0.58 MB at the peak, but body reload +63 % and +25-65 ms per tap; an always-on byte lookup also landed. Chunk 2 (the record owns the pool) is parked on branches function-record-2-parked: it measured only -0.05 MB at the peak, because the freed bytes stay as free slots in the arenas (js-arena-block-placement). Set to done because the mechanism is merged and nothing else is left to build; whether to turn chunk 3 on is js-decide-names-in-record. Not rated: no quoted verdict states how the whole node went."
 
 - id: "js-script-text-budget"
   title: "Charge script whitespace as whitespace"
@@ -3822,20 +3822,20 @@
   title: "Fix memory under-counts"
   track: "js"
   kind: "feature"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: ["docs/js/budget-gap.md"]
+  evidence: ["PR #131", "docs/js/budget-gap.md"]
   verdict_quote: ""
-  headline: ""
+  headline: "page_heap floor 26.5 / 28.0 MB at 125 / 500 entities (main before: 26.0 / 27.0)"
   depends_on: ["js-script-text-budget"]
   replaced_by: []
   lane: "host"
   start: 2026-12-04
-  end: ""
-  folded: []
+  end: 2026-12-07
+  folded: ["Glyph term, longest-block term, long-line term, detached-element charge, GC retry before refusal (2026-12-07, PR #131)"]
   overview: false
-  plain: "Three places where the page memory budget charges less than the bytes used, by up to 0.34 MB on test pages, and a garbage collection before a script write is refused."
-  notes: "In progress on branch budget-gap-2. Three under-counts of up to 0.34 MB on test pages, plus a garbage collection before refusing a facade write (the open proposals of docs/js/budget-gap.md: collect first, detached script-made elements 2 % under, long multi-run text; which three the branch fixes is not stated here). Done when: the synthetic shapes stay charged at least their bytes and the memory gate passes."
+  plain: "The page memory budget now never charges a page less than its bytes: no page of 130 test and corpus pages is charged below its size; a garbage collection runs before a script write is refused."
+  notes: "PR #131 closes the under-counts the page-gap sweep found: a glyph term and a saturating scan, one text walk per check, spare slab slots charged as they grow, and a garbage collection before refusing a write (rate-limited). The honest charge raises the Home Assistant page_heap floor on main to 26.5 MB at 125 entities and 28.0 MB at 500 (main before: 26.0 / 27.0). Known gaps are listed under \"Not done\" in docs/js/budget-gap.md. Its cost: slower page cuts in the QEMU speed baseline (see plat-decide-raise-cut-baseline). Done when: the synthetic shapes stay charged at least their bytes and the memory gate passes (met)."
 
 - id: "eng-cut-into-shadow-trees"
   title: "Cut descends into shadow trees"
@@ -3852,7 +3852,7 @@
   start: 2026-12-04
   end: 2026-12-04
   folded: []
-  overview: true
+  overview: false
   plain: "When a page is over its memory budget the cut now trims inside a custom element's hidden tree at any depth, and logs it, instead of dropping a whole app element and leaving a blank page."
   notes: "Found in PR #123: a page whose app lives in one custom element's shadow tree lost that host whole (about 4 400 nodes to 38, no log line). cost::landing replaces whole_host; a shadow root is never the cut; every trimming cut logs \"page cut to fit the heap: N of M nodes kept\". No Blitz fork change."
 
@@ -3860,20 +3860,20 @@
   title: "Shadow DOM speed on plain pages"
   track: "plat"
   kind: "feature"
-  state: "in-progress"
+  state: "blocked"
   outcome: "unrated"
-  evidence: ["PR #121"]
+  evidence: ["PR #121", "PR #132"]
   verdict_quote: ""
   headline: ""
-  depends_on: ["plat-web-features-in-p4-firmware"]
+  depends_on: ["plat-web-features-in-p4-firmware", "plat-decide-shadow-dom-speed-cost"]
   replaced_by: []
-  lane: "host"
+  lane: "owner"
   start: 2026-12-04
   end: ""
   folded: []
   overview: false
-  plain: "Turning Shadow DOM on slows pages that do not use it; the aim is to take that cost away."
-  notes: "PR #121 brought the cut to parity, but style is still up to +9 % (textpage) and parse +2-3 % on pages without shadow roots. A per-node flag in the Blitz fork is in progress on branch shadow-dom-perf-2. If that is not enough, a Stylo fork would be needed; Stylo is plain crates.io today, so forking it is a future owner decision. Done when: style and parse on pages without shadow roots are back within the speed gate."
+  plain: "Turning Shadow DOM on slows pages that do not use it by a few percent; the cost is small and what is left needs a fork of the style engine, so the owner decides whether to accept it."
+  notes: "PR #121 restored the cut to parity. A per-node flag in the Blitz fork (PR #132, closed) changed nothing. The residual is style +1-9 % and parse +2-3 % on pages without shadow roots, from compiler code layout in Stylo generic code. A Stylo fork would buy about a third to a half of the style residual (an estimate). Waiting on plat-decide-shadow-dom-speed-cost; the recommendation is to accept it. Done when: the owner accepts the cost, or a fork brings style and parse back within the speed gate."
 
 - id: "ci-decide-fork-pr-approval"
   title: "Approve outside contributors' CI runs"
@@ -3898,21 +3898,21 @@
   title: "Self-hosted CI runner"
   track: "ci"
   kind: "tooling"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: ["PR #122"]
+  evidence: ["PR #122", "docs/ci/runners.md"]
   verdict_quote: ""
-  headline: ""
+  headline: "about 6 h per run on self-hosted vs about 30 min on ubuntu-latest"
   depends_on: ["ci-decide-fork-pr-approval"]
   replaced_by: []
   lane: "owner"
   start: 2026-12-04
-  end: ""
+  end: 2026-12-05
   folded: []
   overview: false
-  plain: "Run the Linux CI jobs on a runner on the owner's own Kubernetes cluster instead of GitHub's."
-  notes: "PR #122 (open) moves the Linux jobs to the self-hosted embedded-browser runner scale set (Podman, at most 2 at once); windows-latest stays on GitHub. Do not merge before the runner is deployed, or the Linux jobs queue forever. Done when: PR #122 is merged and CI is green on the runner."
-  waiting_on: "the runner deployed in the cluster repo"
+  plain: "The Linux CI jobs can run on a runner on the owner's own Kubernetes cluster by setting one repository variable; by default they stay on GitHub's."
+  notes: "PR #122 (merged): jobs stay on ubuntu-latest unless the repository variable LINUX_RUNNER is set (to embedded-browser, Podman, at most 2 at once); windows-latest stays on GitHub. Measured on self-hosted: about 6 h per run against about 30 min (2 runners, no CPU limits, a cold Actions cache); see docs/ci/runners.md. The variable is not set, so CI runs on GitHub. Follow-up: ci-faster-self-hosted-runner."
+  waiting_on: ""
 
 - id: "js-sweep-old-code"
   title: "Sweep old compiled code at start"
@@ -3932,3 +3932,98 @@
   overview: false
   plain: "After a firmware update, compiled code from the old build can stay on flash and crowd out newer code."
   notes: "After a firmware update, stale compiled code can outlive the HTTP cache on the flash tier, because class Cache is evicted before Code. Needs a key listing in the store or build-tagged keys. Done when: old-build code is removed at start or never kept."
+
+- id: "plat-decide-raise-cut-baseline"
+  title: "Raise the page-cut speed baseline"
+  track: "plat"
+  kind: "owner-decision"
+  state: "done"
+  outcome: "n/a"
+  evidence: ["owner decision 2026-12-05"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-fix-memory-under-counts"]
+  replaced_by: []
+  lane: "owner"
+  start: 2026-12-05
+  end: 2026-12-05
+  folded: []
+  overview: false
+  plain: "The owner agreed to let the emulated page-cut time on the article, links and text-page tests rise, because charging memory honestly matters more than 2 to 20 ms per page load."
+  notes: "Decided 2026-12-05, paraphrased: raise the QEMU cut_us baseline for article, links and textpage; an honest memory charge matters more than 2-20 ms per load. Follows from js-fix-memory-under-counts (PR #131)."
+
+- id: "js-decide-names-in-record"
+  title: "Turn on names in the record"
+  track: "js"
+  kind: "owner-decision"
+  state: "next"
+  outcome: "n/a"
+  evidence: ["PR #134"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-function-record"]
+  replaced_by: []
+  lane: "owner"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Decide whether evicted functions keep their property names in the store: it saves about 0.55 MB at the memory peak but makes each tap about 25 to 65 ms slower."
+  notes: "Waiting on the owner. Flag js-lazy-record-atoms (PR #134) is off by default. Weighs about 0.55 MB at the peak (-0.58 / -0.55 MB at 125 / 500 entities) against about +25-65 ms per tap (+63 % body reload). Done when: the owner turns the flag on or leaves it off for good."
+
+- id: "plat-decide-shadow-dom-speed-cost"
+  title: "Accept the Shadow DOM speed cost"
+  track: "plat"
+  kind: "owner-decision"
+  state: "next"
+  outcome: "n/a"
+  evidence: ["PR #121", "PR #132"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["plat-web-features-in-p4-firmware"]
+  replaced_by: []
+  lane: "owner"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Decide whether to live with pages that do not use Shadow DOM being a few percent slower to style and parse, or to fork the style engine to win back a third to a half of it."
+  notes: "Waiting on the owner. Residual: style +1-9 %, parse +2-3 % on pages without shadow roots (plat-shadow-dom-speed). The recommendation is to accept it. Done when: the owner accepts or asks for the Stylo fork."
+
+- id: "ci-faster-self-hosted-runner"
+  title: "Faster self-hosted CI runner"
+  track: "ci"
+  kind: "tooling"
+  state: "parked"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["ci-self-hosted-runner"]
+  replaced_by: []
+  lane: "owner"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Make the self-hosted runner as fast as GitHub's so the repository variable can be flipped."
+  notes: "Needs more runners, a fixed CPU share per pod and a persistent build cache before LINUX_RUNNER is set (docs/ci/runners.md). Done when: a full CI run on the runner takes about as long as on ubuntu-latest."
+
+- id: "js-defect-long-name-atom-leak"
+  title: "Long property names leak memory"
+  track: "js"
+  kind: "defect"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: ["PR #134"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-07
+  end: ""
+  folded: []
+  overview: false
+  plain: "In the JavaScript engine, a property name longer than 512 characters that was cut out of a bigger string keeps that whole bigger string alive forever."
+  notes: "A slice string over 512 wide chars that becomes an atom leaks its parent (upstream QuickJS-ng bug), found during PR #134. Being fixed on branch slice-atom-leak. Done when: the fix is merged with a test that failed first."

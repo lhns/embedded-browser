@@ -16,8 +16,9 @@ flowchart TB
     ci_keyboard_heap_gate["✔ Keyboard in the heap<br/>gate"]
     ci_house_pins_and_cache["✔ CI pin checks and<br/>pinned actions"]
     ci_decide_fork_pr_approval{{"✔ Approve outside<br/>contributors' CI runs"}}
-    ci_self_hosted_runner["⏳ Self-hosted CI<br/>runner"]
+    ci_self_hosted_runner["✔ Self-hosted CI<br/>runner"]
     ci_js_reload_speed_gate["✔ Store reload speed<br/>test"]
+    ci_faster_self_hosted_runner["⏸ Faster self-hosted<br/>CI runner"]
     ci_workspace_skeleton ~~~ ci_emulation_check
     ci_workspace_skeleton ~~~ ci_licence_check
     ci_workspace_skeleton ~~~ ci_gate_engine_and_device_heap
@@ -27,10 +28,13 @@ flowchart TB
     ci_keyboard_heap_gate ~~~ ci_self_hosted_runner
     ci_house_pins_and_cache ~~~ ci_js_reload_speed_gate
     ci_decide_fork_pr_approval ~~~ ci_js_reload_speed_gate
+    ci_self_hosted_runner ~~~ ci_faster_self_hosted_runner
+    ci_js_reload_speed_gate ~~~ ci_faster_self_hosted_runner
     ci_workspace_skeleton --> ci_emulation_check
     ci_workspace_skeleton --> ci_licence_check
     ci_licence_check --> ci_house_pins_and_cache
     ci_decide_fork_pr_approval --> ci_self_hosted_runner
+    ci_self_hosted_runner --> ci_faster_self_hosted_runner
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -45,10 +49,10 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class ci_workspace_skeleton,ci_licence_check,ci_gate_engine_and_device_heap,ci_keyboard_heap_gate,ci_house_pins_and_cache,ci_js_reload_speed_gate unrated
+    class ci_workspace_skeleton,ci_licence_check,ci_gate_engine_and_device_heap,ci_keyboard_heap_gate,ci_house_pins_and_cache,ci_self_hosted_runner,ci_js_reload_speed_gate unrated
     class ci_emulation_check mixed
     class ci_decide_fork_pr_approval decided
-    class ci_self_hosted_runner waiting
+    class ci_faster_self_hosted_runner parked
 ```
 <!-- END GENERATED: track-ci -->
 
@@ -65,7 +69,8 @@ flowchart TB
 | `ci-house-pins-and-cache` | CI pin checks and pinned actions | tooling | host | done | unrated | 2026-11-30 | 2026-11-30 | ci-licence-check |  |  |  | scripts/check-pins.py; .github/workflows/ci.yml; docs/adr/0009-blitz-fork.md |
 | `ci-js-reload-speed-gate` | Store reload speed test | tooling | host | done | unrated | 2026-12-04 | 2026-12-04 | js-store |  |  | 24.2k instructions, 45-91 us at 400 MHz per body reload | PR #126; docs/js/code-to-store.md |
 | `ci-decide-fork-pr-approval` | Approve outside contributors' CI runs | owner-decision | owner | done | n/a | 2026-12-04 | 2026-12-04 |  |  |  |  | owner decision 2026-12-04 |
-| `ci-self-hosted-runner` | Self-hosted CI runner | tooling | owner | in-progress | unrated | 2026-12-04 |  | ci-decide-fork-pr-approval |  |  |  | PR #122 |
+| `ci-self-hosted-runner` | Self-hosted CI runner | tooling | owner | done | unrated | 2026-12-04 | 2026-12-05 | ci-decide-fork-pr-approval |  |  | about 6 h per run on self-hosted vs about 30 min on ubuntu-latest | PR #122; docs/ci/runners.md |
+| `ci-faster-self-hosted-runner` | Faster self-hosted CI runner | tooling | owner | parked | unrated |  |  | ci-self-hosted-runner |  |  |  |  |
 
 ### Details per node
 
@@ -79,7 +84,8 @@ flowchart TB
 | `ci-house-pins-and-cache` | CI pin checks and pinned actions |  |  | CI fails when the Blitz, Parley and fearless_simd fork pins differ between the root and board manifests or when two stylo versions are built; third-party actions are pinned by commit; the over-limit GitHub cache was pruned to the newest entries. |  |  |  |  |  |
 | `ci-js-reload-speed-gate` | Store reload speed test |  | 24.2k instructions, 45-91 us at 400 MHz per body reload | A speed test for reading a function body back from the store, so later work that evicts more code can be checked against the time it costs. | The P4 speed suite never reloaded a body from a store: the board script host had no store and the corpus runs evict only after the last call. bench/reload.rs compiles 600 functions through an in-RAM store with a secret (every read MAC-checked as from a card, without the card's I/O), evicts all bodies and times the pass again. js-reload is gated at 5 %; reloading a body costs 24.2k instructions, 45-91 us at 400 MHz. The first CI run only prints the line; the baseline section is added from its log. |  |  |  |  |
 | `ci-decide-fork-pr-approval` | Approve outside contributors' CI runs |  |  | The owner decided that pull requests from outside contributors' forks need approval before CI runs. | Decided 2026-12-04, paraphrased: fork PRs from outside contributors wait for approval before their CI runs (repository setting all_external_contributors). Matters more once jobs run on a self-hosted runner (ci-self-hosted-runner). |  |  |  |  |
-| `ci-self-hosted-runner` | Self-hosted CI runner |  |  | Run the Linux CI jobs on a runner on the owner's own Kubernetes cluster instead of GitHub's. | PR #122 (open) moves the Linux jobs to the self-hosted embedded-browser runner scale set (Podman, at most 2 at once); windows-latest stays on GitHub. Do not merge before the runner is deployed, or the Linux jobs queue forever. Done when: PR #122 is merged and CI is green on the runner. |  | the runner deployed in the cluster repo |  |  |
+| `ci-self-hosted-runner` | Self-hosted CI runner |  | about 6 h per run on self-hosted vs about 30 min on ubuntu-latest | The Linux CI jobs can run on a runner on the owner's own Kubernetes cluster by setting one repository variable; by default they stay on GitHub's. | PR #122 (merged): jobs stay on ubuntu-latest unless the repository variable LINUX_RUNNER is set (to embedded-browser, Podman, at most 2 at once); windows-latest stays on GitHub. Measured on self-hosted: about 6 h per run against about 30 min (2 runners, no CPU limits, a cold Actions cache); see docs/ci/runners.md. The variable is not set, so CI runs on GitHub. Follow-up: ci-faster-self-hosted-runner. |  |  |  |  |
+| `ci-faster-self-hosted-runner` | Faster self-hosted CI runner |  |  | Make the self-hosted runner as fast as GitHub's so the repository variable can be flipped. | Needs more runners, a fixed CPU share per pod and a persistent build cache before LINUX_RUNNER is set (docs/ci/runners.md). Done when: a full CI run on the runner takes about as long as on ubuntu-latest. |  |  |  |  |
 
 ### Folded items per node
 
