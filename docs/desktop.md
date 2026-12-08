@@ -30,9 +30,12 @@ build unchanged. ADR 0027 (accepted) holds the decisions; this file the design a
 - **Local files:** a typed or command-line path opens; a link, form, script (`location`,
   `history.back()`) or redirect on a web page cannot open a `file:` URL (the core refuses it,
   the page stays; Blitz has no meta refresh); a `file:` URL with a
-  remote host, and a typed UNC path, are never opened (no SMB request); a `file:` page's
-  scripts cannot read anything (script requests are same-origin and need `http(s)`), though
-  its own subresources may load other local files.
+  remote host, and a typed UNC or device path (two separators first, `\??\`), are never
+  opened or even looked up (no SMB request); a `file:` document is an opaque origin, so its
+  scripts read nothing (`fetch`, XHR, EventSource, WebSocket), though its own subresources
+  and module imports may load other local files. A documented limit: a path the user opens
+  on a mapped network drive, or through a symlink or junction to a UNC path, is read through
+  the OS like any local file, so it reaches the share.
 - **Event loop** on a thread with a 64 MB stack (as the simulator's engine thread; Windows'
   main thread has 1 MB), through winit's `with_any_thread`.
 - **Scripts:** `QuickJsHost` with modules, web components, Shadow DOM, Intl, lazy function

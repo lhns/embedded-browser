@@ -139,7 +139,7 @@ pub use thread_store::ThreadStore;
 pub use tiered_store::TieredStore;
 
 /// Whether a script on `page` may reach `target` (the rule `fetch` uses): same scheme, host and
-/// port; `file:` pages reach `file:` URLs only.
+/// port, `http(s)` only: a `file:` page is an opaque origin and reaches nothing.
 pub fn same_origin(page: &str, target: &str) -> bool {
     dom::same_origin_str(page, target)
 }

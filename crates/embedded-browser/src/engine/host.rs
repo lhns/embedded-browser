@@ -379,8 +379,10 @@ impl Engine {
             Some(dom::Nav::Back) => {
                 // `history.back()` is the page's doing: as for its other navigations, not
                 // into a local file from a web page.
-                if self.back_target().is_some_and(|t| t.starts_with("file:"))
-                    && !self.js.url.starts_with("file:")
+                if self
+                    .back_target()
+                    .is_some_and(|t| super::load::is_file_url(&t))
+                    && !super::load::is_file_url(&self.js.url)
                 {
                     self.log(
                         LogLevel::Warn,

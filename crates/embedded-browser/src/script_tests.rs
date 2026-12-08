@@ -564,19 +564,50 @@ fn the_host_navigates_after_its_call_and_goes_back() {
 }
 
 #[test]
-fn a_web_pages_script_cannot_navigate_into_local_files() {
+fn a_file_pages_scripts_read_no_files() {
+    // A downloaded page must not read the user's files and send them out: a `file:` document
+    // is an opaque origin, so fetch, XHR and streams reach nothing.
     const LOCAL: &str = "file:///t/local.html";
-    for (script, what) in [
-        ("go", "location = file:"),
-        ("back", "history.back() to file:"),
+    let got = Rc::new(RefCell::new(Vec::new()));
+    let g = got.clone();
+    let host = Mock {
+        on_start: Some(Box::new(move |cx, _| {
+            let mut g = g.borrow_mut();
+            g.push(
+                cx.net
+                    .fetch(Request::get("file:///t/secret.txt", 0))
+                    .is_err(),
+            );
+            g.push(cx.net.fetch(Request::get("secret.txt", 0)).is_err());
+            g.push(cx.net.fetch(Request::get("http://t/x", 0)).is_err());
+        })),
+        ..Mock::default()
+    };
+    let net = SiteNet::default()
+        .page(LOCAL, "<script>s</script>")
+        .page("file:///t/secret.txt", "secret");
+    let _b = open(Config::default(), net, host, LOCAL);
+    assert_eq!(*got.borrow(), [true, true, true]);
+    assert!(!same_origin(LOCAL, "file:///t/secret.txt"));
+}
+
+#[test]
+fn a_web_pages_script_cannot_navigate_into_local_files() {
+    // `FILE:` as a user may type it is a file: URL too.
+    for (script, what, local) in [
+        ("go", "location = file:", "file:///t/local.html"),
+        ("back", "history.back() to file:", "file:///t/local.html"),
+        ("go", "location = FILE:", "FILE:///t/local.html"),
+        ("back", "history.back() to FILE:", "FILE:///t/local.html"),
     ] {
+        let local: &'static str = local;
         let net = SiteNet::default()
-            .page(LOCAL, "<p>local</p>")
+            .page(local, "<p>local</p>")
             .page("http://t/web.html", &format!("<script>{script}</script>"));
         let host = Mock {
             on_start: Some(Box::new(move |cx, scripts| {
                 match scripts[0].source.as_str() {
-                    "go" => cx.net.navigate(LOCAL),
+                    "go" => cx.net.navigate(local),
                     "back" => cx.net.back(),
                     _ => {}
                 }
@@ -584,7 +615,7 @@ fn a_web_pages_script_cannot_navigate_into_local_files() {
             ..Mock::default()
         };
         // The user opened the local page, then went to the web: history holds the local page.
-        let mut b = open(Config::default(), net, host, LOCAL);
+        let mut b = open(Config::default(), net, host, local);
         b.navigate("http://t/web.html");
         for _ in 0..50 {
             b.tick();
@@ -1231,7 +1262,9 @@ fn script_requests_are_same_origin_only() {
 }
 
 #[test]
-fn a_file_page_requests_file_urls_only() {
+/// A `file:` document is an opaque origin (since 2026-12-08, the desktop's review): its
+/// scripts read no local file, not even beside it, and no network.
+fn a_file_pages_requests_reach_nothing() {
     let res = Rc::new(RefCell::new(Vec::new()));
     let r = res.clone();
     let dir = std::env::temp_dir().join("eb-script-file-req");
@@ -1253,7 +1286,7 @@ fn a_file_page_requests_file_urls_only() {
     let mut b = Browser::new(Config::default(), FileNet::default()).with_scripts(host);
     b.load(&url);
     settle(&mut b);
-    assert_eq!(*res.borrow(), [true, false]);
+    assert_eq!(*res.borrow(), [false, false]);
 }
 
 // ---- events ----

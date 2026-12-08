@@ -42,14 +42,15 @@ pub fn resolve(input: &str) -> Option<String> {
     if let Some((scheme, _)) = text.split_once(':')
         && ["http", "https", "file", "data", "about"]
             .contains(&scheme.to_ascii_lowercase().as_str())
-        && url::Url::parse(text).is_ok()
+        && let Ok(url) = url::Url::parse(text)
     {
-        return Some(text.to_owned());
+        // As the URL parser writes it (`FILE:` is `file:`).
+        return Some(url.into());
     }
-    // A UNC path (`\server\share`, `//server/share`) is never touched: checking that it
-    // exists would already reach the share over SMB.
-    let unc = text.starts_with("\\\\") || text.starts_with("//");
-    if !unc && (looks_like_path(text) || Path::new(text).is_file()) && Path::new(text).exists() {
+    if local_shape(text)
+        && (looks_like_path(text) || Path::new(text).is_file())
+        && Path::new(text).exists()
+    {
         let abs = std::path::absolute(text).ok()?;
         return url::Url::from_file_path(abs).ok().map(String::from);
     }
@@ -94,6 +95,18 @@ fn is_private_literal(name: &str) -> bool {
     let name = name.trim_start_matches('[').trim_end_matches(']');
     name.parse::<std::net::IpAddr>()
         .is_ok_and(embedded_browser::is_private_ip)
+}
+
+/// Whether `text` may be looked up on disk. Never a path that Windows reads as a UNC or
+/// device path: two separators first, in any mix (`\\server`, `//server`, `/\server`,
+/// `\\?\UNC\`, `\\.\pipe`), or the NT prefix `\??\`. Checking that one exists would already
+/// reach a share over SMB. What is left is drive-absolute, rooted on the current drive, or
+/// relative to the working folder.
+fn local_shape(text: &str) -> bool {
+    let sep = |c: Option<char>| c.is_some_and(|c| c == '/' || c == '\\');
+    let mut chars = text.chars();
+    let double = sep(chars.next()) && sep(chars.next());
+    !double && !text.starts_with(r"\??\")
 }
 
 fn looks_like_path(text: &str) -> bool {
@@ -231,9 +244,25 @@ mod tests {
 
     #[test]
     fn unc_paths_are_not_opened() {
-        for t in [r"\\server\share\x.html", "//server/share/x.html"] {
+        for t in [
+            r"\\server\share\x.html",
+            "//server/share/x.html",
+            r"/\server\share\x.html",
+            r"\/server/share/x.html",
+            r"\\?\UNC\server\share\x.html",
+            r"\\.\pipe\x",
+            r"\??\UNC\server\share\x.html",
+        ] {
+            assert!(!local_shape(t), "{t}");
             assert!(!resolve(t).unwrap().starts_with("file:"), "{t}");
         }
+        assert!(local_shape(r"C:\Users\x.html") && local_shape("./x.html"));
+        assert!(local_shape("x.html") && local_shape(r"\x.html"));
+        // A typed URL comes back as the URL parser writes it: `FILE:` is `file:`.
+        assert_eq!(
+            resolve("FILE:///tmp/x.html").as_deref(),
+            Some("file:///tmp/x.html")
+        );
     }
 
     #[test]

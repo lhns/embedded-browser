@@ -256,10 +256,7 @@ impl Engine {
         // form or script on a web page must not open local files (or, on Windows, a UNC path's
         // SMB share). The page stays.
         let target_file = options.url.scheme() == "file";
-        let from_file = self
-            .current
-            .as_deref()
-            .is_some_and(|c| c.starts_with("file:"));
+        let from_file = self.current.as_deref().is_some_and(is_file_url);
         if target_file && !from_file {
             self.log(
                 LogLevel::Warn,
@@ -613,6 +610,11 @@ pub(crate) fn font_ctx() -> FontContext {
             .append_generic_families(generic, families.iter().copied());
     }
     ctx
+}
+
+/// Whether `url` is a `file:` URL, by its parsed scheme (`FILE:` as typed is one too).
+pub(super) fn is_file_url(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| u.scheme() == "file")
 }
 
 pub(super) fn decode_data_url(url: &str) -> Option<Vec<u8>> {
