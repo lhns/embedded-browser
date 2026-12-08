@@ -1395,10 +1395,16 @@ impl WriteBound {
             font: None,
         };
         let mut styled = false;
+        let mut field = false;
         let mut n = doc.get_node(parent);
         while let Some(node) = n {
             if ua_hidden(node) {
                 return None;
+            }
+            // Text in a text field is its editor's, painted as one line (`editor_texts`).
+            if ctx.block.is_none() && is_editor(node) {
+                ctx.block = Some(node.id);
+                field = true;
             }
             if let Some(s) = node.primary_styles() {
                 if !styled {
@@ -1411,6 +1417,9 @@ impl WriteBound {
                 }
             }
             n = node.parent.and_then(|p| doc.get_node(p));
+        }
+        if field {
+            ctx.wrap = Wrap::No;
         }
         Some(ctx)
     }

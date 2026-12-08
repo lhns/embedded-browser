@@ -2144,15 +2144,18 @@ fn rises_on(
 
 #[test]
 fn a_text_fields_value_and_placeholder_are_charged_for_their_layout() {
-    // A text field's editor lays out its value and its placeholder apart from the tree, a
-    // single-line field's on one line: on wasm32 a 64 KB value held 10.31 MB, charged 0.012 MB
-    // (`measure page-gap`, docs/js/budget-gap.md).
-    let word = "x".repeat(64 << 10);
-    let at_least = 9 << 20;
+    // A text field's editor lays out its value and its placeholder apart from the tree and
+    // paints each whole: on wasm32 a 64 KB value held 10.31 MB, charged 0.012 MB (`measure
+    // page-gap`, docs/js/budget-gap.md). 16 KB here: about 2.6 MB.
+    let word = "x".repeat(16 << 10);
+    let at_least = 2 << 20;
     for (name, html) in [
         ("value", format!("<input value={word}>")),
         ("placeholder", format!("<input placeholder={word}>")),
-        ("textarea", format!("<textarea>{word}</textarea>")),
+        (
+            "textarea",
+            format!("<textarea>{}</textarea>", "ab ".repeat((16 << 10) / 3)),
+        ),
     ] {
         let charged = page_ledger(&html) - page_ledger("<input>");
         assert!(charged > at_least, "{name}: {charged}");
@@ -2176,6 +2179,20 @@ fn a_text_fields_value_and_placeholder_are_charged_for_their_layout() {
             }),
         ),
     ];
+    // A new textarea's text, set in the same call: its editor's, on one line.
+    let w3 = "ab ".repeat((16 << 10) / 3);
+    let cases: Vec<(&str, OnDom)> = cases
+        .into_iter()
+        .chain([(
+            "textarea text",
+            Box::new(move |d: &mut dyn Dom| {
+                let dv = d.element_by_id("d").unwrap();
+                let t = d.create_element("textarea").unwrap();
+                d.insert_before(dv, t, None).unwrap();
+                d.set_text(t, &w3).unwrap();
+            }) as OnDom,
+        )])
+        .collect();
     for (name, f) in cases {
         let (rises, charged) = rises_on("<input id=i><div id=d>start</div><script>s</script>", f);
         assert!(rises.is_empty(), "{name}: {rises:?}");
@@ -2269,7 +2286,7 @@ fn text_written_while_hidden_is_bounded_before_it_is_shown() {
         "<div id=d>start</div><div id=h style='display:none'></div><script>s</script>",
         |d| {
             let h = d.element_by_id("h").unwrap();
-            d.set_text(h, &"x".repeat(64 << 10)).unwrap();
+            d.set_text(h, &"x".repeat(16 << 10)).unwrap();
             d.set_attr(h, "style", "").unwrap();
         },
     );

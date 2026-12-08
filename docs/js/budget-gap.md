@@ -328,13 +328,15 @@ Measured as the check's count over what the facade held after the script (`Engin
 - **Moves:** connected text that moves leaves its block (`WriteBound::remove`) and joins the new one, without its text weight (counted already); its styled boxes and hidden elements take their blocks along. Long lines are charged once per text node per check, so a reorder moved back and forth 100 times is never refused (`connected_text_moved_back_and_forth_is_bounded_once`).
 - **Removals** take off only the text that sat in the parent's block: not text in boxes or hidden elements of their own, nor text the UA sheet hides.
 - **Fragments:** each node is bounded between the siblings it will have, the fragment's other nodes included.
+- **Text written into a field** (a textarea's text) is bounded as the field's, on one line.
+- **Long fields:** after each check a keystroke or a repeated `value` set is bounded for the whole line again (the field's block starts from nothing), so a field near the budget can refuse a keystroke the bytes would take. Conservative, not an under-count.
 - **Still open:** text that sits hidden through a check and is shown by a later style change is charged at the next check, before its layout, as a late stylesheet is (no byte overshoot; the scripts' room holds it until then).
 
 ### The sweep and the gate
 
 `tools/measure/page-gap-shapes.py` adds the field shapes (`fv-`: a 64 KB value, placeholder and textarea parsed, a value set after the first layout, 400 fields of 4 KB) and the holes (`wh-`). Charged over measured at rest, wasm32, device-js build: `fv-value64k` 1.07, `fv-placeholder64k` 1.07, `fv-textarea64k` 1.04, `fv-set64k` 1.08, `fv-fields400` refused (as the estimate now should); `wh-hidden` 2.08, `wh-fragment` 2.07, `wh-move` 1.61, `wh-remove` 1.11 (the `wh-` pages measure at rest, after the check; the holes are in the charge between). No page of the 300 recorded fell below the lower of 1.00 and its ratio; field pages rose (`pb-input` 1.06 → 1.11, `sb-input` 1.06 → 1.10, `sbd-input` 1.03 → 1.07, `testpages/form.html` 0.98 → 1.00), and nothing else moved by more than 0.04. `tools/measure/page-gap-ratios.tsv` is re-recorded from this sweep (309 pages).
 
-**HA floors do not move** (composed configuration, real Shadow DOM, NDEBUG, the search in 0.5 MB steps, both boundaries clean): 24.5 MB at 125 entities and 25.5 MB at 500, as main at `a6436bf` searched side by side. HA has no text field; the hidden and moved text it writes is bounded until the next check and refuses nothing at the floors.
+**HA floors do not move** (composed configuration, real Shadow DOM, NDEBUG): with names in the record (`ha-fit-record-atoms`, the configuration of the floors above) main at `a6436bf` and this branch pass at 24.0 MB (125 entities) and 24.5 MB (500) and fail one step below; without it both search to 24.5 and 25.5 MB (clean boundaries). HA has no text field; the hidden and moved text it writes is bounded until the next check and refuses nothing at the floors.
 
 `measured_cap.rs` used text fields as the shape the estimate misses; it now adds paragraphs whose `::before` holds 4 KB, which the estimate charges a pseudo's weight.
 
