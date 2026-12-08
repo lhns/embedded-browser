@@ -1,7 +1,8 @@
 //! The engine on an ESP32-P4 in Espressif's QEMU, for the HTTPS test only
 //! (scripts/qemu-p4-browser.sh): OpenCores Ethernet, the TLS heap probe of
 //! boards/shared-qemu/tls.rs, then the dashboard over HTTPS through `EspNet`, rendered into a
-//! frame buffer (QEMU's esp32p4 has no panel model). Prints `eb: done` at the end.
+//! frame buffer (QEMU's esp32p4 has no panel model); then the WebP test page, whose images
+//! the core decodes on the P4 (roadmap `eng-webp-images`). Prints `eb: done` at the end.
 
 use std::time::{Duration, Instant};
 
@@ -20,6 +21,7 @@ mod tls;
 const WIDTH: u16 = 1024;
 const HEIGHT: u16 = 600;
 const URL: &str = "https://10.0.2.2:8443/dashboard.html";
+const WEBP_URL: &str = "https://10.0.2.2:8443/webp.html";
 const ENGINE_STACK: usize = 768 * 1024;
 
 fn main() {
@@ -91,6 +93,22 @@ fn run() {
         "eb: render {} ms, {} px, {distinct} distinct colours sampled",
         t.elapsed().as_millis(),
         damage.area()
+    );
+
+    // WebP decoded on the P4: every image of the page shown, none grey.
+    let t = Instant::now();
+    browser.load(WEBP_URL);
+    let deadline = Instant::now() + Duration::from_secs(300);
+    while !browser.is_idle() && Instant::now() < deadline {
+        if !browser.tick() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    browser.render_raw(&mut fb, usize::from(WIDTH));
+    let (shown, grey) = browser.image_counts();
+    println!(
+        "eb: images {WEBP_URL}: {shown} shown, {grey} grey, {} ms",
+        t.elapsed().as_millis()
     );
 }
 
