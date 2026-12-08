@@ -91,6 +91,7 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # equal, a bytecode atom table entry is looked up on its bytes (a string only for a new atom),
 # a slice string that became an atom frees its parent with it, a JSON string is made at its
 # length, an object is 40 bytes on 32-bit targets and gets no property array until its first
-# property, and the memory report counts closure variables and Map/Set records (amendments
+# property, the memory report counts closure variables and Map/Set records, and an object the
+# engine makes is whole or not made when memory runs out (amendments
 # 2026-12-07 and -08).
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "c660791f54621451878b5fa1c4e24793e18ccf2c" }
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "be9b1df5d876ce9af9b1e88009ed2629c6e33b47" }
