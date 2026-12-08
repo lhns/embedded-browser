@@ -1,6 +1,6 @@
 # 0027. A desktop browser: winit and softbuffer, chrome drawn by the engine
 
-Status: Proposed
+Status: Accepted (owner, 2026-12-08)
 Date: 2026-12-08
 
 ## Context
@@ -21,5 +21,5 @@ Date: 2026-12-08
 - The desktop dogfoods the engine twice per window; whatever the toolbar page needs (an `<input>` that selects all on focus, `:active` buttons) is engine work that helps pages too.
 - A second `Browser` costs its own document, stylist and renderer. Not measured apart: the whole browser on an empty page (toolbar, engine, fonts, runtime) is 12 MB private (docs/desktop.md), an upper bound.
 - RGB888 doubles the strip cache against RGB565; `--rgb565` keeps the panel's format (dithered) for the leanest run, and the desktop's strip margin defaults to half a window instead of a screen.
-- Real HiDPI (sharp text at 125 % to 200 %) needs a scale in the core (viewport, hit tests, damage and band rows in device pixels); not done here, an owner decision.
+- Real HiDPI (sharp text at 125 % to 200 %) needs a scale in the core (viewport, hit tests, damage and band rows in device pixels); parked (owner, 2026-12-08).
 - The packages need nothing beyond the system's window libraries (X11 or Wayland, loaded at run time): TLS is rustls, fonts are built in.

@@ -21,6 +21,8 @@ usage: eb-desktop [url-or-file] [flags]
   --no-cache             no disk store: no HTTP cache, cookies and storage in RAM only
   --no-js                do not run page scripts
   --user-agent TEXT      the User-Agent header and navigator.userAgent
+  --search URL           the search for text typed in the address bar: the URL the query is
+                         appended to (default https://lite.duckduckgo.com/lite/?q=)
   --screenshot FILE      load the page, write the window to FILE (PNG) and exit: 0 when the
                          page loaded, 1 when it failed (a smoke test)
   --wait MS              with --screenshot: keep running this long after the load (default 1000)
@@ -44,6 +46,7 @@ pub struct Options {
     pub no_cache: bool,
     pub no_js: bool,
     pub user_agent: Option<String>,
+    pub search: Option<String>,
     pub screenshot: Option<PathBuf>,
     pub wait_ms: u64,
     pub timeout_s: u64,
@@ -65,6 +68,7 @@ impl Default for Options {
             no_cache: false,
             no_js: false,
             user_agent: None,
+            search: None,
             screenshot: None,
             wait_ms: 1000,
             timeout_s: 60,
@@ -102,6 +106,7 @@ impl Options {
                 "--no-cache" => o.no_cache = true,
                 "--no-js" => o.no_js = true,
                 "--user-agent" => o.user_agent = Some(value()?),
+                "--search" => o.search = Some(value()?),
                 "--screenshot" => o.screenshot = Some(value()?.into()),
                 "--wait" => o.wait_ms = number(arg, &value()?)?,
                 "--timeout" => o.timeout_s = number(arg, &value()?)?,
@@ -273,6 +278,8 @@ mod tests {
         assert_eq!(o.page_heap_mb, 32);
         assert!(o.rgb565 && o.no_js);
         assert_eq!(parse(&[]).unwrap(), Options::default());
+        let o = parse(&["--search", "https://example.com/s?q="]).unwrap();
+        assert_eq!(o.search.as_deref(), Some("https://example.com/s?q="));
         assert!(parse(&["--size", "10x10"]).is_err());
         assert!(parse(&["--bogus"]).is_err());
         assert!(parse(&["a", "b"]).is_err());

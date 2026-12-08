@@ -4,7 +4,7 @@ The engine as a PC browser, `eb-desktop`: a native window with the OS's title ba
 back, forward, reload/stop, an address bar and the page title in the window title. The pitch
 is RAM: the core that fits a page into 12 MB on the ESP32-P4, on a PC. Embedded stays the
 primary target; the desktop adds to the core only what is additive and leaves every board
-build unchanged. ADR 0027 holds the decisions; this file the design and the figures.
+build unchanged. ADR 0027 (accepted) holds the decisions; this file the design and the figures.
 
 ## Shape
 
@@ -122,6 +122,7 @@ address field, an `<input>` in a form, all at fixed pixel positions.
 | Store | user cache folder, 512 MB, 4096 files | SD, then flash | `--cache-dir`, `--cache-size MB`, `--no-cache` |
 | Scripts | on | on | `--no-js` |
 | User agent | `DEFAULT_USER_AGENT` | the same | `--user-agent` |
+| Search | DuckDuckGo Lite | | `--search URL` |
 
 With `heap_used` the page budget is also checked against measured bytes (ADR 0026): the
 page's bytes since its document started, read from the process's own allocator count. The
@@ -257,18 +258,22 @@ Sizes are in the workflow run's summary ("Sizes" step) of each build; the releas
 about 26 MB on Windows (the engine, QuickJS-ng, the fonts, the public suffix list and the
 Intl tables are all in it).
 
-## Open decisions for the owner
+## Owner decisions (2026-12-08)
 
-- HiDPI: integer pixel replication now; sharp fractional scaling needs a scale in the core.
+- ADR 0027 accepted.
+- Search: DuckDuckGo Lite stays the default for text typed in the address bar (no scripts
+  needed; DuckDuckGo's HTML page answered with a bot check); `--search URL` sets another
+  engine, as the URL the query is appended to.
+- Budgets: the 64 MB `page_heap` and 32 MB `js_heap` defaults stay (`--page-heap`,
+  `--js-heap` for heavy sites; Wikipedia's Germany article needs 96).
+- HiDPI: sharp text at fractional scales is parked; integer pixel replication stays.
+
+## Still open
+
 - WebP (and maybe SVG files) for the desktop: a decoder dependency and its RAM and code size.
-- The search engine for text typed in the address bar: DuckDuckGo Lite now (no scripts;
-  DuckDuckGo's HTML page answered with a bot check).
-- The default `page_heap` (64 MB) and `js_heap` (32 MB): lean, but a heavy single-page app
-  may need more (`--page-heap`, `--js-heap`).
 - The image share: the first cut's image reserve (`cost::image_reserve`, 1 MB, at most an
-  eighth of `page_heap`) is a core constant. Raising it for the desktop means a new `Limits`
-  field. Left as it is because no measured page lost an image to the budget (above); say if
-  it should be a field anyway.
+  eighth of `page_heap`) is a core constant; no measured page lost an image to the budget,
+  so it is unchanged.
 - A pack-file store tier, or puts off the DOM thread (Store, above).
 
 ## Known limits

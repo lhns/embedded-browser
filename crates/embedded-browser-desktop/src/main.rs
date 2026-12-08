@@ -64,6 +64,9 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if let Some(prefix) = &opts.search {
+        address::set_search(prefix);
+    }
     // The engine and QuickJS recurse with the page; the main thread's stack is 1 MB on
     // Windows, so the event loop runs on a thread with room (as the simulator's engine does).
     let run = std::thread::Builder::new()

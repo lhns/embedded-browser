@@ -9,6 +9,19 @@ const BLANK: &str = "data:text/html,";
 
 pub const SEARCH: &str = "https://lite.duckduckgo.com/lite/?q=";
 
+/// `--search`: another engine, as the URL its query is appended to.
+static SEARCH_URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Use `prefix` (`https://example.com/search?q=`) for searches from the address bar. Once,
+/// at start.
+pub fn set_search(prefix: &str) {
+    let _ = SEARCH_URL.set(prefix.to_owned());
+}
+
+fn search() -> &'static str {
+    SEARCH_URL.get().map_or(SEARCH, String::as_str)
+}
+
 /// The URL to load for the address bar's `input`, or `None` for blank input.
 ///
 /// - A URL with a scheme the browser loads (`http`, `https`, `file`, `data`, `about`) stays
@@ -66,7 +79,7 @@ pub fn resolve(input: &str) -> Option<String> {
             }
         }
     }
-    Some(format!("{SEARCH}{}", query(text)))
+    Some(format!("{}{}", search(), query(text)))
 }
 
 /// The name part of `host[:port]` (an IPv6 literal keeps its brackets).
@@ -112,11 +125,11 @@ pub fn display(url: &str) -> String {
     if url == BLANK {
         return "about:blank".into();
     }
-    if url.starts_with(SEARCH)
-        && let Ok(u) = url::Url::parse(url)
-        && let Some((_, v)) = u.query_pairs().find(|(k, _)| k == "q")
-    {
-        return v.into_owned();
+    if let Some(rest) = url.strip_prefix(search()) {
+        let q = rest.split(['&', '#']).next().unwrap_or_default();
+        if let Some((_, v)) = url::form_urlencoded::parse(format!("q={q}").as_bytes()).next() {
+            return v.into_owned();
+        }
     }
     url.to_owned()
 }
