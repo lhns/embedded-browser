@@ -266,3 +266,19 @@ Date: 2026-11-28
 - **Pin:** `c660791f54621451878b5fa1c4e24793e18ccf2c` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Always on:** no behaviour change, and it avoids an allocation.
 - **Why:** docs/js/runtime-objects.md, design 2's first half (owner's choice, 2026-12-08).
+
+## Amendment, 2026-12-08: objects the engine makes are whole or not made on out of memory
+- **`lhns/quickjs-ng` `c47b7b1`** (branch `oom-checked-props`, one commit on `4602c98`):
+  - Property definitions on objects the engine has just made now check their result, free what was made and return the exception. Before, out of memory could leave half-built objects with no error:
+    - functions: name and length for every kind of function, the closure's `prototype`, a class constructor's length, `bind`'s length and name;
+    - for-in iterators;
+    - property descriptors, `Proxy.revocable` results, String objects, RegExp subclass instances, the module namespace tag and the JSON property list;
+    - error fields: `message`, `cause`, `errors`, `error` and `suppressed`.
+  - `js_function_set_properties` returns an int. Function-list items report their failure, which `JS_SetPropertyFunctionList` already propagated.
+  - A lazily made property (autoinit) stays lazy when making it fails. Before, it became `undefined` for good, so one failed first access lost a function's `prototype`, or a global such as `Math`, for the rest of the page.
+  - Still best effort, by choice: the message and stack of an error that is itself reporting a failure (failing there would recurse), and context set-up.
+  - `oom-props-test.c` runs 16 cases under a stepped memory limit; each must throw or come back whole. It fails on the old code and passes after.
+- **`lhns/rquickjs` `9aed656`** (branch `oom-checked-props`, one commit on `c660791`): the submodule at `c47b7b1`.
+- **Pin:** `9aed656d85b068754ecd388bd4722927118ca190` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Always on:** it changes behaviour only when memory runs out.
+- **Why:** docs/js/runtime-objects.md (owner's choice after the review of #147).
