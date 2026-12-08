@@ -199,7 +199,7 @@ jobs:
 
   # The page budget's per-page ratio sweep (docs/js/budget-gap.md): charged/real of every page
   # must stay at or above min(1.00, recorded) - 0.005 (tools/measure/page-gap-ratios.tsv). A job of
-  # its own, not a heap-cap step: the sweep of 300 pages takes ~23 min on 4 vCPUs, so it is sharded.
+  # its own, not a heap-cap step: the sweep of 300 pages takes 11 to 23 min on 4 vCPUs, so it is sharded.
   # Node 22.12.0 as in heap-cap: it gives the same ratios as Node 26 (recorded with 26).
   page-gap:
     needs: changes
