@@ -29,7 +29,7 @@ const PARSE_TEXT: usize = 2;
 const HIDDEN: usize = 380;
 /// An element that is itself `display: none` (not below one) has computed styles, which
 /// `HIDDEN` (fit on hidden subtrees) does not hold: on wasm32 1 500 hidden `div`s over text
-/// held 0.86 KB each above it, 2 667 `b hidden` between runs of text 0.44 KB.
+/// held 0.69 KB each more than they were charged, 2 667 `b hidden` between runs of text 0.44 KB.
 const HIDDEN_STYLED: usize = 900;
 const INLINE: usize = 1610;
 const BOX: usize = 2910;
