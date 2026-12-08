@@ -28,7 +28,8 @@ const PARSE_TEXT: usize = 2;
 // the fit: boxes, inline elements and text bytes cover them.
 const HIDDEN: usize = 380;
 /// An element that is itself `display: none` (not below one) has computed styles, which
-/// `HIDDEN` (fit on hidden subtrees) does not hold: HIDDEN_STYLED_MEASURED.
+/// `HIDDEN` (fit on hidden subtrees) does not hold: on wasm32 1 500 hidden `div`s over text
+/// held 0.86 KB each above it, 2 667 `b hidden` between runs of text 0.44 KB.
 const HIDDEN_STYLED: usize = 900;
 const INLINE: usize = 1610;
 const BOX: usize = 2910;
@@ -48,7 +49,9 @@ const WS_AFTER_TEXT: usize = 150;
 /// An anonymous block Blitz makes around a run of inline content: in a flex or grid container
 /// around each run of text, in a block container with a block-level child around each run of
 /// inline content between block-level (or hidden) children. Its node, style and text layout:
-/// ANONBLOCK_MEASURED (`measure page-gap`, docs/js/budget-gap.md).
+/// on wasm32 2 667 runs between hidden `span`s with a block-level child, or in a flex
+/// container, held 2.1 to 2.5 KB more a run than in an inline container (`measure page-gap`,
+/// docs/js/budget-gap.md).
 const ANON_BLOCK: usize = 3000;
 /// A text field (`input` of a text type, `textarea`): its editor, beyond its box. On wasm32
 /// 8 000 `input`s held 5.1 KB each, parsed or made by scripts 5.4 KB with their wrappers.
