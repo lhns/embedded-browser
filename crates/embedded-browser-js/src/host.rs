@@ -379,7 +379,7 @@ struct Page {
     /// The engine clock at the last periodic collection, and whether JS ran since.
     last_gc: u64,
     ran: bool,
-    /// Eviction passes run because the heap held over half its limit, and evict-alls after
+    /// Eviction passes run because the heap was short of room, and evict-alls after
     /// out of memory (measurement: whether eviction ran).
     #[cfg(feature = "js-lazy-functions")]
     cold_passes: Cell<u64>,
@@ -520,11 +520,11 @@ impl Page {
         self.shared.retry_gc_at.set(None);
     }
 
-    /// Drops function bodies not called since the last pass when the heap holds over half of
-    /// its limit (ADR 0018); they are read again on their next call.
+    /// Drops function bodies not called since the last pass when the heap is short of room
+    /// ([`cold_eviction_due`], ADR 0018); they are read again on their next call.
     fn evict_cold(&self) {
         #[cfg(feature = "js-lazy-functions")]
-        if self.engine.heap().current > self.meter.limit() / 2 {
+        if cold_eviction_due(self.engine.heap().current, self.meter.limit()) {
             self.engine.evict(false);
             self.cold_passes.set(self.cold_passes.get() + 1);
         }
@@ -663,6 +663,20 @@ impl Page {
 
 /// Engine-clock time between periodic collections.
 const GC_MS: u64 = 10_000;
+
+/// The room under the meter's limit below which cold bodies are evicted: enough for Home
+/// Assistant's biggest burst (its tap) plus the scripts' slack, so a page with room keeps its
+/// bodies and does not read them again (docs/js/lazy-functions.md, "When bodies are evicted").
+#[cfg(feature = "js-lazy-functions")]
+const EVICT_ROOM: usize = 4 << 20;
+
+/// Whether a periodic pass evicts cold bodies: when the room left under `limit` is under
+/// [`EVICT_ROOM`], or under a quarter of the limit when that is less, so small heaps still
+/// evict early (ADR 0018, amendment 2026-12-08). Out of memory evicts every idle body anyway.
+#[cfg(feature = "js-lazy-functions")]
+fn cold_eviction_due(current: usize, limit: usize) -> bool {
+    limit.saturating_sub(current) < EVICT_ROOM.min(limit / 4)
+}
 
 /// A window for the log: "a minute" for the default.
 fn span(ms: u32) -> String {
