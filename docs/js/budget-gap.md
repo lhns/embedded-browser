@@ -197,7 +197,7 @@ The HA yardstick (NDEBUG, objects 40 bytes) passed at a `page_heap` of 24.5 / 25
   - the longest block's growth, as the most any one block grew since the check (net of the text that left it), so many small writes to many blocks are not added up;
   - the long lines the text makes with the runs of text next to it (its own runs over 256 B, and its first and last runs with its neighbours'), once per node;
   - the glyphs its font has not shown, against the glyphs the check counted (and the raster base if the page showed none).
-  Text under `display: none` and in `script`, `style`, `template` and the like is not bounded. A recount (`settle`) resets the bound and bounds the subtrees that have no styles yet.
+  Text in `script`, `style`, `template` and the like is not bounded; text under `display: none` is, since the [fourth pass](#text-fields-and-the-write-bounds-holes-2026-12-08). A recount (`settle`) resets the bound and bounds the subtrees that have no styles yet.
   - **What it does not see:** a font or `white-space` that an element's own styles give it before its first style pass (the bound takes its nearest styled ancestor's), and runs that continue across an inline element (an element counts as a break). Both are counted at the next check.
   - **Only text:** elements a script inserts are still charged 460 B each until the check counts their weights (2 910 B a box, 5 610 B a text field), as on main.
   - A write the room refuses leaves the bound charging its glyphs and lines again when it is retried (`a_refused_text_write_is_bounded_again_when_retried`).
@@ -256,7 +256,7 @@ An independent review of the first push found the text-next-to-text rule blind t
 - A recount during a parse's room check is taken when it is no higher than the running count plus the parse it is checking.
 - The `innerHTML` log test stays at 140 lines: with `shadow-dom` (as CI runs it) 200 lines are refused 33 times on the 2 MB page, the old copy being laid out beside the new one's bound; without it 200 pass.
 
-Not fixed here (rule-1 debt, next): text fields' values and placeholders are not charged; the write bound does not see a hidden element shown after the write, connected text moved into another block, text a removal subtracts from the wrong block, or fragment siblings joining into one long line; a style change that makes a container flex is seen only at the check; the 10 pages under 1.00 above.
+Not fixed here (rule-1 debt, next): text fields' values and placeholders are not charged; the write bound does not see a hidden element shown after the write, connected text moved into another block, text a removal subtracts from the wrong block, or fragment siblings joining into one long line (all four and the fields fixed since, [below](#text-fields-and-the-write-bounds-holes-2026-12-08)); a style change that makes a container flex is seen only at the check; the 10 pages under 1.00 above.
 
 ### Side effects
 
@@ -281,13 +281,13 @@ Three passes each claimed "never below the bytes" and were refuted by new shapes
 
 ### What it does not close
 
-- **One step.** The bytes are seen once a step has made them. A 64 KB text field value (not charged by the estimate) holds 5.3 MB after its layout and 5.0 MB more after its first paint, charged 0.12 MB (wasm32, `measure page-gap`): the check cuts it after the layout, before the paint, but the layout must still fit the 1 MB margin outside `page_heap`. A 256 KB value would be about 21 MB in one layout.
+- **One step.** The bytes are seen once a step has made them. A 64 KB text field value (not charged by the estimate then; it is [since](#text-fields-and-the-write-bounds-holes-2026-12-08)) holds 5.3 MB after its layout and 5.0 MB more after its first paint, charged 0.12 MB (wasm32, `measure page-gap`): the check cuts it after the layout, before the paint, but the layout must still fit the 1 MB margin outside `page_heap`. A 256 KB value would be about 21 MB in one layout.
 - **Paint's passing peak (open).** Painting a band does not cull inside a line, and its buffers are freed after the band: eight script-made fields of 16 KB each held 8.6 MB after their paint but peaked at 17.5 MB inside one render (wasm32). No reading before or after the render sees that peak. Not fixed here.
 - Bytes other tasks allocate (Wi-Fi, TLS) count as the page's on the device: the measured check may cut a page a little earlier there than on the host.
 
 ### Shown
 
-- `crates/embedded-browser-js/tests/measured_cap.rs`: a page adds 400 text fields with 4 KB values (about 0.2 MB of layout each, charged about 14 KB) under a hard cap of the live bytes, the strip cache, a 6 MB `page_heap` and 2 MB. Without the hook the allocation failure aborts the test process; with it the page's growth is refused or cut and the heap levels at 9.7 MB under the 13.4 MB cap.
+- `crates/embedded-browser-js/tests/measured_cap.rs`: a page adds 400 text fields with 4 KB values (about 0.2 MB of layout each, charged about 14 KB; since the fields are charged, 400 paragraphs whose `::before` holds 4 KB) under a hard cap of the live bytes, the strip cache, a 6 MB `page_heap` and 2 MB. Without the hook the allocation failure aborts the test process; with it the page's growth is refused or cut and the heap levels at 9.7 MB under the 13.4 MB cap.
 - `crates/embedded-browser/src/measured_tests.rs`: the check's decisions with a scripted reading.
 
 ### What it changes on the measured pages
@@ -299,3 +299,40 @@ Three passes each claimed "never below the bytes" and were refuted by new shapes
 ### The gate on the estimate
 
 `tools/measure/page-gap-gate.py` (CI job `page-gap`, two shards, then `page-gap-check`) runs the sweep above on wasm32 with the P4's script features and fails when a page's ratio of charged to measured bytes drops below the lower of 1.00 and its recorded ratio (`tools/measure/page-gap-ratios.tsv`, 0.005 slack), when its status changes (ok, CUT, REFUSED, ERR), or when it is missing. The 10 pages under 1.00 are listed there as `under` with their ratios. A full sweep takes about 40 CPU-minutes (217 s at 12 jobs here; 23 minutes measured in a container held to 4 CPUs), so it runs in two shards; each shard also builds the wasm. The 8 Shadow DOM pages measure (status ok) since the gate builds with the P4's script features (`device-js`). `page-gap` now serves the corpus pages' fetched scripts (`testpages/fetched/<name>/`) as the J2 bench does: before, Tasmota and ESPHome were measured without their main script (an HTTP 404, recorded as ERR).
+
+## Text fields and the write bound's holes (2026-12-08)
+
+The estimate's known under-counts from the third pass's review (roadmap `eng-defect-field-values-uncounted`), each with a test that fails on main.
+
+### Text fields
+
+A text field's editor lays out its value and its placeholder apart from the tree, and paints each whole: on wasm32 a 64 KB value held 10.31 MB and was charged 0.012 MB, a 64 KB placeholder the same, a textarea's 64 KB of words 10.7 MB. Blitz lays a value out as soon as `value` is set, inside the script's call, so the measured check sees it only after that step: a 256 KB value is about 21 MB at once.
+
+- **Charged now** (`cost::editor_texts`): each field's value (the editor's text once it has one; before, the `value` attribute or a textarea's text) and its placeholder count as text in a block of their own, painted as one line (`Wrap::No`): the text weight, the drawn glyphs, the longest block, long lines and glyphs, about 175 B a byte. A textarea's children are its initial value and are not laid out, so they no longer count as text of their own.
+- **At the write:** a connected field's `value`, `placeholder`, or a `type` that makes it a text field is bounded (`WriteBound::field`) and refused when it does not fit, before Blitz lays it out.
+- **Typing:** text typed into the focused field is bounded the same way before the editor takes it, held beside the scripts' room until the next check counts the field, and refused (logged, the field unchanged) when it does not fit.
+- Tests: `a_text_fields_value_and_placeholder_are_charged_for_their_layout` (0 B on main above an empty field, now more than 9 MB, parsed and set by scripts, with no rise at the check), `typing_into_a_text_field_is_charged_and_refused_past_the_budget`.
+
+### The write bound's holes
+
+Measured as the check's count over what the facade held after the script (`Engine::ledger_rises`) on main, in the test for each:
+
+| hole | uncharged on main | test |
+|---|---|---|
+| text written into a `display: none` element, then shown | 11.3 MB | `text_written_while_hidden_is_bounded_before_it_is_shown` |
+| connected text moved into another block | 1.6 MB | `connected_text_moved_into_another_block_is_bounded` |
+| a removal taking hidden and nested text off the parent's block, then a write | 1.1 MB | `removing_text_takes_off_only_what_sat_in_the_block` |
+| a fragment's text nodes joining into one long line | 1.0 MB | `a_fragments_text_nodes_are_bounded_as_one_line` |
+
+- **Hidden text is bounded as if shown:** a style change can show it before the next check, and nothing at that change charges it. A hidden element counts as a block of its own. The bound lasts until the next check, which counts only what is shown.
+- **Moves:** connected text that moves leaves its block (`WriteBound::remove`) and joins the new one, without its text weight (counted already); its styled boxes and hidden elements take their blocks along. Long lines are charged once per text node per check, so a reorder moved back and forth 100 times is never refused (`connected_text_moved_back_and_forth_is_bounded_once`).
+- **Removals** take off only the text that sat in the parent's block: not text in boxes or hidden elements of their own, nor text the UA sheet hides.
+- **Fragments:** each node is bounded between the siblings it will have, the fragment's other nodes included.
+- **Still open:** text that sits hidden through a check and is shown by a later style change is charged at the next check, before its layout, as a late stylesheet is (no byte overshoot; the scripts' room holds it until then).
+
+### The sweep and the gate
+
+`tools/measure/page-gap-shapes.py` adds the field shapes (`fv-`: a 64 KB value, placeholder and textarea parsed, a value set after the first layout, 400 fields of 4 KB) and the holes (`wh-`). Charged over measured at rest, wasm32, device-js build: `fv-value64k` 1.07, `fv-placeholder64k` 1.07, `fv-textarea64k` 1.04, `fv-set64k` 1.08, `fv-fields400` refused (as the estimate now should); `wh-hidden` 2.08, `wh-fragment` 2.07, `wh-move` 1.61, `wh-remove` 1.11 (the `wh-` pages measure at rest, after the check; the holes are in the charge between). No page of the 300 recorded fell below the lower of 1.00 and its ratio; field pages rose (`pb-input` 1.06 → 1.11, `sb-input` 1.06 → 1.09, `sbd-input` 1.03 → 1.07). `tools/measure/page-gap-ratios.tsv` is re-recorded from this sweep (309 pages).
+
+`measured_cap.rs` used text fields as the shape the estimate misses; it now adds paragraphs whose `::before` holds 4 KB, which the estimate charges a pseudo's weight.
+

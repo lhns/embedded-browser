@@ -92,7 +92,8 @@ impl Engine {
             cost::note_room(self.js.dom.laid_glyphs)
         };
         let page_heap = self.config.limits.page_heap;
-        let room = page_heap.saturating_sub(self.css_reserve + self.js.reserve + rest + note);
+        let room =
+            page_heap.saturating_sub(self.css_reserve + self.js.reserve + rest + note + self.typed);
         // The measured check (ADR 0026): bytes the page holds past the budget (less the fixed
         // headroom) come off the room the estimate leaves, and so off the script engine's limit.
         match self.page_bytes() {

@@ -203,6 +203,9 @@ pub(crate) struct Engine {
     /// it did already in this tick.
     gc_wanted: bool,
     gc_tried: bool,
+    /// The bound on what text typed into a field since the last check lays out
+    /// (`room_for_typing`): the next check counts the page, and the scripts' room leaves it.
+    typed: usize,
     /// The measured-bytes check's state for the current document (ADR 0026).
     heap: measured::Measured,
     start: Instant,
@@ -263,6 +266,7 @@ impl Engine {
             meter: JsMeter::default(),
             gc_wanted: false,
             gc_tried: false,
+            typed: 0,
             heap: measured::Measured::default(),
             start: Instant::now(),
             renderer: None,

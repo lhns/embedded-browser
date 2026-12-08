@@ -2123,6 +2123,220 @@ fn a_refused_text_write_is_bounded_again_when_retried() {
     );
 }
 
+type OnDom = Box<dyn Fn(&mut dyn Dom)>;
+
+/// The cut checks after a host that runs `f` on `page` (a 64 MB budget) where they counted
+/// more than the facade held (`Engine::ledger_rises`), and the ledger less the same page's
+/// without it.
+fn rises_on(
+    page: &'static str,
+    f: impl Fn(&mut dyn Dom) + 'static,
+) -> (Vec<(usize, usize)>, usize) {
+    let mut config = Config::default();
+    config.limits.page_heap = 64 << 20;
+    let b = with_dom_config(config.clone(), page, move |cx, _| f(&mut *cx.dom));
+    let empty = with_dom_config(config, page, |_, _| {});
+    (
+        b.engine.ledger_rises(),
+        b.engine.ledger().saturating_sub(empty.engine.ledger()),
+    )
+}
+
+#[test]
+fn a_text_fields_value_and_placeholder_are_charged_for_their_layout() {
+    // A text field's editor lays out its value and its placeholder apart from the tree, a
+    // single-line field's on one line: on wasm32 a 64 KB value held 10.31 MB, charged 0.012 MB
+    // (`measure page-gap`, docs/js/budget-gap.md).
+    let word = "x".repeat(64 << 10);
+    let at_least = 9 << 20;
+    for (name, html) in [
+        ("value", format!("<input value={word}>")),
+        ("placeholder", format!("<input placeholder={word}>")),
+        ("textarea", format!("<textarea>{word}</textarea>")),
+    ] {
+        let charged = page_ledger(&html) - page_ledger("<input>");
+        assert!(charged > at_least, "{name}: {charged}");
+    }
+    // Set by a script: charged at the write (Blitz lays the value out inside the call), and
+    // the check after it counts no more than the facade held.
+    let (w1, w2) = (word.clone(), word.clone());
+    let cases: Vec<(&str, OnDom)> = vec![
+        (
+            "set_value",
+            Box::new(move |d| {
+                let i = d.element_by_id("i").unwrap();
+                d.set_value(i, &w1).unwrap();
+            }),
+        ),
+        (
+            "placeholder",
+            Box::new(move |d| {
+                let i = d.element_by_id("i").unwrap();
+                d.set_attr(i, "placeholder", &w2).unwrap();
+            }),
+        ),
+    ];
+    for (name, f) in cases {
+        let (rises, charged) = rises_on("<input id=i><div id=d>start</div><script>s</script>", f);
+        assert!(rises.is_empty(), "{name}: {rises:?}");
+        assert!(charged > at_least, "{name}: {charged}");
+    }
+}
+
+#[test]
+fn typing_into_a_text_field_is_charged_and_refused_past_the_budget() {
+    let page = "<input id=i><script>s</script>";
+    let open_with = |page_heap: usize| {
+        let mut config = Config::default();
+        config.limits.page_heap = page_heap;
+        let mut b = with_dom_config(config, page, |_, _| {});
+        tap(&mut b, "i");
+        b
+    };
+    let mut b = open_with(64 << 20);
+    let before = b.engine.ledger();
+    b.text_input(&"x".repeat(4 << 10));
+    settle(&mut b);
+    assert_eq!(
+        b.value(b.element_by_id("i").unwrap()).map(|v| v.len()),
+        Some(4 << 10)
+    );
+    // On one line: 4 KB holds about 0.7 MB.
+    let grown = b.engine.ledger() - before;
+    assert!(grown > 600 << 10, "{grown}");
+    // A page with no room for it keeps the field as it was.
+    let mut b = open_with(4 << 20);
+    b.text_input(&"x".repeat(64 << 10));
+    settle(&mut b);
+    assert_eq!(b.value(b.element_by_id("i").unwrap()).as_deref(), Some(""));
+    // Keystrokes one by one, with and without scripts: each check counts what the last
+    // charged, so the charge does not pile up.
+    for page in ["<input id=i><script>s</script>", "<input id=i>"] {
+        let mut config = Config::default();
+        config.limits.page_heap = 4 << 20;
+        let mut b = with_dom_config(config, page, |_, _| {});
+        tap(&mut b, "i");
+        for _ in 0..300 {
+            b.text_input("word ");
+            b.tick();
+        }
+        let typed = b.value(b.element_by_id("i").unwrap()).map(|v| v.len());
+        assert_eq!(typed, Some(1500), "{page}");
+    }
+}
+
+#[test]
+fn connected_text_moved_back_and_forth_is_bounded_once() {
+    // A reorder moves connected nodes between blocks: their weight is counted already, and
+    // the growth they make is charged once per check, however often they move.
+    let page: &'static str = Box::leak(
+        format!(
+            "<div id=a>{}</div><div id=b>start</div><div id=c><p>{}</p></div><script>s</script>",
+            "ab ".repeat(16 << 10),
+            "cd ".repeat(16 << 10)
+        )
+        .into_boxed_str(),
+    );
+    let mut config = Config::default();
+    config.limits.page_heap = 8 << 20;
+    let refused = Rc::new(RefCell::new(0));
+    let r = refused.clone();
+    with_dom_config(config, page, move |cx, _| {
+        let d = &mut *cx.dom;
+        let (a, b, c) = (
+            d.element_by_id("a").unwrap(),
+            d.element_by_id("b").unwrap(),
+            d.element_by_id("c").unwrap(),
+        );
+        let t = d.first_child(a).unwrap();
+        let p = d.first_child(c).unwrap();
+        for i in 0..100 {
+            let (to_t, to_p) = if i % 2 == 0 { (b, b) } else { (a, c) };
+            for (into, n) in [(to_t, t), (to_p, p)] {
+                if d.insert_before(into, n, None).is_err() {
+                    *r.borrow_mut() += 1;
+                }
+            }
+        }
+    });
+    assert_eq!(*refused.borrow(), 0);
+}
+
+#[test]
+fn text_written_while_hidden_is_bounded_before_it_is_shown() {
+    // Shown by a style change before the next check: nothing at that change charges the text.
+    let (rises, _) = rises_on(
+        "<div id=d>start</div><div id=h style='display:none'></div><script>s</script>",
+        |d| {
+            let h = d.element_by_id("h").unwrap();
+            d.set_text(h, &"x".repeat(64 << 10)).unwrap();
+            d.set_attr(h, "style", "").unwrap();
+        },
+    );
+    assert!(rises.is_empty(), "{rises:?}");
+}
+
+#[test]
+fn connected_text_moved_into_another_block_is_bounded() {
+    // Two blocks of 32 KB; one's text joins the other: a block of 64 KB, which no write made.
+    let page: &'static str = Box::leak(
+        format!(
+            "<div id=a>{}</div><div id=b>{}</div><script>s</script>",
+            "x".repeat(32 << 10),
+            "y ".repeat(16 << 10)
+        )
+        .into_boxed_str(),
+    );
+    let (rises, _) = rises_on(page, |d| {
+        let (a, b) = (d.element_by_id("a").unwrap(), d.element_by_id("b").unwrap());
+        let t = d.first_child(a).unwrap();
+        d.insert_before(b, t, None).unwrap();
+    });
+    assert!(rises.is_empty(), "{rises:?}");
+}
+
+#[test]
+fn removing_text_takes_off_only_what_sat_in_the_block() {
+    // Text that was not in the parent's block (hidden, or in a block of its own) leaves; then
+    // as much text joins the parent's block, which grows by all of it.
+    let page: &'static str = Box::leak(
+        format!(
+            "<div id=d>{}<span id=h style='display:none'>{}</span><div id=n>{}</div></div>\
+             <script>s</script>",
+            "a ".repeat(8 << 10),
+            "b ".repeat(16 << 10),
+            "c ".repeat(12 << 10),
+        )
+        .into_boxed_str(),
+    );
+    let (rises, _) = rises_on(page, |d| {
+        let dv = d.element_by_id("d").unwrap();
+        for id in ["h", "n"] {
+            let n = d.element_by_id(id).unwrap();
+            d.detach(n);
+        }
+        let t = d.create_text(&"e ".repeat(28 << 10)).unwrap();
+        d.insert_before(dv, t, None).unwrap();
+    });
+    assert!(rises.is_empty(), "{rises:?}");
+}
+
+#[test]
+fn a_fragments_text_nodes_are_bounded_as_one_line() {
+    // 64 runs of 200 bytes without a break, each short alone: in one element they are one
+    // line of 12.8 KB, painted whole.
+    let (rises, _) = rises_on("<div id=d>start</div><script>s</script>", |d| {
+        let dv = d.element_by_id("d").unwrap();
+        let f = d.create_fragment().unwrap();
+        for _ in 0..64 {
+            let t = d.create_text(&"z".repeat(200)).unwrap();
+            d.insert_before(f, t, None).unwrap();
+        }
+        d.insert_before(dv, f, None).unwrap();
+    });
+    assert!(rises.is_empty(), "{rises:?}");
+}
+
 #[test]
 fn set_text_on_an_element_is_all_or_nothing() {
     let page = "<div id=d><p>one</p><p>two</p><p>three</p><p>four</p></div><script>s</script>";

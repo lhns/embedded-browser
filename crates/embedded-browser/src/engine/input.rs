@@ -371,6 +371,13 @@ impl Engine {
         host: &mut H,
         text: &str,
     ) {
+        if !self.room_for_typing(text) {
+            self.log(
+                crate::script::LogLevel::Warn,
+                "typing refused, page heap exhausted",
+            );
+            return;
+        }
         self.send(
             net,
             sink,
@@ -378,6 +385,38 @@ impl Engine {
             UiEvent::Ime(BlitzImeEvent::Commit(text.to_owned())),
             None,
         );
+    }
+
+    /// A text field lays out what is typed into it at once, before the next check: a bound on
+    /// its layout (`cost::WriteBound::field`) is charged until that check counts the field
+    /// (`typed`), and typing that does not fit beside the page and the scripts is refused.
+    fn room_for_typing(&mut self, text: &str) -> bool {
+        let room = self.script_room();
+        let Some(doc) = self.doc.as_ref() else {
+            return true;
+        };
+        let Some(id) = doc.get_focussed_node_id() else {
+            return true;
+        };
+        let Some(node) = doc.get_node(id).filter(|n| crate::cost::is_editor(n)) else {
+            return true;
+        };
+        let (old, _, _) = crate::cost::editor_texts(node);
+        let st = &mut self.js.dom;
+        let bound = st
+            .bound
+            .field(doc, id, &(old.clone() + text), old.len(), false);
+        let scripts = if self.js.ran {
+            st.charge() + st.claim(self.meter.used())
+        } else {
+            0
+        };
+        if scripts + bound > room {
+            st.bound.forget();
+            return false;
+        }
+        self.typed += bound;
+        true
     }
 
     pub fn key<H: ScriptHost>(

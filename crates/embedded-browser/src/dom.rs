@@ -934,34 +934,44 @@ impl DomFacade<'_> {
         units
     }
 
-    /// The bound (`cost::WriteBound`) on what the text of the detached nodes in `moving` adds
-    /// once they join connected `pid` before `before`.
+    /// The bound (`cost::WriteBound`) on what the text of the nodes in `moving` adds once they
+    /// join connected `pid` before `before`. Each is taken between the siblings it will have:
+    /// a fragment's text nodes join each other's runs. Connected text that moves leaves its
+    /// block first, and its weight is counted already.
     fn join_text(
         &mut self,
         pid: NodeId,
         before: Option<NodeId>,
         moving: &[(NodeId, bool, usize, usize)],
     ) -> usize {
-        if moving.iter().all(|m| m.1) {
-            return 0;
-        }
         let doc: &BaseDocument = self.doc;
         let Some(p) = doc.get_node(pid) else {
             return 0;
         };
+        // Moving nodes that are children of `pid` already (a reorder) leave their places.
+        let inside: Vec<NodeId> = (moving.iter())
+            .filter(|m| m.1 && doc.get_node(m.0).and_then(|n| n.parent) == Some(pid))
+            .map(|m| m.0)
+            .collect();
+        let stays = |c: &&NodeId| !inside.contains(c);
         let at = before
             .and_then(|b| p.children.iter().position(|&c| c == b))
             .unwrap_or(p.children.len());
         let (left, right) = p.children.split_at(at);
+        let ids: Vec<NodeId> = moving.iter().map(|m| m.0).collect();
         let mut total = 0;
-        for &(c, was, _, _) in moving {
-            if was {
-                continue;
+        for (i, &(c, was, _, _)) in moving.iter().enumerate() {
+            if was && let Some(from) = doc.get_node(c).and_then(|n| n.parent) {
+                self.st.bound.remove(doc, from, c);
             }
             let text = doc.get_node(c).and_then(|n| n.text_data());
             total += match text {
-                Some(t) => self.st.bound.text(doc, pid, left, right, &t.content),
-                None => self.st.bound.subtree(doc, pid, c),
+                Some(t) => {
+                    let l = ids[..i].iter().rev().chain(left.iter().rev().filter(stays));
+                    let r = ids[i + 1..].iter().chain(right.iter().filter(stays));
+                    self.st.bound.text(doc, pid, l, r, c, &t.content, was)
+                }
+                None => self.st.bound.subtree(doc, pid, c, was),
             };
         }
         total
@@ -1015,6 +1025,44 @@ impl DomFacade<'_> {
         if src || !n.text_content().is_empty() {
             self.st.scripts_new.swap_remove(i);
             self.st.scripts_ready.push(id);
+        }
+    }
+
+    /// The bound (`cost::WriteBound::field`) on what setting attribute `name` of connected
+    /// element `id` to `value` makes its text field lay out: Blitz lays a field's `value` out
+    /// as it is set, inside the script's call; the placeholder and a `type` that makes a text
+    /// field are laid out after the next check.
+    fn field_bound(&mut self, id: NodeId, name: &str, value: &str) -> usize {
+        let Some(node) = self.doc.get_node(id) else {
+            return 0;
+        };
+        let Some(e) = node.element_data() else {
+            return 0;
+        };
+        let field = cost::is_editor(node);
+        let bound = &mut self.st.bound;
+        match name {
+            "value" if field => {
+                let (old, _, multiline) = cost::editor_texts(node);
+                // A textarea shows its text until its editor exists; then `value` is its text.
+                if multiline && e.text_input_data().is_none() {
+                    return 0;
+                }
+                bound.field(self.doc, id, value, old.len(), false)
+            }
+            "placeholder" if field => {
+                let old = e.attr(local_name!("placeholder")).map_or(0, str::len);
+                bound.field(self.doc, id, value, old, true)
+            }
+            "type"
+                if !field
+                    && e.name.local == local_name!("input")
+                    && cost::is_text_type(Some(value)) =>
+            {
+                let (v, p, _) = cost::editor_texts(node);
+                bound.field(self.doc, id, &v, 0, false) + bound.field(self.doc, id, p, 0, true)
+            }
+            _ => 0,
         }
     }
 
@@ -1108,7 +1156,7 @@ impl DomFacade<'_> {
             if element {
                 anon += cost::anon_bound(self.doc, id, false);
             }
-            anon + cost::text_units(self.doc, id) + self.st.bound.subtree(self.doc, id, id)
+            anon + cost::text_units(self.doc, id) + self.st.bound.subtree(self.doc, id, id, false)
         };
         // A recount on the way counts the new nodes in the tree (or under a detached root).
         let Ok(counted) = self.room_for_in_tree(cost + laid, true) else {
@@ -1366,13 +1414,27 @@ impl Dom for DomFacade<'_> {
             None if !self.connected(id) => self.node(node).map_or(0, cost::attr_growth),
             _ => 0,
         };
-        if growth > 0 {
-            self.room_for(growth)?;
-        }
-        self.charge_written(id, old.unwrap_or(0), name.len() + value.len())?;
-        if growth > 0 {
+        // A text field lays out its value at once, and its placeholder (`field_bound`).
+        let laid = if self.connected(id) {
+            self.field_bound(id, name, value)
+        } else {
+            0
+        };
+        if growth + laid > 0 {
+            if let Err(e) = self.room_for(growth + laid) {
+                self.st.bound.forget();
+                return Err(e);
+            }
             self.st.detached += growth;
+            self.st.fresh += laid;
             self.sync();
+        }
+        if let Err(e) = self.charge_written(id, old.unwrap_or(0), name.len() + value.len()) {
+            self.st.detached = self.st.detached.saturating_sub(growth);
+            self.st.fresh = self.st.fresh.saturating_sub(laid);
+            self.st.bound.forget();
+            self.sync();
+            return Err(e);
         }
         self.doc.mutate().set_attribute(id, qual(name), value);
         self.st.mutated = true;
@@ -1651,8 +1713,10 @@ impl Dom for DomFacade<'_> {
                 // Its layout as the element's only child: no text beside it, an anonymous
                 // block only in a flex or grid container.
                 let laid = match (t, connected) {
-                    (Some(_), true) => {
-                        self.st.bound.text(self.doc, id, &[], &[], text)
+                    (Some(t), true) => {
+                        self.st
+                            .bound
+                            .text(self.doc, id, [].iter(), [].iter(), t, text, false)
                             + cost::anon_alone(self.doc, id)
                     }
                     _ => 0,

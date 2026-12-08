@@ -192,7 +192,8 @@ impl Engine {
         // a late stylesheet) or a delivery (which sets `full`): skip the walk otherwise, unless
         // the measured bytes are over by what a cut can still give back.
         let over = real.is_some_and(|r| self.heap.excess(r, 0, page_heap) > 0);
-        if !first && !self.full && !over && !cost::layout_may_change(doc) {
+        let typed = std::mem::take(&mut self.typed) > 0;
+        if !first && !self.full && !over && !typed && !cost::layout_may_change(doc) {
             return true;
         }
         #[cfg(test)]
