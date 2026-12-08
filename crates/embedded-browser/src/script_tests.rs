@@ -563,6 +563,37 @@ fn the_host_navigates_after_its_call_and_goes_back() {
     assert_eq!(b.url(), Some(URL));
 }
 
+#[test]
+fn a_web_pages_script_cannot_navigate_into_local_files() {
+    const LOCAL: &str = "file:///t/local.html";
+    for (script, what) in [
+        ("go", "location = file:"),
+        ("back", "history.back() to file:"),
+    ] {
+        let net = SiteNet::default()
+            .page(LOCAL, "<p>local</p>")
+            .page("http://t/web.html", &format!("<script>{script}</script>"));
+        let host = Mock {
+            on_start: Some(Box::new(move |cx, scripts| {
+                match scripts[0].source.as_str() {
+                    "go" => cx.net.navigate(LOCAL),
+                    "back" => cx.net.back(),
+                    _ => {}
+                }
+            })),
+            ..Mock::default()
+        };
+        // The user opened the local page, then went to the web: history holds the local page.
+        let mut b = open(Config::default(), net, host, LOCAL);
+        b.navigate("http://t/web.html");
+        for _ in 0..50 {
+            b.tick();
+        }
+        assert_eq!(b.url(), Some("http://t/web.html"), "{what} refused");
+        assert!(b.can_go_back(), "{what}: the user's own back still works");
+    }
+}
+
 // ---- the facade ----
 
 /// Open `page` and run `f` in the host's `start`.

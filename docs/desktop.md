@@ -27,8 +27,9 @@ build unchanged. ADR 0027 holds the decisions; this file the design and the figu
   something, input in the last half second, a fling), at 30 Hz while the progress bar runs,
   and every 250 ms as a backstop while requests are in flight. `file:` reads run on a thread
   of their own, as HTTP does.
-- **Local files:** a typed or command-line path opens; a link, form or script on a web page
-  cannot open a `file:` URL (the core refuses it, the page stays); a `file:` URL with a
+- **Local files:** a typed or command-line path opens; a link, form, script (`location`,
+  `history.back()`) or redirect on a web page cannot open a `file:` URL (the core refuses it,
+  the page stays; Blitz has no meta refresh); a `file:` URL with a
   remote host, and a typed UNC path, are never opened (no SMB request); a `file:` page's
   scripts cannot read anything (script requests are same-origin and need `http(s)`), though
   its own subresources may load other local files.

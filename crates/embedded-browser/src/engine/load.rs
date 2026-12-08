@@ -57,6 +57,14 @@ impl Engine {
         }
     }
 
+    /// Where [`back`](Self::back) would go now.
+    pub(super) fn back_target(&self) -> Option<String> {
+        match self.pending_from() {
+            Some(Some(from)) => Some(from),
+            _ => self.history.last().cloned(),
+        }
+    }
+
     pub fn can_go_forward(&self) -> bool {
         !self.forward.is_empty()
     }
