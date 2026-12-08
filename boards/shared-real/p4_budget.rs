@@ -55,5 +55,6 @@ pub const SUBRESOURCES: usize = 384;
 
 /// `Config::strip_margin` on the P4: the strip cache holds the screen only (1.25 MiB against
 /// 3.63 at the default 600 rows), which the budget above assumes. Scrolling fills bands as it
-/// goes.
+/// goes. Owner decision (2026-12-08): kept at 0; raise it if scrolling judders on the real
+/// board, and lower `PAGE_HEAP` by the bands it adds (docs/plat/firmware-size.md).
 pub const STRIP_MARGIN: u16 = 0;
