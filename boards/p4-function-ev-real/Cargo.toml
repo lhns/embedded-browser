@@ -90,7 +90,7 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # on and with no behaviour change: a tagged template's raw strings share the cooked ones when
 # equal, a bytecode atom table entry is looked up on its bytes (a string only for a new atom),
 # a slice string that became an atom frees its parent with it, a JSON string is made at its
-# length, an object is 40 bytes on 32-bit targets, the memory report counts closure variables
-# and Map/Set records, and a short JSON or host string equal to an atom is that atom's string
-# (amendments 2026-12-07).
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "37368615557f7d0135262126bcbc5ef5430aa786" }
+# length, an object is 40 bytes on 32-bit targets and gets no property array until its first
+# property, the memory report counts closure variables and Map/Set records, and a short JSON or
+# host string equal to an atom is that atom's string (amendments 2026-12-07 and -08).
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "4cd79e282109ac59acaeb570853feb1d825d2231" }

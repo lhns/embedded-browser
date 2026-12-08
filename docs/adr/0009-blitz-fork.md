@@ -255,13 +255,25 @@ Date: 2026-11-28
 - **Behaviour:** `cssText` is the serialized form, as in browsers (`p { color: red; }`), and rules the engine cannot parse are not in `cssRules`. The shim (`js-shadow-shim` without `js-shadow-dom`) is unchanged.
 - **Why:** the host kept one JS string per rule beside the engine's parsed sheet, 0.12 MB on Home Assistant (docs/js/runtime-strings.md, design 3; measured there).
 
+## Amendment, 2026-12-08: objects without properties hold no property array
+- **`lhns/quickjs-ng` `4602c98`** (branch `empty-props`, two commits on `b02b55b`):
+  - `JS_NewObjectFromShape` allocates the property array only for a shape with properties, for arrays (whose `length` it writes at once) and for errors (their message is defined at once; allocating it then would lose the message of an out-of-memory error). Otherwise `prop` is NULL.
+  - `add_property` allocates it with the first property, at the shape's `prop_size`, as creation did before. The capacity still comes from the shape, and the growth sequence is unchanged.
+  - The C function case no longer writes a slot past the object's properties.
+  - Everything else that reads `prop` loops over `prop_count` (0 here); freeing NULL is a no-op; `JS_ComputeMemoryUsage` already checked for NULL.
+  - `empty-props-test.c` fails on the old code (two slots per empty object) and runs the paths that give such an object its first properties.
+- **`lhns/rquickjs` `c660791`** (branch `empty-props`, two commits on `7ad4f45`): the submodule at `4602c98`.
+- **Pin:** `c660791f54621451878b5fa1c4e24793e18ccf2c` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Always on:** no behaviour change, and it avoids an allocation.
+- **Why:** docs/js/runtime-objects.md, design 2's first half (owner's choice, 2026-12-08).
+
 ## Amendment, 2026-12-07: values equal to a string atom share its string
-- **`lhns/quickjs-ng` `4b3bf47`** (branch `string-atom-reuse`: the commit `bfaaedc` on `0811630`, merged with `embedded-browser-patches` at `b02b55b`, then `4b3bf47`, test only):
+- **`lhns/quickjs-ng` `62a9319`** (branch `string-atom-reuse`: the commit `bfaaedc` on `0811630` and the test commit `4b3bf47`, merged with `embedded-browser-patches` at `4602c98`):
   - A JSON string of printable ASCII without escapes, and a plain-ASCII string from `JS_NewStringLen`, of at most 32 characters, is the string of an equal string atom when one exists (`js_find_atom_string8`), not a copy.
   - The lookup never makes an atom. The value's reference keeps the atom, which is freed with its last reference, as for `JS_AtomToString`'s results already. `JS_NewAtomLen` does not look up twice.
   - In-place concatenation no longer appends to an atom's string that a value holds alone. The atom's contents would stop matching its hash, and an equal string would then find another atom. Stock QuickJS-ng has this already through `Object.keys`.
   - `string-atom-test.c` checks the bytes per shared string (48 before, 0 after on x86-64), that the atom lives exactly as long as its last reference, use as a property key, symbols, slices and held values over an atom's string, and the concatenation case (it failed before for both). An audit of the other places that edit or take over a string found none that assumes a non-atom.
-- **`lhns/rquickjs` `37368615`** (branch `string-atom-reuse`, merged with `embedded-browser-patches` at `7ad4f455`): the submodule at `4b3bf47`.
-- **Pin:** `37368615557f7d0135262126bcbc5ef5430aa786` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **`lhns/rquickjs` `4cd79e28`** (branch `string-atom-reuse`, merged with `embedded-browser-patches` at `c660791`): the submodule at `62a9319`.
+- **Pin:** `4cd79e282109ac59acaeb570853feb1d825d2231` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Always on:** not behind a define. A string's identity is not observable, so behaviour is unchanged; it allocates less.
 - **Why:** docs/js/runtime-strings.md, design 2; measured there ("Design 2, built and measured").
