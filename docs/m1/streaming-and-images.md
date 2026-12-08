@@ -388,6 +388,29 @@ Roadmap node `eng-image-b1b-scaled-decode`. JPEGs that would be a grey placehold
 - **Fixture:** `testpages/jpeg/photo-progressive.jpg` (1280 x 853, 21 KB, synthetic, made once with Pillow): `image`'s encoder is baseline only, and `jpeg-encoder` carries the IJG licence, which `deny.toml` does not allow.
 - **Not measured here:** the fetched APOD and Wikipedia pages (they need the network); the generated rows stand in for them.
 
+## WebP (2026-12-08)
+
+Roadmap node `eng-webp-images`, ADR [0028](../adr/0028-webp-in-the-core.md). WebP was undecodable (the table under B. Measurements): 22 of 23 missing images on a BBC News front page, 9 on react.dev. The core now decodes it with `image-webp` 0.2.5 (`src/webp.rs`), like JPEG, and hands Blitz RGBA through `NetHandler::pixels`. `image`'s `webp` feature stays off.
+
+- **Kinds:** lossy (VP8), lossless (VP8L), alpha (an ALPH plane, raw or compressed, or VP8L's own), and animations: the first frame, still, as GIF.
+- **No scaled decode.** image-webp decodes whole frames only, and VP8 predicts each block from its reconstructed neighbours, so there is no DCT-scaling shortcut as in jpeg-decoder. libwebp's own scaled output decodes each macroblock row in full and resamples it, which saves the full-size buffers but not the decode; image-webp keeps the whole frame. A WebP over `image_pixels` or the ledger's room is a placeholder, as PNG and GIF. A row-wise decode (a fork of image-webp) would let large WebPs show scaled; not planned.
+- **Header:** our own walk of the RIFF chunks (canvas, alpha, animation, the first frame's bitstream and ALPH). The lossy decoder sizes its planes from the VP8 frame header before it compares them with the canvas, so a file whose bitstream size differs from its canvas or animation frame has no header: a placeholder, never an allocation from a lying header.
+- **Charge:** the larger of the raster (8 B per pixel) and the encoded bytes plus the decode peak, from the header. Our RGBA output (allocated once; an RGB image is decoded into its front and expanded in place) plus what image-webp holds at the same time:
+
+  | kind | decoder buffers | measured peak, B per pixel (beside the encoded bytes) | charged |
+  |---|---|---|---|
+  | lossy | YUV planes (384 B per macroblock), the copied partitions | 5.69-5.91 | 5.81-5.92 |
+  | lossy with alpha | planes, and the alpha plane decoded through a 4 B per pixel lossless image | 10.51-10.52 | 10.89-11.00 |
+  | lossless | without alpha an RGBA image copied out (4 B); Huffman groups and transform images (up to 0.12 B) | 8.12-8.35 (4.16 with alpha) | 8.30-9.10 (4.32) |
+  | animated | the canvas (4 B) and the first frame's buffers | 11.0-12.0 | 12.8-14.9 |
+
+  Measured with a counting allocator (release, host) on the fixtures and on 0.5-0.7 MP pictures made with Pillow (libwebp); the test `webp_charge_covers_the_decode` holds every fixture's peak at or under its charge. Fixed parts (32 KB, more for lossless) are charged too. Lossy and lossless photos stay under the raster's 8 B, so only alpha and animations raise the charge above it.
+- **Not charged:** a lossless image's Huffman tables beyond what its size predicts. Up to 65 536 groups of five tables are possible; encoders use a handful. A crafted file could hold more than charged.
+- **Robustness:** every prefix of every fixture (truncated downloads) gives no header or a decode error, never a panic; crafted headers (canvas over frame, frame off the canvas, an animation without frames, a 2^48-pixel canvas) are refused or charged without overflow (`image_tests.rs`).
+- **heap-cap** (wasm32, cap 12 MB): new row `heap-cap-webp`, a news front page: a 1000 x 1000 lossy hero, two 800 x 500 lossless pictures with alpha, the badge and the animation from `testpages/webp`, and 14 lossy pictures of 640 x 360, all made by image-webp's encoder. P4: 8.53 MB, 3 shown and 16 grey (the hero takes 8 MB of the ledger, as `heap-cap-photo`'s JPEG did before B1b); S3: 3.40 MB.
+- **Test page:** `testpages/webp.html` and golden `webp`: every kind, alpha over a pattern, a CSS background.
+- **Flash:** see the PR (#159) and docs/plat/firmware-size.md.
+
 ## Reproduce
 
 The scratch patches are small and not pushed: flags `--stream-parse`, `--cut-doc` and `--s3` on `heap-cap-page`, a `FileNet` that truncates under `--cut-doc`, and counters for the stop and the placeholders. Pages: the corpus, `heap-cap`'s generated pages, `testpages/fetch.sh` with more `fetch` lines (listed under Measurements). The decoder bench (`imgbench`) uses Wikimedia Commons featured pictures, some resized or re-encoded with Pillow (progressive, Adam7), and a counting allocator.
