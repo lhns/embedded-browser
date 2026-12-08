@@ -2,7 +2,7 @@
 //! test, and not in the workspace: build it here (`cargo build --release`) and run
 //!
 //! ```text
-//! store-measure-win DIR N            # the write patterns, interleaved (N files each)
+//! store-measure-win DIR N patterns S # the write patterns, interleaved (N files each); S = 1, 2, 3
 //! store-measure-win DIR N moved P    # put N files (P=0: PR #155's pattern, 1: the app's), open 3 times
 //! store-measure-win DIR N mount      # put N through the layer, open 3 times, gets
 //! store-measure-win DIR N followup   # names-only listing, first and second reads; pack timings
@@ -36,6 +36,7 @@ fn main() {
         Some("followup") => bench::followup(dir, n),
         Some("moved") => bench::moved(dir, n, a[4].parse().unwrap()),
         Some("mount") => bench::mount(dir, n),
-        _ => bench::run(),
+        Some("patterns") => bench::run(a[4].parse().unwrap()),
+        _ => bench::run(1),
     }
 }

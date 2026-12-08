@@ -6,9 +6,9 @@ A store tier that keeps its entries in a few large files, not one file per entry
 
 - **Desktop (Windows, Defender on):**
   - **Put.** The app's put costs 7.5–12 ms, not 28 ms. The 28 ms came from the benchmark's data: a file starting with two zero bytes, written in two writes.
-  - **First open or read.** Every new file pays again the first time it is opened or read: 8–20 ms in the store's open scan, 26–66 ms on a first read. So the start after a session that wrote 1000 files takes 8–20 s, and 163 s for 5000.
+  - **First open or read.** Every new file pays again the first time it is opened or read: 8–33 ms in the store's open scan, 26–66 ms on a first read. So the start after a session that wrote 1000 files takes 8–20 s, and 163 s for 5000.
   - **Pack.** One pack segment pays that once per 16 MB, not once per entry (24–270 ms).
-  - **Durability.** A synced append costs 68–132 ms, so Data durability cannot sit on the page thread.
+  - **Durability.** A synced append costs 68–132 ms. Syncing every Data put on the page thread is an owner decision (section 3, Durability).
 - **Boards (FAT on SD):** every lookup reads the directory from its start, one 512-byte sector per read. Nothing caches it: FatFS has a one-sector window and ESP-IDF's SD driver no block cache. Counted on ESP-IDF's own FatFS (not timed on a board), at 1000 files:
   - mounting reads 330 000 sectors (at least 110 000 even if the per-file stat is free);
   - a get reads 220;
@@ -16,7 +16,7 @@ A store tier that keeps its entries in a few large files, not one file per entry
 
   At an assumed 0.1–0.5 ms a sector, that is 33–165 s to mount, 22–110 ms a get and 0.13–0.65 s a put. Four times the files is sixteen times the mount's reads.
 - **Recommendation:**
-  1. Write-behind for the Cache class, with reads overtaking queued writes, on the desktop.
+  1. Write-behind for the Cache class, with reads overtaking queued writes, on the desktop. Its worker also runs the open scan, which takes the 8–163 s start off the page thread.
   2. A board measurement of the SD.
   3. The pack tier (ADR 0028): it is the fix on the desktop whatever the board shows.
 
@@ -94,7 +94,7 @@ The per-file cost belongs to the file system and the scanner.
 
 For PR #155's branch, to correct there, not edited here:
 - `store_bench.rs` should put through `TieredStore`.
-- `docs/desktop.md`'s put (28 ms → 7.5–12 ms for the app) and open figures (0.43 s → 8–20 s at 1000 files) should change.
+- `docs/desktop.md`'s put (28 ms → 7.5–12 ms for the app) and open figures (0.43 s → 8–20 s at 1000 files, 163 s at 5000) should change.
 - Its control's 28 ms did not reproduce.
 
 **Linux:** not measured here.
@@ -189,7 +189,7 @@ The flash tier: FAT12 over wear levelling, 4 KB sectors and clusters, 4 MiB, val
 |---|---|---|
 | `v` | Cache | buffered |
 | `c` | Code | buffered |
-| `d` | Data, System | synced in groups (see Durability) |
+| `d` | Data, System | synced before `put` returns (see Durability) |
 
 - Code has its own log because it is pinned for a page's life. Cache churn must not leave dead bytes in segments that a pin keeps from compaction.
 
@@ -237,7 +237,8 @@ The flash tier: FAT12 over wear levelling, 4 KB sectors and clusters, 4 MiB, val
 ### Threads
 
 - Each `PackStore` owns one thread that does all its file work: appends, syncs, checkpoints, compaction and reads. The caller (the page thread, or the SD tier's caller on the boards) talks to it through a channel, as `ThreadStore` does.
-- **Reads overtake queued writes:** the thread serves reads first. A pending map on the caller's side (keys to values not yet written, plus pending removes) answers gets of what is queued. Write order within a key is the channel's.
+- **Reads overtake queued writes:** the thread serves reads first. Only Cache puts are queued without waiting: a pending map on the caller's side (keys to values not yet written, plus pending removes) answers gets of them. The map is bounded to 8 MB on the desktop and 512 KB on the boards. Code, Data and System puts wait for their append, so a pin of compiled code always reads the medium, never a RAM copy held for the page's life. Write order within a key is the channel's.
+- **Open files:** three log heads, one read handle shared by gets, pins and compaction (reopened as needed, as `FolderStore`'s two are), and a checkpoint while it is written: 5 at most. The flash mount allows 4 (`cfg.max_files`) and the SD mount 5, so the flash mount goes to 6. Each FatFS file carries one sector buffer: 4 KB on flash, 512 B on SD.
 - On the boards the flash tier's thread already exists (`ThreadStore`). The SD tier gains one; it has none today. The SD can be driven from any task, so its stack may be in PSRAM.
 
 ### Operations
@@ -261,14 +262,17 @@ The flash tier: FAT12 over wear levelling, 4 KB sectors and clusters, 4 MiB, val
 
 | | `v`, `c` (Cache, Code) | `d` (Data, System) |
 |---|---|---|
-| Write | buffered; synced every 1 MB or 5 s, and at seal | appended at once; synced by the store's thread within 1 s (group commit), and at exit |
-| `put` returns `Stored` | when queued | when appended (the OS or FatFS's buffer holds it) |
-| Power loss | loses the unsynced tail | loses at most the last second of Data |
+| Write | buffered; synced every 1 MB or 5 s, and at seal | appended and synced (`f_sync`, `sync_data`) before `put` returns `Stored` |
+| Power loss | loses the unsynced tail | loses nothing that returned `Stored` |
 | A bad record at open | the log's tail is cut there | the scan stops there; earlier records stay |
 
-- **Why not a sync per put:** a synced append costs 68–132 ms on the desktop (measured), on the page thread. On flash it is 3.5 erases a put, and `localStorage` rewrites its whole area (up to 64 KB) on every changed `setItem`.
-- **Coalescing:** within the 1 s window, a second put of the same Data key replaces the first in the queue, so only the last is written.
-- **Wear budget on flash:** about 1000 sectors × 100 000 cycles is 10⁸ erases. Five years is then 0.6 erases a second on average, which is about 2.5 KB/s of synced writes. One 64 KB `localStorage` area rewritten every second is 16 erases a second and wears the partition out in about 70 days. Coalescing per key per second caps one busy key at that rate. Today's per-put `f_close` has no cap at all.
+- **This is the brief's rule and today's behaviour on the boards**, where every put ends in `f_close`. A synced append is 3.5 sector writes on flash and 8.2 on SD (`fatsim`), against 6–8 and 9–12 for a `FolderStore` put.
+- **System puts always sync first.** `TieredStore::stamp` hands out stamps right after putting the mark. If the mark were lost while later entries survived, a boot would reissue stamps, and a stale copy could win across tiers.
+- **Owner decision, desktop:** a synced append costs 68–132 ms there (measured). The page thread waits for that on every changed `localStorage.setItem`. The other choice is a group commit within 1 s on the store's thread: a power cut, not a crash, would then lose up to a second of Data. That is still better than today, where the desktop never syncs at all.
+- **Flash wear.**
+  - About 1000 sectors × 100 000 cycles is 10⁸ erases; five years is then 0.6 erases a second on average, or about 2.5 KB/s of synced writes.
+  - `localStorage` rewrites its whole area (up to 64 KB) on every changed `setItem`. One area rewritten every second is 16 erases a second: the partition would wear out in about 70 days, today as with the pack.
+  - A byte-rate budget on the flash tier bounds it: Data puts beyond about 2.5 KB/s averaged over a minute (burst 256 KB) are held, the latest value per key, and written when the budget allows. A held put returns `Stored` without being durable yet. This is the one exception to the rule above, and it applies to the flash tier only.
 - **Corruption:** a damaged `v` or `c` log is dropped and rebuilt as a cache. A damaged `d` log keeps every record before the first bad CRC.
 - **FAT has no journal.** A power cut inside a sync can still damage the FAT or a directory entry, as it can in `FolderStore`'s rename today. The pack makes that window shorter (one append and its directory entry, against create, write and rename), not zero.
 
@@ -318,12 +322,16 @@ The flash tier: FAT12 over wear levelling, 4 KB sectors and clusters, 4 MiB, val
   2. Delete the other files on the store's thread, a few per call, since on SD each delete is a directory search.
   3. Write a `migrated` marker in `pack`.
 - Cache and Code entries are not moved; they are rebuilt on use.
+- **A power cut mid-migration** leaves some Data in both places and no marker, so the next open runs the step again.
+  - A folder entry is copied only if the pack has no value for the key, or an older stamp: `TieredStore`'s 12-byte header carries one in both.
+  - A folder file is deleted only after the `d` log holding its copy is synced.
+  - So a rerun never overwrites a newer pack value with the folder's older one.
 
 ## 4. Cheaper steps
 
 ### A. Write-behind for the Cache class
 
-- **Shape:** `PackStore`'s thread model applied to the `FolderStore` tier today: a wrapper like `ThreadStore` whose Cache puts return before the write.
+- **Shape:** `PackStore`'s thread model applied to the `FolderStore` tier today: a wrapper like `ThreadStore` whose Cache puts return before the write. The `FolderStore` is built on the worker, so its open scan runs there too. That takes the first start's 8–20 s at 1000 files (163 s at 5000) off the page thread. Until the scan ends, gets answer `Missing` instead of waiting.
 - **Reads overtake queued writes.** The wrapper's pending map (key to `Arc<[u8]>`, plus pending removes) answers `get` and `pin` of queued keys on the caller's side. The worker serves reads before queued writes, so a page's cache lookups never wait behind its own cache fills.
 - **What a put returns before its write:**
   - `Stored` if it fits the pending bound (8 MB on the desktop);
@@ -353,7 +361,9 @@ The flash tier: FAT12 over wear levelling, 4 KB sectors and clusters, 4 MiB, val
 
 ## 5. Recommendation
 
-1. **Write-behind for the Cache class, on the desktop:** about 1 s per cache-heavy page load off the page thread (120 puts × 7.5–12 ms), small and local. Build it with reads overtaking writes, or it slows every cache lookup instead.
+1. **Write-behind for the Cache class, on the desktop:**
+   - About 1 s per cache-heavy page load comes off the page thread (120 puts × 7.5–12 ms), and the start's open scan moves to the worker (8–163 s measured). The first read of each entry still pays 26–66 ms until the pack lands.
+   - The change is small and local. Build it with reads overtaking writes, or it slows every cache lookup instead.
 2. **Measure the SD on a P4 with a card:** mount and 100 gets at 1000 files, and whether the index survives a reboot (the `lstat` question). It is two numbers and a log line, no code.
 3. **The pack tier (ADR 0028).**
    - The desktop's numbers justify it on their own:
@@ -367,5 +377,9 @@ The flash tier: FAT12 over wear levelling, 4 KB sectors and clusters, 4 MiB, val
 ## Reproducing
 
 `tools/store-measure` (not a workspace member, no CI):
-- `win`: a crate that includes `blob.rs`, `folder_store.rs` and `tiered_store.rs` by path. Its modes are in `main.rs`; PR #155's `store_bench` is copied in unchanged but for its imports.
+- `win`: a crate that includes `blob.rs`, `folder_store.rs` and `tiered_store.rs` by path. Its modes are in `main.rs`:
+  - `patterns 1`, `2` and `3` give the first table (plain patterns and the layer; lead bytes and classes; the steps and the two-write cases);
+  - `moved` and `mount` give the open tables;
+  - `followup` gives the first reads and the pack;
+  - PR #155's `store_bench` is copied in unchanged but for its imports (`pr155`).
 - `fatsim`: `build.sh` fetches ESP-IDF v5.5.5's `components/fatfs/src` and builds `sim.c` over a counting RAM disk (in a Linux container: `gcc -O2`). The settings are in `sdkconfig.h`.

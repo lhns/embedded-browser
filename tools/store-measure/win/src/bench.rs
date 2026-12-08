@@ -20,7 +20,8 @@ fn split_write(p: &Path, d: &[u8], sync: bool) {
     if sync { f.sync_all().unwrap(); }
 }
 
-pub fn run() {
+/// The write patterns of section 1, interleaved; `set` 1, 2 or 3 picks the table.
+pub fn run(set: u8) {
     // args: DIR N
     let root = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| std::env::temp_dir().to_string_lossy().into()))
         .join(format!("eb-wb-{}", std::process::id()));
@@ -30,8 +31,27 @@ pub fn run() {
     let mk = |name: &str| { let d = root.join(name); fs::create_dir_all(&d).unwrap(); d };
 
     let mut variants: Vec<(&str, Op)> = Vec::new();
-    // steps of the 2-writes+rename pattern, lead 0x00 vs 0x01: create, write 1, write 2, close, rename
     static mut STEPS: [[f64; 5]; 2] = [[0.0; 5]; 2];
+    if set == 1 {
+        // section 1's first table: plain patterns, FolderStore, TieredStore, sync_all
+        { let d = mk("a"); variants.push(("A fs::write new", Box::new(move |i, v, _| fs::write(d.join(format!("k.{i:06}")), v).unwrap()))); }
+        { let d = mk("b"); variants.push(("B write tmp, rename to new", Box::new(move |i, v, _| { let t = d.join(format!("~k.{i:06}")); fs::write(&t, v).unwrap(); fs::rename(t, d.join(format!("k.{i:06}"))).unwrap(); }))); }
+        { let d = mk("c"); variants.push(("C write tmp, rename over existing", Box::new(move |i, v, pre| { let p = d.join(format!("k.{i:06}")); if pre { fs::write(&p, b"old").unwrap(); return; } let t = d.join(format!("~k.{i:06}")); fs::write(&t, v).unwrap(); fs::rename(t, p).unwrap(); }))); }
+        { let d = mk("d"); variants.push(("D 2 writes tmp (lead 0x01), rename to new", Box::new(move |i, v, _| { let t = d.join(format!("~k.{i:06}")); split_write(&t, v, false); fs::rename(t, d.join(format!("k.{i:06}"))).unwrap(); }))); }
+        { let d = mk("g"); variants.push(("G write tmp + sync_all, rename", Box::new(move |i, v, _| { let t = d.join(format!("~k.{i:06}")); let mut f = File::create(&t).unwrap(); f.write_all(v).unwrap(); f.sync_all().unwrap(); drop(f); fs::rename(t, d.join(format!("k.{i:06}"))).unwrap(); }))); }
+        { let d = mk("fs"); let mut s = FolderStore::new(&d, 64 << 30).with_max_entries(n + 10); variants.push(("H FolderStore::put Cache", Box::new(move |i, v, _| { assert!(s.put(&format!("k.{i:06}"), v, Class::Cache).stored()); }))); }
+        { let d = mk("ts"); let mut s = TieredStore::new(vec![Box::new(FolderStore::new(&d, 64 << 30).with_max_entries(n + 10))]); variants.push(("J TieredStore[Folder]::put Cache", Box::new(move |i, v, _| { assert!(s.put(&format!("k.{i:06}"), v, Class::Cache).stored()); }))); }
+        { let d = mk("onew"); variants.push(("K lead byte joined, one write, rename", Box::new(move |i, v, _| { let t = d.join(format!("~k.{i:06}")); let mut b = Vec::with_capacity(v.len() + 1); b.push(1); b.extend_from_slice(v); fs::write(&t, &b).unwrap(); fs::rename(t, d.join(format!("k.{i:06}"))).unwrap(); }))); }
+    }
+    if set == 2 {
+        // lead bytes and classes
+        fn lead(d: &Path, i: usize, v: &[u8], b: u8) { let t = d.join(format!("~k.{i:06}")); let mut f = File::create(&t).unwrap(); f.write_all(&[b]).unwrap(); f.write_all(v).unwrap(); drop(f); fs::rename(t, d.join(format!("k.{i:06}"))).unwrap(); }
+        for b in [0u8, 1, 2, 3, 0x45] { let d = mk(&format!("lead{b}")); let name: &'static str = Box::leak(format!("D lead byte {b:#04x}, 2 writes, rename").into_boxed_str()); variants.push((name, Box::new(move |i, v, _| lead(&d, i, v, b)))); }
+        for (c, cn) in [(Class::Cache, "Cache"), (Class::Code, "Code"), (Class::Data, "Data")] { let d = mk(cn); let mut s = FolderStore::new(&d, 64 << 30).with_max_entries(n + 10); let name: &'static str = Box::leak(format!("H FolderStore::put {cn}").into_boxed_str()); variants.push((name, Box::new(move |i, v, _| { assert!(s.put(&format!("k.{i:06}"), v, c).stored()); }))); }
+        { let d = mk("ts2"); let mut s = TieredStore::new(vec![Box::new(FolderStore::new(&d, 64 << 30).with_max_entries(n + 10))]); variants.push(("J TieredStore[Folder]::put Cache", Box::new(move |i, v, _| { assert!(s.put(&format!("k.{i:06}"), v, Class::Cache).stored()); }))); }
+    }
+    if set == 3 {
+    // steps of the 2-writes+rename pattern, lead 0x00 vs 0x01: create, write 1, write 2, close, rename
     for (si, b) in [(0usize, 0u8), (1, 1)] { let d = mk(&format!("st{b}")); let name: &'static str = Box::leak(format!("S steps lead {b:#04x}").into_boxed_str()); variants.push((name, Box::new(move |i, v, _| {
         let t = d.join(format!("~k.{i:06}")); let mut ts = [Instant::now(); 6];
         let mut f = File::create(&t).unwrap(); ts[1] = Instant::now();
@@ -45,6 +65,7 @@ pub fn run() {
     { let d = mk("two0nr"); variants.push(("R lead 0x00, 2 writes, no rename", Box::new(move |i, v, _| { let p = d.join(format!("k.{i:06}")); let mut f = File::create(&p).unwrap(); f.write_all(&[0]).unwrap(); f.write_all(v).unwrap(); }))); }
     { let d = mk("two0nz"); variants.push(("T lead 0x00 then 0x45.., 2 writes, rename", Box::new(move |i, v, _| { let t = d.join(format!("~k.{i:06}")); let mut f = File::create(&t).unwrap(); f.write_all(&[0]).unwrap(); f.write_all(b"EBT1xxxxxxxx").unwrap(); f.write_all(v).unwrap(); drop(f); fs::rename(t, d.join(format!("k.{i:06}"))).unwrap(); }))); }
     { let d = mk("zz"); variants.push(("U 00 00 start, one write, rename", Box::new(move |i, v, _| { let t = d.join(format!("~k.{i:06}")); let mut x = vec![0u8, 0, 0, 0]; x.extend_from_slice(&v[4.min(v.len())..]); fs::write(&t, x).unwrap(); fs::rename(t, d.join(format!("k.{i:06}"))).unwrap(); }))); }
+    }
     // pre-populate for the "over existing" variants
     for (name, op) in variants.iter_mut() { if name.contains("existing") { for i in 0..n { op(i, b"", true); } } }
     let mut tot = vec![Duration::ZERO; variants.len()];
@@ -71,7 +92,7 @@ pub fn run() {
         println!("{name:45} {:7.2} ms/put   3K {:6.2}  24K {:6.2}  200K {:6.2}", tot[vi].as_secs_f64() * 1e3 / n as f64,
             b[0].as_secs_f64()*1e3/cnt[0], b[1].as_secs_f64()*1e3/cnt[1], b[2].as_secs_f64()*1e3/cnt[2]);
     }
-    unsafe { for si in 0..2 { let st = STEPS[si]; println!("steps lead {si}: create {:.2} write1 {:.2} write2 {:.2} close {:.2} rename {:.2} ms", st[0]/n as f64, st[1]/n as f64, st[2]/n as f64, st[3]/n as f64, st[4]/n as f64); } }
+    if set == 3 { unsafe { for si in 0..2 { let st = STEPS[si]; println!("steps lead {si}: create {:.2} write1 {:.2} write2 {:.2} close {:.2} rename {:.2} ms", st[0]/n as f64, st[1]/n as f64, st[2]/n as f64, st[3]/n as f64, st[4]/n as f64); } } }
     let _ = fs::remove_dir_all(&root);
 }
 
