@@ -4,8 +4,10 @@
 
 #[path = "../../shared-real/app.rs"]
 mod app;
+#[path = "../../shared-real/p4_budget.rs"]
+mod p4_budget;
 
-use embedded_browser::Config;
+use embedded_browser::{Config, Limits};
 use embedded_browser_esp::touch::Gt911;
 use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
 use esp_idf_svc::hal::peripherals::Peripherals;
@@ -24,10 +26,16 @@ fn main() {
     .expect("touch I2C");
     app::run(app::Board {
         name: "p4-function-ev-real",
-        // The P4 tier: the core's defaults (12 MB engine heap, docs/m1/heap.md).
+        // The P4 tier: the core's defaults with the page budget of the PSRAM left
+        // (shared-real/p4_budget.rs).
         config: Config {
             width: 1024,
             height: 600,
+            strip_margin: p4_budget::STRIP_MARGIN,
+            limits: Limits {
+                page_heap: p4_budget::PAGE_HEAP,
+                ..Limits::default()
+            },
             ..Config::default()
         },
         bounce_rows: 16,

@@ -5,13 +5,15 @@
 
 use std::time::{Duration, Instant};
 
-use embedded_browser::{Browser, Config, LoadStatus};
+use embedded_browser::{Browser, Config, Limits, LoadStatus};
 use embedded_browser_esp::{EspNet, EspNetConfig, HeapReport, spawn_psram};
 use esp_idf_svc::eth::{BlockingEth, EspEth, EthDriver};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::sys;
 
+#[path = "../../shared-real/p4_budget.rs"]
+mod p4_budget;
 #[path = "../../shared-qemu/tls.rs"]
 mod tls;
 
@@ -38,9 +40,17 @@ fn main() {
 fn run() {
     let mut net = EspNet::new(EspNetConfig::default()).expect("start HTTP workers");
     tls::probe(&mut net, &tls::URLS);
+    // After the engine stack, EspNet's workers and the TLS fetches (their buffers freed): what
+    // the page budget's arithmetic takes before the page (shared-real/p4_budget.rs).
+    println!("eb: heap after tls: {}", HeapReport::now());
     let config = Config {
         width: WIDTH,
         height: HEIGHT,
+        strip_margin: p4_budget::STRIP_MARGIN,
+        limits: Limits {
+            page_heap: p4_budget::PAGE_HEAP,
+            ..Limits::default()
+        },
         ..Config::default()
     };
     let mut browser = Browser::new(config, net);
