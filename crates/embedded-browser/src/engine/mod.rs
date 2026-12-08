@@ -144,7 +144,7 @@ pub(crate) struct Engine {
     #[cfg(test)]
     cut_walks: usize,
     /// What the facade held charged after the last host call (page terms and script charge),
-    /// and each cut check that then counted more (`ledger_rises`).
+    /// and each cut check after one (`ledger_checks`).
     #[cfg(test)]
     held_at_host: usize,
     #[cfg(test)]
@@ -528,7 +528,13 @@ impl Engine {
     /// The cut checks that counted more than the facade held after the host call before them:
     /// (held, counted).
     #[cfg(test)]
-    pub fn ledger_rises(&self) -> &[(usize, usize)] {
+    pub fn ledger_rises(&self) -> Vec<(usize, usize)> {
+        self.rises.iter().copied().filter(|(h, l)| l > h).collect()
+    }
+
+    /// Each cut check after a host call: what the facade held, what the check counted.
+    #[cfg(test)]
+    pub fn ledger_checks(&self) -> &[(usize, usize)] {
         &self.rises
     }
 

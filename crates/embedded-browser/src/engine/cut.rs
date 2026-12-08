@@ -303,7 +303,7 @@ impl Engine {
         #[cfg(test)]
         {
             let held = std::mem::take(&mut self.held_at_host);
-            if held > 0 && self.ledger > held {
+            if held > 0 {
                 self.rises.push((held, self.ledger));
             }
         }

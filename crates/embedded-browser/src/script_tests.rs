@@ -1783,7 +1783,7 @@ fn big_ledger_of(f: impl Fn(&mut dyn Dom, NodeHandle) + 'static) -> (usize, Vec<
     let empty = with_dom_config(config, page, |_, _| {});
     (
         b.engine.ledger() - empty.engine.ledger(),
-        b.engine.ledger_rises().to_vec(),
+        b.engine.ledger_rises(),
     )
 }
 
@@ -1908,40 +1908,66 @@ fn runs_of_text_that_blitz_wraps_are_charged_their_anonymous_blocks() {
     assert!(flex >= inline + 1000 * 2500, "{flex} {inline}");
 }
 
+/// What the facade held after a host that runs `f` on `<div id=d>` and what the check after it
+/// counted, at a page heap it fits.
+fn held_and_counted(f: impl Fn(&mut dyn Dom, NodeHandle) + 'static) -> (usize, usize) {
+    let mut config = Config::default();
+    config.limits.page_heap = 64 << 20;
+    let b = with_dom_config(
+        config,
+        "<div id=d>start</div><script>s</script>",
+        move |cx, _| {
+            let d = &mut *cx.dom;
+            let div = d.element_by_id("d").unwrap();
+            f(d, div);
+        },
+    );
+    b.engine.ledger_checks()[0]
+}
+
 #[test]
 fn the_facade_charges_anonymous_blocks_before_the_check_counts_them() {
-    let hide = |d: &mut dyn Dom| {
+    // Each shape with its text and without: what the text adds at the check, the facade held
+    // before it. (Inserted elements themselves are charged their weight only by the check.)
+    fn hide(d: &mut dyn Dom) -> NodeHandle {
         let h = d.create_element("span").unwrap();
         d.set_attr(h, "hidden", "").unwrap();
         h
-    };
-    let cases: Vec<OnDiv> = vec![
+    }
+    type Shape = fn(&mut dyn Dom, NodeHandle, &'static str);
+    let shapes: [Shape; 4] = [
         // Runs between empty `div`s.
-        Box::new(|d, div| {
+        |d, div, text| {
             for _ in 0..300 {
-                let t = d.create_text("run").unwrap();
-                d.insert_before(div, t, None).unwrap();
+                if !text.is_empty() {
+                    let t = d.create_text(text).unwrap();
+                    d.insert_before(div, t, None).unwrap();
+                }
                 let e = d.create_element("div").unwrap();
                 d.insert_before(div, e, None).unwrap();
             }
-        }),
+        },
         // Runs between hidden elements, then a block-level child.
-        Box::new(move |d, div| {
+        |d, div, text| {
             for _ in 0..300 {
-                let t = d.create_text("run").unwrap();
-                d.insert_before(div, t, None).unwrap();
+                if !text.is_empty() {
+                    let t = d.create_text(text).unwrap();
+                    d.insert_before(div, t, None).unwrap();
+                }
                 let h = hide(d);
                 d.insert_before(div, h, None).unwrap();
             }
             let e = d.create_element("div").unwrap();
             d.insert_before(div, e, None).unwrap();
-        }),
+        },
         // The same built apart and copied in.
-        Box::new(move |d, div| {
+        |d, div, text| {
             let w = d.create_element("div").unwrap();
             for _ in 0..300 {
-                let t = d.create_text("run").unwrap();
-                d.insert_before(w, t, None).unwrap();
+                if !text.is_empty() {
+                    let t = d.create_text(text).unwrap();
+                    d.insert_before(w, t, None).unwrap();
+                }
                 let h = hide(d);
                 d.insert_before(w, h, None).unwrap();
             }
@@ -1949,21 +1975,31 @@ fn the_facade_charges_anonymous_blocks_before_the_check_counts_them() {
             d.insert_before(w, e, None).unwrap();
             let c = d.clone_node(w, true).unwrap();
             d.insert_before(div, c, None).unwrap();
-        }),
-        // Text set into a flex container's children.
-        Box::new(move |d, div| {
+        },
+        // Runs in a flex container.
+        |d, div, text| {
             d.set_attr(div, "style", "display:flex").unwrap();
             for _ in 0..300 {
-                let t = d.create_text("run").unwrap();
-                d.insert_before(div, t, None).unwrap();
+                if !text.is_empty() {
+                    let t = d.create_text(text).unwrap();
+                    d.insert_before(div, t, None).unwrap();
+                }
                 let h = hide(d);
                 d.insert_before(div, h, None).unwrap();
             }
-        }),
+        },
     ];
-    for (i, f) in cases.into_iter().enumerate() {
-        let (_, rises) = big_ledger_of(f);
-        assert!(rises.is_empty(), "case {i}: {rises:?}");
+    for (i, shape) in shapes.into_iter().enumerate() {
+        let (held, counted) = held_and_counted(move |d, div| shape(d, div, "run"));
+        let (held0, counted0) = held_and_counted(move |d, div| shape(d, div, ""));
+        assert!(
+            held - held0 >= counted - counted0,
+            "case {i}: held {held} - {held0}, counted {counted} - {counted0}"
+        );
+        assert!(
+            counted - counted0 >= 300 * 2500,
+            "case {i}: {counted} - {counted0}"
+        );
     }
 }
 
