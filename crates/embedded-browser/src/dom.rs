@@ -923,22 +923,26 @@ impl DomFacade<'_> {
         before: Option<NodeId>,
         moving: &[(NodeId, bool, usize, usize)],
     ) -> usize {
-        let Some(p) = self.doc.get_node(pid) else {
+        if moving.iter().all(|m| m.1) {
+            return 0;
+        }
+        let doc: &BaseDocument = self.doc;
+        let Some(p) = doc.get_node(pid) else {
             return 0;
         };
         let at = before
             .and_then(|b| p.children.iter().position(|&c| c == b))
             .unwrap_or(p.children.len());
-        let (left, right) = (p.children[..at].to_vec(), p.children[at..].to_vec());
+        let (left, right) = p.children.split_at(at);
         let mut total = 0;
         for &(c, was, _, _) in moving {
             if was {
                 continue;
             }
-            let text = self.doc.get_node(c).and_then(|n| n.text_data());
+            let text = doc.get_node(c).and_then(|n| n.text_data());
             total += match text {
-                Some(t) => self.st.bound.text(self.doc, pid, &left, &right, &t.content),
-                None => self.st.bound.subtree(self.doc, pid, c),
+                Some(t) => self.st.bound.text(doc, pid, left, right, &t.content),
+                None => self.st.bound.subtree(doc, pid, c),
             };
         }
         total
@@ -1070,6 +1074,7 @@ impl DomFacade<'_> {
         };
         // A recount on the way counts the new nodes in the tree (or under a detached root).
         let Ok(counted) = self.room_for_in_tree(cost + laid, true) else {
+            self.st.bound.forget();
             let mut m = self.doc.mutate();
             for c in new {
                 m.remove_and_drop_node(c);
@@ -1503,8 +1508,11 @@ impl Dom for DomFacade<'_> {
                     .filter(|m| !m.1)
                     .map(|&(_, _, cost, written)| (2 * written).saturating_sub(cost))
                     .sum::<usize>();
-            if extra > 0 {
-                self.room_for(extra)?;
+            if extra > 0
+                && let Err(e) = self.room_for(extra)
+            {
+                self.st.bound.forget();
+                return Err(e);
             }
         }
         {
@@ -1564,8 +1572,11 @@ impl Dom for DomFacade<'_> {
                     } else {
                         0
                     };
-                if grown > 0 {
-                    self.room_for(grown)?;
+                if grown > 0
+                    && let Err(e) = self.room_for(grown)
+                {
+                    self.st.bound.forget();
+                    return Err(e);
                 }
                 // Connected text is counted by the next cut check; until then it is fresh.
                 if connected {

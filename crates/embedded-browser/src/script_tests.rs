@@ -1981,6 +1981,42 @@ fn text_a_script_writes_is_charged_its_layout_before_the_next_check() {
 }
 
 #[test]
+fn a_refused_text_write_is_bounded_again_when_retried() {
+    // Refused twice while JS holds the room (the second refusal recounts nothing), then
+    // written once JS lets go: the check after it counts no more than the facade held.
+    let mut config = Config::default();
+    config.limits.page_heap = 32 << 20;
+    let refused = Rc::new(RefCell::new(0));
+    let r = refused.clone();
+    let host = metered(move |cx, m| {
+        let d = &mut *cx.dom;
+        let t = d.first_child(d.element_by_id("d").unwrap()).unwrap();
+        let word = "x".repeat(64 << 10);
+        let held = m.limit() - (4 << 20);
+        m.add(held);
+        for _ in 0..2 {
+            if d.set_text(t, &word).is_err() {
+                *r.borrow_mut() += 1;
+            }
+        }
+        m.sub(held);
+        d.set_text(t, &word).unwrap();
+    });
+    let b = open(
+        config,
+        SiteNet::default().page(URL, "<div id=d>start</div><script>s</script>"),
+        host,
+        URL,
+    );
+    assert_eq!(*refused.borrow(), 2);
+    assert!(
+        b.engine.ledger_rises().is_empty(),
+        "{:?}",
+        b.engine.ledger_rises()
+    );
+}
+
+#[test]
 fn set_text_on_an_element_is_all_or_nothing() {
     let page = "<div id=d><p>one</p><p>two</p><p>three</p><p>four</p></div><script>s</script>";
     let (res, kids) = on_small(page, |d| {

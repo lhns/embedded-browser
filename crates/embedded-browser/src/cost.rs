@@ -1126,6 +1126,16 @@ impl WriteBound {
 
     /// Where text in `parent` sits; `None` if it is not shown (below `display: none`, or in an
     /// element the UA sheet hides).
+    /// After a write was refused that the bound had counted: forget what it marked as charged
+    /// (glyphs, lines, the most a block grew), so the write charges them again when it is
+    /// retried. Later writes are charged more until the next check, never less.
+    pub fn forget(&mut self) {
+        self.most = 0;
+        self.lines.clear();
+        self.fonts.clear();
+        self.glyphs = false;
+    }
+
     fn context(doc: &BaseDocument, parent: NodeId) -> Option<Context> {
         let mut ctx = Context {
             block: None,
