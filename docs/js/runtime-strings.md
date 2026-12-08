@@ -210,7 +210,7 @@ The owner chose design 1 (2026-12-07). Fork `lhns/quickjs-ng` `0811630` and `lhn
 
 ## Design 2, built and measured
 
-Fork `lhns/quickjs-ng` `4b3bf47` and `lhns/rquickjs` `37368615`, branches `string-atom-reuse` (the change `bfaaedc` merged with `embedded-browser-patches`; ADR 0009 amendment).
+Fork `lhns/quickjs-ng` `62a9319` and `lhns/rquickjs` `4cd79e28`, branches `string-atom-reuse` (the change `bfaaedc` merged with `embedded-browser-patches`; ADR 0009 amendment).
 
 **Where it pays, from the census.** The census dumps (device-like build, at the peak) record each string's allocation sequence number, atoms included. A value can share an atom only if the atom already existed when the value was made. Counting those values at their tight size, at 125 / 500 entities:
 - JSON.parse values: 0.055 / 0.098 MB (`'demo'`, `'device'`, `'on'`, `'off'`, ULIDs; nearly all from WebSocket messages);
@@ -236,7 +236,7 @@ So the hook sits where a string is made from bytes and the bytes are at hand: JS
 | 500, design 2 | **24.30** (−0.156) | **23.75** (−0.156) | 25.35 | 23.81 / 23.40 | 15.01 |
 
 - **Against the stop rule (under 0.08 MB at the peak):** 0.093 MB at 125 entities (23.4364 → 23.3437 MB, replay at four decimals) and 0.156 at 500. On main before #143 (`ffa467b`) it measured 0.095 / 0.16.
-- **On top of design 3** (PR #144), which already makes listener types atoms: 23.28 → 23.22 MB (−0.062) at 125 and 24.27 → 24.14 (−0.125) at 500. Both together against main: −0.215 / −0.312 MB. **At 125 entities design 2's own share is under the 0.08 bar once design 3 is in.**
+- **On top of design 3** (#144, merged; main `917a391` against this branch merged with it, at 25 / 26 MB): TLSF peak 23.28 → 23.22 MB (−0.062) at 125 entities and 24.27 → 24.14 (−0.124) at 500; at rest 22.93 → 22.87 and 23.69 → 23.58. Floors: being measured. J2 peaks byte-identical. Both designs together against main before them: −0.215 / −0.312 MB. At 125 entities design 2's own share is under the 0.08 bar once design 3 is in; the owner took it for the floors and the concatenation fix.
 - **Reading QuickJS's own counts after this change:** `JS_ComputeMemoryUsage` counts an atom's string under atoms and leaves it out of `str_count` / `str_size`, and the census counts it as an atom too. A value that now shares an atom's string therefore moves from the strings row to the atoms row (it is no longer counted at all, since the atom was already counted). The strings rows of the census and of ha-fit's census line fall by more than the bytes saved; compare TLSF or requested bytes, not those rows.
 - **Floors:** 24.5 MB at 125 entities and 25.5 at 500, one 0.5 MB step under main's 25 / 26 (the search of ha-fit.md, `--jobs 4`; one step below fails at both sizes).
 - **Checks:** nodes 5 996 / 6 170, refused 0, problems 0, the push and the dialog.
