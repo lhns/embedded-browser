@@ -234,7 +234,7 @@ Host only, plus one Blitz accessor (ADR 0009, amendment "a constructed sheet's r
 | 500, design 3 | **24.27** (−0.19) | **23.71** (−0.20) | 25.40 | 23.78 / 23.35 | 14.96 |
 
 - **On main before #143** (`ffa467b`, floors 25.5 / 26.5) the same change measured −0.17 / −0.21 MB at the TLSF peak.
-- **Floors:** being measured.
+- **Floors:** 24.5 MB at 125 entities and 25.5 at 500, one 0.5 MB step under main's 25 / 26 (the search of ha-fit.md, `--jobs 4`; one step below fails at both sizes).
 - **The census at rest (125 entities, first version):** host-made values fall from 0.200 to 0.037 MB (`replaceSync` 0.123 and `addEventListener` 0.040 gone), while `[Symbol.replace]` results grow by 0.104 MB; the built version removes those too (the table above).
 - **Checks:** nodes 5 996 / 6 170, refused 0, problems 0, the push and the dialog, as before.
 - **J2 corpus** (bench, wasm32, lazy bodies): peaks and ends byte-identical to main (peaks: dashboard 272 761, Tasmota 352 797, ESPHome 272 627, htmx 781 167).
