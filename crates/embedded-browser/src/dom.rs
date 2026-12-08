@@ -784,12 +784,7 @@ impl DomFacade<'_> {
         for &i in &ids {
             self.st.note_slot(i);
             if let Some(n) = self.doc.get_node(i) {
-                // A text node a script made carries its laid-out weight while connected
-                // (`cost::script_text_unit`), counted with its written bytes.
-                let unit = n
-                    .text_data()
-                    .map_or(0, |t| cost::script_text_unit(&t.content) / 2);
-                let w = written_of(n) + unit;
+                let w = written_of(n);
                 if w > 0 {
                     self.st.written.insert(i, w);
                 }
@@ -840,10 +835,95 @@ impl DomFacade<'_> {
             return;
         }
         let (was, cost, written) = self.measure(id);
+        // Text on both sides becomes adjacent: the next check charges the second.
+        let gap = self.gap_unit(id);
         self.doc.mutate().remove_node(id);
+        self.st.fresh += gap;
         self.st.roots.push(id);
         self.moved(id, was, cost, written);
         self.st.mutated = true;
+    }
+
+    /// The units (`cost::text_units`) that inserting `moving` (with whether each was connected)
+    /// into connected `pid` before `before` adds.
+    fn join_units(
+        &self,
+        pid: NodeId,
+        before: Option<NodeId>,
+        moving: &[(NodeId, bool, usize, usize)],
+    ) -> usize {
+        let Some(p) = self.doc.get_node(pid) else {
+            return 0;
+        };
+        let is_moving = |c: &NodeId| moving.iter().any(|m| m.0 == *c);
+        let at = before.and_then(|b| p.children.iter().position(|&c| c == b));
+        let text_of = |id: NodeId| self.doc.get_node(id).and_then(|n| n.text_data());
+        let is_comment =
+            |id: NodeId| (self.doc.get_node(id)).is_some_and(|n| matches!(n.data, NodeData::Comment { .. }));
+        // Whether text precedes the insertion point (the moving nodes leave their places).
+        let mut after_text = p.children[..at.unwrap_or(p.children.len())]
+            .iter()
+            .rev()
+            .filter(|c| !is_moving(c) && !is_comment(**c))
+            .map(|&c| text_of(c).is_some())
+            .next()
+            .unwrap_or(false);
+        let mut units = 0;
+        for &(c, was, _, _) in moving {
+            if let Some(t) = text_of(c) {
+                if after_text {
+                    units += cost::script_text_unit(&t.content);
+                }
+                after_text = true;
+            } else if !is_comment(c) {
+                after_text = false;
+            }
+            units += if was {
+                self.gap_unit(c)
+            } else {
+                cost::text_units(self.doc, c)
+            };
+        }
+        // The first node after the insertion point that is not a comment.
+        let next = at.and_then(|i| {
+            p.children[i..]
+                .iter()
+                .find(|c| !is_moving(c) && !is_comment(**c))
+                .copied()
+        });
+        if after_text && let Some(t) = next.and_then(text_of) {
+            units += cost::script_text_unit(&t.content);
+        }
+        units
+    }
+
+    /// The text of the nearest sibling of `id` that is not a comment, before or after it, if
+    /// that sibling is a text node.
+    fn sibling_text(&self, id: NodeId, after: bool) -> Option<&str> {
+        let parent = self.doc.get_node(self.doc.get_node(id)?.parent?)?;
+        let i = parent.children.iter().position(|&c| c == id)?;
+        let mut sides = if after {
+            Box::new(parent.children[i + 1..].iter()) as Box<dyn Iterator<Item = &NodeId>>
+        } else {
+            Box::new(parent.children[..i].iter().rev())
+        };
+        sides
+            .find_map(|&c| {
+                let n = self.doc.get_node(c)?;
+                (!matches!(n.data, NodeData::Comment { .. })).then_some(n)
+            })?
+            .text_data()
+            .map(|t| t.content.as_str())
+    }
+
+    /// What taking connected `id` out of its parent adds at the next check: the unit of a text
+    /// node after it, once a text node before it makes them adjacent (`cost::text_units`).
+    fn gap_unit(&self, id: NodeId) -> usize {
+        if !self.connected(id) || self.sibling_text(id, false).is_none() {
+            return 0;
+        }
+        self.sibling_text(id, true)
+            .map_or(0, cost::script_text_unit)
     }
 
     /// A script element JS created becomes ready to run once it is connected and has a `src`
@@ -882,24 +962,6 @@ impl DomFacade<'_> {
             self.st.detached = (self.st.detached + 2 * new).saturating_sub(2 * old);
         }
         self.sync();
-        Ok(())
-    }
-
-    /// Move a text node's unit (`cost::script_text_unit`, halved as written bytes) from `old`
-    /// to `new`. A detached node's charge does not hold its unit (`created`): only its entry
-    /// changes, which it carries into the document when it joins.
-    fn charge_text_unit(
-        &mut self,
-        id: NodeId,
-        connected: bool,
-        old: usize,
-        new: usize,
-    ) -> Result<(), DomError> {
-        if connected {
-            return self.charge_written(id, old, new);
-        }
-        let w = self.st.written.entry(id).or_default();
-        *w = (*w + new).saturating_sub(old);
         Ok(())
     }
 
@@ -972,7 +1034,8 @@ impl DomFacade<'_> {
         if detached {
             self.st.detached += cost;
         } else {
-            self.st.fresh += cost.saturating_sub(2 * written);
+            // Parsed text is not adjacent to parsed text, but may be to text around it.
+            self.st.fresh += cost.saturating_sub(2 * written) + cost::text_units(self.doc, id);
             self.st.written_connected += written;
         }
         self.st.mutated = true;
@@ -1363,13 +1426,23 @@ impl Dom for DomFacade<'_> {
                 (c, was, cost, written)
             })
             .collect();
-        // Joining the document charges what a node's written bytes add to its detached charge
-        // (script-made text nodes' laid-out weight).
+        // Text that joins the document next to text: each such node is its own run in the
+        // layout (`cost::text_units`), charged as fresh until the next check counts it: a moved
+        // text node with text before it, the text after the insertion point if text ends the
+        // run, the subtrees' own adjacent text, and the text that becomes adjacent where a
+        // connected node leaves.
+        let units = if self.connected(pid) {
+            self.join_units(pid, before, &measured)
+        } else {
+            0
+        };
+        // Joining the document charges what a node's written bytes add to its detached charge.
         if self.connected(pid) {
-            let extra: usize = (measured.iter())
-                .filter(|m| !m.1)
-                .map(|&(_, _, cost, written)| (2 * written).saturating_sub(cost))
-                .sum();
+            let extra: usize = units
+                + (measured.iter())
+                    .filter(|m| !m.1)
+                    .map(|&(_, _, cost, written)| (2 * written).saturating_sub(cost))
+                    .sum::<usize>();
             if extra > 0 {
                 self.room_for(extra)?;
             }
@@ -1381,6 +1454,7 @@ impl Dom for DomFacade<'_> {
                 None => m.append_children(pid, &moving),
             }
         }
+        self.st.fresh += units;
         for (c, was, cost, written) in measured {
             self.moved(c, was, cost, written);
         }
@@ -1415,20 +1489,20 @@ impl Dom for DomFacade<'_> {
             NodeData::Text(t) => {
                 let (old, new) = (t.content.len(), text.len());
                 let connected = n.flags.is_in_document();
-                // The script text unit follows the text: whitespace and content differ.
-                let (was, now) = (
-                    cost::script_text_unit(&t.content) / 2,
-                    cost::script_text_unit(text) / 2,
-                );
-                if new > old {
-                    self.room_for(2 * (new - old))?;
-                }
-                if was != now {
-                    self.charge_text_unit(id, connected, was, now)?;
+                // A text node after text is its own run (`cost::text_units`): whitespace and
+                // content differ.
+                let unit = if connected && self.sibling_text(id, false).is_some() {
+                    cost::script_text_unit(text).saturating_sub(cost::script_text_unit(&t.content))
+                } else {
+                    0
+                };
+                let grown = 2 * new.saturating_sub(old) + unit;
+                if grown > 0 {
+                    self.room_for(grown)?;
                 }
                 // Connected text is counted by the next cut check; until then it is fresh.
                 if connected {
-                    self.st.fresh += 2 * new.saturating_sub(old);
+                    self.st.fresh += grown;
                 } else {
                     self.st.detached = (self.st.detached + 2 * new).saturating_sub(2 * old);
                 }
@@ -1444,7 +1518,7 @@ impl Dom for DomFacade<'_> {
                 // All or nothing: the new text node first, then the children go.
                 let kids: Vec<NodeId> = n.children.to_vec();
                 if n.flags.is_in_document() && !text.is_empty() {
-                    self.room_for(cost::script_text_unit(text) + 2 * text.len())?;
+                    self.room_for(2 * text.len())?;
                 }
                 let child = match text.is_empty() {
                     true => None,
