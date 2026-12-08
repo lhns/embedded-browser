@@ -15,6 +15,13 @@ svg = ["blitz-dom/svg", "blitz-paint/svg"]
 # for `shadow-heap`.
 js-web-components = ["embedded-browser-js/js-web-components"]
 js-shadow-dom = ["embedded-browser-js/js-shadow-dom"]
+# The P4's script features for the page-gap gate (tools/measure/page-gap-gate.py): modules, web
+# components and real Shadow DOM, so script-built pages measure as the device runs them.
+device-js = [
+    "embedded-browser/js-modules",
+    "embedded-browser-js/js-modules",
+    "embedded-browser-js/js-shadow-dom",
+]
 # `ha-fit` (docs/js/ha-fit.md): a recorded web app in the QuickJS host with the P4's script
 # features and web components, under a bisected page budget. Off so the heap-cap gate's binary
 # keeps its own features.

@@ -316,6 +316,12 @@ pub mod trace {
     }
 }
 
+/// The live bytes now, strip cache included: the device's heap reading for
+/// `Config::heap_used` (ADR 0026), as `heap-cap` and `ha-fit` run the page.
+pub fn used() -> usize {
+    TOTAL.load(Relaxed).max(0) as usize
+}
+
 /// Set the current phase; returns the previous one.
 pub fn set_phase(cat: Cat) -> Cat {
     CATS[PHASE.swap(cat as u8, Relaxed) as usize]

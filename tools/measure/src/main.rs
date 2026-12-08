@@ -109,7 +109,7 @@ fn speed(only: &[String]) {
         .zip(&html)
         .map(|(&&(name, tap), html)| Page { name, html, tap })
         .collect();
-    bench::run(&pages, &mut |line| println!("{line}"));
+    bench::run(&pages, Some(alloc::used), &mut |line| println!("{line}"));
 }
 
 /// Positional page arguments, or the corpus plus any fetched pages.
