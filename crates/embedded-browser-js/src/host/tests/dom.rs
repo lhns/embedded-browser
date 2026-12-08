@@ -528,12 +528,12 @@ fn a_log_appended_with_inner_html_stops_growing_and_the_page_keeps_running() {
     assert_eq!(state, ["360"]);
 }
 
-/// Thousands of tiny text nodes appended to one element (heap-cap's attached flood): each
-/// is charged an inline element's weight while connected, the flood ends in a `RangeError`,
-/// and when the cut drops the flood, what was charged for it goes too, so the JS limit never
-/// falls under what JS holds.
+/// Thousands of tiny text nodes appended to one element (heap-cap's attached flood): each is
+/// charged its run's weight and a bound on its layout as it is written, so the flood ends in a
+/// `RangeError` before its layout could pass the budget: the check after it keeps the page
+/// whole, and the JS limit never falls under what JS holds.
 #[test]
-fn an_attached_text_flood_is_refused_and_its_cut_gives_the_charge_back() {
+fn an_attached_text_flood_is_refused_before_its_layout_passes_the_budget() {
     let mut config = Config::default();
     config.limits.page_heap = 2 << 20;
     let mut p = Page::with_config(
@@ -549,8 +549,8 @@ fn an_attached_text_flood_is_refused_and_its_cut_gives_the_charge_back() {
     p.advance(1000);
     assert!(p.has("RangeError true"), "{:?}", p.lines());
     assert!(
-        p.b.element_by_id("embedded-browser-cut-short").is_some(),
-        "the flood was not cut"
+        p.b.element_by_id("embedded-browser-cut-short").is_none(),
+        "the flood was cut"
     );
     let meter = p.b.host().meter().unwrap();
     assert!(

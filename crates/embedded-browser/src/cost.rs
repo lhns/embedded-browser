@@ -1120,7 +1120,9 @@ impl WriteBound {
         self.glyphs = glyphs;
     }
 
-    fn context(doc: &BaseDocument, parent: NodeId) -> Context {
+    /// Where text in `parent` sits; `None` if it is not shown (below `display: none`, or in an
+    /// element the UA sheet hides).
+    fn context(doc: &BaseDocument, parent: NodeId) -> Option<Context> {
         let mut ctx = Context {
             block: None,
             wrap: Wrap::Spaces,
@@ -1129,20 +1131,26 @@ impl WriteBound {
         let mut styled = false;
         let mut n = doc.get_node(parent);
         while let Some(node) = n {
+            if ua_hidden(node) {
+                return None;
+            }
             if let Some(s) = node.primary_styles() {
+                let shown = shown_by(&s);
+                if matches!(shown, Shown::No) {
+                    return None;
+                }
                 if !styled {
                     styled = true;
                     ctx.wrap = if is_wide(&s) { Wrap::No } else { wrap_of(&s) };
                     ctx.font = Some(font_key(&s));
                 }
-                if matches!(shown_by(&s), Shown::Box) {
+                if ctx.block.is_none() && matches!(shown, Shown::Box) {
                     ctx.block = Some(node.id);
-                    break;
                 }
             }
             n = node.parent.and_then(|p| doc.get_node(p));
         }
-        ctx
+        Some(ctx)
     }
 
     /// The bound for a text node `text` joining connected `parent` between the siblings
@@ -1155,7 +1163,9 @@ impl WriteBound {
         right: &[NodeId],
         text: &str,
     ) -> usize {
-        let ctx = Self::context(doc, parent);
+        let Some(ctx) = Self::context(doc, parent) else {
+            return 0;
+        };
         let (l, r) = (
             run_next_to(doc, left.iter().rev(), ctx.wrap, true),
             run_next_to(doc, right.iter(), ctx.wrap, false),
@@ -1173,9 +1183,8 @@ impl WriteBound {
                 crate::dom::push_children(doc, n, &mut stack);
             }
         }
-        if bytes > 0 {
-            let block = Self::context(doc, parent).block;
-            *self.block(block) -= bytes as isize;
+        if bytes > 0 && let Some(ctx) = Self::context(doc, parent) {
+            *self.block(ctx.block) -= bytes as isize;
         }
     }
 
@@ -1196,7 +1205,9 @@ impl WriteBound {
         let Some(i) = kids.iter().position(|&k| k == node) else {
             return 0;
         };
-        let ctx = Self::context(doc, parent);
+        let Some(ctx) = Self::context(doc, parent) else {
+            return 0;
+        };
         let (l, r) = (
             run_next_to(doc, kids[..i].iter().rev(), ctx.wrap, true),
             run_next_to(doc, kids[i + 1..].iter(), ctx.wrap, false),
@@ -1207,13 +1218,21 @@ impl WriteBound {
     /// The bound for the text of a subtree that joins connected `parent` (its text between
     /// elements, which count as breaks; the subtree's own boxes as part of `parent`'s block).
     pub fn subtree(&mut self, doc: &BaseDocument, parent: NodeId, root: NodeId) -> usize {
-        let ctx = Self::context(doc, parent);
+        let Some(ctx) = Self::context(doc, parent) else {
+            return 0;
+        };
         let mut total = 0;
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {
             let Some(node) = doc.get_node(id) else {
                 continue;
             };
+            let hidden = node
+                .primary_styles()
+                .is_some_and(|s| matches!(shown_by(&s), Shown::No));
+            if hidden || ua_hidden(node) {
+                continue;
+            }
             let kids = &node.children;
             for (i, &k) in kids.iter().enumerate() {
                 if let Some(t) = doc.get_node(k).and_then(|n| n.text_data()) {
@@ -1269,6 +1288,17 @@ impl WriteBound {
         }
         bound
     }
+}
+
+/// An element the UA sheet hides, whatever styles it has yet: what a script puts in it is not
+/// laid out. (A page's CSS can show some of them; that text is counted at the next check.)
+fn ua_hidden(node: &Node) -> bool {
+    node.element_data().is_some_and(|e| {
+        matches!(
+            &*e.name.local,
+            "script" | "style" | "template" | "head" | "title" | "noscript"
+        )
+    })
 }
 
 /// The run of text without a break next to written text: from the siblings in `sides` (nearest
