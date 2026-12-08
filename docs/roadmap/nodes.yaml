@@ -1877,7 +1877,7 @@
   start: 2026-11-30
   end: 2026-11-30
   folded: []
-  overview: true
+  overview: false
   plain: "Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk."
   notes: "Done when: the corpus runs in the P4 QEMU through the core API with per-phase instruction counts, converted at 400 MHz and IPC 1.0-0.5 against H1's targets, and cross-p4 fails on a rise over a committed baseline. Result 2026-11-30 (estimates; H1 decides): full frames 327-491 M instructions (0.82-2.45 s; dashboard and article over 1 s even at IPC 1.0, all inside the 3 s fallback). Press re-raster: dashboard card 78 M (195-391 ms), links and headings 3-16 M (7-82 ms); before #36 textpage's press re-cut the page and redrew the whole screen (355 M), as in eng-defect-cut-note-recut. Drag: blit 0.8 M (2-4 ms) per frame; a frame that also rasterizes the entering band 15-46 M; mean 14-98 ms (article 10-20 fps). Loads 25-507 M; layout dominates text pages. Counts repeat within 0.1 %. Gate: +15 % and +0.5 M per step over boards/p4-function-ev/speed-baseline.toml. The emulator image uses malloc threshold 0: with the hardware's 256 bigpage exhausted internal RAM in QEMU, whose PSRAM shim lacks the internal reserve (plat-p4-malloc-threshold)."
 
@@ -1935,7 +1935,7 @@
   start: 2026-12-01
   end: 2026-12-01
   folded: []
-  overview: true
+  overview: false
   plain: "Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules."
   notes: "Done 2026-12-01 (P4 QEMU estimates; H1 decides). ADR 0015: exact, invisible (at most one RGB565 step, when the gate shows a gain) and visible (Config::paint_quality, exact by default) tiers. Effects page in the suite and baseline; transitions stepped to the end, gated per frame. Profile: blurred shadows 56 % of the effects frame and 62 % of a transition frame; gradients 8 %, opacity layers 1.5-3.6 %, text shadows 1.5 % (not optimised). Changes: restyled boxes with a shadow or outline that keep their place and outside ink repaint their border box only (invisible: 8476 px, max 1 step over 13 transition frames); Blitz c8f0e2a2 turns the shadow hole into a cross (invisible: 120 px on effects, 66 on a synthetic page, corpus unchanged); PaintQuality::Simplified drops shadows and makes transitions jump (own goldens). Effects transition frame about 118 to 26.7 M, effects frame 545 to 510 M, dashboard frame 421 to 385 M, card 48.2 to 34.9 M, simplified effects frame 206 M. Open: outer ring and corners of large blurs on first paint (would need porting vello's field plus a cache)."
 
@@ -3008,9 +3008,9 @@
   kind: "feature"
   state: "in-progress"
   outcome: "unrated"
-  evidence: ["PR #97", "PR #102", "PR #106", "PR #107", "PR #109", "PR #111", "PR #116", "docs/js/ha-stock-real-host.md", "docs/js/ha-fit.md", "PR #117", "PR #121", "PR #123", "PR #124", "PR #127", "PR #128", "PR #129", "PR #131", "PR #133", "PR #134"]
+  evidence: ["PR #97", "PR #102", "PR #106", "PR #107", "PR #109", "PR #111", "PR #116", "docs/js/ha-stock-real-host.md", "docs/js/ha-fit.md", "PR #117", "PR #121", "PR #123", "PR #124", "PR #127", "PR #128", "PR #129", "PR #131", "PR #133", "PR #134", "PR #139", "PR #140", "PR #141", "PR #142", "PR #143", "PR #144", "PR #145", "PR #146", "PR #147", "PR #149"]
   verdict_quote: ""
-  headline: "Peak 25.36 / 26.51 MB at 125 / 500 entities with Shadow DOM after chunk 1; 24.78 / 25.96 with names in the record on (off by default); P4 pass line 24 MB safe, 29.6 MB without margin"
+  headline: "Peak about 23.07 / 23.98 MB at 125 / 500 entities (TLSF-priced, built like the device), floors 24.5 / 25.5 MB; P4 pass line 24 MB safe, 29.6 MB without margin"
   depends_on: ["js-lazy-functions", "js-modules", "js-web-components", "js-decide-ha-general-features", "js-store", "js-ha-fit-yardstick", "js-decide-memory-margin"]
   replaced_by: []
   lane: "host"
@@ -3019,7 +3019,7 @@
   folded: ["General host gaps found by running HA's stock frontend: style properties, replaceWith, slots, dialog, Window, crypto, unhandled rejections, stream queue (2026-12-03, commit 3776445)", "Review fixes for the host gaps (2026-12-03, PR #102, merged into PR #97's branch)", "Re-measured with the native Intl instead of the shim: equal within 0.02 MB, 28.43 MB peak at 125 entities and 29.73 MB at 500; HA skips its polyfills (2026-12-04, commit 5db0e9c)"]
   overview: false
   plain: "Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has."
-  notes: "Stock HA 2026.11.3 renders login and the whole Overview in the simulator (26 hui-card). PR #97 measured 54.9 MB (32-bit) against about 29.6 MiB free. PR #106's replayed yardstick prices the memory methods: with the compiled-code store, built-in Intl, IndexedDB in the store and one-screen strips composed, 28.45 MB (125 entities) and 29.73 MB (500) at the peak, device-priced: 125 works without margin, 500 is on the line. PR #107: 500 entities cost only +0.52 MB; a test-only Intl shim alone gets the cap to 35 MB. PR #111 re-measured with the native Intl (js-intl-native, PR #108) in place of the shim: 28.43 / 29.73 MB, equal to the shim within 0.02 MB; the polyfills are skipped. PR #109 (compact arenas, merged) takes 1.3 MB more; device-real numbers (replayed through the espressif TLSF): 125 entities 26.90 MB at rest, 27.37 MB peak, 28.33 MB high-water; 500 entities 28.07 / 28.60 / 29.40 MB. PR #116 measured the no-store rows (what the P4 mounts today): P4 as it is 34.25 MB peak at 125 entities and 35.57 MB at 500; with a store 27.15 / 28.38 MB. Every row so far ran with the light-DOM shim (see js-shadow-dom-memory-cost). Still open: layout (two-column sections, dialog centring), start-up time (45-126 s estimated on the P4). Done when: the Overview and a toggle work on the P4 within memory and the page time budget. Follow-ups: js-intl-native, js-quickjs-arena, js-code-constants-flash, eng-shadow-dom-upstream, eng-ha-layout-gaps, js-defect-p4-js-stack. Since then the rows run with real Shadow DOM (PR #123, which draws the cards and dialog) and the budget over-count is gone (PR #128: floors 27.5 / 28.5 MB); PR #129 saves 0.46-0.49 MB and PR #127 about 0.3 MB more (measured separately). Flash-only, with no SD card (PR #117): 30.24 / 31.58 MB at the peak, over the 29.6 MB line, so the card is what makes it fit. The P4 now has modules, web components and Shadow DOM (PR #121). Since then: PR #131 makes the budget charge at least the bytes (page_heap floor 26.5 / 28.0 MB at 125 / 500 entities, main before 26.0 / 27.0); PR #133 (function record chunk 1) takes the TLSF peak from 26.18 / 27.23 to 25.36 / 26.51 MB; PR #134 (names in the record, off by default) takes it to 24.78 / 25.96 MB at the cost of +25-65 ms per tap (js-decide-names-in-record)."
+  notes: "Stock HA 2026.11.3 renders login and the whole Overview in the simulator (26 hui-card). PR #97 measured 54.9 MB (32-bit) against about 29.6 MiB free. PR #106's replayed yardstick prices the memory methods: with the compiled-code store, built-in Intl, IndexedDB in the store and one-screen strips composed, 28.45 MB (125 entities) and 29.73 MB (500) at the peak, device-priced: 125 works without margin, 500 is on the line. PR #107: 500 entities cost only +0.52 MB; a test-only Intl shim alone gets the cap to 35 MB. PR #111 re-measured with the native Intl (js-intl-native, PR #108) in place of the shim: 28.43 / 29.73 MB, equal to the shim within 0.02 MB; the polyfills are skipped. PR #109 (compact arenas, merged) takes 1.3 MB more; device-real numbers (replayed through the espressif TLSF): 125 entities 26.90 MB at rest, 27.37 MB peak, 28.33 MB high-water; 500 entities 28.07 / 28.60 / 29.40 MB. PR #116 measured the no-store rows (what the P4 mounts today): P4 as it is 34.25 MB peak at 125 entities and 35.57 MB at 500; with a store 27.15 / 28.38 MB. Every row so far ran with the light-DOM shim (see js-shadow-dom-memory-cost). Still open: layout (two-column sections, dialog centring), start-up time (45-126 s estimated on the P4). Done when: the Overview and a toggle work on the P4 within memory and the page time budget. Follow-ups: js-intl-native, js-quickjs-arena, js-code-constants-flash, eng-shadow-dom-upstream, eng-ha-layout-gaps, js-defect-p4-js-stack. Since then the rows run with real Shadow DOM (PR #123, which draws the cards and dialog) and the budget over-count is gone (PR #128: floors 27.5 / 28.5 MB); PR #129 saves 0.46-0.49 MB and PR #127 about 0.3 MB more (measured separately). Flash-only, with no SD card (PR #117): 30.24 / 31.58 MB at the peak, over the 29.6 MB line, so the card is what makes it fit. The P4 now has modules, web components and Shadow DOM (PR #121). Since then: PR #131 makes the budget charge at least the bytes (page_heap floor 26.5 / 28.0 MB at 125 / 500 entities, main before 26.0 / 27.0); PR #133 (function record chunk 1) takes the TLSF peak from 26.18 / 27.23 to 25.36 / 26.51 MB; PR #134 (names in the record, off by default) takes it to 24.78 / 25.96 MB at the cost of +25-65 ms per tap (js-decide-names-in-record). Since then, memory work on the strings and objects: PR #139-#141, #144, #145 (js-runtime-strings), PR #142 (yardstick built like the device, 0.3-0.45 MB lower, ci-ha-fit-device-build), PR #140 (combined run matches the summed estimate, ci-ha-fit-combined-run) and PR #143, #146, #147, #149 (js-runtime-objects). Peak about 23.07 / 23.98 MB at 125 / 500 entities, floors 24.5 / 25.5 MB. The board must reserve floor + strips 1.19 + fixed part 0.4-2 MB, so 26.1-27.7 MB (125 entities) and 27.1-28.7 MB (500). The floor sits about 1.5 MB above the real peak (eng-budget-accuracy)."
 
 - id: js-intl-native
   title: "Native Intl in the engine"
@@ -3632,20 +3632,20 @@
   title: "Run-time strings in page memory"
   track: "js"
   kind: "experiment"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: ["docs/js/flash-code.md", "docs/js/ha-stock-real-host.md"]
+  evidence: ["PR #139", "PR #141", "PR #144", "PR #145", "PR #148", "docs/js/runtime-strings.md", "docs/js/flash-code.md", "docs/js/ha-stock-real-host.md"]
   verdict_quote: ""
-  headline: ""
+  headline: "Strings 2.84 / 3.19 MB at the peak (125 / 500 entities); three designs built, -0.55 / -0.75 MB together"
   depends_on: ["js-code-census-measured"]
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
-  folded: []
-  overview: false
-  plain: "Pages create text strings while they run (2.44 MB on the Home Assistant yardstick); look for a way to make them smaller."
-  notes: "2.44 MB of strings at rest (22,219 strings, docs/js/ha-stock-real-host.md), mostly run-time data and not code constants, so the flash designs do not reach them. No existing node covers it (js-ha-real-census only sized them). Done when: a write-up of what the strings are and a measured saving, or a finding that none is worth building."
+  start: 2026-12-07
+  end: 2026-12-08
+  folded: ["Census and ranked designs, docs only (2026-12-07, commit 4f8c7ee)", "JSON.parse strings sized when made: -0.32 / -0.43 MB at the peak (2026-12-07, commit d4ad0ed)", "Host string copies: constructed-sheet rules read back from the engine, listener types as atoms: -0.15 / -0.19 MB, floors one step lower (2026-12-08, commit 917a391)", "Values reuse an equal atom's string: -0.08 / -0.13 MB on top of the rest; also fixes in-place concatenation editing an atom's string (2026-12-08, commit be69bce)", "Atom concatenation fix split out as PR #148, closed, superseded by PR #145 (2026-12-08, session record)"]
+  overview: true
+  plain: "Pages create text strings while they run; this found what they are, then shrank them in three ways."
+  notes: "PR #139 (docs/js/runtime-strings.md) is the census, on ha-fit's composed configuration at the P4 caps, device-like. At the peak, 125 / 500 entities: strings 2.84 / 3.19 MB; values 1.64 / 1.94 MB, of which JSON.parse 0.58 / 0.85 and code constants 0.50; atoms 1.14 / 1.20 MB. Measured zero: 16-bit narrowing, ropes, slices, number-to-string. Designs ranked, then built by the owner's choice: PR #141 (JSON strings sized when made), PR #144 (host copies; changes CSSStyleSheet cssText to the engine's serialized form with js-shadow-dom, third fork bump) and PR #145 (an equal atom's string is shared; lookup only). The census also found the wasm32 yardstick built without NDEBUG (see ci-ha-fit-device-build). PR #148 was closed for #145. Floors after #145: 24.5 / 25.5 MB. Speed unchanged (cross-p4 within 0.8 %)."
 
 - id: doc-cleanup-pr96-116
   title: "Cleanup pass over #96 to #116"
@@ -4027,3 +4027,118 @@
   overview: false
   plain: "In the JavaScript engine, a property name longer than 512 characters that was cut out of a bigger string keeps that whole bigger string alive forever."
   notes: "A slice string over 512 wide chars that becomes an atom leaked its parent (upstream QuickJS-ng bug), found during PR #134. Fixed in PR #136 (fork commit 83c2b651): JS_FreeAtomStruct releases a slice or indirect string's target as js_free_string0 does; the api-test slice_string_atom failed first and passes under ASan."
+
+- id: "ci-ha-fit-device-build"
+  title: "Measure like the device does"
+  track: "ci"
+  kind: "tooling"
+  state: "done"
+  outcome: "unrated"
+  evidence: ["PR #142", "docs/js/ha-fit.md"]
+  verdict_quote: ""
+  headline: "Floors 26 -> 25.5 / 27 -> 26.5 MB; TLSF peak -0.39 / -0.41 MB"
+  depends_on: ["js-ha-fit-yardstick"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-07
+  end: 2026-12-07
+  folded: []
+  overview: false
+  plain: "The test build that measures memory now compiles the JavaScript engine the way the device does, so its numbers no longer read too high."
+  notes: "The wasm32 yardstick (measure and bench) is built with NDEBUG, as on the P4 and S3: no 8-byte JS_DUMP_LEAKS link on every string. Earlier ha-fit rows were 0.3-0.45 MB too high (found by PR #139's census). Baselines re-stated in docs/js/ha-fit.md: peak 24.45 -> 24.06 (125) and 25.53 -> 25.12 MB (500). Checks hold (nodes 5 996 / 6 170, refused 0, problems 0). The wasm bench segfaults at exit after its last test, on main too; left alone."
+
+- id: "ci-ha-fit-combined-run"
+  title: "Measure everything together"
+  track: "ci"
+  kind: "experiment"
+  state: "done"
+  outcome: "unrated"
+  evidence: ["PR #140", "docs/js/ha-fit.md"]
+  verdict_quote: ""
+  headline: "TLSF peak 24.77 / 25.96 MB against summed estimate 24.78 / 25.96"
+  depends_on: ["js-ha-fit-yardstick"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-07
+  end: 2026-12-07
+  folded: []
+  overview: false
+  plain: "One run with every memory saving switched on at once, to check that the separately measured savings really add up."
+  notes: "Combined P4 configuration on main, 2026-12-07 (store, native Intl, idb, strips, real Shadow DOM), names in the record on and off, 125 and 500 entities, TLSF-priced. Names on, at the floor: peak 24.77 / 25.96 MB; the summed estimate matched within 0.01 MB. Floors 26 / 27.5 MB. Section added to docs/js/ha-fit.md."
+
+- id: "js-runtime-objects"
+  title: "Census of JavaScript objects"
+  track: "js"
+  kind: "experiment"
+  state: "done"
+  outcome: "unrated"
+  evidence: ["PR #143", "PR #146", "PR #147", "PR #149", "docs/js/runtime-objects.md"]
+  verdict_quote: ""
+  headline: "Objects 40 bytes instead of 48 on 32-bit: -0.62 / -0.68 MB at the peak"
+  depends_on: ["js-ha-fit-yardstick"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-07
+  end: 2026-12-08
+  folded: ["Objects 40 bytes on 32-bit: -0.62 / -0.68 MB, floors -0.5 MB (2026-12-07, commit aedfb40)", "Memory report counts closure variables and Map/Set records: about 1.9 MB that was in no row (2026-12-07, commit de1e383)", "Objects without properties get no property array: -0.16 / -0.14 MB, floors -0.5 MB (2026-12-08, commit 99cb926)", "Property definitions on new objects check for out-of-memory; lazy properties retry after a failed build; JSON.stringify no longer depends on Array.prototype; two old leaks fixed, at the owner's request (2026-12-08, commit 12ef2e8)"]
+  overview: true
+  plain: "Pages create many small objects while they run; this counted what they cost, then shrank each object and dropped empty property arrays."
+  notes: "PR #143 (docs/js/runtime-objects.md) is the census at the peak, 125 / 500 entities: 80 000 / 85 350 objects, all 48 B (3.66 / 3.91 MB); property arrays 2.03 / 2.21; shapes 1.24 / 1.31; closure var refs 1.00 / 1.03 and Map/Set records 0.66 / 0.69 (not counted by the memory report). By class: closures 2.50 MB, plain objects 2.10, arrays 0.88, Map/Set 0.84, node wrappers 0.32. Built: design 1 (PR #143, objects 40 B), the report fix (PR #146: closure variables 1.21 / 1.24 MB and Map/Set 0.64 / 0.67 MB now counted; allocation unchanged), design 2 first half (PR #147; peak 23.44 -> 23.28 and 24.45 -> 24.31 MB), and PR #149 (property definitions on new objects check for out-of-memory and the object is whole or not made; a lazily made property such as a function's prototype or Math is retried instead of staying undefined; two old leaks fixed; still best effort: the message and stack of an error that reports another failure, and context set-up). Speed equal to main to 0.1 ms. Remaining designs: js-object-memory-remaining."
+
+- id: "js-object-memory-remaining"
+  title: "Remaining object memory designs"
+  track: "js"
+  kind: "experiment"
+  state: "parked"
+  outcome: "unrated"
+  evidence: ["docs/js/runtime-objects.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-runtime-objects"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Four further ways to shrink object memory were ranked and parked because each saves little or costs speed."
+  notes: "From docs/js/runtime-objects.md: exact property-array sizing (about 0.18 MB; needs a per-object capacity field); 24-byte closure variable refs (0.25 MB; hot path); dropping unreferenced wrappers (up to 0.27 MB; frees later); smaller shape hash tables (up to 0.17 MB). Done when: the owner picks one and it is built and measured, or all are dropped."
+
+- id: "ci-defect-flaky-https-p4-qemu"
+  title: "Flaky HTTPS check in P4 emulator"
+  track: "ci"
+  kind: "defect"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #143", "PR #144", "PR #145"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "docker"
+  start: 2026-12-07
+  end: ""
+  folded: []
+  overview: false
+  plain: "One check in the P4 emulator sometimes fails to fetch an HTTPS page, then passes on rerun, which slows every merge."
+  notes: "real-p4's p4-qemu-browser HTTPS step sometimes fails with mbedTLS 'PK verify failed 0x4380' (an image without JS). It hit PR #143, PR #144 twice and PR #145 once; every rerun passed. Done when: the cause is found and the step is reliable."
+
+- id: "eng-budget-accuracy"
+  title: "Make the memory estimate more accurate"
+  track: "eng"
+  kind: "feature"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: ["PR #131", "PR #128", "branch budget-accuracy"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: ""
+  folded: []
+  overview: false
+  plain: "The page memory estimate charges more than the real use, so boards must reserve about 1.5 MB more than they need."
+  notes: "The budget floor sits about 1.5 MB above the real peak. Known causes: script-built boxes charged 1.7-2.5 times their bytes (about 1 MB); DOM wrappers charged 186 B against 72 B real; script-written text uncharged for layout and glyphs until the next cut check (the one known under-count). The rule stays: never below the real bytes on the 130-page sweep. The owner approved it as the next item. Done when: the floors drop toward the real peak and the 130-page sweep shows no charge below real bytes."
+

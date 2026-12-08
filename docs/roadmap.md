@@ -116,11 +116,9 @@ flowchart TB
     subgraph bd_1["Week 49, 2026 (30 Nov - 6 Dec)"]
         js_engine_quickjs_ng{{"js · ✔ QuickJS-ng as<br/>the JS engine"}}
         js_decide_j2_design{{"js · ✔ Accept the<br/>page-script design"}}
-        plat_p4_speed_emulated[/"plat · ✔ ESP32-P4<br/>speed estimated in<br/>QEMU"/]
         js_j2_script_hook["js · ✔ Script hook in<br/>the core"]
         js_j2_quickjs_host["js · ✔ QuickJS script<br/>host and size probe"]
         eng_raster_speed[/"eng · ✔ Faster<br/>drawing, same pixels"/]
-        eng_paint_fidelity_effects["eng · ✔ Paint fidelity<br/>rules and faster<br/>effects"]
         eng_net_safety["eng · ✔ Keep public<br/>pages off home devices"]
         plat_firmware_as_shipped[/"plat · ✔ Firmware<br/>sizes as they would<br/>ship"/]
         js_ha_real_measure[/"js · ✔ Home<br/>Assistant's real<br/>frontend measured"/]
@@ -138,6 +136,8 @@ flowchart TB
     end
     subgraph bd_2["Week 50, 2026 (7-13 Dec)"]
         js_arena_block_placement["js · ✖ Arena blocks<br/>fill fullest page<br/>first"]
+        js_runtime_strings[/"js · ✔ Run-time<br/>strings in page memory"/]
+        js_runtime_objects[/"js · ✔ Census of<br/>JavaScript objects"/]
     end
     subgraph bd_3["Later (blocked or parked)"]
         plat_h1_p4_gate[/"plat · ⛔ First test on<br/>an ESP32-P4 board"/]
@@ -161,23 +161,19 @@ flowchart TB
     ci_gate_engine_and_device_heap ~~~ eng_truncate_page
     plat_esp_adapters_s3_qemu ~~~ js_engine_quickjs_ng
     eng_truncate_page ~~~ js_decide_j2_design
-    eng_truncate_page ~~~ plat_p4_speed_emulated
     js_engine_quickjs_ng ~~~ js_j2_script_hook
     js_decide_j2_design ~~~ js_j2_script_hook
-    plat_p4_speed_emulated ~~~ js_j2_script_hook
     js_j2_script_hook ~~~ js_j2_quickjs_host
     js_j2_script_hook ~~~ eng_raster_speed
-    js_j2_quickjs_host ~~~ eng_paint_fidelity_effects
-    eng_raster_speed ~~~ eng_net_safety
-    eng_raster_speed ~~~ plat_firmware_as_shipped
-    eng_paint_fidelity_effects ~~~ js_ha_real_measure
+    js_j2_script_hook ~~~ eng_net_safety
+    js_j2_quickjs_host ~~~ plat_firmware_as_shipped
+    eng_raster_speed ~~~ js_ha_real_measure
     eng_net_safety ~~~ js_web_components
     plat_firmware_as_shipped ~~~ js_modules
     js_ha_real_measure ~~~ eng_shadow_dom_upstream
     js_web_components ~~~ js_lazy_functions
-    js_modules ~~~ js_lazy_functions
-    eng_shadow_dom_upstream ~~~ js_ha_fit_yardstick
-    js_lazy_functions ~~~ js_intl_native
+    js_modules ~~~ js_ha_fit_yardstick
+    eng_shadow_dom_upstream ~~~ js_intl_native
     js_lazy_functions ~~~ js_decide_generic_code_eviction
     js_ha_fit_yardstick ~~~ js_function_record
     js_intl_native ~~~ js_store
@@ -185,9 +181,11 @@ flowchart TB
     js_function_record ~~~ plat_one_storage_layer
     js_store ~~~ js_decide_ha_general_features
     plat_one_storage_layer ~~~ js_arena_block_placement
-    js_decide_ha_general_features ~~~ js_arena_block_placement
+    js_decide_ha_general_features ~~~ js_runtime_strings
+    js_decide_ha_general_features ~~~ js_runtime_objects
     js_arena_block_placement ~~~ plat_h1_p4_gate
-    js_arena_block_placement ~~~ plat_h2_s3_gate
+    js_runtime_strings ~~~ plat_h2_s3_gate
+    js_runtime_objects ~~~ plat_h2_s3_gate
     plat_h1_p4_gate ~~~ plat_m2_p4_firmware
     plat_h2_s3_gate ~~~ plat_m3_s3_firmware
     plat_h2_s3_gate ~~~ js_j2_minimal_dom_apis
@@ -199,8 +197,6 @@ flowchart TB
     js_engine_bakeoff --> js_engine_quickjs_ng
     js_decide_j2_design --> js_j2_script_hook
     js_j2_script_hook --> js_j2_quickjs_host
-    plat_p4_speed_emulated --> eng_raster_speed
-    eng_raster_speed --> eng_paint_fidelity_effects
     js_ha_real_measure --> js_lazy_functions
     js_lazy_functions --> js_ha_fit_yardstick
     js_ha_real_measure --> js_intl_native
@@ -208,6 +204,7 @@ flowchart TB
     js_modules --> js_store
     js_store --> plat_one_storage_layer
     js_ha_real_measure --> js_decide_ha_general_features
+    js_ha_fit_yardstick --> js_runtime_objects
     plat_h1_p4_gate --> plat_m2_p4_firmware
     eng_m1_touch_events_forms --> plat_m2_p4_firmware
     plat_h2_s3_gate --> plat_m3_s3_firmware
@@ -227,7 +224,7 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design,js_decide_ha_general_features,js_decide_generic_code_eviction decided
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_blobstore_http_cache,eng_shadow_dom_upstream,ci_gate_engine_and_device_heap,eng_truncate_page,plat_p4_speed_emulated,eng_paint_fidelity_effects,eng_net_safety,plat_firmware_as_shipped,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_store,js_intl_native,js_ha_fit_yardstick,plat_one_storage_layer,js_function_record unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_blobstore_http_cache,eng_shadow_dom_upstream,ci_gate_engine_and_device_heap,eng_truncate_page,eng_net_safety,plat_firmware_as_shipped,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_store,js_intl_native,js_ha_fit_yardstick,js_runtime_strings,plat_one_storage_layer,js_function_record,js_runtime_objects unrated
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,js_j2_minimal_dom_apis blocked
     class js_engine_bakeoff,js_j2_quickjs_host mixed
     class js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_raster_speed succ
@@ -254,7 +251,6 @@ flowchart TB
 | Lay out text near the screen | ○ next | Keep the full text layout only for paragraphs near the screen, so memory follows the screen size rather than the page length and long articles can be shown whole. |
 | Measure real bytes at the cut | ⏸ parked | Cut a too-large page by the memory it really uses rather than by an estimate from counts, which over-predicts Wikipedia pages by 0.8–2.8 MB and so cuts them shorter than needed. |
 | Faster drawing, same pixels | ✔ done · successful | Find where the time of drawing a screen goes and remove the waste without changing a single pixel, so the first paint, a tap highlight and dragging get faster on the P4. |
-| Paint fidelity rules and faster effects | ✔ done · unrated | Write down when drawing must stay pixel-exact, when a change too small to see is fine and when a visible change needs the owner, then measure and speed up blur, opacity and transitions under those rules. |
 | Photo page in P4 speed suite | ○ next | Measure how long decoding photos takes on the P4 emulator. |
 | Decode images off the DOM thread | ⏸ parked | If decoding a photo stalls the screen for too long, decode it on another task. |
 | Parse pages while downloading | ⏸ parked | Start reading a page before it has fully downloaded, and stop the download once enough is read. |
@@ -265,6 +261,7 @@ flowchart TB
 | Home Assistant layout gaps | ○ next | Fix how Home Assistant's dashboard is laid out: sections that should be two columns and dialogs that should be centred. |
 | Blitz double-click uses the wall clock | ⚠ open | Blitz decides whether two taps are a double tap with the real clock, not the engine's test clock, so double taps cannot be tested the same way every time. |
 | Double tap in a password field | ○ next | Check whether a double tap in a masked password field selects one bullet instead of the whole field. |
+| Make the memory estimate more accurate | ▶ in progress | The page memory estimate charges more than the real use, so boards must reserve about 1.5 MB more than they need. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -272,7 +269,6 @@ flowchart TB
 | Browser firmware for the ESP32-S3 | ⛔ blocked | Browser firmware for the two ESP32-S3 boards. |
 | ESP32-S3 crash in first paint | ✔ fixed | The S3 crashed in the first paint because of a compiler bug triggered by 32- and 64-byte aligned SIMD types; our fearless_simd fork caps them at 16 and the S3 QEMU run now finishes with the host's checksum. |
 | Engine on the ESP32-S3 in QEMU | ✔ done · successful | The real browser engine now runs on an emulated ESP32-S3 and draws a test page on the emulated screen, loaded from flash or fetched over the emulated network; CI checks the screenshot. |
-| ESP32-P4 speed estimated in QEMU | ✔ done · unrated | Run the test pages in the P4 emulator and count instructions for each step (parse, style, cut, layout, the first frame, a tap highlight, a drag), to see before the hardware arrives which of H1's speed targets are at risk. |
 | P4 malloc threshold on hardware | ⛔ blocked | In the emulator the P4 firmware ran out of its small fast memory on the largest test page; check on a real board whether that happens too, and if so put small allocations in PSRAM as the S3 firmware does. |
 | Unexplained 64 MB allocation abort | ⚠ open | One local run of the ESP32-P4 emulator aborted on a 64 MB memory request during the drawing-speed work, and nobody knows yet what asked for it. |
 | E-paper estimates on S3 emulator | ○ next | Speed and memory estimates for e-paper on the ESP32-S3, measured in the emulator. |
@@ -323,12 +319,15 @@ flowchart TB
 | ListFormat parts with huge lists | ○ next | ListFormat.formatToParts on a list of 100,000 items builds 200,000 script objects, far more memory than format() needs. |
 | Long number text rounds as float | ○ next | Very long number strings (over the digit caps) are formatted from a rounded float instead of exactly. |
 | Arena blocks fill fullest page first | ✖ dead end | Tried placing each new small block in the fullest page of its size class; it changed nothing on Home Assistant or the JavaScript corpus, because the free slots appear after the last allocation. |
-| Run-time strings in page memory | ○ next | Pages create text strings while they run (2.44 MB on the Home Assistant yardstick); look for a way to make them smaller. |
+| Run-time strings in page memory | ✔ done · unrated | Pages create text strings while they run; this found what they are, then shrank them in three ways. |
 | Evict code state generically | ✔ done · n/a | The owner asked for one general rule for what code state leaves memory, a stub and a record, instead of a separate fix for each item. |
 | Function records for evicted code | ✔ done · unrated | The generic mechanism is built: an evicted function keeps a small stub in memory and the rest in a record in the store, read back when it is called. Chunk 2 is parked; chunk 3 is built but off by default. |
 | Sweep old compiled code at start | ⏸ parked | After a firmware update, compiled code from the old build can stay on flash and crowd out newer code. |
+| Census of JavaScript objects | ✔ done · unrated | Pages create many small objects while they run; this counted what they cost, then shrank each object and dropped empty property arrays. |
+| Remaining object memory designs | ⏸ parked | Four further ways to shrink object memory were ranked and parked because each saves little or costs speed. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 | Faster self-hosted CI runner | ⏸ parked | Make the self-hosted runner as fast as GitHub's so the repository variable can be flipped. |
+| Flaky HTTPS check in P4 emulator | ⚠ open | One check in the P4 emulator sometimes fails to fetch an HTTPS page, then passes on rerun, which slows every merge. |
 | Cleanup pass over #96 to #116 | ○ next | A review-and-fix pass over the last batch of Home Assistant memory work, before the next release. |
 <!-- END GENERATED: plain-words -->
 
@@ -354,7 +353,6 @@ flowchart TB
 - `js-intl-capped-number-precision`: Long number text rounds as float
 - `eng-defect-blitz-click-wall-clock`: Blitz double-click uses the wall clock
 - `eng-exp-password-double-tap`: Double tap in a password field
-- `js-runtime-strings`: Run-time strings in page memory
 - `doc-cleanup-pr96-116`: Cleanup pass over #96 to #116
 
 **docker**
@@ -367,6 +365,7 @@ flowchart TB
 - `plat-defect-p4-tls-internal-ram`: P4 TLS uses internal RAM
 - `js-lazy-p4-time`: Lazy loading time on the P4
 - `js-intl-s3`: Native Intl on the ESP32-S3
+- `ci-defect-flaky-https-p4-qemu`: Flaky HTTPS check in P4 emulator
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -375,6 +374,7 @@ flowchart TB
 **host**
 
 - `js-ha-real-fit`: Home Assistant's frontend fits the P4
+- `eng-budget-accuracy`: Make the memory estimate more accurate
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -394,13 +394,13 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-07.
+Generated on 2026-12-08.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 87 done, 7 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 91 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -492,6 +492,8 @@ Generated on 2026-12-07.
 - `plat-web-features-in-p4-firmware`: Modern web features on the P4 (✔ done · unrated). The real P4 firmware does not yet include web components, ES modules and shadow DOM, which many sites use; turn them on and see what they cost in flash.
 - `ci-self-hosted-runner`: Self-hosted CI runner (✔ done · unrated). The Linux CI jobs can run on a runner on the owner's own Kubernetes cluster by setting one repository variable; by default they stay on GitHub's.
 - `plat-decide-raise-cut-baseline`: Raise the page-cut speed baseline (✔ done · n/a). The owner agreed to let the emulated page-cut time on the article, links and text-page tests rise, because charging memory honestly matters more than 2 to 20 ms per page load.
+- `ci-ha-fit-combined-run`: Measure everything together (✔ done · unrated). One run with every memory saving switched on at once, to check that the separately measured savings really add up.
+- `ci-ha-fit-device-build`: Measure like the device does (✔ done · unrated). The test build that measures memory now compiles the JavaScript engine the way the device does, so its numbers no longer read too high.
 - `js-arena-block-placement`: Arena blocks fill fullest page first (✖ dead end). Tried placing each new small block in the fullest page of its size class; it changed nothing on Home Assistant or the JavaScript corpus, because the free slots appear after the last allocation.
   - Fullest-page placement built and measured: no change (2026-12-07)
 - `js-decide-names-in-record`: Turn on names in the record (✔ done · n/a). Decide whether evicted functions keep their property names in the store: it saves about 0.55 MB at the memory peak but makes each tap about 25 to 65 ms slower.
@@ -501,6 +503,17 @@ Generated on 2026-12-07.
   - Chunk 2, the record owns the pool, parked: -0.05 MB at the peak (2026-12-07)
 - `plat-decide-shadow-dom-speed-cost`: Accept the Shadow DOM speed cost (✔ done · n/a). Decide whether to live with pages that do not use Shadow DOM being a few percent slower to style and parse, or to fork the style engine to win back a third to a half of it.
 - `plat-shadow-dom-speed`: Shadow DOM speed on plain pages (✔ done · unrated). Turning Shadow DOM on slows pages that do not use it by a few percent; the cost is small and what is left needs a fork of the style engine, so the owner decides whether to accept it.
+- `js-runtime-objects`: Census of JavaScript objects (✔ done · unrated). Pages create many small objects while they run; this counted what they cost, then shrank each object and dropped empty property arrays.
+  - Objects 40 bytes on 32-bit: -0.62 / -0.68 MB, floors -0.5 MB (2026-12-07)
+  - Memory report counts closure variables and Map/Set records: about 1.9 MB that was in no row (2026-12-07)
+  - Objects without properties get no property array: -0.16 / -0.14 MB, floors -0.5 MB (2026-12-08)
+  - Property definitions on new objects check for out-of-memory; lazy properties retry after a failed build; JSON.stringify no longer depends on Array.prototype; two old leaks fixed, at the owner's request (2026-12-08)
+- `js-runtime-strings`: Run-time strings in page memory (✔ done · unrated). Pages create text strings while they run; this found what they are, then shrank them in three ways.
+  - Census and ranked designs, docs only (2026-12-07)
+  - JSON.parse strings sized when made: -0.32 / -0.43 MB at the peak (2026-12-07)
+  - Host string copies: constructed-sheet rules read back from the engine, listener types as atoms: -0.15 / -0.19 MB, floors one step lower (2026-12-08)
+  - Values reuse an equal atom's string: -0.08 / -0.13 MB on top of the rest; also fixes in-place concatenation editing an atom's string (2026-12-08)
+  - Atom concatenation fix split out as PR #148, closed, superseded by PR #145 (2026-12-08)
 
 </details>
 
@@ -579,9 +592,9 @@ Generated on 2026-12-07.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 74 nodes (58 done, 9 next, 6 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 75 nodes (58 done, 1 in progress, 9 next, 6 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 38 nodes (23 done, 3 next, 11 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 84 nodes (49 done, 1 in progress, 15 next, 7 blocked, 1 parked, 11 abandoned)
-- [ci - build and test](roadmap/tracks/ci.md): 10 nodes (9 done, 1 parked)
+- [js - JavaScript](roadmap/tracks/js.md): 86 nodes (51 done, 1 in progress, 14 next, 7 blocked, 2 parked, 11 abandoned)
+- [ci - build and test](roadmap/tracks/ci.md): 13 nodes (11 done, 1 next, 1 parked)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (5 done, 1 next)
 <!-- END GENERATED: tracks -->

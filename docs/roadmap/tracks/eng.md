@@ -68,6 +68,7 @@ flowchart TB
     eng_svg_blitz_measured[/"✔ SVG through Blitz,<br/>measured"/]
     eng_svg_path_icons["✔ SVG path icons"]
     eng_cut_into_shadow_trees["✔ Cut descends into<br/>shadow trees"]
+    eng_budget_accuracy["▶ Make the memory<br/>estimate more accurate"]
     eng_select_and_range_inputs["○ Touch-operable<br/>selects and sliders"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
     eng_fork_memmap_shim["⏸ Fork fix for font<br/>file mapping"]
@@ -147,15 +148,15 @@ flowchart TB
     eng_defect_password_in_clear ~~~ eng_svg_blitz_measured
     eng_svg_blitz_measured ~~~ eng_svg_path_icons
     eng_svg_blitz_measured ~~~ eng_cut_into_shadow_trees
-    eng_svg_blitz_measured ~~~ eng_select_and_range_inputs
-    eng_svg_path_icons ~~~ eng_fork_atomic_u64
-    eng_cut_into_shadow_trees ~~~ eng_fork_memmap_shim
+    eng_svg_blitz_measured ~~~ eng_budget_accuracy
+    eng_svg_path_icons ~~~ eng_select_and_range_inputs
+    eng_cut_into_shadow_trees ~~~ eng_fork_atomic_u64
+    eng_budget_accuracy ~~~ eng_fork_memmap_shim
     eng_select_and_range_inputs ~~~ eng_lazy_text_layout
     eng_fork_atomic_u64 ~~~ eng_real_bytes_at_cut
     eng_fork_memmap_shim ~~~ eng_image_b1c_photo_speed
-    eng_lazy_text_layout ~~~ eng_image_b1c_photo_speed
-    eng_real_bytes_at_cut ~~~ eng_image_b2_decode_executor
-    eng_image_b1c_photo_speed ~~~ eng_stream_a2_full_streaming
+    eng_lazy_text_layout ~~~ eng_image_b2_decode_executor
+    eng_real_bytes_at_cut ~~~ eng_stream_a2_full_streaming
     eng_image_b1c_photo_speed ~~~ eng_image_fair_share
     eng_image_b2_decode_executor ~~~ eng_image_png_gif_scaled
     eng_stream_a2_full_streaming ~~~ eng_net_split_dns
@@ -248,6 +249,7 @@ flowchart TB
     class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_implicit_submit_multifield,eng_defect_ledger_light_blocks,eng_cut_after_style,eng_defect_cut_before_subresources,eng_defect_cut_note_recut,eng_defect_cut_after_body,eng_defect_cut_mid_word,eng_raster_speed,eng_defect_sim_eventsource_close,eng_defect_form_attribute,eng_defect_decode_error_stale,eng_defect_image_undercharge,eng_defect_s3_page_heap_over_tier,eng_defect_damage_hidden_panic,eng_defect_password_in_clear succ
     class eng_m1_host_mvp dead
     class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table,eng_paint_fidelity_effects,eng_design_streaming_images,eng_engine_split,eng_image_b1a_jpeg_decoder,eng_image_b1b_scaled_decode,eng_stream_a1_cut_instead_of_refuse,eng_net_safety,eng_shadow_dom_upstream,eng_svg_blitz_measured,eng_svg_path_icons,eng_cut_into_shadow_trees unrated
+    class eng_budget_accuracy inprog
     class eng_select_and_range_inputs,eng_lazy_text_layout,eng_image_b1c_photo_speed,eng_image_fair_share,eng_image_png_gif_scaled,eng_ha_layout_gaps,eng_exp_password_double_tap next
     class eng_fork_atomic_u64,eng_fork_memmap_shim,eng_real_bytes_at_cut,eng_image_b2_decode_executor,eng_stream_a2_full_streaming,eng_net_split_dns parked
     class eng_defect_blitz_click_wall_clock finding
@@ -333,6 +335,7 @@ flowchart TB
 | `eng-defect-blitz-click-wall-clock` | Blitz double-click uses the wall clock | defect | host | next | unrated |  |  |  |  |  |  | PR #113 |
 | `eng-exp-password-double-tap` | Double tap in a password field | experiment | host | next | unrated |  |  | eng-defect-password-in-clear |  |  |  | PR #113; PR #98 |
 | `eng-cut-into-shadow-trees` | Cut descends into shadow trees | feature | host | done | unrated | 2026-12-04 | 2026-12-04 | eng-shadow-dom-upstream |  |  | 4 439 -> 38 nodes before the fix | PR #124; docs/js/shadow-dom.md |
+| `eng-budget-accuracy` | Make the memory estimate more accurate | feature | host | in-progress | unrated | 2026-12-08 |  |  |  |  |  | PR #131; PR #128; branch budget-accuracy |
 
 ### Details per node
 
@@ -412,6 +415,7 @@ flowchart TB
 | `eng-defect-blitz-click-wall-clock` | Blitz double-click uses the wall clock |  |  | Blitz decides whether two taps are a double tap with the real clock, not the engine's test clock, so double taps cannot be tested the same way every time. | Found in PR #113: record_pointerdown counts a pointerdown within 500 ms (Instant::now) and 2 px of the previous one as click 2. Fix is in the lhns/blitz fork (ADR 0009): read the time from the engine's clock. Done when: a test can drive a double tap deterministically with the test clock. |  |  |  |  |
 | `eng-exp-password-double-tap` | Double tap in a password field |  |  | Check whether a double tap in a masked password field selects one bullet instead of the whole field. | Unconfirmed: PR #113 inferred it from the field value staying at 8 characters. Done when: a test taps twice in a password field (with a controllable clock, see eng-defect-blitz-click-wall-clock) and shows what is selected, and a fix or a decision to leave it follows. |  |  |  |  |
 | `eng-cut-into-shadow-trees` | Cut descends into shadow trees |  | 4 439 -> 38 nodes before the fix | When a page is over its memory budget the cut now trims inside a custom element's hidden tree at any depth, and logs it, instead of dropping a whole app element and leaving a blank page. | Found in PR #123: a page whose app lives in one custom element's shadow tree lost that host whole (about 4 400 nodes to 38, no log line). cost::landing replaces whole_host; a shadow root is never the cut; every trimming cut logs "page cut to fit the heap: N of M nodes kept". No Blitz fork change. |  |  |  |  |
+| `eng-budget-accuracy` | Make the memory estimate more accurate |  |  | The page memory estimate charges more than the real use, so boards must reserve about 1.5 MB more than they need. | The budget floor sits about 1.5 MB above the real peak. Known causes: script-built boxes charged 1.7-2.5 times their bytes (about 1 MB); DOM wrappers charged 186 B against 72 B real; script-written text uncharged for layout and glyphs until the next cut check (the one known under-count). The rule stays: never below the real bytes on the 130-page sweep. The owner approved it as the next item. Done when: the floors drop toward the real peak and the 130-page sweep shows no charge below real bytes. |  |  |  |  |
 
 ### Folded items per node
 
