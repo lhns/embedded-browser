@@ -51,6 +51,6 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # a slice string that became an atom frees its parent with it, a JSON string is made at its
 # length, an object is 40 bytes on 32-bit targets and gets no property array until its first
 # property, the memory report counts closure variables and Map/Set records, and an object the
-# engine makes is whole or not made when memory runs out (amendments
-# 2026-12-07 and -08).
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "be9b1df5d876ce9af9b1e88009ed2629c6e33b47" }
+# engine makes is whole or not made when memory runs out, and a short JSON or host string equal
+# to an atom is that atom's string (amendments 2026-12-07 and -08).
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "2c610128cf1bb2ff2f2ddb354ca3393db2945563" }

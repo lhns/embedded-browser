@@ -287,3 +287,14 @@ Date: 2026-11-28
 - **Pin:** `be9b1df5d876ce9af9b1e88009ed2629c6e33b47` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Always on:** it changes behaviour only when memory runs out.
 - **Why:** docs/js/runtime-objects.md (owner's choice after the review of #147).
+
+## Amendment, 2026-12-07: values equal to a string atom share its string
+- **`lhns/quickjs-ng` `d0885f5`** (branch `string-atom-reuse`: the commit `bfaaedc` on `0811630` and the test commit `4b3bf47`, merged with `embedded-browser-patches` at `5860c7b`):
+  - A JSON string of printable ASCII without escapes, and a plain-ASCII string from `JS_NewStringLen`, of at most 32 characters, is the string of an equal string atom when one exists (`js_find_atom_string8`), not a copy.
+  - The lookup never makes an atom. The value's reference keeps the atom, which is freed with its last reference, as for `JS_AtomToString`'s results already. `JS_NewAtomLen` does not look up twice.
+  - In-place concatenation no longer appends to an atom's string that a value holds alone. The atom's contents would stop matching its hash, and an equal string would then find another atom. Stock QuickJS-ng has this already through `Object.keys`.
+  - `string-atom-test.c` checks the bytes per shared string (48 before, 0 after on x86-64), that the atom lives exactly as long as its last reference, use as a property key, symbols, slices and held values over an atom's string, and the concatenation case (it failed before for both). An audit of the other places that edit or take over a string found none that assumes a non-atom.
+- **`lhns/rquickjs` `2c610128`** (branch `string-atom-reuse`, merged with `embedded-browser-patches` at `be9b1df`): the submodule at `d0885f5`.
+- **Pin:** `2c610128cf1bb2ff2f2ddb354ca3393db2945563` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Always on:** not behind a define. A string's identity is not observable, so behaviour is unchanged; it allocates less.
+- **Why:** docs/js/runtime-strings.md, design 2; measured there ("Design 2, built and measured").

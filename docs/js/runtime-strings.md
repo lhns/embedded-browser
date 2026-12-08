@@ -208,6 +208,61 @@ The owner chose design 1 (2026-12-07). Fork `lhns/quickjs-ng` `0811630` and `lhn
 
 **Speed:** `cross-p4` in CI (below, PR).
 
+## Design 2, built and measured
+
+Fork `lhns/quickjs-ng` `d0885f5` and `lhns/rquickjs` `2c610128`, branches `string-atom-reuse` (the change `bfaaedc` merged with `embedded-browser-patches`; ADR 0009 amendment).
+
+**Where it pays, from the census.** The census dumps (device-like build, at the peak) record each string's allocation sequence number, atoms included. A value can share an atom only if the atom already existed when the value was made. Counting those values at their tight size, at 125 / 500 entities:
+- JSON.parse values: 0.055 / 0.098 MB (`'demo'`, `'device'`, `'on'`, `'off'`, ULIDs; nearly all from WebSocket messages);
+- host-made strings: listener types 0.027 / 0.032 (design 3's), `attachShadow`'s `'open'` 0.009, the rest 0.016;
+- built-ins: `toLowerCase` 0.032 (attribute names that were already lower case) and substrings 0.022, which a lookup at creation from bytes does not reach;
+- values made before their atom: 0.04 MB, which no lookup at creation can share.
+- The JSON matches are nearly all at most 32 characters (0.052 of 0.055 MB); the longer host matches are module URLs (0.011 MB).
+
+So the hook sits where a string is made from bytes and the bytes are at hand: JSON.parse's fast path (design 1's) and `JS_NewStringLen`. A hit allocates nothing. Sharing at GC was not built: the census found 98 % of the bytes still live at rest, and a GC pass cannot repoint the holders of a value.
+
+**What changed:**
+- A JSON string of printable ASCII without escapes, and a plain-ASCII string from `JS_NewStringLen`, of at most 32 characters, is the string of an equal string atom when one exists, not a copy. The lookup hashes the characters and never makes an atom.
+- **JS semantics:** a string's identity is not observable, and QuickJS already hands out atoms' strings as values (`JS_AtomToString`, `Object.keys`). The value's reference counts on the atom's string, so the atom lives until its last atom or value reference goes and is freed then.
+- **A latent bug fixed on the way:** in-place concatenation (`a + b` with `a` held once and room in its block) appended to an atom's string that a value held alone. The atom's contents then no longer matched its hash, and an equal string found a different atom: `o[s]` missed a property named by the same text. The fork before this change, like upstream, reaches it through `Object.keys`; `string-atom-test` failed on it before for most lengths from 2 to 38. Concatenation now copies when the left string is an atom.
+
+**ha-fit** (as design 1; NDEBUG). Before is main `aedfb40` (objects 40 bytes on 32-bit, #143); both at main's floors, 25 MB at 125 entities and 26 at 500. MB:
+
+| | TLSF peak | TLSF at rest | TLSF high-water | requested peak / at rest | JS heap |
+|---|---|---|---|---|---|
+| 125, main | 23.44 | 23.08 | 24.79 | 22.96 / 22.74 | 14.53 |
+| 125, design 2 | **23.34** (−0.093) | **22.99** (−0.093) | 24.77 | 22.87 / 22.64 | 14.43 |
+| 500, main | 24.45 | 23.91 | 25.63 | 23.96 / 23.55 | 15.17 |
+| 500, design 2 | **24.30** (−0.156) | **23.75** (−0.156) | 25.35 | 23.81 / 23.40 | 15.01 |
+
+- **Against the stop rule (under 0.08 MB at the peak):** 0.093 MB at 125 entities (23.4364 → 23.3437 MB, replay at four decimals) and 0.156 at 500. On main before #143 (`ffa467b`) it measured 0.095 / 0.16.
+- **On the final head, on top of design 3** (main `99cb926`, which has #144 and #147, against this branch merged with it, at main's floors 25 / 26 MB): TLSF peak 23.14 → 23.07 MB (−0.078) at 125 entities and 24.11 → 23.98 (−0.127) at 500; at rest 22.79 → 22.71 and 23.55 → 23.43; requested peak 22.67 → 22.59 and 23.62 → 23.50; JS heap 14.23 → 14.16 and 14.82 → 14.70. Floors 24.5 / 25.5 MB for both: the 0.08 / 0.13 MB fall inside one 0.5 MB step on this head (against `aedfb40`, without #144, design 2 alone moved both floors down one step, below). J2 peaks byte-identical. Before #147 the same pair measured −0.062 / −0.124. Both designs together against main before them: −0.215 / −0.312 MB. At 125 entities design 2's own share is at the 0.08 bar once design 3 is in; the owner took it for the bytes and the concatenation fix.
+- **Reading QuickJS's own counts after this change:** `JS_ComputeMemoryUsage` counts an atom's string under atoms and leaves it out of `str_count` / `str_size`, and the census counts it as an atom too. A value that now shares an atom's string therefore moves from the strings row to the atoms row (it is no longer counted at all, since the atom was already counted). The strings rows of the census and of ha-fit's census line fall by more than the bytes saved; compare TLSF or requested bytes, not those rows.
+- **Floors:** 24.5 MB at 125 entities and 25.5 at 500, one 0.5 MB step under main's 25 / 26 (the search of ha-fit.md, `--jobs 4`; one step below fails at both sizes).
+- **Checks:** nodes 5 996 / 6 170, refused 0, problems 0, the push and the dialog.
+- **J2 corpus** (bench, wasm32, lazy bodies): peaks and ends byte-identical to main (peaks: dashboard 272 761, Tasmota 352 797, ESPHome 272 627, htmx 781 167).
+
+**Speed.** The P4 speed suite renders pages and parses no JSON, so its gate cannot see this change. A `JSON.parse` benchmark of the fork (x86-64, `-O2`, compact arena, instructions counted by callgrind, 20 000 strings, the same build before and after):
+
+| payload | instructions, before → after |
+|---|---|
+| unique 15-character strings (every lookup misses) | +13.6 % (about 135 more per string) |
+| strings equal to atoms (every lookup hits) | −15 % |
+| objects shaped like HA's states (keys hit, values mixed) | −7.8 % |
+
+A miss costs a hash of up to 32 characters and a bucket walk. A hit, and every repeated JSON key, now skips an allocation and a free; keys used to be copied and then dropped for the existing atom. On a page whose JSON repeats its keys the change runs faster.
+
+`cross-p4` in CI (P4 in QEMU, instruction counts): the speed suite within 0.8 % of main on every page and phase, and the JS corpus's compile, run and event times unchanged.
+
+**Fork suites:**
+- `tests.conf`: 0 errors. test262 fast subset: 52 known errors in 81 192 runs, as stock.
+- Builds: stock; lazy with record atoms; forced under ASan and UBSan; stressed under ASan and UBSan; stressed `-m32`.
+- `string-atom-test` passes in each build and failed before (48 B per string equal to an atom, and the concatenation case); `json-string-test` still passes.
+- `lazy-record-test` and `lazy-pin-test` pass under ASan (forced, record atoms).
+- The crate's own tests with the fork (`cargo test -p embedded-browser-js --all-features`) pass, including those that count atoms after eviction.
+
+**Not built, for the owner:** `toLowerCase` and `toUpperCase` could return their argument when no character changes (0.032 MB at 125 entities). That avoids an allocation without any lookup, but it is a separate change.
+
 ## Decisions for the owner
 
 1. **Build design 1 (JSON strings sized when made) as a small fork change below the 0.5 MB bar?** It is 0.32 / 0.41 MB at the peak, generic, low risk, and should cost no speed. Recommended, but as its own small change, not as this node's build.
