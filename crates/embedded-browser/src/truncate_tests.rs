@@ -1067,3 +1067,35 @@ fn custom_states_without_a_root_are_charged() {
         "the state's box is charged"
     );
 }
+
+/// A page that animates for good (as a spinner left on a page cut short does) is restyled and
+/// laid out once per frame, not at every tick: ticks at one time have nothing new to resolve.
+/// Home Assistant's yardstick, starved, resolved and walked the tree 16 times per 16 ms frame
+/// and ran 7 to 30 minutes instead of seconds (docs/js/budget-gap.md).
+#[test]
+fn an_animating_page_is_resolved_once_per_frame() {
+    let html = "<!doctype html><style>@keyframes spin{to{transform:rotate(360deg)}}\
+                div{width:20px;height:20px;background:red;animation:spin 1s linear infinite}\
+                </style><body><div></div><p>text</p>";
+    let url = site("animating", &[("index.html", html.as_bytes().to_vec())]);
+    let mut b = Browser::new(Config::default(), FileNet::default());
+    b.engine.set_clock(0.0);
+    b.load(&url);
+    for _ in 0..50 {
+        b.tick();
+    }
+    assert!(!b.is_idle(), "the page animates");
+    b.engine.count_cut_walks(true);
+    for _ in 0..8 {
+        b.tick();
+    }
+    assert_eq!(b.engine.cut_walks(), 0, "ticks at one time");
+    for frame in 1..=4 {
+        b.engine.set_clock(f64::from(frame) * 16.0);
+        for _ in 0..8 {
+            b.tick();
+        }
+    }
+    assert_eq!(b.engine.cut_walks(), 4, "one per frame");
+    assert!(!b.is_idle(), "still animating");
+}

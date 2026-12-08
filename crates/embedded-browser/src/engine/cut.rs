@@ -50,9 +50,11 @@ impl Engine {
     /// Restyle and relayout, collecting damage unless a full redraw is due anyway.
     pub(super) fn resolve(&mut self) {
         // Animation time, in seconds: the test clock when one is set.
-        let now = self.now_ms() / 1000.0;
+        let now_ms = self.now_ms();
+        let now = now_ms / 1000.0;
         let Some(doc) = self.doc.as_mut() else {
             self.dirty = false;
+            self.animating = false;
             return;
         };
         // `resolve()` would ingest loaded resources itself, after the point where damage
@@ -131,7 +133,9 @@ impl Engine {
             self.damage.retain(|r| !r.is_empty());
         }
         self.bounds = bounds;
-        self.dirty = doc.is_animating();
+        self.dirty = false;
+        self.animating = doc.is_animating();
+        self.resolved_at = now_ms;
     }
 
     /// After a layout, before anything is painted: a layout that made more than its estimate

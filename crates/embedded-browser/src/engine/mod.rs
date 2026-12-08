@@ -181,6 +181,12 @@ pub(crate) struct Engine {
     held: Vec<(String, Box<dyn NetHandler>, Response)>,
     /// Restyle/relayout needed.
     dirty: bool,
+    /// The document runs animations: the next frame (a later clock than `resolved_at`, in
+    /// ms) restyles and relays out again. Not `dirty`: ticks at the same time have nothing
+    /// new to resolve, and a page that animates forever (a spinner left on a page cut
+    /// short) would resolve and walk the tree twice per tick.
+    animating: bool,
+    resolved_at: f64,
     /// The next render redraws the whole screen.
     full: bool,
     /// Damaged page rects since the last render.
@@ -252,6 +258,8 @@ impl Engine {
             cut: None,
             held: Vec::new(),
             dirty: false,
+            animating: false,
+            resolved_at: 0.0,
             full: true,
             damage: Vec::new(),
             bounds: Bounds::default(),
@@ -284,6 +292,7 @@ impl Engine {
             && self.cut.as_ref().is_none_or(|c| c.styled)
             && lock(&self.queue).is_empty()
             && !self.dirty
+            && !self.animating
             && !self.reveal
             && self.fling.is_none()
             && self.js.script_reqs.is_empty()
@@ -353,7 +362,7 @@ impl Engine {
             self.dirty = true;
         }
         self.gc_tried = false;
-        if self.dirty {
+        if self.dirty || (self.animating && self.now_ms() > self.resolved_at) {
             self.resolve();
         }
         if std::mem::take(&mut self.gc_wanted) {
@@ -560,6 +569,12 @@ impl Engine {
     #[cfg(test)]
     pub fn ledger_checks(&self) -> &[(usize, usize)] {
         &self.rises
+    }
+
+    /// Cut checks that walked the tree since the last reset.
+    #[cfg(test)]
+    pub fn cut_walks(&self) -> usize {
+        self.cut_walks
     }
 
     /// Whether the cut check walked the tree since the last call; `reset` starts counting.
