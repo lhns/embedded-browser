@@ -717,3 +717,36 @@ fn random_shadow_operations_do_not_panic() {
     let last = p.run("document.getElementById('q'); console.log('done');");
     assert_eq!(last, ["done"], "{:?}", p.lines());
 }
+
+/// A constructed sheet's rules live in the engine only: `replaceSync` of a text the page drops
+/// keeps nothing of it in the JS heap, and `cssRules` serializes the parsed rules when read.
+#[test]
+fn a_sheet_keeps_no_copy_of_its_text_in_the_js_heap() {
+    let mut p = open("<script>globalThis.sheet = new CSSStyleSheet();</script>");
+    p.b.host_mut().gc();
+    let before = p.b.host_mut().stats().unwrap().heap;
+    p.run(
+        "sheet.replaceSync(Array.from({ length: 3000 }, (_, i) => '.r' + i + ' { width: ' + i + 'px }').join(' '));",
+    );
+    let after = p.b.host_mut().stats().unwrap().heap;
+    // The text is about 70 KB; the rules kept as JS strings took more than that.
+    assert!(after < before + 24 * 1024, "{before} -> {after}");
+    let got = p.run(
+        "const r = sheet.cssRules;
+         console.log(r.length, r[0].cssText, r[2999].cssText);
+         sheet.insertRule('.x { top: 1px }', 1); sheet.deleteRule(0);
+         console.log(sheet.cssRules.length, sheet.cssRules[0].cssText, sheet.cssRules[1].cssText);
+         sheet.replaceSync('@import \"a.css\"; /* c */ p { color: red } %% { top: 1px }');
+         console.log(sheet.cssRules.length, sheet.cssRules[0].cssText);",
+    );
+    assert_eq!(
+        got,
+        [
+            "3000 .r0 { width: 0px; } .r2999 { width: 2999px; }",
+            "3000 .x { top: 1px; } .r1 { width: 1px; }",
+            "1 p { color: red; }",
+        ],
+        "{:?}",
+        p.lines()
+    );
+}

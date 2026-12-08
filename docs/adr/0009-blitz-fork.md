@@ -248,3 +248,9 @@ Date: 2026-11-28
 - **Pin:** `7ad4f45526d17becd70d40e3e4a9fc9d327f6371` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Always on:** it only changes what the report counts; nothing is allocated differently.
 - **Why:** docs/js/runtime-objects.md, owner decision 4; the host's memory report (`memory_report`, ha-fit's census line) prints the two categories.
+
+## Amendment, 2026-12-07: a constructed sheet's rules read back from the engine
+- **Blitz patch, pin now `1133a8343db042bf3a540aa5b25e507138583990`** (blitz-dom; branch `host-string-copies`, one commit on `2458c361`): `BaseDocument::sheet_rule_texts(id)` serializes the top-level rules of a constructed sheet from the parsed Stylo sheet (`cssRules[i].cssText`). Behind `blitz-dom/shadow-dom`. `shadow::tests::a_sheet_gives_its_rules_back_serialized` checks that an unparsable rule is dropped, that the serialized text parses to the same rules, and that a released sheet gives none.
+- **Wiring:** the same Blitz pin in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). The core's `DomApi::sheet_rules` forwards it; with `js-shadow-dom` the host keeps no copy of a sheet's text and reads `cssRules`, `insertRule` and `deleteRule` through it.
+- **Behaviour:** `cssText` is the serialized form, as in browsers (`p { color: red; }`), and rules the engine cannot parse are not in `cssRules`. The shim (`js-shadow-shim` without `js-shadow-dom`) is unchanged.
+- **Why:** the host kept one JS string per rule beside the engine's parsed sheet, 0.12 MB on Home Assistant (docs/js/runtime-strings.md, design 3; measured there).

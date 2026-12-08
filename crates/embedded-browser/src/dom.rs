@@ -1869,6 +1869,14 @@ impl Dom for DomFacade<'_> {
     }
 
     #[cfg(feature = "shadow-dom")]
+    fn sheet_rules(&mut self, sheet: SheetHandle) -> Result<Vec<String>, DomError> {
+        let at = self.sheet_at(sheet).ok_or(DomError::NotFound)?;
+        self.doc
+            .sheet_rule_texts(self.st.sheets[at].id)
+            .ok_or(DomError::NotFound)
+    }
+
+    #[cfg(feature = "shadow-dom")]
     fn sheet_release(&mut self, sheet: SheetHandle) {
         let Some(at) = self.sheet_at(sheet) else {
             return;

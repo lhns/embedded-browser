@@ -833,9 +833,11 @@ fn new_sheet<'js>(
             .ok_or_else(|| Exception::throw_internal(ctx, "no CSSStyleSheet"))?,
     };
     let st = Object::new(ctx.clone())?;
-    table::put(&st, "r", Array::new(ctx.clone())?.into_value())?;
     #[cfg(not(feature = "js-shadow-dom"))]
-    table::put(&st, "u", Object::new(ctx.clone())?.into_value())?;
+    {
+        table::put(&st, "r", Array::new(ctx.clone())?.into_value())?;
+        table::put(&st, "u", Object::new(ctx.clone())?.into_value())?;
+    }
     #[cfg(feature = "js-shadow-dom")]
     {
         let h = table::retrying(ctx, || cx(ctx, &s, |cx| cx.dom.sheet_new()).map(Some))?
@@ -862,31 +864,65 @@ fn set_rules<'js>(ctx: &Ctx<'js>, this: &Value<'js>, text: &str) -> Result<()> {
     let s = shared(ctx)?;
     bounded(ctx, text.len())?;
     let st = sheet_state(ctx, &s, this)?;
-    let rules = Array::new(ctx.clone())?;
-    let mut i = 0;
-    for r in scope::rules(text) {
-        if !is_import(&r) {
-            table::put_item(&rules, i, string(ctx, &r)?)?;
-            i += 1;
-        }
-    }
-    table::put(&st, "r", rules.into_value())?;
-    refresh(ctx, &s, &st)
+    let rules = scope::rules(text)
+        .into_iter()
+        .filter(|r| !is_import(r))
+        .collect();
+    store_rules(ctx, &s, &st, rules)
 }
 
-/// Gives the engine the sheet's rules (`replaceSync` and the like); every scope that adopted
-/// it restyles.
+/// Sets a sheet's rules. The shim keeps them as one string per rule (`r`) and moves every use
+/// of the sheet to them.
+#[cfg(not(feature = "js-shadow-dom"))]
+fn store_rules<'js>(
+    ctx: &Ctx<'js>,
+    s: &Rc<Shared>,
+    st: &Object<'js>,
+    v: Vec<String>,
+) -> Result<()> {
+    let a = Array::new(ctx.clone())?;
+    for (i, r) in v.iter().enumerate() {
+        table::put_item(&a, i, string(ctx, r)?)?;
+    }
+    table::put(st, "r", a.into_value())?;
+    refresh(ctx, s, st)
+}
+
+/// Sets a sheet's rules: the engine parses them and every scope that adopted the sheet
+/// restyles. Nothing keeps the text in the JS heap; [`rule_texts`] serializes the rules back.
 #[cfg(feature = "js-shadow-dom")]
-fn refresh<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, st: &Object<'js>) -> Result<()> {
+fn store_rules<'js>(
+    ctx: &Ctx<'js>,
+    s: &Rc<Shared>,
+    st: &Object<'js>,
+    v: Vec<String>,
+) -> Result<()> {
     let mut text = String::new();
-    if let Some(r) = table::prop(st, "r")?.as_array() {
-        for i in 0..r.len() {
-            text.push_str(&to_string(table::item(r, i)?)?);
-            text.push('\n');
-        }
+    for r in v {
+        text.push_str(&r);
+        text.push('\n');
     }
     let h = fin(ctx, st)?;
     api::mutate(ctx, s, &mut |d| d.sheet_replace(h, &text).map(|_| None)).map(drop)
+}
+
+/// A sheet's rules as text, one per rule.
+#[cfg(not(feature = "js-shadow-dom"))]
+fn rule_texts<'js>(_ctx: &Ctx<'js>, _s: &Rc<Shared>, st: &Object<'js>) -> Result<Vec<String>> {
+    let Some(r) = table::prop(st, "r")?.into_array() else {
+        return Ok(Vec::new());
+    };
+    (0..r.len())
+        .map(|i| to_string(table::item(&r, i)?))
+        .collect()
+}
+
+/// A sheet's rules as text, one per rule, serialized by the engine from the parsed sheet
+/// (rules it could not parse are not there).
+#[cfg(feature = "js-shadow-dom")]
+fn rule_texts<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, st: &Object<'js>) -> Result<Vec<String>> {
+    let h = fin(ctx, st)?;
+    cx(ctx, s, |cx| cx.dom.sheet_rules(h))?.map_err(|e| bind::dom_error(ctx, e))
 }
 
 /// A sheet's engine handle.
@@ -960,40 +996,27 @@ fn replace<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Resu
     Ok(p.into_value())
 }
 
-/// `cssRules`: a static list of `{ cssText }`.
+/// `cssRules`: a static list of `{ cssText }`, made when read.
 fn css_rules<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let st = sheet_state(ctx, &s, this)?;
     let out = Array::new(ctx.clone())?;
-    if let Some(r) = table::prop(&st, "r")?.as_array() {
-        for i in 0..r.len() {
-            let o = Object::new(ctx.clone())?;
-            table::put(&o, "cssText", table::item(r, i)?)?;
-            table::put_item(&out, i, o.into_value())?;
-        }
+    for (i, r) in rule_texts(ctx, &s, &st)?.iter().enumerate() {
+        let o = Object::new(ctx.clone())?;
+        table::put(&o, "cssText", string(ctx, r)?)?;
+        table::put_item(&out, i, o.into_value())?;
     }
     Ok(out.into_value())
 }
 
-fn rule_list<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<(Object<'js>, Vec<Value<'js>>)> {
+fn rule_list<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+) -> Result<(Rc<Shared>, Object<'js>, Vec<String>)> {
     let s = shared(ctx)?;
     let st = sheet_state(ctx, &s, this)?;
-    let mut v = Vec::new();
-    if let Some(r) = table::prop(&st, "r")?.as_array() {
-        for i in 0..r.len() {
-            v.push(table::item(r, i)?);
-        }
-    }
-    Ok((st, v))
-}
-
-fn store_rules<'js>(ctx: &Ctx<'js>, st: &Object<'js>, v: Vec<Value<'js>>) -> Result<()> {
-    let a = Array::new(ctx.clone())?;
-    for (i, r) in v.into_iter().enumerate() {
-        table::put_item(&a, i, r)?;
-    }
-    table::put(st, "r", a.into_value())?;
-    refresh(ctx, &shared(ctx)?, st)
+    let v = rule_texts(ctx, &s, &st)?;
+    Ok((s, st, v))
 }
 
 fn insert_rule<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
@@ -1005,14 +1028,8 @@ fn insert_rule<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> 
             "@import is not allowed in a constructed sheet",
         ));
     }
-    let (st, mut v) = rule_list(ctx, this)?;
-    let total: usize = rule.len()
-        + v.iter()
-            .map(|r| {
-                r.as_string()
-                    .map_or(0, |s| s.to_string().map_or(0, |s| s.len()))
-            })
-            .sum::<usize>();
+    let (s, st, mut v) = rule_list(ctx, this)?;
+    let total: usize = rule.len() + v.iter().map(String::len).sum::<usize>();
     bounded(ctx, total)?;
     let at = args.number(1)?.unwrap_or(0.0) as usize;
     if at > v.len() {
@@ -1022,13 +1039,13 @@ fn insert_rule<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> 
             "index out of range",
         ));
     }
-    v.insert(at, string(ctx, rule.trim())?);
-    store_rules(ctx, &st, v)?;
+    v.insert(at, rule.trim().to_owned());
+    store_rules(ctx, &s, &st, v)?;
     Ok(Value::new_int(ctx.clone(), at as i32))
 }
 
 fn delete_rule<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
-    let (st, mut v) = rule_list(ctx, this)?;
+    let (s, st, mut v) = rule_list(ctx, this)?;
     let at = args.number(0)?.unwrap_or(f64::NAN);
     if !(at >= 0.0 && (at as usize) < v.len()) {
         return Err(Exception::throw_dom(
@@ -1038,7 +1055,7 @@ fn delete_rule<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> 
         ));
     }
     v.remove(at as usize);
-    store_rules(ctx, &st, v)?;
+    store_rules(ctx, &s, &st, v)?;
     undefined(ctx)
 }
 
