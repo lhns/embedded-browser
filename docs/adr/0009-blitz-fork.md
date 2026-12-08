@@ -254,3 +254,15 @@ Date: 2026-11-28
 - **Wiring:** the same Blitz pin in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). The core's `DomApi::sheet_rules` forwards it; with `js-shadow-dom` the host keeps no copy of a sheet's text and reads `cssRules`, `insertRule` and `deleteRule` through it.
 - **Behaviour:** `cssText` is the serialized form, as in browsers (`p { color: red; }`), and rules the engine cannot parse are not in `cssRules`. The shim (`js-shadow-shim` without `js-shadow-dom`) is unchanged.
 - **Why:** the host kept one JS string per rule beside the engine's parsed sheet, 0.12 MB on Home Assistant (docs/js/runtime-strings.md, design 3; measured there).
+
+## Amendment, 2026-12-08: objects without properties hold no property array
+- **`lhns/quickjs-ng` `4602c98`** (branch `empty-props`, two commits on `b02b55b`):
+  - `JS_NewObjectFromShape` allocates the property array only for a shape with properties, for arrays (whose `length` it writes at once) and for errors (their message is defined at once; allocating it then would lose the message of an out-of-memory error). Otherwise `prop` is NULL.
+  - `add_property` allocates it with the first property, at the shape's `prop_size`, as creation did before. The capacity still comes from the shape, and the growth sequence is unchanged.
+  - The C function case no longer writes a slot past the object's properties.
+  - Everything else that reads `prop` loops over `prop_count` (0 here); freeing NULL is a no-op; `JS_ComputeMemoryUsage` already checked for NULL.
+  - `empty-props-test.c` fails on the old code (two slots per empty object) and runs the paths that give such an object its first properties.
+- **`lhns/rquickjs` `c660791`** (branch `empty-props`, two commits on `7ad4f45`): the submodule at `4602c98`.
+- **Pin:** `c660791f54621451878b5fa1c4e24793e18ccf2c` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Always on:** no behaviour change, and it avoids an allocation.
+- **Why:** docs/js/runtime-objects.md, design 2's first half (owner's choice, 2026-12-08).
