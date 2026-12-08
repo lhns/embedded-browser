@@ -462,6 +462,9 @@ impl<P: WindowPixel> App<P> {
 
     /// Render what changed into the window and present it.
     fn draw(&mut self) {
+        // A resize may arrive between `about_to_wait` and the redraw: the buffer and the
+        // layout must agree before anything is written.
+        self.apply_resize();
         let (Some(s), Some(page), Some(toolbar)) = (
             self.surface.as_mut(),
             self.page.as_mut(),
@@ -474,6 +477,10 @@ impl<P: WindowPixel> App<P> {
         };
         let (w, h) = (usize::from(self.size.0), usize::from(self.size.1));
         let zoom = self.zoom as usize;
+        if buf.len() != self.physical.0 * self.physical.1 || self.physical.0 < w * zoom {
+            // The window system has not resized the buffer yet; the next frame will.
+            return;
+        }
         // softbuffer keeps the last frame only when the age is 1 (Wayland swaps two buffers;
         // a resize starts empty): then write everything, from the strip caches.
         let fresh = buf.age() != 1;
@@ -1037,6 +1044,11 @@ impl<P: WindowPixel> ApplicationHandler<Wake> for App<P> {
         {
             s.window.request_redraw();
         }
+        // A window that is not shown (a CI session, a covered window) may never get a redraw
+        // request answered: draw the screenshot's frame here.
+        if screenshot_due {
+            self.draw();
+        }
         if self.screenshot_taken {
             event_loop.exit();
             return;
@@ -1054,7 +1066,9 @@ impl<P: WindowPixel> ApplicationHandler<Wake> for App<P> {
         }
         let now = Instant::now();
         let idle = self.page.as_ref().is_none_or(Page::is_idle);
-        let flow = if !idle || self.loading || now < self.busy_until || screenshot_due {
+        // `--screenshot` waits on the clock (the wait after the load, the timeout).
+        let timed = self.opts.screenshot.is_some();
+        let flow = if !idle || self.loading || now < self.busy_until || timed {
             ControlFlow::WaitUntil(now + Duration::from_millis(8))
         } else if let Some(ms) = self.page.as_ref().and_then(Page::next_wake) {
             ControlFlow::WaitUntil(now + Duration::from_millis(ms.clamp(1, 1000)))
