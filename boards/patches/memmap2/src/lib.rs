@@ -34,3 +34,18 @@ impl AsRef<[u8]> for Mmap {
         &self.data
     }
 }
+
+/// What fontdb (usvg's font database, feature `svg`) calls: `MmapOptions::new().map(&file)`.
+pub struct MmapOptions;
+
+impl MmapOptions {
+    pub fn new() -> Self {
+        MmapOptions
+    }
+
+    /// # Safety
+    /// Always safe here; `unsafe` only mirrors memmap2's signature.
+    pub unsafe fn map(&self, file: &File) -> io::Result<Mmap> {
+        unsafe { Mmap::map(file) }
+    }
+}

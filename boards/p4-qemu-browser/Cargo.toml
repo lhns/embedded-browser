@@ -15,7 +15,7 @@ harness = false
 
 [dependencies]
 # Inline SVG icons through the path-only painter, as boards/p4-function-ev-real.
-embedded-browser = { path = "../../crates/embedded-browser", features = ["svg-path"] }
+embedded-browser = { path = "../../crates/embedded-browser", features = ["svg-path", "svg"] }
 embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
 esp-idf-svc = "0.54"
 
