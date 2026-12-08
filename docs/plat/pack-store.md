@@ -1,43 +1,51 @@
 # Pack store: measurements and design
 
-A store tier that keeps its entries in a few large files rather than one file per entry. It sits behind the same `BlobStore` trait as `FolderStore` and is a tier of ADR 0024's `TieredStore`. The format is ADR 0028 (Proposed). This page holds the measurements behind it (2026-12-08), the design, the cheaper steps that come first, and the order to build them in. Nothing here is built yet.
+A store tier that keeps its entries in a few large files, not one file per entry. It sits behind the same `BlobStore` trait as `FolderStore` and is a tier of ADR 0024's `TieredStore`. The format is ADR 0028 (Proposed). This page holds the measurements behind it (2026-12-08), the design, the cheaper steps, and an order to build them in. Nothing here is built yet. The harnesses are in `tools/store-measure` (not in the workspace or CI).
 
 ## Short answer
 
-- **Desktop (Windows, Defender on):** the app's put costs 7.5–12 ms, not 28 ms. The 28 ms came from the benchmark's data, not from `FolderStore`. Defender's cost moves rather than goes away: a file written in the app's pattern pays 13–20 ms more on its first open, so the next start opens 1000 such files in 13–20 s and 5000 in 163 s. A start whose files were already opened once takes 0.2 ms a file.
-- **Boards (FAT on SD):** every lookup reads the whole directory one 512-byte sector at a time. This is FatFS's linear name search, and nothing caches it. These are counts from ESP-IDF's own FatFS, not timings from a board. At 1000 files:
-  - mounting reads 330 000 sectors;
+- **Desktop (Windows, Defender on):**
+  - **Put.** The app's put costs 7.5–12 ms, not 28 ms. The 28 ms came from the benchmark's data: a file starting with two zero bytes, written in two writes.
+  - **First open or read.** Every new file pays again the first time it is opened or read: 8–20 ms in the store's open scan, 26–66 ms on a first read. So the start after a session that wrote 1000 files takes 8–20 s, and 163 s for 5000.
+  - **Pack.** One pack segment pays that once per 16 MB, not once per entry (24–270 ms).
+  - **Durability.** A synced append costs 68–132 ms, so Data durability cannot sit on the page thread.
+- **Boards (FAT on SD):** every lookup reads the directory from its start, one 512-byte sector per read. Nothing caches it: FatFS has a one-sector window and ESP-IDF's SD driver no block cache. Counted on ESP-IDF's own FatFS (not timed on a board), at 1000 files:
+  - mounting reads 330 000 sectors (at least 110 000 even if the per-file stat is free);
   - a get reads 220;
   - a put reads 1300.
-  At 0.1–0.5 ms a sector (assumed), that is 33–165 s to mount, 22–110 ms a get and 0.13–0.65 s a put. Four times the files costs sixteen times the reads at mount.
-- **Build first:**
-  1. A persisted index for `FolderStore`, with names-only reconciling at open. It removes the per-file open at start on both platforms.
-  2. Write-behind for the Cache class on the desktop. It takes 8–10 ms per put off the page thread.
-  3. A board measurement of SD sector latency, before the pack tier itself.
 
-  The pack tier is the fix for the SD's per-operation cost, and it is worth building once a board confirms that cost.
+  At an assumed 0.1–0.5 ms a sector, that is 33–165 s to mount, 22–110 ms a get and 0.13–0.65 s a put. Four times the files is sixteen times the mount's reads.
+- **Recommendation:**
+  1. Write-behind for the Cache class, with reads overtaking queued writes, on the desktop.
+  2. A board measurement of the SD.
+  3. The pack tier (ADR 0028): it is the fix on the desktop whatever the board shows.
+
+  A persisted index for `FolderStore` alone only moves the desktop's cost from the start to the first gets, so it is a stopgap, not a step on the way.
 
 ## 1. The 28 ms put on Windows
 
-**Method.** `FolderStore`, `TieredStore` and plain `std::fs` patterns were timed on the same NVMe disk in `%LOCALAPPDATA%\Temp`, Defender's real-time protection on. Each run writes 1000 entries sized like PR #155's benchmark (60 % 3 KB, 30 % 24 KB, 10 % 200 KB). The variants run interleaved in rotating order, 10 rounds, so the machine's load drift hits all of them alike. Other containers were running on the machine, so expect up to about 2x between runs; the ranges below come from repeated runs.
+**Method.** `FolderStore`, `TieredStore` and plain `std::fs` patterns were timed on this PC's NVMe disk, in `%LOCALAPPDATA%\Temp`, with Defender's real-time protection on.
+- Entries are sized as in PR #155's benchmark: 60 % 3 KB, 30 % 24 KB, 10 % 200 KB, 1000 entries per pattern.
+- The patterns run interleaved in rotating order over 10 rounds, so the machine's load drift hits all of them alike.
+- Other work was running on the machine, so figures move by up to 2× between runs. Ranges are over repeated runs.
 
 | Pattern (1000 new files) | ms per put |
 |---|---|
-| `fs::write`, new name | 2.5 |
-| `fs::write` to a temporary file, then rename to a new name | 7.5–8.4 |
-| class byte, then value (two writes), then rename; value starts with `0x00`, class byte `0x00` | **24.6–34.3** |
+| `fs::write`, new name | 1.9–3.8 |
+| `fs::write` to a temporary file, rename to a new name | 7.0–8.4 |
+| class byte `0x00`, then the value starting `0x00` (two writes), rename | **24.6–34.3** |
 | the same with class byte `0x01`, `0x02`, `0x03` or `0x45` | 7.9–10.4 |
-| the same, but class byte and value joined in one write | 7.1–8.7 |
+| the same bytes in one write, rename | 7.1–8.7 |
 | two writes, `0x00` then `0x00…`, no rename | 21.8 |
-| `0x00`, then `EBT1…` header, then value (the app's file) | 8.2 |
-| `FolderStore::put`, Cache class (byte `0x00`), value starting `0x00` (PR #155's benchmark; its own code, rerun twice: 22.3 and 32.6) | 17.5–32.6 |
+| `0x00`, then the `EBT1…` header, then the value (the app's file) | 8.2 |
+| `FolderStore::put`, Cache class, value starting `0x00` (PR #155's benchmark) | 17.5–32.6 |
 | `FolderStore::put`, Code or Data class | 11.0–13.7 |
 | **`TieredStore` over `FolderStore`** (the app's put) | **7.5–11.8** |
-| write to a temporary file, `sync_all`, rename | 47 |
+| temporary file, `sync_all`, rename | 47 |
 
-The steps of one put in the slow pattern, against the same pattern with class byte `0x01`:
+The steps of one put in the slow pattern, against class byte `0x01`:
 
-| Step | lead `0x00`, value `0x00…` | lead `0x01` |
+| Step | `0x00` then `0x00…` | `0x01` then `0x00…` |
 |---|---|---|
 | create | 1.1 ms | 1.0 ms |
 | first write (1 byte) | 0.2 ms | 0.2 ms |
@@ -45,79 +53,108 @@ The steps of one put in the slow pattern, against the same pattern with class by
 | close | 0.5 ms | 0.3 ms |
 | rename | 5.9 ms | 5.3 ms |
 
-**Explanation.** The extra cost sits in the second write, and only when the file then starts with two zero bytes. A one-byte file holding `0x00` is extended by data that starts with `0x00`. The same bytes in one write cost nothing extra. Some content inspection on the write path is the likely cause, most likely Defender's. It cannot be switched off on this machine, so that is not isolated.
+**Explanation.**
+- The extra 17 ms sits in the second write, and only when the file it makes starts with two zero bytes. The same bytes in one write cost nothing extra.
+- A content check on the write path is the likely cause, most likely Defender's. Defender cannot be switched off on this machine, so this is not isolated.
+- PR #155's benchmark puts Cache-class entries (class byte `0x00`) whose test data starts with `0x00`, straight into `FolderStore`. Its put figure is this case: its own code, rerun here twice, gave 22.3 and 32.6 ms.
+- The app always puts through `TieredStore`, whose header follows the class byte. Its put is 7.5–11.8 ms: create 1 ms, writes 1 ms, close 0.3 ms, rename 5 ms.
+- PR #155's **control** ("the store's own pattern … 28 ms") writes class byte `0x01` and took 8.1–9.3 ms in both reruns. Its 28 ms did not reproduce and stays unexplained; load on the machine at the time is the likeliest cause.
 
-PR #155's benchmark writes Cache-class entries (class byte `0x00`) whose test data starts with `0x00`. It also calls `FolderStore` directly, without the layer's header. Its 28 ms is that case. The app always writes through `TieredStore`, so its second write starts with `EBT1`, and its put is the 7.5–11.8 ms row: create 1 ms, writes 1 ms, close 0.3 ms, rename 5 ms. The rename is the largest step.
+**Every new file pays again at its first open or read.** Files were written in each pattern, then the store was opened three times:
 
-**The cost moves, it does not vanish.** Files were written in each pattern and the store was then opened three times:
+| 1000 files | put | 1st open, per file | 2nd and 3rd open, per file |
+|---|---|---|---|
+| PR #155's pattern | 17.5–32.6 ms | 7.8–15.4 ms | 0.2–0.3 ms |
+| app's pattern (`TieredStore`) | 7.7–11.8 ms | 12.9–19.5 ms | 0.2 ms |
 
-| 1000 files | put | 1st open, per file | 2nd and 3rd open, per file | put + 1st open |
-|---|---|---|---|---|
-| PR #155's pattern | 17.5–32.6 ms | 7.8–15.4 ms | 0.2–0.3 ms | 25–48 ms |
-| app's pattern (`TieredStore`) | 7.7–11.8 ms | 12.9–19.5 ms | 0.2 ms | 21–31 ms |
+- Both patterns pay the first open, within the machine's noise.
+- At 5000 files in the app's pattern, the first open took **163 s** (33 ms a file).
+- After a names-only listing (5 ms for 1000 names), the first `fs::read` of each file took 26–66 ms and the second 0.55–1.4 ms. So skipping the open scan moves the cost to each entry's first get, on the page thread.
+- The 0.2 ms of a repeated open was measured seconds later in the same run. Whether it holds after a reboot or a Defender update is not tested.
+- PR #155's own benchmark opened its 1000 files in 8.1 and 15.4 s here, not the 0.43 s it reports. Its 0.43 s and 1.5 s look like a store already scanned. Its 4096-file cap rests on those figures; at 33 ms a file, 4096 files is over 2 minutes at the first start after a session that filled them.
 
-At 5000 files in the app's pattern, the first open took **163 s** (33 ms a file) and a get 3.7 ms. So the start after a session that wrote many entries pays Defender's scan of each new file. PR #155's own benchmark, rerun here twice unchanged, opened its 1000 files in 8.1 and 15.4 s, not 0.43 s, and its control "two writes, then rename" took 8.1–9.3 ms, not 28 ms: the 0.43 s and 1.5 s look like a store already scanned (an earlier run over the same names, or Defender's cache). Its 4096-file cap was set on those figures. In the app's pattern, a cap of 4096 files means a start of up to about 1–2 minutes after a session that filled it.
+**A pack file on the same disk:**
 
-**No fix in `FolderStore`'s write path.** No cheap local change removes the per-file cost. Joining the class byte and header into one write saves nothing in the app's pattern, which is already 8 ms. Dropping the rename would leave a torn value under the real name after a crash. The per-file cost is the file system's and the scanner's, not the store's. That is why no fix PR was opened.
+| | |
+|---|---|
+| write 16 MB (one file, appends) | 27–124 ms |
+| open it and read 200 random 3 KB ranges, first time | 24–270 ms in all |
+| the same, second time | 4.5–6.7 ms in all |
+| append 3 KB, no sync | 0.04 ms |
+| append 3 KB + `sync_data` (`FlushFileBuffers`) | **68–132 ms** |
 
-Two things belong in PR #155's branch and are reported rather than edited here:
-- `store_bench.rs` should put through `TieredStore`, or at least use data that does not start with `0x00`.
-- `docs/desktop.md`'s put and open figures should be corrected as above.
+The scanner's cost is per file. A pack pays it once per segment, not once per entry. A synced append is costlier than a whole `FolderStore` put, which never syncs.
 
-**Linux:** not measured here; no on-access scanner is expected.
+**No fix PR.** No cheap local change in `FolderStore`'s write path helps the app:
+- its put is already the tmp-plus-rename pattern's cost;
+- joining the class byte into the header write saves nothing, since the second write already starts with `EBT1`;
+- dropping the rename would leave a torn value under the real name after a crash.
+
+The per-file cost belongs to the file system and the scanner.
+
+For PR #155's branch, to correct there, not edited here:
+- `store_bench.rs` should put through `TieredStore`.
+- `docs/desktop.md`'s put (28 ms → 7.5–12 ms for the app) and open figures (0.43 s → 8–20 s at 1000 files) should change.
+- Its control's 28 ms did not reproduce.
+
+**Linux:** not measured here.
 
 ## 2. Mount time on the boards' FAT
 
 **Why not QEMU.**
-- The QEMU boards have no SD card. QEMU is run with flash only (`-drive if=mtd`), and the S3/P4 QEMU machines emulate no SD host.
-- The flash tier's FAT (3.9 MiB, 4 KB clusters, cap 7/8) cannot hold 1000 files, and its cap is 512 entries (`FLASH_MAX_ENTRIES`).
+- The repository's QEMU boards and scripts have flash only: `-drive if=mtd`, and `storage.md` lists no slot for `s3-qemu-browser`.
+- The flash tier's FAT (3.9 MiB, 4 KB clusters, cap 7/8, at most 512 entries by `FLASH_MAX_ENTRIES`) cannot hold 1000 files.
 - QEMU's time is the host's, not the medium's.
 
-What decides mount time is how many sectors FatFS reads, one call each, and how long one read takes on the card. The first is exact on the host; the second needs a board.
+A mount's time is the number of sectors FatFS reads, one call each, times the time of one read on the medium. The count is exact on the host; the time needs a board.
 
-**Method (`fatsim`).**
-- ESP-IDF v5.5.5's FatFS (`components/fatfs/src`, unchanged) is compiled on the host with the boards' settings: long names on the heap, `FF_MAX_LFN` 64, per-file cache, no fast seek. It runs over a RAM disk that counts `disk_read` and `disk_write` calls. Re-entrancy is off; it only adds locks.
-- The harness replays the calls the store makes, through Rust std and ESP-IDF's VFS:
-  - **Mount:**
-    - `store_plan`'s `dir_bytes` (readdir, stat each);
+**Method (`tools/store-measure/fatsim`).**
+- **FatFS:** ESP-IDF v5.5.5's FatFS (`components/fatfs/src`, unchanged) is compiled on the host with the boards' settings: long names on the heap, `FF_MAX_LFN` 64, per-file buffers, no fast seek. Re-entrancy is off; it only adds locks. It runs over a RAM disk that counts `disk_read` and `disk_write` calls.
+- **Calls:** it replays what Rust std and ESP-IDF's VFS turn the store's calls into:
+  - **mount:**
+    - `store_plan`'s `dir_bytes` (readdir, stat each; SD only);
     - `FolderStore::scan` (per file: readdir, stat, open, read 1 byte, close);
-    - `TieredStore::new`'s read of `tier.seq`.
-  - **Get:** open, read, close, then `touch` (open for write, close).
-  - **Put:** create `~key`, write class byte, header and value, close, rename; on "exists", unlink and rename again.
-- Keys are as the browser makes them: HTTP cache `<16 hex>.h`/`.b` (18 characters, 3 directory entries each) and `jsbc.<32 hex>` (37 characters, 4 entries), one `jsbc` per five keys.
+    - `TieredStore::new`'s read of `tier.seq`;
+  - **get:** open, read, close, then `touch` (open for write, close);
+  - **put:** create `~key`, write class byte, header and value, close, rename; on "exists", unlink and rename again.
+- **Keys** are as the browser makes them:
+  - HTTP cache `<16 hex>.h` and `.b`: 18 characters, 3 directory entries;
+  - `jsbc.<32 hex>`: 37 characters, 4 entries;
+  - one `jsbc` per five keys.
 
-**What a mount does per file**, read from source, not run on a board:
-- Rust std on `espidf` reads directories with `readdir_r` and gets `DirEntry::metadata` by path (`lstat`). ESP-IDF's VFS caches the entry's `FILINFO` only in `readdir`, not in `readdir_r`. So the stat misses that cache and is a `f_stat`: a linear search of the directory from its start. The source read is upstream std master; the pinned nightly (2026-10-19) is assumed to match.
-- `File::open` is another `f_open`, another linear search, then a 1-sector read of the file's first cluster.
-- FatFS keeps one sector window per volume, and ESP-IDF's SD driver has no block cache. Every search therefore reads the directory again from the card, one 512-byte sector per call.
-- On SD, `dir_bytes` adds a third search per file.
-- Not settled: whether `lstat` links to `stat` on ESP-IDF. ESP-IDF's VFS has no `lstat`. If it fails, the scan skips every file: cheap, but the index then starts empty and evicts nothing it found. Either way it needs a board check.
+**What the mount does per file** (read from the source, not run on a board):
+- Rust std on `espidf` reads directories with `readdir_r`, and `DirEntry::metadata` stats by path (`lstat`).
+- ESP-IDF's VFS keeps the entry's `FILINFO` for a following stat only in `readdir`, not in `readdir_r`. So the stat is an `f_stat`: a search of the directory from its start.
+- The std source read is upstream master; the pinned nightly (2026-10-19) is assumed to match.
+- `File::open` is another `f_open`, another search, then a read of the file's first sector.
+- `diskio_sdmmc.c` calls `sdmmc_read_sectors` directly, so every search reads the directory from the card again.
+- **Open question, possibly a live bug:** ESP-IDF's newlib and VFS define no `lstat`. If the symbol does not resolve to a stat, every `metadata` call fails, and the scan skips every file. The index then starts empty, and files from earlier boots are never counted against the cap nor evicted. The floor of the mount's cost, open alone, is 110 000 reads at 1000 files, so the conclusion stands either way. Needs a board: log the index's count after a reboot.
 
 **Counts.**
 
-SD: FAT32, 512-byte sectors, 32 KB clusters (a typical SDHC format).
+SD: FAT32, 512-byte sectors, 32 KB clusters (a common SDHC format); values of 1 KB.
 
-| Entries | Mount: sectors read | of which `FolderStore::scan` | Get | Get, missing key | Put, new key | Put, replace | Host CPU, mount |
-|---|---|---|---|---|---|---|---|
-| 1000 | 329 615 | 220 006 | 220 | 218 | 1297 | 1338 | 0.2 s |
-| 4000 | 5 202 852 | 3 469 615 | 870 | 865 | 4813 | 5306 | 2.9 s |
+| Entries | Mount: sectors read | `dir_bytes` | `FolderStore::scan` | Get | Get, missing | Put, new key | Put, replace | Host CPU, mount |
+|---|---|---|---|---|---|---|---|---|
+| 1000 | 329 615 | 109 609 | 220 006 | 220 | 218 | 1297 | 1338 | 0.2 s |
+| 4000 | 5 202 852 | 1 733 237 | 3 469 615 | 870 | 865 | 4813 | 5306 | 2.9 s |
 
-Flash tier: FAT12 over wear levelling, 4 KB sectors and clusters, 4 MiB.
+The flash tier: FAT12 over wear levelling, 4 KB sectors and clusters, 4 MiB, values of 1 KB.
 
-| Entries | Mount: sectors read | Get | Put: reads | Put: sector writes (each one an erase) |
+| Entries | Mount: sectors read | Get | Put: reads | Put: sector writes (each an erase) |
 |---|---|---|---|---|
 | 512 (the cap) | 15 626 | 30 | 180–186 | 6–8 |
 
-A put does five or six whole-directory searches:
+**A put does five or six searches of the whole directory:**
 - create looks for the name;
 - FatFS makes the short name with numbered tails, one search per try;
 - it finds free entries;
 - rename looks up both names.
 
-A get does two half searches, because `touch` opens the file again. On ESP-IDF that second open buys nothing: `set_modified` is unsupported there.
+**A get does two half searches,** because `touch` opens the file a second time. On ESP-IDF that open buys nothing: std's `set_modified` is unsupported there (a cheap fix on its own).
 
-**Time, estimated.** The per-sector latency is an assumption until a board measures it:
-- SD single-block read (CMD17 plus the card's access time plus the driver): 0.1–0.5 ms;
+**Time, estimated.** The per-sector time is an assumption until a board measures it:
+- SD single-block read (command, the card's access time, the driver): 0.1–0.5 ms;
 - a 4 KB read through wear levelling from QIO flash at about 40 MB/s: 0.1–0.2 ms.
 
 | | SD, 1000 files | SD, 4000 files (above today's cap) | Flash, 512 files |
@@ -126,33 +163,42 @@ A get does two half searches, because `touch` opens the file again. On ESP-IDF t
 | Get | 22–110 ms | 87–435 ms | 3–6 ms |
 | Put | 0.13–0.65 s | 0.5–2.6 s | 18–37 ms reading, plus 6–8 erases |
 
-- The device's CPU adds to this: FatFS's name comparisons took 0.2 s at 1000 files and 2.9 s at 4000 on the host. The P4 and S3 are several times slower; not measured.
-- 4000 files cannot occur under today's caps (1024 on SD, 512 on flash). It is the cost of lifting them, and it shows the growth: four times the files is sixteen times the reads.
-- **To confirm on a P4 with a card:** time `FolderStore::new` over 1000 files and 100 gets; check that the `eb: store:` line follows within the estimate. Two numbers settle the per-sector latency.
+- The device's CPU adds to this: the name comparisons took 0.2 s at 1000 files and 2.9 s at 4000 on the host, and the P4 and S3 are slower. Not measured.
+- 4000 files cannot occur under today's caps (1024 on SD, 512 on flash). It is the cost of lifting them, and it shows the growth: four times the files, sixteen times the reads.
+- **To settle on a P4 with a card:** time `FolderStore::new` over 1000 files, and 100 gets. Those two numbers give the per-sector time.
 
-**The pack on the same FAT** (`fatsim`, one file kept open):
+**A pack on the same FAT** (`fatsim`):
 
-| | SD, 32 KB clusters | Flash, 4 KB |
-|---|---|---|
-| Get 3 KB at a random offset in a 256 MB file | 40 sector reads (walks the cluster chain); 270 at 4 KB clusters | 1.8 (2 MB file) |
-| The same in a 16 MB segment | 8 (32 KB clusters), 13 (4 KB) | |
-| The same with fast seek (read-only handle, link map) | 7, any size | |
-| Append 3 KB + `f_sync` | 8.2 sector writes | 3.5 |
-| Open: read an index of 1000 entries × 24 B | 48 sector reads (one call) | 1 |
+| | SD, 32 KB clusters | SD, 4 KB clusters | Flash, 4 KB |
+|---|---|---|---|
+| Get 3 KB at a random offset, 256 MB file | 40 sector reads (walks the cluster chain) | 270 | |
+| Get 3 KB at a random offset, 16 MB segment | 8 | 13 | 1.8 (2 MB file) |
+| The same with fast seek (read-only handle, link map) | 7 | 7 | |
+| Append 3 KB + `f_sync` | 8.2 sector writes | 9.5 | 3.5 (each an erase) |
+| Read an index of 1000 entries × 24 B | 48 sector reads in one call | | 1 |
 
 ## 3. Design: a pack tier
 
-`PackStore` implements `BlobStore` (`get`, `lookup`, `put_parts`, `remove`, `pin`, `lookup_pin`), as `FolderStore` does. `TieredStore`, the classes, the stamps and the tiers' order do not change. On the boards it replaces `FolderStore` in each tier (SD, flash); on the desktop it is the one tier.
+`PackStore` implements `BlobStore` as `FolderStore` does (`get`, `lookup`, `put_parts`, `remove`, `pin`, `lookup_pin`). `TieredStore`, the classes, the stamps and the tiers' order do not change. On the boards it replaces `FolderStore` in each tier (SD, flash); on the desktop it is the one tier.
 
-### Format: segmented append log (ADR 0028)
+### Format: a segmented append log (ADR 0028)
 
-**Logs and segments.**
-- A store is a folder with two logs: `v` (volatile: Cache and Code) and `d` (durable: Data and System).
-- Each log is a run of **segment files** (`v.000017`, …) of at most `segment` bytes: 16 MB on SD and desktop, 256 KB on flash.
-- Only the newest segment of each log is written. The others are sealed and never change.
-- The folder also holds two checkpoint files, `index.a` and `index.b`.
+**Logs.** A store is a folder `pack` inside the tier's folder (`eb/pack` on the boards). `FolderStore::scan` skips subfolders: it neither deletes nor evicts them. An older build on the same card therefore leaves the pack alone. The folder holds three logs, and two checkpoint files `index.a` and `index.b`:
 
-**Record.** Each record is a header (24 bytes), then the key, then the value:
+| Log | Classes | Written |
+|---|---|---|
+| `v` | Cache | buffered |
+| `c` | Code | buffered |
+| `d` | Data, System | synced in groups (see Durability) |
+
+- Code has its own log because it is pinned for a page's life. Cache churn must not leave dead bytes in segments that a pin keeps from compaction.
+
+**Segments.**
+- Each log is a run of segment files (`v.000017`, …) of at most 16 MB on SD and the desktop, 256 KB on flash.
+- Only the newest segment of a log is written. The others are sealed and never change.
+- A value larger than a quarter of a segment gets a segment file of its own, holding that one record: HA's compiled scripts reach hundreds of KB, above a flash segment. Such a segment is deleted whole when its value is replaced or removed, and is never compacted.
+
+**Record:** a 24-byte header, then the key, then the value as the layer gives it (its 12-byte stamp header included, so `TieredStore` is unchanged). Records are not padded.
 
 | Field | Bytes | |
 |---|---|---|
@@ -160,150 +206,166 @@ A get does two half searches, because `touch` opens the file again. On ESP-IDF t
 | kind | 1 | value or tombstone |
 | class | 1 | |
 | key length | 1 | ≤ 64 |
-| reserved | 3 | |
+| reserved | 3 | 0 |
 | value length | 4 | |
 | sequence | 8 | per store, rising |
 | CRC-32 | 4 | of header (CRC field zeroed), key and value |
 
-- The value is what the layer gives (its 12-byte stamp header included), so `TieredStore` is unchanged.
-- Records are not padded: alignment buys nothing on FAT, where the file's own buffer absorbs partial sectors.
-
 **Why a log, not slots.**
 - Values range from 100 bytes to megabytes, so slots need size classes and fragment.
-- Rewriting a slot in place is a flash erase per write. A log writes each sector once, front to back, which is what both the wear-levelled flash and the card's FTL do best.
+- Rewriting a slot in place costs a flash erase per write. A log writes each sector once, front to back, which suits both the wear-levelled flash and an SD card's FTL.
 
 **Why segments, not one file.**
-- **Compaction headroom.** Compacting a single file means copying the live data into a new file, up to the whole store twice. The flash tier's FAT is 3.9 MiB with the cap at 7/8 (3.4 MB), so that copy cannot fit; a segment needs one segment free (256 KB, 7 % of the volume).
-- **Seeks.** A seek in a large FAT file walks its cluster chain: 40 sector reads per get in a 256 MB file at 32 KB clusters, 270 at 4 KB clusters. In a 16 MB segment it is 8 and 13, and 7 with fast seek.
-- **Fast seek.** ESP-IDF enables fast seek only for read-only opens, and a sealed segment can be opened read-only.
-- **Few files.** About 16 segments on a 256 MB card store and 13 on flash, against 1024 and 512 files today. Directory searches stop mattering.
+- **Compaction headroom.** Compacting one file means copying its live data into a new file: up to the whole store twice. The flash FAT is 3.9 MiB with a 7/8 cap, so that cannot fit. A segment needs one free segment: 256 KB, 7 % of the volume.
+- **Seeks.** A random get in a 256 MB file walks the cluster chain (40 reads at 32 KB clusters, 270 at 4 KB). In a 16 MB segment it is 8 or 13, and 7 with fast seek.
+- **Fast seek.** ESP-IDF's VFS turns fast seek on only for read-only opens. A sealed segment can be opened read-only.
+- **The desktop's scanner** pays per file: 24–270 ms per 16 MB segment, against 8–66 ms per entry today.
+- **Few files.** About 16 segments on a 256 MB card store, against 1024 files today, so directory searches stop mattering.
 
 ### Index in RAM
 
-- Per entry: 8-byte key hash, 2-byte segment, 4-byte offset, 4 bytes of size and class (30 + 2 bits, as `FolderStore`'s `Meta`), 4-byte last use. That is 22 bytes, 24 with alignment, against `FolderStore`'s 16.
-- The record holds the full key. A get compares it, so a hash collision is a miss, never a wrong value.
-- The table is allocated once, at open, for `max_entries`. The P4's page budget (26 MB from the PSRAM left, #156) is then computed after it, and the index never grows into a page.
-  - At 4096 entries on SD: 24 B × 4096 / 0.875 load = **112 KB**.
-  - At 1024 entries on flash: 28 KB.
-  - Both are 0.5 % of the 26 MB budget, against 70 KB for both tiers today. The count, not the bytes, bounds it, as today.
-- An entry count of 4096 on SD is 2048 HTTP responses; Cache keys come in pairs. Raising it is a RAM decision, no longer a directory-search one.
-- The hash must be stable across toolchains: FNV-1a 64, as `cache.rs` uses. `DefaultHasher` is not guaranteed stable, and the index is persisted.
+- **Per entry:** 8-byte key hash, 2-byte segment, 4-byte offset, 4 bytes of size and class (30 + 2 bits, as `FolderStore`'s `Meta`), 4-byte last use. That is 22 bytes, 24 with alignment, against `FolderStore`'s 16.
+- **Table:** a sorted `Vec` with binary search, allocated once at open for `max_entries`:
+  - 4096 entries on SD: 96 KB;
+  - 1024 on flash: 24 KB.
+  - A std `HashMap` would round its buckets up to a power of two: 8192 × 25 B = 205 KB at 4096 entries. An insert moves at most 96 KB, a few tens of µs.
+- **Budget:** the store's RAM is not a row in the P4's page-budget table (`boards/shared-real/p4_budget.rs`, `PAGE_HEAP` a constant 26 MB). Today's 70 KB comes out of its 1.17 MB margin, and the pack's 120 KB would too. Add it as a row when the tier is built.
+- **Count:** 4096 entries on SD is 2048 HTTP responses, since Cache keys come in pairs. Raising it becomes a RAM decision, no longer a directory-search one.
+- **Collisions:** the record holds the full key and a get compares it, so a collision is a miss, never a wrong value.
+- **Hash:** FNV-1a 64, as `cache.rs` uses. The index is persisted, and `DefaultHasher` is not guaranteed stable across toolchains.
+
+### Threads
+
+- Each `PackStore` owns one thread that does all its file work: appends, syncs, checkpoints, compaction and reads. The caller (the page thread, or the SD tier's caller on the boards) talks to it through a channel, as `ThreadStore` does.
+- **Reads overtake queued writes:** the thread serves reads first. A pending map on the caller's side (keys to values not yet written, plus pending removes) answers gets of what is queued. Write order within a key is the channel's.
+- On the boards the flash tier's thread already exists (`ThreadStore`). The SD tier gains one; it has none today. The SD can be driven from any task, so its stack may be in PSRAM.
 
 ### Operations
 
-- **get / pin:** look up the hash, then read the header, key and value at the offset. A pin keeps the segment open (at most 2 open, as `FolderStore`) and counts a pin on the segment.
-- **put:** append a record to the head of its log and update the index. If the head is full, seal it and start the next segment. Replacing a key only moves the index; the old record becomes dead bytes.
-- **remove:** append a tombstone (synced in `d`) and drop the key from the index. Tombstones are needed: without them a removed value would come back after a restart.
-- **Eviction (cap):** the order is unchanged (lowest class, least recently used, never above the put's class). Evicting drops the entry from the index and counts its bytes dead; it writes no tombstone. A crash can bring an evicted Cache or Code value back, which is harmless: it was the key's latest value. Durable entries are only evicted by a Data put, and the `d` log's evictions write tombstones.
-- **Cap accounting** counts live and dead bytes alike (what the disk holds), so compaction, not eviction alone, makes the room.
+- **get / pin:** look up the hash, then read the header, key and value at the offset. A pin holds its segment: an open handle (at most 2 open, as today) and a pin count that keeps the segment from compaction.
+- **put:** append to the head of the class's log and update the index. A full head is sealed and the next segment begun. A replaced value's old record becomes dead bytes.
+- **remove:** append a tombstone, then drop the key from the index. Without tombstones, a removed value would come back after a restart.
+- **Eviction:** the order is unchanged (lowest class, least recently used, never above the put's class).
+  - In `v` and `c`, eviction drops the index entry and counts its bytes dead, with no tombstone. A crash can bring an evicted value back, which is harmless: it was the key's latest value.
+  - In `d`, eviction writes a tombstone.
+- **Cap:** live and dead bytes both count, since the disk holds both. Compaction, not eviction alone, makes room.
+- **Pinned keys:** a replace or remove of a pinned key gives `Full`, as `FolderStore` does today.
 
 ### Durability
 
-| | `v` log (Cache, Code) | `d` log (Data, System) |
-|---|---|---|
-| Write | buffered; `f_sync`/`flush` at most every 1 MB or 5 s, and at seal | `f_sync` (FAT) / `sync_data` (desktop) before `put` returns `Stored` |
-| Power loss | loses the unsynced tail | loses nothing that returned `Stored` |
-| Corrupt or unreadable | the log is dropped and rebuilt as a cache | the record's CRC ends the scan there; earlier records stay |
+**Today.** `FolderStore` never syncs (`File::flush` does nothing on a `File`):
+- on the desktop, a `localStorage` value survives a process crash but not an OS crash or power loss;
+- on the boards, closing the file is FatFS's `f_close`, which syncs.
 
-- Two logs keep the durable data small and rarely compacted.
-- They keep its failure domain apart from the cache's churn: a torn cache segment never takes `localStorage` with it.
-- FAT itself has no journal. A power cut inside `f_sync` can still damage the FAT or the directory entry, as it can for `FolderStore`'s rename today. The design makes that window shorter (one append, against create plus rename), not zero.
-- On flash, each synced append costs about 3.5 sector writes, each an erase (`fatsim`), against 6–8 for a `FolderStore` put.
+**Proposed:**
+
+| | `v`, `c` (Cache, Code) | `d` (Data, System) |
+|---|---|---|
+| Write | buffered; synced every 1 MB or 5 s, and at seal | appended at once; synced by the store's thread within 1 s (group commit), and at exit |
+| `put` returns `Stored` | when queued | when appended (the OS or FatFS's buffer holds it) |
+| Power loss | loses the unsynced tail | loses at most the last second of Data |
+| A bad record at open | the log's tail is cut there | the scan stops there; earlier records stay |
+
+- **Why not a sync per put:** a synced append costs 68–132 ms on the desktop (measured), on the page thread. On flash it is 3.5 erases a put, and `localStorage` rewrites its whole area (up to 64 KB) on every changed `setItem`.
+- **Coalescing:** within the 1 s window, a second put of the same Data key replaces the first in the queue, so only the last is written.
+- **Wear budget on flash:** about 1000 sectors × 100 000 cycles is 10⁸ erases. Five years is then 0.6 erases a second on average, which is about 2.5 KB/s of synced writes. One 64 KB `localStorage` area rewritten every second is 16 erases a second and wears the partition out in about 70 days. Coalescing per key per second caps one busy key at that rate. Today's per-put `f_close` has no cap at all.
+- **Corruption:** a damaged `v` or `c` log is dropped and rebuilt as a cache. A damaged `d` log keeps every record before the first bad CRC.
+- **FAT has no journal.** A power cut inside a sync can still damage the FAT or a directory entry, as it can in `FolderStore`'s rename today. The pack makes that window shorter (one append and its directory entry, against create, write and rename), not zero.
 
 ### Checkpoints and crash recovery
 
-- **The checkpoint** is the index written to `index.a` or `index.b`, alternating. It holds a header (sequence, each log's head segment and its length at checkpoint time, entry count, CRC) and the entries sorted by hash. At 4096 entries it is 98 KB.
-- It is written:
-  - by the store's thread (write-behind or `ThreadStore`), never the page thread;
-  - every 256 puts or 4 MB appended, at seal and at compaction;
-  - on desktop exit.
-- Two files rather than one with a rename: FAT's rename does not replace, and a torn write of one file leaves the other.
+- **The checkpoint** is the index, written to `index.a` and `index.b` in turn: a header (sequence; each log's head segment and its synced length; entry count; CRC), then the entries sorted by hash. At 4096 entries it is 98 KB.
+- **Written** only after syncing the logs it covers (pins read ranges with no CRC check, so it must never point at unsynced bytes). That happens every 256 puts or 4 MB appended, at seal and after compaction, and at exit on the desktop.
+- **Two files, not one plus a rename:** FAT's rename does not replace, and a torn write of one file leaves the other.
 - **Open:**
   1. Read both checkpoints and take the newest whose CRC holds.
-  2. Replay each log from its checkpointed head position to the end, record by record, checking CRCs.
-  3. Stop at the first bad or partial record, and truncate the tail there in `v`. In `d`, stop and keep the file as is (a later append overwrites from there).
-  - A sealed segment newer than the checkpoint is replayed whole.
-  - **Cost:** the checkpoint read (48 sector reads on SD) plus the tail since it, at most 4 MB.
-- With no valid checkpoint, open reads every record's header (one seek per record) in segment order. That is about 4096 sector reads on SD, against 330 000 today.
-- The sequence number orders duplicates: compaction can copy a record before deleting its old segment, and a crash in between leaves both.
+  2. Replay each log from its checkpointed position, checking each record's CRC.
+  3. Stop at the first bad or partial record. In `v` and `c`, truncate there; in `d`, keep the file (the next append goes there).
+  - A segment newer than the checkpoint is replayed whole.
+  - **Cost:** the checkpoint (48 sector reads on SD) plus the tail since it, at most 4 MB.
+- **Without a valid checkpoint,** open reads each record's header, one seek per record: about 4096 sector reads on SD, against 330 000 today.
+- **Duplicates:** compaction copies a record before deleting its old segment, so a crash in between leaves both. The higher sequence number wins.
 
 ### Compaction
 
-- **When:** dead bytes in a sealed segment pass half of it, or the store needs room for a put after eviction. It runs on the store's thread, a segment at a time.
-- **Which segment:** the one with the most dead bytes, skipping segments with pins.
+- **When:** a sealed segment is half dead, or a put needs room after eviction. It runs on the store's thread, one segment at a time, and begins early once the store passes 90 % of its cap.
+- **Which segment:** the one with the most dead bytes, skipping pinned segments.
 - **How:**
-  1. Copy its live records to the head, keeping their sequence numbers.
+  1. Copy its live records to its log's head, keeping their sequence numbers.
   2. Sync.
   3. Write a checkpoint.
   4. Delete the segment.
-- **Cost:** write amplification is at most 2× (a segment is compacted at ≥ 50 % dead). A put that needs room waits for at most one segment's copy: 256 KB on flash, at most 8 MB on SD; the store compacts ahead when it passes 90 % of its cap.
-- **Wear:**
-  - Flash: 1000-odd 4 KB sectors × about 100 000 cycles, spread by wear levelling. At 3.5 erases per synced put and 1 erase per 4 KB of buffered cache, HA's 7 MB of code per release (monthly) plus its cache is far below one erase per sector per day.
-  - SD: the card's FTL levels wear; sequential appends in whole sectors are its best case, against today's create, write and rename per entry (9–12 sector writes, `fatsim`).
-- **Pins:** a pinned record's segment is not compacted until its pins drop. A replace or remove of a pinned key gives `Full`, as `FolderStore` does today.
+- **Tombstones:** a tombstone is dropped when the segment being compacted is its log's oldest. Then no older record of its key remains anywhere.
+- **Write amplification:** at most 2× (a segment is compacted at ≥ 50 % dead). A put that has to wait for room waits for one segment's copy at most: 128 KB on flash, 8 MB on SD.
+- **SD wear:** the card's FTL levels wear. Appends in whole sectors are its best case, against 9–12 sector writes per `FolderStore` put (`fatsim`).
 
 ### Concurrent processes (desktop)
 
-- One process owns a store folder, as today: the first takes the exclusive lock on `lock`, and a second instance runs without a disk store, with a warning. With a pack this is required, not just tidy: the RAM index is the only record of what lives where, and two writers would interleave appends in one segment.
-- A crashed process releases the lock (the OS closes the handle). The next open recovers from the checkpoint and tail as above.
-- Sharing between windows is the app's business, not the store's: one process with several windows, or a second launch that hands its URL to the first, as browsers do. Read-only opens of sealed segments by a second process would work, but would see a stale index: not proposed.
+- **One process per store folder,** as today: the first process takes the exclusive lock on `lock`, and a second runs without a disk store, with a warning. With a pack this is required: the RAM index is the only map of the segments, and two writers would interleave appends.
+- **A crash** releases the lock (the OS closes the handle). The next open recovers from the checkpoint and the tail.
+- **Several windows** are the app's matter: one process with several windows, or a second launch that hands its URL to the first, as browsers do. A second process could read sealed segments, but it would see a stale index: not proposed.
 
 ### Migration from `FolderStore`
 
-- `TieredStore` already migrates lazily. With tiers `[pack, folder]`:
+- `TieredStore` already migrates lazily over tiers `[pack, folder]`:
   - a get finds an old entry in the folder;
   - a put goes to the pack and removes the key from the folder;
   - the newest stamp wins if both hold a key.
-  Only the folder's mount scan remains.
-- The pack store therefore migrates once, at its first open over an old folder:
-  1. Move the Data and System entries eagerly. There are few, and `tier.seq` must come along so stamps keep rising.
-  2. Delete the folder's other files on the store's thread, a few per call. On SD each delete is a directory search.
-  3. Remove the folder when empty.
-- Old Cache and Code entries are not moved; they are rebuilt on use. A marker file `migrated` makes the step run once.
-- On the boards the folder stays `eb`; the pack's files take names a key cannot have (`~`-prefixed), so both layouts can share the folder during the move.
 
-## 4. Cheaper steps first
+  But that keeps the folder's mount scan on every boot.
+- So the pack migrates once, at its first open over an old folder:
+  1. Move the Data and System entries, `tier.seq` included, so stamps keep rising.
+  2. Delete the other files on the store's thread, a few per call, since on SD each delete is a directory search.
+  3. Write a `migrated` marker in `pack`.
+- Cache and Code entries are not moved; they are rebuilt on use.
 
-### A. Persisted index for `FolderStore`
+## 4. Cheaper steps
 
-- The same checkpoint idea, for the folder layout. A file `~index` holds the hash, use, size and class per file (16 bytes each), plus a CRC, written from the store's thread every 256 puts and on desktop exit.
-- At open: read it, then list the folder's **names only** (no stat, no open), and reconcile:
+### A. Write-behind for the Cache class
+
+- **Shape:** `PackStore`'s thread model applied to the `FolderStore` tier today: a wrapper like `ThreadStore` whose Cache puts return before the write.
+- **Reads overtake queued writes.** The wrapper's pending map (key to `Arc<[u8]>`, plus pending removes) answers `get` and `pin` of queued keys on the caller's side. The worker serves reads before queued writes, so a page's cache lookups never wait behind its own cache fills.
+- **What a put returns before its write:**
+  - `Stored` if it fits the pending bound (8 MB on the desktop);
+  - `Full` if it does not. The HTTP cache then does not keep it, and `TieredStore` tries no other tier.
+- **A write that later fails** is dropped. The next put returns `Failed`, so the layer marks the tier down as before. Eviction for a full store runs on the worker.
+- **Code, Data and System stay synchronous** until the pack: compiled code is pinned right after its put.
+- **Gain:** 7.5–12 ms per Cache put off the page thread. A page with 60 cached responses has 120 puts (head and body), about 1 s.
+- **On the boards:** the SD tier would hide 0.13–0.65 s per put (estimated) but hold copies in PSRAM. Worth it only after a board measures the SD, with a small bound (512 KB).
+
+### B. A persisted index for `FolderStore` (stopgap only)
+
+- **What:** a file `~index` holds the hash, use, size and class per file, written from a store thread. At open, list the folder's names only and reconcile:
   - names in both are trusted;
-  - names only on disk are opened as today (the files a crash left);
+  - unknown names are opened as today;
   - index entries with no file are dropped.
-- **Gains:**
-  - Desktop: mount stops opening every file. 13–33 ms a file at the first start after a session (163 s at 5000) becomes one directory listing. The file cap could rise from 4096.
-  - SD: mount goes from 330 000 sector reads at 1000 files to one directory pass (about 200 reads) plus the index (48).
-  - Gets and puts on SD keep their directory searches (220 and 1300 sectors).
-- **Small change:** one file format and the open path of `FolderStore`. The trait, the layer and the boards are unchanged.
+- **Desktop:** the start no longer opens every file, but each entry's first read pays the scanner instead, 26–66 ms, on the page thread. That spreads the 8–20 s over the session's gets rather than removing it.
+- **SD:**
+  - the mount goes from 330 000 reads to one directory pass plus the index, about 250 reads;
+  - after a power cut, up to 255 files written since the last index are unknown and opened one by one: about 56 000 reads at 1000 files;
+  - gets and puts keep their 220 and 1300 reads.
+- **Verdict:** worth it only if the pack tier is far off. Otherwise it is spent work, since the pack carries the same checkpoint.
 
-### B. Write-behind for the Cache class (desktop first)
+### C. Hash subfolders (boards, if the pack tier is not built)
 
-- A tier wrapper on a worker thread, like `ThreadStore`, whose put returns before the write for `Class::Cache`.
-- **Read-your-writes:** the wrapper keeps a map of pending keys to their value (`Arc<[u8]>`) on the caller's side. `get` and `pin` answer from it first; `remove` drops the key from it and queues the remove. The channel's order keeps later writes after earlier ones.
-- **What an unanswered put returns:**
-  - `Stored`, if the value fits the pending bound (bytes, 8 MB on the desktop);
-  - `Full` if it does not. The HTTP cache then just does not keep it, and `TieredStore` does not try another tier.
-  - A write that later fails is dropped and recorded. The next put returns `Failed`, so the layer marks the tier down as it would have. A full store's eviction runs on the worker.
-- Code, Data and System puts stay synchronous: compiled code is pinned soon after its put, and Data must be durable when `Stored` returns.
-- **Gain:** 7.5–12 ms per Cache put off the page thread. A page whose 60 responses go into the cache (120 puts, head and body) loads about 1 s sooner on this machine.
-- **On the boards:** the SD tier is called on the engine thread. Write-behind there would hide 0.13–0.65 s per put (estimated) but hold copies in PSRAM. It fits after a board measurement, with a small bound (512 KB).
-
-### C. Hash subfolders (boards, only if the pack tier is not built)
-
-- 64 subfolders by key hash cut each directory search 64-fold: a get reads about 10 sectors and a put about 40 at 1000 files.
-- It is a layout change too: Data must migrate as in §3. If the pack tier comes anyway, this step is spent work.
+- 64 subfolders by key hash divide each directory search by 64: about 10 sector reads a get and 40 a put at 1000 files.
+- It is a layout change, so Data migrates as in section 3.
 
 ## 5. Recommendation
 
-1. **Build A, the persisted index, first.** It fixes the measured worst case on the desktop: 8–20 s at 1000 files and 163 s at 5000 for the first start after a session. It fixes the estimated worst case on the boards too: 33–165 s at 1000 files on SD. The change is small and local.
-2. **Then B, write-behind for the Cache class, on the desktop:** 7.5–12 ms per put off the page thread, about 1 s per cache-heavy page load.
-3. **Measure the SD on a P4 board** before the pack tier: mount time and get time at 1000 files settle the per-sector latency. If a get costs tens of milliseconds, as estimated, the pack tier (ADR 0028) is the next store work. It brings an SD get to a few sector reads and an SD put to about 8 sector writes. On the desktop it brings a put to 0.2–0.6 ms (#155's pack figure) and the start to the checkpoint plus a tail.
-4. If the board shows SD lookups are cheap (a card or driver cache this model does not see), the pack tier is a desktop matter only. Write-behind plus the persisted index may then be enough there.
+1. **Write-behind for the Cache class, on the desktop:** about 1 s per cache-heavy page load off the page thread (120 puts × 7.5–12 ms), small and local. Build it with reads overtaking writes, or it slows every cache lookup instead.
+2. **Measure the SD on a P4 with a card:** mount and 100 gets at 1000 files, and whether the index survives a reboot (the `lstat` question). It is two numbers and a log line, no code.
+3. **The pack tier (ADR 0028).**
+   - The desktop's numbers justify it on their own:
+     - the scanner's cost per file falls from 8–66 ms per entry to 24–270 ms per 16 MB segment;
+     - a put falls to an append (0.04 ms);
+     - the start falls to a checkpoint plus a tail.
+   - If the board confirms the estimates, the same tier takes an SD get from 220 sector reads to about 8 and a put from 1300 reads to about 8 writes.
+   - If the board shows the SD is cheap (a cache this model does not see), the boards can keep `FolderStore` and the pack is the desktop's tier.
+4. The persisted index (B) and subfolders (C) only if the pack tier is postponed.
 
 ## Reproducing
 
-The harnesses are not in the repository: they are measurements, not tests. They can be added under `tools/` if wanted.
-
-- **Windows:** a crate that includes `blob.rs`, `folder_store.rs` and `tiered_store.rs` by path and times the patterns above, plus "put n, then open 3 times".
-- **FAT:** ESP-IDF v5.5.5's `components/fatfs/src` with an `sdkconfig.h` that matches the boards (`CONFIG_FATFS_LFN_HEAP`, `MAX_LFN` 64, per-file cache, no fast seek, `WL_SECTOR_SIZE` 4096), `FF_FS_REENTRANT` 0, over a counting RAM disk. Run in a `rust:1-slim-bookworm` container with `gcc -O2`.
+`tools/store-measure` (not a workspace member, no CI):
+- `win`: a crate that includes `blob.rs`, `folder_store.rs` and `tiered_store.rs` by path. Its modes are in `main.rs`; PR #155's `store_bench` is copied in unchanged but for its imports.
+- `fatsim`: `build.sh` fetches ESP-IDF v5.5.5's `components/fatfs/src` and builds `sim.c` over a counting RAM disk (in a Linux container: `gcc -O2`). The settings are in `sdkconfig.h`.

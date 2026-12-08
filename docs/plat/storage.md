@@ -28,4 +28,4 @@ There is no Guition JC1060P470 board directory; the S3-BOX-3 has no slot. A boar
 
 ## Cost of one file per entry
 
-FatFS searches a directory linearly, one sector per read and with no cache, so `FolderStore` on SD reads the whole folder on every get and put and its mount grows with the square of the file count (330 000 sector reads at 1000 files, counted on ESP-IDF's FatFS, not timed on a board). The counts, the desktop's figures and the pack tier that would replace it: [pack-store.md](pack-store.md), ADR 0028 (Proposed).
+FatFS finds a name by reading the directory from its start, one sector per read, with no cache. So `FolderStore` on SD reads the folder on every get and put, and its mount grows with the square of the file count: 330 000 sector reads at 1000 files. These are counts on ESP-IDF's FatFS, not timings on a board. Whether `lstat` works on ESP-IDF (the mount's per-file stat) is also open. The counts, the desktop's figures and the pack tier that would replace this layout are in [pack-store.md](pack-store.md) and ADR 0028 (Proposed).
