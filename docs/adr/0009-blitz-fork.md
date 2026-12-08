@@ -248,3 +248,14 @@ Date: 2026-11-28
 - **Pin:** `7ad4f45526d17becd70d40e3e4a9fc9d327f6371` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Always on:** it only changes what the report counts; nothing is allocated differently.
 - **Why:** docs/js/runtime-objects.md, owner decision 4; the host's memory report (`memory_report`, ha-fit's census line) prints the two categories.
+
+## Amendment, 2026-12-08: concatenation never edits an atom's string
+- **`lhns/quickjs-ng` `4fdffdc`** (branch `atom-concat-fix`, one commit on `b02b55b`): `JS_ConcatString2` no longer appends in place to a string that is an atom.
+  - A value can hold an atom's string alone (`Object.keys` and other `JS_AtomToString` results). Appending into its block left the atom in its hash chain with new contents, so an equal string found a different atom: `p[s]` missed a property named by the same text.
+  - It now copies when the left string is an atom.
+  - `atom-concat-test.c` checks keys of length 1 to 39. It failed before for 33 of them, the lengths whose block had room.
+  - Upstream QuickJS-ng has the same code.
+- **`lhns/rquickjs` `3e3799fe`** (branch `atom-concat-fix`, one commit on `7ad4f45`): the submodule at `4fdffdc`.
+- **Pin:** `3e3799fecf42923a272cd8b2feed2c49eaec68e9` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Always on:** a bug fix; concatenation onto an atom's string copies, as it does for any string held twice.
+- **Why:** found while building design 2 of docs/js/runtime-strings.md (values sharing atoms' strings, not merged; #145).
