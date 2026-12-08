@@ -309,7 +309,9 @@ mod speed {
                     .zip(HTML)
                     .map(|(&(name, tap), html)| Page { name, html, tap })
                     .collect();
-                bench::run(&pages, &mut |line| println!("{line}"));
+                bench::run(&pages, Some(super::platform::heap_used), &mut |line| {
+                    println!("{line}")
+                });
                 super::platform::print_stack("speed", stack);
             })
             .expect("spawn speed thread")
@@ -360,6 +362,17 @@ mod platform {
             size.saturating_sub(free) / 1024,
             size / 1024
         );
+    }
+
+    /// Bytes in use over all byte-addressable heaps: the speed suite's `Config::heap_used`
+    /// (ADR 0026), constant time.
+    #[cfg(feature = "speed")]
+    pub fn heap_used() -> usize {
+        // SAFETY: plain queries of the heap allocator's statistics.
+        unsafe {
+            sys::heap_caps_get_total_size(sys::MALLOC_CAP_8BIT)
+                - sys::heap_caps_get_free_size(sys::MALLOC_CAP_8BIT)
+        }
     }
 
     /// Bytes in use over all byte-addressable heaps (the JS suite's system view).

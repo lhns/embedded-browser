@@ -104,15 +104,23 @@ address field, an `<input>` in a form, all at fixed pixel positions.
 | `subresources` | 512 | 128 | |
 | `dom_nodes` | 200 000 | 20 000 | |
 | `script_bytes` | 4 MB | 512 KB | |
+| `heap_used` (ADR 0026) | the counted Rust heap (a counting global allocator; QuickJS allocates through it) | the ESP-IDF heap | |
 | `strip_margin` | half the window's height | one screen | `--strip-margin PX` |
 | Pixel format | RGB888 | RGB565 | `--rgb565` |
 | Store | user cache folder, 512 MB, 4096 files | SD, then flash | `--cache-dir`, `--cache-size MB`, `--no-cache` |
 | Scripts | on | on | `--no-js` |
 | User agent | `DEFAULT_USER_AGENT` | the same | `--user-agent` |
 
-The page budget is the engine's estimate of a page's heap (a ledger fitted on 32-bit, so a
-64-bit PC holds somewhat more for the same ledger); 64 MB keeps every measured page whole
-while still bounding what one page can take. The strip cache is at most
+With `heap_used` the page budget is also checked against measured bytes (ADR 0026): the
+page's bytes since its document started, read from the process's own allocator count. The
+whole process counts, so the toolbar's browser and the network threads' buffers are in the
+reading; they are small and steady next to a page. The toolbar's browser itself has no
+reading. The page budget is the engine's estimate of a page's heap (a ledger fitted on 32-bit, so a
+64-bit PC holds somewhat more for the same ledger); 64 MB keeps Wikipedia's Rust article,
+BBC and react.dev whole. Wikipedia's Germany article is cut at 64 MB, by the estimate alone
+and with the measured check alike: the first cut holds the 32 MB `js_heap` back, so the
+parse has about 32 MB, and the page is cut before its scripts (which then do not run). It is
+whole at `--page-heap 96`. The strip cache is at most
 `(height + 2 margin) / 32 + 1` bands of `width x 32 x 4` bytes: 8.0 MB at 1280 x 760 in
 RGB888, 4.0 MB in RGB565; it fills as the page is scrolled.
 
@@ -170,7 +178,7 @@ below the HTTP cache; `--no-cache`, the `report` feature for the core's own coun
 | Page | Shown | WebP | SVG | AVIF | Over `image_bytes` | PNG/GIF over `image_pixels` | Budget placeholder | Network |
 |---|---|---|---|---|---|---|---|---|
 | Wikipedia, Rust (programming language) | 22 | 0 | 12 | 0 | 0 | 0 | 0 | 0 |
-| Wikipedia, Germany | 77 | 0 | 13 | 0 | 0 | 0 | 0 | 0 |
+| Wikipedia, Germany (cut at 64 MB, see Config) | 77 | 0 | 13 | 0 | 0 | 0 | 0 | 0 |
 | BBC News front page | 1 | 22 | 0 | 0 | 0 | 0 | 0 | 0 |
 | react.dev | 31 | 9 | 3 | 0 | 0 | 0 | 0 | 0 |
 

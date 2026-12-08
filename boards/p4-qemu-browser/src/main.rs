@@ -41,6 +41,8 @@ fn run() {
     let config = Config {
         width: WIDTH,
         height: HEIGHT,
+        // The page budget is also checked against the heap's bytes (ADR 0026).
+        heap_used: Some(embedded_browser_esp::heap_used),
         ..Config::default()
     };
     let mut browser = Browser::new(config, net);

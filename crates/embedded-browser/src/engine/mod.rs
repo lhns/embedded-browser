@@ -47,6 +47,7 @@ mod damage;
 mod host;
 mod input;
 pub(crate) mod load;
+mod measured;
 mod render;
 
 #[cfg(any(test, feature = "alloc-tag"))]
@@ -54,6 +55,8 @@ pub use self::cut::CUT_SHORT_ID;
 
 pub(crate) use self::damage::page_position;
 pub(crate) use self::load::font_ctx;
+#[cfg(test)]
+pub(crate) use self::measured::DOC_FIXED;
 #[cfg(test)]
 pub(crate) use self::render::RASTERS;
 pub(crate) use self::render::{Raster, new_renderer};
@@ -202,6 +205,8 @@ pub(crate) struct Engine {
     /// it did already in this tick.
     gc_wanted: bool,
     gc_tried: bool,
+    /// The measured-bytes check's state for the current document (ADR 0026).
+    heap: measured::Measured,
     start: Instant,
     renderer: Option<(u16, u16, VelloCpuImageRenderer)>,
     rgba: Vec<u8>,
@@ -261,6 +266,7 @@ impl Engine {
             meter: JsMeter::default(),
             gc_wanted: false,
             gc_tried: false,
+            heap: measured::Measured::default(),
             start: Instant::now(),
             renderer: None,
             rgba: Vec::new(),
@@ -292,6 +298,24 @@ impl Engine {
 
     pub fn invalidate(&mut self) {
         self.full = true;
+    }
+
+    /// Bytes outside the page that the board's heap reading includes now (strip cache,
+    /// keyboard): the measured check leaves them out.
+    pub fn set_outside(&mut self, bytes: usize) {
+        self.heap.outside = bytes;
+    }
+
+    /// The page's bytes now by the board's reading ([`Config::heap_used`]), from the reading
+    /// when the document was started, without the bytes outside the page and the document's
+    /// fixed part. `None` without a hook.
+    pub(super) fn page_bytes(&self) -> Option<usize> {
+        let used = (self.config.heap_used?)();
+        let base = self.heap.base?;
+        Some(
+            used.saturating_sub(self.heap.outside)
+                .saturating_sub(base + measured::DOC_FIXED),
+        )
     }
 
     pub fn tick<H: ScriptHost, P: PanelPixel>(
@@ -504,7 +528,7 @@ impl Engine {
     }
 
     #[cfg(test)]
-    pub fn script_room_for_test(&self) -> usize {
+    pub fn script_room_for_test(&mut self) -> usize {
         self.script_room()
     }
 

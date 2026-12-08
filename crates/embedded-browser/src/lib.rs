@@ -94,6 +94,8 @@ mod input_tests;
 #[cfg(test)]
 mod keyboard_tests;
 #[cfg(test)]
+mod measured_tests;
+#[cfg(test)]
 mod net_tests;
 #[cfg(test)]
 mod panel_tests;
@@ -207,6 +209,14 @@ pub struct Config {
     /// `Date.prototype.toLocale*String` (feature `js-intl`). The board sets it; an unknown name
     /// falls back to `UTC`. `Date`'s own local time still follows the C library's `TZ`.
     pub time_zone: String,
+    /// The bytes the heap the engine allocates from holds now, from the board's allocator
+    /// (on ESP-IDF, `heap_caps_get_total_size - heap_caps_get_free_size`: constant time). With
+    /// it, the page budget is also checked against measured bytes: before each layout, after
+    /// it and before each script call, the page's bytes since its document started plus what
+    /// the estimate says the pending work adds must stay within [`Limits::page_heap`], or the
+    /// page is cut (or script writes refused) as when the estimate passes it
+    /// (docs/adr/0026-measured-bytes-check.md). `None` (the default): the estimate alone.
+    pub heap_used: Option<fn() -> usize>,
 }
 
 /// The default [`Config::user_agent`]: Chrome's form with this crate's version at the end.
@@ -309,6 +319,7 @@ impl Default for Config {
             store_secret: None,
             user_agent: DEFAULT_USER_AGENT.into(),
             time_zone: "UTC".into(),
+            heap_used: None,
         }
     }
 }
@@ -607,6 +618,8 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
     /// Start loading `url`. Returns at once; the page appears over later [`tick`](Self::tick)s.
     /// `data:` URLs are handled internally, everything else goes through the [`Net`].
     pub fn load(&mut self, url: &str) {
+        self.engine
+            .set_outside(self.raster.cache_bytes() + self.keyboard_bytes());
         self.engine.load(&mut net!(self), &mut self.host, url);
         self.flush_log();
     }
@@ -661,6 +674,8 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
         if let Some(action) = repeat {
             self.run(action);
         }
+        self.engine
+            .set_outside(self.raster.cache_bytes() + self.keyboard_bytes());
         let draw = self
             .engine
             .tick(&mut net!(self), &mut self.host, &mut self.raster);
