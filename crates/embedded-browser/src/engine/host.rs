@@ -142,6 +142,11 @@ impl Engine {
             self.ledger = rest + st.laid + self.js.charged;
             st.laid_at_call = st.laid;
         }
+        #[cfg(test)]
+        {
+            let st = &self.js.dom;
+            self.held_at_host = self.rules + self.images + st.laid + st.charge();
+        }
         let refused = self.js.dom.refusals.get_mut().take();
         self.logs.extend(refused);
         self.touched.append(&mut self.js.dom.touched);

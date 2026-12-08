@@ -40,11 +40,10 @@ const TEXT: usize = 41;
 /// whitespace.
 const TEXT_AFTER_TEXT: usize = INLINE;
 const WS_AFTER_TEXT: usize = WS_TEXT_NODE;
-/// A block that lays out inline content (text with content, inline elements, atomic inlines):
-/// its text layout.
-const TEXT_BLOCK: usize = 0;
-/// A text field (`input` of a text type, `textarea`): its editor.
+/// A text field (`input` of a text type, `textarea`): its editor, beyond its box.
 const EDITOR: usize = 0;
+/// A list item (`li`, `summary`): its marker.
+const LIST_ITEM: usize = 0;
 /// Layout keeps scratch buffers sized to the longest block of text it laid out: per byte of
 /// the longest block's text, in all its text nodes. On wasm32 one block held 84 B a byte at
 /// any length from 1 KB to 256 KB, linearly; the same bytes in blocks of 1 KB held 38, and
@@ -201,17 +200,9 @@ pub struct PageCounts {
     /// content and of only whitespace.
     pub text_after_text: usize,
     pub ws_after_text: usize,
-    /// Blocks with inline content: what makes a text layout.
-    pub text_blocks: usize,
-    /// Shown text fields.
+    /// Shown text fields and list items.
     pub editors: usize,
-    /// Attributes of elements not below a hidden one, their bytes, and elements with a `style`
-    /// attribute.
-    pub attrs: usize,
-    pub attr_bytes: usize,
-    pub styled: usize,
-    /// Text bytes below what is hidden.
-    pub hidden_text: usize,
+    pub list_items: usize,
 }
 
 /// The page budget's terms at one moment, for measurement tools: the cut and the facade keep
@@ -373,8 +364,6 @@ fn breaks(b: u8, wrap: Wrap) -> bool {
 struct Block {
     text: usize,
     run: usize,
-    /// It holds inline content.
-    inline: bool,
 }
 
 /// A font's glyphs seen: ASCII in a bit set.
@@ -532,11 +521,6 @@ impl Blocks {
         }
     }
 
-    /// Mark `block` as holding inline content; returns whether it did not before.
-    fn inline(&mut self, block: u32) -> bool {
-        !std::mem::replace(&mut self.blocks[block as usize].inline, true)
-    }
-
     /// Each font's glyphs, by `font_key`.
     fn font_glyphs(self) -> FontGlyphs {
         let mut fonts = self.fonts;
@@ -668,7 +652,6 @@ fn count<const SHADOW: bool, const TEXT: bool>(
     }
     if !visible {
         c.hidden += 1;
-        c.hidden_text += node.text_data().map_or(0, |t| t.content.len());
         return (false, at);
     }
     if let Some(t) = node.text_data() {
@@ -685,10 +668,7 @@ fn count<const SHADOW: bool, const TEXT: bool>(
             return (true, at);
         }
         c.text_nodes += 1;
-        if TEXT {
-            c.text_after_text += usize::from(after_text);
-            c.text_blocks += usize::from(blocks.inline(at.block));
-        }
+        c.text_after_text += usize::from(TEXT && after_text);
         if TEXT && at.font != NO_FONT {
             let glyphs = &mut blocks.fonts[at.font as usize];
             let new = glyphs.add(&t.content);
@@ -701,15 +681,6 @@ fn count<const SHADOW: bool, const TEXT: bool>(
         // The document, comments.
         c.hidden += 1;
         return (true, at);
-    }
-    if let Some(e) = node.element_data() {
-        let attrs = e.attrs();
-        c.attrs += attrs.len();
-        c.attr_bytes += attrs
-            .iter()
-            .map(|a| a.name.local.len() + a.value.len())
-            .sum::<usize>();
-        c.styled += usize::from(e.attr(blitz_dom::local_name!("style")).is_some());
     }
     let Some(styles) = node.primary_styles() else {
         // Unstyled: below `display: none`.
@@ -726,13 +697,7 @@ fn count<const SHADOW: bool, const TEXT: bool>(
         Shown::Box => c.boxes += 1,
     }
     c.editors += usize::from(is_editor(node));
-    // An inline element, or an atomic inline box, lays out in its block's inline content.
-    if TEXT
-        && (matches!(shown, Shown::Inline)
-            || styles.clone_display().outside() == DisplayOutside::Inline)
-    {
-        c.text_blocks += usize::from(blocks.inline(at.block));
-    }
+    c.list_items += usize::from(styles.clone_display().is_list_item());
     if let Some(data) = node.try_stylo_element_data().and_then(|s| s.get()) {
         c.pseudos += data.styles.pseudos.as_array()[..2]
             .iter()
@@ -971,14 +936,15 @@ fn cost_of(c: &PageCounts) -> usize {
         + PSEUDO * c.pseudos
         + WS_TEXT_NODE * c.ws_text_nodes
         + EDITOR * c.editors
+        + LIST_ITEM * c.list_items
         + TEXT * c.text
         + DRAWN * c.text.min(DRAWN_UP_TO)
         + c.shadow
         + text_cost(c)
 }
 
-/// The text terms of `c` (`longest_block`, `long_lines`, `glyphs`, text after text, text
-/// blocks): what only a text walk counts.
+/// The text terms of `c` (`longest_block`, `long_lines`, `glyphs`, text after text): what only
+/// a text walk counts.
 fn text_cost(c: &PageCounts) -> usize {
     LONGEST_BLOCK * c.longest_block
         + LONG_LINE * c.long_lines
@@ -989,7 +955,6 @@ fn text_cost(c: &PageCounts) -> usize {
         }
         + TEXT_AFTER_TEXT * c.text_after_text
         + WS_AFTER_TEXT * c.ws_after_text
-        + TEXT_BLOCK * c.text_blocks
 }
 
 /// The text terms after each node of a text walk, by the number of nodes counted: what the cut
@@ -1130,6 +1095,9 @@ pub(crate) struct WriteBound {
     /// Bytes written into each block (its box-making element) since the reset, and the most.
     blocks: IdMap<NodeId, usize>,
     most: usize,
+    /// Bytes of long lines charged per text node rewritten since the reset: a node rewritten
+    /// again is charged only what its lines grew.
+    lines: IdMap<NodeId, usize>,
     fonts: FontGlyphs,
     /// Whether the page shows a glyph (the raster base is charged).
     glyphs: bool,
@@ -1146,6 +1114,7 @@ impl WriteBound {
     pub fn reset(&mut self, fonts: FontGlyphs, glyphs: bool) {
         self.blocks.clear();
         self.most = 0;
+        self.lines.clear();
         self.fonts = fonts;
         self.glyphs = glyphs;
     }
@@ -1175,7 +1144,7 @@ impl WriteBound {
         ctx
     }
 
-    /// The bound for `text` written as a child of connected `parent`, between the siblings
+    /// The bound for a text node `text` joining connected `parent` between the siblings
     /// `left` (the children before it) and `right` (after it).
     pub fn text(
         &mut self,
@@ -1185,15 +1154,31 @@ impl WriteBound {
         right: &[NodeId],
         text: &str,
     ) -> usize {
-        if text.is_empty() {
-            return 0;
-        }
         let ctx = Self::context(doc, parent);
         let (l, r) = (
             run_next_to(doc, left.iter().rev(), ctx.wrap, true),
             run_next_to(doc, right.iter(), ctx.wrap, false),
         );
-        self.bytes(&ctx, text, l, r)
+        self.bytes(&ctx, text, text.len(), l, r, None)
+    }
+
+    /// The bound for `text` written over the `old` bytes of connected text node `node`.
+    pub fn rewrite(&mut self, doc: &BaseDocument, node: NodeId, text: &str, old: usize) -> usize {
+        let Some(parent) = doc.get_node(node).and_then(|n| n.parent) else {
+            return 0;
+        };
+        let Some(kids) = doc.get_node(parent).map(|p| &p.children) else {
+            return 0;
+        };
+        let Some(i) = kids.iter().position(|&k| k == node) else {
+            return 0;
+        };
+        let ctx = Self::context(doc, parent);
+        let (l, r) = (
+            run_next_to(doc, kids[..i].iter().rev(), ctx.wrap, true),
+            run_next_to(doc, kids[i + 1..].iter(), ctx.wrap, false),
+        );
+        self.bytes(&ctx, text, text.len().saturating_sub(old), l, r, Some(node))
     }
 
     /// The bound for the text of a subtree that joins connected `parent` (its text between
@@ -1211,7 +1196,7 @@ impl WriteBound {
                 if let Some(t) = doc.get_node(k).and_then(|n| n.text_data()) {
                     let l = run_next_to(doc, kids[..i].iter().rev(), ctx.wrap, true);
                     let r = run_next_to(doc, kids[i + 1..].iter(), ctx.wrap, false);
-                    total += self.bytes(&ctx, &t.content, l, r);
+                    total += self.bytes(&ctx, &t.content, t.content.len(), l, r, None);
                 }
             }
             crate::dom::push_children(doc, node, &mut stack);
@@ -1219,17 +1204,38 @@ impl WriteBound {
         total
     }
 
-    fn bytes(&mut self, ctx: &Context, text: &str, left: usize, right: usize) -> usize {
-        let n = text.len();
-        let mut bound = (TEXT + DRAWN) * n;
+    /// `text`, of which `grown` bytes are new, between runs of `left` and `right` bytes; `node`:
+    /// the text node rewritten, if any.
+    fn bytes(
+        &mut self,
+        ctx: &Context,
+        text: &str,
+        grown: usize,
+        left: usize,
+        right: usize,
+        node: Option<NodeId>,
+    ) -> usize {
+        let mut bound = (TEXT + DRAWN) * grown;
         // The longest block grows by at most what the block that grew most got.
-        let block = self.blocks.entry(ctx.block.unwrap_or(NodeId::from_u64(0))).or_default();
-        *block += n;
+        let block = (self.blocks)
+            .entry(ctx.block.unwrap_or(NodeId::from_u64(0)))
+            .or_default();
+        *block += grown;
         if *block > self.most {
             bound += LONGEST_BLOCK * (*block - self.most);
             self.most = *block;
         }
-        bound += LONG_LINE * long_bytes(text.as_bytes(), ctx.wrap, left, right);
+        let long = long_bytes(text.as_bytes(), ctx.wrap, left, right);
+        bound += LONG_LINE
+            * match node {
+                Some(id) => {
+                    let seen = self.lines.entry(id).or_default();
+                    let more = long.saturating_sub(*seen);
+                    *seen = (*seen).max(long);
+                    more
+                }
+                None => long,
+            };
         if let Some(key) = ctx.font {
             let new = self.fonts.entry(key).or_default().add(text);
             if new > 0 {
@@ -1334,18 +1340,23 @@ pub(crate) fn layout_text(doc: &BaseDocument) -> (usize, TextCosts) {
 /// what scripts wrote, attributes and comments, is charged apart), not as hidden. Without
 /// scripts' changes it is `layout_cost`.
 /// Also whether it counted a glyph.
-pub(crate) fn settled_cost(doc: &BaseDocument) -> (usize, bool) {
+/// It resets `bound` to the counted text and adds the inserted subtrees' text to it.
+pub(crate) fn settled_cost(doc: &BaseDocument, bound: &mut WriteBound) -> (usize, bool) {
     if has_shadow_state(doc) {
-        settled_cost_in::<true>(doc)
+        settled_cost_in::<true>(doc, bound)
     } else {
-        settled_cost_in::<false>(doc)
+        settled_cost_in::<false>(doc, bound)
     }
 }
 
-fn settled_cost_in<const SHADOW: bool>(doc: &BaseDocument) -> (usize, bool) {
+fn settled_cost_in<const SHADOW: bool>(
+    doc: &BaseDocument,
+    bound: &mut WriteBound,
+) -> (usize, bool) {
     let mut c = PageCounts::default();
     let mut blocks = Blocks::default();
     let mut fresh = 0;
+    let mut roots = Vec::new();
     let mut stack: Vec<Item> = vec![(doc.root_node().id, true, At::ROOT, false)];
     let mut kids = Vec::new();
     while let Some((id, visible, at, after_text)) = stack.pop() {
@@ -1367,6 +1378,7 @@ fn settled_cost_in<const SHADOW: bool>(doc: &BaseDocument) -> (usize, bool) {
             }
             // Its text next to text (a bound: whatever its styles turn out to be).
             fresh += text_units(doc, id);
+            roots.extend(node.parent.map(|p| (p, id)));
             continue;
         }
         let (children_visible, inner) =
@@ -1377,7 +1389,12 @@ fn settled_cost_in<const SHADOW: bool>(doc: &BaseDocument) -> (usize, bool) {
             stack.push((root, children_visible, inner, false));
         }
     }
-    (cost_of(&c) + fresh, c.glyphs > 0)
+    let glyphs = c.glyphs > 0;
+    bound.reset(blocks.font_glyphs(), glyphs);
+    for (parent, root) in roots {
+        fresh += bound.subtree(doc, parent, root);
+    }
+    (cost_of(&c) + fresh, glyphs || bound.glyphs)
 }
 
 #[cfg(feature = "alloc-tag")]

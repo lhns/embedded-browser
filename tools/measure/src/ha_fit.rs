@@ -663,7 +663,7 @@ pub fn page(args: &[String]) {
         let s = s.borrow();
         if let Some((peak, live, strips, js, t, c)) = &s.at_alloc_peak {
             println!(
-                "ha-fit-ledger at=alloc-peak peak={} live={} strips={} js_heap={} nodes={}                  hidden={} inline={} boxes={} pseudos={} text_nodes={} ws_text_nodes={} text={}                  longest_block={} fonts={} glyphs={} text_after_text={} ws_after_text={} text_blocks={} editors={} {}",
+                "ha-fit-ledger at=alloc-peak peak={} live={} strips={} js_heap={} nodes={}                  hidden={} inline={} boxes={} pseudos={} text_nodes={} ws_text_nodes={} text={}                  longest_block={} fonts={} glyphs={} text_after_text={} ws_after_text={} editors={} list_items={} {}",
                 mbs(*peak),
                 mbs(*live),
                 mbs(*strips),
@@ -681,8 +681,8 @@ pub fn page(args: &[String]) {
                 c.glyphs,
                 c.text_after_text,
                 c.ws_after_text,
-                c.text_blocks,
                 c.editors,
+                c.list_items,
                 ledger::line(t)
             );
         }

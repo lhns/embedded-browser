@@ -166,6 +166,9 @@ pub(crate) struct DomState {
     /// Charge of nodes connected (and text written) since the last cut check: the next one
     /// counts them as laid out.
     pub fresh: usize,
+    /// What the text written since the last check will add to the page's terms (`fresh`
+    /// holds it).
+    pub bound: cost::WriteBound,
     /// Room for the charge and the live JS bytes together, set before each host call: the page
     /// budget less everything else (docs/js/j2-design.md, section 4).
     pub room: usize,
@@ -701,7 +704,7 @@ impl DomFacade<'_> {
         );
         let total = st.charge() + st.laid;
         st.recount(self.doc);
-        let (laid, glyphs) = cost::settled_cost(self.doc);
+        let (laid, glyphs) = cost::settled_cost(self.doc, &mut st.bound);
         st.laid = laid + cost::slab_cost(st.parsed + st.slab_extra, st.parsed, self.doc);
         st.laid_glyphs = glyphs;
         if st.charge() + st.laid > total {
@@ -897,6 +900,35 @@ impl DomFacade<'_> {
         units
     }
 
+    /// The bound (`cost::WriteBound`) on what the text of the detached nodes in `moving` adds
+    /// once they join connected `pid` before `before`.
+    fn join_text(
+        &mut self,
+        pid: NodeId,
+        before: Option<NodeId>,
+        moving: &[(NodeId, bool, usize, usize)],
+    ) -> usize {
+        let Some(p) = self.doc.get_node(pid) else {
+            return 0;
+        };
+        let at = before
+            .and_then(|b| p.children.iter().position(|&c| c == b))
+            .unwrap_or(p.children.len());
+        let (left, right) = (p.children[..at].to_vec(), p.children[at..].to_vec());
+        let mut total = 0;
+        for &(c, was, _, _) in moving {
+            if was {
+                continue;
+            }
+            let text = self.doc.get_node(c).and_then(|n| n.text_data());
+            total += match text {
+                Some(t) => self.st.bound.text(self.doc, pid, &left, &right, &t.content),
+                None => self.st.bound.subtree(self.doc, pid, c),
+            };
+        }
+        total
+    }
+
     /// The text of the nearest sibling of `id` that is not a comment, before or after it, if
     /// that sibling is a text node.
     fn sibling_text(&self, id: NodeId, after: bool) -> Option<&str> {
@@ -1035,7 +1067,9 @@ impl DomFacade<'_> {
             self.st.detached += cost;
         } else {
             // Parsed text is not adjacent to parsed text, but may be to text around it.
-            self.st.fresh += cost.saturating_sub(2 * written) + cost::text_units(self.doc, id);
+            self.st.fresh += cost.saturating_sub(2 * written)
+                + cost::text_units(self.doc, id)
+                + self.st.bound.subtree(self.doc, id, id);
             self.st.written_connected += written;
         }
         self.st.mutated = true;
@@ -1432,7 +1466,7 @@ impl Dom for DomFacade<'_> {
         // run, the subtrees' own adjacent text, and the text that becomes adjacent where a
         // connected node leaves.
         let units = if self.connected(pid) {
-            self.join_units(pid, before, &measured)
+            self.join_units(pid, before, &measured) + self.join_text(pid, before, &measured)
         } else {
             0
         };
@@ -1496,7 +1530,14 @@ impl Dom for DomFacade<'_> {
                 } else {
                     0
                 };
-                let grown = 2 * new.saturating_sub(old) + unit;
+                // And, until the next check counts it, a bound on what its layout will add.
+                let grown = 2 * new.saturating_sub(old)
+                    + unit
+                    + if connected {
+                        self.st.bound.rewrite(self.doc, id, text, old)
+                    } else {
+                        0
+                    };
                 if grown > 0 {
                     self.room_for(grown)?;
                 }

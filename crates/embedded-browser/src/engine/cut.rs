@@ -186,7 +186,7 @@ impl Engine {
         // Node slots: the parse's, plus those scripts' nodes took beyond it.
         let slots = cut.nodes + self.js.dom.slab_extra;
         // The cut search reuses this walk's text terms.
-        let (laid, text) = cost::layout_text(doc);
+        let (laid, mut text) = cost::layout_text(doc);
         let cost = laid + cost::slab_cost(slots, cut.nodes, doc);
         // `find_cut` charges the emptied slots; the spare ones are taken off its room.
         let spare = cost::slab_spare(slots, cut.nodes);
@@ -300,10 +300,24 @@ impl Engine {
             cost
         };
         self.ledger += laid;
+        #[cfg(test)]
+        {
+            let held = std::mem::take(&mut self.held_at_host);
+            if held > 0 && self.ledger > held {
+                self.rises.push((held, self.ledger));
+            }
+        }
         // What the facade recounts from between cut checks (`DomFacade::settle`).
         let st = &mut self.js.dom;
         (st.parsed, st.laid, st.laid_at_call) = (cut.nodes, laid, laid);
         st.laid_glyphs = glyphs;
+        // Text written from now on is bounded against the glyphs shown; after a cut, against
+        // none (the walk saw glyphs the cut dropped).
+        let fonts = match at {
+            Some(_) => Default::default(),
+            None => std::mem::take(&mut text.fonts),
+        };
+        st.bound.reset(fonts, glyphs);
         st.settled_at = st.changes;
         if first {
             cut.styled = true;
