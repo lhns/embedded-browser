@@ -628,12 +628,20 @@ impl DomFacade<'_> {
     /// Fail unless `extra` more bytes of charge fit beside the live JS bytes and their slack;
     /// recount the page first if they do not.
     fn room_for(&mut self, extra: usize) -> Result<(), DomError> {
+        self.room_for_in_tree(extra, false).map(|_| ())
+    }
+
+    /// `room_for` for `extra` bytes of nodes already in the tree (`in_tree`): a recount counts
+    /// them itself, and then only it has to fit. Returns whether a recount counted them.
+    fn room_for_in_tree(&mut self, extra: usize, in_tree: bool) -> Result<bool, DomError> {
         if self.st.fits(extra) {
-            return Ok(());
+            return Ok(false);
         }
-        self.settle();
-        if self.st.fits(extra) {
-            Ok(())
+        let recounted = self.settle();
+        if in_tree && recounted && self.st.fits(0) {
+            Ok(true)
+        } else if self.st.fits(extra) {
+            Ok(false)
         } else {
             #[allow(unused_mut)]
             let mut detail = format!(
@@ -690,9 +698,10 @@ impl DomFacade<'_> {
     /// recount: what `fresh` and the ledger kept of nodes that left the page goes. Only ever
     /// lowers the total (the running count is an upper bound, and lowering the page's terms
     /// under JS bytes already taken would pass the budget).
-    fn settle(&mut self) {
+    /// Returns whether the recount was taken.
+    fn settle(&mut self) -> bool {
         if self.st.settled_at == self.st.changes || self.st.room == usize::MAX {
-            return;
+            return false;
         }
         let st = &mut *self.st;
         let before = (
@@ -707,7 +716,8 @@ impl DomFacade<'_> {
         let (laid, glyphs) = cost::settled_cost(self.doc, &mut st.bound);
         st.laid = laid + cost::slab_cost(st.parsed + st.slab_extra, st.parsed, self.doc);
         st.laid_glyphs = glyphs;
-        if st.charge() + st.laid > total {
+        let taken = st.charge() + st.laid <= total;
+        if !taken {
             (
                 st.detached,
                 st.written_connected,
@@ -718,6 +728,7 @@ impl DomFacade<'_> {
         }
         st.sync();
         st.settled_at = st.changes;
+        taken
     }
 
     /// `DomState::sync`, recounting first when the JS limit would fall below what the scripts
@@ -1056,14 +1067,14 @@ impl DomFacade<'_> {
         } else {
             cost::text_units(self.doc, id) + self.st.bound.subtree(self.doc, id, id)
         };
-        let settled = self.st.settled_at;
-        if self.room_for(cost + laid).is_err() {
+        // A recount on the way counts the new nodes in the tree (or under a detached root).
+        let Ok(counted) = self.room_for_in_tree(cost + laid, true) else {
             let mut m = self.doc.mutate();
             for c in new {
                 m.remove_and_drop_node(c);
             }
             return Err(DomError::HeapExhausted);
-        }
+        };
         let mut written = 0;
         for &i in &ids {
             if let Some(n) = self.doc.get_node(i) {
@@ -1074,13 +1085,16 @@ impl DomFacade<'_> {
                 }
             }
         }
-        if detached {
+        if counted {
+            // Connected nodes' written bytes are charged apart; the recount ran before their
+            // entries were made.
+            if !detached {
+                self.st.written_connected += written;
+            }
+        } else if detached {
             self.st.detached += cost;
         } else {
-            // A recount on the way counted the new nodes in the tree already.
-            if self.st.settled_at == settled {
-                self.st.fresh += cost.saturating_sub(2 * written) + laid;
-            }
+            self.st.fresh += cost.saturating_sub(2 * written) + laid;
             self.st.written_connected += written;
         }
         self.st.mutated = true;
