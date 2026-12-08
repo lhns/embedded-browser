@@ -4,6 +4,9 @@ use std::path::Path;
 
 /// The search for text that is not an address: DuckDuckGo Lite, which needs no
 /// scripts.
+/// `about:blank`: an empty page (the core loads `data:` itself; the `Net` has no `about:`).
+const BLANK: &str = "data:text/html,";
+
 pub const SEARCH: &str = "https://lite.duckduckgo.com/lite/?q=";
 
 /// The URL to load for the address bar's `input`, or `None` for blank input.
@@ -19,6 +22,9 @@ pub fn resolve(input: &str) -> Option<String> {
     let text = input.trim();
     if text.is_empty() {
         return None;
+    }
+    if text.eq_ignore_ascii_case("about:blank") {
+        return Some(BLANK.into());
     }
     if let Some((scheme, _)) = text.split_once(':')
         && ["http", "https", "file", "data", "about"]
@@ -101,6 +107,9 @@ fn query(text: &str) -> String {
 /// What the address bar shows for a page's URL: the URL as it is, except the search page,
 /// which shows its query.
 pub fn display(url: &str) -> String {
+    if url == BLANK {
+        return "about:blank".into();
+    }
     if url.starts_with(SEARCH)
         && let Ok(u) = url::Url::parse(url)
         && let Some((_, v)) = u.query_pairs().find(|(k, _)| k == "q")
@@ -121,7 +130,6 @@ mod tests {
             "http://a.b/c?d#e",
             "file:///tmp/x.html",
             "data:text/html,<p>hi",
-            "about:blank",
         ] {
             assert_eq!(resolve(u).as_deref(), Some(u));
         }
@@ -198,6 +206,12 @@ mod tests {
         let rel = Path::new("Cargo.toml");
         assert!(here.join(rel).is_file());
         assert!(resolve("Cargo.toml").unwrap().starts_with("file:///"));
+    }
+
+    #[test]
+    fn about_blank_is_an_empty_page() {
+        assert_eq!(resolve("about:blank").as_deref(), Some(BLANK));
+        assert_eq!(display(BLANK), "about:blank");
     }
 
     #[test]

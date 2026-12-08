@@ -252,6 +252,10 @@ impl Toolbar {
 
     /// Give the address bar the keyboard, with its text selected (Ctrl+L).
     pub fn focus_address(&mut self) {
+        if self.shown.is_none() {
+            // Nothing shown yet (a start without a page): an empty toolbar to type into.
+            self.show(&State::default(), false);
+        }
         self.focused = true;
         if !self.browser.has_text_focus() {
             self.browser.touch(TouchEvent::Down(URL_POINT));
@@ -424,6 +428,18 @@ mod tests {
         t.text_input("x");
         t.key(Key::Enter, Modifiers::default());
         assert_eq!(t.take_commands(), [Command::Go("x".into())]);
+    }
+
+    #[test]
+    fn a_new_toolbar_can_be_focused_and_then_shows_states() {
+        let mut t = Toolbar::new(800);
+        t.focus_address();
+        assert!(t.is_focused());
+        t.text_input("example.org");
+        t.key(Key::Enter, Modifiers::default());
+        assert_eq!(t.take_commands(), [Command::Go("example.org".into())]);
+        t.blur();
+        assert!(t.show(&state(), false));
     }
 
     #[test]

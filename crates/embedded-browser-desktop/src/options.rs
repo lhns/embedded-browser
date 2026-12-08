@@ -171,20 +171,21 @@ pub fn base_dir() -> Option<PathBuf> {
     Some(root.join("embedded-browser"))
 }
 
-/// The store secret (`Config::store_secret`) kept in `dir/secret`: made from the OS's random
-/// source on the first run. `None` if it can be neither read nor made; compiled code is then
-/// not kept.
-pub fn store_secret(dir: &std::path::Path) -> Option<StoreSecret> {
-    let path = dir.join("secret");
-    if let Ok(bytes) = std::fs::read(&path)
+/// The store secret (`Config::store_secret`) kept in the file `path`: made from the OS's
+/// random source on the first run. `None` if it can be neither read nor made; compiled code is
+/// then not kept.
+pub fn store_secret(path: &std::path::Path) -> Option<StoreSecret> {
+    if let Ok(bytes) = std::fs::read(path)
         && let Ok(secret) = <[u8; 32]>::try_from(bytes.as_slice())
     {
         return Some(StoreSecret(secret));
     }
     let mut secret = [0u8; 32];
     getrandom::fill(&mut secret).ok()?;
-    std::fs::create_dir_all(dir).ok()?;
-    write_private(&path, &secret).ok()?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).ok()?;
+    }
+    write_private(path, &secret).ok()?;
     Some(StoreSecret(secret))
 }
 
@@ -250,8 +251,8 @@ mod tests {
     #[test]
     fn the_secret_is_made_once() {
         let dir = std::env::temp_dir().join(format!("eb-secret-{}", std::process::id()));
-        let a = store_secret(&dir).unwrap();
-        let b = store_secret(&dir).unwrap();
+        let a = store_secret(&dir.join("store.secret")).unwrap();
+        let b = store_secret(&dir.join("store.secret")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(a.0, b.0);
         assert_ne!(a.0, [0; 32]);

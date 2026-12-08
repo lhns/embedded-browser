@@ -222,6 +222,8 @@ struct App<P: WindowPixel> {
     toolbar: Option<Toolbar>,
     /// Logical pixels: the window over `zoom`.
     size: (u16, u16),
+    /// The window's buffer in pixels.
+    physical: (usize, usize),
     zoom: u32,
     /// The logical frame when `zoom` > 1, scaled up into the window's buffer.
     frame: Vec<u32>,
@@ -255,6 +257,7 @@ impl<P: WindowPixel> App<P> {
             page: None,
             toolbar: None,
             size: (0, 0),
+            physical: (0, 0),
             zoom: 1,
             frame: Vec::new(),
             resized: None,
@@ -279,6 +282,7 @@ impl<P: WindowPixel> App<P> {
 
     /// The window's logical size and zoom for its physical size.
     fn layout(&mut self, physical: PhysicalSize<u32>, scale: f64) {
+        self.physical = (physical.width as usize, physical.height as usize);
         self.zoom = self
             .opts
             .scale
@@ -304,9 +308,8 @@ impl<P: WindowPixel> App<P> {
         }));
         let store = match (self.opts.no_cache, self.opts.store_dir()) {
             (false, Some(dir)) => {
-                if let Some(base) = options::base_dir() {
-                    config.store_secret = options::store_secret(&base);
-                }
+                // Beside the store, so a `--cache-dir` run keeps it there too.
+                config.store_secret = options::store_secret(&dir.with_extension("secret"));
                 // One file per entry (ADR 0024's SD tier on a PC disk).
                 let folder =
                     FolderStore::new(dir, self.opts.cache_mb << 20).with_max_entries(STORE_ENTRIES);
@@ -510,14 +513,21 @@ impl<P: WindowPixel> App<P> {
             if fresh {
                 rects = vec![(0, 0, w, h)];
             }
-            let pw = w * zoom;
+            // The buffer is the window's physical size, which need not be a multiple of the
+            // zoom: its stride is the physical width, and the right and bottom edges keep
+            // what fits.
+            let (pw, ph) = self.physical;
             for &(x, y, rw, rh) in &rects {
                 for ly in y..y + rh {
                     let src = &self.frame[ly * w + x..ly * w + x + rw];
                     for dy in 0..zoom {
-                        let row = (ly * zoom + dy) * pw;
-                        let dst = &mut buf[row + x * zoom..row + (x + rw) * zoom];
-                        for (d, &p) in dst.chunks_exact_mut(zoom).zip(src) {
+                        let py = ly * zoom + dy;
+                        if py >= ph {
+                            break;
+                        }
+                        let (x0, x1) = ((x * zoom).min(pw), ((x + rw) * zoom).min(pw));
+                        let dst = &mut buf[py * pw + x0..py * pw + x1];
+                        for (d, &p) in dst.chunks_mut(zoom).zip(src) {
                             d.fill(p);
                         }
                     }
@@ -606,8 +616,10 @@ impl<P: WindowPixel> App<P> {
 
     /// A key press. Returns whether to quit.
     fn on_key(&mut self, key: &WKey, text: Option<&str>) -> bool {
-        let ctrl = self.mods.control_key();
-        let alt = self.mods.alt_key();
+        // AltGr (Ctrl+Alt on Windows) types characters such as `@` on a German layout.
+        let altgr = self.mods.control_key() && self.mods.alt_key();
+        let ctrl = self.mods.control_key() && !altgr;
+        let alt = self.mods.alt_key() && !altgr;
         let in_bar = self.toolbar.as_ref().is_some_and(Toolbar::is_focused);
         let in_field = in_bar || self.page.as_ref().is_some_and(Page::has_text_focus);
         let char_is = |c: &str| matches!(key, WKey::Character(k) if k.eq_ignore_ascii_case(c));

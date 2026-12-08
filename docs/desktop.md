@@ -126,8 +126,8 @@ of RAM, as on the P4.
 - `FolderStore`, one file per entry, 512 MB, at most 4096 files: bounded for the start-up
   index scan below, not for RAM (16 bytes a file, 64 KB).
 - The store secret (`Config::store_secret`, which authenticates stored compiled code) is 32
-  random bytes made on the first run, in `embedded-browser/secret` (mode 0600 on Linux; the
-  per-user folder on Windows).
+  random bytes made on the first run, in the file `store.secret` beside the store folder
+  (mode 0600 on Linux; the per-user folder on Windows).
 
 **One file per entry or a pack file** (owner question, 2026-12-08). `store_bench.rs` measures
 the `FolderStore` against one pack file written and read the same way, on this PC's NVMe disk
@@ -141,11 +141,15 @@ in `%LOCALAPPDATA%` with Windows Defender's real-time protection on:
 
 Entry sizes as a browsing cache: 60 % 3 KB, 30 % 24 KB, 10 % 200 KB. A folder put is a new
 file, written, closed and renamed over the old one; the pack is one file appended to. Neither
-syncs.
+syncs. A control at 1000 entries, run twice (the machine's load moved every figure by up to
+2x): plain `fs::write` of each file 3.5 to 7.6 ms, write then rename 8 to 17 ms, the store's
+own pattern (class byte and value in two writes, then rename) 28 ms, against the store's put
+of 22 to 34 ms and the pack's 0.2 to 0.6 ms.
 
 **Many small files are a problem on Windows.** A put costs about 30 ms, 30 to 150 times the
-pack's, almost all of it per-file work (create, close, rename; Defender scans each new file on
-close), and the store is called on the DOM thread, synchronously: a page whose 60 responses
+pack's, and the control puts it in per-file operations, not in `FolderStore`'s own work: each
+create, write and rename of a file costs milliseconds here. Windows Defender's on-access scan
+is the likely cause, not isolated (it cannot be turned off on this machine). The store is called on the DOM thread, synchronously: a page whose 60 responses
 go into the HTTP cache spends about 2 s of its load writing them. Opening the store reads
 every file, so start-up grows with the count (100 s at 20 000 files, with the disk cache cold
 for most of them). Gets are about 1 ms against 0.1 ms. On Linux (ext4, no on-access scanner)
@@ -182,29 +186,32 @@ below the HTTP cache; `--no-cache`, the `report` feature for the core's own coun
 
 ## RAM
 
-Windows 11, 1280 x 800 window, fresh profile each run, 25 s after the start (the page loaded
-and its scripts ran), the whole process tree; private bytes (what the processes committed)
-and working set (resident). Chrome 158, Edge 158 and Firefox (installed) with their defaults.
-Servo was not measured: no servoshell is installed and running a downloaded nightly was not
-allowed in this environment.
+Windows 11, 1280 x 800 window, a fresh profile each run, 25 s after the start (the page in and
+its scripts run), the whole process tree; private bytes (what the processes committed),
+median of three runs and the range. No build ran meanwhile; every process was closed after
+its run. Chrome 158, Edge 158 and Firefox (installed) with their defaults. Servo was not
+measured: no servoshell is installed and running a downloaded nightly was not allowed in this
+environment.
 
-| Page | eb-desktop | eb-desktop `--rgb565` | Chrome | Edge | Firefox |
+| Page | eb-desktop | eb-desktop `--rgb565` (1 run) | Chrome | Edge | Firefox |
 |---|---|---|---|---|---|
-| about:blank (toolbar, engine, no page) | 12.4 / 33 | 10.3 / 32 | | | |
-| Wikipedia, Rust (programming language) | 55.8 / 81 | 53.0 / 78 | 328 / 718 | 204 / 522 | 663 / 836 |
-| BBC News | 38.3 / 63 | 32.7 / 59 | 269 / 614 | 210 / 522 | 618 / 869 |
-| react.dev | 36.6 / 65 | 33.9 / 61 | 269 / 626 | 309 / 709 | 677 / 860 |
+| about:blank (toolbar, engine, empty page) | 12.3 (12.3-12.3) | | | | |
+| Wikipedia, Rust (programming language) | 55.5 (55.0-55.9) | 52.8 | 275 (271-388) | 291 (290-352) | 766-914 (2 runs) |
+| BBC News | 35.6 (34.6-36.2) | 31.9 | 281 (232-404) | 317 (303-327) | 763 (645-923) |
+| react.dev | 36.1 (35.6-36.4) | 34.7 | 250 (250-254) | 282 (279-304) | 736 (655-1686) |
 
-MB, private / working set. Chrome and Edge ran 11 to 15 processes, Firefox 10 to 12 (one
-earlier Firefox run caught only 3 processes at 83 MB on Wikipedia, before its content
-processes were up; the table has the second set). The comparison is not like for like:
+MB private. Working sets (resident) were 33, 81, 61 and 63 MB for eb-desktop, about 580 to
+650 MB for Chrome and Edge and 850 to 1150 MB for Firefox. Chrome and Edge ran 11 to 18
+processes, Firefox 11 to 21 (one Firefox run caught no process tree and is left out; Firefox
+varies most, and an earlier session caught it at 83 MB before its content processes were up).
+The comparison is not like for like:
 - **What eb-desktop leaves out:** WebP and SVG images (above), so BBC shows grey boxes; much
   of react.dev's and BBC's script fails on missing APIs (`matchMedia`, `IntersectionObserver`
-  and others are stubs; React hydration throws), so their pages are the server's HTML and CSS,
-  which render well; no GPU compositing, no tabs, no extensions, no process isolation.
+  and others are stubs; React's hydration throws), so those pages are the server's HTML and
+  CSS, which render well; no GPU compositing, tabs, extensions or process isolation.
 - **What the others spend on:** a process per site and per service, a GPU process, a JIT.
-- The strip cache was not full in these runs (no scrolling); add up to 8 MB (RGB888) after
-  scrolling a long page.
+- The strip cache was not full in these runs (no scrolling); add up to 8 MB (RGB888) or 4 MB
+  (RGB565) after scrolling a long page.
 
 ## Packaging
 
@@ -221,7 +228,9 @@ processes were up; the table has the second set). The comparison is not like for
   has the toolbar and a page), the packages as artifacts; on a `v*` tag, the packages are
   attached to the tag's release.
 
-SIZES
+Sizes are in the workflow run's summary ("Sizes" step) of each build; the release binary is
+about 26 MB on Windows (the engine, QuickJS-ng, the fonts, the public suffix list and the
+Intl tables are all in it).
 
 ## Open decisions for the owner
 
@@ -231,3 +240,19 @@ SIZES
   DuckDuckGo's HTML page answered with a bot check).
 - The default `page_heap` (64 MB) and `js_heap` (32 MB): lean, but a heavy single-page app
   may need more (`--page-heap`, `--js-heap`).
+- The image share: the first cut's image reserve (`cost::image_reserve`, 1 MB, at most an
+  eighth of `page_heap`) is a core constant. Raising it for the desktop means a new `Limits`
+  field. Left as it is because no measured page lost an image to the budget (above); say if
+  it should be a field anyway.
+- A pack-file store tier, or puts off the DOM thread (Store, above).
+
+## Known limits
+
+- Window input (clicks, typing, wheel, shortcuts, resize) was tried by hand only through the
+  toolbar's unit tests and the screenshot runs; the winit glue itself has no automated test.
+  AltGr (Ctrl+Alt) is treated as typing, so `@` on a German layout reaches the field.
+- `eb-desktop --help` prints nothing in a Windows console: the release build is a GUI program
+  (`windows_subsystem = "windows"`); its output shows when piped.
+- `cursor_at` hit-tests the page as Blitz lays it out; over a `position: fixed` header of a
+  scrolled page it may show the cursor of what is under the header.
+- HiDPI at 2x and more is pixel replication (above); not tried on a HiDPI screen.

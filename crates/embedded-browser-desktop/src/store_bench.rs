@@ -32,7 +32,11 @@ fn store_bench() {
     let root = std::env::var_os("EB_BENCH_DIR")
         .map_or_else(std::env::temp_dir, std::path::PathBuf::from)
         .join(format!("eb-store-bench-{}", std::process::id()));
-    for n in [1000usize, 5000, 20_000] {
+    let sizes: Vec<usize> = std::env::var("EB_BENCH_SIZES")
+        .ok()
+        .map(|v| v.split(',').filter_map(|n| n.parse().ok()).collect())
+        .unwrap_or_else(|| vec![1000, 5000, 20_000]);
+    for n in sizes {
         let dir = root.join(format!("folder-{n}"));
         let data: Vec<u8> = (0..(200 << 10)).map(|i| (i * 31 % 251) as u8).collect();
         let keys: Vec<String> = (0..n).map(|i| format!("bench.{i:06}")).collect();
@@ -56,6 +60,35 @@ fn store_bench() {
         let get = t.elapsed();
         let gets = keys.iter().step_by(7).count();
         assert!(got > 0);
+
+        // The control: the same files written plainly (`fs::write`), and written as the store
+        // does (a temporary file, then a rename over the name).
+        let plain = root.join(format!("plain-{n}"));
+        std::fs::create_dir_all(&plain).unwrap();
+        let t = Instant::now();
+        for (i, k) in keys.iter().enumerate() {
+            std::fs::write(plain.join(k), &data[..size(i)]).unwrap();
+        }
+        let plain_put = t.elapsed();
+        let t = Instant::now();
+        for (i, k) in keys.iter().enumerate() {
+            let tmp = plain.join(format!("~{k}"));
+            std::fs::write(&tmp, &data[..size(i)]).unwrap();
+            std::fs::rename(&tmp, plain.join(k)).unwrap();
+        }
+        let renamed_put = t.elapsed();
+        // As the store writes: its class byte, then the value, in two writes.
+        let t = Instant::now();
+        for (i, k) in keys.iter().enumerate() {
+            let tmp = plain.join(format!("~{k}"));
+            let mut f = std::fs::File::create(&tmp).unwrap();
+            f.write_all(&[1]).unwrap();
+            f.write_all(&data[..size(i)]).unwrap();
+            drop(f);
+            std::fs::rename(&tmp, plain.join(k)).unwrap();
+        }
+        let split_put = t.elapsed();
+        let _ = std::fs::remove_dir_all(&plain);
 
         // One pack file: append each value, an index in RAM, reads by seek.
         let pack = root.join(format!("pack-{n}.bin"));
@@ -82,7 +115,7 @@ fn store_bench() {
 
         println!(
             "{n} entries, {:.0} MB: folder put {:.0} ms ({:.2} ms each), open (index scan) {:.0} ms, \
-             {gets} gets {:.0} ms ({:.3} ms each); pack put {:.0} ms, {gets} gets {:.0} ms",
+             {gets} gets {:.0} ms ({:.3} ms each); pack put {:.0} ms, {gets} gets {:.0} ms; plain files: fs::write {:.2} ms each, write and rename over {:.2} ms each, in two writes and renamed {:.2} ms each",
             bytes as f64 / f64::from(1 << 20),
             ms(put),
             ms(put) / n as f64,
@@ -91,6 +124,9 @@ fn store_bench() {
             ms(get) / gets as f64,
             ms(pack_put),
             ms(pack_get),
+            ms(plain_put) / n as f64,
+            ms(renamed_put) / n as f64,
+            ms(split_put) / n as f64,
         );
         drop(store);
         let _ = std::fs::remove_dir_all(&dir);
