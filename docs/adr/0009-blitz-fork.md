@@ -250,12 +250,12 @@ Date: 2026-11-28
 - **Why:** docs/js/runtime-objects.md, owner decision 4; the host's memory report (`memory_report`, ha-fit's census line) prints the two categories.
 
 ## Amendment, 2026-12-07: values equal to a string atom share its string
-- **`lhns/quickjs-ng` `c70fe7a`** (branch `string-atom-reuse`: the commit `bfaaedc` on `0811630`, merged with `embedded-browser-patches` at `b02b55b`):
+- **`lhns/quickjs-ng` `4b3bf47`** (branch `string-atom-reuse`: the commit `bfaaedc` on `0811630`, merged with `embedded-browser-patches` at `b02b55b`, then `4b3bf47`, test only):
   - A JSON string of printable ASCII without escapes, and a plain-ASCII string from `JS_NewStringLen`, of at most 32 characters, is the string of an equal string atom when one exists (`js_find_atom_string8`), not a copy.
   - The lookup never makes an atom. The value's reference keeps the atom, which is freed with its last reference, as for `JS_AtomToString`'s results already. `JS_NewAtomLen` does not look up twice.
   - In-place concatenation no longer appends to an atom's string that a value holds alone. The atom's contents would stop matching its hash, and an equal string would then find another atom. Stock QuickJS-ng has this already through `Object.keys`.
-  - `string-atom-test.c` checks the bytes per shared string (48 before, 0 after on x86-64), that the atom lives exactly as long as its last reference, use as a property key, and the concatenation case (it failed before for both).
-- **`lhns/rquickjs` `696602d4`** (branch `string-atom-reuse`, merged with `embedded-browser-patches` at `7ad4f455`): the submodule at `c70fe7a`.
-- **Pin:** `696602d4893156419522d568284ee42ee8ea4101` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+  - `string-atom-test.c` checks the bytes per shared string (48 before, 0 after on x86-64), that the atom lives exactly as long as its last reference, use as a property key, symbols, slices and held values over an atom's string, and the concatenation case (it failed before for both). An audit of the other places that edit or take over a string found none that assumes a non-atom.
+- **`lhns/rquickjs` `37368615`** (branch `string-atom-reuse`, merged with `embedded-browser-patches` at `7ad4f455`): the submodule at `4b3bf47`.
+- **Pin:** `37368615557f7d0135262126bcbc5ef5430aa786` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Always on:** not behind a define. A string's identity is not observable, so behaviour is unchanged; it allocates less.
 - **Why:** docs/js/runtime-strings.md, design 2; measured there ("Design 2, built and measured").
