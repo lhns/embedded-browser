@@ -980,9 +980,9 @@ impl DomFacade<'_> {
         sides
             .find_map(|&c| {
                 let n = self.doc.get_node(c)?;
-                let parts = !matches!(n.data, NodeData::Comment { .. })
-                    && !(n.is_element() && cost::not_shown(n));
-                parts.then_some(n)
+                let quiet = matches!(n.data, NodeData::Comment { .. })
+                    || (n.is_element() && cost::not_shown(n));
+                (!quiet).then_some(n)
             })?
             .text_data()
             .map(|t| t.content.as_str())
