@@ -2416,7 +2416,7 @@ dependencies = [
 [[package]]
 name = "rquickjs-sys"
 version = "0.14.0"
-source = "git+https://github.com/lhns/rquickjs?rev=4cd79e282109ac59acaeb570853feb1d825d2231#4cd79e282109ac59acaeb570853feb1d825d2231"
+source = "git+https://github.com/lhns/rquickjs?rev=2c610128cf1bb2ff2f2ddb354ca3393db2945563#2c610128cf1bb2ff2f2ddb354ca3393db2945563"
 dependencies = [
  "bindgen",
  "cc",

@@ -267,13 +267,34 @@ Date: 2026-11-28
 - **Always on:** no behaviour change, and it avoids an allocation.
 - **Why:** docs/js/runtime-objects.md, design 2's first half (owner's choice, 2026-12-08).
 
+## Amendment, 2026-12-08: objects the engine makes are whole or not made on out of memory
+- **`lhns/quickjs-ng` `5860c7b`** (branch `oom-checked-props`, three commits on `4602c98`: the change, a test fix, and the fixes from the change's independent review):
+  - Property definitions on objects the engine has just made now check their result, free what was made and return the exception. Before, out of memory could leave half-built objects with no error:
+    - functions: name and length for every kind of function, the closure's `prototype`, a class constructor's length, `bind`'s length and name;
+    - for-in iterators;
+    - property descriptors, `Proxy.revocable` results, String objects, RegExp subclass instances, the module namespace tag and the JSON property list;
+    - error fields: `message`, `cause`, `errors`, `error` and `suppressed`.
+  - `js_function_set_properties` returns an int. Function-list items report their failure, which `JS_SetPropertyFunctionList` already propagated.
+  - A lazily made property (autoinit) stays lazy when making it fails. Before, it became `undefined` for good, so one failed first access lost a function's `prototype`, or a global such as `Math`, for the rest of the page. The same holds for a failure other than memory, such as a module namespace error or an interrupted builtin: the property now throws on every access, where before it threw once and then read as `undefined`.
+  - From the independent review of the change:
+    - `JSON.stringify` defines its property list and its stack at the end instead of setting or pushing. A read-only index or a setter on `Array.prototype` made `JSON.stringify({a: 1}, ['a'])` throw, with or without memory pressure.
+    - In a set, a lazy property on the prototype chain that cannot be made now frees the value, as the own-property case does.
+    - A builtin made from bytecode on first access (`Array.fromAsync`, `Iterator.zip`, `Iterator.zipKeyed`) frees its arguments on every failure. An argument that could not be made now fails the builtin, instead of being passed in as an exception and cached inside a half-made builtin.
+    - `oom-props-test` is built by CMake and checked by `make jscheck`.
+  - Still best effort, by choice: the message and stack of an error that is itself reporting a failure (failing there would recurse), and context set-up.
+  - `oom-props-test.c` runs 16 cases under a stepped memory limit; each must throw or come back whole. It fails on the old code and passes after.
+- **`lhns/rquickjs` `be9b1df`** (branch `oom-checked-props`, three commits on `c660791`): the submodule at `5860c7b`.
+- **Pin:** `be9b1df5d876ce9af9b1e88009ed2629c6e33b47` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Always on:** it changes behaviour only when memory runs out.
+- **Why:** docs/js/runtime-objects.md (owner's choice after the review of #147).
+
 ## Amendment, 2026-12-07: values equal to a string atom share its string
-- **`lhns/quickjs-ng` `62a9319`** (branch `string-atom-reuse`: the commit `bfaaedc` on `0811630` and the test commit `4b3bf47`, merged with `embedded-browser-patches` at `4602c98`):
+- **`lhns/quickjs-ng` `d0885f5`** (branch `string-atom-reuse`: the commit `bfaaedc` on `0811630` and the test commit `4b3bf47`, merged with `embedded-browser-patches` at `5860c7b`):
   - A JSON string of printable ASCII without escapes, and a plain-ASCII string from `JS_NewStringLen`, of at most 32 characters, is the string of an equal string atom when one exists (`js_find_atom_string8`), not a copy.
   - The lookup never makes an atom. The value's reference keeps the atom, which is freed with its last reference, as for `JS_AtomToString`'s results already. `JS_NewAtomLen` does not look up twice.
   - In-place concatenation no longer appends to an atom's string that a value holds alone. The atom's contents would stop matching its hash, and an equal string would then find another atom. Stock QuickJS-ng has this already through `Object.keys`.
   - `string-atom-test.c` checks the bytes per shared string (48 before, 0 after on x86-64), that the atom lives exactly as long as its last reference, use as a property key, symbols, slices and held values over an atom's string, and the concatenation case (it failed before for both). An audit of the other places that edit or take over a string found none that assumes a non-atom.
-- **`lhns/rquickjs` `4cd79e28`** (branch `string-atom-reuse`, merged with `embedded-browser-patches` at `c660791`): the submodule at `62a9319`.
-- **Pin:** `4cd79e282109ac59acaeb570853feb1d825d2231` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **`lhns/rquickjs` `2c610128`** (branch `string-atom-reuse`, merged with `embedded-browser-patches` at `be9b1df`): the submodule at `d0885f5`.
+- **Pin:** `2c610128cf1bb2ff2f2ddb354ca3393db2945563` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Always on:** not behind a define. A string's identity is not observable, so behaviour is unchanged; it allocates less.
 - **Why:** docs/js/runtime-strings.md, design 2; measured there ("Design 2, built and measured").
