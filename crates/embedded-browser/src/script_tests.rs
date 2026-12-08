@@ -2274,16 +2274,17 @@ fn log_page(writes: usize, at_once: bool) -> (usize, usize, usize, usize) {
 
 #[test]
 fn a_log_grown_by_inner_html_in_one_call_is_charged_as_written_at_once() {
-    // 200 lines fit the small page with room for a copy (a `pre` of 300 held 1.6 MB on
-    // wasm32); written one at a time in one call, every write re-parses the whole log. Before
-    // settling, the charge kept every copy (`fresh` never shrinks between cut checks) and the
-    // writes were refused from about line 120 on.
-    let (refused, ledger, charge, html) = log_page(200, false);
+    // 140 lines fit the small page with room for a copy: each line's layout (about 6 KB, a
+    // `pre` of 300 held 1.6 MB on wasm32) is charged when it is written, beside the old copy
+    // the write replaces. Written one at a time in one call, every write re-parses the whole
+    // log. Before settling, the charge kept every copy (`fresh` never shrinks between cut
+    // checks) and the writes were refused early.
+    let (refused, ledger, charge, html) = log_page(140, false);
     assert_eq!(refused, 0);
-    let (_, ledger1, charge1, html1) = log_page(200, true);
+    let (_, ledger1, charge1, html1) = log_page(140, true);
     assert_eq!(html, html1);
     // Three nodes a line.
-    let nodes = 600;
+    let nodes = 420;
     // The same tree: the same layout term and charge; the slab term differs by the slots the
     // re-parses left emptied.
     let slab = (ledger - charge) as isize - (ledger1 - charge1) as isize;

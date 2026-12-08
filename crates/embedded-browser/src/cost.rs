@@ -30,7 +30,7 @@ const HIDDEN: usize = 380;
 const INLINE: usize = 1610;
 const BOX: usize = 2910;
 /// A `::before` or `::after` box.
-const PSEUDO: usize = 980;
+const PSEUDO: usize = 1260;
 /// A text node of only whitespace (between blocks it lays out to nothing).
 const WS_TEXT_NODE: usize = 280;
 const TEXT: usize = 41;
@@ -38,12 +38,12 @@ const TEXT: usize = 41;
 /// text, so the weights above hold one text node per run, but scripts can append thousands of
 /// separate ones to one element, each its own run in the layout. With content, and of only
 /// whitespace.
-const TEXT_AFTER_TEXT: usize = INLINE;
-const WS_AFTER_TEXT: usize = WS_TEXT_NODE;
+const TEXT_AFTER_TEXT: usize = 400;
+const WS_AFTER_TEXT: usize = 150;
 /// A text field (`input` of a text type, `textarea`): its editor, beyond its box.
-const EDITOR: usize = 0;
+const EDITOR: usize = 2450;
 /// A list item (`li`, `summary`): its marker.
-const LIST_ITEM: usize = 0;
+const LIST_ITEM: usize = 400;
 /// Layout keeps scratch buffers sized to the longest block of text it laid out: per byte of
 /// the longest block's text, in all its text nodes. On wasm32 one block held 84 B a byte at
 /// any length from 1 KB to 256 KB, linearly; the same bytes in blocks of 1 KB held 38, and
