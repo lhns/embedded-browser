@@ -1,12 +1,12 @@
-//! JPEGs decoded in the core and handed to Blitz as pixels (ADR 0014), and the fork's natural
-//! size: pixels smaller than the image keep its layout and paint scaled up.
+//! Images decoded in the core and handed to Blitz as pixels: JPEG (ADR 0014) and WebP, and the
+//! fork's natural size: pixels smaller than the image keep its layout and paint scaled up.
 
 use std::path::Path;
 
 use blitz_dom::LocalName;
 
-use crate::jpeg;
 use crate::*;
+use crate::{jpeg, webp};
 
 const W: usize = 1024;
 const H: usize = 600;
@@ -248,4 +248,271 @@ fn jpegs_decode_on_the_calling_thread() {
         watcher.join().unwrap()
     });
     assert!(!seen, "jpeg-decoder started worker threads");
+}
+
+// WebP (roadmap `eng-webp-images`). testpages/webp/split*.webp: 64 x 32, red left half, blue
+// right half, as split.jpg; the alpha ones are transparent in their bottom half. Made with
+// Pillow (libwebp), like the PNG beside them.
+
+fn webp_file(name: &str) -> Vec<u8> {
+    std::fs::read(file(&format!("webp/{name}"))).unwrap()
+}
+
+const WEBP_FIXTURES: [&str; 9] = [
+    "split-lossy.webp",
+    "split-lossless.webp",
+    "split-alpha-lossy.webp",
+    "split-alpha-lossless.webp",
+    "animated.webp",
+    "animated-green.webp",
+    "photo-lossy.webp",
+    "photo-lossless.webp",
+    "badge-alpha.webp",
+];
+
+#[test]
+fn webp_kinds_decode_to_rgba() {
+    for (name, lossy, alpha) in [
+        ("split-lossy.webp", true, false),
+        ("split-lossless.webp", false, false),
+        ("split-alpha-lossy.webp", true, true),
+        ("split-alpha-lossless.webp", false, true),
+    ] {
+        let bytes = webp_file(name);
+        let h = webp::header(&bytes).unwrap();
+        assert_eq!((h.width, h.height, h.animated), (64, 32, false), "{name}");
+        assert_eq!((h.frame.lossy, h.alpha), (lossy, alpha), "{name}");
+        let rgba = webp::decode(&bytes, &h).unwrap();
+        assert_eq!(rgba.len(), 64 * 32 * 4, "{name}");
+        // Blitz holds the buffer for the page's life: no spare capacity.
+        assert_eq!(rgba.capacity(), rgba.len(), "{name}");
+        let at = |x: usize, y: usize| &rgba[4 * (y * 64 + x)..4 * (y * 64 + x) + 4];
+        assert!(is_red((at(8, 8)[0], at(8, 8)[1], at(8, 8)[2])), "{name}");
+        assert!(
+            is_blue((at(56, 8)[0], at(56, 8)[1], at(56, 8)[2])),
+            "{name}"
+        );
+        assert_eq!(at(8, 8)[3], 255, "{name}");
+        assert_eq!(at(8, 28)[3], if alpha { 0 } else { 255 }, "{name}");
+    }
+}
+
+#[test]
+fn lossless_webp_matches_the_png() {
+    let bytes = webp_file("split-alpha-lossless.webp");
+    let rgba = webp::decode(&bytes, &webp::header(&bytes).unwrap()).unwrap();
+    let png = image::load_from_memory(&webp_file("split-alpha.png"))
+        .unwrap()
+        .into_rgba8()
+        .into_raw();
+    // libwebp may drop the colour of fully transparent pixels; alpha and every visible pixel
+    // are exact.
+    for (w, p) in rgba.chunks(4).zip(png.chunks(4)) {
+        assert_eq!(w[3], p[3]);
+        if p[3] > 0 {
+            assert_eq!(w, p);
+        }
+    }
+}
+
+#[test]
+fn animated_webp_shows_its_first_frame() {
+    // animated.webp: a red frame, then a blue one.
+    let bytes = webp_file("animated.webp");
+    let h = webp::header(&bytes).unwrap();
+    assert!(h.animated);
+    let rgba = webp::decode(&bytes, &h).unwrap();
+    assert!(rgba.chunks(4).all(|p| is_red((p[0], p[1], p[2]))));
+    let mut b = open_img("webp/animated.webp");
+    assert_eq!(img(&mut b), ((64.0, 32.0), (64, 32), (64, 32)));
+    let fb = frame(&mut b);
+    assert!(is_red(rgb(fb[16 * W + 56])));
+}
+
+#[test]
+fn webps_are_shown() {
+    for name in [
+        "split-lossy.webp",
+        "split-lossless.webp",
+        "split-alpha-lossy.webp",
+    ] {
+        let mut b = open_img(&format!("webp/{name}"));
+        assert_eq!(img(&mut b), ((64.0, 32.0), (64, 32), (64, 32)), "{name}");
+        let fb = frame(&mut b);
+        assert!(is_red(rgb(fb[8 * W + 8])), "{name}");
+        assert!(is_blue(rgb(fb[8 * W + 56])), "{name}");
+        // The transparent half shows the white page.
+        if name.contains("alpha") {
+            assert_eq!(fb[28 * W + 8], 0xffff, "{name}");
+        }
+        assert!(b.engine.image_bytes() >= 64 * 32 * 8, "{name}");
+    }
+}
+
+#[test]
+fn webps_are_shown_whole_or_not_at_all() {
+    use crate::engine::load::image_plan;
+    let bytes = webp_file("photo-lossy.webp");
+    let h = webp::header(&bytes).unwrap();
+    let limits = Limits::default();
+    let cost = (8 * h.pixels() as usize).max(bytes.len() + h.decode_peak());
+    // No scaled decode: full size where it fits, else the placeholder, whatever the panel.
+    assert_eq!(image_plan(&bytes, &limits, cost, 1024), Some((1, cost)));
+    assert_eq!(image_plan(&bytes, &limits, cost - 1, 1024), None);
+    let capped = Limits {
+        image_pixels: h.pixels() - 1,
+        ..limits.clone()
+    };
+    assert_eq!(image_plan(&bytes, &capped, usize::MAX, 8), None);
+    let mut config = Config::default();
+    config.limits.image_pixels = 64 * 32 - 1;
+    let mut b = open_img_with("webp/split-lossy.webp", config);
+    assert_eq!(img(&mut b).1, (1, 1));
+}
+
+#[test]
+fn webp_charge_covers_the_decode() {
+    // What the decode allocates beside the encoded bytes, against the charge from the header.
+    // The fixtures are small, so the fixed costs (32 KB charged for Huffman tables and the
+    // decoder) weigh more here than on a photo; the charge must hold all the same.
+    let mut bad = Vec::new();
+    for name in WEBP_FIXTURES {
+        let bytes = webp_file(name);
+        let h = webp::header(&bytes).unwrap();
+        let (rgba, peak) = crate::testalloc::peak(|| webp::decode(&bytes, &h).unwrap());
+        drop(rgba);
+        let charge = h.decode_peak();
+        let px = h.pixels() as usize;
+        eprintln!(
+            "{name}: {} x {}, peak {peak} B ({:.2} B/px), charge {charge} B ({:.2} B/px)",
+            h.width,
+            h.height,
+            peak as f64 / px as f64,
+            charge as f64 / px as f64,
+        );
+        if peak > charge || charge > 2 * peak + 40_000 {
+            bad.push(format!("{name}: peak {peak}, charge {charge}"));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn cut_webps_fail_without_panicking() {
+    // Every prefix of every fixture (every 7th of the larger ones): a header, if any, and a
+    // decode that may fail.
+    for name in WEBP_FIXTURES {
+        let bytes = webp_file(name);
+        let step = if bytes.len() > 1000 { 7 } else { 1 };
+        for n in (0..bytes.len()).step_by(step) {
+            let cut = &bytes[..n];
+            if let Some(h) = webp::header(cut) {
+                assert!(h.pixels() <= 480 * 320, "{name} at {n}");
+                let _ = webp::decode(cut, &h);
+            }
+        }
+    }
+    // A cut image on a page: not shown, the page goes on.
+    let bytes = webp_file("photo-lossy.webp");
+    let path = std::env::temp_dir().join(format!("eb-cut-{}.webp", std::process::id()));
+    std::fs::write(&path, &bytes[..bytes.len() / 2]).unwrap();
+    let html = format!(
+        "<body style='margin:0'><img style='display:block' src='{}'>",
+        url::Url::from_file_path(&path).unwrap()
+    );
+    let page = std::env::temp_dir().join(format!("eb-cut-{}.html", std::process::id()));
+    std::fs::write(&page, html).unwrap();
+    let mut b = Browser::new(Config::default(), FileNet::default());
+    b.load(url::Url::from_file_path(&page).unwrap().as_str());
+    for _ in 0..1000 {
+        b.tick();
+        if b.is_idle() {
+            break;
+        }
+    }
+    assert!(b.is_idle());
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&page);
+}
+
+/// A RIFF WebP of `chunks` (FourCC and payload each).
+fn riff(chunks: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+    let mut body = b"WEBP".to_vec();
+    for (fourcc, data) in chunks {
+        body.extend_from_slice(*fourcc);
+        body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        body.extend_from_slice(data);
+        if data.len() % 2 == 1 {
+            body.push(0);
+        }
+    }
+    let mut out = b"RIFF".to_vec();
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend(body);
+    out
+}
+
+/// A VP8X payload: flags, then the canvas size.
+fn vp8x(flags: u8, w: u32, h: u32) -> Vec<u8> {
+    let mut x = vec![flags, 0, 0, 0];
+    x.extend_from_slice(&(w - 1).to_le_bytes()[..3]);
+    x.extend_from_slice(&(h - 1).to_le_bytes()[..3]);
+    x
+}
+
+/// The start of a VP8 key frame of `w` x `h`.
+fn vp8(w: u16, h: u16) -> Vec<u8> {
+    let mut v = vec![0x10, 0x02, 0x00, 0x9d, 0x01, 0x2a];
+    v.extend_from_slice(&w.to_le_bytes());
+    v.extend_from_slice(&h.to_le_bytes());
+    v.extend_from_slice(&[0; 16]);
+    v
+}
+
+#[test]
+fn webp_headers_that_lie_are_refused() {
+    use crate::engine::load::image_plan;
+    let limits = Limits::default();
+    // A small canvas over a large VP8 frame: the decoder would size its planes from the frame.
+    let lie = riff(&[(b"VP8X", vp8x(0, 16, 16)), (b"VP8 ", vp8(16_000, 16_000))]);
+    assert_eq!(webp::header(&lie), None);
+    assert_eq!(image_plan(&lie, &limits, usize::MAX, 1024), None);
+    // The same frame alone is what it says, and over the pixel cap.
+    let big = riff(&[(b"VP8 ", vp8(16_000, 16_000))]);
+    assert_eq!(webp::header(&big).unwrap().pixels(), 256_000_000);
+    assert_eq!(image_plan(&big, &limits, usize::MAX, 1024), None);
+    // A still canvas larger than its frame.
+    let canvas = riff(&[(b"VP8X", vp8x(0, 1 << 24, 1 << 24)), (b"VP8 ", vp8(16, 16))]);
+    assert_eq!(webp::header(&canvas), None);
+    // An animation's canvas can be the largest VP8X declares (2^48 pixels): the charge
+    // saturates instead of overflowing, and it is over the cap.
+    let anmf = |x: u8| {
+        let mut a = vec![x, 0, 0, 0, 0, 0, 15, 0, 0, 15, 0, 0, 0, 0, 0, 0];
+        a.extend_from_slice(b"VP8 ");
+        a.extend_from_slice(&26u32.to_le_bytes());
+        a.extend_from_slice(&vp8(16, 16));
+        a
+    };
+    let anim = |w, h, x| {
+        riff(&[
+            (b"VP8X", vp8x(0x02, w, h)),
+            (b"ANIM", vec![0; 6]),
+            (b"ANMF", anmf(x)),
+        ])
+    };
+    let huge = anim(1 << 24, 1 << 24, 0);
+    let h = webp::header(&huge).unwrap();
+    assert_eq!(h.pixels(), 1 << 48);
+    assert!(h.decode_peak() as u64 >= 1 << 40);
+    assert_eq!(image_plan(&huge, &limits, usize::MAX, 1024), None);
+    assert!(webp::header(&anim(16, 16, 0)).is_some());
+    // Animated, but no frame.
+    let empty = riff(&[(b"VP8X", vp8x(0x02, 16, 16)), (b"ANIM", vec![0; 6])]);
+    assert_eq!(webp::header(&empty), None);
+    // A frame off the canvas (x offset 16).
+    assert_eq!(webp::header(&anim(16, 16, 8)), None);
+    // Not WebP at all: another RIFF, or a WebP of an unknown kind.
+    let wav = [b"RIFF".as_slice(), &[4, 0, 0, 0], b"WAVE"].concat();
+    assert_eq!(webp::header(&wav), None);
+    assert_eq!(webp::header(&riff(&[(b"JUNK", vec![0; 10])])), None);
 }

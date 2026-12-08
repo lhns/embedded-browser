@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WebP images</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; background: #f4f1ea; color: #222; }
+  h1 { font-size: 22px; margin: 0 0 12px; }
+  .row { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 16px; }
+  figure { margin: 0; background: #fff; padding: 8px; border: 1px solid #ccc; }
+  figcaption { font-size: 13px; margin-top: 4px; }
+  .checker { background: repeating-linear-gradient(45deg, #ddd 0 8px, #fff 8px 16px); }
+  img { display: block; }
+</style>
+</head>
+<body>
+<h1>WebP images: lossy, lossless, alpha, animated</h1>
+<div class="row">
+  <figure><img src="webp/photo-lossy.webp" width="480" height="320" alt="Lossy photo"><figcaption>Lossy, 480 x 320</figcaption></figure>
+  <figure><img src="webp/photo-lossless.webp" alt="Lossless photo"><figcaption>Lossless, 240 x 160</figcaption></figure>
+  <figure class="checker"><img src="webp/badge-alpha.webp" style="width:160px" alt="Lossy with alpha"><figcaption>Lossy with alpha, scaled to 160 px</figcaption></figure>
+</div>
+<div class="row">
+  <figure><img src="webp/split-lossy.webp" alt="Lossy split"><figcaption>Lossy</figcaption></figure>
+  <figure><img src="webp/split-lossless.webp" alt="Lossless split"><figcaption>Lossless</figcaption></figure>
+  <figure class="checker"><img src="webp/split-alpha-lossy.webp" alt="Lossy alpha split"><figcaption>Lossy, alpha</figcaption></figure>
+  <figure class="checker"><img src="webp/split-alpha-lossless.webp" alt="Lossless alpha split"><figcaption>Lossless, alpha</figcaption></figure>
+  <figure><img src="webp/animated.webp" alt="Animated, first frame red"><figcaption>Animated: first frame</figcaption></figure>
+  <figure><img src="webp/animated-green.webp" alt="Animated, first frame green"><figcaption>Animated, lossy</figcaption></figure>
+  <figure><div style="background:url(webp/split-lossless.webp);width:128px;height:64px"></div><figcaption>CSS background</figcaption></figure>
+</div>
+</body>
+</html>

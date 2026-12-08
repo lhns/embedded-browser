@@ -265,3 +265,63 @@ pub(crate) fn photo_big_page() -> PathBuf {
     std::fs::write(&path, html).expect("write the photo page");
     path
 }
+
+/// A WebP page, the shape of a news front page (roadmap `eng-webp-images`): a lossy hero at the
+/// P4's pixel cap, two lossless pictures with alpha, a strip of 640 x 360 lossy pictures, and the
+/// committed lossy-with-alpha badge and animation (testpages/webp). WebP decodes at full size
+/// only, so what the ledger has no room for is a placeholder. Written by `image-webp`'s
+/// encoder under `target/`, not committed.
+pub(crate) fn webp_page() -> PathBuf {
+    let dir = PathBuf::from("target/heap-cap-webp");
+    std::fs::create_dir_all(&dir).expect("webp dir");
+    let webp = |name: &str, w: u32, h: u32, seed: u32, lossy: bool| {
+        let rgb = photo_pixels(w, h, seed);
+        let (pixels, color) = if lossy {
+            (rgb, image_webp::ColorType::Rgb8)
+        } else {
+            // A disc on a transparent ground.
+            let rgba = rgb
+                .chunks(3)
+                .enumerate()
+                .flat_map(|(i, p)| {
+                    let (x, y) = (
+                        (i as u32 % w) as f32 / w as f32,
+                        (i as u32 / w) as f32 / h as f32,
+                    );
+                    let inside = (x - 0.5).powi(2) + (y - 0.5).powi(2) < 0.2;
+                    [p[0], p[1], p[2], if inside { 255 } else { 0 }]
+                })
+                .collect();
+            (rgba, image_webp::ColorType::Rgba8)
+        };
+        let mut out = Vec::new();
+        let mut encoder = image_webp::WebPEncoder::new(&mut out);
+        encoder.set_params(image_webp::EncoderParams {
+            use_lossy: lossy,
+            lossy_quality: 75,
+            ..Default::default()
+        });
+        encoder.encode(&pixels, w, h, color).expect("encode webp");
+        assert!(out.len() < 1 << 20, "{name} is over the image byte cap");
+        std::fs::write(dir.join(name), out).expect("write webp");
+    };
+    webp("hero.webp", 1000, 1000, 1, true);
+    webp("diagram-a.webp", 800, 500, 2, false);
+    webp("diagram-b.webp", 800, 500, 3, false);
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testpages/webp/");
+    for name in ["badge-alpha.webp", "animated-green.webp"] {
+        std::fs::copy(format!("{fixtures}{name}"), dir.join(name)).expect("copy a fixture");
+    }
+    let mut html = format!(
+        "<!doctype html><title>webp</title><body>{KB_INPUT}<h1>News</h1>         <img src='heap-cap-webp/hero.webp'><p>The main story.</p>         <img src='heap-cap-webp/diagram-a.webp'><img src='heap-cap-webp/diagram-b.webp'>         <img src='heap-cap-webp/badge-alpha.webp'><img src='heap-cap-webp/animated-green.webp'>"
+    );
+    for i in 0..14 {
+        webp(&format!("t{i}.webp"), 640, 360, 10 + i, true);
+        html.push_str(&format!(
+            "<p><img src='heap-cap-webp/t{i}.webp'> Story {i}</p>"
+        ));
+    }
+    let path = PathBuf::from("target/heap-cap-webp.html");
+    std::fs::write(&path, html).expect("write the webp page");
+    path
+}
