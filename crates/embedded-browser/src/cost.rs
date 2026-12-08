@@ -41,7 +41,7 @@ const TEXT: usize = 41;
 const TEXT_AFTER_TEXT: usize = 400;
 const WS_AFTER_TEXT: usize = 150;
 /// A text field (`input` of a text type, `textarea`): its editor, beyond its box.
-const EDITOR: usize = 2450;
+const EDITOR: usize = 2700;
 /// A list item (`li`, `summary`): its marker.
 const LIST_ITEM: usize = 400;
 /// Layout keeps scratch buffers sized to the longest block of text it laid out: per byte of
