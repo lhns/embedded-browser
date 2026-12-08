@@ -94,6 +94,13 @@ impl Engine {
         self.cut = None;
         // The measured check counts the new page's bytes from here, with the old page gone.
         drop(js);
+        // The renderer's own buffers are the engine's fixed part, not the page's: with the
+        // check on, a fresh one is made before the reading is taken (its caches then grow with
+        // the page, as its estimate holds).
+        if self.config.heap_used.is_some() {
+            let (w, h) = (self.config.width, self.config.band_height.max(1));
+            self.renderer = Some((w, h, super::new_renderer(w, h)));
+        }
         let outside = self.heap.outside;
         self.heap = Default::default();
         self.heap.outside = outside;

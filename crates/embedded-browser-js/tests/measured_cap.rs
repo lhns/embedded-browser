@@ -17,7 +17,6 @@ use embedded_browser_js::{HostOptions, QuickJsHost};
 
 thread_local! {
     static LIVE: Cell<usize> = const { Cell::new(0) };
-    static PEAK: Cell<usize> = const { Cell::new(0) };
     static CAP: Cell<usize> = const { Cell::new(usize::MAX) };
 }
 
@@ -34,7 +33,6 @@ fn grow(n: usize) -> bool {
             return false;
         }
         l.set(v);
-        PEAK.with(|p| p.set(p.get().max(v)));
         true
     })
 }
@@ -118,7 +116,13 @@ fn fields_the_estimate_does_not_charge_stay_within_a_hard_cap() {
         Browser::new(config, net).with_scripts(QuickJsHost::new(HostOptions::default()));
     let log = Rc::new(RefCell::new(Vec::new()));
     let l = log.clone();
-    b.set_logger(move |line| l.borrow_mut().push(line.message));
+    let trace = std::env::var_os("EB_CAP_TRACE").is_some();
+    b.set_logger(move |line| {
+        if trace {
+            eprintln!("log {} (live {})", line.message, heap_used());
+        }
+        l.borrow_mut().push(line.message)
+    });
     // The device's heap: what is live now (engine, script runtime, framebuffer), the strip
     // cache at its fullest, the page's budget, and 2 MB beside it for the document's fixed
     // part, the headroom and painting.
@@ -128,7 +132,7 @@ fn fields_the_estimate_does_not_charge_stay_within_a_hard_cap() {
     b.set_clock(clock);
     b.load(URL);
     for i in 0..600 {
-        if std::env::var_os("EB_CAP_TRACE").is_some() && i % 100 == 0 {
+        if std::env::var_os("EB_CAP_TRACE").is_some() && i % 10 == 0 {
             eprintln!("tick {i} live {} cap {cap}", heap_used());
         }
         b.tick();
@@ -137,11 +141,13 @@ fn fields_the_estimate_does_not_charge_stay_within_a_hard_cap() {
         b.set_clock(clock);
     }
     CAP.with(|c| c.set(usize::MAX));
-    let peak = PEAK.with(Cell::get);
     let log = log.borrow();
-    let held = log
-        .iter()
-        .any(|l| l.contains("by measurement") || l.starts_with("refused"));
-    assert!(held, "the page was neither cut nor refused: {log:?}");
-    assert!(peak <= cap, "peak {peak} over the cap {cap}");
+    let count = |what: &str| log.iter().filter(|l| l.contains(what)).count();
+    let cuts = count("heap budget by measurement");
+    let clamps = count("script room bound by measurement");
+    let refused = count("refused ");
+    eprintln!("measured cuts {cuts}, script room bound {clamps}, refused fields {refused}");
+    // The measured path acted: it cut the page, or bound the scripts' room so that writes
+    // were refused (without it the estimate alone lets the fields through and the cap aborts).
+    assert!(cuts + clamps > 0, "the measured check never acted: {log:?}");
 }

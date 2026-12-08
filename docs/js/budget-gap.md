@@ -271,12 +271,12 @@ Three passes each claimed "never below the bytes" and were refuted by new shapes
 ### The two layers
 
 - **The estimate** (`cost.rs`, the facade's charges): what the next layout will add, from counts. It sets where a page is cut and what a script write may take, deterministically. Its known gaps stay listed here and are still worth closing.
-- **The measured bytes** (`Config::heap_used`, the board's heap reading): what the page holds now, counted from the reading when its document started, less the strip cache, the keyboard and 512 KB for the document's fixed part. Checked:
+- **The measured bytes** (`Config::heap_used`, the board's heap reading): what the page holds now, counted from the reading when its document started, less the strip cache, the keyboard and 512 KB for the document's fixed part. A fresh renderer is made before the reading, so its own buffers count as the engine's, not the page's. Checked:
   - before each layout: the page's bytes, plus what the estimate says this layout adds to what it charged, plus headroom, within `page_heap`;
   - right after each layout, before anything is painted;
   - before each script call, as a bound on the scripts' room.
-  Over the line, the page is cut as the estimate's cut does (block boundary, the note; live JS collected first), keeping a share of its estimated layout in proportion to how far over the bytes are, halved for each check over in a row; script writes past the room are refused.
-- **Headroom:** 256 KB, or the largest amount one layout on the page added beyond its estimate.
+  Over the line, the page is cut as the estimate's cut does (block boundary, the note; live JS collected first): the cut gives back the layout's share of the overshoot (it drops that fraction of the page's estimated layout, as if layout held its share of the bytes). After a measured cut, a later one takes only what the page's bytes grew past their level after that cut: bytes a cut cannot give back (other tasks, scripts, caches) never empty the page, and a cut that freed nothing is not repeated, nor the tree walked for it again. Script writes are refused once the page's bytes pass `page_heap` less 256 KB: that overshoot comes off the scripts' room (logged once).
+- **Headroom:** 256 KB, or what the latest layout added beyond its estimate (or half the one before), whichever is more. Images decoded meanwhile do not count.
 - **Cost:** one heap reading per check (ESP-IDF's total and free sizes, kept by each heap: constant time).
 
 ### What it does not close

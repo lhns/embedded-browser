@@ -13,7 +13,7 @@
 pub(crate) const DOC_FIXED: usize = 512 << 10;
 
 /// The least room kept for the next step's surprise (what it adds beyond its estimate).
-pub(super) const HEADROOM: usize = 256 << 10;
+pub(crate) const HEADROOM: usize = 256 << 10;
 
 /// What the check keeps for the current document.
 #[derive(Default)]
@@ -24,13 +24,18 @@ pub(super) struct Measured {
     /// Bytes outside the page the reading includes now: the strip cache and the keyboard
     /// (`Browser` sets it before each tick).
     pub outside: usize,
-    /// The page's bytes and the estimate's growth when the last layout was allowed: what that
-    /// layout then added beyond its estimate is its surprise.
-    pub before: Option<(usize, usize)>,
-    /// The largest surprise one layout gave on this page: the headroom for the next.
+    /// The page's bytes, the estimate's growth and the image charge when the last layout was
+    /// allowed: what that layout then added beyond its estimate is its surprise.
+    pub before: Option<(usize, usize, usize)>,
+    /// What layouts on this page added beyond their estimate: the latest, or half the one
+    /// before, whichever is more. The headroom for the next.
     pub surprise: usize,
-    /// Checks over in a row: each halves the share of the page a cut keeps.
-    pub trips: u32,
+    /// The page's bytes when the measured check last cut: a later cut takes only what the page
+    /// grew since, so bytes a cut cannot give back (other tasks, scripts, caches) never empty
+    /// the page. Cleared once the bytes are within the budget again.
+    pub cut_at: Option<usize>,
+    /// The scripts' room was bound by the measured bytes on this page (logged once).
+    pub clamped: bool,
 }
 
 impl Measured {
@@ -39,53 +44,83 @@ impl Measured {
         HEADROOM.max(self.surprise)
     }
 
-    /// The share of the estimated layout to keep when the page's bytes `real` plus `pending`
-    /// (and the headroom) pass `page_heap`, or `None` while they fit. Proportional to how far
-    /// over the bytes are, halved for each check over in a row, so a page whose bytes do not
-    /// follow its estimate still empties in a few rounds.
-    pub fn keep(&mut self, real: usize, pending: usize, page_heap: usize) -> Option<f64> {
-        let target = page_heap.saturating_sub(self.headroom());
-        let after = real + pending;
-        if after <= target {
-            self.trips = 0;
-            return None;
+    /// The bytes a cut should give back when the page's bytes `real` plus `pending` (and the
+    /// headroom) pass `page_heap`: the overshoot, but after a measured cut only what the page
+    /// grew since. 0 while they fit, or while a cut freed nothing.
+    pub fn excess(&self, real: usize, pending: usize, page_heap: usize) -> usize {
+        let over = (real + pending + self.headroom()).saturating_sub(page_heap);
+        match self.cut_at {
+            Some(at) => over.min(real.saturating_sub(at)),
+            None => over,
         }
-        let keep = target as f64 / after as f64 * 0.5f64.powi(self.trips as i32);
-        self.trips = (self.trips + 1).min(16);
-        Some(keep)
     }
 
-    /// A layout finished with the page at `real` bytes: note what it added beyond its estimate.
-    pub fn laid_out(&mut self, real: usize) {
-        if let Some((before, pending)) = self.before.take() {
-            let surprise = real.saturating_sub(before + pending);
-            self.surprise = self.surprise.max(surprise);
+    /// Note the bytes after a check that found the page within its budget, or after a cut.
+    pub fn settle(&mut self, real: usize, page_heap: usize) {
+        if real + self.headroom() <= page_heap {
+            self.cut_at = None;
         }
     }
+
+    /// A layout finished with the page at `real` bytes and `images` charged for images: note
+    /// what it added beyond its estimate (images decoded meanwhile left out).
+    pub fn laid_out(&mut self, real: usize, images: usize) {
+        if let Some((before, pending, images_before)) = self.before.take() {
+            let grown = images.saturating_sub(images_before);
+            let sample = real.saturating_sub(before + pending + grown);
+            self.surprise = sample.max(self.surprise / 2);
+        }
+    }
+}
+
+/// The share of a layout estimated at `cost` that gives back `excess` of the page's `real`
+/// bytes, if layout holds its share of them.
+pub(super) fn keep(cost: usize, excess: usize, real: usize) -> usize {
+    if real == 0 {
+        return cost;
+    }
+    let keep = 1.0 - (excess as f64 / real as f64).min(1.0);
+    (cost as f64 * keep) as usize
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const MB: usize = 1 << 20;
+
     #[test]
-    fn keep_is_none_while_the_bytes_fit_and_halves_in_a_row() {
+    fn the_excess_is_only_the_growth_after_a_cut() {
         let mut m = Measured::default();
-        assert_eq!(m.keep(1 << 20, 0, 9 << 20), None);
-        let a = m.keep(10 << 20, 0, 9 << 20).unwrap();
-        let b = m.keep(10 << 20, 0, 9 << 20).unwrap();
-        assert!(a < 1.0 && (b - a / 2.0).abs() < 1e-9);
-        // Under again: the streak ends.
-        assert_eq!(m.keep(1 << 20, 0, 9 << 20), None);
-        assert_eq!(m.trips, 0);
+        assert_eq!(m.excess(MB, 0, 9 * MB), 0);
+        let over = m.excess(10 * MB, 0, 9 * MB);
+        assert_eq!(over, MB + HEADROOM);
+        // A cut at 10 MB that freed nothing: nothing more to give back.
+        m.cut_at = Some(10 * MB);
+        assert_eq!(m.excess(10 * MB, 0, 9 * MB), 0);
+        // The page grew 100 KB since: that much.
+        assert_eq!(m.excess(10 * MB + (100 << 10), 0, 9 * MB), 100 << 10);
+        // Back within the budget: the next overshoot counts whole again.
+        m.settle(4 * MB, 9 * MB);
+        assert_eq!(m.cut_at, None);
     }
 
     #[test]
-    fn the_headroom_follows_the_largest_surprise() {
+    fn the_headroom_follows_recent_surprises() {
         let mut m = Measured::default();
         assert_eq!(m.headroom(), HEADROOM);
-        m.before = Some((1 << 20, 100 << 10));
-        m.laid_out(3 << 20);
-        assert_eq!(m.headroom(), (2 << 20) - (100 << 10));
+        m.before = Some((MB, 100 << 10, 0));
+        m.laid_out(3 * MB, 0);
+        assert_eq!(m.headroom(), 2 * MB - (100 << 10));
+        // Images decoded meanwhile are not a surprise; the old one decays.
+        m.before = Some((3 * MB, 0, 0));
+        m.laid_out(4 * MB, MB);
+        assert_eq!(m.surprise, (2 * MB - (100 << 10)) / 2);
+    }
+
+    #[test]
+    fn keep_gives_back_the_layouts_share() {
+        assert_eq!(keep(1000, MB, 4 * MB), 750);
+        assert_eq!(keep(1000, 8 * MB, 4 * MB), 0);
     }
 }

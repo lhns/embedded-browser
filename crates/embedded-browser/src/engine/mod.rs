@@ -515,7 +515,7 @@ impl Engine {
     }
 
     #[cfg(test)]
-    pub fn script_room_for_test(&self) -> usize {
+    pub fn script_room_for_test(&mut self) -> usize {
         self.script_room()
     }
 

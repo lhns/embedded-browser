@@ -220,8 +220,9 @@ jobs:
           node-version: "22.12.0"
       # The P4's script features (modules, web components, Shadow DOM): the shadow pages measure.
       - run: cargo build -p measure --release --target wasm32-wasip1 --features device-js
+      # Without them the gate fails: the corpus pages are recorded with their scripts.
       - name: Fetch the third-party corpus scripts
-        run: python3 tools/js-spike/fetch_corpus.py --no-ha --skip-on-network-error
+        run: python3 tools/js-spike/fetch_corpus.py --no-ha
       - name: Sweep
         run: python3 tools/measure/page-gap-gate.py run --wasm target/wasm32-wasip1/release/measure.wasm --jobs 4 --shard ${{ matrix.shard }}/2 --out results-${{ matrix.shard }}.tsv
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

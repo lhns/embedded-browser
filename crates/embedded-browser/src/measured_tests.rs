@@ -71,10 +71,19 @@ fn bytes_within_the_budget_change_nothing() {
     assert!(b.element_by_id(engine::CUT_SHORT_ID).is_none());
 }
 
+fn measured(lines: &Rc<RefCell<Vec<String>>>) -> usize {
+    lines
+        .borrow()
+        .iter()
+        .filter(|l| l.contains("heap budget by measurement"))
+        .count()
+}
+
 /// A page the estimate finds small but whose bytes pass the budget (a shape it under-counts)
-/// is cut at its next check instead of growing on.
+/// is cut by the layout's share of the overshoot, once. A reading that stays over (bytes a cut
+/// cannot give back) does not empty the page, nor make later checks walk and cut again.
 #[test]
-fn a_page_whose_bytes_pass_the_budget_is_cut() {
+fn a_reading_that_stays_over_cuts_once_and_keeps_what_fits() {
     static USED: AtomicUsize = AtomicUsize::new(MB);
     let url = page("over", 400);
     let config = Config {
@@ -86,25 +95,48 @@ fn a_page_whose_bytes_pass_the_budget_is_cut() {
     b.load(&url);
     settle(&mut b);
     assert_eq!(rows(&mut b), 400);
-    // The page now holds more than its 9 MB budget, whatever the estimate charges.
+    // The page now holds 10 MB against its 9 MB budget, whatever the estimate charges, and the
+    // reading does not fall when the page is cut.
     USED.store(MB + engine::DOC_FIXED + 10 * MB, Relaxed);
     b.engine.mark_dirty();
     settle(&mut b);
     let shown = rows(&mut b);
-    assert!(shown < 400, "{shown} rows shown");
+    // About 1.25 MB of 10 MB over: the layout gives back its share, about an eighth.
+    assert!((250..400).contains(&shown), "{shown} rows shown");
     assert!(
         b.element_by_id(engine::CUT_SHORT_ID).is_some(),
         "the cut note"
     );
+    assert_eq!(measured(&lines), 1, "{:?}", lines.borrow());
+    // Later checks (a frame drawn between, as a board does): no more cuts, walks or lines.
+    let mut fb = vec![0u16; 1024 * 600];
+    b.render_raw(&mut fb, 1024);
+    b.engine.count_cut_walks(true);
+    for _ in 0..50 {
+        b.engine.mark_dirty();
+        b.tick();
+        b.render_raw(&mut fb, 1024);
+    }
+    assert_eq!(rows(&mut b), shown);
+    assert_eq!(measured(&lines), 1);
+    assert!(!b.engine.count_cut_walks(false), "a check walked the tree");
+    // The page grows past its bytes at the cut (the strip cache, filled since, is not the
+    // page's): only that growth is given back.
+    let strips = b.strip_cache_bytes();
+    USED.store(MB + engine::DOC_FIXED + 11 * MB + strips, Relaxed);
+    b.engine.mark_dirty();
+    b.engine.invalidate();
+    settle(&mut b);
+    let again = rows(&mut b);
     assert!(
-        lines.borrow().iter().any(|l| l.contains("by measurement")),
-        "{:?}",
-        lines.borrow()
+        again < shown && again > shown / 2,
+        "{again} of {shown} rows"
     );
+    assert_eq!(measured(&lines), 2);
 }
 
-/// The reading before the first layout: a page whose parse alone already holds the budget is
-/// cut at its first check, before it is laid out.
+/// The reading before the first layout: a page whose parse alone already holds most of the
+/// budget is cut at its first check, before it is laid out, and keeps what fits.
 #[test]
 fn the_first_cut_counts_the_bytes_the_parse_holds() {
     static USED: AtomicUsize = AtomicUsize::new(MB);
@@ -118,10 +150,10 @@ fn the_first_cut_counts_the_bytes_the_parse_holds() {
     };
     let mut b = Browser::new(config, FileNet::default());
     b.load(&url);
-    // As if the parse had taken 8.9 MB: the layout to come would pass 9 MB.
-    USED.store(MB + engine::DOC_FIXED + 8_900_000, Relaxed);
+    // As if the parse had taken 8.5 MB: the layout to come would pass 9 MB.
+    USED.store(MB + engine::DOC_FIXED + 8_500_000, Relaxed);
     settle(&mut b);
     let shown = rows(&mut b);
-    assert!(shown < 400, "{shown} rows shown");
+    assert!((1..400).contains(&shown), "{shown} rows shown");
     assert!(b.element_by_id(engine::CUT_SHORT_ID).is_some());
 }

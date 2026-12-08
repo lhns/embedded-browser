@@ -7,7 +7,7 @@
 
 ratio = charged / real, from the page-gap lines of `measure page-gap <page> --page-heap-mb 64`:
 real = page_live - js_heap, charged = page_charged + js_used - js_heap (both in MB).
-Status, last match wins: ERR (an "Error" line, crash, timeout, no numbers), REFUSED, CUT ("cut to fit"), SKIP (a page
+Status, first match wins: ERR (an "Error" line, crash, timeout, no numbers), CUT ("cut to fit"), REFUSED, SKIP (a page
 whose third-party script is not fetched), else ok."""
 
 import argparse
@@ -62,13 +62,15 @@ def run_one(wasm, key, rel):
         charged = float(v["page_charged"]) + float(v["js_used"]) - float(v["js_heap"])
     except (KeyError, ValueError):
         return key, "", "", "ERR"
-    status = "ok"
+    # A crash or an error wins: a refusal or a cut logged before it must not hide it.
     if crashed or re.search(r"^Error", out, re.M) or real <= 0:
         status = "ERR"
-    if "refused" in out:  # later flags win, as in the manual sweep
-        status = "REFUSED"
-    if "cut to fit" in out:
+    elif "cut to fit" in out:
         status = "CUT"
+    elif "refused" in out:
+        status = "REFUSED"
+    else:
+        status = "ok"
     return key, f"{charged / real:.3f}" if real > 0 else "", f"{real:.3f}:{charged:.3f}", status
 
 
@@ -127,7 +129,7 @@ def cmd_check(a):
         elif r["expect"] == "under" and float(ratio) >= 1.0:
             improved.append((page, r["ratio"], ratio))
     for page in sorted(set(res) - set(rec)):
-        print(f"note: {page} has no recorded row (run `record`)")
+        fails.append((page, "-", res[page]["ratio"] or "-", "not recorded (run `record`)"))
     print(f"checked {len(rec) - len(skipped)} pages, {len(skipped)} skipped (scripts not fetched)")
     if improved:
         print("\nwarning: expected under-counts now at or above 1.00 (set expect=ok when re-recording)")
