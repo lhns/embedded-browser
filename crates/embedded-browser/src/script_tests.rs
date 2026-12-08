@@ -1910,18 +1910,15 @@ fn runs_of_text_that_blitz_wraps_are_charged_their_anonymous_blocks() {
 
 /// What the facade held after a host that runs `f` on `<div id=d>` and what the check after it
 /// counted, at a page heap it fits.
-fn held_and_counted(f: impl Fn(&mut dyn Dom, NodeHandle) + 'static) -> (usize, usize) {
+fn held_and_counted(style: &str, f: impl Fn(&mut dyn Dom, NodeHandle) + 'static) -> (usize, usize) {
     let mut config = Config::default();
     config.limits.page_heap = 64 << 20;
-    let b = with_dom_config(
-        config,
-        "<div id=d>start</div><script>s</script>",
-        move |cx, _| {
-            let d = &mut *cx.dom;
-            let div = d.element_by_id("d").unwrap();
-            f(d, div);
-        },
-    );
+    let page = format!("<div id=d style='{style}'>start</div><script>s</script>");
+    let b = with_dom_config(config, &page, move |cx, _| {
+        let d = &mut *cx.dom;
+        let div = d.element_by_id("d").unwrap();
+        f(d, div);
+    });
     b.engine.ledger_checks()[0]
 }
 
@@ -1976,9 +1973,8 @@ fn the_facade_charges_anonymous_blocks_before_the_check_counts_them() {
             let c = d.clone_node(w, true).unwrap();
             d.insert_before(div, c, None).unwrap();
         },
-        // Runs in a flex container.
+        // Runs in a flex container (styled as such already).
         |d, div, text| {
-            d.set_attr(div, "style", "display:flex").unwrap();
             for _ in 0..300 {
                 if !text.is_empty() {
                     let t = d.create_text(text).unwrap();
@@ -1990,8 +1986,9 @@ fn the_facade_charges_anonymous_blocks_before_the_check_counts_them() {
         },
     ];
     for (i, shape) in shapes.into_iter().enumerate() {
-        let (held, counted) = held_and_counted(move |d, div| shape(d, div, "run"));
-        let (held0, counted0) = held_and_counted(move |d, div| shape(d, div, ""));
+        let style = if i == 3 { "display:flex" } else { "" };
+        let (held, counted) = held_and_counted(style, move |d, div| shape(d, div, "run"));
+        let (held0, counted0) = held_and_counted(style, move |d, div| shape(d, div, ""));
         assert!(
             held - held0 >= counted - counted0,
             "case {i}: held {held} - {held0}, counted {counted} - {counted0}"
