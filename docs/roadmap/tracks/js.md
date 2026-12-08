@@ -63,8 +63,10 @@ flowchart TB
     js_script_text_budget["✔ Charge script<br/>whitespace as<br/>whitespace"]
     js_fix_memory_under_counts["✔ Fix memory under-<br/>counts"]
     js_arena_block_placement["✖ Arena blocks fill<br/>fullest page first"]
+    js_runtime_strings[/"✔ Run-time strings in<br/>page memory"/]
     js_decide_names_in_record{{"✔ Turn on names in the<br/>record"}}
     js_defect_long_name_atom_leak>"✔ Long property names<br/>leak memory"]
+    js_runtime_objects[/"✔ Census of JavaScript<br/>objects"/]
     js_defect_s3_gcc_mismatch>"⚠ Mixed GCC releases<br/>on the ESP32-S3"]
     js_j1_quickjs_on_p4[/"⛔ QuickJS on the P4<br/>board"/]
     js_j2_bytecode_cache["↷ Cache compiled<br/>scripts on storage"]
@@ -91,8 +93,8 @@ flowchart TB
     js_shadow_ledger_refit["○ Refit the page<br/>memory ledger"]
     js_intl_listformat_parts["○ ListFormat parts<br/>with huge lists"]
     js_intl_capped_number_precision["○ Long number text<br/>rounds as float"]
-    js_runtime_strings[/"○ Run-time strings in<br/>page memory"/]
     js_sweep_old_code["⏸ Sweep old compiled<br/>code at start"]
+    js_object_memory_remaining[/"⏸ Remaining object<br/>memory designs"/]
     js_no_js_in_v1 ~~~ js_j3_remote_mode
     js_host_spike ~~~ js_rust_engine_boa
     js_host_spike ~~~ js_rust_engine_nova
@@ -158,11 +160,13 @@ flowchart TB
     js_template_raw_share ~~~ js_script_text_budget
     js_function_record ~~~ js_fix_memory_under_counts
     js_script_text_budget ~~~ js_arena_block_placement
-    js_script_text_budget ~~~ js_decide_names_in_record
-    js_fix_memory_under_counts ~~~ js_defect_long_name_atom_leak
-    js_arena_block_placement ~~~ js_defect_s3_gcc_mismatch
-    js_decide_names_in_record ~~~ js_j1_quickjs_on_p4
-    js_defect_long_name_atom_leak ~~~ js_j2_bytecode_cache
+    js_script_text_budget ~~~ js_runtime_strings
+    js_fix_memory_under_counts ~~~ js_decide_names_in_record
+    js_arena_block_placement ~~~ js_defect_long_name_atom_leak
+    js_runtime_strings ~~~ js_runtime_objects
+    js_decide_names_in_record ~~~ js_defect_s3_gcc_mismatch
+    js_defect_long_name_atom_leak ~~~ js_j1_quickjs_on_p4
+    js_runtime_objects ~~~ js_j1_quickjs_on_p4
     js_defect_s3_gcc_mismatch ~~~ js_j2_bytecode_cache
     js_j1_quickjs_on_p4 ~~~ js_j2_bytecode_cache
     js_j2_bytecode_cache ~~~ js_store
@@ -190,9 +194,9 @@ flowchart TB
     js_intl_s3 ~~~ js_shadow_ledger_refit
     js_get_animations ~~~ js_intl_listformat_parts
     js_defect_meter_tlsf_undercount ~~~ js_intl_capped_number_precision
-    js_shadow_ledger_refit ~~~ js_runtime_strings
-    js_intl_listformat_parts ~~~ js_sweep_old_code
-    js_intl_capped_number_precision ~~~ js_sweep_old_code
+    js_shadow_ledger_refit ~~~ js_sweep_old_code
+    js_intl_listformat_parts ~~~ js_object_memory_remaining
+    js_intl_capped_number_precision ~~~ js_object_memory_remaining
     js_host_spike --> js_j3_remote_mode
     js_j3_remote_mode -.-> js_decide_ha_general_features
     js_host_spike --> js_rust_engine_boa
@@ -257,7 +261,9 @@ flowchart TB
     js_ha_fit_yardstick --> js_script_text_budget
     js_script_text_budget --> js_fix_memory_under_counts
     js_quickjs_arena --> js_arena_block_placement
+    js_code_census_measured --> js_runtime_strings
     js_function_record --> js_decide_names_in_record
+    js_ha_fit_yardstick --> js_runtime_objects
     js_quickjs_emulated --> js_defect_s3_gcc_mismatch
     js_quickjs_emulated --> js_j1_quickjs_on_p4
     js_j2_corpus_soak --> js_j2_bytecode_cache
@@ -289,8 +295,8 @@ flowchart TB
     js_web_components --> js_get_animations
     js_intl_native --> js_intl_listformat_parts
     js_intl_native --> js_intl_capped_number_precision
-    js_code_census_measured --> js_runtime_strings
-    linkStyle 116,127 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    js_runtime_objects --> js_object_memory_remaining
+    linkStyle 118,129 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -309,13 +315,13 @@ flowchart TB
     class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host,js_evict_by_pins mixed
     class js_j3_remote_mode,js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs,js_lazy_header_trim,js_lazy_atoms,js_code_constants_flash,js_arena_block_placement,js_j2_bytecode_cache,js_j4_auto_mode dead
     class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review,js_defect_esphome_log_stop,js_defect_node_flood_slab,js_defect_long_name_atom_leak succ
-    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_code_census_measured,js_shadow_dom_memory_cost,js_code_to_store_design,js_function_record,js_script_text_budget,js_fix_memory_under_counts,js_store unrated
+    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_code_census_measured,js_shadow_dom_memory_cost,js_code_to_store_design,js_function_record,js_script_text_budget,js_fix_memory_under_counts,js_runtime_strings,js_runtime_objects,js_store unrated
     class js_template_raw_share vsucc
     class js_defect_s3_gcc_mismatch,js_defect_noscript_shown,js_defect_p4_js_stack,js_defect_meter_tlsf_undercount finding
     class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_j2_minimal_dom_apis,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time blocked
-    class js_j2_on_device,js_lazy_p4_time,js_observers,js_date_local_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_shadow_ledger_refit,js_intl_listformat_parts,js_intl_capped_number_precision,js_runtime_strings next
+    class js_j2_on_device,js_lazy_p4_time,js_observers,js_date_local_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_shadow_ledger_refit,js_intl_listformat_parts,js_intl_capped_number_precision next
     class js_ha_real_fit inprog
-    class js_sweep_old_code parked
+    class js_sweep_old_code,js_object_memory_remaining parked
 ```
 <!-- END GENERATED: track-js -->
 
@@ -372,7 +378,7 @@ flowchart TB
 | `js-lazy-header-trim` | Slimmer lazy function headers | feature | host | abandoned | superseded | 2026-12-04 | 2026-12-04 | js-lazy-functions | js-function-record |  |  | PR #95; PR #125; docs/js/code-to-store.md |
 | `js-lazy-atoms` | Load atoms on demand | feature | host | abandoned | superseded | 2026-12-04 | 2026-12-04 | js-lazy-functions | js-function-record |  |  | PR #95; PR #125; docs/js/code-to-store.md |
 | `js-lazy-p4-time` | Lazy loading time on the P4 | experiment | docker | next | unrated |  |  | js-lazy-functions |  |  |  | PR #95 |
-| `js-ha-real-fit` | Home Assistant's frontend fits the P4 | feature | host | in-progress | unrated | 2026-12-03 |  | js-lazy-functions, js-modules, js-web-components, js-decide-ha-general-features, js-store, js-ha-fit-yardstick, js-decide-memory-margin |  |  | Peak 25.36 / 26.51 MB at 125 / 500 entities with Shadow DOM after chunk 1; 24.78 / 25.96 with names in the record on (off by default); P4 pass line 24 MB safe, 29.6 MB without margin | PR #97; PR #102; PR #106; PR #107; PR #109; PR #111; PR #116; docs/js/ha-stock-real-host.md; docs/js/ha-fit.md; PR #117; PR #121; PR #123; PR #124; PR #127; PR #128; PR #129; PR #131; PR #133; PR #134 |
+| `js-ha-real-fit` | Home Assistant's frontend fits the P4 | feature | host | in-progress | unrated | 2026-12-03 |  | js-lazy-functions, js-modules, js-web-components, js-decide-ha-general-features, js-store, js-ha-fit-yardstick, js-decide-memory-margin |  |  | Peak about 23.07 / 23.98 MB at 125 / 500 entities (TLSF-priced, built like the device), floors 24.5 / 25.5 MB; P4 pass line 24 MB safe, 29.6 MB without margin | PR #97; PR #102; PR #106; PR #107; PR #109; PR #111; PR #116; docs/js/ha-stock-real-host.md; docs/js/ha-fit.md; PR #117; PR #121; PR #123; PR #124; PR #127; PR #128; PR #129; PR #131; PR #133; PR #134; PR #139; PR #140; PR #141; PR #142; PR #143; PR #144; PR #145; PR #146; PR #147; PR #149 |
 | `js-intl-native` | Native Intl in the engine | feature | host | done | unrated | 2026-12-03 | 2026-12-04 | js-ha-real-measure, js-decide-time-zone-rules, doc-decide-english-first |  |  | +357,152 B P4 flash; replaces about 18 MB of HA polyfills | PR #108; docs/js/intl.md; docs/js/ha-stock-real-host.md; docs/adr/0021-native-intl-english-with-current-rules-zones.md |
 | `js-observers` | MutationObserver and ResizeObserver | feature | host | next | unrated |  |  | js-web-components |  |  |  | PR #97 |
 | `js-time-limits-per-board` | Script time limits per board | feature | host | done | unrated | 2026-12-03 | 2026-12-03 | js-modules |  |  |  | docs/js/j2-design.md; PR #100 |
@@ -397,7 +403,7 @@ flowchart TB
 | `js-decide-store-sd-else-flash` | Store on SD, else flash | owner-decision | owner | done | n/a | 2026-12-04 | 2026-12-04 | js-code-census-measured |  |  |  | owner decision 2026-12-04 |
 | `js-decide-one-storage-layer` | One storage layer | owner-decision | owner | done | n/a | 2026-12-04 | 2026-12-04 | js-decide-store-sd-else-flash |  |  |  | owner decision 2026-12-04 |
 | `js-shadow-dom-memory-cost` | Memory cost of real Shadow DOM | experiment | host | done | unrated | 2026-12-04 | 2026-12-04 | eng-shadow-dom-upstream, js-ha-fit-yardstick |  |  | peak 26.46 / 27.53 MB at 125 / 500 entities, 0.4 to 0.55 MB less than the shim | PR #101; docs/js/shadow-dom.md; docs/js/ha-fit.md; PR #123; PR #128; PR #124 |
-| `js-runtime-strings` | Run-time strings in page memory | experiment | host | next | unrated |  |  | js-code-census-measured |  |  |  | docs/js/flash-code.md; docs/js/ha-stock-real-host.md |
+| `js-runtime-strings` | Run-time strings in page memory | experiment | host | done | unrated | 2026-12-07 | 2026-12-08 | js-code-census-measured |  |  | Strings 2.84 / 3.19 MB at the peak (125 / 500 entities); three designs built, -0.55 / -0.75 MB together | PR #139; PR #141; PR #144; PR #145; PR #148; docs/js/runtime-strings.md; docs/js/flash-code.md; docs/js/ha-stock-real-host.md |
 | `js-decide-generic-code-eviction` | Evict code state generically | owner-decision | owner | done | n/a | 2026-12-04 | 2026-12-04 | js-code-census-measured |  |  |  | owner decision 2026-12-04; PR #127 |
 | `js-code-to-store-design` | Function record design | experiment | host | done | unrated | 2026-12-04 | 2026-12-04 | js-code-census-measured, js-decide-generic-code-eviction |  |  | about 2.3 to 2.5 MB at the peak | PR #125; docs/js/code-to-store.md; docs/adr/0025-function-stub-and-record.md |
 | `js-evict-by-pins` | Pins decide code eviction | feature | host | done | mixed | 2026-12-04 | 2026-12-04 | js-code-to-store-design, js-decide-generic-code-eviction, js-lazy-functions |  |  | peak 26.47 -> 26.18 MB (-0.29) at 125 entities | PR #127; docs/js/lazy-functions.md; docs/adr/0018-lazy-function-bodies.md |
@@ -408,6 +414,8 @@ flowchart TB
 | `js-sweep-old-code` | Sweep old compiled code at start | feature | host | parked | unrated |  |  | plat-one-storage-layer |  |  |  |  |
 | `js-decide-names-in-record` | Turn on names in the record | owner-decision | owner | done | n/a | 2026-12-07 | 2026-12-07 | js-function-record |  |  |  | PR #134; PR #137 |
 | `js-defect-long-name-atom-leak` | Long property names leak memory | defect | host | done | unrated | 2026-12-07 | 2026-12-07 |  |  |  |  | PR #134; PR #136 |
+| `js-runtime-objects` | Census of JavaScript objects | experiment | host | done | unrated | 2026-12-07 | 2026-12-08 | js-ha-fit-yardstick |  |  | Objects 40 bytes instead of 48 on 32-bit: -0.62 / -0.68 MB at the peak | PR #143; PR #146; PR #147; PR #149; docs/js/runtime-objects.md |
+| `js-object-memory-remaining` | Remaining object memory designs | experiment | host | parked | unrated |  |  | js-runtime-objects |  |  |  | docs/js/runtime-objects.md |
 
 ### Details per node
 
@@ -461,7 +469,7 @@ flowchart TB
 | `js-lazy-header-trim` | Slimmer lazy function headers | Code to the store: measured bounds for what evicted code keeps in RAM (supersedes flash-code design C) |  | Keep less debug data in the header each not-yet-loaded function leaves in memory. | Proposed in PR #95. Done when: header size drops and the HA frontend's heap at rest is re-measured. Superseded 2026-12-04: chunk 1 (stub and record) of js-function-record does this (PR #125). |  |  |  |  |
 | `js-lazy-atoms` | Load atoms on demand | Code to the store: measured bounds for what evicted code keeps in RAM (supersedes flash-code design C) |  | Keep QuickJS's table of names (atoms) out of memory until a function needs them. | Proposed in PR #95. The HA frontend has 53,210 atoms (3.6 MB). Superseded 2026-12-04: chunk 3 (atoms in the record) of js-function-record does this (PR #125). |  |  |  |  |
 | `js-lazy-p4-time` | Lazy loading time on the P4 |  |  | Count instructions in the P4 emulator to see what lazy loading costs in time on the device. | Proposed in PR #95. Done when: QEMU instruction counts for start-up, a push and a tap, with and without lazy functions. |  |  |  |  |
-| `js-ha-real-fit` | Home Assistant's frontend fits the P4 |  | Peak 25.36 / 26.51 MB at 125 / 500 entities with Shadow DOM after chunk 1; 24.78 / 25.96 with names in the record on (off by default); P4 pass line 24 MB safe, 29.6 MB without margin | Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has. | Stock HA 2026.11.3 renders login and the whole Overview in the simulator (26 hui-card). PR #97 measured 54.9 MB (32-bit) against about 29.6 MiB free. PR #106's replayed yardstick prices the memory methods: with the compiled-code store, built-in Intl, IndexedDB in the store and one-screen strips composed, 28.45 MB (125 entities) and 29.73 MB (500) at the peak, device-priced: 125 works without margin, 500 is on the line. PR #107: 500 entities cost only +0.52 MB; a test-only Intl shim alone gets the cap to 35 MB. PR #111 re-measured with the native Intl (js-intl-native, PR #108) in place of the shim: 28.43 / 29.73 MB, equal to the shim within 0.02 MB; the polyfills are skipped. PR #109 (compact arenas, merged) takes 1.3 MB more; device-real numbers (replayed through the espressif TLSF): 125 entities 26.90 MB at rest, 27.37 MB peak, 28.33 MB high-water; 500 entities 28.07 / 28.60 / 29.40 MB. PR #116 measured the no-store rows (what the P4 mounts today): P4 as it is 34.25 MB peak at 125 entities and 35.57 MB at 500; with a store 27.15 / 28.38 MB. Every row so far ran with the light-DOM shim (see js-shadow-dom-memory-cost). Still open: layout (two-column sections, dialog centring), start-up time (45-126 s estimated on the P4). Done when: the Overview and a toggle work on the P4 within memory and the page time budget. Follow-ups: js-intl-native, js-quickjs-arena, js-code-constants-flash, eng-shadow-dom-upstream, eng-ha-layout-gaps, js-defect-p4-js-stack. Since then the rows run with real Shadow DOM (PR #123, which draws the cards and dialog) and the budget over-count is gone (PR #128: floors 27.5 / 28.5 MB); PR #129 saves 0.46-0.49 MB and PR #127 about 0.3 MB more (measured separately). Flash-only, with no SD card (PR #117): 30.24 / 31.58 MB at the peak, over the 29.6 MB line, so the card is what makes it fit. The P4 now has modules, web components and Shadow DOM (PR #121). Since then: PR #131 makes the budget charge at least the bytes (page_heap floor 26.5 / 28.0 MB at 125 / 500 entities, main before 26.0 / 27.0); PR #133 (function record chunk 1) takes the TLSF peak from 26.18 / 27.23 to 25.36 / 26.51 MB; PR #134 (names in the record, off by default) takes it to 24.78 / 25.96 MB at the cost of +25-65 ms per tap (js-decide-names-in-record). |  |  |  |  |
+| `js-ha-real-fit` | Home Assistant's frontend fits the P4 |  | Peak about 23.07 / 23.98 MB at 125 / 500 entities (TLSF-priced, built like the device), floors 24.5 / 25.5 MB; P4 pass line 24 MB safe, 29.6 MB without margin | Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has. | Stock HA 2026.11.3 renders login and the whole Overview in the simulator (26 hui-card). PR #97 measured 54.9 MB (32-bit) against about 29.6 MiB free. PR #106's replayed yardstick prices the memory methods: with the compiled-code store, built-in Intl, IndexedDB in the store and one-screen strips composed, 28.45 MB (125 entities) and 29.73 MB (500) at the peak, device-priced: 125 works without margin, 500 is on the line. PR #107: 500 entities cost only +0.52 MB; a test-only Intl shim alone gets the cap to 35 MB. PR #111 re-measured with the native Intl (js-intl-native, PR #108) in place of the shim: 28.43 / 29.73 MB, equal to the shim within 0.02 MB; the polyfills are skipped. PR #109 (compact arenas, merged) takes 1.3 MB more; device-real numbers (replayed through the espressif TLSF): 125 entities 26.90 MB at rest, 27.37 MB peak, 28.33 MB high-water; 500 entities 28.07 / 28.60 / 29.40 MB. PR #116 measured the no-store rows (what the P4 mounts today): P4 as it is 34.25 MB peak at 125 entities and 35.57 MB at 500; with a store 27.15 / 28.38 MB. Every row so far ran with the light-DOM shim (see js-shadow-dom-memory-cost). Still open: layout (two-column sections, dialog centring), start-up time (45-126 s estimated on the P4). Done when: the Overview and a toggle work on the P4 within memory and the page time budget. Follow-ups: js-intl-native, js-quickjs-arena, js-code-constants-flash, eng-shadow-dom-upstream, eng-ha-layout-gaps, js-defect-p4-js-stack. Since then the rows run with real Shadow DOM (PR #123, which draws the cards and dialog) and the budget over-count is gone (PR #128: floors 27.5 / 28.5 MB); PR #129 saves 0.46-0.49 MB and PR #127 about 0.3 MB more (measured separately). Flash-only, with no SD card (PR #117): 30.24 / 31.58 MB at the peak, over the 29.6 MB line, so the card is what makes it fit. The P4 now has modules, web components and Shadow DOM (PR #121). Since then: PR #131 makes the budget charge at least the bytes (page_heap floor 26.5 / 28.0 MB at 125 / 500 entities, main before 26.0 / 27.0); PR #133 (function record chunk 1) takes the TLSF peak from 26.18 / 27.23 to 25.36 / 26.51 MB; PR #134 (names in the record, off by default) takes it to 24.78 / 25.96 MB at the cost of +25-65 ms per tap (js-decide-names-in-record). Since then, memory work on the strings and objects: PR #139-#141, #144, #145 (js-runtime-strings), PR #142 (yardstick built like the device, 0.3-0.45 MB lower, ci-ha-fit-device-build), PR #140 (combined run matches the summed estimate, ci-ha-fit-combined-run) and PR #143, #146, #147, #149 (js-runtime-objects). Peak about 23.07 / 23.98 MB at 125 / 500 entities, floors 24.5 / 25.5 MB. The board must reserve floor + strips 1.19 + fixed part 0.4-2 MB, so 26.1-27.7 MB (125 entities) and 27.1-28.7 MB (500). The floor sits about 1.5 MB above the real peak (eng-budget-accuracy). |  |  |  |  |
 | `js-intl-native` | Native Intl in the engine |  | +357,152 B P4 flash; replaces about 18 MB of HA polyfills | Date, number, list and time-zone formatting (Intl) now comes from native code, English first, instead of a script polyfill that costs about 18 MB of memory on Home Assistant; merged. | Merged as PR #108 (ADR 0021): DateTimeFormat, NumberFormat, PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, DurationFormat, Locale and a basic Collator; formatjs's should-polyfill checks pass. Zones use current rules only (tz.bin 14.7 KB read in place from flash). Intl install costs about 14 KB of heap. On with the P4 js build, off on the S3. Deviations: English data for every locale. Not exercised on riscv32 in QEMU; formatter boxes not metered. HA re-measured with it: PR #111 (see js-ha-real-fit). Open: js-intl-listformat-parts, js-intl-capped-number-precision. |  |  |  |  |
 | `js-observers` | MutationObserver and ResizeObserver |  |  | Let scripts watch the page for changes and for size changes, as web components and UI libraries expect. | Done when: MutationObserver and ResizeObserver exist with tests and the HA frontend no longer logs them as missing. |  |  |  |  |
 | `js-time-limits-per-board` | Script time limits per board |  |  | Give each board its own limits on how long scripts may compile and run, instead of one default. | Merged in PR #100: HostOptions and Limits::js_tick_ms set per-board time limits; a large-sites preset (P4 real firmware, feature off by default; a runaway page can hang the panel up to 30 s per script); the engine stack derives from the script stack (768 KB default, 1 MB preset); refused DOM writes log one line per kind per page. |  |  |  |  |
@@ -486,7 +494,7 @@ flowchart TB
 | `js-decide-store-sd-else-flash` | Store on SD, else flash |  |  | The owner decided that everything the browser stores goes on the SD card when there is one, and in flash otherwise. | Decided 2026-12-04, paraphrased: everything the browser stores (compiled code, IndexedDB, caches) prefers the SD card, else flash. Settles the SD-or-flash question of plat-p4-code-store. |  |  |  |  |
 | `js-decide-one-storage-layer` | One storage layer |  |  | The owner decided on one layered store that tries the SD card and then flash without its users noticing; memory stays each user's own last resort. | Decided 2026-12-04, paraphrased: a single layered store does SD then flash transparently. RAM stays each consumer's own last resort. Any future mapped-code partition (js-code-constants-flash) must go through this layer. Being built as plat-p4-code-store (branch store-sd-else-flash). |  |  |  |  |
 | `js-shadow-dom-memory-cost` | Memory cost of real Shadow DOM |  | peak 26.46 / 27.53 MB at 125 / 500 entities, 0.4 to 0.55 MB less than the shim | Memory figures so far were measured with the light-DOM stand-in for shadow DOM; measure what the real shadow DOM costs in memory, on the Home Assistant yardstick and the corpus pages. | Measured in PR #123 (ha-fit-shadow-dom, wasm32, native Intl, composed row). Peak / at rest: 26.46 / 26.24 MB at 125 entities, 27.53 / 27.16 at 500 (shim 26.87 / 28.08); no store 33.52 / 34.66 at the peak. Real Shadow DOM uses 0.4 to 0.55 MB less but needs 0.5 to 1 MB more page_heap (31 / 32.5 MB, because the facade charged about 1.2 MB more than for the shim). It draws HA's cards and dialog, which the shim does not. Engine bytes at 125: cascade data 0.22 MB live against 0.55 charged, per-root and per-node state 0.24, slots 0.10. After PR #128 the floors are 27.5 / 28.5 MB at 125 / 500 entities (js-script-text-budget). Below the floor the page went blank (fixed by eng-cut-into-shadow-trees, PR #124). Proposed, not built: shrink a CascadeData after a rebuild; one cascade per shared sheet (deep Stylo work). Synthetic page testpages/shadow-sheets.html. |  |  |  |  |
-| `js-runtime-strings` | Run-time strings in page memory |  |  | Pages create text strings while they run (2.44 MB on the Home Assistant yardstick); look for a way to make them smaller. | 2.44 MB of strings at rest (22,219 strings, docs/js/ha-stock-real-host.md), mostly run-time data and not code constants, so the flash designs do not reach them. No existing node covers it (js-ha-real-census only sized them). Done when: a write-up of what the strings are and a measured saving, or a finding that none is worth building. |  |  |  |  |
+| `js-runtime-strings` | Run-time strings in page memory |  | Strings 2.84 / 3.19 MB at the peak (125 / 500 entities); three designs built, -0.55 / -0.75 MB together | Pages create text strings while they run; this found what they are, then shrank them in three ways. | PR #139 (docs/js/runtime-strings.md) is the census, on ha-fit's composed configuration at the P4 caps, device-like. At the peak, 125 / 500 entities: strings 2.84 / 3.19 MB; values 1.64 / 1.94 MB, of which JSON.parse 0.58 / 0.85 and code constants 0.50; atoms 1.14 / 1.20 MB. Measured zero: 16-bit narrowing, ropes, slices, number-to-string. Designs ranked, then built by the owner's choice: PR #141 (JSON strings sized when made), PR #144 (host copies; changes CSSStyleSheet cssText to the engine's serialized form with js-shadow-dom, third fork bump) and PR #145 (an equal atom's string is shared; lookup only). The census also found the wasm32 yardstick built without NDEBUG (see ci-ha-fit-device-build). PR #148 was closed for #145. Floors after #145: 24.5 / 25.5 MB. Speed unchanged (cross-p4 within 0.8 %). |  |  |  |  |
 | `js-decide-generic-code-eviction` | Evict code state generically |  |  | The owner asked for one general rule for what code state leaves memory, a stub and a record, instead of a separate fix for each item. | Decided 2026-12-04, paraphrased: evict code state with one generic mechanism (a stub kept in memory, the rest in a record in the store) and not case by case. PR #127 is the first piece built to it ("pins decide eviction"); the mechanism is js-function-record. |  |  |  |  |
 | `js-code-to-store-design` | Function record design |  | about 2.3 to 2.5 MB at the peak | A measured plan for what an evicted function keeps in memory (a small stub) and what goes to the store (a record), with the saving of each piece. | Docs only (ADR 0025, Proposed). Census on the composed ha-fit row, saving at the peak at 125 / 500 entities: 2a template raw strings shared 0.46 MB; 4a async and generator bodies evicted 0.44 to 0.48 MB; 1 lean headers 0.66 to 0.79 MB; 3 atoms only evicted code uses 0.55 MB; 2b + 4b pool entries released with the body 0.36 MB (0.31 after 2a); together about 2.3 to 2.5 MB. Order: 2a and 4a, then 1, then 3, then 2b + 4b, each checked against the kill rule after it is built. Supersedes flash-code design C (js-code-constants-flash). The census glue is on fork branch code-to-store-census, not for merge. |  |  |  |  |
 | `js-evict-by-pins` | Pins decide code eviction | Kill rule: not met on memory, met on speed | peak 26.47 -> 26.18 MB (-0.29) at 125 entities | A function body now stays in memory only while something is using it (a running or suspended call), so async functions and generators can be evicted too. | Item 4a of PR #125, built as the owner's generic rule. Every frame (running or suspended) and the bytecode writer pins a body; eviction drops exactly the unpinned ones; the count is 16 bits in header padding. Measured on the composed ha-fit row: 0.29 / 0.31 MB at the peak at 125 / 500 entities, against the 0.35 MB the kill rule asks (80 % of the census's 0.44), because about 0.19 MB stays as free slots in partly used arenas (js-arena-block-placement). P4 QEMU event phases +0.5 % (htmx 585.3 -> 588.0 ms). Rating quoted from the PR body's kill rule heading. |  |  |  |  |
@@ -497,6 +505,8 @@ flowchart TB
 | `js-sweep-old-code` | Sweep old compiled code at start |  |  | After a firmware update, compiled code from the old build can stay on flash and crowd out newer code. | After a firmware update, stale compiled code can outlive the HTTP cache on the flash tier, because class Cache is evicted before Code. Needs a key listing in the store or build-tagged keys. Done when: old-build code is removed at start or never kept. |  |  |  |  |
 | `js-decide-names-in-record` | Turn on names in the record |  |  | Decide whether evicted functions keep their property names in the store: it saves about 0.55 MB at the memory peak but makes each tap about 25 to 65 ms slower. | The owner turned the flag on for the P4 boards (PR #137): 0.55 MB less at the peak was worth the slower body reads. Bodies are evicted only while the JS heap holds over half its limit, so smaller pages pay nothing. The js-reload speed baseline was re-written with the flag on (30 554 against 18 189 before the mechanism); ADR 0025 has an amendment. |  |  |  |  |
 | `js-defect-long-name-atom-leak` | Long property names leak memory |  |  | In the JavaScript engine, a property name longer than 512 characters that was cut out of a bigger string keeps that whole bigger string alive forever. | A slice string over 512 wide chars that becomes an atom leaked its parent (upstream QuickJS-ng bug), found during PR #134. Fixed in PR #136 (fork commit 83c2b651): JS_FreeAtomStruct releases a slice or indirect string's target as js_free_string0 does; the api-test slice_string_atom failed first and passes under ASan. |  |  |  |  |
+| `js-runtime-objects` | Census of JavaScript objects |  | Objects 40 bytes instead of 48 on 32-bit: -0.62 / -0.68 MB at the peak | Pages create many small objects while they run; this counted what they cost, then shrank each object and dropped empty property arrays. | PR #143 (docs/js/runtime-objects.md) is the census at the peak, 125 / 500 entities: 80 000 / 85 350 objects, all 48 B (3.66 / 3.91 MB); property arrays 2.03 / 2.21; shapes 1.24 / 1.31; closure var refs 1.00 / 1.03 and Map/Set records 0.66 / 0.69 (not counted by the memory report). By class: closures 2.50 MB, plain objects 2.10, arrays 0.88, Map/Set 0.84, node wrappers 0.32. Built: design 1 (PR #143, objects 40 B), the report fix (PR #146: closure variables 1.21 / 1.24 MB and Map/Set 0.64 / 0.67 MB now counted; allocation unchanged), design 2 first half (PR #147; peak 23.44 -> 23.28 and 24.45 -> 24.31 MB), and PR #149 (property definitions on new objects check for out-of-memory and the object is whole or not made; a lazily made property such as a function's prototype or Math is retried instead of staying undefined; two old leaks fixed; still best effort: the message and stack of an error that reports another failure, and context set-up). Speed equal to main to 0.1 ms. Remaining designs: js-object-memory-remaining. |  |  |  |  |
+| `js-object-memory-remaining` | Remaining object memory designs |  |  | Four further ways to shrink object memory were ranked and parked because each saves little or costs speed. | From docs/js/runtime-objects.md: exact property-array sizing (about 0.18 MB; needs a per-object capacity field); 24-byte closure variable refs (0.25 MB; hot path); dropping unreferenced wrappers (up to 0.27 MB; frees later); smaller shape hash tables (up to 0.17 MB). Done when: the owner picks one and it is built and measured, or all are dropped. |  |  |  |  |
 
 ### Folded items per node
 
@@ -512,8 +522,19 @@ flowchart TB
   - Review fix: pages are carved from 16 KB chunks, because single 4 KB-aligned pages left 12 MB of holes on TLSF (2026-12-04, PR #109)
 - `js-arena-block-placement`: Arena blocks fill fullest page first
   - Fullest-page placement built and measured: no change (2026-12-07, session record)
+- `js-runtime-strings`: Run-time strings in page memory
+  - Census and ranked designs, docs only (2026-12-07, commit 4f8c7ee)
+  - JSON.parse strings sized when made: -0.32 / -0.43 MB at the peak (2026-12-07, commit d4ad0ed)
+  - Host string copies: constructed-sheet rules read back from the engine, listener types as atoms: -0.15 / -0.19 MB, floors one step lower (2026-12-08, commit 917a391)
+  - Values reuse an equal atom's string: -0.08 / -0.13 MB on top of the rest; also fixes in-place concatenation editing an atom's string (2026-12-08, commit be69bce)
+  - Atom concatenation fix split out as PR #148, closed, superseded by PR #145 (2026-12-08, session record)
 - `js-function-record`: Function records for evicted code
   - Chunk 2, the record owns the pool, parked: -0.05 MB at the peak (2026-12-07, session record)
 - `js-fix-memory-under-counts`: Fix memory under-counts
   - Glyph term, longest-block term, long-line term, detached-element charge, GC retry before refusal (2026-12-07, PR #131)
+- `js-runtime-objects`: Census of JavaScript objects
+  - Objects 40 bytes on 32-bit: -0.62 / -0.68 MB, floors -0.5 MB (2026-12-07, commit aedfb40)
+  - Memory report counts closure variables and Map/Set records: about 1.9 MB that was in no row (2026-12-07, commit de1e383)
+  - Objects without properties get no property array: -0.16 / -0.14 MB, floors -0.5 MB (2026-12-08, commit 99cb926)
+  - Property definitions on new objects check for out-of-memory; lazy properties retry after a failed build; JSON.stringify no longer depends on Array.prototype; two old leaks fixed, at the owner's request (2026-12-08, commit 12ef2e8)
 <!-- END GENERATED: table-js -->
