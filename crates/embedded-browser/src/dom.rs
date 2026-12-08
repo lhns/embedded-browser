@@ -1056,6 +1056,7 @@ impl DomFacade<'_> {
         } else {
             cost::text_units(self.doc, id) + self.st.bound.subtree(self.doc, id, id)
         };
+        let settled = self.st.settled_at;
         if self.room_for(cost + laid).is_err() {
             let mut m = self.doc.mutate();
             for c in new {
@@ -1076,7 +1077,10 @@ impl DomFacade<'_> {
         if detached {
             self.st.detached += cost;
         } else {
-            self.st.fresh += cost.saturating_sub(2 * written) + laid;
+            // A recount on the way counted the new nodes in the tree already.
+            if self.st.settled_at == settled {
+                self.st.fresh += cost.saturating_sub(2 * written) + laid;
+            }
             self.st.written_connected += written;
         }
         self.st.mutated = true;
