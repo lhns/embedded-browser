@@ -976,6 +976,18 @@ pub(crate) fn anon_bound(doc: &BaseDocument, parent: NodeId, text: bool) -> usiz
             .count()
 }
 
+/// The anonymous block text with content gets as the only child of `parent`: in a flex or
+/// grid container.
+pub(crate) fn anon_alone(doc: &BaseDocument, parent: NodeId) -> usize {
+    let flex = (doc.get_node(parent).and_then(|p| p.primary_styles())).is_some_and(|s| {
+        matches!(
+            s.clone_display().inside(),
+            DisplayInside::Flex | DisplayInside::Grid
+        )
+    });
+    if flex { ANON_BLOCK } else { 0 }
+}
+
 /// The anonymous blocks a subtree without styles may need once styled: in each element with
 /// both text with content and other elements, one per text node with content.
 pub(crate) fn fresh_anon(doc: &BaseDocument, root: NodeId) -> usize {

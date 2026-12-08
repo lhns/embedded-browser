@@ -637,7 +637,7 @@ impl DomFacade<'_> {
         if self.st.fits(extra) {
             return Ok(false);
         }
-        let recounted = self.settle();
+        let recounted = self.settle_with(if in_tree { extra } else { 0 });
         if in_tree && recounted && self.st.fits(0) {
             Ok(true)
         } else if self.st.fits(extra) {
@@ -700,6 +700,12 @@ impl DomFacade<'_> {
     /// under JS bytes already taken would pass the budget).
     /// Returns whether the recount was taken.
     fn settle(&mut self) -> bool {
+        self.settle_with(0)
+    }
+
+    /// `settle`, where the tree holds `pending` bytes of charge more than the running count
+    /// (nodes just parsed in, about to be charged): a recount up to that much higher is taken.
+    fn settle_with(&mut self, pending: usize) -> bool {
         if self.st.settled_at == self.st.changes || self.st.room == usize::MAX {
             return false;
         }
@@ -716,7 +722,7 @@ impl DomFacade<'_> {
         let (laid, glyphs) = cost::settled_cost(self.doc, &mut st.bound);
         st.laid = laid + cost::slab_cost(st.parsed + st.slab_extra, st.parsed, self.doc);
         st.laid_glyphs = glyphs;
-        let taken = st.charge() + st.laid <= total;
+        let taken = st.charge() + st.laid <= total.saturating_add(pending);
         if !taken {
             (
                 st.detached,
@@ -1634,18 +1640,46 @@ impl Dom for DomFacade<'_> {
                 self.doc.mutate().set_node_text(id, text);
             }
             NodeData::Element(_) => {
-                // All or nothing: the new text node goes in first, before the children, and
-                // is charged beside them (they are alive until it is in); then they go.
+                // All or nothing: the new text node is made and its charge found room for,
+                // beside the children (alive until it is in), before they go.
                 let kids: Vec<NodeId> = n.children.to_vec();
-                if let Some(t) = (!text.is_empty()).then(|| self.create_text(text)).transpose()? {
-                    let first = kids.first().map(|&k| handle(k));
-                    if let Err(e) = self.insert_before(node, t, first) {
-                        self.release(t);
+                let connected = n.flags.is_in_document();
+                let t = match text.is_empty() {
+                    true => None,
+                    false => Some(id_of(self.create_text(text)?)),
+                };
+                // Its layout as the element's only child: no text beside it, an anonymous
+                // block only in a flex or grid container.
+                let laid = match (t, connected) {
+                    (Some(_), true) => {
+                        self.st.bound.text(self.doc, id, &[], &[], text)
+                            + cost::anon_alone(self.doc, id)
+                    }
+                    _ => 0,
+                };
+                if let Some(t) = t {
+                    let (_, cost, written) = self.measure(t);
+                    let extra = laid + (2 * written).saturating_sub(cost);
+                    if connected
+                        && extra > 0
+                        && let Err(e) = self.room_for(extra)
+                    {
+                        self.st.bound.forget();
+                        self.release(handle(t));
                         return Err(e);
                     }
-                }
-                for c in kids {
-                    self.detach_id(c);
+                    for c in kids {
+                        self.detach_id(c);
+                    }
+                    self.doc.mutate().append_children(id, &[t]);
+                    if connected {
+                        self.st.fresh += laid;
+                    }
+                    self.moved(t, false, cost, written);
+                } else {
+                    for c in kids {
+                        self.detach_id(c);
+                    }
                 }
             }
             _ => {}
