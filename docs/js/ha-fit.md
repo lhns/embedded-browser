@@ -447,8 +447,8 @@ The page budget's over-charge on script-built pages, cut (docs/js/budget-gap.md,
 
 | entities | floor `page_heap` before → after | peak req / device at the floor | rest req |
 |---|---|---|---|
-| 125 | 24.5 → **23.5** | 22.51 / 22.79 | 22.32 |
-| 500 | 25.5 → **24.5** | 23.43 / 23.73 | 23.01 |
+| 125 | 24.5 → **24.0** | 22.53 / 22.81 | 22.30 |
+| 500 | 25.5 → **24.5** | 23.42 / 23.71 | 23.01 |
 
 The bytes did not change (peaks within 0.08 MB of the runs at the old floors); checks as above, refused 0, problems 0. Not replayed through TLSF.
 
