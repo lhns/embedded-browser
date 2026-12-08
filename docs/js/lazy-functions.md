@@ -114,7 +114,7 @@ Measured 2026-12-08 (`main` at `3b41875`). The question: does code leave RAM onl
 - **What it costs:** 638 bodies read on the first tap after load at 125 entities and 854 at 500, against 153 and 246 when nothing is evicted. That is 485 and 608 more reads, about **+19 and +24 ms per tap** on the P4, and +15 and +20 ms per push (383 and 501 reads against 4 and 8).
 - **What it buys:** the peak. Wherever an option stops evicting, the device peak rises to 24.09 MB (125 entities) and 25.18 MB (500), against 22.81 and 23.71 MB today. There is no setting that keeps the peak and drops the reads: they trade against each other.
 - **The P4 board does not set a `page_heap` for this page.** `p4-function-ev-real` takes `Config::default()` apart from the panel size: `page_heap` 9 MB (and 512 KB per script, which the yardstick raises to 2 MB). Home Assistant does not load there: at 500 entities the page stopped out of memory at 39 nodes, and the 125-entity run gave no result in an hour. The rows below run at the floors (24 and 24.5 MB) and above them.
-- **No trigger tied to headroom alone keeps the floor and halves the reads at the floor.** A fixed margin keeps the floor only from 4 MB up, which is this page's tap burst, and reads as today at the floor. Evicting when a script's write is refused keeps the floor under every setting tried, and cuts the reads at the floor by 29 % (125) and 9 % (500). Both cut the reads by 71 to 76 % from 2 MB above the floor. So nothing was built ([Options](#options-on-the-same-runs)).
+- **No trigger tied to headroom alone keeps the floor and halves the reads at the floor.** A fixed margin keeps the floor only from 4 MB up, which is this page's tap burst, and reads as today at the floor. Evicting when a script's write is refused keeps the floor under every setting tried, and cuts the reads at the floor by 29 % (125) and 9 % (500). Both cut the reads by 71 to 76 % from 2 MB above the floor. So nothing was built then ([Options](#options-on-the-same-runs)); the owner then chose the 4 MB margin with a 26 MB `page_heap` ([Built](#built-evict-when-room-is-short-2026-12-08)).
 - **Decisions for the owner before any build:** which `page_heap` Home Assistant gets on the P4, and whether 20 to 25 ms per tap is worth 1.3 to 1.5 MB of peak.
 
 ### Measurement
@@ -183,6 +183,30 @@ Each cell is the first tap's reads and the device peak (MB) for a run that passe
   - **Its cost moves to the next interaction,** which this scenario (one tap) does not contain.
 - **A periodic margin alone is not recommended:** its safe size is set by one page's burst, and a wrong one breaks the page instead of slowing it.
 - **Either way, the gain depends on `page_heap`:** it appears only from about 2 MB above the page's floor. It costs the 1.3 to 1.5 MB of peak that today's eviction keeps off.
+
+### Built: evict when room is short (2026-12-08)
+
+The owner chose the 4 MB margin, with a quarter of the limit as the floor for small heaps, and a `page_heap` of 26 MB for the P4 (docs/plat/firmware-size.md, "P4 page budget"). The host's rule is now `limit − JS heap < min(4 MB, limit / 4)` (`cold_eviction_due`, ADR 0018 amendment 2026-12-08); out of memory still evicts every idle body. A pass under the new rule implies one under the old (room under a quarter means the heap is over three quarters), so a page that never crossed half the limit, such as the J2 corpus and everything on the S3, behaves as before.
+
+Rerun on `a1ff6f0` (#153) with the rule built, as in [Measurement](#measurement) but without the trace patch (counts from the `pressure` lines), the old rule built from `a1ff6f0` alongside. MB; reads are load / push / first tap; device peak with the per-block cost.
+
+| entities | `page_heap` | old rule: reads, peak | new rule: reads, peak | new: passes that evict |
+|---|---|---|---|---|
+| 125 | 24 (floor) | 3 903 / 383 / 638, 22.85 | same | 12 |
+| 125 | 24.5, 25 | | 3 859 / 370 / 552, 22.89 | 3 |
+| 125 | 25.5 | | 3 849 / 4 / 215, 24.01 | 2 |
+| 125 | **26** | 3 903 / 383 / 638, 22.85 | **3 849 / 4 / 153, 24.09** | 1 (5 596 bodies, after the tap's reads) |
+| 125 | 28, 400 | 400: 3 849 / 4 / 153, 24.08 | 3 849 / 4 / 153, 24.09 | 0 |
+| 500 | 24.5 (floor) | 3 916 / 501 / 854, 23.71 | same | 12 |
+| 500 | 25, 25.5 | | 3 872 / 490 / 665, 23.77 | 3 |
+| 500 | **26** | 3 916 / 501 / 854, 23.72 | **3 862 / 9 / 338, 25.05** | 2 |
+| 500 | 26.5 to 28 | | 3 862 / 8 / 246, 25.17 | 1 |
+| 500 | 400 | 3 862 / 8 / 246, 25.17 | 3 862 / 8 / 246, 25.17 | 0 |
+
+- **Floors unchanged:** 24 and 24.5 MB pass every check under both rules (nodes 5 996 and 6 170, refused 0, problems 0). One step below, 23.5 and 24 MB, both rules fail the same way (5 739 and 4 567 nodes): the floors did not move.
+- **At the P4's 26 MB:** a push reads 4 / 9 bodies instead of 383 / 501, and a tap 153 / 338 instead of 638 / 854: about 6 and 14 ms on the P4 (40 µs a body) instead of 26 and 34. At 500 entities the tap's last 92 reads go only from 26.5 MB.
+- **The price is the peak:** 24.09 / 25.05 MB instead of 22.85 / 23.72, within the 26 MB budget and the P4's 29.45 MB free.
+- **J2 corpus, `js-soak`, `heap-cap`:** unchanged; CI's jobs pass, and by the implication above none of them evicts under the new rule where it did not before (0 of 558 checks crossed even half the limit).
 
 ## Correctness
 

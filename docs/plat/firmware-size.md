@@ -176,6 +176,29 @@ policy, not a limit of the chip. An allocation ceiling of roughly 22-24 MiB for 
 would keep a 20-25 % margin. Only H1 can measure the real ceiling: a boot log line with
 `heap_caps_get_free_size(MALLOC_CAP_SPIRAM)` after Wi-Fi, the panel and EspNet are up.
 
+## P4 page budget
+
+Since 2026-12-08 the P4 boards (`p4-function-ev-real`, `p4-qemu-browser`) set `Limits::page_heap` to 26 MiB and `Config::strip_margin` to 0 (`boards/shared-real/p4_budget.rs`); before, they took the core's default 9 MB, on which Home Assistant does not load. The S3 boards and the core's defaults are unchanged. MiB:
+
+| item | MiB | source |
+|---|---|---|
+| PSRAM on the Function-EV | 32.00 | |
+| DPI frame buffer, one buffer | −1.17 | above; not in QEMU |
+| engine thread stack (1 MB, large-sites preset), EspNet's threads | −1.05 | QEMU `eb: heap after tls`: PSRAM +820 KB over boot with the 768 KB stack |
+| TLS, up to 4 connections | −0.13 | QEMU: +33.1 to 34.6 KB PSRAM peak per HTTPS fetch, freed after |
+| lwIP pbufs and esp-hosted queues in PSRAM | −0.20 | estimate; QEMU uses OpenCores Ethernet, no esp-hosted |
+| **free for the engine** | **29.45** | |
+| strip cache, screen only (`strip_margin` 0) | −1.25 | `Config::strip_cache_bytes` (3.8 at the default 600 rows) |
+| on-screen keyboard while shown | −0.47 | 1024x240 RGB565 and a row |
+| engine's fixed part outside `page_heap` | −0.50 | 0.40 measured on wasm32 (docs/js/budget-gap.md); ADR 0026 takes 512 KB |
+| **left for `page_heap`** | **27.23** | |
+| margin | −1.23 | TLSF's per-block cost (0.3–0.4 at Home Assistant's peak, docs/js/ha-fit.md) and holes |
+| **`page_heap`** | **26.00** | |
+
+- **Home Assistant at 26:** its floors are 24 / 24.5 at 125 / 500 entities; at 26 its device peak is 24.09 / 25.05 MB, strips and fixed part included, and a tap reads 153 / 338 bodies again (docs/js/lazy-functions.md, "When bodies are evicted"). Its other limits (`script_bytes` 2 MB and more subresources, docs/js/ha-fit.md) are not raised here.
+- **QEMU** (CI `real-p4`, `p4-qemu-browser`): internal RAM 79 KB used of 588 after the TLS fetches; the dashboard loads and renders with the new budget.
+- **Not measured** until a board runs the real image (H1, roadmap `plat-p4-psram-ceiling`): esp-hosted's PSRAM, the frame buffer, the real PSRAM probe. If a board shows less free PSRAM, lower `PAGE_HEAP` by the difference.
+
 ## Rerun
 
 ```sh
