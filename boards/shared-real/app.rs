@@ -82,6 +82,8 @@ pub fn run(mut board: Board) -> ! {
         .ok();
     let mounted = mount_store(Some(SD), "storage");
     board.config.time_zone = settings.time_zone.clone();
+    // The page budget is also checked against the heap's bytes (ADR 0026).
+    board.config.heap_used = Some(embedded_browser_esp::heap_used);
     set_libc_time_zone(&settings.time_zone);
     // Kept for the whole run: dropping it stops Wi-Fi.
     let _wifi = match &settings.wifi {

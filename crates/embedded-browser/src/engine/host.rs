@@ -91,10 +91,18 @@ impl Engine {
         } else {
             cost::note_room(self.js.dom.laid_glyphs)
         };
-        self.config
-            .limits
-            .page_heap
-            .saturating_sub(self.css_reserve + self.js.reserve + rest + note)
+        let page_heap = self.config.limits.page_heap;
+        let room = page_heap.saturating_sub(self.css_reserve + self.js.reserve + rest + note);
+        // The measured check (ADR 0026): what the page holds besides the scripts' charge and
+        // live JS bytes, by the board's reading, leaves them the rest, less the headroom.
+        match self.page_bytes() {
+            Some(real) => {
+                let scripts = self.js.dom.charge() + self.meter.used();
+                let besides = real.saturating_sub(scripts);
+                room.min(page_heap.saturating_sub(besides + self.heap.headroom()))
+            }
+            None => room,
+        }
     }
 
     /// Call the host with the document. Returns `None` without a document.

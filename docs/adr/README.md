@@ -27,3 +27,4 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0023](0023-code-constants-from-flash.md) | Code constants from flash: measure first, map only if it pays (design: [docs/js/flash-code.md](../js/flash-code.md)) | Proposed |
 | [0024](0024-one-storage-layer-sd-then-flash.md) | One storage layer: SD, then flash; RAM is each consumer's own fallback (amends 0010's API) | Accepted (owner, 2026-12-04) |
 | [0025](0025-function-stub-and-record.md) | A lazy function is a stub plus a record (extends 0018; design: [docs/js/code-to-store.md](../js/code-to-store.md)) | Proposed |
+| [0026](0026-measured-bytes-check.md) | A measured-bytes check beside the page budget's estimate (supersedes the no-allocator-reads rule of `eng-cut-after-style`) | Accepted (owner: add the net, 2026-12-08); design proposed |

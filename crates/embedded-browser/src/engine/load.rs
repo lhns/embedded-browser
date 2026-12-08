@@ -92,6 +92,12 @@ impl Engine {
         lock(&self.queue).clear();
         self.held.clear();
         self.cut = None;
+        // The measured check counts the new page's bytes from here, with the old page gone.
+        drop(js);
+        let outside = self.heap.outside;
+        self.heap = Default::default();
+        self.heap.outside = outside;
+        self.heap.base = self.config.heap_used.map(|f| f().saturating_sub(outside));
         let url = request.url.clone();
         self.url = Some(url.clone());
         self.load_status = LoadStatus::Loading;

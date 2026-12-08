@@ -23,6 +23,9 @@ pub const CUT_SHORT_ID: &str = "embedded-browser-cut-short";
 /// is laid out or drawn, and the panel keeps its last frame.
 const CUT_WAIT_MS: f64 = 2000.0;
 
+/// Cuts and layouts at most after one layout that the measured bytes find over (ADR 0026).
+const MEASURED_ROUNDS: usize = 4;
+
 /// What cutting a styled page needs from its parse (docs/m1/truncate.md).
 pub(super) struct PageCut {
     /// Nodes created and input bytes parsed, after each parse chunk.
@@ -99,6 +102,8 @@ impl Engine {
             .map(|&id| (self.bounds.get(id), self.bounds.ink(id)))
             .collect();
         timed(Phase::Layout, || doc.resolve(now));
+        self.measure_layout(now);
+        let Some(doc) = self.doc.as_mut() else { return };
         let bounds = collect_bounds(doc);
         if track {
             for (&id, (was, ink)) in restyled.iter().zip(old) {
@@ -129,18 +134,52 @@ impl Engine {
         self.dirty = doc.is_animating();
     }
 
+    /// After a layout, before anything is painted: a layout that made more than its estimate
+    /// said is cut now and laid out again (ADR 0026), for a few rounds at most. Painting adds
+    /// to what layout made, so the headroom stays free for it.
+    fn measure_layout(&mut self, now: f64) {
+        let page_heap = self.config.limits.page_heap;
+        for _ in 0..MEASURED_ROUNDS {
+            let Some(real) = self.page_bytes() else {
+                return;
+            };
+            self.heap.laid_out(real);
+            if real + self.heap.headroom() <= page_heap {
+                return;
+            }
+            let Some(nodes) = self.doc.as_ref().map(|d| d.tree().len()) else {
+                return;
+            };
+            self.full = true;
+            if !timed(Phase::Cut, || self.fit_page()) {
+                return;
+            }
+            let Some(doc) = self.doc.as_mut() else { return };
+            // Nothing left to cut (or the cut waits for a collection first): stop here.
+            if doc.tree().len() >= nodes {
+                return;
+            }
+            timed(Phase::Layout, || doc.resolve(now));
+        }
+    }
+
     /// Cut the styled page where its layout would pass the budget, and update the ledger. The
     /// first time, also deliver the images held until then. Returns false while the first cut
     /// waits for subresources (`CUT_WAIT_MS`).
     fn fit_page(&mut self) -> bool {
         let now = self.now_ms();
+        let page_heap = self.config.limits.page_heap;
+        // The page's measured bytes (ADR 0026), read once per check.
+        let real = self.page_bytes();
         let (Some(doc), Some(cut)) = (self.doc.as_mut(), self.cut.as_mut()) else {
             return true;
         };
         let first = !cut.styled;
         // What is shown changes only with layout-relevant damage (a display, text or tree change,
-        // a late stylesheet) or a delivery (which sets `full`): skip the walk otherwise.
-        if !first && !self.full && !cost::layout_may_change(doc) {
+        // a late stylesheet) or a delivery (which sets `full`): skip the walk otherwise, unless
+        // the measured bytes are over already.
+        let over = real.is_some_and(|r| r + self.heap.headroom() > page_heap);
+        if !first && !self.full && !over && !cost::layout_may_change(doc) {
             return true;
         }
         #[cfg(test)]
@@ -180,9 +219,7 @@ impl Engine {
             0
         };
         let fixed = self.rules + self.images + reserve + self.js.reserve + js_claim + charge;
-        let budget = self.config.limits.page_heap.saturating_sub(fixed);
-        // Room for the note a cut appends, so that the next check does not cut the note itself.
-        let room = budget.saturating_sub(cost::NOTE);
+        let mut budget = page_heap.saturating_sub(fixed);
         // Node slots: the parse's, plus those scripts' nodes took beyond it.
         let slots = cut.nodes + self.js.dom.slab_extra;
         // The cut search reuses this walk's text terms.
@@ -190,7 +227,32 @@ impl Engine {
         let cost = laid + cost::slab_cost(slots, cut.nodes, doc);
         // `find_cut` charges the emptied slots; the spare ones are taken off its room.
         let spare = cost::slab_spare(slots, cut.nodes);
-        let room = room.saturating_sub(spare);
+        // The measured check (ADR 0026): the page's bytes now, plus what the estimate says this
+        // layout adds to what it charged so far, plus headroom, within `page_heap`. Over it, the
+        // cut keeps a share of the estimated layout in proportion (`Measured::keep`).
+        if let Some(real) = real {
+            let held = self.ledger + js_live;
+            let after = self.rules + self.images + charge + cost + js_live;
+            let pending = after.saturating_sub(held);
+            self.heap.before = Some((real, pending));
+            if let Some(keep) = self.heap.keep(real, pending, page_heap) {
+                let measured = (cost as f64 * keep) as usize + cost::NOTE + spare;
+                if measured < budget {
+                    budget = measured;
+                    self.logs.push(LogLine::new(
+                        LogLevel::Warn,
+                        format!(
+                            "page over its heap budget by measurement: {} KB held, {} KB more                              estimated, {} KB charged",
+                            real >> 10,
+                            pending >> 10,
+                            held >> 10
+                        ),
+                    ));
+                }
+            }
+        }
+        // Room for the note a cut appends, so that the next check does not cut the note itself.
+        let room = budget.saturating_sub(cost::NOTE).saturating_sub(spare);
         let js_try = first
             && self.js.phase == dom::Phase::Pending
             && dom::scan(doc, None, self.script_modules).kept;
