@@ -542,6 +542,10 @@ pub trait Dom {
     /// `NotFound` for a released sheet.
     #[cfg(feature = "shadow-dom")]
     fn sheet_replace(&mut self, sheet: SheetHandle, css: &str) -> Result<(), DomError>;
+    /// A sheet's rules, each serialized from the parsed sheet (`cssRules[i].cssText`), so the
+    /// host keeps no copy of the text. `NotFound` for a released sheet.
+    #[cfg(feature = "shadow-dom")]
+    fn sheet_rules(&mut self, sheet: SheetHandle) -> Result<Vec<String>, DomError>;
     /// Drop the host's handle: the engine frees the sheet once no scope adopts it.
     #[cfg(feature = "shadow-dom")]
     fn sheet_release(&mut self, sheet: SheetHandle);
