@@ -29,7 +29,8 @@ const PARSE_TEXT: usize = 2;
 const HIDDEN: usize = 380;
 const INLINE: usize = 1610;
 const BOX: usize = 2910;
-/// A `::before` or `::after` box.
+/// A `::before` or `::after` box. On wasm32 4 000 `p`s with both held 5.5 KB each, 1.5 KB a
+/// pseudo more than a `p` of short text (`measure page-gap`, docs/js/budget-gap.md).
 const PSEUDO: usize = 1260;
 /// A text node of only whitespace (between blocks it lays out to nothing).
 const WS_TEXT_NODE: usize = 280;
@@ -37,12 +38,15 @@ const TEXT: usize = 41;
 /// A text node right after another (comments between do not count): the parse merges adjacent
 /// text, so the weights above hold one text node per run, but scripts can append thousands of
 /// separate ones to one element, each its own run in the layout. With content, and of only
-/// whitespace.
+/// whitespace. On wasm32 8 000 such nodes of `x` in one element, copied without their
+/// wrappers, held 0.51 KB each, empty ones 0.38 KB (`measure page-gap`).
 const TEXT_AFTER_TEXT: usize = 400;
 const WS_AFTER_TEXT: usize = 150;
-/// A text field (`input` of a text type, `textarea`): its editor, beyond its box.
+/// A text field (`input` of a text type, `textarea`): its editor, beyond its box. On wasm32
+/// 8 000 `input`s held 5.1 KB each, parsed or made by scripts 5.4 KB with their wrappers.
 const EDITOR: usize = 2700;
-/// A list item (`li`, `summary`): its marker.
+/// A list item (`li`, `summary`): its marker. On wasm32 2 000 open `details` held 6.5 KB each,
+/// 0.19 KB above the rest of their weights.
 const LIST_ITEM: usize = 400;
 /// Layout keeps scratch buffers sized to the longest block of text it laid out: per byte of
 /// the longest block's text, in all its text nodes. On wasm32 one block held 84 B a byte at
