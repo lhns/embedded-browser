@@ -69,9 +69,14 @@ pub fn run(args: &[String]) {
     );
     let mut config = Config::default();
     config.limits.page_heap = (heap_mb * MB) as usize;
+    // Time budgets count wall time, which under wasm and a loaded host varies: far out of
+    // reach, so that a shape is measured whole (this measures memory, not time).
+    config.limits.js_tick_ms = u32::MAX / 2;
     let (w, h) = (usize::from(config.width), usize::from(config.height));
     let mut fb = vec![0u16; w * h];
-    let host = QuickJsHost::new(HostOptions::new(&config.limits));
+    let mut options = HostOptions::new(&config.limits);
+    (options.load_ms, options.script_ms, options.callback_ms) = (u32::MAX / 2, 120_000, 120_000);
+    let host = QuickJsHost::new(options);
     let base = alloc::snapshot();
     alloc::in_phase(Cat::Dom, || {
         let mut b: Browser<Replayer, NoStore, QuickJsHost> =
@@ -135,6 +140,8 @@ pub fn run(args: &[String]) {
         let c = b.page_counts().unwrap_or_default();
         let nodes = c.nodes;
         println!("page-gap fonts={} glyphs={}", c.fonts, c.glyphs);
+        // What the layout bound counted, for fitting its weights (tools/measure/page-gap-shapes.py).
+        println!("page-gap counts {c:?}");
         println!(
             "page-gap page={} page_heap={heap_mb} nodes={nodes} fixed={} engine_peak={} \
              page_peak={} js_heap={}",

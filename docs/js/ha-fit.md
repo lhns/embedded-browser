@@ -441,6 +441,17 @@ Uncapped (`page_heap` 400): TLSF peak 24.73 (125) and 25.89 (500), at rest 23.28
 - Objects are 0.61 / 0.65 MB lower than in "What is left at the peak" (40 bytes each instead of 48). Strings and atoms differ from that table by NDEBUG (8 bytes less per string) and by the strings in Map/Set records and closure variables, now counted.
 - The two new rows are 1.85 / 1.91 MB that were in QuickJS's `malloc` but in no row.
 
+## The charge closer to the bytes, 2026-12-08
+
+The page budget's over-charge on script-built pages, cut (docs/js/budget-gap.md, "Third pass"): text next to text is charged by where it sits, not by who made it, and text scripts write is charged a bound on its layout when written. Same configuration as above (names in the record on, `store,intl,idb,strips`, NDEBUG). MB:
+
+| entities | floor `page_heap` before → after | peak req / device at the floor | rest req |
+|---|---|---|---|
+| 125 | 24.5 → **24.0** | 22.53 / 22.81 | 22.30 |
+| 500 | 25.5 → **24.5** | 23.42 / 23.71 | 23.01 |
+
+The bytes did not change (peaks within 0.08 MB of the runs at the old floors); checks as above, refused 0, problems 0. Not replayed through TLSF.
+
 ## Rerun
 
 ```sh

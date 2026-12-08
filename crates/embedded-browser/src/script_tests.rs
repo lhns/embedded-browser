@@ -1629,28 +1629,6 @@ fn script_attributes_stay_charged_when_parsed_ones_are_detached() {
     assert!(charge >= 20 << 10, "{charge}");
 }
 
-/// The script charge after a host that appends `n` text nodes of `text` to `#d`, then sets
-/// each to `then` and back `times` times.
-fn text_charge(text: &'static str, then: &'static str, times: usize) -> usize {
-    let b = with_dom_config(
-        Config::default(),
-        "<div id=d></div><script>s</script>",
-        move |cx, _| {
-            let d = &mut *cx.dom;
-            let div = d.element_by_id("d").unwrap();
-            for _ in 0..100 {
-                let t = d.create_text(text).unwrap();
-                d.insert_before(div, t, None).unwrap();
-                for _ in 0..times {
-                    d.set_text(t, then).unwrap();
-                    d.set_text(t, text).unwrap();
-                }
-            }
-        },
-    );
-    b.engine.script_charge()
-}
-
 type OnDiv = Box<dyn Fn(&mut dyn Dom, NodeHandle)>;
 
 /// The ledger after a host that runs `f` on `<div id=d>`, less the same page's without it.
@@ -1790,58 +1768,358 @@ fn detached_elements_are_charged_their_attributes_and_the_slab_they_grow() {
     assert!(grown >= 740 - 186, "{grown} B a node");
 }
 
+/// The ledger after a host that runs `f` on `<div id=d>`, at a page heap it fits, less the
+/// same page's without it; and the cut checks that counted more than the facade held after the
+/// host call before them (`Engine::ledger_rises`).
+fn big_ledger_of(f: impl Fn(&mut dyn Dom, NodeHandle) + 'static) -> (usize, Vec<(usize, usize)>) {
+    let mut config = Config::default();
+    config.limits.page_heap = 64 << 20;
+    let page = "<div id=d>start</div><script>s</script>";
+    let b = with_dom_config(config.clone(), page, move |cx, _| {
+        let d = &mut *cx.dom;
+        let div = d.element_by_id("d").unwrap();
+        f(d, div);
+    });
+    let empty = with_dom_config(config, page, |_, _| {});
+    (
+        b.engine.ledger() - empty.engine.ledger(),
+        b.engine.ledger_rises(),
+    )
+}
+
 #[test]
-fn script_text_of_only_whitespace_is_charged_less_and_follows_its_text() {
-    let content = text_charge("x", "x", 0);
-    let empty = text_charge("", "", 0);
-    let space = text_charge(" ", " ", 0);
-    // An inline element's weight per node with content, the whitespace weight without.
-    assert!(content >= 100 * cost::script_text_unit("x"), "{content}");
-    assert!(
-        empty < content / 4 && space < content / 4,
-        "{empty} {space}"
-    );
-    // Empty, then filled: charged as content; and flipping does not add up.
-    let filled = text_charge("", "x", 1);
-    assert_eq!(text_charge("", "x", 50), filled);
-    let to_content = with_dom_config(
-        Config::default(),
-        "<div id=d></div><script>s</script>",
-        |cx, _| {
-            let d = &mut *cx.dom;
-            let div = d.element_by_id("d").unwrap();
-            for _ in 0..100 {
+fn text_next_to_text_is_charged_by_where_it_sits_not_by_who_made_it() {
+    // A text node alone in its element costs what parsed text does: no unit, however it was
+    // made. 2 000 `span`s of one word, cloned by a script, against the same parsed.
+    let span = "<span class=n>word</span>";
+    let parsed = page_ledger(&span.repeat(2000));
+    let (cloned, _) = big_ledger_of(move |d, div| {
+        let proto = d.create_element("span").unwrap();
+        let t = d.create_text("word").unwrap();
+        d.insert_before(proto, t, None).unwrap();
+        d.set_attr(proto, "class", "n").unwrap();
+        d.set_text(div, "").unwrap();
+        for _ in 0..2000 {
+            let c = d.clone_node(proto, true).unwrap();
+            d.insert_before(div, c, None).unwrap();
+        }
+    });
+    // The script's copies keep their written attribute bytes and detached prototype apart.
+    assert!(cloned < parsed + 2000 * 64, "{cloned} against {parsed}");
+    // Text right after text is charged the unit, made by calls or copied without a wrapper
+    // (on wasm32, 8 000 nodes of `x` in one element held 0.48 KB each).
+    let flood = |copy: bool| {
+        big_ledger_of(move |d, div| {
+            let into = if copy {
+                d.create_element("div").unwrap()
+            } else {
+                div
+            };
+            for _ in 0..1000 {
+                let t = d.create_text("x").unwrap();
+                d.insert_before(into, t, None).unwrap();
+            }
+            if copy {
+                let c = d.clone_node(into, true).unwrap();
+                d.insert_before(div, c, None).unwrap();
+                d.detach(into);
+                d.release(into);
+            }
+        })
+        .0
+    };
+    for copy in [false, true] {
+        let f = flood(copy);
+        assert!(f >= 1000 * 480, "{f} for 1 000 (copy {copy})");
+    }
+    // Comments between do not part them (a template library's markers).
+    let (commented, _) = big_ledger_of(|d, div| {
+        for _ in 0..1000 {
+            let t = d.create_text("x").unwrap();
+            d.insert_before(div, t, None).unwrap();
+            let c = d.create_comment("?lit$1$").unwrap();
+            d.insert_before(div, c, None).unwrap();
+        }
+    });
+    assert!(commented >= 1000 * (480 + 380), "{commented}");
+}
+
+#[test]
+fn the_facade_charges_text_that_becomes_adjacent_before_the_check_counts_it() {
+    // Whitespace and content, inserted next to text, separators taken out between text, text
+    // set from whitespace to content: the check after the script never counts more.
+    let cases: Vec<OnDiv> = vec![
+        Box::new(|d, div| {
+            for i in 0..500 {
+                let t = d.create_text(if i % 2 == 0 { " " } else { "x" }).unwrap();
+                d.insert_before(div, t, None).unwrap();
+            }
+        }),
+        Box::new(|d, div| {
+            let mut seps = Vec::new();
+            for _ in 0..500 {
+                let t = d.create_text("x").unwrap();
+                d.insert_before(div, t, None).unwrap();
+                let b = d.create_element("b").unwrap();
+                d.insert_before(div, b, None).unwrap();
+                seps.push(b);
+            }
+            for b in seps {
+                d.detach(b);
+            }
+        }),
+        Box::new(|d, div| {
+            let mut ts = Vec::new();
+            for _ in 0..500 {
                 let t = d.create_text("").unwrap();
                 d.insert_before(div, t, None).unwrap();
+                ts.push(t);
+            }
+            for t in ts {
                 d.set_text(t, "x").unwrap();
             }
-        },
-    )
-    .engine
-    .script_charge();
-    assert!(to_content >= content, "{to_content} {content}");
-    // Detached: emptying a node made with content takes off no more than its unit, which a
-    // detached node's charge does not hold.
-    let detached = |first: &'static str| {
-        with_dom_config(
-            Config::default(),
-            "<div id=d></div><script>s</script>",
-            move |cx, _| {
-                let d = &mut *cx.dom;
-                for _ in 0..100 {
-                    let t = d.create_text(first).unwrap();
-                    d.set_text(t, "").unwrap();
+        }),
+        Box::new(|d, div| {
+            let first = d.first_child(div).unwrap();
+            for _ in 0..500 {
+                let t = d.create_text("y").unwrap();
+                d.insert_before(div, t, Some(first)).unwrap();
+            }
+        }),
+    ];
+    for (i, f) in cases.into_iter().enumerate() {
+        let (_, rises) = big_ledger_of(f);
+        assert!(rises.is_empty(), "case {i}: {rises:?}");
+    }
+}
+
+#[test]
+fn runs_of_text_that_blitz_wraps_are_charged_their_anonymous_blocks() {
+    // A block container with a block-level child, and a flex container, wrap each run of text
+    // in an anonymous block (on wasm32 about 2.5 KB each, `measure page-gap`); hidden elements
+    // end runs there. In an inline container the runs stay one layout.
+    let runs: String = (0..1000)
+        .map(|i| format!("run {i}<span style=display:none>x</span>"))
+        .collect();
+    let inline = page_ledger(&format!("<div>{runs}</div>"));
+    let block = page_ledger(&format!("<div>{runs}<div></div></div>"));
+    let flex = page_ledger(&format!("<div style=display:flex>{runs}</div>"));
+    assert!(block >= inline + 1000 * 2500, "{block} {inline}");
+    assert!(flex >= inline + 1000 * 2500, "{flex} {inline}");
+}
+
+/// What the facade held after a host that runs `f` on `<div id=d>` and what the check after it
+/// counted, at a page heap it fits.
+fn held_and_counted(style: &str, f: impl Fn(&mut dyn Dom, NodeHandle) + 'static) -> (usize, usize) {
+    let mut config = Config::default();
+    config.limits.page_heap = 64 << 20;
+    let page = format!("<div id=d style='{style}'>start</div><script>s</script>");
+    let b = with_dom_config(config, &page, move |cx, _| {
+        let d = &mut *cx.dom;
+        let div = d.element_by_id("d").unwrap();
+        f(d, div);
+    });
+    b.engine.ledger_checks()[0]
+}
+
+#[test]
+fn the_facade_charges_anonymous_blocks_before_the_check_counts_them() {
+    // Each shape with its text and without: what the text adds at the check, the facade held
+    // before it. (Inserted elements themselves are charged their weight only by the check.)
+    fn hide(d: &mut dyn Dom) -> NodeHandle {
+        let h = d.create_element("span").unwrap();
+        d.set_attr(h, "hidden", "").unwrap();
+        h
+    }
+    type Shape = fn(&mut dyn Dom, NodeHandle, &'static str);
+    let shapes: [Shape; 4] = [
+        // Runs between empty `div`s.
+        |d, div, text| {
+            for _ in 0..300 {
+                if !text.is_empty() {
+                    let t = d.create_text(text).unwrap();
+                    d.insert_before(div, t, None).unwrap();
                 }
-            },
-        )
-        .engine
-        .script_charge()
-    };
+                let e = d.create_element("div").unwrap();
+                d.insert_before(div, e, None).unwrap();
+            }
+        },
+        // Runs between hidden elements, then a block-level child.
+        |d, div, text| {
+            for _ in 0..300 {
+                if !text.is_empty() {
+                    let t = d.create_text(text).unwrap();
+                    d.insert_before(div, t, None).unwrap();
+                }
+                let h = hide(d);
+                d.insert_before(div, h, None).unwrap();
+            }
+            let e = d.create_element("div").unwrap();
+            d.insert_before(div, e, None).unwrap();
+        },
+        // The same built apart and copied in.
+        |d, div, text| {
+            let w = d.create_element("div").unwrap();
+            for _ in 0..300 {
+                if !text.is_empty() {
+                    let t = d.create_text(text).unwrap();
+                    d.insert_before(w, t, None).unwrap();
+                }
+                let h = hide(d);
+                d.insert_before(w, h, None).unwrap();
+            }
+            let e = d.create_element("div").unwrap();
+            d.insert_before(w, e, None).unwrap();
+            let c = d.clone_node(w, true).unwrap();
+            d.insert_before(div, c, None).unwrap();
+        },
+        // Runs in a flex container (styled as such already).
+        |d, div, text| {
+            for _ in 0..300 {
+                if !text.is_empty() {
+                    let t = d.create_text(text).unwrap();
+                    d.insert_before(div, t, None).unwrap();
+                }
+                let h = hide(d);
+                d.insert_before(div, h, None).unwrap();
+            }
+        },
+    ];
+    for (i, shape) in shapes.into_iter().enumerate() {
+        let style = if i == 3 { "display:flex" } else { "" };
+        let (held, counted) = held_and_counted(style, move |d, div| shape(d, div, "run"));
+        let (held0, counted0) = held_and_counted(style, move |d, div| shape(d, div, ""));
+        assert!(
+            held - held0 >= counted - counted0,
+            "case {i}: held {held} - {held0}, counted {counted} - {counted0}"
+        );
+        assert!(
+            counted - counted0 >= 300 * 2500,
+            "case {i}: {counted} - {counted0}"
+        );
+    }
+}
+
+#[test]
+fn text_a_script_writes_is_charged_its_layout_before_the_next_check() {
+    // Text written into the page is laid out only after the scripts return, so the check that
+    // follows counts its layout terms: a 64 KB word costs 10 MB on wasm32 (long lines, the
+    // longest block, glyphs). Until then the facade must hold a bound on them, or the scripts'
+    // room holds what the layout will take (docs/js/budget-gap.md).
+    let word = "x".repeat(64 << 10);
+    let cjk: String = (0..3000u32)
+        .filter_map(|i| char::from_u32(0x4e00 + i))
+        .collect();
+    let (w1, w2, w3, w4) = (word.clone(), word.clone(), word.clone(), cjk.clone());
+    let cases: Vec<(&str, OnDiv)> = vec![
+        (
+            "set_text",
+            Box::new(move |d, div| {
+                let t = d.first_child(div).unwrap();
+                d.set_text(t, &w1).unwrap();
+            }),
+        ),
+        (
+            "append",
+            Box::new(move |d, div| {
+                let t = d.create_text(&w2).unwrap();
+                d.insert_before(div, t, None).unwrap();
+            }),
+        ),
+        (
+            "runs",
+            Box::new(|d, div| {
+                for _ in 0..64 {
+                    let t = d.create_text(&"y".repeat(1 << 10)).unwrap();
+                    d.insert_before(div, t, None).unwrap();
+                }
+            }),
+        ),
+        (
+            "inner_html",
+            Box::new(move |d, div| {
+                d.set_inner_html(div, &format!("<p>{w3}</p>")).unwrap();
+            }),
+        ),
+        (
+            "element text",
+            Box::new(move |d, div| {
+                d.set_text(div, &w4).unwrap();
+            }),
+        ),
+        (
+            "glyphs",
+            Box::new(move |d, div| {
+                let p = d.create_element("p").unwrap();
+                d.insert_before(div, p, None).unwrap();
+                let t = d.create_text("").unwrap();
+                d.insert_before(p, t, None).unwrap();
+                d.set_text(t, &cjk).unwrap();
+            }),
+        ),
+    ];
+    for (name, f) in cases {
+        let (charged, rises) = big_ledger_of(f);
+        assert!(rises.is_empty(), "{name}: {rises:?}");
+        assert!(charged > 0, "{name}");
+    }
+    // Rewriting one node does not add up: a 2 KB line set 1 000 times fits a 4 MB page (its
+    // bound, about 0.4 MB, 1 000 times would not).
+    let mut config = Config::default();
+    config.limits.page_heap = 4 << 20;
+    let ok = Rc::new(RefCell::new(0));
+    let o = ok.clone();
+    with_dom_config(
+        config,
+        "<div id=d>start</div><script>s</script>",
+        move |cx, _| {
+            let d = &mut *cx.dom;
+            let t = d.first_child(d.element_by_id("d").unwrap()).unwrap();
+            for i in 0..1000 {
+                if d.set_text(t, &format!("{i:04}{}", "z".repeat(2044)))
+                    .is_ok()
+                {
+                    *o.borrow_mut() += 1;
+                }
+            }
+        },
+    );
+    assert_eq!(*ok.borrow(), 1000);
+}
+
+#[test]
+fn a_refused_text_write_is_bounded_again_when_retried() {
+    // Refused 12 times while JS holds the room (later refusals recount nothing), then written
+    // once JS lets go: it fits, and the check after it counts no more than the facade held.
+    let mut config = Config::default();
+    config.limits.page_heap = 32 << 20;
+    let refused = Rc::new(RefCell::new(0));
+    let r = refused.clone();
+    let host = metered(move |cx, m| {
+        let d = &mut *cx.dom;
+        let t = d.first_child(d.element_by_id("d").unwrap()).unwrap();
+        let word = "x".repeat(64 << 10);
+        let held = m.limit() - (4 << 20);
+        m.add(held);
+        for _ in 0..12 {
+            if d.set_text(t, &word).is_err() {
+                *r.borrow_mut() += 1;
+            }
+        }
+        m.sub(held);
+        d.set_text(t, &word).unwrap();
+    });
+    let b = open(
+        config,
+        SiteNet::default().page(URL, "<div id=d>start</div><script>s</script>"),
+        host,
+        URL,
+    );
+    assert_eq!(*refused.borrow(), 12);
     assert!(
-        detached("x") >= detached(""),
-        "{} {}",
-        detached("x"),
-        detached("")
+        b.engine.ledger_rises().is_empty(),
+        "{:?}",
+        b.engine.ledger_rises()
     );
 }
 
@@ -1849,19 +2127,40 @@ fn script_text_of_only_whitespace_is_charged_less_and_follows_its_text() {
 fn set_text_on_an_element_is_all_or_nothing() {
     let page = "<div id=d><p>one</p><p>two</p><p>three</p><p>four</p></div><script>s</script>";
     let (res, kids) = on_small(page, |d| {
-        // Fill the room, then free four nodes' worth: enough for the text node (an inline
-        // element's weight), not for it and the children it detaches.
+        // Fill the room, then free ten nodes' worth: enough for the text node and its layout
+        // (a new glyph), beside the children it then detaches.
         let mut made = Vec::new();
         while let Ok(n) = d.create_element("i") {
             made.push(n);
         }
-        for _ in 0..4 {
+        for _ in 0..10 {
             d.release(made.pop().unwrap());
         }
         let div = d.element_by_id("d").unwrap();
         (Some(d.set_text(div, "x")), d.children(div).len())
     });
     assert_eq!((res, kids), (Some(Ok(())), 1));
+}
+
+#[test]
+fn set_text_on_an_element_that_does_not_fit_leaves_its_children() {
+    // A 64 KB word's layout does not fit a 4 MB page: refused, and the element keeps what it
+    // had.
+    let mut config = Config::default();
+    config.limits.page_heap = 4 << 20;
+    let seen = Rc::new(RefCell::new((false, 0)));
+    let s = seen.clone();
+    with_dom_config(
+        config,
+        "<div id=d><p>one</p><p>two</p></div><script>s</script>",
+        move |cx, _| {
+            let d = &mut *cx.dom;
+            let div = d.element_by_id("d").unwrap();
+            let res = d.set_text(div, &"x".repeat(64 << 10));
+            *s.borrow_mut() = (res.is_err(), d.children(div).len());
+        },
+    );
+    assert_eq!(*seen.borrow(), (true, 2));
 }
 
 #[test]
@@ -2160,16 +2459,18 @@ fn log_page(writes: usize, at_once: bool) -> (usize, usize, usize, usize) {
 
 #[test]
 fn a_log_grown_by_inner_html_in_one_call_is_charged_as_written_at_once() {
-    // 200 lines fit the small page with room for a copy (a `pre` of 300 held 1.6 MB on
-    // wasm32); written one at a time in one call, every write re-parses the whole log. Before
-    // settling, the charge kept every copy (`fresh` never shrinks between cut checks) and the
-    // writes were refused from about line 120 on.
-    let (refused, ledger, charge, html) = log_page(200, false);
+    // 140 lines fit the small page with room for a copy (a `pre` of 300 held 1.6 MB on
+    // wasm32): each write's new copy is charged its layout (about 6 KB a line) beside the old
+    // one, which is laid out until it goes. With `shadow-dom` (bigger node slots) the room ends
+    // at about 165 lines, without it past 200. Written one at a time in one call, every write
+    // re-parses the whole log. Before settling, the charge kept every copy (`fresh` never
+    // shrinks between cut checks) and the writes were refused early.
+    let (refused, ledger, charge, html) = log_page(140, false);
     assert_eq!(refused, 0);
-    let (_, ledger1, charge1, html1) = log_page(200, true);
+    let (_, ledger1, charge1, html1) = log_page(140, true);
     assert_eq!(html, html1);
     // Three nodes a line.
-    let nodes = 600;
+    let nodes = 420;
     // The same tree: the same layout term and charge; the slab term differs by the slots the
     // re-parses left emptied.
     let slab = (ledger - charge) as isize - (ledger1 - charge1) as isize;

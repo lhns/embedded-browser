@@ -143,6 +143,12 @@ pub(crate) struct Engine {
     /// Cut checks that walked the tree (`count_cut_walks`).
     #[cfg(test)]
     cut_walks: usize,
+    /// What the facade held charged after the last host call (page terms and script charge),
+    /// and each cut check after one (`ledger_checks`).
+    #[cfg(test)]
+    held_at_host: usize,
+    #[cfg(test)]
+    rises: Vec<(usize, usize)>,
     /// Targets of events since the last resolve. Those that are form controls are damaged
     /// because input can repaint a control (caret, checkmark) without restyling or
     /// resizing it.
@@ -223,6 +229,10 @@ impl Engine {
             clock: None,
             #[cfg(test)]
             cut_walks: 0,
+            #[cfg(test)]
+            held_at_host: 0,
+            #[cfg(test)]
+            rises: Vec::new(),
             touched: Vec::new(),
             queue: Arc::default(),
             pending: HashMap::new(),
@@ -513,6 +523,19 @@ impl Engine {
             return 0;
         };
         (cut.nodes + self.js.dom.slab_extra).saturating_sub(doc.tree().len())
+    }
+
+    /// The cut checks that counted more than the facade held after the host call before them:
+    /// (held, counted).
+    #[cfg(test)]
+    pub fn ledger_rises(&self) -> Vec<(usize, usize)> {
+        self.rises.iter().copied().filter(|(h, l)| l > h).collect()
+    }
+
+    /// Each cut check after a host call: what the facade held, what the check counted.
+    #[cfg(test)]
+    pub fn ledger_checks(&self) -> &[(usize, usize)] {
+        &self.rises
     }
 
     /// Whether the cut check walked the tree since the last call; `reset` starts counting.
