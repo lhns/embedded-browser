@@ -48,6 +48,19 @@ pub fn run(args: &[String]) {
         let mut net = Replayer::new(&fixtures);
         let url = net.url.clone();
         serve_dir(&mut net, path, &url, "index.html");
+        // Third-party scripts the corpus pages load as `../../fetched/<name>/` (Tasmota's and
+        // ESPHome's, fetched by tools/js-spike/fetch_corpus.py, not committed), as the J2 bench
+        // has them.
+        let name = path
+            .file_name()
+            .expect("name")
+            .to_string_lossy()
+            .into_owned();
+        let fetched = path.join("../../fetched").join(&name);
+        if fetched.is_dir() {
+            let root = url.rsplit_once('/').map_or(url.as_str(), |(r, _)| r);
+            serve_dir(&mut net, &fetched, &format!("{root}/fetched/{name}/"), "");
+        }
         (net, url)
     } else {
         let mut net = Replayer::default();

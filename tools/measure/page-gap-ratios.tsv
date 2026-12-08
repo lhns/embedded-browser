@@ -3,8 +3,9 @@
 # min(1.00, recorded) - 0.005, or ends ERR/REFUSED/CUT when recorded otherwise, or is missing.
 # expect=under: known below 1.00 ("never below the bytes" not met); the floor is its recorded ratio.
 # ERR/REFUSED/CUT rows keep their ratio and are compared like ok rows. ERR pages end with a script
-# error but still measure. tasmota and esphome-v1 need testpages/fetched
-# (tools/js-spike/fetch_corpus.py); without it the run reports SKIP and the gate ignores them.
+# error but still measure. tasmota and esphome-v1 load their scripts from testpages/fetched
+# (tools/js-spike/fetch_corpus.py; page-gap serves them as the J2 bench does); without it the
+# run reports SKIP and the gate ignores them.
 # Re-record (same wasm and Node as CI): fetch the corpus, then
 #   page-gap-gate.py run --wasm <measure.wasm> --out r.tsv && page-gap-gate.py record r.tsv
 # page	ratio	status	expect
@@ -12,13 +13,13 @@ an-divs-clone.html	1.763	ok	ok
 an-divs.html	1.719	ok	ok
 an-flex-clone.html	1.322	ok	ok
 an-flex.html	1.291	ok	ok
-an-flexitems-clone.html	1.351	ok	ok
+an-flexitems-clone.html	1.370	ok	ok
 an-flexitems.html	1.322	ok	ok
 an-grid-clone.html	1.326	ok	ok
 an-grid.html	1.296	ok	ok
 an-hidden-clone.html	1.316	ok	ok
 an-hidden.html	1.533	ok	ok
-an-hiddenattr-clone.html	1.108	ok	ok
+an-hiddenattr-clone.html	1.083	ok	ok
 an-hiddenattr.html	1.153	ok	ok
 an-hiddenblock-clone.html	1.330	ok	ok
 an-hiddenblock.html	1.300	ok	ok
@@ -29,7 +30,7 @@ bigpage.html	1.182	ok	ok
 dashboard	1.278	ok	ok
 dashboard.html	1.078	ok	ok
 effects.html	1.032	ok	ok
-esphome-v1	1.309	ERR	ok
+esphome-v1	1.223	ok	ok
 form.html	0.978	ok	under
 gen-ablock-2000.html	1.392	ok	ok
 gen-ablock-4000.html	1.366	ok	ok
@@ -253,7 +254,7 @@ syn-words4.html	1.473	ok	ok
 syn-words64.html	1.105	ok	ok
 syn-words8.html	1.350	ok	ok
 syn-wstext.html	2.174	ok	ok
-tasmota	1.316	ERR	ok
+tasmota	1.409	ok	ok
 textpage.html	1.305	ok	ok
 tx-alpha20.html	1.448	ok	ok
 tx-nowrap64k.html	1.060	ok	ok
