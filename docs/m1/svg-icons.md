@@ -47,7 +47,7 @@ The MDI-style paths in `testpages/icons.html` are from the Material Icons set (A
 
   | page | file bytes | engine peak delta | settled (held) delta |
   |---|---|---|---|
-  | 12 icons | 3,234 | +42,144 | +14,488 (1.2 KB each) |
+  | 12 icons | 3,534 | +42,144 | +14,488 (1.2 KB each) |
   | logo with gradients | 1,675 | +86,227 | +7,703 |
   | map, 300 paths | 151,279 | +348,876 | +170,353 |
   | `svg-files.html` (all of them, 16 images) | 179 KB | +450,668 | +190,524 |
