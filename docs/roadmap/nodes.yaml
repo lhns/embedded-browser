@@ -3634,7 +3634,7 @@
   kind: "experiment"
   state: "done"
   outcome: "unrated"
-  evidence: ["PR #139", "PR #141", "PR #144", "PR #145", "PR #148", "docs/js/runtime-strings.md", "docs/js/flash-code.md", "docs/js/ha-stock-real-host.md"]
+  evidence: ["PR #139", "PR #141", "PR #144", "PR #145", "PR #148", "PR #153", "docs/js/runtime-strings.md", "docs/js/flash-code.md", "docs/js/ha-stock-real-host.md"]
   verdict_quote: ""
   headline: "Strings 2.84 / 3.19 MB at the peak (125 / 500 entities); three designs built, -0.55 / -0.75 MB together"
   depends_on: ["js-code-census-measured"]
@@ -3642,7 +3642,7 @@
   lane: "host"
   start: 2026-12-07
   end: 2026-12-08
-  folded: ["Census and ranked designs, docs only (2026-12-07, commit 4f8c7ee)", "JSON.parse strings sized when made: -0.32 / -0.43 MB at the peak (2026-12-07, commit d4ad0ed)", "Host string copies: constructed-sheet rules read back from the engine, listener types as atoms: -0.15 / -0.19 MB, floors one step lower (2026-12-08, commit 917a391)", "Values reuse an equal atom's string: -0.08 / -0.13 MB on top of the rest; also fixes in-place concatenation editing an atom's string (2026-12-08, commit be69bce)", "Atom concatenation fix split out as PR #148, closed, superseded by PR #145 (2026-12-08, session record)"]
+  folded: ["Census and ranked designs, docs only (2026-12-07, commit 4f8c7ee)", "JSON.parse strings sized when made: -0.32 / -0.43 MB at the peak (2026-12-07, commit d4ad0ed)", "Host string copies: constructed-sheet rules read back from the engine, listener types as atoms: -0.15 / -0.19 MB, floors one step lower (2026-12-08, commit 917a391)", "Values reuse an equal atom's string: -0.08 / -0.13 MB on top of the rest; also fixes in-place concatenation editing an atom's string (2026-12-08, commit be69bce)", "Atom concatenation fix split out as PR #148, closed, superseded by PR #145 (2026-12-08, session record)", "JSON strings of non-ASCII and escaped text sized exactly; length limit; memory-report double count (PR #153) (2026-12-08, commit a1ff6f0)"]
   overview: true
   plain: "Pages create text strings while they run; this found what they are, then shrank them in three ways."
   notes: "PR #139 (docs/js/runtime-strings.md) is the census, on ha-fit's composed configuration at the P4 caps, device-like. At the peak, 125 / 500 entities: strings 2.84 / 3.19 MB; values 1.64 / 1.94 MB, of which JSON.parse 0.58 / 0.85 and code constants 0.50; atoms 1.14 / 1.20 MB. Measured zero: 16-bit narrowing, ropes, slices, number-to-string. Designs ranked, then built by the owner's choice: PR #141 (JSON strings sized when made), PR #144 (host copies; changes CSSStyleSheet cssText to the engine's serialized form with js-shadow-dom, third fork bump) and PR #145 (an equal atom's string is shared; lookup only). The census also found the wasm32 yardstick built without NDEBUG (see ci-ha-fit-device-build). PR #148 was closed for #145. Floors after #145: 24.5 / 25.5 MB. Speed unchanged (cross-p4 within 0.8 %)."
@@ -3833,6 +3833,7 @@
   start: 2026-12-04
   end: 2026-12-07
   folded: ["Glyph term, longest-block term, long-line term, detached-element charge, GC retry before refusal (2026-12-07, PR #131)"]
+  qualified_by: ["eng-defect-estimate-below-real"]
   overview: false
   plain: "The page memory budget now never charges a page less than its bytes: no page of 130 test and corpus pages is charged below its size; a garbage collection runs before a script write is refused."
   notes: "PR #131 closes the under-counts the page-gap sweep found: a glyph term and a saturating scan, one text walk per check, spare slab slots charged as they grow, and a garbage collection before refusing a write (rate-limited). The honest charge raises the Home Assistant page_heap floor on main to 26.5 MB at 125 entities and 28.0 MB at 500 (main before: 26.0 / 27.0). Known gaps are listed under \"Not done\" in docs/js/budget-gap.md. Its cost: slower page cuts in the QEMU speed baseline (see plat-decide-raise-cut-baseline). Done when: the synthetic shapes stay charged at least their bytes and the memory gate passes (met)."
@@ -4127,9 +4128,123 @@
   title: "Make the memory estimate more accurate"
   track: "eng"
   kind: "feature"
+  state: "done"
+  outcome: "unrated"
+  evidence: ["PR #131", "PR #128", "PR #151", "branch budget-accuracy"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: 2026-12-08
+  folded: []
+  overview: false
+  plain: "The page memory estimate charges more than the real use, so boards must reserve about 1.5 MB more than they need."
+  notes: "The budget floor sits about 1.5 MB above the real peak. Known causes: script-built boxes charged 1.7-2.5 times their bytes (about 1 MB); DOM wrappers charged 186 B against 72 B real; script-written text uncharged for layout and glyphs until the next cut check (the one known under-count). The rule stays: never below the real bytes on the 130-page sweep. The owner approved it as the next item. Done when: the floors drop toward the real peak and the 130-page sweep shows no charge below real bytes. Result in PR #151: the Home Assistant floors went 24.5 -> 24.0 and 25.5 -> 24.5 MB; Blitz anonymous blocks are now charged; set_text is all-or-nothing again. 10 sweep pages remain under 1.00 (small fonts, scroll.html, 6 000 rules, form.html); they are listed in tools/measure/page-gap-ratios.tsv once #154 merges; see eng-defect-estimate-below-real."
+
+- id: "eng-webp-images"
+  title: "Show WebP images"
+  track: "eng"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["docs/m1/streaming-and-images.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["eng-image-b1b-scaled-decode"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: ""
+  folded: []
+  overview: false
+  plain: "Many sites serve WebP pictures, and today they do not show; this adds a WebP decoder."
+  notes: "Many sites serve WebP (Wikipedia among them). Today WebP is undecodable (docs/m1/streaming-and-images.md lists SVG and WebP as undecodable), so those images do not show. Add a WebP decoder, ideally scaled at decode like JPEG. Flash cost on the P4 and S3 must fit the 12 MiB budget; the P4 image is about 7.2 MiB today. Done when: WebP images on the corpus and on real pages show on host and P4, within the flash budget."
+
+- id: "eng-avif-images"
+  title: "Show AVIF images"
+  track: "eng"
+  kind: "feature"
+  state: "parked"
+  outcome: "unrated"
+  evidence: ["docs/m1/streaming-and-images.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["eng-image-b1b-scaled-decode"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: ""
+  folded: []
+  overview: false
+  plain: "AVIF pictures are common on modern sites but their decoders are large, so the flash cost comes first."
+  notes: "AVIF is common on modern sites, but decoders are large. Measure the flash cost on the P4 and S3 first, then decide. Done when: the flash cost is measured and the owner decides to build or drop it."
+
+- id: "plat-desktop-browser"
+  title: "Desktop browser for Windows and Linux"
+  track: "plat"
+  kind: "feature"
   state: "in-progress"
   outcome: "unrated"
-  evidence: ["PR #131", "PR #128", "branch budget-accuracy"]
+  evidence: ["branch desktop-browser"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-store", "plat-one-storage-layer"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: ""
+  folded: []
+  overview: false
+  plain: "The engine is also shipped as a desktop browser with a window frame, toolbar and address bar, for Windows and Linux."
+  notes: "The owner wants the engine also shipped as a desktop browser: the OS title bar and frame, and a toolbar (back, forward, reload, address bar). Packaged in CI for Windows (zip) and Linux (tar.gz or AppImage). The store tier on disk replaces the SD card. Its pitch is the most RAM-efficient browser on PC. Branch desktop-browser. Image size limits (1 MB / 1 MP) are P4 values and get raised for the desktop. Done when: CI builds the Windows zip and the Linux package, and the browser loads pages with back, forward, reload and the address bar."
+
+- id: "eng-measured-memory-check"
+  title: "Measured memory check before layout"
+  track: "eng"
+  kind: "feature"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: ["PR #154", "docs/adr/0026"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["eng-budget-accuracy"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: ""
+  folded: []
+  overview: false
+  plain: "A second safety net reads the real heap and cuts the page when its real bytes would pass the budget."
+  notes: "PR #154 and ADR 0026: a second safety net that reads the real heap before layout and cuts the page when real bytes would pass the budget. The owner decided it on 2026-12-08 after the estimate kept being refuted. Done when: PR #154 is merged and the page-gap CI gate passes."
+
+- id: "plat-p4-page-budget"
+  title: "Real page budget for the P4"
+  track: "plat"
+  kind: "feature"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: ["branch p4-page-heap"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["plat-web-features-in-p4-firmware"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: ""
+  folded: []
+  overview: false
+  plain: "The P4 board gets a page memory budget sized to its real free memory, so large pages load on the board."
+  notes: "The P4 firmware uses the default 9 MB page_heap, so large pages such as the Home Assistant yardstick do not load at all on the real board. The owner approved about 26 MB, derived from the free PSRAM measured after boot, Wi-Fi and TLS. It goes together with evicting JS bodies only when less than 4 MB is free (owner-approved; today it evicts whenever the JS heap is over half its limit). Branch p4-page-heap. Done when: the P4 firmware uses the larger budget and the yardstick page loads on the board."
+
+- id: "eng-defect-starved-pages-hang"
+  title: "Starved pages never finish"
+  track: "eng"
+  kind: "defect"
+  state: "next"
+  outcome: "unrated"
+  evidence: []
   verdict_quote: ""
   headline: ""
   depends_on: []
@@ -4139,6 +4254,62 @@
   end: ""
   folded: []
   overview: false
-  plain: "The page memory estimate charges more than the real use, so boards must reserve about 1.5 MB more than they need."
-  notes: "The budget floor sits about 1.5 MB above the real peak. Known causes: script-built boxes charged 1.7-2.5 times their bytes (about 1 MB); DOM wrappers charged 186 B against 72 B real; script-written text uncharged for layout and glyphs until the next cut check (the one known under-count). The rule stays: never below the real bytes on the 130-page sweep. The owner approved it as the next item. Done when: the floors drop toward the real peak and the 130-page sweep shows no charge below real bytes."
+  plain: "With too small a memory budget, a large page sometimes runs for many minutes instead of ending cut or refused."
+  notes: "With too small a budget, the Home Assistant yardstick sometimes runs past 15 to 30 minutes instead of ending cut or refused. It also happens on main, so it predates #154. Done when: a starved page always ends within a bounded number of steps, with a test."
 
+- id: "eng-defect-paint-scratch"
+  title: "Painting needs unestimated scratch"
+  track: "eng"
+  kind: "defect"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["docs/js/budget-gap.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: ""
+  folded: []
+  overview: false
+  plain: "Drawing a page briefly needs much more memory than the estimate counts."
+  notes: "Eight script-made 16 KB text fields peaked at 17.5 MB during one render against 8.6 MB held afterwards; the estimate does not cover paint's passing peak. Source: docs/js/budget-gap.md, section 'Two layers'. Done when: the estimate covers the paint peak, or a measured check catches it."
+
+- id: "eng-defect-field-values-uncounted"
+  title: "Text field values not counted"
+  track: "eng"
+  kind: "defect"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #151"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["eng-budget-accuracy"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: ""
+  folded: []
+  overview: false
+  plain: "The text inside form fields is not charged to the page budget, so such pages use more memory than estimated."
+  notes: "A text field's value or placeholder is not charged: a 64 KB value measures 10.31 MB and is charged 0.012 MB. Other holes in the write-time text bound (WriteBound), from the #151 review: a write into a display:none element that is later shown (+11.4 MB); moving connected text into another block (+3.1 MB); remove subtracting hidden or nested text (+2.8 MB); fragment siblings joining into one long line (+3.0 MB). Done when: each hole is charged or closed, with a test."
+
+- id: "eng-defect-estimate-below-real"
+  title: "Estimate too low on some pages"
+  track: "eng"
+  kind: "defect"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: ["PR #151", "PR #154"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["eng-budget-accuracy"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: ""
+  folded: []
+  overview: false
+  plain: "A larger test found some pages whose real memory use is above the estimate."
+  notes: "The earlier claim that no page is under held only for the pages tested then. A larger 300-page sweep found 10 under (worst 0.61), and the review found more. The CI page-gap gate (#154) now tracks them. Qualifies js-fix-memory-under-counts."
