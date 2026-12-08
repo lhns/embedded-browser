@@ -49,6 +49,9 @@ fn run() {
         strip_margin: p4_budget::STRIP_MARGIN,
         limits: Limits {
             page_heap: p4_budget::PAGE_HEAP,
+            script_bytes: p4_budget::SCRIPT_BYTES,
+            subresource_bytes: p4_budget::SUBRESOURCE_BYTES,
+            subresources: p4_budget::SUBRESOURCES,
             ..Limits::default()
         },
         ..Config::default()

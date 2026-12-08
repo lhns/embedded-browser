@@ -188,14 +188,20 @@ By owner decision of 2026-12-08 this replaces the estimate above as the P4's bud
 | TLS, up to 4 connections | −0.13 | QEMU: +33.1 to 34.6 KB PSRAM peak per HTTPS fetch, freed after |
 | lwIP pbufs and esp-hosted queues in PSRAM | −0.20 | estimate; QEMU uses OpenCores Ethernet, no esp-hosted |
 | **free for the engine** | **29.39** | |
-| strip cache, screen only (`strip_margin` 0) | −1.25 | `Config::strip_cache_bytes` (3.8 at the default 600 rows) |
+| strip cache, screen only (`strip_margin` 0) | −1.25 | `Config::strip_cache_bytes` (3.63 at the default 600 rows) |
 | on-screen keyboard while shown | −0.47 | 1024x240 RGB565 and a row |
 | engine's fixed part outside `page_heap` | −0.50 | 0.40 measured on wasm32 (docs/js/budget-gap.md); ADR 0026 takes 512 KB |
 | **left for `page_heap`** | **27.17** | |
 | margin | −1.17 | TLSF's per-block cost and part of its holes |
 | **`page_heap`** | **26.00** | |
 
-- **Home Assistant at 26:** its floors are 24 / 24.5 at 125 / 500 entities; at 26 its device peak is 24.09 / 25.05 MB, strips and fixed part included, and a tap reads 153 / 338 bodies again (docs/js/lazy-functions.md, "When bodies are evicted"). Its other limits (`script_bytes` 2 MB and more subresources, docs/js/ha-fit.md) are not raised here.
+- **Home Assistant at 26:** its floors are 24 / 24.5 at 125 / 500 entities; at 26 its device peak is 24.09 / 25.05 MB, strips and fixed part included, and a tap reads 153 / 338 bodies again (docs/js/lazy-functions.md, "When bodies are evicted"). With the P4's other limits below in place of the yardstick's (2 MB, 2 MB, 2 000), the same runs give the same nodes, reads and peaks, refused 0, problems 0.
+- **The other limits** (`p4_budget.rs`), derived from the budget rather than from Home Assistant:
+  - `script_bytes` 1 MiB: compiling a module peaks at 10.4 to 11.3 times its source in the JS heap (Home Assistant's 618 and 450 KB modules, lazy, 64-bit count), about 13 times with the response and the source string, so one script at the cap compiles within half of 26 MiB. The core's 512 KB refuses Home Assistant's `app.js` (618 KB).
+  - `subresource_bytes` 512 KiB (the core's): a stylesheet costs 6 to 16 times its bytes (1.1 to 1.3 KB a rule at 80 to 180 B a rule, docs/m1/heap.md), so a sheet at the cap takes up to about a third of the budget.
+  - `subresources` 384: the core's 128 for 9 MB, scaled by 26 / 9. They count `<script src>`, stylesheets, images and fonts, not imported modules (Home Assistant's 134 modules do not count).
+  - `js_heap` stays 1.5 MB: it reserves room before scripts start and caps classic and entry-module sources, not imported ones.
+- **A strip margin above 0** costs its bands out of the same PSRAM: 200 rows above and below make the cache 33 bands of 64 KiB, 2.06 MiB (+0.81), which leaves 26.36 for `page_heap` and the margin, so `page_heap` would go to 25 MiB to keep the margin (Home Assistant at 500 entities then reads 665 bodies a tap instead of 338); 100 rows: 1.63 MiB (+0.38), `page_heap` 25.5; the default 600: 3.63 MiB (+2.38), `page_heap` 23.5, under Home Assistant's floors.
 - **The margin is not a fragmentation guarantee for any page.** On Home Assistant TLSF's per-block cost is 0.3–0.4 MB and its holes put the address-space high-water about 1.1 MB above the TLSF peak (docs/js/ha-fit.md), about 1.5 in all: more than the 1.17 margin. Home Assistant fits because its bytes at 26 peak at 24.1 / 25.1 MB with the per-block cost, under the budget; a page whose bytes filled all 26 MB could overshoot by about 0.3. The measured check of ADR 0026 holds the bytes, not the holes.
 - **QEMU** (CI `real-p4`, `p4-qemu-browser`): internal RAM 79 KB used of 588 after the TLS fetches; the dashboard loads and renders with the new budget.
 - **Not measured** until a board runs the real image (H1, roadmap `plat-p4-psram-ceiling`): esp-hosted's PSRAM, the frame buffer, the real PSRAM probe. If a board shows less free PSRAM, lower `PAGE_HEAP` by the difference.
