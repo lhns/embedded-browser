@@ -1349,8 +1349,8 @@ pub(crate) struct WriteBound {
     /// and the most any grew.
     blocks: IdMap<NodeId, isize>,
     most: isize,
-    /// Bytes of long lines charged per text node rewritten since the reset: a node rewritten
-    /// again is charged only what its lines grew.
+    /// Bytes of long lines charged per text node written or moved into one since the reset: a
+    /// node written again, or moved back, is charged only what its lines grew.
     lines: IdMap<NodeId, usize>,
     fonts: FontGlyphs,
     /// Whether the page shows a glyph (the raster base is charged).
@@ -1437,7 +1437,9 @@ impl WriteBound {
             run_next_to(doc, left, ctx.wrap, true),
             run_next_to(doc, right, ctx.wrap, false),
         );
-        let bound = self.bytes(&ctx, text, text.len() as isize, l, r, Some(node));
+        // A moving node is keyed so that its lines count once; a new one joins once anyway.
+        let key = counted.then_some(node);
+        let bound = self.bytes(&ctx, text, text.len() as isize, l, r, key);
         bound.saturating_sub(if counted { weight(text.len()) } else { 0 })
     }
 
@@ -1588,13 +1590,15 @@ impl WriteBound {
         }
         let long = long_bytes(text.as_bytes(), ctx.wrap, left, right);
         let long = match node {
-            Some(id) => {
+            // Only nodes in long lines get an entry: a flood of short text nodes would hold
+            // one each (8 000 held 0.26 MB on wasm32).
+            Some(id) if long > 0 => {
                 let seen = self.lines.entry(id).or_default();
                 let more = long.saturating_sub(*seen);
                 *seen = (*seen).max(long);
                 more
             }
-            None => long,
+            _ => long,
         };
         bound = bound.saturating_add(LONG_LINE.saturating_mul(long));
         if let Some(key) = ctx.font {
