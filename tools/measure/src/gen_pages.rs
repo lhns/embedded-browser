@@ -296,11 +296,11 @@ pub(crate) fn webp_page() -> PathBuf {
         };
         let mut out = Vec::new();
         let mut encoder = image_webp::WebPEncoder::new(&mut out);
-        encoder.set_params(image_webp::EncoderParams {
-            use_lossy: lossy,
-            lossy_quality: 75,
-            ..Default::default()
-        });
+        // `EncoderParams` is non-exhaustive.
+        let mut params = image_webp::EncoderParams::default();
+        params.use_lossy = lossy;
+        params.lossy_quality = 75;
+        encoder.set_params(params);
         encoder.encode(&pixels, w, h, color).expect("encode webp");
         assert!(out.len() < 1 << 20, "{name} is over the image byte cap");
         std::fs::write(dir.join(name), out).expect("write webp");
