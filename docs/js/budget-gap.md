@@ -240,6 +240,10 @@ Composed configuration, names in the record on, NDEBUG; the search in 0.5 MB ste
 - **What is left.** The total holds the JS slack (1.00 MB), two copies of the longest string that crossed the facade (0.06) and the note's room (0.09), deliberately; the live bytes hold the strips (1.19) and the engine's fixed part (0.40), which the total leaves out. The page side is still charged about 1.5 MB above its bytes at 125 entities (layout, script charge and rules 7.37 MB against about 5.9 measured). Most of it is boxes without text (`BOX`), constructed sheets at `RULE_COST` a selector, and whitespace text nodes; the corpus pages keep those weights where they are.
 - The write bound refuses no write of HA's at the new floors: its text is short, in blocks that grow little, and mostly in fonts already shown.
 
+### The cut check's cost
+
+The text walks now know which text comes right after text. A first version looked each child up once more to find out, and the QEMU speed gate saw textpage's `cut_us` at 18 311 against the 15 358 baseline (+19 %). Now a text node or comment marks the next item on the walk's stack, which is its next sibling (it has no children of its own), and the element checks compare atoms. Cross-p4, QEMU instruction counts, `cut_us` against main at the same base (`be69bce`): textpage 15 357 → 13 384, article 3 384 → 3 294, links 980 → 855, bigpage 26 313 → 25 935, dashboard 341 → 299, effects 122 → 110; `load_us` within 2 % of main on every page. The facade's bound runs on script writes, not in the check.
+
 ### Side effects
 
 - `a_log_grown_by_inner_html_in_one_call_is_charged_as_written_at_once` writes 140 lines, not 200: each line's layout (about 6 KB) is charged when it is written, beside the old copy the write replaces.
