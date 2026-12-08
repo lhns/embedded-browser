@@ -31,12 +31,14 @@ flowchart TB
     plat_decide_raise_cut_baseline{{"✔ Raise the page-cut<br/>speed baseline"}}
     plat_decide_shadow_dom_speed_cost{{"✔ Accept the Shadow<br/>DOM speed cost"}}
     plat_shadow_dom_speed["✔ Shadow DOM speed on<br/>plain pages"]
+    plat_p4_page_budget["▶ Real page budget for<br/>the P4"]
     plat_h1_p4_gate[/"⛔ First test on an<br/>ESP32-P4 board"/]
     plat_h2_s3_gate[/"⛔ First test on an<br/>ESP32-S3 board"/]
     plat_m2_p4_firmware["⛔ Browser firmware for<br/>the ESP32-P4"]
     plat_m3_s3_firmware["⛔ Browser firmware for<br/>the ESP32-S3"]
     plat_one_storage_layer["✔ One storage layer,<br/>SD then flash"]
     plat_p4_code_store["⛔ Compiled-code store<br/>on the P4"]
+    plat_desktop_browser["▶ Desktop browser for<br/>Windows and Linux"]
     plat_p4_malloc_threshold[/"⛔ P4 malloc threshold<br/>on hardware"/]
     plat_defect_p4_qemu_alloc_abort>"⚠ Unexplained 64 MB<br/>allocation abort"]
     plat_epd_e5_s3_qemu["○ E-paper estimates on<br/>S3 emulator"]
@@ -71,19 +73,21 @@ flowchart TB
     plat_web_features_in_p4_firmware ~~~ plat_decide_shadow_dom_speed_cost
     plat_decide_raise_cut_baseline ~~~ plat_decide_shadow_dom_speed_cost
     plat_decide_shadow_dom_speed_cost ~~~ plat_shadow_dom_speed
+    plat_decide_shadow_dom_speed_cost ~~~ plat_p4_page_budget
     plat_decide_shadow_dom_speed_cost ~~~ plat_h1_p4_gate
-    plat_decide_shadow_dom_speed_cost ~~~ plat_h2_s3_gate
-    plat_shadow_dom_speed ~~~ plat_m2_p4_firmware
-    plat_h1_p4_gate ~~~ plat_m3_s3_firmware
-    plat_h2_s3_gate ~~~ plat_one_storage_layer
-    plat_m2_p4_firmware ~~~ plat_p4_code_store
-    plat_m3_s3_firmware ~~~ plat_p4_malloc_threshold
-    plat_one_storage_layer ~~~ plat_defect_p4_qemu_alloc_abort
-    plat_p4_code_store ~~~ plat_epd_e5_s3_qemu
+    plat_shadow_dom_speed ~~~ plat_h2_s3_gate
+    plat_p4_page_budget ~~~ plat_m2_p4_firmware
+    plat_h1_p4_gate ~~~ plat_m2_p4_firmware
+    plat_h2_s3_gate ~~~ plat_m3_s3_firmware
+    plat_m2_p4_firmware ~~~ plat_one_storage_layer
+    plat_m3_s3_firmware ~~~ plat_p4_code_store
+    plat_one_storage_layer ~~~ plat_desktop_browser
+    plat_one_storage_layer ~~~ plat_p4_malloc_threshold
+    plat_p4_code_store ~~~ plat_defect_p4_qemu_alloc_abort
+    plat_desktop_browser ~~~ plat_epd_e5_s3_qemu
     plat_p4_malloc_threshold ~~~ plat_epd_e6_fastepd_backend
-    plat_defect_p4_qemu_alloc_abort ~~~ plat_epd_e6_fastepd_backend
-    plat_epd_e5_s3_qemu ~~~ plat_epd_e7_power
-    plat_epd_e6_fastepd_backend ~~~ plat_epd_hardware_gate
+    plat_defect_p4_qemu_alloc_abort ~~~ plat_epd_e7_power
+    plat_epd_e5_s3_qemu ~~~ plat_epd_hardware_gate
     plat_epd_e6_fastepd_backend ~~~ plat_spi_panel_hardware_check
     plat_epd_e7_power ~~~ plat_defect_p4_tls_internal_ram
     plat_epd_hardware_gate ~~~ plat_p4_psram_ceiling
@@ -97,9 +101,11 @@ flowchart TB
     plat_decide_flash_budget --> plat_web_features_in_p4_firmware
     plat_web_features_in_p4_firmware --> plat_decide_shadow_dom_speed_cost
     plat_decide_shadow_dom_speed_cost --> plat_shadow_dom_speed
+    plat_web_features_in_p4_firmware --> plat_p4_page_budget
     plat_h1_p4_gate --> plat_m2_p4_firmware
     plat_h2_s3_gate --> plat_m3_s3_firmware
     plat_one_storage_layer --> plat_p4_code_store
+    plat_one_storage_layer --> plat_desktop_browser
     plat_p4_speed_emulated --> plat_p4_malloc_threshold
     plat_h1_p4_gate --> plat_p4_malloc_threshold
     plat_epd_e2_refresh_model --> plat_epd_e5_s3_qemu
@@ -129,6 +135,7 @@ flowchart TB
     class plat_boards_p4_first,plat_decide_flash_budget,plat_decide_raise_cut_baseline,plat_decide_shadow_dom_speed_cost decided
     class plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,plat_defect_esp_panel_unsafe_new,plat_defect_esp_spi_bounce,plat_defect_s3_flash_store_reboot succ
     class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_s3_font_subset,plat_design_epaper,plat_epd_e1_pixel_format,plat_epd_e2_refresh_model,plat_epd_e3_page_flip,plat_epd_e4_sim_panel,plat_espnet_block_private,plat_firmware_as_shipped,plat_web_features_in_p4_firmware,plat_shadow_dom_speed,plat_one_storage_layer unrated
+    class plat_p4_page_budget,plat_desktop_browser inprog
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_code_store,plat_p4_malloc_threshold,plat_epd_e6_fastepd_backend,plat_epd_e7_power,plat_spi_panel_hardware_check,plat_p4_psram_ceiling,plat_real_firmware_bringup blocked
     class plat_defect_p4_qemu_alloc_abort,plat_defect_p4_tls_internal_ram finding
     class plat_epd_e5_s3_qemu next
@@ -179,6 +186,8 @@ flowchart TB
 | `plat-shadow-dom-speed` | Shadow DOM speed on plain pages | feature | host | done | unrated | 2026-12-04 | 2026-12-07 | plat-web-features-in-p4-firmware, plat-decide-shadow-dom-speed-cost |  |  |  | PR #121; PR #132 |
 | `plat-decide-raise-cut-baseline` | Raise the page-cut speed baseline | owner-decision | owner | done | n/a | 2026-12-05 | 2026-12-05 | js-fix-memory-under-counts |  |  |  | owner decision 2026-12-05 |
 | `plat-decide-shadow-dom-speed-cost` | Accept the Shadow DOM speed cost | owner-decision | owner | done | n/a | 2026-12-07 | 2026-12-07 | plat-web-features-in-p4-firmware |  |  |  | PR #121; PR #132 |
+| `plat-desktop-browser` | Desktop browser for Windows and Linux | feature | host | in-progress | unrated | 2026-12-08 |  | js-store, plat-one-storage-layer |  |  |  | branch desktop-browser |
+| `plat-p4-page-budget` | Real page budget for the P4 | feature | host | in-progress | unrated | 2026-12-08 |  | plat-web-features-in-p4-firmware |  |  |  | branch p4-page-heap |
 
 ### Details per node
 
@@ -222,6 +231,8 @@ flowchart TB
 | `plat-shadow-dom-speed` | Shadow DOM speed on plain pages |  |  | Turning Shadow DOM on slows pages that do not use it by a few percent; the cost is small and what is left needs a fork of the style engine, so the owner decides whether to accept it. | PR #121 restored the cut to parity. A per-node flag in the Blitz fork (PR #132, closed) changed nothing. The residual is style +1-9 % and parse +2-3 % on pages without shadow roots, from compiler code layout in Stylo generic code; a Stylo fork would buy about a third to a half of the style residual (an estimate). The owner accepted the residual (plat-decide-shadow-dom-speed-cost). |  |  |  |  |
 | `plat-decide-raise-cut-baseline` | Raise the page-cut speed baseline |  |  | The owner agreed to let the emulated page-cut time on the article, links and text-page tests rise, because charging memory honestly matters more than 2 to 20 ms per page load. | Decided 2026-12-05, paraphrased: raise the QEMU cut_us baseline for article, links and textpage; an honest memory charge matters more than 2-20 ms per load. Follows from js-fix-memory-under-counts (PR #131). |  |  |  |  |
 | `plat-decide-shadow-dom-speed-cost` | Accept the Shadow DOM speed cost |  |  | Decide whether to live with pages that do not use Shadow DOM being a few percent slower to style and parse, or to fork the style engine to win back a third to a half of it. | The owner accepted the residual (style +1-9 %, parse +2-3 % on pages without shadow roots). No Stylo fork. |  |  |  |  |
+| `plat-desktop-browser` | Desktop browser for Windows and Linux |  |  | The engine is also shipped as a desktop browser with a window frame, toolbar and address bar, for Windows and Linux. | The owner wants the engine also shipped as a desktop browser: the OS title bar and frame, and a toolbar (back, forward, reload, address bar). Packaged in CI for Windows (zip) and Linux (tar.gz or AppImage). The store tier on disk replaces the SD card. Its pitch is the most RAM-efficient browser on PC. Branch desktop-browser. Image size limits (1 MB / 1 MP) are P4 values and get raised for the desktop. Done when: CI builds the Windows zip and the Linux package, and the browser loads pages with back, forward, reload and the address bar. |  |  |  |  |
+| `plat-p4-page-budget` | Real page budget for the P4 |  |  | The P4 board gets a page memory budget sized to its real free memory, so large pages load on the board. | The P4 firmware uses the default 9 MB page_heap, so large pages such as the Home Assistant yardstick do not load at all on the real board. The owner approved about 26 MB, derived from the free PSRAM measured after boot, Wi-Fi and TLS. It goes together with evicting JS bodies only when less than 4 MB is free (owner-approved; today it evicts whenever the JS heap is over half its limit). Branch p4-page-heap. Done when: the P4 firmware uses the larger budget and the yardstick page loads on the board. |  |  |  |  |
 
 ### Folded items per node
 

@@ -71,7 +71,14 @@ gantt
     Password fields show their text :eng_defect_password_in_clear, 2026-12-03, 2026-12-03
     SVG through Blitz, measured :eng_svg_blitz_measured, 2026-12-03, 2026-12-03
     Cut descends into shadow trees :eng_cut_into_shadow_trees, 2026-12-04, 2026-12-04
-    Make the memory estimate more accurate :active, eng_budget_accuracy, 2026-12-08, 2026-12-08
+    Make the memory estimate more accurate :eng_budget_accuracy, 2026-12-08, 2026-12-08
+    Show WebP images :eng_webp_images, 2026-12-08, 2026-12-08
+    Show AVIF images :eng_avif_images, 2026-12-08, 2026-12-08
+    Measured memory check before layout :active, eng_measured_memory_check, 2026-12-08, 2026-12-08
+    Starved pages never finish :eng_defect_starved_pages_hang, 2026-12-08, 2026-12-08
+    Painting needs unestimated scratch :eng_defect_paint_scratch, 2026-12-08, 2026-12-08
+    Text field values not counted :eng_defect_field_values_uncounted, 2026-12-08, 2026-12-08
+    Estimate too low on some pages :active, eng_defect_estimate_below_real, 2026-12-08, 2026-12-08
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     Smaller font set on the ESP32-S3 :plat_s3_font_subset, 2026-12-01, 2026-12-01
@@ -97,6 +104,8 @@ gantt
     Shadow DOM speed on plain pages :plat_shadow_dom_speed, 2026-12-04, 2026-12-07
     Raise the page-cut speed baseline :plat_decide_raise_cut_baseline, 2026-12-05, 2026-12-05
     Accept the Shadow DOM speed cost :plat_decide_shadow_dom_speed_cost, 2026-12-07, 2026-12-07
+    Desktop browser for Windows and Linux :active, plat_desktop_browser, 2026-12-08, 2026-12-08
+    Real page budget for the P4 :active, plat_p4_page_budget, 2026-12-08, 2026-12-08
     section js - JavaScript
     No JavaScript in v1 :js_no_js_in_v1, 2026-11-27, 2026-11-27
     Run corpus scripts in QuickJS :js_host_spike, 2026-11-27, 2026-11-27
