@@ -840,6 +840,9 @@ impl DomFacade<'_> {
         let (was, cost, written) = self.measure(id);
         // Text on both sides becomes adjacent: the next check charges the second.
         let gap = self.gap_unit(id);
+        if let Some(p) = node.parent.filter(|_| self.connected(id)) {
+            self.st.bound.remove(self.doc, p, id);
+        }
         self.doc.mutate().remove_node(id);
         self.st.fresh += gap;
         self.st.roots.push(id);
@@ -1046,7 +1049,14 @@ impl DomFacade<'_> {
             self.st.note_slot(i);
         }
         let cost: usize = new.iter().map(|&c| subtree_cost(self.doc, c)).sum();
-        if self.room_for(cost).is_err() {
+        // Connected, parsed text is not adjacent to parsed text, but may be to text around it,
+        // and its layout is bounded until the next check.
+        let laid = if detached {
+            0
+        } else {
+            cost::text_units(self.doc, id) + self.st.bound.subtree(self.doc, id, id)
+        };
+        if self.room_for(cost + laid).is_err() {
             let mut m = self.doc.mutate();
             for c in new {
                 m.remove_and_drop_node(c);
@@ -1066,10 +1076,7 @@ impl DomFacade<'_> {
         if detached {
             self.st.detached += cost;
         } else {
-            // Parsed text is not adjacent to parsed text, but may be to text around it.
-            self.st.fresh += cost.saturating_sub(2 * written)
-                + cost::text_units(self.doc, id)
-                + self.st.bound.subtree(self.doc, id, id);
+            self.st.fresh += cost.saturating_sub(2 * written) + laid;
             self.st.written_connected += written;
         }
         self.st.mutated = true;

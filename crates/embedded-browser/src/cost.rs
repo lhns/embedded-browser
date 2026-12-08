@@ -1092,9 +1092,10 @@ pub(crate) type FontGlyphs = IdMap<u64, Glyphs>;
 /// text is seen only at the next check.
 #[derive(Default)]
 pub(crate) struct WriteBound {
-    /// Bytes written into each block (its box-making element) since the reset, and the most.
-    blocks: IdMap<NodeId, usize>,
-    most: usize,
+    /// Bytes each block (its box-making element) grew by since the reset, less what left it,
+    /// and the most any grew.
+    blocks: IdMap<NodeId, isize>,
+    most: isize,
     /// Bytes of long lines charged per text node rewritten since the reset: a node rewritten
     /// again is charged only what its lines grew.
     lines: IdMap<NodeId, usize>,
@@ -1159,7 +1160,29 @@ impl WriteBound {
             run_next_to(doc, left.iter().rev(), ctx.wrap, true),
             run_next_to(doc, right.iter(), ctx.wrap, false),
         );
-        self.bytes(&ctx, text, text.len(), l, r, None)
+        self.bytes(&ctx, text, text.len() as isize, l, r, None)
+    }
+
+    /// Text that leaves connected `parent`: `node` and its subtree.
+    pub fn remove(&mut self, doc: &BaseDocument, parent: NodeId, node: NodeId) {
+        let mut bytes = 0;
+        let mut stack = vec![node];
+        while let Some(id) = stack.pop() {
+            if let Some(n) = doc.get_node(id) {
+                bytes += n.text_data().map_or(0, |t| t.content.len());
+                crate::dom::push_children(doc, n, &mut stack);
+            }
+        }
+        if bytes > 0 {
+            let block = Self::context(doc, parent).block;
+            *self.block(block) -= bytes as isize;
+        }
+    }
+
+    fn block(&mut self, block: Option<NodeId>) -> &mut isize {
+        (self.blocks)
+            .entry(block.unwrap_or(NodeId::from_u64(0)))
+            .or_default()
     }
 
     /// The bound for `text` written over the `old` bytes of connected text node `node`.
@@ -1178,7 +1201,7 @@ impl WriteBound {
             run_next_to(doc, kids[..i].iter().rev(), ctx.wrap, true),
             run_next_to(doc, kids[i + 1..].iter(), ctx.wrap, false),
         );
-        self.bytes(&ctx, text, text.len().saturating_sub(old), l, r, Some(node))
+        self.bytes(&ctx, text, text.len() as isize - old as isize, l, r, Some(node))
     }
 
     /// The bound for the text of a subtree that joins connected `parent` (its text between
@@ -1196,7 +1219,8 @@ impl WriteBound {
                 if let Some(t) = doc.get_node(k).and_then(|n| n.text_data()) {
                     let l = run_next_to(doc, kids[..i].iter().rev(), ctx.wrap, true);
                     let r = run_next_to(doc, kids[i + 1..].iter(), ctx.wrap, false);
-                    total += self.bytes(&ctx, &t.content, t.content.len(), l, r, None);
+                    total +=
+                        self.bytes(&ctx, &t.content, t.content.len() as isize, l, r, None);
                 }
             }
             crate::dom::push_children(doc, node, &mut stack);
@@ -1204,26 +1228,26 @@ impl WriteBound {
         total
     }
 
-    /// `text`, of which `grown` bytes are new, between runs of `left` and `right` bytes; `node`:
-    /// the text node rewritten, if any.
+    /// `text`, which made its block `delta` bytes longer, between runs of `left` and `right`
+    /// bytes; `node`: the text node rewritten, if any.
     fn bytes(
         &mut self,
         ctx: &Context,
         text: &str,
-        grown: usize,
+        delta: isize,
         left: usize,
         right: usize,
         node: Option<NodeId>,
     ) -> usize {
-        let mut bound = (TEXT + DRAWN) * grown;
+        let mut bound = (TEXT + DRAWN) * delta.max(0) as usize;
         // The longest block grows by at most what the block that grew most got.
-        let block = (self.blocks)
-            .entry(ctx.block.unwrap_or(NodeId::from_u64(0)))
-            .or_default();
-        *block += grown;
-        if *block > self.most {
-            bound += LONGEST_BLOCK * (*block - self.most);
-            self.most = *block;
+        let most = self.most;
+        let block = self.block(ctx.block);
+        *block += delta;
+        let block = *block;
+        if block > most {
+            bound += LONGEST_BLOCK * (block - most) as usize;
+            self.most = block;
         }
         let long = long_bytes(text.as_bytes(), ctx.wrap, left, right);
         bound += LONG_LINE
