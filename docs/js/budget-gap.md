@@ -294,7 +294,7 @@ Three passes each claimed "never below the bytes" and were refuted by new shapes
 
 - **HA (composed configuration, real Shadow DOM, NDEBUG, `ha-fit` with the reading wired in):** the floors stay **24.0 MB (125 entities) and 24.5 MB (500)**, with the same bytes as before: 22.53 / 22.81 MB at the peak (requested / device) and 22.30 at rest at 125; 23.42 / 23.71 and 23.01 at 500. Checks as before (nodes 5 996 / 6 170, refused 0, problems 0). The check never trips there: at 23.0 MB the page is refused by the estimate, as on main, with no "by measurement" line.
 - **Hung runs below the floor are not new.** Some failing caps (22.0 to 23.5 MB at 125 entities) run past `ha-fit`'s 15 minutes on a loaded host. Main does the same at 22.5 and 23.5 MB, side by side with this branch (30-minute limit); at 23.0 MB both end in about two minutes with the same 4 566 nodes and refusals. Open: a starved page that retries without end, older than this change.
-- **heap-cap (caps 12 / 18 MB, S3 4 MB):** every page passes, as on main. One page changes: `bigpage` on the P4 tier holds about its whole 9 MB budget in real bytes and is now trimmed to 637 of 640 KB (engine heap 8.95 to 8.84 MB); everything else is the same within 0.02 MB.
+- **heap-cap (caps 12 / 18 MB, S3 4 MB):** every page passes, as on main. Pages that hold about their whole budget in real bytes lose a little: `bigpage` on the P4 shows 634 of 640 KB (engine heap 8.95 to 9.02 MB: the cut and its layout), `heap-cap-pre` 92 of 93 KB; on the S3 `heap-cap-pre` 15 of 17 KB and `heap-cap-prose` 20 of 24 KB (engine heap 2.09 to 1.90 and 1.70 to 1.54 MB). Everything else is the same within 0.02 MB.
 
 ### The gate on the estimate
 
