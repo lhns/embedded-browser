@@ -410,7 +410,7 @@ fn out_of_memory_that_the_gc_takes_back_is_an_ordinary_error() {
         config,
     );
     p.advance(30);
-    assert!(p.has("out of memory"));
+    assert!(p.has("out of memory"), "{:?}", p.lines());
     assert!(!p.has("scripts stopped"), "{:?}", p.lines());
     assert!(p.info().contains(&"after".to_string()));
     assert!(p.b.host().is_running());

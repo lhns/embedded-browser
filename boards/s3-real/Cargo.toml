@@ -71,4 +71,4 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # length, an object is 40 bytes on 32-bit targets and gets no property array until its first
 # property, and the memory report counts closure variables and Map/Set records (amendments
 # 2026-12-07 and -08).
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "7d4b717ae79038e5bd6bcd153a8c7e8d52aa9908" }
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "c660791f54621451878b5fa1c4e24793e18ccf2c" }

@@ -197,8 +197,12 @@ No peak rises; the steps are arena pages (4 KB).
 
 ## Design 2's first half, built and measured: no property array without properties
 
-The owner chose the zero-property half of design 2 (2026-12-08). Fork `lhns/quickjs-ng` `c95e8ab` and `lhns/rquickjs` `7d4b717`, branches `empty-props` (ADR 0009 amendment):
-- `JS_NewObjectFromShape` allocates the property array only when the shape has properties, and for arrays (it writes their `length` at once). Otherwise `prop` is NULL.
+The owner chose the zero-property half of design 2 (2026-12-08). Fork `lhns/quickjs-ng` `4602c98` and `lhns/rquickjs` `c660791`, branches `empty-props` (ADR 0009 amendment):
+- `JS_NewObjectFromShape` allocates the property array only when the shape has properties, and for arrays (it writes their `length` at once) and errors. Otherwise `prop` is NULL.
+- **Errors keep their array:** the first CI run failed the host test `out_of_memory_that_the_gc_takes_back_is_an_ordinary_error` on Windows (4 runs in 5 locally).
+  - An out-of-memory error object was made, and then its message's property array could not be allocated, so the page logged a bare `InternalError`.
+  - Before, the array came with the object.
+  - With errors allocating at creation again, the test passed 8 of 8 runs. The page has two errors at the peak, so the saving is unchanged.
 - `add_property` allocates it with the first property, at the shape's `prop_size`, which is the size creation used to allocate. The capacity still comes from the shape (no per-object field), and the growth sequence (2, 3, 4, 6, 9, …) is unchanged.
 
 **Checked before building:**
@@ -238,13 +242,15 @@ The owner chose the zero-property half of design 2 (2026-12-08). Fork `lhns/quic
 
 **J2 corpus** (bytes, before → after): dashboard peak 272 761 → 272 001, end 269 865 → 253 473; Tasmota peak 352 797 = 352 797, end 317 117 → 333 509 (+16 KB: one arena page); ESPHome peak 272 627 =, end 268 787 → 252 395; htmx 781 167 = / 709 391 =. No peak rises.
 
-**Fork suites** (`c95e8ab`):
+**Fork suites** (`c95e8ab`; for `4602c98`, the error class added: `tests.conf` and the unit tests under ASan):
 - `tests.conf` 0 errors.
 - test262 fast: 52 known errors, in stock, forced ASan, stressed ASan and stressed `-m32` builds.
 - `empty-props-test` fails on the old code (x86-64: 120 bytes per empty object and 64 000 bytes of property arrays for 2 000 objects) and passes after (80 bytes, none). It also gives first properties to empty objects, Maps, Promises, Sets, an Array subclass, a frozen object, and an object after a delete and after a prototype change.
 - `memory-usage-test`, `object-size-test`, `json-string-test`, `lazy-record-test` and `lazy-pin-test` pass under ASan and `-m32 -malign-double`.
 
-**Speed:** `cross-p4` in CI (the PR).
+**Speed and the device** (`cross-p4`, QEMU instruction counts, main `de1e383` against the PR's first run):
+- Times are equal or lower: dashboard events 62.1 → 61.6 ms, htmx events 590.0 → 587.7 ms. Compile, run, cold compile, bytecode load and body reload are unchanged to 0.1 ms.
+- P4 peaks: dashboard 273 985 → 273 881 B, htmx 840 224 B unchanged. Ends: dashboard 271 089 → 254 697 B, htmx 729 000 → 712 608 B.
 
 ## Decisions for the owner
 
