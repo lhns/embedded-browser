@@ -172,9 +172,73 @@ The HA floor at 125 entities did not move from this (27.5 before and with the re
 
 ### Not done
 
-Script-built boxes are still charged 1.7 to 2.5 times their bytes (template clones, 8 000 attached `div`s). A separate weight for them could give back about 1 MB on HA; it was left out because the fit needs a wide set of script-built shapes and this pass already moved the weights.
+Script-built boxes are still charged 1.7 to 2.5 times their bytes (template clones, 8 000 attached `div`s). Done in the third pass below: the cause was the text unit, not the boxes.
 
 Known gaps, none new with this pass:
-- **Text a script writes** is charged without the layout and glyph terms until the next cut check, and the peak can fall inside the script run. The old term for long text had the same gap; the new terms are larger.
+- **Text a script writes** is charged without the layout and glyph terms until the next cut check, and the peak can fall inside the script run. Closed in the third pass below.
 - **GC pacing** follows meter growth, so garbage that holds DOM charge but few JS bytes is not collected after the first GC of an entry. Pacing on the charge a collection freed would be sturdier.
 - **Long-line blind spots:** flex and grid items laid out at `max-content`, `word-break: keep-all`, `::before`/`::after` content, and the font of slotted text.
+
+## Third pass: the over-charge on script-built pages (2026-12-08)
+
+The HA yardstick (NDEBUG, objects 40 bytes) passed at a `page_heap` of 24.5 / 25.5 MB at 125 / 500 entities against a TLSF peak of about 23.07 / 23.98 MB. What made the charge exceed the bytes, measured on wasm32 with `measure page-gap` (live bytes at rest, besides the empty page, outside QuickJS's heap; the wrappers' host bytes on both sides).
+
+### Short answer
+
+- **Floors (real Shadow DOM, composed configuration, names in the record, NDEBUG):** **24.5 → 23.5 MB at 125 entities, 25.5 → 24.5 MB at 500**, one search step (0.5 MB) twice. Every check holds at the new floors: probes, cards, states, nodes, the push and the dialog; refused 0, problems 0.
+- **The over-charge was the script text unit, not the boxes.** Every text node a script made carried an inline element's weight (1 610 B, 280 B for whitespace) while connected, though the layout bound already holds a text node alone in its element.
+  - Built the same tree three ways, the bytes are the same: 4 000 `div`s of one word each hold 9.24 MB parsed, 9.84 MB parsed by `innerHTML`, 9.50 MB cloned from one parsed item. Only the clones were charged the unit (6.14 MB).
+  - Now the unit goes with where text sits: a text node right after another text node (comments between do not count), whoever made it. The parse never makes such nodes; floods do. 400 B (150 B for whitespace), fitted on floods copied without their wrappers: 8 000 nodes of `x` in one element held 0.51 KB each, empty ones 0.38 KB.
+  - On HA it is 64 text nodes and 473 whitespace nodes, 0.10 MB, against 0.73 MB charged before. The script charge falls from 3.03 to 2.06 MB.
+- **No separate weight for script-built boxes.** It would charge the same tree differently by who made it, and the bytes do not differ. `BOX` (2 910 B) is high for boxes without text: 8 000 empty `div`s hold 1.02 KB each, parsed or built. A bound with a bare box and a weight per block of inline content was fitted: the corpus pages (`effects.html`, `form.html`, the inline-styled `div`s) hold the bare box at 2 685 B or more with the counts the walk has, which gives HA (694 boxes, 306 blocks of inline content) nothing. Not taken.
+- **Wrappers keep 186 B.** Measured, the host holds 145 to 164 B a wrapper (the same detached tree with and without a wrapper per node, 1 000 to 14 000 nodes, `wa-`/`wb-` pages): the class cell (about 80 B), the entry in the host's id map and in its anchor's member list. The 186 is the cell plus both entries with the room their containers keep when they grow (a map at 7/16 load after a resize, a list after it doubles): about 193 B at the worst moment. Lowering it means charging the containers' real capacity as they grow; it would give back about 0.15 MB on HA. Recommended, not built.
+- **Text a script writes is charged a bound on its layout when it is written** (`cost::WriteBound`), until the next check counts it. Without it, a 64 KB word set into a laid-out `div` was charged 0.25 MB by the facade and 11.6 MB by the check after the script (`text_a_script_writes_is_charged_its_layout_before_the_next_check`, which fails without the bound). The bound, per write:
+  - the text weight and the drawn glyphs per byte that the text grew;
+  - the longest block's growth, as the most any one block grew since the check (net of the text that left it), so many small writes to many blocks are not added up;
+  - the long lines the text makes with the runs of text next to it (its own runs over 256 B, and its first and last runs with its neighbours'), once per node;
+  - the glyphs its font has not shown, against the glyphs the check counted (and the raster base if the page showed none).
+  Text under `display: none` and in `script`, `style`, `template` and the like is not bounded. A recount (`settle`) resets the bound and bounds the subtrees that have no styles yet.
+  - **What it does not see:** a font or `white-space` that an element's own styles give it before its first style pass (the bound takes its nearest styled ancestor's), and runs that continue across an inline element (an element counts as a break). Both are counted at the next check.
+- **Under-counts the wider sweep found on main, fixed here:** text fields (8 000 `input`s 0.55), `::before`/`::after` (0.92) and list items (`details` 0.96). An editor weight (2 700 B beside the box), `PSEUDO` 980 → 1 260 B and a list-item weight (400 B). HA has no text field and 11 pseudos.
+
+### The sweep
+
+284 pages, all in `tools/measure/page-gap-shapes.py` (the first pass's 8 000-node shapes; the same trees parsed, built by `innerHTML` and by clones, `pb-`/`sb-`/`sbt-`/`sbd-`; trees in shadow roots, `sh-`; text shapes and font sizes, `tx-`; text written after the first layout, `uw-`; wrappers, `wa-`/`wb-`), `tools/measure/ledger_fit.py gen`, `testpages/*.html` and the J2 corpus. `page-gap` now lifts the scripts' time budgets (they count wall time; a loaded host interrupted half the script-built shapes) and prints the walk's counts. The original second-pass list of 130 pages was not kept; this sweep holds every shape that list names.
+
+- **No page is below the lower of 1.00 and its ratio on main.** Ratios charged over measured at rest:
+
+  | page | main | now |
+  |---|---|---|
+  | `testpages/effects.html` | 1.00 | 1.00 |
+  | 8 300 detached `div`s | 1.01 | 1.01 |
+  | 2 000 `details` cloned by a script (`sbt-details`) | 1.42 | 1.01 |
+  | 4 200 detached `div`s | 1.01 | 1.01 |
+  | 1 000 `details` parsed (`gen-details-1000`) | 0.96 | 1.02 |
+  | 2 000 `p` with `::before` and `::after` | 0.92 | 1.02 |
+  | 8 000 `p` with both, parsed / by `innerHTML` / cloned | 0.93 / 0.94 / 1.20 | 1.03 |
+  | 8 000 `input`s, parsed / made by calls | 0.55 / 0.55 | 1.06 / 1.03 |
+
+- **Below 1.00 on main and now, not changed here:** text in small fonts (`tx-px4-*` 0.61 to 0.88, `tx-px8-*` 0.89 and 0.91, `tx-px14-1k` 0.92, `tx-tiny` 0.62): the renderer's buffers grow with the glyphs a band holds and follow no per-glyph or per-size line; `testpages/scroll.html` 0.68 (inline styles and fixed boxes); 6 000 CSS rules over 200 paragraphs 0.88; 1 500 hidden subtrees of text 0.88 (`gen-hidden-500`); `testpages/form.html` 0.94 → 0.97. Fixing them raises the charge (rules and hidden text on HA), so they are left as reported.
+- **Script-built shapes, main → now:** template clones 2.02 → 1.58, `div` + text by clones 2.02 → 1.40, cards in shadow roots from a template 1.93 → 1.63, the flood of `x` 3.99 → 1.68, of ` node N` 2.26 → 1.32. Floods of long runs (64 to 256 B, 8 000 nodes) are now refused before the page is cut, not cut after.
+- **J2 corpus:** `bench` peaks and ends are byte-identical (dashboard 272 001 B, Tasmota 352 797, ESPHome 272 627, htmx 781 167), no errors; `page-gap` ratios dashboard 1.33 → 1.24, htmx 1.13 → 1.15, petite-vue 1.46 → 1.48.
+
+### HA
+
+Composed configuration, names in the record on, NDEBUG; the search in 0.5 MB steps (`measure ha-fit --jobs 4`), the checks equal the uncapped run's (nodes 5 996 / 6 170). MB:
+
+| entities | floor `page_heap` | peak, requested / device, at the floor | at rest | at the ledger's largest: layout / script charge / total, against live |
+|---|---|---|---|---|
+| 125, main | 24.5 | 22.59 / 22.87 | 22.37 | 5.17 / 3.03 / 24.35, against 22.27 |
+| 125, now | **23.5** | 22.51 / 22.79 | 22.32 | 5.27 / 2.06 / 23.44, against 22.37 |
+| 500, main | 25.5 | 23.50 / 23.79 | 23.07 | 5.28 / 2.98 / 25.10, against 23.22 |
+| 500, now | **24.5** | 23.43 / 23.73 | 23.01 | 5.34 / 2.08 / 24.26, against 23.16 |
+
+- The layout term grows 0.10 / 0.06 MB (text after text; HA has no text field and no list item, and 11 / 22 pseudos), the script charge falls 0.97 / 0.90 MB (the units of the 2 153 / 2 040 text nodes scripts made, 101 / 55 of them with content). Constructed sheets 0.85 MB and cascade data 0.40 MB are the rest of it.
+- What the total still holds above the live bytes at its largest (1.07 / 1.10 MB) is the JS slack (1.00 MB), two copies of the longest string that crossed the facade (0.06) and the note's room (0.09): deliberate.
+- The write bound refuses no write of HA's at the new floors: its text is short, in blocks that grow little, and mostly in fonts already shown.
+
+### Side effects
+
+- `a_log_grown_by_inner_html_in_one_call_is_charged_as_written_at_once` writes 140 lines, not 200: each line's layout (about 6 KB) is charged when it is written, beside the old copy the write replaces.
+- `an_attached_text_flood_is_refused_before_its_layout_passes_the_budget` (was `..._and_its_cut_gives_the_charge_back`): the flood is refused before the check would have to cut it.
+- A recount during a parse's room check counts the parsed nodes, which are in the tree already; the parse no longer adds them a second time.
