@@ -27,6 +27,9 @@ const PARSE_TEXT: usize = 2;
 // nodes with text, list items and boxes with text of their own got no weight of their own in
 // the fit: boxes, inline elements and text bytes cover them.
 const HIDDEN: usize = 380;
+/// An element that is itself `display: none` (not below one) has computed styles, which
+/// `HIDDEN` (fit on hidden subtrees) does not hold: HIDDEN_STYLED_MEASURED.
+const HIDDEN_STYLED: usize = 900;
 const INLINE: usize = 1610;
 const BOX: usize = 2910;
 /// A `::before` or `::after` box. On wasm32 4 000 `p`s with both held 5.5 KB each, 1.5 KB a
@@ -211,6 +214,8 @@ pub struct PageCounts {
     pub ws_after_text: usize,
     /// Anonymous blocks around runs of inline content (`ANON_BLOCK`).
     pub anon_blocks: usize,
+    /// Elements that are themselves `display: none`.
+    pub hidden_styled: usize,
     /// Shown text fields and list items.
     pub editors: usize,
     pub list_items: usize,
@@ -756,6 +761,7 @@ fn count<const SHADOW: bool, const TEXT: bool>(
     match shown {
         Shown::No => {
             c.hidden += 1;
+            c.hidden_styled += 1;
             if TEXT {
                 c.anon_blocks += blocks.break_run(at.block, false);
             }
@@ -1110,6 +1116,7 @@ fn cost_of(c: &PageCounts) -> usize {
         + BOX * c.boxes
         + PSEUDO * c.pseudos
         + WS_TEXT_NODE * c.ws_text_nodes
+        + HIDDEN_STYLED * c.hidden_styled
         + EDITOR * c.editors
         + LIST_ITEM * c.list_items
         + TEXT * c.text

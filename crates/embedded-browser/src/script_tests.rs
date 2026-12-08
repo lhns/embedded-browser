@@ -2020,13 +2020,13 @@ fn a_refused_text_write_is_bounded_again_when_retried() {
 fn set_text_on_an_element_is_all_or_nothing() {
     let page = "<div id=d><p>one</p><p>two</p><p>three</p><p>four</p></div><script>s</script>";
     let (res, kids) = on_small(page, |d| {
-        // Fill the room, then free four nodes' worth: enough for the text node (an inline
-        // element's weight), not for it and the children it detaches.
+        // Fill the room, then free ten nodes' worth: enough for the text node and its layout
+        // (a new glyph), beside the children it then detaches.
         let mut made = Vec::new();
         while let Ok(n) = d.create_element("i") {
             made.push(n);
         }
-        for _ in 0..4 {
+        for _ in 0..10 {
             d.release(made.pop().unwrap());
         }
         let div = d.element_by_id("d").unwrap();
@@ -2352,16 +2352,18 @@ fn log_page(writes: usize, at_once: bool) -> (usize, usize, usize, usize) {
 
 #[test]
 fn a_log_grown_by_inner_html_in_one_call_is_charged_as_written_at_once() {
-    // 200 lines fit the small page with room for a copy (a `pre` of 300 held 1.6 MB on
-    // wasm32); written one at a time in one call, every write re-parses the whole log. Before
-    // settling, the charge kept every copy (`fresh` never shrinks between cut checks) and the
-    // writes were refused from about line 120 on.
-    let (refused, ledger, charge, html) = log_page(200, false);
+    // 140 lines fit the small page with room for a copy (a `pre` of 300 held 1.6 MB on
+    // wasm32): each write's new copy is charged its layout (about 6 KB a line) beside the old
+    // one, which is laid out until it goes. With `shadow-dom` (bigger node slots) the room ends
+    // at about 165 lines, without it past 200. Written one at a time in one call, every write
+    // re-parses the whole log. Before settling, the charge kept every copy (`fresh` never
+    // shrinks between cut checks) and the writes were refused early.
+    let (refused, ledger, charge, html) = log_page(140, false);
     assert_eq!(refused, 0);
-    let (_, ledger1, charge1, html1) = log_page(200, true);
+    let (_, ledger1, charge1, html1) = log_page(140, true);
     assert_eq!(html, html1);
     // Three nodes a line.
-    let nodes = 600;
+    let nodes = 420;
     // The same tree: the same layout term and charge; the slab term differs by the slots the
     // re-parses left emptied.
     let slab = (ledger - charge) as isize - (ledger1 - charge1) as isize;
