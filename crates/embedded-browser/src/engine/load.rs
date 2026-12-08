@@ -23,8 +23,76 @@ use crate::{Limits, LoadStatus};
 impl Engine {
     pub fn load<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H, url: &str) {
         self.history.clear();
+        self.forward.clear();
         let request = self.document_request(url);
         self.start_document(net, host, request, None);
+    }
+
+    /// A navigation the user starts outside the page (an address bar): like a tapped link,
+    /// the current page goes on the history stack and the forward pages are dropped.
+    pub fn navigate_to<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H, url: &str) {
+        self.forward.clear();
+        let request = self.document_request(url);
+        let from = self.current.clone();
+        self.start_document(net, host, request, from);
+    }
+
+    pub fn can_go_forward(&self) -> bool {
+        !self.forward.is_empty()
+    }
+
+    /// Load the page the last [`back`](Self::back) left, as `back` does (stored copy if any).
+    pub fn forward<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
+        let Some(url) = self.forward.pop() else {
+            return false;
+        };
+        let mut request = self.document_request(url);
+        request.allow_stale = true;
+        let from = self.current.clone();
+        self.start_document(net, host, request, from);
+        true
+    }
+
+    /// Load the current document's URL again, through the HTTP cache's freshness rules.
+    /// History is kept. Returns false with nothing loaded.
+    pub fn reload<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
+        let Some(url) = self.current.clone().or_else(|| self.url.clone()) else {
+            return false;
+        };
+        let request = self.document_request(url);
+        self.start_document(net, host, request, None);
+        true
+    }
+
+    /// Stop loading: cancel the document's request and its subresources' (scripts' own
+    /// requests and streams go on). A document still on its way is replaced by a note, as
+    /// the old page is already freed, and the status is `Failed("stopped")`; subresources
+    /// that were not in are left out of the page as if they had failed. Returns whether
+    /// anything was stopped.
+    pub fn stop(&mut self, net: &mut dyn EngineNet) -> bool {
+        let pending: Vec<_> = self.pending.drain().collect();
+        let queued: Vec<_> = std::mem::take(&mut *lock(&self.queue));
+        let stopped = !pending.is_empty() || !queued.is_empty();
+        for (id, p) in pending {
+            net.cancel(id);
+            match p {
+                Pending::Document { push_from } => {
+                    let url = self.url.clone().unwrap_or_default();
+                    self.load_status = LoadStatus::Failed("stopped".into());
+                    self.open_placeholder(&url, "Loading was stopped.");
+                    self.commit_history(push_from);
+                }
+                Pending::Resource(url, handler) => handler.error(url, "stopped".into()),
+            }
+        }
+        // Blitz waits for every handler it queued (a render-blocking stylesheet forever).
+        for (request, handler) in queued {
+            handler.error(request.url.to_string(), "stopped".into());
+        }
+        if stopped {
+            self.dirty = true;
+        }
+        stopped
     }
 
     /// A GET of a document: read to `document_bytes`, then cut instead of refused.
@@ -51,6 +119,9 @@ impl Engine {
         let Some(url) = self.history.pop() else {
             return false;
         };
+        if let Some(here) = self.current.clone() {
+            self.forward.push(here);
+        }
         let mut request = self.document_request(url);
         request.allow_stale = true;
         self.start_document(net, host, request, None);
@@ -152,6 +223,7 @@ impl Engine {
             Body::Bytes(bytes) => request.body = bytes.to_vec(),
             Body::Empty => {}
         }
+        self.forward.clear();
         let from = self.current.clone();
         self.start_document(net, host, request, from);
     }

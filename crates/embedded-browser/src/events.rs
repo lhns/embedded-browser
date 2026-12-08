@@ -25,6 +25,22 @@ pub enum Key {
     Home,
     End,
     Tab,
+    /// A character key, for shortcuts with [`Modifiers`] through
+    /// [`Browser::key_with`](crate::Browser::key_with) (Ctrl+A selects all of a field). Text
+    /// goes through [`Browser::text_input`](crate::Browser::text_input).
+    Char(char),
+}
+
+/// Modifier keys held with a [`Key`] ([`Browser::key_with`](crate::Browser::key_with)): with
+/// Shift the arrows, Home and End select, with Ctrl the arrows move by word, and Ctrl with
+/// `Char('a')` selects all.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    /// The Windows or Command key.
+    pub meta: bool,
 }
 
 /// A reference to a DOM node that stays safe after the node is removed: a handle to a

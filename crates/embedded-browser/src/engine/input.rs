@@ -312,6 +312,34 @@ impl Engine {
         }
     }
 
+    /// Change the screen size: a new viewport, so the page lays out again at the next tick,
+    /// and a full redraw. The scroll position is clamped to the new page.
+    pub fn resize(&mut self, width: u16, height: u16) {
+        if (width, height) == (self.config.width, self.config.height) {
+            return;
+        }
+        (self.config.width, self.config.height) = (width, height);
+        if let Some(doc) = self.doc.as_mut() {
+            doc.set_viewport(Viewport::new(
+                width.into(),
+                height.into(),
+                1.0,
+                ColorScheme::Light,
+            ));
+        }
+        self.dirty = true;
+        self.full = true;
+        self.ready.clear();
+        self.fixed_prev.clear();
+        self.scroll_by(0.0);
+    }
+
+    /// Write the whole screen at the next render, from the strip cache where bands are cached
+    /// (a blit, as after a scroll), for a target that lost what was written before.
+    pub fn redraw(&mut self) {
+        self.shown_scroll = i64::MIN;
+    }
+
     /// The focused text field, if any, and whether it takes digits only (`number`, `tel`).
     pub fn focused_input(&self) -> Option<(NodeHandle, bool)> {
         let doc = self.doc.as_ref()?;
@@ -386,23 +414,34 @@ impl Engine {
         sink: Option<&mut dyn EventSink>,
         host: &mut H,
         key: Key,
+        mods: crate::Modifiers,
     ) {
-        let (named, code) = match key {
-            Key::Enter => (NamedKey::Enter, Code::Enter),
-            Key::Backspace => (NamedKey::Backspace, Code::Backspace),
-            Key::Delete => (NamedKey::Delete, Code::Delete),
-            Key::Left => (NamedKey::ArrowLeft, Code::ArrowLeft),
-            Key::Right => (NamedKey::ArrowRight, Code::ArrowRight),
-            Key::Up => (NamedKey::ArrowUp, Code::ArrowUp),
-            Key::Down => (NamedKey::ArrowDown, Code::ArrowDown),
-            Key::Home => (NamedKey::Home, Code::Home),
-            Key::End => (NamedKey::End, Code::End),
-            Key::Tab => (NamedKey::Tab, Code::Tab),
+        let (kb_key, code) = match key {
+            Key::Enter => (KbKey::Named(NamedKey::Enter), Code::Enter),
+            Key::Backspace => (KbKey::Named(NamedKey::Backspace), Code::Backspace),
+            Key::Delete => (KbKey::Named(NamedKey::Delete), Code::Delete),
+            Key::Left => (KbKey::Named(NamedKey::ArrowLeft), Code::ArrowLeft),
+            Key::Right => (KbKey::Named(NamedKey::ArrowRight), Code::ArrowRight),
+            Key::Up => (KbKey::Named(NamedKey::ArrowUp), Code::ArrowUp),
+            Key::Down => (KbKey::Named(NamedKey::ArrowDown), Code::ArrowDown),
+            Key::Home => (KbKey::Named(NamedKey::Home), Code::Home),
+            Key::End => (KbKey::Named(NamedKey::End), Code::End),
+            Key::Tab => (KbKey::Named(NamedKey::Tab), Code::Tab),
+            Key::Char(c) => (KbKey::Character(c.to_string().into()), Code::Unidentified),
         };
+        let mut modifiers = Modifiers::empty();
+        for (held, m) in [
+            (mods.shift, Modifiers::SHIFT),
+            (mods.ctrl, Modifiers::CONTROL),
+            (mods.alt, Modifiers::ALT),
+            (mods.meta, Modifiers::META),
+        ] {
+            modifiers.set(m, held);
+        }
         let event = BlitzKeyEvent {
-            key: KbKey::Named(named),
+            key: kb_key,
             code,
-            modifiers: Modifiers::empty(),
+            modifiers,
             location: Location::Standard,
             is_auto_repeating: false,
             is_composing: false,

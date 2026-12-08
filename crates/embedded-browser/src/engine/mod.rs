@@ -115,6 +115,8 @@ pub(crate) struct Engine {
     /// The URL of the installed document.
     current: Option<String>,
     history: Vec<String>,
+    /// Pages [`back`](Self::back) left, newest last, for `forward`. A new navigation empties it.
+    forward: Vec<String>,
     nav: Arc<Mutex<Vec<NavigationOptions>>>,
     touch: Option<Touch>,
     fling: Option<Fling>,
@@ -213,6 +215,7 @@ impl Engine {
             url: None,
             current: None,
             history: Vec::new(),
+            forward: Vec::new(),
             nav: Arc::default(),
             touch: None,
             fling: None,
@@ -376,6 +379,16 @@ impl Engine {
     pub fn element_by_id(&self, id: &str) -> Option<NodeHandle> {
         let doc = self.doc.as_ref()?;
         crate::dom::document_element_by_id(doc, id).map(|n| NodeHandle::from_raw(n.as_u64()))
+    }
+
+    /// The text of the document's first `<title>`, whitespace collapsed; `None` without one
+    /// or when it is blank.
+    pub fn title(&self) -> Option<String> {
+        let doc = self.doc.as_ref()?;
+        let id = doc.query_selector("title").ok()??;
+        let text = doc.get_node(id)?.text_content();
+        let title = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!title.is_empty()).then_some(title)
     }
 
     pub fn tag(&self, h: NodeHandle) -> Option<String> {
