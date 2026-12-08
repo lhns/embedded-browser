@@ -1894,6 +1894,80 @@ fn the_facade_charges_text_that_becomes_adjacent_before_the_check_counts_it() {
 }
 
 #[test]
+fn runs_of_text_that_blitz_wraps_are_charged_their_anonymous_blocks() {
+    // A block container with a block-level child, and a flex container, wrap each run of text
+    // in an anonymous block (on wasm32 about 2.5 KB each, `measure page-gap`); hidden elements
+    // end runs there. In an inline container the runs stay one layout.
+    let runs: String = (0..1000)
+        .map(|i| format!("run {i}<span style=display:none>x</span>"))
+        .collect();
+    let inline = page_ledger(&format!("<div>{runs}</div>"));
+    let block = page_ledger(&format!("<div>{runs}<div></div></div>"));
+    let flex = page_ledger(&format!("<div style=display:flex>{runs}</div>"));
+    assert!(block >= inline + 1000 * 2500, "{block} {inline}");
+    assert!(flex >= inline + 1000 * 2500, "{flex} {inline}");
+}
+
+#[test]
+fn the_facade_charges_anonymous_blocks_before_the_check_counts_them() {
+    let hide = |d: &mut dyn Dom| {
+        let h = d.create_element("span").unwrap();
+        d.set_attr(h, "hidden", "").unwrap();
+        h
+    };
+    let cases: Vec<OnDiv> = vec![
+        // Runs between empty `div`s.
+        Box::new(|d, div| {
+            for _ in 0..300 {
+                let t = d.create_text("run").unwrap();
+                d.insert_before(div, t, None).unwrap();
+                let e = d.create_element("div").unwrap();
+                d.insert_before(div, e, None).unwrap();
+            }
+        }),
+        // Runs between hidden elements, then a block-level child.
+        Box::new(move |d, div| {
+            for _ in 0..300 {
+                let t = d.create_text("run").unwrap();
+                d.insert_before(div, t, None).unwrap();
+                let h = hide(d);
+                d.insert_before(div, h, None).unwrap();
+            }
+            let e = d.create_element("div").unwrap();
+            d.insert_before(div, e, None).unwrap();
+        }),
+        // The same built apart and copied in.
+        Box::new(move |d, div| {
+            let w = d.create_element("div").unwrap();
+            for _ in 0..300 {
+                let t = d.create_text("run").unwrap();
+                d.insert_before(w, t, None).unwrap();
+                let h = hide(d);
+                d.insert_before(w, h, None).unwrap();
+            }
+            let e = d.create_element("div").unwrap();
+            d.insert_before(w, e, None).unwrap();
+            let c = d.clone_node(w, true).unwrap();
+            d.insert_before(div, c, None).unwrap();
+        }),
+        // Text set into a flex container's children.
+        Box::new(move |d, div| {
+            d.set_attr(div, "style", "display:flex").unwrap();
+            for _ in 0..300 {
+                let t = d.create_text("run").unwrap();
+                d.insert_before(div, t, None).unwrap();
+                let h = hide(d);
+                d.insert_before(div, h, None).unwrap();
+            }
+        }),
+    ];
+    for (i, f) in cases.into_iter().enumerate() {
+        let (_, rises) = big_ledger_of(f);
+        assert!(rises.is_empty(), "case {i}: {rises:?}");
+    }
+}
+
+#[test]
 fn text_a_script_writes_is_charged_its_layout_before_the_next_check() {
     // Text written into the page is laid out only after the scripts return, so the check that
     // follows counts its layout terms: a 64 KB word costs 10 MB on wasm32 (long lines, the
