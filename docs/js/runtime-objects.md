@@ -227,7 +227,7 @@ The owner chose the zero-property half of design 2 (2026-12-08). Fork `lhns/quic
   - `resize_properties` starts from NULL through `js_realloc`.
 - **Allocation failure:** `add_property` returns NULL, as it already did when a resize failed, and every caller checks it. The one unchecked caller, an Array created from an empty shape, keeps its array. The object's shape is unchanged when the allocation fails.
 
-**Known limits:** several property definitions in the fork do not check for failure: `js_function_set_properties` and the `prototype` in `js_closure`, `JS_NewCFunction3`, `build_for_in_iterator`, `Proxy.revocable`, the `length` of a String wrapper, and the fields of an `AggregateError`. Out of memory there leaves an object without that property and no error. This was already so, but it is a little more likely now that the first property allocates. Not fixed here (independent review of #147).
+**Unchecked property definitions:** several property definitions in the fork did not check for failure: `js_function_set_properties` and the `prototype` in `js_closure`, `JS_NewCFunction3`, `build_for_in_iterator`, `Proxy.revocable`, the `length` of a String wrapper, and the fields of an `AggregateError`. Out of memory there left an object without that property and no error. This was already so, but it became a little more likely once the first property allocates. Found by the independent review of #147; fixed in the follow-up (`oom-checked-props`).
 
 **ha-fit** (as in "Design 1": composed, NDEBUG, TLSF replay, a floor search per build; before is main `de1e383`). MB:
 
