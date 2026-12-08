@@ -147,18 +147,17 @@ impl Engine {
             if self.heap.excess(real, 0, page_heap) == 0 {
                 return;
             }
-            let Some(nodes) = self.doc.as_ref().map(|d| d.tree().len()) else {
-                return;
-            };
+            let cuts = self.heap.cuts;
             self.full = true;
             if !timed(Phase::Cut, || self.fit_page()) {
                 return;
             }
-            let Some(doc) = self.doc.as_mut() else { return };
-            // Nothing left to cut (or the cut waits for a collection first): stop here.
-            if doc.tree().len() >= nodes {
+            // Nothing cut (or the cut waits for a collection first): stop here. A cut is always
+            // laid out before anything is painted: paint walks the layout's children.
+            if self.heap.cuts == cuts {
                 return;
             }
+            let Some(doc) = self.doc.as_mut() else { return };
             timed(Phase::Layout, || doc.resolve(now));
             let Some(after) = self.page_bytes() else {
                 return;
@@ -333,7 +332,7 @@ impl Engine {
             self.logs.push(LogLine::new(
                 LogLevel::Warn,
                 format!(
-                    "page over its heap budget by measurement: {} KB held, {} KB more estimated,                      {} KB charged",
+                    "page over its heap budget by measurement: {} KB held, {} KB more estimated, {} KB charged",
                     real >> 10,
                     pending >> 10,
                     held >> 10
@@ -341,6 +340,7 @@ impl Engine {
             ));
         }
         if let Some(at) = &at {
+            self.heap.cuts += 1;
             let figure = (!self.js.ran).then(|| {
                 // Input bytes before the chunk that created the node: slab slots follow
                 // creation, counted from the document node's.

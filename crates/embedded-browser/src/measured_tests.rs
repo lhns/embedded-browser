@@ -157,3 +157,38 @@ fn the_first_cut_counts_the_bytes_the_parse_holds() {
     assert!((1..400).contains(&shown), "{shown} rows shown");
     assert!(b.element_by_id(engine::CUT_SHORT_ID).is_some());
 }
+
+/// A cut after a layout (the reading over only once the layout is made) that drops as many
+/// nodes as its note adds is still laid out before the next paint: paint walks the layout's
+/// children, and a stale list panicked in Blitz.
+#[test]
+fn a_cut_after_a_layout_is_laid_out_before_it_is_painted() {
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    static OVER_FROM: AtomicUsize = AtomicUsize::new(usize::MAX);
+    fn reading() -> usize {
+        let n = CALLS.fetch_add(1, Relaxed);
+        MB + if n >= OVER_FROM.load(Relaxed) {
+            engine::DOC_FIXED + 10 * MB
+        } else {
+            0
+        }
+    }
+    let url = page("few", 3);
+    let config = Config {
+        heap_used: Some(reading),
+        ..Config::default()
+    };
+    let mut b = Browser::new(config, FileNet::default());
+    b.load(&url);
+    settle(&mut b);
+    let mut fb = vec![0u16; 1024 * 600];
+    b.render_raw(&mut fb, 1024);
+    // The check before the layout reads under, the one after it over.
+    OVER_FROM.store(CALLS.load(Relaxed) + 1, Relaxed);
+    b.engine.mark_dirty();
+    b.engine.invalidate();
+    b.tick();
+    b.render_raw(&mut fb, 1024);
+    assert!(rows(&mut b) < 3);
+    assert!(b.element_by_id(engine::CUT_SHORT_ID).is_some());
+}

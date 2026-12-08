@@ -7,7 +7,7 @@
 
 ratio = charged / real, from the page-gap lines of `measure page-gap <page> --page-heap-mb 64`:
 real = page_live - js_heap, charged = page_charged + js_used - js_heap (both in MB).
-Status, first match wins: ERR (an "Error" line, crash, timeout, no numbers), CUT ("cut to fit"), REFUSED, SKIP (a page
+Status, first match wins: ERR (crash, timeout, no numbers), CUT ("cut to fit"), REFUSED, ERR (an "Error" line), SKIP (a page
 whose third-party script is not fetched), else ok."""
 
 import argparse
@@ -62,13 +62,16 @@ def run_one(wasm, key, rel):
         charged = float(v["page_charged"]) + float(v["js_used"]) - float(v["js_heap"])
     except (KeyError, ValueError):
         return key, "", "", "ERR"
-    # A crash or an error wins: a refusal or a cut logged before it must not hide it.
-    if crashed or re.search(r"^Error", out, re.M) or real <= 0:
+    # A crash wins: a refusal or a cut logged before it must not hide it. A script error after
+    # a refusal (the page's own reaction to it) is the refusal's.
+    if crashed or real <= 0:
         status = "ERR"
     elif "cut to fit" in out:
         status = "CUT"
     elif "refused" in out:
         status = "REFUSED"
+    elif re.search(r"^Error", out, re.M):
+        status = "ERR"
     else:
         status = "ok"
     return key, f"{charged / real:.3f}" if real > 0 else "", f"{real:.3f}:{charged:.3f}", status

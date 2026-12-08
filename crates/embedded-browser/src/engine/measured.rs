@@ -36,6 +36,8 @@ pub(super) struct Measured {
     pub cut_at: Option<usize>,
     /// The scripts' room was bound by the measured bytes on this page (logged once).
     pub clamped: bool,
+    /// Cuts made on this page, by either layer: a cut after a layout is laid out again.
+    pub cuts: u32,
 }
 
 impl Measured {
