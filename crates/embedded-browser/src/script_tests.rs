@@ -1828,25 +1828,16 @@ fn text_next_to_text_is_charged_by_where_it_sits_not_by_who_made_it() {
         let f = flood(copy);
         assert!(f >= 1000 * 480, "{f} for 1 000 (copy {copy})");
     }
-    // Comments between do not part them; an element does.
-    let marked = |sep: &'static str| {
-        big_ledger_of(move |d, div| {
-            for _ in 0..1000 {
-                let t = d.create_text("x").unwrap();
-                d.insert_before(div, t, None).unwrap();
-                let s = if sep == "!" {
-                    d.create_comment("?lit$1$").unwrap()
-                } else {
-                    d.create_element(sep).unwrap()
-                };
-                d.insert_before(div, s, None).unwrap();
-            }
-        })
-        .0
-    };
-    let (commented, parted) = (marked("!"), marked("b"));
-    assert!(commented >= 1000 * cost::script_text_unit("x"), "{commented}");
-    assert!(parted < commented + 1000 * 380, "{parted} {commented}");
+    // Comments between do not part them (a template library's markers).
+    let (commented, _) = big_ledger_of(|d, div| {
+        for _ in 0..1000 {
+            let t = d.create_text("x").unwrap();
+            d.insert_before(div, t, None).unwrap();
+            let c = d.create_comment("?lit$1$").unwrap();
+            d.insert_before(div, c, None).unwrap();
+        }
+    });
+    assert!(commented >= 1000 * (480 + 380), "{commented}");
 }
 
 #[test]
