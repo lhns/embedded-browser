@@ -213,6 +213,22 @@ impl Engine {
             Err(e) => return handler.error(url.to_owned(), e.to_string()),
         };
         let body = response.body;
+        #[cfg(feature = "svg")]
+        if is_svg(&body, response.content_type.as_deref()) {
+            // Blitz parses an SVG file into a usvg tree and draws it at each paint; the tree
+            // stays. Charged from its size (docs/m1/svg-icons.md, "SVG files").
+            let cost = svg_cost(body.len());
+            let room =
+                (limits.page_heap).saturating_sub(self.ledger + self.css_reserve + self.js_held());
+            if body.len() > limits.image_bytes || cost > room {
+                self.image_counts.1 += 1;
+                return handler.bytes(response.url, Bytes::from(placeholder_image()));
+            }
+            self.ledger += cost;
+            self.images += cost;
+            self.image_counts.0 += 1;
+            return handler.bytes(response.url, Bytes::from(body));
+        }
         if is_image(&body) && self.cut.as_ref().is_some_and(|c| !c.styled) {
             // The cut decides how much is left for images: hold them until then. Their
             // encoded bytes are live meanwhile.
@@ -497,6 +513,28 @@ pub(super) fn decode_data_url(url: &str) -> Option<Vec<u8>> {
 fn is_image(bytes: &[u8]) -> bool {
     const MAGIC: [&[u8]; 4] = [b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"RIFF"];
     MAGIC.iter().any(|m| bytes.starts_with(m))
+}
+
+/// An SVG file, by its type or its start (`<svg`, or an XML declaration, comment or doctype
+/// before one).
+#[cfg(feature = "svg")]
+fn is_svg(body: &[u8], content_type: Option<&str>) -> bool {
+    if content_type.is_some_and(|t| t.contains("image/svg")) {
+        return true;
+    }
+    let head = String::from_utf8_lossy(&body[..body.len().min(1024)]);
+    let start = head.trim_start_matches('\u{feff}').trim_start();
+    ["<svg", "<?xml", "<!--", "<!DOCTYPE svg"]
+        .iter()
+        .any(|p| start.starts_with(p))
+        && head.contains("<svg")
+}
+
+/// What an SVG file costs: measured on wasm32, its usvg tree holds 1.1-5 times the file (more
+/// for small files) and its parse peaks near 2.3 times; 3 times plus 8 KB covers both.
+#[cfg(feature = "svg")]
+pub(crate) fn svg_cost(len: usize) -> usize {
+    3 * len + 8192
 }
 
 /// Width times height from the image header, without decoding.

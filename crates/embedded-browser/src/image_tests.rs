@@ -249,3 +249,24 @@ fn jpegs_decode_on_the_calling_thread() {
     });
     assert!(!seen, "jpeg-decoder started worker threads");
 }
+
+/// SVG files through Blitz's usvg (feature `svg`): shown, charged from their size, and a
+/// placeholder over `image_bytes`.
+#[cfg(feature = "svg")]
+#[test]
+fn svg_files_are_shown_and_charged() {
+    // The menu icon: three #36c bars across its 20 x 20 box, the first at y 3-4.
+    let bar = |(r, g, b): (u8, u8, u8)| r < 90 && (80..130).contains(&g) && b > 180;
+    let mut b = open_img("svg/icon-menu.svg");
+    let fb = frame(&mut b);
+    assert!(bar(rgb(fb[4 * W + 10])), "{:?}", rgb(fb[4 * W + 10]));
+    assert_eq!(fb[7 * W + 10], 0xffff);
+    let len = std::fs::metadata(file("svg/icon-menu.svg")).unwrap().len() as usize;
+    assert_eq!(b.engine.image_bytes(), crate::engine::load::svg_cost(len));
+    let mut config = Config::default();
+    config.limits.image_bytes = len - 1;
+    let mut b = open_img_with("svg/icon-menu.svg", config);
+    let fb = frame(&mut b);
+    assert!(!bar(rgb(fb[4 * W + 10])));
+    assert_eq!(b.engine.image_bytes(), 0);
+}

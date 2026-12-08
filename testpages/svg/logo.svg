@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="135" height="135" viewBox="0 0 135 135">
+<defs><radialGradient id="g" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#888"/></radialGradient>
+<linearGradient id="h" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#335"/><stop offset="1" stop-color="#99a"/></linearGradient></defs>
+<circle cx="67.5" cy="67.5" r="62" fill="url(#g)" stroke="url(#h)" stroke-width="4"/>
+<path d="M122.5 67.5 L96.2 76.4 L96.2 58.6z" fill="#222" opacity="0.6"/>
+<path d="M118.3 88.5 L90.6 86.7 L97.4 70.3z" fill="#222" opacity="0.6"/>
+<path d="M106.4 106.4 L81.5 94.0 L94.0 81.5z" fill="#222" opacity="0.6"/>
+<path d="M88.5 118.3 L70.3 97.4 L86.7 90.6z" fill="#222" opacity="0.6"/>
+<path d="M67.5 122.5 L58.6 96.2 L76.4 96.2z" fill="#222" opacity="0.6"/>
+<path d="M46.5 118.3 L48.3 90.6 L64.7 97.4z" fill="#222" opacity="0.6"/>
+<path d="M28.6 106.4 L41.0 81.5 L53.5 94.0z" fill="#222" opacity="0.6"/>
+<path d="M16.7 88.5 L37.6 70.3 L44.4 86.7z" fill="#222" opacity="0.6"/>
+<path d="M12.5 67.5 L38.8 58.6 L38.8 76.4z" fill="#222" opacity="0.6"/>
+<path d="M16.7 46.5 L44.4 48.3 L37.6 64.7z" fill="#222" opacity="0.6"/>
+<path d="M28.6 28.6 L53.5 41.0 L41.0 53.5z" fill="#222" opacity="0.6"/>
+<path d="M46.5 16.7 L64.7 37.6 L48.3 44.4z" fill="#222" opacity="0.6"/>
+<path d="M67.5 12.5 L76.4 38.8 L58.6 38.8z" fill="#222" opacity="0.6"/>
+<path d="M88.5 16.7 L86.7 44.4 L70.3 37.6z" fill="#222" opacity="0.6"/>
+<path d="M106.4 28.6 L94.0 53.5 L81.5 41.0z" fill="#222" opacity="0.6"/>
+<path d="M118.3 46.5 L97.4 64.7 L90.6 48.3z" fill="#222" opacity="0.6"/>
+</svg>
