@@ -875,8 +875,9 @@ impl DomFacade<'_> {
         let is_moving = |c: &NodeId| moving.iter().any(|m| m.0 == *c);
         let at = before.and_then(|b| p.children.iter().position(|&c| c == b));
         let text_of = |id: NodeId| self.doc.get_node(id).and_then(|n| n.text_data());
-        let is_comment =
-            |id: NodeId| (self.doc.get_node(id)).is_some_and(|n| matches!(n.data, NodeData::Comment { .. }));
+        let is_comment = |id: NodeId| {
+            (self.doc.get_node(id)).is_some_and(|n| matches!(n.data, NodeData::Comment { .. }))
+        };
         // Whether text precedes the insertion point (the moving nodes leave their places).
         let mut after_text = p.children[..at.unwrap_or(p.children.len())]
             .iter()

@@ -1187,7 +1187,9 @@ impl WriteBound {
                 crate::dom::push_children(doc, n, &mut stack);
             }
         }
-        if bytes > 0 && let Some(ctx) = Self::context(doc, parent) {
+        if bytes > 0
+            && let Some(ctx) = Self::context(doc, parent)
+        {
             *self.block(ctx.block) -= bytes as isize;
         }
     }
@@ -1216,7 +1218,14 @@ impl WriteBound {
             run_next_to(doc, kids[..i].iter().rev(), ctx.wrap, true),
             run_next_to(doc, kids[i + 1..].iter(), ctx.wrap, false),
         );
-        self.bytes(&ctx, text, text.len() as isize - old as isize, l, r, Some(node))
+        self.bytes(
+            &ctx,
+            text,
+            text.len() as isize - old as isize,
+            l,
+            r,
+            Some(node),
+        )
     }
 
     /// The bound for the text of a subtree that joins connected `parent` (its text between
@@ -1242,8 +1251,7 @@ impl WriteBound {
                 if let Some(t) = doc.get_node(k).and_then(|n| n.text_data()) {
                     let l = run_next_to(doc, kids[..i].iter().rev(), ctx.wrap, true);
                     let r = run_next_to(doc, kids[i + 1..].iter(), ctx.wrap, false);
-                    total +=
-                        self.bytes(&ctx, &t.content, t.content.len() as isize, l, r, None);
+                    total += self.bytes(&ctx, &t.content, t.content.len() as isize, l, r, None);
                 }
             }
             crate::dom::push_children(doc, node, &mut stack);
@@ -1322,7 +1330,9 @@ fn run_next_to<'a>(
             NodeData::Text(t) => {
                 let b = t.content.as_bytes();
                 let at = if before {
-                    b.iter().rposition(|&c| breaks(c, wrap)).map(|i| b.len() - 1 - i)
+                    b.iter()
+                        .rposition(|&c| breaks(c, wrap))
+                        .map(|i| b.len() - 1 - i)
                 } else {
                     b.iter().position(|&c| breaks(c, wrap))
                 };
@@ -1389,7 +1399,14 @@ pub(crate) fn layout_text(doc: &BaseDocument) -> (usize, TextCosts) {
     let (c, blocks, _) = walk_text(doc, None, Some(&mut r), |_, _| true);
     let glyphs = c.glyphs > 0;
     let fonts = blocks.font_glyphs();
-    (cost_of(&c), TextCosts { after: r, glyphs, fonts })
+    (
+        cost_of(&c),
+        TextCosts {
+            after: r,
+            glyphs,
+            fonts,
+        },
+    )
 }
 
 /// `layout_cost` between two cut checks, after scripts changed the tree: a shown element that

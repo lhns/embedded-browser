@@ -1810,7 +1810,11 @@ fn text_next_to_text_is_charged_by_where_it_sits_not_by_who_made_it() {
     // (on wasm32, 8 000 nodes of `x` in one element held 0.48 KB each).
     let flood = |copy: bool| {
         big_ledger_of(move |d, div| {
-            let into = if copy { d.create_element("div").unwrap() } else { div };
+            let into = if copy {
+                d.create_element("div").unwrap()
+            } else {
+                div
+            };
             for _ in 0..1000 {
                 let t = d.create_text("x").unwrap();
                 d.insert_before(into, t, None).unwrap();
@@ -1896,36 +1900,56 @@ fn text_a_script_writes_is_charged_its_layout_before_the_next_check() {
     // longest block, glyphs). Until then the facade must hold a bound on them, or the scripts'
     // room holds what the layout will take (docs/js/budget-gap.md).
     let word = "x".repeat(64 << 10);
-    let cjk: String = (0..3000u32).filter_map(|i| char::from_u32(0x4e00 + i)).collect();
+    let cjk: String = (0..3000u32)
+        .filter_map(|i| char::from_u32(0x4e00 + i))
+        .collect();
     let (w1, w2, w3, w4) = (word.clone(), word.clone(), word.clone(), cjk.clone());
     let cases: Vec<(&str, OnDiv)> = vec![
-        ("set_text", Box::new(move |d, div| {
-            let t = d.first_child(div).unwrap();
-            d.set_text(t, &w1).unwrap();
-        })),
-        ("append", Box::new(move |d, div| {
-            let t = d.create_text(&w2).unwrap();
-            d.insert_before(div, t, None).unwrap();
-        })),
-        ("runs", Box::new(|d, div| {
-            for _ in 0..64 {
-                let t = d.create_text(&"y".repeat(1 << 10)).unwrap();
+        (
+            "set_text",
+            Box::new(move |d, div| {
+                let t = d.first_child(div).unwrap();
+                d.set_text(t, &w1).unwrap();
+            }),
+        ),
+        (
+            "append",
+            Box::new(move |d, div| {
+                let t = d.create_text(&w2).unwrap();
                 d.insert_before(div, t, None).unwrap();
-            }
-        })),
-        ("inner_html", Box::new(move |d, div| {
-            d.set_inner_html(div, &format!("<p>{w3}</p>")).unwrap();
-        })),
-        ("element text", Box::new(move |d, div| {
-            d.set_text(div, &w4).unwrap();
-        })),
-        ("glyphs", Box::new(move |d, div| {
-            let p = d.create_element("p").unwrap();
-            d.insert_before(div, p, None).unwrap();
-            let t = d.create_text("").unwrap();
-            d.insert_before(p, t, None).unwrap();
-            d.set_text(t, &cjk).unwrap();
-        })),
+            }),
+        ),
+        (
+            "runs",
+            Box::new(|d, div| {
+                for _ in 0..64 {
+                    let t = d.create_text(&"y".repeat(1 << 10)).unwrap();
+                    d.insert_before(div, t, None).unwrap();
+                }
+            }),
+        ),
+        (
+            "inner_html",
+            Box::new(move |d, div| {
+                d.set_inner_html(div, &format!("<p>{w3}</p>")).unwrap();
+            }),
+        ),
+        (
+            "element text",
+            Box::new(move |d, div| {
+                d.set_text(div, &w4).unwrap();
+            }),
+        ),
+        (
+            "glyphs",
+            Box::new(move |d, div| {
+                let p = d.create_element("p").unwrap();
+                d.insert_before(div, p, None).unwrap();
+                let t = d.create_text("").unwrap();
+                d.insert_before(p, t, None).unwrap();
+                d.set_text(t, &cjk).unwrap();
+            }),
+        ),
     ];
     for (name, f) in cases {
         let (charged, rises) = big_ledger_of(f);
@@ -1938,15 +1962,21 @@ fn text_a_script_writes_is_charged_its_layout_before_the_next_check() {
     config.limits.page_heap = 4 << 20;
     let ok = Rc::new(RefCell::new(0));
     let o = ok.clone();
-    with_dom_config(config, "<div id=d>start</div><script>s</script>", move |cx, _| {
-        let d = &mut *cx.dom;
-        let t = d.first_child(d.element_by_id("d").unwrap()).unwrap();
-        for i in 0..1000 {
-            if d.set_text(t, &format!("{i:04}{}", "z".repeat(2044))).is_ok() {
-                *o.borrow_mut() += 1;
+    with_dom_config(
+        config,
+        "<div id=d>start</div><script>s</script>",
+        move |cx, _| {
+            let d = &mut *cx.dom;
+            let t = d.first_child(d.element_by_id("d").unwrap()).unwrap();
+            for i in 0..1000 {
+                if d.set_text(t, &format!("{i:04}{}", "z".repeat(2044)))
+                    .is_ok()
+                {
+                    *o.borrow_mut() += 1;
+                }
             }
-        }
-    });
+        },
+    );
     assert_eq!(*ok.borrow(), 1000);
 }
 
