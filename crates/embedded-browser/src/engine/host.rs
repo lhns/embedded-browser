@@ -8,7 +8,7 @@ use blitz_traits::navigation::NavigationOptions;
 
 use super::input::{path_of, synthetic};
 use super::load::decode_data_url;
-use super::{Engine, Queue, lock};
+use super::{Engine, Queue, lock, measured};
 use crate::cost;
 use crate::dom::{self, DomFacade, EngineNet, HostIo, JsPage};
 use crate::events::{DomEvent, EventKind, NodeHandle};
@@ -83,7 +83,7 @@ impl<H: ScriptHost> HostEnv<'_, H> {
 impl Engine {
     /// Room for the script charge and the live JS bytes together: the page budget less the
     /// rest of the ledger and the reserves (the JS hold-back only until the scripts start).
-    pub(super) fn script_room(&self) -> usize {
+    pub(super) fn script_room(&mut self) -> usize {
         let rest = self.ledger.saturating_sub(self.js.charged);
         // Room for the note a later cut appends, unless `rest` holds it already.
         let note = if self.cut.as_ref().is_some_and(|c| c.noted) {
@@ -91,10 +91,28 @@ impl Engine {
         } else {
             cost::note_room(self.js.dom.laid_glyphs)
         };
-        self.config
-            .limits
-            .page_heap
-            .saturating_sub(self.css_reserve + self.js.reserve + rest + note)
+        let page_heap = self.config.limits.page_heap;
+        let room = page_heap.saturating_sub(self.css_reserve + self.js.reserve + rest + note);
+        // The measured check (ADR 0026): bytes the page holds past the budget (less the fixed
+        // headroom) come off the room the estimate leaves, and so off the script engine's limit.
+        match self.page_bytes() {
+            Some(real) => {
+                let over = (real + measured::HEADROOM).saturating_sub(page_heap);
+                if over > 0 && !self.heap.clamped {
+                    self.heap.clamped = true;
+                    self.logs.push(LogLine::new(
+                        LogLevel::Warn,
+                        format!(
+                            "script room bound by measurement: {} KB held, {} KB over",
+                            real >> 10,
+                            over >> 10
+                        ),
+                    ));
+                }
+                room.saturating_sub(over)
+            }
+            None => room,
+        }
     }
 
     /// Call the host with the document. Returns `None` without a document.

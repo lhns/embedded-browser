@@ -559,6 +559,53 @@ fn the_cut_waits_for_subresources_up_to_a_timeout() {
     assert!(shown_bytes(&b).is_some());
 }
 
+/// The measured check (ADR 0026) with an image that never arrives and a reading over the
+/// budget all along: the checks that wait for subresources cut nothing and log nothing; the cut
+/// after the timeout gives back the layout's share once, and the page keeps the rest.
+#[test]
+fn a_reading_over_the_budget_while_the_cut_waits_cuts_once() {
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    static USED: AtomicUsize = AtomicUsize::new(1 << 20);
+    let url = late_site("late-measured", true);
+    let config = Config {
+        heap_used: Some(|| USED.load(Relaxed)),
+        ..Config::default()
+    };
+    let mut b = slow_with(config, vec![("a.png", u32::MAX)]);
+    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let sink = lines.clone();
+    b.set_logger(move |l| sink.borrow_mut().push(l.message));
+    let measured = |l: &std::rc::Rc<std::cell::RefCell<Vec<String>>>| {
+        l.borrow()
+            .iter()
+            .filter(|m| m.contains("by measurement"))
+            .count()
+    };
+    b.load(&url);
+    USED.store((1 << 20) + crate::engine::DOC_FIXED + (10 << 20), Relaxed);
+    for _ in 0..100 {
+        b.tick();
+    }
+    assert_eq!(shown_bytes(&b), None, "held for the image");
+    assert_eq!(measured(&lines), 0, "{:?}", lines.borrow());
+    b.engine.set_clock(2500.0);
+    for _ in 0..50 {
+        b.tick();
+    }
+    let rows = text_of(&mut b).matches("end of row").count();
+    assert!(rows > 0, "the page was emptied");
+    assert_eq!(measured(&lines), 1, "{:?}", lines.borrow());
+}
+
+fn text_of<N: Net>(b: &mut Browser<N>) -> String {
+    b.engine
+        .doc_mut()
+        .tree()
+        .iter()
+        .filter_map(|(_, n)| n.text_data().map(|t| t.content.to_string()))
+        .collect()
+}
+
 #[test]
 fn later_resolves_keep_the_cut_and_its_note() {
     // At this budget the styled note passed it: every resolve cut the note, appended a new one

@@ -94,6 +94,8 @@ fn origin(url: &str) -> String {
 fn config(page_heap: usize, m: &[String]) -> Config {
     let mut c = Config {
         keyboard: false,
+        // The board's heap reading, as the devices wire it (ADR 0026).
+        heap_used: Some(crate::alloc::used),
         ..Config::default()
     };
     c.limits.page_heap = page_heap;

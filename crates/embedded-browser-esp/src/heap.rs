@@ -30,6 +30,17 @@ impl HeapRegion {
     }
 }
 
+/// Bytes in use over the byte-addressable heaps (internal RAM and PSRAM), for
+/// [`Config::heap_used`](embedded_browser::Config::heap_used). Constant time: each heap keeps
+/// its free count, nothing is walked (unlike `heap_caps_get_info` or the largest free block).
+pub fn heap_used() -> usize {
+    // SAFETY: plain queries of the allocator's statistics.
+    unsafe {
+        sys::heap_caps_get_total_size(sys::MALLOC_CAP_8BIT)
+            - sys::heap_caps_get_free_size(sys::MALLOC_CAP_8BIT)
+    }
+}
+
 /// Internal RAM and PSRAM use.
 #[derive(Clone, Copy, Debug)]
 pub struct HeapReport {

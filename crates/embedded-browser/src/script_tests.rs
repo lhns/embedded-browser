@@ -2283,7 +2283,7 @@ fn the_page_and_its_scripts_never_pass_the_budget_together() {
     });
     let meter = host.meter.clone();
     let page = long_page(4000, "<script>s</script>", false);
-    let b = open(small(), SiteNet::default().page(URL, &page), host, URL);
+    let mut b = open(small(), SiteNet::default().page(URL, &page), host, URL);
     let (used, gap, ok) = *seen.borrow();
     assert!(ok);
     // Neither side can take one more: the sum is the room, never past it.

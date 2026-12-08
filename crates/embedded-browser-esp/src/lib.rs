@@ -22,7 +22,7 @@ mod streams;
 mod transfer;
 pub mod touch;
 
-pub use heap::{HeapRegion, HeapReport};
+pub use heap::{HeapRegion, HeapReport, heap_used};
 pub use net::{EspNet, EspNetConfig};
 pub use panel::EspLcdPanel;
 

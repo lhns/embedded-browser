@@ -263,3 +263,39 @@ Not fixed here (rule-1 debt, next): text fields' values and placeholders are not
 - `a_log_grown_by_inner_html_in_one_call_is_charged_as_written_at_once` writes 140 lines, not 200 (see above).
 - `an_attached_text_flood_is_refused_before_its_layout_passes_the_budget` (was `..._and_its_cut_gives_the_charge_back`): the flood is refused before the check would have to cut it.
 - A recount during a parse's room check counts the parsed nodes, which are in the tree already; the parse no longer adds them a second time.
+
+## Two layers: the estimate and the measured bytes (2026-12-08)
+
+Three passes each claimed "never below the bytes" and were refuted by new shapes. The owner decided to add a second net on measured bytes (ADR 0026). The estimate stays the first layer and the predictor; the measured check catches what it misses.
+
+### The two layers
+
+- **The estimate** (`cost.rs`, the facade's charges): what the next layout will add, from counts. It sets where a page is cut and what a script write may take, deterministically. Its known gaps stay listed here and are still worth closing.
+- **The measured bytes** (`Config::heap_used`, the board's heap reading): what the page holds now, counted from the reading when its document started, less the strip cache, the keyboard and 512 KB for the document's fixed part. A fresh renderer is made before the reading, so its own buffers count as the engine's, not the page's. Checked:
+  - before each layout: the page's bytes, plus what the estimate says this layout adds to what it charged, plus headroom, within `page_heap`;
+  - right after each layout, before anything is painted;
+  - before each script call, as a bound on the scripts' room.
+  Over the line, the page is cut as the estimate's cut does (block boundary, the note; live JS collected first): the cut gives back the layout's share of the overshoot (it drops that fraction of the page's estimated layout, as if layout held its share of the bytes). After a measured cut, a later one takes only what the page's bytes grew past their level after that cut: bytes a cut cannot give back (other tasks, scripts, caches) never empty the page, and a cut that freed nothing is not repeated, nor the tree walked for it again. Script writes are refused once the page's bytes pass `page_heap` less 256 KB: that overshoot comes off the scripts' room (logged once).
+- **Headroom:** 256 KB, or what the latest layout added beyond its estimate (or half the one before), whichever is more. Images decoded meanwhile do not count.
+- **Cost:** one heap reading per check (ESP-IDF's total and free sizes, kept by each heap: constant time).
+
+### What it does not close
+
+- **One step.** The bytes are seen once a step has made them. A 64 KB text field value (not charged by the estimate) holds 5.3 MB after its layout and 5.0 MB more after its first paint, charged 0.12 MB (wasm32, `measure page-gap`): the check cuts it after the layout, before the paint, but the layout must still fit the 1 MB margin outside `page_heap`. A 256 KB value would be about 21 MB in one layout.
+- **Paint's passing peak (open).** Painting a band does not cull inside a line, and its buffers are freed after the band: eight script-made fields of 16 KB each held 8.6 MB after their paint but peaked at 17.5 MB inside one render (wasm32). No reading before or after the render sees that peak. Not fixed here.
+- Bytes other tasks allocate (Wi-Fi, TLS) count as the page's on the device: the measured check may cut a page a little earlier there than on the host.
+
+### Shown
+
+- `crates/embedded-browser-js/tests/measured_cap.rs`: a page adds 400 text fields with 4 KB values (about 0.2 MB of layout each, charged about 14 KB) under a hard cap of the live bytes, the strip cache, a 6 MB `page_heap` and 2 MB. Without the hook the allocation failure aborts the test process; with it the page's growth is refused or cut and the heap levels at 9.7 MB under the 13.4 MB cap.
+- `crates/embedded-browser/src/measured_tests.rs`: the check's decisions with a scripted reading.
+
+### What it changes on the measured pages
+
+- **HA (composed configuration, real Shadow DOM, NDEBUG, `ha-fit` with the reading wired in):** the floors stay **24.0 MB (125 entities) and 24.5 MB (500)**, with the same bytes as before: 22.53 / 22.81 MB at the peak (requested / device) and 22.30 at rest at 125; 23.42 / 23.71 and 23.01 at 500. Checks as before (nodes 5 996 / 6 170, refused 0, problems 0). The check never trips there: at 23.0 MB the page is refused by the estimate, as on main, with no "by measurement" line.
+- **Hung runs below the floor are not new.** Some failing caps (22.0 to 23.5 MB at 125 entities) run past `ha-fit`'s 15 minutes on a loaded host. Main does the same at 22.5 and 23.5 MB, side by side with this branch (30-minute limit); at 23.0 MB both end in about two minutes with the same 4 566 nodes and refusals. Open: a starved page that retries without end, older than this change.
+- **heap-cap (caps 12 / 18 MB, S3 4 MB):** every page passes, as on main. Pages that hold about their whole budget in real bytes lose a little: `bigpage` on the P4 shows 634 of 640 KB (engine heap 8.95 to 9.02 MB: the cut and its layout), `heap-cap-pre` 92 of 93 KB; on the S3 `heap-cap-pre` 15 of 17 KB and `heap-cap-prose` 20 of 24 KB (engine heap 2.09 to 1.90 and 1.70 to 1.54 MB). Everything else is the same within 0.02 MB.
+
+### The gate on the estimate
+
+`tools/measure/page-gap-gate.py` (CI job `page-gap`, two shards, then `page-gap-check`) runs the sweep above on wasm32 with the P4's script features and fails when a page's ratio of charged to measured bytes drops below the lower of 1.00 and its recorded ratio (`tools/measure/page-gap-ratios.tsv`, 0.005 slack), when its status changes (ok, CUT, REFUSED, ERR), or when it is missing. The 10 pages under 1.00 are listed there as `under` with their ratios. A full sweep takes about 40 CPU-minutes (217 s at 12 jobs here; 23 minutes measured in a container held to 4 CPUs), so it runs in two shards; each shard also builds the wasm. The 8 Shadow DOM pages measure (status ok) since the gate builds with the P4's script features (`device-js`). `page-gap` now serves the corpus pages' fetched scripts (`testpages/fetched/<name>/`) as the J2 bench does: before, Tasmota and ESPHome were measured without their main script (an HTTP 404, recorded as ERR).

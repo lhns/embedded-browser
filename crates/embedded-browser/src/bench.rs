@@ -64,9 +64,11 @@ pub enum Tap<'a> {
 /// Run every page and report one `speed:` line each, then `speed: done`. Values are
 /// microseconds (`_us`), pixels (`_px`) or counts; a step that does not apply (a page that
 /// does not scroll) is left out.
-pub fn run(pages: &[Page], out: &mut dyn FnMut(&str)) {
+/// `heap_used` is the board's heap reading ([`Config::heap_used`]), so the suite times the
+/// measured-bytes check as the device runs it.
+pub fn run(pages: &[Page], heap_used: Option<fn() -> usize>, out: &mut dyn FnMut(&str)) {
     for page in pages {
-        let line = match measure(page) {
+        let line = match measure(page, heap_used) {
             Ok(fields) => fields
                 .iter()
                 .map(|(k, v)| format!(" {k}={v}"))
@@ -82,11 +84,15 @@ fn us(d: Duration) -> u64 {
     d.as_micros() as u64
 }
 
-fn measure(page: &Page) -> Result<Vec<(&'static str, u64)>, String> {
+fn measure(
+    page: &Page,
+    heap_used: Option<fn() -> usize>,
+) -> Result<Vec<(&'static str, u64)>, String> {
     // The P4 defaults, but a cache window of 8 bands below the screen instead of 19: enough
     // for the drag, and the emulator's run stays short. The fill is reported, not judged.
     let config = Config {
         strip_margin: STRIP_MARGIN,
+        heap_used,
         paint_quality: if page.name.ends_with(SIMPLIFIED) {
             crate::PaintQuality::Simplified
         } else {
@@ -338,7 +344,7 @@ mod tests {
             tap: Tap::FirstLink,
         };
         let mut lines = Vec::new();
-        run(&[page], &mut |l| lines.push(l.to_owned()));
+        run(&[page], None, &mut |l| lines.push(l.to_owned()));
         assert_eq!(lines.last().map(String::as_str), Some("speed: done"));
         for key in [
             "parse_us=",
