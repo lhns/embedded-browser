@@ -4127,15 +4127,15 @@
   title: "Make the memory estimate more accurate"
   track: "eng"
   kind: "feature"
-  state: "next"
+  state: "in-progress"
   outcome: "unrated"
-  evidence: ["PR #131", "PR #128"]
+  evidence: ["PR #131", "PR #128", "branch budget-accuracy"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: "host"
-  start: ""
+  start: 2026-12-08
   end: ""
   folded: []
   overview: false

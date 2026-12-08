@@ -261,7 +261,7 @@ flowchart TB
 | Home Assistant layout gaps | ○ next | Fix how Home Assistant's dashboard is laid out: sections that should be two columns and dialogs that should be centred. |
 | Blitz double-click uses the wall clock | ⚠ open | Blitz decides whether two taps are a double tap with the real clock, not the engine's test clock, so double taps cannot be tested the same way every time. |
 | Double tap in a password field | ○ next | Check whether a double tap in a masked password field selects one bullet instead of the whole field. |
-| Make the memory estimate more accurate | ○ next | The page memory estimate charges more than the real use, so boards must reserve about 1.5 MB more than they need. |
+| Make the memory estimate more accurate | ▶ in progress | The page memory estimate charges more than the real use, so boards must reserve about 1.5 MB more than they need. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -354,7 +354,6 @@ flowchart TB
 - `eng-defect-blitz-click-wall-clock`: Blitz double-click uses the wall clock
 - `eng-exp-password-double-tap`: Double tap in a password field
 - `doc-cleanup-pr96-116`: Cleanup pass over #96 to #116
-- `eng-budget-accuracy`: Make the memory estimate more accurate
 
 **docker**
 
@@ -375,6 +374,7 @@ flowchart TB
 **host**
 
 - `js-ha-real-fit`: Home Assistant's frontend fits the P4
+- `eng-budget-accuracy`: Make the memory estimate more accurate
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -592,7 +592,7 @@ Generated on 2026-12-08.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 75 nodes (58 done, 10 next, 6 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 75 nodes (58 done, 1 in progress, 9 next, 6 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 38 nodes (23 done, 3 next, 11 blocked, 1 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 86 nodes (51 done, 1 in progress, 14 next, 7 blocked, 2 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 13 nodes (11 done, 1 next, 1 parked)

@@ -68,6 +68,7 @@ flowchart TB
     eng_svg_blitz_measured[/"✔ SVG through Blitz,<br/>measured"/]
     eng_svg_path_icons["✔ SVG path icons"]
     eng_cut_into_shadow_trees["✔ Cut descends into<br/>shadow trees"]
+    eng_budget_accuracy["▶ Make the memory<br/>estimate more accurate"]
     eng_select_and_range_inputs["○ Touch-operable<br/>selects and sliders"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
     eng_fork_memmap_shim["⏸ Fork fix for font<br/>file mapping"]
@@ -82,7 +83,6 @@ flowchart TB
     eng_ha_layout_gaps["○ Home Assistant<br/>layout gaps"]
     eng_defect_blitz_click_wall_clock>"⚠ Blitz double-click<br/>uses the wall clock"]
     eng_exp_password_double_tap[/"○ Double tap in a<br/>password field"/]
-    eng_budget_accuracy["○ Make the memory<br/>estimate more accurate"]
     eng_std_only_esp_idf ~~~ eng_raster_estimate
     eng_blitz_builds_esp ~~~ eng_m0_go_no_go
     eng_peak_heap ~~~ eng_m0_go_no_go
@@ -148,22 +148,22 @@ flowchart TB
     eng_defect_password_in_clear ~~~ eng_svg_blitz_measured
     eng_svg_blitz_measured ~~~ eng_svg_path_icons
     eng_svg_blitz_measured ~~~ eng_cut_into_shadow_trees
-    eng_svg_blitz_measured ~~~ eng_select_and_range_inputs
-    eng_svg_path_icons ~~~ eng_fork_atomic_u64
-    eng_cut_into_shadow_trees ~~~ eng_fork_memmap_shim
+    eng_svg_blitz_measured ~~~ eng_budget_accuracy
+    eng_svg_path_icons ~~~ eng_select_and_range_inputs
+    eng_cut_into_shadow_trees ~~~ eng_fork_atomic_u64
+    eng_budget_accuracy ~~~ eng_fork_memmap_shim
     eng_select_and_range_inputs ~~~ eng_lazy_text_layout
     eng_fork_atomic_u64 ~~~ eng_real_bytes_at_cut
     eng_fork_memmap_shim ~~~ eng_image_b1c_photo_speed
-    eng_lazy_text_layout ~~~ eng_image_b1c_photo_speed
-    eng_real_bytes_at_cut ~~~ eng_image_b2_decode_executor
-    eng_image_b1c_photo_speed ~~~ eng_stream_a2_full_streaming
+    eng_lazy_text_layout ~~~ eng_image_b2_decode_executor
+    eng_real_bytes_at_cut ~~~ eng_stream_a2_full_streaming
     eng_image_b1c_photo_speed ~~~ eng_image_fair_share
     eng_image_b2_decode_executor ~~~ eng_image_png_gif_scaled
     eng_stream_a2_full_streaming ~~~ eng_net_split_dns
     eng_image_fair_share ~~~ eng_ha_layout_gaps
     eng_image_png_gif_scaled ~~~ eng_defect_blitz_click_wall_clock
     eng_net_split_dns ~~~ eng_exp_password_double_tap
-    eng_ha_layout_gaps ~~~ eng_budget_accuracy
+    eng_ha_layout_gaps ~~~ eng_exp_password_double_tap
     eng_blitz_builds_esp --> eng_m0_go_no_go
     eng_peak_heap --> eng_m0_go_no_go
     eng_m0_go_no_go --> eng_m1_host_mvp
@@ -249,7 +249,8 @@ flowchart TB
     class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_implicit_submit_multifield,eng_defect_ledger_light_blocks,eng_cut_after_style,eng_defect_cut_before_subresources,eng_defect_cut_note_recut,eng_defect_cut_after_body,eng_defect_cut_mid_word,eng_raster_speed,eng_defect_sim_eventsource_close,eng_defect_form_attribute,eng_defect_decode_error_stale,eng_defect_image_undercharge,eng_defect_s3_page_heap_over_tier,eng_defect_damage_hidden_panic,eng_defect_password_in_clear succ
     class eng_m1_host_mvp dead
     class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table,eng_paint_fidelity_effects,eng_design_streaming_images,eng_engine_split,eng_image_b1a_jpeg_decoder,eng_image_b1b_scaled_decode,eng_stream_a1_cut_instead_of_refuse,eng_net_safety,eng_shadow_dom_upstream,eng_svg_blitz_measured,eng_svg_path_icons,eng_cut_into_shadow_trees unrated
-    class eng_select_and_range_inputs,eng_lazy_text_layout,eng_image_b1c_photo_speed,eng_image_fair_share,eng_image_png_gif_scaled,eng_ha_layout_gaps,eng_exp_password_double_tap,eng_budget_accuracy next
+    class eng_budget_accuracy inprog
+    class eng_select_and_range_inputs,eng_lazy_text_layout,eng_image_b1c_photo_speed,eng_image_fair_share,eng_image_png_gif_scaled,eng_ha_layout_gaps,eng_exp_password_double_tap next
     class eng_fork_atomic_u64,eng_fork_memmap_shim,eng_real_bytes_at_cut,eng_image_b2_decode_executor,eng_stream_a2_full_streaming,eng_net_split_dns parked
     class eng_defect_blitz_click_wall_clock finding
 ```
@@ -334,7 +335,7 @@ flowchart TB
 | `eng-defect-blitz-click-wall-clock` | Blitz double-click uses the wall clock | defect | host | next | unrated |  |  |  |  |  |  | PR #113 |
 | `eng-exp-password-double-tap` | Double tap in a password field | experiment | host | next | unrated |  |  | eng-defect-password-in-clear |  |  |  | PR #113; PR #98 |
 | `eng-cut-into-shadow-trees` | Cut descends into shadow trees | feature | host | done | unrated | 2026-12-04 | 2026-12-04 | eng-shadow-dom-upstream |  |  | 4 439 -> 38 nodes before the fix | PR #124; docs/js/shadow-dom.md |
-| `eng-budget-accuracy` | Make the memory estimate more accurate | feature | host | next | unrated |  |  |  |  |  |  | PR #131; PR #128 |
+| `eng-budget-accuracy` | Make the memory estimate more accurate | feature | host | in-progress | unrated | 2026-12-08 |  |  |  |  |  | PR #131; PR #128; branch budget-accuracy |
 
 ### Details per node
 
