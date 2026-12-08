@@ -1853,7 +1853,7 @@ fn text_next_to_text_is_charged_by_where_it_sits_not_by_who_made_it() {
 fn the_facade_charges_text_that_becomes_adjacent_before_the_check_counts_it() {
     // Whitespace and content, inserted next to text, separators taken out between text, text
     // set from whitespace to content: the check after the script never counts more.
-    let cases: Vec<Box<dyn Fn(&mut dyn Dom, NodeHandle)>> = vec![
+    let cases: Vec<OnDiv> = vec![
         Box::new(|d, div| {
             for i in 0..500 {
                 let t = d.create_text(if i % 2 == 0 { " " } else { "x" }).unwrap();
@@ -1907,7 +1907,7 @@ fn text_a_script_writes_is_charged_its_layout_before_the_next_check() {
     let word = "x".repeat(64 << 10);
     let cjk: String = (0..3000u32).filter_map(|i| char::from_u32(0x4e00 + i)).collect();
     let (w1, w2, w3, w4) = (word.clone(), word.clone(), word.clone(), cjk.clone());
-    let cases: Vec<(&str, Box<dyn Fn(&mut dyn Dom, NodeHandle)>)> = vec![
+    let cases: Vec<(&str, OnDiv)> = vec![
         ("set_text", Box::new(move |d, div| {
             let t = d.first_child(div).unwrap();
             d.set_text(t, &w1).unwrap();
