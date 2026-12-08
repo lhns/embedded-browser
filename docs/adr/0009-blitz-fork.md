@@ -298,3 +298,15 @@ Date: 2026-11-28
 - **Pin:** `2c610128cf1bb2ff2f2ddb354ca3393db2945563` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Always on:** not behind a define. A string's identity is not observable, so behaviour is unchanged; it allocates less.
 - **Why:** docs/js/runtime-strings.md, design 2; measured there ("Design 2, built and measured").
+
+## Amendment, 2026-12-08: JSON strings sized to their UTF-16 length (review fixes)
+- **`lhns/quickjs-ng` `fce2511`** (branch `json-string-size-2`, one commit on `d0885f5`):
+  - **Escaped and non-ASCII strings:** `json_parse_string`'s second scan counts the units the parser writes (one per escape, one per UTF-8 sequence, two above U+FFFF) and whether any is at 0x100 or above. The buffer starts at that size and width (`string_buffer_init2`).
+    - Before (amendment 2026-12-07), the buffer was 8-bit at the source byte count. The first 16-bit unit widened it to twice that, and the arena keeps a block that shrinks within its class.
+    - So escaped or CJK strings kept 2 to 6 times their size: 288 B against 80 for 24 units on 32-bit.
+  - **Length limit:** both paths throw `RangeError` again over `JS_STRING_LEN_MAX`; 64-bit hosts truncated.
+  - **Memory report:** `JS_ComputeMemoryUsage` no longer counts module export var refs twice. They are GC objects, counted once from the GC list since `memory-usage-complete`.
+  - **Test:** `json-string-test.c` adds the block size of escaped and UTF-8 CJK strings, and failed before the fix.
+- **`lhns/rquickjs` `a8af244b`** (branch `json-string-size-2`, one commit on `2c610128`): the submodule at `fce2511`.
+- **Pin:** `a8af244baa621e3bd16a8c027dfd6c65cfe86ce8` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
+- **Found by:** an independent review of the 2026-12-07 amendment.
