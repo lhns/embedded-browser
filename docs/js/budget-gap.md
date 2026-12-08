@@ -244,7 +244,7 @@ Composed configuration, names in the record on, NDEBUG; the search in 0.5 MB ste
 
 ### The cut check's cost
 
-The text walks now know which text comes right after text. A first version looked each child up once more to find out, and the QEMU speed gate saw textpage's `cut_us` at 18 311 against the 15 358 baseline (+19 %). Now a text node or comment marks the next item on the walk's stack, which is its next sibling (it has no children of its own), and the element checks compare atoms. Cross-p4, QEMU instruction counts, `cut_us` against main at the same base (`be69bce`): textpage 15 357 → 13 384, article 3 384 → 3 294, links 980 → 855, bigpage 26 313 → 25 935, dashboard 341 → 299, effects 122 → 110; `load_us` within 2 % of main on every page. The facade's bound runs on script writes, not in the check.
+The text walks now know which text comes right after text. A first version looked each child up once more to find out, and the QEMU speed gate saw textpage's `cut_us` at 18 311 against the 15 358 baseline (+19 %). Now a text node or comment marks the next item on the walk's stack, which is its next sibling (it has no children of its own), and the element checks compare atoms. Cross-p4, QEMU instruction counts, `cut_us` against main at the same base (`be69bce`), with the review fixes (anonymous blocks counted in the text walk): textpage 15 357 → 13 872, article 3 384 → 3 328, links 980 → 903, bigpage 26 313 → 26 075, dashboard 341 → 314, effects 122 → 115; `load_us` within 2 % of main on every page. The facade's bound runs on script writes, not in the check.
 
 ### Review fixes
 
