@@ -22,7 +22,7 @@ large-sites = []
 [dependencies]
 # The P4 ships the core's default fonts, and inline SVG icons through the path-only painter
 # (svg-path, docs/m1/svg-icons.md).
-embedded-browser = { path = "../../crates/embedded-browser", features = ["svg-path", "svg"] }
+embedded-browser = { path = "../../crates/embedded-browser", features = ["svg-path"] }
 # store-fat: the store on the SD card, else the `storage` partition (ADR 0024).
 embedded-browser-esp = { path = "../../crates/embedded-browser-esp", features = ["store-fat"] }
 # bindgen: rquickjs-sys ships no bindings for the ESP targets (scripts/esp-cc-env.sh sets it up).
