@@ -72,4 +72,4 @@ jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604b
 # property, the memory report counts closure variables and Map/Set records, and an object the
 # engine makes is whole or not made when memory runs out (amendments
 # 2026-12-07 and -08).
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "6993572a0bb01800a373f6abd620bc9dc0890154" }
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "be9b1df5d876ce9af9b1e88009ed2629c6e33b47" }
