@@ -114,7 +114,9 @@ pub use blob::{BlobStore, Class, Lookup, NoStore, PinnedBlob, Put, StoreSecret};
 pub use embedded_graphics_core;
 #[cfg(feature = "shadow-dom")]
 pub use events::SheetHandle;
-pub use events::{DomEvent, EventKind, EventSink, Key, Modifiers, NodeHandle, Outcome, TouchEvent};
+pub use events::{
+    Cursor, DomEvent, EventKind, EventSink, Key, Modifiers, NodeHandle, Outcome, TouchEvent,
+};
 #[cfg(feature = "store-folder")]
 pub use folder_store::FolderStore;
 pub use net::{
@@ -879,6 +881,13 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
     /// keyboard scrolls the page with the arrows and Space otherwise.
     pub fn has_text_focus(&self) -> bool {
         self.engine.focused_input().is_some()
+    }
+
+    /// The cursor the page asks for at screen point `p` (a mouse over the page), from its
+    /// CSS `cursor` (see [`Cursor`]). A hit test only: no hover state changes and nothing is
+    /// damaged, so a host can call it on every mouse move.
+    pub fn cursor_at(&self, p: Point) -> Cursor {
+        self.engine.cursor_at(p)
     }
 
     /// The document's `<title>`, whitespace collapsed; `None` when it has none.

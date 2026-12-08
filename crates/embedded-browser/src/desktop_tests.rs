@@ -243,3 +243,36 @@ fn text_focus_follows_the_field() {
     tap(&mut b, "q");
     assert!(b.has_text_focus());
 }
+
+#[test]
+fn the_cursor_follows_css_and_auto_rules() {
+    let mut b = Browser::new(Config::default(), PagesNet::default());
+    b.load(
+        "data:text/html,<body style='margin:0;font:20px sans-serif'>\
+         <div style='height:40px;cursor:move'>m</div>\
+         <div style='height:40px;cursor:not-allowed'></div>\
+         <div style='height:40px;cursor:ns-resize'></div>\
+         <div style='height:40px;cursor:none'></div>\
+         <a href='/x' style='display:block;height:40px'>link</a>\
+         <input style='display:block;height:40px;width:300px'>\
+         <p style='margin:0;height:40px'>text here</p>\
+         <p style='margin:0;height:40px;user-select:none'>no select</p>\
+         <div style='height:40px'></div>",
+    );
+    settle(&mut b);
+    let at = |y: i32| b.cursor_at(Point::new(10, y));
+    assert_eq!(at(20), Cursor::Move);
+    assert_eq!(at(60), Cursor::NotAllowed);
+    assert_eq!(at(100), Cursor::NsResize);
+    assert_eq!(at(140), Cursor::None);
+    assert_eq!(at(180), Cursor::Pointer);
+    assert_eq!(at(220), Cursor::Text);
+    assert_eq!(at(260), Cursor::Text);
+    assert_eq!(at(300), Cursor::Default);
+    assert_eq!(at(340), Cursor::Default);
+    // Scrolled: the point is on the screen, the hit on the page.
+    b.resize(1024, 100);
+    settle(&mut b);
+    b.scroll_by(160);
+    assert_eq!(b.cursor_at(Point::new(10, 20)), Cursor::Pointer);
+}

@@ -26,6 +26,35 @@ use crate::stream::{Cmd, event_source, web_socket};
 type Completion = (ReqId, Result<Response, NetError>);
 pub(crate) type Event = (ReqId, StreamEvent);
 
+/// Called from a network thread after it queued a completion or a stream event, so a host
+/// that sleeps until something happens (the desktop's event loop) knows to tick.
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
+
+/// A channel's sender that runs the [`Waker`] after each send.
+pub(crate) struct Tx<T> {
+    tx: Sender<T>,
+    wake: Option<Waker>,
+}
+
+impl<T> Clone for Tx<T> {
+    fn clone(&self) -> Self {
+        Self {
+            tx: self.tx.clone(),
+            wake: self.wake.clone(),
+        }
+    }
+}
+
+impl<T> Tx<T> {
+    pub(crate) fn send(&self, value: T) -> Result<(), std::sync::mpsc::SendError<T>> {
+        self.tx.send(value)?;
+        if let Some(wake) = &self.wake {
+            wake();
+        }
+        Ok(())
+    }
+}
+
 pub(crate) struct Stream {
     /// `Some` for a WebSocket.
     cmd: Option<Sender<Cmd>>,
@@ -49,14 +78,14 @@ pub struct SimNet {
     /// For requests with `block_private`: its own pool, of public connections only.
     public_agent: ureq::Agent,
     local: VecDeque<Completion>,
-    tx: Sender<Completion>,
+    tx: Tx<Completion>,
     rx: Receiver<Completion>,
     /// `http(s)` requests whose thread has not reported yet.
     in_flight: HashSet<ReqId>,
     /// Requests in flight whose completion is dropped.
     cancelled: HashSet<ReqId>,
     pub(crate) streams: HashMap<ReqId, Stream>,
-    stream_tx: Sender<Event>,
+    stream_tx: Tx<Event>,
     stream_rx: Receiver<Event>,
     /// `EB_RECORD` (measurement, `record.rs`): the tape.
     #[cfg(feature = "js")]
@@ -72,12 +101,15 @@ impl Default for SimNet {
             agent: agent(false),
             public_agent: agent(true),
             local: VecDeque::new(),
-            tx,
+            tx: Tx { tx, wake: None },
             rx,
             in_flight: HashSet::new(),
             cancelled: HashSet::new(),
             streams: HashMap::new(),
-            stream_tx,
+            stream_tx: Tx {
+                tx: stream_tx,
+                wake: None,
+            },
             stream_rx,
             #[cfg(feature = "js")]
             tape: crate::record::Tape::from_env(),
@@ -274,6 +306,13 @@ impl Net for SimNet {
 }
 
 impl SimNet {
+    /// Run `wake` on the network thread after every completion and stream event (see
+    /// [`Waker`]). Set it before the first request.
+    pub fn set_waker(&mut self, wake: Waker) {
+        self.tx.wake = Some(wake.clone());
+        self.stream_tx.wake = Some(wake);
+    }
+
     fn poll_inner(&mut self) -> Option<Completion> {
         if let Some(next) = self.local.pop_front() {
             return Some(next);

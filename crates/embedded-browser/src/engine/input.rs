@@ -334,6 +334,51 @@ impl Engine {
         self.scroll_by(0.0);
     }
 
+    /// The cursor at screen point `p`: the hit element's CSS `cursor`, `auto` resolved as
+    /// Blitz's `get_cursor` does, without setting hover.
+    pub fn cursor_at(&self, p: Point) -> crate::Cursor {
+        use blitz_dom::CopyStyleGetters as _;
+        use style::values::computed::ui::CursorKind;
+        let Some(doc) = self.doc.as_ref() else {
+            return crate::Cursor::Default;
+        };
+        let scroll = doc.viewport_scroll();
+        let (x, y) = (p.x as f32 + scroll.x as f32, p.y as f32 + scroll.y as f32);
+        let Some(hit) = doc.hit(x, y) else {
+            return crate::Cursor::Default;
+        };
+        let Some(node) = doc.get_node(hit.node_id) else {
+            return crate::Cursor::Default;
+        };
+        let Some(style) = node.primary_styles() else {
+            return crate::Cursor::Default;
+        };
+        let keyword = style.get_inherited_ui().cursor.keyword;
+        if keyword != CursorKind::Auto {
+            return cursor_of(keyword);
+        }
+        let mut at = Some(node);
+        while let Some(n) = at {
+            if n.element_data()
+                .is_some_and(|e| e.text_input_data().is_some())
+            {
+                return crate::Cursor::Text;
+            }
+            if n.data
+                .is_element_with_tag_name(&blitz_dom::local_name!("a"))
+            {
+                return crate::Cursor::Pointer;
+            }
+            at = n.parent.and_then(|id| doc.get_node(id));
+        }
+        let selectable = style.clone_user_select() != style::values::computed::ui::UserSelect::None;
+        if hit.is_text && selectable {
+            crate::Cursor::Text
+        } else {
+            crate::Cursor::Default
+        }
+    }
+
     /// Write the whole screen at the next render, from the strip cache where bands are cached
     /// (a blit, as after a scroll), for a target that lost what was written before.
     pub fn redraw(&mut self) {
@@ -427,7 +472,7 @@ impl Engine {
             Key::Home => (KbKey::Named(NamedKey::Home), Code::Home),
             Key::End => (KbKey::Named(NamedKey::End), Code::End),
             Key::Tab => (KbKey::Named(NamedKey::Tab), Code::Tab),
-            Key::Char(c) => (KbKey::Character(c.to_string().into()), Code::Unidentified),
+            Key::Char(c) => (KbKey::Character(c.to_string()), Code::Unidentified),
         };
         let mut modifiers = Modifiers::empty();
         for (held, m) in [
@@ -922,5 +967,48 @@ pub(crate) fn is_submit_button(el: &blitz_dom::node::ElementData) -> bool {
         matches!(kind, None | Some("submit"))
     } else {
         el.name.local == local_name!("input") && matches!(kind, Some("submit" | "image"))
+    }
+}
+
+/// A CSS `cursor` keyword other than `auto` as a [`Cursor`](crate::Cursor).
+pub(super) fn cursor_of(k: style::values::computed::ui::CursorKind) -> crate::Cursor {
+    use crate::Cursor as C;
+    use style::values::computed::ui::CursorKind as K;
+    match k {
+        K::Auto | K::Default => C::Default,
+        K::None => C::None,
+        K::Pointer => C::Pointer,
+        K::ContextMenu => C::ContextMenu,
+        K::Help => C::Help,
+        K::Progress => C::Progress,
+        K::Wait => C::Wait,
+        K::Cell => C::Cell,
+        K::Crosshair => C::Crosshair,
+        K::Text => C::Text,
+        K::VerticalText => C::VerticalText,
+        K::Alias => C::Alias,
+        K::Copy => C::Copy,
+        K::Move => C::Move,
+        K::NoDrop => C::NoDrop,
+        K::NotAllowed => C::NotAllowed,
+        K::Grab => C::Grab,
+        K::Grabbing => C::Grabbing,
+        K::EResize => C::EResize,
+        K::NResize => C::NResize,
+        K::NeResize => C::NeResize,
+        K::NwResize => C::NwResize,
+        K::SResize => C::SResize,
+        K::SeResize => C::SeResize,
+        K::SwResize => C::SwResize,
+        K::WResize => C::WResize,
+        K::EwResize => C::EwResize,
+        K::NsResize => C::NsResize,
+        K::NeswResize => C::NeswResize,
+        K::NwseResize => C::NwseResize,
+        K::ColResize => C::ColResize,
+        K::RowResize => C::RowResize,
+        K::AllScroll => C::AllScroll,
+        K::ZoomIn => C::ZoomIn,
+        K::ZoomOut => C::ZoomOut,
     }
 }
