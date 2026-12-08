@@ -37,3 +37,32 @@ The MDI-style paths in `testpages/icons.html` are from the Material Icons set (A
   The S3 deltas are under the 30 KB bar, so the S3 boards keep it on. Colours are parsed by Stylo, which is already linked.
 - **Heap** (`measure heap`, engine peak, bytes, as above): 50 icons 728,463 against 675,323 without the feature, so about 1.06 KB per icon. 1 icon 411,983 against 410,391 (+1.6 KB). It is the parsed path, at 56 B per segment and trimmed to its length. There is no one-off cost: usvg's font database is not linked.
 - **Host time** (`measure raster --iters 15`, warm full frame, vello_cpu, two runs each): 5.4 and 6.7 ms without the feature, 6.7 and 7.6 ms with it, so about +1 ms for 50 icons, almost all in paint (scene building). usvg added 1.5-3 ms. At the 30-120x host-to-P4 ratio, that is roughly 30-120 ms on the P4 for this page of 50 icons. The P4 speed gate builds `boards/p4-function-ev` without the feature, and the corpus has no inline SVG, so its counts are unchanged.
+
+## SVG files (2026-12-08)
+
+`<img src=x.svg>` and SVG backgrounds (12-13 per Wikipedia page: UI icons, logos) go through the same usvg path as inline SVG with feature `svg`. `svg-path` does not draw them. PR #162.
+
+- **Core:** with `svg`, a subresource that is SVG (type `image/svg+xml`, or a body starting with `<svg`, or an XML declaration, comment or doctype before one) is charged 3 times its size plus 8 KB, and is a placeholder over `image_bytes` or the ledger's room. Without the feature nothing changes: Blitz cannot parse it and the image is not shown.
+- **RAM** (wasm32, `heap-cap-page`, P4 config, bytes; with against without `svg`; `testpages/svg/`):
+
+  | page | file bytes | engine peak delta | settled (held) delta |
+  |---|---|---|---|
+  | 12 icons | 3,234 | +42,144 | +14,488 (1.2 KB each) |
+  | logo with gradients | 1,675 | +86,227 | +7,703 |
+  | map, 300 paths | 151,279 | +348,876 | +170,353 |
+  | `svg-files.html` (all of them, 16 images) | 179 KB | +450,668 | +190,524 |
+
+  The tree holds 1.1 times a large file and up to 5 times a small one; the parse peaks near 2.3 times. The logo's peak is at paint (gradients), not held. There are no system fonts on wasm32 or the ESP, so `FONT_DB` costs nothing there (165 KB on the host); text inside an SVG file draws nothing without fonts in that database.
+- **Flash** (CI, `svg` on the four engine boards in a measurement commit, reverted in the next; against main `a6436bf`):
+
+  | image | main | with `svg` | delta |
+  |---|---|---|---|
+  | `p4-function-ev-real` | 9,522,624 | 10,392,352 | +869,728 (849 KiB) |
+  | `s3-real` | 8,927,072 | 9,857,120 | +930,048 (908 KiB) |
+  | `s3-qemu-browser` | 7,504,720 | 8,445,472 | +940,752 |
+  | `s3-qemu-browser-js` | 8,338,048 | 9,274,368 | +936,320 |
+
+  All under 12 MiB. usvg links `image-webp`, which the core has anyway with PR #159, so with both the sum is a little less. fontdb needs `memmap2::MmapOptions` in the board stand-in (in the measurement commit only). The boards keep `svg` off: the owner's call.
+- **Host:** the sim's Windows release binary grows by 2,414,592 bytes (21.3 to 23.8 MB, system font loading included).
+- **On:** the sim (`crates/embedded-browser-sim`), as the desktop build should once PR #155 merges (its crate depends on the core without features). Golden `svg-files` (feature `svg`) and `image_tests::svg_files_are_shown_and_charged`.
+
