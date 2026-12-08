@@ -263,7 +263,10 @@ fn shown(node: &Node) -> Shown {
 }
 
 fn shown_by(styles: &style::properties::ComputedValues) -> Shown {
-    let d = styles.clone_display();
+    shown_of(styles.clone_display())
+}
+
+fn shown_of(d: style::values::computed::Display) -> Shown {
     match (d.outside(), d.inside()) {
         (DisplayOutside::None, DisplayInside::Contents) => Shown::Inline,
         (DisplayOutside::None, _) => Shown::No,
@@ -278,17 +281,19 @@ fn is_ws(s: &str) -> bool {
 
 /// A text field: Blitz gives it an editor (`textarea`, and `input` of a text type).
 fn is_editor(node: &Node) -> bool {
+    use blitz_dom::local_name;
     let Some(e) = node.element_data() else {
         return false;
     };
-    match &*e.name.local {
-        "textarea" => true,
-        "input" => matches!(
-            e.attr(blitz_dom::local_name!("type")),
-            None | Some("text" | "password" | "email" | "number" | "search" | "tel" | "url")
-        ),
-        _ => false,
+    // Atoms: one compare each, the walks run this per element.
+    if e.name.local == local_name!("textarea") {
+        return true;
     }
+    e.name.local == local_name!("input")
+        && matches!(
+            e.attr(local_name!("type")),
+            None | Some("text" | "password" | "email" | "number" | "search" | "tel" | "url")
+        )
 }
 
 /// How a text's lines may break, from its `white-space`.
@@ -691,7 +696,8 @@ fn count<const SHADOW: bool, const TEXT: bool>(
         c.hidden += 1;
         return (false, at);
     };
-    let shown = shown_by(&styles);
+    let display = styles.clone_display();
+    let shown = shown_of(display);
     match shown {
         Shown::No => {
             c.hidden += 1;
@@ -701,7 +707,7 @@ fn count<const SHADOW: bool, const TEXT: bool>(
         Shown::Box => c.boxes += 1,
     }
     c.editors += usize::from(is_editor(node));
-    c.list_items += usize::from(styles.clone_display().is_list_item());
+    c.list_items += usize::from(display.is_list_item());
     if let Some(data) = node.try_stylo_element_data().and_then(|s| s.get()) {
         c.pseudos += data.styles.pseudos.as_array()[..2]
             .iter()
@@ -1054,9 +1060,11 @@ fn walk_in<const SHADOW: bool, const TEXT: bool>(
     if let Some(r) = record.as_deref_mut() {
         r.push(0);
     }
-    let mut stack: Vec<Item> = vec![(doc.root_node().id, true, At::ROOT, false)];
-    let mut kids = Vec::new();
-    while let Some((id, visible, at, after_text)) = stack.pop() {
+    // Each node, and whether the item below it on the stack is its next sibling: a text node
+    // or a comment has no children, so its next sibling is the next item popped, and learns
+    // there that text comes before it.
+    let mut stack: Vec<(Item, bool)> = vec![((doc.root_node().id, true, At::ROOT, false), false)];
+    while let Some(((id, visible, at, after_text), sibling)) = stack.pop() {
         if Some(id) == before {
             return (c, blocks, at);
         }
@@ -1071,11 +1079,24 @@ fn walk_in<const SHADOW: bool, const TEXT: bool>(
         if !f(node, &c) {
             break;
         }
-        children::<TEXT>(doc, node, children_visible, inner, &mut kids);
-        stack.extend(kids.drain(..).rev());
+        if TEXT && sibling {
+            let text = match node.data {
+                NodeData::Text(_) => true,
+                NodeData::Comment { .. } => after_text,
+                _ => false,
+            };
+            if text && let Some(next) = stack.last_mut() {
+                next.0.3 = true;
+            }
+        }
+        let n = node.children.len();
+        stack.extend(
+            (node.children.iter().enumerate().rev())
+                .map(|(i, &k)| ((k, children_visible, inner, false), i + 1 < n)),
+        );
         // A host's shadow tree comes right after the host, before its light children.
         if SHADOW && let Some(root) = crate::dom::shadow_root(doc, node) {
-            stack.push((root, children_visible, inner, false));
+            stack.push(((root, children_visible, inner, false), false));
         }
     }
     (c, blocks, At::ROOT)
