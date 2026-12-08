@@ -191,6 +191,13 @@ impl Net for SimNet {
             std::thread::spawn(move || {
                 let _ = tx.send((id, http(&agent, &request)));
             });
+        } else if request.url.starts_with("file:") {
+            // On a thread too: a file on a slow or network drive must not block the caller.
+            let tx = self.tx.clone();
+            self.in_flight.insert(id);
+            std::thread::spawn(move || {
+                let _ = tx.send((id, FileNet::serve(&request)));
+            });
         } else {
             self.local.push_back((id, FileNet::serve(&request)));
         }
@@ -545,10 +552,24 @@ ok",
         // Already delivered, never issued, and a local answer still queued.
         net.cancel(done);
         net.cancel(ReqId(u64::MAX - 1));
-        let local = net.fetch(Request::get("file:///no/such/file", 10));
+        let local = net.fetch(Request::get("ftp://example.com/x", 10));
         net.cancel(local);
         assert!(net.poll().is_none());
         assert!(net.cancelled.is_empty(), "{:?}", net.cancelled);
+    }
+
+    #[test]
+    fn file_reads_answer_from_a_thread() {
+        let mut net = SimNet::default();
+        let id = net.fetch(Request::get("file:///no/such/file", 10));
+        let (got, result) = until(|| net.poll());
+        assert_eq!(got, id);
+        assert!(result.is_err());
+        // A cancelled read's answer is dropped when it comes.
+        let id = net.fetch(Request::get("file:///no/such/file", 10));
+        net.cancel(id);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(net.poll().is_none());
     }
 
     #[test]

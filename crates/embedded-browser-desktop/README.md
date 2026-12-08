@@ -12,6 +12,7 @@ Ctrl+W or Ctrl+Q quit; arrows, Page Up/Down, Space, Home and End scroll.
 
 What it keeps on disk (the HTTP cache, compiled scripts, cookies, localStorage): Windows
 `%LOCALAPPDATA%\embedded-browser`, Linux `~/.cache/embedded-browser` (`$XDG_CACHE_HOME`).
+One window at a time uses it; a second one started meanwhile keeps its cache in RAM.
 
 Linux needs an X11 server (libX11, libXcursor, libXrandr, libXi, libxkbcommon-x11) or a
 Wayland compositor (libwayland-client, libxkbcommon), loaded at start; glibc 2.35 or newer.

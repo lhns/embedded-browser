@@ -33,8 +33,28 @@ impl Engine {
     pub fn navigate_to<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H, url: &str) {
         self.forward.clear();
         let request = self.document_request(url);
-        let from = self.current.clone();
+        let from = self.leaving();
         self.start_document(net, host, request, from);
+    }
+
+    /// The `push_from` of the document request in flight, if one is: `Some(None)` for a step
+    /// through the history or a reload, `Some(Some(page))` for a navigation away from `page`.
+    fn pending_from(&self) -> Option<Option<String>> {
+        self.pending.values().find_map(|p| match p {
+            Pending::Document { push_from } => Some(push_from.clone()),
+            Pending::Resource(..) => None,
+        })
+    }
+
+    /// The page a new navigation leaves, for the history: the shown one, or with a document
+    /// in flight the page its navigation left (it is abandoned and never committed), or for a
+    /// history step in flight the page it is going to.
+    fn leaving(&self) -> Option<String> {
+        match self.pending_from() {
+            Some(Some(from)) => Some(from),
+            Some(None) => self.url.clone(),
+            None => self.current.clone(),
+        }
     }
 
     pub fn can_go_forward(&self) -> bool {
@@ -48,19 +68,22 @@ impl Engine {
         };
         let mut request = self.document_request(url);
         request.allow_stale = true;
-        let from = self.current.clone();
+        let from = self.leaving();
         self.start_document(net, host, request, from);
         true
     }
 
-    /// Load the current document's URL again, through the HTTP cache's freshness rules.
-    /// History is kept. Returns false with nothing loaded.
+    /// Load the current document's URL again (the one in flight, if a navigation is), through
+    /// the HTTP cache's freshness rules: a GET, also for a POST result. History is kept.
+    /// Returns false with nothing loaded.
     pub fn reload<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
-        let Some(url) = self.current.clone().or_else(|| self.url.clone()) else {
+        let Some(url) = self.url.clone().or_else(|| self.current.clone()) else {
             return false;
         };
         let request = self.document_request(url);
-        self.start_document(net, host, request, None);
+        // A navigation in flight keeps the page it left for the history.
+        let from = self.pending_from().flatten();
+        self.start_document(net, host, request, from);
         true
     }
 
@@ -116,12 +139,19 @@ impl Engine {
 
     /// Reload the previous page (a GET of its URL, even if it was a POST result).
     pub fn back<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
-        let Some(url) = self.history.pop() else {
-            return false;
+        // Back while a navigation is in flight returns to the page it left.
+        let url = match self.pending_from() {
+            Some(Some(from)) => from,
+            _ => {
+                let Some(url) = self.history.pop() else {
+                    return false;
+                };
+                if let Some(here) = self.leaving() {
+                    self.forward.push(here);
+                }
+                url
+            }
         };
-        if let Some(here) = self.current.clone() {
-            self.forward.push(here);
-        }
         let mut request = self.document_request(url);
         request.allow_stale = true;
         self.start_document(net, host, request, None);
@@ -214,6 +244,24 @@ impl Engine {
         options: NavigationOptions,
         initiator: Option<&str>,
     ) {
+        // A `file:` document only from a `file:` page (or the user's own address bar): a link,
+        // form or script on a web page must not open local files (or, on Windows, a UNC path's
+        // SMB share). The page stays.
+        let target_file = options.url.scheme() == "file";
+        let from_file = self
+            .current
+            .as_deref()
+            .is_some_and(|c| c.starts_with("file:"));
+        if target_file && !from_file {
+            self.log(
+                LogLevel::Warn,
+                &format!(
+                    "file: navigation from a non-file page refused: {}",
+                    options.url
+                ),
+            );
+            return;
+        }
         let mut request = self.document_request(options.url.to_string());
         if let Some(page) = initiator {
             request = request.from_page(page);
@@ -237,7 +285,7 @@ impl Engine {
             Body::Empty => {}
         }
         self.forward.clear();
-        let from = self.current.clone();
+        let from = self.leaving();
         self.start_document(net, host, request, from);
     }
 
@@ -500,6 +548,7 @@ impl Engine {
 
     fn install(&mut self, url: &str, doc: BaseDocument) {
         self.doc = Some(doc);
+        self.title.replace(None);
         self.current = Some(url.to_owned());
         self.touch = None;
         self.fling = None;

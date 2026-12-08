@@ -235,11 +235,13 @@ impl Toolbar {
         }
         self.width = width;
         self.browser.resize(width, HEIGHT);
-        // Written again for the new width by the next `show`.
-        if let Some(state) = self.shown.take() {
+        // Written again for the new width, with what was typed into the field so far.
+        if let Some(mut state) = self.shown.take() {
             let focused = std::mem::take(&mut self.focused);
+            if focused && let Some(url) = self.ids.borrow().url {
+                state.address = self.browser.value(url).unwrap_or_default();
+            }
             self.show(&state, false);
-            self.focused = focused;
             if focused {
                 self.focus_address();
             }
@@ -440,6 +442,21 @@ mod tests {
         assert_eq!(t.take_commands(), [Command::Go("example.org".into())]);
         t.blur();
         assert!(t.show(&state(), false));
+    }
+
+    #[test]
+    fn a_resize_keeps_a_half_typed_address() {
+        let mut t = Toolbar::new(800);
+        t.show(&state(), false);
+        settle(&mut t);
+        t.focus_address();
+        t.text_input("half typ");
+        t.resize(500);
+        assert!(t.is_focused());
+        t.key(Key::End, Modifiers::default());
+        t.text_input("ed");
+        t.key(Key::Enter, Modifiers::default());
+        assert_eq!(t.take_commands(), [Command::Go("half typed".into())]);
     }
 
     #[test]

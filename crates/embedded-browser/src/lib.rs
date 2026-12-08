@@ -296,9 +296,19 @@ impl Config {
     /// 3.8 MB at 1024x600 with 32-pixel bands and the default margin. Half of it for the
     /// one-byte gray formats ([`PanelPixel`]).
     pub fn strip_cache_bytes(&self) -> usize {
+        self.strip_cache_pixels() * 2
+    }
+
+    /// [`strip_cache_bytes`](Self::strip_cache_bytes) in pixel format `P`: the same for
+    /// RGB565, half for the gray formats, twice for [`Rgb888`](embedded_graphics_core::pixelcolor::Rgb888).
+    pub fn strip_cache_bytes_in<P: PanelPixel>(&self) -> usize {
+        self.strip_cache_pixels() * std::mem::size_of::<P::Px>()
+    }
+
+    fn strip_cache_pixels(&self) -> usize {
         let rows = usize::from(self.height) + 2 * usize::from(self.cache_margin());
         let band = usize::from(self.band_height.max(1));
-        (rows.div_ceil(band) + 1) * band * usize::from(self.width) * 2
+        (rows.div_ceil(band) + 1) * band * usize::from(self.width)
     }
 }
 

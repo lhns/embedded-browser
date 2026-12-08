@@ -15,7 +15,8 @@ usage: eb-desktop [url-or-file] [flags]
   --rgb565               16-bit colour: half the scroll cache, dithered
   --scale N              draw each pixel N x N (HiDPI; default: the screen's scale factor
                          rounded down, 1 below 2)
-  --cache-dir DIR        the disk store (default: the user's cache folder)
+  --cache-dir DIR        the data folder: the disk store, its secret, a lock (default: the
+                         user's cache folder)
   --cache-size MB        its cap (default 512)
   --no-cache             no disk store: no HTTP cache, cookies and storage in RAM only
   --no-js                do not run page scripts
@@ -143,11 +144,10 @@ impl Options {
         config
     }
 
-    /// The store's folder: `--cache-dir`, else the platform's per-user cache folder.
-    pub fn store_dir(&self) -> Option<PathBuf> {
-        self.cache_dir
-            .clone()
-            .or_else(|| base_dir().map(|d| d.join("store")))
+    /// The browser's data folder (the store, its secret, the lock): `--cache-dir`, else the
+    /// platform's per-user cache folder.
+    pub fn data_dir(&self) -> Option<PathBuf> {
+        self.cache_dir.clone().or_else(base_dir)
     }
 }
 
@@ -171,41 +171,81 @@ pub fn base_dir() -> Option<PathBuf> {
     Some(root.join("embedded-browser"))
 }
 
-/// The store secret (`Config::store_secret`) kept in the file `path`: made from the OS's
-/// random source on the first run. `None` if it can be neither read nor made; compiled code is
-/// then not kept.
-pub fn store_secret(path: &std::path::Path) -> Option<StoreSecret> {
-    if let Ok(bytes) = std::fs::read(path)
-        && let Ok(secret) = <[u8; 32]>::try_from(bytes.as_slice())
-    {
-        return Some(StoreSecret(secret));
+/// The data folder, held for one process: `store/` (the `FolderStore`: the HTTP cache,
+/// compiled code, cookies, `localStorage`, IndexedDB), `secret` (`Config::store_secret`) and
+/// `lock`. Private to the user (0700 on Unix; `%LOCALAPPDATA%` is the user's own on Windows:
+/// the files inside are then out of other users' reach whatever their own mode). A second
+/// process finds the lock taken and runs without a store, since two `FolderStore`s over one
+/// folder would each evict by an index the other does not see.
+pub struct DataDir {
+    dir: PathBuf,
+    /// Held while the process runs; the OS releases it when the process ends.
+    _lock: std::fs::File,
+}
+
+impl DataDir {
+    pub fn open(dir: &std::path::Path) -> Option<Self> {
+        create_private_dir(dir).ok()?;
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("lock"))
+            .ok()?;
+        if lock.try_lock().is_err() {
+            eprintln!(
+                "warning: another eb-desktop uses {}; this one keeps no store (cache and                  storage in RAM only)",
+                dir.display()
+            );
+            return None;
+        }
+        Some(Self {
+            dir: dir.to_owned(),
+            _lock: lock,
+        })
     }
-    let mut secret = [0u8; 32];
-    getrandom::fill(&mut secret).ok()?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).ok()?;
+
+    pub fn store(&self) -> PathBuf {
+        self.dir.join("store")
     }
-    write_private(path, &secret).ok()?;
-    Some(StoreSecret(secret))
+
+    /// The store secret: 32 bytes from the OS's random source, made on the first run
+    /// (`create_new`, mode 0600 on Unix). `None` if it can be neither read nor made; compiled
+    /// code is then not kept.
+    pub fn secret(&self) -> Option<StoreSecret> {
+        let path = self.dir.join("secret");
+        if let Ok(bytes) = std::fs::read(&path) {
+            return <[u8; 32]>::try_from(bytes.as_slice()).ok().map(StoreSecret);
+        }
+        let mut secret = [0u8; 32];
+        getrandom::fill(&mut secret).ok()?;
+        write_new_private(&path, &secret).ok()?;
+        Some(StoreSecret(secret))
+    }
 }
 
 #[cfg(unix)]
-fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)?
-        .write_all(bytes)
+fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
 }
 
-/// The folder is the user's own (`%LOCALAPPDATA%`), which other users cannot read.
 #[cfg(not(unix))]
-fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    std::fs::write(path, bytes)
+fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)
+}
+
+fn write_new_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(bytes)
 }
 
 #[cfg(test)]
@@ -249,12 +289,25 @@ mod tests {
     }
 
     #[test]
-    fn the_secret_is_made_once() {
-        let dir = std::env::temp_dir().join(format!("eb-secret-{}", std::process::id()));
-        let a = store_secret(&dir.join("store.secret")).unwrap();
-        let b = store_secret(&dir.join("store.secret")).unwrap();
+    fn the_data_folder_is_held_by_one_process_and_keeps_its_secret() {
+        let dir = std::env::temp_dir().join(format!("eb-data-{}", std::process::id()));
+        let a = DataDir::open(&dir).unwrap();
+        let first = a.secret().unwrap();
+        assert_eq!(a.secret().unwrap().0, first.0);
+        assert_ne!(first.0, [0; 32]);
+        assert!(DataDir::open(&dir).is_none(), "the lock is held");
+        drop(a);
+        let b = DataDir::open(&dir).unwrap();
+        assert_eq!(b.secret().unwrap().0, first.0);
+        assert_eq!(b.store(), dir.join("store"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode();
+            assert_eq!(mode(&dir) & 0o777, 0o700);
+            assert_eq!(mode(&dir.join("secret")) & 0o777, 0o600);
+        }
+        drop(b);
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(a.0, b.0);
-        assert_ne!(a.0, [0; 32]);
     }
 }

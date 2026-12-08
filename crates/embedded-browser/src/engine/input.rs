@@ -61,24 +61,7 @@ impl Engine {
     ) {
         let Some(doc) = self.doc.as_ref() else { return };
         let (TouchEvent::Down(at) | TouchEvent::Move(at) | TouchEvent::Up(at)) = event;
-        // A fixed box does not scroll, but Blitz hit-tests it at its scrolled position:
-        // a touch on one is a touch on the unscrolled page.
-        let over_fixed = fixed_rects(
-            doc,
-            &fixed_boxes(doc),
-            self.config.width,
-            self.config.height,
-        )
-        .iter()
-        .any(|r| {
-            (r.x..r.x.saturating_add(r.width)).contains(&(at.x as u16))
-                && (r.y..r.y.saturating_add(r.height)).contains(&(at.y as u16))
-        });
-        let scroll = if over_fixed && at.x >= 0 && at.y >= 0 {
-            blitz_dom::Point { x: 0.0, y: 0.0 }
-        } else {
-            doc.viewport_scroll()
-        };
+        let scroll = self.hit_scroll(doc, at);
         let now = self.now_ms();
         match event {
             TouchEvent::Down(p) => {
@@ -334,6 +317,28 @@ impl Engine {
         self.scroll_by(0.0);
     }
 
+    /// The scroll offset under which screen point `at` hit-tests: a fixed box does not
+    /// scroll, but Blitz hit-tests it at its scrolled position, so a point on one is a point
+    /// on the unscrolled page.
+    fn hit_scroll(&self, doc: &BaseDocument, at: Point) -> blitz_dom::Point<f64> {
+        let over_fixed = fixed_rects(
+            doc,
+            &fixed_boxes(doc),
+            self.config.width,
+            self.config.height,
+        )
+        .iter()
+        .any(|r| {
+            (r.x..r.x.saturating_add(r.width)).contains(&(at.x as u16))
+                && (r.y..r.y.saturating_add(r.height)).contains(&(at.y as u16))
+        });
+        if over_fixed && at.x >= 0 && at.y >= 0 {
+            blitz_dom::Point { x: 0.0, y: 0.0 }
+        } else {
+            doc.viewport_scroll()
+        }
+    }
+
     /// The cursor at screen point `p`: the hit element's CSS `cursor`, `auto` resolved as
     /// Blitz's `get_cursor` does, without setting hover.
     pub fn cursor_at(&self, p: Point) -> crate::Cursor {
@@ -342,7 +347,7 @@ impl Engine {
         let Some(doc) = self.doc.as_ref() else {
             return crate::Cursor::Default;
         };
-        let scroll = doc.viewport_scroll();
+        let scroll = self.hit_scroll(doc, p);
         let (x, y) = (p.x as f32 + scroll.x as f32, p.y as f32 + scroll.y as f32);
         let Some(hit) = doc.hit(x, y) else {
             return crate::Cursor::Default;
@@ -369,7 +374,15 @@ impl Engine {
             {
                 return crate::Cursor::Pointer;
             }
-            at = n.parent.and_then(|id| doc.get_node(id));
+            // The flat tree: slotted content goes up through its slot (a link around the
+            // slot in the shadow tree is its link), a shadow root through its host.
+            #[cfg(feature = "shadow-dom")]
+            let up = doc
+                .assigned_slot(n.id)
+                .or_else(|| crate::dom::composed_parent(doc, n.id));
+            #[cfg(not(feature = "shadow-dom"))]
+            let up = n.parent;
+            at = up.and_then(|id| doc.get_node(id));
         }
         let selectable = style.clone_user_select() != style::values::computed::ui::UserSelect::None;
         if hit.is_text && selectable {

@@ -27,7 +27,11 @@ impl Net for PagesNet {
             .next()
             .unwrap_or_default()
             .to_owned();
-        if name != "hang" {
+        if name == "filelink" {
+            let body = "<a id=go href='file:///C:/Windows/win.ini' style='display:block;height:40px'>f</a>";
+            let response = Response::new(request.url, 200, body.as_bytes().to_vec());
+            self.done.push_back((id, Ok(response)));
+        } else if !name.starts_with("hang") {
             let body = format!(
                 "<!doctype html><title>  Page \n {name} </title>\
                  <body style='margin:0;font:20px sans-serif'>\
@@ -153,6 +157,10 @@ fn title_is_the_collapsed_title_text() {
     b.load("data:text/html,<p>untitled");
     settle(&mut b);
     assert_eq!(b.title(), None);
+    // An SVG title is not the document's.
+    b.load("data:text/html,<svg><title>icon</title></svg><title>Doc</title>");
+    settle(&mut b);
+    assert_eq!(b.title().as_deref(), Some("Doc"));
 }
 
 #[test]
@@ -275,4 +283,64 @@ fn the_cursor_follows_css_and_auto_rules() {
     settle(&mut b);
     b.scroll_by(160);
     assert_eq!(b.cursor_at(Point::new(10, 20)), Cursor::Pointer);
+}
+
+#[test]
+fn a_web_page_cannot_open_a_file_url() {
+    let mut b = open("http://t/filelink");
+    tap(&mut b, "go");
+    assert_eq!(b.url(), Some("http://t/filelink"), "the page stays");
+    assert!(b.element_by_id("go").is_some());
+    // The user's own navigation still may.
+    b.navigate("file:///nonexistent-eb-test.html");
+    assert_eq!(b.url(), Some("file:///nonexistent-eb-test.html"));
+}
+
+#[test]
+fn remote_file_urls_are_never_opened() {
+    for url in ["file://server/share/x.html", "file://10.0.0.1/c$/x"] {
+        let got = FileNet::read(url, 1 << 20);
+        assert!(
+            matches!(got, Err(NetError::Unsupported(_))),
+            "{url}: {got:?}"
+        );
+    }
+    // Four slashes parse as a local path (`/server/...`), not a host: no share either.
+    assert!(FileNet::read("file:////server/share/x.html", 1 << 20).is_err());
+}
+
+#[test]
+fn reload_and_back_during_a_navigation_use_the_pages_in_flight() {
+    let mut b = open("http://t/a");
+    b.navigate("http://t/b");
+    settle(&mut b);
+    b.navigate("http://t/hang1");
+    b.tick();
+    // Reload reloads what is loading, not the page it left.
+    assert!(b.reload());
+    assert_eq!(b.url(), Some("http://t/hang1"));
+    // Back goes to the page the navigation left (b), not past it.
+    assert!(b.back());
+    settle(&mut b);
+    assert_eq!(b.url(), Some("http://t/b"));
+    assert!(b.can_go_back(), "a is still behind b");
+    b.back();
+    settle(&mut b);
+    assert_eq!(b.url(), Some("http://t/a"));
+    // A step back in flight: the next step forward lands on b, then the page it was on.
+    assert!(b.forward());
+    settle(&mut b);
+    assert_eq!(b.url(), Some("http://t/b"));
+}
+
+#[test]
+fn the_strip_cache_bound_follows_the_format() {
+    use embedded_graphics_core::pixelcolor::{Gray4, Rgb565};
+    let c = Config::default();
+    assert_eq!(c.strip_cache_bytes_in::<Rgb565>(), c.strip_cache_bytes());
+    assert_eq!(
+        c.strip_cache_bytes_in::<Rgb888>(),
+        2 * c.strip_cache_bytes()
+    );
+    assert_eq!(2 * c.strip_cache_bytes_in::<Gray4>(), c.strip_cache_bytes());
 }

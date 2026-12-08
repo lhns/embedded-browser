@@ -33,7 +33,10 @@ pub fn resolve(input: &str) -> Option<String> {
     {
         return Some(text.to_owned());
     }
-    if (looks_like_path(text) || Path::new(text).is_file()) && Path::new(text).exists() {
+    // A UNC path (`\server\share`, `//server/share`) is never touched: checking that it
+    // exists would already reach the share over SMB.
+    let unc = text.starts_with("\\\\") || text.starts_with("//");
+    if !unc && (looks_like_path(text) || Path::new(text).is_file()) && Path::new(text).exists() {
         let abs = std::path::absolute(text).ok()?;
         return url::Url::from_file_path(abs).ok().map(String::from);
     }
@@ -86,7 +89,6 @@ fn looks_like_path(text: &str) -> bool {
         || text.starts_with("../")
         || text.starts_with('~')
         || text.as_bytes().get(1) == Some(&b':') && text.as_bytes()[0].is_ascii_alphabetic()
-        || text.starts_with("\\\\")
 }
 
 /// `text` as a query component: unreserved bytes as they are, spaces as `+`, the rest `%XX`.
@@ -212,6 +214,13 @@ mod tests {
     fn about_blank_is_an_empty_page() {
         assert_eq!(resolve("about:blank").as_deref(), Some(BLANK));
         assert_eq!(display(BLANK), "about:blank");
+    }
+
+    #[test]
+    fn unc_paths_are_not_opened() {
+        for t in [r"\\server\share\x.html", "//server/share/x.html"] {
+            assert!(!resolve(t).unwrap().starts_with("file:"), "{t}");
+        }
     }
 
     #[test]

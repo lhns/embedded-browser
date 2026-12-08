@@ -22,7 +22,16 @@ build unchanged. ADR 0027 holds the decisions; this file the design and the figu
   (`chrome.rs`) rendered by a second `Browser` into the top 40 rows. No UI toolkit.
 - **Net:** the simulator's `SimNet` (ureq + rustls, WebSocket and EventSource threads), now a
   library module of `embedded-browser-sim`, with a waker: the event loop sleeps
-  (`ControlFlow::Wait`) until input, a network completion or the page's next timer.
+  (`ControlFlow::Wait`) until input, a network completion or the page's next timer. It
+  ticks every 8 ms only while the engine has work of its own (the last tick changed
+  something, input in the last half second, a fling), at 30 Hz while the progress bar runs,
+  and every 250 ms as a backstop while requests are in flight. `file:` reads run on a thread
+  of their own, as HTTP does.
+- **Local files:** a typed or command-line path opens; a link, form or script on a web page
+  cannot open a `file:` URL (the core refuses it, the page stays); a `file:` URL with a
+  remote host, and a typed UNC path, are never opened (no SMB request); a `file:` page's
+  scripts cannot read anything (script requests are same-origin and need `http(s)`), though
+  its own subresources may load other local files.
 - **Event loop** on a thread with a 64 MB stack (as the simulator's engine thread; Windows'
   main thread has 1 MB), through winit's `with_any_thread`.
 - **Scripts:** `QuickJsHost` with modules, web components, Shadow DOM, Intl, lazy function
@@ -65,7 +74,9 @@ address field, an `<input>` in a form, all at fixed pixel positions.
   `key_with(Key::Char('a'), CTRL)`); Enter navigates, Escape restores the page's address, a
   click on the page gives the keyboard back.
 - **Progress** is a 2-row bar the desktop crate paints under the toolbar while the page loads:
-  a moving segment, since the core knows "loading" and "idle", not a fraction.
+  a moving segment, since the core knows "loading" and "idle", not a fraction. Loading ends
+  when the page is idle, or 10 s after its document arrived, so a request that never ends (a
+  long poll, a stream) does not keep the bar and the stop button.
 - **Cursor:** the toolbar's CSS gives a hand over buttons that work and an I-beam in the
   address field, through the same `cursor_at` as the page.
 
@@ -129,13 +140,18 @@ RGB888, 4.0 MB in RGB565; it fills as the page is scrolled.
 ADR 0024's store with one tier: the device's SD card is a folder on disk. Compiled code
 (lazy function bodies), the HTTP cache, cookies, `localStorage` and IndexedDB go there, out
 of RAM, as on the P4.
-- Folder: Windows `%LOCALAPPDATA%\embedded-browser\store`; Linux
-  `$XDG_CACHE_HOME/embedded-browser/store` or `~/.cache/embedded-browser/store`.
+- Data folder (`--cache-dir` overrides): Windows `%LOCALAPPDATA%\embedded-browser`; Linux
+  `$XDG_CACHE_HOME/embedded-browser` or `~/.cache/embedded-browser`, created 0700. In it:
+  `store/` (the entries), `secret` and `lock`. The files inside are out of other users'
+  reach through the folder's mode (the store's own files have the default mode).
+- One process at a time: the first locks `lock` (`File::try_lock`); a second window started
+  meanwhile runs without a store (its cache and storage in RAM), with a warning, since two
+  `FolderStore`s over one folder would evict by indexes that do not see each other.
 - `FolderStore`, one file per entry, 512 MB, at most 4096 files: bounded for the start-up
   index scan below, not for RAM (16 bytes a file, 64 KB).
 - The store secret (`Config::store_secret`, which authenticates stored compiled code) is 32
-  random bytes made on the first run, in the file `store.secret` beside the store folder
-  (mode 0600 on Linux; the per-user folder on Windows).
+  random bytes made on the first run, in `secret` (created with `create_new`, mode 0600 on
+  Linux).
 
 **One file per entry or a pack file** (owner question, 2026-12-08). `store_bench.rs` measures
 the `FolderStore` against one pack file written and read the same way, on this PC's NVMe disk
@@ -261,6 +277,4 @@ Intl tables are all in it).
   AltGr (Ctrl+Alt) is treated as typing, so `@` on a German layout reaches the field.
 - `eb-desktop --help` prints nothing in a Windows console: the release build is a GUI program
   (`windows_subsystem = "windows"`); its output shows when piped.
-- `cursor_at` hit-tests the page as Blitz lays it out; over a `position: fixed` header of a
-  scrolled page it may show the cursor of what is under the header.
 - HiDPI at 2x and more is pixel replication (above); not tried on a HiDPI screen.

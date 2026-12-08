@@ -120,6 +120,8 @@ pub(crate) struct Engine {
     history: Vec<String>,
     /// Pages [`back`](Self::back) left, newest last, for `forward`. A new navigation empties it.
     forward: Vec<String>,
+    /// `title()` of the shown document, until the next tick that changes something.
+    title: std::cell::RefCell<Option<Option<String>>>,
     nav: Arc<Mutex<Vec<NavigationOptions>>>,
     touch: Option<Touch>,
     fling: Option<Fling>,
@@ -221,6 +223,7 @@ impl Engine {
             current: None,
             history: Vec::new(),
             forward: Vec::new(),
+            title: std::cell::RefCell::new(None),
             nav: Arc::default(),
             touch: None,
             fling: None,
@@ -374,7 +377,11 @@ impl Engine {
             self.scroll_focus_into_view();
         }
         self.prefetch(pix);
-        self.has_damage()
+        let changed = self.has_damage();
+        if changed {
+            self.title.replace(None);
+        }
+        changed
     }
 
     fn has_damage(&self) -> bool {
@@ -408,8 +415,23 @@ impl Engine {
     /// The text of the document's first `<title>`, whitespace collapsed; `None` without one
     /// or when it is blank.
     pub fn title(&self) -> Option<String> {
+        if let Some(cached) = self.title.borrow().as_ref() {
+            return cached.clone();
+        }
+        let title = self.read_title();
+        self.title.replace(Some(title.clone()));
+        title
+    }
+
+    /// The first HTML `<title>` (an SVG `<title>` is a tooltip, not the document's).
+    fn read_title(&self) -> Option<String> {
         let doc = self.doc.as_ref()?;
-        let id = doc.query_selector("title").ok()??;
+        let ids = doc.query_selector_all("title").ok()?;
+        let id = ids.into_iter().find(|&id| {
+            doc.get_node(id)
+                .and_then(Node::element_data)
+                .is_some_and(|e| e.name.ns == blitz_dom::ns!(html))
+        })?;
         let text = doc.get_node(id)?.text_content();
         let title = text.split_whitespace().collect::<Vec<_>>().join(" ");
         (!title.is_empty()).then_some(title)

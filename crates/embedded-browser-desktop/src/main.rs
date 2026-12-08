@@ -225,6 +225,8 @@ struct App<P: WindowPixel> {
     size: (u16, u16),
     /// The window's buffer in pixels.
     physical: (usize, usize),
+    /// The logical frame was made anew: the next frame writes everything.
+    reset: bool,
     zoom: u32,
     /// The logical frame when `zoom` > 1, scaled up into the window's buffer.
     frame: Vec<u32>,
@@ -244,6 +246,10 @@ struct App<P: WindowPixel> {
     start: Instant,
     /// `--screenshot`: when the page was in.
     loaded_at: Option<Instant>,
+    /// When the document of the load in progress arrived.
+    document_at: Option<Instant>,
+    /// The data folder, locked while this process uses its store.
+    data_lock: std::cell::RefCell<Option<options::DataDir>>,
     /// `--screenshot` wrote its file: quit.
     screenshot_taken: bool,
     exit_code: i32,
@@ -259,6 +265,7 @@ impl<P: WindowPixel> App<P> {
             toolbar: None,
             size: (0, 0),
             physical: (0, 0),
+            reset: true,
             zoom: 1,
             frame: Vec::new(),
             resized: None,
@@ -272,7 +279,9 @@ impl<P: WindowPixel> App<P> {
             bar_shown: false,
             start: Instant::now(),
             loaded_at: None,
+            document_at: None,
             screenshot_taken: false,
+            data_lock: std::cell::RefCell::new(None),
             exit_code: 0,
         }
     }
@@ -293,6 +302,7 @@ impl<P: WindowPixel> App<P> {
             logical(physical.width),
             logical(physical.height).max(chrome::HEIGHT + 1),
         );
+        self.reset = true;
         self.frame = if self.zoom > 1 {
             vec![0x00ff_ffff; usize::from(self.size.0) * usize::from(self.size.1)]
         } else {
@@ -307,16 +317,21 @@ impl<P: WindowPixel> App<P> {
         net.set_waker(Arc::new(move || {
             let _ = proxy.send_event(Wake);
         }));
-        let store = match (self.opts.no_cache, self.opts.store_dir()) {
-            (false, Some(dir)) => {
-                // Beside the store, so a `--cache-dir` run keeps it there too.
-                config.store_secret = options::store_secret(&dir.with_extension("secret"));
+        let data = if self.opts.no_cache {
+            None
+        } else {
+            self.opts.data_dir()
+        };
+        let store = match data.as_deref().and_then(options::DataDir::open) {
+            Some(dir) => {
+                config.store_secret = dir.secret();
                 // One file per entry (ADR 0024's SD tier on a PC disk).
-                let folder =
-                    FolderStore::new(dir, self.opts.cache_mb << 20).with_max_entries(STORE_ENTRIES);
+                let folder = FolderStore::new(dir.store(), self.opts.cache_mb << 20)
+                    .with_max_entries(STORE_ENTRIES);
+                *self.data_lock.borrow_mut() = Some(dir);
                 TieredStore::new(vec![Box::new(folder)])
             }
-            _ => TieredStore::new(vec![]),
+            None => TieredStore::new(vec![]),
         };
         if self.opts.no_js {
             config.scripts = ScriptPolicy::Off;
@@ -438,9 +453,15 @@ impl<P: WindowPixel> App<P> {
         let status = page.load_status();
         if *status == LoadStatus::Loading {
             self.loading = true;
-        } else if self.loading && page.is_idle() {
-            self.loading = false;
-            self.loaded_at.get_or_insert_with(Instant::now);
+            self.document_at = None;
+        } else if self.loading {
+            // The document is in; its subresources may take a while. A request that never
+            // ends (a long poll, a stream) must not keep the stop button and the bar.
+            let since = *self.document_at.get_or_insert_with(Instant::now);
+            if page.is_idle() || since.elapsed() > LOAD_TAIL {
+                self.loading = false;
+                self.loaded_at.get_or_insert_with(Instant::now);
+            }
         }
         let url = page.url().unwrap_or_default();
         let state = chrome::State {
@@ -481,17 +502,23 @@ impl<P: WindowPixel> App<P> {
         };
         let (w, h) = (usize::from(self.size.0), usize::from(self.size.1));
         let zoom = self.zoom as usize;
-        if buf.len() != self.physical.0 * self.physical.1 || self.physical.0 < w * zoom {
-            // The window system has not resized the buffer yet; the next frame will.
+        if buf.len() != self.physical.0 * self.physical.1
+            || self.physical.0 < w * zoom
+            || self.physical.1 < h * zoom
+        {
+            // The window system has not resized the buffer yet (the next frame will), or the
+            // window is shorter than the toolbar and a row of page: nothing to draw.
             return;
         }
         // softbuffer keeps the last frame only when the age is 1 (Wayland swaps two buffers;
-        // a resize starts empty): then write everything, from the strip caches.
-        let fresh = buf.age() != 1;
+        // a resize starts empty): then write everything, from the strip caches. A new
+        // logical frame (`layout`) starts empty too.
+        let reset = std::mem::take(&mut self.reset);
+        let fresh = buf.age() != 1 || reset;
         let mut rects: Vec<(usize, usize, usize, usize)> = Vec::new();
         {
             let target: &mut [u32] = if zoom == 1 { &mut buf } else { &mut self.frame };
-            if fresh && zoom == 1 {
+            if (fresh && zoom == 1) || reset {
                 target.fill(0x00ff_ffff);
                 toolbar.redraw();
                 page.redraw();
@@ -799,6 +826,9 @@ impl<P: WindowPixel> App<P> {
     }
 }
 
+/// How long after its document a load may still show as loading (subresources in flight).
+const LOAD_TAIL: Duration = Duration::from_secs(10);
+
 /// Files the disk store keeps at most. The store reads every file when it opens, which on
 /// Windows with Defender took 1.5 s at 5000 files and 100 s at 20 000 (docs/desktop.md,
 /// "Store"), so the bound is for start-up time, not RAM (16 bytes of index a file).
@@ -1070,14 +1100,26 @@ impl<P: WindowPixel> ApplicationHandler<Wake> for App<P> {
         }
         let now = Instant::now();
         let idle = self.page.as_ref().is_none_or(Page::is_idle);
-        // `--screenshot` waits on the clock (the wait after the load, the timeout).
+        // Fast only while the engine has work of its own (the last tick changed something,
+        // input, a fling) or `--screenshot` waits on the clock. The network wakes the loop
+        // itself (`SimNet`'s waker), so requests in flight need no polling: the bar animates
+        // at 30 Hz while loading, and a slow backstop covers anything else.
         let timed = self.opts.screenshot.is_some();
-        let flow = if !idle || self.loading || now < self.busy_until || timed {
-            ControlFlow::WaitUntil(now + Duration::from_millis(8))
-        } else if let Some(ms) = self.page.as_ref().and_then(Page::next_wake) {
-            ControlFlow::WaitUntil(now + Duration::from_millis(ms.clamp(1, 1000)))
+        let ms = if draw || now < self.busy_until || timed {
+            Some(8)
+        } else if self.loading {
+            Some(33)
+        } else if !idle {
+            Some(250)
         } else {
-            ControlFlow::Wait
+            self.page
+                .as_ref()
+                .and_then(Page::next_wake)
+                .map(|ms| ms.clamp(1, 1000))
+        };
+        let flow = match ms {
+            Some(ms) => ControlFlow::WaitUntil(now + Duration::from_millis(ms)),
+            None => ControlFlow::Wait,
         };
         event_loop.set_control_flow(flow);
     }
