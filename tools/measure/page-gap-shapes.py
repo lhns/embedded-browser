@@ -227,6 +227,41 @@ SHADOW = {
 for name, js in SHADOW.items():
     GEN[name] = page("", js)
 
+# Anonymous blocks: runs of text that Blitz wraps one by one, between empty `div`s, between
+# hidden elements (an inline container keeps them in one layout; with a block-level child or in
+# a flex or grid container each run is its own block), made by calls, cloned, and parsed.
+HIDE = "var h=document.createElement('span');h.style.display='none';h.textContent='x';"
+ANON = {
+    "an-divs": "for(var i=0;i<N/2;i++){c.appendChild(document.createTextNode('run '+i));"
+    "c.appendChild(document.createElement('div'))}",
+    "an-hidden": f"for(var i=0;i<N/3;i++){{c.appendChild(document.createTextNode('run '+i));{HIDE}"
+    "c.appendChild(h)}",
+    "an-hiddenattr": "for(var i=0;i<N/3;i++){c.appendChild(document.createTextNode('run '+i));"
+    "var h=document.createElement('b');h.hidden=true;h.textContent='x';c.appendChild(h)}",
+    "an-hiddenblock": f"for(var i=0;i<N/3;i++){{c.appendChild(document.createTextNode('run '+i));{HIDE}"
+    "c.appendChild(h)}c.appendChild(document.createElement('div'))",
+    "an-flex": f"c.style.display='flex';c.style.flexWrap='wrap';for(var i=0;i<N/3;i++){{"
+    f"c.appendChild(document.createTextNode('run '+i));{HIDE}c.appendChild(h)}}",
+    "an-flexitems": "c.style.display='flex';c.style.flexWrap='wrap';for(var i=0;i<N/3;i++){"
+    "c.appendChild(document.createTextNode('run '+i));var s=document.createElement('span');"
+    "s.textContent='i';c.appendChild(s)}",
+    "an-grid": f"c.style.display='grid';for(var i=0;i<N/3;i++){{"
+    f"c.appendChild(document.createTextNode('run '+i));{HIDE}c.appendChild(h)}}",
+}
+for name, js in ANON.items():
+    GEN[name] = page("", js)
+    # Built in a detached element, then copies shown (their wrappers go).
+    GEN[name + "-clone"] = page("", "var c0=c;c=document.createElement('div');" + js
+                                + ";c0.style.cssText=c.style.cssText;while(c.firstChild){"
+                                "c0.appendChild(c.firstChild.cloneNode(true));c.removeChild(c.firstChild)}")
+GEN["an-parsed"] = ("<!doctype html><html><head><title>s</title></head><body><div id=c>"
+                    + "".join(f"run {i}<span style=display:none>x</span>" for i in range(N // 3))
+                    + "<div></div></div></body></html>")
+GEN["an-parsedflex"] = ("<!doctype html><html><head><title>s</title></head><body>"
+                        "<div id=c style='display:flex;flex-wrap:wrap'>"
+                        + "".join(f"run {i}<span style=display:none>x</span>" for i in range(N // 3))
+                        + "</div></body></html>")
+
 # Text: parsed and written, in one block, in many, without breaks.
 LOG = "".join(f"{i:06} INFO worker-{i % 16} request handled in {i % 97} ms\n" for i in range(4000))
 LINE = "The quick brown fox jumps over the lazy dog while the farmer waves from the field. "

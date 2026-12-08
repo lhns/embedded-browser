@@ -42,6 +42,11 @@ const TEXT: usize = 41;
 /// wrappers, held 0.51 KB each, empty ones 0.38 KB (`measure page-gap`).
 const TEXT_AFTER_TEXT: usize = 400;
 const WS_AFTER_TEXT: usize = 150;
+/// An anonymous block Blitz makes around a run of inline content: in a flex or grid container
+/// around each run of text, in a block container with a block-level child around each run of
+/// inline content between block-level (or hidden) children. Its node, style and text layout:
+/// ANONBLOCK_MEASURED (`measure page-gap`, docs/js/budget-gap.md).
+const ANON_BLOCK: usize = 3000;
 /// A text field (`input` of a text type, `textarea`): its editor, beyond its box. On wasm32
 /// 8 000 `input`s held 5.1 KB each, parsed or made by scripts 5.4 KB with their wrappers.
 const EDITOR: usize = 2700;
@@ -204,6 +209,8 @@ pub struct PageCounts {
     /// content and of only whitespace.
     pub text_after_text: usize,
     pub ws_after_text: usize,
+    /// Anonymous blocks around runs of inline content (`ANON_BLOCK`).
+    pub anon_blocks: usize,
     /// Shown text fields and list items.
     pub editors: usize,
     pub list_items: usize,
@@ -275,7 +282,7 @@ fn shown_of(d: style::values::computed::Display) -> Shown {
     }
 }
 
-fn is_ws(s: &str) -> bool {
+pub(crate) fn is_ws(s: &str) -> bool {
     s.bytes().all(|b| b.is_ascii_whitespace())
 }
 
@@ -373,6 +380,12 @@ fn breaks(b: u8, wrap: Wrap) -> bool {
 struct Block {
     text: usize,
     run: usize,
+    /// For the anonymous blocks: a flex or grid container; a block-level child seen (so its
+    /// runs of inline content are wrapped); runs seen so far; inside a run.
+    flex: bool,
+    mixed: bool,
+    runs: u32,
+    in_run: bool,
 }
 
 /// A font's glyphs seen: ASCII in a bit set.
@@ -539,9 +552,45 @@ impl Blocks {
     }
 
     /// A new block; returns its index.
-    fn open(&mut self) -> u32 {
-        self.blocks.push(Block::default());
+    fn open(&mut self, flex: bool) -> u32 {
+        self.blocks.push(Block {
+            flex,
+            ..Block::default()
+        });
         (self.blocks.len() - 1) as u32
+    }
+
+    /// Inline content in `block` (`text`: a text node, else an inline element or box); returns
+    /// the anonymous blocks it adds.
+    fn inline(&mut self, block: u32, text: bool) -> usize {
+        let b = &mut self.blocks[block as usize];
+        if b.flex {
+            // Flex and grid items are blockified: only text is wrapped.
+            if !text {
+                b.in_run = false;
+                return 0;
+            }
+            return usize::from(!std::mem::replace(&mut b.in_run, true));
+        }
+        if b.in_run {
+            return 0;
+        }
+        b.in_run = true;
+        b.runs += 1;
+        usize::from(b.mixed)
+    }
+
+    /// A child of `block` that ends a run: block-level (`block_level`), or hidden. Returns the
+    /// anonymous blocks it adds: the runs before the first block-level child of a block
+    /// container are wrapped from then on.
+    fn break_run(&mut self, block: u32, block_level: bool) -> usize {
+        let b = &mut self.blocks[block as usize];
+        b.in_run = false;
+        if b.flex || !block_level || b.mixed {
+            return 0;
+        }
+        b.mixed = true;
+        b.runs as usize
     }
 
     /// The index in `fonts` of `s`'s font, at `addr`.
@@ -677,7 +726,10 @@ fn count<const SHADOW: bool, const TEXT: bool>(
             return (true, at);
         }
         c.text_nodes += 1;
-        c.text_after_text += usize::from(TEXT && after_text);
+        if TEXT {
+            c.text_after_text += usize::from(after_text);
+            c.anon_blocks += blocks.inline(at.block, true);
+        }
         if TEXT && at.font != NO_FONT {
             let glyphs = &mut blocks.fonts[at.font as usize];
             let new = glyphs.add(&t.content);
@@ -694,6 +746,9 @@ fn count<const SHADOW: bool, const TEXT: bool>(
     let Some(styles) = node.primary_styles() else {
         // Unstyled: below `display: none`.
         c.hidden += 1;
+        if TEXT {
+            c.anon_blocks += blocks.break_run(at.block, false);
+        }
         return (false, at);
     };
     let display = styles.clone_display();
@@ -701,10 +756,22 @@ fn count<const SHADOW: bool, const TEXT: bool>(
     match shown {
         Shown::No => {
             c.hidden += 1;
+            if TEXT {
+                c.anon_blocks += blocks.break_run(at.block, false);
+            }
             return (false, at);
         }
         Shown::Inline => c.inline += 1,
         Shown::Box => c.boxes += 1,
+    }
+    if TEXT {
+        c.anon_blocks += match shown {
+            // An atomic inline (`inline-block`) is inline content.
+            Shown::Box if display.outside() != DisplayOutside::Inline => {
+                blocks.break_run(at.block, true)
+            }
+            _ => blocks.inline(at.block, false),
+        };
     }
     c.editors += usize::from(is_editor(node));
     c.list_items += usize::from(display.is_list_item());
@@ -727,7 +794,10 @@ fn count<const SHADOW: bool, const TEXT: bool>(
     };
     let inner = At {
         block: if matches!(shown, Shown::Box) {
-            blocks.open()
+            blocks.open(matches!(
+                display.inside(),
+                DisplayInside::Flex | DisplayInside::Grid
+            ))
         } else {
             at.block
         },
@@ -836,12 +906,95 @@ pub(crate) fn text_units(doc: &BaseDocument, root: NodeId) -> usize {
                     after_text = true;
                 }
                 NodeData::Comment { .. } => {}
+                _ if not_shown(n) => {}
                 _ => after_text = false,
             }
         }
         crate::dom::push_children(doc, node, &mut stack);
     }
     units
+}
+
+/// An element known not to be shown: styled `display: none`, hidden by the UA sheet
+/// (`ua_hidden`) or by a `hidden` attribute. It does not part the text around it.
+pub(crate) fn not_shown(n: &Node) -> bool {
+    match n.primary_styles() {
+        Some(s) => matches!(shown_by(&s), Shown::No),
+        None => {
+            ua_hidden(n)
+                || n.element_data()
+                    .is_some_and(|e| e.attr(blitz_dom::local_name!("hidden")).is_some())
+        }
+    }
+}
+
+/// What the next check can charge for anonymous blocks once text joins `parent` or an element
+/// is inserted into it (a bound, `ANON_BLOCK` each): `text` joining a flex or grid container,
+/// or a block container with a block-level child; an element that may be block-level
+/// (`element`) joining a block container without one wraps each run of its inline content.
+pub(crate) fn anon_bound(doc: &BaseDocument, parent: NodeId, text: bool) -> usize {
+    let Some(p) = doc.get_node(parent) else {
+        return 0;
+    };
+    let Some(s) = p.primary_styles() else {
+        // Not styled yet: its subtree is bounded as fresh (`fresh_anon`).
+        return 0;
+    };
+    let d = s.clone_display();
+    if matches!(shown_of(d), Shown::No) {
+        return 0;
+    }
+    let flex = matches!(d.inside(), DisplayInside::Flex | DisplayInside::Grid);
+    // A block-level child: a styled box that is not inline, or an element without styles yet.
+    let block_level = |n: &Node| {
+        n.is_element()
+            && !not_shown(n)
+            && n.primary_styles().is_none_or(|s| {
+                let d = s.clone_display();
+                matches!(shown_of(d), Shown::Box) && d.outside() != DisplayOutside::Inline
+            })
+    };
+    let kids = || p.children.iter().filter_map(|&k| doc.get_node(k));
+    if text {
+        return if flex || kids().any(block_level) {
+            ANON_BLOCK
+        } else {
+            0
+        };
+    }
+    if flex || kids().any(block_level) {
+        return 0;
+    }
+    // Each run of inline content becomes an anonymous block: at most one per text node with
+    // content and per inline element.
+    ANON_BLOCK
+        * kids()
+            .filter(|n| match n.text_data() {
+                Some(t) => !is_ws(&t.content),
+                None => n.is_element() && !not_shown(n),
+            })
+            .count()
+}
+
+/// The anonymous blocks a subtree without styles may need once styled: in each element with
+/// both text with content and other elements, one per text node with content.
+pub(crate) fn fresh_anon(doc: &BaseDocument, root: NodeId) -> usize {
+    let mut total = 0;
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else {
+            continue;
+        };
+        let kids = || node.children.iter().filter_map(|&k| doc.get_node(k));
+        if kids().any(|n| n.is_element() && !not_shown(n)) {
+            total += ANON_BLOCK
+                * kids()
+                    .filter(|n| n.text_data().is_some_and(|t| !is_ws(&t.content)))
+                    .count();
+        }
+        crate::dom::push_children(doc, node, &mut stack);
+    }
+    total
 }
 
 /// A detached node: the unit plus the parse bound's text weight per byte of its text and
@@ -965,6 +1118,7 @@ fn text_cost(c: &PageCounts) -> usize {
         }
         + TEXT_AFTER_TEXT * c.text_after_text
         + WS_AFTER_TEXT * c.ws_after_text
+        + ANON_BLOCK * c.anon_blocks
 }
 
 /// The text terms after each node of a text walk, by the number of nodes counted: what the cut
@@ -1042,6 +1196,7 @@ fn children<const TEXT: bool>(
             match n.data {
                 NodeData::Text(_) => after_text = true,
                 NodeData::Comment { .. } => {}
+                _ if not_shown(n) => {}
                 _ => after_text = false,
             }
         }
@@ -1080,9 +1235,12 @@ fn walk_in<const SHADOW: bool, const TEXT: bool>(
             break;
         }
         if TEXT && sibling {
+            // Comments, and elements that are not shown, do not part text: in an inline
+            // layout the text on both sides stays two runs.
             let text = match node.data {
                 NodeData::Text(_) => true,
                 NodeData::Comment { .. } => after_text,
+                NodeData::Element(_) if visible && !children_visible => after_text,
                 _ => false,
             };
             if text && let Some(next) = stack.last_mut() {
@@ -1151,6 +1309,7 @@ impl WriteBound {
     /// (glyphs, lines, the most a block grew), so the write charges them again when it is
     /// retried. Later writes are charged more until the next check, never less.
     pub fn forget(&mut self) {
+        self.blocks.clear();
         self.most = 0;
         self.lines.clear();
         self.fonts.clear();
@@ -1301,31 +1460,32 @@ impl WriteBound {
         right: usize,
         node: Option<NodeId>,
     ) -> usize {
-        let mut bound = (TEXT + DRAWN) * delta.max(0) as usize;
+        let mut bound = (TEXT + DRAWN).saturating_mul(delta.max(0) as usize);
         // The longest block grows by at most what the block that grew most got.
         let most = self.most;
         let block = self.block(ctx.block);
-        *block += delta;
+        *block = block.saturating_add(delta);
         let block = *block;
         if block > most {
-            bound += LONGEST_BLOCK * (block - most) as usize;
+            bound = bound.saturating_add(LONGEST_BLOCK.saturating_mul(block.abs_diff(most)));
             self.most = block;
         }
         let long = long_bytes(text.as_bytes(), ctx.wrap, left, right);
-        bound += LONG_LINE
-            * match node {
-                Some(id) => {
-                    let seen = self.lines.entry(id).or_default();
-                    let more = long.saturating_sub(*seen);
-                    *seen = (*seen).max(long);
-                    more
-                }
-                None => long,
-            };
+        let long = match node {
+            Some(id) => {
+                let seen = self.lines.entry(id).or_default();
+                let more = long.saturating_sub(*seen);
+                *seen = (*seen).max(long);
+                more
+            }
+            None => long,
+        };
+        bound = bound.saturating_add(LONG_LINE.saturating_mul(long));
         if let Some(key) = ctx.font {
             let new = self.fonts.entry(key).or_default().add(text);
             if new > 0 {
-                bound += GLYPH * new + if self.glyphs { 0 } else { RASTER };
+                let base = if self.glyphs { 0 } else { RASTER };
+                bound = bound.saturating_add(GLYPH.saturating_mul(new) + base);
                 self.glyphs = true;
             }
         }
@@ -1482,8 +1642,11 @@ fn settled_cost_in<const SHADOW: bool>(
                     crate::dom::push_children(doc, n, &mut sub);
                 }
             }
-            // Its text next to text (a bound: whatever its styles turn out to be).
-            fresh += text_units(doc, id);
+            // Its text next to text and its anonymous blocks (bounds: whatever its styles turn
+            // out to be).
+            fresh += text_units(doc, id)
+                + fresh_anon(doc, id)
+                + node.parent.map_or(0, |p| anon_bound(doc, p, false));
             roots.extend(node.parent.map(|p| (p, id)));
             continue;
         }

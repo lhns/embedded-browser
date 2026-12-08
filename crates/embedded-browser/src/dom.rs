@@ -875,8 +875,11 @@ impl DomFacade<'_> {
         let is_moving = |c: &NodeId| moving.iter().any(|m| m.0 == *c);
         let at = before.and_then(|b| p.children.iter().position(|&c| c == b));
         let text_of = |id: NodeId| self.doc.get_node(id).and_then(|n| n.text_data());
+        // Comments and elements not shown do not part text.
         let is_comment = |id: NodeId| {
-            (self.doc.get_node(id)).is_some_and(|n| matches!(n.data, NodeData::Comment { .. }))
+            (self.doc.get_node(id)).is_some_and(|n| {
+                matches!(n.data, NodeData::Comment { .. }) || (n.is_element() && cost::not_shown(n))
+            })
         };
         // Whether text precedes the insertion point (the moving nodes leave their places).
         let mut after_text = p.children[..at.unwrap_or(p.children.len())]
@@ -887,20 +890,30 @@ impl DomFacade<'_> {
             .next()
             .unwrap_or(false);
         let mut units = 0;
+        let mut element = false;
         for &(c, was, _, _) in moving {
             if let Some(t) = text_of(c) {
                 if after_text {
                     units += cost::script_text_unit(&t.content);
                 }
                 after_text = true;
+                // Its anonymous block.
+                if !cost::is_ws(&t.content) {
+                    units += cost::anon_bound(self.doc, pid, true);
+                }
             } else if !is_comment(c) {
                 after_text = false;
+                element = true;
             }
             units += if was {
                 self.gap_unit(c)
             } else {
-                cost::text_units(self.doc, c)
+                cost::text_units(self.doc, c) + cost::fresh_anon(self.doc, c)
             };
+        }
+        // An element that may be block-level wraps the runs of inline content beside it.
+        if element {
+            units += cost::anon_bound(self.doc, pid, false);
         }
         // The first node after the insertion point that is not a comment.
         let next = at.and_then(|i| {
@@ -961,7 +974,9 @@ impl DomFacade<'_> {
         sides
             .find_map(|&c| {
                 let n = self.doc.get_node(c)?;
-                (!matches!(n.data, NodeData::Comment { .. })).then_some(n)
+                let parts = !matches!(n.data, NodeData::Comment { .. })
+                    && !(n.is_element() && cost::not_shown(n));
+                parts.then_some(n)
             })?
             .text_data()
             .map(|t| t.content.as_str())
@@ -1066,11 +1081,28 @@ impl DomFacade<'_> {
         }
         let cost: usize = new.iter().map(|&c| subtree_cost(self.doc, c)).sum();
         // Connected, parsed text is not adjacent to parsed text, but may be to text around it,
-        // and its layout is bounded until the next check.
+        // and its layout (and its anonymous blocks) is bounded until the next check.
         let laid = if detached {
             0
         } else {
-            cost::text_units(self.doc, id) + self.st.bound.subtree(self.doc, id, id)
+            let mut anon = 0;
+            let mut element = false;
+            for &c in &new {
+                match self.doc.get_node(c) {
+                    Some(n) if n.text_data().is_some_and(|t| !cost::is_ws(&t.content)) => {
+                        anon += cost::anon_bound(self.doc, id, true);
+                    }
+                    Some(n) if n.is_element() => {
+                        element = true;
+                        anon += cost::fresh_anon(self.doc, c);
+                    }
+                    _ => {}
+                }
+            }
+            if element {
+                anon += cost::anon_bound(self.doc, id, false);
+            }
+            anon + cost::text_units(self.doc, id) + self.st.bound.subtree(self.doc, id, id)
         };
         // A recount on the way counts the new nodes in the tree (or under a detached root).
         let Ok(counted) = self.room_for_in_tree(cost + laid, true) else {
@@ -1559,11 +1591,20 @@ impl Dom for DomFacade<'_> {
                 let connected = n.flags.is_in_document();
                 // A text node after text is its own run (`cost::text_units`): whitespace and
                 // content differ.
-                let unit = if connected && self.sibling_text(id, false).is_some() {
+                let mut unit = if connected && self.sibling_text(id, false).is_some() {
                     cost::script_text_unit(text).saturating_sub(cost::script_text_unit(&t.content))
                 } else {
                     0
                 };
+                // Text with content where there was none gets an anonymous block in some
+                // containers.
+                if connected
+                    && cost::is_ws(&t.content)
+                    && !cost::is_ws(text)
+                    && let Some(p) = n.parent
+                {
+                    unit += cost::anon_bound(self.doc, p, true);
+                }
                 // And, until the next check counts it, a bound on what its layout will add.
                 let grown = 2 * new.saturating_sub(old)
                     + unit
@@ -1593,20 +1634,18 @@ impl Dom for DomFacade<'_> {
                 self.doc.mutate().set_node_text(id, text);
             }
             NodeData::Element(_) => {
-                // All or nothing: the new text node first, then the children go.
+                // All or nothing: the new text node goes in first, before the children, and
+                // is charged beside them (they are alive until it is in); then they go.
                 let kids: Vec<NodeId> = n.children.to_vec();
-                if n.flags.is_in_document() && !text.is_empty() {
-                    self.room_for(2 * text.len())?;
+                if let Some(t) = (!text.is_empty()).then(|| self.create_text(text)).transpose()? {
+                    let first = kids.first().map(|&k| handle(k));
+                    if let Err(e) = self.insert_before(node, t, first) {
+                        self.release(t);
+                        return Err(e);
+                    }
                 }
-                let child = match text.is_empty() {
-                    true => None,
-                    false => Some(self.create_text(text)?),
-                };
                 for c in kids {
                     self.detach_id(c);
-                }
-                if let Some(child) = child {
-                    self.insert_before(node, child, None)?;
                 }
             }
             _ => {}

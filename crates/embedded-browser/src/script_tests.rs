@@ -1982,8 +1982,8 @@ fn text_a_script_writes_is_charged_its_layout_before_the_next_check() {
 
 #[test]
 fn a_refused_text_write_is_bounded_again_when_retried() {
-    // Refused twice while JS holds the room (the second refusal recounts nothing), then
-    // written once JS lets go: the check after it counts no more than the facade held.
+    // Refused 12 times while JS holds the room (later refusals recount nothing), then written
+    // once JS lets go: it fits, and the check after it counts no more than the facade held.
     let mut config = Config::default();
     config.limits.page_heap = 32 << 20;
     let refused = Rc::new(RefCell::new(0));
@@ -1994,7 +1994,7 @@ fn a_refused_text_write_is_bounded_again_when_retried() {
         let word = "x".repeat(64 << 10);
         let held = m.limit() - (4 << 20);
         m.add(held);
-        for _ in 0..2 {
+        for _ in 0..12 {
             if d.set_text(t, &word).is_err() {
                 *r.borrow_mut() += 1;
             }
@@ -2008,7 +2008,7 @@ fn a_refused_text_write_is_bounded_again_when_retried() {
         host,
         URL,
     );
-    assert_eq!(*refused.borrow(), 2);
+    assert_eq!(*refused.borrow(), 12);
     assert!(
         b.engine.ledger_rises().is_empty(),
         "{:?}",
@@ -2033,6 +2033,27 @@ fn set_text_on_an_element_is_all_or_nothing() {
         (Some(d.set_text(div, "x")), d.children(div).len())
     });
     assert_eq!((res, kids), (Some(Ok(())), 1));
+}
+
+#[test]
+fn set_text_on_an_element_that_does_not_fit_leaves_its_children() {
+    // A 64 KB word's layout does not fit a 4 MB page: refused, and the element keeps what it
+    // had.
+    let mut config = Config::default();
+    config.limits.page_heap = 4 << 20;
+    let seen = Rc::new(RefCell::new((false, 0)));
+    let s = seen.clone();
+    with_dom_config(
+        config,
+        "<div id=d><p>one</p><p>two</p></div><script>s</script>",
+        move |cx, _| {
+            let d = &mut *cx.dom;
+            let div = d.element_by_id("d").unwrap();
+            let res = d.set_text(div, &"x".repeat(64 << 10));
+            *s.borrow_mut() = (res.is_err(), d.children(div).len());
+        },
+    );
+    assert_eq!(*seen.borrow(), (true, 2));
 }
 
 #[test]
@@ -2331,17 +2352,16 @@ fn log_page(writes: usize, at_once: bool) -> (usize, usize, usize, usize) {
 
 #[test]
 fn a_log_grown_by_inner_html_in_one_call_is_charged_as_written_at_once() {
-    // 140 lines fit the small page with room for a copy: each line's layout (about 6 KB, a
-    // `pre` of 300 held 1.6 MB on wasm32) is charged when it is written, beside the old copy
-    // the write replaces. Written one at a time in one call, every write re-parses the whole
-    // log. Before settling, the charge kept every copy (`fresh` never shrinks between cut
-    // checks) and the writes were refused early.
-    let (refused, ledger, charge, html) = log_page(140, false);
+    // 200 lines fit the small page with room for a copy (a `pre` of 300 held 1.6 MB on
+    // wasm32); written one at a time in one call, every write re-parses the whole log. Before
+    // settling, the charge kept every copy (`fresh` never shrinks between cut checks) and the
+    // writes were refused from about line 120 on.
+    let (refused, ledger, charge, html) = log_page(200, false);
     assert_eq!(refused, 0);
-    let (_, ledger1, charge1, html1) = log_page(140, true);
+    let (_, ledger1, charge1, html1) = log_page(200, true);
     assert_eq!(html, html1);
     // Three nodes a line.
-    let nodes = 420;
+    let nodes = 600;
     // The same tree: the same layout term and charge; the slab term differs by the slots the
     // re-parses left emptied.
     let slab = (ledger - charge) as isize - (ledger1 - charge1) as isize;
