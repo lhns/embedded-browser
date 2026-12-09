@@ -797,3 +797,58 @@ fn there_is_no_intl_without_the_feature() {
         p.lines()
     );
 }
+
+/// Cold bodies are evicted when the JS heap is short of room under its limit, not merely
+/// because it holds over half of it (ADR 0018, amendment 2026-12-08): a page with room keeps
+/// its bodies and does not read them again.
+#[cfg(feature = "js-lazy-functions")]
+#[test]
+fn cold_bodies_are_evicted_only_when_room_is_short() {
+    use crate::Engine;
+    let mut p = Page::open("<script>function f() { return 1 } f(); globalThis.held = [];</script>");
+    let state = |p: &Page| {
+        let page = p.b.host().page.as_ref().expect("a page");
+        (
+            page.engine.heap().current,
+            page.meter.limit(),
+            page.cold_passes.get(),
+        )
+    };
+    // Holds ArrayBuffers until the room under the limit is at most `room`.
+    let fill_to = |p: &mut Page, room: usize| loop {
+        let (current, limit, _) = state(p);
+        let left = limit.saturating_sub(current);
+        if left <= room {
+            return;
+        }
+        let n = (left - room).min(64 << 10);
+        p.run(&format!("held.push(new ArrayBuffer({n}))"));
+    };
+    let (_, limit, _) = state(&p);
+    let margin = (4 << 20).min(limit / 4);
+    // Over half the limit, with room above the margin: no pass.
+    fill_to(&mut p, margin + (limit / 2 - margin) / 2);
+    let (current, limit, before) = state(&p);
+    assert!(
+        current > limit / 2 && limit - current > margin,
+        "{current} of {limit}"
+    );
+    p.b.host_mut().gc();
+    assert_eq!(
+        state(&p).2,
+        before,
+        "evicted with {} B of room",
+        limit - current
+    );
+    // Under the margin: a pass.
+    fill_to(&mut p, margin / 2);
+    let (current, limit, before) = state(&p);
+    assert!(limit - current < margin, "{current} of {limit}");
+    p.b.host_mut().gc();
+    assert_eq!(
+        state(&p).2,
+        before + 1,
+        "kept with {} B of room",
+        limit - current
+    );
+}

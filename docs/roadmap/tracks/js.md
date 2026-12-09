@@ -67,6 +67,7 @@ flowchart TB
     js_decide_names_in_record{{"✔ Turn on names in the<br/>record"}}
     js_defect_long_name_atom_leak>"✔ Long property names<br/>leak memory"]
     js_runtime_objects[/"✔ Census of JavaScript<br/>objects"/]
+    js_missing_web_apis["○ Missing web APIs,<br/>measured"]
     js_defect_s3_gcc_mismatch>"⚠ Mixed GCC releases<br/>on the ESP32-S3"]
     js_j1_quickjs_on_p4[/"⛔ QuickJS on the P4<br/>board"/]
     js_j2_bytecode_cache["↷ Cache compiled<br/>scripts on storage"]
@@ -164,9 +165,10 @@ flowchart TB
     js_fix_memory_under_counts ~~~ js_decide_names_in_record
     js_arena_block_placement ~~~ js_defect_long_name_atom_leak
     js_runtime_strings ~~~ js_runtime_objects
-    js_decide_names_in_record ~~~ js_defect_s3_gcc_mismatch
-    js_defect_long_name_atom_leak ~~~ js_j1_quickjs_on_p4
+    js_decide_names_in_record ~~~ js_missing_web_apis
+    js_defect_long_name_atom_leak ~~~ js_defect_s3_gcc_mismatch
     js_runtime_objects ~~~ js_j1_quickjs_on_p4
+    js_missing_web_apis ~~~ js_j2_bytecode_cache
     js_defect_s3_gcc_mismatch ~~~ js_j2_bytecode_cache
     js_j1_quickjs_on_p4 ~~~ js_j2_bytecode_cache
     js_j2_bytecode_cache ~~~ js_store
@@ -296,7 +298,7 @@ flowchart TB
     js_intl_native --> js_intl_listformat_parts
     js_intl_native --> js_intl_capped_number_precision
     js_runtime_objects --> js_object_memory_remaining
-    linkStyle 118,129 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 119,130 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -317,9 +319,9 @@ flowchart TB
     class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review,js_defect_esphome_log_stop,js_defect_node_flood_slab,js_defect_long_name_atom_leak succ
     class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_code_census_measured,js_shadow_dom_memory_cost,js_code_to_store_design,js_function_record,js_script_text_budget,js_fix_memory_under_counts,js_runtime_strings,js_runtime_objects,js_store unrated
     class js_template_raw_share vsucc
+    class js_missing_web_apis,js_j2_on_device,js_lazy_p4_time,js_observers,js_date_local_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_shadow_ledger_refit,js_intl_listformat_parts,js_intl_capped_number_precision next
     class js_defect_s3_gcc_mismatch,js_defect_noscript_shown,js_defect_p4_js_stack,js_defect_meter_tlsf_undercount finding
     class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_j2_minimal_dom_apis,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time blocked
-    class js_j2_on_device,js_lazy_p4_time,js_observers,js_date_local_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_shadow_ledger_refit,js_intl_listformat_parts,js_intl_capped_number_precision next
     class js_ha_real_fit inprog
     class js_sweep_old_code,js_object_memory_remaining parked
 ```
@@ -416,6 +418,7 @@ flowchart TB
 | `js-defect-long-name-atom-leak` | Long property names leak memory | defect | host | done | unrated | 2026-12-07 | 2026-12-07 |  |  |  |  | PR #134; PR #136 |
 | `js-runtime-objects` | Census of JavaScript objects | experiment | host | done | unrated | 2026-12-07 | 2026-12-08 | js-ha-fit-yardstick |  |  | Objects 40 bytes instead of 48 on 32-bit: -0.62 / -0.68 MB at the peak | PR #143; PR #146; PR #147; PR #149; docs/js/runtime-objects.md |
 | `js-object-memory-remaining` | Remaining object memory designs | experiment | host | parked | unrated |  |  | js-runtime-objects |  |  |  | docs/js/runtime-objects.md |
+| `js-missing-web-apis` | Missing web APIs, measured | feature | host | next | unrated | 2026-12-08 |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -507,6 +510,7 @@ flowchart TB
 | `js-defect-long-name-atom-leak` | Long property names leak memory |  |  | In the JavaScript engine, a property name longer than 512 characters that was cut out of a bigger string keeps that whole bigger string alive forever. | A slice string over 512 wide chars that becomes an atom leaked its parent (upstream QuickJS-ng bug), found during PR #134. Fixed in PR #136 (fork commit 83c2b651): JS_FreeAtomStruct releases a slice or indirect string's target as js_free_string0 does; the api-test slice_string_atom failed first and passes under ASan. |  |  |  |  |
 | `js-runtime-objects` | Census of JavaScript objects |  | Objects 40 bytes instead of 48 on 32-bit: -0.62 / -0.68 MB at the peak | Pages create many small objects while they run; this counted what they cost, then shrank each object and dropped empty property arrays. | PR #143 (docs/js/runtime-objects.md) is the census at the peak, 125 / 500 entities: 80 000 / 85 350 objects, all 48 B (3.66 / 3.91 MB); property arrays 2.03 / 2.21; shapes 1.24 / 1.31; closure var refs 1.00 / 1.03 and Map/Set records 0.66 / 0.69 (not counted by the memory report). By class: closures 2.50 MB, plain objects 2.10, arrays 0.88, Map/Set 0.84, node wrappers 0.32. Built: design 1 (PR #143, objects 40 B), the report fix (PR #146: closure variables 1.21 / 1.24 MB and Map/Set 0.64 / 0.67 MB now counted; allocation unchanged), design 2 first half (PR #147; peak 23.44 -> 23.28 and 24.45 -> 24.31 MB), and PR #149 (property definitions on new objects check for out-of-memory and the object is whole or not made; a lazily made property such as a function's prototype or Math is retried instead of staying undefined; two old leaks fixed; still best effort: the message and stack of an error that reports another failure, and context set-up). Speed equal to main to 0.1 ms. Remaining designs: js-object-memory-remaining. |  |  |  |  |
 | `js-object-memory-remaining` | Remaining object memory designs |  |  | Four further ways to shrink object memory were ranked and parked because each saves little or costs speed. | From docs/js/runtime-objects.md: exact property-array sizing (about 0.18 MB; needs a per-object capacity field); 24-byte closure variable refs (0.25 MB; hot path); dropping unreferenced wrappers (up to 0.27 MB; frees later); smaller shape hash tables (up to 0.17 MB). Done when: the owner picks one and it is built and measured, or all are dropped. |  |  |  |  |
+| `js-missing-web-apis` | Missing web APIs, measured |  |  | Many sites fail on browser features we lack; we log what breaks and fix the ones that unblock the most sites. | Log the first uncaught error and each unsupported API over about 20 sites (BBC and react.dev fail on matchMedia, IntersectionObserver and React hydration), then fix by sites unblocked. Helps device and desktop. Desktop RAM figures rise once more scripts run, so the Chrome comparison is published only after. Done when: the failure list is measured and the top fixes land. |  |  |  |  |
 
 ### Folded items per node
 
