@@ -5,6 +5,10 @@
 //! The page comes over HTTP from the host (QEMU user networking, OpenCores Ethernet) when the
 //! test script serves it, else from the copy embedded in flash. Serial says which.
 
+#[cfg(feature = "count-alloc")]
+#[path = "../../count_alloc.rs"]
+mod count_alloc;
+
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 

@@ -14,6 +14,8 @@ name = "s3-qemu-browser"
 harness = false
 
 [features]
+# Experimental (alloc-count-bench): a counting global allocator, to price it.
+count-alloc = []
 # QuickJS-ng (crates/embedded-browser-js, ADR 0004): pages' scripts run in its script host on
 # the engine thread, checked with the stack probe page before the dashboard (docs/js/j2-design.md).
 # `js-bench` adds the device measurement suite (docs/js/quickjs-emulated.md).

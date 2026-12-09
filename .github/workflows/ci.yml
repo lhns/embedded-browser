@@ -315,7 +315,7 @@ jobs:
         run: |
           mkdir -p ~/eb-cache/target-qemu
           docker run --rm -v "$PWD:/repo" -v ~/eb-cache/registry:/opt/rust/cargo/registry \
-            -v ~/eb-cache/target-qemu:/tmp/eb-target -e CARGO_BUILD_JOBS=4 -e CMAKE_BUILD_PARALLEL_LEVEL=4 -e OUT_DIR=/repo/out/qemu -e FEATURES="qemu js-bench speed" \
+            -v ~/eb-cache/target-qemu:/tmp/eb-target -e CARGO_BUILD_JOBS=4 -e CMAKE_BUILD_PARALLEL_LEVEL=4 -e OUT_DIR=/repo/out/qemu -e FEATURES="qemu js-bench speed count-alloc" \
             -e NO_DEFAULT_FEATURES=1 -e ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.qemu" eb-p4-build:ci \
             bash /repo/scripts/build-firmware.sh
           sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
@@ -325,6 +325,9 @@ jobs:
         run: |
           EB_QEMU_IMAGE=eb-p4-build:ci JS=1 SPEED=1 ICOUNT=0 TIMEOUT=2400 OUT_DIR="$PWD/out/qemu-p4-js" \
             scripts/qemu-p4-hello-blitz.sh "$PWD/out/qemu/p4-function-ev-esp32p4" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: target_thread_local on the P4 target
+        run: |
+          docker run --rm --entrypoint bash eb-p4-build:ci -lc 'rustc --print cfg --target riscv32imafc-esp-espidf | grep -E "thread_local|atomic" || true; rustup toolchain list' | tee -a "$GITHUB_STEP_SUMMARY"
       # Whether the P4 QEMU machine can carry the HTTPS test as the S3's does: it needs a NIC
       # (the S3 uses open_eth). Informational; QEMU says if the machine does not take the NIC.
       - name: Does QEMU's esp32p4 machine take a NIC?
@@ -384,40 +387,23 @@ jobs:
           path: .cache/eb-s3
           key: eb-s3-${{ hashFiles('boards/s3-qemu-test/Cargo.toml', 'boards/s3-qemu-test/Cargo.lock', 'boards/s3-qemu-test/sdkconfig.defaults', 'boards/p4-function-ev/Cargo.lock', 'boards/p4-function-ev/sdkconfig.defaults*', 'boards/s3-qemu-browser/Cargo.lock', 'boards/s3-qemu-browser/sdkconfig.defaults', 'docker/s3.Dockerfile') }}
           restore-keys: eb-s3-
-      - name: Build firmware, boot in QEMU, compare screenshot
+      # alloc-count-bench (experimental, not for merge): the engine on the S3 in QEMU with an
+      # instruction count (1 insn = 1 ns), without and with the counting allocator.
+      - name: S3 allocator cost (icount; plain, count-alloc, js, js+count-alloc)
+        shell: bash
         run: |
           mkdir -p .cache/eb-s3 && chmod 777 .cache/eb-s3
           sudo chown -R 1000:1000 .cache/eb-s3
-          EB_S3_CACHE="$PWD/.cache/eb-s3" scripts/qemu-s3-screenshot.sh
-      - name: Build hello-Blitz for the S3 and scan for stack realignment
-        run: EB_S3_CACHE="$PWD/.cache/eb-s3" scripts/build-s3-hello.sh
-      - name: Hello-Blitz in QEMU (must reach done)
-        run: TIMEOUT=600 scripts/qemu-s3-hello-blitz.sh
-      - name: Engine on the S3 in QEMU (realign scan, dashboard golden from flash and over HTTP)
-        run: EB_S3_CACHE="$PWD/.cache/eb-s3" scripts/qemu-s3-browser.sh
-      - run: scripts/size-gate.sh s3-qemu-browser out/qemu-s3-browser/app.bin
-      - name: Engine with JS on the S3 in QEMU (stack probe page, then the dashboard golden from flash)
-        # bash -o pipefail: without it the step's status is tee's, and a failed gate passes.
-        shell: bash
+          for f in "" count-alloc js js,count-alloc; do
+            tag=${f:-plain}; tag=${tag//,/-}
+            EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES="$f" MODES=flash ICOUNT=0 READY_TIMEOUT=3600 MAX_DIFF_PX=100000000 \
+              OUT_DIR="$PWD/out/s3-bench-$tag" scripts/qemu-s3-browser.sh > "s3-bench-$tag.log" 2>&1 || echo "run $tag failed"
+            echo "== $tag" | tee -a "$GITHUB_STEP_SUMMARY"
+            grep -hE "^eb: (load|render) " out/s3-bench-$tag/flash/serial.log | tee -a "$GITHUB_STEP_SUMMARY" || true
+          done
+      - name: target_thread_local on the S3 target
         run: |
-          EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=js MODES=flash READY_TIMEOUT=1800 OUT_DIR="$PWD/out/qemu-s3-browser-js" \
-            scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
-      - run: scripts/size-gate.sh s3-qemu-browser-js out/qemu-s3-browser-js/app.bin
-      # The store layer (ADR 0024) on the S3 in QEMU: no SD slot, so the log must show the flash
-      # tier, and the dashboard still matches its golden. Real SD cannot be tested in CI.
-      - name: Engine with the store on the S3 in QEMU (the flash tier mounts, golden from flash)
-        shell: bash
-        run: |
-          EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=store-fat MODES=flash OUT_DIR="$PWD/out/qemu-s3-browser-store" \
-            scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
-      # HTTPS through EspNet: a TLS server in the container with a test CA made in this step,
-      # added to the certificate bundle of this (ungated) test image only; the heap during the
-      # handshake and an mDNS try (docs/plat/firmware-size.md). Last: it rebuilds ESP-IDF.
-      - name: Engine over HTTPS on the S3 in QEMU (test CA, TLS heap, .local try)
-        shell: bash
-        run: |
-          EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=https-test MODES=https OUT_DIR="$PWD/out/qemu-s3-browser-https" \
-            scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          docker run --rm --entrypoint bash eb-s3:dev -lc '. /home/esp/export-esp.sh 2>/dev/null; rustc +esp --print cfg --target xtensa-esp32s3-espidf | grep -E "thread_local|atomic" || true' | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

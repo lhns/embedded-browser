@@ -14,6 +14,8 @@ name = "eb-p4-function-ev"
 harness = false
 
 [features]
+# Experimental (alloc-count-bench): a counting global allocator, to price it.
+count-alloc = []
 # Blitz and vello_cpu print their phase and frame times (the hello page's split). The speed
 # build turns them off (--no-default-features): they would print inside its timed steps.
 default = ["phase-log"]

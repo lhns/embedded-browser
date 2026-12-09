@@ -4,6 +4,10 @@
 //!
 //! The same code runs on the host (`--target x86_64-unknown-linux-gnu`) for a quick sanity check.
 
+#[cfg(feature = "count-alloc")]
+#[path = "../../count_alloc.rs"]
+mod count_alloc;
+
 use std::time::Instant;
 
 use anyrender::ImageRenderer;
