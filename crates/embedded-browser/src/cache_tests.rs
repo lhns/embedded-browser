@@ -624,3 +624,247 @@ fn a_copy_that_was_redirected_to_a_private_url_is_not_served_to_a_public_page() 
     // The network was asked (and its redirect refused), not the store.
     assert_eq!(fetches(&b), 3);
 }
+
+// ---- Vary: an entry answers only requests that would have got the same variant ----
+
+const IMG: &str = "http://t/img";
+
+/// A `CacheNet` over `inner` with its own cache state, at `T0`.
+fn vary_cache() -> crate::cache::Cache {
+    set_now(T0);
+    let mut cache = crate::cache::Cache::default();
+    cache.now = now;
+    cache
+}
+
+fn get_with(url: &str, headers: &[(&str, &str)]) -> Request {
+    let mut r = Request::get(url, 1 << 20);
+    r.headers = headers
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    r
+}
+
+/// Fetch `request` through the cache and return the result and whether it reached `inner`.
+fn through(
+    cache: &mut crate::cache::Cache,
+    inner: &mut TestNet,
+    store: &mut MemStore,
+    request: Request,
+) -> (Result<Response, NetError>, Option<Request>) {
+    let before = inner.log.len();
+    let mut net = crate::cache::CacheNet {
+        cache,
+        net: inner,
+        store,
+    };
+    let id = net.fetch(request);
+    let (got, result) = net.poll().unwrap();
+    assert_eq!(got, id);
+    (result, inner.log.get(before).cloned())
+}
+
+fn served_body(r: &Result<Response, NetError>) -> String {
+    String::from_utf8(r.as_ref().unwrap().body.clone()).unwrap()
+}
+
+#[test]
+fn an_entry_under_one_accept_is_not_used_for_another() {
+    let (mut cache, mut store) = (vary_cache(), MemStore::default());
+    let mut inner = TestNet::default();
+    let vary = [
+        ("Cache-Control", "max-age=60"),
+        ("Vary", "Accept"),
+        ("ETag", "\"v\""),
+    ];
+    inner.page(IMG, &vary, "jpeg");
+    let jpeg = [("Accept", "image/jpeg")];
+    let webp = [("Accept", "image/webp,image/jpeg")];
+
+    let (r, sent) = through(&mut cache, &mut inner, &mut store, get_with(IMG, &jpeg));
+    assert!(sent.is_some() && served_body(&r) == "jpeg");
+    // Same Accept: the fresh copy, no request.
+    let (r, sent) = through(&mut cache, &mut inner, &mut store, get_with(IMG, &jpeg));
+    assert!(sent.is_none() && served_body(&r) == "jpeg");
+
+    // Another Accept: a full miss, without validators (a 304 would bless the JPEG).
+    inner.page(IMG, &vary, "webp");
+    let (r, sent) = through(&mut cache, &mut inner, &mut store, get_with(IMG, &webp));
+    let sent = sent.expect("a miss reaches the network");
+    assert!(
+        !sent.headers.iter().any(|(k, _)| k.starts_with("If-")),
+        "{:?}",
+        sent.headers
+    );
+    assert_eq!(served_body(&r), "webp");
+
+    // Now the WebP is stored: the JPEG request misses in turn...
+    inner.page(IMG, &vary, "jpeg");
+    let (r, sent) = through(&mut cache, &mut inner, &mut store, get_with(IMG, &jpeg));
+    assert!(sent.is_some() && served_body(&r) == "jpeg");
+    // ...and gets no stored copy of the other variant on a failure, or under `allow_stale`.
+    inner.page(IMG, &vary, "webp");
+    let (r, _) = through(&mut cache, &mut inner, &mut store, get_with(IMG, &webp));
+    assert_eq!(served_body(&r), "webp");
+    inner.fail = Some(NetError::Failed("offline".into()));
+    let (r, _) = through(&mut cache, &mut inner, &mut store, get_with(IMG, &jpeg));
+    assert!(matches!(r, Err(NetError::Failed(_))), "{r:?}");
+    let mut back = get_with(IMG, &jpeg);
+    back.allow_stale = true;
+    let (r, sent) = through(&mut cache, &mut inner, &mut store, back);
+    assert!(sent.is_some() && r.is_err(), "{r:?}");
+    // The variant it was stored for still gets it, stale on a failure too.
+    let (r, _) = through(&mut cache, &mut inner, &mut store, get_with(IMG, &webp));
+    assert_eq!(served_body(&r), "webp");
+}
+
+#[test]
+fn a_changed_accept_after_an_update_does_not_serve_the_old_variant() {
+    // Stored by a firmware that sent no Accept (absent is a value of its own)...
+    let (mut cache, mut store) = (vary_cache(), MemStore::default());
+    let mut inner = TestNet::default();
+    let vary = [
+        ("Cache-Control", "max-age=3600"),
+        ("Vary", "accept, Sec-CH-Width"),
+    ];
+    inner.page(IMG, &vary, "old");
+    let _ = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+    let (r, sent) = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+    assert!(sent.is_none() && served_body(&r) == "old");
+    // ...then a new one sends Accept, or a client hint: a fresh cache state, the same store.
+    let mut cache = vary_cache();
+    inner.page(IMG, &vary, "new");
+    for headers in [
+        &[("Accept", "image/avif,image/webp")][..],
+        &[("Sec-CH-Width", "640")],
+    ] {
+        let (r, sent) = through(&mut cache, &mut inner, &mut store, get_with(IMG, headers));
+        assert!(sent.is_some() && served_body(&r) == "new", "{headers:?}");
+        let _ = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+    }
+}
+
+#[test]
+fn vary_user_agent_compares_the_agent_on_the_wire() {
+    let (mut cache, mut store) = (vary_cache(), MemStore::default());
+    let mut inner = TestNet::default();
+    inner.page(
+        IMG,
+        &[
+            ("Cache-Control", "max-age=60"),
+            ("Vary", "User-Agent, Accept-Encoding"),
+        ],
+        "v1",
+    );
+    cache.user_agent = "eb/1".into();
+    let _ = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+    let (_, sent) = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+    assert!(
+        sent.is_none(),
+        "same agent, and Accept-Encoding is not compared (decoded body)"
+    );
+    // The update changes the agent: a miss.
+    cache.user_agent = "eb/2".into();
+    let (_, sent) = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+    assert!(sent.is_some());
+}
+
+#[test]
+fn an_entry_stored_before_vary_was_recorded_is_a_miss() {
+    let (mut cache, mut store) = (vary_cache(), MemStore::default());
+    let mut inner = TestNet::default();
+    inner.page(IMG, &[("Cache-Control", "max-age=60")], "x");
+    let _ = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+    // Rewrite the header as version 1 wrote it (four strings, no Vary values).
+    let head_key = store
+        .map
+        .keys()
+        .find(|k| k.ends_with(".h"))
+        .unwrap()
+        .clone();
+    let mut v1 = b"EBC\x01".to_vec();
+    v1.extend(T0.to_le_bytes());
+    v1.extend((T0 + 60).to_le_bytes());
+    v1.extend(1u32.to_le_bytes());
+    for s in [IMG, IMG, "text/html", "\n"] {
+        v1.extend((s.len() as u16).to_le_bytes());
+        v1.extend(s.as_bytes());
+    }
+    store.map.insert(head_key, v1);
+    let (r, sent) = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+    assert!(sent.is_some() && served_body(&r) == "x");
+}
+
+#[test]
+fn wire_adds_only_headers_the_cache_compares() {
+    // Every header the layers below the cache add must be one `cache.rs` accounts for:
+    // `User-Agent` (compared through `Cache::user_agent`), `Accept-Encoding` (the body is
+    // stored decoded) and `Cookie` (`Vary: Cookie` is not stored).
+    let mut inner = TestNet::default();
+    let mut wire = crate::wire::Wire::new(crate::cookies::Jar::new(50, 4096));
+    let now = T0;
+    let c = crate::cookies::parse("a=b", &url::Url::parse("http://t/").unwrap(), now).unwrap();
+    wire.jar.set(c, now);
+    wire.now = || T0;
+    let mut net = crate::wire::WireNet {
+        wire: &mut wire,
+        net: &mut inner,
+    };
+    net.fetch(Request::get("http://t/x", 100));
+    let added: Vec<String> = inner.log[0]
+        .headers
+        .iter()
+        .map(|(k, _)| k.to_ascii_lowercase())
+        .collect();
+    assert!(added.contains(&"cookie".to_owned()), "{added:?}");
+    for name in &added {
+        assert!(
+            ["user-agent", "accept-encoding", "cookie"].contains(&name.as_str()),
+            "the wire layer adds {name}: teach `cache.rs` (`wire_value`) its value"
+        );
+    }
+}
+
+#[test]
+fn a_304_is_not_applied_to_another_variant_stored_meanwhile() {
+    let (mut cache, mut store) = (vary_cache(), MemStore::default());
+    let mut inner = TestNet::default();
+    let jpeg = [("Accept", "image/jpeg")];
+    let webp = [("Accept", "image/webp")];
+    inner.page(
+        IMG,
+        &[
+            ("Cache-Control", "no-cache"),
+            ("Vary", "Accept"),
+            ("ETag", "\"j\""),
+        ],
+        "jpeg",
+    );
+    let _ = through(&mut cache, &mut inner, &mut store, get_with(IMG, &jpeg));
+    let mut net = crate::cache::CacheNet {
+        cache: &mut cache,
+        net: &mut inner,
+        store: &mut store,
+    };
+    // The JPEG copy is revalidated (its 304 is on the way)...
+    let first = net.fetch(get_with(IMG, &jpeg));
+    // ...while a WebP request misses and its 200 lands first, replacing the entry.
+    net.net.page(
+        IMG,
+        &[
+            ("Cache-Control", "no-cache"),
+            ("Vary", "Accept"),
+            ("ETag", "\"w\""),
+        ],
+        "webp",
+    );
+    let second = net.fetch(get_with(IMG, &webp));
+    net.net.done.swap(0, 1);
+    let (id, r) = net.poll().unwrap();
+    assert_eq!((id, served_body(&r).as_str()), (second, "webp"));
+    // The 304 was for the JPEG: the WebP body must not answer it.
+    let (id, r) = net.poll().unwrap();
+    assert_eq!(id, first);
+    assert!(r.as_ref().is_err() || served_body(&r) == "jpeg", "{r:?}");
+}

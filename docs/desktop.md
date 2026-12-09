@@ -126,6 +126,13 @@ address field, an `<input>` in a form, all at fixed pixel positions.
 | Scripts | on | on | `--no-js` |
 | User agent | `DEFAULT_USER_AGENT` | the same | `--user-agent` |
 | Search | DuckDuckGo Lite | | `--search URL` |
+| `device_pixel_ratio` (responsive images) | the zoom (`--scale`, or the screen's scale factor rounded down) | 1 | `--scale N` |
+| The P4's limits, for measuring | | `boards/shared-real/p4_budget.rs` and the core's defaults | `--p4` (with `--size 1024x640`: a 1024 x 600 page) |
+
+The zoom draws each CSS pixel N x N from a raster at scale 1, so a `2x` candidate is fetched and
+decoded at twice the size and then drawn at 1x: no sharper until the desktop rasterizes at the
+screen's resolution. With `--image-report` the report adds the image responses' bytes and the
+heap's peak.
 
 With `heap_used` the page budget is also checked against measured bytes (ADR 0026): the
 page's bytes since its document started, read from the process's own allocator count. The

@@ -100,6 +100,8 @@ mod net_tests;
 #[cfg(test)]
 mod panel_tests;
 #[cfg(test)]
+mod responsive_tests;
+#[cfg(test)]
 mod script_tests;
 #[cfg(test)]
 mod scroll_tests;
@@ -158,6 +160,10 @@ pub struct Config {
     pub width: u16,
     /// Screen height in pixels.
     pub height: u16,
+    /// The device pixel ratio responsive images (`srcset`, `<picture>`) are chosen for: the
+    /// smallest candidate with at least this many image pixels per CSS pixel. 1 on the panels,
+    /// where a CSS pixel is a screen pixel. Layout and paint stay at scale 1 whatever it is.
+    pub device_pixel_ratio: f32,
     /// Height of a raster band. Each band is painted separately, so the raster buffer is
     /// `width * band_height` pixels instead of a full frame (ADR 0002).
     pub band_height: u16,
@@ -317,6 +323,7 @@ impl Default for Config {
         Self {
             width: 1024,
             height: 600,
+            device_pixel_ratio: 1.0,
             band_height: 32,
             strip_margin: 600,
             tap_slop: 10,
@@ -570,6 +577,8 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
             config.limits.cookie_bytes,
         ));
         wire.user_agent.clone_from(&config.user_agent);
+        let mut cache = cache::Cache::default();
+        cache.user_agent.clone_from(&config.user_agent);
         if store.enabled()
             && let Some(saved) = store.get(cookies::STORE_KEY)
         {
@@ -585,7 +594,7 @@ impl<N: Net, S: BlobStore> Browser<N, S> {
             store,
             host: NoScripts,
             logger: Box::new(|line: LogLine| eprintln!("{:?}: {}", line.level, line.message)),
-            cache: cache::Cache::default(),
+            cache,
             wire,
             routes: route::Routes::default(),
             sink: None,
@@ -923,6 +932,12 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
     /// Change the screen size, for a host whose window resizes: the page lays out again at
     /// the next [`tick`](Self::tick) and the next render redraws everything. The strip cache
     /// is rebuilt for the new width and the keyboard, if shown, is laid out again.
+    /// Change [`Config::device_pixel_ratio`]: the page's responsive images choose again, and
+    /// fetch a larger candidate only if the one shown no longer covers.
+    pub fn set_device_pixel_ratio(&mut self, ratio: f32) {
+        self.engine.set_device_pixel_ratio(ratio);
+    }
+
     pub fn resize(&mut self, width: u16, height: u16) {
         if self.screen == (width, height) {
             return;

@@ -8,7 +8,28 @@
 //! What is cached: `GET` of `http(s)` URLs without an `Authorization` header, status 200,
 //! body within the request's `max_bytes` (decoded: the cache sits above `wire.rs`, so
 //! it stores the decoded body), no `Cache-Control: no-store`, no `Vary: Cookie` or `Vary: *`.
-//! Other `Vary` headers are ignored, so a URL maps to one copy.
+//!
+//! `Vary`: a URL maps to one copy, stored with the value each header named in the response's
+//! `Vary` had on the request that fetched it (absent recorded as absent). A request whose value
+//! differs is a full miss: no validators are sent (a `304` would bless the other variant), no
+//! stored copy answers it, stale or on a network failure. So a variant chosen by `Accept`,
+//! a client hint or the user agent is never served to a request that would have got another,
+//! for instance after a firmware update changes what the core sends. The values compared are
+//! those on the wire: the request's own headers, plus the `User-Agent` [`WireNet`] adds
+//! ([`Cache::user_agent`]). `Accept-Encoding` is not compared: the body is stored decoded, so
+//! any coding the server picked gives the same bytes here. `Cookie` is not stored at all
+//! (above). A header the layers below add must be known here (`wire_value`); the test
+//! `wire_adds_only_headers_the_cache_compares` checks it.
+//!
+//! What is stored is the response body as the server sent it, content coding removed, never
+//! anything derived from it: images are stored encoded, as received, and decoded or scaled
+//! pixels (ADR 0014's reduced decodes, the size a `srcset` selection asked for) are never
+//! written. That keeps every rule that turns bytes into pixels (decoder, scale, selection)
+//! free to change without leaving stale data. Different `srcset` candidates are different
+//! URLs, so different entries. A future cache of decoded pixels must key on the URL, the
+//! entry's validator (`ETag` or `Last-Modified`), the target size and the decoder's version,
+//! so that none of them can serve another's pixels; test `no_decoded_pixels_are_stored`
+//! guards today's rule.
 //!
 //! Freshness: `max-age` from `Cache-Control`, else `Expires`; `no-cache` or neither means
 //! stale at once (revalidated when the response had an `ETag` or `Last-Modified`, else
@@ -22,14 +43,16 @@
 //! Store layout: the key is `{fnv1a64(url):016x}`, and each entry is two blobs so a body
 //! is stored and read without a second copy and a stale check reads only the header:
 //! - `{key}.b`: the body bytes.
-//! - `{key}.h`: the header, little endian: magic `EBC` and version 1, `fetched` u64 and
-//!   `fresh_until` u64 (unix seconds), `body_len` u32, then four strings, each a u16
+//! - `{key}.h`: the header, little endian: magic `EBC` and version 2, `fetched` u64 and
+//!   `fresh_until` u64 (unix seconds), `body_len` u32, then five strings, each a u16
 //!   length and UTF-8 bytes: the request URL (checked against hash collisions), the final
-//!   URL after redirects, the content type, and the `ETag` and `Last-Modified` validators
-//!   joined by a newline. An empty string is absent.
+//!   URL after redirects, the content type, the `ETag` and `Last-Modified` validators
+//!   joined by a newline, and the varied request headers, one a line: `name` (absent) or
+//!   `name:value`, names in lower case. An empty string is absent.
 //!
 //! The header is written after the body, and an entry whose body is missing or has the
-//! wrong length is a miss and is removed.
+//! wrong length is a miss and is removed. A header of another version (version 1 stored
+//! no `Vary` values) is a miss, and the next response replaces it.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -39,7 +62,7 @@ use crate::net::{
     is_http,
 };
 
-const MAGIC: &[u8; 4] = b"EBC\x01";
+const MAGIC: &[u8; 4] = b"EBC\x02";
 /// Unix seconds of 2020-01-01: an earlier clock is taken as not set (here and by the
 /// cookie jar).
 pub(crate) const CLOCK_SET: u64 = 1_577_836_800;
@@ -62,15 +85,21 @@ pub(crate) struct Cache {
     /// Requests sent to the host `Net` that may be stored when they complete.
     pending: HashMap<ReqId, Pending>,
     pub(crate) now: fn() -> u64,
+    /// [`Config::user_agent`](crate::Config::user_agent): the `User-Agent` [`WireNet`](crate::wire::WireNet)
+    /// adds below the cache, for `Vary: User-Agent`.
+    pub(crate) user_agent: String,
 }
 
 struct Pending {
     url: String,
     max_bytes: usize,
-    /// The request carried validators, so a 304 is for us.
-    conditional: bool,
+    /// The validators the request carried (`ETag`, `Last-Modified`), so a 304 is for us: for
+    /// the stored copy they came from, which is checked again when it arrives.
+    conditional: Option<(String, String)>,
     /// The stored copy may not answer it (see `fetch`): no stale copy either.
     no_copy: bool,
+    /// The request's headers, for the values of the headers a response varies on.
+    headers: Vec<(String, String)>,
 }
 
 impl Default for Cache {
@@ -80,6 +109,7 @@ impl Default for Cache {
             next_local: 0,
             pending: HashMap::new(),
             now: wall_clock,
+            user_agent: crate::DEFAULT_USER_AGENT.into(),
         }
     }
 }
@@ -99,15 +129,26 @@ struct Head {
     fetched: u64,
     fresh_until: u64,
     body_len: u32,
+    /// The request headers the response varied on, with their values (`None`: absent).
+    vary: Vec<(String, Option<String>)>,
 }
 
 impl Head {
-    fn strings(&self) -> [String; 4] {
+    fn strings(&self) -> [String; 5] {
+        let vary: Vec<String> = self
+            .vary
+            .iter()
+            .map(|(name, value)| match value {
+                Some(v) => format!("{name}:{v}"),
+                None => name.clone(),
+            })
+            .collect();
         [
             self.url.clone(),
             self.final_url.clone(),
             self.content_type.clone(),
             format!("{}\n{}", self.etag, self.last_modified),
+            vary.join("\n"),
         ]
     }
 
@@ -150,6 +191,13 @@ impl Head {
         let content_type = string(&mut b)?;
         let validators = string(&mut b)?;
         let (etag, last_modified) = validators.split_once('\n')?;
+        let vary = string(&mut b)?
+            .lines()
+            .map(|l| match l.split_once(':') {
+                Some((name, value)) => (name.to_owned(), Some(value.to_owned())),
+                None => (l.to_owned(), None),
+            })
+            .collect();
         Some(Self {
             url,
             final_url,
@@ -159,6 +207,7 @@ impl Head {
             fetched,
             fresh_until,
             body_len,
+            vary,
         })
     }
 
@@ -169,6 +218,38 @@ impl Head {
     fn has_validator(&self) -> bool {
         !self.etag.is_empty() || !self.last_modified.is_empty()
     }
+}
+
+/// The request headers a response varies on, lower case: `Vary`'s names less
+/// `Accept-Encoding` (the body is stored decoded, the same whatever the coding).
+fn varied_names(r: &Response) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for (k, v) in &r.headers {
+        if !k.eq_ignore_ascii_case("vary") {
+            continue;
+        }
+        for name in v.split(',') {
+            let name = name.trim().to_ascii_lowercase();
+            if !name.is_empty() && name != "accept-encoding" && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
+/// The value header `name` has on the wire for a request with `headers`: its own, joined
+/// with `, ` when repeated, or the one the layers below add ([`Cache::user_agent`]).
+fn wire_value(headers: &[(String, String)], name: &str, user_agent: &str) -> Option<String> {
+    let own: Vec<&str> = headers
+        .iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.trim())
+        .collect();
+    if !own.is_empty() {
+        return Some(own.join(", ").replace('\n', " "));
+    }
+    (name == "user-agent").then(|| user_agent.replace('\n', " "))
 }
 
 fn key(url: &str) -> String {
@@ -328,6 +409,13 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
             fetched: now,
             fresh_until: now.saturating_add(lifetime(r, now).unwrap_or(0)),
             body_len: r.body.len() as u32,
+            vary: varied_names(r)
+                .into_iter()
+                .map(|name| {
+                    let value = wire_value(&p.headers, &name, &self.cache.user_agent);
+                    (name, value)
+                })
+                .collect(),
         };
         if r.body.len() > p.max_bytes || u32::try_from(r.body.len()).is_err() || !head.fits() {
             return;
@@ -341,7 +429,17 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
     fn revalidated(&mut self, p: &Pending, r: &Response) -> Result<Response, NetError> {
         let key = key(&p.url);
         let lost = || NetError::Failed("cached copy lost".into());
-        let mut head = self.load_head(&key, &p.url).ok_or_else(lost)?;
+        // The copy the validators came from: another response (another variant) may have
+        // replaced it while the request was out.
+        let mut head = self
+            .load_head(&key, &p.url)
+            .filter(|h| {
+                p.conditional.as_ref() == Some(&(h.etag.clone(), h.last_modified.clone()))
+                    && h.vary.iter().all(|(name, value)| {
+                        wire_value(&p.headers, name, &self.cache.user_agent) == *value
+                    })
+            })
+            .ok_or_else(lost)?;
         let body = self.load_body(&key, &head).ok_or_else(lost)?;
         let now = self.now();
         let old = head.fresh_until.saturating_sub(head.fetched);
@@ -371,7 +469,7 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
             return self.net.fetch(request);
         }
         let key = key(&request.url);
-        let mut conditional = false;
+        let mut conditional = None;
         // A copy that came through a redirect is not served where its final URL is refused
         // (a public page asking for a URL that once redirected to the private network).
         let head = self.load_head(&key, &request.url);
@@ -380,6 +478,10 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
             to.initiator.clone_from(&request.initiator);
             to.block_private = request.block_private;
             crate::wire::refusal(&to).is_some()
+                // Another variant: as if nothing were stored.
+                || h.vary.iter().any(|(name, value)| {
+                    wire_value(&request.headers, name, &self.cache.user_agent) != *value
+                })
         });
         if let Some(head) = head.filter(|_| !no_copy) {
             if request.allow_stale || head.is_fresh(self.now()) {
@@ -402,7 +504,7 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
                         .headers
                         .push(("If-Modified-Since".into(), head.last_modified.clone()));
                 }
-                conditional = true;
+                conditional = Some((head.etag.clone(), head.last_modified.clone()));
             }
         }
         let pending = Pending {
@@ -410,6 +512,7 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
             max_bytes: request.max_bytes,
             conditional,
             no_copy,
+            headers: request.headers.clone(),
         };
 
         let id = self.net.fetch(request);
@@ -426,7 +529,7 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
             return Some((id, result));
         };
         let result = match result {
-            Ok(r) if r.status == 304 && p.conditional => self.revalidated(&p, &r),
+            Ok(r) if r.status == 304 && p.conditional.is_some() => self.revalidated(&p, &r),
             Ok(r) => {
                 if r.status == 200 {
                     self.store_response(&p, &r);

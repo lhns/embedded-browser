@@ -388,6 +388,64 @@ Roadmap node `eng-image-b1b-scaled-decode`. JPEGs that would be a grey placehold
 - **Fixture:** `testpages/jpeg/photo-progressive.jpg` (1280 x 853, 21 KB, synthetic, made once with Pillow): `image`'s encoder is baseline only, and `jpeg-encoder` carries the IJG licence, which `deny.toml` does not allow.
 - **Not measured here:** the fetched APOD and Wikipedia pages (they need the network); the generated rows stand in for them.
 
+## Responsive images (2026-12-09)
+
+`srcset`, `sizes` and `<picture>` were ignored: a page always loaded `src`, often far larger than shown, and never a `<source>`.
+
+- **Where:** in the Blitz fork's `load_image` (`responsive.rs`, ADR 0009 amendment 2026-12-09). Only it knows which node asks for which URL, and it sees every DOM change that should re-select (attributes, `<picture>` children, script-built pictures). The core's request path sees URLs only.
+- **Selection, per the HTML spec:**
+  - The first `<source>` of a `<picture>` whose `media` matches the viewport (stylo's `MediaList`), whose `type` the engine decodes (`load::image_type`: JPEG, PNG, GIF, SVG with feature `svg`) and whose `srcset` has a candidate. Else the `<img>`'s own `srcset`, plus `src` as `1x` unless the set has a `1x` or uses widths.
+  - Width descriptors become densities through `sizes` (stylo's `SourceSizeList`, `100vw` when absent).
+  - The smallest density that reaches `Config::device_pixel_ratio` (1 on the boards, the zoom on the desktop), else the densest.
+  - The image is laid out at its natural size over its density, so a `2x` file fills the box `1x` would.
+- **Re-selection:**
+  - A script's change (`src`, `srcset`, `sizes`, a `<source>`'s attributes, a `<picture>`'s children) always takes the new choice. A late answer for a candidate no longer chosen is dropped, for a plain `src` too.
+  - A viewport or ratio change re-selects too, but keeps a larger image of the same source set while it still covers the display: shrinking never fetches. Growing fetches the larger candidate only when the one shown no longer covers. Another `<source>` (art direction) is always taken.
+  - On the boards that means the on-screen keyboard (a shorter viewport) fetches nothing unless a `sizes` or `media` depends on the viewport's height and wants more pixels.
+- **Scripts:** `img.src`, `img.srcset`, `img.sizes` and `source.srcset`/`sizes`/`media`/`type` are reflected properties now (`embedded-browser-js`, `bind.rs`). Before, `img.src = ...` set a plain JS property, and lazy loaders that set it did nothing.
+- **Not done:** `sizes="auto"` (falls back to `100vw`), a `<source>`'s `width`/`height`, density for SVG images, `currentSrc` in scripts (the fork has `current_image_src`).
+
+### Measured (eb-desktop, 2026-12-09)
+
+The release desktop build with `--features js,report`, `--no-cache --image-report --wait 6000`, live pages:
+- before: main `34ae375`;
+- after: this branch;
+- before again, right after "after", since live pages drift.
+
+The report counts the image responses below the HTTP cache (their bytes as received) and the core's shown and placeholder images. "Peak" is the counted Rust heap of the whole process (page, scripts, toolbar), so it varies by a few MB from run to run.
+
+| page, config | before: KB, shown + grey, peak MB | after | before again |
+|---|---|---|---|
+| BBC News, P4 (`--p4`, 1024 x 600, ratio 1) | 282, 1 + 21, 27.7 | 288, 1 + 22, 35.2 | 263, 1 + 22, 34.4 |
+| BBC News, desktop 1280 x 800, ratio 1 | 282, 1 + 21, 34.4 | 248, 1 + 22, 37.1 | 263, 1 + 22, 39.4 |
+| BBC News, desktop, ratio 2 (`--scale 2`) | 282, 1 + 21, 29.3 | 864, 1 + 22, 30.2 | 263, 1 + 22, 29.3 |
+| Wikipedia, Rust, P4 | 289, 22 + 0, 32.8 | 293, 22 + 0, 32.5 | 289, 22 + 0, 32.6 |
+| Wikipedia, Rust, desktop, ratio 1 | 290, 22 + 0, 46.9 | 294, 22 + 0, 46.3 | 290, 22 + 0, 46.3 |
+| Wikipedia, Rust, desktop, ratio 2 | 290, 22 + 0, 40.1 | 606, 17 + 5, 40.3 | 290, 22 + 0, 40.8 |
+
+- **BBC:** every photo is a `.jpg.webp` URL, so all stay grey until WebP lands (#159). Only the bytes move.
+  - BBC's lead images carry `sizes="(min-width: 768px) 50vw, 100vw"` over 240w to 1536w candidates, with `src` at 480w; other images on the page carry other `sizes`.
+  - On the P4 that is 512 px, so the 640w file is chosen over the 480w `src`: +25 KB in all against the run after it. At 1280 the total came out 15 KB lower.
+- **Wikipedia:** its `srcset` offers only `1.5x` and `2x`, so at ratio 1 `src` stays. The 4 KB are the footer's two `<picture>` logos: their `media="(min-width: 500px)"` source (an SVG, not drawn without feature `svg`) replaces the compact one, as in browsers.
+- **Ratio 2 (the desktop's zoom):** the desktop's zoom draws CSS pixels 2 x 2 from a raster at scale 1, so the 2x files cost 2-3 times the bytes and look the same. On Wikipedia, 5 of them went over the page's image room and turned grey.
+- **Neither page loads an oversized `src`,** so neither shows the saving that motivated this. The gain is on pages whose `src` is a large default with smaller `srcset` candidates, and in `<picture>` sources the engine can decode. The synthetic `responsive.html` and the tests cover those.
+- **RAM:** within the run-to-run spread on every row. Images are a small part of these pages' peaks.
+
+### What the cache stores (owner rule)
+
+No reduced or alternate image may be served as another, and no change of a selection or reduction rule may leave stale data.
+
+- **Encoded bytes only.** The HTTP cache (`cache.rs`) stores the response body as received (content coding removed), keyed by URL. Decoded or scaled pixels are never written: B1b's reduced decodes and a selection's size live in RAM only, so decoder, scale and selection rules can change freely. Test `responsive_tests::no_decoded_pixels_are_stored` writes a page with a scaled JPEG, PNGs and a `srcset` at two ratios through a recording store. Every blob must be an entry header or, byte for byte, a body the network served.
+- **A future pixel cache** must key on the URL, the entry's validator (`ETag` or `Last-Modified`), the target size and the decoder's version.
+- **Candidates are URLs,** so separate entries. Test `a_smaller_candidate_after_a_larger_one_is_its_own_entry` covers that the 1x file is fetched after the 2x one was cached, and the 2x one is served again at 2x.
+- **`Vary`, fixed.** Before, "other `Vary` headers are ignored, so a URL maps to one copy": a server varying on `Accept` or a client hint could hand the first variant back forever, for instance after a firmware update starts sending `Accept: image/webp`.
+  - Now an entry stores the value each `Vary`-named request header had (absent as absent). A request whose value differs is a full miss: no validators (a `304` would bless the other variant), no fresh, stale or `allow_stale` copy, no copy on a network failure.
+  - A `304` is applied only to the copy its validators came from, so another variant stored meanwhile is not served.
+  - `User-Agent` is compared at its value on the wire (the wire layer adds it). `Accept-Encoding` is not compared, since the body is stored decoded. `Cookie` keeps `Vary: Cookie` uncached.
+  - The header format went to version 2, so version-1 entries (no `Vary` values) read as misses and are replaced.
+  - Test `wire_adds_only_headers_the_cache_compares` fails if the wire layer starts adding a header the cache cannot account for.
+  - No client hints are sent. If any are added (`Sec-CH-Width`, `DPR`), they are request headers like `Accept`, so the same rule covers them (tested with `Sec-CH-Width`).
+
 ## Reproduce
 
 The scratch patches are small and not pushed: flags `--stream-parse`, `--cut-doc` and `--s3` on `heap-cap-page`, a `FileNet` that truncates under `--cut-doc`, and counters for the stop and the placeholders. Pages: the corpus, `heap-cap`'s generated pages, `testpages/fetch.sh` with more `fetch` lines (listed under Measurements). The decoder bench (`imgbench`) uses Wikimedia Commons featured pictures, some resized or re-encoded with Pillow (progressive, Adam7), and a counting allocator.

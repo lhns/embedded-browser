@@ -315,6 +315,8 @@ impl<P: WindowPixel> App<P> {
 
     fn make_page(&self) -> Page<P> {
         let mut config = self.opts.config(self.size.0, self.page_height());
+        // Responsive images for the screen's pixels: each CSS pixel is drawn zoom x zoom.
+        config.device_pixel_ratio = self.zoom as f32;
         let mut net = SimNet::default();
         let proxy = self.proxy.clone();
         net.set_waker(Arc::new(move || {
@@ -445,6 +447,7 @@ impl<P: WindowPixel> App<P> {
         }
         if let Some(p) = self.page.as_mut() {
             p.resize(width, height);
+            p.set_device_pixel_ratio(self.zoom as f32);
         }
     }
 

@@ -310,3 +310,16 @@ Date: 2026-11-28
 - **`lhns/rquickjs` `a8af244b`** (branch `json-string-size-2`, one commit on `2c610128`): the submodule at `fce2511`.
 - **Pin:** `a8af244baa621e3bd16a8c027dfd6c65cfe86ce8` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Found by:** an independent review of the 2026-12-07 amendment.
+
+## Amendment, 2026-12-09: responsive images
+- **Blitz patch, pin now `32eba4035666046e313e2fed00240f1912ece64e`** (blitz-dom only; branch `responsive-images`, on `host-string-copies`, the previous pin `1133a834`):
+  - `ffe62944`: `srcset`, `sizes` and `<picture>`/`<source>` chosen per the HTML spec (`responsive.rs`). The srcset parser follows "parse a srcset attribute"; `sizes` and `<source media>` go through stylo's `SourceSizeList` and `MediaList` against the document's device. A `<source type>` is checked with `DocumentConfig::image_types`, and candidates are picked for `DocumentConfig::image_pixel_ratio` (default: the viewport's scale): the smallest density that reaches it, else the densest.
+  - The image is laid out at its natural size over its density, per node. The node's copy of `RasterImageData` shares the pixels.
+  - The selection state is a side table on the document, for responsive images only, so no element pays for it.
+  - It is chosen again when the page changes `src`, `srcset` or `sizes`, a `<source>`'s attributes or a `<picture>`'s children. A viewport or ratio change also re-selects, but keeps a larger image of the same source set while it still covers. A different `<source>` (art direction) is always taken.
+  - An image that arrives for a node that no longer wants it is not applied, for a plain `src` too. Before, a late answer for an old `src` replaced the new one.
+  - `706acad1`: leaves an unrelated file as it was (formatter churn in `ffe62944`).
+  - `32eba403`: an image with nothing to choose yet (a `<picture>` whose sources do not match, no `src`) keeps its entry, so a viewport change can still give it one.
+- **Wiring:** the same pin in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). The core sets `image_types` (what `deliver` and Blitz decode: JPEG, PNG, GIF, SVG with feature `svg`) and the ratio (`Config::device_pixel_ratio`, 1 on the boards).
+- **Why in the fork:** only the fork's `load_image` knows which node asks for which URL, and it sees every DOM change that re-selects. The core's request path sees URLs only.
+- **Not done:** `sizes="auto"` (it falls back to `100vw`); a `<source>`'s `width`/`height` as the image's dimension attributes; density for SVG images.
