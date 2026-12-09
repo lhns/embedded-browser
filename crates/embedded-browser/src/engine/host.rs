@@ -8,7 +8,7 @@ use blitz_traits::navigation::NavigationOptions;
 
 use super::input::{path_of, synthetic};
 use super::load::decode_data_url;
-use super::{Engine, Queue, lock, measured};
+use super::{Engine, Queue, lock};
 use crate::cost;
 use crate::dom::{self, DomFacade, EngineNet, HostIo, JsPage};
 use crate::events::{DomEvent, EventKind, NodeHandle};
@@ -96,19 +96,24 @@ impl Engine {
             page_heap.saturating_sub(self.css_reserve + self.js.reserve + rest + note + self.typed);
         // The measured check (ADR 0026): bytes the page holds past the budget (less the fixed
         // headroom) come off the room the estimate leaves, and so off the script engine's limit.
+        // After a check over the budget, only what grew since: a check is asked for, so bytes
+        // no cut frees (another task's) do not refuse the scripts for the rest of the page.
         match self.page_bytes() {
             Some(real) => {
-                let over = (real + measured::HEADROOM).saturating_sub(page_heap);
-                if over > 0 && !self.heap.clamped {
-                    self.heap.clamped = true;
-                    self.logs.push(LogLine::new(
-                        LogLevel::Warn,
-                        format!(
-                            "script room bound by measurement: {} KB held, {} KB over",
-                            real >> 10,
-                            over >> 10
-                        ),
-                    ));
+                let over = self.heap.script_over(real, page_heap);
+                if over > 0 {
+                    self.dirty = true;
+                    if !self.heap.clamped {
+                        self.heap.clamped = true;
+                        self.logs.push(LogLine::new(
+                            LogLevel::Warn,
+                            format!(
+                                "script room bound by measurement: {} KB held, {} KB over",
+                                real >> 10,
+                                over >> 10
+                            ),
+                        ));
+                    }
                 }
                 room.saturating_sub(over)
             }

@@ -30,9 +30,11 @@ pub(super) struct Measured {
     /// What layouts on this page added beyond their estimate: the latest, or half the one
     /// before, whichever is more. The headroom for the next.
     pub surprise: usize,
-    /// The page's bytes when the measured check last cut: a later cut takes only what the page
-    /// grew since, so bytes a cut cannot give back (other tasks, scripts, caches) never empty
-    /// the page. Cleared once the bytes are within the budget again.
+    /// The page's level (its bytes plus what the estimate says the next layout adds) that the
+    /// last check over the budget left it at, cut or not: a later cut takes only what the level
+    /// grows past it, so bytes a cut cannot give back (other tasks, scripts, caches) never empty
+    /// the page, and the scripts' room loses only that growth. Cleared once the bytes are within
+    /// the budget again.
     pub cut_at: Option<usize>,
     /// The scripts' room was bound by the measured bytes on this page (logged once).
     pub clamped: bool,
@@ -47,14 +49,43 @@ impl Measured {
     }
 
     /// The bytes a cut should give back when the page's bytes `real` plus `pending` (and the
-    /// headroom) pass `page_heap`: the overshoot, but after a measured cut only what the page
-    /// grew since. 0 while they fit, or while a cut freed nothing.
+    /// headroom) pass `page_heap`: the overshoot, but after a check over the budget only what
+    /// the level grew since. 0 while they fit, or while nothing grew.
     pub fn excess(&self, real: usize, pending: usize, page_heap: usize) -> usize {
-        let over = (real + pending + self.headroom()).saturating_sub(page_heap);
+        self.grown_over(real + pending, self.headroom(), page_heap)
+    }
+
+    /// The page's bytes past `page_heap` less the fixed headroom, which come off the scripts'
+    /// room: after a check over the budget, only what grew since.
+    pub fn script_over(&self, real: usize, page_heap: usize) -> usize {
+        self.grown_over(real, HEADROOM, page_heap)
+    }
+
+    fn grown_over(&self, level: usize, headroom: usize, page_heap: usize) -> usize {
+        let over = (level + headroom).saturating_sub(page_heap);
         match self.cut_at {
-            Some(at) => over.min(real.saturating_sub(at)),
+            Some(at) => over.min(level.saturating_sub(at)),
             None => over,
         }
+    }
+
+    /// A cut after a layout was asked to give back `asked` of the page's `real` bytes and left
+    /// `after`; `prior` is `cut_at` from before it. A cut that freed less than it was asked has
+    /// given back what the layout held of it: the rest is not the layout's, and the page stays
+    /// at `after` (no further round). Returns whether another round may cut.
+    pub fn cut_freed(
+        &mut self,
+        prior: Option<usize>,
+        real: usize,
+        asked: usize,
+        after: usize,
+    ) -> bool {
+        if real.saturating_sub(after) < asked {
+            self.cut_at = Some(after);
+            return false;
+        }
+        self.cut_at = prior;
+        true
     }
 
     /// Note the bytes after a check that found the page within its budget, or after a cut.
@@ -97,14 +128,34 @@ mod tests {
         assert_eq!(m.excess(MB, 0, 9 * MB), 0);
         let over = m.excess(10 * MB, 0, 9 * MB);
         assert_eq!(over, MB + HEADROOM);
-        // A cut at 10 MB that freed nothing: nothing more to give back.
+        // A check at 10 MB that freed nothing: nothing more to give back.
         m.cut_at = Some(10 * MB);
         assert_eq!(m.excess(10 * MB, 0, 9 * MB), 0);
         // The page grew 100 KB since: that much.
         assert_eq!(m.excess(10 * MB + (100 << 10), 0, 9 * MB), 100 << 10);
+        // A layout to come counts as growth before its bytes are made.
+        assert_eq!(m.excess(10 * MB, 300 << 10, 9 * MB), 300 << 10);
+        // The scripts lose only the growth too.
+        assert_eq!(m.script_over(10 * MB, 9 * MB), 0);
+        assert_eq!(m.script_over(10 * MB + (50 << 10), 9 * MB), 50 << 10);
         // Back within the budget: the next overshoot counts whole again.
         m.settle(4 * MB, 9 * MB);
         assert_eq!(m.cut_at, None);
+    }
+
+    #[test]
+    fn a_cut_that_frees_less_than_asked_ends_the_rounds() {
+        let mut m = Measured::default();
+        // Asked 2 MB, freed 0.5 MB (the reading moved on meanwhile): the rest stays.
+        assert!(!m.cut_freed(None, 11 * MB, 2 * MB, 11 * MB - MB / 2));
+        assert_eq!(m.cut_at, Some(11 * MB - MB / 2));
+        // Freed what it was asked: the next round sees the page as before the cut.
+        let mut m = Measured::default();
+        assert!(m.cut_freed(None, 11 * MB, MB, 10 * MB));
+        assert_eq!(m.cut_at, None);
+        m.cut_at = Some(9 * MB);
+        assert!(m.cut_freed(Some(9 * MB), 10 * MB, MB, 9 * MB));
+        assert_eq!(m.cut_at, Some(9 * MB));
     }
 
     #[test]
