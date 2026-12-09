@@ -261,13 +261,13 @@ flowchart TB
 | Home Assistant layout gaps | ○ next | Fix how Home Assistant's dashboard is laid out: sections that should be two columns and dialogs that should be centred. |
 | Blitz double-click uses the wall clock | ⚠ open | Blitz decides whether two taps are a double tap with the real clock, not the engine's test clock, so double taps cannot be tested the same way every time. |
 | Double tap in a password field | ○ next | Check whether a double tap in a masked password field selects one bullet instead of the whole field. |
-| Show WebP images | ○ next | Many sites serve WebP pictures, and today they do not show; this adds a WebP decoder. |
+| Show WebP images | ▶ in progress | Many sites serve WebP pictures, and today they do not show; this adds a WebP decoder. |
 | Show AVIF images | ⏸ parked | AVIF pictures are common on modern sites but their decoders are large, so the flash cost comes first. |
-| Measured memory check before layout | ▶ in progress | A second safety net reads the real heap and cuts the page when its real bytes would pass the budget. |
 | Starved pages never finish | ⚠ open | With too small a memory budget, a large page sometimes runs for many minutes instead of ending cut or refused. |
 | Painting needs unestimated scratch | ⚠ open | Drawing a page briefly needs much more memory than the estimate counts. |
 | Text field values not counted | ⚠ open | The text inside form fields is not charged to the page budget, so such pages use more memory than estimated. |
 | Estimate too low on some pages | ⚠ open | A larger test found some pages whose real memory use is above the estimate. |
+| Show SVG image files | ○ next | An img tag pointing at an .svg file cannot be decoded today, so those pictures are missing. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -289,7 +289,9 @@ flowchart TB
 | Compiled-code store on the P4 | ⛔ blocked | The Home Assistant memory plan assumes compiled code is kept in a store of at least 7.3 MB; the layered store that uses the SD card, else flash, is built and merged, and what is left needs a real P4 board. |
 | One storage layer, SD then flash | ✔ done · unrated | Everything the browser keeps (page cache, compiled code, saved page data) goes on the SD card when one is there and in flash otherwise, through one layer, so the rest of the browser does not care which. |
 | Desktop browser for Windows and Linux | ▶ in progress | The engine is also shipped as a desktop browser with a window frame, toolbar and address bar, for Windows and Linux. |
-| Real page budget for the P4 | ▶ in progress | The P4 board gets a page memory budget sized to its real free memory, so large pages load on the board. |
+| Sharp text on HiDPI screens | ⏸ parked | Text on desktop screens scaled to 125-200 % stays blurry; sharp text needs a display scale in the core. |
+| Single-file store design | ▶ in progress | Designs a store that keeps all cached files in one pack file, because writing many small files is slow. |
+| Write cache in the background | ⛔ blocked | Cache writes move off the page thread so pages do not wait on the disk. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | Rust JS engines against QuickJS | ✔ done · mixed | The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts. |
 | QuickJS-ng as the JS engine | ✔ done · n/a | The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later. |
@@ -333,6 +335,7 @@ flowchart TB
 | Sweep old compiled code at start | ⏸ parked | After a firmware update, compiled code from the old build can stay on flash and crowd out newer code. |
 | Census of JavaScript objects | ✔ done · unrated | Pages create many small objects while they run; this counted what they cost, then shrank each object and dropped empty property arrays. |
 | Remaining object memory designs | ⏸ parked | Four further ways to shrink object memory were ranked and parked because each saves little or costs speed. |
+| Missing web APIs, measured | ○ next | Many sites fail on browser features we lack; we log what breaks and fix the ones that unblock the most sites. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 | Faster self-hosted CI runner | ⏸ parked | Make the self-hosted runner as fast as GitHub's so the repository variable can be flipped. |
 | Flaky HTTPS check in P4 emulator | ⚠ open | One check in the P4 emulator sometimes fails to fetch an HTTPS page, then passes on rerun, which slows every merge. |
@@ -362,10 +365,9 @@ flowchart TB
 - `eng-defect-blitz-click-wall-clock`: Blitz double-click uses the wall clock
 - `eng-exp-password-double-tap`: Double tap in a password field
 - `doc-cleanup-pr96-116`: Cleanup pass over #96 to #116
-- `eng-webp-images`: Show WebP images
-- `eng-defect-starved-pages-hang`: Starved pages never finish
 - `eng-defect-paint-scratch`: Painting needs unestimated scratch
-- `eng-defect-field-values-uncounted`: Text field values not counted
+- `eng-show-svg-files`: Show SVG image files
+- `js-missing-web-apis`: Missing web APIs, measured
 
 **docker**
 
@@ -386,9 +388,9 @@ flowchart TB
 **host**
 
 - `js-ha-real-fit`: Home Assistant's frontend fits the P4
+- `eng-webp-images`: Show WebP images
 - `plat-desktop-browser`: Desktop browser for Windows and Linux
-- `eng-measured-memory-check`: Measured memory check before layout
-- `plat-p4-page-budget`: Real page budget for the P4
+- `plat-single-file-store-design`: Single-file store design
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -414,7 +416,7 @@ Generated on 2026-12-08.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 92 done, 7 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 96 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -518,6 +520,7 @@ Generated on 2026-12-08.
 - `plat-decide-shadow-dom-speed-cost`: Accept the Shadow DOM speed cost (✔ done · n/a). Decide whether to live with pages that do not use Shadow DOM being a few percent slower to style and parse, or to fork the style engine to win back a third to a half of it.
 - `plat-shadow-dom-speed`: Shadow DOM speed on plain pages (✔ done · unrated). Turning Shadow DOM on slows pages that do not use it by a few percent; the cost is small and what is left needs a fork of the style engine, so the owner decides whether to accept it.
 - `eng-budget-accuracy`: Make the memory estimate more accurate (✔ done · unrated). The page memory estimate charges more than the real use, so boards must reserve about 1.5 MB more than they need.
+- `eng-measured-memory-check`: Measured memory check before layout (✔ done · unrated). A second safety net reads the real heap and cuts the page when its real bytes would pass the budget.
 - `js-runtime-objects`: Census of JavaScript objects (✔ done · unrated). Pages create many small objects while they run; this counted what they cost, then shrank each object and dropped empty property arrays.
   - Objects 40 bytes on 32-bit: -0.62 / -0.68 MB, floors -0.5 MB (2026-12-07)
   - Memory report counts closure variables and Map/Set records: about 1.9 MB that was in no row (2026-12-07)
@@ -530,6 +533,9 @@ Generated on 2026-12-08.
   - Values reuse an equal atom's string: -0.08 / -0.13 MB on top of the rest; also fixes in-place concatenation editing an atom's string (2026-12-08)
   - Atom concatenation fix split out as PR #148, closed, superseded by PR #145 (2026-12-08)
   - JSON strings of non-ASCII and escaped text sized exactly; length limit; memory-report double count (PR #153) (2026-12-08)
+- `plat-desktop-browser-choices`: Desktop browser choices (✔ done · n/a). The owner settled the desktop browser's defaults, limits and next steps.
+- `plat-keep-scroll-margin-off`: Keep scrolling margin off (✔ done · n/a). The owner chose that the P4 renders no strips above or below the screen ahead of time.
+- `plat-p4-page-budget`: Real page budget for the P4 (✔ done · unrated). The P4 board gets a page memory budget sized to its real free memory, so large pages load on the board.
 
 </details>
 
@@ -608,9 +614,9 @@ Generated on 2026-12-08.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 82 nodes (59 done, 2 in progress, 13 next, 7 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 40 nodes (23 done, 2 in progress, 3 next, 11 blocked, 1 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 86 nodes (51 done, 1 in progress, 14 next, 7 blocked, 2 parked, 11 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 83 nodes (60 done, 4 in progress, 11 next, 7 parked, 1 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 45 nodes (26 done, 2 in progress, 3 next, 12 blocked, 2 parked)
+- [js - JavaScript](roadmap/tracks/js.md): 87 nodes (51 done, 1 in progress, 15 next, 7 blocked, 2 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 13 nodes (11 done, 1 next, 1 parked)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (5 done, 1 next)
 <!-- END GENERATED: tracks -->
