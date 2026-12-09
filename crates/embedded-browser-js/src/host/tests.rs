@@ -590,8 +590,11 @@ fn a_dom_write_refused_for_room_is_retried_after_a_gc() {
          function junk() { const a = {}; const b = { a }; a.b = b; a.pad = 'x'.repeat(16 << 10); return a }
          const html = '<b title=' + 'y'.repeat(200 << 10) + '>y</b>';
          let keep = []; for (let i = 0; i < 120; i++) keep.push(junk());
+         // Nothing allocates between dropping the garbage and the write, so QuickJS's own
+         // collection (paced near the limit) cannot free it first.
+         const el = document.querySelector('#p');
          keep = null;
-         try { document.querySelector('#p').innerHTML = html;
+         try { el.innerHTML = html;
                console.log('written') } catch (e) { console.log('refused: ' + e) }</script>",
         HostOptions::default(),
         config,
