@@ -315,8 +315,9 @@ impl<P: WindowPixel> App<P> {
 
     fn make_page(&self) -> Page<P> {
         let mut config = self.opts.config(self.size.0, self.page_height());
-        // Responsive images for the screen's pixels: each CSS pixel is drawn zoom x zoom.
-        config.device_pixel_ratio = self.zoom as f32;
+        // Responsive images at ratio 1 (`Config::default`): the page is rasterized at scale 1
+        // and each pixel drawn zoom x zoom, so a 2x candidate would cost more and look the
+        // same. Pass the zoom once paint renders at it (docs/desktop.md, Config).
         let mut net = SimNet::default();
         let proxy = self.proxy.clone();
         net.set_waker(Arc::new(move || {
@@ -447,7 +448,6 @@ impl<P: WindowPixel> App<P> {
         }
         if let Some(p) = self.page.as_mut() {
             p.resize(width, height);
-            p.set_device_pixel_ratio(self.zoom as f32);
         }
     }
 

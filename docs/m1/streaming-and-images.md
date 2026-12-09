@@ -396,7 +396,7 @@ Roadmap node `eng-image-b1b-scaled-decode`. JPEGs that would be a grey placehold
 - **Selection, per the HTML spec:**
   - The first `<source>` of a `<picture>` whose `media` matches the viewport (stylo's `MediaList`), whose `type` the engine decodes (`load::image_type`: JPEG, PNG, GIF, SVG with feature `svg`) and whose `srcset` has a candidate. Else the `<img>`'s own `srcset`, plus `src` as `1x` unless the set has a `1x` or uses widths.
   - Width descriptors become densities through `sizes` (stylo's `SourceSizeList`, `100vw` when absent).
-  - The smallest density that reaches `Config::device_pixel_ratio` (1 on the boards, the zoom on the desktop), else the densest.
+  - The smallest density that reaches `Config::device_pixel_ratio` (1 on the boards and, for now, on the desktop: see docs/desktop.md), else the densest.
   - The image is laid out at its natural size over its density, so a `2x` file fills the box `1x` would.
 - **Re-selection:**
   - A script's change (`src`, `srcset`, `sizes`, a `<source>`'s attributes, a `<picture>`'s children) always takes the new choice. A late answer for a candidate no longer chosen is dropped, for a plain `src` too.
@@ -427,7 +427,7 @@ The report counts the image responses below the HTTP cache (their bytes as recei
   - BBC's lead images carry `sizes="(min-width: 768px) 50vw, 100vw"` over 240w to 1536w candidates, with `src` at 480w; other images on the page carry other `sizes`.
   - On the P4 that is 512 px, so the 640w file is chosen over the 480w `src`: +25 KB in all against the run after it. At 1280 the total came out 15 KB lower.
 - **Wikipedia:** its `srcset` offers only `1.5x` and `2x`, so at ratio 1 `src` stays. The 4 KB are the footer's two `<picture>` logos: their `media="(min-width: 500px)"` source (an SVG, not drawn without feature `svg`) replaces the compact one, as in browsers.
-- **Ratio 2 (the desktop's zoom):** the desktop's zoom draws CSS pixels 2 x 2 from a raster at scale 1, so the 2x files cost 2-3 times the bytes and look the same. On Wikipedia, 5 of them went over the page's image room and turned grey.
+- **Ratio 2 (the desktop's zoom; measured, then not adopted: the desktop passes 1):** the desktop's zoom draws CSS pixels 2 x 2 from a raster at scale 1, so the 2x files cost 2-3 times the bytes and look the same. On Wikipedia, 5 of them went over the page's image room and turned grey.
 - **Neither page loads an oversized `src`,** so neither shows the saving that motivated this. The gain is on pages whose `src` is a large default with smaller `srcset` candidates, and in `<picture>` sources the engine can decode. The synthetic `responsive.html` and the tests cover those.
 - **RAM:** within the run-to-run spread on every row. Images are a small part of these pages' peaks.
 

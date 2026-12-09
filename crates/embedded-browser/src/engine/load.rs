@@ -334,16 +334,19 @@ impl Engine {
         let limits = &self.config.limits;
         let response = match result {
             Ok(r) if r.status < 400 => r,
-            Ok(r) => return handler.error(r.url, format!("HTTP {}", r.status)),
+            Ok(r) => return handler.error(url.to_owned(), format!("HTTP {}", r.status)),
             Err(e) => return handler.error(url.to_owned(), e.to_string()),
         };
         let body = response.body;
+        // Blitz files an image under the URL it asked for, so an image is delivered under that
+        // one, not the final URL of a redirect (which it would never match).
+        let image_url = || url.to_owned();
         if is_image(&body) && self.cut.as_ref().is_some_and(|c| !c.styled) {
             // The cut decides how much is left for images: hold them until then. Their
             // encoded bytes are live meanwhile.
             if self.ledger + body.len() > limits.page_heap {
                 self.image_counts.1 += 1;
-                return handler.bytes(response.url, Bytes::from(placeholder_image()));
+                return handler.bytes(image_url(), Bytes::from(placeholder_image()));
             }
             self.ledger += body.len();
             self.held
@@ -353,19 +356,19 @@ impl Engine {
                 (limits.page_heap).saturating_sub(self.ledger + self.css_reserve + self.js_held());
             let Some((div, cost)) = image_plan(&body, limits, room, self.config.width) else {
                 self.image_counts.1 += 1;
-                return handler.bytes(response.url, Bytes::from(placeholder_image()));
+                return handler.bytes(image_url(), Bytes::from(placeholder_image()));
             };
             // JPEGs are decoded here (ADR 0014), at 1/div; Blitz decodes PNG and GIF.
             if let Some(header) = jpeg::header(&body) {
                 let (size, rgba) = match jpeg::decode_scaled(&body, &header, div) {
                     Ok(decoded) => decoded,
-                    Err(e) => return handler.error(response.url, e),
+                    Err(e) => return handler.error(image_url(), e),
                 };
                 drop(body);
                 let natural = (header.width, header.height);
-                handler.pixels(response.url, natural, size, Arc::new(rgba));
+                handler.pixels(image_url(), natural, size, Arc::new(rgba));
             } else {
-                handler.bytes(response.url, Bytes::from(body));
+                handler.bytes(image_url(), Bytes::from(body));
             }
             self.ledger += cost;
             self.images += cost;

@@ -929,15 +929,15 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
         self.engine.title()
     }
 
-    /// Change the screen size, for a host whose window resizes: the page lays out again at
-    /// the next [`tick`](Self::tick) and the next render redraws everything. The strip cache
-    /// is rebuilt for the new width and the keyboard, if shown, is laid out again.
     /// Change [`Config::device_pixel_ratio`]: the page's responsive images choose again, and
     /// fetch a larger candidate only if the one shown no longer covers.
     pub fn set_device_pixel_ratio(&mut self, ratio: f32) {
         self.engine.set_device_pixel_ratio(ratio);
     }
 
+    /// Change the screen size, for a host whose window resizes: the page lays out again at
+    /// the next [`tick`](Self::tick) and the next render redraws everything. The strip cache
+    /// is rebuilt for the new width and the keyboard, if shown, is laid out again.
     pub fn resize(&mut self, width: u16, height: u16) {
         if self.screen == (width, height) {
             return;

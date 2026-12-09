@@ -67,3 +67,43 @@ fn a_script_built_picture_picks_its_source() {
     );
     assert_eq!(urls, ["wide.jpg"]);
 }
+
+/// The image URLs requested and the console lines of a page with `body`.
+fn run(body: &str) -> (Vec<String>, Vec<String>) {
+    let mut net = FixtureNet::new();
+    let html = format!("<body style='margin:0'>{body}");
+    net.page(PAGE, 200, &[("content-type", "text/html")], html.as_bytes());
+    let mut b = Browser::new(Config::default(), net)
+        .with_scripts(QuickJsHost::new(HostOptions::default()));
+    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let l = lines.clone();
+    b.set_logger(move |line| l.borrow_mut().push(line.message));
+    b.set_clock(0.0);
+    b.load(PAGE);
+    for _ in 0..60 {
+        b.tick();
+    }
+    let urls = (b.net().requests.iter())
+        .filter(|r| r.url != PAGE)
+        .map(|r| r.url.trim_start_matches(PAGE).to_owned())
+        .collect();
+    let lines = lines.borrow().clone();
+    (urls, lines)
+}
+
+#[test]
+fn src_is_absolute_and_current_src_is_the_choice() {
+    let (_, lines) = run(&format!(
+        "<img id=a src='a.png'><img id=b srcset='{WIDTHS}' sizes='600px' src='w320.jpg'>\
+         <img id=c><script>for (const id of ['a', 'b', 'c']) {{\
+           const i = document.getElementById(id);\
+           console.log(id + ' ' + i.src + ' ' + i.currentSrc); }}</script>"
+    ));
+    for want in [
+        "a http://t/a.png http://t/a.png",
+        "b http://t/w320.jpg http://t/w640.jpg",
+        "c  ",
+    ] {
+        assert!(lines.iter().any(|l| l == want), "{want}: {lines:?}");
+    }
+}
