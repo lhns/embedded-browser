@@ -1598,6 +1598,47 @@ impl WriteBound {
             .saturating_add(self.new_glyphs(ctx.font, added))
     }
 
+    /// `field`, kept only if `fits` takes its bound: else the bound is left as it was (only
+    /// what `field` touches is saved, not the whole bound).
+    pub fn field_if(
+        &mut self,
+        doc: &BaseDocument,
+        field: NodeId,
+        added: &str,
+        range: (usize, usize),
+        fits: impl FnOnce(usize) -> bool,
+    ) -> Option<usize> {
+        let font = Self::context(doc, field).and_then(|c| c.font);
+        let saved = (
+            self.lines.get(&field).copied(),
+            self.blocks.get(&field).copied(),
+            self.most,
+            self.glyphs,
+            font.map(|k| (k, self.fonts.get(&k).cloned())),
+        );
+        let bound = self.field(doc, field, added, range, false);
+        if fits(bound) {
+            return Some(bound);
+        }
+        let (line, block, most, glyphs, font) = saved;
+        match line {
+            Some(v) => self.lines.insert(field, v),
+            None => self.lines.remove(&field),
+        };
+        match block {
+            Some(v) => self.blocks.insert(field, v),
+            None => self.blocks.remove(&field),
+        };
+        (self.most, self.glyphs) = (most, glyphs);
+        if let Some((k, set)) = font {
+            match set {
+                Some(set) => self.fonts.insert(k, set),
+                None => self.fonts.remove(&k),
+            };
+        }
+        None
+    }
+
     /// `block` grew by `delta` bytes: the longest block's growth, charged as the most any one
     /// block grew.
     fn grow(&mut self, block: Option<NodeId>, delta: isize) -> usize {

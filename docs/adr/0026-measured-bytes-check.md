@@ -19,3 +19,8 @@ The page budget (`Limits::page_heap`) rests on an estimate (`cost.rs`, the facad
 - The cut is no longer reproducible bit for bit across devices once the reading trips: other tasks' allocations (Wi-Fi, TLS) count as the page's. It does not move HA's floors (24.0 / 24.5 MB); in heap-cap it trims a few KB off the pages that hold about their whole budget in real bytes (`bigpage` 634 of 640 KB on the P4, `heap-cap-prose` 20 of 24 KB on the S3; docs/js/budget-gap.md).
 - A CI gate holds the estimate where it is: `tools/measure/page-gap-gate.py` fails when a page's ratio of charged to measured bytes drops below the lower of 1.00 and its recorded ratio; the known under-counts are listed as expected.
 - Supersedes the "no allocator reads in the core" rule of `eng-cut-after-style` (docs/m1/truncate.md); its count-based cut stays the first net.
+
+## Amendment, 2026-12-09: the level a check leaves
+A review found the "after a measured cut" rule leaking: the growth it took left out the layout to come. The decision stands; how it gives way is made exact:
+- **The level:** a check that finds the page over (cut or not) notes the page's bytes plus what the estimate says its layout still adds. A later check takes only what that level grew past it, so a section a style change shows is checked for its layout before its bytes are made, and a page that has nothing to cut is not walked and redrawn whole at every resolve.
+- Open, left to a redesign: a cut after a layout that frees its own nodes still lets the next round take the whole overshoot, and the scripts' room still loses the whole overshoot until the next page.

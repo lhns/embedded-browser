@@ -494,18 +494,37 @@ impl Engine {
             return true;
         }
         let room = self.script_room();
-        if let Some(doc) = self.doc.as_mut() {
+        // Only when a field changed since the last count: a burst of refused keystrokes does
+        // not walk the page at each.
+        if std::mem::take(&mut self.typed_recount)
+            && let Some(doc) = self.doc.as_mut()
+        {
             self.js.dom.room = room;
             let mut dom = dom::DomFacade {
                 doc,
                 st: &mut self.js.dom,
                 loads: &self.queue,
             };
-            dom.settle();
+            // The recount counts the fields as they are: what the bound held for keystrokes
+            // since the last check is in it now.
+            if dom.settle_typed(self.typed) {
+                self.typed = 0;
+            }
             self.after_host();
         }
+        // One collection, then one each time the JS heap has grown half a slack since (as a
+        // refused script write): a burst of refused keystrokes does not collect at each.
         if self.js.ran {
-            host.gc();
+            let used = self.meter.used();
+            let due = self.typing_gc_at.is_none_or(|at| {
+                let at = at.min(used);
+                self.typing_gc_at = Some(at);
+                used >= at + crate::js_slack(at) / 2
+            });
+            if due {
+                host.gc();
+                self.typing_gc_at = Some(self.meter.used());
+            }
         }
         self.typing_fits(text)
     }
@@ -525,21 +544,21 @@ impl Engine {
         };
         let old = crate::cost::editor_texts(node).0.len();
         let st = &mut self.js.dom;
-        // A refusal leaves the bound as it was, so that the next keystroke is charged as this
-        // one would have been, not the whole field again.
-        let before = st.bound.clone();
-        let bound = (st.bound).field(doc, id, text, (old, old + text.len()), false);
         let scripts = if self.js.ran {
             st.charge() + st.claim(self.meter.used())
         } else {
             0
         };
-        if scripts + bound > room {
-            st.bound = before;
+        // A refusal leaves the bound as it was, so that the next keystroke is charged as this
+        // one would have been, not the whole field again.
+        let fits = |bound: usize| scripts + bound <= room;
+        let range = (old, old + text.len());
+        let Some(bound) = st.bound.field_if(doc, id, text, range, fits) else {
             return false;
-        }
+        };
         self.typed += bound;
         self.typed_check = true;
+        self.typed_recount = true;
         true
     }
 
@@ -552,6 +571,7 @@ impl Engine {
             .is_some_and(crate::cost::is_editor);
         if field && matches!(key, Key::Backspace | Key::Delete) {
             self.typed_check = true;
+            self.typed_recount = true;
         }
     }
 

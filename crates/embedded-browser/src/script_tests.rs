@@ -3466,3 +3466,96 @@ mod shadow {
         assert_eq!(&path[n - 3..], [h, root, f].as_slice(), "{path:?}");
     }
 }
+
+// ---- the measured check's review fixes (ADR 0026) ----
+
+#[test]
+fn a_typing_burst_after_a_delete_is_recounted_before_it_is_refused() {
+    // Keystrokes with no tick between: once the page is full, a delete frees room that only a
+    // recount sees. The recount before a refusal counts the field as it is now, with and
+    // without scripts.
+    for page in ["<input id=i><script>s</script>", "<input id=i>"] {
+        let mut config = Config::default();
+        config.limits.page_heap = 4 << 20;
+        let mut b = with_dom_config(config, page, |_, _| {});
+        tap(&mut b, "i");
+        let len = |b: &B| {
+            b.value(b.element_by_id("i").unwrap())
+                .map_or(0, |v| v.len())
+        };
+        let mut refused = false;
+        for _ in 0..400 {
+            let before = len(&b);
+            b.text_input(&"word ".repeat(40));
+            if len(&b) == before {
+                refused = true;
+                break;
+            }
+        }
+        assert!(
+            refused,
+            "{page}: the field never filled the page ({} B)",
+            len(&b)
+        );
+        let full = len(&b);
+        for _ in 0..200 {
+            b.key(Key::Backspace);
+        }
+        b.text_input("x");
+        assert_eq!(len(&b), full - 200 + 1, "{page}");
+        b.tick();
+        assert!(
+            b.engine.ledger() <= 4 << 20,
+            "{page}: {} B",
+            b.engine.ledger()
+        );
+    }
+}
+
+#[test]
+fn refused_keystrokes_do_not_collect_at_each() {
+    let mut config = Config::default();
+    config.limits.page_heap = 4 << 20;
+    let mut b = with_dom_config(config, "<input id=i><script>s</script>", |_, _| {});
+    tap(&mut b, "i");
+    let len = |b: &B| {
+        b.value(b.element_by_id("i").unwrap())
+            .map_or(0, |v| v.len())
+    };
+    for _ in 0..400 {
+        let before = len(&b);
+        b.text_input(&"word ".repeat(40));
+        b.tick();
+        if len(&b) == before {
+            break;
+        }
+    }
+    let gcs = calls(&b).gcs;
+    for _ in 0..50 {
+        b.text_input(&"word ".repeat(40));
+    }
+    let more = calls(&b).gcs - gcs;
+    assert!(more <= 1, "{more} collections for 50 refused keystrokes");
+}
+
+#[test]
+fn typed_text_stays_charged_through_a_check_that_waits_for_a_collection() {
+    let meter = JsMeter::default();
+    let host = Mock {
+        meter: meter.clone(),
+        ..Mock::default()
+    };
+    let mut page = String::from("<input id=i><script>s</script>");
+    for i in 0..200 {
+        page += &format!("<p>paragraph {i} with a few words</p>");
+    }
+    let mut b = open(small(), SiteNet::default().page(URL, &page), host, URL);
+    tap(&mut b, "i");
+    b.text_input("hello");
+    let typed = b.engine.typed_charge();
+    assert!(typed > 0);
+    // Live JS bytes take the page's room: the check waits for a collection.
+    meter.set_used(meter.limit());
+    b.engine.resolve_for_test();
+    assert_eq!(b.engine.typed_charge(), typed, "typed text uncharged");
+}

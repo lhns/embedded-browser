@@ -710,7 +710,21 @@ impl DomFacade<'_> {
     /// `settle`, where the tree holds `pending` bytes of charge more than the running count
     /// (nodes just parsed in, about to be charged): a recount up to that much higher is taken.
     fn settle_with(&mut self, pending: usize) -> bool {
-        if self.st.settled_at == self.st.changes || self.st.room == usize::MAX {
+        if self.st.settled_at == self.st.changes {
+            return false;
+        }
+        self.recount_with(pending)
+    }
+
+    /// The recount before a keystroke is refused: typing changes no script count, so it is taken
+    /// whatever `changes` says, with the `typed` bytes the bound held for it (the recount now
+    /// counts the field's text). Returns whether it was taken.
+    pub(crate) fn settle_typed(&mut self, typed: usize) -> bool {
+        self.recount_with(typed)
+    }
+
+    fn recount_with(&mut self, pending: usize) -> bool {
+        if self.st.room == usize::MAX {
             return false;
         }
         let st = &mut *self.st;

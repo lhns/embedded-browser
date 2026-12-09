@@ -227,6 +227,11 @@ pub(crate) struct Engine {
     /// at most once per `FRAME_MS` of clock after `typed_at` (the last such check).
     typed_check: bool,
     typed_at: f64,
+    /// The JS heap's bytes after the last collection a refused keystroke ran
+    /// (`room_for_typing`), which paces the next.
+    typing_gc_at: Option<usize>,
+    /// A field's text changed since the last check or recount: a refused keystroke recounts.
+    typed_recount: bool,
     /// The measured-bytes check's state for the current document (ADR 0026).
     heap: measured::Measured,
     start: Instant,
@@ -296,6 +301,8 @@ impl Engine {
             typed: 0,
             typed_check: false,
             typed_at: f64::NEG_INFINITY,
+            typing_gc_at: None,
+            typed_recount: false,
             heap: measured::Measured::default(),
             start: Instant::now(),
             renderer: None,
@@ -659,6 +666,18 @@ impl Engine {
             self.cut_walks = 0;
         }
         walked
+    }
+
+    /// Whether the next render redraws the whole page.
+    #[cfg(test)]
+    pub fn full_redraw_due(&self) -> bool {
+        self.full
+    }
+
+    /// One resolve (restyle, the cut check, layout), as a tick runs it.
+    #[cfg(test)]
+    pub fn resolve_for_test(&mut self) {
+        self.resolve();
     }
 
     /// The centre of a node's box on the screen.
