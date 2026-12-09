@@ -2,9 +2,20 @@
 //! relaxed atomic counter, to price it on the P4 and S3 (docs/js/measured-redesign.md).
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
 pub static USED: AtomicUsize = AtomicUsize::new(0);
+/// Set around a render: the peak is kept while it is. On here for the whole run, the worst case.
+pub static TRACK: AtomicBool = AtomicBool::new(true);
+pub static PEAK: AtomicUsize = AtomicUsize::new(0);
+
+#[inline]
+fn grew(by: usize) {
+    let now = USED.fetch_add(by, Relaxed) + by;
+    if TRACK.load(Relaxed) {
+        PEAK.fetch_max(now, Relaxed);
+    }
+}
 
 struct Counting;
 
@@ -13,7 +24,7 @@ unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         let p = unsafe { System.alloc(l) };
         if !p.is_null() {
-            USED.fetch_add(l.size(), Relaxed);
+            grew(l.size());
         }
         p
     }
@@ -21,7 +32,7 @@ unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
         let p = unsafe { System.alloc_zeroed(l) };
         if !p.is_null() {
-            USED.fetch_add(l.size(), Relaxed);
+            grew(l.size());
         }
         p
     }
@@ -35,7 +46,7 @@ unsafe impl GlobalAlloc for Counting {
         let q = unsafe { System.realloc(p, l, new) };
         if !q.is_null() {
             if new >= l.size() {
-                USED.fetch_add(new - l.size(), Relaxed);
+                grew(new - l.size());
             } else {
                 USED.fetch_sub(l.size() - new, Relaxed);
             }
