@@ -298,7 +298,7 @@ pub(crate) fn is_ws(s: &str) -> bool {
 }
 
 /// A text field: Blitz gives it an editor (`textarea`, and `input` of a text type).
-fn is_editor(node: &Node) -> bool {
+pub(crate) fn is_editor(node: &Node) -> bool {
     use blitz_dom::local_name;
     let Some(e) = node.element_data() else {
         return false;
@@ -307,11 +307,42 @@ fn is_editor(node: &Node) -> bool {
     if e.name.local == local_name!("textarea") {
         return true;
     }
-    e.name.local == local_name!("input")
-        && matches!(
-            e.attr(local_name!("type")),
-            None | Some("text" | "password" | "email" | "number" | "search" | "tel" | "url")
-        )
+    e.name.local == local_name!("input") && is_text_type(e.attr(local_name!("type")))
+}
+
+fn is_password(node: &Node) -> bool {
+    node.element_data()
+        .is_some_and(|e| e.attr(blitz_dom::local_name!("type")) == Some("password"))
+}
+
+/// Whether an `input` of this `type` is a text field.
+pub(crate) fn is_text_type(t: Option<&str>) -> bool {
+    matches!(
+        t,
+        None | Some("text" | "password" | "email" | "number" | "search" | "tel" | "url")
+    )
+}
+
+/// A text field's texts, which its editor lays out apart from the tree, each a block of its
+/// own and painted whole, as one line (`Wrap::No`): its value (the editor's text once it has
+/// one; before, the `value` attribute, or a textarea's text) and its placeholder. Blitz lays
+/// out both, the placeholder while the value is empty and after. A single-line field never
+/// wraps; a textarea's 64 KB of words held as much as a field's 64 KB word on wasm32 (10.7
+/// against 10.3 MB, `measure page-gap`): its paint is not culled by line either.
+pub(crate) fn editor_texts(node: &Node) -> (std::borrow::Cow<'_, str>, &str, bool) {
+    use blitz_dom::local_name;
+    use std::borrow::Cow;
+    let Some(e) = node.element_data() else {
+        return (Cow::Borrowed(""), "", false);
+    };
+    let multiline = e.name.local == local_name!("textarea");
+    let value = match e.text_input_data() {
+        Some(t) => Cow::Borrowed(t.editor.raw_text()),
+        None if multiline => Cow::Owned(node.text_content()),
+        None => Cow::Borrowed(e.attr(local_name!("value")).unwrap_or("")),
+    };
+    let placeholder = e.attr(local_name!("placeholder")).unwrap_or("");
+    (value, placeholder, multiline)
 }
 
 /// How a text's lines may break, from its `white-space`.
@@ -618,6 +649,14 @@ impl Blocks {
         i
     }
 
+    /// Count `text`'s glyphs in font `font` into `c`.
+    fn glyphs(&mut self, c: &mut PageCounts, font: u32, text: &str) {
+        let glyphs = &mut self.fonts[font as usize];
+        let new = glyphs.add(text);
+        c.fonts += usize::from(new > 0 && glyphs.len() == new);
+        c.glyphs += new;
+    }
+
     /// Count `text` into `block`; returns the new `longest_block` and `long_lines`.
     fn add(&mut self, block: u32, text: &[u8], wrap: Wrap) -> (usize, usize) {
         let b = &mut self.blocks[block as usize];
@@ -742,10 +781,7 @@ fn count<const SHADOW: bool, const TEXT: bool>(
             c.anon_blocks += blocks.inline(at.block, true);
         }
         if TEXT && at.font != NO_FONT {
-            let glyphs = &mut blocks.fonts[at.font as usize];
-            let new = glyphs.add(&t.content);
-            c.fonts += usize::from(new > 0 && glyphs.len() == new);
-            c.glyphs += new;
+            blocks.glyphs(c, at.font, &t.content);
         }
         return (true, at);
     }
@@ -785,7 +821,8 @@ fn count<const SHADOW: bool, const TEXT: bool>(
             _ => blocks.inline(at.block, false),
         };
     }
-    c.editors += usize::from(is_editor(node));
+    let editor = is_editor(node).then(|| editor_texts(node));
+    c.editors += usize::from(editor.is_some());
     c.list_items += usize::from(display.is_list_item());
     if let Some(data) = node.try_stylo_element_data().and_then(|s| s.get()) {
         c.pseudos += data.styles.pseudos.as_array()[..2]
@@ -793,8 +830,14 @@ fn count<const SHADOW: bool, const TEXT: bool>(
             .filter(|p| p.is_some())
             .count();
     }
+    // A text field's children are its initial value, which its editor holds: they are not
+    // laid out.
+    let kids = editor.is_none();
+    if let Some((value, placeholder, _)) = &editor {
+        c.text += value.len() + placeholder.len();
+    }
     if !TEXT {
-        return (true, at);
+        return (kids, at);
     }
     let wide = at.wide || is_wide(&styles);
     // Styles share font structs: look up only where the struct changes.
@@ -818,7 +861,20 @@ fn count<const SHADOW: bool, const TEXT: bool>(
         font,
         font_addr,
     };
-    (true, inner)
+    if let Some((value, placeholder, _)) = &editor {
+        for text in [value.as_ref(), placeholder] {
+            if !text.is_empty() {
+                let block = blocks.open(false);
+                (c.longest_block, c.long_lines) = blocks.add(block, text.as_bytes(), Wrap::No);
+                blocks.glyphs(c, font, text);
+            }
+        }
+        // A password shows a bullet per character.
+        if is_password(node) && !value.is_empty() {
+            blocks.glyphs(c, font, "\u{2022}");
+        }
+    }
+    (kids, inner)
 }
 
 /// Whether the styles resolved since the last layout can change what `layout_cost` counts: some
@@ -1273,7 +1329,9 @@ fn walk_in<const SHADOW: bool, const TEXT: bool>(
             let text = match node.data {
                 NodeData::Text(_) => true,
                 NodeData::Comment { .. } => after_text,
-                NodeData::Element(_) if visible && !children_visible => after_text,
+                NodeData::Element(_) if visible && !children_visible && !is_editor(node) => {
+                    after_text
+                }
                 _ => false,
             };
             if text && let Some(next) = stack.last_mut() {
@@ -1320,14 +1378,14 @@ pub(crate) type FontGlyphs = IdMap<u64, Glyphs>;
 /// Where the text sits comes from its nearest styled ancestor: elements inserted since the
 /// last style pass have no styles yet, so a font or `white-space` their own styles give their
 /// text is seen only at the next check.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct WriteBound {
     /// Bytes each block (its box-making element) grew by since the reset, less what left it,
     /// and the most any grew.
     blocks: IdMap<NodeId, isize>,
     most: isize,
-    /// Bytes of long lines charged per text node rewritten since the reset: a node rewritten
-    /// again is charged only what its lines grew.
+    /// Bytes of long lines charged per text node written or moved into one since the reset: a
+    /// node written again, or moved back, is charged only what its lines grew.
     lines: IdMap<NodeId, usize>,
     fonts: FontGlyphs,
     /// Whether the page shows a glyph (the raster base is charged).
@@ -1350,8 +1408,6 @@ impl WriteBound {
         self.glyphs = glyphs;
     }
 
-    /// Where text in `parent` sits; `None` if it is not shown (below `display: none`, or in an
-    /// element the UA sheet hides).
     /// After a write was refused that the bound had counted: forget what it marked as charged
     /// (glyphs, lines, the most a block grew), so the write charges them again when it is
     /// retried. Later writes are charged more until the next check, never less.
@@ -1363,6 +1419,10 @@ impl WriteBound {
         self.glyphs = false;
     }
 
+    /// Where text in `parent` sits; `None` in an element the UA sheet hides. Text below
+    /// `display: none` is bounded as if shown: a style change can show it before the next
+    /// check, and nothing at the write would charge it then. A hidden element is taken as a
+    /// block of its own, as it would be shown.
     fn context(doc: &BaseDocument, parent: NodeId) -> Option<Context> {
         let mut ctx = Context {
             block: None,
@@ -1370,59 +1430,76 @@ impl WriteBound {
             font: None,
         };
         let mut styled = false;
+        let mut field = false;
         let mut n = doc.get_node(parent);
         while let Some(node) = n {
             if ua_hidden(node) {
                 return None;
             }
+            // Text in a text field is its editor's, painted as one line (`editor_texts`).
+            if ctx.block.is_none() && is_editor(node) {
+                ctx.block = Some(node.id);
+                field = true;
+            }
             if let Some(s) = node.primary_styles() {
-                let shown = shown_by(&s);
-                if matches!(shown, Shown::No) {
-                    return None;
-                }
                 if !styled {
                     styled = true;
                     ctx.wrap = if is_wide(&s) { Wrap::No } else { wrap_of(&s) };
                     ctx.font = Some(font_key(&s));
                 }
-                if ctx.block.is_none() && matches!(shown, Shown::Box) {
+                if ctx.block.is_none() && own_block(&s) {
                     ctx.block = Some(node.id);
                 }
             }
             n = node.parent.and_then(|p| doc.get_node(p));
         }
+        if field {
+            ctx.wrap = Wrap::No;
+        }
         Some(ctx)
     }
 
-    /// The bound for a text node `text` joining connected `parent` between the siblings
-    /// `left` (the children before it) and `right` (after it).
-    pub fn text(
+    /// The bound for text node `node`, `text`, joining connected `parent` between the siblings
+    /// `left` (the children before it, nearest first) and `right` (after it). `counted`: the
+    /// text is connected already and moves (its weight is counted); its long lines are charged
+    /// once per check however often it moves.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text<'a>(
         &mut self,
         doc: &BaseDocument,
         parent: NodeId,
-        left: &[NodeId],
-        right: &[NodeId],
+        left: impl Iterator<Item = &'a NodeId>,
+        right: impl Iterator<Item = &'a NodeId>,
+        node: NodeId,
         text: &str,
+        counted: bool,
     ) -> usize {
         let Some(ctx) = Self::context(doc, parent) else {
             return 0;
         };
         let (l, r) = (
-            run_next_to(doc, left.iter().rev(), ctx.wrap, true),
-            run_next_to(doc, right.iter(), ctx.wrap, false),
+            run_next_to(doc, left, ctx.wrap, true),
+            run_next_to(doc, right, ctx.wrap, false),
         );
-        self.bytes(&ctx, text, text.len() as isize, l, r, None)
+        // A moving node is keyed so that its lines count once; a new one joins once anyway.
+        let key = counted.then_some(node);
+        let bound = self.bytes(&ctx, text, text.len() as isize, l, r, key);
+        bound.saturating_sub(if counted { weight(text.len()) } else { 0 })
     }
 
-    /// Text that leaves connected `parent`: `node` and its subtree.
+    /// Text that leaves connected `parent`: of `node` and its subtree, what sits in `parent`'s
+    /// block. Text in a block of its own (a box, a hidden element) or that the UA sheet hides
+    /// was never in it: taking it off would let later writes to the block go uncharged.
     pub fn remove(&mut self, doc: &BaseDocument, parent: NodeId, node: NodeId) {
         let mut bytes = 0;
         let mut stack = vec![node];
         while let Some(id) = stack.pop() {
-            if let Some(n) = doc.get_node(id) {
-                bytes += n.text_data().map_or(0, |t| t.content.len());
-                crate::dom::push_children(doc, n, &mut stack);
+            let Some(n) = doc.get_node(id) else { continue };
+            if ua_hidden(n) || n.primary_styles().is_some_and(|s| own_block(&s)) {
+                continue;
             }
+            bytes += n.text_data().map_or(0, |t| t.content.len());
+            crate::dom::push_children(doc, n, &mut stack);
         }
         if bytes > 0
             && let Some(ctx) = Self::context(doc, parent)
@@ -1467,7 +1544,15 @@ impl WriteBound {
 
     /// The bound for the text of a subtree that joins connected `parent` (its text between
     /// elements, which count as breaks; the subtree's own boxes as part of `parent`'s block).
-    pub fn subtree(&mut self, doc: &BaseDocument, parent: NodeId, root: NodeId) -> usize {
+    /// `counted`: the subtree is connected already and moves (its text's weight is counted):
+    /// its styled boxes and hidden elements take their blocks along, as `remove` leaves them.
+    pub fn subtree(
+        &mut self,
+        doc: &BaseDocument,
+        parent: NodeId,
+        root: NodeId,
+        counted: bool,
+    ) -> usize {
         let Some(ctx) = Self::context(doc, parent) else {
             return 0;
         };
@@ -1477,10 +1562,19 @@ impl WriteBound {
             let Some(node) = doc.get_node(id) else {
                 continue;
             };
-            let hidden = node
-                .primary_styles()
-                .is_some_and(|s| matches!(shown_by(&s), Shown::No));
-            if hidden || ua_hidden(node) {
+            if ua_hidden(node) || counted && node.primary_styles().is_some_and(|s| own_block(&s)) {
+                continue;
+            }
+            if is_editor(node) {
+                let (value, placeholder, _) = editor_texts(node);
+                let b = self.field(doc, id, &value, (0, value.len()), false)
+                    + self.field(doc, id, placeholder, (0, placeholder.len()), true);
+                let w = if counted {
+                    weight(value.len() + placeholder.len())
+                } else {
+                    0
+                };
+                total += b.saturating_sub(w);
                 continue;
             }
             let kids = &node.children;
@@ -1488,12 +1582,71 @@ impl WriteBound {
                 if let Some(t) = doc.get_node(k).and_then(|n| n.text_data()) {
                     let l = run_next_to(doc, kids[..i].iter().rev(), ctx.wrap, true);
                     let r = run_next_to(doc, kids[i + 1..].iter(), ctx.wrap, false);
-                    total += self.bytes(&ctx, &t.content, t.content.len() as isize, l, r, None);
+                    let b = self.bytes(&ctx, &t.content, t.content.len() as isize, l, r, None);
+                    total += b.saturating_sub(if counted { weight(t.content.len()) } else { 0 });
                 }
             }
             crate::dom::push_children(doc, node, &mut stack);
         }
         total
+    }
+
+    /// The bound for a text field's text (its value, or its placeholder if `placeholder`)
+    /// going from `old` bytes to `new`, `added` among them (whose glyphs may be new): its
+    /// editor lays it out apart from the tree, in a block of its own, painted as one line
+    /// (`editor_texts`). Only what the line grew is charged: the check counted the rest.
+    pub fn field(
+        &mut self,
+        doc: &BaseDocument,
+        field: NodeId,
+        added: &str,
+        (old, new): (usize, usize),
+        placeholder: bool,
+    ) -> usize {
+        let Some(ctx) = Self::context(doc, field) else {
+            return 0;
+        };
+        let line = |n: usize| if n > LONG_LINE_FROM { n } else { 0 };
+        let long = if placeholder || line(new) == 0 {
+            line(new).saturating_sub(line(old))
+        } else {
+            // Keyed by the field, from its line at the check: keystrokes add up to the growth.
+            let seen = self.lines.entry(field).or_insert(line(old));
+            let more = line(new).saturating_sub(*seen);
+            *seen = (*seen).max(line(new));
+            more
+        };
+        let delta = new as isize - old as isize;
+        weight(delta.max(0) as usize)
+            .saturating_add(self.grow(Some(field), delta))
+            .saturating_add(LONG_LINE.saturating_mul(long))
+            .saturating_add(self.new_glyphs(ctx.font, added))
+    }
+
+    /// `block` grew by `delta` bytes: the longest block's growth, charged as the most any one
+    /// block grew.
+    fn grow(&mut self, block: Option<NodeId>, delta: isize) -> usize {
+        let most = self.most;
+        let b = self.block(block);
+        *b = b.saturating_add(delta);
+        let b = *b;
+        if b <= most {
+            return 0;
+        }
+        self.most = b;
+        LONGEST_BLOCK.saturating_mul(b.abs_diff(most))
+    }
+
+    /// The glyphs `text` adds to font `font`, and the raster base if the page showed none.
+    fn new_glyphs(&mut self, font: Option<u64>, text: &str) -> usize {
+        let Some(key) = font else { return 0 };
+        let new = self.fonts.entry(key).or_default().add(text);
+        if new == 0 {
+            return 0;
+        }
+        let base = if self.glyphs { 0 } else { RASTER };
+        self.glyphs = true;
+        GLYPH.saturating_mul(new) + base
     }
 
     /// `text`, which made its block `delta` bytes longer, between runs of `left` and `right`
@@ -1507,36 +1660,22 @@ impl WriteBound {
         right: usize,
         node: Option<NodeId>,
     ) -> usize {
-        let mut bound = (TEXT + DRAWN).saturating_mul(delta.max(0) as usize);
-        // The longest block grows by at most what the block that grew most got.
-        let most = self.most;
-        let block = self.block(ctx.block);
-        *block = block.saturating_add(delta);
-        let block = *block;
-        if block > most {
-            bound = bound.saturating_add(LONGEST_BLOCK.saturating_mul(block.abs_diff(most)));
-            self.most = block;
-        }
+        let bound = weight(delta.max(0) as usize).saturating_add(self.grow(ctx.block, delta));
         let long = long_bytes(text.as_bytes(), ctx.wrap, left, right);
         let long = match node {
-            Some(id) => {
+            // Only nodes in long lines get an entry: a flood of short text nodes would hold
+            // one each (8 000 held 0.26 MB on wasm32).
+            Some(id) if long > 0 => {
                 let seen = self.lines.entry(id).or_default();
                 let more = long.saturating_sub(*seen);
                 *seen = (*seen).max(long);
                 more
             }
-            None => long,
+            _ => long,
         };
-        bound = bound.saturating_add(LONG_LINE.saturating_mul(long));
-        if let Some(key) = ctx.font {
-            let new = self.fonts.entry(key).or_default().add(text);
-            if new > 0 {
-                let base = if self.glyphs { 0 } else { RASTER };
-                bound = bound.saturating_add(GLYPH.saturating_mul(new) + base);
-                self.glyphs = true;
-            }
-        }
         bound
+            .saturating_add(LONG_LINE.saturating_mul(long))
+            .saturating_add(self.new_glyphs(ctx.font, text))
     }
 }
 
@@ -1549,6 +1688,17 @@ fn ua_hidden(node: &Node) -> bool {
             "script" | "style" | "template" | "head" | "title" | "noscript"
         )
     })
+}
+
+/// The text weight and drawn glyphs of `bytes` of text: what the bound charges per byte.
+fn weight(bytes: usize) -> usize {
+    (TEXT + DRAWN).saturating_mul(bytes)
+}
+
+/// Whether an element with styles `s` lays out its text in a block of its own: a box, or a
+/// hidden element (as it would be once shown).
+fn own_block(s: &style::properties::ComputedValues) -> bool {
+    !matches!(shown_by(s), Shown::Inline)
 }
 
 /// The run of text without a break next to written text: from the siblings in `sides` (nearest
@@ -1708,7 +1858,7 @@ fn settled_cost_in<const SHADOW: bool>(
     let glyphs = c.glyphs > 0;
     bound.reset(blocks.font_glyphs(), glyphs);
     for (parent, root) in roots {
-        fresh += bound.subtree(doc, parent, root);
+        fresh += bound.subtree(doc, parent, root, false);
     }
     (cost_of(&c) + fresh, glyphs || bound.glyphs)
 }
