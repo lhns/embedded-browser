@@ -70,6 +70,13 @@ struct TestNet {
     redirects: HashMap<String, String>,
     log: Vec<Request>,
     done: VecDeque<(ReqId, Result<Response, NetError>)>,
+    /// Answer with the URL less its `#fragment`, as ureq does.
+    drop_fragment: bool,
+    /// Answer every request for a page with a 304.
+    always_304: bool,
+    /// Requests are taken but never answered.
+    hang: bool,
+    cancelled: Vec<ReqId>,
 }
 
 impl TestNet {
@@ -90,7 +97,12 @@ impl TestNet {
 impl Net for TestNet {
     fn fetch(&mut self, request: Request) -> ReqId {
         let id = ReqId(self.log.len() as u64 + 1);
-        let result = match self.pages.get(&request.url) {
+        let url = if self.drop_fragment {
+            request.url.split('#').next().unwrap_or("").to_owned()
+        } else {
+            request.url.clone()
+        };
+        let result = match self.pages.get(&url) {
             _ if self.fail.is_some() => Err(self.fail.clone().unwrap()),
             _ if self.redirects.contains_key(&request.url) => {
                 let mut r = Response::new(request.url.clone(), 302, Vec::new());
@@ -112,8 +124,9 @@ impl Net for TestNet {
                     .headers
                     .iter()
                     .any(|(k, v)| k == "If-None-Match" && Some(v.as_str()) == etag);
+                let matches = matches || self.always_304;
                 let mut r = Response::new(
-                    request.url.clone(),
+                    url.clone(),
                     if matches { 304 } else { 200 },
                     if matches {
                         Vec::new()
@@ -131,12 +144,18 @@ impl Net for TestNet {
             }
         };
         self.log.push(request);
-        self.done.push_back((id, result));
+        if !self.hang {
+            self.done.push_back((id, result));
+        }
         id
     }
 
     fn poll(&mut self) -> Option<(ReqId, Result<Response, NetError>)> {
         self.done.pop_front()
+    }
+
+    fn cancel(&mut self, id: ReqId) {
+        self.cancelled.push(id);
     }
 }
 
@@ -994,4 +1013,127 @@ fn a_304_whose_copy_is_gone_is_sent_again_without_validators() {
         last.headers
     );
     assert_eq!(net.net.log.len(), 3);
+}
+
+#[test]
+fn offline_a_start_page_that_redirects_boots_from_the_final_copy() {
+    const U: &str = "http://t/start";
+    const F: &str = "http://t/en/start";
+    let mut net = TestNet::default();
+    net.redirects.insert(U.into(), F.into());
+    net.page(
+        F,
+        &[("Cache-Control", "max-age=60")],
+        r#"<p id="en">en</p>"#,
+    );
+    let mut b = browser(Config::default(), net, MemStore::default());
+    load(&mut b, U);
+    assert!(has(&b, "en"));
+    // A boot without network, on the same store.
+    let store = std::mem::take(b.store_mut());
+    let net = TestNet {
+        fail: Some(NetError::Failed("offline".into())),
+        ..TestNet::default()
+    };
+    let mut b = browser(Config::default(), net, store);
+    set_now(T0 + 3600);
+    load(&mut b, U);
+    assert!(has(&b, "en"), "{:?}", b.load_status());
+    assert!(b.is_stale());
+}
+
+#[test]
+fn a_fragment_the_adapter_drops_is_no_redirect() {
+    let (mut cache, mut store) = (vary_cache(), MemStore::default());
+    let mut inner = TestNet {
+        drop_fragment: true,
+        ..TestNet::default()
+    };
+    inner.page(A, &[("Cache-Control", "max-age=60")], "a");
+    let hash = format!("{A}#part");
+    let _ = through(&mut cache, &mut inner, &mut store, get_with(&hash, &[]));
+    let (r, sent) = through(&mut cache, &mut inner, &mut store, get_with(&hash, &[]));
+    assert!(sent.is_none() && served_body(&r) == "a", "fetched again");
+}
+
+#[test]
+fn a_second_304_to_the_resend_is_a_failure() {
+    let (mut cache, mut store) = (vary_cache(), MemStore::default());
+    let mut inner = TestNet::default();
+    inner.page(
+        IMG,
+        &[("Cache-Control", "no-cache"), ("ETag", "\"e\"")],
+        "body",
+    );
+    let _ = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+    inner.always_304 = true;
+    let mut net = crate::cache::CacheNet {
+        cache: &mut cache,
+        net: &mut inner,
+        store: &mut store,
+    };
+    let id = net.fetch(get_with(IMG, &[]));
+    net.store.map.clear();
+    let (got, r) = net.poll().unwrap();
+    assert_eq!(got, id);
+    assert!(matches!(r, Err(NetError::Failed(_))), "{r:?}");
+}
+
+#[test]
+fn cancelling_after_a_resend_cancels_the_resend() {
+    let (mut cache, mut store) = (vary_cache(), MemStore::default());
+    let mut inner = TestNet::default();
+    inner.page(
+        IMG,
+        &[("Cache-Control", "no-cache"), ("ETag", "\"e\"")],
+        "body",
+    );
+    let _ = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+    let mut net = crate::cache::CacheNet {
+        cache: &mut cache,
+        net: &mut inner,
+        store: &mut store,
+    };
+    let id = net.fetch(get_with(IMG, &[]));
+    net.store.map.clear();
+    net.net.hang = true;
+    assert!(net.poll().is_none(), "the resend is out");
+    let resend = ReqId(net.net.log.len() as u64);
+    net.cancel(id);
+    assert_eq!(net.net.cancelled, [resend]);
+    assert!(net.poll().is_none());
+}
+
+#[test]
+fn a_redirect_that_ends_in_an_error_drops_the_old_copy() {
+    const U: &str = "http://t/item";
+    let mut net = TestNet::default();
+    net.page(
+        U,
+        &[("Cache-Control", "no-cache")],
+        r#"<p id="old">old</p>"#,
+    );
+    let mut b = browser(Config::default(), net, MemStore::default());
+    load(&mut b, U);
+    assert!(has(&b, "old"));
+    // Now it redirects to a page that is gone, then the network goes.
+    b.net_mut()
+        .redirects
+        .insert(U.into(), "http://t/gone".into());
+    load(&mut b, U);
+    b.net_mut().fail = Some(NetError::Failed("offline".into()));
+    load(&mut b, U);
+    assert!(!has(&b, "old"), "the old copy was served");
+}
+
+#[test]
+fn the_first_max_age_counts_and_a_bad_one_is_stale() {
+    for (cc, fresh) in [("max-age=60, max-age=0", true), ("max-age=soon", false)] {
+        let (mut cache, mut store) = (vary_cache(), MemStore::default());
+        let mut inner = TestNet::default();
+        inner.page(IMG, &[("Cache-Control", cc)], "x");
+        let _ = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+        let (_, sent) = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+        assert_eq!(sent.is_none(), fresh, "{cc}");
+    }
 }

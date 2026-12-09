@@ -312,7 +312,7 @@ Date: 2026-11-28
 - **Found by:** an independent review of the 2026-12-07 amendment.
 
 ## Amendment, 2026-12-09: responsive images
-- **Blitz patch, pin now `2ed9073ee7529e897585be744ea41129827a60c1`** (blitz-dom only; branch `responsive-images`, on `host-string-copies`, the previous pin `1133a834`):
+- **Blitz patch, pin now `96d383ab9f5c738180b0fa580f2ec85b93a56520`** (blitz-dom only; branch `responsive-images`, on `host-string-copies`, the previous pin `1133a834`):
   - `ffe62944`: `srcset`, `sizes` and `<picture>`/`<source>` chosen per the HTML spec (`responsive.rs`). The srcset parser follows "parse a srcset attribute"; `sizes` and `<source media>` go through stylo's `SourceSizeList` and `MediaList` against the document's device. A `<source type>` is checked with `DocumentConfig::image_types`, and candidates are picked for `DocumentConfig::image_pixel_ratio` (default: the viewport's scale): the smallest density that reaches it, else the densest.
   - The image is laid out at its natural size over its density, per node. The node's copy of `RasterImageData` shares the pixels.
   - The selection state is a side table on the document, for responsive images only, so no element pays for it.
@@ -323,6 +323,7 @@ Date: 2026-11-28
   - `d61655cf`: a `<source>` without `sizes` takes the `<img>`'s, as the current spec's "update the source set" says (before: `100vw`); removing a responsive `<img>`'s `src` chooses again.
   - `e47342d6`: the late-arrival check compares an absolute `src` as it is. Parsing a `data:` URL again on every arrival cost bigpage's layout step 50 M instructions on the P4 (+31 %, cross-p4 speed gate).
   - `2ed9073e`: a failed image clears its pending entry (the image handler had no `error`, so every later request for that URL waited forever) and the selection that chose it, so choosing it again fetches.
+  - `96d383ab`: an image result is filed under the URL Blitz asked for, whatever URL the provider answers with. Before, a redirect's final URL never matched: the `<img>` stayed empty, or stayed pending forever on an undecodable body. A failed candidate is fetched again by a page change, not by a resize.
 - **Wiring:** the same pin in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). The core sets `image_types` (what `deliver` and Blitz decode: JPEG, WebP, PNG, GIF, SVG with feature `svg`) and the ratio (`Config::device_pixel_ratio`, 1 on the boards).
 - **Why in the fork:** only the fork's `load_image` knows which node asks for which URL, and it sees every DOM change that re-selects. The core's request path sees URLs only.
 - **Not done:** `sizes="auto"` (it falls back to `100vw`); a `<source>`'s `width`/`height` as the image's dimension attributes; density for SVG images.

@@ -432,8 +432,8 @@ Roadmap node `eng-webp-images`, ADR [0029](../adr/0029-webp-in-the-core.md). Web
   - A viewport or ratio change re-selects too, but keeps a larger image of the same source set while it still covers the display: shrinking never fetches. Growing fetches the larger candidate only when the one shown no longer covers. Another `<source>` (art direction) is always taken.
   - On the boards that means the on-screen keyboard (a shorter viewport) fetches nothing unless a `sizes` or `media` depends on the viewport's height and wants more pixels.
 - **Scripts:** `img.src`, `img.srcset`, `img.sizes` and `source.srcset`/`sizes`/`media`/`type` are reflected properties now (`embedded-browser-js`, `bind.rs`). Before, `img.src = ...` set a plain JS property, and lazy loaders that set it did nothing.
-- **Images and redirects:** an image is delivered to Blitz under the URL it asked for. Before, it went under the final URL of a redirect, which Blitz never matched, so a redirected `<img>` stayed empty (test `a_redirected_image_is_shown`).
-- **Failed images:** a failed image now clears its pending entry. Before, every later request for that URL waited on it forever. Choosing the image again fetches it again.
+- **Images and redirects:** the fork files an image result under the URL it asked for, whatever URL the provider answers with. Before, a redirect's final URL never matched, so a redirected `<img>` stayed empty and a redirect to an undecodable body left it pending forever (tests `a_redirected_image_is_shown`, fork `an_image_answered_from_another_url_is_filed_under_the_one_asked_for`).
+- **Failed images:** a failed image now clears its pending entry. Before, every later request for that URL waited on it forever. A page change that chooses the image again fetches it again; a resize that chooses the same failed candidate does not.
 - **Scripts:** `img.src` returns the absolute URL, and `img.currentSrc` returns the chosen candidate.
 - **Not done:** `sizes="auto"` (falls back to `100vw`), a `<source>`'s `width`/`height`, density for SVG images.
 
@@ -491,8 +491,13 @@ No reduced or alternate image may be served as another, and no change of a selec
   - Review fixes (2026-12-09):
     - A network failure's stale copy is checked against the request when the failure comes back, not when it was sent: another variant stored meanwhile is not served.
     - Every `Vary` and `Cache-Control` line counts. A second `Vary: Cookie` or `Vary: *` line, or `no-store`, used to be missed.
-    - A response that came through redirects is stored under its final URL only. The hops' `Vary` and status are not seen here, and a temporary redirect that moves was served from the old target.
-    - A 304 whose copy is gone is sent once more without validators, instead of failing.
+    - A response that came through redirects is stored under its final URL. The hops' `Vary` and status are not seen here, and a temporary redirect that moves was served from the old target.
+      - The URL asked for keeps a body-less redirect record that is never fresh. It is used only offline, on a failure or on `back`, to find the final copy, which keeps an offline boot through `http`→`https` working.
+      - A redirect that now ends in an error drops the old copy.
+      - A `#fragment` the adapter dropped is no redirect.
+    - A 304 whose copy is gone is sent once more without validators, instead of failing. A second 304 to that resend is a failure.
+    - The first `max-age` wins, and one that does not parse makes the response stale.
+    - A body stored already as it is is not written to flash again.
     Each has a test that failed before the fix.
   - The header format went to version 2, so version-1 entries (no `Vary` values) read as misses and are replaced.
   - Test `wire_adds_only_headers_the_cache_compares` fails if the wire layer starts adding a header the cache cannot account for.

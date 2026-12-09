@@ -44,9 +44,14 @@
 //!
 //! Redirects: the wire layer below follows them, so the cache sees the request and the final
 //! response, not the hops (their `Vary`, or a `302` that sends elsewhere next time). A response
-//! that came through redirects is stored under its final URL only; the requested URL keeps
-//! no copy and asks the network again. List headers (`Cache-Control`, `Vary`) count on every
-//! line they come on.
+//! that came through redirects is stored under its final URL. The URL asked for keeps a
+//! redirect record (a header with no body, never fresh): online it asks the network again;
+//! on a failure or with `allow_stale` (offline boot of a start page that redirects, `back`)
+//! it finds the final URL's copy, through the same variant and refusal checks. A redirect that
+//! now ends in an error drops the URL's record or old copy. A URL whose response URL differs
+//! only in its `#fragment` (adapters drop it) is no redirect. A body stored already as it is
+//! is not written again. List headers (`Cache-Control`, `Vary`) count on every line they come
+//! on, and the first `max-age` wins (one that does not parse makes the response stale).
 //!
 //! Store layout: the key is `{fnv1a64(url):016x}`, and each entry is two blobs so a body
 //! is stored and read without a second copy and a stale check reads only the header:
@@ -110,6 +115,9 @@ struct Pending {
     conditional: Option<(String, String)>,
     /// The stored copy may not answer it (see `fetch`): no stale copy either.
     no_copy: bool,
+    /// Sent again without validators after a 304 whose copy was gone: another 304 is a
+    /// failure, not an empty success.
+    resent: bool,
 }
 
 impl Default for Cache {
@@ -225,6 +233,12 @@ impl Head {
         now >= CLOCK_SET && now >= self.fetched && now < self.fresh_until
     }
 
+    /// A redirect record: the URL asked for led to `final_url`, whose entry holds the copy.
+    /// No body and never fresh: it only lets a failure or `allow_stale` find that copy.
+    fn is_redirect(&self) -> bool {
+        without_fragment(&self.final_url) != without_fragment(&self.url)
+    }
+
     fn has_validator(&self) -> bool {
         !self.etag.is_empty() || !self.last_modified.is_empty()
     }
@@ -267,6 +281,12 @@ fn wire_value(headers: &[(String, String)], name: &str, user_agent: &str) -> Opt
     }
 }
 
+/// `url` without its `#fragment`: adapters may drop it from the response's URL, which is
+/// then no redirect.
+fn without_fragment(url: &str) -> &str {
+    url.split_once('#').map_or(url, |(u, _)| u)
+}
+
 fn key(url: &str) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in url.bytes() {
@@ -304,7 +324,10 @@ fn lifetime(r: &Response, now: u64) -> Option<u64> {
         if d == "no-cache" {
             no_cache = true;
         } else if let Some(v) = d.strip_prefix("max-age=") {
-            max_age = v.trim_matches('"').parse::<u64>().ok();
+            // The first counts; one that does not parse makes the response stale.
+            if max_age.is_none() {
+                max_age = Some(v.trim_matches('"').parse::<u64>().unwrap_or(0));
+            }
         }
     }
     if no_cache {
@@ -414,17 +437,33 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
         if p.no_copy {
             return None;
         }
-        let url = &p.request.url;
-        let key = key(url);
-        let head = self
-            .load_head(&key, url)
-            .filter(|h| self.usable(h, &p.request))?;
-        let body = self
-            .load_body(&key, &head)
-            .filter(|b| b.len() <= p.request.max_bytes)?;
-        let mut r = Self::served(&head, body);
+        let head = self.load_head(&key(&p.request.url), &p.request.url)?;
+        let mut r = self.any_copy(head, &p.request)?;
         r.stale = true;
         Some(r)
+    }
+
+    /// The copy `head` gives `request` whatever its age (a failure, `allow_stale`): its own,
+    /// or, for a redirect record, the final URL's entry. Either must be usable by `request`
+    /// (the variant, and the final URL's refusal for its initiator: a public page that asks
+    /// for a URL which once redirected to the private network gets nothing).
+    fn any_copy(&mut self, head: Head, request: &Request) -> Option<Response> {
+        let (key, head) = if head.is_redirect() {
+            let to = key(&head.final_url);
+            let target = self
+                .load_head(&to, &head.final_url)
+                .filter(|t| !t.is_redirect())?;
+            (to, target)
+        } else {
+            (key(&head.url), head)
+        };
+        if !self.usable(&head, request) {
+            return None;
+        }
+        let body = self
+            .load_body(&key, &head)
+            .filter(|b| b.len() <= request.max_bytes)?;
+        Some(Self::served(&head, body))
     }
 
     fn served(head: &Head, body: Vec<u8>) -> Response {
@@ -437,19 +476,23 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
 
     /// A 200 from the network: keep it unless it says `no-store` or is over the limit.
     ///
-    /// A response that came through redirects is stored under its final URL only: the hops
-    /// are not seen here (their `Vary`, or a `302` that sends elsewhere next time), so the
-    /// requested URL keeps no copy and asks the network again.
+    /// A response that came through redirects is stored under its final URL: the hops are
+    /// not seen here (their `Vary`, or a `302` that sends elsewhere next time), so the URL
+    /// asked for keeps only a redirect record, which is never fresh: online it asks the
+    /// network again, offline or on `back` it finds the final URL's copy.
     fn store_response(&mut self, p: &Pending, r: &Response) {
-        let redirected = r.url != p.request.url;
-        if redirected {
-            self.drop_entry(&key(&p.request.url));
-        }
+        let redirected = without_fragment(&r.url) != without_fragment(&p.request.url);
         let url = if redirected { &r.url } else { &p.request.url };
         let key = key(url);
         // A cut body would later be served as the whole page.
         if no_store(r) || r.truncated || !crate::net::is_http(url) {
+            if redirected {
+                self.drop_entry(&crate::cache::key(&p.request.url));
+            }
             return self.drop_entry(&key);
+        }
+        if redirected {
+            self.store_redirect(&p.request.url, &r.url);
         }
         let now = self.now();
         let head = Head {
@@ -475,9 +518,46 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
         {
             return;
         }
-        self.store.put(&body_key(&key), &r.body, Class::Cache);
+        // A body already stored as it is (a redirect target fetched again, a revalidation
+        // without validators) is not written again: flash wears.
+        let same = self
+            .load_head(&key, url)
+            .filter(|old| !old.is_redirect() && old.body_len == head.body_len)
+            .and_then(|_| self.store.get(&body_key(&key)))
+            .is_some_and(|b| b == r.body);
+        if !same {
+            self.store.put(&body_key(&key), &r.body, Class::Cache);
+        }
         self.store
             .put(&head_key(&key), &head.encode(), Class::Cache);
+    }
+
+    /// The redirect record of `from` (to `to`), replacing any copy `from` had. Not written
+    /// again when it is there already.
+    fn store_redirect(&mut self, from: &str, to: &str) {
+        let key = key(from);
+        if self
+            .load_head(&key, from)
+            .is_some_and(|h| h.is_redirect() && h.final_url == to)
+        {
+            return;
+        }
+        self.drop_entry(&key);
+        let head = Head {
+            url: from.to_owned(),
+            final_url: to.to_owned(),
+            content_type: String::new(),
+            etag: String::new(),
+            last_modified: String::new(),
+            fetched: self.now(),
+            fresh_until: 0,
+            body_len: 0,
+            vary: Vec::new(),
+        };
+        if head.fits() {
+            self.store
+                .put(&head_key(&key), &head.encode(), Class::Cache);
+        }
     }
 
     /// A 304 for a conditional request: the stored copy is current again. `None` when that
@@ -486,12 +566,13 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
     fn revalidated(&mut self, p: &Pending, r: &Response) -> Option<Result<Response, NetError>> {
         let url = &p.request.url;
         // A 304 at the end of redirects is about another URL's copy.
-        if r.url != *url {
+        if without_fragment(&r.url) != without_fragment(url) {
             return None;
         }
         let key = key(url);
         let mut head = self.load_head(&key, url).filter(|h| {
-            p.conditional.as_ref() == Some(&(h.etag.clone(), h.last_modified.clone()))
+            !h.is_redirect()
+                && p.conditional.as_ref() == Some(&(h.etag.clone(), h.last_modified.clone()))
                 && self.usable(h, &p.request)
         })?;
         let body = self.load_body(&key, &head)?;
@@ -528,6 +609,19 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
         // nothing were stored.
         let original = request.clone();
         let head = self.load_head(&key, &request.url);
+        // A redirect record is never fresh: online the request goes out (the redirect may
+        // have moved); `back` takes the final URL's copy.
+        let head = match head {
+            Some(h) if h.is_redirect() => {
+                if request.allow_stale {
+                    if let Some(r) = self.any_copy(h, &original) {
+                        return self.local(Ok(r));
+                    }
+                }
+                None
+            }
+            head => head,
+        };
         let no_copy = head.as_ref().is_some_and(|h| !self.usable(h, &original));
         if let Some(head) = head.filter(|_| !no_copy) {
             if request.allow_stale || head.is_fresh(self.now()) {
@@ -559,6 +653,7 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
             caller: id,
             conditional,
             no_copy,
+            resent: false,
         };
         self.cache.pending.insert(id, pending);
         id
@@ -574,6 +669,9 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
                 return Some((id, result));
             };
             let result = match result {
+                Ok(r) if r.status == 304 && p.resent => Err(NetError::Failed(
+                    "304 to a request sent without validators".into(),
+                )),
                 Ok(r) if r.status == 304 && p.conditional.is_some() => {
                     match self.revalidated(&p, &r) {
                         Some(result) => result,
@@ -582,6 +680,7 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
                             let again = self.net.fetch(p.request.clone());
                             let resend = Pending {
                                 conditional: None,
+                                resent: true,
                                 ..p
                             };
                             self.cache.pending.insert(again, resend);
@@ -592,6 +691,9 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
                 Ok(r) => {
                     if r.status == 200 {
                         self.store_response(&p, &r);
+                    } else if without_fragment(&r.url) != without_fragment(&p.request.url) {
+                        // A redirect that now ends in an error: the URL's old copy is not it.
+                        self.drop_entry(&key(&p.request.url));
                     }
                     Ok(r)
                 }
