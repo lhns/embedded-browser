@@ -41,6 +41,8 @@ pub(crate) struct Observers {
     records: Vec<Record>,
     /// [`Shared::entries`] at the last [`recheck`].
     seen: u32,
+    /// Whether the cap was logged.
+    full: bool,
 }
 
 /// An observer with observations; one without is only its JS object, which the page may drop.
@@ -112,6 +114,10 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::ResizeObs, c"observe", 1, observe),
     Member::call(On::ResizeObs, c"unobserve", 1, unobserve),
     Member::call(On::ResizeObs, c"disconnect", 0, disconnect),
+    // An inert `MutationObserver`: it never reports, but its records are a real empty list.
+    Member::call(On::MutationObs, c"observe", 1, inert),
+    Member::call(On::MutationObs, c"disconnect", 0, inert),
+    Member::call(On::MutationObs, c"takeRecords", 0, no_records),
     // Feature tests read these on the entry prototypes; an entry's own values shadow them.
     Member::konst(On::IntersectionEntry, c"intersectionRatio", 0),
     Member::konst(On::IntersectionEntry, c"isIntersecting", 0),
@@ -256,6 +262,39 @@ fn margin_text(m: &[Len; 4]) -> String {
     words.join(" ")
 }
 
+/// `new MutationObserver(callback)`: logged once as a stub; nothing is recorded.
+pub(crate) fn new_mutation<'js>(
+    ctx: &Ctx<'js>,
+    target: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    log_once(&s, "MutationObserver");
+    let proto = match target.as_object().map(|t| table::prop(t, "prototype")) {
+        Some(Ok(p)) if p.is_object() => p.into_object(),
+        _ => None,
+    };
+    let o = Object::new(ctx.clone())?;
+    match proto {
+        Some(p) => o.set_prototype(Some(&p))?,
+        None => o.set_prototype(Some(&node::proto(ctx, &s, If::MutationObserver)?))?,
+    }
+    let _ = args;
+    Ok(o.into_value())
+}
+
+fn inert<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, _args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+    undefined(ctx)
+}
+
+fn no_records<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    _args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    Ok(Array::new(ctx.clone())?.into_value())
+}
+
 // ---- methods ----
 
 /// The observer's data and id, from `this`.
@@ -307,8 +346,13 @@ fn observe<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Resu
     }
     let bytes = TARGET_BYTES + if at.is_none() { OBSERVER_BYTES } else { 0 };
     if total >= MAX_TARGETS || !s.meter.fits(bytes) {
-        drop(obs);
-        log_once(&s, "observe past the page's observations");
+        if !std::mem::replace(&mut obs.full, true) {
+            drop(obs);
+            s.log(
+                embedded_browser::LogLevel::Warn,
+                format!("js: observe: over {MAX_TARGETS} observations or the budget; not observed"),
+            );
+        }
         return undefined(ctx);
     }
     let last = match kind {

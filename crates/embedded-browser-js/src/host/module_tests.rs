@@ -106,7 +106,7 @@ impl Page {
 }
 
 #[test]
-fn module_scripts_run_in_tree_order_with_classic_ones_and_dom_content_loaded_waits() {
+fn module_scripts_run_after_the_classic_ones_in_tree_order_and_dom_content_loaded_waits() {
     let p = Page::open(
         r#"<script>console.log('>classic a');
              document.addEventListener('DOMContentLoaded', () => console.log('>dcl'));
@@ -114,8 +114,11 @@ fn module_scripts_run_in_tree_order_with_classic_ones_and_dom_content_loaded_wai
            <script type="module" src="/m.js"></script>
            <script type="module">import { dep } from './lib/dep.js'; console.log('>inline ' + dep);</script>
            <script nomodule>console.log('>nomodule')</script>
-           <script>console.log('>classic b')</script>"#,
+           <script>console.log('>classic b')</script>
+           <script defer src="/d.js"></script>
+           <script>console.log('>classic c')</script>"#,
         &[
+            ("/d.js", "console.log('>defer')"),
             (
                 "/m.js",
                 "import { dep } from './lib/dep.js'; console.log('>m ' + dep);",
@@ -134,11 +137,13 @@ fn module_scripts_run_in_tree_order_with_classic_ones_and_dom_content_loaded_wai
         p.said(),
         [
             "classic a",
+            "classic b",
+            "classic c",
             "leaf",
             "dep",
             "m 42",
             "inline 42",
-            "classic b",
+            "defer",
             "dcl",
             "load"
         ],
@@ -465,11 +470,11 @@ fn navigation_and_a_stop_mid_graph_end_cleanly() {
             );
         },
     );
-    // The page's later scripts wait for the module's graph.
-    assert!(p.said().is_empty(), "{:?}", p.lines());
+    // The classic script ran; the module (deferred) waits for its graph.
+    assert_eq!(p.said(), ["after"], "{:?}", p.lines());
     p.b.load("http://dev.local/next");
     p.settle();
-    assert_eq!(p.said(), ["next"]);
+    assert_eq!(p.said(), ["after", "next"]);
     assert!(!p.b.net().cancelled.is_empty());
 }
 

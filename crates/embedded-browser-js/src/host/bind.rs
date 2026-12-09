@@ -268,6 +268,7 @@ pub(crate) enum On {
     IntersectionObs,
     ResizeObs,
     IntersectionEntry,
+    MutationObs,
     // `encoding.rs`.
     TextEncoder,
     TextDecoder,
@@ -398,11 +399,6 @@ pub(crate) const MEMBERS: &[Member] = &[
         c"scrollBy",
         0,
         Method::Stub("scrollBy", Stub::Undefined),
-    ),
-    Member::get(
-        On::Global,
-        c"MutationObserver",
-        Read::Stub("MutationObserver", Stub::Deep),
     ),
     // ---- console ----
     Member::call(On::Console, c"log", 0, console_info),
@@ -1033,6 +1029,12 @@ pub(crate) const IFACES: &[Iface] = &[
     ),
     iface(c"ResizeObserverEntry", None, None, None),
     iface(
+        c"MutationObserver",
+        None,
+        Some(On::MutationObs),
+        Some(super::observe::new_mutation),
+    ),
+    iface(
         c"TextEncoder",
         None,
         Some(On::TextEncoder),
@@ -1123,6 +1125,7 @@ pub(crate) enum If {
     ResizeObserver,
     IntersectionObserverEntry,
     ResizeObserverEntry,
+    MutationObserver,
     TextEncoder,
     TextDecoder,
 }

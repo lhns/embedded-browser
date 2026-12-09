@@ -535,10 +535,13 @@ impl Page {
             .context()
             .with(|ctx| bind::install(&ctx, &shared))
             .map_err(|e| crate::Error::Engine(format!("bindings: {e}")))?;
+        // Only when asked at run time, so that `--all-features` test runs see no census lines.
         #[cfg(feature = "js-api-census")]
-        engine.context().with(|ctx| {
-            let _ = ctx.eval::<(), _>(API_CENSUS);
-        });
+        if std::env::var_os("EB_API_CENSUS").is_some() {
+            engine.context().with(|ctx| {
+                let _ = ctx.eval::<(), _>(API_CENSUS);
+            });
+        }
         Ok(Self {
             shared,
             engine,

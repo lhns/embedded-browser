@@ -59,7 +59,8 @@ js-shadow-dom = ["js-web-components", "embedded-browser/shadow-dom"]
 js-intl = []
 # Measurement only (the failure census, docs/js/web-apis.md): every read of a member the host
 # lacks, on the window, nodes, events and the plain web objects, is logged once per page as
-# `api-census: missing <Interface>.<name>`. Off on every board.
+# `api-census: missing <Interface>.<name>`, when the environment has `EB_API_CENSUS` set.
+# Off on every board.
 js-api-census = []
 
 [dependencies]
