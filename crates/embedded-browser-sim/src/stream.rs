@@ -5,7 +5,7 @@
 use std::io::Read;
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use embedded_browser::{Message, NetError, ReqId, Request, StreamEvent};
@@ -13,7 +13,7 @@ use tungstenite::protocol::frame::coding::CloseCode;
 use tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tungstenite::stream::MaybeTlsStream;
 
-use crate::net::{Event, failed, header_list, refusal, refused, ureq_error};
+use crate::net::{Event, Tx, failed, header_list, refusal, refused, ureq_error};
 
 type Socket = tungstenite::WebSocket<MaybeTlsStream<TcpStream>>;
 
@@ -30,7 +30,7 @@ pub(crate) fn event_source(
     agent: &ureq::Agent,
     request: &Request,
     id: ReqId,
-    tx: &Sender<Event>,
+    tx: &Tx<Event>,
     stop: &AtomicBool,
 ) {
     let send = |e| tx.send((id, e)).is_ok();
@@ -79,7 +79,7 @@ pub(crate) fn web_socket(
     request: &Request,
     protocols: &[String],
     id: ReqId,
-    tx: &Sender<Event>,
+    tx: &Tx<Event>,
     cmds: &Receiver<Cmd>,
     stop: &AtomicBool,
 ) {

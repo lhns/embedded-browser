@@ -55,7 +55,7 @@ impl Engine {
         let at = doc.viewport_scroll().y;
         let dragging = self.touch.as_ref().is_some_and(|t| t.dragged);
         let moved = std::mem::replace(&mut self.prefetch_scroll, at) != at && dragging;
-        if self.dirty || self.full || doc.has_pending_critical_resources() {
+        if self.dirty || self.animating || self.full || doc.has_pending_critical_resources() {
             return;
         }
         if moved && self.band_us > u64::from(self.config.scroll_raster_budget_us) {

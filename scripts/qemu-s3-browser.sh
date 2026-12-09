@@ -43,7 +43,7 @@ if [[ ${1:-} != --inner ]]; then
     sdkconfig="sdkconfig.defaults;sdkconfig.defaults.tls-test"
   fi
   # MSYS_NO_PATHCONV stops Git Bash on Windows from rewriting the container paths.
-  MSYS_NO_PATHCONV=1 docker run --rm --name "eb-s3-browser-$$" \
+  MSYS_NO_PATHCONV=1 docker run --rm --name "${EB_S3_NAME:-eb-s3-browser-$$}" \
     -v "$ROOT":/src:ro -v "$OUT_DIR":/out -v "${EB_S3_CACHE:-eb-s3-cache}":/cache \
     ${CARGO_BUILD_JOBS:+-e CARGO_BUILD_JOBS -e CMAKE_BUILD_PARALLEL_LEVEL="$CARGO_BUILD_JOBS"} -e MODES="${MODES:-flash http}" -e FUZZ="${FUZZ:-2}" -e READY_TIMEOUT="${READY_TIMEOUT:-900}" \
     -e FEATURES="${FEATURES:-}" ${sdkconfig:+-e ESP_IDF_SDKCONFIG_DEFAULTS="$sdkconfig"} \
@@ -176,6 +176,28 @@ PY
   [[ -n $SPID ]] && kill $SPID 2>/dev/null || true
   [[ $mode == https ]] && { grep -E '^(https|mdns):' $out/https.log || true; }
   if [[ ! -f $out/screen.ppm ]]; then echo "$mode: no READY"; status=1; continue; fi
+  # Reboot on the same flash image: the files the first boot left must be indexed at the next
+  # mount (a store that came up empty every time would lose the compiled code and the cache).
+  if [[ $FEATURES == *store-fat* && $mode == flash ]]; then
+    if ! tr -d '\r' < $out/serial.log | grep -qx 'eb: store: flash: 0 entries at mount'; then
+      echo "$mode: first boot did not mount an empty store"; status=1
+    fi
+    qemu-system-xtensa -machine esp32s3 -m 8M       -global driver=ssi_psram,property=is_octal,value=true       -drive file=/out/flash.bin,if=mtd,format=raw       -nic user,model=open_eth -display sdl -serial file:$out/serial-reboot.log &
+    QPID=$!
+    for ((i = 0; i < READY_TIMEOUT * 10; i++)); do
+      grep -q 'entries at mount' $out/serial-reboot.log 2>/dev/null && break
+      kill -0 $QPID 2>/dev/null || break
+      sleep 0.1
+    done
+    kill $QPID 2>/dev/null || true
+    wait $QPID 2>/dev/null || true
+    tr -d '\r' < $out/serial-reboot.log | grep -E 'entries at mount' || true
+    if tr -d '\r' < $out/serial-reboot.log | grep -qE '^eb: store: flash: [1-9][0-9]* entries at mount$'; then
+      echo "$mode: store kept its entries across the reboot"
+    else
+      echo "$mode: store empty after reboot"; status=1
+    fi
+  fi
   tr -d '\r' < $out/serial.log | grep -qxF "$expect" || { echo "$mode: expected '$expect'"; status=1; }
   if [[ $FEATURES == *js-bench* ]] && ! grep -q '^js: done' $out/serial.log; then
     echo "$mode: no 'js: done' line"; status=1

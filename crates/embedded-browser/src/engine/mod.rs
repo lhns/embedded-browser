@@ -42,6 +42,10 @@ use crate::pixel::PanelPixel;
 use crate::script::{JsMeter, LogLine, ScriptHost};
 use crate::{Config, LoadStatus, Rect};
 
+/// The least clock between two resolves of a document that only animates: a 60 Hz frame. A
+/// board ticks faster than it draws, and each resolve restyles, checks the cut and lays out.
+const FRAME_MS: f64 = 16.0;
+
 mod cut;
 mod damage;
 mod host;
@@ -118,6 +122,10 @@ pub(crate) struct Engine {
     /// The URL of the installed document.
     current: Option<String>,
     history: Vec<String>,
+    /// Pages [`back`](Self::back) left, newest last, for `forward`. A new navigation empties it.
+    forward: Vec<String>,
+    /// `title()` of the shown document, until the next tick that changes something.
+    title: std::cell::RefCell<Option<Option<String>>>,
     nav: Arc<Mutex<Vec<NavigationOptions>>>,
     touch: Option<Touch>,
     fling: Option<Fling>,
@@ -143,6 +151,9 @@ pub(crate) struct Engine {
     reveal: bool,
     #[cfg(any(test, feature = "test-clock"))]
     clock: Option<f64>,
+    /// Resolves that restyled and laid out (`resolves`).
+    #[cfg(test)]
+    resolves: usize,
     /// Cut checks that walked the tree (`count_cut_walks`).
     #[cfg(test)]
     cut_walks: usize,
@@ -181,6 +192,12 @@ pub(crate) struct Engine {
     held: Vec<(String, Box<dyn NetHandler>, Response)>,
     /// Restyle/relayout needed.
     dirty: bool,
+    /// The document runs animations: the next frame (`FRAME_MS` of clock after `resolved_at`)
+    /// restyles and relays out again. Not `dirty`: a tick sooner has nothing new to show, and
+    /// a page that animates for good (a spinner left on a page cut short) resolved and walked
+    /// the tree twice per tick.
+    animating: bool,
+    resolved_at: f64,
     /// The next render redraws the whole screen.
     full: bool,
     /// Damaged page rects since the last render.
@@ -218,6 +235,8 @@ impl Engine {
             url: None,
             current: None,
             history: Vec::new(),
+            forward: Vec::new(),
+            title: std::cell::RefCell::new(None),
             nav: Arc::default(),
             touch: None,
             fling: None,
@@ -234,6 +253,8 @@ impl Engine {
             clock: None,
             #[cfg(test)]
             cut_walks: 0,
+            #[cfg(test)]
+            resolves: 0,
             #[cfg(test)]
             held_at_host: 0,
             #[cfg(test)]
@@ -252,6 +273,8 @@ impl Engine {
             cut: None,
             held: Vec::new(),
             dirty: false,
+            animating: false,
+            resolved_at: 0.0,
             full: true,
             damage: Vec::new(),
             bounds: Bounds::default(),
@@ -284,6 +307,7 @@ impl Engine {
             && self.cut.as_ref().is_none_or(|c| c.styled)
             && lock(&self.queue).is_empty()
             && !self.dirty
+            && !self.animating
             && !self.reveal
             && self.fling.is_none()
             && self.js.script_reqs.is_empty()
@@ -313,6 +337,13 @@ impl Engine {
             used.saturating_sub(self.heap.outside)
                 .saturating_sub(base + measured::DOC_FIXED),
         )
+    }
+
+    /// An animating document's next frame is due: `FRAME_MS` of clock since its last resolve,
+    /// or a clock that went back.
+    fn frame_due(&self) -> bool {
+        let since = self.now_ms() - self.resolved_at;
+        self.animating && !(0.0..FRAME_MS).contains(&since)
     }
 
     pub fn tick<H: ScriptHost, P: PanelPixel>(
@@ -353,7 +384,7 @@ impl Engine {
             self.dirty = true;
         }
         self.gc_tried = false;
-        if self.dirty {
+        if self.dirty || self.frame_due() {
             self.resolve();
         }
         if std::mem::take(&mut self.gc_wanted) {
@@ -371,7 +402,11 @@ impl Engine {
             self.scroll_focus_into_view();
         }
         self.prefetch(pix);
-        self.has_damage()
+        let changed = self.has_damage();
+        if changed {
+            self.title.replace(None);
+        }
+        changed
     }
 
     fn has_damage(&self) -> bool {
@@ -400,6 +435,31 @@ impl Engine {
     pub fn element_by_id(&self, id: &str) -> Option<NodeHandle> {
         let doc = self.doc.as_ref()?;
         crate::dom::document_element_by_id(doc, id).map(|n| NodeHandle::from_raw(n.as_u64()))
+    }
+
+    /// The text of the document's first `<title>`, whitespace collapsed; `None` without one
+    /// or when it is blank.
+    pub fn title(&self) -> Option<String> {
+        if let Some(cached) = self.title.borrow().as_ref() {
+            return cached.clone();
+        }
+        let title = self.read_title();
+        self.title.replace(Some(title.clone()));
+        title
+    }
+
+    /// The first HTML `<title>` (an SVG `<title>` is a tooltip, not the document's).
+    fn read_title(&self) -> Option<String> {
+        let doc = self.doc.as_ref()?;
+        let ids = doc.query_selector_all("title").ok()?;
+        let id = ids.into_iter().find(|&id| {
+            doc.get_node(id)
+                .and_then(Node::element_data)
+                .is_some_and(|e| e.name.ns == blitz_dom::ns!(html))
+        })?;
+        let text = doc.get_node(id)?.text_content();
+        let title = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!title.is_empty()).then_some(title)
     }
 
     pub fn tag(&self, h: NodeHandle) -> Option<String> {
@@ -560,6 +620,12 @@ impl Engine {
     #[cfg(test)]
     pub fn ledger_checks(&self) -> &[(usize, usize)] {
         &self.rises
+    }
+
+    /// Resolves (restyle and layout) since the engine was made.
+    #[cfg(test)]
+    pub fn resolves(&self) -> usize {
+        self.resolves
     }
 
     /// Whether the cut check walked the tree since the last call; `reset` starts counting.

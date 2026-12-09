@@ -371,8 +371,12 @@ fn change_history<'js>(ctx: &Ctx<'js>, args: &Argv<'_, 'js>, push: bool) -> Resu
         let to = cur.join(&to_string(target)?).map_err(|_| {
             Exception::throw_dom(ctx, "SecurityError", "invalid URL for the history")
         })?;
-        // `same_origin` also accepts ws(s) for http(s); a history URL must keep the scheme.
-        if to.scheme() != cur.scheme() || !embedded_browser::same_origin(cur.as_str(), to.as_str())
+        // `same_origin` also accepts ws(s) for http(s); a history URL must keep the scheme. A
+        // `file:` page is an opaque origin for requests, but a history entry reads nothing: it
+        // may name another local path, as browsers allow.
+        let local = cur.scheme() == "file" && to.scheme() == "file";
+        if to.scheme() != cur.scheme()
+            || !(local || embedded_browser::same_origin(cur.as_str(), to.as_str()))
         {
             return Err(Exception::throw_dom(
                 ctx,

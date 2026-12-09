@@ -209,7 +209,7 @@ By owner decision of 2026-12-08 this replaces the estimate above as the P4's bud
 
 ## WebP decoder (2026-12-08)
 
-`image-webp` 0.2.5 in the core (ADR 0028), on every board. CI, against main `a6436bf` (bytes):
+`image-webp` 0.2.5 in the core (ADR 0029), on every board. CI, against main `a6436bf` (bytes):
 
 | image | main | with WebP | delta |
 |---|---|---|---|

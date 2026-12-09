@@ -377,7 +377,20 @@ impl Engine {
                 self.navigate(net, host, options, Some(&page));
             }
             Some(dom::Nav::Back) => {
-                self.back(net, host);
+                // `history.back()` is the page's doing: as for its other navigations, not
+                // into a local file from a web page.
+                if self
+                    .back_target()
+                    .is_some_and(|t| super::load::is_file_url(&t))
+                    && !super::load::is_file_url(&self.js.url)
+                {
+                    self.log(
+                        LogLevel::Warn,
+                        "history.back() to a file: page from a non-file page refused",
+                    );
+                } else {
+                    self.back(net, host);
+                }
             }
             None => {}
         }

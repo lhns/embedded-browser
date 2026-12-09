@@ -28,4 +28,6 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0024](0024-one-storage-layer-sd-then-flash.md) | One storage layer: SD, then flash; RAM is each consumer's own fallback (amends 0010's API) | Accepted (owner, 2026-12-04) |
 | [0025](0025-function-stub-and-record.md) | A lazy function is a stub plus a record (extends 0018; design: [docs/js/code-to-store.md](../js/code-to-store.md)) | Proposed |
 | [0026](0026-measured-bytes-check.md) | A measured-bytes check beside the page budget's estimate (supersedes the no-allocator-reads rule of `eng-cut-after-style`) | Accepted (owner: add the net, 2026-12-08); design proposed |
-| [0028](0028-webp-in-the-core.md) | WebP decoded in the core with image-webp, at full size only | Proposed |
+| [0027](0027-desktop-browser.md) | A desktop browser: winit and softbuffer, chrome drawn by the engine (design: [docs/desktop.md](../desktop.md)) | Accepted (owner, 2026-12-08) |
+| [0028](0028-pack-store-segmented-log.md) | Pack store: a segmented append log behind the same `BlobStore` (amends 0024's tiers; design: [docs/plat/pack-store.md](../plat/pack-store.md)) | Proposed |
+| [0029](0029-webp-in-the-core.md) | WebP decoded in the core with image-webp, at full size only | Proposed |

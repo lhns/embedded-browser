@@ -2474,9 +2474,9 @@ impl HostNet for HostIo<'_> {
 /// Whether a script on `page` may reach `target`: the same host and port, `http`/`ws` on an
 /// `http` page and `https`/`wss` on an `https` page; `file:` pages reach `file:` URLs only.
 pub(crate) fn same_origin(page: &url::Url, target: &url::Url) -> bool {
-    if page.scheme() == "file" {
-        return target.scheme() == "file";
-    }
+    // A `file:` document is an opaque origin of its own: its scripts read no other file (a
+    // downloaded page must not `fetch` the user's files and send them out). Its subresources
+    // and module imports are not script reads and still load.
     let scheme = match target.scheme() {
         "ws" => "http",
         "wss" => "https",

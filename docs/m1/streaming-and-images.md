@@ -390,7 +390,7 @@ Roadmap node `eng-image-b1b-scaled-decode`. JPEGs that would be a grey placehold
 
 ## WebP (2026-12-08)
 
-Roadmap node `eng-webp-images`, ADR [0028](../adr/0028-webp-in-the-core.md). WebP was undecodable (the table under B. Measurements): 22 of 23 missing images on a BBC News front page, 9 on react.dev. The core now decodes it with `image-webp` 0.2.5 (`src/webp.rs`), like JPEG, and hands Blitz RGBA through `NetHandler::pixels`. `image`'s `webp` feature stays off.
+Roadmap node `eng-webp-images`, ADR [0029](../adr/0029-webp-in-the-core.md). WebP was undecodable (the table under B. Measurements): 22 of 23 missing images on a BBC News front page, 9 on react.dev. The core now decodes it with `image-webp` 0.2.5 (`src/webp.rs`), like JPEG, and hands Blitz RGBA through `NetHandler::pixels`. `image`'s `webp` feature stays off.
 
 - **Kinds:** lossy (VP8), lossless (VP8L), alpha (an ALPH plane, raw or compressed, or VP8L's own), and animations: the first frame, still, as GIF.
 - **No scaled decode.** image-webp decodes whole frames only, and VP8 predicts each block from its reconstructed neighbours, so there is no DCT-scaling shortcut as in jpeg-decoder. libwebp's own scaled output decodes each macroblock row in full and resamples it, which saves the full-size buffers but not the decode; image-webp keeps the whole frame. A WebP over `image_pixels` or the ledger's room is a placeholder, as PNG and GIF. A row-wise decode (a fork of image-webp) would let large WebPs show scaled; not planned.

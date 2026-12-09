@@ -1,4 +1,4 @@
-# 0028. WebP decoded in the core with image-webp, at full size only
+# 0029. WebP decoded in the core with image-webp, at full size only
 
 Status: Proposed
 Date: 2026-12-08
