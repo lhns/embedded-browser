@@ -1105,3 +1105,51 @@ pub(crate) fn set_handler<'js>(
     };
     table::put(&data(ctx, &t.holder)?, format!("on{kind}").as_str(), v)
 }
+
+/// The legacy `initEvent(type, bubbles, cancelable)`: ignored while the event is dispatched.
+pub(crate) fn init_event<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let ev = event(this)?;
+    if ev.borrow().current.is_some() {
+        return Ok(Value::new_undefined(ctx.clone()));
+    }
+    let kind = args.string(0)?;
+    let mut e = ev.borrow_mut();
+    e.kind = kind;
+    e.bubbles = truthy(&args.get(1));
+    e.cancelable = truthy(&args.get(2));
+    e.prevented = false;
+    e.stopped = false;
+    e.immediate = false;
+    Ok(Value::new_undefined(ctx.clone()))
+}
+
+/// The legacy `initCustomEvent(type, bubbles, cancelable, detail)`.
+pub(crate) fn init_custom_event<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    init_event(ctx, this, args)?;
+    let ev = event(this)?;
+    table::put(&ev, "detail", args.get(3))?;
+    Ok(Value::new_undefined(ctx.clone()))
+}
+
+/// `document.createEvent(interface)`: an uninitialised event of `Event` or `CustomEvent`
+/// (the legacy names `Events`, `HTMLEvents`, `UIEvents` and the rest give an `Event`).
+pub(crate) fn create_event<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let i = match args.string(0)?.to_ascii_lowercase().as_str() {
+        "customevent" => If::CustomEvent,
+        _ => If::Event,
+    };
+    Ok(make(node::proto(ctx, &s, i)?, "", false, false)?.into_value())
+}

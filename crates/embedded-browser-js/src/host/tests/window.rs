@@ -421,3 +421,34 @@ fn measure_takes_navigation_timing_names() {
     );
     assert_eq!(got, ["0 true"], "{:?}", p.lines());
 }
+
+#[test]
+fn legacy_create_event_and_storage_interface() {
+    let mut p = Page::open("<div id=d></div><script>0</script>");
+    let got = p.run(
+        "const d = document.getElementById('d');
+         d.addEventListener('ping', e => console.log('got', e.type, e.bubbles, e.cancelable, e.detail));
+         const e = document.createEvent('Events');
+         console.log(e instanceof Event, JSON.stringify(e.type));
+         e.initEvent('ping', true, false);
+         d.dispatchEvent(e);
+         const c = document.createEvent('CustomEvent');
+         c.initCustomEvent('ping', false, true, 7);
+         d.dispatchEvent(c);
+         console.log(c instanceof CustomEvent, localStorage instanceof Storage,
+                     sessionStorage instanceof Storage);
+         try { new Storage(); } catch (x) { console.log(x.name); }",
+    );
+    assert_eq!(
+        got,
+        [
+            "true \"\"",
+            "got ping true false undefined",
+            "got ping false true 7",
+            "true true true",
+            "TypeError"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}

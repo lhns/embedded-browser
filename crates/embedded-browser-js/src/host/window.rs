@@ -121,6 +121,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     // ---- Document ----
     Member::get(On::WinDocument, c"currentScript", Read::Js(current_script)),
     Member::call(On::WinDocument, c"createElementNS", 2, create_element_ns),
+    Member::call(On::WinDocument, c"createEvent", 1, events::create_event),
     Member::prop(
         On::WinDocument,
         c"cookie",
@@ -252,6 +253,12 @@ pub(crate) const MEMBERS: &[Member] = &[
         On::WinElement,
         c"previousElementSibling",
         Read::Node(|d, n| super::dom_api::element_sibling(d, n, false)),
+    ),
+    Member::call(
+        On::CustomEvent,
+        c"initCustomEvent",
+        1,
+        events::init_custom_event,
     ),
     // ---- performance: the user timing marks and measures ----
     Member::call(On::Performance, c"mark", 1, mark),
@@ -633,7 +640,10 @@ fn is_equal_node<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let other = args.get(0);
-    let Some(b) = Wrapper::from_value(&other).ok().and_then(|w| w.borrow().node) else {
+    let Some(b) = Wrapper::from_value(&other)
+        .ok()
+        .and_then(|w| w.borrow().node)
+    else {
         return Ok(Value::new_bool(ctx.clone(), false));
     };
     let eq = bind::on_node(ctx, this, |d, a| equal(d, a, b))?.unwrap_or(false);

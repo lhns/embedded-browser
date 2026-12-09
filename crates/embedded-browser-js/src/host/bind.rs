@@ -263,6 +263,7 @@ pub(crate) enum On {
     WinNode,
     WinElement,
     WinCharData,
+    CustomEvent,
     Performance,
     // The layout observers (`observe.rs`).
     IntersectionObs,
@@ -615,6 +616,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     Member::call(On::Event, c"preventDefault", 0, ev::prevent_default),
     Member::call(On::Event, c"stopPropagation", 0, ev::stop_propagation),
+    Member::call(On::Event, c"initEvent", 1, ev::init_event),
     Member::get(On::Event, c"bubbles", Read::Js(ev::event_bubbles)),
     Member::get(On::Event, c"cancelable", Read::Js(ev::event_cancelable)),
     Member::call(
@@ -973,7 +975,12 @@ pub(crate) const IFACES: &[Iface] = &[
     ),
     iface(c"", Some(If::DocumentFragment), Some(On::ParsedDoc), None),
     iface(c"Event", None, Some(On::Event), Some(ev::new_event)),
-    iface(c"CustomEvent", Some(If::Event), None, Some(ev::new_event)),
+    iface(
+        c"CustomEvent",
+        Some(If::Event),
+        Some(On::CustomEvent),
+        Some(ev::new_event),
+    ),
     iface(c"UIEvent", Some(If::Event), None, Some(ev::new_event)),
     iface(c"MouseEvent", Some(If::UIEvent), None, Some(ev::new_event)),
     iface(
