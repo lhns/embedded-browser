@@ -2564,7 +2564,7 @@
   folded: []
   overview: false
   plain: "Large PNG and GIF images still show grey; shrink them after decoding."
-  notes: "The B1b design lists PNG with a box filter and the GIF first frame; left out of B1b."
+  notes: "The B1b design lists PNG with a box filter and the GIF first frame; left out of B1b. Interlaced PNG and GIF need the whole image to decode, so they keep the full-size memory charge. Cache rule (owner requirement): the cache must never serve a reduced or alternate image as another one, and a changed selection or reduction rule must never leave stale entries. Only encoded responses are cached, never decoded or scaled pixels; any future pixel cache keys on URL + validator + target size + decoder version; the cache must honour Vary (see eng-defect-cache-ignores-vary)."
 
 - id: eng-net-safety
   title: "Keep public pages off home devices"
@@ -4179,7 +4179,7 @@
   folded: []
   overview: false
   plain: "AVIF pictures are common on modern sites but their decoders are large, so the flash cost comes first."
-  notes: "AVIF is common on modern sites, but decoders are large. Measure the flash cost on the P4 and S3 first, then decide. Done when: the flash cost is measured and the owner decides to build or drop it."
+  notes: "AVIF is common on modern sites, but decoders are large. Measure the flash cost on the P4 and S3 first, then decide. AVIF has no scaled decode either; srcset and picture type selection (see eng-responsive-images) lets pages fall back to JPEG or WebP, which lowers the need. Done when: the flash cost is measured and the owner decides to build or drop it."
 
 - id: "plat-desktop-browser"
   title: "Desktop browser for Windows and Linux"
@@ -4446,3 +4446,60 @@
   overview: false
   plain: "Cache writes move off the page thread so pages do not wait on the disk."
   notes: "Move the Cache class's store writes off the page thread; cookies and IndexedDB stay synchronous. Depends on the store design node. Done when: cache writes run in the background with a test."
+
+- id: "eng-responsive-images"
+  title: "Pick the right image size"
+  track: "eng"
+  kind: "feature"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-09
+  end: ""
+  folded: []
+  overview: false
+  plain: "Pages offer several sizes of one picture; the browser should pick the one that fits instead of always loading the biggest."
+  notes: "Branch responsive-images. Blitz ignores srcset, sizes and picture, so pages load the src image, often far larger than shown (BBC offers 240-1024 px). Selecting the candidate that fits the displayed size and pixel ratio saves download, decode time and RAM for every format. Cache rule (owner requirement): the cache must never serve a reduced or alternate image as another one, and a changed selection or reduction rule must never leave stale entries. Only encoded responses are cached, never decoded or scaled pixels; any future pixel cache keys on URL + validator + target size + decoder version; the cache must honour Vary (see eng-defect-cache-ignores-vary). Done when: the browser picks the fitting srcset and picture candidate, with tests and a corpus check."
+
+- id: "eng-webp-shrink-decode"
+  title: "Shrink WebP while decoding"
+  track: "eng"
+  kind: "feature"
+  state: "blocked"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["eng-webp-images"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Big WebP pictures are shrunk as they are decoded, so memory holds only the small result."
+  notes: "Lossy WebP cannot be decoded at a reduced scale like JPEG, because each block is predicted from full-size neighbours. It can be decoded macroblock row by row and downscaled on the fly, so RAM holds only the output plus one 16-row strip. Blocked until eng-webp-images is done. Needs an lhns fork of image-webp. It saves memory, not CPU. Lossless WebP cannot do this: its back-references reach arbitrarily far. Cache rule (owner requirement): the cache must never serve a reduced or alternate image as another one, and a changed selection or reduction rule must never leave stale entries. Only encoded responses are cached, never decoded or scaled pixels; any future pixel cache keys on URL + validator + target size + decoder version; the cache must honour Vary (see eng-defect-cache-ignores-vary). Done when: a large lossy WebP decodes within the output-plus-strip memory bound, with a test."
+
+- id: "eng-defect-cache-ignores-vary"
+  title: "Cache honours Vary headers"
+  track: "eng"
+  kind: "defect"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["crates/embedded-browser/src/cache.rs"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "The cache keeps one copy per address even when the server says the answer depends on request headers."
+  notes: "cache.rs ignores Vary except Cookie and *, so a URL maps to one copy. Once request headers differ (Accept gaining image/webp or avif, client hints), a server varying on them can serve the old variant forever. Fix: store the varying request header values with each entry, and treat a mismatch as a miss. The responsive-images branch (eng-responsive-images) may fix it. Done when: a test shows a changed Accept or client-hint header misses the old entry."
