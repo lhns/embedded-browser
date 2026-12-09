@@ -184,7 +184,9 @@ every file, so start-up grows with the count (100 s at 20 000 files, with the di
 for most of them). Gets are about 1 ms against 0.1 ms. On Linux (ext4, no on-access scanner)
 the per-file cost is expected to be far lower; not measured here.
 
-So the folder store ships as decided, bounded at 4096 files to keep start-up near a second,
+**Correction (2026-12-09, docs/plat/pack-store.md, PR #160).** The figures above come from `store_bench.rs`, which calls `FolderStore` directly with the Cache class byte (`0x00`) and a value starting with `0x00` in two writes; Defender then adds about 17 ms. The app writes through `TieredStore`: a put costs **7.5 to 12 ms** there. The start-up figure is wrong the other way: a file written in this session costs 8 to 33 ms on its first open, so start-up after a session that wrote 1000 files took **8 to 20 s**, and 163 s at 5000 (the bench's own rerun gave 8 to 15 s at 1000, not 0.43 s). The 4096-file cap therefore does not keep start-up near a second; the pack store (ADR 0028) and moving writes and the start-up scan off the page thread are the remedies.
+
+So the folder store ships as decided, bounded at 4096 files (chosen on the bench's open figure, corrected above),
 and **a single-file store is worth building for the desktop**: a pack file (append, an index
 in RAM or in a small side file, compaction when holes pass a share), as a `BlobStore` tier
 like `FolderStore`. Writing the HTTP cache off the DOM thread (a put that does not wait for
