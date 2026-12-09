@@ -320,10 +320,11 @@ Date: 2026-11-28
     - Past either limit the conversion stops and fails with `Error::ElementsLimitReached`. Nested SVGZ is decompressed within what is left.
     - With no budget nothing changes: the usvg tests and the 1,789 resvg render tests pass. `tests/budget.rs` covers `<use>`, a duplicate id, two hrefs, markers, nested SVG and SVGZ.
   - `28910039`: the XML tree is charged as roxmltree reserves it, 80 B per `<` and `=` plus 1 B per byte (`Budget::xml_bytes`). roxmltree sizes its vectors from those counts before it parses, wherever they are: 72 MB for 1 MB of `=` in a comment. `Budget::refund` is public, so an embedder that parses the XML itself charges it the same way.
-- **Blitz patch, pin now `c7fcdd279f3ff1a4ca1e47573b5b8f1c56f21a09`** (blitz-dom; branch `svg-budget`, two commits on `1133a834`):
+- **Blitz patch, pin now `05925170719b6ae292a7e10d11d20b8dcc21a535`** (blitz-dom; branch `svg-budget`, three commits on `1133a834`):
   - `de9ec623`: `util::SvgLimits` (a budget and a pixel cap). The embedder sets it for SVG images with `util::with_svg_limits` around `NetHandler::bytes`, and for each inline `<svg>` with `BaseDocument::set_svg_limits` (a fresh budget per parse).
   - With limits, an SVG using `<pattern>` fails, and so does one with a `data:` raster over the cap. Other rasters are charged 8 B per pixel. An image copied from the image cache is charged. A failure spends the budget, so the embedder can tell it apart.
   - `c7fcdd27`: with limits, the XML tree is charged before it is parsed and given back after. SVGZ is refused, since the embedder decompresses within its own limit. A sub-document (iframe) takes its parent's inline limits.
+  - `05925170`: `SvgLimits::placeholder`, which the image handler decodes instead of an SVG image over its budget, so it shows the grey placeholder as other refused images do. The inline hook is an `Arc`'d closure (`util::SvgLimitsFn`), so the embedder passes its configured `Limits`.
   - The fork's workspace patches usvg and svgtypes to the same `lhns/resvg` revision.
 - **Wiring:** the Blitz pin, `usvg` and `svgtypes` in the root manifest and every board manifest (`scripts/check-pins.py`). The boards do not build usvg, so their lock files list the two as unused patches.
 - **Why:** PR 162's core counted what usvg would build in a mirror of its expansion, and an independent review found it diverged: duplicate ids, two hrefs, markers per vertex. 2 KB files reached 106-500 MB. A budget inside usvg cannot diverge from it (docs/m1/svg-icons.md, "SVG files").

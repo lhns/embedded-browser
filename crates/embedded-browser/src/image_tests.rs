@@ -1016,10 +1016,21 @@ const BOMBS: [&str; 8] = [
 fn svg_file_bombs_stay_within_the_budget() {
     for name in BOMBS {
         let body = std::fs::read(file(&format!("svg/crafted/{name}.svg"))).unwrap();
-        let (b, peak) = crate::testalloc::peak(|| svg_page(&[], &body, Config::default()));
+        let (mut b, peak) = crate::testalloc::peak(|| svg_page(&[], &body, Config::default()));
         assert_eq!(b.engine.image_counts(), (0, 1), "{name}");
         assert_eq!(b.engine.image_bytes(), 0, "{name}");
         assert!(peak < 16 << 20, "{name}: {peak}");
+        // The grey placeholder, as for other refused images: 1 x 1 at the top left.
+        b.invalidate();
+        let mut fb = vec![0u16; W * H];
+        b.render_raw(&mut fb, W);
+        let (r, g, bl) = rgb(fb[0]);
+        assert!(
+            (190..225).contains(&r) && (190..225).contains(&g) && (190..225).contains(&bl),
+            "{name}: {:?}",
+            (r, g, bl)
+        );
+        assert_eq!(fb[1], 0xffff, "{name}");
     }
 }
 
@@ -1097,4 +1108,41 @@ fn an_svg_xml_tree_is_charged_before_it_is_parsed() {
         }
     });
     assert!(peak < 24 << 20, "inline: {peak}");
+}
+
+#[cfg(feature = "svg")]
+#[test]
+fn inline_svg_takes_the_configured_pixel_cap() {
+    // A 64 x 32 JPEG in an inline `<svg>`: drawn under the default cap, left out (and the
+    // `<svg>` with it) under a cap of 1024 pixels.
+    let jpg = std::fs::read(file("jpeg/split.jpg")).unwrap();
+    let html = format!(
+        "<body><svg xmlns='http://www.w3.org/2000/svg' width='64' height='32'><image width='64' height='32' href='data:image/jpeg;base64,{}'/></svg>",
+        base64(&jpg)
+    );
+    let drawn = |config: Config| {
+        let mut net = crate::fixture::FixtureNet::new();
+        net.page(
+            "http://t/",
+            200,
+            &[("content-type", "text/html")],
+            html.as_bytes(),
+        );
+        let mut b = Browser::new(config, net);
+        b.load("http://t/");
+        for _ in 0..1000 {
+            b.tick();
+            if b.is_idle() {
+                break;
+            }
+        }
+        let doc = b.engine.doc_mut();
+        (doc.tree().iter())
+            .filter_map(|(_, n)| n.element_data())
+            .any(|e| e.svg_data().is_some())
+    };
+    assert!(drawn(Config::default()));
+    let mut config = Config::default();
+    config.limits.image_pixels = 1024;
+    assert!(!drawn(config));
 }

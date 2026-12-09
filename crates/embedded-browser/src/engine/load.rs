@@ -355,13 +355,14 @@ impl Engine {
                     return handler.bytes(response.url, Bytes::from(placeholder_image()));
                 }
                 File::Svg(text) => {
-                    let svg = file_limits(room, limits);
+                    let placeholder = Bytes::from(placeholder_image());
+                    let svg = file_limits(room, limits, Some(placeholder));
                     let budget = Arc::clone(&svg.budget);
 
                     blitz_dom::util::with_svg_limits(svg, || {
                         handler.bytes(response.url, Bytes::from(text))
                     });
-                    // Over its budget: usvg stopped and Blitz shows nothing.
+                    // Over its budget: usvg stopped and Blitz shows the placeholder.
                     if budget.exceeded() {
                         self.image_counts.1 += 1;
                         return;
@@ -432,7 +433,7 @@ impl Engine {
                 {
                     let room = (limits.page_heap)
                         .saturating_sub(self.ledger + self.css_reserve + self.js_held());
-                    let svg = crate::svg_check::file_limits(room, limits);
+                    let svg = crate::svg_check::file_limits(room, limits, None);
                     blitz_dom::util::with_svg_limits(svg, || {
                         handler.bytes(response.url, Bytes::from(body))
                     });
@@ -610,7 +611,8 @@ impl Engine {
         let mut doc = doc.into_inner();
         // Each inline `<svg>` is parsed within what the cut charged for it.
         #[cfg(feature = "svg")]
-        doc.set_svg_limits(Some(crate::svg_check::inline_limits));
+        doc.set_svg_limits(Some(crate::svg_check::inline_hook(&self.config.limits)));
+
         (doc, cut.then_some(parsed))
     }
 

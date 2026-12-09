@@ -78,11 +78,16 @@ pub(crate) fn file(body: &[u8], limits: &Limits, room: usize) -> File {
 }
 
 /// The limits an SVG file is parsed within, with `room` left on the page: Blitz charges its
-/// XML tree to the budget too, while it is held.
-pub(crate) fn file_limits(room: usize, limits: &Limits) -> SvgLimits {
+/// XML tree to the budget too, while it is held, and shows `placeholder` if it goes over.
+pub(crate) fn file_limits(
+    room: usize,
+    limits: &Limits,
+    placeholder: Option<blitz_traits::net::Bytes>,
+) -> SvgLimits {
     SvgLimits {
         budget: Arc::new(SvgBudget::new(MAX_NODES, MAX_BYTES.min(room as u64))),
         image_pixels: limits.image_pixels,
+        placeholder,
     }
 }
 
@@ -177,12 +182,19 @@ pub(crate) fn inline_charge(doc: &BaseDocument, node: &Node) -> (usize, usize) {
 }
 
 /// The limits Blitz parses an inline `<svg>` within (`BaseDocument::set_svg_limits`): what the
-/// cut charged for it, its XML tree included.
-pub(crate) fn inline_limits(doc: &BaseDocument, id: NodeId) -> SvgLimits {
+/// cut charged for it, its XML tree included, and the page's pixel cap for its rasters.
+pub(crate) fn inline_limits(doc: &BaseDocument, id: NodeId, limits: &Limits) -> SvgLimits {
     let s = doc.get_node(id).map(|n| inline(doc, n)).unwrap_or_default();
     let (nodes, held, xml) = inline_budget(&s);
     SvgLimits {
         budget: Arc::new(SvgBudget::new(nodes, held.saturating_add(xml))),
-        image_pixels: Limits::default().image_pixels,
+        image_pixels: limits.image_pixels,
+        placeholder: None,
     }
+}
+
+/// `inline_limits` for documents loaded with `limits` (`BaseDocument::set_svg_limits`).
+pub(crate) fn inline_hook(limits: &Limits) -> blitz_dom::util::SvgLimitsFn {
+    let limits = limits.clone();
+    Arc::new(move |doc, id| inline_limits(doc, id, &limits))
 }
