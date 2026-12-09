@@ -482,8 +482,11 @@ fn thresholds<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
 /// When an observation waits for a look: at once, or a frame after the last check.
 pub(crate) fn wake(s: &Shared, now: u64) -> Option<u64> {
     let obs = s.observers.borrow();
-    obs.fresh
-        .then(|| obs.checked_at.map_or(now, |t| (t + FRAME_MS).max(now)))
+    obs.fresh.then(|| match obs.checked_at {
+        // A clock that went back: a new frame at once.
+        Some(t) if now >= t => (t + FRAME_MS).max(now),
+        _ => now,
+    })
 }
 
 /// At the end of a tick's tasks: if JS ran since the last one, the layout the core resolves
@@ -505,7 +508,11 @@ pub(crate) fn changed(s: &Shared, d: &dyn Dom, now: u64) -> bool {
         obs.fresh = false;
         return false;
     }
-    if obs.checked_at.is_some_and(|t| now < t + FRAME_MS) {
+    // A clock that went back (a new page, a test's clock) starts a new frame.
+    if obs
+        .checked_at
+        .is_some_and(|t| now >= t && now < t + FRAME_MS)
+    {
         // Not a frame yet: look then (`wake`).
         obs.fresh = true;
         return false;

@@ -135,12 +135,23 @@ pub(crate) fn new_event<'js>(
     if let Some(init) = init {
         let keys: Vec<String> = init.keys::<String>().collect::<Result<_>>()?;
         for k in keys {
-            if !matches!(k.as_str(), "bubbles" | "cancelable" | "composed") {
+            // Not the init dictionary's flags, and not what the prototype defines (`type`,
+            // `target`...): an own `type` would hide the event's real one.
+            if !matches!(k.as_str(), "bubbles" | "cancelable" | "composed") && !proto_has(&ev, &k)?
+            {
                 table::put(&ev, k.as_str(), table::prop(&init, k.as_str())?)?;
             }
         }
     }
     Ok(ev.into_value())
+}
+
+/// Whether `k` is found on the event's prototype chain (a member the host defines there).
+fn proto_has(ev: &Event, k: &str) -> Result<bool> {
+    match ev.get_prototype() {
+        Some(p) => p.contains_key(k),
+        None => Ok(false),
+    }
 }
 
 fn event<'js>(this: &Value<'js>) -> Result<Event<'js>> {

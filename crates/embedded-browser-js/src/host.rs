@@ -643,7 +643,9 @@ impl Page {
         }
         end.interrupted = self.engine.take_interrupted();
         if let Some(panic) = shared.panic.take() {
-            // Tests see the bug as it is.
+            // Where panics unwind (the desktop, the simulator) the page's scripts stop and the
+            // browser goes on; the boards build with `panic = "abort"`, so there a binding's
+            // panic still ends the firmware. Tests see the bug as it is.
             #[cfg(test)]
             std::panic::resume_unwind(panic);
             #[cfg(not(test))]
@@ -1127,6 +1129,10 @@ impl ScriptHost for QuickJsHost {
         let start = Instant::now();
         let budget = Duration::from_millis(budget_ms.into());
         let now = cx.now_ms;
+        // The clock `next_wake` reads: this tick's, even when no JS runs in it.
+        if let Some(page) = &self.page {
+            page.shared.now.set(now);
+        }
         // Observers first: the layout the core resolved after the last tick is current until
         // this tick's JS changes the DOM.
         if let Some(page) = self.page.as_mut()

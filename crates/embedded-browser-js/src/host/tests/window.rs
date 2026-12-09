@@ -559,3 +559,16 @@ fn defer_scripts_run_after_the_classic_ones_and_async_wins() {
         p.lines()
     );
 }
+
+#[test]
+fn event_init_does_not_shadow_the_events_own_members() {
+    let mut p = Page::open("<script>0</script>");
+    let got = p.run(
+        "const e = new Event('real', { type: 'fake', target: 1, currentTarget: 2, bubbles: true,
+                                     extra: 3 });
+         const c = new CustomEvent('c', { detail: 7, type: 'x' });
+         console.log(e.type, e.target, e.bubbles, e.extra, Object.keys(e).join(),
+                     c.type, c.detail)",
+    );
+    assert_eq!(got, ["real null true 3 extra c 7"], "{:?}", p.lines());
+}

@@ -142,8 +142,10 @@ unloaded; they are real now too (below).
 - **Cookies from scripts** follow the document's URL now (its path after `pushState`, same
   origin only). The jar rejects `SameSite=None` without `Secure`, and an `http` page (or
   response) cannot replace or shadow a `Secure` cookie of the same name (RFC 6265bis).
-- **A panic in a binding** (a host bug) no longer takes the browser down: the page's scripts
-  stop with "a host binding failed" in the log (tests still see the panic).
+- **A panic in a binding** (a host bug) no longer takes the browser down where panics unwind
+  (the desktop and the simulator): the page's scripts stop with "a host binding failed" in
+  the log (tests still see the panic). The boards build with `panic = "abort"`, so there it
+  still ends the firmware.
 - **`MutationObserver`:** still not modelled, but an inert class now: logged once, it never
   reports, and `takeRecords()` is an empty array (the deep stub's broke Alpine's `length`
   test). Pages that rely on it to see DOM changes do not see them.

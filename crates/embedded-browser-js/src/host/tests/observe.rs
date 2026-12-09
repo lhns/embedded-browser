@@ -286,3 +286,28 @@ fn thresholds_convert_and_are_capped_and_the_document_root_is_the_viewport() {
     assert!(p.has("128 0 1 [0.5]"), "{:?}", p.lines());
     assert!(p.has("doc true 600"), "{:?}", p.lines());
 }
+
+#[test]
+fn a_clock_that_goes_back_starts_a_new_frame() {
+    let mut p = Page::open("<div id=a>a</div><script>0</script>");
+    p.b.set_clock(10_000.0);
+    p.run(
+        "new IntersectionObserver(es => console.log('io', es[0].isIntersecting))
+           .observe(document.getElementById('a'))",
+    );
+    p.b.tick();
+    p.b.tick();
+    assert!(p.has("io true"), "{:?}", p.lines());
+    // The clock goes back (a new page's, say): the tick at 0 is a new frame, so the next
+    // look is a frame later, not 10 s later.
+    p.b.set_clock(0.0);
+    p.run(
+        "new IntersectionObserver(es => console.log('again', es[0].isIntersecting))
+           .observe(document.getElementById('a'))",
+    );
+    let wake = p.b.next_wake();
+    assert!(wake.is_some_and(|w| w <= 16), "{wake:?}");
+    p.b.set_clock(16.0);
+    p.b.tick();
+    assert!(p.has("again true"), "{:?}", p.lines());
+}
