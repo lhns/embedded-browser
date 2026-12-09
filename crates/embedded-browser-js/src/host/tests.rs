@@ -299,7 +299,7 @@ fn the_probe_bindings_read_and_change_the_document() {
 #[test]
 fn table_members_check_this_and_arguments_and_reflect_attributes() {
     let p = Page::open(
-        "<div id=box></div>
+        "<section id=box></section>
          <script>
            const box = document.querySelector('#box');
            const err = f => { try { f(); return 'no error'; } catch (e) { return e.name; } };
