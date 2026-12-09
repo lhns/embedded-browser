@@ -1,0 +1,647 @@
+//! `IntersectionObserver` and `ResizeObserver` (docs/js/web-apis.md), driven by the last
+//! layout: once per tick, outside JS, each observed element's border box is compared with
+//! what its observer last reported; only a change enters JS, with one callback per observer.
+//!
+//! An intersection is the border box against the viewport (or the root element's border box),
+//! grown by `rootMargin`; ancestors' clipping is not modelled. A resize reports the border box
+//! as both boxes: the facade has no content box.
+//!
+//! The page keeps at most [`MAX_TARGETS`] observations; each is charged to the JS meter.
+
+use std::rc::Rc;
+
+use embedded_browser::{Dom, DomRect, JsMeter, NodeHandle};
+use rquickjs::function::This;
+use rquickjs::{Array, Class, Ctx, Exception, Function, Object, Persistent, Value};
+
+type Result<T, E = rquickjs::Error> = std::result::Result<T, E>;
+
+use super::Shared;
+use super::bind::{self, If, On, shared, undefined};
+use super::events;
+use super::node::{self, NodeObj, Wrapper};
+use super::stubs::log_once;
+use super::table::{self, Argv, Member, Read, to_string};
+
+/// Observations the page keeps, over all observers.
+pub(crate) const MAX_TARGETS: usize = 512;
+/// What one observation costs outside the JS heap: its entry and the list's growth room.
+const TARGET_BYTES: usize = 2 * std::mem::size_of::<Target>();
+/// What one observer costs outside the JS heap.
+const OBSERVER_BYTES: usize = 2 * std::mem::size_of::<Observer>();
+
+/// The page's observers.
+#[derive(Default)]
+pub(crate) struct Observers {
+    list: Vec<Observer>,
+    next_id: u32,
+    /// An observation not reported yet: look at the next tick.
+    fresh: bool,
+    /// What [`changed`] found, for [`deliver`].
+    records: Vec<Record>,
+}
+
+/// An observer with observations; one without is only its JS object, which the page may drop.
+struct Observer {
+    id: u32,
+    this: Persistent<Value<'static>>,
+    kind: Kind,
+    targets: Vec<Target>,
+}
+
+enum Kind {
+    Intersection {
+        root: Option<NodeHandle>,
+        /// Top, right, bottom, left: px, or a fraction of the root's size.
+        margin: [Len; 4],
+        thresholds: Vec<f32>,
+    },
+    Resize,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Len {
+    Px(f32),
+    Part(f32),
+}
+
+impl Len {
+    fn of(self, size: f32) -> f32 {
+        match self {
+            Len::Px(v) => v,
+            Len::Part(p) => p * size,
+        }
+    }
+}
+
+struct Target {
+    node: NodeHandle,
+    /// Its wrapper, so `entry.target` is the element the page observed.
+    wrapper: Persistent<Value<'static>>,
+    /// Intersection: the threshold index and whether it intersected (`None`: not reported).
+    /// Resize: the size reported last (`(0, 0)` at first, as the spec has it).
+    last: Last,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Last {
+    Crossed(Option<(usize, bool)>),
+    Size(f32, f32),
+}
+
+/// One record found outside JS.
+struct Record {
+    observer: u32,
+    target: usize,
+    border: DomRect,
+    /// Intersection: the root's rect, the intersection, the ratio, whether it intersects and
+    /// the threshold index.
+    hit: Option<(DomRect, DomRect, f32, bool, usize)>,
+}
+
+pub(crate) const MEMBERS: &[Member] = &[
+    Member::call(On::IntersectionObs, c"observe", 1, observe),
+    Member::call(On::IntersectionObs, c"unobserve", 1, unobserve),
+    Member::call(On::IntersectionObs, c"disconnect", 0, disconnect),
+    Member::call(On::IntersectionObs, c"takeRecords", 0, take_records),
+    Member::get(On::IntersectionObs, c"root", Read::Js(root)),
+    Member::get(On::IntersectionObs, c"rootMargin", Read::Js(root_margin)),
+    Member::get(On::IntersectionObs, c"thresholds", Read::Js(thresholds)),
+    Member::call(On::ResizeObs, c"observe", 1, observe),
+    Member::call(On::ResizeObs, c"unobserve", 1, unobserve),
+    Member::call(On::ResizeObs, c"disconnect", 0, disconnect),
+    // Feature tests read these on the entry prototypes; an entry's own values shadow them.
+    Member::konst(On::IntersectionEntry, c"intersectionRatio", 0),
+    Member::konst(On::IntersectionEntry, c"isIntersecting", 0),
+];
+
+// ---- constructors ----
+
+/// `new IntersectionObserver(callback, {root, rootMargin, threshold})`.
+pub(crate) fn new_intersection<'js>(
+    ctx: &Ctx<'js>,
+    target: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let opts = args.get(1).into_object();
+    let opt = |k: &str| match &opts {
+        Some(o) => table::prop(o, k),
+        None => undefined(ctx),
+    };
+    let root = match opt("root")? {
+        v if v.is_undefined() || v.is_null() => Value::new_null(ctx.clone()),
+        v if node_of(&v).is_some() => v,
+        _ => return Err(Exception::throw_type(ctx, "root is not an Element")),
+    };
+    let margin = match opt("rootMargin")? {
+        v if v.is_undefined() => [Len::Px(0.0); 4],
+        v => parse_margin(&table::to_string(v)?)
+            .ok_or_else(|| Exception::throw_syntax(ctx, "rootMargin: not px or %"))?,
+    };
+    let mut list = Vec::new();
+    match opt("threshold")? {
+        v if v.is_undefined() => {}
+        v => match v.as_array() {
+            Some(a) => {
+                for i in 0..a.len() {
+                    list.push(number(ctx, a.get(i)?)?);
+                }
+            }
+            None => list.push(number(ctx, v)?),
+        },
+    }
+    if list.iter().any(|t| !(0.0..=1.0).contains(t)) {
+        return Err(Exception::throw_range(ctx, "threshold outside [0, 1]"));
+    }
+    if list.is_empty() {
+        list.push(0.0);
+    }
+    list.sort_by(f64::total_cmp);
+    let thresholds = Array::new(ctx.clone())?;
+    for (i, t) in list.into_iter().enumerate() {
+        thresholds.set(i, t)?;
+    }
+    let o = construct(ctx, target, args, If::IntersectionObserver)?;
+    let data = events::data(ctx, &o)?;
+    table::put(&data, "r", root)?;
+    table::put(&data, "m", table::string(ctx, &margin_text(&margin))?)?;
+    table::put(&data, "t", thresholds.into_value())?;
+    Ok(o.into_value())
+}
+
+/// `new ResizeObserver(callback)`.
+pub(crate) fn new_resize<'js>(
+    ctx: &Ctx<'js>,
+    target: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    Ok(construct(ctx, target, args, If::ResizeObserver)?.into_value())
+}
+
+fn number(ctx: &Ctx, v: Value) -> Result<f64> {
+    match v.as_number() {
+        Some(n) => Ok(n),
+        None => Err(Exception::throw_type(ctx, "threshold is not a number")),
+    }
+}
+
+fn node_of(v: &Value) -> Option<NodeHandle> {
+    Wrapper::from_value(v).ok().and_then(|w| w.borrow().node)
+}
+
+/// The observer object: a wrapper without a node whose data holds its id (`i`), callback
+/// (`c`) and, for intersections, its root (`r`), margin (`m`) and thresholds (`t`). The Rust
+/// side holds it only while it observes something, so a page can drop an idle one.
+fn construct<'js>(
+    ctx: &Ctx<'js>,
+    target: &Value<'js>,
+    args: &Argv<'_, 'js>,
+    i: If,
+) -> Result<Wrapper<'js>> {
+    let s = shared(ctx)?;
+    let Some(f) = args.function(0)? else {
+        return Err(Exception::throw_type(ctx, "callback is not a function"));
+    };
+    let proto = match target.as_object().map(|t| table::prop(t, "prototype")) {
+        Some(Ok(p)) if p.is_object() => p.into_object(),
+        _ => None,
+    };
+    let proto = match proto {
+        Some(p) => p,
+        None => node::proto(ctx, &s, i)?,
+    };
+    let o = Class::instance_proto(NodeObj::window(), proto)?;
+    let data = events::data(ctx, &o)?;
+    let id = {
+        let mut obs = s.observers.borrow_mut();
+        obs.next_id = obs.next_id.wrapping_add(1);
+        obs.next_id
+    };
+    table::put(&data, "i", Value::new_number(ctx.clone(), f64::from(id)))?;
+    table::put(&data, "c", f.into_value())?;
+    Ok(o)
+}
+
+/// `rootMargin`: one to four lengths in px or %, as CSS `margin`.
+fn parse_margin(text: &str) -> Option<[Len; 4]> {
+    let mut v = Vec::new();
+    for word in text.split_ascii_whitespace() {
+        let len = match word.strip_suffix('%') {
+            Some(n) => Len::Part(n.parse::<f32>().ok()? / 100.0),
+            None => Len::Px(word.strip_suffix("px").unwrap_or(word).parse().ok()?),
+        };
+        v.push(len);
+    }
+    match v[..] {
+        [] => Some([Len::Px(0.0); 4]),
+        [a] => Some([a; 4]),
+        [a, b] => Some([a, b, a, b]),
+        [a, b, c] => Some([a, b, c, b]),
+        [a, b, c, d] => Some([a, b, c, d]),
+        _ => None,
+    }
+}
+
+/// The margin as `rootMargin` reads: four lengths.
+fn margin_text(m: &[Len; 4]) -> String {
+    let words: Vec<String> = m
+        .iter()
+        .map(|l| match l {
+            Len::Px(v) => format!("{v}px"),
+            Len::Part(p) => format!("{}%", p * 100.0),
+        })
+        .collect();
+    words.join(" ")
+}
+
+// ---- methods ----
+
+/// The observer's data and id, from `this`.
+fn data_of<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<(Object<'js>, u32)> {
+    let not = || Exception::throw_type(ctx, "not an observer");
+    let w = Wrapper::from_value(this).map_err(|_| not())?;
+    let data = events::data(ctx, &w)?;
+    match table::prop(&data, "i")?.as_number() {
+        Some(i) => Ok((data, i as u32)),
+        None => Err(not()),
+    }
+}
+
+/// The observer's settings, from its data.
+fn kind_of(ctx: &Ctx, data: &Object) -> Result<Kind> {
+    let t = table::prop(data, "t")?;
+    let Some(t) = t.as_array() else {
+        return Ok(Kind::Resize);
+    };
+    let mut thresholds = Vec::with_capacity(t.len());
+    for i in 0..t.len() {
+        thresholds.push(number(ctx, t.get(i)?)? as f32);
+    }
+    let margin = to_string(table::prop(data, "m")?)?;
+    Ok(Kind::Intersection {
+        root: node_of(&table::prop(data, "r")?),
+        margin: parse_margin(&margin).unwrap_or([Len::Px(0.0); 4]),
+        thresholds,
+    })
+}
+
+/// `observe(element)`: reported at the next tick, then on each change.
+fn observe<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let (data, id) = data_of(ctx, this)?;
+    let el = args.get(0);
+    let Some(node) = node_of(&el) else {
+        return Err(Exception::throw_type(ctx, "not an Element"));
+    };
+    let kind = kind_of(ctx, &data)?;
+    let mut obs = s.observers.borrow_mut();
+    let total: usize = obs.list.iter().map(|o| o.targets.len()).sum();
+    let at = obs.list.iter().position(|o| o.id == id);
+    if at.is_some_and(|i| obs.list[i].targets.iter().any(|t| t.node == node)) {
+        return undefined(ctx);
+    }
+    let bytes = TARGET_BYTES + if at.is_none() { OBSERVER_BYTES } else { 0 };
+    if total >= MAX_TARGETS || !s.meter.fits(bytes) {
+        drop(obs);
+        log_once(&s, "observe past the page's observations");
+        return undefined(ctx);
+    }
+    let last = match kind {
+        Kind::Intersection { .. } => Last::Crossed(None),
+        Kind::Resize => Last::Size(0.0, 0.0),
+    };
+    let at = match at {
+        Some(i) => i,
+        None => {
+            obs.list.push(Observer {
+                id,
+                this: Persistent::save(ctx, this.clone()),
+                kind,
+                targets: Vec::new(),
+            });
+            obs.list.len() - 1
+        }
+    };
+    obs.list[at].targets.push(Target {
+        node,
+        wrapper: Persistent::save(ctx, el),
+        last,
+    });
+    obs.fresh = true;
+    s.meter.add(bytes);
+    undefined(ctx)
+}
+
+fn unobserve<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let (_, id) = data_of(ctx, this)?;
+    let node = node_of(&args.get(0));
+    s.observers
+        .borrow_mut()
+        .retain(&s.meter, |o, t| o.id != id || Some(t.node) != node);
+    undefined(ctx)
+}
+
+/// `disconnect()`: no more observations; `observe` starts again.
+fn disconnect<'js>(ctx: &Ctx<'js>, this: &Value<'js>, _args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let (_, id) = data_of(ctx, this)?;
+    s.observers.borrow_mut().retain(&s.meter, |o, _| o.id != id);
+    undefined(ctx)
+}
+
+/// `takeRecords()`: records are found and delivered in the same tick, so none wait.
+fn take_records<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    _args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    data_of(ctx, this)?;
+    Ok(Array::new(ctx.clone())?.into_value())
+}
+
+fn root<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    table::prop(&data_of(ctx, this)?.0, "r")
+}
+
+fn root_margin<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    table::prop(&data_of(ctx, this)?.0, "m")
+}
+
+fn thresholds<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    table::prop(&data_of(ctx, this)?.0, "t")
+}
+// ---- the tick ----
+
+/// Whether an observation is waiting for its first report (the next tick, at once).
+pub(crate) fn fresh(s: &Shared) -> bool {
+    s.observers.borrow().fresh
+}
+
+/// Whether any observation changed since its last report, from the last layout; outside JS.
+/// Observations of nodes that are gone end here.
+pub(crate) fn changed(s: &Shared, d: &dyn Dom) -> bool {
+    let mut obs = s.observers.borrow_mut();
+    obs.fresh = false;
+    if obs.list.is_empty() {
+        return false;
+    }
+    obs.retain(&s.meter, |_, t| d.kind(t.node).is_some());
+    let mut found = Vec::new();
+    find(&obs, d, &mut found);
+    obs.records = found;
+    !obs.records.is_empty()
+}
+
+fn find(obs: &Observers, d: &dyn Dom, out: &mut Vec<Record>) {
+    let view = d.viewport().unwrap_or_default();
+    for o in &obs.list {
+        for (i, t) in o.targets.iter().enumerate() {
+            let border = d.border_box(t.node);
+            match &o.kind {
+                Kind::Resize => {
+                    let b = border.unwrap_or_default();
+                    if Last::Size(b.width, b.height) != t.last {
+                        out.push(Record {
+                            observer: o.id,
+                            target: i,
+                            border: b,
+                            hit: None,
+                        });
+                    }
+                }
+                Kind::Intersection {
+                    root,
+                    margin,
+                    thresholds,
+                } => {
+                    let base = match root {
+                        Some(r) => d.border_box(*r).unwrap_or_default(),
+                        None => view,
+                    };
+                    let rb = grow(base, margin);
+                    let (isect, ratio, hit) = match border {
+                        Some(b) => intersect(b, rb),
+                        None => (DomRect::default(), 0.0, false),
+                    };
+                    let index = match hit {
+                        true => thresholds
+                            .iter()
+                            .position(|&x| x > ratio)
+                            .unwrap_or(thresholds.len()),
+                        false => 0,
+                    };
+                    if t.last != Last::Crossed(Some((index, hit))) {
+                        out.push(Record {
+                            observer: o.id,
+                            target: i,
+                            border: border.unwrap_or_default(),
+                            hit: Some((rb, isect, ratio, hit, index)),
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The root's rect grown by the margin (fractions of the root's width or height).
+fn grow(r: DomRect, m: &[Len; 4]) -> DomRect {
+    let (top, right, bottom, left) = (
+        m[0].of(r.height),
+        m[1].of(r.width),
+        m[2].of(r.height),
+        m[3].of(r.width),
+    );
+    DomRect {
+        x: r.x - left,
+        y: r.y - top,
+        width: (r.width + left + right).max(0.0),
+        height: (r.height + top + bottom).max(0.0),
+    }
+}
+
+/// The intersection, the ratio of the target's area it covers, and whether they meet (edge
+/// contact counts, as the spec has it).
+fn intersect(t: DomRect, r: DomRect) -> (DomRect, f32, bool) {
+    let x0 = t.x.max(r.x);
+    let y0 = t.y.max(r.y);
+    let x1 = (t.x + t.width).min(r.x + r.width);
+    let y1 = (t.y + t.height).min(r.y + r.height);
+    if x1 < x0 || y1 < y0 {
+        return (DomRect::default(), 0.0, false);
+    }
+    let isect = DomRect {
+        x: x0,
+        y: y0,
+        width: x1 - x0,
+        height: y1 - y0,
+    };
+    let area = t.width * t.height;
+    let ratio = match area > 0.0 {
+        true => (isect.width * isect.height / area).min(1.0),
+        false => 1.0,
+    };
+    (isect, ratio, true)
+}
+
+/// Delivers the records [`changed`] found: one callback per observer, its entries in order.
+pub(crate) fn deliver(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
+    let records = std::mem::take(&mut s.observers.borrow_mut().records);
+    let view = bind::dom(ctx, |cx| cx.dom.viewport())?.unwrap_or_default();
+    let now: f64 = {
+        let perf: Object = ctx.globals().get("performance")?;
+        let f: Function = perf.get("now")?;
+        f.call(())?
+    };
+    let mut batches: Vec<(u32, Array)> = Vec::new();
+    for r in records {
+        let entry = {
+            let mut obs = s.observers.borrow_mut();
+            let Some(o) = obs.list.iter_mut().find(|o| o.id == r.observer) else {
+                continue;
+            };
+            let Some(t) = o.targets.get_mut(r.target) else {
+                continue;
+            };
+            let target = t.wrapper.clone().restore(ctx)?;
+            let (i, e) = match (&o.kind, r.hit) {
+                (Kind::Intersection { .. }, Some((rb, isect, ratio, hit, index))) => {
+                    t.last = Last::Crossed(Some((index, hit)));
+                    let e = Object::new(ctx.clone())?;
+                    table::put(&e, "target", target)?;
+                    table::put(&e, "time", Value::new_float(ctx.clone(), now))?;
+                    table::put(&e, "boundingClientRect", rect(ctx, r.border, view)?)?;
+                    table::put(&e, "intersectionRect", rect(ctx, isect, view)?)?;
+                    table::put(&e, "rootBounds", rect(ctx, rb, view)?)?;
+                    table::put(
+                        &e,
+                        "intersectionRatio",
+                        Value::new_float(ctx.clone(), f64::from(ratio)),
+                    )?;
+                    table::put(&e, "isIntersecting", Value::new_bool(ctx.clone(), hit))?;
+                    // After the own values: the prototype's are read-only.
+                    e.set_prototype(Some(&node::proto(ctx, s, If::IntersectionObserverEntry)?))?;
+                    (o.id, e)
+                }
+                _ => {
+                    let b = r.border;
+                    t.last = Last::Size(b.width, b.height);
+                    let e = Object::new(ctx.clone())?;
+                    e.set_prototype(Some(&node::proto(ctx, s, If::ResizeObserverEntry)?))?;
+                    table::put(&e, "target", target)?;
+                    let content = DomRect {
+                        x: 0.0,
+                        y: 0.0,
+                        ..b
+                    };
+                    table::put(&e, "contentRect", rect(ctx, content, DomRect::default())?)?;
+                    for k in [
+                        "borderBoxSize",
+                        "contentBoxSize",
+                        "devicePixelContentBoxSize",
+                    ] {
+                        let size = Object::new(ctx.clone())?;
+                        table::put(
+                            &size,
+                            "inlineSize",
+                            Value::new_float(ctx.clone(), f64::from(b.width)),
+                        )?;
+                        table::put(
+                            &size,
+                            "blockSize",
+                            Value::new_float(ctx.clone(), f64::from(b.height)),
+                        )?;
+                        let list = Array::new(ctx.clone())?;
+                        list.set(0, size)?;
+                        table::put(&e, k, list.into_value())?;
+                    }
+                    (o.id, e)
+                }
+            };
+            (i, e)
+        };
+        let (id, e) = entry;
+        let batch = match batches.iter().position(|b| b.0 == id) {
+            Some(b) => &batches[b].1,
+            None => {
+                batches.push((id, Array::new(ctx.clone())?));
+                &batches[batches.len() - 1].1
+            }
+        };
+        batch.set(batch.len(), e)?;
+    }
+    for (id, entries) in batches {
+        let this = {
+            let obs = s.observers.borrow();
+            match obs.list.iter().find(|o| o.id == id) {
+                Some(o) => o.this.clone().restore(ctx)?,
+                None => continue,
+            }
+        };
+        let Ok(w) = Wrapper::from_value(&this) else {
+            continue;
+        };
+        let f = table::prop(&events::data(ctx, &w)?, "c")?;
+        let Some(f) = f.as_function() else {
+            continue;
+        };
+        let r: Result<Value> = f.call((This(this.clone()), entries, this));
+        if r.is_err() {
+            super::report(ctx, s);
+        }
+    }
+    Ok(())
+}
+
+/// A `DOMRect`-shaped object of `r` in viewport coordinates (`view`'s origin is the scroll).
+fn rect<'js>(ctx: &Ctx<'js>, r: DomRect, view: DomRect) -> Result<Value<'js>> {
+    let o = Object::new(ctx.clone())?;
+    let (x, y, w, h) = (
+        f64::from(r.x - view.x),
+        f64::from(r.y - view.y),
+        f64::from(r.width),
+        f64::from(r.height),
+    );
+    for (k, v) in [
+        ("x", x),
+        ("left", x),
+        ("y", y),
+        ("top", y),
+        ("width", w),
+        ("height", h),
+        ("right", x + w),
+        ("bottom", y + h),
+    ] {
+        table::put(&o, k, Value::new_float(ctx.clone(), v))?;
+    }
+    Ok(o.into_value())
+}
+
+impl Observers {
+    /// Keeps the observations `keep` accepts; an observer left with none goes. Their bytes
+    /// leave the meter.
+    fn retain(&mut self, meter: &JsMeter, keep: impl Fn(&Observer, &Target) -> bool) {
+        let mut freed = 0;
+        for o in &mut self.list {
+            let before = o.targets.len();
+            let mut targets = std::mem::take(&mut o.targets);
+            targets.retain(|t| keep(o, t));
+            o.targets = targets;
+            freed += (before - o.targets.len()) * TARGET_BYTES;
+        }
+        let before = self.list.len();
+        self.list.retain(|o| !o.targets.is_empty());
+        freed += (before - self.list.len()) * OBSERVER_BYTES;
+        meter.sub(freed);
+        // Records name observations by index: stale once any went.
+        if freed > 0 {
+            self.records.clear();
+        }
+    }
+
+    /// Drops every observation (the page's reset).
+    pub(crate) fn clear(&mut self, meter: &JsMeter) {
+        self.retain(meter, |_, _| false);
+    }
+}

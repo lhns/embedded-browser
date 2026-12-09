@@ -31,6 +31,7 @@ mod intl;
 mod modules;
 mod net;
 mod node;
+mod observe;
 // With `js-shadow-dom` only the rule splitter is used (`cssRules`).
 #[cfg(feature = "js-shadow-shim")]
 #[cfg_attr(feature = "js-shadow-dom", allow(dead_code))]
@@ -351,6 +352,8 @@ pub(crate) struct Shared {
     current_script: Cell<Option<NodeHandle>>,
     /// The viewport's last size and the `MediaQueryList`s kept for `change` (`window.rs`).
     watch: RefCell<window::Watch>,
+    /// The `IntersectionObserver`s and `ResizeObserver`s observing something (`observe.rs`).
+    observers: RefCell<observe::Observers>,
     /// The engine's lazy reader, for compiles through the store (`compile_page`).
     #[cfg(feature = "js-lazy-functions")]
     lazy: crate::lazy::Lazy,
@@ -394,7 +397,8 @@ impl Shared {
         self.dom.borrow_mut().clear();
         self.net.borrow_mut().clear();
         self.web.borrow_mut().clear();
-        *self.watch.borrow_mut() = window::Watch::default();
+        self.watch.borrow_mut().clear(&self.meter);
+        self.observers.borrow_mut().clear(&self.meter);
     }
 }
 
@@ -490,6 +494,7 @@ impl Page {
             rejections_dropped: Cell::new(0),
             current_script: Cell::new(None),
             watch: RefCell::default(),
+            observers: RefCell::default(),
             #[cfg(feature = "js-lazy-functions")]
             lazy: engine.lazy().clone(),
         });
@@ -1123,6 +1128,12 @@ impl ScriptHost for QuickJsHost {
             let end = page.enter(cx, self.options.callback_ms, window::fire_changes);
             self.settle(cx, end);
         }
+        if let Some(page) = self.page.as_mut()
+            && observe::changed(&page.shared, &*cx.dom)
+        {
+            let end = page.enter(cx, self.options.callback_ms, observe::deliver);
+            self.settle(cx, end);
+        }
         // Module evaluations that this tick's callbacks may have finished.
         #[cfg(feature = "js-modules")]
         self.poll_modules(cx);
@@ -1138,6 +1149,10 @@ impl ScriptHost for QuickJsHost {
         // Scripts or modules ready to run or compile: the next tick, at once.
         #[cfg(feature = "js-modules")]
         if shared.modules.borrow().busy() {
+            return Some(shared.now.get());
+        }
+        // A new observation: reported at the next tick.
+        if observe::fresh(shared) {
             return Some(shared.now.get());
         }
         timer.into_iter().chain(net).min()

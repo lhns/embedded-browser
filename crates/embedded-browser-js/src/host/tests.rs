@@ -774,6 +774,7 @@ mod dom;
 mod gaps;
 #[cfg(feature = "js-intl")]
 mod intl;
+mod observe;
 #[cfg(feature = "js-shadow-dom")]
 mod shadow;
 mod wc;

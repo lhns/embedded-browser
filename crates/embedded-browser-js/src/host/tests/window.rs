@@ -180,6 +180,7 @@ fn elements_by_tag_and_class_and_owner_document() {
     );
     let got = p.run(
         "const ids = l => Array.from(l, e => e.textContent).join('|');
+         const a = document.getElementById('a'), out = document.getElementById('out');
          console.log(ids(document.getElementsByTagName('p')), ids(a.getElementsByTagName('P')),
                      document.getElementsByTagName('*').length > 6, ids(a.getElementsByTagName('x y')),
                      ids(document.getElementsByClassName('x')), ids(document.getElementsByClassName(' y  x ')),
@@ -194,7 +195,7 @@ fn elements_by_tag_and_class_and_owner_document() {
     assert_eq!(
         got,
         [
-            "1|2|4 1|2 true  1|2|3 2 2 0 ",
+            "1|2|4 1|2 true  123|1|2|3 123|2 2 0 ",
             "true true null true B out a 5"
         ],
         "{:?}",
@@ -223,7 +224,10 @@ fn element_interfaces_answer_instanceof() {
 }
 
 /// A page whose response sets a script-visible and an `HttpOnly` cookie.
-fn cookie_page() -> (Browser<FixtureNet, embedded_browser::NoStore, QuickJsHost>, Rc<RefCell<Vec<String>>>) {
+fn cookie_page() -> (
+    Browser<FixtureNet, embedded_browser::NoStore, QuickJsHost>,
+    Rc<RefCell<Vec<String>>>,
+) {
     let mut net = FixtureNet::new();
     net.page(
         "http://dev.local/",
@@ -236,7 +240,8 @@ fn cookie_page() -> (Browser<FixtureNet, embedded_browser::NoStore, QuickJsHost>
         b"<script>console.log('cookie', document.cookie)</script>",
     );
     net.page("http://dev.local/check", 200, &[], b"ok");
-    let mut b = Browser::new(Config::default(), net).with_scripts(QuickJsHost::new(HostOptions::default()));
+    let mut b =
+        Browser::new(Config::default(), net).with_scripts(QuickJsHost::new(HostOptions::default()));
     let log = Rc::new(RefCell::new(Vec::new()));
     let l = log.clone();
     b.set_logger(move |line| {
@@ -283,6 +288,12 @@ fn document_cookie_reads_and_writes_the_jar_but_never_http_only() {
                 .unwrap_or_default()
         });
     let sent = sent.expect("the fetch was sent");
-    assert!(sent.contains("theme=dark") && sent.contains("sid=secret"), "{sent}");
-    assert!(!sent.contains("hidden") && !sent.contains("stolen") && !sent.contains("seen"), "{sent}");
+    assert!(
+        sent.contains("theme=dark") && sent.contains("sid=secret"),
+        "{sent}"
+    );
+    assert!(
+        !sent.contains("hidden") && !sent.contains("stolen") && !sent.contains("seen"),
+        "{sent}"
+    );
 }

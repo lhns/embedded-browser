@@ -12,7 +12,7 @@
 
 use std::rc::Rc;
 
-use embedded_browser::{Dom, DomError, DomRect, NodeHandle, NodeKind};
+use embedded_browser::{Dom, DomError, DomRect, JsMeter, NodeHandle, NodeKind};
 use rquickjs::{Class, Ctx, Exception, Object, Persistent, Value};
 
 type Result<T, E = rquickjs::Error> = std::result::Result<T, E>;
@@ -33,16 +33,51 @@ pub(crate) struct Watch {
     lists: Vec<Persistent<Value<'static>>>,
 }
 
+/// What one kept list costs outside the JS heap, on the JS meter.
+const LIST_BYTES: usize = std::mem::size_of::<Persistent<Value<'static>>>();
+
+impl Watch {
+    /// Drops the lists (the page's reset); their bytes leave the meter.
+    pub(crate) fn clear(&mut self, meter: &JsMeter) {
+        meter.sub(self.lists.len() * LIST_BYTES);
+        *self = Self::default();
+    }
+}
+
 pub(crate) const MEMBERS: &[Member] = &[
     // ---- window ----
-    Member::get(On::WinGlobal, c"innerWidth", Read::Js(|c, _| view(c, |v| v.width))),
-    Member::get(On::WinGlobal, c"innerHeight", Read::Js(|c, _| view(c, |v| v.height))),
-    Member::get(On::WinGlobal, c"outerWidth", Read::Js(|c, _| view(c, |v| v.width))),
-    Member::get(On::WinGlobal, c"outerHeight", Read::Js(|c, _| view(c, |v| v.height))),
+    Member::get(
+        On::WinGlobal,
+        c"innerWidth",
+        Read::Js(|c, _| view(c, |v| v.width)),
+    ),
+    Member::get(
+        On::WinGlobal,
+        c"innerHeight",
+        Read::Js(|c, _| view(c, |v| v.height)),
+    ),
+    Member::get(
+        On::WinGlobal,
+        c"outerWidth",
+        Read::Js(|c, _| view(c, |v| v.width)),
+    ),
+    Member::get(
+        On::WinGlobal,
+        c"outerHeight",
+        Read::Js(|c, _| view(c, |v| v.height)),
+    ),
     Member::get(On::WinGlobal, c"scrollX", Read::Js(|c, _| view(c, |v| v.x))),
     Member::get(On::WinGlobal, c"scrollY", Read::Js(|c, _| view(c, |v| v.y))),
-    Member::get(On::WinGlobal, c"pageXOffset", Read::Js(|c, _| view(c, |v| v.x))),
-    Member::get(On::WinGlobal, c"pageYOffset", Read::Js(|c, _| view(c, |v| v.y))),
+    Member::get(
+        On::WinGlobal,
+        c"pageXOffset",
+        Read::Js(|c, _| view(c, |v| v.x)),
+    ),
+    Member::get(
+        On::WinGlobal,
+        c"pageYOffset",
+        Read::Js(|c, _| view(c, |v| v.y)),
+    ),
     // One device pixel per CSS px (the core's model).
     Member::konst(On::WinGlobal, c"devicePixelRatio", 1),
     // No frames: the window is its own top and parent.
@@ -55,9 +90,21 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::WinGlobal, c"cancelIdleCallback", 1, bind::clear_timer),
     // ---- screen: the panel is the screen ----
     Member::get(On::Screen, c"width", Read::Js(|c, _| view(c, |v| v.width))),
-    Member::get(On::Screen, c"height", Read::Js(|c, _| view(c, |v| v.height))),
-    Member::get(On::Screen, c"availWidth", Read::Js(|c, _| view(c, |v| v.width))),
-    Member::get(On::Screen, c"availHeight", Read::Js(|c, _| view(c, |v| v.height))),
+    Member::get(
+        On::Screen,
+        c"height",
+        Read::Js(|c, _| view(c, |v| v.height)),
+    ),
+    Member::get(
+        On::Screen,
+        c"availWidth",
+        Read::Js(|c, _| view(c, |v| v.width)),
+    ),
+    Member::get(
+        On::Screen,
+        c"availHeight",
+        Read::Js(|c, _| view(c, |v| v.height)),
+    ),
     Member::konst(On::Screen, c"colorDepth", 24),
     Member::konst(On::Screen, c"pixelDepth", 24),
     // ---- MediaQueryList ----
@@ -140,7 +187,11 @@ pub(crate) fn install(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     table::install(ctx, &node::proto(ctx, s, If::Document)?, On::WinDocument)?;
     table::install(ctx, &node::proto(ctx, s, If::Node)?, On::WinNode)?;
     table::install(ctx, &node::proto(ctx, s, If::Element)?, On::WinElement)?;
-    table::install(ctx, &node::proto(ctx, s, If::CharacterData)?, On::WinCharData)?;
+    table::install(
+        ctx,
+        &node::proto(ctx, s, If::CharacterData)?,
+        On::WinCharData,
+    )?;
     let screen = Object::new(ctx.clone())?;
     table::install(ctx, &screen, On::Screen)?;
     g.set("screen", screen)?;
@@ -291,8 +342,10 @@ fn watch<'js>(ctx: &Ctx<'js>, s: &Shared, list: &Value<'js>) -> Result<()> {
             .iter()
             .position(|l| l.clone().restore(ctx).is_ok_and(|l| !listened(&l)));
         w.lists.remove(idle.unwrap_or(0));
+        s.meter.sub(LIST_BYTES);
     }
     w.lists.push(Persistent::save(ctx, list.clone()));
+    s.meter.add(LIST_BYTES);
     Ok(())
 }
 
@@ -367,11 +420,7 @@ fn by_tag(d: &dyn Dom, n: NodeHandle, name: &str) -> Result<Vec<NodeHandle>, Dom
 }
 
 /// `getElementsByClassName(names)`: elements with every class in the space-separated list.
-fn by_class(
-    d: &dyn Dom,
-    n: NodeHandle,
-    names: &str,
-) -> Result<Vec<NodeHandle>, DomError> {
+fn by_class(d: &dyn Dom, n: NodeHandle, names: &str) -> Result<Vec<NodeHandle>, DomError> {
     let selector: String = names
         .split_ascii_whitespace()
         .map(|c| format!(".{}", super::web::escape_ident(c)))

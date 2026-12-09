@@ -261,6 +261,10 @@ pub(crate) enum On {
     WinNode,
     WinElement,
     WinCharData,
+    // The layout observers (`observe.rs`).
+    IntersectionObs,
+    ResizeObs,
+    IntersectionEntry,
     // The web-component features (`wc.rs`).
     #[cfg(feature = "js-custom-elements")]
     CeRegistry,
@@ -393,16 +397,6 @@ pub(crate) const MEMBERS: &[Member] = &[
         On::Global,
         c"MutationObserver",
         Read::Stub("MutationObserver", Stub::Deep),
-    ),
-    Member::get(
-        On::Global,
-        c"IntersectionObserver",
-        Read::Stub("IntersectionObserver", Stub::Deep),
-    ),
-    Member::get(
-        On::Global,
-        c"ResizeObserver",
-        Read::Stub("ResizeObserver", Stub::Deep),
     ),
     // ---- console ----
     Member::call(On::Console, c"log", 0, console_info),
@@ -1013,6 +1007,25 @@ pub(crate) const IFACES: &[Iface] = &[
     iface(c"File", Some(If::Blob), None, Some(stubs::new_empty)),
     iface(c"ShadowRoot", Some(If::DocumentFragment), None, None),
     iface(c"MediaQueryList", Some(If::EventTarget), None, None),
+    iface(
+        c"IntersectionObserver",
+        None,
+        Some(On::IntersectionObs),
+        Some(super::observe::new_intersection),
+    ),
+    iface(
+        c"ResizeObserver",
+        None,
+        Some(On::ResizeObs),
+        Some(super::observe::new_resize),
+    ),
+    iface(
+        c"IntersectionObserverEntry",
+        None,
+        Some(On::IntersectionEntry),
+        None,
+    ),
+    iface(c"ResizeObserverEntry", None, None, None),
 ];
 
 /// `HTMLElement`'s constructor: `super()` of a custom element class.
@@ -1088,9 +1101,13 @@ pub(crate) enum If {
     File,
     ShadowRoot,
     MediaQueryList,
+    IntersectionObserver,
+    ResizeObserver,
+    IntersectionObserverEntry,
+    ResizeObserverEntry,
 }
 
-const _: () = assert!(IFACES.len() == If::MediaQueryList as usize + 1);
+const _: () = assert!(IFACES.len() == If::ResizeObserverEntry as usize + 1);
 
 /// Defines the globals: `window`, `document`, the interfaces, timers, `console`.
 pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
