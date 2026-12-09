@@ -230,6 +230,8 @@ pub(crate) struct Engine {
     /// The JS heap's bytes after the last collection a refused keystroke ran
     /// (`room_for_typing`), which paces the next.
     typing_gc_at: Option<usize>,
+    /// A field's text changed since the last check or recount: a refused keystroke recounts.
+    typed_recount: bool,
     /// The measured-bytes check's state for the current document (ADR 0026).
     heap: measured::Measured,
     start: Instant,
@@ -300,6 +302,7 @@ impl Engine {
             typed_check: false,
             typed_at: f64::NEG_INFINITY,
             typing_gc_at: None,
+            typed_recount: false,
             heap: measured::Measured::default(),
             start: Instant::now(),
             renderer: None,

@@ -349,3 +349,21 @@ Measured as the check's count over what the facade held after the script (`Engin
 
 `measured_cap.rs` used text fields as the shape the estimate misses; it now adds paragraphs whose `::before` holds 4 KB, which the estimate charges a pseudo's weight.
 
+
+## Review fixes of the measured check (2026-12-09)
+
+A review of the two passes above found the measured check leaking with a reading that moves (ADR 0026, amendment of 2026-12-09). Each fix has a test that fails on main (`measured_tests.rs`, `script_tests.rs`):
+
+| finding | fix | test |
+|---|---|---|
+| after a measured cut, the growth taken left out the layout to come: a section shown later (a late stylesheet, `:hover`, `<details>`) was laid out past the budget | `cut_at` is the page's level (bytes plus the layout to come); the growth past it counts the layout before it is made | `a_section_shown_after_a_measured_cut_is_checked_before_its_layout` |
+| a cut after a layout that freed its own nodes cleared `cut_at`, and the next round took the whole overshoot again (0 of 400 rows left after three overshoots) | a cut that frees less than it was asked ends the rounds and leaves the level where it is | `a_cut_that_frees_less_than_asked_is_not_repeated` (one cut per overshoot, about 150 rows left) |
+| over with nothing to cut: every resolve walked the tree twice and redrew the page whole | the check notes the level when it cuts nothing; only a cut asks for a full redraw | `an_overshoot_no_cut_can_take_is_checked_once` |
+| the scripts' room lost the whole overshoot until the next page, so bytes another task holds refused scripts and typing for good | only what grew past the level a check left, or what the scripts' calls added beyond their estimate (no more than the estimate misses now); a refusal by measurement asks for a check | `script_writes_go_on_once_a_check_has_seen_bytes_no_cut_frees`; the reverse, `bytes_the_scripts_make_beyond_their_estimate_stay_refused_after_a_check` (the writes stop where they did before) |
+| the recount before a refused keystroke was a no-op (typing changes no script count), and each refusal collected | the recount runs when a field changed since the last count, and takes the typed text; the collection is paced as a refused script write's (again only once the JS heap has grown half a slack) | `a_typing_burst_after_a_delete_is_recounted_before_it_is_refused`, `refused_keystrokes_do_not_collect_at_each` (50 collections for 50 refusals before) |
+| a check that waited for a collection dropped the typed text's charge | consumed only by a pass that charges | `typed_text_stays_charged_through_a_check_that_waits_for_a_collection` |
+| each keystroke cloned the whole write bound | `WriteBound::field_if` saves only what the field's bound touches | the typing tests above and of the previous section |
+
+Not changed: the review also had a navigation build the new renderer before dropping the old one; `start_document` drops it first already (`self.renderer = None` with the old document).
+
+The scripts' share is counted per host call (`Engine::call_host`): the reading's growth across the call less the estimate's (the live JS bytes, the script charge and the page's terms). Calls inside event dispatch are not counted; their growth past the level still refuses until the next check.

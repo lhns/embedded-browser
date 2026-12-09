@@ -249,7 +249,7 @@ fn a_section_shown_after_a_measured_cut_is_checked_before_its_layout() {
 /// The reading passes the budget only once a layout is made, by bytes a cut cannot give back:
 /// each cut frees its own nodes' bytes, a little, never the overshoot. The first cut takes the
 /// layout's share; the cuts after it would take the whole overshoot again and again. A page
-/// that grows past the budget a few times this way keeps most of its content.
+/// that passes the budget a few times this way is cut once each time.
 #[test]
 fn a_cut_that_frees_less_than_asked_is_not_repeated() {
     static CALLS: AtomicUsize = AtomicUsize::new(0);
@@ -278,6 +278,7 @@ fn a_cut_that_frees_less_than_asked_is_not_repeated() {
         ..Config::default()
     };
     let mut b = Browser::new(config, FileNet::default());
+    let lines = logs(&mut b);
     b.load(&url);
     settle(&mut b);
     let mut fb = vec![0u16; 1024 * 600];
@@ -297,7 +298,11 @@ fn a_cut_that_frees_less_than_asked_is_not_repeated() {
         OVER_FROM.store(usize::MAX, Relaxed);
         settle(&mut b);
     }
-    // One cut per overshoot keeps about 150 rows; repeated rounds emptied the page.
+    // One cut per overshoot (about 150 rows left); repeated rounds emptied the page.
+    let cuts = (lines.borrow().iter())
+        .filter(|l| l.starts_with("page cut to fit the heap"))
+        .count();
+    assert_eq!(cuts, 3, "{:?}", lines.borrow());
     let left = rows(&mut b);
     assert!(
         left >= 100,

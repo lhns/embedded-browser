@@ -3472,31 +3472,44 @@ mod shadow {
 #[test]
 fn a_typing_burst_after_a_delete_is_recounted_before_it_is_refused() {
     // Keystrokes with no tick between: once the page is full, a delete frees room that only a
-    // recount sees. The recount before a refusal counts the field as it is now.
-    let mut config = Config::default();
-    config.limits.page_heap = 4 << 20;
-    let mut b = with_dom_config(config, "<input id=i><script>s</script>", |_, _| {});
-    tap(&mut b, "i");
-    let len = |b: &B| {
-        b.value(b.element_by_id("i").unwrap())
-            .map_or(0, |v| v.len())
-    };
-    let mut refused = false;
-    for _ in 0..400 {
-        let before = len(&b);
-        b.text_input(&"word ".repeat(40));
-        if len(&b) == before {
-            refused = true;
-            break;
+    // recount sees. The recount before a refusal counts the field as it is now, with and
+    // without scripts.
+    for page in ["<input id=i><script>s</script>", "<input id=i>"] {
+        let mut config = Config::default();
+        config.limits.page_heap = 4 << 20;
+        let mut b = with_dom_config(config, page, |_, _| {});
+        tap(&mut b, "i");
+        let len = |b: &B| {
+            b.value(b.element_by_id("i").unwrap())
+                .map_or(0, |v| v.len())
+        };
+        let mut refused = false;
+        for _ in 0..400 {
+            let before = len(&b);
+            b.text_input(&"word ".repeat(40));
+            if len(&b) == before {
+                refused = true;
+                break;
+            }
         }
+        assert!(
+            refused,
+            "{page}: the field never filled the page ({} B)",
+            len(&b)
+        );
+        let full = len(&b);
+        for _ in 0..200 {
+            b.key(Key::Backspace);
+        }
+        b.text_input("x");
+        assert_eq!(len(&b), full - 200 + 1, "{page}");
+        b.tick();
+        assert!(
+            b.engine.ledger() <= 4 << 20,
+            "{page}: {} B",
+            b.engine.ledger()
+        );
     }
-    assert!(refused, "the field never filled the page ({} B)", len(&b));
-    let full = len(&b);
-    for _ in 0..200 {
-        b.key(Key::Backspace);
-    }
-    b.text_input("x");
-    assert_eq!(len(&b), full - 200 + 1);
 }
 
 #[test]
@@ -3581,4 +3594,46 @@ fn script_writes_go_on_once_a_check_has_seen_bytes_no_cut_frees() {
     let made = made.borrow();
     assert_eq!(made.first(), Some(&false), "{made:?}");
     assert_eq!(made.last(), Some(&true), "{made:?}");
+}
+
+#[test]
+fn bytes_the_scripts_make_beyond_their_estimate_stay_refused_after_a_check() {
+    // The reverse of the test above: the bytes past the budget are the scripts' own (each
+    // write they make holds 1 MB the estimate does not see, and no cut frees it). A check
+    // moves the level, but the scripts keep losing what they made: their growth stops.
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    static USED: AtomicUsize = AtomicUsize::new(1 << 20);
+    let made = Rc::new(RefCell::new(0usize));
+    let m = made.clone();
+    let host = Mock {
+        on_tasks: Some(Box::new(move |cx| {
+            if cx.dom.create_element("i").is_ok() {
+                *m.borrow_mut() += 1;
+                USED.fetch_add(1 << 20, Relaxed);
+            }
+        })),
+        ..Mock::default()
+    };
+    let config = Config {
+        heap_used: Some(|| USED.load(Relaxed)),
+        ..Config::default()
+    };
+    let mut b = open(
+        config,
+        SiteNet::default().page(URL, "<p>x</p><script>s</script>"),
+        host,
+        URL,
+    );
+    for _ in 0..40 {
+        b.tick();
+    }
+    let at_40 = *made.borrow();
+    for _ in 0..40 {
+        b.tick();
+    }
+    // Refused once what is over takes the scripts' room (about twice the 9 MB budget), as
+    // before the checks moved the level: the writes stop there.
+    let made = *made.borrow();
+    assert_eq!(made, at_40, "the writes went on");
+    assert!(made <= 20, "{made} writes of 1 MB each");
 }

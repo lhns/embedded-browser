@@ -384,7 +384,7 @@ impl Engine {
         if std::mem::take(&mut self.typed_check) {
             self.typed_at = now;
         }
-        self.typed = 0;
+        (self.typed, self.typed_recount) = (0, false);
         self.ledger = self.rules + self.images + charge;
         self.js.charged = charge;
         let mut glyphs = text.glyphs;

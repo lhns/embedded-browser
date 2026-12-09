@@ -482,7 +482,11 @@ impl Engine {
             return true;
         }
         let room = self.script_room();
-        if let Some(doc) = self.doc.as_mut() {
+        // Only when a field changed since the last count: a burst of refused keystrokes does
+        // not walk the page at each.
+        if std::mem::take(&mut self.typed_recount)
+            && let Some(doc) = self.doc.as_mut()
+        {
             self.js.dom.room = room;
             let mut dom = dom::DomFacade {
                 doc,
@@ -542,6 +546,7 @@ impl Engine {
         };
         self.typed += bound;
         self.typed_check = true;
+        self.typed_recount = true;
         true
     }
 
@@ -554,6 +559,7 @@ impl Engine {
             .is_some_and(crate::cost::is_editor);
         if field && matches!(key, Key::Backspace | Key::Delete) {
             self.typed_check = true;
+            self.typed_recount = true;
         }
     }
 

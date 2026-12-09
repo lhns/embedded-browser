@@ -96,11 +96,13 @@ impl Engine {
             page_heap.saturating_sub(self.css_reserve + self.js.reserve + rest + note + self.typed);
         // The measured check (ADR 0026): bytes the page holds past the budget (less the fixed
         // headroom) come off the room the estimate leaves, and so off the script engine's limit.
-        // After a check over the budget, only what grew since: a check is asked for, so bytes
-        // no cut frees (another task's) do not refuse the scripts for the rest of the page.
+        // After a check over the budget, only what grew since and what the scripts made beyond
+        // their estimate: a check is asked for, so bytes no cut frees that are not the scripts'
+        // (another task's) do not refuse them for the rest of the page.
         match self.page_bytes() {
             Some(real) => {
-                let over = self.heap.script_over(real, page_heap);
+                let missed = real.saturating_sub(self.estimated());
+                let over = self.heap.script_over(real, page_heap, missed);
                 if over > 0 {
                     self.dirty = true;
                     if !self.heap.clamped {
@@ -121,6 +123,13 @@ impl Engine {
         }
     }
 
+    /// What the estimate holds for the page now: its terms, the script charge and the live JS
+    /// bytes.
+    fn estimated(&self) -> usize {
+        let st = &self.js.dom;
+        self.rules + self.images + st.laid + st.charge() + self.meter.used()
+    }
+
     /// Call the host with the document. Returns `None` without a document.
     fn call_host<H: ScriptHost, R>(
         &mut self,
@@ -129,6 +138,7 @@ impl Engine {
         f: impl FnOnce(&mut H, &mut HostCx) -> R,
     ) -> Option<R> {
         let (now, room) = (self.now_ms() as u64, self.script_room());
+        let before = self.page_bytes().map(|real| (real, self.estimated()));
         let doc = self.doc.as_mut()?;
         let mut env = HostEnv {
             host,
@@ -148,6 +158,9 @@ impl Engine {
         let r = env.call(doc, f);
         self.js_ms += t0.elapsed().as_secs_f64() * 1000.0;
         self.after_host();
+        if let (Some(before), Some(real)) = (before, self.page_bytes()) {
+            self.heap.script_call(before, (real, self.estimated()));
+        }
         Some(r)
     }
 
