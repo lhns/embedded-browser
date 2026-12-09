@@ -565,6 +565,8 @@ impl Engine {
         lock(&self.nav).clear();
         self.subresources = 0;
         self.dirty = true;
+        self.animating = false;
+        self.resolved_at = 0.0;
         self.full = true;
         self.damage.clear();
         self.bounds = Bounds::default();
