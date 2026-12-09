@@ -110,7 +110,7 @@ address field, an `<input>` in a form, all at fixed pixel positions.
 | Item | Desktop | P4 | Flag |
 |---|---|---|---|
 | Window | 1280 x 800 logical | | `--size WxH` |
-| `page_heap` | 64 MB | 9 MB | `--page-heap MB` |
+| `page_heap` | 96 MB | 26 MB | `--page-heap MB` |
 | `js_heap` | 32 MB | 1.5 MB | `--js-heap MB` |
 | `document_bytes` | 16 MB | 2 MB | |
 | `subresource_bytes` | 4 MB | 512 KB | |
@@ -126,17 +126,28 @@ address field, an `<input>` in a form, all at fixed pixel positions.
 | Scripts | on | on | `--no-js` |
 | User agent | `DEFAULT_USER_AGENT` | the same | `--user-agent` |
 | Search | DuckDuckGo Lite | | `--search URL` |
+| `device_pixel_ratio` (responsive images) | 1 | 1 | |
+| The P4's limits, for measuring | | `boards/shared-real/p4_budget.rs` and the core's defaults | `--p4` (with `--size 1024x640`: a 1024 x 600 page) |
+
+`device_pixel_ratio` stays 1 while paint renders at scale 1 and the zoom draws each CSS pixel
+N x N. Passing the zoom would fetch and decode `2x` candidates that are then drawn at 1x: on
+2026-12-09 that was 2-3 times the image bytes on BBC and Wikipedia at `--scale 2`, nothing
+sharper, and 5 Wikipedia images grey for lack of room (docs/m1/streaming-and-images.md,
+"Responsive images"). Decided 2026-12-09: ratio 1 while paint runs at scale 1. Passing the zoom comes with rendering at it (roadmap `plat-sharp-text-hidpi`). With `--image-report` the report adds the image responses' bytes and the
+heap's peak.
 
 With `heap_used` the page budget is also checked against measured bytes (ADR 0026): the
 page's bytes since its document started, read from the process's own allocator count. The
 whole process counts, so the toolbar's browser and the network threads' buffers are in the
 reading; they are small and steady next to a page. The toolbar's browser itself has no
 reading. The page budget is the engine's estimate of a page's heap (a ledger fitted on 32-bit, so a
-64-bit PC holds somewhat more for the same ledger); 64 MB keeps Wikipedia's Rust article,
-BBC and react.dev whole. Wikipedia's Germany article is cut at 64 MB, by the estimate alone
-and with the measured check alike: the first cut holds the 32 MB `js_heap` back, so the
-parse has about 32 MB, and the page is cut before its scripts (which then do not run). It is
-whole at `--page-heap 96`. The strip cache is at most
+64-bit PC holds somewhat more for the same ledger). It is a cap, not what a page uses: a page
+takes what it needs up to it (RAM, below).
+- **96 MB since 2026-12-09** (was 64): a page that runs scripts is laid out with the 32 MB
+  `js_heap` held back, so at 64 MB only about 32 MB were left for the page and its images.
+  - With responsive images, BBC News at 1280 px chooses 640 px pictures, about 1.8 MB each in
+    the budget. At 64 MB 2-3 of its 23 turned grey. At 96, re-measured on 2026-12-09, all 23 show: 463 KB of images, the process heap peaking at 54 MB. The P4 config is unchanged at 23 + 0.
+  - Wikipedia's Germany article was cut at 64 MB, before its scripts; it is whole at 96. The strip cache is at most
 `(height + 2 margin) / 32 + 1` bands of `width x 32 x 4` bytes: 8.0 MB at 1280 x 760 in
 RGB888, 4.0 MB in RGB565; it fills as the page is scrolled.
 
@@ -240,6 +251,10 @@ eb-desktop was re-measured on 2026-12-09 after the failure census's web APIs
 the first run of each page; the other browsers' columns are from the first session. The pages
 now run more of their script: react.dev hydrates (+10 MB), Wikipedia's jQuery and the
 MediaWiki modules on it run (+11 MB), BBC gets further (+2 MB).
+These are what the pages used, not the budgets: `page_heap` and `js_heap` are caps the
+engine's estimate stops at, and these runs (at the then 64 MB) stayed far under them; the
+96 MB default changes no page that fit before.
+
 The comparison is not like for like:
 - **What eb-desktop leaves out:** WebP and SVG images (above), so BBC shows grey boxes; some
   of BBC's script still fails (CSSOM's `<style>.sheet`, docs/js/web-apis.md), while react.dev
@@ -275,15 +290,17 @@ Intl tables are all in it).
   needed; DuckDuckGo's HTML page answered with a bot check); `--search URL` sets another
   engine, as the URL the query is appended to.
 - Budgets: the 64 MB `page_heap` and 32 MB `js_heap` defaults stay (`--page-heap`,
-  `--js-heap` for heavy sites; Wikipedia's Germany article needs 96).
+  `--js-heap` for heavy sites; Wikipedia's Germany article needs 96). Raised on 2026-12-09
+  to 96 MB `page_heap`, `js_heap` still 32 (Config, above).
 - HiDPI: sharp text at fractional scales is parked; integer pixel replication stays.
 
 ## Still open
 
 - WebP (and maybe SVG files) for the desktop: a decoder dependency and its RAM and code size.
 - The image share: the first cut's image reserve (`cost::image_reserve`, 1 MB, at most an
-  eighth of `page_heap`) is a core constant; no measured page lost an image to the budget,
-  so it is unchanged.
+  eighth of `page_heap`) is a core constant. It did not bind on any measured page: BBC's grey
+  images at 64 MB were the budget's room after the JS hold, not the reserve (fixed by the
+  96 MB default).
 - A pack-file store tier, or puts off the DOM thread (Store, above).
 
 ## Known limits

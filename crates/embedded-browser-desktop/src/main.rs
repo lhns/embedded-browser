@@ -315,6 +315,9 @@ impl<P: WindowPixel> App<P> {
 
     fn make_page(&self) -> Page<P> {
         let mut config = self.opts.config(self.size.0, self.page_height());
+        // Responsive images at ratio 1 (`Config::default`): the page is rasterized at scale 1
+        // and each pixel drawn zoom x zoom, so a 2x candidate would cost more and look the
+        // same. Pass the zoom with rendering at it (roadmap `plat-sharp-text-hidpi`, docs/desktop.md).
         let mut net = SimNet::default();
         let proxy = self.proxy.clone();
         net.set_waker(Arc::new(move || {
@@ -600,6 +603,7 @@ impl<P: WindowPixel> App<P> {
                     let (shown, placeholders) = page.image_counts();
                     println!("core: images shown {shown}, placeholders {placeholders}");
                 }
+                println!("heap peak {} bytes", heap::peak());
             }
             self.exit_code = match page.load_status() {
                 LoadStatus::Loaded if self.exit_code == 0 => 0,

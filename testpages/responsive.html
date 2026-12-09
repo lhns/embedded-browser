@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Responsive images</title>
+<style>
+  body { margin: 16px; font: 16px sans-serif; color: #222; background: #fff; }
+  .case { display: flex; align-items: center; gap: 16px; margin: 0 0 18px; }
+  .case p { margin: 0; width: 560px; }
+  img { display: block; }
+</style>
+</head>
+<body>
+<h1>Responsive images</h1>
+<p>Each box is green when the image chosen is the one this page means at a 1024 px viewport and
+pixel ratio 1; any other candidate is red.</p>
+
+<div class="case">
+  <img src="responsive/fallback.png" srcset="responsive/x1.png 1x, responsive/x2.png 2x" alt="">
+  <p><code>srcset</code> with x descriptors: <code>1x</code> at ratio 1 (a 2x copy would be laid out at the same 60 px).</p>
+</div>
+
+<div class="case">
+  <img srcset="responsive/w100.png 100w, responsive/w200.png 200w, responsive/w400.png 400w"
+       sizes="(min-width: 800px) 150px, 50px" src="responsive/w100.png" alt="">
+  <p>w descriptors and <code>sizes</code>: 150 px wide (the media condition holds), so the 200w file, laid out 150 px wide.</p>
+</div>
+
+<div class="case">
+  <picture>
+    <source type="image/avif" srcset="responsive/x2.png">
+    <source media="(max-width: 600px)" srcset="responsive/narrow.png">
+    <source type="image/png" srcset="responsive/pic1.png 1x, responsive/pic2.png 2x">
+    <img src="responsive/fallback.png" alt="">
+  </picture>
+  <p><code>picture</code>: an AVIF source (not decoded here) and a narrow-screen source are skipped; the PNG source's <code>1x</code>.</p>
+</div>
+</body>
+</html>

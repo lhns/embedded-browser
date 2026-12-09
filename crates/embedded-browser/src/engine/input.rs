@@ -295,6 +295,18 @@ impl Engine {
         }
     }
 
+    /// See [`Browser::set_device_pixel_ratio`](crate::Browser::set_device_pixel_ratio).
+    pub fn set_device_pixel_ratio(&mut self, ratio: f32) {
+        if ratio == self.config.device_pixel_ratio {
+            return;
+        }
+        self.config.device_pixel_ratio = ratio;
+        if let Some(doc) = self.doc.as_mut() {
+            doc.set_image_pixel_ratio(Some(ratio));
+        }
+        self.dirty = true;
+    }
+
     /// Change the screen size: a new viewport, so the page lays out again at the next tick,
     /// and a full redraw. The scroll position is clamped to the new page.
     pub fn resize(&mut self, width: u16, height: u16) {

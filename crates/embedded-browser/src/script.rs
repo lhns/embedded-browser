@@ -433,6 +433,11 @@ pub trait Dom {
     fn template_content(&mut self, node: NodeHandle) -> Option<NodeHandle>;
 
     // ---- attributes ----
+    /// The URL a responsive `<img>` (a `srcset`, or in a `<picture>`) chose, for `currentSrc`;
+    /// `None` for any other node (the caller falls back to `src`).
+    fn chosen_image(&self, _node: NodeHandle) -> Option<String> {
+        None
+    }
     fn attr(&self, node: NodeHandle, name: &str) -> Option<String>;
     /// Names and values, in order.
     fn attrs(&self, node: NodeHandle) -> Vec<(String, String)>;

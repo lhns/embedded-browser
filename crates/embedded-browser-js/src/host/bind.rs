@@ -219,6 +219,10 @@ pub(crate) enum On {
     Template,
     Dialog,
     Table,
+    /// The attributes an `<img>`'s image selection reads, which lazy loaders set.
+    Image,
+    /// The attributes a `<picture>`'s `<source>` is chosen by.
+    Source,
     /// `src` and `type` of a script element, which chunk loaders set before inserting it.
     #[cfg(feature = "js-modules")]
     Script,
@@ -838,6 +842,19 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Dialog, c"showModal", 0, api::dialog_show),
     Member::call(On::Dialog, c"close", 0, api::dialog_close),
     Member::get(On::Table, c"rows", Read::List(api::table_rows)),
+    Member::prop(
+        On::Image,
+        c"src",
+        Read::Js(web::img_src),
+        Write::Attr("src"),
+    ),
+    Member::get(On::Image, c"currentSrc", Read::Js(web::img_current_src)),
+    Member::reflect(On::Image, c"srcset", "srcset"),
+    Member::reflect(On::Image, c"sizes", "sizes"),
+    Member::reflect(On::Source, c"srcset", "srcset"),
+    Member::reflect(On::Source, c"sizes", "sizes"),
+    Member::reflect(On::Source, c"media", "media"),
+    Member::reflect(On::Source, c"type", "type"),
     #[cfg(feature = "js-modules")]
     Member::reflect(On::Script, c"src", "src"),
     #[cfg(feature = "js-modules")]
@@ -936,7 +953,6 @@ pub(crate) const IFACES: &[Iface] = &[
     iface(c"HTMLAnchorElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLIFrameElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLLinkElement", Some(If::HTMLElement), None, None),
-    iface(c"HTMLImageElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLDivElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLSpanElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLParagraphElement", Some(If::HTMLElement), None, None),
@@ -953,6 +969,18 @@ pub(crate) const IFACES: &[Iface] = &[
     iface(c"HTMLLabelElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLVideoElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLCanvasElement", Some(If::HTMLElement), None, None),
+    iface(
+        c"HTMLImageElement",
+        Some(If::HTMLElement),
+        Some(On::Image),
+        None,
+    ),
+    iface(
+        c"HTMLSourceElement",
+        Some(If::HTMLElement),
+        Some(On::Source),
+        None,
+    ),
     iface(
         c"HTMLTemplateElement",
         Some(If::HTMLElement),
@@ -1129,7 +1157,6 @@ pub(crate) enum If {
     HTMLAnchorElement,
     HTMLIFrameElement,
     HTMLLinkElement,
-    HTMLImageElement,
     HTMLDivElement,
     HTMLSpanElement,
     HTMLParagraphElement,
@@ -1146,6 +1173,8 @@ pub(crate) enum If {
     HTMLLabelElement,
     HTMLVideoElement,
     HTMLCanvasElement,
+    HTMLImageElement,
+    HTMLSourceElement,
     HTMLTemplateElement,
     HTMLDialogElement,
     HTMLTableElement,

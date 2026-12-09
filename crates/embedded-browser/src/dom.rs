@@ -1392,6 +1392,11 @@ impl Dom for DomFacade<'_> {
         Some(handle(content))
     }
 
+    fn chosen_image(&self, node: NodeHandle) -> Option<String> {
+        self.element(node)?;
+        self.doc.current_image_src(id_of(node)).map(str::to_owned)
+    }
+
     fn attr(&self, node: NodeHandle, name: &str) -> Option<String> {
         let el = self.element(node)?.element_data()?;
         el.attr(LocalName::from(name)).map(str::to_owned)
