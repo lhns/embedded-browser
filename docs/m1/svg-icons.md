@@ -43,8 +43,23 @@ The MDI-style paths in `testpages/icons.html` are from the Material Icons set (A
 `<img src=x.svg>` and SVG backgrounds (12-13 per Wikipedia page: UI icons, logos) go through the same usvg path as inline SVG with feature `svg`. `svg-path` does not draw them. PR #162.
 
 - **Core:** with `svg`, every subresource that is not a raster (by its magic, whatever its type says) and that usvg would take is an SVG: it is read as Blitz reads it (SVGZ decompressed, but only up to `image_bytes`; UTF-8; XML with a DTD, within 200 000 nodes) and its root is `<svg>`. Without the feature nothing changes: Blitz cannot parse it and the image is not shown.
-- **Charge** (`src/svg_check.rs`, review of PR 162): what usvg builds, counted before it builds it. Every `<use>` is followed to its target, as usvg copies it in: 800 B per element after expansion (measured 370-610 at usvg's parse peak), 700 B per character of `<text>` (glyph paths with the desktop's system fonts, 510-570 measured), 3 B per source byte, and 8 B per pixel of a `data:` raster in `<image>` (decoded at every paint). Refused (a placeholder): a `<use>` cycle, more than 50 000 elements after expansion, SVG data in `<image>` (a nested document), `<pattern>` (anyrender_svg renders each tile at its size in user units: 64 MB for a large one), a `data:` raster of no known format or over `image_pixels`. 1.4 KB of nested `<use>` that held 54 MB, and an `<image>` of SVG data that held 436 MB, are placeholders now.
-- **Inline `<svg>`** goes to usvg too: the cut's walk (`cost.rs`) charges each shown outermost `<svg>` the same count from the DOM, and one that would be refused costs 256 MB, so the page is cut before it.
+- **Budget** (second review of PR 162): a count of what usvg builds, kept beside usvg, diverged from it (an id used twice: usvg takes the first; two `href`s: usvg takes the un-namespaced one; markers copied at every vertex), and 2 KB files reached 106-500 MB. So usvg itself builds within a budget: our usvg fork's `Options::budget` (ADR 0009, amendment 2026-12-09) charges every node it adds, with what it owns (path data, ids, text and its glyph paths), and its XML and parse tree while they are held, nested SVG images included; past it, the conversion stops and fails. The Blitz fork passes one in per SVG (`util::SvgLimits`) and, with it, refuses `<pattern>` (anyrender_svg renders each tile at its size: 64 MB for a large one), leaves out a `data:` raster over `image_pixels`, and charges the pixels of the others (decoded at every paint).
+- **Files** (`deliver`): before Blitz gets the SVG, the core checks only what Blitz would do first (`src/svg_check.rs`). The budget is the room left on the page, less 16 B per source byte for the XML Blitz parses it into (held beside the budget, dropped after), capped at 16 MB and 50 000 nodes. The image is charged what usvg reports it holds after parsing. Over the budget, usvg stops, Blitz shows nothing, and it counts as a placeholder.
+- **Inline `<svg>`**: Blitz parses each outermost `<svg>` when it builds its box, after the cut. The cut's walk (`cost.rs`) charges each shown one the budget Blitz later gives it (`BaseDocument::set_svg_limits`, the same function): 1 KB, plus 1 KB per element, 2.5 KB per character of text and 16 B per byte of source. On top comes the largest XML of them at 16 B per byte, since Blitz parses one at a time. So the page is never charged less than usvg may build. An `<svg>` that needs more is not drawn. That covers `<use>` of something in the same `<svg>`, but not a copy of a large image from the image cache.
+- **Measured** (host, debug, `Config::default()`: 9 MB page heap; peak allocation over the whole page load):
+
+  | file | bytes | usvg alone, no budget (peak) | `<img>` page peak now | inline page peak now |
+  |---|---|---|---|---|
+  | `use-1e5` | 1,409 | 109 MB | 4.5 MB | 0.58 MB |
+  | `use-1e6` | 1,654 | 139 MB (fails at 1M nodes) | 4.5 MB | 0.14 MB |
+  | `use-big` | 2,544 | 139 MB (fails at 1M nodes) | 4.5 MB | 0.18 MB |
+  | `nested` (SVG data in `<image>`) | 2,295 | 500 MB | 4.5 MB | 0.08 MB |
+  | `rr-dup-id` | 1,504 | 109 MB | 4.5 MB | 0.14 MB |
+  | `rr-two-href` | 1,954 | 109 MB | 4.5 MB | 0.14 MB |
+  | `rr-nested-two-href` | 2,308 | 500 MB | 4.5 MB | 0.08 MB |
+  | `rr-marker` | 121,425 | 241 MB | 7.0 MB | 2.6 MB |
+
+  All are refused within 30-140 ms (release); before, the same files took 0.6-9 s. Charges of ordinary files: menu icon (198 B) 798 B as an image, 6.7 KB inline (+2.6 KB XML); logo with gradients (1,675 B) 10.7 KB and 54 KB; map with 300 paths (151 KB) 259 KB and 2.7 MB. usvg's estimate is above what the tree holds (map: 253 KB charged, 193 KB held; text: 2.1 MB for 1.7 MB) and its peak above the measured one.
 - **RAM** (wasm32, `heap-cap-page`, P4 config, bytes; with against without `svg`; `testpages/svg/`):
 
   | page | file bytes | engine peak delta | settled (held) delta |
