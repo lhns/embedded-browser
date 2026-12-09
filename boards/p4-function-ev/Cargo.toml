@@ -98,12 +98,12 @@ fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee8
 
 # Our Blitz fork (ADR 0009): table captions, input placeholders, input size, text heap. Every
 # crate we use from the Blitz repo is patched, so none is built twice (e.g. two blitz-traits).
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "32eba4035666046e313e2fed00240f1912ece64e" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "32eba4035666046e313e2fed00240f1912ece64e" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "32eba4035666046e313e2fed00240f1912ece64e" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "32eba4035666046e313e2fed00240f1912ece64e" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "32eba4035666046e313e2fed00240f1912ece64e" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "32eba4035666046e313e2fed00240f1912ece64e" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "d61655cff3b37f3075043bfedd04103937b74893" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "d61655cff3b37f3075043bfedd04103937b74893" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "d61655cff3b37f3075043bfedd04103937b74893" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "d61655cff3b37f3075043bfedd04103937b74893" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "d61655cff3b37f3075043bfedd04103937b74893" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "d61655cff3b37f3075043bfedd04103937b74893" }
 
 # Our Parley fork (ADR 0009): Layout::shrink_to_fit for the Blitz fork. The crates of the
 # Parley repo we use, except parlance (the published one, as the release resolves it).

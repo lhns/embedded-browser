@@ -799,8 +799,8 @@ fn an_entry_stored_before_vary_was_recorded_is_a_miss() {
 #[test]
 fn wire_adds_only_headers_the_cache_compares() {
     // Every header the layers below the cache add must be one `cache.rs` accounts for:
-    // `User-Agent` (compared through `Cache::user_agent`), `Accept-Encoding` (the body is
-    // stored decoded) and `Cookie` (`Vary: Cookie` is not stored).
+    // `User-Agent` (compared through `Cache::user_agent`), `Accept` (`*/*`), `Accept-Encoding`
+    // (the body is stored decoded) and `Cookie` (`Vary: Cookie` is not stored).
     let mut inner = TestNet::default();
     let mut wire = crate::wire::Wire::new(crate::cookies::Jar::new(50, 4096));
     let now = T0;
@@ -818,9 +818,11 @@ fn wire_adds_only_headers_the_cache_compares() {
         .map(|(k, _)| k.to_ascii_lowercase())
         .collect();
     assert!(added.contains(&"cookie".to_owned()), "{added:?}");
+    let accept = inner.log[0].headers.iter().find(|(k, _)| k == "Accept");
+    assert_eq!(accept.map(|(_, v)| v.as_str()), Some("*/*"));
     for name in &added {
         assert!(
-            ["user-agent", "accept-encoding", "cookie"].contains(&name.as_str()),
+            ["user-agent", "accept", "accept-encoding", "cookie"].contains(&name.as_str()),
             "the wire layer adds {name}: teach `cache.rs` (`wire_value`) its value"
         );
     }

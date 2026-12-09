@@ -15,8 +15,8 @@
 //! stored copy answers it, stale or on a network failure. So a variant chosen by `Accept`,
 //! a client hint or the user agent is never served to a request that would have got another,
 //! for instance after a firmware update changes what the core sends. The values compared are
-//! those on the wire: the request's own headers, plus the `User-Agent` [`WireNet`] adds
-//! ([`Cache::user_agent`]). `Accept-Encoding` is not compared: the body is stored decoded, so
+//! those on the wire: the request's own headers, plus the `User-Agent` and `Accept` [`WireNet`]
+//! adds when the request has none ([`Cache::user_agent`], `*/*`). `Accept-Encoding` is not compared: the body is stored decoded, so
 //! any coding the server picked gives the same bytes here. `Cookie` is not stored at all
 //! (above). A header the layers below add must be known here (`wire_value`); the test
 //! `wire_adds_only_headers_the_cache_compares` checks it.
@@ -239,7 +239,8 @@ fn varied_names(r: &Response) -> Vec<String> {
 }
 
 /// The value header `name` has on the wire for a request with `headers`: its own, joined
-/// with `, ` when repeated, or the one the layers below add ([`Cache::user_agent`]).
+/// with `, ` when repeated, or the one the layers below add ([`Cache::user_agent`],
+/// [`DEFAULT_ACCEPT`](crate::wire::DEFAULT_ACCEPT)).
 fn wire_value(headers: &[(String, String)], name: &str, user_agent: &str) -> Option<String> {
     let own: Vec<&str> = headers
         .iter()
@@ -249,7 +250,11 @@ fn wire_value(headers: &[(String, String)], name: &str, user_agent: &str) -> Opt
     if !own.is_empty() {
         return Some(own.join(", ").replace('\n', " "));
     }
-    (name == "user-agent").then(|| user_agent.replace('\n', " "))
+    match name {
+        "user-agent" => Some(user_agent.replace('\n', " ")),
+        "accept" => Some(crate::wire::DEFAULT_ACCEPT.to_owned()),
+        _ => None,
+    }
 }
 
 fn key(url: &str) -> String {

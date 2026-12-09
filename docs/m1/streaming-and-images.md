@@ -441,7 +441,7 @@ No reduced or alternate image may be served as another, and no change of a selec
 - **`Vary`, fixed.** Before, "other `Vary` headers are ignored, so a URL maps to one copy": a server varying on `Accept` or a client hint could hand the first variant back forever, for instance after a firmware update starts sending `Accept: image/webp`.
   - Now an entry stores the value each `Vary`-named request header had (absent as absent). A request whose value differs is a full miss: no validators (a `304` would bless the other variant), no fresh, stale or `allow_stale` copy, no copy on a network failure.
   - A `304` is applied only to the copy its validators came from, so another variant stored meanwhile is not served.
-  - `User-Agent` is compared at its value on the wire (the wire layer adds it). `Accept-Encoding` is not compared, since the body is stored decoded. `Cookie` keeps `Vary: Cookie` uncached.
+  - `User-Agent` and `Accept` are compared at their values on the wire. The wire layer adds both when a request has none (`Accept: */*`, which ureq would otherwise add on its own and the ESP client not). `Accept-Encoding` is not compared, since the body is stored decoded. `Cookie` keeps `Vary: Cookie` uncached.
   - The header format went to version 2, so version-1 entries (no `Vary` values) read as misses and are replaced.
   - Test `wire_adds_only_headers_the_cache_compares` fails if the wire layer starts adding a header the cache cannot account for.
   - No client hints are sent. If any are added (`Sec-CH-Width`, `DPR`), they are request headers like `Accept`, so the same rule covers them (tested with `Sec-CH-Width`).
