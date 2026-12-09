@@ -55,7 +55,7 @@ pub enum ScriptPolicy {
   - A page runs its scripts when its document URL's origin is on the list, after redirects.
   - A `file:` page has an opaque origin, so the special entry `file:` stands for every local page.
 - **Off the list, or `Off`:** the page gets no JS runtime, no reservation and no host calls at all, so it behaves as a page without scripts does today. Its inline `on*` handlers do nothing.
-- **Local pages:** a `file:` page's scripts may request only `file:` URLs, which is the same-origin rule for local pages (section 6).
+- **Local pages:** a `file:` page's scripts request nothing: a `file:` document is an opaque origin, so no target is same-origin (changed 2026-12-08 in the desktop's review, ADR 0027: before, they could request other `file:` URLs, which let a downloaded page read the user's files). Their subresources and module imports still load local files.
 - **Boards and simulator:** a board may restrict the policy in its config. The simulator gets `--scripts all|off|<origin>` (the last one repeatable).
 - **The consequence, accepted knowingly by the owner:**
   - Every page with a script gets the 1.5 MB reservation, and most real pages carry scripts: Wikipedia, for one, and nearly every site.

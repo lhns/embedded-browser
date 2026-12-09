@@ -61,24 +61,7 @@ impl Engine {
     ) {
         let Some(doc) = self.doc.as_ref() else { return };
         let (TouchEvent::Down(at) | TouchEvent::Move(at) | TouchEvent::Up(at)) = event;
-        // A fixed box does not scroll, but Blitz hit-tests it at its scrolled position:
-        // a touch on one is a touch on the unscrolled page.
-        let over_fixed = fixed_rects(
-            doc,
-            &fixed_boxes(doc),
-            self.config.width,
-            self.config.height,
-        )
-        .iter()
-        .any(|r| {
-            (r.x..r.x.saturating_add(r.width)).contains(&(at.x as u16))
-                && (r.y..r.y.saturating_add(r.height)).contains(&(at.y as u16))
-        });
-        let scroll = if over_fixed && at.x >= 0 && at.y >= 0 {
-            blitz_dom::Point { x: 0.0, y: 0.0 }
-        } else {
-            doc.viewport_scroll()
-        };
+        let scroll = self.hit_scroll(doc, at);
         let now = self.now_ms();
         match event {
             TouchEvent::Down(p) => {
@@ -312,6 +295,109 @@ impl Engine {
         }
     }
 
+    /// Change the screen size: a new viewport, so the page lays out again at the next tick,
+    /// and a full redraw. The scroll position is clamped to the new page.
+    pub fn resize(&mut self, width: u16, height: u16) {
+        if (width, height) == (self.config.width, self.config.height) {
+            return;
+        }
+        (self.config.width, self.config.height) = (width, height);
+        if let Some(doc) = self.doc.as_mut() {
+            doc.set_viewport(Viewport::new(
+                width.into(),
+                height.into(),
+                1.0,
+                ColorScheme::Light,
+            ));
+        }
+        self.dirty = true;
+        self.full = true;
+        self.ready.clear();
+        self.fixed_prev.clear();
+        self.scroll_by(0.0);
+    }
+
+    /// The scroll offset under which screen point `at` hit-tests: a fixed box does not
+    /// scroll, but Blitz hit-tests it at its scrolled position, so a point on one is a point
+    /// on the unscrolled page.
+    fn hit_scroll(&self, doc: &BaseDocument, at: Point) -> blitz_dom::Point<f64> {
+        let over_fixed = fixed_rects(
+            doc,
+            &fixed_boxes(doc),
+            self.config.width,
+            self.config.height,
+        )
+        .iter()
+        .any(|r| {
+            (r.x..r.x.saturating_add(r.width)).contains(&(at.x as u16))
+                && (r.y..r.y.saturating_add(r.height)).contains(&(at.y as u16))
+        });
+        if over_fixed && at.x >= 0 && at.y >= 0 {
+            blitz_dom::Point { x: 0.0, y: 0.0 }
+        } else {
+            doc.viewport_scroll()
+        }
+    }
+
+    /// The cursor at screen point `p`: the hit element's CSS `cursor`, `auto` resolved as
+    /// Blitz's `get_cursor` does, without setting hover.
+    pub fn cursor_at(&self, p: Point) -> crate::Cursor {
+        use blitz_dom::CopyStyleGetters as _;
+        use style::values::computed::ui::CursorKind;
+        let Some(doc) = self.doc.as_ref() else {
+            return crate::Cursor::Default;
+        };
+        let scroll = self.hit_scroll(doc, p);
+        let (x, y) = (p.x as f32 + scroll.x as f32, p.y as f32 + scroll.y as f32);
+        let Some(hit) = doc.hit(x, y) else {
+            return crate::Cursor::Default;
+        };
+        let Some(node) = doc.get_node(hit.node_id) else {
+            return crate::Cursor::Default;
+        };
+        let Some(style) = node.primary_styles() else {
+            return crate::Cursor::Default;
+        };
+        let keyword = style.get_inherited_ui().cursor.keyword;
+        if keyword != CursorKind::Auto {
+            return cursor_of(keyword);
+        }
+        let mut at = Some(node);
+        while let Some(n) = at {
+            if n.element_data()
+                .is_some_and(|e| e.text_input_data().is_some())
+            {
+                return crate::Cursor::Text;
+            }
+            if n.data
+                .is_element_with_tag_name(&blitz_dom::local_name!("a"))
+            {
+                return crate::Cursor::Pointer;
+            }
+            // The flat tree: slotted content goes up through its slot (a link around the
+            // slot in the shadow tree is its link), a shadow root through its host.
+            #[cfg(feature = "shadow-dom")]
+            let up = doc
+                .assigned_slot(n.id)
+                .or_else(|| crate::dom::composed_parent(doc, n.id));
+            #[cfg(not(feature = "shadow-dom"))]
+            let up = n.parent;
+            at = up.and_then(|id| doc.get_node(id));
+        }
+        let selectable = style.clone_user_select() != style::values::computed::ui::UserSelect::None;
+        if hit.is_text && selectable {
+            crate::Cursor::Text
+        } else {
+            crate::Cursor::Default
+        }
+    }
+
+    /// Write the whole screen at the next render, from the strip cache where bands are cached
+    /// (a blit, as after a scroll), for a target that lost what was written before.
+    pub fn redraw(&mut self) {
+        self.shown_scroll = i64::MIN;
+    }
+
     /// The focused text field, if any, and whether it takes digits only (`number`, `tel`).
     pub fn focused_input(&self) -> Option<(NodeHandle, bool)> {
         let doc = self.doc.as_ref()?;
@@ -463,23 +549,34 @@ impl Engine {
         sink: Option<&mut dyn EventSink>,
         host: &mut H,
         key: Key,
+        mods: crate::Modifiers,
     ) {
-        let (named, code) = match key {
-            Key::Enter => (NamedKey::Enter, Code::Enter),
-            Key::Backspace => (NamedKey::Backspace, Code::Backspace),
-            Key::Delete => (NamedKey::Delete, Code::Delete),
-            Key::Left => (NamedKey::ArrowLeft, Code::ArrowLeft),
-            Key::Right => (NamedKey::ArrowRight, Code::ArrowRight),
-            Key::Up => (NamedKey::ArrowUp, Code::ArrowUp),
-            Key::Down => (NamedKey::ArrowDown, Code::ArrowDown),
-            Key::Home => (NamedKey::Home, Code::Home),
-            Key::End => (NamedKey::End, Code::End),
-            Key::Tab => (NamedKey::Tab, Code::Tab),
+        let (kb_key, code) = match key {
+            Key::Enter => (KbKey::Named(NamedKey::Enter), Code::Enter),
+            Key::Backspace => (KbKey::Named(NamedKey::Backspace), Code::Backspace),
+            Key::Delete => (KbKey::Named(NamedKey::Delete), Code::Delete),
+            Key::Left => (KbKey::Named(NamedKey::ArrowLeft), Code::ArrowLeft),
+            Key::Right => (KbKey::Named(NamedKey::ArrowRight), Code::ArrowRight),
+            Key::Up => (KbKey::Named(NamedKey::ArrowUp), Code::ArrowUp),
+            Key::Down => (KbKey::Named(NamedKey::ArrowDown), Code::ArrowDown),
+            Key::Home => (KbKey::Named(NamedKey::Home), Code::Home),
+            Key::End => (KbKey::Named(NamedKey::End), Code::End),
+            Key::Tab => (KbKey::Named(NamedKey::Tab), Code::Tab),
+            Key::Char(c) => (KbKey::Character(c.to_string()), Code::Unidentified),
         };
+        let mut modifiers = Modifiers::empty();
+        for (held, m) in [
+            (mods.shift, Modifiers::SHIFT),
+            (mods.ctrl, Modifiers::CONTROL),
+            (mods.alt, Modifiers::ALT),
+            (mods.meta, Modifiers::META),
+        ] {
+            modifiers.set(m, held);
+        }
         let event = BlitzKeyEvent {
-            key: KbKey::Named(named),
+            key: kb_key,
             code,
-            modifiers: Modifiers::empty(),
+            modifiers,
             location: Location::Standard,
             is_auto_repeating: false,
             is_composing: false,
@@ -961,5 +1058,48 @@ pub(crate) fn is_submit_button(el: &blitz_dom::node::ElementData) -> bool {
         matches!(kind, None | Some("submit"))
     } else {
         el.name.local == local_name!("input") && matches!(kind, Some("submit" | "image"))
+    }
+}
+
+/// A CSS `cursor` keyword other than `auto` as a [`Cursor`](crate::Cursor).
+pub(super) fn cursor_of(k: style::values::computed::ui::CursorKind) -> crate::Cursor {
+    use crate::Cursor as C;
+    use style::values::computed::ui::CursorKind as K;
+    match k {
+        K::Auto | K::Default => C::Default,
+        K::None => C::None,
+        K::Pointer => C::Pointer,
+        K::ContextMenu => C::ContextMenu,
+        K::Help => C::Help,
+        K::Progress => C::Progress,
+        K::Wait => C::Wait,
+        K::Cell => C::Cell,
+        K::Crosshair => C::Crosshair,
+        K::Text => C::Text,
+        K::VerticalText => C::VerticalText,
+        K::Alias => C::Alias,
+        K::Copy => C::Copy,
+        K::Move => C::Move,
+        K::NoDrop => C::NoDrop,
+        K::NotAllowed => C::NotAllowed,
+        K::Grab => C::Grab,
+        K::Grabbing => C::Grabbing,
+        K::EResize => C::EResize,
+        K::NResize => C::NResize,
+        K::NeResize => C::NeResize,
+        K::NwResize => C::NwResize,
+        K::SResize => C::SResize,
+        K::SeResize => C::SeResize,
+        K::SwResize => C::SwResize,
+        K::WResize => C::WResize,
+        K::EwResize => C::EwResize,
+        K::NsResize => C::NsResize,
+        K::NeswResize => C::NeswResize,
+        K::NwseResize => C::NwseResize,
+        K::ColResize => C::ColResize,
+        K::RowResize => C::RowResize,
+        K::AllScroll => C::AllScroll,
+        K::ZoomIn => C::ZoomIn,
+        K::ZoomOut => C::ZoomOut,
     }
 }

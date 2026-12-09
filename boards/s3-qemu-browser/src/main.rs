@@ -162,6 +162,8 @@ fn opened(mounted: &Mounted) -> Store {
     let ok = store.put("selftest", &value, Class::Cache).stored()
         && store.get("selftest").as_deref() == Some(&value[..]);
     store.remove("selftest");
+    // Survives the run: the reboot check expects it in the index at the next mount.
+    let _ = store.put("keep", b"kept across reboots", Class::Cache);
     println!("eb: store: self-test {}", if ok { "ok" } else { "FAILED" });
     store
 }

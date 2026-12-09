@@ -1,0 +1,55 @@
+[package]
+name = "embedded-browser-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "embedded-browser as a desktop browser for Windows and Linux (docs/desktop.md)"
+publish = false
+
+[[bin]]
+name = "eb-desktop"
+path = "src/main.rs"
+
+[features]
+# Page scripts with the P4's script features (QuickJS-ng: modules, web components, Shadow DOM,
+# Intl, lazy function bodies with their atoms in the record). Off by default only so that
+# `cargo test --workspace` does not test the core with them (feature unification); the packages
+# are built with it.
+js = [
+    "dep:embedded-browser-js",
+    "embedded-browser-js/js-lazy-functions",
+    "embedded-browser-js/js-lazy-record-atoms",
+    "embedded-browser-js/js-intl",
+    "embedded-browser-js/js-modules",
+    "embedded-browser-js/js-web-components",
+    "embedded-browser-js/js-shadow-dom",
+    "embedded-browser/js-modules",
+    "embedded-browser/shadow-dom",
+    "embedded-browser/svg-path",
+]
+
+# `--image-report` also prints the core's own count of shown images and placeholders.
+report = ["embedded-browser/alloc-tag"]
+
+[dependencies]
+embedded-browser = { path = "../embedded-browser", features = ["store-folder"] }
+embedded-browser-sim = { path = "../embedded-browser-sim" }
+embedded-browser-js = { path = "../embedded-browser-js", optional = true }
+# The OS window with its native title bar and frame; CPU pixels into it (no GPU context).
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
+# The store secret, once (already in the tree through the JS crate and rustls).
+getrandom = "0.4"
+url = "2"
+# The window icon and `--screenshot`.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(windows)'.dependencies]
+# The clipboard (paste); the version winit uses.
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole"] }
+
+[target.'cfg(windows)'.build-dependencies]
+# The icon and version info as a Windows resource (rc.exe of the MSVC toolchain).
+embed-resource = "3"
