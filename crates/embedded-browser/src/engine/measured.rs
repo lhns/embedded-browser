@@ -33,8 +33,7 @@ pub(super) struct Measured {
     /// The page's level (its bytes plus what the estimate says the next layout adds) that the
     /// last check over the budget left it at, cut or not: a later cut takes only what the level
     /// grows past it, so bytes a cut cannot give back (other tasks, scripts, caches) never empty
-    /// the page. Cleared once the bytes are within
-    /// the budget again.
+    /// the page. Cleared once the bytes are within the budget again.
     pub cut_at: Option<usize>,
     /// The scripts' room was bound by the measured bytes on this page (logged once).
     pub clamped: bool,

@@ -253,9 +253,10 @@ impl Engine {
         // The measured check (ADR 0026): the page's bytes now, plus what the estimate says this
         // layout adds to what it charged so far, plus headroom, within `page_heap`. Over it, the
         // cut gives back the layout's share of the overshoot (`measured::keep`); after a check
-        // over it, only what this level (bytes and layout to come) grew since (`Measured::excess`). The growth is counted from what
-        // the estimate charged so far (on the first check the parse's bound, which holds the
-        // parsed tree), so the tree the bytes hold already is not counted twice.
+        // over it, only what this level (bytes and layout to come) grew since
+        // (`Measured::excess`). The growth is counted from what the estimate charged so far (on
+        // the first check the parse's bound, which holds the parsed tree), so the tree the bytes
+        // hold already is not counted twice.
         let mut measured = None;
         let mut over_by = None;
         if let Some(real) = real {

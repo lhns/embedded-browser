@@ -579,6 +579,7 @@ impl Engine {
         self.dirty = true;
         self.typed = 0;
         self.typed_check = false;
+        (self.typing_gc_at, self.typed_recount) = (None, false);
         self.animating = false;
         self.resolved_at = 0.0;
         self.full = true;
