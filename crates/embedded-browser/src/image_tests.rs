@@ -765,3 +765,19 @@ fn webp_fuzz() {
     eprintln!("webp fuzz: {iters} inputs, {headers} with a header, {panics} panics, {over} over");
     assert_eq!((panics, over), (0, 0));
 }
+
+#[test]
+fn reading_a_header_allocates_little() {
+    // A 40-byte lossless file of 16 384 x 16 384 whose entropy image is 4096 x 4096: the walk
+    // kept every entropy pixel (4 MB, uncharged, before the pixel cap was checked). It keeps
+    // only the largest group index now, and past the cap it does not walk at all.
+    let bytes = webp_file("crafted/entropy-4096.webp");
+    let (h, peak) = crate::testalloc::peak(|| webp::header(&bytes));
+    assert!(peak < 64 << 10, "peak {peak}");
+    let (capped, peak) = crate::testalloc::peak(|| webp::header_within(&bytes, 1 << 20));
+    assert!(peak < 16 << 10, "peak {peak}");
+    if let (Some(h), Some(capped)) = (h, capped) {
+        assert_eq!(h.pixels(), capped.pixels());
+        assert_eq!(capped.decode_peak(), usize::MAX);
+    }
+}

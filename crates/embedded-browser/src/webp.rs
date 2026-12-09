@@ -250,7 +250,16 @@ fn alph_heap(alph: &[u8], width: u32, height: u32) -> Option<u64> {
 /// its FourCC, so there (`strict`) the frame must be VP8L, VP8, or ALPH then VP8, nothing else
 /// first. A still image's chunks are looked up by FourCC (the first of each): others may come
 /// between, and its ALPH anywhere; it is read if `alpha` (the VP8X flag).
-fn frame(inner: &[u8], width: u32, height: u32, strict: bool, alpha: bool) -> Option<Frame> {
+/// `walk`: the canvas is within the pixel cap, so a lossless stream is walked for its heap;
+/// otherwise the heap is unknown and charged as all there is (the image is a placeholder).
+fn frame(
+    inner: &[u8],
+    width: u32,
+    height: u32,
+    strict: bool,
+    alpha: bool,
+    walk: bool,
+) -> Option<Frame> {
     let mut alph: Option<&[u8]> = None;
     let mut stream = None;
     for (fourcc, body) in chunks(inner) {
@@ -280,9 +289,17 @@ fn frame(inner: &[u8], width: u32, height: u32, strict: bool, alpha: bool) -> Op
     }
     let read_alph = lossy && if strict { alph.is_some() } else { alpha };
     let heap = if !lossy {
-        webp_lossless::heap(body, width, height, false)?
+        if walk {
+            webp_lossless::heap(body, width, height, false)?
+        } else {
+            u64::MAX
+        }
     } else if read_alph {
-        alph.map_or(Some(0), |a| alph_heap(a, width, height))?
+        match alph {
+            Some(_) if !walk => u64::MAX,
+            Some(a) => alph_heap(a, width, height)?,
+            None => 0,
+        }
     } else {
         0
     };
@@ -296,8 +313,17 @@ fn frame(inner: &[u8], width: u32, height: u32, strict: bool, alpha: bool) -> Op
     })
 }
 
-/// The header, from the RIFF chunks, or `None` if the file is not a WebP this decoder takes.
+/// The header of any size: for tests.
+#[cfg(test)]
 pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
+    header_within(bytes, u64::MAX)
+}
+
+/// The header, from the RIFF chunks, or `None` if the file is not a WebP this decoder takes.
+/// A lossless stream is walked for its heap only if the canvas is within `max_pixels`
+/// (`Limits::image_pixels`); past it the heap counts as unbounded, and the size is still
+/// known (for the pixel cap itself, pass 0).
+pub(crate) fn header_within(bytes: &[u8], max_pixels: u64) -> Option<Header> {
     if !is_webp(bytes) {
         return None;
     }
@@ -306,19 +332,21 @@ pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
     let header = match fourcc {
         b"VP8 " | b"VP8L" => {
             let (width, height, lossy) = bitstream(fourcc, first)?;
+            let walk = u64::from(width) * u64::from(height) <= max_pixels;
             Header {
                 width,
                 height,
                 alpha: !lossy
                     && (u32::from_le_bytes(first.get(1..5)?.try_into().ok()?) >> 28) & 1 != 0,
                 animated: false,
-                frame: frame(&body[..8 + first.len()], width, height, false, false)?,
+                frame: frame(&body[..8 + first.len()], width, height, false, false, walk)?,
             }
         }
         b"VP8X" => {
             let x = first.get(..10)?;
             let (alpha, animated) = (x[0] & 0x10 != 0, x[0] & 0x02 != 0);
             let (width, height) = (u24(&x[4..7]) + 1, u24(&x[7..10]) + 1);
+            let walk = u64::from(width) * u64::from(height) <= max_pixels;
             let rest = &body[(8 + first.len() + (first.len() & 1)).min(body.len())..];
             let frame = if animated {
                 // The first frame: offset and size, then its chunks. It must lie on the canvas.
@@ -329,9 +357,9 @@ pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
                 if x + w > width || y + h > height {
                     return None;
                 }
-                frame(&anmf[16..], w, h, true, false)?
+                frame(&anmf[16..], w, h, true, false, walk)?
             } else {
-                frame(rest, width, height, false, alpha)?
+                frame(rest, width, height, false, alpha, walk)?
             };
             Header {
                 width,

@@ -278,58 +278,38 @@ fn copy_distance(bits: &mut Bits, prefix: u16) -> Option<usize> {
     Some(offset + bits.read(extra)? as usize + 1)
 }
 
-/// The pixels of a sub-image (one group of codes): ARGB values when `values`, else only the
-/// bits it takes. As the decoder: a copy at distance 1 does not enter the colour cache, nor
-/// does a pixel read from it.
+/// Reads a sub-image's pixels (one group of codes) for the bits they take, and returns the
+/// largest `red << 8 | green` of its literals: the entropy image's largest group index. A copy
+/// or a colour cache hit only repeats a pixel already seen (the cache starts at zero), so the
+/// literals bound it, and no pixel is kept: an entropy image is up to a sixteenth of the
+/// image, and this runs before the pixel cap is known.
 fn sub_image(
     bits: &mut Bits,
     width: u32,
     height: u32,
     cache_bits: Option<u32>,
     trees: &[Tree; 5],
-    values: bool,
-) -> Option<Vec<[u8; 4]>> {
+) -> Option<u16> {
     let n = width as usize * height as usize;
-    let mut data = if values {
-        vec![[0u8; 4]; n]
-    } else {
-        Vec::new()
-    };
-    let mut cache = cache_bits.map(|b| (b, vec![[0u8; 4]; 1 << b]));
-    let insert = |cache: &mut Option<(u32, Vec<[u8; 4]>)>, [r, g, b, a]: [u8; 4]| {
-        if let Some((bits, c)) = cache {
-            let argb = u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b) | u32::from(a) << 24;
-            c[(0x1e35_a7bd_u32.wrapping_mul(argb) >> (32 - *bits)) as usize] = [r, g, b, a];
-        }
+    let cache_size = cache_bits.map(|b| 1usize << b);
+    let literal = |bits: &mut Bits, green: u16| -> Option<u16> {
+        let red = trees[1].read(bits)?;
+        trees[2].read(bits)?;
+        trees[3].read(bits)?;
+        Some((red & 0xff) << 8 | green)
     };
     if trees[..4].iter().all(Tree::is_single) {
         let green = trees[0].read(bits)?;
         if green < 256 {
             // The whole image is this pixel, and no bits.
-            let px = [
-                trees[1].read(bits)? as u8,
-                green as u8,
-                trees[2].read(bits)? as u8,
-                trees[3].read(bits)? as u8,
-            ];
-            data.fill(px);
-            return Some(data);
+            return literal(bits, green);
         }
     }
-    let mut index = 0;
+    let (mut index, mut max) = (0, 0u16);
     while index < n {
         let code = trees[0].read(bits)?;
         if code < 256 {
-            let px = [
-                trees[1].read(bits)? as u8,
-                code as u8,
-                trees[2].read(bits)? as u8,
-                trees[3].read(bits)? as u8,
-            ];
-            if values {
-                data[index] = px;
-                insert(&mut cache, px);
-            }
+            max = max.max(literal(bits, code)?);
             index += 1;
         } else if code < 256 + 24 {
             let length = copy_distance(bits, code - 256)?;
@@ -345,40 +325,25 @@ fn sub_image(
             if index < dist || n - index < length {
                 return None;
             }
-            if values {
-                for i in index..index + length {
-                    data[i] = data[i - dist];
-                    if dist != 1 {
-                        insert(&mut cache, data[i]);
-                    }
-                }
-            }
             index += length;
         } else {
-            let (_, c) = cache.as_ref()?;
-            let px = *c.get(usize::from(code - 280))?;
-            if values {
-                data[index] = px;
+            if usize::from(code - 280) >= cache_size? {
+                return None;
             }
             index += 1;
         }
     }
-    Some(data)
+    Some(max)
 }
 
 /// A sub-image (a transform's data or the entropy image): its colour cache, its one group of
-/// codes, its pixels. Returns the pixels (if `values`) and the heap it held at its peak.
-fn image_stream(
-    bits: &mut Bits,
-    width: u32,
-    height: u32,
-    values: bool,
-) -> Option<(Vec<[u8; 4]>, u64)> {
+/// codes, its pixels. Returns its largest group index and the heap it held at its peak.
+fn image_stream(bits: &mut Bits, width: u32, height: u32) -> Option<(u16, u64)> {
     let cache_bits = cache_bits(bits)?;
     let (trees, bytes) = group(bits, cache_bits)?;
-    let data = sub_image(bits, width, height, cache_bits, &trees, values)?;
+    let max = sub_image(bits, width, height, cache_bits, &trees)?;
     let held = bytes + cache_bits.map_or(0, |b| 4 << b) + 4 * u64::from(width) * u64::from(height);
-    Some((data, held))
+    Some((max, held))
 }
 
 fn cache_bits(bits: &mut Bits) -> Option<Option<u32>> {
@@ -436,12 +401,12 @@ pub(crate) fn heap(data: &[u8], width: u32, height: u32, implicit: bool) -> Opti
             0 | 1 => {
                 let size_bits = bits.read(3)? + 2;
                 let (w, h) = (subsample(xsize, size_bits), subsample(height, size_bits));
-                held += image_stream(&mut bits, w, h, false)?.1;
+                held += image_stream(&mut bits, w, h)?.1;
             }
             2 => {}
             _ => {
                 let colors = bits.read(8)? + 1;
-                held += image_stream(&mut bits, colors, 1, false)?.1;
+                held += image_stream(&mut bits, colors, 1)?.1;
                 let shift = match colors {
                     0..=2 => 3,
                     3..=4 => 2,
@@ -459,13 +424,9 @@ pub(crate) fn heap(data: &[u8], width: u32, height: u32, implicit: bool) -> Opti
     if bits.read(1)? == 1 {
         let hb = bits.read(3)? + 2;
         let (w, h) = (subsample(xsize, hb), subsample(height, hb));
-        let (pixels, sub) = image_stream(&mut bits, w, h, true)?;
+        let (max, sub) = image_stream(&mut bits, w, h)?;
         // The decoder keeps a u16 per entropy pixel.
         held += sub + 2 * u64::from(w) * u64::from(h);
-        let max = pixels
-            .iter()
-            .map(|p| u16::from(p[0]) << 8 | u16::from(p[1]))
-            .max()?;
         groups = u64::from(max) + 1;
     }
     for _ in 0..groups {
