@@ -152,11 +152,10 @@ impl Engine {
         };
         self.heap.laid_out(real, self.images);
         for _ in 0..MEASURED_ROUNDS {
-            let asked = self.heap.excess(real, 0, page_heap);
-            if asked == 0 {
+            if self.heap.excess(real, 0, page_heap) == 0 {
                 return;
             }
-            let (cuts, prior) = (self.heap.cuts, self.heap.cut_at);
+            let cuts = self.heap.cuts;
             if !timed(Phase::Cut, || self.fit_page()) {
                 return;
             }
@@ -172,10 +171,14 @@ impl Engine {
                 return;
             };
             self.heap.laid_out(after, self.images);
-            // A cut that freed less than it was asked leaves the rest to bytes it cannot free.
-            if !self.heap.cut_freed(prior, real, asked, after) {
+            if after >= real {
+                // The cut freed nothing: what is over is not the layout's. Later cuts take only
+                // what the page grows past this.
+                self.heap.cut_at = Some(after);
                 return;
             }
+            // It freed bytes: the next round may take the rest of the overshoot.
+            self.heap.cut_at = None;
             real = after;
         }
         self.heap.cut_at = Some(real);
