@@ -128,7 +128,7 @@ A mount's time is the number of sectors FatFS reads, one call each, times the ti
 - The std source read is upstream master; the pinned nightly (2026-10-19) is assumed to match.
 - `File::open` is another `f_open`, another search, then a read of the file's first sector.
 - `diskio_sdmmc.c` calls `sdmmc_read_sectors` directly, so every search reads the directory from the card again.
-- **Open question, possibly a live bug:** ESP-IDF's newlib and VFS define no `lstat`. If the symbol does not resolve to a stat, every `metadata` call fails, and the scan skips every file. The index then starts empty, and files from earlier boots are never counted against the cap nor evicted. The floor of the mount's cost, open alone, is 110 000 reads at 1000 files, so the conclusion stands either way. Needs a board: log the index's count after a reboot.
+- **The `lstat` question is settled for the flash tier:** the S3 QEMU job boots twice on one flash image and the second mount logs `eb: store: flash: N entries at mount` with N above 0 (2 on the first run), so `DirEntry::metadata` works there and the index survives a reboot. The SD tier uses the same std and VFS code but is not run; it needs a board. The floor of the mount's cost, open alone, is 110 000 reads at 1000 files.
 
 **Counts.**
 
@@ -364,7 +364,7 @@ The flash tier: FAT12 over wear levelling, 4 KB sectors and clusters, 4 MiB, val
 1. **Write-behind for the Cache class, on the desktop:**
    - About 1 s per cache-heavy page load comes off the page thread (120 puts × 7.5–12 ms), and the start's open scan moves to the worker (8–163 s measured). The first read of each entry still pays 26–66 ms until the pack lands.
    - The change is small and local. Build it with reads overtaking writes, or it slows every cache lookup instead.
-2. **Measure the SD on a P4 with a card:** mount and 100 gets at 1000 files, and whether the index survives a reboot (the `lstat` question). It is two numbers and a log line, no code.
+2. **Measure the SD on a P4 with a card:** mount and 100 gets at 1000 files, and whether the index survives a reboot on the SD tier (the `lstat` question is answered for the flash tier in QEMU). It is two numbers and the `entries at mount` log line, no code.
 3. **The pack tier (ADR 0028).**
    - The desktop's numbers justify it on their own:
      - the scanner's cost per file falls from 8–66 ms per entry to 24–270 ms per 16 MB segment;
