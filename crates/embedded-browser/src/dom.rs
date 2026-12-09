@@ -2014,6 +2014,27 @@ impl Dom for DomFacade<'_> {
         })
     }
 
+    fn content_box(&self, node: NodeHandle) -> Option<DomRect> {
+        let b = self.border_box(node)?;
+        let l = self.node(node)?.final_layout();
+        let (left, top) = (l.border.left + l.padding.left, l.border.top + l.padding.top);
+        let (right, bottom) = (
+            l.border.right + l.padding.right,
+            l.border.bottom + l.padding.bottom,
+        );
+        Some(DomRect {
+            x: b.x + left,
+            y: b.y + top,
+            width: (b.width - left - right).max(0.0),
+            height: (b.height - top - bottom).max(0.0),
+        })
+    }
+
+    fn padding_offset(&self, node: NodeHandle) -> Option<(f32, f32)> {
+        let l = self.node(node)?.final_layout();
+        Some((l.padding.left, l.padding.top))
+    }
+
     fn viewport(&self) -> Option<DomRect> {
         let (width, height) = self.doc.viewport().logical_size();
         let scroll = self.doc.viewport_scroll();
@@ -2495,11 +2516,12 @@ fn media_matches(doc: &mut BaseDocument, query: &str) -> bool {
     )
 }
 
-/// The page's URL when it has cookies: `http` or `https`.
-fn web_url(page: &str) -> Option<url::Url> {
-    url::Url::parse(page)
-        .ok()
-        .filter(|u| matches!(u.scheme(), "http" | "https"))
+/// The URL a script's `document.cookie` is for: `url` (the document's now) if it is `http` or
+/// `https` and of the page's origin.
+fn script_url(page: &str, url: &str) -> Option<url::Url> {
+    let page = url::Url::parse(page).ok()?;
+    let url = url::Url::parse(url).ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.origin() == page.origin()).then_some(url)
 }
 
 impl HostNet for HostIo<'_> {
@@ -2575,15 +2597,15 @@ impl HostNet for HostIo<'_> {
         self.store_secret
     }
 
-    fn cookie(&mut self) -> String {
-        match (web_url(self.page), self.net.jar()) {
+    fn cookie(&mut self, url: &str) -> String {
+        match (script_url(self.page, url), self.net.jar()) {
             (Some(url), Some((jar, now))) => jar.script_cookies(&url, now),
             _ => String::new(),
         }
     }
 
-    fn set_cookie(&mut self, line: &str) {
-        if let (Some(url), Some((jar, now))) = (web_url(self.page), self.net.jar()) {
+    fn set_cookie(&mut self, url: &str, line: &str) {
+        if let (Some(url), Some((jar, now))) = (script_url(self.page, url), self.net.jar()) {
             jar.set_from_script(line, &url, now);
         }
     }

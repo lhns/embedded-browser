@@ -914,15 +914,9 @@ fn take_one(shared: &Shared, cx: &mut HostCx, node: NodeHandle, el: El) {
 }
 
 /// The page's scripts as items, in order: modules go into the map. As HTML runs them, the
-/// classic scripts come first and the deferred ones after, in order: modules, and classic
-/// `src` scripts with `defer`.
+/// classic scripts come first and the deferred ones after (`script_order`).
 pub(super) fn page_items(shared: &Shared, cx: &mut HostCx, scripts: &[PageScript]) {
-    let deferred =
-        |s: &PageScript| s.module || (s.src.is_some() && cx.dom.attr(s.node, "defer").is_some());
-    let mut order: Vec<usize> = (0..scripts.len())
-        .filter(|&i| !deferred(&scripts[i]))
-        .collect();
-    order.extend((0..scripts.len()).filter(|&i| deferred(&scripts[i])));
+    let order = super::script_order(&*cx.dom, scripts);
     let mut m = shared.modules.borrow_mut();
     for n in order {
         let s = &scripts[n];

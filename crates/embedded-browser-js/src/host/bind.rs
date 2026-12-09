@@ -107,6 +107,8 @@ pub(crate) enum Keep {
     PerfEntries,
     /// `window.name` once set.
     WindowName,
+    /// The engine's own `performance.now`, which the page cannot replace.
+    PerfNow,
     /// `Reflect.get`, for the form's trap.
     ReflectGet,
     // The web-component features (`wc.rs`).
@@ -1442,9 +1444,9 @@ fn add_timer<'js>(ctx: &Ctx<'js>, args: &Argv<'_, 'js>, repeat: bool) -> Result<
         return Ok(Value::new_int(ctx.clone(), 0));
     };
     let entry = Array::new(ctx.clone())?;
-    entry.set(0, f.clone())?;
+    table::put_item(&entry, 0, f.clone().into_value())?;
     for i in 2..args.len() {
-        entry.set(i - 1, args.get(i))?;
+        table::put_item(&entry, i - 1, args.get(i))?;
     }
     schedule(ctx, &s, entry, args.number(1)?.unwrap_or(0.0), repeat)
 }
@@ -1456,7 +1458,7 @@ pub(crate) fn request_frame<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let entry = Array::new(ctx.clone())?;
-    entry.set(0, args.get(0))?;
+    table::put_item(&entry, 0, args.get(0))?;
     schedule(ctx, &*shared(ctx)?, entry, 16.0, false)
 }
 

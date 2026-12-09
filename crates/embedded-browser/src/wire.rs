@@ -182,7 +182,7 @@ impl<N: Net> WireNet<'_, N> {
             .filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie"))
         {
             if let Some(c) = cookies::parse(v, &url, now) {
-                self.wire.jar.set(c, now);
+                self.wire.jar.set_from(c, &url, now);
             }
         }
     }
@@ -853,6 +853,7 @@ mod tests {
         let set = [
             ("Set-Cookie", "lax=1; SameSite=Lax"),
             ("Set-Cookie", "strict=1; SameSite=Strict"),
+            // Dropped: `SameSite=None` needs `Secure`, which an http origin cannot set.
             ("Set-Cookie", "none=1; SameSite=None"),
             ("Set-Cookie", "plain=1"),
         ];
@@ -892,6 +893,6 @@ mod tests {
             "{}",
             cookies[2]
         );
-        assert!(cookies[2].contains("none=1") && cookies[2].contains("plain=1"));
+        assert!(!cookies[2].contains("none=1") && cookies[2].contains("plain=1"));
     }
 }

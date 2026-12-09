@@ -455,6 +455,8 @@ struct Entry {
     at_ms: u64,
     /// Compiled code in the store failed a check or a read (`code_cache.rs`).
     store_failed: bool,
+    /// A binding panicked (a host bug): the page's scripts stop, the browser goes on.
+    panicked: Option<String>,
 }
 
 impl Page {
@@ -641,13 +643,27 @@ impl Page {
         }
         end.interrupted = self.engine.take_interrupted();
         if let Some(panic) = shared.panic.take() {
+            // Tests see the bug as it is.
+            #[cfg(test)]
             std::panic::resume_unwind(panic);
+            #[cfg(not(test))]
+            {
+                let text = panic
+                    .downcast_ref::<&str>()
+                    .map(|t| t.to_string())
+                    .or_else(|| panic.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "a panic".into());
+                end.panicked = Some(text);
+            }
         }
         end
     }
 
     /// The stop policy after an entry; `Some(reason)` when the page's scripts must stop.
     fn check(&mut self, end: Entry, options: &HostOptions) -> Option<String> {
+        if let Some(text) = &end.panicked {
+            return Some(format!("a host binding failed ({text})"));
+        }
         #[cfg(feature = "js-modules")]
         if self.shared.modules.borrow().broken {
             return Some("out of memory while loading modules".into());
@@ -987,11 +1003,11 @@ impl QuickJsHost {
     #[cfg(not(feature = "js-modules"))]
     fn run_classic(&mut self, cx: &mut HostCx, page: Page, scripts: &[PageScript]) {
         self.page = Some(page);
-        for (n, script) in scripts.iter().enumerate() {
+        for n in script_order(&*cx.dom, scripts) {
             let Some(page) = self.page.as_mut() else {
                 return;
             };
-            let end = page.eval(cx, self.options.script_ms, script, n);
+            let end = page.eval(cx, self.options.script_ms, &scripts[n], n);
             self.settle(cx, end);
         }
         // DOMContentLoaded on the document, bubbling to the window.
@@ -1005,6 +1021,24 @@ impl QuickJsHost {
         });
         self.settle(cx, end);
     }
+}
+
+/// The order the page's scripts run in, as HTML has it: the classic ones in tree order, then
+/// the deferred ones in tree order (modules, and `src` scripts with `defer` but not `async`;
+/// `async` wins over `defer`). All of them run after the parse here, so `async` ones keep their
+/// place among the classic ones.
+pub(crate) fn script_order(d: &dyn embedded_browser::Dom, scripts: &[PageScript]) -> Vec<usize> {
+    let deferred = |s: &PageScript| {
+        s.module
+            || (s.src.is_some()
+                && d.attr(s.node, "defer").is_some()
+                && d.attr(s.node, "async").is_none())
+    };
+    let mut order: Vec<usize> = (0..scripts.len())
+        .filter(|&i| !deferred(&scripts[i]))
+        .collect();
+    order.extend((0..scripts.len()).filter(|&i| deferred(&scripts[i])));
+    order
 }
 
 impl ScriptHost for QuickJsHost {
@@ -1096,7 +1130,7 @@ impl ScriptHost for QuickJsHost {
         // Observers first: the layout the core resolved after the last tick is current until
         // this tick's JS changes the DOM.
         if let Some(page) = self.page.as_mut()
-            && observe::changed(&page.shared, &*cx.dom)
+            && observe::changed(&page.shared, &*cx.dom, cx.now_ms)
         {
             let end = page.enter(cx, self.options.callback_ms, observe::deliver);
             self.settle(cx, end);
@@ -1170,11 +1204,9 @@ impl ScriptHost for QuickJsHost {
         if shared.modules.borrow().busy() {
             return Some(shared.now.get());
         }
-        // A new observation: reported at the next tick.
-        if observe::fresh(shared) {
-            return Some(shared.now.get());
-        }
-        timer.into_iter().chain(net).min()
+        // An observation to look at: at the next frame.
+        let observers = observe::wake(shared, shared.now.get());
+        timer.into_iter().chain(net).chain(observers).min()
     }
 
     fn unload(&mut self) {

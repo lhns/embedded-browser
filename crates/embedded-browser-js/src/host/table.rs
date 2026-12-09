@@ -452,9 +452,19 @@ pub(crate) fn prop<'js>(o: &Object<'js>, key: &str) -> Result<Value<'js>> {
     o.get(key)
 }
 
+/// Defines `key` on `o` as a plain data property. Not `o[key] = v`: a page's setter on
+/// `Object.prototype` (or a read-only one there) must not run in the middle of a binding, which
+/// may hold host state borrowed.
 #[inline(never)]
 pub(crate) fn put<'js>(o: &Object<'js>, key: &str, v: Value<'js>) -> Result<()> {
-    o.set(key, v)
+    o.prop(key, data_prop(v))
+}
+
+fn data_prop(v: Value) -> rquickjs::object::Property<Value> {
+    rquickjs::object::Property::from(v)
+        .writable()
+        .enumerable()
+        .configurable()
 }
 
 #[inline(never)]
@@ -462,9 +472,10 @@ pub(crate) fn item<'js>(a: &rquickjs::Array<'js>, i: usize) -> Result<Value<'js>
     a.get(i)
 }
 
+/// Defines item `i` of `a` (as [`put`]: an `Array.prototype` setter does not run).
 #[inline(never)]
 pub(crate) fn put_item<'js>(a: &rquickjs::Array<'js>, i: usize, v: Value<'js>) -> Result<()> {
-    a.set(i, v)
+    a.as_object().prop(i as u32, data_prop(v))
 }
 
 /// A borrowed value (`this`, an argument) as an owned `Value`.

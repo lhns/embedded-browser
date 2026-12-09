@@ -321,15 +321,17 @@ pub trait HostNet {
         None
     }
 
-    /// `document.cookie`: the cookies of the page's URL that scripts may read (not
-    /// `HttpOnly`), as `a=1; b=2`. Empty for a page that is not `http` or `https`.
-    fn cookie(&mut self) -> String {
+    /// `document.cookie` at `url`, the document's URL now (`pushState` may have changed its
+    /// path): the cookies scripts may read (not `HttpOnly`), as `a=1; b=2`. Empty for a page
+    /// that is not `http` or `https`, and for a URL of another origin than the page's.
+    fn cookie(&mut self, _url: &str) -> String {
         String::new()
     }
 
-    /// `document.cookie = line`: one `Set-Cookie` line for the page's URL. An `HttpOnly`
-    /// cookie is refused, and so is any on a page that is not `http` or `https`.
-    fn set_cookie(&mut self, _line: &str) {}
+    /// `document.cookie = line` at `url`, as for [`cookie`](Self::cookie): one `Set-Cookie`
+    /// line. An `HttpOnly` cookie is refused, and so is any on a page that is not `http` or
+    /// `https`.
+    fn set_cookie(&mut self, _url: &str, _line: &str) {}
 
     /// Fetch a script's code (a module, a module's import, a script element JS inserted) by
     /// the rule for `src` scripts: any origin, as a classic `src` (a script runs as the
@@ -504,6 +506,17 @@ pub trait Dom {
     // ---- layout and focus ----
     /// The border box from the last layout (possibly stale: JS never forces a layout).
     fn border_box(&self, node: NodeHandle) -> Option<DomRect>;
+
+    /// The content box from the last layout: the border box less borders and padding
+    /// (`ResizeObserver`). `None`: no box, or not known.
+    fn content_box(&self, _node: NodeHandle) -> Option<DomRect> {
+        None
+    }
+
+    /// The padding's left and top widths (`ResizeObserver`'s `contentRect.x` and `y`).
+    fn padding_offset(&self, _node: NodeHandle) -> Option<(f32, f32)> {
+        None
+    }
 
     /// The viewport in CSS px: `x` and `y` are how far the page is scrolled, `width` and
     /// `height` its size (`innerWidth`, `scrollY`, `screen`). `None`: not known.

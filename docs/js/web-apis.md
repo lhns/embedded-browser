@@ -94,8 +94,17 @@ unloaded; they are real now too (below).
   outside JS, each observed element's border box from the last layout is compared with what
   its observer last reported; only a change enters JS, one callback per observer with its
   entries in order. Intersections are against the viewport or the `root` element's box, grown
-  by `rootMargin` (px or %), with `threshold` lists; ancestors' clipping is not modelled.
-  `ResizeObserver` reports the border box for every box size (the facade has no content box).
+  by `rootMargin` (px or %), with `threshold` lists (128 at most, a longer list thinned
+  evenly; WebIDL's number conversion, so `'0.5'` works); `root: document` is the viewport.
+  Ancestors' clipping is not modelled: an element scrolled out of an `overflow` box still
+  counts as visible. `ResizeObserver` compares and reports the content box (`borderBoxSize`
+  is the border box), so copying `contentRect.width` back settles.
+- **Pacing and safety of the observers:** checks come at most once per frame (16 ms of the
+  engine clock), so callbacks that keep resizing what they observe cannot spin the CPU. A
+  record counts as reported before its entry is made, so a failure there is not retried in a
+  loop. No host state stays borrowed while entries are made or callbacks run, and the host
+  defines its objects' properties instead of assigning them, so a page's setters on
+  `Object.prototype` or `Array.prototype` do not run inside a binding (`table::put`).
   A tick where JS ran asks for one more tick, so a change a script made is seen after the
   layout it causes; a layout change with no JS behind it (a late stylesheet, image or font)
   is seen at the next tick that comes for another reason. 512 observations at most per page; at the cap, observations of elements
@@ -128,10 +137,25 @@ unloaded; they are real now too (below).
   `getEntriesByType`, `clearMarks`, `clearMeasures`.
 - **Events:** `initEvent`, `initCustomEvent`.
 - **Script order:** the page's classic scripts run first in tree order, then the deferred
-  ones (modules, and `src` scripts with `defer`) in tree order.
+  ones (modules, and `src` scripts with `defer` and without `async`: `async` wins) in tree
+  order, with and without `js-modules`.
+- **Cookies from scripts** follow the document's URL now (its path after `pushState`, same
+  origin only). The jar rejects `SameSite=None` without `Secure`, and an `http` page (or
+  response) cannot replace or shadow a `Secure` cookie of the same name (RFC 6265bis).
+- **A panic in a binding** (a host bug) no longer takes the browser down: the page's scripts
+  stop with "a host binding failed" in the log (tests still see the panic).
 - **`MutationObserver`:** still not modelled, but an inert class now: logged once, it never
   reports, and `takeRecords()` is an empty array (the deep stub's broke Alpine's `length`
-  test). A real one needs records from every DOM write: about a week.
+  test). Pages that rely on it to see DOM changes do not see them.
+
+## Known limits and next items
+
+- `document.implementation.createHTMLDocument()` is not inert: the DOM has one document, so
+  its tree is a detached part of the page's (nothing in it renders, and `innerHTML` scripts
+  never run, but it shares the page's budget and node limits).
+- `MutationObserver` is inert (above); `IntersectionObserver` ignores ancestors' clipping.
+- Next: a real `MutationObserver` (records from every DOM write, about a week); an inert
+  `createHTMLDocument` (a second document in the core); `ReadableStream`; CSSOM `sheet`.
 
 ## Memory
 

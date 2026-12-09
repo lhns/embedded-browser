@@ -358,6 +358,8 @@ pub(crate) fn install(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     table::install(ctx, &lists, On::MediaList)?;
     if let Ok(perf) = g.get::<_, Object>("performance") {
         table::install(ctx, &perf, On::Performance)?;
+        let now: Value = perf.get("now")?;
+        bind::keep(ctx, s, bind::Keep::PerfNow, now);
     }
     Ok(())
 }
@@ -405,8 +407,8 @@ fn request_idle<'js>(
          return { didTimeout: false, timeRemaining: () => Math.max(0, end - performance.now()) }; })()",
     )?;
     let entry = rquickjs::Array::new(ctx.clone())?;
-    entry.set(0, f)?;
-    entry.set(1, deadline)?;
+    table::put_item(&entry, 0, f.into_value())?;
+    table::put_item(&entry, 1, deadline.into_value())?;
     bind::schedule(ctx, &*shared(ctx)?, entry, 1.0, false)
 }
 
@@ -560,14 +562,17 @@ fn current_script<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>>
     wrap(ctx, &s, node)
 }
 
+/// The cookies of the document's URL now (after `pushState` too).
 fn cookie<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
-    let c = bind::dom(ctx, |cx| cx.net.cookie())?;
+    let url = super::web::current(ctx)?;
+    let c = bind::dom(ctx, |cx| cx.net.cookie(url.as_str()))?;
     string(ctx, &c)
 }
 
 fn set_cookie<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, v: Value<'js>) -> Result<()> {
     let line = to_string(v)?;
-    bind::dom(ctx, |cx| cx.net.set_cookie(&line))
+    let url = super::web::current(ctx)?;
+    bind::dom(ctx, |cx| cx.net.set_cookie(url.as_str(), &line))
 }
 
 /// `getElementsByTagName(name)`: `*`, or a plain tag name; anything else matches nothing.
@@ -848,10 +853,13 @@ fn timeline<'js>(ctx: &Ctx<'js>, s: &Shared) -> Result<rquickjs::Array<'js>> {
     Ok(a)
 }
 
-fn perf_now(ctx: &Ctx) -> Result<f64> {
-    let perf: Object = ctx.globals().get("performance")?;
-    let now: rquickjs::Function = perf.get("now")?;
-    now.call(())
+/// The time origin's clock: the engine's `performance.now` as it was at install.
+pub(crate) fn perf_now(ctx: &Ctx) -> Result<f64> {
+    let now = bind::kept(ctx, &*shared(ctx)?, bind::Keep::PerfNow)?;
+    match now.as_ref().and_then(|v| v.as_function()) {
+        Some(f) => f.call(()),
+        None => Ok(0.0),
+    }
 }
 
 /// Adds `{name, entryType, startTime, duration, detail}` to the timeline and returns it.
@@ -873,12 +881,18 @@ fn add_entry<'js>(
         false => detail,
     };
     table::put(&e, "detail", detail)?;
-    let list = timeline(ctx, &*shared(ctx)?)?;
+    let s = shared(ctx)?;
+    let mut list = timeline(ctx, &s)?;
     if list.len() as u32 >= MAX_PERF_ENTRIES {
-        let shift: rquickjs::Function = list.as_object().get("shift")?;
-        shift.call::<_, Value>((rquickjs::function::This(list.clone()),))?;
+        // The oldest goes: a new list of the rest (no page code runs, as `shift` might).
+        let rest = rquickjs::Array::new(ctx.clone())?;
+        for i in 1..list.len() {
+            table::put_item(&rest, i - 1, table::item(&list, i)?)?;
+        }
+        bind::keep(ctx, &s, bind::Keep::PerfEntries, rest.clone().into_value());
+        list = rest;
     }
-    list.set(list.len(), e.clone())?;
+    table::put_item(&list, list.len(), e.clone().into_value())?;
     Ok(e.into_value())
 }
 
@@ -964,7 +978,7 @@ fn filtered<'js>(ctx: &Ctx<'js>, keep: impl Fn(&str, &str) -> bool) -> Result<Va
         let name = to_string(table::prop(&e, "name")?)?;
         let kind = to_string(table::prop(&e, "entryType")?)?;
         if keep(&name, &kind) {
-            out.set(out.len(), e)?;
+            table::put_item(&out, out.len(), e.into_value())?;
         }
     }
     Ok(out.into_value())

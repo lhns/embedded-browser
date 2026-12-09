@@ -116,9 +116,11 @@ fn module_scripts_run_after_the_classic_ones_in_tree_order_and_dom_content_loade
            <script nomodule>console.log('>nomodule')</script>
            <script>console.log('>classic b')</script>
            <script defer src="/d.js"></script>
-           <script>console.log('>classic c')</script>"#,
+           <script>console.log('>classic c')</script>
+           <script async defer src="/ad.js"></script>"#,
         &[
             ("/d.js", "console.log('>defer')"),
+            ("/ad.js", "console.log('>async')"),
             (
                 "/m.js",
                 "import { dep } from './lib/dep.js'; console.log('>m ' + dep);",
@@ -139,6 +141,7 @@ fn module_scripts_run_after_the_classic_ones_in_tree_order_and_dom_content_loade
             "classic a",
             "classic b",
             "classic c",
+            "async",
             "leaf",
             "dep",
             "m 42",

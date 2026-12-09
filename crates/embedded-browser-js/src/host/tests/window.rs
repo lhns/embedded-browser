@@ -515,3 +515,24 @@ fn text_and_comment_are_constructible() {
     );
     assert_eq!(got, ["true 3 hi 8 \"\" \"\" hi"], "{:?}", p.lines());
 }
+
+#[test]
+fn document_cookie_follows_the_path_push_state_sets() {
+    let (mut b, log) = cookie_page();
+    b.host_mut().queue_eval(
+        "document.cookie = 'deep=1; path=/app';
+         const before = document.cookie;
+         history.pushState(null, '', '/app/page');
+         console.log('paths', before, '|', document.cookie)",
+    );
+    for _ in 0..50 {
+        b.tick();
+    }
+    assert!(
+        log.borrow()
+            .iter()
+            .any(|l| l == "paths seen=1 | deep=1; seen=1"),
+        "{:?}",
+        log.borrow()
+    );
+}

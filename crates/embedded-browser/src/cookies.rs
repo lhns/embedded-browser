@@ -200,6 +200,10 @@ pub(crate) fn parse(header: &str, url: &Url, now: u64) -> Option<Cookie> {
     if c.secure && !https {
         return None;
     }
+    // RFC 6265bis 5.6, step 18: `SameSite=None` only with `Secure`.
+    if c.same_site == SameSite::None && !c.secure {
+        return None;
+    }
     // Max-Age wins over Expires.
     if now >= CLOCK_SET {
         c.expires = match max_age {
@@ -228,6 +232,24 @@ impl Jar {
             max_bytes,
             ..Self::default()
         }
+    }
+
+    /// Take a cookie from a response to (or a script on) `url`: as [`set`](Self::set), but
+    /// a non-secure origin leaves `Secure` cookies alone (RFC 6265bis 5.6, step 16): it cannot
+    /// replace one with its name whose domain and path overlap the new cookie's.
+    pub fn set_from(&mut self, cookie: Cookie, url: &Url, now: u64) {
+        if url.scheme() != "https"
+            && self.cookies.iter().any(|o| {
+                o.secure
+                    && o.name == cookie.name
+                    && (domain_match(&cookie.domain, &o.domain)
+                        || domain_match(&o.domain, &cookie.domain))
+                    && path_match(&cookie.path, &o.path)
+            })
+        {
+            return;
+        }
+        self.set(cookie, now);
     }
 
     /// Take a cookie from a response, replacing one with the same name, domain and path;
@@ -296,7 +318,7 @@ impl Jar {
         if c.http_only || self.cookies.iter().any(|o| o.http_only && o.same_key(&c)) {
             return;
         }
-        self.set(c, now);
+        self.set_from(c, url, now);
     }
 
     /// `name=value` of the cookies for `url` that `keep` accepts, joined by `; `: longer paths
@@ -405,5 +427,42 @@ impl Jar {
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.cookies.len()
+    }
+}
+
+#[cfg(test)]
+mod rule_tests {
+    use super::*;
+
+    fn url(s: &str) -> Url {
+        Url::parse(s).unwrap()
+    }
+
+    #[test]
+    fn same_site_none_needs_secure() {
+        let u = url("https://a.test/");
+        assert!(parse("a=1; SameSite=None", &u, 0).is_none());
+        assert!(parse("a=1; SameSite=None; Secure", &u, 0).is_some());
+    }
+
+    #[test]
+    fn a_non_secure_origin_leaves_secure_cookies_alone() {
+        let mut jar = Jar::new(10, 10_000);
+        jar.set_from_script("s=secure; Secure", &url("https://a.test/"), 0);
+        // The same name from http (header or script) does not replace it, nor shadow it.
+        jar.set_from_script("s=plain", &url("http://a.test/"), 0);
+        let c = parse("s=header", &url("http://a.test/"), 0).unwrap();
+        jar.set_from(c, &url("http://a.test/"), 0);
+        jar.set_from_script("t=ok", &url("http://a.test/"), 0);
+        assert_eq!(
+            jar.script_cookies(&url("https://a.test/"), 0),
+            "s=secure; t=ok"
+        );
+        // From https it may.
+        jar.set_from_script("s=new; Secure", &url("https://a.test/"), 0);
+        assert_eq!(
+            jar.script_cookies(&url("https://a.test/"), 0),
+            "s=new; t=ok"
+        );
     }
 }
