@@ -262,11 +262,220 @@ fn svg_files_are_shown_and_charged() {
     assert!(bar(rgb(fb[4 * W + 10])), "{:?}", rgb(fb[4 * W + 10]));
     assert_eq!(fb[7 * W + 10], 0xffff);
     let len = std::fs::metadata(file("svg/icon-menu.svg")).unwrap().len() as usize;
-    assert_eq!(b.engine.image_bytes(), crate::engine::load::svg_cost(len));
+    // Its elements at `svg_check::NODE` each, and the source.
+    let node = crate::svg_check::NODE as usize;
+    assert!(b.engine.image_bytes() >= 2 * node + 3 * len);
     let mut config = Config::default();
     config.limits.image_bytes = len - 1;
     let mut b = open_img_with("svg/icon-menu.svg", config);
     let fb = frame(&mut b);
     assert!(!bar(rgb(fb[4 * W + 10])));
     assert_eq!(b.engine.image_bytes(), 0);
+}
+
+// Review findings on PR 162: SVG that escaped its charge, or built far more than charged.
+
+/// A page with one `<img src=a.svg>` over a `FixtureNet`: the reply's headers and body.
+#[cfg(feature = "svg")]
+fn svg_page(
+    headers: &[(&str, &str)],
+    body: &[u8],
+    config: Config,
+) -> Browser<crate::fixture::FixtureNet> {
+    let mut net = crate::fixture::FixtureNet::new();
+    net.page(
+        "http://t/",
+        200,
+        &[("content-type", "text/html")],
+        b"<body style='margin:0'><img style='display:block' src='/a.svg'>",
+    );
+    net.page("http://t/a.svg", 200, headers, body);
+    let mut b = Browser::new(config, net);
+    b.load("http://t/");
+    for _ in 0..1000 {
+        b.tick();
+        if b.is_idle() {
+            return b;
+        }
+    }
+    panic!("page did not settle");
+}
+
+#[cfg(feature = "svg")]
+fn icon() -> Vec<u8> {
+    std::fs::read(file("svg/icon-menu.svg")).unwrap()
+}
+
+#[cfg(feature = "svg")]
+#[test]
+fn svg_found_past_a_comment_or_compressed_is_charged() {
+    // 4 KB of comment before `<svg>`, no type: it was taken for a stylesheet, uncharged.
+    let icon = icon();
+    let decl = icon.windows(2).position(|w| w == b"?>").unwrap() + 2;
+    let padded = [&icon[..decl], b"<!--", &[b'x'; 4096], b"-->", &icon[decl..]].concat();
+    let b = svg_page(&[], &padded, Config::default());
+    assert!(
+        b.engine.image_bytes() >= padded.len(),
+        "{}",
+        b.engine.image_bytes()
+    );
+    assert_eq!(b.engine.image_counts().0, 1);
+    // SVGZ: charged on what it decompresses to, and handed to Blitz decompressed.
+    let gz = gzip(&padded);
+    let b = svg_page(&[], &gz, Config::default());
+    assert!(b.engine.image_bytes() >= padded.len());
+    // Decompressing past `image_bytes`: refused, not inflated.
+    let mut config = Config::default();
+    config.limits.image_bytes = 64 << 10;
+    let bomb = gzip(&[icon.as_slice(), &vec![b' '; 4 << 20]].concat());
+    assert!(bomb.len() < 64 << 10);
+    let b = svg_page(&[], &bomb, config);
+    assert_eq!(b.engine.image_counts(), (0, 1));
+}
+
+#[cfg(feature = "svg")]
+fn gzip(data: &[u8]) -> Vec<u8> {
+    let deflated = miniz_oxide::deflate::compress_to_vec(data, 6);
+    let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
+    out.extend(deflated);
+    let crc = crc32(data);
+    out.extend(crc.to_le_bytes());
+    out.extend((data.len() as u32).to_le_bytes());
+    out
+}
+
+#[cfg(feature = "svg")]
+fn crc32(data: &[u8]) -> u32 {
+    let mut c = !0u32;
+    for &b in data {
+        c ^= u32::from(b);
+        for _ in 0..8 {
+            c = if c & 1 != 0 {
+                0xedb8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
+        }
+    }
+    !c
+}
+
+#[cfg(feature = "svg")]
+#[test]
+fn svg_amplification_is_refused() {
+    // 1.4 KB of nested `<use>` held 54 MB in usvg; an `<image>` of SVG data nested again,
+    // 436 MB. Both are placeholders now, never parsed by usvg.
+    for name in ["svg/crafted/use-1e5.svg", "svg/crafted/nested.svg"] {
+        let body = std::fs::read(file(name)).unwrap();
+        let (b, peak) = crate::testalloc::peak(|| svg_page(&[], &body, Config::default()));
+        assert_eq!(b.engine.image_counts(), (0, 1), "{name}");
+        assert!(peak < 16 << 20, "{name}: {peak}");
+    }
+    let svg = |inner: &str| {
+        format!("<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='20' height='20'>{inner}</svg>")
+            .into_bytes()
+    };
+    // A `<use>` cycle, a pattern (its tile is rendered at its size): refused.
+    for inner in [
+        "<g id='a'><use href='#b'/></g><g id='b'><use xlink:href='#a'/></g>",
+        "<pattern id='p' width='4000' height='4000'/><rect width='9' height='9' fill='url(#p)'/>",
+    ] {
+        let b = svg_page(&[], &svg(inner), Config::default());
+        assert_eq!(b.engine.image_counts(), (0, 1), "{inner}");
+    }
+    // A data raster: charged its pixels, as it is decoded at every paint.
+    let png = std::fs::read(file("jpeg/split.jpg")).unwrap();
+    let href = format!("data:image/jpeg;base64,{}", base64(&png));
+    let body = svg(&format!("<image width='9' height='9' href='{href}'/>"));
+    let b = svg_page(&[], &body, Config::default());
+    assert_eq!(b.engine.image_counts(), (1, 0));
+    assert!(b.engine.image_bytes() >= 8 * 64 * 32);
+}
+
+#[cfg(feature = "svg")]
+fn base64(data: &[u8]) -> String {
+    const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in data.chunks(3) {
+        let n = u32::from(c[0]) << 16
+            | u32::from(*c.get(1).unwrap_or(&0)) << 8
+            | u32::from(*c.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            out.push(if i <= c.len() {
+                A[(n >> (18 - 6 * i) & 63) as usize] as char
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
+#[cfg(feature = "svg")]
+#[test]
+fn an_svg_type_on_a_raster_keeps_the_raster_caps() {
+    // A JPEG served as image/svg+xml went down the SVG path, past the pixel cap.
+    let jpg = std::fs::read(file("jpeg/split.jpg")).unwrap();
+    let mut config = Config::default();
+    config.limits.image_pixels = 16;
+    let b = svg_page(&[("content-type", "image/svg+xml")], &jpg, config);
+    assert_eq!(b.engine.image_counts(), (0, 1));
+}
+
+#[cfg(feature = "svg")]
+#[test]
+fn an_inline_svg_bomb_is_cut() {
+    // Inline `<svg>` goes to usvg too: the cut's walk charges it, and the page is cut before
+    // one that would be refused as a file.
+    let bomb = std::fs::read_to_string(file("svg/crafted/use-1e5.svg")).unwrap();
+    let mut net = crate::fixture::FixtureNet::new();
+    let html = format!("<body><p>before</p>{bomb}<p>after</p>");
+    net.page(
+        "http://t/",
+        200,
+        &[("content-type", "text/html")],
+        html.as_bytes(),
+    );
+    let mut b = Browser::new(Config::default(), net);
+    let (_, peak) = crate::testalloc::peak(|| {
+        b.load("http://t/");
+        for _ in 0..1000 {
+            b.tick();
+            if b.is_idle() {
+                break;
+            }
+        }
+    });
+    let doc = b.engine.doc_mut();
+    let svgs = (doc.tree().iter())
+        .filter(|(_, n)| n.data.is_element_with_tag_name(&LocalName::from("svg")))
+        .count();
+    assert_eq!(svgs, 0, "the page is cut before the bomb");
+    assert!(peak < 32 << 20, "{peak}");
+    // A small inline icon is charged what usvg builds.
+    let mut net = crate::fixture::FixtureNet::new();
+    let html = format!("<body>{}", String::from_utf8(icon()).unwrap());
+    net.page(
+        "http://t/",
+        200,
+        &[("content-type", "text/html")],
+        html.as_bytes(),
+    );
+    let mut b = Browser::new(Config::default(), net);
+    b.load("http://t/");
+    for _ in 0..1000 {
+        b.tick();
+        if b.is_idle() {
+            break;
+        }
+    }
+    let doc = &*b.engine.doc_mut();
+    let (_, svg) = (doc.tree().iter())
+        .find(|(_, n)| n.data.is_element_with_tag_name(&LocalName::from("svg")))
+        .unwrap();
+    let cost = crate::svg_check::inline_cost(doc, svg);
+    assert!(
+        (2 * crate::svg_check::NODE as usize..64 << 10).contains(&cost),
+        "{cost}"
+    );
 }

@@ -856,6 +856,7 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "parley",
  "peniko",
+ "roxmltree 0.21.2",
  "stylo",
  "taffy",
  "url",

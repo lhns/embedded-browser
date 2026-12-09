@@ -55,6 +55,8 @@ mod psl_data;
 mod route;
 mod script;
 mod strips;
+#[cfg(feature = "svg")]
+mod svg_check;
 mod thread_store;
 mod tiered_store;
 mod wire;
@@ -107,6 +109,8 @@ mod scroll_tests;
 mod stream_tests;
 #[cfg(all(test, feature = "svg-path", not(feature = "svg")))]
 mod svg_path_tests;
+#[cfg(all(test, feature = "svg"))]
+mod testalloc;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
