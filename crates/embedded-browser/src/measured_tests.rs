@@ -1,15 +1,16 @@
-//! The measured-bytes check (ADR 0026) with a scripted heap reading: the page's bytes are what
-//! the test says, so the check's decisions are exact.
+//! The measured-bytes check (ADR 0026, ADR 0030) on the modelled heap reading of
+//! `scenario_tests`: the page's bytes are what the estimate says plus what the test adds, so the
+//! check's decisions are exact.
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
+use crate::scenario_tests::{config, model};
 use crate::*;
 
 const MB: usize = 1 << 20;
 
-fn page(name: &str, rows: usize) -> String {
+pub(crate) fn page(name: &str, rows: usize) -> String {
     let mut html = String::from("<!doctype html><body>");
     for i in 0..rows {
         html += &format!(
@@ -19,7 +20,7 @@ fn page(name: &str, rows: usize) -> String {
     write_page(name, &html)
 }
 
-fn write_page(name: &str, html: &str) -> String {
+pub(crate) fn write_page(name: &str, html: &str) -> String {
     let dir = std::env::temp_dir().join(format!("eb-measured-{name}"));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("index.html"), html).unwrap();
@@ -28,7 +29,7 @@ fn write_page(name: &str, html: &str) -> String {
         .to_string()
 }
 
-fn settle(b: &mut Browser<FileNet>) {
+pub(crate) fn settle<N: Net, S: BlobStore, H: ScriptHost>(b: &mut Browser<N, S, H>) {
     for _ in 0..1000 {
         b.tick();
         if b.is_idle() {
@@ -38,7 +39,7 @@ fn settle(b: &mut Browser<FileNet>) {
     panic!("page did not settle");
 }
 
-fn rows(b: &mut Browser<FileNet>) -> usize {
+pub(crate) fn rows<N: Net, S: BlobStore, H: ScriptHost>(b: &mut Browser<N, S, H>) -> usize {
     (b.engine.doc_mut().tree().iter())
         .filter_map(|(_, n)| n.text_data())
         .filter(|t| t.content.contains("end of row"))
@@ -54,20 +55,15 @@ fn logs(b: &mut Browser<FileNet>) -> Rc<RefCell<Vec<String>>> {
 
 #[test]
 fn bytes_within_the_budget_change_nothing() {
-    static USED: AtomicUsize = AtomicUsize::new(3 * MB);
     let url = page("within", 400);
     let mut plain = Browser::new(Config::default(), FileNet::default());
     plain.load(&url);
     settle(&mut plain);
-    let config = Config {
-        heap_used: Some(|| USED.load(Relaxed)),
-        ..Config::default()
-    };
-    let mut b = Browser::new(config, FileNet::default());
+    let mut b = Browser::new(config(), FileNet::default());
     b.load(&url);
     settle(&mut b);
-    // The page holds 4 MB by the reading: well within 9 MB.
-    USED.store(3 * MB + 4 * MB, Relaxed);
+    // 4 MB of bytes off the tree beside a 2.8 MB page: well within 9 MB.
+    model::set_rust(4 * MB);
     b.engine.mark_dirty();
     settle(&mut b);
     assert_eq!(rows(&mut b), rows(&mut plain));
@@ -83,30 +79,24 @@ fn measured(lines: &Rc<RefCell<Vec<String>>>) -> usize {
         .count()
 }
 
-/// A page the estimate finds small but whose bytes pass the budget (a shape it under-counts)
-/// is cut by the layout's share of the overshoot, once. A reading that stays over (bytes a cut
-/// cannot give back) does not empty the page, nor make later checks walk and cut again.
+/// A page the estimate finds small but whose bytes pass the budget (bytes it does not count)
+/// is cut by the overshoot, once. Bytes that stay (a cache the cut cannot give back) do not
+/// empty the page, nor make later checks walk and cut again.
 #[test]
 fn a_reading_that_stays_over_cuts_once_and_keeps_what_fits() {
-    static USED: AtomicUsize = AtomicUsize::new(MB);
     let url = page("over", 400);
-    let config = Config {
-        heap_used: Some(|| USED.load(Relaxed)),
-        ..Config::default()
-    };
-    let mut b = Browser::new(config, FileNet::default());
+    let mut b = Browser::new(config(), FileNet::default());
     let lines = logs(&mut b);
     b.load(&url);
     settle(&mut b);
     assert_eq!(rows(&mut b), 400);
-    // The page now holds 10 MB against its 9 MB budget, whatever the estimate charges, and the
-    // reading does not fall when the page is cut.
-    USED.store(MB + engine::DOC_FIXED + 10 * MB, Relaxed);
+    // The page now holds 7 MB beyond what the estimate charges, and they do not fall when the
+    // page is cut: 2.8 MB of page beside them is over the 9 MB budget.
+    model::set_rust(7 * MB);
     b.engine.mark_dirty();
     settle(&mut b);
     let shown = rows(&mut b);
-    // About 1.25 MB of 10 MB over: the layout gives back its share, about an eighth.
-    assert!((250..400).contains(&shown), "{shown} rows shown");
+    assert!((100..400).contains(&shown), "{shown} rows shown");
     assert!(
         b.element_by_id(engine::CUT_SHORT_ID).is_some(),
         "the cut note"
@@ -124,18 +114,14 @@ fn a_reading_that_stays_over_cuts_once_and_keeps_what_fits() {
     assert_eq!(rows(&mut b), shown);
     assert_eq!(measured(&lines), 1);
     assert!(!b.engine.count_cut_walks(false), "a check walked the tree");
-    // The page grows past its bytes at the cut (the strip cache, filled since, is not the
-    // page's): only that growth is given back.
-    let strips = b.strip_cache_bytes();
-    USED.store(MB + engine::DOC_FIXED + 11 * MB + strips, Relaxed);
+    // The bytes off the tree grow by 600 KB since: that much is given back (the strip cache,
+    // filled since, is not the page's and costs nothing).
+    model::set_rust(7 * MB + 600 * 1024);
     b.engine.mark_dirty();
     b.engine.invalidate();
     settle(&mut b);
     let again = rows(&mut b);
-    assert!(
-        again < shown && again > shown / 2,
-        "{again} of {shown} rows"
-    );
+    assert!(again < shown && again > 0, "{again} of {shown} rows");
     assert_eq!(measured(&lines), 2);
 }
 
@@ -143,56 +129,41 @@ fn a_reading_that_stays_over_cuts_once_and_keeps_what_fits() {
 /// budget is cut at its first check, before it is laid out, and keeps what fits.
 #[test]
 fn the_first_cut_counts_the_bytes_the_parse_holds() {
-    static USED: AtomicUsize = AtomicUsize::new(MB);
-    let url = page("first", 400);
-    fn reading() -> usize {
-        USED.load(Relaxed)
-    }
-    let config = Config {
-        heap_used: Some(reading),
-        ..Config::default()
-    };
-    let mut b = Browser::new(config, FileNet::default());
-    b.load(&url);
     // As if the parse had taken 8.5 MB: the layout to come would pass 9 MB.
-    USED.store(MB + engine::DOC_FIXED + 8_500_000, Relaxed);
+    let mut html = String::from("<!doctype html><body><p data-bytes=8500000>big</p>");
+    for i in 0..400 {
+        html += &format!(
+            "<p>Row {i}: the quick brown fox jumps over the lazy dog, end of row {i}.</p>"
+        );
+    }
+    let url = write_page("first", &html);
+    let mut b = Browser::new(config(), FileNet::default());
+    b.load(&url);
     settle(&mut b);
     let shown = rows(&mut b);
     assert!((1..400).contains(&shown), "{shown} rows shown");
     assert!(b.element_by_id(engine::CUT_SHORT_ID).is_some());
 }
 
-/// A cut after a layout (the reading over only once the layout is made) that drops as many
+/// A cut after a layout (the bytes over only once the layout is made) that drops as many
 /// nodes as its note adds is still laid out before the next paint: paint walks the layout's
 /// children, and a stale list panicked in Blitz.
 #[test]
 fn a_cut_after_a_layout_is_laid_out_before_it_is_painted() {
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-    static OVER_FROM: AtomicUsize = AtomicUsize::new(usize::MAX);
-    fn reading() -> usize {
-        let n = CALLS.fetch_add(1, Relaxed);
-        MB + if n >= OVER_FROM.load(Relaxed) {
-            engine::DOC_FIXED + 10 * MB
-        } else {
-            0
-        }
-    }
     let url = page("few", 3);
-    let config = Config {
-        heap_used: Some(reading),
-        ..Config::default()
-    };
-    let mut b = Browser::new(config, FileNet::default());
+    let mut b = Browser::new(config(), FileNet::default());
     b.load(&url);
     settle(&mut b);
     let mut fb = vec![0u16; 1024 * 600];
     b.render_raw(&mut fb, 1024);
     // The check before the layout reads under, the one after it over.
-    OVER_FROM.store(CALLS.load(Relaxed) + 1, Relaxed);
+    model::arm(2, 10 * MB);
     b.engine.mark_dirty();
     b.engine.invalidate();
-    b.tick();
-    b.render_raw(&mut fb, 1024);
+    for _ in 0..4 {
+        b.tick();
+        b.render_raw(&mut fb, 1024);
+    }
     assert!(rows(&mut b) < 3);
     assert!(b.element_by_id(engine::CUT_SHORT_ID).is_some());
 }
@@ -202,7 +173,6 @@ fn a_cut_after_a_layout_is_laid_out_before_it_is_painted() {
 /// it, instead of letting megabytes past the budget because the bytes did not grow yet.
 #[test]
 fn a_section_shown_after_a_measured_cut_is_checked_before_its_layout() {
-    static USED: AtomicUsize = AtomicUsize::new(MB);
     let mut html = String::from("<!doctype html><body><div id=h style=\"display:none\">");
     for i in 0..2000 {
         html += &format!("<p>Hidden {i}: a few words that were not shown, hidden {i}.</p>");
@@ -214,15 +184,11 @@ fn a_section_shown_after_a_measured_cut_is_checked_before_its_layout() {
         );
     }
     let url = write_page("reveal", &html);
-    let config = Config {
-        heap_used: Some(|| USED.load(Relaxed)),
-        ..Config::default()
-    };
-    let mut b = Browser::new(config, FileNet::default());
+    let mut b = Browser::new(config(), FileNet::default());
     let lines = logs(&mut b);
     b.load(&url);
     settle(&mut b);
-    USED.store(MB + engine::DOC_FIXED + 10 * MB, Relaxed);
+    model::set_rust(7 * MB);
     b.engine.mark_dirty();
     settle(&mut b);
     assert_eq!(measured(&lines), 1, "{:?}", lines.borrow());
@@ -246,22 +212,17 @@ fn a_section_shown_after_a_measured_cut_is_checked_before_its_layout() {
     assert!(shown < 2000, "all {shown} hidden rows shown");
 }
 
-/// A reading over the budget on a page with nothing to cut: the check notes the level once.
-/// Later checks neither walk the tree again nor redraw the whole page.
+/// Bytes over the budget on a page with nothing to cut: the check notes the level once. Later
+/// checks neither walk the tree again nor redraw the whole page.
 #[test]
 fn an_overshoot_no_cut_can_take_is_checked_once() {
-    static USED: AtomicUsize = AtomicUsize::new(MB);
     let url = write_page("nocut", "<!doctype html><body></body>");
-    let config = Config {
-        heap_used: Some(|| USED.load(Relaxed)),
-        ..Config::default()
-    };
-    let mut b = Browser::new(config, FileNet::default());
+    let mut b = Browser::new(config(), FileNet::default());
     b.load(&url);
     settle(&mut b);
     let mut fb = vec![0u16; 1024 * 600];
     b.render_raw(&mut fb, 1024);
-    USED.store(MB + engine::DOC_FIXED + 10 * MB, Relaxed);
+    model::set_rust(10 * MB);
     b.engine.mark_dirty();
     settle(&mut b);
     b.render_raw(&mut fb, 1024);

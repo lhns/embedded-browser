@@ -104,6 +104,8 @@ mod panel_tests;
 #[cfg(test)]
 mod responsive_tests;
 #[cfg(test)]
+mod scenario_tests;
+#[cfg(test)]
 mod script_tests;
 #[cfg(test)]
 mod scroll_tests;

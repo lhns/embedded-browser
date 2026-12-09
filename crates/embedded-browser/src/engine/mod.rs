@@ -348,6 +348,7 @@ impl Engine {
     /// when the document was started, without the bytes outside the page and the document's
     /// fixed part. `None` without a hook.
     pub(super) fn page_bytes(&self) -> Option<usize> {
+        self.refresh_model();
         let used = (self.config.heap_used?)();
         let base = self.heap.base?;
         Some(
@@ -355,6 +356,21 @@ impl Engine {
                 .saturating_sub(base + measured::DOC_FIXED),
         )
     }
+
+    /// The scenario tests' model of the heap reads what the estimate says the page made
+    /// (`scenario_tests`): refresh it before each reading.
+    #[cfg(test)]
+    pub(super) fn refresh_model(&self) {
+        let est = if self.cut.as_ref().is_some_and(|c| !c.styled) {
+            self.ledger
+        } else {
+            self.rules + self.images + self.js.dom.laid + self.js.dom.charge()
+        };
+        crate::scenario_tests::model::refresh(self.doc.as_ref(), est, self.heap.outside);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn refresh_model(&self) {}
 
     /// A check is due for text typed into a field: `FRAME_MS` of clock after the last one (or
     /// a clock that went back). Keystrokes between are charged by their bound.

@@ -214,6 +214,7 @@ impl Engine {
         let outside = self.heap.outside;
         self.heap = Default::default();
         self.heap.outside = outside;
+        self.refresh_model();
         self.heap.base = self.config.heap_used.map(|f| f().saturating_sub(outside));
         let url = request.url.clone();
         self.url = Some(url.clone());
