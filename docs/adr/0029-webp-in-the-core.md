@@ -15,6 +15,6 @@ WebP images were not shown: `image` is built without its `webp` feature and the 
 
 ## Consequences
 - WebP pictures show on all boards and the desktop at their full size. Over 1 MP on the P4 (800 x 480 on the S3) they stay grey; a resampled decode needs a row-wise VP8 decoder (a fork of image-webp) and is not planned.
-- One new dependency whose bugs become ours; `image`'s `webp` feature stays off, so Blitz never decodes WebP itself.
+- One new dependency whose bugs become ours. On the boards `image`'s `webp` feature stays off, so Blitz never decodes WebP itself. With feature `svg` (the desktop build), Blitz's `anyrender_svg` keeps its default features, which turn on `image`'s JPEG, GIF and WebP codecs for rasters inside SVG; an `<img>` WebP is still decoded and charged by the core first.
 - A crafted lossless file can still ask for tens of MB of tables for a few pixels; it is charged that, so the ledger shows it as a placeholder instead of the board running out of memory.
 - The pre-parse reads a lossless image's sub-images once more before the decode (a sixteenth of its pixels or less each).
