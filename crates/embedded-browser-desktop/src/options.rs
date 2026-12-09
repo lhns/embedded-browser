@@ -12,7 +12,7 @@ pub const USAGE: &str = "\
 usage: eb-desktop [url-or-file] [flags]
 
   --size WxH             window size in logical pixels (default 1280x800)
-  --page-heap MB         the page budget, the engine's estimate of a page's heap (default 64)
+  --page-heap MB         the page budget, the engine's estimate of a page's heap (default 96)
   --js-heap MB           the JS heap of a page that runs scripts (default 32)
   --strip-margin PX      rows cached above and below the window for scrolling (default half
                          the window height)
@@ -65,7 +65,7 @@ impl Default for Options {
         Self {
             url: None,
             size: (1280, 800),
-            page_heap_mb: 64,
+            page_heap_mb: 96,
             js_heap_mb: 32,
             strip_margin: None,
             rgb565: false,
@@ -311,7 +311,7 @@ mod tests {
         let c = Options::default().config(1280, 760);
         assert_eq!(c.strip_margin, 380);
         assert!(!c.keyboard);
-        assert_eq!(c.limits.page_heap, 64 << 20);
+        assert_eq!(c.limits.page_heap, 96 << 20);
         assert_eq!(c.user_agent, embedded_browser::DEFAULT_USER_AGENT);
     }
 

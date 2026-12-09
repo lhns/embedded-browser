@@ -449,6 +449,11 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
     /// for a URL which once redirected to the private network gets nothing).
     fn any_copy(&mut self, head: Head, request: &Request) -> Option<Response> {
         let (key, head) = if head.is_redirect() {
+            // A same-origin request (every script's) that the wire would refuse to follow
+            // there online gets no copy from there offline either.
+            if request.same_origin && !crate::dom::same_origin_str(&request.url, &head.final_url) {
+                return None;
+            }
             let to = key(&head.final_url);
             let target = self
                 .load_head(&to, &head.final_url)
@@ -491,9 +496,6 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
             }
             return self.drop_entry(&key);
         }
-        if redirected {
-            self.store_redirect(&p.request.url, &r.url);
-        }
         let now = self.now();
         let head = Head {
             url: url.clone(),
@@ -516,7 +518,14 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
             || u32::try_from(r.body.len()).is_err()
             || !head.fits()
         {
+            // Not stored: nor is a record pointing at it (an older copy there is not this).
+            if redirected {
+                self.drop_entry(&crate::cache::key(&p.request.url));
+            }
             return;
+        }
+        if redirected {
+            self.store_redirect(&p.request.url, &r.url);
         }
         // A body already stored as it is (a redirect target fetched again, a revalidation
         // without validators) is not written again: flash wears.
@@ -669,9 +678,9 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
                 return Some((id, result));
             };
             let result = match result {
-                Ok(r) if r.status == 304 && p.resent => Err(NetError::Failed(
-                    "304 to a request sent without validators".into(),
-                )),
+                Ok(r) if r.status == 304 && p.resent => self.stale_copy(&p).ok_or_else(|| {
+                    NetError::Failed("304 to a request sent without validators".into())
+                }),
                 Ok(r) if r.status == 304 && p.conditional.is_some() => {
                     match self.revalidated(&p, &r) {
                         Some(result) => result,

@@ -1137,3 +1137,36 @@ fn the_first_max_age_counts_and_a_bad_one_is_stale() {
         assert_eq!(sent.is_none(), fresh, "{cc}");
     }
 }
+
+#[test]
+fn offline_a_script_gets_no_copy_through_a_cross_origin_redirect_record() {
+    const U: &str = "http://t/avatar";
+    const CDN: &str = "http://cdn.example/a.png";
+    let mut net = TestNet::default();
+    net.redirects.insert(U.into(), CDN.into());
+    net.page(CDN, &[("Cache-Control", "max-age=60")], "png");
+    let mut b = browser(Config::default(), net, MemStore::default());
+    load(&mut b, U);
+    b.net_mut().fail = Some(NetError::Failed("offline".into()));
+    let mut wire = crate::wire::WireNet {
+        wire: &mut b.wire,
+        net: &mut b.net,
+    };
+    let mut net = crate::cache::CacheNet {
+        cache: &mut b.cache,
+        net: &mut wire,
+        store: &mut b.store,
+    };
+    // A script's fetch is same-origin: online the wire refuses the hop to the CDN, so
+    // offline the record does not lead there either.
+    let mut script = Request::get(U, 1 << 20).from_page("http://t/");
+    script.same_origin = true;
+    let id = net.fetch(script);
+    let (got, r) = net.poll().unwrap();
+    assert_eq!(got, id);
+    assert!(matches!(r, Err(NetError::Failed(_))), "{r:?}");
+    // A navigation may follow it.
+    let id = net.fetch(Request::get(U, 1 << 20));
+    let (got, r) = net.poll().unwrap();
+    assert_eq!((got, served_body(&r).as_str()), (id, "png"));
+}
