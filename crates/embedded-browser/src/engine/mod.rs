@@ -42,6 +42,10 @@ use crate::pixel::PanelPixel;
 use crate::script::{JsMeter, LogLine, ScriptHost};
 use crate::{Config, LoadStatus, Rect};
 
+/// The least clock between two resolves of a document that only animates: a 60 Hz frame. A
+/// board ticks faster than it draws, and each resolve restyles, checks the cut and lays out.
+const FRAME_MS: f64 = 16.0;
+
 mod cut;
 mod damage;
 mod host;
@@ -143,6 +147,9 @@ pub(crate) struct Engine {
     reveal: bool,
     #[cfg(any(test, feature = "test-clock"))]
     clock: Option<f64>,
+    /// Resolves that restyled and laid out (`resolves`).
+    #[cfg(test)]
+    resolves: usize,
     /// Cut checks that walked the tree (`count_cut_walks`).
     #[cfg(test)]
     cut_walks: usize,
@@ -181,10 +188,10 @@ pub(crate) struct Engine {
     held: Vec<(String, Box<dyn NetHandler>, Response)>,
     /// Restyle/relayout needed.
     dirty: bool,
-    /// The document runs animations: the next frame (a later clock than `resolved_at`, in
-    /// ms) restyles and relays out again. Not `dirty`: ticks at the same time have nothing
-    /// new to resolve, and a page that animates forever (a spinner left on a page cut
-    /// short) would resolve and walk the tree twice per tick.
+    /// The document runs animations: the next frame (`FRAME_MS` of clock after `resolved_at`)
+    /// restyles and relays out again. Not `dirty`: a tick sooner has nothing new to show, and
+    /// a page that animates for good (a spinner left on a page cut short) resolved and walked
+    /// the tree twice per tick.
     animating: bool,
     resolved_at: f64,
     /// The next render redraws the whole screen.
@@ -240,6 +247,8 @@ impl Engine {
             clock: None,
             #[cfg(test)]
             cut_walks: 0,
+            #[cfg(test)]
+            resolves: 0,
             #[cfg(test)]
             held_at_host: 0,
             #[cfg(test)]
@@ -324,6 +333,13 @@ impl Engine {
         )
     }
 
+    /// An animating document's next frame is due: `FRAME_MS` of clock since its last resolve,
+    /// or a clock that went back.
+    fn frame_due(&self) -> bool {
+        let since = self.now_ms() - self.resolved_at;
+        self.animating && !(0.0..FRAME_MS).contains(&since)
+    }
+
     pub fn tick<H: ScriptHost, P: PanelPixel>(
         &mut self,
         net: &mut dyn EngineNet,
@@ -362,7 +378,7 @@ impl Engine {
             self.dirty = true;
         }
         self.gc_tried = false;
-        if self.dirty || (self.animating && self.now_ms() > self.resolved_at) {
+        if self.dirty || self.frame_due() {
             self.resolve();
         }
         if std::mem::take(&mut self.gc_wanted) {
@@ -571,10 +587,10 @@ impl Engine {
         &self.rises
     }
 
-    /// Cut checks that walked the tree since the last reset.
+    /// Resolves (restyle and layout) since the engine was made.
     #[cfg(test)]
-    pub fn cut_walks(&self) -> usize {
-        self.cut_walks
+    pub fn resolves(&self) -> usize {
+        self.resolves
     }
 
     /// Whether the cut check walked the tree since the last call; `reset` starts counting.

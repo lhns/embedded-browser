@@ -52,6 +52,10 @@ impl Engine {
         // Animation time, in seconds: the test clock when one is set.
         let now_ms = self.now_ms();
         let now = now_ms / 1000.0;
+        #[cfg(test)]
+        {
+            self.resolves += 1;
+        }
         let Some(doc) = self.doc.as_mut() else {
             self.dirty = false;
             self.animating = false;
