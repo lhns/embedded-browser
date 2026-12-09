@@ -246,6 +246,8 @@ fn iface_of(kind: NodeKind, tag: Option<&str>) -> If {
             "button" => If::HTMLButtonElement,
             "option" => If::HTMLOptionElement,
             "a" => If::HTMLAnchorElement,
+            "img" => If::HTMLImageElement,
+            "source" => If::HTMLSourceElement,
             "template" => If::HTMLTemplateElement,
             "dialog" => If::HTMLDialogElement,
             "table" => If::HTMLTableElement,
