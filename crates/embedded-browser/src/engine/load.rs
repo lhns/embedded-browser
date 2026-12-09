@@ -551,6 +551,8 @@ impl Engine {
             font_ctx: Some(font_ctx()),
             style_threading: StyleThreading::Sequential,
             ua_stylesheets: ua_sheets(self.config.paint_quality),
+            image_pixel_ratio: Some(self.config.device_pixel_ratio),
+            image_types: Some(image_type),
             ..Default::default()
         };
         let mut parsed = 0;
@@ -637,6 +639,17 @@ pub(super) fn decode_data_url(url: &str) -> Option<Vec<u8>> {
         .decode_to_vec()
         .ok()
         .map(|(body, _)| body)
+}
+
+/// Whether a `<picture>`'s `<source type>` names an image this engine shows (`mime` in lower
+/// case, without parameters): JPEG and WebP, decoded in `deliver`; PNG and GIF, which Blitz
+/// decodes; SVG files through Blitz's usvg (feature `svg`). A decoder added to `deliver` adds
+/// its type.
+pub(super) fn image_type(mime: &str) -> bool {
+    matches!(
+        mime,
+        "image/jpeg" | "image/webp" | "image/png" | "image/gif"
+    ) || (cfg!(feature = "svg") && mime == "image/svg+xml")
 }
 
 fn is_image(bytes: &[u8]) -> bool {

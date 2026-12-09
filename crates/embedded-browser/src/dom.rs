@@ -34,6 +34,8 @@ use crate::script::{Dom, DomError, DomRect, HostNet, NodeKind, PageScript, js_sl
 /// The HTTP cache over the wire layer, which also reaches the store.
 pub(crate) trait StoreNet: Net {
     fn store(&mut self) -> &mut dyn BlobStore;
+    /// The cookie jar and the clock it reads (`document.cookie`).
+    fn jar(&mut self) -> Option<(&mut crate::cookies::Jar, u64)>;
 }
 
 /// The engine's `Net`: [`StoreNet`] under the host's request routing (`route.rs`).
@@ -47,6 +49,8 @@ pub(crate) trait EngineNet: Net {
     fn clear_host(&mut self);
     /// The host's requests in flight or finished and not taken yet.
     fn host_requests(&self) -> usize;
+    /// The cookie jar and the clock it reads (`document.cookie`).
+    fn jar(&mut self) -> Option<(&mut crate::cookies::Jar, u64)>;
 }
 
 /// The host's open streams with their kind (`true`: a WebSocket). A handful at most, so a list
@@ -1402,6 +1406,11 @@ impl Dom for DomFacade<'_> {
         Some(handle(content))
     }
 
+    fn chosen_image(&self, node: NodeHandle) -> Option<String> {
+        self.element(node)?;
+        self.doc.current_image_src(id_of(node)).map(str::to_owned)
+    }
+
     fn attr(&self, node: NodeHandle, name: &str) -> Option<String> {
         let el = self.element(node)?.element_data()?;
         el.attr(LocalName::from(name)).map(str::to_owned)
@@ -2024,6 +2033,42 @@ impl Dom for DomFacade<'_> {
         })
     }
 
+    fn content_box(&self, node: NodeHandle) -> Option<DomRect> {
+        let b = self.border_box(node)?;
+        let l = self.node(node)?.final_layout();
+        let (left, top) = (l.border.left + l.padding.left, l.border.top + l.padding.top);
+        let (right, bottom) = (
+            l.border.right + l.padding.right,
+            l.border.bottom + l.padding.bottom,
+        );
+        Some(DomRect {
+            x: b.x + left,
+            y: b.y + top,
+            width: (b.width - left - right).max(0.0),
+            height: (b.height - top - bottom).max(0.0),
+        })
+    }
+
+    fn padding_offset(&self, node: NodeHandle) -> Option<(f32, f32)> {
+        let l = self.node(node)?.final_layout();
+        Some((l.padding.left, l.padding.top))
+    }
+
+    fn viewport(&self) -> Option<DomRect> {
+        let (width, height) = self.doc.viewport().logical_size();
+        let scroll = self.doc.viewport_scroll();
+        Some(DomRect {
+            x: scroll.x as f32,
+            y: scroll.y as f32,
+            width,
+            height,
+        })
+    }
+
+    fn media_matches(&mut self, query: &str) -> Option<bool> {
+        Some(media_matches(self.doc, query))
+    }
+
     fn focused(&self) -> Option<NodeHandle> {
         self.doc.get_focussed_node_id().map(handle)
     }
@@ -2460,6 +2505,44 @@ impl HostIo<'_> {
     }
 }
 
+/// A media query list against the document's device, as Stylo evaluates `@media`.
+fn media_matches(doc: &mut BaseDocument, query: &str) -> bool {
+    use style::context::QuirksMode;
+    use style::media_queries::MediaList;
+    use style::parser::ParserContext;
+    use style::stylesheets::{CssRuleType, Origin, UrlExtraData};
+    use style_traits::ParsingMode;
+    let Ok(blank) = url::Url::parse("about:blank") else {
+        return false;
+    };
+    let url = UrlExtraData(style::servo_arc::Arc::new(blank));
+    let mut context = ParserContext::new(
+        Origin::Author,
+        &url,
+        Some(CssRuleType::Media),
+        ParsingMode::DEFAULT,
+        QuirksMode::NoQuirks,
+        Default::default(),
+        None,
+        None,
+        Default::default(),
+    );
+    let list = MediaList::parse(&mut context, &mut cssparser::Parser::new(query));
+    list.evaluate(
+        doc.stylist_device(),
+        QuirksMode::NoQuirks,
+        &mut style::stylesheets::CustomMediaEvaluator::none(),
+    )
+}
+
+/// The URL a script's `document.cookie` is for: `url` (the document's now) if it is `http` or
+/// `https` and of the page's origin.
+fn script_url(page: &str, url: &str) -> Option<url::Url> {
+    let page = url::Url::parse(page).ok()?;
+    let url = url::Url::parse(url).ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.origin() == page.origin()).then_some(url)
+}
+
 impl HostNet for HostIo<'_> {
     fn fetch(&mut self, request: Request) -> Result<ReqId, NetError> {
         if self.net.host_requests() >= MAX_HOST_REQUESTS {
@@ -2531,6 +2614,19 @@ impl HostNet for HostIo<'_> {
 
     fn store_secret(&self) -> Option<crate::StoreSecret> {
         self.store_secret
+    }
+
+    fn cookie(&mut self, url: &str) -> String {
+        match (script_url(self.page, url), self.net.jar()) {
+            (Some(url), Some((jar, now))) => jar.script_cookies(&url, now),
+            _ => String::new(),
+        }
+    }
+
+    fn set_cookie(&mut self, url: &str, line: &str) {
+        if let (Some(url), Some((jar, now))) = (script_url(self.page, url), self.net.jar()) {
+            jar.set_from_script(line, &url, now);
+        }
     }
 
     #[cfg(feature = "js-modules")]

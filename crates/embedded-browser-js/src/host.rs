@@ -24,6 +24,7 @@ mod bind;
 #[cfg(feature = "js-custom-elements")]
 mod custom;
 mod dom_api;
+mod encoding;
 mod events;
 #[cfg(feature = "js-intl")]
 mod intl;
@@ -31,6 +32,7 @@ mod intl;
 mod modules;
 mod net;
 mod node;
+mod observe;
 // With `js-shadow-dom` only the rule splitter is used (`cssRules`).
 #[cfg(feature = "js-shadow-shim")]
 #[cfg_attr(feature = "js-shadow-dom", allow(dead_code))]
@@ -47,6 +49,7 @@ mod traversal;
 mod views;
 mod wc;
 mod web;
+mod window;
 
 pub use web::local_storage_entry;
 
@@ -82,6 +85,42 @@ pub struct HostOptions {
     /// The engine clock the interrupts count within, in ms.
     pub interrupt_window_ms: u32,
 }
+
+/// `js-api-census`: a proxy at the end of each host prototype chain logs the names read there
+/// and found nowhere (feature tests included), once per page.
+#[cfg(feature = "js-api-census")]
+const API_CENSUS: &str = r#"(() => {
+  const seen = new Set(), P = Object.prototype, g = globalThis;
+  const note = (where, k) => {
+    if (typeof k !== 'string') return;
+    const key = where + '.' + k;
+    if (!seen.has(key)) { seen.add(key); console.warn('api-census: missing ' + key); }
+  };
+  const label = (r, fixed) => r === g ? 'window' : (fixed || P.toString.call(r).slice(8, -1));
+  const end = fixed => new Proxy(Object.create(P), {
+    get(t, k, r) { if (!(k in t)) note(label(r, fixed), k); return Reflect.get(t, k, r); },
+    has(t, k) { const h = k in t; if (!h) note((fixed || 'node') + ' (in)', k); return h; },
+  });
+  const hook = (o, fixed) => {
+    try {
+      let p = o;
+      while (Object.getPrototypeOf(p) && Object.getPrototypeOf(p) !== P) p = Object.getPrototypeOf(p);
+      Object.setPrototypeOf(p, end(fixed));
+    } catch (e) {}
+  };
+  // Errors a page catches and logs (React's, for one) show where they came from.
+  const err = console.error;
+  console.error = function (...a) {
+    return err.apply(console, a.map(x => x instanceof Error && x.stack
+      ? x.name + ': ' + x.message + ' @ ' + String(x.stack).split('\n').slice(0, 3).join(' | ') : x));
+  };
+  hook(g, 'window');
+  hook(EventTarget.prototype);
+  hook(Event.prototype);
+  for (const n of ['navigator', 'history', 'location', 'CSS', 'console', 'localStorage']) {
+    try { if (g[n]) hook(g[n], n); } catch (e) {}
+  }
+})()"#;
 
 /// The JS stack limit of the default options (docs/js/j2-design.md, section 12).
 pub const DEFAULT_JS_STACK: usize = 256 << 10;
@@ -316,6 +355,14 @@ pub(crate) struct Shared {
     rejections: RefCell<Vec<Rejection>>,
     /// Rejections past `MAX_REJECTIONS` in the current jobs, not tracked.
     rejections_dropped: Cell<u32>,
+    /// The script element running now (`document.currentScript`).
+    current_script: Cell<Option<NodeHandle>>,
+    /// The viewport's last size and the `MediaQueryList`s kept for `change` (`window.rs`).
+    watch: RefCell<window::Watch>,
+    /// The `IntersectionObserver`s and `ResizeObserver`s observing something (`observe.rs`).
+    observers: RefCell<observe::Observers>,
+    /// Entries into JS so far, to tell whether any ran since a point.
+    entries: Cell<u32>,
     /// The engine's lazy reader, for compiles through the store (`compile_page`).
     #[cfg(feature = "js-lazy-functions")]
     lazy: crate::lazy::Lazy,
@@ -359,6 +406,8 @@ impl Shared {
         self.dom.borrow_mut().clear();
         self.net.borrow_mut().clear();
         self.web.borrow_mut().clear();
+        self.watch.borrow_mut().clear(&self.meter);
+        self.observers.borrow_mut().clear(&self.meter);
     }
 }
 
@@ -406,6 +455,8 @@ struct Entry {
     at_ms: u64,
     /// Compiled code in the store failed a check or a read (`code_cache.rs`).
     store_failed: bool,
+    /// A binding panicked (a host bug): the page's scripts stop, the browser goes on.
+    panicked: Option<String>,
 }
 
 impl Page {
@@ -452,6 +503,10 @@ impl Page {
             modules: RefCell::default(),
             rejections: RefCell::default(),
             rejections_dropped: Cell::new(0),
+            current_script: Cell::new(None),
+            watch: RefCell::default(),
+            observers: RefCell::default(),
+            entries: Cell::new(0),
             #[cfg(feature = "js-lazy-functions")]
             lazy: engine.lazy().clone(),
         });
@@ -482,6 +537,13 @@ impl Page {
             .context()
             .with(|ctx| bind::install(&ctx, &shared))
             .map_err(|e| crate::Error::Engine(format!("bindings: {e}")))?;
+        // Only when asked at run time, so that `--all-features` test runs see no census lines.
+        #[cfg(feature = "js-api-census")]
+        if std::env::var_os("EB_API_CENSUS").is_some() {
+            engine.context().with(|ctx| {
+                let _ = ctx.eval::<(), _>(API_CENSUS);
+            });
+        }
         Ok(Self {
             shared,
             engine,
@@ -541,6 +603,7 @@ impl Page {
     ) -> Entry {
         self.ran = true;
         let shared = self.shared.clone();
+        shared.entries.set(shared.entries.get().wrapping_add(1));
         let _lent = Lent::new(&shared, cx);
         let start = Instant::now();
         let deadline = start + Duration::from_millis(budget_ms.into());
@@ -580,13 +643,29 @@ impl Page {
         }
         end.interrupted = self.engine.take_interrupted();
         if let Some(panic) = shared.panic.take() {
+            // Where panics unwind (the desktop, the simulator) the page's scripts stop and the
+            // browser goes on; the boards build with `panic = "abort"`, so there a binding's
+            // panic still ends the firmware. Tests see the bug as it is.
+            #[cfg(test)]
             std::panic::resume_unwind(panic);
+            #[cfg(not(test))]
+            {
+                let text = panic
+                    .downcast_ref::<&str>()
+                    .map(|t| t.to_string())
+                    .or_else(|| panic.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "a panic".into());
+                end.panicked = Some(text);
+            }
         }
         end
     }
 
     /// The stop policy after an entry; `Some(reason)` when the page's scripts must stop.
     fn check(&mut self, end: Entry, options: &HostOptions) -> Option<String> {
+        if let Some(text) = &end.panicked {
+            return Some(format!("a host binding failed ({text})"));
+        }
         #[cfg(feature = "js-modules")]
         if self.shared.modules.borrow().broken {
             return Some("out of memory while loading modules".into());
@@ -656,7 +735,9 @@ impl Page {
             .unwrap_or_else(|| format!("inline script {n}"));
         let source = script.source.as_str();
         self.enter(cx, budget_ms, |ctx, shared| {
-            eval_script(ctx, shared, &name, source)
+            window::with_script(shared, Some(script.node), || {
+                eval_script(ctx, shared, &name, source)
+            })
         })
     }
 }
@@ -924,11 +1005,11 @@ impl QuickJsHost {
     #[cfg(not(feature = "js-modules"))]
     fn run_classic(&mut self, cx: &mut HostCx, page: Page, scripts: &[PageScript]) {
         self.page = Some(page);
-        for (n, script) in scripts.iter().enumerate() {
+        for n in script_order(&*cx.dom, scripts) {
             let Some(page) = self.page.as_mut() else {
                 return;
             };
-            let end = page.eval(cx, self.options.script_ms, script, n);
+            let end = page.eval(cx, self.options.script_ms, &scripts[n], n);
             self.settle(cx, end);
         }
         // DOMContentLoaded on the document, bubbling to the window.
@@ -942,6 +1023,24 @@ impl QuickJsHost {
         });
         self.settle(cx, end);
     }
+}
+
+/// The order the page's scripts run in, as HTML has it: the classic ones in tree order, then
+/// the deferred ones in tree order (modules, and `src` scripts with `defer` but not `async`;
+/// `async` wins over `defer`). All of them run after the parse here, so `async` ones keep their
+/// place among the classic ones.
+pub(crate) fn script_order(d: &dyn embedded_browser::Dom, scripts: &[PageScript]) -> Vec<usize> {
+    let deferred = |s: &PageScript| {
+        s.module
+            || (s.src.is_some()
+                && d.attr(s.node, "defer").is_some()
+                && d.attr(s.node, "async").is_none())
+    };
+    let mut order: Vec<usize> = (0..scripts.len())
+        .filter(|&i| !deferred(&scripts[i]))
+        .collect();
+    order.extend((0..scripts.len()).filter(|&i| deferred(&scripts[i])));
+    order
 }
 
 impl ScriptHost for QuickJsHost {
@@ -1030,6 +1129,18 @@ impl ScriptHost for QuickJsHost {
         let start = Instant::now();
         let budget = Duration::from_millis(budget_ms.into());
         let now = cx.now_ms;
+        // The clock `next_wake` reads: this tick's, even when no JS runs in it.
+        if let Some(page) = &self.page {
+            page.shared.now.set(now);
+        }
+        // Observers first: the layout the core resolved after the last tick is current until
+        // this tick's JS changes the DOM.
+        if let Some(page) = self.page.as_mut()
+            && observe::changed(&page.shared, &*cx.dom, cx.now_ms)
+        {
+            let end = page.enter(cx, self.options.callback_ms, observe::deliver);
+            self.settle(cx, end);
+        }
         #[cfg(feature = "js-modules")]
         self.run_scripts(cx, budget_ms);
         for source in std::mem::take(&mut self.test_eval) {
@@ -1073,6 +1184,15 @@ impl ScriptHost for QuickJsHost {
             });
             self.settle(cx, end);
         }
+        if let Some(page) = self.page.as_mut()
+            && window::resized(&page.shared, &*cx.dom)
+        {
+            let end = page.enter(cx, self.options.callback_ms, window::fire_changes);
+            self.settle(cx, end);
+        }
+        if let Some(page) = &self.page {
+            observe::recheck(&page.shared);
+        }
         // Module evaluations that this tick's callbacks may have finished.
         #[cfg(feature = "js-modules")]
         self.poll_modules(cx);
@@ -1090,7 +1210,9 @@ impl ScriptHost for QuickJsHost {
         if shared.modules.borrow().busy() {
             return Some(shared.now.get());
         }
-        timer.into_iter().chain(net).min()
+        // An observation to look at: at the next frame.
+        let observers = observe::wake(shared, shared.now.get());
+        timer.into_iter().chain(net).chain(observers).min()
     }
 
     fn unload(&mut self) {
@@ -1147,6 +1269,9 @@ mod soak_tests;
 
 #[cfg(test)]
 mod safety_tests;
+
+#[cfg(test)]
+mod responsive_tests;
 
 #[cfg(all(test, feature = "js-modules"))]
 mod module_tests;

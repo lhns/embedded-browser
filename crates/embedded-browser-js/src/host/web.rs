@@ -316,6 +316,32 @@ pub(crate) fn current(ctx: &Ctx) -> Result<Url> {
     Url::parse(&base).map_err(|_| Exception::throw_dom(ctx, "SecurityError", "no document URL"))
 }
 
+/// `img.src`: the attribute resolved against the document's URL, `""` when absent.
+pub(crate) fn img_src<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let raw = bind::on_node(ctx, this, |d, n| d.attr(n, "src"))?.flatten();
+    string(ctx, &resolved(ctx, raw)?)
+}
+
+/// `img.currentSrc`: the candidate a responsive image chose, else `src` resolved.
+pub(crate) fn img_current_src<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let (chosen, raw) =
+        bind::on_node(ctx, this, |d, n| (d.chosen_image(n), d.attr(n, "src")))?.unwrap_or_default();
+    match chosen {
+        Some(url) => string(ctx, &url),
+        None => string(ctx, &resolved(ctx, raw)?),
+    }
+}
+
+/// `raw` (an attribute's URL) resolved against the document's URL; itself when it does not
+/// parse, `""` when absent.
+fn resolved(ctx: &Ctx, raw: Option<String>) -> Result<String> {
+    let Some(raw) = raw.filter(|r| !r.is_empty()) else {
+        return Ok(String::new());
+    };
+    let base = current(ctx)?;
+    Ok(base.join(raw.trim()).map_or(raw, Into::into))
+}
+
 /// `location.href = target`, `assign`, `replace`: a change of the fragment alone stays in the
 /// document, anything else is a navigation once the call returns.
 fn go(ctx: &Ctx, target: &str) -> Result<()> {
@@ -518,7 +544,11 @@ fn random_uuid<'js>(
 
 /// CSSOM's "serialize an identifier".
 fn css_escape<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
-    let input = args.string(0)?;
+    string(ctx, &escape_ident(&args.string(0)?))
+}
+
+/// `CSS.escape`: `input` as a CSS identifier.
+pub(crate) fn escape_ident(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let first = input.chars().next();
     for (i, c) in input.chars().enumerate() {
@@ -537,7 +567,7 @@ fn css_escape<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> 
             }
         }
     }
-    string(ctx, &out)
+    out
 }
 
 // ---- XPath: nothing matches ----

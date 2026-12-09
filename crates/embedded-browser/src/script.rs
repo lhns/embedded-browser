@@ -321,6 +321,18 @@ pub trait HostNet {
         None
     }
 
+    /// `document.cookie` at `url`, the document's URL now (`pushState` may have changed its
+    /// path): the cookies scripts may read (not `HttpOnly`), as `a=1; b=2`. Empty for a page
+    /// that is not `http` or `https`, and for a URL of another origin than the page's.
+    fn cookie(&mut self, _url: &str) -> String {
+        String::new()
+    }
+
+    /// `document.cookie = line` at `url`, as for [`cookie`](Self::cookie): one `Set-Cookie`
+    /// line. An `HttpOnly` cookie is refused, and so is any on a page that is not `http` or
+    /// `https`.
+    fn set_cookie(&mut self, _url: &str, _line: &str) {}
+
     /// Fetch a script's code (a module, a module's import, a script element JS inserted) by
     /// the rule for `src` scripts: any origin, as a classic `src` (a script runs as the
     /// page's own code), with the network safety rules for the page's requests
@@ -421,6 +433,11 @@ pub trait Dom {
     fn template_content(&mut self, node: NodeHandle) -> Option<NodeHandle>;
 
     // ---- attributes ----
+    /// The URL a responsive `<img>` (a `srcset`, or in a `<picture>`) chose, for `currentSrc`;
+    /// `None` for any other node (the caller falls back to `src`).
+    fn chosen_image(&self, _node: NodeHandle) -> Option<String> {
+        None
+    }
     fn attr(&self, node: NodeHandle, name: &str) -> Option<String>;
     /// Names and values, in order.
     fn attrs(&self, node: NodeHandle) -> Vec<(String, String)>;
@@ -494,6 +511,30 @@ pub trait Dom {
     // ---- layout and focus ----
     /// The border box from the last layout (possibly stale: JS never forces a layout).
     fn border_box(&self, node: NodeHandle) -> Option<DomRect>;
+
+    /// The content box from the last layout: the border box less borders and padding
+    /// (`ResizeObserver`). `None`: no box, or not known.
+    fn content_box(&self, _node: NodeHandle) -> Option<DomRect> {
+        None
+    }
+
+    /// The padding's left and top widths (`ResizeObserver`'s `contentRect.x` and `y`).
+    fn padding_offset(&self, _node: NodeHandle) -> Option<(f32, f32)> {
+        None
+    }
+
+    /// The viewport in CSS px: `x` and `y` are how far the page is scrolled, `width` and
+    /// `height` its size (`innerWidth`, `scrollY`, `screen`). `None`: not known.
+    fn viewport(&self) -> Option<DomRect> {
+        None
+    }
+
+    /// Whether a media query list matches now, as it would in `@media` (`matchMedia`):
+    /// the viewport's size, `prefers-color-scheme` and the rest as the style engine sees them.
+    /// An invalid query matches nothing. `None`: not evaluated.
+    fn media_matches(&mut self, _query: &str) -> Option<bool> {
+        None
+    }
     fn focused(&self) -> Option<NodeHandle>;
     fn focus(&mut self, node: NodeHandle) -> bool;
     fn blur(&mut self);

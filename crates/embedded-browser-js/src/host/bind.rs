@@ -103,6 +103,12 @@ pub(crate) enum Keep {
     StyleMethods,
     /// The `location` object.
     Location,
+    /// The performance timeline's marks and measures (`window.rs`).
+    PerfEntries,
+    /// `window.name` once set.
+    WindowName,
+    /// The engine's own `performance.now`, which the page cannot replace.
+    PerfNow,
     /// `Reflect.get`, for the form's trap.
     ReflectGet,
     // The web-component features (`wc.rs`).
@@ -213,6 +219,10 @@ pub(crate) enum On {
     Template,
     Dialog,
     Table,
+    /// The attributes an `<img>`'s image selection reads, which lazy loaders set.
+    Image,
+    /// The attributes a `<picture>`'s `<source>` is chosen by.
+    Source,
     /// `src` and `type` of a script element, which chunk loaders set before inserting it.
     #[cfg(feature = "js-modules")]
     Script,
@@ -253,6 +263,26 @@ pub(crate) enum On {
     XPath,
     FormTraps,
     WebGlobal,
+    // The window's view and the page-level members (`window.rs`).
+    WinGlobal,
+    Screen,
+    MediaList,
+    WinDocument,
+    WinNode,
+    WinElement,
+    WinCharData,
+    MadeDoc,
+    DomImpl,
+    CustomEvent,
+    Performance,
+    // The layout observers (`observe.rs`).
+    IntersectionObs,
+    ResizeObs,
+    IntersectionEntry,
+    MutationObs,
+    // `encoding.rs`.
+    TextEncoder,
+    TextDecoder,
     // The web-component features (`wc.rs`).
     #[cfg(feature = "js-custom-elements")]
     CeRegistry,
@@ -368,7 +398,6 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Global, c"setInterval", 1, set_interval),
     Member::call(On::Global, c"clearTimeout", 0, clear_timer),
     Member::call(On::Global, c"clearInterval", 0, clear_timer),
-    Member::call(On::Global, c"matchMedia", 1, stubs::match_media),
     Member::call(On::Global, c"getComputedStyle", 1, stubs::computed_style),
     Member::method(
         On::Global,
@@ -381,21 +410,6 @@ pub(crate) const MEMBERS: &[Member] = &[
         c"scrollBy",
         0,
         Method::Stub("scrollBy", Stub::Undefined),
-    ),
-    Member::get(
-        On::Global,
-        c"MutationObserver",
-        Read::Stub("MutationObserver", Stub::Deep),
-    ),
-    Member::get(
-        On::Global,
-        c"IntersectionObserver",
-        Read::Stub("IntersectionObserver", Stub::Deep),
-    ),
-    Member::get(
-        On::Global,
-        c"ResizeObserver",
-        Read::Stub("ResizeObserver", Stub::Deep),
     ),
     // ---- console ----
     Member::call(On::Console, c"log", 0, console_info),
@@ -612,6 +626,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     Member::call(On::Event, c"preventDefault", 0, ev::prevent_default),
     Member::call(On::Event, c"stopPropagation", 0, ev::stop_propagation),
+    Member::call(On::Event, c"initEvent", 1, ev::init_event),
     Member::get(On::Event, c"bubbles", Read::Js(ev::event_bubbles)),
     Member::get(On::Event, c"cancelable", Read::Js(ev::event_cancelable)),
     Member::call(
@@ -827,6 +842,19 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Dialog, c"showModal", 0, api::dialog_show),
     Member::call(On::Dialog, c"close", 0, api::dialog_close),
     Member::get(On::Table, c"rows", Read::List(api::table_rows)),
+    Member::prop(
+        On::Image,
+        c"src",
+        Read::Js(web::img_src),
+        Write::Attr("src"),
+    ),
+    Member::get(On::Image, c"currentSrc", Read::Js(web::img_current_src)),
+    Member::reflect(On::Image, c"srcset", "srcset"),
+    Member::reflect(On::Image, c"sizes", "sizes"),
+    Member::reflect(On::Source, c"srcset", "srcset"),
+    Member::reflect(On::Source, c"sizes", "sizes"),
+    Member::reflect(On::Source, c"media", "media"),
+    Member::reflect(On::Source, c"type", "type"),
     #[cfg(feature = "js-modules")]
     Member::reflect(On::Script, c"src", "src"),
     #[cfg(feature = "js-modules")]
@@ -880,7 +908,12 @@ pub(crate) const MEMBERS: &[Member] = &[
 /// Every name a corpus script tests with `instanceof` exists; `Blob`, `File` and `ShadowRoot`
 /// are not modelled, so no object is an instance of them.
 pub(crate) const IFACES: &[Iface] = &[
-    iface(c"EventTarget", None, Some(On::EventTarget), None),
+    iface(
+        c"EventTarget",
+        None,
+        Some(On::EventTarget),
+        Some(super::window::new_target),
+    ),
     iface(c"Node", Some(If::EventTarget), Some(On::Node), None),
     iface(c"Element", Some(If::Node), Some(On::Element), None),
     iface(
@@ -918,6 +951,36 @@ pub(crate) const IFACES: &[Iface] = &[
         None,
     ),
     iface(c"HTMLAnchorElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLIFrameElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLLinkElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLDivElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLSpanElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLParagraphElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLPreElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLHeadingElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLUListElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLOListElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLLIElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLStyleElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLMetaElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLBodyElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLHtmlElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLHeadElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLLabelElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLVideoElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLCanvasElement", Some(If::HTMLElement), None, None),
+    iface(
+        c"HTMLImageElement",
+        Some(If::HTMLElement),
+        Some(On::Image),
+        None,
+    ),
+    iface(
+        c"HTMLSourceElement",
+        Some(If::HTMLElement),
+        Some(On::Source),
+        None,
+    ),
     iface(
         c"HTMLTemplateElement",
         Some(If::HTMLElement),
@@ -951,8 +1014,13 @@ pub(crate) const IFACES: &[Iface] = &[
         None,
     ),
     iface(c"CharacterData", Some(If::Node), Some(On::CharData), None),
-    iface(c"Text", Some(If::CharacterData), None, None),
-    iface(c"Comment", Some(If::CharacterData), None, None),
+    iface(c"Text", Some(If::CharacterData), None, Some(api::new_text)),
+    iface(
+        c"Comment",
+        Some(If::CharacterData),
+        None,
+        Some(api::new_comment),
+    ),
     iface(c"Document", Some(If::Node), Some(On::Document), None),
     iface(
         c"DocumentFragment",
@@ -961,8 +1029,16 @@ pub(crate) const IFACES: &[Iface] = &[
         Some(api::new_fragment),
     ),
     iface(c"", Some(If::DocumentFragment), Some(On::ParsedDoc), None),
+    // `document.implementation.createHTMLDocument()`: an `<html>` tree with `Document`'s
+    // members (`window.rs`).
+    iface(c"", Some(If::Document), Some(On::MadeDoc), None),
     iface(c"Event", None, Some(On::Event), Some(ev::new_event)),
-    iface(c"CustomEvent", Some(If::Event), None, Some(ev::new_event)),
+    iface(
+        c"CustomEvent",
+        Some(If::Event),
+        Some(On::CustomEvent),
+        Some(ev::new_event),
+    ),
     iface(c"UIEvent", Some(If::Event), None, Some(ev::new_event)),
     iface(c"MouseEvent", Some(If::UIEvent), None, Some(ev::new_event)),
     iface(
@@ -997,6 +1073,46 @@ pub(crate) const IFACES: &[Iface] = &[
     iface(c"Blob", None, None, Some(stubs::new_empty)),
     iface(c"File", Some(If::Blob), None, Some(stubs::new_empty)),
     iface(c"ShadowRoot", Some(If::DocumentFragment), None, None),
+    // SVG elements are `HTMLElement`s here; pages test for the name (`instanceof SVGElement`).
+    iface(c"SVGElement", Some(If::Element), None, None),
+    iface(c"MediaQueryList", Some(If::EventTarget), None, None),
+    iface(
+        c"IntersectionObserver",
+        None,
+        Some(On::IntersectionObs),
+        Some(super::observe::new_intersection),
+    ),
+    iface(
+        c"ResizeObserver",
+        None,
+        Some(On::ResizeObs),
+        Some(super::observe::new_resize),
+    ),
+    iface(
+        c"IntersectionObserverEntry",
+        None,
+        Some(On::IntersectionEntry),
+        None,
+    ),
+    iface(c"ResizeObserverEntry", None, None, None),
+    iface(
+        c"MutationObserver",
+        None,
+        Some(On::MutationObs),
+        Some(super::observe::new_mutation),
+    ),
+    iface(
+        c"TextEncoder",
+        None,
+        Some(On::TextEncoder),
+        Some(super::encoding::new_encoder),
+    ),
+    iface(
+        c"TextDecoder",
+        None,
+        Some(On::TextDecoder),
+        Some(super::encoding::new_decoder),
+    ),
 ];
 
 /// `HTMLElement`'s constructor: `super()` of a custom element class.
@@ -1039,6 +1155,26 @@ pub(crate) enum If {
     HTMLButtonElement,
     HTMLOptionElement,
     HTMLAnchorElement,
+    HTMLIFrameElement,
+    HTMLLinkElement,
+    HTMLDivElement,
+    HTMLSpanElement,
+    HTMLParagraphElement,
+    HTMLPreElement,
+    HTMLHeadingElement,
+    HTMLUListElement,
+    HTMLOListElement,
+    HTMLLIElement,
+    HTMLStyleElement,
+    HTMLMetaElement,
+    HTMLBodyElement,
+    HTMLHtmlElement,
+    HTMLHeadElement,
+    HTMLLabelElement,
+    HTMLVideoElement,
+    HTMLCanvasElement,
+    HTMLImageElement,
+    HTMLSourceElement,
     HTMLTemplateElement,
     HTMLDialogElement,
     HTMLTableElement,
@@ -1052,6 +1188,7 @@ pub(crate) enum If {
     Document,
     DocumentFragment,
     ParsedDocument,
+    MadeDocument,
     Event,
     CustomEvent,
     UIEvent,
@@ -1068,9 +1205,18 @@ pub(crate) enum If {
     Blob,
     File,
     ShadowRoot,
+    SVGElement,
+    MediaQueryList,
+    IntersectionObserver,
+    ResizeObserver,
+    IntersectionObserverEntry,
+    ResizeObserverEntry,
+    MutationObserver,
+    TextEncoder,
+    TextDecoder,
 }
 
-const _: () = assert!(IFACES.len() == If::ShadowRoot as usize + 1);
+const _: () = assert!(IFACES.len() == If::TextDecoder as usize + 1);
 
 /// Defines the globals: `window`, `document`, the interfaces, timers, `console`.
 pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
@@ -1160,6 +1306,7 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     // The network objects (chunk 5), whose events inherit from `Event`.
     super::net::install(ctx, shared)?;
     web::install(ctx, shared)?;
+    super::window::install(ctx, shared)?;
     super::wc::install(ctx, shared)?;
     Ok(())
 }
@@ -1326,9 +1473,9 @@ fn add_timer<'js>(ctx: &Ctx<'js>, args: &Argv<'_, 'js>, repeat: bool) -> Result<
         return Ok(Value::new_int(ctx.clone(), 0));
     };
     let entry = Array::new(ctx.clone())?;
-    entry.set(0, f.clone())?;
+    table::put_item(&entry, 0, f.clone().into_value())?;
     for i in 2..args.len() {
-        entry.set(i - 1, args.get(i))?;
+        table::put_item(&entry, i - 1, args.get(i))?;
     }
     schedule(ctx, &s, entry, args.number(1)?.unwrap_or(0.0), repeat)
 }
@@ -1340,11 +1487,11 @@ pub(crate) fn request_frame<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let entry = Array::new(ctx.clone())?;
-    entry.set(0, args.get(0))?;
+    table::put_item(&entry, 0, args.get(0))?;
     schedule(ctx, &*shared(ctx)?, entry, 16.0, false)
 }
 
-fn schedule<'js>(
+pub(crate) fn schedule<'js>(
     ctx: &Ctx<'js>,
     s: &Shared,
     entry: Array<'js>,

@@ -215,8 +215,8 @@ fn forbidden_headers_are_dropped() {
     );
     let r = p.b.net().requests.iter().find(|r| r.url.ends_with("/h"));
     let names: Vec<&str> = r.unwrap().headers.iter().map(|(k, _)| k.as_str()).collect();
-    // The script's `User-Agent` is dropped; the core's own goes out.
-    assert_eq!(names, ["x-ok", "Accept-Encoding", "User-Agent"]);
+    // The script's `User-Agent` is dropped; the core's own goes out, with its `Accept`.
+    assert_eq!(names, ["x-ok", "Accept-Encoding", "User-Agent", "Accept"]);
     let ua = r.unwrap().headers.iter().find(|(k, _)| k == "User-Agent");
     assert_eq!(ua.unwrap().1, embedded_browser::DEFAULT_USER_AGENT);
 }

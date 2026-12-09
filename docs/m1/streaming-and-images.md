@@ -417,6 +417,92 @@ Roadmap node `eng-webp-images`, ADR [0029](../adr/0029-webp-in-the-core.md). Web
 - **Flash** (CI against main `a6436bf`): +98,880 bytes on `p4-function-ev-real`, +108,784 on `s3-real` (docs/plat/firmware-size.md). On by default on every board.
 - **On the P4:** the QEMU HTTPS test (`scripts/qemu-p4-browser.sh`) loads `webp.html` after the dashboard and requires all nine images shown: 3.45 s in QEMU.
 
+## Responsive images (2026-12-09)
+
+`srcset`, `sizes` and `<picture>` were ignored: a page always loaded `src`, often far larger than shown, and never a `<source>`.
+
+- **Where:** in the Blitz fork's `load_image` (`responsive.rs`, ADR 0009 amendment 2026-12-09). Only it knows which node asks for which URL, and it sees every DOM change that should re-select (attributes, `<picture>` children, script-built pictures). The core's request path sees URLs only.
+- **Selection, per the HTML spec:**
+  - The first `<source>` of a `<picture>` whose `media` matches the viewport (stylo's `MediaList`), whose `type` the engine decodes (`load::image_type`: JPEG, WebP, PNG, GIF, SVG with feature `svg`) and whose `srcset` has a candidate. Else the `<img>`'s own `srcset`, plus `src` as `1x` unless the set has a `1x` or uses widths.
+  - Width descriptors become densities through `sizes` (stylo's `SourceSizeList`, `100vw` when absent).
+  - The smallest density that reaches `Config::device_pixel_ratio` (1 on the boards and on the desktop, which paints at scale 1: docs/desktop.md), else the densest.
+  - The image is laid out at its natural size over its density, so a `2x` file fills the box `1x` would.
+- **Re-selection:**
+  - A script's change (`src`, `srcset`, `sizes`, a `<source>`'s attributes, a `<picture>`'s children) always takes the new choice. A late answer for a candidate no longer chosen is dropped, for a plain `src` too.
+  - A viewport or ratio change re-selects too, but keeps a larger image of the same source set while it still covers the display: shrinking never fetches. Growing fetches the larger candidate only when the one shown no longer covers. Another `<source>` (art direction) is always taken.
+  - On the boards that means the on-screen keyboard (a shorter viewport) fetches nothing unless a `sizes` or `media` depends on the viewport's height and wants more pixels.
+- **Scripts:** `img.src`, `img.srcset`, `img.sizes` and `source.srcset`/`sizes`/`media`/`type` are reflected properties now (`embedded-browser-js`, `bind.rs`). Before, `img.src = ...` set a plain JS property, and lazy loaders that set it did nothing.
+- **Images and redirects:** the fork files an image result under the URL it asked for, whatever URL the provider answers with. Before, a redirect's final URL never matched, so a redirected `<img>` stayed empty and a redirect to an undecodable body left it pending forever (tests `a_redirected_image_is_shown`, fork `an_image_answered_from_another_url_is_filed_under_the_one_asked_for`).
+- **Failed images:** a failed image now clears its pending entry. Before, every later request for that URL waited on it forever. A page change that chooses the image again fetches it again; a resize that chooses the same failed candidate does not.
+- **Scripts:** `img.src` returns the absolute URL, and `img.currentSrc` returns the chosen candidate.
+- **Not done:** `sizes="auto"` (falls back to `100vw`), a `<source>`'s `width`/`height`, density for SVG images.
+
+### Measured (eb-desktop, 2026-12-09)
+
+The release desktop build with `--features js,report`, `--no-cache --image-report --wait 6000`, live pages:
+- before: main `34ae375`;
+- after: this branch;
+- before again, right after "after", since live pages drift.
+
+The report counts the image responses below the HTTP cache (their bytes as received) and the core's shown and placeholder images. "Peak" is the counted Rust heap of the whole process (page, scripts, toolbar), so it varies by a few MB from run to run.
+
+| page, config | before: KB, shown + grey, peak MB | after | before again |
+|---|---|---|---|
+| BBC News, P4 (`--p4`, 1024 x 600, ratio 1) | 282, 1 + 21, 27.7 | 288, 1 + 22, 35.2 | 263, 1 + 22, 34.4 |
+| BBC News, desktop 1280 x 800, ratio 1 | 282, 1 + 21, 34.4 | 248, 1 + 22, 37.1 | 263, 1 + 22, 39.4 |
+| BBC News, desktop, ratio 2 (`--scale 2`) | 282, 1 + 21, 29.3 | 864, 1 + 22, 30.2 | 263, 1 + 22, 29.3 |
+| Wikipedia, Rust, P4 | 289, 22 + 0, 32.8 | 293, 22 + 0, 32.5 | 289, 22 + 0, 32.6 |
+| Wikipedia, Rust, desktop, ratio 1 | 290, 22 + 0, 46.9 | 294, 22 + 0, 46.3 | 290, 22 + 0, 46.3 |
+| Wikipedia, Rust, desktop, ratio 2 | 290, 22 + 0, 40.1 | 606, 17 + 5, 40.3 | 290, 22 + 0, 40.8 |
+
+- **BBC:** every photo is a `.jpg.webp` URL, so all stay grey until WebP lands (#159). Only the bytes move.
+  - BBC's lead images carry `sizes="(min-width: 768px) 50vw, 100vw"` over 240w to 1536w candidates, with `src` at 480w; other images on the page carry other `sizes`.
+  - On the P4 that is 512 px, so the 640w file is chosen over the 480w `src`: +25 KB in all against the run after it. At 1280 the total came out 15 KB lower.
+- **Wikipedia:** its `srcset` offers only `1.5x` and `2x`, so at ratio 1 `src` stays. The 4 KB are the footer's two `<picture>` logos: their `media="(min-width: 500px)"` source (an SVG, not drawn without feature `svg`) replaces the compact one, as in browsers.
+- **Ratio 2 (the desktop's zoom; measured, then not adopted: the desktop passes 1):** the desktop's zoom draws CSS pixels 2 x 2 from a raster at scale 1, so the 2x files cost 2-3 times the bytes and look the same. On Wikipedia, 5 of them went over the page's image room and turned grey.
+- **Neither page loads an oversized `src`,** so neither shows the saving that motivated this. The gain is on pages whose `src` is a large default with smaller `srcset` candidates, and in `<picture>` sources the engine can decode. The synthetic `responsive.html` and the tests cover those.
+- **RAM:** within the run-to-run spread on every row. Images are a small part of these pages' peaks.
+
+**BBC again, with WebP decoded (main `ac75c5e` with #159; desktop at ratio 1, 2026-12-09).** Same flags; main, this branch, then main again.
+
+| config | main: KB, shown + grey, peak MB | this branch | main again |
+|---|---|---|---|
+| P4 (`--p4`, 1024 x 600) | 269, 18 + 5, 30.9 | 243, 23 + 0, 31.0 | 269, 19 + 4, 40.2 |
+| desktop 1280 x 800 | 269, 23 + 0, 46.3 | 404, 21 + 2, 47.4 | 269, 23 + 0, 49.0 |
+
+- **On the P4,** the candidates chosen are 10 % fewer bytes than the `src` files, and all 23 images show: the 4-5 that ran out of ledger room before now fit.
+- **At 1280,** `sizes` asks for more than the 480w `src` (50vw is 640 px), so it fetches 50 % more bytes. Two or three images then go grey.
+  - **Cause: the page budget's room.** It is not the first cut's image reserve (`cost::image_reserve`, at most 1 MB). The desktop's `page_heap` of 64 MB holds 32 MB back for `js_heap`, and the 640 x 360 pictures cost about 1.8 MB each at 8 B per pixel.
+  - **Check:** with `--page-heap 96`, or `--js-heap 8`, all 23 show; the reserve is the same in both runs.
+  - **Boards:** unchanged, the P4 shows 23 + 0. Whether the desktop's budget should grow is a desktop setting, not changed here.
+- **Peak:** within the run-to-run spread (main's own two runs differ by 3-9 MB).
+
+### What the cache stores (owner rule)
+
+No reduced or alternate image may be served as another, and no change of a selection or reduction rule may leave stale data.
+
+- **Encoded bytes only.** The HTTP cache (`cache.rs`) stores the response body as received (content coding removed), keyed by URL. Decoded or scaled pixels are never written: B1b's reduced decodes and a selection's size live in RAM only, so decoder, scale and selection rules can change freely. Test `responsive_tests::no_decoded_pixels_are_stored` writes a page with a scaled JPEG, PNGs and a `srcset` at two ratios through a recording store. Every blob must be an entry header or, byte for byte, a body the network served.
+- **A future pixel cache** must key on the URL, the entry's validator (`ETag` or `Last-Modified`), the target size and the decoder's version.
+- **Candidates are URLs,** so separate entries. Test `a_smaller_candidate_after_a_larger_one_is_its_own_entry` covers that the 1x file is fetched after the 2x one was cached, and the 2x one is served again at 2x.
+- **`Vary`, fixed.** Before, "other `Vary` headers are ignored, so a URL maps to one copy": a server varying on `Accept` or a client hint could hand the first variant back forever, for instance after a firmware update starts sending `Accept: image/webp`.
+  - Now an entry stores the value each `Vary`-named request header had (absent as absent). A request whose value differs is a full miss: no validators (a `304` would bless the other variant), no fresh, stale or `allow_stale` copy, no copy on a network failure.
+  - A `304` is applied only to the copy its validators came from, so another variant stored meanwhile is not served.
+  - `User-Agent` and `Accept` are compared at their values on the wire. The wire layer adds both when a request has none (`Accept: */*`, which ureq would otherwise add on its own and the ESP client not). `Accept-Encoding` is not compared, since the body is stored decoded. `Cookie` keeps `Vary: Cookie` uncached.
+  - Review fixes (2026-12-09):
+    - A network failure's stale copy is checked against the request when the failure comes back, not when it was sent: another variant stored meanwhile is not served.
+    - Every `Vary` and `Cache-Control` line counts. A second `Vary: Cookie` or `Vary: *` line, or `no-store`, used to be missed.
+    - A response that came through redirects is stored under its final URL. The hops' `Vary` and status are not seen here, and a temporary redirect that moves was served from the old target.
+      - The URL asked for keeps a body-less redirect record that is never fresh. It is used only offline, on a failure or on `back`, to find the final copy, which keeps an offline boot through `http`→`https` working.
+      - A redirect that now ends in an error drops the old copy.
+      - A `#fragment` the adapter dropped is no redirect.
+    - A 304 whose copy is gone is sent once more without validators, instead of failing. A second 304 to that resend is a failure.
+    - The first `max-age` wins, and one that does not parse makes the response stale.
+    - A body stored already as it is is not written to flash again.
+    Each has a test that failed before the fix.
+  - The header format went to version 2, so version-1 entries (no `Vary` values) read as misses and are replaced.
+  - Test `wire_adds_only_headers_the_cache_compares` fails if the wire layer starts adding a header the cache cannot account for.
+  - No client hints are sent. If any are added (`Sec-CH-Width`, `DPR`), they are request headers like `Accept`, so the same rule covers them (tested with `Sec-CH-Width`).
+
 ## Reproduce
 
 The scratch patches are small and not pushed: flags `--stream-parse`, `--cut-doc` and `--s3` on `heap-cap-page`, a `FileNet` that truncates under `--cut-doc`, and counters for the stop and the placeholders. Pages: the corpus, `heap-cap`'s generated pages, `testpages/fetch.sh` with more `fetch` lines (listed under Measurements). The decoder bench (`imgbench`) uses Wikimedia Commons featured pictures, some resized or re-encoded with Pillow (progressive, Adam7), and a counting allocator.
