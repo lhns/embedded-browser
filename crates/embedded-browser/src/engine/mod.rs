@@ -220,6 +220,13 @@ pub(crate) struct Engine {
     /// it did already in this tick.
     gc_wanted: bool,
     gc_tried: bool,
+    /// The bound on what text typed into a field since the last check lays out
+    /// (`room_for_typing`): the scripts' room leaves it until a check counts the field.
+    typed: usize,
+    /// A field's text changed since the last check (typed, deleted): a check counts the page,
+    /// at most once per `FRAME_MS` of clock after `typed_at` (the last such check).
+    typed_check: bool,
+    typed_at: f64,
     /// The measured-bytes check's state for the current document (ADR 0026).
     heap: measured::Measured,
     start: Instant,
@@ -286,6 +293,9 @@ impl Engine {
             meter: JsMeter::default(),
             gc_wanted: false,
             gc_tried: false,
+            typed: 0,
+            typed_check: false,
+            typed_at: f64::NEG_INFINITY,
             heap: measured::Measured::default(),
             start: Instant::now(),
             renderer: None,
@@ -339,6 +349,13 @@ impl Engine {
         )
     }
 
+    /// A check is due for text typed into a field: `FRAME_MS` of clock after the last one (or
+    /// a clock that went back). Keystrokes between are charged by their bound.
+    pub(super) fn typing_due(&self) -> bool {
+        let since = self.now_ms() - self.typed_at;
+        self.typed_check && !(0.0..FRAME_MS).contains(&since)
+    }
+
     /// An animating document's next frame is due: `FRAME_MS` of clock since its last resolve,
     /// or a clock that went back.
     fn frame_due(&self) -> bool {
@@ -384,7 +401,7 @@ impl Engine {
             self.dirty = true;
         }
         self.gc_tried = false;
-        if self.dirty || self.frame_due() {
+        if self.dirty || self.frame_due() || self.typing_due() {
             self.resolve();
         }
         if std::mem::take(&mut self.gc_wanted) {
@@ -620,6 +637,12 @@ impl Engine {
     #[cfg(test)]
     pub fn ledger_checks(&self) -> &[(usize, usize)] {
         &self.rises
+    }
+
+    /// The bound held for text typed since the last check.
+    #[cfg(test)]
+    pub fn typed_charge(&self) -> usize {
+        self.typed
     }
 
     /// Resolves (restyle and layout) since the engine was made.
