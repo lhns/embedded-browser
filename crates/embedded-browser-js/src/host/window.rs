@@ -120,6 +120,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::MediaList, c"removeListener", 1, remove_listener),
     // ---- Document ----
     Member::get(On::WinDocument, c"currentScript", Read::Js(current_script)),
+    Member::call(On::WinDocument, c"createElementNS", 2, create_element_ns),
     Member::prop(
         On::WinDocument,
         c"cookie",
@@ -144,6 +145,7 @@ pub(crate) const MEMBERS: &[Member] = &[
         Method::StrToList(by_class),
     ),
     // ---- Node ----
+    Member::call(On::WinNode, c"isEqualNode", 1, is_equal_node),
     Member::get(
         On::WinNode,
         c"ownerDocument",
@@ -162,6 +164,77 @@ pub(crate) const MEMBERS: &[Member] = &[
         1,
         Method::StrToList(by_class),
     ),
+    // CSSOM View's geometry from the last layout (as `getBoundingClientRect`): the border box
+    // stands in for the padding and content boxes, the offset parent is the page, and only the
+    // root and the body scroll (with the page).
+    Member::get(
+        On::WinElement,
+        c"offsetWidth",
+        Read::Js(|c, t| geom(c, t, |_, b, _| b.width)),
+    ),
+    Member::get(
+        On::WinElement,
+        c"offsetHeight",
+        Read::Js(|c, t| geom(c, t, |_, b, _| b.height)),
+    ),
+    Member::get(
+        On::WinElement,
+        c"offsetTop",
+        Read::Js(|c, t| geom(c, t, |_, b, _| b.y)),
+    ),
+    Member::get(
+        On::WinElement,
+        c"offsetLeft",
+        Read::Js(|c, t| geom(c, t, |_, b, _| b.x)),
+    ),
+    Member::get(On::WinElement, c"offsetParent", Read::Node(offset_parent)),
+    Member::get(
+        On::WinElement,
+        c"clientWidth",
+        Read::Js(|c, t| geom(c, t, |r, b, v| if r { v.width } else { b.width })),
+    ),
+    Member::get(
+        On::WinElement,
+        c"clientHeight",
+        Read::Js(|c, t| geom(c, t, |r, b, v| if r { v.height } else { b.height })),
+    ),
+    Member::konst(On::WinElement, c"clientTop", 0),
+    Member::konst(On::WinElement, c"clientLeft", 0),
+    Member::get(
+        On::WinElement,
+        c"scrollWidth",
+        Read::Js(|c, t| {
+            geom(
+                c,
+                t,
+                |r, b, v| if r { b.width.max(v.width) } else { b.width },
+            )
+        }),
+    ),
+    Member::get(
+        On::WinElement,
+        c"scrollHeight",
+        Read::Js(|c, t| {
+            geom(
+                c,
+                t,
+                |r, b, v| if r { b.height.max(v.height) } else { b.height },
+            )
+        }),
+    ),
+    Member::prop(
+        On::WinElement,
+        c"scrollTop",
+        Read::Js(|c, t| geom(c, t, |r, _, v| if r { v.y } else { 0.0 })),
+        Write::Js(no_scroll),
+    ),
+    Member::prop(
+        On::WinElement,
+        c"scrollLeft",
+        Read::Js(|c, t| geom(c, t, |r, _, v| if r { v.x } else { 0.0 })),
+        Write::Js(no_scroll),
+    ),
+    Member::get(On::WinElement, c"namespaceURI", Read::Js(namespace)),
     // Elements do not scroll their own content (only the page scrolls): logged stubs.
     Member::method(
         On::WinElement,
@@ -463,7 +536,148 @@ pub(crate) fn with_script<R>(s: &Shared, node: Option<NodeHandle>, f: impl FnOnc
     r
 }
 
+// ---- element geometry ----
+
+/// A number from the element's border box, whether it is the root or the body (which report
+/// the viewport and the page's scroll) and the viewport; rounded as the `offset*` and
+/// `client*` integers are. 0 without a box.
+fn geom<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    f: fn(bool, DomRect, DomRect) -> f32,
+) -> Result<Value<'js>> {
+    let v = bind::on_node(ctx, this, |d, n| {
+        let root = Some(n) == d.document_element() || d.tag(n).as_deref() == Some("body");
+        let b = d.border_box(n).unwrap_or_default();
+        f(root, b, d.viewport().unwrap_or_default())
+    })?
+    .unwrap_or(0.0);
+    Ok(Value::new_number(ctx.clone(), f64::from(v.round())))
+}
+
+/// The body, for any element below it (positions are the page's); `null` for the root and
+/// the body.
+fn offset_parent(d: &dyn Dom, n: NodeHandle) -> Option<NodeHandle> {
+    let body = d.query_selector(d.document(), "body").ok().flatten()?;
+    let mut p = d.parent(n);
+    while let Some(x) = p {
+        if x == body {
+            return Some(body);
+        }
+        p = d.parent(x);
+    }
+    None
+}
+
+/// Setting an element's scroll offset: elements do not scroll here.
+fn no_scroll<'js>(_ctx: &Ctx<'js>, _this: &Value<'js>, _v: Value<'js>) -> Result<()> {
+    Ok(())
+}
+
+const HTML_NS: &str = "http://www.w3.org/1999/xhtml";
+const SVG_NS: &str = "http://www.w3.org/2000/svg";
+const MATH_NS: &str = "http://www.w3.org/1998/Math/MathML";
+
+/// `namespaceURI`: SVG inside `<svg>`, MathML inside `<math>` (up to a `foreignObject`), else
+/// HTML. The DOM keeps no namespace, so it is the HTML parser's rule.
+fn namespace<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let ns = bind::on_node(ctx, this, |d, n| {
+        let mut x = Some(n);
+        while let Some(e) = x {
+            match d.tag(e).as_deref() {
+                Some("svg") => return SVG_NS,
+                Some("math") => return MATH_NS,
+                Some("foreignobject") | Some("foreignObject") if e != n => return HTML_NS,
+                _ => {}
+            }
+            x = d.parent(e);
+        }
+        HTML_NS
+    })?;
+    match ns {
+        Some(ns) => string(ctx, ns),
+        None => Ok(Value::new_null(ctx.clone())),
+    }
+}
+
+/// `createElementNS(ns, name)`: the DOM keeps one kind of element, so the local name, in
+/// lower case for HTML; the namespace shows through `namespaceURI` by where it is put.
+fn create_element_ns<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let ns = args.get(0);
+    let name = args.string(1)?;
+    let local = name.rsplit(':').next().unwrap_or(&name).to_owned();
+    let html = ns.is_null() || ns.is_undefined() || to_string(ns)? == HTML_NS;
+    let local = if html {
+        local.to_ascii_lowercase()
+    } else {
+        local
+    };
+    let s = shared(ctx)?;
+    if html && let Some(v) = super::wc::construct(ctx, &s, &local)? {
+        return Ok(v);
+    }
+    let _ = this;
+    let n = super::dom_api::mutate(ctx, &s, &mut |d| d.create_element(&local).map(Some))?;
+    super::dom_api::created(ctx, &s, n)
+}
+
+/// `isEqualNode(other)`: the same kind, name, attributes (in any order) and text, and equal
+/// children in order.
+fn is_equal_node<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let other = args.get(0);
+    let Some(b) = Wrapper::from_value(&other).ok().and_then(|w| w.borrow().node) else {
+        return Ok(Value::new_bool(ctx.clone(), false));
+    };
+    let eq = bind::on_node(ctx, this, |d, a| equal(d, a, b))?.unwrap_or(false);
+    Ok(Value::new_bool(ctx.clone(), eq))
+}
+
+fn equal(d: &dyn Dom, a: NodeHandle, b: NodeHandle) -> bool {
+    if a == b {
+        return true;
+    }
+    if d.kind(a) != d.kind(b) || d.tag(a) != d.tag(b) {
+        return false;
+    }
+    match d.kind(a) {
+        Some(NodeKind::Text) | Some(NodeKind::Comment) => return d.text(a) == d.text(b),
+        _ => {}
+    }
+    let (mut x, mut y) = (d.attrs(a), d.attrs(b));
+    x.sort();
+    y.sort();
+    if x != y {
+        return false;
+    }
+    let (ca, cb) = (d.children(a), d.children(b));
+    ca.len() == cb.len() && ca.iter().zip(&cb).all(|(&p, &q)| equal(d, p, q))
+}
+
 // ---- performance ----
+
+/// The `PerformanceTiming` names `measure` takes for a mark.
+const NAVIGATION_TIMING: &[&str] = &[
+    "navigationStart",
+    "fetchStart",
+    "requestStart",
+    "responseStart",
+    "responseEnd",
+    "domLoading",
+    "domInteractive",
+    "domContentLoadedEventStart",
+    "domContentLoadedEventEnd",
+    "domComplete",
+    "loadEventStart",
+    "loadEventEnd",
+];
 
 /// The most marks and measures a page keeps; past it the oldest go.
 const MAX_PERF_ENTRIES: u32 = 256;
@@ -536,6 +750,10 @@ fn mark_time(ctx: &Ctx, v: &Value) -> Result<Option<f64>> {
         return Ok(Some(t));
     }
     let name = to_string(v.clone())?;
+    // A Navigation Timing name: the time origin stands in for all of them.
+    if NAVIGATION_TIMING.contains(&name.as_str()) {
+        return Ok(Some(0.0));
+    }
     let list = timeline(ctx, &*shared(ctx)?)?;
     for i in (0..list.len()).rev() {
         let e: Object = list.get(i)?;

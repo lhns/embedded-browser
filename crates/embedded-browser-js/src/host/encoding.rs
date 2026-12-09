@@ -157,10 +157,11 @@ fn decode<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Resul
     }
     let begun = truthy(&table::prop(&data, "s")?);
     let mut keep = 0;
-    if stream && let Err(e) = std::str::from_utf8(&bytes) {
-        if e.error_len().is_none() {
-            keep = bytes.len() - e.valid_up_to();
-        }
+    if stream
+        && let Err(e) = std::str::from_utf8(&bytes)
+        && e.error_len().is_none()
+    {
+        keep = bytes.len() - e.valid_up_to();
     }
     let held = bytes.split_off(bytes.len() - keep);
     match held.is_empty() {

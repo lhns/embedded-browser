@@ -223,11 +223,10 @@ fn element_interfaces_answer_instanceof() {
     );
 }
 
+type CookieBrowser = Browser<FixtureNet, embedded_browser::NoStore, QuickJsHost>;
+
 /// A page whose response sets a script-visible and an `HttpOnly` cookie.
-fn cookie_page() -> (
-    Browser<FixtureNet, embedded_browser::NoStore, QuickJsHost>,
-    Rc<RefCell<Vec<String>>>,
-) {
+fn cookie_page() -> (CookieBrowser, Rc<RefCell<Vec<String>>>) {
     let mut net = FixtureNet::new();
     net.page(
         "http://dev.local/",
@@ -375,4 +374,50 @@ fn dataset_entries_can_be_deleted_and_tested() {
         "{:?}",
         p.lines()
     );
+}
+
+#[test]
+fn element_geometry_namespaces_and_equal_nodes() {
+    let mut p = Page::open(
+        "<body style='margin:0'><div id=a style='width:120.4px;height:30px;margin-top:10px'></div>
+         <svg id=s><g id=g></g><foreignObject><p id=f></p></foreignObject></svg>
+         <ul id=l1><li class=x title=t>1</li></ul><ul id=l2><li title=t class=x>1</li></ul>
+         <ul id=l3><li class=x>2</li></ul><script>0</script></body>",
+    );
+    let got = p.run(
+        "const $ = id => document.getElementById(id), a = $('a'), root = document.documentElement;
+         console.log(a.offsetWidth, a.offsetHeight, a.offsetTop, a.offsetLeft, a.clientWidth,
+                     a.clientTop, a.scrollTop, a.offsetParent === document.body, document.body.offsetParent,
+                     root.clientWidth, root.clientHeight, root.scrollTop);
+         a.scrollTop = 50;
+         console.log(a.scrollTop, a.namespaceURI, $('s').namespaceURI === $('g').namespaceURI,
+                     $('g').namespaceURI, $('f').namespaceURI);
+         const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+         $('s').appendChild(c);
+         const h = document.createElementNS('http://www.w3.org/1999/xhtml', 'DIV');
+         console.log(c.tagName.toLowerCase(), c.namespaceURI, h.tagName, h.namespaceURI);
+         console.log($('l1').isEqualNode($('l1').cloneNode(true)), $('l1').isEqualNode($('l2')), a.isEqualNode(a),
+                     a.isEqualNode(null), $('l1').firstChild.isEqualNode($('l2').firstChild))",
+    );
+    assert_eq!(
+        got,
+        [
+            "120 30 10 0 120 0 0 true null 1024 600 0",
+            "0 http://www.w3.org/1999/xhtml true http://www.w3.org/2000/svg http://www.w3.org/1999/xhtml",
+            "circle http://www.w3.org/2000/svg DIV http://www.w3.org/1999/xhtml",
+            "true false true false true",
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn measure_takes_navigation_timing_names() {
+    let mut p = Page::open("<script>0</script>");
+    let got = p.run(
+        "const m = performance.measure('since', 'navigationStart');
+         console.log(m.startTime, m.duration >= 0)",
+    );
+    assert_eq!(got, ["0 true"], "{:?}", p.lines());
 }

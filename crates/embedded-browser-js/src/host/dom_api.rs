@@ -252,7 +252,11 @@ pub(crate) fn clone_node<'js>(
 }
 
 /// A node JS made: noted for the sweep, and its wrapper.
-fn created<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, node: Option<NodeHandle>) -> Result<Value<'js>> {
+pub(crate) fn created<'js>(
+    ctx: &Ctx<'js>,
+    s: &Rc<Shared>,
+    node: Option<NodeHandle>,
+) -> Result<Value<'js>> {
     if let Some(n) = node {
         note_root(s, n);
     }
