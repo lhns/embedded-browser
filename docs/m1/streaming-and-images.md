@@ -388,13 +388,42 @@ Roadmap node `eng-image-b1b-scaled-decode`. JPEGs that would be a grey placehold
 - **Fixture:** `testpages/jpeg/photo-progressive.jpg` (1280 x 853, 21 KB, synthetic, made once with Pillow): `image`'s encoder is baseline only, and `jpeg-encoder` carries the IJG licence, which `deny.toml` does not allow.
 - **Not measured here:** the fetched APOD and Wikipedia pages (they need the network); the generated rows stand in for them.
 
+## WebP (2026-12-08)
+
+Roadmap node `eng-webp-images`, ADR [0029](../adr/0029-webp-in-the-core.md). WebP was undecodable (the table under B. Measurements): 22 of 23 missing images on a BBC News front page, 9 on react.dev. The core now decodes it with `image-webp` 0.2.5 (`src/webp.rs`), like JPEG, and hands Blitz RGBA through `NetHandler::pixels`. `image`'s `webp` feature stays off.
+
+- **Kinds:** lossy (VP8), lossless (VP8L), alpha (an ALPH plane, raw or compressed, or VP8L's own), and animations: the first frame, still, as GIF.
+- **No scaled decode.** image-webp decodes whole frames only, and VP8 predicts each block from its reconstructed neighbours, so there is no DCT-scaling shortcut as in jpeg-decoder. libwebp's own scaled output decodes each macroblock row in full and resamples it, which saves the full-size buffers but not the decode; image-webp keeps the whole frame. A WebP over `image_pixels` or the ledger's room is a placeholder, as PNG and GIF. A row-wise decode (a fork of image-webp) would let large WebPs show scaled; not planned.
+- **Header:** our own walk of the RIFF chunks (canvas, alpha, animation, the first frame's bitstream and ALPH). The lossy decoder sizes its planes from the VP8 frame header before it compares them with the canvas, so a file whose bitstream size differs from its canvas or animation frame has no header: a placeholder, never an allocation from a lying header.
+- **Charge:** the larger of the raster (8 B per pixel) and the encoded bytes plus the decode peak, from the header. Our RGBA output (allocated once; an RGB image is decoded into its front and expanded in place) plus what image-webp holds at the same time:
+
+  | kind | decoder buffers | measured peak, B per pixel (beside the encoded bytes) | charged |
+  |---|---|---|---|
+  | lossy | YUV planes (384 B per macroblock), the copied partitions | 5.69-5.91 | 5.81-5.92 |
+  | lossy with alpha | planes, and the alpha plane decoded through a 4 B per pixel lossless image | 10.51-10.52 | 10.89-11.00 |
+  | lossless | without alpha an RGBA image copied out (4 B); Huffman groups and transform images (up to 0.12 B) | 8.12-8.35 (4.16 with alpha) | 8.30-9.10 (4.32) |
+  | animated | the canvas (4 B) and the first frame's buffers | 11.0-12.0 | 12.8-14.9 |
+
+  Measured with a counting allocator (release, host) on the fixtures and on 0.5-0.7 MP pictures made with Pillow (libwebp); the test `webp_charge_covers_the_decode` holds every fixture's peak at or under its charge. Fixed parts (32 KB, more for lossless) are charged too. Lossy and lossless photos stay under the raster's 8 B, so only alpha and animations raise the charge above it.
+- **Lossless tables, pre-parsed** (review of PR 159): a lossless stream's entropy image picks up to 65 536 Huffman groups of five tables, read before any pixel. A 1 x 1 VP8L of 164 KB made the decoder hold 27 MB, one of 256 KB with 1024-entry tables 47 MB, against a 0.2 MB charge. `src/webp_lossless.rs` decodes the transforms and the entropy image as image-webp does and sizes every table; the charge includes them (36.7 MB for the first on the host), so such files are placeholders. Compressed ALPH streams are parsed the same way.
+- **Refused before decoding:** VP8 partitions past the chunk (the decoder allocates each at its declared size, up to 16 MB, before reading: a 108-byte file peaked at 16.8 MB); a secondary Huffman table over 4 096 entries (the decoder's `assert!`).
+- **Robustness:** every prefix of every fixture (truncated downloads) gives no header or a decode error, never a panic; crafted headers (canvas over frame, frame off the canvas, an animation without frames, a 2^48-pixel canvas, a chunk size near 4 GB, which stalled the walk on 32-bit targets) are refused or charged without overflow (`image_tests.rs`). A mutation fuzz of 200 000 inputs (`image_tests::webp_fuzz`, host, with catch_unwind; and the same on wasm32-wasip1 under Node) finds no panic and no decode over its charge.
+- **heap-cap** (wasm32, cap 12 MB): new row `heap-cap-webp`, a news front page: a 1000 x 1000 lossy hero, two 800 x 500 lossless pictures with alpha, the badge and the animation from `testpages/webp`, and 14 lossy pictures of 640 x 360, all made by image-webp's encoder. P4: 8.53 MB, 3 shown and 16 grey (the hero takes 8 MB of the ledger, as `heap-cap-photo`'s JPEG did before B1b); S3: 3.40 MB.
+- **Real pages** (fetched 2026-12-09 with `testpages/fetch.sh`, `heap-cap-page`, native; shown + grey):
+  - BBC News front page, 22 WebP of 480 x 270 and a PNG: 20 + 3 at the P4 board's budget (`--page-heap-mb 26`, engine peak 17.8 MB); 3 + 20 at the tool's default 9 MB, where the ledger runs out after three; S3 config 1 + 13.
+  - react.dev, 8 WebP of 800 x 513-735 among 34 images: 30 + 4 at 26 MB, 25 + 9 at 9 MB, S3 15 + 1.
+  Before, none of the WebPs showed. Each 480 x 270 WebP costs about 1 MB in the ledger (8 B per pixel), so pages of many pictures hit the budget, as JPEG pages did before B1b; a scaled WebP decode would need the row-wise decoder above.
+- **Test page:** `testpages/webp.html` and golden `webp`: every kind, alpha over a pattern, a CSS background.
+- **Flash** (CI against main `a6436bf`): +98,880 bytes on `p4-function-ev-real`, +108,784 on `s3-real` (docs/plat/firmware-size.md). On by default on every board.
+- **On the P4:** the QEMU HTTPS test (`scripts/qemu-p4-browser.sh`) loads `webp.html` after the dashboard and requires all nine images shown: 3.45 s in QEMU.
+
 ## Responsive images (2026-12-09)
 
 `srcset`, `sizes` and `<picture>` were ignored: a page always loaded `src`, often far larger than shown, and never a `<source>`.
 
 - **Where:** in the Blitz fork's `load_image` (`responsive.rs`, ADR 0009 amendment 2026-12-09). Only it knows which node asks for which URL, and it sees every DOM change that should re-select (attributes, `<picture>` children, script-built pictures). The core's request path sees URLs only.
 - **Selection, per the HTML spec:**
-  - The first `<source>` of a `<picture>` whose `media` matches the viewport (stylo's `MediaList`), whose `type` the engine decodes (`load::image_type`: JPEG, PNG, GIF, SVG with feature `svg`) and whose `srcset` has a candidate. Else the `<img>`'s own `srcset`, plus `src` as `1x` unless the set has a `1x` or uses widths.
+  - The first `<source>` of a `<picture>` whose `media` matches the viewport (stylo's `MediaList`), whose `type` the engine decodes (`load::image_type`: JPEG, WebP, PNG, GIF, SVG with feature `svg`) and whose `srcset` has a candidate. Else the `<img>`'s own `srcset`, plus `src` as `1x` unless the set has a `1x` or uses widths.
   - Width descriptors become densities through `sizes` (stylo's `SourceSizeList`, `100vw` when absent).
   - The smallest density that reaches `Config::device_pixel_ratio` (1 on the boards and, for now, on the desktop: see docs/desktop.md), else the densest.
   - The image is laid out at its natural size over its density, so a `2x` file fills the box `1x` would.

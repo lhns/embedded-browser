@@ -322,6 +322,6 @@ Date: 2026-11-28
   - `32eba403`: an image with nothing to choose yet (a `<picture>` whose sources do not match, no `src`) keeps its entry, so a viewport change can still give it one.
   - `d61655cf`: a `<source>` without `sizes` takes the `<img>`'s, as the current spec's "update the source set" says (before: `100vw`); removing a responsive `<img>`'s `src` chooses again.
   - `e47342d6`: the late-arrival check compares an absolute `src` as it is. Parsing a `data:` URL again on every arrival cost bigpage's layout step 50 M instructions on the P4 (+31 %, cross-p4 speed gate).
-- **Wiring:** the same pin in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). The core sets `image_types` (what `deliver` and Blitz decode: JPEG, PNG, GIF, SVG with feature `svg`) and the ratio (`Config::device_pixel_ratio`, 1 on the boards).
+- **Wiring:** the same pin in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). The core sets `image_types` (what `deliver` and Blitz decode: JPEG, WebP, PNG, GIF, SVG with feature `svg`) and the ratio (`Config::device_pixel_ratio`, 1 on the boards).
 - **Why in the fork:** only the fork's `load_image` knows which node asks for which URL, and it sees every DOM change that re-selects. The core's request path sees URLs only.
 - **Not done:** `sizes="auto"` (it falls back to `100vw`); a `<source>`'s `width`/`height` as the image's dimension attributes; density for SVG images.

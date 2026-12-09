@@ -69,3 +69,6 @@ data-url = "0.3"
 # (src/jpeg.rs, ADR 0014): jpeg-decoder can decode at reduced size, zune-jpeg cannot.
 image = { version = "0.25", default-features = false, features = ["png", "gif"] }
 jpeg-decoder = { version = "0.3", default-features = false }
+# WebP, lossy and lossless, decoded in the core like JPEG (src/webp.rs). Pure Rust; no scaled
+# decode, so a WebP is shown at full size or as a placeholder.
+image-webp = "0.2.5"

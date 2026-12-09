@@ -3,7 +3,8 @@
 # scripts/build-firmware.sh with BOARD=p4-qemu-browser, after scripts/tls-test-certs.sh wrote the
 # test CA to out/tls, which its sdkconfig adds to the certificate bundle) with QEMU's OpenCores
 # Ethernet, serve testpages/ over HTTP (8000) and HTTPS (8443) with an mDNS responder for
-# eb-test.local in the container, and require that the dashboard loaded over HTTPS and rendered.
+# eb-test.local in the container, and require that the dashboard loaded over HTTPS and rendered,
+# and that the WebP page showed all its images.
 #
 #   scripts/qemu-p4-browser.sh [build-out-dir]   default out/p4-qemu-browser-esp32p4
 #
@@ -58,4 +59,7 @@ tr -d '\r' < /out/serial.log | grep -qxF 'eb: loading https://10.0.2.2:8443/dash
 # A render with more than one colour in the sample (the page, not a blank frame).
 tr -d '\r' < /out/serial.log | grep -qE '^eb: render .* ([2-9]|[1-9][0-9]+) distinct' \
   || { echo "p4 https: no render of the page"; status=1; }
+# testpages/webp.html: nine WebP files (one also a CSS background), decoded by the core on the P4.
+tr -d '\r' < /out/serial.log | grep -qE '^eb: images https://10.0.2.2:8443/webp.html: 9 shown, 0 grey' \
+  || { echo "p4 https: the WebP page's images were not all shown"; status=1; }
 exit $status

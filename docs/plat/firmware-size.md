@@ -207,6 +207,19 @@ By owner decision of 2026-12-08 this replaces the estimate above as the P4's bud
 - **QEMU** (CI `real-p4`, `p4-qemu-browser`): internal RAM 79 KB used of 588 after the TLS fetches; the dashboard loads and renders with the new budget.
 - **Not measured** until a board runs the real image (H1, roadmap `plat-p4-psram-ceiling`): esp-hosted's PSRAM, the frame buffer, the real PSRAM probe. If a board shows less free PSRAM, lower `PAGE_HEAP` by the difference.
 
+## WebP decoder (2026-12-08)
+
+`image-webp` 0.2.5 in the core (ADR 0029), on every board. CI, against main `a6436bf` (bytes):
+
+| image | main | with WebP | delta |
+|---|---|---|---|
+| `p4-function-ev-real` | 9,522,624 | 9,621,504 | +98,880 (96.6 KiB) |
+| `s3-real` | 8,927,072 | 9,035,856 | +108,784 (106.2 KiB) |
+| `s3-qemu-browser` | 7,504,720 | 7,614,960 | +110,240 |
+| `s3-qemu-browser-js` | 8,338,048 | 8,449,232 | +111,184 |
+
+`p4-function-ev` and `-js` do not link the core and are unchanged. Both shipping images stay over 2.9 MiB under 12 MiB. The S3 keeps it on for now; leaving it off there would need a core feature (the owner's call). The P4 QEMU HTTPS test loads `testpages/webp.html` after the dashboard: 9 shown, 0 grey, 3.45 s in QEMU.
+
 ## Rerun
 
 ```sh

@@ -57,6 +57,8 @@ mod script;
 mod strips;
 mod thread_store;
 mod tiered_store;
+mod webp;
+mod webp_lossless;
 mod wire;
 #[cfg(test)]
 use engine::CUT_SHORT_ID;
@@ -109,6 +111,8 @@ mod scroll_tests;
 mod stream_tests;
 #[cfg(all(test, feature = "svg-path", not(feature = "svg")))]
 mod svg_path_tests;
+#[cfg(test)]
+mod testalloc;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
