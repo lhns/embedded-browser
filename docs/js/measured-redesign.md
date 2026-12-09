@@ -1,6 +1,6 @@
 # The measured check, redesigned: the engine's own bytes against what it made
 
-Status: proposal, for review before any code (second revision, after the first design review). Date: 2026-12-09. Builds on ADR 0026 and its amendment of 2026-12-09 (#170).
+Status: proposal, for review before any code (third revision, after the second design review, with the allocator's cost measured). Date: 2026-12-09. Builds on ADR 0026 and its amendment of 2026-12-09 (#170).
 
 ## Why
 
@@ -31,7 +31,7 @@ The reading under main and #170 is all three, as ESP-IDF's total is. Under the c
 
 ## The candidate
 
-### The reading: the engine's Rust bytes, per thread
+### The reading: the engine's Rust bytes
 
 The boards install a counting `#[global_allocator]` over the system allocator, as `embedded-browser-desktop` (`heap.rs`) and `tools/measure` (`alloc.rs`) already do. What it counts:
 - the engine, Blitz and Stylo;
@@ -40,35 +40,43 @@ The boards install a counting `#[global_allocator]` over the system allocator, a
 
 ESP-IDF's C components (Wi-Fi, lwIP, mbedTLS, esp-hosted, drivers) call `malloc` directly and never enter. They are handled by the connection charge and the alarm below.
 
-**Counters per thread, summed at the reading.** Each thread keeps its own counter, written only by that thread with a plain load and store (no read-modify-write); a reading sums the counters of the live threads plus a retired total that a thread adds its counter to when it exits. Cross-thread frees (a body allocated on the network thread, freed on the engine's) cancel in the sum, so the total is exact.
-- **Cost:** a `thread_local!` with a const initializer is a `tp`-relative load on the P4 (RISC-V) and a `THREADPTR` read on the S3 (Xtensa), not a FreeRTOS call. The first revision's cost argument against per-thread counting was wrong. Per-thread counters avoid the S3's lack of an atomic add (`fetch_add` is a `S32C1I` compare-and-swap loop there) on every allocation.
-- **To verify:** that the ESP-IDF Rust targets have `target_thread_local` (static TLS in each task's TLS segment), that the counter needs no lazy init inside the allocator (no recursion), and how the thread registry learns of threads that ESP-IDF tasks start outside Rust's `std::thread`.
-- **Per-thread sums are not used to attribute bytes to threads:** a buffer that moves between threads would leave one counter high and the other low. Only the sum is read.
+**One relaxed atomic counter.** The simplest form, priced first (see [the measurement](#the-allocators-cost-measured)): one `AtomicUsize`, `fetch_add` on a successful alloc, `fetch_sub` on a dealloc. It is exact across threads by construction, so no registry, slots or torn sums.
 - **realloc** counts the change (new size minus old) only when it succeeds; a failed alloc or realloc counts nothing.
-- **Blocks:** the allocator also counts live blocks, so that the reading can add the device allocator's per-block cost (TLSF's header, ESP-IDF's poisoning words when on): `real = bytes + blocks × block_cost`, `block_cost` a board constant (`tools/measure` already prices it as "device" bytes).
+- **Blocks:** a second counter of live blocks, so that the reading adds the device allocator's per-block cost (TLSF's header, ESP-IDF's poisoning words when on): `real = bytes + blocks × block_cost`, `block_cost` a board constant (`tools/measure` already prices it as "device" bytes).
+- **The render's peak** (for the paint, below). Neither ESP-IDF target has `target_thread_local` (measured below), so a per-thread cell is not available without a FreeRTOS call per allocation. Instead the engine sets a flag around a render, and while it is set the allocator keeps the counter's peak (one relaxed load of the flag per allocation otherwise). Other threads' allocations during the render enter that peak, which over-states it, on the safe side; the engine's render is the only large allocator at that time.
+
+**Per-thread counters are not needed:** the single counter passes the speed gates on both chips (below), so there is no registry, no slots and no torn sums to handle.
 
 ### Transients: subtracted where they are held, and outlasted where they are not
 
 A cut is permanent, so no transient may cause one. Three measures, all needed:
-- **Holders report.** The holders of the large transient buffers report the bytes they hold, and the reading subtracts them, as it subtracts the strip cache and the keyboard today: the network layer (queued response bodies and stream chunks not yet delivered), the blob store (a put or compaction in flight), and the image decoder (scratch while a decode runs). Each is one counter its owner keeps; a test checks that each holder's report returns to 0 when idle.
+- **Holders report.** The holders of bytes that are not the page's report what they hold, and the reading subtracts it, as it subtracts the strip cache and the keyboard today:
+  - transient: the network layer (queued response bodies and stream chunks not yet delivered), the blob store (a put or compaction in flight), the image decoder (scratch while a decode runs);
+  - engine-wide and lasting: the store's index, the renderer's scene and scratch and the font and glyph caches, and any source text kept beyond the page (a script's source the store keeps), so that a page is not cut for them.
+
+  A report covers only Rust-allocated bytes (C buffers are not in the reading and must not be subtracted from it), and each byte is released exactly once: the holder keeps it in a guard that adds on creation and subtracts on drop. A test checks that each transient holder's report returns to 0 when idle.
 - **Rise slowly, fall at once.** `under` (below) may fall at any reading. A rise acts in two steps:
   1. at once, only reversibly: the paint waits (the panel keeps its last frame), new subresources and prefetch wait, and script writes are refused;
   2. into a cut only if it is still there at a settled reading: one taken after the tick has delivered nothing, run no decode and has no store operation in flight (or after one more tick when it has).
 
   S7's transient is then gone before it can cut, and S2's under-count is still there and cuts, one tick later, with the paint still held.
+- **A floor for the wait.** A held paint must end: once a cut has left nothing more to remove (the page is down to its note, or the cut search finds no cut point), the paint goes ahead and the alarm (below) takes over. The panel never freezes on a page the cut cannot shrink.
 - **A check when it matters.** A resolve is forced only when `under` rose since the last check (S5): an animating page with a steady `under` keeps #161's frame rule.
+- **Where `under` is read:** at each check before and after a layout, before each host call, and in event dispatch, so a click handler's bytes (S4) reach the scripts' room before the next handler runs.
 
 ### The ledger `under` is taken against
 
 `under = max(0, real − made)`, where `made` is what the estimate says the page's bytes are, never what it holds back:
-- **in `made`:** the style rules, the decoded images, the layout and node slots the last check counted (`laid` and the slab), the script charge (the facade's nodes, text and detached trees), and the live JS bytes (`meter.used()`);
+- **in `made`:** the style rules, the decoded images, the layout and node slots counted by the check before the layout just made (`laid` and the slab: after a layout, `made` includes that layout, as the estimate charged it), the script charge (the facade's nodes, text and detached trees), and the live JS bytes (`meter.used()`);
+- **held images and kept source text:** the image bodies held until the first cut, and the document's or scripts' source text the engine keeps, are either in `made` where the estimate already charges them (the script bytes the JS meter holds) or reported as holders; never neither, or they read as an under-count;
 - **not in `made`:** the stylesheet and image reserves, the JS hold-back (`js.reserve`), the scripts' slack and claim, the typing bound, the note's room, and the connection charge (its bytes are not in `real`). An unused reserve must not hide an under-count, so these stay on the spending side of the budget only.
 
-`under` then enters the ledger as one more term that the existing consumers take as they take any other: the cut's budget is `page_heap − fixed − under`, so a cut gives back the layout's share as now; the scripts' room loses `under`. `cut_at` goes away, and nothing like `cut_freed` or `scripts_missed` is needed: an under-count that a cut removes falls out of `under` at the next reading, and one it cannot remove stays charged once (S1) instead of being taken again at each growth.
+`under` then enters the ledger as one more term that the existing consumers take as they take any other: the cut's budget is `page_heap − fixed − under − paint_headroom`, so a cut gives back the layout's share as now and leaves room for the paint that follows it (without `paint_headroom` here, a page that fits its budget but not its paint would wait for ever); the scripts' room loses `under`. `cut_at` goes away, and nothing like `cut_freed` or `scripts_missed` is needed: an under-count that a cut removes falls out of `under` at the next reading, and one it cannot remove stays charged once (S1) instead of being taken again at each growth.
 
 ### Paint
 
-After the layout fits, the paint can add as much again (a 64 KB field value: 5.3 MB in layout, 5.0 MB more in its first paint) and peaks inside a render (eight fields: 17.5 MB peak against 8.6 MB after). The counting allocator gives the peak directly: it keeps a peak since a mark, so each render records its own peak above the level it started at. Before a paint the check requires `real + paint_headroom ≤ page_heap`, where `paint_headroom` is the most the recent renders peaked above their start (decaying as the layout surprise does, never below 256 KB). Over it, the paint waits and the next check cuts (S2).
+After the layout fits, the paint can add as much again (a 64 KB field value: 5.3 MB in layout, 5.0 MB more in its first paint) and peaks inside a render (eight fields: 17.5 MB peak against 8.6 MB after). The engine thread's peak since a mark (above) gives each render's own peak above the level it started at. Before a paint the check requires `real + paint_headroom ≤ page_heap`, where `paint_headroom` is the most the recent renders peaked above their start, decaying as the layout surprise does. Over it, the paint waits and the next check cuts (S2).
+- **The first paint** has no render to go by: `paint_headroom` starts at the larger of the last layout's surprise and `under` (what the estimate just missed is what the paint will draw), never below 256 KB.
 
 ### Connections in C
 
@@ -78,7 +86,7 @@ mbedTLS, lwIP and esp-hosted allocate per connection outside the count (a TLS se
 
 What the count cannot see stays visible only to ESP-IDF: the allocator's fragmentation beyond the per-block cost, C allocations other than the connections, and internal RAM, which DMA buffers, Wi-Fi and the FreeRTOS stacks need. The alarm is mandatory and per capability:
 - internal RAM's free bytes and largest free block (`MALLOC_CAP_INTERNAL`), and the PSRAM's largest free block;
-- read at each check (not per allocation); the cost of `heap_caps_get_largest_free_block` is to be measured, since it may walk the free lists;
+- the free sizes (`heap_caps_get_free_size`, constant time) at each check; the largest free block (`heap_caps_get_largest_free_block`, which may walk the free lists) only at a low rate (once a second) or when a free size is within a margin of its line;
 - below a board's lines, the engine refuses growth (subresources, script writes, prefetch) and logs it; below the hard line it cuts as an over-budget page would.
 
 ### QuickJS
@@ -87,16 +95,39 @@ The fork's arenas come from the Rust allocator, and `alloc.rs`'s meter counts th
 
 ## Feasibility, to check before building
 
-- **Allocator cost:** cross-p4's instruction count with the allocator on, against the baseline (within its 15 %), and the same on the S3 in QEMU (per-thread counters make the CAS loop moot there; measure to confirm). Parse and style allocate the most.
-- **Per-thread counters on ESP-IDF:** `target_thread_local`, init without recursion, the thread registry (above).
+- **Allocator cost:** measured, below.
 - **The holders' reports:** the list of transient holders is complete when, in `tools/measure`, the reading less the reports minus `made` stays flat across a page's load with nothing under-counted.
 - **`heap_caps_get_largest_free_block`'s cost** at a check.
 - **Per-connection C bytes** on the P4 (esp-hosted) and the S3 (native Wi-Fi), with and without TLS.
 
+## The allocator's cost, measured
+
+Branch `alloc-count-bench` (draft PR #171, not for merge): `boards/count_alloc.rs`, one relaxed `AtomicUsize` (`fetch_add` on a successful alloc, `fetch_sub` on a dealloc, the change on a successful realloc), as the global allocator of the P4 and S3 boards behind a `count-alloc` feature.
+
+- **P4** (cross-p4: QEMU with an instruction count, the speed suite and the JS measurements), against main's run at b12c20e:
+  - load steps: dashboard +0.39 %, article +0.21 %, links +0.34 %, bigpage +0.11 %, textpage +0.29 %;
+  - within them parse at most +0.22 %, style +0.27 %, layout +0.13 % to +0.65 % (+1.6 % on the 6 M-instruction effects layout, 0.1 M);
+  - frames, fills, taps and drags: 0.00 % to +0.09 %;
+  - the JS reload: 30 578 µs against 30 567 (+0.04 %); the JS corpus lines are unchanged;
+  - the speed gate (15 % of the baseline) passes; every step is within 0.7 % of main except the 0.1 M above.
+- **S3** (the S3 browser in QEMU with `-icount shift=0`, so 1 ms of guest time is 1 M instructions; the dashboard from flash):
+
+  | build | load | render |
+  |---|---|---|
+  | plain | 39 M | 342 M |
+  | count-alloc | 39 M | 341 M |
+  | js | 35 M | 341 M |
+  | js, count-alloc | 35 M | 341 M |
+
+  No change at this resolution (1 M instructions, 2.6 % of the load); the S3's `fetch_add` is an `S32C1I` loop, and it does not show.
+- **`rustc --print cfg`:** `riscv32imafc-esp-espidf` (P4) and `xtensa-esp32s3-espidf` (S3) both have `target_has_atomic="32"` and `="ptr"`, and neither has `target_thread_local`.
+
+**Decision:** the single relaxed counter passes the speed gates on both chips. The per-thread design (registry, slots, torn sums, TLS) is dropped; the render's peak is kept as above.
+
 ## Order
 
 1. The scenario suite against main and against #170: record which pass.
-2. The allocator (per-thread counters, blocks) on the P4 and S3 speed builds: the cost.
+2. The allocator's cost: done (above).
 3. The QuickJS cancellation gate and the holders' reports, in `tools/measure`.
 4. An ADR superseding the reading part of ADR 0026 and `cut_at`, once the owner has seen this.
 5. The candidate behind the suite, then heap-cap, the page-gap gate and the HA floors.
