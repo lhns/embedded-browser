@@ -2243,6 +2243,61 @@ fn typing_into_a_text_field_is_charged_and_refused_past_the_budget() {
 }
 
 #[test]
+fn typing_at_the_limit_recovers_after_a_delete() {
+    // A refused keystroke leaves the bound as it was, and a delete gets the field counted
+    // again: typing goes on once there is room.
+    let mut config = Config::default();
+    config.limits.page_heap = 4 << 20;
+    let mut b = with_dom_config(config, "<input id=i><script>s</script>", |_, _| {});
+    tap(&mut b, "i");
+    let len = |b: &B| {
+        b.value(b.element_by_id("i").unwrap())
+            .map_or(0, |v| v.len())
+    };
+    let mut refused = false;
+    for _ in 0..400 {
+        let before = len(&b);
+        b.text_input(&"word ".repeat(40));
+        b.tick();
+        if len(&b) == before {
+            refused = true;
+            break;
+        }
+    }
+    assert!(refused, "the field never filled the page ({} B)", len(&b));
+    let full = len(&b);
+    for _ in 0..200 {
+        b.key(Key::Backspace);
+    }
+    b.tick();
+    b.text_input("x");
+    b.tick();
+    assert_eq!(len(&b), full - 200 + 1);
+}
+
+#[test]
+fn a_keystroke_in_a_long_field_is_charged_what_it_adds() {
+    // The check counted the field's line; a keystroke adds a byte to it, not the line again
+    // (8 KB of it would be 0.6 MB).
+    let page: &'static str = Box::leak(
+        format!(
+            "<input id=i value={}><script>s</script>",
+            "x".repeat(8 << 10)
+        )
+        .into_boxed_str(),
+    );
+    let mut b = with_dom_config(Config::default(), page, |_, _| {});
+    tap(&mut b, "i");
+    b.key(Key::End);
+    b.tick();
+    for _ in 0..5 {
+        b.text_input("y");
+    }
+    let charged = b.engine.typed_charge();
+    assert!(charged < 16 << 10, "{charged}");
+}
+
+#[test]
 fn connected_text_moved_back_and_forth_is_bounded_once() {
     // A reorder moves connected nodes between blocks: their weight is counted already, and
     // the growth they make is charged once per check, however often they move.

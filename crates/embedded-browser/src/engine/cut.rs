@@ -184,6 +184,7 @@ impl Engine {
         let page_heap = self.config.limits.page_heap;
         // The page's measured bytes (ADR 0026), read once per check.
         let real = self.page_bytes();
+        let typed = self.typing_due();
         let (Some(doc), Some(cut)) = (self.doc.as_mut(), self.cut.as_mut()) else {
             return true;
         };
@@ -192,10 +193,14 @@ impl Engine {
         // a late stylesheet) or a delivery (which sets `full`): skip the walk otherwise, unless
         // the measured bytes are over by what a cut can still give back.
         let over = real.is_some_and(|r| self.heap.excess(r, 0, page_heap) > 0);
-        let typed = std::mem::take(&mut self.typed) > 0;
         if !first && !self.full && !over && !typed && !cost::layout_may_change(doc) {
             return true;
         }
+        // This walk counts the fields as they are now.
+        if std::mem::take(&mut self.typed_check) {
+            self.typed_at = now;
+        }
+        self.typed = 0;
         #[cfg(test)]
         {
             self.cut_walks += 1;

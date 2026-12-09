@@ -310,8 +310,8 @@ A text field's editor lays out its value and its placeholder apart from the tree
 
 - **Charged now** (`cost::editor_texts`): each field's value (the editor's text once it has one; before, the `value` attribute or a textarea's text) and its placeholder count as text in a block of their own, painted as one line (`Wrap::No`): the text weight, the drawn glyphs, the longest block, long lines and glyphs, about 175 B a byte. A textarea's children are its initial value and are not laid out, so they no longer count as text of their own.
 - **At the write:** a connected field's `value`, `placeholder`, or a `type` that makes it a text field is bounded (`WriteBound::field`) and refused when it does not fit, before Blitz lays it out.
-- **Typing:** text typed into the focused field is bounded the same way before the editor takes it, held beside the scripts' room until the next check counts the field, and refused (logged, the field unchanged) when it does not fit.
-- Tests: `a_text_fields_value_and_placeholder_are_charged_for_their_layout` (0 B on main above an empty field, now more than 9 MB, parsed and set by scripts, with no rise at the check), `typing_into_a_text_field_is_charged_and_refused_past_the_budget`.
+- **Typing:** text typed into the focused field is bounded the same way before the editor takes it, for what it adds to the field's line (not the line again), and held beside the scripts' room until a check counts the field: at most one check per 16 ms of clock for typing alone, so a burst of keystrokes walks the page once a frame. Typing that does not fit is refused (logged, the field unchanged) after a recount and a collection, as a script's write is; a refusal leaves the bound as it was, and Backspace or Delete in a field gets it counted again, so typing goes on once there is room. A password's bullet counts as a glyph. Removing an `input`'s `type` (which makes it a text field) is bounded too.
+- Tests: `a_text_fields_value_and_placeholder_are_charged_for_their_layout` (0 B on main above an empty field, now more than 2 MB for 16 KB, parsed and set by scripts, with no rise at the check), `typing_into_a_text_field_is_charged_and_refused_past_the_budget`, `typing_at_the_limit_recovers_after_a_delete`, `a_keystroke_in_a_long_field_is_charged_what_it_adds`.
 
 ### The write bound's holes
 
@@ -329,8 +329,7 @@ Measured as the check's count over what the facade held after the script (`Engin
 - **Removals** take off only the text that sat in the parent's block: not text in boxes or hidden elements of their own, nor text the UA sheet hides.
 - **Fragments:** each node is bounded between the siblings it will have, the fragment's other nodes included.
 - **Text written into a field** (a textarea's text) is bounded as the field's, on one line.
-- **Long fields:** after each check a keystroke or a repeated `value` set is bounded for the whole line again (the field's block starts from nothing), so a field near the budget can refuse a keystroke the bytes would take. Conservative, not an under-count.
-- **Still open:** text that sits hidden through a check and is shown by a later style change is charged at the next check, before its layout, as a late stylesheet is (no byte overshoot; the scripts' room holds it until then).
+- **Still open:** hidden text that a check passed over and a script then moves into a shown block is bounded as connected text that moves (its block's growth, long lines, glyphs) without its text weight and drawn glyphs, 47 B a byte, which the next check counts before its layout. A placeholder is bounded in its field's font, not its `::placeholder` style's (a different font there is counted at the next check, before its layout). Text that sits hidden through a check and is shown by a later style change is charged at the next check, before its layout, as a late stylesheet is (no byte overshoot; the scripts' room holds it until then).
 
 ### The sweep and the gate
 

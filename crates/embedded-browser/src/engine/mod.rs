@@ -42,6 +42,9 @@ use crate::pixel::PanelPixel;
 use crate::script::{JsMeter, LogLine, ScriptHost};
 use crate::{Config, LoadStatus, Rect};
 
+/// The least clock between two checks that only count typed text: a 60 Hz frame.
+const TYPED_MS: f64 = 16.0;
+
 mod cut;
 mod damage;
 mod host;
@@ -204,8 +207,12 @@ pub(crate) struct Engine {
     gc_wanted: bool,
     gc_tried: bool,
     /// The bound on what text typed into a field since the last check lays out
-    /// (`room_for_typing`): the next check counts the page, and the scripts' room leaves it.
+    /// (`room_for_typing`): the scripts' room leaves it until a check counts the field.
     typed: usize,
+    /// A field's text changed since the last check (typed, deleted): a check counts the page,
+    /// at most once per `TYPED_MS` of clock after `typed_at` (the last such check).
+    typed_check: bool,
+    typed_at: f64,
     /// The measured-bytes check's state for the current document (ADR 0026).
     heap: measured::Measured,
     start: Instant,
@@ -267,6 +274,8 @@ impl Engine {
             gc_wanted: false,
             gc_tried: false,
             typed: 0,
+            typed_check: false,
+            typed_at: f64::NEG_INFINITY,
             heap: measured::Measured::default(),
             start: Instant::now(),
             renderer: None,
@@ -319,6 +328,13 @@ impl Engine {
         )
     }
 
+    /// A check is due for text typed into a field: `TYPED_MS` of clock after the last one (or
+    /// a clock that went back). Keystrokes between are charged by their bound.
+    pub(super) fn typing_due(&self) -> bool {
+        let since = self.now_ms() - self.typed_at;
+        self.typed_check && !(0.0..TYPED_MS).contains(&since)
+    }
+
     pub fn tick<H: ScriptHost, P: PanelPixel>(
         &mut self,
         net: &mut dyn EngineNet,
@@ -357,7 +373,7 @@ impl Engine {
             self.dirty = true;
         }
         self.gc_tried = false;
-        if self.dirty {
+        if self.dirty || self.typing_due() {
             self.resolve();
         }
         if std::mem::take(&mut self.gc_wanted) {
@@ -564,6 +580,12 @@ impl Engine {
     #[cfg(test)]
     pub fn ledger_checks(&self) -> &[(usize, usize)] {
         &self.rises
+    }
+
+    /// The bound held for text typed since the last check.
+    #[cfg(test)]
+    pub fn typed_charge(&self) -> usize {
+        self.typed
     }
 
     /// Whether the cut check walked the tree since the last call; `reset` starts counting.

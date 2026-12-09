@@ -699,7 +699,7 @@ impl DomFacade<'_> {
     /// lowers the total (the running count is an upper bound, and lowering the page's terms
     /// under JS bytes already taken would pass the budget).
     /// Returns whether the recount was taken.
-    fn settle(&mut self) -> bool {
+    pub(crate) fn settle(&mut self) -> bool {
         self.settle_with(0)
     }
 
@@ -1032,7 +1032,8 @@ impl DomFacade<'_> {
     /// element `id` to `value` makes its text field lay out: Blitz lays a field's `value` out
     /// as it is set, inside the script's call; the placeholder and a `type` that makes a text
     /// field are laid out after the next check.
-    fn field_bound(&mut self, id: NodeId, name: &str, value: &str) -> usize {
+    /// `value` is `None` for a removal (which a `type` makes a text field too).
+    fn field_bound(&mut self, id: NodeId, name: &str, value: Option<&str>) -> usize {
         let Some(node) = self.doc.get_node(id) else {
             return 0;
         };
@@ -1048,19 +1049,20 @@ impl DomFacade<'_> {
                 if multiline && e.text_input_data().is_none() {
                     return 0;
                 }
-                bound.field(self.doc, id, value, old.len(), false)
+                let value = value.unwrap_or("");
+                bound.field(self.doc, id, value, (old.len(), value.len()), false)
             }
             "placeholder" if field => {
                 let old = e.attr(local_name!("placeholder")).map_or(0, str::len);
-                bound.field(self.doc, id, value, old, true)
+                let value = value.unwrap_or("");
+                bound.field(self.doc, id, value, (old, value.len()), true)
             }
             "type"
-                if !field
-                    && e.name.local == local_name!("input")
-                    && cost::is_text_type(Some(value)) =>
+                if !field && e.name.local == local_name!("input") && cost::is_text_type(value) =>
             {
                 let (v, p, _) = cost::editor_texts(node);
-                bound.field(self.doc, id, &v, 0, false) + bound.field(self.doc, id, p, 0, true)
+                bound.field(self.doc, id, &v, (0, v.len()), false)
+                    + bound.field(self.doc, id, p, (0, p.len()), true)
             }
             _ => 0,
         }
@@ -1416,7 +1418,7 @@ impl Dom for DomFacade<'_> {
         };
         // A text field lays out its value at once, and its placeholder (`field_bound`).
         let laid = if self.connected(id) {
-            self.field_bound(id, name, value)
+            self.field_bound(id, name, Some(value))
         } else {
             0
         };
@@ -1451,6 +1453,15 @@ impl Dom for DomFacade<'_> {
         };
         let id = id_of(node);
         let _ = self.charge_written(id, old.len() + name.len(), 0);
+        // Without a `type` an `input` is a text field: its editor lays out after the next
+        // check, which counts it; until then the bound holds it (a removal is not refused).
+        if self.connected(id) {
+            let laid = self.field_bound(id, name, None);
+            if laid > 0 {
+                self.st.fresh += laid;
+                self.sync();
+            }
+        }
         self.doc.mutate().clear_attribute(id, qual(name));
         self.st.mutated = true;
     }

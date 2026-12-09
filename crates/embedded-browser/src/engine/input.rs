@@ -371,7 +371,7 @@ impl Engine {
         host: &mut H,
         text: &str,
     ) {
-        if !self.room_for_typing(text) {
+        if !self.room_for_typing(host, text) {
             self.log(
                 crate::script::LogLevel::Warn,
                 "typing refused, page heap exhausted",
@@ -388,9 +388,33 @@ impl Engine {
     }
 
     /// A text field lays out what is typed into it at once, before the next check: a bound on
-    /// its layout (`cost::WriteBound::field`) is charged until that check counts the field
-    /// (`typed`), and typing that does not fit beside the page and the scripts is refused.
-    fn room_for_typing(&mut self, text: &str) -> bool {
+    /// its layout (`cost::WriteBound::field`) is charged until a check counts the field
+    /// (`typed`). Typing that does not fit beside the page and the scripts is refused, after a
+    /// recount and a collection as a script's write is.
+    fn room_for_typing<H: ScriptHost>(&mut self, host: &mut H, text: &str) -> bool {
+        if self.typing_fits(text) {
+            return true;
+        }
+        let room = self.script_room();
+        if let Some(doc) = self.doc.as_mut() {
+            self.js.dom.room = room;
+            let mut dom = dom::DomFacade {
+                doc,
+                st: &mut self.js.dom,
+                loads: &self.queue,
+            };
+            dom.settle();
+            self.after_host();
+        }
+        if self.js.ran {
+            host.gc();
+        }
+        self.typing_fits(text)
+    }
+
+    /// Whether `text` typed into the focused field fits; charges its bound if it does. True
+    /// when no field has focus.
+    fn typing_fits(&mut self, text: &str) -> bool {
         let room = self.script_room();
         let Some(doc) = self.doc.as_ref() else {
             return true;
@@ -401,22 +425,36 @@ impl Engine {
         let Some(node) = doc.get_node(id).filter(|n| crate::cost::is_editor(n)) else {
             return true;
         };
-        let (old, _, _) = crate::cost::editor_texts(node);
+        let old = crate::cost::editor_texts(node).0.len();
         let st = &mut self.js.dom;
-        let bound = st
-            .bound
-            .field(doc, id, &(old.clone() + text), old.len(), false);
+        // A refusal leaves the bound as it was, so that the next keystroke is charged as this
+        // one would have been, not the whole field again.
+        let before = st.bound.clone();
+        let bound = (st.bound).field(doc, id, text, (old, old + text.len()), false);
         let scripts = if self.js.ran {
             st.charge() + st.claim(self.meter.used())
         } else {
             0
         };
         if scripts + bound > room {
-            st.bound.forget();
+            st.bound = before;
             return false;
         }
         self.typed += bound;
+        self.typed_check = true;
         true
+    }
+
+    /// A field's text that a key deletes is counted by the next check, as typed text is, so
+    /// that typing after it is charged against what is left.
+    fn deleting(&mut self, key: Key) {
+        let Some(doc) = self.doc.as_ref() else { return };
+        let field = (doc.get_focussed_node_id())
+            .and_then(|id| doc.get_node(id))
+            .is_some_and(crate::cost::is_editor);
+        if field && matches!(key, Key::Backspace | Key::Delete) {
+            self.typed_check = true;
+        }
     }
 
     pub fn key<H: ScriptHost>(
@@ -448,6 +486,7 @@ impl Engine {
             state: KeyState::Pressed,
             text: None,
         };
+        self.deleting(key);
         let implicit = (key == Key::Enter)
             .then(|| self.doc.as_ref().and_then(implicit_submission))
             .flatten();

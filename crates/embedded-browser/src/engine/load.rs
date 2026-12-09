@@ -439,6 +439,8 @@ impl Engine {
         lock(&self.nav).clear();
         self.subresources = 0;
         self.dirty = true;
+        self.typed = 0;
+        self.typed_check = false;
         self.full = true;
         self.damage.clear();
         self.bounds = Bounds::default();

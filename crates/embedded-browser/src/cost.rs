@@ -307,6 +307,11 @@ pub(crate) fn is_editor(node: &Node) -> bool {
     e.name.local == local_name!("input") && is_text_type(e.attr(local_name!("type")))
 }
 
+fn is_password(node: &Node) -> bool {
+    node.element_data()
+        .is_some_and(|e| e.attr(blitz_dom::local_name!("type")) == Some("password"))
+}
+
 /// Whether an `input` of this `type` is a text field.
 pub(crate) fn is_text_type(t: Option<&str>) -> bool {
     matches!(
@@ -321,16 +326,17 @@ pub(crate) fn is_text_type(t: Option<&str>) -> bool {
 /// out both, the placeholder while the value is empty and after. A single-line field never
 /// wraps; a textarea's 64 KB of words held as much as a field's 64 KB word on wasm32 (10.7
 /// against 10.3 MB, `measure page-gap`): its paint is not culled by line either.
-pub(crate) fn editor_texts(node: &Node) -> (String, &str, bool) {
+pub(crate) fn editor_texts(node: &Node) -> (std::borrow::Cow<'_, str>, &str, bool) {
     use blitz_dom::local_name;
+    use std::borrow::Cow;
     let Some(e) = node.element_data() else {
-        return (String::new(), "", false);
+        return (Cow::Borrowed(""), "", false);
     };
     let multiline = e.name.local == local_name!("textarea");
     let value = match e.text_input_data() {
-        Some(t) => t.editor.text().to_string(),
-        None if multiline => node.text_content(),
-        None => e.attr(local_name!("value")).unwrap_or("").to_owned(),
+        Some(t) => Cow::Borrowed(t.editor.raw_text()),
+        None if multiline => Cow::Owned(node.text_content()),
+        None => Cow::Borrowed(e.attr(local_name!("value")).unwrap_or("")),
     };
     let placeholder = e.attr(local_name!("placeholder")).unwrap_or("");
     (value, placeholder, multiline)
@@ -853,12 +859,16 @@ fn count<const SHADOW: bool, const TEXT: bool>(
         font_addr,
     };
     if let Some((value, placeholder, _)) = &editor {
-        for text in [value.as_str(), placeholder] {
+        for text in [value.as_ref(), placeholder] {
             if !text.is_empty() {
                 let block = blocks.open(false);
                 (c.longest_block, c.long_lines) = blocks.add(block, text.as_bytes(), Wrap::No);
                 blocks.glyphs(c, font, text);
             }
+        }
+        // A password shows a bullet per character.
+        if is_password(node) && !value.is_empty() {
+            blocks.glyphs(c, font, "\u{2022}");
         }
     }
     (kids, inner)
@@ -1343,7 +1353,7 @@ pub(crate) type FontGlyphs = IdMap<u64, Glyphs>;
 /// Where the text sits comes from its nearest styled ancestor: elements inserted since the
 /// last style pass have no styles yet, so a font or `white-space` their own styles give their
 /// text is seen only at the next check.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct WriteBound {
     /// Bytes each block (its box-making element) grew by since the reset, less what left it,
     /// and the most any grew.
@@ -1532,8 +1542,8 @@ impl WriteBound {
             }
             if is_editor(node) {
                 let (value, placeholder, _) = editor_texts(node);
-                let b = self.field(doc, id, &value, 0, false)
-                    + self.field(doc, id, placeholder, 0, true);
+                let b = self.field(doc, id, &value, (0, value.len()), false)
+                    + self.field(doc, id, placeholder, (0, placeholder.len()), true);
                 let w = if counted {
                     weight(value.len() + placeholder.len())
                 } else {
@@ -1556,24 +1566,62 @@ impl WriteBound {
         total
     }
 
-    /// The bound for a text field's `text` (its value, or its placeholder if `placeholder`) in
-    /// place of `old` bytes of it: its editor lays it out apart from the tree (`editor_texts`),
-    /// in a block of its own, painted as one line (`editor_texts`).
+    /// The bound for a text field's text (its value, or its placeholder if `placeholder`)
+    /// going from `old` bytes to `new`, `added` among them (whose glyphs may be new): its
+    /// editor lays it out apart from the tree, in a block of its own, painted as one line
+    /// (`editor_texts`). Only what the line grew is charged: the check counted the rest.
     pub fn field(
         &mut self,
         doc: &BaseDocument,
         field: NodeId,
-        text: &str,
-        old: usize,
+        added: &str,
+        (old, new): (usize, usize),
         placeholder: bool,
     ) -> usize {
-        let Some(mut ctx) = Self::context(doc, field) else {
+        let Some(ctx) = Self::context(doc, field) else {
             return 0;
         };
-        ctx.block = Some(field);
-        ctx.wrap = Wrap::No;
-        let delta = text.len() as isize - old as isize;
-        self.bytes(&ctx, text, delta, 0, 0, (!placeholder).then_some(field))
+        let line = |n: usize| if n > LONG_LINE_FROM { n } else { 0 };
+        let long = if placeholder || line(new) == 0 {
+            line(new).saturating_sub(line(old))
+        } else {
+            // Keyed by the field, from its line at the check: keystrokes add up to the growth.
+            let seen = self.lines.entry(field).or_insert(line(old));
+            let more = line(new).saturating_sub(*seen);
+            *seen = (*seen).max(line(new));
+            more
+        };
+        let delta = new as isize - old as isize;
+        weight(delta.max(0) as usize)
+            .saturating_add(self.grow(Some(field), delta))
+            .saturating_add(LONG_LINE.saturating_mul(long))
+            .saturating_add(self.new_glyphs(ctx.font, added))
+    }
+
+    /// `block` grew by `delta` bytes: the longest block's growth, charged as the most any one
+    /// block grew.
+    fn grow(&mut self, block: Option<NodeId>, delta: isize) -> usize {
+        let most = self.most;
+        let b = self.block(block);
+        *b = b.saturating_add(delta);
+        let b = *b;
+        if b <= most {
+            return 0;
+        }
+        self.most = b;
+        LONGEST_BLOCK.saturating_mul(b.abs_diff(most))
+    }
+
+    /// The glyphs `text` adds to font `font`, and the raster base if the page showed none.
+    fn new_glyphs(&mut self, font: Option<u64>, text: &str) -> usize {
+        let Some(key) = font else { return 0 };
+        let new = self.fonts.entry(key).or_default().add(text);
+        if new == 0 {
+            return 0;
+        }
+        let base = if self.glyphs { 0 } else { RASTER };
+        self.glyphs = true;
+        GLYPH.saturating_mul(new) + base
     }
 
     /// `text`, which made its block `delta` bytes longer, between runs of `left` and `right`
@@ -1587,16 +1635,7 @@ impl WriteBound {
         right: usize,
         node: Option<NodeId>,
     ) -> usize {
-        let mut bound = weight(delta.max(0) as usize);
-        // The longest block grows by at most what the block that grew most got.
-        let most = self.most;
-        let block = self.block(ctx.block);
-        *block = block.saturating_add(delta);
-        let block = *block;
-        if block > most {
-            bound = bound.saturating_add(LONGEST_BLOCK.saturating_mul(block.abs_diff(most)));
-            self.most = block;
-        }
+        let bound = weight(delta.max(0) as usize).saturating_add(self.grow(ctx.block, delta));
         let long = long_bytes(text.as_bytes(), ctx.wrap, left, right);
         let long = match node {
             // Only nodes in long lines get an entry: a flood of short text nodes would hold
@@ -1609,16 +1648,9 @@ impl WriteBound {
             }
             _ => long,
         };
-        bound = bound.saturating_add(LONG_LINE.saturating_mul(long));
-        if let Some(key) = ctx.font {
-            let new = self.fonts.entry(key).or_default().add(text);
-            if new > 0 {
-                let base = if self.glyphs { 0 } else { RASTER };
-                bound = bound.saturating_add(GLYPH.saturating_mul(new) + base);
-                self.glyphs = true;
-            }
-        }
         bound
+            .saturating_add(LONG_LINE.saturating_mul(long))
+            .saturating_add(self.new_glyphs(ctx.font, text))
     }
 }
 
