@@ -475,3 +475,20 @@ fn base_uri_origin_name_and_scripts() {
         p.lines()
     );
 }
+
+#[test]
+fn create_html_document_makes_a_detached_tree_for_jquery() {
+    let mut p = Page::open("<p id=x>x</p><script>0</script>");
+    let got = p.run(
+        "const doc = document.implementation.createHTMLDocument('t');
+         const body = doc.body;
+         body.innerHTML = '<form></form><form></form>';
+         const el = doc.createElement('base');
+         doc.head.appendChild(el);
+         console.log(body.childNodes.length, doc.head.firstChild.tagName, doc.title === undefined ? 'u' : 'd',
+                     doc.documentElement === doc, doc.head.children.length,
+                     document.getElementsByTagName('form').length, document.implementation === document.implementation,
+                     document.implementation.hasFeature())",
+    );
+    assert_eq!(got, ["2 TITLE d true 2 0 true true"], "{:?}", p.lines());
+}

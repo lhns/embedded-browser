@@ -139,6 +139,7 @@ pub(crate) const MEMBERS: &[Member] = &[
         Read::List(|d, n| by_tag(d, n, "script").unwrap_or_default()),
     ),
     Member::call(On::WinDocument, c"createEvent", 1, events::create_event),
+    Member::get(On::WinDocument, c"implementation", Read::Js(implementation)),
     Member::prop(
         On::WinDocument,
         c"cookie",
@@ -277,6 +278,22 @@ pub(crate) const MEMBERS: &[Member] = &[
         c"initCustomEvent",
         1,
         events::init_custom_event,
+    ),
+    // ---- DOMImplementation and the documents it makes ----
+    Member::call(On::DomImpl, c"createHTMLDocument", 0, create_html_document),
+    Member::call(On::DomImpl, c"hasFeature", 0, |c, _, _| {
+        Ok(Value::new_bool(c.clone(), true))
+    }),
+    Member::get(On::MadeDoc, c"documentElement", Read::Node(|_, n| Some(n))),
+    Member::get(
+        On::MadeDoc,
+        c"head",
+        Read::Node(|d, n| child_tag(d, n, "head")),
+    ),
+    Member::get(
+        On::MadeDoc,
+        c"body",
+        Read::Node(|d, n| child_tag(d, n, "body")),
     ),
     // ---- performance: the user timing marks and measures ----
     Member::call(On::Performance, c"mark", 1, mark),
@@ -559,6 +576,61 @@ pub(crate) fn with_script<R>(s: &Shared, node: Option<NodeHandle>, f: impl FnOnc
     let r = f();
     s.current_script.set(before);
     r
+}
+
+// ---- document.implementation ----
+
+/// `document.implementation`, made on first use and kept on the document's wrapper.
+fn implementation<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let w = Wrapper::from_value(this).map_err(|_| Exception::throw_type(ctx, "not a Document"))?;
+    let data = events::data(ctx, &w)?;
+    let v = table::prop(&data, "impl")?;
+    if v.is_object() {
+        return Ok(v);
+    }
+    let o = Object::new(ctx.clone())?;
+    table::install(ctx, &o, On::DomImpl)?;
+    table::put(&data, "impl", o.clone().into_value())?;
+    Ok(o.into_value())
+}
+
+/// `createHTMLDocument(title)`: a detached `<html>` with a head (and its title) and a body. The
+/// DOM has one document, so this is an element tree whose wrapper has `Document`'s members;
+/// what it makes (`createElement`) belongs to the page's document.
+fn create_html_document<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let title = match args.get(0) {
+        v if v.is_undefined() => None,
+        v => Some(to_string(v)?),
+    };
+    let html = super::dom_api::mutate(ctx, &s, &mut |d| {
+        let html = d.create_element("html")?;
+        let head = d.create_element("head")?;
+        let body = d.create_element("body")?;
+        d.insert_before(html, head, None)?;
+        d.insert_before(html, body, None)?;
+        if let Some(t) = &title {
+            let el = d.create_element("title")?;
+            let text = d.create_text(t)?;
+            d.insert_before(el, text, None)?;
+            d.insert_before(head, el, None)?;
+        }
+        Ok(Some(html))
+    })?;
+    let html = html.ok_or_else(|| Exception::throw_internal(ctx, "no document"))?;
+    node::note_root(&s, html);
+    let proto = node::proto(ctx, &s, If::MadeDocument)?;
+    Ok(node::wrapper(ctx, &s, html, None, proto, false)?.into_value())
+}
+
+fn child_tag(d: &dyn Dom, n: NodeHandle, tag: &str) -> Option<NodeHandle> {
+    d.children(n)
+        .into_iter()
+        .find(|&c| d.tag(c).as_deref() == Some(tag))
 }
 
 // ---- window.name, baseURI ----

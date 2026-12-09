@@ -265,6 +265,8 @@ pub(crate) enum On {
     WinNode,
     WinElement,
     WinCharData,
+    MadeDoc,
+    DomImpl,
     CustomEvent,
     Performance,
     // The layout observers (`observe.rs`).
@@ -992,6 +994,9 @@ pub(crate) const IFACES: &[Iface] = &[
         Some(api::new_fragment),
     ),
     iface(c"", Some(If::DocumentFragment), Some(On::ParsedDoc), None),
+    // `document.implementation.createHTMLDocument()`: an `<html>` tree with `Document`'s
+    // members (`window.rs`).
+    iface(c"", Some(If::Document), Some(On::MadeDoc), None),
     iface(c"Event", None, Some(On::Event), Some(ev::new_event)),
     iface(
         c"CustomEvent",
@@ -1147,6 +1152,7 @@ pub(crate) enum If {
     Document,
     DocumentFragment,
     ParsedDocument,
+    MadeDocument,
     Event,
     CustomEvent,
     UIEvent,
