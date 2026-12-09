@@ -408,6 +408,10 @@ Roadmap node `eng-webp-images`, ADR [0028](../adr/0028-webp-in-the-core.md). Web
 - **Not charged:** a lossless image's Huffman tables beyond what its size predicts. Up to 65 536 groups of five tables are possible; encoders use a handful. A crafted file could hold more than charged.
 - **Robustness:** every prefix of every fixture (truncated downloads) gives no header or a decode error, never a panic; crafted headers (canvas over frame, frame off the canvas, an animation without frames, a 2^48-pixel canvas) are refused or charged without overflow (`image_tests.rs`).
 - **heap-cap** (wasm32, cap 12 MB): new row `heap-cap-webp`, a news front page: a 1000 x 1000 lossy hero, two 800 x 500 lossless pictures with alpha, the badge and the animation from `testpages/webp`, and 14 lossy pictures of 640 x 360, all made by image-webp's encoder. P4: 8.53 MB, 3 shown and 16 grey (the hero takes 8 MB of the ledger, as `heap-cap-photo`'s JPEG did before B1b); S3: 3.40 MB.
+- **Real pages** (fetched 2026-12-09 with `testpages/fetch.sh`, `heap-cap-page`, native; shown + grey):
+  - BBC News front page, 22 WebP of 480 x 270 and a PNG: 20 + 3 at the P4 board's budget (`--page-heap-mb 26`, engine peak 17.8 MB); 3 + 20 at the tool's default 9 MB, where the ledger runs out after three; S3 config 1 + 13.
+  - react.dev, 8 WebP of 800 x 513-735 among 34 images: 30 + 4 at 26 MB, 25 + 9 at 9 MB, S3 15 + 1.
+  Before, none of the WebPs showed. Each 480 x 270 WebP costs about 1 MB in the ledger (8 B per pixel), so pages of many pictures hit the budget, as JPEG pages did before B1b; a scaled WebP decode would need the row-wise decoder above.
 - **Test page:** `testpages/webp.html` and golden `webp`: every kind, alpha over a pattern, a CSS background.
 - **Flash** (CI against main `a6436bf`): +98,880 bytes on `p4-function-ev-real`, +108,784 on `s3-real` (docs/plat/firmware-size.md). On by default on every board.
 - **On the P4:** the QEMU HTTPS test (`scripts/qemu-p4-browser.sh`) loads `webp.html` after the dashboard and requires all nine images shown: 3.45 s in QEMU.

@@ -506,6 +506,25 @@ fn webp_headers_that_lie_are_refused() {
     assert!(h.decode_peak() as u64 >= 1 << 40);
     assert_eq!(image_plan(&huge, &limits, usize::MAX, 1024), None);
     assert!(webp::header(&anim(16, 16, 0)).is_some());
+    // An animation frame's ALPH is followed by the bitstream the decoder takes, whatever its
+    // FourCC: a large VP8 frame hidden in another chunk, before the right-sized one.
+    let mut hidden = Vec::new();
+    for (fourcc, data) in [
+        (b"ALPH", [vec![0], vec![0; 16 * 16]].concat()),
+        (b"JUNK", vp8(16_000, 16_000)),
+        (b"VP8 ", vp8(16, 16)),
+    ] {
+        hidden.extend_from_slice(fourcc);
+        hidden.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        hidden.extend_from_slice(&data);
+    }
+    let frame_head = [0, 0, 0, 0, 0, 0, 15, 0, 0, 15, 0, 0, 0, 0, 0, 0];
+    let hidden = riff(&[
+        (b"VP8X", vp8x(0x12, 16, 16)),
+        (b"ANIM", vec![0; 6]),
+        (b"ANMF", [frame_head.to_vec(), hidden].concat()),
+    ]);
+    assert_eq!(webp::header(&hidden), None);
     // Animated, but no frame.
     let empty = riff(&[(b"VP8X", vp8x(0x02, 16, 16)), (b"ANIM", vec![0; 6])]);
     assert_eq!(webp::header(&empty), None);

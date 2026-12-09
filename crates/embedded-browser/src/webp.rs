@@ -131,9 +131,20 @@ fn bitstream(fourcc: &[u8], body: &[u8]) -> Option<(u32, u32, bool)> {
 
 /// The frame whose chunks are `inner` (a still image's after VP8X, or an ANMF's payload after
 /// its 16-byte frame header): its ALPH and its bitstream, which must be `width` x `height`.
-fn frame(inner: &[u8], width: u32, height: u32) -> Option<Frame> {
+/// In an animation frame the decoder takes the chunk after an ALPH as the bitstream whatever
+/// its FourCC, so there (`strict`) the frame must be VP8L, VP8, or ALPH then VP8, nothing else
+/// first. A still image's chunks are looked up by FourCC, so others may come between.
+fn frame(inner: &[u8], width: u32, height: u32, strict: bool) -> Option<Frame> {
     let mut alph = None;
     for (fourcc, body) in chunks(inner) {
+        if strict
+            && !matches!(
+                (alph.is_some(), fourcc),
+                (false, b"ALPH" | b"VP8 " | b"VP8L") | (true, b"VP8 ")
+            )
+        {
+            return None;
+        }
         match fourcc {
             b"ALPH" => alph = Some(body.first()? & 3 == 1),
             b"VP8 " | b"VP8L" => {
@@ -171,7 +182,7 @@ pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
                 alpha: !lossy
                     && (u32::from_le_bytes(first.get(1..5)?.try_into().ok()?) >> 28) & 1 != 0,
                 animated: false,
-                frame: frame(&body[..8 + first.len()], width, height)?,
+                frame: frame(&body[..8 + first.len()], width, height, false)?,
             }
         }
         b"VP8X" => {
@@ -188,9 +199,9 @@ pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
                 if x + w > width || y + h > height {
                     return None;
                 }
-                frame(&anmf[16..], w, h)?
+                frame(&anmf[16..], w, h, true)?
             } else {
-                frame(rest, width, height)?
+                frame(rest, width, height, false)?
             };
             Header {
                 width,
