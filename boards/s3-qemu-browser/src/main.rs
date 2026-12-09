@@ -113,8 +113,8 @@ fn run(
         settle(&mut browser, Duration::from_secs(120));
     }
     println!(
-        "eb: load {} ms, idle {}, url {:?}",
-        t.elapsed().as_millis(),
+        "eb: load {} us, idle {}, url {:?}",
+        t.elapsed().as_micros(),
         browser.is_idle(),
         browser.url()
     );
@@ -127,8 +127,8 @@ fn run(
         Presented::Deferred { .. } => panic!("the QEMU panel was busy"),
     };
     println!(
-        "eb: render {} ms, {} rects, {} px",
-        t.elapsed().as_millis(),
+        "eb: render {} us, {} rects, {} px",
+        t.elapsed().as_micros(),
         damage.as_slice().len(),
         damage.area()
     );
