@@ -4,6 +4,10 @@ use std::path::PathBuf;
 
 use embedded_browser::{Config, Limits, StoreSecret};
 
+#[path = "../../../boards/shared-real/p4_budget.rs"]
+#[allow(dead_code)]
+mod p4_budget;
+
 pub const USAGE: &str = "\
 usage: eb-desktop [url-or-file] [flags]
 
@@ -27,8 +31,10 @@ usage: eb-desktop [url-or-file] [flags]
                          page loaded, 1 when it failed (a smoke test)
   --wait MS              with --screenshot: keep running this long after the load (default 1000)
   --timeout S            with --screenshot: give up loading after S seconds (default 60)
-  --image-report         with --screenshot: what became of the page's images, by cause
-                         (use with --no-cache)
+  --image-report         with --screenshot: what became of the page's images, by cause,
+                         their bytes and the heap's peak (use with --no-cache)
+  --p4                   the P4 board's limits and page budget (boards/shared-real/p4_budget.rs),
+                         to see what it would show; use with --size 1024x640 (a 1024x600 page)
 ";
 
 /// What the flags asked for.
@@ -51,6 +57,7 @@ pub struct Options {
     pub wait_ms: u64,
     pub timeout_s: u64,
     pub image_report: bool,
+    pub p4: bool,
 }
 
 impl Default for Options {
@@ -73,6 +80,7 @@ impl Default for Options {
             wait_ms: 1000,
             timeout_s: 60,
             image_report: false,
+            p4: false,
         }
     }
 }
@@ -111,6 +119,7 @@ impl Options {
                 "--wait" => o.wait_ms = number(arg, &value()?)?,
                 "--timeout" => o.timeout_s = number(arg, &value()?)?,
                 "--image-report" => o.image_report = true,
+                "--p4" => o.p4 = true,
                 "-h" | "--help" => return Err(String::new()),
                 flag if flag.starts_with("--") => return Err(format!("unknown flag {flag}")),
                 url if o.url.is_none() => o.url = Some(url.to_owned()),
@@ -143,6 +152,17 @@ impl Options {
             },
             ..Config::default()
         };
+        if self.p4 {
+            // As boards/p4-function-ev-real configures the core.
+            config.strip_margin = p4_budget::STRIP_MARGIN;
+            config.limits = Limits {
+                page_heap: p4_budget::PAGE_HEAP,
+                script_bytes: p4_budget::SCRIPT_BYTES,
+                subresource_bytes: p4_budget::SUBRESOURCE_BYTES,
+                subresources: p4_budget::SUBRESOURCES,
+                ..Limits::default()
+            };
+        }
         if let Some(ua) = &self.user_agent {
             config.user_agent.clone_from(ua);
         }

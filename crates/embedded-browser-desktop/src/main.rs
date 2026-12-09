@@ -600,6 +600,7 @@ impl<P: WindowPixel> App<P> {
                     let (shown, placeholders) = page.image_counts();
                     println!("core: images shown {shown}, placeholders {placeholders}");
                 }
+                println!("heap peak {} bytes", heap::peak());
             }
             self.exit_code = match page.load_status() {
                 LoadStatus::Loaded if self.exit_code == 0 => 0,

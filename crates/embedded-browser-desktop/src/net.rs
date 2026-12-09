@@ -83,6 +83,9 @@ pub struct Census {
     pub jpeg_over_pixels: usize,
     /// Errors and HTTP errors of URLs that look like images.
     pub failed: usize,
+    /// Image responses (any kind above) and their body bytes, as received.
+    pub responses: usize,
+    pub bytes: usize,
 }
 
 impl Census {
@@ -116,6 +119,10 @@ impl Census {
             .map(|(_, v)| v.to_ascii_lowercase())
             .unwrap_or_default();
         let kind = Kind::of(b, &ctype);
+        if kind != Kind::NotImage {
+            self.responses += 1;
+            self.bytes += b.len();
+        }
         match kind {
             Kind::NotImage => {}
             Kind::Webp => self.webp += 1,
@@ -139,7 +146,8 @@ impl Census {
         format!(
             "images: decodable {} (placeholders for budget are the core's count less the caps below); \
              webp {}, avif {}, svg {}; over image_bytes {}; png/gif over image_pixels {}; \
-             jpeg over image_pixels at 1/8 {}; network/HTTP failures {}",
+             jpeg over image_pixels at 1/8 {}; network/HTTP failures {}; \
+             image responses {}, {} bytes",
             self.ok,
             self.webp,
             self.avif,
@@ -147,7 +155,9 @@ impl Census {
             self.over_bytes,
             self.png_gif_over_pixels,
             self.jpeg_over_pixels,
-            self.failed
+            self.failed,
+            self.responses,
+            self.bytes
         )
     }
 }

@@ -9,6 +9,13 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 struct Counting;
 
 static USED: AtomicUsize = AtomicUsize::new(0);
+/// The most `USED` has been, for `--image-report`.
+static PEAK: AtomicUsize = AtomicUsize::new(0);
+
+fn grew(by: usize) {
+    let now = USED.fetch_add(by, Relaxed) + by;
+    PEAK.fetch_max(now, Relaxed);
+}
 
 // SAFETY: forwards to `System`, only counting sizes.
 unsafe impl GlobalAlloc for Counting {
@@ -16,7 +23,7 @@ unsafe impl GlobalAlloc for Counting {
         // SAFETY: the caller's contract, passed on.
         let p = unsafe { System.alloc(layout) };
         if !p.is_null() {
-            USED.fetch_add(layout.size(), Relaxed);
+            grew(layout.size());
         }
         p
     }
@@ -25,7 +32,7 @@ unsafe impl GlobalAlloc for Counting {
         // SAFETY: as above.
         let p = unsafe { System.alloc_zeroed(layout) };
         if !p.is_null() {
-            USED.fetch_add(layout.size(), Relaxed);
+            grew(layout.size());
         }
         p
     }
@@ -41,7 +48,7 @@ unsafe impl GlobalAlloc for Counting {
         let q = unsafe { System.realloc(p, layout, size) };
         if !q.is_null() {
             USED.fetch_sub(layout.size(), Relaxed);
-            USED.fetch_add(size, Relaxed);
+            grew(size);
         }
         q
     }
@@ -54,6 +61,11 @@ static GLOBAL: Counting = Counting;
 /// `allocator` feature routes its heap to Rust's).
 pub fn used() -> usize {
     USED.load(Relaxed)
+}
+
+/// The most the Rust heap has held since the start.
+pub fn peak() -> usize {
+    PEAK.load(Relaxed)
 }
 
 #[cfg(test)]
