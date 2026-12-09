@@ -1260,3 +1260,123 @@ fn svg_placements_in_a_band_stay_within_the_paint_allowance() {
         assert_eq!(grey_pixels(&fb), 0, "{background}");
     }
 }
+
+// Third review of PR 162: a decoy DOCTYPE in the prolog hid an entity bomb (11 KB, 200 MB),
+// and paint work multiplied outside the tree's charge: a clip path or mask drawn again for each
+// of its users (158-160 MB), text in a clip path (114 MB), dashes of a tiny period (354 MB, and
+// a CPU hang of minutes).
+
+#[cfg(feature = "svg")]
+const SVG_HEAD: &str = "<svg xmlns='http://www.w3.org/2000/svg' width='1000' height='600'>";
+
+/// The re-review's repros, generated (the shared ones are 150-220 KB as files).
+#[cfg(feature = "svg")]
+fn paint_bombs() -> Vec<(&'static str, String)> {
+    let zigzag: String = (0..3000)
+        .map(|i| {
+            format!(
+                " L{:.2} {:.2}",
+                900.0 - i as f64 * 0.03,
+                300.0 + 250.0 * (i as f64 * 0.7).sin()
+            )
+        })
+        .collect();
+    let users =
+        |attr: &str| format!("<rect width='1000' height='600' fill='red' {attr}/>").repeat(3000);
+    let bombs = vec![
+        (
+            "clip-share",
+            format!(
+                "{SVG_HEAD}<clipPath id='c'><path d='M0 0{zigzag}'/></clipPath>{}</svg>",
+                users("clip-path='url(#c)'")
+            ),
+        ),
+        (
+            "mask-share",
+            format!(
+                "{SVG_HEAD}<mask id='m' maskUnits='userSpaceOnUse' x='0' y='0' width='1000' height='600'><path d='M0 0{zigzag}' fill='white'/></mask>{}</svg>",
+                users("mask='url(#m)'")
+            ),
+        ),
+        (
+            "clip-text",
+            format!(
+                "{SVG_HEAD}<clipPath id='t'><text y='300' font-size='40'>{}</text></clipPath>{}</svg>",
+                "MW".repeat(100),
+                users("clip-path='url(#t)'")
+            ),
+        ),
+        (
+            "filter-many",
+            format!(
+                "{SVG_HEAD}<filter id='f' x='-1' y='-1' width='3' height='3'><feGaussianBlur stdDeviation='50'/></filter>{}</svg>",
+                "<rect width='1000' height='600' fill='red' filter='url(#f)'/>".repeat(2000)
+            ),
+        ),
+        (
+            "dash",
+            format!(
+                "{SVG_HEAD}<path d='M0 300H1000' stroke='black' stroke-width='2' stroke-dasharray='0.0001'/></svg>"
+            ),
+        ),
+        (
+            "dash-many",
+            format!(
+                "{SVG_HEAD}{}</svg>",
+                (0..100)
+                    .map(|i| format!(
+                        "<path d='M0 {}H1000' stroke='black' stroke-dasharray='0.001'/>",
+                        6 * i
+                    ))
+                    .collect::<String>()
+            ),
+        ),
+    ];
+    bombs
+}
+
+#[cfg(feature = "svg")]
+#[test]
+fn svg_paint_work_is_bounded() {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            for (name, body) in paint_bombs() {
+                let mut b = svg_page(&[], body.as_bytes(), Config::default());
+                let t = std::time::Instant::now();
+                let mut fb = vec![0u16; W * H];
+                let (_, peak) = crate::testalloc::peak(|| {
+                    b.invalidate();
+                    b.render_raw(&mut fb, W);
+                });
+                let time = t.elapsed();
+                assert!(peak < 24 << 20, "{name}: {peak}");
+                assert!(
+                    time < std::time::Duration::from_secs(20),
+                    "{name}: {time:?}"
+                );
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[cfg(feature = "svg")]
+#[test]
+fn a_decoy_doctype_does_not_hide_entities() {
+    let a0 = "A".repeat(10_000);
+    let a1 = "&a0;".repeat(100);
+    let dtd = format!("<!DOCTYPE svg [<!ENTITY a0 \"{a0}\"><!ENTITY a1 \"{a1}\">]>");
+    let body = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><desc>{}</desc></svg>",
+        "&a1;".repeat(100)
+    );
+    for prolog in ["<!-- <!DOCTYPE x> -->", "<?foo <!DOCTYPE x>?>"] {
+        let file = format!("{prolog}{dtd}{body}");
+        let (b, peak) =
+            crate::testalloc::peak(|| svg_page(&[], file.as_bytes(), Config::default()));
+        assert_eq!(b.engine.image_counts(), (0, 1), "{prolog}");
+        assert!(peak < 8 << 20, "{prolog}: {peak}");
+    }
+}
