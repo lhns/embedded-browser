@@ -324,8 +324,8 @@ pub(crate) fn img_src<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'j
 
 /// `img.currentSrc`: the candidate a responsive image chose, else `src` resolved.
 pub(crate) fn img_current_src<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let (chosen, raw) = bind::on_node(ctx, this, |d, n| (d.chosen_image(n), d.attr(n, "src")))?
-        .unwrap_or_default();
+    let (chosen, raw) =
+        bind::on_node(ctx, this, |d, n| (d.chosen_image(n), d.attr(n, "src")))?.unwrap_or_default();
     match chosen {
         Some(url) => string(ctx, &url),
         None => string(ctx, &resolved(ctx, raw)?),

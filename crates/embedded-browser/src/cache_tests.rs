@@ -865,8 +865,133 @@ fn a_304_is_not_applied_to_another_variant_stored_meanwhile() {
     net.net.done.swap(0, 1);
     let (id, r) = net.poll().unwrap();
     assert_eq!((id, served_body(&r).as_str()), (second, "webp"));
-    // The 304 was for the JPEG: the WebP body must not answer it.
+    // The 304 was for the JPEG: the WebP body must not answer it. Its copy is gone, so the
+    // request goes out once more without validators, and the server's JPEG answers it.
+    net.net.page(
+        IMG,
+        &[
+            ("Cache-Control", "no-cache"),
+            ("Vary", "Accept"),
+            ("ETag", "\"j\""),
+        ],
+        "jpeg",
+    );
     let (id, r) = net.poll().unwrap();
-    assert_eq!(id, first);
-    assert!(r.as_ref().is_err() || served_body(&r) == "jpeg", "{r:?}");
+    assert_eq!((id, served_body(&r).as_str()), (first, "jpeg"));
+    let resent = net.net.log.last().unwrap();
+    assert!(!resent.headers.iter().any(|(k, _)| k.starts_with("If-")));
+}
+
+#[test]
+fn a_failed_request_gets_no_variant_stored_while_it_was_out() {
+    let (mut cache, mut store) = (vary_cache(), MemStore::default());
+    let mut inner = TestNet::default();
+    let vary = [("Cache-Control", "max-age=60"), ("Vary", "Accept")];
+    let mut net = crate::cache::CacheNet {
+        cache: &mut cache,
+        net: &mut inner,
+        store: &mut store,
+    };
+    // A JSON request goes out (nothing stored yet) and will fail...
+    net.net.fail = Some(NetError::Failed("offline".into()));
+    let json = net.fetch(get_with(IMG, &[("Accept", "application/json")]));
+    // ...while a page load of the same URL stores the HTML variant.
+    net.net.fail = None;
+    net.net.page(IMG, &vary, "<html>");
+    let html = net.fetch(get_with(IMG, &[]));
+    net.net.done.swap(0, 1);
+    let (id, r) = net.poll().unwrap();
+    assert_eq!((id, served_body(&r).as_str()), (html, "<html>"));
+    // The failure must not be answered with the HTML.
+    let (id, r) = net.poll().unwrap();
+    assert_eq!(id, json);
+    assert!(matches!(r, Err(NetError::Failed(_))), "{r:?}");
+}
+
+#[test]
+fn every_vary_and_cache_control_line_counts() {
+    for headers in [
+        &[
+            ("Cache-Control", "max-age=60"),
+            ("Vary", "Accept"),
+            ("Vary", "Cookie"),
+        ][..],
+        &[
+            ("Cache-Control", "max-age=60"),
+            ("Vary", "Accept"),
+            ("vary", "*"),
+        ],
+        &[
+            ("Cache-Control", "max-age=60"),
+            ("Cache-Control", "no-store"),
+        ],
+    ] {
+        let (mut cache, mut store) = (vary_cache(), MemStore::default());
+        let mut inner = TestNet::default();
+        inner.page(IMG, headers, "x");
+        let _ = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+        let (_, sent) = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+        assert!(sent.is_some(), "stored despite {headers:?}");
+        assert!(store.map.is_empty(), "{headers:?}");
+    }
+}
+
+#[test]
+fn a_redirected_response_is_stored_under_its_final_url_only() {
+    const U: &str = "http://t/latest";
+    const F: &str = "http://t/v1";
+    const G: &str = "http://t/v2";
+    let mut net = TestNet::default();
+    net.redirects.insert(U.into(), F.into());
+    net.page(
+        F,
+        &[("Cache-Control", "max-age=600")],
+        r#"<p id="v1">1</p>"#,
+    );
+    net.page(
+        G,
+        &[("Cache-Control", "max-age=600")],
+        r#"<p id="v2">2</p>"#,
+    );
+    let mut b = browser(Config::default(), net, MemStore::default());
+    load(&mut b, U);
+    assert!(has(&b, "v1"));
+    assert_eq!(fetches(&b), 2);
+    // The final URL is fresh in the store...
+    load(&mut b, F);
+    assert_eq!(fetches(&b), 2);
+    // ...the redirecting one is not: a temporary redirect that moves is followed.
+    b.net_mut().redirects.insert(U.into(), G.into());
+    load(&mut b, U);
+    assert!(has(&b, "v2"), "the old redirect's target was served");
+}
+
+#[test]
+fn a_304_whose_copy_is_gone_is_sent_again_without_validators() {
+    let (mut cache, mut store) = (vary_cache(), MemStore::default());
+    let mut inner = TestNet::default();
+    inner.page(
+        IMG,
+        &[("Cache-Control", "no-cache"), ("ETag", "\"e\"")],
+        "body",
+    );
+    let _ = through(&mut cache, &mut inner, &mut store, get_with(IMG, &[]));
+    let mut net = crate::cache::CacheNet {
+        cache: &mut cache,
+        net: &mut inner,
+        store: &mut store,
+    };
+    let id = net.fetch(get_with(IMG, &[]));
+    // The copy is evicted while the conditional request is out; the server says 304.
+    net.store.map.clear();
+    let (got, r) = net.poll().unwrap();
+    assert_eq!(got, id, "answered under the id the caller holds");
+    assert_eq!(served_body(&r), "body");
+    let last = net.net.log.last().unwrap();
+    assert!(
+        !last.headers.iter().any(|(k, _)| k.starts_with("If-")),
+        "{:?}",
+        last.headers
+    );
+    assert_eq!(net.net.log.len(), 3);
 }

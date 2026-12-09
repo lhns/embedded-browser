@@ -73,8 +73,8 @@ fn run(body: &str) -> (Vec<String>, Vec<String>) {
     let mut net = FixtureNet::new();
     let html = format!("<body style='margin:0'>{body}");
     net.page(PAGE, 200, &[("content-type", "text/html")], html.as_bytes());
-    let mut b = Browser::new(Config::default(), net)
-        .with_scripts(QuickJsHost::new(HostOptions::default()));
+    let mut b =
+        Browser::new(Config::default(), net).with_scripts(QuickJsHost::new(HostOptions::default()));
     let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let l = lines.clone();
     b.set_logger(move |line| l.borrow_mut().push(line.message));

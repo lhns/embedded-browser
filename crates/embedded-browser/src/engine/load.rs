@@ -649,8 +649,10 @@ pub(super) fn decode_data_url(url: &str) -> Option<Vec<u8>> {
 /// decodes; SVG files through Blitz's usvg (feature `svg`). A decoder added to `deliver` adds
 /// its type.
 pub(super) fn image_type(mime: &str) -> bool {
-    matches!(mime, "image/jpeg" | "image/webp" | "image/png" | "image/gif")
-        || (cfg!(feature = "svg") && mime == "image/svg+xml")
+    matches!(
+        mime,
+        "image/jpeg" | "image/webp" | "image/png" | "image/gif"
+    ) || (cfg!(feature = "svg") && mime == "image/svg+xml")
 }
 
 fn is_image(bytes: &[u8]) -> bool {

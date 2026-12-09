@@ -201,3 +201,18 @@ fn no_decoded_pixels_are_stored() {
         );
     }
 }
+
+#[test]
+fn a_redirected_image_is_shown() {
+    let html = "<body style='margin:0'><img style='display:block' src='http://t/old.png'>";
+    let mut n = net(html, &[("new.png", png(12, 6))]);
+    n.page(
+        "http://t/old.png",
+        302,
+        &[("location", "http://t/new.png")],
+        b"",
+    );
+    let mut b = open(config(1.0), n, NoStore);
+    assert_eq!(requested(&b), ["old.png", "new.png"]);
+    assert_eq!(imgs(&mut b), [(12.0, Some(12))]);
+}

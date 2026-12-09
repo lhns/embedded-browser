@@ -831,7 +831,12 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Dialog, c"showModal", 0, api::dialog_show),
     Member::call(On::Dialog, c"close", 0, api::dialog_close),
     Member::get(On::Table, c"rows", Read::List(api::table_rows)),
-    Member::prop(On::Image, c"src", Read::Js(web::img_src), Write::Attr("src")),
+    Member::prop(
+        On::Image,
+        c"src",
+        Read::Js(web::img_src),
+        Write::Attr("src"),
+    ),
     Member::get(On::Image, c"currentSrc", Read::Js(web::img_current_src)),
     Member::reflect(On::Image, c"srcset", "srcset"),
     Member::reflect(On::Image, c"sizes", "sizes"),
