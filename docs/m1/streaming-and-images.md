@@ -463,6 +463,17 @@ The report counts the image responses below the HTTP cache (their bytes as recei
 - **Neither page loads an oversized `src`,** so neither shows the saving that motivated this. The gain is on pages whose `src` is a large default with smaller `srcset` candidates, and in `<picture>` sources the engine can decode. The synthetic `responsive.html` and the tests cover those.
 - **RAM:** within the run-to-run spread on every row. Images are a small part of these pages' peaks.
 
+**BBC again, with WebP decoded (main `ac75c5e` with #159; desktop at ratio 1, 2026-12-09).** Same flags; main, this branch, then main again.
+
+| config | main: KB, shown + grey, peak MB | this branch | main again |
+|---|---|---|---|
+| P4 (`--p4`, 1024 x 600) | 269, 18 + 5, 30.9 | 243, 23 + 0, 31.0 | 269, 19 + 4, 40.2 |
+| desktop 1280 x 800 | 269, 23 + 0, 46.3 | 404, 21 + 2, 47.4 | 269, 23 + 0, 49.0 |
+
+- **On the P4,** the candidates chosen are 10 % fewer bytes than the `src` files, and all 23 images show: the 4-5 that ran out of ledger room before now fit.
+- **At 1280,** `sizes` asks for more than the 480w `src` (50vw is 640 px), so it fetches 50 % more bytes. Two images then miss the first cut's image reserve and stay grey.
+- **Peak:** within the run-to-run spread (main's own two runs differ by 3-9 MB).
+
 ### What the cache stores (owner rule)
 
 No reduced or alternate image may be served as another, and no change of a selection or reduction rule may leave stale data.
