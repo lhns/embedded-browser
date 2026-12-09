@@ -3,12 +3,15 @@
 //! `image-webp` decodes only at full size, so a WebP is shown whole or as a placeholder; an
 //! animated one shows its first frame, like a GIF.
 //!
-//! The header comes from our own walk of the RIFF chunks, not from the decoder: the lossy
-//! decoder sizes its planes from the VP8 frame header before it compares them with the canvas,
-//! so a small canvas over a large VP8 frame would allocate unchecked. Such files have no header
-//! and get a placeholder.
+//! The header comes from our own walk of the RIFF chunks, not from the decoder, and refuses
+//! (no header: a placeholder) what the decoder would allocate for unchecked:
+//! - a small canvas over a large VP8 frame: the lossy decoder sizes its planes from the frame;
+//! - VP8 partition sizes past the chunk: the decoder allocates each before reading it;
+//! - a lossless stream's Huffman tables are counted from its bits (`webp_lossless`) and charged.
 
 use std::io::Cursor;
+
+use crate::webp_lossless;
 
 /// What the chunks say, enough to bound the decode's memory.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,11 +31,13 @@ pub(crate) struct Frame {
     pub height: u32,
     /// VP8 (lossy) rather than VP8L (lossless).
     pub lossy: bool,
-    /// The frame's ALPH chunk (lossy only), and whether it is compressed (decoded through a
-    /// lossless image).
-    pub alph: Option<bool>,
+    /// A lossy frame with an alpha plane: the decoder reads an ALPH chunk.
+    pub alph: bool,
     /// The VP8 or VP8L chunk's size: a lossy decode copies its partitions.
     pub data: usize,
+    /// What a lossless stream (the VP8L bitstream, or a compressed ALPH) holds besides its
+    /// output: tables, transform data, the entropy image (`webp_lossless::heap`).
+    pub heap: u64,
 }
 
 impl Header {
@@ -52,18 +57,15 @@ impl Header {
         // macroblock modes (with growth room), and the copied partitions.
         let mbs = u64::from(frame.width.div_ceil(16)) * u64::from(frame.height.div_ceil(16));
         let planes = 432 * mbs + frame.data as u64;
-        // An alpha plane (1 B per pixel), decoded through a lossless RGBA image if compressed.
-        let alpha = match frame.alph {
-            Some(true) => 5 * fpx,
-            Some(false) => fpx,
-            None => 0,
-        };
+        // An alpha plane (1 B per pixel), charged as if decoded through a lossless RGBA image
+        // (compressed), whichever ALPH chunk the decoder reads.
+        let alpha = if frame.alph { 5 * fpx } else { 0 };
         let decode = if self.animated {
             // The canvas (RGBA), then the frame: RGB, or RGBA with or without an alpha plane
             // (decoded first, then held).
             let frame_peak = match (frame.lossy, frame.alph) {
-                (true, None) => 3 * fpx + planes,
-                (true, Some(_)) => (4 * fpx + planes + fpx).max(alpha),
+                (true, false) => 3 * fpx + planes,
+                (true, true) => (4 * fpx + planes + fpx).max(alpha),
                 (false, _) => 4 * fpx,
             };
             4 * px + frame_peak
@@ -76,10 +78,12 @@ impl Header {
             // Lossless without alpha decodes to RGBA, then copies RGB out.
             4 * px
         };
-        // Fixed parts: the decoder, its tables; a lossless frame's Huffman groups and transform
-        // images, which grow with the frame (measured up to 0.12 B per pixel).
-        let tables = if frame.lossy { 0 } else { fpx / 4 + 16_384 };
-        usize::try_from(4 * px + decode + tables + 16_384).unwrap_or(usize::MAX)
+        // Fixed parts: the decoder; a lossless stream's tables and sub-images.
+        let total = (4 * px)
+            .saturating_add(decode)
+            .saturating_add(frame.heap)
+            .saturating_add(16_384);
+        usize::try_from(total).unwrap_or(usize::MAX)
     }
 }
 
@@ -87,17 +91,119 @@ pub(crate) fn is_webp(bytes: &[u8]) -> bool {
     bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP"
 }
 
-/// One chunk: its FourCC and payload (cut at the end of `bytes`).
+/// One chunk: its FourCC and payload (cut at the end of `bytes`). Offsets in u64: a size near
+/// 4 GB wraps a 32-bit `usize`, and the walk must still move on to the end.
 fn chunks(bytes: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
-    let mut i = 0;
+    let mut i = 0usize;
     std::iter::from_fn(move || {
-        let head = bytes.get(i..i + 8)?;
-        let size = u32::from_le_bytes(head[4..8].try_into().ok()?) as usize;
-        let body = bytes.get(i + 8..)?;
-        let body = &body[..size.min(body.len())];
-        i = i.checked_add(8 + size + (size & 1))?;
+        let head = bytes.get(i..i.checked_add(8)?)?;
+        let size = u64::from(u32::from_le_bytes(head[4..8].try_into().ok()?));
+        let rest = &bytes[i + 8..];
+        let body = &rest[..usize::try_from(size).map_or(rest.len(), |s| s.min(rest.len()))];
+        let next = (i as u64 + 8 + size + (size & 1)).min(bytes.len() as u64);
+        i = next as usize;
         Some((&head[..4], body))
     })
+}
+
+/// VP8's boolean decoder (RFC 6386, section 7), for the frame header's fields up to the
+/// partition count. Past the end it reads zeros, as libvpx does.
+struct BoolReader<'a> {
+    data: &'a [u8],
+    pos: usize,
+    value: u32,
+    range: u32,
+    bit_count: u32,
+}
+
+impl<'a> BoolReader<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        let byte = |i: usize| u32::from(data.get(i).copied().unwrap_or(0));
+        Self {
+            data,
+            pos: 2,
+            value: byte(0) << 8 | byte(1),
+            range: 255,
+            bit_count: 0,
+        }
+    }
+
+    fn bool(&mut self, prob: u32) -> bool {
+        let split = 1 + (((self.range - 1) * prob) >> 8);
+        let big = split << 8;
+        let bit = self.value >= big;
+        if bit {
+            self.range -= split;
+            self.value -= big;
+        } else {
+            self.range = split;
+        }
+        while self.range < 128 {
+            self.value <<= 1;
+            self.range <<= 1;
+            self.bit_count += 1;
+            if self.bit_count == 8 {
+                self.bit_count = 0;
+                self.value |= u32::from(self.data.get(self.pos).copied().unwrap_or(0));
+                self.pos += 1;
+            }
+        }
+        bit
+    }
+
+    fn literal(&mut self, n: u32) -> u32 {
+        (0..n).fold(0, |v, _| v << 1 | u32::from(self.bool(128)))
+    }
+
+    /// A flag, then if set a magnitude of `n` bits and a sign.
+    fn optional_signed(&mut self, n: u32) {
+        if self.bool(128) {
+            self.literal(n + 1);
+        }
+    }
+}
+
+/// The partition count from a VP8 key frame's first partition (RFC 6386, section 9.2-9.5).
+fn partitions(first: &[u8]) -> u32 {
+    let mut b = BoolReader::new(first);
+    b.literal(2); // colour space, clamping
+    if b.bool(128) {
+        // Segmentation: map update, data update.
+        let update_map = b.bool(128);
+        if b.bool(128) {
+            b.bool(128); // absolute or delta
+            (0..4).for_each(|_| b.optional_signed(7));
+            (0..4).for_each(|_| b.optional_signed(6));
+        }
+        if update_map {
+            for _ in 0..3 {
+                if b.bool(128) {
+                    b.literal(8);
+                }
+            }
+        }
+    }
+    b.literal(1 + 6 + 3); // filter type, level, sharpness
+    if b.bool(128) && b.bool(128) {
+        (0..8).for_each(|_| b.optional_signed(6));
+    }
+    1 << b.literal(2)
+}
+
+/// Whether a VP8 bitstream's partitions lie within it: `image-webp` allocates the first
+/// partition and each DCT partition at its declared size (up to 16 MB) before reading it.
+fn partitions_fit(body: &[u8]) -> bool {
+    let tag = u32::from(body[0]) | u32::from(body[1]) << 8 | u32::from(body[2]) << 16;
+    let first = (tag >> 5) as usize;
+    let Some(rest) = body.get(10..).and_then(|r| r.get(first..)) else {
+        return false;
+    };
+    let n = partitions(&body[10..10 + first]) as usize;
+    let Some(sizes) = rest.get(..3 * (n - 1)) else {
+        return false;
+    };
+    let declared: usize = sizes.chunks(3).map(|s| u24(s) as usize).sum();
+    declared <= rest.len() - sizes.len()
 }
 
 fn u24(b: &[u8]) -> u32 {
@@ -115,7 +221,7 @@ fn bitstream(fourcc: &[u8], body: &[u8]) -> Option<(u32, u32, bool)> {
             }
             let w = u32::from(u16::from_le_bytes([b[6], b[7]]) & 0x3fff);
             let h = u32::from(u16::from_le_bytes([b[8], b[9]]) & 0x3fff);
-            Some((w, h, true))
+            partitions_fit(body).then_some((w, h, true))
         }
         b"VP8L" => {
             let b = body.get(..5)?;
@@ -129,13 +235,24 @@ fn bitstream(fourcc: &[u8], body: &[u8]) -> Option<(u32, u32, bool)> {
     }
 }
 
+/// The heap a compressed ALPH chunk's lossless stream holds, 0 for a raw one.
+fn alph_heap(alph: &[u8], width: u32, height: u32) -> Option<u64> {
+    match alph.first()? & 3 {
+        0 => Some(0),
+        1 => webp_lossless::heap(&alph[1..], width, height, true),
+        _ => None,
+    }
+}
+
 /// The frame whose chunks are `inner` (a still image's after VP8X, or an ANMF's payload after
-/// its 16-byte frame header): its ALPH and its bitstream, which must be `width` x `height`.
+/// its 16-byte frame header): its bitstream, which must be `width` x `height`, and its ALPH.
 /// In an animation frame the decoder takes the chunk after an ALPH as the bitstream whatever
 /// its FourCC, so there (`strict`) the frame must be VP8L, VP8, or ALPH then VP8, nothing else
-/// first. A still image's chunks are looked up by FourCC, so others may come between.
-fn frame(inner: &[u8], width: u32, height: u32, strict: bool) -> Option<Frame> {
-    let mut alph = None;
+/// first. A still image's chunks are looked up by FourCC (the first of each): others may come
+/// between, and its ALPH anywhere; it is read if `alpha` (the VP8X flag).
+fn frame(inner: &[u8], width: u32, height: u32, strict: bool, alpha: bool) -> Option<Frame> {
+    let mut alph: Option<&[u8]> = None;
+    let mut stream = None;
     for (fourcc, body) in chunks(inner) {
         if strict
             && !matches!(
@@ -146,24 +263,37 @@ fn frame(inner: &[u8], width: u32, height: u32, strict: bool) -> Option<Frame> {
             return None;
         }
         match fourcc {
-            b"ALPH" => alph = Some(body.first()? & 3 == 1),
-            b"VP8 " | b"VP8L" => {
-                let (w, h, lossy) = bitstream(fourcc, body)?;
-                if (w, h) != (width, height) {
-                    return None;
+            b"ALPH" if alph.is_none() => alph = Some(body),
+            b"VP8 " | b"VP8L" if stream.is_none() => {
+                stream = Some((fourcc, body));
+                if strict {
+                    break;
                 }
-                return Some(Frame {
-                    width,
-                    height,
-                    lossy,
-                    alph: alph.filter(|_| lossy),
-                    data: body.len(),
-                });
             }
             _ => {}
         }
     }
-    None
+    let (fourcc, body) = stream?;
+    let (w, h, lossy) = bitstream(fourcc, body)?;
+    if (w, h) != (width, height) {
+        return None;
+    }
+    let read_alph = lossy && if strict { alph.is_some() } else { alpha };
+    let heap = if !lossy {
+        webp_lossless::heap(body, width, height, false)?
+    } else if read_alph {
+        alph.map_or(Some(0), |a| alph_heap(a, width, height))?
+    } else {
+        0
+    };
+    Some(Frame {
+        width,
+        height,
+        lossy,
+        alph: read_alph,
+        data: body.len(),
+        heap,
+    })
 }
 
 /// The header, from the RIFF chunks, or `None` if the file is not a WebP this decoder takes.
@@ -182,7 +312,7 @@ pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
                 alpha: !lossy
                     && (u32::from_le_bytes(first.get(1..5)?.try_into().ok()?) >> 28) & 1 != 0,
                 animated: false,
-                frame: frame(&body[..8 + first.len()], width, height, false)?,
+                frame: frame(&body[..8 + first.len()], width, height, false, false)?,
             }
         }
         b"VP8X" => {
@@ -199,9 +329,9 @@ pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
                 if x + w > width || y + h > height {
                     return None;
                 }
-                frame(&anmf[16..], w, h, true)?
+                frame(&anmf[16..], w, h, true, false)?
             } else {
-                frame(rest, width, height, false)?
+                frame(rest, width, height, false, alpha)?
             };
             Header {
                 width,

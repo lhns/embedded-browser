@@ -58,6 +58,7 @@ mod strips;
 mod thread_store;
 mod tiered_store;
 mod webp;
+mod webp_lossless;
 mod wire;
 #[cfg(test)]
 use engine::CUT_SHORT_ID;

@@ -309,11 +309,20 @@ pub(crate) fn webp_page() -> PathBuf {
     webp("diagram-a.webp", 800, 500, 2, false);
     webp("diagram-b.webp", 800, 500, 3, false);
     let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testpages/webp/");
-    for name in ["badge-alpha.webp", "animated-green.webp"] {
-        std::fs::copy(format!("{fixtures}{name}"), dir.join(name)).expect("copy a fixture");
+    for name in [
+        "badge-alpha.webp",
+        "animated-green.webp",
+        "crafted/hang32.webp",
+        "crafted/partition-16mb.webp",
+    ] {
+        let to = dir.join(name.trim_start_matches("crafted/"));
+        std::fs::copy(format!("{fixtures}{name}"), to).expect("copy a fixture");
     }
+    std::fs::write(dir.join("groups.webp"), huffman_groups_webp(65_536)).expect("write webp");
     let mut html = format!(
-        "<!doctype html><title>webp</title><body>{KB_INPUT}<h1>News</h1>         <img src='heap-cap-webp/hero.webp'><p>The main story.</p>         <img src='heap-cap-webp/diagram-a.webp'><img src='heap-cap-webp/diagram-b.webp'>         <img src='heap-cap-webp/badge-alpha.webp'><img src='heap-cap-webp/animated-green.webp'>"
+        "<!doctype html><title>webp</title><body>{KB_INPUT}<h1>News</h1>         <img src='heap-cap-webp/hero.webp'><p>The main story.</p>         <img src='heap-cap-webp/diagram-a.webp'><img src='heap-cap-webp/diagram-b.webp'>         <img src='heap-cap-webp/badge-alpha.webp'><img src='heap-cap-webp/animated-green.webp'>\
+         <img src='heap-cap-webp/hang32.webp'><img src='heap-cap-webp/partition-16mb.webp'>\
+         <img src='heap-cap-webp/groups.webp'>"
     );
     for i in 0..14 {
         webp(&format!("t{i}.webp"), 640, 360, 10 + i, true);
@@ -324,4 +333,51 @@ pub(crate) fn webp_page() -> PathBuf {
     let path = PathBuf::from("target/heap-cap-webp.html");
     std::fs::write(&path, html).expect("write the webp page");
     path
+}
+
+/// A 1 x 1 lossless WebP whose entropy image names group `groups - 1`, so the decoder reads
+/// `groups` groups of five single-symbol codes (27 MB on the host for 65 536; review of PR
+/// 159). Its charge must cover them, on wasm32 too.
+fn huffman_groups_webp(groups: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut n = 0usize;
+    let mut put = |v: u32, bits: u32| {
+        for i in 0..bits {
+            if n.is_multiple_of(8) {
+                bytes.push(0u8);
+            }
+            *bytes.last_mut().expect("a byte") |= (((v >> i) & 1) as u8) << (n % 8);
+            n += 1;
+        }
+    };
+    let single = |put: &mut dyn FnMut(u32, u32), sym: u32| {
+        put(1, 1);
+        put(0, 1);
+        put(1, 1);
+        put(sym, 8);
+    };
+    put(0x2f, 8);
+    put(0, 28);
+    put(0, 4);
+    put(0, 2);
+    put(1, 1);
+    put(7, 3);
+    put(0, 1);
+    for s in [(groups - 1) & 0xff, (groups - 1) >> 8, 0, 0, 0] {
+        single(&mut put, s);
+    }
+    for _ in 0..groups * 5 {
+        single(&mut put, 0);
+    }
+    let mut chunk = b"VP8L".to_vec();
+    chunk.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+    chunk.extend_from_slice(&bytes);
+    if bytes.len() % 2 == 1 {
+        chunk.push(0);
+    }
+    let mut out = b"RIFF".to_vec();
+    out.extend_from_slice(&(4 + chunk.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"WEBP");
+    out.extend(chunk);
+    out
 }

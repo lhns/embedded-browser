@@ -45,8 +45,9 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
-        shrink(l.size());
+        // Old and new blocks are both live while a moving realloc copies.
         grow(new);
+        shrink(l.size());
         unsafe { System.realloc(p, l, new) }
     }
 }

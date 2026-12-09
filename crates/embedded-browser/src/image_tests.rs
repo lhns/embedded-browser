@@ -535,3 +535,233 @@ fn webp_headers_that_lie_are_refused() {
     assert_eq!(webp::header(&wav), None);
     assert_eq!(webp::header(&riff(&[(b"JUNK", vec![0; 10])])), None);
 }
+
+// Review findings on PR 159: inputs whose decode outgrew their charge, or hung the walk.
+
+/// Peak heap of a decode against its charge (the encoded bytes are the caller's).
+fn decode_over_charge(bytes: &[u8]) -> Option<(usize, usize)> {
+    let h = webp::header(bytes)?;
+    let charge = h.decode_peak().max(8 * h.pixels() as usize);
+    let (_, peak) = crate::testalloc::peak(|| webp::decode(bytes, &h));
+    Some((peak, charge))
+}
+
+/// Bits for a VP8L stream, least significant first.
+#[derive(Default)]
+struct BitWriter {
+    bytes: Vec<u8>,
+    n: usize,
+}
+
+impl BitWriter {
+    fn put(&mut self, v: u32, bits: u32) {
+        for i in 0..bits {
+            if self.n.is_multiple_of(8) {
+                self.bytes.push(0);
+            }
+            *self.bytes.last_mut().unwrap() |= (((v >> i) & 1) as u8) << (self.n % 8);
+            self.n += 1;
+        }
+    }
+
+    /// A simple code of one symbol.
+    fn single(&mut self, sym: u32) {
+        self.put(1, 1);
+        self.put(0, 1);
+        if sym < 2 {
+            self.put(0, 1);
+            self.put(sym, 1);
+        } else {
+            self.put(1, 1);
+            self.put(sym, 8);
+        }
+    }
+
+    /// A normal code whose eleven lengths (1 to 10, 10) give a 1024-entry table.
+    fn big_tree(&mut self) {
+        // Code-length code: lengths 1-6 have 3-bit codes 0-5, 7-10 have 4-bit codes 12-15.
+        let cl = |l: u32| -> (u32, u32) { if l <= 6 { (l - 1, 3) } else { (l + 5, 4) } };
+        const ORDER: [u32; 14] = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10];
+        self.put(0, 1);
+        self.put(10, 4);
+        for s in ORDER {
+            self.put(if (1..=10).contains(&s) { cl(s).1 } else { 0 }, 3);
+        }
+        self.put(1, 1);
+        self.put(1, 3);
+        self.put(9, 4);
+        for l in (1..=10).chain([10]) {
+            let (code, n) = cl(l);
+            for i in (0..n).rev() {
+                self.put((code >> i) & 1, 1);
+            }
+        }
+    }
+}
+
+/// A 1 x 1 VP8L whose entropy image names group `groups - 1`, so the decoder reads `groups`
+/// groups of five codes: single symbols, or 1024-entry tables (`big`).
+fn huffman_bomb(groups: u32, big: bool) -> Vec<u8> {
+    let mut b = BitWriter::default();
+    b.put(0x2f, 8);
+    b.put(0, 14);
+    b.put(0, 14);
+    b.put(0, 4);
+    b.put(0, 1); // no transform
+    b.put(0, 1); // no colour cache
+    b.put(1, 1); // an entropy image
+    b.put(7, 3);
+    b.put(0, 1);
+    for s in [(groups - 1) & 0xff, (groups - 1) >> 8, 0, 0, 0] {
+        b.single(s);
+    }
+    for _ in 0..groups * 5 {
+        if big {
+            b.big_tree();
+        } else {
+            b.single(0);
+        }
+    }
+    riff(&[(b"VP8L", b.bytes)])
+}
+
+#[test]
+fn lossless_huffman_groups_are_charged() {
+    // 65 536 groups of single symbols (164 KB), 4 400 groups of 1024-entry tables (256 KB):
+    // 27 and 47 MB in the decoder for one pixel.
+    for (groups, big) in [(65_536, false), (4_400, true)] {
+        let bomb = huffman_bomb(groups, big);
+        let (peak, charge) = decode_over_charge(&bomb).unwrap();
+        assert!(peak > 20 << 20, "{groups}: peak {peak}");
+        assert!(peak <= charge, "{groups}: peak {peak} over charge {charge}");
+    }
+}
+
+#[test]
+fn vp8_partitions_past_the_chunk_are_refused() {
+    // A 108-byte lossy file that declares a 16 MB DCT partition (review, fuzz).
+    let bytes = webp_file("crafted/partition-16mb.webp");
+    assert_eq!(webp::header(&bytes), None);
+    // A first partition past the chunk.
+    let mut v = vp8(16, 16);
+    v[0..3].copy_from_slice(&[0x10 | (0xff << 5) as u8, 0xff, 0x0f]);
+    assert_eq!(webp::header(&riff(&[(b"VP8 ", v)])), None);
+    // The well-formed fixtures still have headers.
+    for name in WEBP_FIXTURES {
+        assert!(webp::header(&webp_file(name)).is_some(), "{name}");
+    }
+}
+
+#[test]
+fn chunk_walk_ends_on_sizes_near_4_gb() {
+    // A chunk of 0xfffffff8 bytes: 8 + size wrapped a 32-bit usize to 0, and the walk never
+    // moved (it hung on wasm32 and the S3). The walk is in u64 now; heap-cap runs this file
+    // on wasm32 (`heap-cap-webp`).
+    let bytes = webp_file("crafted/hang32.webp");
+    assert_eq!(webp::header(&bytes), None);
+    let mut chunk = b"JUNK".to_vec();
+    chunk.extend_from_slice(&0xffff_fff8u32.to_le_bytes());
+    let file = [b"RIFF\0\0\0\0WEBP".as_slice(), &vp8x_chunk(), &chunk].concat();
+    assert_eq!(webp::header(&file), None);
+}
+
+fn vp8x_chunk() -> Vec<u8> {
+    [
+        b"VP8X".as_slice(),
+        &10u32.to_le_bytes(),
+        &vp8x(0x10, 16, 16),
+    ]
+    .concat()
+}
+
+/// `bytes`' chunks after the RIFF header.
+fn webp_chunks(bytes: &[u8]) -> Vec<([u8; 4], Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut i = 12;
+    while i + 8 <= bytes.len() {
+        let n = u32::from_le_bytes(bytes[i + 4..i + 8].try_into().unwrap()) as usize;
+        out.push((
+            bytes[i..i + 4].try_into().unwrap(),
+            bytes[i + 8..i + 8 + n].to_vec(),
+        ));
+        i += 8 + n + (n & 1);
+    }
+    out
+}
+
+#[test]
+fn an_alph_anywhere_is_charged() {
+    // The decoder reads the first ALPH of a still image wherever it lies; one after VP8, or a
+    // raw one behind a compressed one, escaped the charge.
+    let badge = webp_file("badge-alpha.webp");
+    let c = webp_chunks(&badge);
+    let get = |f: &[u8; 4]| c.iter().find(|(x, _)| x == f).unwrap().1.clone();
+    let (x, alph, vp8) = (get(b"VP8X"), get(b"ALPH"), get(b"VP8 "));
+    assert_eq!(alph[0] & 3, 1, "a compressed alpha plane");
+    let after = riff(&[
+        (b"VP8X", x.clone()),
+        (b"VP8 ", vp8.clone()),
+        (b"ALPH", alph.clone()),
+    ]);
+    let dup = riff(&[
+        (b"VP8X", x),
+        (b"ALPH", alph),
+        (b"ALPH", vec![0]),
+        (b"VP8 ", vp8),
+    ]);
+    for (name, file) in [("after", after), ("duplicate", dup)] {
+        let (peak, charge) = decode_over_charge(&file).unwrap();
+        assert!(peak <= charge, "{name}: peak {peak} over charge {charge}");
+    }
+}
+
+/// Mutation fuzz of the fixtures (as the review's): no panic, and no decode over its charge.
+/// `EB_WEBP_FUZZ=<iterations> cargo test --release -p embedded-browser --lib webp_fuzz --
+/// --ignored --nocapture`.
+#[test]
+#[ignore]
+fn webp_fuzz() {
+    let iters: u64 = std::env::var("EB_WEBP_FUZZ").map_or(10_000, |v| v.parse().unwrap());
+    let mut files: Vec<Vec<u8>> = WEBP_FIXTURES.iter().map(|n| webp_file(n)).collect();
+    files.push(huffman_bomb(300, false));
+    files.push(huffman_bomb(40, true));
+    let mut seed: u64 = 0x1234_5678;
+    let mut rnd = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    let (mut headers, mut over, mut panics) = (0, 0, 0);
+    for n in 0..iters {
+        let mut b = files[(rnd() as usize) % files.len()].clone();
+        for _ in 0..1 + rnd() % 8 {
+            let i = (rnd() as usize) % b.len();
+            match rnd() % 4 {
+                0 => b[i] = rnd() as u8,
+                1 => b[i] ^= 1 << (rnd() % 8),
+                2 => b[i] = [0, 0xff, 0x7f, 0x80][(rnd() % 4) as usize],
+                _ => b.truncate(((rnd() as usize) % b.len()).max(12)),
+            }
+        }
+        let Some(h) = webp::header(&b) else { continue };
+        headers += 1;
+        if h.pixels() > 4 << 20 {
+            continue;
+        }
+        let charge = h.decode_peak().max(8 * h.pixels() as usize);
+        let (r, peak) = crate::testalloc::peak(|| {
+            std::panic::catch_unwind(|| webp::decode(&b, &h).map(|v| v.len()))
+        });
+        if r.is_err() {
+            panics += 1;
+            std::fs::write(format!("webp-fuzz-panic-{n}.webp"), &b).unwrap();
+        }
+        if peak > charge {
+            over += 1;
+            std::fs::write(format!("webp-fuzz-over-{n}.webp"), &b).unwrap();
+        }
+    }
+    eprintln!("webp fuzz: {iters} inputs, {headers} with a header, {panics} panics, {over} over");
+    assert_eq!((panics, over), (0, 0));
+}
