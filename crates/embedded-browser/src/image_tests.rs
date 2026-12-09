@@ -262,9 +262,12 @@ fn svg_files_are_shown_and_charged() {
     assert!(bar(rgb(fb[4 * W + 10])), "{:?}", rgb(fb[4 * W + 10]));
     assert_eq!(fb[7 * W + 10], 0xffff);
     let len = std::fs::metadata(file("svg/icon-menu.svg")).unwrap().len() as usize;
-    // Its elements at `svg_check::NODE` each, and the source.
-    let node = crate::svg_check::NODE as usize;
-    assert!(b.engine.image_bytes() >= 2 * node + 3 * len);
+    // What usvg built: two nodes and their path data.
+    assert!(
+        (400..16 << 10).contains(&b.engine.image_bytes()),
+        "{}",
+        b.engine.image_bytes()
+    );
     let mut config = Config::default();
     config.limits.image_bytes = len - 1;
     let mut b = open_img_with("svg/icon-menu.svg", config);
@@ -314,16 +317,20 @@ fn svg_found_past_a_comment_or_compressed_is_charged() {
     let decl = icon.windows(2).position(|w| w == b"?>").unwrap() + 2;
     let padded = [&icon[..decl], b"<!--", &[b'x'; 4096], b"-->", &icon[decl..]].concat();
     let b = svg_page(&[], &padded, Config::default());
-    assert!(
-        b.engine.image_bytes() >= padded.len(),
-        "{}",
-        b.engine.image_bytes()
-    );
-    assert_eq!(b.engine.image_counts().0, 1);
-    // SVGZ: charged on what it decompresses to, and handed to Blitz decompressed.
+    let icon_bytes = b.engine.image_bytes();
+    assert!(icon_bytes > 0);
+    assert_eq!(b.engine.image_counts(), (1, 0));
+    // SVGZ: handed to Blitz decompressed, and charged what usvg built from it.
     let gz = gzip(&padded);
     let b = svg_page(&[], &gz, Config::default());
-    assert!(b.engine.image_bytes() >= padded.len());
+    assert_eq!(b.engine.image_counts(), (1, 0));
+    assert_eq!(b.engine.image_bytes(), icon_bytes);
+    // Its XML, at `svg_check::BYTE` per byte, must fit in the room while it is parsed.
+    let mut config = Config::default();
+    config.limits.page_heap = crate::svg_check::BYTE * padded.len();
+    let b = svg_page(&[], &gz, config);
+    assert_eq!(b.engine.image_counts(), (0, 1));
+
     // Decompressing past `image_bytes`: refused, not inflated.
     let mut config = Config::default();
     config.limits.image_bytes = 64 << 10;
@@ -362,27 +369,25 @@ fn crc32(data: &[u8]) -> u32 {
 
 #[cfg(feature = "svg")]
 #[test]
-fn svg_amplification_is_refused() {
-    // 1.4 KB of nested `<use>` held 54 MB in usvg; an `<image>` of SVG data nested again,
-    // 436 MB. Both are placeholders now, never parsed by usvg.
-    for name in ["svg/crafted/use-1e5.svg", "svg/crafted/nested.svg"] {
-        let body = std::fs::read(file(name)).unwrap();
-        let (b, peak) = crate::testalloc::peak(|| svg_page(&[], &body, Config::default()));
-        assert_eq!(b.engine.image_counts(), (0, 1), "{name}");
-        assert!(peak < 16 << 20, "{name}: {peak}");
-    }
+fn svg_patterns_and_data_images_are_bounded() {
     let svg = |inner: &str| {
         format!("<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='20' height='20'>{inner}</svg>")
             .into_bytes()
     };
-    // A `<use>` cycle, a pattern (its tile is rendered at its size): refused.
+    // A pattern (its tile is rendered at its size), also inside SVG data: refused.
+    let pattern = "<pattern id='p' width='4000' height='4000' patternUnits='userSpaceOnUse'><rect width='9' height='9'/></pattern><rect width='9' height='9' fill='url(#p)'/>";
+    let nested = format!("data:image/svg+xml;base64,{}", base64(&svg(pattern)));
     for inner in [
-        "<g id='a'><use href='#b'/></g><g id='b'><use xlink:href='#a'/></g>",
-        "<pattern id='p' width='4000' height='4000'/><rect width='9' height='9' fill='url(#p)'/>",
+        pattern.to_owned(),
+        format!("<image width='9' height='9' href='{nested}'/>"),
     ] {
-        let b = svg_page(&[], &svg(inner), Config::default());
+        let b = svg_page(&[], &svg(&inner), Config::default());
         assert_eq!(b.engine.image_counts(), (0, 1), "{inner}");
     }
+    // A `<use>` cycle: usvg leaves it out.
+    let cycle = "<g id='a'><use href='#b'/></g><g id='b'><use xlink:href='#a'/></g>";
+    let b = svg_page(&[], &svg(cycle), Config::default());
+    assert_eq!(b.engine.image_counts(), (1, 0));
     // A data raster: charged its pixels, as it is decoded at every paint.
     let png = std::fs::read(file("jpeg/split.jpg")).unwrap();
     let href = format!("data:image/jpeg;base64,{}", base64(&png));
@@ -390,6 +395,11 @@ fn svg_amplification_is_refused() {
     let b = svg_page(&[], &body, Config::default());
     assert_eq!(b.engine.image_counts(), (1, 0));
     assert!(b.engine.image_bytes() >= 8 * 64 * 32);
+    // Over the pixel cap: refused.
+    let mut config = Config::default();
+    config.limits.image_pixels = 64;
+    let b = svg_page(&[], &body, config);
+    assert_eq!(b.engine.image_counts(), (0, 1));
 }
 
 #[cfg(feature = "svg")]
@@ -424,35 +434,8 @@ fn an_svg_type_on_a_raster_keeps_the_raster_caps() {
 
 #[cfg(feature = "svg")]
 #[test]
-fn an_inline_svg_bomb_is_cut() {
-    // Inline `<svg>` goes to usvg too: the cut's walk charges it, and the page is cut before
-    // one that would be refused as a file.
-    let bomb = std::fs::read_to_string(file("svg/crafted/use-1e5.svg")).unwrap();
-    let mut net = crate::fixture::FixtureNet::new();
-    let html = format!("<body><p>before</p>{bomb}<p>after</p>");
-    net.page(
-        "http://t/",
-        200,
-        &[("content-type", "text/html")],
-        html.as_bytes(),
-    );
-    let mut b = Browser::new(Config::default(), net);
-    let (_, peak) = crate::testalloc::peak(|| {
-        b.load("http://t/");
-        for _ in 0..1000 {
-            b.tick();
-            if b.is_idle() {
-                break;
-            }
-        }
-    });
-    let doc = b.engine.doc_mut();
-    let svgs = (doc.tree().iter())
-        .filter(|(_, n)| n.data.is_element_with_tag_name(&LocalName::from("svg")))
-        .count();
-    assert_eq!(svgs, 0, "the page is cut before the bomb");
-    assert!(peak < 32 << 20, "{peak}");
-    // A small inline icon is charged what usvg builds.
+fn an_inline_icon_is_charged_its_budget_and_drawn() {
+    // Inline `<svg>` goes to usvg too, within the budget the cut's walk charges for it.
     let mut net = crate::fixture::FixtureNet::new();
     let html = format!("<body>{}", String::from_utf8(icon()).unwrap());
     net.page(
@@ -473,9 +456,70 @@ fn an_inline_svg_bomb_is_cut() {
     let (_, svg) = (doc.tree().iter())
         .find(|(_, n)| n.data.is_element_with_tag_name(&LocalName::from("svg")))
         .unwrap();
-    let cost = crate::svg_check::inline_cost(doc, svg);
-    assert!(
-        (2 * crate::svg_check::NODE as usize..64 << 10).contains(&cost),
-        "{cost}"
-    );
+    assert!(svg.element_data().unwrap().svg_data().is_some());
+    let (held, xml) = crate::svg_check::inline_charge(doc, svg);
+    assert!((2 << 10..16 << 10).contains(&held), "{held}");
+    assert!(xml < 8 << 10, "{xml}");
+}
+
+// Second review of PR 162: a count beside usvg diverged from what usvg builds (an id used
+// twice, two hrefs, markers at each vertex: 106-488 MB from 2 KB). usvg now builds within a
+// budget instead (docs/m1/svg-icons.md, "SVG files").
+
+/// Crafted SVGs that make usvg build far more than their size.
+#[cfg(feature = "svg")]
+const BOMBS: [&str; 8] = [
+    "use-1e5",
+    "use-1e6",
+    "use-big",
+    "nested",
+    "rr-dup-id",
+    "rr-two-href",
+    "rr-nested-two-href",
+    "rr-marker",
+];
+
+#[cfg(feature = "svg")]
+#[test]
+fn svg_file_bombs_stay_within_the_budget() {
+    for name in BOMBS {
+        let body = std::fs::read(file(&format!("svg/crafted/{name}.svg"))).unwrap();
+        let (b, peak) = crate::testalloc::peak(|| svg_page(&[], &body, Config::default()));
+        assert_eq!(b.engine.image_counts(), (0, 1), "{name}");
+        assert_eq!(b.engine.image_bytes(), 0, "{name}");
+        assert!(peak < 16 << 20, "{name}: {peak}");
+    }
+}
+
+#[cfg(feature = "svg")]
+#[test]
+fn inline_svg_bombs_stay_within_the_budget() {
+    for name in BOMBS {
+        let bomb = std::fs::read_to_string(file(&format!("svg/crafted/{name}.svg"))).unwrap();
+        let mut net = crate::fixture::FixtureNet::new();
+        let html = format!("<body><p>before</p>{bomb}<p>after</p>");
+        net.page(
+            "http://t/",
+            200,
+            &[("content-type", "text/html")],
+            html.as_bytes(),
+        );
+        let mut b = Browser::new(Config::default(), net);
+        let (_, peak) = crate::testalloc::peak(|| {
+            b.load("http://t/");
+            for _ in 0..1000 {
+                b.tick();
+                if b.is_idle() {
+                    break;
+                }
+            }
+        });
+        // Not drawn: cut before it, or usvg stopped at its budget.
+        let doc = b.engine.doc_mut();
+        let drawn = (doc.tree().iter())
+            .filter_map(|(_, n)| n.element_data())
+            .any(|e| e.svg_data().is_some());
+        assert!(!drawn, "{name}");
+        assert!(peak < 16 << 20, "{name}: {peak}");
+    }
 }

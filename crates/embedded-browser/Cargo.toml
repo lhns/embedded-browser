@@ -69,6 +69,7 @@ data-url = "0.3"
 # (src/jpeg.rs, ADR 0014): jpeg-decoder can decode at reduced size, zune-jpeg cannot.
 image = { version = "0.25", default-features = false, features = ["png", "gif"] }
 jpeg-decoder = { version = "0.3", default-features = false }
-# Feature `svg`: SVG sources are read as usvg reads them (the version it uses), to count what
-# usvg builds before it builds it (src/svg_check.rs).
+# Feature `svg`: SVG files are read as Blitz reads them (the version usvg uses) before Blitz gets
+# them: SVGZ within `image_bytes`, an XML node limit (src/svg_check.rs).
+
 roxmltree = { version = "0.21", optional = true }

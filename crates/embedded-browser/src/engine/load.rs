@@ -339,30 +339,43 @@ impl Engine {
         };
         let body = response.body;
         // Anything but a raster may reach an image handler, which hands it to usvg: every such
-        // body that usvg would take is an SVG here, whatever its type says, and is charged what
-        // usvg builds from it (`svg_check`; docs/m1/svg-icons.md, "SVG files").
+        // body that usvg would take is an SVG here, whatever its type says. usvg builds it
+        // within the room left (its budget) and it is charged what usvg built (`svg_check`;
+        // docs/m1/svg-icons.md, "SVG files").
         #[cfg(feature = "svg")]
         if !is_image(&body) {
-            match crate::svg_check::file(&body, limits, &image_pixels) {
-                crate::svg_check::File::NotSvg => {}
-                crate::svg_check::File::Refused => {
+            use crate::svg_check::{File, file, file_limits};
+            match file(&body, limits) {
+                File::NotSvg => {}
+                File::Refused => {
                     self.image_counts.1 += 1;
                     return handler.bytes(response.url, Bytes::from(placeholder_image()));
                 }
-                crate::svg_check::File::Svg { text, cost } => {
+                File::Svg(text) => {
                     let room = (limits.page_heap)
                         .saturating_sub(self.ledger + self.css_reserve + self.js_held());
-                    if cost > room {
+                    let Some(svg) = file_limits(text.len(), room, limits) else {
                         self.image_counts.1 += 1;
                         return handler.bytes(response.url, Bytes::from(placeholder_image()));
+                    };
+                    let budget = Arc::clone(&svg.budget);
+                    blitz_dom::util::with_svg_limits(svg, || {
+                        handler.bytes(response.url, Bytes::from(text))
+                    });
+                    // Over its budget: usvg stopped and Blitz shows nothing.
+                    if budget.exceeded() {
+                        self.image_counts.1 += 1;
+                        return;
                     }
+                    let cost = usize::try_from(budget.bytes()).unwrap_or(usize::MAX);
                     self.ledger += cost;
                     self.images += cost;
                     self.image_counts.0 += 1;
-                    return handler.bytes(response.url, Bytes::from(text));
+                    return;
                 }
             }
         }
+
         if is_image(&body) && self.cut.as_ref().is_some_and(|c| !c.styled) {
             // The cut decides how much is left for images: hold them until then. Their
             // encoded bytes are live meanwhile.
@@ -573,7 +586,12 @@ impl Engine {
             parsed = p.input_bytes;
             stop(p)
         });
-        (doc.into_inner(), cut.then_some(parsed))
+        #[cfg_attr(not(feature = "svg"), allow(unused_mut))]
+        let mut doc = doc.into_inner();
+        // Each inline `<svg>` is parsed within what the cut charged for it.
+        #[cfg(feature = "svg")]
+        doc.set_svg_limits(Some(crate::svg_check::inline_limits));
+        (doc, cut.then_some(parsed))
     }
 
     fn install(&mut self, url: &str, doc: BaseDocument) {
