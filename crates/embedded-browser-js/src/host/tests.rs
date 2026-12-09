@@ -60,6 +60,13 @@ impl Page {
             &[("content-type", "text/html")],
             b"<p id=two>two</p><script>console.log('two ran')</script>",
         );
+        // A classic script for the order tests (`defer`, `async`).
+        net.page(
+            "http://dev.local/said.js",
+            200,
+            &[("content-type", "text/javascript")],
+            b"console.log('said', document.currentScript.id)",
+        );
         let mut b = Browser::new(config, net).with_scripts(QuickJsHost::new(options));
         let log = Rc::new(RefCell::new(Vec::new()));
         let l = log.clone();

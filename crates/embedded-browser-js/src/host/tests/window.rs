@@ -536,3 +536,26 @@ fn document_cookie_follows_the_path_push_state_sets() {
         log.borrow()
     );
 }
+
+/// One order in every build (with and without `js-modules`): classic scripts, then `defer`
+/// ones; `async` wins over `defer`.
+#[test]
+fn defer_scripts_run_after_the_classic_ones_and_async_wins() {
+    let p = Page::open(
+        "<script id=d defer src=/said.js></script>
+         <script>console.log('classic a')</script>
+         <script id=ad async defer src=/said.js></script>
+         <script>console.log('classic b')</script>",
+    );
+    let said: Vec<_> = p
+        .info()
+        .into_iter()
+        .filter(|l| l.starts_with("said") || l.starts_with("classic"))
+        .collect();
+    assert_eq!(
+        said,
+        ["classic a", "said ad", "classic b", "said d"],
+        "{:?}",
+        p.lines()
+    );
+}
