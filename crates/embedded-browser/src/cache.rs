@@ -613,10 +613,10 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
         // have moved); `back` takes the final URL's copy.
         let head = match head {
             Some(h) if h.is_redirect() => {
-                if request.allow_stale {
-                    if let Some(r) = self.any_copy(h, &original) {
-                        return self.local(Ok(r));
-                    }
+                if request.allow_stale
+                    && let Some(r) = self.any_copy(h, &original)
+                {
+                    return self.local(Ok(r));
                 }
                 None
             }
