@@ -1,0 +1,106 @@
+# The desktop browser (docs/desktop.md, ADR 0027): build, smoke-test and package eb-desktop for
+# Windows and Linux on every PR and push to main; on a `v*` tag, attach the packages to the
+# tag's GitHub release.
+name: Desktop
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x86_64
+          # The oldest supported runner: its glibc (2.35) is the Linux packages' baseline.
+          - os: ubuntu-22.04
+            name: linux-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install toolchain from rust-toolchain.toml
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/rust-linux
+      - name: Install toolchain from rust-toolchain.toml
+        if: runner.os != 'Linux'
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-${GITHUB_SHA::7}"; fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          echo "EB_VERSION=$v" >> "$GITHUB_ENV"
+      - run: cargo clippy -p embedded-browser-desktop --all-targets --features js -- -D warnings
+      - run: cargo test -p embedded-browser-desktop --features js
+      - run: cargo build -p embedded-browser-desktop --features js --release
+      - name: Smoke test (Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb libxkbcommon-x11-0 libxcursor1 libxrandr2 libxi6
+          xvfb-run -a -s "-screen 0 1600x1000x24" target/release/eb-desktop testpages/desktop-smoke.html             --no-cache --screenshot smoke-linux.png --wait 500 --timeout 60 | tee smoke.txt
+          grep -q 'title "Desktop smoke: scripts ran"' smoke.txt
+          python3 scripts/desktop-smoke-check.py smoke-linux.png
+      - name: Smoke test (Windows desktop session)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          target/release/eb-desktop.exe testpages/desktop-smoke.html --no-cache --screenshot smoke-windows.png --wait 500 --timeout 60 | tee smoke.txt
+          grep -q 'title "Desktop smoke: scripts ran"' smoke.txt
+          python scripts/desktop-smoke-check.py smoke-windows.png
+      - name: Package (Windows zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = "eb-desktop-$env:VERSION-${{ matrix.name }}"
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item target/release/eb-desktop.exe, LICENSE-MIT, LICENSE-APACHE $dir
+          Copy-Item crates/embedded-browser-desktop/README.md "$dir/README.md"
+          Compress-Archive -Path $dir -DestinationPath "$dir.zip"
+      - name: Package (Linux tar.gz and AppImage)
+        if: runner.os == 'Linux'
+        run: |
+          scripts/package-desktop-linux.sh "$VERSION"
+      - name: Sizes
+        shell: bash
+        run: ls -l eb-desktop-* target/release/eb-desktop* | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eb-desktop-${{ matrix.name }}
+          path: |
+            eb-desktop-*.zip
+            eb-desktop-*.tar.gz
+            eb-desktop-*.AppImage
+            smoke-*.png
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: eb-desktop-*
+          merge-multiple: true
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes "Desktop packages of $GITHUB_REF_NAME (docs/desktop.md)."
+          gh release upload "$GITHUB_REF_NAME" eb-desktop-*.zip eb-desktop-*.tar.gz eb-desktop-*.AppImage --clobber

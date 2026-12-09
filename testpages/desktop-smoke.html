@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Desktop smoke</title>
+<body style="margin:0;font:24px sans-serif">
+<h1 id="h" style="margin:16px">Scripts did not run</h1>
+<p style="margin:16px">The desktop browser's smoke test (docs/desktop.md): its script changes the heading and the title.</p>
+<script>
+  document.getElementById('h').textContent = 'Scripts ran';
+  document.querySelector('title').textContent = 'Desktop smoke: scripts ran';
+</script>

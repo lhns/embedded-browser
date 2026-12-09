@@ -483,9 +483,21 @@ impl FileNet {
         if parsed.scheme() != "file" {
             return Err(NetError::Unsupported(parsed.scheme().to_owned()));
         }
+        // Local files only: never a remote host (`file://server/share`, which Windows opens as
+        // a UNC path over SMB), nor a path that is UNC once converted (checked below).
+        if parsed
+            .host_str()
+            .is_some_and(|h| !h.is_empty() && h != "localhost")
+        {
+            return Err(NetError::Unsupported(format!("remote file: URL: {url}")));
+        }
         let path = parsed
             .to_file_path()
             .map_err(|()| NetError::Failed(format!("not a local path: {url}")))?;
+        let shown = path.to_string_lossy();
+        if shown.starts_with("\\\\") || shown.starts_with("//") {
+            return Err(NetError::Unsupported(format!("remote file: URL: {url}")));
+        }
         let failed = |e: std::io::Error| NetError::Failed(e.to_string());
         let len = std::fs::metadata(&path).map_err(failed)?.len();
         let over = len > max_bytes as u64;

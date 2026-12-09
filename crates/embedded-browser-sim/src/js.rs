@@ -28,8 +28,8 @@ use std::time::Duration;
 use embedded_browser::{BlobStore, Browser, Config, Limits};
 use embedded_browser_js::{HostOptions, QuickJsHost};
 
-use crate::net::SimNet;
 use crate::{Event, Step};
+use embedded_browser_sim::net::SimNet;
 
 /// The process heap, counted (current and peak since the last report).
 struct Counting;

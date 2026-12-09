@@ -86,6 +86,8 @@ mod cache_tests;
 #[cfg(test)]
 mod cut_doc_tests;
 #[cfg(test)]
+mod desktop_tests;
+#[cfg(test)]
 mod image_tests;
 #[cfg(test)]
 mod input_tests;
@@ -114,7 +116,9 @@ pub use blob::{BlobStore, Class, Lookup, NoStore, PinnedBlob, Put, StoreSecret};
 pub use embedded_graphics_core;
 #[cfg(feature = "shadow-dom")]
 pub use events::SheetHandle;
-pub use events::{DomEvent, EventKind, EventSink, Key, NodeHandle, Outcome, TouchEvent};
+pub use events::{
+    Cursor, DomEvent, EventKind, EventSink, Key, Modifiers, NodeHandle, Outcome, TouchEvent,
+};
 #[cfg(feature = "store-folder")]
 pub use folder_store::FolderStore;
 pub use net::{
@@ -135,7 +139,7 @@ pub use thread_store::ThreadStore;
 pub use tiered_store::TieredStore;
 
 /// Whether a script on `page` may reach `target` (the rule `fetch` uses): same scheme, host and
-/// port; `file:` pages reach `file:` URLs only.
+/// port, `http(s)` only: a `file:` page is an opaque origin and reaches nothing.
 pub fn same_origin(page: &str, target: &str) -> bool {
     dom::same_origin_str(page, target)
 }
@@ -292,9 +296,19 @@ impl Config {
     /// 3.8 MB at 1024x600 with 32-pixel bands and the default margin. Half of it for the
     /// one-byte gray formats ([`PanelPixel`]).
     pub fn strip_cache_bytes(&self) -> usize {
+        self.strip_cache_pixels() * 2
+    }
+
+    /// [`strip_cache_bytes`](Self::strip_cache_bytes) in pixel format `P`: the same for
+    /// RGB565, half for the gray formats, twice for [`Rgb888`](embedded_graphics_core::pixelcolor::Rgb888).
+    pub fn strip_cache_bytes_in<P: PanelPixel>(&self) -> usize {
+        self.strip_cache_pixels() * std::mem::size_of::<P::Px>()
+    }
+
+    fn strip_cache_pixels(&self) -> usize {
         let rows = usize::from(self.height) + 2 * usize::from(self.cache_margin());
         let band = usize::from(self.band_height.max(1));
-        (rows.div_ceil(band) + 1) * band * usize::from(self.width) * 2
+        (rows.div_ceil(band) + 1) * band * usize::from(self.width)
     }
 }
 
@@ -734,9 +748,18 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
 
     /// Press an editing key in the focused text input.
     pub fn key(&mut self, key: Key) {
+        self.key_with(key, Modifiers::default());
+    }
+
+    /// Press a key with modifiers held, for a physical keyboard: Shift with the arrows, Home
+    /// and End selects, Ctrl with the arrows moves by word, Ctrl with [`Key::Char`]`('a')`
+    /// selects all of the focused field. Typed text still goes through
+    /// [`text_input`](Self::text_input).
+    pub fn key_with(&mut self, key: Key, mods: Modifiers) {
         self.present.last_input = self.engine.now_ms();
         let sink = self.sink.as_mut().map(|b| &mut **b as &mut dyn EventSink);
-        self.engine.key(&mut net!(self), sink, &mut self.host, key);
+        self.engine
+            .key(&mut net!(self), sink, &mut self.host, key, mods);
         self.flush_log();
         self.sync_keyboard();
     }
@@ -839,6 +862,87 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
 
     pub fn can_go_back(&self) -> bool {
         self.engine.can_go_back()
+    }
+
+    /// Go to the page the last [`back`](Self::back) left, as `back` does. Returns false when
+    /// there is none: a navigation after the step back drops the forward pages.
+    pub fn forward(&mut self) -> bool {
+        let forward = self.engine.forward(&mut net!(self), &mut self.host);
+        self.flush_log();
+        forward
+    }
+
+    pub fn can_go_forward(&self) -> bool {
+        self.engine.can_go_forward()
+    }
+
+    /// Navigate to `url` as the user, like a tapped link: the current page goes on the
+    /// history stack (an address bar; [`load`](Self::load) starts a new history instead).
+    pub fn navigate(&mut self, url: &str) {
+        self.engine
+            .navigate_to(&mut net!(self), &mut self.host, url);
+        self.flush_log();
+    }
+
+    /// Load the current page again, through the HTTP cache's freshness rules; the history
+    /// is kept. Returns false when nothing was loaded yet.
+    pub fn reload(&mut self) -> bool {
+        let reload = self.engine.reload(&mut net!(self), &mut self.host);
+        self.flush_log();
+        reload
+    }
+
+    /// Stop loading the document and its subresources (the page's scripts keep their own
+    /// requests). A document not yet in becomes a short note (the old page was freed when
+    /// the navigation started) with [`LoadStatus::Failed`]`("stopped")`. Returns whether
+    /// anything was in flight.
+    pub fn stop(&mut self) -> bool {
+        let stopped = self.engine.stop(&mut net!(self));
+        self.flush_log();
+        stopped
+    }
+
+    /// Whether a text input or textarea has focus, so keys edit it: a host with a physical
+    /// keyboard scrolls the page with the arrows and Space otherwise.
+    pub fn has_text_focus(&self) -> bool {
+        self.engine.focused_input().is_some()
+    }
+
+    /// The cursor the page asks for at screen point `p` (a mouse over the page), from its
+    /// CSS `cursor` (see [`Cursor`]). A hit test only: no hover state changes and nothing is
+    /// damaged, so a host can call it on every mouse move.
+    pub fn cursor_at(&self, p: Point) -> Cursor {
+        self.engine.cursor_at(p)
+    }
+
+    /// The document's `<title>`, whitespace collapsed; `None` when it has none.
+    pub fn title(&self) -> Option<String> {
+        self.engine.title()
+    }
+
+    /// Change the screen size, for a host whose window resizes: the page lays out again at
+    /// the next [`tick`](Self::tick) and the next render redraws everything. The strip cache
+    /// is rebuilt for the new width and the keyboard, if shown, is laid out again.
+    pub fn resize(&mut self, width: u16, height: u16) {
+        if self.screen == (width, height) {
+            return;
+        }
+        self.screen = (width, height);
+        self.keyboard = None;
+        self.engine.resize(width, height);
+        self.raster = engine::Raster::new(self.engine.config());
+        self.present = panel::PresentState::new(width, height);
+        self.sync_keyboard();
+    }
+
+    /// Make the next render write the whole screen, copying cached bands instead of
+    /// rasterizing them again (unlike [`invalidate`](Self::invalidate)): for a target that
+    /// lost its contents but not the page, such as a window buffer handed back empty.
+    pub fn redraw(&mut self) {
+        self.engine.redraw();
+        if let Some(kb) = self.keyboard.as_mut() {
+            kb.invalidate();
+        }
     }
 
     pub fn element_by_id(&self, id: &str) -> Option<NodeHandle> {
