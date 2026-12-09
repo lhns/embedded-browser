@@ -503,3 +503,15 @@ fn the_views_numbers_and_parent_are_replaceable() {
     );
     assert_eq!(got, ["1 mine 5 2 true"], "{:?}", p.lines());
 }
+
+#[test]
+fn text_and_comment_are_constructible() {
+    let mut p = Page::open("<p id=p></p><script>0</script>");
+    let got = p.run(
+        "const t = new Text('hi'), c = new Comment(), e = new Text();
+         document.getElementById('p').append(t, c);
+         console.log(t instanceof Text, t.nodeType, t.data, c.nodeType, JSON.stringify(c.data),
+                     JSON.stringify(e.data), document.getElementById('p').textContent)",
+    );
+    assert_eq!(got, ["true 3 hi 8 \"\" \"\" hi"], "{:?}", p.lines());
+}

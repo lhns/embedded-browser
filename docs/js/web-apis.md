@@ -107,7 +107,8 @@ unloaded; they are real now too (below).
   `createElementNS`, `createEvent`, `scripts`, `baseURI`, `implementation`
   (`createHTMLDocument` makes a detached `<html>` tree with `Document`'s members: the DOM has
   one document, so what it creates belongs to the page's; enough for jQuery's `parseHTML`).
-- **Nodes and elements:** `ownerDocument`, `isEqualNode`, `previousElementSibling` and
+- **Nodes and elements:** `new Text(data)`, `new Comment(data)` (petite-vue's `init` script
+  mounts now that it sees `currentScript`, and builds with them), `ownerDocument`, `isEqualNode`, `previousElementSibling` and
   `nextElementSibling` on text and comments, `offsetWidth`/`Height`/`Top`/`Left`,
   `offsetParent`, `clientWidth`/`Height`/`Top`/`Left`, `scrollWidth`/`Height`,
   `scrollTop`/`Left` (the page's for the root and the body; setting them does nothing),

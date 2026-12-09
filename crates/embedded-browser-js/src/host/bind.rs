@@ -984,8 +984,13 @@ pub(crate) const IFACES: &[Iface] = &[
         None,
     ),
     iface(c"CharacterData", Some(If::Node), Some(On::CharData), None),
-    iface(c"Text", Some(If::CharacterData), None, None),
-    iface(c"Comment", Some(If::CharacterData), None, None),
+    iface(c"Text", Some(If::CharacterData), None, Some(api::new_text)),
+    iface(
+        c"Comment",
+        Some(If::CharacterData),
+        None,
+        Some(api::new_comment),
+    ),
     iface(c"Document", Some(If::Node), Some(On::Document), None),
     iface(
         c"DocumentFragment",

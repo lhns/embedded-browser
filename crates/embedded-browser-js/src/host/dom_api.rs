@@ -788,6 +788,38 @@ pub(crate) fn create_fragment<'js>(
     created(ctx, &s, n)
 }
 
+/// The data argument of `new Text(data)` and `new Comment(data)`: empty when left out.
+fn data_arg(args: &Argv) -> Result<String> {
+    match args.get(0) {
+        v if v.is_undefined() => Ok(String::new()),
+        v => to_string(v),
+    }
+}
+
+/// `new Text(data)`: as `document.createTextNode(data)`.
+pub(crate) fn new_text<'js>(
+    ctx: &Ctx<'js>,
+    _target: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let text = data_arg(args)?;
+    let n = mutate(ctx, &s, &mut |d| d.create_text(&text).map(Some))?;
+    created(ctx, &s, n)
+}
+
+/// `new Comment(data)`: as `document.createComment(data)`.
+pub(crate) fn new_comment<'js>(
+    ctx: &Ctx<'js>,
+    _target: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let text = data_arg(args)?;
+    let n = mutate(ctx, &s, &mut |d| d.create_comment(&text).map(Some))?;
+    created(ctx, &s, n)
+}
+
 /// `new DocumentFragment()`.
 pub(crate) fn new_fragment<'js>(
     ctx: &Ctx<'js>,
