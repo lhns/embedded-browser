@@ -86,6 +86,18 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(On::WinGlobal, c"frames", Read::Js(global)),
     Member::get(On::WinGlobal, c"frameElement", Read::Js(null)),
     Member::call(On::WinGlobal, c"matchMedia", 1, match_media),
+    Member::get(
+        On::WinGlobal,
+        c"origin",
+        Read::Url(|u| u.origin().ascii_serialization()),
+    ),
+    // `window.name`: a plain property, empty at first (no browsing context names here).
+    Member::prop(
+        On::WinGlobal,
+        c"name",
+        Read::Js(window_name),
+        Write::Js(set_window_name),
+    ),
     Member::call(On::WinGlobal, c"requestIdleCallback", 1, request_idle),
     Member::call(On::WinGlobal, c"cancelIdleCallback", 1, bind::clear_timer),
     // ---- screen: the panel is the screen ----
@@ -121,6 +133,11 @@ pub(crate) const MEMBERS: &[Member] = &[
     // ---- Document ----
     Member::get(On::WinDocument, c"currentScript", Read::Js(current_script)),
     Member::call(On::WinDocument, c"createElementNS", 2, create_element_ns),
+    Member::get(
+        On::WinDocument,
+        c"scripts",
+        Read::List(|d, n| by_tag(d, n, "script").unwrap_or_default()),
+    ),
     Member::call(On::WinDocument, c"createEvent", 1, events::create_event),
     Member::prop(
         On::WinDocument,
@@ -146,6 +163,7 @@ pub(crate) const MEMBERS: &[Member] = &[
         Method::StrToList(by_class),
     ),
     // ---- Node ----
+    Member::get(On::WinNode, c"baseURI", Read::Js(base_uri)),
     Member::call(On::WinNode, c"isEqualNode", 1, is_equal_node),
     Member::get(
         On::WinNode,
@@ -541,6 +559,39 @@ pub(crate) fn with_script<R>(s: &Shared, node: Option<NodeHandle>, f: impl FnOnc
     let r = f();
     s.current_script.set(before);
     r
+}
+
+// ---- window.name, baseURI ----
+
+fn window_name<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    match bind::kept(ctx, &*shared(ctx)?, bind::Keep::WindowName)? {
+        Some(v) => Ok(v),
+        None => string(ctx, ""),
+    }
+}
+
+fn set_window_name<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, v: Value<'js>) -> Result<()> {
+    let name = string(ctx, &to_string(v)?)?;
+    bind::keep(ctx, &*shared(ctx)?, bind::Keep::WindowName, name);
+    Ok(())
+}
+
+/// `baseURI`: the first `<base href>` against the page's URL, else the page's URL.
+fn base_uri<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    let url = bind::dom(ctx, |cx| {
+        let page = cx.net.page_url().to_owned();
+        let d = &*cx.dom;
+        let href = d
+            .query_selector(d.document(), "base[href]")
+            .ok()
+            .flatten()
+            .and_then(|b| d.attr(b, "href"));
+        match (url::Url::parse(&page), href) {
+            (Ok(base), Some(h)) => base.join(&h).map(String::from).unwrap_or(page),
+            _ => page,
+        }
+    })?;
+    string(ctx, &url)
 }
 
 // ---- element geometry ----

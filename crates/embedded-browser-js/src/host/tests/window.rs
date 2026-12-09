@@ -452,3 +452,23 @@ fn legacy_create_event_and_storage_interface() {
         p.lines()
     );
 }
+
+#[test]
+fn base_uri_origin_name_and_scripts() {
+    let mut p = Page::open("<head><base href='/app/'></head><p>x</p><script>0</script>");
+    let got = p.run(
+        "console.log(document.baseURI, document.body.baseURI === document.baseURI, origin,
+                     JSON.stringify(name), document.scripts.length,
+                     new URL('x', document.baseURI).pathname);
+         name = 'w'; console.log(window.name)",
+    );
+    assert_eq!(
+        got,
+        [
+            "http://dev.local/app/ true http://dev.local \"\" 1 /app/x",
+            "w"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}

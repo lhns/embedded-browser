@@ -105,6 +105,8 @@ pub(crate) enum Keep {
     Location,
     /// The performance timeline's marks and measures (`window.rs`).
     PerfEntries,
+    /// `window.name` once set.
+    WindowName,
     /// `Reflect.get`, for the form's trap.
     ReflectGet,
     // The web-component features (`wc.rs`).
