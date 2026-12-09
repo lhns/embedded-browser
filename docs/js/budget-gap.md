@@ -367,3 +367,5 @@ A review of the two passes above found the measured check leaking with a reading
 Not changed: the review also had a navigation build the new renderer before dropping the old one; `start_document` drops it first already (`self.renderer = None` with the old document).
 
 The scripts' share is counted per host call (`Engine::call_host`): the reading's growth across the call less the estimate's (the live JS bytes, the script charge and the page's terms). Calls inside event dispatch are not counted; their growth past the level still refuses until the next check.
+
+**HA floors do not move** (composed configuration, real Shadow DOM, NDEBUG, names in the record): 24.0 MB at 125 entities and 24.5 MB at 500, failing one step below (clean boundaries), with the same bytes as before within 0.03 MB (22.56 / 22.84 MB at the peak, requested / device, and 22.31 at rest at 125; 23.39 / 23.68 and 23.00 at 500), nodes 5 996 / 6 170, refused 0, problems 0, and no "by measurement" line.
