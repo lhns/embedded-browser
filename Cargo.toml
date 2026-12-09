@@ -27,12 +27,12 @@ opt-level = 2
 # Our Blitz fork (ADR 0009): table captions, input placeholders, input size, text heap. Every
 # crate we use from the Blitz repo is patched, so none is built twice (e.g. two blitz-traits).
 [patch.crates-io]
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "05925170719b6ae292a7e10d11d20b8dcc21a535" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "05925170719b6ae292a7e10d11d20b8dcc21a535" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "05925170719b6ae292a7e10d11d20b8dcc21a535" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "05925170719b6ae292a7e10d11d20b8dcc21a535" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "05925170719b6ae292a7e10d11d20b8dcc21a535" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "05925170719b6ae292a7e10d11d20b8dcc21a535" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "dd37b7f4cdbde26fd094512b73e473c3515156f9" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "dd37b7f4cdbde26fd094512b73e473c3515156f9" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "dd37b7f4cdbde26fd094512b73e473c3515156f9" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "dd37b7f4cdbde26fd094512b73e473c3515156f9" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "dd37b7f4cdbde26fd094512b73e473c3515156f9" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "dd37b7f4cdbde26fd094512b73e473c3515156f9" }
 
 # Our Parley fork (ADR 0009): Layout::shrink_to_fit for the Blitz fork. The crates of the
 # Parley repo we use, except parlance (the published one, as the release resolves it).
@@ -44,8 +44,8 @@ parley_data = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617b
 jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
 # Our usvg fork (ADR 0009, amendment 2026-12-09): `Options::budget`, a limit on what one SVG
 # makes usvg build, nested SVG images included. svgtypes is in the same repository (one copy).
-usvg = { git = "https://github.com/lhns/resvg", rev = "28910039bccee97719a8dce685fd2545a4616870" }
-svgtypes = { git = "https://github.com/lhns/resvg", rev = "28910039bccee97719a8dce685fd2545a4616870" }
+usvg = { git = "https://github.com/lhns/resvg", rev = "3a0c277c7480c5a56c0b35b9ffbd201b13b47ac9" }
+svgtypes = { git = "https://github.com/lhns/resvg", rev = "3a0c277c7480c5a56c0b35b9ffbd201b13b47ac9" }
 # Our rquickjs fork (ADR 0009, amendment 2026-12-05): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018/0025) keeps function
 # bodies out of RAM until their first call, QJS_COMPACT_ARENA (with it, ADR 0022) drops the

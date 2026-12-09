@@ -312,7 +312,7 @@ Date: 2026-11-28
 - **Found by:** an independent review of the 2026-12-07 amendment.
 
 ## Amendment, 2026-12-09: a usvg fork, and SVG built within a budget
-- **Fork:** `lhns/resvg`, branch `embedded-browser-patches`, on `5bdbae64eefadc4bf0caa56dcf91702037929086`, the usvg 0.50.0 release commit (from `.cargo_vcs_info.json`). `crates/usvg` and `crates/svgtypes` match the published usvg 0.50.0 and svgtypes 0.16.2, except for tests and docs not packaged. Pinned at `28910039bccee97719a8dce685fd2545a4616870`.
+- **Fork:** `lhns/resvg`, branch `embedded-browser-patches`, on `5bdbae64eefadc4bf0caa56dcf91702037929086`, the usvg 0.50.0 release commit (from `.cargo_vcs_info.json`). `crates/usvg` and `crates/svgtypes` match the published usvg 0.50.0 and svgtypes 0.16.2, except for tests and docs not packaged. Pinned at `3a0c277c7480c5a56c0b35b9ffbd201b13b47ac9`.
   - `a1130ccd`: `Options::budget`, an `Arc<Budget>` (max nodes, max bytes, with counters readable after parsing).
     - It is shared by the whole conversion, nested SVG images included.
     - Every node usvg adds is charged with what it owns: path data, ids, dash arrays, text with its glyph paths.
@@ -320,11 +320,13 @@ Date: 2026-11-28
     - Past either limit the conversion stops and fails with `Error::ElementsLimitReached`. Nested SVGZ is decompressed within what is left.
     - With no budget nothing changes: the usvg tests and the 1,789 resvg render tests pass. `tests/budget.rs` covers `<use>`, a duplicate id, two hrefs, markers, nested SVG and SVGZ.
   - `28910039`: the XML tree is charged as roxmltree reserves it, 80 B per `<` and `=` plus 1 B per byte (`Budget::xml_bytes`). roxmltree sizes its vectors from those counts before it parses, wherever they are: 72 MB for 1 MB of `=` in a comment. `Budget::refund` is public, so an embedder that parses the XML itself charges it the same way.
-- **Blitz patch, pin now `05925170719b6ae292a7e10d11d20b8dcc21a535`** (blitz-dom; branch `svg-budget`, three commits on `1133a834`):
+  - `42cd3001` (with `3a0c277c`, a clippy fix): `xml_bytes` adds what the DTD's entities expand to where they are referenced, as roxmltree expands them (first declaration wins, parameter entities too, external ones empty, 10 deep): twice their length, plus an entry per `<` and `=` in them. Past 256 KB of expansion (`Budget::MAX_ENTITY_BYTES`), or a DTD it cannot read, it is `u64::MAX`. Before, 11 KB of nested entities expanded to 200 MB ahead of any budget. Each raster in an SVG is charged 8 B per pixel with its data, bitmap emoji glyphs included.
+- **Blitz patch, pin now `dd37b7f4cdbde26fd094512b73e473c3515156f9`** (blitz-dom, blitz-paint; branch `svg-budget`, four commits on `1133a834`):
   - `de9ec623`: `util::SvgLimits` (a budget and a pixel cap). The embedder sets it for SVG images with `util::with_svg_limits` around `NetHandler::bytes`, and for each inline `<svg>` with `BaseDocument::set_svg_limits` (a fresh budget per parse).
   - With limits, an SVG using `<pattern>` fails, and so does one with a `data:` raster over the cap. Other rasters are charged 8 B per pixel. An image copied from the image cache is charged. A failure spends the budget, so the embedder can tell it apart.
   - `c7fcdd27`: with limits, the XML tree is charged before it is parsed and given back after. SVGZ is refused, since the embedder decompresses within its own limit. A sub-document (iframe) takes its parent's inline limits.
   - `05925170`: `SvgLimits::placeholder`, which the image handler decodes instead of an SVG image over its budget, so it shows the grey placeholder as other refused images do. The inline hook is an `Arc`'d closure (`util::SvgLimitsFn`), so the embedder passes its configured `Limits`.
+  - `dd37b7f4`: blitz-paint charges each SVG image placement its tree's cost (`SvgImageData::cost`) against `BaseDocument::set_svg_paint_allowance`, counted afresh per paint call (band). Past the allowance a placement is a grey rectangle. With limits, elements nest at most 128 deep (usvg's `max_depth`; usvg and anyrender_svg recurse per level), and layered groups at most 64 deep, nested SVG images included. Deeper SVGs spend the budget.
   - The fork's workspace patches usvg and svgtypes to the same `lhns/resvg` revision.
 - **Wiring:** the Blitz pin, `usvg` and `svgtypes` in the root manifest and every board manifest (`scripts/check-pins.py`). The boards do not build usvg, so their lock files list the two as unused patches.
 - **Why:** PR 162's core counted what usvg would build in a mirror of its expansion, and an independent review found it diverged: duplicate ids, two hrefs, markers per vertex. 2 KB files reached 106-500 MB. A budget inside usvg cannot diverge from it (docs/m1/svg-icons.md, "SVG files").

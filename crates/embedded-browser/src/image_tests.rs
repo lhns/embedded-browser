@@ -916,10 +916,10 @@ fn svg_patterns_and_data_images_are_bounded() {
         let b = svg_page(&[], &svg(&inner), Config::default());
         assert_eq!(b.engine.image_counts(), (0, 1), "{inner}");
     }
-    // A `<use>` cycle: usvg leaves it out.
+    // A `<use>` cycle: usvg follows it to its depth limit and fails, so the placeholder.
     let cycle = "<g id='a'><use href='#b'/></g><g id='b'><use xlink:href='#a'/></g>";
     let b = svg_page(&[], &svg(cycle), Config::default());
-    assert_eq!(b.engine.image_counts(), (1, 0));
+    assert_eq!(b.engine.image_counts(), (0, 1));
     // A data raster: charged its pixels, as it is decoded at every paint.
     let png = std::fs::read(file("jpeg/split.jpg")).unwrap();
     let href = format!("data:image/jpeg;base64,{}", base64(&png));
@@ -1145,4 +1145,118 @@ fn inline_svg_takes_the_configured_pixel_cap() {
     let mut config = Config::default();
     config.limits.image_pixels = 1024;
     assert!(!drawn(config));
+}
+
+// Re-review of PR 162: DTD entities expanded before any budget applied (11 KB to 200 MB),
+// and 900 nested opacity groups painted 17-21 MB against a 231 KB charge.
+
+#[cfg(feature = "svg")]
+#[test]
+fn svg_entity_bombs_are_refused_before_they_expand() {
+    for name in ["e2-text", "e2-attr", "e2-nodes", "e2-nodes-190k"] {
+        let body = std::fs::read(file(&format!("svg/crafted/{name}.svg"))).unwrap();
+        let (b, peak) = crate::testalloc::peak(|| svg_page(&[], &body, Config::default()));
+        assert_eq!(b.engine.image_counts(), (0, 1), "{name}");
+        assert!(peak < 8 << 20, "{name}: {peak}");
+    }
+    // Illustrator's namespace entities are small: shown.
+    let body = b"<?xml version='1.0'?><!DOCTYPE svg [<!ENTITY ns_svg 'http://www.w3.org/2000/svg'><!ENTITY ns_flows 'http://ns.adobe.com/Flows/1.0/'>]><svg xmlns='&ns_svg;' width='20' height='20'><rect width='9' height='9'/></svg>";
+    let b = svg_page(&[], body, Config::default());
+    assert_eq!(b.engine.image_counts(), (1, 0));
+}
+
+#[cfg(feature = "svg")]
+#[test]
+fn deeply_nested_svg_layers_are_refused() {
+    // usvg recurses per level of nesting, with large frames in debug builds: run as the
+    // desktop runs the engine, on a thread with a large stack (a default 2 MB one overflowed).
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(deeply_nested_svg_layers_are_refused_on_a_large_stack)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[cfg(feature = "svg")]
+fn deeply_nested_svg_layers_are_refused_on_a_large_stack() {
+    let body = std::fs::read(file("svg/crafted/p-opacity.svg")).unwrap();
+    let mut b = svg_page(&[], &body, Config::default());
+    assert_eq!(b.engine.image_counts(), (0, 1));
+    let (_, peak) = crate::testalloc::peak(|| {
+        b.invalidate();
+        let mut fb = vec![0u16; W * H];
+        b.render_raw(&mut fb, W);
+    });
+    assert!(peak < 8 << 20, "{peak}");
+}
+
+// Re-review of PR 162: each placement of an SVG image records its whole tree in the band's
+// scene. 100 placements of a 1.5 KB file charged 1.2 MB painted at 47.5 MB on one row.
+
+/// `n` placements of `many-12.svg` (12 levels of `<use>`, 1.2 MB charged), as `<img>` or as a
+/// CSS background, all on one row of 10 px boxes or one per row: the frame, and the paint peak.
+#[cfg(feature = "svg")]
+fn svg_placements(background: bool, one_per_row: bool, n: usize) -> (Vec<u16>, usize) {
+    let body = std::fs::read(file("svg/crafted/many-12.svg")).unwrap();
+    let display = if one_per_row { "block" } else { "inline-block" };
+    let one = if background {
+        format!(
+            "<div style='display:{display};width:10px;height:10px;background:url(/a.svg)'></div>"
+        )
+    } else {
+        format!("<img src='/a.svg' style='display:{display};width:10px;height:10px'>")
+    };
+    let html = format!("<body style='margin:0;line-height:0'>{}", one.repeat(n));
+    let mut net = crate::fixture::FixtureNet::new();
+    net.page(
+        "http://t/",
+        200,
+        &[("content-type", "text/html")],
+        html.as_bytes(),
+    );
+    net.page("http://t/a.svg", 200, &[], &body);
+    let mut b = Browser::new(Config::default(), net);
+    b.load("http://t/");
+    for _ in 0..1000 {
+        b.tick();
+        if b.is_idle() {
+            break;
+        }
+    }
+    assert_eq!(b.engine.image_counts(), (1, 0));
+    let mut fb = vec![0u16; W * H];
+    let (_, peak) = crate::testalloc::peak(|| {
+        b.invalidate();
+        b.render_raw(&mut fb, W);
+    });
+    (fb, peak)
+}
+
+/// The grey placeholder's pixels in `fb`.
+#[cfg(feature = "svg")]
+fn grey_pixels(fb: &[u16]) -> usize {
+    fb.iter()
+        .filter(|&&p| {
+            let (r, g, b) = rgb(p);
+            (195..220).contains(&r) && (195..220).contains(&g) && (195..220).contains(&b)
+        })
+        .count()
+}
+
+#[cfg(feature = "svg")]
+#[test]
+fn svg_placements_in_a_band_stay_within_the_paint_allowance() {
+    for background in [false, true] {
+        for n in [100, 400] {
+            let (fb, peak) = svg_placements(background, false, n);
+            // Within the allowance, the rest grey.
+            assert!(peak < 16 << 20, "{background} {n}: {peak}");
+            assert!(grey_pixels(&fb) > 0, "{background} {n}");
+        }
+        // One per row: a few per band, all drawn.
+        let (fb, peak) = svg_placements(background, true, 100);
+        assert!(peak < 16 << 20, "{background}: {peak}");
+        assert_eq!(grey_pixels(&fb), 0, "{background}");
+    }
 }
