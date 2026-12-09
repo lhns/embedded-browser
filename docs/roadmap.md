@@ -268,6 +268,9 @@ flowchart TB
 | Text field values not counted | ⚠ open | The text inside form fields is not charged to the page budget, so such pages use more memory than estimated. |
 | Estimate too low on some pages | ⚠ open | A larger test found some pages whose real memory use is above the estimate. |
 | Show SVG image files | ○ next | An img tag pointing at an .svg file cannot be decoded today, so those pictures are missing. |
+| Pick the right image size | ▶ in progress | Pages offer several sizes of one picture; the browser should pick the one that fits instead of always loading the biggest. |
+| Shrink WebP while decoding | ⛔ blocked | Big WebP pictures are shrunk as they are decoded, so memory holds only the small result. |
+| Cache honours Vary headers | ⚠ open | The cache keeps one copy per address even when the server says the answer depends on request headers. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -368,6 +371,7 @@ flowchart TB
 - `eng-defect-paint-scratch`: Painting needs unestimated scratch
 - `eng-show-svg-files`: Show SVG image files
 - `js-missing-web-apis`: Missing web APIs, measured
+- `eng-defect-cache-ignores-vary`: Cache honours Vary headers
 
 **docker**
 
@@ -391,6 +395,7 @@ flowchart TB
 - `eng-webp-images`: Show WebP images
 - `plat-desktop-browser`: Desktop browser for Windows and Linux
 - `plat-single-file-store-design`: Single-file store design
+- `eng-responsive-images`: Pick the right image size
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -410,7 +415,7 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-08.
+Generated on 2026-12-09.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
@@ -614,7 +619,7 @@ Generated on 2026-12-08.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 83 nodes (60 done, 4 in progress, 11 next, 7 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 86 nodes (60 done, 5 in progress, 12 next, 1 blocked, 7 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 45 nodes (26 done, 2 in progress, 3 next, 12 blocked, 2 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 87 nodes (51 done, 1 in progress, 15 next, 7 blocked, 2 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 13 nodes (11 done, 1 next, 1 parked)
