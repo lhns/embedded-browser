@@ -73,3 +73,6 @@ jpeg-decoder = { version = "0.3", default-features = false }
 # them: SVGZ within `image_bytes`, an XML node limit (src/svg_check.rs).
 
 roxmltree = { version = "0.21", optional = true }
+# WebP, lossy and lossless, decoded in the core like JPEG (src/webp.rs). Pure Rust; no scaled
+# decode, so a WebP is shown at full size or as a placeholder.
+image-webp = "0.2.5"

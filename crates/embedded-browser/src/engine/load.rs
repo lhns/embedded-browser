@@ -18,6 +18,7 @@ use crate::dom::{self, EngineNet};
 use crate::jpeg;
 use crate::net::{Method, Net, NetError, Request, Response};
 use crate::script::{LogLevel, ScriptHost};
+use crate::webp;
 use crate::{Limits, LoadStatus};
 
 impl Engine {
@@ -391,7 +392,8 @@ impl Engine {
                 self.image_counts.1 += 1;
                 return handler.bytes(response.url, Bytes::from(placeholder_image()));
             };
-            // JPEGs are decoded here (ADR 0014), at 1/div; Blitz decodes PNG and GIF.
+            // JPEGs are decoded here (ADR 0014), at 1/div, and WebP at full size; Blitz
+            // decodes PNG and GIF.
             if let Some(header) = jpeg::header(&body) {
                 let (size, rgba) = match jpeg::decode_scaled(&body, &header, div) {
                     Ok(decoded) => decoded,
@@ -400,6 +402,14 @@ impl Engine {
                 drop(body);
                 let natural = (header.width, header.height);
                 handler.pixels(response.url, natural, size, Arc::new(rgba));
+            } else if let Some(header) = webp::header_within(&body, limits.image_pixels) {
+                let rgba = match webp::decode(&body, &header) {
+                    Ok(rgba) => rgba,
+                    Err(e) => return handler.error(response.url, e),
+                };
+                drop(body);
+                let size = (header.width, header.height);
+                handler.pixels(response.url, size, size, Arc::new(rgba));
             } else {
                 handler.bytes(response.url, Bytes::from(body));
             }
@@ -683,14 +693,17 @@ pub(super) fn decode_data_url(url: &str) -> Option<Vec<u8>> {
 }
 
 fn is_image(bytes: &[u8]) -> bool {
-    const MAGIC: [&[u8]; 4] = [b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"RIFF"];
-    MAGIC.iter().any(|m| bytes.starts_with(m))
+    const MAGIC: [&[u8]; 3] = [b"\x89PNG", b"\xff\xd8\xff", b"GIF8"];
+    MAGIC.iter().any(|m| bytes.starts_with(m)) || webp::is_webp(bytes)
 }
 
 /// Width times height from the image header, without decoding.
 pub(crate) fn image_pixels(bytes: &[u8]) -> Option<u64> {
     if jpeg::is_jpeg(bytes) {
         return jpeg::header(bytes).map(|h| h.pixels());
+    }
+    if webp::is_webp(bytes) {
+        return webp::header_within(bytes, 0).map(|h| h.pixels());
     }
     let (w, h) = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
@@ -701,10 +714,15 @@ pub(crate) fn image_pixels(bytes: &[u8]) -> Option<u64> {
 }
 
 /// Heap an image costs at its peak at 1/`div` of its size, from its header: the raster's
-/// (`IMAGE_PIXEL`), or a JPEG decode's with its encoded bytes if that is more (a progressive
-/// JPEG without chroma subsampling). PNG and GIF decode below the raster peak (7 B per
-/// pixel) and only at full size.
-fn image_cost_at(bytes: &[u8], div: u32) -> Option<usize> {
+/// (`IMAGE_PIXEL`), or a JPEG or WebP decode's with its encoded bytes if that is more (a
+/// progressive JPEG without chroma subsampling, a lossy WebP with alpha, an animated WebP).
+/// PNG and GIF decode below the raster peak (7 B per pixel); they and WebP only at full size.
+fn image_cost_at(bytes: &[u8], div: u32, limits: &Limits) -> Option<usize> {
+    if let Some(h) = webp::header_within(bytes, limits.image_pixels) {
+        let px = usize::try_from(h.pixels()).unwrap_or(usize::MAX);
+        let raster = IMAGE_PIXEL.saturating_mul(px);
+        return Some(raster.max(bytes.len().saturating_add(h.decode_peak())));
+    }
     let Some(h) = jpeg::header(bytes) else {
         return Some(IMAGE_PIXEL * image_pixels(bytes)? as usize);
     };
@@ -717,13 +735,13 @@ fn image_cost_at(bytes: &[u8], div: u32) -> Option<usize> {
 /// left: the cut's reserve for the images it holds.
 pub(super) fn image_cost(bytes: &[u8], limits: &Limits) -> Option<usize> {
     let Some(h) = jpeg::header(bytes) else {
-        return image_cost_at(bytes, 1);
+        return image_cost_at(bytes, 1, limits);
     };
     let div = SCALES.into_iter().find(|&d| {
         let (w, ht) = h.scaled(d);
         u64::from(w) * u64::from(ht) <= limits.image_pixels
     });
-    image_cost_at(bytes, div.unwrap_or(8))
+    image_cost_at(bytes, div.unwrap_or(8), limits)
 }
 
 /// The JPEG divisors, largest picture first.
@@ -744,7 +762,7 @@ pub(crate) fn image_plan(
     }
     let header = jpeg::header(bytes);
     let fits = |div: u32| -> Option<usize> {
-        let cost = image_cost_at(bytes, div)?;
+        let cost = image_cost_at(bytes, div, limits)?;
         let px = match &header {
             Some(h) => u64::from(h.scaled(div).0) * u64::from(h.scaled(div).1),
             None => image_pixels(bytes)?,

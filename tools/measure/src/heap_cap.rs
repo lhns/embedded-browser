@@ -34,7 +34,7 @@ use embedded_browser::{
 use crate::alloc::{self, Cat};
 use crate::gen_pages::{
     bigdoc_page, grid_page, long_pre_page, oversized_page, photo_big_page, photo_page, prose_page,
-    styled_pages, truncated_page,
+    styled_pages, truncated_page, webp_page,
 };
 use crate::{field, mb, opt, page_name, pages};
 
@@ -415,6 +415,7 @@ pub fn run(args: &[String]) {
     if positional.is_empty() {
         pages.push(photo_page());
         pages.push(photo_big_page());
+        pages.push(webp_page());
         pages.push(oversized_page());
         pages.push(truncated.clone().expect("generated"));
         pages.push(bigdoc_page());

@@ -230,6 +230,13 @@ fn svg_files() {
     check("svg-files");
 }
 
+/// WebP decoded in the core: lossy, lossless, alpha over a pattern, an animation's first frame
+/// and a CSS background (testpages/webp/, made with Pillow).
+#[test]
+fn webp() {
+    check("webp");
+}
+
 #[test]
 fn bigpage() {
     check("bigpage");
