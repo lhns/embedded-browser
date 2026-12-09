@@ -213,12 +213,14 @@ fn element_interfaces_answer_instanceof() {
          console.log(q('iframe') instanceof HTMLIFrameElement, q('link') instanceof HTMLLinkElement,
                      q('img') instanceof HTMLImageElement, q('div') instanceof HTMLIFrameElement,
                      q('img') instanceof HTMLElement, String(q('link')),
-                     q('div') instanceof HTMLDivElement, document.body instanceof HTMLBodyElement,
+                     q('div') instanceof HTMLDivElement, document.body instanceof HTMLBodyElement, typeof SVGElement,
                      document.visibilityState, document.hidden, JSON.stringify(document.referrer))",
     );
     assert_eq!(
         got,
-        ["true true true false true [object HTMLLinkElement] true true visible false \"\""],
+        [
+            "true true true false true [object HTMLLinkElement] true true function visible false \"\""
+        ],
         "{:?}",
         p.lines()
     );

@@ -1033,6 +1033,8 @@ pub(crate) const IFACES: &[Iface] = &[
     iface(c"Blob", None, None, Some(stubs::new_empty)),
     iface(c"File", Some(If::Blob), None, Some(stubs::new_empty)),
     iface(c"ShadowRoot", Some(If::DocumentFragment), None, None),
+    // SVG elements are `HTMLElement`s here; pages test for the name (`instanceof SVGElement`).
+    iface(c"SVGElement", Some(If::Element), None, None),
     iface(c"MediaQueryList", Some(If::EventTarget), None, None),
     iface(
         c"IntersectionObserver",
@@ -1161,6 +1163,7 @@ pub(crate) enum If {
     Blob,
     File,
     ShadowRoot,
+    SVGElement,
     MediaQueryList,
     IntersectionObserver,
     ResizeObserver,
