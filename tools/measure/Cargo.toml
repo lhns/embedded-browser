@@ -66,6 +66,8 @@ url = "2"
 data-url = "0.3"
 # blitz-dom pulls `image` with no codecs: PNG for the corpus, JPEG and GIF for fetched pages.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
+# heap-cap's WebP page, written by its encoder (lossy and lossless); the core decodes WebP.
+image-webp = "0.2.5"
 rayon = "1"
 # `ha-fit`: the page the tape recorded, decoded to put the harness's shims in (the core's decoder).
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
