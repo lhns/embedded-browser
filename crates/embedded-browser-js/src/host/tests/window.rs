@@ -492,3 +492,14 @@ fn create_html_document_makes_a_detached_tree_for_jquery() {
     );
     assert_eq!(got, ["2 TITLE d true 2 0 true true"], "{:?}", p.lines());
 }
+
+#[test]
+fn the_views_numbers_and_parent_are_replaceable() {
+    let mut p = Page::open("<script>var origin = 1; var scrollY = 'mine';</script>");
+    let got = p.run(
+        "'use strict';
+         parent = 5; devicePixelRatio = 2;
+         console.log(origin, scrollY, parent, devicePixelRatio, top === window)",
+    );
+    assert_eq!(got, ["1 mine 5 2 true"], "{:?}", p.lines());
+}

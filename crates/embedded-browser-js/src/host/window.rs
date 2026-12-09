@@ -46,50 +46,73 @@ impl Watch {
 
 pub(crate) const MEMBERS: &[Member] = &[
     // ---- window ----
-    Member::get(
+    // The view's numbers are `[Replaceable]`: a page's own `var scrollY` replaces them.
+    Member::prop(
         On::WinGlobal,
         c"innerWidth",
         Read::Js(|c, _| view(c, |v| v.width)),
+        Write::Replace,
     ),
-    Member::get(
+    Member::prop(
         On::WinGlobal,
         c"innerHeight",
         Read::Js(|c, _| view(c, |v| v.height)),
+        Write::Replace,
     ),
-    Member::get(
+    Member::prop(
         On::WinGlobal,
         c"outerWidth",
         Read::Js(|c, _| view(c, |v| v.width)),
+        Write::Replace,
     ),
-    Member::get(
+    Member::prop(
         On::WinGlobal,
         c"outerHeight",
         Read::Js(|c, _| view(c, |v| v.height)),
+        Write::Replace,
     ),
-    Member::get(On::WinGlobal, c"scrollX", Read::Js(|c, _| view(c, |v| v.x))),
-    Member::get(On::WinGlobal, c"scrollY", Read::Js(|c, _| view(c, |v| v.y))),
-    Member::get(
+    Member::prop(
+        On::WinGlobal,
+        c"scrollX",
+        Read::Js(|c, _| view(c, |v| v.x)),
+        Write::Replace,
+    ),
+    Member::prop(
+        On::WinGlobal,
+        c"scrollY",
+        Read::Js(|c, _| view(c, |v| v.y)),
+        Write::Replace,
+    ),
+    Member::prop(
         On::WinGlobal,
         c"pageXOffset",
         Read::Js(|c, _| view(c, |v| v.x)),
+        Write::Replace,
     ),
-    Member::get(
+    Member::prop(
         On::WinGlobal,
         c"pageYOffset",
         Read::Js(|c, _| view(c, |v| v.y)),
+        Write::Replace,
     ),
     // One device pixel per CSS px (the core's model).
-    Member::konst(On::WinGlobal, c"devicePixelRatio", 1),
+    Member::prop(
+        On::WinGlobal,
+        c"devicePixelRatio",
+        Read::Js(|c, _| Ok(Value::new_int(c.clone(), 1))),
+        Write::Replace,
+    ),
     // No frames: the window is its own top and parent.
     Member::get(On::WinGlobal, c"top", Read::Js(global)),
-    Member::get(On::WinGlobal, c"parent", Read::Js(global)),
-    Member::get(On::WinGlobal, c"frames", Read::Js(global)),
+    Member::prop(On::WinGlobal, c"parent", Read::Js(global), Write::Replace),
+    Member::prop(On::WinGlobal, c"frames", Read::Js(global), Write::Replace),
     Member::get(On::WinGlobal, c"frameElement", Read::Js(null)),
     Member::call(On::WinGlobal, c"matchMedia", 1, match_media),
-    Member::get(
+    Member::prop(
         On::WinGlobal,
         c"origin",
         Read::Url(|u| u.origin().ascii_serialization()),
+        Write::Replace,
     ),
     // `window.name`: a plain property, empty at first (no browsing context names here).
     Member::prop(

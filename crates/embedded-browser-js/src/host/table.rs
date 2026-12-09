@@ -87,6 +87,9 @@ pub(crate) enum Write {
     /// A reflected boolean attribute: set (empty) when truthy, removed otherwise.
     Flag(&'static str),
     Handler(&'static str),
+    /// WebIDL's `[Replaceable]`: assigning defines a plain data property of that name on the
+    /// object, which hides the getter (`var parent = 1` in a page script).
+    Replace,
 }
 
 /// How a method is called.
@@ -642,6 +645,8 @@ fn write<'js>(ctx: &Ctx<'js>, this: &Value<'js>, write: Write, v: Value<'js>) ->
             r
         }
         Write::Js(f) => return f(ctx, this, v),
+        // Handled by the setter, which knows the name.
+        Write::Replace => return Ok(()),
         Write::Bool(f) => {
             let b = v.as_bool().unwrap_or_else(|| truthy(&v));
             bind::on_node_mut(ctx, this, |d, n| f(d, n, b))?;
@@ -694,6 +699,19 @@ unsafe extern "C" fn set(
             let Shape::Prop(_, w) = shape(magic) else {
                 unreachable!("only a property row has a setter")
             };
+            if let Write::Replace = w {
+                let name = member(magic as usize).name.to_str().unwrap_or_default();
+                if let Some(o) = this.as_object() {
+                    o.prop(
+                        name,
+                        rquickjs::object::Property::from(borrowed(ctx, value))
+                            .writable()
+                            .configurable()
+                            .enumerable(),
+                    )?;
+                }
+                return Ok(Value::new_undefined(ctx.clone()));
+            }
             write(ctx, this, w, borrowed(ctx, value))?;
             Ok(Value::new_undefined(ctx.clone()))
         })
