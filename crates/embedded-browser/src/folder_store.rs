@@ -133,6 +133,15 @@ impl FolderStore {
         store
     }
 
+    /// Files in the index.
+    pub fn len(&self) -> usize {
+        self.index.borrow().map.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     /// The most files kept (the default is [`MAX_ENTRIES`]).
     pub fn with_max_entries(mut self, n: usize) -> Self {
         self.max_entries = n;
@@ -311,9 +320,13 @@ impl FolderStore {
         if let Some(m) = known {
             self.record(key, m.size(), m.class(), true);
         }
+        // Not on espidf: std has no `set_modified` there, so the second open would only cost.
+        #[cfg(not(target_os = "espidf"))]
         if let Ok(f) = File::options().write(true).open(path) {
             let _ = f.set_modified(SystemTime::now());
         }
+        #[cfg(target_os = "espidf")]
+        let _ = path;
     }
 }
 

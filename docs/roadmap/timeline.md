@@ -72,13 +72,14 @@ gantt
     SVG through Blitz, measured :eng_svg_blitz_measured, 2026-12-03, 2026-12-03
     Cut descends into shadow trees :eng_cut_into_shadow_trees, 2026-12-04, 2026-12-04
     Make the memory estimate more accurate :eng_budget_accuracy, 2026-12-08, 2026-12-08
-    Show WebP images :eng_webp_images, 2026-12-08, 2026-12-08
+    Show WebP images :active, eng_webp_images, 2026-12-08, 2026-12-08
     Show AVIF images :eng_avif_images, 2026-12-08, 2026-12-08
-    Measured memory check before layout :active, eng_measured_memory_check, 2026-12-08, 2026-12-08
-    Starved pages never finish :eng_defect_starved_pages_hang, 2026-12-08, 2026-12-08
+    Measured memory check before layout :eng_measured_memory_check, 2026-12-08, 2026-12-08
+    Starved pages never finish :active, eng_defect_starved_pages_hang, 2026-12-08, 2026-12-08
     Painting needs unestimated scratch :eng_defect_paint_scratch, 2026-12-08, 2026-12-08
-    Text field values not counted :eng_defect_field_values_uncounted, 2026-12-08, 2026-12-08
+    Text field values not counted :active, eng_defect_field_values_uncounted, 2026-12-08, 2026-12-08
     Estimate too low on some pages :active, eng_defect_estimate_below_real, 2026-12-08, 2026-12-08
+    Show SVG image files :eng_show_svg_files, 2026-12-08, 2026-12-08
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     Smaller font set on the ESP32-S3 :plat_s3_font_subset, 2026-12-01, 2026-12-01
@@ -105,7 +106,12 @@ gantt
     Raise the page-cut speed baseline :plat_decide_raise_cut_baseline, 2026-12-05, 2026-12-05
     Accept the Shadow DOM speed cost :plat_decide_shadow_dom_speed_cost, 2026-12-07, 2026-12-07
     Desktop browser for Windows and Linux :active, plat_desktop_browser, 2026-12-08, 2026-12-08
-    Real page budget for the P4 :active, plat_p4_page_budget, 2026-12-08, 2026-12-08
+    Real page budget for the P4 :plat_p4_page_budget, 2026-12-08, 2026-12-08
+    Keep scrolling margin off :plat_keep_scroll_margin_off, 2026-12-08, 2026-12-08
+    Desktop browser choices :plat_desktop_browser_choices, 2026-12-08, 2026-12-08
+    Sharp text on HiDPI screens :plat_sharp_text_hidpi, 2026-12-08, 2026-12-08
+    Single-file store design :active, plat_single_file_store_design, 2026-12-08, 2026-12-08
+    Write cache in the background :plat_write_cache_background, 2026-12-08, 2026-12-08
     section js - JavaScript
     No JavaScript in v1 :js_no_js_in_v1, 2026-11-27, 2026-11-27
     Run corpus scripts in QuickJS :js_host_spike, 2026-11-27, 2026-11-27
@@ -170,6 +176,7 @@ gantt
     Turn on names in the record :js_decide_names_in_record, 2026-12-07, 2026-12-07
     Long property names leak memory :js_defect_long_name_atom_leak, 2026-12-07, 2026-12-07
     Census of JavaScript objects :js_runtime_objects, 2026-12-07, 2026-12-08
+    Missing web APIs, measured :js_missing_web_apis, 2026-12-08, 2026-12-08
     section ci - build and test
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27

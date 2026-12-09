@@ -1067,3 +1067,36 @@ fn custom_states_without_a_root_are_charged() {
         "the state's box is charged"
     );
 }
+
+/// A page that animates for good (as a spinner left on a page cut short does) is restyled and
+/// laid out once per frame (16 ms of clock), not at every tick: Home Assistant's yardstick,
+/// starved, resolved and walked the tree 16 times per 16 ms frame and ran 7 to 30 minutes
+/// instead of seconds (docs/js/budget-gap.md). A clock that goes back starts a new frame.
+#[test]
+fn an_animating_page_is_resolved_once_per_frame() {
+    let html = "<!doctype html><style>@keyframes spin{to{transform:rotate(360deg)}}                div{width:20px;height:20px;background:red;animation:spin 1s linear infinite}                </style><body><div></div><p>text</p>";
+    let url = site("animating", &[("index.html", html.as_bytes().to_vec())]);
+    let mut b = Browser::new(Config::default(), FileNet::default());
+    b.engine.set_clock(0.0);
+    b.load(&url);
+    for _ in 0..50 {
+        b.tick();
+    }
+    assert!(!b.is_idle(), "the page animates");
+    let resolves = |b: &Browser<FileNet>| b.engine.resolves();
+    let start = resolves(&b);
+    for _ in 0..8 {
+        b.tick();
+    }
+    assert_eq!(resolves(&b), start, "ticks at one time");
+    // A device's clock moves at every tick: a frame every 16 ms of it.
+    for ms in 1..=64 {
+        b.engine.set_clock(f64::from(ms));
+        b.tick();
+    }
+    assert_eq!(resolves(&b) - start, 4, "one per frame");
+    b.engine.set_clock(10.0);
+    b.tick();
+    assert_eq!(resolves(&b) - start, 5, "a clock that went back");
+    assert!(!b.is_idle(), "still animating");
+}

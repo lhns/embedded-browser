@@ -25,6 +25,67 @@ pub enum Key {
     Home,
     End,
     Tab,
+    /// A character key, for shortcuts with [`Modifiers`] through
+    /// [`Browser::key_with`](crate::Browser::key_with) (Ctrl+A selects all of a field). Text
+    /// goes through [`Browser::text_input`](crate::Browser::text_input).
+    Char(char),
+}
+
+/// The mouse cursor a page asks for at a point ([`Browser::cursor_at`](crate::Browser::cursor_at)):
+/// the CSS `cursor` keyword, with `auto` resolved as browsers do (a text field or selectable
+/// text: [`Text`](Self::Text); a link: [`Pointer`](Self::Pointer); else
+/// [`Default`](Self::Default)). [`None`](Self::None) hides the cursor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Cursor {
+    #[default]
+    Default,
+    None,
+    Pointer,
+    Text,
+    VerticalText,
+    ContextMenu,
+    Help,
+    Progress,
+    Wait,
+    Cell,
+    Crosshair,
+    Alias,
+    Copy,
+    Move,
+    NoDrop,
+    NotAllowed,
+    Grab,
+    Grabbing,
+    EResize,
+    NResize,
+    NeResize,
+    NwResize,
+    SResize,
+    SeResize,
+    SwResize,
+    WResize,
+    EwResize,
+    NsResize,
+    NeswResize,
+    NwseResize,
+    ColResize,
+    RowResize,
+    AllScroll,
+    ZoomIn,
+    ZoomOut,
+}
+
+/// Modifier keys held with a [`Key`] ([`Browser::key_with`](crate::Browser::key_with)): with
+/// Shift the arrows, Home and End select, with Ctrl the arrows move by word, and Ctrl with
+/// `Char('a')` selects all.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    /// The Windows or Command key.
+    pub meta: bool,
 }
 
 /// A reference to a DOM node that stays safe after the node is removed: a handle to a

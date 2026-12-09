@@ -23,8 +23,107 @@ use crate::{Limits, LoadStatus};
 impl Engine {
     pub fn load<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H, url: &str) {
         self.history.clear();
+        self.forward.clear();
         let request = self.document_request(url);
         self.start_document(net, host, request, None);
+    }
+
+    /// A navigation the user starts outside the page (an address bar): like a tapped link,
+    /// the current page goes on the history stack and the forward pages are dropped.
+    pub fn navigate_to<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H, url: &str) {
+        self.forward.clear();
+        let request = self.document_request(url);
+        let from = self.leaving();
+        self.start_document(net, host, request, from);
+    }
+
+    /// The `push_from` of the document request in flight, if one is: `Some(None)` for a step
+    /// through the history or a reload, `Some(Some(page))` for a navigation away from `page`.
+    fn pending_from(&self) -> Option<Option<String>> {
+        self.pending.values().find_map(|p| match p {
+            Pending::Document { push_from } => Some(push_from.clone()),
+            Pending::Resource(..) => None,
+        })
+    }
+
+    /// The page a new navigation leaves, for the history: the shown one, or with a document
+    /// in flight the page its navigation left (it is abandoned and never committed), or for a
+    /// history step in flight the page it is going to.
+    fn leaving(&self) -> Option<String> {
+        match self.pending_from() {
+            Some(Some(from)) => Some(from),
+            Some(None) => self.url.clone(),
+            None => self.current.clone(),
+        }
+    }
+
+    /// Where [`back`](Self::back) would go now.
+    pub(super) fn back_target(&self) -> Option<String> {
+        match self.pending_from() {
+            Some(Some(from)) => Some(from),
+            _ => self.history.last().cloned(),
+        }
+    }
+
+    pub fn can_go_forward(&self) -> bool {
+        !self.forward.is_empty()
+    }
+
+    /// Load the page the last [`back`](Self::back) left, as `back` does (stored copy if any).
+    pub fn forward<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
+        let Some(url) = self.forward.pop() else {
+            return false;
+        };
+        let mut request = self.document_request(url);
+        request.allow_stale = true;
+        let from = self.leaving();
+        self.start_document(net, host, request, from);
+        true
+    }
+
+    /// Load the current document's URL again (the one in flight, if a navigation is), through
+    /// the HTTP cache's freshness rules: a GET, also for a POST result. History is kept.
+    /// Returns false with nothing loaded.
+    pub fn reload<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
+        let Some(url) = self.url.clone().or_else(|| self.current.clone()) else {
+            return false;
+        };
+        let request = self.document_request(url);
+        // A navigation in flight keeps the page it left for the history.
+        let from = self.pending_from().flatten();
+        self.start_document(net, host, request, from);
+        true
+    }
+
+    /// Stop loading: cancel the document's request and its subresources' (scripts' own
+    /// requests and streams go on). A document still on its way is replaced by a note, as
+    /// the old page is already freed, and the status is `Failed("stopped")`; subresources
+    /// that were not in are left out of the page as if they had failed. Returns whether
+    /// anything was stopped.
+    pub fn stop(&mut self, net: &mut dyn EngineNet) -> bool {
+        let pending: Vec<_> = self.pending.drain().collect();
+        let queued: Vec<_> = std::mem::take(&mut *lock(&self.queue));
+        let stopped = !pending.is_empty() || !queued.is_empty();
+        for (id, p) in pending {
+            net.cancel(id);
+            match p {
+                Pending::Document { push_from } => {
+                    let url = self.url.clone().unwrap_or_default();
+                    self.load_status = LoadStatus::Failed("stopped".into());
+                    self.open_placeholder(&url, "Loading was stopped.");
+                    self.commit_history(push_from);
+                }
+                Pending::Resource(url, handler) => handler.error(url, "stopped".into()),
+            }
+        }
+        // Blitz waits for every handler it queued (a render-blocking stylesheet forever).
+        for (request, handler) in queued {
+            handler.error(request.url.to_string(), "stopped".into());
+        }
+        if stopped {
+            self.dirty = true;
+        }
+        stopped
     }
 
     /// A GET of a document: read to `document_bytes`, then cut instead of refused.
@@ -48,8 +147,18 @@ impl Engine {
 
     /// Reload the previous page (a GET of its URL, even if it was a POST result).
     pub fn back<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) -> bool {
-        let Some(url) = self.history.pop() else {
-            return false;
+        // Back while a navigation is in flight returns to the page it left.
+        let url = match self.pending_from() {
+            Some(Some(from)) => from,
+            _ => {
+                let Some(url) = self.history.pop() else {
+                    return false;
+                };
+                if let Some(here) = self.leaving() {
+                    self.forward.push(here);
+                }
+                url
+            }
         };
         let mut request = self.document_request(url);
         request.allow_stale = true;
@@ -143,6 +252,21 @@ impl Engine {
         options: NavigationOptions,
         initiator: Option<&str>,
     ) {
+        // A `file:` document only from a `file:` page (or the user's own address bar): a link,
+        // form or script on a web page must not open local files (or, on Windows, a UNC path's
+        // SMB share). The page stays.
+        let target_file = options.url.scheme() == "file";
+        let from_file = self.current.as_deref().is_some_and(is_file_url);
+        if target_file && !from_file {
+            self.log(
+                LogLevel::Warn,
+                &format!(
+                    "file: navigation from a non-file page refused: {}",
+                    options.url
+                ),
+            );
+            return;
+        }
         let mut request = self.document_request(options.url.to_string());
         if let Some(page) = initiator {
             request = request.from_page(page);
@@ -165,7 +289,8 @@ impl Engine {
             Body::Bytes(bytes) => request.body = bytes.to_vec(),
             Body::Empty => {}
         }
-        let from = self.current.clone();
+        self.forward.clear();
+        let from = self.leaving();
         self.start_document(net, host, request, from);
     }
 
@@ -444,6 +569,7 @@ impl Engine {
 
     fn install(&mut self, url: &str, doc: BaseDocument) {
         self.doc = Some(doc);
+        self.title.replace(None);
         self.current = Some(url.to_owned());
         self.touch = None;
         self.fling = None;
@@ -455,6 +581,8 @@ impl Engine {
         lock(&self.nav).clear();
         self.subresources = 0;
         self.dirty = true;
+        self.animating = false;
+        self.resolved_at = 0.0;
         self.full = true;
         self.damage.clear();
         self.bounds = Bounds::default();
@@ -500,6 +628,11 @@ pub(crate) fn font_ctx() -> FontContext {
             .append_generic_families(generic, families.iter().copied());
     }
     ctx
+}
+
+/// Whether `url` is a `file:` URL, by its parsed scheme (`FILE:` as typed is one too).
+pub(super) fn is_file_url(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| u.scheme() == "file")
 }
 
 pub(super) fn decode_data_url(url: &str) -> Option<Vec<u8>> {

@@ -69,13 +69,14 @@ flowchart TB
     eng_svg_path_icons["✔ SVG path icons"]
     eng_cut_into_shadow_trees["✔ Cut descends into<br/>shadow trees"]
     eng_budget_accuracy["✔ Make the memory<br/>estimate more accurate"]
-    eng_webp_images["○ Show WebP images"]
+    eng_webp_images["▶ Show WebP images"]
     eng_avif_images["⏸ Show AVIF images"]
-    eng_measured_memory_check["▶ Measured memory<br/>check before layout"]
+    eng_measured_memory_check["✔ Measured memory<br/>check before layout"]
     eng_defect_starved_pages_hang>"⚠ Starved pages never<br/>finish"]
     eng_defect_paint_scratch>"⚠ Painting needs<br/>unestimated scratch"]
     eng_defect_field_values_uncounted>"⚠ Text field values<br/>not counted"]
     eng_defect_estimate_below_real>"⚠ Estimate too low on<br/>some pages"]
+    eng_show_svg_files["○ Show SVG image files"]
     eng_select_and_range_inputs["○ Touch-operable<br/>selects and sliders"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
     eng_fork_memmap_shim["⏸ Fork fix for font<br/>file mapping"]
@@ -163,15 +164,15 @@ flowchart TB
     eng_avif_images ~~~ eng_defect_paint_scratch
     eng_measured_memory_check ~~~ eng_defect_field_values_uncounted
     eng_defect_starved_pages_hang ~~~ eng_defect_estimate_below_real
-    eng_defect_paint_scratch ~~~ eng_select_and_range_inputs
-    eng_defect_field_values_uncounted ~~~ eng_fork_atomic_u64
-    eng_defect_estimate_below_real ~~~ eng_fork_memmap_shim
+    eng_defect_paint_scratch ~~~ eng_show_svg_files
+    eng_defect_field_values_uncounted ~~~ eng_select_and_range_inputs
+    eng_defect_estimate_below_real ~~~ eng_fork_atomic_u64
+    eng_show_svg_files ~~~ eng_fork_memmap_shim
     eng_select_and_range_inputs ~~~ eng_lazy_text_layout
     eng_fork_atomic_u64 ~~~ eng_real_bytes_at_cut
     eng_fork_memmap_shim ~~~ eng_image_b1c_photo_speed
     eng_lazy_text_layout ~~~ eng_image_b1c_photo_speed
-    eng_real_bytes_at_cut ~~~ eng_image_b1c_photo_speed
-    eng_image_b1c_photo_speed ~~~ eng_image_b2_decode_executor
+    eng_real_bytes_at_cut ~~~ eng_image_b2_decode_executor
     eng_image_b1c_photo_speed ~~~ eng_stream_a2_full_streaming
     eng_image_b1c_photo_speed ~~~ eng_image_fair_share
     eng_image_b2_decode_executor ~~~ eng_image_png_gif_scaled
@@ -239,6 +240,7 @@ flowchart TB
     eng_budget_accuracy --> eng_measured_memory_check
     eng_budget_accuracy --> eng_defect_field_values_uncounted
     eng_budget_accuracy --> eng_defect_estimate_below_real
+    eng_svg_blitz_measured --> eng_show_svg_files
     eng_blitz_builds_esp --> eng_fork_atomic_u64
     eng_blitz_builds_esp --> eng_fork_memmap_shim
     eng_cut_after_style --> eng_lazy_text_layout
@@ -269,11 +271,11 @@ flowchart TB
     class eng_blitz_builds_esp,eng_raster_estimate mixed
     class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_implicit_submit_multifield,eng_defect_ledger_light_blocks,eng_cut_after_style,eng_defect_cut_before_subresources,eng_defect_cut_note_recut,eng_defect_cut_after_body,eng_defect_cut_mid_word,eng_raster_speed,eng_defect_sim_eventsource_close,eng_defect_form_attribute,eng_defect_decode_error_stale,eng_defect_image_undercharge,eng_defect_s3_page_heap_over_tier,eng_defect_damage_hidden_panic,eng_defect_password_in_clear succ
     class eng_m1_host_mvp dead
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table,eng_paint_fidelity_effects,eng_design_streaming_images,eng_engine_split,eng_image_b1a_jpeg_decoder,eng_image_b1b_scaled_decode,eng_stream_a1_cut_instead_of_refuse,eng_net_safety,eng_shadow_dom_upstream,eng_svg_blitz_measured,eng_svg_path_icons,eng_cut_into_shadow_trees,eng_budget_accuracy unrated
-    class eng_webp_images,eng_select_and_range_inputs,eng_lazy_text_layout,eng_image_b1c_photo_speed,eng_image_fair_share,eng_image_png_gif_scaled,eng_ha_layout_gaps,eng_exp_password_double_tap next
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table,eng_paint_fidelity_effects,eng_design_streaming_images,eng_engine_split,eng_image_b1a_jpeg_decoder,eng_image_b1b_scaled_decode,eng_stream_a1_cut_instead_of_refuse,eng_net_safety,eng_shadow_dom_upstream,eng_svg_blitz_measured,eng_svg_path_icons,eng_cut_into_shadow_trees,eng_budget_accuracy,eng_measured_memory_check unrated
+    class eng_webp_images inprog
     class eng_avif_images,eng_fork_atomic_u64,eng_fork_memmap_shim,eng_real_bytes_at_cut,eng_image_b2_decode_executor,eng_stream_a2_full_streaming,eng_net_split_dns parked
-    class eng_measured_memory_check inprog
     class eng_defect_starved_pages_hang,eng_defect_paint_scratch,eng_defect_field_values_uncounted,eng_defect_estimate_below_real,eng_defect_blitz_click_wall_clock finding
+    class eng_show_svg_files,eng_select_and_range_inputs,eng_lazy_text_layout,eng_image_b1c_photo_speed,eng_image_fair_share,eng_image_png_gif_scaled,eng_ha_layout_gaps,eng_exp_password_double_tap next
 ```
 <!-- END GENERATED: track-eng -->
 
@@ -357,13 +359,14 @@ flowchart TB
 | `eng-exp-password-double-tap` | Double tap in a password field | experiment | host | next | unrated |  |  | eng-defect-password-in-clear |  |  |  | PR #113; PR #98 |
 | `eng-cut-into-shadow-trees` | Cut descends into shadow trees | feature | host | done | unrated | 2026-12-04 | 2026-12-04 | eng-shadow-dom-upstream |  |  | 4 439 -> 38 nodes before the fix | PR #124; docs/js/shadow-dom.md |
 | `eng-budget-accuracy` | Make the memory estimate more accurate | feature | host | done | unrated | 2026-12-08 | 2026-12-08 |  |  |  |  | PR #131; PR #128; PR #151; branch budget-accuracy |
-| `eng-webp-images` | Show WebP images | feature | host | next | unrated | 2026-12-08 |  | eng-image-b1b-scaled-decode |  |  |  | docs/m1/streaming-and-images.md |
+| `eng-webp-images` | Show WebP images | feature | host | in-progress | unrated | 2026-12-08 |  | eng-image-b1b-scaled-decode |  |  |  | docs/m1/streaming-and-images.md |
 | `eng-avif-images` | Show AVIF images | feature | host | parked | unrated | 2026-12-08 |  | eng-image-b1b-scaled-decode |  |  |  | docs/m1/streaming-and-images.md |
-| `eng-measured-memory-check` | Measured memory check before layout | feature | host | in-progress | unrated | 2026-12-08 |  | eng-budget-accuracy |  |  |  | PR #154; docs/adr/0026 |
-| `eng-defect-starved-pages-hang` | Starved pages never finish | defect | host | next | unrated | 2026-12-08 |  |  |  |  |  |  |
+| `eng-measured-memory-check` | Measured memory check before layout | feature | host | done | unrated | 2026-12-08 | 2026-12-08 | eng-budget-accuracy |  |  |  | PR #154; docs/adr/0026 |
+| `eng-defect-starved-pages-hang` | Starved pages never finish | defect | host | in-progress | unrated | 2026-12-08 |  |  |  |  |  |  |
 | `eng-defect-paint-scratch` | Painting needs unestimated scratch | defect | host | next | unrated | 2026-12-08 |  |  |  |  |  | docs/js/budget-gap.md |
-| `eng-defect-field-values-uncounted` | Text field values not counted | defect | host | next | unrated | 2026-12-08 |  | eng-budget-accuracy |  |  |  | PR #151 |
+| `eng-defect-field-values-uncounted` | Text field values not counted | defect | host | in-progress | unrated | 2026-12-08 |  | eng-budget-accuracy |  |  |  | PR #151 |
 | `eng-defect-estimate-below-real` | Estimate too low on some pages | defect | host | in-progress | unrated | 2026-12-08 |  | eng-budget-accuracy |  |  |  | PR #151; PR #154 |
+| `eng-show-svg-files` | Show SVG image files | feature | host | next | unrated | 2026-12-08 |  | eng-svg-blitz-measured |  |  |  |  |
 
 ### Details per node
 
@@ -444,13 +447,14 @@ flowchart TB
 | `eng-exp-password-double-tap` | Double tap in a password field |  |  | Check whether a double tap in a masked password field selects one bullet instead of the whole field. | Unconfirmed: PR #113 inferred it from the field value staying at 8 characters. Done when: a test taps twice in a password field (with a controllable clock, see eng-defect-blitz-click-wall-clock) and shows what is selected, and a fix or a decision to leave it follows. |  |  |  |  |
 | `eng-cut-into-shadow-trees` | Cut descends into shadow trees |  | 4 439 -> 38 nodes before the fix | When a page is over its memory budget the cut now trims inside a custom element's hidden tree at any depth, and logs it, instead of dropping a whole app element and leaving a blank page. | Found in PR #123: a page whose app lives in one custom element's shadow tree lost that host whole (about 4 400 nodes to 38, no log line). cost::landing replaces whole_host; a shadow root is never the cut; every trimming cut logs "page cut to fit the heap: N of M nodes kept". No Blitz fork change. |  |  |  |  |
 | `eng-budget-accuracy` | Make the memory estimate more accurate |  |  | The page memory estimate charges more than the real use, so boards must reserve about 1.5 MB more than they need. | The budget floor sits about 1.5 MB above the real peak. Known causes: script-built boxes charged 1.7-2.5 times their bytes (about 1 MB); DOM wrappers charged 186 B against 72 B real; script-written text uncharged for layout and glyphs until the next cut check (the one known under-count). The rule stays: never below the real bytes on the 130-page sweep. The owner approved it as the next item. Done when: the floors drop toward the real peak and the 130-page sweep shows no charge below real bytes. Result in PR #151: the Home Assistant floors went 24.5 -> 24.0 and 25.5 -> 24.5 MB; Blitz anonymous blocks are now charged; set_text is all-or-nothing again. 10 sweep pages remain under 1.00 (small fonts, scroll.html, 6 000 rules, form.html); they are listed in tools/measure/page-gap-ratios.tsv once #154 merges; see eng-defect-estimate-below-real. |  |  |  |  |
-| `eng-webp-images` | Show WebP images |  |  | Many sites serve WebP pictures, and today they do not show; this adds a WebP decoder. | Many sites serve WebP (Wikipedia among them). Today WebP is undecodable (docs/m1/streaming-and-images.md lists SVG and WebP as undecodable), so those images do not show. Add a WebP decoder, ideally scaled at decode like JPEG. Flash cost on the P4 and S3 must fit the 12 MiB budget; the P4 image is about 7.2 MiB today. Done when: WebP images on the corpus and on real pages show on host and P4, within the flash budget. |  |  |  |  |
+| `eng-webp-images` | Show WebP images |  |  | Many sites serve WebP pictures, and today they do not show; this adds a WebP decoder. | Many sites serve WebP (Wikipedia among them). Today WebP is undecodable (docs/m1/streaming-and-images.md lists SVG and WebP as undecodable), so those images do not show. Add a WebP decoder, ideally scaled at decode like JPEG. Flash cost on the P4 and S3 must fit the 12 MiB budget; the P4 image is about 7.2 MiB today. Done when: WebP images on the corpus and on real pages show on host and P4, within the flash budget. Branch webp-images. |  |  |  |  |
 | `eng-avif-images` | Show AVIF images |  |  | AVIF pictures are common on modern sites but their decoders are large, so the flash cost comes first. | AVIF is common on modern sites, but decoders are large. Measure the flash cost on the P4 and S3 first, then decide. Done when: the flash cost is measured and the owner decides to build or drop it. |  |  |  |  |
-| `eng-measured-memory-check` | Measured memory check before layout |  |  | A second safety net reads the real heap and cuts the page when its real bytes would pass the budget. | PR #154 and ADR 0026: a second safety net that reads the real heap before layout and cuts the page when real bytes would pass the budget. The owner decided it on 2026-12-08 after the estimate kept being refuted. Done when: PR #154 is merged and the page-gap CI gate passes. |  |  |  |  |
-| `eng-defect-starved-pages-hang` | Starved pages never finish |  |  | With too small a memory budget, a large page sometimes runs for many minutes instead of ending cut or refused. | With too small a budget, the Home Assistant yardstick sometimes runs past 15 to 30 minutes instead of ending cut or refused. It also happens on main, so it predates #154. Done when: a starved page always ends within a bounded number of steps, with a test. |  |  |  |  |
+| `eng-measured-memory-check` | Measured memory check before layout |  |  | A second safety net reads the real heap and cuts the page when its real bytes would pass the budget. | PR #154 and ADR 0026: a second safety net reads the real heap, cuts the page by what the layout can give back, and bounds the scripts' room. The Home Assistant floors are unchanged (24.0 / 24.5). The 300-page page-gap sweep is now a CI gate (tools/measure/page-gap-gate.py, page-gap-ratios.tsv). The owner decided it on 2026-12-08 after the estimate kept being refuted. |  |  |  |  |
+| `eng-defect-starved-pages-hang` | Starved pages never finish |  |  | With too small a memory budget, a large page sometimes runs for many minutes instead of ending cut or refused. | With too small a budget, the Home Assistant yardstick sometimes runs past 15 to 30 minutes instead of ending cut or refused. It also happens on main, so it predates #154. Done when: a starved page always ends within a bounded number of steps, with a test. Branch starved-page-ends. |  |  |  |  |
 | `eng-defect-paint-scratch` | Painting needs unestimated scratch |  |  | Drawing a page briefly needs much more memory than the estimate counts. | Eight script-made 16 KB text fields peaked at 17.5 MB during one render against 8.6 MB held afterwards; the estimate does not cover paint's passing peak. Source: docs/js/budget-gap.md, section 'Two layers'. Done when: the estimate covers the paint peak, or a measured check catches it. |  |  |  |  |
-| `eng-defect-field-values-uncounted` | Text field values not counted |  |  | The text inside form fields is not charged to the page budget, so such pages use more memory than estimated. | A text field's value or placeholder is not charged: a 64 KB value measures 10.31 MB and is charged 0.012 MB. Other holes in the write-time text bound (WriteBound), from the #151 review: a write into a display:none element that is later shown (+11.4 MB); moving connected text into another block (+3.1 MB); remove subtracting hidden or nested text (+2.8 MB); fragment siblings joining into one long line (+3.0 MB). Done when: each hole is charged or closed, with a test. |  |  |  |  |
+| `eng-defect-field-values-uncounted` | Text field values not counted |  |  | The text inside form fields is not charged to the page budget, so such pages use more memory than estimated. | A text field's value or placeholder is not charged: a 64 KB value measures 10.31 MB and is charged 0.012 MB. Other holes in the write-time text bound (WriteBound), from the #151 review: a write into a display:none element that is later shown (+11.4 MB); moving connected text into another block (+3.1 MB); remove subtracting hidden or nested text (+2.8 MB); fragment siblings joining into one long line (+3.0 MB). Done when: each hole is charged or closed, with a test. Branch field-values-charged. |  |  |  |  |
 | `eng-defect-estimate-below-real` | Estimate too low on some pages |  |  | A larger test found some pages whose real memory use is above the estimate. | The earlier claim that no page is under held only for the pages tested then. A larger 300-page sweep found 10 under (worst 0.61), and the review found more. The CI page-gap gate (#154) now tracks them. Qualifies js-fix-memory-under-counts. |  |  |  |  |
+| `eng-show-svg-files` | Show SVG image files |  |  | An img tag pointing at an .svg file cannot be decoded today, so those pictures are missing. | <img src=x.svg> is undecodable (12-13 per Wikipedia page); the boards only have inline svg-path. Measure the flash and RAM of Blitz SVG; desktop first. Done when: SVG files show on desktop and the board cost is measured. |  |  |  |  |
 
 ### Folded items per node
 

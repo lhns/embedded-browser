@@ -35,13 +35,7 @@
 
 #[cfg(feature = "js")]
 mod js;
-#[cfg(test)]
-mod js_e2e;
-mod net;
 mod panel;
-#[cfg(feature = "js")]
-mod record;
-mod stream;
 
 use std::time::{Duration, Instant};
 
@@ -55,8 +49,8 @@ use embedded_browser::{
     TouchEvent,
 };
 
-use crate::net::SimNet;
 use crate::panel::{Format, Profile, SimPanel};
+use embedded_browser_sim::net::SimNet;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

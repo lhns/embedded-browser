@@ -63,6 +63,6 @@ The MDI-style paths in `testpages/icons.html` are from the Material Icons set (A
   | `s3-qemu-browser-js` | 8,338,048 | 9,274,368 | +936,320 |
 
   All under 12 MiB. usvg links `image-webp`, which the core has anyway with PR #159, so with both the sum is a little less. fontdb needs `memmap2::MmapOptions` in the board stand-in (in the measurement commit only). The boards keep `svg` off: the owner's call.
-- **Host:** the sim's Windows release binary grows by 2,414,592 bytes (21.3 to 23.8 MB, system font loading included).
-- **On:** the sim (`crates/embedded-browser-sim`), as the desktop build should once PR #155 merges (its crate depends on the core without features). Golden `svg-files` (feature `svg`) and `image_tests::svg_files_are_shown_and_charged`.
+- **Host:** measured on the sim's Windows release binary: +2,414,592 bytes (21.3 to 23.8 MB, system font loading included); the desktop binary grows by about as much.
+- **On:** the desktop build (`embedded-browser-desktop`'s `js` feature, which its packages and CI build with; `svg` takes over from `svg-path` there). The sim stays as it was. Golden `svg-files` (feature `svg`) and `image_tests::svg_files_are_shown_and_charged`.
 

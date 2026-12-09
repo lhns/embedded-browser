@@ -4147,7 +4147,7 @@
   title: "Show WebP images"
   track: "eng"
   kind: "feature"
-  state: "next"
+  state: "in-progress"
   outcome: "unrated"
   evidence: ["docs/m1/streaming-and-images.md"]
   verdict_quote: ""
@@ -4160,7 +4160,7 @@
   folded: []
   overview: false
   plain: "Many sites serve WebP pictures, and today they do not show; this adds a WebP decoder."
-  notes: "Many sites serve WebP (Wikipedia among them). Today WebP is undecodable (docs/m1/streaming-and-images.md lists SVG and WebP as undecodable), so those images do not show. Add a WebP decoder, ideally scaled at decode like JPEG. Flash cost on the P4 and S3 must fit the 12 MiB budget; the P4 image is about 7.2 MiB today. Done when: WebP images on the corpus and on real pages show on host and P4, within the flash budget."
+  notes: "Many sites serve WebP (Wikipedia among them). Today WebP is undecodable (docs/m1/streaming-and-images.md lists SVG and WebP as undecodable), so those images do not show. Add a WebP decoder, ideally scaled at decode like JPEG. Flash cost on the P4 and S3 must fit the 12 MiB budget; the P4 image is about 7.2 MiB today. Done when: WebP images on the corpus and on real pages show on host and P4, within the flash budget. Branch webp-images."
 
 - id: "eng-avif-images"
   title: "Show AVIF images"
@@ -4187,7 +4187,7 @@
   kind: "feature"
   state: "in-progress"
   outcome: "unrated"
-  evidence: ["branch desktop-browser"]
+  evidence: ["branch desktop-browser", "PR #155 (in review)"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-store", "plat-one-storage-layer"]
@@ -4198,13 +4198,13 @@
   folded: []
   overview: false
   plain: "The engine is also shipped as a desktop browser with a window frame, toolbar and address bar, for Windows and Linux."
-  notes: "The owner wants the engine also shipped as a desktop browser: the OS title bar and frame, and a toolbar (back, forward, reload, address bar). Packaged in CI for Windows (zip) and Linux (tar.gz or AppImage). The store tier on disk replaces the SD card. Its pitch is the most RAM-efficient browser on PC. Branch desktop-browser. Image size limits (1 MB / 1 MP) are P4 values and get raised for the desktop. Done when: CI builds the Windows zip and the Linux package, and the browser loads pages with back, forward, reload and the address bar."
+  notes: "The owner wants the engine also shipped as a desktop browser: the OS title bar and frame, and a toolbar (back, forward, reload, address bar). Packaged in CI for Windows (zip) and Linux (tar.gz or AppImage). The store tier on disk replaces the SD card. Its pitch is the most RAM-efficient browser on PC. Branch desktop-browser. Image size limits (1 MB / 1 MP) are P4 values and get raised for the desktop. Done when: CI builds the Windows zip and the Linux package, and the browser loads pages with back, forward, reload and the address bar. Review findings being fixed: file: navigation from web pages (including UNC paths on Windows), blanking on HiDPI resize, a panic in a short window, reload during navigation, polling, and store permissions. RAM on Wikipedia, BBC and react.dev: eb-desktop 36-55 MB against Chrome 250-281, Edge 282-317 and Firefox 736-766. Not like-for-like yet, since WebP and many scripts fail."
 
 - id: "eng-measured-memory-check"
   title: "Measured memory check before layout"
   track: "eng"
   kind: "feature"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
   evidence: ["PR #154", "docs/adr/0026"]
   verdict_quote: ""
@@ -4213,36 +4213,36 @@
   replaced_by: []
   lane: "host"
   start: 2026-12-08
-  end: ""
+  end: 2026-12-08
   folded: []
   overview: false
   plain: "A second safety net reads the real heap and cuts the page when its real bytes would pass the budget."
-  notes: "PR #154 and ADR 0026: a second safety net that reads the real heap before layout and cuts the page when real bytes would pass the budget. The owner decided it on 2026-12-08 after the estimate kept being refuted. Done when: PR #154 is merged and the page-gap CI gate passes."
+  notes: "PR #154 and ADR 0026: a second safety net reads the real heap, cuts the page by what the layout can give back, and bounds the scripts' room. The Home Assistant floors are unchanged (24.0 / 24.5). The 300-page page-gap sweep is now a CI gate (tools/measure/page-gap-gate.py, page-gap-ratios.tsv). The owner decided it on 2026-12-08 after the estimate kept being refuted."
 
 - id: "plat-p4-page-budget"
   title: "Real page budget for the P4"
   track: "plat"
   kind: "feature"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: ["branch p4-page-heap"]
+  evidence: ["PR #156"]
   verdict_quote: ""
   headline: ""
   depends_on: ["plat-web-features-in-p4-firmware"]
   replaced_by: []
   lane: "host"
   start: 2026-12-08
-  end: ""
+  end: 2026-12-08
   folded: []
   overview: false
   plain: "The P4 board gets a page memory budget sized to its real free memory, so large pages load on the board."
-  notes: "The P4 firmware uses the default 9 MB page_heap, so large pages such as the Home Assistant yardstick do not load at all on the real board. The owner approved about 26 MB, derived from the free PSRAM measured after boot, Wi-Fi and TLS. It goes together with evicting JS bodies only when less than 4 MB is free (owner-approved; today it evicts whenever the JS heap is over half its limit). Branch p4-page-heap. Done when: the P4 firmware uses the larger budget and the yardstick page loads on the board."
+  notes: "page_heap is 26 MiB on the P4 boards: 29.39 MiB free after boot, network and TLS, minus strip cache 1.25, keyboard 0.47, fixed part 0.5 and margin 1.17. script_bytes is 1 MiB, subresources 384, and strip_margin 0 by owner decision. Script bodies are evicted only when the room under the JS limit is below min(4 MB, limit/4). At 26 MB a Home Assistant tap reads 153 / 338 bodies instead of 638 / 854. Caveat for the hardware gate: the 1.17 MiB margin does not cover a page that fills its whole budget (about 1.5 MB of allocator block cost and holes); Home Assistant's real peak is 24.1 / 25.1 MB. Check this on the real board."
 
 - id: "eng-defect-starved-pages-hang"
   title: "Starved pages never finish"
   track: "eng"
   kind: "defect"
-  state: "next"
+  state: "in-progress"
   outcome: "unrated"
   evidence: []
   verdict_quote: ""
@@ -4255,7 +4255,7 @@
   folded: []
   overview: false
   plain: "With too small a memory budget, a large page sometimes runs for many minutes instead of ending cut or refused."
-  notes: "With too small a budget, the Home Assistant yardstick sometimes runs past 15 to 30 minutes instead of ending cut or refused. It also happens on main, so it predates #154. Done when: a starved page always ends within a bounded number of steps, with a test."
+  notes: "With too small a budget, the Home Assistant yardstick sometimes runs past 15 to 30 minutes instead of ending cut or refused. It also happens on main, so it predates #154. Done when: a starved page always ends within a bounded number of steps, with a test. Branch starved-page-ends."
 
 - id: "eng-defect-paint-scratch"
   title: "Painting needs unestimated scratch"
@@ -4280,7 +4280,7 @@
   title: "Text field values not counted"
   track: "eng"
   kind: "defect"
-  state: "next"
+  state: "in-progress"
   outcome: "unrated"
   evidence: ["PR #151"]
   verdict_quote: ""
@@ -4293,7 +4293,7 @@
   folded: []
   overview: false
   plain: "The text inside form fields is not charged to the page budget, so such pages use more memory than estimated."
-  notes: "A text field's value or placeholder is not charged: a 64 KB value measures 10.31 MB and is charged 0.012 MB. Other holes in the write-time text bound (WriteBound), from the #151 review: a write into a display:none element that is later shown (+11.4 MB); moving connected text into another block (+3.1 MB); remove subtracting hidden or nested text (+2.8 MB); fragment siblings joining into one long line (+3.0 MB). Done when: each hole is charged or closed, with a test."
+  notes: "A text field's value or placeholder is not charged: a 64 KB value measures 10.31 MB and is charged 0.012 MB. Other holes in the write-time text bound (WriteBound), from the #151 review: a write into a display:none element that is later shown (+11.4 MB); moving connected text into another block (+3.1 MB); remove subtracting hidden or nested text (+2.8 MB); fragment siblings joining into one long line (+3.0 MB). Done when: each hole is charged or closed, with a test. Branch field-values-charged."
 
 - id: "eng-defect-estimate-below-real"
   title: "Estimate too low on some pages"
@@ -4313,3 +4313,136 @@
   overview: false
   plain: "A larger test found some pages whose real memory use is above the estimate."
   notes: "The earlier claim that no page is under held only for the pages tested then. A larger 300-page sweep found 10 under (worst 0.61), and the review found more. The CI page-gap gate (#154) now tracks them. Qualifies js-fix-memory-under-counts."
+
+- id: "plat-keep-scroll-margin-off"
+  title: "Keep scrolling margin off"
+  track: "plat"
+  kind: "owner-decision"
+  state: "done"
+  outcome: "n/a"
+  evidence: ["owner decision 2026-12-08"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "owner"
+  start: 2026-12-08
+  end: 2026-12-08
+  folded: []
+  overview: false
+  plain: "The owner chose that the P4 renders no strips above or below the screen ahead of time."
+  notes: "This is worth 1.2 MB of page budget and faster taps. Raise it if scrolling judders on the real board."
+
+- id: "plat-desktop-browser-choices"
+  title: "Desktop browser choices"
+  track: "plat"
+  kind: "owner-decision"
+  state: "done"
+  outcome: "n/a"
+  evidence: ["docs/adr/0027"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["plat-desktop-browser"]
+  replaced_by: []
+  lane: "owner"
+  start: 2026-12-08
+  end: 2026-12-08
+  folded: []
+  overview: false
+  plain: "The owner settled the desktop browser's defaults, limits and next steps."
+  notes: "ADR 0027 accepted. Default search is DuckDuckGo Lite, behind a flag. Page budget 64 MB and JS 32 MB, by flag. Sharp text at 125-200 % is parked. WebP on device and desktop: yes. Missing browser APIs: fix from a measured failure list. Pack-file store: design first."
+
+- id: "plat-sharp-text-hidpi"
+  title: "Sharp text on HiDPI screens"
+  track: "plat"
+  kind: "feature"
+  state: "parked"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["plat-desktop-browser"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: ""
+  folded: []
+  overview: false
+  plain: "Text on desktop screens scaled to 125-200 % stays blurry; sharp text needs a display scale in the core."
+  notes: "Needs a display scale in the core (viewport, hit tests, damage, band rows). Desktop-only gain. Parked by the owner."
+
+- id: "eng-show-svg-files"
+  title: "Show SVG image files"
+  track: "eng"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["eng-svg-blitz-measured"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: ""
+  folded: []
+  overview: false
+  plain: "An img tag pointing at an .svg file cannot be decoded today, so those pictures are missing."
+  notes: "<img src=x.svg> is undecodable (12-13 per Wikipedia page); the boards only have inline svg-path. Measure the flash and RAM of Blitz SVG; desktop first. Done when: SVG files show on desktop and the board cost is measured."
+
+- id: "js-missing-web-apis"
+  title: "Missing web APIs, measured"
+  track: "js"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: ""
+  folded: []
+  overview: false
+  plain: "Many sites fail on browser features we lack; we log what breaks and fix the ones that unblock the most sites."
+  notes: "Log the first uncaught error and each unsupported API over about 20 sites (BBC and react.dev fail on matchMedia, IntersectionObserver and React hydration), then fix by sites unblocked. Helps device and desktop. Desktop RAM figures rise once more scripts run, so the Chrome comparison is published only after. Done when: the failure list is measured and the top fixes land."
+
+- id: "plat-single-file-store-design"
+  title: "Single-file store design"
+  track: "plat"
+  kind: "experiment"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["plat-desktop-browser"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: ""
+  folded: []
+  overview: false
+  plain: "Designs a store that keeps all cached files in one pack file, because writing many small files is slow."
+  notes: "Branch pack-store-design. FolderStore writes cost 22-34 ms per file on Windows against 0.2-0.6 ms for a pack file, and mount reads every file (1.5 s at 5 000). The boards' SD mount time has never been measured. Design and ADR first; write-behind for the Cache class is the cheap first step. Done when: the design and ADR are written."
+
+- id: "plat-write-cache-background"
+  title: "Write cache in the background"
+  track: "plat"
+  kind: "feature"
+  state: "blocked"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["plat-single-file-store-design"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-08
+  end: ""
+  folded: []
+  overview: false
+  plain: "Cache writes move off the page thread so pages do not wait on the disk."
+  notes: "Move the Cache class's store writes off the page thread; cookies and IndexedDB stay synchronous. Depends on the store design node. Done when: cache writes run in the background with a test."

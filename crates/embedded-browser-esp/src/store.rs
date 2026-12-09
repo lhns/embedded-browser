@@ -90,9 +90,12 @@ impl Mounted {
                             .name("eb-store".into())
                             .stack_size(FLASH_THREAD_STACK);
                         ThreadStore::spawn(thread, cap, move || {
-                            FolderStore::new(format!("{FLASH_BASE}/eb"), cap)
+                            let store = FolderStore::new(format!("{FLASH_BASE}/eb"), cap)
                                 .with_max_entries(FLASH_MAX_ENTRIES)
-                                .with_cluster(cluster)
+                                .with_cluster(cluster);
+                            // The reboot check in scripts/qemu-s3-browser.sh reads this.
+                            println!("eb: store: flash: {} entries at mount", store.len());
+                            store
                         })
                         .map_err(|e| println!("eb: store: flash thread: {e}"))
                         .ok()

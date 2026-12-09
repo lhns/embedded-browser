@@ -7,7 +7,7 @@
 //! re-render gives identical pixels. Each conversion runs from one table per threshold.
 
 use embedded_graphics_core::pixelcolor::raw::RawU16;
-use embedded_graphics_core::pixelcolor::{BinaryColor, Gray2, Gray4, PixelColor, Rgb565};
+use embedded_graphics_core::pixelcolor::{BinaryColor, Gray2, Gray4, PixelColor, Rgb565, Rgb888};
 
 mod sealed {
     pub trait Sealed {}
@@ -15,7 +15,8 @@ mod sealed {
 
 /// A panel's pixel format: the embedded-graphics colour type the core converts its rasters to.
 /// Implemented by the core for [`Rgb565`] (LCDs, the default), [`Gray4`] (16 levels), [`Gray2`]
-/// (4 levels) and [`BinaryColor`] (2 levels, `Off` is black).
+/// (4 levels), [`BinaryColor`] (2 levels, `Off` is black) and [`Rgb888`] (24-bit screens such as
+/// a desktop window; not dithered, 4 bytes a pixel).
 ///
 /// A [`Browser`](crate::Browser) is compiled for one format, its type parameter `P`, so there
 /// is no per-pixel branch on the format.
@@ -183,6 +184,29 @@ impl PanelPixel for BinaryColor {
     }
 }
 
+impl sealed::Sealed for Rgb888 {}
+
+/// 24-bit colour for screens that show it (a desktop window, docs/desktop.md): `Px` is
+/// `0x00RRGGBB` in a `u32`, the layout of softbuffer and most window systems, so a frame needs
+/// no conversion. Exact, so no dithering; twice the strip cache of RGB565.
+impl PanelPixel for Rgb888 {
+    type Px = u32;
+    const WHITE: u32 = 0x00ff_ffff;
+
+    fn convert_row(line: &[u8], _x0: u32, _y: u32, out: &mut Vec<u32>) {
+        out.extend(line.chunks_exact(4).map(|p| {
+            // Premultiplied over white: `c + 255 - alpha`, within a byte since `c <= alpha`.
+            let a = 255 - p[3];
+            let c = |v: u8| u32::from(v.saturating_add(a));
+            (c(p[0]) << 16) | (c(p[1]) << 8) | c(p[2])
+        }));
+    }
+
+    fn color(px: u32) -> Self {
+        Rgb888::new((px >> 16) as u8, (px >> 8) as u8, px as u8)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,5 +273,19 @@ mod tests {
         assert_eq!(BinaryColor::color(0), BinaryColor::Off);
         assert_eq!(BinaryColor::color(1), BinaryColor::On);
         assert_eq!(Rgb565::color(0xffff), Rgb565::new(31, 63, 31));
+        assert_eq!(Rgb888::color(0x0012_3456), Rgb888::new(0x12, 0x34, 0x56));
+        assert_eq!(
+            Rgb888::color(<Rgb888 as PanelPixel>::WHITE),
+            <Rgb888 as embedded_graphics_core::pixelcolor::RgbColor>::WHITE
+        );
+    }
+
+    #[test]
+    fn rgb888_rows_are_exact_over_white() {
+        let mut out = Vec::new();
+        // Opaque red, transparent, half-transparent black (premultiplied: 0 with alpha 128).
+        let line = [255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 128];
+        Rgb888::convert_row(&line, 3, 5, &mut out);
+        assert_eq!(out, [0x00ff_0000, 0x00ff_ffff, 0x007f_7f7f]);
     }
 }
