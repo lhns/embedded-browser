@@ -275,21 +275,49 @@ impl Jar {
     /// paths come first, then older cookies. Without `same_site` (a cross-site request by a
     /// page) `Lax` and `Strict` cookies are left out.
     pub fn header(&mut self, url: &Url, same_site: bool, now: u64) -> Option<String> {
+        let pairs = self.pairs(url, now, |c| {
+            same_site || !matches!(c.same_site, SameSite::Lax | SameSite::Strict)
+        });
+        (!pairs.is_empty()).then_some(pairs)
+    }
+
+    /// `document.cookie` of a page at `url`: the cookies its requests would carry, less the
+    /// `HttpOnly` ones, as `a=1; b=2` (empty when none).
+    pub fn script_cookies(&mut self, url: &Url, now: u64) -> String {
+        self.pairs(url, now, |c| !c.http_only)
+    }
+
+    /// `document.cookie = line` on a page at `url`: one `Set-Cookie` line. A script cannot set
+    /// an `HttpOnly` cookie, nor replace one (RFC 6265 5.3, step 10).
+    pub fn set_from_script(&mut self, line: &str, url: &Url, now: u64) {
+        let Some(c) = parse(line, url, now) else {
+            return;
+        };
+        if c.http_only || self.cookies.iter().any(|o| o.http_only && o.same_key(&c)) {
+            return;
+        }
+        self.set(c, now);
+    }
+
+    /// `name=value` of the cookies for `url` that `keep` accepts, joined by `; `: longer paths
+    /// first, then older cookies.
+    fn pairs(&mut self, url: &Url, now: u64, keep: impl Fn(&Cookie) -> bool) -> String {
         self.purge(now);
-        let host = host_of(url)?;
+        let Some(host) = host_of(url) else {
+            return String::new();
+        };
         let https = url.scheme() == "https";
         let mut hits: Vec<&Cookie> = self
             .cookies
             .iter()
-            .filter(|c| c.matches(&host, url.path(), https))
-            .filter(|c| same_site || !matches!(c.same_site, SameSite::Lax | SameSite::Strict))
+            .filter(|c| c.matches(&host, url.path(), https) && keep(c))
             .collect();
         hits.sort_by_key(|c| std::cmp::Reverse(c.path.len()));
         let pairs: Vec<String> = hits
             .iter()
             .map(|c| format!("{}={}", c.name, c.value))
             .collect();
-        (!pairs.is_empty()).then(|| pairs.join("; "))
+        pairs.join("; ")
     }
 
     /// Whether the persisted form is out of date. Reading clears it.

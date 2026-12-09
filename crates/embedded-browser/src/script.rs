@@ -321,6 +321,16 @@ pub trait HostNet {
         None
     }
 
+    /// `document.cookie`: the cookies of the page's URL that scripts may read (not
+    /// `HttpOnly`), as `a=1; b=2`. Empty for a page that is not `http` or `https`.
+    fn cookie(&mut self) -> String {
+        String::new()
+    }
+
+    /// `document.cookie = line`: one `Set-Cookie` line for the page's URL. An `HttpOnly`
+    /// cookie is refused, and so is any on a page that is not `http` or `https`.
+    fn set_cookie(&mut self, _line: &str) {}
+
     /// Fetch a script's code (a module, a module's import, a script element JS inserted) by
     /// the rule for `src` scripts: any origin, as a classic `src` (a script runs as the
     /// page's own code), with the network safety rules for the page's requests
@@ -494,6 +504,19 @@ pub trait Dom {
     // ---- layout and focus ----
     /// The border box from the last layout (possibly stale: JS never forces a layout).
     fn border_box(&self, node: NodeHandle) -> Option<DomRect>;
+
+    /// The viewport in CSS px: `x` and `y` are how far the page is scrolled, `width` and
+    /// `height` its size (`innerWidth`, `scrollY`, `screen`). `None`: not known.
+    fn viewport(&self) -> Option<DomRect> {
+        None
+    }
+
+    /// Whether a media query list matches now, as it would in `@media` (`matchMedia`):
+    /// the viewport's size, `prefers-color-scheme` and the rest as the style engine sees them.
+    /// An invalid query matches nothing. `None`: not evaluated.
+    fn media_matches(&mut self, _query: &str) -> Option<bool> {
+        None
+    }
     fn focused(&self) -> Option<NodeHandle>;
     fn focus(&mut self, node: NodeHandle) -> bool;
     fn blur(&mut self);

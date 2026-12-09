@@ -778,6 +778,7 @@ mod intl;
 mod shadow;
 mod wc;
 mod web;
+mod window;
 
 /// Without `js-intl` there is no `Intl`, and the built-ins keep QuickJS's own members (the
 /// default image does not change).

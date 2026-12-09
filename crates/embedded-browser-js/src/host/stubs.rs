@@ -91,26 +91,6 @@ pub(crate) fn trap_any<'js>(
     deep(ctx, &*shared(ctx)?)
 }
 
-/// `matchMedia(query)`: never matches; its listener methods are the stub's.
-pub(crate) fn match_media<'js>(
-    ctx: &Ctx<'js>,
-    _this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let s = shared(ctx)?;
-    log_once(&s, "matchMedia");
-    let stub = deep(ctx, &s)?;
-    let o = Object::new(ctx.clone())?;
-    o.set_prototype(stub.as_object())?;
-    table::put(&o, "matches", Value::new_bool(ctx.clone(), false))?;
-    table::put(
-        &o,
-        "media",
-        string(ctx, &args.string(0).unwrap_or_default())?,
-    )?;
-    Ok(o.into_value())
-}
-
 /// `getComputedStyle(el)`: the element's inline style only.
 pub(crate) fn computed_style<'js>(
     ctx: &Ctx<'js>,

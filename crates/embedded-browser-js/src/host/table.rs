@@ -183,10 +183,11 @@ impl Member {
 
 /// Every row: the base list, then the network's, phase 3's and the web-component features'
 /// (empty without them). A row's index is its `magic`.
-const LISTS: [&[Member]; 7] = [
+const LISTS: [&[Member]; 8] = [
     MEMBERS,
     net::MEMBERS,
     web::MEMBERS,
+    super::window::MEMBERS,
     wc::CUSTOM,
     wc::TRAVERSAL,
     wc::SHADOW,

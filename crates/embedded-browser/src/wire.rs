@@ -337,6 +337,20 @@ impl<N: Net> WireNet<'_, N> {
     }
 }
 
+/// The layer under the HTTP cache, as `document.cookie` reaches the jar: the wire layer has it.
+pub(crate) trait Jarred {
+    fn jar(&mut self) -> Option<(&mut Jar, u64)> {
+        None
+    }
+}
+
+impl<N: Net> Jarred for WireNet<'_, N> {
+    fn jar(&mut self) -> Option<(&mut Jar, u64)> {
+        let now = (self.wire.now)();
+        Some((&mut self.wire.jar, now))
+    }
+}
+
 impl<N: Net> Net for WireNet<'_, N> {
     fn fetch(&mut self, mut request: Request) -> ReqId {
         mark(&mut request);

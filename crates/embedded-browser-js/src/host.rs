@@ -47,6 +47,7 @@ mod traversal;
 mod views;
 mod wc;
 mod web;
+mod window;
 
 pub use web::local_storage_entry;
 
@@ -82,6 +83,36 @@ pub struct HostOptions {
     /// The engine clock the interrupts count within, in ms.
     pub interrupt_window_ms: u32,
 }
+
+/// `js-api-census`: a proxy at the end of each host prototype chain logs the names read there
+/// and found nowhere (feature tests included), once per page.
+#[cfg(feature = "js-api-census")]
+const API_CENSUS: &str = r#"(() => {
+  const seen = new Set(), P = Object.prototype, g = globalThis;
+  const note = (where, k) => {
+    if (typeof k !== 'string') return;
+    const key = where + '.' + k;
+    if (!seen.has(key)) { seen.add(key); console.warn('api-census: missing ' + key); }
+  };
+  const label = (r, fixed) => r === g ? 'window' : (fixed || P.toString.call(r).slice(8, -1));
+  const end = fixed => new Proxy(Object.create(P), {
+    get(t, k, r) { if (!(k in t)) note(label(r, fixed), k); return Reflect.get(t, k, r); },
+    has(t, k) { const h = k in t; if (!h) note((fixed || 'node') + ' (in)', k); return h; },
+  });
+  const hook = (o, fixed) => {
+    try {
+      let p = o;
+      while (Object.getPrototypeOf(p) && Object.getPrototypeOf(p) !== P) p = Object.getPrototypeOf(p);
+      Object.setPrototypeOf(p, end(fixed));
+    } catch (e) {}
+  };
+  hook(g, 'window');
+  hook(EventTarget.prototype);
+  hook(Event.prototype);
+  for (const n of ['navigator', 'history', 'location', 'CSS', 'console', 'localStorage']) {
+    try { if (g[n]) hook(g[n], n); } catch (e) {}
+  }
+})()"#;
 
 /// The JS stack limit of the default options (docs/js/j2-design.md, section 12).
 pub const DEFAULT_JS_STACK: usize = 256 << 10;
@@ -316,6 +347,10 @@ pub(crate) struct Shared {
     rejections: RefCell<Vec<Rejection>>,
     /// Rejections past `MAX_REJECTIONS` in the current jobs, not tracked.
     rejections_dropped: Cell<u32>,
+    /// The script element running now (`document.currentScript`).
+    current_script: Cell<Option<NodeHandle>>,
+    /// The viewport's last size and the `MediaQueryList`s kept for `change` (`window.rs`).
+    watch: RefCell<window::Watch>,
     /// The engine's lazy reader, for compiles through the store (`compile_page`).
     #[cfg(feature = "js-lazy-functions")]
     lazy: crate::lazy::Lazy,
@@ -359,6 +394,7 @@ impl Shared {
         self.dom.borrow_mut().clear();
         self.net.borrow_mut().clear();
         self.web.borrow_mut().clear();
+        *self.watch.borrow_mut() = window::Watch::default();
     }
 }
 
@@ -452,6 +488,8 @@ impl Page {
             modules: RefCell::default(),
             rejections: RefCell::default(),
             rejections_dropped: Cell::new(0),
+            current_script: Cell::new(None),
+            watch: RefCell::default(),
             #[cfg(feature = "js-lazy-functions")]
             lazy: engine.lazy().clone(),
         });
@@ -482,6 +520,10 @@ impl Page {
             .context()
             .with(|ctx| bind::install(&ctx, &shared))
             .map_err(|e| crate::Error::Engine(format!("bindings: {e}")))?;
+        #[cfg(feature = "js-api-census")]
+        engine.context().with(|ctx| {
+            let _ = ctx.eval::<(), _>(API_CENSUS);
+        });
         Ok(Self {
             shared,
             engine,
@@ -656,7 +698,9 @@ impl Page {
             .unwrap_or_else(|| format!("inline script {n}"));
         let source = script.source.as_str();
         self.enter(cx, budget_ms, |ctx, shared| {
-            eval_script(ctx, shared, &name, source)
+            window::with_script(shared, Some(script.node), || {
+                eval_script(ctx, shared, &name, source)
+            })
         })
     }
 }
@@ -1071,6 +1115,12 @@ impl ScriptHost for QuickJsHost {
                 shared.nesting.set(0);
                 r
             });
+            self.settle(cx, end);
+        }
+        if let Some(page) = self.page.as_mut()
+            && window::resized(&page.shared, &*cx.dom)
+        {
+            let end = page.enter(cx, self.options.callback_ms, window::fire_changes);
             self.settle(cx, end);
         }
         // Module evaluations that this tick's callbacks may have finished.

@@ -288,7 +288,20 @@ pub(crate) fn add_listener<'js>(
         super::shadow::watch_slots(ctx, &s);
     }
     let t = target_of(ctx, &s, this)?;
-    let d = data(ctx, &t.holder)?;
+    listen(ctx, &t.holder, &kind, f, capture, once)?;
+    undefined(ctx)
+}
+
+/// Adds a listener to a target's list, unless the same one is there.
+pub(crate) fn listen<'js>(
+    ctx: &Ctx<'js>,
+    holder: &Wrapper<'js>,
+    kind: &str,
+    f: Value<'js>,
+    capture: bool,
+    once: bool,
+) -> Result<()> {
+    let d = data(ctx, holder)?;
     let list = match table::prop(&d, "l")?.into_array() {
         Some(l) => l,
         None => {
@@ -297,20 +310,65 @@ pub(crate) fn add_listener<'js>(
             l
         }
     };
-    if find(&list, &kind, &f, capture)?.is_some() {
-        return undefined(ctx);
+    if find(&list, kind, &f, capture)?.is_some() {
+        return Ok(());
     }
     let e = Array::new(ctx.clone())?;
     // The type as its atom's string: every listener of one type shares it, and usually the
     // page's own literal too.
-    let kind_str = Atom::from_str(ctx.clone(), &kind)?.to_js_string()?;
+    let kind_str = Atom::from_str(ctx.clone(), kind)?.to_js_string()?;
     table::put_item(&e, 0, kind_str.into_value())?;
     table::put_item(&e, 1, f)?;
     table::put_item(&e, 2, Value::new_bool(ctx.clone(), capture))?;
     table::put_item(&e, 3, Value::new_bool(ctx.clone(), once))?;
     table::put_item(&e, 4, Value::new_bool(ctx.clone(), false))?;
     table::put_item(&list, list.len(), e.into_value())?;
-    undefined(ctx)
+    Ok(())
+}
+
+/// Removes a non-capture listener from a target's list.
+pub(crate) fn unlisten<'js>(
+    ctx: &Ctx<'js>,
+    holder: &Wrapper<'js>,
+    kind: &str,
+    f: &Value<'js>,
+) -> Result<()> {
+    if let Some(list) = listeners(holder)?
+        && let Some(i) = find(&list, kind, f, false)?
+    {
+        unlist(ctx, holder, &list, i)?;
+    }
+    Ok(())
+}
+
+/// Whether a target has a listener or a handler property for `kind`.
+pub(crate) fn has_listener(holder: &Wrapper, kind: &str) -> bool {
+    let Some(d) = holder.borrow().data.clone() else {
+        return false;
+    };
+    if table::prop(&d, &format!("on{kind}")).is_ok_and(|f| f.is_function()) {
+        return true;
+    }
+    let Ok(Some(list)) = listeners(holder) else {
+        return false;
+    };
+    (0..list.len()).any(|i| {
+        entry(&list, i)
+            .and_then(|e| table::item(&e, 0))
+            .and_then(to_string)
+            .is_ok_and(|k| k == kind)
+    })
+}
+
+/// Delivers `ev` to one target that is not a node (the window, a `MediaQueryList`).
+pub(crate) fn deliver<'js>(
+    ctx: &Ctx<'js>,
+    s: &Rc<Shared>,
+    ev: &Event<'js>,
+    holder: Wrapper<'js>,
+    this: Value<'js>,
+) -> Result<bool> {
+    dispatch(ctx, s, ev, &[], &[Target { holder, this }])
 }
 
 /// Listener entry `i` of a list.

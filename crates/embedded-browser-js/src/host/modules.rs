@@ -101,6 +101,8 @@ enum Item {
         name: String,
         /// An inserted `src` script gets `load` or `error`.
         node: El,
+        /// Its element, `document.currentScript` while it runs.
+        script: Option<NodeHandle>,
         code: Code,
     },
     Module {
@@ -870,6 +872,7 @@ fn take_one(shared: &Shared, cx: &mut HostCx, node: NodeHandle, el: El) {
                 _ => Item::Classic {
                     name: src,
                     node: el,
+                    script: Some(node),
                     code: Code::Failed("bad URL".into()),
                 },
             },
@@ -883,6 +886,7 @@ fn take_one(shared: &Shared, cx: &mut HostCx, node: NodeHandle, el: El) {
                 Item::Classic {
                     name,
                     node: el,
+                    script: Some(node),
                     code,
                 }
             }
@@ -899,6 +903,7 @@ fn take_one(shared: &Shared, cx: &mut HostCx, node: NodeHandle, el: El) {
                 Item::Classic {
                     name: format!("inserted script {}", m.inline),
                     node: None,
+                    script: Some(node),
                     code: Code::Ready(text, false),
                 }
             }
@@ -937,6 +942,7 @@ pub(super) fn page_items(shared: &Shared, cx: &mut HostCx, scripts: &[PageScript
                     .clone()
                     .unwrap_or_else(|| format!("inline script {n}")),
                 node: None,
+                script: Some(s.node),
                 code: Code::Ready(s.source.clone(), false),
             }
         };
@@ -1129,10 +1135,18 @@ impl QuickJsHost {
 /// Runs one script in the current entry.
 fn run_item(ctx: &Ctx, shared: &Rc<Shared>, item: Item) -> rquickjs::Result<()> {
     match item {
-        Item::Classic { name, node, code } => {
+        Item::Classic {
+            name,
+            node,
+            script,
+            code,
+        } => {
             let ok = match code {
                 Code::Ready(text, metered) => {
-                    if eval_script(ctx, shared, &name, &text).is_err() {
+                    let r = super::window::with_script(shared, script, || {
+                        eval_script(ctx, shared, &name, &text)
+                    });
+                    if r.is_err() {
                         report(ctx, shared);
                     }
                     if metered {

@@ -253,6 +253,14 @@ pub(crate) enum On {
     XPath,
     FormTraps,
     WebGlobal,
+    // The window's view and the page-level members (`window.rs`).
+    WinGlobal,
+    Screen,
+    MediaList,
+    WinDocument,
+    WinNode,
+    WinElement,
+    WinCharData,
     // The web-component features (`wc.rs`).
     #[cfg(feature = "js-custom-elements")]
     CeRegistry,
@@ -368,7 +376,6 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Global, c"setInterval", 1, set_interval),
     Member::call(On::Global, c"clearTimeout", 0, clear_timer),
     Member::call(On::Global, c"clearInterval", 0, clear_timer),
-    Member::call(On::Global, c"matchMedia", 1, stubs::match_media),
     Member::call(On::Global, c"getComputedStyle", 1, stubs::computed_style),
     Member::method(
         On::Global,
@@ -880,7 +887,12 @@ pub(crate) const MEMBERS: &[Member] = &[
 /// Every name a corpus script tests with `instanceof` exists; `Blob`, `File` and `ShadowRoot`
 /// are not modelled, so no object is an instance of them.
 pub(crate) const IFACES: &[Iface] = &[
-    iface(c"EventTarget", None, Some(On::EventTarget), None),
+    iface(
+        c"EventTarget",
+        None,
+        Some(On::EventTarget),
+        Some(super::window::new_target),
+    ),
     iface(c"Node", Some(If::EventTarget), Some(On::Node), None),
     iface(c"Element", Some(If::Node), Some(On::Element), None),
     iface(
@@ -918,6 +930,9 @@ pub(crate) const IFACES: &[Iface] = &[
         None,
     ),
     iface(c"HTMLAnchorElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLIFrameElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLLinkElement", Some(If::HTMLElement), None, None),
+    iface(c"HTMLImageElement", Some(If::HTMLElement), None, None),
     iface(
         c"HTMLTemplateElement",
         Some(If::HTMLElement),
@@ -997,6 +1012,7 @@ pub(crate) const IFACES: &[Iface] = &[
     iface(c"Blob", None, None, Some(stubs::new_empty)),
     iface(c"File", Some(If::Blob), None, Some(stubs::new_empty)),
     iface(c"ShadowRoot", Some(If::DocumentFragment), None, None),
+    iface(c"MediaQueryList", Some(If::EventTarget), None, None),
 ];
 
 /// `HTMLElement`'s constructor: `super()` of a custom element class.
@@ -1039,6 +1055,9 @@ pub(crate) enum If {
     HTMLButtonElement,
     HTMLOptionElement,
     HTMLAnchorElement,
+    HTMLIFrameElement,
+    HTMLLinkElement,
+    HTMLImageElement,
     HTMLTemplateElement,
     HTMLDialogElement,
     HTMLTableElement,
@@ -1068,9 +1087,10 @@ pub(crate) enum If {
     Blob,
     File,
     ShadowRoot,
+    MediaQueryList,
 }
 
-const _: () = assert!(IFACES.len() == If::ShadowRoot as usize + 1);
+const _: () = assert!(IFACES.len() == If::MediaQueryList as usize + 1);
 
 /// Defines the globals: `window`, `document`, the interfaces, timers, `console`.
 pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
@@ -1160,6 +1180,7 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     // The network objects (chunk 5), whose events inherit from `Event`.
     super::net::install(ctx, shared)?;
     web::install(ctx, shared)?;
+    super::window::install(ctx, shared)?;
     super::wc::install(ctx, shared)?;
     Ok(())
 }
@@ -1344,7 +1365,7 @@ pub(crate) fn request_frame<'js>(
     schedule(ctx, &*shared(ctx)?, entry, 16.0, false)
 }
 
-fn schedule<'js>(
+pub(crate) fn schedule<'js>(
     ctx: &Ctx<'js>,
     s: &Shared,
     entry: Array<'js>,

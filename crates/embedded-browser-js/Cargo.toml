@@ -57,6 +57,10 @@ js-shadow-dom = ["js-web-components", "embedded-browser/shadow-dom"]
 # A native English `Intl` (ADR 0021): the pure formatting core in `src/intl/`, tables in flash.
 # Off on the S3 (flash), on with the P4's `js`.
 js-intl = []
+# Measurement only (the failure census, docs/js/web-apis.md): every read of a member the host
+# lacks, on the window, nodes, events and the plain web objects, is logged once per page as
+# `api-census: missing <Interface>.<name>`. Off on every board.
+js-api-census = []
 
 [dependencies]
 # The script hook (ScriptHost, Dom) the host implements.
