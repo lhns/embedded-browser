@@ -345,20 +345,18 @@ impl Engine {
         #[cfg(feature = "svg")]
         if !is_image(&body) {
             use crate::svg_check::{File, file, file_limits};
-            match file(&body, limits) {
+            let room =
+                (limits.page_heap).saturating_sub(self.ledger + self.css_reserve + self.js_held());
+            match file(&body, limits, room) {
                 File::NotSvg => {}
                 File::Refused => {
                     self.image_counts.1 += 1;
                     return handler.bytes(response.url, Bytes::from(placeholder_image()));
                 }
                 File::Svg(text) => {
-                    let room = (limits.page_heap)
-                        .saturating_sub(self.ledger + self.css_reserve + self.js_held());
-                    let Some(svg) = file_limits(text.len(), room, limits) else {
-                        self.image_counts.1 += 1;
-                        return handler.bytes(response.url, Bytes::from(placeholder_image()));
-                    };
+                    let svg = file_limits(room, limits);
                     let budget = Arc::clone(&svg.budget);
+
                     blitz_dom::util::with_svg_limits(svg, || {
                         handler.bytes(response.url, Bytes::from(text))
                     });
@@ -418,6 +416,18 @@ impl Engine {
                 self.ledger += cost;
                 self.rules += cost;
                 self.css_reserve = self.css_reserve.saturating_sub(cost);
+                // Not an SVG here, but an image handler tries it as one: its XML tree, in
+                // Blitz, within the room left.
+                #[cfg(feature = "svg")]
+                {
+                    let room = (limits.page_heap)
+                        .saturating_sub(self.ledger + self.css_reserve + self.js_held());
+                    let svg = crate::svg_check::file_limits(room, limits);
+                    blitz_dom::util::with_svg_limits(svg, || {
+                        handler.bytes(response.url, Bytes::from(body))
+                    });
+                }
+                #[cfg(not(feature = "svg"))]
                 handler.bytes(response.url, Bytes::from(body));
             }
         }

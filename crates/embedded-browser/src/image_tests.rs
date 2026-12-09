@@ -325,9 +325,9 @@ fn svg_found_past_a_comment_or_compressed_is_charged() {
     let b = svg_page(&[], &gz, Config::default());
     assert_eq!(b.engine.image_counts(), (1, 0));
     assert_eq!(b.engine.image_bytes(), icon_bytes);
-    // Its XML, at `svg_check::BYTE` per byte, must fit in the room while it is parsed.
+    // Its XML tree must fit in the room while it is parsed.
     let mut config = Config::default();
-    config.limits.page_heap = crate::svg_check::BYTE * padded.len();
+    config.limits.page_heap = crate::svg_check::xml_bytes(std::str::from_utf8(&padded).unwrap());
     let b = svg_page(&[], &gz, config);
     assert_eq!(b.engine.image_counts(), (0, 1));
 
@@ -522,4 +522,47 @@ fn inline_svg_bombs_stay_within_the_budget() {
         assert!(!drawn, "{name}");
         assert!(peak < 16 << 20, "{name}: {peak}");
     }
+}
+
+#[cfg(feature = "svg")]
+#[test]
+fn an_svg_xml_tree_is_charged_before_it_is_parsed() {
+    // roxmltree reserves a node per `<` and an attribute per `=`, even in a comment: 72 MB
+    // for 1 MB, before usvg sees it. As a file, inline, and served as a stylesheet would be.
+    for c in ["=", "<"] {
+        let bomb = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><!--{}--></svg>",
+            c.repeat(1 << 20)
+        );
+        let (b, peak) =
+            crate::testalloc::peak(|| svg_page(&[], bomb.as_bytes(), Config::default()));
+        assert_eq!(b.engine.image_counts(), (0, 1), "{c}");
+        assert!(peak < 16 << 20, "{c}: {peak}");
+        let not_svg = format!("<html><!--{}-->", c.repeat(1 << 20));
+        let (_, peak) =
+            crate::testalloc::peak(|| svg_page(&[], not_svg.as_bytes(), Config::default()));
+        assert!(peak < 16 << 20, "{c}: {peak}");
+    }
+    let value = "=".repeat(1 << 20);
+    let mut net = crate::fixture::FixtureNet::new();
+    let html = format!(
+        "<body><svg width='9' height='9' data-x='{value}'><rect width='9' height='9'/></svg>"
+    );
+    net.page(
+        "http://t/",
+        200,
+        &[("content-type", "text/html")],
+        html.as_bytes(),
+    );
+    let mut b = Browser::new(Config::default(), net);
+    let (_, peak) = crate::testalloc::peak(|| {
+        b.load("http://t/");
+        for _ in 0..1000 {
+            b.tick();
+            if b.is_idle() {
+                break;
+            }
+        }
+    });
+    assert!(peak < 24 << 20, "inline: {peak}");
 }

@@ -74,12 +74,12 @@ opt-level = "s"
 [patch.crates-io]
 memmap2 = { path = "../patches/memmap2" }
 fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee879ad754aa93cac9fa90b3b3b99e49279" }
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "de9ec62344650a526a35cf675412cd42e90d40c2" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "de9ec62344650a526a35cf675412cd42e90d40c2" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "de9ec62344650a526a35cf675412cd42e90d40c2" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "de9ec62344650a526a35cf675412cd42e90d40c2" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "de9ec62344650a526a35cf675412cd42e90d40c2" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "de9ec62344650a526a35cf675412cd42e90d40c2" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "c7fcdd279f3ff1a4ca1e47573b5b8f1c56f21a09" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "c7fcdd279f3ff1a4ca1e47573b5b8f1c56f21a09" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "c7fcdd279f3ff1a4ca1e47573b5b8f1c56f21a09" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "c7fcdd279f3ff1a4ca1e47573b5b8f1c56f21a09" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "c7fcdd279f3ff1a4ca1e47573b5b8f1c56f21a09" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "c7fcdd279f3ff1a4ca1e47573b5b8f1c56f21a09" }
 parley = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 parley_engine = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 fontique = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
@@ -88,8 +88,8 @@ parley_data = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617b
 jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
 # Our usvg fork (ADR 0009): a budget for what one SVG builds. Unused here (no `svg`), kept
 # equal to the root (scripts/check-pins.py).
-usvg = { git = "https://github.com/lhns/resvg", rev = "a1130ccd794d0a26b5e858261aef70ca9ed1037c" }
-svgtypes = { git = "https://github.com/lhns/resvg", rev = "a1130ccd794d0a26b5e858261aef70ca9ed1037c" }
+usvg = { git = "https://github.com/lhns/resvg", rev = "28910039bccee97719a8dce685fd2545a4616870" }
+svgtypes = { git = "https://github.com/lhns/resvg", rev = "28910039bccee97719a8dce685fd2545a4616870" }
 # Our rquickjs fork (ADR 0009, amendment 2026-12-05): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018/0025) keeps function
 # bodies out of RAM until their first call, QJS_COMPACT_ARENA (with it, ADR 0022) drops the

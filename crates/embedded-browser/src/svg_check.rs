@@ -20,9 +20,6 @@ use crate::Limits;
 pub(crate) const MAX_NODES: u64 = 50_000;
 /// The most one SVG file may build.
 pub(crate) const MAX_BYTES: u64 = 16 << 20;
-/// Heap per byte of source while it is parsed: the XML tree Blitz parses it into first, held
-/// beside usvg's budget and dropped after (measured 1-6, charged as usvg charges nested XML).
-pub(crate) const BYTE: usize = 16;
 /// The XML parse stops past this many nodes (usvg's own limit is far higher).
 const XML_NODES: u32 = 200_000;
 
@@ -36,9 +33,15 @@ pub(crate) enum File {
     Svg(Vec<u8>),
 }
 
+/// What the XML tree of `text` holds while it is parsed (`SvgBudget::xml_bytes`: roxmltree
+/// reserves a node per `<` and an attribute per `=` before it starts).
+pub(crate) fn xml_bytes(text: &str) -> usize {
+    usize::try_from(SvgBudget::xml_bytes(text)).unwrap_or(usize::MAX)
+}
+
 /// Read `body` as Blitz's `SvgImageData::from_data` does (SVGZ decompressed, UTF-8, XML with
-/// a DTD), but within `image_bytes` and a node limit.
-pub(crate) fn file(body: &[u8], limits: &Limits) -> File {
+/// a DTD), but within `image_bytes`, a node limit and, for its XML tree, `room`.
+pub(crate) fn file(body: &[u8], limits: &Limits, room: usize) -> File {
     let data = if body.starts_with(&[0x1f, 0x8b]) {
         match crate::encoding::decode("gzip", body, limits.image_bytes, false, false) {
             Ok((data, _)) => data,
@@ -50,6 +53,14 @@ pub(crate) fn file(body: &[u8], limits: &Limits) -> File {
     let Ok(text) = std::str::from_utf8(&data) else {
         return File::NotSvg;
     };
+    if xml_bytes(text) > room {
+        // Too large to parse here or in Blitz (which charges it too): an SVG if it says so.
+        return if text.contains("<svg") {
+            File::Refused
+        } else {
+            File::NotSvg
+        };
+    }
     let options = roxmltree::ParsingOptions {
         allow_dtd: true,
         nodes_limit: XML_NODES,
@@ -66,14 +77,13 @@ pub(crate) fn file(body: &[u8], limits: &Limits) -> File {
     File::Svg(data)
 }
 
-/// The limits for an SVG file of `len` bytes with `room` left on the page, or `None` if it
-/// cannot fit.
-pub(crate) fn file_limits(len: usize, room: usize, limits: &Limits) -> Option<SvgLimits> {
-    let room = room.checked_sub(BYTE.saturating_mul(len))?;
-    Some(SvgLimits {
+/// The limits an SVG file is parsed within, with `room` left on the page: Blitz charges its
+/// XML tree to the budget too, while it is held.
+pub(crate) fn file_limits(room: usize, limits: &Limits) -> SvgLimits {
+    SvgLimits {
         budget: Arc::new(SvgBudget::new(MAX_NODES, MAX_BYTES.min(room as u64))),
         image_pixels: limits.image_pixels,
-    })
+    }
 }
 
 /// Per element of an inline `<svg>`: what usvg charges a shape or a group (400-600 B), with
@@ -94,6 +104,18 @@ struct Inline {
     /// Characters in text elements, not whitespace.
     text: u64,
     bytes: u64,
+    /// `<` and `=` in the serialized source: roxmltree reserves an entry for each.
+    marks: u64,
+}
+
+/// `<` and `=`, and the characters serialization escapes (`&`, `<`, `>`, `"`), in `s`.
+fn marks(s: &str) -> (u64, u64) {
+    s.bytes().fold((0, 0), |(m, e), b| match b {
+        b'<' => (m + 1, e + 1),
+        b'=' => (m + 1, e),
+        b'&' | b'>' | b'"' => (m, e + 1),
+        _ => (m, e),
+    })
 }
 
 fn inline(doc: &BaseDocument, node: &Node) -> Inline {
@@ -103,11 +125,15 @@ fn inline(doc: &BaseDocument, node: &Node) -> Inline {
         let Some(n) = doc.get_node(id) else { continue };
         let Some(e) = n.element_data() else {
             if let Some(t) = n.text_data() {
-                s.bytes += t.content.len() as u64;
+                let (m, escaped) = marks(&t.content);
+                s.bytes += t.content.len() as u64 + 5 * escaped;
+                s.marks += m;
             }
             continue;
         };
         s.elements += 1;
+        // Its start and end tags.
+        s.marks += 2;
         if matches!(&*e.name.local, "text" | "tspan" | "textPath") {
             let chars = (n.children.iter())
                 .filter_map(|&c| doc.get_node(c)?.text_data())
@@ -115,41 +141,48 @@ fn inline(doc: &BaseDocument, node: &Node) -> Inline {
                 .sum::<usize>();
             s.text += chars as u64;
         }
-        let attrs = e.attrs();
-        s.bytes += (8 + e.name.local.len() + attrs.iter().map(|a| a.value.len() + 8).sum::<usize>())
-            as u64;
+        s.bytes += 8 + 2 * e.name.local.len() as u64;
+        for a in e.attrs() {
+            let (m, escaped) = marks(&a.value);
+            // ` prefix:name="value"`, an escape at up to 6 bytes (`&quot;`).
+            s.bytes += 8 + (a.name.local.len() + a.value.len()) as u64 + 5 * escaped;
+            s.marks += 1 + m;
+        }
+
         stack.extend(n.children.iter().copied());
     }
     s
 }
 
-/// The most usvg may build for an inline `<svg>`: in proportion to its size, so the cut can
-/// charge it before Blitz parses it (`inline_charge`, the same numbers).
-fn inline_budget(s: &Inline) -> (u64, u64) {
+/// The most usvg may build for an inline `<svg>` (nodes, bytes held), and its XML tree while
+/// Blitz parses it: in proportion to its size, so the cut can charge them before Blitz parses
+/// it (`inline_charge` and `inline_limits`, the same numbers).
+fn inline_budget(s: &Inline) -> (u64, u64, u64) {
     let nodes = (4 * s.elements + 16).min(MAX_NODES);
-    let bytes =
+    let held =
         INLINE_BASE + INLINE_NODE * s.elements + INLINE_TEXT * s.text + INLINE_BYTE * s.bytes;
-    (nodes, bytes.min(MAX_BYTES))
+    // As `SvgBudget::xml_bytes` counts the serialized source.
+    let xml = 80 * s.marks + s.bytes;
+    (nodes, held.min(MAX_BYTES), xml)
 }
 
 /// What an inline `<svg>` costs in the cut's walk: the most usvg may build for it (held), and
 /// its XML while Blitz parses it (one `<svg>` at a time, so the page is charged the largest).
 pub(crate) fn inline_charge(doc: &BaseDocument, node: &Node) -> (usize, usize) {
-    let s = inline(doc, node);
-    let (_, bytes) = inline_budget(&s);
-    let xml = (BYTE as u64).saturating_mul(s.bytes);
+    let (_, held, xml) = inline_budget(&inline(doc, node));
     (
-        usize::try_from(bytes).unwrap_or(usize::MAX),
+        usize::try_from(held).unwrap_or(usize::MAX),
         usize::try_from(xml).unwrap_or(usize::MAX),
     )
 }
 
-/// The limits Blitz parses an inline `<svg>` within (`BaseDocument::set_svg_limits`).
+/// The limits Blitz parses an inline `<svg>` within (`BaseDocument::set_svg_limits`): what the
+/// cut charged for it, its XML tree included.
 pub(crate) fn inline_limits(doc: &BaseDocument, id: NodeId) -> SvgLimits {
     let s = doc.get_node(id).map(|n| inline(doc, n)).unwrap_or_default();
-    let (nodes, bytes) = inline_budget(&s);
+    let (nodes, held, xml) = inline_budget(&s);
     SvgLimits {
-        budget: Arc::new(SvgBudget::new(nodes, bytes)),
+        budget: Arc::new(SvgBudget::new(nodes, held.saturating_add(xml))),
         image_pixels: Limits::default().image_pixels,
     }
 }
