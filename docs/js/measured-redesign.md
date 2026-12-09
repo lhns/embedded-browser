@@ -130,7 +130,9 @@ Branch `alloc-count-bench` (draft PR #171, not for merge): `boards/count_alloc.r
   No change at this resolution (1 M instructions, 2.6 % of the load); the S3's `fetch_add` is an `S32C1I` loop, and it does not show.
 - **`rustc --print cfg`:** `riscv32imafc-esp-espidf` (P4) and `xtensa-esp32s3-espidf` (S3) both have `target_has_atomic="32"` and `="ptr"`, and neither has `target_thread_local`.
 
-- **With the render's peak tracking in** (a flag load per allocation, the peak kept while it is set): re-run on the same branch, figures in the build's PR.
+- **The counter as specified** (bytes, live blocks, bytes below a 16 KB always-internal size, and the peak kept while a flag is set, here set for the whole run: the worst case; f780710):
+  - P4, against main at b12c20e: load +0.29 % (article) to +0.84 % (links); the largest step +1.6 % (the 6 M-instruction effects layout, 0.1 M); parse at most +1.4 %, layout at most +1.3 %; the JS reload 30 597 µs against 30 567 (+0.10 %); the speed gate passes.
+  - S3, in µs of guest time (instructions / 1 000): load 39 629 → 41 886 (+5.7 %) without JS and 35 815 → 36 174 (+1.0 %) with it; render 340 091 → 340 517 (+0.13 %) and 340 076 → 340 415 (+0.10 %). Each counter is an `S32C1I` loop there, and the peak's `fetch_max` another, run here at every allocation; on the device the peak runs only inside a render.
 
 **Decision:** the single relaxed counter passes the speed gates on both chips. The per-thread design (registry, slots, torn sums, TLS) is dropped; the render's peak is kept as above.
 
