@@ -252,7 +252,11 @@ pub(crate) fn clone_node<'js>(
 }
 
 /// A node JS made: noted for the sweep, and its wrapper.
-fn created<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, node: Option<NodeHandle>) -> Result<Value<'js>> {
+pub(crate) fn created<'js>(
+    ctx: &Ctx<'js>,
+    s: &Rc<Shared>,
+    node: Option<NodeHandle>,
+) -> Result<Value<'js>> {
     if let Some(n) = node {
         note_root(s, n);
     }
@@ -781,6 +785,38 @@ pub(crate) fn create_fragment<'js>(
 ) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let n = mutate(ctx, &s, &mut |d| d.create_fragment().map(Some))?;
+    created(ctx, &s, n)
+}
+
+/// The data argument of `new Text(data)` and `new Comment(data)`: empty when left out.
+fn data_arg(args: &Argv) -> Result<String> {
+    match args.get(0) {
+        v if v.is_undefined() => Ok(String::new()),
+        v => to_string(v),
+    }
+}
+
+/// `new Text(data)`: as `document.createTextNode(data)`.
+pub(crate) fn new_text<'js>(
+    ctx: &Ctx<'js>,
+    _target: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let text = data_arg(args)?;
+    let n = mutate(ctx, &s, &mut |d| d.create_text(&text).map(Some))?;
+    created(ctx, &s, n)
+}
+
+/// `new Comment(data)`: as `document.createComment(data)`.
+pub(crate) fn new_comment<'js>(
+    ctx: &Ctx<'js>,
+    _target: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let text = data_arg(args)?;
+    let n = mutate(ctx, &s, &mut |d| d.create_comment(&text).map(Some))?;
     created(ctx, &s, n)
 }
 

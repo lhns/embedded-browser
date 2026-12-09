@@ -753,6 +753,7 @@ dependencies = [
  "blitz-html",
  "blitz-paint",
  "blitz-traits",
+ "cssparser",
  "data-url",
  "embedded-browser-assets",
  "embedded-graphics-core",
@@ -765,6 +766,7 @@ dependencies = [
  "parley",
  "peniko",
  "stylo",
+ "stylo_traits",
  "taffy",
  "url",
 ]
