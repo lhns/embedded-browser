@@ -77,6 +77,7 @@ flowchart TB
     eng_defect_field_values_uncounted>"⚠ Text field values<br/>not counted"]
     eng_defect_estimate_below_real>"⚠ Estimate too low on<br/>some pages"]
     eng_show_svg_files["○ Show SVG image files"]
+    eng_responsive_images["▶ Pick the right image<br/>size"]
     eng_select_and_range_inputs["○ Touch-operable<br/>selects and sliders"]
     eng_fork_atomic_u64["⏸ Fork fix for 64-bit<br/>atomics"]
     eng_fork_memmap_shim["⏸ Fork fix for font<br/>file mapping"]
@@ -91,6 +92,8 @@ flowchart TB
     eng_ha_layout_gaps["○ Home Assistant<br/>layout gaps"]
     eng_defect_blitz_click_wall_clock>"⚠ Blitz double-click<br/>uses the wall clock"]
     eng_exp_password_double_tap[/"○ Double tap in a<br/>password field"/]
+    eng_webp_shrink_decode["⛔ Shrink WebP while<br/>decoding"]
+    eng_defect_cache_ignores_vary>"⚠ Cache honours Vary<br/>headers"]
     eng_std_only_esp_idf ~~~ eng_raster_estimate
     eng_blitz_builds_esp ~~~ eng_m0_go_no_go
     eng_peak_heap ~~~ eng_m0_go_no_go
@@ -165,22 +168,25 @@ flowchart TB
     eng_measured_memory_check ~~~ eng_defect_field_values_uncounted
     eng_defect_starved_pages_hang ~~~ eng_defect_estimate_below_real
     eng_defect_paint_scratch ~~~ eng_show_svg_files
-    eng_defect_field_values_uncounted ~~~ eng_select_and_range_inputs
-    eng_defect_estimate_below_real ~~~ eng_fork_atomic_u64
-    eng_show_svg_files ~~~ eng_fork_memmap_shim
+    eng_defect_field_values_uncounted ~~~ eng_responsive_images
+    eng_defect_estimate_below_real ~~~ eng_select_and_range_inputs
+    eng_show_svg_files ~~~ eng_fork_atomic_u64
+    eng_responsive_images ~~~ eng_fork_memmap_shim
     eng_select_and_range_inputs ~~~ eng_lazy_text_layout
     eng_fork_atomic_u64 ~~~ eng_real_bytes_at_cut
     eng_fork_memmap_shim ~~~ eng_image_b1c_photo_speed
-    eng_lazy_text_layout ~~~ eng_image_b1c_photo_speed
-    eng_real_bytes_at_cut ~~~ eng_image_b2_decode_executor
-    eng_image_b1c_photo_speed ~~~ eng_stream_a2_full_streaming
+    eng_lazy_text_layout ~~~ eng_image_b2_decode_executor
+    eng_real_bytes_at_cut ~~~ eng_stream_a2_full_streaming
     eng_image_b1c_photo_speed ~~~ eng_image_fair_share
     eng_image_b2_decode_executor ~~~ eng_image_png_gif_scaled
     eng_stream_a2_full_streaming ~~~ eng_net_split_dns
     eng_image_fair_share ~~~ eng_ha_layout_gaps
     eng_image_png_gif_scaled ~~~ eng_defect_blitz_click_wall_clock
     eng_net_split_dns ~~~ eng_exp_password_double_tap
-    eng_ha_layout_gaps ~~~ eng_exp_password_double_tap
+    eng_ha_layout_gaps ~~~ eng_webp_shrink_decode
+    eng_defect_blitz_click_wall_clock ~~~ eng_defect_cache_ignores_vary
+    eng_exp_password_double_tap ~~~ eng_defect_cache_ignores_vary
+    eng_webp_shrink_decode ~~~ eng_defect_cache_ignores_vary
     eng_blitz_builds_esp --> eng_m0_go_no_go
     eng_peak_heap --> eng_m0_go_no_go
     eng_m0_go_no_go --> eng_m1_host_mvp
@@ -253,6 +259,7 @@ flowchart TB
     eng_net_safety --> eng_net_split_dns
     eng_shadow_dom_upstream --> eng_ha_layout_gaps
     eng_defect_password_in_clear --> eng_exp_password_double_tap
+    eng_webp_images --> eng_webp_shrink_decode
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -272,10 +279,11 @@ flowchart TB
     class eng_peak_heap,eng_defect_parse_before_node_limit,eng_defect_navigation_overlap,eng_defect_nodes_over_heap_abort,eng_defect_implicit_submit_multifield,eng_defect_ledger_light_blocks,eng_cut_after_style,eng_defect_cut_before_subresources,eng_defect_cut_note_recut,eng_defect_cut_after_body,eng_defect_cut_mid_word,eng_raster_speed,eng_defect_sim_eventsource_close,eng_defect_form_attribute,eng_defect_decode_error_stale,eng_defect_image_undercharge,eng_defect_s3_page_heap_over_tier,eng_defect_damage_hidden_panic,eng_defect_password_in_clear succ
     class eng_m1_host_mvp dead
     class eng_m1_render,eng_m1_touch_events_forms,eng_m1_scroll_strip_cache,eng_m1_blitz_fork_gaps,eng_m1_heap_text_pages,eng_m1_onscreen_keyboard,eng_m1_blobstore_http_cache,eng_fork_text_heap,eng_dither_rgb565,eng_truncate_page,eng_nav_heap_overhead,eng_cookie_jar,eng_content_encoding,eng_load_status,eng_redirects_in_core,eng_cache_stale_on_error,eng_cut_gaps,eng_cookie_psl_table,eng_paint_fidelity_effects,eng_design_streaming_images,eng_engine_split,eng_image_b1a_jpeg_decoder,eng_image_b1b_scaled_decode,eng_stream_a1_cut_instead_of_refuse,eng_net_safety,eng_shadow_dom_upstream,eng_svg_blitz_measured,eng_svg_path_icons,eng_cut_into_shadow_trees,eng_budget_accuracy,eng_measured_memory_check unrated
-    class eng_webp_images inprog
+    class eng_webp_images,eng_responsive_images inprog
     class eng_avif_images,eng_fork_atomic_u64,eng_fork_memmap_shim,eng_real_bytes_at_cut,eng_image_b2_decode_executor,eng_stream_a2_full_streaming,eng_net_split_dns parked
-    class eng_defect_starved_pages_hang,eng_defect_paint_scratch,eng_defect_field_values_uncounted,eng_defect_estimate_below_real,eng_defect_blitz_click_wall_clock finding
+    class eng_defect_starved_pages_hang,eng_defect_paint_scratch,eng_defect_field_values_uncounted,eng_defect_estimate_below_real,eng_defect_blitz_click_wall_clock,eng_defect_cache_ignores_vary finding
     class eng_show_svg_files,eng_select_and_range_inputs,eng_lazy_text_layout,eng_image_b1c_photo_speed,eng_image_fair_share,eng_image_png_gif_scaled,eng_ha_layout_gaps,eng_exp_password_double_tap next
+    class eng_webp_shrink_decode blocked
 ```
 <!-- END GENERATED: track-eng -->
 
@@ -367,6 +375,9 @@ flowchart TB
 | `eng-defect-field-values-uncounted` | Text field values not counted | defect | host | in-progress | unrated | 2026-12-08 |  | eng-budget-accuracy |  |  |  | PR #151 |
 | `eng-defect-estimate-below-real` | Estimate too low on some pages | defect | host | in-progress | unrated | 2026-12-08 |  | eng-budget-accuracy |  |  |  | PR #151; PR #154 |
 | `eng-show-svg-files` | Show SVG image files | feature | host | next | unrated | 2026-12-08 |  | eng-svg-blitz-measured |  |  |  |  |
+| `eng-responsive-images` | Pick the right image size | feature | host | in-progress | unrated | 2026-12-09 |  |  |  |  |  |  |
+| `eng-webp-shrink-decode` | Shrink WebP while decoding | feature | host | blocked | unrated |  |  | eng-webp-images |  |  |  |  |
+| `eng-defect-cache-ignores-vary` | Cache honours Vary headers | defect | host | next | unrated |  |  |  |  |  |  | crates/embedded-browser/src/cache.rs |
 
 ### Details per node
 
@@ -435,7 +446,7 @@ flowchart TB
 | `eng-stream-a1-cut-instead-of-refuse` | Cut big pages, do not refuse |  | Pages over document_bytes are cut with a note, not refused | A page larger than the size limit shows its first part with a note, instead of an error page. | Done 2026-12-02 (PR 73): Request::truncate and Response::truncated; FileNet, SimNet, EspNet and FixtureNet honour them; encoding::decode returns what decoded for a cut or over-cap gzip/deflate body (own inflate loop, miniz pads a failed run with zeros); CacheNet never stores a truncated body; the engine treats it as a parse stop (last whole block, note without a total, scripts off) and cuts any over-limit body an adapter returned whole. heap-cap: new 3 MB bigdoc row, CutNet stand-in removed. P4: 8.18 MB, 129 of 3072 KB shown (the heap budget stops the parse long before the 2 MB download cut); S3: 2.32 MB, 28 of 3072 KB; both tiers green, every S3 row at most 3.25 MB. The four Wikipedia articles of the design were not re-measured. The earlier note follows. A1 of docs/m1/streaming-and-images.md: Request::truncate, Response::truncated, three adapters, truncated decode, engine note and script rule. Done when: pages over document_bytes are cut with a note (FixtureNet and FileNet tests) and the gate's refused rows become cut rows on both tiers, under their caps. Not enabled on the S3 before eng-defect-s3-page-heap-over-tier is fixed. |  |  |  |  |
 | `eng-stream-a2-full-streaming` | Parse pages while downloading |  |  | Start reading a page before it has fully downloaded, and stop the download once enough is read. | A2a-e of docs/m1/streaming-and-images.md: fork HtmlStream, StreamKind::Body on Net with streaming gzip, document as a stream in the engine, a cache spool, EspNet body streams. Parked until the first P4 board test shows load time on real Wi-Fi to be worth the fork, Net and BlobStore changes (owner decision 2026-12-01). |  |  |  |  |
 | `eng-image-fair-share` | Fair memory share between images |  |  | Share image memory fairly so one huge photo doesn't leave the next ones grey. | B1b picks each image's scale greedily in page order; a 2400x1600 photo at 1/2 can take all the room. |  |  |  |  |
-| `eng-image-png-gif-scaled` | Shrink large PNG and GIF images |  |  | Large PNG and GIF images still show grey; shrink them after decoding. | The B1b design lists PNG with a box filter and the GIF first frame; left out of B1b. |  |  |  |  |
+| `eng-image-png-gif-scaled` | Shrink large PNG and GIF images |  |  | Large PNG and GIF images still show grey; shrink them after decoding. | The B1b design lists PNG with a box filter and the GIF first frame; left out of B1b. Interlaced PNG and GIF need the whole image to decode, so they keep the full-size memory charge. Cache rule (owner requirement): the cache must never serve a reduced or alternate image as another one, and a changed selection or reduction rule must never leave stale entries. Only encoded responses are cached, never decoded or scaled pixels; any future pixel cache keys on URL + validator + target size + decoder version; the cache must honour Vary (see eng-defect-cache-ignores-vary). |  |  |  |  |
 | `eng-net-safety` | Keep public pages off home devices |  | Private Network Access in the core; file: isolation; bounds; header checks; SameSite | A public website shown on the panel can no longer make it send requests to devices on the home network, or read files on the SD card. | Found by an independent review on 2026-12-02 (a hidden img could toggle a Tasmota plug). Fixed in PR #83: Request::initiator and block_private (Private Network Access, every redirect hop, cache too), file: only from file: pages, SimNet checks the resolved address, bounded script requests, streams and SSE events, header and subprotocol checks, SameSite, pushState on file:, storage item overhead. Open: split-DNS names count as public; data: and flash: pages count as public. |  |  |  |  |
 | `eng-net-split-dns` | Treat split-DNS home names as local |  |  | Let a page on a public-looking name that points into the home network reach its own devices. | E.g. ha.example.com or *.fritz.box resolving to the LAN counts as public today. Fix: the adapter reports the address a document came from. |  |  |  |  |
 | `eng-defect-damage-hidden-panic` | Hiding script-made nodes panicked |  |  | Hiding a part of the page that scripts had filled, after a tap, crashed the engine and rebooted the device. | Fixed in PR #87: the damage pass walked a stale layout parent (blitz_dom absolute_position unwrap); it now walks the containing-block chain itself and skips boxes where it breaks. Core only. Test: script_tests::hiding_a_subtree_of_script_made_nodes_after_a_tap_does_not_panic. |  |  |  |  |
@@ -448,13 +459,16 @@ flowchart TB
 | `eng-cut-into-shadow-trees` | Cut descends into shadow trees |  | 4 439 -> 38 nodes before the fix | When a page is over its memory budget the cut now trims inside a custom element's hidden tree at any depth, and logs it, instead of dropping a whole app element and leaving a blank page. | Found in PR #123: a page whose app lives in one custom element's shadow tree lost that host whole (about 4 400 nodes to 38, no log line). cost::landing replaces whole_host; a shadow root is never the cut; every trimming cut logs "page cut to fit the heap: N of M nodes kept". No Blitz fork change. |  |  |  |  |
 | `eng-budget-accuracy` | Make the memory estimate more accurate |  |  | The page memory estimate charges more than the real use, so boards must reserve about 1.5 MB more than they need. | The budget floor sits about 1.5 MB above the real peak. Known causes: script-built boxes charged 1.7-2.5 times their bytes (about 1 MB); DOM wrappers charged 186 B against 72 B real; script-written text uncharged for layout and glyphs until the next cut check (the one known under-count). The rule stays: never below the real bytes on the 130-page sweep. The owner approved it as the next item. Done when: the floors drop toward the real peak and the 130-page sweep shows no charge below real bytes. Result in PR #151: the Home Assistant floors went 24.5 -> 24.0 and 25.5 -> 24.5 MB; Blitz anonymous blocks are now charged; set_text is all-or-nothing again. 10 sweep pages remain under 1.00 (small fonts, scroll.html, 6 000 rules, form.html); they are listed in tools/measure/page-gap-ratios.tsv once #154 merges; see eng-defect-estimate-below-real. |  |  |  |  |
 | `eng-webp-images` | Show WebP images |  |  | Many sites serve WebP pictures, and today they do not show; this adds a WebP decoder. | Many sites serve WebP (Wikipedia among them). Today WebP is undecodable (docs/m1/streaming-and-images.md lists SVG and WebP as undecodable), so those images do not show. Add a WebP decoder, ideally scaled at decode like JPEG. Flash cost on the P4 and S3 must fit the 12 MiB budget; the P4 image is about 7.2 MiB today. Done when: WebP images on the corpus and on real pages show on host and P4, within the flash budget. Branch webp-images. |  |  |  |  |
-| `eng-avif-images` | Show AVIF images |  |  | AVIF pictures are common on modern sites but their decoders are large, so the flash cost comes first. | AVIF is common on modern sites, but decoders are large. Measure the flash cost on the P4 and S3 first, then decide. Done when: the flash cost is measured and the owner decides to build or drop it. |  |  |  |  |
+| `eng-avif-images` | Show AVIF images |  |  | AVIF pictures are common on modern sites but their decoders are large, so the flash cost comes first. | AVIF is common on modern sites, but decoders are large. Measure the flash cost on the P4 and S3 first, then decide. AVIF has no scaled decode either; srcset and picture type selection (see eng-responsive-images) lets pages fall back to JPEG or WebP, which lowers the need. Done when: the flash cost is measured and the owner decides to build or drop it. |  |  |  |  |
 | `eng-measured-memory-check` | Measured memory check before layout |  |  | A second safety net reads the real heap and cuts the page when its real bytes would pass the budget. | PR #154 and ADR 0026: a second safety net reads the real heap, cuts the page by what the layout can give back, and bounds the scripts' room. The Home Assistant floors are unchanged (24.0 / 24.5). The 300-page page-gap sweep is now a CI gate (tools/measure/page-gap-gate.py, page-gap-ratios.tsv). The owner decided it on 2026-12-08 after the estimate kept being refuted. |  |  |  |  |
 | `eng-defect-starved-pages-hang` | Starved pages never finish |  |  | With too small a memory budget, a large page sometimes runs for many minutes instead of ending cut or refused. | With too small a budget, the Home Assistant yardstick sometimes runs past 15 to 30 minutes instead of ending cut or refused. It also happens on main, so it predates #154. Done when: a starved page always ends within a bounded number of steps, with a test. Branch starved-page-ends. |  |  |  |  |
 | `eng-defect-paint-scratch` | Painting needs unestimated scratch |  |  | Drawing a page briefly needs much more memory than the estimate counts. | Eight script-made 16 KB text fields peaked at 17.5 MB during one render against 8.6 MB held afterwards; the estimate does not cover paint's passing peak. Source: docs/js/budget-gap.md, section 'Two layers'. Done when: the estimate covers the paint peak, or a measured check catches it. |  |  |  |  |
 | `eng-defect-field-values-uncounted` | Text field values not counted |  |  | The text inside form fields is not charged to the page budget, so such pages use more memory than estimated. | A text field's value or placeholder is not charged: a 64 KB value measures 10.31 MB and is charged 0.012 MB. Other holes in the write-time text bound (WriteBound), from the #151 review: a write into a display:none element that is later shown (+11.4 MB); moving connected text into another block (+3.1 MB); remove subtracting hidden or nested text (+2.8 MB); fragment siblings joining into one long line (+3.0 MB). Done when: each hole is charged or closed, with a test. Branch field-values-charged. |  |  |  |  |
 | `eng-defect-estimate-below-real` | Estimate too low on some pages |  |  | A larger test found some pages whose real memory use is above the estimate. | The earlier claim that no page is under held only for the pages tested then. A larger 300-page sweep found 10 under (worst 0.61), and the review found more. The CI page-gap gate (#154) now tracks them. Qualifies js-fix-memory-under-counts. |  |  |  |  |
 | `eng-show-svg-files` | Show SVG image files |  |  | An img tag pointing at an .svg file cannot be decoded today, so those pictures are missing. | <img src=x.svg> is undecodable (12-13 per Wikipedia page); the boards only have inline svg-path. Measure the flash and RAM of Blitz SVG; desktop first. Done when: SVG files show on desktop and the board cost is measured. |  |  |  |  |
+| `eng-responsive-images` | Pick the right image size |  |  | Pages offer several sizes of one picture; the browser should pick the one that fits instead of always loading the biggest. | Branch responsive-images. Blitz ignores srcset, sizes and picture, so pages load the src image, often far larger than shown (BBC offers 240-1024 px). Selecting the candidate that fits the displayed size and pixel ratio saves download, decode time and RAM for every format. Cache rule (owner requirement): the cache must never serve a reduced or alternate image as another one, and a changed selection or reduction rule must never leave stale entries. Only encoded responses are cached, never decoded or scaled pixels; any future pixel cache keys on URL + validator + target size + decoder version; the cache must honour Vary (see eng-defect-cache-ignores-vary). Done when: the browser picks the fitting srcset and picture candidate, with tests and a corpus check. |  |  |  |  |
+| `eng-webp-shrink-decode` | Shrink WebP while decoding |  |  | Big WebP pictures are shrunk as they are decoded, so memory holds only the small result. | Lossy WebP cannot be decoded at a reduced scale like JPEG, because each block is predicted from full-size neighbours. It can be decoded macroblock row by row and downscaled on the fly, so RAM holds only the output plus one 16-row strip. Blocked until eng-webp-images is done. Needs an lhns fork of image-webp. It saves memory, not CPU. Lossless WebP cannot do this: its back-references reach arbitrarily far. Cache rule (owner requirement): the cache must never serve a reduced or alternate image as another one, and a changed selection or reduction rule must never leave stale entries. Only encoded responses are cached, never decoded or scaled pixels; any future pixel cache keys on URL + validator + target size + decoder version; the cache must honour Vary (see eng-defect-cache-ignores-vary). Done when: a large lossy WebP decodes within the output-plus-strip memory bound, with a test. |  |  |  |  |
+| `eng-defect-cache-ignores-vary` | Cache honours Vary headers |  |  | The cache keeps one copy per address even when the server says the answer depends on request headers. | cache.rs ignores Vary except Cookie and *, so a URL maps to one copy. Once request headers differ (Accept gaining image/webp or avif, client hints), a server varying on them can serve the old variant forever. Fix: store the varying request header values with each entry, and treat a mismatch as a miss. The responsive-images branch (eng-responsive-images) may fix it. Done when: a test shows a changed Accept or client-hint header misses the old entry. |  |  |  |  |
 
 ### Folded items per node
 
