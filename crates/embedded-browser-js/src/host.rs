@@ -1148,6 +1148,9 @@ mod soak_tests;
 #[cfg(test)]
 mod safety_tests;
 
+#[cfg(test)]
+mod responsive_tests;
+
 #[cfg(all(test, feature = "js-modules"))]
 mod module_tests;
 

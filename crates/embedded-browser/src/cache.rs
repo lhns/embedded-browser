@@ -8,7 +8,28 @@
 //! What is cached: `GET` of `http(s)` URLs without an `Authorization` header, status 200,
 //! body within the request's `max_bytes` (decoded: the cache sits above `wire.rs`, so
 //! it stores the decoded body), no `Cache-Control: no-store`, no `Vary: Cookie` or `Vary: *`.
-//! Other `Vary` headers are ignored, so a URL maps to one copy.
+//!
+//! `Vary`: a URL maps to one copy, stored with the value each header named in the response's
+//! `Vary` had on the request that fetched it (absent recorded as absent). A request whose value
+//! differs is a full miss: no validators are sent (a `304` would bless the other variant), no
+//! stored copy answers it, stale or on a network failure. So a variant chosen by `Accept`,
+//! a client hint or the user agent is never served to a request that would have got another,
+//! for instance after a firmware update changes what the core sends. The values compared are
+//! those on the wire: the request's own headers, plus the `User-Agent` and `Accept` [`WireNet`]
+//! adds when the request has none ([`Cache::user_agent`], `*/*`). `Accept-Encoding` is not compared: the body is stored decoded, so
+//! any coding the server picked gives the same bytes here. `Cookie` is not stored at all
+//! (above). A header the layers below add must be known here (`wire_value`); the test
+//! `wire_adds_only_headers_the_cache_compares` checks it.
+//!
+//! What is stored is the response body as the server sent it, content coding removed, never
+//! anything derived from it: images are stored encoded, as received, and decoded or scaled
+//! pixels (ADR 0014's reduced decodes, the size a `srcset` selection asked for) are never
+//! written. That keeps every rule that turns bytes into pixels (decoder, scale, selection)
+//! free to change without leaving stale data. Different `srcset` candidates are different
+//! URLs, so different entries. A future cache of decoded pixels must key on the URL, the
+//! entry's validator (`ETag` or `Last-Modified`), the target size and the decoder's version,
+//! so that none of them can serve another's pixels; test `no_decoded_pixels_are_stored`
+//! guards today's rule.
 //!
 //! Freshness: `max-age` from `Cache-Control`, else `Expires`; `no-cache` or neither means
 //! stale at once (revalidated when the response had an `ETag` or `Last-Modified`, else
@@ -16,20 +37,35 @@
 //! A request that fails with [`NetError::Failed`] (no connection; not a size, scheme,
 //! redirect or decode error, where the server did answer) is answered with the stored copy if there is
 //! one, marked [`Response::stale`]; a `no-store` response removed its entry, so such a page
-//! is never served this way.
+//! is never served this way. That copy is checked against the request when the failure comes
+//! back, as when it was sent: another variant may have been stored meanwhile. A `304` whose
+//! copy is gone (or replaced) is answered by sending the request once more without validators.
 //! Fresh needs a wall clock past 2020, so a device that has not set its time revalidates.
+//!
+//! Redirects: the wire layer below follows them, so the cache sees the request and the final
+//! response, not the hops (their `Vary`, or a `302` that sends elsewhere next time). A response
+//! that came through redirects is stored under its final URL. The URL asked for keeps a
+//! redirect record (a header with no body, never fresh): online it asks the network again;
+//! on a failure or with `allow_stale` (offline boot of a start page that redirects, `back`)
+//! it finds the final URL's copy, through the same variant and refusal checks. A redirect that
+//! now ends in an error drops the URL's record or old copy. A URL whose response URL differs
+//! only in its `#fragment` (adapters drop it) is no redirect. A body stored already as it is
+//! is not written again. List headers (`Cache-Control`, `Vary`) count on every line they come
+//! on, and the first `max-age` wins (one that does not parse makes the response stale).
 //!
 //! Store layout: the key is `{fnv1a64(url):016x}`, and each entry is two blobs so a body
 //! is stored and read without a second copy and a stale check reads only the header:
 //! - `{key}.b`: the body bytes.
-//! - `{key}.h`: the header, little endian: magic `EBC` and version 1, `fetched` u64 and
-//!   `fresh_until` u64 (unix seconds), `body_len` u32, then four strings, each a u16
+//! - `{key}.h`: the header, little endian: magic `EBC` and version 2, `fetched` u64 and
+//!   `fresh_until` u64 (unix seconds), `body_len` u32, then five strings, each a u16
 //!   length and UTF-8 bytes: the request URL (checked against hash collisions), the final
-//!   URL after redirects, the content type, and the `ETag` and `Last-Modified` validators
-//!   joined by a newline. An empty string is absent.
+//!   URL after redirects, the content type, the `ETag` and `Last-Modified` validators
+//!   joined by a newline, and the varied request headers, one a line: `name` (absent) or
+//!   `name:value`, names in lower case. An empty string is absent.
 //!
 //! The header is written after the body, and an entry whose body is missing or has the
-//! wrong length is a miss and is removed.
+//! wrong length is a miss and is removed. A header of another version (version 1 stored
+//! no `Vary` values) is a miss, and the next response replaces it.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -39,7 +75,7 @@ use crate::net::{
     is_http,
 };
 
-const MAGIC: &[u8; 4] = b"EBC\x01";
+const MAGIC: &[u8; 4] = b"EBC\x02";
 /// Unix seconds of 2020-01-01: an earlier clock is taken as not set (here and by the
 /// cookie jar).
 pub(crate) const CLOCK_SET: u64 = 1_577_836_800;
@@ -62,15 +98,26 @@ pub(crate) struct Cache {
     /// Requests sent to the host `Net` that may be stored when they complete.
     pending: HashMap<ReqId, Pending>,
     pub(crate) now: fn() -> u64,
+    /// [`Config::user_agent`](crate::Config::user_agent): the `User-Agent` [`WireNet`](crate::wire::WireNet)
+    /// adds below the cache, for `Vary: User-Agent`.
+    pub(crate) user_agent: String,
 }
 
 struct Pending {
-    url: String,
-    max_bytes: usize,
-    /// The request carried validators, so a 304 is for us.
-    conditional: bool,
+    /// The request as the caller made it (no validators): its URL, limit and headers (for the
+    /// values a response varies on), its initiator and flags (for the refusal checks), and
+    /// what is sent again when a 304's copy is gone.
+    request: Request,
+    /// The id the caller holds: the host id of the first send, also after a resend.
+    caller: ReqId,
+    /// The validators the request carried (`ETag`, `Last-Modified`), so a 304 is for us: for
+    /// the stored copy they came from, which is checked again when it arrives.
+    conditional: Option<(String, String)>,
     /// The stored copy may not answer it (see `fetch`): no stale copy either.
     no_copy: bool,
+    /// Sent again without validators after a 304 whose copy was gone: another 304 is a
+    /// failure, not an empty success.
+    resent: bool,
 }
 
 impl Default for Cache {
@@ -80,6 +127,7 @@ impl Default for Cache {
             next_local: 0,
             pending: HashMap::new(),
             now: wall_clock,
+            user_agent: crate::DEFAULT_USER_AGENT.into(),
         }
     }
 }
@@ -99,15 +147,26 @@ struct Head {
     fetched: u64,
     fresh_until: u64,
     body_len: u32,
+    /// The request headers the response varied on, with their values (`None`: absent).
+    vary: Vec<(String, Option<String>)>,
 }
 
 impl Head {
-    fn strings(&self) -> [String; 4] {
+    fn strings(&self) -> [String; 5] {
+        let vary: Vec<String> = self
+            .vary
+            .iter()
+            .map(|(name, value)| match value {
+                Some(v) => format!("{name}:{v}"),
+                None => name.clone(),
+            })
+            .collect();
         [
             self.url.clone(),
             self.final_url.clone(),
             self.content_type.clone(),
             format!("{}\n{}", self.etag, self.last_modified),
+            vary.join("\n"),
         ]
     }
 
@@ -150,6 +209,13 @@ impl Head {
         let content_type = string(&mut b)?;
         let validators = string(&mut b)?;
         let (etag, last_modified) = validators.split_once('\n')?;
+        let vary = string(&mut b)?
+            .lines()
+            .map(|l| match l.split_once(':') {
+                Some((name, value)) => (name.to_owned(), Some(value.to_owned())),
+                None => (l.to_owned(), None),
+            })
+            .collect();
         Some(Self {
             url,
             final_url,
@@ -159,6 +225,7 @@ impl Head {
             fetched,
             fresh_until,
             body_len,
+            vary,
         })
     }
 
@@ -166,9 +233,58 @@ impl Head {
         now >= CLOCK_SET && now >= self.fetched && now < self.fresh_until
     }
 
+    /// A redirect record: the URL asked for led to `final_url`, whose entry holds the copy.
+    /// No body and never fresh: it only lets a failure or `allow_stale` find that copy.
+    fn is_redirect(&self) -> bool {
+        without_fragment(&self.final_url) != without_fragment(&self.url)
+    }
+
     fn has_validator(&self) -> bool {
         !self.etag.is_empty() || !self.last_modified.is_empty()
     }
+}
+
+/// The request headers a response varies on, lower case: `Vary`'s names less
+/// `Accept-Encoding` (the body is stored decoded, the same whatever the coding).
+fn varied_names(r: &Response) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for (k, v) in &r.headers {
+        if !k.eq_ignore_ascii_case("vary") {
+            continue;
+        }
+        for name in v.split(',') {
+            let name = name.trim().to_ascii_lowercase();
+            if !name.is_empty() && name != "accept-encoding" && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
+/// The value header `name` has on the wire for a request with `headers`: its own, joined
+/// with `, ` when repeated, or the one the layers below add ([`Cache::user_agent`],
+/// [`DEFAULT_ACCEPT`](crate::wire::DEFAULT_ACCEPT)).
+fn wire_value(headers: &[(String, String)], name: &str, user_agent: &str) -> Option<String> {
+    let own: Vec<&str> = headers
+        .iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.trim())
+        .collect();
+    if !own.is_empty() {
+        return Some(own.join(", ").replace('\n', " "));
+    }
+    match name {
+        "user-agent" => Some(user_agent.replace('\n', " ")),
+        "accept" => Some(crate::wire::DEFAULT_ACCEPT.to_owned()),
+        _ => None,
+    }
+}
+
+/// `url` without its `#fragment`: adapters may drop it from the response's URL, which is
+/// then no redirect.
+fn without_fragment(url: &str) -> &str {
+    url.split_once('#').map_or(url, |(u, _)| u)
 }
 
 fn key(url: &str) -> String {
@@ -189,15 +305,29 @@ fn body_key(key: &str) -> String {
 
 /// Seconds a response stays fresh from `now`: `Some(0)` for `no-cache`, `None` when the
 /// response says nothing.
+/// Every value of header `name`, repeated lines joined by `,` (a list header such as
+/// `Cache-Control` or `Vary` may come as several lines; each counts).
+fn all_values(r: &Response, name: &str) -> String {
+    r.headers
+        .iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 fn lifetime(r: &Response, now: u64) -> Option<u64> {
     let mut max_age = None;
     let mut no_cache = false;
-    for d in r.header("cache-control").unwrap_or("").split(',') {
+    for d in all_values(r, "cache-control").split(',') {
         let d = d.trim().to_ascii_lowercase();
         if d == "no-cache" {
             no_cache = true;
         } else if let Some(v) = d.strip_prefix("max-age=") {
-            max_age = v.trim_matches('"').parse::<u64>().ok();
+            // The first counts; one that does not parse makes the response stale.
+            if max_age.is_none() {
+                max_age = Some(v.trim_matches('"').parse::<u64>().unwrap_or(0));
+            }
         }
     }
     if no_cache {
@@ -210,12 +340,12 @@ fn lifetime(r: &Response, now: u64) -> Option<u64> {
 }
 
 fn no_store(r: &Response) -> bool {
-    r.header("cache-control")
-        .unwrap_or("")
+    all_values(r, "cache-control")
         .split(',')
         .any(|d| d.trim().eq_ignore_ascii_case("no-store"))
-        // The page depends on the cookies, and a URL has one copy here.
-        || r.header("vary").unwrap_or("").split(',').any(|v| {
+        // The page depends on the cookies, and a URL has one copy here. Every `Vary` line
+        // counts.
+        || all_values(r, "vary").split(',').any(|v| {
             let v = v.trim();
             v == "*" || v.eq_ignore_ascii_case("cookie")
         })
@@ -288,19 +418,57 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
         id
     }
 
-    /// The stored copy of `p`, if any, for a request that failed on the network.
+    /// Whether the stored copy `head` may answer `request`: the same variant (every header
+    /// its response varied on has the value it had), and a final URL the request may reach
+    /// (a public page asking for a URL that once redirected to the private network).
+    fn usable(&self, head: &Head, request: &Request) -> bool {
+        let mut to = Request::get(head.final_url.clone(), 0);
+        to.initiator.clone_from(&request.initiator);
+        to.block_private = request.block_private;
+        crate::wire::refusal(&to).is_none()
+            && head.vary.iter().all(|(name, value)| {
+                wire_value(&request.headers, name, &self.cache.user_agent) == *value
+            })
+    }
+
+    /// The stored copy of `p`, if any, for a request that failed on the network. Checked
+    /// again now: another variant may have been stored while the request was out.
     fn stale_copy(&mut self, p: &Pending) -> Option<Response> {
         if p.no_copy {
             return None;
         }
-        let key = key(&p.url);
-        let head = self.load_head(&key, &p.url)?;
-        let body = self
-            .load_body(&key, &head)
-            .filter(|b| b.len() <= p.max_bytes)?;
-        let mut r = Self::served(&head, body);
+        let head = self.load_head(&key(&p.request.url), &p.request.url)?;
+        let mut r = self.any_copy(head, &p.request)?;
         r.stale = true;
         Some(r)
+    }
+
+    /// The copy `head` gives `request` whatever its age (a failure, `allow_stale`): its own,
+    /// or, for a redirect record, the final URL's entry. Either must be usable by `request`
+    /// (the variant, and the final URL's refusal for its initiator: a public page that asks
+    /// for a URL which once redirected to the private network gets nothing).
+    fn any_copy(&mut self, head: Head, request: &Request) -> Option<Response> {
+        let (key, head) = if head.is_redirect() {
+            // A same-origin request (every script's) that the wire would refuse to follow
+            // there online gets no copy from there offline either.
+            if request.same_origin && !crate::dom::same_origin_str(&request.url, &head.final_url) {
+                return None;
+            }
+            let to = key(&head.final_url);
+            let target = self
+                .load_head(&to, &head.final_url)
+                .filter(|t| !t.is_redirect())?;
+            (to, target)
+        } else {
+            (key(&head.url), head)
+        };
+        if !self.usable(&head, request) {
+            return None;
+        }
+        let body = self
+            .load_body(&key, &head)
+            .filter(|b| b.len() <= request.max_bytes)?;
+        Some(Self::served(&head, body))
     }
 
     fn served(head: &Head, body: Vec<u8>) -> Response {
@@ -312,15 +480,25 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
     }
 
     /// A 200 from the network: keep it unless it says `no-store` or is over the limit.
+    ///
+    /// A response that came through redirects is stored under its final URL: the hops are
+    /// not seen here (their `Vary`, or a `302` that sends elsewhere next time), so the URL
+    /// asked for keeps only a redirect record, which is never fresh: online it asks the
+    /// network again, offline or on `back` it finds the final URL's copy.
     fn store_response(&mut self, p: &Pending, r: &Response) {
-        let key = key(&p.url);
+        let redirected = without_fragment(&r.url) != without_fragment(&p.request.url);
+        let url = if redirected { &r.url } else { &p.request.url };
+        let key = key(url);
         // A cut body would later be served as the whole page.
-        if no_store(r) || r.truncated {
+        if no_store(r) || r.truncated || !crate::net::is_http(url) {
+            if redirected {
+                self.drop_entry(&crate::cache::key(&p.request.url));
+            }
             return self.drop_entry(&key);
         }
         let now = self.now();
         let head = Head {
-            url: p.url.clone(),
+            url: url.clone(),
             final_url: r.url.clone(),
             content_type: r.content_type.clone().unwrap_or_default(),
             etag: r.header("etag").unwrap_or("").replace('\n', " "),
@@ -328,21 +506,85 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
             fetched: now,
             fresh_until: now.saturating_add(lifetime(r, now).unwrap_or(0)),
             body_len: r.body.len() as u32,
+            vary: varied_names(r)
+                .into_iter()
+                .map(|name| {
+                    let value = wire_value(&p.request.headers, &name, &self.cache.user_agent);
+                    (name, value)
+                })
+                .collect(),
         };
-        if r.body.len() > p.max_bytes || u32::try_from(r.body.len()).is_err() || !head.fits() {
+        if r.body.len() > p.request.max_bytes
+            || u32::try_from(r.body.len()).is_err()
+            || !head.fits()
+        {
+            // Not stored: nor is a record pointing at it (an older copy there is not this).
+            if redirected {
+                self.drop_entry(&crate::cache::key(&p.request.url));
+            }
             return;
         }
-        self.store.put(&body_key(&key), &r.body, Class::Cache);
+        if redirected {
+            self.store_redirect(&p.request.url, &r.url);
+        }
+        // A body already stored as it is (a redirect target fetched again, a revalidation
+        // without validators) is not written again: flash wears.
+        let same = self
+            .load_head(&key, url)
+            .filter(|old| !old.is_redirect() && old.body_len == head.body_len)
+            .and_then(|_| self.store.get(&body_key(&key)))
+            .is_some_and(|b| b == r.body);
+        if !same {
+            self.store.put(&body_key(&key), &r.body, Class::Cache);
+        }
         self.store
             .put(&head_key(&key), &head.encode(), Class::Cache);
     }
 
-    /// A 304 for a conditional request: the stored copy is current again.
-    fn revalidated(&mut self, p: &Pending, r: &Response) -> Result<Response, NetError> {
-        let key = key(&p.url);
-        let lost = || NetError::Failed("cached copy lost".into());
-        let mut head = self.load_head(&key, &p.url).ok_or_else(lost)?;
-        let body = self.load_body(&key, &head).ok_or_else(lost)?;
+    /// The redirect record of `from` (to `to`), replacing any copy `from` had. Not written
+    /// again when it is there already.
+    fn store_redirect(&mut self, from: &str, to: &str) {
+        let key = key(from);
+        if self
+            .load_head(&key, from)
+            .is_some_and(|h| h.is_redirect() && h.final_url == to)
+        {
+            return;
+        }
+        self.drop_entry(&key);
+        let head = Head {
+            url: from.to_owned(),
+            final_url: to.to_owned(),
+            content_type: String::new(),
+            etag: String::new(),
+            last_modified: String::new(),
+            fetched: self.now(),
+            fresh_until: 0,
+            body_len: 0,
+            vary: Vec::new(),
+        };
+        if head.fits() {
+            self.store
+                .put(&head_key(&key), &head.encode(), Class::Cache);
+        }
+    }
+
+    /// A 304 for a conditional request: the stored copy is current again. `None` when that
+    /// copy is gone (removed, evicted, or replaced by another variant while the request was
+    /// out): the caller sends the request again without validators.
+    fn revalidated(&mut self, p: &Pending, r: &Response) -> Option<Result<Response, NetError>> {
+        let url = &p.request.url;
+        // A 304 at the end of redirects is about another URL's copy.
+        if without_fragment(&r.url) != without_fragment(url) {
+            return None;
+        }
+        let key = key(url);
+        let mut head = self.load_head(&key, url).filter(|h| {
+            !h.is_redirect()
+                && p.conditional.as_ref() == Some(&(h.etag.clone(), h.last_modified.clone()))
+                && self.usable(h, &p.request)
+        })?;
+        let body = self.load_body(&key, &head)?;
         let now = self.now();
         let old = head.fresh_until.saturating_sub(head.fetched);
         head.fetched = now;
@@ -354,10 +596,10 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
             self.store
                 .put(&head_key(&key), &head.encode(), Class::Cache);
         }
-        if body.len() > p.max_bytes {
-            return Err(NetError::TooLarge);
+        if body.len() > p.request.max_bytes {
+            return Some(Err(NetError::TooLarge));
         }
-        Ok(Self::served(&head, body))
+        Some(Ok(Self::served(&head, body)))
     }
 }
 
@@ -371,16 +613,25 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
             return self.net.fetch(request);
         }
         let key = key(&request.url);
-        let mut conditional = false;
-        // A copy that came through a redirect is not served where its final URL is refused
-        // (a public page asking for a URL that once redirected to the private network).
+        let mut conditional = None;
+        // A copy this request may not have (another variant, a refused final URL) is as if
+        // nothing were stored.
+        let original = request.clone();
         let head = self.load_head(&key, &request.url);
-        let no_copy = head.as_ref().is_some_and(|h| {
-            let mut to = Request::get(h.final_url.clone(), 0);
-            to.initiator.clone_from(&request.initiator);
-            to.block_private = request.block_private;
-            crate::wire::refusal(&to).is_some()
-        });
+        // A redirect record is never fresh: online the request goes out (the redirect may
+        // have moved); `back` takes the final URL's copy.
+        let head = match head {
+            Some(h) if h.is_redirect() => {
+                if request.allow_stale
+                    && let Some(r) = self.any_copy(h, &original)
+                {
+                    return self.local(Ok(r));
+                }
+                None
+            }
+            head => head,
+        };
+        let no_copy = head.as_ref().is_some_and(|h| !self.usable(h, &original));
         if let Some(head) = head.filter(|_| !no_copy) {
             if request.allow_stale || head.is_fresh(self.now()) {
                 if let Some(body) = self.load_body(&key, &head) {
@@ -402,41 +653,64 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
                         .headers
                         .push(("If-Modified-Since".into(), head.last_modified.clone()));
                 }
-                conditional = true;
+                conditional = Some((head.etag.clone(), head.last_modified.clone()));
             }
         }
+        let id = self.net.fetch(request);
         let pending = Pending {
-            url: request.url.clone(),
-            max_bytes: request.max_bytes,
+            request: original,
+            caller: id,
             conditional,
             no_copy,
+            resent: false,
         };
-
-        let id = self.net.fetch(request);
         self.cache.pending.insert(id, pending);
         id
     }
 
     fn poll(&mut self) -> Option<Completion> {
-        if let Some(done) = self.cache.local.pop_front() {
-            return Some(done);
-        }
-        let (id, result) = self.net.poll()?;
-        let Some(p) = self.cache.pending.remove(&id) else {
-            return Some((id, result));
-        };
-        let result = match result {
-            Ok(r) if r.status == 304 && p.conditional => self.revalidated(&p, &r),
-            Ok(r) => {
-                if r.status == 200 {
-                    self.store_response(&p, &r);
-                }
-                Ok(r)
+        loop {
+            if let Some(done) = self.cache.local.pop_front() {
+                return Some(done);
             }
-            Err(NetError::Failed(e)) => self.stale_copy(&p).ok_or(NetError::Failed(e)),
-            e => e,
-        };
-        Some((id, result))
+            let (id, result) = self.net.poll()?;
+            let Some(p) = self.cache.pending.remove(&id) else {
+                return Some((id, result));
+            };
+            let result = match result {
+                Ok(r) if r.status == 304 && p.resent => self.stale_copy(&p).ok_or_else(|| {
+                    NetError::Failed("304 to a request sent without validators".into())
+                }),
+                Ok(r) if r.status == 304 && p.conditional.is_some() => {
+                    match self.revalidated(&p, &r) {
+                        Some(result) => result,
+                        None => {
+                            // The copy is gone: once more, without validators.
+                            let again = self.net.fetch(p.request.clone());
+                            let resend = Pending {
+                                conditional: None,
+                                resent: true,
+                                ..p
+                            };
+                            self.cache.pending.insert(again, resend);
+                            continue;
+                        }
+                    }
+                }
+                Ok(r) => {
+                    if r.status == 200 {
+                        self.store_response(&p, &r);
+                    } else if without_fragment(&r.url) != without_fragment(&p.request.url) {
+                        // A redirect that now ends in an error: the URL's old copy is not it.
+                        self.drop_entry(&key(&p.request.url));
+                    }
+                    Ok(r)
+                }
+                Err(NetError::Failed(e)) => self.stale_copy(&p).ok_or(NetError::Failed(e)),
+                e => e,
+            };
+            return Some((p.caller, result));
+        }
     }
 
     fn cancel(&mut self, id: ReqId) {
@@ -444,8 +718,12 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
             // Answered here; the host `Net` never saw the id.
             self.cache.local.retain(|(i, _)| *i != id);
         } else {
-            self.cache.pending.remove(&id);
-            self.net.cancel(id);
+            // A resent request runs under another host id.
+            let host = (self.cache.pending.iter())
+                .find_map(|(host, p)| (p.caller == id).then_some(*host))
+                .unwrap_or(id);
+            self.cache.pending.remove(&host);
+            self.net.cancel(host);
         }
     }
 

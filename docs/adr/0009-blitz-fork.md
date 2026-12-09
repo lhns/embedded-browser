@@ -311,6 +311,23 @@ Date: 2026-11-28
 - **Pin:** `a8af244baa621e3bd16a8c027dfd6c65cfe86ce8` in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). No upstream contact.
 - **Found by:** an independent review of the 2026-12-07 amendment.
 
+## Amendment, 2026-12-09: responsive images
+- **Blitz patch, pin now `96d383ab9f5c738180b0fa580f2ec85b93a56520`** (blitz-dom only; branch `responsive-images`, on `host-string-copies`, the previous pin `1133a834`):
+  - `ffe62944`: `srcset`, `sizes` and `<picture>`/`<source>` chosen per the HTML spec (`responsive.rs`). The srcset parser follows "parse a srcset attribute"; `sizes` and `<source media>` go through stylo's `SourceSizeList` and `MediaList` against the document's device. A `<source type>` is checked with `DocumentConfig::image_types`, and candidates are picked for `DocumentConfig::image_pixel_ratio` (default: the viewport's scale): the smallest density that reaches it, else the densest.
+  - The image is laid out at its natural size over its density, per node. The node's copy of `RasterImageData` shares the pixels.
+  - The selection state is a side table on the document, for responsive images only, so no element pays for it.
+  - It is chosen again when the page changes `src`, `srcset` or `sizes`, a `<source>`'s attributes or a `<picture>`'s children. A viewport or ratio change also re-selects, but keeps a larger image of the same source set while it still covers. A different `<source>` (art direction) is always taken.
+  - An image that arrives for a node that no longer wants it is not applied, for a plain `src` too. Before, a late answer for an old `src` replaced the new one.
+  - `706acad1`: leaves an unrelated file as it was (formatter churn in `ffe62944`).
+  - `32eba403`: an image with nothing to choose yet (a `<picture>` whose sources do not match, no `src`) keeps its entry, so a viewport change can still give it one.
+  - `d61655cf`: a `<source>` without `sizes` takes the `<img>`'s, as the current spec's "update the source set" says (before: `100vw`); removing a responsive `<img>`'s `src` chooses again.
+  - `e47342d6`: the late-arrival check compares an absolute `src` as it is. Parsing a `data:` URL again on every arrival cost bigpage's layout step 50 M instructions on the P4 (+31 %, cross-p4 speed gate).
+  - `2ed9073e`: a failed image clears its pending entry (the image handler had no `error`, so every later request for that URL waited forever) and the selection that chose it, so choosing it again fetches.
+  - `96d383ab`: an image result is filed under the URL Blitz asked for, whatever URL the provider answers with. Before, a redirect's final URL never matched: the `<img>` stayed empty, or stayed pending forever on an undecodable body. A failed candidate is fetched again by a page change, not by a resize.
+- **Wiring:** the same pin in the root manifest, every board manifest and the lock files (`scripts/check-pins.py`). The core sets `image_types` (what `deliver` and Blitz decode: JPEG, WebP, PNG, GIF, SVG with feature `svg`) and the ratio (`Config::device_pixel_ratio`, 1 on the boards).
+- **Why in the fork:** only the fork's `load_image` knows which node asks for which URL, and it sees every DOM change that re-selects. The core's request path sees URLs only.
+- **Not done:** `sizes="auto"` (it falls back to `100vw`); a `<source>`'s `width`/`height` as the image's dimension attributes; density for SVG images.
+
 ## Amendment, 2026-12-09: a usvg fork, and SVG built within a budget
 - **Fork:** `lhns/resvg`, branch `embedded-browser-patches`, on `5bdbae64eefadc4bf0caa56dcf91702037929086`, the usvg 0.50.0 release commit (from `.cargo_vcs_info.json`). `crates/usvg` and `crates/svgtypes` match the published usvg 0.50.0 and svgtypes 0.16.2, except for tests and docs not packaged. Pinned at `3a0c277c7480c5a56c0b35b9ffbd201b13b47ac9`.
   - `a1130ccd`: `Options::budget`, an `Arc<Budget>` (max nodes, max bytes, with counters readable after parsing).
@@ -321,7 +338,7 @@ Date: 2026-11-28
     - With no budget nothing changes: the usvg tests and the 1,789 resvg render tests pass. `tests/budget.rs` covers `<use>`, a duplicate id, two hrefs, markers, nested SVG and SVGZ.
   - `28910039`: the XML tree is charged as roxmltree reserves it, 80 B per `<` and `=` plus 1 B per byte (`Budget::xml_bytes`). roxmltree sizes its vectors from those counts before it parses, wherever they are: 72 MB for 1 MB of `=` in a comment. `Budget::refund` is public, so an embedder that parses the XML itself charges it the same way.
   - `42cd3001` (with `3a0c277c`, a clippy fix): `xml_bytes` adds what the DTD's entities expand to where they are referenced, as roxmltree expands them (first declaration wins, parameter entities too, external ones empty, 10 deep): twice their length, plus an entry per `<` and `=` in them. Past 256 KB of expansion (`Budget::MAX_ENTITY_BYTES`), or a DTD it cannot read, it is `u64::MAX`. Before, 11 KB of nested entities expanded to 200 MB ahead of any budget. Each raster in an SVG is charged 8 B per pixel with its data, bitmap emoji glyphs included.
-- **Blitz patch, pin now `dd37b7f4cdbde26fd094512b73e473c3515156f9`** (blitz-dom, blitz-paint; branch `svg-budget`, four commits on `1133a834`):
+- **Blitz patch, pin now `401569e453c388c1f803108f9b0bc01c48fb7a02`** (blitz-dom, blitz-paint; branch `svg-budget`: four commits on `1133a834`, then a merge of `responsive-images` at `96d383ab`, the amendment above):
   - `de9ec623`: `util::SvgLimits` (a budget and a pixel cap). The embedder sets it for SVG images with `util::with_svg_limits` around `NetHandler::bytes`, and for each inline `<svg>` with `BaseDocument::set_svg_limits` (a fresh budget per parse).
   - With limits, an SVG using `<pattern>` fails, and so does one with a `data:` raster over the cap. Other rasters are charged 8 B per pixel. An image copied from the image cache is charged. A failure spends the budget, so the embedder can tell it apart.
   - `c7fcdd27`: with limits, the XML tree is charged before it is parsed and given back after. SVGZ is refused, since the embedder decompresses within its own limit. A sub-document (iframe) takes its parent's inline limits.

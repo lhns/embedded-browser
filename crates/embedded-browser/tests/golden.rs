@@ -195,6 +195,13 @@ fn effects() {
     check("effects");
 }
 
+/// `srcset`, `sizes` and `<picture>` (the Blitz fork's `responsive.rs`): every box is green
+/// when the intended candidate is chosen, at its density-corrected size.
+#[test]
+fn responsive() {
+    check("responsive");
+}
+
 /// `PaintQuality::Simplified` (docs/adr/0015-paint-fidelity.md): its own goldens, for the
 /// owner to look at; the exact pages above stay the default.
 #[test]

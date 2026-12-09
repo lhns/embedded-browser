@@ -1,5 +1,8 @@
 //! What the core does to every request and response on the way to and from the host's
-//! [`Net`], whatever the adapter: `Accept-Encoding` and content decoding, cookies.
+//! [`Net`], whatever the adapter: `Accept-Encoding` and content decoding, cookies, and the
+//! `User-Agent` and `Accept` (`*/*`) of a request that has none, so that no adapter's own
+//! default goes on the wire. The HTTP cache compares these for `Vary` (`cache.rs`), so a
+//! header added here must be known there (test `wire_adds_only_headers_the_cache_compares`).
 //!
 //! The layers, outermost first: the engine, the HTTP cache (`cache.rs`), [`WireNet`], the
 //! host `Net`. So the cache stores decoded bodies, and only requests that reach the network
@@ -46,6 +49,10 @@ type Completion = (ReqId, Result<Response, NetError>);
 
 /// Most redirects followed for one request.
 const MAX_REDIRECTS: usize = 10;
+
+/// The `Accept` of a request that names none: what browsers send for most subresources, and
+/// what some adapters (ureq) would otherwise add on their own.
+pub(crate) const DEFAULT_ACCEPT: &str = "*/*";
 
 /// State that outlives one engine call.
 pub(crate) struct Wire {
@@ -268,6 +275,11 @@ impl<N: Net> WireNet<'_, N> {
                 .push(("Accept-Encoding".into(), encoding::ACCEPT_ENCODING.into()));
         }
         self.add_user_agent(&mut request);
+        if is_http(&request.url) && !has_header(&request, "accept") {
+            request
+                .headers
+                .push(("Accept".into(), DEFAULT_ACCEPT.into()));
+        }
         self.add_cookie(&mut request);
         let id = self.net.fetch(request.clone());
         let caller = caller.unwrap_or(id);
