@@ -5,7 +5,8 @@
   trees parsed, for the script-built weights;
 - tx-*: text shapes for the text terms (long blocks, long lines, glyphs), parsed and written
   by scripts;
-- uw-*: text a script writes after the page is laid out (the write-time bound)."""
+- uw-*: text a script writes after the page is laid out (the write-time bound);
+- fv-*: text fields' values and placeholders; wh-*: the write bound's holes."""
 
 import pathlib
 
@@ -303,6 +304,34 @@ UW = {
 for name, js in UW.items():
     GEN[name] = page("", f"{FILL}c.textContent='start';setTimeout(function(){{{js};fill()}},50)")
     GEN[name + "-now"] = page("", f"{js}")
+# Text fields' values and placeholders, which their editors lay out apart from the tree
+# (`fv-`): parsed, set by a script after the first layout, and many fields.
+WORD = "x" * 65536
+GEN["fv-value64k"] = f"<!doctype html><html><body><input value={WORD}></body></html>"
+GEN["fv-placeholder64k"] = f"<!doctype html><html><body><input placeholder={WORD}></body></html>"
+GEN["fv-textarea64k"] = f"<!doctype html><html><body><textarea>{(LINE * 800)[:65536]}</textarea></body></html>"
+GEN["fv-set64k"] = page("<style>input{display:block}</style>",
+                        "var f=document.createElement('input');c.appendChild(f);"
+                        "setTimeout(function(){f.value='x'.repeat(65536)},50)")
+GEN["fv-fields400"] = page("", "for(var i=0;i<400;i++){var f=document.createElement('input');"
+                           "f.value='x'.repeat(4096);c.appendChild(f)}")
+# The write bound's holes from the #151 review (`wh-`): text written while hidden and then
+# shown, connected text moved into another block, a removal of hidden and nested text before
+# a write, and a fragment's text nodes joining into one line.
+GEN["wh-hidden"] = page("", "var h=document.createElement('div');h.style.display='none';c.appendChild(h);"
+                        "setTimeout(function(){h.textContent='x'.repeat(65536);h.style.display=''},50)")
+GEN["wh-move"] = page("", "var a=document.createElement('div'),b=document.createElement('div');"
+                      "a.textContent='x'.repeat(32768);b.textContent='y '.repeat(16384);"
+                      "c.appendChild(a);c.appendChild(b);"
+                      "setTimeout(function(){b.appendChild(a.firstChild)},50)")
+GEN["wh-remove"] = page("", "c.innerHTML='a '.repeat(8192)+'<span style=display:none>'+'b '.repeat(16384)"
+                        "+'</span><div>'+'c '.repeat(12288)+'</div>';"
+                        "setTimeout(function(){c.removeChild(c.children[1]);c.removeChild(c.children[0]);"
+                        "c.appendChild(document.createTextNode('e '.repeat(28672)))},50)")
+GEN["wh-fragment"] = page("", "c.textContent='start';setTimeout(function(){"
+                          "var f=document.createDocumentFragment();"
+                          "for(var i=0;i<64;i++){f.appendChild(document.createTextNode('z'.repeat(200)))}"
+                          "c.appendChild(f)},50)")
 
 out = pathlib.Path("target/gap")
 out.mkdir(parents=True, exist_ok=True)

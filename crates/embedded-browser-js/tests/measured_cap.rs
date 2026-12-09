@@ -1,6 +1,6 @@
-//! The measured-bytes check under a hard cap (ADR 0026): a page that keeps adding text fields
-//! with long values, a shape the page budget's estimate does not charge (a field's value is
-//! not counted as text), runs in a heap capped like a device's. Without the check the page
+//! The measured-bytes check under a hard cap (ADR 0026): a page that keeps adding elements
+//! whose `::before` holds a long string, a shape the page budget's estimate does not charge (a
+//! pseudo-element's content is not counted as text), runs in a heap capped like a device's. Without the check the page
 //! grows past the cap and the allocation failure aborts the process, as it resets the device;
 //! with the board's reading wired in, the page's growth is refused or cut within its budget.
 //!
@@ -83,15 +83,16 @@ fn heap_used() -> usize {
 const MB: usize = 1 << 20;
 const URL: &str = "http://dev.local/";
 
-/// 400 fields of 4 KB each, one per timer: about 0.2 MB of layout each on the host, charged
-/// about 14 KB.
-const PAGE: &str = "<!doctype html><body><div id=c></div><script>
+/// 400 paragraphs whose `::before` holds 4 KB, one per timer: charged a box and a pseudo
+/// each. (Text fields' values were the shape here until the estimate charged them.)
+const PAGE: &str = "<!doctype html><style>.f::before{content:'@'}</style><body><div id=c></div>
+<script>
 var c = document.getElementById('c'), i = 0;
 function add() {
   try {
-    var f = document.createElement('input');
-    f.value = 'x'.repeat(4096);
-    c.appendChild(f);
+    var p = document.createElement('p');
+    p.className = 'f';
+    c.appendChild(p);
   } catch (e) { console.log('refused ' + i); }
   if (++i < 400) setTimeout(add, 20);
 }
@@ -99,7 +100,7 @@ add();
 </script>";
 
 #[test]
-fn fields_the_estimate_does_not_charge_stay_within_a_hard_cap() {
+fn content_the_estimate_does_not_charge_stays_within_a_hard_cap() {
     let page_heap = 6 * MB;
     let mut config = Config {
         heap_used: Some(heap_used),
@@ -111,7 +112,8 @@ fn fields_the_estimate_does_not_charge_stay_within_a_hard_cap() {
     let strips = config.strip_cache_bytes();
     let mut fb = vec![0u16; w * h];
     let mut net = FixtureNet::new();
-    net.page(URL, 200, &[("content-type", "text/html")], PAGE.as_bytes());
+    let page = PAGE.replace('@', &"x".repeat(4096));
+    net.page(URL, 200, &[("content-type", "text/html")], page.as_bytes());
     let mut b: Browser<FixtureNet, NoStore, QuickJsHost> =
         Browser::new(config, net).with_scripts(QuickJsHost::new(HostOptions::default()));
     let log = Rc::new(RefCell::new(Vec::new()));
@@ -146,8 +148,8 @@ fn fields_the_estimate_does_not_charge_stay_within_a_hard_cap() {
     let cuts = count("heap budget by measurement");
     let clamps = count("script room bound by measurement");
     let refused = count("refused ");
-    eprintln!("measured cuts {cuts}, script room bound {clamps}, refused fields {refused}");
+    eprintln!("measured cuts {cuts}, script room bound {clamps}, refused writes {refused}");
     // The measured path acted: it cut the page, or bound the scripts' room so that writes
-    // were refused (without it the estimate alone lets the fields through and the cap aborts).
+    // were refused (without it the estimate alone lets the paragraphs through and the cap aborts).
     assert!(cuts + clamps > 0, "the measured check never acted: {log:?}");
 }
