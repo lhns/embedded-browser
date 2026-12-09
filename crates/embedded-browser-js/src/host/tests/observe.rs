@@ -163,3 +163,49 @@ fn a_throwing_callback_is_reported_and_the_others_still_run() {
         p.lines()
     );
 }
+
+/// Ticks only while the page asks for one now: no tick a real loop would not make.
+fn settle(p: &mut Page) {
+    for _ in 0..10 {
+        if p.b.next_wake() != Some(0) {
+            break;
+        }
+        p.b.tick();
+    }
+}
+
+#[test]
+fn a_change_made_by_script_is_seen_without_an_outside_tick() {
+    let mut p = Page::open("<body style='margin:0'><script>0</script></body>");
+    p.run(
+        "window.el = document.createElement('div');
+         el.style.cssText = 'width:100px;height:20px';
+         document.body.appendChild(el);
+         new ResizeObserver(es => console.log('ro', es[0].contentRect.width)).observe(el);
+         new IntersectionObserver(es => console.log('io', es[0].isIntersecting)).observe(el)",
+    );
+    settle(&mut p);
+    assert_eq!(p.info(), ["ro 100", "io true"], "{:?}", p.lines());
+    p.run("el.style.width = '300px'; el.style.marginTop = '5000px'");
+    settle(&mut p);
+    assert_eq!(
+        p.info(),
+        ["ro 100", "io true", "ro 300", "io false"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn at_the_cap_detached_elements_make_room() {
+    let mut p = Page::open("<div id=a>a</div><script>0</script>");
+    p.run(
+        "const o = new IntersectionObserver(es => console.log('seen', es.length,
+             es.some(e => e.target.id === 'a')));
+         for (let i = 0; i < 512; i++) o.observe(document.createElement('i'));
+         o.observe(document.getElementById('a'))",
+    );
+    p.advance(5);
+    // The 512 detached ones went to make room; `a` is the only one left.
+    assert!(p.has("seen 1 true"), "{:?}", p.lines());
+}

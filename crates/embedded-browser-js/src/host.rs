@@ -24,6 +24,7 @@ mod bind;
 #[cfg(feature = "js-custom-elements")]
 mod custom;
 mod dom_api;
+mod encoding;
 mod events;
 #[cfg(feature = "js-intl")]
 mod intl;
@@ -106,6 +107,12 @@ const API_CENSUS: &str = r#"(() => {
       while (Object.getPrototypeOf(p) && Object.getPrototypeOf(p) !== P) p = Object.getPrototypeOf(p);
       Object.setPrototypeOf(p, end(fixed));
     } catch (e) {}
+  };
+  // Errors a page catches and logs (React's, for one) show where they came from.
+  const err = console.error;
+  console.error = function (...a) {
+    return err.apply(console, a.map(x => x instanceof Error && x.stack
+      ? x.name + ': ' + x.message + ' @ ' + String(x.stack).split('\n').slice(0, 3).join(' | ') : x));
   };
   hook(g, 'window');
   hook(EventTarget.prototype);
@@ -354,6 +361,8 @@ pub(crate) struct Shared {
     watch: RefCell<window::Watch>,
     /// The `IntersectionObserver`s and `ResizeObserver`s observing something (`observe.rs`).
     observers: RefCell<observe::Observers>,
+    /// Entries into JS so far, to tell whether any ran since a point.
+    entries: Cell<u32>,
     /// The engine's lazy reader, for compiles through the store (`compile_page`).
     #[cfg(feature = "js-lazy-functions")]
     lazy: crate::lazy::Lazy,
@@ -495,6 +504,7 @@ impl Page {
             current_script: Cell::new(None),
             watch: RefCell::default(),
             observers: RefCell::default(),
+            entries: Cell::new(0),
             #[cfg(feature = "js-lazy-functions")]
             lazy: engine.lazy().clone(),
         });
@@ -588,6 +598,7 @@ impl Page {
     ) -> Entry {
         self.ran = true;
         let shared = self.shared.clone();
+        shared.entries.set(shared.entries.get().wrapping_add(1));
         let _lent = Lent::new(&shared, cx);
         let start = Instant::now();
         let deadline = start + Duration::from_millis(budget_ms.into());
@@ -1079,6 +1090,14 @@ impl ScriptHost for QuickJsHost {
         let start = Instant::now();
         let budget = Duration::from_millis(budget_ms.into());
         let now = cx.now_ms;
+        // Observers first: the layout the core resolved after the last tick is current until
+        // this tick's JS changes the DOM.
+        if let Some(page) = self.page.as_mut()
+            && observe::changed(&page.shared, &*cx.dom)
+        {
+            let end = page.enter(cx, self.options.callback_ms, observe::deliver);
+            self.settle(cx, end);
+        }
         #[cfg(feature = "js-modules")]
         self.run_scripts(cx, budget_ms);
         for source in std::mem::take(&mut self.test_eval) {
@@ -1128,11 +1147,8 @@ impl ScriptHost for QuickJsHost {
             let end = page.enter(cx, self.options.callback_ms, window::fire_changes);
             self.settle(cx, end);
         }
-        if let Some(page) = self.page.as_mut()
-            && observe::changed(&page.shared, &*cx.dom)
-        {
-            let end = page.enter(cx, self.options.callback_ms, observe::deliver);
-            self.settle(cx, end);
+        if let Some(page) = &self.page {
+            observe::recheck(&page.shared);
         }
         // Module evaluations that this tick's callbacks may have finished.
         #[cfg(feature = "js-modules")]

@@ -21,7 +21,7 @@ use super::Shared;
 use super::bind::{self, If, On, cx, shared, undefined, wrap};
 use super::events;
 use super::node::{self, NodeObj, Wrapper};
-use super::table::{self, Argv, Member, Method, Read, Write, string, to_string, truthy};
+use super::table::{self, Argv, Member, Method, Read, Stub, Write, string, to_string, truthy};
 
 /// `MediaQueryList`s the page keeps for `change` events.
 pub(crate) const MAX_WATCHED: usize = 32;
@@ -162,11 +162,32 @@ pub(crate) const MEMBERS: &[Member] = &[
         1,
         Method::StrToList(by_class),
     ),
+    // Elements do not scroll their own content (only the page scrolls): logged stubs.
+    Member::method(
+        On::WinElement,
+        c"scrollTo",
+        0,
+        Method::Stub("Element.scrollTo", Stub::Undefined),
+    ),
+    Member::method(
+        On::WinElement,
+        c"scrollBy",
+        0,
+        Method::Stub("Element.scrollBy", Stub::Undefined),
+    ),
     Member::get(
         On::WinElement,
         c"previousElementSibling",
         Read::Node(|d, n| super::dom_api::element_sibling(d, n, false)),
     ),
+    // ---- performance: the user timing marks and measures ----
+    Member::call(On::Performance, c"mark", 1, mark),
+    Member::call(On::Performance, c"measure", 1, measure),
+    Member::call(On::Performance, c"getEntries", 0, entries),
+    Member::call(On::Performance, c"getEntriesByName", 1, entries_by_name),
+    Member::call(On::Performance, c"getEntriesByType", 1, entries_by_type),
+    Member::call(On::Performance, c"clearMarks", 0, clear_marks),
+    Member::call(On::Performance, c"clearMeasures", 0, clear_measures),
     // ---- CharacterData (ChildNode's element siblings) ----
     Member::get(
         On::WinCharData,
@@ -197,6 +218,9 @@ pub(crate) fn install(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     g.set("screen", screen)?;
     let lists = node::proto(ctx, s, If::MediaQueryList)?;
     table::install(ctx, &lists, On::MediaList)?;
+    if let Ok(perf) = g.get::<_, Object>("performance") {
+        table::install(ctx, &perf, On::Performance)?;
+    }
     Ok(())
 }
 
@@ -437,4 +461,194 @@ pub(crate) fn with_script<R>(s: &Shared, node: Option<NodeHandle>, f: impl FnOnc
     let r = f();
     s.current_script.set(before);
     r
+}
+
+// ---- performance ----
+
+/// The most marks and measures a page keeps; past it the oldest go.
+const MAX_PERF_ENTRIES: u32 = 256;
+
+/// The timeline, made on first use.
+fn timeline<'js>(ctx: &Ctx<'js>, s: &Shared) -> Result<rquickjs::Array<'js>> {
+    if let Some(a) = bind::kept(ctx, s, bind::Keep::PerfEntries)?.and_then(|v| v.into_array()) {
+        return Ok(a);
+    }
+    let a = rquickjs::Array::new(ctx.clone())?;
+    bind::keep(ctx, s, bind::Keep::PerfEntries, a.clone().into_value());
+    Ok(a)
+}
+
+fn perf_now(ctx: &Ctx) -> Result<f64> {
+    let perf: Object = ctx.globals().get("performance")?;
+    let now: rquickjs::Function = perf.get("now")?;
+    now.call(())
+}
+
+/// Adds `{name, entryType, startTime, duration, detail}` to the timeline and returns it.
+fn add_entry<'js>(
+    ctx: &Ctx<'js>,
+    name: &str,
+    kind: &str,
+    start: f64,
+    duration: f64,
+    detail: Value<'js>,
+) -> Result<Value<'js>> {
+    let e = Object::new(ctx.clone())?;
+    table::put(&e, "name", string(ctx, name)?)?;
+    table::put(&e, "entryType", string(ctx, kind)?)?;
+    table::put(&e, "startTime", Value::new_float(ctx.clone(), start))?;
+    table::put(&e, "duration", Value::new_float(ctx.clone(), duration))?;
+    let detail = match detail.is_undefined() {
+        true => Value::new_null(ctx.clone()),
+        false => detail,
+    };
+    table::put(&e, "detail", detail)?;
+    let list = timeline(ctx, &*shared(ctx)?)?;
+    if list.len() as u32 >= MAX_PERF_ENTRIES {
+        let shift: rquickjs::Function = list.as_object().get("shift")?;
+        shift.call::<_, Value>((rquickjs::function::This(list.clone()),))?;
+    }
+    list.set(list.len(), e.clone())?;
+    Ok(e.into_value())
+}
+
+/// `mark(name, {startTime, detail})`.
+fn mark<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+    let name = args.string(0)?;
+    let opts = args.get(1).into_object();
+    let opt = |k: &str| match &opts {
+        Some(o) => table::prop(o, k),
+        None => Ok(Value::new_undefined(ctx.clone())),
+    };
+    let start = match opt("startTime")?.as_number() {
+        Some(t) => t,
+        None => perf_now(ctx)?,
+    };
+    add_entry(ctx, &name, "mark", start, 0.0, opt("detail")?)
+}
+
+/// The time of a mark by name (its latest), or a number as is.
+fn mark_time(ctx: &Ctx, v: &Value) -> Result<Option<f64>> {
+    if v.is_undefined() {
+        return Ok(None);
+    }
+    if let Some(t) = v.as_number() {
+        return Ok(Some(t));
+    }
+    let name = to_string(v.clone())?;
+    let list = timeline(ctx, &*shared(ctx)?)?;
+    for i in (0..list.len()).rev() {
+        let e: Object = list.get(i)?;
+        if to_string(table::prop(&e, "entryType")?)? == "mark"
+            && to_string(table::prop(&e, "name")?)? == name
+        {
+            return Ok(table::prop(&e, "startTime")?.as_number());
+        }
+    }
+    Err(Exception::throw_syntax(
+        ctx,
+        &format!("measure: no mark named '{name}'"),
+    ))
+}
+
+/// `measure(name, start, end)` and `measure(name, {start, end, duration, detail})`: from the
+/// start mark (or 0) to the end mark (or now).
+fn measure<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+    let name = args.string(0)?;
+    let first = args.get(1);
+    let (start, end, detail) = match first.as_object().filter(|_| !first.is_string()) {
+        Some(o) => {
+            let start = mark_time(ctx, &table::prop(o, "start")?)?;
+            let duration = table::prop(o, "duration")?.as_number();
+            let end = match (mark_time(ctx, &table::prop(o, "end")?)?, start, duration) {
+                (Some(e), _, _) => Some(e),
+                (None, Some(s), Some(d)) => Some(s + d),
+                _ => None,
+            };
+            (start, end, table::prop(o, "detail")?)
+        }
+        None => (
+            mark_time(ctx, &first)?,
+            mark_time(ctx, &args.get(2))?,
+            Value::new_undefined(ctx.clone()),
+        ),
+    };
+    let start = start.unwrap_or(0.0);
+    let end = match end {
+        Some(e) => e,
+        None => perf_now(ctx)?,
+    };
+    add_entry(ctx, &name, "measure", start, end - start, detail)
+}
+
+/// The timeline's entries that `keep` accepts (name, type), as a new array.
+fn filtered<'js>(ctx: &Ctx<'js>, keep: impl Fn(&str, &str) -> bool) -> Result<Value<'js>> {
+    let list = timeline(ctx, &*shared(ctx)?)?;
+    let out = rquickjs::Array::new(ctx.clone())?;
+    for i in 0..list.len() {
+        let e: Object = list.get(i)?;
+        let name = to_string(table::prop(&e, "name")?)?;
+        let kind = to_string(table::prop(&e, "entryType")?)?;
+        if keep(&name, &kind) {
+            out.set(out.len(), e)?;
+        }
+    }
+    Ok(out.into_value())
+}
+
+fn entries<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, _args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+    filtered(ctx, |_, _| true)
+}
+
+fn entries_by_name<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let name = args.string(0)?;
+    let kind = match args.get(1) {
+        v if v.is_undefined() => None,
+        v => Some(to_string(v)?),
+    };
+    filtered(ctx, |n, k| {
+        n == name && kind.as_deref().is_none_or(|t| t == k)
+    })
+}
+
+fn entries_by_type<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let kind = args.string(0)?;
+    filtered(ctx, |_, k| k == kind)
+}
+
+/// Drops the entries of `kind` (named `name`, or all).
+fn clear<'js>(ctx: &Ctx<'js>, kind: &str, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+    let name = match args.get(0) {
+        v if v.is_undefined() => None,
+        v => Some(to_string(v)?),
+    };
+    let kept = filtered(ctx, |n, k| {
+        k != kind || name.as_deref().is_some_and(|x| x != n)
+    })?;
+    bind::keep(ctx, &*shared(ctx)?, bind::Keep::PerfEntries, kept);
+    undefined(ctx)
+}
+
+fn clear_marks<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    clear(ctx, "mark", args)
+}
+
+fn clear_measures<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    clear(ctx, "measure", args)
 }

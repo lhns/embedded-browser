@@ -78,6 +78,50 @@ impl<'js> JsClass<'js> for View<'js> {
         set(ctx, node, kind, &atom, value)?;
         Ok(true)
     }
+
+    /// `delete dataset.x` removes `data-x`; `delete style.x` clears the property.
+    fn exotic_delete_property(
+        this: &JsCell<'js, Self>,
+        ctx: &Ctx<'js>,
+        atom: Atom<'js>,
+    ) -> Result<bool> {
+        let (node, kind) = facts(this);
+        let Some(name) = name_of(&atom)? else {
+            return Ok(true);
+        };
+        match kind {
+            Kind::Dataset => {
+                let s = shared(ctx)?;
+                let attr = data_name(&name);
+                let w = wc::watch(ctx, &s, Some(node), &attr)?;
+                bind::dom(ctx, |cx| cx.dom.remove_attr(node, &attr))?;
+                wc::changed(ctx, &s, w)?;
+            }
+            Kind::Style => {
+                bind::dom(ctx, |cx| {
+                    cx.dom.remove_style_property(node, &css_name(&name))
+                })?;
+            }
+            Kind::ClassList => {}
+        }
+        Ok(true)
+    }
+
+    /// `'x' in dataset`: whether `data-x` is there. Nothing is `in` the other views.
+    fn exotic_has_property(
+        this: &JsCell<'js, Self>,
+        ctx: &Ctx<'js>,
+        atom: Atom<'js>,
+    ) -> Result<bool> {
+        let (node, kind) = facts(this);
+        match (kind, name_of(&atom)?) {
+            (Kind::Dataset, Some(name)) => {
+                let attr = data_name(&name);
+                bind::dom(ctx, |cx| cx.dom.attr(node, &attr).is_some())
+            }
+            _ => Ok(false),
+        }
+    }
 }
 
 fn facts<'js>(this: &JsCell<'js, View<'js>>) -> (NodeHandle, Kind) {

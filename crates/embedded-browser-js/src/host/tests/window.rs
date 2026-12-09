@@ -297,3 +297,82 @@ fn document_cookie_reads_and_writes_the_jar_but_never_http_only() {
         "{sent}"
     );
 }
+
+#[test]
+fn text_encoder_and_decoder_round_trip_utf8() {
+    let mut p = Page::open("<script>0</script>");
+    let got = p.run(
+        "const enc = new TextEncoder(), dec = new TextDecoder();
+         const b = enc.encode('hé€\u{1F600}');
+         console.log(enc.encoding, dec.encoding, b instanceof Uint8Array, b.length, Array.from(b).join(','));
+         console.log(dec.decode(b), dec.decode(b.buffer), dec.decode(), dec.decode(new DataView(b.buffer, 1, 2)));
+         console.log(dec.decode(new Uint8Array([0xEF, 0xBB, 0xBF, 0x61, 0xFF])),
+                     new TextDecoder('utf-8', { ignoreBOM: true }).decode(new Uint8Array([0xEF, 0xBB, 0xBF])).length);
+         const into = new Uint8Array(4);
+         console.log(JSON.stringify(enc.encodeInto('a€b', into)), Array.from(into).join(','));
+         const s = new TextDecoder();
+         console.log(s.decode(new Uint8Array([0xE2, 0x82]), { stream: true }) + '|' +
+                     s.decode(new Uint8Array([0xAC]), { stream: true }) + '|' + s.decode());
+         const err = f => { try { f(); return 'ok'; } catch (e) { return e.name; } };
+         console.log(err(() => new TextDecoder('latin2')),
+                     err(() => new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array([0xFF]))),
+                     new TextDecoder('UTF8', { fatal: true }).fatal)",
+    );
+    assert_eq!(
+        got,
+        [
+            "utf-8 utf-8 true 10 104,195,169,226,130,172,240,159,152,128",
+            "h\u{e9}\u{20ac}\u{1F600} h\u{e9}\u{20ac}\u{1F600}  \u{e9}",
+            "a\u{FFFD} 1",
+            "{\"read\":2,\"written\":4} 97,226,130,172",
+            "|\u{20ac}|",
+            "RangeError TypeError true",
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn performance_marks_and_measures() {
+    let mut p = Page::open("<script>0</script>");
+    let got = p.run(
+        "performance.mark('a', { startTime: 10, detail: { x: 1 } });
+         performance.mark('b', { startTime: 25 });
+         const m = performance.measure('a-b', 'a', 'b');
+         const o = performance.measure('opt', { start: 'a', duration: 5 });
+         console.log(m.entryType, m.startTime, m.duration, o.duration,
+                     performance.getEntriesByName('a')[0].detail.x,
+                     performance.getEntriesByType('mark').length, performance.getEntries().length,
+                     performance.getEntriesByName('a-b', 'mark').length);
+         performance.clearMarks('a');
+         console.log(performance.getEntriesByType('mark').map(e => e.name).join());
+         performance.clearMarks(); performance.clearMeasures();
+         console.log(performance.getEntries().length, typeof performance.now());
+         try { performance.measure('x', 'nope'); } catch (e) { console.log(e.name); }",
+    );
+    assert_eq!(
+        got,
+        ["measure 10 15 5 1 2 4 0", "b", "0 number", "SyntaxError"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn dataset_entries_can_be_deleted_and_tested() {
+    let mut p = Page::open("<div id=d data-dpl-id=7 data-x=1></div><script>0</script>");
+    let got = p.run(
+        "const d = document.getElementById('d');
+         console.log('dplId' in d.dataset, 'nope' in d.dataset, delete d.dataset.dplId,
+                     d.getAttribute('data-dpl-id'), 'dplId' in d.dataset, d.dataset.x);
+         d.style.color = 'red'; delete d.style.color;
+         console.log(JSON.stringify(d.style.color), typeof d.scrollTo, d.scrollTo({ top: 5 }))",
+    );
+    assert_eq!(
+        got,
+        ["true false true null false 1", "\"\" function undefined"],
+        "{:?}",
+        p.lines()
+    );
+}

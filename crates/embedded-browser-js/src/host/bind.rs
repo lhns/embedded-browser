@@ -103,6 +103,8 @@ pub(crate) enum Keep {
     StyleMethods,
     /// The `location` object.
     Location,
+    /// The performance timeline's marks and measures (`window.rs`).
+    PerfEntries,
     /// `Reflect.get`, for the form's trap.
     ReflectGet,
     // The web-component features (`wc.rs`).
@@ -261,10 +263,14 @@ pub(crate) enum On {
     WinNode,
     WinElement,
     WinCharData,
+    Performance,
     // The layout observers (`observe.rs`).
     IntersectionObs,
     ResizeObs,
     IntersectionEntry,
+    // `encoding.rs`.
+    TextEncoder,
+    TextDecoder,
     // The web-component features (`wc.rs`).
     #[cfg(feature = "js-custom-elements")]
     CeRegistry,
@@ -1026,6 +1032,18 @@ pub(crate) const IFACES: &[Iface] = &[
         None,
     ),
     iface(c"ResizeObserverEntry", None, None, None),
+    iface(
+        c"TextEncoder",
+        None,
+        Some(On::TextEncoder),
+        Some(super::encoding::new_encoder),
+    ),
+    iface(
+        c"TextDecoder",
+        None,
+        Some(On::TextDecoder),
+        Some(super::encoding::new_decoder),
+    ),
 ];
 
 /// `HTMLElement`'s constructor: `super()` of a custom element class.
@@ -1105,9 +1123,11 @@ pub(crate) enum If {
     ResizeObserver,
     IntersectionObserverEntry,
     ResizeObserverEntry,
+    TextEncoder,
+    TextDecoder,
 }
 
-const _: () = assert!(IFACES.len() == If::ResizeObserverEntry as usize + 1);
+const _: () = assert!(IFACES.len() == If::TextDecoder as usize + 1);
 
 /// Defines the globals: `window`, `document`, the interfaces, timers, `console`.
 pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {

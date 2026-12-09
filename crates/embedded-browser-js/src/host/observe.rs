@@ -39,6 +39,8 @@ pub(crate) struct Observers {
     fresh: bool,
     /// What [`changed`] found, for [`deliver`].
     records: Vec<Record>,
+    /// [`Shared::entries`] at the last [`recheck`].
+    seen: u32,
 }
 
 /// An observer with observations; one without is only its JS object, which the page may drop.
@@ -294,8 +296,11 @@ fn observe<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Resu
         return Err(Exception::throw_type(ctx, "not an Element"));
     };
     let kind = kind_of(ctx, &data)?;
+    if s.observers.borrow().total() >= MAX_TARGETS {
+        evict_detached(ctx, &s)?;
+    }
     let mut obs = s.observers.borrow_mut();
-    let total: usize = obs.list.iter().map(|o| o.targets.len()).sum();
+    let total = obs.total();
     let at = obs.list.iter().position(|o| o.id == id);
     if at.is_some_and(|i| obs.list[i].targets.iter().any(|t| t.node == node)) {
         return undefined(ctx);
@@ -330,6 +335,30 @@ fn observe<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Resu
     obs.fresh = true;
     s.meter.add(bytes);
     undefined(ctx)
+}
+
+/// At the cap: the observations of elements out of the document go, as they cannot change
+/// until put back.
+fn evict_detached(ctx: &Ctx, s: &Shared) -> Result<()> {
+    let nodes: Vec<NodeHandle> = s
+        .observers
+        .borrow()
+        .list
+        .iter()
+        .flat_map(|o| o.targets.iter().map(|t| t.node))
+        .collect();
+    let detached: Vec<NodeHandle> = bind::cx(ctx, s, |cx| {
+        let d = &*cx.dom;
+        let doc = d.document();
+        nodes
+            .into_iter()
+            .filter(|&n| node::tree_root(d, n) != doc)
+            .collect()
+    })?;
+    s.observers
+        .borrow_mut()
+        .retain(&s.meter, |_, t| !detached.contains(&t.node));
+    Ok(())
 }
 
 fn unobserve<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
@@ -376,6 +405,17 @@ fn thresholds<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
 /// Whether an observation is waiting for its first report (the next tick, at once).
 pub(crate) fn fresh(s: &Shared) -> bool {
     s.observers.borrow().fresh
+}
+
+/// At the end of a tick's tasks: if JS ran since the last one, the layout the core resolves
+/// next may move observed boxes, so the next tick looks again (it would not come otherwise).
+pub(crate) fn recheck(s: &Shared) {
+    let entries = s.entries.get();
+    let mut obs = s.observers.borrow_mut();
+    if entries != obs.seen && !obs.list.is_empty() {
+        obs.fresh = true;
+    }
+    obs.seen = entries;
 }
 
 /// Whether any observation changed since its last report, from the last layout; outside JS.
@@ -619,6 +659,10 @@ fn rect<'js>(ctx: &Ctx<'js>, r: DomRect, view: DomRect) -> Result<Value<'js>> {
 }
 
 impl Observers {
+    fn total(&self) -> usize {
+        self.list.iter().map(|o| o.targets.len()).sum()
+    }
+
     /// Keeps the observations `keep` accepts; an observer left with none goes. Their bytes
     /// leave the meter.
     fn retain(&mut self, meter: &JsMeter, keep: impl Fn(&Observer, &Target) -> bool) {
