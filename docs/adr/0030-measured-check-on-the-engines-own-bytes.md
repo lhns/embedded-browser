@@ -1,6 +1,6 @@
 # 0030. The measured check on the engine's own bytes
 
-Status: Accepted (design reviewed in four rounds, docs/js/measured-redesign.md rev 4). Supersedes ADR 0026's reading and its "after a measured cut" rule (`cut_at`); ADR 0026's two-layer split, its check points and its headroom stand.
+Status: Proposed (design reviewed in four rounds: docs/js/measured-redesign.md rev 4). Supersedes ADR 0026's reading and its "after a measured cut" rule (`cut_at`); ADR 0026's two-layer split, its check points and its headroom stand.
 Date: 2026-12-10
 
 ## Context
