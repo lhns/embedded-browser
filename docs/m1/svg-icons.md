@@ -50,6 +50,20 @@ The MDI-style paths in `testpages/icons.html` are from the Material Icons set (A
 - **Depth**: with limits, elements nest at most 128 deep (usvg parses, converts and anyrender_svg paints recursively: 900 levels overflowed a 2 MB test thread; usvg must not run deeper on a default-size thread), and groups that paint into a layer of their own (opacity, clip, mask, filter, blend) at most 64 deep, nested SVG images included (900 nested opacity groups painted 17-21 MB against a 231 KB charge). Deeper SVGs are refused.
 - **Pixels**: usvg charges each raster in an SVG 8 B per pixel with its encoded data (decoded at every paint), bitmap emoji glyphs (CBDT, sbix) included.
 - **Placements**: each placement of an SVG image records its whole tree in the scene of the band it is painted in: 100 placements of a 1.5 KB file (charged 1.2 MB) on one row painted at 47.5 MB, one per row at 4.5 MB, and CSS backgrounds the same. So the SVG images one paint call (band) draws may cost together, each at its charge, the room left on the page (`BaseDocument::set_svg_paint_allowance`, set at each render from the ledger's arithmetic). A placement past it is the grey placeholder rectangle; the allowance starts again with each band, so scrolling never loses icons for good. Follow-up: rasterize each SVG once per drawn size into a cached, charged pixmap, so placements cost pixels instead of trees.
+- **Re-review, measured** (host, release, the reviewer's harness, `Config::default()`):
+
+  | file | before | after |
+  |---|---|---|
+  | `e2-text` (11 KB of nested entities), `<img>` load peak | 200 MB, shown | 65 KB, placeholder |
+  | `e2-attr`, `<img>` load peak | 234 MB, shown | 65 KB, placeholder |
+  | `e2-nodes` / `e2-nodes-190k`, `<img>` load peak | 28 / 31 MB | 59 / 62 KB, placeholder |
+  | `p-opacity` (900 nested opacity groups), `<img>` paint peak | 19.7 MB | refused (placeholder) |
+  | `p-filters`, `p-masks` (200 nested filters, masks), `<img>` paint peak | 6.3, 6.9 MB | refused (placeholder) |
+  | `many-12`, 100 `<img>` on one row, paint peak | 47.5 MB | 5.2 MB |
+  | `many-12`, 2,000 `<img>`, paint peak (time) | 182 MB (24.7 s) | 4.1 MB (0.15 s) |
+  | `many-12`, 400 CSS backgrounds, paint peak | 182 MB | 5.2 MB |
+  | `many-12`, 100 `<img>` one per row, paint peak | 4.5 MB, all drawn | 4.5 MB, all drawn |
+
 - **`<use>` cycles** are left to usvg (owner decision; the old count refused them itself): usvg follows one to its depth limit and fails, so it shows as the placeholder. A `<use>` of its own ancestor usvg skips, and draws the rest.
 - **Tuning item:** the inline charge is 3-4 times what usvg holds for ordinary icons and maps (menu icon: 7.2 KB charged, under 1 KB built; map: 2.9 MB, about 0.25 MB). It is sound, so it stays for now; the per-element and per-byte terms could come down once more pages are measured.
 - **Measured** (host, debug, `Config::default()`: 9 MB page heap; peak allocation over the whole page load):
