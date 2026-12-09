@@ -133,7 +133,7 @@ address field, an `<input>` in a form, all at fixed pixel positions.
 N x N. Passing the zoom would fetch and decode `2x` candidates that are then drawn at 1x: on
 2026-12-09 that was 2-3 times the image bytes on BBC and Wikipedia at `--scale 2`, nothing
 sharper, and 5 Wikipedia images grey for lack of room (docs/m1/streaming-and-images.md,
-"Responsive images"). Pass the zoom once paint renders at it; the owner has not decided yet. With `--image-report` the report adds the image responses' bytes and the
+"Responsive images"). Decided 2026-12-09: ratio 1 while paint runs at scale 1. Passing the zoom comes with rendering at it (roadmap `plat-sharp-text-hidpi`). With `--image-report` the report adds the image responses' bytes and the
 heap's peak.
 
 With `heap_used` the page budget is also checked against measured bytes (ADR 0026): the

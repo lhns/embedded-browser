@@ -425,7 +425,7 @@ Roadmap node `eng-webp-images`, ADR [0029](../adr/0029-webp-in-the-core.md). Web
 - **Selection, per the HTML spec:**
   - The first `<source>` of a `<picture>` whose `media` matches the viewport (stylo's `MediaList`), whose `type` the engine decodes (`load::image_type`: JPEG, WebP, PNG, GIF, SVG with feature `svg`) and whose `srcset` has a candidate. Else the `<img>`'s own `srcset`, plus `src` as `1x` unless the set has a `1x` or uses widths.
   - Width descriptors become densities through `sizes` (stylo's `SourceSizeList`, `100vw` when absent).
-  - The smallest density that reaches `Config::device_pixel_ratio` (1 on the boards and, for now, on the desktop: see docs/desktop.md), else the densest.
+  - The smallest density that reaches `Config::device_pixel_ratio` (1 on the boards and on the desktop, which paints at scale 1: docs/desktop.md), else the densest.
   - The image is laid out at its natural size over its density, so a `2x` file fills the box `1x` would.
 - **Re-selection:**
   - A script's change (`src`, `srcset`, `sizes`, a `<source>`'s attributes, a `<picture>`'s children) always takes the new choice. A late answer for a candidate no longer chosen is dropped, for a plain `src` too.
@@ -471,7 +471,10 @@ The report counts the image responses below the HTTP cache (their bytes as recei
 | desktop 1280 x 800 | 269, 23 + 0, 46.3 | 404, 21 + 2, 47.4 | 269, 23 + 0, 49.0 |
 
 - **On the P4,** the candidates chosen are 10 % fewer bytes than the `src` files, and all 23 images show: the 4-5 that ran out of ledger room before now fit.
-- **At 1280,** `sizes` asks for more than the 480w `src` (50vw is 640 px), so it fetches 50 % more bytes. Two images then miss the first cut's image reserve and stay grey.
+- **At 1280,** `sizes` asks for more than the 480w `src` (50vw is 640 px), so it fetches 50 % more bytes. Two or three images then go grey.
+  - **Cause: the page budget's room.** It is not the first cut's image reserve (`cost::image_reserve`, at most 1 MB). The desktop's `page_heap` of 64 MB holds 32 MB back for `js_heap`, and the 640 x 360 pictures cost about 1.8 MB each at 8 B per pixel.
+  - **Check:** with `--page-heap 96`, or `--js-heap 8`, all 23 show; the reserve is the same in both runs.
+  - **Boards:** unchanged, the P4 shows 23 + 0. Whether the desktop's budget should grow is a desktop setting, not changed here.
 - **Peak:** within the run-to-run spread (main's own two runs differ by 3-9 MB).
 
 ### What the cache stores (owner rule)
