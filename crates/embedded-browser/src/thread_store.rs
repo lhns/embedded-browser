@@ -9,6 +9,8 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::{Sender, channel};
 use std::thread;
 
@@ -26,6 +28,11 @@ enum Req {
 pub struct ThreadStore {
     tx: Sender<Req>,
     max_value: u64,
+    /// Bytes of values copied into a request the worker has not finished with (added before the
+    /// request is sent, taken off after the worker freed the copy).
+    inflight: Arc<AtomicUsize>,
+    /// The store's own held bytes (its index), as the worker saw them after its last request.
+    index: Arc<AtomicUsize>,
 }
 
 impl ThreadStore {
@@ -37,8 +44,12 @@ impl ThreadStore {
         F: FnOnce() -> S + Send + 'static,
     {
         let (tx, rx) = channel::<Req>();
+        let inflight = Arc::new(AtomicUsize::new(0));
+        let index = Arc::new(AtomicUsize::new(0));
+        let (work, kept) = (inflight.clone(), index.clone());
         builder.spawn(move || {
             let mut store = make();
+            kept.store(store.held_bytes(), Relaxed);
             let mut pins: HashMap<u64, Box<dyn PinnedBlob>> = HashMap::new();
             let mut next_pin = 0u64;
             // Ends when the last sender (the store and its pins) is gone.
@@ -48,9 +59,16 @@ impl ThreadStore {
                         let _ = r.send(store.lookup(&k));
                     }
                     Req::Put(k, v, c, r) => {
-                        let _ = r.send(store.put(&k, &v, c));
+                        let (n, put) = (v.len(), store.put(&k, &v, c));
+                        drop(v);
+                        work.fetch_sub(n, Relaxed);
+                        kept.store(store.held_bytes(), Relaxed);
+                        let _ = r.send(put);
                     }
-                    Req::Remove(k) => store.remove(&k),
+                    Req::Remove(k) => {
+                        store.remove(&k);
+                        kept.store(store.held_bytes(), Relaxed);
+                    }
                     Req::Pin(k, r) => {
                         let pin = match store.lookup_pin(&k) {
                             Lookup::Found(p) => {
@@ -77,7 +95,12 @@ impl ThreadStore {
                 }
             }
         })?;
-        Ok(Self { tx, max_value })
+        Ok(Self {
+            tx,
+            max_value,
+            inflight,
+            index,
+        })
     }
 
     fn call<T>(&self, req: impl FnOnce(Sender<T>) -> Req) -> Option<T> {
@@ -116,8 +139,17 @@ impl BlobStore for ThreadStore {
         for p in parts {
             buf.extend_from_slice(p);
         }
-        self.call(|r| Req::Put(key.to_owned(), buf, class, r))
-            .unwrap_or(Put::Failed)
+        self.inflight.fetch_add(len, Relaxed);
+        let put = self.call(|r| Req::Put(key.to_owned(), buf, class, r));
+        if put.is_none() {
+            // The worker is gone: the copy went with its channel.
+            self.inflight.fetch_sub(len, Relaxed);
+        }
+        put.unwrap_or(Put::Failed)
+    }
+
+    fn held_bytes(&self) -> usize {
+        self.inflight.load(Relaxed) + self.index.load(Relaxed)
     }
 
     fn remove(&mut self, key: &str) {

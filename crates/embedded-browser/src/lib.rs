@@ -31,6 +31,7 @@
 //! }
 //! ```
 
+pub mod alloc;
 #[cfg(feature = "bench")]
 pub mod bench;
 mod blob;
@@ -103,6 +104,8 @@ mod net_tests;
 mod panel_tests;
 #[cfg(test)]
 mod responsive_tests;
+#[cfg(test)]
+mod scenario_tests;
 #[cfg(test)]
 mod script_tests;
 #[cfg(test)]
@@ -219,14 +222,17 @@ pub struct Config {
     /// `Date.prototype.toLocale*String` (feature `js-intl`). The board sets it; an unknown name
     /// falls back to `UTC`. `Date`'s own local time still follows the C library's `TZ`.
     pub time_zone: String,
-    /// The bytes the heap the engine allocates from holds now, from the board's allocator
-    /// (on ESP-IDF, `heap_caps_get_total_size - heap_caps_get_free_size`: constant time). With
-    /// it, the page budget is also checked against measured bytes: before each layout, after
-    /// it and before each script call, the page's bytes since its document started plus what
-    /// the estimate says the pending work adds must stay within [`Limits::page_heap`], or the
-    /// page is cut (or script writes refused) as when the estimate passes it
-    /// (docs/adr/0026-measured-bytes-check.md). `None` (the default): the estimate alone.
-    pub heap_used: Option<fn() -> usize>,
+    /// The board's counting allocator (ADR 0030): the engine's own Rust bytes (the engine,
+    /// Blitz, QuickJS, the board's buffers; not C's). With it, the page budget is also checked
+    /// against the bytes the page really holds, which the estimate may not have charged: before
+    /// each layout, after it, before each script call and before each paint, the page is cut
+    /// (or script writes refused, or a paint held) as when the estimate passes the budget. Make
+    /// it with [`counting_allocator!`]. `None` (the default): the estimate alone.
+    pub heap: Option<alloc::HeapHooks>,
+    /// What ESP-IDF's per-capability free sizes say (docs/js/measured-redesign.md, "The alarm"):
+    /// below a soft line the engine refuses growth, below a hard line it cuts the page, both
+    /// only for what the count above cannot see. `None` (the default): no alarm.
+    pub heap_alarm: Option<fn() -> alloc::HeapAlarm>,
 }
 
 /// The default [`Config::user_agent`]: Chrome's form with this crate's version at the end.
@@ -340,7 +346,8 @@ impl Default for Config {
             store_secret: None,
             user_agent: DEFAULT_USER_AGENT.into(),
             time_zone: "UTC".into(),
-            heap_used: None,
+            heap: None,
+            heap_alarm: None,
         }
     }
 }
@@ -383,6 +390,14 @@ pub struct Limits {
     /// JS time per tick for timers and other queued tasks, in ms (docs/js/j2-design.md,
     /// section 1). Page scripts and events in the same tick count against it.
     pub js_tick_ms: u32,
+    /// What the device allocator adds to each live block beyond its size (TLSF's header,
+    /// ESP-IDF's poisoning words): the measured check counts `blocks * block_cost` more bytes.
+    /// 0 on a host, where the counted size is what is held.
+    pub block_cost: usize,
+    /// What the C side takes per open connection of the page (a TLS session's record buffers,
+    /// lwIP's and the Wi-Fi driver's), which the count of Rust's bytes cannot see: charged on
+    /// the spending side of the budget for each request and stream in flight. 0 on a host.
+    pub connection_bytes: usize,
 }
 
 impl Default for Limits {
@@ -402,6 +417,8 @@ impl Default for Limits {
             js_heap: 3 << 19, // 1.5 MB
             script_bytes: 512 << 10,
             js_tick_ms: 30,
+            block_cost: 0,
+            connection_bytes: 0,
         }
     }
 }
@@ -642,7 +659,7 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
     /// `data:` URLs are handled internally, everything else goes through the [`Net`].
     pub fn load(&mut self, url: &str) {
         self.engine
-            .set_outside(self.raster.cache_bytes() + self.keyboard_bytes());
+            .set_outside(self.raster.cache_bytes(), self.keyboard_bytes());
         self.engine.load(&mut net!(self), &mut self.host, url);
         self.flush_log();
     }
@@ -698,7 +715,7 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
             self.run(action);
         }
         self.engine
-            .set_outside(self.raster.cache_bytes() + self.keyboard_bytes());
+            .set_outside(self.raster.cache_bytes(), self.keyboard_bytes());
         let draw = self
             .engine
             .tick(&mut net!(self), &mut self.host, &mut self.raster);
@@ -1048,6 +1065,14 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
     #[cfg(all(feature = "alloc-tag", feature = "shadow-dom"))]
     pub fn shadow_counts(&self) -> Option<instrument::ShadowCounts> {
         self.engine.shadow_counts()
+    }
+
+    /// The page's bytes by the board's reading and what the estimate says it made, for
+    /// measurement tools (`None` without `Config::heap`).
+    #[doc(hidden)]
+    #[cfg(feature = "alloc-tag")]
+    pub fn measured_bytes(&self) -> Option<(usize, usize)> {
+        self.engine.measured_bytes()
     }
 
     /// The page budget's terms now, for measurement tools.

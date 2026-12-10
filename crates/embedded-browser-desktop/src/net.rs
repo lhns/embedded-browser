@@ -51,6 +51,10 @@ impl Net for DesktopNet {
         self.net.cancel(id);
     }
 
+    fn held_bytes(&self) -> usize {
+        self.net.held_bytes()
+    }
+
     fn open(&mut self, request: Request, kind: StreamKind) -> Option<ReqId> {
         self.net.open(request, kind)
     }

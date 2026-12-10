@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use embedded_browser::{
@@ -80,6 +80,9 @@ pub struct SimNet {
     local: VecDeque<Completion>,
     tx: Tx<Completion>,
     rx: Receiver<Completion>,
+    /// Body bytes of the completions the threads queued and `poll` has not taken
+    /// (`Net::held_bytes`).
+    queued: Arc<AtomicUsize>,
     /// `http(s)` requests whose thread has not reported yet.
     in_flight: HashSet<ReqId>,
     /// Requests in flight whose completion is dropped.
@@ -103,6 +106,7 @@ impl Default for SimNet {
             local: VecDeque::new(),
             tx: Tx { tx, wake: None },
             rx,
+            queued: Arc::default(),
             in_flight: HashSet::new(),
             cancelled: HashSet::new(),
             streams: HashMap::new(),
@@ -172,6 +176,19 @@ pub(crate) fn ureq_error(e: ureq::Error) -> NetError {
     }
 }
 
+fn body_len(r: &Result<Response, NetError>) -> usize {
+    r.as_ref().map_or(0, |r| r.body.len())
+}
+
+/// Queue a completion for `poll`, counting its body until it is taken.
+fn queue(tx: &Tx<Completion>, queued: &AtomicUsize, id: ReqId, result: Result<Response, NetError>) {
+    let n = body_len(&result);
+    queued.fetch_add(n, Ordering::Relaxed);
+    if tx.send((id, result)).is_err() {
+        queued.fetch_sub(n, Ordering::Relaxed);
+    }
+}
+
 impl Net for SimNet {
     fn fetch(&mut self, request: Request) -> ReqId {
         self.next += 1;
@@ -187,16 +204,18 @@ impl Net for SimNet {
                 self.agent.clone()
             };
             let tx = self.tx.clone();
+            let queued = self.queued.clone();
             self.in_flight.insert(id);
             std::thread::spawn(move || {
-                let _ = tx.send((id, http(&agent, &request)));
+                queue(&tx, &queued, id, http(&agent, &request));
             });
         } else if request.url.starts_with("file:") {
             // On a thread too: a file on a slow or network drive must not block the caller.
             let tx = self.tx.clone();
+            let queued = self.queued.clone();
             self.in_flight.insert(id);
             std::thread::spawn(move || {
-                let _ = tx.send((id, FileNet::serve(&request)));
+                queue(&tx, &queued, id, FileNet::serve(&request));
             });
         } else {
             self.local.push_back((id, FileNet::serve(&request)));
@@ -291,6 +310,11 @@ impl Net for SimNet {
         }
     }
 
+    fn held_bytes(&self) -> usize {
+        self.queued.load(Ordering::Relaxed)
+            + self.local.iter().map(|(_, r)| body_len(r)).sum::<usize>()
+    }
+
     fn poll_stream(&mut self) -> Option<Event> {
         loop {
             let (id, event) = self.stream_rx.try_recv().ok()?;
@@ -326,6 +350,7 @@ impl SimNet {
         }
         loop {
             let next = self.rx.try_recv().ok()?;
+            self.queued.fetch_sub(body_len(&next.1), Ordering::Relaxed);
             self.in_flight.remove(&next.0);
             if !self.cancelled.remove(&next.0) {
                 return Some(next);

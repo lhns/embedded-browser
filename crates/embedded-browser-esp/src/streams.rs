@@ -173,6 +173,11 @@ impl<I: Copy + Ord, E, C> Streams<I, E, C> {
         })
     }
 
+    /// The bytes of events and commands waiting in the queues (`Net::held_bytes`).
+    pub fn queued_bytes(&self) -> usize {
+        self.map.values().map(|e| e.queued + e.cmd_bytes).sum()
+    }
+
     /// Thread side: the host has not closed the stream.
     pub fn alive(&self, id: I) -> bool {
         self.map.contains_key(&id)

@@ -309,7 +309,7 @@ mod speed {
                     .zip(HTML)
                     .map(|(&(name, tap), html)| Page { name, html, tap })
                     .collect();
-                bench::run(&pages, Some(super::platform::heap_used), &mut |line| {
+                bench::run(&pages, Some(super::platform::heap_hooks()), &mut |line| {
                     println!("{line}")
                 });
                 super::platform::print_stack("speed", stack);
@@ -364,16 +364,14 @@ mod platform {
         );
     }
 
-    /// Bytes in use over all byte-addressable heaps: the speed suite's `Config::heap_used`
-    /// (ADR 0026), constant time.
+    // The engine's own bytes, counted: the speed suite's `Config::heap` (ADR 0030). Blocks
+    // below the always-internal size sit in internal RAM.
     #[cfg(feature = "speed")]
-    pub fn heap_used() -> usize {
-        // SAFETY: plain queries of the heap allocator's statistics.
-        unsafe {
-            sys::heap_caps_get_total_size(sys::MALLOC_CAP_8BIT)
-                - sys::heap_caps_get_free_size(sys::MALLOC_CAP_8BIT)
-        }
-    }
+    embedded_browser::counting_allocator!(
+        pub heap_hooks,
+        std::alloc::System,
+        sys::CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL as usize
+    );
 
     /// Bytes in use over all byte-addressable heaps (the JS suite's system view).
     #[cfg(feature = "js-bench")]

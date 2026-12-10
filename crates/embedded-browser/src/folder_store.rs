@@ -414,6 +414,13 @@ impl BlobStore for FolderStore {
         Put::Stored
     }
 
+    fn held_bytes(&self) -> usize {
+        crate::blob::table_bytes(
+            self.index.borrow().map.capacity(),
+            std::mem::size_of::<(u64, Meta)>(),
+        )
+    }
+
     fn remove(&mut self, key: &str) {
         let Some(path) = self.path(key) else { return };
         if self.pinned(key) {

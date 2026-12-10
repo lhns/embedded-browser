@@ -1,69 +1,174 @@
-//! The measured-bytes check (ADR 0026): the page budget against the bytes the heap really
-//! holds, beside the estimate (`cost.rs`). The estimate predicts what the next layout adds;
-//! the board's [`Config::heap_used`](crate::Config::heap_used) says what the page holds now.
-//! When the two together pass `page_heap`, the page is cut (or script writes refused) as the
-//! estimate's own cut would, so a shape the estimate under-counts costs content, not a reset.
+//! The measured-bytes check (ADR 0030, which supersedes ADR 0026's reading): the page budget
+//! against the bytes the engine really holds, beside the estimate (`cost.rs`).
+//!
+//! The reading is the engine's own Rust bytes ([`Config::heap`](crate::Config::heap), a counting
+//! allocator), less what holders report that is not the page's, less the base taken when the
+//! document started. The estimate says what the page *made* ([`Engine::made`]); the difference,
+//! `under`, is what it did not count. `under` rises only at a settled reading (nothing
+//! delivered, decoded or held in flight), so a transient never cuts; it falls at any. The cut
+//! and the scripts' room lose it; a paint waits while the page and the paint's own peak do not
+//! fit together.
 //!
 //! Reactive by nature: it sees an under-count once a step (a layout, a render) has made it, so
 //! one step can still overshoot by what it under-counts beyond the headroom.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+use super::Engine;
+use crate::alloc::{Capability, HeapAlarm};
+use crate::script::{LogLevel, LogLine};
 
 /// Bytes outside `page_heap` that the reading includes and the estimate leaves out: the new
 /// document's own fixed part (its user-agent styles and font context; 0.40 MB for an empty page
 /// on wasm32, `measure page-gap`), part of the 2 MB the design sets aside beside the budget.
 pub(crate) const DOC_FIXED: usize = 512 << 10;
 
-/// The least room kept for the next step's surprise (what it adds beyond its estimate).
+/// The least room kept for the paint (what a render allocates beyond its start and end) and for
+/// the next layout's surprise (what it adds beyond its estimate).
 pub(crate) const HEADROOM: usize = 256 << 10;
+
+/// Bytes a holder keeps that are not the page's: the reading leaves them out.
+#[derive(Clone, Default)]
+pub(super) struct Holder(Arc<AtomicUsize>);
+
+impl Holder {
+    /// Hold `bytes` until the guard drops: exactly once, whatever path the holder leaves by.
+    pub fn hold(&self, bytes: usize) -> Guard {
+        self.0.fetch_add(bytes, Relaxed);
+        Guard {
+            counter: self.0.clone(),
+            bytes,
+        }
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.0.load(Relaxed)
+    }
+}
+
+/// A holder's claim on its bytes.
+pub(super) struct Guard {
+    counter: Arc<AtomicUsize>,
+    bytes: usize,
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        self.counter.fetch_sub(self.bytes, Relaxed);
+    }
+}
+
+/// What one reading says.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Reading {
+    /// The page's bytes: the count less the holders, the outside bytes and the base.
+    pub real: usize,
+    /// The same with the rise of `under` that is not settled yet left out: what the cut and
+    /// the paint's room count against, so that a transient cannot cut.
+    pub eff: usize,
+    /// What the estimate says the page made ([`Engine::made`]).
+    pub made: usize,
+    /// What the reading holds beyond `made`, and what the alarm asks a cut for, both as of the
+    /// last settled reading unless they fell since.
+    pub under: usize,
+}
 
 /// What the check keeps for the current document.
 #[derive(Default)]
 pub(super) struct Measured {
-    /// The heap's reading, less the bytes outside the page, when the document was started:
-    /// what the page's bytes are counted from. `None` without a hook.
+    /// The reading's own bytes when the document was started: what the page's bytes are
+    /// counted from. Lowered when the reading falls below it (an old page's late drops), never
+    /// raised. `None` without a hook, or before a document starts.
     pub base: Option<usize>,
-    /// Bytes outside the page the reading includes now: the strip cache and the keyboard
-    /// (`Browser` sets it before each tick).
-    pub outside: usize,
+    /// Bytes outside the page the reading includes now: the strip cache (`Raster`) and the
+    /// keyboard (`Browser` sets the latter before each tick).
+    pub strips: usize,
+    pub keyboard: usize,
+    /// Bytes the engine keeps for itself and the page does not own: deliveries held until the
+    /// first cut.
+    pub held: Holder,
+    /// What the `Net` and the store hold now (`Net::held_bytes`, `BlobStore::held_bytes`),
+    /// sampled when a tick's queues were drained. The net's are transient (bodies queued, not
+    /// yet delivered).
+    pub net_held: usize,
+    pub store_held: usize,
+    /// The host's requests in flight (the connection charge counts them).
+    pub host_requests: usize,
+    /// Something was delivered or decoded in this tick: its bytes are not settled yet.
+    pub active: bool,
+    /// `under` as of the last settled reading (rising only then), and what the alarm asked of
+    /// a cut by the same rule.
+    pub under: usize,
+    pub alarm_cut: usize,
+    /// The last reading's `under` and alarm bytes, raw: a check is due when they rose past
+    /// `checked`, the raw figure the last check was made at.
+    pub raw: usize,
+    pub checked: usize,
+    /// `under` and the alarm's bytes at the last cut check: a check is due again when they rise
+    /// past it.
+    pub walked: usize,
     /// The page's bytes, the estimate's growth and the image charge when the last layout was
     /// allowed: what that layout then added beyond its estimate is its surprise.
     pub before: Option<(usize, usize, usize)>,
     /// What layouts on this page added beyond their estimate: the latest, or half the one
-    /// before, whichever is more. The headroom for the next.
+    /// before, whichever is more.
     pub surprise: usize,
-    /// The page's level (its bytes plus what the estimate says the next layout adds) that the
-    /// last check over the budget left it at, cut or not: a later cut takes only what the level
-    /// grows past it, so bytes a cut cannot give back (other tasks, scripts, caches) never empty
-    /// the page. Cleared once the bytes are within the budget again.
-    pub cut_at: Option<usize>,
+    /// What the recent renders allocated above the larger of their start and end, decaying as
+    /// the surprise does. `None` before the first render.
+    pub paint: Option<usize>,
+    /// The last check was over and found nothing left to cut: paints go ahead.
+    pub exhausted: bool,
+    /// What the last cut was made from (the layout's cost, the tree's size, the budget): the
+    /// same again means that cut changed nothing.
+    pub last_cut: Option<(usize, usize, usize)>,
+    /// The alarm now.
+    pub alarm: HeapAlarm,
+    /// The count when the paint in progress started.
+    pub paint_start: Option<usize>,
     /// The scripts' room was bound by the measured bytes on this page (logged once).
     pub clamped: bool,
+    /// The alarm's internal line cannot be reached by a cut (logged once).
+    pub internal_logged: bool,
     /// Cuts made on this page, by either layer: a cut after a layout is laid out again.
     pub cuts: u32,
 }
 
 impl Measured {
-    /// Room kept for the next step.
-    pub fn headroom(&self) -> usize {
-        HEADROOM.max(self.surprise)
+    /// Room kept for the paint: the recent renders' peak above their start and end, and before
+    /// the first render the last layout's surprise (what the layout made beyond its estimate is
+    /// what the paint will draw), never below the floor. Never `under`: stuck bytes are in
+    /// `under` already.
+    pub fn paint_headroom(&self) -> usize {
+        HEADROOM.max(self.paint.unwrap_or(self.surprise))
     }
 
-    /// The bytes a cut should give back when the page's bytes `real` plus `pending` (and the
-    /// headroom) pass `page_heap`: the overshoot, but after a check over the budget only what
-    /// the level grew since. 0 while they fit, or while nothing grew.
-    pub fn excess(&self, real: usize, pending: usize, page_heap: usize) -> usize {
-        let level = real + pending;
-        let over = (level + self.headroom()).saturating_sub(page_heap);
-        match self.cut_at {
-            Some(at) => over.min(level.saturating_sub(at)),
-            None => over,
-        }
+    /// A render allocated `sample` bytes above the larger of its start and end.
+    pub fn painted(&mut self, sample: usize) {
+        self.paint = Some(sample.max(self.paint.unwrap_or(0) / 2));
     }
 
-    /// Note the bytes after a check that found the page within its budget, or after a cut.
-    pub fn settle(&mut self, real: usize, page_heap: usize) {
-        if real + self.headroom() <= page_heap {
-            self.cut_at = None;
-        }
+    /// Bytes outside the page the reading includes.
+    pub fn outside(&self) -> usize {
+        self.strips + self.keyboard
+    }
+
+    /// The scripts and the cut take this much off the room: `under` as of the last settled
+    /// reading.
+    pub fn settled_under(&self) -> usize {
+        self.under + self.alarm_cut
+    }
+
+    /// The layout's budget by the measured bytes: the layout, the page's other made terms
+    /// (`others`: rules, images, the script charge, the live JS bytes, the connections), what
+    /// the estimate misses (`eff − made`, as of the last settled reading; negative when it
+    /// over-charges, which then holds the paint) and the paint's room, within `page_heap`.
+    /// Bytes against bytes: the estimate's reserves, slack and claim, which are not bytes yet,
+    /// bind its own budget and are not taken a second time here.
+    pub(super) fn budget(&self, page_heap: usize, r: &Reading, others: usize) -> usize {
+        let room =
+            page_heap as i128 + r.made as i128 - (self.paint_headroom() + r.eff + others) as i128;
+        room.max(0) as usize
     }
 
     /// A layout finished with the page at `real` bytes and `images` charged for images: note
@@ -77,14 +182,156 @@ impl Measured {
     }
 }
 
-/// The share of a layout estimated at `cost` that gives back `excess` of the page's `real`
-/// bytes, if layout holds its share of them.
-pub(super) fn keep(cost: usize, excess: usize, real: usize) -> usize {
-    if real == 0 {
-        return cost;
+impl Engine {
+    /// What the estimate says the page made, in one definition for every read site: the style
+    /// rules, the decoded images, the layout as the last check charged it, the scripts' charge
+    /// and the live JS bytes. At a check this is the ledger plus the live JS bytes; between
+    /// checks (host calls, event dispatch) it moves with the facade's running terms. Reserves,
+    /// slack, claim, the typing bound, the note's room and the connection charge are never in
+    /// it: they are not bytes yet.
+    pub(super) fn made(&self) -> usize {
+        self.rules + self.images + self.js.dom.laid + self.js.dom.charge() + self.meter.used()
     }
-    let keep = 1.0 - (excess as f64 / real as f64).min(1.0);
-    (cost as f64 * keep) as usize
+
+    /// The reading's own bytes: the count, less what holders report and the bytes outside the
+    /// page, plus the device allocator's cost per block. `None` without a hook.
+    pub(super) fn own_bytes(&self) -> Option<usize> {
+        let hooks = self.config.heap?;
+        self.refresh_model();
+        let h = &self.heap;
+        let held = h.held.bytes() + h.net_held + h.store_held;
+        let used = (hooks.used)()
+            .saturating_sub(held)
+            .saturating_sub(h.outside());
+        Some(used + (hooks.blocks)() * self.config.limits.block_cost)
+    }
+
+    /// The reading now (None without a hook or a document started): the page's bytes against
+    /// what it made, with `under` updated by the rule that it rises only at a settled reading.
+    /// A rise that is not settled yet marks the page dirty, so the next tick looks again.
+    pub(super) fn measure(&mut self) -> Option<Reading> {
+        let own = self.own_bytes()?;
+        let internal = (self.config.heap?.internal)();
+        let base = self.heap.base.as_mut()?;
+        // The old page's late drops: what the page is counted from only goes down.
+        *base = (*base).min(own);
+        let real = own.saturating_sub(*base + DOC_FIXED);
+        let made = self.made();
+        let raw = real.saturating_sub(made);
+        let alarm = self.alarm_cut(internal);
+        let h = &mut self.heap;
+        let settled = !h.active && h.net_held == 0;
+        if settled || raw <= h.under {
+            h.under = raw;
+        }
+        if settled || alarm <= h.alarm_cut {
+            h.alarm_cut = alarm;
+        }
+        // What a cut charged for is charged for no more once it falls.
+        h.walked = h.walked.min(h.under + h.alarm_cut);
+        h.raw = raw + alarm;
+        if h.raw > h.checked {
+            self.dirty = true;
+        }
+        let under = self.heap.settled_under();
+        Some(Reading {
+            real,
+            eff: real.min(made + self.heap.under),
+            made,
+            under,
+        })
+    }
+
+    /// The bytes a cut should take for the alarm's hard line (0 when there is none, or a cut
+    /// cannot help): a PSRAM line by its deficit, an internal line by its deficit if the page's
+    /// internal bytes can reach it, else not at all.
+    fn alarm_cut(&mut self, internal: usize) -> usize {
+        let Some(alarm) = self.config.heap_alarm else {
+            return 0;
+        };
+        let now = alarm();
+        if std::mem::replace(&mut self.heap.alarm, now) != now && now != HeapAlarm::Ok {
+            self.logs.push(LogLine::new(
+                LogLevel::Warn,
+                format!("heap alarm {now:?}: growth refused"),
+            ));
+        }
+        match now {
+            HeapAlarm::Hard {
+                capability: Capability::Psram,
+                deficit,
+            } => deficit,
+            HeapAlarm::Hard {
+                capability: Capability::Internal,
+                deficit,
+            } => {
+                if deficit <= internal {
+                    deficit
+                } else {
+                    if !std::mem::replace(&mut self.heap.internal_logged, true) {
+                        self.logs.push(LogLine::new(
+                            LogLevel::Warn,
+                            format!(
+                                "internal RAM {} KB under its line, the page holds {} KB of it: not cut, growth refused",
+                                deficit >> 10,
+                                internal >> 10
+                            ),
+                        ));
+                    }
+                    0
+                }
+            }
+            _ => 0,
+        }
+    }
+
+    /// Growth is refused (subresource starts, prefetch, script writes) while the alarm is below
+    /// a line: at once, and until it clears.
+    pub(super) fn growth_refused(&self) -> bool {
+        self.heap.alarm != HeapAlarm::Ok
+    }
+
+    /// Whether the check should cut now: `under` (and the alarm's bytes) rose past what the
+    /// last cut check charged, or the paint would not fit beside the page and a cut can still
+    /// help.
+    pub(super) fn needs_cut(&self, r: &Reading) -> bool {
+        let page_heap = self.config.limits.page_heap;
+        r.under > self.heap.walked
+            || (!self.heap.exhausted && r.eff + self.heap.paint_headroom() > page_heap)
+    }
+
+    /// Before a paint: whether it goes ahead, the page and the paint's headroom fitting
+    /// together (or a cut having nothing left to give). If not, the paint waits and the page is
+    /// checked again. If so, the peak is kept until [`painted`](Self::painted).
+    pub(super) fn paint_gate(&mut self) -> bool {
+        let Some(r) = self.measure() else {
+            return true;
+        };
+        let fits = r.real + self.heap.paint_headroom() <= self.config.limits.page_heap;
+        if !fits && !self.heap.exhausted {
+            self.dirty = true;
+            return false;
+        }
+        if let Some(hooks) = self.config.heap {
+            self.heap.paint_start = Some((hooks.used)());
+            (hooks.track_peak)(true);
+        }
+        true
+    }
+
+    /// After a paint that `paint_gate` let through: what it allocated and gave back, if it drew
+    /// anything (`drew`).
+    pub(super) fn painted(&mut self, drew: bool) {
+        let (Some(start), Some(hooks)) = (self.heap.paint_start.take(), self.config.heap) else {
+            return;
+        };
+        let end = (hooks.used)();
+        let peak = (hooks.peak)();
+        (hooks.track_peak)(false);
+        if drew {
+            self.heap.painted(peak.saturating_sub(start.max(end)));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -94,39 +341,47 @@ mod tests {
     const MB: usize = 1 << 20;
 
     #[test]
-    fn the_excess_is_only_the_growth_after_a_cut() {
-        let mut m = Measured::default();
-        assert_eq!(m.excess(MB, 0, 9 * MB), 0);
-        let over = m.excess(10 * MB, 0, 9 * MB);
-        assert_eq!(over, MB + HEADROOM);
-        // A check at 10 MB that freed nothing: nothing more to give back.
-        m.cut_at = Some(10 * MB);
-        assert_eq!(m.excess(10 * MB, 0, 9 * MB), 0);
-        // The page grew 100 KB since: that much.
-        assert_eq!(m.excess(10 * MB + (100 << 10), 0, 9 * MB), 100 << 10);
-        // A layout to come counts as growth before its bytes are made.
-        assert_eq!(m.excess(10 * MB, 300 << 10, 9 * MB), 300 << 10);
-        // Back within the budget: the next overshoot counts whole again.
-        m.settle(4 * MB, 9 * MB);
-        assert_eq!(m.cut_at, None);
+    fn a_guard_adds_on_creation_and_subtracts_once_on_drop() {
+        let holder = Holder::default();
+        let a = holder.hold(100);
+        let b = holder.hold(50);
+        assert_eq!(holder.bytes(), 150);
+        drop(a);
+        assert_eq!(holder.bytes(), 50);
+        drop(b);
+        assert_eq!(holder.bytes(), 0);
     }
 
     #[test]
-    fn the_headroom_follows_recent_surprises() {
+    fn the_paint_headroom_follows_recent_renders_and_never_falls_below_the_floor() {
         let mut m = Measured::default();
-        assert_eq!(m.headroom(), HEADROOM);
+        // Before the first render: the last layout's surprise.
+        assert_eq!(m.paint_headroom(), HEADROOM);
         m.before = Some((MB, 100 << 10, 0));
         m.laid_out(3 * MB, 0);
-        assert_eq!(m.headroom(), 2 * MB - (100 << 10));
+        assert_eq!(m.paint_headroom(), 2 * MB - (100 << 10));
+        // After a render: what it allocated, not the surprise.
+        m.painted(MB);
+        assert_eq!(m.paint_headroom(), MB);
+        m.painted(0);
+        assert_eq!(m.paint_headroom(), HEADROOM.max(MB / 2));
+        m.painted(0);
+        m.painted(0);
+        m.painted(0);
+        assert_eq!(m.paint_headroom(), HEADROOM);
+    }
+
+    #[test]
+    fn the_surprise_follows_layouts_beyond_their_estimate() {
+        let mut m = Measured {
+            before: Some((MB, 100 << 10, 0)),
+            ..Measured::default()
+        };
+        m.laid_out(3 * MB, 0);
+        assert_eq!(m.surprise, 2 * MB - (100 << 10));
         // Images decoded meanwhile are not a surprise; the old one decays.
         m.before = Some((3 * MB, 0, 0));
         m.laid_out(4 * MB, MB);
         assert_eq!(m.surprise, (2 * MB - (100 << 10)) / 2);
-    }
-
-    #[test]
-    fn keep_gives_back_the_layouts_share() {
-        assert_eq!(keep(1000, MB, 4 * MB), 750);
-        assert_eq!(keep(1000, 8 * MB, 4 * MB), 0);
     }
 }

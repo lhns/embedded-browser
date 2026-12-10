@@ -6,7 +6,7 @@ use super::damage::{Bounds, border_rect, box_owner, collect_bounds};
 use super::input::is_control;
 use super::load::image_cost;
 use super::render::{fixed_boxes, in_fixed};
-use super::{Engine, lock, measured};
+use super::{Engine, lock};
 use crate::cost;
 use crate::dom::{self};
 use crate::phase::{Phase, timed};
@@ -143,45 +143,36 @@ impl Engine {
     }
 
     /// After a layout, before anything is painted: a layout that made more than its estimate
-    /// said is cut now and laid out again (ADR 0026), for a few rounds at most. Painting adds
-    /// to what layout made, so the headroom stays free for it.
+    /// said (or whose paint would not fit beside the page) is cut now and laid out again (ADR
+    /// 0030), for a few rounds at most. The paint adds to what layout made, so its headroom
+    /// stays free.
     fn measure_layout(&mut self, now: f64) {
-        let page_heap = self.config.limits.page_heap;
-        let Some(mut real) = self.page_bytes() else {
+        let Some(mut r) = self.measure() else {
             return;
         };
-        self.heap.laid_out(real, self.images);
+        self.heap.laid_out(r.real, self.images);
         for _ in 0..MEASURED_ROUNDS {
-            if self.heap.excess(real, 0, page_heap) == 0 {
-                return;
+            if !self.needs_cut(&r) {
+                break;
             }
             let cuts = self.heap.cuts;
             if !timed(Phase::Cut, || self.fit_page()) {
-                return;
+                break;
             }
-            // Nothing cut (the check noted the level), or the cut waits for a collection: stop
-            // here. A cut is always laid out before anything is painted: paint walks the
-            // layout's children.
+            // Nothing cut (the check found nothing left to give back): stop here. A cut is
+            // always laid out before anything is painted: paint walks the layout's children.
             if self.heap.cuts == cuts {
-                return;
+                break;
             }
             let Some(doc) = self.doc.as_mut() else { return };
             timed(Phase::Layout, || doc.resolve(now));
-            let Some(after) = self.page_bytes() else {
+            let Some(after) = self.measure() else {
                 return;
             };
-            self.heap.laid_out(after, self.images);
-            if after >= real {
-                // The cut freed nothing: what is over is not the layout's. Later cuts take only
-                // what the page grows past this.
-                self.heap.cut_at = Some(after);
-                return;
-            }
-            // It freed bytes: the next round may take the rest of the overshoot.
-            self.heap.cut_at = None;
-            real = after;
+            self.heap.laid_out(after.real, self.images);
+            r = after;
         }
-        self.heap.cut_at = Some(real);
+        self.heap.checked = self.heap.raw;
     }
 
     /// Cut the styled page where its layout would pass the budget, and update the ledger. The
@@ -190,17 +181,21 @@ impl Engine {
     fn fit_page(&mut self) -> bool {
         let now = self.now_ms();
         let page_heap = self.config.limits.page_heap;
-        // The page's measured bytes (ADR 0026), read once per check.
-        let real = self.page_bytes();
+        // The page's measured bytes (ADR 0030), read once per check.
+        let reading = self.measure();
+        self.heap.checked = self.heap.raw;
         let typed = self.typing_due();
+        // Whether the measured bytes rose past what the last check charged, or the paint would
+        // not fit: a check walks the tree for it.
+        let over = reading.as_ref().is_some_and(|r| self.needs_cut(r));
+        let connections = self.connection_charge();
         let (Some(doc), Some(cut)) = (self.doc.as_mut(), self.cut.as_mut()) else {
             return true;
         };
         let first = !cut.styled;
         // What is shown changes only with layout-relevant damage (a display, text or tree change,
         // a late stylesheet) or a delivery (which sets `full`): skip the walk otherwise, unless
-        // the measured bytes are over by what a cut can still give back.
-        let over = real.is_some_and(|r| self.heap.excess(r, 0, page_heap) > 0);
+        // the measured bytes rose past what the last check charged, or the paint would not fit.
         if !first && !self.full && !over && !typed && !cost::layout_may_change(doc) {
             return true;
         }
@@ -220,7 +215,7 @@ impl Engine {
         } else if idle {
             // Saturating: one image's cost can be `usize::MAX` (a WebP canvas past the range).
             let held = (self.held.iter())
-                .filter_map(|(_, _, r)| image_cost(&r.body, &self.config.limits))
+                .filter_map(|(_, _, r, _)| image_cost(&r.body, &self.config.limits))
                 .fold(0usize, usize::saturating_add);
             held.min(cost::image_reserve(self.config.limits.page_heap))
         } else {
@@ -241,7 +236,8 @@ impl Engine {
         } else {
             0
         };
-        let fixed = self.rules + self.images + reserve + self.js.reserve + js_claim + charge;
+        let fixed =
+            self.rules + self.images + reserve + self.js.reserve + js_claim + charge + connections;
         let mut budget = page_heap.saturating_sub(fixed);
         // Node slots: the parse's, plus those scripts' nodes took beyond it.
         let slots = cut.nodes + self.js.dom.slab_extra;
@@ -250,30 +246,27 @@ impl Engine {
         let cost = laid + cost::slab_cost(slots, cut.nodes, doc);
         // `find_cut` charges the emptied slots; the spare ones are taken off its room.
         let spare = cost::slab_spare(slots, cut.nodes);
-        // The measured check (ADR 0026): the page's bytes now, plus what the estimate says this
-        // layout adds to what it charged so far, plus headroom, within `page_heap`. Over it, the
-        // cut gives back the layout's share of the overshoot (`measured::keep`); after a check
-        // over it, only what this level (bytes and layout to come) grew since
-        // (`Measured::excess`). The growth is counted from what the estimate charged so far (on
-        // the first check the parse's bound, which holds the parsed tree), so the tree the bytes
-        // hold already is not counted twice.
-        let mut measured = None;
-        let mut over_by = None;
-        if let Some(real) = real {
+        // The measured check (ADR 0030): the layout must fit beside what the page holds besides
+        // it (its bytes, `under` as of the last settled reading) and the room for its paint,
+        // within `page_heap` (`measured_budget`). Bytes against bytes: the estimate's reserves
+        // and slack bind its own budget above, and are not taken a second time here.
+        let others = self.rules + self.images + charge + js_live + connections;
+        let measured_budget = reading
+            .as_ref()
+            .map(|r| self.heap.budget(page_heap, r, others));
+        let loss = measured_budget.is_some_and(|m| m < budget);
+        if let Some(m) = measured_budget {
+            budget = budget.min(m);
+        }
+        // Below a hard line of the board's alarm the page gives up the deficit, as if it were
+        // over its budget by as much.
+        if reading.is_some() && self.heap.alarm_cut > 0 {
+            budget = budget.min(cost.saturating_sub(self.heap.alarm_cut));
+        }
+        if let Some(r) = &reading {
             let held = self.ledger + js_live;
             let after = self.rules + self.images + charge + cost + js_live;
-            let pending = after.saturating_sub(held);
-            self.heap.before = Some((real, pending, self.images));
-            self.heap.settle(real + pending, page_heap);
-            let excess = self.heap.excess(real, pending, page_heap);
-            if excess > 0 {
-                over_by = Some((real, held));
-                let limit = measured::keep(cost, excess, real + pending) + spare;
-                if limit < budget {
-                    budget = limit;
-                    measured = Some((real, pending, held));
-                }
-            }
+            self.heap.before = Some((r.real, after.saturating_sub(held), self.images));
         }
         // Room for the note a cut appends, so that the next check does not cut the note itself.
         let room = budget.saturating_sub(cost::NOTE).saturating_sub(spare);
@@ -336,23 +329,32 @@ impl Engine {
                     .flatten(),
             );
         }
+        // The same situation cut once already (a page down to its note, which costs more styled
+        // than made): cutting again changes nothing, so nothing is left to give back.
+        let situation = (cost, doc.tree().len(), budget);
+        if loss && self.heap.last_cut == Some(situation) {
+            at = None;
+        }
         // The note: with the input bytes shown, unless scripts ran (their nodes take slots in
         // any order, so a slot no longer maps to the bytes parsed before it).
         let mut note = parse_stopped.map(Some);
-        if let (Some(_), Some((real, pending, held))) = (&at, measured) {
-            // Logged once per cut it makes; the next takes only what the page grows after it.
+        if let (Some(_), Some(r)) = (&at, &reading)
+            && r.under > 0
+        {
+            // Logged once per cut it makes.
             self.logs.push(LogLine::new(
                 LogLevel::Warn,
                 format!(
-                    "page over its heap budget by measurement: {} KB held, {} KB more estimated, {} KB charged",
-                    real >> 10,
-                    pending >> 10,
-                    held >> 10
+                    "page over its heap budget by measurement: {} KB held, {} KB charged, {} KB not counted",
+                    r.real >> 10,
+                    r.made >> 10,
+                    r.under >> 10
                 ),
             ));
         }
         if let Some(at) = &at {
             self.heap.cuts += 1;
+            self.heap.last_cut = Some(situation);
             let figure = (!self.js.ran).then(|| {
                 // Input bytes before the chunk that created the node: slab slots follow
                 // creation, counted from the document node's.
@@ -404,11 +406,12 @@ impl Engine {
             cost
         };
         self.ledger += laid;
-        // Over by measurement, cut or not: later checks take only what the page's level grows
-        // past where this one left it (its bytes and what the estimate says its layout adds).
-        if let Some((real, held)) = over_by {
-            let pending = (self.ledger + js_live).saturating_sub(held);
-            self.heap.cut_at = Some(real + pending);
+        // Later checks cut again only when `under` rises past what this one charged; a paint is
+        // held until a check that is still over finds nothing left to cut.
+        if let Some(r) = &reading {
+            self.heap.walked = r.under;
+            self.heap.exhausted =
+                at.is_none() && r.eff + self.heap.paint_headroom() > self.config.limits.page_heap;
         }
         #[cfg(test)]
         {
@@ -431,8 +434,9 @@ impl Engine {
         st.settled_at = st.changes;
         if first {
             cut.styled = true;
-            for (url, handler, response) in std::mem::take(&mut self.held) {
+            for (url, handler, response, guard) in std::mem::take(&mut self.held) {
                 self.deliver(&url, handler, Ok(response));
+                drop(guard);
             }
         }
         true

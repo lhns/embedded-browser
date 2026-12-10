@@ -13,7 +13,7 @@
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::io::{self, Read, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -83,6 +83,37 @@ struct Shared {
     room: Condvar,
     /// The `EspNet` is gone: stream threads stop.
     closed: AtomicBool,
+    /// Bytes the workers hold for responses they are still reading (`Net::held_bytes`).
+    inflight: AtomicUsize,
+}
+
+/// A worker's response buffer as `Shared::inflight` counts it: the capacity it holds now, until
+/// the result is queued (the worker drops this after `finish`, so no byte is in neither place).
+struct Tally<'a> {
+    total: &'a AtomicUsize,
+    held: usize,
+}
+
+impl<'a> Tally<'a> {
+    fn new(total: &'a AtomicUsize) -> Self {
+        Self { total, held: 0 }
+    }
+
+    /// The buffer now has room for `capacity` bytes.
+    fn set(&mut self, capacity: usize) {
+        if capacity >= self.held {
+            self.total.fetch_add(capacity - self.held, Ordering::Relaxed);
+        } else {
+            self.total.fetch_sub(self.held - capacity, Ordering::Relaxed);
+        }
+        self.held = capacity;
+    }
+}
+
+impl Drop for Tally<'_> {
+    fn drop(&mut self) {
+        self.total.fetch_sub(self.held, Ordering::Relaxed);
+    }
 }
 
 impl EspNet {
@@ -93,6 +124,7 @@ impl EspNet {
             streams: Mutex::new(Streams::new(config.max_streams)),
             room: Condvar::new(),
             closed: AtomicBool::new(false),
+            inflight: AtomicUsize::new(0),
         });
         let config_copy = config.clone();
         for i in 0..config.workers.max(1) {
@@ -155,6 +187,16 @@ impl Net for EspNet {
     /// A request in flight runs to its end; its completion is dropped.
     fn cancel(&mut self, id: ReqId) {
         self.state().cancel(id);
+    }
+
+    /// What the engine's reading leaves out: bodies read so far by the workers, results waiting
+    /// to be polled and the streams' queues.
+    fn held_bytes(&self) -> usize {
+        self.shared.inflight.load(Ordering::Relaxed)
+            + self
+                .state()
+                .done_bytes(|r| r.as_ref().map_or(0, |r| r.body.len()))
+            + self.shared.streams().queued_bytes()
     }
 
     fn open(&mut self, request: Request, kind: StreamKind) -> Option<ReqId> {
@@ -483,8 +525,15 @@ fn worker(shared: &Shared, config: &EspNetConfig) {
                 state = shared.wake.wait(state).unwrap_or_else(|e| e.into_inner());
             }
         };
-        let result = http(&request, config, &Budget::new(config.deadline, cancel));
+        let mut tally = Tally::new(&shared.inflight);
+        let result = http(
+            &request,
+            config,
+            &Budget::new(config.deadline, cancel),
+            &mut tally,
+        );
         shared.state().finish(id, result);
+        drop(tally);
     }
 }
 
@@ -510,7 +559,12 @@ fn refuse_private(request: &Request) -> Result<(), NetError> {
 
 /// One request. Redirects are the core's to follow (it owns the cookie jar), so a `3xx` with
 /// a `Location` comes back as it is, without its body.
-fn http(request: &Request, config: &EspNetConfig, budget: &Budget) -> Result<Response, NetError> {
+fn http(
+    request: &Request,
+    config: &EspNetConfig,
+    budget: &Budget,
+    tally: &mut Tally,
+) -> Result<Response, NetError> {
     refuse_private(request)?;
     let mut client = Client::new(config.timeout)?;
     // Accept-Encoding and Cookie come from the core in `request.headers`; it decodes the body.
@@ -545,6 +599,7 @@ fn http(request: &Request, config: &EspNetConfig, budget: &Budget) -> Result<Res
     }
     let mut data =
         limits::with_capacity(declared.unwrap_or(0).min(request.max_bytes)).map_err(oom)?;
+    tally.set(data.capacity());
     let mut buf = [0u8; 1024];
     loop {
         budget.check().map_err(stopped)?;
@@ -559,12 +614,14 @@ fn http(request: &Request, config: &EspNetConfig, budget: &Budget) -> Result<Res
             // Keep what fits and drop the connection (`Client`'s `Drop`) with the rest unread.
             let room = request.max_bytes - data.len();
             limits::reserve(&mut data, room).map_err(oom)?;
+            tally.set(data.capacity());
             data.extend_from_slice(&buf[..room]);
             response.body = data;
             response.truncated = true;
             return Ok(response);
         }
         limits::reserve(&mut data, n).map_err(oom)?;
+        tally.set(data.capacity());
         data.extend_from_slice(&buf[..n]);
     }
     // The connection closed before the declared length: an error, not a short page (the

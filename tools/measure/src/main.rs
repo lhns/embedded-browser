@@ -25,6 +25,8 @@ mod alloc;
 mod attr;
 mod engine;
 mod fit;
+#[cfg(test)]
+mod flat;
 mod gen_pages;
 #[cfg(feature = "ha-fit")]
 mod ha_fit;
@@ -109,7 +111,7 @@ fn speed(only: &[String]) {
         .zip(&html)
         .map(|(&&(name, tap), html)| Page { name, html, tap })
         .collect();
-    bench::run(&pages, Some(alloc::used), &mut |line| println!("{line}"));
+    bench::run(&pages, Some(alloc::hooks()), &mut |line| println!("{line}"));
 }
 
 /// Positional page arguments, or the corpus plus any fetched pages.
@@ -164,6 +166,10 @@ mod tests {
 
     /// The phase tag is process-global, so tests that load pages or check counters run one at a time.
     static SERIAL: Mutex<()> = Mutex::new(());
+
+    pub(crate) fn serial() -> std::sync::MutexGuard<'static, ()> {
+        SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     fn page(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))

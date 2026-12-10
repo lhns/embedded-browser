@@ -8,7 +8,7 @@ use blitz_traits::navigation::NavigationOptions;
 
 use super::input::{path_of, synthetic};
 use super::load::decode_data_url;
-use super::{Engine, Queue, lock, measured};
+use super::{Engine, Queue, lock};
 use crate::cost;
 use crate::dom::{self, DomFacade, EngineNet, HostIo, JsPage};
 use crate::events::{DomEvent, EventKind, NodeHandle};
@@ -92,28 +92,32 @@ impl Engine {
             cost::note_room(self.js.dom.laid_glyphs)
         };
         let page_heap = self.config.limits.page_heap;
-        let room =
-            page_heap.saturating_sub(self.css_reserve + self.js.reserve + rest + note + self.typed);
-        // The measured check (ADR 0026): bytes the page holds past the budget (less the fixed
-        // headroom) come off the room the estimate leaves, and so off the script engine's limit.
-        match self.page_bytes() {
-            Some(real) => {
-                let over = (real + measured::HEADROOM).saturating_sub(page_heap);
-                if over > 0 && !self.heap.clamped {
-                    self.heap.clamped = true;
-                    self.logs.push(LogLine::new(
-                        LogLevel::Warn,
-                        format!(
-                            "script room bound by measurement: {} KB held, {} KB over",
-                            real >> 10,
-                            over >> 10
-                        ),
-                    ));
-                }
-                room.saturating_sub(over)
-            }
-            None => room,
+        let room = page_heap.saturating_sub(
+            self.css_reserve
+                + self.js.reserve
+                + rest
+                + note
+                + self.typed
+                + self.connection_charge(),
+        );
+        // The measured check (ADR 0030): what the page holds beyond what the estimate says it
+        // made comes off the room, as of the last settled reading, so a transient never refuses
+        // a write; and while the board's alarm is below a line, no write is taken.
+        let under = self.measure().map_or(0, |r| r.under);
+        if under > 0 && !self.heap.clamped {
+            self.heap.clamped = true;
+            self.logs.push(LogLine::new(
+                LogLevel::Warn,
+                format!(
+                    "script room bound by measurement: {} KB under-counted",
+                    under >> 10
+                ),
+            ));
         }
+        if self.growth_refused() {
+            return 0;
+        }
+        room.saturating_sub(under)
     }
 
     /// Call the host with the document. Returns `None` without a document.
