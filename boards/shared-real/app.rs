@@ -28,6 +28,14 @@ use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 use esp_idf_svc::sys;
 use esp_idf_svc::wifi::{BlockingWifi, ClientConfiguration, Configuration, EspWifi};
 
+// The engine's own bytes, counted (ADR 0030): blocks below the always-internal size sit in
+// internal RAM, which `Config::heap_alarm` watches.
+embedded_browser::counting_allocator!(
+    heap_hooks,
+    std::alloc::System,
+    sys::CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL as usize
+);
+
 /// Shown when NVS has no `url`: a LAN page by its mDNS name over plain HTTP.
 const DEFAULT_URL: &str = "http://homeassistant.local:8123/";
 
@@ -82,8 +90,12 @@ pub fn run(mut board: Board) -> ! {
         .ok();
     let mounted = mount_store(Some(SD), "storage");
     board.config.time_zone = settings.time_zone.clone();
-    // The page budget is also checked against the heap's bytes (ADR 0026).
-    board.config.heap_used = Some(embedded_browser_esp::heap_used);
+    // The page budget is also checked against the engine's bytes (ADR 0030), and the board's
+    // free sizes by capability.
+    board.config.heap = Some(heap_hooks());
+    board.config.heap_alarm = Some(embedded_browser_esp::heap_alarm);
+    board.config.limits.block_cost = embedded_browser_esp::BLOCK_COST;
+    board.config.limits.connection_bytes = embedded_browser_esp::CONNECTION_BYTES;
     set_libc_time_zone(&settings.time_zone);
     // Kept for the whole run: dropping it stops Wi-Fi.
     let _wifi = match &settings.wifi {

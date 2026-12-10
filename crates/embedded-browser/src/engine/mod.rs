@@ -694,6 +694,15 @@ impl Engine {
         self.typed
     }
 
+    /// The page's bytes by the board's reading and what the estimate says it made, without
+    /// touching the check's state (feature `alloc-tag`, for `tools/measure`'s flatness test).
+    #[cfg(feature = "alloc-tag")]
+    pub fn measured_bytes(&self) -> Option<(usize, usize)> {
+        let own = self.own_bytes()?;
+        let base = self.heap.base?.min(own);
+        Some((own.saturating_sub(base + measured::DOC_FIXED), self.made()))
+    }
+
     /// The bytes the engine reports as its own (held images), for the holders' tests.
     #[cfg(test)]
     pub fn held_by_the_engine(&self) -> usize {

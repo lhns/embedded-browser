@@ -141,3 +141,11 @@ Branch `alloc-count-bench` (draft PR #171, not for merge): `boards/count_alloc.r
 3. The QuickJS cancellation gate and the holders' reports, in `tools/measure`.
 4. An ADR superseding the reading part of ADR 0026 and `cut_at`, once the owner has seen this.
 5. The candidate behind the suite, then heap-cap, the page-gap gate and the HA floors.
+
+## Built (ADR 0030): figures measured on the host
+
+- **Scenarios** (`scenario_tests.rs`, a modelled reading): on main S1, S2, S3, S4, S6, S7 and the base test failed and S5 passed; on the new reading all pass.
+- **The cancellation gate** (`crates/embedded-browser-js/tests/count_cancels.rs`): under the counting allocator, eight rounds of JS-only churn and collections: the allocator's change equals `JsMeter`'s to the byte after every round.
+- **heap-cap's hard-cap test** (`measured_cap.rs`) still levels under its cap: measured cuts 1, script room bound 1, refused writes 373.
+- **Flatness** (`tools/measure/src/flat.rs`): real less made across a load and eight scrolls moves within 52 KB (textpage), 78 KB (article), 67 KB (links) and 0.2 KB (dashboard), at a level of 0.15 to 1.0 MB: the renderer's own buffers, made on the first render after the base.
+- **Engine-wide caches across pages:** none. Blitz's font context is made per document (`font_ctx()`), the renderer per page. The keyboard (while shown) holds its own font context and renderer, which `keyboard_bytes` does not count: they show as `under` for as long as it is up.

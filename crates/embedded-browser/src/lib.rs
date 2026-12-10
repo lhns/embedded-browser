@@ -1067,6 +1067,14 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
         self.engine.shadow_counts()
     }
 
+    /// The page's bytes by the board's reading and what the estimate says it made, for
+    /// measurement tools (`None` without `Config::heap`).
+    #[doc(hidden)]
+    #[cfg(feature = "alloc-tag")]
+    pub fn measured_bytes(&self) -> Option<(usize, usize)> {
+        self.engine.measured_bytes()
+    }
+
     /// The page budget's terms now, for measurement tools.
     #[doc(hidden)]
     #[cfg(feature = "alloc-tag")]
