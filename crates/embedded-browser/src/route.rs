@@ -101,6 +101,10 @@ impl<N: Net + ?Sized> Net for RouteNet<'_, N> {
     fn poll_stream(&mut self) -> Option<(ReqId, StreamEvent)> {
         self.net.poll_stream()
     }
+
+    fn held_bytes(&self) -> usize {
+        self.net.held_bytes() + crate::net::queued_bytes(self.routes.done.iter().map(|(_, r)| r))
+    }
 }
 
 impl<N: StoreNet + ?Sized> EngineNet for RouteNet<'_, N> {

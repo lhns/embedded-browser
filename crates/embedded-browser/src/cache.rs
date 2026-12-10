@@ -743,6 +743,10 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
     fn poll_stream(&mut self) -> Option<(ReqId, StreamEvent)> {
         self.net.poll_stream()
     }
+
+    fn held_bytes(&self) -> usize {
+        self.net.held_bytes() + crate::net::queued_bytes(self.cache.local.iter().map(|(_, r)| r))
+    }
 }
 
 impl<N: Net + crate::wire::Jarred, S: BlobStore> crate::dom::StoreNet for CacheNet<'_, N, S> {

@@ -116,6 +116,23 @@ impl Engine {
     pub fn render<P: PanelPixel, E>(
         &mut self,
         pix: &mut Raster<P>,
+        sink: impl FnMut(Rect, &[P::Px]) -> Result<(), E>,
+    ) -> Result<DamageRects, E> {
+        // The paint waits while the page and the paint's own peak do not fit together
+        // (docs/adr/0030): nothing is taken, the damage stays and the page is checked again.
+        self.heap.strips = pix.cache_bytes();
+        if !self.paint_gate() {
+            return Ok(DamageRects::default());
+        }
+        let out = self.render_page(pix, sink);
+        self.heap.strips = pix.cache_bytes();
+        self.painted(out.as_ref().is_ok_and(|d| !d.is_empty()));
+        out
+    }
+
+    fn render_page<P: PanelPixel, E>(
+        &mut self,
+        pix: &mut Raster<P>,
         mut sink: impl FnMut(Rect, &[P::Px]) -> Result<(), E>,
     ) -> Result<DamageRects, E> {
         let mut out = DamageRects::default();

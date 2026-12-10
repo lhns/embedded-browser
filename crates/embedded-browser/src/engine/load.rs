@@ -207,15 +207,15 @@ impl Engine {
         // The renderer's own buffers are the engine's fixed part, not the page's: with the
         // check on, a fresh one is made before the reading is taken (its caches then grow with
         // the page, as its estimate holds).
-        if self.config.heap_used.is_some() {
+        if self.config.heap.is_some() {
             let (w, h) = (self.config.width, self.config.band_height.max(1));
             self.renderer = Some((w, h, super::new_renderer(w, h)));
         }
-        let outside = self.heap.outside;
+        let (strips, keyboard) = (self.heap.strips, self.heap.keyboard);
         self.heap = Default::default();
-        self.heap.outside = outside;
-        self.refresh_model();
-        self.heap.base = self.config.heap_used.map(|f| f().saturating_sub(outside));
+        (self.heap.strips, self.heap.keyboard) = (strips, keyboard);
+        self.sample_held(net);
+        self.heap.base = self.own_bytes();
         let url = request.url.clone();
         self.url = Some(url.clone());
         self.load_status = LoadStatus::Loading;
@@ -299,6 +299,11 @@ impl Engine {
     /// Hand Blitz's queued requests to the `Net`. Returns whether any completed inline
     /// (`data:` URLs, limit rejections).
     pub(super) fn forward_requests(&mut self, net: &mut dyn Net) -> bool {
+        // Below one of the board's lines no subresource starts: the requests wait in the queue
+        // (the alarm is reversible, ADR 0030).
+        if self.growth_refused() {
+            return false;
+        }
         let queued = std::mem::take(&mut *lock(&self.queue));
         let mut delivered = false;
         let limits = self.config.limits.clone();
@@ -333,6 +338,8 @@ impl Engine {
         handler: Box<dyn NetHandler>,
         result: Result<Response, NetError>,
     ) {
+        // Its bytes are in flight until the page's own terms count them.
+        self.heap.active = true;
         let limits = &self.config.limits;
         let response = match result {
             Ok(r) if r.status < 400 => r,
@@ -348,8 +355,13 @@ impl Engine {
                 return handler.bytes(response.url, Bytes::from(placeholder_image()));
             }
             self.ledger += body.len();
-            self.held
-                .push((url.to_owned(), handler, Response { body, ..response }));
+            let guard = self.heap.held.hold(body.len());
+            self.held.push((
+                url.to_owned(),
+                handler,
+                Response { body, ..response },
+                guard,
+            ));
         } else if is_image(&body) {
             let room =
                 (limits.page_heap).saturating_sub(self.ledger + self.css_reserve + self.js_held());
@@ -477,6 +489,10 @@ impl Engine {
         let parsed = parsed.or(truncated.then_some(html.len()));
         self.ledger = cost;
         self.rules = rules;
+        // The parse's bound is what the page made so far: `made` holds it until the first
+        // check charges the layout.
+        self.js.dom.laid = cost.saturating_sub(rules);
+        self.js.dom.laid_at_call = self.js.dom.laid;
         self.images = 0;
         self.image_counts = (0, 0);
         self.css_reserve = reserve;

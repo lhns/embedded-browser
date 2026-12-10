@@ -129,8 +129,8 @@ fn a_reading_that_stays_over_cuts_once_and_keeps_what_fits() {
 /// budget is cut at its first check, before it is laid out, and keeps what fits.
 #[test]
 fn the_first_cut_counts_the_bytes_the_parse_holds() {
-    // As if the parse had taken 8.5 MB: the layout to come would pass 9 MB.
-    let mut html = String::from("<!doctype html><body><p data-bytes=8500000>big</p>");
+    // As if the parse had taken 7.5 MB: the layout to come would pass 9 MB.
+    let mut html = String::from("<!doctype html><body>");
     for i in 0..400 {
         html += &format!(
             "<p>Row {i}: the quick brown fox jumps over the lazy dog, end of row {i}.</p>"
@@ -139,6 +139,7 @@ fn the_first_cut_counts_the_bytes_the_parse_holds() {
     let url = write_page("first", &html);
     let mut b = Browser::new(config(), FileNet::default());
     b.load(&url);
+    model::set_rust(7_500_000);
     settle(&mut b);
     let shown = rows(&mut b);
     assert!((1..400).contains(&shown), "{shown} rows shown");

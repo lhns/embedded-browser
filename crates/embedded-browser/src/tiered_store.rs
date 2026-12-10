@@ -311,6 +311,11 @@ impl BlobStore for TieredStore {
     fn enabled(&self) -> bool {
         self.tiers.iter().any(|t| t.enabled())
     }
+
+    fn held_bytes(&self) -> usize {
+        self.tiers.iter().map(|t| t.held_bytes()).sum::<usize>()
+            + crate::blob::table_bytes(self.located.capacity(), std::mem::size_of::<(u64, u8)>())
+    }
 }
 
 /// A tier's pinned entry without its header.

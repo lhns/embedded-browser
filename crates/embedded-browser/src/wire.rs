@@ -510,6 +510,10 @@ impl<N: Net> Net for WireNet<'_, N> {
             return Some((caller, event));
         }
     }
+
+    fn held_bytes(&self) -> usize {
+        self.net.held_bytes() + crate::net::queued_bytes(self.wire.refused.iter().map(|(_, r)| r))
+    }
 }
 
 #[cfg(test)]

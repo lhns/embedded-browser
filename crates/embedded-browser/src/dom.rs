@@ -72,6 +72,10 @@ impl Streams {
         self.get(id).is_some()
     }
 
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
     pub fn remove(&mut self, id: &ReqId) {
         self.0.retain(|(i, _)| i != id);
     }

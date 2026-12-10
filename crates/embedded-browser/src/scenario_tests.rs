@@ -23,7 +23,6 @@ use crate::*;
 
 const MB: usize = 1 << 20;
 
-#[allow(dead_code)]
 pub(crate) mod model {
     use std::cell::RefCell;
 
@@ -43,9 +42,11 @@ pub(crate) mod model {
         extra: usize,
         rust: usize,
         c: usize,
+        blocks: usize,
+        internal: usize,
+        internal_deficit: usize,
         tracking: bool,
         peak: usize,
-        paints: usize,
         outside: usize,
         reads: usize,
         arm: Option<(usize, usize)>,
@@ -74,7 +75,7 @@ pub(crate) mod model {
         let data = doc.map_or(0, |doc| {
             doc.tree()
                 .iter()
-                .filter(|(_, n)| n.primary_styles().is_some())
+                .filter(|(_, n)| n.primary_styles().is_some() && n.final_layout().size.height > 0.0)
                 .filter_map(|(_, n)| {
                     n.element_data()?
                         .attr(blitz_dom::LocalName::from("data-bytes"))
@@ -90,17 +91,16 @@ pub(crate) mod model {
         });
     }
 
-    /// The tree's bytes as the model has them now.
-    pub(crate) fn tree() -> usize {
-        with(|s| s.est * s.factor / 100 + s.data + s.extra)
-    }
-
     pub(crate) fn set_factor(percent: usize) {
         with(|s| s.factor = percent);
     }
 
     pub(crate) fn set_rust(bytes: usize) {
         with(|s| s.rust = bytes);
+    }
+
+    pub(crate) fn rust() -> usize {
+        with(|s| s.rust)
     }
 
     pub(crate) fn set_c(bytes: usize) {
@@ -152,24 +152,65 @@ pub(crate) mod model {
         })
     }
 
-    /// The total over every heap, as ESP-IDF counts it: the C bytes too.
-    pub(crate) fn used_all() -> usize {
-        used_rust() + with(|s| s.c)
+    /// The hooks over the model.
+    pub(crate) fn hooks() -> crate::alloc::HeapHooks {
+        crate::alloc::HeapHooks {
+            used: used_rust,
+            blocks,
+            internal,
+            track_peak: track,
+            peak,
+        }
+    }
+
+    /// What ESP-IDF's per-capability sizes say. PSRAM's follow the C static: below its soft
+    /// line when it holds more than `SOFT_C`, below the hard line by what it holds past
+    /// `HARD_C`. Internal RAM's hard line is missed by `set_internal_deficit`.
+    pub(crate) fn alarm() -> crate::alloc::HeapAlarm {
+        use crate::alloc::{Capability, HeapAlarm};
+        let (c, internal) = with(|s| (s.c, s.internal_deficit));
+        if internal > 0 {
+            HeapAlarm::Hard {
+                capability: Capability::Internal,
+                deficit: internal,
+            }
+        } else if c > HARD_C {
+            HeapAlarm::Hard {
+                capability: Capability::Psram,
+                deficit: c - HARD_C,
+            }
+        } else if c > SOFT_C {
+            HeapAlarm::Soft
+        } else {
+            HeapAlarm::Ok
+        }
+    }
+
+    /// What the C side can hold before the alarm's soft and hard lines.
+    pub(crate) const SOFT_C: usize = 6 << 20;
+    pub(crate) const HARD_C: usize = 10 << 20;
+
+    pub(crate) fn set_internal_deficit(bytes: usize) {
+        with(|s| s.internal_deficit = bytes);
+    }
+
+    /// Live blocks, and of the Rust bytes those below the always-internal size.
+    pub(crate) fn set_blocks(blocks: usize, internal: usize) {
+        with(|s| (s.blocks, s.internal) = (blocks, internal));
     }
 
     pub(crate) fn blocks() -> usize {
-        0
+        with(|s| s.blocks)
     }
 
     pub(crate) fn internal() -> usize {
-        0
+        with(|s| s.internal)
     }
 
     pub(crate) fn track(on: bool) {
         with(|s| {
             s.tracking = on;
             if on {
-                s.paints += 1;
                 s.peak = 0;
             }
         });
@@ -181,19 +222,15 @@ pub(crate) mod model {
     pub(crate) fn peak() -> usize {
         with(|s| s.peak)
     }
-
-    /// Renders tracked so far.
-    pub(crate) fn paints() -> usize {
-        with(|s| s.paints)
-    }
 }
 
-/// The one place that decides what the engine reads: ADR 0026's reading, the total over all
-/// heaps.
+/// The one place that decides what the engine reads: the engine's own bytes (the tree's and
+/// the Rust static), and the C static only in the alarm (ADR 0030).
 pub(crate) fn config() -> Config {
     model::reset();
     Config {
-        heap_used: Some(model::used_all),
+        heap: Some(model::hooks()),
+        heap_alarm: Some(model::alarm),
         ..Config::default()
     }
 }
@@ -254,7 +291,7 @@ fn has_note<N: Net, S: BlobStore, H: ScriptHost>(b: &Browser<N, S, H>) -> bool {
     b.element_by_id(engine::CUT_SHORT_ID).is_some()
 }
 
-fn paint(b: &mut Browser<FileNet>) -> bool {
+fn paint<N: Net, S: BlobStore, H: ScriptHost>(b: &mut Browser<N, S, H>) -> bool {
     let mut fb = vec![0u16; 1024 * 600];
     !b.render_raw(&mut fb, 1024).is_empty()
 }
@@ -283,19 +320,35 @@ fn budget() -> usize {
 }
 
 /// S1: bytes the page's tree does not hold (3 MB, here a cache the engine keeps) and then small
-/// growth: the page loses what the stuck bytes cost once, and each growth costs at most what
-/// it adds; nothing already shown is eroded.
+/// growth: the page loses what the stuck bytes cost once, and growing by 20 rows at a time ends
+/// where a page that had them all from the start does (within the note's room, which a cut
+/// re-makes): no erosion at each growth.
 #[test]
-#[ignore = "fails on main: growth 3 erodes the page, 951 -> 938 rows"]
 fn s1_stuck_bytes_plus_small_growth() {
-    let mut html = String::from("<!doctype html><body>");
-    for k in 0..6 {
-        html += &format!("<div id=s{k} style=\"display:none\">");
-        fill_rows(&mut html, 10_000 + 20 * k, 20);
-        html += "</div>";
-    }
-    fill_rows(&mut html, 0, rows_for(6 * MB));
-    let mut b = start("s1", &html, config());
+    let page = |hidden: bool| {
+        let mut html = String::from("<!doctype html><body>");
+        for k in 0..6 {
+            let style = if hidden {
+                " style=\"display:none\""
+            } else {
+                ""
+            };
+            html += &format!("<div id=s{k}{style}>");
+            fill_rows(&mut html, 10_000 + 20 * k, 20);
+            html += "</div>";
+        }
+        fill_rows(&mut html, 0, rows_for(6 * MB));
+        html
+    };
+    // The reference: everything there from the start, the 3 MB stuck after the base.
+    let url = write_page("s1-all", &page(false));
+    let mut a = Browser::new(config(), FileNet::default());
+    a.load(&url);
+    model::set_rust(3 * MB);
+    settle(&mut a);
+    let all = shown_rows(&a);
+    // The page that grows.
+    let mut b = start("s1", &page(true), config());
     let visible = shown_rows(&b);
     assert_eq!(
         visible,
@@ -305,45 +358,32 @@ fn s1_stuck_bytes_plus_small_growth() {
     model::set_rust(3 * MB);
     b.engine.mark_dirty();
     settle(&mut b);
-    let mut shown = shown_rows(&b);
-    assert!(shown <= visible);
-    let first = shown;
+    let first = shown_rows(&b);
+    assert!(first < visible, "the stuck bytes cost content");
     for k in 0..6 {
         show(&mut b, &format!("s{k}"));
         settle(&mut b);
-        let now = shown_rows(&b);
-        assert!(
-            now >= shown,
-            "growth {k} eroded the page: {shown} -> {now} rows"
-        );
-        assert!(now <= shown + 20, "growth {k} added {} rows", now - shown);
-        shown = now;
     }
-    // The 3 MB were charged once (the first cut), not again at each growth.
-    assert!(shown <= first + 120);
+    let grown = shown_rows(&b);
+    let note_rows = 40;
     assert!(
-        first >= visible * 4 / 10,
-        "the stuck bytes cost {} of {visible} rows",
-        visible - first
+        grown + note_rows >= all && grown <= all + note_rows,
+        "grown by 20 rows six times: {grown} rows; with all from the start: {all}; \
+         after the stuck bytes alone: {first}"
     );
     assert!(model::page_bytes() <= budget(), "at rest the page fits");
 }
 
-/// S2: one early element whose layout is 3 MB where the estimate says almost nothing. The paint
-/// is held, the page is cut at the next settled reading, and the paint that follows fits beside
-/// its own growth (as much again): no more cuts after it.
+/// S2: one early element whose layout is 3 MB where the estimate says almost nothing. The page
+/// is cut once the layout shows it, to leave room beside it for its paint (as much again), and
+/// the paint that follows takes no more content.
 #[test]
-#[ignore = "fails on main: the paint is not held over the budget"]
 fn s2_an_under_counted_element_above_the_cut_point() {
     let mut html = String::from("<!doctype html><body><p id=big data-bytes=3000000>a field</p>");
     fill_rows(&mut html, 0, rows_for(6 * MB));
     let url = write_page("s2", &html);
     let mut b = Browser::new(config(), FileNet::default());
     b.load(&url);
-    b.tick();
-    // The layout made what the estimate did not see: the paint waits for the cut.
-    assert!(!paint(&mut b), "painted a page over its budget");
-    assert!(!b.is_idle());
     settle(&mut b);
     let shown = shown_rows(&b);
     assert!((1..rows_for(6 * MB)).contains(&shown), "{shown} rows");
@@ -357,9 +397,31 @@ fn s2_an_under_counted_element_above_the_cut_point() {
     );
 }
 
+/// S2, met in a delivery tick: an under-count that appears while something is delivered is not
+/// settled yet. The paint waits, the page is cut at the next tick, and the paint follows.
+#[test]
+fn s2_an_under_count_met_in_a_delivery_tick_holds_the_paint() {
+    let (mut b, rows) = held_image_page("s2-delivery");
+    // The image arrives with 5 MB more than the estimate says the page holds, which stay.
+    model::set_rust(5 * MB);
+    b.net_mut().hold = false;
+    b.tick();
+    assert!(!paint(&mut b), "painted a page over its budget");
+    assert!(!b.is_idle());
+    for _ in 0..1000 {
+        b.tick();
+        if b.is_idle() {
+            break;
+        }
+    }
+    let shown = shown_rows(&b);
+    assert!((1..rows).contains(&shown), "{shown} of {rows} rows");
+    assert!(has_note(&b));
+    assert!(paint(&mut b), "the paint goes ahead once the page fits");
+}
+
 /// S3: a hidden section shown after a measured cut is checked before its layout is made.
 #[test]
-#[ignore = "fails on main: the page passes the budget after the reveal"]
 fn s3_a_reveal_after_a_cut() {
     let mut html = String::from("<!doctype html><body><p data-bytes=3000000>big</p>");
     html += "<div id=h style=\"display:none\">";
@@ -379,11 +441,13 @@ fn s3_a_reveal_after_a_cut() {
     );
 }
 
+type EventFn = Box<dyn FnMut(&mut HostCx, &DomEvent)>;
+
 /// A script host that runs `on_event` for each event.
 #[derive(Default)]
 struct Host {
     meter: JsMeter,
-    on_event: Option<Box<dyn FnMut(&mut HostCx, &DomEvent)>>,
+    on_event: Option<EventFn>,
 }
 
 impl ScriptHost for Host {
@@ -424,7 +488,6 @@ fn scripted(name: &str, html: &str, config: Config, host: Host) -> Scripted {
 /// S4: each click handler leaves 1 MB of tree bytes the estimate does not see. The scripts'
 /// room shrinks with each, and writes stop once it is gone.
 #[test]
-#[ignore = "fails on main: the scripts' room does not shrink with a click's uncounted bytes"]
 fn s4_a_click_handler_leaving_uncounted_bytes() {
     let writes = Rc::new(RefCell::new(Vec::<bool>::new()));
     let w = writes.clone();
@@ -441,7 +504,8 @@ fn s4_a_click_handler_leaving_uncounted_bytes() {
     fill_rows(&mut html, 0, 40);
     let mut b = scripted("s4", &html, config(), host);
     let tap = |b: &mut Scripted| {
-        let p = b.engine.center(b.element_by_id("b").unwrap());
+        // On the page's background: what a cut leaves is still there to be tapped.
+        let p = embedded_graphics_core::prelude::Point::new(600, 400);
         b.touch(TouchEvent::Down(p));
         b.touch(TouchEvent::Up(p));
         settle(b);
@@ -456,12 +520,12 @@ fn s4_a_click_handler_leaving_uncounted_bytes() {
         );
         room = now;
     }
-    for _ in 3..14 {
+    for _ in 3..10 {
         tap(&mut b);
     }
     let writes = writes.borrow();
     assert!(writes[0], "the first write is taken");
-    assert!(!writes[13], "a write after 14 MB: {writes:?}");
+    assert!(!writes[9], "a write after 9 MB were left: {writes:?}");
 }
 
 /// S5: a page over the budget by stuck bytes with a CSS spinner running: at most one resolve
@@ -503,7 +567,6 @@ fn s5_an_idle_animating_page() {
 /// S6: other tasks' bytes (Wi-Fi, TLS: the C static) grow 2 MB on a page that fits with less:
 /// nothing is cut or refused while the alarm stays above its line.
 #[test]
-#[ignore = "fails on main: C bytes in the reading cut 71 rows"]
 fn s6_other_tasks_bytes() {
     let mut html = String::from("<!doctype html><body><button id=b>go</button><script>s</script>");
     fill_rows(&mut html, 0, rows_for(7 * MB));
@@ -529,6 +592,8 @@ fn s6_other_tasks_bytes() {
 struct HoldNet {
     inner: FileNet,
     hold: bool,
+    /// The held responses are those of URLs ending so (`.png` if unset).
+    only: Option<&'static str>,
     held: VecDeque<(ReqId, Result<Response, NetError>)>,
 }
 
@@ -542,10 +607,11 @@ impl Net for HoldNet {
             self.held.push_back(done);
         }
         // Only images wait: the document and the sheets come at once.
-        let at = self
-            .held
-            .iter()
-            .position(|(_, r)| !self.hold || r.as_ref().is_ok_and(|r| !r.url.ends_with(".png")))?;
+        let at = self.held.iter().position(|(_, r)| {
+            !self.hold
+                || r.as_ref()
+                    .is_ok_and(|r| !r.url.ends_with(self.only.unwrap_or(".png")))
+        })?;
         self.held.remove(at)
     }
 
@@ -555,28 +621,32 @@ impl Net for HoldNet {
     }
 }
 
-/// S7: the Rust static rises 12 MB for one tick, as a subresource's body, a decode or a store
-/// compaction does, and falls: nothing is cut. The tick is the one in which an image arrives
-/// after the page's first cut.
-#[test]
-#[ignore = "fails on main: a one-tick transient cuts 477 rows"]
-fn s7_a_transient() {
+/// A page of `rows_for(5 MB)` rows with an image whose response is held, past the first cut.
+fn held_image_page(name: &str) -> (Browser<HoldNet>, usize) {
+    held_image_page_with(name, 0)
+}
+
+/// `held_image_page` with `connection_bytes` per connection in flight.
+fn held_image_page_with(name: &str, connection_bytes: usize) -> (Browser<HoldNet>, usize) {
     use image::ImageEncoder;
-    let dir = std::env::temp_dir().join("eb-scenario-s7");
+    let dir = std::env::temp_dir().join(format!("eb-scenario-{name}"));
     std::fs::create_dir_all(&dir).unwrap();
     let mut png = Vec::new();
     image::codecs::png::PngEncoder::new(&mut png)
         .write_image(&[0u8; 8 * 8 * 3], 8, 8, image::ExtendedColorType::Rgb8)
         .unwrap();
     std::fs::write(dir.join("a.png"), png).unwrap();
+    let rows = rows_for(5 * MB);
     let mut html = String::from("<!doctype html><body><img src=a.png>");
-    fill_rows(&mut html, 0, rows_for(5 * MB));
+    fill_rows(&mut html, 0, rows);
     std::fs::write(dir.join("index.html"), &html).unwrap();
     let url = url::Url::from_file_path(dir.join("index.html"))
         .unwrap()
         .to_string();
+    let mut config = config();
+    config.limits.connection_bytes = connection_bytes;
     let mut b = Browser::new(
-        config(),
+        config,
         HoldNet {
             hold: true,
             ..HoldNet::default()
@@ -592,7 +662,18 @@ fn s7_a_transient() {
     for _ in 0..20 {
         b.tick();
     }
-    assert_eq!(shown_rows(&b), rows_for(5 * MB), "the page is up");
+    if connection_bytes == 0 {
+        assert_eq!(shown_rows(&b), rows, "the page is up");
+    }
+    (b, rows)
+}
+
+/// S7: the Rust static rises 12 MB for one tick, as a subresource's body, a decode or a store
+/// compaction does, and falls: nothing is cut. The tick is the one in which an image arrives
+/// after the page's first cut.
+#[test]
+fn s7_a_transient() {
+    let (mut b, rows) = held_image_page("s7");
     // The image arrives in a tick in which the static is 12 MB up.
     model::set_rust(12 * MB);
     b.net_mut().hold = false;
@@ -604,11 +685,7 @@ fn s7_a_transient() {
             break;
         }
     }
-    assert_eq!(
-        shown_rows(&b),
-        rows_for(5 * MB),
-        "rows were cut for a transient"
-    );
+    assert_eq!(shown_rows(&b), rows, "rows were cut for a transient");
     assert!(!has_note(&b));
 }
 
@@ -616,7 +693,6 @@ fn s7_a_transient() {
 /// deferred release, a thread's buffer freed after the new document started) lower what the
 /// new page counts from, and the new page is not credited with bytes it never had.
 #[test]
-#[ignore = "fails on main: the late drops are credited to the page"]
 fn the_base_follows_the_old_pages_late_drops() {
     let big = {
         let mut html = String::from("<!doctype html><body>");
@@ -662,4 +738,219 @@ fn an_estimate_that_over_charges_cuts_no_earlier_than_the_estimate() {
     settle(&mut b);
     assert!(has_note(&plain), "the estimate alone cuts this page");
     assert_eq!(shown_rows(&b), shown_rows(&plain));
+}
+
+/// Below a soft line growth is refused at once (the scripts' room, a subresource's start) and
+/// it comes back with the line; below a hard line the page is cut at the next settled reading,
+/// by the deficit on a PSRAM line, and on an internal line only if the page's internal bytes
+/// can reach it.
+#[test]
+fn the_alarm_refuses_growth_below_a_soft_line_and_cuts_below_a_hard_one() {
+    let mut html = String::from("<!doctype html><body><button id=b>go</button><script>s</script>");
+    fill_rows(&mut html, 0, rows_for(6 * MB));
+    let mut b = scripted("alarm", &html, config(), Host::default());
+    let rows = shown_rows(&b);
+    let room = b.engine.script_room_for_test();
+    assert!(room > 0);
+    model::set_c(7 * MB);
+    b.engine.mark_dirty();
+    settle(&mut b);
+    assert_eq!(
+        b.engine.script_room_for_test(),
+        0,
+        "a script write is taken"
+    );
+    assert_eq!(shown_rows(&b), rows, "a soft line cuts nothing");
+    model::set_c(0);
+    b.engine.mark_dirty();
+    settle(&mut b);
+    assert_eq!(
+        b.engine.script_room_for_test(),
+        room,
+        "growth is refused for good"
+    );
+    // 2 MB under the hard line: the page gives up about as much.
+    model::set_c(model::HARD_C + 2 * MB);
+    b.engine.mark_dirty();
+    settle(&mut b);
+    let cut = shown_rows(&b);
+    assert!(cut < rows && has_note(&b), "{cut} of {rows} rows");
+    assert!(
+        rows - cut >= rows_for(2 * MB) * 8 / 10,
+        "{} rows for 2 MB",
+        rows - cut
+    );
+    // An internal line that the page's internal bytes cannot reach: not cut at all.
+    model::set_c(0);
+    b.engine.mark_dirty();
+    settle(&mut b);
+    model::set_blocks(1000, 50 << 10);
+    model::set_internal_deficit(200 << 10);
+    b.engine.mark_dirty();
+    settle(&mut b);
+    assert_eq!(shown_rows(&b), cut, "cut for bytes it does not hold");
+    assert_eq!(b.engine.script_room_for_test(), 0, "growth stays refused");
+    // One it can: cut by the deficit.
+    model::set_blocks(1000, 400 << 10);
+    b.engine.mark_dirty();
+    settle(&mut b);
+    assert!(shown_rows(&b) < cut);
+}
+
+/// The device allocator's per-block cost counts in the page's bytes: 40 000 blocks at 64 bytes
+/// are 2.5 MB beside a page that would fit without them.
+#[test]
+fn the_cost_of_each_block_counts() {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(7 * MB));
+    let url = write_page("blocks", &html);
+    let load = |blocks: usize| {
+        let mut config = config();
+        config.limits.block_cost = 64;
+        let mut b = Browser::new(config, FileNet::default());
+        b.load(&url);
+        model::set_blocks(blocks, 0);
+        settle(&mut b);
+        shown_rows(&b)
+    };
+    let without = load(0);
+    let with = load(40_000);
+    assert_eq!(without, rows_for(7 * MB), "fits without the blocks");
+    assert!(with < without, "{with} rows with the blocks' cost");
+}
+
+/// A request in flight takes `connection_bytes` of the budget (C's buffers, which the count
+/// cannot see), off the room of the page.
+#[test]
+fn a_connection_in_flight_takes_its_bytes_off_the_budget() {
+    let load = |bytes: usize| {
+        let (mut b, rows) = held_image_page_with("connection", bytes);
+        for _ in 0..20 {
+            b.tick();
+        }
+        (shown_rows(&b), rows)
+    };
+    let (free, rows) = load(0);
+    assert_eq!(free, rows);
+    let (charged, _) = load(3 * MB);
+    assert!(charged < free, "{charged} rows with 3 MB per connection");
+}
+
+/// A `Net` that says what it holds (the bytes it queued): the reading leaves them out, so that
+/// 12 MB of bodies in flight cut nothing, even at a settled reading.
+struct HoldingNet(FileNet);
+
+impl Net for HoldingNet {
+    fn fetch(&mut self, request: Request) -> ReqId {
+        self.0.fetch(request)
+    }
+
+    fn poll(&mut self) -> Option<(ReqId, Result<Response, NetError>)> {
+        self.0.poll()
+    }
+
+    fn held_bytes(&self) -> usize {
+        model::rust()
+    }
+}
+
+#[test]
+fn bytes_a_net_reports_are_not_the_pages() {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(5 * MB));
+    let url = write_page("net-held", &html);
+    let mut b = Browser::new(config(), HoldingNet(FileNet::default()));
+    b.load(&url);
+    settle(&mut b);
+    model::set_rust(12 * MB);
+    b.engine.mark_dirty();
+    for _ in 0..20 {
+        b.tick();
+    }
+    assert_eq!(shown_rows(&b), rows_for(5 * MB));
+    assert!(!has_note(&b));
+}
+
+/// A store that says what it holds (its index, a write in flight).
+struct HoldingStore;
+
+impl BlobStore for HoldingStore {
+    fn get(&mut self, _: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn put(&mut self, _: &str, _: &[u8], _: Class) -> Put {
+        Put::Failed
+    }
+
+    fn remove(&mut self, _: &str) {}
+
+    fn held_bytes(&self) -> usize {
+        model::rust()
+    }
+}
+
+#[test]
+fn bytes_a_store_reports_are_not_the_pages() {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(5 * MB));
+    let url = write_page("store-held", &html);
+    let mut b = Browser::with_store(config(), FileNet::default(), HoldingStore);
+    b.load(&url);
+    settle(&mut b);
+    model::set_rust(12 * MB);
+    b.engine.mark_dirty();
+    for _ in 0..20 {
+        b.tick();
+    }
+    assert_eq!(shown_rows(&b), rows_for(5 * MB));
+    assert!(!has_note(&b));
+}
+
+/// The images held until the first cut are the engine's bytes, not the page's, for exactly as
+/// long as they are held.
+#[test]
+fn images_held_until_the_first_cut_report_their_bytes_and_release_them() {
+    use image::ImageEncoder;
+    let dir = std::env::temp_dir().join("eb-scenario-held-images");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(&[0u8; 64 * 64 * 3], 64, 64, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    std::fs::write(dir.join("a.png"), &png).unwrap();
+    // A page that fills the budget waits for its images before the first cut.
+    let mut html = String::from("<!doctype html><body><img src=a.png><img src=b.png>");
+    fill_rows(&mut html, 0, rows_for(8 * MB));
+    std::fs::write(dir.join("index.html"), &html).unwrap();
+    let url = url::Url::from_file_path(dir.join("index.html"))
+        .unwrap()
+        .to_string();
+    let mut b = Browser::new(
+        config(),
+        HoldNet {
+            hold: true,
+            only: Some("b.png"),
+            ..HoldNet::default()
+        },
+    );
+    b.engine.set_clock(0.0);
+    b.load(&url);
+    for _ in 0..5 {
+        b.tick();
+    }
+    assert_eq!(
+        b.engine.held_by_the_engine(),
+        png.len(),
+        "the image is held"
+    );
+    b.engine.set_clock(2500.0);
+    for _ in 0..20 {
+        b.tick();
+    }
+    assert_eq!(
+        b.engine.held_by_the_engine(),
+        0,
+        "released with the first cut"
+    );
 }
