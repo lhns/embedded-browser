@@ -724,7 +724,10 @@ pub fn page(args: &[String]) {
     if let Some((real, made)) = measured {
         // The measured check's terms at the end (ADR 0030): the page's own bytes and what the
         // estimate says it made.
-        println!("ha-fit-measured real={real} made={made} under={}", real.saturating_sub(made));
+        println!(
+            "ha-fit-measured real={real} made={made} under={}",
+            real.saturating_sub(made)
+        );
     }
     println!("ha-fit-pressure {pressure}");
     println!("ha-fit-census {census}");
