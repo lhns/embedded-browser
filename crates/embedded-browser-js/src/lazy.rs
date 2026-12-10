@@ -345,7 +345,10 @@ impl Inner {
 
     /// A source over `store`, its RAM charged to the meter; `None` if the meter refuses it.
     fn source(&self, store: Box<dyn BodyStore>) -> Option<JsLazySource> {
-        let charged = store.resident();
+        // The two boxes this makes are Rust heap too: the counting allocator sees them, so the
+        // meter must (ADR 0030, the cancellation gate).
+        let charged =
+            store.resident() + std::mem::size_of_val(&*store) + std::mem::size_of::<Source>();
         if !self.counter.charge(charged) {
             return None;
         }
