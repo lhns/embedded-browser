@@ -1601,3 +1601,40 @@ fn gradient_copies_and_escaped_entities_stay_within_the_budget() {
         assert!(peak < 8 << 20, "{name}: {peak}");
     }
 }
+
+/// `<feImage>` renders into a scene of its own, outside the paint bound: refused, as a file,
+/// inline, and inside SVG data.
+#[cfg(feature = "svg")]
+#[test]
+fn svg_fe_image_is_refused() {
+    let fe = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><filter id='f'><feImage href='#r'/></filter><rect id='r' width='9' height='9'/><rect width='20' height='20' filter='url(#f)'/></svg>";
+    let b = svg_page(&[], fe.as_bytes(), Config::default());
+    assert_eq!(b.engine.image_counts(), (0, 1));
+    let nested = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><image width='20' height='20' href='data:image/svg+xml;base64,{}'/></svg>",
+        base64(fe.as_bytes())
+    );
+    let b = svg_page(&[], nested.as_bytes(), Config::default());
+    assert_eq!(b.engine.image_counts(), (0, 1));
+    let mut net = crate::fixture::FixtureNet::new();
+    let html = format!("<body>{fe}");
+    net.page(
+        "http://t/",
+        200,
+        &[("content-type", "text/html")],
+        html.as_bytes(),
+    );
+    let mut b = Browser::new(Config::default(), net);
+    b.load("http://t/");
+    for _ in 0..1000 {
+        b.tick();
+        if b.is_idle() {
+            break;
+        }
+    }
+    let doc = b.engine.doc_mut();
+    let drawn = (doc.tree().iter())
+        .filter_map(|(_, n)| n.element_data())
+        .any(|e| e.svg_data().is_some());
+    assert!(!drawn);
+}
