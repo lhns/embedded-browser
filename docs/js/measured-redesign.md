@@ -151,3 +151,8 @@ Branch `alloc-count-bench` (draft PR #171, not for merge): `boards/count_alloc.r
 - **heap-cap's hard-cap test** (`measured_cap.rs`) still levels under its cap: measured cuts 1, script room bound 1, refused writes 373.
 - **Flatness** (`tools/measure/src/flat.rs`): real less made across a load and eight scrolls moves within 52 KB (textpage), 78 KB (article), 67 KB (links) and 0.2 KB (dashboard), at a level of 0.15 to 1.0 MB: the renderer's own buffers, made on the first render after the base.
 - **Engine-wide caches across pages:** none. Blitz's font context is made per document (`font_ctx()`), the renderer per page. The keyboard (while shown) holds its own font context and renderer, which `keyboard_bytes` does not count: they show as `under` for as long as it is up.
+
+### HA floors (composed, real Shadow DOM, NDEBUG, names in the record; local tapes)
+
+Main has moved since the floors of 24.0 / 24.5 MB were recorded (web APIs #167, responsive images #169): main at b12c20e, this branch's base, now passes at **24.5 MB (125 entities) and 25.5 MB (500)**, failing one step below (clean). This branch passes and fails at the same caps with the same bytes to 0.01 MB: 22.97 / 23.26 MB at the peak (requested / device) and 22.75 at rest at 125; 23.89 / 24.19 and 23.47 at 500; nodes 5 996 / 6 201, refused 0, problems 0. At the end of a 24.5 MB run at 125 entities the estimate holds 2.3 MB more than the page's bytes (`under` 0).
+
