@@ -48,18 +48,27 @@ opt-level = "s"
 [patch.crates-io]
 memmap2 = { path = "../patches/memmap2" }
 fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee879ad754aa93cac9fa90b3b3b99e49279" }
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "96d383ab9f5c738180b0fa580f2ec85b93a56520" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "96d383ab9f5c738180b0fa580f2ec85b93a56520" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "96d383ab9f5c738180b0fa580f2ec85b93a56520" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "96d383ab9f5c738180b0fa580f2ec85b93a56520" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "96d383ab9f5c738180b0fa580f2ec85b93a56520" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "96d383ab9f5c738180b0fa580f2ec85b93a56520" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "1cfc77fe39ee7e0642318a191d75fb8ec8cdc437" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "1cfc77fe39ee7e0642318a191d75fb8ec8cdc437" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "1cfc77fe39ee7e0642318a191d75fb8ec8cdc437" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "1cfc77fe39ee7e0642318a191d75fb8ec8cdc437" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "1cfc77fe39ee7e0642318a191d75fb8ec8cdc437" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "1cfc77fe39ee7e0642318a191d75fb8ec8cdc437" }
 parley = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 parley_engine = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 fontique = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 parley_data = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 # Our jpeg-decoder fork (ADR 0009): decodes on the calling thread, no worker threads.
 jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
+# Our usvg fork (ADR 0009): a budget for what one SVG builds. Unused here (no `svg`), kept
+# equal to the root (scripts/check-pins.py).
+usvg = { git = "https://github.com/lhns/resvg", rev = "78e8bd83888ff9e3504c56fa957548d3a63bd528" }
+svgtypes = { git = "https://github.com/lhns/resvg", rev = "78e8bd83888ff9e3504c56fa957548d3a63bd528" }
+# Our anyrender fork (ADR 0009, amendment 2026-12-10): `render_svg_tree_until`; anyrender from the
+# same commit (the published 0.15.1 and image_filters_types 0.1.0), one copy of each.
+anyrender = { git = "https://github.com/lhns/anyrender", rev = "3a880815403ce60bb39675431ccd69a106f306bd" }
+anyrender_svg = { git = "https://github.com/lhns/anyrender", rev = "3a880815403ce60bb39675431ccd69a106f306bd" }
+image_filters_types = { git = "https://github.com/lhns/anyrender", rev = "3a880815403ce60bb39675431ccd69a106f306bd" }
 # Our rquickjs fork (ADR 0009, amendment 2026-12-05): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018/0025) keeps function
 # bodies out of RAM until their first call, QJS_COMPACT_ARENA (with it, ADR 0022) drops the
