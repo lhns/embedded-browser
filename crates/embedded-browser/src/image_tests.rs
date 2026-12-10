@@ -1380,3 +1380,224 @@ fn a_decoy_doctype_does_not_hide_entities() {
         assert!(peak < 8 << 20, "{prolog}: {peak}");
     }
 }
+
+// Fourth review of PR 162: gradient copies per node at load (203 MB), and frame time: a draw
+// walked whole past its limit, fills and blends counted by their segments, not their area.
+
+/// The fourth review's paint repros, generated.
+#[cfg(feature = "svg")]
+fn time_bombs() -> Vec<(&'static str, String)> {
+    let head = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='1024' height='600'>";
+    let uses = |n: usize, item: &str| {
+        format!(
+            "<g id='g1'>{}</g></defs>{}",
+            format!("<use xlink:href='#{item}'/>").repeat(n),
+            "<use xlink:href='#g1'/>".repeat(n)
+        )
+    };
+    let stops: String = (0..1000)
+        .map(|i| {
+            format!(
+                "<stop offset='{}' stop-color='#{:06x}'/>",
+                i as f64 / 1000.0,
+                i * 9781 % 0xffffff
+            )
+        })
+        .collect();
+    let zigzag: String = (0..2000)
+        .map(|i| format!(" L{} {}", (i * 37) % 1000, (i * 53) % 600))
+        .collect();
+    vec![
+        (
+            "area-4k",
+            format!("{head}<defs><rect id='r' width='1024' height='600' fill='#f00' fill-opacity='0.01'/>{}</svg>", uses(64, "r")),
+        ),
+        (
+            "blend",
+            format!("{head}{}</svg>", "<g style='mix-blend-mode:multiply'><rect width='1024' height='600' fill='#888'/></g>".repeat(90)),
+        ),
+        (
+            "blur",
+            format!(
+                "{head}<filter id='f' x='-1' y='-1' width='3' height='3'><feGaussianBlur stdDeviation='300'/></filter>{}</svg>",
+                "<rect width='1024' height='600' filter='url(#f)'/>".repeat(11)
+            ),
+        ),
+        (
+            "deco",
+            format!(
+                "{head}{}</svg>",
+                "<text y='300' font-size='600' text-decoration='underline overline line-through' fill-opacity='0.3'>W</text>".repeat(300)
+            ),
+        ),
+        (
+            "grad-1k",
+            format!(
+                "{head}<defs><radialGradient id='rg'>{stops}</radialGradient><rect id='r' width='1024' height='600' fill='url(#rg)' fill-opacity='0.5'/>{}</svg>",
+                uses(32, "r")
+            ),
+        ),
+        (
+            "wide-stroke",
+            format!(
+                "{head}<path d='M0 0{zigzag}' fill='none' stroke='#f00' stroke-opacity='0.5' stroke-width='400' stroke-linejoin='round' stroke-linecap='round'/></svg>"
+            ),
+        ),
+    ]
+}
+
+/// Paints `b` and returns the time and the peak.
+#[cfg(feature = "svg")]
+fn timed_paint<N: crate::net::Net>(b: &mut Browser<N>) -> (std::time::Duration, usize) {
+    let mut fb = vec![0u16; W * H];
+    let t = std::time::Instant::now();
+    let (_, peak) = crate::testalloc::peak(|| {
+        b.invalidate();
+        b.render_raw(&mut fb, W);
+    });
+    (t.elapsed(), peak)
+}
+
+#[cfg(feature = "svg")]
+#[test]
+fn svg_frame_time_is_bounded() {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            // Generous for a debug build on a CI runner: each band's SVG draws stop at 1 s
+            // there (50 ms in release), so a frame of 19 bands stays well under a minute.
+            let frame = std::time::Duration::from_secs(40);
+            for (name, body) in time_bombs() {
+                let mut b = svg_page(&[], body.as_bytes(), Config::default());
+                let (time, peak) = timed_paint(&mut b);
+                assert!(peak < 24 << 20, "{name}: {peak}");
+                assert!(time < frame, "{name}: {time:?}");
+                // A second frame: what was over its limit is not walked again.
+                let (again, _) = timed_paint(&mut b);
+                assert!(again < frame, "{name}: {again:?}");
+            }
+            // 20 placements of a clip path of text: drawn once per band at most.
+            let clip_text = format!(
+                "{SVG_HEAD}<clipPath id='t'><text y='300' font-size='40'>{}</text></clipPath>{}</svg>",
+                "MW".repeat(100),
+                "<rect width='1000' height='600' clip-path='url(#t)'/>".repeat(3000)
+            );
+            let mut net = crate::fixture::FixtureNet::new();
+            let html = format!("<body style='margin:0;line-height:0'>{}", "<img src='/a.svg' style='width:50px;height:30px'>".repeat(20));
+            net.page("http://t/", 200, &[("content-type", "text/html")], html.as_bytes());
+            net.page("http://t/a.svg", 200, &[], clip_text.as_bytes());
+            let mut b = Browser::new(Config::default(), net);
+            b.load("http://t/");
+            for _ in 0..1000 {
+                b.tick();
+                if b.is_idle() {
+                    break;
+                }
+            }
+            for _ in 0..2 {
+                let (time, peak) = timed_paint(&mut b);
+                assert!(peak < 24 << 20, "clip text x20: {peak}");
+                assert!(time < frame, "clip text x20: {time:?}");
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[cfg(feature = "svg")]
+#[test]
+fn gradient_copies_and_escaped_entities_stay_within_the_budget() {
+    // 4,000 stops on 4,096 nodes: a copy each, 203 MB at load.
+    let stops: String = (0..4000)
+        .map(|i| {
+            format!(
+                "<stop offset='{}' stop-color='#{:06x}'/>",
+                i as f64 / 4000.0,
+                i * 9781 % 0xffffff
+            )
+        })
+        .collect();
+    let grad = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='1024' height='600'><defs><radialGradient id='rg'>{stops}</radialGradient><rect id='r' width='10' height='10' fill='url(#rg)'/><g id='g1'>{}</g></defs>{}</svg>",
+        "<use xlink:href='#r'/>".repeat(64),
+        "<use xlink:href='#g1'/>".repeat(64)
+    );
+    let (b, peak) = crate::testalloc::peak(|| svg_page(&[], grad.as_bytes(), Config::default()));
+    assert_eq!(b.engine.image_counts(), (0, 1));
+    assert!(peak < 24 << 20, "{peak}");
+    // Entity bombs the strict DOCTYPE read must see through.
+    let a0 = "AA".repeat(5000);
+    let refs = |r: &str| r.repeat(100);
+    let body = |inner: &str| {
+        format!("<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'>{inner}</svg>")
+    };
+    let desc = body(&format!("<desc>{}</desc>", refs("&a1;")));
+    for (name, file) in [
+        (
+            "amp38",
+            format!(
+                "<!DOCTYPE svg [<!ENTITY a0 \"{a0}\"><!ENTITY a1 \"{}\">]>{desc}",
+                refs("&#38;a0;")
+            ),
+        ),
+        (
+            "amp26",
+            format!(
+                "<!DOCTYPE svg [<!ENTITY a0 \"{a0}\"><!ENTITY a1 \"{}\">]>{desc}",
+                refs("&#x26;a0;")
+            ),
+        ),
+        (
+            "attr-amp",
+            format!(
+                "<!DOCTYPE svg [<!ENTITY a0 \"{a0}\"><!ENTITY a1 \"{}\">]>{}",
+                refs("&#38;a0;"),
+                body(&format!(
+                    "<rect width='9' height='9' class='{}'/>",
+                    refs("&a1;")
+                ))
+            ),
+        ),
+        (
+            "bom",
+            format!(
+                "\u{feff}<!-- c --><?x y?><!DOCTYPE svg [<!ENTITY a0 \"{a0}\"><!ENTITY a1 \"{}\">]>{desc}",
+                refs("&a0;")
+            ),
+        ),
+        (
+            "bracket",
+            format!(
+                "<!DOCTYPE svg [<!ENTITY a0 \"]>{a0}\"><!ENTITY a1 \"{}\">]>{desc}",
+                refs("&a0;")
+            ),
+        ),
+        (
+            "cr",
+            format!(
+                "\r\n\r\n<!--x-->\r\n<!DOCTYPE svg [<!ENTITY a0 \"{a0}\"><!ENTITY a1 \"{}\">]>{desc}",
+                refs("&a0;")
+            ),
+        ),
+        (
+            "quote",
+            format!(
+                "<!DOCTYPE svg [<!ENTITY a0 'A\"{a0}'><!ENTITY a1 \"{}\">]>{desc}",
+                refs("&a0;")
+            ),
+        ),
+        (
+            "tab",
+            format!(
+                "<!DOCTYPE svg [<!ENTITY\ta0\t\"{a0}\"><!ENTITY\ta1\t\"{}\">]>{desc}",
+                refs("&a0;")
+            ),
+        ),
+    ] {
+        let (b, peak) =
+            crate::testalloc::peak(|| svg_page(&[], file.as_bytes(), Config::default()));
+        assert_ne!(b.engine.image_counts().0, 1, "{name}");
+        assert!(peak < 8 << 20, "{name}: {peak}");
+    }
+}

@@ -98,12 +98,12 @@ fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee8
 
 # Our Blitz fork (ADR 0009): table captions, input placeholders, input size, text heap. Every
 # crate we use from the Blitz repo is patched, so none is built twice (e.g. two blitz-traits).
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "d8b57488356187197ea847688945b2135b616378" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "d8b57488356187197ea847688945b2135b616378" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "d8b57488356187197ea847688945b2135b616378" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "d8b57488356187197ea847688945b2135b616378" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "d8b57488356187197ea847688945b2135b616378" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "d8b57488356187197ea847688945b2135b616378" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "a53bbf1003a87b70bc50fde02c415784cb23d7be" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "a53bbf1003a87b70bc50fde02c415784cb23d7be" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "a53bbf1003a87b70bc50fde02c415784cb23d7be" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "a53bbf1003a87b70bc50fde02c415784cb23d7be" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "a53bbf1003a87b70bc50fde02c415784cb23d7be" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "a53bbf1003a87b70bc50fde02c415784cb23d7be" }
 
 # Our Parley fork (ADR 0009): Layout::shrink_to_fit for the Blitz fork. The crates of the
 # Parley repo we use, except parlance (the published one, as the release resolves it).
@@ -115,8 +115,12 @@ parley_data = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617b
 jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
 # Our usvg fork (ADR 0009): a budget for what one SVG builds. Unused here (no `svg`), kept
 # equal to the root (scripts/check-pins.py).
-usvg = { git = "https://github.com/lhns/resvg", rev = "d1d857d419d7efad455d72be644be42ac6f84bd7" }
-svgtypes = { git = "https://github.com/lhns/resvg", rev = "d1d857d419d7efad455d72be644be42ac6f84bd7" }
+usvg = { git = "https://github.com/lhns/resvg", rev = "78e8bd83888ff9e3504c56fa957548d3a63bd528" }
+svgtypes = { git = "https://github.com/lhns/resvg", rev = "78e8bd83888ff9e3504c56fa957548d3a63bd528" }
+# Our anyrender fork (ADR 0009, amendment 2026-12-10): `render_svg_tree_until`; anyrender from the
+# same commit, the published 0.15.1.
+anyrender = { git = "https://github.com/lhns/anyrender", rev = "3a880815403ce60bb39675431ccd69a106f306bd" }
+anyrender_svg = { git = "https://github.com/lhns/anyrender", rev = "3a880815403ce60bb39675431ccd69a106f306bd" }
 # Our rquickjs fork (ADR 0009, amendment 2026-12-05): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018/0025) keeps function
 # bodies out of RAM until their first call, QJS_COMPACT_ARENA (with it, ADR 0022) drops the
