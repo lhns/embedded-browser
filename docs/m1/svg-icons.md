@@ -72,6 +72,15 @@ The MDI-style paths in `testpages/icons.html` are from the Material Icons set (A
   | `y-dash` (period 0.0001, 153 bytes), paint | 354 MB, over 15 minutes | 3.3 MB, 11 ms |
   | `y-dash-many`, paint | hung | 3.4 MB, 25 ms |
   | `p-filter-many` (2,000 blurred rects), paint peak | 7.6 MB | 2.7 MB |
+  | fourth review: `w-grad-4k` (4,000 stops on 4,096 nodes), load peak | 203 MB | 5.6 MB, placeholder |
+  | `w-grad-1k`, load peak | 52 MB | 7.7 MB, placeholder |
+  | `w-area-4k` (4,096 translucent full-size rects), frame | 2.0 s | 10 ms |
+  | `w-blend` (90 multiply groups), frame | 0.49 s | 9.5 ms |
+  | `w-deco`, `w-wide-stroke`, frame | 120 ms, 49 ms | 68 ms (5 ms after), 51 ms |
+  | `y-clip-text` x20 placements, first and second frame | 1.05 s and more | 26 ms, 4 ms |
+  | `z-*` (entity values with `&#38;`, BOM, CR, tabs, quotes, `]>` in a value) | shown or refused | all refused |
+
+  Frames are host release builds of a 1024 x 600 page, first frame (the second is faster: what was over its bound is not walked again).
 
 - **`<use>` cycles** are left to usvg (owner decision; the old count refused them itself): usvg follows one to its depth limit and fails, so it shows as the placeholder. A `<use>` of its own ancestor usvg skips, and draws the rest.
 - **Tuning item:** the inline charge is 3-4 times what usvg holds for ordinary icons and maps (menu icon: 7.2 KB charged, under 1 KB built; map: 2.9 MB, about 0.25 MB). It is sound, so it stays for now; the per-element and per-byte terms could come down once more pages are measured.
