@@ -188,7 +188,6 @@ impl Engine {
         // Whether the measured bytes rose past what the last check charged, or the paint would
         // not fit: a check walks the tree for it.
         let over = reading.as_ref().is_some_and(|r| self.needs_cut(r));
-        let loss = reading.as_ref().map_or(0, |r| self.measured_loss(r));
         let connections = self.connection_charge();
         let (Some(doc), Some(cut)) = (self.doc.as_mut(), self.cut.as_mut()) else {
             return true;
@@ -247,13 +246,18 @@ impl Engine {
         let cost = laid + cost::slab_cost(slots, cut.nodes, doc);
         // `find_cut` charges the emptied slots; the spare ones are taken off its room.
         let spare = cost::slab_spare(slots, cut.nodes);
-        // The measured check (ADR 0030): the layout must fit beside what the page holds beyond
-        // what the estimate made (`under`, as of the last settled reading) and the room for its
-        // paint, so the budget loses `measured_loss`. When the estimate over-charges, its surplus
-        // holds the paint and the loss is 0. The growth is counted from what the estimate
-        // charged so far (on the first check the parse's bound, which holds the parsed tree), so
-        // the tree the bytes hold already is not counted twice.
-        budget = budget.saturating_sub(loss);
+        // The measured check (ADR 0030): the layout must fit beside what the page holds besides
+        // it (its bytes, `under` as of the last settled reading) and the room for its paint,
+        // within `page_heap` (`measured_budget`). Bytes against bytes: the estimate's reserves
+        // and slack bind its own budget above, and are not taken a second time here.
+        let others = self.rules + self.images + charge + js_live + connections;
+        let measured_budget = reading
+            .as_ref()
+            .map(|r| self.heap.budget(page_heap, r, others));
+        let loss = measured_budget.is_some_and(|m| m < budget);
+        if let Some(m) = measured_budget {
+            budget = budget.min(m);
+        }
         // Below a hard line of the board's alarm the page gives up the deficit, as if it were
         // over its budget by as much.
         if reading.is_some() && self.heap.alarm_cut > 0 {
@@ -328,7 +332,7 @@ impl Engine {
         // The same situation cut once already (a page down to its note, which costs more styled
         // than made): cutting again changes nothing, so nothing is left to give back.
         let situation = (cost, doc.tree().len(), budget);
-        if loss > 0 && self.heap.last_cut == Some(situation) {
+        if loss && self.heap.last_cut == Some(situation) {
             at = None;
         }
         // The note: with the input bytes shown, unless scripts ran (their nodes take slots in

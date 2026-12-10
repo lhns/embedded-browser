@@ -159,6 +159,18 @@ impl Measured {
         self.under + self.alarm_cut
     }
 
+    /// The layout's budget by the measured bytes: the layout, the page's other made terms
+    /// (`others`: rules, images, the script charge, the live JS bytes, the connections), what
+    /// the estimate misses (`eff − made`, as of the last settled reading; negative when it
+    /// over-charges, which then holds the paint) and the paint's room, within `page_heap`.
+    /// Bytes against bytes: the estimate's reserves, slack and claim, which are not bytes yet,
+    /// bind its own budget and are not taken a second time here.
+    pub(super) fn budget(&self, page_heap: usize, r: &Reading, others: usize) -> usize {
+        let room =
+            page_heap as i128 + r.made as i128 - (self.paint_headroom() + r.eff + others) as i128;
+        room.max(0) as usize
+    }
+
     /// A layout finished with the page at `real` bytes and `images` charged for images: note
     /// what it added beyond its estimate (images decoded meanwhile left out).
     pub fn laid_out(&mut self, real: usize, images: usize) {
@@ -286,13 +298,6 @@ impl Engine {
         let page_heap = self.config.limits.page_heap;
         r.under > self.heap.walked
             || (!self.heap.exhausted && r.eff + self.heap.paint_headroom() > page_heap)
-    }
-
-    /// The share of the budget the measured bytes take: the layout's own bytes, if the estimate
-    /// over-charged (its surplus holds the paint), else `under` and the paint's room; and the
-    /// alarm's bytes.
-    pub(super) fn measured_loss(&self, r: &Reading) -> usize {
-        (r.eff + self.heap.paint_headroom()).saturating_sub(r.made)
     }
 
     /// Before a paint: whether it goes ahead, the page and the paint's headroom fitting
