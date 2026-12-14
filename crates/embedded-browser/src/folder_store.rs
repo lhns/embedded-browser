@@ -300,8 +300,8 @@ impl FolderStore {
             if fits(total, count) {
                 break;
             }
-            if fs::remove_file(self.dir.join(&name)).is_ok() {
-                total -= self.forget(&name);
+            if fs::remove_file(self.dir.join(name)).is_ok() {
+                total -= self.forget(name);
                 count -= 1;
             }
         }
