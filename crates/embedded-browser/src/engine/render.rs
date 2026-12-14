@@ -9,8 +9,8 @@ use blitz_dom::{BaseDocument, NodeId};
 
 use super::damage::visual_rect;
 use super::{Engine, PageRect};
-use crate::phase::{Phase, timed};
 use crate::dom::EngineNet;
+use crate::phase::{Phase, timed};
 use crate::pixel::PanelPixel;
 use crate::strips::Strips;
 use crate::{Config, DamageRects, FrameKind, Rect};

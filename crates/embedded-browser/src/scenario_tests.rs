@@ -134,8 +134,14 @@ pub(crate) mod model {
 
     fn total(s: &mut State) -> usize {
         let fixed = PROCESS + if s.doc { DOC_FIXED } else { 0 };
-        let now =
-            fixed + s.outside + s.est * s.factor / 100 + s.data + s.extra + s.rust + s.transient + s.noise;
+        let now = fixed
+            + s.outside
+            + s.est * s.factor / 100
+            + s.data
+            + s.extra
+            + s.rust
+            + s.transient
+            + s.noise;
         let used = if s.tracking { now + s.data } else { now };
         if s.tracking {
             s.peak = s.peak.max(used);
@@ -828,7 +834,10 @@ fn a_layout_surprise_after_quiet_renders_keeps_room_for_its_paint() {
     settle(&mut b);
     assert!(has_note(&b), "the page and its paint do not fit together");
     assert!(shown_rows(&b) < rows);
-    assert!(model::page_bytes() + 2 * MB <= budget(), "no room for the paint");
+    assert!(
+        model::page_bytes() + 2 * MB <= budget(),
+        "no room for the paint"
+    );
 }
 
 /// The base: navigating from a large page to an empty one, the old page's late drops (a
@@ -1076,15 +1085,18 @@ fn the_holders_are_read_where_the_reading_is_taken() {
         })),
         ..Host::default()
     };
-    let mut html =
-        String::from("<!doctype html><body><button id=b>go</button><script>s</script>");
+    let mut html = String::from("<!doctype html><body><button id=b>go</button><script>s</script>");
     fill_rows(&mut html, 0, rows_for(4 * MB));
     let url = write_page("live-holders", &html);
     let mut b = Browser::new(config(), HoldingNet(FileNet::default())).with_scripts(host);
     b.load(&url);
     settle(&mut b);
     assert_eq!(model::rust(), 12 * MB, "the host's entry ran");
-    assert_eq!(shown_rows(&b), rows_for(4 * MB), "rows were cut for the net's bytes");
+    assert_eq!(
+        shown_rows(&b),
+        rows_for(4 * MB),
+        "rows were cut for the net's bytes"
+    );
     assert!(!has_note(&b));
 }
 

@@ -384,7 +384,8 @@ impl Engine {
         (hooks.track_peak)(false);
         if drew {
             let rise = self.heap.held_total().saturating_sub(held_start);
-            self.heap.painted(Measured::render_sample(start, end, peak, rise));
+            self.heap
+                .painted(Measured::render_sample(start, end, peak, rise));
         }
     }
 }
@@ -437,7 +438,10 @@ mod tests {
     #[test]
     fn a_render_sample_leaves_out_what_the_holders_gained() {
         // Another thread's 3 MB in the peak and at the end: not the render's.
-        assert_eq!(Measured::render_sample(MB, 4 * MB, 4 * MB + 100, 3 * MB), 100);
+        assert_eq!(
+            Measured::render_sample(MB, 4 * MB, 4 * MB + 100, 3 * MB),
+            100
+        );
         assert_eq!(Measured::render_sample(MB, MB, 2 * MB, 0), MB);
         assert_eq!(Measured::render_sample(MB, MB, MB, 5), 0);
     }
