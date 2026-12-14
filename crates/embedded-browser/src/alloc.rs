@@ -166,8 +166,9 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for CountingAlloc<A> {
         let q = unsafe { self.inner.realloc(p, layout, size) };
         // A realloc that fails keeps the old block, and counts nothing.
         if !q.is_null() {
-            self.removed(layout.size());
+            // The new size first: a reader never sees the block missing (a dip below the base).
             self.added(size);
+            self.removed(layout.size());
         }
         q
     }

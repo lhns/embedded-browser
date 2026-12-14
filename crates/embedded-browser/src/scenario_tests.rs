@@ -50,6 +50,7 @@ pub(crate) mod model {
         outside: usize,
         reads: usize,
         arm: Option<(usize, usize)>,
+        phantom: usize,
         spike: usize,
         transient: usize,
         transient_fresh: bool,
@@ -229,6 +230,16 @@ pub(crate) mod model {
             used_rust();
             with(|s| s.transient_fresh = s.transient > 0);
         }
+    }
+
+    /// Bytes the holders report that the allocator counts elsewhere (a body that the net's
+    /// tally and its queue both count, for a moment).
+    pub(crate) fn set_phantom(bytes: usize) {
+        with(|s| s.phantom = bytes);
+    }
+
+    pub(crate) fn phantom() -> usize {
+        with(|s| s.phantom)
     }
 
     /// The next render has `bytes` of another thread's allocations in its peak, gone before the
@@ -911,7 +922,7 @@ impl Net for HoldingNet {
     }
 
     fn held_bytes(&self) -> usize {
-        model::rust()
+        model::rust() + model::phantom()
     }
 }
 
@@ -929,6 +940,29 @@ fn bytes_a_net_reports_are_not_the_pages() {
         b.tick();
     }
     assert_eq!(shown_rows(&b), rows_for(5 * MB));
+    assert!(!has_note(&b));
+}
+
+/// A reading taken while the holders count some bytes twice (a response in the net's tally and
+/// in its queue, between the worker's `finish` and the tally's drop) is not settled: it must not
+/// lower what the page is counted from for good.
+#[test]
+fn a_double_count_window_does_not_lower_the_base() {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(5 * MB));
+    let url = write_page("double-count", &html);
+    let mut b = Browser::new(config(), HoldingNet(FileNet::default()));
+    b.load(&url);
+    settle(&mut b);
+    let before = b.engine.real_for_test();
+    model::set_phantom(8 * MB);
+    b.engine.mark_dirty();
+    for _ in 0..5 {
+        b.tick();
+    }
+    model::set_phantom(0);
+    settle(&mut b);
+    assert_eq!(b.engine.real_for_test(), before, "the page's bytes moved");
     assert!(!has_note(&b));
 }
 

@@ -88,7 +88,8 @@ struct Shared {
 }
 
 /// A worker's response buffer as `Shared::inflight` counts it: the capacity it holds now, until
-/// the result is queued (the worker drops this after `finish`, so no byte is in neither place).
+/// the result is queued (the worker drops this under the state lock that `finish` takes, and
+/// `held_bytes` reads under it, so no byte is in both places or in neither).
 struct Tally<'a> {
     total: &'a AtomicUsize,
     held: usize,
@@ -192,10 +193,9 @@ impl Net for EspNet {
     /// What the engine's reading leaves out: bodies read so far by the workers, results waiting
     /// to be polled and the streams' queues.
     fn held_bytes(&self) -> usize {
+        let state = self.state();
         self.shared.inflight.load(Ordering::Relaxed)
-            + self
-                .state()
-                .done_bytes(|r| r.as_ref().map_or(0, |r| r.body.len()))
+            + state.done_bytes(|r| r.as_ref().map_or(0, |r| r.body.len()))
             + self.shared.streams().queued_bytes()
     }
 
@@ -532,8 +532,12 @@ fn worker(shared: &Shared, config: &EspNetConfig) {
             &Budget::new(config.deadline, cancel),
             &mut tally,
         );
-        shared.state().finish(id, result);
+        // The tally stops counting the body under the lock that queues it, and `held_bytes`
+        // reads both under that lock: the body is counted once, never twice or not at all.
+        let mut state = shared.state();
+        state.finish(id, result);
         drop(tally);
+        drop(state);
     }
 }
 

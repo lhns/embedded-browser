@@ -86,8 +86,8 @@ pub(super) struct Reading {
 #[derive(Default)]
 pub(super) struct Measured {
     /// The reading's own bytes when the document was started: what the page's bytes are
-    /// counted from. Lowered when the reading falls below it (an old page's late drops), never
-    /// raised. `None` without a hook, or before a document starts.
+    /// counted from. Lowered when a settled reading falls below it (an old page's late drops),
+    /// never raised. `None` without a hook, or before a document starts.
     pub base: Option<usize>,
     /// Bytes outside the page the reading includes now: the strip cache (`Raster`) and the
     /// keyboard (`Browser` sets the latter before each tick).
@@ -175,6 +175,11 @@ impl Measured {
         };
     }
 
+    /// Nothing is delivered, decoded or held in flight: a reading now is the page's.
+    pub fn settled(&self) -> bool {
+        !self.active && self.net_held == 0
+    }
+
     /// What the holders keep now: the engine's, the net's and the store's.
     pub fn held_total(&self) -> usize {
         self.held.bytes() + self.net_held + self.store_held
@@ -243,15 +248,19 @@ impl Engine {
     pub(super) fn measure(&mut self) -> Option<Reading> {
         let own = self.own_bytes()?;
         let internal = (self.config.heap?.internal)();
+        let settled = self.heap.settled();
         let base = self.heap.base.as_mut()?;
-        // The old page's late drops: what the page is counted from only goes down.
-        *base = (*base).min(own);
+        // The old page's late drops: what the page is counted from only goes down, and only at
+        // a settled reading: a holder that counts some bytes twice for a moment (a tally and
+        // a queue) would lower it for good.
+        if settled {
+            *base = (*base).min(own);
+        }
         let real = own.saturating_sub(*base + DOC_FIXED);
         let made = self.made();
         let raw = real.saturating_sub(made);
         let alarm = self.alarm_cut(internal);
         let h = &mut self.heap;
-        let settled = !h.active && h.net_held == 0;
         if settled || raw <= h.under {
             h.under = raw;
         }

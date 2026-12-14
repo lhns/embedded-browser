@@ -60,8 +60,10 @@ impl ThreadStore {
                     }
                     Req::Put(k, v, c, r) => {
                         let (n, put) = (v.len(), store.put(&k, &v, c));
-                        drop(v);
+                        // Uncounted before it is freed: a reader sees the copy held, or in
+                        // neither place, never in both (which would lower its base for good).
                         work.fetch_sub(n, Relaxed);
+                        drop(v);
                         kept.store(store.held_bytes(), Relaxed);
                         let _ = r.send(put);
                     }

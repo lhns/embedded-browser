@@ -642,6 +642,12 @@ impl Engine {
         self.js.dom.charge()
     }
 
+    /// The page's bytes by the reading now.
+    #[cfg(test)]
+    pub fn real_for_test(&mut self) -> usize {
+        self.measure().map_or(0, |r| r.real)
+    }
+
     #[cfg(test)]
     pub fn script_room_for_test(&mut self) -> usize {
         self.script_room()
