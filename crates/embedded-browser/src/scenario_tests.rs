@@ -1142,8 +1142,55 @@ fn the_holders_are_read_where_the_reading_is_taken() {
     assert!(!has_note(&b));
 }
 
+/// A download that stays in the net (a long body queued, its figure constant for many ticks) does
+/// not keep the page unsettled for good: the figure unchanged since the previous tick's sample
+/// is settled, and the rise of the page's own bytes beside it is taken. A figure that keeps
+/// changing keeps the reading unsettled.
+#[test]
+fn a_download_at_a_constant_figure_does_not_keep_the_page_unsettled() {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(5 * MB));
+    let url = write_page("long-download", &html);
+    let mut b = Browser::new(config(), HoldingNet(FileNet::default()));
+    b.load(&url);
+    settle(&mut b);
+    let rows = shown_rows(&b);
+    // The body grows every tick, and the page's own bytes rise 6 MB beside it: not settled.
+    model::add_extra(6 * MB);
+    b.engine.mark_dirty();
+    for k in 0..30 {
+        model::set_rust(MB + k * (64 << 10));
+        b.tick();
+    }
+    assert_eq!(shown_rows(&b), rows, "cut while the download kept growing");
+    // It stops growing: the figure is the same at the next tick, and the rise is taken.
+    for _ in 0..6 {
+        b.tick();
+    }
+    assert!(shown_rows(&b) < rows && has_note(&b), "the rise was not taken");
+}
+
+/// The same for the store: a put in flight at a constant figure for many ticks.
+#[test]
+fn a_put_in_flight_at_a_constant_figure_does_not_keep_the_page_unsettled() {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(5 * MB));
+    let url = write_page("long-put", &html);
+    let mut b = Browser::with_store(config(), FileNet::default(), BusyStore);
+    b.load(&url);
+    settle(&mut b);
+    let rows = shown_rows(&b);
+    model::set_phantom(1);
+    model::add_extra(6 * MB);
+    b.engine.mark_dirty();
+    for _ in 0..6 {
+        b.tick();
+    }
+    assert!(shown_rows(&b) < rows && has_note(&b), "the rise was not taken");
+}
+
 /// A store with a put in flight (its copy not in `held_bytes` yet) keeps the reading
-/// unsettled: bytes that show then cut nothing.
+/// unsettled while the figure changes: bytes that show then cut nothing.
 struct BusyStore;
 
 impl BlobStore for BusyStore {
@@ -1170,10 +1217,11 @@ fn a_store_with_work_in_flight_keeps_the_reading_unsettled() {
     let mut b = Browser::with_store(config(), FileNet::default(), BusyStore);
     b.load(&url);
     settle(&mut b);
-    model::set_phantom(1);
     model::set_rust(12 * MB);
     b.engine.mark_dirty();
-    for _ in 0..20 {
+    // The work in flight changes every tick (puts coming and going).
+    for k in 0..20 {
+        model::set_phantom(1 + k);
         b.tick();
     }
     assert_eq!(shown_rows(&b), rows_for(5 * MB), "cut for a put's copy");

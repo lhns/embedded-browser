@@ -5,7 +5,8 @@
 //! allocator), less what holders report that is not the page's, less the base taken when the
 //! document started. The estimate says what the page *made* ([`Engine::made`]); the difference,
 //! `under`, is what it did not count. `under` rises only at a settled reading (nothing
-//! delivered, decoded or held in flight), so a transient never cuts; it falls at any. The cut
+//! delivered or decoded, and what is held in flight standing as at the previous tick), so a
+//! transient never cuts; it falls at any. The cut
 //! and the scripts' room lose it; a paint waits while the page and the paint's own peak do not
 //! fit together.
 //!
@@ -95,7 +96,7 @@ pub(super) struct Reading {
 #[derive(Default)]
 pub(super) struct Measured {
     /// The reading's own bytes when the document was started: what the page's bytes are
-    /// counted from. Lowered when a settled reading falls below it (an old page's late drops),
+    /// counted from. Lowered when a quiet reading (nothing in flight) falls below it (an old page's late drops),
     /// never raised. `None` without a hook, or before a document starts.
     pub base: Option<usize>,
     /// Bytes outside the page the reading includes now: the strip cache (`Raster`) and the
@@ -112,8 +113,13 @@ pub(super) struct Measured {
     pub net_held: usize,
     pub store_held: usize,
     /// Of the store's, the work in flight (`BlobStore::in_flight_bytes`): a reading is not
-    /// settled while there is any.
+    /// settled while there is any, unless the figure stands as at the previous tick.
     pub store_busy: usize,
+    /// The net's and the store's work in flight as sampled at the previous tick (rolled once at
+    /// the start of each tick): a figure that has not moved since is a holder that is settled
+    /// (a long download), not a transient.
+    pub net_prev: usize,
+    pub busy_prev: usize,
     /// The host's requests in flight (the connection charge counts them).
     pub host_requests: usize,
     /// Something was delivered or decoded in this tick: its bytes are not settled yet.
@@ -213,9 +219,25 @@ impl Measured {
         before != (self.agreed(), self.gate_headroom())
     }
 
-    /// Nothing is delivered, decoded or held in flight: a reading now is the page's.
+    /// Nothing is delivered or decoded, and nothing held in flight is moving: a reading now
+    /// is the page's. A holder whose figure equals the previous tick's is not moving: a
+    /// download held for many ticks must not keep the page from ever being cut.
     pub fn settled(&self) -> bool {
+        let steady = |now: usize, prev: usize| now == 0 || now == prev;
+        !self.active
+            && steady(self.net_held, self.net_prev)
+            && steady(self.store_busy, self.busy_prev)
+    }
+
+    /// Nothing is in flight at all: the one reading that may lower the base for good.
+    pub fn quiet(&self) -> bool {
         !self.active && self.net_held == 0 && self.store_busy == 0
+    }
+
+    /// Start of a tick: what the holders were at the last sample is the previous tick's figure.
+    pub fn next_tick(&mut self) {
+        self.net_prev = self.net_held;
+        self.busy_prev = self.store_busy;
     }
 
     /// What the holders keep now: the engine's, the net's and the store's.
@@ -287,11 +309,13 @@ impl Engine {
         let own = self.own_bytes()?;
         let internal = (self.config.heap?.internal)();
         let settled = self.heap.settled();
+        let quiet = self.heap.quiet();
         let base = self.heap.base.as_mut()?;
         // The old page's late drops: what the page is counted from only goes down, and only at
-        // a settled reading: a holder that counts some bytes twice for a moment (a tally and
-        // a queue) would lower it for good.
-        if settled {
+        // a reading with nothing in flight: a holder that counts some bytes twice for a moment
+        // (a tally and a queue) would lower it for good, and a figure that merely stands is
+        // not known to be right.
+        if quiet {
             *base = (*base).min(own);
         }
         let real = own.saturating_sub(*base + DOC_FIXED);
