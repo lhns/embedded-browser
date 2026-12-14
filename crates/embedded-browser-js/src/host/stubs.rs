@@ -10,7 +10,6 @@ use rquickjs::{Ctx, Exception, Object, Result, Value, qjs};
 use super::Shared;
 use super::bind::{self, If, Keep, shared, undefined};
 use super::table::{self, Argv, Stub, string};
-use super::views;
 
 /// Logs `name`'s first use on this page.
 pub(crate) fn log_once(s: &Shared, name: &'static str) {
@@ -89,17 +88,6 @@ pub(crate) fn trap_any<'js>(
     _args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     deep(ctx, &*shared(ctx)?)
-}
-
-/// `getComputedStyle(el)`: the element's inline style only.
-pub(crate) fn computed_style<'js>(
-    ctx: &Ctx<'js>,
-    _this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let s = shared(ctx)?;
-    log_once(&s, "getComputedStyle");
-    views::style(ctx, &args.get(0))
 }
 
 /// `new Blob()`, `new File()`: an empty object of the interface, which nothing reads.

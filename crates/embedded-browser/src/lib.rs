@@ -35,6 +35,7 @@
 pub mod bench;
 mod blob;
 mod cache;
+mod computed;
 mod cookies;
 mod cost;
 mod dom;
@@ -139,7 +140,7 @@ pub use panel::{
 pub use pixel::PanelPixel;
 pub use script::{
     Dom, DomError, DomRect, HostCx, HostNet, JsMeter, LogLevel, LogLine, NoScripts, NodeKind,
-    PageScript, ScriptHost, ScriptPolicy, js_slack,
+    PageScript, Pseudo, ScriptHost, ScriptPolicy, js_slack,
 };
 pub use thread_store::ThreadStore;
 pub use tiered_store::TieredStore;

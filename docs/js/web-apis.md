@@ -99,6 +99,17 @@ unloaded; they are real now too (below).
   Ancestors' clipping is not modelled: an element scrolled out of an `overflow` box still
   counts as visible. `ResizeObserver` compares and reports the content box (`borderBoxSize`
   is the border box), so copying `contentRect.width` back settles.
+- **`getComputedStyle(el, pseudo?)`** (`host/views.rs`, `computed.rs` in the core): a new live
+  read-only declaration per call that resolves each read. Styles are flushed first (Stylo
+  `resolve_stylist`, once per host call and after each write; the restyle damage stays for the
+  next frame), layout is not run. Values are Stylo's resolved values (colors as `rgb()`,
+  custom properties from the inherited and non-inherited maps); `width`/`height` of a rendered
+  box and percentage or `auto` margins and paddings are the last layout's used values; shorthands
+  serialise from their longhands. Elements inside `display: none`, detached elements and any
+  pseudo-element but `::before`/`::after` give empty values (length 0). `length`/`item(i)` list
+  Stylo's longhands, then the custom properties. Gaps: `top`/`left`... stay the computed value (no
+  used px for `%`/`auto`), `display: none` descendants are not styled on demand, and a used
+  value is a frame old. Writes throw `NoModificationAllowedError`.
 - **Pacing and safety of the observers:** checks come at most once per frame (16 ms of the
   engine clock), so callbacks that keep resizing what they observe cannot spin the CPU. A
   record counts as reported before its entry is made, so a failure there is not retried in a

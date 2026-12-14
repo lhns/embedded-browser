@@ -364,6 +364,13 @@ pub enum NodeKind {
     Fragment,
 }
 
+/// The generated box of an element that `getComputedStyle(el, pseudo)` reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pseudo {
+    Before,
+    After,
+}
+
 /// A box in page coordinates (CSS px), from the last layout.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DomRect {
@@ -521,6 +528,25 @@ pub trait Dom {
     /// The padding's left and top widths (`ResizeObserver`'s `contentRect.x` and `y`).
     fn padding_offset(&self, _node: NodeHandle) -> Option<(f32, f32)> {
         None
+    }
+
+    /// The resolved value of a CSS property (`getComputedStyle`): `name` is a CSS name, a
+    /// shorthand or a custom property. Styles are flushed first, layout is not: used values
+    /// (`width`, percentage paddings) come from the last layout. `""`: not set. `None`: the
+    /// element has no style (inside `display: none`, detached, or no such pseudo-element).
+    fn computed_value(
+        &mut self,
+        _node: NodeHandle,
+        _pseudo: Option<Pseudo>,
+        _name: &str,
+    ) -> Option<String> {
+        None
+    }
+
+    /// The names `getComputedStyle` lists (`length`, `item`): the longhands, then the custom
+    /// properties set on the element. Empty without a style.
+    fn computed_names(&mut self, _node: NodeHandle, _pseudo: Option<Pseudo>) -> Vec<String> {
+        Vec::new()
     }
 
     /// The viewport in CSS px: `x` and `y` are how far the page is scrolled, `width` and

@@ -5,7 +5,7 @@
 //! `style.opacity = '0.5'` and `dataset.entity` need. QuickJS ends a lookup at an exotic
 //! object, so the views' methods come from a methods object (`bind::Keep`), not a prototype.
 
-use embedded_browser::{Dom, NodeHandle};
+use embedded_browser::{Dom, JsMeter, NodeHandle, NodeKind, Pseudo};
 use rquickjs::atom::Atom;
 use rquickjs::class::{ClassKind, JsCell, JsClass, Readable, Trace, Tracer};
 use rquickjs::{Class, Constructor, Ctx, Exception, Result, Value};
@@ -22,7 +22,13 @@ enum Kind {
     Style,
     Dataset,
     ClassList,
+    /// `getComputedStyle(el, pseudo)`: read-only, computed on each read.
+    Computed,
 }
+
+/// What one `getComputedStyle` object costs outside the JS heap (the class cell): counted on
+/// the meter while it lives, as there is one per call.
+const COMPUTED_BYTES: usize = std::mem::size_of::<View>() + 16;
 
 /// A view of an element's inline style, `data-*` attributes or classes.
 pub(crate) struct View<'js> {
@@ -30,6 +36,20 @@ pub(crate) struct View<'js> {
     el: Wrapper<'js>,
     node: NodeHandle,
     kind: Kind,
+    /// `Computed`: the pseudo-element read, and whether the argument named one that is not
+    /// modelled (an empty declaration).
+    pseudo: Option<Pseudo>,
+    empty: bool,
+    /// `Computed`: the meter the view's bytes were counted on.
+    meter: Option<JsMeter>,
+}
+
+impl Drop for View<'_> {
+    fn drop(&mut self) {
+        if let Some(m) = &self.meter {
+            m.sub(COMPUTED_BYTES);
+        }
+    }
 }
 
 // SAFETY: the only lifetime is 'js, and it is replaced as a whole.
@@ -59,6 +79,9 @@ impl<'js> JsClass<'js> for View<'js> {
         _receiver: Value<'js>,
     ) -> Result<Value<'js>> {
         let (node, kind) = facts(this);
+        if kind == Kind::Computed {
+            return computed_get(ctx, this, &atom);
+        }
         get(ctx, node, kind, &atom)
     }
 
@@ -75,6 +98,9 @@ impl<'js> JsClass<'js> for View<'js> {
         // SAFETY: a live value of this context.
         unsafe { rquickjs::qjs::JS_DupValue(ctx.as_raw().as_ptr(), value.as_raw()) };
         let (node, kind) = facts(this);
+        if kind == Kind::Computed {
+            return Err(read_only(ctx));
+        }
         set(ctx, node, kind, &atom, value)?;
         Ok(true)
     }
@@ -90,6 +116,7 @@ impl<'js> JsClass<'js> for View<'js> {
             return Ok(true);
         };
         match kind {
+            Kind::Computed => return Err(read_only(ctx)),
             Kind::Dataset => {
                 let s = shared(ctx)?;
                 let attr = data_name(&name);
@@ -137,6 +164,15 @@ fn name_of(atom: &Atom) -> Result<Option<String>> {
     atom.to_string().map(Some)
 }
 
+/// What writing to a computed style throws.
+fn read_only(ctx: &Ctx) -> rquickjs::Error {
+    Exception::throw_dom(
+        ctx,
+        "NoModificationAllowedError",
+        "computed style is read-only",
+    )
+}
+
 /// `backgroundColor` as `background-color`, `cssFloat` as `float`, `webkitX` as `-webkit-x`.
 fn css_name(name: &str) -> String {
     if name == "cssFloat" {
@@ -180,7 +216,7 @@ fn get<'js>(ctx: &Ctx<'js>, node: NodeHandle, kind: Kind, atom: &Atom<'js>) -> R
     let methods = match kind {
         Kind::ClassList => Some(Keep::ClassListMethods),
         Kind::Style => Some(Keep::StyleMethods),
-        Kind::Dataset => None,
+        Kind::Dataset | Kind::Computed => None,
     };
     if let Some(m) = methods
         && let Some(o) = bind::kept(ctx, &*shared(ctx)?, m)?.and_then(|o| o.into_object())
@@ -191,6 +227,7 @@ fn get<'js>(ctx: &Ctx<'js>, node: NodeHandle, kind: Kind, atom: &Atom<'js>) -> R
         }
     }
     match kind {
+        Kind::Computed => undefined(ctx),
         Kind::Style => {
             let text = bind::dom(ctx, |cx| match name.as_str() {
                 "cssText" => cx.dom.style_text(node),
@@ -264,7 +301,7 @@ fn set<'js>(
             })?;
             wc::changed(ctx, &s, w)?;
         }
-        Kind::ClassList => {}
+        Kind::ClassList | Kind::Computed => {}
     }
     Ok(())
 }
@@ -279,6 +316,7 @@ fn view<'js>(ctx: &Ctx<'js>, this: &Value<'js>, kind: Kind) -> Result<Value<'js>
         Kind::Style => "st",
         Kind::Dataset => "ds",
         Kind::ClassList => "cl",
+        Kind::Computed => unreachable!("computed styles are not kept on the element"),
     };
     let d = data(ctx, &w)?;
     let v = table::prop(&d, key)?;
@@ -291,6 +329,9 @@ fn view<'js>(ctx: &Ctx<'js>, this: &Value<'js>, kind: Kind) -> Result<Value<'js>
             el: w.clone(),
             node,
             kind,
+            pseudo: None,
+            empty: false,
+            meter: None,
         },
     )?
     .into_value();
@@ -325,6 +366,194 @@ pub(crate) fn class_list<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value
 /// The node of a view `this`.
 fn view_node(this: &Value) -> Result<NodeHandle> {
     Ok(Class::<View>::from_value(this)?.borrow().node)
+}
+
+// ---- getComputedStyle ----
+
+/// `getComputedStyle(el, pseudo)`: a new live read-only declaration of the element's resolved
+/// values (`computed.rs` in the core), computed at each read. `pseudo` may be `::before` or
+/// `::after` (one or two colons); any other gives an empty declaration.
+pub(crate) fn computed_style<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let bad = || Exception::throw_type(ctx, "parameter 1 is not of type 'Element'");
+    let el = Wrapper::from_value(&args.get(0)).map_err(|_| bad())?;
+    let Some(node) = el.borrow().node else {
+        return Err(bad());
+    };
+    if bind::dom(ctx, |cx| cx.dom.kind(node))? != Some(NodeKind::Element) {
+        return Err(bad());
+    }
+    let p = args.get(1);
+    let (pseudo, empty) = match p.is_null() || p.is_undefined() {
+        true => (None, false),
+        false => match to_string(p)?.to_ascii_lowercase().as_str() {
+            "" => (None, false),
+            ":before" | "::before" => (Some(Pseudo::Before), false),
+            ":after" | "::after" => (Some(Pseudo::After), false),
+            _ => (None, true),
+        },
+    };
+    let s = shared(ctx)?;
+    if !s.meter.fits(COMPUTED_BYTES) {
+        return Err(rquickjs::Error::Allocation);
+    }
+    s.meter.add(COMPUTED_BYTES);
+    let view = View {
+        el,
+        node,
+        kind: Kind::Computed,
+        pseudo,
+        empty,
+        meter: Some(s.meter.clone()),
+    };
+    Ok(Class::instance(ctx.clone(), view)?.into_value())
+}
+
+/// The node, pseudo-element and emptiness of a computed view.
+fn computed_facts<'js>(this: &JsCell<'js, View<'js>>) -> (NodeHandle, Option<Pseudo>, bool) {
+    let v = this.borrow();
+    (v.node, v.pseudo, v.empty)
+}
+
+/// The resolved value of a CSS name (`""` where there is none).
+fn computed_value(
+    ctx: &Ctx,
+    node: NodeHandle,
+    pseudo: Option<Pseudo>,
+    empty: bool,
+    name: &str,
+) -> Result<String> {
+    if empty {
+        return Ok(String::new());
+    }
+    Ok(bind::dom(ctx, |cx| cx.dom.computed_value(node, pseudo, name))?.unwrap_or_default())
+}
+
+fn computed_get<'js>(
+    ctx: &Ctx<'js>,
+    this: &JsCell<'js, View<'js>>,
+    atom: &Atom<'js>,
+) -> Result<Value<'js>> {
+    let (node, pseudo, empty) = computed_facts(this);
+    // `name_of` cannot tell a symbol (rquickjs reads every atom as a string): a well-known
+    // one reads as `Symbol.toPrimitive`, so only property-like names go on.
+    let property = |n: &str| {
+        n.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    };
+    let Some(name) = name_of(atom)?.filter(|n| property(n)) else {
+        return undefined(ctx);
+    };
+    if let Some(o) =
+        bind::kept(ctx, &*shared(ctx)?, Keep::ComputedMethods)?.and_then(|o| o.into_object())
+    {
+        let f = table::prop(&o, name.as_str())?;
+        if !f.is_undefined() {
+            return Ok(f);
+        }
+    }
+    match name.as_str() {
+        "length" => {
+            let n = match empty {
+                true => 0,
+                false => bind::dom(ctx, |cx| cx.dom.computed_names(node, pseudo).len())?,
+            };
+            Ok(Value::new_int(ctx.clone(), n as i32))
+        }
+        "cssText" => string(ctx, ""),
+        "parentRule" => Ok(Value::new_null(ctx.clone())),
+        // Not properties: what promises, JSON and primitive conversion look up.
+        "then" | "toJSON" | "constructor" | "valueOf" => undefined(ctx),
+        _ => match name.parse::<usize>() {
+            Ok(i) => computed_item(ctx, node, pseudo, empty, i),
+            Err(_) => {
+                let v = computed_value(ctx, node, pseudo, empty, &css_name(&name))?;
+                string(ctx, &v)
+            }
+        },
+    }
+}
+
+/// The `i`th name, or `undefined` past the end.
+fn computed_item<'js>(
+    ctx: &Ctx<'js>,
+    node: NodeHandle,
+    pseudo: Option<Pseudo>,
+    empty: bool,
+    i: usize,
+) -> Result<Value<'js>> {
+    if empty {
+        return undefined(ctx);
+    }
+    let name = bind::dom(ctx, |cx| {
+        cx.dom.computed_names(node, pseudo).into_iter().nth(i)
+    })?;
+    match name {
+        Some(n) => string(ctx, &n),
+        None => undefined(ctx),
+    }
+}
+
+fn computed_this<'js>(this: &Value<'js>) -> Result<(NodeHandle, Option<Pseudo>, bool)> {
+    let c = Class::<View>::from_value(this)?;
+    let v = c.borrow();
+    Ok((v.node, v.pseudo, v.empty))
+}
+
+pub(crate) fn computed_get_property<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let (node, pseudo, empty) = computed_this(this)?;
+    let v = computed_value(ctx, node, pseudo, empty, &args.string(0)?)?;
+    string(ctx, &v)
+}
+
+pub(crate) fn computed_item_method<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let (node, pseudo, empty) = computed_this(this)?;
+    match args.number(0)? {
+        Some(i) if i >= 0.0 => {
+            let v = computed_item(ctx, node, pseudo, empty, i as usize)?;
+            // Past the end the method gives `""` (an indexed read gives `undefined`).
+            match v.is_undefined() {
+                true => string(ctx, ""),
+                false => Ok(v),
+            }
+        }
+        _ => string(ctx, ""),
+    }
+}
+
+pub(crate) fn computed_priority<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    _args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    string(ctx, "")
+}
+
+pub(crate) fn computed_write<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    _args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    Err(read_only(ctx))
+}
+
+pub(crate) fn computed_to_string<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    _args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    string(ctx, "[object CSSStyleDeclaration]")
 }
 
 // ---- classList methods ----
