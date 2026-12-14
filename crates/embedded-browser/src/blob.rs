@@ -53,6 +53,31 @@ pub trait BlobStore {
     fn enabled(&self) -> bool {
         true
     }
+
+    /// The bytes the store keeps in RAM that are not the page's: its index, and the copies of
+    /// values it is working on (a put or a compaction in flight). The measured check
+    /// (docs/adr/0030) leaves them out of the page's bytes. Only bytes the Rust allocator
+    /// holds, counted for exactly as long as they are held. The default: none.
+    fn held_bytes(&self) -> usize {
+        0
+    }
+
+    /// Of [`held_bytes`](Self::held_bytes), the bytes of work in flight: a put's copy of its
+    /// value, the scratch of an eviction. While there are any, a reading is not settled (the
+    /// copies come and go within the work, and the figures lag them). The default: none.
+    fn in_flight_bytes(&self) -> usize {
+        0
+    }
+}
+
+/// What a `HashMap` of `capacity` entries of `entry` bytes takes (hashbrown: the buckets, a
+/// control byte for each and one group more), for [`BlobStore::held_bytes`].
+pub(crate) fn table_bytes(capacity: usize, entry: usize) -> usize {
+    if capacity == 0 {
+        return 0;
+    }
+    let buckets = (capacity * 8 / 7).next_power_of_two().max(4);
+    buckets * (entry + 1) + 16
 }
 
 /// The answer of a [`BlobStore::lookup`].

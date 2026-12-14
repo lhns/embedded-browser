@@ -9,6 +9,7 @@ use blitz_dom::{BaseDocument, NodeId};
 
 use super::damage::visual_rect;
 use super::{Engine, PageRect};
+use crate::dom::EngineNet;
 use crate::phase::{Phase, timed};
 use crate::pixel::PanelPixel;
 use crate::strips::Strips;
@@ -35,6 +36,11 @@ impl<P: PanelPixel> Raster<P> {
     /// Bytes held by the strip cache.
     pub fn cache_bytes(&self) -> usize {
         self.strips.allocated_bytes()
+    }
+
+    /// Bytes of one strip: the largest block a render allocates for the cache.
+    pub fn strip_bytes(&self) -> usize {
+        self.strips.band_bytes()
     }
 
     #[cfg(any(test, feature = "bench"))]
@@ -113,7 +119,28 @@ impl Engine {
     ///   Strips that are not ready show the background while scrolling, and are
     ///   rasterized here when the page is at rest.
     /// - Fixed boxes are painted last, over whatever was written.
-    pub fn render<P: PanelPixel, E>(
+    pub(crate) fn render<P: PanelPixel, E>(
+        &mut self,
+        net: &mut dyn EngineNet,
+        pix: &mut Raster<P>,
+        sink: impl FnMut(Rect, &[P::Px]) -> Result<(), E>,
+    ) -> Result<DamageRects, E> {
+        // The paint waits while the page and the paint's own peak do not fit together
+        // (docs/adr/0030): nothing is taken, the damage stays and the page is checked again.
+        self.heap.strips = pix.cache_bytes();
+        self.heap.strip = pix.strip_bytes();
+        self.sample_held(net);
+        if !self.paint_gate() {
+            return Ok(DamageRects::default());
+        }
+        let out = self.render_page(pix, sink);
+        self.heap.strips = pix.cache_bytes();
+        self.sample_held(net);
+        self.painted(out.as_ref().is_ok_and(|d| !d.is_empty()));
+        out
+    }
+
+    fn render_page<P: PanelPixel, E>(
         &mut self,
         pix: &mut Raster<P>,
         mut sink: impl FnMut(Rect, &[P::Px]) -> Result<(), E>,

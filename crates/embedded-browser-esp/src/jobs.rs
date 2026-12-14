@@ -63,6 +63,11 @@ impl<I: Copy + Eq + Hash, J, R> Jobs<I, J, R> {
         self.done.pop_front()
     }
 
+    /// What the results waiting to be polled hold, by `size` of each (`Net::held_bytes`).
+    pub fn done_bytes(&self, size: impl Fn(&R) -> usize) -> usize {
+        self.done.iter().map(|(_, r)| size(r)).sum()
+    }
+
     /// Drop the job or its result. A running job's result is dropped when it finishes; an
     /// unknown id (already polled, never issued) is ignored, so nothing is kept for it.
     pub fn cancel(&mut self, id: I) {

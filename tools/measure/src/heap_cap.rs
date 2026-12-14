@@ -149,7 +149,7 @@ fn page_as<P: PanelPixel>(args: &[String]) {
         Config::default()
     };
     // The board's heap reading, as the devices wire it (ADR 0026).
-    config.heap_used = Some(alloc::used);
+    config.heap = Some(alloc::hooks());
     if let Some(b) = opt(args, "--band") {
         config.band_height = b.parse().expect("band height");
     }

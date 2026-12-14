@@ -38,6 +38,24 @@ pub struct FolderStore {
     max_entries: usize,
     /// Bytes a file is rounded up to on the medium.
     cluster: u64,
+    /// The bytes of the eviction pass's list while one runs (`BlobStore::in_flight_bytes`).
+    scratch: Cell<usize>,
+}
+
+/// The eviction list's bytes, reported for as long as the guard lives.
+struct Scratch<'a>(&'a Cell<usize>);
+
+impl<'a> Scratch<'a> {
+    fn new(cell: &'a Cell<usize>, bytes: usize) -> Self {
+        cell.set(bytes);
+        Self(cell)
+    }
+}
+
+impl Drop for Scratch<'_> {
+    fn drop(&mut self) {
+        self.0.set(0);
+    }
 }
 
 /// What the store knows of every file, by a hash of the key (a collision would mix up two
@@ -126,6 +144,7 @@ impl FolderStore {
             pins: Rc::default(),
             index: RefCell::default(),
             clock: Cell::new(0),
+            scratch: Cell::new(0),
             max_entries: MAX_ENTRIES,
             cluster: 1,
         };
@@ -271,12 +290,18 @@ impl FolderStore {
             }
         }
         files.sort();
-        for (_, _, name) in files {
+        // Declared after `files`: uncounted before the list is freed.
+        let _scratch = Scratch::new(
+            &self.scratch,
+            files.capacity() * std::mem::size_of::<(Class, u32, String)>()
+                + files.iter().map(|(_, _, n)| n.capacity()).sum::<usize>(),
+        );
+        for (_, _, name) in &files {
             if fits(total, count) {
                 break;
             }
-            if fs::remove_file(self.dir.join(&name)).is_ok() {
-                total -= self.forget(&name);
+            if fs::remove_file(self.dir.join(name)).is_ok() {
+                total -= self.forget(name);
                 count -= 1;
             }
         }
@@ -414,6 +439,17 @@ impl BlobStore for FolderStore {
         Put::Stored
     }
 
+    fn held_bytes(&self) -> usize {
+        crate::blob::table_bytes(
+            self.index.borrow().map.capacity(),
+            std::mem::size_of::<(u64, Meta)>(),
+        ) + self.scratch.get()
+    }
+
+    fn in_flight_bytes(&self) -> usize {
+        self.scratch.get()
+    }
+
     fn remove(&mut self, key: &str) {
         let Some(path) = self.path(key) else { return };
         if self.pinned(key) {
@@ -541,6 +577,23 @@ mod tests {
             .unwrap();
         f.set_modified(SystemTime::now() - Duration::from_secs(secs))
             .unwrap();
+    }
+
+    #[test]
+    fn an_eviction_pass_reports_its_list_while_it_runs() {
+        let cell = Cell::new(0);
+        {
+            let _scratch = Scratch::new(&cell, 4096);
+            assert_eq!(cell.get(), 4096);
+        }
+        assert_eq!(cell.get(), 0);
+        let dir = temp("scratch-at-rest");
+        let mut s = FolderStore::new(&dir, 100);
+        // Evicting puts leave nothing reported behind.
+        for i in 0..20 {
+            s.put(&format!("k{i}"), &[0u8; 30], Class::Cache);
+        }
+        assert_eq!(s.in_flight_bytes(), 0);
     }
 
     #[test]

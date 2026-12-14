@@ -342,9 +342,9 @@ impl<P: WindowPixel> App<P> {
         if self.opts.no_js {
             config.scripts = ScriptPolicy::Off;
         }
-        // The measured-bytes check of the page budget (ADR 0026), on the counted heap. The
+        // The measured-bytes check of the page budget (ADR 0030), on the counted heap. The
         // toolbar's browser has none: its page is a few nodes.
-        config.heap_used = Some(heap::used);
+        config.heap = Some(heap::hooks());
         let census = self
             .opts
             .image_report

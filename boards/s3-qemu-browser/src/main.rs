@@ -199,6 +199,14 @@ fn store_secret() -> Option<embedded_browser::StoreSecret> {
     None
 }
 
+// The engine's own bytes, counted (ADR 0030): blocks below the always-internal size sit in
+// internal RAM.
+embedded_browser::counting_allocator!(
+    heap_hooks,
+    std::alloc::System,
+    sys::CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL as usize
+);
+
 /// Sized for the S3's 8 MB PSRAM tier: a small strip margin (the cache is framebuffer-class
 /// memory) and caps well under the P4 defaults.
 fn config() -> Config {
@@ -220,8 +228,14 @@ fn config() -> Config {
             page_heap: 2 << 20,
             // Half of `page_heap`, as the 1.5 MB default was of the 3 MB before.
             js_heap: 1 << 20,
+            block_cost: embedded_browser_esp::BLOCK_COST,
+            connection_bytes: embedded_browser_esp::CONNECTION_BYTES,
             ..Limits::default()
         },
+        // The page budget is also checked against the engine's bytes (ADR 0030), and the
+        // board's free sizes by capability.
+        heap: Some(heap_hooks()),
+        heap_alarm: Some(embedded_browser_esp::heap_alarm),
         // The rest (tap slop, on-screen keyboard) as on the host.
         ..Config::default()
     }
