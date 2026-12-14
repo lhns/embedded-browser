@@ -148,12 +148,12 @@ pub(super) struct Measured {
 
 impl Measured {
     /// Room kept for the paint: the recent renders' peak above their start and end once two
-    /// agree, and before that the last layout's surprise (what the layout made beyond its
-    /// estimate is what the paint will draw), never below the floor. Never `under`: stuck
+    /// agree, and the last layout's surprise (what the layout made beyond its estimate is what
+    /// the paint will draw), whichever is more, never below the floor. Never `under`: stuck
     /// bytes are in `under` already. The paint gate and the cut budget both use it, so a
     /// sample nobody confirmed cannot hold a paint.
     pub fn paint_headroom(&self) -> usize {
-        HEADROOM.max(self.paint.unwrap_or(self.surprise))
+        HEADROOM.max(self.paint.unwrap_or(0)).max(self.surprise)
     }
 
     /// What a render allocated above the larger of its start and end, without what the
@@ -407,17 +407,22 @@ mod tests {
         m.before = Some((MB, 100 << 10, 0));
         m.laid_out(3 * MB, 0);
         assert_eq!(m.paint_headroom(), 2 * MB - (100 << 10));
-        // One render's sample is not taken alone; two that agree are.
-        m.painted(MB);
-        assert_eq!(m.paint_headroom(), 2 * MB - (100 << 10));
-        m.painted(MB + MARGIN / 2);
-        assert_eq!(m.paint_headroom(), MB);
+        // One render's sample is not taken alone; two that agree are. The headroom is the more
+        // of that and the surprise.
+        let surprise = 2 * MB - (100 << 10);
+        m.painted(3 * MB);
+        assert_eq!(m.paint_headroom(), surprise);
+        m.painted(3 * MB + MARGIN / 2);
+        assert_eq!(m.paint_headroom(), 3 * MB);
         // A render that disagrees only lets the figure decay.
         m.painted(0);
-        assert_eq!(m.paint_headroom(), HEADROOM.max(MB / 2));
+        assert_eq!(m.paint, Some(3 * MB / 2));
         m.painted(0);
         m.painted(0);
         m.painted(0);
+        m.painted(0);
+        assert_eq!(m.paint_headroom(), surprise);
+        m.surprise = 0;
         assert_eq!(m.paint_headroom(), HEADROOM);
     }
 

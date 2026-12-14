@@ -808,6 +808,29 @@ fn a_peak_that_two_renders_agree_on_is_the_pages_own() {
     assert!(has_note(&b));
 }
 
+/// Renders that drew little say nothing of a later layout: a section shown after them whose
+/// layout made 2.5 MB more than its estimate keeps room for its paint (as much again) all the
+/// same, instead of painting over the budget (a script setting a 64 KB field's value does the
+/// same with its text).
+#[test]
+fn a_layout_surprise_after_quiet_renders_keeps_room_for_its_paint() {
+    let mut html = String::from(
+        "<!doctype html><body><div id=h style=\"display:none\"><p data-bytes=2500000>big</p></div>",
+    );
+    fill_rows(&mut html, 0, rows_for(5 * MB));
+    let mut b = start("surprise", &html, config());
+    let rows = shown_rows(&b);
+    for _ in 0..2 {
+        b.engine.invalidate();
+        assert!(paint(&mut b));
+    }
+    show(&mut b, "h");
+    settle(&mut b);
+    assert!(has_note(&b), "the page and its paint do not fit together");
+    assert!(shown_rows(&b) < rows);
+    assert!(model::page_bytes() + 2 * MB <= budget(), "no room for the paint");
+}
+
 /// The base: navigating from a large page to an empty one, the old page's late drops (a
 /// deferred release, a thread's buffer freed after the new document started) lower what the
 /// new page counts from, and the new page is not credited with bytes it never had.
