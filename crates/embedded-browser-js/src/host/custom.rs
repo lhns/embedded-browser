@@ -302,11 +302,9 @@ fn with_def<R>(s: &Shared, i: u16, f: impl FnOnce(&Def) -> R) -> Option<R> {
 
 /// Cuts array `a` to `n` items.
 fn truncate(a: &Array, n: usize) -> Result<()> {
-    table::put(
-        a.as_object(),
-        "length",
-        Value::new_int(a.ctx().clone(), n as i32),
-    )
+    // `length` is the array's own: setting it is the array's own behaviour, not a setter's.
+    a.as_object()
+        .set("length", Value::new_int(a.ctx().clone(), n as i32))
 }
 
 fn slot<'js>(ctx: &Ctx<'js>, s: &Shared) -> Result<Value<'js>> {

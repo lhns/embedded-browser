@@ -123,6 +123,10 @@ impl<N: StoreNet + ?Sized> EngineNet for RouteNet<'_, N> {
     fn host_requests(&self) -> usize {
         self.routes.host.len() + self.routes.done.len()
     }
+
+    fn jar(&mut self) -> Option<(&mut crate::cookies::Jar, u64)> {
+        self.net.jar()
+    }
 }
 
 #[cfg(test)]

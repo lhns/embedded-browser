@@ -30,8 +30,9 @@ pub(super) struct Measured {
     /// What layouts on this page added beyond their estimate: the latest, or half the one
     /// before, whichever is more. The headroom for the next.
     pub surprise: usize,
-    /// The page's bytes when the measured check last cut: a later cut takes only what the page
-    /// grew since, so bytes a cut cannot give back (other tasks, scripts, caches) never empty
+    /// The page's level (its bytes plus what the estimate says the next layout adds) that the
+    /// last check over the budget left it at, cut or not: a later cut takes only what the level
+    /// grows past it, so bytes a cut cannot give back (other tasks, scripts, caches) never empty
     /// the page. Cleared once the bytes are within the budget again.
     pub cut_at: Option<usize>,
     /// The scripts' room was bound by the measured bytes on this page (logged once).
@@ -47,12 +48,13 @@ impl Measured {
     }
 
     /// The bytes a cut should give back when the page's bytes `real` plus `pending` (and the
-    /// headroom) pass `page_heap`: the overshoot, but after a measured cut only what the page
-    /// grew since. 0 while they fit, or while a cut freed nothing.
+    /// headroom) pass `page_heap`: the overshoot, but after a check over the budget only what
+    /// the level grew since. 0 while they fit, or while nothing grew.
     pub fn excess(&self, real: usize, pending: usize, page_heap: usize) -> usize {
-        let over = (real + pending + self.headroom()).saturating_sub(page_heap);
+        let level = real + pending;
+        let over = (level + self.headroom()).saturating_sub(page_heap);
         match self.cut_at {
-            Some(at) => over.min(real.saturating_sub(at)),
+            Some(at) => over.min(level.saturating_sub(at)),
             None => over,
         }
     }
@@ -97,11 +99,13 @@ mod tests {
         assert_eq!(m.excess(MB, 0, 9 * MB), 0);
         let over = m.excess(10 * MB, 0, 9 * MB);
         assert_eq!(over, MB + HEADROOM);
-        // A cut at 10 MB that freed nothing: nothing more to give back.
+        // A check at 10 MB that freed nothing: nothing more to give back.
         m.cut_at = Some(10 * MB);
         assert_eq!(m.excess(10 * MB, 0, 9 * MB), 0);
         // The page grew 100 KB since: that much.
         assert_eq!(m.excess(10 * MB + (100 << 10), 0, 9 * MB), 100 << 10);
+        // A layout to come counts as growth before its bytes are made.
+        assert_eq!(m.excess(10 * MB, 300 << 10, 9 * MB), 300 << 10);
         // Back within the budget: the next overshoot counts whole again.
         m.settle(4 * MB, 9 * MB);
         assert_eq!(m.cut_at, None);

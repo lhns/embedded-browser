@@ -235,26 +235,31 @@ its run. Chrome 158, Edge 158 and Firefox (installed) with their defaults. Servo
 measured: no servoshell is installed and running a downloaded nightly was not allowed in this
 environment.
 
-| Page | eb-desktop | eb-desktop `--rgb565` (1 run) | Chrome | Edge | Firefox |
-|---|---|---|---|---|---|
-| about:blank (toolbar, engine, empty page) | 12.3 (12.3-12.3) | | | | |
-| Wikipedia, Rust (programming language) | 55.5 (55.0-55.9) | 52.8 | 275 (271-388) | 291 (290-352) | 766-914 (2 runs) |
-| BBC News | 35.6 (34.6-36.2) | 31.9 | 281 (232-404) | 317 (303-327) | 763 (645-923) |
-| react.dev | 36.1 (35.6-36.4) | 34.7 | 250 (250-254) | 282 (279-304) | 736 (655-1686) |
+| Page | eb-desktop | eb-desktop before the web APIs | eb-desktop `--rgb565` (before, 1 run) | Chrome | Edge | Firefox |
+|---|---|---|---|---|---|---|
+| about:blank (toolbar, engine, empty page) | 12.3 (12.3-12.3) | 12.3 (12.3-12.3) | | | | |
+| Wikipedia, Rust (programming language) | 66.7 (65.7-67.2) | 55.5 (55.0-55.9) | 52.8 | 275 (271-388) | 291 (290-352) | 766-914 (2 runs) |
+| BBC News | 37.5 (34.9-38.0) | 35.6 (34.6-36.2) | 31.9 | 281 (232-404) | 317 (303-327) | 763 (645-923) |
+| react.dev | 46.3 (45.9-46.9) | 36.1 (35.6-36.4) | 34.7 | 250 (250-254) | 282 (279-304) | 736 (655-1686) |
 
-MB private. Working sets (resident) were 33, 81, 61 and 63 MB for eb-desktop, about 580 to
-650 MB for Chrome and Edge and 850 to 1150 MB for Firefox. Chrome and Edge ran 11 to 18
+MB private. Working sets (resident) were 33, 93, 63 and 75 MB for eb-desktop (33, 81, 61 and
+63 before), about 580 to 650 MB for Chrome and Edge and 850 to 1150 MB for Firefox. Chrome and Edge ran 11 to 18
 processes, Firefox 11 to 21 (one Firefox run caught no process tree and is left out; Firefox
 varies most, and an earlier session caught it at 83 MB before its content processes were up).
+eb-desktop was re-measured on 2026-12-09 after the failure census's web APIs
+(docs/js/web-apis.md), the same way, with other workers' builds running on the machine during
+the first run of each page; the other browsers' columns are from the first session. The pages
+now run more of their script: react.dev hydrates (+10 MB), Wikipedia's jQuery and the
+MediaWiki modules on it run (+11 MB), BBC gets further (+2 MB).
 These are what the pages used, not the budgets: `page_heap` and `js_heap` are caps the
 engine's estimate stops at, and these runs (at the then 64 MB) stayed far under them; the
 96 MB default changes no page that fit before.
 
 The comparison is not like for like:
-- **What eb-desktop leaves out:** WebP and SVG images (above), so BBC shows grey boxes; much
-  of react.dev's and BBC's script fails on missing APIs (`matchMedia`, `IntersectionObserver`
-  and others are stubs; React's hydration throws), so those pages are the server's HTML and
-  CSS, which render well; no GPU compositing, tabs, extensions or process isolation.
+- **What eb-desktop leaves out:** WebP and SVG images (above), so BBC shows grey boxes; some
+  of BBC's script still fails (CSSOM's `<style>.sheet`, docs/js/web-apis.md), while react.dev
+  hydrates since the web-API census; no GPU compositing, tabs, extensions or process
+  isolation.
 - **What the others spend on:** a process per site and per service, a GPU process, a JIT.
 - The strip cache was not full in these runs (no scrolling); add up to 8 MB (RGB888) or 4 MB
   (RGB565) after scrolling a long page.

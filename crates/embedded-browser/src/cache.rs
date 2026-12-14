@@ -745,8 +745,12 @@ impl<N: Net, S: BlobStore> Net for CacheNet<'_, N, S> {
     }
 }
 
-impl<N: Net, S: BlobStore> crate::dom::StoreNet for CacheNet<'_, N, S> {
+impl<N: Net + crate::wire::Jarred, S: BlobStore> crate::dom::StoreNet for CacheNet<'_, N, S> {
     fn store(&mut self) -> &mut dyn BlobStore {
         self.store
+    }
+
+    fn jar(&mut self) -> Option<(&mut crate::cookies::Jar, u64)> {
+        self.net.jar()
     }
 }

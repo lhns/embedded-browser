@@ -293,9 +293,6 @@ fn unmodelled_apis_are_stubs_that_log_once() {
         stubs,
         [
             "js: MutationObserver is not supported (stub)",
-            "js: IntersectionObserver is not supported (stub)",
-            "js: ResizeObserver is not supported (stub)",
-            "js: matchMedia is not supported (stub)",
             "js: getComputedStyle is not supported (stub)",
             "js: willValidate is not supported (stub)",
             "js: checkValidity is not supported (stub)",

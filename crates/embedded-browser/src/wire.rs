@@ -189,7 +189,7 @@ impl<N: Net> WireNet<'_, N> {
             .filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie"))
         {
             if let Some(c) = cookies::parse(v, &url, now) {
-                self.wire.jar.set(c, now);
+                self.wire.jar.set_from(c, &url, now);
             }
         }
     }
@@ -346,6 +346,20 @@ impl<N: Net> WireNet<'_, N> {
                 "redirect target".into(),
             )))),
         }
+    }
+}
+
+/// The layer under the HTTP cache, as `document.cookie` reaches the jar: the wire layer has it.
+pub(crate) trait Jarred {
+    fn jar(&mut self) -> Option<(&mut Jar, u64)> {
+        None
+    }
+}
+
+impl<N: Net> Jarred for WireNet<'_, N> {
+    fn jar(&mut self) -> Option<(&mut Jar, u64)> {
+        let now = (self.wire.now)();
+        Some((&mut self.wire.jar, now))
     }
 }
 
@@ -851,6 +865,7 @@ mod tests {
         let set = [
             ("Set-Cookie", "lax=1; SameSite=Lax"),
             ("Set-Cookie", "strict=1; SameSite=Strict"),
+            // Dropped: `SameSite=None` needs `Secure`, which an http origin cannot set.
             ("Set-Cookie", "none=1; SameSite=None"),
             ("Set-Cookie", "plain=1"),
         ];
@@ -890,6 +905,6 @@ mod tests {
             "{}",
             cookies[2]
         );
-        assert!(cookies[2].contains("none=1") && cookies[2].contains("plain=1"));
+        assert!(!cookies[2].contains("none=1") && cookies[2].contains("plain=1"));
     }
 }

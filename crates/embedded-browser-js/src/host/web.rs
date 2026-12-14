@@ -544,7 +544,11 @@ fn random_uuid<'js>(
 
 /// CSSOM's "serialize an identifier".
 fn css_escape<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
-    let input = args.string(0)?;
+    string(ctx, &escape_ident(&args.string(0)?))
+}
+
+/// `CSS.escape`: `input` as a CSS identifier.
+pub(crate) fn escape_ident(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let first = input.chars().next();
     for (i, c) in input.chars().enumerate() {
@@ -563,7 +567,7 @@ fn css_escape<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, args: &Argv<'_, 'js>) -> 
             }
         }
     }
-    string(ctx, &out)
+    out
 }
 
 // ---- XPath: nothing matches ----

@@ -156,12 +156,12 @@ impl Engine {
                 return;
             }
             let cuts = self.heap.cuts;
-            self.full = true;
             if !timed(Phase::Cut, || self.fit_page()) {
                 return;
             }
-            // Nothing cut (or the cut waits for a collection first): stop here. A cut is always
-            // laid out before anything is painted: paint walks the layout's children.
+            // Nothing cut (the check noted the level), or the cut waits for a collection: stop
+            // here. A cut is always laid out before anything is painted: paint walks the
+            // layout's children.
             if self.heap.cuts == cuts {
                 return;
             }
@@ -204,11 +204,6 @@ impl Engine {
         if !first && !self.full && !over && !typed && !cost::layout_may_change(doc) {
             return true;
         }
-        // This walk counts the fields as they are now.
-        if std::mem::take(&mut self.typed_check) {
-            self.typed_at = now;
-        }
-        self.typed = 0;
         #[cfg(test)]
         {
             self.cut_walks += 1;
@@ -257,11 +252,13 @@ impl Engine {
         let spare = cost::slab_spare(slots, cut.nodes);
         // The measured check (ADR 0026): the page's bytes now, plus what the estimate says this
         // layout adds to what it charged so far, plus headroom, within `page_heap`. Over it, the
-        // cut gives back the layout's share of the overshoot (`measured::keep`); after a cut,
-        // only what the page grew since (`Measured::excess`). The growth is counted from what
-        // the estimate charged so far (on the first check the parse's bound, which holds the
-        // parsed tree), so the tree the bytes hold already is not counted twice.
+        // cut gives back the layout's share of the overshoot (`measured::keep`); after a check
+        // over it, only what this level (bytes and layout to come) grew since
+        // (`Measured::excess`). The growth is counted from what the estimate charged so far (on
+        // the first check the parse's bound, which holds the parsed tree), so the tree the bytes
+        // hold already is not counted twice.
         let mut measured = None;
+        let mut over_by = None;
         if let Some(real) = real {
             let held = self.ledger + js_live;
             let after = self.rules + self.images + charge + cost + js_live;
@@ -270,6 +267,7 @@ impl Engine {
             self.heap.settle(real + pending, page_heap);
             let excess = self.heap.excess(real, pending, page_heap);
             if excess > 0 {
+                over_by = Some((real, held));
                 let limit = measured::keep(cost, excess, real + pending) + spare;
                 if limit < budget {
                     budget = limit;
@@ -343,7 +341,6 @@ impl Engine {
         let mut note = parse_stopped.map(Some);
         if let (Some(_), Some((real, pending, held))) = (&at, measured) {
             // Logged once per cut it makes; the next takes only what the page grows after it.
-            self.heap.cut_at = Some(real);
             self.logs.push(LogLine::new(
                 LogLevel::Warn,
                 format!(
@@ -387,6 +384,11 @@ impl Engine {
                 charge = self.js.dom.charge();
             }
         }
+        // This pass counts the fields as they are now: what was typed is in its charge.
+        if std::mem::take(&mut self.typed_check) {
+            self.typed_at = now;
+        }
+        (self.typed, self.typed_recount) = (0, false);
         self.ledger = self.rules + self.images + charge;
         self.js.charged = charge;
         let mut glyphs = text.glyphs;
@@ -402,6 +404,12 @@ impl Engine {
             cost
         };
         self.ledger += laid;
+        // Over by measurement, cut or not: later checks take only what the page's level grows
+        // past where this one left it (its bytes and what the estimate says its layout adds).
+        if let Some((real, held)) = over_by {
+            let pending = (self.ledger + js_live).saturating_sub(held);
+            self.heap.cut_at = Some(real + pending);
+        }
         #[cfg(test)]
         {
             let held = std::mem::take(&mut self.held_at_host);

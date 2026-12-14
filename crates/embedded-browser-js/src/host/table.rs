@@ -87,6 +87,9 @@ pub(crate) enum Write {
     /// A reflected boolean attribute: set (empty) when truthy, removed otherwise.
     Flag(&'static str),
     Handler(&'static str),
+    /// WebIDL's `[Replaceable]`: assigning defines a plain data property of that name on the
+    /// object, which hides the getter (`var parent = 1` in a page script).
+    Replace,
 }
 
 /// How a method is called.
@@ -183,10 +186,13 @@ impl Member {
 
 /// Every row: the base list, then the network's, phase 3's and the web-component features'
 /// (empty without them). A row's index is its `magic`.
-const LISTS: [&[Member]; 7] = [
+const LISTS: [&[Member]; 10] = [
     MEMBERS,
     net::MEMBERS,
     web::MEMBERS,
+    super::window::MEMBERS,
+    super::observe::MEMBERS,
+    super::encoding::MEMBERS,
     wc::CUSTOM,
     wc::TRAVERSAL,
     wc::SHADOW,
@@ -446,9 +452,19 @@ pub(crate) fn prop<'js>(o: &Object<'js>, key: &str) -> Result<Value<'js>> {
     o.get(key)
 }
 
+/// Defines `key` on `o` as a plain data property. Not `o[key] = v`: a page's setter on
+/// `Object.prototype` (or a read-only one there) must not run in the middle of a binding, which
+/// may hold host state borrowed.
 #[inline(never)]
 pub(crate) fn put<'js>(o: &Object<'js>, key: &str, v: Value<'js>) -> Result<()> {
-    o.set(key, v)
+    o.prop(key, data_prop(v))
+}
+
+fn data_prop(v: Value) -> rquickjs::object::Property<Value> {
+    rquickjs::object::Property::from(v)
+        .writable()
+        .enumerable()
+        .configurable()
 }
 
 #[inline(never)]
@@ -456,9 +472,10 @@ pub(crate) fn item<'js>(a: &rquickjs::Array<'js>, i: usize) -> Result<Value<'js>
     a.get(i)
 }
 
+/// Defines item `i` of `a` (as [`put`]: an `Array.prototype` setter does not run).
 #[inline(never)]
 pub(crate) fn put_item<'js>(a: &rquickjs::Array<'js>, i: usize, v: Value<'js>) -> Result<()> {
-    a.set(i, v)
+    a.as_object().prop(i as u32, data_prop(v))
 }
 
 /// A borrowed value (`this`, an argument) as an owned `Value`.
@@ -639,6 +656,8 @@ fn write<'js>(ctx: &Ctx<'js>, this: &Value<'js>, write: Write, v: Value<'js>) ->
             r
         }
         Write::Js(f) => return f(ctx, this, v),
+        // Handled by the setter, which knows the name.
+        Write::Replace => return Ok(()),
         Write::Bool(f) => {
             let b = v.as_bool().unwrap_or_else(|| truthy(&v));
             bind::on_node_mut(ctx, this, |d, n| f(d, n, b))?;
@@ -691,6 +710,19 @@ unsafe extern "C" fn set(
             let Shape::Prop(_, w) = shape(magic) else {
                 unreachable!("only a property row has a setter")
             };
+            if let Write::Replace = w {
+                let name = member(magic as usize).name.to_str().unwrap_or_default();
+                if let Some(o) = this.as_object() {
+                    o.prop(
+                        name,
+                        rquickjs::object::Property::from(borrowed(ctx, value))
+                            .writable()
+                            .configurable()
+                            .enumerable(),
+                    )?;
+                }
+                return Ok(Value::new_undefined(ctx.clone()));
+            }
             write(ctx, this, w, borrowed(ctx, value))?;
             Ok(Value::new_undefined(ctx.clone()))
         })

@@ -1,0 +1,574 @@
+//! The window's view and the page-level members the failure census found missing
+//! (docs/js/web-apis.md): viewport geometry, `screen`, `matchMedia` and its `change`,
+//! `resize`, `requestIdleCallback`, `EventTarget`, `document.cookie`, `currentScript`,
+//! `getElementsBy*`, `ownerDocument`, the element interfaces React and rustdoc test for.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use embedded_browser::fixture::FixtureNet;
+use embedded_browser::{Browser, Config, LogLevel};
+
+use super::super::{HostOptions, QuickJsHost};
+use super::Page;
+
+#[test]
+fn the_window_reports_the_viewport_and_is_its_own_top() {
+    let mut p = Page::open("<p>x</p><script>0</script>");
+    let got = p.run(
+        "console.log(innerWidth, innerHeight, outerWidth, scrollX, scrollY, pageYOffset,
+                     devicePixelRatio, screen.width, screen.height, screen.availWidth,
+                     screen.colorDepth, top === window, parent === window, frames === window,
+                     frameElement, document.defaultView === window)",
+    );
+    assert_eq!(
+        got,
+        ["1024 600 1024 0 0 0 1 1024 600 1024 24 true true true null true"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn match_media_evaluates_as_media_rules_do() {
+    let mut p = Page::open("<script>0</script>");
+    let got = p.run(
+        "const q = s => matchMedia(s).matches;
+         console.log(q('(min-width: 800px)'), q('(max-width: 800px)'), q('screen'), q('print'),
+                     q('(orientation: landscape)'), q('(prefers-color-scheme: dark)'),
+                     q('(min-width: 500px) and (max-width: 2000px)'), q('not all'),
+                     q('(not-a-feature: 1)'), q('garbage((('), q(''));
+         const m = matchMedia('(min-width: 800px)');
+         console.log(m.media, m instanceof MediaQueryList, m instanceof EventTarget,
+                     typeof m.addListener, m.onchange)",
+    );
+    assert_eq!(
+        got,
+        [
+            "true false true false true false true false false false true",
+            "(min-width: 800px) true true function null"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn a_resize_fires_resize_and_change_where_the_state_changed() {
+    let mut p = Page::open("<script>0</script>");
+    p.run(
+        "const wide = matchMedia('(min-width: 800px)');
+         const narrow = matchMedia('(max-width: 300px)');
+         wide.addEventListener('change', e => console.log('wide', e.matches, e.media, wide.matches));
+         narrow.onchange = e => console.log('narrow', e.matches);
+         const legacy = e => console.log('legacy', e.matches);
+         wide.addListener(legacy);
+         addEventListener('resize', () => console.log('resize', innerWidth, innerHeight))",
+    );
+    p.b.resize(600, 400);
+    p.b.tick();
+    assert_eq!(
+        p.info()[p.info().len() - 3..],
+        [
+            "resize 600 400",
+            "wide false (min-width: 800px) false",
+            "legacy false"
+        ],
+        "{:?}",
+        p.lines()
+    );
+    // The same size again: nothing; a change of height only: `resize`, no `change`.
+    let before = p.info().len();
+    p.run("wide.removeListener(legacy)");
+    p.b.resize(600, 400);
+    p.b.tick();
+    p.b.resize(600, 500);
+    p.b.tick();
+    p.b.resize(1000, 500);
+    p.b.tick();
+    assert_eq!(
+        p.info()[before..],
+        [
+            "resize 600 500",
+            "resize 1000 500",
+            "wide true (min-width: 800px) true"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn request_idle_callback_runs_with_a_deadline_and_can_be_cancelled() {
+    let mut p = Page::open("<script>0</script>");
+    p.run(
+        "requestIdleCallback(d => console.log('idle', d.didTimeout,
+             d.timeRemaining() > 0 && d.timeRemaining() <= 50, this === window));
+         const id = requestIdleCallback(() => console.log('cancelled ran'));
+         cancelIdleCallback(id)",
+    );
+    p.advance(20);
+    assert!(p.has("idle false true true"), "{:?}", p.lines());
+    assert!(!p.has("cancelled ran"), "{:?}", p.lines());
+}
+
+#[test]
+fn event_target_is_constructible_and_extendable() {
+    let mut p = Page::open("<script>0</script>");
+    let got = p.run(
+        "const t = new EventTarget();
+         t.addEventListener('ping', e => console.log('t', e.type, e.target === t, this === window));
+         t.dispatchEvent(new Event('ping'));
+         class Bus extends EventTarget { send() { this.dispatchEvent(new CustomEvent('msg', { detail: 7 })) } }
+         const b = new Bus();
+         b.addEventListener('msg', function (e) { console.log('bus', e.detail, this === b, b instanceof EventTarget) });
+         b.send();
+         let hits = 0; addEventListener('ping', () => hits++);
+         t.dispatchEvent(new Event('ping'));
+         console.log('window hits', hits)",
+    );
+    assert_eq!(
+        got,
+        [
+            "t ping true true",
+            "bus 7 true true",
+            "t ping true true",
+            "window hits 0"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn current_script_is_the_running_classic_script_only() {
+    let mut p = Page::open(
+        "<script id=first>console.log('first', document.currentScript.id)</script>
+         <script id=second>console.log('second', document.currentScript.id);
+           setTimeout(() => console.log('timer', document.currentScript), 0)</script>",
+    );
+    p.advance(5);
+    assert!(p.has("first first"), "{:?}", p.lines());
+    assert!(p.has("second second"), "{:?}", p.lines());
+    assert!(p.has("timer null"), "{:?}", p.lines());
+    let got = p.run("console.log(document.currentScript)");
+    assert_eq!(got, ["null"]);
+}
+
+#[cfg(feature = "js-modules")]
+#[test]
+fn an_inserted_script_sees_itself_and_a_module_sees_null() {
+    let mut p = Page::open("<script>0</script>");
+    p.run(
+        "const s = document.createElement('script'); s.id = 'ins';
+         s.textContent = 'console.log(\"inserted\", document.currentScript.id)';
+         document.body.appendChild(s);
+         const m = document.createElement('script'); m.type = 'module';
+         m.textContent = 'console.log(\"module\", document.currentScript)';
+         document.body.appendChild(m)",
+    );
+    p.advance(5);
+    assert!(p.has("inserted ins"), "{:?}", p.lines());
+    assert!(p.has("module null"), "{:?}", p.lines());
+}
+
+#[test]
+fn elements_by_tag_and_class_and_owner_document() {
+    let mut p = Page::open(
+        "<div id=a class='x y'><p class=x>1</p><p class='y x z'>2</p><span class=x>3</span></div>
+         <p id=out class=y>4</p>text<!--c--><b>5</b><script>0</script>",
+    );
+    let got = p.run(
+        "const ids = l => Array.from(l, e => e.textContent).join('|');
+         const a = document.getElementById('a'), out = document.getElementById('out');
+         console.log(ids(document.getElementsByTagName('p')), ids(a.getElementsByTagName('P')),
+                     document.getElementsByTagName('*').length > 6, ids(a.getElementsByTagName('x y')),
+                     ids(document.getElementsByClassName('x')), ids(document.getElementsByClassName(' y  x ')),
+                     ids(a.getElementsByClassName('y')), document.getElementsByClassName('').length,
+                     ids(document.getElementsByClassName('a\"]')));
+         const t = out.nextSibling, c = t.nextSibling;
+         console.log(a.ownerDocument === document, t.ownerDocument === document,
+                     document.ownerDocument, document.createElement('i').ownerDocument === document,
+                     t.nextElementSibling.tagName, c.previousElementSibling.id,
+                     out.previousElementSibling.id, c.nextElementSibling.textContent)",
+    );
+    assert_eq!(
+        got,
+        [
+            "1|2|4 1|2 true  123|1|2|3 123|2 2 0 ",
+            "true true null true B out a 5"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn element_interfaces_answer_instanceof() {
+    let mut p = Page::open(
+        "<iframe></iframe><link rel=x href=/a.css><img alt=x><div></div><script>0</script>",
+    );
+    let got = p.run(
+        "const q = s => document.querySelector(s);
+         console.log(q('iframe') instanceof HTMLIFrameElement, q('link') instanceof HTMLLinkElement,
+                     q('img') instanceof HTMLImageElement, q('div') instanceof HTMLIFrameElement,
+                     q('img') instanceof HTMLElement, String(q('link')),
+                     q('div') instanceof HTMLDivElement, document.body instanceof HTMLBodyElement, typeof SVGElement,
+                     document.visibilityState, document.hidden, JSON.stringify(document.referrer))",
+    );
+    assert_eq!(
+        got,
+        [
+            "true true true false true [object HTMLLinkElement] true true function visible false \"\""
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+type CookieBrowser = Browser<FixtureNet, embedded_browser::NoStore, QuickJsHost>;
+
+/// A page whose response sets a script-visible and an `HttpOnly` cookie.
+fn cookie_page() -> (CookieBrowser, Rc<RefCell<Vec<String>>>) {
+    let mut net = FixtureNet::new();
+    net.page(
+        "http://dev.local/",
+        200,
+        &[
+            ("content-type", "text/html"),
+            ("set-cookie", "seen=1; Path=/"),
+            ("set-cookie", "sid=secret; Path=/; HttpOnly"),
+        ],
+        b"<script>console.log('cookie', document.cookie)</script>",
+    );
+    net.page("http://dev.local/check", 200, &[], b"ok");
+    let mut b =
+        Browser::new(Config::default(), net).with_scripts(QuickJsHost::new(HostOptions::default()));
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let l = log.clone();
+    b.set_logger(move |line| {
+        if line.level == LogLevel::Info {
+            l.borrow_mut().push(line.message)
+        }
+    });
+    b.set_clock(0.0);
+    b.load("http://dev.local/");
+    for _ in 0..50 {
+        b.tick();
+    }
+    (b, log)
+}
+
+#[test]
+fn document_cookie_reads_and_writes_the_jar_but_never_http_only() {
+    let (mut b, log) = cookie_page();
+    assert_eq!(log.borrow()[0], "cookie seen=1");
+    b.host_mut().queue_eval(
+        "document.cookie = 'theme=dark; path=/';
+         document.cookie = 'sid=stolen';
+         document.cookie = 'hidden=1; HttpOnly';
+         document.cookie = 'seen=; Max-Age=0';
+         console.log(document.cookie);
+         fetch('/check')",
+    );
+    for _ in 0..50 {
+        b.tick();
+    }
+    assert_eq!(log.borrow()[1], "theme=dark", "{:?}", log.borrow());
+    // The request carries the script's cookie and the HttpOnly one, which the script did not
+    // replace.
+    let sent = b
+        .net()
+        .requests
+        .iter()
+        .find(|r| r.url.ends_with("/check"))
+        .map(|r| {
+            r.headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("cookie"))
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default()
+        });
+    let sent = sent.expect("the fetch was sent");
+    assert!(
+        sent.contains("theme=dark") && sent.contains("sid=secret"),
+        "{sent}"
+    );
+    assert!(
+        !sent.contains("hidden") && !sent.contains("stolen") && !sent.contains("seen"),
+        "{sent}"
+    );
+}
+
+#[test]
+fn text_encoder_and_decoder_round_trip_utf8() {
+    let mut p = Page::open("<script>0</script>");
+    let got = p.run(
+        "const enc = new TextEncoder(), dec = new TextDecoder();
+         const b = enc.encode('hé€\u{1F600}');
+         console.log(enc.encoding, dec.encoding, b instanceof Uint8Array, b.length, Array.from(b).join(','));
+         console.log(dec.decode(b), dec.decode(b.buffer), dec.decode(), dec.decode(new DataView(b.buffer, 1, 2)));
+         console.log(dec.decode(new Uint8Array([0xEF, 0xBB, 0xBF, 0x61, 0xFF])),
+                     new TextDecoder('utf-8', { ignoreBOM: true }).decode(new Uint8Array([0xEF, 0xBB, 0xBF])).length);
+         const into = new Uint8Array(4);
+         console.log(JSON.stringify(enc.encodeInto('a€b', into)), Array.from(into).join(','));
+         const s = new TextDecoder();
+         console.log(s.decode(new Uint8Array([0xE2, 0x82]), { stream: true }) + '|' +
+                     s.decode(new Uint8Array([0xAC]), { stream: true }) + '|' + s.decode());
+         const err = f => { try { f(); return 'ok'; } catch (e) { return e.name; } };
+         console.log(err(() => new TextDecoder('latin2')),
+                     err(() => new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array([0xFF]))),
+                     new TextDecoder('UTF8', { fatal: true }).fatal)",
+    );
+    assert_eq!(
+        got,
+        [
+            "utf-8 utf-8 true 10 104,195,169,226,130,172,240,159,152,128",
+            "h\u{e9}\u{20ac}\u{1F600} h\u{e9}\u{20ac}\u{1F600}  \u{e9}",
+            "a\u{FFFD} 1",
+            "{\"read\":2,\"written\":4} 97,226,130,172",
+            "|\u{20ac}|",
+            "RangeError TypeError true",
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn performance_marks_and_measures() {
+    let mut p = Page::open("<script>0</script>");
+    let got = p.run(
+        "performance.mark('a', { startTime: 10, detail: { x: 1 } });
+         performance.mark('b', { startTime: 25 });
+         const m = performance.measure('a-b', 'a', 'b');
+         const o = performance.measure('opt', { start: 'a', duration: 5 });
+         console.log(m.entryType, m.startTime, m.duration, o.duration,
+                     performance.getEntriesByName('a')[0].detail.x,
+                     performance.getEntriesByType('mark').length, performance.getEntries().length,
+                     performance.getEntriesByName('a-b', 'mark').length);
+         performance.clearMarks('a');
+         console.log(performance.getEntriesByType('mark').map(e => e.name).join());
+         performance.clearMarks(); performance.clearMeasures();
+         console.log(performance.getEntries().length, typeof performance.now());
+         try { performance.measure('x', 'nope'); } catch (e) { console.log(e.name); }",
+    );
+    assert_eq!(
+        got,
+        ["measure 10 15 5 1 2 4 0", "b", "0 number", "SyntaxError"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn dataset_entries_can_be_deleted_and_tested() {
+    let mut p = Page::open("<div id=d data-dpl-id=7 data-x=1></div><script>0</script>");
+    let got = p.run(
+        "const d = document.getElementById('d');
+         console.log('dplId' in d.dataset, 'nope' in d.dataset, delete d.dataset.dplId,
+                     d.getAttribute('data-dpl-id'), 'dplId' in d.dataset, d.dataset.x);
+         d.style.color = 'red'; delete d.style.color;
+         console.log(JSON.stringify(d.style.color), typeof d.scrollTo, d.scrollTo({ top: 5 }))",
+    );
+    assert_eq!(
+        got,
+        ["true false true null false 1", "\"\" function undefined"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn element_geometry_namespaces_and_equal_nodes() {
+    let mut p = Page::open(
+        "<body style='margin:0'><div id=a style='width:120.4px;height:30px;margin-top:10px'></div>
+         <svg id=s><g id=g></g><foreignObject><p id=f></p></foreignObject></svg>
+         <ul id=l1><li class=x title=t>1</li></ul><ul id=l2><li title=t class=x>1</li></ul>
+         <ul id=l3><li class=x>2</li></ul><script>0</script></body>",
+    );
+    let got = p.run(
+        "const $ = id => document.getElementById(id), a = $('a'), root = document.documentElement;
+         console.log(a.offsetWidth, a.offsetHeight, a.offsetTop, a.offsetLeft, a.clientWidth,
+                     a.clientTop, a.scrollTop, a.offsetParent === document.body, document.body.offsetParent,
+                     root.clientWidth, root.clientHeight, root.scrollTop);
+         a.scrollTop = 50;
+         console.log(a.scrollTop, a.namespaceURI, $('s').namespaceURI === $('g').namespaceURI,
+                     $('g').namespaceURI, $('f').namespaceURI);
+         const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+         $('s').appendChild(c);
+         const h = document.createElementNS('http://www.w3.org/1999/xhtml', 'DIV');
+         console.log(c.tagName.toLowerCase(), c.namespaceURI, h.tagName, h.namespaceURI);
+         console.log($('l1').isEqualNode($('l1').cloneNode(true)), $('l1').isEqualNode($('l2')), a.isEqualNode(a),
+                     a.isEqualNode(null), $('l1').firstChild.isEqualNode($('l2').firstChild))",
+    );
+    assert_eq!(
+        got,
+        [
+            "120 30 10 0 120 0 0 true null 1024 600 0",
+            "0 http://www.w3.org/1999/xhtml true http://www.w3.org/2000/svg http://www.w3.org/1999/xhtml",
+            "circle http://www.w3.org/2000/svg DIV http://www.w3.org/1999/xhtml",
+            "true false true false true",
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn measure_takes_navigation_timing_names() {
+    let mut p = Page::open("<script>0</script>");
+    let got = p.run(
+        "const m = performance.measure('since', 'navigationStart');
+         console.log(m.startTime, m.duration >= 0)",
+    );
+    assert_eq!(got, ["0 true"], "{:?}", p.lines());
+}
+
+#[test]
+fn legacy_create_event_and_storage_interface() {
+    let mut p = Page::open("<div id=d></div><script>0</script>");
+    let got = p.run(
+        "const d = document.getElementById('d');
+         d.addEventListener('ping', e => console.log('got', e.type, e.bubbles, e.cancelable, e.detail));
+         const e = document.createEvent('Events');
+         console.log(e instanceof Event, JSON.stringify(e.type));
+         e.initEvent('ping', true, false);
+         d.dispatchEvent(e);
+         const c = document.createEvent('CustomEvent');
+         c.initCustomEvent('ping', false, true, 7);
+         d.dispatchEvent(c);
+         console.log(c instanceof CustomEvent, localStorage instanceof Storage,
+                     sessionStorage instanceof Storage);
+         try { new Storage(); } catch (x) { console.log(x.name); }",
+    );
+    assert_eq!(
+        got,
+        [
+            "true \"\"",
+            "got ping true false undefined",
+            "got ping false true 7",
+            "true true true",
+            "TypeError"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn base_uri_origin_name_and_scripts() {
+    let mut p = Page::open("<head><base href='/app/'></head><p>x</p><script>0</script>");
+    let got = p.run(
+        "console.log(document.baseURI, document.body.baseURI === document.baseURI, origin,
+                     JSON.stringify(name), document.scripts.length,
+                     new URL('x', document.baseURI).pathname);
+         name = 'w'; console.log(window.name)",
+    );
+    assert_eq!(
+        got,
+        [
+            "http://dev.local/app/ true http://dev.local \"\" 1 /app/x",
+            "w"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn create_html_document_makes_a_detached_tree_for_jquery() {
+    let mut p = Page::open("<p id=x>x</p><script>0</script>");
+    let got = p.run(
+        "const doc = document.implementation.createHTMLDocument('t');
+         const body = doc.body;
+         body.innerHTML = '<form></form><form></form>';
+         const el = doc.createElement('base');
+         doc.head.appendChild(el);
+         console.log(body.childNodes.length, doc.head.firstChild.tagName, doc.title === undefined ? 'u' : 'd',
+                     doc.documentElement === doc, doc.head.children.length,
+                     document.getElementsByTagName('form').length, document.implementation === document.implementation,
+                     document.implementation.hasFeature())",
+    );
+    assert_eq!(got, ["2 TITLE d true 2 0 true true"], "{:?}", p.lines());
+}
+
+#[test]
+fn the_views_numbers_and_parent_are_replaceable() {
+    let mut p = Page::open("<script>var origin = 1; var scrollY = 'mine';</script>");
+    let got = p.run(
+        "'use strict';
+         parent = 5; devicePixelRatio = 2;
+         console.log(origin, scrollY, parent, devicePixelRatio, top === window)",
+    );
+    assert_eq!(got, ["1 mine 5 2 true"], "{:?}", p.lines());
+}
+
+#[test]
+fn text_and_comment_are_constructible() {
+    let mut p = Page::open("<p id=p></p><script>0</script>");
+    let got = p.run(
+        "const t = new Text('hi'), c = new Comment(), e = new Text();
+         document.getElementById('p').append(t, c);
+         console.log(t instanceof Text, t.nodeType, t.data, c.nodeType, JSON.stringify(c.data),
+                     JSON.stringify(e.data), document.getElementById('p').textContent)",
+    );
+    assert_eq!(got, ["true 3 hi 8 \"\" \"\" hi"], "{:?}", p.lines());
+}
+
+#[test]
+fn document_cookie_follows_the_path_push_state_sets() {
+    let (mut b, log) = cookie_page();
+    b.host_mut().queue_eval(
+        "document.cookie = 'deep=1; path=/app';
+         const before = document.cookie;
+         history.pushState(null, '', '/app/page');
+         console.log('paths', before, '|', document.cookie)",
+    );
+    for _ in 0..50 {
+        b.tick();
+    }
+    assert!(
+        log.borrow()
+            .iter()
+            .any(|l| l == "paths seen=1 | deep=1; seen=1"),
+        "{:?}",
+        log.borrow()
+    );
+}
+
+/// One order in every build (with and without `js-modules`): classic scripts, then `defer`
+/// ones; `async` wins over `defer`.
+#[test]
+fn defer_scripts_run_after_the_classic_ones_and_async_wins() {
+    let p = Page::open(
+        "<script id=d defer src=/said.js></script>
+         <script>console.log('classic a')</script>
+         <script id=ad async defer src=/said.js></script>
+         <script>console.log('classic b')</script>",
+    );
+    let said: Vec<_> = p
+        .info()
+        .into_iter()
+        .filter(|l| l.starts_with("said") || l.starts_with("classic"))
+        .collect();
+    assert_eq!(
+        said,
+        ["classic a", "said ad", "classic b", "said d"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn event_init_does_not_shadow_the_events_own_members() {
+    let mut p = Page::open("<script>0</script>");
+    let got = p.run(
+        "const e = new Event('real', { type: 'fake', target: 1, currentTarget: 2, bubbles: true,
+                                     extra: 3 });
+         const c = new CustomEvent('c', { detail: 7, type: 'x' });
+         console.log(e.type, e.target, e.bubbles, e.extra, Object.keys(e).join(),
+                     c.type, c.detail)",
+    );
+    assert_eq!(got, ["real null true 3 extra c 7"], "{:?}", p.lines());
+}

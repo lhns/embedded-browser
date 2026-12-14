@@ -704,6 +704,8 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::ctor(On::Net, c"Response", 0, http::illegal),
     Member::ctor(On::Net, c"EventSource", 1, stream::new_es),
     Member::ctor(On::Net, c"WebSocket", 1, stream::new_ws),
+    // `localStorage instanceof Storage`; not constructible.
+    Member::ctor(On::Net, c"Storage", 0, http::illegal),
     // ---- event targets ----
     Member::call(On::Target, c"addEventListener", 2, add_listener),
     Member::call(On::Target, c"removeEventListener", 2, remove_listener),
@@ -908,7 +910,7 @@ fn dispatch_event<'js>(
 // ---- installing ----
 
 /// Interfaces with a constructor: the global's name and its prototype.
-const INTERFACES: [(&str, Proto); 11] = [
+const INTERFACES: [(&str, Proto); 12] = [
     ("Headers", Proto::Headers),
     ("URLSearchParams", Proto::Params),
     ("FormData", Proto::Form),
@@ -920,6 +922,7 @@ const INTERFACES: [(&str, Proto); 11] = [
     ("Response", Proto::Response),
     ("EventSource", Proto::Es),
     ("WebSocket", Proto::Ws),
+    ("Storage", Proto::Storage),
 ];
 
 /// Makes the prototypes and defines the globals.

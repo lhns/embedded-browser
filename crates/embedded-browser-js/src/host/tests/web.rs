@@ -366,7 +366,7 @@ fn node_type_constants_exist() {
     );
     assert_eq!(
         got,
-        ["3 1 3 true [object Event] [object HTMLElement]"],
+        ["3 1 3 true [object Event] [object HTMLBodyElement]"],
         "{:?}",
         p.lines()
     );

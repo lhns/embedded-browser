@@ -16,6 +16,10 @@ fn page(name: &str, rows: usize) -> String {
             "<p>Row {i}: the quick brown fox jumps over the lazy dog, end of row {i}.</p>"
         );
     }
+    write_page(name, &html)
+}
+
+fn write_page(name: &str, html: &str) -> String {
     let dir = std::env::temp_dir().join(format!("eb-measured-{name}"));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("index.html"), html).unwrap();
@@ -191,4 +195,82 @@ fn a_cut_after_a_layout_is_laid_out_before_it_is_painted() {
     b.render_raw(&mut fb, 1024);
     assert!(rows(&mut b) < 3);
     assert!(b.element_by_id(engine::CUT_SHORT_ID).is_some());
+}
+
+/// After a measured cut, the page stays over by bytes no cut gives back. A section shown later
+/// (a late stylesheet, `:hover`, `<details>`) is checked for what its layout adds: the cut takes
+/// it, instead of letting megabytes past the budget because the bytes did not grow yet.
+#[test]
+fn a_section_shown_after_a_measured_cut_is_checked_before_its_layout() {
+    static USED: AtomicUsize = AtomicUsize::new(MB);
+    let mut html = String::from("<!doctype html><body><div id=h style=\"display:none\">");
+    for i in 0..2000 {
+        html += &format!("<p>Hidden {i}: a few words that were not shown, hidden {i}.</p>");
+    }
+    html += "</div>";
+    for i in 0..400 {
+        html += &format!(
+            "<p>Row {i}: the quick brown fox jumps over the lazy dog, end of row {i}.</p>"
+        );
+    }
+    let url = write_page("reveal", &html);
+    let config = Config {
+        heap_used: Some(|| USED.load(Relaxed)),
+        ..Config::default()
+    };
+    let mut b = Browser::new(config, FileNet::default());
+    let lines = logs(&mut b);
+    b.load(&url);
+    settle(&mut b);
+    USED.store(MB + engine::DOC_FIXED + 10 * MB, Relaxed);
+    b.engine.mark_dirty();
+    settle(&mut b);
+    assert_eq!(measured(&lines), 1, "{:?}", lines.borrow());
+    let hidden = {
+        let doc = b.engine.doc_mut();
+        doc.query_selector("#h").unwrap().unwrap()
+    };
+    {
+        use blitz_dom::{QualName, ns};
+        let doc = b.engine.doc_mut();
+        doc.mutate()
+            .clear_attribute(hidden, QualName::new(None, ns!(), "style".into()));
+    }
+    b.engine.mark_dirty();
+    settle(&mut b);
+    assert_eq!(measured(&lines), 2, "{:?}", lines.borrow());
+    let shown = (b.engine.doc_mut().tree().iter())
+        .filter_map(|(_, n)| n.text_data())
+        .filter(|t| t.content.starts_with("Hidden"))
+        .count();
+    assert!(shown < 2000, "all {shown} hidden rows shown");
+}
+
+/// A reading over the budget on a page with nothing to cut: the check notes the level once.
+/// Later checks neither walk the tree again nor redraw the whole page.
+#[test]
+fn an_overshoot_no_cut_can_take_is_checked_once() {
+    static USED: AtomicUsize = AtomicUsize::new(MB);
+    let url = write_page("nocut", "<!doctype html><body></body>");
+    let config = Config {
+        heap_used: Some(|| USED.load(Relaxed)),
+        ..Config::default()
+    };
+    let mut b = Browser::new(config, FileNet::default());
+    b.load(&url);
+    settle(&mut b);
+    let mut fb = vec![0u16; 1024 * 600];
+    b.render_raw(&mut fb, 1024);
+    USED.store(MB + engine::DOC_FIXED + 10 * MB, Relaxed);
+    b.engine.mark_dirty();
+    settle(&mut b);
+    b.render_raw(&mut fb, 1024);
+    b.engine.count_cut_walks(true);
+    for _ in 0..20 {
+        b.engine.mark_dirty();
+        b.tick();
+        assert!(!b.engine.full_redraw_due(), "a full redraw after a check");
+        b.render_raw(&mut fb, 1024);
+    }
+    assert!(!b.engine.count_cut_walks(false), "a check walked the tree");
 }

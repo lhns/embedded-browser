@@ -60,6 +60,13 @@ impl Page {
             &[("content-type", "text/html")],
             b"<p id=two>two</p><script>console.log('two ran')</script>",
         );
+        // A classic script for the order tests (`defer`, `async`).
+        net.page(
+            "http://dev.local/said.js",
+            200,
+            &[("content-type", "text/javascript")],
+            b"console.log('said', document.currentScript.id)",
+        );
         let mut b = Browser::new(config, net).with_scripts(QuickJsHost::new(options));
         let log = Rc::new(RefCell::new(Vec::new()));
         let l = log.clone();
@@ -299,7 +306,7 @@ fn the_probe_bindings_read_and_change_the_document() {
 #[test]
 fn table_members_check_this_and_arguments_and_reflect_attributes() {
     let p = Page::open(
-        "<div id=box></div>
+        "<section id=box></section>
          <script>
            const box = document.querySelector('#box');
            const err = f => { try { f(); return 'no error'; } catch (e) { return e.name; } };
@@ -590,8 +597,11 @@ fn a_dom_write_refused_for_room_is_retried_after_a_gc() {
          function junk() { const a = {}; const b = { a }; a.b = b; a.pad = 'x'.repeat(16 << 10); return a }
          const html = '<b title=' + 'y'.repeat(200 << 10) + '>y</b>';
          let keep = []; for (let i = 0; i < 120; i++) keep.push(junk());
+         // Nothing allocates between dropping the garbage and the write, so QuickJS's own
+         // collection (paced near the limit) cannot free it first.
+         const el = document.querySelector('#p');
          keep = null;
-         try { document.querySelector('#p').innerHTML = html;
+         try { el.innerHTML = html;
                console.log('written') } catch (e) { console.log('refused: ' + e) }</script>",
         HostOptions::default(),
         config,
@@ -774,10 +784,12 @@ mod dom;
 mod gaps;
 #[cfg(feature = "js-intl")]
 mod intl;
+mod observe;
 #[cfg(feature = "js-shadow-dom")]
 mod shadow;
 mod wc;
 mod web;
+mod window;
 
 /// Without `js-intl` there is no `Intl`, and the built-ins keep QuickJS's own members (the
 /// default image does not change).

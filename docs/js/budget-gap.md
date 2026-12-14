@@ -275,7 +275,7 @@ Three passes each claimed "never below the bytes" and were refuted by new shapes
   - before each layout: the page's bytes, plus what the estimate says this layout adds to what it charged, plus headroom, within `page_heap`;
   - right after each layout, before anything is painted;
   - before each script call, as a bound on the scripts' room.
-  Over the line, the page is cut as the estimate's cut does (block boundary, the note; live JS collected first): the cut gives back the layout's share of the overshoot (it drops that fraction of the page's estimated layout, as if layout held its share of the bytes). After a measured cut, a later one takes only what the page's bytes grew past their level after that cut: bytes a cut cannot give back (other tasks, scripts, caches) never empty the page, and a cut that freed nothing is not repeated, nor the tree walked for it again. Script writes are refused once the page's bytes pass `page_heap` less 256 KB: that overshoot comes off the scripts' room (logged once).
+  Over the line, the page is cut as the estimate's cut does (block boundary, the note; live JS collected first): the cut gives back the layout's share of the overshoot (it drops that fraction of the page's estimated layout, as if layout held its share of the bytes). After a check that finds the page over, cut or not, a later one takes only what the page's level (its bytes and the layout to come) grew past where that check left it: bytes a cut cannot give back (other tasks, scripts, caches) never empty the page, and a cut that freed nothing is not repeated, nor the tree walked for it again ([review fixes](#review-fixes-of-the-measured-check-2026-12-09)). Script writes are refused once the page's bytes pass `page_heap` less 256 KB: that overshoot comes off the scripts' room (logged once).
 - **Headroom:** 256 KB, or what the latest layout added beyond its estimate (or half the one before), whichever is more. Images decoded meanwhile do not count.
 - **Cost:** one heap reading per check (ESP-IDF's total and free sizes, kept by each heap: constant time).
 
@@ -349,3 +349,21 @@ Measured as the check's count over what the facade held after the script (`Engin
 
 `measured_cap.rs` used text fields as the shape the estimate misses; it now adds paragraphs whose `::before` holds 4 KB, which the estimate charges a pseudo's weight.
 
+
+## Review fixes of the measured check (2026-12-09)
+
+A review of the two passes above found the measured check leaking with a reading that moves (ADR 0026, amendment of 2026-12-09). Each fix kept has a test that fails on main (`measured_tests.rs`, `script_tests.rs`):
+
+| finding | fix | test |
+|---|---|---|
+| after a measured cut, the growth taken left out the layout to come: a section shown later (a late stylesheet, `:hover`, `<details>`) was laid out past the budget | `cut_at` is the page's level (bytes plus the layout to come); the growth past it counts the layout before it is made | `a_section_shown_after_a_measured_cut_is_checked_before_its_layout` |
+| over with nothing to cut: every resolve walked the tree twice and redrew the page whole | the check notes the level when it cuts nothing; only a cut asks for a full redraw | `an_overshoot_no_cut_can_take_is_checked_once` |
+| the recount before a refused keystroke was a no-op (typing changes no script count), and each refusal collected | the recount runs when a field changed since the last count, and takes the typed text; the collection is paced as a refused script write's (again only once the JS heap has grown half a slack) | `a_typing_burst_after_a_delete_is_recounted_before_it_is_refused`, `refused_keystrokes_do_not_collect_at_each` (50 collections for 50 refusals before) |
+| a check that waited for a collection dropped the typed text's charge | consumed only by a pass that charges | `typed_text_stays_charged_through_a_check_that_waits_for_a_collection` |
+| each keystroke cloned the whole write bound | `WriteBound::field_if` saves only what the field's bound touches | the typing tests above and of the previous section |
+
+Not changed: the review also had a navigation build the new renderer before dropping the old one; `start_document` drops it first already (`self.renderer = None` with the old document).
+
+Not done here, left to a redesign: a cut after a layout that frees its own nodes still lets the next round take the whole overshoot, and the scripts' room still loses the whole overshoot until the next page.
+
+**HA floors do not move** (composed configuration, real Shadow DOM, NDEBUG, names in the record; measured with these fixes and two since withdrawn, at d2e801b, and the check never trips there): 24.0 MB at 125 entities and 24.5 MB at 500, failing one step below (clean boundaries), with the same bytes as before within 0.03 MB (22.56 / 22.84 MB at the peak, requested / device, and 22.31 at rest at 125; 23.39 / 23.68 and 23.00 at 500), nodes 5 996 / 6 170, refused 0, problems 0, and no "by measurement" line.
