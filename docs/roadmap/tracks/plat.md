@@ -39,11 +39,11 @@ flowchart TB
     plat_m3_s3_firmware["⛔ Browser firmware for<br/>the ESP32-S3"]
     plat_one_storage_layer["✔ One storage layer,<br/>SD then flash"]
     plat_p4_code_store["⛔ Compiled-code store<br/>on the P4"]
-    plat_desktop_browser["▶ Desktop browser for<br/>Windows and Linux"]
+    plat_desktop_browser["✔ Desktop browser for<br/>Windows and Linux"]
     plat_desktop_browser_choices{{"✔ Desktop browser<br/>choices"}}
     plat_sharp_text_hidpi["⏸ Sharp text on HiDPI<br/>screens"]
-    plat_single_file_store_design[/"▶ Single-file store<br/>design"/]
-    plat_write_cache_background["⛔ Write cache in the<br/>background"]
+    plat_single_file_store_design[/"✔ Single-file store<br/>design"/]
+    plat_write_cache_background["○ Write cache in the<br/>background"]
     plat_p4_malloc_threshold[/"⛔ P4 malloc threshold<br/>on hardware"/]
     plat_defect_p4_qemu_alloc_abort>"⚠ Unexplained 64 MB<br/>allocation abort"]
     plat_epd_e5_s3_qemu["○ E-paper estimates on<br/>S3 emulator"]
@@ -150,12 +150,11 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class plat_boards_p4_first,plat_decide_flash_budget,plat_decide_raise_cut_baseline,plat_decide_shadow_dom_speed_cost,plat_keep_scroll_margin_off,plat_desktop_browser_choices decided
     class plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,plat_defect_esp_panel_unsafe_new,plat_defect_esp_spi_bounce,plat_defect_s3_flash_store_reboot succ
-    class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_s3_font_subset,plat_design_epaper,plat_epd_e1_pixel_format,plat_epd_e2_refresh_model,plat_epd_e3_page_flip,plat_epd_e4_sim_panel,plat_espnet_block_private,plat_firmware_as_shipped,plat_web_features_in_p4_firmware,plat_shadow_dom_speed,plat_p4_page_budget,plat_one_storage_layer unrated
-    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_code_store,plat_write_cache_background,plat_p4_malloc_threshold,plat_epd_e6_fastepd_backend,plat_epd_e7_power,plat_spi_panel_hardware_check,plat_p4_psram_ceiling,plat_real_firmware_bringup blocked
-    class plat_desktop_browser,plat_single_file_store_design inprog
+    class plat_espnet_all_headers,plat_s3_load_status,plat_p4_speed_emulated,plat_s3_font_subset,plat_design_epaper,plat_epd_e1_pixel_format,plat_epd_e2_refresh_model,plat_epd_e3_page_flip,plat_epd_e4_sim_panel,plat_espnet_block_private,plat_firmware_as_shipped,plat_web_features_in_p4_firmware,plat_shadow_dom_speed,plat_p4_page_budget,plat_one_storage_layer,plat_desktop_browser,plat_single_file_store_design unrated
+    class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,plat_p4_code_store,plat_p4_malloc_threshold,plat_epd_e6_fastepd_backend,plat_epd_e7_power,plat_spi_panel_hardware_check,plat_p4_psram_ceiling,plat_real_firmware_bringup blocked
     class plat_sharp_text_hidpi,plat_epd_hardware_gate parked
+    class plat_write_cache_background,plat_epd_e5_s3_qemu next
     class plat_defect_p4_qemu_alloc_abort,plat_defect_p4_tls_internal_ram finding
-    class plat_epd_e5_s3_qemu next
 ```
 <!-- END GENERATED: track-plat -->
 
@@ -202,13 +201,13 @@ flowchart TB
 | `plat-shadow-dom-speed` | Shadow DOM speed on plain pages | feature | host | done | unrated | 2026-12-04 | 2026-12-07 | plat-web-features-in-p4-firmware, plat-decide-shadow-dom-speed-cost |  |  |  | PR #121; PR #132 |
 | `plat-decide-raise-cut-baseline` | Raise the page-cut speed baseline | owner-decision | owner | done | n/a | 2026-12-05 | 2026-12-05 | js-fix-memory-under-counts |  |  |  | owner decision 2026-12-05 |
 | `plat-decide-shadow-dom-speed-cost` | Accept the Shadow DOM speed cost | owner-decision | owner | done | n/a | 2026-12-07 | 2026-12-07 | plat-web-features-in-p4-firmware |  |  |  | PR #121; PR #132 |
-| `plat-desktop-browser` | Desktop browser for Windows and Linux | feature | host | in-progress | unrated | 2026-12-08 |  | js-store, plat-one-storage-layer |  |  |  | branch desktop-browser; PR #155 (in review) |
+| `plat-desktop-browser` | Desktop browser for Windows and Linux | feature | host | done | unrated | 2026-12-08 | 2026-12-09 | js-store, plat-one-storage-layer |  |  |  | branch desktop-browser; PR #155 (in review); PR #155 |
 | `plat-p4-page-budget` | Real page budget for the P4 | feature | host | done | unrated | 2026-12-08 | 2026-12-08 | plat-web-features-in-p4-firmware |  |  |  | PR #156 |
 | `plat-keep-scroll-margin-off` | Keep scrolling margin off | owner-decision | owner | done | n/a | 2026-12-08 | 2026-12-08 |  |  |  |  | owner decision 2026-12-08 |
 | `plat-desktop-browser-choices` | Desktop browser choices | owner-decision | owner | done | n/a | 2026-12-08 | 2026-12-08 | plat-desktop-browser |  |  |  | docs/adr/0027 |
 | `plat-sharp-text-hidpi` | Sharp text on HiDPI screens | feature | host | parked | unrated | 2026-12-08 |  | plat-desktop-browser |  |  |  |  |
-| `plat-single-file-store-design` | Single-file store design | experiment | host | in-progress | unrated | 2026-12-08 |  | plat-desktop-browser |  |  |  |  |
-| `plat-write-cache-background` | Write cache in the background | feature | host | blocked | unrated | 2026-12-08 |  | plat-single-file-store-design |  |  |  |  |
+| `plat-single-file-store-design` | Single-file store design | experiment | host | done | unrated | 2026-12-08 | 2026-12-09 | plat-desktop-browser |  |  |  | PR #160; docs/plat/pack-store.md; docs/adr/0028-pack-store-segmented-log.md |
+| `plat-write-cache-background` | Write cache in the background | feature | host | next | unrated | 2026-12-08 |  | plat-single-file-store-design |  |  |  |  |
 
 ### Details per node
 
@@ -252,16 +251,20 @@ flowchart TB
 | `plat-shadow-dom-speed` | Shadow DOM speed on plain pages |  |  | Turning Shadow DOM on slows pages that do not use it by a few percent; the cost is small and what is left needs a fork of the style engine, so the owner decides whether to accept it. | PR #121 restored the cut to parity. A per-node flag in the Blitz fork (PR #132, closed) changed nothing. The residual is style +1-9 % and parse +2-3 % on pages without shadow roots, from compiler code layout in Stylo generic code; a Stylo fork would buy about a third to a half of the style residual (an estimate). The owner accepted the residual (plat-decide-shadow-dom-speed-cost). |  |  |  |  |
 | `plat-decide-raise-cut-baseline` | Raise the page-cut speed baseline |  |  | The owner agreed to let the emulated page-cut time on the article, links and text-page tests rise, because charging memory honestly matters more than 2 to 20 ms per page load. | Decided 2026-12-05, paraphrased: raise the QEMU cut_us baseline for article, links and textpage; an honest memory charge matters more than 2-20 ms per load. Follows from js-fix-memory-under-counts (PR #131). |  |  |  |  |
 | `plat-decide-shadow-dom-speed-cost` | Accept the Shadow DOM speed cost |  |  | Decide whether to live with pages that do not use Shadow DOM being a few percent slower to style and parse, or to fork the style engine to win back a third to a half of it. | The owner accepted the residual (style +1-9 %, parse +2-3 % on pages without shadow roots). No Stylo fork. |  |  |  |  |
-| `plat-desktop-browser` | Desktop browser for Windows and Linux |  |  | The engine is also shipped as a desktop browser with a window frame, toolbar and address bar, for Windows and Linux. | The owner wants the engine also shipped as a desktop browser: the OS title bar and frame, and a toolbar (back, forward, reload, address bar). Packaged in CI for Windows (zip) and Linux (tar.gz or AppImage). The store tier on disk replaces the SD card. Its pitch is the most RAM-efficient browser on PC. Branch desktop-browser. Image size limits (1 MB / 1 MP) are P4 values and get raised for the desktop. Done when: CI builds the Windows zip and the Linux package, and the browser loads pages with back, forward, reload and the address bar. Review findings being fixed: file: navigation from web pages (including UNC paths on Windows), blanking on HiDPI resize, a panic in a short window, reload during navigation, polling, and store permissions. RAM on Wikipedia, BBC and react.dev: eb-desktop 36-55 MB against Chrome 250-281, Edge 282-317 and Firefox 736-766. Not like-for-like yet, since WebP and many scripts fail. |  |  |  |  |
+| `plat-desktop-browser` | Desktop browser for Windows and Linux |  |  | The engine is also shipped as a desktop browser with a window frame, toolbar and address bar, for Windows and Linux. | The owner wants the engine also shipped as a desktop browser: the OS title bar and frame, and a toolbar (back, forward, reload, address bar). Packaged in CI for Windows (zip) and Linux (tar.gz or AppImage). The store tier on disk replaces the SD card. Its pitch is the most RAM-efficient browser on PC. Branch desktop-browser. Image size limits (1 MB / 1 MP) are P4 values and get raised for the desktop. Done when: CI builds the Windows zip and the Linux package, and the browser loads pages with back, forward, reload and the address bar. Review findings being fixed: file: navigation from web pages (including UNC paths on Windows), blanking on HiDPI resize, a panic in a short window, reload during navigation, polling, and store permissions. RAM on Wikipedia, BBC and react.dev: eb-desktop 36-55 MB against Chrome 250-281, Edge 282-317 and Firefox 736-766. Not like-for-like yet, since WebP and many scripts fail. Merged in PR #155. PR #166 corrected docs/desktop.md's store figures after measuring the app's real path: put 7.5-12 ms (not 28), start-up 8-20 s at 1000 files written this session (not 0.43 s). PR #167 re-measured desktop RAM: Wikipedia 66.7 MB, BBC 37.5, react.dev 46.3. |  |  |  |  |
 | `plat-p4-page-budget` | Real page budget for the P4 |  |  | The P4 board gets a page memory budget sized to its real free memory, so large pages load on the board. | page_heap is 26 MiB on the P4 boards: 29.39 MiB free after boot, network and TLS, minus strip cache 1.25, keyboard 0.47, fixed part 0.5 and margin 1.17. script_bytes is 1 MiB, subresources 384, and strip_margin 0 by owner decision. Script bodies are evicted only when the room under the JS limit is below min(4 MB, limit/4). At 26 MB a Home Assistant tap reads 153 / 338 bodies instead of 638 / 854. Caveat for the hardware gate: the 1.17 MiB margin does not cover a page that fills its whole budget (about 1.5 MB of allocator block cost and holes); Home Assistant's real peak is 24.1 / 25.1 MB. Check this on the real board. |  |  |  |  |
 | `plat-keep-scroll-margin-off` | Keep scrolling margin off |  |  | The owner chose that the P4 renders no strips above or below the screen ahead of time. | This is worth 1.2 MB of page budget and faster taps. Raise it if scrolling judders on the real board. |  |  |  |  |
 | `plat-desktop-browser-choices` | Desktop browser choices |  |  | The owner settled the desktop browser's defaults, limits and next steps. | ADR 0027 accepted. Default search is DuckDuckGo Lite, behind a flag. Page budget 64 MB and JS 32 MB, by flag. Sharp text at 125-200 % is parked. WebP on device and desktop: yes. Missing browser APIs: fix from a measured failure list. Pack-file store: design first. |  |  |  |  |
 | `plat-sharp-text-hidpi` | Sharp text on HiDPI screens |  |  | Text on desktop screens scaled to 125-200 % stays blurry; sharp text needs a display scale in the core. | Needs a display scale in the core (viewport, hit tests, damage, band rows). Desktop-only gain. Parked by the owner. |  |  |  |  |
-| `plat-single-file-store-design` | Single-file store design |  |  | Designs a store that keeps all cached files in one pack file, because writing many small files is slow. | Branch pack-store-design. FolderStore writes cost 22-34 ms per file on Windows against 0.2-0.6 ms for a pack file, and mount reads every file (1.5 s at 5 000). The boards' SD mount time has never been measured. Design and ADR first; write-behind for the Cache class is the cheap first step. Done when: the design and ADR are written. |  |  |  |  |
-| `plat-write-cache-background` | Write cache in the background |  |  | Cache writes move off the page thread so pages do not wait on the disk. | Move the Cache class's store writes off the page thread; cookies and IndexedDB stay synchronous. Depends on the store design node. Done when: cache writes run in the background with a test. |  |  |  |  |
+| `plat-single-file-store-design` | Single-file store design |  |  | Designs a store that keeps all cached files in one pack file, because writing many small files is slow. | Branch pack-store-design. FolderStore writes cost 22-34 ms per file on Windows against 0.2-0.6 ms for a pack file, and mount reads every file (1.5 s at 5 000). The boards' SD mount time has never been measured. Design and ADR first; write-behind for the Cache class is the cheap first step. Done when: the design and ADR are written. Merged in PR #160 (ADR 0028, Proposed). PR #164 answered the open ESP-IDF question for the flash tier: in the S3 QEMU firmware the first boot mounts 0 entries and the second boot on the same flash image mounts 2, so the index survives a reboot; the SD tier still needs a board. |  |  |  |  |
+| `plat-write-cache-background` | Write cache in the background |  |  | Cache writes move off the page thread so pages do not wait on the disk. | Move the Cache class's store writes off the page thread; cookies and IndexedDB stay synchronous. Depends on the store design node. Done when: cache writes run in the background with a test. Unblocked: the store design is done (PR #160). |  |  |  |  |
 
 ### Folded items per node
 
 - `plat-defect-esp-panel-unsafe-new`: ESP panel constructor should be unsafe
   - The panel owns its handle (2026-12-01, panel-safe PR): safe EspLcdPanel::qemu_rgb behind the qemu-rgb feature, from_raw as the unsafe escape hatch, Drop deletes the panel then frees the bounce buffer
+- `plat-desktop-browser`: Desktop browser for Windows and Linux
+  - Desktop docs: corrected store put and start-up figures (2026-12-09, commit e1e9f70)
+- `plat-single-file-store-design`: Single-file store design
+  - QEMU reboot check: flash-tier store index survives a reboot (2026-12-09, commit da0e9d8)
 <!-- END GENERATED: table-plat -->

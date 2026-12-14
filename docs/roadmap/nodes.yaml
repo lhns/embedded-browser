@@ -1192,7 +1192,7 @@
   lane: host
   start: 2026-11-28
   end: 2026-11-28
-  folded: ["Wikipedia-scale heap test page (2026-11-28, session record)"]
+  folded: ["Wikipedia-scale heap test page (2026-11-28, session record)", "Lockfile off yanked serde 1.0.229 so cargo-deny passes (2026-12-09, commit 38473ef)"]
   overview: false
   plain: "cargo-deny checks every dependency's licence, source and advisories on each push; one data licence for the simulator's certificate list is allowed by name."
 
@@ -3059,23 +3059,23 @@
   notes: "PR #105 (branch svg-path, ADR 0009 amended): inline svg of path, untransformed g, title and desc, drawn with kurbo; fill from style, attribute or CSS color (a path with no fill takes the CSS color, not black); fill-rule and opacity honoured. Anything else stays blank but sized. About 1.06 KB heap per icon, about +1 ms for 50 icons. On for both real boards, off in the speed-gate build. Golden: icons-path.png. Open: display or visibility attributes are not detected; strokes, transforms and url() fills are not drawn."
 
 - id: js-observers
-  title: "MutationObserver and ResizeObserver"
+  title: "Resize and intersection observers"
   track: "js"
   kind: "feature"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: ["PR #97"]
+  evidence: ["PR #97", "PR #167"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-web-components"]
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
+  start: 2026-12-09
+  end: 2026-12-09
   folded: []
   overview: false
-  plain: "Let scripts watch the page for changes and for size changes, as web components and UI libraries expect."
-  notes: "Done when: MutationObserver and ResizeObserver exist with tests and the HA frontend no longer logs them as missing."
+  plain: "Scripts can watch elements for size changes and for scrolling into view; MutationObserver is only an inert stand-in for now."
+  notes: "Done when: MutationObserver and ResizeObserver exist with tests and the HA frontend no longer logs them as missing. PR #167 added ResizeObserver and IntersectionObserver driven by the last layout (512 observations per page, charged to the JS meter). MutationObserver is an inert class that never reports; the real one is js-real-mutation-observer. ResizeObserver together with the stub getComputedStyle collapsed the Home Assistant dashboard (js-defect-stub-computed-style)."
 
 - id: js-time-limits-per-board
   title: "Script time limits per board"
@@ -4147,20 +4147,20 @@
   title: "Show WebP images"
   track: "eng"
   kind: "feature"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: ["docs/m1/streaming-and-images.md"]
+  evidence: ["docs/m1/streaming-and-images.md", "PR #159", "docs/adr/0029-webp-in-the-core.md"]
   verdict_quote: ""
   headline: ""
   depends_on: ["eng-image-b1b-scaled-decode"]
   replaced_by: []
   lane: "host"
   start: 2026-12-08
-  end: ""
+  end: 2026-12-09
   folded: []
   overview: false
-  plain: "Many sites serve WebP pictures, and today they do not show; this adds a WebP decoder."
-  notes: "Many sites serve WebP (Wikipedia among them). Today WebP is undecodable (docs/m1/streaming-and-images.md lists SVG and WebP as undecodable), so those images do not show. Add a WebP decoder, ideally scaled at decode like JPEG. Flash cost on the P4 and S3 must fit the 12 MiB budget; the P4 image is about 7.2 MiB today. Done when: WebP images on the corpus and on real pages show on host and P4, within the flash budget. Branch webp-images."
+  plain: "WebP pictures now show: the core decodes them at full size, and a WebP too big for the budget keeps its grey placeholder."
+  notes: "Many sites serve WebP (Wikipedia among them). Today WebP is undecodable (docs/m1/streaming-and-images.md lists SVG and WebP as undecodable), so those images do not show. Add a WebP decoder, ideally scaled at decode like JPEG. Flash cost on the P4 and S3 must fit the 12 MiB budget; the P4 image is about 7.2 MiB today. Done when: WebP images on the corpus and on real pages show on host and P4, within the flash budget. Branch webp-images. Merged in PR #159 (ADR 0029): image-webp 0.2.5, pure Rust, lossy, lossless, alpha and an animation's first frame, on every target with no feature gate. It has no scaled decode, so a WebP over the pixel or ledger limit keeps the placeholder (see eng-webp-shrink-decode). The PR said flash and heap-cap numbers would follow in a comment."
 
 - id: "eng-avif-images"
   title: "Show AVIF images"
@@ -4185,20 +4185,20 @@
   title: "Desktop browser for Windows and Linux"
   track: "plat"
   kind: "feature"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: ["branch desktop-browser", "PR #155 (in review)"]
+  evidence: ["branch desktop-browser", "PR #155 (in review)", "PR #155"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-store", "plat-one-storage-layer"]
   replaced_by: []
   lane: "host"
   start: 2026-12-08
-  end: ""
-  folded: []
+  end: 2026-12-09
+  folded: ["Desktop docs: corrected store put and start-up figures (2026-12-09, commit e1e9f70)"]
   overview: false
   plain: "The engine is also shipped as a desktop browser with a window frame, toolbar and address bar, for Windows and Linux."
-  notes: "The owner wants the engine also shipped as a desktop browser: the OS title bar and frame, and a toolbar (back, forward, reload, address bar). Packaged in CI for Windows (zip) and Linux (tar.gz or AppImage). The store tier on disk replaces the SD card. Its pitch is the most RAM-efficient browser on PC. Branch desktop-browser. Image size limits (1 MB / 1 MP) are P4 values and get raised for the desktop. Done when: CI builds the Windows zip and the Linux package, and the browser loads pages with back, forward, reload and the address bar. Review findings being fixed: file: navigation from web pages (including UNC paths on Windows), blanking on HiDPI resize, a panic in a short window, reload during navigation, polling, and store permissions. RAM on Wikipedia, BBC and react.dev: eb-desktop 36-55 MB against Chrome 250-281, Edge 282-317 and Firefox 736-766. Not like-for-like yet, since WebP and many scripts fail."
+  notes: "The owner wants the engine also shipped as a desktop browser: the OS title bar and frame, and a toolbar (back, forward, reload, address bar). Packaged in CI for Windows (zip) and Linux (tar.gz or AppImage). The store tier on disk replaces the SD card. Its pitch is the most RAM-efficient browser on PC. Branch desktop-browser. Image size limits (1 MB / 1 MP) are P4 values and get raised for the desktop. Done when: CI builds the Windows zip and the Linux package, and the browser loads pages with back, forward, reload and the address bar. Review findings being fixed: file: navigation from web pages (including UNC paths on Windows), blanking on HiDPI resize, a panic in a short window, reload during navigation, polling, and store permissions. RAM on Wikipedia, BBC and react.dev: eb-desktop 36-55 MB against Chrome 250-281, Edge 282-317 and Firefox 736-766. Not like-for-like yet, since WebP and many scripts fail. Merged in PR #155. PR #166 corrected docs/desktop.md's store figures after measuring the app's real path: put 7.5-12 ms (not 28), start-up 8-20 s at 1000 files written this session (not 0.43 s). PR #167 re-measured desktop RAM: Wikipedia 66.7 MB, BBC 37.5, react.dev 46.3."
 
 - id: "eng-measured-memory-check"
   title: "Measured memory check before layout"
@@ -4206,7 +4206,7 @@
   kind: "feature"
   state: "done"
   outcome: "unrated"
-  evidence: ["PR #154", "docs/adr/0026"]
+  evidence: ["PR #154", "docs/adr/0026", "PR #170"]
   verdict_quote: ""
   headline: ""
   depends_on: ["eng-budget-accuracy"]
@@ -4214,10 +4214,10 @@
   lane: "host"
   start: 2026-12-08
   end: 2026-12-08
-  folded: []
+  folded: ["Measured check review fixes: layout to come, one walk when nothing is cut, typing recount, GC pace (2026-12-09, commit b12c20e)"]
   overview: false
   plain: "A second safety net reads the real heap and cuts the page when its real bytes would pass the budget."
-  notes: "PR #154 and ADR 0026: a second safety net reads the real heap, cuts the page by what the layout can give back, and bounds the scripts' room. The Home Assistant floors are unchanged (24.0 / 24.5). The 300-page page-gap sweep is now a CI gate (tools/measure/page-gap-gate.py, page-gap-ratios.tsv). The owner decided it on 2026-12-08 after the estimate kept being refuted."
+  notes: "PR #154 and ADR 0026: a second safety net reads the real heap, cuts the page by what the layout can give back, and bounds the scripts' room. The Home Assistant floors are unchanged (24.0 / 24.5). The 300-page page-gap sweep is now a CI gate (tools/measure/page-gap-gate.py, page-gap-ratios.tsv). The owner decided it on 2026-12-08 after the estimate kept being refuted. Follow-up fixes in PR #170 (ADR 0026 amendment): the layout to come counts as growth after a cut, no repeated walk when nothing can be cut, the typing recount runs, collections are paced, and typing_fits no longer clones the write bound. The cut-round rule and the scripts' room changes were withdrawn and left to a redesign (eng-measured-check-v2)."
 
 - id: "plat-p4-page-budget"
   title: "Real page budget for the P4"
@@ -4242,20 +4242,20 @@
   title: "Starved pages never finish"
   track: "eng"
   kind: "defect"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: []
+  evidence: ["PR #161", "docs/js/budget-gap.md"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: "host"
   start: 2026-12-08
-  end: ""
+  end: 2026-12-09
   folded: []
   overview: false
-  plain: "With too small a memory budget, a large page sometimes runs for many minutes instead of ending cut or refused."
-  notes: "With too small a budget, the Home Assistant yardstick sometimes runs past 15 to 30 minutes instead of ending cut or refused. It also happens on main, so it predates #154. Done when: a starved page always ends within a bounded number of steps, with a test. Branch starved-page-ends."
+  plain: "An animating page that was cut or refused no longer restyles and lays out on every tick; it is resolved once per frame, so starved runs end in under a minute."
+  notes: "With too small a budget, the Home Assistant yardstick sometimes runs past 15 to 30 minutes instead of ending cut or refused. It also happens on main, so it predates #154. Done when: a starved page always ends within a bounded number of steps, with a test. Branch starved-page-ends. Fixed in PR #161. Cause: not a retry loop; the loading spinner's CSS animation kept the document dirty, so every tick ran the cut check's walk and layout again, twice per tick. An animating document is now resolved once per clock value."
 
 - id: "eng-defect-paint-scratch"
   title: "Painting needs unestimated scratch"
@@ -4280,20 +4280,20 @@
   title: "Text field values not counted"
   track: "eng"
   kind: "defect"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: ["PR #151"]
+  evidence: ["PR #151", "PR #163", "docs/js/budget-gap.md"]
   verdict_quote: ""
   headline: ""
   depends_on: ["eng-budget-accuracy"]
   replaced_by: []
   lane: "host"
   start: 2026-12-08
-  end: ""
+  end: 2026-12-09
   folded: []
   overview: false
-  plain: "The text inside form fields is not charged to the page budget, so such pages use more memory than estimated."
-  notes: "A text field's value or placeholder is not charged: a 64 KB value measures 10.31 MB and is charged 0.012 MB. Other holes in the write-time text bound (WriteBound), from the #151 review: a write into a display:none element that is later shown (+11.4 MB); moving connected text into another block (+3.1 MB); remove subtracting hidden or nested text (+2.8 MB); fragment siblings joining into one long line (+3.0 MB). Done when: each hole is charged or closed, with a test. Branch field-values-charged."
+  plain: "The text inside form fields was not charged to the page budget; it is now charged, and refused when it does not fit."
+  notes: "A text field's value or placeholder is not charged: a 64 KB value measures 10.31 MB and is charged 0.012 MB. Other holes in the write-time text bound (WriteBound), from the #151 review: a write into a display:none element that is later shown (+11.4 MB); moving connected text into another block (+3.1 MB); remove subtracting hidden or nested text (+2.8 MB); fragment siblings joining into one long line (+3.0 MB). Done when: each hole is charged or closed, with a test. Branch field-values-charged. Fixed in PR #163: field values and placeholders are counted as text blocks of their own, script writes and typing are bounded before layout, and the four write-bound holes are closed (display:none text, moved text, remove, fragment siblings)."
 
 - id: "eng-defect-estimate-below-real"
   title: "Estimate too low on some pages"
@@ -4375,64 +4375,65 @@
   title: "Show SVG image files"
   track: "eng"
   kind: "feature"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: []
+  evidence: ["PR #162", "docs/m1/svg-icons.md"]
   verdict_quote: ""
   headline: ""
   depends_on: ["eng-svg-blitz-measured"]
   replaced_by: []
   lane: "host"
   start: 2026-12-08
-  end: ""
+  end: 2026-12-14
   folded: []
   overview: false
-  plain: "An img tag pointing at an .svg file cannot be decoded today, so those pictures are missing."
-  notes: "<img src=x.svg> is undecodable (12-13 per Wikipedia page); the boards only have inline svg-path. Measure the flash and RAM of Blitz SVG; desktop first. Done when: SVG files show on desktop and the board cost is measured."
+  plain: "An img tag pointing at an .svg file now shows on the desktop and in the simulator; the boards keep it off, with the flash cost measured."
+  notes: "<img src=x.svg> is undecodable (12-13 per Wikipedia page); the boards only have inline svg-path. Measure the flash and RAM of Blitz SVG; desktop first. Done when: SVG files show on desktop and the board cost is measured. Merged in PR #162: with feature svg, an SVG file goes through Blitz's usvg (an lhns usvg fork builds within a budget; anyrender fork for the filter types), charged 3x its size + 8 KB, and an image over its budget or the ledger's room shows the grey placeholder. Review fixes bounded the XML tree, entities, depth, layers, gradients and paint work (per band, frame time budget, oversize paths stopped). Board cost measured by a commit that turned svg on, then reverted: +869,728 B on p4-function-ev-real, +930,048 B on s3-real, both under 12 MiB. Boards stay off: the owner's call. The desktop crate should turn svg on."
 
 - id: "js-missing-web-apis"
   title: "Missing web APIs, measured"
   track: "js"
   kind: "feature"
-  state: "next"
-  outcome: "unrated"
-  evidence: []
-  verdict_quote: ""
-  headline: ""
+  state: "done"
+  outcome: "very-successful"
+  evidence: ["PR #167", "docs/js/web-apis.md"]
+  verdict_quote: "1 / 21 before, 8 / 21 after"
+  headline: "1 / 21 before, 8 / 21 after"
   depends_on: []
   replaced_by: []
   lane: "host"
   start: 2026-12-08
-  end: ""
+  end: 2026-12-09
   folded: []
   overview: false
-  plain: "Many sites fail on browser features we lack; we log what breaks and fix the ones that unblock the most sites."
-  notes: "Log the first uncaught error and each unsupported API over about 20 sites (BBC and react.dev fail on matchMedia, IntersectionObserver and React hydration), then fix by sites unblocked. Helps device and desktop. Desktop RAM figures rise once more scripts run, so the Chrome comparison is published only after. Done when: the failure list is measured and the top fixes land."
+  plain: "A census of 21 public sites showed which browser features scripts miss; fixing the top ones took the sites that work from 1 to 8."
+  notes: "Log the first uncaught error and each unsupported API over about 20 sites (BBC and react.dev fail on matchMedia, IntersectionObserver and React hydration), then fix by sites unblocked. Helps device and desktop. Desktop RAM figures rise once more scripts run, so the Chrome comparison is published only after. Done when: the failure list is measured and the top fixes land. Merged in PR #167: IntersectionObserver and ResizeObserver, matchMedia, cookie, currentScript, TextEncoder, element geometry, window view, an inert MutationObserver and more; module and defer scripts now run after classic ones (owner decision, flagged for review). Costs: P4 real flash +91.9 KB, S3 +95.6 KB (under 12 MiB), about 20 KB more JS heap per page, desktop RAM up on pages that run more script. Not done: see js-real-mutation-observer, js-readable-stream, js-cssom-sheet, js-inert-create-html-document; cross-origin fetch stays refused (ADR 0011)."
+  qualified_by: ["js-defect-stub-computed-style"]
 
 - id: "plat-single-file-store-design"
   title: "Single-file store design"
   track: "plat"
   kind: "experiment"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: []
+  evidence: ["PR #160", "docs/plat/pack-store.md", "docs/adr/0028-pack-store-segmented-log.md"]
   verdict_quote: ""
   headline: ""
   depends_on: ["plat-desktop-browser"]
   replaced_by: []
   lane: "host"
   start: 2026-12-08
-  end: ""
-  folded: []
+  end: 2026-12-09
+  folded: ["QEMU reboot check: flash-tier store index survives a reboot (2026-12-09, commit da0e9d8)"]
   overview: false
   plain: "Designs a store that keeps all cached files in one pack file, because writing many small files is slow."
-  notes: "Branch pack-store-design. FolderStore writes cost 22-34 ms per file on Windows against 0.2-0.6 ms for a pack file, and mount reads every file (1.5 s at 5 000). The boards' SD mount time has never been measured. Design and ADR first; write-behind for the Cache class is the cheap first step. Done when: the design and ADR are written."
+  notes: "Branch pack-store-design. FolderStore writes cost 22-34 ms per file on Windows against 0.2-0.6 ms for a pack file, and mount reads every file (1.5 s at 5 000). The boards' SD mount time has never been measured. Design and ADR first; write-behind for the Cache class is the cheap first step. Done when: the design and ADR are written. Merged in PR #160 (ADR 0028, Proposed). PR #164 answered the open ESP-IDF question for the flash tier: in the S3 QEMU firmware the first boot mounts 0 entries and the second boot on the same flash image mounts 2, so the index survives a reboot; the SD tier still needs a board."
 
 - id: "plat-write-cache-background"
   title: "Write cache in the background"
   track: "plat"
   kind: "feature"
-  state: "blocked"
+  state: "next"
   outcome: "unrated"
   evidence: []
   verdict_quote: ""
@@ -4445,32 +4446,32 @@
   folded: []
   overview: false
   plain: "Cache writes move off the page thread so pages do not wait on the disk."
-  notes: "Move the Cache class's store writes off the page thread; cookies and IndexedDB stay synchronous. Depends on the store design node. Done when: cache writes run in the background with a test."
+  notes: "Move the Cache class's store writes off the page thread; cookies and IndexedDB stay synchronous. Depends on the store design node. Done when: cache writes run in the background with a test. Unblocked: the store design is done (PR #160)."
 
 - id: "eng-responsive-images"
   title: "Pick the right image size"
   track: "eng"
   kind: "feature"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: []
+  evidence: ["PR #169", "docs/m1/streaming-and-images.md"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: "host"
   start: 2026-12-09
-  end: ""
+  end: 2026-12-09
   folded: []
   overview: false
-  plain: "Pages offer several sizes of one picture; the browser should pick the one that fits instead of always loading the biggest."
-  notes: "Branch responsive-images. Blitz ignores srcset, sizes and picture, so pages load the src image, often far larger than shown (BBC offers 240-1024 px). Selecting the candidate that fits the displayed size and pixel ratio saves download, decode time and RAM for every format. Cache rule (owner requirement): the cache must never serve a reduced or alternate image as another one, and a changed selection or reduction rule must never leave stale entries. Only encoded responses are cached, never decoded or scaled pixels; any future pixel cache keys on URL + validator + target size + decoder version; the cache must honour Vary (see eng-defect-cache-ignores-vary). Done when: the browser picks the fitting srcset and picture candidate, with tests and a corpus check."
+  plain: "Pages offer several sizes of one picture; the browser now picks the one that fits (srcset, sizes, picture) instead of always loading the biggest."
+  notes: "Branch responsive-images. Blitz ignores srcset, sizes and picture, so pages load the src image, often far larger than shown (BBC offers 240-1024 px). Selecting the candidate that fits the displayed size and pixel ratio saves download, decode time and RAM for every format. Cache rule (owner requirement): the cache must never serve a reduced or alternate image as another one, and a changed selection or reduction rule must never leave stale entries. Only encoded responses are cached, never decoded or scaled pixels; any future pixel cache keys on URL + validator + target size + decoder version; the cache must honour Vary (see eng-defect-cache-ignores-vary). Done when: the browser picks the fitting srcset and picture candidate, with tests and a corpus check. Merged in PR #169 (Blitz fork pin e47342d6, ADR 0009 amendment): the smallest candidate whose density reaches the device pixel ratio, else the densest; script-reflected img and source properties. Left open in the PR: sizes=auto, a source's width/height, density for SVG, a page-gap row for testpages/responsive.html (1.303), and whether the desktop should pass ratio 1 (it rasterizes at scale 1 and zooms, so 2x files cost 2-3x the bytes)."
 
 - id: "eng-webp-shrink-decode"
   title: "Shrink WebP while decoding"
   track: "eng"
   kind: "feature"
-  state: "blocked"
+  state: "next"
   outcome: "unrated"
   evidence: []
   verdict_quote: ""
@@ -4483,23 +4484,175 @@
   folded: []
   overview: false
   plain: "Big WebP pictures are shrunk as they are decoded, so memory holds only the small result."
-  notes: "Lossy WebP cannot be decoded at a reduced scale like JPEG, because each block is predicted from full-size neighbours. It can be decoded macroblock row by row and downscaled on the fly, so RAM holds only the output plus one 16-row strip. Blocked until eng-webp-images is done. Needs an lhns fork of image-webp. It saves memory, not CPU. Lossless WebP cannot do this: its back-references reach arbitrarily far. Cache rule (owner requirement): the cache must never serve a reduced or alternate image as another one, and a changed selection or reduction rule must never leave stale entries. Only encoded responses are cached, never decoded or scaled pixels; any future pixel cache keys on URL + validator + target size + decoder version; the cache must honour Vary (see eng-defect-cache-ignores-vary). Done when: a large lossy WebP decodes within the output-plus-strip memory bound, with a test."
+  notes: "Lossy WebP cannot be decoded at a reduced scale like JPEG, because each block is predicted from full-size neighbours. It can be decoded macroblock row by row and downscaled on the fly, so RAM holds only the output plus one 16-row strip. Blocked until eng-webp-images is done. Needs an lhns fork of image-webp. It saves memory, not CPU. Lossless WebP cannot do this: its back-references reach arbitrarily far. Cache rule (owner requirement): the cache must never serve a reduced or alternate image as another one, and a changed selection or reduction rule must never leave stale entries. Only encoded responses are cached, never decoded or scaled pixels; any future pixel cache keys on URL + validator + target size + decoder version; the cache must honour Vary (see eng-defect-cache-ignores-vary). Done when: a large lossy WebP decodes within the output-plus-strip memory bound, with a test. Unblocked: eng-webp-images is done (PR #159)."
 
 - id: "eng-defect-cache-ignores-vary"
   title: "Cache honours Vary headers"
   track: "eng"
   kind: "defect"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: ["crates/embedded-browser/src/cache.rs"]
+  evidence: ["crates/embedded-browser/src/cache.rs", "PR #169"]
   verdict_quote: ""
   headline: ""
   depends_on: []
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-09
+  end: 2026-12-09
+  folded: []
+  overview: false
+  plain: "The cache now keeps the request header values a response varies on, and a mismatch is a miss."
+  notes: "cache.rs ignores Vary except Cookie and *, so a URL maps to one copy. Once request headers differ (Accept gaining image/webp or avif, client hints), a server varying on them can serve the old variant forever. Fix: store the varying request header values with each entry, and treat a mismatch as a miss. The responsive-images branch (eng-responsive-images) may fix it. Done when: a test shows a changed Accept or client-hint header misses the old entry. Fixed in PR #169 (cache.rs): entries store the varying request headers; a 304 applies only to the copy its validators came from; the wire layer sends Accept */*; header format version 2."
+
+- id: "js-defect-stub-computed-style"
+  title: "Stub style lookup collapses Home Assistant"
+  track: "js"
+  kind: "defect"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: ["PR #167"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-missing-web-apis"]
   replaced_by: []
   lane: "host"
   start: ""
   end: ""
   folded: []
   overview: false
-  plain: "The cache keeps one copy per address even when the server says the answer depends on request headers."
-  notes: "cache.rs ignores Vary except Cookie and *, so a URL maps to one copy. Once request headers differ (Accept gaining image/webp or avif, client hints), a server varying on them can serve the old variant forever. Fix: store the varying request header values with each entry, and treat a mismatch as a miss. The responsive-images branch (eng-responsive-images) may fix it. Done when: a test shows a changed Accept or client-hint header misses the old entry."
+  plain: "Since the observers landed, Home Assistant's dashboard collapses to one column because getComputedStyle is a stub, and that raised its memory floor."
+  notes: "Found after PR #167: ResizeObserver plus the stub getComputedStyle collapsed the Home Assistant dashboard to one column and raised the HA floor to 24.5 / 25.5 MB. Qualifies js-missing-web-apis. Fix: js-real-get-computed-style, which is running. Done when: the fix is merged and the dashboard lays out in its columns again."
+
+- id: "js-real-get-computed-style"
+  title: "Real getComputedStyle"
+  track: "js"
+  kind: "feature"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-missing-web-apis"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "getComputedStyle returns the styles the engine really computed, instead of a stub, so layout code in pages sees true values."
+  notes: "Running. Fixes js-defect-stub-computed-style. Done when: getComputedStyle reads the engine's computed style, with tests, and the HA dashboard lays out in its columns again with the floors back below 24.5 / 25.5 MB (the target is not yet measured)."
+
+- id: "ci-ha-yardstick-layout-check"
+  title: "Yardstick checks Home Assistant's layout"
+  track: "ci"
+  kind: "tooling"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-ha-fit-yardstick"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "The Home Assistant memory yardstick also checks how the dashboard is laid out, so a layout collapse cannot hide behind a lower memory number."
+  notes: "Part of the real getComputedStyle work (js-real-get-computed-style). The memory yardstick measured the collapsed one-column page without noticing. Done when: the yardstick fails when the dashboard's layout differs from the expected one."
+
+- id: "js-real-mutation-observer"
+  title: "Real MutationObserver"
+  track: "js"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-missing-web-apis"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Scripts get real change records for DOM writes, as UI libraries expect; today the observer never reports."
+  notes: "Follow-up named in docs/js/web-apis.md: records from every DOM write, estimated at about a week. Done when: observed changes reach callbacks, with tests and a charge to the JS meter."
+
+- id: "js-inert-create-html-document"
+  title: "Inert documents from createHTMLDocument"
+  track: "js"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-missing-web-apis"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "A document made by script becomes a real second document, not a detached part of the page's tree."
+  notes: "docs/js/web-apis.md: createHTMLDocument is not inert today; its tree shares the page's budget and node limits. Needs a second document in the core. Done when: a created document is separate and inert, with tests."
+
+- id: "js-readable-stream"
+  title: "ReadableStream for scripts"
+  track: "js"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-missing-web-apis"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Next.js App Router pages need ReadableStream for their flight data; it is missing."
+  notes: "Blocks nextjs.org in the census (docs/js/web-apis.md). Done when: ReadableStream exists with tests and nextjs.org moves past it."
+
+- id: "js-cssom-sheet"
+  title: "CSSOM style sheet access"
+  track: "js"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: []
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-missing-web-apis"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Scripts can read a style element's sheet and document.styleSheets; BBC News stops on them."
+  notes: "Census blocker for BBC News (docs/js/web-apis.md). Done when: style.sheet and document.styleSheets exist with tests and BBC moves past them."
+
+- id: "eng-measured-check-v2"
+  title: "Measured check on engine bytes"
+  track: "eng"
+  kind: "feature"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: ["PR #172 (in review)", "docs/adr/0030", "docs/js/measured-redesign.md"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["eng-measured-memory-check"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-10
+  end: ""
+  folded: []
+  overview: false
+  plain: "The measured check counts the engine's own allocations instead of reading the whole heap, so other tasks' bytes cannot confuse it."
+  notes: "Branch measured-v2, PR #172 (ADR 0030), in review. A counting global allocator in the boards, desktop and tools/measure; the page's bytes are used minus held and outside bytes; under = real - made; scenario suite S1-S7 fails on main and passes here. HA floors: 25.0 MB at 125 entities and 25.5 MB at 500, the 125-entity step coming from charging the lazy sources' boxes to the JS meter. Open: meter and allocator drift with lazy bodies (bounded at 512 B); board constants (BLOCK_COST, CONNECTION_BYTES, alarm lines) are placeholders until measured on a board. Done when: CI gates and the HA floors pass and the PR is merged."
