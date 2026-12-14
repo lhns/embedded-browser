@@ -461,10 +461,12 @@ impl Engine {
         if std::mem::take(&mut self.reveal) {
             self.scroll_focus_into_view();
         }
+        self.sample_held(net);
         if !self.growth_refused() && self.paint_gate() {
             let before = pix.cache_bytes();
             self.prefetch(pix);
             self.heap.strips = pix.cache_bytes();
+            self.sample_held(net);
             self.painted(self.heap.strips != before);
         }
         self.heap.active = false;

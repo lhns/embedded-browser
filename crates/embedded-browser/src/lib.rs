@@ -1131,7 +1131,7 @@ impl<N: Net, S: BlobStore, H: ScriptHost, P: PanelPixel> Browser<N, S, H, P> {
     ) -> Result<DamageRects, E> {
         let mut out = self
             .engine
-            .render(&mut self.raster, &mut sink)
+            .render(&mut net!(self), &mut self.raster, &mut sink)
             .inspect_err(|_| {
                 if let Some(kb) = self.keyboard.as_mut() {
                     kb.invalidate();

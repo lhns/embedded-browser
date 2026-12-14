@@ -28,6 +28,14 @@ pub(crate) const DOC_FIXED: usize = 512 << 10;
 /// the next layout's surprise (what it adds beyond its estimate).
 pub(crate) const HEADROOM: usize = 256 << 10;
 
+/// How far a figure must move past the level last acted on to count: the allocator's noise
+/// (a few KB a tick) stays below it, and two renders' samples that differ by no more agree.
+pub(crate) const MARGIN: usize = if HEADROOM / 16 > 16 << 10 {
+    HEADROOM / 16
+} else {
+    16 << 10
+};
+
 /// Bytes a holder keeps that are not the page's: the reading leaves them out.
 #[derive(Clone, Default)]
 pub(super) struct Holder(Arc<AtomicUsize>);
@@ -115,8 +123,11 @@ pub(super) struct Measured {
     /// before, whichever is more.
     pub surprise: usize,
     /// What the recent renders allocated above the larger of their start and end, decaying as
-    /// the surprise does. `None` before the first render.
+    /// the surprise does, taken only once two renders in a row agree (within [`MARGIN`]): one
+    /// render's peak may be another thread's. `None` until then.
     pub paint: Option<usize>,
+    /// The latest render's sample, agreed or not.
+    pub last_paint: Option<usize>,
     /// The last check was over and found nothing left to cut: paints go ahead.
     pub exhausted: bool,
     /// What the last cut was made from (the layout's cost, the tree's size, the budget): the
@@ -124,8 +135,8 @@ pub(super) struct Measured {
     pub last_cut: Option<(usize, usize, usize)>,
     /// The alarm now.
     pub alarm: HeapAlarm,
-    /// The count when the paint in progress started.
-    pub paint_start: Option<usize>,
+    /// The count and what the holders held when the paint in progress started.
+    pub paint_start: Option<(usize, usize)>,
     /// The scripts' room was bound by the measured bytes on this page (logged once).
     pub clamped: bool,
     /// The alarm's internal line cannot be reached by a cut (logged once).
@@ -135,17 +146,38 @@ pub(super) struct Measured {
 }
 
 impl Measured {
-    /// Room kept for the paint: the recent renders' peak above their start and end, and before
-    /// the first render the last layout's surprise (what the layout made beyond its estimate is
-    /// what the paint will draw), never below the floor. Never `under`: stuck bytes are in
-    /// `under` already.
+    /// Room kept for the paint: the recent renders' peak above their start and end once two
+    /// agree, and before that the last layout's surprise (what the layout made beyond its
+    /// estimate is what the paint will draw), never below the floor. Never `under`: stuck
+    /// bytes are in `under` already. The paint gate and the cut budget both use it, so a
+    /// sample nobody confirmed cannot hold a paint.
     pub fn paint_headroom(&self) -> usize {
         HEADROOM.max(self.paint.unwrap_or(self.surprise))
     }
 
-    /// A render allocated `sample` bytes above the larger of its start and end.
+    /// What a render allocated above the larger of its start and end, without what the
+    /// holders gained meanwhile (`rise`: other threads' bytes, which the reading leaves out).
+    pub fn render_sample(start: usize, end: usize, peak: usize, rise: usize) -> usize {
+        peak.saturating_sub((start + rise).max(end))
+    }
+
+    /// A render allocated `sample` bytes above the larger of its start and end. It counts once
+    /// the render before agreed with it; the agreed figure decays as the surprise does.
     pub fn painted(&mut self, sample: usize) {
-        self.paint = Some(sample.max(self.paint.unwrap_or(0) / 2));
+        let agreed = self
+            .last_paint
+            .replace(sample)
+            .filter(|&last| last.abs_diff(sample) <= MARGIN);
+        let kept = self.paint.map(|p| p / 2);
+        self.paint = match agreed {
+            Some(last) => Some(sample.min(last).max(kept.unwrap_or(0))),
+            None => kept,
+        };
+    }
+
+    /// What the holders keep now: the engine's, the net's and the store's.
+    pub fn held_total(&self) -> usize {
+        self.held.bytes() + self.net_held + self.store_held
     }
 
     /// Bytes outside the page the reading includes.
@@ -199,9 +231,8 @@ impl Engine {
         let hooks = self.config.heap?;
         self.refresh_model();
         let h = &self.heap;
-        let held = h.held.bytes() + h.net_held + h.store_held;
         let used = (hooks.used)()
-            .saturating_sub(held)
+            .saturating_sub(h.held_total())
             .saturating_sub(h.outside());
         Some(used + (hooks.blocks)() * self.config.limits.block_cost)
     }
@@ -313,23 +344,26 @@ impl Engine {
             return false;
         }
         if let Some(hooks) = self.config.heap {
-            self.heap.paint_start = Some((hooks.used)());
+            self.heap.paint_start = Some(((hooks.used)(), self.heap.held_total()));
             (hooks.track_peak)(true);
         }
         true
     }
 
     /// After a paint that `paint_gate` let through: what it allocated and gave back, if it drew
-    /// anything (`drew`).
+    /// anything (`drew`). The holders were read just before (`sample_held`), as at its start.
     pub(super) fn painted(&mut self, drew: bool) {
-        let (Some(start), Some(hooks)) = (self.heap.paint_start.take(), self.config.heap) else {
+        let (Some((start, held_start)), Some(hooks)) =
+            (self.heap.paint_start.take(), self.config.heap)
+        else {
             return;
         };
         let end = (hooks.used)();
         let peak = (hooks.peak)();
         (hooks.track_peak)(false);
         if drew {
-            self.heap.painted(peak.saturating_sub(start.max(end)));
+            let rise = self.heap.held_total().saturating_sub(held_start);
+            self.heap.painted(Measured::render_sample(start, end, peak, rise));
         }
     }
 }
@@ -360,15 +394,26 @@ mod tests {
         m.before = Some((MB, 100 << 10, 0));
         m.laid_out(3 * MB, 0);
         assert_eq!(m.paint_headroom(), 2 * MB - (100 << 10));
-        // After a render: what it allocated, not the surprise.
+        // One render's sample is not taken alone; two that agree are.
         m.painted(MB);
+        assert_eq!(m.paint_headroom(), 2 * MB - (100 << 10));
+        m.painted(MB + MARGIN / 2);
         assert_eq!(m.paint_headroom(), MB);
+        // A render that disagrees only lets the figure decay.
         m.painted(0);
         assert_eq!(m.paint_headroom(), HEADROOM.max(MB / 2));
         m.painted(0);
         m.painted(0);
         m.painted(0);
         assert_eq!(m.paint_headroom(), HEADROOM);
+    }
+
+    #[test]
+    fn a_render_sample_leaves_out_what_the_holders_gained() {
+        // Another thread's 3 MB in the peak and at the end: not the render's.
+        assert_eq!(Measured::render_sample(MB, 4 * MB, 4 * MB + 100, 3 * MB), 100);
+        assert_eq!(Measured::render_sample(MB, MB, 2 * MB, 0), MB);
+        assert_eq!(Measured::render_sample(MB, MB, MB, 5), 0);
     }
 
     #[test]

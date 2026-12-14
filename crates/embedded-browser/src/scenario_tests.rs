@@ -50,6 +50,9 @@ pub(crate) mod model {
         outside: usize,
         reads: usize,
         arm: Option<(usize, usize)>,
+        spike: usize,
+        transient: usize,
+        transient_fresh: bool,
     }
 
     thread_local! {
@@ -129,7 +132,8 @@ pub(crate) mod model {
 
     fn total(s: &mut State) -> usize {
         let fixed = PROCESS + if s.doc { DOC_FIXED } else { 0 };
-        let now = fixed + s.outside + s.est * s.factor / 100 + s.data + s.extra + s.rust;
+        let now =
+            fixed + s.outside + s.est * s.factor / 100 + s.data + s.extra + s.rust + s.transient;
         let used = if s.tracking { now + s.data } else { now };
         if s.tracking {
             s.peak = s.peak.max(used);
@@ -142,6 +146,10 @@ pub(crate) mod model {
     pub(crate) fn used_rust() -> usize {
         with(|s| {
             s.reads += 1;
+            // Another thread's bytes that came and went within a render: gone at its next read.
+            if std::mem::take(&mut s.transient_fresh) {
+                s.transient = 0;
+            }
             if let Some((at, bytes)) = s.arm
                 && s.reads >= at
             {
@@ -212,11 +220,21 @@ pub(crate) mod model {
             s.tracking = on;
             if on {
                 s.peak = 0;
+                s.transient = std::mem::take(&mut s.spike);
+            } else {
+                s.transient = 0;
             }
         });
         if on {
             used_rust();
+            with(|s| s.transient_fresh = s.transient > 0);
         }
+    }
+
+    /// The next render has `bytes` of another thread's allocations in its peak, gone before the
+    /// render ends: no holder reports them at its start or its end.
+    pub(crate) fn spike(bytes: usize) {
+        with(|s| s.spike = bytes);
     }
 
     pub(crate) fn peak() -> usize {
@@ -687,6 +705,49 @@ fn s7_a_transient() {
     }
     assert_eq!(shown_rows(&b), rows, "rows were cut for a transient");
     assert!(!has_note(&b));
+}
+
+/// Another thread's bytes (a socket's buffers, a decoder) that come and go within one render
+/// land in its peak. One render's sample is not taken on its own: it cuts nothing, holds no
+/// paint for good, and the page idles and paints after it.
+#[test]
+fn another_threads_transient_in_one_render_cuts_nothing() {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(5 * MB));
+    let mut b = start("spike", &html, config());
+    let rows = shown_rows(&b);
+    assert!(paint(&mut b), "the first render");
+    for k in 0..3 {
+        b.engine.invalidate();
+        if k == 1 {
+            model::spike(6 * MB);
+        }
+        paint(&mut b);
+        settle(&mut b);
+    }
+    assert_eq!(shown_rows(&b), rows, "rows were cut for a transient");
+    assert!(!has_note(&b));
+    b.engine.invalidate();
+    assert!(paint(&mut b), "the paint is held for good");
+    assert!(b.is_idle());
+}
+
+/// A peak that two renders in a row show is the page's own: it takes room from the page.
+#[test]
+fn a_peak_that_two_renders_agree_on_is_the_pages_own() {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(5 * MB));
+    let mut b = start("spike-twice", &html, config());
+    let rows = shown_rows(&b);
+    assert!(paint(&mut b));
+    for _ in 0..3 {
+        b.engine.invalidate();
+        model::spike(6 * MB);
+        paint(&mut b);
+        settle(&mut b);
+    }
+    assert!(shown_rows(&b) < rows, "the page keeps room for its paint");
+    assert!(has_note(&b));
 }
 
 /// The base: navigating from a large page to an empty one, the old page's late drops (a
