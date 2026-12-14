@@ -51,6 +51,7 @@ pub(crate) mod model {
         reads: usize,
         arm: Option<(usize, usize)>,
         phantom: usize,
+        noise: usize,
         spike: usize,
         transient: usize,
         transient_fresh: bool,
@@ -134,7 +135,7 @@ pub(crate) mod model {
     fn total(s: &mut State) -> usize {
         let fixed = PROCESS + if s.doc { DOC_FIXED } else { 0 };
         let now =
-            fixed + s.outside + s.est * s.factor / 100 + s.data + s.extra + s.rust + s.transient;
+            fixed + s.outside + s.est * s.factor / 100 + s.data + s.extra + s.rust + s.transient + s.noise;
         let used = if s.tracking { now + s.data } else { now };
         if s.tracking {
             s.peak = s.peak.max(used);
@@ -230,6 +231,11 @@ pub(crate) mod model {
             used_rust();
             with(|s| s.transient_fresh = s.transient > 0);
         }
+    }
+
+    /// Bytes the allocator's other users (timers, bookkeeping) add to the reading right now.
+    pub(crate) fn set_noise(bytes: usize) {
+        with(|s| s.noise = bytes);
     }
 
     /// Bytes the holders report that the allocator counts elsewhere (a body that the net's
@@ -586,6 +592,47 @@ fn s5_an_idle_animating_page() {
     b.engine.count_cut_walks(true);
     for ms in 1..=64 {
         b.engine.set_clock(f64::from(ms));
+        b.tick();
+        b.render_raw(&mut fb, 1024);
+    }
+    assert_eq!(b.engine.resolves() - start, 4, "one per frame");
+    assert!(!b.engine.count_cut_walks(false), "a frame walked the tree");
+}
+
+/// S5 on a board: the allocator's reading wobbles by 1 to 4 KB a tick (other tasks' small
+/// blocks, the net's bookkeeping). No tick walks the tree for it, and the page keeps its frame
+/// rule.
+#[test]
+fn allocator_noise_does_not_walk_an_animating_page() {
+    let noise = |k: u64| 1024 + (k as usize * 1237) % 3072;
+    let mut html = String::from(
+        "<!doctype html><style>@keyframes spin{to{transform:rotate(360deg)}}\
+         #sp{width:20px;height:20px;background:red;animation:spin 1s linear infinite}</style>\
+         <body><div id=sp></div>",
+    );
+    fill_rows(&mut html, 0, rows_for(4 * MB));
+    let url = write_page("s5-noise", &html);
+    let mut b = Browser::new(config(), FileNet::default());
+    b.engine.set_clock(0.0);
+    b.load(&url);
+    for k in 0..50 {
+        model::set_noise(noise(k));
+        b.tick();
+    }
+    model::set_rust(7 * MB);
+    b.engine.mark_dirty();
+    for k in 50..100 {
+        model::set_noise(noise(k));
+        b.tick();
+    }
+    assert!(!b.is_idle(), "the page animates");
+    let mut fb = vec![0u16; 1024 * 600];
+    b.render_raw(&mut fb, 1024);
+    let start = b.engine.resolves();
+    b.engine.count_cut_walks(true);
+    for ms in 1..=64 {
+        b.engine.set_clock(f64::from(ms));
+        model::set_noise(noise(100 + ms as u64));
         b.tick();
         b.render_raw(&mut fb, 1024);
     }

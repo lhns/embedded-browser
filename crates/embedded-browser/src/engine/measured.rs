@@ -110,11 +110,12 @@ pub(super) struct Measured {
     pub under: usize,
     pub alarm_cut: usize,
     /// The last reading's `under` and alarm bytes, raw: a check is due when they rose past
-    /// `checked`, the raw figure the last check was made at.
+    /// `checked` by [`MARGIN`], `checked` being the raw figure the last check was made at (or
+    /// less, after a fall).
     pub raw: usize,
     pub checked: usize,
-    /// `under` and the alarm's bytes at the last cut check: a check is due again when they rise
-    /// past it.
+    /// `under` and the alarm's bytes at the last cut check: a cut is due again when they rise
+    /// past it by [`MARGIN`].
     pub walked: usize,
     /// The page's bytes, the estimate's growth and the image charge when the last layout was
     /// allowed: what that layout then added beyond its estimate is its surprise.
@@ -270,7 +271,10 @@ impl Engine {
         // What a cut charged for is charged for no more once it falls.
         h.walked = h.walked.min(h.under + h.alarm_cut);
         h.raw = raw + alarm;
-        if h.raw > h.checked {
+        // A rise acts only past the margin above the level last checked (what a fall left),
+        // so the allocator's noise, a few KB a tick, forces no check.
+        h.checked = h.checked.min(h.raw);
+        if h.raw > h.checked + MARGIN {
             self.dirty = true;
         }
         let under = self.heap.settled_under();
@@ -332,11 +336,11 @@ impl Engine {
     }
 
     /// Whether the check should cut now: `under` (and the alarm's bytes) rose past what the
-    /// last cut check charged, or the paint would not fit beside the page and a cut can still
+    /// last cut check charged by the margin, or the paint would not fit beside the page and a cut can still
     /// help.
     pub(super) fn needs_cut(&self, r: &Reading) -> bool {
         let page_heap = self.config.limits.page_heap;
-        r.under > self.heap.walked
+        r.under > self.heap.walked + MARGIN
             || (!self.heap.exhausted && r.eff + self.heap.paint_headroom() > page_heap)
     }
 
