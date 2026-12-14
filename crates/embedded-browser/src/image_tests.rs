@@ -1254,8 +1254,10 @@ fn svg_placements_in_a_band_stay_within_the_paint_allowance() {
             assert!(peak < 16 << 20, "{background} {n}: {peak}");
             assert!(grey_pixels(&fb) > 0, "{background} {n}");
         }
-        // One per row: a few per band, all drawn.
-        let (fb, peak) = svg_placements(background, true, 100);
+        // One per row: a few per band, all drawn (20 of them, well within the frame's time
+        // budget even in a debug build on a busy runner; a frame of 100 such heavy images can
+        // reach it, docs/m1/svg-icons.md).
+        let (fb, peak) = svg_placements(background, true, 20);
         assert!(peak < 16 << 20, "{background}: {peak}");
         assert_eq!(grey_pixels(&fb), 0, "{background}");
     }
