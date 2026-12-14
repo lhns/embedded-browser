@@ -12,6 +12,7 @@
 //! Reactive by nature: it sees an under-count once a step (a layout, a render) has made it, so
 //! one step can still overshoot by what it under-counts beyond the headroom.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
@@ -29,12 +30,20 @@ pub(crate) const DOC_FIXED: usize = 512 << 10;
 pub(crate) const HEADROOM: usize = 256 << 10;
 
 /// How far a figure must move past the level last acted on to count: the allocator's noise
-/// (a few KB a tick) stays below it, and two renders' samples that differ by no more agree.
+/// (a few KB a tick) stays below it.
 pub(crate) const MARGIN: usize = if HEADROOM / 16 > 16 << 10 {
     HEADROOM / 16
 } else {
     16 << 10
 };
+
+/// The renders kept to size the paint's room: the last this many.
+const RENDERS: usize = 8;
+
+/// Two renders agree when they differ by no more than this fraction of the larger: a page's own
+/// peak repeats roughly, another thread's does not. Relative, so small repaints and multi-MB
+/// ones each find their own kind.
+const AGREE_DIV: usize = 4;
 
 /// Bytes a holder keeps that are not the page's: the reading leaves them out.
 #[derive(Clone, Default)]
@@ -130,14 +139,16 @@ pub(super) struct Measured {
     /// What layouts on this page added beyond their estimate: the latest, or half the one
     /// before, whichever is more.
     pub surprise: usize,
-    /// What the recent renders allocated above the larger of their start and end, decaying as
-    /// the surprise does, taken only once two renders in a row agree (within [`MARGIN`]): one
-    /// render's peak may be another thread's. `None` until then.
-    pub paint: Option<usize>,
-    /// The latest render's sample, agreed or not.
-    pub last_paint: Option<usize>,
-    /// The last check was over and found nothing left to cut: paints go ahead.
+    /// What the last renders allocated above the larger of their start and end, oldest first
+    /// (at most [`RENDERS`]; entries age out as renders follow): the paint's room is sized from
+    /// them, by [`gate_headroom`](Self::gate_headroom) and [`paint_headroom`](Self::paint_headroom).
+    pub renders: VecDeque<usize>,
+    /// The last check was over (by the agreed figure) and found nothing left to cut: paints go
+    /// ahead.
     pub exhausted: bool,
+    /// The last check cut nothing: a paint held only for the largest sample (no two agree, so
+    /// no cut is due) goes ahead.
+    pub gate_open: bool,
     /// What the last cut was made from (the layout's cost, the tree's size, the budget): the
     /// same again means that cut changed nothing.
     pub last_cut: Option<(usize, usize, usize)>,
@@ -154,13 +165,35 @@ pub(super) struct Measured {
 }
 
 impl Measured {
-    /// Room kept for the paint: the recent renders' peak above their start and end once two
-    /// agree, and the last layout's surprise (what the layout made beyond its estimate is what
-    /// the paint will draw), whichever is more, never below the floor. Never `under`: stuck
-    /// bytes are in `under` already. The paint gate and the cut budget both use it, so a
-    /// sample nobody confirmed cannot hold a paint.
+    /// Room the cut keeps for the paint (cutting is not reversible): the largest figure two of
+    /// the recent renders agree on, and the last layout's surprise (what the layout made beyond
+    /// its estimate is what the paint will draw), whichever is more, never below the floor. Never
+    /// `under`: stuck bytes are in `under` already. A sample nobody confirmed (one render's peak
+    /// may be another thread's) cuts nothing.
     pub fn paint_headroom(&self) -> usize {
-        HEADROOM.max(self.paint.unwrap_or(0)).max(self.surprise)
+        HEADROOM.max(self.agreed()).max(self.surprise)
+    }
+
+    /// Room the paint gate keeps (holding a paint is reversible): as above, but the largest of
+    /// the recent renders whether anyone confirmed it or not. The largest includes the agreed.
+    pub fn gate_headroom(&self) -> usize {
+        HEADROOM
+            .max(self.renders.iter().copied().max().unwrap_or(0))
+            .max(self.surprise)
+    }
+
+    /// The largest figure that two of the recent renders agree on (the smaller of the two), 0
+    /// if no two do. No decay of its own: an entry ages out as renders follow it.
+    fn agreed(&self) -> usize {
+        let mut best = 0;
+        for (i, &x) in self.renders.iter().enumerate() {
+            for &y in self.renders.iter().skip(i + 1) {
+                if x.abs_diff(y) <= x.max(y) / AGREE_DIV {
+                    best = best.max(x.min(y));
+                }
+            }
+        }
+        best
     }
 
     /// What a render allocated above the larger of its start and end, without what the
@@ -169,18 +202,15 @@ impl Measured {
         peak.saturating_sub((start + rise).max(end))
     }
 
-    /// A render allocated `sample` bytes above the larger of its start and end. It counts once
-    /// the render before agreed with it; the agreed figure decays as the surprise does.
-    pub fn painted(&mut self, sample: usize) {
-        let agreed = self
-            .last_paint
-            .replace(sample)
-            .filter(|&last| last.abs_diff(sample) <= MARGIN);
-        let kept = self.paint.map(|p| p / 2);
-        self.paint = match agreed {
-            Some(last) => Some(sample.min(last).max(kept.unwrap_or(0))),
-            None => kept,
-        };
+    /// A render allocated `sample` bytes above the larger of its start and end. Whether either
+    /// figure moved: the checks that found nothing to cut are then due again.
+    pub fn painted(&mut self, sample: usize) -> bool {
+        let before = (self.agreed(), self.gate_headroom());
+        if self.renders.len() == RENDERS {
+            self.renders.pop_front();
+        }
+        self.renders.push_back(sample);
+        before != (self.agreed(), self.gate_headroom())
     }
 
     /// Nothing is delivered, decoded or held in flight: a reading now is the page's.
@@ -350,17 +380,26 @@ impl Engine {
         let page_heap = self.config.limits.page_heap;
         r.under > self.heap.walked + MARGIN
             || (!self.heap.exhausted && r.eff + self.heap.paint_headroom() > page_heap)
+            || (!self.heap.gate_open && r.eff + self.heap.gate_headroom() > page_heap)
     }
 
     /// Before a paint: whether it goes ahead, the page and the paint's headroom fitting
     /// together (or a cut having nothing left to give). If not, the paint waits and the page is
     /// checked again. If so, the peak is kept until [`painted`](Self::painted).
+    ///
+    /// The gate keeps the larger figure (`gate_headroom`), the cut the agreed one: a paint waits
+    /// for a check that may cut, and what the larger figure adds to the agreed one is waived
+    /// once a check cut nothing (`gate_open`: no two renders agree on the larger sample, so none
+    /// is the page's own yet).
     pub(super) fn paint_gate(&mut self) -> bool {
         let Some(r) = self.measure() else {
             return true;
         };
-        let fits = r.real + self.heap.paint_headroom() <= self.config.limits.page_heap;
-        if !fits && !self.heap.exhausted {
+        let page_heap = self.config.limits.page_heap;
+        let h = &self.heap;
+        let cut_due = r.real + h.paint_headroom() > page_heap && !h.exhausted;
+        let gate_only = r.real + h.gate_headroom() > page_heap && !h.gate_open;
+        if cut_due || gate_only {
             self.dirty = true;
             return false;
         }
@@ -384,8 +423,12 @@ impl Engine {
         (hooks.track_peak)(false);
         if drew {
             let rise = self.heap.held_total().saturating_sub(held_start);
-            self.heap
-                .painted(Measured::render_sample(start, end, peak, rise));
+            let sample = Measured::render_sample(start, end, peak, rise);
+            if self.heap.painted(sample) {
+                self.heap.exhausted = false;
+                self.heap.gate_open = false;
+                self.dirty = true;
+            }
         }
     }
 }
@@ -409,30 +452,52 @@ mod tests {
     }
 
     #[test]
-    fn the_paint_headroom_follows_recent_renders_and_never_falls_below_the_floor() {
+    fn the_gate_keeps_the_largest_render_and_the_cut_the_agreed_one() {
         let mut m = Measured::default();
-        // Before the first render: the last layout's surprise.
-        assert_eq!(m.paint_headroom(), HEADROOM);
+        // Before the first render: the floor, then the last layout's surprise.
+        assert_eq!((m.gate_headroom(), m.paint_headroom()), (HEADROOM, HEADROOM));
         m.before = Some((MB, 100 << 10, 0));
         m.laid_out(3 * MB, 0);
-        assert_eq!(m.paint_headroom(), 2 * MB - (100 << 10));
-        // One render's sample is not taken alone; two that agree are. The headroom is the more
-        // of that and the surprise.
         let surprise = 2 * MB - (100 << 10);
-        m.painted(3 * MB);
         assert_eq!(m.paint_headroom(), surprise);
-        m.painted(3 * MB + MARGIN / 2);
+        // One render's sample is held against at once (the gate) but cuts nothing: no two
+        // agree. The headroom is the more of that and the surprise.
+        assert!(m.painted(3 * MB));
+        assert_eq!(m.gate_headroom(), 3 * MB);
+        assert_eq!(m.paint_headroom(), surprise);
+        // A second within 25 % of the larger agrees: the smaller of the two is taken.
+        assert!(m.painted(3 * MB * 4 / 5));
+        assert_eq!(m.paint_headroom(), 3 * MB * 4 / 5);
+        assert_eq!(m.gate_headroom(), 3 * MB);
+        // Small repaints in between do not disturb it: they agree among themselves, the
+        // large ones with each other.
+        for _ in 0..3 {
+            m.painted(64 << 10);
+            m.painted(3 * MB);
+        }
         assert_eq!(m.paint_headroom(), 3 * MB);
-        // A render that disagrees only lets the figure decay.
-        m.painted(0);
-        assert_eq!(m.paint, Some(3 * MB / 2));
-        m.painted(0);
-        m.painted(0);
-        m.painted(0);
-        m.painted(0);
-        assert_eq!(m.paint_headroom(), surprise);
-        m.surprise = 0;
+        // More than 25 % apart is no agreement.
+        let mut m = Measured::default();
+        m.painted(MB);
+        m.painted(MB * 4 / 3 + 1);
         assert_eq!(m.paint_headroom(), HEADROOM);
+        assert_eq!(m.gate_headroom(), MB * 4 / 3 + 1);
+        // Entries age out of the ring: eight small renders push the large ones off.
+        let mut m = Measured::default();
+        m.painted(3 * MB);
+        m.painted(3 * MB);
+        assert_eq!(m.paint_headroom(), 3 * MB);
+        for _ in 0..RENDERS {
+            m.painted(0);
+        }
+        assert_eq!((m.gate_headroom(), m.paint_headroom()), (HEADROOM, HEADROOM));
+    }
+
+    #[test]
+    fn a_render_that_moves_neither_figure_says_so() {
+        let mut m = Measured::default();
+        m.painted(0);
+        assert!(!m.painted(0), "below the floor, nothing moved");
     }
 
     #[test]

@@ -796,6 +796,48 @@ fn another_threads_transient_in_one_render_cuts_nothing() {
     assert!(b.is_idle());
 }
 
+/// Small repaints alternating with large full repaints (the model's spike: 4 MB in the peak of
+/// every second render, which no holder reports) never agree with the render just before, but
+/// the large ones agree with each other. Once two have been seen, the page is cut to leave room
+/// for them and every later large repaint draws with the page and its peak within the budget.
+#[test]
+fn alternating_small_and_large_repaints_get_room_for_the_large_ones() {
+    let large = 4 * MB;
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(6 * MB));
+    let mut b = start("alternating", &html, config());
+    let rows = shown_rows(&b);
+    assert!(
+        model::page_bytes() + large > budget(),
+        "the page and a large repaint must not fit together"
+    );
+    let mut fits = Vec::new();
+    for k in 0..10 {
+        let big = k % 2 == 1;
+        let peak = if big { large } else { 64 << 10 };
+        model::spike(peak);
+        let mut drew = false;
+        for _ in 0..20 {
+            b.engine.invalidate();
+            drew = paint(&mut b);
+            settle(&mut b);
+            if drew {
+                break;
+            }
+        }
+        assert!(drew, "repaint {k} was held for good");
+        if big {
+            fits.push(model::page_bytes() + large <= budget());
+        }
+    }
+    assert!(shown_rows(&b) < rows && has_note(&b), "no room was made");
+    assert_eq!(
+        fits[2..],
+        [true; 3],
+        "a large repaint drew over the budget: {fits:?}"
+    );
+}
+
 /// A peak that two renders in a row show is the page's own: it takes room from the page.
 #[test]
 fn a_peak_that_two_renders_agree_on_is_the_pages_own() {

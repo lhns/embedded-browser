@@ -412,8 +412,9 @@ impl Engine {
         if let Some(r) = &reading {
             self.heap.walked = r.under;
             self.heap.alarm_walked = self.heap.alarm_cut;
-            self.heap.exhausted =
-                at.is_none() && r.eff + self.heap.paint_headroom() > self.config.limits.page_heap;
+            let page_heap = self.config.limits.page_heap;
+            self.heap.exhausted = at.is_none() && r.eff + self.heap.paint_headroom() > page_heap;
+            self.heap.gate_open = at.is_none();
         }
         #[cfg(test)]
         {
