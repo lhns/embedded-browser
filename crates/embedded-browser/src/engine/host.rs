@@ -127,6 +127,7 @@ impl Engine {
         host: &mut H,
         f: impl FnOnce(&mut H, &mut HostCx) -> R,
     ) -> Option<R> {
+        self.sample_held(net);
         let (now, room) = (self.now_ms() as u64, self.script_room());
         let doc = self.doc.as_mut()?;
         let mut env = HostEnv {
@@ -372,6 +373,7 @@ impl Engine {
             }
         }
         if self.dirty {
+            self.sample_held(net);
             self.resolve();
         }
         // A navigation the host asked for (`location.href = ...`), after the entry that did.

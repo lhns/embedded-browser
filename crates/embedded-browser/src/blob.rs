@@ -61,6 +61,13 @@ pub trait BlobStore {
     fn held_bytes(&self) -> usize {
         0
     }
+
+    /// Of [`held_bytes`](Self::held_bytes), the bytes of work in flight: a put's copy of its
+    /// value, the scratch of an eviction. While there are any, a reading is not settled (the
+    /// copies come and go within the work, and the figures lag them). The default: none.
+    fn in_flight_bytes(&self) -> usize {
+        0
+    }
 }
 
 /// What a `HashMap` of `capacity` entries of `entry` bytes takes (hashbrown: the buckets, a

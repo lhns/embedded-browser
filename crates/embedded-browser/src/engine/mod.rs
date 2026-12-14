@@ -348,11 +348,14 @@ impl Engine {
     }
 
     /// What the `Net` and the store hold now, which the reading leaves out (`Net::held_bytes`,
-    /// `BlobStore::held_bytes`), and the host's requests in flight.
+    /// `BlobStore::held_bytes`), and the host's requests in flight. Called immediately before
+    /// each read site that can reach the net: the engine does not keep it between calls, so the
+    /// reading takes the figures as they were then.
     pub(super) fn sample_held(&mut self, net: &mut dyn EngineNet) {
         if self.config.heap.is_some() {
             self.heap.net_held = net.held_bytes();
             self.heap.store_held = net.store().held_bytes();
+            self.heap.store_busy = net.store().in_flight_bytes();
             self.heap.host_requests = net.host_requests();
         }
     }
@@ -445,6 +448,7 @@ impl Engine {
         }
         self.gc_tried = false;
         if self.dirty || self.frame_due() || self.typing_due() {
+            self.sample_held(net);
             self.resolve();
         }
         if std::mem::take(&mut self.gc_wanted) {
@@ -453,6 +457,7 @@ impl Engine {
             host.gc();
             self.js_ms += t0.elapsed().as_secs_f64() * 1000.0;
             self.gc_tried = true;
+            self.sample_held(net);
             self.resolve();
         }
         if self.scripts_on {

@@ -1062,6 +1062,74 @@ fn a_double_count_window_does_not_lower_the_base() {
     assert!(!has_note(&b));
 }
 
+/// A host that makes the page's tree 12 MB bigger in the entry that fires `load`, with a net
+/// that reports them (a response its worker holds): the bytes are the net's, and the resolve
+/// that follows in the same tick must read the net as it is then, not as the tick began.
+#[test]
+fn the_holders_are_read_where_the_reading_is_taken() {
+    let host = Host {
+        on_event: Some(Box::new(|cx, ev| {
+            if ev.kind == EventKind::Load {
+                model::set_rust(12 * MB);
+                let _ = cx.dom.create_element("i");
+            }
+        })),
+        ..Host::default()
+    };
+    let mut html =
+        String::from("<!doctype html><body><button id=b>go</button><script>s</script>");
+    fill_rows(&mut html, 0, rows_for(4 * MB));
+    let url = write_page("live-holders", &html);
+    let mut b = Browser::new(config(), HoldingNet(FileNet::default())).with_scripts(host);
+    b.load(&url);
+    settle(&mut b);
+    assert_eq!(model::rust(), 12 * MB, "the host's entry ran");
+    assert_eq!(shown_rows(&b), rows_for(4 * MB), "rows were cut for the net's bytes");
+    assert!(!has_note(&b));
+}
+
+/// A store with a put in flight (its copy not in `held_bytes` yet) keeps the reading
+/// unsettled: bytes that show then cut nothing.
+struct BusyStore;
+
+impl BlobStore for BusyStore {
+    fn get(&mut self, _: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn put(&mut self, _: &str, _: &[u8], _: Class) -> Put {
+        Put::Failed
+    }
+
+    fn remove(&mut self, _: &str) {}
+
+    fn in_flight_bytes(&self) -> usize {
+        model::phantom()
+    }
+}
+
+#[test]
+fn a_store_with_work_in_flight_keeps_the_reading_unsettled() {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(5 * MB));
+    let url = write_page("store-busy", &html);
+    let mut b = Browser::with_store(config(), FileNet::default(), BusyStore);
+    b.load(&url);
+    settle(&mut b);
+    model::set_phantom(1);
+    model::set_rust(12 * MB);
+    b.engine.mark_dirty();
+    for _ in 0..20 {
+        b.tick();
+    }
+    assert_eq!(shown_rows(&b), rows_for(5 * MB), "cut for a put's copy");
+    model::set_rust(0);
+    model::set_phantom(0);
+    settle(&mut b);
+    assert_eq!(shown_rows(&b), rows_for(5 * MB));
+    assert!(!has_note(&b));
+}
+
 /// A store that says what it holds (its index, a write in flight).
 struct HoldingStore;
 

@@ -96,11 +96,15 @@ pub(super) struct Measured {
     /// Bytes the engine keeps for itself and the page does not own: deliveries held until the
     /// first cut.
     pub held: Holder,
-    /// What the `Net` and the store hold now (`Net::held_bytes`, `BlobStore::held_bytes`),
-    /// sampled when a tick's queues were drained. The net's are transient (bodies queued, not
-    /// yet delivered).
+    /// What the `Net` and the store hold now (`Net::held_bytes`, `BlobStore::held_bytes`), as
+    /// last sampled: immediately before each place the reading is taken that has the net in
+    /// reach (`Engine::sample_held`: the tick's checks, a host call, the paint gate and what
+    /// follows a paint). The net's are transient (bodies queued, not yet delivered).
     pub net_held: usize,
     pub store_held: usize,
+    /// Of the store's, the work in flight (`BlobStore::in_flight_bytes`): a reading is not
+    /// settled while there is any.
+    pub store_busy: usize,
     /// The host's requests in flight (the connection charge counts them).
     pub host_requests: usize,
     /// Something was delivered or decoded in this tick: its bytes are not settled yet.
@@ -181,7 +185,7 @@ impl Measured {
 
     /// Nothing is delivered, decoded or held in flight: a reading now is the page's.
     pub fn settled(&self) -> bool {
-        !self.active && self.net_held == 0
+        !self.active && self.net_held == 0 && self.store_busy == 0
     }
 
     /// What the holders keep now: the engine's, the net's and the store's.

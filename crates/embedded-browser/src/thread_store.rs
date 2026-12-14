@@ -154,6 +154,10 @@ impl BlobStore for ThreadStore {
         self.inflight.load(Relaxed) + self.index.load(Relaxed)
     }
 
+    fn in_flight_bytes(&self) -> usize {
+        self.inflight.load(Relaxed)
+    }
+
     fn remove(&mut self, key: &str) {
         let _ = self.tx.send(Req::Remove(key.to_owned()));
     }
@@ -282,6 +286,15 @@ mod tests {
         assert_eq!(s.get("b").as_deref(), Some(&b"two parts"[..]));
         s.remove("a");
         assert!(s.get("a").is_none());
+    }
+
+    #[test]
+    fn the_copy_of_a_put_is_in_flight_until_the_worker_has_freed_it() {
+        let mut s = spawn(100);
+        assert!(s.put("a", b"hello", Class::Cache).stored());
+        assert_eq!(s.in_flight_bytes(), 0, "released with the answer");
+        assert!(s.put("a", &[0u8; 101], Class::Cache) == Put::Full);
+        assert_eq!(s.in_flight_bytes(), 0, "a refused put copies nothing");
     }
 
     #[test]
