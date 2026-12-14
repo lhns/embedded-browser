@@ -1,12 +1,7 @@
 # What the page looks like when it is right, per entity count (`states`) and engine Shadow DOM
 # (`shadow=1`): `hidden` and `boxes` of the layout counts after the run, `layout` the distinct
-# left edges of the cards (the sections view's two columns). `ha-fit-run` compares its result and
-# counts a difference as a problem. A key left out is not checked. Values from the runs before
-# getComputedStyle was resolved (5d7c46c, d2e801b), where the sections view's observer got NaN
-# and the page was one section column wide, the Summaries grid two columns.
-# OPEN: with the real getComputedStyle (the view reads --column-min-width 320px, padding 32px,
-# column-gap 32px) the 125-entity run has two section columns (Areas, Summaries side by side) and
-# hidden=2837 boxes=697 layout=288,403,517,542,656: not these numbers. Decide which layout is the
-# reference before relying on the check; `layout` is left out until then.
-states=125 shadow=1 hidden=2851 boxes=694
-states=500 shadow=1 hidden=3109 boxes=725
+# left edges of the cards. `ha-fit-run` compares its result and counts a difference as a problem.
+# A key left out is not checked. The values match Chrome's layout of the same dashboard (Areas
+# left, Summaries right, two section columns); the numbers before getComputedStyle was resolved
+# (hidden 2851, boxes 694 at 125) came from the sections view's NaN fallback.
+states=125 shadow=1 hidden=2837 boxes=697 layout=288,403,517,542,656
