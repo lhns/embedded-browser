@@ -92,6 +92,23 @@ pub(super) struct Reading {
     pub under: usize,
 }
 
+/// Where a PSRAM block-line episode stands (`HeapAlarm::Fragmented`, with its largest block
+/// below one strip): the paint is held; at a settled reading while held the page gives up an
+/// eighth, once; if the block is still small after that, the paint goes ahead. Back to `Clear`
+/// when the alarm no longer blocks, so a later episode may cut once again.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(super) enum Frag {
+    /// No episode, or no paint has waited for it yet.
+    #[default]
+    Clear,
+    /// A paint is held; the next settled reading cuts.
+    Held,
+    /// The cut is asked for (`frag_bytes`) and not yet taken by a check.
+    Cut,
+    /// The cut was taken and the block is still small: paints go ahead.
+    Released,
+}
+
 /// What the check keeps for the current document.
 #[derive(Default)]
 pub(super) struct Measured {
@@ -103,6 +120,9 @@ pub(super) struct Measured {
     /// keyboard (`Browser` sets the latter before each tick).
     pub strips: usize,
     pub keyboard: usize,
+    /// Bytes of one strip of the cache: the renderer's next large allocation that the engine
+    /// knows of (0 until a `Raster` was seen). `Raster` sets it at each tick and render.
+    pub strip: usize,
     /// Bytes the engine keeps for itself and the page does not own: deliveries held until the
     /// first cut.
     pub held: Holder,
@@ -160,6 +180,11 @@ pub(super) struct Measured {
     pub last_cut: Option<(usize, usize, usize)>,
     /// The alarm now.
     pub alarm: HeapAlarm,
+    /// The block-line episode, the cut it asked for (an eighth of the page, fixed when asked:
+    /// the page shrinks after it) and whether the release was logged (once per page).
+    pub frag: Frag,
+    pub frag_bytes: usize,
+    pub frag_logged: bool,
     /// The count and what the holders held when the paint in progress started.
     pub paint_start: Option<(usize, usize)>,
     /// The scripts' room was bound by the measured bytes on this page (logged once).
@@ -227,6 +252,12 @@ impl Measured {
         !self.active
             && steady(self.net_held, self.net_prev)
             && steady(self.store_busy, self.busy_prev)
+    }
+
+    /// The alarm says PSRAM's largest free block is below one strip, so that the next strip
+    /// of the cache may fail to allocate.
+    pub fn blocked(&self) -> bool {
+        matches!(self.alarm, HeapAlarm::Fragmented { largest } if largest < self.strip)
     }
 
     /// Nothing is in flight at all: the one reading that may lower the base for good.
@@ -321,7 +352,7 @@ impl Engine {
         let real = own.saturating_sub(*base + DOC_FIXED);
         let made = self.made();
         let raw = real.saturating_sub(made);
-        let alarm = self.alarm_cut(internal);
+        let alarm = self.alarm_cut(internal, real, settled);
         let h = &mut self.heap;
         if settled || raw <= h.under {
             h.under = raw;
@@ -351,7 +382,7 @@ impl Engine {
     /// The bytes a cut should take for the alarm's hard line (0 when there is none, or a cut
     /// cannot help): a PSRAM line by its deficit, an internal line by its deficit if the page's
     /// internal bytes can reach it, else not at all.
-    fn alarm_cut(&mut self, internal: usize) -> usize {
+    fn alarm_cut(&mut self, internal: usize, real: usize, settled: bool) -> usize {
         let Some(alarm) = self.config.heap_alarm else {
             return 0;
         };
@@ -362,7 +393,13 @@ impl Engine {
                 format!("heap alarm {now:?}: growth refused"),
             ));
         }
+        if !self.heap.blocked() {
+            self.heap.frag = Frag::Clear;
+        }
         match now {
+            HeapAlarm::Fragmented { .. } if self.heap.blocked() => {
+                self.fragmented_cut(real, settled)
+            }
             HeapAlarm::Hard {
                 capability: Capability::Psram,
                 deficit,
@@ -388,6 +425,39 @@ impl Engine {
                 }
             }
             _ => 0,
+        }
+    }
+
+    /// What a cut for the block line asks of the page: an eighth of its bytes, once, at the first
+    /// settled reading while a paint is held. The ask stands until a check has taken it; at the
+    /// next settled reading after that the block is still small, and the paint goes ahead (a
+    /// cut frees bytes, not the largest block).
+    fn fragmented_cut(&mut self, real: usize, settled: bool) -> usize {
+        let h = &mut self.heap;
+        match h.frag {
+            Frag::Clear | Frag::Released => 0,
+            Frag::Held if !settled => 0,
+            Frag::Held => {
+                h.frag_bytes = real / 8;
+                // Too little for a check to act on: nothing to wait for.
+                h.frag = if h.frag_bytes > MARGIN {
+                    Frag::Cut
+                } else {
+                    Frag::Released
+                };
+                h.frag_bytes
+            }
+            Frag::Cut if settled && h.alarm_walked >= h.frag_bytes => {
+                h.frag = Frag::Released;
+                if !std::mem::replace(&mut h.frag_logged, true) {
+                    self.logs.push(LogLine::new(
+                        LogLevel::Warn,
+                        "PSRAM's largest free block stays under one strip after a cut: paints go ahead",
+                    ));
+                }
+                0
+            }
+            Frag::Cut => h.frag_bytes,
         }
     }
 
@@ -424,6 +494,14 @@ impl Engine {
         let cut_due = r.real + h.paint_headroom() > page_heap && !h.exhausted;
         let gate_only = r.real + h.gate_headroom() > page_heap && !h.gate_open;
         if cut_due || gate_only {
+            self.dirty = true;
+            return false;
+        }
+        // The renderer's next strip may fail: wait for the one cut (`fragmented_cut`).
+        if self.heap.blocked() && self.heap.frag != Frag::Released {
+            if self.heap.frag == Frag::Clear {
+                self.heap.frag = Frag::Held;
+            }
             self.dirty = true;
             return false;
         }
@@ -479,7 +557,10 @@ mod tests {
     fn the_gate_keeps_the_largest_render_and_the_cut_the_agreed_one() {
         let mut m = Measured::default();
         // Before the first render: the floor, then the last layout's surprise.
-        assert_eq!((m.gate_headroom(), m.paint_headroom()), (HEADROOM, HEADROOM));
+        assert_eq!(
+            (m.gate_headroom(), m.paint_headroom()),
+            (HEADROOM, HEADROOM)
+        );
         m.before = Some((MB, 100 << 10, 0));
         m.laid_out(3 * MB, 0);
         let surprise = 2 * MB - (100 << 10);
@@ -514,7 +595,10 @@ mod tests {
         for _ in 0..RENDERS {
             m.painted(0);
         }
-        assert_eq!((m.gate_headroom(), m.paint_headroom()), (HEADROOM, HEADROOM));
+        assert_eq!(
+            (m.gate_headroom(), m.paint_headroom()),
+            (HEADROOM, HEADROOM)
+        );
     }
 
     #[test]

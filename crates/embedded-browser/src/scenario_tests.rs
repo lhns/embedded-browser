@@ -45,6 +45,7 @@ pub(crate) mod model {
         blocks: usize,
         internal: usize,
         internal_deficit: usize,
+        largest_block: Option<usize>,
         tracking: bool,
         peak: usize,
         outside: usize,
@@ -184,7 +185,7 @@ pub(crate) mod model {
     /// `HARD_C`. Internal RAM's hard line is missed by `set_internal_deficit`.
     pub(crate) fn alarm() -> crate::alloc::HeapAlarm {
         use crate::alloc::{Capability, HeapAlarm};
-        let (c, internal) = with(|s| (s.c, s.internal_deficit));
+        let (c, internal, largest) = with(|s| (s.c, s.internal_deficit, s.largest_block));
         if internal > 0 {
             HeapAlarm::Hard {
                 capability: Capability::Internal,
@@ -195,6 +196,8 @@ pub(crate) mod model {
                 capability: Capability::Psram,
                 deficit: c - HARD_C,
             }
+        } else if let Some(largest) = largest {
+            HeapAlarm::Fragmented { largest }
         } else if c > SOFT_C {
             HeapAlarm::Soft
         } else {
@@ -205,6 +208,11 @@ pub(crate) mod model {
     /// What the C side can hold before the alarm's soft and hard lines.
     pub(crate) const SOFT_C: usize = 6 << 20;
     pub(crate) const HARD_C: usize = 10 << 20;
+
+    /// PSRAM's largest free block is `largest` bytes, below its block line (`None`: above it).
+    pub(crate) fn set_fragmented(largest: Option<usize>) {
+        with(|s| s.largest_block = largest);
+    }
 
     pub(crate) fn set_internal_deficit(bytes: usize) {
         with(|s| s.internal_deficit = bytes);
@@ -990,6 +998,60 @@ fn the_alarm_refuses_growth_below_a_soft_line_and_cuts_below_a_hard_one() {
     assert!(shown_rows(&b) < cut);
 }
 
+/// PSRAM's largest free block below its line (here under one strip of the cache, 64 KB): the
+/// paint is held, since the renderer's next strip may fail. At a settled reading while it is
+/// held, the page gives up an eighth, once. If the block is still small after that, the paint
+/// goes ahead (a cut frees bytes, not the largest block) and nothing more is cut; when the
+/// block recovers, paints are normal again, and a later episode may cut once more.
+#[test]
+fn a_fragmented_psram_holds_the_paint_cuts_an_eighth_once_and_then_lets_it_go() {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(5 * MB));
+    let mut b = start("fragmented", &html, config());
+    let rows = shown_rows(&b);
+    assert!(paint(&mut b), "the page fits and the block is large");
+    let eighth = rows_for(model::page_bytes() / 8);
+    model::set_fragmented(Some(32 << 10));
+    b.engine.invalidate();
+    assert!(!paint(&mut b), "the paint is held below the block line");
+    assert_eq!(
+        b.engine.cuts_for_test(),
+        0,
+        "no cut before a settled reading"
+    );
+    settle(&mut b);
+    assert_eq!(b.engine.cuts_for_test(), 1);
+    let cut = rows - shown_rows(&b);
+    assert!(
+        (eighth * 7 / 10..eighth * 14 / 10).contains(&cut),
+        "{cut} of {rows} rows cut, an eighth is {eighth}"
+    );
+    // Still fragmented at the next settled reading: the paint goes ahead, with no second cut.
+    for _ in 0..4 {
+        b.engine.invalidate();
+        assert!(paint(&mut b), "the paint stays held");
+        settle(&mut b);
+    }
+    assert_eq!(
+        b.engine.cuts_for_test(),
+        1,
+        "cut again for the same episode"
+    );
+    // The block recovers: paints are normal.
+    model::set_fragmented(None);
+    b.engine.invalidate();
+    assert!(paint(&mut b));
+    settle(&mut b);
+    // A later episode cuts once more.
+    model::set_fragmented(Some(32 << 10));
+    b.engine.invalidate();
+    assert!(!paint(&mut b));
+    settle(&mut b);
+    assert_eq!(b.engine.cuts_for_test(), 2);
+    b.engine.invalidate();
+    assert!(paint(&mut b));
+}
+
 /// A hard line that stays missed (the C side holds on to its bytes) takes its deficit from the
 /// page once. Later layout changes do not take it again: they only add what they add.
 #[test]
@@ -1167,7 +1229,10 @@ fn a_download_at_a_constant_figure_does_not_keep_the_page_unsettled() {
     for _ in 0..6 {
         b.tick();
     }
-    assert!(shown_rows(&b) < rows && has_note(&b), "the rise was not taken");
+    assert!(
+        shown_rows(&b) < rows && has_note(&b),
+        "the rise was not taken"
+    );
 }
 
 /// The same for the store: a put in flight at a constant figure for many ticks.
@@ -1186,7 +1251,10 @@ fn a_put_in_flight_at_a_constant_figure_does_not_keep_the_page_unsettled() {
     for _ in 0..6 {
         b.tick();
     }
-    assert!(shown_rows(&b) < rows && has_note(&b), "the rise was not taken");
+    assert!(
+        shown_rows(&b) < rows && has_note(&b),
+        "the rise was not taken"
+    );
 }
 
 /// A store with a put in flight (its copy not in `held_bytes` yet) keeps the reading

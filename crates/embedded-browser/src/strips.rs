@@ -86,6 +86,11 @@ impl<T: Copy> Strips<T> {
         }
     }
 
+    /// Bytes of one band's buffer: the largest block the cache asks the allocator for.
+    pub fn band_bytes(&self) -> usize {
+        self.band_len * size_of::<T>()
+    }
+
     /// Heap held by the cache, evicted buffers included.
     pub fn allocated_bytes(&self) -> usize {
         (self.bands.len() + self.pool.len()) * self.band_len * size_of::<T>()

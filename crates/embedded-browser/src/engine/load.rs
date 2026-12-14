@@ -211,9 +211,9 @@ impl Engine {
             let (w, h) = (self.config.width, self.config.band_height.max(1));
             self.renderer = Some((w, h, super::new_renderer(w, h)));
         }
-        let (strips, keyboard) = (self.heap.strips, self.heap.keyboard);
+        let (strips, keyboard, strip) = (self.heap.strips, self.heap.keyboard, self.heap.strip);
         self.heap = Default::default();
-        (self.heap.strips, self.heap.keyboard) = (strips, keyboard);
+        (self.heap.strips, self.heap.keyboard, self.heap.strip) = (strips, keyboard, strip);
         self.sample_held(net);
         self.heap.base = self.own_bytes();
         let url = request.url.clone();

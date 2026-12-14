@@ -40,6 +40,11 @@ pub enum HeapAlarm {
     /// Below a soft line: growth is refused (subresource starts, prefetch, script writes) until
     /// it clears.
     Soft,
+    /// PSRAM is above its free-bytes lines but its largest free block, `largest`, is below its
+    /// block line: growth is refused as for `Soft`, and a paint that needs a block larger than
+    /// `largest` (a strip of the cache) waits (once a cut has given back what it can). Internal
+    /// RAM's block line stays `Soft`.
+    Fragmented { largest: usize },
     /// Below a hard line, by `deficit` bytes of `capability`: the page is cut at the next
     /// settled reading.
     Hard {

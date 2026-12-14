@@ -152,8 +152,8 @@ const SPIRAM: u32 = sys::MALLOC_CAP_SPIRAM;
 /// [`embedded_browser::Config::heap_alarm`] (ADR 0030): what the count of Rust's bytes cannot
 /// see (C's allocations, fragmentation beyond the per-block cost, internal RAM). The free sizes
 /// are read at each call (constant time); the largest free blocks at most once a second, or
-/// every 50 ms while a free size is within 256 KB of its soft line. PSRAM's lines count only
-/// when the board has PSRAM.
+/// every 50 ms while a free size is within 256 KB of its soft line or a block is below its
+/// line. PSRAM's lines count only when the board has PSRAM.
 pub fn heap_alarm() -> HeapAlarm {
     let l = lines();
     // SAFETY: plain queries of the allocator's statistics.
@@ -164,7 +164,15 @@ pub fn heap_alarm() -> HeapAlarm {
             sys::heap_caps_get_total_size(SPIRAM) > 0,
         )
     };
-    let near = free_i < l.internal_soft + NEAR || (psram && free_p < l.psram_soft + NEAR);
+    let (block_i, block_p) = (BLOCK_INTERNAL.load(Relaxed), BLOCK_PSRAM.load(Relaxed));
+    let (frag_i, frag_p) = (
+        block_i < l.internal_block_hard,
+        psram && block_p < l.psram_block_hard,
+    );
+    let near = free_i < l.internal_soft + NEAR
+        || (psram && free_p < l.psram_soft + NEAR)
+        || frag_i
+        || frag_p;
     // SAFETY: a plain query of the clock.
     let now = unsafe { sys::esp_timer_get_time() };
     let since = now - BLOCKS_AT.load(Relaxed);
@@ -177,9 +185,10 @@ pub fn heap_alarm() -> HeapAlarm {
         BLOCKS_AT.store(now, Relaxed);
     }
     let (block_i, block_p) = (BLOCK_INTERNAL.load(Relaxed), BLOCK_PSRAM.load(Relaxed));
-    // Only a free-bytes line cuts the page: a cut frees bytes, not the largest block, so a
-    // block line that is missed refuses growth (Soft) and nothing more. PSRAM first: a cut can
-    // always act on it.
+    // Only a free-bytes line cuts the page: a cut frees bytes, not the largest block. A PSRAM
+    // block line that is missed holds the paint (Fragmented: the renderer's next strip may
+    // fail), the engine cutting once; an internal one refuses growth (Soft) and nothing more.
+    // PSRAM first: a cut can always act on it.
     if psram {
         let deficit = l.psram_hard.saturating_sub(free_p);
         if deficit > 0 {
@@ -196,8 +205,11 @@ pub fn heap_alarm() -> HeapAlarm {
             deficit,
         };
     }
-    let fragmented = block_i < l.internal_block_hard || (psram && block_p < l.psram_block_hard);
-    if fragmented || free_i < l.internal_soft || (psram && free_p < l.psram_soft) {
+    if psram && block_p < l.psram_block_hard {
+        return HeapAlarm::Fragmented { largest: block_p };
+    }
+    if block_i < l.internal_block_hard || free_i < l.internal_soft || (psram && free_p < l.psram_soft)
+    {
         return HeapAlarm::Soft;
     }
     HeapAlarm::Ok

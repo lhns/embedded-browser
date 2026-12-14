@@ -38,6 +38,11 @@ impl<P: PanelPixel> Raster<P> {
         self.strips.allocated_bytes()
     }
 
+    /// Bytes of one strip: the largest block a render allocates for the cache.
+    pub fn strip_bytes(&self) -> usize {
+        self.strips.band_bytes()
+    }
+
     #[cfg(any(test, feature = "bench"))]
     pub fn cached_bands(&self) -> usize {
         self.strips.len()
@@ -123,6 +128,7 @@ impl Engine {
         // The paint waits while the page and the paint's own peak do not fit together
         // (docs/adr/0030): nothing is taken, the damage stays and the page is checked again.
         self.heap.strips = pix.cache_bytes();
+        self.heap.strip = pix.strip_bytes();
         self.sample_held(net);
         if !self.paint_gate() {
             return Ok(DamageRects::default());

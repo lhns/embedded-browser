@@ -407,6 +407,7 @@ impl Engine {
     ) -> bool {
         self.js_ms = 0.0;
         self.heap.strips = pix.cache_bytes();
+        self.heap.strip = pix.strip_bytes();
         self.heap.next_tick();
         self.step_fling();
         let mut delivered = false;
