@@ -109,6 +109,9 @@ pub(super) struct Measured {
     /// a cut by the same rule.
     pub under: usize,
     pub alarm_cut: usize,
+    /// What the alarm asked of a cut when the page was last cut: a later check takes only the
+    /// rise past it, so a deficit that persists is cut for once.
+    pub alarm_walked: usize,
     /// The last reading's `under` and alarm bytes, raw: a check is due when they rose past
     /// `checked` by [`MARGIN`], `checked` being the raw figure the last check was made at (or
     /// less, after a fall).
@@ -270,6 +273,7 @@ impl Engine {
         }
         // What a cut charged for is charged for no more once it falls.
         h.walked = h.walked.min(h.under + h.alarm_cut);
+        h.alarm_walked = h.alarm_walked.min(h.alarm_cut);
         h.raw = raw + alarm;
         // A rise acts only past the margin above the level last checked (what a fall left),
         // so the allocator's noise, a few KB a tick, forces no check.

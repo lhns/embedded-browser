@@ -642,6 +642,12 @@ impl Engine {
         self.js.dom.charge()
     }
 
+    /// Cuts made on this page.
+    #[cfg(test)]
+    pub fn cuts_for_test(&self) -> u32 {
+        self.heap.cuts
+    }
+
     /// The page's bytes by the reading now.
     #[cfg(test)]
     pub fn real_for_test(&mut self) -> usize {

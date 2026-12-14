@@ -259,9 +259,10 @@ impl Engine {
             budget = budget.min(m);
         }
         // Below a hard line of the board's alarm the page gives up the deficit, as if it were
-        // over its budget by as much.
-        if reading.is_some() && self.heap.alarm_cut > 0 {
-            budget = budget.min(cost.saturating_sub(self.heap.alarm_cut));
+        // over its budget by as much; once, not at every check the deficit lasts through.
+        let alarm_rise = self.heap.alarm_cut.saturating_sub(self.heap.alarm_walked);
+        if reading.is_some() && alarm_rise > 0 {
+            budget = budget.min(cost.saturating_sub(alarm_rise));
         }
         if let Some(r) = &reading {
             let held = self.ledger + js_live;
@@ -410,6 +411,7 @@ impl Engine {
         // held until a check that is still over finds nothing left to cut.
         if let Some(r) = &reading {
             self.heap.walked = r.under;
+            self.heap.alarm_walked = self.heap.alarm_cut;
             self.heap.exhausted =
                 at.is_none() && r.eff + self.heap.paint_headroom() > self.config.limits.page_heap;
         }

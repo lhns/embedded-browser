@@ -939,6 +939,32 @@ fn the_alarm_refuses_growth_below_a_soft_line_and_cuts_below_a_hard_one() {
     assert!(shown_rows(&b) < cut);
 }
 
+/// A hard line that stays missed (the C side holds on to its bytes) takes its deficit from the
+/// page once. Later layout changes do not take it again: they only add what they add.
+#[test]
+fn a_persistent_hard_deficit_cuts_once() {
+    let mut html = String::from("<!doctype html><body><div id=h style=\"display:none\">");
+    fill_rows(&mut html, 10_000, 20);
+    html += "</div>";
+    fill_rows(&mut html, 0, rows_for(6 * MB));
+    let mut b = start("alarm-once", &html, config());
+    let rows = shown_rows(&b);
+    model::set_c(model::HARD_C + 2 * MB);
+    b.engine.mark_dirty();
+    settle(&mut b);
+    let (cut, cuts) = (shown_rows(&b), b.engine.cuts_for_test());
+    assert!(cut < rows && cuts > 0, "{cut} of {rows} rows, {cuts} cuts");
+    show(&mut b, "h");
+    settle(&mut b);
+    assert_eq!(b.engine.cuts_for_test(), cuts, "the deficit was cut again");
+    assert_eq!(shown_rows(&b), cut + 20, "the section's rows");
+    for _ in 0..3 {
+        b.engine.mark_dirty();
+        settle(&mut b);
+    }
+    assert_eq!(b.engine.cuts_for_test(), cuts);
+}
+
 /// The device allocator's per-block cost counts in the page's bytes: 40 000 blocks at 64 bytes
 /// are 2.5 MB beside a page that would fit without them.
 #[test]

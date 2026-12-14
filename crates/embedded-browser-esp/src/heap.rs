@@ -65,7 +65,8 @@ pub const CONNECTION_BYTES: usize = 48 << 10;
 /// below a hard line it cuts the page at its next settled reading, by the deficit on PSRAM and
 /// by no more than its internal bytes on internal RAM. The largest free block is the
 /// fragmentation line: PSRAM's holds the next large `Vec` (a scene, a strip), internal RAM's the
-/// next DMA buffer or task stack.
+/// next DMA buffer or task stack. A missed block line only refuses growth (a cut frees bytes,
+/// not a larger block); only the free-bytes lines cut.
 ///
 /// The defaults are not measured on any board: they keep the Wi-Fi, TLS and DMA needs of the
 /// P4 and the S3 with a margin. A board sets its own with [`set_alarm_lines`] before the engine
@@ -176,12 +177,11 @@ pub fn heap_alarm() -> HeapAlarm {
         BLOCKS_AT.store(now, Relaxed);
     }
     let (block_i, block_p) = (BLOCK_INTERNAL.load(Relaxed), BLOCK_PSRAM.load(Relaxed));
-    // PSRAM first: a cut can always act on it.
+    // Only a free-bytes line cuts the page: a cut frees bytes, not the largest block, so a
+    // block line that is missed refuses growth (Soft) and nothing more. PSRAM first: a cut can
+    // always act on it.
     if psram {
-        let deficit = l
-            .psram_hard
-            .saturating_sub(free_p)
-            .max(l.psram_block_hard.saturating_sub(block_p));
+        let deficit = l.psram_hard.saturating_sub(free_p);
         if deficit > 0 {
             return HeapAlarm::Hard {
                 capability: Capability::Psram,
@@ -189,17 +189,15 @@ pub fn heap_alarm() -> HeapAlarm {
             };
         }
     }
-    let deficit = l
-        .internal_hard
-        .saturating_sub(free_i)
-        .max(l.internal_block_hard.saturating_sub(block_i));
+    let deficit = l.internal_hard.saturating_sub(free_i);
     if deficit > 0 {
         return HeapAlarm::Hard {
             capability: Capability::Internal,
             deficit,
         };
     }
-    if free_i < l.internal_soft || (psram && free_p < l.psram_soft) {
+    let fragmented = block_i < l.internal_block_hard || (psram && block_p < l.psram_block_hard);
+    if fragmented || free_i < l.internal_soft || (psram && free_p < l.psram_soft) {
         return HeapAlarm::Soft;
     }
     HeapAlarm::Ok
