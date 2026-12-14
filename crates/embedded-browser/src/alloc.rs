@@ -283,6 +283,25 @@ mod tests {
     }
 
     #[test]
+    fn a_realloc_adds_the_new_block_before_it_drops_the_old() {
+        let a = CountingAlloc::new(System, 1024);
+        // SAFETY: as above.
+        unsafe {
+            let keep = a.alloc(layout(10_000));
+            let p = a.alloc(layout(20_000));
+            a.track_peak(true);
+            let p = a.realloc(p, layout(20_000), 50_000);
+            // Both blocks were there for a moment (as in a moving realloc): the peak shows it.
+            // Dropping the old size first would show only 10_000 + 50_000.
+            assert_eq!(a.peak(), 10_000 + 20_000 + 50_000);
+            assert_eq!(a.used(), 10_000 + 50_000);
+            a.track_peak(false);
+            a.dealloc(p, layout(50_000));
+            a.dealloc(keep, layout(10_000));
+        }
+    }
+
+    #[test]
     fn the_peak_is_kept_only_while_tracked() {
         let a = CountingAlloc::new(System, 1024);
         // SAFETY: as above.
