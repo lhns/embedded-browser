@@ -604,7 +604,7 @@ impl Engine {
     }
 
     /// Images shown and images that got the placeholder on this page.
-    #[cfg(feature = "alloc-tag")]
+    #[cfg(any(all(test, feature = "svg"), feature = "alloc-tag"))]
     pub fn image_counts(&self) -> (usize, usize) {
         self.image_counts
     }

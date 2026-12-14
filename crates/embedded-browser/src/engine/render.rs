@@ -121,9 +121,17 @@ impl Engine {
         let mut out = DamageRects::default();
         let scrolling = self.scrolling();
         let held = self.cut.as_ref().is_some_and(|c| !c.styled);
+        // Each placement of an SVG image records its whole tree in the band's scene: the
+        // SVG images one band draws may cost the room left (docs/m1/svg-icons.md).
+        #[cfg(feature = "svg")]
+        let svg_room = (self.config.limits.page_heap)
+            .saturating_sub(self.ledger + self.css_reserve + self.js_held());
         let Some(doc) = self.doc.as_mut() else {
             return Ok(out);
         };
+        #[cfg(feature = "svg")]
+        doc.set_svg_paint_allowance(Some(svg_room as u64));
+
         if doc.has_pending_critical_resources() || held {
             return Ok(out);
         }

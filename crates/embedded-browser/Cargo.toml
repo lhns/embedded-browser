@@ -29,7 +29,7 @@ shadow-dom = ["blitz-dom/shadow-dom"]
 # Inline `<svg>` and SVG images through Blitz's own SVG support (usvg, anyrender_svg): icons such as
 # Material Design Icons. Costs about 870 KB of flash on the P4, so no board enables it (docs/m1/svg-icons.md); host
 # measurement and the icons golden only.
-svg = ["blitz-dom/svg", "blitz-paint/svg"]
+svg = ["blitz-dom/svg", "blitz-paint/svg", "dep:roxmltree"]
 # Inline `<svg>` icons made only of `<path>` and `<g>`, filled by the Blitz fork's own painter
 # without usvg (docs/m1/svg-icons.md): the boards' choice. A path without `fill` takes the
 # CSS `color`. Anything else in the SVG stays blank. `svg` wins when both are on.
@@ -73,6 +73,10 @@ data-url = "0.3"
 # (src/jpeg.rs, ADR 0014): jpeg-decoder can decode at reduced size, zune-jpeg cannot.
 image = { version = "0.25", default-features = false, features = ["png", "gif"] }
 jpeg-decoder = { version = "0.3", default-features = false }
+# Feature `svg`: SVG files are read as Blitz reads them (the version usvg uses) before Blitz gets
+# them: SVGZ within `image_bytes`, an XML node limit (src/svg_check.rs).
+
+roxmltree = { version = "0.21", optional = true }
 # WebP, lossy and lossless, decoded in the core like JPEG (src/webp.rs). Pure Rust; no scaled
 # decode, so a WebP is shown at full size or as a placeholder.
 image-webp = "0.2.5"
