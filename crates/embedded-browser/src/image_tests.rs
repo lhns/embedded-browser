@@ -1404,10 +1404,29 @@ fn time_bombs() -> Vec<(&'static str, String)> {
             )
         })
         .collect();
+    // The final review's v-bigpath, v-bigfill (70,000 segments, 786 KB) and v-text.
+    let long: String = (0..70_000)
+        .map(|i| format!(" L{} {}", (i * 7) % 1024, (i * 13) % 600))
+        .collect();
     let zigzag: String = (0..2000)
         .map(|i| format!(" L{} {}", (i * 37) % 1000, (i * 53) % 600))
         .collect();
     vec![
+        (
+            "bigpath",
+            format!("{head}<path d='M0 0{long}' fill='none' stroke='#000' stroke-width='0.5'/></svg>"),
+        ),
+        (
+            "bigfill",
+            format!("{head}<path d='M0 0{long}Z' fill='#f00' fill-opacity='0.5'/></svg>"),
+        ),
+        (
+            "text",
+            format!(
+                "{head}<text y='500' font-size='900' fill-opacity='0.2'>{}</text></svg>",
+                "W".repeat(1500)
+            ),
+        ),
         (
             "area-4k",
             format!("{head}<defs><rect id='r' width='1024' height='600' fill='#f00' fill-opacity='0.01'/>{}</svg>", uses(64, "r")),
@@ -1471,6 +1490,10 @@ fn svg_frame_time_is_bounded() {
                 let mut b = svg_page(&[], body.as_bytes(), Config::default());
                 let (time, peak) = timed_paint(&mut b);
                 assert!(peak < 24 << 20, "{name}: {peak}");
+                // Stroked segments weigh what their outlines hold: 62 MB before.
+                if name == "bigpath" {
+                    assert!(peak < 10 << 20, "{name}: {peak}");
+                }
                 assert!(time < frame, "{name}: {time:?}");
                 // A second frame: what was over its limit is not walked again.
                 let (again, _) = timed_paint(&mut b);

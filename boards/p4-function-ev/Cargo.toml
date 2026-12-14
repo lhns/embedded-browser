@@ -98,12 +98,12 @@ fearless_simd = { git = "https://github.com/lhns/fearless_simd", rev = "f7044ee8
 
 # Our Blitz fork (ADR 0009): table captions, input placeholders, input size, text heap. Every
 # crate we use from the Blitz repo is patched, so none is built twice (e.g. two blitz-traits).
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "1cfc77fe39ee7e0642318a191d75fb8ec8cdc437" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "1cfc77fe39ee7e0642318a191d75fb8ec8cdc437" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "1cfc77fe39ee7e0642318a191d75fb8ec8cdc437" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "1cfc77fe39ee7e0642318a191d75fb8ec8cdc437" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "1cfc77fe39ee7e0642318a191d75fb8ec8cdc437" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "1cfc77fe39ee7e0642318a191d75fb8ec8cdc437" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "6ec34bac4dbc486b610c94fa6254d56c3a6c612c" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "6ec34bac4dbc486b610c94fa6254d56c3a6c612c" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "6ec34bac4dbc486b610c94fa6254d56c3a6c612c" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "6ec34bac4dbc486b610c94fa6254d56c3a6c612c" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "6ec34bac4dbc486b610c94fa6254d56c3a6c612c" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "6ec34bac4dbc486b610c94fa6254d56c3a6c612c" }
 
 # Our Parley fork (ADR 0009): Layout::shrink_to_fit for the Blitz fork. The crates of the
 # Parley repo we use, except parlance (the published one, as the release resolves it).
@@ -119,9 +119,9 @@ usvg = { git = "https://github.com/lhns/resvg", rev = "78e8bd83888ff9e3504c56fa9
 svgtypes = { git = "https://github.com/lhns/resvg", rev = "78e8bd83888ff9e3504c56fa957548d3a63bd528" }
 # Our anyrender fork (ADR 0009, amendment 2026-12-10): `render_svg_tree_until`; anyrender from the
 # same commit (the published 0.15.1 and image_filters_types 0.1.0), one copy of each.
-anyrender = { git = "https://github.com/lhns/anyrender", rev = "3a880815403ce60bb39675431ccd69a106f306bd" }
-anyrender_svg = { git = "https://github.com/lhns/anyrender", rev = "3a880815403ce60bb39675431ccd69a106f306bd" }
-image_filters_types = { git = "https://github.com/lhns/anyrender", rev = "3a880815403ce60bb39675431ccd69a106f306bd" }
+anyrender = { git = "https://github.com/lhns/anyrender", rev = "95638eeb78cda6521c76ef03af7bffc6b3d3db8f" }
+anyrender_svg = { git = "https://github.com/lhns/anyrender", rev = "95638eeb78cda6521c76ef03af7bffc6b3d3db8f" }
+image_filters_types = { git = "https://github.com/lhns/anyrender", rev = "95638eeb78cda6521c76ef03af7bffc6b3d3db8f" }
 # Our rquickjs fork (ADR 0009, amendment 2026-12-05): rquickjs-sys builds the lhns/quickjs-ng
 # fork, whose QJS_LAZY_FUNCTIONS patch (feature js-lazy-functions, ADR 0018/0025) keeps function
 # bodies out of RAM until their first call, QJS_COMPACT_ARENA (with it, ADR 0022) drops the
