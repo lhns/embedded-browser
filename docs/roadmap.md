@@ -89,9 +89,9 @@ Owner calls are the purple shape. A decided owner call is drawn; an open one is 
 ## Ratings
 
 <!-- BEGIN GENERATED: ratings -->
-17 of 26 rated nodes are confirmed by the owner.
+17 of 27 rated nodes are confirmed by the owner.
 
-Not yet confirmed: `js-j2-bytecode-cache`, `js-j3-remote-mode`, `js-j4-auto-mode`, `js-lazy-header-trim`, `js-lazy-atoms`, `js-code-constants-flash`, `js-arena-block-placement`, `js-evict-by-pins`, `js-template-raw-share`.
+Not yet confirmed: `js-j2-bytecode-cache`, `js-j3-remote-mode`, `js-j4-auto-mode`, `js-lazy-header-trim`, `js-lazy-atoms`, `js-code-constants-flash`, `js-arena-block-placement`, `js-evict-by-pins`, `js-template-raw-share`, `js-missing-web-apis`.
 <!-- END GENERATED: ratings -->
 
 ## Overview
@@ -261,16 +261,11 @@ flowchart TB
 | Home Assistant layout gaps | ○ next | Fix how Home Assistant's dashboard is laid out: sections that should be two columns and dialogs that should be centred. |
 | Blitz double-click uses the wall clock | ⚠ open | Blitz decides whether two taps are a double tap with the real clock, not the engine's test clock, so double taps cannot be tested the same way every time. |
 | Double tap in a password field | ○ next | Check whether a double tap in a masked password field selects one bullet instead of the whole field. |
-| Show WebP images | ▶ in progress | Many sites serve WebP pictures, and today they do not show; this adds a WebP decoder. |
 | Show AVIF images | ⏸ parked | AVIF pictures are common on modern sites but their decoders are large, so the flash cost comes first. |
-| Starved pages never finish | ⚠ open | With too small a memory budget, a large page sometimes runs for many minutes instead of ending cut or refused. |
 | Painting needs unestimated scratch | ⚠ open | Drawing a page briefly needs much more memory than the estimate counts. |
-| Text field values not counted | ⚠ open | The text inside form fields is not charged to the page budget, so such pages use more memory than estimated. |
 | Estimate too low on some pages | ⚠ open | A larger test found some pages whose real memory use is above the estimate. |
-| Show SVG image files | ○ next | An img tag pointing at an .svg file cannot be decoded today, so those pictures are missing. |
-| Pick the right image size | ▶ in progress | Pages offer several sizes of one picture; the browser should pick the one that fits instead of always loading the biggest. |
-| Shrink WebP while decoding | ⛔ blocked | Big WebP pictures are shrunk as they are decoded, so memory holds only the small result. |
-| Cache honours Vary headers | ⚠ open | The cache keeps one copy per address even when the server says the answer depends on request headers. |
+| Shrink WebP while decoding | ○ next | Big WebP pictures are shrunk as they are decoded, so memory holds only the small result. |
+| Measured check on engine bytes | ▶ in progress | The measured check counts the engine's own allocations instead of reading the whole heap, so other tasks' bytes cannot confuse it. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -291,10 +286,8 @@ flowchart TB
 | Boot the real firmware | ⛔ blocked | Boot the full firmware (Wi-Fi, HTTPS, display, touch) on a real board for the first time. |
 | Compiled-code store on the P4 | ⛔ blocked | The Home Assistant memory plan assumes compiled code is kept in a store of at least 7.3 MB; the layered store that uses the SD card, else flash, is built and merged, and what is left needs a real P4 board. |
 | One storage layer, SD then flash | ✔ done · unrated | Everything the browser keeps (page cache, compiled code, saved page data) goes on the SD card when one is there and in flash otherwise, through one layer, so the rest of the browser does not care which. |
-| Desktop browser for Windows and Linux | ▶ in progress | The engine is also shipped as a desktop browser with a window frame, toolbar and address bar, for Windows and Linux. |
 | Sharp text on HiDPI screens | ⏸ parked | Text on desktop screens scaled to 125-200 % stays blurry; sharp text needs a display scale in the core. |
-| Single-file store design | ▶ in progress | Designs a store that keeps all cached files in one pack file, because writing many small files is slow. |
-| Write cache in the background | ⛔ blocked | Cache writes move off the page thread so pages do not wait on the disk. |
+| Write cache in the background | ○ next | Cache writes move off the page thread so pages do not wait on the disk. |
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | Rust JS engines against QuickJS | ✔ done · mixed | The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts. |
 | QuickJS-ng as the JS engine | ✔ done · n/a | The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later. |
@@ -320,7 +313,6 @@ flowchart TB
 | Lazy loading time on the P4 | ○ next | Count instructions in the P4 emulator to see what lazy loading costs in time on the device. |
 | Home Assistant's frontend fits the P4 | ▶ in progress | Make Home Assistant's own unmodified frontend run on the panel through general browser features; today it renders in the simulator but needs about twice the memory the P4 has. |
 | Native Intl in the engine | ✔ done · unrated | Date, number, list and time-zone formatting (Intl) now comes from native code, English first, instead of a script polyfill that costs about 18 MB of memory on Home Assistant; merged. |
-| MutationObserver and ResizeObserver | ○ next | Let scripts watch the page for changes and for size changes, as web components and UI libraries expect. |
 | Script stack overflow on host build | ⚠ open | The 256 KB script stack overflowed while running Home Assistant's frontend on the host build, so the P4 may need a bigger one. |
 | Replayed Home Assistant yardstick | ✔ done · unrated | A repeatable way to measure Home Assistant's memory on the panel: its frontend is recorded once and replayed in the real browser under a counting allocator, then each memory-saving method is priced alone and combined. |
 | Date uses the board time zone | ○ next | Make a script's Date use the board's configured time zone for local time, so it agrees with Intl; the board wiring is in, the host and a device check are not. |
@@ -338,10 +330,16 @@ flowchart TB
 | Sweep old compiled code at start | ⏸ parked | After a firmware update, compiled code from the old build can stay on flash and crowd out newer code. |
 | Census of JavaScript objects | ✔ done · unrated | Pages create many small objects while they run; this counted what they cost, then shrank each object and dropped empty property arrays. |
 | Remaining object memory designs | ⏸ parked | Four further ways to shrink object memory were ranked and parked because each saves little or costs speed. |
-| Missing web APIs, measured | ○ next | Many sites fail on browser features we lack; we log what breaks and fix the ones that unblock the most sites. |
+| Stub style lookup collapses Home Assistant | ⚠ open | Since the observers landed, Home Assistant's dashboard collapses to one column because getComputedStyle is a stub, and that raised its memory floor. |
+| Real getComputedStyle | ▶ in progress | getComputedStyle returns the styles the engine really computed, instead of a stub, so layout code in pages sees true values. |
+| Real MutationObserver | ○ next | Scripts get real change records for DOM writes, as UI libraries expect; today the observer never reports. |
+| Inert documents from createHTMLDocument | ○ next | A document made by script becomes a real second document, not a detached part of the page's tree. |
+| ReadableStream for scripts | ○ next | Next.js App Router pages need ReadableStream for their flight data; it is missing. |
+| CSSOM style sheet access | ○ next | Scripts can read a style element's sheet and document.styleSheets; BBC News stops on them. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 | Faster self-hosted CI runner | ⏸ parked | Make the self-hosted runner as fast as GitHub's so the repository variable can be flipped. |
 | Flaky HTTPS check in P4 emulator | ⚠ open | One check in the P4 emulator sometimes fails to fetch an HTTPS page, then passes on rerun, which slows every merge. |
+| Yardstick checks Home Assistant's layout | ▶ in progress | The Home Assistant memory yardstick also checks how the dashboard is laid out, so a layout collapse cannot hide behind a lower memory number. |
 | Cleanup pass over #96 to #116 | ○ next | A review-and-fix pass over the last batch of Home Assistant memory work, before the next release. |
 <!-- END GENERATED: plain-words -->
 
@@ -355,7 +353,6 @@ flowchart TB
 - `eng-lazy-text-layout`: Lay out text near the screen
 - `eng-image-fair-share`: Fair memory share between images
 - `eng-image-png-gif-scaled`: Shrink large PNG and GIF images
-- `js-observers`: MutationObserver and ResizeObserver
 - `js-defect-p4-js-stack`: Script stack overflow on host build
 - `js-date-local-time`: Date uses the board time zone
 - `js-intl-flash-trim`: Trim the native Intl flash size
@@ -369,9 +366,12 @@ flowchart TB
 - `eng-exp-password-double-tap`: Double tap in a password field
 - `doc-cleanup-pr96-116`: Cleanup pass over #96 to #116
 - `eng-defect-paint-scratch`: Painting needs unestimated scratch
-- `eng-show-svg-files`: Show SVG image files
-- `js-missing-web-apis`: Missing web APIs, measured
-- `eng-defect-cache-ignores-vary`: Cache honours Vary headers
+- `plat-write-cache-background`: Write cache in the background
+- `eng-webp-shrink-decode`: Shrink WebP while decoding
+- `js-real-mutation-observer`: Real MutationObserver
+- `js-inert-create-html-document`: Inert documents from createHTMLDocument
+- `js-readable-stream`: ReadableStream for scripts
+- `js-cssom-sheet`: CSSOM style sheet access
 
 **docker**
 
@@ -392,10 +392,9 @@ flowchart TB
 **host**
 
 - `js-ha-real-fit`: Home Assistant's frontend fits the P4
-- `eng-webp-images`: Show WebP images
-- `plat-desktop-browser`: Desktop browser for Windows and Linux
-- `plat-single-file-store-design`: Single-file store design
-- `eng-responsive-images`: Pick the right image size
+- `js-real-get-computed-style`: Real getComputedStyle
+- `ci-ha-yardstick-layout-check`: Yardstick checks Home Assistant's layout
+- `eng-measured-check-v2`: Measured check on engine bytes
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -415,13 +414,13 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-09.
+Generated on 2026-12-14.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 96 done, 7 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 106 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -526,6 +525,7 @@ Generated on 2026-12-09.
 - `plat-shadow-dom-speed`: Shadow DOM speed on plain pages (✔ done · unrated). Turning Shadow DOM on slows pages that do not use it by a few percent; the cost is small and what is left needs a fork of the style engine, so the owner decides whether to accept it.
 - `eng-budget-accuracy`: Make the memory estimate more accurate (✔ done · unrated). The page memory estimate charges more than the real use, so boards must reserve about 1.5 MB more than they need.
 - `eng-measured-memory-check`: Measured memory check before layout (✔ done · unrated). A second safety net reads the real heap and cuts the page when its real bytes would pass the budget.
+  - Measured check review fixes: layout to come, one walk when nothing is cut, typing recount, GC pace (2026-12-09)
 - `js-runtime-objects`: Census of JavaScript objects (✔ done · unrated). Pages create many small objects while they run; this counted what they cost, then shrank each object and dropped empty property arrays.
   - Objects 40 bytes on 32-bit: -0.62 / -0.68 MB, floors -0.5 MB (2026-12-07)
   - Memory report counts closure variables and Map/Set records: about 1.9 MB that was in no row (2026-12-07)
@@ -541,6 +541,18 @@ Generated on 2026-12-09.
 - `plat-desktop-browser-choices`: Desktop browser choices (✔ done · n/a). The owner settled the desktop browser's defaults, limits and next steps.
 - `plat-keep-scroll-margin-off`: Keep scrolling margin off (✔ done · n/a). The owner chose that the P4 renders no strips above or below the screen ahead of time.
 - `plat-p4-page-budget`: Real page budget for the P4 (✔ done · unrated). The P4 board gets a page memory budget sized to its real free memory, so large pages load on the board.
+- `eng-defect-cache-ignores-vary`: Cache honours Vary headers (✔ fixed). The cache now keeps the request header values a response varies on, and a mismatch is a miss.
+- `eng-defect-field-values-uncounted`: Text field values not counted (✔ fixed). The text inside form fields was not charged to the page budget; it is now charged, and refused when it does not fit.
+- `eng-defect-starved-pages-hang`: Starved pages never finish (✔ fixed). An animating page that was cut or refused no longer restyles and lays out on every tick; it is resolved once per frame, so starved runs end in under a minute.
+- `eng-responsive-images`: Pick the right image size (✔ done · unrated). Pages offer several sizes of one picture; the browser now picks the one that fits (srcset, sizes, picture) instead of always loading the biggest.
+- `eng-webp-images`: Show WebP images (✔ done · unrated). WebP pictures now show: the core decodes them at full size, and a WebP too big for the budget keeps its grey placeholder.
+- `js-missing-web-apis`: Missing web APIs, measured (✔ done · very-successful). A census of 21 public sites showed which browser features scripts miss; fixing the top ones took the sites that work from 1 to 8.
+- `js-observers`: Resize and intersection observers (✔ done · unrated). Scripts can watch elements for size changes and for scrolling into view; MutationObserver is only an inert stand-in for now.
+- `plat-desktop-browser`: Desktop browser for Windows and Linux (✔ done · unrated). The engine is also shipped as a desktop browser with a window frame, toolbar and address bar, for Windows and Linux.
+  - Desktop docs: corrected store put and start-up figures (2026-12-09)
+- `plat-single-file-store-design`: Single-file store design (✔ done · unrated). Designs a store that keeps all cached files in one pack file, because writing many small files is slow.
+  - QEMU reboot check: flash-tier store index survives a reboot (2026-12-09)
+- `eng-show-svg-files`: Show SVG image files (✔ done · unrated). An img tag pointing at an .svg file now shows on the desktop and in the simulator; the boards keep it off, with the flash cost measured.
 
 </details>
 
@@ -563,6 +575,7 @@ Generated on 2026-12-09.
 - `plat-boards-p4-first`: ESP32-P4 first, then S3 (✔ done · n/a). The ESP32-P4 boards come first, then the two ESP32-S3 boards.
 - `ci-licence-check`: Licence check in CI (✔ done · unrated). cargo-deny checks every dependency's licence, source and advisories on each push; one data licence for the simulator's certificate list is allowed by name.
   - Wikipedia-scale heap test page (2026-11-28)
+  - Lockfile off yanked serde 1.0.229 so cargo-deny passes (2026-12-09)
 - `eng-m1-blitz-fork-gaps`: Fix Blitz rendering gaps in fork (✔ done · unrated). The table caption, the search box's grey placeholder and the search box's width now render like Chromium, through our own copy of Blitz. The gradient difference turned out to be the screen's 16-bit colour, not a Blitz bug.
 - `eng-m1-heap-text-pages`: Heap on text-heavy pages (✔ done · unrated). Found where the memory goes on pages with a lot of text, cut some of it in our own code, and worked out which real pages fit on each board.
 - `eng-m1-scroll-strip-cache`: Scrolling from a strip cache (✔ done · unrated). Dragging scrolls the page smoothly by copying from pre-drawn strips, drawing new strips a little at a time.
@@ -619,9 +632,9 @@ Generated on 2026-12-09.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 86 nodes (60 done, 5 in progress, 12 next, 1 blocked, 7 parked, 1 abandoned)
-- [plat - platform](roadmap/tracks/plat.md): 45 nodes (26 done, 2 in progress, 3 next, 12 blocked, 2 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 87 nodes (51 done, 1 in progress, 15 next, 7 blocked, 2 parked, 11 abandoned)
-- [ci - build and test](roadmap/tracks/ci.md): 13 nodes (11 done, 1 next, 1 parked)
+- [eng - engine](roadmap/tracks/eng.md): 87 nodes (66 done, 2 in progress, 11 next, 7 parked, 1 abandoned)
+- [plat - platform](roadmap/tracks/plat.md): 45 nodes (28 done, 4 next, 11 blocked, 2 parked)
+- [js - JavaScript](roadmap/tracks/js.md): 93 nodes (53 done, 3 in progress, 17 next, 7 blocked, 2 parked, 11 abandoned)
+- [ci - build and test](roadmap/tracks/ci.md): 14 nodes (11 done, 1 in progress, 1 next, 1 parked)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (5 done, 1 next)
 <!-- END GENERATED: tracks -->
