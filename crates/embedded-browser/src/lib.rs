@@ -56,6 +56,8 @@ mod psl_data;
 mod route;
 mod script;
 mod strips;
+#[cfg(feature = "svg")]
+mod svg_check;
 mod thread_store;
 mod tiered_store;
 mod webp;

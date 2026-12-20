@@ -206,6 +206,10 @@ pub struct PageCounts {
     pub lines: usize,
     /// Heap held beside the node slots by Shadow DOM state (`shadow_weight`); 0 without it.
     pub shadow: usize,
+    /// Heap usvg may build for shown inline `<svg>` (feature `svg`, `svg_check::inline_charge`),
+    /// and the largest XML tree Blitz parses one from; 0 without it.
+    pub svg: usize,
+    pub svg_xml: usize,
     /// Distinct pairs of font (family, size, weight, style) and character in shown text, not
     /// whitespace: what the renderer's glyph outline cache can hold.
     pub glyphs: usize,
@@ -1170,7 +1174,8 @@ fn has_shadow_state(doc: &BaseDocument) -> bool {
 
 /// Layout cost of what `c` counts (rules and images excluded).
 fn cost_of(c: &PageCounts) -> usize {
-    HIDDEN * c.hidden
+    // Saturating: an `<svg>`'s budget is capped, not small.
+    (HIDDEN * c.hidden
         + INLINE * c.inline
         + BOX * c.boxes
         + PSEUDO * c.pseudos
@@ -1181,7 +1186,9 @@ fn cost_of(c: &PageCounts) -> usize {
         + TEXT * c.text
         + DRAWN * c.text.min(DRAWN_UP_TO)
         + c.shadow
-        + text_cost(c)
+        + text_cost(c))
+    .saturating_add(c.svg)
+    .saturating_add(c.svg_xml)
 }
 
 /// The text terms of `c` (`longest_block`, `long_lines`, `glyphs`, text after text): what only
@@ -1306,6 +1313,12 @@ fn walk_in<const SHADOW: bool, const TEXT: bool>(
         };
         let (children_visible, inner) =
             count::<SHADOW, TEXT>(node, visible, at, after_text, &mut c, &mut blocks);
+        #[cfg(feature = "svg")]
+        if children_visible && is_outer_svg(doc, node) {
+            let (held, xml) = crate::svg_check::inline_charge(doc, node);
+            c.svg = c.svg.saturating_add(held);
+            c.svg_xml = c.svg_xml.max(xml);
+        }
         if let Some(r) = record.as_deref_mut() {
             r.push(u32::try_from(text_cost(&c)).unwrap_or(u32::MAX));
         }
@@ -1338,6 +1351,20 @@ fn walk_in<const SHADOW: bool, const TEXT: bool>(
         }
     }
     (c, blocks, At::ROOT)
+}
+
+/// An `<svg>` element whose parent is not in the SVG namespace: Blitz hands it, serialized,
+/// to usvg as one image.
+#[cfg(feature = "svg")]
+fn is_outer_svg(doc: &BaseDocument, node: &Node) -> bool {
+    const SVG: &str = "http://www.w3.org/2000/svg";
+    let Some(e) = node.element_data() else {
+        return false;
+    };
+    &*e.name.local == "svg"
+        && (node.parent)
+            .and_then(|p| doc.get_node(p)?.element_data())
+            .is_none_or(|p| &*p.name.ns != SVG)
 }
 
 /// Each font's glyphs by `font_key`, as a text walk saw them.
