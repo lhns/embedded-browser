@@ -242,7 +242,10 @@ fn now() -> Instant {
 /// One script's store, owned by QuickJS through `opaque` until it calls `release`.
 struct Source {
     store: Box<dyn BodyStore>,
+    /// Charged to the meter: the store's RAM and the two boxes this source takes.
     charged: usize,
+    /// The store's RAM alone (`LazyFunctions::resident`).
+    resident_bytes: usize,
     counter: Rc<Counter>,
     credit: Credit,
     resident: Rc<Cell<usize>>,
@@ -273,7 +276,7 @@ unsafe extern "C" fn release(_rt: *mut qjs::JSRuntime, opaque: *mut c_void) {
     // SAFETY: QuickJS calls this exactly once, after the last read.
     let src = unsafe { Box::from_raw(opaque.cast::<Source>()) };
     src.counter.discharge(src.charged);
-    src.resident.set(src.resident.get() - src.charged);
+    src.resident.set(src.resident.get() - src.resident_bytes);
 }
 
 /// The compile hook: keeps a copy of the blob in RAM as the script's store.
@@ -345,18 +348,23 @@ impl Inner {
 
     /// A source over `store`, its RAM charged to the meter; `None` if the meter refuses it.
     fn source(&self, store: Box<dyn BodyStore>) -> Option<JsLazySource> {
-        let charged = store.resident();
+        // The two boxes this makes are Rust heap too: the counting allocator sees them, so the
+        // meter must (ADR 0030, the cancellation gate).
+        let resident_bytes = store.resident();
+        let charged =
+            resident_bytes + std::mem::size_of_val(&*store) + std::mem::size_of::<Source>();
         if !self.counter.charge(charged) {
             return None;
         }
         let src = Box::new(Source {
             store,
             charged,
+            resident_bytes,
             counter: self.counter.clone(),
             credit: self.credit.clone(),
             resident: self.resident.clone(),
         });
-        self.resident.set(self.resident.get() + charged);
+        self.resident.set(self.resident.get() + resident_bytes);
         Some(JsLazySource {
             read: Some(read_body),
             done: None,
@@ -1398,7 +1406,8 @@ pub(crate) mod tests {
         };
         assert_eq!(r, 0);
         assert_eq!(e.lazy().resident(), 1 << 20);
-        assert_eq!(e.heap().current - before, 1 << 20);
+        // The copy and the two boxes the source takes.
+        assert!((e.heap().current - before).abs_diff(1 << 20) < 256);
         // SAFETY: the source the hook made, released as QuickJS would.
         unsafe { release(std::ptr::null_mut(), spec.opaque) };
         assert_eq!(e.lazy().resident(), 0);

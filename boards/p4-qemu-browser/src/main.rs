@@ -15,6 +15,14 @@ use esp_idf_svc::sys;
 
 #[path = "../../shared-real/p4_budget.rs"]
 mod p4_budget;
+
+// The engine's own bytes, counted (ADR 0030): blocks below the always-internal size sit in
+// internal RAM.
+embedded_browser::counting_allocator!(
+    heap_hooks,
+    std::alloc::System,
+    sys::CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL as usize
+);
 #[path = "../../shared-qemu/tls.rs"]
 mod tls;
 
@@ -54,10 +62,14 @@ fn run() {
             script_bytes: p4_budget::SCRIPT_BYTES,
             subresource_bytes: p4_budget::SUBRESOURCE_BYTES,
             subresources: p4_budget::SUBRESOURCES,
+            block_cost: embedded_browser_esp::BLOCK_COST,
+            connection_bytes: embedded_browser_esp::CONNECTION_BYTES,
             ..Limits::default()
         },
-        // The page budget is also checked against the heap's bytes (ADR 0026).
-        heap_used: Some(embedded_browser_esp::heap_used),
+        // The page budget is also checked against the engine's bytes (ADR 0030), and the
+        // board's free sizes by capability.
+        heap: Some(heap_hooks()),
+        heap_alarm: Some(embedded_browser_esp::heap_alarm),
         ..Config::default()
     };
     let mut browser = Browser::new(config, net);

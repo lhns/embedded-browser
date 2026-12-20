@@ -31,3 +31,4 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0027](0027-desktop-browser.md) | A desktop browser: winit and softbuffer, chrome drawn by the engine (design: [docs/desktop.md](../desktop.md)) | Accepted (owner, 2026-12-08) |
 | [0028](0028-pack-store-segmented-log.md) | Pack store: a segmented append log behind the same `BlobStore` (amends 0024's tiers; design: [docs/plat/pack-store.md](../plat/pack-store.md)) | Proposed |
 | [0029](0029-webp-in-the-core.md) | WebP decoded in the core with image-webp, at full size only | Proposed |
+| [0030](0030-measured-check-on-the-engines-own-bytes.md) | The measured check on the engine's own bytes (supersedes 0026's reading and `cut_at`; design: [docs/js/measured-redesign.md](../js/measured-redesign.md)) | Proposed |

@@ -119,7 +119,7 @@ address field, an `<input>` in a form, all at fixed pixel positions.
 | `subresources` | 512 | 128 | |
 | `dom_nodes` | 200 000 | 20 000 | |
 | `script_bytes` | 4 MB | 512 KB | |
-| `heap_used` (ADR 0026) | the counted Rust heap (a counting global allocator; QuickJS allocates through it) | the ESP-IDF heap | |
+| `heap` (ADR 0030) | the counted Rust heap (`counting_allocator!`; QuickJS allocates through it) | the same, over ESP-IDF's heap, with its `heap_alarm` | |
 | `strip_margin` | half the window's height | one screen | `--strip-margin PX` |
 | Pixel format | RGB888 | RGB565 | `--rgb565` |
 | Store | user cache folder, 512 MB, 4096 files | SD, then flash | `--cache-dir`, `--cache-size MB`, `--no-cache` |
@@ -136,10 +136,10 @@ sharper, and 5 Wikipedia images grey for lack of room (docs/m1/streaming-and-ima
 "Responsive images"). Decided 2026-12-09: ratio 1 while paint runs at scale 1. Passing the zoom comes with rendering at it (roadmap `plat-sharp-text-hidpi`). With `--image-report` the report adds the image responses' bytes and the
 heap's peak.
 
-With `heap_used` the page budget is also checked against measured bytes (ADR 0026): the
+With `heap` the page budget is also checked against measured bytes (ADR 0030): the
 page's bytes since its document started, read from the process's own allocator count. The
-whole process counts, so the toolbar's browser and the network threads' buffers are in the
-reading; they are small and steady next to a page. The toolbar's browser itself has no
+whole process counts, so the toolbar's browser is in the reading (small and steady next to a
+page); the network threads' queued bodies are reported by `Net::held_bytes` and left out. The toolbar's browser itself has no
 reading. The page budget is the engine's estimate of a page's heap (a ledger fitted on 32-bit, so a
 64-bit PC holds somewhat more for the same ledger). It is a cap, not what a page uses: a page
 takes what it needs up to it (RAM, below).

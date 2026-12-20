@@ -9,6 +9,7 @@ use blitz_dom::{BaseDocument, NodeId};
 
 use super::damage::visual_rect;
 use super::{Engine, PageRect};
+use crate::dom::EngineNet;
 use crate::phase::{Phase, timed};
 use crate::pixel::PanelPixel;
 use crate::strips::Strips;
@@ -37,6 +38,16 @@ impl<P: PanelPixel> Raster<P> {
         self.strips.allocated_bytes()
     }
 
+    /// Bytes of one strip: the largest block a render allocates for the cache.
+    pub fn strip_bytes(&self) -> usize {
+        self.strips.band_bytes()
+    }
+
+    /// Drop every cached strip: they refill as the page is painted.
+    pub fn clear_cache(&mut self) {
+        self.strips.clear();
+    }
+
     #[cfg(any(test, feature = "bench"))]
     pub fn cached_bands(&self) -> usize {
         self.strips.len()
@@ -44,6 +55,17 @@ impl<P: PanelPixel> Raster<P> {
 }
 
 impl Engine {
+    /// Below PSRAM's block line the strip cache goes first, once an episode: its strips are
+    /// the engine's own large blocks and refill themselves, where a cut is lost for the page.
+    pub(super) fn evict_for_block<P: PanelPixel>(&mut self, pix: &mut Raster<P>) {
+        if self.heap.blocked() && !self.heap.evicted && pix.cache_bytes() > 0 {
+            pix.clear_cache();
+            self.heap.strips = 0;
+            self.heap.evicted = true;
+            self.full = true;
+        }
+    }
+
     /// Rasterize one missing band of the cache window: a visible one first, then the
     /// nearest, ahead of the scroll direction before behind. One band per tick keeps a
     /// tick short. A tick in which the finger moved the page is a drag frame that only
@@ -113,7 +135,31 @@ impl Engine {
     ///   Strips that are not ready show the background while scrolling, and are
     ///   rasterized here when the page is at rest.
     /// - Fixed boxes are painted last, over whatever was written.
-    pub fn render<P: PanelPixel, E>(
+    pub(crate) fn render<P: PanelPixel, E>(
+        &mut self,
+        net: &mut dyn EngineNet,
+        pix: &mut Raster<P>,
+        sink: impl FnMut(Rect, &[P::Px]) -> Result<(), E>,
+    ) -> Result<DamageRects, E> {
+        // The paint waits while the page and the paint's own peak do not fit together
+        // (docs/adr/0030): nothing is taken, the damage stays and the page is checked again.
+        self.heap.strips = pix.cache_bytes();
+        self.heap.strip = pix.strip_bytes();
+        self.evict_for_block(pix);
+        self.sample_held(net);
+        if !self.paint_gate() {
+            // The gate's reading may be the first to see the block line.
+            self.evict_for_block(pix);
+            return Ok(DamageRects::default());
+        }
+        let out = self.render_page(pix, sink);
+        self.heap.strips = pix.cache_bytes();
+        self.sample_held(net);
+        self.painted(out.as_ref().is_ok_and(|d| !d.is_empty()));
+        out
+    }
+
+    fn render_page<P: PanelPixel, E>(
         &mut self,
         pix: &mut Raster<P>,
         mut sink: impl FnMut(Rect, &[P::Px]) -> Result<(), E>,
