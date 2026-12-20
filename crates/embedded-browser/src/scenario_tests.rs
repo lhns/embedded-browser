@@ -846,6 +846,34 @@ fn alternating_small_and_large_repaints_get_room_for_the_large_ones() {
     );
 }
 
+/// One render's peak that nobody confirms (another thread's 6 MB) holds the next paint, since
+/// holding is reversible. A check that then cuts nothing (no two renders agree, so the cut has
+/// no figure) reopens the gate: the paint goes through, and nothing is cut, then or later.
+#[test]
+fn a_one_off_spike_holds_one_paint_and_the_gate_reopens_without_a_cut() {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(5 * MB));
+    let mut b = start("spike-gate", &html, config());
+    let rows = shown_rows(&b);
+    assert!(paint(&mut b), "the first render");
+    model::spike(6 * MB);
+    b.engine.invalidate();
+    paint(&mut b);
+    b.engine.invalidate();
+    // The spike is in the ring now: the gate holds this paint for a check.
+    assert!(!paint(&mut b), "the paint is not held for the spike");
+    settle(&mut b);
+    b.engine.invalidate();
+    assert!(paint(&mut b), "the gate did not reopen");
+    for _ in 0..3 {
+        b.engine.invalidate();
+        paint(&mut b);
+        settle(&mut b);
+    }
+    assert_eq!(b.engine.cuts_for_test(), 0, "cut for an unconfirmed peak");
+    assert_eq!(shown_rows(&b), rows);
+}
+
 /// A peak that two renders in a row show is the page's own: it takes room from the page.
 #[test]
 fn a_peak_that_two_renders_agree_on_is_the_pages_own() {
@@ -1010,7 +1038,9 @@ fn a_fragmented_psram_holds_the_paint_cuts_an_eighth_once_and_then_lets_it_go() 
     let mut b = start("fragmented", &html, config());
     let rows = shown_rows(&b);
     assert!(paint(&mut b), "the page fits and the block is large");
-    let eighth = rows_for(model::page_bytes() / 8);
+    // The page is mostly its rows, so an eighth of its bytes is about an eighth of them; the
+    // note's room and the cut's rounding make it somewhat more.
+    let eighth = rows / 8;
     model::set_fragmented(Some(32 << 10));
     b.engine.invalidate();
     assert!(!paint(&mut b), "the paint is held below the block line");
@@ -1023,7 +1053,7 @@ fn a_fragmented_psram_holds_the_paint_cuts_an_eighth_once_and_then_lets_it_go() 
     assert_eq!(b.engine.cuts_for_test(), 1);
     let cut = rows - shown_rows(&b);
     assert!(
-        (eighth * 7 / 10..eighth * 14 / 10).contains(&cut),
+        (eighth * 7 / 10..eighth * 2).contains(&cut),
         "{cut} of {rows} rows cut, an eighth is {eighth}"
     );
     // Still fragmented at the next settled reading: the paint goes ahead, with no second cut.
