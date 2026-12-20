@@ -111,6 +111,27 @@ impl<'a> Tally<'a> {
     }
 }
 
+/// Make room for `extra` more bytes of a body, counted before the allocation: while the
+/// buffer grows, the old block and the new one are both live, so the tally holds both until
+/// the move is done. A reading taken meanwhile never sees the larger capacity uncounted (it
+/// would look like the page's bytes).
+fn grow(
+    data: &mut Vec<u8>,
+    extra: usize,
+    tally: &mut Tally,
+) -> Result<(), std::collections::TryReserveError> {
+    let need = data.len() + extra;
+    if need <= data.capacity() {
+        return Ok(());
+    }
+    // Amortized doubling, as `Vec::reserve` would, but with the target known in advance.
+    let target = need.max(data.capacity() * 2);
+    tally.set(data.capacity() + target);
+    let grown = limits::reserve_exact(data, target - data.len());
+    tally.set(data.capacity());
+    grown
+}
+
 impl Drop for Tally<'_> {
     fn drop(&mut self) {
         self.total.fetch_sub(self.held, Ordering::Relaxed);
@@ -617,15 +638,13 @@ fn http(
             }
             // Keep what fits and drop the connection (`Client`'s `Drop`) with the rest unread.
             let room = request.max_bytes - data.len();
-            limits::reserve(&mut data, room).map_err(oom)?;
-            tally.set(data.capacity());
+            grow(&mut data, room, tally).map_err(oom)?;
             data.extend_from_slice(&buf[..room]);
             response.body = data;
             response.truncated = true;
             return Ok(response);
         }
-        limits::reserve(&mut data, n).map_err(oom)?;
-        tally.set(data.capacity());
+        grow(&mut data, n, tally).map_err(oom)?;
         data.extend_from_slice(&buf[..n]);
     }
     // The connection closed before the declared length: an error, not a short page (the

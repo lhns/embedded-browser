@@ -46,10 +46,11 @@ impl Budget {
     }
 }
 
-/// Room for `extra` more bytes, or an error instead of the abort that `Vec`'s own growth
-/// makes when the allocator refuses (lengths come from the server).
-pub fn reserve(v: &mut Vec<u8>, extra: usize) -> Result<(), TryReserveError> {
-    v.try_reserve(extra)
+/// Room for exactly `extra` more bytes, or an error instead of the abort that `Vec`'s own
+/// growth makes when the allocator refuses (lengths come from the server). Exact: the caller
+/// picks the target, so that it can count it first.
+pub fn reserve_exact(v: &mut Vec<u8>, extra: usize) -> Result<(), TryReserveError> {
+    v.try_reserve_exact(extra)
 }
 
 /// A fresh vector with room for `n` bytes, fallibly.
@@ -81,7 +82,7 @@ mod tests {
         assert!(with_capacity(16).is_ok());
         assert!(with_capacity(usize::MAX).is_err());
         let mut v = vec![0u8; 4];
-        assert!(reserve(&mut v, usize::MAX).is_err());
-        assert!(reserve(&mut v, 8).is_ok());
+        assert!(reserve_exact(&mut v, usize::MAX).is_err());
+        assert!(reserve_exact(&mut v, 8).is_ok());
     }
 }
