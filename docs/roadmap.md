@@ -265,7 +265,6 @@ flowchart TB
 | Painting needs unestimated scratch | ⚠ open | Drawing a page briefly needs much more memory than the estimate counts. |
 | Estimate too low on some pages | ⚠ open | A larger test found some pages whose real memory use is above the estimate. |
 | Shrink WebP while decoding | ○ next | Big WebP pictures are shrunk as they are decoded, so memory holds only the small result. |
-| Measured check on engine bytes | ▶ in progress | The measured check counts the engine's own allocations instead of reading the whole heap, so other tasks' bytes cannot confuse it. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -394,7 +393,6 @@ flowchart TB
 - `js-ha-real-fit`: Home Assistant's frontend fits the P4
 - `js-real-get-computed-style`: Real getComputedStyle
 - `ci-ha-yardstick-layout-check`: Yardstick checks Home Assistant's layout
-- `eng-measured-check-v2`: Measured check on engine bytes
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -414,13 +412,13 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-14.
+Generated on 2026-12-21.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 106 done, 7 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 107 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -553,6 +551,7 @@ Generated on 2026-12-14.
 - `plat-single-file-store-design`: Single-file store design (✔ done · unrated). Designs a store that keeps all cached files in one pack file, because writing many small files is slow.
   - QEMU reboot check: flash-tier store index survives a reboot (2026-12-09)
 - `eng-show-svg-files`: Show SVG image files (✔ done · unrated). An img tag pointing at an .svg file now shows on the desktop and in the simulator; the boards keep it off, with the flash cost measured.
+- `eng-measured-check-v2`: Measured check on engine bytes (✔ done · unrated). The measured check counts the engine's own allocations instead of reading the whole heap, so other tasks' bytes cannot confuse it.
 
 </details>
 
@@ -632,7 +631,7 @@ Generated on 2026-12-14.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 87 nodes (66 done, 2 in progress, 11 next, 7 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 87 nodes (67 done, 1 in progress, 11 next, 7 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 45 nodes (28 done, 4 next, 11 blocked, 2 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 93 nodes (53 done, 3 in progress, 17 next, 7 blocked, 2 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 14 nodes (11 done, 1 in progress, 1 next, 1 parked)
