@@ -229,6 +229,14 @@ fn links() {
     check("links");
 }
 
+/// SVG files as `<img>` and a CSS background through usvg (feature `svg`, the desktop's):
+/// icons, a logo with gradients, a map of 300 paths (testpages/svg, generated).
+#[cfg(feature = "svg")]
+#[test]
+fn svg_files() {
+    check("svg-files");
+}
+
 /// WebP decoded in the core: lossy, lossless, alpha over a pattern, an animation's first frame
 /// and a CSS background (testpages/webp/, made with Pillow).
 #[test]
