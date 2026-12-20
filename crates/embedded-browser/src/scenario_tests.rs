@@ -1072,14 +1072,62 @@ fn a_fragmented_psram_holds_the_paint_cuts_an_eighth_once_and_then_lets_it_go() 
     b.engine.invalidate();
     assert!(paint(&mut b));
     settle(&mut b);
-    // A later episode cuts once more.
+    // A later episode on the same page cuts no more: once per page.
     model::set_fragmented(Some(32 << 10));
     b.engine.invalidate();
-    assert!(!paint(&mut b));
+    assert!(paint(&mut b));
     settle(&mut b);
-    assert_eq!(b.engine.cuts_for_test(), 2);
+    assert_eq!(b.engine.cuts_for_test(), 1);
+}
+
+/// A block line that flaps (missed, cleared, missed again) cuts the page at most once: each
+/// episode would otherwise take another eighth and erode it.
+#[test]
+fn a_flapping_block_line_cuts_at_most_once_per_page() {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(5 * MB));
+    let mut b = start("fragmented-flap", &html, config());
+    assert!(paint(&mut b));
+    for _ in 0..6 {
+        model::set_fragmented(Some(32 << 10));
+        b.engine.invalidate();
+        paint(&mut b);
+        settle(&mut b);
+        b.engine.invalidate();
+        paint(&mut b);
+        settle(&mut b);
+        model::set_fragmented(None);
+        b.engine.invalidate();
+        assert!(paint(&mut b));
+        settle(&mut b);
+    }
+    assert_eq!(b.engine.cuts_for_test(), 1, "cuts on one page");
+}
+
+/// Below the block line the strip cache goes first: it is the engine's own large blocks and
+/// refills itself. If that clears the line, nothing is cut.
+#[test]
+fn a_fragmented_psram_evicts_the_strip_cache_before_any_cut() {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(5 * MB));
+    let mut b = start("fragmented-evict", &html, config());
+    assert!(paint(&mut b));
+    assert!(b.raster.cached_bands() > 0, "the paint filled the cache");
+    model::set_fragmented(Some(32 << 10));
+    b.engine.invalidate();
+    paint(&mut b);
+    assert_eq!(b.raster.cached_bands(), 0, "the cache was evicted");
+    assert_eq!(b.engine.cuts_for_test(), 0);
+    // The eviction freed a large enough block.
+    model::set_fragmented(None);
+    settle(&mut b);
     b.engine.invalidate();
     assert!(paint(&mut b));
+    assert_eq!(
+        b.engine.cuts_for_test(),
+        0,
+        "nothing cut once the cache cleared the line"
+    );
 }
 
 /// A hard line that stays missed (the C side holds on to its bytes) takes its deficit from the

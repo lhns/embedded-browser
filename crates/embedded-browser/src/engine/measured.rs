@@ -93,9 +93,11 @@ pub(super) struct Reading {
 }
 
 /// Where a PSRAM block-line episode stands (`HeapAlarm::Fragmented`, with its largest block
-/// below one strip): the paint is held; at a settled reading while held the page gives up an
-/// eighth, once; if the block is still small after that, the paint goes ahead. Back to `Clear`
-/// when the alarm no longer blocks, so a later episode may cut once again.
+/// below one strip): the strip cache is evicted first; if the block is still small the paint
+/// is held, and at a settled reading while held the page gives up an eighth; if the block is
+/// still small after that, the paint goes ahead. Once per page: a line that flaps would
+/// otherwise take an eighth per episode. Back to `Clear` when the alarm no longer blocks only
+/// if no cut was asked on this page.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(super) enum Frag {
     /// No episode, or no paint has waited for it yet.
@@ -105,7 +107,7 @@ pub(super) enum Frag {
     Held,
     /// The cut is asked for (`frag_bytes`) and not yet taken by a check.
     Cut,
-    /// The cut was taken and the block is still small: paints go ahead.
+    /// The cut was taken (or too small to ask): paints go ahead, for the rest of the page.
     Released,
 }
 
@@ -189,6 +191,8 @@ pub(super) struct Measured {
     pub frag: Frag,
     pub frag_bytes: usize,
     pub frag_logged: bool,
+    /// The strip cache was evicted in this episode.
+    pub evicted: bool,
     /// The count and what the holders held when the paint in progress started.
     pub paint_start: Option<(usize, usize)>,
     /// The scripts' room was bound by the measured bytes on this page (logged once).
@@ -405,7 +409,12 @@ impl Engine {
             ));
         }
         if !self.heap.blocked() {
-            self.heap.frag = Frag::Clear;
+            self.heap.evicted = false;
+            // A cut asked on this page stays its one cut.
+            self.heap.frag = match self.heap.frag {
+                Frag::Cut | Frag::Released => Frag::Released,
+                Frag::Clear | Frag::Held => Frag::Clear,
+            };
         }
         match now {
             HeapAlarm::Fragmented { .. } if self.heap.blocked() => {

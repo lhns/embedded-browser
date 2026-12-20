@@ -139,6 +139,11 @@ fn lines() -> AlarmLines {
 static BLOCK_INTERNAL: AtomicUsize = AtomicUsize::new(usize::MAX);
 static BLOCK_PSRAM: AtomicUsize = AtomicUsize::new(usize::MAX);
 static BLOCKS_AT: AtomicI64 = AtomicI64::new(i64::MIN / 2);
+/// PSRAM's free size when the blocks were last read: a larger move since (the engine evicted
+/// its strip cache, a page was cut) reads them again at once.
+static FREE_P_AT: AtomicUsize = AtomicUsize::new(0);
+/// How far the free size must move for that: one strip of a large panel.
+const MOVED: usize = 64 << 10;
 /// The largest blocks are read at most this often (once a second), or this often near a line.
 const BLOCKS_EVERY_US: i64 = 1_000_000;
 const BLOCKS_NEAR_EVERY_US: i64 = 50_000;
@@ -153,7 +158,7 @@ const SPIRAM: u32 = sys::MALLOC_CAP_SPIRAM;
 /// see (C's allocations, fragmentation beyond the per-block cost, internal RAM). The free sizes
 /// are read at each call (constant time); the largest free blocks at most once a second, or
 /// every 50 ms while a free size is within 256 KB of its soft line or a block is below its
-/// line. PSRAM's lines count only when the board has PSRAM.
+/// line (and then at once when PSRAM's free size moved by more than 64 KB since). PSRAM's lines count only when the board has PSRAM.
 pub fn heap_alarm() -> HeapAlarm {
     let l = lines();
     // SAFETY: plain queries of the allocator's statistics.
@@ -176,13 +181,15 @@ pub fn heap_alarm() -> HeapAlarm {
     // SAFETY: a plain query of the clock.
     let now = unsafe { sys::esp_timer_get_time() };
     let since = now - BLOCKS_AT.load(Relaxed);
-    if since >= BLOCKS_EVERY_US || (near && since >= BLOCKS_NEAR_EVERY_US) {
+    let moved = free_p.abs_diff(FREE_P_AT.load(Relaxed)) > MOVED;
+    if since >= BLOCKS_EVERY_US || (near && (since >= BLOCKS_NEAR_EVERY_US || moved)) {
         // SAFETY: plain queries of the allocator's statistics.
         unsafe {
             BLOCK_INTERNAL.store(sys::heap_caps_get_largest_free_block(INTERNAL), Relaxed);
             BLOCK_PSRAM.store(sys::heap_caps_get_largest_free_block(SPIRAM), Relaxed);
         }
         BLOCKS_AT.store(now, Relaxed);
+        FREE_P_AT.store(free_p, Relaxed);
     }
     let (block_i, block_p) = (BLOCK_INTERNAL.load(Relaxed), BLOCK_PSRAM.load(Relaxed));
     // Only a free-bytes line cuts the page: a cut frees bytes, not the largest block. A PSRAM

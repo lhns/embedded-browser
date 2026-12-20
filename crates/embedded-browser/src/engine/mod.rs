@@ -468,6 +468,7 @@ impl Engine {
         if std::mem::take(&mut self.reveal) {
             self.scroll_focus_into_view();
         }
+        self.evict_for_block(pix);
         self.sample_held(net);
         if !self.growth_refused() && self.paint_gate() {
             let before = pix.cache_bytes();
@@ -475,6 +476,8 @@ impl Engine {
             self.heap.strips = pix.cache_bytes();
             self.sample_held(net);
             self.painted(self.heap.strips != before);
+        } else {
+            self.evict_for_block(pix);
         }
         self.heap.active = false;
         let changed = self.has_damage();
