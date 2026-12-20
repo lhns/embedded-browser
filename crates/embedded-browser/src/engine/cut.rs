@@ -415,6 +415,7 @@ impl Engine {
             let page_heap = self.config.limits.page_heap;
             self.heap.exhausted = at.is_none() && r.eff + self.heap.paint_headroom() > page_heap;
             self.heap.gate_open = at.is_none();
+            self.heap.paint_seen();
         }
         #[cfg(test)]
         {

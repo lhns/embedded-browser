@@ -175,6 +175,10 @@ pub(super) struct Measured {
     /// The last check cut nothing: a paint held only for the largest sample (no two agree, so
     /// no cut is due) goes ahead.
     pub gate_open: bool,
+    /// The cut's and the gate's room as the last check saw them: a render re-arms the checks
+    /// only when either rises past this by [`MARGIN`]. Repaints that merely vary (a drag) or
+    /// age out of the ring force no check.
+    pub paint_checked: (usize, usize),
     /// What the last cut was made from (the layout's cost, the tree's size, the budget): the
     /// same again means that cut changed nothing.
     pub last_cut: Option<(usize, usize, usize)>,
@@ -234,14 +238,21 @@ impl Measured {
     }
 
     /// A render allocated `sample` bytes above the larger of its start and end. Whether either
-    /// figure moved: the checks that found nothing to cut are then due again.
+    /// room rose past what the last check saw by [`MARGIN`]: the checks that found nothing to
+    /// cut are then due again.
     pub fn painted(&mut self, sample: usize) -> bool {
-        let before = (self.agreed(), self.gate_headroom());
         if self.renders.len() == RENDERS {
             self.renders.pop_front();
         }
         self.renders.push_back(sample);
-        before != (self.agreed(), self.gate_headroom())
+        let (cut, gate) = self.paint_checked;
+        self.paint_headroom() > cut.max(HEADROOM) + MARGIN
+            || self.gate_headroom() > gate.max(HEADROOM) + MARGIN
+    }
+
+    /// A check was made: what it saw of the paint's room.
+    pub fn paint_seen(&mut self) {
+        self.paint_checked = (self.paint_headroom(), self.gate_headroom());
     }
 
     /// Nothing is delivered or decoded, and nothing held in flight is moving: a reading now
@@ -606,6 +617,25 @@ mod tests {
         let mut m = Measured::default();
         m.painted(0);
         assert!(!m.painted(0), "below the floor, nothing moved");
+    }
+
+    #[test]
+    fn repaints_that_vary_below_what_the_last_check_saw_rearm_nothing() {
+        let mut m = Measured::default();
+        assert!(m.painted(2 * MB));
+        m.painted(2 * MB);
+        m.paint_seen();
+        // A drag: samples that vary, and large ones that age out and come back.
+        for i in 0..4 * RENDERS {
+            let sample = if i % 5 == 0 {
+                2 * MB
+            } else {
+                (300 + 40 * (i % 7)) << 10
+            };
+            assert!(!m.painted(sample), "render {i} re-armed the check");
+        }
+        // A rise past it does.
+        assert!(m.painted(3 * MB));
     }
 
     #[test]
