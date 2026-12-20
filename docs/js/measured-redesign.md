@@ -152,6 +152,13 @@ Branch `alloc-count-bench` (draft PR #171, not for merge): `boards/count_alloc.r
 - **Flatness** (`tools/measure/src/flat.rs`): real less made across a load and eight scrolls moves within 52 KB (textpage), 78 KB (article), 67 KB (links) and 0.2 KB (dashboard), at a level of 0.15 to 1.0 MB: the renderer's own buffers, made on the first render after the base.
 - **Engine-wide caches across pages:** none. Blitz's font context is made per document (`font_ctx()`), the renderer per page. The keyboard (while shown) holds its own font context and renderer, which `keyboard_bytes` does not count: they show as `under` for as long as it is up.
 
+### Re-review changes (ADR 0030, "Re-review changes")
+
+- **Gate and cut keep different paint figures:** the gate the largest of the last 8 renders (a hold is reversible), the cut the largest figure two of them agree on within 25 % (a cut is not). The `gate_open` waiver lets a paint held only for an unconfirmed larger sample go ahead once a check cuts nothing; without it a single other-thread spike would hold the paint for good. Scenarios: alternating small and multi-MB repaints get room for the large ones; a one-off spike holds one paint, the gate reopens, nothing is cut.
+- **PSRAM block line:** `HeapAlarm::Fragmented` holds the paint while the largest free block is below one strip, cuts 1/8 of the page once at a settled reading, then lets the paint go ahead and logs once (a cut frees bytes, not the largest block). Internal RAM's block line stays `Soft`.
+- **A download at a constant figure is settled:** a holder figure unchanged since the previous tick no longer keeps the reading unsettled; `base` lowers only when nothing is in flight.
+- **Known limitation:** a cache that grows during a layout is counted again as that layout's surprise, because over one layout the rise of `under` equals the surprise itself. It errs safe (more paint room, never a cut) and decays by half per layout.
+
 ### HA floors (composed, real Shadow DOM, NDEBUG, names in the record; local tapes)
 
 Main has moved since the floors of 24.0 / 24.5 MB were recorded (web APIs #167, responsive images #169): main at b12c20e, this branch's base, now passes at **24.5 MB (125 entities) and 25.5 MB (500)**, failing one step below (clean). This branch passes and fails at the same caps with the same bytes to 0.01 MB: 22.97 / 23.26 MB at the peak (requested / device) and 22.75 at rest at 125; 23.89 / 24.19 and 23.47 at 500; nodes 5 996 / 6 201, refused 0, problems 0. At the end of a 24.5 MB run at 125 entities the estimate holds 2.3 MB more than the page's bytes (`under` 0).
