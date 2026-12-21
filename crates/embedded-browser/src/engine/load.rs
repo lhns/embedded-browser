@@ -346,7 +346,8 @@ impl Engine {
             Ok(r) => return handler.error(r.url, format!("HTTP {}", r.status)),
             Err(e) => return handler.error(url.to_owned(), e.to_string()),
         };
-        let body = response.body;
+        #[cfg_attr(not(feature = "svg"), allow(unused_mut))]
+        let mut body = response.body;
         // Anything but a raster may reach an image handler, which hands it to usvg: every such
         // body that usvg would take is an SVG here, whatever its type says. usvg builds it
         // within the room left (its budget) and it is charged what usvg built (`svg_check`;
@@ -356,8 +357,8 @@ impl Engine {
             use crate::svg_check::{File, file, file_limits};
             let room =
                 (limits.page_heap).saturating_sub(self.ledger + self.css_reserve + self.js_held());
-            match file(&body, limits, room) {
-                File::NotSvg => {}
+            match file(body, limits, room) {
+                File::NotSvg(b) => body = b,
                 File::Refused => {
                     self.image_counts.1 += 1;
                     return handler.bytes(response.url, Bytes::from(placeholder_image()));

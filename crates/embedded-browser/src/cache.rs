@@ -244,19 +244,24 @@ impl Head {
     }
 }
 
+/// Every name or token of the response's `Vary` lines, trimmed (a list header may come as
+/// several lines; each counts).
+fn vary_tokens(r: &Response) -> impl Iterator<Item = &str> {
+    r.headers
+        .iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case("vary"))
+        .flat_map(|(_, v)| v.split(','))
+        .map(str::trim)
+}
+
 /// The request headers a response varies on, lower case: `Vary`'s names less
 /// `Accept-Encoding` (the body is stored decoded, the same whatever the coding).
 fn varied_names(r: &Response) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    for (k, v) in &r.headers {
-        if !k.eq_ignore_ascii_case("vary") {
-            continue;
-        }
-        for name in v.split(',') {
-            let name = name.trim().to_ascii_lowercase();
-            if !name.is_empty() && name != "accept-encoding" && !names.contains(&name) {
-                names.push(name);
-            }
+    for name in vary_tokens(r) {
+        let name = name.to_ascii_lowercase();
+        if !name.is_empty() && name != "accept-encoding" && !names.contains(&name) {
+            names.push(name);
         }
     }
     names
@@ -303,8 +308,6 @@ fn body_key(key: &str) -> String {
     format!("{key}.b")
 }
 
-/// Seconds a response stays fresh from `now`: `Some(0)` for `no-cache`, `None` when the
-/// response says nothing.
 /// Every value of header `name`, repeated lines joined by `,` (a list header such as
 /// `Cache-Control` or `Vary` may come as several lines; each counts).
 fn all_values(r: &Response, name: &str) -> String {
@@ -316,6 +319,8 @@ fn all_values(r: &Response, name: &str) -> String {
         .join(",")
 }
 
+/// Seconds a response stays fresh from `now`: `Some(0)` for `no-cache`, `None` when the
+/// response says nothing.
 fn lifetime(r: &Response, now: u64) -> Option<u64> {
     let mut max_age = None;
     let mut no_cache = false;
@@ -343,12 +348,8 @@ fn no_store(r: &Response) -> bool {
     all_values(r, "cache-control")
         .split(',')
         .any(|d| d.trim().eq_ignore_ascii_case("no-store"))
-        // The page depends on the cookies, and a URL has one copy here. Every `Vary` line
-        // counts.
-        || all_values(r, "vary").split(',').any(|v| {
-            let v = v.trim();
-            v == "*" || v.eq_ignore_ascii_case("cookie")
-        })
+        // The page depends on the cookies, and a URL has one copy here.
+        || vary_tokens(r).any(|v| v == "*" || v.eq_ignore_ascii_case("cookie"))
 }
 
 /// Parse an IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`) to unix seconds.
@@ -488,13 +489,13 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
     fn store_response(&mut self, p: &Pending, r: &Response) {
         let redirected = without_fragment(&r.url) != without_fragment(&p.request.url);
         let url = if redirected { &r.url } else { &p.request.url };
-        let key = key(url);
+        let slot = key(url);
         // A cut body would later be served as the whole page.
         if no_store(r) || r.truncated || !crate::net::is_http(url) {
             if redirected {
-                self.drop_entry(&crate::cache::key(&p.request.url));
+                self.drop_entry(&key(&p.request.url));
             }
-            return self.drop_entry(&key);
+            return self.drop_entry(&slot);
         }
         let now = self.now();
         let head = Head {
@@ -520,7 +521,7 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
         {
             // Not stored: nor is a record pointing at it (an older copy there is not this).
             if redirected {
-                self.drop_entry(&crate::cache::key(&p.request.url));
+                self.drop_entry(&key(&p.request.url));
             }
             return;
         }
@@ -530,15 +531,15 @@ impl<N: Net, S: BlobStore> CacheNet<'_, N, S> {
         // A body already stored as it is (a redirect target fetched again, a revalidation
         // without validators) is not written again: flash wears.
         let same = self
-            .load_head(&key, url)
+            .load_head(&slot, url)
             .filter(|old| !old.is_redirect() && old.body_len == head.body_len)
-            .and_then(|_| self.store.get(&body_key(&key)))
+            .and_then(|_| self.store.get(&body_key(&slot)))
             .is_some_and(|b| b == r.body);
         if !same {
-            self.store.put(&body_key(&key), &r.body, Class::Cache);
+            self.store.put(&body_key(&slot), &r.body, Class::Cache);
         }
         self.store
-            .put(&head_key(&key), &head.encode(), Class::Cache);
+            .put(&head_key(&slot), &head.encode(), Class::Cache);
     }
 
     /// The redirect record of `from` (to `to`), replacing any copy `from` had. Not written
