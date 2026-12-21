@@ -822,11 +822,7 @@ fn new_sheet<'js>(
     _args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let s = shared(ctx)?;
-    let proto = match target.as_object().map(|t| table::prop(t, "prototype")) {
-        Some(Ok(p)) if p.is_object() => p.into_object(),
-        _ => None,
-    };
-    let proto = match proto {
+    let proto = match table::target_proto(target) {
         Some(p) => p,
         None => bind::kept(ctx, &s, Keep::SheetProto)?
             .and_then(|p| p.into_object())

@@ -203,6 +203,12 @@ fn css_name(name: &str) -> String {
     }) {
         out.push('-');
     }
+    dashed(&mut out, name);
+    out
+}
+
+/// Appends `name` with each capital as a dash and its lowercase (`fooBar` as `foo-bar`).
+fn dashed(out: &mut String, name: &str) {
     for c in name.chars() {
         if c.is_ascii_uppercase() {
             out.push('-');
@@ -211,20 +217,12 @@ fn css_name(name: &str) -> String {
             out.push(c);
         }
     }
-    out
 }
 
 /// `dataset.fooBar` as `data-foo-bar`.
 fn data_name(name: &str) -> String {
     let mut out = String::from("data-");
-    for c in name.chars() {
-        if c.is_ascii_uppercase() {
-            out.push('-');
-            out.push(c.to_ascii_lowercase());
-        } else {
-            out.push(c);
-        }
-    }
+    dashed(&mut out, name);
     out
 }
 
@@ -289,11 +287,7 @@ fn set<'js>(
         return Ok(());
     };
     let s = shared(ctx)?;
-    let empty = value.is_null() || value.is_undefined();
-    let v = match empty {
-        true => String::new(),
-        false => to_string(value)?,
-    };
+    let v = table::nullish_string(value)?;
     match kind {
         Kind::Style if name == "cssText" => {
             mutate(ctx, &s, &mut |d| {
@@ -735,11 +729,7 @@ pub(crate) fn style_set_property<'js>(
 ) -> Result<Value<'js>> {
     let node = view_node(this)?;
     let name = args.string(0)?;
-    let v = args.get(1);
-    let v = match v.is_null() || v.is_undefined() {
-        true => String::new(),
-        false => to_string(v)?,
-    };
+    let v = table::nullish_string(args.get(1))?;
     let Some(name) = style_name(&name) else {
         return undefined(ctx);
     };
@@ -759,7 +749,9 @@ pub(crate) fn style_get_property<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let node = view_node(this)?;
-    let name = args.string(0)?;
+    let Some(name) = style_name(&args.string(0)?) else {
+        return string(ctx, "");
+    };
     let v = bind::dom(ctx, |cx| {
         cx.dom.style_property(node, &name).unwrap_or_default()
     })?;

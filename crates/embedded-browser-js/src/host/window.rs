@@ -13,7 +13,7 @@
 use std::rc::Rc;
 
 use embedded_browser::{Dom, DomError, DomRect, JsMeter, NodeHandle, NodeKind};
-use rquickjs::{Class, Ctx, Exception, Object, Persistent, Value};
+use rquickjs::{Class, Ctx, Exception, Function, Object, Persistent, Value};
 
 type Result<T, E = rquickjs::Error> = std::result::Result<T, E>;
 
@@ -392,8 +392,9 @@ fn no<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
     Ok(Value::new_bool(ctx.clone(), false))
 }
 
-/// `requestIdleCallback(callback)`: at the next tick with no timer due before it, with a
-/// deadline whose `timeRemaining()` is what is left of a 50 ms idle period (the spec's most).
+/// `requestIdleCallback(callback)`: a 1 ms timer that calls `callback` with a deadline whose
+/// `timeRemaining()` is what is left of a 50 ms idle period (the spec's most), by the host's
+/// clock, so a page that replaces `performance.now` cannot move it.
 fn request_idle<'js>(
     ctx: &Ctx<'js>,
     _this: &Value<'js>,
@@ -402,10 +403,13 @@ fn request_idle<'js>(
     let Some(f) = args.function(0)? else {
         return Err(Exception::throw_type(ctx, "not a function"));
     };
-    let deadline: Object = ctx.eval(
-        "(() => { const end = performance.now() + 50; \
-         return { didTimeout: false, timeRemaining: () => Math.max(0, end - performance.now()) }; })()",
-    )?;
+    let end = perf_now(ctx)? + 50.0;
+    let deadline = Object::new(ctx.clone())?;
+    table::put(&deadline, "didTimeout", Value::new_bool(ctx.clone(), false))?;
+    let remaining = Function::new(ctx.clone(), move |ctx: Ctx<'js>| -> Result<f64> {
+        Ok((end - perf_now(&ctx)?).max(0.0))
+    })?;
+    table::put(&deadline, "timeRemaining", remaining.into_value())?;
     let entry = rquickjs::Array::new(ctx.clone())?;
     table::put_item(&entry, 0, f.into_value())?;
     table::put_item(&entry, 1, deadline.into_value())?;
@@ -419,14 +423,7 @@ pub(crate) fn new_target<'js>(
     _args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let s = shared(ctx)?;
-    let proto = match target.as_object().map(|t| table::prop(t, "prototype")) {
-        Some(Ok(p)) if p.is_object() => p.into_object(),
-        _ => None,
-    };
-    let proto = match proto {
-        Some(p) => p,
-        None => node::proto(ctx, &s, If::EventTarget)?,
-    };
+    let proto = node::new_target_proto(ctx, &s, target, If::EventTarget)?;
     Ok(Class::instance_proto(NodeObj::window(), proto)?.into_value())
 }
 
@@ -762,7 +759,7 @@ fn namespace<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
 /// lower case for HTML; the namespace shows through `namespaceURI` by where it is put.
 fn create_element_ns<'js>(
     ctx: &Ctx<'js>,
-    this: &Value<'js>,
+    _this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let ns = args.get(0);
@@ -778,7 +775,6 @@ fn create_element_ns<'js>(
     if html && let Some(v) = super::wc::construct(ctx, &s, &local)? {
         return Ok(v);
     }
-    let _ = this;
     let n = super::dom_api::mutate(ctx, &s, &mut |d| d.create_element(&local).map(Some))?;
     super::dom_api::created(ctx, &s, n)
 }
@@ -801,25 +797,38 @@ fn is_equal_node<'js>(
     Ok(Value::new_bool(ctx.clone(), eq))
 }
 
+/// Pairs of nodes still to compare sit on an explicit stack: the tree's depth is the page's.
 fn equal(d: &dyn Dom, a: NodeHandle, b: NodeHandle) -> bool {
-    if a == b {
-        return true;
+    let mut todo = vec![(a, b)];
+    while let Some((a, b)) = todo.pop() {
+        if a == b {
+            continue;
+        }
+        if d.kind(a) != d.kind(b) || d.tag(a) != d.tag(b) {
+            return false;
+        }
+        match d.kind(a) {
+            Some(NodeKind::Text) | Some(NodeKind::Comment) => {
+                if d.text(a) != d.text(b) {
+                    return false;
+                }
+                continue;
+            }
+            _ => {}
+        }
+        let (mut x, mut y) = (d.attrs(a), d.attrs(b));
+        x.sort();
+        y.sort();
+        if x != y {
+            return false;
+        }
+        let (ca, cb) = (d.children(a), d.children(b));
+        if ca.len() != cb.len() {
+            return false;
+        }
+        todo.extend(ca.into_iter().zip(cb));
     }
-    if d.kind(a) != d.kind(b) || d.tag(a) != d.tag(b) {
-        return false;
-    }
-    match d.kind(a) {
-        Some(NodeKind::Text) | Some(NodeKind::Comment) => return d.text(a) == d.text(b),
-        _ => {}
-    }
-    let (mut x, mut y) = (d.attrs(a), d.attrs(b));
-    x.sort();
-    y.sort();
-    if x != y {
-        return false;
-    }
-    let (ca, cb) = (d.children(a), d.children(b));
-    ca.len() == cb.len() && ca.iter().zip(&cb).all(|(&p, &q)| equal(d, p, q))
+    true
 }
 
 // ---- performance ----

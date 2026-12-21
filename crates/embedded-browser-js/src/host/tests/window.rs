@@ -113,6 +113,45 @@ fn request_idle_callback_runs_with_a_deadline_and_can_be_cancelled() {
 }
 
 #[test]
+fn style_get_property_value_lowercases_standard_names_only() {
+    let mut p = Page::open("<div id=a></div><script>0</script>");
+    let got = p.run(
+        "const s = document.getElementById('a').style;
+         s.setProperty('color', 'red'); s.setProperty('--myVar', '5px');
+         console.log(s.getPropertyValue('COLOR'), s.getPropertyValue('--myVar'), '[' + s.getPropertyValue('--MYVAR') + ']')",
+    );
+    assert_eq!(got, ["red 5px []"], "{:?}", p.lines());
+}
+
+#[test]
+fn idle_deadline_ignores_a_patched_performance_now() {
+    let mut p = Page::open("<script>0</script>");
+    p.run(
+        "performance.now = () => NaN;
+         requestIdleCallback(d => { const t = d.timeRemaining(); console.log('left', t > 0 && t <= 50) })",
+    );
+    p.advance(20);
+    assert!(p.has("left true"), "{:?}", p.lines());
+}
+
+#[test]
+fn is_equal_node_handles_deep_trees() {
+    let mut p = Page::open("<script>0</script>");
+    let got = p.run(
+        "const deep = n => { const top = document.createElement('div'); let cur = top;
+           for (let i = 0; i < n; i++) { const c = document.createElement('div'); cur.appendChild(c); cur = c }
+           return [top, cur] };
+         const [a, al] = deep(1500), [b, bl] = deep(1500);
+         console.log(a.isEqualNode(b));
+         bl.setAttribute('x', '1');
+         console.log(a.isEqualNode(b));
+         al.setAttribute('x', '1');
+         console.log(a.isEqualNode(b))",
+    );
+    assert_eq!(got, ["true", "false", "true"], "{:?}", p.lines());
+}
+
+#[test]
 fn event_target_is_constructible_and_extendable() {
     let mut p = Page::open("<script>0</script>");
     let got = p.run(

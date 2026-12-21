@@ -411,6 +411,23 @@ pub(crate) fn to_string(v: Value) -> Result<String> {
     v.get::<Coerced<String>>().map(|s| s.0)
 }
 
+/// `String(v)`, but `""` for `null` and `undefined`.
+pub(crate) fn nullish_string(v: Value) -> Result<String> {
+    match v.is_null() || v.is_undefined() {
+        true => Ok(String::new()),
+        false => to_string(v),
+    }
+}
+
+/// The `prototype` of the constructor a native constructor was called with (`new.target`), if it
+/// has an object there: a subclass's own prototype.
+pub(crate) fn target_proto<'js>(target: &Value<'js>) -> Option<Object<'js>> {
+    match target.as_object().map(|t| prop(t, "prototype")) {
+        Some(Ok(p)) if p.is_object() => p.into_object(),
+        _ => None,
+    }
+}
+
 /// A JS string.
 pub(crate) fn string<'js>(ctx: &Ctx<'js>, s: &str) -> Result<Value<'js>> {
     rquickjs::String::from_str(ctx.clone(), s).map(|s| s.into_value())
