@@ -39,7 +39,7 @@ impl<H: ScriptHost> HostEnv<'_, H> {
         js.dom.script_bytes = self.script_bytes;
         js.dom.meter = self.meter.clone();
         js.dom.now_ms = self.now_ms;
-        js.dom.style_stale = true;
+        js.dom.invalidate_style();
         // The slab's top, with the nodes layout made (`room_for_nodes`).
         js.dom.top = js.dom.top.max(dom::slab_top(doc));
         js.dom.sync();

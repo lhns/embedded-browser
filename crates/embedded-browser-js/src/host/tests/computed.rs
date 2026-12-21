@@ -16,12 +16,14 @@ const PAGE: &str = "<style>
     #hidden { display: none; width: 50px; --gone: 1px }
     #pseudo::before { content: 'x'; color: green; display: block; height: 11px }
     #inl { padding: 3px }
+    #mw { width: 300px; max-width: 100px; height: 10px }
   </style>
   <body>
   <div id=wrap>
     <div id=pct></div>
     <div id=auto>a</div>
     <div id=bb></div>
+    <div id=mw></div>
     <div id=grid><i>1</i><i>2</i></div>
     <div id=hidden><span id=under>u</span></div>
     <div id=pseudo>p</div>
@@ -389,4 +391,99 @@ fn transform_is_none_or_a_matrix() {
         "{got}"
     );
     let _ = p;
+}
+
+#[test]
+fn members_fall_through_to_the_prototype_and_in_tells_properties_from_unset_custom_ones() {
+    let (out, p) = run("const el = document.getElementById('wrap');
+         const cs = getComputedStyle(el);
+         const t = f => { try { return String(f()); } catch (e) { return 'E ' + e.name; } };
+         console.log(t(() => cs.hasOwnProperty('display')), t(() => cs.hasOwnProperty('fooBar')),
+                     t(() => cs.hasOwnProperty('--own')), t(() => cs.hasOwnProperty('--nope')),
+                     t(() => cs.hasOwnProperty(0)), t(() => cs.hasOwnProperty('getPropertyValue')),
+                     t(() => typeof cs.constructor), t(() => cs.valueOf() === cs), t(() => cs.toString()),
+                     t(() => Object.prototype.isPrototypeOf.call(Object.prototype, cs)));
+         console.log('getPropertyValue' in cs, 'item' in cs, 'length' in cs, 'cssText' in cs, 'parentRule' in cs,
+                     'hasOwnProperty' in cs, '--own' in cs, '--nope' in cs, 'display' in cs, 'fooBar' in cs)");
+    assert_eq!(
+        out,
+        [
+            "true false true false true false function true [object CSSStyleDeclaration] true",
+            "true true true true true true true false true false"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn only_custom_properties_with_a_value_are_listed_and_length_agrees_with_item() {
+    let (out, p) = run("const el = document.getElementById('wrap');
+         el.style.cssText = '--ok: 1px; --bad: var(--missing); --also: 2px';
+         const cs = getComputedStyle(el);
+         const names = [];
+         for (let i = 0; i < cs.length; i++) names.push(cs[i]);
+         const customs = names.filter(n => n.startsWith('--'));
+         console.log(names.length === cs.length, names.every(n => typeof n === 'string' && n !== ''),
+                     cs[cs.length] === undefined, customs.includes('--ok'), customs.includes('--also'),
+                     customs.includes('--bad'), '--bad' in cs, '[' + cs.getPropertyValue('--bad') + ']')");
+    assert_eq!(
+        out,
+        ["true true true true true false false []"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn only_layout_damage_makes_a_written_px_width_win() {
+    let (out, p) = run("const el = document.getElementById('mw');
+         const w = () => getComputedStyle(el).width;
+         const laid = w();
+         el.style.color = 'red';
+         const repaint = w();
+         el.style.width = '400px';
+         console.log(laid, repaint, w())");
+    // `max-width` makes the used width 100px under a specified 300px; a color change leaves it.
+    // A written width is read back as written, even where `max-width` would clamp it (a gap).
+    assert_eq!(out, ["100px 100px 400px"], "{:?}", p.lines());
+}
+
+#[test]
+fn a_cascade_made_on_demand_is_kept_by_its_object_until_a_write_and_is_counted() {
+    use embedded_browser::{ScriptHost, style_cascades};
+    let mut p = Page::open(PAGE);
+    let used0 = p.b.host().meter().expect("a page").used();
+    let c0 = style_cascades();
+    let out = p.run(
+        "window.under = document.getElementById('under');
+         window.cs = getComputedStyle(under);
+         console.log(cs.color, cs.display, cs.getPropertyValue('--inh'), cs.length > 100);
+         window.after = getComputedStyle(document.getElementById('inl'), '::after');
+         console.log(after.content, after.content)",
+    );
+    assert_eq!(
+        out,
+        ["rgb(0, 0, 0) inline 12px true", "none none"],
+        "{:?}",
+        p.lines()
+    );
+    // One cascade for `under`, one for the missing `::after` of `inl`: the repeated reads hit.
+    assert_eq!(style_cascades() - c0, 2, "{:?}", p.lines());
+    let used1 = p.b.host().meter().expect("a page").used();
+    assert!(used1 >= used0 + 2 * 2048, "{used0} {used1}");
+    // A write makes the cascade stale: the next read makes it again, and sees the write.
+    let c1 = style_cascades();
+    let out = p.run(
+        "under.style.color = 'red';
+         console.log(cs.color, cs.color)",
+    );
+    assert_eq!(out, ["rgb(255, 0, 0) rgb(255, 0, 0)"], "{:?}", p.lines());
+    assert_eq!(style_cascades() - c1, 1, "{:?}", p.lines());
+    // The bytes go with the objects.
+    p.run("window.cs = null; window.after = null");
+    p.b.host_mut().gc();
+    p.advance(10_001);
+    let used2 = p.b.host().meter().expect("a page").used();
+    assert!(used2 + 2 * 2048 <= used1, "{used0} {used1} {used2}");
 }

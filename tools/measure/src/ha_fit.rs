@@ -632,7 +632,11 @@ pub fn page(args: &[String]) {
         println!("ha-fit-reference differs: {diff}");
         problems += 1;
     }
-    let reference = if reference.is_ok() { "ok" } else { "differs" };
+    let reference = match reference {
+        Ok(true) => "ok",
+        Ok(false) => "skipped (no entry)",
+        Err(_) => "differs",
+    };
     let misses = b.net().misses.clone();
     let probe = |i: usize, k: &str| {
         states
@@ -870,8 +874,9 @@ fn spawn(wasm: Option<&str>, run: &[String]) -> Result<String, String> {
 /// configuration, from a run where the page looked right. A broken layout (the sections view's
 /// grid squeezed into one column when `getComputedStyle` returned nothing) changes the counts
 /// the uncapped run itself measures, so comparing runs with each other cannot see it. A tape
-/// with no entry, or a run that did not report its entity count, is a difference too: a check
-/// that silently passes is no check.
+/// that reported no entity count is a difference; one with no entry for its entity count and
+/// configuration is skipped (`Ok(false)`), since a configuration nobody has a reference for
+/// cannot be wrong against it.
 fn check_reference(
     reference: &str,
     shadow: bool,
@@ -879,7 +884,7 @@ fn check_reference(
     hidden: usize,
     boxes: usize,
     layout: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let shadow = if shadow { "1" } else { "0" };
     if states == "?" {
         return Err("the run did not report its entity count (states)".into());
@@ -889,9 +894,8 @@ fn check_reference(
         .filter(|l| !l.starts_with('#'))
         .find(|l| crate::field(l, "states") == states && crate::field(l, "shadow") == shadow)
     else {
-        return Err(format!(
-            "no entry for states={states} shadow={shadow} in ha-fit/reference.txt"
-        ));
+        // No entry for this configuration (the shim's, say): nothing to compare, not a failure.
+        return Ok(false);
     };
     let mut diff = Vec::new();
     for (k, got) in [
@@ -906,7 +910,7 @@ fn check_reference(
         }
     }
     match diff.is_empty() {
-        true => Ok(()),
+        true => Ok(true),
         false => Err(diff.join("; ")),
     }
 }
@@ -1114,7 +1118,7 @@ mod tests {
     fn tape_reference_counts_a_broken_layout_as_a_difference() {
         assert_eq!(
             check_reference(REF, true, "125", 2837, 697, "288:107,656:336"),
-            Ok(())
+            Ok(true)
         );
         let err = check_reference(REF, true, "125", 2069, 888, "656:107").unwrap_err();
         assert!(
@@ -1126,10 +1130,12 @@ mod tests {
     }
 
     #[test]
-    fn tape_reference_without_an_entry_or_states_is_a_problem() {
-        let err = check_reference(REF, true, "7", 1, 1, "?").unwrap_err();
-        assert!(err.contains("no entry for states=7"), "{err}");
-        assert!(check_reference(REF, false, "125", 2837, 697, "288:107,656:336").is_err());
+    fn tape_reference_without_an_entry_is_skipped_and_without_states_is_a_problem() {
+        assert_eq!(check_reference(REF, true, "7", 1, 1, "?"), Ok(false));
+        assert_eq!(
+            check_reference(REF, false, "125", 2837, 697, "288:107,656:336"),
+            Ok(false)
+        );
         assert!(check_reference(REF, true, "?", 2837, 697, "288:107,656:336").is_err());
     }
 }

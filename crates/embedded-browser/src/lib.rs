@@ -125,6 +125,7 @@ mod tests;
 mod truncate_tests;
 
 pub use blob::{BlobStore, Class, Lookup, NoStore, PinnedBlob, Put, StoreSecret};
+pub use computed::{StyleCache, style_cascades};
 pub use embedded_graphics_core;
 #[cfg(feature = "shadow-dom")]
 pub use events::SheetHandle;

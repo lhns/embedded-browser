@@ -364,6 +364,8 @@ pub enum NodeKind {
     Fragment,
 }
 
+pub use crate::computed::StyleCache;
+
 /// The generated box of an element that `getComputedStyle(el, pseudo)` reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pseudo {
@@ -534,11 +536,14 @@ pub trait Dom {
     /// shorthand or a custom property. Styles are flushed first, layout is not: used values
     /// (`width`, percentage paddings) come from the last layout. `""`: not set, or the element
     /// has no style (detached). `None`: `name` is no property.
+    /// `cache` is the caller's, kept for the life of its object: it holds a cascade that had to
+    /// be computed on demand.
     fn computed_value(
         &mut self,
         _node: NodeHandle,
         _pseudo: Option<Pseudo>,
         _name: &str,
+        _cache: &mut StyleCache,
     ) -> Option<String> {
         None
     }
@@ -551,7 +556,12 @@ pub trait Dom {
 
     /// How many names `getComputedStyle` lists (`length`): the longhands, then the custom
     /// properties of the element. 0 without a style.
-    fn computed_count(&mut self, _node: NodeHandle, _pseudo: Option<Pseudo>) -> usize {
+    fn computed_count(
+        &mut self,
+        _node: NodeHandle,
+        _pseudo: Option<Pseudo>,
+        _cache: &mut StyleCache,
+    ) -> usize {
         0
     }
 
@@ -561,6 +571,7 @@ pub trait Dom {
         _node: NodeHandle,
         _pseudo: Option<Pseudo>,
         _i: usize,
+        _cache: &mut StyleCache,
     ) -> Option<String> {
         None
     }

@@ -914,6 +914,12 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::ComputedMethods, c"item", 1, views::computed_item_method),
     Member::call(
         On::ComputedMethods,
+        c"hasOwnProperty",
+        1,
+        views::computed_has_own_property,
+    ),
+    Member::call(
+        On::ComputedMethods,
         c"getPropertyPriority",
         1,
         views::computed_priority,

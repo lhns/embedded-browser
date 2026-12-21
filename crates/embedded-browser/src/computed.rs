@@ -18,13 +18,62 @@ use style::properties::{
     ComputedValues, LonghandId, NonCustomPropertyId, PropertyDeclarationBlock,
     PropertyDeclarationId, PropertyId, ShorthandId,
 };
-use style::selector_parser::PseudoElement;
+use style::selector_parser::{PseudoElement, RestyleDamage};
 use style::servo_arc::Arc;
 use style::values::computed::CSSPixelLength;
 use style::values::resolved;
 use style_traits::ToCss;
 
 use crate::script::Pseudo;
+
+/// A cascade a computed-style object keeps for its own lifetime: the style of an element inside
+/// `display: none`, or of a pseudo-element with no box, which has to be computed on demand. It
+/// goes when the DOM's style generation (`DomState::style_gen`) moves on, and with the object.
+#[derive(Default)]
+pub struct StyleCache {
+    slot: Option<(u64, Arc<ComputedValues>)>,
+    /// The names of the custom properties that have a value, for `item(i)`: Stylo can only reach
+    /// the i-th by walking, so a loop over `item` would be quadratic without it.
+    customs: Option<(u64, Vec<style::custom_properties::Name>)>,
+}
+
+/// What a cached cascade is counted at: the style of an element in `display: none` or of a
+/// missing pseudo-element is a `ComputedValues` (about 30 pointers to shared style structs, the
+/// custom-property maps and the rule-tree link, some 0.5 KB) plus new copies of the few structs
+/// the element's rules change (Font, Box, Position and Text, a few hundred bytes each): 2 KB
+/// covers a typical one.
+const CASCADE_BYTES: usize = 2048;
+
+impl StyleCache {
+    /// What the cache holds, in bytes (an estimate): the owner counts it.
+    pub fn bytes(&self) -> usize {
+        let names = self.customs.as_ref().map_or(0, |(_, v)| {
+            v.len() * std::mem::size_of::<style::custom_properties::Name>() + 32
+        });
+        names
+            + if self.slot.is_some() {
+                CASCADE_BYTES
+            } else {
+                0
+            }
+    }
+
+    /// Drops what is held (the owner had no room for it).
+    pub fn clear(&mut self) {
+        self.slot = None;
+        self.customs = None;
+    }
+}
+
+thread_local! {
+    static CASCADES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// On-demand cascades made on this thread so far (tests count cache hits with it).
+#[doc(hidden)]
+pub fn style_cascades() -> usize {
+    CASCADES.with(|c| c.get())
+}
 
 /// The style of an element or of its `::before`/`::after`; `None` without one: not an element,
 /// not in the document, or an unsupported pseudo-element is the caller's (`pseudo`).
@@ -37,6 +86,8 @@ fn style_of(
     doc: &BaseDocument,
     node: &Node,
     pseudo: Option<Pseudo>,
+    cache: &mut StyleCache,
+    generation: u64,
 ) -> Option<Arc<ComputedValues>> {
     if !node.is_element() || !node.flags.is_in_document() {
         return None;
@@ -49,11 +100,22 @@ fn style_of(
             Some(Pseudo::Before) => data.styles.pseudos.get(&PseudoElement::Before).cloned(),
             Some(Pseudo::After) => data.styles.pseudos.get(&PseudoElement::After).cloned(),
         });
-    match (stored, pseudo) {
-        (Some(s), _) => Some(s),
-        (None, None) => doc.resolve_undisplayed_style(node.id),
-        (None, Some(_)) => doc.lazy_pseudo_style(node.id, &PseudoElement::Placeholder),
+    if stored.is_some() {
+        cache.slot = None;
+        return stored;
     }
+    if let Some((g, s)) = &cache.slot
+        && *g == generation
+    {
+        return Some(s.clone());
+    }
+    CASCADES.with(|c| c.set(c.get() + 1));
+    let made = match pseudo {
+        None => doc.resolve_undisplayed_style(node.id),
+        Some(_) => doc.lazy_pseudo_style(node.id, &PseudoElement::Placeholder),
+    };
+    cache.slot = made.clone().map(|s| (generation, s));
+    made
 }
 
 /// The node whose layout holds the box of `node` or of its pseudo-element, if it has one.
@@ -133,9 +195,11 @@ fn longhand(
     };
     if let LonghandId::Width | LonghandId::Height = phys {
         let Some(b) = used() else { return resolved() };
-        // A restyle the last layout has not seen (damage is still on the node, as after a write
-        // in this call): a definite length is the new value, the layout's is stale.
-        let fresh = b.damage().is_some_and(|d| !d.is_empty());
+        // A restyle the last layout has not seen (layout damage is still on the node, as after a
+        // write in this call; repaint-only damage leaves the size alone): a definite length is the new value, the layout's is stale.
+        let fresh = b
+            .damage()
+            .is_some_and(|d| d.contains(RestyleDamage::RELAYOUT));
         let r = resolved();
         if fresh && is_px(&r) {
             return r;
@@ -311,11 +375,13 @@ pub(crate) fn value(
     node: &Node,
     pseudo: Option<Pseudo>,
     name: &str,
+    cache: &mut StyleCache,
+    generation: u64,
 ) -> Option<String> {
     if !is_property(name) {
         return None;
     }
-    let Some(style) = style_of(doc, node, pseudo) else {
+    let Some(style) = style_of(doc, node, pseudo, cache, generation) else {
         return Some(String::new());
     };
     if name.starts_with("--") {
@@ -330,15 +396,41 @@ pub(crate) fn value(
     })
 }
 
+/// The names of the custom properties of a style that have a value (a name whose value is
+/// guaranteed-invalid is not listed), made once per generation for an object.
+fn custom_names<'c>(
+    style: &ComputedValues,
+    cache: &'c mut StyleCache,
+    generation: u64,
+) -> &'c [style::custom_properties::Name] {
+    if cache.customs.as_ref().is_none_or(|(g, _)| *g != generation) {
+        let c = style.custom_properties();
+        let names = c
+            .inherited
+            .iter()
+            .chain(c.non_inherited.iter())
+            .filter(|(_, v)| v.is_some())
+            .map(|(n, _)| n.clone())
+            .collect();
+        cache.customs = Some((generation, names));
+    }
+    cache.customs.as_ref().map_or(&[], |(_, v)| v)
+}
+
 /// What `length` and `item` list: every longhand `all` covers, in Stylo's order, then the
-/// custom properties of the element (its own and inherited), as `--name`. Indexed without
-/// building the list, so a loop over `item(i)` is linear.
-pub(crate) fn count(doc: &BaseDocument, node: &Node, pseudo: Option<Pseudo>) -> usize {
-    let Some(style) = style_of(doc, node, pseudo) else {
+/// custom properties of the element (its own and inherited) that have a value, as `--name`.
+/// Nothing is built: the longhands are a fixed list and a read walks the custom properties.
+pub(crate) fn count(
+    doc: &BaseDocument,
+    node: &Node,
+    pseudo: Option<Pseudo>,
+    cache: &mut StyleCache,
+    generation: u64,
+) -> usize {
+    let Some(style) = style_of(doc, node, pseudo, cache, generation) else {
         return 0;
     };
-    let c = style.custom_properties();
-    ShorthandId::All.longhands().count() + c.inherited.len() + c.non_inherited.len()
+    ShorthandId::All.longhands().count() + custom_names(&style, cache, generation).len()
 }
 
 /// The `i`th name of [`count`].
@@ -347,16 +439,18 @@ pub(crate) fn name(
     node: &Node,
     pseudo: Option<Pseudo>,
     i: usize,
+    cache: &mut StyleCache,
+    generation: u64,
 ) -> Option<String> {
-    let style = style_of(doc, node, pseudo)?;
-    let mut longhands = ShorthandId::All.longhands();
-    // Longhands come first; their number is fixed, so only the first few reads walk the list.
+    let style = style_of(doc, node, pseudo, cache, generation)?;
     let n = ShorthandId::All.longhands().count();
     if i < n {
-        return longhands
+        return ShorthandId::All
+            .longhands()
             .nth(i)
             .map(|l| NonCustomPropertyId::from(l).name().to_owned());
     }
-    let (name, _) = style.custom_properties().property_at(i - n)?;
-    Some(format!("--{name}"))
+    custom_names(&style, cache, generation)
+        .get(i - n)
+        .map(|name| format!("--{name}"))
 }

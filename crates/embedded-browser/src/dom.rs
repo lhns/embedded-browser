@@ -216,6 +216,9 @@ pub(crate) struct DomState {
     /// Styles may be stale: set at each host call's entry and by every write, cleared by the
     /// flush of a computed-style read, so reads in a row restyle once.
     pub style_stale: bool,
+    /// Counts what makes styles stale: a computed-style object's cached cascade is good while it
+    /// holds (`StyleCache`).
+    pub style_gen: u64,
     /// Form controls changed without a restyle (checkedness): repaint them.
     pub touched: Vec<NodeId>,
     /// Inside an event dispatch, `release` is deferred to its end.
@@ -384,10 +387,17 @@ impl DomState {
         self.fresh = 0;
     }
 
+    /// Styles may be stale now (a write, a call's entry): the next computed-style read flushes and
+    /// cached cascades go.
+    pub fn invalidate_style(&mut self) {
+        self.style_stale = true;
+        self.style_gen += 1;
+    }
+
     /// A write happened: the next frame restyles, and a computed-style read flushes first.
     pub fn touch(&mut self) {
         self.mutated = true;
-        self.style_stale = true;
+        self.invalidate_style();
     }
 
     fn note_slot(&mut self, id: NodeId) {
@@ -2041,7 +2051,7 @@ impl Dom for DomFacade<'_> {
         };
         *c = checked;
         // `:checked` restyles the control, with no `touch`: its repaint is `touched`.
-        self.st.style_stale = true;
+        self.st.invalidate_style();
         self.st.touched.push(id);
         if checked {
             self.uncheck_group(id);
@@ -2108,6 +2118,7 @@ impl Dom for DomFacade<'_> {
         node: NodeHandle,
         pseudo: Option<Pseudo>,
         name: &str,
+        cache: &mut computed::StyleCache,
     ) -> Option<String> {
         if !computed::is_property(name) {
             return None;
@@ -2116,20 +2127,35 @@ impl Dom for DomFacade<'_> {
             return Some(String::new());
         }
         self.flush_style();
-        computed::value(self.doc, self.element(node)?, pseudo, name)
+        let generation = self.st.style_gen;
+        computed::value(
+            self.doc,
+            self.element(node)?,
+            pseudo,
+            name,
+            cache,
+            generation,
+        )
     }
 
     fn is_css_property(&self, name: &str) -> bool {
         computed::is_property(name)
     }
 
-    fn computed_count(&mut self, node: NodeHandle, pseudo: Option<Pseudo>) -> usize {
+    fn computed_count(
+        &mut self,
+        node: NodeHandle,
+        pseudo: Option<Pseudo>,
+        cache: &mut computed::StyleCache,
+    ) -> usize {
         if self.element(node).is_none() {
             return 0;
         }
         self.flush_style();
-        self.element(node)
-            .map_or(0, |n| computed::count(self.doc, n, pseudo))
+        let generation = self.st.style_gen;
+        self.element(node).map_or(0, |n| {
+            computed::count(self.doc, n, pseudo, cache, generation)
+        })
     }
 
     fn computed_name(
@@ -2137,10 +2163,12 @@ impl Dom for DomFacade<'_> {
         node: NodeHandle,
         pseudo: Option<Pseudo>,
         i: usize,
+        cache: &mut computed::StyleCache,
     ) -> Option<String> {
         self.element(node)?;
         self.flush_style();
-        computed::name(self.doc, self.element(node)?, pseudo, i)
+        let generation = self.st.style_gen;
+        computed::name(self.doc, self.element(node)?, pseudo, i, cache, generation)
     }
 
     fn focused(&self) -> Option<NodeHandle> {
@@ -2151,7 +2179,7 @@ impl Dom for DomFacade<'_> {
         if self.element(node).is_none() {
             return false;
         }
-        self.st.style_stale = true;
+        self.st.invalidate_style();
         self.doc.set_focus_to(id_of(node))
     }
 
@@ -2167,7 +2195,7 @@ impl Dom for DomFacade<'_> {
     }
 
     fn blur(&mut self) {
-        self.st.style_stale = true;
+        self.st.invalidate_style();
         self.doc.clear_focus();
     }
 
@@ -2316,7 +2344,7 @@ impl Dom for DomFacade<'_> {
         let Some(at) = self.sheet_at(sheet) else {
             return;
         };
-        self.st.style_stale = true;
+        self.st.invalidate_style();
         self.doc.mutate().release_sheet(self.st.sheets[at].id);
         self.st.sheets[at].released = true;
         self.st.reconcile_sheets(self.doc);

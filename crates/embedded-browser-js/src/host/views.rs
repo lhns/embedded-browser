@@ -5,7 +5,9 @@
 //! `style.opacity = '0.5'` and `dataset.entity` need. QuickJS ends a lookup at an exotic
 //! object, so the views' methods come from a methods object (`bind::Keep`), not a prototype.
 
-use embedded_browser::{Dom, JsMeter, NodeHandle, NodeKind, Pseudo};
+use std::cell::{Cell, RefCell};
+
+use embedded_browser::{Dom, HostCx, JsMeter, NodeHandle, NodeKind, Pseudo, StyleCache};
 use rquickjs::atom::Atom;
 use rquickjs::class::{ClassKind, JsCell, JsClass, Readable, Trace, Tracer};
 use rquickjs::{Class, Constructor, Ctx, Exception, Result, Value};
@@ -42,12 +44,17 @@ pub(crate) struct View<'js> {
     empty: bool,
     /// `Computed`: the meter the view's bytes were counted on.
     meter: Option<JsMeter>,
+    /// `Computed`: the cascade and names kept for this object, and the bytes of them counted on the
+    /// meter (`StyleCache::bytes`).
+    cache: RefCell<StyleCache>,
+    charged: Cell<usize>,
 }
 
 impl Drop for View<'_> {
     fn drop(&mut self) {
         if let Some(m) = &self.meter {
             m.sub(COMPUTED_BYTES);
+            m.sub(self.charged.get());
         }
     }
 }
@@ -147,16 +154,16 @@ impl<'js> JsClass<'js> for View<'js> {
                 bind::dom(ctx, |cx| cx.dom.attr(node, &attr).is_some())
             }
             (Kind::Computed, Some(name)) => {
-                let (node, pseudo, empty) = computed_facts(this);
-                match name.parse::<usize>() {
-                    Ok(i) => Ok(!computed_item(ctx, node, pseudo, empty, i)?.is_undefined()),
-                    Err(_) => {
-                        Ok(
-                            computed_lookup(ctx, node, pseudo, empty, &computed_css_name(&name))?
-                                .is_some(),
-                        )
-                    }
-                }
+                let v = this.borrow();
+                // The members of the object and its methods too (`'item' in cs`).
+                let own = ["length", "cssText", "parentRule"].contains(&name.as_str());
+                let method = match bind::kept(ctx, &*shared(ctx)?, Keep::ComputedMethods)?
+                    .and_then(|o| o.into_object())
+                {
+                    Some(o) => !table::prop(&o, name.as_str())?.is_undefined(),
+                    None => false,
+                };
+                Ok(own || method || computed_has_own(ctx, &v, &name)?)
             }
             _ => Ok(false),
         }
@@ -344,6 +351,8 @@ fn view<'js>(ctx: &Ctx<'js>, this: &Value<'js>, kind: Kind) -> Result<Value<'js>
             pseudo: None,
             empty: false,
             meter: None,
+            cache: RefCell::default(),
+            charged: Cell::new(0),
         },
     )?
     .into_value();
@@ -420,29 +429,46 @@ pub(crate) fn computed_style<'js>(
         pseudo,
         empty,
         meter: Some(s.meter.clone()),
+        cache: RefCell::default(),
+        charged: Cell::new(0),
     };
     Ok(Class::instance(ctx.clone(), view)?.into_value())
 }
 
-/// The node, pseudo-element and emptiness of a computed view.
-fn computed_facts<'js>(this: &JsCell<'js, View<'js>>) -> (NodeHandle, Option<Pseudo>, bool) {
-    let v = this.borrow();
-    (v.node, v.pseudo, v.empty)
+/// Runs `f` on the core with the view's cascade cache, then counts the cache's bytes on the
+/// meter (or drops it for want of room) and releases them when it was emptied.
+fn with_style<R>(
+    ctx: &Ctx,
+    v: &View,
+    f: impl FnOnce(&mut HostCx, &mut StyleCache) -> R,
+) -> Result<R> {
+    let mut cache = v.cache.borrow_mut();
+    let r = bind::dom(ctx, |cx| f(cx, &mut cache))?;
+    if let Some(m) = &v.meter {
+        let (want, had) = (cache.bytes(), v.charged.get());
+        if want > had && !m.fits(want - had) {
+            // No room for what the cache holds: drop it, the next read makes it again.
+            cache.clear();
+        }
+        let now = cache.bytes();
+        match now.cmp(&had) {
+            std::cmp::Ordering::Greater => m.add(now - had),
+            std::cmp::Ordering::Less => m.sub(had - now),
+            std::cmp::Ordering::Equal => {}
+        }
+        v.charged.set(now);
+    }
+    Ok(r)
 }
 
 /// The resolved value of `name`: `None` when it is no property (no such member).
-fn computed_lookup(
-    ctx: &Ctx,
-    node: NodeHandle,
-    pseudo: Option<Pseudo>,
-    empty: bool,
-    name: &str,
-) -> Result<Option<String>> {
-    if empty {
+fn computed_lookup(ctx: &Ctx, v: &View, name: &str) -> Result<Option<String>> {
+    if v.empty {
         let known = bind::dom(ctx, |cx| cx.dom.is_css_property(name))?;
         return Ok(known.then(String::new));
     }
-    bind::dom(ctx, |cx| cx.dom.computed_value(node, pseudo, name))
+    let (node, pseudo) = (v.node, v.pseudo);
+    with_style(ctx, v, |cx, c| cx.dom.computed_value(node, pseudo, name, c))
 }
 
 /// A property name as `getComputedStyle`'s members spell it: a custom property exactly as
@@ -454,12 +480,24 @@ fn computed_css_name(name: &str) -> String {
     }
 }
 
+/// Whether the declaration has the member itself (what `hasOwnProperty` says): an index below
+/// `length`, a property, a custom property that has a value.
+fn computed_has_own(ctx: &Ctx, v: &View, name: &str) -> Result<bool> {
+    if let Ok(i) = name.parse::<usize>() {
+        return Ok(!computed_item(ctx, v, i)?.is_undefined());
+    }
+    Ok(match computed_lookup(ctx, v, &computed_css_name(name))? {
+        Some(value) => !name.starts_with("--") || !value.is_empty(),
+        None => false,
+    })
+}
+
 fn computed_get<'js>(
     ctx: &Ctx<'js>,
     this: &JsCell<'js, View<'js>>,
     atom: &Atom<'js>,
 ) -> Result<Value<'js>> {
-    let (node, pseudo, empty) = computed_facts(this);
+    let v = this.borrow();
     // `name_of` cannot tell a symbol (rquickjs reads every atom as a string): a well-known
     // one reads as `Symbol.toPrimitive`, so only property-like names go on.
     let property = |n: &str| {
@@ -469,6 +507,8 @@ fn computed_get<'js>(
     let Some(name) = name_of(atom)?.filter(|n| property(n)) else {
         return undefined(ctx);
     };
+    // A name that is not a property falls through to the methods and `Object.prototype`
+    // (`hasOwnProperty`, `toString`, `constructor`).
     if let Some(o) =
         bind::kept(ctx, &*shared(ctx)?, Keep::ComputedMethods)?.and_then(|o| o.into_object())
     {
@@ -479,20 +519,21 @@ fn computed_get<'js>(
     }
     match name.as_str() {
         "length" => {
-            let n = match empty {
+            let n = match v.empty {
                 true => 0,
-                false => bind::dom(ctx, |cx| cx.dom.computed_count(node, pseudo))?,
+                false => {
+                    let (node, pseudo) = (v.node, v.pseudo);
+                    with_style(ctx, &v, |cx, c| cx.dom.computed_count(node, pseudo, c))?
+                }
             };
             Ok(Value::new_int(ctx.clone(), n as i32))
         }
         "cssText" => string(ctx, ""),
         "parentRule" => Ok(Value::new_null(ctx.clone())),
-        // Not properties: what promises, JSON and primitive conversion look up.
-        "then" | "toJSON" | "constructor" | "valueOf" => undefined(ctx),
         _ => match name.parse::<usize>() {
-            Ok(i) => computed_item(ctx, node, pseudo, empty, i),
-            Err(_) => match computed_lookup(ctx, node, pseudo, empty, &computed_css_name(&name))? {
-                Some(v) => string(ctx, &v),
+            Ok(i) => computed_item(ctx, &v, i),
+            Err(_) => match computed_lookup(ctx, &v, &computed_css_name(&name))? {
+                Some(value) => string(ctx, &value),
                 None => undefined(ctx),
             },
         },
@@ -500,27 +541,16 @@ fn computed_get<'js>(
 }
 
 /// The `i`th name, or `undefined` past the end.
-fn computed_item<'js>(
-    ctx: &Ctx<'js>,
-    node: NodeHandle,
-    pseudo: Option<Pseudo>,
-    empty: bool,
-    i: usize,
-) -> Result<Value<'js>> {
-    if empty {
+fn computed_item<'js>(ctx: &Ctx<'js>, v: &View, i: usize) -> Result<Value<'js>> {
+    if v.empty {
         return undefined(ctx);
     }
-    let name = bind::dom(ctx, |cx| cx.dom.computed_name(node, pseudo, i))?;
+    let (node, pseudo) = (v.node, v.pseudo);
+    let name = with_style(ctx, v, |cx, c| cx.dom.computed_name(node, pseudo, i, c))?;
     match name {
         Some(n) => string(ctx, &n),
         None => undefined(ctx),
     }
-}
-
-fn computed_this<'js>(this: &Value<'js>) -> Result<(NodeHandle, Option<Pseudo>, bool)> {
-    let c = Class::<View>::from_value(this)?;
-    let v = c.borrow();
-    Ok((v.node, v.pseudo, v.empty))
 }
 
 pub(crate) fn computed_get_property<'js>(
@@ -528,9 +558,19 @@ pub(crate) fn computed_get_property<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let (node, pseudo, empty) = computed_this(this)?;
-    let v = computed_lookup(ctx, node, pseudo, empty, &args.string(0)?)?;
+    let c = Class::<View>::from_value(this)?;
+    let v = computed_lookup(ctx, &c.borrow(), &args.string(0)?)?;
     string(ctx, &v.unwrap_or_default())
+}
+
+pub(crate) fn computed_has_own_property<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let c = Class::<View>::from_value(this)?;
+    let has = computed_has_own(ctx, &c.borrow(), &args.string(0)?)?;
+    Ok(Value::new_bool(ctx.clone(), has))
 }
 
 pub(crate) fn computed_item_method<'js>(
@@ -538,11 +578,11 @@ pub(crate) fn computed_item_method<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let (node, pseudo, empty) = computed_this(this)?;
+    let c = Class::<View>::from_value(this)?;
     // WebIDL `unsigned long`: NaN, undefined and non-numbers are 0, the rest wraps modulo 2^32.
     let n = args.number(0)?.filter(|n| n.is_finite()).unwrap_or(0.0);
     let i = (n.trunc().rem_euclid(4_294_967_296.0)) as usize;
-    let v = computed_item(ctx, node, pseudo, empty, i)?;
+    let v = computed_item(ctx, &c.borrow(), i)?;
     // Past the end the method gives `""` (an indexed read gives `undefined`).
     match v.is_undefined() {
         true => string(ctx, ""),

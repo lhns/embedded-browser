@@ -106,15 +106,21 @@ unloaded; they are real now too (below).
   custom properties from the inherited and non-inherited maps, `transform` as `matrix()` or
   `matrix3d()`); shorthands serialise from their longhands. `width`/`height` of a rendered box
   and percentage or `auto` margins and paddings are the last layout's used values, except a
-  definite px `width`/`height` written since that layout, which is read back as written.
+  definite px `width`/`height` written since that layout (layout damage pending), which is read
+  back as written.
   Members are the real properties only (`cs.fooBar` is `undefined`, `getPropertyValue('fooBar')`
   is `""`); a custom property is read by its exact name. An element inside `display: none` is
   resolved on demand (nothing is stored); a pseudo-element with no box (`::before` without
   `content`) has the initial values and what it inherits (`content: none`); detached elements
-  and other pseudo-elements give empty values (length 0). `length`/`item(i)` list Stylo's
-  longhands, then the custom properties, indexed without building the list; `item` converts its
-  argument as an `unsigned long`. Gaps: `top`/`left`... stay the computed value (no used px for
-  `%`/`auto`), a missing pseudo-element's style ignores `::placeholder` rules that target the
+  and other pseudo-elements give empty values (length 0). Such an on-demand cascade is kept by
+  its object (about 2 KB, counted on the JS meter and released with the object) and dropped at
+  the next write or host call. `length`/`item(i)` list Stylo's longhands, then the custom
+  properties that have a value; the custom names are listed once per object and generation
+  (Stylo reaches the i-th only by walking), so a loop over `item` is linear. `item` converts its
+  argument as an `unsigned long`. Members that are not properties fall through to the methods
+  and `Object.prototype` (`hasOwnProperty`, `toString`); `'--x' in cs` is true when set. Gaps: `top`/`left`... stay the computed value (no used px for
+  `%`/`auto`), a px `width` written in the same call is read as written where `max-width` or a
+  flex item would clamp it, a missing pseudo-element's style ignores `::placeholder` rules that target the
   element, and a used value is a frame old. Writes throw `NoModificationAllowedError`.
 - **Pacing and safety of the observers:** checks come at most once per frame (16 ms of the
   engine clock), so callbacks that keep resizing what they observe cannot spin the CPU. A
