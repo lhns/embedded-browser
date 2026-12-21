@@ -423,6 +423,38 @@ fn s1_stuck_bytes_plus_small_growth() {
     assert!(model::page_bytes() <= budget(), "at rest the page fits");
 }
 
+/// Live JS bytes the runtime holds before the page's scripts start are in `made` and in the
+/// reading: they take the page's room as stuck bytes would, so the page is cut where 3 MB of
+/// stuck bytes cut it, and fits with its paint at rest.
+#[test]
+fn live_js_bytes_before_the_scripts_start_take_the_pages_room() {
+    let mut html = String::from("<!doctype html><body>");
+    fill_rows(&mut html, 0, rows_for(6 * MB));
+    let url = write_page("js-before-start", &html);
+    // The reference: 3 MB the tree does not hold, after the base.
+    let mut a = Browser::new(config(), FileNet::default());
+    a.load(&url);
+    model::set_rust(3 * MB);
+    settle(&mut a);
+    let stuck = shown_rows(&a);
+    // The same 3 MB held by the runtime, which the meter counts; the page has no scripts, so
+    // they never start.
+    let host = Host::default();
+    let meter = host.meter.clone();
+    let mut b = Browser::new(config(), FileNet::default()).with_scripts(host);
+    b.load(&url);
+    model::set_rust(3 * MB);
+    meter.set_used(3 * MB);
+    settle(&mut b);
+    assert!(!b.engine.scripts_running());
+    assert!(stuck < rows_for(6 * MB), "the stuck bytes cost content");
+    assert_eq!(shown_rows(&b), stuck);
+    assert!(
+        model::page_bytes() + engine::HEADROOM <= budget(),
+        "the page and its paint fit at rest"
+    );
+}
+
 /// S2: one early element whose layout is 3 MB where the estimate says almost nothing. The page
 /// is cut once the layout shows it, to leave room beside it for its paint (as much again), and
 /// the paint that follows takes no more content.

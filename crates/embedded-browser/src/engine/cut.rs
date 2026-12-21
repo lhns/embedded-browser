@@ -249,8 +249,10 @@ impl Engine {
         // The measured check (ADR 0030): the layout must fit beside what the page holds besides
         // it (its bytes, `under` as of the last settled reading) and the room for its paint,
         // within `page_heap` (`measured_budget`). Bytes against bytes: the estimate's reserves
-        // and slack bind its own budget above, and are not taken a second time here.
-        let others = self.rules + self.images + charge + js_live + connections;
+        // and slack bind its own budget above, and are not taken a second time here. The live
+        // JS bytes count whether or not the scripts started, as in `made`: bytes the runtime
+        // holds before then are in the reading too.
+        let others = self.rules + self.images + charge + self.meter.used() + connections;
         let measured_budget = reading
             .as_ref()
             .map(|r| self.heap.budget(page_heap, r, others));
