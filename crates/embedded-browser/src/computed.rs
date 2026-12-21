@@ -75,8 +75,8 @@ pub fn style_cascades() -> usize {
     CASCADES.with(|c| c.get())
 }
 
-/// The style of an element or of its `::before`/`::after`; `None` without one: not an element,
-/// not in the document, or an unsupported pseudo-element is the caller's (`pseudo`).
+/// The style of an element or of its `::before`/`::after` (`pseudo`); `None` without one: not
+/// an element, or not in the document.
 ///
 /// An element inside `display: none` has no stored style: it is resolved on demand (Blitz's
 /// `resolve_undisplayed_style` stores nothing). A pseudo-element with no box is what a browser
@@ -154,7 +154,8 @@ fn px(v: f32) -> String {
     CSSPixelLength::new(v).to_css_string()
 }
 
-/// A plain length such as `12px`, `0px` or `1.5px`.
+/// A plain length such as `12px`, `0px` or `1.5px`. It reads Stylo's serialisation, which
+/// never writes an exponent.
 fn is_px(s: &str) -> bool {
     s.strip_suffix("px").is_some_and(|n| {
         !n.is_empty()
@@ -171,6 +172,20 @@ enum Side {
     Left,
 }
 
+/// The four sides of `padding` and `margin`, top first, clockwise.
+const PADDING: [LonghandId; 4] = [
+    LonghandId::PaddingTop,
+    LonghandId::PaddingRight,
+    LonghandId::PaddingBottom,
+    LonghandId::PaddingLeft,
+];
+const MARGIN: [LonghandId; 4] = [
+    LonghandId::MarginTop,
+    LonghandId::MarginRight,
+    LonghandId::MarginBottom,
+    LonghandId::MarginLeft,
+];
+
 /// The resolved value of one longhand, with used values where they apply.
 fn longhand(
     doc: &BaseDocument,
@@ -181,7 +196,7 @@ fn longhand(
 ) -> String {
     let resolved = || style.computed_value_to_string(PropertyDeclarationId::Longhand(id));
     let phys = id.to_physical(style.writing_mode);
-    let side = |t, r, b, l| match phys {
+    let side = |[t, r, b, l]: [LonghandId; 4]| match phys {
         p if p == t => Some(Side::Top),
         p if p == r => Some(Side::Right),
         p if p == b => Some(Side::Bottom),
@@ -196,7 +211,8 @@ fn longhand(
     if let LonghandId::Width | LonghandId::Height = phys {
         let Some(b) = used() else { return resolved() };
         // A restyle the last layout has not seen (layout damage is still on the node, as after a
-        // write in this call; repaint-only damage leaves the size alone): a definite length is the new value, the layout's is stale.
+        // write in this call; repaint-only damage leaves the size alone): a definite length is
+        // the new value, the layout's is stale.
         let fresh = b
             .damage()
             .is_some_and(|d| d.contains(RestyleDamage::RELAYOUT));
@@ -227,18 +243,8 @@ fn longhand(
     if phys == LonghandId::Transform {
         return transform(doc, node, pseudo, style).unwrap_or_else(resolved);
     }
-    let padding = side(
-        LonghandId::PaddingTop,
-        LonghandId::PaddingRight,
-        LonghandId::PaddingBottom,
-        LonghandId::PaddingLeft,
-    );
-    let margin = side(
-        LonghandId::MarginTop,
-        LonghandId::MarginRight,
-        LonghandId::MarginBottom,
-        LonghandId::MarginLeft,
-    );
+    let padding = side(PADDING);
+    let margin = side(MARGIN);
     let s = resolved();
     if is_px(&s) {
         return s;
@@ -325,18 +331,8 @@ fn shorthand(
 ) -> String {
     // `padding` and `margin` carry used values; the rest are as Stylo resolves them.
     let sides = match id {
-        ShorthandId::Padding => Some([
-            LonghandId::PaddingTop,
-            LonghandId::PaddingRight,
-            LonghandId::PaddingBottom,
-            LonghandId::PaddingLeft,
-        ]),
-        ShorthandId::Margin => Some([
-            LonghandId::MarginTop,
-            LonghandId::MarginRight,
-            LonghandId::MarginBottom,
-            LonghandId::MarginLeft,
-        ]),
+        ShorthandId::Padding => Some(PADDING),
+        ShorthandId::Margin => Some(MARGIN),
         _ => None,
     };
     if let Some(sides) = sides {
@@ -378,17 +374,22 @@ pub(crate) fn value(
     cache: &mut StyleCache,
     generation: u64,
 ) -> Option<String> {
-    if !is_property(name) {
-        return None;
-    }
+    // Parsed once: a custom property's name, or a standard property's id.
+    let parsed = match name.starts_with("--") {
+        true => Err(style::Atom::from(
+            style::custom_properties::parse_name(name).ok()?,
+        )),
+        false => Ok(PropertyId::parse_enabled_for_all_content(&name.to_ascii_lowercase()).ok()?),
+    };
     let Some(style) = style_of(doc, node, pseudo, cache, generation) else {
         return Some(String::new());
     };
-    if name.starts_with("--") {
-        let n = style::Atom::from(style::custom_properties::parse_name(name).ok()?);
-        return Some(style.computed_value_to_string(PropertyDeclarationId::Custom(&n)));
-    }
-    let id = PropertyId::parse_enabled_for_all_content(&name.to_ascii_lowercase()).ok()?;
+    let id = match parsed {
+        Ok(id) => id,
+        Err(n) => {
+            return Some(style.computed_value_to_string(PropertyDeclarationId::Custom(&n)));
+        }
+    };
     Some(match id.as_shorthand() {
         Ok(sh) => shorthand(doc, node, pseudo, &style, sh),
         Err(PropertyDeclarationId::Longhand(l)) => longhand(doc, node, pseudo, &style, l),
