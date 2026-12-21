@@ -9,10 +9,10 @@
 //! - **Rust bytes off the tree**: a static (a cache, a transient) the tests move;
 //! - **C bytes**: a static (Wi-Fi, TLS) the tests move.
 //!
-//! [`config`] is the one place that decides where each part goes: ESP-IDF's total is all three
-//! (the reading of ADR 0026); the engine's own bytes are the first two, and the C bytes reach
-//! only the alarm (ADR 0030). The tests assert only what a page shows (rows, the cut note,
-//! paints, script room and refusals, resolves), so they run against either.
+//! [`config`] is the one place that decides where each part goes: the engine's own bytes are
+//! the first two, and the C bytes reach only the alarm (ADR 0030). The tests assert only what a
+//! page shows (rows, the cut note, paints, script room and refusals, resolves), so they do not
+//! depend on that split.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;

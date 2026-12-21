@@ -1,6 +1,6 @@
 # The measured check, redesigned: the engine's own bytes against what it made
 
-Status: proposal, for review before any code (fourth revision, after the third design review; the allocator's cost measured). Date: 2026-12-09. Builds on ADR 0026 and its amendment of 2026-12-09 (#170).
+Status: built in #172 as ADR 0030 (fourth revision, after the third design review; the allocator's cost measured). Date: 2026-12-09. Builds on ADR 0026 and its amendment of 2026-12-09 (#170).
 
 ## Why
 
@@ -138,11 +138,7 @@ Branch `alloc-count-bench` (draft PR #171, not for merge): `boards/count_alloc.r
 
 ## Order
 
-1. The scenario suite against main and against #170: record which pass.
-2. The allocator's cost: done (above).
-3. The QuickJS cancellation gate and the holders' reports, in `tools/measure`.
-4. An ADR superseding the reading part of ADR 0026 and `cut_at`, once the owner has seen this.
-5. The candidate behind the suite, then heap-cap, the page-gap gate and the HA floors.
+Done, in this order (#172): the scenario suite against main and #170 (recorded); the allocator's cost (above); the QuickJS cancellation gate and the holders' reports in `tools/measure`; ADR 0030 superseding the reading part of ADR 0026 and `cut_at`; then the build behind the suite, heap-cap, the page-gap gate and the HA floors.
 
 ## Built (ADR 0030): figures measured on the host
 
