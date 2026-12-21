@@ -516,11 +516,14 @@ impl Engine {
         // refused script write): a burst of refused keystrokes does not collect at each.
         if self.js.ran {
             let used = self.meter.used();
-            let due = self.typing_gc_at.is_none_or(|at| {
-                let at = at.min(used);
-                self.typing_gc_at = Some(at);
-                used >= at + crate::js_slack(at) / 2
-            });
+            let due = match self.typing_gc_at {
+                None => true,
+                Some(at) => {
+                    let at = at.min(used);
+                    self.typing_gc_at = Some(at);
+                    used >= at + crate::js_slack(at) / 2
+                }
+            };
             if due {
                 host.gc();
                 self.typing_gc_at = Some(self.meter.used());

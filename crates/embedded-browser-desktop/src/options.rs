@@ -219,7 +219,7 @@ impl DataDir {
             .ok()?;
         if lock.try_lock().is_err() {
             eprintln!(
-                "warning: another eb-desktop uses {}; this one keeps no store (cache and                  storage in RAM only)",
+                "warning: another eb-desktop uses {}; this one keeps no store (cache and storage in RAM only)",
                 dir.display()
             );
             return None;

@@ -252,7 +252,7 @@ struct App<P: WindowPixel> {
     /// When the document of the load in progress arrived.
     document_at: Option<Instant>,
     /// The data folder, locked while this process uses its store.
-    data_lock: std::cell::RefCell<Option<options::DataDir>>,
+    data_lock: Option<options::DataDir>,
     /// `--screenshot` wrote its file: quit.
     screenshot_taken: bool,
     exit_code: i32,
@@ -284,7 +284,7 @@ impl<P: WindowPixel> App<P> {
             loaded_at: None,
             document_at: None,
             screenshot_taken: false,
-            data_lock: std::cell::RefCell::new(None),
+            data_lock: None,
             exit_code: 0,
         }
     }
@@ -313,7 +313,7 @@ impl<P: WindowPixel> App<P> {
         };
     }
 
-    fn make_page(&self) -> Page<P> {
+    fn make_page(&mut self) -> Page<P> {
         let mut config = self.opts.config(self.size.0, self.page_height());
         // Responsive images at ratio 1 (`Config::default`): the page is rasterized at scale 1
         // and each pixel drawn zoom x zoom, so a 2x candidate would cost more and look the
@@ -334,7 +334,7 @@ impl<P: WindowPixel> App<P> {
                 // One file per entry (ADR 0024's SD tier on a PC disk).
                 let folder = FolderStore::new(dir.store(), self.opts.cache_mb << 20)
                     .with_max_entries(STORE_ENTRIES);
-                *self.data_lock.borrow_mut() = Some(dir);
+                self.data_lock = Some(dir);
                 TieredStore::new(vec![Box::new(folder)])
             }
             None => TieredStore::new(vec![]),
@@ -345,15 +345,12 @@ impl<P: WindowPixel> App<P> {
         // The measured-bytes check of the page budget (ADR 0030), on the counted heap. The
         // toolbar's browser has none: its page is a few nodes.
         config.heap = Some(heap::hooks());
-        let census = self
-            .opts
-            .image_report
-            .then(|| Census::new(config.limits.clone()));
+        let limits = config.limits.clone();
+        let census = self.opts.image_report.then(|| Census::new(limits.clone()));
         let browser = Browser::with_store(config, DesktopNet::new(net, census), store);
         #[cfg(feature = "js")]
         let browser = {
-            let limits = &browser_limits(&self.opts, self.size.0, self.page_height());
-            let mut host = embedded_browser_js::HostOptions::large_sites(limits);
+            let mut host = embedded_browser_js::HostOptions::large_sites(&limits);
             // A desktop window must stay responsive: shorter than the panel preset.
             host.script_ms = 10_000;
             host.callback_ms = 1_000;
@@ -374,6 +371,11 @@ impl<P: WindowPixel> App<P> {
         } else {
             page.navigate(url);
         }
+        self.mark_loading();
+    }
+
+    /// A load started: `--screenshot` waits for it.
+    fn mark_loading(&mut self) {
         self.loading = true;
         self.loaded_at = None;
     }
@@ -385,23 +387,19 @@ impl<P: WindowPixel> App<P> {
         match command {
             Command::Back => {
                 if page.back() {
-                    self.loading = true;
+                    self.mark_loading();
                 }
             }
             Command::Forward => {
                 if page.forward() {
-                    self.loading = true;
+                    self.mark_loading();
                 }
             }
             Command::ReloadOrStop if self.loading => {
                 page.stop();
                 self.loading = false;
             }
-            Command::ReloadOrStop => {
-                if page.reload() {
-                    self.loading = true;
-                }
-            }
+            Command::ReloadOrStop => self.reload(),
             Command::Go(text) => {
                 if let Some(toolbar) = self.toolbar.as_mut() {
                     toolbar.blur();
@@ -416,8 +414,7 @@ impl<P: WindowPixel> App<P> {
     /// F5 and Ctrl+R: reload, also while loading (Escape and the button stop).
     fn reload(&mut self) {
         if self.page.as_mut().is_some_and(Page::reload) {
-            self.loading = true;
-            self.loaded_at = None;
+            self.mark_loading();
         }
     }
 
@@ -578,9 +575,7 @@ impl<P: WindowPixel> App<P> {
                 }
             }
         }
-        if self
-            .loaded_at
-            .is_some_and(|t| t.elapsed() >= Duration::from_millis(self.opts.wait_ms))
+        if screenshot_due(&self.opts, self.loaded_at)
             && let Some(out) = self.opts.screenshot.clone()
         {
             let logical: &[u32] = if zoom == 1 { &buf } else { &self.frame };
@@ -605,13 +600,13 @@ impl<P: WindowPixel> App<P> {
                 }
                 println!("heap peak {} bytes", heap::peak());
             }
-            self.exit_code = match page.load_status() {
-                LoadStatus::Loaded if self.exit_code == 0 => 0,
+            match page.load_status() {
+                LoadStatus::Loaded => {}
                 other => {
                     eprintln!("error: the page did not load: {other:?}");
-                    1
+                    self.exit_code = 1;
                 }
-            };
+            }
         }
         if rects.is_empty() && !fresh {
             return;
@@ -695,10 +690,8 @@ impl<P: WindowPixel> App<P> {
                     self.focused_key(Key::Char(ch.to_ascii_lowercase()));
                 }
             }
-            WKey::Named(named) if in_field && editing_key(*named).is_some() => {
-                if let Some(k) = editing_key(*named) {
-                    self.focused_key(k);
-                }
+            WKey::Named(named) if in_field && let Some(k) = editing_key(*named) => {
+                self.focused_key(k);
             }
             WKey::Named(named) if !in_field => self.scroll_key(*named),
             _ if !ctrl && (!alt || in_field) => {
@@ -841,9 +834,11 @@ const LOAD_TAIL: Duration = Duration::from_secs(10);
 /// "Store"), so the bound is for start-up time, not RAM (16 bytes of index a file).
 const STORE_ENTRIES: usize = 4096;
 
-#[cfg(feature = "js")]
-fn browser_limits(opts: &Options, w: u16, h: u16) -> embedded_browser::Limits {
-    opts.config(w, h).limits
+/// `--screenshot` is set and the page has been in for `--wait`. (Not a method: `draw` holds
+/// borrows of the app's fields.)
+fn screenshot_due(opts: &Options, loaded_at: Option<Instant>) -> bool {
+    opts.screenshot.is_some()
+        && loaded_at.is_some_and(|t| t.elapsed() >= Duration::from_millis(opts.wait_ms))
 }
 
 /// The window's cursor for a page's; `None` hides it (CSS `cursor: none`).
@@ -1076,10 +1071,7 @@ impl<P: WindowPixel> ApplicationHandler<Wake> for App<P> {
         if let Some(t) = self.toolbar.as_mut() {
             draw |= t.tick();
         }
-        let screenshot_due = self.opts.screenshot.is_some()
-            && self
-                .loaded_at
-                .is_some_and(|t| t.elapsed() >= Duration::from_millis(self.opts.wait_ms));
+        let screenshot_due = screenshot_due(&self.opts, self.loaded_at);
         if (draw || self.loading || self.bar_shown || screenshot_due)
             && let Some(s) = self.surface.as_ref()
         {
