@@ -124,6 +124,15 @@ fn style_get_property_value_lowercases_standard_names_only() {
 }
 
 #[test]
+fn style_get_property_value_reads_a_declared_non_ascii_custom_property() {
+    let mut p = Page::open("<div id=a style='--café:1'></div><script>0</script>");
+    let got = p.run(
+        "console.log('[' + document.getElementById('a').style.getPropertyValue('--café') + ']')",
+    );
+    assert_eq!(got, ["[1]"], "{:?}", p.lines());
+}
+
+#[test]
 fn idle_deadline_ignores_a_patched_performance_now() {
     let mut p = Page::open("<script>0</script>");
     p.run(

@@ -749,8 +749,15 @@ pub(crate) fn style_get_property<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let node = view_node(this)?;
-    let Some(name) = style_name(&args.string(0)?) else {
-        return string(ctx, "");
+    // A custom property is looked up as written: a declaration may name one that `setProperty`
+    // would refuse (`style="--café:1"`), and reading it must still work.
+    let raw = args.string(0)?;
+    let name = match raw.starts_with("--") {
+        true => raw,
+        false => match style_name(&raw) {
+            Some(n) => n,
+            None => return string(ctx, ""),
+        },
     };
     let v = bind::dom(ctx, |cx| {
         cx.dom.style_property(node, &name).unwrap_or_default()
