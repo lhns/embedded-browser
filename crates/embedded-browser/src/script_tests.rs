@@ -3467,7 +3467,7 @@ mod shadow {
     }
 }
 
-// ---- the measured check's review fixes (ADR 0026) ----
+// ---- the measured check's review fixes (ADR 0026, 0030) ----
 
 #[test]
 fn a_typing_burst_after_a_delete_is_recounted_before_it_is_refused() {

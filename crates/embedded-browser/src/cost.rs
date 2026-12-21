@@ -1081,12 +1081,16 @@ pub(crate) fn fresh_anon(doc: &BaseDocument, root: NodeId) -> usize {
 /// A detached node: the unit plus the parse bound's text weight per byte of its text and
 /// attributes.
 pub(crate) fn detached_cost(node: &Node) -> usize {
-    let text = node.text_data().map_or(0, |t| t.content.len())
-        + match &node.data {
-            NodeData::Comment { contents } => contents.len(),
-            _ => 0,
-        };
+    let text = node.text_data().map_or(0, |t| t.content.len()) + comment_bytes(node);
     node_unit(node) + PARSE_TEXT * (text + crate::dom::attr_bytes(node))
+}
+
+/// The bytes of a comment node's text (0 for any other node).
+pub(crate) fn comment_bytes(node: &Node) -> usize {
+    match &node.data {
+        NodeData::Comment { contents } => contents.len(),
+        _ => 0,
+    }
 }
 
 /// A shadow root's charge when it is made, before the node: its out-of-line state and styles

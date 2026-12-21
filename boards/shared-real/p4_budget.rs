@@ -15,7 +15,7 @@
 //! | **free for the engine at boot** | **29.39** |
 //! | strip cache at `STRIP_MARGIN` 0 (`Config::strip_cache_bytes`) | −1.25 |
 //! | on-screen keyboard while shown (1024x240 RGB565 and a row) | −0.47 |
-//! | engine's fixed part outside `page_heap` (0.40 on wasm32; ADR 0026: 0.50) | −0.50 |
+//! | engine's fixed part outside `page_heap` (0.40 on wasm32; `DOC_FIXED` 0.50, ADR 0030) | −0.50 |
 //! | **left for `page_heap`** | **27.17** |
 //! | margin: per-block cost and some of TLSF's holes (see below) | −1.17 |
 //! | **`PAGE_HEAP`** | **26.00** |

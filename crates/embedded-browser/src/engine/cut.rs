@@ -23,7 +23,7 @@ pub const CUT_SHORT_ID: &str = "embedded-browser-cut-short";
 /// is laid out or drawn, and the panel keeps its last frame.
 const CUT_WAIT_MS: f64 = 2000.0;
 
-/// Cuts and layouts at most after one layout that the measured bytes find over (ADR 0026).
+/// Cuts and layouts at most after one layout that the measured bytes find over (ADR 0030).
 const MEASURED_ROUNDS: usize = 4;
 
 /// What cutting a styled page needs from its parse (docs/m1/truncate.md).
@@ -341,8 +341,9 @@ impl Engine {
         let mut note = parse_stopped.map(Some);
         if let (Some(_), Some(r)) = (&at, &reading)
             && r.under > 0
+            && (loss || alarm_rise > 0)
         {
-            // Logged once per cut it makes.
+            // Logged once per cut the measured layer made, not for one the estimate's budget did.
             self.logs.push(LogLine::new(
                 LogLevel::Warn,
                 format!(
@@ -455,7 +456,7 @@ fn cut_short_note(doc: &mut BaseDocument, parsed: Option<usize>, total: Option<u
         return;
     };
     let mut m = doc.mutate();
-    let style = "clear:both;margin:16px;padding:8px;border-top:1px solid #999;                 color:#555;font:14px sans-serif";
+    let style = "clear:both;margin:16px;padding:8px;border-top:1px solid #999; color:#555;font:14px sans-serif";
     let attr = |name: &str, value: String| Attribute {
         name: QualName::new(None, ns!(), name.into()),
         value,
