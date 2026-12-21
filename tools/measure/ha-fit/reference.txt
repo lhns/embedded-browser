@@ -5,3 +5,4 @@
 # left, Summaries right, two section columns); the numbers before getComputedStyle was resolved
 # (hidden 2851, boxes 694 at 125) came from the sections view's NaN fallback.
 states=125 shadow=1 hidden=2837 boxes=697 layout=288,403,517,542,656
+states=500 shadow=1 hidden=3101 boxes=733 layout=288,403,517,542,656

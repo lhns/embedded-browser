@@ -906,6 +906,9 @@ fn passes(r: &str, oracle: &str) -> Result<(), String> {
         "nodes",
         "http_miss",
         "ws_unknown",
+        "hidden",
+        "boxes",
+        "layout",
     ] {
         if f(r, k) != f(oracle, k) {
             return Err(format!("{k} {} != {}", f(r, k), f(oracle, k)));
