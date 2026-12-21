@@ -260,7 +260,10 @@ jobs:
         env:
           EB_SOAK: day
         shell: bash
-        run: cargo test -p embedded-browser-js --release soak -- --nocapture --test-threads=1 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+        # A gate that ran no test must not pass: the soak tests renamed or cfg'd off would be green.
+        run: |
+          cargo test -p embedded-browser-js --release soak -- --nocapture --test-threads=1 2>&1 | tee -a soak.log "$GITHUB_STEP_SUMMARY"
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed' soak.log
 
   # P4 firmware cross-build in the Docker image (ADR 0006) and the app image size gate.
   cross-p4:
@@ -325,15 +328,6 @@ jobs:
         run: |
           EB_QEMU_IMAGE=eb-p4-build:ci JS=1 SPEED=1 ICOUNT=0 TIMEOUT=2400 OUT_DIR="$PWD/out/qemu-p4-js" \
             scripts/qemu-p4-hello-blitz.sh "$PWD/out/qemu/p4-function-ev-esp32p4" | tee -a "$GITHUB_STEP_SUMMARY"
-      # Whether the P4 QEMU machine can carry the HTTPS test as the S3's does: it needs a NIC
-      # (the S3 uses open_eth). Informational; QEMU says if the machine does not take the NIC.
-      - name: Does QEMU's esp32p4 machine take a NIC?
-        shell: bash
-        run: |
-          { echo '### P4 QEMU NIC probe'; echo '```'
-            docker run --rm --entrypoint bash eb-p4-build:ci -c \
-              'truncate -s 16M /tmp/f.bin; timeout 10 qemu-system-riscv32 -machine esp32p4 -drive file=/tmp/f.bin,if=mtd,format=raw -nic user,model=open_eth -nographic -serial null -monitor none 2>&1; echo "exit $? (124: ran until the timeout)"; qemu-system-riscv32 -machine esp32p4 -nic model=help 2>&1 | head -20' || true
-            echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
