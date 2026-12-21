@@ -289,6 +289,15 @@ pub enum Loaded {
     Bad,
 }
 
+/// Why [`verify`] gave nothing.
+#[derive(Debug)]
+enum Refused {
+    /// The entry is bad.
+    Bad,
+    /// The meter or the allocator had no room for a buffer: the entry may be fine.
+    NoRoom,
+}
+
 /// The entry for `key`, checked, its head read (charged to `counter` until the caller
 /// discharges it, `Verified::head`); later failures in `reads.failed`.
 pub fn load(
@@ -302,8 +311,9 @@ pub fn load(
         return Loaded::Miss;
     };
     match verify(file, keys, key, reads, counter) {
-        Some(v) => Loaded::Hit(v),
-        None => {
+        Ok(v) => Loaded::Hit(v),
+        Err(Refused::NoRoom) => Loaded::Miss,
+        Err(Refused::Bad) => {
             store.remove(&key.name);
             Loaded::Bad
         }
@@ -330,36 +340,36 @@ fn verify(
     key: &Key,
     reads: &Rc<Reads>,
     counter: &Counter,
-) -> Option<Verified> {
+) -> Result<Verified, Refused> {
     // The fixed part says how long the MAC table is; nothing else is taken from this read:
     // every field below comes from the one read the MAC covers.
     let mut fixed = [0u8; HEADER];
     if !file.read_at(0, &mut fixed) {
-        return None;
+        return Err(Refused::Bad);
     }
     let len = u64::from_le_bytes(fixed[16..24].try_into().unwrap());
     if len == 0 || len > u32::MAX as u64 {
-        return None;
+        return Err(Refused::Bad);
     }
     let n = chunks(len);
     let size = HEADER + n * 8 + MAC128;
     if file.len() != size as u64 + len {
-        return None;
+        return Err(Refused::Bad);
     }
-    let mut header = charged_buf(counter, size)?;
+    let mut header = charged_buf(counter, size).ok_or(Refused::NoRoom)?;
     let checked = verify_header(&mut *file, &mut header, keys, key, n);
     counter.discharge(size);
-    let (head_len, data, len, macs) = checked?;
+    let (head_len, data, len, macs) = checked.ok_or(Refused::Bad)?;
     let mut blob = StoredBlob::new(file, key, keys.k2, data, len, macs, reads);
-    let mut head = charged_buf(counter, head_len as usize)?;
+    let mut head = charged_buf(counter, head_len as usize).ok_or(Refused::NoRoom)?;
     if !blob.read(0, &mut head) {
         // Not a failure of a running page: the caller compiles instead.
         let id = blob.id;
         reads.failed.borrow_mut().retain(|(b, _)| *b != id);
         counter.discharge(head.len());
-        return None;
+        return Err(Refused::Bad);
     }
-    Some(Verified { head, blob })
+    Ok(Verified { head, blob })
 }
 
 /// Reads the header and table into `buf` (sized for `n` chunks) once, checks its MAC and
@@ -440,6 +450,7 @@ pub fn write(
         return None;
     };
     if file.len() != header.len() as u64 + len {
+        store.remove(&key.name);
         return None;
     }
     let data = header.len() as u64;
@@ -604,6 +615,22 @@ pub(crate) mod tests {
             Loaded::Bad
         ));
         assert!(store.0.borrow().get(&name).is_none());
+    }
+
+    #[test]
+    fn a_meter_that_refuses_is_a_miss_and_keeps_the_entry() {
+        let blob = vec![3u8; 3000];
+        let mut store = Mem::default();
+        let reads: Rc<Reads> = Rc::default();
+        write(&mut store, &keys(), &key("s"), &blob, 10, &reads).unwrap();
+        let meter = embedded_browser::JsMeter::default();
+        meter.set_limit(8);
+        let counter = Counter::metered(meter);
+        assert!(matches!(
+            load(&mut store, &keys(), &key("s"), &reads, &counter),
+            Loaded::Miss
+        ));
+        assert!(store.0.borrow().contains_key(&key("s").name));
     }
 
     /// Reads that give one header first and the stored bytes after, as a card changed

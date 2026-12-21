@@ -31,7 +31,8 @@ pub struct FolderStore {
     cap: u64,
     /// Keys with open handles, shared with them.
     pins: Rc<RefCell<Pins>>,
-    index: RefCell<Index>,
+    /// Shared with the pinned handles: the last one of a removed value forgets it.
+    index: Rc<RefCell<Index>>,
     clock: Cell<u32>,
     /// At most this many files: the count is bounded for the RAM of an eviction pass (about 90
     /// bytes a file while it runs) and of the index, whatever the cap and the file sizes.
@@ -121,6 +122,16 @@ struct Pins {
     files: Vec<(String, File)>,
 }
 
+/// Drops `key` from `ix`; the bytes it took (each file rounded to `cluster`).
+fn forget_in(ix: &mut Index, cluster: u64, key: &str) -> u64 {
+    let Some(m) = ix.map.remove(&hash(key)) else {
+        return 0;
+    };
+    let bytes = m.size().div_ceil(cluster) * cluster;
+    ix.total -= bytes;
+    bytes
+}
+
 /// Files kept open for pinned values.
 const OPEN_FILES: usize = 2;
 
@@ -142,7 +153,7 @@ impl FolderStore {
             dir,
             cap: cap_bytes,
             pins: Rc::default(),
-            index: RefCell::default(),
+            index: Rc::default(),
             clock: Cell::new(0),
             scratch: Cell::new(0),
             max_entries: MAX_ENTRIES,
@@ -314,13 +325,7 @@ impl FolderStore {
 
     /// Drops `key` from the index; the bytes it took.
     fn forget(&self, key: &str) -> u64 {
-        let mut ix = self.index.borrow_mut();
-        let Some(m) = ix.map.remove(&hash(key)) else {
-            return 0;
-        };
-        let bytes = self.alloc(m.size());
-        ix.total -= bytes;
-        bytes
+        forget_in(&mut self.index.borrow_mut(), self.cluster, key)
     }
 
     /// Records a file of `key` of `size` bytes and `class`, used now (or, with `None`, as it
@@ -493,6 +498,8 @@ impl BlobStore for FolderStore {
             key: key.to_owned(),
             path,
             pins: self.pins.clone(),
+            index: self.index.clone(),
+            cluster: self.cluster,
         }))
     }
 }
@@ -503,6 +510,8 @@ struct PinnedFile {
     key: String,
     path: PathBuf,
     pins: Rc<RefCell<Pins>>,
+    index: Rc<RefCell<Index>>,
+    cluster: u64,
 }
 
 impl PinnedBlob for PinnedFile {
@@ -552,6 +561,7 @@ impl Drop for PinnedFile {
             pins.files.retain(|(k, _)| *k != self.key);
             if pins.doomed.remove(&self.key) {
                 let _ = fs::remove_file(&self.path);
+                forget_in(&mut self.index.borrow_mut(), self.cluster, &self.key);
             }
         }
     }
@@ -705,6 +715,9 @@ mod tests {
         s.remove("k");
         s.remove("k");
         drop(p);
+        // Forgotten at the drop, not by a later lookup.
+        assert_eq!(s.len(), 0);
+        assert_eq!(s.index.borrow().total, 0);
         assert!(s.get("k").is_none());
         // A new value under the same key outlives a pin of its own.
         s.put("k", b"new", Class::Cache);

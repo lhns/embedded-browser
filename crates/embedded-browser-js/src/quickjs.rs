@@ -342,7 +342,6 @@ impl QuickJs {
     }
 }
 
-/// The raw runtime of `ctx`.
 /// `JSMemoryUsageDetail` in the fork's quickjs.h: the parts of `JS_ComputeMemoryUsage`'s
 /// totals that `JSMemoryUsage` has no field for (`js_func_size` includes the first two,
 /// `memory_used_size` the Map/Set part).
@@ -375,6 +374,7 @@ impl QuickJs {
     }
 }
 
+/// The raw runtime of `ctx`.
 fn raw_rt(ctx: &Context) -> *mut qjs::JSRuntime {
     // SAFETY: a live context.
     ctx.with(|c| unsafe { qjs::JS_GetRuntime(c.as_raw().as_ptr()) })
