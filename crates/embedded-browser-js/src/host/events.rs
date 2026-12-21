@@ -112,14 +112,7 @@ pub(crate) fn new_event<'js>(
 ) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let kind = args.string(0)?;
-    let proto = match target.as_object().map(|t| table::prop(t, "prototype")) {
-        Some(Ok(p)) if p.is_object() => p.into_object(),
-        _ => None,
-    };
-    let proto = match proto {
-        Some(p) => p,
-        None => node::proto(ctx, &s, If::Event)?,
-    };
+    let proto = node::new_target_proto(ctx, &s, target, If::Event)?;
     let init = args.get(1).into_object();
     let flag = |k: &str| -> Result<bool> {
         Ok(match &init {

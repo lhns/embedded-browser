@@ -2,8 +2,8 @@
 //! do nothing, and log their first use per page.
 //!
 //! The stub is one proxy over a constructible native function: calling it, constructing it or
-//! reading any member of it gives the stub again, so `new MutationObserver(cb).observe(el)`
-//! runs. A symbol key or `then` reads as `undefined`, so `instanceof` and `await` behave.
+//! reading any member of it gives the stub again, so `el.animate(keyframes).play()`
+//! and `canvas.getContext('2d').fillRect(...)` run. A symbol key or `then` reads as `undefined`, so `instanceof` and `await` behave.
 
 use rquickjs::{Ctx, Exception, Object, Result, Value, qjs};
 
@@ -99,10 +99,8 @@ pub(crate) fn new_empty<'js>(
     let s = shared(ctx)?;
     log_once(&s, "Blob");
     let o = Object::new(ctx.clone())?;
-    if let Some(Ok(p)) = target.as_object().map(|t| table::prop(t, "prototype"))
-        && let Some(p) = p.as_object()
-    {
-        o.set_prototype(Some(p))?;
+    if let Some(p) = table::target_proto(target) {
+        o.set_prototype(Some(&p))?;
     }
     Ok(o.into_value())
 }

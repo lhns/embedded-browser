@@ -32,14 +32,7 @@ fn utf8<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
 
 /// An instance of `i` for `new.target`: a wrapper without a node, its state in its data.
 fn instance<'js>(ctx: &Ctx<'js>, target: &Value<'js>, i: If) -> Result<Wrapper<'js>> {
-    let proto = match target.as_object().map(|t| table::prop(t, "prototype")) {
-        Some(Ok(p)) if p.is_object() => p.into_object(),
-        _ => None,
-    };
-    let proto = match proto {
-        Some(p) => p,
-        None => node::proto(ctx, &*shared(ctx)?, i)?,
-    };
+    let proto = node::new_target_proto(ctx, &*shared(ctx)?, target, i)?;
     Class::instance_proto(NodeObj::window(), proto)
 }
 

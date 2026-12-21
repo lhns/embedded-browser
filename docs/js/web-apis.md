@@ -179,8 +179,8 @@ unloaded; they are real now too (below).
   its tree is a detached part of the page's (nothing in it renders, and `innerHTML` scripts
   never run, but it shares the page's budget and node limits).
 - `MutationObserver` is inert (above); `IntersectionObserver` ignores ancestors' clipping.
-- Next: a real `MutationObserver` (records from every DOM write, about a week); an inert
-  `createHTMLDocument` (a second document in the core); `ReadableStream`; CSSOM `sheet`.
+- Next: a real `MutationObserver` (records from every DOM write, about a week); a second
+  document in the core, so `createHTMLDocument` is a real one; `ReadableStream`; CSSOM `sheet`.
 
 ## Memory
 

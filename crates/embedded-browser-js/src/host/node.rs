@@ -25,6 +25,7 @@ use rquickjs::{
 
 use super::Shared;
 use super::bind::{self, If};
+use super::table;
 
 pub(crate) type Wrapper<'js> = Class<'js, NodeObj<'js>>;
 
@@ -229,6 +230,20 @@ pub(crate) fn proto<'js>(ctx: &Ctx<'js>, s: &Shared, i: If) -> Result<Object<'js
     let p = s.dom.borrow().protos.borrow().get(i as usize).cloned();
     p.ok_or_else(|| rquickjs::Exception::throw_internal(ctx, "no prototype"))?
         .restore(ctx)
+}
+
+/// The prototype for `new X()` with `new.target` `target`: its own (a subclass's), else the
+/// interface `i`'s.
+pub(crate) fn new_target_proto<'js>(
+    ctx: &Ctx<'js>,
+    s: &Shared,
+    target: &Value<'js>,
+    i: If,
+) -> Result<Object<'js>> {
+    match table::target_proto(target) {
+        Some(p) => Ok(p),
+        None => proto(ctx, s, i),
+    }
 }
 
 /// The interface of a node, from its kind and tag.

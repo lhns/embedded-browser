@@ -232,14 +232,7 @@ fn construct<'js>(
     let Some(f) = args.function(0)? else {
         return Err(Exception::throw_type(ctx, "callback is not a function"));
     };
-    let proto = match target.as_object().map(|t| table::prop(t, "prototype")) {
-        Some(Ok(p)) if p.is_object() => p.into_object(),
-        _ => None,
-    };
-    let proto = match proto {
-        Some(p) => p,
-        None => node::proto(ctx, &s, i)?,
-    };
+    let proto = node::new_target_proto(ctx, &s, target, i)?;
     let o = Class::instance_proto(NodeObj::window(), proto)?;
     let data = events::data(ctx, &o)?;
     let id = {
@@ -288,20 +281,13 @@ fn margin_text(m: &[Len; 4]) -> String {
 pub(crate) fn new_mutation<'js>(
     ctx: &Ctx<'js>,
     target: &Value<'js>,
-    args: &Argv<'_, 'js>,
+    _args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     log_once(&s, "MutationObserver");
-    let proto = match target.as_object().map(|t| table::prop(t, "prototype")) {
-        Some(Ok(p)) if p.is_object() => p.into_object(),
-        _ => None,
-    };
+    let proto = node::new_target_proto(ctx, &s, target, If::MutationObserver)?;
     let o = Object::new(ctx.clone())?;
-    match proto {
-        Some(p) => o.set_prototype(Some(&p))?,
-        None => o.set_prototype(Some(&node::proto(ctx, &s, If::MutationObserver)?))?,
-    }
-    let _ = args;
+    o.set_prototype(Some(&proto))?;
     Ok(o.into_value())
 }
 
