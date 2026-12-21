@@ -32,19 +32,6 @@ impl HeapRegion {
     }
 }
 
-/// Bytes in use over the byte-addressable heaps (internal RAM and PSRAM), C's allocations
-/// included. For reports only: the page's reading is the engine's own Rust bytes
-/// ([`embedded_browser::Config::heap`], ADR 0030), because this total holds Wi-Fi, TLS and other
-/// tasks' bytes too. Constant time: each heap keeps its free count, nothing is walked (unlike
-/// `heap_caps_get_info` or the largest free block).
-pub fn heap_used() -> usize {
-    // SAFETY: plain queries of the allocator's statistics.
-    unsafe {
-        sys::heap_caps_get_total_size(sys::MALLOC_CAP_8BIT)
-            - sys::heap_caps_get_free_size(sys::MALLOC_CAP_8BIT)
-    }
-}
-
 /// [`embedded_browser::Limits::block_cost`] on ESP-IDF's heap: what the allocator adds to each
 /// block beyond its size. TLSF keeps a 4-byte size word in every used block and rounds requests
 /// up to 4 bytes and to its 12-byte minimum block; the average over a page's blocks is about

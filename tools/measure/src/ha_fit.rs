@@ -98,7 +98,7 @@ fn origin(url: &str) -> String {
 fn config(page_heap: usize, m: &[String]) -> Config {
     let mut c = Config {
         keyboard: false,
-        // The board's heap reading, as the devices wire it (ADR 0026).
+        // The board's heap reading, as the devices wire it (ADR 0030: a counting allocator).
         heap: Some(crate::alloc::hooks()),
         ..Config::default()
     };

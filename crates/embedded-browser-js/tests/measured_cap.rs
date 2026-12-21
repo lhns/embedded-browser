@@ -1,8 +1,9 @@
-//! The measured-bytes check under a hard cap (ADR 0026, 0030): a page that keeps adding elements
+//! The measured-bytes check under a hard cap (ADR 0030): a page that keeps adding elements
 //! whose `::before` holds a long string, a shape the page budget's estimate does not charge (a
-//! pseudo-element's content is not counted as text), runs in a heap capped like a device's. Without the check the page
-//! grows past the cap and the allocation failure aborts the process, as it resets the device;
-//! with the board's reading wired in, the page's growth is refused or cut within its budget.
+//! pseudo-element's content is not counted as text), runs in a heap capped like a device's.
+//! Without the check the page grows past the cap and the allocation failure aborts the process,
+//! as it resets the device; with the board's reading wired in, the page's growth is refused or
+//! cut within its budget.
 //!
 //! One test in a binary of its own: the cap is the process's, through its global allocator,
 //! counted on the test's thread only (the engine and QuickJS run on it).
@@ -151,7 +152,7 @@ fn content_the_estimate_does_not_charge_stays_within_a_hard_cap() {
     b.set_clock(clock);
     b.load(URL);
     for i in 0..600 {
-        if std::env::var_os("EB_CAP_TRACE").is_some() && i % 10 == 0 {
+        if trace && i % 10 == 0 {
             eprintln!("tick {i} live {} cap {cap}", heap_used());
         }
         b.tick();
