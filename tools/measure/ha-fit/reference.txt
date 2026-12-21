@@ -1,8 +1,8 @@
 # What the page looks like when it is right, per entity count (`states`) and engine Shadow DOM
 # (`shadow=1`): `hidden` and `boxes` of the layout counts after the run, `layout` the distinct
-# left edges of the cards. `ha-fit-run` compares its result and counts a difference as a problem.
+# `x:width` of the cards that have a box. `ha-fit-run` compares its result and counts a difference as a problem.
 # A key left out is not checked. The values match Chrome's layout of the same dashboard (Areas
 # left, Summaries right, two section columns); the numbers before getComputedStyle was resolved
 # (hidden 2851, boxes 694 at 125) came from the sections view's NaN fallback.
-states=125 shadow=1 hidden=2837 boxes=697 layout=288,403,517,542,656
-states=500 shadow=1 hidden=3101 boxes=733 layout=288,403,517,542,656
+states=125 shadow=1 hidden=2837 boxes=697 layout=288:107,288:246,288:336,288:500,288:700,403:106,517:107,542:246,656:336
+states=500 shadow=1 hidden=3101 boxes=733 layout=288:107,288:164,288:246,288:336,288:500,288:700,403:106,517:107,542:246,656:336
