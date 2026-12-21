@@ -138,6 +138,8 @@ flowchart TB
         js_arena_block_placement["js · ✖ Arena blocks<br/>fill fullest page<br/>first"]
         js_runtime_strings[/"js · ✔ Run-time<br/>strings in page memory"/]
         js_runtime_objects[/"js · ✔ Census of<br/>JavaScript objects"/]
+        eng_show_svg_files["eng · ✔ Show SVG image<br/>files"]
+        eng_measured_check_v2["eng · ✔ Measured check<br/>on engine bytes"]
     end
     subgraph bd_3["Later (blocked or parked)"]
         plat_h1_p4_gate[/"plat · ⛔ First test on<br/>an ESP32-P4 board"/]
@@ -183,9 +185,11 @@ flowchart TB
     plat_one_storage_layer ~~~ js_arena_block_placement
     js_decide_ha_general_features ~~~ js_runtime_strings
     js_decide_ha_general_features ~~~ js_runtime_objects
-    js_arena_block_placement ~~~ plat_h1_p4_gate
-    js_runtime_strings ~~~ plat_h2_s3_gate
-    js_runtime_objects ~~~ plat_h2_s3_gate
+    js_arena_block_placement ~~~ eng_show_svg_files
+    js_runtime_strings ~~~ eng_measured_check_v2
+    js_runtime_objects ~~~ eng_measured_check_v2
+    eng_show_svg_files ~~~ plat_h1_p4_gate
+    eng_measured_check_v2 ~~~ plat_h2_s3_gate
     plat_h1_p4_gate ~~~ plat_m2_p4_firmware
     plat_h2_s3_gate ~~~ plat_m3_s3_firmware
     plat_h2_s3_gate ~~~ js_j2_minimal_dom_apis
@@ -224,7 +228,7 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design,js_decide_ha_general_features,js_decide_generic_code_eviction decided
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_blobstore_http_cache,eng_shadow_dom_upstream,ci_gate_engine_and_device_heap,eng_truncate_page,eng_net_safety,plat_firmware_as_shipped,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_store,js_intl_native,js_ha_fit_yardstick,js_runtime_strings,plat_one_storage_layer,js_function_record,js_runtime_objects unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_blobstore_http_cache,eng_shadow_dom_upstream,ci_gate_engine_and_device_heap,eng_truncate_page,eng_net_safety,plat_firmware_as_shipped,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_store,js_intl_native,js_ha_fit_yardstick,js_runtime_strings,plat_one_storage_layer,js_function_record,js_runtime_objects,eng_show_svg_files,eng_measured_check_v2 unrated
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,js_j2_minimal_dom_apis blocked
     class js_engine_bakeoff,js_j2_quickjs_host mixed
     class js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_raster_speed succ
@@ -264,7 +268,10 @@ flowchart TB
 | Show AVIF images | ⏸ parked | AVIF pictures are common on modern sites but their decoders are large, so the flash cost comes first. |
 | Painting needs unestimated scratch | ⚠ open | Drawing a page briefly needs much more memory than the estimate counts. |
 | Estimate too low on some pages | ⚠ open | A larger test found some pages whose real memory use is above the estimate. |
+| Show SVG image files | ✔ done · unrated | An img tag pointing at an .svg file now shows on the desktop and in the simulator; the boards keep it off, with the flash cost measured. |
 | Shrink WebP while decoding | ○ next | Big WebP pictures are shrunk as they are decoded, so memory holds only the small result. |
+| Measured check on engine bytes | ✔ done · unrated | The measured check counts the engine's own allocations instead of reading the whole heap, so other tasks' bytes cannot confuse it. |
+| Skip a strip when memory fails | ○ next | When memory for a drawing strip can't be had, the browser skips that strip instead of crashing. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -329,8 +336,6 @@ flowchart TB
 | Sweep old compiled code at start | ⏸ parked | After a firmware update, compiled code from the old build can stay on flash and crowd out newer code. |
 | Census of JavaScript objects | ✔ done · unrated | Pages create many small objects while they run; this counted what they cost, then shrank each object and dropped empty property arrays. |
 | Remaining object memory designs | ⏸ parked | Four further ways to shrink object memory were ranked and parked because each saves little or costs speed. |
-| Stub style lookup collapses Home Assistant | ⚠ open | Since the observers landed, Home Assistant's dashboard collapses to one column because getComputedStyle is a stub, and that raised its memory floor. |
-| Real getComputedStyle | ▶ in progress | getComputedStyle returns the styles the engine really computed, instead of a stub, so layout code in pages sees true values. |
 | Real MutationObserver | ○ next | Scripts get real change records for DOM writes, as UI libraries expect; today the observer never reports. |
 | Inert documents from createHTMLDocument | ○ next | A document made by script becomes a real second document, not a detached part of the page's tree. |
 | ReadableStream for scripts | ○ next | Next.js App Router pages need ReadableStream for their flight data; it is missing. |
@@ -338,7 +343,6 @@ flowchart TB
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 | Faster self-hosted CI runner | ⏸ parked | Make the self-hosted runner as fast as GitHub's so the repository variable can be flipped. |
 | Flaky HTTPS check in P4 emulator | ⚠ open | One check in the P4 emulator sometimes fails to fetch an HTTPS page, then passes on rerun, which slows every merge. |
-| Yardstick checks Home Assistant's layout | ▶ in progress | The Home Assistant memory yardstick also checks how the dashboard is laid out, so a layout collapse cannot hide behind a lower memory number. |
 | Cleanup pass over #96 to #116 | ○ next | A review-and-fix pass over the last batch of Home Assistant memory work, before the next release. |
 <!-- END GENERATED: plain-words -->
 
@@ -371,6 +375,7 @@ flowchart TB
 - `js-inert-create-html-document`: Inert documents from createHTMLDocument
 - `js-readable-stream`: ReadableStream for scripts
 - `js-cssom-sheet`: CSSOM style sheet access
+- `eng-fallible-strip-alloc`: Skip a strip when memory fails
 
 **docker**
 
@@ -391,8 +396,6 @@ flowchart TB
 **host**
 
 - `js-ha-real-fit`: Home Assistant's frontend fits the P4
-- `js-real-get-computed-style`: Real getComputedStyle
-- `ci-ha-yardstick-layout-check`: Yardstick checks Home Assistant's layout
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -418,7 +421,7 @@ Generated on 2026-12-21.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 107 done, 7 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 110 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -551,7 +554,10 @@ Generated on 2026-12-21.
 - `plat-single-file-store-design`: Single-file store design (✔ done · unrated). Designs a store that keeps all cached files in one pack file, because writing many small files is slow.
   - QEMU reboot check: flash-tier store index survives a reboot (2026-12-09)
 - `eng-show-svg-files`: Show SVG image files (✔ done · unrated). An img tag pointing at an .svg file now shows on the desktop and in the simulator; the boards keep it off, with the flash cost measured.
+- `ci-ha-yardstick-layout-check`: Yardstick checks Home Assistant's layout (✔ done · unrated). The Home Assistant memory yardstick also checks how the dashboard is laid out, so a layout collapse cannot hide behind a lower memory number.
 - `eng-measured-check-v2`: Measured check on engine bytes (✔ done · unrated). The measured check counts the engine's own allocations instead of reading the whole heap, so other tasks' bytes cannot confuse it.
+- `js-defect-stub-computed-style`: Stub style lookup collapses Home Assistant (✔ fixed). Since the observers landed, Home Assistant's dashboard collapses to one column because getComputedStyle is a stub, and that raised its memory floor.
+- `js-real-get-computed-style`: Real getComputedStyle (✔ done · unrated). getComputedStyle returns the styles the engine really computed, instead of a stub, so layout code in pages sees true values.
 
 </details>
 
@@ -631,9 +637,9 @@ Generated on 2026-12-21.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 87 nodes (67 done, 1 in progress, 11 next, 7 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 88 nodes (67 done, 1 in progress, 12 next, 7 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 45 nodes (28 done, 4 next, 11 blocked, 2 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 93 nodes (53 done, 3 in progress, 17 next, 7 blocked, 2 parked, 11 abandoned)
-- [ci - build and test](roadmap/tracks/ci.md): 14 nodes (11 done, 1 in progress, 1 next, 1 parked)
+- [js - JavaScript](roadmap/tracks/js.md): 93 nodes (55 done, 1 in progress, 17 next, 7 blocked, 2 parked, 11 abandoned)
+- [ci - build and test](roadmap/tracks/ci.md): 14 nodes (12 done, 1 next, 1 parked)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (5 done, 1 next)
 <!-- END GENERATED: tracks -->

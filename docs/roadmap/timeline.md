@@ -181,6 +181,8 @@ gantt
     Long property names leak memory :js_defect_long_name_atom_leak, 2026-12-07, 2026-12-07
     Census of JavaScript objects :js_runtime_objects, 2026-12-07, 2026-12-08
     Missing web APIs, measured :js_missing_web_apis, 2026-12-08, 2026-12-09
+    Stub style lookup collapses Home Assist… :js_defect_stub_computed_style, 2026-12-14, 2026-12-21
+    Real getComputedStyle :js_real_get_computed_style, 2026-12-14, 2026-12-21
     section ci - build and test
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27
@@ -194,6 +196,7 @@ gantt
     Measure like the device does :ci_ha_fit_device_build, 2026-12-07, 2026-12-07
     Measure everything together :ci_ha_fit_combined_run, 2026-12-07, 2026-12-07
     Flaky HTTPS check in P4 emulator :ci_defect_flaky_https_p4_qemu, 2026-12-07, 2026-12-21
+    Yardstick checks Home Assistant's layout :ci_ha_yardstick_layout_check, 2026-12-14, 2026-12-21
     section doc - documentation
     Name the project :doc_name_embedded_browser, 2026-11-27, 2026-11-27
     Make the repository public :doc_public_repo, 2026-11-27, 2026-11-27
@@ -202,5 +205,5 @@ gantt
     English first :doc_decide_english_first, 2026-12-03, 2026-12-03
 ```
 
-Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-real-bytes-at-cut`, `eng-image-b1c-photo-speed`, `eng-image-b2-decode-executor`, `eng-stream-a2-full-streaming`, `eng-image-fair-share`, `eng-image-png-gif-scaled`, `eng-net-split-dns`, `eng-ha-layout-gaps`, `eng-defect-blitz-click-wall-clock`, `eng-exp-password-double-tap`, `eng-webp-shrink-decode`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `plat-defect-p4-qemu-alloc-abort`, `plat-epd-e5-s3-qemu`, `plat-epd-e6-fastepd-backend`, `plat-epd-e7-power`, `plat-epd-hardware-gate`, `plat-spi-panel-hardware-check`, `plat-defect-p4-tls-internal-ram`, `plat-p4-psram-ceiling`, `plat-real-firmware-bringup`, `js-defect-s3-gcc-mismatch`, `js-j1-quickjs-on-p4`, `js-gc-pause-on-p4`, `js-defect-noscript-shown`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-minimal-dom-apis`, `js-esphome-p4-handler-time`, `js-store-sd-board`, `js-store-hw-time`, `js-lazy-p4-time`, `js-defect-p4-js-stack`, `js-date-local-time`, `js-intl-flash-trim`, `js-intl-s3`, `js-get-animations`, `js-defect-meter-tlsf-undercount`, `js-shadow-ledger-refit`, `js-intl-listformat-parts`, `js-intl-capped-number-precision`, `js-sweep-old-code`, `js-object-memory-remaining`, `js-defect-stub-computed-style`, `js-real-get-computed-style`, `js-real-mutation-observer`, `js-inert-create-html-document`, `js-readable-stream`, `js-cssom-sheet`, `ci-faster-self-hosted-runner`, `ci-ha-yardstick-layout-check`, `doc-cleanup-pr96-116`
+Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-real-bytes-at-cut`, `eng-image-b1c-photo-speed`, `eng-image-b2-decode-executor`, `eng-stream-a2-full-streaming`, `eng-image-fair-share`, `eng-image-png-gif-scaled`, `eng-net-split-dns`, `eng-ha-layout-gaps`, `eng-defect-blitz-click-wall-clock`, `eng-exp-password-double-tap`, `eng-webp-shrink-decode`, `eng-fallible-strip-alloc`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `plat-defect-p4-qemu-alloc-abort`, `plat-epd-e5-s3-qemu`, `plat-epd-e6-fastepd-backend`, `plat-epd-e7-power`, `plat-epd-hardware-gate`, `plat-spi-panel-hardware-check`, `plat-defect-p4-tls-internal-ram`, `plat-p4-psram-ceiling`, `plat-real-firmware-bringup`, `js-defect-s3-gcc-mismatch`, `js-j1-quickjs-on-p4`, `js-gc-pause-on-p4`, `js-defect-noscript-shown`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-minimal-dom-apis`, `js-esphome-p4-handler-time`, `js-store-sd-board`, `js-store-hw-time`, `js-lazy-p4-time`, `js-defect-p4-js-stack`, `js-date-local-time`, `js-intl-flash-trim`, `js-intl-s3`, `js-get-animations`, `js-defect-meter-tlsf-undercount`, `js-shadow-ledger-refit`, `js-intl-listformat-parts`, `js-intl-capped-number-precision`, `js-sweep-old-code`, `js-object-memory-remaining`, `js-real-mutation-observer`, `js-inert-create-html-document`, `js-readable-stream`, `js-cssom-sheet`, `ci-faster-self-hosted-runner`, `doc-cleanup-pr96-116`
 <!-- END GENERATED: timeline -->

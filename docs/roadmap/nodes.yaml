@@ -4386,9 +4386,9 @@
   start: 2026-12-08
   end: 2026-12-14
   folded: []
-  overview: false
+  overview: true
   plain: "An img tag pointing at an .svg file now shows on the desktop and in the simulator; the boards keep it off, with the flash cost measured."
-  notes: "<img src=x.svg> is undecodable (12-13 per Wikipedia page); the boards only have inline svg-path. Measure the flash and RAM of Blitz SVG; desktop first. Done when: SVG files show on desktop and the board cost is measured. Merged in PR #162: with feature svg, an SVG file goes through Blitz's usvg (an lhns usvg fork builds within a budget; anyrender fork for the filter types), charged 3x its size + 8 KB, and an image over its budget or the ledger's room shows the grey placeholder. Review fixes bounded the XML tree, entities, depth, layers, gradients and paint work (per band, frame time budget, oversize paths stopped). Board cost measured by a commit that turned svg on, then reverted: +869,728 B on p4-function-ev-real, +930,048 B on s3-real, both under 12 MiB. Boards stay off: the owner's call. The desktop crate should turn svg on."
+  notes: "<img src=x.svg> is undecodable (12-13 per Wikipedia page); the boards only have inline svg-path. Measure the flash and RAM of Blitz SVG; desktop first. Done when: SVG files show on desktop and the board cost is measured. Merged in PR #162: with feature svg, an SVG file goes through Blitz's usvg (an lhns usvg fork builds within a budget; anyrender fork for the filter types), charged 3x its size + 8 KB, and an image over its budget or the ledger's room shows the grey placeholder. Review fixes bounded the XML tree, entities, depth, layers, gradients and paint work (per band, frame time budget, oversize paths stopped). Board cost measured by a commit that turned svg on, then reverted: +869,728 B on p4-function-ev-real, +930,048 B on s3-real, both under 12 MiB. Boards stay off: the owner's call. The desktop packages build with svg on (the desktop crate's js feature)."
 
 - id: "js-missing-web-apis"
   title: "Missing web APIs, measured"
@@ -4509,58 +4509,58 @@
   title: "Stub style lookup collapses Home Assistant"
   track: "js"
   kind: "defect"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: ["PR #167"]
+  evidence: ["PR #167", "PR #175"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-missing-web-apis"]
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
+  start: 2026-12-14
+  end: 2026-12-21
   folded: []
   overview: false
   plain: "Since the observers landed, Home Assistant's dashboard collapses to one column because getComputedStyle is a stub, and that raised its memory floor."
-  notes: "Found after PR #167: ResizeObserver plus the stub getComputedStyle collapsed the Home Assistant dashboard to one column and raised the HA floor to 24.5 / 25.5 MB. Qualifies js-missing-web-apis. Fix: js-real-get-computed-style, which is running. Done when: the fix is merged and the dashboard lays out in its columns again."
+  notes: "Found after PR #167: ResizeObserver plus the stub getComputedStyle collapsed the Home Assistant dashboard to one column and raised the HA floor to 24.5 / 25.5 MB. Qualifies js-missing-web-apis. Fixed by PR #175 (js-real-get-computed-style). The bisect found the earlier two-column grid was HA's own fallback for NaN; with real values HA lays out as Chrome does (areas left, summaries as one column right), and the floors are 24.0 / 25.0 MB."
 
 - id: "js-real-get-computed-style"
   title: "Real getComputedStyle"
   track: "js"
   kind: "feature"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: []
+  evidence: ["PR #175"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-missing-web-apis"]
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
+  start: 2026-12-14
+  end: 2026-12-21
   folded: []
   overview: false
   plain: "getComputedStyle returns the styles the engine really computed, instead of a stub, so layout code in pages sees true values."
-  notes: "Running. Fixes js-defect-stub-computed-style. Done when: getComputedStyle reads the engine's computed style, with tests, and the HA dashboard lays out in its columns again with the floors back below 24.5 / 25.5 MB (the target is not yet measured)."
+  notes: "PR #175, after two review rounds. Resolved values from Stylo: standard and custom properties, shorthands, rgb() colours, transform as matrix(), ::before/::after (initial values with content none when missing), display:none descendants styled on demand; style flushed on read, layout not forced (used sizes from the last layout); a live read-only object per call with a per-object cascade cache charged to the JS meter. HA floors 24.0 MB (125 entities) and 25.0 MB (500), down from 24.5 / 25.5 on main; census: no site regressed, six sites no longer hit the stub. Flash +52 KiB (P4) / +55 KiB (S3). Gaps: insets stay computed values, a px size written in the same call ignores max-width or flex clamping, the missing-pseudo style borrows the element's ::placeholder style, and the cascade charge is an estimate."
 
 - id: "ci-ha-yardstick-layout-check"
   title: "Yardstick checks Home Assistant's layout"
   track: "ci"
   kind: "tooling"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: []
+  evidence: ["PR #175"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-ha-fit-yardstick"]
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
+  start: 2026-12-14
+  end: 2026-12-21
   folded: []
   overview: false
   plain: "The Home Assistant memory yardstick also checks how the dashboard is laid out, so a layout collapse cannot hide behind a lower memory number."
-  notes: "Part of the real getComputedStyle work (js-real-get-computed-style). The memory yardstick measured the collapsed one-column page without noticing. Done when: the yardstick fails when the dashboard's layout differs from the expected one."
+  notes: "Part of the real getComputedStyle work (js-real-get-computed-style). The memory yardstick measured the collapsed one-column page without noticing. Merged in PR #175: ha-fit records hidden nodes, boxes and each card's left edge and width, compares them with tools/measure/ha-fit/reference.txt and the uncapped run, and counts a mismatch as a problem; at 500 entities a 24.0 MB cap squeezed the cards and the width check caught it. Configurations with no reference entry (the light-DOM shim) print reference=skipped."
 
 - id: "js-real-mutation-observer"
   title: "Real MutationObserver"
@@ -4653,6 +4653,25 @@
   start: 2026-12-10
   end: 2026-12-21
   folded: []
-  overview: false
+  overview: true
   plain: "The measured check counts the engine's own allocations instead of reading the whole heap, so other tasks' bytes cannot confuse it."
   notes: "PR #172 (ADR 0030), merged 2026-12-21 after a design review over four revisions and three code reviews. A counting global allocator in the boards, desktop and tools/measure; the page's bytes are used minus held and outside bytes; under = real - made; scenario suite S1-S7 fails on main and passes here. HA floors: 25.0 MB at 125 entities and 25.5 MB at 500, the 125-entity step coming from charging the lazy sources' boxes to the JS meter. Open: meter and allocator drift with lazy bodies (bounded at 512 B); board constants (BLOCK_COST, CONNECTION_BYTES, alarm lines) are placeholders until measured on a board. Review rounds added: the render peak minus other threads' holders, paint gate vs agreed headroom (25 % agreement), 16 KB hysteresis, the alarm cut once, a fragmented-PSRAM hold that evicts the strip cache and cuts at most once per page. Open: fallible strip allocation; a cache growing during a layout is double-counted (errs safe)."
+- id: "eng-fallible-strip-alloc"
+  title: "Skip a strip when memory fails"
+  track: "eng"
+  kind: "feature"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["docs/adr/0030"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["eng-measured-check-v2"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "When memory for a drawing strip can't be had, the browser skips that strip instead of crashing."
+  notes: "Open item of ADR 0030 (PR #172): after the fragmented-PSRAM hold lets the paint go, a strip allocation can still fail and Rust aborts. Allocate strips fallibly (try_reserve) and skip the band on failure. Done when: a failing strip allocation skips the band in a test and the board firmware no longer aborts there."
+

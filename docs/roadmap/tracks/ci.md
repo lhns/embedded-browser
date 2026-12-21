@@ -20,9 +20,9 @@ flowchart TB
     ci_ha_fit_device_build["✔ Measure like the<br/>device does"]
     ci_ha_fit_combined_run[/"✔ Measure everything<br/>together"/]
     ci_defect_flaky_https_p4_qemu>"⚠ Flaky HTTPS check in<br/>P4 emulator"]
+    ci_ha_yardstick_layout_check["✔ Yardstick checks<br/>Home Assistant's<br/>layout"]
     ci_js_reload_speed_gate["✔ Store reload speed<br/>test"]
     ci_faster_self_hosted_runner["⏸ Faster self-hosted<br/>CI runner"]
-    ci_ha_yardstick_layout_check["▶ Yardstick checks<br/>Home Assistant's<br/>layout"]
     ci_workspace_skeleton ~~~ ci_emulation_check
     ci_workspace_skeleton ~~~ ci_licence_check
     ci_workspace_skeleton ~~~ ci_gate_engine_and_device_heap
@@ -33,11 +33,11 @@ flowchart TB
     ci_house_pins_and_cache ~~~ ci_ha_fit_device_build
     ci_decide_fork_pr_approval ~~~ ci_ha_fit_combined_run
     ci_self_hosted_runner ~~~ ci_defect_flaky_https_p4_qemu
-    ci_ha_fit_device_build ~~~ ci_js_reload_speed_gate
-    ci_ha_fit_combined_run ~~~ ci_faster_self_hosted_runner
-    ci_defect_flaky_https_p4_qemu ~~~ ci_ha_yardstick_layout_check
-    ci_js_reload_speed_gate ~~~ ci_ha_yardstick_layout_check
-    ci_faster_self_hosted_runner ~~~ ci_ha_yardstick_layout_check
+    ci_ha_fit_device_build ~~~ ci_ha_yardstick_layout_check
+    ci_ha_fit_combined_run ~~~ ci_js_reload_speed_gate
+    ci_defect_flaky_https_p4_qemu ~~~ ci_faster_self_hosted_runner
+    ci_ha_yardstick_layout_check ~~~ ci_faster_self_hosted_runner
+    ci_js_reload_speed_gate ~~~ ci_faster_self_hosted_runner
     ci_workspace_skeleton --> ci_emulation_check
     ci_workspace_skeleton --> ci_licence_check
     ci_licence_check --> ci_house_pins_and_cache
@@ -57,12 +57,11 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class ci_workspace_skeleton,ci_licence_check,ci_gate_engine_and_device_heap,ci_keyboard_heap_gate,ci_house_pins_and_cache,ci_self_hosted_runner,ci_ha_fit_device_build,ci_ha_fit_combined_run,ci_js_reload_speed_gate unrated
+    class ci_workspace_skeleton,ci_licence_check,ci_gate_engine_and_device_heap,ci_keyboard_heap_gate,ci_house_pins_and_cache,ci_self_hosted_runner,ci_ha_fit_device_build,ci_ha_fit_combined_run,ci_ha_yardstick_layout_check,ci_js_reload_speed_gate unrated
     class ci_emulation_check mixed
     class ci_decide_fork_pr_approval decided
     class ci_defect_flaky_https_p4_qemu finding
     class ci_faster_self_hosted_runner parked
-    class ci_ha_yardstick_layout_check inprog
 ```
 <!-- END GENERATED: track-ci -->
 
@@ -84,7 +83,7 @@ flowchart TB
 | `ci-ha-fit-device-build` | Measure like the device does | tooling | host | done | unrated | 2026-12-07 | 2026-12-07 | js-ha-fit-yardstick |  |  | Floors 26 -> 25.5 / 27 -> 26.5 MB; TLSF peak -0.39 / -0.41 MB | PR #142; docs/js/ha-fit.md |
 | `ci-ha-fit-combined-run` | Measure everything together | experiment | host | done | unrated | 2026-12-07 | 2026-12-07 | js-ha-fit-yardstick |  |  | TLSF peak 24.77 / 25.96 MB against summed estimate 24.78 / 25.96 | PR #140; docs/js/ha-fit.md |
 | `ci-defect-flaky-https-p4-qemu` | Flaky HTTPS check in P4 emulator | defect | docker | next | unrated | 2026-12-07 |  |  |  |  |  | PR #143; PR #144; PR #145 |
-| `ci-ha-yardstick-layout-check` | Yardstick checks Home Assistant's layout | tooling | host | in-progress | unrated |  |  | js-ha-fit-yardstick |  |  |  |  |
+| `ci-ha-yardstick-layout-check` | Yardstick checks Home Assistant's layout | tooling | host | done | unrated | 2026-12-14 | 2026-12-21 | js-ha-fit-yardstick |  |  |  | PR #175 |
 
 ### Details per node
 
@@ -103,7 +102,7 @@ flowchart TB
 | `ci-ha-fit-device-build` | Measure like the device does |  | Floors 26 -> 25.5 / 27 -> 26.5 MB; TLSF peak -0.39 / -0.41 MB | The test build that measures memory now compiles the JavaScript engine the way the device does, so its numbers no longer read too high. | The wasm32 yardstick (measure and bench) is built with NDEBUG, as on the P4 and S3: no 8-byte JS_DUMP_LEAKS link on every string. Earlier ha-fit rows were 0.3-0.45 MB too high (found by PR #139's census). Baselines re-stated in docs/js/ha-fit.md: peak 24.45 -> 24.06 (125) and 25.53 -> 25.12 MB (500). Checks hold (nodes 5 996 / 6 170, refused 0, problems 0). The wasm bench segfaults at exit after its last test, on main too; left alone. |  |  |  |  |
 | `ci-ha-fit-combined-run` | Measure everything together |  | TLSF peak 24.77 / 25.96 MB against summed estimate 24.78 / 25.96 | One run with every memory saving switched on at once, to check that the separately measured savings really add up. | Combined P4 configuration on main, 2026-12-07 (store, native Intl, idb, strips, real Shadow DOM), names in the record on and off, 125 and 500 entities, TLSF-priced. Names on, at the floor: peak 24.77 / 25.96 MB; the summed estimate matched within 0.01 MB. Floors 26 / 27.5 MB. Section added to docs/js/ha-fit.md. |  |  |  |  |
 | `ci-defect-flaky-https-p4-qemu` | Flaky HTTPS check in P4 emulator |  |  | One check in the P4 emulator sometimes fails to fetch an HTTPS page, then passes on rerun, which slows every merge. | real-p4's p4-qemu-browser HTTPS step sometimes fails with mbedTLS 'PK verify failed 0x4380' (an image without JS). It hit PR #143, PR #144 twice and PR #145 once; every rerun passed. Done when: the cause is found and the step is reliable. |  |  |  |  |
-| `ci-ha-yardstick-layout-check` | Yardstick checks Home Assistant's layout |  |  | The Home Assistant memory yardstick also checks how the dashboard is laid out, so a layout collapse cannot hide behind a lower memory number. | Part of the real getComputedStyle work (js-real-get-computed-style). The memory yardstick measured the collapsed one-column page without noticing. Done when: the yardstick fails when the dashboard's layout differs from the expected one. |  |  |  |  |
+| `ci-ha-yardstick-layout-check` | Yardstick checks Home Assistant's layout |  |  | The Home Assistant memory yardstick also checks how the dashboard is laid out, so a layout collapse cannot hide behind a lower memory number. | Part of the real getComputedStyle work (js-real-get-computed-style). The memory yardstick measured the collapsed one-column page without noticing. Merged in PR #175: ha-fit records hidden nodes, boxes and each card's left edge and width, compares them with tools/measure/ha-fit/reference.txt and the uncapped run, and counts a mismatch as a problem; at 500 entities a 24.0 MB cap squeezed the cards and the width check caught it. Configurations with no reference entry (the light-DOM shim) print reference=skipped. |  |  |  |  |
 
 ### Folded items per node
 
