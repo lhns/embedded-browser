@@ -278,7 +278,7 @@ fn unmodelled_apis_are_stubs_that_log_once() {
     assert_eq!(
         p.info(),
         [
-            "function false function false false false undefined undefined  false",
+            "function false function false false false undefined undefined rgb(0, 0, 0) false",
             "true null function"
         ],
         "{:?}",
@@ -293,7 +293,6 @@ fn unmodelled_apis_are_stubs_that_log_once() {
         stubs,
         [
             "js: MutationObserver is not supported (stub)",
-            "js: getComputedStyle is not supported (stub)",
             "js: willValidate is not supported (stub)",
             "js: checkValidity is not supported (stub)",
             "js: selectionStart is not supported (stub)",

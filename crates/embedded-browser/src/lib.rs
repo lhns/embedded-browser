@@ -36,6 +36,7 @@ pub mod alloc;
 pub mod bench;
 mod blob;
 mod cache;
+mod computed;
 mod cookies;
 mod cost;
 mod dom;
@@ -124,6 +125,7 @@ mod tests;
 mod truncate_tests;
 
 pub use blob::{BlobStore, Class, Lookup, NoStore, PinnedBlob, Put, StoreSecret};
+pub use computed::{StyleCache, style_cascades};
 pub use embedded_graphics_core;
 #[cfg(feature = "shadow-dom")]
 pub use events::SheetHandle;
@@ -144,7 +146,7 @@ pub use panel::{
 pub use pixel::PanelPixel;
 pub use script::{
     Dom, DomError, DomRect, HostCx, HostNet, JsMeter, LogLevel, LogLine, NoScripts, NodeKind,
-    PageScript, ScriptHost, ScriptPolicy, js_slack,
+    PageScript, Pseudo, ScriptHost, ScriptPolicy, js_slack,
 };
 pub use thread_store::ThreadStore;
 pub use tiered_store::TieredStore;

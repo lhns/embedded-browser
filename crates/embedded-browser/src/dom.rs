@@ -24,12 +24,14 @@ use std::collections::HashMap;
 use blitz_dom::{BaseDocument, LocalName, Node, NodeData, NodeId, QualName, local_name, ns};
 
 use crate::blob::BlobStore;
+use crate::computed;
 use crate::cost;
 use crate::events::NodeHandle;
 #[cfg(feature = "shadow-dom")]
 use crate::events::SheetHandle;
 use crate::net::{Message, Net, NetError, ReqId, Request, Response, StreamKind};
-use crate::script::{Dom, DomError, DomRect, HostNet, NodeKind, PageScript, js_slack};
+use crate::phase::{self, timed};
+use crate::script::{Dom, DomError, DomRect, HostNet, NodeKind, PageScript, Pseudo, js_slack};
 
 /// The HTTP cache over the wire layer, which also reaches the store.
 pub(crate) trait StoreNet: Net {
@@ -209,6 +211,14 @@ pub(crate) struct DomState {
     pub crossing: std::cell::Cell<usize>,
     /// Some write happened: restyle and lay out.
     pub mutated: bool,
+    /// The engine clock at the host call's entry (ms), for the style flush's animation time.
+    pub now_ms: u64,
+    /// Styles may be stale: set at each host call's entry and by every write, cleared by the
+    /// flush of a computed-style read, so reads in a row restyle once.
+    pub style_stale: bool,
+    /// Counts what makes styles stale: a computed-style object's cached cascade is good while it
+    /// holds (`StyleCache`).
+    pub style_gen: u64,
     /// Form controls changed without a restyle (checkedness): repaint them.
     pub touched: Vec<NodeId>,
     /// Inside an event dispatch, `release` is deferred to its end.
@@ -375,6 +385,19 @@ impl DomState {
             self.shadow_styles = cost::shadow_styles_cost(doc);
         }
         self.fresh = 0;
+    }
+
+    /// Styles may be stale now (a write, a call's entry): the next computed-style read flushes and
+    /// cached cascades go.
+    pub fn invalidate_style(&mut self) {
+        self.style_stale = true;
+        self.style_gen += 1;
+    }
+
+    /// A write happened: the next frame restyles, and a computed-style read flushes first.
+    pub fn touch(&mut self) {
+        self.mutated = true;
+        self.invalidate_style();
     }
 
     fn note_slot(&mut self, id: NodeId) {
@@ -621,6 +644,21 @@ impl DomFacade<'_> {
         kind_of(node).map(|_| node)
     }
 
+    /// Restyle if styles may be stale, as the engine does before a layout (`Engine::resolve`) and
+    /// with its guards. Layout is not run, and the damage of the restyle stays on the nodes for
+    /// the next frame: Stylo adds the damage of each restyle to what is there.
+    fn flush_style(&mut self) {
+        if !self.st.style_stale
+            || self.doc.has_pending_critical_resources()
+            || self.doc.root_node().first_element_child().is_none()
+        {
+            return;
+        }
+        self.st.style_stale = false;
+        let now = self.st.now_ms as f64 / 1000.0;
+        timed(phase::Phase::Style, || self.doc.resolve_stylist(now));
+    }
+
     /// An element: a shadow root is a fragment, not an element.
     fn element(&self, h: NodeHandle) -> Option<&Node> {
         self.node(h)
@@ -834,7 +872,7 @@ impl DomFacade<'_> {
         }
         self.st.detached += subtree_cost(self.doc, id);
         self.st.roots.push(id);
-        self.st.mutated = true;
+        self.st.touch();
         self.sync();
     }
 
@@ -886,7 +924,7 @@ impl DomFacade<'_> {
         self.st.fresh += gap;
         self.st.roots.push(id);
         self.moved(id, was, cost, written);
-        self.st.mutated = true;
+        self.st.touch();
     }
 
     /// The units (`cost::text_units`) that inserting `moving` (with whether each was connected)
@@ -1213,7 +1251,7 @@ impl DomFacade<'_> {
             self.st.fresh += cost.saturating_sub(2 * written) + laid;
             self.st.written_connected += written;
         }
-        self.st.mutated = true;
+        self.st.touch();
         self.sync();
         Ok(())
     }
@@ -1466,7 +1504,7 @@ impl Dom for DomFacade<'_> {
             return Err(e);
         }
         self.doc.mutate().set_attribute(id, qual(name), value);
-        self.st.mutated = true;
+        self.st.touch();
         #[cfg(feature = "js-modules")]
         if name == "src" {
             self.script_may_run(id);
@@ -1490,7 +1528,7 @@ impl Dom for DomFacade<'_> {
             }
         }
         self.doc.mutate().clear_attribute(id, qual(name));
-        self.st.mutated = true;
+        self.st.touch();
     }
 
     fn create_element(&mut self, tag: &str) -> Result<NodeHandle, DomError> {
@@ -1675,7 +1713,7 @@ impl Dom for DomFacade<'_> {
                 self.script_may_run(id);
             }
         }
-        self.st.mutated = true;
+        self.st.touch();
         Ok(())
     }
 
@@ -1786,7 +1824,7 @@ impl Dom for DomFacade<'_> {
             }
             _ => {}
         }
-        self.st.mutated = true;
+        self.st.touch();
         // Text put into a script JS made (on the script, or on its text child) makes it ready.
         #[cfg(feature = "js-modules")]
         if !self.st.scripts_new.is_empty() {
@@ -2012,6 +2050,8 @@ impl Dom for DomFacade<'_> {
             return;
         };
         *c = checked;
+        // `:checked` restyles the control, with no `touch`: its repaint is `touched`.
+        self.st.invalidate_style();
         self.st.touched.push(id);
         if checked {
             self.uncheck_group(id);
@@ -2073,6 +2113,64 @@ impl Dom for DomFacade<'_> {
         Some(media_matches(self.doc, query))
     }
 
+    fn computed_value(
+        &mut self,
+        node: NodeHandle,
+        pseudo: Option<Pseudo>,
+        name: &str,
+        cache: &mut computed::StyleCache,
+    ) -> Option<String> {
+        if !computed::is_property(name) {
+            return None;
+        }
+        if self.element(node).is_none() {
+            return Some(String::new());
+        }
+        self.flush_style();
+        let generation = self.st.style_gen;
+        computed::value(
+            self.doc,
+            self.element(node)?,
+            pseudo,
+            name,
+            cache,
+            generation,
+        )
+    }
+
+    fn is_css_property(&self, name: &str) -> bool {
+        computed::is_property(name)
+    }
+
+    fn computed_count(
+        &mut self,
+        node: NodeHandle,
+        pseudo: Option<Pseudo>,
+        cache: &mut computed::StyleCache,
+    ) -> usize {
+        if self.element(node).is_none() {
+            return 0;
+        }
+        self.flush_style();
+        let generation = self.st.style_gen;
+        self.element(node).map_or(0, |n| {
+            computed::count(self.doc, n, pseudo, cache, generation)
+        })
+    }
+
+    fn computed_name(
+        &mut self,
+        node: NodeHandle,
+        pseudo: Option<Pseudo>,
+        i: usize,
+        cache: &mut computed::StyleCache,
+    ) -> Option<String> {
+        self.element(node)?;
+        self.flush_style();
+        let generation = self.st.style_gen;
+        computed::name(self.doc, self.element(node)?, pseudo, i, cache, generation)
+    }
+
     fn focused(&self) -> Option<NodeHandle> {
         self.doc.get_focussed_node_id().map(handle)
     }
@@ -2081,6 +2179,7 @@ impl Dom for DomFacade<'_> {
         if self.element(node).is_none() {
             return false;
         }
+        self.st.invalidate_style();
         self.doc.set_focus_to(id_of(node))
     }
 
@@ -2096,6 +2195,7 @@ impl Dom for DomFacade<'_> {
     }
 
     fn blur(&mut self) {
+        self.st.invalidate_style();
         self.doc.clear_focus();
     }
 
@@ -2131,7 +2231,7 @@ impl Dom for DomFacade<'_> {
         } else {
             self.st.detached += added;
         }
-        self.st.mutated = true;
+        self.st.touch();
         self.sync();
         Ok(handle(root))
     }
@@ -2226,7 +2326,7 @@ impl Dom for DomFacade<'_> {
             .map_err(|_| DomError::NotFound)?;
         self.st.sheets[at].charge = new;
         self.st.sheet_bytes = (self.st.sheet_bytes + new).saturating_sub(old);
-        self.st.mutated = true;
+        self.st.touch();
         self.sync();
         Ok(())
     }
@@ -2244,6 +2344,7 @@ impl Dom for DomFacade<'_> {
         let Some(at) = self.sheet_at(sheet) else {
             return;
         };
+        self.st.invalidate_style();
         self.doc.mutate().release_sheet(self.st.sheets[at].id);
         self.st.sheets[at].released = true;
         self.st.reconcile_sheets(self.doc);
@@ -2288,7 +2389,7 @@ impl Dom for DomFacade<'_> {
             .map_err(|_| DomError::NotFound)?;
         // Sheets the old list held alone may be gone now.
         self.st.reconcile_sheets(self.doc);
-        self.st.mutated = true;
+        self.st.touch();
         self.sync();
         Ok(())
     }
@@ -2297,7 +2398,7 @@ impl Dom for DomFacade<'_> {
     fn set_defined(&mut self, node: NodeHandle, defined: bool) {
         if self.element(node).is_some() {
             self.doc.mutate().set_defined(id_of(node), defined);
-            self.st.mutated = true;
+            self.st.touch();
         }
     }
 
@@ -2322,7 +2423,7 @@ impl Dom for DomFacade<'_> {
             return;
         }
         self.doc.mutate().set_custom_state(id, name, on);
-        self.st.mutated = true;
+        self.st.touch();
     }
 }
 
@@ -2367,7 +2468,7 @@ impl DomFacade<'_> {
         let room = std::mem::replace(&mut self.st.room, usize::MAX);
         let _ = self.charge_written(id, before, after);
         self.st.room = room;
-        self.st.mutated = true;
+        self.st.touch();
     }
 
     fn child_named(&self, parent: NodeId, tag: &str) -> Option<NodeHandle> {

@@ -780,6 +780,7 @@ fn the_large_sites_preset_applies() {
     assert!(!p.has("interrupted"));
 }
 
+mod computed;
 mod dom;
 mod gaps;
 #[cfg(feature = "js-intl")]

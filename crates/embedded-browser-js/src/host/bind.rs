@@ -101,6 +101,7 @@ pub(crate) enum Keep {
     Stub,
     ClassListMethods,
     StyleMethods,
+    ComputedMethods,
     /// The `location` object.
     Location,
     /// The performance timeline's marks and measures (`window.rs`).
@@ -232,6 +233,7 @@ pub(crate) enum On {
     StubTraps,
     ClassListMethods,
     StyleMethods,
+    ComputedMethods,
     // The network objects (`net.rs`).
     Net,
     Target,
@@ -398,7 +400,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Global, c"setInterval", 1, set_interval),
     Member::call(On::Global, c"clearTimeout", 0, clear_timer),
     Member::call(On::Global, c"clearInterval", 0, clear_timer),
-    Member::call(On::Global, c"getComputedStyle", 1, stubs::computed_style),
+    Member::call(On::Global, c"getComputedStyle", 1, views::computed_style),
     Member::method(
         On::Global,
         c"scrollTo",
@@ -902,6 +904,44 @@ pub(crate) const MEMBERS: &[Member] = &[
         1,
         views::style_remove_property,
     ),
+    // ---- getComputedStyle's declaration methods ----
+    Member::call(
+        On::ComputedMethods,
+        c"getPropertyValue",
+        1,
+        views::computed_get_property,
+    ),
+    Member::call(On::ComputedMethods, c"item", 1, views::computed_item_method),
+    Member::call(
+        On::ComputedMethods,
+        c"hasOwnProperty",
+        1,
+        views::computed_has_own_property,
+    ),
+    Member::call(
+        On::ComputedMethods,
+        c"getPropertyPriority",
+        1,
+        views::computed_priority,
+    ),
+    Member::call(
+        On::ComputedMethods,
+        c"setProperty",
+        2,
+        views::computed_write,
+    ),
+    Member::call(
+        On::ComputedMethods,
+        c"removeProperty",
+        1,
+        views::computed_write,
+    ),
+    Member::call(
+        On::ComputedMethods,
+        c"toString",
+        0,
+        views::computed_to_string,
+    ),
 ];
 
 /// The interfaces, in [`If`] order (docs/js/j2-design.md section 3: the prototype chain).
@@ -1283,6 +1323,7 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
         (Keep::StubTraps, On::StubTraps),
         (Keep::ClassListMethods, On::ClassListMethods),
         (Keep::StyleMethods, On::StyleMethods),
+        (Keep::ComputedMethods, On::ComputedMethods),
     ] {
         let o = Object::new(ctx.clone())?;
         table::install(ctx, &o, on)?;

@@ -30,7 +30,9 @@
 //! states as the uncapped run; the push changed `light.bed_light`; after the tap the dialog
 //! exists and the page has the uncapped run's node count; no facade write was refused (the
 //! core's `script write refused` line); no out of memory, scripts stopped or `function body
-//! unavailable` in the log; the same requests missing from the tape as uncapped.
+//! unavailable` in the log; the same requests missing from the tape as uncapped; and the
+//! page looks as it did when it was right (`ha-fit/reference.txt`: `hidden`, `boxes` and the
+//! cards' left edges `layout` for this entity count; a difference is a `problem`).
 //!
 //! **Methods** (`--methods`, each a switch): `store` (compiled code in the browser's store;
 //! every run starts from the priming run's store, so it is warm), `intl` and `idb` (test-only
@@ -63,6 +65,8 @@ const TAP_JS: &str = include_str!("../ha-fit/tap.js");
 const INTL_JS: &str = include_str!("../ha-fit/intl.js");
 const IDB_JS: &str = include_str!("../ha-fit/idb.js");
 const DROP_JS: &str = include_str!("../ha-fit/drop-data.js");
+/// What the page should look like per entity count (see [`check_reference`]).
+const REFERENCE: &str = include_str!("../ha-fit/reference.txt");
 
 fn methods(args: &[String]) -> Vec<String> {
     opt(args, "--methods")
@@ -608,7 +612,31 @@ pub fn page(args: &[String]) {
     let strips = rest.live[Cat::Strip as usize];
     let lines = log.borrow().clone();
     let states: Vec<&String> = lines.iter().filter(|l| l.starts_with("ha-state")).collect();
-    let problems = lines.iter().filter(|l| !l.starts_with("ha-")).count();
+    let layout = states
+        .get(1)
+        .map_or("?".to_owned(), |l| crate::field(l, "layout").to_owned());
+    let (hidden, boxes) = (counts.hidden, counts.boxes);
+    let states_n = states
+        .get(1)
+        .map_or("?".to_owned(), |l| crate::field(l, "states").to_owned());
+    let reference = check_reference(
+        REFERENCE,
+        cfg!(feature = "ha-fit-shadow-dom"),
+        &states_n,
+        hidden,
+        boxes,
+        &layout,
+    );
+    let mut problems = lines.iter().filter(|l| !l.starts_with("ha-")).count();
+    if let Err(diff) = &reference {
+        println!("ha-fit-reference differs: {diff}");
+        problems += 1;
+    }
+    let reference = match reference {
+        Ok(true) => "ok",
+        Ok(false) => "skipped (no entry)",
+        Err(_) => "differs",
+    };
     let misses = b.net().misses.clone();
     let probe = |i: usize, k: &str| {
         states
@@ -617,7 +645,7 @@ pub fn page(args: &[String]) {
     };
     let mbs = |v: isize| format!("{:.2}", v as f64 / MB);
     println!(
-        "ha-fit-result page_heap={heap_mb} probes={} nodes={nodes} elements={} elements_push={} \
+        "ha-fit-result page_heap={heap_mb} probes={} nodes={nodes} hidden={hidden} boxes={boxes} layout={layout} reference={reference} elements={} elements_push={} \
          states={} bed={},{} dialog={} roots={} containers={} styles={} cards={} refused={} problems={problems} pushed={pushed} \
          http_miss={} ws_by_type={} ws_unknown={} rest={} rest_device={} peak={} peak_device={} \
          js={} strips={} blocks={} blocks_peak={} store_written={}",
@@ -841,6 +869,52 @@ fn spawn(wasm: Option<&str>, run: &[String]) -> Result<String, String> {
     }
 }
 
+/// The result against `ha-fit/reference.txt`: the page's `hidden` nodes, laid-out `boxes` and
+/// the cards' boxes (`layout`, `x:width` pairs) for this entity count and Shadow DOM
+/// configuration, from a run where the page looked right. A broken layout (the sections view's
+/// grid squeezed into one column when `getComputedStyle` returned nothing) changes the counts
+/// the uncapped run itself measures, so comparing runs with each other cannot see it. A tape
+/// that reported no entity count is a difference; one with no entry for its entity count and
+/// configuration is skipped (`Ok(false)`), since a configuration nobody has a reference for
+/// cannot be wrong against it.
+fn check_reference(
+    reference: &str,
+    shadow: bool,
+    states: &str,
+    hidden: usize,
+    boxes: usize,
+    layout: &str,
+) -> Result<bool, String> {
+    let shadow = if shadow { "1" } else { "0" };
+    if states == "?" {
+        return Err("the run did not report its entity count (states)".into());
+    }
+    let Some(want) = reference
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .find(|l| crate::field(l, "states") == states && crate::field(l, "shadow") == shadow)
+    else {
+        // No entry for this configuration (the shim's, say): nothing to compare, not a failure.
+        return Ok(false);
+    };
+    let mut diff = Vec::new();
+    for (k, got) in [
+        ("hidden", hidden.to_string()),
+        ("boxes", boxes.to_string()),
+        ("layout", layout.to_owned()),
+    ] {
+        // A key the entry leaves out is not checked.
+        let w = crate::field(want, k);
+        if w != "?" && w != got {
+            diff.push(format!("{k} {got}, the reference has {w}"));
+        }
+    }
+    match diff.is_empty() {
+        true => Ok(true),
+        false => Err(diff.join("; ")),
+    }
+}
+
 /// The run's verdict against the uncapped run.
 fn passes(r: &str, oracle: &str) -> Result<(), String> {
     let f = |l: &str, k: &str| crate::field(l, k).to_owned();
@@ -852,6 +926,9 @@ fn passes(r: &str, oracle: &str) -> Result<(), String> {
         "nodes",
         "http_miss",
         "ws_unknown",
+        "hidden",
+        "boxes",
+        "layout",
     ] {
         if f(r, k) != f(oracle, k) {
             return Err(format!("{k} {} != {}", f(r, k), f(oracle, k)));
@@ -1027,5 +1104,38 @@ fn copy_dir(from: &Path, to: &Path) {
         } else {
             std::fs::copy(&p, to.join(e.file_name())).expect("copy");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_reference;
+
+    const REF: &str =
+        "# a comment\nstates=125 shadow=1 hidden=2837 boxes=697 layout=288:107,656:336\n";
+
+    #[test]
+    fn tape_reference_counts_a_broken_layout_as_a_difference() {
+        assert_eq!(
+            check_reference(REF, true, "125", 2837, 697, "288:107,656:336"),
+            Ok(true)
+        );
+        let err = check_reference(REF, true, "125", 2069, 888, "656:107").unwrap_err();
+        assert!(
+            err.contains("hidden 2069") && err.contains("boxes 888") && err.contains("layout"),
+            "{err}"
+        );
+        // The widths count: the same left edges squeezed narrow differ.
+        assert!(check_reference(REF, true, "125", 2837, 697, "288:50,656:50").is_err());
+    }
+
+    #[test]
+    fn tape_reference_without_an_entry_is_skipped_and_without_states_is_a_problem() {
+        assert_eq!(check_reference(REF, true, "7", 1, 1, "?"), Ok(false));
+        assert_eq!(
+            check_reference(REF, false, "125", 2837, 697, "288:107,656:336"),
+            Ok(false)
+        );
+        assert!(check_reference(REF, true, "?", 2837, 697, "288:107,656:336").is_err());
     }
 }

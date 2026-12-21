@@ -849,6 +849,7 @@ dependencies = [
  "data-url",
  "embedded-browser-assets",
  "embedded-graphics-core",
+ "euclid",
  "image",
  "image-webp",
  "jpeg-decoder",
