@@ -43,7 +43,7 @@ pub fn run(args: &[String]) {
     let path = Path::new(args.first().expect("page or corpus dir"));
     let heap_mb: f64 = opt(args, "--page-heap-mb").map_or(9.0, |v| v.parse().expect("mb"));
     let ms: f64 = opt(args, "--ms").map_or(20_000.0, |v| v.parse().expect("ms"));
-    let (net, url) = if path.is_dir() {
+    let (mut net, url) = if path.is_dir() {
         let fixtures = std::fs::read_to_string(path.join("fixtures.json")).expect("fixtures");
         let mut net = Replayer::new(&fixtures);
         let url = net.url.clone();
@@ -73,7 +73,6 @@ pub fn run(args: &[String]) {
         serve_dir(&mut net, dir, &format!("{SITE}/"), &name);
         (net, format!("{SITE}/{name}"))
     };
-    let mut net = net;
     let empty = format!("{SITE}/__empty.html");
     net.serve(
         &empty,

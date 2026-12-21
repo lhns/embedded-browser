@@ -97,7 +97,10 @@ pub trait BodyStore {
 impl BodyStore for Vec<u8> {
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> bool {
         let start = offset as usize;
-        match self.get(start..start + buf.len()) {
+        match start
+            .checked_add(buf.len())
+            .and_then(|end| self.get(start..end))
+        {
             Some(src) => {
                 buf.copy_from_slice(src);
                 true

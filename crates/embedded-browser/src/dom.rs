@@ -26,6 +26,7 @@ use blitz_dom::{BaseDocument, LocalName, Node, NodeData, NodeId, QualName, local
 use crate::blob::BlobStore;
 use crate::computed;
 use crate::cost;
+use crate::engine::lock;
 use crate::events::NodeHandle;
 #[cfg(feature = "shadow-dom")]
 use crate::events::SheetHandle;
@@ -529,15 +530,7 @@ fn subtree_cost(doc: &BaseDocument, root: NodeId) -> usize {
 /// What scripts may write on a node that the layout bound does not count: its attributes and
 /// comment text.
 fn written_of(node: &Node) -> usize {
-    attr_bytes(node)
-        + match &node.data {
-            NodeData::Comment { contents } => contents.len(),
-            _ => 0,
-        }
-}
-
-fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+    attr_bytes(node) + cost::comment_bytes(node)
 }
 
 pub(crate) fn attr_bytes(node: &Node) -> usize {
@@ -922,7 +915,10 @@ impl DomFacade<'_> {
         }
         self.doc.mutate().remove_node(id);
         self.st.fresh += gap;
-        self.st.roots.push(id);
+        // `moved` adds it when it was connected.
+        if !was {
+            self.st.roots.push(id);
+        }
         self.moved(id, was, cost, written);
         self.st.touch();
     }
@@ -2982,4 +2978,38 @@ pub(crate) fn page_scripts(slots: &[Slot]) -> Vec<PageScript> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use blitz_html::HtmlDocument;
+
+    /// A node detached from the page is one root, and so is one detached from a detached
+    /// parent; no recount runs between detaches to merge a repeat.
+    #[test]
+    fn detaching_adds_each_root_once() {
+        let mut doc = HtmlDocument::from_html(
+            "<div id=a><p id=b></p></div>",
+            blitz_dom::DocumentConfig::default(),
+        )
+        .into_inner();
+        let mut st = DomState {
+            room: usize::MAX,
+            dom_nodes: usize::MAX,
+            ..Default::default()
+        };
+        let queue = crate::engine::Queue::default();
+        let mut d = DomFacade {
+            doc: &mut doc,
+            st: &mut st,
+            loads: &queue,
+        };
+        let a = d.element_by_id("a").unwrap();
+        let b = d.element_by_id("b").unwrap();
+        d.detach(a);
+        assert_eq!(d.st.roots.len(), 1, "connected to detached");
+        d.detach(b);
+        assert_eq!(d.st.roots.len(), 2, "detached to detached");
+    }
 }

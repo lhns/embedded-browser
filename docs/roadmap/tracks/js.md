@@ -69,6 +69,8 @@ flowchart TB
     js_runtime_objects[/"✔ Census of JavaScript<br/>objects"/]
     js_missing_web_apis["✔ Missing web APIs,<br/>measured"]
     js_observers["✔ Resize and<br/>intersection observers"]
+    js_defect_stub_computed_style>"✔ Stub style lookup<br/>collapses Home<br/>Assistant"]
+    js_real_get_computed_style["✔ Real<br/>getComputedStyle"]
     js_defect_s3_gcc_mismatch>"⚠ Mixed GCC releases<br/>on the ESP32-S3"]
     js_j1_quickjs_on_p4[/"⛔ QuickJS on the P4<br/>board"/]
     js_j2_bytecode_cache["↷ Cache compiled<br/>scripts on storage"]
@@ -96,8 +98,6 @@ flowchart TB
     js_intl_capped_number_precision["○ Long number text<br/>rounds as float"]
     js_sweep_old_code["⏸ Sweep old compiled<br/>code at start"]
     js_object_memory_remaining[/"⏸ Remaining object<br/>memory designs"/]
-    js_defect_stub_computed_style>"⚠ Stub style lookup<br/>collapses Home<br/>Assistant"]
-    js_real_get_computed_style["▶ Real<br/>getComputedStyle"]
     js_real_mutation_observer["○ Real<br/>MutationObserver"]
     js_inert_create_html_document["○ Inert documents from<br/>createHTMLDocument"]
     js_readable_stream["○ ReadableStream for<br/>scripts"]
@@ -173,9 +173,12 @@ flowchart TB
     js_runtime_strings ~~~ js_runtime_objects
     js_decide_names_in_record ~~~ js_missing_web_apis
     js_defect_long_name_atom_leak ~~~ js_observers
-    js_runtime_objects ~~~ js_defect_s3_gcc_mismatch
-    js_missing_web_apis ~~~ js_j1_quickjs_on_p4
-    js_observers ~~~ js_j1_quickjs_on_p4
+    js_runtime_objects ~~~ js_observers
+    js_missing_web_apis ~~~ js_defect_stub_computed_style
+    js_observers ~~~ js_real_get_computed_style
+    js_observers ~~~ js_defect_s3_gcc_mismatch
+    js_defect_stub_computed_style ~~~ js_j1_quickjs_on_p4
+    js_real_get_computed_style ~~~ js_j1_quickjs_on_p4
     js_defect_s3_gcc_mismatch ~~~ js_j1_quickjs_on_p4
     js_j1_quickjs_on_p4 ~~~ js_j2_bytecode_cache
     js_j2_bytecode_cache ~~~ js_store
@@ -204,14 +207,11 @@ flowchart TB
     js_defect_meter_tlsf_undercount ~~~ js_intl_capped_number_precision
     js_shadow_ledger_refit ~~~ js_sweep_old_code
     js_intl_listformat_parts ~~~ js_object_memory_remaining
-    js_intl_capped_number_precision ~~~ js_defect_stub_computed_style
-    js_sweep_old_code ~~~ js_real_get_computed_style
-    js_object_memory_remaining ~~~ js_real_mutation_observer
-    js_defect_stub_computed_style ~~~ js_inert_create_html_document
-    js_real_get_computed_style ~~~ js_readable_stream
+    js_intl_capped_number_precision ~~~ js_real_mutation_observer
+    js_sweep_old_code ~~~ js_inert_create_html_document
+    js_object_memory_remaining ~~~ js_readable_stream
     js_real_mutation_observer ~~~ js_cssom_sheet
     js_inert_create_html_document ~~~ js_cssom_sheet
-    js_readable_stream ~~~ js_cssom_sheet
     js_host_spike --> js_j3_remote_mode
     js_j3_remote_mode -.-> js_decide_ha_general_features
     js_host_spike --> js_rust_engine_boa
@@ -281,6 +281,8 @@ flowchart TB
     js_ha_fit_yardstick --> js_runtime_objects
     js_missing_web_apis -.-> js_defect_stub_computed_style
     js_web_components --> js_observers
+    js_missing_web_apis --> js_defect_stub_computed_style
+    js_missing_web_apis --> js_real_get_computed_style
     js_quickjs_emulated --> js_defect_s3_gcc_mismatch
     js_quickjs_emulated --> js_j1_quickjs_on_p4
     js_j2_corpus_soak --> js_j2_bytecode_cache
@@ -312,8 +314,6 @@ flowchart TB
     js_intl_native --> js_intl_listformat_parts
     js_intl_native --> js_intl_capped_number_precision
     js_runtime_objects --> js_object_memory_remaining
-    js_missing_web_apis --> js_defect_stub_computed_style
-    js_missing_web_apis --> js_real_get_computed_style
     js_missing_web_apis --> js_real_mutation_observer
     js_missing_web_apis --> js_inert_create_html_document
     js_missing_web_apis --> js_readable_stream
@@ -336,13 +336,13 @@ flowchart TB
     class js_no_js_in_v1,js_engine_quickjs_ng,js_on_device_s3,js_decide_j2_design,js_decide_j2_s3_flash,js_decide_j2_s3_fonts,js_decide_slow_big_sites,js_decide_user_agent,js_decide_time_zone_rules,js_decide_memory_margin,js_decide_store_sd_else_flash,js_decide_one_storage_layer,js_decide_generic_code_eviction,js_decide_names_in_record,js_decide_ha_general_features decided
     class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host,js_evict_by_pins mixed
     class js_j3_remote_mode,js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs,js_lazy_header_trim,js_lazy_atoms,js_code_constants_flash,js_arena_block_placement,js_j2_bytecode_cache,js_j4_auto_mode dead
-    class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review,js_defect_esphome_log_stop,js_defect_node_flood_slab,js_defect_long_name_atom_leak succ
-    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_code_census_measured,js_shadow_dom_memory_cost,js_code_to_store_design,js_function_record,js_script_text_budget,js_fix_memory_under_counts,js_runtime_strings,js_runtime_objects,js_observers,js_store unrated
+    class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review,js_defect_esphome_log_stop,js_defect_node_flood_slab,js_defect_long_name_atom_leak,js_defect_stub_computed_style succ
+    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_code_census_measured,js_shadow_dom_memory_cost,js_code_to_store_design,js_function_record,js_script_text_budget,js_fix_memory_under_counts,js_runtime_strings,js_runtime_objects,js_observers,js_real_get_computed_style,js_store unrated
     class js_template_raw_share,js_missing_web_apis vsucc
-    class js_defect_s3_gcc_mismatch,js_defect_noscript_shown,js_defect_p4_js_stack,js_defect_meter_tlsf_undercount,js_defect_stub_computed_style finding
+    class js_defect_s3_gcc_mismatch,js_defect_noscript_shown,js_defect_p4_js_stack,js_defect_meter_tlsf_undercount finding
     class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_j2_minimal_dom_apis,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time blocked
     class js_j2_on_device,js_lazy_p4_time,js_date_local_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_shadow_ledger_refit,js_intl_listformat_parts,js_intl_capped_number_precision,js_real_mutation_observer,js_inert_create_html_document,js_readable_stream,js_cssom_sheet next
-    class js_ha_real_fit,js_real_get_computed_style inprog
+    class js_ha_real_fit inprog
     class js_sweep_old_code,js_object_memory_remaining parked
 ```
 <!-- END GENERATED: track-js -->
@@ -439,8 +439,8 @@ flowchart TB
 | `js-runtime-objects` | Census of JavaScript objects | experiment | host | done | unrated | 2026-12-07 | 2026-12-08 | js-ha-fit-yardstick |  |  | Objects 40 bytes instead of 48 on 32-bit: -0.62 / -0.68 MB at the peak | PR #143; PR #146; PR #147; PR #149; docs/js/runtime-objects.md |
 | `js-object-memory-remaining` | Remaining object memory designs | experiment | host | parked | unrated |  |  | js-runtime-objects |  |  |  | docs/js/runtime-objects.md |
 | `js-missing-web-apis` | Missing web APIs, measured | feature | host | done | very-successful | 2026-12-08 | 2026-12-09 |  |  | js-defect-stub-computed-style | 1 / 21 before, 8 / 21 after | PR #167; docs/js/web-apis.md |
-| `js-defect-stub-computed-style` | Stub style lookup collapses Home Assistant | defect | host | in-progress | unrated |  |  | js-missing-web-apis |  |  |  | PR #167 |
-| `js-real-get-computed-style` | Real getComputedStyle | feature | host | in-progress | unrated |  |  | js-missing-web-apis |  |  |  |  |
+| `js-defect-stub-computed-style` | Stub style lookup collapses Home Assistant | defect | host | done | unrated | 2026-12-14 | 2026-12-21 | js-missing-web-apis |  |  |  | PR #167; PR #175 |
+| `js-real-get-computed-style` | Real getComputedStyle | feature | host | done | unrated | 2026-12-14 | 2026-12-21 | js-missing-web-apis |  |  |  | PR #175 |
 | `js-real-mutation-observer` | Real MutationObserver | feature | host | next | unrated |  |  | js-missing-web-apis |  |  |  |  |
 | `js-inert-create-html-document` | Inert documents from createHTMLDocument | feature | host | next | unrated |  |  | js-missing-web-apis |  |  |  |  |
 | `js-readable-stream` | ReadableStream for scripts | feature | host | next | unrated |  |  | js-missing-web-apis |  |  |  |  |
@@ -537,8 +537,8 @@ flowchart TB
 | `js-runtime-objects` | Census of JavaScript objects |  | Objects 40 bytes instead of 48 on 32-bit: -0.62 / -0.68 MB at the peak | Pages create many small objects while they run; this counted what they cost, then shrank each object and dropped empty property arrays. | PR #143 (docs/js/runtime-objects.md) is the census at the peak, 125 / 500 entities: 80 000 / 85 350 objects, all 48 B (3.66 / 3.91 MB); property arrays 2.03 / 2.21; shapes 1.24 / 1.31; closure var refs 1.00 / 1.03 and Map/Set records 0.66 / 0.69 (not counted by the memory report). By class: closures 2.50 MB, plain objects 2.10, arrays 0.88, Map/Set 0.84, node wrappers 0.32. Built: design 1 (PR #143, objects 40 B), the report fix (PR #146: closure variables 1.21 / 1.24 MB and Map/Set 0.64 / 0.67 MB now counted; allocation unchanged), design 2 first half (PR #147; peak 23.44 -> 23.28 and 24.45 -> 24.31 MB), and PR #149 (property definitions on new objects check for out-of-memory and the object is whole or not made; a lazily made property such as a function's prototype or Math is retried instead of staying undefined; two old leaks fixed; still best effort: the message and stack of an error that reports another failure, and context set-up). Speed equal to main to 0.1 ms. Remaining designs: js-object-memory-remaining. |  |  |  |  |
 | `js-object-memory-remaining` | Remaining object memory designs |  |  | Four further ways to shrink object memory were ranked and parked because each saves little or costs speed. | From docs/js/runtime-objects.md: exact property-array sizing (about 0.18 MB; needs a per-object capacity field); 24-byte closure variable refs (0.25 MB; hot path); dropping unreferenced wrappers (up to 0.27 MB; frees later); smaller shape hash tables (up to 0.17 MB). Done when: the owner picks one and it is built and measured, or all are dropped. |  |  |  |  |
 | `js-missing-web-apis` | Missing web APIs, measured | 1 / 21 before, 8 / 21 after | 1 / 21 before, 8 / 21 after | A census of 21 public sites showed which browser features scripts miss; fixing the top ones took the sites that work from 1 to 8. | Log the first uncaught error and each unsupported API over about 20 sites (BBC and react.dev fail on matchMedia, IntersectionObserver and React hydration), then fix by sites unblocked. Helps device and desktop. Desktop RAM figures rise once more scripts run, so the Chrome comparison is published only after. Done when: the failure list is measured and the top fixes land. Merged in PR #167: IntersectionObserver and ResizeObserver, matchMedia, cookie, currentScript, TextEncoder, element geometry, window view, an inert MutationObserver and more; module and defer scripts now run after classic ones (owner decision, flagged for review). Costs: P4 real flash +91.9 KB, S3 +95.6 KB (under 12 MiB), about 20 KB more JS heap per page, desktop RAM up on pages that run more script. Not done: see js-real-mutation-observer, js-readable-stream, js-cssom-sheet, js-inert-create-html-document; cross-origin fetch stays refused (ADR 0011). |  |  |  |  |
-| `js-defect-stub-computed-style` | Stub style lookup collapses Home Assistant |  |  | Since the observers landed, Home Assistant's dashboard collapses to one column because getComputedStyle is a stub, and that raised its memory floor. | Found after PR #167: ResizeObserver plus the stub getComputedStyle collapsed the Home Assistant dashboard to one column and raised the HA floor to 24.5 / 25.5 MB. Qualifies js-missing-web-apis. Fix: js-real-get-computed-style, which is running. Done when: the fix is merged and the dashboard lays out in its columns again. |  |  |  |  |
-| `js-real-get-computed-style` | Real getComputedStyle |  |  | getComputedStyle returns the styles the engine really computed, instead of a stub, so layout code in pages sees true values. | Running. Fixes js-defect-stub-computed-style. Done when: getComputedStyle reads the engine's computed style, with tests, and the HA dashboard lays out in its columns again with the floors back below 24.5 / 25.5 MB (the target is not yet measured). |  |  |  |  |
+| `js-defect-stub-computed-style` | Stub style lookup collapses Home Assistant |  |  | Since the observers landed, Home Assistant's dashboard collapses to one column because getComputedStyle is a stub, and that raised its memory floor. | Found after PR #167: ResizeObserver plus the stub getComputedStyle collapsed the Home Assistant dashboard to one column and raised the HA floor to 24.5 / 25.5 MB. Qualifies js-missing-web-apis. Fixed by PR #175 (js-real-get-computed-style). The bisect found the earlier two-column grid was HA's own fallback for NaN; with real values HA lays out as Chrome does (areas left, summaries as one column right), and the floors are 24.0 / 25.0 MB. |  |  |  |  |
+| `js-real-get-computed-style` | Real getComputedStyle |  |  | getComputedStyle returns the styles the engine really computed, instead of a stub, so layout code in pages sees true values. | PR #175, after two review rounds. Resolved values from Stylo: standard and custom properties, shorthands, rgb() colours, transform as matrix(), ::before/::after (initial values with content none when missing), display:none descendants styled on demand; style flushed on read, layout not forced (used sizes from the last layout); a live read-only object per call with a per-object cascade cache charged to the JS meter. HA floors 24.0 MB (125 entities) and 25.0 MB (500), down from 24.5 / 25.5 on main; census: no site regressed, six sites no longer hit the stub. Flash +52 KiB (P4) / +55 KiB (S3). Gaps: insets stay computed values, a px size written in the same call ignores max-width or flex clamping, the missing-pseudo style borrows the element's ::placeholder style, and the cascade charge is an estimate. |  |  |  |  |
 | `js-real-mutation-observer` | Real MutationObserver |  |  | Scripts get real change records for DOM writes, as UI libraries expect; today the observer never reports. | Follow-up named in docs/js/web-apis.md: records from every DOM write, estimated at about a week. Done when: observed changes reach callbacks, with tests and a charge to the JS meter. |  |  |  |  |
 | `js-inert-create-html-document` | Inert documents from createHTMLDocument |  |  | A document made by script becomes a real second document, not a detached part of the page's tree. | docs/js/web-apis.md: createHTMLDocument is not inert today; its tree shares the page's budget and node limits. Needs a second document in the core. Done when: a created document is separate and inert, with tests. |  |  |  |  |
 | `js-readable-stream` | ReadableStream for scripts |  |  | Next.js App Router pages need ReadableStream for their flight data; it is missing. | Blocks nextjs.org in the census (docs/js/web-apis.md). Done when: ReadableStream exists with tests and nextjs.org moves past it. |  |  |  |  |

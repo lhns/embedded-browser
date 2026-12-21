@@ -216,6 +216,9 @@ below the HTTP cache; `--no-cache`, the `report` feature for the core's own coun
 | BBC News front page | 1 | 22 | 0 | 0 | 0 | 0 | 0 | 0 |
 | react.dev | 31 | 9 | 3 | 0 | 0 | 0 | 0 | 0 |
 
+- (2026-12-21: the core decodes WebP and the desktop draws SVG files now, so `--image-report`
+  counts both as decodable; only AVIF is still counted apart. The two items below describe the
+  state when this was measured.)
 - **WebP is the cause that shows** (BBC's photos, react.dev's): the core decodes PNG, GIF and
   JPEG; a WebP gets the grey placeholder (`RIFF` passes the image check, no decoder takes
   it). A WebP decoder is the step that fixes most of the missing images; not in this PR.
@@ -256,7 +259,7 @@ engine's estimate stops at, and these runs (at the then 64 MB) stayed far under 
 96 MB default changes no page that fit before.
 
 The comparison is not like for like:
-- **What eb-desktop leaves out:** WebP and SVG images (above), so BBC shows grey boxes; some
+- **What eb-desktop left out then:** WebP and SVG images (above), so BBC showed grey boxes; some
   of BBC's script still fails (CSSOM's `<style>.sheet`, docs/js/web-apis.md), while react.dev
   hydrates since the web-API census; no GPU compositing, tabs, extensions or process
   isolation.
@@ -296,7 +299,7 @@ Intl tables are all in it).
 
 ## Still open
 
-- WebP (and maybe SVG files) for the desktop: a decoder dependency and its RAM and code size.
+- ~~WebP (and maybe SVG files) for the desktop~~ (done: the core decodes WebP, ADR 0029; SVG files draw through Blitz's `svg` feature). AVIF is still undecoded.
 - The image share: the first cut's image reserve (`cost::image_reserve`, 1 MB, at most an
   eighth of `page_heap`) is a core constant. It did not bind on any measured page: BBC's grey
   images at 64 MB were the budget's room after the JS hold, not the reserve (fixed by the

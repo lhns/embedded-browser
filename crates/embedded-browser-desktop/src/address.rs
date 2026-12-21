@@ -2,11 +2,10 @@
 
 use std::path::Path;
 
-/// The search for text that is not an address: DuckDuckGo Lite, which needs no
-/// scripts.
 /// `about:blank`: an empty page (the core loads `data:` itself; the `Net` has no `about:`).
 const BLANK: &str = "data:text/html,";
 
+/// The search for text that is not an address: DuckDuckGo Lite, which needs no scripts.
 pub const SEARCH: &str = "https://lite.duckduckgo.com/lite/?q=";
 
 /// `--search`: another engine, as the URL its query is appended to.
@@ -113,7 +112,6 @@ fn looks_like_path(text: &str) -> bool {
     text.starts_with('/')
         || text.starts_with("./")
         || text.starts_with("../")
-        || text.starts_with('~')
         || text.as_bytes().get(1) == Some(&b':') && text.as_bytes()[0].is_ascii_alphabetic()
 }
 

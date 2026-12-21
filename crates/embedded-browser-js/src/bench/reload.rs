@@ -6,8 +6,8 @@
 //!
 //! The bodies are shaped on the code census (docs/js/code-to-store.md): records of about
 //! 600 B with about 18 atoms each that no other function uses, some tagged templates (held
-//! by the page or not) and nested functions. No async function or generator: they are not
-//! evicted today, so they would change the figure when they are.
+//! by the page or not) and nested functions. No async function or generator, to stay
+//! comparable with the baseline (they go once no frame is left, so they would change the figure).
 
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -55,7 +55,13 @@ impl PinnedBlob for RamPin {
         self.0.len() as u64
     }
     fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> bool {
-        match self.0.get(offset as usize..offset as usize + buf.len()) {
+        let Some(start) = usize::try_from(offset).ok() else {
+            return false;
+        };
+        match start
+            .checked_add(buf.len())
+            .and_then(|end| self.0.get(start..end))
+        {
             Some(s) => {
                 buf.copy_from_slice(s);
                 true

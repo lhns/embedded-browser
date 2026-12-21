@@ -6,8 +6,8 @@
 //! document started. The estimate says what the page *made* ([`Engine::made`]); the difference,
 //! `under`, is what it did not count. `under` rises only at a settled reading (nothing
 //! delivered or decoded, and what is held in flight standing as at the previous tick), so a
-//! transient never cuts; it falls at any. The cut
-//! and the scripts' room lose it; a paint waits while the page and the paint's own peak do not
+//! transient never cuts; it falls at any. The cut and
+//! the scripts' room lose it; a paint waits while the page and the paint's own peak do not
 //! fit together.
 //!
 //! Reactive by nature: it sees an under-count once a step (a layout, a render) has made it, so
@@ -325,6 +325,11 @@ impl Measured {
     }
 }
 
+/// The page's bytes: the reading's own bytes less the base and the document's fixed share.
+pub(super) fn real_from(own: usize, base: usize) -> usize {
+    own.saturating_sub(base + DOC_FIXED)
+}
+
 impl Engine {
     /// What the estimate says the page made, in one definition for every read site: the style
     /// rules, the decoded images, the layout as the last check charged it, the scripts' charge
@@ -364,7 +369,7 @@ impl Engine {
         if quiet {
             *base = (*base).min(own);
         }
-        let real = own.saturating_sub(*base + DOC_FIXED);
+        let real = real_from(own, *base);
         let made = self.made();
         let raw = real.saturating_sub(made);
         let alarm = self.alarm_cut(internal, real, settled);
@@ -482,7 +487,8 @@ impl Engine {
     }
 
     /// Growth is refused (subresource starts, prefetch, script writes) while the alarm is below
-    /// a line: at once, and until it clears.
+    /// a line: at once, and until it clears. Prefetch counts as growth, so any alarm (Soft
+    /// included) skips it.
     pub(super) fn growth_refused(&self) -> bool {
         self.heap.alarm != HeapAlarm::Ok
     }

@@ -1,4 +1,4 @@
-//! The measured-bytes check (ADR 0026, ADR 0030) on the modelled heap reading of
+//! The measured-bytes check (ADR 0030) on the modelled heap reading of
 //! `scenario_tests`: the page's bytes are what the estimate says plus what the test adds, so the
 //! check's decisions are exact.
 

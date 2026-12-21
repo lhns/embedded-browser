@@ -1069,6 +1069,19 @@ fn inline_svg_bombs_stay_within_the_budget() {
 
 #[cfg(feature = "svg")]
 #[test]
+fn an_svg_over_image_bytes_is_refused_before_it_is_parsed() {
+    use crate::svg_check::{File, file};
+    let limits = Config::default().limits;
+    let body = format!("<svg>{}</svg>", "<g/>".repeat(limits.image_bytes / 4 + 1)).into_bytes();
+    assert!(body.len() > limits.image_bytes);
+    let (f, peak) = crate::testalloc::peak(|| file(body, &limits, usize::MAX));
+    assert!(matches!(f, File::Refused));
+    // Parsing it would build a tree of nodes up to the XML node limit.
+    assert!(peak < 1 << 20, "{peak}");
+}
+
+#[cfg(feature = "svg")]
+#[test]
 fn an_svg_xml_tree_is_charged_before_it_is_parsed() {
     // roxmltree reserves a node per `<` and an attribute per `=`, even in a comment: 72 MB
     // for 1 MB, before usvg sees it. As a file, inline, and served as a stylesheet would be.

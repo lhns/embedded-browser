@@ -25,8 +25,8 @@ const XML_NODES: u32 = 200_000;
 
 /// An SVG file, as `deliver` sees it.
 pub(crate) enum File {
-    /// Not an SVG usvg would take: Blitz fails on it too.
-    NotSvg,
+    /// Not an SVG usvg would take: Blitz fails on it too. The body is handed back.
+    NotSvg(Vec<u8>),
     /// An SVG that is refused (a placeholder).
     Refused,
     /// An SVG, as Blitz gets it (SVGZ decompressed).
@@ -40,25 +40,44 @@ pub(crate) fn xml_bytes(text: &str) -> usize {
 }
 
 /// Read `body` as Blitz's `SvgImageData::from_data` does (SVGZ decompressed, UTF-8, XML with
-/// a DTD), but within `image_bytes`, a node limit and, for its XML tree, `room`.
-pub(crate) fn file(body: &[u8], limits: &Limits, room: usize) -> File {
-    let data = if body.starts_with(&[0x1f, 0x8b]) {
-        match crate::encoding::decode("gzip", body, limits.image_bytes, false, false) {
-            Ok((data, _)) => data,
-            Err(_) => return File::Refused,
-        }
-    } else {
-        body.to_vec()
+/// a DTD), but within `image_bytes`, a node limit and, for its XML tree, `room`. The body is
+/// taken so a plain SVG is handed on without a copy.
+pub(crate) fn file(body: Vec<u8>, limits: &Limits, room: usize) -> File {
+    if !body.starts_with(&[0x1f, 0x8b]) {
+        return match verdict(&body, limits, room) {
+            Verdict::NotSvg => File::NotSvg(body),
+            Verdict::Refused => File::Refused,
+            Verdict::Svg => File::Svg(body),
+        };
+    }
+    match crate::encoding::decode("gzip", &body, limits.image_bytes, false, false) {
+        Ok((data, _)) => match verdict(&data, limits, room) {
+            Verdict::NotSvg => File::NotSvg(body),
+            Verdict::Refused => File::Refused,
+            Verdict::Svg => File::Svg(data),
+        },
+        Err(_) => File::Refused,
+    }
+}
+
+enum Verdict {
+    NotSvg,
+    Refused,
+    Svg,
+}
+
+/// `file` for `data` as it is read (SVGZ decompressed).
+fn verdict(data: &[u8], limits: &Limits, room: usize) -> Verdict {
+    let Ok(text) = std::str::from_utf8(data) else {
+        return Verdict::NotSvg;
     };
-    let Ok(text) = std::str::from_utf8(&data) else {
-        return File::NotSvg;
-    };
-    if xml_bytes(text) > room {
-        // Too large to parse here or in Blitz (which charges it too): an SVG if it says so.
+    // Too large to parse here or in Blitz (which charges the XML tree too): an SVG if it says
+    // so. The length is checked first: nothing over `image_bytes` is parsed.
+    if data.len() > limits.image_bytes || xml_bytes(text) > room {
         return if text.contains("<svg") {
-            File::Refused
+            Verdict::Refused
         } else {
-            File::NotSvg
+            Verdict::NotSvg
         };
     }
     let options = roxmltree::ParsingOptions {
@@ -67,14 +86,10 @@ pub(crate) fn file(body: &[u8], limits: &Limits, room: usize) -> File {
         ..Default::default()
     };
     match roxmltree::Document::parse_with_options(text, options) {
-        Ok(doc) if doc.root_element().tag_name().name() == "svg" => {}
-        Err(roxmltree::Error::NodesLimitReached) => return File::Refused,
-        _ => return File::NotSvg,
+        Ok(doc) if doc.root_element().tag_name().name() == "svg" => Verdict::Svg,
+        Err(roxmltree::Error::NodesLimitReached) => Verdict::Refused,
+        _ => Verdict::NotSvg,
     }
-    if data.len() > limits.image_bytes {
-        return File::Refused;
-    }
-    File::Svg(data)
 }
 
 /// The limits an SVG file is parsed within, with `room` left on the page: Blitz charges its

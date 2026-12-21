@@ -207,7 +207,7 @@ Rerun on `a1ff6f0` (#153) with the rule built, as in [Measurement](#measurement)
 - **At the P4's 26 MB:** a push reads 4 / 9 bodies instead of 383 / 501, and a tap 153 / 338 instead of 638 / 854: about 6 and 14 ms on the P4 (40 µs a body) instead of 26 and 34. At 500 entities the tap's last 92 reads go only from 26.5 MB.
 - **The price is the peak:** 24.09 / 25.05 MB instead of 22.85 / 23.72, within the 26 MB budget and the P4's 29.39 MB free.
 - **Only the first push and tap are measured.** Passes still evict at 26 MB (1 and 2), so a later interaction may read bodies again; the tape has one tap.
-- **With #154** (measured-bytes check, ADR 0026) merged in locally, the runs at the floors, 26 and 400 MB give the same counts and peaks.
+- **With #154** (measured-bytes check, ADR 0026, 0030) merged in locally, the runs at the floors, 26 and 400 MB give the same counts and peaks.
 - **J2 corpus, `js-soak`, `heap-cap`:** unchanged; CI's jobs pass, and by the implication above none of them evicts under the new rule where it did not before (0 of 558 checks crossed even half the limit).
 
 ## Correctness

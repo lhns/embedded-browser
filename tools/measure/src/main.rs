@@ -14,6 +14,9 @@
 //!                                                       one page of `heap-cap`
 //!   heap-nav <first> <second>                           whose bytes a navigation's peak holds
 //!   parse-stats <page>                                  what the ledger counts, for a refit
+//!   js-heap [--mb N]                                    QuickJS's heap against the allocator's
+//!   shadow-heap [page]                                  what a component-heavy page holds
+//!   heap-cap-script [page] [--s3] [--quickjs] [--htmx]   a script filling the page's room, under the caps
 //!   page-gap <page | js dir> [--page-heap-mb M]         what the page budget charges against
 //!                                                       the page's measured bytes
 //!   speed [<page>...]                                   the P4 speed suite (or some pages), host time
@@ -179,7 +182,7 @@ mod tests {
 
     #[test]
     fn frees_are_charged_to_the_allocating_category() {
-        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = serial();
         let before = alloc::snapshot();
         let block = alloc::in_phase(Cat::Images, || vec![1u8; 1 << 20]);
         let mid = alloc::snapshot();
@@ -197,7 +200,7 @@ mod tests {
 
     #[test]
     fn band_matches_full_frame_and_page_is_not_blank() {
-        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = serial();
         let mut doc = engine::load(&page("dashboard.html"));
         let (full, _) = engine::render(&mut doc, Raster::VelloCpu, W, H, 0);
         assert!(engine::distinct_colors(&full, 64) >= 64, "blank frame");
@@ -208,7 +211,7 @@ mod tests {
 
     #[test]
     fn images_from_data_uris_are_decoded() {
-        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = serial();
         let before = alloc::snapshot();
         let doc = engine::load(&page("article.html"));
         let after = alloc::snapshot();

@@ -148,7 +148,7 @@ fn page_as<P: PanelPixel>(args: &[String]) {
     } else {
         Config::default()
     };
-    // The board's heap reading, as the devices wire it (ADR 0026).
+    // The board's heap reading, as the devices wire it (ADR 0030: a counting allocator).
     config.heap = Some(alloc::hooks());
     if let Some(b) = opt(args, "--band") {
         config.band_height = b.parse().expect("band height");
@@ -275,7 +275,7 @@ fn page_as<P: PanelPixel>(args: &[String]) {
          settled_peak={} settled_live={} blocks_at_peak={} rendered_px={damage} shown={} html={} \
          c_nodes={} c_hidden={} c_inline={} c_boxes={} c_pseudos={} \
          c_text_nodes={} c_ws_text_nodes={} c_text={} c_longest_block={} c_inline_roots={} \
-         c_layout_text={} c_lines={} images_shown={} images_placeholder={} parsed_peak={} styled_peak={} load_ms={}          kb_engine_peak={kb_engine} kb_total_peak={kb_total} kb_bytes={kb_bytes}",
+         c_layout_text={} c_lines={} images_shown={} images_placeholder={} parsed_peak={} styled_peak={} load_ms={} kb_engine_peak={kb_engine} kb_total_peak={kb_total} kb_bytes={kb_bytes}",
         page_name(&page),
         rel(a.engine_peak),
         strip_a,

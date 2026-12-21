@@ -79,9 +79,8 @@ pub struct Census {
     urls: HashMap<ReqId, String>,
     /// Decodable and within the caps (the core may still placeholder them for budget).
     pub ok: usize,
-    pub webp: usize,
+    /// AVIF: the core has no decoder for it, so it is not counted in `ok`.
     pub avif: usize,
-    pub svg: usize,
     pub over_bytes: usize,
     pub png_gif_over_pixels: usize,
     pub jpeg_over_pixels: usize,
@@ -129,9 +128,7 @@ impl Census {
         }
         match kind {
             Kind::NotImage => {}
-            Kind::Webp => self.webp += 1,
             Kind::Avif => self.avif += 1,
-            Kind::Svg => self.svg += 1,
             _ if b.len() > self.limits.image_bytes => self.over_bytes += 1,
             Kind::Png | Kind::Gif
                 if pixels(b, kind).is_some_and(|p| p > self.limits.image_pixels) =>
@@ -149,13 +146,11 @@ impl Census {
     pub fn line(&self) -> String {
         format!(
             "images: decodable {} (placeholders for budget are the core's count less the caps below); \
-             webp {}, avif {}, svg {}; over image_bytes {}; png/gif over image_pixels {}; \
+             avif (undecodable) {}; over image_bytes {}; png/gif over image_pixels {}; \
              jpeg over image_pixels at 1/8 {}; network/HTTP failures {}; \
              image responses {}, {} bytes",
             self.ok,
-            self.webp,
             self.avif,
-            self.svg,
             self.over_bytes,
             self.png_gif_over_pixels,
             self.jpeg_over_pixels,
@@ -282,12 +277,15 @@ mod tests {
         let mut webp = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
         webp.resize(20, 0);
         feed(&mut c, "d", ok(webp));
+        let mut avif = b"\0\0\0\x1cftypavif".to_vec();
+        avif.resize(20, 0);
+        feed(&mut c, "h.avif", ok(avif));
         feed(&mut c, "e.jpg", Err(NetError::Failed("x".into())));
         feed(&mut c, "f.css", Err(NetError::Failed("x".into())));
         feed(&mut c, "g.html", ok(b"<p>".to_vec()));
         assert_eq!(
-            (c.ok, c.png_gif_over_pixels, c.over_bytes, c.webp, c.failed),
-            (1, 1, 1, 1, 1)
+            (c.ok, c.png_gif_over_pixels, c.over_bytes, c.avif, c.failed),
+            (2, 1, 1, 1, 1)
         );
     }
 }
