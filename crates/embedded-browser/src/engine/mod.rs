@@ -86,7 +86,7 @@ impl NavigationProvider for QueueNav {
     }
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -233,7 +233,7 @@ pub(crate) struct Engine {
     typing_gc_at: Option<usize>,
     /// A field's text changed since the last check or recount: a refused keystroke recounts.
     typed_recount: bool,
-    /// The measured-bytes check's state for the current document (ADR 0026).
+    /// The measured-bytes check's state for the current document (ADR 0030).
     heap: measured::Measured,
     start: Instant,
     renderer: Option<(u16, u16, VelloCpuImageRenderer)>,
@@ -724,7 +724,7 @@ impl Engine {
     pub fn measured_bytes(&self) -> Option<(usize, usize)> {
         let own = self.own_bytes()?;
         let base = self.heap.base?.min(own);
-        Some((own.saturating_sub(base + measured::DOC_FIXED), self.made()))
+        Some((measured::real_from(own, base), self.made()))
     }
 
     /// The bytes the engine reports as its own (held images), for the holders' tests.
