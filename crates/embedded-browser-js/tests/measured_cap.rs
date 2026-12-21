@@ -1,4 +1,4 @@
-//! The measured-bytes check under a hard cap (ADR 0026): a page that keeps adding elements
+//! The measured-bytes check under a hard cap (ADR 0026, 0030): a page that keeps adding elements
 //! whose `::before` holds a long string, a shape the page budget's estimate does not charge (a
 //! pseudo-element's content is not counted as text), runs in a heap capped like a device's. Without the check the page
 //! grows past the cap and the allocation failure aborts the process, as it resets the device;
@@ -80,6 +80,23 @@ fn heap_used() -> usize {
     LIVE.with(Cell::get)
 }
 
+fn no_blocks() -> usize {
+    0
+}
+
+fn track_peak(_: bool) {}
+
+/// The board's counting allocator as the engine reads it (ADR 0030).
+fn hooks() -> embedded_browser::alloc::HeapHooks {
+    embedded_browser::alloc::HeapHooks {
+        used: heap_used,
+        blocks: no_blocks,
+        internal: no_blocks,
+        track_peak,
+        peak: no_blocks,
+    }
+}
+
 const MB: usize = 1 << 20;
 const URL: &str = "http://dev.local/";
 
@@ -103,7 +120,7 @@ add();
 fn content_the_estimate_does_not_charge_stays_within_a_hard_cap() {
     let page_heap = 6 * MB;
     let mut config = Config {
-        heap_used: Some(heap_used),
+        heap: Some(hooks()),
         ..Config::default()
     };
     config.limits.page_heap = page_heap;

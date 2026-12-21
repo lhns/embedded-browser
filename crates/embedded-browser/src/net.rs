@@ -450,6 +450,26 @@ pub trait Net {
     fn poll_stream(&mut self) -> Option<(ReqId, StreamEvent)> {
         None
     }
+
+    /// The bytes this `Net` holds for the engine that are not the page's: response bodies and
+    /// stream chunks queued for [`poll`](Self::poll) and not yet taken, buffers of requests in
+    /// flight. The measured check (docs/adr/0030) leaves them out of the page's bytes, and
+    /// waits for them to go before it cuts for what it finds. Only bytes the Rust allocator
+    /// holds (a C buffer is not in the count and must not be subtracted from it), counted for
+    /// exactly as long as they are held. The default: none.
+    fn held_bytes(&self) -> usize {
+        0
+    }
+}
+
+/// The body bytes of the answers a `Net` has queued, for [`Net::held_bytes`].
+pub(crate) fn queued_bytes<'a>(
+    done: impl IntoIterator<Item = &'a Result<Response, NetError>>,
+) -> usize {
+    done.into_iter()
+        .filter_map(|r| r.as_ref().ok())
+        .map(|r| r.body.len())
+        .sum()
 }
 
 /// A [`Net`] serving `file:` URLs from the local file system (an SD card on the device,
@@ -528,5 +548,9 @@ impl Net for FileNet {
 
     fn cancel(&mut self, id: ReqId) {
         self.done.retain(|(i, _)| *i != id);
+    }
+
+    fn held_bytes(&self) -> usize {
+        queued_bytes(self.done.iter().map(|(_, r)| r))
     }
 }

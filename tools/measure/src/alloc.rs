@@ -7,7 +7,7 @@
 //! `realloc` moves the block's bytes to the current phase's category.
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering::Relaxed};
 
 /// Heap categories reported by the tool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +63,9 @@ static PHASE: AtomicU8 = AtomicU8::new(0);
 static LIVE: [AtomicIsize; N] = [const { AtomicIsize::new(0) }; N];
 static TOTAL: AtomicIsize = AtomicIsize::new(0);
 static PEAK: AtomicIsize = AtomicIsize::new(0);
+/// The peak of the live total while `track_peak` is on (the engine sets it around a render).
+static TRACK: AtomicBool = AtomicBool::new(false);
+static TRACKED_PEAK: AtomicIsize = AtomicIsize::new(0);
 /// Per-category live bytes at the moment `PEAK` was last raised.
 static AT_PEAK: [AtomicIsize; N] = [const { AtomicIsize::new(0) }; N];
 /// Live block count, and its value at the peak (for estimating allocator overhead).
@@ -151,6 +154,9 @@ impl Counting {
     fn charge(cat: u8, delta: isize) {
         LIVE[cat as usize].fetch_add(delta, Relaxed);
         let total = TOTAL.fetch_add(delta, Relaxed) + delta;
+        if TRACK.load(Relaxed) && total > TRACKED_PEAK.load(Relaxed) {
+            TRACKED_PEAK.store(total, Relaxed);
+        }
         // Single engine thread: a plain compare is good enough for the peak snapshot.
         let engine = total - LIVE[Cat::Strip as usize].load(Relaxed);
         if engine > ENGINE_PEAK.load(Relaxed) {
@@ -316,10 +322,42 @@ pub mod trace {
     }
 }
 
-/// The live bytes now, strip cache included: the device's heap reading for
-/// `Config::heap_used` (ADR 0026), as `heap-cap` and `ha-fit` run the page.
+/// The live bytes now, strip cache included: the engine's reading (`Config::heap`, ADR 0030) as
+/// `heap-cap` and `ha-fit` run the page.
 pub fn used() -> usize {
     TOTAL.load(Relaxed).max(0) as usize
+}
+
+/// The live blocks now.
+pub fn blocks() -> usize {
+    BLOCKS.load(Relaxed).max(0) as usize
+}
+
+/// The host has no internal RAM: nothing counts as such.
+fn internal() -> usize {
+    0
+}
+
+fn track_peak(on: bool) {
+    if on {
+        TRACKED_PEAK.store(TOTAL.load(Relaxed), Relaxed);
+    }
+    TRACK.store(on, Relaxed);
+}
+
+fn tracked_peak() -> usize {
+    TRACKED_PEAK.load(Relaxed).max(0) as usize
+}
+
+/// The engine's hooks over this allocator.
+pub fn hooks() -> embedded_browser::alloc::HeapHooks {
+    embedded_browser::alloc::HeapHooks {
+        used,
+        blocks,
+        internal,
+        track_peak,
+        peak: tracked_peak,
+    }
 }
 
 /// Set the current phase; returns the previous one.

@@ -1,6 +1,6 @@
 # 0026. A measured-bytes check beside the page budget's estimate
 
-Status: Accepted: the owner decided to add a measured-bytes net (2026-12-08); the design is the implementer's.
+Status: Accepted: the owner decided to add a measured-bytes net (2026-12-08); the design is the implementer's. Reading and the "after a measured cut" rule superseded by ADR 0030.
 Date: 2026-12-08
 
 ## Context

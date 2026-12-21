@@ -99,7 +99,7 @@ fn config(page_heap: usize, m: &[String]) -> Config {
     let mut c = Config {
         keyboard: false,
         // The board's heap reading, as the devices wire it (ADR 0026).
-        heap_used: Some(crate::alloc::used),
+        heap: Some(crate::alloc::hooks()),
         ..Config::default()
     };
     c.limits.page_heap = page_heap;
@@ -594,6 +594,7 @@ pub fn page(args: &[String]) {
     eval(&mut b, &mut clock, STATE_JS);
     let counts = b.page_counts().unwrap_or_default();
     let charges = b.page_charges();
+    let measured = b.measured_bytes();
     let nodes = counts.nodes;
     #[cfg(feature = "ha-fit-shadow-dom")]
     let shadow = b.shadow_counts().unwrap_or_default();
@@ -741,6 +742,14 @@ pub fn page(args: &[String]) {
         shadow.styles_charge
     );
     println!("ha-fit-charge ledger={} script={}", charges.0, charges.1);
+    if let Some((real, made)) = measured {
+        // The measured check's terms at the end (ADR 0030): the page's own bytes and what the
+        // estimate says it made.
+        println!(
+            "ha-fit-measured real={real} made={made} under={}",
+            real.saturating_sub(made)
+        );
+    }
     println!("ha-fit-pressure {pressure}");
     println!("ha-fit-census {census}");
     #[cfg(feature = "ha-fit-code-census")]

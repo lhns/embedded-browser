@@ -4642,17 +4642,17 @@
   title: "Measured check on engine bytes"
   track: "eng"
   kind: "feature"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: ["PR #172 (in review)", "docs/adr/0030", "docs/js/measured-redesign.md"]
+  evidence: ["PR #172", "docs/adr/0030", "docs/js/measured-redesign.md"]
   verdict_quote: ""
   headline: ""
   depends_on: ["eng-measured-memory-check"]
   replaced_by: []
   lane: "host"
   start: 2026-12-10
-  end: ""
+  end: 2026-12-21
   folded: []
   overview: false
   plain: "The measured check counts the engine's own allocations instead of reading the whole heap, so other tasks' bytes cannot confuse it."
-  notes: "Branch measured-v2, PR #172 (ADR 0030), in review. A counting global allocator in the boards, desktop and tools/measure; the page's bytes are used minus held and outside bytes; under = real - made; scenario suite S1-S7 fails on main and passes here. HA floors: 25.0 MB at 125 entities and 25.5 MB at 500, the 125-entity step coming from charging the lazy sources' boxes to the JS meter. Open: meter and allocator drift with lazy bodies (bounded at 512 B); board constants (BLOCK_COST, CONNECTION_BYTES, alarm lines) are placeholders until measured on a board. Done when: CI gates and the HA floors pass and the PR is merged."
+  notes: "PR #172 (ADR 0030), merged 2026-12-21 after a design review over four revisions and three code reviews. A counting global allocator in the boards, desktop and tools/measure; the page's bytes are used minus held and outside bytes; under = real - made; scenario suite S1-S7 fails on main and passes here. HA floors: 25.0 MB at 125 entities and 25.5 MB at 500, the 125-entity step coming from charging the lazy sources' boxes to the JS meter. Open: meter and allocator drift with lazy bodies (bounded at 512 B); board constants (BLOCK_COST, CONNECTION_BYTES, alarm lines) are placeholders until measured on a board. Review rounds added: the render peak minus other threads' holders, paint gate vs agreed headroom (25 % agreement), 16 KB hysteresis, the alarm cut once, a fragmented-PSRAM hold that evicts the strip cache and cuts at most once per page. Open: fallible strip allocation; a cache growing during a layout is double-counted (errs safe)."

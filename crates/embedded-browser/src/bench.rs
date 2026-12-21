@@ -64,11 +64,11 @@ pub enum Tap<'a> {
 /// Run every page and report one `speed:` line each, then `speed: done`. Values are
 /// microseconds (`_us`), pixels (`_px`) or counts; a step that does not apply (a page that
 /// does not scroll) is left out.
-/// `heap_used` is the board's heap reading ([`Config::heap_used`]), so the suite times the
+/// `heap` is the board's counting allocator ([`Config::heap`]), so the suite times the
 /// measured-bytes check as the device runs it.
-pub fn run(pages: &[Page], heap_used: Option<fn() -> usize>, out: &mut dyn FnMut(&str)) {
+pub fn run(pages: &[Page], heap: Option<crate::alloc::HeapHooks>, out: &mut dyn FnMut(&str)) {
     for page in pages {
-        let line = match measure(page, heap_used) {
+        let line = match measure(page, heap) {
             Ok(fields) => fields
                 .iter()
                 .map(|(k, v)| format!(" {k}={v}"))
@@ -86,13 +86,13 @@ fn us(d: Duration) -> u64 {
 
 fn measure(
     page: &Page,
-    heap_used: Option<fn() -> usize>,
+    heap: Option<crate::alloc::HeapHooks>,
 ) -> Result<Vec<(&'static str, u64)>, String> {
     // The P4 defaults, but a cache window of 8 bands below the screen instead of 19: enough
     // for the drag, and the emulator's run stays short. The fill is reported, not judged.
     let config = Config {
         strip_margin: STRIP_MARGIN,
-        heap_used,
+        heap,
         paint_quality: if page.name.ends_with(SIMPLIFIED) {
             crate::PaintQuality::Simplified
         } else {

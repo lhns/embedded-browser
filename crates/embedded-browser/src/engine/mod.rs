@@ -189,7 +189,8 @@ pub(crate) struct Engine {
     /// For a parsed page: where to cut it once styled.
     cut: Option<PageCut>,
     /// Images that arrived before the cut, delivered after it.
-    held: Vec<(String, Box<dyn NetHandler>, Response)>,
+    /// Their bytes are the engine's, not the page's, until then (`Measured::held`).
+    held: Vec<(String, Box<dyn NetHandler>, Response, measured::Guard)>,
     /// Restyle/relayout needed.
     dirty: bool,
     /// The document runs animations: the next frame (`FRAME_MS` of clock after `resolved_at`)
@@ -338,23 +339,51 @@ impl Engine {
         self.full = true;
     }
 
-    /// Bytes outside the page that the board's heap reading includes now (strip cache,
-    /// keyboard): the measured check leaves them out.
-    pub fn set_outside(&mut self, bytes: usize) {
-        self.heap.outside = bytes;
+    /// Bytes outside the page that the board's heap reading includes now: the strip cache
+    /// (`Raster`, which the engine reads again at each tick and render) and the keyboard. The
+    /// measured check leaves them out.
+    pub fn set_outside(&mut self, strips: usize, keyboard: usize) {
+        self.heap.strips = strips;
+        self.heap.keyboard = keyboard;
     }
 
-    /// The page's bytes now by the board's reading ([`Config::heap_used`]), from the reading
-    /// when the document was started, without the bytes outside the page and the document's
-    /// fixed part. `None` without a hook.
-    pub(super) fn page_bytes(&self) -> Option<usize> {
-        let used = (self.config.heap_used?)();
-        let base = self.heap.base?;
-        Some(
-            used.saturating_sub(self.heap.outside)
-                .saturating_sub(base + measured::DOC_FIXED),
-        )
+    /// What the `Net` and the store hold now, which the reading leaves out (`Net::held_bytes`,
+    /// `BlobStore::held_bytes`), and the host's requests in flight. Called immediately before
+    /// each read site that can reach the net: the engine does not keep it between calls, so the
+    /// reading takes the figures as they were then.
+    pub(super) fn sample_held(&mut self, net: &mut dyn EngineNet) {
+        if self.config.heap.is_some() {
+            self.heap.net_held = net.held_bytes();
+            self.heap.store_held = net.store().held_bytes();
+            self.heap.store_busy = net.store().in_flight_bytes();
+            self.heap.host_requests = net.host_requests();
+        }
     }
+
+    /// What the C side takes for the page's connections in flight, which the count cannot see:
+    /// on the spending side of the budget, never in `made`.
+    pub(super) fn connection_charge(&self) -> usize {
+        let open = self.pending.len()
+            + self.js.script_reqs.len()
+            + self.js.streams.len()
+            + self.heap.host_requests;
+        open * self.config.limits.connection_bytes
+    }
+
+    /// The scenario tests' model of the heap reads what the estimate says the page made
+    /// (`scenario_tests`): refresh it before each reading.
+    #[cfg(test)]
+    pub(super) fn refresh_model(&self) {
+        let est = if self.cut.as_ref().is_some_and(|c| !c.styled) {
+            self.ledger
+        } else {
+            self.rules + self.images + self.js.dom.laid + self.js.dom.charge()
+        };
+        crate::scenario_tests::model::refresh(self.doc.as_ref(), est, self.heap.outside());
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn refresh_model(&self) {}
 
     /// A check is due for text typed into a field: `FRAME_MS` of clock after the last one (or
     /// a clock that went back). Keystrokes between are charged by their bound.
@@ -377,6 +406,9 @@ impl Engine {
         pix: &mut Raster<P>,
     ) -> bool {
         self.js_ms = 0.0;
+        self.heap.strips = pix.cache_bytes();
+        self.heap.strip = pix.strip_bytes();
+        self.heap.next_tick();
         self.step_fling();
         let mut delivered = false;
         while let Some((id, result)) = net.poll() {
@@ -388,20 +420,29 @@ impl Engine {
                     self.commit_history(push_from);
                 }
                 Some(Pending::Resource(url, handler)) => {
+                    self.heap.active = true;
                     self.deliver(&url, handler, result);
                     delivered = true;
                 }
-                None => self.script_response(net, host, id, result),
+                None => {
+                    self.heap.active = true;
+                    self.script_response(net, host, id, result);
+                }
             }
         }
         while let Some((id, result)) = net.next_host() {
+            self.heap.active = true;
             self.script_response(net, host, id, result);
         }
         // Streams after the requests: an event is for a stream of the page that is current.
         while let Some((id, event)) = net.poll_stream() {
+            self.heap.active = true;
             self.stream_event(net, host, id, event);
         }
         delivered |= self.forward_requests(net);
+        self.sample_held(net);
+        // A rise of what the reading holds beyond what the page made marks the page dirty.
+        self.measure();
         if delivered {
             // M0 never tested what damage an image or stylesheet load marks; redraw all.
             self.full = true;
@@ -409,6 +450,7 @@ impl Engine {
         }
         self.gc_tried = false;
         if self.dirty || self.frame_due() || self.typing_due() {
+            self.sample_held(net);
             self.resolve();
         }
         if std::mem::take(&mut self.gc_wanted) {
@@ -417,6 +459,7 @@ impl Engine {
             host.gc();
             self.js_ms += t0.elapsed().as_secs_f64() * 1000.0;
             self.gc_tried = true;
+            self.sample_held(net);
             self.resolve();
         }
         if self.scripts_on {
@@ -425,7 +468,18 @@ impl Engine {
         if std::mem::take(&mut self.reveal) {
             self.scroll_focus_into_view();
         }
-        self.prefetch(pix);
+        self.evict_for_block(pix);
+        self.sample_held(net);
+        if !self.growth_refused() && self.paint_gate() {
+            let before = pix.cache_bytes();
+            self.prefetch(pix);
+            self.heap.strips = pix.cache_bytes();
+            self.sample_held(net);
+            self.painted(self.heap.strips != before);
+        } else {
+            self.evict_for_block(pix);
+        }
+        self.heap.active = false;
         let changed = self.has_damage();
         if changed {
             self.title.replace(None);
@@ -598,6 +652,18 @@ impl Engine {
         self.js.dom.charge()
     }
 
+    /// Cuts made on this page.
+    #[cfg(test)]
+    pub fn cuts_for_test(&self) -> u32 {
+        self.heap.cuts
+    }
+
+    /// The page's bytes by the reading now.
+    #[cfg(test)]
+    pub fn real_for_test(&mut self) -> usize {
+        self.measure().map_or(0, |r| r.real)
+    }
+
     #[cfg(test)]
     pub fn script_room_for_test(&mut self) -> usize {
         self.script_room()
@@ -650,6 +716,21 @@ impl Engine {
     #[cfg(test)]
     pub fn typed_charge(&self) -> usize {
         self.typed
+    }
+
+    /// The page's bytes by the board's reading and what the estimate says it made, without
+    /// touching the check's state (feature `alloc-tag`, for `tools/measure`'s flatness test).
+    #[cfg(feature = "alloc-tag")]
+    pub fn measured_bytes(&self) -> Option<(usize, usize)> {
+        let own = self.own_bytes()?;
+        let base = self.heap.base?.min(own);
+        Some((own.saturating_sub(base + measured::DOC_FIXED), self.made()))
+    }
+
+    /// The bytes the engine reports as its own (held images), for the holders' tests.
+    #[cfg(test)]
+    pub fn held_by_the_engine(&self) -> usize {
+        self.heap.held.bytes()
     }
 
     /// Resolves (restyle and layout) since the engine was made.
