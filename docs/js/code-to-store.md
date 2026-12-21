@@ -341,7 +341,7 @@ Section 3 behind `QJS_LAZY_RECORD_ATOMS` (cargo `js-lazy-record-atoms`; measure 
 - **The new case** (`crates/embedded-browser-js/src/bench/reload.rs`, run by the JS suite in lazy builds, so on the P4 image):
   - 600 functions compiled through an in-RAM `BlobStore` that pins, with a secret: the blob sits in the store, and every read is MAC-checked as from a card.
   - Records average about 570 B, with about 18 atoms each that no other function uses.
-  - A tagged template in every third function (half held by the page), a nested function in every fourth. No async functions or generators: today they are not evicted.
+  - A tagged template in every third function (half held by the page), a nested function in every fourth. No async functions or generators, to stay comparable with the baseline (they go once no frame is left, item 4a).
 - **How it measures:**
   - Call all once.
   - Time a resident pass (`warm_us`).
