@@ -33,11 +33,11 @@ const MAGIC: &[u8; 4] = b"EBT1";
 const HEADER: usize = 12;
 const SEQ_KEY: &str = "tier.seq";
 /// Stamps reserved per write of the high-water mark.
-pub const STAMP_BLOCK: u64 = 1024;
+const STAMP_BLOCK: u64 = 1024;
 /// Keys remembered by tier.
 const LOCATED_MAX: usize = 512;
 /// How long a tier that failed is left alone before the next call tries it again.
-pub const RETRY: Duration = Duration::from_secs(30);
+const RETRY: Duration = Duration::from_secs(30);
 
 pub struct TieredStore {
     tiers: Vec<Box<dyn BlobStore>>,
