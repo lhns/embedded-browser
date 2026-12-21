@@ -15,6 +15,8 @@ jobs:
       matrix:
         os: ["${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}", windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install toolchain from rust-toolchain.toml
@@ -23,6 +25,7 @@ jobs:
       - name: Install toolchain from rust-toolchain.toml
         if: runner.os != 'Linux'
         run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Tasmota's and ESPHome's scripts are not committed (licences): fetched here, pinned and
@@ -123,8 +126,13 @@ jobs:
         id: filter
         with:
           filters: |
+            # Crates the boards build: the core (and its assets), the esp glue, the JS engine. Not
+            # the desktop and sim crates, which no board depends on.
             cross:
-              - 'crates/**'
+              - 'crates/embedded-browser/**'
+              - 'crates/embedded-browser-assets/**'
+              - 'crates/embedded-browser-esp/**'
+              - 'crates/embedded-browser-js/**'
               - 'tools/js-spike/**'
               - 'testpages/js/**'
               - 'testpages/*.html'
@@ -144,8 +152,11 @@ jobs:
               - 'scripts/size-*'
               - 'budget.toml'
               - '.github/workflows/ci.yml'
+            # tools/measure's path dependencies: the core (and its assets) and the JS engine.
             heap:
-              - 'crates/**'
+              - 'crates/embedded-browser/**'
+              - 'crates/embedded-browser-assets/**'
+              - 'crates/embedded-browser-js/**'
               - 'testpages/**'
               - 'tools/measure/**'
               - 'tools/js-spike/fetch_corpus.py'
