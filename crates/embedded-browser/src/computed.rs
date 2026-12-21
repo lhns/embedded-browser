@@ -27,16 +27,32 @@ use style_traits::ToCss;
 use crate::script::Pseudo;
 
 /// The style of an element or of its `::before`/`::after`; `None` without one: not an element,
-/// not in the document, inside `display: none`, or no such pseudo-element.
-fn style_of(node: &Node, pseudo: Option<Pseudo>) -> Option<Arc<ComputedValues>> {
+/// not in the document, or an unsupported pseudo-element is the caller's (`pseudo`).
+///
+/// An element inside `display: none` has no stored style: it is resolved on demand (Blitz's
+/// `resolve_undisplayed_style` stores nothing). A pseudo-element with no box is what a browser
+/// gives, its initial values plus what it inherits: the element's placeholder style is exactly
+/// that when no `::placeholder` rule targets the element.
+fn style_of(
+    doc: &BaseDocument,
+    node: &Node,
+    pseudo: Option<Pseudo>,
+) -> Option<Arc<ComputedValues>> {
     if !node.is_element() || !node.flags.is_in_document() {
         return None;
     }
-    let data = node.try_stylo_element_data()?.get()?;
-    match pseudo {
-        None => data.styles.get_primary().cloned(),
-        Some(Pseudo::Before) => data.styles.pseudos.get(&PseudoElement::Before).cloned(),
-        Some(Pseudo::After) => data.styles.pseudos.get(&PseudoElement::After).cloned(),
+    let stored = node
+        .try_stylo_element_data()
+        .and_then(|d| d.get())
+        .and_then(|data| match pseudo {
+            None => data.styles.get_primary().cloned(),
+            Some(Pseudo::Before) => data.styles.pseudos.get(&PseudoElement::Before).cloned(),
+            Some(Pseudo::After) => data.styles.pseudos.get(&PseudoElement::After).cloned(),
+        });
+    match (stored, pseudo) {
+        (Some(s), _) => Some(s),
+        (None, None) => doc.resolve_undisplayed_style(node.id),
+        (None, Some(_)) => doc.lazy_pseudo_style(node.id, &PseudoElement::Placeholder),
     }
 }
 
@@ -117,6 +133,13 @@ fn longhand(
     };
     if let LonghandId::Width | LonghandId::Height = phys {
         let Some(b) = used() else { return resolved() };
+        // A restyle the last layout has not seen (damage is still on the node, as after a write
+        // in this call): a definite length is the new value, the layout's is stale.
+        let fresh = b.damage().is_some_and(|d| !d.is_empty());
+        let r = resolved();
+        if fresh && is_px(&r) {
+            return r;
+        }
         let l = b.final_layout();
         let border_box = style.get_position().box_sizing == BoxSizing::BorderBox;
         return px(match (phys, border_box) {
@@ -130,6 +153,15 @@ fn longhand(
             }
         }
         .max(0.0));
+    }
+    if phys == LonghandId::Content && pseudo.is_some() {
+        // `normal` computes to `none` on `::before` and `::after`; a pseudo-element with no box
+        // has its style from the element's, where it is `normal`.
+        let r = resolved();
+        return if r == "normal" { "none".into() } else { r };
+    }
+    if phys == LonghandId::Transform {
+        return transform(doc, node, pseudo, style).unwrap_or_else(resolved);
     }
     let padding = side(
         LonghandId::PaddingTop,
@@ -162,6 +194,45 @@ fn longhand(
         Side::Bottom => rect.bottom,
         Side::Left => rect.left,
     })
+}
+
+/// The resolved `transform`: `matrix(...)` or `matrix3d(...)` for a list of functions, as
+/// CSSOM has it (`none` stays `none`). Percentages use the last layout's border box; `None`
+/// when there is none to resolve them against, which keeps Stylo's own text.
+fn transform(
+    doc: &BaseDocument,
+    node: &Node,
+    pseudo: Option<Pseudo>,
+    style: &ComputedValues,
+) -> Option<String> {
+    use style::values::computed::transform::{Matrix, Matrix3D, TransformOperation};
+    let t = &style.get_box().transform;
+    if t.0.is_empty() {
+        return Some("none".into());
+    }
+    let size = box_node(doc, node, pseudo).map(|b| b.final_layout().size);
+    let reference = size.map(|s| {
+        euclid::default::Rect::new(
+            euclid::default::Point2D::new(CSSPixelLength::new(0.0), CSSPixelLength::new(0.0)),
+            euclid::default::Size2D::new(
+                CSSPixelLength::new(s.width),
+                CSSPixelLength::new(s.height),
+            ),
+        )
+    });
+    let (m, is_3d) = t.to_transform_3d_matrix(reference.as_ref()).ok()?;
+    let op = match is_3d {
+        true => TransformOperation::Matrix3D(Matrix3D::from(m)),
+        false => TransformOperation::Matrix(Matrix {
+            a: m.m11,
+            b: m.m12,
+            c: m.m21,
+            d: m.m22,
+            e: m.m41,
+            f: m.m42,
+        }),
+    };
+    Some(op.to_css_string())
 }
 
 /// A box shorthand (`margin`, `padding`) from its four sides' values, in the shortest form.
@@ -224,24 +295,34 @@ fn shorthand(
     s
 }
 
-/// The resolved value of `name` for `node` (or its pseudo-element); `None` without a style.
+/// Whether `name` is a property `getComputedStyle` answers: a custom property (`--x`, as
+/// written) or a longhand or shorthand enabled for content.
+pub(crate) fn is_property(name: &str) -> bool {
+    match name.starts_with("--") {
+        true => style::custom_properties::parse_name(name).is_ok(),
+        false => PropertyId::parse_enabled_for_all_content(&name.to_ascii_lowercase()).is_ok(),
+    }
+}
+
+/// The resolved value of `name` for `node` (or its pseudo-element): `None` when `name` is no
+/// property, `""` when it has no value or the element no style.
 pub(crate) fn value(
     doc: &BaseDocument,
     node: &Node,
     pseudo: Option<Pseudo>,
     name: &str,
 ) -> Option<String> {
-    let style = style_of(node, pseudo)?;
-    if name.starts_with("--") {
-        let Ok(n) = style::custom_properties::parse_name(name) else {
-            return Some(String::new());
-        };
-        let n = style::Atom::from(n);
-        return Some(style.computed_value_to_string(PropertyDeclarationId::Custom(&n)));
+    if !is_property(name) {
+        return None;
     }
-    let Ok(id) = PropertyId::parse_enabled_for_all_content(&name.to_ascii_lowercase()) else {
+    let Some(style) = style_of(doc, node, pseudo) else {
         return Some(String::new());
     };
+    if name.starts_with("--") {
+        let n = style::Atom::from(style::custom_properties::parse_name(name).ok()?);
+        return Some(style.computed_value_to_string(PropertyDeclarationId::Custom(&n)));
+    }
+    let id = PropertyId::parse_enabled_for_all_content(&name.to_ascii_lowercase()).ok()?;
     Some(match id.as_shorthand() {
         Ok(sh) => shorthand(doc, node, pseudo, &style, sh),
         Err(PropertyDeclarationId::Longhand(l)) => longhand(doc, node, pseudo, &style, l),
@@ -249,23 +330,33 @@ pub(crate) fn value(
     })
 }
 
-/// The names listed by `length` and `item`: every longhand `all` covers, in Stylo's order,
-/// then the custom properties of the element (its own and inherited), as `--name`.
-pub(crate) fn names(node: &Node, pseudo: Option<Pseudo>) -> Vec<String> {
-    let Some(style) = style_of(node, pseudo) else {
-        return Vec::new();
+/// What `length` and `item` list: every longhand `all` covers, in Stylo's order, then the
+/// custom properties of the element (its own and inherited), as `--name`. Indexed without
+/// building the list, so a loop over `item(i)` is linear.
+pub(crate) fn count(doc: &BaseDocument, node: &Node, pseudo: Option<Pseudo>) -> usize {
+    let Some(style) = style_of(doc, node, pseudo) else {
+        return 0;
     };
-    let mut out: Vec<String> = ShorthandId::All
-        .longhands()
-        .map(|l| NonCustomPropertyId::from(l).name().to_owned())
-        .collect();
-    let custom = style.custom_properties();
-    let mut i = 0;
-    while let Some((name, value)) = custom.property_at(i) {
-        if value.is_some() {
-            out.push(format!("--{name}"));
-        }
-        i += 1;
+    let c = style.custom_properties();
+    ShorthandId::All.longhands().count() + c.inherited.len() + c.non_inherited.len()
+}
+
+/// The `i`th name of [`count`].
+pub(crate) fn name(
+    doc: &BaseDocument,
+    node: &Node,
+    pseudo: Option<Pseudo>,
+    i: usize,
+) -> Option<String> {
+    let style = style_of(doc, node, pseudo)?;
+    let mut longhands = ShorthandId::All.longhands();
+    // Longhands come first; their number is fixed, so only the first few reads walk the list.
+    let n = ShorthandId::All.longhands().count();
+    if i < n {
+        return longhands
+            .nth(i)
+            .map(|l| NonCustomPropertyId::from(l).name().to_owned());
     }
-    out
+    let (name, _) = style.custom_properties().property_at(i - n)?;
+    Some(format!("--{name}"))
 }

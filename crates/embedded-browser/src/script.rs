@@ -532,8 +532,8 @@ pub trait Dom {
 
     /// The resolved value of a CSS property (`getComputedStyle`): `name` is a CSS name, a
     /// shorthand or a custom property. Styles are flushed first, layout is not: used values
-    /// (`width`, percentage paddings) come from the last layout. `""`: not set. `None`: the
-    /// element has no style (inside `display: none`, detached, or no such pseudo-element).
+    /// (`width`, percentage paddings) come from the last layout. `""`: not set, or the element
+    /// has no style (detached). `None`: `name` is no property.
     fn computed_value(
         &mut self,
         _node: NodeHandle,
@@ -543,10 +543,26 @@ pub trait Dom {
         None
     }
 
-    /// The names `getComputedStyle` lists (`length`, `item`): the longhands, then the custom
-    /// properties set on the element. Empty without a style.
-    fn computed_names(&mut self, _node: NodeHandle, _pseudo: Option<Pseudo>) -> Vec<String> {
-        Vec::new()
+    /// Whether `name` is a property `getComputedStyle` answers (a longhand, a shorthand or
+    /// `--custom`), whatever the element.
+    fn is_css_property(&self, _name: &str) -> bool {
+        false
+    }
+
+    /// How many names `getComputedStyle` lists (`length`): the longhands, then the custom
+    /// properties of the element. 0 without a style.
+    fn computed_count(&mut self, _node: NodeHandle, _pseudo: Option<Pseudo>) -> usize {
+        0
+    }
+
+    /// The `i`th name of the list (`item`), without building it.
+    fn computed_name(
+        &mut self,
+        _node: NodeHandle,
+        _pseudo: Option<Pseudo>,
+        _i: usize,
+    ) -> Option<String> {
+        None
     }
 
     /// The viewport in CSS px: `x` and `y` are how far the page is scrolled, `width` and

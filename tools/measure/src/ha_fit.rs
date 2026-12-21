@@ -619,17 +619,20 @@ pub fn page(args: &[String]) {
     let states_n = states
         .get(1)
         .map_or("?".to_owned(), |l| crate::field(l, "states").to_owned());
-    let reference = check_reference(&states_n, hidden, boxes, &layout);
+    let reference = check_reference(
+        REFERENCE,
+        cfg!(feature = "ha-fit-shadow-dom"),
+        &states_n,
+        hidden,
+        boxes,
+        &layout,
+    );
     let mut problems = lines.iter().filter(|l| !l.starts_with("ha-")).count();
     if let Err(diff) = &reference {
         println!("ha-fit-reference differs: {diff}");
         problems += 1;
     }
-    let reference = match reference {
-        Ok(None) => "none",
-        Ok(Some(())) => "ok",
-        Err(_) => "differs",
-    };
+    let reference = if reference.is_ok() { "ok" } else { "differs" };
     let misses = b.net().misses.clone();
     let probe = |i: usize, k: &str| {
         states
@@ -863,28 +866,32 @@ fn spawn(wasm: Option<&str>, run: &[String]) -> Result<String, String> {
 }
 
 /// The result against `ha-fit/reference.txt`: the page's `hidden` nodes, laid-out `boxes` and
-/// the cards' left edges (`layout`) for this entity count and Shadow DOM configuration, from a
-/// run where the page looked right. A broken layout (the sections view's grid squeezed into one
-/// column when `getComputedStyle` returned nothing) changes the counts the uncapped run itself
-/// measures, so comparing runs with each other cannot see it. `Ok(None)`: no entry for the
-/// tape, nothing checked.
+/// the cards' boxes (`layout`, `x:width` pairs) for this entity count and Shadow DOM
+/// configuration, from a run where the page looked right. A broken layout (the sections view's
+/// grid squeezed into one column when `getComputedStyle` returned nothing) changes the counts
+/// the uncapped run itself measures, so comparing runs with each other cannot see it. A tape
+/// with no entry, or a run that did not report its entity count, is a difference too: a check
+/// that silently passes is no check.
 fn check_reference(
+    reference: &str,
+    shadow: bool,
     states: &str,
     hidden: usize,
     boxes: usize,
     layout: &str,
-) -> Result<Option<()>, String> {
-    let shadow = if cfg!(feature = "ha-fit-shadow-dom") {
-        "1"
-    } else {
-        "0"
-    };
-    let Some(want) = REFERENCE
+) -> Result<(), String> {
+    let shadow = if shadow { "1" } else { "0" };
+    if states == "?" {
+        return Err("the run did not report its entity count (states)".into());
+    }
+    let Some(want) = reference
         .lines()
         .filter(|l| !l.starts_with('#'))
         .find(|l| crate::field(l, "states") == states && crate::field(l, "shadow") == shadow)
     else {
-        return Ok(None);
+        return Err(format!(
+            "no entry for states={states} shadow={shadow} in ha-fit/reference.txt"
+        ));
     };
     let mut diff = Vec::new();
     for (k, got) in [
@@ -899,7 +906,7 @@ fn check_reference(
         }
     }
     match diff.is_empty() {
-        true => Ok(Some(())),
+        true => Ok(()),
         false => Err(diff.join("; ")),
     }
 }
@@ -1100,21 +1107,29 @@ fn copy_dir(from: &Path, to: &Path) {
 mod tests {
     use super::check_reference;
 
-    // The reference's keys are `states` and `shadow`: without `ha-fit-shadow-dom` there is no
-    // entry, so the shim's runs are not checked.
-    #[cfg(feature = "ha-fit-shadow-dom")]
+    const REF: &str =
+        "# a comment\nstates=125 shadow=1 hidden=2837 boxes=697 layout=288:107,656:336\n";
+
     #[test]
     fn tape_reference_counts_a_broken_layout_as_a_difference() {
-        assert_eq!(check_reference("125", 2851, 694, "390,644"), Ok(Some(())));
-        let err = check_reference("125", 2069, 888, "390").unwrap_err();
+        assert_eq!(
+            check_reference(REF, true, "125", 2837, 697, "288:107,656:336"),
+            Ok(())
+        );
+        let err = check_reference(REF, true, "125", 2069, 888, "656:107").unwrap_err();
         assert!(
-            err.contains("hidden 2069") && err.contains("boxes 888"),
+            err.contains("hidden 2069") && err.contains("boxes 888") && err.contains("layout"),
             "{err}"
         );
+        // The widths count: the same left edges squeezed narrow differ.
+        assert!(check_reference(REF, true, "125", 2837, 697, "288:50,656:50").is_err());
     }
 
     #[test]
-    fn tape_reference_without_an_entry_checks_nothing() {
-        assert_eq!(check_reference("7", 1, 1, "?"), Ok(None));
+    fn tape_reference_without_an_entry_or_states_is_a_problem() {
+        let err = check_reference(REF, true, "7", 1, 1, "?").unwrap_err();
+        assert!(err.contains("no entry for states=7"), "{err}");
+        assert!(check_reference(REF, false, "125", 2837, 697, "288:107,656:336").is_err());
+        assert!(check_reference(REF, true, "?", 2837, 697, "288:107,656:336").is_err());
     }
 }

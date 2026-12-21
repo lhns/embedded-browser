@@ -62,6 +62,8 @@ style = { package = "stylo", version = "=0.24.0", default-features = false }
 # `matchMedia` parses and evaluates its query as `@media` does (`dom.rs`): the versions Stylo
 # uses, already in the tree.
 style_traits = { package = "stylo_traits", version = "=0.24.0", default-features = false }
+# The geometry types of Stylo's transform API (`getComputedStyle`'s `matrix()`): the version it uses.
+euclid = { version = "0.22", default-features = false }
 cssparser = { version = "0.38", default-features = false }
 # Only for `Position::Fixed`; the version blitz-dom uses.
 taffy = { version = "0.16", default-features = false }

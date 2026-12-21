@@ -2109,19 +2109,38 @@ impl Dom for DomFacade<'_> {
         pseudo: Option<Pseudo>,
         name: &str,
     ) -> Option<String> {
-        self.element(node)?;
+        if !computed::is_property(name) {
+            return None;
+        }
+        if self.element(node).is_none() {
+            return Some(String::new());
+        }
         self.flush_style();
         computed::value(self.doc, self.element(node)?, pseudo, name)
     }
 
-    fn computed_names(&mut self, node: NodeHandle, pseudo: Option<Pseudo>) -> Vec<String> {
+    fn is_css_property(&self, name: &str) -> bool {
+        computed::is_property(name)
+    }
+
+    fn computed_count(&mut self, node: NodeHandle, pseudo: Option<Pseudo>) -> usize {
         if self.element(node).is_none() {
-            return Vec::new();
+            return 0;
         }
         self.flush_style();
         self.element(node)
-            .map(|n| computed::names(n, pseudo))
-            .unwrap_or_default()
+            .map_or(0, |n| computed::count(self.doc, n, pseudo))
+    }
+
+    fn computed_name(
+        &mut self,
+        node: NodeHandle,
+        pseudo: Option<Pseudo>,
+        i: usize,
+    ) -> Option<String> {
+        self.element(node)?;
+        self.flush_style();
+        computed::name(self.doc, self.element(node)?, pseudo, i)
     }
 
     fn focused(&self) -> Option<NodeHandle> {

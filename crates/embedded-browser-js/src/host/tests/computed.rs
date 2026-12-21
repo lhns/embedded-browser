@@ -146,7 +146,7 @@ fn display_none_unstyled_descendants_and_detached_elements() {
     let (out, p) = run("const $ = id => document.getElementById(id);
          const h = getComputedStyle($('hidden')), u = getComputedStyle($('under'));
          console.log(h.display, h.width, h.getPropertyValue('--gone'), h.length > 100);
-         console.log('[' + u.display + ']', '[' + u.color + ']', u.length, '[' + u.getPropertyValue('--inh') + ']');
+         console.log('[' + u.display + ']', '[' + u.color + ']', u.length > 100, '[' + u.getPropertyValue('--inh') + ']');
          const d = document.createElement('div');
          d.style.color = 'red';
          const c = getComputedStyle(d);
@@ -157,7 +157,7 @@ fn display_none_unstyled_descendants_and_detached_elements() {
         out,
         [
             "none 50px 1px true",
-            "[] [] 0 []",
+            "[inline] [rgb(0, 0, 0)] true [12px]",
             "[] 0 []",
             "rgb(255, 0, 0) true"
         ],
@@ -172,13 +172,13 @@ fn pseudo_elements() {
          const b = getComputedStyle(el, '::before'), c = getComputedStyle(el, ':before');
          const af = getComputedStyle(el, '::after');
          console.log(b.content, b.color, c.color, b.display, b.height, '[' + af.content + ']',
-                     af.length, getComputedStyle(el, '::marker').length, getComputedStyle(el, '').color,
+                     af.length > 100, getComputedStyle(el, '::marker').length, getComputedStyle(el, '').color,
                      getComputedStyle(el, null).color, getComputedStyle(el, undefined).color,
                      getComputedStyle(el, '::first-line').color === '', b.length > 100)");
     assert_eq!(
         out,
         [
-            "\"x\" rgb(0, 128, 0) rgb(0, 128, 0) block 11px [] 0 0 rgb(0, 0, 0) rgb(0, 0, 0) rgb(0, 0, 0) true true"
+            "\"x\" rgb(0, 128, 0) rgb(0, 128, 0) block 11px [none] true 0 rgb(0, 0, 0) rgb(0, 0, 0) rgb(0, 0, 0) true true"
         ],
         "{:?}",
         p.lines()
@@ -285,4 +285,108 @@ fn a_style_flush_keeps_the_damage_for_the_next_frame() {
             .any(|r| r.contains((i % w) as u16, (i / w) as u16))),
         "a changed pixel is outside the damage: {damage:?}"
     );
+}
+
+#[test]
+fn a_missing_pseudo_element_has_the_initial_values_and_what_it_inherits() {
+    let (out, p) = run("const el = document.getElementById('inl');
+         const b = getComputedStyle(el, '::before');
+         console.log(b.content, b.display, b.color, b.getPropertyValue('--inh'), b.length > 100)");
+    assert_eq!(
+        out,
+        ["none inline rgb(0, 0, 0) 12px true"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn unknown_names_are_not_members_and_custom_names_are_exact() {
+    let (out, p) = run("const el = document.getElementById('wrap');
+         el.style.setProperty('--myVar', '5px');
+         const cs = getComputedStyle(el);
+         console.log(String(cs.fooBar), String(cs['']), String(cs[-1]), String(cs['-1']), String(cs.nope),
+                     cs.hasOwnProperty('fooBar'), 'display' in cs, 'fooBar' in cs, 'color' in cs, 0 in cs, 100000 in cs,
+                     cs['--myVar'], cs.getPropertyValue('--myVar'), '[' + cs['--myvar'] + ']',
+                     '[' + cs.getPropertyValue('fooBar') + ']', cs.getPropertyValue('DISPLAY'),
+                     cs.backgroundColor, cs['background-color'])");
+    assert_eq!(
+        out,
+        [
+            "undefined undefined undefined undefined undefined false true false true true false 5px 5px [] [] block rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn item_converts_its_argument_like_an_unsigned_long() {
+    let (out, p) = run("const cs = getComputedStyle(document.body);
+         const first = cs.item(0);
+         console.log(first !== '', cs.item(NaN) === first, cs.item('x') === first, cs.item(undefined) === first,
+                     cs.item(1.9) === cs.item(1), cs.item(-1) === '', cs.item(4294967296) === first)");
+    assert_eq!(
+        out,
+        ["true true true true true true true"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn length_and_item_index_a_long_list_of_custom_properties_in_linear_time() {
+    let mut p = Page::open("<body><div id=e></div><script>0</script></body>");
+    let t = std::time::Instant::now();
+    let out = p.run(
+        "const e = document.getElementById('e');
+         let css = ''; for (let i = 0; i < 1000; i++) css += '--p' + i + ':' + i + 'px;';
+         e.style.cssText = css;
+         const cs = getComputedStyle(e);
+         const n = cs.length; let seen = 0, last = '';
+         for (let i = 0; i < n; i++) { const name = cs[i]; if (name.startsWith('--p')) { seen++; last = name; } }
+         console.log(n > 1000, seen, cs.item(n - 1).startsWith('--p'), cs[n] === undefined)",
+    );
+    assert_eq!(out, ["true 1000 true true"], "{:?}", p.lines());
+    // Building the whole list at each read takes minutes; a read that indexes takes under a second.
+    assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
+}
+
+#[test]
+fn a_width_written_in_the_same_call_is_read_back_not_the_last_layouts() {
+    let (out, p) = run("const el = document.getElementById('bb');
+         const before = getComputedStyle(el).width;
+         el.style.width = '123px';
+         const w1 = getComputedStyle(el).width;
+         el.style.width = '77px';
+         console.log(before, w1, getComputedStyle(el).width);
+         el.style.width = '50%';
+         console.log(getComputedStyle(el).width)");
+    // `#bb` has a 100px border box laid out; a percentage is not a definite length, so the
+    // last layout's value stays until the next frame.
+    assert_eq!(out, ["100px 123px 77px", "100px"], "{:?}", p.lines());
+}
+
+#[test]
+fn transform_is_none_or_a_matrix() {
+    let (out, p) = run("const el = document.getElementById('bb');
+         const t = v => { el.style.transform = v; return getComputedStyle(el).transform; };
+         console.log(t('none'), '|', t('translate(10px, 20px)'), '|', t('scale(2)'), '|',
+                     t('translate(50%, 0) scale(0.5, 2)'), '|', t('translateZ(5px)'), '|', t('rotate(90deg)'));");
+    let got = &out[0];
+    let parts: Vec<_> = got.split(" | ").collect();
+    assert_eq!(parts[0], "none", "{got}");
+    assert_eq!(parts[1], "matrix(1, 0, 0, 1, 10, 20)", "{got}");
+    assert_eq!(parts[2], "matrix(2, 0, 0, 2, 0, 0)", "{got}");
+    // The `#bb` border box is 100 by 40 px: 50% is 50 px.
+    assert_eq!(parts[3], "matrix(0.5, 0, 0, 2, 50, 0)", "{got}");
+    assert_eq!(
+        parts[4], "matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 5, 1)",
+        "{got}"
+    );
+    assert!(
+        parts[5].starts_with("matrix(") && parts[5].contains(", 1, -1, "),
+        "{got}"
+    );
+    let _ = p;
 }

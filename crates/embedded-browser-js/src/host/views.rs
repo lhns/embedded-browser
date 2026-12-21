@@ -146,6 +146,18 @@ impl<'js> JsClass<'js> for View<'js> {
                 let attr = data_name(&name);
                 bind::dom(ctx, |cx| cx.dom.attr(node, &attr).is_some())
             }
+            (Kind::Computed, Some(name)) => {
+                let (node, pseudo, empty) = computed_facts(this);
+                match name.parse::<usize>() {
+                    Ok(i) => Ok(!computed_item(ctx, node, pseudo, empty, i)?.is_undefined()),
+                    Err(_) => {
+                        Ok(
+                            computed_lookup(ctx, node, pseudo, empty, &computed_css_name(&name))?
+                                .is_some(),
+                        )
+                    }
+                }
+            }
             _ => Ok(false),
         }
     }
@@ -418,18 +430,28 @@ fn computed_facts<'js>(this: &JsCell<'js, View<'js>>) -> (NodeHandle, Option<Pse
     (v.node, v.pseudo, v.empty)
 }
 
-/// The resolved value of a CSS name (`""` where there is none).
-fn computed_value(
+/// The resolved value of `name`: `None` when it is no property (no such member).
+fn computed_lookup(
     ctx: &Ctx,
     node: NodeHandle,
     pseudo: Option<Pseudo>,
     empty: bool,
     name: &str,
-) -> Result<String> {
+) -> Result<Option<String>> {
     if empty {
-        return Ok(String::new());
+        let known = bind::dom(ctx, |cx| cx.dom.is_css_property(name))?;
+        return Ok(known.then(String::new));
     }
-    Ok(bind::dom(ctx, |cx| cx.dom.computed_value(node, pseudo, name))?.unwrap_or_default())
+    bind::dom(ctx, |cx| cx.dom.computed_value(node, pseudo, name))
+}
+
+/// A property name as `getComputedStyle`'s members spell it: a custom property exactly as
+/// written, any other camelCase or dashed.
+fn computed_css_name(name: &str) -> String {
+    match name.starts_with("--") {
+        true => name.to_owned(),
+        false => css_name(name),
+    }
 }
 
 fn computed_get<'js>(
@@ -459,7 +481,7 @@ fn computed_get<'js>(
         "length" => {
             let n = match empty {
                 true => 0,
-                false => bind::dom(ctx, |cx| cx.dom.computed_names(node, pseudo).len())?,
+                false => bind::dom(ctx, |cx| cx.dom.computed_count(node, pseudo))?,
             };
             Ok(Value::new_int(ctx.clone(), n as i32))
         }
@@ -469,10 +491,10 @@ fn computed_get<'js>(
         "then" | "toJSON" | "constructor" | "valueOf" => undefined(ctx),
         _ => match name.parse::<usize>() {
             Ok(i) => computed_item(ctx, node, pseudo, empty, i),
-            Err(_) => {
-                let v = computed_value(ctx, node, pseudo, empty, &css_name(&name))?;
-                string(ctx, &v)
-            }
+            Err(_) => match computed_lookup(ctx, node, pseudo, empty, &computed_css_name(&name))? {
+                Some(v) => string(ctx, &v),
+                None => undefined(ctx),
+            },
         },
     }
 }
@@ -488,9 +510,7 @@ fn computed_item<'js>(
     if empty {
         return undefined(ctx);
     }
-    let name = bind::dom(ctx, |cx| {
-        cx.dom.computed_names(node, pseudo).into_iter().nth(i)
-    })?;
+    let name = bind::dom(ctx, |cx| cx.dom.computed_name(node, pseudo, i))?;
     match name {
         Some(n) => string(ctx, &n),
         None => undefined(ctx),
@@ -509,8 +529,8 @@ pub(crate) fn computed_get_property<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let (node, pseudo, empty) = computed_this(this)?;
-    let v = computed_value(ctx, node, pseudo, empty, &args.string(0)?)?;
-    string(ctx, &v)
+    let v = computed_lookup(ctx, node, pseudo, empty, &args.string(0)?)?;
+    string(ctx, &v.unwrap_or_default())
 }
 
 pub(crate) fn computed_item_method<'js>(
@@ -519,16 +539,14 @@ pub(crate) fn computed_item_method<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let (node, pseudo, empty) = computed_this(this)?;
-    match args.number(0)? {
-        Some(i) if i >= 0.0 => {
-            let v = computed_item(ctx, node, pseudo, empty, i as usize)?;
-            // Past the end the method gives `""` (an indexed read gives `undefined`).
-            match v.is_undefined() {
-                true => string(ctx, ""),
-                false => Ok(v),
-            }
-        }
-        _ => string(ctx, ""),
+    // WebIDL `unsigned long`: NaN, undefined and non-numbers are 0, the rest wraps modulo 2^32.
+    let n = args.number(0)?.filter(|n| n.is_finite()).unwrap_or(0.0);
+    let i = (n.trunc().rem_euclid(4_294_967_296.0)) as usize;
+    let v = computed_item(ctx, node, pseudo, empty, i)?;
+    // Past the end the method gives `""` (an indexed read gives `undefined`).
+    match v.is_undefined() {
+        true => string(ctx, ""),
+        false => Ok(v),
     }
 }
 
