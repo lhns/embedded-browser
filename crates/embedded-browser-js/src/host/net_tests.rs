@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use embedded_browser::ScriptHost as _;
 use embedded_browser::fixture::FixtureNet;
 use embedded_browser::{
     Browser, Config, LogLine, Message, Method, NetError, NoStore, ReqId, StreamEvent,
@@ -65,6 +66,14 @@ impl Page {
         self.clock = end;
         self.b.set_clock(end);
         self.settle();
+    }
+
+    /// Runs `source` in the page; the lines it logged.
+    fn run(&mut self, source: &str) -> Vec<String> {
+        let before = self.lines().len();
+        self.b.host_mut().queue_eval(source);
+        self.advance(50);
+        self.lines()[before..].to_vec()
     }
 
     fn lines(&self) -> Vec<String> {
@@ -295,6 +304,51 @@ fn a_response_body_is_a_stream_of_64_kib_chunks() {
     p.expect("untouched false 150000 true");
     p.expect("cancelled true TypeError");
     p.expect("204 body null 204");
+}
+
+#[test]
+fn a_response_body_leaves_the_meter_when_its_stream_ends() {
+    // The response keeps the bytes (and their charge) for body methods; once the stream is read
+    // to its end or cancelled they are not needed twice.
+    let body = vec![7u8; 1 << 20];
+    let mut p = Page::open(
+        &script(
+            "const get = async () => { const r = await fetch('/big'); (globalThis.rs ??= []).push(r); return r };
+             globalThis.fullRead = async () => {
+               const r = await get(); const rd = r.body.getReader();
+               for (;;) { const x = await rd.read(); if (x.done) break; }
+               console.log('text', await r.text().catch(e => e.name), r.bodyUsed);
+             };
+             globalThis.cancelled = async () => {
+               const r = await get(); await r.body.cancel();
+               console.log('text', await r.text().catch(e => e.name), r.bodyUsed);
+             };
+             globalThis.fetched = async () => { await get(); console.log('held') };",
+        ),
+        |n| {
+            n.page("http://dev.local/big", 200, &[], &body);
+        },
+    );
+    let meter = p.b.host().meter().unwrap();
+    let used = |p: &mut Page| {
+        p.b.host_mut().memory_report();
+        meter.used()
+    };
+    let base = used(&mut p);
+    for run in ["fullRead", "cancelled"] {
+        let got = p.run(&format!("{run}()"));
+        let m = used(&mut p);
+        assert_eq!(got, ["text TypeError true"], "{run}");
+        assert!(
+            m < base + (256 << 10),
+            "{run}: the body is still charged: {base} -> {m}"
+        );
+    }
+    // Control: an unread response does hold its body.
+    let got = p.run("fetched()");
+    let m = used(&mut p);
+    assert_eq!(got, ["held"]);
+    assert!(m > base + (900 << 10), "{base} -> {m}");
 }
 
 #[test]

@@ -181,13 +181,16 @@ unloaded; they are real now too (below).
   `read`, `releaseLock`, `cancel`, `closed`. Not there, so feature tests see them missing:
   `tee`, `pipeTo`, `pipeThrough`, `TransformStream`, `WritableStream`; a BYOB reader
   (`getReader({mode: 'byob'})`) is a `TypeError`, as React's flight client expects.
-  The source's `pull` and `cancel` are looked up when called, not at construction.
+  The source's `pull` and `cancel` are looked up when called, not at construction; a getter
+  that throws errors the stream (`pull`) or rejects the cancel. `cancel()` never throws: a
+  locked or foreign stream or reader gives a rejected `TypeError`.
 - **`Response.body`:** `null` for a 204, 205 or 304, else one `ReadableStream`, made on first
   use, over the bytes the response already holds (64 KiB a chunk as `Uint8Array`, copied one
   chunk at a time, so they are not held twice). The net layer delivers whole responses, so
   this is not streaming from the network. Reading from it sets `bodyUsed`; `text()`, `json()`
   and `arrayBuffer()` reject with a `TypeError` once the body is locked or disturbed, and
-  after one of them `body` is locked and finished. XHR is unchanged.
+  after one of them `body` is locked and finished. When the stream ends (read out, cancelled
+  or errored) the response drops its bytes and their charge. XHR is unchanged.
 
 ## Known limits and next items
 
@@ -210,9 +213,13 @@ which the page budget already meters. What the host keeps outside it is charged 
 | an observer with observations | 2 x its entry | one per observation at most |
 | a `MediaQueryList` kept for `change` | its handle | 32 |
 | a stream's queued chunks and waiting reads | nothing: JS arrays in the heap | 4 096 chunks, 1 024 reads |
+| the Rust box of a stream, a reader, an iterator | 2 x its size | one each per JS object |
+| a response's bytes read through `body` | released when the stream ends | the response's own charge |
 
-A stream past 4 096 queued chunks errors with a `RangeError` (the `enqueue` throws it); a
-reader past 1 024 waiting reads gets a rejected `TypeError`. Promise handlers of a stream are
+A stream past 4 096 queued chunks errors with a `RangeError` (the `enqueue` throws it; "ReadableStream: more than 4096 chunks queued without being read (host limit)"); a
+reader past 1 024 waiting reads gets a rejected `TypeError` ("... more than 1024 reads waiting (host limit)"). The queues are FIFOs with a head index (no `Array.prototype.shift`), and
+the machinery calls the `Promise.prototype.then` and `Function.prototype.bind` kept at install, so a page that replaces them
+still reads streams. Promise handlers of a stream are
 functions bound to it, not closures: a closure's captures are invisible to the collector, and a
 pending read that the page's own source reaches would leak the stream.
 
