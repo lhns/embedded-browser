@@ -8,11 +8,15 @@ Build (feature paths as in the desktop's `js` set; js-api-census is measurement 
     js-lazy-functions,embedded-browser-js/js-intl,embedded-browser-js/js-shadow-dom,embedded-browser/svg-path,embedded-browser-js/js-api-census
 
 Usage (run with `python -I`; the binary is any checkout's build):
-  python -I tools/census/census.py run target/release/embedded-browser-sim OUTDIR [site ...]
-      writes OUTDIR/<site>.out (stdout: --stats lines), .err (stderr: the page's log), .png;
-      sequential, 3 s between sites, 300 s kill per site; EB_API_CENSUS=1.
+  python -I tools/census/census.py run target/release/embedded-browser-sim tools/census/out/main [site ...]
+      writes OUTDIR/<site>.out (stdout: --stats lines), .err (stderr: the page's log, then
+      `exit N`), .png; sequential, 3 s between sites, 300 s kill per site; EB_API_CENSUS=1.
+      tools/census/out/ is git-ignored: use one subdirectory per build (main, branch, ...).
   python -I tools/census/census.py summary OUTDIR      per-site table, then the details
   python -I tools/census/census.py compare DIR_A DIR_B per-site changes; exit 1 on regressions
+      (a site missing from either directory is reported and counts as a regression; error
+      strings are compared with chunk hashes, build ids and line:column numbers normalised,
+      so the same error from a redeployed bundle is not a change)
 
 Per-site load: --headless URL --js --size 1280x760, the desktop's limits (page_heap 64M,
 js_heap 32M, script_ms 10000, callback_ms 1000, load_ms 60000, JS stack 512K), --log, --stats,
@@ -21,16 +25,24 @@ js_heap 32M, script_ms 10000, callback_ms 1000, load_ms 60000, JS stack 512K), -
 Verdict ("works", all must hold):
   1. idle: after a load that finished (a `stats load` line; load_ms is 60 s) and 5 s of
      settling, the host's busy time (--stats, wall ms spent running page code) is <= 200 ms in
-     at least one of the two Wait(300) steps (one before the probe, one with it: the probe's own
-     cost lands in the second, and a late timer burst in the first). A page that still runs continuously then shows >= 300 ms (or
-     the step never finishes). Busy pages in the 2026-12 runs showed 20 to 50 s; settled ones
-     5 to 150 ms. Cheap (no long wait), but a page that wakes up every 10+ s looks idle.
+     BOTH Wait(300) steps (one before the probe, one with it). A page that still runs
+     continuously then shows >= 300 ms (or the step never finishes). Busy pages in the
+     2026-12 runs showed 20 to 50 s; settled ones 5 to 150 ms. Cheap (no long wait), but a
+     page that wakes up every 10+ s looks idle.
   2. no first-party error: `js: uncaught`, `js: unhandled rejection`, `js: module ... not
-     run` or `Exception in module-execute` whose script (stack URLs; else message URLs) is the
-     site's own (FIRST_PARTY) or inline, and not an ad/consent/analytics host (THIRD_PARTY).
-     Plain console.error lines (React's hydration error 418, say) are not counted.
-  3. the probe ran (PROBE line, readyState complete) and, on the React sites (REACT), React
-     attached (any element with a __reactFiber$ / __reactContainer$ key).
+     run` or `Exception in module-execute` whose script is the site's own (FIRST_PARTY host
+     suffix) or inline, and not an ad/consent/analytics host (THIRD_PARTY host suffix). The
+     script is the URL of the stack's top frame (own: any stack URL; for `module URL not run`
+     the module URL; with neither, the error counts). Hosts are matched against URLs only,
+     never against the message text. Plain console.error lines (React's hydration error 418,
+     say) are not counted.
+  3. the probe ran (PROBE line, readyState complete) with non-trivial content (>= 20 elements)
+     and, on the React sites (REACT), React attached (any element with a __reactFiber$ /
+     __reactContainer$ key).
+  4. the simulator exited 0 (`exit 0`; a 300 s kill is `exit timeout`) and the document did not
+     fail with HTTP 4xx/5xx. The simulator prints no HTTP status, so this is derived: the
+     log has no line naming the document's own URL together with `failed`, `HTTP 4xx/5xx` or
+     `status 4xx/5xx`. The element count (3) is the real backstop for an error page.
   Stub lines (`is not supported (stub)`) and `api-census: missing` lines are listed, but do
   not decide: a stub is a missing feature the page tolerated.
 Sites drift; the verdict is mechanical, so a manual judgement (the doc's) can differ.
@@ -44,18 +56,18 @@ import time
 
 # key: (url, first-party host suffixes, React site)
 SITES = {
-    "allbirds": ("https://www.allbirds.com/", ["allbirds.com"], False),
+    "allbirds": ("https://www.allbirds.com/", ["allbirds.com", "cdn.shopify.com"], False),
     "alpine": ("https://alpinejs.dev/", ["alpinejs.dev"], False),
     "angular": ("https://angular.dev/", ["angular.dev"], False),
     "bbc": ("https://www.bbc.com/news", ["bbc.com", "bbc.co.uk", "bbci.co.uk"], False),
-    "cnn": ("https://www.cnn.com/", ["cnn.com", "cnn.io"], False),
+    "cnn": ("https://www.cnn.com/", ["cnn.com", "cnn.io", "turner.com"], False),
     "docsrs": ("https://docs.rs/", ["docs.rs"], False),
-    "github": ("https://github.com/rust-lang/rust", ["github.com", "githubassets.com"], False),
+    "github": ("https://github.com/rust-lang/rust", ["github.com", "githubassets.com", "githubusercontent.com"], False),
     "guardian": ("https://www.theguardian.com/", ["theguardian.com", "guim.co.uk"], False),
     "hn": ("https://news.ycombinator.com/", ["ycombinator.com"], False),
     "htmx": ("https://htmx.org/", ["htmx.org"], False),
     "lit": ("https://lit.dev/", ["lit.dev"], False),
-    "mdn": ("https://developer.mozilla.org/en-US/", ["mozilla.org", "mdn.dev"], False),
+    "mdn": ("https://developer.mozilla.org/en-US/", ["mozilla.org", "mdn.dev", "mozilla.net"], False),
     "nextjs": ("https://nextjs.org/", ["nextjs.org"], True),
     "reactdev": ("https://react.dev/", ["react.dev"], True),
     "svelte": ("https://svelte.dev/", ["svelte.dev"], False),
@@ -67,18 +79,24 @@ SITES = {
                   ["wikipedia.org", "wikimedia.org"], False),
     "yr": ("https://www.yr.no/", ["yr.no"], True),
 }
-# Ads, consent, analytics, widgets: an error whose message or stack names one is not counted.
+# Ads, consent, analytics, widgets: host suffixes. An error whose script is on one is not counted.
 THIRD_PARTY = [
-    "doubleclick", "googlesyndication", "googletagmanager", "google-analytics", "googleadservices",
-    "adnxs", "amazon-adsystem", "criteo", "taboola", "outbrain", "scorecardresearch", "chartbeat",
-    "permutive", "ophan.theguardian", "telemetry.mozilla", "glean", "onetrust", "cookielaw",
-    "didomi", "sourcepoint", "consentmo", "usercentrics", "trustarc", "quantcast", "privacy-mgmt",
-    "segment.", "hotjar", "newrelic", "nr-data", "sentry", "datadog", "fullstory", "clarity.ms",
-    "facebook", "twitter", "linkedin", "tiktok", "pinterest", "buttons.github.io", "bitterbrains",
-    "carbonads", "buysellads", "getredo", "shopify", "klaviyo", "optimizely", "branch.io", "adobedtm",
-    "omtrdc", "demdex", "tealium", "krxd", "moatads", "bounceexchange", "imrworldwide", "nielsen",
-    "parsely", "piano.io", "tinypass", "bbc.co.uk/analytics", "cdn.cnn.com/analytics",
-    "static.chartbeat", "plausible", "fathom", "mixpanel", "amplitude", "intercom", "zendesk",
+    "doubleclick.net", "googlesyndication.com", "googletagmanager.com", "googletagservices.com",
+    "google-analytics.com", "googleadservices.com", "doubleverify.com", "adnxs.com",
+    "amazon-adsystem.com", "criteo.com", "criteo.net", "taboola.com", "outbrain.com",
+    "scorecardresearch.com", "chartbeat.com", "chartbeat.net", "permutive.com", "permutive.app",
+    "ophan.theguardian.com", "telemetry.mozilla.org", "onetrust.com", "cookielaw.org",
+    "didomi.io", "sourcepoint.com", "sp-prod.net", "consentmo.com", "usercentrics.eu",
+    "trustarc.com", "quantcast.com", "consensu.org", "privacy-mgmt.com", "segment.com",
+    "segment.io", "hotjar.com", "newrelic.com", "nr-data.net", "sentry.io", "datadoghq.com",
+    "fullstory.com", "clarity.ms", "facebook.com", "facebook.net", "twitter.com", "linkedin.com",
+    "tiktok.com", "pinterest.com", "buttons.github.io", "bitterbrains.com", "carbonads.com",
+    "carbonads.net", "buysellads.com", "getredo.com", "shopifysvc.com", "klaviyo.com",
+    "optimizely.com", "branch.io", "adobedtm.com", "omtrdc.net", "demdex.net", "tealium.com",
+    "tiqcdn.com", "krxd.net", "moatads.com", "bounceexchange.com", "imrworldwide.com",
+    "nielsen.com", "parsely.com", "piano.io", "tinypass.com", "concert.io", "bullwhip.cloud",
+    "plausible.io", "usefathom.com", "mixpanel.com", "amplitude.com", "intercom.io",
+    "intercomcdn.com", "zendesk.com",
 ]
 FLAGS = ("--size 1280x760 --limit page_heap=64M --limit js_heap=32M --js-option script_ms=10000 "
          "--js-option callback_ms=1000 --js-option load_ms=60000 --js-option stack=524288 "
@@ -113,17 +131,39 @@ def host_of(u):
     return re.sub(r"^https?://([^/:?#]+).*", r"\1", u)
 
 
+def on_host(host, suffixes):
+    return any(host == x or host.endswith("." + x) for x in suffixes)
+
+
 def first_party(key, msg):
-    """True when the error line is the site's own (see the header)."""
-    low = msg.lower()
-    if any(t in low for t in THIRD_PARTY):
-        return False
+    """True when the error line is the site's own (see the header). Hosts come from URLs only."""
     stack = msg.split(" (at ", 1)[1] if " (at " in msg else ""
-    urls = URL.findall(stack) or URL.findall(msg)
+    urls = URL.findall(stack)
+    if not stack:
+        m = re.match(r"js: module (https?://\S+) not run", msg)
+        urls = [m.group(1)] if m else []
     if not urls or "inline script" in stack:
         return True
-    own = SITES[key][1]
-    return any(any(host_of(u) == s or host_of(u).endswith("." + s) for s in own) for u in urls)
+    if on_host(host_of(urls[0]), THIRD_PARTY):
+        return False
+    return any(on_host(host_of(u), SITES[key][1]) for u in urls)
+
+
+HASHY = re.compile(r"[A-Za-z0-9_~]{6,}")
+
+
+def norm(msg):
+    """An error string without what changes per deploy: build ids, chunk hashes, line:column."""
+    msg = re.sub(r"\d{8}-\d{6}-[0-9a-f]{6,}[\w.-]*", "<build>", msg)
+
+    def tok(m, url):
+        t = m.group(0)
+        mixed = any(c.islower() for c in t) and any(c.isupper() for c in t)
+        return "<h>" if any(c.isdigit() for c in t) and len(t) >= 8 or url and (mixed or any(c.isdigit() for c in t)) else t
+
+    msg = re.sub(r"https?://[^\s)\"']+", lambda m: HASHY.sub(lambda t: tok(t, True), m.group(0)), msg)
+    msg = re.sub(r"(?<![\w/])[A-Za-z0-9_~]{8,}(?![\w/])", lambda t: tok(t, False), msg)
+    return re.sub(r":\d+(?::\d+)?\b", ":N", msg)
 
 
 def short(msg):
@@ -133,7 +173,8 @@ def short(msg):
 def summarize(d, key):
     err = open(os.path.join(d, key + ".err"), encoding="utf-8", errors="replace").read().splitlines()
     out = open(os.path.join(d, key + ".out"), encoding="utf-8", errors="replace").read().splitlines()
-    r = {"errors": [], "stubs": [], "missing": [], "probe": None, "exit": None}
+    r = {"errors": [], "stubs": [], "missing": [], "probe": None, "exit": None, "http_ok": True}
+    doc = re.escape(SITES[key][0]) + r"(?=[\s\"')]|$)"
     for l in err:
         if l.startswith("exit "):
             r["exit"] = l[5:]
@@ -141,6 +182,8 @@ def summarize(d, key):
         if not m:
             continue
         msg = m.group(3)
+        if re.search(doc + r".*(failed|HTTP [45]\d\d|status [45]\d\d)", msg):
+            r["http_ok"] = False
         if "PROBE {" in msg:
             try:
                 r["probe"] = json.loads(msg.split("PROBE ", 1)[1])
@@ -165,13 +208,14 @@ def summarize(d, key):
     r["busy"] = busy
     r["stubs"] = sorted(set(r["stubs"]))
     r["missing"] = sorted(set(r["missing"]))
-    r["idle"] = "load" in busy and min(busy.get("w300", 1e9), busy.get("w300probe", 1e9)) <= 200
+    r["idle"] = "load" in busy and max(busy.get("w300", 1e9), busy.get("w300probe", 1e9)) <= 200
     p = r["probe"]
     r["react"] = None
     if SITES[key][2]:
         r["react"] = bool(p and (p["marks"].get("__reactFiber") or p["marks"].get("__reactContainer")))
     r["works"] = bool(r["idle"] and not r["errors"] and p and p.get("ready") == "complete"
-                      and r["react"] is not False)
+                      and p.get("els", 0) >= 20 and r["react"] is not False
+                      and r["exit"] == "0" and r["http_ok"])
     return r
 
 
@@ -207,6 +251,9 @@ def cmd_compare(a, b):
     bad = 0
     for k in SITES:
         if k not in ra or k not in rb:
+            if k in ra or k in rb:
+                print(f"{k}  REGRESSION\n  missing from {b if k in ra else a}")
+                bad += 1
             continue
         x, y = ra[k], rb[k]
         lines = []
@@ -216,7 +263,8 @@ def cmd_compare(a, b):
             lines.append(f"idle {yn(x['idle'])} -> {yn(y['idle'])}")
         reg = (x["works"] and not y["works"]) or (x["idle"] and not y["idle"])
         for name, flag in (("errors", True), ("stubs", True), ("missing", False)):
-            gone, new = sorted(set(x[name]) - set(y[name])), sorted(set(y[name]) - set(x[name]))
+            sa, sb = {norm(i) for i in x[name]}, {norm(i) for i in y[name]}
+            gone, new = sorted(sa - sb), sorted(sb - sa)
             for g in gone:
                 lines.append(f"  - {name[:-1] if name != 'missing' else name}: {g}")
             for n in new:
