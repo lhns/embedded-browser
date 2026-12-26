@@ -196,6 +196,11 @@ pub(crate) struct DomState {
     /// The sheet lists the engine refused so far (logged once per page).
     #[cfg(feature = "shadow-dom")]
     pub cascade_refused: usize,
+    /// What `insertRule` into `<style>` and `<link>` sheets charged, by owner (`cssom_bytes` is
+    /// their sum): the rules' text and their share of the cascade data. A `deleteRule` gives
+    /// back what the rule would have been charged; the owner's share goes when it does.
+    pub cssom: std::collections::BTreeMap<NodeId, usize>,
+    pub cssom_bytes: usize,
     /// Writes the facade refused on this page, for the log (see [`Refusals`]).
     pub refusals: std::cell::RefCell<Refusals>,
 }
@@ -217,7 +222,6 @@ pub(super) enum Refusal {
     Slots = 2,
     Parse = 4,
     Length = 8,
-    #[cfg(feature = "shadow-dom")]
     Styles = 16,
 }
 
@@ -249,7 +253,7 @@ impl DomState {
             {
                 0
             }
-        };
+        } + self.cssom_bytes;
         self.detached + 2 * self.written_connected + self.fresh + sheets
     }
 
@@ -332,6 +336,11 @@ impl DomState {
             self.shadow_styles = cost::shadow_styles_cost(doc);
         }
         self.fresh = 0;
+        let before = self.cssom.len();
+        self.cssom.retain(|&id, _| doc.node_has_stylesheet(id));
+        if self.cssom.len() != before {
+            self.cssom_bytes = self.cssom.values().sum();
+        }
     }
 
     /// Styles may be stale now (a write, a call's entry): the next computed-style read flushes and

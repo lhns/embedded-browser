@@ -135,7 +135,6 @@ pub(crate) fn count_rules(css: &[u8]) -> usize {
 /// Selectors of a stylesheet: each comma-separated selector of a rule's prelude (outside
 /// parentheses, strings and comments) counts, as each is its own entry in the cascade data;
 /// an at-rule's block counts one. An upper bound: commas in at-rule preludes count too.
-#[cfg(feature = "shadow-dom")]
 pub(crate) fn count_selectors(css: &[u8]) -> usize {
     let (mut n, mut commas, mut parens, mut i) = (0, 0, 0usize, 0);
     while i < css.len() {

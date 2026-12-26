@@ -150,8 +150,8 @@ pub use panel::{
 };
 pub use pixel::PanelPixel;
 pub use script::{
-    Dom, DomError, DomRect, HostCx, HostNet, JsMeter, LogLevel, LogLine, NoScripts, NodeKind,
-    PageScript, Pseudo, ScriptHost, ScriptPolicy, js_slack,
+    CssRule, Dom, DomError, DomRect, HostCx, HostNet, JsMeter, LogLevel, LogLine, NoScripts,
+    NodeKind, PageScript, Pseudo, ScriptHost, ScriptPolicy, js_slack,
 };
 pub use thread_store::ThreadStore;
 pub use tiered_store::TieredStore;

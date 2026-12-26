@@ -65,6 +65,7 @@ pub(crate) fn dom_error(ctx: &Ctx, e: DomError) -> rquickjs::Error {
         DomError::Syntax(_) => Exception::throw_dom(ctx, "SyntaxError", &text),
         DomError::Hierarchy => Exception::throw_dom(ctx, "HierarchyRequestError", &text),
         DomError::NotFound => Exception::throw_dom(ctx, "NotFoundError", &text),
+        DomError::Cssom(name) => Exception::throw_dom(ctx, name, &text),
         _ => Exception::throw_message(ctx, &text),
     }
 }
@@ -164,8 +165,6 @@ pub(crate) enum Keep {
     StatesProto,
     #[cfg(feature = "js-dom-traversal")]
     WalkerProto,
-    #[cfg(feature = "js-shadow-shim")]
-    SheetProto,
     /// Set once a shadow root exists on the page.
     #[cfg(all(feature = "js-shadow-shim", not(feature = "js-shadow-dom")))]
     ShadowAny,
@@ -285,6 +284,24 @@ pub(crate) enum On {
     // `encoding.rs`.
     TextEncoder,
     TextDecoder,
+    // CSSOM (`cssom.rs`).
+    StyleEl,
+    LinkEl,
+    CssDoc,
+    SheetM,
+    SheetListM,
+    RuleListM,
+    MediaM,
+    RuleM,
+    GroupM,
+    StyleRuleM,
+    CondM,
+    ImportM,
+    FontFaceM,
+    KeyframesM,
+    KeyframeM,
+    DeclM,
+    CssTraps,
     // The web-component features (`wc.rs`).
     #[cfg(feature = "js-custom-elements")]
     CeRegistry,
@@ -312,10 +329,9 @@ pub(crate) enum On {
     ShadowRootR,
     #[cfg(feature = "js-shadow-shim")]
     ShadowDoc,
+    /// `replaceSync` and `replace` of a constructed sheet.
     #[cfg(feature = "js-shadow-shim")]
     Sheet,
-    #[cfg(feature = "js-shadow-shim")]
-    ShadowGlobal,
     /// `Event.composed`, `eventPhase` and `composedPath`.
     #[cfg(feature = "js-shadow-dom")]
     ShadowEvent,
@@ -992,7 +1008,12 @@ pub(crate) const IFACES: &[Iface] = &[
     ),
     iface(c"HTMLAnchorElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLIFrameElement", Some(If::HTMLElement), None, None),
-    iface(c"HTMLLinkElement", Some(If::HTMLElement), None, None),
+    iface(
+        c"HTMLLinkElement",
+        Some(If::HTMLElement),
+        Some(On::LinkEl),
+        None,
+    ),
     iface(c"HTMLDivElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLSpanElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLParagraphElement", Some(If::HTMLElement), None, None),
@@ -1001,7 +1022,12 @@ pub(crate) const IFACES: &[Iface] = &[
     iface(c"HTMLUListElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLOListElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLLIElement", Some(If::HTMLElement), None, None),
-    iface(c"HTMLStyleElement", Some(If::HTMLElement), None, None),
+    iface(
+        c"HTMLStyleElement",
+        Some(If::HTMLElement),
+        Some(On::StyleEl),
+        None,
+    ),
     iface(c"HTMLMetaElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLBodyElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLHtmlElement", Some(If::HTMLElement), None, None),
@@ -1153,7 +1179,58 @@ pub(crate) const IFACES: &[Iface] = &[
         Some(On::TextDecoder),
         Some(super::encoding::new_decoder),
     ),
+    iface(c"CSSStyleSheet", None, Some(On::SheetM), SHEET_CTOR),
+    iface(c"StyleSheetList", None, Some(On::SheetListM), None),
+    iface(c"CSSRuleList", None, Some(On::RuleListM), None),
+    iface(c"MediaList", None, Some(On::MediaM), None),
+    iface(c"CSSStyleDeclaration", None, Some(On::DeclM), None),
+    iface(c"CSSRule", None, Some(On::RuleM), None),
+    iface(
+        c"CSSGroupingRule",
+        Some(If::CSSRule),
+        Some(On::GroupM),
+        None,
+    ),
+    iface(
+        c"CSSStyleRule",
+        Some(If::CSSGroupingRule),
+        Some(On::StyleRuleM),
+        None,
+    ),
+    iface(
+        c"CSSConditionRule",
+        Some(If::CSSGroupingRule),
+        Some(On::CondM),
+        None,
+    ),
+    iface(c"CSSMediaRule", Some(If::CSSConditionRule), None, None),
+    iface(c"CSSSupportsRule", Some(If::CSSConditionRule), None, None),
+    iface(c"CSSImportRule", Some(If::CSSRule), Some(On::ImportM), None),
+    iface(
+        c"CSSFontFaceRule",
+        Some(If::CSSRule),
+        Some(On::FontFaceM),
+        None,
+    ),
+    iface(
+        c"CSSKeyframesRule",
+        Some(If::CSSRule),
+        Some(On::KeyframesM),
+        None,
+    ),
+    iface(
+        c"CSSKeyframeRule",
+        Some(If::CSSRule),
+        Some(On::KeyframeM),
+        None,
+    ),
 ];
+
+/// `new CSSStyleSheet()`: a constructed sheet, with the shadow features only.
+#[cfg(feature = "js-shadow-shim")]
+const SHEET_CTOR: Option<table::Construct> = Some(super::shadow::new_sheet);
+#[cfg(not(feature = "js-shadow-shim"))]
+const SHEET_CTOR: Option<table::Construct> = None;
 
 /// `HTMLElement`'s constructor: `super()` of a custom element class.
 #[cfg(feature = "js-custom-elements")]
@@ -1254,9 +1331,24 @@ pub(crate) enum If {
     MutationObserver,
     TextEncoder,
     TextDecoder,
+    CSSStyleSheet,
+    StyleSheetList,
+    CSSRuleList,
+    MediaList,
+    CSSStyleDeclaration,
+    CSSRule,
+    CSSGroupingRule,
+    CSSStyleRule,
+    CSSConditionRule,
+    CSSMediaRule,
+    CSSSupportsRule,
+    CSSImportRule,
+    CSSFontFaceRule,
+    CSSKeyframesRule,
+    CSSKeyframeRule,
 }
 
-const _: () = assert!(IFACES.len() == If::TextDecoder as usize + 1);
+const _: () = assert!(IFACES.len() == If::CSSKeyframeRule as usize + 1);
 
 /// Defines the globals: `window`, `document`, the interfaces, timers, `console`.
 pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
@@ -1291,6 +1383,7 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     let symbol: Object = g.get("Symbol")?;
     let tag: Value = symbol.get("toStringTag")?;
     let mut protos: Vec<Object> = Vec::with_capacity(IFACES.len());
+    let mut css_access = None;
     for (i, row) in IFACES.iter().enumerate() {
         let proto = Object::new(ctx.clone())?;
         if let Some(p) = row.parent {
@@ -1299,6 +1392,15 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
             } else {
                 proto.set_prototype(Some(&protos[p]))?;
             }
+        } else if [If::CSSRuleList, If::StyleSheetList, If::CSSStyleDeclaration]
+            .iter()
+            .any(|&l| l as usize == i)
+        {
+            // Indexes and camel-case names no member has reach one trap (`cssom.rs`).
+            if css_access.is_none() {
+                css_access = Some(super::cssom::access(ctx)?);
+            }
+            proto.set_prototype(css_access.as_ref())?;
         }
         if let Some(on) = row.rows {
             table::install(ctx, &proto, on)?;
@@ -1348,6 +1450,7 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     super::net::install(ctx, shared)?;
     web::install(ctx, shared)?;
     super::window::install(ctx, shared)?;
+    super::cssom::install(ctx, shared)?;
     super::wc::install(ctx, shared)?;
     Ok(())
 }
