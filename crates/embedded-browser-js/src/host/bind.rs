@@ -20,6 +20,7 @@ use rquickjs::{
 use super::Shared;
 use super::dom_api as api;
 use super::events as ev;
+use super::form;
 use super::node::{self, NodeObj, Wrapper};
 use super::stubs;
 use super::table::{self, Iface, Member, Method, Read, Stub, Write};
@@ -212,6 +213,19 @@ pub(crate) enum On {
     Event,
     EventTarget,
     Handlers,
+    SubmitEvent,
+    File,
+    Range,
+    #[cfg(not(feature = "js-shadow-dom"))]
+    NoShadowEvent,
+    #[cfg(not(feature = "js-shadow-shim"))]
+    NoShadowEl,
+    #[cfg(not(feature = "js-shadow-shim"))]
+    NoShadowText,
+    #[cfg(not(feature = "js-shadow-shim"))]
+    NoShadowRoot,
+    MouseEvent,
+    NodeList,
     HTMLElement,
     Control,
     Input,
@@ -339,6 +353,9 @@ pub(crate) enum On {
     /// `Event.composed`, `eventPhase` and `composedPath`.
     #[cfg(feature = "js-shadow-dom")]
     ShadowEvent,
+    /// `Text.assignedSlot`.
+    #[cfg(feature = "js-shadow-shim")]
+    ShadowText,
     /// `CustomStateSet`'s writes.
     #[cfg(feature = "js-shadow-dom")]
     CeStates,
@@ -545,6 +562,7 @@ pub(crate) const MEMBERS: &[Member] = &[
         Method::StrToStr(|d, n, s| d.attr(n, &s.to_ascii_lowercase())),
     ),
     Member::call(On::Element, c"setAttribute", 2, api::set_attribute),
+    Member::call(On::Element, c"getAttributeNS", 2, api::get_attribute_ns),
     Member::method(
         On::Element,
         c"hasAttribute",
@@ -650,6 +668,12 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Event, c"stopPropagation", 0, ev::stop_propagation),
     Member::call(On::Event, c"initEvent", 1, ev::init_event),
     Member::get(On::Event, c"bubbles", Read::Js(ev::event_bubbles)),
+    Member::prop(
+        On::Event,
+        c"cancelBubble",
+        Read::Js(ev::cancel_bubble),
+        Write::Js(ev::set_cancel_bubble),
+    ),
     Member::get(On::Event, c"cancelable", Read::Js(ev::event_cancelable)),
     Member::call(
         On::Event,
@@ -657,6 +681,20 @@ pub(crate) const MEMBERS: &[Member] = &[
         0,
         ev::stop_immediate,
     ),
+    Member::get(On::MouseEvent, c"button", Read::Js(ev::mouse_button)),
+    Member::get(On::MouseEvent, c"ctrlKey", Read::Js(ev::ctrl_key)),
+    Member::get(On::MouseEvent, c"metaKey", Read::Js(ev::meta_key)),
+    Member::get(On::MouseEvent, c"shiftKey", Read::Js(ev::shift_key)),
+    Member::get(On::MouseEvent, c"altKey", Read::Js(ev::alt_key)),
+    Member::get(
+        On::SubmitEvent,
+        c"submitter",
+        Read::Js(ev::submit_submitter),
+    ),
+    // `File` is an empty stand-in (no content): the name a guard script reads is `""`.
+    Member::get(On::File, c"name", Read::Js(|ctx, _| table::string(ctx, ""))),
+    Member::get(On::NodeList, c"length", Read::Js(api::list_length)),
+    Member::call(On::NodeList, c"item", 1, api::list_item),
     // ---- EventTarget (nodes and the window) ----
     Member::call(On::EventTarget, c"addEventListener", 2, ev::add_listener),
     Member::call(
@@ -723,6 +761,7 @@ pub(crate) const MEMBERS: &[Member] = &[
         Read::Str(|d, n| d.text(n)),
         Write::Js(api::set_text),
     ),
+    Member::call(On::HTMLElement, c"click", 0, form::click),
     Member::call(On::HTMLElement, c"focus", 0, web::focus),
     Member::call(On::HTMLElement, c"blur", 0, web::blur),
     Member::call(
@@ -819,8 +858,11 @@ pub(crate) const MEMBERS: &[Member] = &[
         Read::Bool(|d, n| d.checked(n).unwrap_or(false)),
         Write::Bool(|d, n, b| d.set_checked(n, b)),
     ),
+    Member::get(On::Input, c"files", Read::Stub("files", Stub::Null)),
     Member::get(On::Form, c"elements", Read::Js(api::form_elements)),
     Member::reflect(On::Form, c"name", "name"),
+    Member::call(On::Form, c"submit", 0, form::submit),
+    Member::call(On::Form, c"requestSubmit", 0, form::request_submit),
     Member::prop(
         On::SelectEl,
         c"value",
@@ -1110,7 +1152,12 @@ pub(crate) const IFACES: &[Iface] = &[
         Some(ev::new_event),
     ),
     iface(c"UIEvent", Some(If::Event), None, Some(ev::new_event)),
-    iface(c"MouseEvent", Some(If::UIEvent), None, Some(ev::new_event)),
+    iface(
+        c"MouseEvent",
+        Some(If::UIEvent),
+        Some(On::MouseEvent),
+        Some(ev::new_event),
+    ),
     iface(
         c"PointerEvent",
         Some(If::MouseEvent),
@@ -1125,7 +1172,12 @@ pub(crate) const IFACES: &[Iface] = &[
     ),
     iface(c"FocusEvent", Some(If::UIEvent), None, Some(ev::new_event)),
     iface(c"InputEvent", Some(If::UIEvent), None, Some(ev::new_event)),
-    iface(c"SubmitEvent", Some(If::Event), None, Some(ev::new_event)),
+    iface(
+        c"SubmitEvent",
+        Some(If::Event),
+        Some(On::SubmitEvent),
+        Some(ev::new_event),
+    ),
     iface(c"MessageEvent", Some(If::Event), None, Some(ev::new_event)),
     iface(c"ProgressEvent", Some(If::Event), None, Some(ev::new_event)),
     iface(
@@ -1141,7 +1193,12 @@ pub(crate) const IFACES: &[Iface] = &[
         Some(web::new_xpath),
     ),
     iface(c"Blob", None, None, Some(stubs::new_empty)),
-    iface(c"File", Some(If::Blob), None, Some(stubs::new_empty)),
+    iface(
+        c"File",
+        Some(If::Blob),
+        Some(On::File),
+        Some(stubs::new_empty),
+    ),
     iface(c"ShadowRoot", Some(If::DocumentFragment), None, None),
     // SVG elements are `HTMLElement`s here; pages test for the name (`instanceof SVGElement`).
     iface(c"SVGElement", Some(If::Element), None, None),
@@ -1228,6 +1285,13 @@ pub(crate) const IFACES: &[Iface] = &[
         Some(On::KeyframeM),
         None,
     ),
+    // The lists the host returns are arrays: this is the name and the accessors a page reads
+    // off `NodeList.prototype` (`instanceof NodeList` is false for them).
+    iface(c"NodeList", None, Some(On::NodeList), None),
+    // A name with the accessors a script reads off the prototype (Shopify's link guard patches
+    // `Range.prototype`): there is no selection, so no Range exists and the accessors only
+    // answer for the collapsed range `[document, 0]`.
+    iface(c"Range", None, Some(On::Range), None),
 ];
 
 /// `new CSSStyleSheet()`: a constructed sheet, with the shadow features only.
@@ -1350,9 +1414,11 @@ pub(crate) enum If {
     CSSFontFaceRule,
     CSSKeyframesRule,
     CSSKeyframeRule,
+    NodeList,
+    Range,
 }
 
-const _: () = assert!(IFACES.len() == If::CSSKeyframeRule as usize + 1);
+const _: () = assert!(IFACES.len() == If::Range as usize + 1);
 
 /// Defines the globals: `window`, `document`, the interfaces, timers, `console`.
 pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {

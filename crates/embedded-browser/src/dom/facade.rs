@@ -1620,6 +1620,24 @@ impl Dom for DomFacade<'_> {
         computed::name(self.doc, self.element(node)?, pseudo, i, cache, generation)
     }
 
+    fn submit_form(
+        &mut self,
+        form: NodeHandle,
+        submitter: Option<NodeHandle>,
+    ) -> Result<(), DomError> {
+        let is_form = self
+            .element(form)
+            .and_then(Node::element_data)
+            .is_some_and(|el| el.name.local == blitz_dom::local_name!("form"));
+        if !is_form {
+            return Err(DomError::NotFound);
+        }
+        let submitter = submitter.filter(|&s| self.element(s).is_some());
+        self.doc
+            .submit_form(id_of(form), id_of(submitter.unwrap_or(form)));
+        Ok(())
+    }
+
     fn focused(&self) -> Option<NodeHandle> {
         self.doc.get_focussed_node_id().map(handle)
     }

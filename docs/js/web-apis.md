@@ -49,7 +49,7 @@ MediaWiki's loader catches and logs (`Exception in module-execute`) counts as an
 | The Guardian | `document.cookie` | cookie | no | no | cross-origin `fetch` refused (ADR 0011); not idle |
 | CNN | `document.cookie` | cookie | no | no | an inline script's call; not idle |
 | yr.no | `screen` | `screen` | no | no | no error; React does not attach (not found) |
-| allbirds.com | `fetch` past 16 requests in flight | | no | no | the request cap (by design), an inline script's `submitter` |
+| allbirds.com | `fetch` past 16 requests in flight | | no | no | the request cap (by design); Shopify's first inline script (`submitter` and the accessors around it) runs now; next: Vue's template compile hits the callback budget (`interrupted`) |
 | **Works** | | | **1 / 21** | **8 / 21** | |
 
 Ranked by the sites each blocked first (a site can count twice when two blockers came in
@@ -186,7 +186,34 @@ unloaded; they are real now too (below).
 - **`performance`:** `mark`, `measure` (marks, numbers, an options object, and the Navigation
   Timing names, which all read as the time origin), `getEntries`, `getEntriesByName`,
   `getEntriesByType`, `clearMarks`, `clearMeasures`.
-- **Events:** `initEvent`, `initCustomEvent`.
+- **Events:** `initEvent`, `initCustomEvent`; `cancelBubble`; `MouseEvent`'s `button`, `ctrlKey`,
+  `metaKey`, `shiftKey`, `altKey` are accessors on the prototype (they were own properties);
+  without `js-shadow-dom`, `composed` is `false` and `composedPath()` is empty.
+- **Forms** (`host/form.rs`): `form.submit()` queues the form's navigation (the core's
+  `Dom::submit_form`, GET with the query or POST, performed after the script entry that
+  asked, like a click's); no event, no validation. `form.requestSubmit(submitter?)` checks the
+  submitter (a `<button>` that is not `type=reset|button`, or `<input type=submit|image>`:
+  else `TypeError`; owned by another form: `NotFoundError`), fires a bubbling, cancelable
+  `SubmitEvent` `submit` (`submitter` or `null`) and submits unless it was prevented. A
+  `requestSubmit` from inside that form's own `submit` handlers does nothing (the spec's
+  "firing submission events" flag, `DomState::submitting`, at most one entry per nested form).
+  A form outside the document does not submit. Constraint validation is not modelled
+  (`checkValidity` is a stub that says true), so `requestSubmit` never stops on an invalid
+  control. `SubmitEvent.prototype.submitter` is an accessor; events the core fires carry its
+  `DomEvent::submitter` (the clicked submit button, or the default button of an Enter; `null`
+  when the form has none), and `new SubmitEvent('submit', { submitter })` takes the init
+  dictionary (a non-element is a `TypeError`). `el.click()` fires `click`, then submits for a
+  submit button or navigates for a link without a foreign `target`; checkboxes do not toggle.
+  The Blitz fork leaves an `<input type=submit>`'s own name and value out of the entry list,
+  even as the submitter (a `<button>`'s is in).
+- **Names a link and form guard script reads off prototypes** (Shopify's, on allbirds.com):
+  `Document.URL`, `Element.getAttributeNS`, `File.prototype.name` (`""`), `NodeList`
+  (`length`, `item`, for the arrays the host returns; they are not `instanceof NodeList`),
+  `HTMLInputElement.files` (null), `document.implementation.createDocument` (an `<html>` tree,
+  as `createHTMLDocument`), and an inert `Range` (the prototype's accessors answer for the
+  collapsed range at the document's start; nothing makes a Range). Without the shadow shim
+  `Element.shadowRoot`, `assignedSlot` (also on `Text`), `ShadowRoot.host` and `mode` exist as
+  null and empty accessors.
 - **Script order:** the page's classic scripts run first in tree order, then the deferred
   ones (modules, and `src` scripts with `defer` and without `async`: `async` wins) in tree
   order, with and without `js-modules`.
@@ -241,6 +268,7 @@ which the page budget already meters. What the host keeps outside it is charged 
 | a CSSOM object (sheet, list, rule, declaration) | its class cell, on the JS meter while it lives | the JS heap's |
 | a rule inserted into a `<style>` or `<link>` sheet (the core, `Dom::cssom_insert_rule`) | 790 B a selector (at least one) and its text, by its serialised text, refused (`RangeError`) when the page budget has no room; `deleteRule` gives back the same, and a sheet replaced by new `<style>` text drops what was inserted into it (at the next write or recount). `RULE_COST` only: the cascade data of a document sheet is the engine's, not the shadow roots' `CASCADE_SELECTOR` | 16 384 top level rules a sheet (`insertRule` past it: `RangeError`) |
 | a rule's declarations (`style.setProperty`, `removeProperty`) | the serialised block's growth, given back when it shrinks | with the page budget |
+| a form whose `submit` event is firing (`requestSubmit`): 8 bytes, not metered | removed when the event ends | the JS stack's depth (tested at 6 nested forms; deeper nesting ends in a stack error) |
 
 A stream past 4 096 queued chunks errors with a `RangeError` (the `enqueue` throws it); a
 reader past 1 024 waiting reads gets a rejected `TypeError`. Promise handlers of a stream are

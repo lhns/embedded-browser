@@ -610,6 +610,17 @@ pub trait Dom {
     fn media_matches(&mut self, _query: &str) -> Option<bool> {
         None
     }
+    /// Submit `form` (`form.submit()`): queue the navigation its method and action ask for,
+    /// with the entry list of its controls (and `submitter`'s own name and value). The
+    /// engine performs it after the host call, as for a click. No `submit` event, no
+    /// validation. `NotFound` if `form` is no form, or the host cannot submit.
+    fn submit_form(
+        &mut self,
+        _form: NodeHandle,
+        _submitter: Option<NodeHandle>,
+    ) -> Result<(), DomError> {
+        Err(DomError::NotFound)
+    }
     fn focused(&self) -> Option<NodeHandle>;
     fn focus(&mut self, node: NodeHandle) -> bool;
     fn blur(&mut self);

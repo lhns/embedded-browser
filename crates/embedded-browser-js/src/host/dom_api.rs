@@ -941,3 +941,54 @@ pub(crate) fn table_rows(d: &dyn Dom, n: NodeHandle) -> Vec<NodeHandle> {
     }
     rows
 }
+
+/// `NodeList.prototype.length`, on the arrays the host returns for node lists.
+pub(crate) fn list_length<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    match this.as_array() {
+        Some(a) => Ok(Value::new_int(ctx.clone(), a.len() as i32)),
+        None => Err(Exception::throw_type(ctx, "Illegal invocation")),
+    }
+}
+
+/// `NodeList.prototype.item(i)`: the node, or `null` out of range.
+pub(crate) fn list_item<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let Some(a) = this.as_array() else {
+        return Err(Exception::throw_type(ctx, "Illegal invocation"));
+    };
+    let i = args.get(0).as_number().unwrap_or(0.0);
+    if i >= 0.0 && (i as usize) < a.len() {
+        return table::item(a, i as usize);
+    }
+    Ok(Value::new_null(ctx.clone()))
+}
+
+/// `el.getAttributeNS(ns, name)`: the attribute by its local name, with the prefix the
+/// namespace has in markup (`xlink:href`); the DOM keeps attributes by their qualified name.
+pub(crate) fn get_attribute_ns<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let ns = args.get(0);
+    let ns = if ns.is_null() || ns.is_undefined() {
+        String::new()
+    } else {
+        table::to_string(ns)?
+    };
+    let local = args.string(1)?.to_ascii_lowercase();
+    let prefix = match ns.as_str() {
+        "http://www.w3.org/1999/xlink" => "xlink:",
+        "http://www.w3.org/XML/1998/namespace" => "xml:",
+        "http://www.w3.org/2000/xmlns/" => "xmlns:",
+        _ => "",
+    };
+    let v = bind::on_node(ctx, this, |d, n| d.attr(n, &format!("{prefix}{local}")))?.flatten();
+    match v {
+        Some(v) => table::string(ctx, &v),
+        None => Ok(Value::new_null(ctx.clone())),
+    }
+}

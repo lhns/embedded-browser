@@ -203,6 +203,26 @@ impl Engine {
             .is_some_and(|o| o.default_prevented && cancelable)
     }
 
+    /// `submit` at `form`, with `button` as its submitter. Returns whether it was prevented.
+    pub(super) fn synth_submit<H: ScriptHost>(
+        &mut self,
+        net: &mut dyn EngineNet,
+        host: &mut H,
+        form: NodeId,
+        button: Option<NodeId>,
+    ) -> bool {
+        let Some(doc) = self.doc.as_ref() else {
+            return false;
+        };
+        let path = path_of(doc, form);
+        let ev = DomEvent {
+            submitter: button.map(dom::handle),
+            ..synthetic(EventKind::Submit, form, true)
+        };
+        self.call_host(net, host, |h, cx| h.dispatch(cx, &ev, &path))
+            .is_some_and(|o| o.default_prevented)
+    }
+
     /// `change` for the checkboxes and radio buttons a click toggled.
     pub(super) fn toggled<H: ScriptHost>(&mut self, net: &mut dyn EngineNet, host: &mut H) {
         for (id, before) in std::mem::take(&mut self.js.toggles) {
@@ -378,7 +398,14 @@ impl Engine {
             self.sample_held(net);
             self.resolve();
         }
-        // A navigation the host asked for (`location.href = ...`), after the entry that did.
+        // A form the page submitted (`form.submit()`), queued by the document's navigation
+        // provider, and a navigation the host asked for (`location.href = ...`), after the
+        // entry that did.
+        let submitted = std::mem::take(&mut *lock(&self.nav)).into_iter().next();
+        if let Some(options) = submitted {
+            self.navigate(net, host, options, None);
+            return;
+        }
         match self.js.nav.take() {
             Some(dom::Nav::Load(url)) => {
                 let options = NavigationOptions::new(url, None, 0);
