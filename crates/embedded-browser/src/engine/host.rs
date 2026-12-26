@@ -71,10 +71,8 @@ impl<H: ScriptHost> HostEnv<'_, H> {
             log: &mut log,
         };
         // What the call queues (`form.submit()`) is the page's doing.
-        lock(self.nav).in_script = true;
-        let r = f(self.host, &mut cx);
-        lock(self.nav).in_script = false;
-        r
+        let _scope = NavQueue::enter_script(self.nav);
+        f(self.host, &mut cx)
     }
 
     pub(super) fn dispatch(
