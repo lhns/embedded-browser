@@ -18,19 +18,29 @@ pub(crate) struct Shrink {
 }
 
 impl Shrink {
-    pub fn new(width: u32, height: u32, div: u32) -> Self {
+    /// Allocates the output and the sums, or fails without aborting when the heap cannot give
+    /// them (the caller shows the placeholder).
+    pub fn new(width: u32, height: u32, div: u32) -> Result<Self, String> {
         let (ow, oh) = (width.div_ceil(div) as usize, height.div_ceil(div) as usize);
+        let no_memory = |_| format!("no memory for {ow} x {oh} pixels");
         let mut out = Vec::new();
         // Exact: Blitz holds the buffer for the page's life.
-        out.reserve_exact(4 * ow * oh);
-        Shrink {
+        let len = ow
+            .checked_mul(oh)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or("too large")?;
+        out.try_reserve_exact(len).map_err(no_memory)?;
+        let mut sums = Vec::new();
+        sums.try_reserve_exact(ow).map_err(no_memory)?;
+        sums.resize(ow, [0; 4]);
+        Ok(Shrink {
             width: width as usize,
             height: height as usize,
             div: div as usize,
-            sums: vec![[0; 4]; ow],
+            sums,
             row: 0,
             out,
-        }
+        })
     }
 
     /// The output size.

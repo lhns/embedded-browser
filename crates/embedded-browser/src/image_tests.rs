@@ -2162,7 +2162,7 @@ fn shrink_averages_cells_by_alpha() {
             _ => unreachable!(),
         }
     };
-    let mut s = Shrink::new(3, 3, 2);
+    let mut s = Shrink::new(3, 3, 2).unwrap();
     for y in 0..3 {
         s.push(|x| px(x, y));
     }
@@ -2180,7 +2180,7 @@ fn shrink_averages_cells_by_alpha() {
     // The corner is the right column's colour.
     assert_eq!(out[12..16], [10, 20, 30, 255]);
     // Too few rows is an error, not a short image.
-    let mut s = Shrink::new(3, 3, 2);
+    let mut s = Shrink::new(3, 3, 2).unwrap();
     s.push(|_| [0; 4]);
     assert!(s.finish().is_err());
 }
@@ -2319,16 +2319,21 @@ fn png_rows_convert_as_image_does() {
 
 #[test]
 fn png_charges_cover_the_decode() {
-    // At 1/1 the charge is `image`'s decode (Blitz) less the decoder's transient window; smaller
-    // it is ours, window included. Every kind, at three sizes: rows of up to 72 KB at 9000 px.
+    // At 1/1 against the production charge (the ledger's: the raster or the encoded bytes and
+    // `image`'s decode), which leaves out only the decoder's transient window; smaller against
+    // ours, window included. Every kind, at three sizes: rows of up to 72 KB at 9000 px.
     let kinds = (png_kinds(640, 480).into_iter())
         .chain(png_kinds(37, 23))
         .chain(png_kinds(9000, 24));
     for (name, bytes) in kinds {
         let h = png_scaled::header(&bytes).unwrap();
         let (_, full) = crate::testalloc::peak(|| image_rgba(&bytes));
-        let at_1 = h.decode_peak(1) + h.window() as usize;
-        assert!(full <= at_1, "{name}: {full} over {at_1}");
+        let charge = (8 * h.pixels() as usize).max(bytes.len() + h.decode_peak(1));
+        let window = h.window() as usize;
+        assert!(
+            full <= charge + window,
+            "{name}: {full} over the charge {charge} and the window {window}"
+        );
         for div in [2, 4, 8] {
             let (r, peak) = crate::testalloc::peak(|| png_scaled::decode_scaled(&bytes, &h, div));
             r.unwrap();
@@ -2535,20 +2540,161 @@ fn big_gifs_show_their_first_frame_scaled() {
 
 #[test]
 fn gif_frames_larger_than_their_screen_are_charged() {
-    // A 10 x 10 screen whose first frame claims 8000 x 8000: `image` allocates the frame
-    // (256 MB as RGBA) to place it. The screen alone looked like 100 pixels; the frame is
-    // charged now, so it is a placeholder before anything is allocated.
-    let mut bytes = b"GIF89a\x0a\x00\x0a\x00\x80\x00\x00".to_vec();
-    bytes.extend([0; 6]);
-    bytes.extend([0x2c, 0, 0, 0, 0, 0x40, 0x1f, 0x40, 0x1f, 0]);
-    bytes.extend([2, 2, 0x4c, 0x01, 0, 0x3b]);
+    // A 10 x 10 screen whose first frame is 3000 x 3000: `image` allocates the frame (36 MB as
+    // RGBA) to place it, and main charged the screen's 100 pixels. The frame is charged now: at
+    // full size its RGBA copy, smaller its 9 M indices, which decide the fit.
     use crate::engine::load::image_plan;
-    let (plan, peak) =
-        crate::testalloc::peak(|| image_plan(&bytes, &Limits::default(), 9 << 20, 1024));
+    let bytes = encode_gif(10, 10, [0, 0, 3000, 3000], false);
+    let limits = Limits {
+        image_bytes: 4 << 20,
+        ..Limits::default()
+    };
+    let (div, cost) = image_plan(&bytes, &limits, usize::MAX, 1024).unwrap();
+    assert_eq!(div, 1);
+    assert!(cost >= 5 * 9_000_000, "{cost}");
+    let (div, cost) = image_plan(&bytes, &limits, 9_500_000, 1024).unwrap();
+    assert_eq!(div, 2);
+    assert!((9_000_000..=9_500_000).contains(&cost), "{cost}");
+    let (plan, peak) = crate::testalloc::peak(|| image_plan(&bytes, &limits, 9_000_000, 1024));
     assert_eq!(plan, None);
     assert!(peak < 1024, "{peak}");
-    let b = open_bytes(&bytes, "gif", Config::default());
-    assert_eq!(b.engine.image_counts(), (0, 1));
+    // At 1/2 the frame overhangs its screen: only the screen's part is shown, as `image` does.
+    let header = gif_scaled::header(&bytes).unwrap();
+    let (r, peak) = crate::testalloc::peak(|| gif_scaled::decode_scaled(&bytes, &header, 2));
+    let (size, small) = r.unwrap();
+    assert_eq!(size, (5, 5));
+    assert!(
+        peak <= header.decode_peak(2),
+        "{peak} over {}",
+        header.decode_peak(2)
+    );
+    let (w, h, full) = image_rgba(&bytes);
+    assert_eq!((w, h), (10, 10));
+    assert_eq!(small, box_filter(&full, 10, 10, 2));
+}
+
+#[test]
+fn a_gif_with_an_empty_screen_takes_its_frame_s_extent() {
+    // A logical screen of 0 x 0 (seen in the wild): browsers show the first frame, so the
+    // screen becomes the frame's extent; `image` would give an empty picture, so it is decoded
+    // in the core even at full size.
+    let mut bytes = encode_gif(45, 37, [5, 7, 40, 30], false);
+    let header = gif_scaled::header(&bytes).unwrap();
+    bytes[6..10].fill(0);
+    let empty = gif_scaled::header(&bytes).unwrap();
+    assert!(empty.screen_from_frame);
+    assert_eq!((empty.width, empty.height), (45, 37));
+    let (_, rgba) = gif_scaled::decode_scaled(&bytes, &empty, 1).unwrap();
+    let mut whole = bytes.clone();
+    whole[6..10].copy_from_slice(&[45, 0, 37, 0]);
+    let (_, _, theirs) = image_rgba(&whole);
+    assert_eq!(rgba, theirs);
+    assert!(!header.screen_from_frame);
+    let mut b = open_bytes(&bytes, "gif", Config::default());
+    assert_eq!(img(&mut b).1, (45, 37));
+    assert_eq!(b.engine.image_counts(), (1, 0));
+}
+
+#[test]
+fn truncated_images_are_errors_and_charge_nothing() {
+    // A PNG cut short (plain and interlaced) and a GIF cut short, each over the pixel cap: the
+    // decode fails, Blitz gets an error (no picture, not a partial one), and nothing stays on
+    // the ledger.
+    let mut rgba = Vec::new();
+    for px in big_rgb(1200, 1000).chunks(3) {
+        rgba.extend([px[0], px[1], px[2], 255]);
+    }
+    let plain = encode_png(
+        1200,
+        1000,
+        png::ColorType::Rgba,
+        png::BitDepth::Eight,
+        &rgba,
+    );
+    let interlaced = adam7_png(1200, 1000, &rgba);
+    let gif = encode_gif(1100, 1000, [30, 17, 900, 800], false);
+    for (name, mut bytes, ext) in [
+        ("png", plain, "png"),
+        ("interlaced png", interlaced, "png"),
+        ("gif", gif, "gif"),
+    ] {
+        bytes.truncate(bytes.len() / 2);
+        let mut b = open_bytes(&bytes, ext, Config::default());
+        let doc = b.engine.doc_mut();
+        let (_, node) = (doc.tree().iter())
+            .find(|(_, n)| n.data.is_element_with_tag_name(&LocalName::from("img")))
+            .unwrap();
+        let raster = node.element_data().unwrap().raster_image_data();
+        assert!(raster.is_none(), "{name}: a picture from a cut file");
+        assert_eq!(b.engine.image_bytes(), 0, "{name}");
+        assert_eq!(b.engine.image_counts(), (0, 0), "{name}");
+    }
+    let h = |bytes: &[u8]| png_scaled::header(bytes).unwrap();
+    let mut cut = adam7_png(1200, 1000, &rgba);
+    cut.truncate(cut.len() / 2);
+    assert!(png_scaled::decode_scaled(&cut, &h(&cut), 2).is_err());
+}
+
+#[test]
+fn odd_sizes_shrink_at_one_eighth() {
+    // Sizes no divisor splits, at 1/8: the partial cells at the right and bottom average their
+    // real pixels, for an interlaced PNG and an offset GIF frame.
+    let (w, h) = (1203u32, 1001u32);
+    let rgba: Vec<u8> = noise((w * h * 4) as usize, 11);
+    let bytes = adam7_png(w, h, &rgba);
+    let header = png_scaled::header(&bytes).unwrap();
+    let (size, small) = png_scaled::decode_scaled(&bytes, &header, 8).unwrap();
+    assert_eq!(size, (151, 126));
+    assert_eq!(small, box_filter(&rgba, w as usize, h as usize, 8));
+    let gif = encode_gif(1103, 1001, [13, 9, 1000, 900], true);
+    let header = gif_scaled::header(&gif).unwrap();
+    let (size, small) = gif_scaled::decode_scaled(&gif, &header, 8).unwrap();
+    assert_eq!(size, (138, 126));
+    let (_, _, full) = image_rgba(&gif);
+    assert_eq!(small, box_filter(&full, 1103, 1001, 8));
+}
+
+#[test]
+fn png_metadata_before_the_image_is_bounded_and_charged() {
+    // `png` buffers every ancillary chunk it reads before the image data, and clones an eXIf
+    // (it cannot be skipped). Over 64 KB of them: no header, so a placeholder before any
+    // decoder exists. Under: charged, and the decode stays within the charge.
+    use crate::engine::load::image_plan;
+    let with_exif = |n: usize| {
+        let mut out = Vec::new();
+        {
+            let (w, h) = (1200, 1000);
+            let mut e = png::Encoder::new(&mut out, w, h);
+            e.set_color(png::ColorType::Rgb);
+            let mut wr = e.write_header().unwrap();
+            wr.write_chunk(png::chunk::ChunkType(*b"eXIf"), &noise(n, 5))
+                .unwrap();
+            wr.write_image_data(&big_rgb(w, h)).unwrap();
+        }
+        out
+    };
+    let big = with_exif(1 << 20);
+    let (header, peak) = crate::testalloc::peak(|| png_scaled::header(&big));
+    assert_eq!(header, None);
+    assert!(peak < 1024, "{peak}");
+    let over = with_exif(65 << 10);
+    assert_eq!(png_scaled::header(&over), None);
+    assert_eq!(
+        image_plan(&over, &Limits::default(), usize::MAX, 1024),
+        None
+    );
+    let under = with_exif(60 << 10);
+    let header = png_scaled::header(&under).unwrap();
+    assert_eq!(header.meta, 60 << 10);
+    for div in [2, 4] {
+        let (r, peak) = crate::testalloc::peak(|| png_scaled::decode_scaled(&under, &header, div));
+        r.unwrap();
+        assert!(
+            peak <= header.decode_peak(div),
+            "1/{div}: {peak} over {}",
+            header.decode_peak(div)
+        );
+    }
 }
 
 #[test]
@@ -2608,4 +2754,6 @@ fn png_header_bombs_are_refused_before_allocation() {
     assert!(png_scaled::decode_scaled(&lie, &h, div).is_err());
     let b = open_bytes(&lie, "png", Config::default());
     assert!(b.is_idle());
+    assert_eq!(b.engine.image_bytes(), 0);
+    assert_eq!(b.engine.image_counts(), (0, 0));
 }

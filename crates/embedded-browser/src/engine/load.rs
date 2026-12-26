@@ -415,7 +415,9 @@ impl Engine {
                     Some(webp::decode_scaled(&body, &h, div).map(|rgba| (h.scaled(div), rgba)))
                 }
                 Header::Png(h) if div > 1 => Some(png_scaled::decode_scaled(&body, &h, div)),
-                Header::Gif(h) if div > 1 => Some(gif_scaled::decode_scaled(&body, &h, div)),
+                Header::Gif(h) if div > 1 || h.screen_from_frame => {
+                    Some(gif_scaled::decode_scaled(&body, &h, div))
+                }
                 Header::Png(_) | Header::Gif(_) => None,
             };
             match decoded {

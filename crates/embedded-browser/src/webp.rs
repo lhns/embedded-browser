@@ -419,7 +419,8 @@ pub(crate) fn decode_scaled(bytes: &[u8], header: &Header, div: u32) -> Result<V
         if div == 1 {
             return Ok(full);
         }
-        let mut shrink = Shrink::new(header.width, header.height, div);
+        let mut shrink =
+            Shrink::new(header.width, header.height, div).map_err(|e| format!("WebP: {e}"))?;
         full.chunks_exact(4 * header.width as usize)
             .for_each(|row| push(&mut shrink, row, 4));
         return shrink
@@ -429,7 +430,8 @@ pub(crate) fn decode_scaled(bytes: &[u8], header: &Header, div: u32) -> Result<V
     }
     let mut decoder = decoder(bytes, header)?;
     let bpp = if header.alpha { 4 } else { 3 };
-    let mut shrink = Shrink::new(header.width, header.height, div);
+    let mut shrink =
+        Shrink::new(header.width, header.height, div).map_err(|e| format!("WebP: {e}"))?;
     decoder
         .read_image_rows(|_, rows| {
             rows.chunks_exact(bpp * header.width as usize)

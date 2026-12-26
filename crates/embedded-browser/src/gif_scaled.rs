@@ -20,10 +20,15 @@ pub(crate) struct Header {
     pub height: u32,
     /// The first frame: left, top, width, height.
     pub frame: [u32; 4],
+    /// The file's logical screen was empty (0 on an axis): the screen is the first frame's
+    /// extent, as browsers show such a GIF. `image` would make it an empty picture, so it is
+    /// decoded here at every scale.
+    pub screen_from_frame: bool,
 }
 
 /// The decoder's fixed heap besides the frame (LZW tables, palettes), measured with the
-/// counting allocator at about 9 KB (`image_tests`).
+/// counting allocator at about 9 KB (`image_tests`); it also holds about 8 B per frame column
+/// (37 KB on a 3000 px wide frame).
 const FIXED: u64 = 16 << 10;
 
 impl Header {
@@ -47,7 +52,7 @@ impl Header {
     /// the screen's width from its left edge.
     ///
     /// Smaller (ours): the frame's indices, the RGBA output, the filter's sums and the decoder's
-    /// fixed parts (left out at 1, as for PNG: transient, and small).
+    /// own parts (left out at 1, as for PNG: transient, and small).
     pub fn decode_peak(&self, div: u32) -> usize {
         let [left, top, fw, fh] = self.frame;
         let total = if div == 1 {
@@ -56,7 +61,11 @@ impl Header {
             (4 * self.pixels()).saturating_add(frame) + self.frame_pixels()
         } else {
             let (w, h) = self.scaled(div);
-            self.frame_pixels() + 4 * u64::from(w) * u64::from(h) + 16 * u64::from(w) + FIXED
+            self.frame_pixels()
+                + 4 * u64::from(w) * u64::from(h)
+                + 16 * u64::from(w)
+                + 8 * u64::from(self.frame[2])
+                + FIXED
         };
         usize::try_from(total).unwrap_or(usize::MAX)
     }
@@ -67,7 +76,7 @@ pub(crate) fn is_gif(bytes: &[u8]) -> bool {
 }
 
 /// The logical screen and the first image descriptor. `None` for anything else: no frame, a
-/// truncated block, an empty screen or frame.
+/// truncated block, an empty frame. An empty screen takes the frame's extent.
 pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
     if !is_gif(bytes) {
         return None;
@@ -99,13 +108,19 @@ pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
             }
             0x2c => {
                 let frame = [le(i + 1)?, le(i + 3)?, le(i + 5)?, le(i + 7)?];
-                if width == 0 || height == 0 || frame[2] == 0 || frame[3] == 0 {
+                if frame[2] == 0 || frame[3] == 0 {
                     return None;
                 }
+                let screen_from_frame = width == 0 || height == 0;
+                let (width, height) = match screen_from_frame {
+                    true => (frame[0] + frame[2], frame[1] + frame[3]),
+                    false => (width, height),
+                };
                 return Some(Header {
                     width,
                     height,
                     frame,
+                    screen_from_frame,
                 });
             }
             _ => return None,
@@ -138,10 +153,15 @@ pub(crate) fn decode_scaled(
     }
     let transparent = frame.transparent;
     let palette = decoder.palette().map_err(err)?.to_vec();
-    let mut indices = vec![0; fw * fh];
+    let mut indices = Vec::new();
+    indices
+        .try_reserve_exact(fw * fh)
+        .map_err(|_| "GIF: no memory for the frame")?;
+    indices.resize(fw * fh, 0);
     decoder.read_into_buffer(&mut indices).map_err(err)?;
     drop(decoder);
-    let mut shrink = Shrink::new(header.width, header.height, div);
+    let mut shrink =
+        Shrink::new(header.width, header.height, div).map_err(|e| format!("GIF: {e}"))?;
     for y in 0..header.height as usize {
         let row = y
             .checked_sub(top)

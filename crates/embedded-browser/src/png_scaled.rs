@@ -26,7 +26,14 @@ pub(crate) struct Header {
     /// A tRNS chunk: grey, RGB and palette images decode with an alpha channel.
     pub trns: bool,
     pub interlaced: bool,
+    /// The ancillary chunks before the image data, in bytes: `png` buffers each one it reads
+    /// (eXIf, which cannot be skipped, is also cloned), and `image` keeps text and ICC.
+    pub meta: u32,
 }
+
+/// The most ancillary bytes before the image data a PNG may carry (`Header::meta`). An sRGB or
+/// Display P3 profile is a few KB.
+pub(crate) const META_BYTES: u32 = 64 << 10;
 
 /// The decoder's fixed heap besides its rows (inflate state, chunk buffer).
 const FIXED: usize = 32 << 10;
@@ -95,6 +102,9 @@ impl Header {
                 .saturating_add(self.window())
                 .saturating_add(frame)
         };
+        // The ancillary chunks: buffered as they are read, possibly doubled while the buffer
+        // grows, and an eXIf cloned.
+        let total = total.saturating_add(3 * u64::from(self.meta));
         usize::try_from(total).unwrap_or(usize::MAX)
     }
 
@@ -102,8 +112,10 @@ impl Header {
     /// `image_tests`): fixed parts, the current and previous raw rows, and its inflate buffer,
     /// which grows until a shift can free `max(4 rows, 128 KB)` and is held twice while it
     /// moves, so up to 4 times that; never more than 3 times the inflated stream (capacity
-    /// doubled, and the old block live while it moves) and its growth steps. (32 KB there, not 16: Xtensa LLVM fails on `x + 16384` in this `min`, "Cannot
-    /// select Constant<16384>".)
+    /// doubled, and the old block live while it moves) and its growth steps.
+    ///
+    /// The 32 KB term is not 16 KB because Xtensa LLVM cannot compile `x + 16384` inside this
+    /// `min` ("Cannot select Constant<16384>").
     pub fn window(&self) -> u64 {
         let raw = self.raw_row();
         let shift = (4 * raw).max(128 << 10);
@@ -149,16 +161,24 @@ pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
         return None;
     }
     let mut trns = false;
+    let mut meta = 0u32;
     let mut i = 33usize;
     loop {
         let head = bytes.get(i..i.checked_add(8)?)?;
-        let len = u32::from_be_bytes(head[..4].try_into().unwrap()) as usize;
+        let len = u32::from_be_bytes(head[..4].try_into().unwrap());
         match &head[4..8] {
             b"IDAT" => break,
             b"tRNS" => trns = true,
             _ => {}
         }
-        i = i.checked_add(12)?.checked_add(len)?;
+        // Ancillary: the type's first letter in lower case.
+        if head[4].is_ascii_lowercase() {
+            meta = meta.saturating_add(len);
+            if meta > META_BYTES {
+                return None;
+            }
+        }
+        i = i.checked_add(12)?.checked_add(len as usize)?;
     }
     Some(Header {
         width,
@@ -167,6 +187,7 @@ pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
         color,
         trns,
         interlaced: ihdr[20] == 1,
+        meta,
     })
 }
 
@@ -197,9 +218,15 @@ pub(crate) fn decode_scaled(
     }
     let samples = color.samples();
     let wide = depth == png::BitDepth::Sixteen;
-    let mut shrink = Shrink::new(header.width, header.height, div);
+    let mut shrink =
+        Shrink::new(header.width, header.height, div).map_err(|e| format!("PNG: {e}"))?;
     if header.interlaced {
-        let mut frame = vec![0; line * header.height as usize];
+        let mut frame = Vec::new();
+        let len = line * header.height as usize;
+        frame
+            .try_reserve_exact(len)
+            .map_err(|_| "PNG: no memory for the frame")?;
+        frame.resize(len, 0);
         reader.next_frame(&mut frame).map_err(err)?;
         for row in frame.chunks_exact(line) {
             shrink.push(|x| rgba(row, x, samples, wide));
