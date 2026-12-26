@@ -589,23 +589,9 @@ fn read<'js>(ctx: &Ctx<'js>, this: &Value<'js>, read: Read) -> Result<Value<'js>
     }
 }
 
-/// A facade write that the page's budget refused is retried once, after a sweep of the
-/// detached trees no wrapper reaches and, paced, a GC: the JS heap may hold garbage the page
-/// can use (the shared budget, docs/js/j2-design.md section 4). The collection runs here,
-/// outside the core's call. A retry that succeeds withdraws the refusal's log line.
-///
-/// The collection is paced like QuickJS's own: only once the meter has grown by half the
-/// scripts' slack (a sixteenth of the heap, at least 32 KB) since the last one here, so a
-/// page that catches refused writes in a loop does not collect at every one.
-pub(crate) fn retrying<T>(
-    ctx: &Ctx,
-    mut op: impl FnMut() -> Result<Option<DomResult<T>>>,
-) -> Result<Option<DomResult<T>>> {
-    let r = op()?;
-    if !matches!(r, Some(Err(DomError::HeapExhausted))) {
-        return Ok(r);
-    }
-    let s = bind::shared(ctx)?;
+/// A GC, paced: one per entry batch, then one each time the meter has grown half a slack
+/// since the last one here. Shared by the refused-write retry and the registration caps.
+pub(crate) fn collect_paced(ctx: &Ctx, s: &crate::host::Shared) {
     // One collection per entry batch, then one each time the heap has grown half a slack
     // since: a page catching refusals in a loop does not collect at each. Bytes freed without
     // a collection (reference counts) lower the mark too.
@@ -625,6 +611,26 @@ pub(crate) fn retrying<T>(
         #[cfg(test)]
         COLLECTIONS.with(|r| r.set(r.get() + 1));
     }
+}
+
+/// A facade write that the page's budget refused is retried once, after a sweep of the
+/// detached trees no wrapper reaches and, paced, a GC: the JS heap may hold garbage the page
+/// can use (the shared budget, docs/js/j2-design.md section 4). The collection runs here,
+/// outside the core's call. A retry that succeeds withdraws the refusal's log line.
+///
+/// The collection is paced like QuickJS's own: only once the meter has grown by half the
+/// scripts' slack (a sixteenth of the heap, at least 32 KB) since the last one here, so a
+/// page that catches refused writes in a loop does not collect at every one.
+pub(crate) fn retrying<T>(
+    ctx: &Ctx,
+    mut op: impl FnMut() -> Result<Option<DomResult<T>>>,
+) -> Result<Option<DomResult<T>>> {
+    let r = op()?;
+    if !matches!(r, Some(Err(DomError::HeapExhausted))) {
+        return Ok(r);
+    }
+    let s = bind::shared(ctx)?;
+    collect_paced(ctx, &s);
     // The detached trees whose wrappers are gone give their charge back (after the records
     // of this call's changes named theirs).
     super::mutation::settle(ctx, &s);

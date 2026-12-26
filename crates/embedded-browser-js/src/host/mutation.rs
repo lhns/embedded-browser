@@ -15,6 +15,10 @@
 //!   either the oldest records are dropped, with one warning until the queue is delivered).
 //!   Registrations, observers and queued records are charged to the JS meter; the records'
 //!   objects are on the JS heap.
+//! - **Lifetime:** a registration keeps its observer alive through its target: the observer's
+//!   object is a property of the target wrapper's data ([`link`]), so the callback's closure over
+//!   the target forms a cycle the collector frees once the target is removed and unreferenced.
+//!   The host roots the object ([`Observer::this`]) only while records are queued or delivered.
 //! - **Quiet:** the host's own writes (the shim's containers and styles) run in [`quiet`], so
 //!   they are not recorded.
 //!
@@ -89,7 +93,9 @@ pub(crate) struct Mutations {
 
 struct Observer {
     id: u32,
-    this: Persistent<Value<'static>>,
+    /// The observer's object, rooted only while records wait for delivery (the queue is
+    /// non-empty); otherwise the object lives from its targets' wrappers ([`link`]).
+    this: Option<Persistent<Value<'static>>>,
     regs: Vec<Reg>,
     queue: VecDeque<Queued>,
     /// Nodes the queued records name, and what they are charged.
@@ -112,8 +118,9 @@ fn record_bytes(nodes: usize) -> usize {
 
 struct Reg {
     node: NodeHandle,
-    // No wrapper is kept: the target is held weakly, as in the spec (the node holds the
-    // registration). The sweep ([`forget_dead`]) drops the registrations of nodes it frees.
+    // No wrapper is kept: the target is held weakly. The observer hangs off the target's
+    // wrapper instead ([`link`]). The sweep ([`forget_dead`]) drops the registrations of nodes
+    // it frees.
     opts: Opts,
 }
 
@@ -283,8 +290,9 @@ fn observe_call<'js>(
     let fresh = !s.mutations.borrow().list.iter().any(|o| o.id == id);
     let bytes = REG_BYTES + opts.bytes() + if fresh { OBSERVER_BYTES } else { 0 };
     // At the cap or short of room: the registrations of targets nothing references go first
-    // (the sweep drops them).
+    // (a collection frees the cycles through callbacks, the sweep drops the registrations).
     if s.mutations.borrow().regs >= MAX_REGISTRATIONS || !s.meter.fits(bytes) {
+        table::collect_paced(ctx, &s);
         bind::sweep_now(ctx);
     }
     let mut m = s.mutations.borrow_mut();
@@ -302,7 +310,7 @@ fn observe_call<'js>(
                 at,
                 Observer {
                     id,
-                    this: Persistent::save(ctx, this.clone()),
+                    this: None,
                     regs: vec![reg],
                     queue: VecDeque::new(),
                     nodes: 0,
@@ -316,8 +324,80 @@ fn observe_call<'js>(
     m.charged += bytes;
     s.meter.add(bytes);
     drop(m);
+    link(ctx, el.clone(), id, this)?;
     recording(ctx, &s)?;
     undefined(ctx)
+}
+
+/// The key under which a target's wrapper keeps observer `id`'s object.
+fn link_key(id: u32) -> String {
+    format!("mo{id}")
+}
+
+/// A registration keeps its observer alive through the target: the observer's object is a
+/// property of the target wrapper's data (the wrapper is kept by its tree's anchor), so a
+/// live target keeps it, and a removed target nothing references goes with it, callback
+/// and all, in one collection (an observer's callback often closes over its target).
+fn link<'js>(ctx: &Ctx<'js>, target: Value<'js>, id: u32, observer: &Value<'js>) -> Result<()> {
+    let w = Wrapper::from_value(&target)?;
+    table::put(&events::data(ctx, &w)?, &link_key(id), observer.clone())
+}
+
+/// Takes observer `id` off the wrappers of its targets (`disconnect`).
+fn unlink(ctx: &Ctx, s: &Shared, id: u32, nodes: &[NodeHandle]) {
+    for &n in nodes {
+        let Some(w) = node::known(ctx, s, n) else {
+            continue;
+        };
+        let data = w.borrow().data.clone();
+        if let Some(d) = data {
+            let _ = d.remove(link_key(id));
+        }
+    }
+}
+
+/// Roots observer `id` while records wait for it: finds its object on one of its targets.
+/// False when no target's wrapper holds it (nothing can have changed there, so nothing to
+/// deliver to).
+fn root<'js>(ctx: &Ctx<'js>, s: &Shared, id: u32) -> bool {
+    let nodes: Vec<NodeHandle> = {
+        let m = s.mutations.borrow();
+        let Some(o) = m.list.iter().find(|o| o.id == id) else {
+            return false;
+        };
+        if o.this.is_some() {
+            return true;
+        }
+        o.regs.iter().map(|r| r.node).collect()
+    };
+    for n in nodes {
+        let Some(w) = node::known(ctx, s, n) else {
+            continue;
+        };
+        let data = w.borrow().data.clone();
+        let Some(d) = data else { continue };
+        let Ok(v) = table::prop(&d, &link_key(id)) else {
+            continue;
+        };
+        if v.is_object() {
+            let saved = Persistent::save(ctx, v);
+            let mut m = s.mutations.borrow_mut();
+            if let Some(o) = m.list.iter_mut().find(|o| o.id == id) {
+                o.this = Some(saved);
+                return true;
+            }
+            return false;
+        }
+    }
+    false
+}
+
+impl Observer {
+    /// Lets go of the root once nothing is queued; the caller drops the result outside any
+    /// borrow of the state.
+    fn unroot(&mut self) -> Option<Persistent<Value<'static>>> {
+        self.queue.is_empty().then(|| self.this.take()).flatten()
+    }
 }
 
 /// Logs, once until a registration goes, that `observe` refused a registration.
@@ -401,12 +481,13 @@ fn recording(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
 fn disconnect<'js>(ctx: &Ctx<'js>, this: &Value<'js>, _args: &Argv<'_, 'js>) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let id = id_of(ctx, this)?;
-    let gone = {
+    let (gone, nodes) = {
         let mut m = s.mutations.borrow_mut();
         let Some(at) = m.list.iter().position(|o| o.id == id) else {
             return undefined(ctx);
         };
         let o = m.list.remove(at);
+        let nodes: Vec<NodeHandle> = o.regs.iter().map(|r| r.node).collect();
         let freed = OBSERVER_BYTES
             + o.bytes
             + o.regs
@@ -417,9 +498,10 @@ fn disconnect<'js>(ctx: &Ctx<'js>, this: &Value<'js>, _args: &Argv<'_, 'js>) -> 
         m.charged = m.charged.saturating_sub(freed);
         s.meter.sub(freed);
         m.full = false;
-        o
+        (o, nodes)
     };
     drop(gone);
+    unlink(ctx, &s, id, &nodes);
     recording(ctx, &s)?;
     undefined(ctx)
 }
@@ -442,11 +524,12 @@ fn take_records<'js>(
         let freed = std::mem::take(&mut o.bytes);
         o.nodes = 0;
         o.warned = false;
+        let unrooted = o.unroot();
         m.charged = m.charged.saturating_sub(freed);
         s.meter.sub(freed);
-        q
+        (q, unrooted)
     };
-    records_array(ctx, taken)
+    records_array(ctx, taken.0)
 }
 
 fn records_array<'js>(ctx: &Ctx<'js>, queue: VecDeque<Queued>) -> Result<Value<'js>> {
@@ -597,10 +680,15 @@ pub(crate) fn drain(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
         }
     }
     let empty = Array::new(ctx.clone())?;
+    let queued_for: Vec<u32> = per.iter().map(|(id, _)| *id).collect();
     let mut parts: Vec<Option<Option<Parts>>> = (0..batch.records.len()).map(|_| None).collect();
     let (mut overflow, mut woke) = (false, false);
     let build = || -> Result<()> {
         for (id, mut mine) in per {
+            // Records wait for delivery: the observer is rooted until then.
+            if !root(ctx, s, id) {
+                continue;
+            }
             // Of this batch an observer queues at most the newest records within the caps;
             // the rest would be dropped at once, so they are not made.
             let (mut n, mut nodes) = (0, 0);
@@ -651,6 +739,16 @@ pub(crate) fn drain(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     };
     let result = build();
     drop(parts);
+    // An observer none of whose records was made (failed or skipped) is not left rooted.
+    let loose: Vec<_> = {
+        let mut m = s.mutations.borrow_mut();
+        m.list
+            .iter_mut()
+            .filter(|o| queued_for.contains(&o.id))
+            .filter_map(Observer::unroot)
+            .collect()
+    };
+    drop(loose);
     if overflow {
         s.log(
             LogLevel::Warn,
@@ -869,12 +967,17 @@ fn deliver(ctx: &Ctx) -> Result<()> {
             let freed = std::mem::take(&mut o.bytes);
             o.nodes = 0;
             o.warned = false;
-            let this = o.this.clone();
+            // The queue is taken: the object is held by this call from here (and, if the
+            // callback makes records, rooted again by [`root`]).
+            let this = o.unroot();
             m.charged = m.charged.saturating_sub(freed);
             s.meter.sub(freed);
             (this, q)
         };
         let (this, queue) = taken;
+        let Some(this) = this else {
+            continue;
+        };
         let this = this.restore(ctx)?;
         let Ok(w) = Wrapper::from_value(&this) else {
             continue;
@@ -886,6 +989,7 @@ fn deliver(ctx: &Ctx) -> Result<()> {
         s.mutations.borrow_mut().delivered += queue.len() as u64;
         let records = records_array(ctx, queue)?;
         let r: Result<Value> = f.call((This(this.clone()), records, this));
+        retire(&s, id);
         if r.is_err() {
             super::report(ctx, &s);
             // Past the entry's time every further callback would be interrupted at once, and
@@ -899,22 +1003,45 @@ fn deliver(ctx: &Ctx) -> Result<()> {
     Ok(())
 }
 
+/// Removes observer `id` if it has no registration and nothing queued: nothing can reach it
+/// any more.
+fn retire(s: &Shared, id: u32) {
+    let gone = {
+        let mut m = s.mutations.borrow_mut();
+        let Some(at) = m
+            .list
+            .iter()
+            .position(|o| o.id == id && o.regs.is_empty() && o.queue.is_empty())
+        else {
+            return;
+        };
+        let o = m.list.remove(at);
+        let freed = OBSERVER_BYTES + o.bytes;
+        m.charged = m.charged.saturating_sub(freed);
+        s.meter.sub(freed);
+        o
+    };
+    drop(gone);
+}
+
 /// Drops every queued record (the page ran out of time or memory).
 fn abandon(s: &Shared) {
-    let gone: Vec<_> = {
+    let gone: (Vec<_>, Vec<_>) = {
         let mut m = s.mutations.borrow_mut();
-        let mut gone = Vec::new();
+        let (mut gone, mut roots) = (Vec::new(), Vec::new());
         let (mut count, mut freed) = (0, 0);
         for o in &mut m.list {
             o.nodes = 0;
             freed += std::mem::take(&mut o.bytes);
             count += o.queue.len();
             gone.push(std::mem::take(&mut o.queue));
+            // Nothing is queued any more: the object is no longer rooted.
+            roots.push(o.this.take());
         }
         m.dropped += count as u64;
         m.charged = m.charged.saturating_sub(freed);
         s.meter.sub(freed);
-        gone
+        (gone, roots)
     };
     drop(gone);
 }
