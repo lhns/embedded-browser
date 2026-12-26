@@ -27,6 +27,7 @@ mod document;
 mod dom_api;
 mod encoding;
 mod events;
+mod form;
 #[cfg(feature = "js-intl")]
 mod intl;
 #[cfg(feature = "js-modules")]

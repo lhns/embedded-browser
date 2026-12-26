@@ -84,6 +84,8 @@ impl Net for SiteNet {
 struct Calls {
     started: Vec<Vec<PageScript>>,
     events: Vec<(EventKind, NodeHandle)>,
+    /// The `submitter` of each event in `events`.
+    submitters: Vec<Option<NodeHandle>>,
     /// The path (root first) of each event in `events`.
     paths: Vec<Vec<NodeHandle>>,
     responses: Vec<(ReqId, Result<Response, NetError>)>,
@@ -128,6 +130,7 @@ impl ScriptHost for Mock {
         let mut c = self.calls.borrow_mut();
         c.any += 1;
         c.events.push((ev.kind, ev.target));
+        c.submitters.push(ev.submitter);
         c.paths.push(path.to_vec());
         drop(c);
         let prevent = self.on_event.as_mut().is_some_and(|f| f(cx, ev));
@@ -1380,6 +1383,66 @@ fn a_submit_button_tied_by_form_fires_submit_at_its_form() {
         assert_eq!(submits, [form], "prevent={prevent}");
         assert_eq!(b.url() != Some(URL), !prevent, "{:?}", b.url());
     }
+}
+
+/// The `submitter` of the submit events a page's host saw.
+fn submitters(b: &B) -> Vec<Option<NodeHandle>> {
+    let c = calls(b);
+    (c.events.iter().zip(&c.submitters))
+        .filter(|(e, _)| e.0 == EventKind::Submit)
+        .map(|(_, s)| *s)
+        .collect()
+}
+
+#[test]
+fn a_submit_event_names_its_submitter() {
+    let mut b = form_page(&[]);
+    let button = b.element_by_id("b").unwrap();
+    tap(&mut b, "b");
+    assert_eq!(submitters(&b), [Some(button)]);
+
+    // Enter submits through the form's default button.
+    let mut b = form_page(&[EventKind::Submit]);
+    let button = b.element_by_id("b").unwrap();
+    tap(&mut b, "q");
+    b.key(Key::Enter);
+    settle(&mut b);
+    assert_eq!(submitters(&b), [Some(button)]);
+}
+
+/// A host that submits `#f` from a task (`form.submit()`), with `submitter` as the button.
+fn submitting_page(button: bool) -> B {
+    let go = Rc::new(RefCell::new(false));
+    let g = go.clone();
+    let host = Mock {
+        on_tasks: Some(Box::new(move |cx| {
+            if std::mem::take(&mut *g.borrow_mut()) {
+                let form = cx.dom.element_by_id("f").unwrap();
+                let submitter = button.then(|| cx.dom.element_by_id("b").unwrap());
+                cx.dom.submit_form(form, submitter).unwrap();
+            }
+        })),
+        ..Mock::default()
+    };
+    let page = r#"<body><form id=f action="/go" method=get><input name=q value=z>
+        <button id=b name=btn value=1>Go</button></form><script>s</script></body>"#;
+    let net = SiteNet::default()
+        .page(URL, page)
+        .page("http://t/go?q=z", "<p>plain</p>")
+        .page("http://t/go?q=z&btn=1", "<p>button</p>");
+    let mut b = open(Config::default(), net, host, URL);
+    *go.borrow_mut() = true;
+    settle(&mut b);
+    b
+}
+
+#[test]
+fn a_script_made_submit_navigates_with_the_query() {
+    let b = submitting_page(false);
+    assert_eq!(b.url(), Some("http://t/go?q=z"));
+    // The submitter's own name and value are in the entry list.
+    let b = submitting_page(true);
+    assert_eq!(b.url(), Some("http://t/go?q=z&btn=1"));
 }
 
 #[test]
