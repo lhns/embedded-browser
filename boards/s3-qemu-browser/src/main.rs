@@ -5,6 +5,9 @@
 //! The page comes over HTTP from the host (QEMU user networking, OpenCores Ethernet) when the
 //! test script serves it, else from the copy embedded in flash. Serial says which.
 
+#[path = "../../shared-real/s3_budget.rs"]
+mod s3_budget;
+
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -207,27 +210,22 @@ embedded_browser::counting_allocator!(
     sys::CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL as usize
 );
 
-/// Sized for the S3's 8 MB PSRAM tier: a small strip margin (the cache is framebuffer-class
-/// memory) and caps well under the P4 defaults.
+/// The S3 tier (shared-real/s3_budget.rs).
 fn config() -> Config {
     Config {
         width: WIDTH,
         height: HEIGHT,
         band_height: 32,
-        strip_margin: 64,
+        strip_margin: s3_budget::STRIP_MARGIN,
         limits: Limits {
-            document_bytes: 512 << 10,
-            subresource_bytes: 256 << 10,
-            image_bytes: 256 << 10,
+            document_bytes: s3_budget::DOCUMENT_BYTES,
+            subresource_bytes: s3_budget::SUBRESOURCE_BYTES,
+            image_bytes: s3_budget::IMAGE_BYTES,
             image_pixels: u64::from(WIDTH) * u64::from(HEIGHT),
-            subresources: 32,
-            dom_nodes: 5_000,
-            // The 4 MB engine-heap tier: 2 MB keeps every gate page and the fetched articles
-            // (cut at 512 KB) at 3.5 MB or less; 3 MB let them reach 4.9 MB. Measured by
-            // `measure heap-cap`, whose S3 config must match this one (docs/m1/heap.md).
-            page_heap: 2 << 20,
-            // Half of `page_heap`, as the 1.5 MB default was of the 3 MB before.
-            js_heap: 1 << 20,
+            subresources: s3_budget::SUBRESOURCES,
+            dom_nodes: s3_budget::DOM_NODES,
+            page_heap: s3_budget::PAGE_HEAP,
+            js_heap: s3_budget::JS_HEAP,
             block_cost: embedded_browser_esp::BLOCK_COST,
             connection_bytes: embedded_browser_esp::CONNECTION_BYTES,
             ..Limits::default()

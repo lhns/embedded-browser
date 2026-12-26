@@ -44,8 +44,8 @@ const MB: f64 = 1024.0 * 1024.0;
 /// (`gen_pages::KB_INPUT`).
 const KB_FIELD: &str = "kbfield";
 
-/// The S3 board's config (`boards/s3-qemu-browser/src/main.rs`, `config()`): keep the two in
-/// step. The S3 tier is a 4 MB engine heap (README, docs/m1/heap.md).
+/// The S3 boards' config (`boards/shared-real/s3_budget.rs`, s3-qemu-browser's `config()`):
+/// keep the two in step. The S3 tier is a 4 MB engine heap (README, docs/m1/heap.md).
 pub(crate) fn s3_config() -> Config {
     Config {
         width: 800,
