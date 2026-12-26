@@ -47,3 +47,6 @@ photo(240, 160).save(f"{out}/photo-lossless.webp", "WEBP", lossless=True)
 photo(240, 240, alpha=True).save(f"{out}/badge-alpha.webp", "WEBP", quality=80)
 frames = [Image.new("RGB", (120, 80), c) for c in [(30, 150, 60), (200, 120, 0), (0, 0, 0)]]
 frames[0].save(f"{out}/animated-green.webp", "WEBP", save_all=True, append_images=frames[1:], duration=300, loop=0, quality=80)
+# A large lossy photo (4000 x 3000) for the row-wise decode's memory bound: the small photo
+# scaled up, so it stays small to commit.
+photo(400, 300).resize((4000, 3000), Image.BICUBIC).save(f"{out}/large-lossy.webp", "WEBP", quality=30, method=6)

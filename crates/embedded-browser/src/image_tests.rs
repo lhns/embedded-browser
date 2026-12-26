@@ -282,7 +282,7 @@ fn webp_kinds_decode_to_rgba() {
         let h = webp::header(&bytes).unwrap();
         assert_eq!((h.width, h.height, h.animated), (64, 32, false), "{name}");
         assert_eq!((h.frame.lossy, h.alpha), (lossy, alpha), "{name}");
-        let rgba = webp::decode(&bytes, &h).unwrap();
+        let rgba = webp::decode_scaled(&bytes, &h, 1).unwrap();
         assert_eq!(rgba.len(), 64 * 32 * 4, "{name}");
         // Blitz holds the buffer for the page's life: no spare capacity.
         assert_eq!(rgba.capacity(), rgba.len(), "{name}");
@@ -300,7 +300,7 @@ fn webp_kinds_decode_to_rgba() {
 #[test]
 fn lossless_webp_matches_the_png() {
     let bytes = webp_file("split-alpha-lossless.webp");
-    let rgba = webp::decode(&bytes, &webp::header(&bytes).unwrap()).unwrap();
+    let rgba = webp::decode_scaled(&bytes, &webp::header(&bytes).unwrap(), 1).unwrap();
     let png = image::load_from_memory(&webp_file("split-alpha.png"))
         .unwrap()
         .into_rgba8()
@@ -321,7 +321,7 @@ fn animated_webp_shows_its_first_frame() {
     let bytes = webp_file("animated.webp");
     let h = webp::header(&bytes).unwrap();
     assert!(h.animated);
-    let rgba = webp::decode(&bytes, &h).unwrap();
+    let rgba = webp::decode_scaled(&bytes, &h, 1).unwrap();
     assert!(rgba.chunks(4).all(|p| is_red((p[0], p[1], p[2]))));
     let mut b = open_img("webp/animated.webp");
     assert_eq!(img(&mut b), ((64.0, 32.0), (64, 32), (64, 32)));
@@ -350,24 +350,379 @@ fn webps_are_shown() {
 }
 
 #[test]
-fn webps_are_shown_whole_or_not_at_all() {
+fn webps_scale_like_jpegs() {
     use crate::engine::load::image_plan;
     let bytes = webp_file("photo-lossy.webp");
     let h = webp::header(&bytes).unwrap();
     let limits = Limits::default();
-    let cost = (8 * h.pixels() as usize).max(bytes.len() + h.decode_peak());
-    // No scaled decode: full size where it fits, else the placeholder, whatever the panel.
-    assert_eq!(image_plan(&bytes, &limits, cost, 1024), Some((1, cost)));
-    assert_eq!(image_plan(&bytes, &limits, cost - 1, 1024), None);
+    let at = |div| {
+        (8 * h.scaled(div).0 as usize * h.scaled(div).1 as usize)
+            .max(bytes.len() + h.decode_peak(div))
+    };
+    // Full size where it fits, whatever the panel; else the next scale down that fits.
+    assert_eq!(image_plan(&bytes, &limits, at(1), 8), Some((1, at(1))));
+    assert_eq!(
+        image_plan(&bytes, &limits, at(1) - 1, 1024),
+        Some((2, at(2)))
+    );
+    assert_eq!(
+        image_plan(&bytes, &limits, at(4) - 1, 1024),
+        Some((8, at(8)))
+    );
+    assert_eq!(image_plan(&bytes, &limits, at(8) - 1, 1024), None);
+    // Over the pixel cap: scaled, but no more detail than the panel shows (480 / 8 >= 8 px).
     let capped = Limits {
         image_pixels: h.pixels() - 1,
         ..limits.clone()
     };
-    assert_eq!(image_plan(&bytes, &capped, usize::MAX, 8), None);
+    assert_eq!(image_plan(&bytes, &capped, usize::MAX, 8), Some((8, at(8))));
+    assert_eq!(
+        image_plan(&bytes, &capped, usize::MAX, 1024),
+        Some((2, at(2)))
+    );
+    // A lossless one decodes whole: its full size must be within the cap, and its charge is
+    // the full-size decode's at any scale.
+    let lossless = webp_file("photo-lossless.webp");
+    let l = webp::header(&lossless).unwrap();
+    let capped = Limits {
+        image_pixels: l.pixels() - 1,
+        ..limits.clone()
+    };
+    assert_eq!(image_plan(&lossless, &capped, usize::MAX, 8), None);
+    assert!(l.decode_peak(8) >= l.decode_peak(1));
+    // On a page: a lossy WebP over the pixel cap shows at half size.
     let mut config = Config::default();
     config.limits.image_pixels = 64 * 32 - 1;
     let mut b = open_img_with("webp/split-lossy.webp", config);
-    assert_eq!(img(&mut b).1, (1, 1));
+    assert_eq!(img(&mut b), ((64.0, 32.0), (32, 16), (64, 32)));
+    let fb = frame(&mut b);
+    assert!(is_red(rgb(fb[8 * W + 8])) && is_blue(rgb(fb[8 * W + 56])));
+}
+
+#[test]
+fn a_large_lossy_webp_decodes_within_its_output_and_a_strip() {
+    // 4000 x 3000 (12 MP): whole, the decoder's planes (18 MB) and the RGBA output (48 MB).
+    // Row by row at 1/8 (500 x 375), the output (750 KB) and a strip of the width.
+    let bytes = webp_file("large-lossy.webp");
+    let h = webp::header(&bytes).unwrap();
+    assert_eq!((h.width, h.height, h.streams()), (4000, 3000, true));
+    let (rgba, peak) = crate::testalloc::peak(|| webp::decode_scaled(&bytes, &h, 8).unwrap());
+    let out = 500 * 375 * 4;
+    assert_eq!((rgba.len(), rgba.capacity()), (out, out));
+    // Two macroblock rows of YUV (48 rows of the width), a strip of 16 RGB rows (48 rows),
+    // the partitions (up to three copies of the last one while it is read), the filter's sums,
+    // the decoder's fixed parts.
+    let strip = 96 * 4000 + 3 * bytes.len() + (64 << 10);
+    eprintln!(
+        "large lossy at 1/8: peak {peak} B, output {out} B, charge {}",
+        h.decode_peak(8)
+    );
+    assert!(peak <= out + strip, "peak {peak}");
+    assert!(peak <= h.decode_peak(8) && h.decode_peak(8) <= out + strip);
+    // On the P4's cap (1 MP) it is planned at 1/4 (1000 x 750) or below, not a placeholder.
+    let limits = Limits {
+        image_pixels: 1 << 20,
+        ..Limits::default()
+    };
+    let (div, cost) = crate::engine::load::image_plan(&bytes, &limits, 16 << 20, 800).unwrap();
+    assert_eq!(div, 4);
+    assert!(cost < 8 << 20, "{cost}");
+}
+
+#[test]
+fn a_dense_lossy_webp_is_within_its_charge_at_every_scale() {
+    // Noise at quality 95: the partitions are most of the file, and at 1/8 the raster no
+    // longer hides them in the charge.
+    let (w, h) = (640u32, 480u32);
+    let mut seed = 7u32;
+    let rgb: Vec<u8> = (0..w * h * 3)
+        .map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as u8
+        })
+        .collect();
+    let mut bytes = Vec::new();
+    let mut encoder = image_webp::WebPEncoder::new(&mut bytes);
+    let mut params = image_webp::EncoderParams::default();
+    params.use_lossy = true;
+    params.lossy_quality = 95;
+    encoder.set_params(params);
+    encoder
+        .encode(&rgb, w, h, image_webp::ColorType::Rgb8)
+        .unwrap();
+    let header = webp::header(&bytes).unwrap();
+    assert!(
+        header.streams() && bytes.len() > 200 << 10,
+        "{}",
+        bytes.len()
+    );
+    for div in [1, 2, 4, 8] {
+        let (_, peak) =
+            crate::testalloc::peak(|| webp::decode_scaled(&bytes, &header, div).unwrap());
+        let charge = header.decode_peak(div);
+        eprintln!(
+            "dense {} B at 1/{div}: peak {peak}, charge {charge}",
+            bytes.len()
+        );
+        assert!(peak <= charge, "1/{div}: peak {peak} over charge {charge}");
+    }
+}
+
+/// Full size, then the same box filter: what a row-wise decode at 1/`div` must give.
+fn shrunk_whole(bytes: &[u8], div: usize) -> Vec<u8> {
+    let h = webp::header(bytes).unwrap();
+    let rgba = webp::decode_scaled(bytes, &h, 1).unwrap();
+    let (w, ht) = (h.width as usize, h.height as usize);
+    let (ow, oh) = (w.div_ceil(div), ht.div_ceil(div));
+    let mut out = Vec::new();
+    for oy in 0..oh {
+        for ox in 0..ow {
+            let (mut sum, mut n) = ([0u32; 4], 0);
+            for y in oy * div..((oy + 1) * div).min(ht) {
+                for x in ox * div..((ox + 1) * div).min(w) {
+                    let p = &rgba[4 * (y * w + x)..][..4];
+                    let a = u32::from(p[3]);
+                    (0..3).for_each(|c| sum[c] += u32::from(p[c]) * a);
+                    sum[3] += a;
+                    n += 1;
+                }
+            }
+            let a = sum[3];
+            let c = |v: u32| (v + a / 2).checked_div(a).map_or(0, |v| v as u8);
+            out.extend([c(sum[0]), c(sum[1]), c(sum[2]), ((a + n / 2) / n) as u8]);
+        }
+    }
+    out
+}
+
+#[test]
+fn scaled_webps_are_the_whole_picture_shrunk() {
+    for name in WEBP_FIXTURES {
+        let bytes = webp_file(name);
+        let h = webp::header(&bytes).unwrap();
+        for div in [2, 4, 8] {
+            let rgba = webp::decode_scaled(&bytes, &h, div).unwrap();
+            let (w, ht) = h.scaled(div);
+            assert_eq!(rgba.len(), 4 * w as usize * ht as usize, "{name} 1/{div}");
+            assert!(rgba == shrunk_whole(&bytes, div as usize), "{name} 1/{div}");
+        }
+    }
+    // The split halves stay red and blue, and the transparent half transparent.
+    let bytes = webp_file("split-alpha-lossy.webp");
+    let rgba = webp::decode_scaled(&bytes, &webp::header(&bytes).unwrap(), 4).unwrap();
+    let at = |x: usize, y: usize| &rgba[4 * (y * 16 + x)..][..4];
+    assert!(is_red((at(2, 2)[0], at(2, 2)[1], at(2, 2)[2])));
+    assert!(is_blue((at(13, 2)[0], at(13, 2)[1], at(13, 2)[2])));
+    assert_eq!((at(2, 2)[3], at(2, 7)[3]), (255, 0));
+}
+
+/// A lossy WebP from image-webp's encoder: a gradient with noise, and with `alpha` a ring of
+/// transparency and soft edges.
+fn lossy_webp(w: u32, h: u32, alpha: bool) -> Vec<u8> {
+    let mut seed = w * 31 + h;
+    let pixels: Vec<u8> = (0..w * h)
+        .flat_map(|i| {
+            let (x, y) = (i % w, i / w);
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            let a = ((x * 7 + y * 3) % 256) as u8;
+            let px = [
+                (x * 255 / w) as u8,
+                (y * 255 / h) as u8,
+                seed as u8 & 0x3f,
+                a,
+            ];
+            px.into_iter().take(if alpha { 4 } else { 3 })
+        })
+        .collect();
+    let mut out = Vec::new();
+    let mut encoder = image_webp::WebPEncoder::new(&mut out);
+    let mut params = image_webp::EncoderParams::default();
+    params.use_lossy = true;
+    params.lossy_quality = 80;
+    encoder.set_params(params);
+    let color = if alpha {
+        image_webp::ColorType::Rgba8
+    } else {
+        image_webp::ColorType::Rgb8
+    };
+    encoder.encode(&pixels, w, h, color).unwrap();
+    out
+}
+
+/// image-webp's own whole decode (`read_image`), as RGBA.
+fn read_image_rgba(bytes: &[u8]) -> Vec<u8> {
+    let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut buf = vec![0; d.output_buffer_size().unwrap()];
+    d.read_image(&mut buf).unwrap();
+    if d.has_alpha() {
+        buf
+    } else {
+        buf.chunks(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect()
+    }
+}
+
+#[test]
+fn scaled_webps_match_an_independent_reference() {
+    for (w, h) in [(37, 53), (1, 1), (129, 40), (16, 16), (300, 17)] {
+        for alpha in [false, true] {
+            let bytes = lossy_webp(w, h, alpha);
+            let header = webp::header(&bytes).unwrap();
+            assert!(header.streams(), "{w}x{h}");
+            let whole = read_image_rgba(&bytes);
+            // Full size: the row-wise decode gives read_image's pixels.
+            let rgba = webp::decode_scaled(&bytes, &header, 1).unwrap();
+            assert!(rgba == whole, "{w}x{h} alpha {alpha} at 1/1");
+            for div in [2u32, 4, 8] {
+                let rgba = webp::decode_scaled(&bytes, &header, div).unwrap();
+                let (ow, oh) = (w.div_ceil(div) as usize, h.div_ceil(div) as usize);
+                assert_eq!(rgba.len(), 4 * ow * oh);
+                let (w, d) = (w as usize, div as usize);
+                // Per block in floating point: the alpha-weighted mean colour, the mean alpha.
+                for (i, got) in rgba.chunks(4).enumerate() {
+                    let (bx, by) = (i % ow, i / ow);
+                    let block: Vec<&[u8]> = (by * d..(by * d + d).min(h as usize))
+                        .flat_map(|y| (bx * d..(bx * d + d).min(w)).map(move |x| (x, y)))
+                        .map(|(x, y)| &whole[4 * (y * w + x)..][..4])
+                        .collect();
+                    let a: f64 = block.iter().map(|p| f64::from(p[3])).sum();
+                    let mut want = [0.0; 4];
+                    for c in 0..3 {
+                        let sum: f64 = block
+                            .iter()
+                            .map(|p| f64::from(p[c]) * f64::from(p[3]))
+                            .sum();
+                        want[c] = if a == 0.0 { 0.0 } else { sum / a };
+                    }
+                    want[3] = a / block.len() as f64;
+                    for c in 0..4 {
+                        let diff = (f64::from(got[c]) - want[c]).abs();
+                        assert!(
+                            diff <= 1.0,
+                            "{w}x{h} alpha {alpha} 1/{div} px {i} ch {c}: {} vs {:.2}",
+                            got[c],
+                            want[c]
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_large_lossy_alpha_webp_is_charged_its_alpha_and_rows() {
+    // 1024 x 768 with alpha: the alpha plane (5 B per pixel charged) and the rows dwarf the
+    // fixed 16 KB, so the charge is tested on what it is made of.
+    let bytes = lossy_webp(1024, 768, true);
+    let h = webp::header(&bytes).unwrap();
+    assert!(h.frame.alph && h.streams());
+    for div in [1, 2, 4, 8] {
+        let (_, peak) = crate::testalloc::peak(|| webp::decode_scaled(&bytes, &h, div).unwrap());
+        let charge = h.decode_peak(div);
+        eprintln!("alpha 1024x768 at 1/{div}: peak {peak}, charge {charge}");
+        assert!(peak <= charge, "1/{div}: peak {peak} over {charge}");
+        assert!(
+            charge <= peak + peak / 2,
+            "1/{div}: charge {charge} far over peak {peak}"
+        );
+    }
+}
+
+#[test]
+fn scaled_decodes_have_a_source_pixel_cap() {
+    use crate::engine::load::{SCALED_SOURCE_PIXELS, image_plan};
+    let limits = Limits::default();
+    // 4096 x 4096 is the cap exactly; one row more is a placeholder, at any room.
+    assert_eq!(4096 * 4096, SCALED_SOURCE_PIXELS);
+    assert!(
+        image_plan(
+            &riff(&[(b"VP8 ", vp8(4096, 4096))]),
+            &limits,
+            usize::MAX,
+            800
+        )
+        .is_some()
+    );
+    assert_eq!(
+        image_plan(
+            &riff(&[(b"VP8 ", vp8(4096, 4097))]),
+            &limits,
+            usize::MAX,
+            800
+        ),
+        None
+    );
+    // JPEG the same: a grey baseline frame header of `w` x `h`.
+    let jpeg = |w: u16, h: u16| {
+        let mut j = vec![0xff, 0xd8, 0xff, 0xc0, 0, 11, 8];
+        j.extend(h.to_be_bytes());
+        j.extend(w.to_be_bytes());
+        j.extend([1, 1, 0x11, 0]);
+        j
+    };
+    assert!(image_plan(&jpeg(4096, 4096), &limits, usize::MAX, 800).is_some());
+    assert_eq!(
+        image_plan(&jpeg(4097, 4096), &limits, usize::MAX, 800),
+        None
+    );
+}
+
+#[test]
+fn webp_alpha_planes_scale_and_are_charged_at_full_size() {
+    // The badge's compressed alpha plane, and the same plane raw: both decoded at full size
+    // (1 B per pixel, the compressed one through a 4 B per pixel image) before the rows.
+    let badge = webp_file("badge-alpha.webp");
+    let c = webp_chunks(&badge);
+    let get = |f: &[u8; 4]| c.iter().find(|(x, _)| x == f).unwrap().1.clone();
+    let h = webp::header(&badge).unwrap();
+    let whole = webp::decode_scaled(&badge, &h, 1).unwrap();
+    let alpha: Vec<u8> = whole.chunks(4).map(|p| p[3]).collect();
+    let raw = riff(&[
+        (b"VP8X", get(b"VP8X")),
+        (b"ALPH", [vec![0], alpha].concat()),
+        (b"VP8 ", get(b"VP8 ")),
+    ]);
+    for (name, file) in [("compressed", badge), ("raw", raw)] {
+        let h = webp::header(&file).unwrap();
+        assert!(h.frame.alph && h.streams(), "{name}");
+        // Alpha keeps the full size against the pixel cap.
+        assert_eq!(h.held_pixels(4), h.pixels(), "{name}");
+        let (rgba, peak) = crate::testalloc::peak(|| webp::decode_scaled(&file, &h, 4).unwrap());
+        assert!(
+            peak <= h.decode_peak(4),
+            "{name}: peak {peak}, charge {}",
+            h.decode_peak(4)
+        );
+        assert!(h.decode_peak(4) >= 5 * h.pixels() as usize, "{name}");
+        assert!(rgba == shrunk_whole(&file, 4), "{name}");
+        // Transparent corners, an opaque middle.
+        assert_eq!((rgba[3], rgba[4 * (30 * 60 + 30) + 3]), (0, 255), "{name}");
+    }
+}
+
+#[test]
+fn lossless_webps_charge_the_whole_decode_and_free_it() {
+    let bytes = webp_file("photo-lossless.webp");
+    let h = webp::header(&bytes).unwrap();
+    assert!(!h.streams());
+    let (rgba, peak) = crate::testalloc::peak(|| webp::decode_scaled(&bytes, &h, 4).unwrap());
+    // The full-size RGBA image was live (240 x 160 x 4), and charged.
+    assert!(peak >= 4 * h.pixels() as usize, "peak {peak}");
+    assert!(
+        peak <= h.decode_peak(4),
+        "peak {peak}, charge {}",
+        h.decode_peak(4)
+    );
+    // What stays is the 60 x 40 output, at its size.
+    assert_eq!((rgba.len(), rgba.capacity()), (60 * 40 * 4, 60 * 40 * 4));
+    let (kept, _) = crate::testalloc::live(|| webp::decode_scaled(&bytes, &h, 4).unwrap());
+    assert_eq!(kept, 60 * 40 * 4);
 }
 
 #[test]
@@ -379,9 +734,18 @@ fn webp_charge_covers_the_decode() {
     for name in WEBP_FIXTURES {
         let bytes = webp_file(name);
         let h = webp::header(&bytes).unwrap();
-        let (rgba, peak) = crate::testalloc::peak(|| webp::decode(&bytes, &h).unwrap());
+        for div in [2, 4, 8] {
+            let (_, peak) = crate::testalloc::peak(|| webp::decode_scaled(&bytes, &h, div));
+            if peak > h.decode_peak(div) {
+                bad.push(format!(
+                    "{name} at 1/{div}: peak {peak}, charge {}",
+                    h.decode_peak(div)
+                ));
+            }
+        }
+        let (rgba, peak) = crate::testalloc::peak(|| webp::decode_scaled(&bytes, &h, 1).unwrap());
         drop(rgba);
-        let charge = h.decode_peak();
+        let charge = h.decode_peak(1);
         let px = h.pixels() as usize;
         eprintln!(
             "{name}: {} x {}, peak {peak} B ({:.2} B/px), charge {charge} B ({:.2} B/px)",
@@ -408,7 +772,8 @@ fn cut_webps_fail_without_panicking() {
             let cut = &bytes[..n];
             if let Some(h) = webp::header(cut) {
                 assert!(h.pixels() <= 480 * 320, "{name} at {n}");
-                let _ = webp::decode(cut, &h);
+                let _ = webp::decode_scaled(cut, &h, 1);
+                let _ = webp::decode_scaled(cut, &h, 2);
             }
         }
     }
@@ -503,7 +868,7 @@ fn webp_headers_that_lie_are_refused() {
     let huge = anim(1 << 24, 1 << 24, 0);
     let h = webp::header(&huge).unwrap();
     assert_eq!(h.pixels(), 1 << 48);
-    assert!(h.decode_peak() as u64 >= 1 << 40);
+    assert!(h.decode_peak(1) as u64 >= 1 << 40);
     assert_eq!(image_plan(&huge, &limits, usize::MAX, 1024), None);
     assert!(webp::header(&anim(16, 16, 0)).is_some());
     // An animation frame's ALPH is followed by the bitstream the decoder takes, whatever its
@@ -541,8 +906,8 @@ fn webp_headers_that_lie_are_refused() {
 /// Peak heap of a decode against its charge (the encoded bytes are the caller's).
 fn decode_over_charge(bytes: &[u8]) -> Option<(usize, usize)> {
     let h = webp::header(bytes)?;
-    let charge = h.decode_peak().max(8 * h.pixels() as usize);
-    let (_, peak) = crate::testalloc::peak(|| webp::decode(bytes, &h));
+    let charge = h.decode_peak(1).max(8 * h.pixels() as usize);
+    let (_, peak) = crate::testalloc::peak(|| webp::decode_scaled(bytes, &h, 1));
     Some((peak, charge))
 }
 
@@ -749,9 +1114,11 @@ fn webp_fuzz() {
         if h.pixels() > 4 << 20 {
             continue;
         }
-        let charge = h.decode_peak().max(8 * h.pixels() as usize);
+        let div = [1, 2, 4, 8][(rnd() % 4) as usize];
+        let (w, ht) = h.scaled(div);
+        let charge = h.decode_peak(div).max(8 * w as usize * ht as usize);
         let (r, peak) = crate::testalloc::peak(|| {
-            std::panic::catch_unwind(|| webp::decode(&b, &h).map(|v| v.len()))
+            std::panic::catch_unwind(|| webp::decode_scaled(&b, &h, div).map(|v| v.len()))
         });
         if r.is_err() {
             panics += 1;
@@ -778,7 +1145,7 @@ fn reading_a_header_allocates_little() {
     assert!(peak < 16 << 10, "peak {peak}");
     if let (Some(h), Some(capped)) = (h, capped) {
         assert_eq!(h.pixels(), capped.pixels());
-        assert_eq!(capped.decode_peak(), usize::MAX);
+        assert_eq!(capped.decode_peak(1), usize::MAX);
     }
 }
 

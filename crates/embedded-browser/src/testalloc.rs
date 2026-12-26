@@ -60,3 +60,10 @@ pub(crate) fn peak<R>(f: impl FnOnce() -> R) -> (R, usize) {
     let r = f();
     (r, (PEAK.with(Cell::get) - start).max(0) as usize)
 }
+
+/// Runs `f` and returns the bytes it left live (allocated and not freed), with its result.
+pub(crate) fn live<R>(f: impl FnOnce() -> R) -> (usize, R) {
+    let start = CUR.with(Cell::get);
+    let r = f();
+    ((CUR.with(Cell::get) - start).max(0) as usize, r)
+}
