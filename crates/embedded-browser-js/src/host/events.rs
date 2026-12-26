@@ -741,7 +741,14 @@ pub(crate) fn from_core(
         ev.borrow_mut().submitter = Some(bind::wrap_node(ctx, Some(button))?);
     }
     let chain = targets(ctx, s, path, kind)?;
-    dispatch(ctx, s, &ev, path, &chain)
+    match path.last() {
+        // The core's own `submit` (a tap on a button, Enter): `requestSubmit()` in its handlers
+        // does nothing, as for one the page started.
+        Some(&form) if e.kind == EventKind::Submit => {
+            super::form::while_submitting(s, form, || dispatch(ctx, s, &ev, path, &chain))
+        }
+        _ => dispatch(ctx, s, &ev, path, &chain),
+    }
 }
 
 /// Fires a plain event (`DOMContentLoaded`) along `path`.

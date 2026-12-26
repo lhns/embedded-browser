@@ -168,7 +168,12 @@ unloaded; they are real now too (below).
   else `TypeError`; owned by another form: `NotFoundError`), fires a bubbling, cancelable
   `SubmitEvent` `submit` (`submitter` or `null`) and submits unless it was prevented. A
   `requestSubmit` from inside that form's own `submit` handlers does nothing (the spec's
-  "firing submission events" flag, `DomState::submitting`, at most one entry per nested form).
+  "firing submission events" flag, `DomState::submitting`, at most one entry per nested form);
+  the same for a `submit` the core fires (a tap on a button, Enter). A script's form
+  navigation (`submit()`, `requestSubmit()`, `click()` on a submit button) has the page as its
+  initiator, like `location.href`: a public page cannot reach a private address that way, and
+  SameSite cookies follow the page. The core keeps one queued navigation and the newest
+  wins: `form.submit(); location.href = x` ends at `x`, the reverse at the form's.
   A form outside the document does not submit. Constraint validation is not modelled
   (`checkValidity` is a stub that says true), so `requestSubmit` never stops on an invalid
   control. `SubmitEvent.prototype.submitter` is an accessor; events the core fires carry its
@@ -176,14 +181,20 @@ unloaded; they are real now too (below).
   when the form has none), and `new SubmitEvent('submit', { submitter })` takes the init
   dictionary (a non-element is a `TypeError`). `el.click()` fires `click`, then submits for a
   submit button or navigates for a link without a foreign `target`; checkboxes do not toggle.
+  On a disabled `button`, `input`, `select` or `textarea` (its own `disabled`, or inside a
+  disabled `<fieldset>` and outside its first `<legend>`) it does nothing; a `click()` of an
+  element inside its own click event does nothing (`DomState::clicking`, the spec's "click in
+  progress flag").
   The Blitz fork leaves an `<input type=submit>`'s own name and value out of the entry list,
   even as the submitter (a `<button>`'s is in).
 - **Names a link and form guard script reads off prototypes** (Shopify's, on allbirds.com):
   `Document.URL`, `Element.getAttributeNS`, `File.prototype.name` (`""`), `NodeList`
-  (`length`, `item`, for the arrays the host returns; they are not `instanceof NodeList`),
+  (`length`, `item`, for the arrays the host returns; they are not `instanceof NodeList`; kept
+  because that script reads `NodeList.prototype` unguarded),
   `HTMLInputElement.files` (null), `document.implementation.createDocument` (an `<html>` tree,
-  as `createHTMLDocument`), and an inert `Range` (the prototype's accessors answer for the
-  collapsed range at the document's start; nothing makes a Range). Without the shadow shim
+  as `createHTMLDocument`). There is no `Range` global (no `createRange` either: a name
+  that cannot be made would fool feature detection), so that script's `Range.prototype`
+  reads throw. Without the shadow shim
   `Element.shadowRoot`, `assignedSlot` (also on `Text`), `ShadowRoot.host` and `mode` exist as
   null and empty accessors.
 - **Script order:** the page's classic scripts run first in tree order, then the deferred
@@ -220,7 +231,8 @@ which the page budget already meters. What the host keeps outside it is charged 
 | an observation (`IntersectionObserver`, `ResizeObserver`) | 2 x its entry | 512 |
 | an observer with observations | 2 x its entry | one per observation at most |
 | a `MediaQueryList` kept for `change` | its handle | 32 |
-| a form whose `submit` event is firing (`requestSubmit`): 8 bytes, not metered | removed when the event ends | the JS stack's depth (tested at 6 nested forms; deeper nesting ends in a stack error) |
+| a form whose `submit` event is firing: 8 bytes, not metered | removed when the event ends | the JS stack's depth (tested at 6 nested forms; deeper nesting ends in a stack error) |
+| an element whose `click()` is running: 8 bytes, not metered | removed when the click ends | the JS stack's depth |
 
 Performance entries live in the JS heap (256 at most). An observer with nothing to observe is
 only its JS object: the page may collect it.

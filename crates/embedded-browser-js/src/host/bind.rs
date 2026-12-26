@@ -216,7 +216,6 @@ pub(crate) enum On {
     Handlers,
     SubmitEvent,
     File,
-    Range,
     #[cfg(not(feature = "js-shadow-dom"))]
     NoShadowEvent,
     #[cfg(not(feature = "js-shadow-shim"))]
@@ -1213,10 +1212,6 @@ pub(crate) const IFACES: &[Iface] = &[
     // The lists the host returns are arrays: this is the name and the accessors a page reads
     // off `NodeList.prototype` (`instanceof NodeList` is false for them).
     iface(c"NodeList", None, Some(On::NodeList), None),
-    // A name with the accessors a script reads off the prototype (Shopify's link guard patches
-    // `Range.prototype`): there is no selection, so no Range exists and the accessors only
-    // answer for the collapsed range `[document, 0]`.
-    iface(c"Range", None, Some(On::Range), None),
 ];
 
 /// `HTMLElement`'s constructor: `super()` of a custom element class.
@@ -1319,10 +1314,9 @@ pub(crate) enum If {
     TextEncoder,
     TextDecoder,
     NodeList,
-    Range,
 }
 
-const _: () = assert!(IFACES.len() == If::Range as usize + 1);
+const _: () = assert!(IFACES.len() == If::NodeList as usize + 1);
 
 /// Defines the globals: `window`, `document`, the interfaces, timers, `console`.
 pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
