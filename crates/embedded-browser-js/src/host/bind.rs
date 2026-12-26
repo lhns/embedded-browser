@@ -93,6 +93,10 @@ pub(crate) fn window<'js>(ctx: &Ctx<'js>, s: &Shared) -> Result<Wrapper<'js>> {
 pub(crate) enum Keep {
     /// The page's original `Function`, which compiles inline handlers.
     Function,
+    /// `Promise.prototype.then` and `Function.prototype.bind` as installed: the streams call
+    /// these, not whatever the page left on the prototypes (`net/readable.rs`).
+    PromiseThen,
+    FnBind,
     /// The page's original `Proxy`, for the stub.
     Proxy,
     /// The stub's handler.
@@ -251,6 +255,10 @@ pub(crate) enum On {
     EsK,
     Ws,
     WsK,
+    Stream,
+    Reader,
+    Ctl,
+    Iter,
     /// `Node.TEXT_NODE` and the other node types.
     NodeK,
     // Phase 3 (`web.rs`).
@@ -1332,6 +1340,20 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     let reflect: Object = g.get("Reflect")?;
     keep(ctx, shared, Keep::ReflectGet, reflect.get("get")?);
     keep(ctx, shared, Keep::Function, g.get("Function")?);
+    let promise: Object = g.get("Promise")?;
+    keep(
+        ctx,
+        shared,
+        Keep::PromiseThen,
+        promise.get::<_, Object>("prototype")?.get("then")?,
+    );
+    let function: Object = g.get("Function")?;
+    keep(
+        ctx,
+        shared,
+        Keep::FnBind,
+        function.get::<_, Object>("prototype")?.get("bind")?,
+    );
     keep(ctx, shared, Keep::Proxy, g.get("Proxy")?);
     #[cfg(feature = "js-shadow-dom")]
     keep(ctx, shared, Keep::QueueMicrotask, g.get("queueMicrotask")?);

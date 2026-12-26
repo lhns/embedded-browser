@@ -9,6 +9,7 @@ use rquickjs::{Class, Ctx, Exception, Object, Persistent, Promise, Result, Value
 use super::super::Shared;
 use super::super::table::{Argv, string, to_string};
 use super::pairs::{self, Kind};
+use super::readable;
 use super::{
     Data, Inbound, Native, Pending, Proto, What, buffer, bytes_of, call, error_value, fire, make,
     me, null, resolve, settled, undefined,
@@ -17,7 +18,7 @@ use super::{
 /// A response body, counted in the JS heap's meter while it lives (it is kept as bytes, outside
 /// the JS heap, until a script reads it).
 pub(crate) struct Body {
-    bytes: Vec<u8>,
+    pub(super) bytes: Vec<u8>,
     meter: JsMeter,
 }
 
@@ -61,6 +62,8 @@ pub(crate) struct Resp<'js> {
     pub(crate) headers: Value<'js>,
     pub(crate) body: Option<Body>,
     pub(crate) used: bool,
+    /// `body`, once asked for.
+    pub(crate) stream: Option<Value<'js>>,
 }
 
 pub(crate) struct Xhr<'js> {
@@ -363,6 +366,7 @@ fn make_response<'js>(ctx: &Ctx<'js>, r: Response) -> Result<Value<'js>> {
         headers,
         body: Some(body),
         used: false,
+        stream: None,
     };
     Ok(make(ctx, Proto::Response, Data::Response(Box::new(resp)))?.into_value())
 }
@@ -379,14 +383,47 @@ fn visible(headers: Vec<(String, String)>) -> Vec<(String, String)> {
 
 // ---- Response ----
 
-/// The body, once: reading it again is a TypeError.
+/// The body, once: reading it again, or after `body` was read or locked, is a TypeError.
 fn consume<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Vec<u8>> {
-    me!(ctx, this, Response(r));
-    if r.used {
-        return Err(Exception::throw_type(ctx, "body stream already read"));
+    let (bytes, stream) = {
+        me!(ctx, this, Response(r));
+        let taken = r.used || r.stream.as_ref().is_some_and(readable::taken);
+        if taken {
+            return Err(Exception::throw_type(ctx, "body stream already read"));
+        }
+        r.used = true;
+        let bytes = r.body.as_ref().map(|b| b.bytes.clone());
+        (bytes.unwrap_or_default(), r.stream.clone())
+    };
+    if let Some(s) = stream {
+        readable::consumed(ctx, &s)?;
     }
-    r.used = true;
-    Ok(r.body.as_ref().map(|b| b.bytes.clone()).unwrap_or_default())
+    Ok(bytes)
+}
+
+/// `response.body`: null without a body, else one stream, made on the first read.
+pub(crate) fn response_body<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let used = {
+        me!(ctx, this, Response(r));
+        if let Some(s) = &r.stream {
+            return Ok(s.clone());
+        }
+        if r.body.is_none() || matches!(r.status, 204 | 205 | 304) {
+            return Ok(Value::new_null(ctx.clone()));
+        }
+        r.used
+    };
+    let s = readable::body_stream(ctx, this.clone(), used)?;
+    me!(ctx, this, Response(r));
+    r.stream = Some(s.clone());
+    Ok(s)
+}
+
+/// `bodyUsed`: a body method ran or the stream was read from.
+pub(crate) fn body_used<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    me!(ctx, this, Response(r));
+    let used = r.used || r.stream.as_ref().is_some_and(readable::disturbed);
+    Ok(Value::new_bool(ctx.clone(), used))
 }
 
 pub(crate) fn response_text<'js>(
