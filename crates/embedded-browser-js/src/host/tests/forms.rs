@@ -310,3 +310,15 @@ fn range_is_not_a_global_since_none_can_be_made() {
         p.run("console.log(typeof Range, typeof document.createRange, typeof globalThis.Range)");
     assert_eq!(got, ["undefined undefined undefined"]);
 }
+
+#[test]
+fn a_keydown_handler_that_navigates_survives_the_enter_submit_bookkeeping() {
+    let mut p = form_page(false);
+    p.run(
+        "q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); location.href = '/two'; } })",
+    );
+    p.tap(10, 20);
+    p.b.key(Key::Enter);
+    p.settle();
+    assert_eq!(p.b.url(), Some("http://dev.local/two"));
+}

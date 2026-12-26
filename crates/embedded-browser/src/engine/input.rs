@@ -687,7 +687,7 @@ impl Engine {
             // Blitz's own implicit submission skips forms with several text fields and never
             // names the button, so replace what it queued with the HTML rule. A prevented Enter
             // submits nothing.
-            lock(&self.nav).clear();
+            lock(&self.nav).clear_user();
             let button = submitter;
             let submitter = match submitter {
                 Some(s) => Some(s),

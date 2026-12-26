@@ -84,27 +84,45 @@ impl NetProvider for QueueNet {
 #[derive(Default)]
 pub(crate) struct NavQueue {
     entry: Option<(NavigationOptions, bool)>,
+    /// The script's entry the user's newer one replaced (Blitz queues its own after a keydown
+    /// handler ran): [`clear_user`](Self::clear_user) brings it back.
+    shadowed: Option<NavigationOptions>,
     /// A host call is running: what is queued meanwhile is the page's doing.
     in_script: bool,
 }
 
 impl NavQueue {
     fn push(&mut self, options: NavigationOptions) {
-        self.entry = Some((options, self.in_script));
+        let old = self.entry.replace((options, self.in_script));
+        self.shadowed = old
+            .filter(|&(_, scripted)| scripted && !self.in_script)
+            .map(|e| e.0);
     }
 
     pub(crate) fn clear(&mut self) {
         self.entry = None;
+        self.shadowed = None;
+    }
+
+    /// Drops what the engine's own input queued (Blitz's implicit submit), keeping the page's.
+    pub(crate) fn clear_user(&mut self) {
+        match self.entry {
+            Some((_, false)) => self.entry = self.shadowed.take().map(|o| (o, true)),
+            _ => {}
+        }
+        self.shadowed = None;
     }
 
     /// The queued navigation, and whether a script asked for it (so the page is its
     /// initiator).
     fn take(&mut self) -> Option<(NavigationOptions, bool)> {
+        self.shadowed = None;
         self.entry.take()
     }
 
     /// `location.href = url`, from the host: the same slot as a script's form submit.
     pub(crate) fn go(&mut self, url: url::Url) {
+        self.shadowed = None;
         self.entry = Some((NavigationOptions::new(url, None, 0), true));
     }
 }
