@@ -10,9 +10,9 @@ use super::input::{path_of, synthetic};
 use super::load::decode_data_url;
 use super::{Engine, Queue, lock};
 use crate::cost;
-use crate::dom::{self, DomFacade, EngineNet, HostIo, JsPage};
+use crate::dom::{self, DomFacade, HostIo, JsPage};
 use crate::events::{DomEvent, EventKind, NodeHandle};
-use crate::net::{Net, NetError, ReqId, Request, Response, StreamEvent};
+use crate::net::{EngineNet, Net, NetError, ReqId, Request, Response, StreamEvent};
 use crate::script::{HostCx, JsMeter, LogLevel, LogLine, ScriptHost};
 
 /// What a host call needs besides the document: built per call, and inside event dispatch,
@@ -106,8 +106,8 @@ impl Engine {
         // made comes off the room, as of the last settled reading, so a transient never refuses
         // a write; and while the board's alarm is below a line, no write is taken.
         let under = self.measure().map_or(0, |r| r.under);
-        if under > 0 && !self.heap.clamped {
-            self.heap.clamped = true;
+        if under > 0 && !self.measured.clamped {
+            self.measured.clamped = true;
             self.logs.push(LogLine::new(
                 LogLevel::Warn,
                 format!(

@@ -17,9 +17,12 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-use super::Engine;
-use crate::alloc::{Capability, HeapAlarm};
-use crate::script::{LogLevel, LogLine};
+use super::alarm::Frag;
+use super::load::image_cost;
+use super::{Engine, lock};
+use crate::alloc::HeapAlarm;
+use crate::cost;
+use crate::dom;
 
 /// Bytes outside `page_heap` that the reading includes and the estimate leaves out: the new
 /// document's own fixed part (its user-agent styles and font context; 0.40 MB for an empty page
@@ -90,25 +93,6 @@ pub(super) struct Reading {
     /// What the reading holds beyond `made`, and what the alarm asks a cut for, both as of the
     /// last settled reading unless they fell since.
     pub under: usize,
-}
-
-/// Where a PSRAM block-line episode stands (`HeapAlarm::Fragmented`, with its largest block
-/// below one strip): the strip cache is evicted first; if the block is still small the paint
-/// is held, and at a settled reading while held the page gives up an eighth; if the block is
-/// still small after that, the paint goes ahead. Once per page: a line that flaps would
-/// otherwise take an eighth per episode. Back to `Clear` when the alarm no longer blocks only
-/// if no cut was asked on this page.
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub(super) enum Frag {
-    /// No episode, or no paint has waited for it yet.
-    #[default]
-    Clear,
-    /// A paint is held; the next settled reading cuts.
-    Held,
-    /// The cut is asked for (`frag_bytes`) and not yet taken by a check.
-    Cut,
-    /// The cut was taken (or too small to ask): paints go ahead, for the rest of the page.
-    Released,
 }
 
 /// What the check keeps for the current document.
@@ -214,6 +198,30 @@ pub(super) struct Measured {
     pub internal_logged: bool,
     /// Cuts made on this page, by either layer: a cut after a layout is laid out again.
     pub cuts: u32,
+}
+
+/// What a check holds against the page's budget, as `Engine::page_budget` leaves it.
+pub(super) struct PageBudget {
+    /// Every subresource is in: nothing is still pending or queued.
+    pub idle: bool,
+    /// The scripts' charge, as of the walk.
+    pub charge: usize,
+    /// The live JS bytes, once the scripts ran.
+    pub js_live: usize,
+    /// The bytes the layout may take: the estimate's, within the measured layer's.
+    pub budget: usize,
+    /// Node slots: the parse's, plus those scripts' nodes took beyond it.
+    pub slots: usize,
+    /// The walk's text terms, which the cut search reuses.
+    pub text: cost::TextCosts,
+    /// The layout's estimated bytes, slots included.
+    pub cost: usize,
+    /// The slots a cut leaves spare, taken off its room.
+    pub spare: usize,
+    /// Whether the measured layer bound the budget below the estimate's.
+    pub loss: bool,
+    /// What the alarm's hard line asks beyond what the last check charged.
+    pub alarm_rise: usize,
 }
 
 impl Measured {
@@ -355,12 +363,109 @@ impl Engine {
         self.rules + self.images + self.js.dom.laid + self.js.dom.charge() + self.meter.used()
     }
 
+    /// The page's budget at a check (docs/m1/truncate.md, ADR 0030): the estimate's terms, then
+    /// the measured layer's, and the ledger's `before` mark for the next layout. `None` without
+    /// a document or its cut state. `first` is the first cut; `connections` the connection
+    /// charge.
+    pub(super) fn page_budget(
+        &mut self,
+        first: bool,
+        reading: Option<&Reading>,
+        connections: usize,
+    ) -> Option<PageBudget> {
+        let page_heap = self.config.limits.page_heap;
+        let (Some(doc), Some(cut)) = (self.doc.as_mut(), self.cut.as_ref()) else {
+            return None;
+        };
+        // The first cut holds room back for what is still to come, so text wins: the image
+        // reserve, and what is left of the stylesheet reserve. With every subresource in, only
+        // the held images need room, up to the image reserve.
+        let idle = self.pending.is_empty() && lock(&self.queue).is_empty();
+        if idle {
+            self.css_reserve = 0;
+        }
+        let reserve = if !first {
+            self.css_reserve
+        } else if idle {
+            // Saturating: one image's cost can be `usize::MAX` (a WebP canvas past the range).
+            let held = (self.held.iter())
+                .filter_map(|(_, _, r, _)| image_cost(&r.body, &self.config.limits))
+                .fold(0usize, usize::saturating_add);
+            held.min(cost::image_reserve(self.config.limits.page_heap))
+        } else {
+            self.css_reserve + cost::image_reserve(self.config.limits.page_heap)
+        };
+        // Scripts (docs/js/j2-design.md, sections 2-4): what they made and wrote is charged,
+        // and a page whose scripts may run is cut with `js_heap` held back.
+        let charge = if self.js.phase == dom::Phase::Off && self.js.dom.roots.is_empty() {
+            0
+        } else {
+            self.js.dom.recount(doc);
+            self.js.dom.charge()
+        };
+        let js_live = if self.js.ran { self.meter.used() } else { 0 };
+        // The scripts keep their live bytes and their slack (`DomState::claim`).
+        let js_claim = if self.js.ran {
+            self.js.dom.claim(js_live)
+        } else {
+            0
+        };
+        let fixed =
+            self.rules + self.images + reserve + self.js.reserve + js_claim + charge + connections;
+        let mut budget = page_heap.saturating_sub(fixed);
+        // Node slots: the parse's, plus those scripts' nodes took beyond it.
+        let slots = cut.nodes + self.js.dom.slab_extra;
+        // The cut search reuses this walk's text terms.
+        let (laid, text) = cost::layout_text(doc);
+        let cost = laid + cost::slab_cost(slots, cut.nodes, doc);
+        // `find_cut` charges the emptied slots; the spare ones are taken off its room.
+        let spare = cost::slab_spare(slots, cut.nodes);
+        // The measured check (ADR 0030): the layout must fit beside what the page holds besides
+        // it (its bytes, `under` as of the last settled reading) and the room for its paint,
+        // within `page_heap` (`measured_budget`). Bytes against bytes: the estimate's reserves
+        // and slack bind its own budget above, and are not taken a second time here. The live
+        // JS bytes count whether or not the scripts started, as in `made`: bytes the runtime
+        // holds before then are in the reading too.
+        let others = self.rules + self.images + charge + self.meter.used() + connections;
+        let measured_budget = reading.map(|r| self.measured.budget(page_heap, r, others));
+        let loss = measured_budget.is_some_and(|m| m < budget);
+        if let Some(m) = measured_budget {
+            budget = budget.min(m);
+        }
+        // Below a hard line of the board's alarm the page gives up the deficit, as if it were
+        // over its budget by as much; once, not at every check the deficit lasts through.
+        let alarm_rise = self
+            .measured
+            .alarm_cut
+            .saturating_sub(self.measured.alarm_walked);
+        if reading.is_some() && alarm_rise > 0 {
+            budget = budget.min(cost.saturating_sub(alarm_rise));
+        }
+        if let Some(r) = reading {
+            let held = self.ledger + js_live;
+            let after = self.rules + self.images + charge + cost + js_live;
+            self.measured.before = Some((r.real, after.saturating_sub(held), self.images));
+        }
+        Some(PageBudget {
+            idle,
+            charge,
+            js_live,
+            budget,
+            slots,
+            text,
+            cost,
+            spare,
+            loss,
+            alarm_rise,
+        })
+    }
+
     /// The reading's own bytes: the count, less what holders report and the bytes outside the
     /// page, plus the device allocator's cost per block. `None` without a hook.
     pub(super) fn own_bytes(&self) -> Option<usize> {
         let hooks = self.config.heap?;
         self.refresh_model();
-        let h = &self.heap;
+        let h = &self.measured;
         let used = (hooks.used)()
             .saturating_sub(h.held_total())
             .saturating_sub(h.outside());
@@ -373,9 +478,9 @@ impl Engine {
     pub(super) fn measure(&mut self) -> Option<Reading> {
         let own = self.own_bytes()?;
         let internal = (self.config.heap?.internal)();
-        let settled = self.heap.settled();
-        let quiet = self.heap.quiet();
-        let base = self.heap.base.as_mut()?;
+        let settled = self.measured.settled();
+        let quiet = self.measured.quiet();
+        let base = self.measured.base.as_mut()?;
         // The old page's late drops: what the page is counted from only goes down, and only at
         // a reading with nothing in flight: a holder that counts some bytes twice for a moment
         // (a tally and a queue) would lower it for good, and a figure that merely stands is
@@ -387,7 +492,7 @@ impl Engine {
         let made = self.made();
         let raw = real.saturating_sub(made);
         let alarm = self.alarm_cut(internal, real, settled);
-        let h = &mut self.heap;
+        let h = &mut self.measured;
         if settled || raw <= h.under {
             h.under = raw;
         }
@@ -404,107 +509,20 @@ impl Engine {
         if h.raw > h.checked + MARGIN {
             self.dirty = true;
         }
-        let under = self.heap.settled_under();
+        let under = self.measured.settled_under();
         Some(Reading {
             real,
-            eff: real.min(made + self.heap.under),
+            eff: real.min(made + self.measured.under),
             made,
             under,
         })
-    }
-
-    /// The bytes a cut should take for the alarm's hard line (0 when there is none, or a cut
-    /// cannot help): a PSRAM line by its deficit, an internal line by its deficit if the page's
-    /// internal bytes can reach it, else not at all.
-    fn alarm_cut(&mut self, internal: usize, real: usize, settled: bool) -> usize {
-        let Some(alarm) = self.config.heap_alarm else {
-            return 0;
-        };
-        let now = alarm();
-        if std::mem::replace(&mut self.heap.alarm, now) != now && now != HeapAlarm::Ok {
-            self.logs.push(LogLine::new(
-                LogLevel::Warn,
-                format!("heap alarm {now:?}: growth refused"),
-            ));
-        }
-        if !self.heap.blocked() {
-            self.heap.evicted = false;
-            // A cut asked on this page stays its one cut.
-            self.heap.frag = match self.heap.frag {
-                Frag::Cut | Frag::Released => Frag::Released,
-                Frag::Clear | Frag::Held => Frag::Clear,
-            };
-        }
-        match now {
-            HeapAlarm::Fragmented { .. } if self.heap.blocked() => {
-                self.fragmented_cut(real, settled)
-            }
-            HeapAlarm::Hard {
-                capability: Capability::Psram,
-                deficit,
-            } => deficit,
-            HeapAlarm::Hard {
-                capability: Capability::Internal,
-                deficit,
-            } => {
-                if deficit <= internal {
-                    deficit
-                } else {
-                    if !std::mem::replace(&mut self.heap.internal_logged, true) {
-                        self.logs.push(LogLine::new(
-                            LogLevel::Warn,
-                            format!(
-                                "internal RAM {} KB under its line, the page holds {} KB of it: not cut, growth refused",
-                                deficit >> 10,
-                                internal >> 10
-                            ),
-                        ));
-                    }
-                    0
-                }
-            }
-            _ => 0,
-        }
-    }
-
-    /// What a cut for the block line asks of the page: an eighth of its bytes, once, at the first
-    /// settled reading while a paint is held. The ask stands until a check has taken it; at the
-    /// next settled reading after that the block is still small, and the paint goes ahead (a
-    /// cut frees bytes, not the largest block).
-    fn fragmented_cut(&mut self, real: usize, settled: bool) -> usize {
-        let h = &mut self.heap;
-        match h.frag {
-            Frag::Clear | Frag::Released => 0,
-            Frag::Held if !settled => 0,
-            Frag::Held => {
-                h.frag_bytes = real / 8;
-                // Too little for a check to act on: nothing to wait for.
-                h.frag = if h.frag_bytes > MARGIN {
-                    Frag::Cut
-                } else {
-                    Frag::Released
-                };
-                h.frag_bytes
-            }
-            Frag::Cut if settled && h.alarm_walked >= h.frag_bytes => {
-                h.frag = Frag::Released;
-                if !std::mem::replace(&mut h.frag_logged, true) {
-                    self.logs.push(LogLine::new(
-                        LogLevel::Warn,
-                        "PSRAM's largest free block stays under one strip after a cut: paints go ahead",
-                    ));
-                }
-                0
-            }
-            Frag::Cut => h.frag_bytes,
-        }
     }
 
     /// Growth is refused (subresource starts, prefetch, script writes) while the alarm is below
     /// a line: at once, and until it clears. Prefetch counts as growth, so any alarm (Soft
     /// included) skips it.
     pub(super) fn growth_refused(&self) -> bool {
-        self.heap.alarm != HeapAlarm::Ok
+        self.measured.alarm != HeapAlarm::Ok
     }
 
     /// Whether the check should cut now: `under` (and the alarm's bytes) rose past what the
@@ -512,9 +530,9 @@ impl Engine {
     /// help.
     pub(super) fn needs_cut(&self, r: &Reading) -> bool {
         let page_heap = self.config.limits.page_heap;
-        r.under > self.heap.walked + MARGIN
-            || (!self.heap.exhausted && r.eff + self.heap.paint_headroom() > page_heap)
-            || (!self.heap.gate_open && r.eff + self.heap.gate_headroom() > page_heap)
+        r.under > self.measured.walked + MARGIN
+            || (!self.measured.exhausted && r.eff + self.measured.paint_headroom() > page_heap)
+            || (!self.measured.gate_open && r.eff + self.measured.gate_headroom() > page_heap)
     }
 
     /// Before a paint: whether it goes ahead, the page and the paint's headroom fitting
@@ -530,7 +548,7 @@ impl Engine {
             return true;
         };
         let page_heap = self.config.limits.page_heap;
-        let h = &self.heap;
+        let h = &self.measured;
         let cut_due = r.real + h.paint_headroom() > page_heap && !h.exhausted;
         let gate_only = r.real + h.gate_headroom() > page_heap && !h.gate_open;
         if cut_due || gate_only {
@@ -538,15 +556,15 @@ impl Engine {
             return false;
         }
         // The renderer's next strip may fail: wait for the one cut (`fragmented_cut`).
-        if self.heap.blocked() && self.heap.frag != Frag::Released {
-            if self.heap.frag == Frag::Clear {
-                self.heap.frag = Frag::Held;
+        if self.measured.blocked() && self.measured.frag != Frag::Released {
+            if self.measured.frag == Frag::Clear {
+                self.measured.frag = Frag::Held;
             }
             self.dirty = true;
             return false;
         }
         if let Some(hooks) = self.config.heap {
-            self.heap.paint_start = Some(((hooks.used)(), self.heap.held_total()));
+            self.measured.paint_start = Some(((hooks.used)(), self.measured.held_total()));
             (hooks.track_peak)(true);
         }
         true
@@ -556,7 +574,7 @@ impl Engine {
     /// anything (`drew`). The holders were read just before (`sample_held`), as at its start.
     pub(super) fn painted(&mut self, drew: bool) {
         let (Some((start, held_start)), Some(hooks)) =
-            (self.heap.paint_start.take(), self.config.heap)
+            (self.measured.paint_start.take(), self.config.heap)
         else {
             return;
         };
@@ -564,11 +582,11 @@ impl Engine {
         let peak = (hooks.peak)();
         (hooks.track_peak)(false);
         if drew {
-            let rise = self.heap.held_total().saturating_sub(held_start);
+            let rise = self.measured.held_total().saturating_sub(held_start);
             let sample = Measured::render_sample(start, end, peak, rise);
-            if self.heap.painted(sample) {
-                self.heap.exhausted = false;
-                self.heap.gate_open = false;
+            if self.measured.painted(sample) {
+                self.measured.exhausted = false;
+                self.measured.gate_open = false;
                 self.dirty = true;
             }
         }

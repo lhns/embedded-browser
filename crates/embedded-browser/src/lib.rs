@@ -121,6 +121,8 @@ mod stream_tests;
 #[cfg(all(test, feature = "svg-path", not(feature = "svg")))]
 mod svg_path_tests;
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod testalloc;
 #[cfg(test)]
 mod tests;

@@ -9,7 +9,7 @@ use blitz_dom::{BaseDocument, NodeId};
 
 use super::damage::visual_rect;
 use super::{Engine, PageRect};
-use crate::dom::EngineNet;
+use crate::net::EngineNet;
 use crate::phase::{Phase, timed};
 use crate::pixel::PanelPixel;
 use crate::script::{LogLevel, LogLine};
@@ -170,7 +170,7 @@ impl Engine {
     /// so does every try, twice as long each time in a row, so a heap that stays short is not
     /// asked at every tick.
     fn park(&mut self, bands: &[u32], fixed: bool) {
-        let h = &mut self.heap;
+        let h = &mut self.measured;
         h.alloc_streak = (h.alloc_streak + 1).min(6);
         h.alloc_backoff = 1 << h.alloc_streak;
         for &b in bands {
@@ -184,27 +184,27 @@ impl Engine {
     /// The parked damage is due again.
     fn release_parked(&mut self) {
         let bh = usize::from(self.config.band_height.max(1));
-        for b in std::mem::take(&mut self.heap.parked_bands) {
+        for b in std::mem::take(&mut self.measured.parked_bands) {
             self.damage.push(band_rect(self.config.width, bh, b));
         }
-        self.fixed_dirty |= std::mem::take(&mut self.heap.parked_fixed);
+        self.fixed_dirty |= std::mem::take(&mut self.measured.parked_fixed);
     }
 
     /// End the wait at once: memory was there (a raster went through) or the user is
     /// scrolling and will not wait.
     pub(super) fn cancel_wait(&mut self) {
-        self.heap.alloc_backoff = 0;
-        self.heap.alloc_streak = 0;
+        self.measured.alloc_backoff = 0;
+        self.measured.alloc_streak = 0;
         self.release_parked();
     }
 
     /// One tick of the wait; at its end the parked damage is due again.
     pub(super) fn unpark(&mut self) {
-        if self.heap.alloc_backoff == 0 {
+        if self.measured.alloc_backoff == 0 {
             return;
         }
-        self.heap.alloc_backoff -= 1;
-        if self.heap.alloc_backoff == 0 {
+        self.measured.alloc_backoff -= 1;
+        if self.measured.alloc_backoff == 0 {
             self.release_parked();
         }
     }
@@ -212,21 +212,21 @@ impl Engine {
     /// Pretend a scroll left a fixed box's old rect over an unfilled strip (tests).
     #[cfg(test)]
     pub fn leave_fixed_rect(&mut self) {
-        self.heap.fixed_left = true;
+        self.measured.fixed_left = true;
     }
 
     /// Whether the paint waits for a retry of an allocation.
     pub(super) fn alloc_waiting(&self) -> bool {
-        self.heap.alloc_backoff > 0
+        self.measured.alloc_backoff > 0
     }
 
     /// Below PSRAM's block line the strip cache goes first, once an episode: its strips are
     /// the engine's own large blocks and refill themselves, where a cut is lost for the page.
     pub(super) fn evict_for_block<P: PanelPixel>(&mut self, pix: &mut Raster<P>) {
-        if self.heap.blocked() && !self.heap.evicted && pix.cache_bytes() > 0 {
+        if self.measured.blocked() && !self.measured.evicted && pix.cache_bytes() > 0 {
             pix.clear_cache();
-            self.heap.strips = 0;
-            self.heap.evicted = true;
+            self.measured.strips = 0;
+            self.measured.evicted = true;
             self.full = true;
         }
     }
@@ -245,7 +245,7 @@ impl Engine {
         if self.dirty
             || self.animating
             || self.full
-            || self.heap.alloc_backoff > 0
+            || self.measured.alloc_backoff > 0
             || doc.has_pending_critical_resources()
         {
             return;
@@ -298,7 +298,7 @@ impl Engine {
         {
             // Nothing was painted, for want of a block for the band and its strip. A visible
             // band is damage that waits; any band waits for the next try.
-            note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
+            note_skipped(&mut self.logs, &mut self.measured.alloc_logged);
             let visible = (vlo..vhi).contains(&band);
             self.park(&[band][..usize::from(visible)], false);
             return;
@@ -327,8 +327,8 @@ impl Engine {
     ) -> Result<DamageRects, E> {
         // The paint waits while the page and the paint's own peak do not fit together
         // (docs/adr/0030): nothing is taken, the damage stays and the page is checked again.
-        self.heap.strips = pix.cache_bytes();
-        self.heap.strip = pix.strip_bytes();
+        self.measured.strips = pix.cache_bytes();
+        self.measured.strip = pix.strip_bytes();
         self.evict_for_block(pix);
         self.sample_held(net);
         if !self.paint_gate() {
@@ -337,7 +337,7 @@ impl Engine {
             return Ok(DamageRects::default());
         }
         let out = self.render_page(pix, sink);
-        self.heap.strips = pix.cache_bytes();
+        self.measured.strips = pix.cache_bytes();
         self.sample_held(net);
         self.painted(out.as_ref().is_ok_and(|d| !d.is_empty()));
         out
@@ -439,7 +439,7 @@ impl Engine {
                         Slot::No,
                     );
                     if drawn.is_err() {
-                        note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
+                        note_skipped(&mut self.logs, &mut self.measured.alloc_logged);
                         skipped.push(b);
                         continue;
                     }
@@ -497,7 +497,7 @@ impl Engine {
                         Slot::Allowed,
                     );
                     let Ok(cached) = drawn else {
-                        note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
+                        note_skipped(&mut self.logs, &mut self.measured.alloc_logged);
                         skipped.push(b);
                         continue;
                     };
@@ -508,7 +508,7 @@ impl Engine {
                     } else {
                         // No block for the strip: shown from `px` now (a full frame draws it
                         // at the next frame, as the cache has no copy), cached by a later tick.
-                        note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
+                        note_skipped(&mut self.logs, &mut self.measured.alloc_logged);
                         if full_out {
                             redo.push(b);
                         }
@@ -588,7 +588,7 @@ impl Engine {
                                 if why == Gather::NoMem || !scrolling {
                                     fixed_failed = true;
                                 } else {
-                                    self.heap.fixed_left = true;
+                                    self.measured.fixed_left = true;
                                 }
                                 continue;
                             }
@@ -601,7 +601,7 @@ impl Engine {
                     let size = (rect.width, rect.height);
                     let room = pix.room(&mut self.rgba, &mut self.renderer, size, vis, Slot::No);
                     if room.is_err() {
-                        note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
+                        note_skipped(&mut self.logs, &mut self.measured.alloc_logged);
                         fixed_failed = true;
                         continue;
                     }

@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use crate::measured_tests::{page, settle, write_page};
+use crate::test_support::{page, settle, write_page};
 use crate::*;
 
 const MB: usize = 1 << 20;

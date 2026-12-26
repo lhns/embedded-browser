@@ -13,8 +13,8 @@ use super::cut::PageCut;
 use super::damage::Bounds;
 use super::{Engine, Pending, QueueNav, QueueNet, lock};
 use crate::cost::{self, IMAGE_PIXEL, RULE_COST, count_rules};
-use crate::dom::{self, EngineNet};
-use crate::net::{Method, Net, NetError, Request, Response};
+use crate::dom;
+use crate::net::{EngineNet, Method, Net, NetError, Request, Response};
 use crate::script::{LogLevel, ScriptHost};
 use crate::webp;
 use crate::{Limits, LoadStatus};
@@ -210,11 +210,19 @@ impl Engine {
             let (w, h) = (self.config.width, self.config.band_height.max(1));
             self.renderer = Some((w, h, super::new_renderer(w, h)));
         }
-        let (strips, keyboard, strip) = (self.heap.strips, self.heap.keyboard, self.heap.strip);
-        self.heap = Default::default();
-        (self.heap.strips, self.heap.keyboard, self.heap.strip) = (strips, keyboard, strip);
+        let (strips, keyboard, strip) = (
+            self.measured.strips,
+            self.measured.keyboard,
+            self.measured.strip,
+        );
+        self.measured = Default::default();
+        (
+            self.measured.strips,
+            self.measured.keyboard,
+            self.measured.strip,
+        ) = (strips, keyboard, strip);
         self.sample_held(net);
-        self.heap.base = self.own_bytes();
+        self.measured.base = self.own_bytes();
         let url = request.url.clone();
         self.url = Some(url.clone());
         self.load_status = LoadStatus::Loading;
@@ -338,7 +346,7 @@ impl Engine {
         result: Result<Response, NetError>,
     ) {
         // Its bytes are in flight until the page's own terms count them.
-        self.heap.active = true;
+        self.measured.active = true;
         let limits = &self.config.limits;
         let response = match result {
             Ok(r) if r.status < 400 => r,
@@ -392,7 +400,7 @@ impl Engine {
                 return handler.bytes(response.url, Bytes::from(placeholder_image()));
             }
             self.ledger += body.len();
-            let guard = self.heap.held.hold(body.len());
+            let guard = self.measured.held.hold(body.len());
             self.held.push((
                 url.to_owned(),
                 handler,
