@@ -195,7 +195,7 @@ fn images_in_made_documents_load_only_in_the_page() {
             requests(&p)
         );
         assert_eq!(asked(&p, "/s.png"), 0);
-        p.run("document.getElementById('host').appendChild(document.importNode(doc.querySelector('picture'), true))");
+        p.run("document.getElementById('host').appendChild(doc.querySelector('picture').cloneNode(true))");
         p.settle();
         // The picture's chosen source is the one that loads.
         assert_eq!(
