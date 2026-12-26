@@ -1,21 +1,25 @@
 //! `ReadableStream`, its default reader and controller (WHATWG Streams, the readable half).
 //!
-//! The Rust side keeps the fixed-size state; queued chunks and pending reads live in JS arrays
-//! of the stream object (chunks and sizes, resolve and reject functions, alternating), so the
-//! page's heap budget meters them. Both are capped ([`MAX_QUEUED`], [`MAX_READS`]).
+//! The Rust side keeps the fixed-size state (charged to the JS meter, [`Charge`]); queued
+//! chunks and pending reads live in JS arrays of the stream object (chunks and sizes, resolve
+//! and reject functions, alternating; a [`Fifo`]), so the page's heap budget meters them. Both
+//! are capped ([`MAX_QUEUED`], [`MAX_READS`]). Nothing here looks up a built-in on a live
+//! object (`Array.prototype.shift`, `Promise.prototype.then`, `Function.prototype.bind`): a
+//! page may replace them; the host calls the ones it kept at install.
 //!
 //! Left out: `tee`, `pipeTo`, `pipeThrough`, BYOB readers (`getReader({mode: 'byob'})` is a
 //! TypeError; a `type: 'bytes'` source gets the default controller with `byobRequest` null).
 //! `Response.body` is a stream over the bytes the response holds, 64 KiB a chunk.
 
+use embedded_browser::JsMeter;
 use rquickjs::class::Trace;
 use rquickjs::convert::Coerced;
 use rquickjs::function::{Opt, This};
 use rquickjs::{Array, Class, Ctx, Error, Exception, Function, Object, Promise, Result, Value};
 
-use super::super::bind::On;
+use super::super::bind::{Keep, On, kept};
 use super::super::table::{Argv, Member, Read, call_fn, item, prop, put, put_item, to_string};
-use super::{Data, Native, Proto, Tag, call, expect, make, undefined};
+use super::{Data, Native, Proto, Tag, call, expect, make, shared, undefined};
 
 const READABLE: u8 = 0;
 const CLOSED: u8 = 1;
@@ -34,10 +38,10 @@ pub(crate) struct Rs<'js> {
     state: u8,
     error: Value<'js>,
     /// Chunk, size, chunk, size ...
-    queue: Array<'js>,
+    queue: Fifo<'js>,
     total: f64,
     /// Resolve, reject, resolve, reject ... of the reads waiting for a chunk.
-    reads: Array<'js>,
+    reads: Fifo<'js>,
     /// The reader, `undefined` when unlocked (`true` once a body method consumed the stream).
     reader: Value<'js>,
     controller: Value<'js>,
@@ -52,14 +56,15 @@ pub(crate) struct Rs<'js> {
     disturbed: bool,
     /// A `Response.body`: the response and how much of its bytes were handed out.
     body: Option<(Value<'js>, usize)>,
+    _charge: Charge,
 }
 
 impl<'js> Rs<'js> {
     pub(crate) fn trace(&self, t: rquickjs::class::Tracer<'_, 'js>) {
         for v in [
             &self.error,
-            self.queue.as_value(),
-            self.reads.as_value(),
+            self.queue.arr.as_value(),
+            self.reads.arr.as_value(),
             &self.reader,
             &self.controller,
             &self.source,
@@ -95,6 +100,7 @@ pub(crate) struct Rd<'js> {
     closed: Option<(Value<'js>, Value<'js>, Value<'js>)>,
     /// Made by `values()`: released when the stream ends.
     auto: bool,
+    _charge: Charge,
 }
 
 impl<'js> Rd<'js> {
@@ -112,12 +118,129 @@ impl<'js> Rd<'js> {
 pub(crate) struct It<'js> {
     reader: Value<'js>,
     prevent_cancel: bool,
+    _charge: Charge,
 }
 
 impl<'js> It<'js> {
     pub(crate) fn trace(&self, t: rquickjs::class::Tracer<'_, 'js>) {
         self.reader.trace(t);
     }
+}
+
+pub(crate) const RS_BYTES: usize = 2 * std::mem::size_of::<Rs>();
+pub(crate) const RD_BYTES: usize = 2 * std::mem::size_of::<Rd>();
+pub(crate) const IT_BYTES: usize = 2 * std::mem::size_of::<It>();
+
+#[cfg(test)]
+thread_local! {
+    static CHARGED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes of boxes charged on this thread right now (tests).
+#[cfg(test)]
+pub(crate) fn charged_now() -> usize {
+    CHARGED.with(|c| c.get())
+}
+
+/// A Rust box outside the JS heap, counted on the JS meter while it lives (as `observe.rs`).
+struct Charge {
+    meter: JsMeter,
+    bytes: usize,
+}
+
+impl Charge {
+    fn new(ctx: &Ctx, bytes: usize) -> Result<Self> {
+        let meter = shared(ctx)?.meter.clone();
+        meter.add(bytes);
+        #[cfg(test)]
+        CHARGED.with(|c| c.set(c.get() + bytes));
+        Ok(Self { meter, bytes })
+    }
+}
+
+impl Drop for Charge {
+    fn drop(&mut self) {
+        self.meter.sub(self.bytes);
+        #[cfg(test)]
+        CHARGED.with(|c| c.set(c.get() - self.bytes));
+    }
+}
+
+/// A first-in first-out list in a JS array (so the page's heap budget meters it): a head
+/// index, no `shift`. Popped slots are cleared; the array is rebuilt once the dead head is
+/// as long as the live rest, so a dequeue is O(1) amortised.
+#[derive(Clone)]
+struct Fifo<'js> {
+    arr: Array<'js>,
+    head: usize,
+    tail: usize,
+}
+
+impl<'js> Fifo<'js> {
+    fn new(ctx: &Ctx<'js>) -> Result<Self> {
+        Ok(Self {
+            arr: Array::new(ctx.clone())?,
+            head: 0,
+            tail: 0,
+        })
+    }
+
+    fn len(&self) -> usize {
+        self.tail - self.head
+    }
+
+    fn is_empty(&self) -> bool {
+        self.head == self.tail
+    }
+
+    fn push(&mut self, v: Value<'js>) -> Result<()> {
+        put_item(&self.arr, self.tail, v)?;
+        self.tail += 1;
+        Ok(())
+    }
+
+    fn pop(&mut self, ctx: &Ctx<'js>) -> Result<Option<Value<'js>>> {
+        if self.is_empty() {
+            return Ok(None);
+        }
+        let v = item(&self.arr, self.head)?;
+        put_item(&self.arr, self.head, Value::new_undefined(ctx.clone()))?;
+        self.head += 1;
+        if self.head >= 64 && self.head >= self.len() {
+            let live = self.items()?;
+            *self = Self::new(ctx)?;
+            for v in live {
+                self.push(v)?;
+            }
+        }
+        Ok(Some(v))
+    }
+
+    /// The live items, in order.
+    fn items(&self) -> Result<Vec<Value<'js>>> {
+        (self.head..self.tail).map(|i| item(&self.arr, i)).collect()
+    }
+}
+
+/// `f` on the list `pick` finds in the stream. The list is worked on outside the stream's
+/// borrow (making arrays may collect, and a collection traces the stream).
+fn fifo<'js, R>(
+    c: &Cell<'js>,
+    pick: for<'a> fn(&'a mut Rs<'js>) -> &'a mut Fifo<'js>,
+    f: impl FnOnce(&mut Fifo<'js>) -> Result<R>,
+) -> Result<R> {
+    let mut l = with(c, |s| pick(s).clone())?;
+    let r = f(&mut l);
+    with(c, |s| *pick(s) = l)?;
+    r
+}
+
+fn queue_of<'a, 'js>(s: &'a mut Rs<'js>) -> &'a mut Fifo<'js> {
+    &mut s.queue
+}
+
+fn reads_of<'a, 'js>(s: &'a mut Rs<'js>) -> &'a mut Fifo<'js> {
+    &mut s.reads
 }
 
 // ---- small helpers ----
@@ -156,25 +279,47 @@ fn result<'js>(ctx: &Ctx<'js>, value: Value<'js>, done: bool) -> Result<Value<'j
     Ok(o.into_value())
 }
 
-/// `p.then(ok, err)`.
+/// A built-in the host kept at install.
+fn intrinsic<'js>(ctx: &Ctx<'js>, k: Keep) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    kept(ctx, &s, k)?.ok_or(Error::Unknown)
+}
+
+/// `p.then(ok, err)`, with the `then` of the built-in `Promise`.
 fn then<'js>(
     ctx: &Ctx<'js>,
     p: &Value<'js>,
     ok: Function<'js>,
     err: Option<Function<'js>>,
 ) -> Result<Value<'js>> {
-    let o = p.as_object().ok_or(Error::Unknown)?;
-    let f = prop(o, "then")?;
     let err = err.map_or_else(|| Value::new_undefined(ctx.clone()), Function::into_value);
-    call_fn(ctx, &f, p, &[ok.into_value(), err])
+    call_fn(
+        ctx,
+        &intrinsic(ctx, Keep::PromiseThen)?,
+        p,
+        &[ok.into_value(), err],
+    )
+}
+
+/// A promise for `v`: itself when it is one (resolving a promise with it would look up its
+/// `then`, which the page may have replaced), else a promise resolved with it.
+fn promise_of<'js>(ctx: &Ctx<'js>, v: Value<'js>) -> Result<Value<'js>> {
+    match v.is_promise() {
+        true => Ok(v),
+        false => resolved(ctx, v),
+    }
 }
 
 /// Marks a promise as handled (a rejection of it is not reported).
 fn quiet<'js>(ctx: &Ctx<'js>, p: &Value<'js>) -> Result<()> {
     let noop = Function::new(ctx.clone(), || ())?;
     let undef = Value::new_undefined(ctx.clone());
-    let o = p.as_object().ok_or(Error::Unknown)?;
-    call_fn(ctx, &prop(o, "then")?, p, &[undef, noop.into_value()])?;
+    call_fn(
+        ctx,
+        &intrinsic(ctx, Keep::PromiseThen)?,
+        p,
+        &[undef, noop.into_value()],
+    )?;
     Ok(())
 }
 
@@ -182,24 +327,17 @@ fn quiet<'js>(ctx: &Ctx<'js>, p: &Value<'js>) -> Result<()> {
 /// the object: what a closure holds is invisible to the collector, and a pending promise that
 /// the stream's own source reaches would keep the stream (and the page's heap) alive for good.
 fn bound<'js>(ctx: &Ctx<'js>, f: Function<'js>, this: &Value<'js>) -> Result<Function<'js>> {
-    let bind = prop(f.as_object().ok_or(Error::Unknown)?, "bind")?;
+    let bind = intrinsic(ctx, Keep::FnBind)?;
     call_fn(ctx, &bind, f.as_value(), std::slice::from_ref(this))?
         .into_function()
         .ok_or(Error::Unknown)
 }
 
-fn shift<'js>(ctx: &Ctx<'js>, a: &Array<'js>) -> Result<Value<'js>> {
-    call_fn(ctx, &prop(a.as_object(), "shift")?, a.as_value(), &[])
-}
-
-fn push<'js>(a: &Array<'js>, v: Value<'js>) -> Result<()> {
-    put_item(a, a.len(), v)
-}
-
-/// The pairs of an alternating array as a list.
-fn pairs<'js>(a: &Array<'js>) -> Result<Vec<(Value<'js>, Value<'js>)>> {
-    (0..a.len() / 2)
-        .map(|i| Ok((item(a, 2 * i)?, item(a, 2 * i + 1)?)))
+/// The pairs of a flat list.
+fn pairs<'js>(items: Vec<Value<'js>>) -> Vec<(Value<'js>, Value<'js>)> {
+    items
+        .chunks_exact(2)
+        .map(|p| (p[0].clone(), p[1].clone()))
         .collect()
 }
 
@@ -234,14 +372,15 @@ fn finish_close<'js>(ctx: &Ctx<'js>, c: &Cell<'js>) -> Result<()> {
     if with(c, |s| s.state != READABLE)? {
         return Ok(());
     }
-    let (q, r) = (Array::new(ctx.clone())?, Array::new(ctx.clone())?);
+    let (q, r) = (Fifo::new(ctx)?, Fifo::new(ctx)?);
     let reads = with(c, |s| {
         s.state = CLOSED;
         s.total = 0.0;
         s.queue = q;
         std::mem::replace(&mut s.reads, r)
     })?;
-    for (res, _) in pairs(&reads)? {
+    release_body(c)?;
+    for (res, _) in pairs(reads.items()?) {
         if let Some(f) = res.as_function() {
             let v = result(ctx, Value::new_undefined(ctx.clone()), true)?;
             call(ctx, f, undefined(ctx)?, &[v])?;
@@ -255,7 +394,7 @@ pub(crate) fn error<'js>(ctx: &Ctx<'js>, c: &Cell<'js>, e: Value<'js>) -> Result
     if with(c, |s| s.state != READABLE)? {
         return Ok(());
     }
-    let (q, r) = (Array::new(ctx.clone())?, Array::new(ctx.clone())?);
+    let (q, r) = (Fifo::new(ctx)?, Fifo::new(ctx)?);
     let reads = with(c, |s| {
         s.state = ERRORED;
         s.error = e.clone();
@@ -263,13 +402,29 @@ pub(crate) fn error<'js>(ctx: &Ctx<'js>, c: &Cell<'js>, e: Value<'js>) -> Result
         s.queue = q;
         std::mem::replace(&mut s.reads, r)
     })?;
-    for (_, rej) in pairs(&reads)? {
+    release_body(c)?;
+    for (_, rej) in pairs(reads.items()?) {
         if let Some(f) = rej.as_function() {
             call(ctx, f, undefined(ctx)?, std::slice::from_ref(&e))?;
         }
     }
     settle_closed(ctx, c, Some(e))?;
     auto_release(ctx, c)
+}
+
+/// A `Response.body` stream that ended (read out, cancelled, errored) lets go of the response's
+/// bytes and their charge: nothing reads them through the stream any more, and the body
+/// methods refuse a stream that was disturbed.
+fn release_body<'js>(c: &Cell<'js>) -> Result<()> {
+    let Some((resp, _)) = with(c, |s| s.body.take())? else {
+        return Ok(());
+    };
+    if let Ok(rc) = Class::<Native>::from_value(&resp)
+        && let Data::Response(r) = &mut rc.borrow_mut().data
+    {
+        r.body = None;
+    }
+    Ok(())
 }
 
 /// An iterator's reader lets go of a stream that ended.
@@ -319,25 +474,30 @@ fn enqueue<'js>(ctx: &Ctx<'js>, c: &Cell<'js>, chunk: Value<'js>) -> Result<()> 
     } else {
         1.0
     };
-    let waiting = with(c, |s| !s.reads.is_empty())?;
-    if waiting {
-        let reads = with(c, |s| s.reads.clone())?;
-        let res = shift(ctx, &reads)?;
-        shift(ctx, &reads)?;
+    let waiting = fifo(c, reads_of, |l| {
+        let res = l.pop(ctx)?;
+        if res.is_some() {
+            l.pop(ctx)?;
+        }
+        Ok(res)
+    })?;
+    if let Some(res) = waiting {
         let v = result(ctx, chunk, false)?;
         if let Some(f) = res.as_function() {
             call(ctx, f, undefined(ctx)?, &[v])?;
         }
     } else {
         if with(c, |s| s.queue.len() >= 2 * MAX_QUEUED)? {
-            return fail(ctx, c, range_error(ctx, "stream queue is full"));
+            let msg = format!(
+                "ReadableStream: more than {MAX_QUEUED} chunks queued without being read (host limit)"
+            );
+            return fail(ctx, c, range_error(ctx, &msg));
         }
-        let queue = with(c, |s| {
-            s.total += size;
-            s.queue.clone()
+        with(c, |s| s.total += size)?;
+        fifo(c, queue_of, |l| {
+            l.push(chunk)?;
+            l.push(Value::new_float(ctx.clone(), size))
         })?;
-        push(&queue, chunk)?;
-        push(&queue, Value::new_float(ctx.clone(), size))?;
     }
     pull_if_needed(ctx, c)
 }
@@ -386,18 +546,19 @@ fn pull_if_needed<'js>(ctx: &Ctx<'js>, c: &Cell<'js>) -> Result<()> {
         if body {
             body_pull(ctx, c)?;
         } else {
-            let pull = match source.as_object() {
-                Some(o) => prop(o, "pull")?,
-                None => Value::new_undefined(ctx.clone()),
+            // The `pull` lookup may throw (a getter) as well as the call.
+            let called = match source.as_object().map(|o| prop(o, "pull")) {
+                Some(Ok(f)) if f.is_function() => call_fn(ctx, &f, &source, &[ctl]).map(Some),
+                Some(Err(e)) => Err(e),
+                _ => Ok(None),
             };
-            if pull.is_function() {
-                match call_fn(ctx, &pull, &source, &[ctl]) {
-                    Ok(v) => return pull_settles(ctx, c, v),
-                    Err(_) => {
-                        let e = ctx.catch();
-                        with(c, |s| s.pulling = false)?;
-                        return error(ctx, c, e);
-                    }
+            match called {
+                Ok(Some(v)) => return pull_settles(ctx, c, v),
+                Ok(None) => {}
+                Err(_) => {
+                    let e = ctx.catch();
+                    with(c, |s| s.pulling = false)?;
+                    return error(ctx, c, e);
                 }
             }
         }
@@ -413,7 +574,7 @@ fn pull_if_needed<'js>(ctx: &Ctx<'js>, c: &Cell<'js>) -> Result<()> {
 
 /// A pull returned `v`: when it settles, pull again if asked, or error the stream.
 fn pull_settles<'js>(ctx: &Ctx<'js>, c: &Cell<'js>, v: Value<'js>) -> Result<()> {
-    let p = resolved(ctx, v)?;
+    let p = promise_of(ctx, v)?;
     let ctl = c.clone().into_value();
     let ok = Function::new(
         ctx.clone(),
@@ -478,9 +639,9 @@ fn body_pull<'js>(ctx: &Ctx<'js>, c: &Cell<'js>) -> Result<()> {
 }
 
 fn read<'js>(ctx: &Ctx<'js>, c: &Cell<'js>) -> Result<Value<'js>> {
-    let (state, err, queue, reads) = with(c, |s| {
+    let (state, err) = with(c, |s| {
         s.disturbed = true;
-        (s.state, s.error.clone(), s.queue.clone(), s.reads.clone())
+        (s.state, s.error.clone())
     })?;
     match state {
         CLOSED | ERRORED => {
@@ -493,9 +654,10 @@ fn read<'js>(ctx: &Ctx<'js>, c: &Cell<'js>) -> Result<Value<'js>> {
         }
         _ => {}
     }
-    if !queue.is_empty() {
-        let chunk = shift(ctx, &queue)?;
-        let size = shift(ctx, &queue)?.as_number().unwrap_or(0.0);
+    if !with(c, |s| s.queue.is_empty())? {
+        let (chunk, size) = fifo(c, queue_of, |l| Ok((l.pop(ctx)?, l.pop(ctx)?)))?;
+        let chunk = chunk.unwrap_or_else(|| Value::new_undefined(ctx.clone()));
+        let size = size.and_then(|v| v.as_number()).unwrap_or(0.0);
         let drained = with(c, |s| {
             s.total = (s.total - size).max(0.0);
             s.close_requested && s.queue.is_empty()
@@ -506,12 +668,15 @@ fn read<'js>(ctx: &Ctx<'js>, c: &Cell<'js>) -> Result<Value<'js>> {
         }
         return resolved(ctx, result(ctx, chunk, false)?);
     }
-    if reads.len() >= 2 * MAX_READS {
-        return rejected(ctx, type_error(ctx, "too many pending reads"));
+    if with(c, |s| s.reads.len())? >= 2 * MAX_READS {
+        let msg = format!("ReadableStream: more than {MAX_READS} reads waiting (host limit)");
+        return rejected(ctx, type_error(ctx, &msg));
     }
     let (p, res, rej) = Promise::new(ctx)?;
-    push(&reads, res.into_value())?;
-    push(&reads, rej.into_value())?;
+    fifo(c, reads_of, |l| {
+        l.push(res.into_value())?;
+        l.push(rej.into_value())
+    })?;
     pull_if_needed(ctx, c)?;
     Ok(p.into_value())
 }
@@ -527,8 +692,9 @@ fn cancel<'js>(ctx: &Ctx<'js>, c: &Cell<'js>, reason: Value<'js>) -> Result<Valu
         _ => {}
     }
     finish_close(ctx, c)?;
-    let f = match source.as_object() {
-        Some(o) => prop(o, "cancel")?,
+    let f = match source.as_object().map(|o| prop(o, "cancel")) {
+        Some(Ok(f)) => f,
+        Some(Err(_)) => return rejected(ctx, ctx.catch()),
         None => Value::new_undefined(ctx.clone()),
     };
     if !f.is_function() {
@@ -536,7 +702,7 @@ fn cancel<'js>(ctx: &Ctx<'js>, c: &Cell<'js>, reason: Value<'js>) -> Result<Valu
     }
     match call_fn(ctx, &f, &source, &[reason]) {
         Ok(v) => {
-            let p = resolved(ctx, v)?;
+            let p = promise_of(ctx, v)?;
             let to_undefined = Function::new(ctx.clone(), || ())?;
             then(ctx, &p, to_undefined, None)
         }
@@ -547,7 +713,7 @@ fn cancel<'js>(ctx: &Ctx<'js>, c: &Cell<'js>, reason: Value<'js>) -> Result<Valu
 /// A body method read the whole stream: it is locked, disturbed and finished.
 pub(crate) fn consumed<'js>(ctx: &Ctx<'js>, stream: &Value<'js>) -> Result<()> {
     let c = Class::<Native>::from_value(stream)?;
-    let q = Array::new(ctx.clone())?;
+    let q = Fifo::new(ctx)?;
     with(&c, |s| {
         s.disturbed = true;
         s.state = CLOSED;
@@ -587,9 +753,9 @@ fn create<'js>(
     let rs = Rs {
         state: READABLE,
         error: undef(),
-        queue: Array::new(ctx.clone())?,
+        queue: Fifo::new(ctx)?,
         total: 0.0,
-        reads: Array::new(ctx.clone())?,
+        reads: Fifo::new(ctx)?,
         reader: undef(),
         controller: undef(),
         source: source.clone(),
@@ -602,6 +768,7 @@ fn create<'js>(
         close_requested: false,
         disturbed: false,
         body,
+        _charge: Charge::new(ctx, RS_BYTES)?,
     };
     let data = Data::Stream(Box::new(rs));
     let c = match proto {
@@ -683,7 +850,7 @@ pub(crate) fn new_stream<'js>(
         true => call_fn(ctx, &start, source.as_value(), &[ctl])?,
         false => Value::new_undefined(ctx.clone()),
     };
-    let p = resolved(ctx, v)?;
+    let p = promise_of(ctx, v)?;
     let sv = c.clone().into_value();
     let ok = Function::new(
         ctx.clone(),
@@ -725,6 +892,7 @@ fn acquire<'js>(ctx: &Ctx<'js>, c: &Cell<'js>, auto: bool) -> Result<Cell<'js>> 
         stream: c.clone().into_value(),
         closed: None,
         auto,
+        _charge: Charge::new(ctx, RD_BYTES)?,
     };
     let r = make(ctx, Proto::Reader, Data::Reader(Box::new(rd)))?;
     with(c, |s| s.reader = r.clone().into_value())?;
@@ -761,7 +929,10 @@ pub(crate) fn stream_cancel<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let c = stream(ctx, this)?;
+    let Ok(c) = stream(ctx, this) else {
+        drop(ctx.catch());
+        return rejected(ctx, type_error(ctx, "not a ReadableStream"));
+    };
     if with(&c, |s| !s.reader.is_undefined())? {
         return rejected(ctx, type_error(ctx, "the stream is locked"));
     }
@@ -782,6 +953,7 @@ pub(crate) fn values<'js>(
     let it = It {
         reader,
         prevent_cancel: prevent,
+        _charge: Charge::new(ctx, IT_BYTES)?,
     };
     Ok(make(ctx, Proto::Iter, Data::Iter(Box::new(it)))?.into_value())
 }
@@ -881,7 +1053,10 @@ fn reader_cancel_value<'js>(
     reader: &Value<'js>,
     reason: Value<'js>,
 ) -> Result<Value<'js>> {
-    let r = reader_cell(ctx, reader)?;
+    let Ok(r) = reader_cell(ctx, reader) else {
+        drop(ctx.catch());
+        return rejected(ctx, type_error(ctx, "not a ReadableStreamDefaultReader"));
+    };
     match held(&r) {
         Some(c) => cancel(ctx, &c, reason),
         None => released(ctx),
@@ -918,13 +1093,13 @@ fn release<'js>(ctx: &Ctx<'js>, reader: &Value<'js>) -> Result<()> {
         rd.stream = Value::new_undefined(ctx.clone());
         (rd.closed.take(), with(&c, |s| s.state == READABLE)?)
     };
-    let fresh = Array::new(ctx.clone())?;
+    let fresh = Fifo::new(ctx)?;
     let reads = with(&c, |s| {
         s.reader = Value::new_undefined(ctx.clone());
         std::mem::replace(&mut s.reads, fresh)
     })?;
     let err = type_error(ctx, "the reader was released");
-    for (_, rej) in pairs(&reads)? {
+    for (_, rej) in pairs(reads.items()?) {
         if let Some(f) = rej.as_function() {
             call(ctx, f, undefined(ctx)?, std::slice::from_ref(&err))?;
         }

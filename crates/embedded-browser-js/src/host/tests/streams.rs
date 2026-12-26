@@ -1,6 +1,8 @@
 //! `ReadableStream` and its readers (net/readable.rs): the patterns Next.js and React's flight
 //! client use, the spec's queueing rules and the caps.
 
+use embedded_browser::ScriptHost;
+
 use super::Page;
 
 /// Runs `js` (an async body) in a page and returns what it logged.
@@ -275,4 +277,129 @@ fn waiting_readers_and_pulls_do_not_leak_the_stream() {
          u.getReader().read();
          console.log('waiting');");
     assert_eq!(got, ["waiting"]);
+}
+
+#[test]
+fn a_page_that_patches_the_built_ins_still_reads_a_stream() {
+    // Array.prototype.shift/push, Promise.prototype.then and Function.prototype.bind are the
+    // page's to replace; the stream machinery runs on what the host captured at install.
+    let mut p = Page::open("<p>x</p><script>0</script>");
+    p.run(
+        "(async () => {
+           const boom = () => { throw new Error('patched') };
+           const saved = ['shift', 'push'].map(k => [Array.prototype, k, Array.prototype[k]])
+             .concat([[Promise.prototype, 'then', Promise.prototype.then], [Function.prototype, 'bind', Function.prototype.bind]]);
+           for (const [o, k] of saved) o[k] = boom;
+           const out = [], add = v => { out[out.length] = v };
+           try {
+             const s = new ReadableStream({ start(c) { c.enqueue('a'); c.enqueue('b'); c.close() } }, { highWaterMark: 5 });
+             const r = s.getReader();
+             for (;;) { const x = await r.read(); if (x.done) break; add(x.value) }
+             let c1;
+             const w = new ReadableStream({ start(c) { c1 = c } }).getReader();
+             const p1 = w.read(), p2 = w.read(); c1.enqueue(1); c1.enqueue(2);
+             add((await p1).value); add((await p2).value);
+             for await (const v of new ReadableStream({ async pull(c) { c.enqueue('p'); c.close() } })) add(v);
+             const e = new ReadableStream({ start(c) { c.error(new Error('e')) } }).getReader();
+             try { await e.read() } catch (x) { add(x.message) }
+             const t = new ReadableStream({ cancel() { return 'c' } });
+             await t.cancel('x');
+           } catch (e) { add('FAILED ' + e.message) }
+           finally { for (const [o, k, f] of saved) o[k] = f }
+           console.log(out.join());
+         })()",
+    );
+    p.advance(50);
+    assert_eq!(p.info(), ["a,b,1,2,p,e"], "{:?}", p.lines());
+}
+
+#[test]
+fn four_thousand_chunks_are_read_in_order() {
+    let got = go("let c0;
+         const s = new ReadableStream({ start(c) { c0 = c } }, { highWaterMark: 1e9 });
+         for (let i = 0; i < 4000; i++) c0.enqueue(i);
+         c0.close();
+         const r = s.getReader(); let n = 0, ok = true;
+         for (;;) { const x = await r.read(); if (x.done) break; if (x.value !== n++) ok = false }
+         console.log(n, ok);");
+    assert_eq!(got, ["4000 true"]);
+}
+
+#[test]
+fn a_pull_that_throws_errors_the_stream_and_leaves_no_pull_running() {
+    let got = go("const getter = new ReadableStream({ get pull() { throw new Error('getter') } });
+         const r = getter.getReader();
+         let sync = 'no throw';
+         let p; try { p = r.read() } catch (e) { sync = 'threw ' + e.message }
+         console.log(sync, await p.catch(e => e.message), await r.closed.catch(e => e.message));
+         const enq = new ReadableStream({ start(c) { c.enqueue(1) }, get pull() { throw new Error('enq') } }, { highWaterMark: 2 });
+         await 0; await 0;
+         console.log(await enq.getReader().read().catch(e => e.message));
+         let n = 0;
+         const again = new ReadableStream({ pull() { if (n++ === 0) throw new Error('first') } });
+         console.log(await again.getReader().read().catch(e => e.message), n);");
+    assert_eq!(got, ["no throw getter getter", "enq", "first 1"]);
+}
+
+#[test]
+fn cancel_on_a_locked_or_invalid_stream_rejects_and_never_throws() {
+    let got = go("const out = [];
+         const settle = async f => { let p; try { p = f() } catch (e) { return 'threw ' + e.name } return p.then(() => 'ok', e => e.name) };
+         const locked = new ReadableStream(); const r = locked.getReader();
+         out.push(await settle(() => locked.cancel()));
+         out.push(await settle(() => ReadableStream.prototype.cancel.call({})));
+         const rr = ReadableStreamDefaultReader.prototype.cancel;
+         out.push(await settle(() => rr.call({})));
+         r.releaseLock();
+         out.push(await settle(() => r.cancel()));
+         out.push(await settle(() => new ReadableStream({ get cancel() { throw new TypeError('getter') } }).cancel()));
+         console.log(out.join());");
+    assert_eq!(got, ["TypeError,TypeError,TypeError,TypeError,TypeError"]);
+}
+
+#[test]
+fn the_caps_say_what_happened() {
+    let got = go("let c0;
+         new ReadableStream({ start(c) { c0 = c } }, { highWaterMark: 1e9 });
+         const s = new ReadableStream({ start(c) { c0 = c } }, { highWaterMark: 1e9 });
+         let err; try { for (let n = 0; n < 5000; n++) c0.enqueue(n) } catch (e) { err = e.message }
+         console.log(err);
+         const r = new ReadableStream().getReader(); let msg;
+         for (let i = 0; i < 1100; i++) r.read().catch(e => { msg = e.message });
+         await 0; await 0;
+         console.log(msg);");
+    assert_eq!(
+        got,
+        [
+            "ReadableStream: more than 4096 chunks queued without being read (host limit)",
+            "ReadableStream: more than 1024 reads waiting (host limit)"
+        ]
+    );
+}
+
+#[test]
+fn the_rust_state_of_streams_is_charged_to_the_meter() {
+    // A stream, a reader and an iterator each cost 2 x size_of their Rust box on the meter, and
+    // give it back when collected.
+    use super::super::net::readable::{IT_BYTES, RD_BYTES, RS_BYTES, charged_now};
+    let mut p = Page::open("<p>x</p><script>globalThis.keep = []</script>");
+    let meter = p.b.host().meter().unwrap();
+    let used = |p: &mut Page| {
+        p.b.host_mut().memory_report();
+        meter.used()
+    };
+    let make = "for (let i = 0; i < 500; i++) keep.push(new ReadableStream(), new ReadableStream().getReader(), new ReadableStream().values())";
+    p.run(&format!("{make}; keep.length = 0"));
+    let (base, boxes) = (used(&mut p), charged_now());
+    p.run(make);
+    let held = used(&mut p) - base;
+    let charged = charged_now() - boxes;
+    // Per round: three streams, two readers (one the iterator's) and an iterator.
+    assert_eq!(charged, 500 * (3 * RS_BYTES + 2 * RD_BYTES + IT_BYTES));
+    assert!(held >= charged, "{held} < {charged}");
+    p.run("keep.length = 0");
+    let after = used(&mut p);
+    assert_eq!(charged_now(), boxes);
+    // Some engine-side caches grow a little with the first use; the 500 rounds are gone.
+    assert!(after <= base + 4096, "{base} -> {after}");
 }
