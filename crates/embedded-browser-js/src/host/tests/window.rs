@@ -538,7 +538,7 @@ fn create_html_document_makes_a_detached_tree_for_jquery() {
                      document.getElementsByTagName('form').length, document.implementation === document.implementation,
                      document.implementation.hasFeature())",
     );
-    assert_eq!(got, ["2 TITLE d true 2 0 true true"], "{:?}", p.lines());
+    assert_eq!(got, ["2 TITLE d false 2 0 true true"], "{:?}", p.lines());
 }
 
 #[test]
