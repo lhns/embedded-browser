@@ -53,6 +53,7 @@ mod input;
 pub(crate) mod load;
 mod measured;
 mod render;
+mod resolve;
 
 #[cfg(any(test, feature = "alloc-tag"))]
 pub use self::cut::CUT_SHORT_ID;
