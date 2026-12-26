@@ -10,6 +10,28 @@ thread_local! {
     static PEAK: Cell<isize> = const { Cell::new(0) };
 }
 
+thread_local! {
+    /// Allocations of exactly these sizes fail (return null) while the count lasts.
+    static FAIL: Cell<(usize, usize, usize)> = const { Cell::new((0, 0, 0)) };
+}
+
+/// Make the next `n` allocations of this thread of `a` or `b` bytes fail, as a fragmented heap
+/// would (`try_reserve` gets an error; an infallible allocation aborts). `n = 0` ends it.
+pub(crate) fn fail_sizes(a: usize, b: usize, n: usize) {
+    FAIL.with(|f| f.set((a, b, n)));
+}
+
+fn failing(size: usize) -> bool {
+    FAIL.with(|f| {
+        let (a, b, n) = f.get();
+        let hit = n > 0 && (size == a || size == b);
+        if hit {
+            f.set((a, b, n - 1));
+        }
+        hit
+    })
+}
+
 struct Counting;
 
 #[global_allocator]
@@ -30,11 +52,17 @@ fn shrink(n: usize) {
 // SAFETY: forwards to the system allocator; the counters are plain thread-local cells.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        if failing(l.size()) {
+            return std::ptr::null_mut();
+        }
         grow(l.size());
         unsafe { System.alloc(l) }
     }
 
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        if failing(l.size()) {
+            return std::ptr::null_mut();
+        }
         grow(l.size());
         unsafe { System.alloc_zeroed(l) }
     }
@@ -45,6 +73,9 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+        if failing(new) {
+            return std::ptr::null_mut();
+        }
         // Old and new blocks are both live while a moving realloc copies.
         grow(new);
         shrink(l.size());

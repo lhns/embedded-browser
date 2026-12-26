@@ -325,6 +325,7 @@ impl Engine {
             && self.cut.as_ref().is_none_or(|c| c.styled)
             && lock(&self.queue).is_empty()
             && !self.dirty
+            && !self.alloc_waiting()
             && !self.animating
             && !self.reveal
             && self.fling.is_none()
@@ -409,6 +410,19 @@ impl Engine {
         self.heap.strips = pix.cache_bytes();
         self.heap.strip = pix.strip_bytes();
         self.heap.next_tick();
+        self.unpark();
+        // A gesture ends the wait once, at its start: a finger held on a heap that stays
+        // short must not ask for a frame at every tick.
+        let input = self.touch.is_some() || self.fling.is_some();
+        if input && !std::mem::replace(&mut self.heap.input_active, true) {
+            self.cancel_wait();
+        }
+        self.heap.input_active = input;
+        // A rect left over a strip that prefetch had not filled: when the scroll is over the
+        // frame redoes it once, whether or not prefetch runs (it may be refused).
+        if !self.scrolling() && std::mem::take(&mut self.heap.fixed_left) {
+            self.fixed_dirty = true;
+        }
         self.step_fling();
         let mut delivered = false;
         while let Some((id, result)) = net.poll() {
@@ -630,6 +644,12 @@ impl Engine {
                 0
             },
         }
+    }
+
+    /// Forget the RGBA canvas, as a heap that took it back (tests of allocation failure).
+    #[cfg(test)]
+    pub fn drop_canvas(&mut self) {
+        self.rgba = Vec::new();
     }
 
     #[cfg(test)]

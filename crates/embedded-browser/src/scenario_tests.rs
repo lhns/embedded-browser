@@ -1493,3 +1493,256 @@ fn images_held_until_the_first_cut_report_their_bytes_and_release_them() {
         "released with the first cut"
     );
 }
+
+// Fallible band allocation (ADR 0030, "Open items"): the allocator fails the band-sized blocks
+// (`testalloc::fail_sizes`); a band that cannot be allocated is skipped and drawn on a later
+// frame, after the strip cache went first.
+
+/// Band 0 is the `b` block exactly (one band-sized damage rect when it changes).
+const FALLIBLE_PAGE: &str = "<!doctype html><body style=\"margin:0\">\
+    <div id=b style=\"height:32px;background:#00f\"></div><p id=a>Row A: the quick brown fox.</p>\
+    <div style=\"height:1500px\"></div>";
+const RECOLORED: &str = "height:32px;background:#f00";
+
+/// The two block sizes of a band (converted pixels, RGBA canvas) in the default config.
+fn band_blocks() -> (usize, usize) {
+    let c = Config::default();
+    let px = usize::from(c.width) * usize::from(c.band_height) * 2;
+    (px, px * 2)
+}
+
+fn fail_bands(n: usize) {
+    let (px, rgba) = band_blocks();
+    crate::testalloc::fail_sizes(px, rgba, n);
+}
+
+fn frame_into(b: &mut Browser<FileNet>, fb: &mut [u16]) -> DamageRects {
+    b.render_raw(fb, 1024)
+}
+
+/// A browser whose log lines are collected.
+fn logged(name: &str, html: &str) -> (Browser<FileNet>, Rc<RefCell<Vec<String>>>) {
+    let lines = Rc::new(RefCell::new(Vec::new()));
+    let url = write_page(name, html);
+    let mut b = Browser::new(Config::default(), FileNet::default());
+    let sink = lines.clone();
+    b.set_logger(move |l| sink.borrow_mut().push(l.message));
+    b.load(&url);
+    (b, lines)
+}
+
+fn skipped_lines(lines: &Rc<RefCell<Vec<String>>>) -> usize {
+    lines
+        .borrow()
+        .iter()
+        .filter(|l| l.contains("paint allocation failed"))
+        .count()
+}
+
+/// The page after `b`'s color changed, as a browser with plenty of memory draws it.
+fn recolored_reference() -> Vec<u16> {
+    let mut b = start("fallible-ref", FALLIBLE_PAGE, Config::default());
+    set_attr(&mut b, "b", "style", RECOLORED);
+    b.engine.mark_dirty();
+    settle(&mut b);
+    let mut fb = vec![0u16; 1024 * 600];
+    frame_into(&mut b, &mut fb);
+    fb
+}
+
+/// Ticks until one reports something to draw (the wait after a failure ends), at most `n`.
+fn ticks_until_due(b: &mut Browser<FileNet>, n: usize) -> bool {
+    (0..n).any(|_| b.tick())
+}
+
+/// With no block for any band the paint skips them (no abort), logs once, leaves the bands
+/// pending, goes quiet instead of asking the heap at every tick, and draws the page on a
+/// later frame once memory is there.
+#[test]
+fn a_band_that_cannot_be_allocated_is_skipped_and_drawn_later() {
+    let mut reference = start("fallible-first-ref", FALLIBLE_PAGE, Config::default());
+    let mut want = vec![0u16; 1024 * 600];
+    frame_into(&mut reference, &mut want);
+
+    fail_bands(usize::MAX);
+    let (mut b, lines) = logged("fallible-skip", FALLIBLE_PAGE);
+    // Not `settle`: a page that keeps failing is never idle for long.
+    let mut fb = vec![0u16; 1024 * 600];
+    // A board loop: render when a tick says so.
+    let mut renders = 0;
+    for _ in 0..100 {
+        if b.tick() {
+            renders += 1;
+            assert!(frame_into(&mut b, &mut fb).is_empty());
+        }
+    }
+    assert!(
+        renders <= 10,
+        "the retries back off ({renders} renders in 100 ticks)"
+    );
+    assert!(frame_into(&mut b, &mut fb).is_empty(), "nothing was drawn");
+    assert!(frame_into(&mut b, &mut fb).is_empty());
+    assert!(fb.iter().all(|&p| p == 0));
+    assert_eq!(b.raster.cached_bands(), 0);
+    assert_eq!(skipped_lines(&lines), 1, "one line per page");
+
+    fail_bands(0);
+    assert!(ticks_until_due(&mut b, 200), "the bands are due again");
+    let d = frame_into(&mut b, &mut fb);
+    assert!(!d.is_empty(), "the bands are drawn");
+    assert_eq!(
+        d.1,
+        FrameKind::Navigation,
+        "the content arrives as the navigation"
+    );
+    assert_eq!(fb, want);
+    assert_eq!(skipped_lines(&lines), 1);
+    // Memory is back: the cache fills again and the page goes idle.
+    for _ in 0..200 {
+        b.tick();
+    }
+    assert!(b.raster.cached_bands() > 0);
+    assert!(b.is_idle());
+}
+
+/// A damaged band that cannot be allocated keeps its damage: the screen keeps the old pixels
+/// until a frame with memory draws the new ones, with no full redraw asked.
+#[test]
+fn a_damaged_band_that_cannot_be_allocated_stays_pending() {
+    let want = recolored_reference();
+    let mut b = start("fallible-damage", FALLIBLE_PAGE, Config::default());
+    let mut fb = vec![0u16; 1024 * 600];
+    assert!(!frame_into(&mut b, &mut fb).is_empty());
+    let old = fb.clone();
+    assert_ne!(old, want);
+
+    set_attr(&mut b, "b", "style", RECOLORED);
+    b.engine.mark_dirty();
+    settle(&mut b);
+    b.raster.drop_buffers();
+    b.engine.drop_canvas();
+    fail_bands(usize::MAX);
+    assert!(
+        frame_into(&mut b, &mut fb).is_empty(),
+        "the band was skipped"
+    );
+    assert_eq!(fb, old, "the screen keeps what it showed");
+    fail_bands(0);
+    assert!(ticks_until_due(&mut b, 200), "the band is damaged again");
+    assert!(!frame_into(&mut b, &mut fb).is_empty());
+    assert_eq!(fb, want);
+}
+
+/// The first failure evicts the strip cache and tries once more: the band is drawn, none is
+/// skipped, and the cache holds only what the retry refilled.
+#[test]
+fn a_failed_band_allocation_evicts_the_strip_cache_first() {
+    let want = recolored_reference();
+    let (mut b, lines) = logged("fallible-evict", FALLIBLE_PAGE);
+    settle(&mut b);
+    let mut fb = vec![0u16; 1024 * 600];
+    assert!(!frame_into(&mut b, &mut fb).is_empty());
+    for _ in 0..8 {
+        b.tick();
+    }
+    let before = b.raster.cached_bands();
+    assert!(before > 1, "the cache holds bands beyond the screen");
+
+    set_attr(&mut b, "b", "style", RECOLORED);
+    b.engine.mark_dirty();
+    settle(&mut b);
+    b.raster.drop_buffers();
+    b.engine.drop_canvas();
+    fail_bands(1);
+    assert!(
+        !frame_into(&mut b, &mut fb).is_empty(),
+        "drawn after the retry"
+    );
+    let after = b.raster.cached_bands();
+    assert!(after < before, "the cache was evicted");
+    assert!(
+        after >= 19,
+        "the visible bands stayed (19 of them), got {after}"
+    );
+    assert_eq!(skipped_lines(&lines), 0, "nothing was skipped");
+    assert_eq!(fb, want);
+}
+
+/// A frame that goes through ends the wait: the band that failed before is drawn at the next
+/// tick, not after the rest of its backoff.
+#[test]
+fn a_raster_that_goes_through_ends_the_wait() {
+    let mut want = start("fallible-wait-ref", FALLIBLE_PAGE, Config::default());
+    set_attr(&mut want, "b", "style", RECOLORED);
+    set_attr(&mut want, "a", "style", "color:#f00");
+    want.engine.mark_dirty();
+    settle(&mut want);
+    let mut want_fb = vec![0u16; 1024 * 600];
+    frame_into(&mut want, &mut want_fb);
+
+    let mut b = start("fallible-wait", FALLIBLE_PAGE, Config::default());
+    let mut fb = vec![0u16; 1024 * 600];
+    frame_into(&mut b, &mut fb);
+    set_attr(&mut b, "b", "style", RECOLORED);
+    b.engine.mark_dirty();
+    settle(&mut b);
+    b.raster.drop_buffers();
+    b.engine.drop_canvas();
+    fail_bands(usize::MAX);
+    for _ in 0..40 {
+        if b.tick() {
+            frame_into(&mut b, &mut fb);
+        }
+    }
+    // Memory is back, and the wait (64 ticks by now) has not run out: another change paints.
+    fail_bands(0);
+    set_attr(&mut b, "a", "style", "color:#f00");
+    b.engine.mark_dirty();
+    assert!(b.tick());
+    assert!(!frame_into(&mut b, &mut fb).is_empty());
+    assert!(b.tick(), "the band that failed is due at once");
+    frame_into(&mut b, &mut fb);
+    assert_eq!(fb, want_fb);
+}
+
+/// A finger held down ends the wait once, at touch-down: under a heap that stays short the
+/// paint does not ask for a frame at every tick.
+#[test]
+fn a_held_finger_does_not_spin_the_paint() {
+    fail_bands(usize::MAX);
+    let (mut b, _) = logged("fallible-finger", FALLIBLE_PAGE);
+    let mut fb = vec![0u16; 1024 * 600];
+    for _ in 0..20 {
+        if b.tick() {
+            frame_into(&mut b, &mut fb);
+        }
+    }
+    b.touch(TouchEvent::Down(Point::new(500, 300)));
+    let mut renders = 0;
+    for _ in 0..100 {
+        if b.tick() {
+            renders += 1;
+            frame_into(&mut b, &mut fb);
+        }
+    }
+    assert!(
+        renders <= 12,
+        "{renders} renders in 100 ticks with a finger down"
+    );
+}
+
+/// A fixed box's old rect left over an unfilled strip is redone when the scroll is over, even
+/// if prefetch never runs.
+#[test]
+fn a_fixed_rect_left_by_a_scroll_is_redone_at_rest() {
+    let html = "<!doctype html><body style=\"margin:0\"><div id=f style=\"position:fixed;top:0;left:0;width:100px;height:40px;background:#0a0\"></div><div style=\"height:1500px\"></div>";
+    let mut b = start("fallible-fixed", html, Config::default());
+    let mut fb = vec![0u16; 1024 * 600];
+    frame_into(&mut b, &mut fb);
+    settle(&mut b);
+    assert!(!b.tick(), "nothing to draw");
+    b.engine.leave_fixed_rect();
+    assert!(b.tick(), "the rect is due once the scroll is over");
+    assert!(!frame_into(&mut b, &mut fb).is_empty());
+    assert!(!b.tick(), "once");
+}
