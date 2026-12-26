@@ -436,3 +436,60 @@ fn a_made_documents_adopted_sheet_does_not_style_the_page() {
     );
     assert_eq!(got, ["true"], "{:?}", p.lines());
 }
+
+/// CSSOM meets inert documents: a detached `<style>` has no sheet to read or enable, on every
+/// way of making one, and a page style's old sheet object cannot come back once it is removed.
+#[test]
+fn a_detached_styles_sheet_is_null_unlisted_and_cannot_be_enabled() {
+    for parsed in [false, true] {
+        let mut p =
+            Page::open("<style id=ps>p { color: red }</style><p id=p>x</p><script>0</script>");
+        p.advance(20);
+        let make = if parsed {
+            "new DOMParser().parseFromString('<p>q</p>', 'text/html')"
+        } else {
+            "document.implementation.createHTMLDocument('')"
+        };
+        let got = p.run(&format!(
+            "const made = {make}; globalThis.made = made;
+             const n0 = document.styleSheets.length;
+             const s = made.createElement('style'); made.head.appendChild(s);
+             const r = [String(s.sheet)];
+             s.textContent = 'p {{ color: blue }}';
+             r.push(String(s.sheet));
+             made.body.innerHTML = '<style>p {{ color: blue }}</style>';
+             r.push(String(made.querySelector('style').sheet));
+             made.head.insertAdjacentHTML('beforeend', '<style>p {{ color: blue }}</style>');
+             r.push(String(made.querySelector('style').sheet));
+             r.push(document.styleSheets.length === n0, document.styleSheets.length);
+             console.log(r.join(' '))"
+        ));
+        assert_eq!(
+            got,
+            ["null null null null true 1"],
+            "parsed={parsed} {:?}",
+            p.lines()
+        );
+    }
+    // The page's own style: its sheet object, kept across a removal, stays off.
+    let mut p = Page::open("<style id=ps>p { color: red }</style><p id=p>x</p><script>0</script>");
+    p.advance(20);
+    let color = "getComputedStyle(document.getElementById('p')).color";
+    let got = p.run(&format!(
+        "const ps = document.getElementById('ps'); const sheet = ps.sheet;
+         const c0 = {color};
+         ps.remove(); const c1 = {color};
+         sheet.disabled = false; const c2 = {color};
+         document.head.appendChild(ps); const c3 = {color};
+         console.log([c0, c1, c2, c3].join('|'), String(ps.sheet === sheet))"
+    ));
+    let (colors, _) = got[0].rsplit_once(' ').expect("two fields");
+    let c: Vec<&str> = colors.split('|').collect();
+    assert_eq!(c[0], "rgb(255, 0, 0)", "{got:?} {:?}", p.lines());
+    assert_ne!(c[1], c[0], "a removed style stops applying: {got:?}");
+    assert_eq!(
+        c[2], c[1],
+        "enabling a removed style's sheet changes nothing: {got:?}"
+    );
+    assert_eq!(c[3], c[0], "re-inserted, it applies again: {got:?}");
+}

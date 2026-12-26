@@ -331,8 +331,6 @@ fn a_detached_styles_sheet_stays_off() {
     assert!(d.doc.node_has_stylesheet(page_style) && !d.doc.stylesheet_disabled(page_style));
 }
 
-/// A node moved out of a detached `<style>` into the page re-registers that style in Blitz
-
 /// What the CSSOM writes charge: an insert and its delete cancel (whatever the text
 /// normalises to), a declaration's growth is charged and given back, and a `<style>`'s new
 /// text, which replaces its sheet, drops what was inserted into the old one.
@@ -623,6 +621,7 @@ fn cssom_refused_inserts_do_not_recount_per_call() {
     assert!(d.cssom_insert_rule(s, &[], "a { color: red }", 0).is_ok());
 }
 
+/// A node moved out of a detached `<style>` into the page re-registers that style in Blitz
 /// (its text changed): the sheet must stay off.
 #[test]
 fn moving_text_out_of_a_detached_style_leaves_it_off() {
