@@ -56,7 +56,7 @@ peniko = "0.6"
 anyrender_vello_cpu = { version = "0.19", default-features = false }
 parley = { version = "0.13", default-features = false, features = ["std"] }
 keyboard-types = { version = "0.8", default-features = false }
-# `display` values, to count what a styled page shows (src/cost.rs), and `matchMedia`; the version
+# `display` values, to count what a styled page shows (src/cost/estimate.rs), and `matchMedia`; the version
 # blitz-dom uses.
 style = { package = "stylo", version = "=0.24.0", default-features = false }
 # `matchMedia` parses and evaluates its query as `@media` does (`dom.rs`): the versions Stylo

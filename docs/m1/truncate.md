@@ -1,6 +1,6 @@
 # M1: cut a too-large page short instead of rejecting it
 
-## Current behaviour (as of 2026-12-01; constants from `crates/embedded-browser/src/cost.rs` and `Limits::default()`)
+## Current behaviour (as of 2026-12-01; constants from `crates/embedded-browser/src/cost/` and `Limits::default()`)
 
 A page that would not fit the engine heap is cut short, not rejected, and ends with a note ("Page cut short ... showing the first N KB of M KB").
 
@@ -357,7 +357,7 @@ The cut moves from the parse to the styled tree. Both steps count things, never 
    - the read-ahead limit, the previous ledger (1140 B per node, 780 per box, 41 per text byte) at 4/5, does (see [The node slab](#the-node-slab));
    - `dom_nodes` is reached.
 2. **Style and cut:** at the first resolve, once the linked stylesheets are in (and, since [Gaps](#gaps-of-the-styled-cut-2026-11-30), the other subresources or 2 s), Stylo styles the parsed tree (`resolve_stylist`) before any layout.
-   - `src/cost.rs` walks the tree in document order and cuts where the styled bound reaches the budget.
+   - `src/cost/estimate.rs` walks the tree in document order and cuts where the styled bound reaches the budget.
    - The budget is `page_heap` minus the CSS rules, the image reserve and the node slots the cut empties.
    - The rest of the tree is dropped, the note is appended, and layout runs once.
 3. **Every later resolve** checks the styled tree against the budget again. A late stylesheet, `:hover` or an attribute change can show what was hidden, and that is cut too (test `content_shown_after_the_cut_is_charged`).
@@ -545,7 +545,7 @@ The cut moves from the parse to the styled tree. Both steps count things, never 
 - Generate the shapes with `python tools/measure/ledger_fit.py gen <dir>`, and fetch real pages with `testpages/fetch.sh`.
 - On each page, run (wasm) `heap-cap-page <page> --page-heap-mb 1000 --cap-mb 200 --total-cap-mb 220` and `measure parse-stats <page>`, and prefix the second line with `stats `.
 - Run `ledger_fit.py fit <files>` for both bounds and the leave-one-out misses.
-- Round up, put the weights in `src/cost.rs`, and re-check with `heap-cap`.
+- Round up, put the weights in `src/cost/estimate.rs`, and re-check with `heap-cap`.
 
 ## Gaps of the styled cut (2026-11-30)
 

@@ -120,7 +120,7 @@ def rows(paths):
         rules = g("s_style_rules") + g("s_css_rules")
         out.append(dict(
             page=page,
-            # The page once styled (src/cost.rs, PageCounts), images (4 B per pixel, exact) off.
+            # The page once styled (src/cost/estimate.rs, PageCounts), images (4 B per pixel, exact) off.
             layout=([1, g("c_hidden"), g("c_inline"), g("c_boxes"), g("c_pseudos"),
                      g("c_ws_text_nodes"), g("c_text"), g("c_long_text"), rules],
                     g("engine_peak") - 4 * g("s_img_px")),
@@ -132,7 +132,7 @@ def rows(paths):
     return out
 
 
-RULE = 790  # B per CSS rule, src/cost.rs RULE_COST
+RULE = 790  # B per CSS rule, src/cost/estimate.rs RULE_COST
 LAYOUT = ["fixed", "hidden", "inline", "box", "pseudo", "ws text node", "text", "long text", "rule"]
 STYLE = ["fixed", "node", "text", "rule"]
 
@@ -148,7 +148,7 @@ def fit(paths):
         # Every page at or under the bound.
         bounds = [(FIXED, FIXED)] + [(0, None)] * (len(LAYOUT if key == "layout" else STYLE) - 1)
         if key == "style":
-            # The rule weight is the layout bound's (src/cost.rs charges one RULE_COST); few
+            # The rule weight is the layout bound's (src/cost/estimate.rs charges one RULE_COST); few
             # pages vary in rules, and left free it took 4.3 KB per rule.
             bounds[-1] = (RULE, RULE)
 
