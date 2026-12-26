@@ -21,6 +21,7 @@ use crate::quickjs::QuickJs;
 use crate::{Engine, Limits};
 
 mod bind;
+mod cssom;
 #[cfg(feature = "js-custom-elements")]
 mod custom;
 mod document;

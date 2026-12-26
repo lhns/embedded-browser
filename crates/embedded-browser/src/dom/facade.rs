@@ -1,6 +1,7 @@
 //! The [`Dom`] facade over Blitz's `DocumentMutator`, with the parse bounds it applies.
 
 use super::*;
+use crate::script::CssRule;
 
 fn qual(name: &str) -> QualName {
     QualName::new(None, ns!(), LocalName::from(name))
@@ -1647,6 +1648,193 @@ impl Dom for DomFacade<'_> {
         self.doc.clear_focus();
     }
 
+    fn cssom_sheets(&self) -> Vec<NodeHandle> {
+        // Tree order: by the child indexes from the root (node ids follow creation order).
+        let mut owners: Vec<(Vec<usize>, NodeId)> = self
+            .doc
+            .stylesheet_owner_nodes()
+            .filter(|&id| self.connected(id))
+            .map(|id| {
+                let mut path = Vec::new();
+                let mut n = id;
+                while let Some(p) = self.doc.get_node(n).and_then(|x| x.parent) {
+                    let at = self
+                        .doc
+                        .get_node(p)
+                        .and_then(|x| x.children.iter().position(|&c| c == n));
+                    path.push(at.unwrap_or(0));
+                    n = p;
+                }
+                path.reverse();
+                (path, id)
+            })
+            .collect();
+        owners.sort();
+        owners.into_iter().map(|(_, id)| handle(id)).collect()
+    }
+
+    fn cssom_has_sheet(&self, owner: NodeHandle) -> bool {
+        self.cssom_owner(owner).is_some()
+    }
+
+    fn cssom_disabled(&self, owner: NodeHandle) -> bool {
+        self.cssom_owner(owner)
+            .is_some_and(|id| self.doc.stylesheet_disabled(id))
+    }
+
+    fn cssom_set_disabled(&mut self, owner: NodeHandle, disabled: bool) {
+        if let Some(id) = self.cssom_owner(owner)
+            && self.doc.stylesheet_disabled(id) != disabled
+        {
+            self.doc.set_stylesheet_disabled(id, disabled);
+            self.st.touch();
+        }
+    }
+
+    fn cssom_rule_count(&self, owner: NodeHandle, path: &[usize]) -> Option<usize> {
+        self.doc
+            .stylesheet_rule_count(self.cssom_owner(owner)?, path)
+    }
+
+    fn cssom_rule(&self, owner: NodeHandle, path: &[usize]) -> Option<CssRule> {
+        let r = self
+            .doc
+            .stylesheet_rule_info(self.cssom_owner(owner)?, path)?;
+        Some(CssRule {
+            interface: r.interface,
+            rule_type: r.rule_type,
+            css_text: r.css_text,
+            has_rules: r.has_child_rules,
+            has_style: r.has_style,
+            attributes: r.attributes,
+        })
+    }
+
+    fn cssom_insert_rule(
+        &mut self,
+        owner: NodeHandle,
+        path: &[usize],
+        rule: &str,
+        index: usize,
+    ) -> Result<usize, DomError> {
+        self.check_len(rule)?;
+        let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
+        self.st.cssom_settle(self.doc, id);
+        if path.is_empty()
+            && self.doc.stylesheet_rule_count(id, path).unwrap_or(0) >= CSSOM_MAX_RULES
+        {
+            return Err(self.refuse(
+                Refusal::Styles,
+                format!("style sheet past {CSSOM_MAX_RULES} rules"),
+            ));
+        }
+        // The input's cost is checked; what is kept is the serialised rule's (as the delete
+        // gives back), so a rule that normalises smaller or larger leaves nothing over.
+        let input = cost::cssom_rule_cost(rule);
+        self.room_for(input)?;
+        let at = self
+            .doc
+            .stylesheet_insert_rule(id, path, rule, index)
+            .map_err(cssom_error)?;
+        let mut full = path.to_vec();
+        full.push(at);
+        let kept = self
+            .doc
+            .stylesheet_rule_info(id, &full)
+            .map_or(input, |r| cost::cssom_rule_cost(&r.css_text));
+        self.st.cssom_adjust(self.doc, id, 0, kept);
+        self.st.touch();
+        self.sync();
+        Ok(at)
+    }
+
+    fn cssom_delete_rule(
+        &mut self,
+        owner: NodeHandle,
+        path: &[usize],
+        index: usize,
+    ) -> Result<(), DomError> {
+        let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
+        self.st.cssom_settle(self.doc, id);
+        let mut full = path.to_vec();
+        full.push(index);
+        let back = self
+            .doc
+            .stylesheet_rule_info(id, &full)
+            .map_or(0, |r| cost::cssom_rule_cost(&r.css_text));
+        self.doc
+            .stylesheet_delete_rule(id, path, index)
+            .map_err(cssom_error)?;
+        self.st.cssom_adjust(self.doc, id, back, 0);
+        self.st.touch();
+        self.sync();
+        Ok(())
+    }
+
+    fn cssom_style_text(&self, owner: NodeHandle, path: &[usize]) -> Option<String> {
+        self.doc
+            .stylesheet_rule_style_css_text(self.cssom_owner(owner)?, path)
+    }
+
+    fn cssom_style_names(&self, owner: NodeHandle, path: &[usize]) -> Option<Vec<String>> {
+        self.doc
+            .stylesheet_rule_style_property_names(self.cssom_owner(owner)?, path)
+    }
+
+    fn cssom_style_get(
+        &self,
+        owner: NodeHandle,
+        path: &[usize],
+        property: &str,
+    ) -> Option<(String, bool)> {
+        self.doc
+            .stylesheet_rule_style_get_property(self.cssom_owner(owner)?, path, property)
+    }
+
+    fn cssom_style_set(
+        &mut self,
+        owner: NodeHandle,
+        path: &[usize],
+        property: &str,
+        value: &str,
+        important: bool,
+    ) -> Result<(), DomError> {
+        self.check_len(property)?;
+        self.check_len(value)?;
+        let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
+        self.st.cssom_settle(self.doc, id);
+        self.room_for(2 * (property.len() + value.len()))?;
+        let before = self
+            .doc
+            .stylesheet_rule_style_css_text(id, path)
+            .map_or(0, |t| t.len());
+        self.doc
+            .stylesheet_rule_style_set_property(id, path, property, value, important)
+            .map_err(cssom_error)?;
+        self.cssom_account_style(id, path, before);
+        Ok(())
+    }
+
+    fn cssom_style_remove(
+        &mut self,
+        owner: NodeHandle,
+        path: &[usize],
+        property: &str,
+    ) -> Result<String, DomError> {
+        let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
+        self.st.cssom_settle(self.doc, id);
+        let before = self
+            .doc
+            .stylesheet_rule_style_css_text(id, path)
+            .map_or(0, |t| t.len());
+        let old = self
+            .doc
+            .stylesheet_rule_style_remove_property(id, path, property)
+            .map_err(cssom_error)?;
+        self.cssom_account_style(id, path, before);
+        Ok(old)
+    }
+
     #[cfg(feature = "shadow-dom")]
     fn attach_shadow(&mut self, host: NodeHandle, open: bool) -> Result<NodeHandle, DomError> {
         use blitz_dom::shadow::{ShadowError, ShadowRootMode};
@@ -1904,6 +2092,41 @@ impl DomFacade<'_> {
     /// The entry of a sheet handle the host still holds.
     fn sheet_at(&self, sheet: SheetHandle) -> Option<usize> {
         self.st.sheets.iter().position(|s| s.handle == sheet.raw())
+    }
+}
+
+/// Most rules a `<style>` or `<link>` sheet holds at the top level (`insertRule` past it is
+/// refused): the budget alone would let a desktop page grow one to millions.
+const CSSOM_MAX_RULES: usize = 16_384;
+
+fn cssom_error(e: blitz_dom::CssomError) -> DomError {
+    use blitz_dom::CssomError as E;
+    match e {
+        E::NotFound => DomError::NotFound,
+        E::Syntax => DomError::Syntax("invalid rule".into()),
+        E::HierarchyRequest => DomError::Hierarchy,
+        other => DomError::Cssom(other.dom_exception_name()),
+    }
+}
+
+impl DomFacade<'_> {
+    /// Charge a declaration change by the serialised block's growth (a shrink gives back),
+    /// against `before` bytes; its room was checked against the written text.
+    fn cssom_account_style(&mut self, id: NodeId, path: &[usize], before: usize) {
+        let after = self
+            .doc
+            .stylesheet_rule_style_css_text(id, path)
+            .map_or(0, |t| t.len());
+        self.st.cssom_adjust(self.doc, id, before, after);
+        self.st.touch();
+        self.sync();
+    }
+
+    /// The node of `owner` if it holds a sheet of the document: connected, and not a sheet of
+    /// a shadow tree (`stylesheet_owner_nodes` has the document's only).
+    fn cssom_owner(&self, owner: NodeHandle) -> Option<NodeId> {
+        let id = id_of(owner);
+        (self.connected(id) && self.doc.node_has_stylesheet(id)).then_some(id)
     }
 }
 

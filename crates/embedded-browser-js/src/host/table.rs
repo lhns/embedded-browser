@@ -192,6 +192,7 @@ const LISTS: [&[Member]; 11] = [
     net::readable::MEMBERS,
     web::MEMBERS,
     super::window::MEMBERS,
+    super::cssom::MEMBERS,
     super::observe::MEMBERS,
     super::encoding::MEMBERS,
     wc::CUSTOM,

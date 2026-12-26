@@ -74,7 +74,7 @@ sequence), with what the fix cost:
 | `Storage`, `createEvent`, `baseURI`, `document.implementation` | 1 each (vuejs, alpine, angular, Wikipedia) | |
 | cross-origin `fetch` | 3 (Guardian, Verge, vuejs's banner) | not done: ADR 0011 refuses cross-origin requests |
 | `ReadableStream` | 1 (Next.js) | the readable half, native (below); `Response.body` |
-| CSSOM (`sheet`, `styleSheets`) | 1 (BBC) | not done: `insertRule` into a `<style>`, about a day |
+| CSSOM (`sheet`, `styleSheets`) | 1 (BBC) | `<style>.sheet`, `document.styleSheets`, `insertRule` and the rules (below) |
 
 `matchMedia`, `IntersectionObserver` and `ResizeObserver` blocked no site first, but every
 React, Lit and Next.js site calls them, and a stub that never reports leaves lazy content
@@ -153,6 +153,34 @@ unloaded; they are real now too (below).
   `HTMLHeadElement`, `HTMLLabelElement`, `HTMLVideoElement`, `HTMLCanvasElement` (from the
   tag), `SVGElement` (a name only: SVG elements are `HTMLElement`s here), `MediaQueryList`,
   `Storage`, `IntersectionObserverEntry`, `ResizeObserverEntry`.
+- **CSSOM** (`host/cssom.rs`, `Dom::cssom_*` in the core): `HTMLStyleElement.sheet` and
+  `HTMLLinkElement.sheet` (null while the element is not connected, has no sheet yet, is not a
+  stylesheet link or sits in a shadow tree; the same object while it has one) and
+  `document.styleSheets` (a `StyleSheetList` of the document's sheets in tree order; adopted
+  sheets are not in it), which CSS-in-JS libraries use to find their tag's sheet and
+  `insertRule` into it. One `CSSStyleSheet` interface exists in every build: `ownerNode`, `href`
+  (a link's absolute URL, else null), `type`, `title`, `media` (a read-only `MediaList` of the
+  owner's `media`), `disabled` (get and set), `parentStyleSheet`, `ownerRule`, `cssRules` and
+  `rules`, `insertRule(rule, index = 0)`, `deleteRule(index)`, throwing `SyntaxError`,
+  `IndexSizeError` or `HierarchyRequestError` as the CSSOM does; with the shadow features the same members serve a
+  constructed sheet, which keeps its own behaviour (`new CSSStyleSheet()`, `replaceSync`).
+  `CSSRuleList` (`length`, `item`, indexes, iterable) is live; a rule is a `CSSStyleRule`,
+  `CSSMediaRule`, `CSSSupportsRule`, `CSSImportRule`, `CSSFontFaceRule`, `CSSKeyframesRule` or
+  `CSSKeyframeRule` (other kinds are `CSSRule`, or `CSSGroupingRule` when they hold rules) with
+  `type`, `cssText`, `parentRule`, `parentStyleSheet`, `selectorText`, `conditionText`, `name`,
+  `keyText`, `cssRules` with `insertRule` and `deleteRule`, and a `style`
+  (`CSSStyleDeclaration` over the rule: `cssText`, `length`, `item`, `getPropertyValue`,
+  `getPropertyPriority`, `setProperty`, `removeProperty`, camel-case reads such as
+  `style.backgroundColor`). A change restyles the page at the next tick; changing a `<style>`'s
+  text replaces its sheet (the rules inserted before go). Gaps: a rule, rule list or
+  declaration is an address (the owner and the path of indexes), not the rule: two reads give
+  two objects, and a held one addresses what an insert or delete before it moved there; a sheet
+  whose owner leaves the document reads as empty and a new object is not made when the text
+  changes (the old one reads the new rules); `style.cssText` and camel-case writes
+  (`style.color = ...`), `selectorText` writes, `media` writes, `CSSStyleSheet.replace` on an
+  element's sheet, `@import`'s `styleSheet`, `HTMLStyleElement.disabled` and the `style`
+  of other rule kinds (`@page`) are missing. With `js-shadow-shim` (not `js-shadow-dom`) the `<style>`
+  elements that adopted sheets become in the head are in `document.styleSheets` too.
 - **`TextEncoder`, `TextDecoder`** (`host/encoding.rs`): UTF-8 only; another label is a
   `RangeError`, as for an encoding a browser lacks.
 - **`performance`:** `mark`, `measure` (marks, numbers, an options object, and the Navigation
@@ -196,7 +224,7 @@ unloaded; they are real now too (below).
   never run, but it shares the page's budget and node limits).
 - `MutationObserver` is inert (above); `IntersectionObserver` ignores ancestors' clipping.
 - Next: a real `MutationObserver` (records from every DOM write, about a week); a second
-  document in the core, so `createHTMLDocument` is a real one; CSSOM `sheet`; `tee`/`pipeTo`/`pipeThrough` and `TransformStream` if a site needs them.
+  document in the core, so `createHTMLDocument` is a real one; `tee`/`pipeTo`/`pipeThrough` and `TransformStream` if a site needs them.
 
 ## Memory
 
@@ -210,6 +238,9 @@ which the page budget already meters. What the host keeps outside it is charged 
 | an observer with observations | 2 x its entry | one per observation at most |
 | a `MediaQueryList` kept for `change` | its handle | 32 |
 | a stream's queued chunks and waiting reads | nothing: JS arrays in the heap | 4 096 chunks, 1 024 reads |
+| a CSSOM object (sheet, list, rule, declaration) | its class cell, on the JS meter while it lives | the JS heap's |
+| a rule inserted into a `<style>` or `<link>` sheet (the core, `Dom::cssom_insert_rule`) | 790 B a selector (at least one) and its text, by its serialised text, refused (`RangeError`) when the page budget has no room; `deleteRule` gives back the same, and a sheet replaced by new `<style>` text drops what was inserted into it (at the next write or recount). `RULE_COST` only: the cascade data of a document sheet is the engine's, not the shadow roots' `CASCADE_SELECTOR` | 16 384 top level rules a sheet (`insertRule` past it: `RangeError`) |
+| a rule's declarations (`style.setProperty`, `removeProperty`) | the serialised block's growth, given back when it shrinks | with the page budget |
 
 A stream past 4 096 queued chunks errors with a `RangeError` (the `enqueue` throws it); a
 reader past 1 024 waiting reads gets a rejected `TypeError`. Promise handlers of a stream are
@@ -233,6 +264,7 @@ See the PR (#167) for the image sizes on the P4 and the S3; both stay under the 
 `host/tests/window.rs` (viewport, `matchMedia` and `change`, `resize`, idle callbacks,
 `EventTarget`, cookies, `currentScript`, `getElementsBy*`, element interfaces, encoding, user
 timing, `dataset`, geometry and namespaces, `createEvent`, `baseURI`, `createHTMLDocument`),
+`host/tests/cssom.rs` (sheets, rules, `insertRule` and `deleteRule` restyling the page, errors, `document.styleSheets` and the Emotion lookup, text changes, `disabled`, the rule cap and the budget; with the facade's test in `script_tests.rs`),
 `host/tests/streams.rs` (readers, sources, caps) and `net_tests.rs` (`Response.body`), `host/tests/observe.rs`
 (first reports and crossings as the page scrolls, thresholds, margins, `unobserve` and
 `disconnect`, option checks, resizes, a throwing callback, a change made by script seen without

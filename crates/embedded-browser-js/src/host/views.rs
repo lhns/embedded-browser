@@ -193,7 +193,7 @@ fn read_only(ctx: &Ctx) -> rquickjs::Error {
 }
 
 /// `backgroundColor` as `background-color`, `cssFloat` as `float`, `webkitX` as `-webkit-x`.
-fn css_name(name: &str) -> String {
+pub(crate) fn css_name(name: &str) -> String {
     if name == "cssFloat" {
         return "float".into();
     }

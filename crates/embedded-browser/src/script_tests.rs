@@ -711,6 +711,92 @@ fn the_facade_reads_and_changes_the_tree() {
 }
 
 #[test]
+fn the_facade_reads_and_writes_style_sheets_and_charges_the_rules() {
+    let out = Rc::new(RefCell::new(Vec::<String>::new()));
+    let o = out.clone();
+    let mut config = Config::default();
+    config.limits.page_heap = 2 << 20;
+    let b = with_dom_config(
+        config,
+        r#"<head><style id=a>p { color: red }</style><style id=b>i { color: blue }</style></head>
+           <body><p id=p>x</p><script>s</script></body>"#,
+        move |cx, _| {
+            let d = &mut *cx.dom;
+            let mut o = o.borrow_mut();
+            let (a, b) = (d.element_by_id("a").unwrap(), d.element_by_id("b").unwrap());
+            // In tree order; a detached style has no sheet.
+            o.push(format!("{}", d.cssom_sheets() == [a, b]));
+            let late = d.create_element("style").unwrap();
+            let t = d.create_text("u { color: red }").unwrap();
+            d.insert_before(late, t, None).unwrap();
+            o.push(format!("{}", d.cssom_has_sheet(late)));
+            let head = d.query_selector(d.document(), "head").unwrap().unwrap();
+            d.insert_before(head, late, Some(a)).unwrap();
+            o.push(format!("{}", d.cssom_sheets() == [late, a, b]));
+            // Rules read as the CSSOM shows them.
+            let r = d.cssom_rule(a, &[0]).unwrap();
+            o.push(format!(
+                "{} {} {:?}",
+                r.interface, r.rule_type, r.attributes
+            ));
+            o.push(format!("{:?}", d.cssom_style_get(a, &[0], "color")));
+            // Writes: an index past the end, a bad rule, and the rule count.
+            o.push(format!(
+                "{:?}",
+                d.cssom_insert_rule(a, &[], "p { color: blue }", 9)
+            ));
+            o.push(format!(
+                "{:?}",
+                d.cssom_insert_rule(a, &[], "nonsense", 0).is_err()
+            ));
+            o.push(format!(
+                "{:?}",
+                d.cssom_insert_rule(a, &[], "p { color: blue }", 1)
+            ));
+            o.push(format!("{:?}", d.cssom_rule_count(a, &[])));
+            o.push(format!("{:?}", d.cssom_delete_rule(a, &[], 5)));
+            o.push(format!("{:?}", d.cssom_delete_rule(a, &[], 1)));
+            // Charged until the page heap refuses; the cap or the budget ends a loop.
+            let mut n = 0;
+            let end = loop {
+                match d.cssom_insert_rule(b, &[], "u { color: red }", 0) {
+                    Ok(_) => n += 1,
+                    Err(e) => break e,
+                }
+                if n > 100_000 {
+                    break DomError::NotFound;
+                }
+            };
+            o.push(format!("{end:?} {}", n > 100 && n < 20_000));
+            // A rule too long for a script string is refused before the sheet sees it.
+            let long = format!("p {{ content: '{}' }}", "x".repeat(40 << 20));
+            o.push(format!("{:?}", d.cssom_insert_rule(a, &[], &long, 0)));
+        },
+    );
+    let out = out.borrow();
+    assert_eq!(
+        out[..9],
+        [
+            "true",
+            "false",
+            "true",
+            "CSSStyleRule 1 [(\"selectorText\", \"p\")]",
+            "Some((\"red\", false))",
+            "Err(Cssom(\"IndexSizeError\"))",
+            "true",
+            "Ok(1)",
+            "Some(2)",
+        ],
+        "{out:?}"
+    );
+    assert_eq!(out[9], "Err(Cssom(\"IndexSizeError\"))", "{out:?}");
+    assert_eq!(out[10], "Ok(())", "{out:?}");
+    assert_eq!(out[11], "HeapExhausted true", "{out:?}");
+    assert_eq!(out[12], "Err(HeapExhausted)", "{out:?}");
+    drop(b);
+}
+
+#[test]
 fn inner_html_parses_in_the_context_of_a_table() {
     let rows = Rc::new(RefCell::new(0));
     let r = rows.clone();
