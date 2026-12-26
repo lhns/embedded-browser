@@ -79,13 +79,31 @@ impl NetProvider for QueueNet {
 }
 
 /// Blitz's side of link clicks and form submits: queue only; the engine navigates through
-/// the [`Net`] once event dispatch is over.
+/// the [`Net`] once event dispatch is over. The engine takes the first, so only the first is
+/// kept: a script that submits in a loop (`for (;;) form.submit()`) holds one, not millions.
 struct QueueNav(Arc<Mutex<Vec<NavigationOptions>>>);
 
 impl NavigationProvider for QueueNav {
     fn navigate_to(&self, options: NavigationOptions) {
-        lock(&self.0).push(options);
+        let mut queue = lock(&self.0);
+        if queue.is_empty() {
+            queue.push(options);
+        }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn the_navigation_queue_keeps_the_first_only() {
+    let q = Arc::new(Mutex::new(Vec::new()));
+    let nav = QueueNav(q.clone());
+    for i in 0..10_000 {
+        let url = url::Url::parse(&format!("http://t/{i}")).unwrap();
+        nav.navigate_to(NavigationOptions::new(url, None, 0));
+    }
+    let q = lock(&q);
+    assert_eq!(q.len(), 1);
+    assert_eq!(q[0].url.as_str(), "http://t/0");
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
