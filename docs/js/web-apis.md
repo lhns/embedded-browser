@@ -308,8 +308,17 @@ unloaded; they are real now too (below).
   the trampolines' choke point; one flag check without observers) the host takes the records,
   matches each to the registrations (the target, or with `subtree` an ancestor) and queues a
   `MutationRecord` for each interested observer. One microtask (the page's own `queueMicrotask`)
-  delivers: observers in creation order, one callback each with its records; records made by a
-  callback go in the next microtask. A throwing callback is reported and the next observer
+  delivers: observers in creation order, one callback each with its records. Each observer
+  takes its queue at its own turn: one an earlier callback disconnected gets nothing, the
+  records an earlier callback made join a later observer's batch, and `takeRecords()` in a
+  callback returns the current queue; an observer's own records made in its callback go in
+  the next microtask. Records are capped while they are made (an observer's oldest are not
+  built at all), the entry's deadline and the meter are checked as they are made, and a
+  drain that fails (out of time or memory) loses its records with one warning but is not an
+  error of the binding whose DOM change had happened (the interrupt surfaces at the page's
+  next JS operation). A registration holds its target weakly, as in the spec: the sweep that
+  frees a removed target nothing references drops its registrations. A native shadow root
+  ends a `subtree` registration (the host's registration does not see the shadow tree). A throwing callback is reported and the next observer
   runs. A callback that mutates its target forever is stopped by the entry's budget (the
   interrupt ends the microtask loop, and the queued records are dropped). Gaps: no transient
   registrations (a node moved out of an observed subtree is not followed until delivery);
@@ -347,9 +356,9 @@ which the page budget already meters. What the host keeps outside it is charged 
 | a rule's declarations (`setProperty`, `removeProperty`, `cssText`, camel-case writes) | the serialised block's growth, on the rule's entry, given back when it shrinks and with the rule | with the page budget |
 | a form whose `submit` event is firing: 8 bytes, not metered | removed when the event ends | the JS stack's depth (tested at 6 nested forms; deeper nesting ends in a stack error) |
 | an element whose `click()` is running: 8 bytes, not metered | removed when the click ends | the JS stack's depth |
-| a `MutationObserver` registration (target wrapper kept alive, options, `attributeFilter`, at most 64 names) | 2 x its entry, and the names | 1024 over the page |
+| a `MutationObserver` registration (the target is held weakly; options, `attributeFilter`) | 2 x its entry, and the names | 1024 over the page; `attributeFilter` 64 names of 256 bytes, the rest ignored with a warning |
 | a `MutationObserver` with registrations | 2 x its entry | one per registration at most |
-| a queued `MutationRecord` (the object is in the JS heap) | 2 x its entry | 1024 per observer, and 16 384 nodes named by an observer's queue; past either the oldest goes, with one warning until the queue is delivered |
+| a queued `MutationRecord` (the object is in the JS heap) | 2 x its entry + 224 B for its object + 16 B per node it names | 1024 per observer, and 16 384 nodes named by an observer's queue; past either the oldest goes, with one warning until the queue is delivered |
 | the core's log of changes (`Dom::take_mutations`), not charged: it holds one bound call's records | | 16 384 records and 1 MB of old values, past it dropped and counted |
 | a made document | 4 detached nodes (root, `html`, `head`, `body`) and its content, as detached nodes; one wrapper | the page budget (a clean `RangeError`); the sweep frees it once no wrapper reaches it |
 | a detached `<style>` | nothing: Blitz's sheet for it is disabled at once | the page budget |
@@ -369,7 +378,8 @@ Performance entries live in the JS heap (256 at most). An observer with nothing 
 only its JS object: the page may collect it. A `MutationObserver` with a registration is kept
 alive (as the spec has it), and so are the nodes its queued records name: the sweep waits until
 they are delivered. Past the registration cap `observe` logs once and is ignored; at the cap
-registrations of nodes the core has dropped go first. The simulator's `--stats` pressure line
+the sweep runs first, so registrations of removed targets nothing references go (and their
+charge), and re-observing a target checks the meter like a new registration. The simulator's `--stats` pressure line
 ends with the counts: `mutation observers N, registrations N, records delivered N, records dropped N`.
 
 The fixed cost is the new interfaces' prototypes and members, made for every page: the JS heap

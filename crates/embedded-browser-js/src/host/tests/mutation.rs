@@ -419,12 +419,20 @@ fn a_callback_that_mutates_its_target_forever_is_stopped_by_the_budget() {
          o.observe($('a'), { attributes: true });
          $('a').setAttribute('t', 0);",
     );
-    // The host came back; the loop was interrupted by the entry's deadline.
-    assert!(p.has("interrupted"), "{:?}", p.lines());
-    // One interrupt does not stop the page, and the loop is over.
+    // The host came back: the drain that ran out of time lost its records (the interrupt
+    // itself surfaces at the page's next JS operation, not as that binding's error).
     assert!(!p.has("scripts stopped"), "{:?}", p.lines());
     let calls = p.run("console.log(calls)");
-    assert!(calls[0].parse::<u32>().unwrap() > 10, "{calls:?}");
+    let n = calls[0].parse::<u32>().unwrap();
+    assert!(n > 10, "{calls:?}");
+    // The loop is over: no further callbacks.
+    p.advance(50);
+    assert_eq!(
+        p.run("console.log(calls)"),
+        [n.to_string()],
+        "{:?}",
+        p.lines()
+    );
     p.advance(50);
     assert_eq!(p.run("console.log('alive')"), ["alive"], "{:?}", p.lines());
     // Records an interrupt left queued go with the observer.
@@ -467,7 +475,13 @@ fn queued_records_cannot_hold_more_than_the_node_cap() {
     let mut config = embedded_browser::Config::default();
     config.limits.page_heap = 96 << 20;
     config.limits.js_heap = 48 << 20;
-    let mut p = Page::with_config(PAGE, HostOptions::default(), config);
+    // A debug build is slow at 4900-node writes: the entry's time must not be what ends it.
+    let options = HostOptions {
+        script_ms: 120_000,
+        callback_ms: 120_000,
+        ..HostOptions::default()
+    };
+    let mut p = Page::with_config(PAGE, options, config);
     let got = p.run(
         "let calls = [];
          globalThis.o = new MutationObserver(rs => console.log('got', rs.length, rs.reduce((n, r) => n + r.removedNodes.length, 0)));
@@ -682,4 +696,188 @@ fn toggle_attribute_makes_records() {
         ),
         "A b hidden null ; A b hidden "
     );
+}
+
+// ---- review fixes: weak targets, caps while building, swallowed drains, delivery turns ----
+
+#[test]
+fn registrations_do_not_pin_their_targets_and_the_cap_does_not_lock_up() {
+    let mut p = page();
+    let got = p.run(
+        "globalThis.calls = 0;
+         globalThis.o = new MutationObserver(rs => { calls += rs.length; });
+         for (let i = 0; i < 1100; i++) {
+           const e = el('q' + i);
+           document.body.appendChild(e);
+           o.observe(e, { attributes: true });
+           e.remove();
+         }
+         console.log('done');",
+    );
+    assert_eq!(got, ["done"], "{:?}", p.lines());
+    // Nothing references the removed targets: their registrations went with them.
+    p.settle();
+    let (held, _) = charges(&mut p);
+    assert!(held < 4096, "{held}");
+    // A live target is still accepted, and reports.
+    p.run("o.observe($('a'), { attributes: true }); $('a').setAttribute('t', 1);");
+    assert_eq!(p.run("console.log(calls)"), ["1"], "{:?}", p.lines());
+    assert!(!p.has("registrations"), "{:?}", p.lines());
+}
+
+#[test]
+fn the_1100th_registration_of_a_dropped_target_is_accepted_within_one_script() {
+    let mut p = page();
+    let got = p.run(
+        "globalThis.calls = 0;
+         const o = new MutationObserver(rs => { calls += rs.length; });
+         for (let i = 0; i < 1100; i++) {
+           const e = el('q' + i);
+           document.body.appendChild(e);
+           o.observe(e, { attributes: true });
+           e.remove();
+         }
+         const last = el('last');
+         document.body.appendChild(last);
+         o.observe(last, { attributes: true });
+         last.setAttribute('x', 1);
+         console.log('done');",
+    );
+    assert_eq!(got, ["done"], "{:?}", p.lines());
+    assert_eq!(p.run("console.log(calls)"), ["1"], "{:?}", p.lines());
+    assert!(!p.has("registrations"), "{:?}", p.lines());
+}
+
+#[test]
+fn a_huge_append_with_many_observers_is_cut_by_the_caps_and_the_deadline() {
+    let options = HostOptions {
+        callback_ms: 200,
+        script_ms: 500,
+        ..HostOptions::default()
+    };
+    let mut p = Page::with(PAGE, options);
+    p.run(
+        "globalThis.obs = [];
+         for (let i = 0; i < 1024; i++) {
+           const o = new MutationObserver(() => {});
+           o.observe(document.body, { childList: true, subtree: true });
+           obs.push(o);
+         }",
+    );
+    let start = std::time::Instant::now();
+    p.run(
+        "const nodes = [];
+         for (let i = 0; i < 16000; i++) nodes.push(document.createElement('u'));
+         document.body.append(...nodes);",
+    );
+    p.run("console.log(obs[0].takeRecords().length)");
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(10),
+        "{:?}",
+        start.elapsed()
+    );
+    let used = p.b.host().meter().unwrap().used();
+    assert!(used < 64 << 20, "{used}");
+    // The page is alive.
+    assert_eq!(p.run("console.log('alive')"), ["alive"], "{:?}", p.lines());
+    p.run("obs.forEach(o => o.disconnect())");
+    assert_eq!(charges(&mut p).0, 0);
+}
+
+#[test]
+fn a_failed_drain_is_not_the_calls_error() {
+    let mut p = page();
+    p.run("globalThis.o = new MutationObserver(() => {}); o.observe(document.body, { childList: true });");
+    super::super::mutation::fail_next_drain();
+    let got = p.run(
+        "let threw = null, ret = null;
+         try { ret = document.body.appendChild(el('z')); } catch (e) { threw = String(e); }
+         console.log('threw ' + threw + ' ret ' + (ret && ret.id) + ' in ' + !!$('z'));
+         ",
+    );
+    assert_eq!(got, ["threw null ret z in true"], "{:?}", p.lines());
+    // The call's own exception stays the call's result.
+    super::super::mutation::fail_next_drain();
+    let got = p.run(
+        "try { document.body.appendChild({}); } catch (e) { console.log('own error kept ' + (e instanceof TypeError)); }
+         document.body.setAttribute('t', 1);",
+    );
+    assert_eq!(got, ["own error kept true"], "{:?}", p.lines());
+    assert!(p.has("records lost"), "{:?}", p.lines());
+}
+
+#[test]
+fn an_observer_disconnected_by_an_earlier_callback_gets_nothing() {
+    let mut p = page();
+    let got = p.run(
+        "const o1 = new MutationObserver(() => { console.log('first'); o2.disconnect(); });
+         const o2 = new MutationObserver(() => console.log('second'));
+         o1.observe($('a'), { childList: true }); o2.observe($('a'), { childList: true });
+         $('a').appendChild(el('x'));",
+    );
+    assert_eq!(got, ["first"], "{:?}", p.lines());
+}
+
+#[test]
+fn records_made_by_a_callback_join_a_later_observers_batch_of_the_same_delivery() {
+    let mut p = page();
+    let got = p.run(
+        "let once = true;
+         const o1 = new MutationObserver(rs => { console.log('first ' + rs.length); if (once) { once = false; $('a').appendChild(el('y')); } });
+         const o2 = new MutationObserver(rs => console.log('second ' + rs.length));
+         o1.observe($('a'), { childList: true }); o2.observe($('a'), { childList: true });
+         $('a').appendChild(el('x'));",
+    );
+    assert_eq!(got, ["first 1", "second 2", "first 1"], "{:?}", p.lines());
+}
+
+#[test]
+fn take_records_in_a_callback_returns_the_current_queue() {
+    let mut p = page();
+    let got = p.run(
+        "const o1 = new MutationObserver(() => {
+           $('a').appendChild(el('y'));
+           console.log('own ' + o1.takeRecords().length + ' other ' + o2.takeRecords().length);
+         });
+         const o2 = new MutationObserver(() => console.log('second called'));
+         o1.observe($('a'), { childList: true }); o2.observe($('a'), { childList: true });
+         $('a').appendChild(el('x'));",
+    );
+    assert_eq!(got, ["own 1 other 2"], "{:?}", p.lines());
+}
+
+#[cfg(feature = "js-shadow-dom")]
+#[test]
+fn a_subtree_registration_on_a_host_does_not_see_its_shadow_tree() {
+    let mut p = page();
+    p.run("globalThis.sr = $('d').attachShadow({ mode: 'open' });");
+    let got = seen_in(
+        &mut p,
+        "{ childList: true, subtree: true }",
+        "sr.appendChild(el('inside')); $('d').appendChild(el('light'));",
+    );
+    // `watch` observes the body: the light child is seen, the shadow tree's is not.
+    assert_eq!(got, "C d +[light] -[] -^-", "{:?}", p.lines());
+}
+
+#[test]
+fn a_page_dropped_without_a_reset_leaves_recording_off() {
+    let mut p = page();
+    p.run("new MutationObserver(() => {}).observe($('a'), { attributes: true });");
+    assert_eq!(super::super::mutation::active(), 1);
+    drop(p);
+    assert_eq!(super::super::mutation::active(), 0);
+}
+
+#[test]
+fn attribute_filters_are_capped_by_count_and_name_length() {
+    let mut p = page();
+    let got = p.run(
+        "const names = ['x'.repeat(300)]; for (let i = 0; i < 100; i++) names.push('n' + i);
+         const o = new MutationObserver(rs => console.log(rs.map(r => r.attributeName).join(',')));
+         o.observe($('a'), { attributes: true, attributeFilter: names });
+         $('a').setAttribute('n3', 1); $('a').setAttribute('n80', 1); $('a').setAttribute('x'.repeat(300), 1);",
+    );
+    assert_eq!(got, ["n3"], "{:?}", p.lines());
+    assert!(p.has("attributeFilter"), "{:?}", p.lines());
 }
