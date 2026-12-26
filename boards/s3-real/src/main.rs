@@ -4,6 +4,8 @@
 
 #[path = "../../shared-real/app.rs"]
 mod app;
+#[path = "../../shared-real/s3_budget.rs"]
+mod s3_budget;
 
 use embedded_browser::{Config, Limits};
 use embedded_browser_esp::touch::Gt911;
@@ -36,22 +38,22 @@ fn main() {
     })
 }
 
-/// The S3 tier, as boards/s3-qemu-browser (keep in step with it and `measure heap-cap`).
+/// The S3 tier (shared-real/s3_budget.rs), as boards/s3-qemu-browser.
 fn config() -> Config {
     Config {
         width: WIDTH,
         height: HEIGHT,
         band_height: 32,
-        strip_margin: 64,
+        strip_margin: s3_budget::STRIP_MARGIN,
         limits: Limits {
-            document_bytes: 512 << 10,
-            subresource_bytes: 256 << 10,
-            image_bytes: 256 << 10,
+            document_bytes: s3_budget::DOCUMENT_BYTES,
+            subresource_bytes: s3_budget::SUBRESOURCE_BYTES,
+            image_bytes: s3_budget::IMAGE_BYTES,
             image_pixels: u64::from(WIDTH) * u64::from(HEIGHT),
-            subresources: 32,
-            dom_nodes: 5_000,
-            page_heap: 2 << 20,
-            js_heap: 1 << 20,
+            subresources: s3_budget::SUBRESOURCES,
+            dom_nodes: s3_budget::DOM_NODES,
+            page_heap: s3_budget::PAGE_HEAP,
+            js_heap: s3_budget::JS_HEAP,
             ..Limits::default()
         },
         ..Config::default()

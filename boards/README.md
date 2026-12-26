@@ -13,6 +13,7 @@ excluded from the host workspace (`exclude = ["boards/*"]`) and built in Docker 
   docs/plat/s3-qemu-browser.md).
 - `s3-real`, `p4-function-ev-real`: the firmware as it would ship (engine, JS, Wi-Fi, HTTPS, EspNet,
   panel, GT911), compile-only and size-gated: what the flash budget measures
-  (docs/plat/firmware-size.md). They share `shared-real/app.rs`.
+  (docs/plat/firmware-size.md). They share `shared-real/app.rs`. The S3 boards share their
+  limits (`shared-real/s3_budget.rs`), the P4 boards theirs (`shared-real/p4_budget.rs`).
 - `p4-qemu-browser`: the HTTPS test on the P4 in QEMU (OpenCores Ethernet), test only; it shares
   `shared-qemu/tls.rs` with `s3-qemu-browser`.
