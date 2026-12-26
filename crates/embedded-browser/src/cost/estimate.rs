@@ -166,6 +166,13 @@ pub(crate) fn count_selectors(css: &[u8]) -> usize {
     n
 }
 
+/// What a rule inserted through the CSSOM is charged: its selectors' share of the sheet's rules
+/// and cascade data (`RULE_COST`, at least one selector) and its text. Taken from the rule's
+/// serialisation, so a `deleteRule` gives back what its `insertRule` took.
+pub(crate) fn cssom_rule_cost(css: &str) -> usize {
+    RULE_COST * count_selectors(css.as_bytes()).max(1) + css.len()
+}
+
 /// What a styled page shows, counted from the tree and the computed styles (and, once laid
 /// out, its text layouts), for the ledger and for measurement tools.
 #[doc(hidden)]
@@ -1558,11 +1565,4 @@ mod tests {
             assert_eq!(ascii_set(&text), set);
         }
     }
-}
-
-/// What a rule inserted through the CSSOM is charged: its selectors' share of the sheet's rules
-/// and cascade data (`RULE_COST`, at least one selector) and its text. Taken from the rule's
-/// serialisation, so a `deleteRule` gives back what its `insertRule` took.
-pub(crate) fn cssom_rule_cost(css: &str) -> usize {
-    RULE_COST * count_selectors(css.as_bytes()).max(1) + css.len()
 }
