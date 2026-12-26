@@ -293,7 +293,7 @@ fn the_interfaces_exist_without_a_sheet() {
     );
 }
 
-#[cfg(feature = "js-shadow-dom")]
+#[cfg(feature = "js-shadow-shim")]
 #[test]
 fn constructed_sheets_stay_what_they_were() {
     let mut p = open("<style id=s>p { color: red }</style>");
@@ -341,16 +341,25 @@ fn a_sheet_holds_16384_rules_at_most() {
         config,
     );
     p.advance(20);
-    let lines = p.run(
-        "const sh = document.getElementById('s').sheet;
-         let n = 0, err = '';
-         try { for (; n < 20000; n++) sh.insertRule('a{}', sh.cssRules.length); }
-         catch (e) { err = e.name; }
-         console.log(sh.cssRules.length, err);
-         // A deletion makes room again.
-         sh.deleteRule(0); sh.insertRule('b{}', 0); console.log(sh.cssRules.length);",
-    );
-    assert_eq!(lines, ["16384 RangeError", "16384"], "{:?}", p.lines());
+    // In batches, each within a script's time budget.
+    let mut last = Vec::new();
+    for _ in 0..30 {
+        last = p.run(
+            "globalThis.sh ??= document.getElementById('s').sheet;
+             globalThis.err ??= '';
+             try { for (let k = 0; k < 1000 && !err; k++) sh.insertRule('a{}', sh.cssRules.length); }
+             catch (e) { err = e.name; }
+             console.log(sh.cssRules.length, err);",
+        );
+        if !last[0].ends_with(' ') {
+            break;
+        }
+    }
+    assert_eq!(last, ["16384 RangeError"], "{:?}", p.lines());
+    // A deletion makes room again.
+    let lines =
+        p.run("sh.deleteRule(0); sh.insertRule('b{}', 0); console.log(sh.cssRules.length);");
+    assert_eq!(lines, ["16384"], "{:?}", p.lines());
 }
 
 #[test]
@@ -359,8 +368,71 @@ fn an_oversized_rule_is_refused() {
     let lines = p.run(
         "const sh = document.getElementById('s').sheet;
          let err = '';
-         try { sh.insertRule('p { content: \"' + 'x'.repeat(20 << 20) + '\" }', 0); } catch (e) { err = e.name; }
+         try { sh.insertRule('p { content: \"' + 'x'.repeat(1 << 20) + '\" }', 0); } catch (e) { err = e.name; }
          console.log(err, sh.cssRules.length);",
     );
     assert_eq!(lines, ["RangeError 1"], "{:?}", p.lines());
+}
+
+#[test]
+fn a_media_list_reads_the_attribute_when_asked() {
+    let mut p = open("<style id=s media='print, (min-width: 10px)'>p { color: red }</style>");
+    let lines = p.run(
+        "const m = document.getElementById('s').sheet.media;
+         console.log(m.mediaText, m.length, m.item(1), m.item(2), String(m));
+         document.getElementById('s').setAttribute('media', 'screen');
+         console.log(m.mediaText, m.length);",
+    );
+    assert_eq!(
+        lines,
+        [
+            "print, (min-width: 10px) 2 (min-width: 10px) null print, (min-width: 10px)",
+            "screen 1"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn a_created_style_takes_rules_as_emotion_does() {
+    // Emotion's path: an empty style with an empty text node, appended, then its sheet.
+    let mut p = open("<p id=p>x</p>");
+    let lines = p.run(
+        "const tag = document.createElement('style');
+         tag.setAttribute('data-emotion', 'css');
+         tag.appendChild(document.createTextNode(''));
+         document.head.appendChild(tag);
+         const sheet = tag.sheet;
+         console.log(sheet !== null, sheet.cssRules.length);
+         sheet.insertRule('#p { color: green }', sheet.cssRules.length);
+         sheet.insertRule('@media (min-width: 1px) { #p { margin-left: 7px } }', sheet.cssRules.length);
+         const cs = getComputedStyle(document.getElementById('p'));
+         console.log(cs.color, cs.marginLeft, sheet.cssRules.length);",
+    );
+    assert_eq!(lines, ["true 0", "rgb(0, 128, 0) 7px 2"], "{:?}", p.lines());
+}
+
+#[test]
+fn rule_declarations_cannot_grow_without_a_charge() {
+    let mut config = Config::default();
+    config.limits.page_heap = 2 << 20;
+    let mut p = Page::with_config(
+        "<style id=s>p { color: red }</style><script>0</script>",
+        HostOptions::default(),
+        config,
+    );
+    p.advance(20);
+    let lines = p.run(
+        "const st = document.getElementById('s').sheet.cssRules[0].style;
+         const big = 'x'.repeat(4000);
+         let n = 0, err = '';
+         try { for (; n < 100000; n++) st.setProperty('--p' + n, big); } catch (e) { err = e.name; }
+         console.log(n > 50, n < 100000, err);
+         // The room comes back with the declarations.
+         for (let i = 0; i < n; i++) st.removeProperty('--p' + i);
+         console.log(st.length);
+         st.setProperty('--again', big); console.log(st.length);",
+    );
+    assert_eq!(lines, ["true true RangeError", "1", "2"], "{:?}", p.lines());
 }

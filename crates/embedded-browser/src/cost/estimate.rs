@@ -1559,3 +1559,10 @@ mod tests {
         }
     }
 }
+
+/// What a rule inserted through the CSSOM is charged: its selectors' share of the sheet's rules
+/// and cascade data (`RULE_COST`, at least one selector) and its text. Taken from the rule's
+/// serialisation, so a `deleteRule` gives back what its `insertRule` took.
+pub(crate) fn cssom_rule_cost(css: &str) -> usize {
+    RULE_COST * count_selectors(css.as_bytes()).max(1) + css.len()
+}

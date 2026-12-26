@@ -1719,6 +1719,7 @@ impl Dom for DomFacade<'_> {
     ) -> Result<usize, DomError> {
         self.check_len(rule)?;
         let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
+        self.st.cssom_settle(self.doc, id);
         if path.is_empty()
             && self.doc.stylesheet_rule_count(id, path).unwrap_or(0) >= CSSOM_MAX_RULES
         {
@@ -1727,14 +1728,21 @@ impl Dom for DomFacade<'_> {
                 format!("style sheet past {CSSOM_MAX_RULES} rules"),
             ));
         }
-        let charge = cssom_rule_cost(rule);
-        self.room_for(charge)?;
+        // The input's cost is checked; what is kept is the serialised rule's (as the delete
+        // gives back), so a rule that normalises smaller or larger leaves nothing over.
+        let input = cost::cssom_rule_cost(rule);
+        self.room_for(input)?;
         let at = self
             .doc
             .stylesheet_insert_rule(id, path, rule, index)
             .map_err(cssom_error)?;
-        *self.st.cssom.entry(id).or_default() += charge;
-        self.st.cssom_bytes += charge;
+        let mut full = path.to_vec();
+        full.push(at);
+        let kept = self
+            .doc
+            .stylesheet_rule_info(id, &full)
+            .map_or(input, |r| cost::cssom_rule_cost(&r.css_text));
+        self.st.cssom_adjust(self.doc, id, 0, kept);
         self.st.touch();
         self.sync();
         Ok(at)
@@ -1747,20 +1755,17 @@ impl Dom for DomFacade<'_> {
         index: usize,
     ) -> Result<(), DomError> {
         let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
+        self.st.cssom_settle(self.doc, id);
         let mut full = path.to_vec();
         full.push(index);
         let back = self
             .doc
             .stylesheet_rule_info(id, &full)
-            .map_or(0, |r| cssom_rule_cost(&r.css_text));
+            .map_or(0, |r| cost::cssom_rule_cost(&r.css_text));
         self.doc
             .stylesheet_delete_rule(id, path, index)
             .map_err(cssom_error)?;
-        if let Some(c) = self.st.cssom.get_mut(&id) {
-            let given = back.min(*c);
-            *c -= given;
-            self.st.cssom_bytes = self.st.cssom_bytes.saturating_sub(given);
-        }
+        self.st.cssom_adjust(self.doc, id, back, 0);
         self.st.touch();
         self.sync();
         Ok(())
@@ -1797,12 +1802,16 @@ impl Dom for DomFacade<'_> {
         self.check_len(property)?;
         self.check_len(value)?;
         let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
-        // A value replaces the one before, so nothing accumulates: the room for it, once.
+        self.st.cssom_settle(self.doc, id);
         self.room_for(2 * (property.len() + value.len()))?;
+        let before = self
+            .doc
+            .stylesheet_rule_style_css_text(id, path)
+            .map_or(0, |t| t.len());
         self.doc
             .stylesheet_rule_style_set_property(id, path, property, value, important)
             .map_err(cssom_error)?;
-        self.st.touch();
+        self.cssom_account_style(id, path, before);
         Ok(())
     }
 
@@ -1813,11 +1822,16 @@ impl Dom for DomFacade<'_> {
         property: &str,
     ) -> Result<String, DomError> {
         let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
+        self.st.cssom_settle(self.doc, id);
+        let before = self
+            .doc
+            .stylesheet_rule_style_css_text(id, path)
+            .map_or(0, |t| t.len());
         let old = self
             .doc
             .stylesheet_rule_style_remove_property(id, path, property)
             .map_err(cssom_error)?;
-        self.st.touch();
+        self.cssom_account_style(id, path, before);
         Ok(old)
     }
 
@@ -2085,12 +2099,6 @@ impl DomFacade<'_> {
 /// refused): the budget alone would let a desktop page grow one to millions.
 const CSSOM_MAX_RULES: usize = 16_384;
 
-/// What an inserted rule is charged: its selectors' share of the sheet's rules and cascade
-/// data, and its text.
-fn cssom_rule_cost(rule: &str) -> usize {
-    cost::RULE_COST * cost::count_selectors(rule.as_bytes()).max(1) + rule.len()
-}
-
 fn cssom_error(e: blitz_dom::CssomError) -> DomError {
     use blitz_dom::CssomError as E;
     match e {
@@ -2102,6 +2110,18 @@ fn cssom_error(e: blitz_dom::CssomError) -> DomError {
 }
 
 impl DomFacade<'_> {
+    /// Charge a declaration change by the serialised block's growth (a shrink gives back),
+    /// against `before` bytes; its room was checked against the written text.
+    fn cssom_account_style(&mut self, id: NodeId, path: &[usize], before: usize) {
+        let after = self
+            .doc
+            .stylesheet_rule_style_css_text(id, path)
+            .map_or(0, |t| t.len());
+        self.st.cssom_adjust(self.doc, id, before, after);
+        self.st.touch();
+        self.sync();
+    }
+
     /// The node of `owner` if it holds a sheet of the document: connected, and not a sheet of
     /// a shadow tree (`stylesheet_owner_nodes` has the document's only).
     fn cssom_owner(&self, owner: NodeHandle) -> Option<NodeId> {

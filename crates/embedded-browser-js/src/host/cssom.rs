@@ -40,8 +40,8 @@ enum Kind {
     Rule(NodeHandle, Vec<usize>),
     /// The declarations of the rule at the path.
     Style(NodeHandle, Vec<usize>),
-    /// `sheet.media`: the owner's `media` attribute.
-    Media(String),
+    /// `sheet.media`: the owner's `media` attribute, read when asked.
+    Media(Option<NodeHandle>),
 }
 
 pub(crate) struct Css {
@@ -278,8 +278,12 @@ fn sheet_title<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
 }
 
 fn sheet_media<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let text = owner_attr(ctx, this, "media")?.unwrap_or_default();
-    make(ctx, &shared(ctx)?, Kind::Media(text), If::MediaList)
+    make(
+        ctx,
+        &shared(ctx)?,
+        Kind::Media(sheet_owner(this)),
+        If::MediaList,
+    )
 }
 
 fn sheet_disabled<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
@@ -447,8 +451,12 @@ fn list_item<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Re
 }
 
 fn media_queries(ctx: &Ctx, this: &Value) -> Result<Vec<String>> {
-    let Kind::Media(text) = kind_of(ctx, this)? else {
+    let Kind::Media(o) = kind_of(ctx, this)? else {
         return Err(illegal(ctx));
+    };
+    let text = match o {
+        Some(o) => bind::dom(ctx, |cx| cx.dom.attr(o, "media"))?.unwrap_or_default(),
+        None => String::new(),
     };
     Ok(text
         .split(',')
