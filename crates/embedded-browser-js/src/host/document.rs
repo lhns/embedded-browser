@@ -203,15 +203,19 @@ pub(super) fn is_connected<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Val
     let Some(n) = bind::node_of(this)? else {
         return Ok(Value::new_bool(ctx.clone(), false));
     };
-    let (page, root) = bind::cx(ctx, &s, |cx| {
+    // In the page: no walk to the root (the common case, read in tight loops).
+    let root = bind::cx(ctx, &s, |cx| {
         let d = &*cx.dom;
-        (d.is_connected(n), node::tree_root(d, n))
+        (!d.is_connected(n)).then(|| node::tree_root(d, n))
     })?;
-    let made = match (page, node::known(ctx, &s, root)) {
-        (false, Some(w)) => node::is_made_document(ctx, &s, &w)?,
-        _ => false,
+    let Some(root) = root else {
+        return Ok(Value::new_bool(ctx.clone(), true));
     };
-    Ok(Value::new_bool(ctx.clone(), page || made))
+    let made = match node::known(ctx, &s, root) {
+        Some(w) => node::is_made_document(ctx, &s, &w)?,
+        None => false,
+    };
+    Ok(Value::new_bool(ctx.clone(), made))
 }
 
 /// The `<html>` of a made document.
