@@ -98,11 +98,13 @@ impl Header {
     /// The decoder's own heap besides its output (measured with the counting allocator,
     /// `image_tests`): fixed parts, the current and previous raw rows, and its inflate buffer,
     /// which grows until a shift can free `max(4 rows, 128 KB)` and is held twice while it
-    /// moves, so up to 4 times that; never more than twice the inflated stream.
+    /// moves, so up to 4 times that; never more than twice the inflated stream and its growth
+    /// steps. (32 KB there, not 16: Xtensa LLVM fails on `x + 16384` in this `min`, "Cannot
+    /// select Constant<16384>".)
     pub fn window(&self) -> u64 {
         let raw = self.raw_row() as u64;
         let shift = (4 * raw).max(128 << 10);
-        let buffer = (4 * shift).min(2 * raw.saturating_mul(u64::from(self.height)) + (16 << 10));
+        let buffer = (4 * shift).min(2 * raw.saturating_mul(u64::from(self.height)) + (32 << 10));
         (FIXED as u64) + 2 * raw + buffer
     }
 }

@@ -737,7 +737,7 @@ fn is_image(bytes: &[u8]) -> bool {
 
 /// An image's header, read before anything is decoded or allocated.
 #[derive(Clone, Copy)]
-pub(crate) enum Header {
+enum Header {
     Jpeg(jpeg::Header),
     Webp(webp::Header),
     Png(png_scaled::Header),
