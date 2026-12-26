@@ -1421,6 +1421,9 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
         return Err(Exception::throw_internal(ctx, "host data"));
     }
     let g = ctx.globals();
+    // Before any member is installed: the traps of the CSSOM's prototypes see those writes.
+    let reflect: Object = g.get("Reflect")?;
+    keep(ctx, shared, Keep::ReflectGet, reflect.get("get")?);
     g.set("window", g.clone())?;
     // `Window`, for `x instanceof Window`: true for the global only. Not constructible.
     let window = Function::new(ctx.clone(), |ctx: Ctx<'_>| -> Result<()> {
@@ -1496,8 +1499,6 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
         table::install(ctx, &o, on)?;
         keep(ctx, shared, k, o.into_value());
     }
-    let reflect: Object = g.get("Reflect")?;
-    keep(ctx, shared, Keep::ReflectGet, reflect.get("get")?);
     keep(ctx, shared, Keep::Function, g.get("Function")?);
     let promise: Object = g.get("Promise")?;
     keep(

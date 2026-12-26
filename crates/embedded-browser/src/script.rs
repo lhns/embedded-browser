@@ -546,6 +546,14 @@ pub trait Dom {
     /// The write refused last succeeded when the host retried it (after a collection): its
     /// refusal is not logged after all. Within the same host call only.
     fn withdraw_refusal(&mut self) {}
+    /// A count that moves whenever what a refused write was measured against may have changed
+    /// (a write, a recount, a new host call). The same count and no more JS bytes in use than
+    /// at the last retry mean that retrying a refused write (after a collection) is refused
+    /// again, so a page that loops on refusals does not pay for the retry each time. `None`
+    /// when the facade does not know: always retry.
+    fn budget_epoch(&self) -> Option<u64> {
+        None
+    }
 
     // ---- selectors ----
     /// The first descendant of `root` that matches.
@@ -706,6 +714,25 @@ pub trait Dom {
         let _ = (owner, path);
         None
     }
+    /// The id of the rule at `path`, which names that rule from now on: the path it has
+    /// follows the inserts and deletes made through this trait (`cssom_rule_path`). Ids are
+    /// never reused on a page. `None` when there is no such rule. A rule's entry (96 B and 8 B
+    /// a level of its path) is charged when it is first asked for, and lasts until the rule
+    /// is deleted or its sheet replaced: `HeapExhausted` when the page budget has no room.
+    fn cssom_rule_id(
+        &mut self,
+        owner: NodeHandle,
+        path: &[usize],
+    ) -> Result<Option<u64>, DomError> {
+        let _ = (owner, path);
+        Ok(None)
+    }
+    /// The path of rule `id` now; `None` once it is deleted (with the rule list it was in) or
+    /// its sheet is replaced (the `<style>` got new text, or the owner left the document).
+    fn cssom_rule_path(&mut self, owner: NodeHandle, id: u64) -> Option<Vec<usize>> {
+        let _ = (owner, id);
+        None
+    }
     /// `insertRule(rule, index)` into the list at `path`; the index it landed at. A sheet holds
     /// 16 384 rules at most, and the rule's bytes are charged to the page: `HeapExhausted` past
     /// either. `Syntax`, `Hierarchy` and `Cssom("IndexSizeError")` as the CSSOM has them.
@@ -762,6 +789,23 @@ pub trait Dom {
     ) -> Result<(), DomError> {
         let _ = (owner, path, property, value, important);
         Err(DomError::NotFound)
+    }
+    /// `style.cssText = css`: the rule's declarations are replaced by those of `css`. A rule
+    /// without a declaration block that takes this is `Cssom("NotSupportedError")`.
+    fn cssom_style_set_text(
+        &mut self,
+        owner: NodeHandle,
+        path: &[usize],
+        css: &str,
+    ) -> Result<(), DomError> {
+        let _ = (owner, path, css);
+        Err(DomError::NotFound)
+    }
+    /// Whether `property` (a CSS name) is one the engine has, so `style.<camelCase> = value`
+    /// is a declaration and not an expando.
+    fn cssom_property_known(&self, property: &str) -> bool {
+        let _ = property;
+        false
     }
     /// `style.removeProperty(property)`: the value it had.
     fn cssom_style_remove(

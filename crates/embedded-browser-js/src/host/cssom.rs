@@ -2,12 +2,17 @@
 //! `document.styleSheets`, and the sheets', rules' and declarations' objects over them.
 //!
 //! Every object is one Rust class, [`Css`], holding what names its part of the core's sheet:
-//! the owner element, and for a rule list, rule or declaration the path of indexes from the
-//! sheet's rule list. Nothing of the sheet is kept here: each read asks the core
-//! (`Dom::cssom_*`), so lists are live, and writes go through the core's budget. A held rule
-//! names a position: after an insert or delete before it, it addresses what moved there, and
-//! two reads of one rule are two objects. The objects are counted on the JS meter while they
-//! live.
+//! the owner element, and for a rule list, rule or declaration the id of the rule (0 for the
+//! sheet's own list). Nothing of the sheet is kept here: each read asks the core
+//! (`Dom::cssom_*`), so lists are live, and writes go through the core's budget.
+//!
+//! A rule's id names the rule, not its position: the core moves its path as rules are inserted
+//! and deleted before it, and a rule that was deleted (or whose sheet was replaced) has no path
+//! any more, so a held object reads as a rule with no sheet. One live object exists for a
+//! rule, its declarations and its list at a time (`known`, a weak table cleared by the objects'
+//! finalizers, as the node wrappers' is), so `sheet.cssRules[0] === sheet.cssRules[0]`. The
+//! objects are counted on the JS meter while they live, with their table entry; the ids are the
+//! core's, charged there, and at most as many as the sheet's rules.
 //!
 //! One `CSSStyleSheet` interface serves both kinds of sheet. An element's sheet is a [`Css`];
 //! a constructed sheet (`shadow.rs`, with the shadow features) is its own object, and the
@@ -17,7 +22,7 @@ use std::rc::Rc;
 
 use embedded_browser::{CssRule, DomError, NodeHandle};
 use rquickjs::class::{JsClass, Trace, Tracer, Writable};
-use rquickjs::{Class, Constructor, Ctx, Exception, JsLifetime, Object, Result, Value};
+use rquickjs::{Class, Constructor, Ctx, Exception, JsLifetime, Object, Result, Value, qjs};
 
 use super::Shared;
 use super::bind::{self, If, Keep, On, cx, shared};
@@ -25,9 +30,17 @@ use super::events;
 use super::node;
 use super::table::{self, Argv, Member, Read, Write, string};
 
-/// Most rules a sheet holds at the top level is the core's (`CSSOM_MAX_RULES`); this is what
-/// each object here costs outside the JS heap.
-const CSS_BYTES: usize = std::mem::size_of::<Css>() + 16;
+/// What each object here costs outside the JS heap: its class cell and its table entry.
+const CSS_BYTES: usize =
+    std::mem::size_of::<Css>() + 16 + 2 * std::mem::size_of::<(Key, qjs::JSValue)>();
+
+/// What names an object that has one live twin: its kind (the tags below), its owner and the
+/// rule's id.
+pub(crate) type Key = (u8, NodeHandle, u64);
+const LIST: u8 = 0;
+const RULE: u8 = 1;
+const STYLE: u8 = 2;
+const MEDIA: u8 = 3;
 
 #[derive(Clone)]
 enum Kind {
@@ -35,13 +48,25 @@ enum Kind {
     Sheet(NodeHandle),
     /// `document.styleSheets`.
     Sheets,
-    /// The rules of the sheet (empty path) or of the rule at the path.
-    Rules(NodeHandle, Vec<usize>),
-    Rule(NodeHandle, Vec<usize>),
-    /// The declarations of the rule at the path.
-    Style(NodeHandle, Vec<usize>),
+    /// The rules of the sheet (id 0) or of the rule with the id.
+    Rules(NodeHandle, u64),
+    Rule(NodeHandle, u64),
+    /// The declarations of the rule with the id.
+    Style(NodeHandle, u64),
     /// `sheet.media`: the owner's `media` attribute, read when asked.
     Media(Option<NodeHandle>),
+}
+
+impl Kind {
+    fn key(&self) -> Option<Key> {
+        match *self {
+            Kind::Rules(o, id) => Some((LIST, o, id)),
+            Kind::Rule(o, id) => Some((RULE, o, id)),
+            Kind::Style(o, id) => Some((STYLE, o, id)),
+            Kind::Media(Some(o)) => Some((MEDIA, o, 0)),
+            _ => None,
+        }
+    }
 }
 
 pub(crate) struct Css {
@@ -53,6 +78,12 @@ impl Drop for Css {
     fn drop(&mut self) {
         if let Some(h) = self.host.take() {
             h.meter.sub(CSS_BYTES);
+            if let Some(k) = self.kind.key()
+                && let Ok(st) = h.dom.try_borrow()
+                && let Ok(mut t) = st.css.try_borrow_mut()
+            {
+                t.remove(&k);
+            }
         }
     }
 }
@@ -125,18 +156,38 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::GroupM, c"insertRule", 1, rule_insert_rule),
     Member::call(On::GroupM, c"deleteRule", 1, rule_delete_rule),
     Member::get(On::StyleRuleM, c"selectorText", Read::Js(selector_text)),
-    Member::get(On::StyleRuleM, c"style", Read::Js(rule_style)),
+    Member::prop(
+        On::StyleRuleM,
+        c"style",
+        Read::Js(rule_style),
+        Write::Js(set_rule_style),
+    ),
     Member::get(On::CondM, c"conditionText", Read::Js(condition_text)),
     Member::get(On::ImportM, c"href", Read::Js(import_href)),
-    Member::get(On::FontFaceM, c"style", Read::Js(rule_style)),
+    Member::prop(
+        On::FontFaceM,
+        c"style",
+        Read::Js(rule_style),
+        Write::Js(set_rule_style),
+    ),
     Member::get(On::KeyframesM, c"name", Read::Js(rule_name)),
     Member::get(On::KeyframesM, c"cssRules", Read::Js(rule_rules)),
     Member::call(On::KeyframesM, c"appendRule", 1, rule_append_rule),
     Member::call(On::KeyframesM, c"deleteRule", 1, rule_delete_rule),
     Member::get(On::KeyframeM, c"keyText", Read::Js(key_text)),
-    Member::get(On::KeyframeM, c"style", Read::Js(rule_style)),
+    Member::prop(
+        On::KeyframeM,
+        c"style",
+        Read::Js(rule_style),
+        Write::Js(set_rule_style),
+    ),
     // ---- CSSStyleDeclaration of a rule ----
-    Member::get(On::DeclM, c"cssText", Read::Js(decl_css_text)),
+    Member::prop(
+        On::DeclM,
+        c"cssText",
+        Read::Js(decl_css_text),
+        Write::Js(set_decl_css_text),
+    ),
     Member::get(On::DeclM, c"length", Read::Js(decl_length)),
     Member::call(On::DeclM, c"item", 1, decl_item),
     Member::call(On::DeclM, c"getPropertyValue", 1, decl_get_value),
@@ -145,6 +196,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::DeclM, c"removeProperty", 1, decl_remove_property),
     Member::get(On::DeclM, c"parentRule", Read::Js(decl_parent)),
     // ---- what the lists and declarations answer for names they do not have ----
+    Member::call(On::CssTraps, c"set", 4, assign_trap),
     Member::call(On::CssTraps, c"get", 3, access_trap),
 ];
 
@@ -167,14 +219,42 @@ fn kind_of(ctx: &Ctx, this: &Value) -> Result<Kind> {
     Ok(k)
 }
 
+/// `this` as one of this module's objects, without raising anything when it is not.
+fn css_kind(this: &Value) -> Option<Kind> {
+    let c = Class::<Css>::from_value(this).ok()?;
+    let k = c.borrow().kind.clone();
+    Some(k)
+}
+
 fn make<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, kind: Kind, i: If) -> Result<Value<'js>> {
     let proto = node::proto(ctx, s, i)?;
+    let key = kind.key();
     s.meter.add(CSS_BYTES);
     let css = Css {
         kind,
         host: Some(s.clone()),
     };
-    Ok(Class::instance_proto(css, proto)?.into_value())
+    let v = Class::instance_proto(css, proto)?.into_value();
+    if let Some(k) = key {
+        s.dom.borrow().css.borrow_mut().insert(k, v.as_raw());
+    }
+    Ok(v)
+}
+
+/// The live object of `key`, if it has one.
+fn known<'js>(ctx: &Ctx<'js>, s: &Shared, key: Key) -> Option<Value<'js>> {
+    let raw = s.dom.borrow().css.borrow().get(&key).copied()?;
+    // SAFETY: an entry is removed by its object's finalizer, so `raw` is a live object; the dup
+    // makes the reference ours.
+    Some(unsafe { Value::from_raw(ctx.clone(), qjs::JS_DupValue(ctx.as_raw().as_ptr(), raw)) })
+}
+
+/// The object of `kind` that is live, or a new one.
+fn twin<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, kind: Kind, i: If) -> Result<Value<'js>> {
+    if let Some(v) = kind.key().and_then(|k| known(ctx, s, k)) {
+        return Ok(v);
+    }
+    make(ctx, s, kind, i)
 }
 
 /// A WebIDL `unsigned long` index from an argument (missing is 0; negative or past 2^32 wraps,
@@ -278,7 +358,7 @@ fn sheet_title<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
 }
 
 fn sheet_media<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    make(
+    twin(
         ctx,
         &shared(ctx)?,
         Kind::Media(sheet_owner(this)),
@@ -304,12 +384,7 @@ fn set_sheet_disabled<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> 
 
 fn sheet_rules<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     match sheet_owner(this) {
-        Some(o) => make(
-            ctx,
-            &shared(ctx)?,
-            Kind::Rules(o, Vec::new()),
-            If::CSSRuleList,
-        ),
+        Some(o) => twin(ctx, &shared(ctx)?, Kind::Rules(o, 0), If::CSSRuleList),
         None => constructed::rules(ctx, this),
     }
 }
@@ -320,7 +395,7 @@ fn sheet_insert_rule<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     match sheet_owner(this) {
-        Some(o) => insert_at(ctx, o, &[], args, false),
+        Some(o) => insert_at(ctx, o, 0, args, false),
         None => constructed::insert_rule(ctx, this, args),
     }
 }
@@ -331,7 +406,7 @@ fn sheet_delete_rule<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     match sheet_owner(this) {
-        Some(o) => delete_at(ctx, o, &[], args),
+        Some(o) => delete_at(ctx, o, 0, args),
         None => constructed::delete_rule(ctx, this, args),
     }
 }
@@ -366,12 +441,23 @@ mod constructed {
     }
 }
 
-/// `insertRule(rule, index = 0)` into the list at `path` (`appendRule` puts it last), after a
-/// retry past a collection when the budget refused it.
+/// The path of the rule list of rule `id` (0: the sheet's own); a rule that is no more in its
+/// sheet has none, which is an `InvalidStateError` for what writes to its list.
+fn list_path(ctx: &Ctx, owner: NodeHandle, id: u64) -> Result<Vec<usize>> {
+    if id == 0 {
+        return Ok(Vec::new());
+    }
+    bind::dom(ctx, |cx| cx.dom.cssom_rule_path(owner, id))?.ok_or_else(|| {
+        Exception::throw_dom(ctx, "InvalidStateError", "the rule is not in a style sheet")
+    })
+}
+
+/// `insertRule(rule, index = 0)` into the list of rule `list` (`appendRule` puts it last),
+/// after a retry past a collection when the budget refused it.
 fn insert_at<'js>(
     ctx: &Ctx<'js>,
     owner: NodeHandle,
-    path: &[usize],
+    list: u64,
     args: &Argv<'_, 'js>,
     append: bool,
 ) -> Result<Value<'js>> {
@@ -380,14 +466,15 @@ fn insert_at<'js>(
         true => usize::MAX,
         false => index(args.number(1)?),
     };
+    let path = list_path(ctx, owner, list)?;
     let s = shared(ctx)?;
     let r = table::retrying(ctx, || {
         cx(ctx, &s, |cx| {
             let at = match at {
-                usize::MAX => cx.dom.cssom_rule_count(owner, path).unwrap_or(0),
+                usize::MAX => cx.dom.cssom_rule_count(owner, &path).unwrap_or(0),
                 at => at,
             };
-            cx.dom.cssom_insert_rule(owner, path, &rule, at)
+            cx.dom.cssom_insert_rule(owner, &path, &rule, at)
         })
         .map(Some)
     })?;
@@ -402,11 +489,12 @@ fn insert_at<'js>(
 fn delete_at<'js>(
     ctx: &Ctx<'js>,
     owner: NodeHandle,
-    path: &[usize],
+    list: u64,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let at = index(args.number(0)?);
-    bind::dom(ctx, |cx| cx.dom.cssom_delete_rule(owner, path, at))?
+    let path = list_path(ctx, owner, list)?;
+    bind::dom(ctx, |cx| cx.dom.cssom_delete_rule(owner, &path, at))?
         .map_err(|e| bind::dom_error(ctx, e))?;
     Ok(Value::new_undefined(ctx.clone()))
 }
@@ -416,10 +504,21 @@ fn delete_at<'js>(
 fn list_length<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     let n = match kind_of(ctx, this)? {
         Kind::Sheets => bind::dom(ctx, |cx| cx.dom.cssom_sheets().len())?,
-        Kind::Rules(o, p) => bind::dom(ctx, |cx| cx.dom.cssom_rule_count(o, &p))?.unwrap_or(0),
+        Kind::Rules(o, id) => match rules_path(ctx, o, id)? {
+            Some(p) => bind::dom(ctx, |cx| cx.dom.cssom_rule_count(o, &p))?.unwrap_or(0),
+            None => 0,
+        },
         _ => return Err(illegal(ctx)),
     };
     Ok(Value::new_number(ctx.clone(), n as f64))
+}
+
+/// The path of the list `Kind::Rules(owner, id)` is of; `None` for a rule that is gone.
+fn rules_path(ctx: &Ctx, owner: NodeHandle, id: u64) -> Result<Option<Vec<usize>>> {
+    match id {
+        0 => Ok(Some(Vec::new())),
+        id => bind::dom(ctx, |cx| cx.dom.cssom_rule_path(owner, id)),
+    }
 }
 
 /// The `i`th sheet or rule, or null.
@@ -433,11 +532,13 @@ fn nth<'js>(ctx: &Ctx<'js>, kind: &Kind, i: usize) -> Result<Value<'js>> {
                 None => Ok(Value::new_null(ctx.clone())),
             }
         }
-        Kind::Rules(o, p) => {
-            let mut path = p.clone();
-            path.push(i);
-            rule_object(ctx, &s, *o, path)
-        }
+        Kind::Rules(o, id) => match rules_path(ctx, *o, *id)? {
+            Some(mut path) => {
+                path.push(i);
+                rule_object(ctx, &s, *o, path)
+            }
+            None => Ok(Value::new_null(ctx.clone())),
+        },
         _ => Err(illegal(ctx)),
     }
 }
@@ -511,56 +612,105 @@ fn rule_iface(r: &CssRule) -> If {
     }
 }
 
-/// The rule at `path`, or null when there is none.
+/// The object of the rule at `path`, or null when there is none: the live one if the rule has
+/// one, else a new one (the core gives the rule its id, which stays with it).
 fn rule_object<'js>(
     ctx: &Ctx<'js>,
     s: &Rc<Shared>,
     owner: NodeHandle,
     path: Vec<usize>,
 ) -> Result<Value<'js>> {
+    let Some(id) = bind::dom(ctx, |cx| cx.dom.cssom_rule_id(owner, &path))?
+        .map_err(|e| bind::dom_error(ctx, e))?
+    else {
+        return Ok(Value::new_null(ctx.clone()));
+    };
+    if let Some(v) = known(ctx, s, (RULE, owner, id)) {
+        return Ok(v);
+    }
     match bind::dom(ctx, |cx| cx.dom.cssom_rule(owner, &path))? {
-        Some(r) => make(ctx, s, Kind::Rule(owner, path), rule_iface(&r)),
+        Some(r) => make(ctx, s, Kind::Rule(owner, id), rule_iface(&r)),
         None => Ok(Value::new_null(ctx.clone())),
     }
 }
 
-/// `this` as a rule: its owner, path and what the core says of it now (a rule that has gone
-/// reads as empty).
-fn rule_of(ctx: &Ctx, this: &Value) -> Result<(NodeHandle, Vec<usize>, CssRule)> {
-    let Kind::Rule(o, p) = kind_of(ctx, this)? else {
+/// What `this` rule is now: its owner and id, and where it is and what the core says of it if
+/// it is still in its sheet.
+struct Rule {
+    owner: NodeHandle,
+    id: u64,
+    at: Option<(Vec<usize>, CssRule)>,
+}
+
+impl Rule {
+    /// What a rule that has gone reads as: empty.
+    fn rule(&self) -> CssRule {
+        self.at.as_ref().map(|a| a.1.clone()).unwrap_or_default()
+    }
+}
+
+fn rule_of(ctx: &Ctx, this: &Value) -> Result<Rule> {
+    let Kind::Rule(owner, id) = kind_of(ctx, this)? else {
         return Err(illegal(ctx));
     };
-    let r = bind::dom(ctx, |cx| cx.dom.cssom_rule(o, &p))?.unwrap_or_default();
-    Ok((o, p, r))
+    let at = bind::dom(ctx, |cx| {
+        let path = cx.dom.cssom_rule_path(owner, id)?;
+        let rule = cx.dom.cssom_rule(owner, &path)?;
+        Some((path, rule))
+    })?;
+    Ok(Rule { owner, id, at })
+}
+
+/// The path of the rule `this` is, or the `InvalidStateError` of a rule that has gone.
+fn live_path(ctx: &Ctx, rule: &Rule) -> Result<Vec<usize>> {
+    match &rule.at {
+        Some((p, _)) => Ok(p.clone()),
+        None => Err(Exception::throw_dom(
+            ctx,
+            "InvalidStateError",
+            "the rule is not in a style sheet",
+        )),
+    }
 }
 
 fn rule_type<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let r = rule_of(ctx, this)?.2;
+    let r = rule_of(ctx, this)?.rule();
     Ok(Value::new_int(ctx.clone(), i32::from(r.rule_type)))
 }
 
 fn rule_css_text<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    string(ctx, &rule_of(ctx, this)?.2.css_text)
+    string(ctx, &rule_of(ctx, this)?.rule().css_text)
 }
 
 fn rule_sheet<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let (o, ..) = rule_of(ctx, this)?;
-    sheet_of(ctx, &shared(ctx)?, o)
-}
-
-fn rule_parent<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let (o, mut path, _) = rule_of(ctx, this)?;
-    path.pop();
-    match path.is_empty() {
-        true => null(ctx, this),
-        false => rule_object(ctx, &shared(ctx)?, o, path),
+    let r = rule_of(ctx, this)?;
+    match r.at {
+        Some(_) => sheet_of(ctx, &shared(ctx)?, r.owner),
+        None => null(ctx, this),
     }
 }
 
-/// `cssRules` of a grouping rule or `@keyframes`: the list at the rule's own path.
+fn rule_parent<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let r = rule_of(ctx, this)?;
+    let Some((mut path, _)) = r.at else {
+        return null(ctx, this);
+    };
+    path.pop();
+    match path.is_empty() {
+        true => null(ctx, this),
+        false => rule_object(ctx, &shared(ctx)?, r.owner, path),
+    }
+}
+
+/// `cssRules` of a grouping rule or `@keyframes`: the list of the rule.
 fn rule_rules<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let (o, p, _) = rule_of(ctx, this)?;
-    make(ctx, &shared(ctx)?, Kind::Rules(o, p), If::CSSRuleList)
+    let r = rule_of(ctx, this)?;
+    twin(
+        ctx,
+        &shared(ctx)?,
+        Kind::Rules(r.owner, r.id),
+        If::CSSRuleList,
+    )
 }
 
 fn rule_insert_rule<'js>(
@@ -568,8 +718,9 @@ fn rule_insert_rule<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let (o, p, _) = rule_of(ctx, this)?;
-    insert_at(ctx, o, &p, args, false)
+    let r = rule_of(ctx, this)?;
+    live_path(ctx, &r)?;
+    insert_at(ctx, r.owner, r.id, args, false)
 }
 
 fn rule_append_rule<'js>(
@@ -577,8 +728,9 @@ fn rule_append_rule<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let (o, p, _) = rule_of(ctx, this)?;
-    insert_at(ctx, o, &p, args, true)?;
+    let r = rule_of(ctx, this)?;
+    live_path(ctx, &r)?;
+    insert_at(ctx, r.owner, r.id, args, true)?;
     Ok(Value::new_undefined(ctx.clone()))
 }
 
@@ -587,12 +739,13 @@ fn rule_delete_rule<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let (o, p, _) = rule_of(ctx, this)?;
-    delete_at(ctx, o, &p, args)
+    let r = rule_of(ctx, this)?;
+    live_path(ctx, &r)?;
+    delete_at(ctx, r.owner, r.id, args)
 }
 
 fn attribute<'js>(ctx: &Ctx<'js>, this: &Value<'js>, name: &str) -> Result<Value<'js>> {
-    let r = rule_of(ctx, this)?.2;
+    let r = rule_of(ctx, this)?.rule();
     let v = r.attributes.iter().find(|(n, _)| *n == name);
     string(ctx, v.map_or("", |(_, v)| v.as_str()))
 }
@@ -617,34 +770,71 @@ fn key_text<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     attribute(ctx, this, "keyText")
 }
 
+/// `rule.style`: the declarations of the rule, one object while it is live.
 fn rule_style<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let (o, p, _) = rule_of(ctx, this)?;
-    make(
+    let r = rule_of(ctx, this)?;
+    twin(
         ctx,
         &shared(ctx)?,
-        Kind::Style(o, p),
+        Kind::Style(r.owner, r.id),
         If::CSSStyleDeclaration,
     )
 }
 
+/// `rule.style = text` is `rule.style.cssText = text` (`[PutForwards=cssText]`).
+fn set_rule_style<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
+    let style = rule_style(ctx, this)?;
+    write_css_text(ctx, &style, v)
+}
+
 // ---- a rule's declarations ----
 
-fn style_of(ctx: &Ctx, this: &Value) -> Result<(NodeHandle, Vec<usize>)> {
+/// `this` declarations: the rule's owner and id.
+fn style_of(ctx: &Ctx, this: &Value) -> Result<(NodeHandle, u64)> {
     match kind_of(ctx, this)? {
-        Kind::Style(o, p) => Ok((o, p)),
+        Kind::Style(o, id) => Ok((o, id)),
         _ => Err(illegal(ctx)),
     }
 }
 
+/// The path of the rule of `this` declarations, or `None` when the rule has gone: its
+/// declarations read as empty and writes to them change nothing visible (as a removed rule's
+/// block, which is no one's).
+fn style_path(ctx: &Ctx, this: &Value) -> Result<Option<(NodeHandle, Vec<usize>)>> {
+    let (o, id) = style_of(ctx, this)?;
+    Ok(bind::dom(ctx, |cx| cx.dom.cssom_rule_path(o, id))?.map(|p| (o, p)))
+}
+
 fn decl_css_text<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let (o, p) = style_of(ctx, this)?;
-    let t = bind::dom(ctx, |cx| cx.dom.cssom_style_text(o, &p))?.unwrap_or_default();
+    let t = match style_path(ctx, this)? {
+        Some((o, p)) => bind::dom(ctx, |cx| cx.dom.cssom_style_text(o, &p))?.unwrap_or_default(),
+        None => String::new(),
+    };
     string(ctx, &t)
 }
 
+/// `style.cssText = text` replaces the declarations.
+fn set_decl_css_text<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
+    write_css_text(ctx, this, v)
+}
+
+fn write_css_text<'js>(ctx: &Ctx<'js>, style: &Value<'js>, v: Value<'js>) -> Result<()> {
+    let css = table::nullish_string(v)?;
+    let Some((o, p)) = style_path(ctx, style)? else {
+        return Ok(());
+    };
+    let s = shared(ctx)?;
+    let r = table::retrying(ctx, || {
+        cx(ctx, &s, |cx| cx.dom.cssom_style_set_text(o, &p, &css)).map(Some)
+    })?;
+    r.unwrap_or(Ok(())).map_err(|e| bind::dom_error(ctx, e))
+}
+
 fn names(ctx: &Ctx, this: &Value) -> Result<Vec<String>> {
-    let (o, p) = style_of(ctx, this)?;
-    Ok(bind::dom(ctx, |cx| cx.dom.cssom_style_names(o, &p))?.unwrap_or_default())
+    Ok(match style_path(ctx, this)? {
+        Some((o, p)) => bind::dom(ctx, |cx| cx.dom.cssom_style_names(o, &p))?.unwrap_or_default(),
+        None => Vec::new(),
+    })
 }
 
 fn decl_length<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
@@ -664,8 +854,12 @@ fn decl_item<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Re
 }
 
 fn declared(ctx: &Ctx, this: &Value, property: &str) -> Result<(String, bool)> {
-    let (o, p) = style_of(ctx, this)?;
-    Ok(bind::dom(ctx, |cx| cx.dom.cssom_style_get(o, &p, property))?.unwrap_or_default())
+    Ok(match style_path(ctx, this)? {
+        Some((o, p)) => {
+            bind::dom(ctx, |cx| cx.dom.cssom_style_get(o, &p, property))?.unwrap_or_default()
+        }
+        None => Default::default(),
+    })
 }
 
 fn decl_get_value<'js>(
@@ -685,12 +879,33 @@ fn decl_get_priority<'js>(
     string(ctx, if important { "important" } else { "" })
 }
 
+/// Declare `property: value` in the rule of `style` (an empty value removes it); a rule that
+/// has gone takes nothing.
+fn set_declaration(
+    ctx: &Ctx,
+    style: &Value,
+    property: &str,
+    value: &str,
+    important: bool,
+) -> Result<()> {
+    let Some((o, p)) = style_path(ctx, style)? else {
+        return Ok(());
+    };
+    let s = shared(ctx)?;
+    let r = table::retrying(ctx, || {
+        cx(ctx, &s, |cx| {
+            cx.dom.cssom_style_set(o, &p, property, value, important)
+        })
+        .map(Some)
+    })?;
+    r.unwrap_or(Ok(())).map_err(|e| bind::dom_error(ctx, e))
+}
+
 fn decl_set_property<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let (o, p) = style_of(ctx, this)?;
     let property = args.string(0)?;
     let value = table::nullish_string(args.get(1))?;
     let priority = table::nullish_string(args.get(2))?;
@@ -700,14 +915,7 @@ fn decl_set_property<'js>(
         "important" => true,
         _ => return Ok(Value::new_undefined(ctx.clone())),
     };
-    let s = shared(ctx)?;
-    let r = table::retrying(ctx, || {
-        cx(ctx, &s, |cx| {
-            cx.dom.cssom_style_set(o, &p, &property, &value, important)
-        })
-        .map(Some)
-    })?;
-    r.unwrap_or(Ok(())).map_err(|e| bind::dom_error(ctx, e))?;
+    set_declaration(ctx, this, &property, &value, important)?;
     Ok(Value::new_undefined(ctx.clone()))
 }
 
@@ -716,19 +924,28 @@ fn decl_remove_property<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let (o, p) = style_of(ctx, this)?;
     let property = args.string(0)?;
+    let Some((o, p)) = style_path(ctx, this)? else {
+        return string(ctx, "");
+    };
     let old = bind::dom(ctx, |cx| cx.dom.cssom_style_remove(o, &p, &property))?
         .map_err(|e| bind::dom_error(ctx, e))?;
     string(ctx, &old)
 }
 
 fn decl_parent<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let (o, p) = style_of(ctx, this)?;
-    rule_object(ctx, &shared(ctx)?, o, p)
+    let s = shared(ctx)?;
+    let (o, id) = style_of(ctx, this)?;
+    if let Some(v) = known(ctx, &s, (RULE, o, id)) {
+        return Ok(v);
+    }
+    match style_path(ctx, this)? {
+        Some((o, p)) => rule_object(ctx, &s, o, p),
+        None => null(ctx, this),
+    }
 }
 
-// ---- the lists' indexes and the declarations' camel-case reads ----
+// ---- the lists' indexes and the declarations' camel-case names ----
 
 /// The `get` trap of the proxy above the list and declaration prototypes, which sees the names
 /// nothing before it has: `list[3]`, `style.backgroundColor`, and `Object.prototype`'s
@@ -739,9 +956,9 @@ fn access_trap<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let (target, key, receiver) = (args.get(0), args.get(1), args.get(2));
-    if let (Some(name), Ok(kind)) = (
+    if let (Some(name), Some(kind)) = (
         key.as_string().and_then(|k| k.to_string().ok()),
-        kind_of(ctx, &receiver),
+        css_kind(&receiver),
     ) {
         match kind {
             Kind::Sheets | Kind::Rules(..) => {
@@ -755,12 +972,15 @@ fn access_trap<'js>(
                     };
                 }
             }
-            Kind::Style(o, p) => {
+            Kind::Style(..) => {
                 let css = super::views::css_name(&name);
-                let (v, _) =
-                    bind::dom(ctx, |cx| cx.dom.cssom_style_get(o, &p, &css))?.unwrap_or_default();
+                let (v, _) = declared(ctx, &receiver, &css)?;
                 if !v.is_empty() {
                     return string(ctx, &v);
+                }
+                // A property the engine has, that the rule does not set, is empty.
+                if bind::dom(ctx, |cx| cx.dom.cssom_property_known(&css))? {
+                    return string(ctx, "");
                 }
             }
             _ => {}
@@ -775,6 +995,44 @@ fn access_trap<'js>(
         &Value::new_undefined(ctx.clone()),
         &[target, key, receiver],
     )
+}
+
+/// The `set` trap of the same proxy: `style.backgroundColor = value` declares the property
+/// (as `setProperty(name, value)`), for a name the engine has; any other name, and any name on
+/// a list, is an own property of the object, as for any object.
+fn assign_trap<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let (target, key, value, receiver) = (args.get(0), args.get(1), args.get(2), args.get(3));
+    if let (Some(name), Some(Kind::Style(..))) = (
+        key.as_string().and_then(|k| k.to_string().ok()),
+        css_kind(&receiver),
+    ) {
+        let css = super::views::css_name(&name);
+        if bind::dom(ctx, |cx| cx.dom.cssom_property_known(&css))? {
+            let v = table::nullish_string(value)?;
+            set_declaration(ctx, &receiver, &css, &v, false)?;
+            return Ok(Value::new_bool(ctx.clone(), true));
+        }
+    }
+    // Any other name is an own property of the object written, as for any object.
+    let Some(o) = receiver.as_object() else {
+        return Ok(Value::new_bool(ctx.clone(), false));
+    };
+    let atom = rquickjs::Atom::from_value(ctx.clone(), &key)?;
+    let ok = o
+        .prop(
+            atom,
+            rquickjs::object::Property::from(value)
+                .writable()
+                .configurable()
+                .enumerable(),
+        )
+        .is_ok();
+    let _ = target;
+    Ok(Value::new_bool(ctx.clone(), ok))
 }
 
 /// The proxy that becomes the prototype of the list and declaration prototypes (`bind.rs`):

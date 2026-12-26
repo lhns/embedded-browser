@@ -500,6 +500,9 @@ pub(crate) struct DomState {
     /// Handle to wrapper, weak: the raw object and the wrapper's serial.
     ids: std::cell::RefCell<HashMap<NodeHandle, (qjs::JSValue, u32)>>,
     serial: std::cell::Cell<u32>,
+    /// The CSSOM objects that have a live twin (`cssom.rs`): the raw object, weak, cleared by
+    /// the object's finalizer.
+    pub(crate) css: std::cell::RefCell<HashMap<super::cssom::Key, qjs::JSValue>>,
     /// The document's wrapper, which roots the document anchor.
     pub(crate) document: std::cell::RefCell<Option<Persistent<Wrapper<'static>>>>,
     /// The window's event target.
