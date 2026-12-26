@@ -87,10 +87,10 @@ impl Header {
         let mbw = u64::from(frame.width.div_ceil(16));
         let total = if self.streams() {
             // Row by row: two macroblock rows of Y, U and V (768 B per macroblock column), the
-            // borders and modes above (128 B), a strip of 16 rows, and the partitions, the last
-            // one copied while it is read. The alpha plane is decoded first, then held.
+            // borders and modes above (128 B), a strip of 16 rows, and the partitions: the last
+            // one is read into a growing buffer (up to twice its size), then copied. The alpha plane is decoded first, then held.
             let bpp = if frame.alph { 4 } else { 3 };
-            let rows = 896 * mbw + 16 * bpp * u64::from(frame.width) + 2 * frame.data as u64;
+            let rows = 896 * mbw + 16 * bpp * u64::from(frame.width) + 3 * frame.data as u64;
             let plane = if frame.alph { fpx } else { 0 };
             out.saturating_add((alpha.saturating_add(frame.heap)).max(plane + rows))
         } else {
@@ -507,6 +507,16 @@ impl Shrink {
         if self.y == self.height {
             return;
         }
+        if self.div == 1 {
+            // Full size: a copy.
+            self.y += 1;
+            let row = row.chunks_exact(bpp).take(self.width);
+            row.for_each(|p| {
+                self.out
+                    .extend([p[0], p[1], p[2], if bpp == 4 { p[3] } else { 255 }])
+            });
+            return;
+        }
         for (x, p) in row.chunks_exact(bpp).take(self.width).enumerate() {
             let a = if bpp == 4 { u32::from(p[3]) } else { 255 };
             let s = &mut self.sums[4 * (x / self.div)..][..4];
@@ -521,7 +531,7 @@ impl Shrink {
             for (ox, s) in self.sums.chunks_exact_mut(4).enumerate() {
                 let n = (rows * self.div.min(self.width - ox * self.div)) as u32;
                 let a = s[3];
-                let colour = |c: u32| if a == 0 { 0 } else { ((c + a / 2) / a) as u8 };
+                let colour = |c: u32| (c + a / 2).checked_div(a).map_or(0, |v| v as u8);
                 self.out.extend([
                     colour(s[0]),
                     colour(s[1]),

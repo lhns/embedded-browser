@@ -410,8 +410,9 @@ fn a_large_lossy_webp_decodes_within_its_output_and_a_strip() {
     let out = 500 * 375 * 4;
     assert_eq!((rgba.len(), rgba.capacity()), (out, out));
     // Two macroblock rows of YUV (48 rows of the width), a strip of 16 RGB rows (48 rows),
-    // the partitions twice, the filter's sums, the decoder's fixed parts.
-    let strip = 96 * 4000 + 2 * bytes.len() + (64 << 10);
+    // the partitions (up to three copies of the last one while it is read), the filter's sums,
+    // the decoder's fixed parts.
+    let strip = 96 * 4000 + 3 * bytes.len() + (64 << 10);
     eprintln!(
         "large lossy at 1/8: peak {peak} B, output {out} B, charge {}",
         h.decode_peak(8)
@@ -426,6 +427,47 @@ fn a_large_lossy_webp_decodes_within_its_output_and_a_strip() {
     let (div, cost) = crate::engine::load::image_plan(&bytes, &limits, 16 << 20, 800).unwrap();
     assert_eq!(div, 4);
     assert!(cost < 8 << 20, "{cost}");
+}
+
+#[test]
+fn a_dense_lossy_webp_is_within_its_charge_at_every_scale() {
+    // Noise at quality 95: the partitions are most of the file, and at 1/8 the raster no
+    // longer hides them in the charge.
+    let (w, h) = (640u32, 480u32);
+    let mut seed = 7u32;
+    let rgb: Vec<u8> = (0..w * h * 3)
+        .map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as u8
+        })
+        .collect();
+    let mut bytes = Vec::new();
+    let mut encoder = image_webp::WebPEncoder::new(&mut bytes);
+    let mut params = image_webp::EncoderParams::default();
+    params.use_lossy = true;
+    params.lossy_quality = 95;
+    encoder.set_params(params);
+    encoder
+        .encode(&rgb, w, h, image_webp::ColorType::Rgb8)
+        .unwrap();
+    let header = webp::header(&bytes).unwrap();
+    assert!(
+        header.streams() && bytes.len() > 200 << 10,
+        "{}",
+        bytes.len()
+    );
+    for div in [1, 2, 4, 8] {
+        let (_, peak) =
+            crate::testalloc::peak(|| webp::decode_scaled(&bytes, &header, div).unwrap());
+        let charge = header.decode_peak(div);
+        eprintln!(
+            "dense {} B at 1/{div}: peak {peak}, charge {charge}",
+            bytes.len()
+        );
+        assert!(peak <= charge, "1/{div}: peak {peak} over charge {charge}");
+    }
 }
 
 /// Full size, then the same box filter: what a row-wise decode at 1/`div` must give.
@@ -448,7 +490,7 @@ fn shrunk_whole(bytes: &[u8], div: usize) -> Vec<u8> {
                 }
             }
             let a = sum[3];
-            let c = |v: u32| if a == 0 { 0 } else { ((v + a / 2) / a) as u8 };
+            let c = |v: u32| (v + a / 2).checked_div(a).map_or(0, |v| v as u8);
             out.extend([c(sum[0]), c(sum[1]), c(sum[2]), ((a + n / 2) / n) as u8]);
         }
     }

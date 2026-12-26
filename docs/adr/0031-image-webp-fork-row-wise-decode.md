@@ -17,4 +17,4 @@ ADR 0029 decodes WebP at full size only, so a WebP over `image_pixels` or the le
 - Large lossy WebPs show, scaled, on every board. A 4000 x 3000 photo decodes at 1/8 with a peak of about the output plus 0.5 MB (test `a_large_lossy_webp_decodes_within_its_output_and_a_strip`), where the whole decode needed over 60 MB. Below the pixel cap a lossy WebP also peaks lower than before, though the ledger still charges at least the raster's 8 B per pixel.
 - It saves memory, not CPU: every pixel is still decoded, and the box filter adds a pass over the rows.
 - Over the pixel cap, lossless, animated and alpha WebPs stay placeholders, as before.
-- One more fork to rebase. The patch is small (about 250 lines including the test) and self-contained.
+- One more fork to rebase. The patch is small (about 250 lines of source, plus its test) and self-contained.
