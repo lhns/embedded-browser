@@ -251,6 +251,10 @@ pub(crate) enum On {
     EsK,
     Ws,
     WsK,
+    Stream,
+    Reader,
+    Ctl,
+    Iter,
     /// `Node.TEXT_NODE` and the other node types.
     NodeK,
     // Phase 3 (`web.rs`).

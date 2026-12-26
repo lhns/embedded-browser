@@ -73,7 +73,7 @@ sequence), with what the fix cost:
 | `Element.scrollTo` | 1 (MDN) | a logged stub (elements do not scroll their content here) |
 | `Storage`, `createEvent`, `baseURI`, `document.implementation` | 1 each (vuejs, alpine, angular, Wikipedia) | |
 | cross-origin `fetch` | 3 (Guardian, Verge, vuejs's banner) | not done: ADR 0011 refuses cross-origin requests |
-| `ReadableStream` | 1 (Next.js) | not done: next in line, about a day |
+| `ReadableStream` | 1 (Next.js) | the readable half, native (below); `Response.body` |
 | CSSOM (`sheet`, `styleSheets`) | 1 (BBC) | not done: `insertRule` into a `<style>`, about a day |
 
 `matchMedia`, `IntersectionObserver` and `ResizeObserver` blocked no site first, but every
@@ -172,6 +172,22 @@ unloaded; they are real now too (below).
 - **`MutationObserver`:** still not modelled, but an inert class now: logged once, it never
   reports, and `takeRecords()` is an empty array (the deep stub's broke Alpine's `length`
   test). Pages that rely on it to see DOM changes do not see them.
+- **`ReadableStream`** (`host/net/readable.rs`): `new ReadableStream(source, strategy)` with
+  `start` (a promise holds `pull` back), `pull` (never re-entrant: the spec's pulling and
+  pull-again flags), `cancel(reason)`, `type: 'bytes'` (the default controller, `byobRequest`
+  null; another type is a `RangeError`), `highWaterMark` and `size`; the controller's
+  `enqueue`, `close`, `error`, `desiredSize`; `locked`, `getReader()`, `cancel()`, `values()`
+  and `for await` (an early `break` cancels unless `preventCancel`); the default reader's
+  `read`, `releaseLock`, `cancel`, `closed`. Not there, so feature tests see them missing:
+  `tee`, `pipeTo`, `pipeThrough`, `TransformStream`, `WritableStream`; a BYOB reader
+  (`getReader({mode: 'byob'})`) is a `TypeError`, as React's flight client expects.
+  The source's `pull` and `cancel` are looked up when called, not at construction.
+- **`Response.body`:** `null` for a 204, 205 or 304, else one `ReadableStream`, made on first
+  use, over the bytes the response already holds (64 KiB a chunk as `Uint8Array`, copied one
+  chunk at a time, so they are not held twice). The net layer delivers whole responses, so
+  this is not streaming from the network. Reading from it sets `bodyUsed`; `text()`, `json()`
+  and `arrayBuffer()` reject with a `TypeError` once the body is locked or disturbed, and
+  after one of them `body` is locked and finished. XHR is unchanged.
 
 ## Known limits and next items
 
@@ -180,7 +196,7 @@ unloaded; they are real now too (below).
   never run, but it shares the page's budget and node limits).
 - `MutationObserver` is inert (above); `IntersectionObserver` ignores ancestors' clipping.
 - Next: a real `MutationObserver` (records from every DOM write, about a week); a second
-  document in the core, so `createHTMLDocument` is a real one; `ReadableStream`; CSSOM `sheet`.
+  document in the core, so `createHTMLDocument` is a real one; CSSOM `sheet`; `tee`/`pipeTo`/`pipeThrough` and `TransformStream` if a site needs them.
 
 ## Memory
 
@@ -193,6 +209,12 @@ which the page budget already meters. What the host keeps outside it is charged 
 | an observation (`IntersectionObserver`, `ResizeObserver`) | 2 x its entry | 512 |
 | an observer with observations | 2 x its entry | one per observation at most |
 | a `MediaQueryList` kept for `change` | its handle | 32 |
+| a stream's queued chunks and waiting reads | nothing: JS arrays in the heap | 4 096 chunks, 1 024 reads |
+
+A stream past 4 096 queued chunks errors with a `RangeError` (the `enqueue` throws it); a
+reader past 1 024 waiting reads gets a rejected `TypeError`. Promise handlers of a stream are
+functions bound to it, not closures: a closure's captures are invisible to the collector, and a
+pending read that the page's own source reaches would leak the stream.
 
 Performance entries live in the JS heap (256 at most). An observer with nothing to observe is
 only its JS object: the page may collect it.
@@ -210,7 +232,7 @@ See the PR (#167) for the image sizes on the P4 and the S3; both stay under the 
 `host/tests/window.rs` (viewport, `matchMedia` and `change`, `resize`, idle callbacks,
 `EventTarget`, cookies, `currentScript`, `getElementsBy*`, element interfaces, encoding, user
 timing, `dataset`, geometry and namespaces, `createEvent`, `baseURI`, `createHTMLDocument`),
-`host/tests/observe.rs`
+`host/tests/streams.rs` (readers, sources, caps) and `net_tests.rs` (`Response.body`), `host/tests/observe.rs`
 (first reports and crossings as the page scrolls, thresholds, margins, `unobserve` and
 `disconnect`, option checks, resizes, a throwing callback, a change made by script seen without
 an outside tick, the cap), and `host/module_tests.rs` (deferred scripts after classic ones).
