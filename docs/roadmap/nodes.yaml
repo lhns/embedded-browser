@@ -2551,20 +2551,20 @@
   title: "Shrink large PNG and GIF images"
   track: eng
   kind: feature
-  state: next
+  state: done
   outcome: unrated
-  evidence: ["docs/m1/streaming-and-images.md"]
+  evidence: ["PR #185", "docs/m1/streaming-and-images.md"]
   verdict_quote: ""
   headline: ""
   depends_on: [eng-image-b1b-scaled-decode]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-26
+  end: 2026-12-26
   folded: []
   overview: false
   plain: "Large PNG and GIF images still show grey; shrink them after decoding."
-  notes: "The B1b design lists PNG with a box filter and the GIF first frame; left out of B1b. Interlaced PNG and GIF need the whole image to decode, so they keep the full-size memory charge. Cache rule (owner requirement): the cache must never serve a reduced or alternate image as another one, and a changed selection or reduction rule must never leave stale entries. Only encoded responses are cached, never decoded or scaled pixels; any future pixel cache keys on URL + validator + target size + decoder version; the cache must honour Vary (see eng-defect-cache-ignores-vary)."
+  notes: "The B1b design lists PNG with a box filter and the GIF first frame; left out of B1b. Interlaced PNG and GIF need the whole image to decode, so they keep the full-size memory charge. Cache rule (owner requirement): the cache must never serve a reduced or alternate image as another one, and a changed selection or reduction rule must never leave stale entries. Only encoded responses are cached, never decoded or scaled pixels; any future pixel cache keys on URL + validator + target size + decoder version; the cache must honour Vary (see eng-defect-cache-ignores-vary). Merged in PR #185: PNGs and GIFs that do not fit at full size decode in the core at 1/2, 1/4 or 1/8 (non-interlaced PNG row by row; interlaced PNG and GIF whole, then shrunk and freed), through one box filter shared with WebP. A 4000x3000 PNG shows at 1000x750 with a 3.4 MB peak instead of needing 84 MB. Fixed on the way: a GIF whose first frame is larger than its screen was charged by the screen (256 MB possible), 16-bit PNGs cost 12 B/px, eXIf copies are charged, and PNGs with iCCP or text decode in the core (image inflates ICC profiles unbounded). Flash about -4 KB."
 
 - id: eng-net-safety
   title: "Keep public pages off home devices"
@@ -4471,20 +4471,20 @@
   title: "Shrink WebP while decoding"
   track: "eng"
   kind: "feature"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: []
+  evidence: ["PR #186", "docs/adr/0031"]
   verdict_quote: ""
   headline: ""
   depends_on: ["eng-webp-images"]
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
+  start: 2026-12-26
+  end: 2026-12-26
   folded: []
   overview: false
   plain: "Big WebP pictures are shrunk as they are decoded, so memory holds only the small result."
-  notes: "Lossy WebP cannot be decoded at a reduced scale like JPEG, because each block is predicted from full-size neighbours. It can be decoded macroblock row by row and downscaled on the fly, so RAM holds only the output plus one 16-row strip. Blocked until eng-webp-images is done. Needs an lhns fork of image-webp. It saves memory, not CPU. Lossless WebP cannot do this: its back-references reach arbitrarily far. Cache rule (owner requirement): the cache must never serve a reduced or alternate image as another one, and a changed selection or reduction rule must never leave stale entries. Only encoded responses are cached, never decoded or scaled pixels; any future pixel cache keys on URL + validator + target size + decoder version; the cache must honour Vary (see eng-defect-cache-ignores-vary). Done when: a large lossy WebP decodes within the output-plus-strip memory bound, with a test. Unblocked: eng-webp-images is done (PR #159)."
+  notes: "Lossy WebP cannot be decoded at a reduced scale like JPEG, because each block is predicted from full-size neighbours. It can be decoded macroblock row by row and downscaled on the fly, so RAM holds only the output plus one 16-row strip. Blocked until eng-webp-images is done. Needs an lhns fork of image-webp. It saves memory, not CPU. Lossless WebP cannot do this: its back-references reach arbitrarily far. Cache rule (owner requirement): the cache must never serve a reduced or alternate image as another one, and a changed selection or reduction rule must never leave stale entries. Only encoded responses are cached, never decoded or scaled pixels; any future pixel cache keys on URL + validator + target size + decoder version; the cache must honour Vary (see eng-defect-cache-ignores-vary). Done when: a large lossy WebP decodes within the output-plus-strip memory bound, with a test. Merged in PR #186 (ADR 0031): an lhns/image-webp fork adds read_image_rows, which streams still lossy macroblock rows (byte-identical to read_image); the core box-filters them to 1/2, 1/4 or 1/8. A 4000x3000 lossy WebP peaks at 1.2 MB at 1/8 instead of about 68 MB. Alpha planes decode at full size; lossless and animated decode whole, shrink and free. A 16 MP source cap now bounds WebP and JPEG scaled decodes. Flash about +8.5 KB per board. Upstreaming read_image_rows is left to the owner."
 
 - id: "eng-defect-cache-ignores-vary"
   title: "Cache honours Vary headers"
@@ -4660,9 +4660,47 @@
   title: "Skip a strip when memory fails"
   track: "eng"
   kind: "feature"
+  state: "done"
+  outcome: "unrated"
+  evidence: ["PR #184", "docs/adr/0030"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["eng-measured-check-v2"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-26
+  end: 2026-12-26
+  folded: []
+  overview: false
+  plain: "When memory for a drawing strip can't be had, the browser skips that strip instead of crashing."
+  notes: "Open item of ADR 0030 (PR #172): after the fragmented-PSRAM hold lets the paint go, a strip allocation can still fail and Rust aborts. Allocate strips fallibly (try_reserve) and skip the band on failure. Merged in PR #184 after three review rounds: band, conversion and strip buffers are reserved fallibly; a failure frees off-screen strips (never visible ones), then scratch, then the renderer as a last resort; a band that still fails is skipped with its damage parked and retried after a 2..64-tick wait, cancelled by a successful raster or a new gesture. Also fixed: the fragmented-PSRAM eviction now really frees the strips. Left: allocations inside vello_cpu and Blitz stay infallible."
+
+- id: "eng-image-peak-only-while-decoding"
+  title: "Charge decode peaks only while decoding"
+  track: "eng"
+  kind: "experiment"
   state: "next"
   outcome: "unrated"
-  evidence: ["docs/adr/0030"]
+  evidence: ["PR #185"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["eng-image-png-gif-scaled"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "A picture needs extra memory only while it decodes; keep only what it holds afterwards on the page's account."
+  notes: "Found in PR #185: the png reader's window is 0.37-0.44 MB whatever the size, so every scaled PNG keeps at least about 0.5 MB on the ledger for the page's life; JPEG and WebP charge their decode peak the same way. Check the fit against the decode peak, then keep only the held 8 B/px. Needs care where images are decoded again (reload, eviction). Done when: the ledger keeps only held bytes after decode, heap-cap shows the gain, and no decode exceeds its room."
+
+- id: "eng-raster-scratch-counted-twice"
+  title: "Raster scratch reserved twice"
+  track: "eng"
+  kind: "defect"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #183"]
   verdict_quote: ""
   headline: ""
   depends_on: ["eng-measured-check-v2"]
@@ -4672,6 +4710,6 @@
   end: ""
   folded: []
   overview: false
-  plain: "When memory for a drawing strip can't be had, the browser skips that strip instead of crashing."
-  notes: "Open item of ADR 0030 (PR #172): after the fragmented-PSRAM hold lets the paint go, a strip allocation can still fail and Rust aborts. Allocate strips fallibly (try_reserve) and skip the band on failure. Done when: a failing strip allocation skips the band in a test and the board firmware no longer aborts there."
+  plain: "Drawing scratch memory may be reserved both outside and inside the page budget."
+  notes: "Found in PR #183: cost.rs and truncate.md put raster scratch in the 2 MB fixed part outside page_heap, while ADR 0030 counts the renderer's buffers and the paint peak inside page_heap. To the extent the paint peak is that scratch, it is reserved twice. Done when: measured, and either one reservation is removed (with heap-cap and HA floors) or the split is documented as intended."
 
