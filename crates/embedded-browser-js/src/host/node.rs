@@ -450,6 +450,8 @@ pub(crate) fn sweep(s: &Shared, d: &mut dyn Dom) {
         false
     });
     s.dom.borrow().roots.borrow_mut().extend(roots);
+    // Observers' registrations do not keep their targets: those just freed lose them.
+    super::mutation::forget_dead(s, d);
 }
 
 /// Frees every detached subtree JS made or detached (the page's scripts stop).

@@ -46,6 +46,8 @@ use super::table::{self, Argv, Member};
 pub(crate) const MAX_REGISTRATIONS: usize = 1024;
 /// Names in one registration's `attributeFilter`; more are ignored.
 const MAX_FILTER: usize = 64;
+/// Bytes of one `attributeFilter` name; longer names are ignored.
+const MAX_FILTER_NAME: usize = 256;
 /// Records one observer queues.
 pub(crate) const MAX_RECORDS: usize = 1024;
 /// Nodes the records one observer queues name (added and removed).
@@ -53,7 +55,10 @@ pub(crate) const MAX_RECORD_NODES: usize = 16_384;
 /// What a registration, an observer and a queued record cost outside the JS heap.
 const REG_BYTES: usize = 2 * std::mem::size_of::<Reg>();
 const OBSERVER_BYTES: usize = 2 * std::mem::size_of::<Observer>();
-const RECORD_BYTES: usize = 2 * std::mem::size_of::<Queued>();
+/// A queued record: its slot, plus the object (header and ten properties) the page's heap
+/// holds for it, and per node the entry in the shared `addedNodes`/`removedNodes` lists.
+const RECORD_BYTES: usize = 2 * std::mem::size_of::<Queued>() + 64 + 10 * 16;
+const NODE_REF_BYTES: usize = 16;
 /// The ids of mutation observers have this bit, so a layout observer's is not taken for one.
 const ID_BIT: u32 = 1 << 31;
 
@@ -87,8 +92,9 @@ struct Observer {
     this: Persistent<Value<'static>>,
     regs: Vec<Reg>,
     queue: VecDeque<Queued>,
-    /// Nodes the queued records name.
+    /// Nodes the queued records name, and what they are charged.
     nodes: usize,
+    bytes: usize,
     /// Whether the queue's overflow was logged since it was last delivered.
     warned: bool,
 }
@@ -96,12 +102,18 @@ struct Observer {
 struct Queued {
     record: Persistent<Object<'static>>,
     nodes: usize,
+    bytes: usize,
+}
+
+/// What a queued record naming `nodes` nodes is charged.
+fn record_bytes(nodes: usize) -> usize {
+    RECORD_BYTES + nodes * NODE_REF_BYTES
 }
 
 struct Reg {
     node: NodeHandle,
-    /// Its wrapper, which keeps the target alive for as long as it is observed.
-    _wrapper: Persistent<Value<'static>>,
+    // No wrapper is kept: the target is held weakly, as in the spec (the node holds the
+    // registration). The sweep ([`forget_dead`]) drops the registrations of nodes it frees.
     opts: Opts,
 }
 
@@ -208,13 +220,19 @@ fn parse_options<'js>(ctx: &Ctx<'js>, s: &Shared, v: &Value<'js>) -> Result<Opts
                 return Err(bad("attributeFilter is not a sequence"));
             };
             let mut names = Vec::new();
+            let mut long = false;
             for i in 0..a.len().min(MAX_FILTER) {
-                names.push(table::to_string(table::item(a, i)?)?);
+                let name = table::to_string(table::item(a, i)?)?;
+                if name.len() > MAX_FILTER_NAME {
+                    long = true;
+                } else {
+                    names.push(name);
+                }
             }
-            if a.len() > MAX_FILTER {
+            if a.len() > MAX_FILTER || long {
                 s.log(
                     LogLevel::Warn,
-                    format!("js: MutationObserver: attributeFilter past {MAX_FILTER} names; the rest ignored"),
+                    format!("js: MutationObserver: attributeFilter past {MAX_FILTER} names or {MAX_FILTER_NAME} bytes a name; the rest ignored"),
                 );
             }
             Some(names)
@@ -250,6 +268,11 @@ fn observe_call<'js>(
             && let Some(r) = o.regs.iter_mut().find(|r| r.node == node)
         {
             let (old, new) = (r.opts.bytes(), opts.bytes());
+            if new > old && !s.meter.fits(new - old) {
+                drop(m);
+                full(&s);
+                return undefined(ctx);
+            }
             r.opts = opts;
             m.charged = (m.charged + new).saturating_sub(old);
             s.meter.add(new);
@@ -259,27 +282,18 @@ fn observe_call<'js>(
     }
     let fresh = !s.mutations.borrow().list.iter().any(|o| o.id == id);
     let bytes = REG_BYTES + opts.bytes() + if fresh { OBSERVER_BYTES } else { 0 };
-    // At the cap or short of room: registrations of nodes the page no longer has go first.
+    // At the cap or short of room: the registrations of targets nothing references go first
+    // (the sweep drops them).
     if s.mutations.borrow().regs >= MAX_REGISTRATIONS || !s.meter.fits(bytes) {
-        evict_dead(ctx, &s)?;
+        bind::sweep_now(ctx);
     }
     let mut m = s.mutations.borrow_mut();
     if m.regs >= MAX_REGISTRATIONS || !s.meter.fits(bytes) {
-        let first = !std::mem::replace(&mut m.full, true);
         drop(m);
-        if first {
-            s.log(
-                LogLevel::Warn,
-                format!("js: MutationObserver.observe: over {MAX_REGISTRATIONS} registrations or the budget; not observed"),
-            );
-        }
+        full(&s);
         return undefined(ctx);
     }
-    let reg = Reg {
-        node,
-        _wrapper: Persistent::save(ctx, el),
-        opts,
-    };
+    let reg = Reg { node, opts };
     match m.list.iter_mut().find(|o| o.id == id) {
         Some(o) => o.regs.push(reg),
         None => {
@@ -292,6 +306,7 @@ fn observe_call<'js>(
                     regs: vec![reg],
                     queue: VecDeque::new(),
                     nodes: 0,
+                    bytes: 0,
                     warned: false,
                 },
             );
@@ -305,49 +320,63 @@ fn observe_call<'js>(
     undefined(ctx)
 }
 
-/// Drops the registrations of nodes the core no longer has.
-fn evict_dead(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
-    let nodes: Vec<NodeHandle> = s
-        .mutations
-        .borrow()
-        .list
-        .iter()
-        .flat_map(|o| o.regs.iter().map(|r| r.node))
-        .collect();
-    let dead: Vec<NodeHandle> = bind::cx(ctx, s, |cx| {
-        nodes.into_iter().filter(|&n| !cx.dom.exists(n)).collect()
-    })?;
-    if dead.is_empty() {
-        return Ok(());
+/// Logs, once until a registration goes, that `observe` refused a registration.
+fn full(s: &Shared) {
+    let first = !std::mem::replace(&mut s.mutations.borrow_mut().full, true);
+    if first {
+        s.log(
+            LogLevel::Warn,
+            format!("js: MutationObserver.observe: over {MAX_REGISTRATIONS} registrations or the budget; not observed"),
+        );
     }
-    let gone = {
-        let mut m = s.mutations.borrow_mut();
-        let mut gone = Vec::new();
-        for o in &mut m.list {
-            let (dropped, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut o.regs)
-                .into_iter()
-                .partition(|r| dead.contains(&r.node));
-            o.regs = kept;
-            gone.extend(dropped);
-        }
-        let freed: usize = gone.iter().map(|r| REG_BYTES + r.opts.bytes()).sum();
-        m.regs -= gone.len();
-        // An observer left with no registration goes, queue and all.
-        let (empty, live): (Vec<_>, Vec<_>) = std::mem::take(&mut m.list)
-            .into_iter()
-            .partition(|o| o.regs.is_empty());
-        m.list = live;
-        let extra: usize = empty
-            .iter()
-            .map(|o| OBSERVER_BYTES + o.queue.len() * RECORD_BYTES)
-            .sum();
-        m.charged = m.charged.saturating_sub(freed + extra);
-        s.meter.sub(freed + extra);
-        m.full = false;
-        (gone, empty)
+}
+
+/// Drops the registrations of nodes the core no longer has (the sweep freed them: a removed
+/// target nothing references). An observer left with no registration and no queued record
+/// goes too. Called by [`node::sweep`].
+pub(crate) fn forget_dead(s: &Shared, d: &mut dyn Dom) {
+    let Ok(mut m) = s.mutations.try_borrow_mut() else {
+        return;
     };
+    if !m.on {
+        return;
+    }
+    let (mut count, mut freed) = (0, 0);
+    for o in &mut m.list {
+        o.regs.retain(|r| {
+            let live = d.exists(r.node);
+            if !live {
+                count += 1;
+                freed += REG_BYTES + r.opts.bytes();
+            }
+            live
+        });
+    }
+    if count == 0 {
+        return;
+    }
+    let mut gone = Vec::new();
+    let mut k = 0;
+    while k < m.list.len() {
+        if m.list[k].regs.is_empty() && m.list[k].queue.is_empty() {
+            let o = m.list.remove(k);
+            freed += OBSERVER_BYTES + o.bytes;
+            gone.push(o);
+        } else {
+            k += 1;
+        }
+    }
+    m.regs -= count;
+    m.charged = m.charged.saturating_sub(freed);
+    s.meter.sub(freed);
+    m.full = false;
+    if m.regs == 0 {
+        m.on = false;
+        ACTIVE.with(|a| a.set(a.get().saturating_sub(1)));
+        d.record_mutations(false);
+    }
+    drop(m);
     drop(gone);
-    recording(ctx, s)
 }
 
 /// Turns the core's recording on with the first registration and off with the last.
@@ -379,7 +408,7 @@ fn disconnect<'js>(ctx: &Ctx<'js>, this: &Value<'js>, _args: &Argv<'_, 'js>) -> 
         };
         let o = m.list.remove(at);
         let freed = OBSERVER_BYTES
-            + o.queue.len() * RECORD_BYTES
+            + o.bytes
             + o.regs
                 .iter()
                 .map(|r| REG_BYTES + r.opts.bytes())
@@ -410,9 +439,9 @@ fn take_records<'js>(
             return Ok(Array::new(ctx.clone())?.into_value());
         };
         let q = std::mem::take(&mut o.queue);
+        let freed = std::mem::take(&mut o.bytes);
         o.nodes = 0;
         o.warned = false;
-        let freed = q.len() * RECORD_BYTES;
         m.charged = m.charged.saturating_sub(freed);
         s.meter.sub(freed);
         q
@@ -474,17 +503,14 @@ fn checkpoint_slow<'js>(ctx: &Ctx<'js>, r: Result<Value<'js>>) -> Result<Value<'
         Err(Error::Exception) => Some(ctx.catch()),
         _ => None,
     };
-    // A failed drain (an interrupt, out of memory) is the call's error, as for any binding;
-    // a pending one of the call itself stays.
+    // A failed drain (out of time or memory) is not the call's error: its DOM change already
+    // happened. The records are lost (counted, logged); an interrupt surfaces at the page's
+    // next JS operation, since the deadline has passed.
     if let Err(e) = drain(ctx, &s) {
+        if matches!(e, Error::Exception) {
+            let _ = ctx.catch();
+        }
         lost(&s);
-        return match pending {
-            Some(old) => {
-                let _ = ctx.catch();
-                Err(ctx.throw(old))
-            }
-            None => Err(e),
-        };
     }
     match pending {
         Some(e) => Err(ctx.throw(e)),
@@ -516,10 +542,15 @@ fn lost(s: &Shared) {
 }
 
 /// Takes the core's records, matches them to the registrations, queues the records objects
-/// and schedules the delivery.
+/// and schedules the delivery. The caps apply while the records are made: per observer only
+/// the newest that fit are built, and the entry's time and the meter are checked as it goes.
 pub(crate) fn drain(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     if !s.mutations.borrow().on {
         return Ok(());
+    }
+    #[cfg(test)]
+    if FAIL_DRAIN.with(|f| f.replace(false)) {
+        return Err(Error::Allocation);
     }
     let batch = bind::cx(ctx, s, |cx| cx.dom.take_mutations())?;
     if batch.dropped > 0 {
@@ -539,7 +570,7 @@ pub(crate) fn drain(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     if batch.records.is_empty() {
         return Ok(());
     }
-    // Which observers want each record (and with its old value), found without JS running.
+    // Which records each observer wants (and with their old values), found without JS running.
     let wanted: Vec<Vec<(u32, bool)>> = bind::cx(ctx, s, |cx| {
         let m = s.mutations.borrow();
         batch
@@ -548,21 +579,129 @@ pub(crate) fn drain(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
             .map(|r| matching(&m, &*cx.dom, r))
             .collect()
     })?;
-    let mut made: Vec<(u32, Persistent<Object<'static>>, usize)> = Vec::new();
-    let empty = Array::new(ctx.clone())?;
-    for (record, who) in batch.records.iter().zip(wanted) {
-        if who.is_empty() {
-            continue;
-        }
-        let Some(parts) = Parts::of(ctx, s, record, &empty)? else {
-            continue;
-        };
+    let sizes: Vec<usize> = batch
+        .records
+        .iter()
+        .map(|r| match r {
+            Mutation::ChildList { added, removed, .. } => added.len() + removed.len(),
+            _ => 0,
+        })
+        .collect();
+    let mut per: Vec<(u32, Vec<(usize, bool)>)> = Vec::new();
+    for (i, who) in wanted.into_iter().enumerate() {
         for (id, old) in who {
-            let o = parts.record(ctx, s, record, old)?;
-            made.push((id, Persistent::save(ctx, o), parts.nodes));
+            match per.iter_mut().find(|(o, _)| *o == id) {
+                Some((_, v)) => v.push((i, old)),
+                None => per.push((id, vec![(i, old)])),
+            }
         }
     }
-    queue(ctx, s, made)
+    let empty = Array::new(ctx.clone())?;
+    let mut parts: Vec<Option<Option<Parts>>> = (0..batch.records.len()).map(|_| None).collect();
+    let (mut overflow, mut woke) = (false, false);
+    let build = || -> Result<()> {
+        for (id, mut mine) in per {
+            // Of this batch an observer queues at most the newest records within the caps;
+            // the rest would be dropped at once, so they are not made.
+            let (mut n, mut nodes) = (0, 0);
+            let keep = mine
+                .iter()
+                .rev()
+                .take_while(|(i, _)| {
+                    n += 1;
+                    nodes += sizes[*i];
+                    n <= MAX_RECORDS && nodes <= MAX_RECORD_NODES
+                })
+                .count();
+            if keep < mine.len() {
+                let skipped = mine.len() - keep;
+                mine.drain(..skipped);
+                let mut m = s.mutations.borrow_mut();
+                m.dropped += skipped as u64;
+                if let Some(o) = m.list.iter_mut().find(|o| o.id == id) {
+                    overflow |= !std::mem::replace(&mut o.warned, true);
+                }
+            }
+            for (i, old) in mine {
+                if s.past_deadline() {
+                    return Err(Exception::throw_internal(
+                        ctx,
+                        "MutationObserver: out of time",
+                    ));
+                }
+                let record = &batch.records[i];
+                if parts[i].is_none() {
+                    parts[i] = Some(Parts::of(ctx, s, record, &empty)?);
+                }
+                let Some(Some(p)) = &parts[i] else { continue };
+                let bytes = record_bytes(p.nodes);
+                if !s.meter.fits(bytes) {
+                    return Err(Error::Allocation);
+                }
+                let o = p.record(ctx, s, record, old)?;
+                let queued = Queued {
+                    record: Persistent::save(ctx, o),
+                    nodes: p.nodes,
+                    bytes,
+                };
+                woke |= push(s, id, queued, &mut overflow);
+            }
+        }
+        Ok(())
+    };
+    let result = build();
+    drop(parts);
+    if overflow {
+        s.log(
+            LogLevel::Warn,
+            format!("js: MutationObserver: over {MAX_RECORDS} records or {MAX_RECORD_NODES} nodes queued; the oldest dropped"),
+        );
+    }
+    if woke
+        && !std::mem::replace(&mut s.mutations.borrow_mut().scheduled, true)
+        && let Err(e) = schedule_delivery(ctx, s)
+    {
+        s.mutations.borrow_mut().scheduled = false;
+        return Err(e);
+    }
+    result
+}
+
+/// Appends a made record to its observer's queue, dropping the oldest past the caps. Whether
+/// the observer exists.
+fn push(s: &Shared, id: u32, q: Queued, overflow: &mut bool) -> bool {
+    let bytes = q.bytes;
+    let mut over = Vec::new();
+    let found = {
+        let mut m = s.mutations.borrow_mut();
+        let Some(o) = m.list.iter_mut().find(|o| o.id == id) else {
+            return false;
+        };
+        o.nodes += q.nodes;
+        o.bytes += bytes;
+        o.queue.push_back(q);
+        let mut freed = 0;
+        let mut dropped = 0;
+        while o.queue.len() > MAX_RECORDS || o.nodes > MAX_RECORD_NODES {
+            let Some(old) = o.queue.pop_front() else {
+                break;
+            };
+            o.nodes -= old.nodes;
+            let b = old.bytes;
+            o.bytes -= b;
+            freed += b;
+            dropped += 1;
+            *overflow |= !std::mem::replace(&mut o.warned, true);
+            over.push(old);
+        }
+        m.dropped += dropped;
+        m.charged = (m.charged + bytes).saturating_sub(freed);
+        s.meter.add(bytes);
+        s.meter.sub(freed);
+        true
+    };
+    drop(over);
+    found
 }
 
 /// The observers that want `record`, by id, and whether any registration of each asked for the
@@ -696,59 +835,6 @@ impl<'js> Parts<'js> {
     }
 }
 
-/// Appends the made records to their observers' queues, drops the oldest past the caps and
-/// queues the delivery if none is.
-fn queue(
-    ctx: &Ctx,
-    s: &Rc<Shared>,
-    made: Vec<(u32, Persistent<Object<'static>>, usize)>,
-) -> Result<()> {
-    let mut over = Vec::new();
-    let mut warn = false;
-    let schedule = {
-        let mut m = s.mutations.borrow_mut();
-        let mut woke = false;
-        let mut dropped = 0u64;
-        let (mut added, mut freed) = (0usize, 0usize);
-        for (id, record, nodes) in made {
-            let Some(o) = m.list.iter_mut().find(|o| o.id == id) else {
-                continue;
-            };
-            o.queue.push_back(Queued { record, nodes });
-            o.nodes += nodes;
-            added += RECORD_BYTES;
-            woke = true;
-            while o.queue.len() > MAX_RECORDS || o.nodes > MAX_RECORD_NODES {
-                let Some(old) = o.queue.pop_front() else {
-                    break;
-                };
-                o.nodes -= old.nodes;
-                freed += RECORD_BYTES;
-                dropped += 1;
-                warn |= !std::mem::replace(&mut o.warned, true);
-                over.push(old);
-            }
-        }
-        m.dropped += dropped;
-        m.charged = (m.charged + added).saturating_sub(freed);
-        s.meter.add(added);
-        s.meter.sub(freed);
-        woke && !std::mem::replace(&mut m.scheduled, true)
-    };
-    drop(over);
-    if warn {
-        s.log(
-            LogLevel::Warn,
-            format!("js: MutationObserver: over {MAX_RECORDS} records or {MAX_RECORD_NODES} nodes queued; the oldest dropped"),
-        );
-    }
-    if schedule && let Err(e) = schedule_delivery(ctx, s) {
-        s.mutations.borrow_mut().scheduled = false;
-        return Err(e);
-    }
-    Ok(())
-}
-
 // ---- delivery ----
 
 /// Queues the microtask that delivers (the page's own `queueMicrotask` may be replaced).
@@ -760,30 +846,35 @@ fn schedule_delivery(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     Ok(())
 }
 
-/// The microtask: each observer with records, in creation order, gets one callback.
+/// The microtask: each observer with records, in creation order, gets one callback. Each
+/// takes its queue at its own turn: an observer an earlier callback disconnected gets
+/// nothing, and the records an earlier callback made are in a later observer's batch.
 fn deliver(ctx: &Ctx) -> Result<()> {
     let s = shared(ctx)?;
-    let batches = {
+    let ids: Vec<u32> = {
         let mut m = s.mutations.borrow_mut();
         m.scheduled = false;
-        let mut out = Vec::new();
-        let mut freed = 0;
-        for o in &mut m.list {
+        m.list.iter().map(|o| o.id).collect()
+    };
+    for id in ids {
+        let taken = {
+            let mut m = s.mutations.borrow_mut();
+            let Some(o) = m.list.iter_mut().find(|o| o.id == id) else {
+                continue;
+            };
             if o.queue.is_empty() {
                 continue;
             }
             let q = std::mem::take(&mut o.queue);
-            freed += q.len() * RECORD_BYTES;
+            let freed = std::mem::take(&mut o.bytes);
             o.nodes = 0;
             o.warned = false;
-            out.push((o.this.clone(), q));
-        }
-        m.charged = m.charged.saturating_sub(freed);
-        s.meter.sub(freed);
-        out
-    };
-    let mut batches = batches.into_iter();
-    while let Some((this, queue)) = batches.next() {
+            let this = o.this.clone();
+            m.charged = m.charged.saturating_sub(freed);
+            s.meter.sub(freed);
+            (this, q)
+        };
+        let (this, queue) = taken;
         let this = this.restore(ctx)?;
         let Ok(w) = Wrapper::from_value(&this) else {
             continue;
@@ -800,7 +891,6 @@ fn deliver(ctx: &Ctx) -> Result<()> {
             // Past the entry's time every further callback would be interrupted at once, and
             // the records they make would only come back: end it.
             if s.out_of_memory.get() || s.past_deadline() {
-                drop(batches);
                 abandon(&s);
                 return Ok(());
             }
@@ -814,12 +904,13 @@ fn abandon(s: &Shared) {
     let gone: Vec<_> = {
         let mut m = s.mutations.borrow_mut();
         let mut gone = Vec::new();
+        let (mut count, mut freed) = (0, 0);
         for o in &mut m.list {
             o.nodes = 0;
+            freed += std::mem::take(&mut o.bytes);
+            count += o.queue.len();
             gone.push(std::mem::take(&mut o.queue));
         }
-        let count: usize = gone.iter().map(VecDeque::len).sum();
-        let freed = count * RECORD_BYTES;
         m.dropped += count as u64;
         m.charged = m.charged.saturating_sub(freed);
         s.meter.sub(freed);
@@ -829,6 +920,15 @@ fn abandon(s: &Shared) {
 }
 
 // ---- state ----
+
+impl Drop for Mutations {
+    /// A page dropped without a reset must not leave recording on for the next one.
+    fn drop(&mut self) {
+        if self.on {
+            ACTIVE.with(|a| a.set(a.get().saturating_sub(1)));
+        }
+    }
+}
 
 impl Mutations {
     /// Drops every registration and record (the page's reset).
@@ -865,4 +965,21 @@ impl Mutations {
     pub(crate) fn charged(&self) -> usize {
         self.charged
     }
+}
+
+/// Pages on this thread with recording on (tests).
+#[cfg(test)]
+pub(crate) fn active() -> u32 {
+    ACTIVE.with(Cell::get)
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAIL_DRAIN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Makes the next drain fail as if out of memory (tests).
+#[cfg(test)]
+pub(crate) fn fail_next_drain() {
+    FAIL_DRAIN.with(|f| f.set(true));
 }
