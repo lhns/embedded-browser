@@ -46,6 +46,7 @@ use crate::{Config, LoadStatus, Rect};
 /// board ticks faster than it draws, and each resolve restyles, checks the cut and lays out.
 const FRAME_MS: f64 = 16.0;
 
+mod alarm;
 mod cut;
 mod damage;
 mod host;
