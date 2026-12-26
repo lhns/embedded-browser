@@ -2,9 +2,9 @@
 
 use blitz_dom::BaseDocument;
 
+use super::Engine;
 use super::damage::Bounds;
-use super::load::image_cost;
-use super::{Engine, lock};
+use super::measured::PageBudget;
 use crate::cost;
 use crate::dom::{self};
 use crate::phase::{Phase, timed};
@@ -83,7 +83,6 @@ impl Engine {
     /// waits for subresources (`CUT_WAIT_MS`).
     pub(super) fn fit_page(&mut self) -> bool {
         let now = self.now_ms();
-        let page_heap = self.config.limits.page_heap;
         // The page's measured bytes (ADR 0030), read once per check.
         let reading = self.measure();
         self.measured.checked = self.measured.raw;
@@ -92,7 +91,7 @@ impl Engine {
         // not fit: a check walks the tree for it.
         let over = reading.as_ref().is_some_and(|r| self.needs_cut(r));
         let connections = self.connection_charge();
-        let (Some(doc), Some(cut)) = (self.doc.as_mut(), self.cut.as_mut()) else {
+        let (Some(doc), Some(cut)) = (self.doc.as_ref(), self.cut.as_ref()) else {
             return true;
         };
         let first = !cut.styled;
@@ -106,77 +105,24 @@ impl Engine {
         {
             self.cut_walks += 1;
         }
-        // The first cut holds room back for what is still to come, so text wins: the image
-        // reserve, and what is left of the stylesheet reserve. With every subresource in, only
-        // the held images need room, up to the image reserve.
-        let idle = self.pending.is_empty() && lock(&self.queue).is_empty();
-        if idle {
-            self.css_reserve = 0;
-        }
-        let reserve = if !first {
-            self.css_reserve
-        } else if idle {
-            // Saturating: one image's cost can be `usize::MAX` (a WebP canvas past the range).
-            let held = (self.held.iter())
-                .filter_map(|(_, _, r, _)| image_cost(&r.body, &self.config.limits))
-                .fold(0usize, usize::saturating_add);
-            held.min(cost::image_reserve(self.config.limits.page_heap))
-        } else {
-            self.css_reserve + cost::image_reserve(self.config.limits.page_heap)
+        let Some(PageBudget {
+            idle,
+            mut charge,
+            js_live,
+            budget,
+            slots,
+            mut text,
+            cost,
+            spare,
+            loss,
+            alarm_rise,
+        }) = self.page_budget(first, reading.as_ref(), connections)
+        else {
+            return true;
         };
-        // Scripts (docs/js/j2-design.md, sections 2-4): what they made and wrote is charged,
-        // and a page whose scripts may run is cut with `js_heap` held back.
-        let mut charge = if self.js.phase == dom::Phase::Off && self.js.dom.roots.is_empty() {
-            0
-        } else {
-            self.js.dom.recount(doc);
-            self.js.dom.charge()
+        let (Some(doc), Some(cut)) = (self.doc.as_mut(), self.cut.as_mut()) else {
+            return true;
         };
-        let js_live = if self.js.ran { self.meter.used() } else { 0 };
-        // The scripts keep their live bytes and their slack (`DomState::claim`).
-        let js_claim = if self.js.ran {
-            self.js.dom.claim(js_live)
-        } else {
-            0
-        };
-        let fixed =
-            self.rules + self.images + reserve + self.js.reserve + js_claim + charge + connections;
-        let mut budget = page_heap.saturating_sub(fixed);
-        // Node slots: the parse's, plus those scripts' nodes took beyond it.
-        let slots = cut.nodes + self.js.dom.slab_extra;
-        // The cut search reuses this walk's text terms.
-        let (laid, mut text) = cost::layout_text(doc);
-        let cost = laid + cost::slab_cost(slots, cut.nodes, doc);
-        // `find_cut` charges the emptied slots; the spare ones are taken off its room.
-        let spare = cost::slab_spare(slots, cut.nodes);
-        // The measured check (ADR 0030): the layout must fit beside what the page holds besides
-        // it (its bytes, `under` as of the last settled reading) and the room for its paint,
-        // within `page_heap` (`measured_budget`). Bytes against bytes: the estimate's reserves
-        // and slack bind its own budget above, and are not taken a second time here. The live
-        // JS bytes count whether or not the scripts started, as in `made`: bytes the runtime
-        // holds before then are in the reading too.
-        let others = self.rules + self.images + charge + self.meter.used() + connections;
-        let measured_budget = reading
-            .as_ref()
-            .map(|r| self.measured.budget(page_heap, r, others));
-        let loss = measured_budget.is_some_and(|m| m < budget);
-        if let Some(m) = measured_budget {
-            budget = budget.min(m);
-        }
-        // Below a hard line of the board's alarm the page gives up the deficit, as if it were
-        // over its budget by as much; once, not at every check the deficit lasts through.
-        let alarm_rise = self
-            .measured
-            .alarm_cut
-            .saturating_sub(self.measured.alarm_walked);
-        if reading.is_some() && alarm_rise > 0 {
-            budget = budget.min(cost.saturating_sub(alarm_rise));
-        }
-        if let Some(r) = &reading {
-            let held = self.ledger + js_live;
-            let after = self.rules + self.images + charge + cost + js_live;
-            self.measured.before = Some((r.real, after.saturating_sub(held), self.images));
-        }
         // Room for the note a cut appends, so that the next check does not cut the note itself.
         let room = budget.saturating_sub(cost::NOTE).saturating_sub(spare);
         let js_try = first

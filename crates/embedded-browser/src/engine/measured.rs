@@ -17,9 +17,12 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-use super::Engine;
 use super::alarm::Frag;
+use super::load::image_cost;
+use super::{Engine, lock};
 use crate::alloc::HeapAlarm;
+use crate::cost;
+use crate::dom;
 
 /// Bytes outside `page_heap` that the reading includes and the estimate leaves out: the new
 /// document's own fixed part (its user-agent styles and font context; 0.40 MB for an empty page
@@ -197,6 +200,30 @@ pub(super) struct Measured {
     pub cuts: u32,
 }
 
+/// What a check holds against the page's budget, as `Engine::page_budget` leaves it.
+pub(super) struct PageBudget {
+    /// Every subresource is in: nothing is still pending or queued.
+    pub idle: bool,
+    /// The scripts' charge, as of the walk.
+    pub charge: usize,
+    /// The live JS bytes, once the scripts ran.
+    pub js_live: usize,
+    /// The bytes the layout may take: the estimate's, within the measured layer's.
+    pub budget: usize,
+    /// Node slots: the parse's, plus those scripts' nodes took beyond it.
+    pub slots: usize,
+    /// The walk's text terms, which the cut search reuses.
+    pub text: cost::TextCosts,
+    /// The layout's estimated bytes, slots included.
+    pub cost: usize,
+    /// The slots a cut leaves spare, taken off its room.
+    pub spare: usize,
+    /// Whether the measured layer bound the budget below the estimate's.
+    pub loss: bool,
+    /// What the alarm's hard line asks beyond what the last check charged.
+    pub alarm_rise: usize,
+}
+
 impl Measured {
     /// Room the cut keeps for the paint (cutting is not reversible): the largest figure two of
     /// the recent renders agree on, and the last layout's surprise (what the layout made beyond
@@ -334,6 +361,103 @@ impl Engine {
     /// it: they are not bytes yet.
     pub(super) fn made(&self) -> usize {
         self.rules + self.images + self.js.dom.laid + self.js.dom.charge() + self.meter.used()
+    }
+
+    /// The page's budget at a check (docs/m1/truncate.md, ADR 0030): the estimate's terms, then
+    /// the measured layer's, and the ledger's `before` mark for the next layout. `None` without
+    /// a document or its cut state. `first` is the first cut; `connections` the connection
+    /// charge.
+    pub(super) fn page_budget(
+        &mut self,
+        first: bool,
+        reading: Option<&Reading>,
+        connections: usize,
+    ) -> Option<PageBudget> {
+        let page_heap = self.config.limits.page_heap;
+        let (Some(doc), Some(cut)) = (self.doc.as_mut(), self.cut.as_ref()) else {
+            return None;
+        };
+        // The first cut holds room back for what is still to come, so text wins: the image
+        // reserve, and what is left of the stylesheet reserve. With every subresource in, only
+        // the held images need room, up to the image reserve.
+        let idle = self.pending.is_empty() && lock(&self.queue).is_empty();
+        if idle {
+            self.css_reserve = 0;
+        }
+        let reserve = if !first {
+            self.css_reserve
+        } else if idle {
+            // Saturating: one image's cost can be `usize::MAX` (a WebP canvas past the range).
+            let held = (self.held.iter())
+                .filter_map(|(_, _, r, _)| image_cost(&r.body, &self.config.limits))
+                .fold(0usize, usize::saturating_add);
+            held.min(cost::image_reserve(self.config.limits.page_heap))
+        } else {
+            self.css_reserve + cost::image_reserve(self.config.limits.page_heap)
+        };
+        // Scripts (docs/js/j2-design.md, sections 2-4): what they made and wrote is charged,
+        // and a page whose scripts may run is cut with `js_heap` held back.
+        let charge = if self.js.phase == dom::Phase::Off && self.js.dom.roots.is_empty() {
+            0
+        } else {
+            self.js.dom.recount(doc);
+            self.js.dom.charge()
+        };
+        let js_live = if self.js.ran { self.meter.used() } else { 0 };
+        // The scripts keep their live bytes and their slack (`DomState::claim`).
+        let js_claim = if self.js.ran {
+            self.js.dom.claim(js_live)
+        } else {
+            0
+        };
+        let fixed =
+            self.rules + self.images + reserve + self.js.reserve + js_claim + charge + connections;
+        let mut budget = page_heap.saturating_sub(fixed);
+        // Node slots: the parse's, plus those scripts' nodes took beyond it.
+        let slots = cut.nodes + self.js.dom.slab_extra;
+        // The cut search reuses this walk's text terms.
+        let (laid, text) = cost::layout_text(doc);
+        let cost = laid + cost::slab_cost(slots, cut.nodes, doc);
+        // `find_cut` charges the emptied slots; the spare ones are taken off its room.
+        let spare = cost::slab_spare(slots, cut.nodes);
+        // The measured check (ADR 0030): the layout must fit beside what the page holds besides
+        // it (its bytes, `under` as of the last settled reading) and the room for its paint,
+        // within `page_heap` (`measured_budget`). Bytes against bytes: the estimate's reserves
+        // and slack bind its own budget above, and are not taken a second time here. The live
+        // JS bytes count whether or not the scripts started, as in `made`: bytes the runtime
+        // holds before then are in the reading too.
+        let others = self.rules + self.images + charge + self.meter.used() + connections;
+        let measured_budget = reading.map(|r| self.measured.budget(page_heap, r, others));
+        let loss = measured_budget.is_some_and(|m| m < budget);
+        if let Some(m) = measured_budget {
+            budget = budget.min(m);
+        }
+        // Below a hard line of the board's alarm the page gives up the deficit, as if it were
+        // over its budget by as much; once, not at every check the deficit lasts through.
+        let alarm_rise = self
+            .measured
+            .alarm_cut
+            .saturating_sub(self.measured.alarm_walked);
+        if reading.is_some() && alarm_rise > 0 {
+            budget = budget.min(cost.saturating_sub(alarm_rise));
+        }
+        if let Some(r) = reading {
+            let held = self.ledger + js_live;
+            let after = self.rules + self.images + charge + cost + js_live;
+            self.measured.before = Some((r.real, after.saturating_sub(held), self.images));
+        }
+        Some(PageBudget {
+            idle,
+            charge,
+            js_live,
+            budget,
+            slots,
+            text,
+            cost,
+            spare,
+            loss,
+            alarm_rise,
+        })
     }
 
     /// The reading's own bytes: the count, less what holders report and the bytes outside the
