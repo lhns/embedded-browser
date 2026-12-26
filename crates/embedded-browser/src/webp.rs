@@ -1,7 +1,10 @@
-//! WebP in the core (roadmap `eng-webp-images`): the header for the caps and the charge, and the
-//! decode to the RGBA pixels Blitz takes through `NetHandler::pixels`, as for JPEG (ADR 0014).
-//! `image-webp` decodes only at full size, so a WebP is shown whole or as a placeholder; an
-//! animated one shows its first frame, like a GIF.
+//! WebP in the core (roadmap `eng-webp-images`, `eng-webp-shrink-decode`): the header for the
+//! caps and the charge, and the decode to the RGBA pixels Blitz takes through
+//! `NetHandler::pixels`, as for JPEG (ADR 0014). A still lossy WebP decodes macroblock row by row
+//! through our `image-webp` fork (ADR 0031) and is box-filtered to 1/2, 1/4 or 1/8 as the rows
+//! come, so a large one holds its output and a strip, not the whole picture. Lossless and
+//! animated ones decode whole (lossless back-references reach any earlier pixel), then shrink;
+//! an animated one shows its first frame, like a GIF.
 //!
 //! The header comes from our own walk of the RIFF chunks, not from the decoder, and refuses
 //! (no header: a placeholder) what the decoder would allocate for unchecked:
@@ -11,6 +14,7 @@
 
 use std::io::Cursor;
 
+use crate::shrink::Shrink;
 use crate::webp_lossless;
 
 /// What the chunks say, enough to bound the decode's memory.
@@ -45,44 +49,77 @@ impl Header {
         u64::from(self.width) * u64::from(self.height)
     }
 
-    /// Heap the decode peaks at, besides the encoded bytes, from `image-webp` 0.2's allocations:
-    /// our RGBA output, and the decoder's buffers live at the same time. Animated: the canvas
-    /// and the first frame's own buffers. A counting allocator checks it (`image_tests`).
-    pub fn decode_peak(&self) -> usize {
+    /// The output size at 1/`div` (1, 2, 4 or 8), rounded up as JPEG's.
+    pub fn scaled(&self, div: u32) -> (u32, u32) {
+        (self.width.div_ceil(div), self.height.div_ceil(div))
+    }
+
+    /// A still lossy image decodes row by row (`decode_scaled`); anything else whole.
+    pub fn streams(&self) -> bool {
+        self.frame.lossy && !self.animated
+    }
+
+    /// The largest picture the decode holds at 1/`div`, for the pixel cap: the output if the
+    /// image streams without an alpha plane; else the full size, which the decode (or the
+    /// alpha plane) holds whatever the output.
+    pub fn held_pixels(&self, div: u32) -> u64 {
+        if self.streams() && !self.frame.alph {
+            let (w, h) = self.scaled(div);
+            u64::from(w) * u64::from(h)
+        } else {
+            self.pixels()
+        }
+    }
+
+    /// Heap the decode at 1/`div` peaks at, besides the encoded bytes, from `image-webp`'s
+    /// allocations (0.2.5 and our fork, ADR 0031): our RGBA output and the decoder's buffers live
+    /// at the same time. A counting allocator checks it (`image_tests`).
+    pub fn decode_peak(&self, div: u32) -> usize {
         // In u64: a canvas can be 2^24 pixels a side, and the targets are 32-bit.
         let px = self.pixels();
         let frame = &self.frame;
         let fpx = u64::from(frame.width) * u64::from(frame.height);
-        // A lossy frame: Y, U and V planes padded to 16 x 16 macroblocks (384 B each), the
-        // macroblock modes (with growth room), and the copied partitions.
-        let mbs = u64::from(frame.width.div_ceil(16)) * u64::from(frame.height.div_ceil(16));
-        let planes = 432 * mbs + frame.data as u64;
+        let (ow, oh) = self.scaled(div);
+        // The output, and the box filter's sums of an output row (4 x u32 per pixel).
+        let out = 4 * u64::from(ow) * u64::from(oh) + 16 * u64::from(ow);
         // An alpha plane (1 B per pixel), charged as if decoded through a lossless RGBA image
         // (compressed), whichever ALPH chunk the decoder reads.
         let alpha = if frame.alph { 5 * fpx } else { 0 };
-        let decode = if self.animated {
-            // The canvas (RGBA), then the frame: RGB, or RGBA with or without an alpha plane
-            // (decoded first, then held).
-            let frame_peak = match (frame.lossy, frame.alph) {
-                (true, false) => 3 * fpx + planes,
-                (true, true) => (4 * fpx + planes + fpx).max(alpha),
-                (false, _) => 4 * fpx,
-            };
-            4 * px + frame_peak
-        } else if frame.lossy {
-            // The planes stay while the alpha plane is decoded.
-            planes + alpha
-        } else if self.alpha {
-            0
+        let mbw = u64::from(frame.width.div_ceil(16));
+        let total = if self.streams() {
+            // Row by row: two macroblock rows of Y, U and V (768 B per macroblock column), the
+            // borders and modes above (128 B), a strip of 16 rows, and the partitions: the last
+            // one is read into a growing buffer (up to twice its size), then copied. The alpha plane is decoded first, then held.
+            let bpp = if frame.alph { 4 } else { 3 };
+            let rows = 896 * mbw + 16 * bpp * u64::from(frame.width) + 3 * frame.data as u64;
+            let plane = if frame.alph { fpx } else { 0 };
+            out.saturating_add((alpha.saturating_add(frame.heap)).max(plane + rows))
         } else {
-            // Lossless without alpha decodes to RGBA, then copies RGB out.
-            4 * px
+            // Whole, into a full-size RGBA image, then shrunk into the output and freed.
+            let whole = if self.animated {
+                // The canvas (RGBA), then the frame: RGB, or RGBA with or without an alpha
+                // plane (decoded first, then held). A lossy frame: Y, U and V planes padded to
+                // 16 x 16 macroblocks (384 B each), the macroblock modes (with growth room),
+                // and the copied partitions.
+                let planes = 432 * mbw * u64::from(frame.height.div_ceil(16)) + frame.data as u64;
+                let frame_peak = match (frame.lossy, frame.alph) {
+                    (true, false) => 3 * fpx + planes,
+                    (true, true) => (4 * fpx + planes + fpx).max(alpha),
+                    (false, _) => 4 * fpx,
+                };
+                4 * px + frame_peak
+            } else if self.alpha {
+                0
+            } else {
+                // Lossless without alpha decodes to RGBA, then copies RGB out.
+                4 * px
+            };
+            // The decoder's tables and sub-images go before the shrink.
+            let shrink = if div > 1 { out } else { 0 };
+            (4 * px).saturating_add(whole.saturating_add(frame.heap).max(shrink))
         };
-        // Fixed parts: the decoder; a lossless stream's tables and sub-images.
-        let total = (4 * px)
-            .saturating_add(decode)
-            .saturating_add(frame.heap)
-            .saturating_add(16_384);
+        // Fixed parts: the decoder.
+        let total = total.saturating_add(16_384);
         usize::try_from(total).unwrap_or(usize::MAX)
     }
 }
@@ -374,19 +411,69 @@ pub(crate) fn header_within(bytes: &[u8], max_pixels: u64) -> Option<Header> {
     (header.width > 0 && header.height > 0).then_some(header)
 }
 
-/// Decode at full size into RGBA8: the first frame of an animation. The output is allocated
-/// once at its final size: an RGB image is decoded into its front and expanded in place.
-pub(crate) fn decode(bytes: &[u8], header: &Header) -> Result<Vec<u8>, String> {
-    let err = |e: image_webp::DecodingError| format!("WebP: {e}");
-    let mut decoder = image_webp::WebPDecoder::new(Cursor::new(bytes)).map_err(err)?;
+/// Decode at 1/`div` into RGBA8. A still lossy image streams: its rows go through the box
+/// filter as the decoder finishes them. Anything else decodes whole, then shrinks.
+pub(crate) fn decode_scaled(bytes: &[u8], header: &Header, div: u32) -> Result<Vec<u8>, String> {
+    if !header.streams() {
+        let full = decode(bytes, header)?;
+        if div == 1 {
+            return Ok(full);
+        }
+        let mut shrink = Shrink::new(header.width, header.height, div);
+        full.chunks_exact(4 * header.width as usize)
+            .for_each(|row| push(&mut shrink, row, 4));
+        return shrink
+            .finish()
+            .map(|(_, rgba)| rgba)
+            .map_err(|e| format!("WebP: {e}"));
+    }
+    let mut decoder = decoder(bytes, header)?;
+    let bpp = if header.alpha { 4 } else { 3 };
+    let mut shrink = Shrink::new(header.width, header.height, div);
+    decoder
+        .read_image_rows(|_, rows| {
+            rows.chunks_exact(bpp * header.width as usize)
+                .for_each(|row| push(&mut shrink, row, bpp));
+        })
+        .map_err(|e| format!("WebP: {e}"))?;
+    shrink
+        .finish()
+        .map(|(_, rgba)| rgba)
+        .map_err(|_| "WebP: rows missing".into())
+}
+
+/// One row of RGB (`bpp` 3) or RGBA (4) pixels into the box filter.
+fn push(shrink: &mut Shrink, row: &[u8], bpp: usize) {
+    shrink.push(|x| {
+        let p = &row[bpp * x..bpp * x + bpp];
+        [p[0], p[1], p[2], if bpp == 4 { p[3] } else { 255 }]
+    });
+}
+
+/// The decoder, once its view of the file agrees with our header.
+fn decoder<'a>(
+    bytes: &'a [u8],
+    header: &Header,
+) -> Result<image_webp::WebPDecoder<Cursor<&'a [u8]>>, String> {
+    let decoder =
+        image_webp::WebPDecoder::new(Cursor::new(bytes)).map_err(|e| format!("WebP: {e}"))?;
     let (w, h) = decoder.dimensions();
-    let px = w as usize * h as usize;
     if (w, h) != (header.width, header.height) || decoder.has_alpha() != header.alpha {
         return Err(format!("WebP: {w} x {h} does not match its header"));
     }
+    Ok(decoder)
+}
+
+/// Decode at full size into RGBA8: the first frame of an animation. The output is allocated
+/// once at its final size: an RGB image is decoded into its front and expanded in place.
+fn decode(bytes: &[u8], header: &Header) -> Result<Vec<u8>, String> {
+    let mut decoder = decoder(bytes, header)?;
+    let px = header.pixels() as usize;
     let mut out = vec![0; 4 * px];
     let channels = if header.alpha { 4 } else { 3 };
-    decoder.read_image(&mut out[..channels * px]).map_err(err)?;
+    decoder
+        .read_image(&mut out[..channels * px])
+        .map_err(|e| format!("WebP: {e}"))?;
     drop(decoder);
     if channels == 3 {
         // Back to front, each pixel's source lies at or before its destination.

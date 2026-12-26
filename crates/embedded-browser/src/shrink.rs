@@ -1,6 +1,6 @@
-//! A box filter that shrinks an image by an integer divisor as its rows arrive, for PNG and GIF
-//! decodes over the pixel cap or the ledger (roadmap `eng-image-png-gif-scaled`). It holds the
-//! output and one row of sums, never the source image.
+//! A box filter that shrinks an image by an integer divisor as its rows arrive, for PNG, GIF
+//! and WebP decodes over the pixel cap or the ledger (roadmap `eng-image-png-gif-scaled`,
+//! ADR 0031). It holds the output and one row of sums, never the source image.
 
 /// Shrinks a `width` x `height` RGBA8 image by `div` on both axes, rounding the output size up
 /// as JPEG's DCT scaling does: each output pixel averages a `div` x `div` cell (fewer pixels at
@@ -41,9 +41,18 @@ impl Shrink {
         )
     }
 
-    /// Adds the next source row, whose pixel `x` is `pixel(x)`.
+    /// Adds the next source row, whose pixel `x` is `pixel(x)`. Rows past the height are
+    /// dropped.
     pub fn push(&mut self, pixel: impl Fn(usize) -> [u8; 4]) {
         if self.row >= self.height {
+            return;
+        }
+        if self.div == 1 {
+            // Full size: a copy, transparent pixels' colour included.
+            for x in 0..self.width {
+                self.out.extend_from_slice(&pixel(x));
+            }
+            self.row += 1;
             return;
         }
         for (cell, sum) in self.sums.iter_mut().enumerate() {

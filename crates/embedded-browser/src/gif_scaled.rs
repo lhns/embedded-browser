@@ -31,7 +31,7 @@ impl Header {
         u64::from(self.width) * u64::from(self.height)
     }
 
-    fn frame_pixels(&self) -> u64 {
+    pub fn frame_pixels(&self) -> u64 {
         u64::from(self.frame[2]) * u64::from(self.frame[3])
     }
 

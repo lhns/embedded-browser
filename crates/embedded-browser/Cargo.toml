@@ -82,6 +82,7 @@ jpeg-decoder = { version = "0.3", default-features = false }
 # Feature `svg`: SVG files are read as Blitz reads them (the version usvg uses) before Blitz gets
 # them: SVGZ within `image_bytes`, an XML node limit (src/svg_check.rs).
 roxmltree = { version = "0.21", optional = true }
-# WebP, lossy and lossless, decoded in the core like JPEG (src/webp.rs). Pure Rust; no scaled
-# decode, so a WebP is shown at full size or as a placeholder.
+# WebP, lossy and lossless, decoded in the core like JPEG (src/webp.rs). Pure Rust. Our fork
+# (root [patch.crates-io], ADR 0031) decodes lossy WebPs row by row, so they shrink as they
+# decode; lossless and animated ones decode whole, then shrink.
 image-webp = "=0.2.5"

@@ -268,8 +268,8 @@ pub(crate) fn photo_big_page() -> PathBuf {
 
 /// A WebP page, the shape of a news front page (roadmap `eng-webp-images`): a lossy hero at the
 /// P4's pixel cap, two lossless pictures with alpha, a strip of 640 x 360 lossy pictures, and the
-/// committed lossy-with-alpha badge and animation (testpages/webp). WebP decodes at full size
-/// only, so what the ledger has no room for is a placeholder. Written by `image-webp`'s
+/// committed lossy-with-alpha badge and animation (testpages/webp). A lossy WebP the ledger has
+/// no room for is decoded scaled (ADR 0031); the others are placeholders. Written by `image-webp`'s
 /// encoder under `target/`, not committed.
 pub(crate) fn webp_page() -> PathBuf {
     let dir = PathBuf::from("target/heap-cap-webp");
