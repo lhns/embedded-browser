@@ -303,7 +303,8 @@ impl Measured {
     }
 
     /// The layout's budget by the measured bytes: the layout, the page's other made terms
-    /// (`others`: rules, images, the script charge, the live JS bytes, the connections), what
+    /// (`others`: rules, images, the script charge, the live JS bytes as `made` has them, the
+    /// connections), what
     /// the estimate misses (`eff − made`, as of the last settled reading; negative when it
     /// over-charges, which then holds the paint) and the paint's room, within `page_heap`.
     /// Bytes against bytes: the estimate's reserves, slack and claim, which are not bytes yet,
