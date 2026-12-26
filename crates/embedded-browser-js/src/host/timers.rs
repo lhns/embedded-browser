@@ -1,8 +1,17 @@
-//! Script timers on the engine clock (docs/js/j2-design.md, section 6): engine-free, so a
-//! Rust engine would keep it. At most [`MAX_TIMERS`]; a linear scan finds the next one, which
+//! Script timers on the engine clock (docs/js/j2-design.md, section 6): [`Timers`] is
+//! engine-free, so a Rust engine would keep it; the bindings of `setTimeout` and the others
+//! at the end of the file are QuickJS's. At most [`MAX_TIMERS`]; a linear scan finds the next one, which
 //! at that size is cheaper than a heap with tombstones for cleared timers.
 
 use std::collections::HashMap;
+
+use embedded_browser::LogLevel;
+use rquickjs::function::Args;
+use rquickjs::{Array, Ctx, Function, Persistent, Result, Value};
+
+use super::Shared;
+use super::bind::{shared, undefined};
+use super::table::{self, Argv};
 
 /// Timers per page; past it `setTimeout` returns 0 (section 4).
 pub const MAX_TIMERS: usize = 256;
@@ -138,6 +147,100 @@ impl<T> Timers<T> {
 pub enum Fired<'a, T> {
     Once { nesting: u32, payload: T },
     Repeat(Due<'a, T>),
+}
+
+// ---- timers ----
+
+pub(super) fn set_timeout<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    add_timer(ctx, args, false)
+}
+
+pub(super) fn set_interval<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    add_timer(ctx, args, true)
+}
+
+pub(crate) fn clear_timer<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    if let Some(id) = args.number(0)? {
+        shared(ctx)?.timers.borrow_mut().clear(id as u32);
+    }
+    undefined(ctx)
+}
+
+fn add_timer<'js>(ctx: &Ctx<'js>, args: &Argv<'_, 'js>, repeat: bool) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let callback = args.get(0);
+    let Some(f) = callback.as_function() else {
+        s.log(
+            LogLevel::Warn,
+            "js: a timer with a string instead of a function is not supported".into(),
+        );
+        return Ok(Value::new_int(ctx.clone(), 0));
+    };
+    let entry = Array::new(ctx.clone())?;
+    table::put_item(&entry, 0, f.clone().into_value())?;
+    for i in 2..args.len() {
+        table::put_item(&entry, i - 1, args.get(i))?;
+    }
+    schedule(ctx, &s, entry, args.number(1)?.unwrap_or(0.0), repeat)
+}
+
+/// `requestAnimationFrame(callback)`: a timer of 16 ms.
+pub(crate) fn request_frame<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let entry = Array::new(ctx.clone())?;
+    table::put_item(&entry, 0, args.get(0))?;
+    schedule(ctx, &*shared(ctx)?, entry, 16.0, false)
+}
+
+pub(crate) fn schedule<'js>(
+    ctx: &Ctx<'js>,
+    s: &Shared,
+    entry: Array<'js>,
+    delay: f64,
+    repeat: bool,
+) -> Result<Value<'js>> {
+    let id = s.timers.borrow_mut().add(
+        s.now.get(),
+        delay,
+        repeat,
+        s.nesting.get(),
+        Persistent::save(ctx, entry),
+    );
+    let id = id.unwrap_or_else(|| {
+        s.log(
+            LogLevel::Warn,
+            format!("js: timer refused: {} already", super::timers::MAX_TIMERS),
+        );
+        0
+    });
+    Ok(Value::new_number(ctx.clone(), id.into()))
+}
+
+/// Runs a timer's `[callback, ...arguments]` with the window as `this`.
+pub(crate) fn call_timer(ctx: &Ctx, entry: Persistent<Array<'static>>) -> Result<()> {
+    let entry = entry.restore(ctx)?;
+    let f: Function = entry.get(0)?;
+    let mut args = Args::new(ctx.clone(), entry.len().saturating_sub(1));
+    args.this(ctx.globals())?;
+    for i in 1..entry.len() {
+        args.push_arg(entry.get::<Value>(i)?)?;
+    }
+    f.call_arg::<Value>(args).map(drop)
 }
 
 #[cfg(test)]

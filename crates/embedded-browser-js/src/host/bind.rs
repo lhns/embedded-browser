@@ -12,9 +12,7 @@ use std::any::Any;
 use std::rc::Rc;
 use std::time::Instant;
 
-use embedded_browser::{Dom, DomError, HostCx, LogLevel, NodeHandle, NodeKind};
-use rquickjs::function::Args;
-use rquickjs::prelude::Coerced;
+use embedded_browser::{Dom, DomError, HostCx, NodeHandle, NodeKind};
 use rquickjs::{
     Array, Class, Ctx, Exception, Function, JsLifetime, Object, Persistent, Result, Value,
 };
@@ -24,9 +22,11 @@ use super::dom_api as api;
 use super::events as ev;
 use super::node::{self, NodeObj, Wrapper};
 use super::stubs;
-use super::table::{self, Argv, Iface, Member, Method, Read, Stub, Write};
+use super::table::{self, Iface, Member, Method, Read, Stub, Write};
+pub(crate) use super::timers::{call_timer, clear_timer, request_frame, schedule};
+use super::timers::{set_interval, set_timeout};
 use super::views;
-use super::web;
+use super::web::{self, console_debug, console_error, console_info, console_warn};
 
 pub(crate) use super::node::DomState;
 
@@ -104,7 +104,7 @@ pub(crate) enum Keep {
     ComputedMethods,
     /// The `location` object.
     Location,
-    /// The performance timeline's marks and measures (`window.rs`).
+    /// The performance timeline's marks and measures (`perf.rs`).
     PerfEntries,
     /// `window.name` once set.
     WindowName,
@@ -1472,151 +1472,6 @@ fn document<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let doc = cx(ctx, &s, |cx| cx.dom.document())?;
     wrap(ctx, &s, Some(doc))
-}
-
-// ---- timers ----
-
-fn set_timeout<'js>(
-    ctx: &Ctx<'js>,
-    _this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    add_timer(ctx, args, false)
-}
-
-fn set_interval<'js>(
-    ctx: &Ctx<'js>,
-    _this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    add_timer(ctx, args, true)
-}
-
-pub(crate) fn clear_timer<'js>(
-    ctx: &Ctx<'js>,
-    _this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    if let Some(id) = args.number(0)? {
-        shared(ctx)?.timers.borrow_mut().clear(id as u32);
-    }
-    undefined(ctx)
-}
-
-fn add_timer<'js>(ctx: &Ctx<'js>, args: &Argv<'_, 'js>, repeat: bool) -> Result<Value<'js>> {
-    let s = shared(ctx)?;
-    let callback = args.get(0);
-    let Some(f) = callback.as_function() else {
-        s.log(
-            LogLevel::Warn,
-            "js: a timer with a string instead of a function is not supported".into(),
-        );
-        return Ok(Value::new_int(ctx.clone(), 0));
-    };
-    let entry = Array::new(ctx.clone())?;
-    table::put_item(&entry, 0, f.clone().into_value())?;
-    for i in 2..args.len() {
-        table::put_item(&entry, i - 1, args.get(i))?;
-    }
-    schedule(ctx, &s, entry, args.number(1)?.unwrap_or(0.0), repeat)
-}
-
-/// `requestAnimationFrame(callback)`: a timer of 16 ms.
-pub(crate) fn request_frame<'js>(
-    ctx: &Ctx<'js>,
-    _this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let entry = Array::new(ctx.clone())?;
-    table::put_item(&entry, 0, args.get(0))?;
-    schedule(ctx, &*shared(ctx)?, entry, 16.0, false)
-}
-
-pub(crate) fn schedule<'js>(
-    ctx: &Ctx<'js>,
-    s: &Shared,
-    entry: Array<'js>,
-    delay: f64,
-    repeat: bool,
-) -> Result<Value<'js>> {
-    let id = s.timers.borrow_mut().add(
-        s.now.get(),
-        delay,
-        repeat,
-        s.nesting.get(),
-        Persistent::save(ctx, entry),
-    );
-    let id = id.unwrap_or_else(|| {
-        s.log(
-            LogLevel::Warn,
-            format!("js: timer refused: {} already", super::timers::MAX_TIMERS),
-        );
-        0
-    });
-    Ok(Value::new_number(ctx.clone(), id.into()))
-}
-
-/// Runs a timer's `[callback, ...arguments]` with the window as `this`.
-pub(crate) fn call_timer(ctx: &Ctx, entry: Persistent<Array<'static>>) -> Result<()> {
-    let entry = entry.restore(ctx)?;
-    let f: Function = entry.get(0)?;
-    let mut args = Args::new(ctx.clone(), entry.len().saturating_sub(1));
-    args.this(ctx.globals())?;
-    for i in 1..entry.len() {
-        args.push_arg(entry.get::<Value>(i)?)?;
-    }
-    f.call_arg::<Value>(args).map(drop)
-}
-
-// ---- console ----
-
-fn console<'js>(ctx: &Ctx<'js>, level: LogLevel, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
-    let text: Vec<String> = (0..args.len()).map(|i| to_text(&args.get(i))).collect();
-    shared(ctx)?.log(level, text.join(" "));
-    undefined(ctx)
-}
-
-fn console_info<'js>(
-    ctx: &Ctx<'js>,
-    _this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    console(ctx, LogLevel::Info, args)
-}
-
-fn console_debug<'js>(
-    ctx: &Ctx<'js>,
-    _this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    console(ctx, LogLevel::Debug, args)
-}
-
-fn console_warn<'js>(
-    ctx: &Ctx<'js>,
-    _this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    console(ctx, LogLevel::Warn, args)
-}
-
-fn console_error<'js>(
-    ctx: &Ctx<'js>,
-    _this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    console(ctx, LogLevel::Error, args)
-}
-
-/// A console argument as text.
-fn to_text(v: &Value) -> String {
-    if let Some(s) = v.as_string() {
-        return s.to_string().unwrap_or_default();
-    }
-    match v.get::<Coerced<String>>() {
-        Ok(s) => s.0,
-        Err(_) => format!("[{}]", v.type_name()),
-    }
 }
 
 impl Shared {
