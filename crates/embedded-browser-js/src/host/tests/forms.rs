@@ -230,3 +230,95 @@ fn the_accessors_a_form_guard_reads_are_reachable_along_the_prototype_chains() {
     );
     assert_eq!(got, [""]);
 }
+
+const CLICK_LOG: &str = "<script>
+  const log = e => console.log(e.type, e.target.id);
+  document.addEventListener('click', log); document.addEventListener('submit', log);
+</script>";
+
+#[test]
+fn click_on_a_disabled_control_does_nothing() {
+    let mut p = Page::open(&format!(
+        "<form id=f action=/two><input name=q value=1>
+           <button id=b disabled>b</button>
+           <input id=i disabled type=checkbox>
+           <fieldset disabled>
+             <legend><button id=inleg>l</button></legend>
+             <button id=fs>f</button>
+             <fieldset><button id=deep>d</button></fieldset>
+             <legend><button id=second>s</button></legend>
+           </fieldset>
+           <button id=ok>ok</button></form>{CLICK_LOG}"
+    ));
+    let got = p.run(
+        "for (const id of ['b', 'i', 'fs', 'deep', 'second'])
+           document.getElementById(id).click();
+         console.log('done');",
+    );
+    assert_eq!(got, ["done"], "{:?}", p.lines());
+    p.settle();
+    assert_eq!(p.b.url(), Some(URL));
+    // The first legend's controls and enabled ones still click and submit.
+    let got = p.run("document.getElementById('inleg').click()");
+    assert_eq!(got, ["click inleg", "submit f"]);
+}
+
+#[test]
+fn a_click_in_progress_makes_a_nested_click_of_the_same_element_a_no_op() {
+    let mut p = Page::open(
+        "<button id=a type=button>a</button><button id=b type=button>b</button>
+         <script>
+           const [a, b] = ['a', 'b'].map(id => document.getElementById(id));
+           let n = 0;
+           a.addEventListener('click', () => { n++; a.click(); b.click(); });
+           b.addEventListener('click', () => console.log('b clicked'));
+         </script>",
+    );
+    let got = p.run("a.click(); console.log('n', n); a.click(); console.log('n', n)");
+    // `a.click()` inside its own handler does nothing; another element's click goes through;
+    // the flag is gone afterwards.
+    assert_eq!(got, ["b clicked", "n 1", "b clicked", "n 2"]);
+}
+
+#[test]
+fn a_submit_the_user_made_blocks_a_nested_request_submit() {
+    let config = Config {
+        keyboard: false,
+        ..Config::default()
+    };
+    let mut p = Page::with_config(
+        "<body style='margin:0'><form id=f action=/two>
+           <button id=b style='display:block;width:200px;height:40px'>go</button></form>
+         <script>
+           const f = document.getElementById('f'); let n = 0;
+           f.addEventListener('submit', e => { n++; f.requestSubmit(); console.log('submit', n); e.preventDefault(); });
+         </script></body>",
+        HostOptions::default(),
+        config,
+    );
+    p.tap(10, 20);
+    assert_eq!(p.info(), ["submit 1"], "{:?}", p.lines());
+    // The flag was cleared with the dispatch.
+    let got = p.run("f.requestSubmit()");
+    assert_eq!(got, ["submit 2"]);
+}
+
+#[test]
+fn range_is_not_a_global_since_none_can_be_made() {
+    let mut p = Page::open("<p>x</p><script>0</script>");
+    let got =
+        p.run("console.log(typeof Range, typeof document.createRange, typeof globalThis.Range)");
+    assert_eq!(got, ["undefined undefined undefined"]);
+}
+
+#[test]
+fn a_keydown_handler_that_navigates_survives_the_enter_submit_bookkeeping() {
+    let mut p = form_page(false);
+    p.run(
+        "q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); location.href = '/two'; } })",
+    );
+    p.tap(10, 20);
+    p.b.key(Key::Enter);
+    p.settle();
+    assert_eq!(p.b.url(), Some("http://dev.local/two"));
+}

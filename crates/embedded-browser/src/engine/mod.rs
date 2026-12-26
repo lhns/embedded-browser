@@ -78,32 +78,77 @@ impl NetProvider for QueueNet {
     }
 }
 
+/// The navigation the page or the user asked for, until the engine runs it. One slot, and
+/// the newest request wins (the last navigation of a script is the one that happens); so a
+/// script that submits in a loop (`for (;;) form.submit()`) holds one, not millions.
+#[derive(Default)]
+pub(crate) struct NavQueue {
+    entry: Option<(NavigationOptions, bool)>,
+    /// The script's entry the user's newer one replaced (Blitz queues its own after a keydown
+    /// handler ran): [`clear_user`](Self::clear_user) brings it back.
+    shadowed: Option<NavigationOptions>,
+    /// A host call is running: what is queued meanwhile is the page's doing.
+    in_script: bool,
+}
+
+impl NavQueue {
+    fn push(&mut self, options: NavigationOptions) {
+        let old = self.entry.replace((options, self.in_script));
+        self.shadowed = old
+            .filter(|&(_, scripted)| scripted && !self.in_script)
+            .map(|e| e.0);
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.entry = None;
+        self.shadowed = None;
+    }
+
+    /// Drops what the engine's own input queued (Blitz's implicit submit), keeping the page's.
+    pub(crate) fn clear_user(&mut self) {
+        if let Some((_, false)) = self.entry {
+            self.entry = self.shadowed.take().map(|o| (o, true));
+        }
+        self.shadowed = None;
+    }
+
+    /// The queued navigation, and whether a script asked for it (so the page is its
+    /// initiator).
+    fn take(&mut self) -> Option<(NavigationOptions, bool)> {
+        self.shadowed = None;
+        self.entry.take()
+    }
+
+    /// `location.href = url`, from the host: the same slot as a script's form submit.
+    pub(crate) fn go(&mut self, url: url::Url) {
+        self.shadowed = None;
+        self.entry = Some((NavigationOptions::new(url, None, 0), true));
+    }
+}
+
 /// Blitz's side of link clicks and form submits: queue only; the engine navigates through
-/// the [`Net`] once event dispatch is over. The engine takes the first, so only the first is
-/// kept: a script that submits in a loop (`for (;;) form.submit()`) holds one, not millions.
-struct QueueNav(Arc<Mutex<Vec<NavigationOptions>>>);
+/// the [`Net`] once event dispatch is over.
+struct QueueNav(Arc<Mutex<NavQueue>>);
 
 impl NavigationProvider for QueueNav {
     fn navigate_to(&self, options: NavigationOptions) {
-        let mut queue = lock(&self.0);
-        if queue.is_empty() {
-            queue.push(options);
-        }
+        lock(&self.0).push(options);
     }
 }
 
 #[cfg(test)]
 #[test]
-fn the_navigation_queue_keeps_the_first_only() {
-    let q = Arc::new(Mutex::new(Vec::new()));
+fn the_navigation_queue_keeps_the_newest_only() {
+    let q = Arc::new(Mutex::new(NavQueue::default()));
     let nav = QueueNav(q.clone());
     for i in 0..10_000 {
         let url = url::Url::parse(&format!("http://t/{i}")).unwrap();
         nav.navigate_to(NavigationOptions::new(url, None, 0));
     }
-    let q = lock(&q);
-    assert_eq!(q.len(), 1);
-    assert_eq!(q[0].url.as_str(), "http://t/0");
+    let (options, scripted) = lock(&q).take().unwrap();
+    assert_eq!(options.url.as_str(), "http://t/9999");
+    assert!(!scripted);
+    assert!(lock(&q).take().is_none());
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -146,7 +191,7 @@ pub(crate) struct Engine {
     forward: Vec<String>,
     /// `title()` of the shown document, until the next tick that changes something.
     title: std::cell::RefCell<Option<Option<String>>>,
-    nav: Arc<Mutex<Vec<NavigationOptions>>>,
+    nav: Arc<Mutex<NavQueue>>,
     touch: Option<Touch>,
     fling: Option<Fling>,
     /// The scroll row the panel shows after the last render.

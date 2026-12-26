@@ -395,16 +395,6 @@ pub(crate) const MEMBERS: &[Member] = &[
         c"previousElementSibling",
         Read::Node(|d, n| super::dom_api::element_sibling(d, n, false)),
     ),
-    // ---- Range: the collapsed range at the document's start (none exists) ----
-    Member::get(On::Range, c"startContainer", Read::Js(document_value)),
-    Member::get(On::Range, c"endContainer", Read::Js(document_value)),
-    Member::get(
-        On::Range,
-        c"commonAncestorContainer",
-        Read::Js(document_value),
-    ),
-    Member::get(On::Range, c"startOffset", Read::Js(zero)),
-    Member::get(On::Range, c"endOffset", Read::Js(zero)),
     // ---- `composed` and `composedPath` without the engine's shadow DOM: events never leave a
     // shadow root there, none exists ----
     #[cfg(not(feature = "js-shadow-dom"))]
@@ -476,14 +466,6 @@ fn empty_path<'js>(
     _args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     Ok(rquickjs::Array::new(ctx.clone())?.into_value())
-}
-
-fn document_value<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
-    ctx.globals().get("document")
-}
-
-fn zero<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
-    Ok(Value::new_int(ctx.clone(), 0))
 }
 
 fn node_name(d: &dyn Dom, n: NodeHandle) -> String {

@@ -1,14 +1,14 @@
 //! Scripts: the host calls, their per-tick time budget and what they charge to the page
 //! budget (docs/js/j2-design.md).
 
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use blitz_dom::{BaseDocument, NodeId};
-use blitz_traits::navigation::NavigationOptions;
 
 use super::input::{path_of, synthetic};
 use super::load::decode_data_url;
-use super::{Engine, Queue, lock};
+use super::{Engine, NavQueue, Queue, lock};
 use crate::cost;
 use crate::dom::{self, DomFacade, HostIo, JsPage};
 use crate::events::{DomEvent, EventKind, NodeHandle};
@@ -23,6 +23,7 @@ pub(super) struct HostEnv<'a, H> {
     pub(super) net: &'a mut dyn EngineNet,
     pub(super) logs: &'a mut Vec<LogLine>,
     pub(super) loads: &'a Queue,
+    pub(super) nav: &'a Arc<Mutex<NavQueue>>,
     pub(super) meter: &'a JsMeter,
     pub(super) now_ms: u64,
     pub(super) room: usize,
@@ -55,7 +56,8 @@ impl<H: ScriptHost> HostEnv<'_, H> {
             scripts: &mut js.host_scripts,
             page: &js.url,
             script_bytes: self.script_bytes,
-            nav: &mut js.nav,
+            back: &mut js.back,
+            queue: self.nav,
             store_secret: self.store_secret,
         };
         let logs = &mut *self.logs;
@@ -68,7 +70,11 @@ impl<H: ScriptHost> HostEnv<'_, H> {
             time_zone: self.time_zone,
             log: &mut log,
         };
-        f(self.host, &mut cx)
+        // What the call queues (`form.submit()`) is the page's doing.
+        lock(self.nav).in_script = true;
+        let r = f(self.host, &mut cx);
+        lock(self.nav).in_script = false;
+        r
     }
 
     pub(super) fn dispatch(
@@ -138,6 +144,7 @@ impl Engine {
             net,
             logs: &mut self.logs,
             loads: &self.queue,
+            nav: &self.nav,
             meter: &self.meter,
             now_ms: now,
             room,
@@ -398,37 +405,31 @@ impl Engine {
             self.sample_held(net);
             self.resolve();
         }
-        // A form the page submitted (`form.submit()`), queued by the document's navigation
-        // provider, and a navigation the host asked for (`location.href = ...`), after the
-        // entry that did.
-        let submitted = std::mem::take(&mut *lock(&self.nav)).into_iter().next();
-        if let Some(options) = submitted {
-            self.navigate(net, host, options, None);
+        // A navigation the page asked for (`location.href = ...`, `form.submit()`), after the
+        // entry that did: the newest of them (the queue holds one; `history.back()` empties
+        // it and a later one replaces `back`).
+        let queued = lock(&self.nav).take();
+        if let Some((options, scripted)) = queued {
+            // A script's navigation has the page as its initiator (private targets, SameSite).
+            let page = scripted.then(|| self.js.url.clone());
+            self.navigate(net, host, options, page.as_deref());
             return;
         }
-        match self.js.nav.take() {
-            Some(dom::Nav::Load(url)) => {
-                let options = NavigationOptions::new(url, None, 0);
-                let page = self.js.url.clone();
-                self.navigate(net, host, options, Some(&page));
+        if std::mem::take(&mut self.js.back) {
+            // `history.back()` is the page's doing: as for its other navigations, not into a
+            // local file from a web page.
+            if self
+                .back_target()
+                .is_some_and(|t| super::load::is_file_url(&t))
+                && !super::load::is_file_url(&self.js.url)
+            {
+                self.log(
+                    LogLevel::Warn,
+                    "history.back() to a file: page from a non-file page refused",
+                );
+            } else {
+                self.back(net, host);
             }
-            Some(dom::Nav::Back) => {
-                // `history.back()` is the page's doing: as for its other navigations, not
-                // into a local file from a web page.
-                if self
-                    .back_target()
-                    .is_some_and(|t| super::load::is_file_url(&t))
-                    && !super::load::is_file_url(&self.js.url)
-                {
-                    self.log(
-                        LogLevel::Warn,
-                        "history.back() to a file: page from a non-file page refused",
-                    );
-                } else {
-                    self.back(net, host);
-                }
-            }
-            None => {}
         }
     }
 
