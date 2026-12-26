@@ -259,7 +259,6 @@ flowchart TB
 | Decode images off the DOM thread | ⏸ parked | If decoding a photo stalls the screen for too long, decode it on another task. |
 | Parse pages while downloading | ⏸ parked | Start reading a page before it has fully downloaded, and stop the download once enough is read. |
 | Fair memory share between images | ○ next | Share image memory fairly so one huge photo doesn't leave the next ones grey. |
-| Shrink large PNG and GIF images | ○ next | Large PNG and GIF images still show grey; shrink them after decoding. |
 | Keep public pages off home devices | ✔ done · unrated | A public website shown on the panel can no longer make it send requests to devices on the home network, or read files on the SD card. |
 | Treat split-DNS home names as local | ⏸ parked | Let a page on a public-looking name that points into the home network reach its own devices. |
 | Home Assistant layout gaps | ○ next | Fix how Home Assistant's dashboard is laid out: sections that should be two columns and dialogs that should be centred. |
@@ -269,9 +268,9 @@ flowchart TB
 | Painting needs unestimated scratch | ⚠ open | Drawing a page briefly needs much more memory than the estimate counts. |
 | Estimate too low on some pages | ⚠ open | A larger test found some pages whose real memory use is above the estimate. |
 | Show SVG image files | ✔ done · unrated | An img tag pointing at an .svg file now shows on the desktop and in the simulator; the boards keep it off, with the flash cost measured. |
-| Shrink WebP while decoding | ○ next | Big WebP pictures are shrunk as they are decoded, so memory holds only the small result. |
 | Measured check on engine bytes | ✔ done · unrated | The measured check counts the engine's own allocations instead of reading the whole heap, so other tasks' bytes cannot confuse it. |
-| Skip a strip when memory fails | ○ next | When memory for a drawing strip can't be had, the browser skips that strip instead of crashing. |
+| Charge decode peaks only while decoding | ○ next | A picture needs extra memory only while it decodes; keep only what it holds afterwards on the page's account. |
+| Raster scratch reserved twice | ⚠ open | Drawing scratch memory may be reserved both outside and inside the page budget. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -355,7 +354,6 @@ flowchart TB
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
 - `eng-image-fair-share`: Fair memory share between images
-- `eng-image-png-gif-scaled`: Shrink large PNG and GIF images
 - `js-defect-p4-js-stack`: Script stack overflow on host build
 - `js-date-local-time`: Date uses the board time zone
 - `js-intl-flash-trim`: Trim the native Intl flash size
@@ -370,12 +368,12 @@ flowchart TB
 - `doc-cleanup-pr96-116`: Cleanup pass over #96 to #116
 - `eng-defect-paint-scratch`: Painting needs unestimated scratch
 - `plat-write-cache-background`: Write cache in the background
-- `eng-webp-shrink-decode`: Shrink WebP while decoding
 - `js-real-mutation-observer`: Real MutationObserver
 - `js-inert-create-html-document`: Inert documents from createHTMLDocument
 - `js-readable-stream`: ReadableStream for scripts
 - `js-cssom-sheet`: CSSOM style sheet access
-- `eng-fallible-strip-alloc`: Skip a strip when memory fails
+- `eng-image-peak-only-while-decoding`: Charge decode peaks only while decoding
+- `eng-raster-scratch-counted-twice`: Raster scratch reserved twice
 
 **docker**
 
@@ -415,13 +413,13 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-21.
+Generated on 2026-12-26.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 110 done, 7 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 113 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -558,6 +556,9 @@ Generated on 2026-12-21.
 - `eng-measured-check-v2`: Measured check on engine bytes (✔ done · unrated). The measured check counts the engine's own allocations instead of reading the whole heap, so other tasks' bytes cannot confuse it.
 - `js-defect-stub-computed-style`: Stub style lookup collapses Home Assistant (✔ fixed). Since the observers landed, Home Assistant's dashboard collapses to one column because getComputedStyle is a stub, and that raised its memory floor.
 - `js-real-get-computed-style`: Real getComputedStyle (✔ done · unrated). getComputedStyle returns the styles the engine really computed, instead of a stub, so layout code in pages sees true values.
+- `eng-fallible-strip-alloc`: Skip a strip when memory fails (✔ done · unrated). When memory for a drawing strip can't be had, the browser skips that strip instead of crashing.
+- `eng-image-png-gif-scaled`: Shrink large PNG and GIF images (✔ done · unrated). Large PNG and GIF images still show grey; shrink them after decoding.
+- `eng-webp-shrink-decode`: Shrink WebP while decoding (✔ done · unrated). Big WebP pictures are shrunk as they are decoded, so memory holds only the small result.
 
 </details>
 
@@ -637,7 +638,7 @@ Generated on 2026-12-21.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 88 nodes (67 done, 1 in progress, 12 next, 7 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 90 nodes (70 done, 1 in progress, 11 next, 7 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 45 nodes (28 done, 4 next, 11 blocked, 2 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 93 nodes (55 done, 1 in progress, 17 next, 7 blocked, 2 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 14 nodes (12 done, 1 next, 1 parked)
