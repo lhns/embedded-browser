@@ -2,6 +2,8 @@
 
 use std::collections::VecDeque;
 
+use crate::blob::BlobStore;
+
 /// Identifies a request issued through [`Net::fetch`]. Chosen by the [`Net`] implementation;
 /// it must be unique among the requests in flight and below [`ReqId::CORE`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -460,6 +462,28 @@ pub trait Net {
     fn held_bytes(&self) -> usize {
         0
     }
+}
+
+/// The HTTP cache over the wire layer, which also reaches the store.
+pub(crate) trait StoreNet: Net {
+    fn store(&mut self) -> &mut dyn BlobStore;
+    /// The cookie jar and the clock it reads (`document.cookie`).
+    fn jar(&mut self) -> Option<(&mut crate::cookies::Jar, u64)>;
+}
+
+/// The engine's `Net`: [`StoreNet`] under the host's request routing (`route.rs`).
+pub(crate) trait EngineNet: Net {
+    fn store(&mut self) -> &mut dyn BlobStore;
+    /// Start a request for the host; its completion comes from [`next_host`](Self::next_host)
+    /// only.
+    fn fetch_host(&mut self, request: Request) -> ReqId;
+    fn next_host(&mut self) -> Option<(ReqId, Result<Response, NetError>)>;
+    /// A navigation: cancel the host's requests in flight and forget finished ones.
+    fn clear_host(&mut self);
+    /// The host's requests in flight or finished and not taken yet.
+    fn host_requests(&self) -> usize;
+    /// The cookie jar and the clock it reads (`document.cookie`).
+    fn jar(&mut self) -> Option<(&mut crate::cookies::Jar, u64)>;
 }
 
 /// The body bytes of the answers a `Net` has queued, for [`Net::held_bytes`].

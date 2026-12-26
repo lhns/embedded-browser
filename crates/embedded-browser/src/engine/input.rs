@@ -15,8 +15,9 @@ use super::host::HostEnv;
 use super::render::{content_height, fixed_boxes, fixed_rects, in_fixed, scroll_row_of};
 use super::{Engine, PageRect, lock};
 use crate::ScrollMode;
-use crate::dom::{self, EngineNet};
+use crate::dom;
 use crate::events::{DomEvent, EventKind, EventSink, Key, NodeHandle, TouchEvent};
+use crate::net::EngineNet;
 use crate::script::ScriptHost;
 
 /// A finger that is down: a tap until it moves more than `Config::tap_slop`, then a drag

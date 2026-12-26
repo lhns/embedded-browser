@@ -2,6 +2,8 @@
 
 use super::*;
 
+/// The host's open streams with their kind (`true`: a WebSocket). A handful at most, so a list
+/// (smaller than a hash map).
 #[derive(Default)]
 pub(crate) struct Streams(pub(super) Vec<(ReqId, bool)>);
 

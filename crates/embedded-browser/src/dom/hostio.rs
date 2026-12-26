@@ -1,6 +1,7 @@
 //! The host's network for one call (`HostNet`), its request rules and origin checks.
 
 use super::*;
+use crate::net::EngineNet;
 
 /// The network for one host call.
 pub(crate) struct HostIo<'a> {

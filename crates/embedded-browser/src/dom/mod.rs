@@ -41,34 +41,10 @@ use crate::engine::lock;
 use crate::events::NodeHandle;
 #[cfg(feature = "shadow-dom")]
 use crate::events::SheetHandle;
-use crate::net::{Message, Net, NetError, ReqId, Request, Response, StreamKind};
+use crate::net::{Message, NetError, ReqId, Request, StreamKind};
 use crate::phase::{self, timed};
 use crate::script::{Dom, DomError, DomRect, HostNet, NodeKind, PageScript, Pseudo, js_slack};
 
-/// The HTTP cache over the wire layer, which also reaches the store.
-pub(crate) trait StoreNet: Net {
-    fn store(&mut self) -> &mut dyn BlobStore;
-    /// The cookie jar and the clock it reads (`document.cookie`).
-    fn jar(&mut self) -> Option<(&mut crate::cookies::Jar, u64)>;
-}
-
-/// The engine's `Net`: [`StoreNet`] under the host's request routing (`route.rs`).
-pub(crate) trait EngineNet: Net {
-    fn store(&mut self) -> &mut dyn BlobStore;
-    /// Start a request for the host; its completion comes from [`next_host`](Self::next_host)
-    /// only.
-    fn fetch_host(&mut self, request: Request) -> ReqId;
-    fn next_host(&mut self) -> Option<(ReqId, Result<Response, NetError>)>;
-    /// A navigation: cancel the host's requests in flight and forget finished ones.
-    fn clear_host(&mut self);
-    /// The host's requests in flight or finished and not taken yet.
-    fn host_requests(&self) -> usize;
-    /// The cookie jar and the clock it reads (`document.cookie`).
-    fn jar(&mut self) -> Option<(&mut crate::cookies::Jar, u64)>;
-}
-
-/// The host's open streams with their kind (`true`: a WebSocket). A handful at most, so a list
-/// (smaller than a hash map).
 /// The highest slot of the document's slab in use.
 pub(crate) fn slab_top(doc: &BaseDocument) -> u32 {
     doc.tree()

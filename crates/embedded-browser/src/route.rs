@@ -12,8 +12,9 @@
 use std::collections::{HashSet, VecDeque};
 
 use crate::blob::BlobStore;
-use crate::dom::{EngineNet, StoreNet};
-use crate::net::{Message, Net, NetError, ReqId, Request, Response, StreamEvent, StreamKind};
+use crate::net::{
+    EngineNet, Message, Net, NetError, ReqId, Request, Response, StoreNet, StreamEvent, StreamKind,
+};
 
 type Completion = (ReqId, Result<Response, NetError>);
 

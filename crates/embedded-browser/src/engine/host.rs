@@ -10,9 +10,9 @@ use super::input::{path_of, synthetic};
 use super::load::decode_data_url;
 use super::{Engine, Queue, lock};
 use crate::cost;
-use crate::dom::{self, DomFacade, EngineNet, HostIo, JsPage};
+use crate::dom::{self, DomFacade, HostIo, JsPage};
 use crate::events::{DomEvent, EventKind, NodeHandle};
-use crate::net::{Net, NetError, ReqId, Request, Response, StreamEvent};
+use crate::net::{EngineNet, Net, NetError, ReqId, Request, Response, StreamEvent};
 use crate::script::{HostCx, JsMeter, LogLevel, LogLine, ScriptHost};
 
 /// What a host call needs besides the document: built per call, and inside event dispatch,
