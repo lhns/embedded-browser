@@ -93,7 +93,7 @@ impl DomFacade<'_> {
     /// Restyle if styles may be stale, as the engine does before a layout (`Engine::resolve`) and
     /// with its guards. Layout is not run, and the damage of the restyle stays on the nodes for
     /// the next frame: Stylo adds the damage of each restyle to what is there.
-    fn flush_style(&mut self) {
+    pub(super) fn flush_style(&mut self) {
         if !self.st.style_stale
             || self.doc.has_pending_critical_resources()
             || self.doc.root_node().first_element_child().is_none()
@@ -101,6 +101,7 @@ impl DomFacade<'_> {
             return;
         }
         self.st.style_stale = false;
+        Self::disable_detached_sheets(self.doc);
         let now = self.st.now_ms as f64 / 1000.0;
         timed(phase::Phase::Style, || self.doc.resolve_stylist(now));
     }
@@ -760,6 +761,16 @@ impl DomFacade<'_> {
     /// elements among `touched` (moving one into the page makes a fresh sheet) and fail the loads
     /// queued since `queued`. Call it after a change whose target is detached.
     fn quiet_detached(&mut self, touched: &[NodeId], queued: usize) {
+        self.disable_detached_style_sheets(touched);
+        let loads: Vec<_> = lock(self.loads).drain(queued..).collect();
+        for (request, handler) in loads {
+            handler.error(request.url.to_string(), "detached".into());
+        }
+    }
+
+    /// The sheet half of `quiet_detached`, for a change whose queued loads are not all
+    /// detached ones (a node moves out of a detached `<style>` into the page).
+    fn disable_detached_style_sheets(&mut self, touched: &[NodeId]) {
         for &i in touched {
             let Some(n) = self.doc.get_node(i) else {
                 continue;
@@ -771,9 +782,25 @@ impl DomFacade<'_> {
                 self.doc.set_stylesheet_disabled(i, true);
             }
         }
-        let loads: Vec<_> = lock(self.loads).drain(queued..).collect();
-        for (request, handler) in loads {
-            handler.error(request.url.to_string(), "detached".into());
+    }
+
+    /// What `quiet_detached` does for the sheets, over the whole document: whatever turned a
+    /// detached owner's sheet back on (the CSSOM's `disabled`), it is off again before the
+    /// next restyle. A sheet is only ever on while its owner is in the page.
+    pub(crate) fn disable_detached_sheets(doc: &mut BaseDocument) {
+        let on = |doc: &BaseDocument, i: NodeId| {
+            doc.get_node(i).is_some_and(|n| !n.flags.is_in_document())
+                && !doc.stylesheet_disabled(i)
+        };
+        if !doc.stylesheet_owner_nodes().any(|i| on(doc, i)) {
+            return;
+        }
+        let ids: Vec<NodeId> = doc
+            .stylesheet_owner_nodes()
+            .filter(|&i| on(doc, i))
+            .collect();
+        for i in ids {
+            doc.set_stylesheet_disabled(i, true);
         }
     }
 
@@ -791,7 +818,11 @@ impl DomFacade<'_> {
             else {
                 continue;
             };
+            let queued = lock(self.loads).len();
             let copy = self.doc.mutate().deep_clone_node(shared);
+            let mut copied = Vec::new();
+            subtree_ids(self.doc, copy, &mut copied);
+            self.quiet_detached(&copied, queued);
             self.created(copy);
             self.st.contents.insert(copy, id);
             self.own_contents(copy);
@@ -1371,6 +1402,7 @@ impl Dom for DomFacade<'_> {
         };
         self.room_for_nodes(nodes, cost)?;
         let n = self.doc.get_node(id).expect("checked above");
+        let queued = lock(self.loads).len();
         let new = match (&n.data, deep) {
             (_, true) => self.doc.mutate().deep_clone_node(id),
             (NodeData::Element(e), false) => {
@@ -1396,6 +1428,8 @@ impl Dom for DomFacade<'_> {
                     .set(blitz_dom::node::NodeFlags::IS_IN_DOCUMENT, false);
             }
         }
+        // Blitz registered a cloned `<style>` as it built it.
+        self.quiet_detached(&ids, queued);
         if let Some(n) = self.doc.get_node_mut(new) {
             n.parent = None;
         }
@@ -1426,7 +1460,13 @@ impl Dom for DomFacade<'_> {
         before: Option<NodeHandle>,
     ) -> Result<(), DomError> {
         if self.connected(id_of(parent)) {
-            return self.insert_before_in(parent, node, before);
+            // A node leaving a detached `<style>` makes Blitz register it again.
+            let from = self.node(node).and_then(|n| n.parent);
+            let r = self.insert_before_in(parent, node, before);
+            if let Some(from) = from {
+                self.disable_detached_style_sheets(&[from]);
+            }
+            return r;
         }
         // Into detached content: a `<style>` that gains or loses children there styles nothing.
         let mut touched = vec![id_of(parent)];
@@ -1515,7 +1555,11 @@ impl Dom for DomFacade<'_> {
             self.detach_id(c);
         }
         if let Err(e) = self.parse_into(id, html) {
+            let queued = lock(self.loads).len();
             self.doc.mutate().append_children(id, &old);
+            if !self.connected(id) {
+                self.quiet_detached(&[id], queued);
+            }
             if self.st.settled_at == settled {
                 (self.st.detached, self.st.written_connected, self.st.fresh) = before;
                 self.sync();

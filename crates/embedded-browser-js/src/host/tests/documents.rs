@@ -97,15 +97,62 @@ fn dom_parser_places_head_and_body_content() {
 }
 
 #[test]
-fn dom_parser_refuses_other_types() {
+fn dom_parser_parses_other_types_as_html_and_warns_once() {
     let mut p = Page::open(PAGE);
     let got = p.run(
-        "for (const t of ['text/xml', 'image/svg+xml', 'application/xhtml+xml', 'bogus'])
-           try { new DOMParser().parseFromString('<a/>', t); console.log('ok'); } catch (e) { console.log(e.name); }",
+        "for (const t of ['text/xml', 'image/svg+xml', 'application/xhtml+xml', 'bogus', undefined]) {
+           const d = new DOMParser().parseFromString('<p id=q>hi</p>', t);
+           console.log(d.nodeType, d.body.firstChild.id);
+         }",
+    );
+    assert_eq!(got, ["9 q"; 5], "{:?}", p.lines());
+    let warns = p.lines().iter().filter(|l| l.contains("DOMParser")).count();
+    assert_eq!(warns, 1, "{:?}", p.lines());
+}
+
+#[test]
+fn dom_parser_keeps_the_html_head_and_body_attributes() {
+    let mut p = Page::open(PAGE);
+    let got = p.run(
+        "const d = new DOMParser().parseFromString(
+           '<!doctype html><html lang=\"en\" class=\"x\"><head id=h><title>T</title></head><body class=\"b\" data-k=v>hi</body></html>', 'text/html');
+         console.log(d.documentElement.lang, d.documentElement.className, d.body.className,
+                     d.body.getAttribute('data-k'), d.head.id, d.title, d.body.textContent, d.head.children.length);
+         const e = new DOMParser().parseFromString('<p class=z>x</p>', 'text/html');
+         console.log(JSON.stringify(e.documentElement.className), e.body.firstChild.className);
+         const f = new DOMParser().parseFromString('<!doctype html><!-- c --> <HTML data-q=\"a>b\" id=r><p>x</p>', 'text/html');
+         console.log(f.documentElement.getAttribute('data-q'), f.documentElement.id, f.body.firstChild.tagName);",
     );
     assert_eq!(
         got,
-        ["TypeError", "TypeError", "TypeError", "TypeError"],
+        ["en x b v h T hi 1", "\"\" z", "a>b r P"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn nodes_in_a_made_document_are_connected_to_it() {
+    let mut p = Page::open(PAGE);
+    let got = p.run(
+        "const doc = new DOMParser().parseFromString('<div id=a><b>x</b></div>', 'text/html');
+         const a = doc.getElementById('a'), made = doc.createElement('i');
+         console.log(doc.isConnected, a.isConnected, a.firstChild.isConnected, doc.body.isConnected,
+                     made.isConnected, a.getRootNode() === doc);
+         doc.body.appendChild(made);
+         const out = a.removeChild(a.firstChild);
+         console.log(made.isConnected, out.isConnected, document.body.isConnected,
+                     document.createElement('p').isConnected);
+         document.body.appendChild(a);
+         console.log(a.isConnected, a.getRootNode() === document);",
+    );
+    assert_eq!(
+        got,
+        [
+            "true true true true false true",
+            "true false true false",
+            "true true"
+        ],
         "{:?}",
         p.lines()
     );
@@ -375,4 +422,17 @@ fn a_huge_parse_from_string_is_refused_by_the_parse_caps() {
     );
     assert_eq!(got[2], "x");
     assert!(p.b.host().is_running());
+}
+
+#[test]
+fn a_made_documents_adopted_sheet_does_not_style_the_page() {
+    let mut p = Page::open(PAGE);
+    let got = p.run(
+        "const doc = new DOMParser().parseFromString('<p id=x>in</p>', 'text/html');
+         const before = getComputedStyle(document.getElementById('x')).color;
+         try { const sh = new CSSStyleSheet(); sh.replaceSync('p { color: red !important }'); doc.adoptedStyleSheets = [sh]; } catch (e) {}
+         console.log(getComputedStyle(document.getElementById('x')).color === before);
+         doc.adoptedStyleSheets;",
+    );
+    assert_eq!(got, ["true"], "{:?}", p.lines());
 }

@@ -129,6 +129,9 @@ pub(super) fn make_document<'js>(
                     d.insert_before(html, el, first)?;
                 }
             }
+            if let Some(attrs) = markup.and_then(html_start_tag) {
+                copy_attrs(d, html, attrs)?;
+            }
             if let Some(t) = title.filter(|_| markup.is_none()) {
                 set_made_title(d, root, t)?;
             }
@@ -144,6 +147,71 @@ pub(super) fn make_document<'js>(
     node::note_root(s, root);
     let proto = node::proto(ctx, s, If::MadeDocument)?;
     Ok(node::wrapper(ctx, s, root, None, proto, false)?.into_value())
+}
+
+/// The attribute text (after the tag name) of the `<html>` start tag that opens `markup`
+/// (after whitespace, a doctype and comments). Parsing into an `<html>` context keeps the
+/// attributes of `<head>` and `<body>` but drops `<html>`'s: the parser puts them on its own
+/// root, which it discards.
+fn html_start_tag(markup: &str) -> Option<&str> {
+    let mut rest = markup.trim_start();
+    while rest.starts_with("<!") || rest.starts_with("<?") {
+        let end = if rest.starts_with("<!--") { "-->" } else { ">" };
+        rest = rest[2..].split_once(end)?.1.trim_start();
+    }
+    let tag = rest.get(..5).filter(|t| t.eq_ignore_ascii_case("<html"))?;
+    let after = &rest[tag.len()..];
+    if !after.starts_with(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>') {
+        return None;
+    }
+    // The tag ends at the first `>` outside a quoted value.
+    let (mut quote, mut after_eq) = (None, false);
+    for (i, c) in after.char_indices() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') if after_eq => quote = Some(c),
+            (None, '>') => return Some(after[..i].trim_end_matches('/')),
+            _ => {}
+        }
+        if !c.is_ascii_whitespace() {
+            after_eq = c == '=';
+        }
+    }
+    None
+}
+
+/// Gives `target` the attributes of the start tag text `attrs`, as the parser reads them (a
+/// scratch `<div>` parsed from it); the target's own stay.
+fn copy_attrs(d: &mut dyn Dom, target: NodeHandle, attrs: &str) -> Result<(), DomError> {
+    let frag = d.parse_fragment(&format!("<div{attrs}>"))?;
+    let mut set = Ok(());
+    if let Some(div) = d.first_child(frag) {
+        for (name, value) in d.attrs(div) {
+            if d.attr(target, &name).is_none() {
+                set = set.and_then(|_| d.set_attr(target, &name, &value));
+            }
+        }
+    }
+    d.release(frag);
+    set
+}
+
+/// `isConnected`: in the page's document, or in a made document's tree.
+pub(super) fn is_connected<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let Some(n) = bind::node_of(this)? else {
+        return Ok(Value::new_bool(ctx.clone(), false));
+    };
+    let (page, root) = bind::cx(ctx, &s, |cx| {
+        let d = &*cx.dom;
+        (d.is_connected(n), node::tree_root(d, n))
+    })?;
+    let made = match (page, node::known(ctx, &s, root)) {
+        (false, Some(w)) => node::is_made_document(ctx, &s, &w)?,
+        _ => false,
+    };
+    Ok(Value::new_bool(ctx.clone(), page || made))
 }
 
 /// The `<html>` of a made document.
