@@ -57,39 +57,65 @@ impl<P: PanelPixel> Raster<P> {
         self.px = Vec::new();
     }
 
-    /// Room for a raster of `n` pixels (at least a band: a small rect would otherwise grow
-    /// the buffers in steps): the RGBA canvas, the converted pixels and, as `slot` asks, a
-    /// strip buffer. When the heap has no block that large, the bands outside `vis` go with the
-    /// buffers held for the next raster, the renderer's pixmap too, and the allocation is tried
-    /// once more. Visible strips stay: dropping them would blank the screen. Returns whether a
-    /// strip buffer is reserved; `Slot::Required` fails without one.
+    /// Room for a raster of a `w` x `h` canvas (at least a band: a small rect would otherwise
+    /// grow the buffers in steps): the RGBA canvas, the converted pixels and, as `slot` asks, a
+    /// strip buffer. Visible strips are never freed: that would blank the screen.
+    /// - A strip buffer that cannot be had evicts the bands outside `vis` (and the pool) and
+    ///   tries once more; nothing else is touched.
+    /// - A canvas that cannot be had also drops the scratch buffers and tries once more; only
+    ///   as the last resort the renderer goes too (it holds a canvas-sized pixmap).
+    /// - A renderer that is gone is made again here, after a block of the canvas size was
+    ///   found: its own allocations are not fallible.
+    ///
+    /// Returns whether a strip buffer is reserved; `Slot::Required` fails without one.
     fn room(
         &mut self,
         rgba: &mut Vec<u8>,
         renderer: &mut Option<(u16, u16, VelloCpuImageRenderer)>,
-        n: usize,
+        (w, h): (u16, u16),
         vis: (u32, u32),
         slot: Slot,
     ) -> Result<bool, NoMem> {
-        let n = n.max(self.strips.band_px());
-        let reserve = |pix: &mut Self, rgba: &mut Vec<u8>| {
+        let n = (usize::from(w) * usize::from(h)).max(self.strips.band_px());
+        let canvas = |pix: &mut Self, rgba: &mut Vec<u8>| {
             grow(rgba, n * 4)?;
-            grow(&mut pix.px, n)?;
-            let got = slot != Slot::No && pix.strips.prepare().is_ok();
-            if slot == Slot::Required && !got {
-                return Err(NoMem);
-            }
-            Ok(got || slot == Slot::No)
+            grow(&mut pix.px, n)
         };
-        if let Ok(true) = reserve(self, rgba) {
-            return Ok(slot != Slot::No);
+        if canvas(self, rgba).is_err() {
+            self.evict_off_screen(vis);
+            self.px = Vec::new();
+            *rgba = Vec::new();
+            if canvas(self, rgba).is_err() {
+                // Nothing else to free but the renderer's pixmap.
+                if renderer.take().is_none() || canvas(self, rgba).is_err() {
+                    return Err(NoMem);
+                }
+            }
         }
+        if renderer.is_none() {
+            let mut probe: Vec<u8> = Vec::new();
+            grow(&mut probe, n * 4)?;
+            drop(probe);
+            *renderer = Some((w, h, new_renderer(w, h)));
+        }
+        if slot == Slot::No {
+            return Ok(false);
+        }
+        let mut got = self.strips.prepare().is_ok();
+        if !got {
+            self.evict_off_screen(vis);
+            got = self.strips.prepare().is_ok();
+        }
+        if slot == Slot::Required && !got {
+            return Err(NoMem);
+        }
+        Ok(got)
+    }
+
+    /// Free the bands outside `vis` and the buffers waiting in the pool.
+    fn evict_off_screen(&mut self, vis: (u32, u32)) {
         self.strips.retain_window(vis.0, vis.1);
         self.strips.drop_pool();
-        self.px = Vec::new();
-        *rgba = Vec::new();
-        *renderer = None;
-        reserve(self, rgba).map(|got| got && slot != Slot::No)
     }
 
     #[cfg(any(test, feature = "bench"))]
@@ -131,7 +157,7 @@ fn note_skipped(logs: &mut Vec<LogLine>, logged: &mut bool) {
     if !std::mem::replace(logged, true) {
         logs.push(LogLine::new(
             LogLevel::Warn,
-            "no block for a band after evicting the strip cache: the band is painted on a later frame",
+            "paint allocation failed after freeing the off-screen strips: the bands are retried after a wait",
         ));
     }
 }
@@ -144,8 +170,29 @@ impl Engine {
         let h = &mut self.heap;
         h.alloc_streak = (h.alloc_streak + 1).min(6);
         h.alloc_backoff = 1 << h.alloc_streak;
-        h.parked_bands.extend_from_slice(bands);
+        for &b in bands {
+            if !h.parked_bands.contains(&b) {
+                h.parked_bands.push(b);
+            }
+        }
         h.parked_fixed |= fixed;
+    }
+
+    /// The parked damage is due again.
+    fn release_parked(&mut self) {
+        let bh = usize::from(self.config.band_height.max(1));
+        for b in std::mem::take(&mut self.heap.parked_bands) {
+            self.damage.push(band_rect(self.config.width, bh, b));
+        }
+        self.fixed_dirty |= std::mem::take(&mut self.heap.parked_fixed);
+    }
+
+    /// End the wait at once: memory was there (a raster went through) or the user is
+    /// scrolling and will not wait.
+    pub(super) fn cancel_wait(&mut self) {
+        self.heap.alloc_backoff = 0;
+        self.heap.alloc_streak = 0;
+        self.release_parked();
     }
 
     /// One tick of the wait; at its end the parked damage is due again.
@@ -155,11 +202,7 @@ impl Engine {
         }
         self.heap.alloc_backoff -= 1;
         if self.heap.alloc_backoff == 0 {
-            let bh = usize::from(self.config.band_height.max(1));
-            for b in std::mem::take(&mut self.heap.parked_bands) {
-                self.damage.push(band_rect(self.config.width, bh, b));
-            }
-            self.fixed_dirty |= std::mem::take(&mut self.heap.parked_fixed);
+            self.release_parked();
         }
     }
 
@@ -251,7 +294,7 @@ impl Engine {
             self.park(&[band][..usize::from(visible)], false);
             return;
         }
-        self.heap.alloc_streak = 0;
+        self.cancel_wait();
         self.band_us = t.elapsed().as_micros() as u64;
         pix.strips.insert(band, &pix.px);
         if (vlo..vhi).contains(&band) {
@@ -529,11 +572,11 @@ impl Engine {
                             Ok(()) => {}
                             Err(why) => {
                                 // What it covered comes back from the strips later: when
-                                // the tick has filled them (a scroll), or after the wait.
+                                // prefetch has filled them (a strip not there yet while
+                                // scrolling; its band is `ready` then, and `kept` makes the
+                                // frame redo the rect), or after the wait.
                                 kept.push(old);
-                                if why == Gather::Missing && scrolling {
-                                    self.fixed_dirty = true;
-                                } else {
+                                if why == Gather::NoMem || !scrolling {
                                     fixed_failed = true;
                                 }
                                 continue;
@@ -544,8 +587,8 @@ impl Engine {
                     }
                 }
                 for &rect in &rects {
-                    let n = usize::from(rect.width) * usize::from(rect.height);
-                    let room = pix.room(&mut self.rgba, &mut self.renderer, n, vis, Slot::No);
+                    let size = (rect.width, rect.height);
+                    let room = pix.room(&mut self.rgba, &mut self.renderer, size, vis, Slot::No);
                     if room.is_err() {
                         note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
                         fixed_failed = true;
@@ -575,9 +618,10 @@ impl Engine {
             self.fixed_prev.append(&mut kept);
             Ok(())
         })();
+        let nav_missed = out.1 == FrameKind::Navigation && !skipped.is_empty();
         if skipped.is_empty() && !fixed_failed {
             if drew {
-                self.heap.alloc_streak = 0;
+                self.cancel_wait();
             }
         } else {
             self.park(&skipped, fixed_failed);
@@ -589,7 +633,10 @@ impl Engine {
             Ok(()) => {
                 self.full = false;
                 self.shown_scroll = scroll;
-                self.shown_doc = Some(doc_id);
+                // A navigation that left bands out is still one for the next frame.
+                if !nav_missed {
+                    self.shown_doc = Some(doc_id);
+                }
                 Ok(out)
             }
             Err(e) => {
@@ -724,8 +771,7 @@ fn raster<P: PanelPixel>(
     vis: (u32, u32),
     slot: Slot,
 ) -> Result<bool, NoMem> {
-    let n = usize::from(r.w) * usize::from(r.h);
-    let cached = pix.room(rgba, renderer, n, vis, slot)?;
+    let cached = pix.room(rgba, renderer, (r.w, r.h), vis, slot)?;
     #[cfg(test)]
     RASTERS.with(|c| c.set(c.get() + 1));
     let base = doc.viewport_scroll();
@@ -970,8 +1016,26 @@ mod tests {
         let mut pix = Raster::<Rgb565>::new(&config);
         let (mut rgba, mut renderer) = (Vec::new(), None);
         let n = usize::from(config.width) * usize::from(config.band_height);
-        pix.room(&mut rgba, &mut renderer, 10, (0, 0), Slot::No)
+        pix.room(&mut rgba, &mut renderer, (10, 1), (0, 0), Slot::No)
             .unwrap();
         assert!(pix.px.capacity() >= n && rgba.capacity() >= 4 * n);
+    }
+
+    /// A strip buffer that cannot be had evicts off-screen bands only: the renderer, the
+    /// scratch buffers and the visible strips stay.
+    #[test]
+    fn a_failed_strip_slot_keeps_the_renderer() {
+        let config = Config::default();
+        let mut pix = Raster::<Rgb565>::new(&config);
+        let (mut rgba, mut renderer) = (Vec::new(), None);
+        let size = (config.width, config.band_height);
+        pix.room(&mut rgba, &mut renderer, size, (0, 0), Slot::No)
+            .unwrap();
+        assert!(renderer.is_some());
+        let band = usize::from(size.0) * usize::from(size.1) * 2;
+        crate::testalloc::fail_sizes(band, 0, 1);
+        let got = pix.room(&mut rgba, &mut renderer, size, (0, 0), Slot::Allowed);
+        assert_eq!(got.ok(), Some(true), "the retry found a block");
+        assert!(renderer.is_some(), "the renderer was kept");
     }
 }

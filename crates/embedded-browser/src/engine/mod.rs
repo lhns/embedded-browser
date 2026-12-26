@@ -411,6 +411,9 @@ impl Engine {
         self.heap.strip = pix.strip_bytes();
         self.heap.next_tick();
         self.unpark();
+        if self.touch.is_some() || self.fling.is_some() {
+            self.cancel_wait();
+        }
         self.step_fling();
         let mut delivered = false;
         while let Some((id, result)) = net.poll() {

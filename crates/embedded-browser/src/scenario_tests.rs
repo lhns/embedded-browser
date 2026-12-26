@@ -1500,7 +1500,7 @@ fn images_held_until_the_first_cut_report_their_bytes_and_release_them() {
 
 /// Band 0 is the `b` block exactly (one band-sized damage rect when it changes).
 const FALLIBLE_PAGE: &str = "<!doctype html><body style=\"margin:0\">\
-    <div id=b style=\"height:32px;background:#00f\"></div><p>Row A: the quick brown fox.</p>\
+    <div id=b style=\"height:32px;background:#00f\"></div><p id=a>Row A: the quick brown fox.</p>\
     <div style=\"height:1500px\"></div>";
 const RECOLORED: &str = "height:32px;background:#f00";
 
@@ -1535,7 +1535,7 @@ fn skipped_lines(lines: &Rc<RefCell<Vec<String>>>) -> usize {
     lines
         .borrow()
         .iter()
-        .filter(|l| l.contains("no block for a band"))
+        .filter(|l| l.contains("paint allocation failed"))
         .count()
 }
 
@@ -1588,9 +1588,12 @@ fn a_band_that_cannot_be_allocated_is_skipped_and_drawn_later() {
 
     fail_bands(0);
     assert!(ticks_until_due(&mut b, 200), "the bands are due again");
-    assert!(
-        !frame_into(&mut b, &mut fb).is_empty(),
-        "the bands are drawn"
+    let d = frame_into(&mut b, &mut fb);
+    assert!(!d.is_empty(), "the bands are drawn");
+    assert_eq!(
+        d.1,
+        FrameKind::Navigation,
+        "the content arrives as the navigation"
     );
     assert_eq!(fb, want);
     assert_eq!(skipped_lines(&lines), 1);
@@ -1663,4 +1666,41 @@ fn a_failed_band_allocation_evicts_the_strip_cache_first() {
     );
     assert_eq!(skipped_lines(&lines), 0, "nothing was skipped");
     assert_eq!(fb, want);
+}
+
+/// A frame that goes through ends the wait: the band that failed before is drawn at the next
+/// tick, not after the rest of its backoff.
+#[test]
+fn a_raster_that_goes_through_ends_the_wait() {
+    let mut want = start("fallible-wait-ref", FALLIBLE_PAGE, Config::default());
+    set_attr(&mut want, "b", "style", RECOLORED);
+    set_attr(&mut want, "a", "style", "color:#f00");
+    want.engine.mark_dirty();
+    settle(&mut want);
+    let mut want_fb = vec![0u16; 1024 * 600];
+    frame_into(&mut want, &mut want_fb);
+
+    let mut b = start("fallible-wait", FALLIBLE_PAGE, Config::default());
+    let mut fb = vec![0u16; 1024 * 600];
+    frame_into(&mut b, &mut fb);
+    set_attr(&mut b, "b", "style", RECOLORED);
+    b.engine.mark_dirty();
+    settle(&mut b);
+    b.raster.drop_buffers();
+    b.engine.drop_canvas();
+    fail_bands(usize::MAX);
+    for _ in 0..40 {
+        if b.tick() {
+            frame_into(&mut b, &mut fb);
+        }
+    }
+    // Memory is back, and the wait (64 ticks by now) has not run out: another change paints.
+    fail_bands(0);
+    set_attr(&mut b, "a", "style", "color:#f00");
+    b.engine.mark_dirty();
+    assert!(b.tick());
+    assert!(!frame_into(&mut b, &mut fb).is_empty());
+    assert!(b.tick(), "the band that failed is due at once");
+    frame_into(&mut b, &mut fb);
+    assert_eq!(fb, want_fb);
 }
