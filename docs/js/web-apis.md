@@ -49,7 +49,7 @@ MediaWiki's loader catches and logs (`Exception in module-execute`) counts as an
 | The Guardian | `document.cookie` | cookie | no | no | cross-origin `fetch` refused (ADR 0011); not idle |
 | CNN | `document.cookie` | cookie | no | no | an inline script's call; not idle |
 | yr.no | `screen` | `screen` | no | no | no error; React does not attach (not found) |
-| allbirds.com | `fetch` past 16 requests in flight | | no | no | the request cap (by design); Shopify's first inline script (`submitter` and the accessors around it) runs now; next: Vue's template compile hits the callback budget (`interrupted`) |
+| allbirds.com | `fetch` past 16 requests in flight | | no | no | the request cap (by design); Shopify's first inline script (`submitter` and the accessors around it) runs until its link guard reads `Range.prototype` (`Range is not defined`: no Range exists, by design); next: Vue's template compile hits the callback budget (`interrupted`) |
 | **Works** | | | **1 / 21** | **8 / 21** | |
 
 Ranked by the sites each blocked first (a site can count twice when two blockers came in
