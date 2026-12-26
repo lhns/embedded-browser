@@ -657,6 +657,7 @@ impl Engine {
                 net: &mut *net,
                 logs: &mut self.logs,
                 loads: &self.queue,
+                nav: &self.nav,
                 meter: &self.meter,
                 now_ms: now,
                 room,
@@ -699,9 +700,10 @@ impl Engine {
                 doc.submit_form(form, submitter);
             }
         }
-        let navigation = std::mem::take(&mut *lock(&self.nav)).into_iter().next();
-        if let Some(options) = navigation {
-            self.navigate(net, host, options, None);
+        let queued = lock(&self.nav).take();
+        if let Some((options, scripted)) = queued {
+            let page = scripted.then(|| self.js.url.clone());
+            self.navigate(net, host, options, page.as_deref());
         }
     }
 }

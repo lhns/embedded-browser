@@ -85,19 +85,13 @@ pub(crate) struct JsPage {
     /// The document's URL: the origin requests must match.
     pub url: String,
     pub dom: DomState,
-    /// A navigation the host asked for (`HostNet::navigate`), run after its call: the
-    /// resolved URL, or a step back.
-    pub nav: Option<Nav>,
+    /// The host asked for a step back (`HostNet::back`), run after its call. Its other
+    /// navigations are in the engine's `NavQueue`, where the newest wins.
+    pub back: bool,
     /// For `change` on text fields: the focused field and its value when it got focus.
     pub focus_value: Option<(NodeId, String)>,
     /// For `change` on checkboxes and radios: their checkedness before a click.
     pub toggles: Vec<(NodeId, bool)>,
-}
-
-/// What the host asked the page to do (`HostNet::navigate`, `HostNet::back`).
-pub(crate) enum Nav {
-    Load(url::Url),
-    Back,
 }
 
 impl JsPage {
