@@ -14,7 +14,7 @@
 
 use std::rc::Rc;
 
-use embedded_browser::{Dom, DomRect, JsMeter, NodeKind};
+use embedded_browser::{Dom, DomRect, JsMeter, NodeHandle, NodeKind};
 use rquickjs::{Class, Ctx, Exception, Function, Object, Persistent, Value};
 
 type Result<T, E = rquickjs::Error> = std::result::Result<T, E>;
@@ -23,9 +23,9 @@ use super::Shared;
 use super::bind::{self, If, On, cx, shared, undefined};
 pub(crate) use super::document::with_script;
 use super::document::{
-    base_uri, by_class, by_tag, child_tag, cookie, create_element_ns, create_html_document,
-    current_script, geom, implementation, is_equal_node, namespace, no_scroll, offset_parent,
-    set_cookie,
+    base_uri, by_class, by_tag, cookie, create_element_ns, create_html_document, current_script,
+    geom, implementation, is_equal_node, made_body, made_by_id, made_head, made_title, namespace,
+    no_scroll, offset_parent, owner_document, set_cookie, set_title_of_made,
 };
 use super::events;
 use super::node::{self, NodeObj, Wrapper};
@@ -183,6 +183,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     // Navigations do not record where they came from.
     Member::get(On::WinDocument, c"referrer", Read::Js(empty)),
+    Member::get(On::WinDocument, c"URL", Read::Js(super::web::href)),
     Member::get(On::WinDocument, c"defaultView", Read::Js(global)),
     Member::get(On::WinDocument, c"visibilityState", Read::Js(visible)),
     Member::get(On::WinDocument, c"hidden", Read::Js(no)),
@@ -200,12 +201,9 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     // ---- Node ----
     Member::get(On::WinNode, c"baseURI", Read::Js(base_uri)),
+    Member::get(On::WinNode, c"nodeName", Read::Str(node_name)),
     Member::call(On::WinNode, c"isEqualNode", 1, is_equal_node),
-    Member::get(
-        On::WinNode,
-        c"ownerDocument",
-        Read::Node(|d, n| (d.kind(n) != Some(NodeKind::Document)).then(|| d.document())),
-    ),
+    Member::get(On::WinNode, c"ownerDocument", Read::Js(owner_document)),
     // ---- Element ----
     Member::method(
         On::WinElement,
@@ -305,6 +303,11 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     Member::get(
         On::WinElement,
+        c"localName",
+        Read::Str(|d, n| d.tag(n).unwrap_or_default()),
+    ),
+    Member::get(
+        On::WinElement,
         c"previousElementSibling",
         Read::Node(|d, n| super::dom_api::element_sibling(d, n, false)),
     ),
@@ -316,19 +319,62 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     // ---- DOMImplementation and the documents it makes ----
     Member::call(On::DomImpl, c"createHTMLDocument", 0, create_html_document),
+    // An empty XML document is an empty `<html>` tree here, as `createHTMLDocument`'s.
+    Member::call(On::DomImpl, c"createDocument", 0, create_html_document),
     Member::call(On::DomImpl, c"hasFeature", 0, |c, _, _| {
         Ok(Value::new_bool(c.clone(), true))
     }),
-    Member::get(On::MadeDoc, c"documentElement", Read::Node(|_, n| Some(n))),
+    // A made document's own view (`document::make_document`): its tree's, not the page's.
+    Member::get(On::MadeDoc, c"nodeType", Read::Int(|_, _| 9)),
     Member::get(
         On::MadeDoc,
-        c"head",
-        Read::Node(|d, n| child_tag(d, n, "head")),
+        c"nodeName",
+        Read::Str(|_, _| "#document".into()),
     ),
     Member::get(
         On::MadeDoc,
-        c"body",
-        Read::Node(|d, n| child_tag(d, n, "body")),
+        c"documentElement",
+        Read::Node(super::document::root_element),
+    ),
+    Member::get(On::MadeDoc, c"head", Read::Node(made_head)),
+    Member::get(On::MadeDoc, c"body", Read::Node(made_body)),
+    Member::prop(
+        On::MadeDoc,
+        c"title",
+        Read::Str(made_title),
+        Write::Js(set_title_of_made),
+    ),
+    Member::method(
+        On::MadeDoc,
+        c"getElementById",
+        1,
+        Method::StrToNode(made_by_id),
+    ),
+    Member::get(
+        On::MadeDoc,
+        c"URL",
+        Read::Js(|c, _| string(c, "about:blank")),
+    ),
+    Member::get(
+        On::MadeDoc,
+        c"documentURI",
+        Read::Js(|c, _| string(c, "about:blank")),
+    ),
+    Member::get(
+        On::MadeDoc,
+        c"readyState",
+        Read::Js(|c, _| string(c, "complete")),
+    ),
+    Member::get(On::MadeDoc, c"defaultView", Read::Js(null)),
+    Member::get(On::MadeDoc, c"location", Read::Js(null)),
+    Member::get(On::MadeDoc, c"currentScript", Read::Js(null)),
+    Member::get(On::MadeDoc, c"activeElement", Read::Js(null)),
+    Member::get(On::MadeDoc, c"ownerDocument", Read::Js(null)),
+    Member::prop(
+        On::MadeDoc,
+        c"cookie",
+        Read::Js(empty),
+        Write::Js(no_scroll),
     ),
     // ---- performance: the user timing marks and measures ----
     Member::call(On::Performance, c"mark", 1, mark),
@@ -349,6 +395,23 @@ pub(crate) const MEMBERS: &[Member] = &[
         c"previousElementSibling",
         Read::Node(|d, n| super::dom_api::element_sibling(d, n, false)),
     ),
+    // ---- `composed` and `composedPath` without the engine's shadow DOM: events never leave a
+    // shadow root there, none exists ----
+    #[cfg(not(feature = "js-shadow-dom"))]
+    Member::get(On::NoShadowEvent, c"composed", Read::Js(no)),
+    #[cfg(not(feature = "js-shadow-dom"))]
+    Member::call(On::NoShadowEvent, c"composedPath", 0, empty_path),
+    // ---- shadow DOM names without the shim: no roots exist, the accessors say so ----
+    #[cfg(not(feature = "js-shadow-shim"))]
+    Member::get(On::NoShadowEl, c"shadowRoot", Read::Js(null)),
+    #[cfg(not(feature = "js-shadow-shim"))]
+    Member::get(On::NoShadowEl, c"assignedSlot", Read::Js(null)),
+    #[cfg(not(feature = "js-shadow-shim"))]
+    Member::get(On::NoShadowText, c"assignedSlot", Read::Js(null)),
+    #[cfg(not(feature = "js-shadow-shim"))]
+    Member::get(On::NoShadowRoot, c"host", Read::Js(null)),
+    #[cfg(not(feature = "js-shadow-shim"))]
+    Member::get(On::NoShadowRoot, c"mode", Read::Js(empty)),
 ];
 
 /// Installs the rows, `screen` and the `MediaQueryList` prototype.
@@ -363,6 +426,14 @@ pub(crate) fn install(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
         &node::proto(ctx, s, If::CharacterData)?,
         On::WinCharData,
     )?;
+    #[cfg(not(feature = "js-shadow-dom"))]
+    table::install(ctx, &node::proto(ctx, s, If::Event)?, On::NoShadowEvent)?;
+    #[cfg(not(feature = "js-shadow-shim"))]
+    {
+        table::install(ctx, &node::proto(ctx, s, If::Element)?, On::NoShadowEl)?;
+        table::install(ctx, &node::proto(ctx, s, If::Text)?, On::NoShadowText)?;
+        table::install(ctx, &node::proto(ctx, s, If::ShadowRoot)?, On::NoShadowRoot)?;
+    }
     let screen = Object::new(ctx.clone())?;
     table::install(ctx, &screen, On::Screen)?;
     g.set("screen", screen)?;
@@ -386,6 +457,26 @@ fn view<'js>(ctx: &Ctx<'js>, f: fn(&DomRect) -> f32) -> Result<Value<'js>> {
 
 fn global<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
     Ok(ctx.globals().into_value())
+}
+
+#[cfg(not(feature = "js-shadow-dom"))]
+fn empty_path<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    _args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    Ok(rquickjs::Array::new(ctx.clone())?.into_value())
+}
+
+fn node_name(d: &dyn Dom, n: NodeHandle) -> String {
+    match d.kind(n) {
+        Some(NodeKind::Element) => d.tag(n).unwrap_or_default().to_ascii_uppercase(),
+        Some(NodeKind::Text) => "#text".into(),
+        Some(NodeKind::Comment) => "#comment".into(),
+        Some(NodeKind::Document) => "#document".into(),
+        Some(NodeKind::Fragment) => "#document-fragment".into(),
+        _ => String::new(),
+    }
 }
 
 fn null<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {

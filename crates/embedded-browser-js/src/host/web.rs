@@ -317,6 +317,11 @@ pub(crate) fn current(ctx: &Ctx) -> Result<Url> {
     Url::parse(&base).map_err(|_| Exception::throw_dom(ctx, "SecurityError", "no document URL"))
 }
 
+/// `document.URL`: `location.href`.
+pub(crate) fn href<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    string(ctx, current(ctx)?.as_str())
+}
+
 /// `img.src`: the attribute resolved against the document's URL, `""` when absent.
 pub(crate) fn img_src<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     let raw = bind::on_node(ctx, this, |d, n| d.attr(n, "src"))?.flatten();
@@ -345,7 +350,7 @@ fn resolved(ctx: &Ctx, raw: Option<String>) -> Result<String> {
 
 /// `location.href = target`, `assign`, `replace`: a change of the fragment alone stays in the
 /// document, anything else is a navigation once the call returns.
-fn go(ctx: &Ctx, target: &str) -> Result<()> {
+pub(crate) fn go(ctx: &Ctx, target: &str) -> Result<()> {
     let cur = current(ctx)?;
     let to = cur
         .join(target)
@@ -843,14 +848,17 @@ fn select_at(
     select: NodeHandle,
     index: Option<usize>,
 ) -> std::result::Result<(), DomError> {
-    for (i, o) in select_options(d, select).into_iter().enumerate() {
-        if Some(i) == index {
-            d.set_attr(o, "selected", "")?;
-        } else {
-            d.remove_attr(o, "selected");
+    // Selectedness is not the `selected` attribute, as far as observers go.
+    super::mutation::unrecorded(d, |d| {
+        for (i, o) in select_options(d, select).into_iter().enumerate() {
+            if Some(i) == index {
+                d.set_attr(o, "selected", "")?;
+            } else {
+                d.remove_attr(o, "selected");
+            }
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 pub(crate) fn set_select_value(
@@ -901,7 +909,7 @@ pub(crate) fn set_option_selected(d: &mut dyn Dom, option: NodeHandle, on: bool)
         let at = select_options(d, select).iter().position(|&o| o == option);
         let _ = select_at(d, select, at);
     } else {
-        d.remove_attr(option, "selected");
+        super::mutation::unrecorded(d, |d| d.remove_attr(option, "selected"));
     }
 }
 

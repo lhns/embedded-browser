@@ -135,7 +135,6 @@ pub(crate) fn count_rules(css: &[u8]) -> usize {
 /// Selectors of a stylesheet: each comma-separated selector of a rule's prelude (outside
 /// parentheses, strings and comments) counts, as each is its own entry in the cascade data;
 /// an at-rule's block counts one. An upper bound: commas in at-rule preludes count too.
-#[cfg(feature = "shadow-dom")]
 pub(crate) fn count_selectors(css: &[u8]) -> usize {
     let (mut n, mut commas, mut parens, mut i) = (0, 0, 0usize, 0);
     while i < css.len() {
@@ -165,6 +164,13 @@ pub(crate) fn count_selectors(css: &[u8]) -> usize {
         i += 1;
     }
     n
+}
+
+/// What a rule inserted through the CSSOM is charged: its selectors' share of the sheet's rules
+/// and cascade data (`RULE_COST`, at least one selector) and its text. Taken from the rule's
+/// serialisation, so a `deleteRule` gives back what its `insertRule` took.
+pub(crate) fn cssom_rule_cost(css: &str) -> usize {
+    RULE_COST * count_selectors(css.as_bytes()).max(1) + css.len()
 }
 
 /// What a styled page shows, counted from the tree and the computed styles (and, once laid

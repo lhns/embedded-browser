@@ -21,16 +21,19 @@ use crate::quickjs::QuickJs;
 use crate::{Engine, Limits};
 
 mod bind;
+mod cssom;
 #[cfg(feature = "js-custom-elements")]
 mod custom;
 mod document;
 mod dom_api;
 mod encoding;
 mod events;
+mod form;
 #[cfg(feature = "js-intl")]
 mod intl;
 #[cfg(feature = "js-modules")]
 mod modules;
+mod mutation;
 mod net;
 mod node;
 mod observe;
@@ -334,6 +337,9 @@ pub(crate) struct Shared {
     /// The meter's live bytes after the last collection a refused write ran in this entry
     /// batch (`table::retrying`), which paces the next one; `None` until one ran.
     retry_gc_at: Cell<Option<usize>>,
+    /// The core's budget epoch and the JS bytes in use when a refused write was last retried
+    /// and refused again: until either moves, a retry is skipped (`table::retrying`).
+    retry_refused: Cell<Option<(u64, usize)>>,
     /// The network objects' requests, streams and queue (`host/net.rs`).
     net: RefCell<net::NetState>,
     /// What `history` and `location` changed on this page (`web.rs`).
@@ -363,6 +369,8 @@ pub(crate) struct Shared {
     watch: RefCell<window::Watch>,
     /// The `IntersectionObserver`s and `ResizeObserver`s observing something (`observe.rs`).
     observers: RefCell<observe::Observers>,
+    /// The `MutationObserver`s and their queued records (`mutation.rs`).
+    mutations: RefCell<mutation::Mutations>,
     /// Entries into JS so far, to tell whether any ran since a point.
     entries: Cell<u32>,
     /// The engine's lazy reader, for compiles through the store (`compile_page`).
@@ -410,6 +418,7 @@ impl Shared {
         self.web.borrow_mut().clear();
         self.watch.borrow_mut().clear(&self.meter);
         self.observers.borrow_mut().clear(&self.meter);
+        self.mutations.borrow_mut().clear(&self.meter);
     }
 }
 
@@ -495,6 +504,7 @@ impl Page {
             dom: RefCell::new(bind::DomState::default()),
             meter: meter.clone(),
             retry_gc_at: Cell::new(None),
+            retry_refused: Cell::new(None),
             net: RefCell::new(net::NetState::new(meter.clone(), options.stream_queue)),
             web: RefCell::new(web::Web::default()),
             memory: memory.clone(),
@@ -508,6 +518,7 @@ impl Page {
             current_script: Cell::new(None),
             watch: RefCell::default(),
             observers: RefCell::default(),
+            mutations: RefCell::default(),
             entries: Cell::new(0),
             #[cfg(feature = "js-lazy-functions")]
             lazy: engine.lazy().clone(),
@@ -582,6 +593,7 @@ impl Page {
         node::sweep(&self.shared, &mut *cx.dom);
         // A refused write may collect again, once, in the next batch.
         self.shared.retry_gc_at.set(None);
+        self.shared.retry_refused.set(None);
     }
 
     /// Drops function bodies not called since the last pass when the heap is short of room
@@ -624,6 +636,8 @@ impl Page {
             if f(&ctx, &shared).is_err() {
                 report(&ctx, &shared);
             }
+            // Changes made outside a bound call.
+            mutation::settle(&ctx, &shared);
             run_jobs(&ctx, &shared);
             #[cfg(feature = "js-modules")]
             modules::take_inserted(&ctx, &shared);

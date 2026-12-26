@@ -32,16 +32,9 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::TravDocument, c"importNode", 1, import_node),
     Member::call(On::TravDocument, c"adoptNode", 1, adopt_node),
     // ---- Element ----
-    Member::get(
-        On::TravElement,
-        c"localName",
-        Read::Str(|d, n| d.tag(n).unwrap_or_default()),
-    ),
     Member::call(On::TravElement, c"getAttributeNames", 0, attribute_names),
     Member::call(On::TravElement, c"hasAttributes", 0, has_attributes),
     Member::call(On::TravElement, c"toggleAttribute", 1, toggle_attribute),
-    // ---- Node ----
-    Member::get(On::TravNode, c"nodeName", Read::Str(node_name)),
     // ---- TreeWalker ----
     Member::get(On::Walker, c"root", Read::Js(walker_root)),
     Member::get(On::Walker, c"whatToShow", Read::Js(walker_show)),
@@ -106,17 +99,6 @@ fn show_all<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
 
 // ---- Node and Element ----
 
-fn node_name(d: &dyn embedded_browser::Dom, n: NodeHandle) -> String {
-    match d.kind(n) {
-        Some(NodeKind::Element) => d.tag(n).unwrap_or_default().to_ascii_uppercase(),
-        Some(NodeKind::Text) => "#text".into(),
-        Some(NodeKind::Comment) => "#comment".into(),
-        Some(NodeKind::Document) => "#document".into(),
-        Some(NodeKind::Fragment) => "#document-fragment".into(),
-        _ => String::new(),
-    }
-}
-
 fn attribute_names<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
@@ -176,7 +158,11 @@ fn arg_node(ctx: &Ctx, v: &Value) -> Result<NodeHandle> {
 
 /// Refuses a document, and a shim shadow root (a container element underneath).
 fn importable(ctx: &Ctx, s: &Rc<Shared>, n: NodeHandle) -> Result<()> {
-    if cx(ctx, s, |cx| cx.dom.kind(n))? == Some(NodeKind::Document) {
+    let made = match node::known(ctx, s, n) {
+        Some(w) => node::is_made_document(ctx, s, &w)?,
+        None => false,
+    };
+    if made || cx(ctx, s, |cx| cx.dom.kind(n))? == Some(NodeKind::Document) {
         return Err(Exception::throw_dom(
             ctx,
             "NotSupportedError",

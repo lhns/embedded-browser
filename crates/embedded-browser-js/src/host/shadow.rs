@@ -59,8 +59,8 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::ShadowElement, c"attachShadow", 1, attach),
     Member::get(On::ShadowElement, c"shadowRoot", Read::Js(open_root)),
     Member::reflect(On::ShadowElement, c"slot", "slot"),
-    #[cfg(feature = "js-shadow-dom")]
     Member::get(On::ShadowElement, c"assignedSlot", Read::Js(assigned_slot)),
+    Member::get(On::ShadowText, c"assignedSlot", Read::Js(assigned_slot)),
     // ---- Event ----
     #[cfg(feature = "js-shadow-dom")]
     Member::get(
@@ -120,10 +120,6 @@ pub(crate) const MEMBERS: &[Member] = &[
     // ---- CSSStyleSheet ----
     Member::call(On::Sheet, c"replaceSync", 1, replace_sync),
     Member::call(On::Sheet, c"replace", 1, replace),
-    Member::get(On::Sheet, c"cssRules", Read::Js(css_rules)),
-    Member::call(On::Sheet, c"insertRule", 1, insert_rule),
-    Member::call(On::Sheet, c"deleteRule", 1, delete_rule),
-    Member::ctor(On::ShadowGlobal, c"CSSStyleSheet", 0, new_sheet),
 ];
 
 pub(crate) fn install(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
@@ -132,14 +128,9 @@ pub(crate) fn install(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     table::install(ctx, &node::proto(ctx, s, If::Document)?, On::ShadowDoc)?;
     #[cfg(feature = "js-shadow-dom")]
     table::install(ctx, &node::proto(ctx, s, If::Event)?, On::ShadowEvent)?;
-    let g = ctx.globals();
-    table::install(ctx, &g, On::ShadowGlobal)?;
-    let proto = Object::new(ctx.clone())?;
-    table::install(ctx, &proto, On::Sheet)?;
-    let ctor: Object = g.get("CSSStyleSheet")?;
-    ctor.set("prototype", proto.clone())?;
-    proto.set("constructor", ctor)?;
-    bind::keep(ctx, s, Keep::SheetProto, proto.into_value());
+    // The interface and its members shared with an element's sheet are `cssom.rs`'s.
+    table::install(ctx, &node::proto(ctx, s, If::CSSStyleSheet)?, On::Sheet)?;
+    table::install(ctx, &node::proto(ctx, s, If::Text)?, On::ShadowText)?;
     Ok(())
 }
 
@@ -215,7 +206,7 @@ pub(crate) fn attach_shadow<'js>(
         string(ctx, if open { "open" } else { "closed" })?,
     )?;
     let first = cx(ctx, s, |cx| cx.dom.first_child(h))?;
-    api::insert(ctx, s, h, n, first)?;
+    super::mutation::quiet(ctx, s, || api::insert(ctx, s, h, n, first))?;
     table::put(&events::data(ctx, host)?, "sr", root.clone().into_value())?;
     if bind::kept(ctx, s, Keep::ShadowAny)?.is_none() {
         bind::keep(ctx, s, Keep::ShadowAny, Value::new_bool(ctx.clone(), true));
@@ -355,7 +346,7 @@ pub(crate) fn strip(ctx: &Ctx, s: &Rc<Shared>, new: NodeHandle) -> Result<()> {
             .collect()
     })?;
     for c in copies {
-        api::detach(ctx, s, c)?;
+        super::mutation::quiet(ctx, s, || api::detach(ctx, s, c))?;
     }
     Ok(())
 }
@@ -701,7 +692,7 @@ fn acquire<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, css: &str) -> Result<()> {
                 cx.dom.head().or_else(|| cx.dom.document_element())
             })?
             .ok_or_else(|| Exception::throw_internal(ctx, "no head"))?;
-            api::insert(ctx, s, head, n, None)?;
+            super::mutation::quiet(ctx, s, || api::insert(ctx, s, head, n, None))?;
             w
         }
         false => {
@@ -727,7 +718,7 @@ fn release<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, css: &str) -> Result<()> {
         return table::put_item(&e, 0, Value::new_int(ctx.clone(), n));
     }
     if let Some(style) = bind::node_handle(&table::item(&e, 1)?) {
-        api::detach(ctx, s, style)?;
+        super::mutation::quiet(ctx, s, || api::detach(ctx, s, style))?;
     }
     all.remove(css)?;
     Ok(())
@@ -816,7 +807,7 @@ fn bounded(ctx: &Ctx, len: usize) -> Result<()> {
 
 // ---- CSSStyleSheet ----
 
-fn new_sheet<'js>(
+pub(crate) fn new_sheet<'js>(
     ctx: &Ctx<'js>,
     target: &Value<'js>,
     _args: &Argv<'_, 'js>,
@@ -824,9 +815,7 @@ fn new_sheet<'js>(
     let s = shared(ctx)?;
     let proto = match table::target_proto(target) {
         Some(p) => p,
-        None => bind::kept(ctx, &s, Keep::SheetProto)?
-            .and_then(|p| p.into_object())
-            .ok_or_else(|| Exception::throw_internal(ctx, "no CSSStyleSheet"))?,
+        None => node::proto(ctx, &s, If::CSSStyleSheet)?,
     };
     let st = Object::new(ctx.clone())?;
     #[cfg(not(feature = "js-shadow-dom"))]
@@ -993,7 +982,7 @@ fn replace<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Resu
 }
 
 /// `cssRules`: a static list of `{ cssText }`, made when read.
-fn css_rules<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+pub(crate) fn css_rules<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let st = sheet_state(ctx, &s, this)?;
     let out = Array::new(ctx.clone())?;
@@ -1015,7 +1004,11 @@ fn rule_list<'js>(
     Ok((s, st, v))
 }
 
-fn insert_rule<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+pub(crate) fn insert_rule<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
     let rule = args.string(0)?;
     if is_import(rule.trim_start()) {
         return Err(Exception::throw_dom(
@@ -1040,7 +1033,11 @@ fn insert_rule<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> 
     Ok(Value::new_int(ctx.clone(), at as i32))
 }
 
-fn delete_rule<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+pub(crate) fn delete_rule<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
     let (s, st, mut v) = rule_list(ctx, this)?;
     let at = args.number(0)?.unwrap_or(f64::NAN);
     if !(at >= 0.0 && (at as usize) < v.len()) {
@@ -1097,6 +1094,12 @@ fn assigned<'js>(
     })?
     .unwrap_or_default();
     bind::wrap_list(ctx, nodes)
+}
+
+/// `node.assignedSlot` without the engine's shadow DOM: nothing is slotted, so `null`.
+#[cfg(not(feature = "js-shadow-dom"))]
+fn assigned_slot<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    Ok(Value::new_null(ctx.clone()))
 }
 
 /// `node.assignedSlot`: the slot, `null` when it is in a closed root.

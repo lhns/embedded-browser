@@ -20,6 +20,7 @@ use rquickjs::{
 use super::Shared;
 use super::dom_api as api;
 use super::events as ev;
+use super::form;
 use super::node::{self, NodeObj, Wrapper};
 use super::stubs;
 use super::table::{self, Iface, Member, Method, Read, Stub, Write};
@@ -65,6 +66,7 @@ pub(crate) fn dom_error(ctx: &Ctx, e: DomError) -> rquickjs::Error {
         DomError::Syntax(_) => Exception::throw_dom(ctx, "SyntaxError", &text),
         DomError::Hierarchy => Exception::throw_dom(ctx, "HierarchyRequestError", &text),
         DomError::NotFound => Exception::throw_dom(ctx, "NotFoundError", &text),
+        DomError::Cssom(name) => Exception::throw_dom(ctx, name, &text),
         _ => Exception::throw_message(ctx, &text),
     }
 }
@@ -93,6 +95,10 @@ pub(crate) fn window<'js>(ctx: &Ctx<'js>, s: &Shared) -> Result<Wrapper<'js>> {
 pub(crate) enum Keep {
     /// The page's original `Function`, which compiles inline handlers.
     Function,
+    /// `Promise.prototype.then` and `Function.prototype.bind` as installed: the streams call
+    /// these, not whatever the page left on the prototypes (`net/readable.rs`).
+    PromiseThen,
+    FnBind,
     /// The page's original `Proxy`, for the stub.
     Proxy,
     /// The stub's handler.
@@ -164,13 +170,11 @@ pub(crate) enum Keep {
     StatesProto,
     #[cfg(feature = "js-dom-traversal")]
     WalkerProto,
-    #[cfg(feature = "js-shadow-shim")]
-    SheetProto,
     /// Set once a shadow root exists on the page.
     #[cfg(all(feature = "js-shadow-shim", not(feature = "js-shadow-dom")))]
     ShadowAny,
-    /// The page's original `queueMicrotask`, which `slotchange` is fired from.
-    #[cfg(feature = "js-shadow-dom")]
+    /// The page's original `queueMicrotask`, which `slotchange` and the mutation records are
+    /// delivered from.
     QueueMicrotask,
     /// The shim's document styles by scoped text.
     #[cfg(all(feature = "js-shadow-shim", not(feature = "js-shadow-dom")))]
@@ -213,6 +217,18 @@ pub(crate) enum On {
     Event,
     EventTarget,
     Handlers,
+    SubmitEvent,
+    File,
+    #[cfg(not(feature = "js-shadow-dom"))]
+    NoShadowEvent,
+    #[cfg(not(feature = "js-shadow-shim"))]
+    NoShadowEl,
+    #[cfg(not(feature = "js-shadow-shim"))]
+    NoShadowText,
+    #[cfg(not(feature = "js-shadow-shim"))]
+    NoShadowRoot,
+    MouseEvent,
+    NodeList,
     HTMLElement,
     Control,
     Input,
@@ -228,7 +244,6 @@ pub(crate) enum On {
     #[cfg(feature = "js-modules")]
     Script,
     CharData,
-    ParsedDoc,
     DOMParser,
     StubTraps,
     ClassListMethods,
@@ -251,6 +266,10 @@ pub(crate) enum On {
     EsK,
     Ws,
     WsK,
+    Stream,
+    Reader,
+    Ctl,
+    Iter,
     /// `Node.TEXT_NODE` and the other node types.
     NodeK,
     // Phase 3 (`web.rs`).
@@ -285,6 +304,24 @@ pub(crate) enum On {
     // `encoding.rs`.
     TextEncoder,
     TextDecoder,
+    // CSSOM (`cssom.rs`).
+    StyleEl,
+    LinkEl,
+    CssDoc,
+    SheetM,
+    SheetListM,
+    RuleListM,
+    MediaM,
+    RuleM,
+    GroupM,
+    StyleRuleM,
+    CondM,
+    ImportM,
+    FontFaceM,
+    KeyframesM,
+    KeyframeM,
+    DeclM,
+    CssTraps,
     // The web-component features (`wc.rs`).
     #[cfg(feature = "js-custom-elements")]
     CeRegistry,
@@ -312,13 +349,15 @@ pub(crate) enum On {
     ShadowRootR,
     #[cfg(feature = "js-shadow-shim")]
     ShadowDoc,
+    /// `replaceSync` and `replace` of a constructed sheet.
     #[cfg(feature = "js-shadow-shim")]
     Sheet,
-    #[cfg(feature = "js-shadow-shim")]
-    ShadowGlobal,
     /// `Event.composed`, `eventPhase` and `composedPath`.
     #[cfg(feature = "js-shadow-dom")]
     ShadowEvent,
+    /// `Text.assignedSlot`.
+    #[cfg(feature = "js-shadow-shim")]
+    ShadowText,
     /// `CustomStateSet`'s writes.
     #[cfg(feature = "js-shadow-dom")]
     CeStates,
@@ -455,7 +494,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(
         On::Node,
         c"isConnected",
-        Read::Bool(|d, n| d.is_connected(n)),
+        Read::Js(super::document::is_connected),
     ),
     Member::get(On::Node, c"children", Read::List(api::element_children)),
     Member::get(
@@ -509,6 +548,7 @@ pub(crate) const MEMBERS: &[Member] = &[
         Read::Str(|d, n| d.tag(n).unwrap_or_default().to_ascii_uppercase()),
     ),
     Member::reflect(On::Element, c"id", "id"),
+    Member::reflect(On::Element, c"lang", "lang"),
     Member::prop(
         On::Element,
         c"innerHTML",
@@ -525,6 +565,7 @@ pub(crate) const MEMBERS: &[Member] = &[
         Method::StrToStr(|d, n, s| d.attr(n, &s.to_ascii_lowercase())),
     ),
     Member::call(On::Element, c"setAttribute", 2, api::set_attribute),
+    Member::call(On::Element, c"getAttributeNS", 2, api::get_attribute_ns),
     Member::method(
         On::Element,
         c"hasAttribute",
@@ -630,6 +671,12 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Event, c"stopPropagation", 0, ev::stop_propagation),
     Member::call(On::Event, c"initEvent", 1, ev::init_event),
     Member::get(On::Event, c"bubbles", Read::Js(ev::event_bubbles)),
+    Member::prop(
+        On::Event,
+        c"cancelBubble",
+        Read::Js(ev::cancel_bubble),
+        Write::Js(ev::set_cancel_bubble),
+    ),
     Member::get(On::Event, c"cancelable", Read::Js(ev::event_cancelable)),
     Member::call(
         On::Event,
@@ -637,6 +684,20 @@ pub(crate) const MEMBERS: &[Member] = &[
         0,
         ev::stop_immediate,
     ),
+    Member::get(On::MouseEvent, c"button", Read::Js(ev::mouse_button)),
+    Member::get(On::MouseEvent, c"ctrlKey", Read::Js(ev::ctrl_key)),
+    Member::get(On::MouseEvent, c"metaKey", Read::Js(ev::meta_key)),
+    Member::get(On::MouseEvent, c"shiftKey", Read::Js(ev::shift_key)),
+    Member::get(On::MouseEvent, c"altKey", Read::Js(ev::alt_key)),
+    Member::get(
+        On::SubmitEvent,
+        c"submitter",
+        Read::Js(ev::submit_submitter),
+    ),
+    // `File` is an empty stand-in (no content): the name a guard script reads is `""`.
+    Member::get(On::File, c"name", Read::Js(|ctx, _| table::string(ctx, ""))),
+    Member::get(On::NodeList, c"length", Read::Js(api::list_length)),
+    Member::call(On::NodeList, c"item", 1, api::list_item),
     // ---- EventTarget (nodes and the window) ----
     Member::call(On::EventTarget, c"addEventListener", 2, ev::add_listener),
     Member::call(
@@ -703,6 +764,7 @@ pub(crate) const MEMBERS: &[Member] = &[
         Read::Str(|d, n| d.text(n)),
         Write::Js(api::set_text),
     ),
+    Member::call(On::HTMLElement, c"click", 0, form::click),
     Member::call(On::HTMLElement, c"focus", 0, web::focus),
     Member::call(On::HTMLElement, c"blur", 0, web::blur),
     Member::call(
@@ -799,8 +861,11 @@ pub(crate) const MEMBERS: &[Member] = &[
         Read::Bool(|d, n| d.checked(n).unwrap_or(false)),
         Write::Bool(|d, n, b| d.set_checked(n, b)),
     ),
+    Member::get(On::Input, c"files", Read::Stub("files", Stub::Null)),
     Member::get(On::Form, c"elements", Read::Js(api::form_elements)),
     Member::reflect(On::Form, c"name", "name"),
+    Member::call(On::Form, c"submit", 0, form::submit),
+    Member::call(On::Form, c"requestSubmit", 0, form::request_submit),
     Member::prop(
         On::SelectEl,
         c"value",
@@ -867,14 +932,6 @@ pub(crate) const MEMBERS: &[Member] = &[
         Read::Str(|d, n| d.text(n)),
         Write::Str(|d, n, s| d.set_text(n, s)),
     ),
-    // ---- what DOMParser returns: a fragment that answers as a document ----
-    Member::get(On::ParsedDoc, c"body", Read::Node(|_, n| Some(n))),
-    Member::get(
-        On::ParsedDoc,
-        c"documentElement",
-        Read::Node(|_, n| Some(n)),
-    ),
-    Member::get(On::ParsedDoc, c"head", Read::Node(|_, _| None)),
     Member::call(On::DOMParser, c"parseFromString", 1, api::parse_from_string),
     // ---- the stub's proxy traps ----
     Member::call(On::StubTraps, c"get", 2, stubs::trap_get),
@@ -992,7 +1049,12 @@ pub(crate) const IFACES: &[Iface] = &[
     ),
     iface(c"HTMLAnchorElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLIFrameElement", Some(If::HTMLElement), None, None),
-    iface(c"HTMLLinkElement", Some(If::HTMLElement), None, None),
+    iface(
+        c"HTMLLinkElement",
+        Some(If::HTMLElement),
+        Some(On::LinkEl),
+        None,
+    ),
     iface(c"HTMLDivElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLSpanElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLParagraphElement", Some(If::HTMLElement), None, None),
@@ -1001,7 +1063,12 @@ pub(crate) const IFACES: &[Iface] = &[
     iface(c"HTMLUListElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLOListElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLLIElement", Some(If::HTMLElement), None, None),
-    iface(c"HTMLStyleElement", Some(If::HTMLElement), None, None),
+    iface(
+        c"HTMLStyleElement",
+        Some(If::HTMLElement),
+        Some(On::StyleEl),
+        None,
+    ),
     iface(c"HTMLMetaElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLBodyElement", Some(If::HTMLElement), None, None),
     iface(c"HTMLHtmlElement", Some(If::HTMLElement), None, None),
@@ -1068,9 +1135,8 @@ pub(crate) const IFACES: &[Iface] = &[
         None,
         Some(api::new_fragment),
     ),
-    iface(c"", Some(If::DocumentFragment), Some(On::ParsedDoc), None),
-    // `document.implementation.createHTMLDocument()`: an `<html>` tree with `Document`'s
-    // members (`window.rs`).
+    // The documents `createHTMLDocument` and `DOMParser` make: a detached root over an
+    // `<html>` tree, with `Document`'s members scoped to it (`window.rs`).
     iface(c"", Some(If::Document), Some(On::MadeDoc), None),
     iface(c"Event", None, Some(On::Event), Some(ev::new_event)),
     iface(
@@ -1080,7 +1146,12 @@ pub(crate) const IFACES: &[Iface] = &[
         Some(ev::new_event),
     ),
     iface(c"UIEvent", Some(If::Event), None, Some(ev::new_event)),
-    iface(c"MouseEvent", Some(If::UIEvent), None, Some(ev::new_event)),
+    iface(
+        c"MouseEvent",
+        Some(If::UIEvent),
+        Some(On::MouseEvent),
+        Some(ev::new_event),
+    ),
     iface(
         c"PointerEvent",
         Some(If::MouseEvent),
@@ -1095,7 +1166,12 @@ pub(crate) const IFACES: &[Iface] = &[
     ),
     iface(c"FocusEvent", Some(If::UIEvent), None, Some(ev::new_event)),
     iface(c"InputEvent", Some(If::UIEvent), None, Some(ev::new_event)),
-    iface(c"SubmitEvent", Some(If::Event), None, Some(ev::new_event)),
+    iface(
+        c"SubmitEvent",
+        Some(If::Event),
+        Some(On::SubmitEvent),
+        Some(ev::new_event),
+    ),
     iface(c"MessageEvent", Some(If::Event), None, Some(ev::new_event)),
     iface(c"ProgressEvent", Some(If::Event), None, Some(ev::new_event)),
     iface(
@@ -1111,7 +1187,12 @@ pub(crate) const IFACES: &[Iface] = &[
         Some(web::new_xpath),
     ),
     iface(c"Blob", None, None, Some(stubs::new_empty)),
-    iface(c"File", Some(If::Blob), None, Some(stubs::new_empty)),
+    iface(
+        c"File",
+        Some(If::Blob),
+        Some(On::File),
+        Some(stubs::new_empty),
+    ),
     iface(c"ShadowRoot", Some(If::DocumentFragment), None, None),
     // SVG elements are `HTMLElement`s here; pages test for the name (`instanceof SVGElement`).
     iface(c"SVGElement", Some(If::Element), None, None),
@@ -1139,8 +1220,9 @@ pub(crate) const IFACES: &[Iface] = &[
         c"MutationObserver",
         None,
         Some(On::MutationObs),
-        Some(super::observe::new_mutation),
+        Some(super::mutation::new_mutation),
     ),
+    iface(c"MutationRecord", None, None, None),
     iface(
         c"TextEncoder",
         None,
@@ -1153,7 +1235,61 @@ pub(crate) const IFACES: &[Iface] = &[
         Some(On::TextDecoder),
         Some(super::encoding::new_decoder),
     ),
+    iface(c"CSSStyleSheet", None, Some(On::SheetM), SHEET_CTOR),
+    iface(c"StyleSheetList", None, Some(On::SheetListM), None),
+    iface(c"CSSRuleList", None, Some(On::RuleListM), None),
+    iface(c"MediaList", None, Some(On::MediaM), None),
+    iface(c"CSSStyleDeclaration", None, Some(On::DeclM), None),
+    iface(c"CSSRule", None, Some(On::RuleM), None),
+    iface(
+        c"CSSGroupingRule",
+        Some(If::CSSRule),
+        Some(On::GroupM),
+        None,
+    ),
+    iface(
+        c"CSSStyleRule",
+        Some(If::CSSGroupingRule),
+        Some(On::StyleRuleM),
+        None,
+    ),
+    iface(
+        c"CSSConditionRule",
+        Some(If::CSSGroupingRule),
+        Some(On::CondM),
+        None,
+    ),
+    iface(c"CSSMediaRule", Some(If::CSSConditionRule), None, None),
+    iface(c"CSSSupportsRule", Some(If::CSSConditionRule), None, None),
+    iface(c"CSSImportRule", Some(If::CSSRule), Some(On::ImportM), None),
+    iface(
+        c"CSSFontFaceRule",
+        Some(If::CSSRule),
+        Some(On::FontFaceM),
+        None,
+    ),
+    iface(
+        c"CSSKeyframesRule",
+        Some(If::CSSRule),
+        Some(On::KeyframesM),
+        None,
+    ),
+    iface(
+        c"CSSKeyframeRule",
+        Some(If::CSSRule),
+        Some(On::KeyframeM),
+        None,
+    ),
+    // The lists the host returns are arrays: this is the name and the accessors a page reads
+    // off `NodeList.prototype` (`instanceof NodeList` is false for them).
+    iface(c"NodeList", None, Some(On::NodeList), None),
 ];
+
+/// `new CSSStyleSheet()`: a constructed sheet, with the shadow features only.
+#[cfg(feature = "js-shadow-shim")]
+const SHEET_CTOR: Option<table::Construct> = Some(super::shadow::new_sheet);
+#[cfg(not(feature = "js-shadow-shim"))]
+const SHEET_CTOR: Option<table::Construct> = None;
 
 /// `HTMLElement`'s constructor: `super()` of a custom element class.
 #[cfg(feature = "js-custom-elements")]
@@ -1227,7 +1363,6 @@ pub(crate) enum If {
     Comment,
     Document,
     DocumentFragment,
-    ParsedDocument,
     MadeDocument,
     Event,
     CustomEvent,
@@ -1252,11 +1387,28 @@ pub(crate) enum If {
     IntersectionObserverEntry,
     ResizeObserverEntry,
     MutationObserver,
+    MutationRecord,
     TextEncoder,
     TextDecoder,
+    CSSStyleSheet,
+    StyleSheetList,
+    CSSRuleList,
+    MediaList,
+    CSSStyleDeclaration,
+    CSSRule,
+    CSSGroupingRule,
+    CSSStyleRule,
+    CSSConditionRule,
+    CSSMediaRule,
+    CSSSupportsRule,
+    CSSImportRule,
+    CSSFontFaceRule,
+    CSSKeyframesRule,
+    CSSKeyframeRule,
+    NodeList,
 }
 
-const _: () = assert!(IFACES.len() == If::TextDecoder as usize + 1);
+const _: () = assert!(IFACES.len() == If::NodeList as usize + 1);
 
 /// Defines the globals: `window`, `document`, the interfaces, timers, `console`.
 pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
@@ -1264,6 +1416,9 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
         return Err(Exception::throw_internal(ctx, "host data"));
     }
     let g = ctx.globals();
+    // Before any member is installed: the traps of the CSSOM's prototypes see those writes.
+    let reflect: Object = g.get("Reflect")?;
+    keep(ctx, shared, Keep::ReflectGet, reflect.get("get")?);
     g.set("window", g.clone())?;
     // `Window`, for `x instanceof Window`: true for the global only. Not constructible.
     let window = Function::new(ctx.clone(), |ctx: Ctx<'_>| -> Result<()> {
@@ -1291,6 +1446,7 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     let symbol: Object = g.get("Symbol")?;
     let tag: Value = symbol.get("toStringTag")?;
     let mut protos: Vec<Object> = Vec::with_capacity(IFACES.len());
+    let mut css_access = None;
     for (i, row) in IFACES.iter().enumerate() {
         let proto = Object::new(ctx.clone())?;
         if let Some(p) = row.parent {
@@ -1299,6 +1455,15 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
             } else {
                 proto.set_prototype(Some(&protos[p]))?;
             }
+        } else if [If::CSSRuleList, If::StyleSheetList, If::CSSStyleDeclaration]
+            .iter()
+            .any(|&l| l as usize == i)
+        {
+            // Indexes and camel-case names no member has reach one trap (`cssom.rs`).
+            if css_access.is_none() {
+                css_access = Some(super::cssom::access(ctx)?);
+            }
+            proto.set_prototype(css_access.as_ref())?;
         }
         if let Some(on) = row.rows {
             table::install(ctx, &proto, on)?;
@@ -1329,11 +1494,22 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
         table::install(ctx, &o, on)?;
         keep(ctx, shared, k, o.into_value());
     }
-    let reflect: Object = g.get("Reflect")?;
-    keep(ctx, shared, Keep::ReflectGet, reflect.get("get")?);
     keep(ctx, shared, Keep::Function, g.get("Function")?);
+    let promise: Object = g.get("Promise")?;
+    keep(
+        ctx,
+        shared,
+        Keep::PromiseThen,
+        promise.get::<_, Object>("prototype")?.get("then")?,
+    );
+    let function: Object = g.get("Function")?;
+    keep(
+        ctx,
+        shared,
+        Keep::FnBind,
+        function.get::<_, Object>("prototype")?.get("bind")?,
+    );
     keep(ctx, shared, Keep::Proxy, g.get("Proxy")?);
-    #[cfg(feature = "js-shadow-dom")]
     keep(ctx, shared, Keep::QueueMicrotask, g.get("queueMicrotask")?);
 
     let protos: Vec<_> = protos
@@ -1348,6 +1524,7 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     super::net::install(ctx, shared)?;
     web::install(ctx, shared)?;
     super::window::install(ctx, shared)?;
+    super::cssom::install(ctx, shared)?;
     super::wc::install(ctx, shared)?;
     Ok(())
 }

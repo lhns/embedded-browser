@@ -162,6 +162,9 @@ pub struct DomEvent {
     pub cancelable: bool,
     /// For `KeyDown`: the key, as the DOM's `KeyboardEvent.key` names it (`"Enter"`, `"a"`).
     pub key: Option<String>,
+    /// For `Submit`: the button that submitted the form (the clicked one, or the default
+    /// button of an Enter); `None` when the form submits itself (`requestSubmit()`).
+    pub submitter: Option<NodeHandle>,
 }
 
 /// What the sink decided.

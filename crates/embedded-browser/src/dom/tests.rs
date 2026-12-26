@@ -1,4 +1,5 @@
 use super::*;
+use crate::script::{Mutation, Mutations};
 use blitz_html::HtmlDocument;
 
 /// A node detached from the page is one root, and so is one detached from a detached
@@ -27,4 +28,628 @@ fn detaching_adds_each_root_once() {
     assert_eq!(d.st.roots.len(), 1, "connected to detached");
     d.detach(b);
     assert_eq!(d.st.roots.len(), 2, "detached to detached");
+}
+
+/// A facade over `html` with room for anything, recording.
+fn recording<R>(html: &str, f: impl FnOnce(&mut DomFacade<'_>) -> R) -> R {
+    let mut doc = HtmlDocument::from_html(html, blitz_dom::DocumentConfig::default()).into_inner();
+    let mut st = DomState {
+        room: usize::MAX,
+        dom_nodes: usize::MAX,
+        script_bytes: usize::MAX,
+        ..Default::default()
+    };
+    let queue = crate::engine::Queue::default();
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    f(&mut d)
+}
+
+fn child_list(
+    target: NodeHandle,
+    added: &[NodeHandle],
+    removed: &[NodeHandle],
+    previous_sibling: Option<NodeHandle>,
+    next_sibling: Option<NodeHandle>,
+) -> Mutation {
+    Mutation::ChildList {
+        target,
+        added: added.to_vec(),
+        removed: removed.to_vec(),
+        previous_sibling,
+        next_sibling,
+    }
+}
+
+#[test]
+fn nothing_is_recorded_until_asked_and_detached_creations_make_no_records() {
+    recording("<div id=a><p id=b></p></div>", |d| {
+        let a = d.element_by_id("a").unwrap();
+        let x = d.create_element("u").unwrap();
+        d.insert_before(a, x, None).unwrap();
+        d.set_attr(a, "k", "v").unwrap();
+        assert_eq!(d.take_mutations(), Mutations::default());
+        assert!(!d.record_mutations(true));
+        // Made detached: no records. Parsed and cloned: none.
+        let t = d.create_text("t").unwrap();
+        let c = d.clone_node(a, true).unwrap();
+        d.parse_fragment("<i></i>").unwrap();
+        assert_eq!(d.take_mutations().records, []);
+        // The state before is returned, so a guard can restore it.
+        assert!(d.record_mutations(false));
+        d.set_attr(a, "k", "w").unwrap();
+        assert_eq!(d.take_mutations().records, []);
+        let _ = (t, c);
+    });
+}
+
+#[test]
+fn tree_changes_make_the_records_an_observer_needs() {
+    recording(
+        "<div id=a><p id=b></p><i id=c></i></div><div id=d></div>",
+        |d| {
+            let (a, b, c, e) = (
+                d.element_by_id("a").unwrap(),
+                d.element_by_id("b").unwrap(),
+                d.element_by_id("c").unwrap(),
+                d.element_by_id("d").unwrap(),
+            );
+            d.record_mutations(true);
+            // An insertion: the siblings after it.
+            let x = d.create_element("u").unwrap();
+            d.insert_before(a, x, Some(c)).unwrap();
+            assert_eq!(
+                d.take_mutations().records,
+                [child_list(a, &[x], &[], Some(b), Some(c))]
+            );
+            // A fragment's children together, and no record for the fragment's own removal.
+            let f = d.create_fragment().unwrap();
+            let (y, z) = (
+                d.create_element("u").unwrap(),
+                d.create_element("u").unwrap(),
+            );
+            d.insert_before(f, y, None).unwrap();
+            d.insert_before(f, z, None).unwrap();
+            d.take_mutations();
+            d.insert_before(a, f, None).unwrap();
+            assert_eq!(
+                d.take_mutations().records,
+                [child_list(a, &[y, z], &[], Some(c), None)]
+            );
+            // A move: the removal first, at the old parent.
+            d.insert_before(e, b, None).unwrap();
+            assert_eq!(
+                d.take_mutations().records,
+                [
+                    child_list(a, &[], &[b], None, Some(x)),
+                    child_list(e, &[b], &[], None, None)
+                ]
+            );
+            // `detach`, once; a detached node has no parent to leave.
+            d.detach(x);
+            d.detach(x);
+            assert_eq!(
+                d.take_mutations().records,
+                [child_list(a, &[], &[x], None, Some(c))]
+            );
+            // The same child where it is, with itself as the reference: no change.
+            d.insert_before(a, c, Some(c)).unwrap();
+            assert_eq!(d.take_mutations().records, []);
+            // A refused insertion changes nothing and records nothing.
+            assert!(d.insert_before(c, a, None).is_err());
+            assert_eq!(d.take_mutations().records, []);
+        },
+    );
+}
+
+#[test]
+fn replacing_children_is_one_record() {
+    recording(
+        "<div id=a><p id=b>t</p><i id=c></i></div><div id=d></div>",
+        |d| {
+            let (a, b, c, e) = (
+                d.element_by_id("a").unwrap(),
+                d.element_by_id("b").unwrap(),
+                d.element_by_id("c").unwrap(),
+                d.element_by_id("d").unwrap(),
+            );
+            d.record_mutations(true);
+            d.set_inner_html(a, "<u></u><u></u>").unwrap();
+            let kids = d.children(a);
+            assert_eq!(kids.len(), 2);
+            assert_eq!(
+                d.take_mutations().records,
+                [child_list(a, &kids, &[b, c], None, None)]
+            );
+            // Text: the removed children and the new text node; empty on empty is no change.
+            d.set_text(a, "hi").unwrap();
+            let t = d.first_child(a).unwrap();
+            assert_eq!(
+                d.take_mutations().records,
+                [child_list(a, &[t], &kids, None, None)]
+            );
+            d.set_text(e, "").unwrap();
+            d.set_inner_html(e, "").unwrap();
+            assert_eq!(d.take_mutations().records, []);
+            d.set_text(a, "").unwrap();
+            assert_eq!(
+                d.take_mutations().records,
+                [child_list(a, &[], &[t], None, None)]
+            );
+        },
+    );
+}
+
+#[test]
+fn data_attribute_and_style_writes_keep_the_old_value() {
+    recording("<p id=a class=k>t</p>", |d| {
+        let a = d.element_by_id("a").unwrap();
+        let t = d.first_child(a).unwrap();
+        d.record_mutations(true);
+        d.set_text(t, "u").unwrap();
+        d.set_text(t, "u").unwrap();
+        d.set_attr(a, "class", "j").unwrap();
+        d.set_attr(a, "class", "j").unwrap();
+        d.set_attr(a, "title", "x").unwrap();
+        d.remove_attr(a, "title");
+        d.remove_attr(a, "title");
+        let attr = |name: &str, old: Option<&str>| Mutation::Attributes {
+            target: a,
+            name: name.into(),
+            old_value: old.map(str::to_owned),
+        };
+        let data = |old: &str| Mutation::CharacterData {
+            target: t,
+            old_value: old.into(),
+        };
+        assert_eq!(
+            d.take_mutations().records,
+            [
+                data("t"),
+                data("u"),
+                attr("class", Some("k")),
+                attr("class", Some("j")),
+                attr("title", None),
+                attr("title", Some("x")),
+            ]
+        );
+        // The inline style: the text before, and no record for a change that is none.
+        d.set_style_property(a, "color", "red");
+        d.set_style_property(a, "color", "blue");
+        d.set_style_property(a, "color", "blue");
+        d.remove_style_property(a, "width");
+        d.remove_style_property(a, "color");
+        assert_eq!(
+            d.take_mutations().records,
+            [
+                attr("style", None),
+                attr("style", Some("color: red;")),
+                attr("style", Some("color: blue;")),
+            ]
+        );
+        // `value` is not the attribute.
+        d.set_value(a, "v").unwrap();
+        assert_eq!(d.take_mutations().records, []);
+    });
+}
+
+#[test]
+fn the_log_has_a_cap_and_counts_what_it_dropped() {
+    recording("<p id=a></p>", |d| {
+        let a = d.element_by_id("a").unwrap();
+        d.record_mutations(true);
+        for i in 0..16_400 {
+            d.set_attr(a, "k", &i.to_string()).unwrap();
+        }
+        let m = d.take_mutations();
+        assert_eq!((m.records.len(), m.dropped), (16_384, 16));
+        // Old values are bounded in bytes too.
+        let big = "x".repeat(200_000);
+        for _ in 0..8 {
+            d.set_attr(a, "k", &big).unwrap();
+        }
+        let m = d.take_mutations();
+        assert!(m.dropped > 0 && m.records.len() < 8, "{}", m.records.len());
+        assert_eq!(d.take_mutations(), Mutations::default());
+    });
+}
+fn facade_over<'a>(
+    doc: &'a mut blitz_dom::BaseDocument,
+    st: &'a mut DomState,
+    queue: &'a crate::engine::Queue,
+) -> DomFacade<'a> {
+    DomFacade {
+        doc,
+        st,
+        loads: queue,
+    }
+}
+
+fn page() -> blitz_dom::BaseDocument {
+    HtmlDocument::from_html(
+        "<style id=s>p { color: red }</style><style id=e></style><div id=h></div><p id=p>x</p>",
+        blitz_dom::DocumentConfig::default(),
+    )
+    .into_inner()
+}
+
+/// A clone of a page's `<style>` is detached: Blitz registers it as it is built, and it must
+/// not style the page (nor be listed among its sheets) until it is inserted.
+#[test]
+fn a_cloned_style_is_quiet_until_it_joins_the_page() {
+    let mut doc = page();
+    let mut st = DomState {
+        room: usize::MAX,
+        script_bytes: 1 << 20,
+        dom_nodes: usize::MAX,
+        ..Default::default()
+    };
+    let queue = crate::engine::Queue::default();
+    let mut d = facade_over(&mut doc, &mut st, &queue);
+    let s = d.element_by_id("s").unwrap();
+    let copy = d.clone_node(s, true).unwrap();
+    let id = id_of(copy);
+    assert!(
+        !d.doc.node_has_stylesheet(id) || d.doc.stylesheet_disabled(id),
+        "a detached clone's sheet must be off"
+    );
+    let body = d.body().unwrap();
+    d.insert_before(body, copy, None).unwrap();
+    assert!(d.doc.node_has_stylesheet(id) && !d.doc.stylesheet_disabled(id));
+}
+
+/// Whatever turns a detached style's sheet back on (the CSSOM's `disabled`), the next style
+/// resolution turns it off again; a style in the page is left alone.
+#[test]
+fn a_detached_styles_sheet_stays_off() {
+    let mut doc = page();
+    let mut st = DomState {
+        top: doc.tree().len() as u32,
+        room: usize::MAX,
+        script_bytes: 1 << 20,
+        dom_nodes: usize::MAX,
+        ..Default::default()
+    };
+    let queue = crate::engine::Queue::default();
+    let mut d = facade_over(&mut doc, &mut st, &queue);
+    let a = d.element_by_id("e").unwrap();
+    let holder = d.element_by_id("h").unwrap();
+    d.detach(a);
+    d.detach(holder);
+    d.set_text(a, "p { color: blue }").unwrap();
+    d.insert_before(holder, a, None).unwrap();
+    let id = id_of(a);
+    assert!(d.doc.node_has_stylesheet(id) && d.doc.stylesheet_disabled(id));
+    d.doc.set_stylesheet_disabled(id, false);
+    d.st.style_stale = true;
+    d.flush_style();
+    assert!(d.doc.stylesheet_disabled(id), "re-applied by the resolve");
+    let page_style = id_of(d.element_by_id("s").unwrap());
+    assert!(d.doc.node_has_stylesheet(page_style) && !d.doc.stylesheet_disabled(page_style));
+}
+
+/// What the CSSOM writes charge: an insert and its delete cancel (whatever the text
+/// normalises to), a declaration's growth is charged and given back, and a `<style>`'s new
+/// text, which replaces its sheet, drops what was inserted into the old one.
+#[test]
+fn cssom_writes_are_charged_and_given_back() {
+    let mut doc = HtmlDocument::from_html(
+        "<style id=s>p { color: red }</style>",
+        blitz_dom::DocumentConfig::default(),
+    )
+    .into_inner();
+    let mut st = DomState {
+        room: usize::MAX,
+        dom_nodes: usize::MAX,
+        script_bytes: usize::MAX,
+        ..Default::default()
+    };
+    let queue = crate::engine::Queue::default();
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let s = d.element_by_id("s").unwrap();
+    assert_eq!(d.st.cssom_bytes, 0);
+    // `a{}` is kept as `a { }`.
+    for _ in 0..50 {
+        d.cssom_insert_rule(s, &[], "a{}", 0).unwrap();
+        d.cssom_delete_rule(s, &[], 0).unwrap();
+    }
+    assert_eq!(d.st.cssom_bytes, 0, "an insert and a delete cancel");
+    for i in 0..10 {
+        d.cssom_insert_rule(s, &[], &format!(".c{i}{{color:red}}"), 0)
+            .unwrap();
+    }
+    let ten = d.st.cssom_bytes;
+    assert!(ten >= 10 * cost::RULE_COST, "{ten}");
+    d.cssom_style_set(s, &[0], "--x", &"y".repeat(1000), false)
+        .unwrap();
+    assert!(d.st.cssom_bytes >= ten + 1000, "{}", d.st.cssom_bytes);
+    d.cssom_style_remove(s, &[0], "--x").unwrap();
+    assert_eq!(d.st.cssom_bytes, ten);
+    // New text replaces the sheet: the next write sees the pool above what the rules hold.
+    d.set_text(s, "b { color: blue }").unwrap();
+    d.cssom_insert_rule(s, &[], "i { color: red }", 0).unwrap();
+    assert!(
+        d.st.cssom_bytes < 3 * cost::RULE_COST,
+        "{}",
+        d.st.cssom_bytes
+    );
+}
+
+/// A facade over `html` with a finite room, so that a recount runs.
+fn sheet_page(html: &str) -> (BaseDocument, DomState, crate::engine::Queue) {
+    let doc = HtmlDocument::from_html(html, blitz_dom::DocumentConfig::default()).into_inner();
+    let st = DomState {
+        room: 1 << 30,
+        dom_nodes: usize::MAX,
+        script_bytes: usize::MAX,
+        ..Default::default()
+    };
+    (doc, st, crate::engine::Queue::default())
+}
+
+/// Each rule carries its own charge: deleting an original rule (never charged) gives nothing
+/// back, deleting an inserted one gives back what it took, and a recount or a replaced sheet
+/// never gives back what was already given.
+#[test]
+fn cssom_charges_belong_to_their_rules() {
+    let (mut doc, mut st, queue) =
+        sheet_page("<style id=s>p { color: red } i { color: red }</style>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let s = d.element_by_id("s").unwrap();
+    d.cssom_insert_rule(s, &[], ".a { color: blue }", 1)
+        .unwrap();
+    let one = d.st.cssom_bytes;
+    assert!(one >= cost::RULE_COST, "{one}");
+    // An original rule was never charged: deleting it gives back nothing.
+    d.cssom_delete_rule(s, &[], 0).unwrap();
+    assert_eq!(d.st.cssom_bytes, one, "deleting an original rule");
+    d.cssom_delete_rule(s, &[], 0).unwrap();
+    assert_eq!(d.st.cssom_bytes, 0, "deleting the inserted rule");
+    // Insert, replace the sheet's text, recount: what the old sheet's rule took is gone once.
+    d.cssom_insert_rule(s, &[], ".a { color: blue }", 0)
+        .unwrap();
+    d.set_text(s, "b { color: blue } u { color: red }").unwrap();
+    d.settle();
+    assert_eq!(d.st.cssom_bytes, 0, "a replaced sheet gives its rules back");
+    d.cssom_insert_rule(s, &[], ".b { color: blue }", 0)
+        .unwrap();
+    let new = d.st.cssom_bytes;
+    assert!(new >= cost::RULE_COST, "{new}");
+    d.st.changes += 1;
+    d.settle();
+    d.st.changes += 1;
+    d.settle();
+    assert_eq!(
+        d.st.cssom_bytes, new,
+        "a recount takes nothing off a live rule"
+    );
+    d.cssom_delete_rule(s, &[], 0).unwrap();
+    assert_eq!(d.st.cssom_bytes, 0);
+    // A text reset first, then the delete of what it dropped: nothing to give back twice.
+    d.cssom_insert_rule(s, &[], ".c { color: blue }", 0)
+        .unwrap();
+    d.cssom_insert_rule(s, &[], ".d { color: blue }", 0)
+        .unwrap();
+    let two = d.st.cssom_bytes;
+    d.set_text(s, "b { color: blue }").unwrap();
+    d.cssom_insert_rule(s, &[], ".e { color: blue }", 0)
+        .unwrap();
+    assert!(d.st.cssom_bytes < two, "{} {two}", d.st.cssom_bytes);
+    d.cssom_delete_rule(s, &[], 0).unwrap();
+    assert_eq!(d.st.cssom_bytes, 0);
+}
+
+/// A rule's id keeps naming it as rules are inserted and deleted around it, and ends with the
+/// rule (or its list, or its sheet).
+#[test]
+fn cssom_rule_ids_follow_their_rules() {
+    let (mut doc, mut st, queue) = sheet_page(
+        "<style id=s>p { color: red } @media (min-width: 1px) { a { color: red } b { color: red } } i { color: red }</style>",
+    );
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let s = d.element_by_id("s").unwrap();
+    let (p, media, b, i) = (
+        d.cssom_rule_id(s, &[0]).unwrap().unwrap(),
+        d.cssom_rule_id(s, &[1]).unwrap().unwrap(),
+        d.cssom_rule_id(s, &[1, 1]).unwrap().unwrap(),
+        d.cssom_rule_id(s, &[2]).unwrap().unwrap(),
+    );
+    assert_eq!(
+        d.cssom_rule_id(s, &[1]).unwrap(),
+        Some(media),
+        "one id for one rule"
+    );
+    assert_eq!(d.cssom_rule_id(s, &[3]).unwrap(), None, "no rule there");
+    d.cssom_insert_rule(s, &[], "u { color: red }", 0).unwrap();
+    let path = |d: &mut DomFacade, id| d.cssom_rule_path(s, id);
+    assert_eq!(path(&mut d, p), Some(vec![1]));
+    assert_eq!(path(&mut d, b), Some(vec![2, 1]));
+    assert_eq!(path(&mut d, i), Some(vec![3]));
+    // Into the media rule, before b.
+    d.cssom_insert_rule(s, &[2], "c { color: red }", 0).unwrap();
+    assert_eq!(path(&mut d, b), Some(vec![2, 2]));
+    assert_eq!(path(&mut d, media), Some(vec![2]));
+    // After b: nothing moves.
+    d.cssom_insert_rule(s, &[2], "e { color: red }", 3).unwrap();
+    assert_eq!(path(&mut d, b), Some(vec![2, 2]));
+    // Delete before: later rules move down.
+    d.cssom_delete_rule(s, &[], 0).unwrap();
+    assert_eq!(path(&mut d, p), Some(vec![0]));
+    assert_eq!(path(&mut d, b), Some(vec![1, 2]));
+    assert_eq!(path(&mut d, i), Some(vec![2]));
+    // Delete b: it is gone, its siblings after it move.
+    d.cssom_delete_rule(s, &[1], 2).unwrap();
+    assert_eq!(path(&mut d, b), None);
+    // Delete the media rule: it and what it held are gone.
+    let c = d.cssom_rule_id(s, &[1, 0]).unwrap().unwrap();
+    d.cssom_delete_rule(s, &[], 1).unwrap();
+    assert_eq!((path(&mut d, media), path(&mut d, c)), (None, None));
+    assert_eq!(path(&mut d, i), Some(vec![1]));
+    // New text replaces the sheet: no id survives it, and ids are not reused.
+    d.set_text(s, "p { color: red } i { color: red }").unwrap();
+    assert_eq!((path(&mut d, p), path(&mut d, i)), (None, None));
+    let fresh = d.cssom_rule_id(s, &[0]).unwrap().unwrap();
+    assert!(![p, media, b, i, c].contains(&fresh));
+}
+
+/// A tracked rule is charged for its entry only, and its declarations' growth by the rule.
+#[test]
+fn cssom_tracking_a_rule_does_not_make_it_cost_what_inserted_ones_do() {
+    let (mut doc, mut st, queue) = sheet_page("<style id=s>p { color: red }</style>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let s = d.element_by_id("s").unwrap();
+    d.cssom_rule_id(s, &[0]).unwrap().unwrap();
+    let tracked = d.st.cssom_bytes;
+    assert!(tracked > 0 && tracked < cost::RULE_COST, "{tracked}");
+    d.cssom_style_set(s, &[0], "--x", &"y".repeat(500), false)
+        .unwrap();
+    assert!(d.st.cssom_bytes >= tracked + 500);
+    d.cssom_style_set_text(s, &[0], "color: blue").unwrap();
+    assert_eq!(d.cssom_style_get(s, &[0], "color").unwrap().0, "blue");
+    assert!(d.st.cssom_bytes <= tracked + 20, "{}", d.st.cssom_bytes);
+    assert!(d.cssom_property_known("background-color"));
+    assert!(!d.cssom_property_known("colour"));
+    d.cssom_delete_rule(s, &[], 0).unwrap();
+    assert_eq!(d.st.cssom_bytes, 0);
+}
+
+/// `document.styleSheets` is made once per sheet generation, and follows a moved owner.
+#[test]
+fn cssom_sheets_are_listed_once_per_generation() {
+    let (mut doc, mut st, queue) = sheet_page(
+        "<head><style id=a>p { color: red }</style><style id=b>i { color: red }</style></head><body><div id=d><style id=c>u { color: red }</style></div></body>",
+    );
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let [a, b, c] = ["a", "b", "c"].map(|i| d.element_by_id(i).unwrap());
+    assert_eq!(d.cssom_sheets(), [a, b, c]);
+    let key = |d: &DomFacade| d.st.cssom_sheets.borrow().as_ref().map(|c| (c.0, c.1));
+    let cached = key(&d);
+    assert_eq!(cached, Some((d.doc.stylesheet_generation(), d.st.tree)));
+    // Writes into sheets do not change the list or its key.
+    d.cssom_insert_rule(a, &[], "q { color: red }", 0).unwrap();
+    assert_eq!(d.cssom_sheets(), [a, b, c]);
+    assert_eq!(key(&d), cached, "an insert does not remake the list");
+    // A tree holding an owner moves before the others: the order follows.
+    let div = d.element_by_id("d").unwrap();
+    let head = d.query_selector(d.document(), "head").unwrap().unwrap();
+    d.insert_before(head, div, Some(a)).unwrap();
+    assert_eq!(d.cssom_sheets(), [c, a, b]);
+    // An owner leaving.
+    d.detach(b);
+    assert_eq!(d.cssom_sheets(), [c, a]);
+}
+
+/// Reading a rule makes an entry the budget pays for: past the room, `cssom_rule_id` is
+/// refused, and a delete (which drops the entry) makes room again.
+#[test]
+fn cssom_reading_rules_is_charged_and_refused_past_the_room() {
+    let rules: String = (0..200)
+        .map(|i| format!(".c{i} {{ color: red }}"))
+        .collect();
+    let (mut doc, mut st, queue) = sheet_page(&format!("<style id=s>{rules}</style>"));
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let s = d.element_by_id("s").unwrap();
+    let entry = cssom::entry_bytes(1);
+    d.st.room = d.st.charge() + d.st.claim(d.st.meter.used()) + 10 * entry;
+    let mut read = 0;
+    let mut refused = 0;
+    for i in 0..200 {
+        match d.cssom_rule_id(s, &[i]) {
+            Ok(Some(_)) => read += 1,
+            Err(DomError::HeapExhausted) => refused += 1,
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!((read, refused), (10, 190));
+    assert!(d.st.cssom_bytes <= 10 * entry, "{}", d.st.cssom_bytes);
+    // A rule read twice is one entry; a deleted rule's entry goes.
+    assert!(d.cssom_rule_id(s, &[0]).unwrap().is_some());
+    d.cssom_delete_rule(s, &[], 0).unwrap();
+    assert!(d.cssom_rule_id(s, &[100]).unwrap().is_some());
+}
+
+/// A loop of refused inserts does not recount the page per call.
+#[test]
+fn cssom_refused_inserts_do_not_recount_per_call() {
+    let (mut doc, mut st, queue) = sheet_page("<style id=s>p { color: red }</style><p>x</p>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let s = d.element_by_id("s").unwrap();
+    d.st.room = d.st.charge() + d.st.claim(d.st.meter.used()) + cost::RULE_COST / 2;
+    d.st.changes += 1;
+    let before = RECOUNTS.with(|r| r.get());
+    for _ in 0..5000 {
+        assert_eq!(
+            d.cssom_insert_rule(s, &[], "a { color: red }", 0),
+            Err(DomError::HeapExhausted)
+        );
+    }
+    let recounts = RECOUNTS.with(|r| r.get()) - before;
+    assert!(recounts <= 1, "{recounts} recounts for 5000 refusals");
+    // Room again (a delete elsewhere, a wider room): the insert goes through.
+    d.st.room = usize::MAX / 2;
+    assert!(d.cssom_insert_rule(s, &[], "a { color: red }", 0).is_ok());
+}
+
+/// A node moved out of a detached `<style>` into the page re-registers that style in Blitz
+/// (its text changed): the sheet must stay off.
+#[test]
+fn moving_text_out_of_a_detached_style_leaves_it_off() {
+    let mut doc = HtmlDocument::from_html(
+        "<style id=e></style><p id=p>x</p>",
+        blitz_dom::DocumentConfig::default(),
+    )
+    .into_inner();
+    let mut st = DomState {
+        top: doc.tree().len() as u32,
+        room: usize::MAX,
+        script_bytes: 1 << 20,
+        dom_nodes: usize::MAX,
+        ..Default::default()
+    };
+    let queue = crate::engine::Queue::default();
+    let mut d = facade_over(&mut doc, &mut st, &queue);
+    let style = d.element_by_id("e").unwrap();
+    d.detach(style);
+    let (one, two) = (
+        d.create_text("p { color: blue }").unwrap(),
+        d.create_text(" ").unwrap(),
+    );
+    d.insert_before(style, one, None).unwrap();
+    d.insert_before(style, two, None).unwrap();
+    let id = id_of(style);
+    assert!(d.doc.node_has_stylesheet(id) && d.doc.stylesheet_disabled(id));
+    let body = d.body().unwrap();
+    d.insert_before(body, two, None).unwrap();
+    assert!(d.doc.stylesheet_disabled(id), "moved out into the page");
 }

@@ -60,6 +60,13 @@ impl Page {
             &[("content-type", "text/html")],
             b"<p id=two>two</p><script>console.log('two ran')</script>",
         );
+        // A stylesheet for the CSSOM tests (`link.sheet`).
+        net.page(
+            "http://dev.local/s.css",
+            200,
+            &[("content-type", "text/css")],
+            b"em { color: red }",
+        );
         // A classic script for the order tests (`defer`, `async`).
         net.page(
             "http://dev.local/said.js",
@@ -320,7 +327,7 @@ fn table_members_check_this_and_arguments_and_reflect_attributes() {
          </script>",
     );
     // `attachInternals` joins `HTMLElement`'s members with custom elements.
-    let members = "style,dataset,hidden,innerText,focus,blur,getBoundingClientRect,getClientRects,scrollIntoView";
+    let members = "style,dataset,hidden,innerText,click,focus,blur,getBoundingClientRect,getClientRects,scrollIntoView";
     let members = match cfg!(feature = "js-custom-elements") {
         true => format!("{members},attachInternals"),
         false => members.to_owned(),
@@ -781,13 +788,18 @@ fn the_large_sites_preset_applies() {
 }
 
 mod computed;
+mod cssom;
+mod documents;
 mod dom;
+mod forms;
 mod gaps;
 #[cfg(feature = "js-intl")]
 mod intl;
+mod mutation;
 mod observe;
 #[cfg(feature = "js-shadow-dom")]
 mod shadow;
+mod streams;
 mod wc;
 mod web;
 mod window;

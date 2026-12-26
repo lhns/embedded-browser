@@ -453,7 +453,11 @@ fn only_layout_damage_makes_a_written_px_width_win() {
 fn a_cascade_made_on_demand_is_kept_by_its_object_until_a_write_and_is_counted() {
     use embedded_browser::{ScriptHost, style_cascades};
     let mut p = Page::open(PAGE);
-    let used0 = p.b.host().meter().expect("a page").used();
+    // The meter beyond the JS heap: the heap's own table growth is not what is counted.
+    let beyond = |p: &Page| {
+        p.b.host().meter().expect("a page").used() - p.b.host().heap_bytes().expect("a page")
+    };
+    let used0 = beyond(&p);
     let c0 = style_cascades();
     let out = p.run(
         "window.under = document.getElementById('under');
@@ -470,7 +474,7 @@ fn a_cascade_made_on_demand_is_kept_by_its_object_until_a_write_and_is_counted()
     );
     // One cascade for `under`, one for the missing `::after` of `inl`: the repeated reads hit.
     assert_eq!(style_cascades() - c0, 2, "{:?}", p.lines());
-    let used1 = p.b.host().meter().expect("a page").used();
+    let used1 = beyond(&p);
     assert!(used1 >= used0 + 2 * 2048, "{used0} {used1}");
     // A write makes the cascade stale: the next read makes it again, and sees the write.
     let c1 = style_cascades();
@@ -480,10 +484,15 @@ fn a_cascade_made_on_demand_is_kept_by_its_object_until_a_write_and_is_counted()
     );
     assert_eq!(out, ["rgb(255, 0, 0) rgb(255, 0, 0)"], "{:?}", p.lines());
     assert_eq!(style_cascades() - c1, 1, "{:?}", p.lines());
-    // The bytes go with the objects.
+    // The bytes go with the objects. Measured from here: the write's script grew the heap by a
+    // few KB of its own, which hid the release when compared with the reading before it.
+    let used_w = p.b.host().meter().expect("a page").used();
     p.run("window.cs = null; window.after = null");
     p.b.host_mut().gc();
     p.advance(10_001);
     let used2 = p.b.host().meter().expect("a page").used();
-    assert!(used2 + 2 * 2048 <= used1, "{used0} {used1} {used2}");
+    assert!(
+        used2 + 2 * 2048 <= used_w,
+        "{used0} {used1} {used_w} {used2}"
+    );
 }

@@ -84,6 +84,8 @@ impl Net for SiteNet {
 struct Calls {
     started: Vec<Vec<PageScript>>,
     events: Vec<(EventKind, NodeHandle)>,
+    /// The `submitter` of each event in `events`.
+    submitters: Vec<Option<NodeHandle>>,
     /// The path (root first) of each event in `events`.
     paths: Vec<Vec<NodeHandle>>,
     responses: Vec<(ReqId, Result<Response, NetError>)>,
@@ -128,6 +130,7 @@ impl ScriptHost for Mock {
         let mut c = self.calls.borrow_mut();
         c.any += 1;
         c.events.push((ev.kind, ev.target));
+        c.submitters.push(ev.submitter);
         c.paths.push(path.to_vec());
         drop(c);
         let prevent = self.on_event.as_mut().is_some_and(|f| f(cx, ev));
@@ -708,6 +711,196 @@ fn the_facade_reads_and_changes_the_tree() {
     // The change is on the page.
     let l = b.element_by_id("l").unwrap();
     assert_eq!(b.tag(l).as_deref(), Some("ul"));
+}
+
+#[test]
+fn the_facade_reads_and_writes_style_sheets_and_charges_the_rules() {
+    let out = Rc::new(RefCell::new(Vec::<String>::new()));
+    let o = out.clone();
+    let mut config = Config::default();
+    config.limits.page_heap = 2 << 20;
+    let b = with_dom_config(
+        config,
+        r#"<head><style id=a>p { color: red }</style><style id=b>i { color: blue }</style></head>
+           <body><p id=p>x</p><script>s</script></body>"#,
+        move |cx, _| {
+            let d = &mut *cx.dom;
+            let mut o = o.borrow_mut();
+            let (a, b) = (d.element_by_id("a").unwrap(), d.element_by_id("b").unwrap());
+            // In tree order; a detached style has no sheet.
+            o.push(format!("{}", d.cssom_sheets() == [a, b]));
+            let late = d.create_element("style").unwrap();
+            let t = d.create_text("u { color: red }").unwrap();
+            d.insert_before(late, t, None).unwrap();
+            o.push(format!("{}", d.cssom_has_sheet(late)));
+            let head = d.query_selector(d.document(), "head").unwrap().unwrap();
+            d.insert_before(head, late, Some(a)).unwrap();
+            o.push(format!("{}", d.cssom_sheets() == [late, a, b]));
+            // Rules read as the CSSOM shows them.
+            let r = d.cssom_rule(a, &[0]).unwrap();
+            o.push(format!(
+                "{} {} {:?}",
+                r.interface, r.rule_type, r.attributes
+            ));
+            o.push(format!("{:?}", d.cssom_style_get(a, &[0], "color")));
+            // Writes: an index past the end, a bad rule, and the rule count.
+            o.push(format!(
+                "{:?}",
+                d.cssom_insert_rule(a, &[], "p { color: blue }", 9)
+            ));
+            o.push(format!(
+                "{:?}",
+                d.cssom_insert_rule(a, &[], "nonsense", 0).is_err()
+            ));
+            o.push(format!(
+                "{:?}",
+                d.cssom_insert_rule(a, &[], "p { color: blue }", 1)
+            ));
+            o.push(format!("{:?}", d.cssom_rule_count(a, &[])));
+            o.push(format!("{:?}", d.cssom_delete_rule(a, &[], 5)));
+            o.push(format!("{:?}", d.cssom_delete_rule(a, &[], 1)));
+            // Charged until the page heap refuses; the cap or the budget ends a loop.
+            let mut n = 0;
+            let end = loop {
+                match d.cssom_insert_rule(b, &[], "u { color: red }", 0) {
+                    Ok(_) => n += 1,
+                    Err(e) => break e,
+                }
+                if n > 100_000 {
+                    break DomError::NotFound;
+                }
+            };
+            o.push(format!("{end:?} {}", n > 100 && n < 20_000));
+            // A rule too long for a script string is refused before the sheet sees it.
+            let long = format!("p {{ content: '{}' }}", "x".repeat(40 << 20));
+            o.push(format!("{:?}", d.cssom_insert_rule(a, &[], &long, 0)));
+        },
+    );
+    let out = out.borrow();
+    assert_eq!(
+        out[..9],
+        [
+            "true",
+            "false",
+            "true",
+            "CSSStyleRule 1 [(\"selectorText\", \"p\")]",
+            "Some((\"red\", false))",
+            "Err(Cssom(\"IndexSizeError\"))",
+            "true",
+            "Ok(1)",
+            "Some(2)",
+        ],
+        "{out:?}"
+    );
+    assert_eq!(out[9], "Err(Cssom(\"IndexSizeError\"))", "{out:?}");
+    assert_eq!(out[10], "Ok(())", "{out:?}");
+    assert_eq!(out[11], "HeapExhausted true", "{out:?}");
+    assert_eq!(out[12], "Err(HeapExhausted)", "{out:?}");
+    drop(b);
+}
+
+/// A page on a public host (`t` is a single-label, private name).
+const PUBLIC: &str = "http://site.example/index.html";
+
+/// `@import` and `@font-face` rules inserted through the CSSOM load as those of a `<link>`
+/// do: through the page's subresource count, size limits and initiator (the Blitz fork's loader
+/// queues them into the engine's queue), and what an imported sheet holds is charged.
+#[test]
+fn rules_inserted_through_the_cssom_load_under_the_page_limits() {
+    const PAGE: &str = "<style id=s>p { color: red }</style><script>s</script>";
+    // The ledger and the requests after inserting `n` imports, the first of `first`.
+    let run = |first_rules: usize, n: usize, limit: usize| {
+        let mut config = Config::default();
+        config.limits.subresources = limit;
+        let big = "i { color: red }\n".repeat(first_rules);
+        let host = Mock {
+            on_start: Some(Box::new(move |cx, _| {
+                let d = &mut *cx.dom;
+                let s = d.element_by_id("s").unwrap();
+                d.cssom_insert_rule(s, &[], "@import url(http://site.example/a.css)", 0)
+                    .unwrap();
+                for i in 0..n {
+                    d.cssom_insert_rule(
+                        s,
+                        &[],
+                        &format!("@import url(http://site.example/i{i}.css)"),
+                        1,
+                    )
+                    .unwrap();
+                }
+            })),
+            ..Mock::default()
+        };
+        let net = SiteNet::default()
+            .page(PUBLIC, PAGE)
+            .page("http://site.example/a.css", &big);
+        let b = open(config, net, host, PUBLIC);
+        let urls = b.net().urls();
+        (b.engine.ledger(), urls, b)
+    };
+    let (small, ..) = run(1, 0, 128);
+    let (large, urls, b) = run(400, 0, 128);
+    assert!(
+        urls.contains(&"http://site.example/a.css".to_string()),
+        "{urls:?}"
+    );
+    assert!(
+        large >= small + 300 * cost::RULE_COST,
+        "an imported sheet's rules are charged: {small} -> {large}"
+    );
+    // Past the page's subresource limit the imports are refused, not fetched.
+    let (_, urls, b2) = run(1, 30, 5);
+    let imports = urls
+        .iter()
+        .filter(|u| u.starts_with("http://site.example/"))
+        .count()
+        - 1;
+    assert_eq!(imports, 5, "{urls:?}");
+    assert!(
+        b2.net()
+            .log
+            .iter()
+            .skip(1)
+            .all(|r| r.initiator.as_deref() == Some(PUBLIC))
+    );
+    drop(b);
+}
+
+#[test]
+fn imports_and_fonts_inserted_through_the_cssom_do_not_reach_the_private_network() {
+    let host = Mock {
+        on_start: Some(Box::new(|cx, _| {
+            let d = &mut *cx.dom;
+            let s = d.element_by_id("s").unwrap();
+            d.cssom_insert_rule(s, &[], "@import url(http://192.168.0.7/p.css)", 0)
+                .unwrap();
+            d.cssom_insert_rule(s, &[], "@import url(http://site.example/ok.css)", 0)
+                .unwrap();
+            d.cssom_insert_rule(
+                s,
+                &[],
+                "@font-face { font-family: f; src: url(http://192.168.0.7/f.woff) }",
+                2,
+            )
+            .unwrap();
+        })),
+        ..Mock::default()
+    };
+    let net = SiteNet::default()
+        .page(
+            PUBLIC,
+            "<style id=s>p { color: red }</style><script>s</script>",
+        )
+        .page("http://site.example/ok.css", "b { color: red }")
+        .page("http://192.168.0.7/p.css", "b { color: red }")
+        .page("http://192.168.0.7/f.woff", "x");
+    let b = open(Config::default(), net, host, PUBLIC);
+    let urls = b.net().urls();
+    assert!(
+        urls.contains(&"http://site.example/ok.css".to_string()),
+        "{urls:?}"
+    );
+    assert!(!urls.iter().any(|u| u.contains("192.168")), "{urls:?}");
 }
 
 #[test]
@@ -1382,6 +1575,182 @@ fn a_submit_button_tied_by_form_fires_submit_at_its_form() {
     }
 }
 
+/// The `submitter` of the submit events a page's host saw.
+fn submitters(b: &B) -> Vec<Option<NodeHandle>> {
+    let c = calls(b);
+    (c.events.iter().zip(&c.submitters))
+        .filter(|(e, _)| e.0 == EventKind::Submit)
+        .map(|(_, s)| *s)
+        .collect()
+}
+
+#[test]
+fn a_submit_event_names_its_submitter() {
+    let mut b = form_page(&[]);
+    let button = b.element_by_id("b").unwrap();
+    tap(&mut b, "b");
+    assert_eq!(submitters(&b), [Some(button)]);
+
+    // Enter submits through the form's default button.
+    let mut b = form_page(&[EventKind::Submit]);
+    let button = b.element_by_id("b").unwrap();
+    tap(&mut b, "q");
+    b.key(Key::Enter);
+    settle(&mut b);
+    assert_eq!(submitters(&b), [Some(button)]);
+}
+
+/// A host that submits `#f` from a task (`form.submit()`), with `submitter` as the button.
+fn submitting_page(button: bool) -> B {
+    let go = Rc::new(RefCell::new(false));
+    let g = go.clone();
+    let host = Mock {
+        on_tasks: Some(Box::new(move |cx| {
+            if std::mem::take(&mut *g.borrow_mut()) {
+                let form = cx.dom.element_by_id("f").unwrap();
+                let submitter = button.then(|| cx.dom.element_by_id("b").unwrap());
+                cx.dom.submit_form(form, submitter).unwrap();
+            }
+        })),
+        ..Mock::default()
+    };
+    let page = r#"<body><form id=f action="/go" method=get><input name=q value=z>
+        <button id=b name=btn value=1>Go</button></form><script>s</script></body>"#;
+    let net = SiteNet::default()
+        .page(URL, page)
+        .page("http://t/go?q=z", "<p>plain</p>")
+        .page("http://t/go?q=z&btn=1", "<p>button</p>");
+    let mut b = open(Config::default(), net, host, URL);
+    *go.borrow_mut() = true;
+    settle(&mut b);
+    b
+}
+
+#[test]
+fn a_script_made_submit_navigates_with_the_query() {
+    let b = submitting_page(false);
+    assert_eq!(b.url(), Some("http://t/go?q=z"));
+    // The submitter's own name and value are in the entry list.
+    let b = submitting_page(true);
+    assert_eq!(b.url(), Some("http://t/go?q=z&btn=1"));
+}
+
+/// A page on a public host whose form goes to a private address; `submit` runs from a task
+/// (`form.submit()`), or the user taps the button.
+fn private_target_page(method: &str, tap_it: bool) -> B {
+    let go = Rc::new(RefCell::new(false));
+    let g = go.clone();
+    let host = Mock {
+        on_tasks: Some(Box::new(move |cx| {
+            if std::mem::take(&mut *g.borrow_mut()) {
+                let form = cx.dom.element_by_id("f").unwrap();
+                cx.dom.submit_form(form, None).unwrap();
+            }
+        })),
+        ..Mock::default()
+    };
+    let page = format!(
+        r#"<body style="margin:0"><form id=f action="http://192.168.0.1/go" method={method}>
+        <input name=q value=z><button id=b style="display:block;width:100px;height:30px">Go</button>
+        </form><script>s</script></body>"#
+    );
+    let net = SiteNet::default().page("http://example.com/index.html", &page);
+    let mut b = browser(Config::default(), net, host);
+    b.load("http://example.com/index.html");
+    settle(&mut b);
+    if tap_it {
+        tap(&mut b, "b");
+    } else {
+        *go.borrow_mut() = true;
+    }
+    settle(&mut b);
+    b
+}
+
+/// The requests the page made to the private address.
+fn private_requests(b: &B) -> Vec<Request> {
+    let log = &b.net().log;
+    log.iter()
+        .filter(|r| r.url.starts_with("http://192.168.0.1/"))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_script_made_form_submit_carries_the_page_as_initiator() {
+    // As `location.href` does: the wire layer refuses a private target for a public page, so
+    // the request never reaches the net.
+    let page = "http://example.com/index.html";
+    let net = SiteNet::default().page(page, "<script>s</script>");
+    let host = Mock {
+        on_start: Some(Box::new(|cx, _| cx.net.navigate("http://192.168.0.1/go"))),
+        ..Mock::default()
+    };
+    let b = open(Config::default(), net, host, page);
+    assert!(private_requests(&b).is_empty(), "location.href is blocked");
+
+    for method in ["get", "post"] {
+        let b = private_target_page(method, false);
+        assert!(private_requests(&b).is_empty(), "{method}: blocked");
+    }
+}
+
+#[test]
+fn a_users_form_submit_keeps_its_own_rules() {
+    // The user's tap is not the page's doing: no initiator (the address-bar rules).
+    let b = private_target_page("get", true);
+    let sent = private_requests(&b);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].initiator, None);
+}
+
+/// A page whose task runs `steps` in order: `form` submits `#f` (to `/go`), `href` asks the
+/// host to navigate to `/other`.
+fn navigating(steps: &'static [&'static str]) -> B {
+    let go = Rc::new(RefCell::new(false));
+    let g = go.clone();
+    let host = Mock {
+        on_tasks: Some(Box::new(move |cx| {
+            if std::mem::take(&mut *g.borrow_mut()) {
+                for step in steps {
+                    match *step {
+                        "form" => {
+                            let form = cx.dom.element_by_id("f").unwrap();
+                            cx.dom.submit_form(form, None).unwrap();
+                        }
+                        _ => cx.net.navigate("/other"),
+                    }
+                }
+            }
+        })),
+        ..Mock::default()
+    };
+    let page = r#"<body><form id=f action="/go" method=get><input name=q value=z></form>
+        <script>s</script></body>"#;
+    let net = SiteNet::default()
+        .page(URL, page)
+        .page("http://t/go?q=z", "<p>form</p>")
+        .page("http://t/other", "<p>other</p>");
+    let mut b = open(Config::default(), net, host, URL);
+    *go.borrow_mut() = true;
+    settle(&mut b);
+    for _ in 0..50 {
+        b.tick();
+    }
+    b
+}
+
+#[test]
+fn the_last_navigation_of_a_script_wins() {
+    let b = navigating(&["form", "href"]);
+    assert_eq!(b.url(), Some("http://t/other"));
+    assert!(!b.net().urls().contains(&"http://t/go?q=z".to_owned()));
+
+    let b = navigating(&["href", "form"]);
+    assert_eq!(b.url(), Some("http://t/go?q=z"));
+    assert!(!b.net().urls().contains(&"http://t/other".to_owned()));
+}
+
 #[test]
 fn enter_fires_submit_and_a_prevented_enter_submits_nothing() {
     let mut b = form_page(&[EventKind::Submit]);
@@ -1630,6 +1999,57 @@ fn detached_parsed_content_loads_nothing() {
     assert_eq!(b.net().urls(), ["http://t/index.html"]);
     // Nothing is left pending either.
     assert!(b.is_idle());
+}
+
+/// Blitz registers a `<style>` whose text or children change whether it is in the document or
+/// not: the facade disables a detached one, so it neither styles the page nor fetches its fonts,
+/// and the sheet applies once the element is in the page.
+#[test]
+fn a_detached_style_styles_nothing_until_it_is_in_the_page() {
+    let css = "p { color: rgb(255, 0, 0) } @font-face { font-family: f; src: url(/inert.woff) }";
+    let res = Rc::new(RefCell::new(Vec::<String>::new()));
+    let r = res.clone();
+    let host = Mock {
+        on_start: Some(Box::new(move |cx, _| {
+            let d = &mut *cx.dom;
+            let p = d.element_by_id("p").unwrap();
+            let color = |d: &mut dyn Dom| {
+                d.computed_value(p, None, "color", &mut StyleCache::default())
+                    .unwrap_or_default()
+            };
+            let before = color(d);
+            // Text set on a created style, a style created in a parse, text appended to an
+            // empty one, and a style moved between detached parents.
+            let a = d.create_element("style").unwrap();
+            d.set_text(a, css).unwrap();
+            let f = d.parse_fragment(&format!("<style>{css}</style>")).unwrap();
+            let b = d.create_element("style").unwrap();
+            let t = d.create_text(css).unwrap();
+            d.insert_before(b, t, None).unwrap();
+            let c = d.create_element("style").unwrap();
+            d.set_inner_html(c, css).unwrap();
+            let holder = d.create_element("div").unwrap();
+            d.insert_before(holder, a, None).unwrap();
+            r.borrow_mut().push(format!("{}", color(d) == before));
+            // In the page the sheet applies.
+            let body = d.body().unwrap();
+            d.insert_before(body, f, None).unwrap();
+            r.borrow_mut().push(format!("{}", color(d) != before));
+        })),
+        ..Mock::default()
+    };
+    let b = open(
+        Config::default(),
+        SiteNet::default().page(URL, "<p id=p>x</p><script>s</script>"),
+        host,
+        URL,
+    );
+    assert_eq!(*res.borrow(), ["true", "true"]);
+    assert!(
+        b.net().urls().iter().all(|u| !u.contains("inert.woff")),
+        "{:?}",
+        b.net().urls()
+    );
 }
 
 #[test]

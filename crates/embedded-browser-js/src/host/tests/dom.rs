@@ -164,7 +164,7 @@ fn the_tree_and_node_members_read_and_change_the_document() {
             "2 B true",
             "3 v true text true submit true true true true true true",
             "w true interactive HTML HEAD",
-            "x I true true",
+            "x I false true",
             "0 B",
         ],
         "{:?}",
@@ -261,10 +261,6 @@ fn body_onload_and_window_onload_run_at_load() {
 fn unmodelled_apis_are_stubs_that_log_once() {
     let p = Page::open(
         "<p id=p>x</p><script>
-           const o = new MutationObserver(() => {});
-           o.observe(document.body, { childList: true });
-           o.disconnect();
-           new MutationObserver(() => {}).observe(document.body, {});
            const io = new IntersectionObserver(() => {});
            io.observe(document.getElementById('p'));
            console.log(typeof ResizeObserver, matchMedia('(prefers-color-scheme: dark)').matches,
@@ -292,7 +288,6 @@ fn unmodelled_apis_are_stubs_that_log_once() {
     assert_eq!(
         stubs,
         [
-            "js: MutationObserver is not supported (stub)",
             "js: willValidate is not supported (stub)",
             "js: checkValidity is not supported (stub)",
             "js: selectionStart is not supported (stub)",

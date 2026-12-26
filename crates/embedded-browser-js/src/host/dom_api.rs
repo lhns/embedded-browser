@@ -60,6 +60,12 @@ pub(crate) fn insert(
         };
         nodes.into_iter().map(|n| (n, tree_root(d, n))).collect()
     })?;
+    // A made document is not a fragment to splice.
+    if let Some(w) = node::known(ctx, s, node)
+        && node::is_made_document(ctx, s, &w)?
+    {
+        return Err(dom_error(ctx, DomError::Hierarchy));
+    }
     // The destination's anchor, made before the change: failing after it would leave the
     // moved wrappers without one.
     let dest = cx(ctx, s, |cx| tree_root(&*cx.dom, parent))?;
@@ -586,15 +592,18 @@ pub(crate) fn set_inner_html<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'j
     })?;
     if let Some(c) = content {
         // The parse comes first: a write it refuses leaves the old content.
+        // The template itself changes nothing an observer sees: its content is detached.
         return replace_kids(ctx, &s, c, &mut |d| {
-            d.set_inner_html(n, &html)?;
-            for k in d.children(c) {
-                d.detach(k);
-            }
-            for k in d.children(n) {
-                d.insert_before(c, k, None)?;
-            }
-            Ok(None)
+            super::mutation::unrecorded(d, |d| {
+                d.set_inner_html(n, &html)?;
+                for k in d.children(c) {
+                    d.detach(k);
+                }
+                for k in d.children(n) {
+                    d.insert_before(c, k, None)?;
+                }
+                Ok(None)
+            })
         });
     }
     replace_kids(ctx, &s, n, &mut |d| {
@@ -744,12 +753,16 @@ pub(crate) fn ready_state<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Val
 
 pub(crate) fn create_element<'js>(
     ctx: &Ctx<'js>,
-    _this: &Value<'js>,
+    this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let tag = args.string(0)?.to_ascii_lowercase();
-    if let Some(v) = wc::construct(ctx, &s, &tag)? {
+    // A made document has no custom element registry.
+    let made = Wrapper::from_value(this)
+        .map(|w| node::is_made_document(ctx, &s, &w))
+        .unwrap_or(Ok(false))?;
+    if !made && let Some(v) = wc::construct(ctx, &s, &tag)? {
         return Ok(v);
     }
     let n = mutate(ctx, &s, &mut |d| d.create_element(&tag).map(Some))?;
@@ -841,8 +854,9 @@ pub(crate) fn new_parser<'js>(
     Ok(o.into_value())
 }
 
-/// `DOMParser.parseFromString(html)`: a fragment of the parsed markup, whose `body` and
-/// `documentElement` are the fragment itself (docs/js/j2-design.md section 12, as built).
+/// `DOMParser.parseFromString(markup, "text/html")`: a made document (`document::make_document`)
+/// with the markup parsed as a whole document. Other types (XML, SVG) are parsed as HTML, with
+/// a warning the first time.
 pub(crate) fn parse_from_string<'js>(
     ctx: &Ctx<'js>,
     _this: &Value<'js>,
@@ -850,10 +864,11 @@ pub(crate) fn parse_from_string<'js>(
 ) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let html = args.string(0)?;
-    let frag = parse(ctx, &s, &html)?;
-    note_root(&s, frag);
-    let proto = node::proto(ctx, &s, If::ParsedDocument)?;
-    Ok(node::wrapper(ctx, &s, frag, None, proto, false)?.into_value())
+    // The host has no XML parser: other types are parsed as HTML.
+    if args.string(1).ok().as_deref() != Some("text/html") {
+        super::stubs::log_once(&s, "DOMParser types other than text/html (parsed as HTML)");
+    }
+    super::document::make_document(ctx, &s, None, Some(&html))
 }
 
 // ---- form controls and tag-specific members ----
@@ -940,4 +955,55 @@ pub(crate) fn table_rows(d: &dyn Dom, n: NodeHandle) -> Vec<NodeHandle> {
         }
     }
     rows
+}
+
+/// `NodeList.prototype.length`, on the arrays the host returns for node lists.
+pub(crate) fn list_length<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    match this.as_array() {
+        Some(a) => Ok(Value::new_int(ctx.clone(), a.len() as i32)),
+        None => Err(Exception::throw_type(ctx, "Illegal invocation")),
+    }
+}
+
+/// `NodeList.prototype.item(i)`: the node, or `null` out of range.
+pub(crate) fn list_item<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let Some(a) = this.as_array() else {
+        return Err(Exception::throw_type(ctx, "Illegal invocation"));
+    };
+    let i = args.get(0).as_number().unwrap_or(0.0);
+    if i >= 0.0 && (i as usize) < a.len() {
+        return table::item(a, i as usize);
+    }
+    Ok(Value::new_null(ctx.clone()))
+}
+
+/// `el.getAttributeNS(ns, name)`: the attribute by its local name, with the prefix the
+/// namespace has in markup (`xlink:href`); the DOM keeps attributes by their qualified name.
+pub(crate) fn get_attribute_ns<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let ns = args.get(0);
+    let ns = if ns.is_null() || ns.is_undefined() {
+        String::new()
+    } else {
+        table::to_string(ns)?
+    };
+    let local = args.string(1)?.to_ascii_lowercase();
+    let prefix = match ns.as_str() {
+        "http://www.w3.org/1999/xlink" => "xlink:",
+        "http://www.w3.org/XML/1998/namespace" => "xml:",
+        "http://www.w3.org/2000/xmlns/" => "xmlns:",
+        _ => "",
+    };
+    let v = bind::on_node(ctx, this, |d, n| d.attr(n, &format!("{prefix}{local}")))?.flatten();
+    match v {
+        Some(v) => table::string(ctx, &v),
+        None => Ok(Value::new_null(ctx.clone())),
+    }
 }
