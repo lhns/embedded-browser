@@ -228,7 +228,6 @@ pub(crate) enum On {
     #[cfg(feature = "js-modules")]
     Script,
     CharData,
-    ParsedDoc,
     DOMParser,
     StubTraps,
     ClassListMethods,
@@ -455,7 +454,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(
         On::Node,
         c"isConnected",
-        Read::Bool(|d, n| d.is_connected(n)),
+        Read::Js(super::document::is_connected),
     ),
     Member::get(On::Node, c"children", Read::List(api::element_children)),
     Member::get(
@@ -509,6 +508,7 @@ pub(crate) const MEMBERS: &[Member] = &[
         Read::Str(|d, n| d.tag(n).unwrap_or_default().to_ascii_uppercase()),
     ),
     Member::reflect(On::Element, c"id", "id"),
+    Member::reflect(On::Element, c"lang", "lang"),
     Member::prop(
         On::Element,
         c"innerHTML",
@@ -867,14 +867,6 @@ pub(crate) const MEMBERS: &[Member] = &[
         Read::Str(|d, n| d.text(n)),
         Write::Str(|d, n, s| d.set_text(n, s)),
     ),
-    // ---- what DOMParser returns: a fragment that answers as a document ----
-    Member::get(On::ParsedDoc, c"body", Read::Node(|_, n| Some(n))),
-    Member::get(
-        On::ParsedDoc,
-        c"documentElement",
-        Read::Node(|_, n| Some(n)),
-    ),
-    Member::get(On::ParsedDoc, c"head", Read::Node(|_, _| None)),
     Member::call(On::DOMParser, c"parseFromString", 1, api::parse_from_string),
     // ---- the stub's proxy traps ----
     Member::call(On::StubTraps, c"get", 2, stubs::trap_get),
@@ -1068,9 +1060,8 @@ pub(crate) const IFACES: &[Iface] = &[
         None,
         Some(api::new_fragment),
     ),
-    iface(c"", Some(If::DocumentFragment), Some(On::ParsedDoc), None),
-    // `document.implementation.createHTMLDocument()`: an `<html>` tree with `Document`'s
-    // members (`window.rs`).
+    // The documents `createHTMLDocument` and `DOMParser` make: a detached root over an
+    // `<html>` tree, with `Document`'s members scoped to it (`window.rs`).
     iface(c"", Some(If::Document), Some(On::MadeDoc), None),
     iface(c"Event", None, Some(On::Event), Some(ev::new_event)),
     iface(
@@ -1227,7 +1218,6 @@ pub(crate) enum If {
     Comment,
     Document,
     DocumentFragment,
-    ParsedDocument,
     MadeDocument,
     Event,
     CustomEvent,

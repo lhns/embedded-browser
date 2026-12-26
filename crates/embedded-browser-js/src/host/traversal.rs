@@ -176,7 +176,11 @@ fn arg_node(ctx: &Ctx, v: &Value) -> Result<NodeHandle> {
 
 /// Refuses a document, and a shim shadow root (a container element underneath).
 fn importable(ctx: &Ctx, s: &Rc<Shared>, n: NodeHandle) -> Result<()> {
-    if cx(ctx, s, |cx| cx.dom.kind(n))? == Some(NodeKind::Document) {
+    let made = match node::known(ctx, s, n) {
+        Some(w) => node::is_made_document(ctx, s, &w)?,
+        None => false,
+    };
+    if made || cx(ctx, s, |cx| cx.dom.kind(n))? == Some(NodeKind::Document) {
         return Err(Exception::throw_dom(
             ctx,
             "NotSupportedError",

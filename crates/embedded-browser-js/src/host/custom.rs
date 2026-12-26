@@ -668,7 +668,7 @@ pub(crate) fn after<'js>(
     Ok(())
 }
 
-/// Whether `node` is in an inert tree: a template's content, a `DOMParser` document, or a
+/// Whether `node` is in an inert tree: a template's content, a made document (`DOMParser`, `createHTMLDocument`), or a
 /// clone of one (their elements are not upgraded until they are adopted or inserted).
 fn inert(ctx: &Ctx, s: &Rc<Shared>, node: NodeHandle) -> Result<bool> {
     let root = cx(ctx, s, |cx| tree_root(&*cx.dom, node))?;
@@ -681,9 +681,7 @@ fn inert(ctx: &Ctx, s: &Rc<Shared>, node: NodeHandle) -> Result<bool> {
     {
         return Ok(true);
     }
-    let parsed = node::proto(ctx, s, If::ParsedDocument)?;
-    let v = w.into_value();
-    Ok(v.as_object().and_then(|o| o.get_prototype()) == Some(parsed))
+    node::is_made_document(ctx, s, &w)
 }
 
 pub(crate) fn cloned(

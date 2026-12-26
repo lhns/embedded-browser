@@ -781,6 +781,7 @@ fn the_large_sites_preset_applies() {
 }
 
 mod computed;
+mod documents;
 mod dom;
 mod gaps;
 #[cfg(feature = "js-intl")]
