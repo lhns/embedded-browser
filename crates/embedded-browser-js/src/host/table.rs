@@ -618,6 +618,18 @@ pub(crate) fn retrying<T>(
             used >= at + embedded_browser::js_slack(at) / 2
         }
     };
+    // A refusal that was retried and refused again is refused again until the budget moves: a
+    // write was made, or the scripts hold fewer bytes than then (a collection might help).
+    // A collection that is due is still taken.
+    if !due {
+        let epoch = bind::dom(ctx, |cx| cx.dom.budget_epoch())?;
+        if let (Some(e), Some((at, held))) = (epoch, s.retry_refused.get())
+            && e == at
+            && used >= held
+        {
+            return Ok(r);
+        }
+    }
     if due {
         // SAFETY: the runtime is alive; a collection may run from inside a native function.
         unsafe { qjs::JS_RunGC(qjs::JS_GetRuntime(ctx.as_raw().as_ptr())) };
@@ -632,6 +644,10 @@ pub(crate) fn retrying<T>(
     let r = op()?;
     if matches!(r, Some(Ok(_))) {
         bind::dom(ctx, |cx| cx.dom.withdraw_refusal())?;
+        s.retry_refused.set(None);
+    } else if matches!(r, Some(Err(DomError::HeapExhausted))) {
+        let epoch = bind::dom(ctx, |cx| cx.dom.budget_epoch())?;
+        s.retry_refused.set(epoch.map(|e| (e, s.meter.used())));
     }
     Ok(r)
 }

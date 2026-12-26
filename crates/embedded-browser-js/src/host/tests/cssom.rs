@@ -436,3 +436,325 @@ fn rule_declarations_cannot_grow_without_a_charge() {
     );
     assert_eq!(lines, ["true true RangeError", "1", "2"], "{:?}", p.lines());
 }
+
+// ---- rule identity ----
+
+#[test]
+fn a_rule_is_one_object_and_its_style_and_lists_too() {
+    let mut p =
+        open("<style id=s>p { color: red } @media (min-width: 1px) { i { color: red } }</style>");
+    let lines = p.run(
+        "const sh = document.getElementById('s').sheet;
+         const m = sh.cssRules[1];
+         console.log(sh.cssRules === sh.cssRules, sh.cssRules[0] === sh.cssRules[0],
+                     sh.cssRules.item(0) === sh.cssRules[0], sh.cssRules[0].style === sh.cssRules[0].style,
+                     m.cssRules === m.cssRules, m.cssRules[0] === m.cssRules[0],
+                     m.cssRules[0].parentRule === m, sh.cssRules[0].style.parentRule === sh.cssRules[0],
+                     [...sh.cssRules][0] === sh.cssRules[0], sh.media === sh.media);
+         const a = [...sh.cssRules], b = [...sh.cssRules];
+         console.log(a.every((x, i) => x === b[i]), a[0] !== a[1]);",
+    );
+    assert_eq!(
+        lines,
+        [
+            "true true true true true true true true true true",
+            "true true"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn a_held_rule_follows_its_rule_through_inserts_and_deletes() {
+    let mut p = open(
+        "<style id=s>p { color: red } @media (min-width: 1px) { i { color: red } b { color: red } }</style>
+         <p id=p>x</p><i id=i>y</i><b id=b>z</b><u id=u>w</u>",
+    );
+    let lines = p.run(
+        "const sh = document.getElementById('s').sheet;
+         const first = sh.cssRules[0], m = sh.cssRules[1], inner = m.cssRules[1];
+         sh.insertRule('u { color: green }', 0);
+         console.log(first === sh.cssRules[1], first.selectorText, m === sh.cssRules[2], inner === m.cssRules[1]);
+         m.insertRule('em { color: red }', 0);
+         console.log(inner === m.cssRules[2], inner.selectorText, m.cssRules[0].selectorText);
+         sh.deleteRule(0);
+         console.log(first === sh.cssRules[0], m === sh.cssRules[1], first.parentStyleSheet === sh);
+         m.deleteRule(0);
+         console.log(inner === m.cssRules[1], inner.selectorText);
+         sh.deleteRule(0);
+         console.log(first.parentStyleSheet, first.selectorText === '', first.cssText, sh.cssRules.length,
+                     m === sh.cssRules[0], m.parentStyleSheet === sh);
+         m.deleteRule(1);
+         console.log(inner.parentStyleSheet, inner.parentRule, inner.cssText, m.cssRules.length);
+         sh.deleteRule(0);
+         console.log(m.parentStyleSheet, m.cssRules.length, inner.parentStyleSheet);
+         try { m.insertRule('a { }', 0); console.log('ok'); } catch (e) { console.log(e.name); }",
+    );
+    assert_eq!(
+        lines,
+        [
+            "true p true true",
+            "true b em",
+            "true true true",
+            "true b",
+            "null true  1 true true",
+            "null null  1",
+            "null 0 null",
+            "InvalidStateError"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn a_held_rule_styles_its_own_rule_after_others_are_inserted_before_it() {
+    // The JSS and MUI v4 pattern: insert, keep the rule, write to it later.
+    let mut p = open(
+        "<style id=s>s { color: red }</style><p id=a class=a>x</p><p id=b class=b>y</p><p id=c class=c>z</p>",
+    );
+    let lines = p.run(
+        "const sh = document.getElementById('s').sheet;
+         const color = id => getComputedStyle(document.getElementById(id)).color;
+         const held = {};
+         for (const n of ['a', 'b', 'c']) {
+           const at = sh.insertRule('.' + n + ' { color: red }', 0);
+           held[n] = sh.cssRules[at];
+         }
+         held.a.style.setProperty('color', 'blue');
+         console.log(color('a'), color('b'), color('c'));
+         held.b.style.color = 'green';
+         held.c.style.cssText = 'color: rgb(1, 2, 3)';
+         console.log(color('a'), color('b'), color('c'), held.a.selectorText, held.c.selectorText);
+         sh.deleteRule(0);
+         held.a.style.setProperty('color', 'purple');
+         held.c.style.color = 'blue';
+         console.log(color('a'), color('b'), color('c'), held.c.parentStyleSheet);",
+    );
+    assert_eq!(
+        lines,
+        [
+            "rgb(0, 0, 255) rgb(255, 0, 0) rgb(255, 0, 0)",
+            "rgb(0, 0, 255) rgb(0, 128, 0) rgb(1, 2, 3) .a .c",
+            "rgb(128, 0, 128) rgb(0, 128, 0) rgb(0, 0, 0) null"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn new_style_text_detaches_the_rules_of_the_old_sheet() {
+    let mut p = open("<style id=s>p { color: red } i { color: red }</style>");
+    let lines = p.run(
+        "const st = document.getElementById('s');
+         const r = st.sheet.cssRules[1], q = st.sheet.cssRules[0].style;
+         st.textContent = 'b { color: blue } i { color: red }';
+         console.log(r.parentStyleSheet, r.selectorText === '', st.sheet.cssRules[1] !== r,
+                     st.sheet.cssRules[1].selectorText);
+         q.setProperty('color', 'green');
+         console.log(st.sheet.cssRules[0].style.color);",
+    );
+    assert_eq!(lines, ["null true true i", "blue"], "{:?}", p.lines());
+}
+
+// ---- rule.style writes ----
+
+#[test]
+fn a_rule_style_takes_set_property_with_a_priority() {
+    let mut p = open("<style id=s>p { color: red }</style><p id=p style='color: black'>x</p>");
+    let lines = p.run(
+        "const st = document.getElementById('s').sheet.cssRules[0].style;
+         const color = () => getComputedStyle(document.getElementById('p')).color;
+         st.setProperty('color', 'blue');
+         console.log(color(), st.getPropertyPriority('color'));
+         st.setProperty('color', 'green', 'important');
+         console.log(color(), st.getPropertyPriority('color'), st.cssText);
+         st.setProperty('color', 'blue', 'bogus');
+         console.log(st.getPropertyValue('color'), st.getPropertyPriority('color'));
+         console.log(st.removeProperty('color'), st.length, color());",
+    );
+    assert_eq!(
+        lines,
+        [
+            "rgb(0, 0, 0) ",
+            "rgb(0, 128, 0) important color: green !important;",
+            "green important",
+            "green 0 rgb(0, 0, 0)"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn a_rule_style_takes_camel_case_assignment_and_css_text() {
+    let mut p = open("<style id=s>p { color: red }</style><p id=p>x</p>");
+    let lines = p.run(
+        "const r = document.getElementById('s').sheet.cssRules[0], st = r.style;
+         const cs = () => getComputedStyle(document.getElementById('p'));
+         st.backgroundColor = 'blue';
+         st.marginLeft = '7px';
+         console.log(cs().backgroundColor, cs().marginLeft, st.backgroundColor, st['margin-left'], st.length);
+         st.backgroundColor = '';
+         st['margin-left'] = '9px';
+         console.log(cs().backgroundColor, cs().marginLeft, st.backgroundColor === '', st.cssText);
+         st.color = 'not a colour';
+         console.log(st.color, cs().color);
+         st.cssText = 'color: green; padding-top: 3px';
+         console.log(cs().color, cs().paddingTop, cs().marginLeft, st.cssText, st.length);
+         st.cssFloat = 'left';
+         console.log(st.getPropertyValue('float'));
+         r.style = 'color: blue';
+         console.log(cs().color, st === r.style, st.length);
+         st.notAProperty = 5; st.colour = 'x';
+         console.log(st.notAProperty, st.colour, st.cssText, st.zIndex === '', st.unknownThing);",
+    );
+    assert_eq!(
+        lines,
+        [
+            "rgb(0, 0, 255) 7px blue 7px 3",
+            "rgba(0, 0, 0, 0) 9px true color: red; margin-left: 9px;",
+            "red rgb(255, 0, 0)",
+            "rgb(0, 128, 0) 3px 0px color: green; padding-top: 3px; 2",
+            "left",
+            "rgb(0, 0, 255) true 1",
+            "5 x color: blue; true undefined"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn rule_style_writes_that_cannot_be_kept_throw() {
+    let mut p = open("<style id=s>p { color: red }</style>");
+    let lines = p.run(
+        "const st = document.getElementById('s').sheet.cssRules[0].style;
+         const t = f => { try { f(); return 'ok'; } catch (e) { return e.name; } };
+         console.log(t(() => { st.cssText = 'x'.repeat(1 << 20); }),
+                     t(() => st.setProperty('--a', 'x'.repeat(1 << 20))),
+                     t(() => { st.color = 'x'.repeat(1 << 20); }), st.cssText);",
+    );
+    assert_eq!(
+        lines,
+        ["RangeError RangeError RangeError color: red;"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+// ---- a refused loop, and the sheet list ----
+
+#[test]
+fn a_loop_of_refused_inserts_stays_cheap() {
+    let mut config = Config::default();
+    config.limits.page_heap = 2 << 20;
+    let mut p = Page::with_config(
+        "<style id=s>p { color: red }</style><p id=p>x</p><script>0</script>",
+        HostOptions::default(),
+        config,
+    );
+    p.advance(20);
+    let lines = p.run(
+        "globalThis.sh = document.getElementById('s').sheet;
+         let n = 0, err = '';
+         try { for (; n < 100000; n++) sh.insertRule('.c' + n + ' { color: red }', sh.cssRules.length); }
+         catch (e) { err = e.name; }
+         console.log(err, n > 100);",
+    );
+    assert_eq!(lines, ["RangeError true"], "{:?}", p.lines());
+    // 100 000 refused inserts, in batches within a script's time budget. Each costs about what
+    // any binding call does (the baseline: a read of `cssRules.length` and a thrown error), and
+    // the refusal is known until the budget moves: no collection or retry per call.
+    let loop_ms = |p: &mut Page, body: &str| {
+        let started = std::time::Instant::now();
+        let lines = p.run(&format!(
+            "{{ let k = 0; for (let i = 0; i < 10000; i++) {{ {body} }} console.log(k); }}"
+        ));
+        // Nearly all are refused: a collection that frees room lets some through.
+        let refused: u32 = lines[0].parse().unwrap();
+        assert!(lines.len() == 1 && refused >= 9000, "{:?}", p.lines());
+        started.elapsed()
+    };
+    let baseline = loop_ms(
+        &mut p,
+        "sh.cssRules.length; try { new Array(-1); } catch (e) { k++; }",
+    );
+    let retries = crate::host::table::retries();
+    let mut took = std::time::Duration::ZERO;
+    for _ in 0..10 {
+        took += loop_ms(
+            &mut p,
+            "try { sh.insertRule('.z' + (i % 7) + ' { color: red }', 0); } catch (e) { k++; }",
+        );
+    }
+    assert!(
+        took < 10 * 6 * baseline,
+        "100 000 refused inserts took {took:?}, a call and a throw {baseline:?} per 10 000"
+    );
+    let again = crate::host::table::retries() - retries;
+    assert!(again < 50, "{again} retries for 100 000 refusals");
+    // A delete makes room again.
+    let lines = p.run(
+        "for (let i = 0; i < 20; i++) sh.deleteRule(sh.cssRules.length - 1);
+         sh.insertRule('.back { color: red }', 0); console.log(sh.cssRules[0].selectorText);",
+    );
+    assert_eq!(lines, [".back"], "{:?}", p.lines());
+}
+
+#[test]
+fn style_sheets_follow_moved_and_removed_owners() {
+    let mut p = open(
+        "<head><style id=a>p { color: red }</style><style id=b>i { color: red }</style></head>
+         <body><div id=d><style id=c>u { color: red }</style></div></body>",
+    );
+    let lines = p.run(
+        "const ids = () => [...document.styleSheets].map(s => s.ownerNode.id).join();
+         console.log(ids());
+         const d = document.getElementById('d'), head = document.head;
+         head.insertBefore(d, document.getElementById('a'));
+         console.log(ids(), document.styleSheets.length);
+         head.removeChild(document.getElementById('b'));
+         console.log(ids(), document.styleSheets.item(0).ownerNode.id);
+         const a = document.getElementById('a').sheet;
+         for (let i = 0; i < 50; i++) a.insertRule('.k' + i + ' { color: red }', 0);
+         console.log(ids(), a === document.styleSheets[1]);",
+    );
+    assert_eq!(
+        lines,
+        ["a,b,c", "c,a,b 3", "c,a c", "c,a true"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn holding_the_rules_of_a_big_sheet_is_charged_and_the_page_lives() {
+    // Each rule held takes an entry in the core and an object here; a page that holds
+    // them all stays within its budget (here a small one), refused with a RangeError at worst.
+    let rules: String = (0..1000)
+        .map(|i| format!(".c{i} {{ color: red }}\n"))
+        .collect();
+    let mut config = Config::default();
+    config.limits.page_heap = 4 << 20;
+    let mut p = Page::with_config(
+        &format!("<style id=s>{rules}</style><p id=p>x</p><script>0</script>"),
+        HostOptions::default(),
+        config,
+    );
+    p.advance(20);
+    let lines = p.run(
+        "const sh = document.getElementById('s').sheet;
+         const held = []; let err = '';
+         try { for (let i = 0; i < sh.cssRules.length; i++) held.push(sh.cssRules[i]); }
+         catch (e) { err = e.name; }
+         console.log(sh.cssRules.length > 100, held.length > 100, err === '' || err === 'RangeError',
+                     held[held.length - 1].selectorText === '.c' + (held.length - 1));",
+    );
+    assert_eq!(lines, ["true true true true"], "{:?}", p.lines());
+    assert!(p.b.host().is_running());
+    let lines = p.run("console.log(document.getElementById('p').textContent)");
+    assert_eq!(lines, ["x"], "{:?}", p.lines());
+}
