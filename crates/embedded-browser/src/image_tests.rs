@@ -1954,8 +1954,11 @@ fn png_rows_convert_as_image_does() {
 #[test]
 fn png_charges_cover_the_decode() {
     // At 1/1 the charge is `image`'s decode (Blitz) less the decoder's transient window; smaller
-    // it is ours, window included. Every kind, at two sizes.
-    for (name, bytes) in png_kinds(640, 480).into_iter().chain(png_kinds(37, 23)) {
+    // it is ours, window included. Every kind, at three sizes: rows of up to 72 KB at 9000 px.
+    let kinds = (png_kinds(640, 480).into_iter())
+        .chain(png_kinds(37, 23))
+        .chain(png_kinds(9000, 24));
+    for (name, bytes) in kinds {
         let h = png_scaled::header(&bytes).unwrap();
         let (_, full) = crate::testalloc::peak(|| image_rgba(&bytes));
         let at_1 = h.decode_peak(1) + h.window() as usize;
@@ -2207,6 +2210,14 @@ fn png_header_bombs_are_refused_before_allocation() {
     let (plan, peak) = crate::testalloc::peak(|| image_plan(&bomb, &limits, usize::MAX, 1024));
     assert_eq!(plan, None);
     assert!(peak < 1024, "{peak}");
+    // The largest the spec allows, every kind: the charge saturates, never overflows (a debug
+    // build panics on overflow), and the cut's reserve takes it too.
+    let max = (1 << 31) - 1;
+    for (depth, color) in [(16, 6), (8, 2), (1, 0), (8, 3)] {
+        let bomb = ihdr(max, max, depth, color);
+        assert_eq!(image_plan(&bomb, &limits, usize::MAX, 1024), None);
+        assert!(crate::engine::load::image_cost(&bomb, &limits).is_some());
+    }
     // 8 000 000 x 1 RGBA16: at 1/8 the output fits the pixel cap, but its 64 MB rows do not
     // fit the room.
     let wide = ihdr(8_000_000, 1, 16, 6);

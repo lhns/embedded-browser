@@ -800,7 +800,7 @@ impl Header {
 
 /// What an image delivered at its smallest scale under the pixel cap costs, ignoring the room
 /// left: the cut's reserve for the images it holds.
-pub(super) fn image_cost(bytes: &[u8], limits: &Limits) -> Option<usize> {
+pub(crate) fn image_cost(bytes: &[u8], limits: &Limits) -> Option<usize> {
     let header = Header::read(bytes, limits)?;
     let div = match header.reduces() {
         true => (SCALES.into_iter())

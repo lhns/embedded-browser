@@ -54,14 +54,15 @@ impl Header {
     }
 
     /// One raw (filtered) row of the stream, with its filter byte.
-    fn raw_row(&self) -> usize {
+    /// In u64, as every size here: a header may claim 2^31 - 1 pixels a side.
+    fn raw_row(&self) -> u64 {
         let samples = match self.color {
             0 | 3 => 1,
             2 => 3,
             4 => 2,
             _ => 4,
         };
-        (self.width as usize * samples * usize::from(self.depth)).div_ceil(8) + 1
+        (u64::from(self.width) * samples * u64::from(self.depth)).div_ceil(8) + 1
     }
 
     /// Heap the decode peaks at, besides the encoded bytes, at 1/`div`.
@@ -88,7 +89,9 @@ impl Header {
             } else {
                 0
             };
-            (4 * u64::from(w) * u64::from(h) + 16 * u64::from(w) + row)
+            (4 * u64::from(w))
+                .saturating_mul(u64::from(h))
+                .saturating_add(16 * u64::from(w) + row)
                 .saturating_add(self.window())
                 .saturating_add(frame)
         };
@@ -98,13 +101,14 @@ impl Header {
     /// The decoder's own heap besides its output (measured with the counting allocator,
     /// `image_tests`): fixed parts, the current and previous raw rows, and its inflate buffer,
     /// which grows until a shift can free `max(4 rows, 128 KB)` and is held twice while it
-    /// moves, so up to 4 times that; never more than twice the inflated stream and its growth
-    /// steps. (32 KB there, not 16: Xtensa LLVM fails on `x + 16384` in this `min`, "Cannot
+    /// moves, so up to 4 times that; never more than 3 times the inflated stream (capacity
+    /// doubled, and the old block live while it moves) and its growth steps. (32 KB there, not 16: Xtensa LLVM fails on `x + 16384` in this `min`, "Cannot
     /// select Constant<16384>".)
     pub fn window(&self) -> u64 {
-        let raw = self.raw_row() as u64;
+        let raw = self.raw_row();
         let shift = (4 * raw).max(128 << 10);
-        let buffer = (4 * shift).min(2 * raw.saturating_mul(u64::from(self.height)) + (32 << 10));
+        let stream = raw.saturating_mul(u64::from(self.height));
+        let buffer = (4 * shift).min(stream.saturating_mul(3).saturating_add(32 << 10));
         (FIXED as u64) + 2 * raw + buffer
     }
 }
