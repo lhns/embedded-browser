@@ -196,20 +196,20 @@ pub(crate) struct DomState {
     /// The sheet lists the engine refused so far (logged once per page).
     #[cfg(feature = "shadow-dom")]
     pub cascade_refused: usize,
-    /// What `insertRule` into `<style>` and `<link>` sheets charged, by owner (`cssom_bytes` is
-    /// their sum): the rules' text and their share of the cascade data. A `deleteRule` gives
-    /// back what the rule would have been charged; the owner's share goes when it does.
-    pub cssom: std::collections::BTreeMap<NodeId, CssomPool>,
+    /// The rules of `<style>` and `<link>` sheets the CSSOM tracks, by owner, and what they are
+    /// charged (`cssom_bytes` is their sum); see `cssom.rs`.
+    pub cssom: std::collections::BTreeMap<NodeId, Owner>,
     pub cssom_bytes: usize,
+    /// The last rule id given out.
+    pub cssom_next: u64,
+    /// `document.styleSheets`'s owners in tree order, with the sheet generation and the `tree`
+    /// count they are of.
+    pub cssom_sheets: std::cell::RefCell<Option<(u64, u64, Vec<NodeHandle>)>>,
+    /// Structural writes the facade made (a node inserted, detached or parsed in), which can
+    /// reorder or connect the owners of sheets without the engine's sheet generation moving.
+    pub tree: u64,
     /// Writes the facade refused on this page, for the log (see [`Refusals`]).
     pub refusals: std::cell::RefCell<Refusals>,
-}
-
-/// What the CSSOM writes into one owner's sheet are charged (`DomState::cssom`), and the
-/// engine's `stylesheet_generation` they were last checked against.
-pub(crate) struct CssomPool {
-    pub bytes: usize,
-    pub generation: u64,
 }
 
 /// A constructed stylesheet the host holds: the facade's handle, the engine's id and what it
@@ -343,45 +343,7 @@ impl DomState {
             self.shadow_styles = cost::shadow_styles_cost(doc);
         }
         self.fresh = 0;
-        self.cssom.retain(|&id, _| doc.node_has_stylesheet(id));
-        let owners: Vec<NodeId> = self.cssom.keys().copied().collect();
-        for id in owners {
-            self.cssom_settle(doc, id);
-        }
-        self.cssom_bytes = self.cssom.values().map(|p| p.bytes).sum();
-    }
-
-    /// If the sheets changed since `id`'s pool was checked (its `<style>` got new text, which
-    /// replaces the sheet), the pool is no more than what the sheet's rules would be charged.
-    pub fn cssom_settle(&mut self, doc: &BaseDocument, id: NodeId) {
-        let generation = doc.stylesheet_generation();
-        let Some(pool) = self.cssom.get_mut(&id) else {
-            return;
-        };
-        if pool.generation == generation {
-            return;
-        }
-        pool.generation = generation;
-        let rules = doc.stylesheet_rule_count(id, &[]).unwrap_or(0);
-        let held: usize = (0..rules)
-            .filter_map(|i| doc.stylesheet_rule_info(id, &[i]))
-            .map(|r| cost::cssom_rule_cost(&r.css_text))
-            .sum();
-        if pool.bytes > held {
-            self.cssom_bytes = self.cssom_bytes.saturating_sub(pool.bytes - held);
-            pool.bytes = held;
-        }
-    }
-
-    /// Move `id`'s pool from `old` bytes to `new` (it never goes below nothing).
-    pub fn cssom_adjust(&mut self, doc: &BaseDocument, id: NodeId, old: usize, new: usize) {
-        let pool = self.cssom.entry(id).or_insert(CssomPool {
-            bytes: 0,
-            generation: doc.stylesheet_generation(),
-        });
-        let after = (pool.bytes + new).saturating_sub(old);
-        self.cssom_bytes = (self.cssom_bytes + after).saturating_sub(pool.bytes);
-        pool.bytes = after;
+        self.cssom_recount(doc);
     }
 
     /// Styles may be stale now (a write, a call's entry): the next computed-style read flushes and

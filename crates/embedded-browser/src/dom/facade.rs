@@ -215,6 +215,8 @@ impl DomFacade<'_> {
         if self.st.room == usize::MAX {
             return false;
         }
+        #[cfg(test)]
+        RECOUNTS.with(|r| r.set(r.get() + 1));
         let st = &mut *self.st;
         let before = (
             st.detached,
@@ -326,6 +328,7 @@ impl DomFacade<'_> {
     /// measured before the move. Joining is charge-neutral: what was detached becomes fresh
     /// (laid out at the next cut check) and written.
     fn moved(&mut self, id: NodeId, was_connected: bool, cost: usize, written: usize) {
+        self.st.tree += 1;
         let now = self.connected(id);
         match (was_connected, now) {
             (false, true) => {
@@ -624,6 +627,7 @@ impl DomFacade<'_> {
             let mut m = self.doc.mutate();
             blitz_html::DocumentHtmlParser::parse_inner_html_into_mutator(&mut m, id, html);
         }
+        self.st.tree += 1;
         if detached {
             // Blitz parses a fragment under the document, so it queued the loads of what it
             // parsed; detached nodes load nothing (their handlers end in an error).
@@ -1349,6 +1353,10 @@ impl Dom for DomFacade<'_> {
         Ok(())
     }
 
+    fn budget_epoch(&self) -> Option<u64> {
+        Some(self.st.changes)
+    }
+
     fn withdraw_refusal(&mut self) {
         let r = self.st.refusals.get_mut();
         if let Some(kind) = r.last.take() {
@@ -1649,6 +1657,15 @@ impl Dom for DomFacade<'_> {
     }
 
     fn cssom_sheets(&self) -> Vec<NodeHandle> {
+        // The owners change with the engine's sheet generation (a sheet added or removed) and
+        // with the facade's structural writes (a tree holding an owner moves without either
+        // side seeing a sheet come or go), so the list is made once per such state.
+        let key = (self.doc.stylesheet_generation(), self.st.tree);
+        if let Some((g, t, list)) = &*self.st.cssom_sheets.borrow()
+            && (*g, *t) == key
+        {
+            return list.clone();
+        }
         // Tree order: by the child indexes from the root (node ids follow creation order).
         let mut owners: Vec<(Vec<usize>, NodeId)> = self
             .doc
@@ -1670,7 +1687,9 @@ impl Dom for DomFacade<'_> {
             })
             .collect();
         owners.sort();
-        owners.into_iter().map(|(_, id)| handle(id)).collect()
+        let list: Vec<NodeHandle> = owners.into_iter().map(|(_, id)| handle(id)).collect();
+        *self.st.cssom_sheets.borrow_mut() = Some((key.0, key.1, list.clone()));
+        list
     }
 
     fn cssom_has_sheet(&self, owner: NodeHandle) -> bool {
@@ -1710,6 +1729,36 @@ impl Dom for DomFacade<'_> {
         })
     }
 
+    fn cssom_rule_id(
+        &mut self,
+        owner: NodeHandle,
+        path: &[usize],
+    ) -> Result<Option<u64>, DomError> {
+        let Some(id) = self.cssom_owner(owner) else {
+            return Ok(None);
+        };
+        let Some((index, parent)) = path.split_last() else {
+            return Ok(None);
+        };
+        if self.doc.stylesheet_rule_count(id, parent).unwrap_or(0) <= *index {
+            return Ok(None);
+        }
+        self.st.cssom_check(self.doc, id);
+        if let Some(rule) = self.st.cssom_find(id, path) {
+            return Ok(Some(rule));
+        }
+        // A read makes an entry, which the budget pays for like any other growth.
+        self.room_for(cssom::entry_bytes(path.len()))?;
+        let rule = self.st.cssom_track(self.doc, id, path);
+        self.sync();
+        Ok(rule)
+    }
+
+    fn cssom_rule_path(&mut self, owner: NodeHandle, rule: u64) -> Option<Vec<usize>> {
+        let id = self.cssom_owner(owner)?;
+        self.st.cssom_path(self.doc, id, rule)
+    }
+
     fn cssom_insert_rule(
         &mut self,
         owner: NodeHandle,
@@ -1719,7 +1768,7 @@ impl Dom for DomFacade<'_> {
     ) -> Result<usize, DomError> {
         self.check_len(rule)?;
         let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
-        self.st.cssom_settle(self.doc, id);
+        self.st.cssom_check(self.doc, id);
         if path.is_empty()
             && self.doc.stylesheet_rule_count(id, path).unwrap_or(0) >= CSSOM_MAX_RULES
         {
@@ -1731,7 +1780,7 @@ impl Dom for DomFacade<'_> {
         // The input's cost is checked; what is kept is the serialised rule's (as the delete
         // gives back), so a rule that normalises smaller or larger leaves nothing over.
         let input = cost::cssom_rule_cost(rule);
-        self.room_for(input)?;
+        self.room_for(input + cssom::entry_bytes(path.len() + 1))?;
         let at = self
             .doc
             .stylesheet_insert_rule(id, path, rule, index)
@@ -1742,7 +1791,7 @@ impl Dom for DomFacade<'_> {
             .doc
             .stylesheet_rule_info(id, &full)
             .map_or(input, |r| cost::cssom_rule_cost(&r.css_text));
-        self.st.cssom_adjust(self.doc, id, 0, kept);
+        self.st.cssom_inserted(self.doc, id, path, at, kept);
         self.st.touch();
         self.sync();
         Ok(at)
@@ -1755,17 +1804,11 @@ impl Dom for DomFacade<'_> {
         index: usize,
     ) -> Result<(), DomError> {
         let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
-        self.st.cssom_settle(self.doc, id);
-        let mut full = path.to_vec();
-        full.push(index);
-        let back = self
-            .doc
-            .stylesheet_rule_info(id, &full)
-            .map_or(0, |r| cost::cssom_rule_cost(&r.css_text));
+        self.st.cssom_check(self.doc, id);
         self.doc
             .stylesheet_delete_rule(id, path, index)
             .map_err(cssom_error)?;
-        self.st.cssom_adjust(self.doc, id, back, 0);
+        self.st.cssom_deleted(self.doc, id, path, index);
         self.st.touch();
         self.sync();
         Ok(())
@@ -1802,8 +1845,8 @@ impl Dom for DomFacade<'_> {
         self.check_len(property)?;
         self.check_len(value)?;
         let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
-        self.st.cssom_settle(self.doc, id);
-        self.room_for(2 * (property.len() + value.len()))?;
+        self.st.cssom_check(self.doc, id);
+        self.room_for(2 * (property.len() + value.len()) + cssom::entry_bytes(path.len()))?;
         let before = self
             .doc
             .stylesheet_rule_style_css_text(id, path)
@@ -1815,6 +1858,31 @@ impl Dom for DomFacade<'_> {
         Ok(())
     }
 
+    fn cssom_style_set_text(
+        &mut self,
+        owner: NodeHandle,
+        path: &[usize],
+        css: &str,
+    ) -> Result<(), DomError> {
+        self.check_len(css)?;
+        let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
+        self.st.cssom_check(self.doc, id);
+        self.room_for(2 * css.len() + cssom::entry_bytes(path.len()))?;
+        let before = self
+            .doc
+            .stylesheet_rule_style_css_text(id, path)
+            .map_or(0, |t| t.len());
+        self.doc
+            .stylesheet_rule_style_set_css_text(id, path, css)
+            .map_err(cssom_error)?;
+        self.cssom_account_style(id, path, before);
+        Ok(())
+    }
+
+    fn cssom_property_known(&self, property: &str) -> bool {
+        style::properties::PropertyId::parse_enabled_for_all_content(property).is_ok()
+    }
+
     fn cssom_style_remove(
         &mut self,
         owner: NodeHandle,
@@ -1822,7 +1890,7 @@ impl Dom for DomFacade<'_> {
         property: &str,
     ) -> Result<String, DomError> {
         let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
-        self.st.cssom_settle(self.doc, id);
+        self.st.cssom_check(self.doc, id);
         let before = self
             .doc
             .stylesheet_rule_style_css_text(id, path)
@@ -2095,6 +2163,12 @@ impl DomFacade<'_> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Recounts taken on this thread, for tests.
+    pub(crate) static RECOUNTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Most rules a `<style>` or `<link>` sheet holds at the top level (`insertRule` past it is
 /// refused): the budget alone would let a desktop page grow one to millions.
 const CSSOM_MAX_RULES: usize = 16_384;
@@ -2117,7 +2191,7 @@ impl DomFacade<'_> {
             .doc
             .stylesheet_rule_style_css_text(id, path)
             .map_or(0, |t| t.len());
-        self.st.cssom_adjust(self.doc, id, before, after);
+        self.st.cssom_grew(self.doc, id, path, before, after);
         self.st.touch();
         self.sync();
     }

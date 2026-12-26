@@ -796,6 +796,110 @@ fn the_facade_reads_and_writes_style_sheets_and_charges_the_rules() {
     drop(b);
 }
 
+/// A page on a public host (`t` is a single-label, private name).
+const PUBLIC: &str = "http://site.example/index.html";
+
+/// `@import` and `@font-face` rules inserted through the CSSOM load as those of a `<link>`
+/// do: through the page's subresource count, size limits and initiator (the Blitz fork's loader
+/// queues them into the engine's queue), and what an imported sheet holds is charged.
+#[test]
+fn rules_inserted_through_the_cssom_load_under_the_page_limits() {
+    const PAGE: &str = "<style id=s>p { color: red }</style><script>s</script>";
+    // The ledger and the requests after inserting `n` imports, the first of `first`.
+    let run = |first_rules: usize, n: usize, limit: usize| {
+        let mut config = Config::default();
+        config.limits.subresources = limit;
+        let big = "i { color: red }\n".repeat(first_rules);
+        let host = Mock {
+            on_start: Some(Box::new(move |cx, _| {
+                let d = &mut *cx.dom;
+                let s = d.element_by_id("s").unwrap();
+                d.cssom_insert_rule(s, &[], "@import url(http://site.example/a.css)", 0)
+                    .unwrap();
+                for i in 0..n {
+                    d.cssom_insert_rule(
+                        s,
+                        &[],
+                        &format!("@import url(http://site.example/i{i}.css)"),
+                        1,
+                    )
+                    .unwrap();
+                }
+            })),
+            ..Mock::default()
+        };
+        let net = SiteNet::default()
+            .page(PUBLIC, PAGE)
+            .page("http://site.example/a.css", &big);
+        let b = open(config, net, host, PUBLIC);
+        let urls = b.net().urls();
+        (b.engine.ledger(), urls, b)
+    };
+    let (small, ..) = run(1, 0, 128);
+    let (large, urls, b) = run(400, 0, 128);
+    assert!(
+        urls.contains(&"http://site.example/a.css".to_string()),
+        "{urls:?}"
+    );
+    assert!(
+        large >= small + 300 * cost::RULE_COST,
+        "an imported sheet's rules are charged: {small} -> {large}"
+    );
+    // Past the page's subresource limit the imports are refused, not fetched.
+    let (_, urls, b2) = run(1, 30, 5);
+    let imports = urls
+        .iter()
+        .filter(|u| u.starts_with("http://site.example/"))
+        .count()
+        - 1;
+    assert_eq!(imports, 5, "{urls:?}");
+    assert!(
+        b2.net()
+            .log
+            .iter()
+            .skip(1)
+            .all(|r| r.initiator.as_deref() == Some(PUBLIC))
+    );
+    drop(b);
+}
+
+#[test]
+fn imports_and_fonts_inserted_through_the_cssom_do_not_reach_the_private_network() {
+    let host = Mock {
+        on_start: Some(Box::new(|cx, _| {
+            let d = &mut *cx.dom;
+            let s = d.element_by_id("s").unwrap();
+            d.cssom_insert_rule(s, &[], "@import url(http://192.168.0.7/p.css)", 0)
+                .unwrap();
+            d.cssom_insert_rule(s, &[], "@import url(http://site.example/ok.css)", 0)
+                .unwrap();
+            d.cssom_insert_rule(
+                s,
+                &[],
+                "@font-face { font-family: f; src: url(http://192.168.0.7/f.woff) }",
+                2,
+            )
+            .unwrap();
+        })),
+        ..Mock::default()
+    };
+    let net = SiteNet::default()
+        .page(
+            PUBLIC,
+            "<style id=s>p { color: red }</style><script>s</script>",
+        )
+        .page("http://site.example/ok.css", "b { color: red }")
+        .page("http://192.168.0.7/p.css", "b { color: red }")
+        .page("http://192.168.0.7/f.woff", "x");
+    let b = open(Config::default(), net, host, PUBLIC);
+    let urls = b.net().urls();
+    assert!(
+        urls.contains(&"http://site.example/ok.css".to_string()),
+        "{urls:?}"
+    );
+    assert!(!urls.iter().any(|u| u.contains("192.168")), "{urls:?}");
+}
+
 #[test]
 fn inner_html_parses_in_the_context_of_a_table() {
     let rows = Rc::new(RefCell::new(0));
