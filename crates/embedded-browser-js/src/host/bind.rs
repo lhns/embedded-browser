@@ -454,7 +454,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(
         On::Node,
         c"isConnected",
-        Read::Bool(|d, n| d.is_connected(n)),
+        Read::Js(super::document::is_connected),
     ),
     Member::get(On::Node, c"children", Read::List(api::element_children)),
     Member::get(
@@ -508,6 +508,7 @@ pub(crate) const MEMBERS: &[Member] = &[
         Read::Str(|d, n| d.tag(n).unwrap_or_default().to_ascii_uppercase()),
     ),
     Member::reflect(On::Element, c"id", "id"),
+    Member::reflect(On::Element, c"lang", "lang"),
     Member::prop(
         On::Element,
         c"innerHTML",

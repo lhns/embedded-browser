@@ -852,8 +852,8 @@ pub(crate) fn new_parser<'js>(
 }
 
 /// `DOMParser.parseFromString(markup, "text/html")`: a made document (`document::make_document`)
-/// with the markup parsed as a whole document. Other types (XML, SVG) are a `TypeError`: the
-/// host has no XML parser.
+/// with the markup parsed as a whole document. Other types (XML, SVG) are parsed as HTML, with
+/// a warning the first time.
 pub(crate) fn parse_from_string<'js>(
     ctx: &Ctx<'js>,
     _this: &Value<'js>,
@@ -861,13 +861,11 @@ pub(crate) fn parse_from_string<'js>(
 ) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let html = args.string(0)?;
-    match args.string(1)?.as_str() {
-        "text/html" => super::document::make_document(ctx, &s, None, Some(&html)),
-        other => Err(Exception::throw_type(
-            ctx,
-            &format!("unsupported DOMParser type {other:?}: only text/html is parsed"),
-        )),
+    // The host has no XML parser: other types are parsed as HTML.
+    if args.string(1).ok().as_deref() != Some("text/html") {
+        super::stubs::log_once(&s, "DOMParser types other than text/html (parsed as HTML)");
     }
+    super::document::make_document(ctx, &s, None, Some(&html))
 }
 
 // ---- form controls and tag-specific members ----
