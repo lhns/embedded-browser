@@ -393,11 +393,16 @@ the next refusals until the core's budget epoch moves (a write, a recount, a new
 the scripts hold fewer bytes, so a loop of refused `insertRule`s does not collect or sweep per call.
 
 Performance entries live in the JS heap (256 at most). An observer with nothing to observe is
-only its JS object: the page may collect it. A `MutationObserver` with a registration is kept
-alive (as the spec has it), and so are the nodes its queued records name: the sweep waits until
-they are delivered. Past the registration cap `observe` logs once and is ignored; at the cap
-the sweep runs first, so registrations of removed targets nothing references go (and their
-charge), and re-observing a target checks the meter like a new registration. The simulator's `--stats` pressure line
+only its JS object: the page may collect it. A `MutationObserver` is kept alive by its
+registrations, as the spec has it: its object is a property of each target wrapper's data
+(a live target's wrapper is held by its tree's anchor), so a removed target nothing references
+is collected together with the observer and its callback (which often closes over the target),
+and its registration goes with the node at the next sweep. The host roots the object only while
+records wait for delivery (a delivery is in progress or the queue is non-empty), and with them
+the nodes the records name: the sweep waits until they are delivered. An observer left with no
+registration and nothing queued is dropped, with its charge. Past the registration cap `observe`
+logs once and is ignored; at the cap (or short of room) a paced GC and the sweep run first, so
+registrations of removed targets nothing references go (and their charge), and re-observing a target checks the meter like a new registration. The simulator's `--stats` pressure line
 ends with the counts: `mutation observers N, registrations N, records delivered N, records dropped N`.
 
 The fixed cost is the new interfaces' prototypes and members, made for every page: the JS heap

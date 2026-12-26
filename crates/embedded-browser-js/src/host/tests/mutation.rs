@@ -881,3 +881,71 @@ fn attribute_filters_are_capped_by_count_and_name_length() {
     assert_eq!(got, ["n3"], "{:?}", p.lines());
     assert!(p.has("attributeFilter"), "{:?}", p.lines());
 }
+
+// ---- review fixes: the callback must not root its target through the observer ----
+
+#[test]
+fn an_observer_whose_callback_closes_over_its_removed_target_does_not_lock_the_cap() {
+    let mut p = page();
+    let got = p.run(
+        "globalThis.calls = 0;
+         for (let i = 0; i < 1100; i++) {
+           const e = document.createElement('div');
+           document.body.append(e);
+           new MutationObserver(() => e.id).observe(e, { attributes: true });
+           e.remove();
+         }
+         const last = el('last');
+         document.body.append(last);
+         new MutationObserver(rs => { calls += rs.length; }).observe(last, { attributes: true });
+         last.setAttribute('x', 1);
+         console.log('done');",
+    );
+    assert_eq!(got, ["done"], "{:?}", p.lines());
+    assert_eq!(p.run("console.log(calls)"), ["1"], "{:?}", p.lines());
+    assert!(!p.has("registrations"), "{:?}", p.lines());
+    // Only the live registration is left once the garbage is collected and swept.
+    p.b.host_mut().gc();
+    p.run("document.body.append(el('s'))");
+    let (held, _) = charges(&mut p);
+    assert!(held < 2048, "{held}");
+}
+
+#[test]
+fn an_observer_only_its_registration_on_a_live_node_references_still_delivers() {
+    let mut p = page();
+    p.run(
+        "globalThis.calls = 0;
+         (() => { new MutationObserver(rs => { calls += rs.length; }).observe($('a'), { attributes: true }); })();",
+    );
+    p.b.host_mut().gc();
+    p.b.host_mut().gc();
+    p.run("$('a').setAttribute('t', 1);");
+    p.advance(20);
+    assert_eq!(p.run("console.log(calls)"), ["1"], "{:?}", p.lines());
+    // And after delivery (no queue left) it is still held by the node.
+    p.b.host_mut().gc();
+    p.run("$('a').setAttribute('t', 2);");
+    p.advance(20);
+    assert_eq!(p.run("console.log(calls)"), ["2"], "{:?}", p.lines());
+}
+
+#[test]
+fn an_observer_nothing_references_is_dropped_from_the_list_with_its_charge() {
+    let mut p = page();
+    p.run(
+        "globalThis.keep = [];
+         for (let i = 0; i < 20; i++) {
+           const e = document.createElement('div');
+           document.body.append(e);
+           new MutationObserver(() => e.id).observe(e, { attributes: true });
+           e.remove();
+         }",
+    );
+    p.b.host_mut().gc();
+    p.run("document.body.append(el('s'))");
+    p.b.host_mut().gc();
+    p.run("document.body.append(el('t'))");
+    let (held, _) = charges(&mut p);
+    assert_eq!(held, 0, "{:?}", p.lines());
+}
