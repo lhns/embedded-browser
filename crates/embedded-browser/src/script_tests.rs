@@ -1781,6 +1781,57 @@ fn detached_parsed_content_loads_nothing() {
     assert!(b.is_idle());
 }
 
+/// Blitz registers a `<style>` whose text or children change whether it is in the document or
+/// not: the facade disables a detached one, so it neither styles the page nor fetches its fonts,
+/// and the sheet applies once the element is in the page.
+#[test]
+fn a_detached_style_styles_nothing_until_it_is_in_the_page() {
+    let css = "p { color: rgb(255, 0, 0) } @font-face { font-family: f; src: url(/inert.woff) }";
+    let res = Rc::new(RefCell::new(Vec::<String>::new()));
+    let r = res.clone();
+    let host = Mock {
+        on_start: Some(Box::new(move |cx, _| {
+            let d = &mut *cx.dom;
+            let p = d.element_by_id("p").unwrap();
+            let color = |d: &mut dyn Dom| {
+                d.computed_value(p, None, "color", &mut StyleCache::default())
+                    .unwrap_or_default()
+            };
+            let before = color(d);
+            // Text set on a created style, a style created in a parse, text appended to an
+            // empty one, and a style moved between detached parents.
+            let a = d.create_element("style").unwrap();
+            d.set_text(a, css).unwrap();
+            let f = d.parse_fragment(&format!("<style>{css}</style>")).unwrap();
+            let b = d.create_element("style").unwrap();
+            let t = d.create_text(css).unwrap();
+            d.insert_before(b, t, None).unwrap();
+            let c = d.create_element("style").unwrap();
+            d.set_inner_html(c, css).unwrap();
+            let holder = d.create_element("div").unwrap();
+            d.insert_before(holder, a, None).unwrap();
+            r.borrow_mut().push(format!("{}", color(d) == before));
+            // In the page the sheet applies.
+            let body = d.body().unwrap();
+            d.insert_before(body, f, None).unwrap();
+            r.borrow_mut().push(format!("{}", color(d) != before));
+        })),
+        ..Mock::default()
+    };
+    let b = open(
+        Config::default(),
+        SiteNet::default().page(URL, "<p id=p>x</p><script>s</script>"),
+        host,
+        URL,
+    );
+    assert_eq!(*res.borrow(), ["true", "true"]);
+    assert!(
+        b.net().urls().iter().all(|u| !u.contains("inert.woff")),
+        "{:?}",
+        b.net().urls()
+    );
+}
+
 #[test]
 fn template_content_lives_and_goes_with_its_template() {
     let res = Rc::new(RefCell::new(Vec::new()));

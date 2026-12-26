@@ -60,6 +60,12 @@ pub(crate) fn insert(
         };
         nodes.into_iter().map(|n| (n, tree_root(d, n))).collect()
     })?;
+    // A made document is not a fragment to splice.
+    if let Some(w) = node::known(ctx, s, node)
+        && node::is_made_document(ctx, s, &w)?
+    {
+        return Err(dom_error(ctx, DomError::Hierarchy));
+    }
     // The destination's anchor, made before the change: failing after it would leave the
     // moved wrappers without one.
     let dest = cx(ctx, s, |cx| tree_root(&*cx.dom, parent))?;
@@ -747,12 +753,16 @@ pub(crate) fn ready_state<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Val
 
 pub(crate) fn create_element<'js>(
     ctx: &Ctx<'js>,
-    _this: &Value<'js>,
+    this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let tag = args.string(0)?.to_ascii_lowercase();
-    if let Some(v) = wc::construct(ctx, &s, &tag)? {
+    // A made document has no custom element registry.
+    let made = Wrapper::from_value(this)
+        .map(|w| node::is_made_document(ctx, &s, &w))
+        .unwrap_or(Ok(false))?;
+    if !made && let Some(v) = wc::construct(ctx, &s, &tag)? {
         return Ok(v);
     }
     let n = mutate(ctx, &s, &mut |d| d.create_element(&tag).map(Some))?;
@@ -844,8 +854,9 @@ pub(crate) fn new_parser<'js>(
     Ok(o.into_value())
 }
 
-/// `DOMParser.parseFromString(html)`: a fragment of the parsed markup, whose `body` and
-/// `documentElement` are the fragment itself (docs/js/j2-design.md section 12, as built).
+/// `DOMParser.parseFromString(markup, "text/html")`: a made document (`document::make_document`)
+/// with the markup parsed as a whole document. Other types (XML, SVG) are a `TypeError`: the
+/// host has no XML parser.
 pub(crate) fn parse_from_string<'js>(
     ctx: &Ctx<'js>,
     _this: &Value<'js>,
@@ -853,10 +864,13 @@ pub(crate) fn parse_from_string<'js>(
 ) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let html = args.string(0)?;
-    let frag = parse(ctx, &s, &html)?;
-    note_root(&s, frag);
-    let proto = node::proto(ctx, &s, If::ParsedDocument)?;
-    Ok(node::wrapper(ctx, &s, frag, None, proto, false)?.into_value())
+    match args.string(1)?.as_str() {
+        "text/html" => super::document::make_document(ctx, &s, None, Some(&html)),
+        other => Err(Exception::throw_type(
+            ctx,
+            &format!("unsupported DOMParser type {other:?}: only text/html is parsed"),
+        )),
+    }
 }
 
 // ---- form controls and tag-specific members ----

@@ -789,6 +789,7 @@ fn the_large_sites_preset_applies() {
 
 mod computed;
 mod cssom;
+mod documents;
 mod dom;
 mod forms;
 mod gaps;

@@ -137,8 +137,27 @@ unloaded; they are real now too (below).
 - **Document:** `cookie`, `currentScript`, `referrer` (empty), `defaultView`,
   `visibilityState` (visible), `hidden`, `getElementsByTagName`, `getElementsByClassName`,
   `createElementNS`, `createEvent`, `scripts`, `baseURI`, `implementation`
-  (`createHTMLDocument` makes a detached `<html>` tree with `Document`'s members: the DOM has
-  one document, so what it creates belongs to the page's; enough for jQuery's `parseHTML`).
+  (`createHTMLDocument`; see made documents below).
+- **Made documents** (`createHTMLDocument(title)`, `new DOMParser().parseFromString(s,
+  "text/html")`; `host/document.rs`): an inert tree, not a second document. The core has one
+  document (a second would need its own stylist and cascade data), so a made document is a
+  detached root in the page's arena: a fragment node over `<html>` with `<head>` and `<body>`
+  (`createHTMLDocument` adds `<title>` when given a title). `parseFromString` parses the markup
+  with `<html>` as the context, so head content lands in `<head>` and the rest in `<body>`. Its
+  wrapper has `Document`'s members scoped to its tree: `nodeType` 9, `nodeName`,
+  `documentElement`, `head`, `body`, `title` (get and set), `getElementById`, `querySelector(All)`,
+  `getElementsByTagName` and `ByClassName`, `createElement`, `createElementNS`, `createTextNode`,
+  `createComment`, `createDocumentFragment`, `importNode`, `adoptNode` (with `js-dom-traversal`),
+  `URL` and `documentURI` (`about:blank`), `readyState` (`complete`), `defaultView`, `location`,
+  `currentScript`, `activeElement` (null) and an empty `cookie`. `ownerDocument` of a node in its
+  tree is the made document (its root's wrapper stays reachable from the nodes' anchors). Inert
+  while in its tree: no `<img>`, `<picture>`, `<link>` or `<script src>` request, its `<style>`
+  sheets do not apply to the page (nor fetch fonts), scripts parsed into it never run, custom
+  elements are not upgraded (`createElement` ignores the page's registry). Once a node moves
+  into the page (`appendChild`, `importNode`, `adoptNode`) it behaves as any page node: images
+  load, styles apply, a script made by `createElement` runs. Appending a made document is a
+  `HierarchyRequestError`; `importNode`/`adoptNode` of one is `NotSupportedError`. Other
+  `DOMParser` types (XML, SVG) are a `TypeError`.
 - **Nodes and elements:** `new Text(data)`, `new Comment(data)` (petite-vue's `init` script
   mounts now that it sees `currentScript`, and builds with them), `ownerDocument`, `isEqualNode`, `previousElementSibling` and
   `nextElementSibling` on text and comments, `offsetWidth`/`Height`/`Top`/`Left`,
@@ -273,11 +292,13 @@ unloaded; they are real now too (below).
 
 ## Known limits and next items
 
-- `document.implementation.createHTMLDocument()` is not inert: the DOM has one document, so
-  its tree is a detached part of the page's (nothing in it renders, and `innerHTML` scripts
-  never run, but it shares the page's budget and node limits).
+- Made documents share the page's arena, budget and node limits (no second document in the
+  core). A node made by a made document's `createElement` reports the page's document as
+  `ownerDocument` until it is inserted into the made tree, and one taken out of it reports
+  the page's again. `DOMParser` has no XML parser; the made document has no `doctype`,
+  `documentElement.parentNode` aside from the root, or `contentType`.
 - `IntersectionObserver` ignores ancestors' clipping.
-- Next: a second document in the core, so `createHTMLDocument` is a real one;
+- Next: a second document in the core, so made documents are real ones;
   `tee`/`pipeTo`/`pipeThrough` and `TransformStream` if a site needs them.
 
 ## Memory
@@ -300,6 +321,8 @@ which the page budget already meters. What the host keeps outside it is charged 
 | a `MutationObserver` with registrations | 2 x its entry | one per registration at most |
 | a queued `MutationRecord` (the object is in the JS heap) | 2 x its entry | 1024 per observer, and 16 384 nodes named by an observer's queue; past either the oldest goes, with one warning until the queue is delivered |
 | the core's log of changes (`Dom::take_mutations`), not charged: it holds one bound call's records | | 16 384 records and 1 MB of old values, past it dropped and counted |
+| a made document | 4 detached nodes (root, `html`, `head`, `body`) and its content, as detached nodes; one wrapper | the page budget (a clean `RangeError`); the sweep frees it once no wrapper reaches it |
+| a detached `<style>` | nothing: Blitz's sheet for it is disabled at once | the page budget |
 
 A stream past 4 096 queued chunks errors with a `RangeError` (the `enqueue` throws it); a
 reader past 1 024 waiting reads gets a rejected `TypeError`. Promise handlers of a stream are
@@ -328,7 +351,8 @@ See the PR (#167) for the image sizes on the P4 and the S3; both stay under the 
 
 `host/tests/window.rs` (viewport, `matchMedia` and `change`, `resize`, idle callbacks,
 `EventTarget`, cookies, `currentScript`, `getElementsBy*`, element interfaces, encoding, user
-timing, `dataset`, geometry and namespaces, `createEvent`, `baseURI`, `createHTMLDocument`),
+timing, `dataset`, geometry and namespaces, `createEvent`, `baseURI`),
+`host/tests/documents.rs` (made documents: shape, placement, inertness, the hostile loops),
 `host/tests/cssom.rs` (sheets, rules, `insertRule` and `deleteRule` restyling the page, errors, `document.styleSheets` and the Emotion lookup, text changes, `disabled`, the rule cap and the budget; with the facade's test in `script_tests.rs`),
 `host/tests/streams.rs` (readers, sources, caps) and `net_tests.rs` (`Response.body`),
 `host/tests/mutation.rs` (a matrix of the write paths and their records, the options, subtree
