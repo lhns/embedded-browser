@@ -53,18 +53,18 @@ impl Engine {
         let Some(mut r) = self.measure() else {
             return;
         };
-        self.heap.laid_out(r.real, self.images);
+        self.measured.laid_out(r.real, self.images);
         for _ in 0..MEASURED_ROUNDS {
             if !self.needs_cut(&r) {
                 break;
             }
-            let cuts = self.heap.cuts;
+            let cuts = self.measured.cuts;
             if !timed(Phase::Cut, || self.fit_page()) {
                 break;
             }
             // Nothing cut (the check found nothing left to give back): stop here. A cut is
             // always laid out before anything is painted: paint walks the layout's children.
-            if self.heap.cuts == cuts {
+            if self.measured.cuts == cuts {
                 break;
             }
             let Some(doc) = self.doc.as_mut() else { return };
@@ -72,10 +72,10 @@ impl Engine {
             let Some(after) = self.measure() else {
                 return;
             };
-            self.heap.laid_out(after.real, self.images);
+            self.measured.laid_out(after.real, self.images);
             r = after;
         }
-        self.heap.checked = self.heap.raw;
+        self.measured.checked = self.measured.raw;
     }
 
     /// Cut the styled page where its layout would pass the budget, and update the ledger. The
@@ -86,7 +86,7 @@ impl Engine {
         let page_heap = self.config.limits.page_heap;
         // The page's measured bytes (ADR 0030), read once per check.
         let reading = self.measure();
-        self.heap.checked = self.heap.raw;
+        self.measured.checked = self.measured.raw;
         let typed = self.typing_due();
         // Whether the measured bytes rose past what the last check charged, or the paint would
         // not fit: a check walks the tree for it.
@@ -158,21 +158,24 @@ impl Engine {
         let others = self.rules + self.images + charge + self.meter.used() + connections;
         let measured_budget = reading
             .as_ref()
-            .map(|r| self.heap.budget(page_heap, r, others));
+            .map(|r| self.measured.budget(page_heap, r, others));
         let loss = measured_budget.is_some_and(|m| m < budget);
         if let Some(m) = measured_budget {
             budget = budget.min(m);
         }
         // Below a hard line of the board's alarm the page gives up the deficit, as if it were
         // over its budget by as much; once, not at every check the deficit lasts through.
-        let alarm_rise = self.heap.alarm_cut.saturating_sub(self.heap.alarm_walked);
+        let alarm_rise = self
+            .measured
+            .alarm_cut
+            .saturating_sub(self.measured.alarm_walked);
         if reading.is_some() && alarm_rise > 0 {
             budget = budget.min(cost.saturating_sub(alarm_rise));
         }
         if let Some(r) = &reading {
             let held = self.ledger + js_live;
             let after = self.rules + self.images + charge + cost + js_live;
-            self.heap.before = Some((r.real, after.saturating_sub(held), self.images));
+            self.measured.before = Some((r.real, after.saturating_sub(held), self.images));
         }
         // Room for the note a cut appends, so that the next check does not cut the note itself.
         let room = budget.saturating_sub(cost::NOTE).saturating_sub(spare);
@@ -238,7 +241,7 @@ impl Engine {
         // The same situation cut once already (a page down to its note, which costs more styled
         // than made): cutting again changes nothing, so nothing is left to give back.
         let situation = (cost, doc.tree().len(), budget);
-        if loss && self.heap.last_cut == Some(situation) {
+        if loss && self.measured.last_cut == Some(situation) {
             at = None;
         }
         // The note: with the input bytes shown, unless scripts ran (their nodes take slots in
@@ -260,8 +263,8 @@ impl Engine {
             ));
         }
         if let Some(at) = &at {
-            self.heap.cuts += 1;
-            self.heap.last_cut = Some(situation);
+            self.measured.cuts += 1;
+            self.measured.last_cut = Some(situation);
             let figure = (!self.js.ran).then(|| {
                 // Input bytes before the chunk that created the node: slab slots follow
                 // creation, counted from the document node's.
@@ -316,12 +319,13 @@ impl Engine {
         // Later checks cut again only when `under` rises past what this one charged; a paint is
         // held until a check that is still over finds nothing left to cut.
         if let Some(r) = &reading {
-            self.heap.walked = r.under;
-            self.heap.alarm_walked = self.heap.alarm_cut;
+            self.measured.walked = r.under;
+            self.measured.alarm_walked = self.measured.alarm_cut;
             let page_heap = self.config.limits.page_heap;
-            self.heap.exhausted = at.is_none() && r.eff + self.heap.paint_headroom() > page_heap;
-            self.heap.gate_open = at.is_none();
-            self.heap.paint_seen();
+            self.measured.exhausted =
+                at.is_none() && r.eff + self.measured.paint_headroom() > page_heap;
+            self.measured.gate_open = at.is_none();
+            self.measured.paint_seen();
         }
         #[cfg(test)]
         {

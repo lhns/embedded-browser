@@ -106,8 +106,8 @@ impl Engine {
         // made comes off the room, as of the last settled reading, so a transient never refuses
         // a write; and while the board's alarm is below a line, no write is taken.
         let under = self.measure().map_or(0, |r| r.under);
-        if under > 0 && !self.heap.clamped {
-            self.heap.clamped = true;
+        if under > 0 && !self.measured.clamped {
+            self.measured.clamped = true;
             self.logs.push(LogLine::new(
                 LogLevel::Warn,
                 format!(

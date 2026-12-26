@@ -236,7 +236,7 @@ pub(crate) struct Engine {
     /// A field's text changed since the last check or recount: a refused keystroke recounts.
     typed_recount: bool,
     /// The measured-bytes check's state for the current document (ADR 0030).
-    heap: measured::Measured,
+    measured: measured::Measured,
     start: Instant,
     renderer: Option<(u16, u16, VelloCpuImageRenderer)>,
     rgba: Vec<u8>,
@@ -306,7 +306,7 @@ impl Engine {
             typed_at: f64::NEG_INFINITY,
             typing_gc_at: None,
             typed_recount: false,
-            heap: measured::Measured::default(),
+            measured: measured::Measured::default(),
             start: Instant::now(),
             renderer: None,
             rgba: Vec::new(),
@@ -346,8 +346,8 @@ impl Engine {
     /// (`Raster`, which the engine reads again at each tick and render) and the keyboard. The
     /// measured check leaves them out.
     pub fn set_outside(&mut self, strips: usize, keyboard: usize) {
-        self.heap.strips = strips;
-        self.heap.keyboard = keyboard;
+        self.measured.strips = strips;
+        self.measured.keyboard = keyboard;
     }
 
     /// What the `Net` and the store hold now, which the reading leaves out (`Net::held_bytes`,
@@ -356,10 +356,10 @@ impl Engine {
     /// reading takes the figures as they were then.
     pub(super) fn sample_held(&mut self, net: &mut dyn EngineNet) {
         if self.config.heap.is_some() {
-            self.heap.net_held = net.held_bytes();
-            self.heap.store_held = net.store().held_bytes();
-            self.heap.store_busy = net.store().in_flight_bytes();
-            self.heap.host_requests = net.host_requests();
+            self.measured.net_held = net.held_bytes();
+            self.measured.store_held = net.store().held_bytes();
+            self.measured.store_busy = net.store().in_flight_bytes();
+            self.measured.host_requests = net.host_requests();
         }
     }
 
@@ -369,7 +369,7 @@ impl Engine {
         let open = self.pending.len()
             + self.js.script_reqs.len()
             + self.js.streams.len()
-            + self.heap.host_requests;
+            + self.measured.host_requests;
         open * self.config.limits.connection_bytes
     }
 
@@ -382,7 +382,7 @@ impl Engine {
         } else {
             self.rules + self.images + self.js.dom.laid + self.js.dom.charge()
         };
-        crate::scenario_tests::model::refresh(self.doc.as_ref(), est, self.heap.outside());
+        crate::scenario_tests::model::refresh(self.doc.as_ref(), est, self.measured.outside());
     }
 
     #[cfg(not(test))]
@@ -409,20 +409,20 @@ impl Engine {
         pix: &mut Raster<P>,
     ) -> bool {
         self.js_ms = 0.0;
-        self.heap.strips = pix.cache_bytes();
-        self.heap.strip = pix.strip_bytes();
-        self.heap.next_tick();
+        self.measured.strips = pix.cache_bytes();
+        self.measured.strip = pix.strip_bytes();
+        self.measured.next_tick();
         self.unpark();
         // A gesture ends the wait once, at its start: a finger held on a heap that stays
         // short must not ask for a frame at every tick.
         let input = self.touch.is_some() || self.fling.is_some();
-        if input && !std::mem::replace(&mut self.heap.input_active, true) {
+        if input && !std::mem::replace(&mut self.measured.input_active, true) {
             self.cancel_wait();
         }
-        self.heap.input_active = input;
+        self.measured.input_active = input;
         // A rect left over a strip that prefetch had not filled: when the scroll is over the
         // frame redoes it once, whether or not prefetch runs (it may be refused).
-        if !self.scrolling() && std::mem::take(&mut self.heap.fixed_left) {
+        if !self.scrolling() && std::mem::take(&mut self.measured.fixed_left) {
             self.fixed_dirty = true;
         }
         self.step_fling();
@@ -436,23 +436,23 @@ impl Engine {
                     self.commit_history(push_from);
                 }
                 Some(Pending::Resource(url, handler)) => {
-                    self.heap.active = true;
+                    self.measured.active = true;
                     self.deliver(&url, handler, result);
                     delivered = true;
                 }
                 None => {
-                    self.heap.active = true;
+                    self.measured.active = true;
                     self.script_response(net, host, id, result);
                 }
             }
         }
         while let Some((id, result)) = net.next_host() {
-            self.heap.active = true;
+            self.measured.active = true;
             self.script_response(net, host, id, result);
         }
         // Streams after the requests: an event is for a stream of the page that is current.
         while let Some((id, event)) = net.poll_stream() {
-            self.heap.active = true;
+            self.measured.active = true;
             self.stream_event(net, host, id, event);
         }
         delivered |= self.forward_requests(net);
@@ -489,13 +489,13 @@ impl Engine {
         if !self.growth_refused() && self.paint_gate() {
             let before = pix.cache_bytes();
             self.prefetch(pix);
-            self.heap.strips = pix.cache_bytes();
+            self.measured.strips = pix.cache_bytes();
             self.sample_held(net);
-            self.painted(self.heap.strips != before);
+            self.painted(self.measured.strips != before);
         } else {
             self.evict_for_block(pix);
         }
-        self.heap.active = false;
+        self.measured.active = false;
         let changed = self.has_damage();
         if changed {
             self.title.replace(None);
@@ -677,7 +677,7 @@ impl Engine {
     /// Cuts made on this page.
     #[cfg(test)]
     pub fn cuts_for_test(&self) -> u32 {
-        self.heap.cuts
+        self.measured.cuts
     }
 
     /// The page's bytes by the reading now.
@@ -745,14 +745,14 @@ impl Engine {
     #[cfg(feature = "alloc-tag")]
     pub fn measured_bytes(&self) -> Option<(usize, usize)> {
         let own = self.own_bytes()?;
-        let base = self.heap.base?.min(own);
+        let base = self.measured.base?.min(own);
         Some((measured::real_from(own, base), self.made()))
     }
 
     /// The bytes the engine reports as its own (held images), for the holders' tests.
     #[cfg(test)]
     pub fn held_by_the_engine(&self) -> usize {
-        self.heap.held.bytes()
+        self.measured.held.bytes()
     }
 
     /// Resolves (restyle and layout) since the engine was made.

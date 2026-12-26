@@ -341,7 +341,7 @@ impl Engine {
     pub(super) fn own_bytes(&self) -> Option<usize> {
         let hooks = self.config.heap?;
         self.refresh_model();
-        let h = &self.heap;
+        let h = &self.measured;
         let used = (hooks.used)()
             .saturating_sub(h.held_total())
             .saturating_sub(h.outside());
@@ -354,9 +354,9 @@ impl Engine {
     pub(super) fn measure(&mut self) -> Option<Reading> {
         let own = self.own_bytes()?;
         let internal = (self.config.heap?.internal)();
-        let settled = self.heap.settled();
-        let quiet = self.heap.quiet();
-        let base = self.heap.base.as_mut()?;
+        let settled = self.measured.settled();
+        let quiet = self.measured.quiet();
+        let base = self.measured.base.as_mut()?;
         // The old page's late drops: what the page is counted from only goes down, and only at
         // a reading with nothing in flight: a holder that counts some bytes twice for a moment
         // (a tally and a queue) would lower it for good, and a figure that merely stands is
@@ -368,7 +368,7 @@ impl Engine {
         let made = self.made();
         let raw = real.saturating_sub(made);
         let alarm = self.alarm_cut(internal, real, settled);
-        let h = &mut self.heap;
+        let h = &mut self.measured;
         if settled || raw <= h.under {
             h.under = raw;
         }
@@ -385,10 +385,10 @@ impl Engine {
         if h.raw > h.checked + MARGIN {
             self.dirty = true;
         }
-        let under = self.heap.settled_under();
+        let under = self.measured.settled_under();
         Some(Reading {
             real,
-            eff: real.min(made + self.heap.under),
+            eff: real.min(made + self.measured.under),
             made,
             under,
         })
@@ -398,7 +398,7 @@ impl Engine {
     /// a line: at once, and until it clears. Prefetch counts as growth, so any alarm (Soft
     /// included) skips it.
     pub(super) fn growth_refused(&self) -> bool {
-        self.heap.alarm != HeapAlarm::Ok
+        self.measured.alarm != HeapAlarm::Ok
     }
 
     /// Whether the check should cut now: `under` (and the alarm's bytes) rose past what the
@@ -406,9 +406,9 @@ impl Engine {
     /// help.
     pub(super) fn needs_cut(&self, r: &Reading) -> bool {
         let page_heap = self.config.limits.page_heap;
-        r.under > self.heap.walked + MARGIN
-            || (!self.heap.exhausted && r.eff + self.heap.paint_headroom() > page_heap)
-            || (!self.heap.gate_open && r.eff + self.heap.gate_headroom() > page_heap)
+        r.under > self.measured.walked + MARGIN
+            || (!self.measured.exhausted && r.eff + self.measured.paint_headroom() > page_heap)
+            || (!self.measured.gate_open && r.eff + self.measured.gate_headroom() > page_heap)
     }
 
     /// Before a paint: whether it goes ahead, the page and the paint's headroom fitting
@@ -424,7 +424,7 @@ impl Engine {
             return true;
         };
         let page_heap = self.config.limits.page_heap;
-        let h = &self.heap;
+        let h = &self.measured;
         let cut_due = r.real + h.paint_headroom() > page_heap && !h.exhausted;
         let gate_only = r.real + h.gate_headroom() > page_heap && !h.gate_open;
         if cut_due || gate_only {
@@ -432,15 +432,15 @@ impl Engine {
             return false;
         }
         // The renderer's next strip may fail: wait for the one cut (`fragmented_cut`).
-        if self.heap.blocked() && self.heap.frag != Frag::Released {
-            if self.heap.frag == Frag::Clear {
-                self.heap.frag = Frag::Held;
+        if self.measured.blocked() && self.measured.frag != Frag::Released {
+            if self.measured.frag == Frag::Clear {
+                self.measured.frag = Frag::Held;
             }
             self.dirty = true;
             return false;
         }
         if let Some(hooks) = self.config.heap {
-            self.heap.paint_start = Some(((hooks.used)(), self.heap.held_total()));
+            self.measured.paint_start = Some(((hooks.used)(), self.measured.held_total()));
             (hooks.track_peak)(true);
         }
         true
@@ -450,7 +450,7 @@ impl Engine {
     /// anything (`drew`). The holders were read just before (`sample_held`), as at its start.
     pub(super) fn painted(&mut self, drew: bool) {
         let (Some((start, held_start)), Some(hooks)) =
-            (self.heap.paint_start.take(), self.config.heap)
+            (self.measured.paint_start.take(), self.config.heap)
         else {
             return;
         };
@@ -458,11 +458,11 @@ impl Engine {
         let peak = (hooks.peak)();
         (hooks.track_peak)(false);
         if drew {
-            let rise = self.heap.held_total().saturating_sub(held_start);
+            let rise = self.measured.held_total().saturating_sub(held_start);
             let sample = Measured::render_sample(start, end, peak, rise);
-            if self.heap.painted(sample) {
-                self.heap.exhausted = false;
-                self.heap.gate_open = false;
+            if self.measured.painted(sample) {
+                self.measured.exhausted = false;
+                self.measured.gate_open = false;
                 self.dirty = true;
             }
         }

@@ -34,22 +34,22 @@ impl Engine {
             return 0;
         };
         let now = alarm();
-        if std::mem::replace(&mut self.heap.alarm, now) != now && now != HeapAlarm::Ok {
+        if std::mem::replace(&mut self.measured.alarm, now) != now && now != HeapAlarm::Ok {
             self.logs.push(LogLine::new(
                 LogLevel::Warn,
                 format!("heap alarm {now:?}: growth refused"),
             ));
         }
-        if !self.heap.blocked() {
-            self.heap.evicted = false;
+        if !self.measured.blocked() {
+            self.measured.evicted = false;
             // A cut asked on this page stays its one cut.
-            self.heap.frag = match self.heap.frag {
+            self.measured.frag = match self.measured.frag {
                 Frag::Cut | Frag::Released => Frag::Released,
                 Frag::Clear | Frag::Held => Frag::Clear,
             };
         }
         match now {
-            HeapAlarm::Fragmented { .. } if self.heap.blocked() => {
+            HeapAlarm::Fragmented { .. } if self.measured.blocked() => {
                 self.fragmented_cut(real, settled)
             }
             HeapAlarm::Hard {
@@ -63,7 +63,7 @@ impl Engine {
                 if deficit <= internal {
                     deficit
                 } else {
-                    if !std::mem::replace(&mut self.heap.internal_logged, true) {
+                    if !std::mem::replace(&mut self.measured.internal_logged, true) {
                         self.logs.push(LogLine::new(
                             LogLevel::Warn,
                             format!(
@@ -85,7 +85,7 @@ impl Engine {
     /// next settled reading after that the block is still small, and the paint goes ahead (a
     /// cut frees bytes, not the largest block).
     fn fragmented_cut(&mut self, real: usize, settled: bool) -> usize {
-        let h = &mut self.heap;
+        let h = &mut self.measured;
         match h.frag {
             Frag::Clear | Frag::Released => 0,
             Frag::Held if !settled => 0,
