@@ -152,6 +152,9 @@ pub(crate) struct DomState {
     /// Charge changes so far, and the count at the last recount: no recount without a change.
     pub changes: u64,
     pub settled_at: u64,
+    /// Frees so far that do not go through `sync` (a recount, a sheet or CSSOM entry that
+    /// went, the layout term recounted): with `changes`, the budget epoch.
+    pub frees: u64,
     /// The longest string that crossed the facade on this page, either way (at most
     /// `script_bytes`): a script that reads and writes the page in strings that long needs
     /// that much JS heap for each copy it makes.
@@ -196,6 +199,18 @@ pub(crate) struct DomState {
     /// The sheet lists the engine refused so far (logged once per page).
     #[cfg(feature = "shadow-dom")]
     pub cascade_refused: usize,
+    /// The rules of `<style>` and `<link>` sheets the CSSOM tracks, by owner, and what they are
+    /// charged (`cssom_bytes` is their sum); see `cssom.rs`.
+    pub cssom: std::collections::BTreeMap<NodeId, Owner>,
+    pub cssom_bytes: usize,
+    /// The last rule id given out.
+    pub cssom_next: u64,
+    /// `document.styleSheets`'s owners in tree order, with the sheet generation and the `tree`
+    /// count they are of.
+    pub cssom_sheets: std::cell::RefCell<Option<(u64, u64, Vec<NodeHandle>)>>,
+    /// Structural writes the facade made (a node inserted, detached or parsed in), which can
+    /// reorder or connect the owners of sheets without the engine's sheet generation moving.
+    pub tree: u64,
     /// Writes the facade refused on this page, for the log (see [`Refusals`]).
     pub refusals: std::cell::RefCell<Refusals>,
 }
@@ -217,7 +232,6 @@ pub(super) enum Refusal {
     Slots = 2,
     Parse = 4,
     Length = 8,
-    #[cfg(feature = "shadow-dom")]
     Styles = 16,
 }
 
@@ -249,7 +263,7 @@ impl DomState {
             {
                 0
             }
-        };
+        } + self.cssom_bytes;
         self.detached + 2 * self.written_connected + self.fresh + sheets
     }
 
@@ -269,6 +283,7 @@ impl DomState {
                 break;
             };
             let gone = self.sheets.swap_remove(i);
+            self.frees += 1;
             self.sheet_bytes = self.sheet_bytes.saturating_sub(gone.charge);
         }
     }
@@ -310,6 +325,7 @@ impl DomState {
     /// inserted or freed since, and count the fresh nodes as laid out (the cut check that calls
     /// this counts them).
     pub fn recount(&mut self, doc: &BaseDocument) {
+        self.frees += 1;
         self.roots.retain(|&id| {
             doc.get_node(id)
                 .is_some_and(|n| n.parent.is_none() && !n.flags.is_in_document())
@@ -332,6 +348,7 @@ impl DomState {
             self.shadow_styles = cost::shadow_styles_cost(doc);
         }
         self.fresh = 0;
+        self.cssom_recount(doc);
     }
 
     /// Styles may be stale now (a write, a call's entry): the next computed-style read flushes and

@@ -382,6 +382,24 @@ pub struct DomRect {
     pub height: f32,
 }
 
+/// One rule of a style sheet as the CSSOM shows it (`CSSRule`), by its [path](Dom::cssom_rule):
+/// the interface to give the host's object and its string attributes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CssRule {
+    /// The CSSOM interface name (`CSSStyleRule`, `CSSMediaRule`, ...).
+    pub interface: &'static str,
+    /// The legacy `CSSRule.type` constant (0 for rules without one).
+    pub rule_type: u16,
+    /// `CSSRule.cssText`.
+    pub css_text: String,
+    /// Whether the rule has a rule list of its own (`cssRules`).
+    pub has_rules: bool,
+    /// Whether the rule has a `style` declaration block.
+    pub has_style: bool,
+    /// The interface's string attributes (`selectorText`, `conditionText`, `name`, ...).
+    pub attributes: Vec<(&'static str, String)>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DomError {
@@ -395,6 +413,9 @@ pub enum DomError {
     Hierarchy,
     /// The reference node is not a child of the parent (JS: `NotFoundError`).
     NotFound,
+    /// A style sheet write the CSSOM refuses, by `DOMException` name (`IndexSizeError`,
+    /// `InvalidStateError`, `NotSupportedError`).
+    Cssom(&'static str),
 }
 
 impl std::fmt::Display for DomError {
@@ -404,6 +425,7 @@ impl std::fmt::Display for DomError {
             DomError::Syntax(s) => write!(f, "invalid selector: {s}"),
             DomError::Hierarchy => f.write_str("hierarchy request error"),
             DomError::NotFound => f.write_str("node not found"),
+            DomError::Cssom(name) => write!(f, "style sheet change refused: {name}"),
         }
     }
 }
@@ -486,6 +508,14 @@ pub trait Dom {
     /// The write refused last succeeded when the host retried it (after a collection): its
     /// refusal is not logged after all. Within the same host call only.
     fn withdraw_refusal(&mut self) {}
+    /// A count that moves whenever what a refused write was measured against may have changed
+    /// (a write, a recount, a new host call). The same count and no more JS bytes in use than
+    /// at the last retry mean that retrying a refused write (after a collection) is refused
+    /// again, so a page that loops on refusals does not pay for the retry each time. `None`
+    /// when the facade does not know: always retry.
+    fn budget_epoch(&self) -> Option<u64> {
+        None
+    }
 
     // ---- selectors ----
     /// The first descendant of `root` that matches.
@@ -599,6 +629,144 @@ pub trait Dom {
     /// unless the host runs [modules](ScriptHost::modules) (the core's `js-modules` feature).
     fn inserted_scripts(&mut self) -> Vec<NodeHandle> {
         Vec::new()
+    }
+
+    // ---- CSSOM: the sheets of `<style>` and `<link>` elements (docs/js/web-apis.md) ----
+    // A sheet is named by its owner element, a rule by the owner and a path of indexes from the
+    // sheet's rule list down through the rule lists of grouping rules (`@media`, ...); the empty
+    // path is the sheet's own list. A path names a position, not a rule: after an insert or
+    // delete before it, it names what moved there. Without an owner that holds a sheet (not
+    // connected, not loaded, not a stylesheet link, in a shadow tree) reads are empty and writes
+    // are `NotFound`.
+    /// The owners of the document's sheets (`document.styleSheets`), in tree order.
+    fn cssom_sheets(&self) -> Vec<NodeHandle> {
+        Vec::new()
+    }
+    /// Whether `owner` holds a sheet (`.sheet` is not null).
+    fn cssom_has_sheet(&self, owner: NodeHandle) -> bool {
+        let _ = owner;
+        false
+    }
+    /// `CSSStyleSheet.disabled`.
+    fn cssom_disabled(&self, owner: NodeHandle) -> bool {
+        let _ = owner;
+        false
+    }
+    fn cssom_set_disabled(&mut self, owner: NodeHandle, disabled: bool) {
+        let _ = (owner, disabled);
+    }
+    /// The length of the rule list at `path` (`cssRules.length`).
+    fn cssom_rule_count(&self, owner: NodeHandle, path: &[usize]) -> Option<usize> {
+        let _ = (owner, path);
+        None
+    }
+    /// The rule at `path`, as the CSSOM shows it.
+    fn cssom_rule(&self, owner: NodeHandle, path: &[usize]) -> Option<CssRule> {
+        let _ = (owner, path);
+        None
+    }
+    /// The id of the rule at `path`, which names that rule from now on: the path it has
+    /// follows the inserts and deletes made through this trait (`cssom_rule_path`). Ids are
+    /// never reused on a page. `None` when there is no such rule. A rule's entry (96 B and 8 B
+    /// a level of its path) is charged when it is first asked for, and lasts until the rule
+    /// is deleted or its sheet replaced: `HeapExhausted` when the page budget has no room.
+    fn cssom_rule_id(
+        &mut self,
+        owner: NodeHandle,
+        path: &[usize],
+    ) -> Result<Option<u64>, DomError> {
+        let _ = (owner, path);
+        Ok(None)
+    }
+    /// The path of rule `id` now; `None` once it is deleted (with the rule list it was in) or
+    /// its sheet is replaced (the `<style>` got new text, or the owner left the document).
+    fn cssom_rule_path(&mut self, owner: NodeHandle, id: u64) -> Option<Vec<usize>> {
+        let _ = (owner, id);
+        None
+    }
+    /// `insertRule(rule, index)` into the list at `path`; the index it landed at. A sheet holds
+    /// 16 384 rules at most, and the rule's bytes are charged to the page: `HeapExhausted` past
+    /// either. `Syntax`, `Hierarchy` and `Cssom("IndexSizeError")` as the CSSOM has them.
+    fn cssom_insert_rule(
+        &mut self,
+        owner: NodeHandle,
+        path: &[usize],
+        rule: &str,
+        index: usize,
+    ) -> Result<usize, DomError> {
+        let _ = (owner, path, rule, index);
+        Err(DomError::NotFound)
+    }
+    /// `deleteRule(index)` from the list at `path`.
+    fn cssom_delete_rule(
+        &mut self,
+        owner: NodeHandle,
+        path: &[usize],
+        index: usize,
+    ) -> Result<(), DomError> {
+        let _ = (owner, path, index);
+        Err(DomError::NotFound)
+    }
+    /// The rule's `style.cssText`.
+    fn cssom_style_text(&self, owner: NodeHandle, path: &[usize]) -> Option<String> {
+        let _ = (owner, path);
+        None
+    }
+    /// The names of the rule's declarations, in order (`style.item(i)`).
+    fn cssom_style_names(&self, owner: NodeHandle, path: &[usize]) -> Option<Vec<String>> {
+        let _ = (owner, path);
+        None
+    }
+    /// A declaration's value and whether it is `!important` (`getPropertyValue`,
+    /// `getPropertyPriority`); empty for a property the rule does not set.
+    fn cssom_style_get(
+        &self,
+        owner: NodeHandle,
+        path: &[usize],
+        property: &str,
+    ) -> Option<(String, bool)> {
+        let _ = (owner, path, property);
+        None
+    }
+    /// `style.setProperty(property, value, priority)`; an invalid value changes nothing, an
+    /// empty one removes the property.
+    fn cssom_style_set(
+        &mut self,
+        owner: NodeHandle,
+        path: &[usize],
+        property: &str,
+        value: &str,
+        important: bool,
+    ) -> Result<(), DomError> {
+        let _ = (owner, path, property, value, important);
+        Err(DomError::NotFound)
+    }
+    /// `style.cssText = css`: the rule's declarations are replaced by those of `css`. A rule
+    /// without a declaration block that takes this is `Cssom("NotSupportedError")`.
+    fn cssom_style_set_text(
+        &mut self,
+        owner: NodeHandle,
+        path: &[usize],
+        css: &str,
+    ) -> Result<(), DomError> {
+        let _ = (owner, path, css);
+        Err(DomError::NotFound)
+    }
+    /// Whether `property` (a CSS name) is one the engine has, so `style.<camelCase> = value`
+    /// is a declaration and not an expando.
+    fn cssom_property_known(&self, property: &str) -> bool {
+        let _ = property;
+        false
+    }
+    /// `style.removeProperty(property)`: the value it had.
+    fn cssom_style_remove(
+        &mut self,
+        owner: NodeHandle,
+        path: &[usize],
+        property: &str,
+    ) -> Result<String, DomError> {
+        let _ = (owner, path, property);
+        Err(DomError::NotFound)
     }
 
     // ---- shadow DOM (feature `shadow-dom`; docs/js/shadow-dom.md) ----

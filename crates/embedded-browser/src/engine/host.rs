@@ -167,6 +167,7 @@ impl Engine {
             self.js.charged = st.charge();
             self.ledger = rest + st.laid + self.js.charged;
             st.laid_at_call = st.laid;
+            st.frees += 1;
         }
         #[cfg(test)]
         {
