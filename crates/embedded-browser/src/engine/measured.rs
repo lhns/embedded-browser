@@ -191,6 +191,8 @@ pub(super) struct Measured {
     pub frag: Frag,
     pub frag_bytes: usize,
     pub frag_logged: bool,
+    /// A paint allocation failure was logged (once per page).
+    pub alloc_logged: bool,
     /// The strip cache was evicted in this episode.
     pub evicted: bool,
     /// The count and what the holders held when the paint in progress started.

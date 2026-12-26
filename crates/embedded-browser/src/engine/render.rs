@@ -12,7 +12,8 @@ use super::{Engine, PageRect};
 use crate::dom::EngineNet;
 use crate::phase::{Phase, timed};
 use crate::pixel::PanelPixel;
-use crate::strips::Strips;
+use crate::script::{LogLevel, LogLine};
+use crate::strips::{NoMem, Strips, grow};
 use crate::{Config, DamageRects, FrameKind, Rect};
 
 /// The raster state that depends on the pixel format, owned by `Browser`: the strip cache and
@@ -43,14 +44,62 @@ impl<P: PanelPixel> Raster<P> {
         self.strips.band_bytes()
     }
 
-    /// Drop every cached strip: they refill as the page is painted.
+    /// Drop every cached strip and give their buffers back to the heap: they refill as the
+    /// page is painted.
     pub fn clear_cache(&mut self) {
-        self.strips.clear();
+        self.strips.release();
+    }
+
+    /// Cache the band in `px`, evicting the strip cache once if the heap has no block for it.
+    /// False when it could not be cached (the pixels in `px` are still good to show).
+    fn store(&mut self, band: u32) -> bool {
+        if self.strips.prepare().is_err() {
+            self.strips.release();
+            if self.strips.prepare().is_err() {
+                return false;
+            }
+        }
+        self.strips.insert(band, &self.px);
+        true
+    }
+
+    /// Forget the converted-pixel buffer, as a heap that took it back (tests of allocation
+    /// failure).
+    #[cfg(test)]
+    pub fn drop_buffers(&mut self) {
+        self.px = Vec::new();
+    }
+
+    /// Room for a raster of `n` pixels: the RGBA canvas and the converted pixels. When the heap
+    /// has no block that large the strip cache goes, with the buffers held for the next raster,
+    /// and the allocation is tried once more.
+    fn room(&mut self, rgba: &mut Vec<u8>, n: usize) -> Result<(), NoMem> {
+        let reserve = |pix: &mut Self, rgba: &mut Vec<u8>| {
+            grow(rgba, n * 4)?;
+            grow(&mut pix.px, n)
+        };
+        if reserve(self, rgba).is_ok() {
+            return Ok(());
+        }
+        self.strips.release();
+        self.px = Vec::new();
+        *rgba = Vec::new();
+        reserve(self, rgba)
     }
 
     #[cfg(any(test, feature = "bench"))]
     pub fn cached_bands(&self) -> usize {
         self.strips.len()
+    }
+}
+
+/// A band that could not be allocated is skipped: one line per page.
+fn note_skipped(logs: &mut Vec<LogLine>, logged: &mut bool) {
+    if !std::mem::replace(logged, true) {
+        logs.push(LogLine::new(
+            LogLevel::Warn,
+            "no block for a band after evicting the strip cache: the band is painted on a later frame",
+        ));
     }
 }
 
@@ -112,16 +161,16 @@ impl Engine {
             h: bh as u16,
         };
         let t = Instant::now();
-        raster::<P>(
-            doc,
-            &mut self.renderer,
-            &mut self.rgba,
-            &mut pix.px,
-            &fixed,
-            r,
-        );
+        if raster::<P>(doc, &mut self.renderer, &mut self.rgba, pix, &fixed, r).is_err() {
+            // Still missing: a later tick tries again.
+            note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
+            return;
+        }
         self.band_us = t.elapsed().as_micros() as u64;
-        pix.strips.insert(band, &pix.px);
+        if !pix.store(band) {
+            note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
+            return;
+        }
         if (vlo..vhi).contains(&band) {
             self.ready.push(band);
         }
@@ -220,6 +269,15 @@ impl Engine {
             })
         };
 
+        // Bands that could not be allocated: their damage waits for a later frame.
+        let mut skipped: Vec<PageRect> = Vec::new();
+        let band_rect = |b: u32| PageRect {
+            x0: 0.0,
+            y0: (b as usize * bh) as f32,
+            x1: f32::from(self.config.width),
+            y1: ((b as usize + 1) * bh) as f32,
+        };
+        let mut kept: Vec<Rect> = Vec::new();
         let result: Result<(), E> = (|| {
             // 1. Damage: re-raster inside the cached bands.
             if !regions.is_empty() {
@@ -235,15 +293,17 @@ impl Engine {
                         pix.strips.remove(b);
                         continue;
                     }
-                    raster::<P>(
-                        doc,
-                        &mut self.renderer,
-                        &mut self.rgba,
-                        &mut pix.px,
-                        &fixed,
-                        r,
-                    );
-                    let strip = pix.strips.get_mut(b).expect("cached");
+                    let drawn =
+                        raster::<P>(doc, &mut self.renderer, &mut self.rgba, pix, &fixed, r);
+                    if drawn.is_err() {
+                        note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
+                        skipped.push(band_rect(b));
+                        continue;
+                    }
+                    // The retry evicted the cache: step 2 draws the band if it is visible.
+                    let Some(strip) = pix.strips.get_mut(b) else {
+                        continue;
+                    };
                     let (rx, rw) = (usize::from(r.x), usize::from(r.w));
                     for (i, src) in pix.px.chunks_exact(rw).enumerate() {
                         let row = r.y as usize - top + i;
@@ -281,16 +341,19 @@ impl Engine {
                         h: bh as u16,
                     };
                     let t = Instant::now();
-                    raster::<P>(
-                        doc,
-                        &mut self.renderer,
-                        &mut self.rgba,
-                        &mut pix.px,
-                        &fixed,
-                        r,
-                    );
+                    let drawn =
+                        raster::<P>(doc, &mut self.renderer, &mut self.rgba, pix, &fixed, r);
+                    if drawn.is_err() {
+                        note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
+                        skipped.push(band_rect(b));
+                        continue;
+                    }
                     self.band_us = t.elapsed().as_micros() as u64;
-                    pix.strips.insert(b, &pix.px);
+                    // Not cached when there is no block: the band is still shown, and a later
+                    // frame or tick caches it.
+                    if !pix.store(b) {
+                        note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
+                    }
                     if !full_out && let Some((r0, r1, y)) = rows(b) {
                         let rect = Rect {
                             x: 0,
@@ -331,7 +394,18 @@ impl Engine {
                     match pix.strips.get(b) {
                         Some(strip) => sink(rect, &strip[r0 * w..r1 * w])?,
                         None => {
+                            // A visible band that is missing at rest was evicted or skipped
+                            // in this frame: the screen keeps what it shows, the next frame
+                            // draws it.
+                            if !scrolling {
+                                skipped.push(band_rect(b));
+                                continue;
+                            }
                             pix.px.clear();
+                            if grow(&mut pix.px, (r1 - r0) * w).is_err() {
+                                // Left as it is: the band is pending, or a tick fills it.
+                                continue;
+                            }
                             pix.px.resize((r1 - r0) * w, P::WHITE);
                             sink(rect, &pix.px)?;
                         }
@@ -346,12 +420,22 @@ impl Engine {
             if full_out || fixed_dirty || changed || (!rects.is_empty() && !out.is_empty()) {
                 if !full_out {
                     for old in std::mem::take(&mut self.fixed_prev) {
-                        gather::<P>(&pix.strips, scroll, old, (w, bh), &mut pix.px);
+                        if gather::<P>(&pix.strips, scroll, old, (w, bh), &mut pix.px).is_err() {
+                            // Taken back from the strips next frame.
+                            kept.push(old);
+                            continue;
+                        }
                         sink(old, &pix.px)?;
                         out.push(old);
                     }
                 }
                 for &rect in &rects {
+                    let n = usize::from(rect.width) * usize::from(rect.height);
+                    if pix.room(&mut self.rgba, n).is_err() {
+                        note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
+                        self.fixed_dirty = true;
+                        continue;
+                    }
                     let (x, y) = (f64::from(rect.x), f64::from(rect.y));
                     let at = blitz_dom::Point {
                         x,
@@ -373,13 +457,19 @@ impl Engine {
                 }
             }
             self.fixed_prev = rects;
+            self.fixed_prev.append(&mut kept);
             Ok(())
         })();
+        let incomplete = !skipped.is_empty();
+        self.damage.append(&mut skipped);
         match result {
             Ok(()) => {
                 self.full = false;
                 self.shown_scroll = scroll;
-                self.shown_doc = Some(doc.id());
+                // A navigation with a band missing is still one for the next frame.
+                if !incomplete {
+                    self.shown_doc = Some(doc.id());
+                }
                 Ok(out)
             }
             Err(e) => {
@@ -501,15 +591,17 @@ fn band_span(regions: &[PageRect], y0: usize, y1: usize, width: u16) -> Option<P
 }
 
 /// Paint page rect `r` into `px` in format `P`, composited over white, with the fixed boxes
-/// moved out of the scene (they are painted in screen space, see the module docs).
+/// moved out of the scene (they are painted in screen space, see the module docs). Fails,
+/// painting nothing, when the buffers cannot be allocated even with the strip cache evicted.
 fn raster<P: PanelPixel>(
     doc: &mut BaseDocument,
     renderer: &mut Option<(u16, u16, VelloCpuImageRenderer)>,
     rgba: &mut Vec<u8>,
-    px: &mut Vec<P::Px>,
+    pix: &mut Raster<P>,
     fixed: &[NodeId],
     r: PRect,
-) {
+) -> Result<(), NoMem> {
+    pix.room(rgba, usize::from(r.w) * usize::from(r.h))?;
     #[cfg(test)]
     RASTERS.with(|c| c.set(c.get() + 1));
     let base = doc.viewport_scroll();
@@ -521,13 +613,14 @@ fn raster<P: PanelPixel>(
         doc,
         renderer,
         rgba,
-        px,
+        &mut pix.px,
         fixed,
         (0.0, HIDDEN),
         at,
         (u32::from(r.x), r.y),
         (r.w, r.h),
     );
+    Ok(())
 }
 
 // Strip rasters on this thread (not fixed overlays), for tests of the cache.
@@ -662,13 +755,14 @@ fn gather<P: PanelPixel>(
     rect: Rect,
     (w, bh): (usize, usize),
     px: &mut Vec<P::Px>,
-) {
+) -> Result<(), NoMem> {
     let (rw, rh, rx) = (
         usize::from(rect.width),
         usize::from(rect.height),
         usize::from(rect.x),
     );
     px.clear();
+    grow(px, rw * rh)?;
     px.resize(rw * rh, P::WHITE);
     for row in 0..rh {
         let page = scroll + i64::from(rect.y) + row as i64;
@@ -678,6 +772,7 @@ fn gather<P: PanelPixel>(
             px[row * rw..(row + 1) * rw].copy_from_slice(&strip[at..at + rw]);
         }
     }
+    Ok(())
 }
 
 /// Screen rects of the fixed boxes, clipped to the screen.

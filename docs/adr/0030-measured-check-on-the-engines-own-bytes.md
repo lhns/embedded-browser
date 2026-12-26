@@ -37,4 +37,4 @@ ADR 0026 checks the page budget against the board's heap reading. On ESP-IDF tha
 - **`others` holds the live JS bytes as `made` does** (`meter.used()`, whether or not the scripts started), so they cancel; before, bytes the runtime held before the page's scripts started made the measured budget too large by as much.
 
 ## Open items
-- **Fallible strip allocation:** a band that cannot be allocated (`try_reserve`) should be skipped and left to the next paint instead of aborting. With it, the block line could release the paint without the one cut.
+- **Fallible strip allocation (done, PR PRNUM):** the band buffers (RGBA canvas, converted pixels, strip) are reserved with `try_reserve_exact` before a raster. On failure the strip cache is evicted (its buffers freed, the pool too) and the reserve tried once more; if that fails the band is skipped: its damage stays pending, it is not marked clean, and one line is logged per page. Not covered: allocations inside vello_cpu and Blitz (render context, scene and strip storage, glyph and image caches). **Still open:** with it, the block line could release the paint without the one cut.

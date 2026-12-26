@@ -632,6 +632,12 @@ impl Engine {
         }
     }
 
+    /// Forget the RGBA canvas, as a heap that took it back (tests of allocation failure).
+    #[cfg(test)]
+    pub fn drop_canvas(&mut self) {
+        self.rgba = Vec::new();
+    }
+
     #[cfg(test)]
     pub fn mark_dirty(&mut self) {
         self.dirty = true;
