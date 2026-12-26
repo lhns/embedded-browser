@@ -84,7 +84,7 @@ parley_data = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617b
 jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
 # Our image-webp fork (ADR 0031): row-wise lossy decode (`read_image_rows`), so a large WebP
 # is shrunk while it decodes. Based on the 0.2.5 release.
-image-webp = { git = "https://github.com/lhns/image-webp", rev = "2917fa1b08d49f62c357fbba21f9b86fd601a422" }
+image-webp = { git = "https://github.com/lhns/image-webp", rev = "d5f7c74532c36273206bc3eb6afbd0640f999bb2" }
 # Our usvg fork (ADR 0009): a budget for what one SVG builds. Unused here (no `svg`), kept
 # equal to the root (scripts/check-pins.py).
 usvg = { git = "https://github.com/lhns/resvg", rev = "78e8bd83888ff9e3504c56fa957548d3a63bd528" }

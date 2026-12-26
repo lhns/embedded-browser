@@ -423,6 +423,7 @@ Roadmap node `eng-webp-shrink-decode`, ADR [0031](../adr/0031-image-webp-fork-ro
 - **Memory:** the output, one row of the filter's sums, a 16-row strip, two macroblock rows of Y, U and V, and the partitions. A 4000 x 3000 photo (`testpages/webp/large-lossy.webp`, 42 KB) at 1/8 (500 x 375) peaks at about the 750 KB output plus 0.5 MB on the host. The whole decode needed over 60 MB.
 - **Not streamed:** lossless (back-references reach any earlier pixel) and animated WebPs decode whole, shrink, and free the full-size image at once. Their charge is the full-size peak, and their full size must be within `image_pixels`. A lossy WebP with alpha streams its colour, but its alpha plane is decoded first, at full size (a compressed ALPH goes through the lossless decoder). So it keeps the full-size charge and cap too.
 - **Exactness:** the fork's rows are `read_image`'s bytes (fork test). The scaled output equals the full-size decode put through the same filter (test `scaled_webps_are_the_whole_picture_shrunk`). The filter weights colour by alpha, so transparent pixels lend no colour.
+- **CPU bound:** a scaled decode still decodes every source pixel. So a WebP or JPEG over 16 Mi source pixels is a placeholder at any scale (`load::SCALED_SOURCE_PIXELS`). A 4000 x 4000 photo passes.
 - **Cache:** unchanged. Only encoded responses are stored, so no reduced picture can be served for another.
 
 ## Responsive images (2026-12-09)

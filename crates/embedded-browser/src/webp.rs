@@ -507,23 +507,31 @@ impl Shrink {
         if self.y == self.height {
             return;
         }
+        let row = &row[..bpp * self.width];
         if self.div == 1 {
             // Full size: a copy.
             self.y += 1;
-            let row = row.chunks_exact(bpp).take(self.width);
-            row.for_each(|p| {
-                self.out
-                    .extend([p[0], p[1], p[2], if bpp == 4 { p[3] } else { 255 }])
-            });
+            if bpp == 4 {
+                self.out.extend_from_slice(row);
+            } else {
+                for p in row.chunks_exact(3) {
+                    self.out.extend_from_slice(&[p[0], p[1], p[2], 255]);
+                }
+            }
             return;
         }
-        for (x, p) in row.chunks_exact(bpp).take(self.width).enumerate() {
-            let a = if bpp == 4 { u32::from(p[3]) } else { 255 };
-            let s = &mut self.sums[4 * (x / self.div)..][..4];
-            s[0] += u32::from(p[0]) * a;
-            s[1] += u32::from(p[1]) * a;
-            s[2] += u32::from(p[2]) * a;
-            s[3] += a;
+        // One output pixel's block of the row at a time: no division per pixel.
+        for (block, s) in row
+            .chunks(bpp * self.div)
+            .zip(self.sums.chunks_exact_mut(4))
+        {
+            for p in block.chunks_exact(bpp) {
+                let a = if bpp == 4 { u32::from(p[3]) } else { 255 };
+                s[0] += u32::from(p[0]) * a;
+                s[1] += u32::from(p[1]) * a;
+                s[2] += u32::from(p[2]) * a;
+                s[3] += a;
+            }
         }
         self.y += 1;
         if self.y.is_multiple_of(self.div) || self.y == self.height {

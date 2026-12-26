@@ -518,6 +518,161 @@ fn scaled_webps_are_the_whole_picture_shrunk() {
     assert_eq!((at(2, 2)[3], at(2, 7)[3]), (255, 0));
 }
 
+/// A lossy WebP from image-webp's encoder: a gradient with noise, and with `alpha` a ring of
+/// transparency and soft edges.
+fn lossy_webp(w: u32, h: u32, alpha: bool) -> Vec<u8> {
+    let mut seed = w * 31 + h;
+    let pixels: Vec<u8> = (0..w * h)
+        .flat_map(|i| {
+            let (x, y) = (i % w, i / w);
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            let a = ((x * 7 + y * 3) % 256) as u8;
+            let px = [
+                (x * 255 / w) as u8,
+                (y * 255 / h) as u8,
+                seed as u8 & 0x3f,
+                a,
+            ];
+            px.into_iter().take(if alpha { 4 } else { 3 })
+        })
+        .collect();
+    let mut out = Vec::new();
+    let mut encoder = image_webp::WebPEncoder::new(&mut out);
+    let mut params = image_webp::EncoderParams::default();
+    params.use_lossy = true;
+    params.lossy_quality = 80;
+    encoder.set_params(params);
+    let color = if alpha {
+        image_webp::ColorType::Rgba8
+    } else {
+        image_webp::ColorType::Rgb8
+    };
+    encoder.encode(&pixels, w, h, color).unwrap();
+    out
+}
+
+/// image-webp's own whole decode (`read_image`), as RGBA.
+fn read_image_rgba(bytes: &[u8]) -> Vec<u8> {
+    let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut buf = vec![0; d.output_buffer_size().unwrap()];
+    d.read_image(&mut buf).unwrap();
+    if d.has_alpha() {
+        buf
+    } else {
+        buf.chunks(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect()
+    }
+}
+
+#[test]
+fn scaled_webps_match_an_independent_reference() {
+    for (w, h) in [(37, 53), (1, 1), (129, 40), (16, 16), (300, 17)] {
+        for alpha in [false, true] {
+            let bytes = lossy_webp(w, h, alpha);
+            let header = webp::header(&bytes).unwrap();
+            assert!(header.streams(), "{w}x{h}");
+            let whole = read_image_rgba(&bytes);
+            // Full size: the row-wise decode gives read_image's pixels.
+            let rgba = webp::decode_scaled(&bytes, &header, 1).unwrap();
+            assert!(rgba == whole, "{w}x{h} alpha {alpha} at 1/1");
+            for div in [2u32, 4, 8] {
+                let rgba = webp::decode_scaled(&bytes, &header, div).unwrap();
+                let (ow, oh) = (w.div_ceil(div) as usize, h.div_ceil(div) as usize);
+                assert_eq!(rgba.len(), 4 * ow * oh);
+                let (w, d) = (w as usize, div as usize);
+                // Per block in floating point: the alpha-weighted mean colour, the mean alpha.
+                for (i, got) in rgba.chunks(4).enumerate() {
+                    let (bx, by) = (i % ow, i / ow);
+                    let block: Vec<&[u8]> = (by * d..(by * d + d).min(h as usize))
+                        .flat_map(|y| (bx * d..(bx * d + d).min(w)).map(move |x| (x, y)))
+                        .map(|(x, y)| &whole[4 * (y * w + x)..][..4])
+                        .collect();
+                    let a: f64 = block.iter().map(|p| f64::from(p[3])).sum();
+                    let mut want = [0.0; 4];
+                    for c in 0..3 {
+                        let sum: f64 = block
+                            .iter()
+                            .map(|p| f64::from(p[c]) * f64::from(p[3]))
+                            .sum();
+                        want[c] = if a == 0.0 { 0.0 } else { sum / a };
+                    }
+                    want[3] = a / block.len() as f64;
+                    for c in 0..4 {
+                        let diff = (f64::from(got[c]) - want[c]).abs();
+                        assert!(
+                            diff <= 1.0,
+                            "{w}x{h} alpha {alpha} 1/{div} px {i} ch {c}: {} vs {:.2}",
+                            got[c],
+                            want[c]
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_large_lossy_alpha_webp_is_charged_its_alpha_and_rows() {
+    // 1024 x 768 with alpha: the alpha plane (5 B per pixel charged) and the rows dwarf the
+    // fixed 16 KB, so the charge is tested on what it is made of.
+    let bytes = lossy_webp(1024, 768, true);
+    let h = webp::header(&bytes).unwrap();
+    assert!(h.frame.alph && h.streams());
+    for div in [1, 2, 4, 8] {
+        let (_, peak) = crate::testalloc::peak(|| webp::decode_scaled(&bytes, &h, div).unwrap());
+        let charge = h.decode_peak(div);
+        eprintln!("alpha 1024x768 at 1/{div}: peak {peak}, charge {charge}");
+        assert!(peak <= charge, "1/{div}: peak {peak} over {charge}");
+        assert!(
+            charge <= peak + peak / 2,
+            "1/{div}: charge {charge} far over peak {peak}"
+        );
+    }
+}
+
+#[test]
+fn scaled_decodes_have_a_source_pixel_cap() {
+    use crate::engine::load::{SCALED_SOURCE_PIXELS, image_plan};
+    let limits = Limits::default();
+    // 4096 x 4096 is the cap exactly; one row more is a placeholder, at any room.
+    assert_eq!(4096 * 4096, SCALED_SOURCE_PIXELS);
+    assert!(
+        image_plan(
+            &riff(&[(b"VP8 ", vp8(4096, 4096))]),
+            &limits,
+            usize::MAX,
+            800
+        )
+        .is_some()
+    );
+    assert_eq!(
+        image_plan(
+            &riff(&[(b"VP8 ", vp8(4096, 4097))]),
+            &limits,
+            usize::MAX,
+            800
+        ),
+        None
+    );
+    // JPEG the same: a grey baseline frame header of `w` x `h`.
+    let jpeg = |w: u16, h: u16| {
+        let mut j = vec![0xff, 0xd8, 0xff, 0xc0, 0, 11, 8];
+        j.extend(h.to_be_bytes());
+        j.extend(w.to_be_bytes());
+        j.extend([1, 1, 0x11, 0]);
+        j
+    };
+    assert!(image_plan(&jpeg(4096, 4096), &limits, usize::MAX, 800).is_some());
+    assert_eq!(
+        image_plan(&jpeg(4097, 4096), &limits, usize::MAX, 800),
+        None
+    );
+}
+
 #[test]
 fn webp_alpha_planes_scale_and_are_charged_at_full_size() {
     // The badge's compressed alpha plane, and the same plane raw: both decoded at full size

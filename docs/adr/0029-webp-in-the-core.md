@@ -19,6 +19,5 @@ WebP images were not shown: `image` is built without its `webp` feature and the 
 - A crafted lossless file can still ask for tens of MB of tables for a few pixels; it is charged that, so the ledger shows it as a placeholder instead of the board running out of memory.
 - The pre-parse reads a lossless image's sub-images once more before the decode (a sixteenth of its pixels or less each).
 
-## Amendment, 2026-12-26: lossy WebPs scale (ADR 0031)
-"Full size only" no longer holds for still lossy WebPs. They decode row by row through an image-webp fork and shrink to 1/2, 1/4 or 1/8 as the rows come, picked and charged like JPEG's scales. Lossless, animated and alpha WebPs still decode at full size: their full size must be within `image_pixels`, they shrink after the decode, and they are charged the full-size peak. The header walk, the pre-parse and the "whichever ALPH" charge stand. The decoder is the fork, still 0.2.5, with `src/lossless` unchanged.
-
+## Amendment, 2026-12-26: WebPs scale (ADR 0031)
+"Full size only" no longer holds. A still lossy WebP decodes row by row through an image-webp fork, and its colour shrinks to 1/2, 1/4 or 1/8 as the rows come. The scale is picked and charged like JPEG's. Its alpha plane, if it has one, is decoded first at full size: the full size must be within `image_pixels`, and the plane is charged at full size. Lossless and animated WebPs decode at full size, with the full size within `image_pixels`. They shrink after the decode and are charged the full-size peak. Any WebP or JPEG over 16 Mi source pixels is a placeholder, which bounds the CPU time. The header walk, the pre-parse and the "whichever ALPH" charge stand. The decoder is the fork, still 0.2.5, with `src/lossless` unchanged.

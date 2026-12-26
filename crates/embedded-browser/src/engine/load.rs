@@ -794,6 +794,11 @@ pub(super) fn image_cost(bytes: &[u8], limits: &Limits) -> Option<usize> {
 /// The JPEG and WebP divisors, largest picture first.
 const SCALES: [u32; 4] = [1, 2, 4, 8];
 
+/// The most source pixels a JPEG or WebP may have, at any scale: a scaled decode still decodes
+/// every source pixel, so this bounds its CPU time (ADR 0031). 16 Mi pixels: a 4000 x 4000
+/// photo passes.
+pub(crate) const SCALED_SOURCE_PIXELS: u64 = 16 << 20;
+
 /// How an image is delivered: the divisor (1 for PNG and GIF) and its cost, or `None` for a
 /// placeholder.
 pub(crate) fn image_plan(
@@ -806,6 +811,9 @@ pub(crate) fn image_plan(
         return None;
     }
     if let Some(h) = webp::header_within(bytes, limits.image_pixels) {
+        if h.pixels() > SCALED_SOURCE_PIXELS {
+            return None;
+        }
         let fits = |div: u32| {
             let cost = webp_cost(bytes.len(), &h, div);
             (h.held_pixels(div) <= limits.image_pixels && cost <= room).then_some(cost)
@@ -813,6 +821,9 @@ pub(crate) fn image_plan(
         return pick_scale(fits, |d| h.scaled(d).0, panel_width);
     }
     let header = jpeg::header(bytes);
+    if header.is_some_and(|h| h.pixels() > SCALED_SOURCE_PIXELS) {
+        return None;
+    }
     let fits = |div: u32| -> Option<usize> {
         let cost = image_cost_at(bytes, div, limits)?;
         let px = match &header {

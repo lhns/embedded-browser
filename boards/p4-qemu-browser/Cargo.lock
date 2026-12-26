@@ -1584,7 +1584,7 @@ dependencies = [
 [[package]]
 name = "image-webp"
 version = "0.2.5"
-source = "git+https://github.com/lhns/image-webp?rev=2917fa1b08d49f62c357fbba21f9b86fd601a422#2917fa1b08d49f62c357fbba21f9b86fd601a422"
+source = "git+https://github.com/lhns/image-webp?rev=d5f7c74532c36273206bc3eb6afbd0640f999bb2#d5f7c74532c36273206bc3eb6afbd0640f999bb2"
 dependencies = [
  "byteorder-lite",
  "quick-error",
