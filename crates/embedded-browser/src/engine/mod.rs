@@ -325,6 +325,7 @@ impl Engine {
             && self.cut.as_ref().is_none_or(|c| c.styled)
             && lock(&self.queue).is_empty()
             && !self.dirty
+            && !self.alloc_waiting()
             && !self.animating
             && !self.reveal
             && self.fling.is_none()
@@ -409,6 +410,7 @@ impl Engine {
         self.heap.strips = pix.cache_bytes();
         self.heap.strip = pix.strip_bytes();
         self.heap.next_tick();
+        self.unpark();
         self.step_fling();
         let mut delivered = false;
         while let Some((id, result)) = net.poll() {

@@ -1550,8 +1550,14 @@ fn recolored_reference() -> Vec<u16> {
     fb
 }
 
+/// Ticks until one reports something to draw (the wait after a failure ends), at most `n`.
+fn ticks_until_due(b: &mut Browser<FileNet>, n: usize) -> bool {
+    (0..n).any(|_| b.tick())
+}
+
 /// With no block for any band the paint skips them (no abort), logs once, leaves the bands
-/// pending, and draws the page on a later frame once memory is there.
+/// pending, goes quiet instead of asking the heap at every tick, and draws the page on a
+/// later frame once memory is there.
 #[test]
 fn a_band_that_cannot_be_allocated_is_skipped_and_drawn_later() {
     let mut reference = start("fallible-first-ref", FALLIBLE_PAGE, Config::default());
@@ -1560,23 +1566,40 @@ fn a_band_that_cannot_be_allocated_is_skipped_and_drawn_later() {
 
     fail_bands(usize::MAX);
     let (mut b, lines) = logged("fallible-skip", FALLIBLE_PAGE);
-    settle(&mut b);
+    // Not `settle`: a page that keeps failing is never idle for long.
     let mut fb = vec![0u16; 1024 * 600];
+    // A board loop: render when a tick says so.
+    let mut renders = 0;
+    for _ in 0..100 {
+        if b.tick() {
+            renders += 1;
+            assert!(frame_into(&mut b, &mut fb).is_empty());
+        }
+    }
+    assert!(
+        renders <= 10,
+        "the retries back off ({renders} renders in 100 ticks)"
+    );
     assert!(frame_into(&mut b, &mut fb).is_empty(), "nothing was drawn");
     assert!(frame_into(&mut b, &mut fb).is_empty());
     assert!(fb.iter().all(|&p| p == 0));
     assert_eq!(b.raster.cached_bands(), 0);
-    assert!(b.tick(), "the bands are still to draw");
     assert_eq!(skipped_lines(&lines), 1, "one line per page");
 
     fail_bands(0);
+    assert!(ticks_until_due(&mut b, 200), "the bands are due again");
     assert!(
         !frame_into(&mut b, &mut fb).is_empty(),
         "the bands are drawn"
     );
     assert_eq!(fb, want);
-    assert!(b.raster.cached_bands() > 0);
     assert_eq!(skipped_lines(&lines), 1);
+    // Memory is back: the cache fills again and the page goes idle.
+    for _ in 0..200 {
+        b.tick();
+    }
+    assert!(b.raster.cached_bands() > 0);
+    assert!(b.is_idle());
 }
 
 /// A damaged band that cannot be allocated keeps its damage: the screen keeps the old pixels
@@ -1601,9 +1624,8 @@ fn a_damaged_band_that_cannot_be_allocated_stays_pending() {
         "the band was skipped"
     );
     assert_eq!(fb, old, "the screen keeps what it showed");
-    assert!(b.tick(), "the band is still damaged");
-
     fail_bands(0);
+    assert!(ticks_until_due(&mut b, 200), "the band is damaged again");
     assert!(!frame_into(&mut b, &mut fb).is_empty());
     assert_eq!(fb, want);
 }
@@ -1633,7 +1655,12 @@ fn a_failed_band_allocation_evicts_the_strip_cache_first() {
         !frame_into(&mut b, &mut fb).is_empty(),
         "drawn after the retry"
     );
-    assert!(b.raster.cached_bands() < before, "the cache was evicted");
+    let after = b.raster.cached_bands();
+    assert!(after < before, "the cache was evicted");
+    assert!(
+        after >= 19,
+        "the visible bands stayed (19 of them), got {after}"
+    );
     assert_eq!(skipped_lines(&lines), 0, "nothing was skipped");
     assert_eq!(fb, want);
 }

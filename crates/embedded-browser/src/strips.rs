@@ -63,6 +63,16 @@ impl<T: Copy> Strips<T> {
         Ok(())
     }
 
+    /// Pixels in one band.
+    pub fn band_px(&self) -> usize {
+        self.band_len
+    }
+
+    /// Free the buffers of evicted bands (the pool).
+    pub fn drop_pool(&mut self) {
+        self.pool = Vec::new();
+    }
+
     /// Give every buffer back to the allocator, the pool's too: what a failed allocation
     /// evicts before it tries once more.
     pub fn release(&mut self) {

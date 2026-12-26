@@ -50,19 +50,6 @@ impl<P: PanelPixel> Raster<P> {
         self.strips.release();
     }
 
-    /// Cache the band in `px`, evicting the strip cache once if the heap has no block for it.
-    /// False when it could not be cached (the pixels in `px` are still good to show).
-    fn store(&mut self, band: u32) -> bool {
-        if self.strips.prepare().is_err() {
-            self.strips.release();
-            if self.strips.prepare().is_err() {
-                return false;
-            }
-        }
-        self.strips.insert(band, &self.px);
-        true
-    }
-
     /// Forget the converted-pixel buffer, as a heap that took it back (tests of allocation
     /// failure).
     #[cfg(test)]
@@ -70,27 +57,73 @@ impl<P: PanelPixel> Raster<P> {
         self.px = Vec::new();
     }
 
-    /// Room for a raster of `n` pixels: the RGBA canvas and the converted pixels. When the heap
-    /// has no block that large the strip cache goes, with the buffers held for the next raster,
-    /// and the allocation is tried once more.
-    fn room(&mut self, rgba: &mut Vec<u8>, n: usize) -> Result<(), NoMem> {
+    /// Room for a raster of `n` pixels (at least a band: a small rect would otherwise grow
+    /// the buffers in steps): the RGBA canvas, the converted pixels and, as `slot` asks, a
+    /// strip buffer. When the heap has no block that large, the bands outside `vis` go with the
+    /// buffers held for the next raster, the renderer's pixmap too, and the allocation is tried
+    /// once more. Visible strips stay: dropping them would blank the screen. Returns whether a
+    /// strip buffer is reserved; `Slot::Required` fails without one.
+    fn room(
+        &mut self,
+        rgba: &mut Vec<u8>,
+        renderer: &mut Option<(u16, u16, VelloCpuImageRenderer)>,
+        n: usize,
+        vis: (u32, u32),
+        slot: Slot,
+    ) -> Result<bool, NoMem> {
+        let n = n.max(self.strips.band_px());
         let reserve = |pix: &mut Self, rgba: &mut Vec<u8>| {
             grow(rgba, n * 4)?;
-            grow(&mut pix.px, n)
+            grow(&mut pix.px, n)?;
+            let got = slot != Slot::No && pix.strips.prepare().is_ok();
+            if slot == Slot::Required && !got {
+                return Err(NoMem);
+            }
+            Ok(got || slot == Slot::No)
         };
-        if reserve(self, rgba).is_ok() {
-            return Ok(());
+        if let Ok(true) = reserve(self, rgba) {
+            return Ok(slot != Slot::No);
         }
-        self.strips.release();
+        self.strips.retain_window(vis.0, vis.1);
+        self.strips.drop_pool();
         self.px = Vec::new();
         *rgba = Vec::new();
-        reserve(self, rgba)
+        *renderer = None;
+        reserve(self, rgba).map(|got| got && slot != Slot::No)
     }
 
     #[cfg(any(test, feature = "bench"))]
     pub fn cached_bands(&self) -> usize {
         self.strips.len()
     }
+}
+
+/// Whether a raster reserves a strip buffer for the band it paints.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    /// Not a band (damage inside a cached band, a fixed box).
+    No,
+    /// Paint the band even if it cannot be cached.
+    Allowed,
+    /// Do not paint a band that cannot be cached.
+    Required,
+}
+
+/// Page rect of band `b`.
+fn band_rect(width: u16, bh: usize, b: u32) -> PageRect {
+    PageRect {
+        x0: 0.0,
+        y0: (b as usize * bh) as f32,
+        x1: f32::from(width),
+        y1: ((b as usize + 1) * bh) as f32,
+    }
+}
+
+/// Why [`gather`] left the screen alone.
+#[derive(Debug, PartialEq)]
+enum Gather {
+    NoMem,
+    Missing,
 }
 
 /// A band that could not be allocated is skipped: one line per page.
@@ -104,6 +137,37 @@ fn note_skipped(logs: &mut Vec<LogLine>, logged: &mut bool) {
 }
 
 impl Engine {
+    /// A paint allocation failed for `bands` (and the fixed boxes): their damage waits, and
+    /// so does every try, twice as long each time in a row, so a heap that stays short is not
+    /// asked at every tick.
+    fn park(&mut self, bands: &[u32], fixed: bool) {
+        let h = &mut self.heap;
+        h.alloc_streak = (h.alloc_streak + 1).min(6);
+        h.alloc_backoff = 1 << h.alloc_streak;
+        h.parked_bands.extend_from_slice(bands);
+        h.parked_fixed |= fixed;
+    }
+
+    /// One tick of the wait; at its end the parked damage is due again.
+    pub(super) fn unpark(&mut self) {
+        if self.heap.alloc_backoff == 0 {
+            return;
+        }
+        self.heap.alloc_backoff -= 1;
+        if self.heap.alloc_backoff == 0 {
+            let bh = usize::from(self.config.band_height.max(1));
+            for b in std::mem::take(&mut self.heap.parked_bands) {
+                self.damage.push(band_rect(self.config.width, bh, b));
+            }
+            self.fixed_dirty |= std::mem::take(&mut self.heap.parked_fixed);
+        }
+    }
+
+    /// Whether the paint waits for a retry of an allocation.
+    pub(super) fn alloc_waiting(&self) -> bool {
+        self.heap.alloc_backoff > 0
+    }
+
     /// Below PSRAM's block line the strip cache goes first, once an episode: its strips are
     /// the engine's own large blocks and refill themselves, where a cut is lost for the page.
     pub(super) fn evict_for_block<P: PanelPixel>(&mut self, pix: &mut Raster<P>) {
@@ -126,7 +190,12 @@ impl Engine {
         let at = doc.viewport_scroll().y;
         let dragging = self.touch.as_ref().is_some_and(|t| t.dragged);
         let moved = std::mem::replace(&mut self.prefetch_scroll, at) != at && dragging;
-        if self.dirty || self.animating || self.full || doc.has_pending_critical_resources() {
+        if self.dirty
+            || self.animating
+            || self.full
+            || self.heap.alloc_backoff > 0
+            || doc.has_pending_critical_resources()
+        {
             return;
         }
         if moved && self.band_us > u64::from(self.config.scroll_raster_budget_us) {
@@ -161,16 +230,30 @@ impl Engine {
             h: bh as u16,
         };
         let t = Instant::now();
-        if raster::<P>(doc, &mut self.renderer, &mut self.rgba, pix, &fixed, r).is_err() {
-            // Still missing: a later tick tries again.
+        let slot = Slot::Required;
+        let vis = (vlo, vhi);
+        if raster::<P>(
+            doc,
+            &mut self.renderer,
+            &mut self.rgba,
+            pix,
+            &fixed,
+            r,
+            vis,
+            slot,
+        )
+        .is_err()
+        {
+            // Nothing was painted, for want of a block for the band and its strip. A visible
+            // band is damage that waits; any band waits for the next try.
             note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
+            let visible = (vlo..vhi).contains(&band);
+            self.park(&[band][..usize::from(visible)], false);
             return;
         }
+        self.heap.alloc_streak = 0;
         self.band_us = t.elapsed().as_micros() as u64;
-        if !pix.store(band) {
-            note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
-            return;
-        }
+        pix.strips.insert(band, &pix.px);
         if (vlo..vhi).contains(&band) {
             self.ready.push(band);
         }
@@ -269,14 +352,14 @@ impl Engine {
             })
         };
 
-        // Bands that could not be allocated: their damage waits for a later frame.
-        let mut skipped: Vec<PageRect> = Vec::new();
-        let band_rect = |b: u32| PageRect {
-            x0: 0.0,
-            y0: (b as usize * bh) as f32,
-            x1: f32::from(self.config.width),
-            y1: ((b as usize + 1) * bh) as f32,
-        };
+        // Bands that could not be allocated: their damage waits (`park`); bands to draw again
+        // at the next frame; whether a raster went through.
+        let doc_id = doc.id();
+        let mut skipped: Vec<u32> = Vec::new();
+        let mut redo: Vec<u32> = Vec::new();
+        let mut fixed_failed = false;
+        let mut drew = false;
+        let vis = (vlo, vhi);
         let mut kept: Vec<Rect> = Vec::new();
         let result: Result<(), E> = (|| {
             // 1. Damage: re-raster inside the cached bands.
@@ -293,14 +376,24 @@ impl Engine {
                         pix.strips.remove(b);
                         continue;
                     }
-                    let drawn =
-                        raster::<P>(doc, &mut self.renderer, &mut self.rgba, pix, &fixed, r);
+                    let drawn = raster::<P>(
+                        doc,
+                        &mut self.renderer,
+                        &mut self.rgba,
+                        pix,
+                        &fixed,
+                        r,
+                        vis,
+                        Slot::No,
+                    );
                     if drawn.is_err() {
                         note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
-                        skipped.push(band_rect(b));
+                        skipped.push(b);
                         continue;
                     }
-                    // The retry evicted the cache: step 2 draws the band if it is visible.
+                    drew = true;
+                    // Visible strips are never evicted by the retry, so this is a band the
+                    // window dropped; the damage is not lost, prefetch draws it whole.
                     let Some(strip) = pix.strips.get_mut(b) else {
                         continue;
                     };
@@ -341,18 +434,32 @@ impl Engine {
                         h: bh as u16,
                     };
                     let t = Instant::now();
-                    let drawn =
-                        raster::<P>(doc, &mut self.renderer, &mut self.rgba, pix, &fixed, r);
-                    if drawn.is_err() {
+                    let drawn = raster::<P>(
+                        doc,
+                        &mut self.renderer,
+                        &mut self.rgba,
+                        pix,
+                        &fixed,
+                        r,
+                        vis,
+                        Slot::Allowed,
+                    );
+                    let Ok(cached) = drawn else {
                         note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
-                        skipped.push(band_rect(b));
+                        skipped.push(b);
                         continue;
-                    }
+                    };
+                    drew = true;
                     self.band_us = t.elapsed().as_micros() as u64;
-                    // Not cached when there is no block: the band is still shown, and a later
-                    // frame or tick caches it.
-                    if !pix.store(b) {
+                    if cached {
+                        pix.strips.insert(b, &pix.px);
+                    } else {
+                        // No block for the strip: shown from `px` now (a full frame draws it
+                        // at the next frame, as the cache has no copy), cached by a later tick.
                         note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
+                        if full_out {
+                            redo.push(b);
+                        }
                     }
                     if !full_out && let Some((r0, r1, y)) = rows(b) {
                         let rect = Rect {
@@ -394,16 +501,14 @@ impl Engine {
                     match pix.strips.get(b) {
                         Some(strip) => sink(rect, &strip[r0 * w..r1 * w])?,
                         None => {
-                            // A visible band that is missing at rest was evicted or skipped
-                            // in this frame: the screen keeps what it shows, the next frame
-                            // draws it.
+                            // A visible band that is missing at rest was skipped or not cached
+                            // in this frame (it is pending): the screen keeps what it shows.
                             if !scrolling {
-                                skipped.push(band_rect(b));
                                 continue;
                             }
                             pix.px.clear();
                             if grow(&mut pix.px, (r1 - r0) * w).is_err() {
-                                // Left as it is: the band is pending, or a tick fills it.
+                                skipped.push(b);
                                 continue;
                             }
                             pix.px.resize((r1 - r0) * w, P::WHITE);
@@ -420,10 +525,19 @@ impl Engine {
             if full_out || fixed_dirty || changed || (!rects.is_empty() && !out.is_empty()) {
                 if !full_out {
                     for old in std::mem::take(&mut self.fixed_prev) {
-                        if gather::<P>(&pix.strips, scroll, old, (w, bh), &mut pix.px).is_err() {
-                            // Taken back from the strips next frame.
-                            kept.push(old);
-                            continue;
+                        match gather::<P>(&pix.strips, scroll, old, (w, bh), &mut pix.px) {
+                            Ok(()) => {}
+                            Err(why) => {
+                                // What it covered comes back from the strips later: when
+                                // the tick has filled them (a scroll), or after the wait.
+                                kept.push(old);
+                                if why == Gather::Missing && scrolling {
+                                    self.fixed_dirty = true;
+                                } else {
+                                    fixed_failed = true;
+                                }
+                                continue;
+                            }
                         }
                         sink(old, &pix.px)?;
                         out.push(old);
@@ -431,9 +545,10 @@ impl Engine {
                 }
                 for &rect in &rects {
                     let n = usize::from(rect.width) * usize::from(rect.height);
-                    if pix.room(&mut self.rgba, n).is_err() {
+                    let room = pix.room(&mut self.rgba, &mut self.renderer, n, vis, Slot::No);
+                    if room.is_err() {
                         note_skipped(&mut self.logs, &mut self.heap.alloc_logged);
-                        self.fixed_dirty = true;
+                        fixed_failed = true;
                         continue;
                     }
                     let (x, y) = (f64::from(rect.x), f64::from(rect.y));
@@ -460,16 +575,21 @@ impl Engine {
             self.fixed_prev.append(&mut kept);
             Ok(())
         })();
-        let incomplete = !skipped.is_empty();
-        self.damage.append(&mut skipped);
+        if skipped.is_empty() && !fixed_failed {
+            if drew {
+                self.heap.alloc_streak = 0;
+            }
+        } else {
+            self.park(&skipped, fixed_failed);
+        }
+        for b in redo {
+            self.damage.push(band_rect(self.config.width, bh, b));
+        }
         match result {
             Ok(()) => {
                 self.full = false;
                 self.shown_scroll = scroll;
-                // A navigation with a band missing is still one for the next frame.
-                if !incomplete {
-                    self.shown_doc = Some(doc.id());
-                }
+                self.shown_doc = Some(doc_id);
                 Ok(out)
             }
             Err(e) => {
@@ -593,6 +713,7 @@ fn band_span(regions: &[PageRect], y0: usize, y1: usize, width: u16) -> Option<P
 /// Paint page rect `r` into `px` in format `P`, composited over white, with the fixed boxes
 /// moved out of the scene (they are painted in screen space, see the module docs). Fails,
 /// painting nothing, when the buffers cannot be allocated even with the strip cache evicted.
+#[allow(clippy::too_many_arguments)]
 fn raster<P: PanelPixel>(
     doc: &mut BaseDocument,
     renderer: &mut Option<(u16, u16, VelloCpuImageRenderer)>,
@@ -600,8 +721,11 @@ fn raster<P: PanelPixel>(
     pix: &mut Raster<P>,
     fixed: &[NodeId],
     r: PRect,
-) -> Result<(), NoMem> {
-    pix.room(rgba, usize::from(r.w) * usize::from(r.h))?;
+    vis: (u32, u32),
+    slot: Slot,
+) -> Result<bool, NoMem> {
+    let n = usize::from(r.w) * usize::from(r.h);
+    let cached = pix.room(rgba, renderer, n, vis, slot)?;
     #[cfg(test)]
     RASTERS.with(|c| c.set(c.get() + 1));
     let base = doc.viewport_scroll();
@@ -620,7 +744,7 @@ fn raster<P: PanelPixel>(
         (u32::from(r.x), r.y),
         (r.w, r.h),
     );
-    Ok(())
+    Ok(cached)
 }
 
 // Strip rasters on this thread (not fixed overlays), for tests of the cache.
@@ -748,29 +872,29 @@ pub(super) fn in_fixed(doc: &BaseDocument, fixed: &[NodeId], mut id: NodeId) -> 
     }
 }
 
-/// Copy screen `rect` from the strips into `px` (background where a strip is missing).
+/// Copy screen `rect` from the strips into `px`. Fails, leaving the screen alone, when a strip
+/// is missing (blank there would erase real content) or the buffer cannot be allocated.
 fn gather<P: PanelPixel>(
     strips: &Strips<P::Px>,
     scroll: i64,
     rect: Rect,
     (w, bh): (usize, usize),
     px: &mut Vec<P::Px>,
-) -> Result<(), NoMem> {
+) -> Result<(), Gather> {
     let (rw, rh, rx) = (
         usize::from(rect.width),
         usize::from(rect.height),
         usize::from(rect.x),
     );
     px.clear();
-    grow(px, rw * rh)?;
+    grow(px, rw * rh).map_err(|_| Gather::NoMem)?;
     px.resize(rw * rh, P::WHITE);
     for row in 0..rh {
         let page = scroll + i64::from(rect.y) + row as i64;
         let (band, in_band) = ((page / bh as i64) as u32, (page % bh as i64) as usize);
-        if let Some(strip) = strips.get(band) {
-            let at = in_band * w + rx;
-            px[row * rw..(row + 1) * rw].copy_from_slice(&strip[at..at + rw]);
-        }
+        let strip = strips.get(band).ok_or(Gather::Missing)?;
+        let at = in_band * w + rx;
+        px[row * rw..(row + 1) * rw].copy_from_slice(&strip[at..at + rw]);
     }
     Ok(())
 }
@@ -809,4 +933,45 @@ pub(crate) fn new_renderer(w: u16, h: u16) -> VelloCpuImageRenderer {
         ..Default::default()
     };
     VelloCpuImageRenderer::with_image_cache_config(w.into(), h.into(), cache)
+}
+
+#[cfg(test)]
+mod tests {
+    use embedded_graphics_core::pixelcolor::Rgb565;
+
+    use super::*;
+
+    /// A fixed box's old rect is not blanked where a strip is missing: the gather fails and
+    /// the screen keeps what it shows.
+    #[test]
+    fn gather_fails_where_a_strip_is_missing() {
+        let mut strips = Strips::<u16>::new(8, 4);
+        let rect = Rect {
+            x: 0,
+            y: 0,
+            width: 8,
+            height: 8,
+        };
+        let mut px = Vec::new();
+        let missing = gather::<Rgb565>(&strips, 0, rect, (8, 4), &mut px);
+        assert_eq!(missing, Err(Gather::Missing));
+        strips.prepare().unwrap();
+        strips.insert(0, &[1; 32]);
+        strips.prepare().unwrap();
+        strips.insert(1, &[2; 32]);
+        assert_eq!(gather::<Rgb565>(&strips, 0, rect, (8, 4), &mut px), Ok(()));
+        assert_eq!((px[0], px[63]), (1, 2));
+    }
+
+    /// A small raster reserves a band's worth at once, not a step per size.
+    #[test]
+    fn a_small_raster_reserves_a_band() {
+        let config = Config::default();
+        let mut pix = Raster::<Rgb565>::new(&config);
+        let (mut rgba, mut renderer) = (Vec::new(), None);
+        let n = usize::from(config.width) * usize::from(config.band_height);
+        pix.room(&mut rgba, &mut renderer, 10, (0, 0), Slot::No)
+            .unwrap();
+        assert!(pix.px.capacity() >= n && rgba.capacity() >= 4 * n);
+    }
 }
