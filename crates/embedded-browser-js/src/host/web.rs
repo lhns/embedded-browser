@@ -15,7 +15,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use embedded_browser::{Dom, DomError, HostCx, NodeHandle};
+use embedded_browser::{Dom, DomError, HostCx, LogLevel, NodeHandle};
+use rquickjs::prelude::Coerced;
 use rquickjs::{Ctx, Exception, Object, Persistent, Result, Value};
 use url::Url;
 
@@ -1054,4 +1055,55 @@ pub(crate) fn install(ctx: &Ctx, s: &Rc<super::Shared>) -> Result<()> {
         g.set(name, make(ctx, Proto::Storage, Data::Storage(session))?)?;
     }
     Ok(())
+}
+
+// ---- console ----
+
+fn console<'js>(ctx: &Ctx<'js>, level: LogLevel, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+    let text: Vec<String> = (0..args.len()).map(|i| to_text(&args.get(i))).collect();
+    shared(ctx)?.log(level, text.join(" "));
+    undefined(ctx)
+}
+
+pub(super) fn console_info<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    console(ctx, LogLevel::Info, args)
+}
+
+pub(super) fn console_debug<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    console(ctx, LogLevel::Debug, args)
+}
+
+pub(super) fn console_warn<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    console(ctx, LogLevel::Warn, args)
+}
+
+pub(super) fn console_error<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    console(ctx, LogLevel::Error, args)
+}
+
+/// A console argument as text.
+fn to_text(v: &Value) -> String {
+    if let Some(s) = v.as_string() {
+        return s.to_string().unwrap_or_default();
+    }
+    match v.get::<Coerced<String>>() {
+        Ok(s) => s.0,
+        Err(_) => format!("[{}]", v.type_name()),
+    }
 }
