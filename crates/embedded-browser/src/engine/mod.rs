@@ -92,6 +92,13 @@ pub(crate) struct NavQueue {
 }
 
 impl NavQueue {
+    /// Marks a host call running until the returned guard drops, which restores the previous
+    /// mark (a call nested in another must not end the outer one's), on panics too.
+    pub(crate) fn enter_script(q: &Arc<Mutex<Self>>) -> ScriptScope {
+        let prev = std::mem::replace(&mut lock(q).in_script, true);
+        ScriptScope { q: q.clone(), prev }
+    }
+
     fn push(&mut self, options: NavigationOptions) {
         let old = self.entry.replace((options, self.in_script));
         self.shadowed = old
@@ -126,6 +133,18 @@ impl NavQueue {
     }
 }
 
+/// Guard from [`NavQueue::enter_script`].
+pub(crate) struct ScriptScope {
+    q: Arc<Mutex<NavQueue>>,
+    prev: bool,
+}
+
+impl Drop for ScriptScope {
+    fn drop(&mut self) {
+        lock(&self.q).in_script = self.prev;
+    }
+}
+
 /// Blitz's side of link clicks and form submits: queue only; the engine navigates through
 /// the [`Net`] once event dispatch is over.
 struct QueueNav(Arc<Mutex<NavQueue>>);
@@ -134,6 +153,39 @@ impl NavigationProvider for QueueNav {
     fn navigate_to(&self, options: NavigationOptions) {
         lock(&self.0).push(options);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_nested_host_call_leaves_the_outer_one_marked_as_the_pages() {
+    let q = Arc::new(Mutex::new(NavQueue::default()));
+    let nav = QueueNav(q.clone());
+    let go =
+        |u: &str| nav.navigate_to(NavigationOptions::new(url::Url::parse(u).unwrap(), None, 0));
+    let outer = NavQueue::enter_script(&q);
+    {
+        let _inner = NavQueue::enter_script(&q);
+    }
+    go("http://10.0.0.1/");
+    assert!(
+        lock(&q).take().unwrap().1,
+        "the outer call's navigation is the script's"
+    );
+    // A panic inside a nested call restores too.
+    let q2 = q.clone();
+    let _ = std::thread::spawn(move || {
+        let _inner = NavQueue::enter_script(&q2);
+        panic!("script");
+    })
+    .join();
+    go("http://10.0.0.2/");
+    assert!(lock(&q).take().unwrap().1);
+    drop(outer);
+    go("http://t/");
+    assert!(
+        !lock(&q).take().unwrap().1,
+        "outside any call it is the user's"
+    );
 }
 
 #[cfg(test)]
