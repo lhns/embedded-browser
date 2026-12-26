@@ -23,13 +23,13 @@
 //!
 //! What is stored is the response body as the server sent it, content coding removed, never
 //! anything derived from it: images are stored encoded, as received, and decoded or scaled
-//! pixels (ADR 0014's reduced decodes, the size a `srcset` selection asked for) are never
+//! pixels (reduced JPEG, PNG and GIF decodes, the size a `srcset` selection asked for) are never
 //! written. That keeps every rule that turns bytes into pixels (decoder, scale, selection)
 //! free to change without leaving stale data. Different `srcset` candidates are different
 //! URLs, so different entries. A future cache of decoded pixels must key on the URL, the
 //! entry's validator (`ETag` or `Last-Modified`), the target size and the decoder's version,
 //! so that none of them can serve another's pixels; test `no_decoded_pixels_are_stored`
-//! guards today's rule.
+//! and `a_cached_image_is_reduced_for_each_load` guard today's rule.
 //!
 //! Freshness: `max-age` from `Cache-Control`, else `Expires`; `no-cache` or neither means
 //! stale at once (revalidated when the response had an `ETag` or `Last-Modified`, else

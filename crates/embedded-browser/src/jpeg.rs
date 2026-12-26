@@ -15,10 +15,6 @@ pub(crate) struct Header {
 }
 
 impl Header {
-    pub fn pixels(&self) -> u64 {
-        u64::from(self.width) * u64::from(self.height)
-    }
-
     /// The output size at 1/`div` (1, 2, 4 or 8): DCT scaling rounds up.
     pub fn scaled(&self, div: u32) -> (u32, u32) {
         (self.width.div_ceil(div), self.height.div_ceil(div))

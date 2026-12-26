@@ -205,13 +205,25 @@ fn oversized_document_is_cut_not_refused() {
 
 #[test]
 fn oversized_images_become_placeholders() {
-    // article.html embeds three 160x110 PNGs as data: URLs.
-    let mut config = Config::default();
-    config.limits.image_pixels = 100 * 100;
-    let mut b = open(&page_url("article.html"), config);
+    // article.html embeds three 160x110 PNGs as data: URLs. Over a cap of 100 x 100 they are
+    // decoded at 1/2 (80 x 55); under 1/8 of them (20 x 14), placeholders.
+    let sizes = |pixels: u64| {
+        let mut config = Config::default();
+        config.limits.image_pixels = pixels;
+        let mut b = open(&page_url("article.html"), config);
+        img_sizes(&mut b)
+    };
+    let scaled = sizes(100 * 100);
+    assert!(!scaled.is_empty());
+    assert!(scaled.iter().all(|&s| s == (80, 55)), "{scaled:?}");
+    let grey = sizes(200);
+    assert!(!grey.is_empty());
+    assert!(grey.iter().all(|&s| s == (1, 1)), "{grey:?}");
+}
+
+fn img_sizes(b: &mut Browser<FileNet>) -> Vec<(u32, u32)> {
     let doc = b.engine.doc_mut();
-    let sizes: Vec<_> = doc
-        .tree()
+    doc.tree()
         .iter()
         .filter(|(_, n)| n.data.is_element_with_tag_name(&LocalName::from("img")))
         .filter_map(|(_, n)| {
@@ -219,9 +231,7 @@ fn oversized_images_become_placeholders() {
                 .raster_image_data()
                 .map(|i| (i.width, i.height))
         })
-        .collect();
-    assert!(!sizes.is_empty());
-    assert!(sizes.iter().all(|&s| s == (1, 1)), "{sizes:?}");
+        .collect()
 }
 
 #[test]

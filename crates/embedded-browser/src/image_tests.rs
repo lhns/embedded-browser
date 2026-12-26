@@ -1,5 +1,6 @@
-//! Images decoded in the core and handed to Blitz as pixels: JPEG (ADR 0014) and WebP, and the
-//! fork's natural size: pixels smaller than the image keep its layout and paint scaled up.
+//! Images decoded in the core and handed to Blitz as pixels: JPEG (ADR 0014), WebP, and PNG and
+//! GIF that must shrink; and the fork's natural size: pixels smaller than the image keep its
+//! layout and paint scaled up.
 
 use std::path::Path;
 
@@ -883,7 +884,6 @@ fn gzip(data: &[u8]) -> Vec<u8> {
     out
 }
 
-#[cfg(feature = "svg")]
 fn crc32(data: &[u8]) -> u32 {
     let mut c = !0u32;
     for &b in data {
@@ -1675,4 +1675,553 @@ fn svg_fe_image_is_refused() {
         .filter_map(|(_, n)| n.element_data())
         .any(|e| e.svg_data().is_some());
     assert!(!drawn);
+}
+
+// PNG and GIF over the pixel cap or the ledger, shrunk while or after decoding (roadmap
+// `eng-image-png-gif-scaled`).
+
+use crate::{gif_scaled, png_scaled};
+
+/// Opens a page showing `bytes`, written to a temporary file, as its only image.
+fn open_bytes(bytes: &[u8], ext: &str, config: Config) -> Browser<FileNet> {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("eb-scaled-{}-{n}.{ext}", std::process::id()));
+    std::fs::write(&path, bytes).unwrap();
+    let b = open_img_with(path.to_str().unwrap(), config);
+    let _ = std::fs::remove_file(&path);
+    b
+}
+
+/// A PNG of `pixels` (`channels` per pixel, 8 or 16 bits) through `png`'s encoder.
+fn encode_png(w: u32, h: u32, color: png::ColorType, depth: png::BitDepth, data: &[u8]) -> Vec<u8> {
+    encode_png_with(w, h, color, depth, data, |_| {})
+}
+
+fn encode_png_with(
+    w: u32,
+    h: u32,
+    color: png::ColorType,
+    depth: png::BitDepth,
+    data: &[u8],
+    set: impl FnOnce(&mut png::Encoder<&mut Vec<u8>>),
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let mut e = png::Encoder::new(&mut out, w, h);
+        e.set_color(color);
+        e.set_depth(depth);
+        set(&mut e);
+        let mut wr = e.write_header().unwrap();
+        wr.write_image_data(data).unwrap();
+    }
+    out
+}
+
+/// Deterministic noise.
+fn noise(n: usize, seed: u32) -> Vec<u8> {
+    let mut x = seed.wrapping_mul(2_654_435_761).max(1);
+    (0..n)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            (x >> 24) as u8
+        })
+        .collect()
+}
+
+/// An RGB8 picture that compresses well: smooth bands, red left, blue right.
+fn big_rgb(w: u32, h: u32) -> Vec<u8> {
+    let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let left = x < w / 2;
+            let v = ((y / 16) % 32) as u8;
+            rgb.extend(if left { [220, v, v] } else { [v, v, 220] });
+        }
+    }
+    rgb
+}
+
+/// The alpha-weighted box filter, written plainly, of a full RGBA8 decode.
+fn box_filter(rgba: &[u8], w: usize, h: usize, div: usize) -> Vec<u8> {
+    let (ow, oh) = (w.div_ceil(div), h.div_ceil(div));
+    let mut out = Vec::new();
+    for oy in 0..oh {
+        for ox in 0..ow {
+            let (mut s, mut n) = ([0u64; 4], 0u64);
+            for y in oy * div..((oy + 1) * div).min(h) {
+                for x in ox * div..((ox + 1) * div).min(w) {
+                    let p = &rgba[4 * (y * w + x)..4 * (y * w + x) + 4];
+                    let a = u64::from(p[3]);
+                    for c in 0..3 {
+                        s[c] += u64::from(p[c]) * a;
+                    }
+                    s[3] += a;
+                    n += 1;
+                }
+            }
+            if s[3] == 0 {
+                out.extend([0; 4]);
+            } else {
+                let c = |v: u64| ((v + s[3] / 2) / s[3]) as u8;
+                out.extend([c(s[0]), c(s[1]), c(s[2]), ((s[3] + n / 2) / n) as u8]);
+            }
+        }
+    }
+    out
+}
+
+/// `image`'s full decode, as Blitz shows a PNG or GIF that fits.
+fn image_rgba(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
+    let i = image::load_from_memory(bytes).unwrap().into_rgba8();
+    (i.width(), i.height(), i.into_raw())
+}
+
+#[test]
+fn shrink_averages_cells_by_alpha() {
+    use crate::shrink::Shrink;
+    // 3 x 3 at 1/2: one full cell, two edge cells of two pixels, a corner of one.
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        match (x, y) {
+            // Top left cell: red, blue, a transparent green, and half-transparent white.
+            (0, 0) => [200, 0, 10, 255],
+            (1, 0) => [0, 0, 250, 255],
+            (0, 1) => [0, 255, 0, 0],
+            (1, 1) => [255, 255, 255, 127],
+            (2, _) => [10, 20, 30, 255],
+            (_, 2) => [90, 80, 70, 51],
+            _ => unreachable!(),
+        }
+    };
+    let mut s = Shrink::new(3, 3, 2);
+    for y in 0..3 {
+        s.push(|x| px(x, y));
+    }
+    let (size, out) = s.finish().unwrap();
+    assert_eq!(size, (2, 2));
+    // Weights 255, 255, 0, 127 (sum 637): red (200*255 + 255*127) / 637, and so on; alpha
+    // 637 / 4. The transparent green adds nothing.
+    let r = (200 * 255 + 255 * 127 + 318) / 637;
+    let g = (255 * 127 + 318) / 637;
+    let b = (10 * 255 + 250 * 255 + 255 * 127 + 318) / 637;
+    assert_eq!(out[..4], [r as u8, g as u8, b as u8, 159]);
+    // The right edge: two opaque pixels; the bottom edge: two of alpha 51.
+    assert_eq!(out[4..8], [10, 20, 30, 255]);
+    assert_eq!(out[8..12], [90, 80, 70, 51]);
+    // The corner is the right column's colour.
+    assert_eq!(out[12..16], [10, 20, 30, 255]);
+    // Too few rows is an error, not a short image.
+    let mut s = Shrink::new(3, 3, 2);
+    s.push(|_| [0; 4]);
+    assert!(s.finish().is_err());
+}
+
+#[test]
+fn big_pngs_are_shown_scaled() {
+    // 4000 x 3000 over the 1 MP cap: 1/4 (1000 x 750), the largest under the cap; 1/2 would
+    // be wider than the 1024 px panel needs anyway. Before, a grey placeholder.
+    let bytes = encode_png(
+        4000,
+        3000,
+        png::ColorType::Rgb,
+        png::BitDepth::Eight,
+        &big_rgb(4000, 3000),
+    );
+    assert!(bytes.len() < 1 << 20);
+    let mut b = open_bytes(&bytes, "png", Config::default());
+    assert_eq!(img(&mut b).1, (1000, 750));
+    assert_eq!(img(&mut b).2, (4000, 3000));
+    assert_eq!(b.engine.image_counts(), (1, 0));
+    // Laid out at its natural size and painted from the smaller pixels: red at the left,
+    // blue past the middle (2000 px, off the 1024 px screen) is not on screen.
+    let fb = frame(&mut b);
+    assert!(is_red(rgb(fb[8 * W + 8])));
+    assert!(is_red(rgb(fb[300 * W + 1000])));
+}
+
+#[test]
+fn big_png_decode_holds_its_output_and_a_row_window() {
+    let (w, h) = (4000, 3000);
+    let bytes = encode_png(
+        w,
+        h,
+        png::ColorType::Rgb,
+        png::BitDepth::Eight,
+        &big_rgb(w, h),
+    );
+    let header = png_scaled::header(&bytes).unwrap();
+    let (rgba, peak) = crate::testalloc::peak(|| png_scaled::decode_scaled(&bytes, &header, 4));
+    let ((ow, oh), rgba) = rgba.unwrap();
+    assert_eq!((ow, oh), (1000, 750));
+    let output = rgba.len();
+    assert_eq!(output, 4 * 1000 * 750);
+    // The output plus a window of rows: about 32 KB of rows and sums and the inflate buffer
+    // (up to 384 KB at this width), against 48 MB for the whole image as RGBA.
+    assert!(peak <= output + (512 << 10), "peak {peak}, output {output}");
+    assert!(
+        peak <= header.decode_peak(4),
+        "{peak} over {}",
+        header.decode_peak(4)
+    );
+    // `image`'s full decode, as Blitz would have needed: 7 B per source pixel.
+    let (_, full) =
+        crate::testalloc::peak(|| image::load_from_memory(&bytes).unwrap().into_rgba8());
+    eprintln!(
+        "4000 x 3000 PNG: scaled decode peak {peak} B (output {output}), full decode {full} B"
+    );
+    assert!(full >= 7 * (w * h) as usize);
+    // The picture: red left, blue right, the bands averaged as a box filter does.
+    let (_, _, full_rgba) = image_rgba(&bytes);
+    assert_eq!(rgba, box_filter(&full_rgba, w as usize, h as usize, 4));
+    assert!(is_red((rgba[0], rgba[1], rgba[2])));
+    let right = 4 * 999;
+    assert!(is_blue((rgba[right], rgba[right + 1], rgba[right + 2])));
+}
+
+/// Every PNG colour type and depth, with and without tRNS: (name, bytes).
+fn png_kinds(w: u32, h: u32) -> Vec<(String, Vec<u8>)> {
+    use png::{BitDepth as D, ColorType as C};
+    let n = (w * h) as usize;
+    let mut kinds = Vec::new();
+    let row_bits = |bits: u32| (w * bits).div_ceil(8) as usize * h as usize;
+    for (color, depths, samples) in [
+        (
+            C::Grayscale,
+            &[D::One, D::Two, D::Four, D::Eight, D::Sixteen][..],
+            1,
+        ),
+        (C::Rgb, &[D::Eight, D::Sixteen][..], 3),
+        (C::Indexed, &[D::One, D::Two, D::Four, D::Eight][..], 1),
+        (C::GrayscaleAlpha, &[D::Eight, D::Sixteen][..], 2),
+        (C::Rgba, &[D::Eight, D::Sixteen][..], 4),
+    ] {
+        for &depth in depths {
+            let bits = depth as u32 * samples;
+            let data = noise(row_bits(bits), bits + color as u32);
+            for trns in [false, true] {
+                if trns && matches!(color, C::GrayscaleAlpha | C::Rgba) {
+                    continue;
+                }
+                let name = format!("{color:?} {depth:?} trns {trns}");
+                let bytes = encode_png_with(w, h, color, depth, &data, |e| {
+                    if color == C::Indexed {
+                        e.set_palette(noise(3 * 256, 7));
+                    }
+                    if trns {
+                        // Palette: the first entries' alphas; grey and RGB: a key colour
+                        // (the first pixel's, so it occurs).
+                        let key = match (color, depth) {
+                            (C::Indexed, _) => noise(5, 9),
+                            (C::Grayscale, D::Sixteen) => data[..2].to_vec(),
+                            (C::Grayscale, D::Eight) => vec![0, data[0]],
+                            (C::Grayscale, _) => vec![0, 0],
+                            (_, D::Sixteen) => data[..6].to_vec(),
+                            _ => data[..3].iter().flat_map(|&v| [0, v]).collect(),
+                        };
+                        e.set_trns(key);
+                    }
+                });
+                let _ = n;
+                kinds.push((name, bytes));
+            }
+        }
+    }
+    kinds
+}
+
+#[test]
+fn png_rows_convert_as_image_does() {
+    // Against `image`'s decode (what Blitz shows at full size), pixel for pixel: grey, grey
+    // and alpha, palette, tRNS, low depths and 16 bits; R and B never swapped. At 1/1 the
+    // filter keeps each pixel; a transparent one keeps only its alpha.
+    for (name, bytes) in png_kinds(13, 7) {
+        let h = png_scaled::header(&bytes).unwrap_or_else(|| panic!("{name}"));
+        let ((w, ht), ours) = png_scaled::decode_scaled(&bytes, &h, 1).unwrap();
+        let (iw, ih, theirs) = image_rgba(&bytes);
+        assert_eq!((w, ht), (iw, ih), "{name}");
+        for (i, (a, b)) in ours.chunks(4).zip(theirs.chunks(4)).enumerate() {
+            let same = if b[3] == 0 { a == [0; 4] } else { a == b };
+            assert!(same, "{name}: pixel {i}: {a:?}, image {b:?}");
+        }
+        // And shrunk: the box filter of image's pixels.
+        let ((_, _), small) = png_scaled::decode_scaled(&bytes, &h, 4).unwrap();
+        assert_eq!(small, box_filter(&theirs, 13, 7, 4), "{name}");
+    }
+}
+
+#[test]
+fn png_charges_cover_the_decode() {
+    // At 1/1 the charge is `image`'s decode (Blitz) less the decoder's transient window; smaller
+    // it is ours, window included. Every kind, at two sizes.
+    for (name, bytes) in png_kinds(640, 480).into_iter().chain(png_kinds(37, 23)) {
+        let h = png_scaled::header(&bytes).unwrap();
+        let (_, full) = crate::testalloc::peak(|| image_rgba(&bytes));
+        let at_1 = h.decode_peak(1) + h.window() as usize;
+        assert!(full <= at_1, "{name}: {full} over {at_1}");
+        for div in [2, 4, 8] {
+            let (r, peak) = crate::testalloc::peak(|| png_scaled::decode_scaled(&bytes, &h, div));
+            r.unwrap();
+            assert!(
+                peak <= h.decode_peak(div),
+                "{name} 1/{div}: {peak} over {}",
+                h.decode_peak(div)
+            );
+        }
+    }
+}
+
+#[test]
+fn sixteen_bit_pngs_cost_more_than_8_bytes_a_pixel_at_full_size() {
+    // `image` decodes a 16-bit RGBA PNG to 8 B per pixel and copies it to RGBA8 (4 more):
+    // the flat 8 B per pixel under-charged it. Charged by depth from the header now.
+    let (w, h) = (640u32, 480u32);
+    // Bands, so it compresses under `image_bytes`; every 16-bit sample is its 8-bit one twice.
+    let samples: Vec<u8> = (big_rgb(w, h).chunks(3))
+        .flat_map(|p| [p[0], p[0], p[1], p[1], p[2], p[2], 200, 77])
+        .collect();
+    let bytes = encode_png(w, h, png::ColorType::Rgba, png::BitDepth::Sixteen, &samples);
+    let px = (w * h) as usize;
+    let (_, full) = crate::testalloc::peak(|| image_rgba(&bytes));
+    assert!(full >= 12 * px, "{full}");
+    let header = png_scaled::header(&bytes).unwrap();
+    assert!(header.decode_peak(1) >= full);
+    // The plan: in a room of 8 B per pixel and the encoded bytes, a full-size decode no longer
+    // fits, so it is decoded at 1/2 by rows instead.
+    use crate::engine::load::image_plan;
+    let room = 8 * px + bytes.len() + (64 << 10);
+    let (div, cost) = image_plan(&bytes, &Limits::default(), room, 1024).unwrap();
+    assert_eq!(div, 2);
+    assert!(cost <= room);
+    // 8-bit RGBA stays at the raster's 8 B per pixel.
+    let rgba8 = encode_png(
+        w,
+        h,
+        png::ColorType::Rgba,
+        png::BitDepth::Eight,
+        &big_rgb(w, h * 4 / 3)[..px * 4],
+    );
+    assert_eq!(
+        image_plan(&rgba8, &Limits::default(), 8 * px, 1024),
+        Some((1, 8 * px))
+    );
+}
+
+/// An Adam7 RGBA8 PNG of `rgba`, written by hand (`png`'s encoder does not interlace).
+fn adam7_png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
+    const PASSES: [(u32, u32, u32, u32); 7] = [
+        (0, 0, 8, 8),
+        (4, 0, 8, 8),
+        (0, 4, 4, 8),
+        (2, 0, 4, 4),
+        (0, 2, 2, 4),
+        (1, 0, 2, 2),
+        (0, 1, 1, 2),
+    ];
+    let mut raw = Vec::new();
+    for (x0, y0, dx, dy) in PASSES {
+        if x0 >= w || y0 >= h {
+            continue;
+        }
+        for y in (y0..h).step_by(dy as usize) {
+            raw.push(0);
+            for x in (x0..w).step_by(dx as usize) {
+                let i = 4 * (y * w + x) as usize;
+                raw.extend_from_slice(&rgba[i..i + 4]);
+            }
+        }
+    }
+    let chunk = |out: &mut Vec<u8>, kind: &[u8], data: &[u8]| {
+        out.extend((data.len() as u32).to_be_bytes());
+        let mut body = kind.to_vec();
+        body.extend_from_slice(data);
+        out.extend_from_slice(&body);
+        out.extend(crc32(&body).to_be_bytes());
+    };
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut ihdr = Vec::new();
+    ihdr.extend(w.to_be_bytes());
+    ihdr.extend(h.to_be_bytes());
+    ihdr.extend([8, 6, 0, 0, 1]);
+    chunk(&mut out, b"IHDR", &ihdr);
+    chunk(
+        &mut out,
+        b"IDAT",
+        &miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6),
+    );
+    chunk(&mut out, b"IEND", &[]);
+    out
+}
+
+#[test]
+fn interlaced_pngs_shrink_from_the_whole_frame() {
+    // 1200 x 1000 RGBA (1.2 MP, over the cap), interlaced: shown at 1/2; the decode holds the
+    // whole frame (4 B per pixel) and the charge covers it.
+    let (w, h) = (1200u32, 1000u32);
+    let mut rgba = Vec::new();
+    for px in big_rgb(w, h).chunks(3) {
+        rgba.extend([px[0], px[1], px[2], 255]);
+    }
+    let bytes = adam7_png(w, h, &rgba);
+    let header = png_scaled::header(&bytes).unwrap();
+    assert!(header.interlaced);
+    let (r, peak) = crate::testalloc::peak(|| png_scaled::decode_scaled(&bytes, &header, 2));
+    let (size, small) = r.unwrap();
+    assert_eq!(size, (600, 500));
+    assert!(peak >= 4 * (w * h) as usize, "{peak}");
+    assert!(
+        peak <= header.decode_peak(2),
+        "{peak} over {}",
+        header.decode_peak(2)
+    );
+    let (_, _, full) = image_rgba(&bytes);
+    assert_eq!(full, rgba);
+    assert_eq!(small, box_filter(&full, w as usize, h as usize, 2));
+    let mut b = open_bytes(&bytes, "png", Config::default());
+    assert_eq!(img(&mut b).1, (600, 500));
+    let fb = frame(&mut b);
+    assert!(is_red(rgb(fb[8 * W + 8])));
+}
+
+/// A GIF: a `sw` x `sh` screen, its first frame `frame` (left, top, width, height) of palette
+/// indices from noise, transparent index 3, and a second frame that is never shown.
+fn encode_gif(sw: u16, sh: u16, frame: [u16; 4], interlaced: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let palette = noise(3 * 16, 5);
+        let mut e = gif::Encoder::new(&mut out, sw, sh, &palette).unwrap();
+        let n = usize::from(frame[2]) * usize::from(frame[3]);
+        // Indices 0-15 in bands, so the picture compresses and shrinks visibly; 16 and up are
+        // past the 16-entry palette.
+        let mut indices: Vec<u8> = (0..n)
+            .map(|i| ((i / usize::from(frame[2]) / 8 + i % usize::from(frame[2]) / 64) % 18) as u8)
+            .collect();
+        if interlaced {
+            // Rows in the encoder's order: passes from 0 by 8, 4 by 8, 2 by 4, 1 by 2.
+            let w = usize::from(frame[2]);
+            let rows: Vec<usize> = [(0, 8), (4, 8), (2, 4), (1, 2)]
+                .iter()
+                .flat_map(|&(s, d)| (s..usize::from(frame[3])).step_by(d))
+                .collect();
+            indices = rows
+                .iter()
+                .flat_map(|&r| indices[r * w..(r + 1) * w].to_vec())
+                .collect();
+        }
+        let first = gif::Frame {
+            left: frame[0],
+            top: frame[1],
+            width: frame[2],
+            height: frame[3],
+            transparent: Some(3),
+            interlaced,
+            buffer: indices.into(),
+            ..Default::default()
+        };
+        e.write_frame(&first).unwrap();
+        let second = gif::Frame {
+            width: sw,
+            height: sh,
+            buffer: vec![1; usize::from(sw) * usize::from(sh)].into(),
+            ..Default::default()
+        };
+        e.write_frame(&second).unwrap();
+    }
+    out
+}
+
+#[test]
+fn big_gifs_show_their_first_frame_scaled() {
+    // A 1100 x 1000 screen (over the cap) with a smaller first frame at an offset: shown at 1/2,
+    // the frame where `image` puts it, transparent around it and at index 3.
+    for interlaced in [false, true] {
+        let bytes = encode_gif(1100, 1000, [30, 17, 900, 800], interlaced);
+        let header = gif_scaled::header(&bytes).unwrap();
+        assert_eq!(header.frame, [30, 17, 900, 800]);
+        let (r, peak) = crate::testalloc::peak(|| gif_scaled::decode_scaled(&bytes, &header, 2));
+        let (size, small) = r.unwrap();
+        assert_eq!(size, (550, 500));
+        assert!(
+            peak <= header.decode_peak(2),
+            "{peak} over {}",
+            header.decode_peak(2)
+        );
+        let (w, h, full) = image_rgba(&bytes);
+        assert_eq!((w, h), (1100, 1000));
+        assert_eq!(
+            small,
+            box_filter(&full, 1100, 1000, 2),
+            "interlaced {interlaced}"
+        );
+        let (_, full_peak) = crate::testalloc::peak(|| image_rgba(&bytes));
+        // `image` and the decoder's fixed parts (about 37 KB) are transient and not charged.
+        let at_1 = header.decode_peak(1) + (64 << 10);
+        assert!(full_peak <= at_1, "{full_peak} over {at_1}");
+        let mut b = open_bytes(&bytes, "gif", Config::default());
+        assert_eq!(img(&mut b).1, (550, 500), "interlaced {interlaced}");
+        assert_eq!(img(&mut b).2, (1100, 1000));
+    }
+}
+
+#[test]
+fn gif_frames_larger_than_their_screen_are_charged() {
+    // A 10 x 10 screen whose first frame claims 8000 x 8000: `image` allocates the frame
+    // (256 MB as RGBA) to place it. The screen alone looked like 100 pixels; the frame is
+    // charged now, so it is a placeholder before anything is allocated.
+    let mut bytes = b"GIF89a\x0a\x00\x0a\x00\x80\x00\x00".to_vec();
+    bytes.extend([0; 6]);
+    bytes.extend([0x2c, 0, 0, 0, 0, 0x40, 0x1f, 0x40, 0x1f, 0]);
+    bytes.extend([2, 2, 0x4c, 0x01, 0, 0x3b]);
+    use crate::engine::load::image_plan;
+    let (plan, peak) =
+        crate::testalloc::peak(|| image_plan(&bytes, &Limits::default(), 9 << 20, 1024));
+    assert_eq!(plan, None);
+    assert!(peak < 1024, "{peak}");
+    let b = open_bytes(&bytes, "gif", Config::default());
+    assert_eq!(b.engine.image_counts(), (0, 1));
+}
+
+#[test]
+fn png_header_bombs_are_refused_before_allocation() {
+    use crate::engine::load::image_plan;
+    let ihdr = |w: u32, h: u32, depth: u8, color: u8| {
+        let mut data = Vec::new();
+        data.extend(w.to_be_bytes());
+        data.extend(h.to_be_bytes());
+        data.extend([depth, color, 0, 0, 0]);
+        let mut body = b"IHDR".to_vec();
+        body.extend(&data);
+        let mut out = b"\x89PNG\r\n\x1a\n\0\0\0\x0d".to_vec();
+        out.extend(&body);
+        out.extend(crc32(&body).to_be_bytes());
+        // A tiny IDAT.
+        out.extend([0, 0, 0, 2]);
+        out.extend(b"IDAT\x78\x9c");
+        out.extend(crc32(b"IDAT\x78\x9c").to_be_bytes());
+        out
+    };
+    let limits = Limits::default();
+    // 100 000 x 100 000 RGBA16: 80 GB decoded. Too big even at 1/8.
+    let bomb = ihdr(100_000, 100_000, 16, 6);
+    let (plan, peak) = crate::testalloc::peak(|| image_plan(&bomb, &limits, usize::MAX, 1024));
+    assert_eq!(plan, None);
+    assert!(peak < 1024, "{peak}");
+    // 8 000 000 x 1 RGBA16: at 1/8 the output fits the pixel cap, but its 64 MB rows do not
+    // fit the room.
+    let wide = ihdr(8_000_000, 1, 16, 6);
+    assert_eq!(image_plan(&wide, &limits, 9 << 20, 1024), None);
+    // Impossible fields: depth 16 palette, colour type 5, width 0.
+    for bad in [ihdr(8, 8, 16, 3), ihdr(8, 8, 8, 5), ihdr(0, 8, 8, 2)] {
+        assert_eq!(png_scaled::header(&bad), None);
+        assert_eq!(image_plan(&bad, &limits, usize::MAX, 1024), None);
+    }
+    // In range but truncated: shown as a placeholder or an error, never a panic.
+    let lie = ihdr(3000, 3000, 8, 2);
+    let (div, _) = image_plan(&lie, &limits, 9 << 20, 1024).unwrap();
+    assert_eq!(div, 4);
+    let h = png_scaled::header(&lie).unwrap();
+    assert!(png_scaled::decode_scaled(&lie, &h, div).is_err());
+    let b = open_bytes(&lie, "png", Config::default());
+    assert!(b.is_idle());
 }

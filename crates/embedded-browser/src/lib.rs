@@ -46,16 +46,19 @@ mod events;
 pub mod fixture;
 #[cfg(feature = "store-folder")]
 mod folder_store;
+mod gif_scaled;
 mod jpeg;
 mod keyboard;
 mod net;
 mod panel;
 mod phase;
 mod pixel;
+mod png_scaled;
 mod psl;
 mod psl_data;
 mod route;
 mod script;
+mod shrink;
 mod strips;
 #[cfg(feature = "svg")]
 mod svg_check;

@@ -160,12 +160,12 @@ fn an_image_over_the_ledger_gets_the_placeholder() {
         "images",
         &[
             ("index.html", page),
-            ("big.png", grey_png(700)),
+            ("big.png", grey_png(4000)),
             ("small.png", grey_png(50)),
         ],
     );
-    // The parse leaves 1 MB (its reserve for images) and a bit: 700 x 700 x 4 B = 1.9 MB
-    // does not fit, 50 x 50 does.
+    // The parse leaves 1 MB (its reserve for images) and a bit: 4000 x 4000 does not fit even
+    // at 1/8 (500 x 500 x 8 B = 2 MB), 50 x 50 does.
     let mut config = Config::default();
     config.limits.page_heap = 1_500_000;
     let mut b = open(&url, config);
