@@ -106,9 +106,8 @@ impl NavQueue {
 
     /// Drops what the engine's own input queued (Blitz's implicit submit), keeping the page's.
     pub(crate) fn clear_user(&mut self) {
-        match self.entry {
-            Some((_, false)) => self.entry = self.shadowed.take().map(|o| (o, true)),
-            _ => {}
+        if let Some((_, false)) = self.entry {
+            self.entry = self.shadowed.take().map(|o| (o, true));
         }
         self.shadowed = None;
     }
