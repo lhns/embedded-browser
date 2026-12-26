@@ -200,6 +200,10 @@ pub(super) struct Measured {
     pub alloc_streak: u32,
     pub parked_bands: Vec<u32>,
     pub parked_fixed: bool,
+    /// Touch or a fling was on at the last tick (the wait is cancelled once per gesture).
+    pub input_active: bool,
+    /// A fixed box's old rect was left over a strip that was not filled yet during a scroll.
+    pub fixed_left: bool,
     /// The strip cache was evicted in this episode.
     pub evicted: bool,
     /// The count and what the holders held when the paint in progress started.

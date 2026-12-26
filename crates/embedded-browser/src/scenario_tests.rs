@@ -1704,3 +1704,45 @@ fn a_raster_that_goes_through_ends_the_wait() {
     frame_into(&mut b, &mut fb);
     assert_eq!(fb, want_fb);
 }
+
+/// A finger held down ends the wait once, at touch-down: under a heap that stays short the
+/// paint does not ask for a frame at every tick.
+#[test]
+fn a_held_finger_does_not_spin_the_paint() {
+    fail_bands(usize::MAX);
+    let (mut b, _) = logged("fallible-finger", FALLIBLE_PAGE);
+    let mut fb = vec![0u16; 1024 * 600];
+    for _ in 0..20 {
+        if b.tick() {
+            frame_into(&mut b, &mut fb);
+        }
+    }
+    b.touch(TouchEvent::Down(Point::new(500, 300)));
+    let mut renders = 0;
+    for _ in 0..100 {
+        if b.tick() {
+            renders += 1;
+            frame_into(&mut b, &mut fb);
+        }
+    }
+    assert!(
+        renders <= 12,
+        "{renders} renders in 100 ticks with a finger down"
+    );
+}
+
+/// A fixed box's old rect left over an unfilled strip is redone when the scroll is over, even
+/// if prefetch never runs.
+#[test]
+fn a_fixed_rect_left_by_a_scroll_is_redone_at_rest() {
+    let html = "<!doctype html><body style=\"margin:0\"><div id=f style=\"position:fixed;top:0;left:0;width:100px;height:40px;background:#0a0\"></div><div style=\"height:1500px\"></div>";
+    let mut b = start("fallible-fixed", html, Config::default());
+    let mut fb = vec![0u16; 1024 * 600];
+    frame_into(&mut b, &mut fb);
+    settle(&mut b);
+    assert!(!b.tick(), "nothing to draw");
+    b.engine.leave_fixed_rect();
+    assert!(b.tick(), "the rect is due once the scroll is over");
+    assert!(!frame_into(&mut b, &mut fb).is_empty());
+    assert!(!b.tick(), "once");
+}

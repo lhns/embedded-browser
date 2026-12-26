@@ -86,8 +86,11 @@ impl<P: PanelPixel> Raster<P> {
             self.px = Vec::new();
             *rgba = Vec::new();
             if canvas(self, rgba).is_err() {
-                // Nothing else to free but the renderer's pixmap.
-                if renderer.take().is_none() || canvas(self, rgba).is_err() {
+                // Nothing else to free but the renderer's pixmap: tried only now, and given
+                // back if it does not help. A renderer that is already gone is not a loss.
+                let held = renderer.take();
+                if canvas(self, rgba).is_err() {
+                    *renderer = held;
                     return Err(NoMem);
                 }
             }
@@ -204,6 +207,12 @@ impl Engine {
         if self.heap.alloc_backoff == 0 {
             self.release_parked();
         }
+    }
+
+    /// Pretend a scroll left a fixed box's old rect over an unfilled strip (tests).
+    #[cfg(test)]
+    pub fn leave_fixed_rect(&mut self) {
+        self.heap.fixed_left = true;
     }
 
     /// Whether the paint waits for a retry of an allocation.
@@ -578,6 +587,8 @@ impl Engine {
                                 kept.push(old);
                                 if why == Gather::NoMem || !scrolling {
                                     fixed_failed = true;
+                                } else {
+                                    self.heap.fixed_left = true;
                                 }
                                 continue;
                             }

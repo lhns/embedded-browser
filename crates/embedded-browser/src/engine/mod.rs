@@ -411,8 +411,17 @@ impl Engine {
         self.heap.strip = pix.strip_bytes();
         self.heap.next_tick();
         self.unpark();
-        if self.touch.is_some() || self.fling.is_some() {
+        // A gesture ends the wait once, at its start: a finger held on a heap that stays
+        // short must not ask for a frame at every tick.
+        let input = self.touch.is_some() || self.fling.is_some();
+        if input && !std::mem::replace(&mut self.heap.input_active, true) {
             self.cancel_wait();
+        }
+        self.heap.input_active = input;
+        // A rect left over a strip that prefetch had not filled: when the scroll is over the
+        // frame redoes it once, whether or not prefetch runs (it may be refused).
+        if !self.scrolling() && std::mem::take(&mut self.heap.fixed_left) {
+            self.fixed_dirty = true;
         }
         self.step_fling();
         let mut delivered = false;
