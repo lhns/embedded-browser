@@ -104,7 +104,7 @@ pub(crate) enum Keep {
     ComputedMethods,
     /// The `location` object.
     Location,
-    /// The performance timeline's marks and measures (`window.rs`).
+    /// The performance timeline's marks and measures (`perf.rs`).
     PerfEntries,
     /// `window.name` once set.
     WindowName,

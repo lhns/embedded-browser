@@ -1,0 +1,285 @@
+//! The document's and the elements' extras (docs/js/web-apis.md), as rows of the window's
+//! table: `cookie`, `currentScript`, `getElementsByTagName` and `getElementsByClassName`,
+//! `implementation` and the documents `createHTMLDocument` makes, `baseURI`, `namespaceURI`,
+//! `createElementNS`, `isEqualNode`, and an element's geometry (`offset*`, `client*`,
+//! `scroll*`) from the last layout.
+
+use embedded_browser::{Dom, DomError, DomRect, NodeHandle, NodeKind};
+use rquickjs::{Ctx, Exception, Object, Value};
+
+type Result<T, E = rquickjs::Error> = std::result::Result<T, E>;
+
+use super::Shared;
+use super::bind::{self, If, On, shared, wrap};
+use super::events;
+use super::node::{self, Wrapper};
+use super::table::{self, Argv, string, to_string};
+
+// ---- document ----
+
+pub(super) fn current_script<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let node = s.current_script.get();
+    wrap(ctx, &s, node)
+}
+
+/// The cookies of the document's URL now (after `pushState` too).
+pub(super) fn cookie<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    let url = super::web::current(ctx)?;
+    let c = bind::dom(ctx, |cx| cx.net.cookie(url.as_str()))?;
+    string(ctx, &c)
+}
+
+pub(super) fn set_cookie<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, v: Value<'js>) -> Result<()> {
+    let line = to_string(v)?;
+    let url = super::web::current(ctx)?;
+    bind::dom(ctx, |cx| cx.net.set_cookie(url.as_str(), &line))
+}
+
+/// `getElementsByTagName(name)`: `*`, or a plain tag name; anything else matches nothing.
+/// A static list, as `children` here (not live).
+pub(super) fn by_tag(d: &dyn Dom, n: NodeHandle, name: &str) -> Result<Vec<NodeHandle>, DomError> {
+    let plain = name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    match name == "*" || plain {
+        true => d.query_selector_all(n, name),
+        false => Ok(Vec::new()),
+    }
+}
+
+/// `getElementsByClassName(names)`: elements with every class in the space-separated list.
+pub(super) fn by_class(
+    d: &dyn Dom,
+    n: NodeHandle,
+    names: &str,
+) -> Result<Vec<NodeHandle>, DomError> {
+    let selector: String = names
+        .split_ascii_whitespace()
+        .map(|c| format!(".{}", super::web::escape_ident(c)))
+        .collect();
+    match selector.is_empty() {
+        true => Ok(Vec::new()),
+        false => d.query_selector_all(n, &selector),
+    }
+}
+
+/// Runs `f` with `node` as `document.currentScript`, then the one before.
+pub(crate) fn with_script<R>(s: &Shared, node: Option<NodeHandle>, f: impl FnOnce() -> R) -> R {
+    let before = s.current_script.replace(node);
+    let r = f();
+    s.current_script.set(before);
+    r
+}
+
+// ---- document.implementation ----
+
+/// `document.implementation`, made on first use and kept on the document's wrapper.
+pub(super) fn implementation<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let w = Wrapper::from_value(this).map_err(|_| Exception::throw_type(ctx, "not a Document"))?;
+    let data = events::data(ctx, &w)?;
+    let v = table::prop(&data, "impl")?;
+    if v.is_object() {
+        return Ok(v);
+    }
+    let o = Object::new(ctx.clone())?;
+    table::install(ctx, &o, On::DomImpl)?;
+    table::put(&data, "impl", o.clone().into_value())?;
+    Ok(o.into_value())
+}
+
+/// `createHTMLDocument(title)`: a detached `<html>` with a head (and its title) and a body. The
+/// DOM has one document, so this is an element tree whose wrapper has `Document`'s members;
+/// what it makes (`createElement`) belongs to the page's document.
+pub(super) fn create_html_document<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    let title = match args.get(0) {
+        v if v.is_undefined() => None,
+        v => Some(to_string(v)?),
+    };
+    let html = super::dom_api::mutate(ctx, &s, &mut |d| {
+        let html = d.create_element("html")?;
+        let head = d.create_element("head")?;
+        let body = d.create_element("body")?;
+        d.insert_before(html, head, None)?;
+        d.insert_before(html, body, None)?;
+        if let Some(t) = &title {
+            let el = d.create_element("title")?;
+            let text = d.create_text(t)?;
+            d.insert_before(el, text, None)?;
+            d.insert_before(head, el, None)?;
+        }
+        Ok(Some(html))
+    })?;
+    let html = html.ok_or_else(|| Exception::throw_internal(ctx, "no document"))?;
+    node::note_root(&s, html);
+    let proto = node::proto(ctx, &s, If::MadeDocument)?;
+    Ok(node::wrapper(ctx, &s, html, None, proto, false)?.into_value())
+}
+
+pub(super) fn child_tag(d: &dyn Dom, n: NodeHandle, tag: &str) -> Option<NodeHandle> {
+    d.children(n)
+        .into_iter()
+        .find(|&c| d.tag(c).as_deref() == Some(tag))
+}
+
+/// `baseURI`: the first `<base href>` against the page's URL, else the page's URL.
+pub(super) fn base_uri<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    let url = bind::dom(ctx, |cx| {
+        let page = cx.net.page_url().to_owned();
+        let d = &*cx.dom;
+        let href = d
+            .query_selector(d.document(), "base[href]")
+            .ok()
+            .flatten()
+            .and_then(|b| d.attr(b, "href"));
+        match (url::Url::parse(&page), href) {
+            (Ok(base), Some(h)) => base.join(&h).map(String::from).unwrap_or(page),
+            _ => page,
+        }
+    })?;
+    string(ctx, &url)
+}
+
+// ---- element geometry ----
+
+/// A number from the element's border box, whether it is the root or the body (which report
+/// the viewport and the page's scroll) and the viewport; rounded as the `offset*` and
+/// `client*` integers are. 0 without a box.
+pub(super) fn geom<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    f: fn(bool, DomRect, DomRect) -> f32,
+) -> Result<Value<'js>> {
+    let v = bind::on_node(ctx, this, |d, n| {
+        let root = Some(n) == d.document_element() || d.tag(n).as_deref() == Some("body");
+        let b = d.border_box(n).unwrap_or_default();
+        f(root, b, d.viewport().unwrap_or_default())
+    })?
+    .unwrap_or(0.0);
+    Ok(Value::new_number(ctx.clone(), f64::from(v.round())))
+}
+
+/// The body, for any element below it (positions are the page's); `null` for the root and
+/// the body.
+pub(super) fn offset_parent(d: &dyn Dom, n: NodeHandle) -> Option<NodeHandle> {
+    let body = d.query_selector(d.document(), "body").ok().flatten()?;
+    let mut p = d.parent(n);
+    while let Some(x) = p {
+        if x == body {
+            return Some(body);
+        }
+        p = d.parent(x);
+    }
+    None
+}
+
+/// Setting an element's scroll offset: elements do not scroll here.
+pub(super) fn no_scroll<'js>(_ctx: &Ctx<'js>, _this: &Value<'js>, _v: Value<'js>) -> Result<()> {
+    Ok(())
+}
+
+const HTML_NS: &str = "http://www.w3.org/1999/xhtml";
+const SVG_NS: &str = "http://www.w3.org/2000/svg";
+const MATH_NS: &str = "http://www.w3.org/1998/Math/MathML";
+
+/// `namespaceURI`: SVG inside `<svg>`, MathML inside `<math>` (up to a `foreignObject`), else
+/// HTML. The DOM keeps no namespace, so it is the HTML parser's rule.
+pub(super) fn namespace<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let ns = bind::on_node(ctx, this, |d, n| {
+        let mut x = Some(n);
+        while let Some(e) = x {
+            match d.tag(e).as_deref() {
+                Some("svg") => return SVG_NS,
+                Some("math") => return MATH_NS,
+                Some("foreignobject") | Some("foreignObject") if e != n => return HTML_NS,
+                _ => {}
+            }
+            x = d.parent(e);
+        }
+        HTML_NS
+    })?;
+    match ns {
+        Some(ns) => string(ctx, ns),
+        None => Ok(Value::new_null(ctx.clone())),
+    }
+}
+
+/// `createElementNS(ns, name)`: the DOM keeps one kind of element, so the local name, in
+/// lower case for HTML; the namespace shows through `namespaceURI` by where it is put.
+pub(super) fn create_element_ns<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let ns = args.get(0);
+    let name = args.string(1)?;
+    let local = name.rsplit(':').next().unwrap_or(&name).to_owned();
+    let html = ns.is_null() || ns.is_undefined() || to_string(ns)? == HTML_NS;
+    let local = if html {
+        local.to_ascii_lowercase()
+    } else {
+        local
+    };
+    let s = shared(ctx)?;
+    if html && let Some(v) = super::wc::construct(ctx, &s, &local)? {
+        return Ok(v);
+    }
+    let n = super::dom_api::mutate(ctx, &s, &mut |d| d.create_element(&local).map(Some))?;
+    super::dom_api::created(ctx, &s, n)
+}
+
+/// `isEqualNode(other)`: the same kind, name, attributes (in any order) and text, and equal
+/// children in order.
+pub(super) fn is_equal_node<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let other = args.get(0);
+    let Some(b) = Wrapper::from_value(&other)
+        .ok()
+        .and_then(|w| w.borrow().node)
+    else {
+        return Ok(Value::new_bool(ctx.clone(), false));
+    };
+    let eq = bind::on_node(ctx, this, |d, a| equal(d, a, b))?.unwrap_or(false);
+    Ok(Value::new_bool(ctx.clone(), eq))
+}
+
+/// Pairs of nodes still to compare sit on an explicit stack: the tree's depth is the page's.
+fn equal(d: &dyn Dom, a: NodeHandle, b: NodeHandle) -> bool {
+    let mut todo = vec![(a, b)];
+    while let Some((a, b)) = todo.pop() {
+        if a == b {
+            continue;
+        }
+        if d.kind(a) != d.kind(b) || d.tag(a) != d.tag(b) {
+            return false;
+        }
+        match d.kind(a) {
+            Some(NodeKind::Text) | Some(NodeKind::Comment) => {
+                if d.text(a) != d.text(b) {
+                    return false;
+                }
+                continue;
+            }
+            _ => {}
+        }
+        let (mut x, mut y) = (d.attrs(a), d.attrs(b));
+        x.sort();
+        y.sort();
+        if x != y {
+            return false;
+        }
+        let (ca, cb) = (d.children(a), d.children(b));
+        if ca.len() != cb.len() {
+            return false;
+        }
+        todo.extend(ca.into_iter().zip(cb));
+    }
+    true
+}

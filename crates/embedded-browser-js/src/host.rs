@@ -23,6 +23,7 @@ use crate::{Engine, Limits};
 mod bind;
 #[cfg(feature = "js-custom-elements")]
 mod custom;
+mod document;
 mod dom_api;
 mod encoding;
 mod events;
@@ -33,6 +34,7 @@ mod modules;
 mod net;
 mod node;
 mod observe;
+mod perf;
 // With `js-shadow-dom` only the rule splitter is used (`cssRules`).
 #[cfg(feature = "js-shadow-shim")]
 #[cfg_attr(feature = "js-shadow-dom", allow(dead_code))]
