@@ -1354,7 +1354,7 @@ impl Dom for DomFacade<'_> {
     }
 
     fn budget_epoch(&self) -> Option<u64> {
-        Some(self.st.changes)
+        Some(self.st.changes + self.st.frees)
     }
 
     fn withdraw_refusal(&mut self) {

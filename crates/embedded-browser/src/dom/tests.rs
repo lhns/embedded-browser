@@ -33,6 +33,30 @@ fn detaching_adds_each_root_once() {
 /// normalises to), a declaration's growth is charged and given back, and a `<style>`'s new
 /// text, which replaces its sheet, drops what was inserted into the old one.
 #[test]
+fn the_budget_epoch_moves_when_a_free_does_not_sync() {
+    let (mut doc, mut st, queue) = sheet_page("<style id=s>p { color: red }</style>");
+    let mut d = DomFacade {
+        doc: &mut doc,
+        st: &mut st,
+        loads: &queue,
+    };
+    let s = d.element_by_id("s").unwrap();
+    d.cssom_insert_rule(s, &[], ".a { color: blue }", 0)
+        .unwrap();
+    assert!(d.st.cssom_bytes > 0);
+    d.set_text(s, "b { color: blue }").unwrap();
+    // The old sheet's rule is given back by the next look at the owner, with no sync.
+    let before = d.budget_epoch();
+    d.st.cssom_check(d.doc, super::id_of(s));
+    assert_eq!(d.st.cssom_bytes, 0, "the replaced sheet's rule was freed");
+    assert_ne!(d.budget_epoch(), before, "a refused retry must reopen");
+    // A recount moves it even where no charge changed.
+    let before = d.budget_epoch();
+    d.st.recount(d.doc);
+    assert_ne!(d.budget_epoch(), before);
+}
+
+#[test]
 fn cssom_writes_are_charged_and_given_back() {
     let mut doc = HtmlDocument::from_html(
         "<style id=s>p { color: red }</style>",

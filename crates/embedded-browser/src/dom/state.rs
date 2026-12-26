@@ -152,6 +152,9 @@ pub(crate) struct DomState {
     /// Charge changes so far, and the count at the last recount: no recount without a change.
     pub changes: u64,
     pub settled_at: u64,
+    /// Frees so far that do not go through `sync` (a recount, a sheet or CSSOM entry that
+    /// went, the layout term recounted): with `changes`, the budget epoch.
+    pub frees: u64,
     /// The longest string that crossed the facade on this page, either way (at most
     /// `script_bytes`): a script that reads and writes the page in strings that long needs
     /// that much JS heap for each copy it makes.
@@ -280,6 +283,7 @@ impl DomState {
                 break;
             };
             let gone = self.sheets.swap_remove(i);
+            self.frees += 1;
             self.sheet_bytes = self.sheet_bytes.saturating_sub(gone.charge);
         }
     }
@@ -321,6 +325,7 @@ impl DomState {
     /// inserted or freed since, and count the fresh nodes as laid out (the cut check that calls
     /// this counts them).
     pub fn recount(&mut self, doc: &BaseDocument) {
+        self.frees += 1;
         self.roots.retain(|&id| {
             doc.get_node(id)
                 .is_some_and(|n| n.parent.is_none() && !n.flags.is_in_document())
