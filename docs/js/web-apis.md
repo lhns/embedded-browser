@@ -221,7 +221,8 @@ only its JS object: the page may collect it.
 
 The fixed cost is the new interfaces' prototypes and members, made for every page: the JS heap
 of a trivial page (one paragraph, one script) went from 0.32 to 0.34 MB in the simulator's
-`--stats`, about 20 KB.
+`--stats`, about 20 KB. The streams add 14 objects and 49 memory blocks to it (the meter reads 0.32 MB before
+and after, `malloc` 0.24 MB both): about 1.5 KB.
 
 ## Flash
 
