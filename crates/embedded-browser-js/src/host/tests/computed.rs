@@ -453,7 +453,12 @@ fn only_layout_damage_makes_a_written_px_width_win() {
 fn a_cascade_made_on_demand_is_kept_by_its_object_until_a_write_and_is_counted() {
     use embedded_browser::{ScriptHost, style_cascades};
     let mut p = Page::open(PAGE);
-    let used0 = p.b.host().meter().expect("a page").used();
+    // What the meter holds beside the JS heap: the heap itself moves by tables doubling.
+    let held = |p: &Page| {
+        let host = p.b.host();
+        host.meter().expect("a page").used() - host.heap_bytes().expect("a page")
+    };
+    let used0 = held(&p);
     let c0 = style_cascades();
     let out = p.run(
         "window.under = document.getElementById('under');
@@ -470,7 +475,7 @@ fn a_cascade_made_on_demand_is_kept_by_its_object_until_a_write_and_is_counted()
     );
     // One cascade for `under`, one for the missing `::after` of `inl`: the repeated reads hit.
     assert_eq!(style_cascades() - c0, 2, "{:?}", p.lines());
-    let used1 = p.b.host().meter().expect("a page").used();
+    let used1 = held(&p);
     assert!(used1 >= used0 + 2 * 2048, "{used0} {used1}");
     // A write makes the cascade stale: the next read makes it again, and sees the write.
     let c1 = style_cascades();
@@ -484,6 +489,6 @@ fn a_cascade_made_on_demand_is_kept_by_its_object_until_a_write_and_is_counted()
     p.run("window.cs = null; window.after = null");
     p.b.host_mut().gc();
     p.advance(10_001);
-    let used2 = p.b.host().meter().expect("a page").used();
+    let used2 = held(&p);
     assert!(used2 + 2 * 2048 <= used1, "{used0} {used1} {used2}");
 }

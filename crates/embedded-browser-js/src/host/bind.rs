@@ -169,8 +169,8 @@ pub(crate) enum Keep {
     /// Set once a shadow root exists on the page.
     #[cfg(all(feature = "js-shadow-shim", not(feature = "js-shadow-dom")))]
     ShadowAny,
-    /// The page's original `queueMicrotask`, which `slotchange` is fired from.
-    #[cfg(feature = "js-shadow-dom")]
+    /// The page's original `queueMicrotask`, which `slotchange` and the mutation records are
+    /// delivered from.
     QueueMicrotask,
     /// The shim's document styles by scoped text.
     #[cfg(all(feature = "js-shadow-shim", not(feature = "js-shadow-dom")))]
@@ -1139,8 +1139,9 @@ pub(crate) const IFACES: &[Iface] = &[
         c"MutationObserver",
         None,
         Some(On::MutationObs),
-        Some(super::observe::new_mutation),
+        Some(super::mutation::new_mutation),
     ),
+    iface(c"MutationRecord", None, None, None),
     iface(
         c"TextEncoder",
         None,
@@ -1252,6 +1253,7 @@ pub(crate) enum If {
     IntersectionObserverEntry,
     ResizeObserverEntry,
     MutationObserver,
+    MutationRecord,
     TextEncoder,
     TextDecoder,
 }
@@ -1333,7 +1335,6 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     keep(ctx, shared, Keep::ReflectGet, reflect.get("get")?);
     keep(ctx, shared, Keep::Function, g.get("Function")?);
     keep(ctx, shared, Keep::Proxy, g.get("Proxy")?);
-    #[cfg(feature = "js-shadow-dom")]
     keep(ctx, shared, Keep::QueueMicrotask, g.get("queueMicrotask")?);
 
     let protos: Vec<_> = protos

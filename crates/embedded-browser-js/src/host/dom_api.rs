@@ -586,15 +586,18 @@ pub(crate) fn set_inner_html<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'j
     })?;
     if let Some(c) = content {
         // The parse comes first: a write it refuses leaves the old content.
+        // The template itself changes nothing an observer sees: its content is detached.
         return replace_kids(ctx, &s, c, &mut |d| {
-            d.set_inner_html(n, &html)?;
-            for k in d.children(c) {
-                d.detach(k);
-            }
-            for k in d.children(n) {
-                d.insert_before(c, k, None)?;
-            }
-            Ok(None)
+            super::mutation::unrecorded(d, |d| {
+                d.set_inner_html(n, &html)?;
+                for k in d.children(c) {
+                    d.detach(k);
+                }
+                for k in d.children(n) {
+                    d.insert_before(c, k, None)?;
+                }
+                Ok(None)
+            })
         });
     }
     replace_kids(ctx, &s, n, &mut |d| {

@@ -408,6 +408,44 @@ impl std::fmt::Display for DomError {
     }
 }
 
+/// One change the facade made to the tree, an attribute or character data, for
+/// `MutationObserver` ([`Dom::record_mutations`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Mutation {
+    /// Children added to or removed from `target`: all of one insertion (a fragment's children
+    /// together) or one replacement (`innerHTML`, `textContent`). The siblings are those of the
+    /// added nodes, or of the removed one, at the change.
+    ChildList {
+        target: NodeHandle,
+        added: Vec<NodeHandle>,
+        removed: Vec<NodeHandle>,
+        previous_sibling: Option<NodeHandle>,
+        next_sibling: Option<NodeHandle>,
+    },
+    /// An attribute was set (also to the value it had) or removed; `style` for a change to
+    /// the inline style. `old_value` is the attribute's text before, `None` if it had none.
+    Attributes {
+        target: NodeHandle,
+        name: String,
+        old_value: Option<String>,
+    },
+    /// The data of a text or comment node was set.
+    CharacterData {
+        target: NodeHandle,
+        old_value: String,
+    },
+}
+
+/// What [`Dom::take_mutations`] returns.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Mutations {
+    /// The records since the last call, in order.
+    pub records: Vec<Mutation>,
+    /// Records that did not fit the facade's log (at most 16 384 pending, and 1 MB of old
+    /// values) and were dropped.
+    pub dropped: usize,
+}
+
 /// The document as scripts see it: nodes by [`NodeHandle`], strings in and out.
 ///
 /// A handle whose node is gone (cut by the ledger, or released) does not resolve: reads
@@ -654,4 +692,18 @@ pub trait Dom {
     /// Set or clear a custom state (`:state(name)`, `ElementInternals.states`).
     #[cfg(feature = "shadow-dom")]
     fn set_custom_state(&mut self, node: NodeHandle, name: &str, on: bool);
+
+    // ---- mutation records ----
+    /// Starts or stops recording the changes the facade's writes make (`MutationObserver`),
+    /// and returns whether it was recording. Off, a write pays one flag check. Changes the
+    /// engine makes itself (the network parser, a user's typing) are not recorded. Writes of a
+    /// detached tree are (the host matches them to what it observes). The default does not
+    /// record.
+    fn record_mutations(&mut self, _on: bool) -> bool {
+        false
+    }
+    /// The records since the last call, and how many were dropped at the log's cap.
+    fn take_mutations(&mut self) -> Mutations {
+        Mutations::default()
+    }
 }
