@@ -474,9 +474,17 @@ fn checkpoint_slow<'js>(ctx: &Ctx<'js>, r: Result<Value<'js>>) -> Result<Value<'
         Err(Error::Exception) => Some(ctx.catch()),
         _ => None,
     };
-    if drain(ctx, &s).is_err() {
-        let _ = ctx.catch();
+    // A failed drain (an interrupt, out of memory) is the call's error, as for any binding;
+    // a pending one of the call itself stays.
+    if let Err(e) = drain(ctx, &s) {
         lost(&s);
+        return match pending {
+            Some(old) => {
+                let _ = ctx.catch();
+                Err(ctx.throw(old))
+            }
+            None => Err(e),
+        };
     }
     match pending {
         Some(e) => Err(ctx.throw(e)),
@@ -487,7 +495,7 @@ fn checkpoint_slow<'js>(ctx: &Ctx<'js>, r: Result<Value<'js>>) -> Result<Value<'
 /// [`checkpoint`] for the end of an entry's own code (changes made outside a bound call).
 pub(crate) fn settle(ctx: &Ctx, s: &Rc<Shared>) {
     if ACTIVE.with(Cell::get) > 0 && drain(ctx, s).is_err() {
-        let _ = ctx.catch();
+        super::report(ctx, s);
         lost(s);
     }
 }

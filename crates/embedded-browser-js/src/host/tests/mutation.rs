@@ -11,7 +11,7 @@ const PAGE: &str = "<body><div id=a><p id=b>t</p><i id=c></i></div><div id=d></d
   <script>
     globalThis.out = [];
     globalThis.$ = id => document.getElementById(id);
-    const n = x => x ? (x.id || x.nodeName) : '-';
+    const n = x => x ? (x.id || x.nodeName || x.tagName || (x.nodeType === 3 ? '#text' : '?')) : '-';
     const ids = l => Array.from(l).map(n).join(',');
     globalThis.fmt = r => r.type === 'childList'
       ? `C ${n(r.target)} +[${ids(r.addedNodes)}] -[${ids(r.removedNodes)}] ${n(r.previousSibling)}^${n(r.nextSibling)}`
@@ -126,11 +126,6 @@ fn character_data_and_attribute_writes_make_records_with_old_values() {
         ),
         // Removing what is not there is no change.
         ("$('b').removeAttribute('title')", ""),
-        ("$('b').toggleAttribute('hidden')", "A b hidden null"),
-        (
-            "$('b').toggleAttribute('hidden'); $('b').toggleAttribute('hidden')",
-            "A b hidden null ; A b hidden ",
-        ),
         ("$('b').id = 'z'", "A z id b"),
         ("$('b').className = 'k'", "A b class null"),
         ("$('b').classList.add('k')", "A b class null"),
@@ -521,14 +516,14 @@ fn records_hold_the_nodes_they_name_until_delivered() {
     let got = p.run(
         "const o = new MutationObserver(rs => {
            const r = rs[0];
-           console.log(r.removedNodes[0].id, r.removedNodes[0].parentNode, r.removedNodes[0].firstChild.nodeName,
+           console.log(r.removedNodes[0].id, r.removedNodes[0].parentNode, r.removedNodes[0].firstChild.nodeType,
                        r.addedNodes.length, r.attributeName, r.attributeNamespace, r.oldValue, r.nextSibling && r.nextSibling.id);
          });
          o.observe($('a'), { childList: true });
          (function () { const x = $('b'); x.appendChild(el('deep')); x.remove(); })();",
     );
     // `b` left with its child; nothing but the record held it.
-    assert_eq!(got, ["b null #text 0 null null null c"], "{:?}", p.lines());
+    assert_eq!(got, ["b null 3 0 null null null c"], "{:?}", p.lines());
 }
 
 #[test]
@@ -670,4 +665,21 @@ fn unload_drops_the_observers() {
     assert!(p.has("two ran"), "{:?}", p.lines());
     let got = p.run("const o = new MutationObserver(() => console.log('x')); console.log(o.takeRecords().length)");
     assert_eq!(got, ["0"]);
+}
+
+/// `toggleAttribute` comes with `js-dom-traversal`.
+#[cfg(feature = "js-dom-traversal")]
+#[test]
+fn toggle_attribute_makes_records() {
+    assert_eq!(
+        seen(SUBTREE, "$('b').toggleAttribute('hidden')"),
+        "A b hidden null"
+    );
+    assert_eq!(
+        seen(
+            SUBTREE,
+            "$('b').toggleAttribute('hidden'); $('b').toggleAttribute('hidden')"
+        ),
+        "A b hidden null ; A b hidden "
+    );
 }
