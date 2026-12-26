@@ -26,19 +26,26 @@ pub(crate) struct Header {
     /// A tRNS chunk: grey, RGB and palette images decode with an alpha channel.
     pub trns: bool,
     pub interlaced: bool,
-    /// The ancillary chunks before the image data, in bytes: `png` buffers each one it reads
-    /// (eXIf, which cannot be skipped, is also cloned), and `image` keeps text and ICC.
-    pub meta: u32,
+    /// The eXIf chunks before the image data, in bytes: `png` 0.18 cannot skip them, so it
+    /// buffers and clones each. Other ancillary chunks it skips (ours ignores iCCP and text) or
+    /// bounds (at most a few hundred bytes).
+    pub exif: u32,
+    /// An iCCP or text chunk before the image data. `image` keeps them, inflating the ICC
+    /// profile to a size the header does not give, so such a PNG is decoded here even at full
+    /// size (`decoded_here`), where they are skipped; the pixels are the same.
+    pub side_chunks: bool,
 }
-
-/// The most ancillary bytes before the image data a PNG may carry (`Header::meta`). An sRGB or
-/// Display P3 profile is a few KB.
-pub(crate) const META_BYTES: u32 = 64 << 10;
 
 /// The decoder's fixed heap besides its rows (inflate state, chunk buffer).
 const FIXED: usize = 32 << 10;
 
 impl Header {
+    /// Whether the core decodes it at 1/`div` rather than Blitz's `image`: when it shrinks, or
+    /// when `image` would keep chunks we cannot charge (`side_chunks`).
+    pub fn decoded_here(&self, div: u32) -> bool {
+        div > 1 || self.side_chunks
+    }
+
     pub fn pixels(&self) -> u64 {
         u64::from(self.width) * u64::from(self.height)
     }
@@ -78,7 +85,8 @@ impl Header {
     /// RGBA8 copy unless the output is RGBA8 already. A 16-bit RGBA image holds 12 B per pixel
     /// (8 and 4), over the raster's 8. The decoder's window (`window`) is left out here, as it
     /// was before and as JPEG's tables are: it is transient, one decode at a time, and charging
-    /// it to every small PNG for the page's life would turn icons grey.
+    /// it to every small PNG for the page's life would turn icons grey. A PNG with iCCP or text
+    /// is decoded by us at 1 too (`decoded_here`), within the same charge.
     ///
     /// Smaller (ours): the RGBA output, the filter's sums (16 B per output column), one output
     /// row of ours and the decoder's window; an interlaced image adds its whole frame.
@@ -102,9 +110,8 @@ impl Header {
                 .saturating_add(self.window())
                 .saturating_add(frame)
         };
-        // The ancillary chunks: buffered as they are read, possibly doubled while the buffer
-        // grows, and an eXIf cloned.
-        let total = total.saturating_add(3 * u64::from(self.meta));
+        // eXIf: buffered as it is read, possibly doubled while the buffer grows, and cloned.
+        let total = total.saturating_add(3 * u64::from(self.exif));
         usize::try_from(total).unwrap_or(usize::MAX)
     }
 
@@ -161,7 +168,8 @@ pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
         return None;
     }
     let mut trns = false;
-    let mut meta = 0u32;
+    let mut exif = 0u32;
+    let mut side_chunks = false;
     let mut i = 33usize;
     loop {
         let head = bytes.get(i..i.checked_add(8)?)?;
@@ -169,14 +177,9 @@ pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
         match &head[4..8] {
             b"IDAT" => break,
             b"tRNS" => trns = true,
+            b"eXIf" => exif = exif.saturating_add(len),
+            b"iCCP" | b"tEXt" | b"zTXt" | b"iTXt" => side_chunks = true,
             _ => {}
-        }
-        // Ancillary: the type's first letter in lower case.
-        if head[4].is_ascii_lowercase() {
-            meta = meta.saturating_add(len);
-            if meta > META_BYTES {
-                return None;
-            }
         }
         i = i.checked_add(12)?.checked_add(len as usize)?;
     }
@@ -187,7 +190,8 @@ pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
         color,
         trns,
         interlaced: ihdr[20] == 1,
-        meta,
+        exif,
+        side_chunks,
     })
 }
 

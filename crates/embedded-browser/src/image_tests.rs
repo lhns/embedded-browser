@@ -2654,47 +2654,74 @@ fn odd_sizes_shrink_at_one_eighth() {
     assert_eq!(small, box_filter(&full, 1103, 1001, 8));
 }
 
-#[test]
-fn png_metadata_before_the_image_is_bounded_and_charged() {
-    // `png` buffers every ancillary chunk it reads before the image data, and clones an eXIf
-    // (it cannot be skipped). Over 64 KB of them: no header, so a placeholder before any
-    // decoder exists. Under: charged, and the decode stays within the charge.
-    use crate::engine::load::image_plan;
-    let with_exif = |n: usize| {
-        let mut out = Vec::new();
-        {
-            let (w, h) = (1200, 1000);
-            let mut e = png::Encoder::new(&mut out, w, h);
-            e.set_color(png::ColorType::Rgb);
-            let mut wr = e.write_header().unwrap();
-            wr.write_chunk(png::chunk::ChunkType(*b"eXIf"), &noise(n, 5))
-                .unwrap();
-            wr.write_image_data(&big_rgb(w, h)).unwrap();
+/// A PNG with `chunks` (type, payload) before its image data.
+fn png_with_chunks(w: u32, h: u32, chunks: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let mut e = png::Encoder::new(&mut out, w, h);
+        e.set_color(png::ColorType::Rgb);
+        let mut wr = e.write_header().unwrap();
+        for (kind, data) in chunks {
+            wr.write_chunk(png::chunk::ChunkType(**kind), data).unwrap();
         }
-        out
-    };
-    let big = with_exif(1 << 20);
-    let (header, peak) = crate::testalloc::peak(|| png_scaled::header(&big));
-    assert_eq!(header, None);
-    assert!(peak < 1024, "{peak}");
-    let over = with_exif(65 << 10);
-    assert_eq!(png_scaled::header(&over), None);
-    assert_eq!(
-        image_plan(&over, &Limits::default(), usize::MAX, 1024),
-        None
-    );
-    let under = with_exif(60 << 10);
-    let header = png_scaled::header(&under).unwrap();
-    assert_eq!(header.meta, 60 << 10);
-    for div in [2, 4] {
-        let (r, peak) = crate::testalloc::peak(|| png_scaled::decode_scaled(&under, &header, div));
-        r.unwrap();
-        assert!(
-            peak <= header.decode_peak(div),
-            "1/{div}: {peak} over {}",
-            header.decode_peak(div)
-        );
+        wr.write_image_data(&big_rgb(w, h)).unwrap();
     }
+    out
+}
+
+#[test]
+fn png_exif_is_charged() {
+    // `png` buffers and clones an eXIf before the image data (it cannot skip one): three times
+    // its size is charged, at every scale, and the decode stays within the charge. Too little
+    // room for that: the placeholder, as for any cost.
+    use crate::engine::load::image_plan;
+    let exif = noise(300 << 10, 5);
+    let bytes = png_with_chunks(1200, 1000, &[(b"eXIf", exif)]);
+    let header = png_scaled::header(&bytes).unwrap();
+    assert_eq!(header.exif, 300 << 10);
+    for div in [2, 4] {
+        let (r, peak) = crate::testalloc::peak(|| png_scaled::decode_scaled(&bytes, &header, div));
+        r.unwrap();
+        let charge = header.decode_peak(div);
+        assert!(peak <= charge, "1/{div}: {peak} over {charge}");
+        assert!(charge >= 900 << 10);
+    }
+    let (div, cost) = image_plan(&bytes, &Limits::default(), 9 << 20, 1024).unwrap();
+    assert_eq!(div, 2);
+    assert_eq!(
+        image_plan(&bytes, &Limits::default(), cost - 1, 1024)
+            .unwrap()
+            .0,
+        4
+    );
+}
+
+#[test]
+fn pngs_with_large_icc_profiles_or_text_are_shown() {
+    // A 300 KB ICC profile (compressed) and a text chunk: `image` would keep both, inflating the
+    // profile to an unknown size, so the core decodes such a PNG even at full size, skipping
+    // them. Shown whole when it fits, shrunk when it does not; the pixels are `image`'s.
+    let icc = |n: usize| {
+        let mut data = b"profile\0\0".to_vec();
+        data.extend(miniz_oxide::deflate::compress_to_vec_zlib(&noise(n, 3), 6));
+        data
+    };
+    let chunks = [
+        (b"iCCP", icc(300 << 10)),
+        (b"tEXt", b"Comment\0a picture".to_vec()),
+    ];
+    let small = png_with_chunks(64, 48, &chunks);
+    assert!(png_scaled::header(&small).unwrap().side_chunks);
+    let mut b = open_bytes(&small, "png", Config::default());
+    assert_eq!(img(&mut b).1, (64, 48));
+    assert_eq!(b.engine.image_counts(), (1, 0));
+    let h = png_scaled::header(&small).unwrap();
+    let (_, ours) = png_scaled::decode_scaled(&small, &h, 1).unwrap();
+    assert_eq!(ours, image_rgba(&small).2);
+    let big = png_with_chunks(1200, 1000, &chunks);
+    let mut b = open_bytes(&big, "png", Config::default());
+    assert_eq!(img(&mut b).1, (600, 500));
+    assert_eq!(b.engine.image_counts(), (1, 0));
 }
 
 #[test]
