@@ -330,6 +330,10 @@ pub(crate) struct Shared {
     /// Each timer's `[callback, ...arguments]`.
     timers: RefCell<Timers<Persistent<Array<'static>>>>,
     dom: RefCell<bind::DomState>,
+    /// CSSOM table keys whose objects were finalized while `dom` was borrowed: their weak
+    /// entries go at the next `known` or `make` (`cssom.rs`). Outside `dom` so a finalizer can
+    /// always reach it.
+    css_dead: RefCell<Vec<cssom::Key>>,
     /// The JS heap's meter: wrappers count their bytes outside the JS heap on it.
     meter: JsMeter,
     /// The meter's live bytes after the last collection a refused write ran in this entry
@@ -497,6 +501,7 @@ impl Page {
             out_of_memory: Cell::new(false),
             timers: RefCell::new(Timers::default()),
             dom: RefCell::new(bind::DomState::default()),
+            css_dead: RefCell::new(Vec::new()),
             meter: meter.clone(),
             retry_gc_at: Cell::new(None),
             retry_refused: Cell::new(None),

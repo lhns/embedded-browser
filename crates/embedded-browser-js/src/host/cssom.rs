@@ -78,11 +78,8 @@ impl Drop for Css {
     fn drop(&mut self) {
         if let Some(h) = self.host.take() {
             h.meter.sub(CSS_BYTES);
-            if let Some(k) = self.kind.key()
-                && let Ok(st) = h.dom.try_borrow()
-                && let Ok(mut t) = st.css.try_borrow_mut()
-            {
-                t.remove(&k);
+            if let Some(k) = self.kind.key() {
+                h.css_forget(k);
             }
         }
     }
@@ -236,13 +233,47 @@ fn make<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, kind: Kind, i: If) -> Result<Value<
     };
     let v = Class::instance_proto(css, proto)?.into_value();
     if let Some(k) = key {
+        // A collection while the object was made may have deferred an entry of this key.
+        s.css_reap();
         s.dom.borrow().css.borrow_mut().insert(k, v.as_raw());
     }
     Ok(v)
 }
 
+impl Shared {
+    /// Removes the weak entry of a finalized object; when the table is busy (a finalizer that
+    /// runs while `dom` is borrowed, as at teardown) the key waits in `css_dead`, which
+    /// [`reap`](Self::css_reap) empties before any lookup or insert.
+    fn css_forget(&self, key: Key) {
+        let removed = self
+            .dom
+            .try_borrow()
+            .ok()
+            .and_then(|st| st.css.try_borrow_mut().ok().map(|mut t| t.remove(&key)));
+        if removed.is_none()
+            && let Ok(mut dead) = self.css_dead.try_borrow_mut()
+        {
+            dead.push(key);
+        }
+    }
+
+    /// Removes the entries whose removal was deferred. Nothing can have re-inserted such a key
+    /// since: every insert reaps first.
+    fn css_reap(&self) {
+        let dead = std::mem::take(&mut *self.css_dead.borrow_mut());
+        if !dead.is_empty() {
+            let st = self.dom.borrow();
+            let mut t = st.css.borrow_mut();
+            for k in dead {
+                t.remove(&k);
+            }
+        }
+    }
+}
+
 /// The live object of `key`, if it has one.
 fn known<'js>(ctx: &Ctx<'js>, s: &Shared, key: Key) -> Option<Value<'js>> {
+    s.css_reap();
     let raw = s.dom.borrow().css.borrow().get(&key).copied()?;
     // SAFETY: an entry is removed by its object's finalizer, so `raw` is a live object; the dup
     // makes the reference ours.
