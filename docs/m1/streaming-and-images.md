@@ -393,7 +393,7 @@ Roadmap node `eng-image-b1b-scaled-decode`. JPEGs that would be a grey placehold
 Roadmap node `eng-webp-images`, ADR [0029](../adr/0029-webp-in-the-core.md). WebP was undecodable (the table under B. Measurements): 22 of 23 missing images on a BBC News front page, 9 on react.dev. The core now decodes it with `image-webp` 0.2.5 (`src/webp.rs`), like JPEG, and hands Blitz RGBA through `NetHandler::pixels`. `image`'s `webp` feature stays off.
 
 - **Kinds:** lossy (VP8), lossless (VP8L), alpha (an ALPH plane, raw or compressed, or VP8L's own), and animations: the first frame, still, as GIF.
-- **No scaled decode.** image-webp decodes whole frames only, and VP8 predicts each block from its reconstructed neighbours, so there is no DCT-scaling shortcut as in jpeg-decoder. libwebp's own scaled output decodes each macroblock row in full and resamples it, which saves the full-size buffers but not the decode; image-webp keeps the whole frame. A WebP over `image_pixels` or the ledger's room is a placeholder, as PNG and GIF. A row-wise decode (a fork of image-webp) would let large WebPs show scaled; not planned.
+- **No scaled decode.** image-webp decodes whole frames only, and VP8 predicts each block from its reconstructed neighbours, so there is no DCT-scaling shortcut as in jpeg-decoder. libwebp's own scaled output decodes each macroblock row in full and resamples it, which saves the full-size buffers but not the decode; image-webp keeps the whole frame. A WebP over `image_pixels` or the ledger's room is a placeholder, as PNG and GIF. A row-wise decode (a fork of image-webp) would let large WebPs show scaled; built since, see "WebP shrunk while it decodes" below.
 - **Header:** our own walk of the RIFF chunks (canvas, alpha, animation, the first frame's bitstream and ALPH). The lossy decoder sizes its planes from the VP8 frame header before it compares them with the canvas, so a file whose bitstream size differs from its canvas or animation frame has no header: a placeholder, never an allocation from a lying header.
 - **Charge:** the larger of the raster (8 B per pixel) and the encoded bytes plus the decode peak, from the header. Our RGBA output (allocated once; an RGB image is decoded into its front and expanded in place) plus what image-webp holds at the same time:
 
@@ -416,6 +416,14 @@ Roadmap node `eng-webp-images`, ADR [0029](../adr/0029-webp-in-the-core.md). Web
 - **Test page:** `testpages/webp.html` and golden `webp`: every kind, alpha over a pattern, a CSS background.
 - **Flash** (CI against main `a6436bf`): +98,880 bytes on `p4-function-ev-real`, +108,784 on `s3-real` (docs/plat/firmware-size.md). On by default on every board.
 - **On the P4:** the QEMU HTTPS test (`scripts/qemu-p4-browser.sh`) loads `webp.html` after the dashboard and requires all nine images shown: 3.45 s in QEMU.
+
+## WebP shrunk while it decodes (2026-12-26)
+
+Roadmap node `eng-webp-shrink-decode`, ADR [0031](../adr/0031-image-webp-fork-row-wise-decode.md). A still lossy WebP decodes macroblock row by row through our image-webp fork (`read_image_rows`), and `webp::decode_scaled` box-filters the rows to 1/2, 1/4 or 1/8 as they arrive. The scale is picked as for JPEG: full size if it fits, else the largest scale that fits, but no more detail than the panel's width needs.
+- **Memory:** the output, one row of the filter's sums, a 16-row strip, two macroblock rows of Y, U and V, and the partitions. A 4000 x 3000 photo (`testpages/webp/large-lossy.webp`, 42 KB) at 1/8 (500 x 375) peaks at about the 750 KB output plus 0.5 MB on the host. The whole decode needed over 60 MB.
+- **Not streamed:** lossless (back-references reach any earlier pixel) and animated WebPs decode whole, shrink, and free the full-size image at once. Their charge is the full-size peak, and their full size must be within `image_pixels`. A lossy WebP with alpha streams its colour, but its alpha plane is decoded first, at full size (a compressed ALPH goes through the lossless decoder). So it keeps the full-size charge and cap too.
+- **Exactness:** the fork's rows are `read_image`'s bytes (fork test). The scaled output equals the full-size decode put through the same filter (test `scaled_webps_are_the_whole_picture_shrunk`). The filter weights colour by alpha, so transparent pixels lend no colour.
+- **Cache:** unchanged. Only encoded responses are stored, so no reduced picture can be served for another.
 
 ## Responsive images (2026-12-09)
 

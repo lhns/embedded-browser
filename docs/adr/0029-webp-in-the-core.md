@@ -18,3 +18,7 @@ WebP images were not shown: `image` is built without its `webp` feature and the 
 - One new dependency whose bugs become ours. On the boards `image`'s `webp` feature stays off, so Blitz never decodes WebP itself. With feature `svg` (the desktop build), Blitz's `anyrender_svg` keeps its default features, which turn on `image`'s JPEG, GIF and WebP codecs for rasters inside SVG; an `<img>` WebP is still decoded and charged by the core first.
 - A crafted lossless file can still ask for tens of MB of tables for a few pixels; it is charged that, so the ledger shows it as a placeholder instead of the board running out of memory.
 - The pre-parse reads a lossless image's sub-images once more before the decode (a sixteenth of its pixels or less each).
+
+## Amendment, 2026-12-26: lossy WebPs scale (ADR 0031)
+"Full size only" no longer holds for still lossy WebPs. They decode row by row through an image-webp fork and shrink to 1/2, 1/4 or 1/8 as the rows come, picked and charged like JPEG's scales. Lossless, animated and alpha WebPs still decode at full size: their full size must be within `image_pixels`, they shrink after the decode, and they are charged the full-size peak. The header walk, the pre-parse and the "whichever ALPH" charge stand. The decoder is the fork, still 0.2.5, with `src/lossless` unchanged.
+

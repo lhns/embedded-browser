@@ -24,6 +24,11 @@ repository = "https://github.com/lhns/embedded-browser"
 [profile.dev.package.rquickjs-sys]
 opt-level = 2
 
+# The WebP tests decode a 12 MP picture and every prefix of the fixtures; unoptimised that takes
+# minutes.
+[profile.dev.package.image-webp]
+opt-level = 3
+
 # Our Blitz fork (ADR 0009): table captions, input placeholders, input size, text heap. Every
 # crate we use from the Blitz repo is patched, so none is built twice (e.g. two blitz-traits).
 [patch.crates-io]
@@ -42,6 +47,9 @@ fontique = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83
 parley_data = { git = "https://github.com/lhns/parley", rev = "d65fb091e4dd0617bb83b49eea371a6b3547fe83" }
 # Our jpeg-decoder fork (ADR 0009): decodes on the calling thread, no worker threads.
 jpeg-decoder = { git = "https://github.com/lhns/jpeg-decoder", rev = "350b91604bf3e2b9c256fdb12b465484762ce112" }
+# Our image-webp fork (ADR 0031): row-wise lossy decode (`read_image_rows`), so a large WebP
+# is shrunk while it decodes. Based on the 0.2.5 release.
+image-webp = { git = "https://github.com/lhns/image-webp", rev = "2917fa1b08d49f62c357fbba21f9b86fd601a422" }
 # Our usvg fork (ADR 0009, amendment 2026-12-09): `Options::budget`, a limit on what one SVG
 # makes usvg build, nested SVG images included. svgtypes is in the same repository (one copy).
 usvg = { git = "https://github.com/lhns/resvg", rev = "78e8bd83888ff9e3504c56fa957548d3a63bd528" }

@@ -407,7 +407,7 @@ impl Engine {
                 self.image_counts.1 += 1;
                 return handler.bytes(response.url, Bytes::from(placeholder_image()));
             };
-            // JPEGs are decoded here (ADR 0014), at 1/div, and WebP at full size; Blitz
+            // JPEGs (ADR 0014) and WebPs (ADR 0029, 0031) are decoded here, at 1/div; Blitz
             // decodes PNG and GIF.
             if let Some(header) = jpeg::header(&body) {
                 let (size, rgba) = match jpeg::decode_scaled(&body, &header, div) {
@@ -418,13 +418,13 @@ impl Engine {
                 let natural = (header.width, header.height);
                 handler.pixels(response.url, natural, size, Arc::new(rgba));
             } else if let Some(header) = webp::header_within(&body, limits.image_pixels) {
-                let rgba = match webp::decode(&body, &header) {
+                let rgba = match webp::decode_scaled(&body, &header, div) {
                     Ok(rgba) => rgba,
                     Err(e) => return handler.error(response.url, e),
                 };
                 drop(body);
-                let size = (header.width, header.height);
-                handler.pixels(response.url, size, size, Arc::new(rgba));
+                let natural = (header.width, header.height);
+                handler.pixels(response.url, natural, header.scaled(div), Arc::new(rgba));
             } else {
                 handler.bytes(response.url, Bytes::from(body));
             }
@@ -749,13 +749,12 @@ pub(crate) fn image_pixels(bytes: &[u8]) -> Option<u64> {
 
 /// Heap an image costs at its peak at 1/`div` of its size, from its header: the raster's
 /// (`IMAGE_PIXEL`), or a JPEG or WebP decode's with its encoded bytes if that is more (a
-/// progressive JPEG without chroma subsampling, a lossy WebP with alpha, an animated WebP).
-/// PNG and GIF decode below the raster peak (7 B per pixel); they and WebP only at full size.
+/// progressive JPEG without chroma subsampling, a WebP with alpha, a lossless or animated WebP
+/// decoded whole and shrunk). PNG and GIF decode below the raster peak (7 B per pixel), and
+/// only at full size.
 fn image_cost_at(bytes: &[u8], div: u32, limits: &Limits) -> Option<usize> {
     if let Some(h) = webp::header_within(bytes, limits.image_pixels) {
-        let px = usize::try_from(h.pixels()).unwrap_or(usize::MAX);
-        let raster = IMAGE_PIXEL.saturating_mul(px);
-        return Some(raster.max(bytes.len().saturating_add(h.decode_peak())));
+        return Some(webp_cost(bytes.len(), &h, div));
     }
     let Some(h) = jpeg::header(bytes) else {
         return Some(IMAGE_PIXEL * image_pixels(bytes)? as usize);
@@ -765,9 +764,23 @@ fn image_cost_at(bytes: &[u8], div: u32, limits: &Limits) -> Option<usize> {
     Some(raster.max(bytes.len() + h.decode_peak(div)))
 }
 
+fn webp_cost(len: usize, h: &webp::Header, div: u32) -> usize {
+    let (w, ht) = h.scaled(div);
+    let px = usize::try_from(u64::from(w) * u64::from(ht)).unwrap_or(usize::MAX);
+    IMAGE_PIXEL
+        .saturating_mul(px)
+        .max(len.saturating_add(h.decode_peak(div)))
+}
+
 /// What an image delivered at its smallest scale under the pixel cap costs, ignoring the room
 /// left: the cut's reserve for the images it holds.
 pub(super) fn image_cost(bytes: &[u8], limits: &Limits) -> Option<usize> {
+    if let Some(h) = webp::header_within(bytes, limits.image_pixels) {
+        let div = SCALES
+            .into_iter()
+            .find(|&d| h.held_pixels(d) <= limits.image_pixels);
+        return Some(webp_cost(bytes.len(), &h, div.unwrap_or(8)));
+    }
     let Some(h) = jpeg::header(bytes) else {
         return image_cost_at(bytes, 1, limits);
     };
@@ -778,13 +791,11 @@ pub(super) fn image_cost(bytes: &[u8], limits: &Limits) -> Option<usize> {
     image_cost_at(bytes, div.unwrap_or(8), limits)
 }
 
-/// The JPEG divisors, largest picture first.
+/// The JPEG and WebP divisors, largest picture first.
 const SCALES: [u32; 4] = [1, 2, 4, 8];
 
-/// How an image is delivered: the JPEG divisor (1 for anything else) and its cost, or `None`
-/// for a placeholder. A JPEG that fits at full size is decoded in full; one that does not
-/// (pixel cap or `room` in the ledger) is decoded at the largest of 1/2, 1/4 and 1/8 that
-/// fits, but no larger than a `panel_width`-wide display needs.
+/// How an image is delivered: the divisor (1 for PNG and GIF) and its cost, or `None` for a
+/// placeholder.
 pub(crate) fn image_plan(
     bytes: &[u8],
     limits: &Limits,
@@ -793,6 +804,13 @@ pub(crate) fn image_plan(
 ) -> Option<(u32, usize)> {
     if bytes.len() > limits.image_bytes {
         return None;
+    }
+    if let Some(h) = webp::header_within(bytes, limits.image_pixels) {
+        let fits = |div: u32| {
+            let cost = webp_cost(bytes.len(), &h, div);
+            (h.held_pixels(div) <= limits.image_pixels && cost <= room).then_some(cost)
+        };
+        return pick_scale(fits, |d| h.scaled(d).0, panel_width);
     }
     let header = jpeg::header(bytes);
     let fits = |div: u32| -> Option<usize> {
@@ -803,16 +821,29 @@ pub(crate) fn image_plan(
         };
         (px <= limits.image_pixels && cost <= room).then_some(cost)
     };
+    match header {
+        Some(h) => pick_scale(fits, |d| h.scaled(d).0, panel_width),
+        None => fits(1).map(|cost| (1, cost)),
+    }
+}
+
+/// The scale of an image that decodes at 1/2, 1/4 and 1/8, given whether it `fits` at each
+/// (its cost) and its `width` there: full size if it fits; else the largest of the others that
+/// fits, but no larger than a `panel_width`-wide display needs.
+fn pick_scale(
+    fits: impl Fn(u32) -> Option<usize>,
+    width: impl Fn(u32) -> u32,
+    panel_width: u16,
+) -> Option<(u32, usize)> {
     if let Some(cost) = fits(1) {
         return Some((1, cost));
     }
-    let header = header?;
     let div = SCALES[1..].iter().copied().find(|&d| fits(d).is_some())?;
     // Not more detail than the panel can show across its width.
     let needed = SCALES[1..]
         .iter()
         .copied()
-        .rfind(|&d| header.scaled(d).0 >= u32::from(panel_width))
+        .rfind(|&d| width(d) >= u32::from(panel_width))
         .unwrap_or(1);
     let div = div.max(needed);
     Some((div, fits(div)?))
