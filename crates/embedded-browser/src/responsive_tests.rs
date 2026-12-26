@@ -160,17 +160,19 @@ fn a_smaller_candidate_after_a_larger_one_is_its_own_entry() {
 
 #[test]
 fn no_decoded_pixels_are_stored() {
-    // A JPEG over the pixel cap (decoded at 1/2), a PNG Blitz decodes, a srcset candidate at
-    // 2x and the same page again at 1x: every blob written is an entry's header or, byte for
+    // A JPEG over the pixel cap (decoded at 1/2), a PNG Blitz decodes, a PNG over the cap
+    // (decoded at 1/2 by rows), a srcset candidate at 2x and the same page again at 1x: every blob written is an entry's header or, byte for
     // byte, a body the network served. Decoded or scaled pixels never reach the store.
     let photo = std::fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testpages/jpeg/photo-progressive.jpg"),
     )
     .unwrap();
     let html = "<body><img src='http://t/photo.jpg'><img src='http://t/s.png' \
-                srcset='http://t/b.png 2x'><img src='http://t/flat.png'>";
+                srcset='http://t/b.png 2x'><img src='http://t/flat.png'>\
+                <img src='http://t/big.png'>";
     let images = [
         ("photo.jpg", photo),
+        ("big.png", png(1200, 1000)),
         ("s.png", png(20, 10)),
         ("b.png", png(40, 20)),
         ("flat.png", png(8, 8)),
@@ -183,7 +185,7 @@ fn no_decoded_pixels_are_stored() {
     let mut b = open(config(1.0), net(html, &images), store);
     // The 1280 px photo is shown at 1/2 (over the 1 MP cap): a reduced decode ran.
     let shown: Vec<Option<u32>> = imgs(&mut b).iter().map(|i| i.1).collect();
-    assert_eq!(shown, [Some(640), Some(20), Some(8)]);
+    assert_eq!(shown, [Some(640), Some(20), Some(8), Some(600)]);
     let store = std::mem::take(b.store_mut());
     let bodies: Vec<&Vec<u8>> = store
         .puts
@@ -191,13 +193,42 @@ fn no_decoded_pixels_are_stored() {
         .filter(|(k, _)| k.ends_with(".b"))
         .map(|(_, v)| v)
         .collect();
-    assert_eq!(bodies.len(), 5, "the page and four images");
+    assert_eq!(bodies.len(), 6, "the page and five images");
     for (key, value) in &store.puts {
         let is_head = key.ends_with(".h") && value.starts_with(b"EBC");
         assert!(
             is_head || served.contains(value),
             "{key}: {} bytes that the network never served",
             value.len()
+        );
+    }
+}
+
+#[test]
+fn a_cached_image_is_reduced_for_each_load() {
+    // A PNG over the pixel cap is cached as served, then shown from the store under a tighter
+    // cap: decoded again from the bytes, at the scale that load needs, never another load's
+    // pixels. Only the encoded body is ever written.
+    let big = png(1200, 1000);
+    let html = "<body><img src='http://t/big.png'>";
+    let images = [("big.png", big.clone())];
+    let mut b = open(config(1.0), net(html, &images), RecStore::default());
+    assert_eq!(requested(&b), ["big.png"]);
+    assert_eq!(imgs(&mut b)[0].1, Some(600));
+    let store = std::mem::take(b.store_mut());
+    let mut tight = config(1.0);
+    tight.limits.image_pixels = 100_000;
+    let mut b = open(tight, net(html, &images), store);
+    assert_eq!(requested(&b), Vec::<String>::new(), "served from the store");
+    assert_eq!(imgs(&mut b)[0].1, Some(300));
+    let store = std::mem::take(b.store_mut());
+    let mut b = open(config(1.0), net(html, &images), store);
+    assert_eq!(imgs(&mut b)[0].1, Some(600));
+    let store = std::mem::take(b.store_mut());
+    for (key, value) in store.puts.iter().filter(|(k, _)| k.ends_with(".b")) {
+        assert!(
+            value == &big || value == html.as_bytes(),
+            "{key}: not a served body"
         );
     }
 }

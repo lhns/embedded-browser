@@ -14,6 +14,7 @@
 
 use std::io::Cursor;
 
+use crate::shrink::Shrink;
 use crate::webp_lossless;
 
 /// What the chunks say, enough to bound the decode's memory.
@@ -418,25 +419,37 @@ pub(crate) fn decode_scaled(bytes: &[u8], header: &Header, div: u32) -> Result<V
         if div == 1 {
             return Ok(full);
         }
-        let mut shrink = Shrink::new(header, div);
+        let mut shrink =
+            Shrink::new(header.width, header.height, div).map_err(|e| format!("WebP: {e}"))?;
         full.chunks_exact(4 * header.width as usize)
-            .for_each(|row| shrink.row(row, 4));
-        return Ok(shrink.out);
+            .for_each(|row| push(&mut shrink, row, 4));
+        return shrink
+            .finish()
+            .map(|(_, rgba)| rgba)
+            .map_err(|e| format!("WebP: {e}"));
     }
     let mut decoder = decoder(bytes, header)?;
     let bpp = if header.alpha { 4 } else { 3 };
-    let mut shrink = Shrink::new(header, div);
+    let mut shrink =
+        Shrink::new(header.width, header.height, div).map_err(|e| format!("WebP: {e}"))?;
     decoder
         .read_image_rows(|_, rows| {
             rows.chunks_exact(bpp * header.width as usize)
-                .for_each(|row| shrink.row(row, bpp));
+                .for_each(|row| push(&mut shrink, row, bpp));
         })
         .map_err(|e| format!("WebP: {e}"))?;
-    let (w, h) = header.scaled(div);
-    if shrink.out.len() != 4 * w as usize * h as usize {
-        return Err("WebP: rows missing".into());
-    }
-    Ok(shrink.out)
+    shrink
+        .finish()
+        .map(|(_, rgba)| rgba)
+        .map_err(|_| "WebP: rows missing".into())
+}
+
+/// One row of RGB (`bpp` 3) or RGBA (4) pixels into the box filter.
+fn push(shrink: &mut Shrink, row: &[u8], bpp: usize) {
+    shrink.push(|x| {
+        let p = &row[bpp * x..bpp * x + bpp];
+        [p[0], p[1], p[2], if bpp == 4 { p[3] } else { 255 }]
+    });
 }
 
 /// The decoder, once its view of the file agrees with our header.
@@ -472,82 +485,4 @@ fn decode(bytes: &[u8], header: &Header) -> Result<Vec<u8>, String> {
         }
     }
     Ok(out)
-}
-
-/// A box filter that shrinks RGB or RGBA rows by `div` as they come, into RGBA: each output
-/// pixel is the mean of its `div` x `div` block (cut at the right and bottom edges), its colour
-/// weighted by alpha so that transparent pixels lend none. Holds the output and one row of sums.
-// TODO: the PNG row-wise decode (branch png-gif-scaled) brings a box filter too; keep one.
-struct Shrink {
-    width: usize,
-    height: usize,
-    div: usize,
-    /// Source rows taken so far.
-    y: usize,
-    /// Per output pixel of the current output row: colour times alpha, and alpha.
-    sums: Vec<u32>,
-    out: Vec<u8>,
-}
-
-impl Shrink {
-    fn new(header: &Header, div: u32) -> Self {
-        let (w, h) = header.scaled(div);
-        Self {
-            width: header.width as usize,
-            height: header.height as usize,
-            div: div as usize,
-            y: 0,
-            sums: vec![0; 4 * w as usize],
-            out: Vec::with_capacity(4 * w as usize * h as usize),
-        }
-    }
-
-    /// The next source row, of `bpp` bytes per pixel (3 or 4). Rows past the height are dropped.
-    fn row(&mut self, row: &[u8], bpp: usize) {
-        if self.y == self.height {
-            return;
-        }
-        let row = &row[..bpp * self.width];
-        if self.div == 1 {
-            // Full size: a copy.
-            self.y += 1;
-            if bpp == 4 {
-                self.out.extend_from_slice(row);
-            } else {
-                for p in row.chunks_exact(3) {
-                    self.out.extend_from_slice(&[p[0], p[1], p[2], 255]);
-                }
-            }
-            return;
-        }
-        // One output pixel's block of the row at a time: no division per pixel.
-        for (block, s) in row
-            .chunks(bpp * self.div)
-            .zip(self.sums.chunks_exact_mut(4))
-        {
-            for p in block.chunks_exact(bpp) {
-                let a = if bpp == 4 { u32::from(p[3]) } else { 255 };
-                s[0] += u32::from(p[0]) * a;
-                s[1] += u32::from(p[1]) * a;
-                s[2] += u32::from(p[2]) * a;
-                s[3] += a;
-            }
-        }
-        self.y += 1;
-        if self.y.is_multiple_of(self.div) || self.y == self.height {
-            let rows = (self.y - 1) % self.div + 1;
-            for (ox, s) in self.sums.chunks_exact_mut(4).enumerate() {
-                let n = (rows * self.div.min(self.width - ox * self.div)) as u32;
-                let a = s[3];
-                let colour = |c: u32| (c + a / 2).checked_div(a).map_or(0, |v| v as u8);
-                self.out.extend([
-                    colour(s[0]),
-                    colour(s[1]),
-                    colour(s[2]),
-                    ((a + n / 2) / n) as u8,
-                ]);
-                s.fill(0);
-            }
-        }
-    }
 }
