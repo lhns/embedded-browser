@@ -220,6 +220,7 @@ impl DomState {
             return;
         }
         if let Some(o) = self.cssom.remove(&id) {
+            self.frees += 1;
             self.cssom_bytes = self.cssom_bytes.saturating_sub(o.bytes);
         }
     }
@@ -295,6 +296,7 @@ impl DomState {
         if let Some(o) = self.cssom.get_mut(&id) {
             let before = o.bytes;
             o.deleted(parent, index);
+            self.frees += 1;
             self.cssom_bytes = (self.cssom_bytes + o.bytes).saturating_sub(before);
         }
     }
@@ -319,6 +321,7 @@ impl DomState {
     /// The recount's part: owners that lost their sheet or got another go, and the total is
     /// what the rest hold.
     pub fn cssom_recount(&mut self, doc: &BaseDocument) {
+        self.frees += 1;
         self.cssom.retain(|&id, _| doc.node_has_stylesheet(id));
         let owners: Vec<NodeId> = self.cssom.keys().copied().collect();
         for id in owners {

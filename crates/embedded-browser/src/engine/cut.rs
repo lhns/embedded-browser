@@ -292,6 +292,7 @@ impl Engine {
         };
         st.bound.reset(fonts, glyphs);
         st.settled_at = st.changes;
+        st.frees += 1;
         if first {
             cut.styled = true;
             for (url, handler, response, guard) in std::mem::take(&mut self.held) {
