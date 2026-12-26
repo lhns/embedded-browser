@@ -245,6 +245,59 @@ fn fetch_resolves_responses_and_rejects_failures() {
 }
 
 #[test]
+fn a_response_body_is_a_stream_of_64_kib_chunks() {
+    // 150 000 bytes: two full chunks and a rest.
+    let body: Vec<u8> = (0..150_000u32).map(|i| (i % 251) as u8).collect();
+    let mut p = Page::open(
+        &script(
+            "fetch('/big').then(async r => {
+               const b = r.body;
+               console.log('same', b === r.body, b instanceof ReadableStream, r.bodyUsed, b.locked);
+               const rd = b.getReader();
+               const sizes = []; let sum = 0, n = 0;
+               for (;;) {
+                 const x = await rd.read();
+                 if (x.done) break;
+                 sizes.push(x.value.length); for (const v of x.value) { sum += v; n++; }
+               }
+               console.log('chunks', sizes.join(), n, sum, r.bodyUsed);
+               const again = await r.text().catch(e => e.name);
+               console.log('text after', again);
+             });
+             fetch('/big').then(async r => {
+               const rd = r.body.getReader();
+               console.log('used after getReader', r.bodyUsed);
+               console.log('text locked', await r.text().catch(e => e.name));
+               const r2 = await fetch('/big');
+               const t = await r2.text();
+               console.log('text', t.length, r2.bodyUsed, r2.body.locked, (() => { try { r2.body.getReader() } catch (e) { return e.name } })());
+               const r3 = await fetch('/big');
+               console.log('untouched', r3.bodyUsed, (await r3.arrayBuffer()).byteLength, r3.bodyUsed);
+               const r4 = await fetch('/big');
+               await r4.body.cancel();
+               console.log('cancelled', r4.bodyUsed, await r4.text().catch(e => e.name));
+             });
+             fetch('/none').then(r => console.log('204 body', r.body, r.status));",
+        ),
+        |n| {
+            n.page("http://dev.local/big", 200, &[], &body)
+                .page("http://dev.local/none", 204, &[], b"");
+        },
+    );
+    p.settle();
+    let sum: u64 = body.iter().map(|&b| u64::from(b)).sum();
+    p.expect("same true true false false");
+    p.expect(&format!("chunks 65536,65536,18928 150000 {sum} true"));
+    p.expect("text after TypeError");
+    p.expect("used after getReader false");
+    p.expect("text locked TypeError");
+    p.expect("text 150000 true true TypeError");
+    p.expect("untouched false 150000 true");
+    p.expect("cancelled true TypeError");
+    p.expect("204 body null 204");
+}
+
+#[test]
 fn fetch_can_be_aborted() {
     let p = Page::open(
         &script(
