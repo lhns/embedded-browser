@@ -14,7 +14,7 @@
 
 use std::rc::Rc;
 
-use embedded_browser::{Dom, DomRect, JsMeter, NodeKind};
+use embedded_browser::{Dom, DomRect, JsMeter, NodeHandle, NodeKind};
 use rquickjs::{Class, Ctx, Exception, Function, Object, Persistent, Value};
 
 type Result<T, E = rquickjs::Error> = std::result::Result<T, E>;
@@ -201,6 +201,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     // ---- Node ----
     Member::get(On::WinNode, c"baseURI", Read::Js(base_uri)),
+    Member::get(On::WinNode, c"nodeName", Read::Str(node_name)),
     Member::call(On::WinNode, c"isEqualNode", 1, is_equal_node),
     Member::get(
         On::WinNode,
@@ -303,6 +304,11 @@ pub(crate) const MEMBERS: &[Member] = &[
         c"scrollBy",
         0,
         Method::Stub("Element.scrollBy", Stub::Undefined),
+    ),
+    Member::get(
+        On::WinElement,
+        c"localName",
+        Read::Str(|d, n| d.tag(n).unwrap_or_default()),
     ),
     Member::get(
         On::WinElement,
@@ -441,6 +447,17 @@ fn document_value<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>>
 
 fn zero<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
     Ok(Value::new_int(ctx.clone(), 0))
+}
+
+fn node_name(d: &dyn Dom, n: NodeHandle) -> String {
+    match d.kind(n) {
+        Some(NodeKind::Element) => d.tag(n).unwrap_or_default().to_ascii_uppercase(),
+        Some(NodeKind::Text) => "#text".into(),
+        Some(NodeKind::Comment) => "#comment".into(),
+        Some(NodeKind::Document) => "#document".into(),
+        Some(NodeKind::Fragment) => "#document-fragment".into(),
+        _ => String::new(),
+    }
 }
 
 fn null<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {

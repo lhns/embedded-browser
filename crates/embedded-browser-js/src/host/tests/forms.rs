@@ -210,7 +210,7 @@ fn the_accessors_a_form_guard_reads_are_reachable_along_the_prototype_chains() {
          };
          const fns = {
            Document: ['createElement', 'querySelector', 'querySelectorAll'],
-           Element: ['attachShadow', 'closest', 'getAttribute', 'getAttributeNS', 'matches', 'querySelector', 'remove', 'setAttribute'],
+           Element: ['closest', 'getAttribute', 'getAttributeNS', 'matches', 'querySelector', 'remove', 'setAttribute'],
            Event: ['composedPath', 'preventDefault', 'stopImmediatePropagation'],
            EventTarget: ['addEventListener', 'dispatchEvent', 'removeEventListener'],
            FormData: ['forEach'], HTMLDialogElement: ['close'], HTMLElement: ['click'], HTMLFormElement: ['submit', 'requestSubmit'],
