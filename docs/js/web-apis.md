@@ -49,7 +49,7 @@ MediaWiki's loader catches and logs (`Exception in module-execute`) counts as an
 | The Guardian | `document.cookie` | cookie | no | no | cross-origin `fetch` refused (ADR 0011); not idle |
 | CNN | `document.cookie` | cookie | no | no | an inline script's call; not idle |
 | yr.no | `screen` | `screen` | no | no | no error; React does not attach (not found) |
-| allbirds.com | `fetch` past 16 requests in flight | | no | no | the request cap (by design), an inline script's `submitter` |
+| allbirds.com | `fetch` past 16 requests in flight | | no | no | the request cap (by design); Shopify's first inline script (`submitter` and the accessors around it) runs until its link guard reads `Range.prototype` (`Range is not defined`: no Range exists, by design); next: Vue's template compile hits the callback budget (`interrupted`) |
 | **Works** | | | **1 / 21** | **8 / 21** | |
 
 Ranked by the sites each blocked first (a site can count twice when two blockers came in
@@ -158,7 +158,45 @@ unloaded; they are real now too (below).
 - **`performance`:** `mark`, `measure` (marks, numbers, an options object, and the Navigation
   Timing names, which all read as the time origin), `getEntries`, `getEntriesByName`,
   `getEntriesByType`, `clearMarks`, `clearMeasures`.
-- **Events:** `initEvent`, `initCustomEvent`.
+- **Events:** `initEvent`, `initCustomEvent`; `cancelBubble`; `MouseEvent`'s `button`, `ctrlKey`,
+  `metaKey`, `shiftKey`, `altKey` are accessors on the prototype (they were own properties);
+  without `js-shadow-dom`, `composed` is `false` and `composedPath()` is empty.
+- **Forms** (`host/form.rs`): `form.submit()` queues the form's navigation (the core's
+  `Dom::submit_form`, GET with the query or POST, performed after the script entry that
+  asked, like a click's); no event, no validation. `form.requestSubmit(submitter?)` checks the
+  submitter (a `<button>` that is not `type=reset|button`, or `<input type=submit|image>`:
+  else `TypeError`; owned by another form: `NotFoundError`), fires a bubbling, cancelable
+  `SubmitEvent` `submit` (`submitter` or `null`) and submits unless it was prevented. A
+  `requestSubmit` from inside that form's own `submit` handlers does nothing (the spec's
+  "firing submission events" flag, `DomState::submitting`, at most one entry per nested form);
+  the same for a `submit` the core fires (a tap on a button, Enter). A script's form
+  navigation (`submit()`, `requestSubmit()`, `click()` on a submit button) has the page as its
+  initiator, like `location.href`: a public page cannot reach a private address that way, and
+  SameSite cookies follow the page. The core keeps one queued navigation and the newest
+  wins: `form.submit(); location.href = x` ends at `x`, the reverse at the form's.
+  A form outside the document does not submit. Constraint validation is not modelled
+  (`checkValidity` is a stub that says true), so `requestSubmit` never stops on an invalid
+  control. `SubmitEvent.prototype.submitter` is an accessor; events the core fires carry its
+  `DomEvent::submitter` (the clicked submit button, or the default button of an Enter; `null`
+  when the form has none), and `new SubmitEvent('submit', { submitter })` takes the init
+  dictionary (a non-element is a `TypeError`). `el.click()` fires `click`, then submits for a
+  submit button or navigates for a link without a foreign `target`; checkboxes do not toggle.
+  On a disabled `button`, `input`, `select` or `textarea` (its own `disabled`, or inside a
+  disabled `<fieldset>` and outside its first `<legend>`) it does nothing; a `click()` of an
+  element inside its own click event does nothing (`DomState::clicking`, the spec's "click in
+  progress flag").
+  The Blitz fork leaves an `<input type=submit>`'s own name and value out of the entry list,
+  even as the submitter (a `<button>`'s is in).
+- **Names a link and form guard script reads off prototypes** (Shopify's, on allbirds.com):
+  `Document.URL`, `Element.getAttributeNS`, `File.prototype.name` (`""`), `NodeList`
+  (`length`, `item`, for the arrays the host returns; they are not `instanceof NodeList`; kept
+  because that script reads `NodeList.prototype` unguarded),
+  `HTMLInputElement.files` (null), `document.implementation.createDocument` (an `<html>` tree,
+  as `createHTMLDocument`). There is no `Range` global (no `createRange` either: a name
+  that cannot be made would fool feature detection), so that script's `Range.prototype`
+  reads throw. Without the shadow shim
+  `Element.shadowRoot`, `assignedSlot` (also on `Text`), `ShadowRoot.host` and `mode` exist as
+  null and empty accessors.
 - **Script order:** the page's classic scripts run first in tree order, then the deferred
   ones (modules, and `src` scripts with `defer` and without `async`: `async` wins) in tree
   order, with and without `js-modules`.
@@ -193,6 +231,8 @@ which the page budget already meters. What the host keeps outside it is charged 
 | an observation (`IntersectionObserver`, `ResizeObserver`) | 2 x its entry | 512 |
 | an observer with observations | 2 x its entry | one per observation at most |
 | a `MediaQueryList` kept for `change` | its handle | 32 |
+| a form whose `submit` event is firing: 8 bytes, not metered | removed when the event ends | the JS stack's depth (tested at 6 nested forms; deeper nesting ends in a stack error) |
+| an element whose `click()` is running: 8 bytes, not metered | removed when the click ends | the JS stack's depth |
 
 Performance entries live in the JS heap (256 at most). An observer with nothing to observe is
 only its JS object: the page may collect it.

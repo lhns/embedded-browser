@@ -505,6 +505,12 @@ pub(crate) struct DomState {
     pub(crate) kept: std::cell::RefCell<Vec<Option<Persistent<Value<'static>>>>>,
     /// Stub names logged on this page.
     pub(crate) logged: std::cell::RefCell<Vec<&'static str>>,
+    /// Forms whose `submit` event is being fired (`requestSubmit` inside the handler does
+    /// nothing).
+    pub(crate) submitting: std::cell::RefCell<Vec<NodeHandle>>,
+    /// Elements whose `click()` is running (the "click in progress flag": a `click()` of the
+    /// same element inside its handlers does nothing).
+    pub(crate) clicking: std::cell::RefCell<Vec<NodeHandle>>,
     /// `document.readyState`: 0 loading, 1 interactive, 2 complete.
     pub(crate) ready: std::cell::Cell<u8>,
     /// A shadow root or a constructed sheet exists on the page (`shadow.rs`).
@@ -537,6 +543,8 @@ impl DomState {
         drop((document, window, protos, kept));
         self.roots.take();
         self.logged.take();
+        self.submitting.take();
+        self.clicking.take();
         #[cfg(feature = "js-shadow-dom")]
         {
             self.sheets_dead.take();

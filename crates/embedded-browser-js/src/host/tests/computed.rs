@@ -480,10 +480,15 @@ fn a_cascade_made_on_demand_is_kept_by_its_object_until_a_write_and_is_counted()
     );
     assert_eq!(out, ["rgb(255, 0, 0) rgb(255, 0, 0)"], "{:?}", p.lines());
     assert_eq!(style_cascades() - c1, 1, "{:?}", p.lines());
-    // The bytes go with the objects.
+    // The bytes go with the objects. Measured from here: the write's script grew the heap by a
+    // few KB of its own, which hid the release when compared with the reading before it.
+    let used_w = p.b.host().meter().expect("a page").used();
     p.run("window.cs = null; window.after = null");
     p.b.host_mut().gc();
     p.advance(10_001);
     let used2 = p.b.host().meter().expect("a page").used();
-    assert!(used2 + 2 * 2048 <= used1, "{used0} {used1} {used2}");
+    assert!(
+        used2 + 2 * 2048 <= used_w,
+        "{used0} {used1} {used_w} {used2}"
+    );
 }

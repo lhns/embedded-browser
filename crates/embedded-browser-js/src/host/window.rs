@@ -14,7 +14,7 @@
 
 use std::rc::Rc;
 
-use embedded_browser::{Dom, DomRect, JsMeter, NodeKind};
+use embedded_browser::{Dom, DomRect, JsMeter, NodeHandle, NodeKind};
 use rquickjs::{Class, Ctx, Exception, Function, Object, Persistent, Value};
 
 type Result<T, E = rquickjs::Error> = std::result::Result<T, E>;
@@ -183,6 +183,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     // Navigations do not record where they came from.
     Member::get(On::WinDocument, c"referrer", Read::Js(empty)),
+    Member::get(On::WinDocument, c"URL", Read::Js(super::web::href)),
     Member::get(On::WinDocument, c"defaultView", Read::Js(global)),
     Member::get(On::WinDocument, c"visibilityState", Read::Js(visible)),
     Member::get(On::WinDocument, c"hidden", Read::Js(no)),
@@ -200,6 +201,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     // ---- Node ----
     Member::get(On::WinNode, c"baseURI", Read::Js(base_uri)),
+    Member::get(On::WinNode, c"nodeName", Read::Str(node_name)),
     Member::call(On::WinNode, c"isEqualNode", 1, is_equal_node),
     Member::get(
         On::WinNode,
@@ -305,6 +307,11 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     Member::get(
         On::WinElement,
+        c"localName",
+        Read::Str(|d, n| d.tag(n).unwrap_or_default()),
+    ),
+    Member::get(
+        On::WinElement,
         c"previousElementSibling",
         Read::Node(|d, n| super::dom_api::element_sibling(d, n, false)),
     ),
@@ -316,6 +323,8 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     // ---- DOMImplementation and the documents it makes ----
     Member::call(On::DomImpl, c"createHTMLDocument", 0, create_html_document),
+    // An empty XML document is an empty `<html>` tree here, as `createHTMLDocument`'s.
+    Member::call(On::DomImpl, c"createDocument", 0, create_html_document),
     Member::call(On::DomImpl, c"hasFeature", 0, |c, _, _| {
         Ok(Value::new_bool(c.clone(), true))
     }),
@@ -349,6 +358,23 @@ pub(crate) const MEMBERS: &[Member] = &[
         c"previousElementSibling",
         Read::Node(|d, n| super::dom_api::element_sibling(d, n, false)),
     ),
+    // ---- `composed` and `composedPath` without the engine's shadow DOM: events never leave a
+    // shadow root there, none exists ----
+    #[cfg(not(feature = "js-shadow-dom"))]
+    Member::get(On::NoShadowEvent, c"composed", Read::Js(no)),
+    #[cfg(not(feature = "js-shadow-dom"))]
+    Member::call(On::NoShadowEvent, c"composedPath", 0, empty_path),
+    // ---- shadow DOM names without the shim: no roots exist, the accessors say so ----
+    #[cfg(not(feature = "js-shadow-shim"))]
+    Member::get(On::NoShadowEl, c"shadowRoot", Read::Js(null)),
+    #[cfg(not(feature = "js-shadow-shim"))]
+    Member::get(On::NoShadowEl, c"assignedSlot", Read::Js(null)),
+    #[cfg(not(feature = "js-shadow-shim"))]
+    Member::get(On::NoShadowText, c"assignedSlot", Read::Js(null)),
+    #[cfg(not(feature = "js-shadow-shim"))]
+    Member::get(On::NoShadowRoot, c"host", Read::Js(null)),
+    #[cfg(not(feature = "js-shadow-shim"))]
+    Member::get(On::NoShadowRoot, c"mode", Read::Js(empty)),
 ];
 
 /// Installs the rows, `screen` and the `MediaQueryList` prototype.
@@ -363,6 +389,14 @@ pub(crate) fn install(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
         &node::proto(ctx, s, If::CharacterData)?,
         On::WinCharData,
     )?;
+    #[cfg(not(feature = "js-shadow-dom"))]
+    table::install(ctx, &node::proto(ctx, s, If::Event)?, On::NoShadowEvent)?;
+    #[cfg(not(feature = "js-shadow-shim"))]
+    {
+        table::install(ctx, &node::proto(ctx, s, If::Element)?, On::NoShadowEl)?;
+        table::install(ctx, &node::proto(ctx, s, If::Text)?, On::NoShadowText)?;
+        table::install(ctx, &node::proto(ctx, s, If::ShadowRoot)?, On::NoShadowRoot)?;
+    }
     let screen = Object::new(ctx.clone())?;
     table::install(ctx, &screen, On::Screen)?;
     g.set("screen", screen)?;
@@ -386,6 +420,26 @@ fn view<'js>(ctx: &Ctx<'js>, f: fn(&DomRect) -> f32) -> Result<Value<'js>> {
 
 fn global<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
     Ok(ctx.globals().into_value())
+}
+
+#[cfg(not(feature = "js-shadow-dom"))]
+fn empty_path<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    _args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    Ok(rquickjs::Array::new(ctx.clone())?.into_value())
+}
+
+fn node_name(d: &dyn Dom, n: NodeHandle) -> String {
+    match d.kind(n) {
+        Some(NodeKind::Element) => d.tag(n).unwrap_or_default().to_ascii_uppercase(),
+        Some(NodeKind::Text) => "#text".into(),
+        Some(NodeKind::Comment) => "#comment".into(),
+        Some(NodeKind::Document) => "#document".into(),
+        Some(NodeKind::Fragment) => "#document-fragment".into(),
+        _ => String::new(),
+    }
 }
 
 fn null<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
