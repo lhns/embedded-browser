@@ -1,6 +1,7 @@
 //! Page and DOM state: the host's streams, script slots, the charge and room, and the recount.
 
 use super::*;
+use crate::script::Mutation;
 
 /// The host's open streams with their kind (`true`: a WebSocket). A handful at most, so a list
 /// (smaller than a hash map).
@@ -107,6 +108,10 @@ impl JsPage {
     }
 }
 
+/// Most records the facade keeps for the host to take, and the most bytes of old values in them.
+const MAX_MUTATIONS: usize = 16_384;
+const MAX_MUTATION_BYTES: usize = 1 << 20;
+
 /// What the facade keeps between calls.
 #[derive(Default)]
 pub(crate) struct DomState {
@@ -198,6 +203,14 @@ pub(crate) struct DomState {
     pub cascade_refused: usize,
     /// Writes the facade refused on this page, for the log (see [`Refusals`]).
     pub refusals: std::cell::RefCell<Refusals>,
+    /// Whether writes are recorded for `MutationObserver` (`Dom::record_mutations`), and the
+    /// records the host has not taken yet. Drained after each bound call, so this holds one
+    /// call's records; the caps bound a page that writes without the host draining.
+    pub recording: bool,
+    pub mutations: Vec<Mutation>,
+    /// Bytes of old values in `mutations`, and the records dropped at a cap since the last take.
+    pub mutation_bytes: usize,
+    pub mutations_dropped: usize,
 }
 
 /// A constructed stylesheet the host holds: the facade's handle, the engine's id and what it
@@ -345,6 +358,24 @@ impl DomState {
     pub fn touch(&mut self) {
         self.mutated = true;
         self.invalidate_style();
+    }
+
+    /// Logs a change for `MutationObserver`, unless the log is at its cap.
+    pub fn record(&mut self, m: Mutation) {
+        let bytes = match &m {
+            Mutation::Attributes {
+                name, old_value, ..
+            } => name.len() + old_value.as_ref().map_or(0, String::len),
+            Mutation::CharacterData { old_value, .. } => old_value.len(),
+            Mutation::ChildList { .. } => 0,
+        };
+        if self.mutations.len() >= MAX_MUTATIONS || self.mutation_bytes + bytes > MAX_MUTATION_BYTES
+        {
+            self.mutations_dropped += 1;
+            return;
+        }
+        self.mutation_bytes += bytes;
+        self.mutations.push(m);
     }
 
     pub(super) fn note_slot(&mut self, id: NodeId) {

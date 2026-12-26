@@ -186,12 +186,13 @@ impl Member {
 
 /// Every row: the base list, then the network's, phase 3's and the web-component features'
 /// (empty without them). A row's index is its `magic`.
-const LISTS: [&[Member]; 10] = [
+const LISTS: [&[Member]; 11] = [
     MEMBERS,
     net::MEMBERS,
     web::MEMBERS,
     super::window::MEMBERS,
     super::observe::MEMBERS,
+    super::mutation::MEMBERS,
     super::encoding::MEMBERS,
     wc::CUSTOM,
     wc::TRAVERSAL,
@@ -624,7 +625,9 @@ pub(crate) fn retrying<T>(
         #[cfg(test)]
         COLLECTIONS.with(|r| r.set(r.get() + 1));
     }
-    // The detached trees whose wrappers are gone give their charge back.
+    // The detached trees whose wrappers are gone give their charge back (after the records
+    // of this call's changes named theirs).
+    super::mutation::settle(ctx, &s);
     bind::sweep_now(ctx);
     #[cfg(test)]
     RETRIES.with(|r| r.set(r.get() + 1));
