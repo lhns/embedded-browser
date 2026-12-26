@@ -292,7 +292,7 @@ fn observe_call<'js>(
     // At the cap or short of room: the registrations of targets nothing references go first
     // (a collection frees the cycles through callbacks, the sweep drops the registrations).
     if s.mutations.borrow().regs >= MAX_REGISTRATIONS || !s.meter.fits(bytes) {
-        table::collect_paced(ctx, &s);
+        let _ = table::collect_paced(ctx, &s);
         bind::sweep_now(ctx);
     }
     let mut m = s.mutations.borrow_mut();
