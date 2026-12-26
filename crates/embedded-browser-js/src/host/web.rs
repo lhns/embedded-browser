@@ -848,14 +848,17 @@ fn select_at(
     select: NodeHandle,
     index: Option<usize>,
 ) -> std::result::Result<(), DomError> {
-    for (i, o) in select_options(d, select).into_iter().enumerate() {
-        if Some(i) == index {
-            d.set_attr(o, "selected", "")?;
-        } else {
-            d.remove_attr(o, "selected");
+    // Selectedness is not the `selected` attribute, as far as observers go.
+    super::mutation::unrecorded(d, |d| {
+        for (i, o) in select_options(d, select).into_iter().enumerate() {
+            if Some(i) == index {
+                d.set_attr(o, "selected", "")?;
+            } else {
+                d.remove_attr(o, "selected");
+            }
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 pub(crate) fn set_select_value(
@@ -906,7 +909,7 @@ pub(crate) fn set_option_selected(d: &mut dyn Dom, option: NodeHandle, on: bool)
         let at = select_options(d, select).iter().position(|&o| o == option);
         let _ = select_at(d, select, at);
     } else {
-        d.remove_attr(option, "selected");
+        super::mutation::unrecorded(d, |d| d.remove_attr(option, "selected"));
     }
 }
 

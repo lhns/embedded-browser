@@ -333,7 +333,8 @@ pub(crate) fn adopt(ctx: &Ctx, s: &Rc<Shared>, x: NodeHandle, old_root: NodeHand
         }
     }
     if found.is_empty() {
-        if root == x {
+        // With observers it waits for the sweep: a record of the removal may name it.
+        if root == x && !s.mutations.borrow().is_on() {
             bind::cx(ctx, s, |cx| cx.dom.release(x))?;
         }
         return Ok(());

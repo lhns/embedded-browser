@@ -206,7 +206,7 @@ pub(crate) fn attach_shadow<'js>(
         string(ctx, if open { "open" } else { "closed" })?,
     )?;
     let first = cx(ctx, s, |cx| cx.dom.first_child(h))?;
-    api::insert(ctx, s, h, n, first)?;
+    super::mutation::quiet(ctx, s, || api::insert(ctx, s, h, n, first))?;
     table::put(&events::data(ctx, host)?, "sr", root.clone().into_value())?;
     if bind::kept(ctx, s, Keep::ShadowAny)?.is_none() {
         bind::keep(ctx, s, Keep::ShadowAny, Value::new_bool(ctx.clone(), true));
@@ -346,7 +346,7 @@ pub(crate) fn strip(ctx: &Ctx, s: &Rc<Shared>, new: NodeHandle) -> Result<()> {
             .collect()
     })?;
     for c in copies {
-        api::detach(ctx, s, c)?;
+        super::mutation::quiet(ctx, s, || api::detach(ctx, s, c))?;
     }
     Ok(())
 }
@@ -692,7 +692,7 @@ fn acquire<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, css: &str) -> Result<()> {
                 cx.dom.head().or_else(|| cx.dom.document_element())
             })?
             .ok_or_else(|| Exception::throw_internal(ctx, "no head"))?;
-            api::insert(ctx, s, head, n, None)?;
+            super::mutation::quiet(ctx, s, || api::insert(ctx, s, head, n, None))?;
             w
         }
         false => {
@@ -718,7 +718,7 @@ fn release<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, css: &str) -> Result<()> {
         return table::put_item(&e, 0, Value::new_int(ctx.clone(), n));
     }
     if let Some(style) = bind::node_handle(&table::item(&e, 1)?) {
-        api::detach(ctx, s, style)?;
+        super::mutation::quiet(ctx, s, || api::detach(ctx, s, style))?;
     }
     all.remove(css)?;
     Ok(())

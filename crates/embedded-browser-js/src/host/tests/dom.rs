@@ -261,10 +261,6 @@ fn body_onload_and_window_onload_run_at_load() {
 fn unmodelled_apis_are_stubs_that_log_once() {
     let p = Page::open(
         "<p id=p>x</p><script>
-           const o = new MutationObserver(() => {});
-           o.observe(document.body, { childList: true });
-           o.disconnect();
-           new MutationObserver(() => {}).observe(document.body, {});
            const io = new IntersectionObserver(() => {});
            io.observe(document.getElementById('p'));
            console.log(typeof ResizeObserver, matchMedia('(prefers-color-scheme: dark)').matches,
@@ -292,7 +288,6 @@ fn unmodelled_apis_are_stubs_that_log_once() {
     assert_eq!(
         stubs,
         [
-            "js: MutationObserver is not supported (stub)",
             "js: willValidate is not supported (stub)",
             "js: checkValidity is not supported (stub)",
             "js: selectionStart is not supported (stub)",

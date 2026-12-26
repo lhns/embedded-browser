@@ -1,7 +1,7 @@
 //! The [`Dom`] facade over Blitz's `DocumentMutator`, with the parse bounds it applies.
 
 use super::*;
-use crate::script::CssRule;
+use crate::script::{CssRule, Mutation, Mutations};
 
 fn qual(name: &str) -> QualName {
     QualName::new(None, ns!(), LocalName::from(name))
@@ -517,6 +517,46 @@ impl DomFacade<'_> {
             .map_or(0, cost::script_text_unit)
     }
 
+    /// The siblings of `id` in its parent (`None` for a node without one).
+    fn siblings_of(&self, id: NodeId) -> (Option<NodeHandle>, Option<NodeHandle>) {
+        let Some(p) = self.doc.get_node(id).and_then(|n| n.parent) else {
+            return (None, None);
+        };
+        let Some(kids) = self.doc.get_node(p).map(|p| &p.children) else {
+            return (None, None);
+        };
+        let Some(i) = kids.iter().position(|&c| c == id) else {
+            return (None, None);
+        };
+        let at = |j: Option<usize>| j.and_then(|j| kids.get(j)).copied().map(handle);
+        (at(i.checked_sub(1)), at(Some(i + 1)))
+    }
+
+    /// The record of taking `id` out of its parent, made before it goes.
+    fn removal_of(&self, id: NodeId) -> Option<Mutation> {
+        let n = self.doc.get_node(id)?;
+        if n.is_shadow_root() {
+            return None;
+        }
+        let (previous_sibling, next_sibling) = self.siblings_of(id);
+        Some(Mutation::ChildList {
+            target: handle(n.parent?),
+            added: Vec::new(),
+            removed: vec![handle(id)],
+            previous_sibling,
+            next_sibling,
+        })
+    }
+
+    /// The attribute `style` as an observer sees it: the inline style's text if it has
+    /// declarations (the attribute is not rewritten by property writes), else the attribute.
+    fn style_attr(&self, node: NodeHandle) -> Option<String> {
+        match self.style_block(node, |_| ()) {
+            Some(()) => Some(self.style_text(node)),
+            None => self.attr(node, "style"),
+        }
+    }
+
     /// A script element JS created becomes ready to run once it is connected and has a `src`
     /// or text (HTML's "prepare the script element"), once.
     #[cfg(feature = "js-modules")]
@@ -923,6 +963,10 @@ impl Dom for DomFacade<'_> {
             return Ok(());
         }
         let id = id_of(node);
+        let was = self.st.recording.then(|| match name {
+            "style" => self.style_attr(node),
+            _ => self.attr(node, name),
+        });
         let old = self.attr(node, name).map(|v| v.len() + name.len());
         // A new attribute on a detached element may grow its attribute vector, which its
         // charge holds (`cost::detached_cost`); laid-out elements' weights include theirs.
@@ -953,6 +997,13 @@ impl Dom for DomFacade<'_> {
             return Err(e);
         }
         self.doc.mutate().set_attribute(id, qual(name), value);
+        if let Some(old_value) = was {
+            self.st.record(Mutation::Attributes {
+                target: node,
+                name: name.to_owned(),
+                old_value,
+            });
+        }
         self.st.touch();
         #[cfg(feature = "js-modules")]
         if name == "src" {
@@ -967,6 +1018,10 @@ impl Dom for DomFacade<'_> {
         };
         let id = id_of(node);
         let _ = self.charge_written(id, old.len() + name.len(), 0);
+        let old = match (self.st.recording, name) {
+            (true, "style") => self.style_attr(node).unwrap_or(old),
+            _ => old,
+        };
         // Without a `type` an `input` is a text field: its editor lays out after the next
         // check, which counts it; until then the bound holds it (a removal is not refused).
         if self.connected(id) {
@@ -977,6 +1032,13 @@ impl Dom for DomFacade<'_> {
             }
         }
         self.doc.mutate().clear_attribute(id, qual(name));
+        if self.st.recording {
+            self.st.record(Mutation::Attributes {
+                target: node,
+                name: name.to_owned(),
+                old_value: Some(old),
+            });
+        }
         self.st.touch();
     }
 
@@ -1109,6 +1171,10 @@ impl Dom for DomFacade<'_> {
         } else {
             vec![nid]
         };
+        // A node that has a parent leaves it first (a fragment's children leave it unrecorded).
+        let removal = (self.st.recording && nk != Some(NodeKind::Fragment))
+            .then(|| self.removal_of(nid))
+            .flatten();
         let measured: Vec<_> = moving
             .iter()
             .map(|&c| {
@@ -1151,6 +1217,21 @@ impl Dom for DomFacade<'_> {
         for (c, was, cost, written) in measured {
             self.moved(c, was, cost, written);
         }
+        if self.st.recording
+            && let (Some(&first), Some(&last)) = (moving.first(), moving.last())
+        {
+            if let Some(r) = removal {
+                self.st.record(r);
+            }
+            let added = moving.iter().map(|&c| handle(c)).collect();
+            self.st.record(Mutation::ChildList {
+                target: parent,
+                added,
+                removed: Vec::new(),
+                previous_sibling: self.siblings_of(first).0,
+                next_sibling: self.siblings_of(last).1,
+            });
+        }
         #[cfg(feature = "js-modules")]
         if !self.st.scripts_new.is_empty() && self.connected(pid) {
             // Inserted scripts in the moved subtrees, or text put into a script.
@@ -1167,8 +1248,16 @@ impl Dom for DomFacade<'_> {
     }
 
     fn detach(&mut self, node: NodeHandle) {
-        if self.node(node).is_some() {
-            self.detach_id(id_of(node));
+        if self.node(node).is_none() {
+            return;
+        }
+        let id = id_of(node);
+        let removal = self.st.recording.then(|| self.removal_of(id)).flatten();
+        self.detach_id(id);
+        if let Some(r) = removal
+            && self.doc.get_node(id).is_some_and(|n| n.parent.is_none())
+        {
+            self.st.record(r);
         }
     }
 
@@ -1180,6 +1269,7 @@ impl Dom for DomFacade<'_> {
         let id = id_of(node);
         match &n.data {
             NodeData::Text(t) => {
+                let was = self.st.recording.then(|| t.content.clone());
                 let (old, new) = (t.content.len(), text.len());
                 let connected = n.flags.is_in_document();
                 // A text node after text is its own run (`cost::text_units`): whitespace and
@@ -1220,17 +1310,34 @@ impl Dom for DomFacade<'_> {
                 }
                 self.sync();
                 self.doc.mutate().set_node_text(id, text);
+                if let Some(old_value) = was {
+                    self.st.record(Mutation::CharacterData {
+                        target: node,
+                        old_value,
+                    });
+                }
             }
             NodeData::Comment { contents } => {
+                let was = self.st.recording.then(|| contents.clone());
                 let old = contents.len();
                 self.charge_written(id, old, text.len())?;
                 self.doc.mutate().set_node_text(id, text);
+                if let Some(old_value) = was {
+                    self.st.record(Mutation::CharacterData {
+                        target: node,
+                        old_value,
+                    });
+                }
             }
             NodeData::Element(_) => {
                 // All or nothing: the new text node is made and its charge found room for,
                 // beside the children (alive until it is in), before they go.
                 let kids: Vec<NodeId> = n.children.to_vec();
                 let connected = n.flags.is_in_document();
+                let removed: Vec<NodeHandle> = match self.st.recording {
+                    true => kids.iter().map(|&k| handle(k)).collect(),
+                    false => Vec::new(),
+                };
                 let t = match text.is_empty() {
                     true => None,
                     false => Some(id_of(self.create_text(text)?)),
@@ -1269,6 +1376,15 @@ impl Dom for DomFacade<'_> {
                     for c in kids {
                         self.detach_id(c);
                     }
+                }
+                if self.st.recording && (t.is_some() || !removed.is_empty()) {
+                    self.st.record(Mutation::ChildList {
+                        target: node,
+                        added: t.map(handle).into_iter().collect(),
+                        removed,
+                        previous_sibling: None,
+                        next_sibling: None,
+                    });
                 }
             }
             _ => {}
@@ -1345,6 +1461,22 @@ impl Dom for DomFacade<'_> {
                 self.settle();
             }
             return Err(e);
+        }
+        if self.st.recording {
+            let added: Vec<NodeHandle> = self
+                .doc
+                .get_node(id)
+                .map(|n| n.children.iter().map(|&c| handle(c)).collect())
+                .unwrap_or_default();
+            if !added.is_empty() || !old.is_empty() {
+                self.st.record(Mutation::ChildList {
+                    target: node,
+                    added,
+                    removed: old.iter().map(|&c| handle(c)).collect(),
+                    previous_sibling: None,
+                    next_sibling: None,
+                });
+            }
         }
         Ok(())
     }
@@ -1446,10 +1578,12 @@ impl Dom for DomFacade<'_> {
             return;
         }
         let before = self.style_text(node).len();
+        let was = self.st.recording.then(|| self.style_attr(node));
         self.doc
             .mutate()
             .set_style_property(id_of(node), name, value);
         self.account_style(node, before);
+        self.record_style(node, was);
     }
 
     fn remove_style_property(&mut self, node: NodeHandle, name: &str) {
@@ -1457,8 +1591,10 @@ impl Dom for DomFacade<'_> {
             return;
         }
         let before = self.style_text(node).len();
+        let was = self.st.recording.then(|| self.style_attr(node));
         self.doc.mutate().remove_style_property(id_of(node), name);
         self.account_style(node, before);
+        self.record_style(node, was);
     }
 
     fn style_text(&self, node: NodeHandle) -> String {
@@ -1479,7 +1615,11 @@ impl Dom for DomFacade<'_> {
     }
 
     fn set_value(&mut self, node: NodeHandle, value: &str) -> Result<(), DomError> {
-        self.set_attr(node, "value", value)?;
+        // The value is not the attribute, as far as observers go.
+        let recording = std::mem::replace(&mut self.st.recording, false);
+        let r = self.set_attr(node, "value", value);
+        self.st.recording = recording;
+        r?;
         self.st.touched.push(id_of(node));
         Ok(())
     }
@@ -2079,6 +2219,18 @@ impl Dom for DomFacade<'_> {
         self.doc.mutate().set_custom_state(id, name, on);
         self.st.touch();
     }
+
+    fn record_mutations(&mut self, on: bool) -> bool {
+        std::mem::replace(&mut self.st.recording, on)
+    }
+
+    fn take_mutations(&mut self) -> Mutations {
+        self.st.mutation_bytes = 0;
+        Mutations {
+            records: std::mem::take(&mut self.st.mutations),
+            dropped: std::mem::take(&mut self.st.mutations_dropped),
+        }
+    }
 }
 
 #[cfg(feature = "shadow-dom")]
@@ -2158,6 +2310,20 @@ impl DomFacade<'_> {
         let _ = self.charge_written(id, before, after);
         self.st.room = room;
         self.st.touch();
+    }
+
+    /// Logs a change of the inline style, if it changed the style (a rejected value or a
+    /// property that was not there changes nothing).
+    fn record_style(&mut self, node: NodeHandle, was: Option<Option<String>>) {
+        if let Some(old_value) = was
+            && self.style_attr(node) != old_value
+        {
+            self.st.record(Mutation::Attributes {
+                target: node,
+                name: "style".to_owned(),
+                old_value,
+            });
+        }
     }
 
     fn child_named(&self, parent: NodeId, tag: &str) -> Option<NodeHandle> {

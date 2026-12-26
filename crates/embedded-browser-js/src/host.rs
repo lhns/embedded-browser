@@ -33,6 +33,7 @@ mod form;
 mod intl;
 #[cfg(feature = "js-modules")]
 mod modules;
+mod mutation;
 mod net;
 mod node;
 mod observe;
@@ -365,6 +366,8 @@ pub(crate) struct Shared {
     watch: RefCell<window::Watch>,
     /// The `IntersectionObserver`s and `ResizeObserver`s observing something (`observe.rs`).
     observers: RefCell<observe::Observers>,
+    /// The `MutationObserver`s and their queued records (`mutation.rs`).
+    mutations: RefCell<mutation::Mutations>,
     /// Entries into JS so far, to tell whether any ran since a point.
     entries: Cell<u32>,
     /// The engine's lazy reader, for compiles through the store (`compile_page`).
@@ -412,6 +415,7 @@ impl Shared {
         self.web.borrow_mut().clear();
         self.watch.borrow_mut().clear(&self.meter);
         self.observers.borrow_mut().clear(&self.meter);
+        self.mutations.borrow_mut().clear(&self.meter);
     }
 }
 
@@ -510,6 +514,7 @@ impl Page {
             current_script: Cell::new(None),
             watch: RefCell::default(),
             observers: RefCell::default(),
+            mutations: RefCell::default(),
             entries: Cell::new(0),
             #[cfg(feature = "js-lazy-functions")]
             lazy: engine.lazy().clone(),
@@ -626,6 +631,8 @@ impl Page {
             if f(&ctx, &shared).is_err() {
                 report(&ctx, &shared);
             }
+            // Changes made outside a bound call.
+            mutation::settle(&ctx, &shared);
             run_jobs(&ctx, &shared);
             #[cfg(feature = "js-modules")]
             modules::take_inserted(&ctx, &shared);
