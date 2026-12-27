@@ -751,7 +751,7 @@ fn held_image_page(name: &str) -> (Browser<HoldNet>, usize) {
 /// `held_image_page` with `connection_bytes` per connection in flight.
 fn held_image_page_with(name: &str, connection_bytes: usize) -> (Browser<HoldNet>, usize) {
     use image::ImageEncoder;
-    let dir = std::env::temp_dir().join(format!("eb-scenario-{name}"));
+    let dir = std::env::temp_dir().join(format!("eb-scenario-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut png = Vec::new();
     image::codecs::png::PngEncoder::new(&mut png)
@@ -1451,7 +1451,7 @@ fn bytes_a_store_reports_are_not_the_pages() {
 #[test]
 fn images_held_until_the_first_cut_report_their_bytes_and_release_them() {
     use image::ImageEncoder;
-    let dir = std::env::temp_dir().join("eb-scenario-held-images");
+    let dir = std::env::temp_dir().join(format!("eb-scenario-held-images-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut png = Vec::new();
     image::codecs::png::PngEncoder::new(&mut png)

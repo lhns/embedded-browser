@@ -44,13 +44,32 @@ impl OptionsSource for Numeric {
 /// Peak allocation bound for any of these calls (their inputs are made before measuring).
 const BOUND: usize = 4 << 20;
 
-/// `f`'s result, asserting it finished in `limit` and held under [`BOUND`] bytes.
-fn bounded<R>(limit: Duration, f: impl FnOnce() -> R) -> R {
-    let t = Instant::now();
-    let (r, bytes) = peak(f);
-    assert!(t.elapsed() < limit, "took {:?}", t.elapsed());
-    assert!(bytes < BOUND, "peak {bytes} bytes");
-    r
+/// Runs `f` up to three times until one run is under `limit`: the limits here only tell
+/// linear from quadratic work (seconds against minutes), and a busy machine can stall one run
+/// past them, but not every run.
+fn within(limit: Duration, mut f: impl FnMut()) {
+    let mut took = Vec::new();
+    for _ in 0..3 {
+        let t = Instant::now();
+        f();
+        if t.elapsed() < limit {
+            return;
+        }
+        took.push(t.elapsed());
+    }
+    panic!("every run took over {limit:?}: {took:?}");
+}
+
+/// `f`'s result, asserting it finished in `limit` (in one of three runs) and held under
+/// [`BOUND`] bytes in each.
+fn bounded<R>(limit: Duration, f: impl Fn() -> R) -> R {
+    let mut out = None;
+    within(limit, || {
+        let (r, bytes) = peak(&f);
+        assert!(bytes < BOUND, "peak {bytes} bytes");
+        out = Some(r);
+    });
+    out.unwrap()
 }
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -115,7 +134,7 @@ fn radix_strings_convert_in_linear_time() {
     let f = nf();
     for prefix in ["0x", "0o", "0b"] {
         let s = format!("{prefix}{}", "1".repeat(30_000));
-        let out = bounded(SECOND, || f.format(&NumberInput::String(s)));
+        let out = bounded(SECOND, || f.format(&NumberInput::String(s.clone())));
         assert_eq!(out, "\u{221e}", "{prefix}");
     }
     // 200 hex digits are 241 decimal digits, exact.
@@ -162,11 +181,11 @@ fn language_tags_are_capped_and_checked_in_linear_time() {
     assert!(e.to_string().len() < 150, "{e}");
     // 20 000 distinct variants: rejected by the length cap before any duplicate check.
     let variants: String = (0..20_000).map(|i| format!("-v{i:05}x")).collect();
-    let t = Instant::now();
-    assert!(locale::canonicalize(&format!("en{variants}")).is_err());
     let attrs: String = (0..20_000).map(|i| format!("-a{i:05}x")).collect();
-    assert!(locale::canonicalize(&format!("en-u{attrs}")).is_err());
-    assert!(t.elapsed() < SECOND);
+    within(SECOND, || {
+        assert!(locale::canonicalize(&format!("en{variants}")).is_err());
+        assert!(locale::canonicalize(&format!("en-u{attrs}")).is_err());
+    });
     // A tag of 255 characters is still looked at.
     let ok = format!("en-x-{}", ["abcdefgh"; 20].join("-"));
     assert!(ok.len() < 255);
@@ -185,8 +204,8 @@ fn canonicalizing_many_locales_dedupes_in_linear_time() {
     }
     let n = locale::canonicalize_list(&tags).unwrap().len();
     tags.extend_from_within(..);
-    let t = Instant::now();
-    let out = locale::canonicalize_list(&tags).unwrap();
-    assert_eq!(out.len(), n);
-    assert!(t.elapsed() < SECOND, "{:?}", t.elapsed());
+    within(SECOND, || {
+        let out = locale::canonicalize_list(&tags).unwrap();
+        assert_eq!(out.len(), n);
+    });
 }

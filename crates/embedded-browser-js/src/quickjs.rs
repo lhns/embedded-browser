@@ -607,9 +607,17 @@ mod tests {
         let src = format!("globalThis.v = [{}];", "1,".repeat(5000));
         let s = e.compile("big.js", &src).unwrap();
         assert!(e.heap().current > idle);
+        let grown = e.heap().current - idle;
         drop(s);
         e.gc();
-        assert_eq!(e.heap().current, idle);
+        // The arena's page map keeps a 136-byte leaf per 4 MiB of address space it has seen,
+        // and where the script's pages land depends on the system allocator (and so on what
+        // other threads did): allow the few leaves a fresh region can add, nothing of the script.
+        let left = e.heap().current.abs_diff(idle);
+        assert!(
+            left <= 3 * 136 && left * 10 < grown,
+            "left {left} of {grown}"
+        );
         e.reset_peak();
         assert_eq!(e.heap().peak, e.heap().current);
     }

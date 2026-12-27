@@ -256,6 +256,14 @@ impl QuickJsHost {
         })
     }
 
+    /// Compile spans summed into [`compile_time`](Self::compile_time) (tests).
+    #[cfg(all(test, feature = "js-modules"))]
+    pub(crate) fn compile_spans(&self) -> usize {
+        self.page
+            .as_ref()
+            .map_or(0, |p| p.shared.compile_spans.get())
+    }
+
     /// Time spent compiling the current page's scripts and modules (it does not count
     /// against a script's or callback's budget, only against the load budget).
     pub fn compile_time(&self) -> Option<Duration> {
@@ -357,6 +365,9 @@ pub(crate) struct Shared {
     engine_deadline: Rc<Cell<Option<Instant>>>,
     /// Time spent compiling the page's scripts and modules.
     compile: Cell<Duration>,
+    /// How many separate compile spans `compile` sums (tests: a counter, not a clock).
+    #[cfg(test)]
+    compile_spans: Cell<usize>,
     /// The page's modules and the scripts waiting to run (`modules.rs`).
     #[cfg(feature = "js-modules")]
     modules: RefCell<modules::Modules>,
@@ -405,6 +416,8 @@ impl Shared {
     /// load budget still counts it.
     pub(crate) fn compiled(&self, took: Duration) {
         self.compile.set(self.compile.get() + took);
+        #[cfg(test)]
+        self.compile_spans.set(self.compile_spans.get() + 1);
         if let Some(d) = self.deadline.get() {
             self.deadline.set(Some(d + took));
             self.engine_deadline.set(Some(d + took));
@@ -516,6 +529,8 @@ impl Page {
             panic: Cell::new(None),
             engine_deadline: engine.deadline_cell(),
             compile: Cell::new(Duration::ZERO),
+            #[cfg(test)]
+            compile_spans: Cell::new(0),
             #[cfg(feature = "js-modules")]
             modules: RefCell::default(),
             rejections: RefCell::default(),

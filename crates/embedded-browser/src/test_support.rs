@@ -13,7 +13,7 @@ pub(crate) fn page(name: &str, rows: usize) -> String {
 }
 
 pub(crate) fn write_page(name: &str, html: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("eb-measured-{name}"));
+    let dir = std::env::temp_dir().join(format!("eb-measured-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("index.html"), html).unwrap();
     url::Url::from_file_path(dir.join("index.html"))
