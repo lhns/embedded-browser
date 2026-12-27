@@ -30,7 +30,7 @@ MediaWiki's loader catches and logs (`Exception in module-execute`) counts as an
 
 | Site | First blocker before | Fixed by | Before | After | What blocks it now |
 |---|---|---|---|---|---|
-| react.dev | `ownerDocument` missing (React's root listener), then `HTMLIFrameElement` | `ownerDocument`, element interfaces, `createElementNS`, `isEqualNode`, `measure('navigationStart')` | no | **yes** | React reports a hydration mismatch (error 418) and renders the root again on the client; the page looks as before |
+| react.dev | `ownerDocument` missing (React's root listener), then `HTMLIFrameElement` | `ownerDocument`, element interfaces, `createElementNS`, `isEqualNode`, `measure('navigationStart')` | no | **yes** | hydrates without a mismatch now: the 418 was `nodeValue` missing (below) |
 | Wikipedia (Rust) | `document.cookie`; its jQuery module failed (caught) on `document.implementation` | `document.cookie`, `createHTMLDocument` | no | no | jQuery and the modules on it run now; CentralNotice's code then calls something missing (not found), and its banner is a cross-origin request |
 | docs.rs | `HTMLLinkElement` | element interfaces | no | **yes** | |
 | GitHub (rust-lang/rust) | `performance.mark`; its module graph fails to load | user timing | no | no | the module graph (`core-*.js`) fails to load, before and after; the cause is not in the log |
@@ -40,10 +40,10 @@ MediaWiki's loader catches and logs (`Exception in module-execute`) counts as an
 | Hacker News | `getElementsByClassName` | `getElementsBy*` | no | **yes** | |
 | lit.dev | `nextElementSibling` on a comment | element siblings on `CharacterData` | no | **yes** | |
 | htmx.org | | | yes | yes | |
-| BBC News | `getElementsByTagName`, then `document.currentScript` (Turbopack) | those, `performance.mark`, `delete dataset.x` | no | no | `<style>.sheet` and `document.styleSheets` (CSSOM) |
+| BBC News | `getElementsByTagName`, then `document.currentScript` (Turbopack) | those, `performance.mark`, `delete dataset.x` | no | no | React hydrates now (`nodeValue`); with the desktop's 4 MB stack and 3 s callbacks it then sends the page to `www.bbc.co.uk/news`: it does so unless `www.bbc.co.uk/userinfo` says `notUkIp`, a cross-origin request ADR 0011 refuses. That edition is another stack and never goes idle |
 | MDN | `document.cookie` | cookie, `Element.scrollTo`, `clientHeight`, `HTMLPreElement` | no | no | the next layer: `value is not iterable` in its code-block upgrade |
 | vuejs.org | the module ran before the inline script that sets its data | deferred scripts after classic ones, `Storage`, `SVGElement` | no | no | the next layer: a call in Vue's `mount` |
-| nextjs.org | `document.currentScript` (Turbopack) | `currentScript`, `TextEncoder` | no | no | `ReadableStream` (App Router's flight data) |
+| nextjs.org | `document.currentScript` (Turbopack) | `currentScript`, `TextEncoder` | no | no | **works** with the hydration fixes (`nodeValue`, `link.rel`, a live `attributes`, `getElementsByName`) and the desktop's 4 MB stack (it needs 1.1 to 1.5 MB with MSVC's frames) |
 | tailwindcss.com | `document.currentScript` (Turbopack) | `currentScript`, `delete dataset.x` | no | no | `currentScript` read outside its script's run (Next's chunk runtime); not idle |
 | The Verge | `document.cookie` (consent), Turbopack `currentScript` | both | no | no | not idle within 60 s; no first-party error left |
 | angular.dev | `new EventTarget()` | `EventTarget`, `TextEncoder`, `baseURI` | no | no | not idle within 60 s; no first-party error left |
