@@ -301,14 +301,12 @@ flowchart TB
 | No JavaScript in v1 | ✔ done · n/a | Version 1 renders pages without running scripts; JavaScript is a parallel track. |
 | Rust JS engines against QuickJS | ✔ done · mixed | The owner would rather run a JavaScript engine written in Rust, so current Rust engines were compared with QuickJS-ng before J1 starts. |
 | QuickJS-ng as the JS engine | ✔ done · n/a | The owner chose QuickJS-ng, written in C, as the on-device JavaScript engine, because no Rust engine passed the bake-off; everything around it is Rust, behind a small engine interface so a Rust engine such as ViperJS can replace it later. |
-| Mixed GCC releases on the ESP32-S3 | ⚠ open | On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2). |
 | QuickJS on the P4 board | ⛔ blocked | Check that the QuickJS-ng JavaScript engine fits and runs fast enough on the P4. The owner prefers a Rust engine, but none passed the bake-off, so J1 uses QuickJS-ng with the rest in Rust. |
 | Measure garbage-collection pauses on P4 | ⛔ blocked | Time how long the script engine pauses to clean up a large heap on the real P4, and limit how much memory scripts may take only if that pause is too long. |
 | Accept the page-script design | ✔ done · n/a | The owner accepted the design for running page scripts on the device, with scripts on for every site by default. |
 | Script hook in the core | ✔ done · successful ⚠ | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
 | Noscript text shows when scripts run | ⚠ open | A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off. |
 | QuickJS script host and size probe | ✔ done · mixed | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. |
-| Scripts in the board firmware | ○ next | Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators. |
 | P4 script speed and soak | ⛔ blocked | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. |
 | Scripts for small dashboard pages | ⛔ blocked | Give scripts a small DOM and the web calls small dashboards use. |
 | ESPHome log handler time on P4 | ⛔ blocked | Check in the P4 emulator whether ESPHome's log handler stays under the 200 ms callback limit when its log is full. |
@@ -378,8 +376,6 @@ flowchart TB
 
 **docker**
 
-- `js-defect-s3-gcc-mismatch`: Mixed GCC releases on the ESP32-S3
-- `js-j2-on-device`: Scripts in the board firmware
 - `plat-defect-p4-qemu-alloc-abort`: Unexplained 64 MB allocation abort
 - `plat-epd-e5-s3-qemu`: E-paper estimates on S3 emulator
 - `eng-image-b1c-photo-speed`: Photo page in P4 speed suite
@@ -414,13 +410,13 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-27.
+Generated on 2026-12-28.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 118 done, 7 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 120 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -564,6 +560,8 @@ Generated on 2026-12-27.
 - `js-inert-create-html-document`: Inert documents from createHTMLDocument (✔ done · unrated). A document made by script becomes a real second document, not a detached part of the page's tree.
 - `js-readable-stream`: ReadableStream for scripts (✔ done · unrated). Next.js App Router pages need ReadableStream for their flight data; it is missing.
 - `js-real-mutation-observer`: Real MutationObserver (✔ done · unrated). Scripts get real change records for DOM writes, as UI libraries expect; today the observer never reports.
+- `js-defect-s3-gcc-mismatch`: Mixed GCC releases on the ESP32-S3 (✔ fixed). On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2).
+- `js-j2-on-device`: Scripts in the board firmware (✔ done · unrated). Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators.
 - `js-react-hydration`: React hydration on real sites (✔ done · unrated). React-built sites keep their server-rendered page instead of throwing it away and drawing it again.
 
 </details>
@@ -646,7 +644,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 90 nodes (70 done, 1 in progress, 11 next, 7 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 45 nodes (28 done, 4 next, 11 blocked, 2 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 96 nodes (60 done, 1 in progress, 14 next, 8 blocked, 2 parked, 11 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 96 nodes (62 done, 1 in progress, 12 next, 8 blocked, 2 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 14 nodes (12 done, 1 next, 1 parked)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (5 done, 1 next)
 <!-- END GENERATED: tracks -->

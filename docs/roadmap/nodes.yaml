@@ -628,20 +628,20 @@
   title: "Mixed GCC releases on the ESP32-S3"
   track: js
   kind: defect
-  state: next
+  state: "done"
   outcome: unrated
-  evidence: ["docs/js/quickjs-emulated.md"]
+  evidence: ["PR #203", "docs/js/quickjs-emulated.md"]
   verdict_quote: ""
   headline: ""
   depends_on: [js-quickjs-emulated]
   replaced_by: []
   lane: docker
-  start: ""
-  end: ""
+  start: 2026-12-28
+  end: 2026-12-28
   folded: []
   overview: false
   plain: "On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2)."
-  notes: "Recorded in docs/js/quickjs-emulated.md (Method, and an H1 watch item): it links and runs; pointing cc-rs at the IDF toolchain would make them one release. Fix before anything libc-related misbehaves."
+  notes: "Recorded in docs/js/quickjs-emulated.md (Method, and an H1 watch item): it links and runs; pointing cc-rs at the IDF toolchain would make them one release. Fix before anything libc-related misbehaves. Fixed in PR #203: a wrapper compiles QuickJS's C with the GCC ESP-IDF pins (read from its tools.json, cached with the pinned version), and a check fails the S3 builds unless the ELF names ESP-IDF's GCC and not the Rust toolchain's 15.2. A cold real-s3 build's bindgen still reads the Rust toolchain's headers (its cache key never re-saves)."
 
 - id: js-j1-quickjs-on-p4
   title: "QuickJS on the P4 board"
@@ -974,20 +974,20 @@
   title: "Scripts in the board firmware"
   track: js
   kind: feature
-  state: next
+  state: "done"
   outcome: unrated
-  evidence: []
+  evidence: ["PR #204"]
   verdict_quote: ""
   headline: ""
   depends_on: [js-j2-corpus-soak, js-j2-net-streams]
   replaced_by: []
   lane: docker
-  start: ""
-  end: ""
+  start: 2026-12-28
+  end: 2026-12-28
   folded: []
   overview: false
   plain: "Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators."
-  notes: "2026-12-02: EspNet streams done in PR #79 (EventSource, WebSocket on tungstenite without its handshake feature, about +62 KB on the S3 js image, about 95 KB left; host-tested and QEMU-verified in a probe). Open: board wiring (FlashNet and Net wrappers forward the stream calls), the S3 gate with streams reachable, the corpus in both QEMUs, block_private in EspNet. Done when: EspNet implements streams (the WebSocket client chosen by measured S3 flash: tungstenite, the owner's Rust preference, unless the room rules it out, against esp_websocket_client; a streaming GET for SSE), the js feature wires QuickJsHost and the board's script policy, the S3 size gate checks the production js image within 8 MiB (budget unchanged), and the corpus runs in both QEMUs with P4 instruction counts for load and touch-to-pixel."
+  notes: "2026-12-02: EspNet streams done in PR #79 (EventSource, WebSocket on tungstenite without its handshake feature, about +62 KB on the S3 js image, about 95 KB left; host-tested and QEMU-verified in a probe). Open: board wiring (FlashNet and Net wrappers forward the stream calls), the S3 gate with streams reachable, the corpus in both QEMUs, block_private in EspNet. Done when: EspNet implements streams (the WebSocket client chosen by measured S3 flash: tungstenite, the owner's Rust preference, unless the room rules it out, against esp_websocket_client; a streaming GET for SSE), the js feature wires QuickJsHost and the board's script policy, the S3 size gate checks the production js image within 8 MiB (budget unchanged), and the corpus runs in both QEMUs with P4 instruction counts for load and touch-to-pixel. Merged in PR #204: FlashNet forwards the stream calls, so WebSocket and SSE reach EspNet on the S3; p4-qemu-browser has the script host; a corpus server replays fixtures over HTTP, WebSocket and SSE in the container and a firmware driver (feature js-corpus on the S3, the P4 QEMU board) loads, taps and checks dashboard, htmx, petite-vue, esphome-v1 and tasmota: 5/5 ok in both QEMUs, now a CI gate. P4 instruction counts (reported, not gated): loads 105-210 M (about 0.26-1.05 s at 400 MHz, IPC 1.0-0.5), taps 23-59 M (58-295 ms) except the dashboard theme tap at 155 M, which redraws the whole frame in the test. Flash: the 8 MiB S3 line is superseded by the owner's 12 MiB budget (2026-12-03); s3-real 9.12 MiB, p4-function-ev-real 9.63 MiB. Streams, script policy and block_private were already in (#79, #86)."
 
 - id: js-j2-hardware-targets
   title: "P4 script speed and soak"
