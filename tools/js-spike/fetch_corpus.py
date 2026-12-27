@@ -20,7 +20,6 @@ import hashlib
 import io
 import re
 import sys
-import urllib.error
 import time
 import urllib.error
 import urllib.request
