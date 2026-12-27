@@ -158,6 +158,9 @@ CI results (PR #204; P4 figures are busy microseconds under `-icount shift=0`, s
 
 The S3's wall-clock figures (1.5 to 1.9 s load, 0.1 to 1.1 s tap-to-pixel) only show that it runs.
 
+- **On the chip, as estimated earlier** (400 MHz, IPC 1.0 to 0.5): loads of 159 to 210 M instructions are 0.4 to 1.0 s. Taps of 23 to 59 M instructions are 58 to 148 ms. The dashboard's theme tap, 155 M instructions, is 0.39 to 0.77 s: it changes the whole page, so the full 1024x600 frame is drawn again, and `render_raw` redraws the whole frame in any case. That is above J2's 100 ms p95 touch-to-pixel target. `js-j2-hardware-targets` measures it on the board, where `present` draws only the damage.
+- **Counts include other threads:** EspNet's workers and lwIP run in the same guest. Their work done during a `tick` is counted too, so the figures are not gated against a baseline.
+
 ## Open
 
 - **H1:** the P4 times are instruction counts converted at an assumed IPC; J1's timing gate stays with the hardware. The S3 has no measured time at all, only the estimate.
