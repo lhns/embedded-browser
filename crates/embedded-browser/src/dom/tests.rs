@@ -365,7 +365,6 @@ fn moving_text_out_of_a_detached_style_leaves_it_off() {
     assert!(d.doc.stylesheet_disabled(id), "moved out into the page");
 }
 
-
 /// What the CSSOM writes charge: an insert and its delete cancel (whatever the text
 /// normalises to), a declaration's growth is charged and given back, and a `<style>`'s new
 /// text, which replaces its sheet, drops what was inserted into the old one.
