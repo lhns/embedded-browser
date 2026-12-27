@@ -107,6 +107,12 @@ pub(crate) enum Keep {
     Stub,
     ClassListMethods,
     AttributesMethods,
+    /// The prototype of `Attr` objects, which marks them as ours.
+    AttrProto,
+    /// The symbol an `Attr` keeps its last value under.
+    AttrValue,
+    /// `Object.prototype`, for the names a `NamedNodeMap` inherits.
+    ObjectProto,
     StyleMethods,
     ComputedMethods,
     /// The `location` object.
@@ -249,6 +255,7 @@ pub(crate) enum On {
     StubTraps,
     ClassListMethods,
     AttributesMethods,
+    AttrProto,
     StyleMethods,
     ComputedMethods,
     // The network objects (`net.rs`).
@@ -566,7 +573,7 @@ pub(crate) const MEMBERS: &[Member] = &[
         On::Element,
         c"getAttribute",
         1,
-        Method::StrToStr(|d, n, s| d.attr(n, &s.to_ascii_lowercase())),
+        Method::StrToStr(|d, n, s| d.attr(n, &super::document::attr_key(d, n, s))),
     ),
     Member::call(On::Element, c"setAttribute", 2, api::set_attribute),
     Member::call(On::Element, c"getAttributeNS", 2, api::get_attribute_ns),
@@ -574,7 +581,7 @@ pub(crate) const MEMBERS: &[Member] = &[
         On::Element,
         c"hasAttribute",
         1,
-        Method::StrToBool(|d, n, s| Ok(d.attr(n, &s.to_ascii_lowercase()).is_some())),
+        Method::StrToBool(|d, n, s| Ok(d.attr(n, &super::document::attr_key(d, n, s)).is_some())),
     ),
     Member::call(On::Element, c"removeAttribute", 1, api::remove_attribute),
     Member::call(
@@ -959,6 +966,19 @@ pub(crate) const MEMBERS: &[Member] = &[
         c"getNamedItem",
         1,
         views::attrs_get_named_item,
+    ),
+    // ---- Attr ----
+    Member::prop(
+        On::AttrProto,
+        c"value",
+        Read::Js(views::attr_value),
+        Write::Js(views::set_attr_value),
+    ),
+    Member::prop(
+        On::AttrProto,
+        c"nodeValue",
+        Read::Js(views::attr_value),
+        Write::Js(views::set_attr_value),
     ),
     // ---- CSSStyleDeclaration methods ----
     Member::call(
@@ -1511,12 +1531,16 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
         (Keep::StubTraps, On::StubTraps),
         (Keep::ClassListMethods, On::ClassListMethods),
         (Keep::AttributesMethods, On::AttributesMethods),
+        (Keep::AttrProto, On::AttrProto),
         (Keep::StyleMethods, On::StyleMethods),
         (Keep::ComputedMethods, On::ComputedMethods),
     ] {
         let o = Object::new(ctx.clone())?;
         table::install(ctx, &o, on)?;
         if matches!(k, Keep::AttributesMethods) {
+            // Own properties only: the view falls back to `Object.prototype` itself, after
+            // the indexes and `length`.
+            o.set_prototype(None)?;
             // An array's iterator reads `length` and the indexes, which the view serves.
             let iterator: Value = ctx.eval("Array.prototype[Symbol.iterator]")?;
             let symbol: Object = g.get("Symbol")?;
@@ -1526,6 +1550,13 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
         }
         keep(ctx, shared, k, o.into_value());
     }
+    keep(ctx, shared, Keep::AttrValue, ctx.eval("Symbol('attr')")?);
+    keep(
+        ctx,
+        shared,
+        Keep::ObjectProto,
+        g.get::<_, Object>("Object")?.get("prototype")?,
+    );
     keep(ctx, shared, Keep::Function, g.get("Function")?);
     let promise: Object = g.get("Promise")?;
     keep(

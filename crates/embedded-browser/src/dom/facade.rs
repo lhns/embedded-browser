@@ -7,6 +7,28 @@ fn qual(name: &str) -> QualName {
     QualName::new(None, ns!(), LocalName::from(name))
 }
 
+/// An attribute's qualified name: the parser keeps a foreign one's prefix (`xlink:href`)
+/// apart from its local name.
+fn qualified(a: &blitz_dom::node::Attribute) -> String {
+    match &a.name.prefix {
+        Some(p) => format!("{p}:{}", a.name.local),
+        None => a.name.local.to_string(),
+    }
+}
+
+/// Whether `a` is called `name`, as [`qualified`] but without the string.
+fn is_named(a: &blitz_dom::node::Attribute, name: &str) -> bool {
+    match &a.name.prefix {
+        None => *a.name.local == *name,
+        Some(p) => {
+            name.len() == p.len() + 1 + a.name.local.len()
+                && name.starts_with(&**p)
+                && name[p.len()..].starts_with(':')
+                && name.ends_with(&*a.name.local)
+        }
+    }
+}
+
 fn html_name(tag: &str) -> QualName {
     QualName::new(None, ns!(html), LocalName::from(tag.to_ascii_lowercase()))
 }
@@ -85,6 +107,15 @@ pub(crate) struct DomFacade<'a> {
 }
 
 impl DomFacade<'_> {
+    /// The name a write to attribute `name` uses: that of the one already there (a parsed
+    /// `xlink:href` keeps its prefix and namespace apart), else a plain one.
+    fn attr_qual(&self, node: NodeHandle, name: &str) -> QualName {
+        let found = self.element(node).and_then(Node::attrs);
+        found
+            .and_then(|a| a.iter().find(|a| is_named(a, name)))
+            .map_or_else(|| qual(name), |a| a.name.clone())
+    }
+
     fn node(&self, h: NodeHandle) -> Option<&Node> {
         let node = self.doc.get_node(id_of(h))?;
         kind_of(node).map(|_| node)
@@ -1254,18 +1285,29 @@ impl Dom for DomFacade<'_> {
     }
 
     fn attr(&self, node: NodeHandle, name: &str) -> Option<String> {
-        let el = self.element(node)?.element_data()?;
-        el.attr(LocalName::from(name)).map(str::to_owned)
+        let a = self.element(node)?.attrs()?;
+        a.iter()
+            .find(|a| is_named(a, name))
+            .map(|a| a.value.clone())
     }
 
     fn attrs(&self, node: NodeHandle) -> Vec<(String, String)> {
         self.element(node)
             .and_then(Node::attrs)
             .map_or(Vec::new(), |a| {
-                a.iter()
-                    .map(|a| (a.name.local.to_string(), a.value.clone()))
-                    .collect()
+                a.iter().map(|a| (qualified(a), a.value.clone())).collect()
             })
+    }
+
+    fn attr_count(&self, node: NodeHandle) -> usize {
+        self.element(node)
+            .and_then(Node::attrs)
+            .map_or(0, <[_]>::len)
+    }
+
+    fn attr_at(&self, node: NodeHandle, i: usize) -> Option<(String, String)> {
+        let a = self.element(node)?.attrs()?.get(i)?;
+        Some((qualified(a), a.value.clone()))
     }
 
     fn set_attr(&mut self, node: NodeHandle, name: &str, value: &str) -> Result<(), DomError> {
@@ -1307,7 +1349,8 @@ impl Dom for DomFacade<'_> {
             self.sync();
             return Err(e);
         }
-        self.doc.mutate().set_attribute(id, qual(name), value);
+        let q = self.attr_qual(node, name);
+        self.doc.mutate().set_attribute(id, q, value);
         if let Some(old_value) = was {
             self.st.record(Mutation::Attributes {
                 target: node,
@@ -1342,7 +1385,8 @@ impl Dom for DomFacade<'_> {
                 self.sync();
             }
         }
-        self.doc.mutate().clear_attribute(id, qual(name));
+        let q = self.attr_qual(node, name);
+        self.doc.mutate().clear_attribute(id, q);
         if self.st.recording {
             self.st.record(Mutation::Attributes {
                 target: node,

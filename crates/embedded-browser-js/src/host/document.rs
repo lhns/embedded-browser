@@ -445,22 +445,39 @@ const HTML_NS: &str = "http://www.w3.org/1999/xhtml";
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const MATH_NS: &str = "http://www.w3.org/1998/Math/MathML";
 
-/// `namespaceURI`: SVG inside `<svg>`, MathML inside `<math>` (up to a `foreignObject`), else
-/// HTML. The DOM keeps no namespace, so it is the HTML parser's rule.
-pub(super) fn namespace<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let ns = bind::on_node(ctx, this, |d, n| {
-        let mut x = Some(n);
-        while let Some(e) = x {
-            match d.tag(e).as_deref() {
-                Some("svg") => return SVG_NS,
-                Some("math") => return MATH_NS,
-                Some("foreignobject") | Some("foreignObject") if e != n => return HTML_NS,
-                _ => {}
-            }
-            x = d.parent(e);
+/// The namespace of an element: SVG inside `<svg>`, MathML inside `<math>` (up to a
+/// `foreignObject`), else HTML. The DOM keeps no namespace, so it is the HTML parser's rule.
+fn ns_of(d: &dyn Dom, n: NodeHandle) -> &'static str {
+    let mut x = Some(n);
+    while let Some(e) = x {
+        match d.tag(e).as_deref() {
+            Some("svg") => return SVG_NS,
+            Some("math") => return MATH_NS,
+            Some("foreignobject") | Some("foreignObject") if e != n => return HTML_NS,
+            _ => {}
         }
-        HTML_NS
-    })?;
+        x = d.parent(e);
+    }
+    HTML_NS
+}
+
+/// Whether `n` is an HTML element (attribute names are case-insensitive there only).
+pub(super) fn is_html(d: &dyn Dom, n: NodeHandle) -> bool {
+    ns_of(d, n) == HTML_NS
+}
+
+/// An attribute name as the DOM keeps it: lower case on HTML elements, as given on SVG and
+/// MathML ones (`viewBox`).
+pub(super) fn attr_key(d: &dyn Dom, n: NodeHandle, name: &str) -> String {
+    match is_html(d, n) {
+        true => name.to_ascii_lowercase(),
+        false => name.to_owned(),
+    }
+}
+
+/// `namespaceURI`.
+pub(super) fn namespace<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let ns = bind::on_node(ctx, this, ns_of)?;
     match ns {
         Some(ns) => string(ctx, ns),
         None => Ok(Value::new_null(ctx.clone())),

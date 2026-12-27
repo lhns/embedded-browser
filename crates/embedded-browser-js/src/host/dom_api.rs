@@ -11,6 +11,7 @@ use super::Shared;
 use super::bind::{self, If, cx, dom_error, shared, undefined};
 use super::node::{self, Wrapper, note_root, tree_root};
 use super::table::{self, Argv, string, to_string};
+use super::views;
 use super::wc;
 
 type DomResult<T> = std::result::Result<T, DomError>;
@@ -684,9 +685,10 @@ pub(crate) fn set_attribute<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let s = shared(ctx)?;
-    let name = args.string(0)?.to_ascii_lowercase();
+    let name = args.string(0)?;
     let value = args.string(1)?;
     if let Some(n) = this_node(this)? {
+        let name = cx(ctx, &s, |cx| super::document::attr_key(&*cx.dom, n, &name))?;
         let w = wc::watch(ctx, &s, Some(n), &name)?;
         mutate(ctx, &s, &mut |d| d.set_attr(n, &name, &value).map(|_| None))?;
         wc::changed(ctx, &s, w)?;
@@ -699,31 +701,33 @@ pub(crate) fn remove_attribute<'js>(
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let name = args.string(0)?.to_ascii_lowercase();
+    let name = args.string(0)?;
+    let name =
+        bind::on_node(ctx, this, |d, n| super::document::attr_key(d, n, &name))?.unwrap_or(name);
     let w = wc::watch_this(ctx, this, &name)?;
     bind::on_node_mut(ctx, this, |d, n| d.remove_attr(n, &name))?;
     wc::changed_this(ctx, w)?;
     undefined(ctx)
 }
 
-/// `removeAttributeNode(attr)`: removes the attribute named `attr.name`, like `removeAttribute`.
+/// `removeAttributeNode(attr)`: removes the attribute `attr` stands for, by its qualified name
+/// (`xlink:href` is not `href`). Not an `Attr` of ours is a `TypeError`; one of another element,
+/// or one already gone, `NotFoundError`.
 pub(crate) fn remove_attribute_node<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let attr = args.get(0);
-    let name = match attr.as_object() {
-        Some(o) => to_string(table::prop(o, "name")?)?,
-        None => {
-            return Err(Exception::throw_type(
-                ctx,
-                "parameter 1 is not of type 'Attr'",
-            ));
-        }
+    let Some((owner, name)) = views::attr_target(ctx, &attr)? else {
+        return Err(Exception::throw_type(
+            ctx,
+            "parameter 1 is not of type 'Attr'",
+        ));
     };
-    let has = bind::on_node(ctx, this, |d, n| d.attr(n, &name).is_some())?;
-    if has != Some(true) {
+    let mine = bind::node_of(this)? == Some(owner);
+    let has = mine && bind::on_node(ctx, this, |d, n| d.attr(n, &name).is_some())? == Some(true);
+    if !has {
         return Err(Exception::throw_dom(
             ctx,
             "NotFoundError",
@@ -1013,12 +1017,10 @@ pub(crate) fn get_attribute_ns<'js>(
         table::to_string(ns)?
     };
     let local = args.string(1)?.to_ascii_lowercase();
-    let prefix = match ns.as_str() {
-        "http://www.w3.org/1999/xlink" => "xlink:",
-        "http://www.w3.org/XML/1998/namespace" => "xml:",
-        "http://www.w3.org/2000/xmlns/" => "xmlns:",
-        _ => "",
-    };
+    let prefix = views::FOREIGN
+        .iter()
+        .find(|(_, u)| *u == ns)
+        .map_or(String::new(), |(p, _)| format!("{p}:"));
     let v = bind::on_node(ctx, this, |d, n| d.attr(n, &format!("{prefix}{local}")))?.flatten();
     match v {
         Some(v) => table::string(ctx, &v),

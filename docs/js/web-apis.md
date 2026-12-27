@@ -233,11 +233,14 @@ unloaded; they are real now too (below).
   on nextjs.org a clear of the document that read `link.rel`. `HTMLLinkElement` reflects
   `href` (resolved against the document's base URL), `rel`, `media`, `type` and `as`;
   `HTMLAnchorElement` `href`, `target` and `rel`. `element.attributes` is a live
-  `NamedNodeMap` (one per element: `length`, indexes, `item`, `getNamedItem`, iterable; an
-  `Attr` is a plain object with `name`, `value`, `localName`, `namespaceURI`, `specified`,
-  `ownerElement`, new on each read), since React 19 empties `<html>` and `<body>` with
+  `NamedNodeMap` (one per element: `length`, canonical indexes, `item`, `getNamedItem`,
+  iterable, read-only: writes to `length` and the indexes are ignored, also in strict code,
+  as the engine's set hook gets no strictness flag; an `Attr` is a plain object of a kept
+  prototype, new on each read, with `name` (qualified, so `xlink:href` is not `href`),
+  `localName`, `prefix`, `namespaceURI`, `specified`, `ownerElement`, and a live
+  `value`/`nodeValue`: writes go to the attribute while it is on the element), since React 19 empties `<html>` and `<body>` with
   `for (a = el.attributes; a.length;) el.removeAttributeNode(a[0])` (a snapshot never
-  shrinks). `removeAttributeNode` (a `NotFoundError` when absent) and
+  shrinks). `removeAttributeNode` (a `TypeError` for anything but one of these `Attr`s, a `NotFoundError` for another element's or one already removed) and
   `document.getElementsByName` (Next.js's route announcer).
 - **`TextEncoder`, `TextDecoder`** (`host/encoding.rs`): UTF-8 only; another label is a
   `RangeError`, as for an encoding a browser lacks.

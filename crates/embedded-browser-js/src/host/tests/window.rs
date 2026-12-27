@@ -755,3 +755,120 @@ fn get_elements_by_name_matches_the_name_attribute_exactly_in_tree_order() {
         p.lines()
     );
 }
+
+#[test]
+fn remove_attribute_node_checks_the_attr_and_its_owner() {
+    let mut p = Page::open("<p id=p class=c>x</p><p id=q class=d>y</p><script>0</script>");
+    let got = p.run(
+        "const p = document.getElementById('p'), q = document.getElementById('q');
+         const t = (f) => { try { f(); return 'no throw'; }
+                            catch (e) { return e.name + ' ' + (e instanceof DOMException); } };
+         console.log(t(() => p.removeAttributeNode(q.attributes[0])), p.attributes.length, q.attributes.length);
+         console.log(t(() => p.removeAttributeNode({ name: 'id' })), p.id);
+         console.log(t(() => p.removeAttributeNode(null)), t(() => p.removeAttributeNode('id')));
+         const at = p.attributes.getNamedItem('class');
+         p.setAttribute('class', 'z'); console.log(at.value);
+         p.removeAttribute('class');
+         console.log(t(() => p.removeAttributeNode(at)), at.value);",
+    );
+    assert_eq!(
+        got,
+        [
+            "NotFoundError true 2 2",
+            "TypeError false p",
+            "TypeError false TypeError false",
+            "z",
+            "NotFoundError true z"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn svg_attributes_keep_their_case_and_their_namespaces() {
+    let mut p = Page::open(
+        "<p id=p ID2=1></p>
+         <svg id=s viewBox='0 0 1 1'><a id=a href=h xlink:href=x xml:lang=en></a></svg><script>0</script>",
+    );
+    let got = p.run(
+        "const $ = id => document.getElementById(id), s = $('s'), a = $('a');
+         console.log(s.attributes.getNamedItem('viewBox').value, 
+                     s.attributes.getNamedItem('viewbox'), s.getAttribute('viewBox'),
+                     s.hasAttribute('viewBox'), s.getAttribute('viewbox'));
+         console.log($('p').getAttribute('ID2'), $('p').attributes.getNamedItem('ID2').value,
+                     $('p').hasAttribute('Id2'));
+         console.log(Array.from(a.attributes, x => x.name).join());
+         const at = a.attributes;
+         const x = at.getNamedItem('xlink:href'), h = at.getNamedItem('href');
+         console.log(x.value, x.localName, x.prefix, x.namespaceURI, x.nodeValue, h.value,
+                     h.localName, h.prefix, h.namespaceURI);
+         console.log(a.getAttributeNS('http://www.w3.org/1999/xlink', 'href'), at.getNamedItem('xml:lang').prefix);
+         a.removeAttributeNode(h);
+         console.log(Array.from(a.attributes, x => x.name + '=' + x.value).join());
+         a.setAttribute('href', 'h2');
+         a.removeAttributeNode(a.attributes.getNamedItem('xlink:href'));
+         console.log(Array.from(a.attributes, x => x.name + '=' + x.value).join());",
+    );
+    assert_eq!(
+        got,
+        [
+            "0 0 1 1 null 0 0 1 1 true null",
+            "1 1 true",
+            "id,href,xlink:href,xml:lang",
+            "x href xlink http://www.w3.org/1999/xlink x h href null null",
+            "x xml",
+            "id=a,xlink:href=x,xml:lang=en",
+            "id=a,xml:lang=en,href=h2"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn attr_values_are_live() {
+    let mut p = Page::open("<p id=p class=c>x</p><script>0</script>");
+    let got = p.run(
+        "const p = document.getElementById('p'), at = p.attributes.getNamedItem('class');
+         at.value = 'd'; console.log(p.className, at.nodeValue);
+         at.nodeValue = 'e'; console.log(p.className, at.value);
+         p.className = 'f'; console.log(at.value);",
+    );
+    assert_eq!(got, ["d d", "e e", "f"], "{:?}", p.lines());
+}
+
+#[test]
+fn named_node_map_indices_length_and_writes() {
+    let mut p = Page::open("<p id=p class=c>x</p><script>0</script>");
+    let got = p.run(
+        "const p = document.getElementById('p'), a = p.attributes;
+         console.log(a['+0'], a['00'], a['1.0'], a[' 1'], a['-1'], a['4294967295'], a[1].name, typeof a['item']);
+         try { a.item(); console.log('no throw'); } catch (e) { console.log(e.name); }
+         console.log(a.item(undefined).name, a.hasOwnProperty('0'), String(a).length > 0,
+                     'toString' in a, a.length);
+         a.length = 5; a[0] = 1; a[7] = 1; console.log(a.length, a[0].name, a[7]);
+         // Browsers throw in strict code; rquickjs's set hook gets no strictness flag, so the
+         // writes are ignored in both.
+         for (const f of [() => { 'use strict'; a.length = 0; }, () => { 'use strict'; a[0] = 1; },
+                          () => { 'use strict'; a[9] = 1; }]) {
+           try { f(); console.log('no throw'); } catch (e) { console.log(e.name); }
+         }
+         console.log(a.length);",
+    );
+    assert_eq!(
+        got,
+        [
+            "undefined undefined undefined undefined undefined undefined class function",
+            "TypeError",
+            "id false true true 2",
+            "2 id undefined",
+            "no throw",
+            "no throw",
+            "no throw",
+            "2"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}

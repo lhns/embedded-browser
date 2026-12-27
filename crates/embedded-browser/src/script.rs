@@ -508,8 +508,16 @@ pub trait Dom {
         None
     }
     fn attr(&self, node: NodeHandle, name: &str) -> Option<String>;
-    /// Names and values, in order.
+    /// Qualified names (`xlink:href`) and values, in order.
     fn attrs(&self, node: NodeHandle) -> Vec<(String, String)>;
+    /// How many attributes `node` has.
+    fn attr_count(&self, node: NodeHandle) -> usize {
+        self.attrs(node).len()
+    }
+    /// The `i`th of [`attrs`](Self::attrs).
+    fn attr_at(&self, node: NodeHandle, i: usize) -> Option<(String, String)> {
+        self.attrs(node).into_iter().nth(i)
+    }
     fn set_attr(&mut self, node: NodeHandle, name: &str, value: &str) -> Result<(), DomError>;
     fn remove_attr(&mut self, node: NodeHandle, name: &str);
 
