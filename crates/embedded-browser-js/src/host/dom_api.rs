@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use embedded_browser::{Dom, DomError, NodeHandle, NodeKind};
-use rquickjs::{Array, Ctx, Exception, Object, Result, Value};
+use rquickjs::{Ctx, Exception, Object, Result, Value};
 
 use super::Shared;
 use super::bind::{self, If, cx, dom_error, shared, undefined};
@@ -678,18 +678,6 @@ pub(crate) fn insert_adjacent_html<'js>(
     undefined(ctx)
 }
 
-pub(crate) fn attributes<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let attrs = bind::on_node(ctx, this, |d, n| d.attrs(n))?.unwrap_or_default();
-    let a = Array::new(ctx.clone())?;
-    for (i, (name, value)) in attrs.into_iter().enumerate() {
-        let o = Object::new(ctx.clone())?;
-        table::put(&o, "name", string(ctx, &name)?)?;
-        table::put(&o, "value", string(ctx, &value)?)?;
-        table::put_item(&a, i, o.into_value())?;
-    }
-    Ok(a.into_value())
-}
-
 pub(crate) fn set_attribute<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
@@ -716,6 +704,36 @@ pub(crate) fn remove_attribute<'js>(
     bind::on_node_mut(ctx, this, |d, n| d.remove_attr(n, &name))?;
     wc::changed_this(ctx, w)?;
     undefined(ctx)
+}
+
+/// `removeAttributeNode(attr)`: removes the attribute named `attr.name`, like `removeAttribute`.
+pub(crate) fn remove_attribute_node<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let attr = args.get(0);
+    let name = match attr.as_object() {
+        Some(o) => to_string(table::prop(o, "name")?)?,
+        None => {
+            return Err(Exception::throw_type(
+                ctx,
+                "parameter 1 is not of type 'Attr'",
+            ));
+        }
+    };
+    let has = bind::on_node(ctx, this, |d, n| d.attr(n, &name).is_some())?;
+    if has != Some(true) {
+        return Err(Exception::throw_dom(
+            ctx,
+            "NotFoundError",
+            "the attribute is not on this element",
+        ));
+    }
+    let w = wc::watch_this(ctx, this, &name)?;
+    bind::on_node_mut(ctx, this, |d, n| d.remove_attr(n, &name))?;
+    wc::changed_this(ctx, w)?;
+    Ok(attr)
 }
 
 // ---- Document ----

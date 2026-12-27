@@ -672,3 +672,86 @@ fn link_and_anchor_reflect_their_attributes() {
         p.lines()
     );
 }
+
+#[test]
+fn attributes_is_a_live_named_node_map() {
+    // React 19 clears `<html>`/`<body>` with `for (e = b.attributes; e.length;)
+    // b.removeAttributeNode(e[0])`: the map must be one live object.
+    let mut p = Page::open("<p id=p class=c data-x=1>x</p><script>0</script>");
+    let got = p.run(
+        "const p = document.getElementById('p'), a = p.attributes;
+         console.log(a === p.attributes, a.length, a[0].name, a[1].value, a[3], a.item(5),
+                     a.getNamedItem('nope'), a.getNamedItem('ID').value, a.item(2).name);
+         p.setAttribute('title', 't'); p.removeAttribute('class');
+         console.log(a.length, Array.from(a, x => x.name).join(), [...a].length);
+         const names = []; for (const x of a) names.push(x.name + '=' + x.value);
+         console.log(names.join(), '0' in a, 'length' in a, '9' in a);
+         a[0] = 'z'; a.length = 0;
+         console.log(a.length, a[0].name);
+         const at = a[0];
+         console.log(at.localName, at.namespaceURI, at.specified, at.ownerElement === p);
+         for (; a.length;) p.removeAttributeNode(a[0]);
+         console.log(a.length, p.hasAttribute('id'), a[0]);",
+    );
+    assert_eq!(
+        got,
+        [
+            "true 3 id c undefined null null p data-x",
+            "3 id,data-x,title 3",
+            "id=p,data-x=1,title=t true true false",
+            "3 id",
+            "id null true true",
+            "0 false undefined"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn remove_attribute_node_returns_the_attr_and_throws_when_absent() {
+    let mut p = Page::open("<p id=p class=c>x</p><script>0</script>");
+    let got = p.run(
+        "const p = document.getElementById('p'), at = p.attributes.getNamedItem('class');
+         console.log(p.removeAttributeNode(at) === at, p.hasAttribute('class'));
+         try { p.removeAttributeNode(at); console.log('no throw'); }
+         catch (e) { console.log(e.name, e instanceof DOMException); }",
+    );
+    assert_eq!(got, ["true false", "NotFoundError true"], "{:?}", p.lines());
+}
+
+#[test]
+fn remove_attribute_node_makes_an_attribute_record() {
+    let mut p = Page::open("<p id=p class=c>x</p><script>0</script>");
+    p.run(
+        "globalThis.out = [];
+         const p = document.getElementById('p');
+         new MutationObserver(rs => rs.forEach(r =>
+           out.push(r.type + ':' + r.attributeName + ':' + r.oldValue)))
+           .observe(p, { attributes: true, attributeOldValue: true });
+         p.removeAttributeNode(p.attributes[1]);",
+    );
+    let got = p.run("console.log(out.join())");
+    assert_eq!(got, ["attributes:class:c"], "{:?}", p.lines());
+}
+
+#[test]
+fn get_elements_by_name_matches_the_name_attribute_exactly_in_tree_order() {
+    let mut p = Page::open(
+        "<head><meta name=x content=1></head>
+         <body><input id=i name=x><div id=d name=X></div><my-tag id=m name=x></my-tag>
+         <p id=n name='x y'><span id=s name=x></span></p><script>0</script></body>",
+    );
+    let got = p.run(
+        "const l = document.getElementsByName('x');
+         console.log(l.length, Array.from(l, e => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '')).join());
+         console.log(document.getElementsByName('nope').length, document.getElementsByName('').length,
+                     document.getElementsByName('x y').length)",
+    );
+    assert_eq!(
+        got,
+        ["4 meta,input#i,my-tag#m,span#s", "0 0 1"],
+        "{:?}",
+        p.lines()
+    );
+}

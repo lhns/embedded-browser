@@ -196,6 +196,12 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     Member::method(
         On::WinDocument,
+        c"getElementsByName",
+        1,
+        Method::StrToList(super::document::by_name),
+    ),
+    Member::method(
+        On::WinDocument,
         c"getElementsByClassName",
         1,
         Method::StrToList(by_class),

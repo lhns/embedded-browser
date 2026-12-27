@@ -49,6 +49,25 @@ pub(super) fn by_tag(d: &dyn Dom, n: NodeHandle, name: &str) -> Result<Vec<NodeH
     }
 }
 
+/// `getElementsByName(name)`: elements whose `name` attribute is exactly `name`, in tree order
+/// (walked, as a selector would need `name` escaped).
+pub(super) fn by_name(d: &dyn Dom, n: NodeHandle, name: &str) -> Result<Vec<NodeHandle>, DomError> {
+    let mut out = Vec::new();
+    let mut stack: Vec<NodeHandle> = d.first_child(n).into_iter().collect();
+    while let Some(c) = stack.pop() {
+        if let Some(next) = d.next_sibling(c) {
+            stack.push(next);
+        }
+        if d.kind(c) == Some(NodeKind::Element) && d.attr(c, "name").as_deref() == Some(name) {
+            out.push(c);
+        }
+        if let Some(first) = d.first_child(c) {
+            stack.push(first);
+        }
+    }
+    Ok(out)
+}
+
 /// `getElementsByClassName(names)`: elements with every class in the space-separated list.
 pub(super) fn by_class(
     d: &dyn Dom,

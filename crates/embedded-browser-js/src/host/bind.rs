@@ -106,6 +106,7 @@ pub(crate) enum Keep {
     /// The stub, made on first use.
     Stub,
     ClassListMethods,
+    AttributesMethods,
     StyleMethods,
     ComputedMethods,
     /// The `location` object.
@@ -247,6 +248,7 @@ pub(crate) enum On {
     DOMParser,
     StubTraps,
     ClassListMethods,
+    AttributesMethods,
     StyleMethods,
     ComputedMethods,
     // The network objects (`net.rs`).
@@ -559,7 +561,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     Member::reflect(On::Element, c"className", "class"),
     Member::get(On::Element, c"classList", Read::Js(views::class_list)),
-    Member::get(On::Element, c"attributes", Read::Js(api::attributes)),
+    Member::get(On::Element, c"attributes", Read::Js(views::attributes)),
     Member::method(
         On::Element,
         c"getAttribute",
@@ -575,6 +577,12 @@ pub(crate) const MEMBERS: &[Member] = &[
         Method::StrToBool(|d, n, s| Ok(d.attr(n, &s.to_ascii_lowercase()).is_some())),
     ),
     Member::call(On::Element, c"removeAttribute", 1, api::remove_attribute),
+    Member::call(
+        On::Element,
+        c"removeAttributeNode",
+        1,
+        api::remove_attribute_node,
+    ),
     Member::method(
         On::Element,
         c"matches",
@@ -944,6 +952,14 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::ClassListMethods, c"remove", 0, views::class_remove),
     Member::call(On::ClassListMethods, c"toggle", 1, views::class_toggle),
     Member::call(On::ClassListMethods, c"contains", 1, views::class_contains),
+    // ---- NamedNodeMap methods ----
+    Member::call(On::AttributesMethods, c"item", 1, views::attrs_item),
+    Member::call(
+        On::AttributesMethods,
+        c"getNamedItem",
+        1,
+        views::attrs_get_named_item,
+    ),
     // ---- CSSStyleDeclaration methods ----
     Member::call(
         On::StyleMethods,
@@ -1494,11 +1510,20 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     for (k, on) in [
         (Keep::StubTraps, On::StubTraps),
         (Keep::ClassListMethods, On::ClassListMethods),
+        (Keep::AttributesMethods, On::AttributesMethods),
         (Keep::StyleMethods, On::StyleMethods),
         (Keep::ComputedMethods, On::ComputedMethods),
     ] {
         let o = Object::new(ctx.clone())?;
         table::install(ctx, &o, on)?;
+        if matches!(k, Keep::AttributesMethods) {
+            // An array's iterator reads `length` and the indexes, which the view serves.
+            let iterator: Value = ctx.eval("Array.prototype[Symbol.iterator]")?;
+            let symbol: Object = g.get("Symbol")?;
+            let key: Value = symbol.get("iterator")?;
+            let atom = rquickjs::Atom::from_value(ctx.clone(), &key)?;
+            o.prop(atom, rquickjs::object::Property::from(iterator))?;
+        }
         keep(ctx, shared, k, o.into_value());
     }
     keep(ctx, shared, Keep::Function, g.get("Function")?);

@@ -24,6 +24,8 @@ enum Kind {
     Style,
     Dataset,
     ClassList,
+    /// `el.attributes`: a live `NamedNodeMap`.
+    Attributes,
     /// `getComputedStyle(el, pseudo)`: read-only, computed on each read.
     Computed,
 }
@@ -136,7 +138,7 @@ impl<'js> JsClass<'js> for View<'js> {
                     cx.dom.remove_style_property(node, &css_name(&name))
                 })?;
             }
-            Kind::ClassList => {}
+            Kind::ClassList | Kind::Attributes => {}
         }
         Ok(true)
     }
@@ -149,6 +151,19 @@ impl<'js> JsClass<'js> for View<'js> {
     ) -> Result<bool> {
         let (node, kind) = facts(this);
         match (kind, name_of(&atom)?) {
+            (Kind::Attributes, Some(name)) => {
+                let methods = match bind::kept(ctx, &*shared(ctx)?, Keep::AttributesMethods)?
+                    .and_then(|o| o.into_object())
+                {
+                    Some(o) => !table::prop(&o, name.as_str())?.is_undefined(),
+                    None => false,
+                };
+                let index = match name.parse::<usize>() {
+                    Ok(i) => i < attr_list(ctx, node)?.len(),
+                    Err(_) => false,
+                };
+                Ok(name == "length" || methods || index)
+            }
             (Kind::Dataset, Some(name)) => {
                 let attr = data_name(&name);
                 bind::dom(ctx, |cx| cx.dom.attr(node, &attr).is_some())
@@ -228,9 +243,17 @@ fn data_name(name: &str) -> String {
 
 fn get<'js>(ctx: &Ctx<'js>, node: NodeHandle, kind: Kind, atom: &Atom<'js>) -> Result<Value<'js>> {
     let Some(name) = name_of(atom)? else {
+        // A symbol: only `Symbol.iterator`, kept on a `NamedNodeMap`'s methods object.
+        if kind == Kind::Attributes
+            && let Some(o) = bind::kept(ctx, &*shared(ctx)?, Keep::AttributesMethods)?
+                .and_then(|o| o.into_object())
+        {
+            return o.get(atom.clone());
+        }
         return undefined(ctx);
     };
     let methods = match kind {
+        Kind::Attributes => Some(Keep::AttributesMethods),
         Kind::ClassList => Some(Keep::ClassListMethods),
         Kind::Style => Some(Keep::StyleMethods),
         Kind::Dataset | Kind::Computed => None,
@@ -238,7 +261,9 @@ fn get<'js>(ctx: &Ctx<'js>, node: NodeHandle, kind: Kind, atom: &Atom<'js>) -> R
     if let Some(m) = methods
         && let Some(o) = bind::kept(ctx, &*shared(ctx)?, m)?.and_then(|o| o.into_object())
     {
-        let f = table::prop(&o, name.as_str())?;
+        // By atom: a symbol reads as a string name here, and `Symbol.iterator` is a key of
+        // the `NamedNodeMap` methods.
+        let f: Value = o.get(atom.clone())?;
         if !f.is_undefined() {
             return Ok(f);
         }
@@ -260,6 +285,16 @@ fn get<'js>(ctx: &Ctx<'js>, node: NodeHandle, kind: Kind, atom: &Atom<'js>) -> R
             match bind::dom(ctx, |cx| cx.dom.attr(node, &attr))? {
                 Some(v) => string(ctx, &v),
                 None => undefined(ctx),
+            }
+        }
+        Kind::Attributes => {
+            let attrs = attr_list(ctx, node)?;
+            match name.as_str() {
+                "length" => Ok(Value::new_int(ctx.clone(), attrs.len() as i32)),
+                _ => match name.parse::<usize>().ok().and_then(|i| attrs.get(i)) {
+                    Some((n, v)) => attr_object(ctx, node, n, v),
+                    None => undefined(ctx),
+                },
             }
         }
         Kind::ClassList => {
@@ -314,7 +349,7 @@ fn set<'js>(
             })?;
             wc::changed(ctx, &s, w)?;
         }
-        Kind::ClassList | Kind::Computed => {}
+        Kind::ClassList | Kind::Attributes | Kind::Computed => {}
     }
     Ok(())
 }
@@ -329,6 +364,7 @@ fn view<'js>(ctx: &Ctx<'js>, this: &Value<'js>, kind: Kind) -> Result<Value<'js>
         Kind::Style => "st",
         Kind::Dataset => "ds",
         Kind::ClassList => "cl",
+        Kind::Attributes => "at",
         Kind::Computed => unreachable!("computed styles are not kept on the element"),
     };
     let d = data(ctx, &w)?;
@@ -376,6 +412,31 @@ pub(crate) fn dataset<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'j
 
 pub(crate) fn class_list<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     view(ctx, this, Kind::ClassList)
+}
+
+pub(crate) fn attributes<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    view(ctx, this, Kind::Attributes)
+}
+
+fn attr_list(ctx: &Ctx, node: NodeHandle) -> Result<Vec<(String, String)>> {
+    bind::dom(ctx, |cx| cx.dom.attrs(node))
+}
+
+/// An `Attr`: a plain object, new on each read.
+fn attr_object<'js>(
+    ctx: &Ctx<'js>,
+    owner: NodeHandle,
+    name: &str,
+    value: &str,
+) -> Result<Value<'js>> {
+    let o = rquickjs::Object::new(ctx.clone())?;
+    table::put(&o, "name", string(ctx, name)?)?;
+    table::put(&o, "value", string(ctx, value)?)?;
+    table::put(&o, "localName", string(ctx, name)?)?;
+    table::put(&o, "namespaceURI", Value::new_null(ctx.clone()))?;
+    table::put(&o, "specified", Value::new_bool(ctx.clone(), true))?;
+    table::put(&o, "ownerElement", bind::wrap_node(ctx, Some(owner))?)?;
+    Ok(o.into_value())
 }
 
 /// The node of a view `this`.
@@ -697,6 +758,36 @@ fn class_op<'js>(
     match op {
         Op::Toggle => Ok(Value::new_bool(ctx.clone(), result)),
         _ => undefined(ctx),
+    }
+}
+
+// ---- NamedNodeMap methods ----
+
+pub(crate) fn attrs_item<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let node = view_node(this)?;
+    // WebIDL `unsigned long`, as `computed_item_method`.
+    let n = args.number(0)?.filter(|n| n.is_finite()).unwrap_or(0.0);
+    let i = (n.trunc().rem_euclid(4_294_967_296.0)) as usize;
+    match attr_list(ctx, node)?.get(i) {
+        Some((n, v)) => attr_object(ctx, node, n, v),
+        None => Ok(Value::new_null(ctx.clone())),
+    }
+}
+
+pub(crate) fn attrs_get_named_item<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let node = view_node(this)?;
+    let name = args.string(0)?.to_ascii_lowercase();
+    match bind::dom(ctx, |cx| cx.dom.attr(node, &name))? {
+        Some(v) => attr_object(ctx, node, &name, &v),
+        None => Ok(Value::new_null(ctx.clone())),
     }
 }
 
