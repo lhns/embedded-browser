@@ -114,6 +114,9 @@ if [[ -n $sdk ]]; then
   cp "$sdk" /out/sdkconfig
   grep -E '^CONFIG_(LWIP_DNS_SUPPORT_MDNS_QUERIES|MBEDTLS_CERTIFICATE_BUNDLE|MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE.*)=' /out/sdkconfig || true
 fi
+# QuickJS's C from ESP-IDF's GCC, not the esp Rust toolchain's (esp-cc-env.sh).
+bash /src/scripts/check-gcc-release.sh "$TOOLS/xtensa-esp32s3-elf-readelf" "$ELF" /src/scripts/xtensa-idf-gcc.sh \
+  "$TOOLS/xtensa-esp32s3-elf-gcc"
 "$TOOLS/xtensa-esp32s3-elf-objdump" -d --no-show-raw-insn "$ELF" | python3 /src/scripts/scan-xtensa-realign.py
 espflash save-image --chip esp32s3 --flash-size 16mb --partition-table partitions.csv "$ELF" /out/app.bin \
   | tee /out/save-image.txt

@@ -30,7 +30,7 @@ In the emulators QuickJS-ng builds for both chips, fits their flash, stays far u
   - `rquickjs-sys` ships no bindings for the ESP targets, so the `bindgen` feature is on. bindgen gets the GCC toolchain's newlib sysroot and a clang triple it knows (`riscv32-unknown-elf`, `xtensa-esp-elf` with the esp clang).
   - cc-rs gets the ESP GCC (it would pick the host `cc` for these custom-spec targets), `-mabi=ilp32f` on the P4 (cc-rs derives soft-float `ilp32`), `-mlongcalls` on the S3, and `-fno-pic` on both.
   - The C is built at cc-rs's `-Os` (the release profile's `opt-level = "s"`) with `-ffunction-sections -fdata-sections`; the ESP-IDF link garbage-collects sections.
-  - On the S3 the C compiler is the esp Rust toolchain's GCC (esp-15.2.0, first on `PATH` after `export-esp.sh`), while ESP-IDF and the link use embuild's esp-14.2.0. It links and runs; pointing cc-rs at the IDF toolchain would make them one release.
+  - On the S3 the C compiler was at first the esp Rust toolchain's GCC (esp-15.2.0, first on `PATH` after `export-esp.sh`), while ESP-IDF and the link use embuild's esp-14.2.0. Since 2026-12-27 cc-rs gets ESP-IDF's GCC (`scripts/xtensa-idf-gcc.sh`), and the S3 builds fail if the ELF's `.comment` names the esp Rust toolchain's GCC (`scripts/check-gcc-release.sh`) or lacks ESP-IDF's. The toolchain is the one ESP-IDF's tools.json pins; the cache of its path is checked against that pin on every use, so an ESP-IDF bump re-resolves it. bindgen reads the same toolchain's headers, except on a cold cache: there ESP-IDF's toolchain is not installed yet when the build starts, so that one build's bindgen reads the esp Rust toolchain's headers (the build log says so).
   - No fork was needed.
 - **The suite** (`crates/embedded-browser-js/src/bench.rs`), on its own thread with a 512 KB stack in PSRAM, JS stack limit 256 KB:
   1. Idle: a runtime with a full context, through the engine trait. The heap counts every allocation QuickJS makes, through rquickjs's allocator hook (as M0). The system figure is the ESP-IDF heap delta.
@@ -147,7 +147,7 @@ After every case a fresh engine evaluates `1+1` to `2`, and the firmware goes on
 - **S3 flash:** 0.35 MiB are left with the engine, 0.12 MiB with the measurement suite. Any new S3 feature now competes with JS for that room (ADR 0004).
 - **The memory runaway ends with a null exception** (no error object at the cap). J2's error reporting should treat a null exception as out of memory.
 - **Bytecode trust:** `Engine::from_bytecode` is an `unsafe fn` (since 2026-11-30): `JS_ReadObject` does not validate its input, so only this build's own `to_bytecode` output may be passed. J2's BlobStore cache must key entries by engine build and check their integrity before calling it.
-- **S3 toolchain mix:** QuickJS's C comes from GCC esp-15.2.0, ESP-IDF from esp-14.2.0 (Method). An H1 watch item; unify it if anything libc-related misbehaves.
+- **S3 toolchain mix:** resolved 2026-12-27: QuickJS's C now comes from ESP-IDF's GCC esp-14.2.0 like the rest (Method).
 - **Version:** rquickjs 0.15.0 is out (2026-11-27); this uses 0.14.0, as M0 did.
 
 ## Rerun
