@@ -788,6 +788,7 @@ mod intl;
 mod observe;
 #[cfg(feature = "js-shadow-dom")]
 mod shadow;
+mod streams;
 mod wc;
 mod web;
 mod window;
