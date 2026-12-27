@@ -657,6 +657,7 @@ impl Engine {
                 net: &mut *net,
                 logs: &mut self.logs,
                 loads: &self.queue,
+                nav: &self.nav,
                 meter: &self.meter,
                 now_ms: now,
                 room,
@@ -686,21 +687,23 @@ impl Engine {
             // Blitz's own implicit submission skips forms with several text fields and never
             // names the button, so replace what it queued with the HTML rule. A prevented Enter
             // submits nothing.
-            lock(&self.nav).clear();
+            lock(&self.nav).clear_user();
+            let button = submitter;
             let submitter = match submitter {
                 Some(s) => Some(s),
                 None => (blockers(doc, form) <= 1).then_some(form),
             };
             if let Some(submitter) = submitter.filter(|_| !key_prevented)
-                && !(scripts && self.synth(net, host, EventKind::Submit, form, true))
+                && !(scripts && self.synth_submit(net, host, form, button))
                 && let Some(doc) = self.doc.as_mut()
             {
                 doc.submit_form(form, submitter);
             }
         }
-        let navigation = std::mem::take(&mut *lock(&self.nav)).into_iter().next();
-        if let Some(options) = navigation {
-            self.navigate(net, host, options, None);
+        let queued = lock(&self.nav).take();
+        if let Some((options, scripted)) = queued {
+            let page = scripted.then(|| self.js.url.clone());
+            self.navigate(net, host, options, page.as_deref());
         }
     }
 }
@@ -724,6 +727,7 @@ pub(super) fn synthetic(kind: EventKind, target: NodeId, cancelable: bool) -> Do
         point: None,
         cancelable,
         key: None,
+        submitter: None,
     }
 }
 
@@ -793,13 +797,14 @@ fn toggle_of(doc: &BaseDocument, target: NodeId) -> Option<NodeId> {
     None
 }
 
-/// The form a click on `target` submits: the target's submit button's form.
-fn submitted_form(doc: &BaseDocument, target: NodeId) -> Option<NodeId> {
+/// The form a click on `target` submits and the submit button it is through: the target's
+/// (or its ancestor's) button and that button's form.
+fn submitted_form(doc: &BaseDocument, target: NodeId) -> Option<(NodeId, NodeId)> {
     let mut at = Some(target);
     while let Some(id) = at {
         let node = doc.get_node(id)?;
         if node.element_data().is_some_and(is_submit_button) {
-            return form_owner(doc, id);
+            return form_owner(doc, id).map(|form| (form, id));
         }
         at = dom::light_parent(node);
     }
@@ -887,6 +892,7 @@ impl<H: ScriptHost> EventHandler for Adapter<'_, '_, H> {
             point: point.map(|p| Point::new(p.page_x() as i32, p.page_y() as i32)),
             cancelable: event.cancelable,
             key,
+            submitter: None,
         };
         // Blitz's chain is target first; the sink gets root first.
         let path: Vec<NodeHandle> = chain
@@ -935,8 +941,11 @@ impl<H: ScriptHost> EventHandler for Adapter<'_, '_, H> {
         {
             let mut guard = doc.inner_mut();
             let base: &mut BaseDocument = &mut guard;
-            if let Some(form) = submitted_form(base, target) {
-                let submit = synthetic(EventKind::Submit, form, true);
+            if let Some((form, button)) = submitted_form(base, target) {
+                let submit = DomEvent {
+                    submitter: Some(dom::handle(button)),
+                    ..synthetic(EventKind::Submit, form, true)
+                };
                 prevented = env.dispatch(base, &submit, &path_of(base, form));
             }
         }

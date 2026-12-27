@@ -317,6 +317,11 @@ pub(crate) fn current(ctx: &Ctx) -> Result<Url> {
     Url::parse(&base).map_err(|_| Exception::throw_dom(ctx, "SecurityError", "no document URL"))
 }
 
+/// `document.URL`: `location.href`.
+pub(crate) fn href<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    string(ctx, current(ctx)?.as_str())
+}
+
 /// `img.src`: the attribute resolved against the document's URL, `""` when absent.
 pub(crate) fn img_src<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     let raw = bind::on_node(ctx, this, |d, n| d.attr(n, "src"))?.flatten();
@@ -345,7 +350,7 @@ fn resolved(ctx: &Ctx, raw: Option<String>) -> Result<String> {
 
 /// `location.href = target`, `assign`, `replace`: a change of the fragment alone stays in the
 /// document, anything else is a navigation once the call returns.
-fn go(ctx: &Ctx, target: &str) -> Result<()> {
+pub(crate) fn go(ctx: &Ctx, target: &str) -> Result<()> {
     let cur = current(ctx)?;
     let to = cur
         .join(target)

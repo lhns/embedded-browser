@@ -327,7 +327,7 @@ fn table_members_check_this_and_arguments_and_reflect_attributes() {
          </script>",
     );
     // `attachInternals` joins `HTMLElement`'s members with custom elements.
-    let members = "style,dataset,hidden,innerText,focus,blur,getBoundingClientRect,getClientRects,scrollIntoView";
+    let members = "style,dataset,hidden,innerText,click,focus,blur,getBoundingClientRect,getClientRects,scrollIntoView";
     let members = match cfg!(feature = "js-custom-elements") {
         true => format!("{members},attachInternals"),
         false => members.to_owned(),
@@ -791,6 +791,7 @@ mod computed;
 mod cssom;
 mod documents;
 mod dom;
+mod forms;
 mod gaps;
 #[cfg(feature = "js-intl")]
 mod intl;

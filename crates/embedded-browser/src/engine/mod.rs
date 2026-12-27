@@ -78,14 +78,129 @@ impl NetProvider for QueueNet {
     }
 }
 
+/// The navigation the page or the user asked for, until the engine runs it. One slot, and
+/// the newest request wins (the last navigation of a script is the one that happens); so a
+/// script that submits in a loop (`for (;;) form.submit()`) holds one, not millions.
+#[derive(Default)]
+pub(crate) struct NavQueue {
+    entry: Option<(NavigationOptions, bool)>,
+    /// The script's entry the user's newer one replaced (Blitz queues its own after a keydown
+    /// handler ran): [`clear_user`](Self::clear_user) brings it back.
+    shadowed: Option<NavigationOptions>,
+    /// A host call is running: what is queued meanwhile is the page's doing.
+    in_script: bool,
+}
+
+impl NavQueue {
+    /// Marks a host call running until the returned guard drops, which restores the previous
+    /// mark (a call nested in another must not end the outer one's), on panics too.
+    pub(crate) fn enter_script(q: &Arc<Mutex<Self>>) -> ScriptScope {
+        let prev = std::mem::replace(&mut lock(q).in_script, true);
+        ScriptScope { q: q.clone(), prev }
+    }
+
+    fn push(&mut self, options: NavigationOptions) {
+        let old = self.entry.replace((options, self.in_script));
+        self.shadowed = old
+            .filter(|&(_, scripted)| scripted && !self.in_script)
+            .map(|e| e.0);
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.entry = None;
+        self.shadowed = None;
+    }
+
+    /// Drops what the engine's own input queued (Blitz's implicit submit), keeping the page's.
+    pub(crate) fn clear_user(&mut self) {
+        if let Some((_, false)) = self.entry {
+            self.entry = self.shadowed.take().map(|o| (o, true));
+        }
+        self.shadowed = None;
+    }
+
+    /// The queued navigation, and whether a script asked for it (so the page is its
+    /// initiator).
+    fn take(&mut self) -> Option<(NavigationOptions, bool)> {
+        self.shadowed = None;
+        self.entry.take()
+    }
+
+    /// `location.href = url`, from the host: the same slot as a script's form submit.
+    pub(crate) fn go(&mut self, url: url::Url) {
+        self.shadowed = None;
+        self.entry = Some((NavigationOptions::new(url, None, 0), true));
+    }
+}
+
+/// Guard from [`NavQueue::enter_script`].
+pub(crate) struct ScriptScope {
+    q: Arc<Mutex<NavQueue>>,
+    prev: bool,
+}
+
+impl Drop for ScriptScope {
+    fn drop(&mut self) {
+        lock(&self.q).in_script = self.prev;
+    }
+}
+
 /// Blitz's side of link clicks and form submits: queue only; the engine navigates through
 /// the [`Net`] once event dispatch is over.
-struct QueueNav(Arc<Mutex<Vec<NavigationOptions>>>);
+struct QueueNav(Arc<Mutex<NavQueue>>);
 
 impl NavigationProvider for QueueNav {
     fn navigate_to(&self, options: NavigationOptions) {
         lock(&self.0).push(options);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_nested_host_call_leaves_the_outer_one_marked_as_the_pages() {
+    let q = Arc::new(Mutex::new(NavQueue::default()));
+    let nav = QueueNav(q.clone());
+    let go =
+        |u: &str| nav.navigate_to(NavigationOptions::new(url::Url::parse(u).unwrap(), None, 0));
+    let outer = NavQueue::enter_script(&q);
+    {
+        let _inner = NavQueue::enter_script(&q);
+    }
+    go("http://10.0.0.1/");
+    assert!(
+        lock(&q).take().unwrap().1,
+        "the outer call's navigation is the script's"
+    );
+    // A panic inside a nested call restores too.
+    let q2 = q.clone();
+    let _ = std::thread::spawn(move || {
+        let _inner = NavQueue::enter_script(&q2);
+        panic!("script");
+    })
+    .join();
+    go("http://10.0.0.2/");
+    assert!(lock(&q).take().unwrap().1);
+    drop(outer);
+    go("http://t/");
+    assert!(
+        !lock(&q).take().unwrap().1,
+        "outside any call it is the user's"
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn the_navigation_queue_keeps_the_newest_only() {
+    let q = Arc::new(Mutex::new(NavQueue::default()));
+    let nav = QueueNav(q.clone());
+    for i in 0..10_000 {
+        let url = url::Url::parse(&format!("http://t/{i}")).unwrap();
+        nav.navigate_to(NavigationOptions::new(url, None, 0));
+    }
+    let (options, scripted) = lock(&q).take().unwrap();
+    assert_eq!(options.url.as_str(), "http://t/9999");
+    assert!(!scripted);
+    assert!(lock(&q).take().is_none());
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -128,7 +243,7 @@ pub(crate) struct Engine {
     forward: Vec<String>,
     /// `title()` of the shown document, until the next tick that changes something.
     title: std::cell::RefCell<Option<Option<String>>>,
-    nav: Arc<Mutex<Vec<NavigationOptions>>>,
+    nav: Arc<Mutex<NavQueue>>,
     touch: Option<Touch>,
     fling: Option<Fling>,
     /// The scroll row the panel shows after the last render.

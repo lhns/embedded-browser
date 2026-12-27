@@ -32,6 +32,11 @@ pub(crate) struct EventObj<'js> {
     pub(crate) prevented: bool,
     stopped: bool,
     immediate: bool,
+    /// `SubmitEvent.submitter`: a wrapper, or `None` for `null`.
+    submitter: Option<Value<'js>>,
+    /// `MouseEvent.button` and the modifier bits (`MODS`).
+    button: i32,
+    mods: u8,
     /// The shadow DOM part of an event (`js-shadow-dom`).
     #[cfg(feature = "js-shadow-dom")]
     sh: Shadowed<'js>,
@@ -68,6 +73,7 @@ impl<'js> Trace<'js> for EventObj<'js> {
     fn trace<'a>(&self, tracer: Tracer<'a, 'js>) {
         self.target.trace(tracer);
         self.current.trace(tracer);
+        self.submitter.trace(tracer);
         #[cfg(feature = "js-shadow-dom")]
         self.sh.related.trace(tracer);
     }
@@ -97,6 +103,9 @@ pub(crate) fn make<'js>(
         prevented: false,
         stopped: false,
         immediate: false,
+        submitter: None,
+        button: 0,
+        mods: 0,
         #[cfg(feature = "js-shadow-dom")]
         sh: Shadowed::default(),
     };
@@ -130,13 +139,135 @@ pub(crate) fn new_event<'js>(
         for k in keys {
             // Not the init dictionary's flags, and not what the prototype defines (`type`,
             // `target`...): an own `type` would hide the event's real one.
-            if !matches!(k.as_str(), "bubbles" | "cancelable" | "composed") && !proto_has(&ev, &k)?
-            {
-                table::put(&ev, k.as_str(), table::prop(&init, k.as_str())?)?;
+            let has = proto_has(&ev, &k)?;
+            let v = || table::prop(&init, k.as_str());
+            match k.as_str() {
+                "submitter" if has => ev.borrow_mut().submitter = submitter_of(ctx, v()?)?,
+                "button" if has => ev.borrow_mut().button = to_number(&v()?),
+                "ctrlKey" | "metaKey" | "shiftKey" | "altKey" if has => {
+                    let bit = mod_bit(&k);
+                    let on = truthy(&v()?);
+                    let mut e = ev.borrow_mut();
+                    e.mods = if on { e.mods | bit } else { e.mods & !bit };
+                }
+                "bubbles" | "cancelable" | "composed" => {}
+                _ if has => {}
+                _ => table::put(&ev, k.as_str(), v()?)?,
             }
         }
     }
     Ok(ev.into_value())
+}
+
+/// The modifier bits of `EventObj::mods`.
+fn mod_bit(key: &str) -> u8 {
+    match key {
+        "ctrlKey" => 1,
+        "metaKey" => 2,
+        "shiftKey" => 4,
+        _ => 8,
+    }
+}
+
+fn to_number(v: &Value) -> i32 {
+    v.as_int()
+        .or_else(|| v.as_float().map(|f| f as i32))
+        .unwrap_or(0)
+}
+
+/// `MouseEvent.button`.
+pub(crate) fn mouse_button<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    Ok(Value::new_int(ctx.clone(), event(this)?.borrow().button))
+}
+
+fn modifier<'js>(ctx: &Ctx<'js>, this: &Value<'js>, key: &str) -> Result<Value<'js>> {
+    let on = event(this)?.borrow().mods & mod_bit(key) != 0;
+    Ok(Value::new_bool(ctx.clone(), on))
+}
+
+pub(crate) fn ctrl_key<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    modifier(ctx, this, "ctrlKey")
+}
+
+pub(crate) fn meta_key<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    modifier(ctx, this, "metaKey")
+}
+
+pub(crate) fn shift_key<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    modifier(ctx, this, "shiftKey")
+}
+
+pub(crate) fn alt_key<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    modifier(ctx, this, "altKey")
+}
+
+/// `event.cancelBubble`: whether propagation was stopped.
+pub(crate) fn cancel_bubble<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    Ok(Value::new_bool(ctx.clone(), event(this)?.borrow().stopped))
+}
+
+/// `event.cancelBubble = true` stops propagation; false does nothing.
+pub(crate) fn set_cancel_bubble<'js>(
+    _ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    v: Value<'js>,
+) -> Result<()> {
+    if truthy(&v) {
+        event(this)?.borrow_mut().stopped = true;
+    }
+    Ok(())
+}
+
+/// Fires a bubbling, cancelable `click` (a `MouseEvent`) at `node`. Returns whether it was
+/// prevented.
+pub(crate) fn fire_click<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, node: NodeHandle) -> Result<bool> {
+    let ev = make(node::proto(ctx, s, If::MouseEvent)?, "click", true, true)?;
+    #[cfg(feature = "js-shadow-dom")]
+    {
+        ev.borrow_mut().sh.composed = true;
+    }
+    let path = path_of(ctx, s, node, true)?;
+    let chain = targets(ctx, s, &path, "click")?;
+    dispatch(ctx, s, &ev, &path, &chain)
+}
+
+/// `SubmitEventInit.submitter`: `null`, `undefined` or an element (anything else is a
+/// `TypeError`, as for an `HTMLElement?`).
+fn submitter_of<'js>(ctx: &Ctx<'js>, v: Value<'js>) -> Result<Option<Value<'js>>> {
+    if v.is_null() || v.is_undefined() {
+        return Ok(None);
+    }
+    let element = matches!(bind::node_of(&v), Ok(Some(n))
+        if bind::on_node(ctx, &v, |d, _| d.tag(n).is_some())? == Some(true));
+    if element {
+        Ok(Some(v))
+    } else {
+        Err(Exception::throw_type(
+            ctx,
+            "SubmitEvent: submitter is not an HTMLElement",
+        ))
+    }
+}
+
+/// `SubmitEvent.prototype.submitter`.
+pub(crate) fn submit_submitter<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let v = event(this)?.borrow().submitter.clone();
+    Ok(v.unwrap_or_else(|| Value::new_null(ctx.clone())))
+}
+
+/// Fires `submit` (a `SubmitEvent`, bubbling, cancelable, not composed) at `form`, with
+/// `submitter` (`null` or a wrapper). Returns whether it was prevented.
+pub(crate) fn fire_submit<'js>(
+    ctx: &Ctx<'js>,
+    s: &Rc<Shared>,
+    form: NodeHandle,
+    submitter: Value<'js>,
+) -> Result<bool> {
+    let ev = make(node::proto(ctx, s, If::SubmitEvent)?, "submit", true, true)?;
+    ev.borrow_mut().submitter = (!submitter.is_null()).then_some(submitter);
+    let path = path_of(ctx, s, form, composed(&ev))?;
+    let chain = targets(ctx, s, &path, "submit")?;
+    dispatch(ctx, s, &ev, &path, &chain)
 }
 
 /// Whether `k` is found on the event's prototype chain (a member the host defines there).
@@ -602,13 +733,22 @@ pub(crate) fn from_core(
     if let Some(p) = e.point {
         table::put(&ev, "clientX", Value::new_int(ctx.clone(), p.x))?;
         table::put(&ev, "clientY", Value::new_int(ctx.clone(), p.y))?;
-        table::put(&ev, "button", Value::new_int(ctx.clone(), 0))?;
     }
     if let Some(key) = &e.key {
         table::put(&ev, "key", string(ctx, key)?)?;
     }
+    if let Some(button) = e.submitter {
+        ev.borrow_mut().submitter = Some(bind::wrap_node(ctx, Some(button))?);
+    }
     let chain = targets(ctx, s, path, kind)?;
-    dispatch(ctx, s, &ev, path, &chain)
+    match path.last() {
+        // The core's own `submit` (a tap on a button, Enter): `requestSubmit()` in its handlers
+        // does nothing, as for one the page started.
+        Some(&form) if e.kind == EventKind::Submit => {
+            super::form::while_submitting(s, form, || dispatch(ctx, s, &ev, path, &chain))
+        }
+        _ => dispatch(ctx, s, &ev, path, &chain),
+    }
 }
 
 /// Fires a plain event (`DOMContentLoaded`) along `path`.

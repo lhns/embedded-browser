@@ -59,8 +59,8 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::ShadowElement, c"attachShadow", 1, attach),
     Member::get(On::ShadowElement, c"shadowRoot", Read::Js(open_root)),
     Member::reflect(On::ShadowElement, c"slot", "slot"),
-    #[cfg(feature = "js-shadow-dom")]
     Member::get(On::ShadowElement, c"assignedSlot", Read::Js(assigned_slot)),
+    Member::get(On::ShadowText, c"assignedSlot", Read::Js(assigned_slot)),
     // ---- Event ----
     #[cfg(feature = "js-shadow-dom")]
     Member::get(
@@ -130,6 +130,7 @@ pub(crate) fn install(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     table::install(ctx, &node::proto(ctx, s, If::Event)?, On::ShadowEvent)?;
     // The interface and its members shared with an element's sheet are `cssom.rs`'s.
     table::install(ctx, &node::proto(ctx, s, If::CSSStyleSheet)?, On::Sheet)?;
+    table::install(ctx, &node::proto(ctx, s, If::Text)?, On::ShadowText)?;
     Ok(())
 }
 
@@ -1093,6 +1094,12 @@ fn assigned<'js>(
     })?
     .unwrap_or_default();
     bind::wrap_list(ctx, nodes)
+}
+
+/// `node.assignedSlot` without the engine's shadow DOM: nothing is slotted, so `null`.
+#[cfg(not(feature = "js-shadow-dom"))]
+fn assigned_slot<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    Ok(Value::new_null(ctx.clone()))
 }
 
 /// `node.assignedSlot`: the slot, `null` when it is in a closed root.

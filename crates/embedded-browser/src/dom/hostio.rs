@@ -11,7 +11,8 @@ pub(crate) struct HostIo<'a> {
     pub scripts: &'a mut Vec<ReqId>,
     pub page: &'a str,
     pub script_bytes: usize,
-    pub nav: &'a mut Option<Nav>,
+    pub back: &'a mut bool,
+    pub queue: &'a std::sync::Arc<std::sync::Mutex<crate::engine::NavQueue>>,
     pub store_secret: Option<crate::StoreSecret>,
 }
 
@@ -195,12 +196,14 @@ impl HostNet for HostIo<'_> {
         if let Ok(u) = target
             && matches!(u.scheme(), "http" | "https" | "file")
         {
-            *self.nav = Some(Nav::Load(u));
+            *self.back = false;
+            crate::engine::lock(self.queue).go(u);
         }
     }
 
     fn back(&mut self) {
-        *self.nav = Some(Nav::Back);
+        crate::engine::lock(self.queue).clear();
+        *self.back = true;
     }
 
     fn store(&mut self) -> &mut dyn BlobStore {
