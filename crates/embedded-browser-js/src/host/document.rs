@@ -323,7 +323,12 @@ pub(super) fn child_tag(d: &dyn Dom, n: NodeHandle, tag: &str) -> Option<NodeHan
 
 /// `baseURI`: the first `<base href>` against the page's URL, else the page's URL.
 pub(super) fn base_uri<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
-    let url = bind::dom(ctx, |cx| {
+    string(ctx, &document_base(ctx)?)
+}
+
+/// The document's base URL: the first `<base href>` against the page's URL.
+fn document_base(ctx: &Ctx) -> Result<String> {
+    bind::dom(ctx, |cx| {
         let page = cx.net.page_url().to_owned();
         let d = &*cx.dom;
         let href = d
@@ -335,8 +340,48 @@ pub(super) fn base_uri<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<
             (Ok(base), Some(h)) => base.join(&h).map(String::from).unwrap_or(page),
             _ => page,
         }
+    })
+}
+
+/// `href` of `<a>` and `<link>`: the attribute resolved against the document's base URL; as
+/// written when it does not parse, `""` when absent.
+pub(super) fn href<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let Some(raw) = bind::on_node(ctx, this, |d, n| d.attr(n, "href"))?.flatten() else {
+        return string(ctx, "");
+    };
+    let joined = url::Url::parse(&document_base(ctx)?)
+        .and_then(|b| b.join(raw.trim()))
+        .map(String::from);
+    string(ctx, joined.as_deref().unwrap_or(&raw))
+}
+
+/// `nodeValue`: the data of a text or comment, `null` for any other node.
+pub(super) fn node_value<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let data = bind::on_node(ctx, this, |d, n| {
+        matches!(d.kind(n), Some(NodeKind::Text | NodeKind::Comment)).then(|| d.text(n))
+    })?
+    .flatten();
+    match data {
+        Some(t) => string(ctx, &t),
+        None => Ok(Value::new_null(ctx.clone())),
+    }
+}
+
+/// Setting `nodeValue` sets a text's or comment's data (`null` as `""`) and does nothing on
+/// other nodes.
+pub(super) fn set_node_value<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
+    let s = if v.is_null() {
+        String::new()
+    } else {
+        to_string(v)?
+    };
+    let r = table::retrying(ctx, || {
+        bind::on_node_mut(ctx, this, |d, n| match d.kind(n) {
+            Some(NodeKind::Text | NodeKind::Comment) => d.set_text(n, &s),
+            _ => Ok(()),
+        })
     })?;
-    string(ctx, &url)
+    r.transpose().map_err(|e| bind::dom_error(ctx, e)).map(drop)
 }
 
 // ---- element geometry ----

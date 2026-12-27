@@ -307,6 +307,8 @@ pub(crate) enum On {
     // CSSOM (`cssom.rs`).
     StyleEl,
     LinkEl,
+    /// `href`, `target` and `rel` of `<a>` (`window.rs`).
+    Anchor,
     CssDoc,
     SheetM,
     SheetListM,
@@ -1047,7 +1049,12 @@ pub(crate) const IFACES: &[Iface] = &[
         Some(On::OptionEl),
         None,
     ),
-    iface(c"HTMLAnchorElement", Some(If::HTMLElement), None, None),
+    iface(
+        c"HTMLAnchorElement",
+        Some(If::HTMLElement),
+        Some(On::Anchor),
+        None,
+    ),
     iface(c"HTMLIFrameElement", Some(If::HTMLElement), None, None),
     iface(
         c"HTMLLinkElement",

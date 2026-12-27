@@ -620,3 +620,55 @@ fn event_init_does_not_shadow_the_events_own_members() {
     );
     assert_eq!(got, ["real null true 3 extra c 7"], "{:?}", p.lines());
 }
+
+#[test]
+fn node_value_is_the_data_of_text_and_comments_and_null_elsewhere() {
+    // React's hydration compares `textInstance.nodeValue` with its text and commits text
+    // updates by assigning it: without it every server text mismatched (error 418/425).
+    let mut p = Page::open("<p id=p>hi<!--c--></p><script>0</script>");
+    let got = p.run(
+        "const p = document.getElementById('p'), t = p.firstChild, c = p.lastChild;
+         console.log(t.nodeValue, c.nodeValue, p.nodeValue, document.nodeValue,
+                     document.createDocumentFragment().nodeValue, 'nodeValue' in Text.prototype);
+         t.nodeValue = 'there'; c.nodeValue = 7; p.nodeValue = 'ignored';
+         console.log(t.data, c.data, p.textContent, p.childNodes.length);
+         t.nodeValue = null;
+         console.log(JSON.stringify(t.data), p.textContent)",
+    );
+    assert_eq!(
+        got,
+        ["hi c null null null true", "there 7 there 2", "\"\" "],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn link_and_anchor_reflect_their_attributes() {
+    // React's container clear reads `link.rel`; routers and preloaders read `href`.
+    let mut p = Page::open(
+        "<head><base href='/app/'>
+         <link id=l rel=Stylesheet href=s.css media=print type=text/css as=style>
+         </head><a id=a href='../x?q#f' target=_blank rel=noopener>a</a><a id=b>b</a>
+         <script>0</script>",
+    );
+    let got = p.run(
+        "const l = document.getElementById('l'), a = document.getElementById('a'),
+               b = document.getElementById('b');
+         console.log(l.rel, l.href, l.media, l.type, l.as);
+         console.log(a.href, a.target, a.rel, JSON.stringify(b.href), JSON.stringify(b.rel));
+         l.rel = 'preload'; a.href = 'https://example.com/'; b.target = '_top';
+         console.log(l.getAttribute('rel'), a.getAttribute('href'), a.href, b.getAttribute('target'),
+                     a instanceof HTMLAnchorElement)",
+    );
+    assert_eq!(
+        got,
+        [
+            "Stylesheet http://dev.local/app/s.css print text/css style",
+            "http://dev.local/x?q#f _blank noopener \"\" \"\"",
+            "preload https://example.com/ https://example.com/ _top true"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
