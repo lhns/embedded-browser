@@ -53,6 +53,11 @@ case $chip in
   *) tools=xtensa-$chip-elf ;;
 esac
 "$tools-size" -A "$elf" > "$out/sections.txt"
+# The S3's C must all come from ESP-IDF's GCC, not the esp Rust toolchain's (esp-cc-env.sh).
+if [ "$chip" = esp32s3 ]; then
+  bash "$repo/scripts/check-gcc-release.sh" "$tools-readelf" "$elf" \
+    "$(ls /home/esp/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc)"
+fi
 "$tools-nm" -S --size-sort -C "$elf" > "$out/nm.txt"
 python3 "$repo/scripts/size-attribution.py" 30 < "$out/nm.txt" > "$out/attribution.txt"
 # The linker map: the board's build.rs asks for firmware.map next to the ELF; if ESP-IDF's own
