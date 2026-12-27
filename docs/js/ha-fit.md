@@ -453,6 +453,10 @@ The page budget's over-charge on script-built pages, cut (docs/js/budget-gap.md,
 
 The bytes did not change (peaks within 0.08 MB of the runs at the old floors); checks as above, refused 0, problems 0. Not replayed through TLSF.
 
+## Tapes re-recorded, 2026-12-26
+
+The scratchpad copies of the tapes were lost, so both were recorded again exactly as in [Rerun](#rerun) (HA 2026.11.3 at the same digest, `demo:`, 375 `input_boolean`s added for 500; a fresh container bound to 127.0.0.1, removed afterwards). They now live in the Docker volume `eb-ha-tapes` (`/e125`, `/e500`, each `tape` and `tokens.json`). The layout matches `reference.txt` at both sizes. The floors on these tapes (main `54344cb`, composed `store,intl,idb,strips`, native Intl, real Shadow DOM, 0.5 MB steps) are **24.5 MB at 125 entities** (peak / rest 23.28 / 23.07) and **25.5 MB at 500** (24.31 / 23.82): 0.5 MB above the old tapes' 24.0 / 25.0 with the same nodes, hidden and boxes, so a recording difference, not a regression; compare later rows with these. The web-API batch (#192 to #197) left them unchanged (23.27 / 23.05 and 24.31 / 23.84).
+
 ## Rerun
 
 ```sh

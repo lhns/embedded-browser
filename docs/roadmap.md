@@ -335,10 +335,6 @@ flowchart TB
 | Sweep old compiled code at start | ⏸ parked | After a firmware update, compiled code from the old build can stay on flash and crowd out newer code. |
 | Census of JavaScript objects | ✔ done · unrated | Pages create many small objects while they run; this counted what they cost, then shrank each object and dropped empty property arrays. |
 | Remaining object memory designs | ⏸ parked | Four further ways to shrink object memory were ranked and parked because each saves little or costs speed. |
-| Real MutationObserver | ○ next | Scripts get real change records for DOM writes, as UI libraries expect; today the observer never reports. |
-| Inert documents from createHTMLDocument | ○ next | A document made by script becomes a real second document, not a detached part of the page's tree. |
-| ReadableStream for scripts | ○ next | Next.js App Router pages need ReadableStream for their flight data; it is missing. |
-| CSSOM style sheet access | ○ next | Scripts can read a style element's sheet and document.styleSheets; BBC News stops on them. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 | Faster self-hosted CI runner | ⏸ parked | Make the self-hosted runner as fast as GitHub's so the repository variable can be flipped. |
 | Flaky HTTPS check in P4 emulator | ⚠ open | One check in the P4 emulator sometimes fails to fetch an HTTPS page, then passes on rerun, which slows every merge. |
@@ -368,10 +364,6 @@ flowchart TB
 - `doc-cleanup-pr96-116`: Cleanup pass over #96 to #116
 - `eng-defect-paint-scratch`: Painting needs unestimated scratch
 - `plat-write-cache-background`: Write cache in the background
-- `js-real-mutation-observer`: Real MutationObserver
-- `js-inert-create-html-document`: Inert documents from createHTMLDocument
-- `js-readable-stream`: ReadableStream for scripts
-- `js-cssom-sheet`: CSSOM style sheet access
 - `eng-image-peak-only-while-decoding`: Charge decode peaks only while decoding
 - `eng-raster-scratch-counted-twice`: Raster scratch reserved twice
 
@@ -413,13 +405,13 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-26.
+Generated on 2026-12-27.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 113 done, 7 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 117 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -559,6 +551,10 @@ Generated on 2026-12-26.
 - `eng-fallible-strip-alloc`: Skip a strip when memory fails (✔ done · unrated). When memory for a drawing strip can't be had, the browser skips that strip instead of crashing.
 - `eng-image-png-gif-scaled`: Shrink large PNG and GIF images (✔ done · unrated). Large PNG and GIF images still show grey; shrink them after decoding.
 - `eng-webp-shrink-decode`: Shrink WebP while decoding (✔ done · unrated). Big WebP pictures are shrunk as they are decoded, so memory holds only the small result.
+- `js-cssom-sheet`: CSSOM style sheet access (✔ done · unrated). Scripts can read a style element's sheet and document.styleSheets; BBC News stops on them.
+- `js-inert-create-html-document`: Inert documents from createHTMLDocument (✔ done · unrated). A document made by script becomes a real second document, not a detached part of the page's tree.
+- `js-readable-stream`: ReadableStream for scripts (✔ done · unrated). Next.js App Router pages need ReadableStream for their flight data; it is missing.
+- `js-real-mutation-observer`: Real MutationObserver (✔ done · unrated). Scripts get real change records for DOM writes, as UI libraries expect; today the observer never reports.
 
 </details>
 
@@ -640,7 +636,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 90 nodes (70 done, 1 in progress, 11 next, 7 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 45 nodes (28 done, 4 next, 11 blocked, 2 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 93 nodes (55 done, 1 in progress, 17 next, 7 blocked, 2 parked, 11 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 93 nodes (59 done, 1 in progress, 13 next, 7 blocked, 2 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 14 nodes (12 done, 1 next, 1 parked)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (5 done, 1 next)
 <!-- END GENERATED: tracks -->
