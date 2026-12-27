@@ -8,7 +8,8 @@ Everything is generic, so the device and the desktop gain alike.
 ## Method
 
 - 21 public sites, one load each in the simulator: headless, `--js`, 1280 x 760, with the
-  desktop's limits (64 MB page heap, 32 MB JS heap, 10 s script and 1 s callback budgets) and
+  desktop's limits (64 MB page heap, 32 MB JS heap, 10 s script and 3 s callback budgets, 4 MB
+  JS stack; 1 s and 512 KB before the hydration fixes below) and
   the desktop's script features (the P4's plus `js-intl`, `js-shadow-dom`, `svg-path`). The
   page gets 5 s after its load, then a probe; 3 s between sites. No log-in, no forms.
 - The build has `js-api-census` (measurement only, off on every board, and active only when
@@ -29,7 +30,7 @@ MediaWiki's loader catches and logs (`Exception in module-execute`) counts as an
 
 | Site | First blocker before | Fixed by | Before | After | What blocks it now |
 |---|---|---|---|---|---|
-| react.dev | `ownerDocument` missing (React's root listener), then `HTMLIFrameElement` | `ownerDocument`, element interfaces, `createElementNS`, `isEqualNode`, `measure('navigationStart')` | no | **yes** | React reports a hydration mismatch (error 418) and renders the root again on the client; the page looks as before |
+| react.dev | `ownerDocument` missing (React's root listener), then `HTMLIFrameElement` | `ownerDocument`, element interfaces, `createElementNS`, `isEqualNode`, `measure('navigationStart')` | no | **yes** | hydrates without a mismatch now: the 418 was `nodeValue` missing (below) |
 | Wikipedia (Rust) | `document.cookie`; its jQuery module failed (caught) on `document.implementation` | `document.cookie`, `createHTMLDocument` | no | no | jQuery and the modules on it run now; CentralNotice's code then calls something missing (not found), and its banner is a cross-origin request |
 | docs.rs | `HTMLLinkElement` | element interfaces | no | **yes** | |
 | GitHub (rust-lang/rust) | `performance.mark`; its module graph fails to load | user timing | no | no | the module graph (`core-*.js`) fails to load, before and after; the cause is not in the log |
@@ -39,10 +40,10 @@ MediaWiki's loader catches and logs (`Exception in module-execute`) counts as an
 | Hacker News | `getElementsByClassName` | `getElementsBy*` | no | **yes** | |
 | lit.dev | `nextElementSibling` on a comment | element siblings on `CharacterData` | no | **yes** | |
 | htmx.org | | | yes | yes | |
-| BBC News | `getElementsByTagName`, then `document.currentScript` (Turbopack) | those, `performance.mark`, `delete dataset.x` | no | no | `<style>.sheet` and `document.styleSheets` (CSSOM) |
+| BBC News | `getElementsByTagName`, then `document.currentScript` (Turbopack) | those, `performance.mark`, `delete dataset.x` | no | no | React hydrates now (`nodeValue`); with the desktop's 4 MB stack and 3 s callbacks it then sends the page to `www.bbc.co.uk/news`: it does so unless `www.bbc.co.uk/userinfo` says `notUkIp`, a cross-origin request ADR 0011 refuses. That edition is another stack and never goes idle |
 | MDN | `document.cookie` | cookie, `Element.scrollTo`, `clientHeight`, `HTMLPreElement` | no | no | the next layer: `value is not iterable` in its code-block upgrade |
 | vuejs.org | the module ran before the inline script that sets its data | deferred scripts after classic ones, `Storage`, `SVGElement` | no | no | the next layer: a call in Vue's `mount` |
-| nextjs.org | `document.currentScript` (Turbopack) | `currentScript`, `TextEncoder` | no | no | `ReadableStream` (App Router's flight data) |
+| nextjs.org | `document.currentScript` (Turbopack) | `currentScript`, `TextEncoder` | no | no | **works** with the hydration fixes (`nodeValue`, `link.rel`, a live `attributes`, `getElementsByName`) and the desktop's 4 MB stack (it needs 1.1 to 1.5 MB with MSVC's frames) |
 | tailwindcss.com | `document.currentScript` (Turbopack) | `currentScript`, `delete dataset.x` | no | no | `currentScript` read outside its script's run (Next's chunk runtime); not idle |
 | The Verge | `document.cookie` (consent), Turbopack `currentScript` | both | no | no | not idle within 60 s; no first-party error left |
 | angular.dev | `new EventTarget()` | `EventTarget`, `TextEncoder`, `baseURI` | no | no | not idle within 60 s; no first-party error left |
@@ -224,6 +225,23 @@ unloaded; they are real now too (below).
   what an imported sheet holds is charged to the page when it arrives. With `js-shadow-shim`
   (not `js-shadow-dom`) the `<style>`
   elements that adopted sheets become in the head are in `document.styleSheets` too.
+- **What React's hydration reads** (nextjs.org, BBC News, react.dev): `Node.nodeValue` (the
+  data of a text or comment, `null` elsewhere; setting it sets the data, `null` as `""`).
+  React compares each server text's `nodeValue` with its own and commits text by assigning
+  it, so without it every text mismatched (errors 418/425) and React threw the server HTML
+  away and rendered the whole root again on the client: twice the work, a deeper commit, and
+  on nextjs.org a clear of the document that read `link.rel`. `HTMLLinkElement` reflects
+  `href` (resolved against the document's base URL), `rel`, `media`, `type` and `as`;
+  `HTMLAnchorElement` `href`, `target` and `rel`. `element.attributes` is a live
+  `NamedNodeMap` (one per element: `length`, canonical indexes, `item`, `getNamedItem`,
+  iterable, read-only: writes to `length` and the indexes are ignored, also in strict code,
+  as the engine's set hook gets no strictness flag; an `Attr` is a plain object of a kept
+  prototype, new on each read, with `name` (qualified, so `xlink:href` is not `href`),
+  `localName`, `prefix`, `namespaceURI`, `specified`, `ownerElement`, and a live
+  `value`/`nodeValue`: writes go to the attribute while it is on the element), since React 19 empties `<html>` and `<body>` with
+  `for (a = el.attributes; a.length;) el.removeAttributeNode(a[0])` (a snapshot never
+  shrinks). `removeAttributeNode` (a `TypeError` for anything but one of these `Attr`s, a `NotFoundError` for another element's or one already removed) and
+  `document.getElementsByName` (Next.js's route announcer).
 - **`TextEncoder`, `TextDecoder`** (`host/encoding.rs`): UTF-8 only; another label is a
   `RangeError`, as for an encoding a browser lacks.
 - **`performance`:** `mark`, `measure` (marks, numbers, an options object, and the Navigation
@@ -348,7 +366,7 @@ unloaded; they are real now too (below).
   `visibilityState`, `hidden` (constants), `evaluate` (the XPath stub, page-wide), `createEvent`.
   `adoptedStyleSheets` throws a `HierarchyRequestError` on it (it cannot adopt a sheet; it
   never reaches the page). Absent on every document, made or not: `forms`, `images`, `links`,
-  `anchors`, `getElementsByName`, `styleSheets`, `elementFromPoint`, `hasFocus`, `doctype`,
+  `anchors`, `styleSheets`, `elementFromPoint`, `hasFocus`, `doctype`,
   `contentType`, `characterSet`.
 - `IntersectionObserver` ignores ancestors' clipping.
 - Next: a second

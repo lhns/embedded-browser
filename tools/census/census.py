@@ -19,8 +19,10 @@ Usage (run with `python -I`; the binary is any checkout's build):
       so the same error from a redeployed bundle is not a change)
 
 Per-site load: --headless URL --js --size 1280x760, the desktop's limits (page_heap 64M,
-js_heap 32M, script_ms 10000, callback_ms 1000, load_ms 60000, JS stack 512K), --log, --stats,
+js_heap 32M, script_ms 10000, callback_ms 3000, load_ms 60000, JS stack 4M), --log, --stats,
 --wait 5000, --wait 300 (the idle step), --eval probe.js, --wait 300 (the probe runs here).
+With EB_HOST_PROFILE=1 in the environment as well, the page's end prints `host-profile:` lines to
+the .err file: calls and time per bound member (exclusive of nested bound calls), the 40 costliest.
 
 Verdict ("works", all must hold):
   1. idle: after a load that finished (a `stats load` line; load_ms is 60 s) and 5 s of
@@ -99,7 +101,7 @@ THIRD_PARTY = [
     "intercomcdn.com", "zendesk.com",
 ]
 FLAGS = ("--size 1280x760 --limit page_heap=64M --limit js_heap=32M --js-option script_ms=10000 "
-         "--js-option callback_ms=1000 --js-option load_ms=60000 --js-option stack=524288 "
+         "--js-option callback_ms=3000 --js-option load_ms=60000 --js-option stack=4194304 "
          "--log --stats --wait 5000 --wait 300").split()
 HERE = os.path.dirname(os.path.abspath(__file__))
 

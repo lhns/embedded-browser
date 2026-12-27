@@ -184,6 +184,30 @@ fn replacing_children_is_one_record() {
 }
 
 #[test]
+fn attributes_are_listed_and_found_by_qualified_name() {
+    recording(
+        "<svg id=s viewBox='0 0 1 1'><a id=a href=h xlink:href=x></a></svg>",
+        |d| {
+            let a = d.element_by_id("a").unwrap();
+            let names: Vec<_> = d.attrs(a).into_iter().map(|(n, _)| n).collect();
+            assert_eq!(names, ["id", "href", "xlink:href"]);
+            assert_eq!(d.attr_count(a), 3);
+            assert_eq!(d.attr_at(a, 2), Some(("xlink:href".into(), "x".into())));
+            assert_eq!(d.attr_at(a, 3), None);
+            assert_eq!(d.attr(a, "href").as_deref(), Some("h"));
+            assert_eq!(d.attr(a, "xlink:href").as_deref(), Some("x"));
+            // A write finds the parsed attribute, not a second one.
+            d.set_attr(a, "xlink:href", "y").unwrap();
+            d.remove_attr(a, "href");
+            assert_eq!(d.attrs(a)[1], ("xlink:href".into(), "y".into()));
+            assert_eq!(d.attr_count(a), 2);
+            let s = d.element_by_id("s").unwrap();
+            assert_eq!(d.attr(s, "viewBox").as_deref(), Some("0 0 1 1"));
+        },
+    );
+}
+
+#[test]
 fn data_attribute_and_style_writes_keep_the_old_value() {
     recording("<p id=a class=k>t</p>", |d| {
         let a = d.element_by_id("a").unwrap();

@@ -38,6 +38,8 @@ mod net;
 mod node;
 mod observe;
 mod perf;
+#[cfg(feature = "js-api-census")]
+mod profile;
 // With `js-shadow-dom` only the rule splitter is used (`cssRules`).
 #[cfg(feature = "js-shadow-shim")]
 #[cfg_attr(feature = "js-shadow-dom", allow(dead_code))]
@@ -466,6 +468,8 @@ struct Page {
 
 impl Drop for Page {
     fn drop(&mut self) {
+        #[cfg(feature = "js-api-census")]
+        profile::dump();
         // Persistent values first; the engine (context, then runtime) after them.
         self.shared.clear();
     }

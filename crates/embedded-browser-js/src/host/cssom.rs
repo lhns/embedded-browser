@@ -106,6 +106,17 @@ pub(crate) const MEMBERS: &[Member] = &[
     // ---- the elements and the document ----
     Member::get(On::StyleEl, c"sheet", Read::Js(element_sheet)),
     Member::get(On::LinkEl, c"sheet", Read::Js(element_sheet)),
+    // Reflected attributes (React's container clear reads `rel`).
+    Member::prop(
+        On::LinkEl,
+        c"href",
+        Read::Js(super::document::href),
+        Write::Attr("href"),
+    ),
+    Member::reflect(On::LinkEl, c"rel", "rel"),
+    Member::reflect(On::LinkEl, c"media", "media"),
+    Member::reflect(On::LinkEl, c"type", "type"),
+    Member::reflect(On::LinkEl, c"as", "as"),
     Member::get(On::CssDoc, c"styleSheets", Read::Js(style_sheets)),
     // ---- CSSStyleSheet ----
     Member::get(On::SheetM, c"ownerNode", Read::Js(owner_node)),

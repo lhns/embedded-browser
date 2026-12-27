@@ -24,8 +24,9 @@ use super::bind::{self, If, On, cx, shared, undefined};
 pub(crate) use super::document::with_script;
 use super::document::{
     base_uri, by_class, by_tag, cookie, create_element_ns, create_html_document, current_script,
-    geom, implementation, is_equal_node, made_body, made_by_id, made_head, made_title, namespace,
-    no_scroll, offset_parent, owner_document, set_cookie, set_title_of_made,
+    geom, href, implementation, is_equal_node, made_body, made_by_id, made_head, made_title,
+    namespace, no_scroll, node_value, offset_parent, owner_document, set_cookie, set_node_value,
+    set_title_of_made,
 };
 use super::events;
 use super::node::{self, NodeObj, Wrapper};
@@ -195,6 +196,12 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     Member::method(
         On::WinDocument,
+        c"getElementsByName",
+        1,
+        Method::StrToList(super::document::by_name),
+    ),
+    Member::method(
+        On::WinDocument,
         c"getElementsByClassName",
         1,
         Method::StrToList(by_class),
@@ -204,6 +211,18 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(On::WinNode, c"nodeName", Read::Str(node_name)),
     Member::call(On::WinNode, c"isEqualNode", 1, is_equal_node),
     Member::get(On::WinNode, c"ownerDocument", Read::Js(owner_document)),
+    // React's hydration compares a text's `nodeValue` with its own and commits text by
+    // assigning it.
+    Member::prop(
+        On::WinNode,
+        c"nodeValue",
+        Read::Js(node_value),
+        Write::Js(set_node_value),
+    ),
+    // ---- anchor: reflected attributes (`<link>`'s are with its `sheet`, in `cssom.rs`) ----
+    Member::prop(On::Anchor, c"href", Read::Js(href), Write::Attr("href")),
+    Member::reflect(On::Anchor, c"target", "target"),
+    Member::reflect(On::Anchor, c"rel", "rel"),
     // ---- Element ----
     Member::method(
         On::WinElement,

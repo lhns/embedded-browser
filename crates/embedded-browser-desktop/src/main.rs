@@ -264,10 +264,17 @@ impl<P: WindowPixel> App<P> {
         #[cfg(feature = "js")]
         let browser = {
             let mut host = embedded_browser_js::HostOptions::large_sites(&limits);
-            // A desktop window must stay responsive: shorter than the panel preset.
+            // A desktop window must stay responsive: shorter than the panel preset. React 18
+            // hydrates in one task (BBC News: about 1 s here, so 1 s passed or failed with the
+            // machine's load); 3 s leaves room for slower PCs.
             host.script_ms = 10_000;
-            host.callback_ms = 1_000;
+            host.callback_ms = 3_000;
             host.load_ms = 60_000;
+            // React commits recurse with the fiber tree. A QuickJS frame built by MSVC takes
+            // about 3.6 KB of native stack (145 calls fit in 512 KB, about 1 300 on the P4):
+            // nextjs.org needs 1.1-1.5 MB here, BBC News up to 1 MB. 4 MB gives about the P4's
+            // depth at 512 KB. The thread has 64 MB; only the stack a page touches is committed.
+            host.stack = 4 << 20;
             browser.with_scripts(embedded_browser_js::QuickJsHost::new(host))
         };
         let mut browser = browser.with_format::<P>();

@@ -49,6 +49,25 @@ pub(super) fn by_tag(d: &dyn Dom, n: NodeHandle, name: &str) -> Result<Vec<NodeH
     }
 }
 
+/// `getElementsByName(name)`: elements whose `name` attribute is exactly `name`, in tree order
+/// (walked, as a selector would need `name` escaped).
+pub(super) fn by_name(d: &dyn Dom, n: NodeHandle, name: &str) -> Result<Vec<NodeHandle>, DomError> {
+    let mut out = Vec::new();
+    let mut stack: Vec<NodeHandle> = d.first_child(n).into_iter().collect();
+    while let Some(c) = stack.pop() {
+        if let Some(next) = d.next_sibling(c) {
+            stack.push(next);
+        }
+        if d.kind(c) == Some(NodeKind::Element) && d.attr(c, "name").as_deref() == Some(name) {
+            out.push(c);
+        }
+        if let Some(first) = d.first_child(c) {
+            stack.push(first);
+        }
+    }
+    Ok(out)
+}
+
 /// `getElementsByClassName(names)`: elements with every class in the space-separated list.
 pub(super) fn by_class(
     d: &dyn Dom,
@@ -323,7 +342,12 @@ pub(super) fn child_tag(d: &dyn Dom, n: NodeHandle, tag: &str) -> Option<NodeHan
 
 /// `baseURI`: the first `<base href>` against the page's URL, else the page's URL.
 pub(super) fn base_uri<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
-    let url = bind::dom(ctx, |cx| {
+    string(ctx, &document_base(ctx)?)
+}
+
+/// The document's base URL: the first `<base href>` against the page's URL.
+fn document_base(ctx: &Ctx) -> Result<String> {
+    bind::dom(ctx, |cx| {
         let page = cx.net.page_url().to_owned();
         let d = &*cx.dom;
         let href = d
@@ -335,8 +359,48 @@ pub(super) fn base_uri<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<
             (Ok(base), Some(h)) => base.join(&h).map(String::from).unwrap_or(page),
             _ => page,
         }
+    })
+}
+
+/// `href` of `<a>` and `<link>`: the attribute resolved against the document's base URL; as
+/// written when it does not parse, `""` when absent.
+pub(super) fn href<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let Some(raw) = bind::on_node(ctx, this, |d, n| d.attr(n, "href"))?.flatten() else {
+        return string(ctx, "");
+    };
+    let joined = url::Url::parse(&document_base(ctx)?)
+        .and_then(|b| b.join(raw.trim()))
+        .map(String::from);
+    string(ctx, joined.as_deref().unwrap_or(&raw))
+}
+
+/// `nodeValue`: the data of a text or comment, `null` for any other node.
+pub(super) fn node_value<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let data = bind::on_node(ctx, this, |d, n| {
+        matches!(d.kind(n), Some(NodeKind::Text | NodeKind::Comment)).then(|| d.text(n))
+    })?
+    .flatten();
+    match data {
+        Some(t) => string(ctx, &t),
+        None => Ok(Value::new_null(ctx.clone())),
+    }
+}
+
+/// Setting `nodeValue` sets a text's or comment's data (`null` as `""`) and does nothing on
+/// other nodes.
+pub(super) fn set_node_value<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
+    let s = if v.is_null() {
+        String::new()
+    } else {
+        to_string(v)?
+    };
+    let r = table::retrying(ctx, || {
+        bind::on_node_mut(ctx, this, |d, n| match d.kind(n) {
+            Some(NodeKind::Text | NodeKind::Comment) => d.set_text(n, &s),
+            _ => Ok(()),
+        })
     })?;
-    string(ctx, &url)
+    r.transpose().map_err(|e| bind::dom_error(ctx, e)).map(drop)
 }
 
 // ---- element geometry ----
@@ -381,22 +445,39 @@ const HTML_NS: &str = "http://www.w3.org/1999/xhtml";
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const MATH_NS: &str = "http://www.w3.org/1998/Math/MathML";
 
-/// `namespaceURI`: SVG inside `<svg>`, MathML inside `<math>` (up to a `foreignObject`), else
-/// HTML. The DOM keeps no namespace, so it is the HTML parser's rule.
-pub(super) fn namespace<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let ns = bind::on_node(ctx, this, |d, n| {
-        let mut x = Some(n);
-        while let Some(e) = x {
-            match d.tag(e).as_deref() {
-                Some("svg") => return SVG_NS,
-                Some("math") => return MATH_NS,
-                Some("foreignobject") | Some("foreignObject") if e != n => return HTML_NS,
-                _ => {}
-            }
-            x = d.parent(e);
+/// The namespace of an element: SVG inside `<svg>`, MathML inside `<math>` (up to a
+/// `foreignObject`), else HTML. The DOM keeps no namespace, so it is the HTML parser's rule.
+fn ns_of(d: &dyn Dom, n: NodeHandle) -> &'static str {
+    let mut x = Some(n);
+    while let Some(e) = x {
+        match d.tag(e).as_deref() {
+            Some("svg") => return SVG_NS,
+            Some("math") => return MATH_NS,
+            Some("foreignobject") | Some("foreignObject") if e != n => return HTML_NS,
+            _ => {}
         }
-        HTML_NS
-    })?;
+        x = d.parent(e);
+    }
+    HTML_NS
+}
+
+/// Whether `n` is an HTML element (attribute names are case-insensitive there only).
+pub(super) fn is_html(d: &dyn Dom, n: NodeHandle) -> bool {
+    ns_of(d, n) == HTML_NS
+}
+
+/// An attribute name as the DOM keeps it: lower case on HTML elements, as given on SVG and
+/// MathML ones (`viewBox`).
+pub(super) fn attr_key(d: &dyn Dom, n: NodeHandle, name: &str) -> String {
+    match is_html(d, n) {
+        true => name.to_ascii_lowercase(),
+        false => name.to_owned(),
+    }
+}
+
+/// `namespaceURI`.
+pub(super) fn namespace<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    let ns = bind::on_node(ctx, this, ns_of)?;
     match ns {
         Some(ns) => string(ctx, ns),
         None => Ok(Value::new_null(ctx.clone())),
