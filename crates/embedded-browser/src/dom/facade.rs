@@ -1507,15 +1507,6 @@ impl Dom for DomFacade<'_> {
                 if let Some(c) = self.doc.get_node(c).filter(|c| kind_of(c).is_some()) {
                     c.write_outer_html(&mut out);
                 }
-                if self.st.recording && (t.is_some() || !removed.is_empty()) {
-                    self.st.record(Mutation::ChildList {
-                        target: node,
-                        added: t.map(handle).into_iter().collect(),
-                        removed,
-                        previous_sibling: None,
-                        next_sibling: None,
-                    });
-                }
             }
         }
         self.st.crossed(out.len());

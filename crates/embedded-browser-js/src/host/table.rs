@@ -186,7 +186,7 @@ impl Member {
 
 /// Every row: the base list, then the network's, phase 3's and the web-component features'
 /// (empty without them). A row's index is its `magic`.
-const LISTS: [&[Member]; 11] = [
+const LISTS: [&[Member]; 12] = [
     MEMBERS,
     net::MEMBERS,
     net::readable::MEMBERS,
