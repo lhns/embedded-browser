@@ -21,6 +21,8 @@ import io
 import re
 import sys
 import urllib.error
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -48,8 +50,19 @@ HA_SHA = "56292fc59343a1e15e0eae2502c5443975f66ab085b12e7c0d68e3e72429df89"
 def get(url: str, sha: str) -> bytes:
     print(f"fetch {url}")
     req = urllib.request.Request(url, headers={"User-Agent": "embedded-browser-js-spike"})
-    with urllib.request.urlopen(req, timeout=300) as r:
-        data = r.read()
+    # GitHub's raw host answers 503 ("Backend.max_conn reached") under load: retry a few
+    # times with a growing pause instead of failing the CI job.
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(req, timeout=300) as r:
+                data = r.read()
+            break
+        except (urllib.error.HTTPError, urllib.error.URLError) as e:
+            code = getattr(e, "code", None)
+            if attempt == 4 or (code is not None and code not in (429, 500, 502, 503, 504)):
+                raise
+            print(f"retry {url} after {e}")
+            time.sleep(5 * (attempt + 1))
     digest = hashlib.sha256(data).hexdigest()
     if digest != sha:
         sys.exit(f"sha256 mismatch for {url}: {digest}")
