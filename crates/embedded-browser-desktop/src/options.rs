@@ -323,10 +323,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "eb-data-{}-{nanos}-{n}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("eb-data-{}-{nanos}-{n}", std::process::id()));
         let a = DataDir::open(&dir).unwrap();
         let first = a.secret().unwrap();
         assert_eq!(a.secret().unwrap().0, first.0);

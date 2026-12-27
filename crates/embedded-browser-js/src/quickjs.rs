@@ -614,7 +614,10 @@ mod tests {
         // and where the script's pages land depends on the system allocator (and so on what
         // other threads did): allow the few leaves a fresh region can add, nothing of the script.
         let left = e.heap().current.abs_diff(idle);
-        assert!(left <= 3 * 136 && left * 10 < grown, "left {left} of {grown}");
+        assert!(
+            left <= 3 * 136 && left * 10 < grown,
+            "left {left} of {grown}"
+        );
         e.reset_peak();
         assert_eq!(e.heap().peak, e.heap().current);
     }

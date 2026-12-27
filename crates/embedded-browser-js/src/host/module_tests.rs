@@ -865,7 +865,11 @@ fn a_cycles_compile_time_counts_once() {
     // Every module compile is either a root, which counts its time, or inside one, which does
     // not: the same two modules make the same count of compiles with or without the cycle.
     assert_eq!(alone_nested, 0);
-    assert_eq!(both + nested, alone, "a cycle member's compile was counted on its own");
+    assert_eq!(
+        both + nested,
+        alone,
+        "a cycle member's compile was counted on its own"
+    );
 }
 
 /// An inserted script that JS removed and dropped before its code came: the host holds its
