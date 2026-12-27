@@ -4566,77 +4566,77 @@
   title: "Real MutationObserver"
   track: "js"
   kind: "feature"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: []
+  evidence: ["PR #195"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-missing-web-apis"]
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
+  start: 2026-12-26
+  end: 2026-12-27
   folded: []
   overview: false
   plain: "Scripts get real change records for DOM writes, as UI libraries expect; today the observer never reports."
-  notes: "Follow-up named in docs/js/web-apis.md: records from every DOM write, estimated at about a week. Done when: observed changes reach callbacks, with tests and a charge to the JS meter."
+  notes: "Follow-up named in docs/js/web-apis.md: records from every DOM write, estimated at about a week. Done when: observed changes reach callbacks, with tests and a charge to the JS meter. Merged in PR #195 after two review rounds: the core logs mutations, the host delivers them batched per observer in a microtask; childList, attributes (filter, oldValue), characterData, subtree, takeRecords, disconnect. Observers hang on their targets and are rooted only while records are queued, so removed targets are freed; caps of 1024 registrations, 1024 records and 16 384 nodes per observer apply while records are built, with a deadline. Gaps: no transient registrations, append(...nodes) makes one record per node, engine-side changes are not recorded."
 
 - id: "js-inert-create-html-document"
   title: "Inert documents from createHTMLDocument"
   track: "js"
   kind: "feature"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: []
+  evidence: ["PR #197"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-missing-web-apis"]
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
+  start: 2026-12-26
+  end: 2026-12-27
   folded: []
   overview: false
   plain: "A document made by script becomes a real second document, not a detached part of the page's tree."
-  notes: "docs/js/web-apis.md: createHTMLDocument is not inert today; its tree shares the page's budget and node limits. Needs a second document in the core. Done when: a created document is separate and inert, with tests."
+  notes: "docs/js/web-apis.md: createHTMLDocument is not inert today; its tree shares the page's budget and node limits. Needs a second document in the core. Done when: a created document is separate and inert, with tests. Merged in PR #197: made documents are inert roots in the page arena (no second document, so no style engine cost); head, body, title, scoped lookups, kept <html> attributes; other DOMParser types parse as HTML with a warning. Fixed on the way: a detached <style> styled the page and fetched fonts."
 
 - id: "js-readable-stream"
   title: "ReadableStream for scripts"
   track: "js"
   kind: "feature"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: []
+  evidence: ["PR #192"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-missing-web-apis"]
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
+  start: 2026-12-26
+  end: 2026-12-27
   folded: []
   overview: false
   plain: "Next.js App Router pages need ReadableStream for their flight data; it is missing."
-  notes: "Blocks nextjs.org in the census (docs/js/web-apis.md). Done when: ReadableStream exists with tests and nextjs.org moves past it."
+  notes: "Blocks nextjs.org in the census (docs/js/web-apis.md). Done when: ReadableStream exists with tests and nextjs.org moves past it. Merged in PR #192: a native ReadableStream (start/pull/cancel, reader, async iteration); Response.body is a lazy 64 KiB-chunk stream over the held bytes, released when read out or cancelled. nextjs.org now gets past it and React attaches. Not done: tee, pipeTo, BYOB, true network streaming."
 
 - id: "js-cssom-sheet"
   title: "CSSOM style sheet access"
   track: "js"
   kind: "feature"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: []
+  evidence: ["PR #193"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-missing-web-apis"]
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
+  start: 2026-12-26
+  end: 2026-12-27
   folded: []
   overview: false
   plain: "Scripts can read a style element's sheet and document.styleSheets; BBC News stops on them."
-  notes: "Census blocker for BBC News (docs/js/web-apis.md). Done when: style.sheet and document.styleSheets exist with tests and BBC moves past them."
+  notes: "Census blocker for BBC News (docs/js/web-apis.md). Done when: style.sheet and document.styleSheets exist with tests and BBC moves past them. Merged in PR #193: style/link .sheet, cssRules with one object per rule, insertRule/deleteRule (restyle, charged per rule), rule.style writes, document.styleSheets cached per generation. BBC now gets past it and React attaches; Emotion's production path is tested. Also merged in this batch: form.requestSubmit/submit and SubmitEvent.submitter (PR #194, script-made form navigations carry the page as initiator) and the census runner under tools/census (PR #196); the census went from 8 to 9 of 21 sites (svelte.dev)."
 
 - id: "eng-measured-check-v2"
   title: "Measured check on engine bytes"

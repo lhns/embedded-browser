@@ -4,7 +4,7 @@
 
 [Back to the page](../roadmap.md)
 
-Generated on 2026-12-26. Open bars end on that date.
+Generated on 2026-12-27. Open bars end on that date.
 
 <!-- BEGIN GENERATED: timeline -->
 ```mermaid
@@ -60,8 +60,8 @@ gantt
     Closed SimNet EventSource keeps thread :eng_defect_sim_eventsource_close, 2026-12-01, 2026-12-01
     Form attribute controls are ignored :eng_defect_form_attribute, 2026-12-01, 2026-12-01
     Bad encoding gets a stale copy :eng_defect_decode_error_stale, 2026-12-01, 2026-12-01
-    Images charged half their memory :eng_defect_image_undercharge, 2026-12-01, 2026-12-26
-    S3 pages exceed 4 MB tier :eng_defect_s3_page_heap_over_tier, 2026-12-01, 2026-12-26
+    Images charged half their memory :eng_defect_image_undercharge, 2026-12-01, 2026-12-27
+    S3 pages exceed 4 MB tier :eng_defect_s3_page_heap_over_tier, 2026-12-01, 2026-12-27
     jpeg-decoder replaces zune-jpeg :eng_image_b1a_jpeg_decoder, 2026-12-02, 2026-12-02
     Decode images at display size :eng_image_b1b_scaled_decode, 2026-12-02, 2026-12-02
     Cut big pages, do not refuse :eng_stream_a1_cut_instead_of_refuse, 2026-12-02, 2026-12-02
@@ -74,12 +74,12 @@ gantt
     Cut descends into shadow trees :eng_cut_into_shadow_trees, 2026-12-04, 2026-12-04
     Make the memory estimate more accurate :eng_budget_accuracy, 2026-12-08, 2026-12-08
     Show WebP images :eng_webp_images, 2026-12-08, 2026-12-09
-    Show AVIF images :eng_avif_images, 2026-12-08, 2026-12-26
+    Show AVIF images :eng_avif_images, 2026-12-08, 2026-12-27
     Measured memory check before layout :eng_measured_memory_check, 2026-12-08, 2026-12-08
     Starved pages never finish :eng_defect_starved_pages_hang, 2026-12-08, 2026-12-09
-    Painting needs unestimated scratch :eng_defect_paint_scratch, 2026-12-08, 2026-12-26
+    Painting needs unestimated scratch :eng_defect_paint_scratch, 2026-12-08, 2026-12-27
     Text field values not counted :eng_defect_field_values_uncounted, 2026-12-08, 2026-12-09
-    Estimate too low on some pages :active, eng_defect_estimate_below_real, 2026-12-08, 2026-12-26
+    Estimate too low on some pages :active, eng_defect_estimate_below_real, 2026-12-08, 2026-12-27
     Show SVG image files :eng_show_svg_files, 2026-12-08, 2026-12-14
     Pick the right image size :eng_responsive_images, 2026-12-09, 2026-12-09
     Shrink WebP while decoding :eng_webp_shrink_decode, 2026-12-26, 2026-12-26
@@ -105,7 +105,7 @@ gantt
     Firmware sizes as they would ship :plat_firmware_as_shipped, 2026-12-02, 2026-12-03
     Flash budget of 12 MiB :plat_decide_flash_budget, 2026-12-03, 2026-12-03
     S3 reboots using the flash store :plat_defect_s3_flash_store_reboot, 2026-12-03, 2026-12-04
-    Compiled-code store on the P4 :plat_p4_code_store, 2026-12-04, 2026-12-26
+    Compiled-code store on the P4 :plat_p4_code_store, 2026-12-04, 2026-12-27
     Modern web features on the P4 :plat_web_features_in_p4_firmware, 2026-12-04, 2026-12-04
     One storage layer, SD then flash :plat_one_storage_layer, 2026-12-04, 2026-12-04
     Shadow DOM speed on plain pages :plat_shadow_dom_speed, 2026-12-04, 2026-12-07
@@ -115,9 +115,9 @@ gantt
     Real page budget for the P4 :plat_p4_page_budget, 2026-12-08, 2026-12-08
     Keep scrolling margin off :plat_keep_scroll_margin_off, 2026-12-08, 2026-12-08
     Desktop browser choices :plat_desktop_browser_choices, 2026-12-08, 2026-12-08
-    Sharp text on HiDPI screens :plat_sharp_text_hidpi, 2026-12-08, 2026-12-26
+    Sharp text on HiDPI screens :plat_sharp_text_hidpi, 2026-12-08, 2026-12-27
     Single-file store design :plat_single_file_store_design, 2026-12-08, 2026-12-09
-    Write cache in the background :plat_write_cache_background, 2026-12-08, 2026-12-26
+    Write cache in the background :plat_write_cache_background, 2026-12-08, 2026-12-27
     section js - JavaScript
     No JavaScript in v1 :js_no_js_in_v1, 2026-11-27, 2026-11-27
     Run corpus scripts in QuickJS :js_host_spike, 2026-11-27, 2026-11-27
@@ -156,7 +156,7 @@ gantt
     Compiled scripts in the store :js_store, 2026-12-03, 2026-12-03
     Slimmer lazy function headers :crit, js_lazy_header_trim, 2026-12-04, 2026-12-04
     Load atoms on demand :crit, js_lazy_atoms, 2026-12-04, 2026-12-04
-    Home Assistant's frontend fits the P4 :active, js_ha_real_fit, 2026-12-03, 2026-12-26
+    Home Assistant's frontend fits the P4 :active, js_ha_real_fit, 2026-12-03, 2026-12-27
     Native Intl in the engine :js_intl_native, 2026-12-03, 2026-12-04
     Resize and intersection observers :js_observers, 2026-12-09, 2026-12-09
     Script time limits per board :js_time_limits_per_board, 2026-12-03, 2026-12-03
@@ -186,6 +186,10 @@ gantt
     Missing web APIs, measured :js_missing_web_apis, 2026-12-08, 2026-12-09
     Stub style lookup collapses Home Assist… :js_defect_stub_computed_style, 2026-12-14, 2026-12-21
     Real getComputedStyle :js_real_get_computed_style, 2026-12-14, 2026-12-21
+    Real MutationObserver :js_real_mutation_observer, 2026-12-26, 2026-12-27
+    Inert documents from createHTMLDocument :js_inert_create_html_document, 2026-12-26, 2026-12-27
+    ReadableStream for scripts :js_readable_stream, 2026-12-26, 2026-12-27
+    CSSOM style sheet access :js_cssom_sheet, 2026-12-26, 2026-12-27
     section ci - build and test
     Workspace skeleton :ci_workspace_skeleton, 2026-11-27, 2026-11-27
     Check ESP32 emulation options :ci_emulation_check, 2026-11-27, 2026-11-27
@@ -198,7 +202,7 @@ gantt
     Self-hosted CI runner :ci_self_hosted_runner, 2026-12-04, 2026-12-05
     Measure like the device does :ci_ha_fit_device_build, 2026-12-07, 2026-12-07
     Measure everything together :ci_ha_fit_combined_run, 2026-12-07, 2026-12-07
-    Flaky HTTPS check in P4 emulator :ci_defect_flaky_https_p4_qemu, 2026-12-07, 2026-12-26
+    Flaky HTTPS check in P4 emulator :ci_defect_flaky_https_p4_qemu, 2026-12-07, 2026-12-27
     Yardstick checks Home Assistant's layout :ci_ha_yardstick_layout_check, 2026-12-14, 2026-12-21
     section doc - documentation
     Name the project :doc_name_embedded_browser, 2026-11-27, 2026-11-27
@@ -208,5 +212,5 @@ gantt
     English first :doc_decide_english_first, 2026-12-03, 2026-12-03
 ```
 
-Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-real-bytes-at-cut`, `eng-image-b1c-photo-speed`, `eng-image-b2-decode-executor`, `eng-stream-a2-full-streaming`, `eng-image-fair-share`, `eng-net-split-dns`, `eng-ha-layout-gaps`, `eng-defect-blitz-click-wall-clock`, `eng-exp-password-double-tap`, `eng-image-peak-only-while-decoding`, `eng-raster-scratch-counted-twice`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `plat-defect-p4-qemu-alloc-abort`, `plat-epd-e5-s3-qemu`, `plat-epd-e6-fastepd-backend`, `plat-epd-e7-power`, `plat-epd-hardware-gate`, `plat-spi-panel-hardware-check`, `plat-defect-p4-tls-internal-ram`, `plat-p4-psram-ceiling`, `plat-real-firmware-bringup`, `js-defect-s3-gcc-mismatch`, `js-j1-quickjs-on-p4`, `js-gc-pause-on-p4`, `js-defect-noscript-shown`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-minimal-dom-apis`, `js-esphome-p4-handler-time`, `js-store-sd-board`, `js-store-hw-time`, `js-lazy-p4-time`, `js-defect-p4-js-stack`, `js-date-local-time`, `js-intl-flash-trim`, `js-intl-s3`, `js-get-animations`, `js-defect-meter-tlsf-undercount`, `js-shadow-ledger-refit`, `js-intl-listformat-parts`, `js-intl-capped-number-precision`, `js-sweep-old-code`, `js-object-memory-remaining`, `js-real-mutation-observer`, `js-inert-create-html-document`, `js-readable-stream`, `js-cssom-sheet`, `ci-faster-self-hosted-runner`, `doc-cleanup-pr96-116`
+Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-real-bytes-at-cut`, `eng-image-b1c-photo-speed`, `eng-image-b2-decode-executor`, `eng-stream-a2-full-streaming`, `eng-image-fair-share`, `eng-net-split-dns`, `eng-ha-layout-gaps`, `eng-defect-blitz-click-wall-clock`, `eng-exp-password-double-tap`, `eng-image-peak-only-while-decoding`, `eng-raster-scratch-counted-twice`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `plat-defect-p4-qemu-alloc-abort`, `plat-epd-e5-s3-qemu`, `plat-epd-e6-fastepd-backend`, `plat-epd-e7-power`, `plat-epd-hardware-gate`, `plat-spi-panel-hardware-check`, `plat-defect-p4-tls-internal-ram`, `plat-p4-psram-ceiling`, `plat-real-firmware-bringup`, `js-defect-s3-gcc-mismatch`, `js-j1-quickjs-on-p4`, `js-gc-pause-on-p4`, `js-defect-noscript-shown`, `js-j2-on-device`, `js-j2-hardware-targets`, `js-j2-minimal-dom-apis`, `js-esphome-p4-handler-time`, `js-store-sd-board`, `js-store-hw-time`, `js-lazy-p4-time`, `js-defect-p4-js-stack`, `js-date-local-time`, `js-intl-flash-trim`, `js-intl-s3`, `js-get-animations`, `js-defect-meter-tlsf-undercount`, `js-shadow-ledger-refit`, `js-intl-listformat-parts`, `js-intl-capped-number-precision`, `js-sweep-old-code`, `js-object-memory-remaining`, `ci-faster-self-hosted-runner`, `doc-cleanup-pr96-116`
 <!-- END GENERATED: timeline -->
