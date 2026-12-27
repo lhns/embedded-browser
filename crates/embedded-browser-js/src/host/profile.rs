@@ -68,7 +68,7 @@ pub(crate) fn dump() {
         .filter(|(_, (n, _))| *n > 0)
         .map(|(i, &(n, t))| (i, n, t))
         .collect();
-    v.sort_by(|a, b| b.2.cmp(&a.2));
+    v.sort_by_key(|x| std::cmp::Reverse(x.2));
     let total: Duration = v.iter().map(|x| x.2).sum();
     let calls: u64 = v.iter().map(|x| x.1).sum();
     eprintln!(
