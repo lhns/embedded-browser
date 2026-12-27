@@ -187,9 +187,16 @@ PY
   if [[ $mode == corpus ]]; then
     echo "-- corpus server log"; cat $out/corpus-server.log
     tr -d '\r' < $out/serial.log | grep -E '^eb: corpus' > $out/corpus.txt || true
+    # Still alive after the corpus: the dashboard flow that follows reached READY, no crash.
+    grep -q '^READY' $out/serial.log || { echo "corpus: no READY after the corpus"; status=1; }
+    ! grep -qE 'Guru Meditation|panicked at|abort\(\) was called' $out/serial.log \
+      || { echo "corpus: the firmware crashed"; status=1; }
     grep -q '^eb: corpus: done, [0-9]* passed, 0 failed' $out/corpus.txt \
       || { echo "corpus: not done, or an item failed"; status=1; }
-    for item in dashboard htmx petite-vue; do
+    # Tasmota and ESPHome are required whenever their scripts were fetched.
+    items="dashboard htmx petite-vue"
+    for f in tasmota esphome-v1; do [[ -d /src/testpages/fetched/$f ]] && items="$items $f"; done
+    for item in $items; do
       grep -q "^eb: corpus $item: ok," $out/corpus.txt || { echo "corpus: $item did not pass"; status=1; }
     done
     continue

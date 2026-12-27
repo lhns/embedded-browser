@@ -72,7 +72,10 @@ tr -d '\r' < /out/serial.log | grep -qE '^eb: images https://10.0.2.2:8443/webp.
   || { echo "p4 https: the WebP page's images were not all shown"; status=1; }
 tr -d '\r' < /out/serial.log | grep -qE '^eb: corpus: done, [0-9]+ passed, 0 failed' \
   || { echo "p4 corpus: not done, or an item failed"; status=1; }
-for item in dashboard htmx petite-vue; do
+# Tasmota and ESPHome are required whenever their scripts were fetched.
+items="dashboard htmx petite-vue"
+for f in tasmota esphome-v1; do [[ -d /src/testpages/fetched/$f ]] && items="$items $f"; done
+for item in $items; do
   tr -d '\r' < /out/serial.log | grep -q "^eb: corpus $item: ok," \
     || { echo "p4 corpus: $item did not pass"; status=1; }
 done

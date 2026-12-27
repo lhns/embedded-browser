@@ -42,7 +42,8 @@ struct Item {
     name: &'static str,
     /// The port of scripts/qemu-corpus-server.py.
     port: u16,
-    /// Its script is fetched, not committed (tools/js-spike/fetch_corpus.py): skipped without.
+    /// Its script is fetched, not committed (tools/js-spike/fetch_corpus.py): skipped when the
+    /// server answers it 404. Anything else that keeps an item from loading fails it.
     fetched: bool,
     steps: &'static [Step],
 }
@@ -248,7 +249,6 @@ impl<N: Net, S: BlobStore> Run<'_, N, S> {
             .map(|(_, m)| m.clone())
             .collect();
         let (verdict, reason, outcome) = match result {
-            Err(e) if not_loaded => ("skipped", Some(e), Outcome::Skipped),
             _ if script_missing => (
                 "skipped",
                 Some("script not fetched".to_owned()),
