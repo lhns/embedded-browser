@@ -141,7 +141,10 @@ flowchart TB
         eng_show_svg_files["eng · ✔ Show SVG image<br/>files"]
         eng_measured_check_v2["eng · ✔ Measured check<br/>on engine bytes"]
     end
-    subgraph bd_3["Later (blocked or parked)"]
+    subgraph bd_3["Week 52, 2026 (21-27 Dec)"]
+        js_react_hydration["js · ✔ React hydration<br/>on real sites"]
+    end
+    subgraph bd_4["Later (blocked or parked)"]
         plat_h1_p4_gate[/"plat · ⛔ First test on<br/>an ESP32-P4 board"/]
         plat_h2_s3_gate[/"plat · ⛔ First test on<br/>an ESP32-S3 board"/]
         plat_m2_p4_firmware["plat · ⛔ Browser<br/>firmware for the<br/>ESP32-P4"]
@@ -188,8 +191,10 @@ flowchart TB
     js_arena_block_placement ~~~ eng_show_svg_files
     js_runtime_strings ~~~ eng_measured_check_v2
     js_runtime_objects ~~~ eng_measured_check_v2
-    eng_show_svg_files ~~~ plat_h1_p4_gate
-    eng_measured_check_v2 ~~~ plat_h2_s3_gate
+    eng_show_svg_files ~~~ js_react_hydration
+    eng_measured_check_v2 ~~~ js_react_hydration
+    js_react_hydration ~~~ plat_h1_p4_gate
+    js_react_hydration ~~~ plat_h2_s3_gate
     plat_h1_p4_gate ~~~ plat_m2_p4_firmware
     plat_h2_s3_gate ~~~ plat_m3_s3_firmware
     plat_h2_s3_gate ~~~ js_j2_minimal_dom_apis
@@ -228,7 +233,7 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class eng_std_only_esp_idf,js_no_js_in_v1,plat_boards_p4_first,eng_m0_go_no_go,js_engine_quickjs_ng,js_decide_j2_design,js_decide_ha_general_features,js_decide_generic_code_eviction decided
-    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_blobstore_http_cache,eng_shadow_dom_upstream,ci_gate_engine_and_device_heap,eng_truncate_page,eng_net_safety,plat_firmware_as_shipped,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_store,js_intl_native,js_ha_fit_yardstick,js_runtime_strings,plat_one_storage_layer,js_function_record,js_runtime_objects,eng_show_svg_files,eng_measured_check_v2 unrated
+    class eng_m1_render,eng_m1_touch_events_forms,eng_m1_blobstore_http_cache,eng_shadow_dom_upstream,ci_gate_engine_and_device_heap,eng_truncate_page,eng_net_safety,plat_firmware_as_shipped,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_store,js_intl_native,js_ha_fit_yardstick,js_runtime_strings,plat_one_storage_layer,js_function_record,js_runtime_objects,eng_show_svg_files,js_react_hydration,eng_measured_check_v2 unrated
     class plat_h1_p4_gate,plat_h2_s3_gate,plat_m2_p4_firmware,plat_m3_s3_firmware,js_j2_minimal_dom_apis blocked
     class js_engine_bakeoff,js_j2_quickjs_host mixed
     class js_j2_script_hook,plat_defect_s3_paint_crash,plat_esp_adapters_s3_qemu,eng_raster_speed succ
@@ -335,6 +340,9 @@ flowchart TB
 | Sweep old compiled code at start | ⏸ parked | After a firmware update, compiled code from the old build can stay on flash and crowd out newer code. |
 | Census of JavaScript objects | ✔ done · unrated | Pages create many small objects while they run; this counted what they cost, then shrank each object and dropped empty property arrays. |
 | Remaining object memory designs | ⏸ parked | Four further ways to shrink object memory were ranked and parked because each saves little or costs speed. |
+| React hydration on real sites | ✔ done · unrated | React-built sites keep their server-rendered page instead of throwing it away and drawing it again. |
+| React hydration time on the P4 | ⛔ blocked | Measure how long a React news page takes to start up on the P4 and how much script stack it needs. |
+| Time zone, languages, Attr checks | ⚠ open | Small script gaps found while fixing React: the time zone, the language list and a spoofable attribute check. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 | Faster self-hosted CI runner | ⏸ parked | Make the self-hosted runner as fast as GitHub's so the repository variable can be flipped. |
 | Flaky HTTPS check in P4 emulator | ⚠ open | One check in the P4 emulator sometimes fails to fetch an HTTPS page, then passes on rerun, which slows every merge. |
@@ -364,6 +372,7 @@ flowchart TB
 - `doc-cleanup-pr96-116`: Cleanup pass over #96 to #116
 - `eng-defect-paint-scratch`: Painting needs unestimated scratch
 - `plat-write-cache-background`: Write cache in the background
+- `js-small-gaps-after-hydration`: Time zone, languages, Attr checks
 - `eng-image-peak-only-while-decoding`: Charge decode peaks only while decoding
 - `eng-raster-scratch-counted-twice`: Raster scratch reserved twice
 
@@ -411,7 +420,7 @@ Generated on 2026-12-27.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 117 done, 7 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 118 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -555,6 +564,7 @@ Generated on 2026-12-27.
 - `js-inert-create-html-document`: Inert documents from createHTMLDocument (✔ done · unrated). A document made by script becomes a real second document, not a detached part of the page's tree.
 - `js-readable-stream`: ReadableStream for scripts (✔ done · unrated). Next.js App Router pages need ReadableStream for their flight data; it is missing.
 - `js-real-mutation-observer`: Real MutationObserver (✔ done · unrated). Scripts get real change records for DOM writes, as UI libraries expect; today the observer never reports.
+- `js-react-hydration`: React hydration on real sites (✔ done · unrated). React-built sites keep their server-rendered page instead of throwing it away and drawing it again.
 
 </details>
 
@@ -636,7 +646,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 90 nodes (70 done, 1 in progress, 11 next, 7 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 45 nodes (28 done, 4 next, 11 blocked, 2 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 93 nodes (59 done, 1 in progress, 13 next, 7 blocked, 2 parked, 11 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 96 nodes (60 done, 1 in progress, 14 next, 8 blocked, 2 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 14 nodes (12 done, 1 next, 1 parked)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (5 done, 1 next)
 <!-- END GENERATED: tracks -->

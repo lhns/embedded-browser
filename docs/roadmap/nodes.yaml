@@ -4562,6 +4562,63 @@
   plain: "The Home Assistant memory yardstick also checks how the dashboard is laid out, so a layout collapse cannot hide behind a lower memory number."
   notes: "Part of the real getComputedStyle work (js-real-get-computed-style). The memory yardstick measured the collapsed one-column page without noticing. Merged in PR #175: ha-fit records hidden nodes, boxes and each card's left edge and width, compares them with tools/measure/ha-fit/reference.txt and the uncapped run, and counts a mismatch as a problem; at 500 entities a 24.0 MB cap squeezed the cards and the width check caught it. Configurations with no reference entry (the light-DOM shim) print reference=skipped."
 
+- id: "js-react-hydration"
+  title: "React hydration on real sites"
+  track: "js"
+  kind: "feature"
+  state: "done"
+  outcome: "unrated"
+  evidence: ["PR #201"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-missing-web-apis"]
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-27
+  end: 2026-12-28
+  folded: []
+  overview: true
+  plain: "React-built sites keep their server-rendered page instead of throwing it away and drawing it again."
+  notes: "PR #201. Root cause: Node.nodeValue was missing, so React saw every server text as a mismatch, discarded the server HTML and client-rendered the root (react.dev's error 418, BBC's over-budget hydration and 9 to 20 MB heap, nextjs's cleared document). Also: link/anchor href, rel, media, type and as reflected; a live NamedNodeMap with removeAttributeNode and getElementsByName (React 19 empties html/body with it); the core facade keeps qualified attribute names (xlink:href) and lowercases only on HTML elements. Stack overflows were per-frame cost (about 3.6 KB per QuickJS frame with MSVC), not depth. Desktop only: JS stack 4 MB, callback budget 3 s. Census 9 to 10 of 21 (nextjs works). BBC hydrates but redirects to its UK edition (its location check is cross-origin, refused by ADR 0011). HA floors unchanged (24.5 / 25.5 MB)."
+
+- id: "js-react-hydration-p4-budget"
+  title: "React hydration time on the P4"
+  track: "js"
+  kind: "experiment"
+  state: "blocked"
+  outcome: "unrated"
+  evidence: ["PR #201"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-react-hydration", "plat-h1-p4-gate"]
+  replaced_by: []
+  lane: "hardware"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Measure how long a React news page takes to start up on the P4 and how much script stack it needs."
+  notes: "BBC-class React 18 hydration is one unsliced task of about 1 s on a desktop; the P4 is very roughly 20-40x slower (estimate), against the large-sites preset's 2 s callback budget, and nextjs needs about 1.1-1.5 MB of stack on the MSVC desktop build (P4 frames are smaller). Done when: measured on a P4, and the board budgets are set or the gap is documented."
+
+- id: "js-small-gaps-after-hydration"
+  title: "Time zone, languages, Attr checks"
+  track: "js"
+  kind: "defect"
+  state: "next"
+  outcome: "unrated"
+  evidence: ["PR #201"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: ["js-react-hydration"]
+  replaced_by: []
+  lane: "host"
+  start: ""
+  end: ""
+  folded: []
+  overview: false
+  plain: "Small script gaps found while fixing React: the time zone, the language list and a spoofable attribute check."
+  notes: "From PR #201 and its review: Intl reports UTC while getTimezoneOffset says -60; navigator.languages is missing; removeAttributeNode trusts the Attr's writable ownerElement/name and a spread copy carries the host symbol; getAttributeNS lowercases the local name; delete attributes[0] returns true; NamedNodeMap index writes don't throw in strict code (rquickjs drops the strict flag). Done when: each is fixed with a test or documented."
+
 - id: "js-real-mutation-observer"
   title: "Real MutationObserver"
   track: "js"

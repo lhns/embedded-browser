@@ -75,6 +75,7 @@ flowchart TB
     js_inert_create_html_document["✔ Inert documents from<br/>createHTMLDocument"]
     js_readable_stream["✔ ReadableStream for<br/>scripts"]
     js_cssom_sheet["✔ CSSOM style sheet<br/>access"]
+    js_react_hydration["✔ React hydration on<br/>real sites"]
     js_defect_s3_gcc_mismatch>"⚠ Mixed GCC releases<br/>on the ESP32-S3"]
     js_j1_quickjs_on_p4[/"⛔ QuickJS on the P4<br/>board"/]
     js_j2_bytecode_cache["↷ Cache compiled<br/>scripts on storage"]
@@ -102,6 +103,8 @@ flowchart TB
     js_intl_capped_number_precision["○ Long number text<br/>rounds as float"]
     js_sweep_old_code["⏸ Sweep old compiled<br/>code at start"]
     js_object_memory_remaining[/"⏸ Remaining object<br/>memory designs"/]
+    js_react_hydration_p4_budget[/"⛔ React hydration time<br/>on the P4"/]
+    js_small_gaps_after_hydration>"⚠ Time zone,<br/>languages, Attr checks"]
     js_no_js_in_v1 ~~~ js_j3_remote_mode
     js_host_spike ~~~ js_rust_engine_boa
     js_host_spike ~~~ js_rust_engine_nova
@@ -180,9 +183,10 @@ flowchart TB
     js_defect_stub_computed_style ~~~ js_inert_create_html_document
     js_real_get_computed_style ~~~ js_readable_stream
     js_real_mutation_observer ~~~ js_cssom_sheet
-    js_inert_create_html_document ~~~ js_defect_s3_gcc_mismatch
-    js_readable_stream ~~~ js_j1_quickjs_on_p4
+    js_inert_create_html_document ~~~ js_react_hydration
+    js_readable_stream ~~~ js_defect_s3_gcc_mismatch
     js_cssom_sheet ~~~ js_j1_quickjs_on_p4
+    js_react_hydration ~~~ js_j2_bytecode_cache
     js_defect_s3_gcc_mismatch ~~~ js_j2_bytecode_cache
     js_j1_quickjs_on_p4 ~~~ js_j2_bytecode_cache
     js_j2_bytecode_cache ~~~ js_store
@@ -211,8 +215,8 @@ flowchart TB
     js_defect_meter_tlsf_undercount ~~~ js_intl_capped_number_precision
     js_shadow_ledger_refit ~~~ js_sweep_old_code
     js_intl_listformat_parts ~~~ js_object_memory_remaining
-    js_intl_capped_number_precision ~~~ js_object_memory_remaining
-    js_sweep_old_code ~~~ js_object_memory_remaining
+    js_intl_capped_number_precision ~~~ js_react_hydration_p4_budget
+    js_sweep_old_code ~~~ js_small_gaps_after_hydration
     js_host_spike --> js_j3_remote_mode
     js_j3_remote_mode -.-> js_decide_ha_general_features
     js_host_spike --> js_rust_engine_boa
@@ -288,6 +292,7 @@ flowchart TB
     js_missing_web_apis --> js_inert_create_html_document
     js_missing_web_apis --> js_readable_stream
     js_missing_web_apis --> js_cssom_sheet
+    js_missing_web_apis --> js_react_hydration
     js_quickjs_emulated --> js_defect_s3_gcc_mismatch
     js_quickjs_emulated --> js_j1_quickjs_on_p4
     js_j2_corpus_soak --> js_j2_bytecode_cache
@@ -319,7 +324,9 @@ flowchart TB
     js_intl_native --> js_intl_listformat_parts
     js_intl_native --> js_intl_capped_number_precision
     js_runtime_objects --> js_object_memory_remaining
-    linkStyle 127,138,178 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    js_react_hydration --> js_react_hydration_p4_budget
+    js_react_hydration --> js_small_gaps_after_hydration
+    linkStyle 128,139,179 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -338,10 +345,10 @@ flowchart TB
     class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host,js_evict_by_pins mixed
     class js_j3_remote_mode,js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs,js_lazy_header_trim,js_lazy_atoms,js_code_constants_flash,js_arena_block_placement,js_j2_bytecode_cache,js_j4_auto_mode dead
     class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review,js_defect_esphome_log_stop,js_defect_node_flood_slab,js_defect_long_name_atom_leak,js_defect_stub_computed_style succ
-    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_code_census_measured,js_shadow_dom_memory_cost,js_code_to_store_design,js_function_record,js_script_text_budget,js_fix_memory_under_counts,js_runtime_strings,js_runtime_objects,js_observers,js_real_get_computed_style,js_real_mutation_observer,js_inert_create_html_document,js_readable_stream,js_cssom_sheet,js_store unrated
+    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_code_census_measured,js_shadow_dom_memory_cost,js_code_to_store_design,js_function_record,js_script_text_budget,js_fix_memory_under_counts,js_runtime_strings,js_runtime_objects,js_observers,js_real_get_computed_style,js_real_mutation_observer,js_inert_create_html_document,js_readable_stream,js_cssom_sheet,js_react_hydration,js_store unrated
     class js_template_raw_share,js_missing_web_apis vsucc
-    class js_defect_s3_gcc_mismatch,js_defect_noscript_shown,js_defect_p4_js_stack,js_defect_meter_tlsf_undercount finding
-    class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_j2_minimal_dom_apis,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time blocked
+    class js_defect_s3_gcc_mismatch,js_defect_noscript_shown,js_defect_p4_js_stack,js_defect_meter_tlsf_undercount,js_small_gaps_after_hydration finding
+    class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_j2_minimal_dom_apis,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time,js_react_hydration_p4_budget blocked
     class js_j2_on_device,js_lazy_p4_time,js_date_local_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_shadow_ledger_refit,js_intl_listformat_parts,js_intl_capped_number_precision next
     class js_ha_real_fit inprog
     class js_sweep_old_code,js_object_memory_remaining parked
@@ -442,6 +449,9 @@ flowchart TB
 | `js-missing-web-apis` | Missing web APIs, measured | feature | host | done | very-successful | 2026-12-08 | 2026-12-09 |  |  | js-defect-stub-computed-style | 1 / 21 before, 8 / 21 after | PR #167; docs/js/web-apis.md |
 | `js-defect-stub-computed-style` | Stub style lookup collapses Home Assistant | defect | host | done | unrated | 2026-12-14 | 2026-12-21 | js-missing-web-apis |  |  |  | PR #167; PR #175 |
 | `js-real-get-computed-style` | Real getComputedStyle | feature | host | done | unrated | 2026-12-14 | 2026-12-21 | js-missing-web-apis |  |  |  | PR #175 |
+| `js-react-hydration` | React hydration on real sites | feature | host | done | unrated | 2026-12-27 | 2026-12-28 | js-missing-web-apis |  |  |  | PR #201 |
+| `js-react-hydration-p4-budget` | React hydration time on the P4 | experiment | hardware | blocked | unrated |  |  | js-react-hydration, plat-h1-p4-gate |  |  |  | PR #201 |
+| `js-small-gaps-after-hydration` | Time zone, languages, Attr checks | defect | host | next | unrated |  |  | js-react-hydration |  |  |  | PR #201 |
 | `js-real-mutation-observer` | Real MutationObserver | feature | host | done | unrated | 2026-12-26 | 2026-12-27 | js-missing-web-apis |  |  |  | PR #195 |
 | `js-inert-create-html-document` | Inert documents from createHTMLDocument | feature | host | done | unrated | 2026-12-26 | 2026-12-27 | js-missing-web-apis |  |  |  | PR #197 |
 | `js-readable-stream` | ReadableStream for scripts | feature | host | done | unrated | 2026-12-26 | 2026-12-27 | js-missing-web-apis |  |  |  | PR #192 |
@@ -540,6 +550,9 @@ flowchart TB
 | `js-missing-web-apis` | Missing web APIs, measured | 1 / 21 before, 8 / 21 after | 1 / 21 before, 8 / 21 after | A census of 21 public sites showed which browser features scripts miss; fixing the top ones took the sites that work from 1 to 8. | Log the first uncaught error and each unsupported API over about 20 sites (BBC and react.dev fail on matchMedia, IntersectionObserver and React hydration), then fix by sites unblocked. Helps device and desktop. Desktop RAM figures rise once more scripts run, so the Chrome comparison is published only after. Done when: the failure list is measured and the top fixes land. Merged in PR #167: IntersectionObserver and ResizeObserver, matchMedia, cookie, currentScript, TextEncoder, element geometry, window view, an inert MutationObserver and more; module and defer scripts now run after classic ones (owner decision, flagged for review). Costs: P4 real flash +91.9 KB, S3 +95.6 KB (under 12 MiB), about 20 KB more JS heap per page, desktop RAM up on pages that run more script. Not done: see js-real-mutation-observer, js-readable-stream, js-cssom-sheet, js-inert-create-html-document; cross-origin fetch stays refused (ADR 0011). |  |  |  |  |
 | `js-defect-stub-computed-style` | Stub style lookup collapses Home Assistant |  |  | Since the observers landed, Home Assistant's dashboard collapses to one column because getComputedStyle is a stub, and that raised its memory floor. | Found after PR #167: ResizeObserver plus the stub getComputedStyle collapsed the Home Assistant dashboard to one column and raised the HA floor to 24.5 / 25.5 MB. Qualifies js-missing-web-apis. Fixed by PR #175 (js-real-get-computed-style). The bisect found the earlier two-column grid was HA's own fallback for NaN; with real values HA lays out as Chrome does (areas left, summaries as one column right), and the floors are 24.0 / 25.0 MB. |  |  |  |  |
 | `js-real-get-computed-style` | Real getComputedStyle |  |  | getComputedStyle returns the styles the engine really computed, instead of a stub, so layout code in pages sees true values. | PR #175, after two review rounds. Resolved values from Stylo: standard and custom properties, shorthands, rgb() colours, transform as matrix(), ::before/::after (initial values with content none when missing), display:none descendants styled on demand; style flushed on read, layout not forced (used sizes from the last layout); a live read-only object per call with a per-object cascade cache charged to the JS meter. HA floors 24.0 MB (125 entities) and 25.0 MB (500), down from 24.5 / 25.5 on main; census: no site regressed, six sites no longer hit the stub. Flash +52 KiB (P4) / +55 KiB (S3). Gaps: insets stay computed values, a px size written in the same call ignores max-width or flex clamping, the missing-pseudo style borrows the element's ::placeholder style, and the cascade charge is an estimate. |  |  |  |  |
+| `js-react-hydration` | React hydration on real sites |  |  | React-built sites keep their server-rendered page instead of throwing it away and drawing it again. | PR #201. Root cause: Node.nodeValue was missing, so React saw every server text as a mismatch, discarded the server HTML and client-rendered the root (react.dev's error 418, BBC's over-budget hydration and 9 to 20 MB heap, nextjs's cleared document). Also: link/anchor href, rel, media, type and as reflected; a live NamedNodeMap with removeAttributeNode and getElementsByName (React 19 empties html/body with it); the core facade keeps qualified attribute names (xlink:href) and lowercases only on HTML elements. Stack overflows were per-frame cost (about 3.6 KB per QuickJS frame with MSVC), not depth. Desktop only: JS stack 4 MB, callback budget 3 s. Census 9 to 10 of 21 (nextjs works). BBC hydrates but redirects to its UK edition (its location check is cross-origin, refused by ADR 0011). HA floors unchanged (24.5 / 25.5 MB). |  |  |  |  |
+| `js-react-hydration-p4-budget` | React hydration time on the P4 |  |  | Measure how long a React news page takes to start up on the P4 and how much script stack it needs. | BBC-class React 18 hydration is one unsliced task of about 1 s on a desktop; the P4 is very roughly 20-40x slower (estimate), against the large-sites preset's 2 s callback budget, and nextjs needs about 1.1-1.5 MB of stack on the MSVC desktop build (P4 frames are smaller). Done when: measured on a P4, and the board budgets are set or the gap is documented. |  |  |  |  |
+| `js-small-gaps-after-hydration` | Time zone, languages, Attr checks |  |  | Small script gaps found while fixing React: the time zone, the language list and a spoofable attribute check. | From PR #201 and its review: Intl reports UTC while getTimezoneOffset says -60; navigator.languages is missing; removeAttributeNode trusts the Attr's writable ownerElement/name and a spread copy carries the host symbol; getAttributeNS lowercases the local name; delete attributes[0] returns true; NamedNodeMap index writes don't throw in strict code (rquickjs drops the strict flag). Done when: each is fixed with a test or documented. |  |  |  |  |
 | `js-real-mutation-observer` | Real MutationObserver |  |  | Scripts get real change records for DOM writes, as UI libraries expect; today the observer never reports. | Follow-up named in docs/js/web-apis.md: records from every DOM write, estimated at about a week. Done when: observed changes reach callbacks, with tests and a charge to the JS meter. Merged in PR #195 after two review rounds: the core logs mutations, the host delivers them batched per observer in a microtask; childList, attributes (filter, oldValue), characterData, subtree, takeRecords, disconnect. Observers hang on their targets and are rooted only while records are queued, so removed targets are freed; caps of 1024 registrations, 1024 records and 16 384 nodes per observer apply while records are built, with a deadline. Gaps: no transient registrations, append(...nodes) makes one record per node, engine-side changes are not recorded. |  |  |  |  |
 | `js-inert-create-html-document` | Inert documents from createHTMLDocument |  |  | A document made by script becomes a real second document, not a detached part of the page's tree. | docs/js/web-apis.md: createHTMLDocument is not inert today; its tree shares the page's budget and node limits. Needs a second document in the core. Done when: a created document is separate and inert, with tests. Merged in PR #197: made documents are inert roots in the page arena (no second document, so no style engine cost); head, body, title, scoped lookups, kept <html> attributes; other DOMParser types parse as HTML with a warning. Fixed on the way: a detached <style> styled the page and fetched fonts. |  |  |  |  |
 | `js-readable-stream` | ReadableStream for scripts |  |  | Next.js App Router pages need ReadableStream for their flight data; it is missing. | Blocks nextjs.org in the census (docs/js/web-apis.md). Done when: ReadableStream exists with tests and nextjs.org moves past it. Merged in PR #192: a native ReadableStream (start/pull/cancel, reader, async iteration); Response.body is a lazy 64 KiB-chunk stream over the held bytes, released when read out or cancelled. nextjs.org now gets past it and React attaches. Not done: tee, pipeTo, BYOB, true network streaming. |  |  |  |  |
