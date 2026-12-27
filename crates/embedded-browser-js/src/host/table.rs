@@ -189,6 +189,7 @@ impl Member {
 const LISTS: [&[Member]; 11] = [
     MEMBERS,
     net::MEMBERS,
+    net::readable::MEMBERS,
     web::MEMBERS,
     super::window::MEMBERS,
     super::observe::MEMBERS,

@@ -225,6 +225,13 @@ pub(crate) fn wrapper<'js>(
     Ok(w)
 }
 
+/// Whether `w` is a made document's root (`createHTMLDocument`, `DOMParser`).
+pub(crate) fn is_made_document<'js>(ctx: &Ctx<'js>, s: &Shared, w: &Wrapper<'js>) -> Result<bool> {
+    let made = proto(ctx, s, If::MadeDocument)?;
+    let v = w.clone().into_value();
+    Ok(v.as_object().and_then(|o| o.get_prototype()) == Some(made))
+}
+
 /// The prototype of interface `i`.
 pub(crate) fn proto<'js>(ctx: &Ctx<'js>, s: &Shared, i: If) -> Result<Object<'js>> {
     let p = s.dom.borrow().protos.borrow().get(i as usize).cloned();

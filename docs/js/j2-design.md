@@ -901,7 +901,7 @@ Wrappers, anchors and the sweep in `host/node.rs`; DOM bodies in `host/dom_api.r
 
 **Calls made here (deviations from the text above):**
 1. **Collections are static arrays** (`childNodes`, `children`, `querySelectorAll`, `attributes` as `{name, value}` objects, `rows`, `elements` with named entries), as M0's stub had them. No `item()`, no liveness.
-2. **`DOMParser.parseFromString`** returns a fragment of the parsed markup whose `body` and `documentElement` are the fragment itself (`head` is `null`, `title` empty): there is one document per page. htmx's `makeFragment` paths (`doc.body`, `doc.querySelector('template').content`) work on it.
+2. **`DOMParser.parseFromString`** returns a made document: a detached root over `<html>`, `<head>` and `<body>` in the page's arena (see `docs/js/web-apis.md`, made documents; it was a fragment standing in for `body` before). htmx's `makeFragment` paths (`doc.body`, `doc.querySelector('template').content`) work on it.
 3. **Handler properties run before the listeners** of the same target and phase, not at the position of their first assignment.
 4. **Form controls share a prototype with no global** (`name`, `type`, `value`, `disabled`, `form`, the validation stubs), between `HTMLElement` and `HTMLInputElement`, `HTMLSelectElement`, `HTMLTextAreaElement`, `HTMLButtonElement`, `HTMLOptionElement`, so a `<div>` has no `value`.
 5. **Inline style is not reflected in the `style` attribute** (Blitz keeps it apart): `getAttribute('style')` misses script-set properties; `style.cssText` has them.
