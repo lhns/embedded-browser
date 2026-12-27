@@ -195,7 +195,8 @@ PY
       || { echo "corpus: not done, or an item failed"; status=1; }
     # Tasmota and ESPHome are required whenever their scripts were fetched.
     items="dashboard htmx petite-vue"
-    for f in tasmota esphome-v1; do [[ -d /src/testpages/fetched/$f ]] && items="$items $f"; done
+    [[ -f /src/testpages/fetched/tasmota/root.js ]] && items="$items tasmota"
+    [[ -f /src/testpages/fetched/esphome-v1/www.js ]] && items="$items esphome-v1"
     for item in $items; do
       grep -q "^eb: corpus $item: ok," $out/corpus.txt || { echo "corpus: $item did not pass"; status=1; }
     done
