@@ -30,6 +30,7 @@ use super::{Shared, report};
 
 mod http;
 mod pairs;
+pub(crate) mod readable;
 mod sse;
 mod stream;
 mod urls;
@@ -55,6 +56,12 @@ pub(crate) enum Data<'js> {
     Target,
     /// `localStorage` (false) or `sessionStorage` (true).
     Storage(bool),
+    Stream(Box<readable::Rs<'js>>),
+    Reader(Box<readable::Rd<'js>>),
+    /// `ReadableStreamDefaultController`: its stream.
+    Ctl(Value<'js>),
+    /// A stream's async iterator.
+    Iter(Box<readable::It<'js>>),
 }
 
 // SAFETY: the only lifetime is 'js, and it is replaced as a whole.
@@ -80,7 +87,14 @@ impl<'js> Trace<'js> for Native<'js> {
                 r.headers.trace(tracer);
                 r.signal.trace(tracer);
             }
-            Data::Response(r) => r.headers.trace(tracer),
+            Data::Response(r) => {
+                r.headers.trace(tracer);
+                r.stream.iter().for_each(|v| v.trace(tracer));
+            }
+            Data::Stream(s) => s.trace(tracer),
+            Data::Reader(r) => r.trace(tracer),
+            Data::Ctl(v) => v.trace(tracer),
+            Data::Iter(i) => i.trace(tracer),
             Data::Es(_) | Data::Ws(_) | Data::Target | Data::Storage(_) => {}
         }
     }
@@ -121,6 +135,10 @@ pub(crate) enum Tag {
     Ws,
     Target,
     Storage,
+    Stream,
+    Reader,
+    Ctl,
+    Iter,
 }
 
 impl Data<'_> {
@@ -137,6 +155,10 @@ impl Data<'_> {
             Data::Ws(_) => Tag::Ws,
             Data::Target => Tag::Target,
             Data::Storage(_) => Tag::Storage,
+            Data::Stream(_) => Tag::Stream,
+            Data::Reader(_) => Tag::Reader,
+            Data::Ctl(_) => Tag::Ctl,
+            Data::Iter(_) => Tag::Iter,
         }
     }
 }
@@ -177,6 +199,10 @@ pub(crate) enum Proto {
     Es,
     Ws,
     Storage,
+    Stream,
+    Reader,
+    Ctl,
+    Iter,
 }
 
 /// A `Native` of the given interface.
@@ -704,6 +730,19 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::ctor(On::Net, c"Response", 0, http::illegal),
     Member::ctor(On::Net, c"EventSource", 1, stream::new_es),
     Member::ctor(On::Net, c"WebSocket", 1, stream::new_ws),
+    Member::ctor(On::Net, c"ReadableStream", 0, readable::new_stream),
+    Member::ctor(
+        On::Net,
+        c"ReadableStreamDefaultReader",
+        1,
+        readable::new_reader,
+    ),
+    Member::ctor(
+        On::Net,
+        c"ReadableStreamDefaultController",
+        0,
+        http::illegal,
+    ),
     // `localStorage instanceof Storage`; not constructible.
     Member::ctor(On::Net, c"Storage", 0, http::illegal),
     // ---- event targets ----
@@ -832,7 +871,8 @@ pub(crate) const MEMBERS: &[Member] = &[
     fld!(On::Response, c"statusText", Response(r) => Field::Str(http::reason(r.status))),
     fld!(On::Response, c"url", Response(r) => Field::Str(&r.url)),
     fld!(On::Response, c"headers", Response(r) => Field::Val(&r.headers)),
-    fld!(On::Response, c"bodyUsed", Response(r) => Field::Bool(r.used)),
+    pr(On::Response, c"bodyUsed", http::body_used),
+    pr(On::Response, c"body", http::response_body),
     Member::call(On::Response, c"text", 0, http::response_text),
     Member::call(On::Response, c"json", 0, http::response_json),
     Member::call(On::Response, c"arrayBuffer", 0, http::response_array_buffer),
@@ -910,7 +950,7 @@ fn dispatch_event<'js>(
 // ---- installing ----
 
 /// Interfaces with a constructor: the global's name and its prototype.
-const INTERFACES: [(&str, Proto); 12] = [
+const INTERFACES: [(&str, Proto); 15] = [
     ("Headers", Proto::Headers),
     ("URLSearchParams", Proto::Params),
     ("FormData", Proto::Form),
@@ -923,13 +963,16 @@ const INTERFACES: [(&str, Proto); 12] = [
     ("EventSource", Proto::Es),
     ("WebSocket", Proto::Ws),
     ("Storage", Proto::Storage),
+    ("ReadableStream", Proto::Stream),
+    ("ReadableStreamDefaultReader", Proto::Reader),
+    ("ReadableStreamDefaultController", Proto::Ctl),
 ];
 
 /// Makes the prototypes and defines the globals.
 pub(crate) fn install(ctx: &Ctx, shared: &std::rc::Rc<Shared>) -> Result<()> {
     let new = || Object::new(ctx.clone());
     // In `Proto` order.
-    let protos = (0..15).map(|_| new()).collect::<Result<Vec<_>>>()?;
+    let protos = (0..19).map(|_| new()).collect::<Result<Vec<_>>>()?;
     let at = |p: Proto| &protos[p as usize];
     // Network events are plain objects; `instanceof Event` holds through the DOM's `Event`.
     at(Proto::Event).set_prototype(Some(&super::node::proto(
@@ -959,6 +1002,10 @@ pub(crate) fn install(ctx: &Ctx, shared: &std::rc::Rc<Shared>) -> Result<()> {
         (Proto::Es, On::Es),
         (Proto::Ws, On::Ws),
         (Proto::Storage, On::Storage),
+        (Proto::Stream, On::Stream),
+        (Proto::Reader, On::Reader),
+        (Proto::Ctl, On::Ctl),
+        (Proto::Iter, On::Iter),
     ] {
         table::install(ctx, at(p), on)?;
     }
@@ -978,6 +1025,7 @@ pub(crate) fn install(ctx: &Ctx, shared: &std::rc::Rc<Shared>) -> Result<()> {
         table::install(ctx, &ctor, constants)?;
         table::install(ctx, p, constants)?;
     }
+    readable::install(ctx, at(Proto::Stream), at(Proto::Iter))?;
     // `for (const [k, v] of headers)`
     let entries: Value = at(Proto::Pairs).get("entries")?;
     at(Proto::Pairs).set(Symbol::iterator(ctx.clone()), entries)?;

@@ -186,12 +186,15 @@ impl Member {
 
 /// Every row: the base list, then the network's, phase 3's and the web-component features'
 /// (empty without them). A row's index is its `magic`.
-const LISTS: [&[Member]; 10] = [
+const LISTS: [&[Member]; 13] = [
     MEMBERS,
     net::MEMBERS,
+    net::readable::MEMBERS,
     web::MEMBERS,
     super::window::MEMBERS,
+    super::cssom::MEMBERS,
     super::observe::MEMBERS,
+    super::mutation::MEMBERS,
     super::encoding::MEMBERS,
     wc::CUSTOM,
     wc::TRAVERSAL,
@@ -588,23 +591,9 @@ fn read<'js>(ctx: &Ctx<'js>, this: &Value<'js>, read: Read) -> Result<Value<'js>
     }
 }
 
-/// A facade write that the page's budget refused is retried once, after a sweep of the
-/// detached trees no wrapper reaches and, paced, a GC: the JS heap may hold garbage the page
-/// can use (the shared budget, docs/js/j2-design.md section 4). The collection runs here,
-/// outside the core's call. A retry that succeeds withdraws the refusal's log line.
-///
-/// The collection is paced like QuickJS's own: only once the meter has grown by half the
-/// scripts' slack (a sixteenth of the heap, at least 32 KB) since the last one here, so a
-/// page that catches refused writes in a loop does not collect at every one.
-pub(crate) fn retrying<T>(
-    ctx: &Ctx,
-    mut op: impl FnMut() -> Result<Option<DomResult<T>>>,
-) -> Result<Option<DomResult<T>>> {
-    let r = op()?;
-    if !matches!(r, Some(Err(DomError::HeapExhausted))) {
-        return Ok(r);
-    }
-    let s = bind::shared(ctx)?;
+/// A GC, paced: one per entry batch, then one each time the meter has grown half a slack
+/// since the last one here. Shared by the refused-write retry and the registration caps.
+pub(crate) fn collect_paced(ctx: &Ctx, s: &crate::host::Shared) -> bool {
     // One collection per entry batch, then one each time the heap has grown half a slack
     // since: a page catching refusals in a loop does not collect at each. Bytes freed without
     // a collection (reference counts) lower the mark too.
@@ -624,13 +613,52 @@ pub(crate) fn retrying<T>(
         #[cfg(test)]
         COLLECTIONS.with(|r| r.set(r.get() + 1));
     }
-    // The detached trees whose wrappers are gone give their charge back.
+    due
+}
+
+/// A facade write that the page's budget refused is retried once, after a sweep of the
+/// detached trees no wrapper reaches and, paced, a GC: the JS heap may hold garbage the page
+/// can use (the shared budget, docs/js/j2-design.md section 4). The collection runs here,
+/// outside the core's call. A retry that succeeds withdraws the refusal's log line.
+///
+/// The collection is paced like QuickJS's own: only once the meter has grown by half the
+/// scripts' slack (a sixteenth of the heap, at least 32 KB) since the last one here, so a
+/// page that catches refused writes in a loop does not collect at every one.
+pub(crate) fn retrying<T>(
+    ctx: &Ctx,
+    mut op: impl FnMut() -> Result<Option<DomResult<T>>>,
+) -> Result<Option<DomResult<T>>> {
+    let r = op()?;
+    if !matches!(r, Some(Err(DomError::HeapExhausted))) {
+        return Ok(r);
+    }
+    let s = bind::shared(ctx)?;
+    let used = s.meter.used();
+    // A refusal that was retried and refused again is refused again until the budget moves: a
+    // write was made, a free in the core, or the scripts hold fewer bytes than then (a
+    // collection might help). A collection that is due is still taken.
+    if !collect_paced(ctx, &s) {
+        let epoch = bind::dom(ctx, |cx| cx.dom.budget_epoch())?;
+        if let (Some(e), Some((at, held))) = (epoch, s.retry_refused.get())
+            && e == at
+            && used >= held
+        {
+            return Ok(r);
+        }
+    }
+    // The detached trees whose wrappers are gone give their charge back (after the records
+    // of this call's changes named theirs).
+    super::mutation::settle(ctx, &s);
     bind::sweep_now(ctx);
     #[cfg(test)]
     RETRIES.with(|r| r.set(r.get() + 1));
     let r = op()?;
     if matches!(r, Some(Ok(_))) {
         bind::dom(ctx, |cx| cx.dom.withdraw_refusal())?;
+        s.retry_refused.set(None);
+    } else if matches!(r, Some(Err(DomError::HeapExhausted))) {
+        let epoch = bind::dom(ctx, |cx| cx.dom.budget_epoch())?;
+        s.retry_refused.set(epoch.map(|e| (e, s.meter.used())));
     }
     Ok(r)
 }

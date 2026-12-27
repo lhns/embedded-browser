@@ -84,7 +84,8 @@ pub(crate) fn reactions<'js>(
     // Then `slotchange` and the release of collected sheets (the engine's Shadow DOM).
     #[cfg(feature = "js-shadow-dom")]
     let r = super::shadow::checkpoint(ctx, r);
-    r
+    // And the records of the call's changes, to the observers.
+    super::mutation::checkpoint(ctx, r)
 }
 
 // ---- tree changes ----

@@ -1,6 +1,7 @@
 //! Page and DOM state: the host's streams, script slots, the charge and room, and the recount.
 
 use super::*;
+use crate::script::Mutation;
 
 /// The host's open streams with their kind (`true`: a WebSocket). A handful at most, so a list
 /// (smaller than a hash map).
@@ -101,6 +102,10 @@ impl JsPage {
     }
 }
 
+/// Most records the facade keeps for the host to take, and the most bytes of old values in them.
+const MAX_MUTATIONS: usize = 16_384;
+const MAX_MUTATION_BYTES: usize = 1 << 20;
+
 /// What the facade keeps between calls.
 #[derive(Default)]
 pub(crate) struct DomState {
@@ -146,6 +151,9 @@ pub(crate) struct DomState {
     /// Charge changes so far, and the count at the last recount: no recount without a change.
     pub changes: u64,
     pub settled_at: u64,
+    /// Frees so far that do not go through `sync` (a recount, a sheet or CSSOM entry that
+    /// went, the layout term recounted): with `changes`, the budget epoch.
+    pub frees: u64,
     /// The longest string that crossed the facade on this page, either way (at most
     /// `script_bytes`): a script that reads and writes the page in strings that long needs
     /// that much JS heap for each copy it makes.
@@ -190,8 +198,28 @@ pub(crate) struct DomState {
     /// The sheet lists the engine refused so far (logged once per page).
     #[cfg(feature = "shadow-dom")]
     pub cascade_refused: usize,
+    /// The rules of `<style>` and `<link>` sheets the CSSOM tracks, by owner, and what they are
+    /// charged (`cssom_bytes` is their sum); see `cssom.rs`.
+    pub cssom: std::collections::BTreeMap<NodeId, Owner>,
+    pub cssom_bytes: usize,
+    /// The last rule id given out.
+    pub cssom_next: u64,
+    /// `document.styleSheets`'s owners in tree order, with the sheet generation and the `tree`
+    /// count they are of.
+    pub cssom_sheets: std::cell::RefCell<Option<(u64, u64, Vec<NodeHandle>)>>,
+    /// Structural writes the facade made (a node inserted, detached or parsed in), which can
+    /// reorder or connect the owners of sheets without the engine's sheet generation moving.
+    pub tree: u64,
     /// Writes the facade refused on this page, for the log (see [`Refusals`]).
     pub refusals: std::cell::RefCell<Refusals>,
+    /// Whether writes are recorded for `MutationObserver` (`Dom::record_mutations`), and the
+    /// records the host has not taken yet. Drained after each bound call, so this holds one
+    /// call's records; the caps bound a page that writes without the host draining.
+    pub recording: bool,
+    pub mutations: Vec<Mutation>,
+    /// Bytes of old values in `mutations`, and the records dropped at a cap since the last take.
+    pub mutation_bytes: usize,
+    pub mutations_dropped: usize,
 }
 
 /// A constructed stylesheet the host holds: the facade's handle, the engine's id and what it
@@ -211,7 +239,6 @@ pub(super) enum Refusal {
     Slots = 2,
     Parse = 4,
     Length = 8,
-    #[cfg(feature = "shadow-dom")]
     Styles = 16,
 }
 
@@ -243,7 +270,7 @@ impl DomState {
             {
                 0
             }
-        };
+        } + self.cssom_bytes;
         self.detached + 2 * self.written_connected + self.fresh + sheets
     }
 
@@ -263,6 +290,7 @@ impl DomState {
                 break;
             };
             let gone = self.sheets.swap_remove(i);
+            self.frees += 1;
             self.sheet_bytes = self.sheet_bytes.saturating_sub(gone.charge);
         }
     }
@@ -304,6 +332,7 @@ impl DomState {
     /// inserted or freed since, and count the fresh nodes as laid out (the cut check that calls
     /// this counts them).
     pub fn recount(&mut self, doc: &BaseDocument) {
+        self.frees += 1;
         self.roots.retain(|&id| {
             doc.get_node(id)
                 .is_some_and(|n| n.parent.is_none() && !n.flags.is_in_document())
@@ -326,6 +355,7 @@ impl DomState {
             self.shadow_styles = cost::shadow_styles_cost(doc);
         }
         self.fresh = 0;
+        self.cssom_recount(doc);
     }
 
     /// Styles may be stale now (a write, a call's entry): the next computed-style read flushes and
@@ -339,6 +369,24 @@ impl DomState {
     pub fn touch(&mut self) {
         self.mutated = true;
         self.invalidate_style();
+    }
+
+    /// Logs a change for `MutationObserver`, unless the log is at its cap.
+    pub fn record(&mut self, m: Mutation) {
+        let bytes = match &m {
+            Mutation::Attributes {
+                name, old_value, ..
+            } => name.len() + old_value.as_ref().map_or(0, String::len),
+            Mutation::CharacterData { old_value, .. } => old_value.len(),
+            Mutation::ChildList { .. } => 0,
+        };
+        if self.mutations.len() >= MAX_MUTATIONS || self.mutation_bytes + bytes > MAX_MUTATION_BYTES
+        {
+            self.mutations_dropped += 1;
+            return;
+        }
+        self.mutation_bytes += bytes;
+        self.mutations.push(m);
     }
 
     pub(super) fn note_slot(&mut self, id: NodeId) {

@@ -225,6 +225,13 @@ pub(crate) fn wrapper<'js>(
     Ok(w)
 }
 
+/// Whether `w` is a made document's root (`createHTMLDocument`, `DOMParser`).
+pub(crate) fn is_made_document<'js>(ctx: &Ctx<'js>, s: &Shared, w: &Wrapper<'js>) -> Result<bool> {
+    let made = proto(ctx, s, If::MadeDocument)?;
+    let v = w.clone().into_value();
+    Ok(v.as_object().and_then(|o| o.get_prototype()) == Some(made))
+}
+
 /// The prototype of interface `i`.
 pub(crate) fn proto<'js>(ctx: &Ctx<'js>, s: &Shared, i: If) -> Result<Object<'js>> {
     let p = s.dom.borrow().protos.borrow().get(i as usize).cloned();
@@ -333,7 +340,8 @@ pub(crate) fn adopt(ctx: &Ctx, s: &Rc<Shared>, x: NodeHandle, old_root: NodeHand
         }
     }
     if found.is_empty() {
-        if root == x {
+        // With observers it waits for the sweep: a record of the removal may name it.
+        if root == x && !s.mutations.borrow().is_on() {
             bind::cx(ctx, s, |cx| cx.dom.release(x))?;
         }
         return Ok(());
@@ -449,6 +457,8 @@ pub(crate) fn sweep(s: &Shared, d: &mut dyn Dom) {
         false
     });
     s.dom.borrow().roots.borrow_mut().extend(roots);
+    // Observers' registrations do not keep their targets: those just freed lose them.
+    super::mutation::forget_dead(s, d);
 }
 
 /// Frees every detached subtree JS made or detached (the page's scripts stop).
@@ -492,6 +502,9 @@ pub(crate) struct DomState {
     /// Handle to wrapper, weak: the raw object and the wrapper's serial.
     ids: std::cell::RefCell<HashMap<NodeHandle, (qjs::JSValue, u32)>>,
     serial: std::cell::Cell<u32>,
+    /// The CSSOM objects that have a live twin (`cssom.rs`): the raw object, weak, cleared by
+    /// the object's finalizer.
+    pub(crate) css: std::cell::RefCell<HashMap<super::cssom::Key, qjs::JSValue>>,
     /// The document's wrapper, which roots the document anchor.
     pub(crate) document: std::cell::RefCell<Option<Persistent<Wrapper<'static>>>>,
     /// The window's event target.

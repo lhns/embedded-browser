@@ -552,6 +552,7 @@ impl Engine {
         // The parse's bound is what the page made so far: `made` holds it until the first
         // check charges the layout.
         self.js.dom.laid = cost.saturating_sub(rules);
+        self.js.dom.frees += 1;
         self.js.dom.laid_at_call = self.js.dom.laid;
         self.images = 0;
         self.image_counts = (0, 0);

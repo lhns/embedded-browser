@@ -30,6 +30,7 @@ impl Engine {
             return;
         }
         if doc.root_node().first_element_child().is_some() {
+            crate::dom::DomFacade::disable_detached_sheets(doc);
             timed(Phase::Style, || doc.resolve_stylist(now));
         }
         // Styles can show what was hidden (a late stylesheet, `:hover`, `<details>`), so the

@@ -6,3 +6,4 @@ testpages/fetched/
 tools/js-bakeoff/*/target/
 .cache/
 __pycache__/
+tools/census/out/
