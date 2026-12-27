@@ -460,6 +460,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "convert_case"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1af709f1f33454bf52eadfc8c78b3b9ef9cb26fb54d16dc9cd9a7299f899fd1b"
+dependencies = [
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "core-foundation-sys"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -786,6 +795,18 @@ dependencies = [
  "esp-idf-svc",
  "rand 0.9.5",
  "tungstenite",
+ "url",
+]
+
+[[package]]
+name = "embedded-browser-js"
+version = "0.0.0"
+dependencies = [
+ "embedded-browser",
+ "getrandom 0.4.3",
+ "rquickjs",
+ "rquickjs-sys",
+ "siphasher",
  "url",
 ]
 
@@ -1970,6 +1991,7 @@ version = "0.0.0"
 dependencies = [
  "embedded-browser",
  "embedded-browser-esp",
+ "embedded-browser-js",
  "embuild",
  "esp-idf-svc",
 ]
@@ -2363,6 +2385,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "relative-path"
+version = "2.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "efd67dfe9799ae99114bb9b722150079d2b907a178d66492f4402df6b84f4d68"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
 name = "remove_dir_all"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2374,6 +2405,51 @@ dependencies = [
  "libc",
  "normpath",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "rquickjs"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0a22bf72f515cc4189dd7c63d016f6de92a11eee98ddf7dd64794198f6eb34e"
+dependencies = [
+ "rquickjs-core",
+ "rquickjs-macro",
+]
+
+[[package]]
+name = "rquickjs-core"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6657979a24d543e5fc66f32cef2f47ca82ce8eb55cec5f7d59a12b7b570bbf24"
+dependencies = [
+ "hashbrown",
+ "relative-path",
+ "rquickjs-sys",
+]
+
+[[package]]
+name = "rquickjs-macro"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a2ea9adb03b669c933482ff740b683cd36be7cef23891657a8ccb850401d286"
+dependencies = [
+ "convert_case",
+ "indexmap",
+ "proc-macro-crate",
+ "proc-macro2",
+ "quote",
+ "rquickjs-core",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "rquickjs-sys"
+version = "0.14.0"
+source = "git+https://github.com/lhns/rquickjs?rev=a8af244baa621e3bd16a8c027dfd6c65cfe86ce8#a8af244baa621e3bd16a8c027dfd6c65cfe86ce8"
+dependencies = [
+ "bindgen",
+ "cc",
 ]
 
 [[package]]
@@ -3186,6 +3262,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "unicode-segmentation"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
+
+[[package]]
 name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3685,11 +3767,6 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 name = "anyrender_svg"
 version = "0.16.0"
 source = "git+https://github.com/lhns/anyrender?rev=95638eeb78cda6521c76ef03af7bffc6b3d3db8f#95638eeb78cda6521c76ef03af7bffc6b3d3db8f"
-
-[[patch.unused]]
-name = "rquickjs-sys"
-version = "0.14.0"
-source = "git+https://github.com/lhns/rquickjs?rev=a8af244baa621e3bd16a8c027dfd6c65cfe86ce8#a8af244baa621e3bd16a8c027dfd6c65cfe86ce8"
 
 [[patch.unused]]
 name = "svgtypes"

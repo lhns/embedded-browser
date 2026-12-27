@@ -19,6 +19,9 @@ harness = false
 # `js-bench` adds the device measurement suite (docs/js/quickjs-emulated.md).
 js = ["dep:embedded-browser-js"]
 js-bench = ["js", "embedded-browser-js/bench"]
+# The JS corpus against live HTTP, WebSocket and EventSource through EspNet, from
+# scripts/qemu-corpus-server.py (scripts/qemu-s3-browser.sh, mode corpus; boards/shared-qemu/corpus.rs).
+js-corpus = ["js"]
 # Lazy function bodies (ADR 0018): page functions start as headers and are read from the
 # script's bytecode on their first call. Off by default here: +9.6 KB of flash.
 js-lazy-functions = ["js", "embedded-browser-js/js-lazy-functions"]

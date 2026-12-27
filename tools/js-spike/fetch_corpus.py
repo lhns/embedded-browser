@@ -117,9 +117,10 @@ def tasmota() -> None:
 
 def esphome() -> None:
     url = f"https://raw.githubusercontent.com/esphome/esphome-webserver/{ESPHOME_COMMIT}/packages/v1/src/webserver-v1.js"
+    data = get(url, ESPHOME_SHA)
     d = OUT / "esphome-v1"
     d.mkdir(parents=True, exist_ok=True)
-    (d / "www.js").write_bytes(get(url, ESPHOME_SHA))
+    (d / "www.js").write_bytes(data)
 
 
 def home_assistant() -> None:

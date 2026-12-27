@@ -146,6 +146,7 @@ jobs:
               - 'scripts/map-*'
               - 'scripts/esp-*'
               - 'scripts/qemu-p4*'
+              - 'scripts/qemu-corpus-*'
               - 'scripts/qemu-tls-*'
               - 'scripts/tls-*'
               - 'scripts/qemu-patch-*'
@@ -179,6 +180,7 @@ jobs:
               - 'boards/shared-real/**'
               - 'boards/shared-qemu/**'
               - 'scripts/qemu*'
+              - 'scripts/qemu-corpus-*'
               - 'scripts/tls-*'
               - 'scripts/build-*'
               - 'scripts/scan-*'
@@ -417,6 +419,16 @@ jobs:
         run: |
           EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=store-fat MODES=flash OUT_DIR="$PWD/out/qemu-s3-browser-store" \
             scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      # The JS corpus on live connections: HTTP, WebSocket and EventSource through EspNet from
+      # scripts/qemu-corpus-server.py in the container (boards/shared-qemu/corpus.rs). Tasmota and
+      # ESPHome need their scripts fetched (skipped without; the fetch skips on network errors).
+      - name: Fetch the corpus' third-party scripts (tasmota, esphome)
+        run: python3 tools/js-spike/fetch_corpus.py --no-ha --skip-on-network-error
+      - name: JS corpus on the S3 in QEMU (live HTTP, WebSocket and EventSource)
+        shell: bash
+        run: |
+          EB_S3_CACHE="$PWD/.cache/eb-s3" FEATURES=js-corpus MODES=corpus READY_TIMEOUT=3000 OUT_DIR="$PWD/out/qemu-s3-browser-corpus" \
+            scripts/qemu-s3-browser.sh | tee -a "$GITHUB_STEP_SUMMARY"
       # HTTPS through EspNet: a TLS server in the container with a test CA made in this step,
       # added to the certificate bundle of this (ungated) test image only; the heap during the
       # handshake and an mDNS try (docs/plat/firmware-size.md). Last: it rebuilds ESP-IDF.
@@ -444,6 +456,9 @@ jobs:
             out/qemu-s3-browser-js/save-image.txt
             out/qemu-s3-browser-js/*attribution.txt
             out/qemu-s3-browser-js/firmware.map
+            out/qemu-s3-browser-corpus/*/serial.log
+            out/qemu-s3-browser-corpus/*/corpus-server.log
+            out/qemu-s3-browser-corpus/*/corpus.txt
             out/qemu-s3-browser-https/*/serial.log
             out/qemu-s3-browser-https/*/screen.png
             out/qemu-s3-browser-https/*/https.log
@@ -500,9 +515,14 @@ jobs:
             -v ~/eb-cache/target-qemu-browser:/tmp/eb-target -e CARGO_BUILD_JOBS=4 -e CMAKE_BUILD_PARALLEL_LEVEL=4 -e OUT_DIR=/repo/out -e BOARD=p4-qemu-browser eb-p4-build:ci \
             bash /repo/scripts/build-firmware.sh
           sudo chown -R "$(id -u):$(id -g)" out ~/eb-cache
-      - name: P4 in QEMU over HTTPS (TLS heap, .local try, render)
+      # The JS corpus runs after the HTTPS and WebP steps, under -icount shift=0 (1 us of guest
+      # time is 1000 instructions), against scripts/qemu-corpus-server.py. Tasmota and ESPHome
+      # need their scripts fetched (skipped without).
+      - name: Fetch the corpus' third-party scripts (tasmota, esphome)
+        run: python3 tools/js-spike/fetch_corpus.py --no-ha --skip-on-network-error
+      - name: P4 in QEMU over HTTPS (TLS heap, .local try, render), then the JS corpus
         shell: bash
-        run: scripts/qemu-p4-browser.sh "$PWD/out/p4-qemu-browser-esp32p4" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: ICOUNT=0 TIMEOUT=3000 scripts/qemu-p4-browser.sh "$PWD/out/p4-qemu-browser-esp32p4" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -515,6 +535,7 @@ jobs:
             out/*/firmware.map
             out/qemu-p4-browser/serial.log
             out/qemu-p4-browser/https.log
+            out/qemu-p4-browser/corpus-server.log
 
   real-s3:
     needs: changes

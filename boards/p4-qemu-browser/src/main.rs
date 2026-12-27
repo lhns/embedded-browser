@@ -2,12 +2,15 @@
 //! (scripts/qemu-p4-browser.sh): OpenCores Ethernet, the TLS heap probe of
 //! boards/shared-qemu/tls.rs, then the dashboard over HTTPS through `EspNet`, rendered into a
 //! frame buffer (QEMU's esp32p4 has no panel model); then the WebP test page, whose images
-//! the core decodes on the P4 (roadmap `eng-webp-images`). Prints `eb: done` at the end.
+//! the core decodes on the P4 (roadmap `eng-webp-images`); then the JS corpus through the real
+//! script host against scripts/qemu-corpus-server.py (boards/shared-qemu/corpus.rs). Prints
+//! `eb: done` at the end.
 
 use std::time::{Duration, Instant};
 
 use embedded_browser::{Browser, Config, Limits, LoadStatus};
 use embedded_browser_esp::{EspNet, EspNetConfig, HeapReport, spawn_psram};
+use embedded_browser_js::{HostOptions, QuickJsHost};
 use esp_idf_svc::eth::{BlockingEth, EspEth, EthDriver};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::peripherals::Peripherals;
@@ -25,6 +28,8 @@ embedded_browser::counting_allocator!(
 );
 #[path = "../../shared-qemu/tls.rs"]
 mod tls;
+#[path = "../../shared-qemu/corpus.rs"]
+mod corpus;
 
 const WIDTH: u16 = 1024;
 const HEIGHT: u16 = 600;
@@ -72,7 +77,12 @@ fn run() {
         heap_alarm: Some(embedded_browser_esp::heap_alarm),
         ..Config::default()
     };
-    let mut browser = Browser::new(config, net);
+    // QEMU is slow, so the script budgets are ten times the design's, as on the S3.
+    let mut options = HostOptions::new(&config.limits);
+    options.script_ms *= 10;
+    options.callback_ms *= 10;
+    options.load_ms *= 10;
+    let mut browser = Browser::new(config, net).with_scripts(QuickJsHost::new(options));
     let t = Instant::now();
     browser.load(URL);
     let deadline = Instant::now() + Duration::from_secs(300);
@@ -122,6 +132,12 @@ fn run() {
         "eb: images {WEBP_URL}: {shown} shown, {grey} grey, {} ms",
         t.elapsed().as_millis()
     );
+
+    // The JS corpus on live connections, drawn into the same frame buffer.
+    let mut render = |b: &mut Browser<EspNet, embedded_browser::NoStore, QuickJsHost>| {
+        !b.render_raw(&mut fb, usize::from(WIDTH)).is_empty()
+    };
+    corpus::run(&mut browser, &mut render);
 }
 
 /// QEMU's OpenCores Ethernet MAC, DHCP from QEMU's user-mode network.

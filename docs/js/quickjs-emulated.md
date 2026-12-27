@@ -137,6 +137,30 @@ After every case a fresh engine evaluates `1+1` to `2`, and the firmware goes on
 - **Host:** the crate's `bench` feature is clippy-checked and tested on its own (no workspace member enables it).
 - The gates check the `js-bench` images, the larger of the two, so the engine-only image is covered too.
 
+## Corpus on the device (QEMU)
+
+The J2 corpus runs through the real script host (`QuickJsHost`) in both emulators, with live connections.
+
+- **Server:** `scripts/qemu-corpus-server.py` (Python stdlib) runs in the container, one port per item (8101 dashboard, 8102 htmx, 8103 petite-vue, 8104 esphome-v1, 8105 tasmota). It serves the item's page and files, and answers the rest from `fixtures.json` with the rules of `replay.rs`: HTTP rows, WebSocket (RFC 6455) and Server-Sent Events. The firmware reaches it at 10.0.2.2 through `EspNet`.
+- **Driver:** `boards/shared-qemu/corpus.rs`, shared by both boards. Per item it loads the page, waits for values (read with `queue_eval` and console lines), taps with real touch events, and counts `Error` log lines. An item passes with every check true and no script errors. Tasmota and esphome need their scripts fetched (`tools/js-spike/fetch_corpus.py`); without them they are skipped.
+- **Numbers:** "busy" is the time inside `tick`, `touch` and the render call only. On the P4, `-icount shift=0` makes 1 us of guest time 1000 instructions, so busy is the instruction count. Tap-to-pixel runs from the touch down to the first render with damage.
+- **Gate:** CI fails unless 0 items failed and dashboard, htmx and petite-vue passed, plus Tasmota and ESPHome whenever their scripts were fetched. A page that does not load fails; only a 404 for a fetched script skips. The S3 run must also reach READY afterwards without a crash (`qemu-s3` mode `corpus`, `real-p4`). The S3 QEMU runs on wall-clock time only, so its figures are slow and not comparable.
+
+CI results (PR #204; P4 figures are busy microseconds under `-icount shift=0`, so thousand-instruction units):
+
+| Item | S3 | P4 | P4 load busy (us) | P4 tap-to-pixel busy (us) |
+|---|---|---|---|---|
+| dashboard | ok | ok | 187,092 | 154,888 |
+| htmx | ok | ok | 209,678 | 59,371 |
+| petite-vue | ok | ok | 159,404 | 30,865 |
+| esphome-v1 | ok | ok | 187,236 | 32,652 |
+| tasmota | ok | ok | 164,050 | 23,029 |
+
+The S3's wall-clock figures (1.5 to 1.9 s load, 0.1 to 1.1 s tap-to-pixel) only show that it runs.
+
+- **On the chip, as estimated earlier** (400 MHz, IPC 1.0 to 0.5): loads of 104 to 210 M instructions (the dashboard varied from 104 to 187 M between two runs) are 0.26 to 1.05 s. Taps of 23 to 59 M instructions are 58 to 295 ms, so htmx's tap (59 M, 148 to 295 ms) can exceed 100 ms too. The dashboard's theme tap, 155 M instructions, is 0.39 to 0.77 s: it changes the whole page, so the full 1024x600 frame is drawn again, and `render_raw` redraws the whole frame in any case. That is above J2's 100 ms p95 touch-to-pixel target. `js-j2-hardware-targets` measures it on the board, where `present` draws only the damage.
+- **Counts include other threads:** EspNet's workers and lwIP run in the same guest. Their work done during a `tick` is counted too, so the figures are not gated against a baseline.
+
 ## Open
 
 - **H1:** the P4 times are instruction counts converted at an assumed IPC; J1's timing gate stays with the hardware. The S3 has no measured time at all, only the estimate.
