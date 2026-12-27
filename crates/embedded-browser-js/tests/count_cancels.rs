@@ -3,13 +3,64 @@
 //! arenas included) and in `made` (`JsMeter::used`), and must cancel to the byte, or the
 //! difference is a permanent false `under`.
 //!
-//! One test in a binary of its own: the allocator's counter is the process's, so nothing else
-//! may allocate while it runs.
+//! One test in a binary of its own, and the allocator counts per thread: the libtest harness's
+//! own threads allocate while the test runs (more under load), and the engine's blocks are all
+//! made and freed on the test's thread.
 
 use embedded_browser::JsMeter;
 use embedded_browser_js::{Engine, Limits, QuickJs};
 
-embedded_browser::counting_allocator!(hooks, std::alloc::System, 16 << 10);
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+thread_local! {
+    /// Net bytes this thread has requested from the allocator.
+    static USED: Cell<isize> = const { Cell::new(0) };
+}
+
+fn thread_used() -> isize {
+    USED.with(Cell::get)
+}
+
+fn bump(by: isize) {
+    USED.with(|u| u.set(u.get() + by));
+}
+
+/// `System`, counting the requested bytes of the calling thread only.
+struct ThreadCounting;
+
+// SAFETY: forwards to `System`; the counter is a const-initialised thread-local `Cell` with no
+// destructor, which allocating cannot re-enter.
+unsafe impl GlobalAlloc for ThreadCounting {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        let p = unsafe { System.alloc(l) };
+        if !p.is_null() {
+            bump(l.size() as isize);
+        }
+        p
+    }
+    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        let p = unsafe { System.alloc_zeroed(l) };
+        if !p.is_null() {
+            bump(l.size() as isize);
+        }
+        p
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        bump(-(l.size() as isize));
+        unsafe { System.dealloc(p, l) }
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+        let q = unsafe { System.realloc(p, l, new) };
+        if !q.is_null() {
+            bump(new as isize - l.size() as isize);
+        }
+        q
+    }
+}
+
+#[global_allocator]
+static ALLOC: ThreadCounting = ThreadCounting;
 
 /// JS-only work: allocation churn (strings, arrays, objects, closures, maps), garbage that a
 /// collection frees and survivors it keeps.
@@ -38,20 +89,19 @@ fn cancels(count: isize, meter: isize, what: String) {
 
 #[test]
 fn the_allocator_and_the_meter_count_the_same_bytes() {
-    let heap = hooks();
     let meter = JsMeter::default();
     let js = QuickJs::metered(&Limits::default(), meter.clone()).expect("engine");
     // The runtime's own structures are made; what follows is JS-only.
     js.eval("warm", "1 + 1").unwrap();
     js.gc();
-    let (count0, meter0) = ((heap.used)() as isize, meter.used() as isize);
+    let (count0, meter0) = (thread_used(), meter.used() as isize);
     assert!(meter0 > 0, "the meter counts the engine's heap");
     for round in 0..8 {
         js.eval("churn", CHURN).unwrap();
         if round % 2 == 1 {
             js.gc();
         }
-        let (count, used) = ((heap.used)() as isize, meter.used() as isize);
+        let (count, used) = (thread_used(), meter.used() as isize);
         cancels(
             count - count0,
             used - meter0,
@@ -59,7 +109,7 @@ fn the_allocator_and_the_meter_count_the_same_bytes() {
         );
     }
     js.gc();
-    let (count, used) = ((heap.used)() as isize, meter.used() as isize);
+    let (count, used) = (thread_used(), meter.used() as isize);
     cancels(
         count - count0,
         used - meter0,

@@ -831,7 +831,8 @@ fn inserted_scripts_are_capped_per_page() {
 }
 
 /// A cycle member compiles inside its root's compile: its time counts once, so a cycle
-/// counts about what the same module alone does.
+/// adds the same compile spans as the same module alone (counted, not timed: a clock
+/// reading moves with the machine's load).
 #[test]
 fn a_cycles_compile_time_counts_once() {
     let mut body = String::from("export function b() { return 1; } function unused() {");
@@ -841,7 +842,7 @@ fn a_cycles_compile_time_counts_once() {
     body += "}";
     let mut config = Config::default();
     config.limits.js_heap = 6 << 20;
-    let time = |files: &[(&str, &str)]| {
+    let spans = |files: &[(&str, &str)]| {
         let p = Page::with(
             r#"<script type="module" src="/a.js"></script>"#,
             files,
@@ -849,22 +850,22 @@ fn a_cycles_compile_time_counts_once() {
             config.clone(),
             |_| {},
         );
-        (p.b.host().compile_time().unwrap(), p.nested())
+        (p.b.host().compile_spans(), p.nested())
     };
     let cycle = format!("import {{ a }} from './a.js'; {body}");
-    let (alone, _) = time(&[
+    let (alone, alone_nested) = spans(&[
         ("/a.js", "import { b } from './b.js'; export const a = 1;"),
         ("/b.js", &body),
     ]);
-    let (both, nested) = time(&[
+    let (both, nested) = spans(&[
         ("/a.js", "import { b } from './b.js'; export const a = 1;"),
         ("/b.js", &cycle),
     ]);
     assert!(nested > 0);
-    assert!(
-        both.as_secs_f64() < alone.as_secs_f64() * 1.5,
-        "cycle {both:?}, alone {alone:?}"
-    );
+    // Every module compile is either a root, which counts its time, or inside one, which does
+    // not: the same two modules make the same count of compiles with or without the cycle.
+    assert_eq!(alone_nested, 0);
+    assert_eq!(both + nested, alone, "a cycle member's compile was counted on its own");
 }
 
 /// An inserted script that JS removed and dropped before its code came: the host holds its

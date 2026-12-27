@@ -408,9 +408,17 @@ mod bounds {
             s += &format!("import\"{n}\";");
             n += 1;
         }
-        let t = std::time::Instant::now();
-        assert!(static_imports(&s).is_err());
-        assert!(t.elapsed().as_millis() < 1000, "{:?}", t.elapsed());
+        // Best of three: it tells linear (milliseconds) from quadratic (seconds) work, and a
+        // busy machine can stall one run, not all.
+        let fastest = (0..3)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                assert!(static_imports(&s).is_err());
+                t.elapsed()
+            })
+            .min()
+            .unwrap();
+        assert!(fastest.as_millis() < 1000, "{fastest:?}");
         let ok: String = (0..MAX_IMPORTS)
             .map(|i| format!("import \"./{i}.js\";"))
             .collect();

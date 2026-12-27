@@ -9,7 +9,7 @@ const H: usize = 600;
 
 /// Write `files` into a directory of its own and return the URL of the first.
 fn site(name: &str, files: &[(&str, Vec<u8>)]) -> String {
-    let dir: PathBuf = std::env::temp_dir().join(format!("eb-truncate-{name}"));
+    let dir: PathBuf = std::env::temp_dir().join(format!("eb-truncate-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for (file, bytes) in files {
         std::fs::write(dir.join(file), bytes).unwrap();

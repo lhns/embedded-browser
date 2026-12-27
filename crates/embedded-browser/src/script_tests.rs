@@ -299,7 +299,7 @@ fn an_excluded_page_makes_no_host_calls() {
 
 #[test]
 fn file_pages_run_scripts_by_default() {
-    let dir = std::env::temp_dir().join("eb-script-file");
+    let dir = std::env::temp_dir().join(format!("eb-script-file-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("index.html"), "<script>local()</script>").unwrap();
     let url = url::Url::from_file_path(dir.join("index.html"))
@@ -1460,7 +1460,7 @@ fn script_requests_are_same_origin_only() {
 fn a_file_pages_requests_reach_nothing() {
     let res = Rc::new(RefCell::new(Vec::new()));
     let r = res.clone();
-    let dir = std::env::temp_dir().join("eb-script-file-req");
+    let dir = std::env::temp_dir().join(format!("eb-script-file-req-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("index.html"), "<script>s</script>").unwrap();
     std::fs::write(dir.join("data.json"), "{}").unwrap();

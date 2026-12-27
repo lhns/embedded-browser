@@ -317,7 +317,16 @@ mod tests {
 
     #[test]
     fn the_data_folder_is_held_by_one_process_and_keeps_its_secret() {
-        let dir = std::env::temp_dir().join(format!("eb-data-{}", std::process::id()));
+        // Unique per run: a folder left by a killed run (or a recycled pid) must not be reused.
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "eb-data-{}-{nanos}-{n}",
+            std::process::id()
+        ));
         let a = DataDir::open(&dir).unwrap();
         let first = a.secret().unwrap();
         assert_eq!(a.secret().unwrap().0, first.0);
