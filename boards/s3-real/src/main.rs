@@ -7,7 +7,7 @@ mod app;
 #[path = "../../shared-real/s3_budget.rs"]
 mod s3_budget;
 
-use embedded_browser::{Config, Limits};
+use embedded_browser::{Config, Limits, ScriptPolicy};
 use embedded_browser_esp::touch::Gt911;
 use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
 use esp_idf_svc::hal::peripherals::Peripherals;
@@ -56,6 +56,8 @@ fn config() -> Config {
             js_heap: s3_budget::JS_HEAP,
             ..Limits::default()
         },
+        // The owner's default (docs/js/j2-design.md section 0); a board may restrict it.
+        scripts: ScriptPolicy::All,
         ..Config::default()
     }
 }

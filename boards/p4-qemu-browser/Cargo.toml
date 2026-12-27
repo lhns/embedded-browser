@@ -19,6 +19,9 @@ harness = false
 embedded-browser = { path = "../../crates/embedded-browser", features = ["svg-path", "alloc-tag"] }
 embedded-browser-esp = { path = "../../crates/embedded-browser-esp" }
 esp-idf-svc = "0.54"
+# The script host for the JS corpus: the features of boards/p4-function-ev-real. bindgen:
+# rquickjs-sys ships no bindings for the ESP targets (scripts/esp-cc-env.sh sets it up).
+embedded-browser-js = { path = "../../crates/embedded-browser-js", features = ["bindgen", "js-lazy-functions", "js-lazy-record-atoms", "js-intl", "js-modules", "js-web-components", "js-shadow-dom"] }
 
 [build-dependencies]
 embuild = { version = "0.33.7", features = ["espidf"] }

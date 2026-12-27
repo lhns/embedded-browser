@@ -12,8 +12,8 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use embedded_browser::{
-    BlobStore, Browser, Config, Limits, LoadStatus, Net, NetError, Presented, ReqId, Request,
-    Response, ScriptHost,
+    BlobStore, Browser, Config, Limits, LoadStatus, Message, Net, NetError, Presented, ReqId,
+    Request, Response, ScriptHost, StreamEvent, StreamKind,
 };
 use embedded_browser_esp::{EspLcdPanel, EspNet, EspNetConfig, HeapReport, spawn_psram};
 use esp_idf_svc::eth::{BlockingEth, EspEth, EthDriver};
@@ -94,11 +94,20 @@ fn run(
     let mut browser = js::with_scripts(browser);
     #[cfg(not(feature = "js"))]
     let mut browser = browser;
+    // The JS corpus against the live server (scripts/qemu-corpus-server.py), before the dashboard.
+    #[cfg(feature = "js-corpus")]
+    {
+        let mut render = |b: &mut Browser<FlashNet, Store, embedded_browser_js::QuickJsHost>| {
+            matches!(b.present(&mut panel), Ok(Presented::Done { damage, .. }) if !damage.is_empty())
+        };
+        corpus::run(&mut browser, &mut render);
+    }
     let t = Instant::now();
     // Over the network if the host serves the page, else the copy in flash. `eb: loading`
-    // names the page that ends up shown (the QEMU script checks it).
+    // names the page that ends up shown (the QEMU script checks it). Not in the corpus run,
+    // which has no server on port 8000.
     let mut url = FLASH_URL;
-    if eth_up {
+    if eth_up && !cfg!(feature = "js-corpus") {
         browser.load(NET_URL);
         settle(&mut browser, Duration::from_secs(60));
         println!("eb: try {NET_URL}: {:?}", browser.load_status());
@@ -301,6 +310,30 @@ impl Net for FlashNet {
         self.done.retain(|(i, _)| *i != id);
         self.inner.cancel(id);
     }
+
+    // Flash pages have no streams: everything else is EspNet's.
+    fn open(&mut self, request: Request, kind: StreamKind) -> Option<ReqId> {
+        if request.url.starts_with("flash:") {
+            return None;
+        }
+        self.inner.open(request, kind)
+    }
+
+    fn send(&mut self, id: ReqId, message: Message) {
+        self.inner.send(id, message);
+    }
+
+    fn close(&mut self, id: ReqId, code: u16) {
+        self.inner.close(id, code);
+    }
+
+    fn poll_stream(&mut self) -> Option<(ReqId, StreamEvent)> {
+        self.inner.poll_stream()
+    }
+
+    fn held_bytes(&self) -> usize {
+        self.inner.held_bytes()
+    }
 }
 
 /// QEMU's OpenCores Ethernet MAC, DHCP from QEMU's user-mode network.
@@ -325,6 +358,11 @@ fn ethernet() -> Result<BlockingEth<EspEth<'static, esp_idf_svc::eth::OpenEth>>,
 #[cfg(feature = "https-test")]
 #[path = "../../shared-qemu/tls.rs"]
 mod tls;
+
+/// The JS corpus on live connections (`js-corpus`; shared with boards/p4-qemu-browser).
+#[cfg(feature = "js-corpus")]
+#[path = "../../shared-qemu/corpus.rs"]
+mod corpus;
 
 /// Page scripts in QuickJS-ng (crates/embedded-browser-js): the host on the engine thread,
 /// checked with the stack probe page before the dashboard. `js-bench` first runs the

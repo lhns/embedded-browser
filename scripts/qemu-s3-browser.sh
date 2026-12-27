@@ -9,7 +9,12 @@
 #          test CA and server certificate (out/tls, never committed), the build adds the CA to the
 #          certificate bundle (sdkconfig.defaults.tls-test), the firmware logs the heap during
 #          the handshake and tries eb-test.local through an mDNS responder
-# All must match the same golden.
+#   corpus (FEATURES=js-corpus) the JS corpus through the real script host against live HTTP,
+#          WebSocket and EventSource from scripts/qemu-corpus-server.py (ports 8101-8105); the
+#          run needs "eb: corpus: done" with 0 failed and the committed items (dashboard, htmx,
+#          petite-vue) passed. Tasmota and esphome are skipped unless fetched
+#          (tools/js-spike/fetch_corpus.py). No screenshot.
+# The others must match the same golden.
 #
 #   scripts/qemu-s3-browser.sh                  build, run both modes, compare
 #   scripts/qemu-s3-browser.sh --update-golden  write the golden from the flash run
@@ -139,6 +144,10 @@ for mode in $MODES; do
     python3 /src/scripts/qemu-tls-servers.py /src/testpages /out/tls/server.pem /out/tls/server.key >$out/https.log 2>&1 &
     SPID="$SPID $!"
     expect="eb: loading https://10.0.2.2:8443/dashboard.html"
+  elif [[ $mode == corpus ]]; then
+    python3 /src/scripts/qemu-corpus-server.py /src/testpages >$out/corpus-server.log 2>&1 &
+    SPID=$!
+    expect="eb: loading flash:///dashboard.html"
   else
     expect="eb: loading flash:///dashboard.html"
   fi
@@ -175,6 +184,16 @@ PY
   # shellcheck disable=SC2086 # one or two pids
   [[ -n $SPID ]] && kill $SPID 2>/dev/null || true
   [[ $mode == https ]] && { grep -E '^(https|mdns):' $out/https.log || true; }
+  if [[ $mode == corpus ]]; then
+    echo "-- corpus server log"; cat $out/corpus-server.log
+    tr -d '\r' < $out/serial.log | grep -E '^eb: corpus' > $out/corpus.txt || true
+    grep -q '^eb: corpus: done, [0-9]* passed, 0 failed' $out/corpus.txt \
+      || { echo "corpus: not done, or an item failed"; status=1; }
+    for item in dashboard htmx petite-vue; do
+      grep -q "^eb: corpus $item: ok," $out/corpus.txt || { echo "corpus: $item did not pass"; status=1; }
+    done
+    continue
+  fi
   if [[ ! -f $out/screen.ppm ]]; then echo "$mode: no READY"; status=1; continue; fi
   # Reboot on the same flash image: the files the first boot left must be indexed at the next
   # mount (a store that came up empty every time would lose the compiled code and the cache).
