@@ -27,7 +27,6 @@ use super::Shared;
 use super::bind::{self, If, On, shared, undefined};
 use super::events;
 use super::node::{self, NodeObj, Wrapper};
-use super::stubs::log_once;
 use super::table::{self, Argv, Member, Read, to_string};
 
 /// Observations the page keeps, over all observers.
@@ -131,10 +130,6 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::ResizeObs, c"observe", 1, observe),
     Member::call(On::ResizeObs, c"unobserve", 1, unobserve),
     Member::call(On::ResizeObs, c"disconnect", 0, disconnect),
-    // An inert `MutationObserver`: it never reports, but its records are a real empty list.
-    Member::call(On::MutationObs, c"observe", 1, inert),
-    Member::call(On::MutationObs, c"disconnect", 0, inert),
-    Member::call(On::MutationObs, c"takeRecords", 0, no_records),
     // Feature tests read these on the entry prototypes; an entry's own values shadow them.
     Member::konst(On::IntersectionEntry, c"intersectionRatio", 0),
     Member::konst(On::IntersectionEntry, c"isIntersecting", 0),
@@ -229,17 +224,29 @@ fn construct<'js>(
     i: If,
 ) -> Result<Wrapper<'js>> {
     let s = shared(ctx)?;
+    let id = {
+        let mut obs = s.observers.borrow_mut();
+        obs.next_id = obs.next_id.wrapping_add(1) & !(1 << 31);
+        obs.next_id
+    };
+    build(ctx, &s, target, args, i, id)
+}
+
+/// The observer object of interface `i` with id `id` (`MutationObserver` shares it).
+pub(crate) fn build<'js>(
+    ctx: &Ctx<'js>,
+    s: &Shared,
+    target: &Value<'js>,
+    args: &Argv<'_, 'js>,
+    i: If,
+    id: u32,
+) -> Result<Wrapper<'js>> {
     let Some(f) = args.function(0)? else {
         return Err(Exception::throw_type(ctx, "callback is not a function"));
     };
-    let proto = node::new_target_proto(ctx, &s, target, i)?;
+    let proto = node::new_target_proto(ctx, s, target, i)?;
     let o = Class::instance_proto(NodeObj::window(), proto)?;
     let data = events::data(ctx, &o)?;
-    let id = {
-        let mut obs = s.observers.borrow_mut();
-        obs.next_id = obs.next_id.wrapping_add(1);
-        obs.next_id
-    };
     table::put(&data, "i", Value::new_number(ctx.clone(), f64::from(id)))?;
     table::put(&data, "c", f.into_value())?;
     Ok(o)
@@ -277,36 +284,10 @@ fn margin_text(m: &[Len; 4]) -> String {
     words.join(" ")
 }
 
-/// `new MutationObserver(callback)`: logged once as a stub; nothing is recorded.
-pub(crate) fn new_mutation<'js>(
-    ctx: &Ctx<'js>,
-    target: &Value<'js>,
-    _args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let s = shared(ctx)?;
-    log_once(&s, "MutationObserver");
-    let proto = node::new_target_proto(ctx, &s, target, If::MutationObserver)?;
-    let o = Object::new(ctx.clone())?;
-    o.set_prototype(Some(&proto))?;
-    Ok(o.into_value())
-}
-
-fn inert<'js>(ctx: &Ctx<'js>, _this: &Value<'js>, _args: &Argv<'_, 'js>) -> Result<Value<'js>> {
-    undefined(ctx)
-}
-
-fn no_records<'js>(
-    ctx: &Ctx<'js>,
-    _this: &Value<'js>,
-    _args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    Ok(Array::new(ctx.clone())?.into_value())
-}
-
 // ---- methods ----
 
 /// The observer's data and id, from `this`.
-fn data_of<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<(Object<'js>, u32)> {
+pub(crate) fn data_of<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<(Object<'js>, u32)> {
     let not = || Exception::throw_type(ctx, "not an observer");
     let w = Wrapper::from_value(this).map_err(|_| not())?;
     let data = events::data(ctx, &w)?;
