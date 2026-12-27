@@ -8,7 +8,8 @@ Everything is generic, so the device and the desktop gain alike.
 ## Method
 
 - 21 public sites, one load each in the simulator: headless, `--js`, 1280 x 760, with the
-  desktop's limits (64 MB page heap, 32 MB JS heap, 10 s script and 1 s callback budgets) and
+  desktop's limits (64 MB page heap, 32 MB JS heap, 10 s script and 3 s callback budgets, 4 MB
+  JS stack; 1 s and 512 KB before the hydration fixes below) and
   the desktop's script features (the P4's plus `js-intl`, `js-shadow-dom`, `svg-path`). The
   page gets 5 s after its load, then a probe; 3 s between sites. No log-in, no forms.
 - The build has `js-api-census` (measurement only, off on every board, and active only when
@@ -224,6 +225,20 @@ unloaded; they are real now too (below).
   what an imported sheet holds is charged to the page when it arrives. With `js-shadow-shim`
   (not `js-shadow-dom`) the `<style>`
   elements that adopted sheets become in the head are in `document.styleSheets` too.
+- **What React's hydration reads** (nextjs.org, BBC News, react.dev): `Node.nodeValue` (the
+  data of a text or comment, `null` elsewhere; setting it sets the data, `null` as `""`).
+  React compares each server text's `nodeValue` with its own and commits text by assigning
+  it, so without it every text mismatched (errors 418/425) and React threw the server HTML
+  away and rendered the whole root again on the client: twice the work, a deeper commit, and
+  on nextjs.org a clear of the document that read `link.rel`. `HTMLLinkElement` reflects
+  `href` (resolved against the document's base URL), `rel`, `media`, `type` and `as`;
+  `HTMLAnchorElement` `href`, `target` and `rel`. `element.attributes` is a live
+  `NamedNodeMap` (one per element: `length`, indexes, `item`, `getNamedItem`, iterable; an
+  `Attr` is a plain object with `name`, `value`, `localName`, `namespaceURI`, `specified`,
+  `ownerElement`, new on each read), since React 19 empties `<html>` and `<body>` with
+  `for (a = el.attributes; a.length;) el.removeAttributeNode(a[0])` (a snapshot never
+  shrinks). `removeAttributeNode` (a `NotFoundError` when absent) and
+  `document.getElementsByName` (Next.js's route announcer).
 - **`TextEncoder`, `TextDecoder`** (`host/encoding.rs`): UTF-8 only; another label is a
   `RangeError`, as for an encoding a browser lacks.
 - **`performance`:** `mark`, `measure` (marks, numbers, an options object, and the Navigation
@@ -348,7 +363,7 @@ unloaded; they are real now too (below).
   `visibilityState`, `hidden` (constants), `evaluate` (the XPath stub, page-wide), `createEvent`.
   `adoptedStyleSheets` throws a `HierarchyRequestError` on it (it cannot adopt a sheet; it
   never reaches the page). Absent on every document, made or not: `forms`, `images`, `links`,
-  `anchors`, `getElementsByName`, `styleSheets`, `elementFromPoint`, `hasFocus`, `doctype`,
+  `anchors`, `styleSheets`, `elementFromPoint`, `hasFocus`, `doctype`,
   `contentType`, `characterSet`.
 - `IntersectionObserver` ignores ancestors' clipping.
 - Next: a second

@@ -221,6 +221,12 @@ const fn member(mut i: usize) -> &'static Member {
     &LISTS[l][i]
 }
 
+/// A row's name, for the census's host profile.
+#[cfg(feature = "js-api-census")]
+pub(crate) fn member_name(i: usize) -> Option<&'static CStr> {
+    (i < COUNT).then(|| member(i).name)
+}
+
 /// QuickJS's rows for [`MEMBERS`], in the same order: the index is the `magic`.
 struct Table<const N: usize>([qjs::JSCFunctionListEntry; N]);
 
@@ -734,6 +740,8 @@ unsafe extern "C" fn get(
     this: qjs::JSValue,
     magic: c_int,
 ) -> qjs::JSValue {
+    #[cfg(feature = "js-api-census")]
+    let _span = super::profile::span(magic, 0);
     // SAFETY: called by QuickJS.
     unsafe {
         trampoline(ctx, this, |ctx, this| match shape(magic) {
@@ -749,6 +757,8 @@ unsafe extern "C" fn set(
     value: qjs::JSValue,
     magic: c_int,
 ) -> qjs::JSValue {
+    #[cfg(feature = "js-api-census")]
+    let _span = super::profile::span(magic, 1);
     // SAFETY: called by QuickJS.
     unsafe {
         trampoline(ctx, this, |ctx, this| {
@@ -781,6 +791,8 @@ unsafe extern "C" fn call(
     argv: *mut qjs::JSValue,
     magic: c_int,
 ) -> qjs::JSValue {
+    #[cfg(feature = "js-api-census")]
+    let _span = super::profile::span(magic, 2);
     // SAFETY: QuickJS passes `argc` live values at `argv`.
     let raw = match argc {
         0 => &[][..],
