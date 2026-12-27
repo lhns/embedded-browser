@@ -164,7 +164,7 @@ fn the_tree_and_node_members_read_and_change_the_document() {
             "2 B true",
             "3 v true text true submit true true true true true true",
             "w true interactive HTML HEAD",
-            "x I true true",
+            "x I false true",
             "0 B",
         ],
         "{:?}",
