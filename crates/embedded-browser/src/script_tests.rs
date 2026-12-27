@@ -711,6 +711,196 @@ fn the_facade_reads_and_changes_the_tree() {
 }
 
 #[test]
+fn the_facade_reads_and_writes_style_sheets_and_charges_the_rules() {
+    let out = Rc::new(RefCell::new(Vec::<String>::new()));
+    let o = out.clone();
+    let mut config = Config::default();
+    config.limits.page_heap = 2 << 20;
+    let b = with_dom_config(
+        config,
+        r#"<head><style id=a>p { color: red }</style><style id=b>i { color: blue }</style></head>
+           <body><p id=p>x</p><script>s</script></body>"#,
+        move |cx, _| {
+            let d = &mut *cx.dom;
+            let mut o = o.borrow_mut();
+            let (a, b) = (d.element_by_id("a").unwrap(), d.element_by_id("b").unwrap());
+            // In tree order; a detached style has no sheet.
+            o.push(format!("{}", d.cssom_sheets() == [a, b]));
+            let late = d.create_element("style").unwrap();
+            let t = d.create_text("u { color: red }").unwrap();
+            d.insert_before(late, t, None).unwrap();
+            o.push(format!("{}", d.cssom_has_sheet(late)));
+            let head = d.query_selector(d.document(), "head").unwrap().unwrap();
+            d.insert_before(head, late, Some(a)).unwrap();
+            o.push(format!("{}", d.cssom_sheets() == [late, a, b]));
+            // Rules read as the CSSOM shows them.
+            let r = d.cssom_rule(a, &[0]).unwrap();
+            o.push(format!(
+                "{} {} {:?}",
+                r.interface, r.rule_type, r.attributes
+            ));
+            o.push(format!("{:?}", d.cssom_style_get(a, &[0], "color")));
+            // Writes: an index past the end, a bad rule, and the rule count.
+            o.push(format!(
+                "{:?}",
+                d.cssom_insert_rule(a, &[], "p { color: blue }", 9)
+            ));
+            o.push(format!(
+                "{:?}",
+                d.cssom_insert_rule(a, &[], "nonsense", 0).is_err()
+            ));
+            o.push(format!(
+                "{:?}",
+                d.cssom_insert_rule(a, &[], "p { color: blue }", 1)
+            ));
+            o.push(format!("{:?}", d.cssom_rule_count(a, &[])));
+            o.push(format!("{:?}", d.cssom_delete_rule(a, &[], 5)));
+            o.push(format!("{:?}", d.cssom_delete_rule(a, &[], 1)));
+            // Charged until the page heap refuses; the cap or the budget ends a loop.
+            let mut n = 0;
+            let end = loop {
+                match d.cssom_insert_rule(b, &[], "u { color: red }", 0) {
+                    Ok(_) => n += 1,
+                    Err(e) => break e,
+                }
+                if n > 100_000 {
+                    break DomError::NotFound;
+                }
+            };
+            o.push(format!("{end:?} {}", n > 100 && n < 20_000));
+            // A rule too long for a script string is refused before the sheet sees it.
+            let long = format!("p {{ content: '{}' }}", "x".repeat(40 << 20));
+            o.push(format!("{:?}", d.cssom_insert_rule(a, &[], &long, 0)));
+        },
+    );
+    let out = out.borrow();
+    assert_eq!(
+        out[..9],
+        [
+            "true",
+            "false",
+            "true",
+            "CSSStyleRule 1 [(\"selectorText\", \"p\")]",
+            "Some((\"red\", false))",
+            "Err(Cssom(\"IndexSizeError\"))",
+            "true",
+            "Ok(1)",
+            "Some(2)",
+        ],
+        "{out:?}"
+    );
+    assert_eq!(out[9], "Err(Cssom(\"IndexSizeError\"))", "{out:?}");
+    assert_eq!(out[10], "Ok(())", "{out:?}");
+    assert_eq!(out[11], "HeapExhausted true", "{out:?}");
+    assert_eq!(out[12], "Err(HeapExhausted)", "{out:?}");
+    drop(b);
+}
+
+/// A page on a public host (`t` is a single-label, private name).
+const PUBLIC: &str = "http://site.example/index.html";
+
+/// `@import` and `@font-face` rules inserted through the CSSOM load as those of a `<link>`
+/// do: through the page's subresource count, size limits and initiator (the Blitz fork's loader
+/// queues them into the engine's queue), and what an imported sheet holds is charged.
+#[test]
+fn rules_inserted_through_the_cssom_load_under_the_page_limits() {
+    const PAGE: &str = "<style id=s>p { color: red }</style><script>s</script>";
+    // The ledger and the requests after inserting `n` imports, the first of `first`.
+    let run = |first_rules: usize, n: usize, limit: usize| {
+        let mut config = Config::default();
+        config.limits.subresources = limit;
+        let big = "i { color: red }\n".repeat(first_rules);
+        let host = Mock {
+            on_start: Some(Box::new(move |cx, _| {
+                let d = &mut *cx.dom;
+                let s = d.element_by_id("s").unwrap();
+                d.cssom_insert_rule(s, &[], "@import url(http://site.example/a.css)", 0)
+                    .unwrap();
+                for i in 0..n {
+                    d.cssom_insert_rule(
+                        s,
+                        &[],
+                        &format!("@import url(http://site.example/i{i}.css)"),
+                        1,
+                    )
+                    .unwrap();
+                }
+            })),
+            ..Mock::default()
+        };
+        let net = SiteNet::default()
+            .page(PUBLIC, PAGE)
+            .page("http://site.example/a.css", &big);
+        let b = open(config, net, host, PUBLIC);
+        let urls = b.net().urls();
+        (b.engine.ledger(), urls, b)
+    };
+    let (small, ..) = run(1, 0, 128);
+    let (large, urls, b) = run(400, 0, 128);
+    assert!(
+        urls.contains(&"http://site.example/a.css".to_string()),
+        "{urls:?}"
+    );
+    assert!(
+        large >= small + 300 * cost::RULE_COST,
+        "an imported sheet's rules are charged: {small} -> {large}"
+    );
+    // Past the page's subresource limit the imports are refused, not fetched.
+    let (_, urls, b2) = run(1, 30, 5);
+    let imports = urls
+        .iter()
+        .filter(|u| u.starts_with("http://site.example/"))
+        .count()
+        - 1;
+    assert_eq!(imports, 5, "{urls:?}");
+    assert!(
+        b2.net()
+            .log
+            .iter()
+            .skip(1)
+            .all(|r| r.initiator.as_deref() == Some(PUBLIC))
+    );
+    drop(b);
+}
+
+#[test]
+fn imports_and_fonts_inserted_through_the_cssom_do_not_reach_the_private_network() {
+    let host = Mock {
+        on_start: Some(Box::new(|cx, _| {
+            let d = &mut *cx.dom;
+            let s = d.element_by_id("s").unwrap();
+            d.cssom_insert_rule(s, &[], "@import url(http://192.168.0.7/p.css)", 0)
+                .unwrap();
+            d.cssom_insert_rule(s, &[], "@import url(http://site.example/ok.css)", 0)
+                .unwrap();
+            d.cssom_insert_rule(
+                s,
+                &[],
+                "@font-face { font-family: f; src: url(http://192.168.0.7/f.woff) }",
+                2,
+            )
+            .unwrap();
+        })),
+        ..Mock::default()
+    };
+    let net = SiteNet::default()
+        .page(
+            PUBLIC,
+            "<style id=s>p { color: red }</style><script>s</script>",
+        )
+        .page("http://site.example/ok.css", "b { color: red }")
+        .page("http://192.168.0.7/p.css", "b { color: red }")
+        .page("http://192.168.0.7/f.woff", "x");
+    let b = open(Config::default(), net, host, PUBLIC);
+    let urls = b.net().urls();
+    assert!(
+        urls.contains(&"http://site.example/ok.css".to_string()),
+        "{urls:?}"
+    );
+    assert!(!urls.iter().any(|u| u.contains("192.168")), "{urls:?}");
+}
+
+#[test]
 fn inner_html_parses_in_the_context_of_a_table() {
     let rows = Rc::new(RefCell::new(0));
     let r = rows.clone();

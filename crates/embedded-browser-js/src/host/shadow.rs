@@ -120,10 +120,6 @@ pub(crate) const MEMBERS: &[Member] = &[
     // ---- CSSStyleSheet ----
     Member::call(On::Sheet, c"replaceSync", 1, replace_sync),
     Member::call(On::Sheet, c"replace", 1, replace),
-    Member::get(On::Sheet, c"cssRules", Read::Js(css_rules)),
-    Member::call(On::Sheet, c"insertRule", 1, insert_rule),
-    Member::call(On::Sheet, c"deleteRule", 1, delete_rule),
-    Member::ctor(On::ShadowGlobal, c"CSSStyleSheet", 0, new_sheet),
 ];
 
 pub(crate) fn install(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
@@ -132,14 +128,8 @@ pub(crate) fn install(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     table::install(ctx, &node::proto(ctx, s, If::Document)?, On::ShadowDoc)?;
     #[cfg(feature = "js-shadow-dom")]
     table::install(ctx, &node::proto(ctx, s, If::Event)?, On::ShadowEvent)?;
-    let g = ctx.globals();
-    table::install(ctx, &g, On::ShadowGlobal)?;
-    let proto = Object::new(ctx.clone())?;
-    table::install(ctx, &proto, On::Sheet)?;
-    let ctor: Object = g.get("CSSStyleSheet")?;
-    ctor.set("prototype", proto.clone())?;
-    proto.set("constructor", ctor)?;
-    bind::keep(ctx, s, Keep::SheetProto, proto.into_value());
+    // The interface and its members shared with an element's sheet are `cssom.rs`'s.
+    table::install(ctx, &node::proto(ctx, s, If::CSSStyleSheet)?, On::Sheet)?;
     Ok(())
 }
 
@@ -816,7 +806,7 @@ fn bounded(ctx: &Ctx, len: usize) -> Result<()> {
 
 // ---- CSSStyleSheet ----
 
-fn new_sheet<'js>(
+pub(crate) fn new_sheet<'js>(
     ctx: &Ctx<'js>,
     target: &Value<'js>,
     _args: &Argv<'_, 'js>,
@@ -824,9 +814,7 @@ fn new_sheet<'js>(
     let s = shared(ctx)?;
     let proto = match table::target_proto(target) {
         Some(p) => p,
-        None => bind::kept(ctx, &s, Keep::SheetProto)?
-            .and_then(|p| p.into_object())
-            .ok_or_else(|| Exception::throw_internal(ctx, "no CSSStyleSheet"))?,
+        None => node::proto(ctx, &s, If::CSSStyleSheet)?,
     };
     let st = Object::new(ctx.clone())?;
     #[cfg(not(feature = "js-shadow-dom"))]
@@ -993,7 +981,7 @@ fn replace<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Resu
 }
 
 /// `cssRules`: a static list of `{ cssText }`, made when read.
-fn css_rules<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+pub(crate) fn css_rules<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let st = sheet_state(ctx, &s, this)?;
     let out = Array::new(ctx.clone())?;
@@ -1015,7 +1003,11 @@ fn rule_list<'js>(
     Ok((s, st, v))
 }
 
-fn insert_rule<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+pub(crate) fn insert_rule<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
     let rule = args.string(0)?;
     if is_import(rule.trim_start()) {
         return Err(Exception::throw_dom(
@@ -1040,7 +1032,11 @@ fn insert_rule<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> 
     Ok(Value::new_int(ctx.clone(), at as i32))
 }
 
-fn delete_rule<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
+pub(crate) fn delete_rule<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
     let (s, st, mut v) = rule_list(ctx, this)?;
     let at = args.number(0)?.unwrap_or(f64::NAN);
     if !(at >= 0.0 && (at as usize) < v.len()) {
