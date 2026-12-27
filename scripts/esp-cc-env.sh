@@ -28,6 +28,14 @@ if command -v xtensa-esp32s3-elf-gcc >/dev/null; then
   if [[ ${ESP_IDF_TOOLS_INSTALL_DIR:-} == custom:* ]]; then
     export CC_xtensa_esp32s3_espidf="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/xtensa-idf-gcc.sh"
     echo "esp-cc-env: QuickJS C compiler for the S3: ESP-IDF's xtensa GCC under ${ESP_IDF_TOOLS_INSTALL_DIR#custom:} (via $CC_xtensa_esp32s3_espidf)"
+    # bindgen reads the headers of the same toolchain when it is installed already (warm cache);
+    # on a cold cache only the esp Rust toolchain's are there yet.
+    if idf_sysroot=$(XTENSA_IDF_GCC_NOWAIT=1 "$CC_xtensa_esp32s3_espidf" -print-sysroot 2>/dev/null); then
+      sysroot=$idf_sysroot
+    else
+      echo "esp-cc-env: ESP-IDF's xtensa GCC not installed yet; bindgen uses the esp Rust toolchain's headers"
+    fi
+    unset idf_sysroot
   fi
   export CFLAGS_xtensa_esp32s3_espidf="-mlongcalls -fno-pic -D__STDC_NO_ATOMICS__=1"
   export BINDGEN_EXTRA_CLANG_ARGS_xtensa_esp32s3_espidf="--target=xtensa-esp-elf -mcpu=esp32s3 --sysroot=$sysroot -isystem $sysroot/include"

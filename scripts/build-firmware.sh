@@ -55,7 +55,7 @@ esac
 "$tools-size" -A "$elf" > "$out/sections.txt"
 # The S3's C must all come from ESP-IDF's GCC, not the esp Rust toolchain's (esp-cc-env.sh).
 if [ "$chip" = esp32s3 ]; then
-  bash "$repo/scripts/check-gcc-release.sh" "$tools-readelf" "$elf" \
+  bash "$repo/scripts/check-gcc-release.sh" "$tools-readelf" "$elf" "$repo/scripts/xtensa-idf-gcc.sh" \
     "$(ls /home/esp/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc)"
 fi
 "$tools-nm" -S --size-sort -C "$elf" > "$out/nm.txt"

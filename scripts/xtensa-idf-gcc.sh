@@ -2,23 +2,72 @@
 # The C compiler cc-rs uses for QuickJS-ng on the S3 (CC_xtensa_esp32s3_espidf, set by
 # scripts/esp-cc-env.sh): ESP-IDF's own xtensa GCC, the one the firmware is built and linked
 # with, not the newer one the esp Rust toolchain puts first on PATH (roadmap
-# js-defect-s3-gcc-mismatch). embuild installs it into $ESP_IDF_TOOLS_INSTALL_DIR (custom:<dir>)
-# while esp-idf-sys's build script runs, which on a cold cache is at the same time as
-# rquickjs-sys's, so wait for it rather than fall back to the other release.
-set -euo pipefail
+# js-defect-s3-gcc-mismatch).
+#
+# The version is the one ESP-IDF pins (`xtensa-esp-elf` in its tools/tools.json, the checkout of
+# $ESP_IDF_VERSION when several are cached). embuild installs ESP-IDF and the toolchain into
+# $ESP_IDF_TOOLS_INSTALL_DIR (custom:<dir>) while esp-idf-sys's build script runs, which on a
+# cold cache is at the same time as rquickjs-sys's: so wait until the compiler is complete rather
+# than fall back to the other release. The path found is cached in <dir>/.eb-xtensa-idf-gcc.
+#
+# XTENSA_IDF_GCC_NOWAIT=1: fail at once instead of waiting (esp-cc-env.sh asks for the sysroot).
+set -uo pipefail
 dir=${ESP_IDF_TOOLS_INSTALL_DIR#custom:}
-find_gcc() {
-  find "$dir" -maxdepth 8 -path '*/esp-idf*' -prune -o \
-    -path '*/xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc' -type f -print 2>/dev/null | sort | tail -n 1
+cache=$dir/.eb-xtensa-idf-gcc
+log() { echo "xtensa-idf-gcc: $*" >&2; }
+
+complete() { # the driver runs and has its compiler proper
+  [[ -x $1 ]] && "$1" --version >/dev/null 2>&1 && [[ -x $("$1" -print-prog-name=cc1 2>/dev/null) ]]
 }
-gcc=$(find_gcc)
-for _ in $(seq 180); do
-  [[ -n $gcc ]] && break
-  sleep 5
-  gcc=$(find_gcc)
-done
+
+# The xtensa-esp-elf version ESP-IDF recommends, e.g. esp-14.2.0_20260121; empty if no checkout.
+pinned() {
+  local json
+  json=$(find "$dir" -maxdepth 6 \( -name .git -o -name components -o -name examples \) -prune -o \
+    -path '*/tools/tools.json' -print 2>/dev/null || true)
+  if [[ -n ${ESP_IDF_VERSION:-} ]] && grep -qF "$ESP_IDF_VERSION" <<<"$json"; then
+    json=$(grep -F "$ESP_IDF_VERSION" <<<"$json")
+  fi
+  if [[ $(grep -c . <<<"$json") -gt 1 ]]; then
+    log "several ESP-IDF checkouts and none for ESP_IDF_VERSION=${ESP_IDF_VERSION:-}: $json"
+    return
+  fi
+  [[ -n $json ]] || return
+  python3 - "$json" <<'PY' || true
+import json, sys
+tools = json.load(open(sys.argv[1]))["tools"]
+tool = next(t for t in tools if t["name"] == "xtensa-esp-elf")
+print(next(v["name"] for v in tool["versions"] if v.get("status") == "recommended"))
+PY
+}
+
+# Sets `gcc` to the complete compiler, or empty with the reason in `why`.
+resolve() {
+  local ver found
+  gcc= why=
+  if [[ -f $cache ]] && complete "$(cat "$cache")"; then gcc=$(cat "$cache"); return; fi
+  ver=$(pinned)
+  if [[ -z $ver ]]; then why="no ESP-IDF checkout with tools/tools.json under $dir yet"; return; fi
+  # The IDF checkouts hold no compilers: skip them (by directory name, not the whole path).
+  found=$(find "$dir" -maxdepth 8 \( -name .git -o -name 'esp-idf*' \) -prune -o \
+    -path "*/xtensa-esp-elf/$ver/*/bin/xtensa-esp32s3-elf-gcc" -print 2>/dev/null | head -n 1 || true)
+  if [[ -z $found ]]; then why="ESP-IDF pins $ver, not installed under $dir yet"; return; fi
+  if ! complete "$found"; then why="$found is not complete yet (installing?)"; return; fi
+  echo "$found" > "$cache.$$" && mv -f "$cache.$$" "$cache"
+  gcc=$found
+}
+
+resolve
+if [[ -z $gcc && -z ${XTENSA_IDF_GCC_NOWAIT:-} ]]; then
+  for i in $(seq 180); do
+    (( i % 12 == 1 )) && log "waiting (up to 15 min): $why"
+    sleep 5
+    resolve
+    [[ -n $gcc ]] && break
+  done
+fi
 if [[ -z $gcc ]]; then
-  echo "xtensa-idf-gcc: no ESP-IDF xtensa GCC under $dir after 15 min" >&2
+  log "no ESP-IDF xtensa GCC: $why"
   exit 1
 fi
 exec "$gcc" "$@"
