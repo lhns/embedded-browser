@@ -34,7 +34,7 @@ MediaWiki's loader catches and logs (`Exception in module-execute`) counts as an
 | docs.rs | `HTMLLinkElement` | element interfaces | no | **yes** | |
 | GitHub (rust-lang/rust) | `performance.mark`; its module graph fails to load | user timing | no | no | the module graph (`core-*.js`) fails to load, before and after; the cause is not in the log |
 | svelte.dev | `document.currentScript` | `currentScript`, `TextEncoder` | no | **yes** | |
-| alpinejs.dev | `MutationObserver` stub's `takeRecords()` | inert `MutationObserver`, `createEvent` | no | **yes** | |
+| alpinejs.dev | `MutationObserver` stub's `takeRecords()` | `MutationObserver` (first an inert class, now real), `createEvent` | no | **yes** | |
 | preview.tabler.io | `getElementsByTagName` | `getElementsBy*` | no | **yes** | |
 | Hacker News | `getElementsByClassName` | `getElementsBy*` | no | **yes** | |
 | lit.dev | `nextElementSibling` on a comment | element siblings on `CharacterData` | no | **yes** | |
@@ -68,12 +68,12 @@ sequence), with what the fix cost:
 | `screen`, viewport geometry | 1 (yr) | `innerWidth`, `scrollY`, `screen` and the rest from the viewport |
 | `new EventTarget()` | 1 (angular) | constructible and extendable |
 | module order | 1 (vuejs) | modules and `defer` scripts run after the classic ones, as HTML has it |
-| `MutationObserver.takeRecords()` | 1 (alpine) | an inert class with real empty records |
+| `MutationObserver.takeRecords()` | 1 (alpine) | a real `MutationObserver` (first an inert class with empty records) |
 | `clientHeight` and the other CSSOM View sizes | 1 (MDN) | from the border box |
 | `Element.scrollTo` | 1 (MDN) | a logged stub (elements do not scroll their content here) |
 | `Storage`, `createEvent`, `baseURI`, `document.implementation` | 1 each (vuejs, alpine, angular, Wikipedia) | |
 | cross-origin `fetch` | 3 (Guardian, Verge, vuejs's banner) | not done: ADR 0011 refuses cross-origin requests |
-| `ReadableStream` | 1 (Next.js) | not done: next in line, about a day |
+| `ReadableStream` | 1 (Next.js) | the readable half, native (below); `Response.body` |
 | CSSOM (`sheet`, `styleSheets`) | 1 (BBC) | `<style>.sheet`, `document.styleSheets`, `insertRule` and the rules (below) |
 
 `matchMedia`, `IntersectionObserver` and `ResizeObserver` blocked no site first, but every
@@ -137,10 +137,40 @@ unloaded; they are real now too (below).
 - **Document:** `cookie`, `currentScript`, `referrer` (empty), `defaultView`,
   `visibilityState` (visible), `hidden`, `getElementsByTagName`, `getElementsByClassName`,
   `createElementNS`, `createEvent`, `scripts`, `baseURI`, `implementation`
-  (`createHTMLDocument` makes a detached `<html>` tree with `Document`'s members: the DOM has
-  one document, so what it creates belongs to the page's; enough for jQuery's `parseHTML`).
+  (`createHTMLDocument`; see made documents below).
+- **Made documents** (`createHTMLDocument(title)`, `new DOMParser().parseFromString(s,
+  "text/html")`; `host/document.rs`): an inert tree, not a second document. The core has one
+  document (a second would need its own stylist and cascade data), so a made document is a
+  detached root in the page's arena: a fragment node over `<html>` with `<head>` and `<body>`
+  (`createHTMLDocument` adds `<title>` when given a title). `parseFromString` parses the markup
+  with `<html>` as the context, so head content lands in `<head>` and the rest in `<body>`; the
+  attributes of the source's own `<html>` start tag are read back from the markup (the
+  parser drops them in that context; `html_start_tag`/`copy_attrs`; `<head>`'s and `<body>`'s
+  survive the parse). Its
+  wrapper has `Document`'s members scoped to its tree: `nodeType` 9, `nodeName`,
+  `documentElement`, `head`, `body`, `title` (get and set), `getElementById`, `querySelector(All)`,
+  `getElementsByTagName` and `ByClassName`, `createElement`, `createElementNS`, `createTextNode`,
+  `createComment`, `createDocumentFragment`, `importNode`, `adoptNode` (with `js-dom-traversal`),
+  `URL` and `documentURI` (`about:blank`), `readyState` (`complete`), `defaultView`, `location`,
+  `currentScript`, `activeElement` (null) and an empty `cookie`. `ownerDocument` of a node in its
+  tree is the made document (its root's wrapper stays reachable from the nodes' anchors), and
+  `isConnected` of those nodes (and of the made document) is true: it is what JS reads, the core
+  still treats them as detached (nothing loads, lays out or runs). Inert
+  while in its tree: no `<img>`, `<picture>`, `<link>` or `<script src>` request, its `<style>`
+  sheets are disabled while detached (nor do they fetch fonts), scripts parsed into it never run, custom
+  elements are not upgraded (`createElement` ignores the page's registry). Once a node moves
+  into the page (`appendChild`, `importNode`, `adoptNode`) it behaves as any page node: images
+  load, styles apply, a script made by `createElement` runs. Appending a made document is a
+  `HierarchyRequestError`; `importNode`/`adoptNode` of one is `NotSupportedError`. Other
+  `DOMParser` types (XML, SVG, none) are parsed as HTML, with a one-time console warning.
+  The detached-sheet rule lives in the core (`quiet_detached`): every write that can register a
+  detached `<style>` (text, children, a child moved out, parse, clone, template contents) disables its sheet, and
+  every restyle first disables any detached owner's sheet again (`disable_detached_sheets`), so
+  nothing re-enables it before it joins the page, where Blitz makes a fresh sheet. A disabled sheet still belongs to
+  its owner in Blitz (`node_has_stylesheet`, `stylesheet_owner_nodes`): CSSOM must treat an
+  owner outside the document as having no sheet (`sheet` null, not in `styleSheets`).
 - **Nodes and elements:** `new Text(data)`, `new Comment(data)` (petite-vue's `init` script
-  mounts now that it sees `currentScript`, and builds with them), `ownerDocument`, `isEqualNode`, `previousElementSibling` and
+  mounts now that it sees `currentScript`, and builds with them), `ownerDocument`, `lang`, `isEqualNode`, `previousElementSibling` and
   `nextElementSibling` on text and comments, `offsetWidth`/`Height`/`Top`/`Left`,
   `offsetParent`, `clientWidth`/`Height`/`Top`/`Left`, `scrollWidth`/`Height`,
   `scrollTop`/`Left` (the page's for the root and the body; setting them does nothing),
@@ -210,18 +240,81 @@ unloaded; they are real now too (below).
   (the desktop and the simulator): the page's scripts stop with "a host binding failed" in
   the log (tests still see the panic). The boards build with `panic = "abort"`, so there it
   still ends the firmware.
-- **`MutationObserver`:** still not modelled, but an inert class now: logged once, it never
-  reports, and `takeRecords()` is an empty array (the deep stub's broke Alpine's `length`
-  test). Pages that rely on it to see DOM changes do not see them.
+- **`MutationObserver`** (`host/mutation.rs`): `observe` with the spec's option rules (a
+  `TypeError` when none of `childList`, `attributes`, `characterData` is on, or an old-value
+  or filter option has its kind off; `attributeOldValue`, `attributeFilter` and
+  `characterDataOldValue` switch their kind on when it is omitted), `disconnect`,
+  `takeRecords`, `MutationRecord` (own properties: `type`, `target`, `addedNodes`,
+  `removedNodes`, `previousSibling`, `nextSibling`, `attributeName`, `attributeNamespace`
+  (null), `oldValue`). Observing a target again replaces its options; an observer with two
+  matching registrations gets a record once. **The core records, the host matches:** the
+  facade's `Dom::record_mutations` turns recording on while a registration exists, and every
+  write that changes the tree, an attribute or character data logs a `Mutation`:
+  `set_attr` (also to the same value), `remove_attr` (if present), `set_style_property` and
+  `remove_style_property` (`style`, with the style text before, if it changed), `insert_before`
+  (a node with a parent leaves it with a record first; then one record for all the nodes
+  inserted, a fragment's children together), `detach`, `set_text` (character data, or on an
+  element one record with the removed children and the new text node) and `set_inner_html`
+  (one record). Creating, cloning and parsing detached nodes records nothing, nor do `set_value`
+  (the value is not the attribute), the selected state, a `<template>`'s `innerHTML`, the shim's
+  containers and styles (`mutation::quiet`), `attachShadow` and writes inside a shadow root
+  (not seen by observers of the light tree). At the end of every bound call (`wc::reactions`,
+  the trampolines' choke point; one flag check without observers) the host takes the records,
+  matches each to the registrations (the target, or with `subtree` an ancestor) and queues a
+  `MutationRecord` for each interested observer. One microtask (the page's own `queueMicrotask`)
+  delivers: observers in creation order, one callback each with its records. Each observer
+  takes its queue at its own turn: one an earlier callback disconnected gets nothing, the
+  records an earlier callback made join a later observer's batch, and `takeRecords()` in a
+  callback returns the current queue; an observer's own records made in its callback go in
+  the next microtask. Records are capped while they are made (an observer's oldest are not
+  built at all), the entry's deadline and the meter are checked as they are made, and a
+  drain that fails (out of time or memory) loses its records with one warning but is not an
+  error of the binding whose DOM change had happened (the interrupt surfaces at the page's
+  next JS operation). A registration holds its target weakly, as in the spec: the sweep that
+  frees a removed target nothing references drops its registrations. A native shadow root
+  ends a `subtree` registration (the host's registration does not see the shadow tree). A throwing callback is reported and the next observer
+  runs. A callback that mutates its target forever is stopped by the entry's budget (the
+  interrupt ends the microtask loop, and the queued records are dropped). Gaps: no transient
+  registrations (a node moved out of an observed subtree is not followed until delivery);
+  `append`, `prepend`, `before`, `after`, `replaceChild`, `replaceWith` and `replaceChildren`
+  make a record for each node they move or remove, where the spec has one; changes the engine
+  makes itself (the network parser, a user's typing into a field) are not recorded.
+- **`ReadableStream`** (`host/net/readable.rs`): `new ReadableStream(source, strategy)` with
+  `start` (a promise holds `pull` back), `pull` (never re-entrant: the spec's pulling and
+  pull-again flags), `cancel(reason)`, `type: 'bytes'` (the default controller, `byobRequest`
+  null; another type is a `RangeError`), `highWaterMark` and `size`; the controller's
+  `enqueue`, `close`, `error`, `desiredSize`; `locked`, `getReader()`, `cancel()`, `values()`
+  and `for await` (an early `break` cancels unless `preventCancel`); the default reader's
+  `read`, `releaseLock`, `cancel`, `closed`. Not there, so feature tests see them missing:
+  `tee`, `pipeTo`, `pipeThrough`, `TransformStream`, `WritableStream`; a BYOB reader
+  (`getReader({mode: 'byob'})`) is a `TypeError`, as React's flight client expects.
+  The source's `pull` and `cancel` are looked up when called, not at construction; a getter
+  that throws errors the stream (`pull`) or rejects the cancel. `cancel()` never throws: a
+  locked or foreign stream or reader gives a rejected `TypeError`.
+- **`Response.body`:** `null` for a 204, 205 or 304, else one `ReadableStream`, made on first
+  use, over the bytes the response already holds (64 KiB a chunk as `Uint8Array`, copied one
+  chunk at a time, so they are not held twice). The net layer delivers whole responses, so
+  this is not streaming from the network. Reading from it sets `bodyUsed`; `text()`, `json()`
+  and `arrayBuffer()` reject with a `TypeError` once the body is locked or disturbed, and
+  after one of them `body` is locked and finished. When the stream ends (read out, cancelled
+  or errored) the response drops its bytes and their charge. XHR is unchanged.
 
 ## Known limits and next items
 
-- `document.implementation.createHTMLDocument()` is not inert: the DOM has one document, so
-  its tree is a detached part of the page's (nothing in it renders, and `innerHTML` scripts
-  never run, but it shares the page's budget and node limits).
-- `MutationObserver` is inert (above); `IntersectionObserver` ignores ancestors' clipping.
-- Next: a real `MutationObserver` (records from every DOM write, about a week); a second
-  document in the core, so `createHTMLDocument` is a real one; `ReadableStream`.
+- Made documents share the page's arena, budget and node limits (no second document in the
+  core). A node made by a made document's `createElement` reports the page's document as
+  `ownerDocument` until it is inserted into the made tree, and one taken out of it reports
+  the page's again. `DOMParser` has no XML parser; the made document has no `doctype`,
+  `documentElement.parentNode` aside from the root, or `contentType`.
+- Document members a made document answers like the page's document, not its own: `referrer`,
+  `visibilityState`, `hidden` (constants), `evaluate` (the XPath stub, page-wide), `createEvent`.
+  `adoptedStyleSheets` throws a `HierarchyRequestError` on it (it cannot adopt a sheet; it
+  never reaches the page). Absent on every document, made or not: `forms`, `images`, `links`,
+  `anchors`, `getElementsByName`, `styleSheets`, `elementFromPoint`, `hasFocus`, `doctype`,
+  `contentType`, `characterSet`.
+- `IntersectionObserver` ignores ancestors' clipping.
+- Next: a second
+  document in the core, so made documents are real ones; `tee`/`pipeTo`/`pipeThrough` and `TransformStream` if a site needs them.
 
 ## Memory
 
@@ -234,20 +327,49 @@ which the page budget already meters. What the host keeps outside it is charged 
 | an observation (`IntersectionObserver`, `ResizeObserver`) | 2 x its entry | 512 |
 | an observer with observations | 2 x its entry | one per observation at most |
 | a `MediaQueryList` kept for `change` | its handle | 32 |
+| a stream's queued chunks and waiting reads | nothing: JS arrays in the heap | 4 096 chunks, 1 024 reads |
+| the Rust box of a stream, a reader, an iterator | 2 x its size | one each per JS object |
+| a response's bytes read through `body` | released when the stream ends | the response's own charge |
+| a `MutationObserver` registration (the target is held weakly; options, `attributeFilter`) | 2 x its entry, and the names | 1024 over the page; `attributeFilter` 64 names of 256 bytes, the rest ignored with a warning |
+| a `MutationObserver` with registrations | 2 x its entry | one per registration at most |
+| a queued `MutationRecord` (the object is in the JS heap) | 2 x its entry + 224 B for its object + 16 B per node it names | 1024 per observer, and 16 384 nodes named by an observer's queue; past either the oldest goes, with one warning until the queue is delivered |
+| the core's log of changes (`Dom::take_mutations`), not charged: it holds one bound call's records | | 16 384 records and 1 MB of old values, past it dropped and counted |
+| a made document | 4 detached nodes (root, `html`, `head`, `body`) and its content, as detached nodes; one wrapper | the page budget (a clean `RangeError`); the sweep frees it once no wrapper reaches it |
+| a detached `<style>` | nothing: Blitz's sheet for it is disabled at once | the page budget |
 | a CSSOM object (sheet, list, rule, declaration) | its class cell and its table entry (the one live twin of a rule, its list and its style), on the JS meter while it lives | the JS heap's |
 | a rule the host holds an object for, or inserted (the core, `Dom::cssom_*`) | 96 B and 8 B a level of its path, until its rule is deleted or its sheet replaced (`cssRules[i]` and the like make it on first read, `RangeError` when the page budget has no room); an inserted rule also 790 B a selector (at least one) and its text, by its serialised text, refused (`RangeError`) when the page budget has no room. The charge is the rule's own: `deleteRule` gives back what that rule (and the rules in it) took, never an original rule's; a sheet replaced by new `<style>` text gives back all its rules' at its next use or recount, once. `RULE_COST` only: the cascade data of a document sheet is the engine's, not the shadow roots' `CASCADE_SELECTOR` | 16 384 top level rules a sheet (`insertRule` past it: `RangeError`); entries follow the rules |
 | a rule's declarations (`setProperty`, `removeProperty`, `cssText`, camel-case writes) | the serialised block's growth, on the rule's entry, given back when it shrinks and with the rule | with the page budget |
+
+A stream past 4 096 queued chunks errors with a `RangeError` (the `enqueue` throws it; "ReadableStream: more than 4096 chunks queued without being read (host limit)"); a
+reader past 1 024 waiting reads gets a rejected `TypeError` ("... more than 1024 reads waiting (host limit)"). The queues are FIFOs with a head index (no `Array.prototype.shift`), and
+the machinery calls the `Promise.prototype.then` and `Function.prototype.bind` kept at install, so a page that replaces them
+still reads streams. Promise handlers of a stream are
+functions bound to it, not closures: a closure's captures are invisible to the collector, and a
+pending read that the page's own source reaches would leak the stream.
 
 A write the page budget refused is retried once after a collection; the retry is skipped for
 the next refusals until the core's budget epoch moves (a write, a recount, a new host call) or
 the scripts hold fewer bytes, so a loop of refused `insertRule`s does not collect or sweep per call.
 
 Performance entries live in the JS heap (256 at most). An observer with nothing to observe is
-only its JS object: the page may collect it.
+only its JS object: the page may collect it. A `MutationObserver` is kept alive by its
+registrations, as the spec has it: its object is a property of each target wrapper's data
+(a live target's wrapper is held by its tree's anchor), so a removed target nothing references
+is collected together with the observer and its callback (which often closes over the target),
+and its registration goes with the node at the next sweep. The host roots the object only while
+records wait for delivery (a delivery is in progress or the queue is non-empty), and with them
+the nodes the records name: the sweep waits until they are delivered. An observer left with no
+registration and nothing queued is dropped, with its charge. Past the registration cap `observe`
+logs once and is ignored; at the cap (or short of room) a paced GC and the sweep run first, so
+registrations of removed targets nothing references go (and their charge), and re-observing a target checks the meter like a new registration. The simulator's `--stats` pressure line
+ends with the counts: `mutation observers N, registrations N, records delivered N, records dropped N`.
 
 The fixed cost is the new interfaces' prototypes and members, made for every page: the JS heap
 of a trivial page (one paragraph, one script) went from 0.32 to 0.34 MB in the simulator's
-`--stats`, about 20 KB.
+`--stats`, about 20 KB. The streams add 14 objects and 49 memory blocks to it (the meter reads 0.32 MB before
+and after, `malloc` 0.24 MB both): about 1.5 KB.
+The real `MutationObserver` adds the `MutationRecord` interface: 136 B of JS heap on a page of a few
+scripts (338,506 to 338,642 B in the host's meter); the rest is made when a page observes.
 
 ## Flash
 
@@ -258,7 +380,12 @@ See the PR (#167) for the image sizes on the P4 and the S3; both stay under the 
 `host/tests/window.rs` (viewport, `matchMedia` and `change`, `resize`, idle callbacks,
 `EventTarget`, cookies, `currentScript`, `getElementsBy*`, element interfaces, encoding, user
 timing, `dataset`, geometry and namespaces, `createEvent`, `baseURI`, `createHTMLDocument`),
-`host/tests/cssom.rs` (sheets, rules, `insertRule` and `deleteRule` restyling the page, errors, `document.styleSheets` and the Emotion lookup, text changes, `disabled`, the rule cap and the budget, rule identity and the JSS pattern of holding a rule, `rule.style` writes, a loop of refused inserts; with the core's tests in `dom/tests.rs` (ids, per-rule charges, the sheet list) and `script_tests.rs` (`@import` and `@font-face` through the page's limits)), `host/tests/observe.rs`
+`host/tests/cssom.rs` (sheets, rules, `insertRule` and `deleteRule` restyling the page, errors, `document.styleSheets` and the Emotion lookup, text changes, `disabled`, the rule cap and the budget, rule identity and the JSS pattern of holding a rule, `rule.style` writes, a loop of refused inserts; with the core's tests in `dom/tests.rs` (ids, per-rule charges, the sheet list) and `script_tests.rs` (`@import` and `@font-face` through the page's limits)),
+`host/tests/mutation.rs` (a matrix of the write paths and their records, the options, subtree
+matching, order and batching of callbacks, `takeRecords`, `disconnect`, option errors, throwing
+and looping callbacks, the caps, the meter, the stats, Alpine's pattern, the shim's and the
+engine's shadow roots), the core's `dom/tests.rs` (the facade's records), `host/tests/documents.rs` (made documents: shape, placement, inertness, the hostile loops),
+`host/tests/streams.rs` (readers, sources, caps) and `net_tests.rs` (`Response.body`), `host/tests/observe.rs`
 (first reports and crossings as the page scrolls, thresholds, margins, `unobserve` and
 `disconnect`, option checks, resizes, a throwing callback, a change made by script seen without
 an outside tick, the cap), and `host/module_tests.rs` (deferred scripts after classic ones).

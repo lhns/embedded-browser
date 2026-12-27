@@ -1,7 +1,7 @@
 //! The [`Dom`] facade over Blitz's `DocumentMutator`, with the parse bounds it applies.
 
 use super::*;
-use crate::script::CssRule;
+use crate::script::{CssRule, Mutation, Mutations};
 
 fn qual(name: &str) -> QualName {
     QualName::new(None, ns!(), LocalName::from(name))
@@ -93,7 +93,7 @@ impl DomFacade<'_> {
     /// Restyle if styles may be stale, as the engine does before a layout (`Engine::resolve`) and
     /// with its guards. Layout is not run, and the damage of the restyle stays on the nodes for
     /// the next frame: Stylo adds the damage of each restyle to what is there.
-    fn flush_style(&mut self) {
+    pub(super) fn flush_style(&mut self) {
         if !self.st.style_stale
             || self.doc.has_pending_critical_resources()
             || self.doc.root_node().first_element_child().is_none()
@@ -101,6 +101,7 @@ impl DomFacade<'_> {
             return;
         }
         self.st.style_stale = false;
+        Self::disable_detached_sheets(self.doc);
         let now = self.st.now_ms as f64 / 1000.0;
         timed(phase::Phase::Style, || self.doc.resolve_stylist(now));
     }
@@ -364,12 +365,17 @@ impl DomFacade<'_> {
             return;
         }
         let (was, cost, written) = self.measure(id);
+        let old_parent = node.parent.filter(|_| !was);
+        let queued = lock(self.loads).len();
         // Text on both sides becomes adjacent: the next check charges the second.
         let gap = self.gap_unit(id);
         if let Some(p) = node.parent.filter(|_| self.connected(id)) {
             self.st.bound.remove(self.doc, p, id);
         }
         self.doc.mutate().remove_node(id);
+        if let Some(p) = old_parent {
+            self.quiet_detached(&[p], queued);
+        }
         self.st.fresh += gap;
         // `moved` adds it when it was connected.
         if !was {
@@ -520,6 +526,46 @@ impl DomFacade<'_> {
             .map_or(0, cost::script_text_unit)
     }
 
+    /// The siblings of `id` in its parent (`None` for a node without one).
+    fn siblings_of(&self, id: NodeId) -> (Option<NodeHandle>, Option<NodeHandle>) {
+        let Some(p) = self.doc.get_node(id).and_then(|n| n.parent) else {
+            return (None, None);
+        };
+        let Some(kids) = self.doc.get_node(p).map(|p| &p.children) else {
+            return (None, None);
+        };
+        let Some(i) = kids.iter().position(|&c| c == id) else {
+            return (None, None);
+        };
+        let at = |j: Option<usize>| j.and_then(|j| kids.get(j)).copied().map(handle);
+        (at(i.checked_sub(1)), at(Some(i + 1)))
+    }
+
+    /// The record of taking `id` out of its parent, made before it goes.
+    fn removal_of(&self, id: NodeId) -> Option<Mutation> {
+        let n = self.doc.get_node(id)?;
+        if n.is_shadow_root() {
+            return None;
+        }
+        let (previous_sibling, next_sibling) = self.siblings_of(id);
+        Some(Mutation::ChildList {
+            target: handle(n.parent?),
+            added: Vec::new(),
+            removed: vec![handle(id)],
+            previous_sibling,
+            next_sibling,
+        })
+    }
+
+    /// The attribute `style` as an observer sees it: the inline style's text if it has
+    /// declarations (the attribute is not rewritten by property writes), else the attribute.
+    fn style_attr(&self, node: NodeHandle) -> Option<String> {
+        match self.style_block(node, |_| ()) {
+            Some(()) => Some(self.style_text(node)),
+            None => self.attr(node, "style"),
+        }
+    }
+
     /// A script element JS created becomes ready to run once it is connected and has a `src`
     /// or text (HTML's "prepare the script element"), once.
     #[cfg(feature = "js-modules")]
@@ -628,14 +674,6 @@ impl DomFacade<'_> {
             blitz_html::DocumentHtmlParser::parse_inner_html_into_mutator(&mut m, id, html);
         }
         self.st.tree += 1;
-        if detached {
-            // Blitz parses a fragment under the document, so it queued the loads of what it
-            // parsed; detached nodes load nothing (their handlers end in an error).
-            let loads: Vec<_> = lock(self.loads).drain(queued..).collect();
-            for (request, handler) in loads {
-                handler.error(request.url.to_string(), "detached".into());
-            }
-        }
         let new: Vec<NodeId> = self
             .doc
             .get_node(id)
@@ -644,6 +682,14 @@ impl DomFacade<'_> {
         let mut ids = Vec::new();
         for &c in &new {
             subtree_ids(self.doc, c, &mut ids);
+        }
+        if detached {
+            // Blitz parses a fragment under the document, so it queued the loads of what it
+            // parsed; detached nodes load nothing (their handlers end in an error), and their
+            // `<style>`s style nothing.
+            ids.push(id);
+            self.quiet_detached(&ids, queued);
+            ids.pop();
         }
         for &i in &ids {
             self.st.note_slot(i);
@@ -709,6 +755,55 @@ impl DomFacade<'_> {
         Ok(())
     }
 
+    /// Blitz registers a `<style>` whenever its text or children change, in the document or
+    /// not (its mutator records the element), and fetches the fonts the sheet names. A detached
+    /// one must neither style the page nor load: disable the sheets of the detached `<style>`
+    /// elements among `touched` (moving one into the page makes a fresh sheet) and fail the loads
+    /// queued since `queued`. Call it after a change whose target is detached.
+    fn quiet_detached(&mut self, touched: &[NodeId], queued: usize) {
+        self.disable_detached_style_sheets(touched);
+        let loads: Vec<_> = lock(self.loads).drain(queued..).collect();
+        for (request, handler) in loads {
+            handler.error(request.url.to_string(), "detached".into());
+        }
+    }
+
+    /// The sheet half of `quiet_detached`, for a change whose queued loads are not all
+    /// detached ones (a node moves out of a detached `<style>` into the page).
+    fn disable_detached_style_sheets(&mut self, touched: &[NodeId]) {
+        for &i in touched {
+            let Some(n) = self.doc.get_node(i) else {
+                continue;
+            };
+            let style = n
+                .element_data()
+                .is_some_and(|e| e.name.local == local_name!("style"));
+            if style && !n.flags.is_in_document() && self.doc.node_has_stylesheet(i) {
+                self.doc.set_stylesheet_disabled(i, true);
+            }
+        }
+    }
+
+    /// What `quiet_detached` does for the sheets, over the whole document: whatever turned a
+    /// detached owner's sheet back on (the CSSOM's `disabled`), it is off again before the
+    /// next restyle. A sheet is only ever on while its owner is in the page.
+    pub(crate) fn disable_detached_sheets(doc: &mut BaseDocument) {
+        let on = |doc: &BaseDocument, i: NodeId| {
+            doc.get_node(i).is_some_and(|n| !n.flags.is_in_document())
+                && !doc.stylesheet_disabled(i)
+        };
+        if !doc.stylesheet_owner_nodes().any(|i| on(doc, i)) {
+            return;
+        }
+        let ids: Vec<NodeId> = doc
+            .stylesheet_owner_nodes()
+            .filter(|&i| on(doc, i))
+            .collect();
+        for i in ids {
+            doc.set_stylesheet_disabled(i, true);
+        }
+    }
+
     /// Give each template in a fresh copy its own content, a copy of the original's (a deep
     /// clone copies the link, not the content).
     fn own_contents(&mut self, root: NodeId) {
@@ -723,7 +818,11 @@ impl DomFacade<'_> {
             else {
                 continue;
             };
+            let queued = lock(self.loads).len();
             let copy = self.doc.mutate().deep_clone_node(shared);
+            let mut copied = Vec::new();
+            subtree_ids(self.doc, copy, &mut copied);
+            self.quiet_detached(&copied, queued);
             self.created(copy);
             self.st.contents.insert(copy, id);
             self.own_contents(copy);
@@ -731,6 +830,254 @@ impl DomFacade<'_> {
                 e.template_contents = Some(copy);
             }
         }
+    }
+
+    fn set_text_in(&mut self, node: NodeHandle, text: &str) -> Result<(), DomError> {
+        self.check_len(text)?;
+        let Some(n) = self.node(node) else {
+            return Ok(());
+        };
+        let id = id_of(node);
+        match &n.data {
+            NodeData::Text(t) => {
+                let was = self.st.recording.then(|| t.content.clone());
+                let (old, new) = (t.content.len(), text.len());
+                let connected = n.flags.is_in_document();
+                // A text node after text is its own run (`cost::text_units`): whitespace and
+                // content differ.
+                let mut unit = if connected && self.sibling_text(id, false).is_some() {
+                    cost::script_text_unit(text).saturating_sub(cost::script_text_unit(&t.content))
+                } else {
+                    0
+                };
+                // Text with content where there was none gets an anonymous block in some
+                // containers.
+                if connected
+                    && cost::is_ws(&t.content)
+                    && !cost::is_ws(text)
+                    && let Some(p) = n.parent
+                {
+                    unit += cost::anon_bound(self.doc, p, true);
+                }
+                // And, until the next check counts it, a bound on what its layout will add.
+                let grown = 2 * new.saturating_sub(old)
+                    + unit
+                    + if connected {
+                        self.st.bound.rewrite(self.doc, id, text, old)
+                    } else {
+                        0
+                    };
+                if grown > 0
+                    && let Err(e) = self.room_for(grown)
+                {
+                    self.st.bound.forget();
+                    return Err(e);
+                }
+                // Connected text is counted by the next cut check; until then it is fresh.
+                if connected {
+                    self.st.fresh += grown;
+                } else {
+                    self.st.detached = (self.st.detached + 2 * new).saturating_sub(2 * old);
+                }
+                self.sync();
+                self.doc.mutate().set_node_text(id, text);
+                if let Some(old_value) = was {
+                    self.st.record(Mutation::CharacterData {
+                        target: node,
+                        old_value,
+                    });
+                }
+            }
+            NodeData::Comment { contents } => {
+                let was = self.st.recording.then(|| contents.clone());
+                let old = contents.len();
+                self.charge_written(id, old, text.len())?;
+                self.doc.mutate().set_node_text(id, text);
+                if let Some(old_value) = was {
+                    self.st.record(Mutation::CharacterData {
+                        target: node,
+                        old_value,
+                    });
+                }
+            }
+            NodeData::Element(_) => {
+                // All or nothing: the new text node is made and its charge found room for,
+                // beside the children (alive until it is in), before they go.
+                let kids: Vec<NodeId> = n.children.to_vec();
+                let connected = n.flags.is_in_document();
+                let removed: Vec<NodeHandle> = match self.st.recording {
+                    true => kids.iter().map(|&k| handle(k)).collect(),
+                    false => Vec::new(),
+                };
+                let t = match text.is_empty() {
+                    true => None,
+                    false => Some(id_of(self.create_text(text)?)),
+                };
+                // Its layout as the element's only child: no text beside it, an anonymous
+                // block only in a flex or grid container.
+                let laid = match (t, connected) {
+                    (Some(t), true) => {
+                        self.st
+                            .bound
+                            .text(self.doc, id, [].iter(), [].iter(), t, text, false)
+                            + cost::anon_alone(self.doc, id)
+                    }
+                    _ => 0,
+                };
+                if let Some(t) = t {
+                    let (_, cost, written) = self.measure(t);
+                    let extra = laid + (2 * written).saturating_sub(cost);
+                    if connected
+                        && extra > 0
+                        && let Err(e) = self.room_for(extra)
+                    {
+                        self.st.bound.forget();
+                        self.release(handle(t));
+                        return Err(e);
+                    }
+                    for c in kids {
+                        self.detach_id(c);
+                    }
+                    self.doc.mutate().append_children(id, &[t]);
+                    if connected {
+                        self.st.fresh += laid;
+                    }
+                    self.moved(t, false, cost, written);
+                } else {
+                    for c in kids {
+                        self.detach_id(c);
+                    }
+                }
+                if self.st.recording && (t.is_some() || !removed.is_empty()) {
+                    self.st.record(Mutation::ChildList {
+                        target: node,
+                        added: t.map(handle).into_iter().collect(),
+                        removed,
+                        previous_sibling: None,
+                        next_sibling: None,
+                    });
+                }
+            }
+            _ => {}
+        }
+        self.st.touch();
+        // Text put into a script JS made (on the script, or on its text child) makes it ready.
+        #[cfg(feature = "js-modules")]
+        if !self.st.scripts_new.is_empty() {
+            self.script_may_run(id);
+            if let Some(p) = self.doc.get_node(id).and_then(|n| n.parent) {
+                self.script_may_run(p);
+            }
+        }
+        Ok(())
+    }
+
+    fn insert_before_in(
+        &mut self,
+        parent: NodeHandle,
+        node: NodeHandle,
+        before: Option<NodeHandle>,
+    ) -> Result<(), DomError> {
+        let (Some(p), Some(n)) = (self.node(parent), self.node(node)) else {
+            return Err(DomError::NotFound);
+        };
+        let (pk, nk) = (kind_of(p), kind_of(n));
+        if !matches!(
+            pk,
+            Some(NodeKind::Element | NodeKind::Document | NodeKind::Fragment)
+        ) || nk == Some(NodeKind::Document)
+            || n.is_shadow_root()
+        {
+            return Err(DomError::Hierarchy);
+        }
+        let (pid, nid) = (id_of(parent), id_of(node));
+        if self.is_ancestor_or_self(nid, pid) {
+            return Err(DomError::Hierarchy);
+        }
+        let before = match before {
+            Some(b) if self.parent(b) != Some(parent) => return Err(DomError::NotFound),
+            Some(b) if b == node => return Ok(()),
+            b => b.map(id_of),
+        };
+        let moving: Vec<NodeId> = if nk == Some(NodeKind::Fragment) {
+            n.children.to_vec()
+        } else {
+            vec![nid]
+        };
+        // A node that has a parent leaves it first (a fragment's children leave it unrecorded).
+        let removal = (self.st.recording && nk != Some(NodeKind::Fragment))
+            .then(|| self.removal_of(nid))
+            .flatten();
+        let measured: Vec<_> = moving
+            .iter()
+            .map(|&c| {
+                let (was, cost, written) = self.measure(c);
+                (c, was, cost, written)
+            })
+            .collect();
+        // Text that joins the document next to text: each such node is its own run in the
+        // layout (`cost::text_units`), charged as fresh until the next check counts it: a moved
+        // text node with text before it, the text after the insertion point if text ends the
+        // run, the subtrees' own adjacent text, and the text that becomes adjacent where a
+        // connected node leaves.
+        let units = if self.connected(pid) {
+            self.join_units(pid, before, &measured) + self.join_text(pid, before, &measured)
+        } else {
+            0
+        };
+        // Joining the document charges what a node's written bytes add to its detached charge.
+        if self.connected(pid) {
+            let extra: usize = units
+                + (measured.iter())
+                    .filter(|m| !m.1)
+                    .map(|&(_, _, cost, written)| (2 * written).saturating_sub(cost))
+                    .sum::<usize>();
+            if extra > 0
+                && let Err(e) = self.room_for(extra)
+            {
+                self.st.bound.forget();
+                return Err(e);
+            }
+        }
+        {
+            let mut m = self.doc.mutate();
+            match before {
+                Some(b) => m.insert_nodes_before(b, &moving),
+                None => m.append_children(pid, &moving),
+            }
+        }
+        self.st.fresh += units;
+        for (c, was, cost, written) in measured {
+            self.moved(c, was, cost, written);
+        }
+        if self.st.recording
+            && let (Some(&first), Some(&last)) = (moving.first(), moving.last())
+        {
+            if let Some(r) = removal {
+                self.st.record(r);
+            }
+            let added = moving.iter().map(|&c| handle(c)).collect();
+            self.st.record(Mutation::ChildList {
+                target: parent,
+                added,
+                removed: Vec::new(),
+                previous_sibling: self.siblings_of(first).0,
+                next_sibling: self.siblings_of(last).1,
+            });
+        }
+        #[cfg(feature = "js-modules")]
+        if !self.st.scripts_new.is_empty() && self.connected(pid) {
+            // Inserted scripts in the moved subtrees, or text put into a script.
+            let mut ids = vec![pid];
+            for &c in &moving {
+                subtree_ids(self.doc, c, &mut ids);
+            }
+            for id in ids {
+                self.script_may_run(id);
+            }
+        }
+        self.st.touch();
+        Ok(())
     }
 
     fn selector<T>(&self, r: Result<T, impl std::fmt::Debug>, sel: &str) -> Result<T, DomError> {
@@ -927,6 +1274,10 @@ impl Dom for DomFacade<'_> {
             return Ok(());
         }
         let id = id_of(node);
+        let was = self.st.recording.then(|| match name {
+            "style" => self.style_attr(node),
+            _ => self.attr(node, name),
+        });
         let old = self.attr(node, name).map(|v| v.len() + name.len());
         // A new attribute on a detached element may grow its attribute vector, which its
         // charge holds (`cost::detached_cost`); laid-out elements' weights include theirs.
@@ -957,6 +1308,13 @@ impl Dom for DomFacade<'_> {
             return Err(e);
         }
         self.doc.mutate().set_attribute(id, qual(name), value);
+        if let Some(old_value) = was {
+            self.st.record(Mutation::Attributes {
+                target: node,
+                name: name.to_owned(),
+                old_value,
+            });
+        }
         self.st.touch();
         #[cfg(feature = "js-modules")]
         if name == "src" {
@@ -971,6 +1329,10 @@ impl Dom for DomFacade<'_> {
         };
         let id = id_of(node);
         let _ = self.charge_written(id, old.len() + name.len(), 0);
+        let old = match (self.st.recording, name) {
+            (true, "style") => self.style_attr(node).unwrap_or(old),
+            _ => old,
+        };
         // Without a `type` an `input` is a text field: its editor lays out after the next
         // check, which counts it; until then the bound holds it (a removal is not refused).
         if self.connected(id) {
@@ -981,6 +1343,13 @@ impl Dom for DomFacade<'_> {
             }
         }
         self.doc.mutate().clear_attribute(id, qual(name));
+        if self.st.recording {
+            self.st.record(Mutation::Attributes {
+                target: node,
+                name: name.to_owned(),
+                old_value: Some(old),
+            });
+        }
         self.st.touch();
     }
 
@@ -1033,6 +1402,7 @@ impl Dom for DomFacade<'_> {
         };
         self.room_for_nodes(nodes, cost)?;
         let n = self.doc.get_node(id).expect("checked above");
+        let queued = lock(self.loads).len();
         let new = match (&n.data, deep) {
             (_, true) => self.doc.mutate().deep_clone_node(id),
             (NodeData::Element(e), false) => {
@@ -1058,6 +1428,8 @@ impl Dom for DomFacade<'_> {
                     .set(blitz_dom::node::NodeFlags::IS_IN_DOCUMENT, false);
             }
         }
+        // Blitz registered a cloned `<style>` as it built it.
+        self.quiet_detached(&ids, queued);
         if let Some(n) = self.doc.get_node_mut(new) {
             n.parent = None;
         }
@@ -1087,206 +1459,49 @@ impl Dom for DomFacade<'_> {
         node: NodeHandle,
         before: Option<NodeHandle>,
     ) -> Result<(), DomError> {
-        let (Some(p), Some(n)) = (self.node(parent), self.node(node)) else {
-            return Err(DomError::NotFound);
-        };
-        let (pk, nk) = (kind_of(p), kind_of(n));
-        if !matches!(
-            pk,
-            Some(NodeKind::Element | NodeKind::Document | NodeKind::Fragment)
-        ) || nk == Some(NodeKind::Document)
-            || n.is_shadow_root()
-        {
-            return Err(DomError::Hierarchy);
-        }
-        let (pid, nid) = (id_of(parent), id_of(node));
-        if self.is_ancestor_or_self(nid, pid) {
-            return Err(DomError::Hierarchy);
-        }
-        let before = match before {
-            Some(b) if self.parent(b) != Some(parent) => return Err(DomError::NotFound),
-            Some(b) if b == node => return Ok(()),
-            b => b.map(id_of),
-        };
-        let moving: Vec<NodeId> = if nk == Some(NodeKind::Fragment) {
-            n.children.to_vec()
-        } else {
-            vec![nid]
-        };
-        let measured: Vec<_> = moving
-            .iter()
-            .map(|&c| {
-                let (was, cost, written) = self.measure(c);
-                (c, was, cost, written)
-            })
-            .collect();
-        // Text that joins the document next to text: each such node is its own run in the
-        // layout (`cost::text_units`), charged as fresh until the next check counts it: a moved
-        // text node with text before it, the text after the insertion point if text ends the
-        // run, the subtrees' own adjacent text, and the text that becomes adjacent where a
-        // connected node leaves.
-        let units = if self.connected(pid) {
-            self.join_units(pid, before, &measured) + self.join_text(pid, before, &measured)
-        } else {
-            0
-        };
-        // Joining the document charges what a node's written bytes add to its detached charge.
-        if self.connected(pid) {
-            let extra: usize = units
-                + (measured.iter())
-                    .filter(|m| !m.1)
-                    .map(|&(_, _, cost, written)| (2 * written).saturating_sub(cost))
-                    .sum::<usize>();
-            if extra > 0
-                && let Err(e) = self.room_for(extra)
-            {
-                self.st.bound.forget();
-                return Err(e);
+        if self.connected(id_of(parent)) {
+            // A node leaving a detached `<style>` makes Blitz register it again.
+            let from = self.node(node).and_then(|n| n.parent);
+            let r = self.insert_before_in(parent, node, before);
+            if let Some(from) = from {
+                self.disable_detached_style_sheets(&[from]);
             }
+            return r;
         }
-        {
-            let mut m = self.doc.mutate();
-            match before {
-                Some(b) => m.insert_nodes_before(b, &moving),
-                None => m.append_children(pid, &moving),
-            }
-        }
-        self.st.fresh += units;
-        for (c, was, cost, written) in measured {
-            self.moved(c, was, cost, written);
-        }
-        #[cfg(feature = "js-modules")]
-        if !self.st.scripts_new.is_empty() && self.connected(pid) {
-            // Inserted scripts in the moved subtrees, or text put into a script.
-            let mut ids = vec![pid];
-            for &c in &moving {
-                subtree_ids(self.doc, c, &mut ids);
-            }
-            for id in ids {
-                self.script_may_run(id);
-            }
-        }
-        self.st.touch();
-        Ok(())
+        // Into detached content: a `<style>` that gains or loses children there styles nothing.
+        let mut touched = vec![id_of(parent)];
+        touched.extend(self.node(node).and_then(|n| n.parent));
+        let queued = lock(self.loads).len();
+        let r = self.insert_before_in(parent, node, before);
+        self.quiet_detached(&touched, queued);
+        r
     }
 
     fn detach(&mut self, node: NodeHandle) {
-        if self.node(node).is_some() {
-            self.detach_id(id_of(node));
+        if self.node(node).is_none() {
+            return;
+        }
+        let id = id_of(node);
+        let removal = self.st.recording.then(|| self.removal_of(id)).flatten();
+        self.detach_id(id);
+        if let Some(r) = removal
+            && self.doc.get_node(id).is_some_and(|n| n.parent.is_none())
+        {
+            self.st.record(r);
         }
     }
 
     fn set_text(&mut self, node: NodeHandle, text: &str) -> Result<(), DomError> {
-        self.check_len(text)?;
-        let Some(n) = self.node(node) else {
-            return Ok(());
-        };
-        let id = id_of(node);
-        match &n.data {
-            NodeData::Text(t) => {
-                let (old, new) = (t.content.len(), text.len());
-                let connected = n.flags.is_in_document();
-                // A text node after text is its own run (`cost::text_units`): whitespace and
-                // content differ.
-                let mut unit = if connected && self.sibling_text(id, false).is_some() {
-                    cost::script_text_unit(text).saturating_sub(cost::script_text_unit(&t.content))
-                } else {
-                    0
-                };
-                // Text with content where there was none gets an anonymous block in some
-                // containers.
-                if connected
-                    && cost::is_ws(&t.content)
-                    && !cost::is_ws(text)
-                    && let Some(p) = n.parent
-                {
-                    unit += cost::anon_bound(self.doc, p, true);
-                }
-                // And, until the next check counts it, a bound on what its layout will add.
-                let grown = 2 * new.saturating_sub(old)
-                    + unit
-                    + if connected {
-                        self.st.bound.rewrite(self.doc, id, text, old)
-                    } else {
-                        0
-                    };
-                if grown > 0
-                    && let Err(e) = self.room_for(grown)
-                {
-                    self.st.bound.forget();
-                    return Err(e);
-                }
-                // Connected text is counted by the next cut check; until then it is fresh.
-                if connected {
-                    self.st.fresh += grown;
-                } else {
-                    self.st.detached = (self.st.detached + 2 * new).saturating_sub(2 * old);
-                }
-                self.sync();
-                self.doc.mutate().set_node_text(id, text);
-            }
-            NodeData::Comment { contents } => {
-                let old = contents.len();
-                self.charge_written(id, old, text.len())?;
-                self.doc.mutate().set_node_text(id, text);
-            }
-            NodeData::Element(_) => {
-                // All or nothing: the new text node is made and its charge found room for,
-                // beside the children (alive until it is in), before they go.
-                let kids: Vec<NodeId> = n.children.to_vec();
-                let connected = n.flags.is_in_document();
-                let t = match text.is_empty() {
-                    true => None,
-                    false => Some(id_of(self.create_text(text)?)),
-                };
-                // Its layout as the element's only child: no text beside it, an anonymous
-                // block only in a flex or grid container.
-                let laid = match (t, connected) {
-                    (Some(t), true) => {
-                        self.st
-                            .bound
-                            .text(self.doc, id, [].iter(), [].iter(), t, text, false)
-                            + cost::anon_alone(self.doc, id)
-                    }
-                    _ => 0,
-                };
-                if let Some(t) = t {
-                    let (_, cost, written) = self.measure(t);
-                    let extra = laid + (2 * written).saturating_sub(cost);
-                    if connected
-                        && extra > 0
-                        && let Err(e) = self.room_for(extra)
-                    {
-                        self.st.bound.forget();
-                        self.release(handle(t));
-                        return Err(e);
-                    }
-                    for c in kids {
-                        self.detach_id(c);
-                    }
-                    self.doc.mutate().append_children(id, &[t]);
-                    if connected {
-                        self.st.fresh += laid;
-                    }
-                    self.moved(t, false, cost, written);
-                } else {
-                    for c in kids {
-                        self.detach_id(c);
-                    }
-                }
-            }
-            _ => {}
+        let target = self
+            .node(node)
+            .map(|n| (n.parent, n.flags.is_in_document()));
+        let queued = lock(self.loads).len();
+        let r = self.set_text_in(node, text);
+        if let Some((parent, false)) = target {
+            let touched: Vec<NodeId> = [Some(id_of(node)), parent].into_iter().flatten().collect();
+            self.quiet_detached(&touched, queued);
         }
-        self.st.touch();
-        // Text put into a script JS made (on the script, or on its text child) makes it ready.
-        #[cfg(feature = "js-modules")]
-        if !self.st.scripts_new.is_empty() {
-            self.script_may_run(id);
-            if let Some(p) = self.doc.get_node(id).and_then(|n| n.parent) {
-                self.script_may_run(p);
-            }
-        }
-        Ok(())
+        r
     }
 
     fn inner_html(&self, node: NodeHandle) -> String {
@@ -1340,7 +1555,11 @@ impl Dom for DomFacade<'_> {
             self.detach_id(c);
         }
         if let Err(e) = self.parse_into(id, html) {
+            let queued = lock(self.loads).len();
             self.doc.mutate().append_children(id, &old);
+            if !self.connected(id) {
+                self.quiet_detached(&[id], queued);
+            }
             if self.st.settled_at == settled {
                 (self.st.detached, self.st.written_connected, self.st.fresh) = before;
                 self.sync();
@@ -1349,6 +1568,22 @@ impl Dom for DomFacade<'_> {
                 self.settle();
             }
             return Err(e);
+        }
+        if self.st.recording {
+            let added: Vec<NodeHandle> = self
+                .doc
+                .get_node(id)
+                .map(|n| n.children.iter().map(|&c| handle(c)).collect())
+                .unwrap_or_default();
+            if !added.is_empty() || !old.is_empty() {
+                self.st.record(Mutation::ChildList {
+                    target: node,
+                    added,
+                    removed: old.iter().map(|&c| handle(c)).collect(),
+                    previous_sibling: None,
+                    next_sibling: None,
+                });
+            }
         }
         Ok(())
     }
@@ -1454,10 +1689,12 @@ impl Dom for DomFacade<'_> {
             return;
         }
         let before = self.style_text(node).len();
+        let was = self.st.recording.then(|| self.style_attr(node));
         self.doc
             .mutate()
             .set_style_property(id_of(node), name, value);
         self.account_style(node, before);
+        self.record_style(node, was);
     }
 
     fn remove_style_property(&mut self, node: NodeHandle, name: &str) {
@@ -1465,8 +1702,10 @@ impl Dom for DomFacade<'_> {
             return;
         }
         let before = self.style_text(node).len();
+        let was = self.st.recording.then(|| self.style_attr(node));
         self.doc.mutate().remove_style_property(id_of(node), name);
         self.account_style(node, before);
+        self.record_style(node, was);
     }
 
     fn style_text(&self, node: NodeHandle) -> String {
@@ -1487,7 +1726,11 @@ impl Dom for DomFacade<'_> {
     }
 
     fn set_value(&mut self, node: NodeHandle, value: &str) -> Result<(), DomError> {
-        self.set_attr(node, "value", value)?;
+        // The value is not the attribute, as far as observers go.
+        let recording = std::mem::replace(&mut self.st.recording, false);
+        let r = self.set_attr(node, "value", value);
+        self.st.recording = recording;
+        r?;
         self.st.touched.push(id_of(node));
         Ok(())
     }
@@ -2129,6 +2372,18 @@ impl Dom for DomFacade<'_> {
         self.doc.mutate().set_custom_state(id, name, on);
         self.st.touch();
     }
+
+    fn record_mutations(&mut self, on: bool) -> bool {
+        std::mem::replace(&mut self.st.recording, on)
+    }
+
+    fn take_mutations(&mut self) -> Mutations {
+        self.st.mutation_bytes = 0;
+        Mutations {
+            records: std::mem::take(&mut self.st.mutations),
+            dropped: std::mem::take(&mut self.st.mutations_dropped),
+        }
+    }
 }
 
 #[cfg(feature = "shadow-dom")]
@@ -2214,6 +2469,20 @@ impl DomFacade<'_> {
         let _ = self.charge_written(id, before, after);
         self.st.room = room;
         self.st.touch();
+    }
+
+    /// Logs a change of the inline style, if it changed the style (a rejected value or a
+    /// property that was not there changes nothing).
+    fn record_style(&mut self, node: NodeHandle, was: Option<Option<String>>) {
+        if let Some(old_value) = was
+            && self.style_attr(node) != old_value
+        {
+            self.st.record(Mutation::Attributes {
+                target: node,
+                name: "style".to_owned(),
+                old_value,
+            });
+        }
     }
 
     fn child_named(&self, parent: NodeId, tag: &str) -> Option<NodeHandle> {

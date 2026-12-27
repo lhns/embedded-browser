@@ -186,13 +186,15 @@ impl Member {
 
 /// Every row: the base list, then the network's, phase 3's and the web-component features'
 /// (empty without them). A row's index is its `magic`.
-const LISTS: [&[Member]; 11] = [
+const LISTS: [&[Member]; 13] = [
     MEMBERS,
     net::MEMBERS,
+    net::readable::MEMBERS,
     web::MEMBERS,
     super::window::MEMBERS,
     super::cssom::MEMBERS,
     super::observe::MEMBERS,
+    super::mutation::MEMBERS,
     super::encoding::MEMBERS,
     wc::CUSTOM,
     wc::TRAVERSAL,
@@ -589,6 +591,31 @@ fn read<'js>(ctx: &Ctx<'js>, this: &Value<'js>, read: Read) -> Result<Value<'js>
     }
 }
 
+/// A GC, paced: one per entry batch, then one each time the meter has grown half a slack
+/// since the last one here. Shared by the refused-write retry and the registration caps.
+pub(crate) fn collect_paced(ctx: &Ctx, s: &crate::host::Shared) -> bool {
+    // One collection per entry batch, then one each time the heap has grown half a slack
+    // since: a page catching refusals in a loop does not collect at each. Bytes freed without
+    // a collection (reference counts) lower the mark too.
+    let used = s.meter.used();
+    let due = match s.retry_gc_at.get() {
+        None => true,
+        Some(at) => {
+            let at = at.min(used);
+            s.retry_gc_at.set(Some(at));
+            used >= at + embedded_browser::js_slack(at) / 2
+        }
+    };
+    if due {
+        // SAFETY: the runtime is alive; a collection may run from inside a native function.
+        unsafe { qjs::JS_RunGC(qjs::JS_GetRuntime(ctx.as_raw().as_ptr())) };
+        s.retry_gc_at.set(Some(s.meter.used()));
+        #[cfg(test)]
+        COLLECTIONS.with(|r| r.set(r.get() + 1));
+    }
+    due
+}
+
 /// A facade write that the page's budget refused is retried once, after a sweep of the
 /// detached trees no wrapper reaches and, paced, a GC: the JS heap may hold garbage the page
 /// can use (the shared budget, docs/js/j2-design.md section 4). The collection runs here,
@@ -606,22 +633,11 @@ pub(crate) fn retrying<T>(
         return Ok(r);
     }
     let s = bind::shared(ctx)?;
-    // One collection per entry batch, then one each time the heap has grown half a slack
-    // since: a page catching refusals in a loop does not collect at each. Bytes freed without
-    // a collection (reference counts) lower the mark too.
     let used = s.meter.used();
-    let due = match s.retry_gc_at.get() {
-        None => true,
-        Some(at) => {
-            let at = at.min(used);
-            s.retry_gc_at.set(Some(at));
-            used >= at + embedded_browser::js_slack(at) / 2
-        }
-    };
     // A refusal that was retried and refused again is refused again until the budget moves: a
-    // write was made, or the scripts hold fewer bytes than then (a collection might help).
-    // A collection that is due is still taken.
-    if !due {
+    // write was made, a free in the core, or the scripts hold fewer bytes than then (a
+    // collection might help). A collection that is due is still taken.
+    if !collect_paced(ctx, &s) {
         let epoch = bind::dom(ctx, |cx| cx.dom.budget_epoch())?;
         if let (Some(e), Some((at, held))) = (epoch, s.retry_refused.get())
             && e == at
@@ -630,14 +646,9 @@ pub(crate) fn retrying<T>(
             return Ok(r);
         }
     }
-    if due {
-        // SAFETY: the runtime is alive; a collection may run from inside a native function.
-        unsafe { qjs::JS_RunGC(qjs::JS_GetRuntime(ctx.as_raw().as_ptr())) };
-        s.retry_gc_at.set(Some(s.meter.used()));
-        #[cfg(test)]
-        COLLECTIONS.with(|r| r.set(r.get() + 1));
-    }
-    // The detached trees whose wrappers are gone give their charge back.
+    // The detached trees whose wrappers are gone give their charge back (after the records
+    // of this call's changes named theirs).
+    super::mutation::settle(ctx, &s);
     bind::sweep_now(ctx);
     #[cfg(test)]
     RETRIES.with(|r| r.set(r.get() + 1));

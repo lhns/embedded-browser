@@ -153,12 +153,13 @@ impl QuickJsHost {
         #[cfg(not(feature = "js-lazy-functions"))]
         let lazy = String::new();
         Some(format!(
-            "meter limit {:.2} MB, used {:.2} MB; gcs {}, paced {}, refused blocks {}{lazy}",
+            "meter limit {:.2} MB, used {:.2} MB; gcs {}, paced {}, refused blocks {}{lazy}; {}",
             p.meter.limit() as f64 / (1 << 20) as f64,
             p.meter.used() as f64 / (1 << 20) as f64,
             p.engine.gc_count(),
             paced,
             refused,
+            p.shared.mutations.borrow().summary(),
         ))
     }
 

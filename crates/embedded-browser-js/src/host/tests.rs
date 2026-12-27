@@ -789,13 +789,16 @@ fn the_large_sites_preset_applies() {
 
 mod computed;
 mod cssom;
+mod documents;
 mod dom;
 mod gaps;
 #[cfg(feature = "js-intl")]
 mod intl;
+mod mutation;
 mod observe;
 #[cfg(feature = "js-shadow-dom")]
 mod shadow;
+mod streams;
 mod wc;
 mod web;
 mod window;
