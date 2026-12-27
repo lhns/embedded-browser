@@ -257,7 +257,7 @@ impl QuickJsHost {
     }
 
     /// Compile spans summed into [`compile_time`](Self::compile_time) (tests).
-    #[cfg(test)]
+    #[cfg(all(test, feature = "js-modules"))]
     pub(crate) fn compile_spans(&self) -> usize {
         self.page
             .as_ref()
