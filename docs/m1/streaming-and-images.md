@@ -550,7 +550,7 @@ Decodes are sequential: `deliver` decodes on the DOM thread, and the first cut d
 
 ## Fair share between images (2026-12-28)
 
-Roadmap node `eng-image-fair-share`. Greedy order let one photo take the room and grey the later images: heap-cap-photo (a 1000 x 1000 JPEG, two 800 x 500 PNGs and 14 JPEGs of 640 x 360) showed TODO(before) and left the rest grey.
+Roadmap node `eng-image-fair-share`. Greedy order let one photo take the room and grey the later images: heap-cap-photo (a 1000 x 1000 JPEG, two 800 x 500 PNGs and 14 JPEGs of 640 x 360) showed 6 and left 11 grey.
 
 - **The batch.** A page's first images are held and planned together. The batch closes once the page was cut once and every request made so far has answered, or after `CUT_WAIT_MS` (2 s) since the first cut check, whichever comes first. Before, images were held only on pages that the first cut waits for (pages that lose content); on a page that fits, the first cut ran before any image arrived, and every image was greedy.
 - **Paint does not wait.** The first cut, layout and paint run as before; held images are drawn when the batch closes. On a slow network a page's images can appear up to 2 s later than before (one that answers after the batch closed is greedy, as before).
@@ -562,7 +562,7 @@ Roadmap node `eng-image-fair-share`. Greedy order let one photo take the room an
   Equal images end at most one scale apart.
 - **Fit.** For each shown image, the rasters of the shown ones before it, its own peak and the encoded bodies of every later image (still waiting) must be within the room. Decodes run one after another, so this is the exact need.
 - **Unchanged:** images requested after the batch closed (scripts, lazy loading, responsive re-selection) are greedy; a single image gets the scale `plan` gives it for every room (test `a_single_held_image_is_planned_as_alone`).
-- **heap-cap:** TODO(after).
+- **heap-cap** (wasm32, P4 config, caps 12 / 18 MB; before is this change's base, the decode-peak change): `heap-cap-photo` 6 + 11 shown + grey at 9.21 MB to 17 + 0 at 5.90 MB; `heap-cap-webp` 6 + 16 at 8.79 MB to 19 + 3 at 5.98 MB (its three grey are pictures decoded whole that fit at no scale beside the rest). The hero is shown smaller and the engine peak falls: the room goes to many small rasters instead of one large one. S3 column: `heap-cap-photo` 1.96 to 1.84 MB, `heap-cap-webp` 1.65 MB both. Every other row identical.
 
 ## Reproduce
 
