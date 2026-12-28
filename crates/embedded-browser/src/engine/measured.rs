@@ -386,19 +386,23 @@ impl Engine {
         };
         // The first cut holds room back for what is still to come, so text wins: the image
         // reserve, and what is left of the stylesheet reserve. With every subresource in, only
-        // the held images need room, up to the image reserve.
+        // the held images need room, up to the image reserve. So does a later check while the
+        // image batch is still open (`image_batch`).
         let idle = self.pending.is_empty() && lock(&self.queue).is_empty();
         if idle {
             self.css_reserve = 0;
         }
-        let reserve = if !first {
+        let reserve = if !first && !self.image_batch {
             self.css_reserve
         } else if idle {
+            // The held images' rasters, the largest decode beyond its raster, and the bodies
+            // that wait meanwhile: within the image reserve, so text wins (a page of many held
+            // pictures must not lose its text to their encoded bytes).
             let held = held_reserve(
-                (self.held.iter())
-                    .filter_map(|(_, _, r, _)| image_cost(&r.body, &self.config.limits)),
+                (self.held.iter()).filter_map(|h| image_cost(&h.2.body, &self.config.limits)),
             );
-            held.min(cost::image_reserve(self.config.limits.page_heap))
+            (held.saturating_add(self.held_waiting))
+                .min(cost::image_reserve(self.config.limits.page_heap))
         } else {
             self.css_reserve + cost::image_reserve(self.config.limits.page_heap)
         };

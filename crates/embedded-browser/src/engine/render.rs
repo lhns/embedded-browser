@@ -355,7 +355,7 @@ impl Engine {
         // SVG images one band draws may cost the room left (docs/m1/svg-icons.md).
         #[cfg(feature = "svg")]
         let svg_room = (self.config.limits.page_heap)
-            .saturating_sub(self.ledger + self.css_reserve + self.js_held());
+            .saturating_sub(self.ledger + self.held_waiting + self.css_reserve + self.js_held());
         let Some(doc) = self.doc.as_mut() else {
             return Ok(out);
         };

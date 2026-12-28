@@ -1150,7 +1150,314 @@ fn held_images_still_to_decode_are_alive_while_one_decodes() {
     // delivered): A shrinks to 1/4. (The base is not exact: margins, not figures.)
     let (_, sizes) = held_pair(base + peak + png.len() / 2);
     assert_eq!(sizes[0], (200, 150));
-    // With room for B's bytes too, A keeps 1/2.
-    let (_, sizes) = held_pair(base + peak + png.len() + 100_000);
-    assert_eq!(sizes[0], (400, 300));
+    // With room for A's peak beside B's bytes, and for B's peak beside A's raster, both are
+    // shown at 1/2 (the batch plans them together, `plan_batch`).
+    let (_, held) = image_figures(&png, &Limits::default(), 2).unwrap();
+    let (_, sizes) = held_pair(base + (peak + png.len()).max(held + peak) + 100_000);
+    assert_eq!(sizes, [(400, 300), (400, 300)]);
+}
+
+/// A page that fits, with text and (if `images`) two images whose answers come after
+/// `late` polls of the net, on a clock that stands at 0 (the batch's wait does not run out).
+fn slow_page(name: &str, images: bool, late: Vec<(&'static str, u32)>) -> Browser<SlowNet> {
+    let png = crate::image_tests::grey_noise_png(64, 48);
+    let html: &[u8] = if images {
+        b"<body><p>Some text</p><img src=a.png><img src=b.png>"
+    } else {
+        b"<body><p>Some text</p>"
+    };
+    let url = site(
+        name,
+        &[
+            ("index.html", html.to_vec()),
+            ("a.png", png.clone()),
+            ("b.png", png),
+        ],
+    );
+    let mut b = slow_with(Config::default(), late);
+    b.load(&url);
+    b
+}
+
+fn slow_images(name: &str, late: Vec<(&'static str, u32)>) -> Browser<SlowNet> {
+    slow_page(name, true, late)
+}
+
+/// Ticks until the first frame is drawn.
+fn ticks_to_first_paint(b: &mut Browser<SlowNet>) -> usize {
+    let mut fb = vec![0u16; W * H];
+    for t in 0..100 {
+        b.tick();
+        if !b.render_raw(&mut fb, W).is_empty() {
+            return t;
+        }
+    }
+    panic!("nothing was drawn");
+}
+
+#[test]
+fn images_held_for_their_batch_do_not_hold_the_first_paint() {
+    // a.png answers at once and is held while b.png is out; the text paints meanwhile, on the
+    // same tick as on the page without images.
+    let mut b = slow_images("batch-paint", vec![("b.png", 40)]);
+    let with = ticks_to_first_paint(&mut b);
+    let without = ticks_to_first_paint(&mut slow_page("batch-paint-text", false, vec![]));
+    assert_eq!(with, without);
+    for _ in 0..5 {
+        b.tick();
+    }
+    assert!(b.engine.held_by_the_engine() > 0, "a.png is in and held");
+    assert_eq!(b.engine.image_counts(), (0, 0));
+    // Painting goes on while it is held.
+    b.invalidate();
+    let mut fb = vec![0u16; W * H];
+    assert!(!b.render_raw(&mut fb, W).is_empty());
+    settle(&mut b);
+    assert_eq!(b.engine.image_counts(), (2, 0));
+    assert_eq!(b.engine.held_by_the_engine(), 0);
+}
+
+#[test]
+fn a_hung_image_closes_the_batch_after_the_wait() {
+    let mut b = slow_images("batch-hung", vec![("b.png", u32::MAX)]);
+    for _ in 0..20 {
+        b.tick();
+    }
+    // a.png is in and held: the batch waits for b.png.
+    assert_eq!(b.engine.image_counts(), (0, 0));
+    assert!(b.engine.held_by_the_engine() > 0);
+    b.engine.set_clock(2_000.0);
+    b.tick();
+    assert_eq!(b.engine.image_counts(), (1, 0));
+    assert_eq!(b.engine.held_by_the_engine(), 0);
+}
+
+#[test]
+fn an_image_after_the_batch_closed_is_delivered_at_once() {
+    let mut b = slow_images("batch-late", vec![("b.png", 200)]);
+    for _ in 0..20 {
+        b.tick();
+    }
+    b.engine.set_clock(2_000.0);
+    b.tick();
+    assert_eq!(b.engine.image_counts(), (1, 0));
+    // b.png comes later: not held (nothing waits for it), shown when it arrives.
+    settle(&mut b);
+    assert_eq!(b.engine.image_counts(), (2, 0));
+    assert_eq!(b.engine.held_by_the_engine(), 0);
+}
+
+#[test]
+fn navigating_away_drops_the_held_images() {
+    let mut b = slow_images("batch-nav", vec![("b.png", u32::MAX)]);
+    for _ in 0..20 {
+        b.tick();
+    }
+    assert!(b.engine.held_by_the_engine() > 0);
+    let next = site(
+        "batch-nav-next",
+        &[
+            ("index.html", b"<body><p>Next</p><img src=c.png>".to_vec()),
+            ("c.png", crate::image_tests::grey_noise_png(32, 32)),
+        ],
+    );
+    b.load(&next);
+    assert_eq!(b.engine.held_by_the_engine(), 0);
+    settle(&mut b);
+    assert_eq!(b.engine.image_counts(), (1, 0));
+    assert_eq!(b.engine.held_by_the_engine(), 0);
+}
+
+#[test]
+fn a_cut_while_images_are_held_keeps_them_held_and_then_shows_them() {
+    // The page fits until a late stylesheet shows its hidden part: the cut comes while a.png is
+    // held for the batch (b.png is out).
+    let mut html = String::from(
+        "<!doctype html><style>.h{display:none}</style><body><p>Top</p>\
+         <img src=a.png><img src=b.png><link rel=stylesheet href=s.css><div class=h>",
+    );
+    for i in 0..2000 {
+        html += &format!("<p>Row {i}: some words to lay out, enough of them to cut.</p>");
+    }
+    html += "</div>";
+    let png = crate::image_tests::grey_noise_png(64, 48);
+    let url = site(
+        "batch-cut",
+        &[
+            ("index.html", html.into_bytes()),
+            ("s.css", b".h{display:block}".to_vec()),
+            ("a.png", png.clone()),
+            ("b.png", png),
+        ],
+    );
+    // Hidden, the rows fit the parse and the first cut at once; shown, they do not.
+    let mut b = slow_with(Config::default(), vec![("s.css", 10), ("b.png", 60)]);
+    b.load(&url);
+    for _ in 0..40 {
+        b.tick();
+    }
+    assert!(shown_bytes(&b).is_some(), "cut short");
+    assert!(
+        b.engine.held_by_the_engine() > 0,
+        "a.png held through the cut"
+    );
+    settle(&mut b);
+    assert_eq!(b.engine.image_counts().0 + b.engine.image_counts().1, 2);
+    assert_eq!(b.engine.held_by_the_engine(), 0);
+}
+
+#[test]
+fn data_images_join_the_batch() {
+    let png = crate::image_tests::grey_noise_png(40, 30);
+    let escaped: String = png.iter().map(|b| format!("%{b:02X}")).collect();
+    let data = format!("data:image/png,{escaped}");
+    let html = format!("<body><p>Data</p><img src='{data}'><img src='{data}#2'><img src=a.png>");
+    let url = site(
+        "batch-data",
+        &[("index.html", html.into_bytes()), ("a.png", png.clone())],
+    );
+    let mut b = slow_with(Config::default(), vec![("a.png", 5)]);
+    b.load(&url);
+    for _ in 0..3 {
+        b.tick();
+    }
+    // The data: images are in at once, and held until a.png answers.
+    assert_eq!(b.engine.image_counts(), (0, 0));
+    assert!(b.engine.held_by_the_engine() > 0);
+    settle(&mut b);
+    assert_eq!(b.engine.image_counts(), (3, 0));
+}
+
+#[test]
+fn ten_thousand_data_images_plan_with_bounded_work() {
+    // A 1 x 1 GIF, each with its own fragment so that none is shared.
+    let gif = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=";
+    let mut html = String::from("<body>");
+    for i in 0..10_000 {
+        html += &format!("<img src='{gif}#{i}'>");
+    }
+    let url = site("batch-10k", &[("index.html", html.into_bytes())]);
+    use crate::engine::load::{FITS, PLANNED};
+    PLANNED.with(|p| p.set(0));
+    FITS.with(|f| f.set(0));
+    let mut b = slow_with(Config::default(), vec![]);
+    b.load(&url);
+    settle(&mut b);
+    // As many as the parse kept (it stops at the budget), each shown or grey.
+    let doc = b.engine.doc_mut();
+    let imgs = (doc.tree().iter())
+        .filter(|(_, n)| {
+            n.data
+                .is_element_with_tag_name(&blitz_dom::LocalName::from("img"))
+        })
+        .count();
+    let (shown, grey) = b.engine.image_counts();
+    // Every image requested is answered: shown or grey (some were requested before the cut
+    // dropped their nodes).
+    assert!(imgs > 1000, "{imgs}");
+    assert!(shown + grey >= imgs, "{shown} + {grey} of {imgs}");
+    // The first 64 are planned together, the rest greedily: the plan's work is bounded by the
+    // batch, not by the page (`plan_batch`: at most 4n(3n + 2) fit checks).
+    let (planned, fits) = (PLANNED.with(|p| p.get()), FITS.with(|f| f.get()));
+    assert!(planned <= 64, "{planned} planned together");
+    assert!(fits <= 4 * 64 * (3 * 64 + 2), "{fits} fit checks");
+}
+
+#[test]
+fn held_bodies_count_in_the_cut_within_the_image_reserve() {
+    // The same page cut short, its three held pictures of the same size with large (noise) or
+    // small (flat) bodies: the bodies wait beside the layout until the batch closes, so the
+    // large ones leave less for text; within the image reserve, never more than it.
+    let page = |name: &str, png: Vec<u8>| {
+        let html = paragraphs("", 0, 4000).replacen(
+            "<body>",
+            "<body><img src=a.png><img src=b.png><img src=c.png>",
+            1,
+        );
+        let url = site(
+            name,
+            &[
+                ("index.html", html.into_bytes()),
+                ("a.png", png.clone()),
+                ("b.png", png.clone()),
+                ("c.png", png),
+            ],
+        );
+        let b = open(&url, Config::default());
+        shown_bytes(&b).expect("cut short")
+    };
+    let noise = crate::image_tests::grey_noise_png(200, 150);
+    let flat = {
+        use image::ImageEncoder;
+        let mut out = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(&[0x80; 200 * 150], 200, 150, image::ExtendedColorType::L8)
+            .unwrap();
+        out
+    };
+    assert!(
+        noise.len() > 20 * flat.len(),
+        "{} {}",
+        noise.len(),
+        flat.len()
+    );
+    let (large, small) = (page("bodies-large", noise), page("bodies-small", flat));
+    assert!(large < small, "{large} vs {small}");
+    // Not more than the image reserve's worth of text.
+    assert!(small - large < (1 << 20) / 41, "{large} vs {small}");
+}
+
+#[test]
+fn held_images_over_the_room_the_first_cut_left_are_dropped_at_once() {
+    // A page that fits, with little room left beside its text, and four pictures whose bodies
+    // (about 0.5 MB each) do not all fit it, held before the first cut (it waits for the head's
+    // stylesheet); the fifth is out, so the batch stays open after the cut.
+    let png = crate::image_tests::grey_noise_png(800, 600);
+    let text = paragraphs("<link rel=stylesheet href=h.css>", 0, 1500).replacen(
+        "<body>",
+        "<body><img src=a.png><img src=b.png><img src=c.png><img src=d.png><img src=e.png>",
+        1,
+    );
+    let files = |name: &str| {
+        site(
+            name,
+            &[
+                ("index.html", text.clone().into_bytes()),
+                ("h.css", b"p{color:#333}".to_vec()),
+                ("a.png", png.clone()),
+                ("b.png", png.clone()),
+                ("c.png", png.clone()),
+                ("d.png", png.clone()),
+                ("e.png", png.clone()),
+            ],
+        )
+    };
+    // The ledger after the first cut, measured on the same page under a large budget.
+    let run = |name: &str, heap: usize| {
+        let mut config = Config::default();
+        config.limits.page_heap = heap;
+        let mut b = slow_with(config, vec![("e.png", u32::MAX), ("h.css", 5)]);
+        b.load(&files(name));
+        for _ in 0..20 {
+            b.tick();
+        }
+        b
+    };
+    let probe = run("held-drop-probe", 64 << 20);
+    assert_eq!(probe.engine.held_by_the_engine(), 4 * png.len());
+    let ledger = probe.engine.ledger();
+    // The first cut keeps the image reserve (1 MB) back while a picture is out, so the page
+    // still fits at once; the room left for pictures is then about 2.5 MB.
+    let mut b = run("held-drop", ledger + (5 << 20) / 2);
+    // Some went grey at the cut, their bodies freed; the rest wait for the batch.
+    let (shown, grey) = b.engine.image_counts();
+    assert_eq!(shown, 0);
+    assert!(grey >= 1, "none dropped");
+    assert!(grey < 4, "all dropped");
+    assert_eq!(b.engine.held_by_the_engine(), (4 - grey) * png.len());
+    b.engine.set_clock(2_000.0);
+    b.tick();
+    let (shown, grey2) = b.engine.image_counts();
+    assert_eq!(shown + grey2, 4);
+    assert_eq!(b.engine.held_by_the_engine(), 0);
 }

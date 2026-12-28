@@ -2,9 +2,9 @@
 
 use blitz_dom::BaseDocument;
 
-use super::Engine;
 use super::damage::Bounds;
 use super::measured::PageBudget;
+use super::{Engine, lock};
 use crate::cost;
 use crate::dom::{self};
 use crate::phase::{Phase, timed};
@@ -20,6 +20,11 @@ pub const CUT_SHORT_ID: &str = "embedded-browser-cut-short";
 /// still loading cost a test page a quarter of its text (docs/m1/truncate.md). Meanwhile nothing
 /// is laid out or drawn, and the panel keeps its last frame.
 const CUT_WAIT_MS: f64 = 2000.0;
+
+/// The most images planned together when the batch closes (`plan_batch`, at most
+/// `4n(3n + 2)` fit checks of `n` steps each for `n` images), so a page of thousands of images
+/// plans the first `BATCH` and takes the rest greedily.
+const BATCH: usize = 64;
 
 /// Cuts and layouts at most after one layout that the measured bytes find over (ADR 0030).
 const MEASURED_ROUNDS: usize = 4;
@@ -295,15 +300,81 @@ impl Engine {
         st.frees += 1;
         if first {
             cut.styled = true;
-            let held = std::mem::take(&mut self.held);
-            self.held_waiting = held.iter().map(|(_, _, r, _)| r.body.len()).sum();
-            for (url, handler, response, guard) in held {
-                self.held_waiting -= response.body.len();
-                self.deliver(&url, handler, Ok(response));
-                drop(guard);
+            if idle || now - since >= CUT_WAIT_MS {
+                self.close_image_batch();
+            } else {
+                self.drop_held_over_room();
             }
         }
         true
+    }
+
+    /// After the first cut, with the batch still open: held images that cannot fit the room the
+    /// cut left even at their cheapest choice (beside the bodies kept before them, in request
+    /// order) get the placeholder now, and their bodies go, instead of waiting for the batch.
+    fn drop_held_over_room(&mut self) {
+        let limits = self.config.limits.clone();
+        let room = (limits.page_heap).saturating_sub(
+            self.ledger + self.css_reserve + self.js_held() + self.measured.held_elsewhere(),
+        );
+        let mut held = std::mem::take(&mut self.held);
+        held.sort_by_key(|h| h.4);
+        let mut kept = 0usize;
+        for h in held {
+            let cheapest = super::load::cheapest_peak(&h.2.body, &limits, self.config.width);
+            if cheapest.is_some_and(|peak| kept.saturating_add(peak) <= room) {
+                kept += h.2.body.len();
+                self.held.push(h);
+            } else {
+                let (url, handler, response, guard, order) = h;
+                self.held_waiting -= response.body.len();
+                self.deliver_as(&url, handler, Ok(response), Some((None, room)), order);
+                drop(guard);
+            }
+        }
+    }
+
+    /// Whether the image batch is open and due to close: the page was cut once, and every
+    /// request made so far has answered or `CUT_WAIT_MS` passed since the first cut check.
+    pub(super) fn image_batch_due(&self) -> bool {
+        let Some(cut) = self.cut.as_ref().filter(|c| self.image_batch && c.styled) else {
+            return false;
+        };
+        let idle = self.pending.is_empty() && lock(&self.queue).is_empty();
+        idle || cut.since.is_some_and(|s| self.now_ms() - s >= CUT_WAIT_MS)
+    }
+
+    /// Deliver the images held so far in request order (document order for a parsed page),
+    /// the first `BATCH` of them with their scales planned together within the room
+    /// (`plan_batch`): greedy, one photo could take the room and grey the rest. The rest of a
+    /// larger batch, and images that arrive later, are greedy.
+    pub(super) fn close_image_batch(&mut self) {
+        self.image_batch = false;
+        let mut held = std::mem::take(&mut self.held);
+        held.sort_by_key(|h| h.4);
+        let rest = held.split_off(held.len().min(BATCH));
+        let limits = &self.config.limits;
+        // The plan counts its own bodies still waiting; the rest's wait beside every decode.
+        let rest_bodies: usize = rest.iter().map(|h| h.2.body.len()).sum();
+        let room = (limits.page_heap).saturating_sub(
+            self.ledger
+                + self.css_reserve
+                + self.js_held()
+                + self.measured.held_elsewhere()
+                + rest_bodies,
+        );
+        let bodies: Vec<&[u8]> = held.iter().map(|h| &h.2.body[..]).collect();
+        let plan = super::load::plan_batch(&bodies, limits, room, self.config.width);
+        for ((url, handler, response, guard, order), planned) in held.into_iter().zip(plan) {
+            self.held_waiting -= response.body.len();
+            self.deliver_as(&url, handler, Ok(response), Some(planned), order);
+            drop(guard);
+        }
+        for (url, handler, response, guard, order) in rest {
+            self.held_waiting -= response.body.len();
+            self.deliver(&url, handler, Ok(response), order);
+            drop(guard);
+        }
     }
 }
 
