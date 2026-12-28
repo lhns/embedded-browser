@@ -83,19 +83,28 @@ impl Header {
     ///
     /// At 1 (Blitz's decode through `image`): the decoder's output for the whole image, and its
     /// RGBA8 copy unless the output is RGBA8 already. A 16-bit RGBA image holds 12 B per pixel
-    /// (8 and 4), over the raster's 8. The decoder's window (`window`) is left out here, as it
-    /// was before and as JPEG's tables are: it is transient, one decode at a time, and charging
-    /// it to every small PNG for the page's life would turn icons grey. A PNG with iCCP or text
-    /// is decoded by us at 1 too (`decoded_here`), within the same charge.
+    /// (8 and 4), over the raster's 8. Plus the decoder's own parts (`whole_decode_parts`):
+    /// transient, and only the held raster stays on the ledger, so they cost only the fit.
     ///
-    /// Smaller (ours): the RGBA output, the filter's sums (16 B per output column), one output
-    /// row of ours and the decoder's window; an interlaced image adds its whole frame.
+    /// Ours (smaller, or at 1 a PNG with iCCP or text, `decoded_here`): the RGBA output, the
+    /// filter's sums (16 B per output column), one output row of ours and the decoder's window;
+    /// an interlaced image adds its whole frame.
     pub fn decode_peak(&self, div: u32) -> usize {
         let px = self.pixels();
         let out = self.out_bytes() as u64;
-        let total = if div == 1 {
+        let total = if !self.decoded_here(div) {
             let copy = if out == 4 && self.depth == 8 { 0 } else { 4 };
-            (out + copy).saturating_mul(px)
+            // A 16-bit image is held twice before the RGBA8 copy (the decoder's bytes and
+            // `image`'s samples), an interlaced one in its passes and the whole frame: measured
+            // 21.8 B per pixel for RGBA16 and 7.5 for Adam7 RGBA8, against 12 and 4 before.
+            let again = if self.depth == 16 || self.interlaced {
+                out
+            } else {
+                0
+            };
+            (out + again + copy)
+                .saturating_mul(px)
+                .saturating_add(self.whole_decode_parts())
         } else {
             let (w, h) = self.scaled(div);
             let row = u64::from(self.width) * out;
@@ -113,6 +122,16 @@ impl Header {
         // eXIf: buffered as it is read, possibly doubled while the buffer grows, and cloned.
         let total = total.saturating_add(3 * u64::from(self.exif));
         usize::try_from(total).unwrap_or(usize::MAX)
+    }
+
+    /// What `image`'s whole decode holds besides its output and copy: its fixed parts, the raw
+    /// rows and inflate's 32 KB window; it inflates into the output, not through a growing
+    /// buffer as our row reader does (`window`). Measured with the counting allocator: a 64 x 32
+    /// RGBA icon 46 KB, a 300 x 250 RGB picture 66 KB (`bigpage`'s, which `window` would have
+    /// put at 559 KB) (`real_decode_peaks_stay_within_their_planned_peak_and_room`). Charged
+    /// with 25 % or more over those: 80 KB and three raw rows.
+    pub fn whole_decode_parts(&self) -> u64 {
+        (80 << 10) + 3 * self.raw_row()
     }
 
     /// The decoder's own heap besides its output (measured with the counting allocator,

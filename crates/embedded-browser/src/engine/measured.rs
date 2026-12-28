@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use super::alarm::Frag;
-use super::load::image_cost;
+use super::load::{held_reserve, image_cost};
 use super::{Engine, lock};
 use crate::alloc::HeapAlarm;
 use crate::cost;
@@ -312,6 +312,13 @@ impl Measured {
         self.held.bytes() + self.net_held + self.store_held
     }
 
+    /// Bodies the net and the store hold (as last sampled): alive, not the page's, and off
+    /// the ledger, so a decode's room leaves them out. (The engine's own holder is the held
+    /// images, which `Engine::held_waiting` counts.)
+    pub fn held_elsewhere(&self) -> usize {
+        self.net_held + self.store_held
+    }
+
     /// Bytes outside the page the reading includes.
     pub fn outside(&self) -> usize {
         self.strips + self.keyboard
@@ -387,10 +394,10 @@ impl Engine {
         let reserve = if !first {
             self.css_reserve
         } else if idle {
-            // Saturating: one image's cost can be `usize::MAX` (a WebP canvas past the range).
-            let held = (self.held.iter())
-                .filter_map(|(_, _, r, _)| image_cost(&r.body, &self.config.limits))
-                .fold(0usize, usize::saturating_add);
+            let held = held_reserve(
+                (self.held.iter())
+                    .filter_map(|(_, _, r, _)| image_cost(&r.body, &self.config.limits)),
+            );
             held.min(cost::image_reserve(self.config.limits.page_heap))
         } else {
             self.css_reserve + cost::image_reserve(self.config.limits.page_heap)

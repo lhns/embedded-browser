@@ -408,15 +408,25 @@ impl Engine {
                 guard,
             ));
         } else if is_image(&body) {
-            let room =
-                (limits.page_heap).saturating_sub(self.ledger + self.css_reserve + self.js_held());
-            let Some((header, div, cost)) = plan(&body, limits, room, self.config.width) else {
+            // Alive beside the decode and off the ledger: the held images still waiting in the
+            // cut's drain (`held_waiting`), and the bodies the net and the store hold.
+            let room = (limits.page_heap).saturating_sub(
+                self.ledger
+                    + self.css_reserve
+                    + self.js_held()
+                    + self.held_waiting
+                    + self.measured.held_elsewhere(),
+            );
+            let Some((header, div, peak, held)) = plan(&body, limits, room, self.config.width)
+            else {
                 self.image_counts.1 += 1;
                 return handler.bytes(response.url, Bytes::from(placeholder_image()));
             };
             // JPEGs (ADR 0014) and WebPs (ADR 0029, 0031) are decoded here, at 1/div. Blitz
             // decodes PNG and GIF at full size; smaller, they are decoded here.
             let natural = (header.scaled(1).0, header.scaled(1).1);
+            #[cfg(test)]
+            let (mark, encoded) = (crate::testalloc::mark(), body.len());
             let decoded = match header {
                 Header::Jpeg(h) => Some(jpeg::decode_scaled(&body, &h, div)),
                 Header::Webp(h) => {
@@ -438,8 +448,30 @@ impl Engine {
                 Some(Err(e)) => return handler.error(response.url, e),
                 None => handler.bytes(response.url, Bytes::from(body)),
             }
-            self.ledger += cost;
-            self.images += cost;
+            #[cfg(test)]
+            DECODES.with(|d| {
+                d.borrow_mut().push(Decode {
+                    kind: match header {
+                        Header::Jpeg(_) => "jpeg",
+                        Header::Webp(_) => "webp",
+                        Header::Png(_) => "png",
+                        Header::Gif(_) => "gif",
+                    },
+                    natural,
+                    div,
+                    actual: crate::testalloc::since(mark) + encoded,
+                    peak,
+                    room,
+                })
+            });
+            #[cfg(not(test))]
+            let _ = peak;
+            // Only the held raster stays on the ledger: the encoded body and the decoder's
+            // buffers are freed. Decodes are sequential (this one runs on the DOM thread, and the
+            // cut delivers the held images one after another), so the next one fits its peak
+            // against the room left now, with this raster counted.
+            self.ledger += held;
+            self.images += held;
             self.image_counts.0 += 1;
         } else {
             let cost = RULE_COST * count_rules(&body);
@@ -802,32 +834,79 @@ impl Header {
         }
     }
 
-    /// Heap the image costs at its peak at 1/`div`, with `encoded` bytes: the raster's
-    /// (`IMAGE_PIXEL` per output pixel), or the decode's with the encoded bytes if that is more
-    /// (a progressive JPEG without chroma subsampling, a WebP with alpha or decoded whole, a
-    /// 16-bit PNG at full size, an interlaced PNG or a GIF shrunk from its whole frame).
-    fn cost(&self, encoded: usize, div: u32) -> usize {
-        let px = usize::try_from(self.pixels_at(div)).unwrap_or(usize::MAX);
+    /// Heap the image needs at its peak while it is decoded at 1/`div`, with `encoded` bytes:
+    /// the raster's (`IMAGE_PIXEL` per output pixel), or the decode's with the encoded bytes if
+    /// that is more (a progressive JPEG without chroma subsampling, a WebP with alpha or
+    /// decoded whole, a 16-bit PNG at full size, an interlaced PNG or a GIF shrunk from its
+    /// whole frame). An image fits at a scale if this is within the room.
+    fn peak(&self, encoded: usize, div: u32) -> usize {
         let peak = match self {
             Header::Jpeg(h) => h.decode_peak(div),
             Header::Webp(h) => h.decode_peak(div),
             Header::Png(h) => h.decode_peak(div),
             Header::Gif(h) => h.decode_peak(div),
         };
-        IMAGE_PIXEL
-            .saturating_mul(px)
-            .max(encoded.saturating_add(peak))
+        self.held(div).max(encoded.saturating_add(peak))
+    }
+
+    /// Heap the image keeps once decoded, for the page's life: `IMAGE_PIXEL` per output pixel.
+    /// The encoded body and the decoder's buffers are gone by then.
+    fn held(&self, div: u32) -> usize {
+        let px = usize::try_from(self.pixels_at(div)).unwrap_or(usize::MAX);
+        IMAGE_PIXEL.saturating_mul(px)
     }
 }
 
-/// What an image delivered at its smallest scale under the pixel cap costs, ignoring the room
-/// left: the cut's reserve for the images it holds.
-pub(crate) fn image_cost(bytes: &[u8], limits: &Limits) -> Option<usize> {
+/// What an image delivered at its smallest scale under the pixel cap needs, ignoring the room
+/// left, as `(peak, held)`: the cut's reserve for the images it holds.
+pub(crate) fn image_cost(bytes: &[u8], limits: &Limits) -> Option<(usize, usize)> {
     let header = Header::read(bytes, limits)?;
     let div = (SCALES.into_iter())
         .find(|&d| header.held_pixels(d) <= limits.image_pixels)
         .unwrap_or(8);
-    Some(header.cost(bytes.len(), div))
+    Some((header.peak(bytes.len(), div), header.held(div)))
+}
+
+/// An image's `(peak, held)` bytes at 1/`div`, for tests.
+#[cfg(test)]
+pub(crate) fn image_figures(bytes: &[u8], limits: &Limits, div: u32) -> Option<(usize, usize)> {
+    let header = Header::read(bytes, limits)?;
+    Some((header.peak(bytes.len(), div), header.held(div)))
+}
+
+/// The room the cut keeps for held images, given their `(peak, held)`: decodes run one at a
+/// time, so all the rasters they leave and the largest excess of a peak over its raster.
+/// Saturating: a cost can be `usize::MAX` (a WebP canvas past the range).
+pub(crate) fn held_reserve(costs: impl IntoIterator<Item = (usize, usize)>) -> usize {
+    let (mut held, mut excess) = (0usize, 0usize);
+    for (peak, raster) in costs {
+        held = held.saturating_add(raster);
+        excess = excess.max(peak.saturating_sub(raster));
+    }
+    held.saturating_add(excess)
+}
+
+/// A decode as the tests see it: the bytes it really held at its peak (the encoded body
+/// included), the peak it was planned with, and the room that peak was checked against.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Decode {
+    /// Which picture, for the failure message only.
+    #[allow(dead_code)]
+    pub kind: &'static str,
+    #[allow(dead_code)]
+    pub natural: (u32, u32),
+    #[allow(dead_code)]
+    pub div: u32,
+    pub actual: usize,
+    pub peak: usize,
+    pub room: usize,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The decodes of this thread, for tests of their real peaks (`testalloc`).
+    pub(crate) static DECODES: std::cell::RefCell<Vec<Decode>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// The divisors, largest picture first.
@@ -838,7 +917,7 @@ const SCALES: [u32; 4] = [1, 2, 4, 8];
 /// photo passes.
 pub(crate) const SCALED_SOURCE_PIXELS: u64 = 16 << 20;
 
-/// How an image is delivered: the divisor and its cost, or `None` for a placeholder.
+/// How an image is delivered: the divisor and its peak, or `None` for a placeholder.
 #[cfg(test)]
 pub(crate) fn image_plan(
     bytes: &[u8],
@@ -846,17 +925,18 @@ pub(crate) fn image_plan(
     room: usize,
     panel_width: u16,
 ) -> Option<(u32, usize)> {
-    plan(bytes, limits, room, panel_width).map(|(_, div, cost)| (div, cost))
+    plan(bytes, limits, room, panel_width).map(|(_, div, peak, _)| (div, peak))
 }
 
-/// How an image is delivered: its header, the divisor and its cost, or `None` for a
-/// placeholder (over `image_bytes`, over `SCALED_SOURCE_PIXELS`, or fitting at no scale).
+/// How an image is delivered: its header, the divisor, its peak (what must fit the room) and
+/// its held bytes (what is charged after), or `None` for a placeholder (over `image_bytes`,
+/// over `SCALED_SOURCE_PIXELS`, or fitting at no scale).
 fn plan(
     bytes: &[u8],
     limits: &Limits,
     room: usize,
     panel_width: u16,
-) -> Option<(Header, u32, usize)> {
+) -> Option<(Header, u32, usize, usize)> {
     if bytes.len() > limits.image_bytes {
         return None;
     }
@@ -865,13 +945,15 @@ fn plan(
         return None;
     }
     let fits = |div: u32| -> Option<usize> {
-        let cost = header.cost(bytes.len(), div);
-        (header.held_pixels(div) <= limits.image_pixels && cost <= room).then_some(cost)
+        let peak = header.peak(bytes.len(), div);
+        (header.held_pixels(div) <= limits.image_pixels && peak <= room).then_some(peak)
     };
-    pick_scale(fits, |d| header.scaled(d).0, panel_width).map(|(div, cost)| (header, div, cost))
+    pick_scale(fits, |d| header.scaled(d).0, panel_width)
+        .map(|(div, peak)| (header.held(div), div, peak))
+        .map(|(held, div, peak)| (header, div, peak, held))
 }
 
-/// The scale of an image, given whether it `fits` at each divisor (its cost) and its `width`
+/// The scale of an image, given whether it `fits` at each divisor (its peak) and its `width`
 /// there: full size if it fits; else the largest of 1/2, 1/4 and 1/8 that fits, but no larger
 /// than a `panel_width`-wide display needs.
 fn pick_scale(
