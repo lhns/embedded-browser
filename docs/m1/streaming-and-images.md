@@ -546,7 +546,7 @@ Decodes are sequential: `deliver` decodes on the DOM thread, and the first cut d
 
 - **First cut:** the room kept for held images is the sum of their held bytes plus the largest single excess of a peak over its raster, at most the image reserve (`held_reserve`).
 - **Bodies still waiting:** while the cut delivers the held images, the encoded bytes of those not yet delivered are alive but off the ledger (the cut reassigns it). `held_waiting` takes them off the room of each decode.
-- **Measured:** TODO(heap-cap) gate rows, flash and speed.
+- **heap-cap** (wasm32, P4 config, caps 12 / 18 MB; before is main `9f2e5e8`): `heap-cap-photo` 5 + 12 shown + grey to 6 + 11 (engine 9.21 MB both), `heap-cap-webp` 5 + 17 to 6 + 16 (8.66 to 8.79 MB); S3 column 1.55 to 1.65 MB on `heap-cap-webp`, every other row identical. The image that now fits is one the old lifelong peak had left no room for.
 
 ## Reproduce
 
