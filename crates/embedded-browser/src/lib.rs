@@ -379,8 +379,9 @@ pub struct Limits {
     pub subresources: usize,
     /// DOM nodes. The parse stops at this many and the page is cut short.
     pub dom_nodes: usize,
-    /// Estimated engine heap of one page, in bytes: the 12 MB engine heap minus the ledger's
-    /// fixed 2.0 MB, minus 1 MB for page shapes the fit has not seen. The parse stops when the
+    /// Estimated engine heap of one page, in bytes, its paint included: the 12 MB engine heap
+    /// minus 3 MB for the document's fixed part (0.42 MB measured, ADR 0030) and for parse peaks
+    /// and page shapes the fit has not seen. The parse stops when the
     /// parsed and styled tree would pass it; once styled, the page is cut where its layout
     /// (what is shown, what makes a box, text, CSS rules) plus a reserve for images would pass
     /// it. Later stylesheets and images over it are dropped. See docs/m1/truncate.md.

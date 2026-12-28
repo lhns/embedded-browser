@@ -3,8 +3,10 @@ use blitz_dom::{BaseDocument, CopyStyleGetters, Node, NodeData, NodeId};
 use style::values::specified::box_::{DisplayInside, DisplayOutside};
 
 // Weights, wasm32 bytes, each the smallest linear bound at or above the measured heap of the fit
-// pages, rounded up (docs/m1/truncate.md, "Style, then cut"). The fixed part (about 2 MB: UA
-// sheet, Stylo globals, raster scratch) is outside `Limits::page_heap`.
+// pages, rounded up (docs/m1/truncate.md, "Style, then cut"). Outside `Limits::page_heap`: the
+// document's fixed part and the renderer's band buffers (0.42 MB measured, `DOC_FIXED`); what the
+// renderer keeps per page (glyphs, image copies) and its paint peak are inside (ADR 0030,
+// amendment 2026-12-28).
 
 /// Per CSS rule, inline or linked.
 pub(crate) const RULE_COST: usize = 790;

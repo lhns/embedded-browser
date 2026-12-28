@@ -315,6 +315,10 @@ GEN["fv-set64k"] = page("<style>input{display:block}</style>",
                         "setTimeout(function(){f.value='x'.repeat(65536)},50)")
 GEN["fv-fields400"] = page("", "for(var i=0;i<400;i++){var f=document.createElement('input');"
                            "f.value='x'.repeat(4096);c.appendChild(f)}")
+# Eight script-made fields of 16 KB: on 2026-12-08 their paint peaked at 17.5 MB against 8.6 MB
+# held (eng-defect-paint-scratch); the long-line and field weights since cover it.
+GEN["fv-eight16k"] = page("", "for(var i=0;i<8;i++){var f=document.createElement('input');"
+                          "f.value='x'.repeat(16384);c.appendChild(f)}")
 # The write bound's holes from the #151 review (`wh-`): text written while hidden and then
 # shown, connected text moved into another block, a removal of hidden and nested text before
 # a write, and a fragment's text nodes joining into one line.
