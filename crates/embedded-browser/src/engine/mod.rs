@@ -305,12 +305,16 @@ pub(crate) struct Engine {
     image_counts: (usize, usize),
     /// For a parsed page: where to cut it once styled.
     cut: Option<PageCut>,
-    /// Images that arrived before the cut, delivered after it.
+    /// Images held while the batch is open (`image_batch`), delivered together when it closes.
     /// Their bytes are the engine's, not the page's, until then (`Measured::held`).
     held: Vec<(String, Box<dyn NetHandler>, Response, measured::Guard)>,
-    /// Encoded bytes of the held images still waiting in the first cut's drain: alive while
-    /// each one decodes, but off the ledger (the cut reassigns it). 0 outside the drain.
+    /// Encoded bytes of the held images not delivered yet: alive, off the ledger, and taken
+    /// off every other room.
     held_waiting: usize,
+    /// The page's first images are held for a joint plan (`close_image_batch`): from the
+    /// document's start until it was cut once and every request so far answered, or
+    /// `CUT_WAIT_MS` passed. Paint does not wait for it.
+    image_batch: bool,
     /// Restyle/relayout needed.
     dirty: bool,
     /// The document runs animations: the next frame (`FRAME_MS` of clock after `resolved_at`)
@@ -406,6 +410,7 @@ impl Engine {
             cut: None,
             held: Vec::new(),
             held_waiting: 0,
+            image_batch: false,
             dirty: false,
             animating: false,
             resolved_at: 0.0,
@@ -444,6 +449,7 @@ impl Engine {
         // A page held for its first cut is not laid out yet (`fit_page`).
         self.pending.is_empty()
             && self.cut.as_ref().is_none_or(|c| c.styled)
+            && !self.image_batch
             && lock(&self.queue).is_empty()
             && !self.dirty
             && !self.alloc_waiting()
@@ -575,6 +581,10 @@ impl Engine {
             self.stream_event(net, host, id, event);
         }
         delivered |= self.forward_requests(net);
+        if self.image_batch_due() {
+            self.close_image_batch();
+            delivered = true;
+        }
         self.sample_held(net);
         // A rise of what the reading holds beyond what the page made marks the page dirty.
         self.measure();

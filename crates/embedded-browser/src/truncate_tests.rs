@@ -1150,7 +1150,59 @@ fn held_images_still_to_decode_are_alive_while_one_decodes() {
     // delivered): A shrinks to 1/4. (The base is not exact: margins, not figures.)
     let (_, sizes) = held_pair(base + peak + png.len() / 2);
     assert_eq!(sizes[0], (200, 150));
-    // With room for B's bytes too, A keeps 1/2.
-    let (_, sizes) = held_pair(base + peak + png.len() + 100_000);
-    assert_eq!(sizes[0], (400, 300));
+    // With room for A's peak beside B's bytes, and for B's peak beside A's raster, both are
+    // shown at 1/2 (the batch plans them together, `plan_batch`).
+    let (_, held) = image_figures(&png, &Limits::default(), 2).unwrap();
+    let (_, sizes) = held_pair(base + (peak + png.len()).max(held + peak) + 100_000);
+    assert_eq!(sizes, [(400, 300), (400, 300)]);
+}
+
+/// A page that fits, with text and images whose answers come after `rounds` polls of the net,
+/// on a clock that stands at 0 (the batch's wait does not run out).
+fn slow_images(name: &str, late: Vec<(&'static str, u32)>) -> Browser<SlowNet> {
+    let png = crate::image_tests::grey_noise_png(64, 48);
+    let url = site(
+        name,
+        &[
+            (
+                "index.html",
+                b"<body><p>Some text</p><img src=a.png><img src=b.png>".to_vec(),
+            ),
+            ("a.png", png.clone()),
+            ("b.png", png),
+        ],
+    );
+    let mut b = slow_with(Config::default(), late);
+    b.load(&url);
+    b
+}
+
+#[test]
+fn images_held_for_their_batch_do_not_hold_the_first_paint() {
+    let mut b = slow_images("batch-paint", vec![("a.png", 40), ("b.png", 40)]);
+    for _ in 0..10 {
+        b.tick();
+    }
+    // The text is drawn while the images are still out: the page was cut once at once.
+    let mut fb = vec![0u16; W * H];
+    assert!(!b.render_raw(&mut fb, W).is_empty());
+    assert_eq!(b.engine.image_counts(), (0, 0));
+    assert!(!b.is_idle(), "the batch is open");
+    settle(&mut b);
+    assert_eq!(b.engine.image_counts(), (2, 0));
+}
+
+#[test]
+fn a_hung_image_closes_the_batch_after_the_wait() {
+    let mut b = slow_images("batch-hung", vec![("b.png", u32::MAX)]);
+    for _ in 0..20 {
+        b.tick();
+    }
+    // a.png is in and held: the batch waits for b.png.
+    assert_eq!(b.engine.image_counts(), (0, 0));
+    assert!(b.engine.held_by_the_engine() > 0);
+    b.engine.set_clock(2_000.0);
+    b.tick();
+    assert_eq!(b.engine.image_counts(), (1, 0));
+    assert_eq!(b.engine.held_by_the_engine(), 0);
 }

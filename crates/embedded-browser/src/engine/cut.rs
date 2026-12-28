@@ -2,9 +2,9 @@
 
 use blitz_dom::BaseDocument;
 
-use super::Engine;
 use super::damage::Bounds;
 use super::measured::PageBudget;
+use super::{Engine, lock};
 use crate::cost;
 use crate::dom::{self};
 use crate::phase::{Phase, timed};
@@ -295,15 +295,40 @@ impl Engine {
         st.frees += 1;
         if first {
             cut.styled = true;
-            let held = std::mem::take(&mut self.held);
-            self.held_waiting = held.iter().map(|(_, _, r, _)| r.body.len()).sum();
-            for (url, handler, response, guard) in held {
-                self.held_waiting -= response.body.len();
-                self.deliver(&url, handler, Ok(response));
-                drop(guard);
+            if idle || now - since >= CUT_WAIT_MS {
+                self.close_image_batch();
             }
         }
         true
+    }
+
+    /// Whether the image batch is open and due to close: the page was cut once, and every
+    /// request made so far has answered or `CUT_WAIT_MS` passed since the first cut check.
+    pub(super) fn image_batch_due(&self) -> bool {
+        let Some(cut) = self.cut.as_ref().filter(|c| self.image_batch && c.styled) else {
+            return false;
+        };
+        let idle = self.pending.is_empty() && lock(&self.queue).is_empty();
+        idle || cut.since.is_some_and(|s| self.now_ms() - s >= CUT_WAIT_MS)
+    }
+
+    /// Deliver the images held so far, their scales planned together within the room
+    /// (`plan_batch`): greedy in arrival order, one photo could take the room and grey the rest.
+    /// Images that arrive later are greedy.
+    pub(super) fn close_image_batch(&mut self) {
+        self.image_batch = false;
+        let held = std::mem::take(&mut self.held);
+        // The plan counts the bodies still waiting itself.
+        let limits = &self.config.limits;
+        let room =
+            (limits.page_heap).saturating_sub(self.ledger + self.css_reserve + self.js_held());
+        let bodies: Vec<&[u8]> = held.iter().map(|(_, _, r, _)| &r.body[..]).collect();
+        let plan = super::load::plan_batch(&bodies, limits, room, self.config.width);
+        for ((url, handler, response, guard), div) in held.into_iter().zip(plan) {
+            self.held_waiting -= response.body.len();
+            self.deliver_as(&url, handler, Ok(response), Some(div));
+            drop(guard);
+        }
     }
 }
 

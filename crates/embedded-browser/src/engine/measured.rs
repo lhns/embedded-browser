@@ -379,12 +379,13 @@ impl Engine {
         };
         // The first cut holds room back for what is still to come, so text wins: the image
         // reserve, and what is left of the stylesheet reserve. With every subresource in, only
-        // the held images need room, up to the image reserve.
+        // the held images need room, up to the image reserve. So does a later check while the
+        // image batch is still open (`image_batch`).
         let idle = self.pending.is_empty() && lock(&self.queue).is_empty();
         if idle {
             self.css_reserve = 0;
         }
-        let reserve = if !first {
+        let reserve = if !first && !self.image_batch {
             self.css_reserve
         } else if idle {
             let held = held_reserve(

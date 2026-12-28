@@ -200,6 +200,7 @@ impl Engine {
         }
         lock(&self.queue).clear();
         self.held.clear();
+        (self.held_waiting, self.image_batch) = (0, false);
         self.cut = None;
         // The measured check counts the new page's bytes from here, with the old page gone.
         drop(js);
@@ -345,6 +346,18 @@ impl Engine {
         handler: Box<dyn NetHandler>,
         result: Result<Response, NetError>,
     ) {
+        self.deliver_as(url, handler, result, None);
+    }
+
+    /// `deliver`, with an image's scale decided by the caller if `forced` is set: the divisor,
+    /// or `None` for the placeholder (the cut's joint plan for the held images, `plan_batch`).
+    pub(super) fn deliver_as(
+        &mut self,
+        url: &str,
+        handler: Box<dyn NetHandler>,
+        result: Result<Response, NetError>,
+        forced: Option<Option<u32>>,
+    ) {
         // Its bytes are in flight until the page's own terms count them.
         self.measured.active = true;
         let limits = &self.config.limits;
@@ -362,8 +375,9 @@ impl Engine {
         #[cfg(feature = "svg")]
         if !is_image(&body) {
             use crate::svg_check::{File, file, file_limits};
-            let room =
-                (limits.page_heap).saturating_sub(self.ledger + self.css_reserve + self.js_held());
+            let room = (limits.page_heap).saturating_sub(
+                self.ledger + self.held_waiting + self.css_reserve + self.js_held(),
+            );
             match file(body, limits, room) {
                 File::NotSvg(b) => body = b,
                 File::Refused => {
@@ -392,14 +406,14 @@ impl Engine {
             }
         }
 
-        if is_image(&body) && self.cut.as_ref().is_some_and(|c| !c.styled) {
-            // The cut decides how much is left for images: hold them until then. Their
-            // encoded bytes are live meanwhile.
-            if self.ledger + body.len() > limits.page_heap {
+        if is_image(&body) && self.image_batch {
+            // Held until the batch closes (`close_image_batch`): the cut decides how much is
+            // left for images, and the batch shares it. Their encoded bytes are live meanwhile.
+            if self.ledger + self.held_waiting + body.len() > limits.page_heap {
                 self.image_counts.1 += 1;
                 return handler.bytes(response.url, Bytes::from(placeholder_image()));
             }
-            self.ledger += body.len();
+            self.held_waiting += body.len();
             let guard = self.measured.held.hold(body.len());
             self.held.push((
                 url.to_owned(),
@@ -408,12 +422,20 @@ impl Engine {
                 guard,
             ));
         } else if is_image(&body) {
-            // The held images still waiting in the cut's drain are alive too (`held_waiting`).
-            let room = (limits.page_heap).saturating_sub(
-                self.ledger + self.css_reserve + self.js_held() + self.held_waiting,
-            );
-            let Some((header, div, _peak, held)) = plan(&body, limits, room, self.config.width)
-            else {
+            let planned = match forced {
+                Some(div) => div.and_then(|div| {
+                    let header = Header::read(&body, limits)?;
+                    Some((header, div, 0, header.held(div)))
+                }),
+                None => {
+                    // Held images' bodies are alive too (`held_waiting`).
+                    let room = (limits.page_heap).saturating_sub(
+                        self.ledger + self.css_reserve + self.js_held() + self.held_waiting,
+                    );
+                    plan(&body, limits, room, self.config.width)
+                }
+            };
+            let Some((header, div, _peak, held)) = planned else {
                 self.image_counts.1 += 1;
                 return handler.bytes(response.url, Bytes::from(placeholder_image()));
             };
@@ -451,7 +473,7 @@ impl Engine {
         } else {
             let cost = RULE_COST * count_rules(&body);
             if body.len() > limits.subresource_bytes
-                || self.ledger + self.js_held() + cost > limits.page_heap
+                || self.ledger + self.held_waiting + self.js_held() + cost > limits.page_heap
             {
                 handler.error(response.url, "over the subresource size limit".into());
             } else {
@@ -462,8 +484,9 @@ impl Engine {
                 // Blitz, within the room left.
                 #[cfg(feature = "svg")]
                 {
-                    let room = (limits.page_heap)
-                        .saturating_sub(self.ledger + self.css_reserve + self.js_held());
+                    let room = (limits.page_heap).saturating_sub(
+                        self.ledger + self.held_waiting + self.css_reserve + self.js_held(),
+                    );
                     let svg = crate::svg_check::file_limits(room, limits, None);
                     blitz_dom::util::with_svg_limits(svg, || {
                         handler.bytes(response.url, Bytes::from(body))
@@ -564,6 +587,7 @@ impl Engine {
         self.images = 0;
         self.image_counts = (0, 0);
         self.css_reserve = reserve;
+        self.image_batch = true;
         // Scripts may run here (docs/js/j2-design.md, section 0). A parse that stopped before
         // a `<script` runs none: the rest of the bytes are scanned while they are in memory.
         // A body cut by the download counts as a dropped script: the rest is not known.
@@ -611,6 +635,7 @@ impl Engine {
         self.rules = 0;
         self.images = 0;
         self.image_counts = (0, 0);
+        self.image_batch = false;
         self.install(url, doc);
     }
 
@@ -903,6 +928,109 @@ fn plan(
     pick_scale(fits, |d| header.scaled(d).0, panel_width)
         .map(|(div, peak)| (header.held(div), div, peak))
         .map(|(held, div, peak)| (header, div, peak, held))
+}
+
+/// What an image costs at one divisor.
+struct Choice {
+    div: u32,
+    peak: usize,
+    held: usize,
+}
+
+/// The scales `plan` allows an image, least detailed first: under the caps, within the pixel
+/// cap, and full size or no more detail than the panel needs (`pick_scale`'s rule).
+fn choices(bytes: &[u8], limits: &Limits, panel_width: u16) -> Vec<Choice> {
+    if bytes.len() > limits.image_bytes {
+        return Vec::new();
+    }
+    let Some(header) = Header::read(bytes, limits) else {
+        return Vec::new();
+    };
+    if header.source_pixels() > SCALED_SOURCE_PIXELS {
+        return Vec::new();
+    }
+    let needed = SCALES[1..]
+        .iter()
+        .copied()
+        .rfind(|&d| header.scaled(d).0 >= u32::from(panel_width))
+        .unwrap_or(1);
+    (SCALES.into_iter().rev())
+        .filter(|&d| d == 1 || d >= needed)
+        .filter(|&d| header.held_pixels(d) <= limits.image_pixels)
+        .map(|div| Choice {
+            div,
+            peak: header.peak(bytes.len(), div),
+            held: header.held(div),
+        })
+        .collect()
+}
+
+/// The scales of the images held until the first cut, planned together within `room`, or
+/// `None` for a placeholder. Greedy in page order let one photo take the room and grey the
+/// rest. Every image first gets its cheapest scale, in order, while the whole still fits; then
+/// each in turn moves to the next sharper scale that fits, round after round, so the room is
+/// shared level by level and earlier images win ties. A single image ends where `plan` puts it.
+///
+/// An assignment fits if, for each shown image, the rasters of the shown ones before it, its
+/// peak and the encoded bodies of all those after it (still waiting) are within `room`: the
+/// decodes run one after another.
+pub(crate) fn plan_batch(
+    bodies: &[&[u8]],
+    limits: &Limits,
+    room: usize,
+    panel_width: u16,
+) -> Vec<Option<u32>> {
+    let options: Vec<Vec<Choice>> = (bodies.iter())
+        .map(|b| choices(b, limits, panel_width))
+        .collect();
+    let mut after = vec![0usize; bodies.len()];
+    for k in (0..bodies.len().saturating_sub(1)).rev() {
+        after[k] = after[k + 1].saturating_add(bodies[k + 1].len());
+    }
+    let fits = |pick: &[Option<usize>]| {
+        let mut held = 0usize;
+        for (k, c) in pick.iter().enumerate() {
+            let Some(c) = c.map(|c| &options[k][c]) else {
+                continue;
+            };
+            if held.saturating_add(c.peak).saturating_add(after[k]) > room {
+                return false;
+            }
+            held = held.saturating_add(c.held);
+        }
+        true
+    };
+    let mut pick: Vec<Option<usize>> = vec![None; bodies.len()];
+    for k in 0..bodies.len() {
+        let mut order: Vec<usize> = (0..options[k].len()).collect();
+        // Ties go to the less detailed (stable sort, least detailed first).
+        order.sort_by_key(|&c| options[k][c].peak);
+        pick[k] = order.into_iter().find(|&c| {
+            pick[k] = Some(c);
+            fits(&pick)
+        });
+    }
+    loop {
+        let mut moved = false;
+        for k in 0..bodies.len() {
+            let Some(at) = pick[k] else { continue };
+            for c in at + 1..options[k].len() {
+                pick[k] = Some(c);
+                if fits(&pick) {
+                    moved = true;
+                    break;
+                }
+                pick[k] = Some(at);
+            }
+        }
+        if !moved {
+            return pick
+                .iter()
+                .zip(&options)
+                .map(|(c, o)| c.map(|c| o[c].div))
+                .collect();
+        }
+    }
 }
 
 /// The scale of an image, given whether it `fits` at each divisor (its peak) and its `width`

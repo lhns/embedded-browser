@@ -376,7 +376,7 @@ Roadmap node `eng-image-b1b-scaled-decode`. JPEGs that would be a grey placehold
 
 - **Rule:** a JPEG that fits at full size (pixel cap, encoded cap, ledger room) is decoded in full, byte for byte as in B1a: goldens unchanged. Otherwise the largest of 1/2, 1/4 and 1/8 whose output is under `image_pixels` and whose cost fits the room; then no larger than the panel needs, that is the largest divisor whose width is still at least `Config::width` (the CSS box is unknown in `deliver`), when that is smaller. None fits: the placeholder.
 - **Charge** from the header, as in B1a, at the scaled size: the larger of the raster (8 B per output pixel) and the encoded bytes plus the decode peak (planes 64 B per block over div squared, the output, and its RGBA expansion); a progressive frame's coefficients (128 B per block, about 3 B per source pixel) are charged at every scale. The cut's reserve for held images uses the smallest scale under the pixel cap.
-- **Greedy:** each image takes the largest scale that fits what the earlier ones left, so the order on the page matters. A 2400 x 1600 photo at 1/2 (0.96 MP) costs 7.7 MB and leaves nothing; a page of several such photos shows the first at 1/2 and the rest smaller or grey.
+- **Greedy** (a page's first images share the room since: "Fair share between images (2026-12-28)"): each image takes the largest scale that fits what the earlier ones left, so the order on the page matters. A 2400 x 1600 photo at 1/2 (0.96 MP) costs 7.7 MB and leaves nothing; a page of several such photos shows the first at 1/2 and the rest smaller or grey.
 - **heap-cap** (wasm32, P4 config, cap 12 MB; before is main `f83159a`):
 
 | row | before: shown + grey, peak | after: shown + grey, peak |
@@ -547,6 +547,22 @@ Decodes are sequential: `deliver` decodes on the DOM thread, and the first cut d
 - **First cut:** the room kept for held images is the sum of their held bytes plus the largest single excess of a peak over its raster, at most the image reserve (`held_reserve`).
 - **Bodies still waiting:** while the cut delivers the held images, the encoded bytes of those not yet delivered are alive but off the ledger (the cut reassigns it). `held_waiting` takes them off the room of each decode.
 - **heap-cap** (wasm32, P4 config, caps 12 / 18 MB; before is main `9f2e5e8`): `heap-cap-photo` 5 + 12 shown + grey to 6 + 11 (engine 9.21 MB both), `heap-cap-webp` 5 + 17 to 6 + 16 (8.66 to 8.79 MB); S3 column 1.55 to 1.65 MB on `heap-cap-webp`, every other row identical. The image that now fits is one the old lifelong peak had left no room for.
+
+## Fair share between images (2026-12-28)
+
+Roadmap node `eng-image-fair-share`. Greedy order let one photo take the room and grey the later images: heap-cap-photo (a 1000 x 1000 JPEG, two 800 x 500 PNGs and 14 JPEGs of 640 x 360) showed TODO(before) and left the rest grey.
+
+- **The batch.** A page's first images are held and planned together. The batch closes once the page was cut once and every request made so far has answered, or after `CUT_WAIT_MS` (2 s) since the first cut check, whichever comes first. Before, images were held only on pages that the first cut waits for (pages that lose content); on a page that fits, the first cut ran before any image arrived, and every image was greedy.
+- **Paint does not wait.** The first cut, layout and paint run as before; held images are drawn when the batch closes. On a slow network a page's images can appear up to 2 s later than before (one that answers after the batch closed is greedy, as before).
+- **The plan, by levels** (`plan_batch`, `engine/load.rs`):
+  - each image may take 1/8, 1/4, 1/2 or full size, under `plan`'s rules (caps, pixel cap, no more detail than the panel needs);
+  - every image first gets its cheapest scale by peak, in page order, while the whole still fits; one that fits at no scale gets the placeholder;
+  - then, round after round, each image in page order moves to its next sharper scale that still fits.
+
+  Equal images end at most one scale apart.
+- **Fit.** For each shown image, the rasters of the shown ones before it, its own peak and the encoded bodies of every later image (still waiting) must be within the room. Decodes run one after another, so this is the exact need.
+- **Unchanged:** images requested after the batch closed (scripts, lazy loading, responsive re-selection) are greedy; a single image gets the scale `plan` gives it for every room (test `a_single_held_image_is_planned_as_alone`).
+- **heap-cap:** TODO(after).
 
 ## Reproduce
 
