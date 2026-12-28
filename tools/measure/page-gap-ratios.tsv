@@ -33,6 +33,7 @@ desktop-smoke.html	1.144	ok	ok
 effects.html	1.032	ok	ok
 esphome-v1	1.223	ok	ok
 form.html	0.996	ok	under
+fv-eight16k.html	1.105	ok	ok
 fv-fields400.html	1.755	REFUSED	ok
 fv-placeholder64k.html	1.071	ok	ok
 fv-set64k.html	1.083	ok	ok

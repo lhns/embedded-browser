@@ -282,7 +282,7 @@ Three passes each claimed "never below the bytes" and were refuted by new shapes
 ### What it does not close
 
 - **One step.** The bytes are seen once a step has made them. A 64 KB text field value (not charged by the estimate then; it is [since](#text-fields-and-the-write-bounds-holes-2026-12-08)) holds 5.3 MB after its layout and 5.0 MB more after its first paint, charged 0.12 MB (wasm32, `measure page-gap`): the check cuts it after the layout, before the paint, but the layout must still fit the 1 MB margin outside `page_heap`. A 256 KB value would be about 21 MB in one layout.
-- **Paint's passing peak (open).** Painting a band does not cull inside a line, and its buffers are freed after the band: eight script-made fields of 16 KB each held 8.6 MB after their paint but peaked at 17.5 MB inside one render (wasm32). No reading before or after the render sees that peak. Not fixed here.
+- **Paint's passing peak (covered).** Painting a band does not cull inside a line, and its buffers are freed after the band: eight script-made fields of 16 KB each held 8.6 MB after their paint but peaked at 17.5 MB inside one render (wasm32). No reading before or after the render sees that peak. Covered since (2026-12-28, ADR 0030 amendment): the long-line and text-field weights charge 7.61 MB against a page peak of 5.37 MB, and the render peaks 17 KB above its start and end; page-gap shape `fv-eight16k`.
 - Bytes other tasks allocate (Wi-Fi, TLS) count as the page's on the device: the measured check may cut a page a little earlier there than on the host.
 
 ### Shown
