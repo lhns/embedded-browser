@@ -2981,6 +2981,32 @@ fn real_decode_peaks_stay_within_their_planned_peak_and_room() {
         ),
         encode_gif(300, 200, [0, 0, 300, 200], false),
         encode_gif(300, 200, [20, 10, 100, 80], true),
+        // 16-bit RGBA at full size: the 16-bit buffer and the RGBA8 copy at once.
+        encode_png(
+            200,
+            150,
+            png::ColorType::Rgba,
+            png::BitDepth::Sixteen,
+            &noise(200 * 150 * 8, 11),
+        ),
+        // Adam7 interlaced: Blitz's whole decode at full size, the whole frame when shrunk.
+        adam7_png(400, 300, &noise(400 * 300 * 4, 12)),
+        // With iCCP: decoded by us even at full size.
+        png_with_chunks(
+            320,
+            200,
+            &[(
+                b"iCCP",
+                [
+                    b"icc\0\0".to_vec(),
+                    miniz_oxide::deflate::compress_to_vec_zlib(&noise(8 << 10, 13), 6),
+                ]
+                .concat(),
+            )],
+        ),
+        // Wide GIFs: the decoder's 8 B per frame column.
+        encode_gif(3000, 40, [0, 0, 3000, 40], false),
+        encode_gif(2400, 60, [100, 0, 2000, 60], true),
         // A 300 x 250 RGB PNG as `bigpage` has: Blitz's whole decode.
         encode_png(
             300,
