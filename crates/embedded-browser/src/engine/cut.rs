@@ -313,7 +313,7 @@ impl Engine {
     /// cut left even at their cheapest choice (beside the bodies kept before them, in request
     /// order) get the placeholder now, and their bodies go, instead of waiting for the batch.
     fn drop_held_over_room(&mut self) {
-        let limits = &self.config.limits;
+        let limits = self.config.limits.clone();
         let room = (limits.page_heap).saturating_sub(
             self.ledger + self.css_reserve + self.js_held() + self.measured.held_elsewhere(),
         );
@@ -321,7 +321,7 @@ impl Engine {
         held.sort_by_key(|h| h.4);
         let mut kept = 0usize;
         for h in held {
-            let cheapest = super::load::cheapest_peak(&h.2.body, limits, self.config.width);
+            let cheapest = super::load::cheapest_peak(&h.2.body, &limits, self.config.width);
             if cheapest.is_some_and(|peak| kept.saturating_add(peak) <= room) {
                 kept += h.2.body.len();
                 self.held.push(h);

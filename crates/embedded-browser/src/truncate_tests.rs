@@ -1338,7 +1338,8 @@ fn ten_thousand_data_images_plan_with_bounded_work() {
     }
     let url = site("batch-10k", &[("index.html", html.into_bytes())]);
     use crate::engine::load::{FITS, PLANNED};
-    (PLANNED.with(|p| p.set(0)), FITS.with(|f| f.set(0)));
+    PLANNED.with(|p| p.set(0));
+    FITS.with(|f| f.set(0));
     let mut b = slow_with(Config::default(), vec![]);
     b.load(&url);
     settle(&mut b);
@@ -1408,10 +1409,11 @@ fn held_bodies_count_in_the_cut_within_the_image_reserve() {
 
 #[test]
 fn held_images_over_the_room_the_first_cut_left_are_dropped_at_once() {
-    // A page that fits, with little room left beside its text, and four held pictures whose
-    // bodies (about 0.5 MB each) do not all fit it; the fifth is out, so the batch stays open.
+    // A page that fits, with little room left beside its text, and four pictures whose bodies
+    // (about 0.5 MB each) do not all fit it, held before the first cut (it waits for the head's
+    // stylesheet); the fifth is out, so the batch stays open after the cut.
     let png = crate::image_tests::grey_noise_png(800, 600);
-    let text = paragraphs("", 0, 1500).replacen(
+    let text = paragraphs("<link rel=stylesheet href=h.css>", 0, 1500).replacen(
         "<body>",
         "<body><img src=a.png><img src=b.png><img src=c.png><img src=d.png><img src=e.png>",
         1,
@@ -1421,6 +1423,7 @@ fn held_images_over_the_room_the_first_cut_left_are_dropped_at_once() {
             name,
             &[
                 ("index.html", text.clone().into_bytes()),
+                ("h.css", b"p{color:#333}".to_vec()),
                 ("a.png", png.clone()),
                 ("b.png", png.clone()),
                 ("c.png", png.clone()),
@@ -1429,20 +1432,23 @@ fn held_images_over_the_room_the_first_cut_left_are_dropped_at_once() {
             ],
         )
     };
-    // The ledger after the cut, measured on the same page with every picture out.
-    let mut probe = slow_with(Config::default(), vec![("png", u32::MAX)]);
-    probe.load(&files("held-drop-probe"));
-    for _ in 0..20 {
-        probe.tick();
-    }
+    // The ledger after the first cut, measured on the same page under a large budget.
+    let run = |name: &str, heap: usize| {
+        let mut config = Config::default();
+        config.limits.page_heap = heap;
+        let mut b = slow_with(config, vec![("e.png", u32::MAX), ("h.css", 5)]);
+        b.load(&files(name));
+        for _ in 0..20 {
+            b.tick();
+        }
+        b
+    };
+    let probe = run("held-drop-probe", 64 << 20);
+    assert_eq!(probe.engine.held_by_the_engine(), 4 * png.len());
     let ledger = probe.engine.ledger();
-    let mut config = Config::default();
-    config.limits.page_heap = ledger + (3 << 20) / 2;
-    let mut b = slow_with(config, vec![("e.png", u32::MAX)]);
-    b.load(&files("held-drop"));
-    for _ in 0..20 {
-        b.tick();
-    }
+    // The first cut keeps the image reserve (1 MB) back while a picture is out, so the page
+    // still fits at once; the room left for pictures is then about 2.5 MB.
+    let mut b = run("held-drop", ledger + (5 << 20) / 2);
     // Some went grey at the cut, their bodies freed; the rest wait for the batch.
     let (shown, grey) = b.engine.image_counts();
     assert_eq!(shown, 0);
