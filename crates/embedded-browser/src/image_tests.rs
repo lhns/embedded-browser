@@ -203,15 +203,16 @@ fn jpeg_charge_follows_the_decode_peak() {
         (h.width, h.height, h.progressive, h.blocks),
         (64, 32, false, 48)
     );
-    // Below the raster's 8 B per pixel: RGB and its RGBA expansion.
-    assert_eq!(h.decode_peak(1), 7 * 64 * 32);
+    // RGB and its RGBA expansion, and the decoder's own parts.
+    let fixed = jpeg::DECODER_FIXED;
+    assert_eq!(h.decode_peak(1), 7 * 64 * 32 + fixed);
     let h = jpeg::header(&read("jpeg/split-progressive.jpg")).unwrap();
     assert!(h.progressive);
-    assert_eq!(h.decode_peak(1), 48 * 192 + 3 * 64 * 32);
+    assert_eq!(h.decode_peak(1), 48 * 192 + 3 * 64 * 32 + fixed);
     // No chroma subsampling: every coefficient of three full planes, over 8 B per pixel.
     let h = jpeg::header(&read("jpeg/split-444-progressive.jpg")).unwrap();
     assert_eq!(h.blocks, 96);
-    assert_eq!(h.decode_peak(1), 96 * 192 + 3 * 64 * 32);
+    assert_eq!(h.decode_peak(1), 96 * 192 + 3 * 64 * 32 + fixed);
     assert!(h.decode_peak(1) > 8 * 64 * 32);
     // Not a JPEG frame: no header.
     assert_eq!(jpeg::header(b"\xff\xd8\xff\xd9"), None);
@@ -2790,6 +2791,18 @@ fn png_header_bombs_are_refused_before_allocation() {
 
 /// A page of `<img>`s, one per file, with `heap` for the page.
 fn open_imgs(files: &[&[u8]], ext: &str, heap: usize) -> Browser<FileNet> {
+    let mut config = Config::default();
+    config.limits.page_heap = heap;
+    open_imgs_on(files, ext, config, FileNet::default())
+}
+
+/// As `open_imgs`, with a config and a net of the test's.
+fn open_imgs_on<N: crate::net::Net>(
+    files: &[&[u8]],
+    ext: &str,
+    config: Config,
+    net: N,
+) -> Browser<N> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir();
@@ -2804,9 +2817,7 @@ fn open_imgs(files: &[&[u8]], ext: &str, heap: usize) -> Browser<FileNet> {
     }
     let page = dir.join(format!("eb-peak-{}-{n}.html", std::process::id()));
     std::fs::write(&page, html).unwrap();
-    let mut config = Config::default();
-    config.limits.page_heap = heap;
-    let mut b = Browser::new(config, FileNet::default());
+    let mut b = Browser::new(config, net);
     b.load(url::Url::from_file_path(&page).unwrap().as_str());
     for _ in 0..1000 {
         b.tick();
@@ -2821,7 +2832,7 @@ fn open_imgs(files: &[&[u8]], ext: &str, heap: usize) -> Browser<FileNet> {
 }
 
 /// Each `<img>`'s picture size, in document order.
-fn img_sizes(b: &mut Browser<FileNet>) -> Vec<(u32, u32)> {
+fn img_sizes<N: crate::net::Net>(b: &mut Browser<N>) -> Vec<(u32, u32)> {
     let doc = b.engine.doc_mut();
     (doc.tree().iter())
         .filter(|(_, n)| n.data.is_element_with_tag_name(&LocalName::from("img")))
@@ -2899,4 +2910,111 @@ fn the_reserve_for_held_images_is_their_rasters_and_the_largest_excess() {
     assert_eq!(held_reserve([(10, 4), (20, 5), (7, 7)]), 16 + 15);
     // A cost of usize::MAX saturates.
     assert_eq!(held_reserve([(usize::MAX, 0), (9, 9)]), usize::MAX);
+}
+
+/// A `FileNet` that reports `held` bytes of bodies it holds (`Net::held_bytes`).
+struct HoldingNet(FileNet, usize);
+
+impl crate::net::Net for HoldingNet {
+    fn fetch(&mut self, request: crate::net::Request) -> crate::net::ReqId {
+        self.0.fetch(request)
+    }
+
+    fn poll(&mut self) -> Option<(crate::net::ReqId, Result<crate::net::Response, NetError>)> {
+        self.0.poll()
+    }
+
+    fn held_bytes(&self) -> usize {
+        self.1
+    }
+}
+
+#[test]
+fn a_decode_room_leaves_out_the_bodies_the_net_holds() {
+    use crate::engine::load::image_figures;
+    let png = grey_noise_png(800, 600);
+    let (peak, _) = image_figures(&png, &Limits::default(), 2).unwrap();
+    let held = 300_000;
+    let open = |heap: usize| {
+        let mut config = Config::default();
+        config.limits.page_heap = heap;
+        // The net's figure is sampled with the board's reading on.
+        config.heap = Some(crate::scenario_tests::model::hooks());
+        let mut b = open_imgs_on(&[&png], "png", config, HoldingNet(FileNet::default(), held));
+        img_sizes(&mut b)
+    };
+    let base = page_base(&[&png], "png");
+    // Room for the peak at 1/2 only if the net's bodies are left out of it: 1/4.
+    assert_eq!(open(base + peak + held - 1), [(200, 150)]);
+    assert_eq!(open(base + peak + held), [(400, 300)]);
+}
+
+#[test]
+fn real_decode_peaks_stay_within_their_planned_peak_and_room() {
+    use crate::engine::load::DECODES;
+    let read = |name: &str| std::fs::read(file(name)).unwrap();
+    let files: Vec<Vec<u8>> = vec![
+        read("jpeg/split.jpg"),
+        read("jpeg/split-progressive.jpg"),
+        read("jpeg/split-444-progressive.jpg"),
+        read("jpeg/grey.jpg"),
+        read("jpeg/photo-progressive.jpg"),
+        webp_file("split-lossy.webp"),
+        webp_file("split-lossless.webp"),
+        webp_file("split-alpha-lossy.webp"),
+        webp_file("animated.webp"),
+        webp_file("large-lossy.webp"),
+        grey_noise_png(800, 600),
+        encode_png(
+            2000,
+            1500,
+            png::ColorType::Rgb,
+            png::BitDepth::Eight,
+            &big_rgb(2000, 1500),
+        ),
+        encode_png(
+            64,
+            32,
+            png::ColorType::Rgba,
+            png::BitDepth::Eight,
+            &noise(64 * 32 * 4, 3),
+        ),
+        encode_gif(300, 200, [0, 0, 300, 200], false),
+        encode_gif(300, 200, [20, 10, 100, 80], true),
+    ];
+    let refs: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
+    let base = page_base(&refs, "img");
+    // Room enough for most at full size, then tight enough that most shrink.
+    for heap in [64 << 20, base + (6 << 20), base + (2 << 20)] {
+        DECODES.with(|d| d.borrow_mut().clear());
+        let b = open_imgs(&refs, "img", heap);
+        let decodes = DECODES.with(|d| d.borrow().clone());
+        assert!(decodes.len() >= 8, "{heap}: {decodes:?}");
+        let over: Vec<_> = (decodes.iter())
+            .filter(|d| d.actual > d.peak || d.peak > d.room)
+            .collect();
+        assert!(
+            over.is_empty(),
+            "{heap}: real peaks over the planned: {over:#?}"
+        );
+        drop(b);
+    }
+}
+
+#[test]
+fn jpeg_and_webp_outputs_that_cannot_be_allocated_are_errors() {
+    let jpg = std::fs::read(file("jpeg/split.jpg")).unwrap();
+    let h = jpeg::header(&jpg).unwrap();
+    let rgba = 4 * h.width as usize * h.height as usize;
+    // The expansion's exact reserve fails: an error, no abort.
+    crate::testalloc::fail_sizes(rgba, 0, 1);
+    let r = jpeg::decode_scaled(&jpg, &h, 1);
+    crate::testalloc::fail_sizes(0, 0, 0);
+    assert!(r.is_err(), "{:?}", r.map(|r| r.0));
+    let bytes = webp_file("split-lossless.webp");
+    let h = webp::header_within(&bytes, u64::MAX).unwrap();
+    crate::testalloc::fail_sizes(4 * h.pixels() as usize, 0, 1);
+    let r = webp::decode_scaled(&bytes, &h, 1);
+    crate::testalloc::fail_sizes(0, 0, 0);
+    assert!(r.is_err());
 }

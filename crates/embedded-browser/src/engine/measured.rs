@@ -312,6 +312,13 @@ impl Measured {
         self.held.bytes() + self.net_held + self.store_held
     }
 
+    /// Bodies the net and the store hold (as last sampled): alive, not the page's, and off
+    /// the ledger, so a decode's room leaves them out. (The engine's own holder is the held
+    /// images, which `Engine::held_waiting` counts.)
+    pub fn held_elsewhere(&self) -> usize {
+        self.net_held + self.store_held
+    }
+
     /// Bytes outside the page the reading includes.
     pub fn outside(&self) -> usize {
         self.strips + self.keyboard

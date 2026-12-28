@@ -83,11 +83,10 @@ impl Header {
     ///
     /// At 1 (Blitz's decode through `image`): the decoder's output for the whole image, and its
     /// RGBA8 copy unless the output is RGBA8 already. A 16-bit RGBA image holds 12 B per pixel
-    /// (8 and 4), over the raster's 8. The decoder's window (`window`) is left out here, as it
-    /// was before and as JPEG's tables are. It is transient and no longer charged for the page's
-    /// life (only the held raster is), so it could be counted as a peak; that would change which
-    /// small PNGs fit, so it stays out until measured. A PNG with iCCP or text
-    /// is decoded by us at 1 too (`decoded_here`), within the same charge.
+    /// (8 and 4), over the raster's 8. Plus the decoder's window (`window`): transient, and only
+    /// the held raster stays on the ledger, so it costs only the fit; a 64 x 32 icon's decode
+    /// peaked at 62 KB against 16 KB without it (`real_decode_peaks_stay_within_...`). A PNG
+    /// with iCCP or text is decoded by us at 1 too (`decoded_here`), within the same charge.
     ///
     /// Smaller (ours): the RGBA output, the filter's sums (16 B per output column), one output
     /// row of ours and the decoder's window; an interlaced image adds its whole frame.
@@ -96,7 +95,9 @@ impl Header {
         let out = self.out_bytes() as u64;
         let total = if div == 1 {
             let copy = if out == 4 && self.depth == 8 { 0 } else { 4 };
-            (out + copy).saturating_mul(px)
+            (out + copy)
+                .saturating_mul(px)
+                .saturating_add(self.window())
         } else {
             let (w, h) = self.scaled(div);
             let row = u64::from(self.width) * out;

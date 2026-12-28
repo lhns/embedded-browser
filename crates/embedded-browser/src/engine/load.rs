@@ -408,11 +408,16 @@ impl Engine {
                 guard,
             ));
         } else if is_image(&body) {
-            // The held images still waiting in the cut's drain are alive too (`held_waiting`).
+            // Alive beside the decode and off the ledger: the held images still waiting in the
+            // cut's drain (`held_waiting`), and the bodies the net and the store hold.
             let room = (limits.page_heap).saturating_sub(
-                self.ledger + self.css_reserve + self.js_held() + self.held_waiting,
+                self.ledger
+                    + self.css_reserve
+                    + self.js_held()
+                    + self.held_waiting
+                    + self.measured.held_elsewhere(),
             );
-            let Some((header, div, _peak, held)) = plan(&body, limits, room, self.config.width)
+            let Some((header, div, peak, held)) = plan(&body, limits, room, self.config.width)
             else {
                 self.image_counts.1 += 1;
                 return handler.bytes(response.url, Bytes::from(placeholder_image()));
@@ -420,6 +425,8 @@ impl Engine {
             // JPEGs (ADR 0014) and WebPs (ADR 0029, 0031) are decoded here, at 1/div. Blitz
             // decodes PNG and GIF at full size; smaller, they are decoded here.
             let natural = (header.scaled(1).0, header.scaled(1).1);
+            #[cfg(test)]
+            let (mark, encoded) = (crate::testalloc::mark(), body.len());
             let decoded = match header {
                 Header::Jpeg(h) => Some(jpeg::decode_scaled(&body, &h, div)),
                 Header::Webp(h) => {
@@ -441,6 +448,24 @@ impl Engine {
                 Some(Err(e)) => return handler.error(response.url, e),
                 None => handler.bytes(response.url, Bytes::from(body)),
             }
+            #[cfg(test)]
+            DECODES.with(|d| {
+                d.borrow_mut().push(Decode {
+                    kind: match header {
+                        Header::Jpeg(_) => "jpeg",
+                        Header::Webp(_) => "webp",
+                        Header::Png(_) => "png",
+                        Header::Gif(_) => "gif",
+                    },
+                    natural,
+                    div,
+                    actual: crate::testalloc::since(mark) + encoded,
+                    peak,
+                    room,
+                })
+            });
+            #[cfg(not(test))]
+            let _ = peak;
             // Only the held raster stays on the ledger: the encoded body and the decoder's
             // buffers are freed. Decodes are sequential (this one runs on the DOM thread, and the
             // cut delivers the held images one after another), so the next one fits its peak
@@ -859,6 +884,29 @@ pub(crate) fn held_reserve(costs: impl IntoIterator<Item = (usize, usize)>) -> u
         excess = excess.max(peak.saturating_sub(raster));
     }
     held.saturating_add(excess)
+}
+
+/// A decode as the tests see it: the bytes it really held at its peak (the encoded body
+/// included), the peak it was planned with, and the room that peak was checked against.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Decode {
+    /// Which picture, for the failure message only.
+    #[allow(dead_code)]
+    pub kind: &'static str,
+    #[allow(dead_code)]
+    pub natural: (u32, u32),
+    #[allow(dead_code)]
+    pub div: u32,
+    pub actual: usize,
+    pub peak: usize,
+    pub room: usize,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The decodes of this thread, for tests of their real peaks (`testalloc`).
+    pub(crate) static DECODES: std::cell::RefCell<Vec<Decode>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// The divisors, largest picture first.

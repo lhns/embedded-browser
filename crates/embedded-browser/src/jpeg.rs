@@ -38,9 +38,14 @@ impl Header {
         };
         let planes = 64 * self.blocks / (div * div) as usize;
         let decode = coefficients + planes + self.out_bytes * px;
-        decode.max((self.out_bytes + 4) * px)
+        decode.max((self.out_bytes + 4) * px) + DECODER_FIXED
     }
 }
+
+/// The decoder's own parts whatever the size: Huffman and quantisation tables, component and
+/// scan state. Measured with the counting allocator at 20 to 27 KB on 16 x 16 to 1280 x 853
+/// pictures (`real_decode_peaks_stay_within_their_planned_peak_and_room`).
+pub(crate) const DECODER_FIXED: usize = 32 << 10;
 
 pub(crate) fn is_jpeg(bytes: &[u8]) -> bool {
     bytes.starts_with(b"\xff\xd8\xff")
@@ -144,7 +149,9 @@ pub(crate) fn decode_scaled(
     let channels = out.len() / px;
     // Exact: `resize` alone may double the capacity (9 B per pixel while it moves, and 6
     // held for the image's life).
-    out.reserve_exact(4 * px - out.len());
+    // Fallible, as the other decoders' buffers (#184): a fragmented heap is a decode error.
+    out.try_reserve_exact(4 * px - out.len())
+        .map_err(|_| format!("JPEG: no memory for {px} pixels"))?;
     out.resize(4 * px, 0);
     // Back to front, each pixel's source lies at or before its destination.
     for p in (0..px).rev() {
