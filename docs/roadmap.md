@@ -263,19 +263,16 @@ flowchart TB
 | Photo page in P4 speed suite | ○ next | Measure how long decoding photos takes on the P4 emulator. |
 | Decode images off the DOM thread | ⏸ parked | If decoding a photo stalls the screen for too long, decode it on another task. |
 | Parse pages while downloading | ⏸ parked | Start reading a page before it has fully downloaded, and stop the download once enough is read. |
-| Fair memory share between images | ○ next | Share image memory fairly so one huge photo doesn't leave the next ones grey. |
+| Fair memory share between images | ▶ in progress | Share image memory fairly so one huge photo doesn't leave the next ones grey. |
 | Keep public pages off home devices | ✔ done · unrated | A public website shown on the panel can no longer make it send requests to devices on the home network, or read files on the SD card. |
 | Treat split-DNS home names as local | ⏸ parked | Let a page on a public-looking name that points into the home network reach its own devices. |
 | Home Assistant layout gaps | ○ next | Fix how Home Assistant's dashboard is laid out: sections that should be two columns and dialogs that should be centred. |
 | Blitz double-click uses the wall clock | ⚠ open | Blitz decides whether two taps are a double tap with the real clock, not the engine's test clock, so double taps cannot be tested the same way every time. |
 | Double tap in a password field | ○ next | Check whether a double tap in a masked password field selects one bullet instead of the whole field. |
 | Show AVIF images | ⏸ parked | AVIF pictures are common on modern sites but their decoders are large, so the flash cost comes first. |
-| Painting needs unestimated scratch | ⚠ open | Drawing a page briefly needs much more memory than the estimate counts. |
 | Estimate too low on some pages | ⚠ open | A larger test found some pages whose real memory use is above the estimate. |
 | Show SVG image files | ✔ done · unrated | An img tag pointing at an .svg file now shows on the desktop and in the simulator; the boards keep it off, with the flash cost measured. |
 | Measured check on engine bytes | ✔ done · unrated | The measured check counts the engine's own allocations instead of reading the whole heap, so other tasks' bytes cannot confuse it. |
-| Charge decode peaks only while decoding | ○ next | A picture needs extra memory only while it decodes; keep only what it holds afterwards on the page's account. |
-| Raster scratch reserved twice | ⚠ open | Drawing scratch memory may be reserved both outside and inside the page budget. |
 | ESP32-P4 first, then S3 | ✔ done · n/a | The ESP32-P4 boards come first, then the two ESP32-S3 boards. |
 | First test on an ESP32-P4 board | ⛔ blocked | Once a P4 board arrives, flash the hello firmware and measure real speed. |
 | First test on an ESP32-S3 board | ⛔ blocked | Once an S3 board arrives, check that atomics in external memory work and repeat the speed tests. |
@@ -355,7 +352,6 @@ flowchart TB
 - `js-defect-noscript-shown`: Noscript text shows when scripts run
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
-- `eng-image-fair-share`: Fair memory share between images
 - `js-defect-p4-js-stack`: Script stack overflow on host build
 - `js-date-local-time`: Date uses the board time zone
 - `js-intl-flash-trim`: Trim the native Intl flash size
@@ -368,11 +364,8 @@ flowchart TB
 - `eng-defect-blitz-click-wall-clock`: Blitz double-click uses the wall clock
 - `eng-exp-password-double-tap`: Double tap in a password field
 - `doc-cleanup-pr96-116`: Cleanup pass over #96 to #116
-- `eng-defect-paint-scratch`: Painting needs unestimated scratch
 - `plat-write-cache-background`: Write cache in the background
 - `js-small-gaps-after-hydration`: Time zone, languages, Attr checks
-- `eng-image-peak-only-while-decoding`: Charge decode peaks only while decoding
-- `eng-raster-scratch-counted-twice`: Raster scratch reserved twice
 
 **docker**
 
@@ -390,6 +383,7 @@ flowchart TB
 <!-- BEGIN GENERATED: running -->
 **host**
 
+- `eng-image-fair-share`: Fair memory share between images
 - `js-ha-real-fit`: Home Assistant's frontend fits the P4
 <!-- END GENERATED: running -->
 
@@ -416,7 +410,7 @@ Generated on 2026-12-28.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 120 done, 7 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 123 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -560,6 +554,9 @@ Generated on 2026-12-28.
 - `js-inert-create-html-document`: Inert documents from createHTMLDocument (✔ done · unrated). A document made by script becomes a real second document, not a detached part of the page's tree.
 - `js-readable-stream`: ReadableStream for scripts (✔ done · unrated). Next.js App Router pages need ReadableStream for their flight data; it is missing.
 - `js-real-mutation-observer`: Real MutationObserver (✔ done · unrated). Scripts get real change records for DOM writes, as UI libraries expect; today the observer never reports.
+- `eng-defect-paint-scratch`: Painting needs unestimated scratch (✔ fixed). Drawing a page briefly needs much more memory than the estimate counts.
+- `eng-image-peak-only-while-decoding`: Charge decode peaks only while decoding (✔ done · unrated). A picture needs extra memory only while it decodes; keep only what it holds afterwards on the page's account.
+- `eng-raster-scratch-counted-twice`: Raster scratch reserved twice (✔ fixed). Drawing scratch memory may be reserved both outside and inside the page budget.
 - `js-defect-s3-gcc-mismatch`: Mixed GCC releases on the ESP32-S3 (✔ fixed). On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2).
 - `js-j2-on-device`: Scripts in the board firmware (✔ done · unrated). Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators.
 - `js-react-hydration`: React hydration on real sites (✔ done · unrated). React-built sites keep their server-rendered page instead of throwing it away and drawing it again.
@@ -642,7 +639,7 @@ Generated on 2026-12-28.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 90 nodes (70 done, 1 in progress, 11 next, 7 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 90 nodes (73 done, 2 in progress, 7 next, 7 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 45 nodes (28 done, 4 next, 11 blocked, 2 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 96 nodes (62 done, 1 in progress, 12 next, 8 blocked, 2 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 14 nodes (12 done, 1 next, 1 parked)

@@ -2532,20 +2532,20 @@
   title: "Fair memory share between images"
   track: eng
   kind: feature
-  state: next
+  state: "in-progress"
   outcome: unrated
-  evidence: ["docs/m1/streaming-and-images.md"]
+  evidence: ["PR #208", "docs/m1/streaming-and-images.md"]
   verdict_quote: ""
   headline: ""
   depends_on: [eng-image-b1b-scaled-decode]
   replaced_by: []
   lane: host
-  start: ""
+  start: 2026-12-28
   end: ""
   folded: []
   overview: false
   plain: "Share image memory fairly so one huge photo doesn't leave the next ones grey."
-  notes: "B1b picks each image's scale greedily in page order; a 2400x1600 photo at 1/2 can take all the room."
+  notes: "B1b picks each image's scale greedily in page order; a 2400x1600 photo at 1/2 can take all the room. PR #208, in review: a page's first images are held until the first cut and every request has answered, or 2 s, then planned jointly by levels (each image's cheapest scale first, then one step sharper per round while the whole fits), at most 64 together; paint does not wait; later images stay greedy. heap-cap-photo shows 17 + 0 instead of 5 + 12 at 4.91 MB, heap-cap-webp 19 + 3; bigpage shows 6 + 0 instead of 2 + 4, so its P4 cut and load baseline rises (owner-approved 2026-12-28)."
 
 - id: eng-image-png-gif-scaled
   title: "Shrink large PNG and GIF images"
@@ -4261,20 +4261,20 @@
   title: "Painting needs unestimated scratch"
   track: "eng"
   kind: "defect"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: ["docs/js/budget-gap.md"]
+  evidence: ["PR #206", "docs/js/budget-gap.md"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: "host"
   start: 2026-12-08
-  end: ""
+  end: 2026-12-28
   folded: []
   overview: false
   plain: "Drawing a page briefly needs much more memory than the estimate counts."
-  notes: "Eight script-made 16 KB text fields peaked at 17.5 MB during one render against 8.6 MB held afterwards; the estimate does not cover paint's passing peak. Source: docs/js/budget-gap.md, section 'Two layers'. Done when: the estimate covers the paint peak, or a measured check catches it."
+  notes: "Eight script-made 16 KB text fields peaked at 17.5 MB during one render against 8.6 MB held afterwards; the estimate does not cover paint's passing peak. Source: docs/js/budget-gap.md, section 'Two layers'. Done when: the estimate covers the paint peak, or a measured check catches it. Covered by the estimate (PR #206): eight script-made 16 KB fields now charge 7.61 MB against a 5.37 MB peak (17.5 MB on 2026-12-08); page-gap row fv-eight16k guards it."
 
 - id: "eng-defect-field-values-uncounted"
   title: "Text field values not counted"
@@ -4736,37 +4736,37 @@
   title: "Charge decode peaks only while decoding"
   track: "eng"
   kind: "experiment"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: ["PR #185"]
+  evidence: ["PR #207", "PR #185"]
   verdict_quote: ""
   headline: ""
   depends_on: ["eng-image-png-gif-scaled"]
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
+  start: 2026-12-28
+  end: 2026-12-28
   folded: []
   overview: false
   plain: "A picture needs extra memory only while it decodes; keep only what it holds afterwards on the page's account."
-  notes: "Found in PR #185: the png reader's window is 0.37-0.44 MB whatever the size, so every scaled PNG keeps at least about 0.5 MB on the ledger for the page's life; JPEG and WebP charge their decode peak the same way. Check the fit against the decode peak, then keep only the held 8 B/px. Needs care where images are decoded again (reload, eviction). Done when: the ledger keeps only held bytes after decode, heap-cap shows the gain, and no decode exceeds its room."
+  notes: "Found in PR #185: the png reader's window is 0.37-0.44 MB whatever the size, so every scaled PNG keeps at least about 0.5 MB on the ledger for the page's life; JPEG and WebP charge their decode peak the same way. Check the fit against the decode peak, then keep only the held 8 B/px. Needs care where images are decoded again (reload, eviction). Done when: the ledger keeps only held bytes after decode, heap-cap shows the gain, and no decode exceeds its room. Merged in PR #207 after two review rounds: an image fits a scale if its decode peak fits the room at decode time (the room also leaves out bodies the net and store hold); the ledger then keeps 8 B per output pixel. A real-allocation test checks every decode's peak against its plan for JPEG, WebP, PNG (16-bit, Adam7, iCCP) and GIF; it found uncharged decoder parts, now charged with at least 25 % margin. JPEG and whole-WebP buffers are fallible. heap-cap-photo 9.21 to 6.84 MB with 6 instead of 5 images shown; HA floors unchanged."
 
 - id: "eng-raster-scratch-counted-twice"
   title: "Raster scratch reserved twice"
   track: "eng"
   kind: "defect"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: ["PR #183"]
+  evidence: ["PR #206", "PR #183"]
   verdict_quote: ""
   headline: ""
   depends_on: ["eng-measured-check-v2"]
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
+  start: 2026-12-28
+  end: 2026-12-28
   folded: []
   overview: false
   plain: "Drawing scratch memory may be reserved both outside and inside the page budget."
-  notes: "Found in PR #183: cost.rs and truncate.md put raster scratch in the 2 MB fixed part outside page_heap, while ADR 0030 counts the renderer's buffers and the paint peak inside page_heap. To the extent the paint peak is that scratch, it is reserved twice. Done when: measured, and either one reservation is removed (with heap-cap and HA floors) or the split is documented as intended."
+  notes: "Found in PR #183: cost.rs and truncate.md put raster scratch in the 2 MB fixed part outside page_heap, while ADR 0030 counts the renderer's buffers and the paint peak inside page_heap. To the extent the paint peak is that scratch, it is reserved twice. Done when: measured, and either one reservation is removed (with heap-cap and HA floors) or the split is documented as intended. Settled in PR #206 by measurement: nothing is reserved twice on the boards. The renderer's page-independent buffers (about 0.2 MB) and an empty document (0.42 MB after paint) sit in DOC_FIXED outside page_heap; what grows with the page (glyph caches, image copies) is in the estimate; a render's transient is 17-46 KB, inside the 256 KB paint headroom. The 2 MB fixed part with raster scratch was prose only; ADR 0030 amendment 'What is outside page_heap' and the stale comments are corrected."
 

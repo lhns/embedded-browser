@@ -65,6 +65,7 @@ gantt
     jpeg-decoder replaces zune-jpeg :eng_image_b1a_jpeg_decoder, 2026-12-02, 2026-12-02
     Decode images at display size :eng_image_b1b_scaled_decode, 2026-12-02, 2026-12-02
     Cut big pages, do not refuse :eng_stream_a1_cut_instead_of_refuse, 2026-12-02, 2026-12-02
+    Fair memory share between images :active, eng_image_fair_share, 2026-12-28, 2026-12-28
     Shrink large PNG and GIF images :eng_image_png_gif_scaled, 2026-12-26, 2026-12-26
     Keep public pages off home devices :eng_net_safety, 2026-12-02, 2026-12-02
     Hiding script-made nodes panicked :eng_defect_damage_hidden_panic, 2026-12-02, 2026-12-03
@@ -86,6 +87,8 @@ gantt
     Cache honours Vary headers :eng_defect_cache_ignores_vary, 2026-12-09, 2026-12-09
     Measured check on engine bytes :eng_measured_check_v2, 2026-12-10, 2026-12-21
     Skip a strip when memory fails :eng_fallible_strip_alloc, 2026-12-26, 2026-12-26
+    Charge decode peaks only while decoding :eng_image_peak_only_while_decoding, 2026-12-28, 2026-12-28
+    Raster scratch reserved twice :eng_raster_scratch_counted_twice, 2026-12-28, 2026-12-28
     section plat - platform
     ESP32-P4 first, then S3 :plat_boards_p4_first, 2026-11-27, 2026-11-27
     Smaller font set on the ESP32-S3 :plat_s3_font_subset, 2026-12-01, 2026-12-01
@@ -215,5 +218,5 @@ gantt
     English first :doc_decide_english_first, 2026-12-03, 2026-12-03
 ```
 
-Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-real-bytes-at-cut`, `eng-image-b1c-photo-speed`, `eng-image-b2-decode-executor`, `eng-stream-a2-full-streaming`, `eng-image-fair-share`, `eng-net-split-dns`, `eng-ha-layout-gaps`, `eng-defect-blitz-click-wall-clock`, `eng-exp-password-double-tap`, `eng-image-peak-only-while-decoding`, `eng-raster-scratch-counted-twice`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `plat-defect-p4-qemu-alloc-abort`, `plat-epd-e5-s3-qemu`, `plat-epd-e6-fastepd-backend`, `plat-epd-e7-power`, `plat-epd-hardware-gate`, `plat-spi-panel-hardware-check`, `plat-defect-p4-tls-internal-ram`, `plat-p4-psram-ceiling`, `plat-real-firmware-bringup`, `js-j1-quickjs-on-p4`, `js-gc-pause-on-p4`, `js-defect-noscript-shown`, `js-j2-hardware-targets`, `js-j2-minimal-dom-apis`, `js-esphome-p4-handler-time`, `js-store-sd-board`, `js-store-hw-time`, `js-lazy-p4-time`, `js-defect-p4-js-stack`, `js-date-local-time`, `js-intl-flash-trim`, `js-intl-s3`, `js-get-animations`, `js-defect-meter-tlsf-undercount`, `js-shadow-ledger-refit`, `js-intl-listformat-parts`, `js-intl-capped-number-precision`, `js-sweep-old-code`, `js-object-memory-remaining`, `js-react-hydration-p4-budget`, `js-small-gaps-after-hydration`, `ci-faster-self-hosted-runner`, `doc-cleanup-pr96-116`
+Not shown (no `start`): `eng-m1-side-by-side-review`, `eng-select-and-range-inputs`, `eng-fork-atomic-u64`, `eng-fork-memmap-shim`, `eng-lazy-text-layout`, `eng-real-bytes-at-cut`, `eng-image-b1c-photo-speed`, `eng-image-b2-decode-executor`, `eng-stream-a2-full-streaming`, `eng-net-split-dns`, `eng-ha-layout-gaps`, `eng-defect-blitz-click-wall-clock`, `eng-exp-password-double-tap`, `plat-h1-p4-gate`, `plat-h2-s3-gate`, `plat-m2-p4-firmware`, `plat-m3-s3-firmware`, `plat-p4-malloc-threshold`, `plat-defect-p4-qemu-alloc-abort`, `plat-epd-e5-s3-qemu`, `plat-epd-e6-fastepd-backend`, `plat-epd-e7-power`, `plat-epd-hardware-gate`, `plat-spi-panel-hardware-check`, `plat-defect-p4-tls-internal-ram`, `plat-p4-psram-ceiling`, `plat-real-firmware-bringup`, `js-j1-quickjs-on-p4`, `js-gc-pause-on-p4`, `js-defect-noscript-shown`, `js-j2-hardware-targets`, `js-j2-minimal-dom-apis`, `js-esphome-p4-handler-time`, `js-store-sd-board`, `js-store-hw-time`, `js-lazy-p4-time`, `js-defect-p4-js-stack`, `js-date-local-time`, `js-intl-flash-trim`, `js-intl-s3`, `js-get-animations`, `js-defect-meter-tlsf-undercount`, `js-shadow-ledger-refit`, `js-intl-listformat-parts`, `js-intl-capped-number-precision`, `js-sweep-old-code`, `js-object-memory-remaining`, `js-react-hydration-p4-budget`, `js-small-gaps-after-hydration`, `ci-faster-self-hosted-runner`, `doc-cleanup-pr96-116`
 <!-- END GENERATED: timeline -->
