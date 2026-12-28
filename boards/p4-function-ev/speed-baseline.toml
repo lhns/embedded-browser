@@ -85,12 +85,14 @@ drag_catchup_us = 78855
 drag_catchup_bands = 5
 
 [bigpage]
+# cut_us and load_us: fair share decodes four more pictures (2 + 4 shown + grey to 6 + 0),
+# owner-approved on 2026-12-28 (#208).
 parse_us = 190068
 style_us = 55516
-cut_us = 47187
+cut_us = 111729
 layout_us = 174103
 rest_us = 17456
-load_us = 484330
+load_us = 559389
 ticks = 1
 frame_us = 322597
 frame_scene_us = 247411
