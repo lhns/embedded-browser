@@ -471,7 +471,11 @@ fn decoder<'a>(
 fn decode(bytes: &[u8], header: &Header) -> Result<Vec<u8>, String> {
     let mut decoder = decoder(bytes, header)?;
     let px = header.pixels() as usize;
-    let mut out = vec![0; 4 * px];
+    // Fallible, as the other decoders' buffers (#184): a fragmented heap is a decode error.
+    let mut out = Vec::new();
+    out.try_reserve_exact(4 * px)
+        .map_err(|_| format!("WebP: no memory for {px} pixels"))?;
+    out.resize(4 * px, 0);
     let channels = if header.alpha { 4 } else { 3 };
     decoder
         .read_image(&mut out[..channels * px])

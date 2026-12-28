@@ -92,6 +92,24 @@ pub(crate) fn peak<R>(f: impl FnOnce() -> R) -> (R, usize) {
     (r, (PEAK.with(Cell::get) - start).max(0) as usize)
 }
 
+/// Starts a nested peak measurement: what [`since`] reports is the most this thread held beyond
+/// the bytes live now. An enclosing [`peak`] still sees the whole.
+pub(crate) fn mark() -> (isize, isize) {
+    let start = CUR.with(Cell::get);
+    let outer = PEAK.with(|p| p.replace(start));
+    (start, outer)
+}
+
+/// The most bytes held beyond the start of `mark`, since it; the enclosing peak is restored.
+pub(crate) fn since((start, outer): (isize, isize)) -> usize {
+    let p = PEAK.with(|p| {
+        let v = p.get();
+        p.set(v.max(outer));
+        v
+    });
+    (p - start).max(0) as usize
+}
+
 /// Runs `f` and returns the bytes it left live (allocated and not freed), with its result.
 pub(crate) fn live<R>(f: impl FnOnce() -> R) -> (usize, R) {
     let start = CUR.with(Cell::get);

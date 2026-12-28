@@ -546,6 +546,9 @@ Decodes are sequential: `deliver` decodes on the DOM thread, and the first cut d
 
 - **First cut:** the room kept for held images is the sum of their held bytes plus the largest single excess of a peak over its raster, at most the image reserve (`held_reserve`).
 - **Bodies still waiting:** while the cut delivers the held images, the encoded bytes of those not yet delivered are alive but off the ledger (the cut reassigns it). `held_waiting` takes them off the room of each decode.
+- **Bodies the net and the store hold** (`Net::held_bytes`, `BlobStore::held_bytes`, as last sampled) are alive and off the ledger too: they come off each decode's room.
+- **Real peaks, not only arithmetic:** test `real_decode_peaks_stay_within_their_planned_peak_and_room` loads JPEG, WebP, PNG and GIF pictures under the counting allocator at three budgets and holds every decode's real peak (the encoded body included) under the peak it was planned with, and that peak under its room. It found two parts left out at full size: JPEG's tables and state (20 to 27 KB, now `jpeg::DECODER_FIXED`, 32 KB at every scale) and the png reader's window behind Blitz's decode (a 64 x 32 icon peaked at 62 KB against 16 KB charged). Both now count toward the fit only.
+- **Fragmentation:** the room is bytes, not a block. The guards are the measured check's `Fragmented` alarm (ADR 0030: below PSRAM's block line, subresource starts are refused) and fallible buffers (#184, #185): every output, frame and expansion buffer of our decoders is reserved with `try_reserve`, so a failure is a decode error, not an abort (JPEG's expansion and the whole-WebP output since this change). Not covered: the allocations inside `jpeg-decoder`, `image-webp`, `png`'s inflate and Blitz's `image` decode, which would need their forks.
 - **heap-cap** (wasm32, P4 config, caps 12 / 18 MB; before is main `9f2e5e8`): `heap-cap-photo` 5 + 12 shown + grey to 6 + 11 (engine 9.21 MB both), `heap-cap-webp` 5 + 17 to 6 + 16 (8.66 to 8.79 MB); S3 column 1.55 to 1.65 MB on `heap-cap-webp`, every other row identical. The image that now fits is one the old lifelong peak had left no room for.
 
 ## Fair share between images (2026-12-28)
@@ -554,13 +557,16 @@ Roadmap node `eng-image-fair-share`. Greedy order let one photo take the room an
 
 - **The batch.** A page's first images are held and planned together. The batch closes once the page was cut once and every request made so far has answered, or after `CUT_WAIT_MS` (2 s) since the first cut check, whichever comes first. Before, images were held only on pages that the first cut waits for (pages that lose content); on a page that fits, the first cut ran before any image arrived, and every image was greedy.
 - **Paint does not wait.** The first cut, layout and paint run as before; held images are drawn when the batch closes. On a slow network a page's images can appear up to 2 s later than before (one that answers after the batch closed is greedy, as before).
+- **Held bodies count.** While held, their encoded bytes are alive: they come off every room (the ledger's, the decodes') and off the cut's budget for the layout.
+- **Order:** request order, which for a parsed page is document order (Blitz requests images as it parses), not the order the answers arrive in. Images a script inserts come in the order it inserted them.
 - **The plan, by levels** (`plan_batch`, `engine/load.rs`):
-  - each image may take 1/8, 1/4, 1/2 or full size, under `plan`'s rules (caps, pixel cap, no more detail than the panel needs);
-  - every image first gets its cheapest scale by peak, in page order, while the whole still fits; one that fits at no scale gets the placeholder;
-  - then, round after round, each image in page order moves to its next sharper scale that still fits.
+  - each image's choices come from the same function as a single image's (`choices`: 1/8, 1/4, 1/2 or full size within the caps, the pixel cap and no more detail than the panel needs);
+  - every image first gets its cheapest choice by peak, in order, while the whole still fits; one that fits at no choice gets the placeholder;
+  - then rounds walk the images in the same order, each moving to its next sharper choice that keeps the whole fitting, until a round moves nothing.
 
-  Equal images end at most one scale apart.
+  The guarantee: at the end, no image can be made one choice sharper without the whole passing the room. Equal images end at most one scale apart; unequal ones get no promise beyond that (a later image can end sharper, since fewer bodies wait behind its decode).
 - **Fit.** For each shown image, the rasters of the shown ones before it, its own peak and the encoded bodies of every later image (still waiting) must be within the room. Decodes run one after another, so this is the exact need.
+- **Bounded:** the plan is cubic in the count at worst, so at most 64 images are planned together (`BATCH`); the rest of a larger batch is greedy, in order. 10 000 `data:` GIFs settle in seconds (test `ten_thousand_data_images_plan_in_bounded_time`).
 - **Unchanged:** images requested after the batch closed (scripts, lazy loading, responsive re-selection) are greedy; a single image gets the scale `plan` gives it for every room (test `a_single_held_image_is_planned_as_alone`).
 - **heap-cap** (wasm32, P4 config, caps 12 / 18 MB; before is this change's base, the decode-peak change): `heap-cap-photo` 6 + 11 shown + grey at 9.21 MB to 17 + 0 at 5.90 MB; `heap-cap-webp` 6 + 16 at 8.79 MB to 19 + 3 at 5.98 MB (three still fit at no scale beside the rest; not broken down, likely the lossless and animated pictures, whose whole-frame decode does not shrink with the scale). The hero is shown smaller and the engine peak falls: the room goes to many small rasters instead of one large one. S3 column: `heap-cap-photo` 1.96 to 1.84 MB, `heap-cap-webp` 1.65 MB both. Every other row identical.
 

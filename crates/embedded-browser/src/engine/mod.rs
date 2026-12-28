@@ -210,11 +210,14 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 enum Pending {
     /// The main document. `push_from` is the page to put on the history stack when the
     /// new document commits.
-    Document {
-        push_from: Option<String>,
-    },
-    Resource(String, Box<dyn NetHandler>),
+    Document { push_from: Option<String> },
+    /// A subresource, with the order it was requested in (`Engine::next_order`).
+    Resource(String, Box<dyn NetHandler>, u64),
 }
+
+/// An image held for the batch: its URL, handler, response, the holder's claim on its bytes
+/// and the order it was requested in.
+type Held = (String, Box<dyn NetHandler>, Response, measured::Guard, u64);
 
 /// A rectangle in page coordinates (CSS px), half-open.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -307,7 +310,10 @@ pub(crate) struct Engine {
     cut: Option<PageCut>,
     /// Images held while the batch is open (`image_batch`), delivered together when it closes.
     /// Their bytes are the engine's, not the page's, until then (`Measured::held`).
-    held: Vec<(String, Box<dyn NetHandler>, Response, measured::Guard)>,
+    held: Vec<Held>,
+    /// The next request's place in request order: images held for the batch are planned in
+    /// it, which for a parsed page is document order (Blitz requests them as it parses).
+    next_order: u64,
     /// Encoded bytes of the held images not delivered yet: alive, off the ledger, and taken
     /// off every other room.
     held_waiting: usize,
@@ -410,6 +416,7 @@ impl Engine {
             cut: None,
             held: Vec::new(),
             held_waiting: 0,
+            next_order: 0,
             image_batch: false,
             dirty: false,
             animating: false,
@@ -560,9 +567,9 @@ impl Engine {
                     crate::phase::mark(crate::phase::Mark::Parsed);
                     self.commit_history(push_from);
                 }
-                Some(Pending::Resource(url, handler)) => {
+                Some(Pending::Resource(url, handler, order)) => {
                     self.measured.active = true;
-                    self.deliver(&url, handler, result);
+                    self.deliver(&url, handler, result, order);
                     delivered = true;
                 }
                 None => {

@@ -312,6 +312,13 @@ impl Measured {
         self.held.bytes() + self.net_held + self.store_held
     }
 
+    /// Bodies the net and the store hold (as last sampled): alive, not the page's, and off
+    /// the ledger, so a decode's room leaves them out. (The engine's own holder is the held
+    /// images, which `Engine::held_waiting` counts.)
+    pub fn held_elsewhere(&self) -> usize {
+        self.net_held + self.store_held
+    }
+
     /// Bytes outside the page the reading includes.
     pub fn outside(&self) -> usize {
         self.strips + self.keyboard
@@ -389,8 +396,7 @@ impl Engine {
             self.css_reserve
         } else if idle {
             let held = held_reserve(
-                (self.held.iter())
-                    .filter_map(|(_, _, r, _)| image_cost(&r.body, &self.config.limits)),
+                (self.held.iter()).filter_map(|h| image_cost(&h.2.body, &self.config.limits)),
             );
             held.min(cost::image_reserve(self.config.limits.page_heap))
         } else {
@@ -411,8 +417,16 @@ impl Engine {
         } else {
             0
         };
-        let fixed =
-            self.rules + self.images + reserve + self.js.reserve + js_claim + charge + connections;
+        // The bodies of the images held for the batch are alive until it closes: the layout
+        // does not get them (`held_waiting`).
+        let fixed = self.rules
+            + self.images
+            + reserve
+            + self.js.reserve
+            + js_claim
+            + charge
+            + connections
+            + self.held_waiting;
         let mut budget = page_heap.saturating_sub(fixed);
         // Node slots: the parse's, plus those scripts' nodes took beyond it.
         let slots = cut.nodes + self.js.dom.slab_extra;

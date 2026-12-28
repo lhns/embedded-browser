@@ -21,6 +21,11 @@ pub const CUT_SHORT_ID: &str = "embedded-browser-cut-short";
 /// is laid out or drawn, and the panel keeps its last frame.
 const CUT_WAIT_MS: f64 = 2000.0;
 
+/// The most images planned together when the batch closes (`plan_batch`): its cost grows with
+/// the cube of the count, so a page of thousands of images plans the first `BATCH` and takes
+/// the rest greedily.
+const BATCH: usize = 64;
+
 /// Cuts and layouts at most after one layout that the measured bytes find over (ADR 0030).
 const MEASURED_ROUNDS: usize = 4;
 
@@ -312,21 +317,35 @@ impl Engine {
         idle || cut.since.is_some_and(|s| self.now_ms() - s >= CUT_WAIT_MS)
     }
 
-    /// Deliver the images held so far, their scales planned together within the room
-    /// (`plan_batch`): greedy in arrival order, one photo could take the room and grey the rest.
-    /// Images that arrive later are greedy.
+    /// Deliver the images held so far in request order (document order for a parsed page),
+    /// the first `BATCH` of them with their scales planned together within the room
+    /// (`plan_batch`): greedy, one photo could take the room and grey the rest. The rest of a
+    /// larger batch, and images that arrive later, are greedy.
     pub(super) fn close_image_batch(&mut self) {
         self.image_batch = false;
-        let held = std::mem::take(&mut self.held);
-        // The plan counts the bodies still waiting itself.
+        let mut held = std::mem::take(&mut self.held);
+        held.sort_by_key(|h| h.4);
+        let rest = held.split_off(held.len().min(BATCH));
         let limits = &self.config.limits;
-        let room =
-            (limits.page_heap).saturating_sub(self.ledger + self.css_reserve + self.js_held());
-        let bodies: Vec<&[u8]> = held.iter().map(|(_, _, r, _)| &r.body[..]).collect();
+        // The plan counts its own bodies still waiting; the rest's wait beside every decode.
+        let rest_bodies: usize = rest.iter().map(|h| h.2.body.len()).sum();
+        let room = (limits.page_heap).saturating_sub(
+            self.ledger
+                + self.css_reserve
+                + self.js_held()
+                + self.measured.held_elsewhere()
+                + rest_bodies,
+        );
+        let bodies: Vec<&[u8]> = held.iter().map(|h| &h.2.body[..]).collect();
         let plan = super::load::plan_batch(&bodies, limits, room, self.config.width);
-        for ((url, handler, response, guard), div) in held.into_iter().zip(plan) {
+        for ((url, handler, response, guard, order), planned) in held.into_iter().zip(plan) {
             self.held_waiting -= response.body.len();
-            self.deliver_as(&url, handler, Ok(response), Some(div));
+            self.deliver_as(&url, handler, Ok(response), Some(planned), order);
+            drop(guard);
+        }
+        for (url, handler, response, guard, order) in rest {
+            self.held_waiting -= response.body.len();
+            self.deliver(&url, handler, Ok(response), order);
             drop(guard);
         }
     }
