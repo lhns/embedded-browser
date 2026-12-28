@@ -21,9 +21,9 @@ pub const CUT_SHORT_ID: &str = "embedded-browser-cut-short";
 /// is laid out or drawn, and the panel keeps its last frame.
 const CUT_WAIT_MS: f64 = 2000.0;
 
-/// The most images planned together when the batch closes (`plan_batch`): its cost grows with
-/// the cube of the count, so a page of thousands of images plans the first `BATCH` and takes
-/// the rest greedily.
+/// The most images planned together when the batch closes (`plan_batch`, at most
+/// `4n(3n + 2)` fit checks of `n` steps each for `n` images), so a page of thousands of images
+/// plans the first `BATCH` and takes the rest greedily.
 const BATCH: usize = 64;
 
 /// Cuts and layouts at most after one layout that the measured bytes find over (ADR 0030).
@@ -302,9 +302,36 @@ impl Engine {
             cut.styled = true;
             if idle || now - since >= CUT_WAIT_MS {
                 self.close_image_batch();
+            } else {
+                self.drop_held_over_room();
             }
         }
         true
+    }
+
+    /// After the first cut, with the batch still open: held images that cannot fit the room the
+    /// cut left even at their cheapest choice (beside the bodies kept before them, in request
+    /// order) get the placeholder now, and their bodies go, instead of waiting for the batch.
+    fn drop_held_over_room(&mut self) {
+        let limits = &self.config.limits;
+        let room = (limits.page_heap).saturating_sub(
+            self.ledger + self.css_reserve + self.js_held() + self.measured.held_elsewhere(),
+        );
+        let mut held = std::mem::take(&mut self.held);
+        held.sort_by_key(|h| h.4);
+        let mut kept = 0usize;
+        for h in held {
+            let cheapest = super::load::cheapest_peak(&h.2.body, limits, self.config.width);
+            if cheapest.is_some_and(|peak| kept.saturating_add(peak) <= room) {
+                kept += h.2.body.len();
+                self.held.push(h);
+            } else {
+                let (url, handler, response, guard, order) = h;
+                self.held_waiting -= response.body.len();
+                self.deliver_as(&url, handler, Ok(response), Some((None, room)), order);
+                drop(guard);
+            }
+        }
     }
 
     /// Whether the image batch is open and due to close: the page was cut once, and every

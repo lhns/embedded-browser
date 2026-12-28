@@ -1329,7 +1329,7 @@ fn data_images_join_the_batch() {
 }
 
 #[test]
-fn ten_thousand_data_images_plan_in_bounded_time() {
+fn ten_thousand_data_images_plan_with_bounded_work() {
     // A 1 x 1 GIF, each with its own fragment so that none is shared.
     let gif = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=";
     let mut html = String::from("<body>");
@@ -1337,7 +1337,8 @@ fn ten_thousand_data_images_plan_in_bounded_time() {
         html += &format!("<img src='{gif}#{i}'>");
     }
     let url = site("batch-10k", &[("index.html", html.into_bytes())]);
-    let t0 = std::time::Instant::now();
+    use crate::engine::load::{FITS, PLANNED};
+    (PLANNED.with(|p| p.set(0)), FITS.with(|f| f.set(0)));
     let mut b = slow_with(Config::default(), vec![]);
     b.load(&url);
     settle(&mut b);
@@ -1354,8 +1355,11 @@ fn ten_thousand_data_images_plan_in_bounded_time() {
     // dropped their nodes).
     assert!(imgs > 1000, "{imgs}");
     assert!(shown + grey >= imgs, "{shown} + {grey} of {imgs}");
-    // The first 64 are planned together, the rest greedily: seconds, not hours.
-    assert!(t0.elapsed().as_secs() < 120, "{:?}", t0.elapsed());
+    // The first 64 are planned together, the rest greedily: the plan's work is bounded by the
+    // batch, not by the page (`plan_batch`: at most 4n(3n + 2) fit checks).
+    let (planned, fits) = (PLANNED.with(|p| p.get()), FITS.with(|f| f.get()));
+    assert!(planned <= 64, "{planned} planned together");
+    assert!(fits <= 4 * 64 * (3 * 64 + 2), "{fits} fit checks");
 }
 
 #[test]
@@ -1400,4 +1404,54 @@ fn held_bodies_count_in_the_cut_within_the_image_reserve() {
     assert!(large < small, "{large} vs {small}");
     // Not more than the image reserve's worth of text.
     assert!(small - large < (1 << 20) / 41, "{large} vs {small}");
+}
+
+#[test]
+fn held_images_over_the_room_the_first_cut_left_are_dropped_at_once() {
+    // A page that fits, with little room left beside its text, and four held pictures whose
+    // bodies (about 0.5 MB each) do not all fit it; the fifth is out, so the batch stays open.
+    let png = crate::image_tests::grey_noise_png(800, 600);
+    let text = paragraphs("", 0, 1500).replacen(
+        "<body>",
+        "<body><img src=a.png><img src=b.png><img src=c.png><img src=d.png><img src=e.png>",
+        1,
+    );
+    let files = |name: &str| {
+        site(
+            name,
+            &[
+                ("index.html", text.clone().into_bytes()),
+                ("a.png", png.clone()),
+                ("b.png", png.clone()),
+                ("c.png", png.clone()),
+                ("d.png", png.clone()),
+                ("e.png", png.clone()),
+            ],
+        )
+    };
+    // The ledger after the cut, measured on the same page with every picture out.
+    let mut probe = slow_with(Config::default(), vec![("png", u32::MAX)]);
+    probe.load(&files("held-drop-probe"));
+    for _ in 0..20 {
+        probe.tick();
+    }
+    let ledger = probe.engine.ledger();
+    let mut config = Config::default();
+    config.limits.page_heap = ledger + (3 << 20) / 2;
+    let mut b = slow_with(config, vec![("e.png", u32::MAX)]);
+    b.load(&files("held-drop"));
+    for _ in 0..20 {
+        b.tick();
+    }
+    // Some went grey at the cut, their bodies freed; the rest wait for the batch.
+    let (shown, grey) = b.engine.image_counts();
+    assert_eq!(shown, 0);
+    assert!(grey >= 1, "none dropped");
+    assert!(grey < 4, "all dropped");
+    assert_eq!(b.engine.held_by_the_engine(), (4 - grey) * png.len());
+    b.engine.set_clock(2_000.0);
+    b.tick();
+    let (shown, grey2) = b.engine.image_counts();
+    assert_eq!(shown + grey2, 4);
+    assert_eq!(b.engine.held_by_the_engine(), 0);
 }

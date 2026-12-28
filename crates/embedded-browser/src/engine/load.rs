@@ -945,6 +945,14 @@ pub(crate) struct Decode {
 
 #[cfg(test)]
 thread_local! {
+    /// Images planned together and fit checks made by `plan_batch` on this thread, for the
+    /// bound on its work.
+    pub(crate) static PLANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static FITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+thread_local! {
     /// The decodes of this thread, for tests of their real peaks (`testalloc`).
     pub(crate) static DECODES: std::cell::RefCell<Vec<Decode>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -980,6 +988,13 @@ fn plan(
     let (header, choices) = choices(bytes, limits, panel_width)?;
     let c = choices.iter().rev().find(|c| c.peak <= room)?;
     Some((header, c.div, c.peak, c.held))
+}
+
+/// The least peak any of an image's choices needs, or `None` if it has none (the placeholder
+/// at any room).
+pub(crate) fn cheapest_peak(bytes: &[u8], limits: &Limits, panel_width: u16) -> Option<usize> {
+    let (_, choices) = choices(bytes, limits, panel_width)?;
+    choices.iter().map(|c| c.peak).min()
 }
 
 /// What an image costs at one divisor.
@@ -1032,7 +1047,10 @@ fn choices(bytes: &[u8], limits: &Limits, panel_width: u16) -> Option<(Header, V
 ///
 /// An assignment fits if, for each shown image, the rasters of the shown ones before it, its
 /// peak and the encoded bodies of all those after it (still waiting) are within `room`: the
-/// decodes run one after another. Cubic in the count at worst: the caller bounds it (`BATCH`).
+/// decodes run one after another. Each fit check walks the images once; the first pass makes
+/// at most 4 per image and each round at most 4 per image, and every round but the last moves
+/// an image one of its at most 3 steps: at most `4n(3n + 2)` checks for `n` images. The caller
+/// bounds `n` (`BATCH`).
 pub(crate) fn plan_batch(
     bodies: &[&[u8]],
     limits: &Limits,
@@ -1063,7 +1081,13 @@ pub(crate) fn plan_batch(
         }
         Some(out)
     };
-    let fits = |pick: &[Option<usize>]| rooms(pick).is_some();
+    let fits = |pick: &[Option<usize>]| {
+        #[cfg(test)]
+        FITS.with(|f| f.set(f.get() + 1));
+        rooms(pick).is_some()
+    };
+    #[cfg(test)]
+    PLANNED.with(|p| p.set(p.get() + bodies.len()));
     let mut pick: Vec<Option<usize>> = vec![None; bodies.len()];
     for k in 0..bodies.len() {
         let mut order: Vec<usize> = (0..options[k].len()).collect();
