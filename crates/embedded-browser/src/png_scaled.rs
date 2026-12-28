@@ -83,9 +83,8 @@ impl Header {
     ///
     /// At 1 (Blitz's decode through `image`): the decoder's output for the whole image, and its
     /// RGBA8 copy unless the output is RGBA8 already. A 16-bit RGBA image holds 12 B per pixel
-    /// (8 and 4), over the raster's 8. Plus the decoder's window (`window`): transient, and only
-    /// the held raster stays on the ledger, so it costs only the fit; a 64 x 32 icon's decode
-    /// peaked at 62 KB against 16 KB without it (`real_decode_peaks_stay_within_...`). A PNG
+    /// (8 and 4), over the raster's 8. Plus the decoder's own parts (`whole_decode_parts`):
+    /// transient, and only the held raster stays on the ledger, so they cost only the fit. A PNG
     /// with iCCP or text is decoded by us at 1 too (`decoded_here`), within the same charge.
     ///
     /// Smaller (ours): the RGBA output, the filter's sums (16 B per output column), one output
@@ -97,7 +96,7 @@ impl Header {
             let copy = if out == 4 && self.depth == 8 { 0 } else { 4 };
             (out + copy)
                 .saturating_mul(px)
-                .saturating_add(self.window())
+                .saturating_add(self.whole_decode_parts())
         } else {
             let (w, h) = self.scaled(div);
             let row = u64::from(self.width) * out;
@@ -115,6 +114,15 @@ impl Header {
         // eXIf: buffered as it is read, possibly doubled while the buffer grows, and cloned.
         let total = total.saturating_add(3 * u64::from(self.exif));
         usize::try_from(total).unwrap_or(usize::MAX)
+    }
+
+    /// What `image`'s whole decode holds besides its output and copy: the fixed parts, two raw
+    /// rows and inflate's 32 KB window; it inflates into the output, not through a growing
+    /// buffer as our row reader does (`window`). Measured with the counting allocator: a 64 x 32
+    /// RGBA icon 46 KB, a 300 x 250 RGB picture 66 KB (`bigpage`'s, which `window` would have
+    /// put at 559 KB) (`real_decode_peaks_stay_within_their_planned_peak_and_room`).
+    pub fn whole_decode_parts(&self) -> u64 {
+        (FIXED as u64) + 2 * self.raw_row() + (32 << 10)
     }
 
     /// The decoder's own heap besides its output (measured with the counting allocator,

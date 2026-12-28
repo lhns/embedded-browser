@@ -2981,6 +2981,14 @@ fn real_decode_peaks_stay_within_their_planned_peak_and_room() {
         ),
         encode_gif(300, 200, [0, 0, 300, 200], false),
         encode_gif(300, 200, [20, 10, 100, 80], true),
+        // A 300 x 250 RGB PNG as `bigpage` has: Blitz's whole decode.
+        encode_png(
+            300,
+            250,
+            png::ColorType::Rgb,
+            png::BitDepth::Eight,
+            &noise(300 * 250 * 3, 7),
+        ),
     ];
     let refs: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
     let base = page_base(&refs, "img");
