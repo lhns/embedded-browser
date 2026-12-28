@@ -65,7 +65,7 @@ gantt
     jpeg-decoder replaces zune-jpeg :eng_image_b1a_jpeg_decoder, 2026-12-02, 2026-12-02
     Decode images at display size :eng_image_b1b_scaled_decode, 2026-12-02, 2026-12-02
     Cut big pages, do not refuse :eng_stream_a1_cut_instead_of_refuse, 2026-12-02, 2026-12-02
-    Fair memory share between images :active, eng_image_fair_share, 2026-12-28, 2026-12-28
+    Fair memory share between images :eng_image_fair_share, 2026-12-28, 2026-12-28
     Shrink large PNG and GIF images :eng_image_png_gif_scaled, 2026-12-26, 2026-12-26
     Keep public pages off home devices :eng_net_safety, 2026-12-02, 2026-12-02
     Hiding script-made nodes panicked :eng_defect_damage_hidden_panic, 2026-12-02, 2026-12-03
