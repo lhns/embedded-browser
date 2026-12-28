@@ -263,7 +263,6 @@ flowchart TB
 | Photo page in P4 speed suite | ○ next | Measure how long decoding photos takes on the P4 emulator. |
 | Decode images off the DOM thread | ⏸ parked | If decoding a photo stalls the screen for too long, decode it on another task. |
 | Parse pages while downloading | ⏸ parked | Start reading a page before it has fully downloaded, and stop the download once enough is read. |
-| Fair memory share between images | ▶ in progress | Share image memory fairly so one huge photo doesn't leave the next ones grey. |
 | Keep public pages off home devices | ✔ done · unrated | A public website shown on the panel can no longer make it send requests to devices on the home network, or read files on the SD card. |
 | Treat split-DNS home names as local | ⏸ parked | Let a page on a public-looking name that points into the home network reach its own devices. |
 | Home Assistant layout gaps | ○ next | Fix how Home Assistant's dashboard is laid out: sections that should be two columns and dialogs that should be centred. |
@@ -383,7 +382,6 @@ flowchart TB
 <!-- BEGIN GENERATED: running -->
 **host**
 
-- `eng-image-fair-share`: Fair memory share between images
 - `js-ha-real-fit`: Home Assistant's frontend fits the P4
 <!-- END GENERATED: running -->
 
@@ -410,7 +408,7 @@ Generated on 2026-12-28.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 123 done, 7 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 124 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -555,6 +553,7 @@ Generated on 2026-12-28.
 - `js-readable-stream`: ReadableStream for scripts (✔ done · unrated). Next.js App Router pages need ReadableStream for their flight data; it is missing.
 - `js-real-mutation-observer`: Real MutationObserver (✔ done · unrated). Scripts get real change records for DOM writes, as UI libraries expect; today the observer never reports.
 - `eng-defect-paint-scratch`: Painting needs unestimated scratch (✔ fixed). Drawing a page briefly needs much more memory than the estimate counts.
+- `eng-image-fair-share`: Fair memory share between images (✔ done · unrated). Share image memory fairly so one huge photo doesn't leave the next ones grey.
 - `eng-image-peak-only-while-decoding`: Charge decode peaks only while decoding (✔ done · unrated). A picture needs extra memory only while it decodes; keep only what it holds afterwards on the page's account.
 - `eng-raster-scratch-counted-twice`: Raster scratch reserved twice (✔ fixed). Drawing scratch memory may be reserved both outside and inside the page budget.
 - `js-defect-s3-gcc-mismatch`: Mixed GCC releases on the ESP32-S3 (✔ fixed). On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2).
@@ -639,7 +638,7 @@ Generated on 2026-12-28.
 <!-- BEGIN GENERATED: tracks -->
 Each track has its own page with its tree, node table and per-node details.
 
-- [eng - engine](roadmap/tracks/eng.md): 90 nodes (73 done, 2 in progress, 7 next, 7 parked, 1 abandoned)
+- [eng - engine](roadmap/tracks/eng.md): 90 nodes (74 done, 1 in progress, 7 next, 7 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 45 nodes (28 done, 4 next, 11 blocked, 2 parked)
 - [js - JavaScript](roadmap/tracks/js.md): 96 nodes (62 done, 1 in progress, 12 next, 8 blocked, 2 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 14 nodes (12 done, 1 next, 1 parked)

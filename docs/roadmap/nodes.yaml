@@ -2532,7 +2532,7 @@
   title: "Fair memory share between images"
   track: eng
   kind: feature
-  state: "in-progress"
+  state: "done"
   outcome: unrated
   evidence: ["PR #208", "docs/m1/streaming-and-images.md"]
   verdict_quote: ""
@@ -2541,11 +2541,11 @@
   replaced_by: []
   lane: host
   start: 2026-12-28
-  end: ""
+  end: 2026-12-28
   folded: []
   overview: false
   plain: "Share image memory fairly so one huge photo doesn't leave the next ones grey."
-  notes: "B1b picks each image's scale greedily in page order; a 2400x1600 photo at 1/2 can take all the room. PR #208, in review: a page's first images are held until the first cut and every request has answered, or 2 s, then planned jointly by levels (each image's cheapest scale first, then one step sharper per round while the whole fits), at most 64 together; paint does not wait; later images stay greedy. heap-cap-photo shows 17 + 0 instead of 5 + 12 at 4.91 MB, heap-cap-webp 19 + 3; bigpage shows 6 + 0 instead of 2 + 4, so its P4 cut and load baseline rises (owner-approved 2026-12-28)."
+  notes: "B1b picks each image's scale greedily in page order; a 2400x1600 photo at 1/2 can take all the room. Merged in PR #208 after two review rounds: a page's first images are held until the first cut and every request has answered, or 2 s, then planned jointly by levels (each image's cheapest scale first, then one step sharper per round while the whole fits), at most 64 together; paint does not wait; later images stay greedy. heap-cap-photo shows 17 + 0 instead of 5 + 12 at 4.91 MB, heap-cap-webp 19 + 3; bigpage shows 6 + 0 instead of 2 + 4, so its P4 cut and load baseline rises (owner-approved 2026-12-28)."
 
 - id: eng-image-png-gif-scaled
   title: "Shrink large PNG and GIF images"
