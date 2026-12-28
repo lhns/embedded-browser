@@ -108,9 +108,11 @@ pub(crate) fn image_reserve(page_heap: usize) -> usize {
     IMAGE_RESERVE.min(page_heap / 8)
 }
 
-/// Heap an image costs per pixel at the raster peak: Blitz's RGBA (4 B) plus vello_cpu's
-/// premultiplied copy of the images a band draws (4 B). The decode itself peaks lower, at 7 B
-/// (RGB and RGBA alive together). Measured: 8.0 B/px (docs/m1/streaming-and-images.md).
+/// Heap an image holds per output pixel for the page's life: Blitz's RGBA (4 B) plus
+/// vello_cpu's premultiplied copy of the images a band draws (4 B). Only this stays on the
+/// ledger once the decode returns; the decode's own peak (7 B/px, RGB and RGBA alive together,
+/// or more) must fit the room while it runs. Measured: 8.0 B/px
+/// (docs/m1/streaming-and-images.md).
 pub(crate) const IMAGE_PIXEL: usize = 8;
 
 /// Bound on the parsed tree and its styles, from the parser's counts.

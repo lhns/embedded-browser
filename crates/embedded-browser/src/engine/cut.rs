@@ -295,7 +295,10 @@ impl Engine {
         st.frees += 1;
         if first {
             cut.styled = true;
-            for (url, handler, response, guard) in std::mem::take(&mut self.held) {
+            let held = std::mem::take(&mut self.held);
+            self.held_waiting = held.iter().map(|(_, _, r, _)| r.body.len()).sum();
+            for (url, handler, response, guard) in held {
+                self.held_waiting -= response.body.len();
                 self.deliver(&url, handler, Ok(response));
                 drop(guard);
             }

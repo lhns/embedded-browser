@@ -1096,3 +1096,61 @@ fn an_animating_page_is_resolved_once_per_frame() {
     assert_eq!(resolves(&b) - start, 5, "a clock that went back");
     assert!(!b.is_idle(), "still animating");
 }
+
+/// A page of two images (the same grey noise under two names) held until a late stylesheet
+/// lets the first cut deliver them: its `ledger` less its images, and the picture sizes.
+fn held_pair(heap: usize) -> (usize, Vec<(u32, u32)>) {
+    let png = crate::image_tests::grey_noise_png(800, 600);
+    let url = site(
+        &format!("held-pair-{heap}"),
+        &[
+            (
+                "index.html",
+                b"<body style='margin:0'><img style='display:block' src=a.png>\
+                  <img style='display:block' src=b.png><link rel=stylesheet href=b.css>"
+                    .iter()
+                    .copied()
+                    .chain("<p>x</p>".repeat(200).bytes())
+                    .collect(),
+            ),
+            ("b.css", b"p{color:#333}".to_vec()),
+            ("a.png", png.clone()),
+            ("b.png", png),
+        ],
+    );
+    let mut config = Config::default();
+    config.limits.page_heap = heap;
+    // A parse that stops early (past the nodes) waits for its subresources before the cut.
+    config.limits.dom_nodes = 30;
+    let mut b = slow_with(config, vec![("a.png", 2), ("b.png", 2), ("b.css", 5)]);
+    b.load(&url);
+    settle(&mut b);
+    let doc = b.engine.doc_mut();
+    let sizes = (doc.tree().iter())
+        .filter(|(_, n)| {
+            n.data
+                .is_element_with_tag_name(&blitz_dom::LocalName::from("img"))
+        })
+        .map(|(_, n)| {
+            let image = n.element_data().unwrap().raster_image_data().unwrap();
+            (image.width, image.height)
+        })
+        .collect();
+    (b.engine.ledger() - b.engine.image_bytes(), sizes)
+}
+
+#[test]
+fn held_images_still_to_decode_are_alive_while_one_decodes() {
+    use crate::engine::load::image_figures;
+    let png = crate::image_tests::grey_noise_png(800, 600);
+    let (peak, _) = image_figures(&png, &Limits::default(), 2).unwrap();
+    let (base, sizes) = held_pair(64 << 20);
+    assert_eq!(sizes, [(800, 600), (800, 600)]);
+    // Room for A's peak at 1/2, but only half of B's encoded bytes beside it (alive until B is
+    // delivered): A shrinks to 1/4. (The base is not exact: margins, not figures.)
+    let (_, sizes) = held_pair(base + peak + png.len() / 2);
+    assert_eq!(sizes[0], (200, 150));
+    // With room for B's bytes too, A keeps 1/2.
+    let (_, sizes) = held_pair(base + peak + png.len() + 100_000);
+    assert_eq!(sizes[0], (400, 300));
+}

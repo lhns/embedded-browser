@@ -308,6 +308,9 @@ pub(crate) struct Engine {
     /// Images that arrived before the cut, delivered after it.
     /// Their bytes are the engine's, not the page's, until then (`Measured::held`).
     held: Vec<(String, Box<dyn NetHandler>, Response, measured::Guard)>,
+    /// Encoded bytes of the held images still waiting in the first cut's drain: alive while
+    /// each one decodes, but off the ledger (the cut reassigns it). 0 outside the drain.
+    held_waiting: usize,
     /// Restyle/relayout needed.
     dirty: bool,
     /// The document runs animations: the next frame (`FRAME_MS` of clock after `resolved_at`)
@@ -402,6 +405,7 @@ impl Engine {
             image_counts: (0, 0),
             cut: None,
             held: Vec::new(),
+            held_waiting: 0,
             dirty: false,
             animating: false,
             resolved_at: 0.0,

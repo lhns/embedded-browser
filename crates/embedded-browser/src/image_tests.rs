@@ -2784,3 +2784,119 @@ fn png_header_bombs_are_refused_before_allocation() {
     assert_eq!(b.engine.image_bytes(), 0);
     assert_eq!(b.engine.image_counts(), (0, 0));
 }
+
+// Decode peaks only while decoding (docs/m1/streaming-and-images.md): the ledger keeps the
+// held raster, 8 B per output pixel, once the decode returns.
+
+/// A page of `<img>`s, one per file, with `heap` for the page.
+fn open_imgs(files: &[&[u8]], ext: &str, heap: usize) -> Browser<FileNet> {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir();
+    let mut html = String::from("<body style='margin:0'>");
+    let mut paths = Vec::new();
+    for (i, bytes) in files.iter().enumerate() {
+        let path = dir.join(format!("eb-peak-{}-{n}-{i}.{ext}", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        let url = url::Url::from_file_path(&path).unwrap();
+        html += &format!("<img style='display:block' src='{url}'>");
+        paths.push(path);
+    }
+    let page = dir.join(format!("eb-peak-{}-{n}.html", std::process::id()));
+    std::fs::write(&page, html).unwrap();
+    let mut config = Config::default();
+    config.limits.page_heap = heap;
+    let mut b = Browser::new(config, FileNet::default());
+    b.load(url::Url::from_file_path(&page).unwrap().as_str());
+    for _ in 0..1000 {
+        b.tick();
+        if b.is_idle() {
+            break;
+        }
+    }
+    let _ = std::fs::remove_file(&page);
+    paths.iter().for_each(|p| _ = std::fs::remove_file(p));
+    assert!(b.is_idle(), "page did not settle");
+    b
+}
+
+/// Each `<img>`'s picture size, in document order.
+fn img_sizes(b: &mut Browser<FileNet>) -> Vec<(u32, u32)> {
+    let doc = b.engine.doc_mut();
+    (doc.tree().iter())
+        .filter(|(_, n)| n.data.is_element_with_tag_name(&LocalName::from("img")))
+        .map(|(_, n)| {
+            let image = n.element_data().unwrap().raster_image_data().unwrap();
+            (image.width, image.height)
+        })
+        .collect()
+}
+
+/// An 8-bit grey noise PNG: its encoded bytes (1 B per pixel) are under its raster at 1/2.
+pub(crate) fn grey_noise_png(w: u32, h: u32) -> Vec<u8> {
+    encode_png(
+        w,
+        h,
+        png::ColorType::Grayscale,
+        png::BitDepth::Eight,
+        &noise((w * h) as usize, 5),
+    )
+}
+
+/// The ledger of a page of `files` less its images: what the room is measured from.
+fn page_base(files: &[&[u8]], ext: &str) -> usize {
+    let b = open_imgs(files, ext, 64 << 20);
+    b.engine.ledger() - b.engine.image_bytes()
+}
+
+#[test]
+fn a_scaled_png_keeps_only_its_raster_on_the_ledger() {
+    use crate::engine::load::image_figures;
+    let bytes = grey_noise_png(800, 600);
+    let limits = Limits::default();
+    let (peak, held) = image_figures(&bytes, &limits, 2).unwrap();
+    assert_eq!(held, 8 * 400 * 300);
+    assert!(peak > held, "{peak}");
+    // Room for the decode at 1/2 and not whole.
+    let base = page_base(&[&bytes], "png");
+    let mut b = open_imgs(&[&bytes], "png", base + peak);
+    assert_eq!(img_sizes(&mut b), [(400, 300)]);
+    assert_eq!(b.engine.image_bytes(), held);
+    assert_eq!(b.engine.ledger(), base + held);
+}
+
+#[test]
+fn a_jpeg_over_8_bytes_a_pixel_keeps_8_bytes_a_pixel() {
+    // No chroma subsampling, progressive: the coefficients peak over the raster.
+    let mut b = open_img("jpeg/split-444-progressive.jpg");
+    assert_eq!(img(&mut b).1, (64, 32));
+    assert_eq!(b.engine.image_bytes(), 8 * 64 * 32);
+}
+
+#[test]
+fn a_later_decode_fits_its_peak_against_the_room_then() {
+    use crate::engine::load::image_figures;
+    let bytes = grey_noise_png(800, 600);
+    let (peak, held) = image_figures(&bytes, &Limits::default(), 2).unwrap();
+    let files: [&[u8]; 2] = [&bytes, &bytes];
+    let base = page_base(&files, "png");
+    assert!(held >= bytes.len(), "the other body must not matter here");
+    // A's raster plus B's peak fit: both at 1/2. Before, A kept its peak and B shrank.
+    let mut b = open_imgs(&files, "png", base + held + peak);
+    assert_eq!(img_sizes(&mut b), [(400, 300), (400, 300)]);
+    assert_eq!(b.engine.image_bytes(), 2 * held);
+    assert_eq!(b.engine.image_counts(), (2, 0));
+    // One byte less: B's peak does not fit beside A, and B shrinks.
+    let mut b = open_imgs(&files, "png", base + held + peak - 1);
+    assert_eq!(img_sizes(&mut b), [(400, 300), (200, 150)]);
+}
+
+#[test]
+fn the_reserve_for_held_images_is_their_rasters_and_the_largest_excess() {
+    use crate::engine::load::held_reserve;
+    assert_eq!(held_reserve([]), 0);
+    // Sequential decodes: 4 + 5 + 7 kept, and the worst peak over its raster is 20 - 5.
+    assert_eq!(held_reserve([(10, 4), (20, 5), (7, 7)]), 16 + 15);
+    // A cost of usize::MAX saturates.
+    assert_eq!(held_reserve([(usize::MAX, 0), (9, 9)]), usize::MAX);
+}

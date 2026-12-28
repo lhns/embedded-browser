@@ -535,8 +535,18 @@ Roadmap node `eng-image-png-gif-scaled`. PNGs and GIFs over the pixel cap or the
 - **heap-cap** (CI, P4 and S3 configs): every row identical to main `e55606b`, peaks and shown + grey counts. No gate page has a PNG or GIF that was grey and now fits: `heap-cap-photo`'s two 800 x 500 PNGs (photo noise) stay grey: even their 1/8 charge is over the room the 1000 x 1000 JPEG before them leaves (not broken down further), and `bigpage`'s four grey 300 x 250 PNGs meet 0.25 MB of room, under even a 1/8 decode: `png`'s inflate buffer alone peaks at about 0.36 MB on them (measured; charged 0.52 MB).
 - **Flash** (CI, commit `3d3ffd4` before merging #186, against main `e55606b`): smaller on every board, because the core reads PNG and GIF headers itself instead of through `image`'s format probe. `p4-function-ev-real` -4,176 B, `p4-qemu-browser` -4,000, `s3-real` -3,984, `s3-qemu-browser` -3,616, `s3-qemu-browser-js` -4,064.
 - **Speed** (cross-p4, instructions): unchanged within noise except the cut: `article` 3.4 to 3.2 M, `bigpage` 26.4 to 26.0 M.
-- **Open, for the owner:** the decode peak stays on the ledger for the page's life (the JPEG convention), so the window's 0.4-0.5 MB is charged permanently to every scaled PNG, and small or medium PNGs over the ledger gain little (no gate row moved). The alternative: check the fit against the peak but keep only the held bytes (8 B per output pixel) on the ledger after the decode; it would apply to JPEG and WebP too. The P4 speed suite has no scaled PNG or GIF, so their decode time is not measured.
+- **Done:** the decode peak no longer stays on the ledger; see "Decode peaks only while decoding" below.
 - **Not done (possible follow-ups):** Adam7 passes could accumulate straight into the scaled output (the sums at output size), with no full frame; a non-interlaced GIF frame could stream through `gif`'s `fill_buffer` the same way. Both would drop the frame from the charge. Integer divisors other than powers of two (a box filter takes any) would fit the panel closer.
+
+## Decode peaks only while decoding (2026-12-28)
+
+An image fits at a scale if its peak (the larger of the raster and the encoded bytes plus the decode's peak) is within the room when it is decoded. Once the decode returns, the ledger keeps only the held raster, 8 B per output pixel: the encoded body and the decoder's buffers are freed. This holds for JPEG, WebP, PNG and GIF, and for Blitz's own full-size PNG and GIF decode, which runs inside `handler.bytes`. Before, the peak stayed on the ledger for the page's life, so the png reader's 0.4 MB window sat on every scaled PNG. The fit rule is unchanged: scales on a fresh page do not move.
+
+Decodes are sequential: `deliver` decodes on the DOM thread, and the first cut delivers the held images one after another. So each decode checks its peak against the room at that moment, with the rasters before it counted: a reload, an image asked for again after a cut, a responsive re-selection and a script setting `src` all do.
+
+- **First cut:** the room kept for held images is the sum of their held bytes plus the largest single excess of a peak over its raster, at most the image reserve (`held_reserve`).
+- **Bodies still waiting:** while the cut delivers the held images, the encoded bytes of those not yet delivered are alive but off the ledger (the cut reassigns it). `held_waiting` takes them off the room of each decode.
+- **Measured:** TODO(heap-cap) gate rows, flash and speed.
 
 ## Reproduce
 

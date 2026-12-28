@@ -84,8 +84,9 @@ impl Header {
     /// At 1 (Blitz's decode through `image`): the decoder's output for the whole image, and its
     /// RGBA8 copy unless the output is RGBA8 already. A 16-bit RGBA image holds 12 B per pixel
     /// (8 and 4), over the raster's 8. The decoder's window (`window`) is left out here, as it
-    /// was before and as JPEG's tables are: it is transient, one decode at a time, and charging
-    /// it to every small PNG for the page's life would turn icons grey. A PNG with iCCP or text
+    /// was before and as JPEG's tables are. It is transient and no longer charged for the page's
+    /// life (only the held raster is), so it could be counted as a peak; that would change which
+    /// small PNGs fit, so it stays out until measured. A PNG with iCCP or text
     /// is decoded by us at 1 too (`decoded_here`), within the same charge.
     ///
     /// Smaller (ours): the RGBA output, the filter's sums (16 B per output column), one output
