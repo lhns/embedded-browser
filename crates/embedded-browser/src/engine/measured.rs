@@ -395,10 +395,14 @@ impl Engine {
         let reserve = if !first && !self.image_batch {
             self.css_reserve
         } else if idle {
+            // The held images' rasters, the largest decode beyond its raster, and the bodies
+            // that wait meanwhile: within the image reserve, so text wins (a page of many held
+            // pictures must not lose its text to their encoded bytes).
             let held = held_reserve(
                 (self.held.iter()).filter_map(|h| image_cost(&h.2.body, &self.config.limits)),
             );
-            held.min(cost::image_reserve(self.config.limits.page_heap))
+            (held.saturating_add(self.held_waiting))
+                .min(cost::image_reserve(self.config.limits.page_heap))
         } else {
             self.css_reserve + cost::image_reserve(self.config.limits.page_heap)
         };
@@ -417,16 +421,8 @@ impl Engine {
         } else {
             0
         };
-        // The bodies of the images held for the batch are alive until it closes: the layout
-        // does not get them (`held_waiting`).
-        let fixed = self.rules
-            + self.images
-            + reserve
-            + self.js.reserve
-            + js_claim
-            + charge
-            + connections
-            + self.held_waiting;
+        let fixed =
+            self.rules + self.images + reserve + self.js.reserve + js_claim + charge + connections;
         let mut budget = page_heap.saturating_sub(fixed);
         // Node slots: the parse's, plus those scripts' nodes took beyond it.
         let slots = cut.nodes + self.js.dom.slab_extra;

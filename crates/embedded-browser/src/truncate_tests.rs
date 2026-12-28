@@ -1357,3 +1357,47 @@ fn ten_thousand_data_images_plan_in_bounded_time() {
     // The first 64 are planned together, the rest greedily: seconds, not hours.
     assert!(t0.elapsed().as_secs() < 120, "{:?}", t0.elapsed());
 }
+
+#[test]
+fn held_bodies_count_in_the_cut_within_the_image_reserve() {
+    // The same page cut short, its three held pictures of the same size with large (noise) or
+    // small (flat) bodies: the bodies wait beside the layout until the batch closes, so the
+    // large ones leave less for text; within the image reserve, never more than it.
+    let page = |name: &str, png: Vec<u8>| {
+        let html = paragraphs("", 0, 4000).replacen(
+            "<body>",
+            "<body><img src=a.png><img src=b.png><img src=c.png>",
+            1,
+        );
+        let url = site(
+            name,
+            &[
+                ("index.html", html.into_bytes()),
+                ("a.png", png.clone()),
+                ("b.png", png.clone()),
+                ("c.png", png),
+            ],
+        );
+        let b = open(&url, Config::default());
+        shown_bytes(&b).expect("cut short")
+    };
+    let noise = crate::image_tests::grey_noise_png(200, 150);
+    let flat = {
+        use image::ImageEncoder;
+        let mut out = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(&[0x80; 200 * 150], 200, 150, image::ExtendedColorType::L8)
+            .unwrap();
+        out
+    };
+    assert!(
+        noise.len() > 20 * flat.len(),
+        "{} {}",
+        noise.len(),
+        flat.len()
+    );
+    let (large, small) = (page("bodies-large", noise), page("bodies-small", flat));
+    assert!(large < small, "{large} vs {small}");
+    // Not more than the image reserve's worth of text.
+    assert!(small - large < (1 << 20) / 41, "{large} vs {small}");
+}

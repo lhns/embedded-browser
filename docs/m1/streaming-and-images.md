@@ -557,7 +557,7 @@ Roadmap node `eng-image-fair-share`. Greedy order let one photo take the room an
 
 - **The batch.** A page's first images are held and planned together. The batch closes once the page was cut once and every request made so far has answered, or after `CUT_WAIT_MS` (2 s) since the first cut check, whichever comes first. Before, images were held only on pages that the first cut waits for (pages that lose content); on a page that fits, the first cut ran before any image arrived, and every image was greedy.
 - **Paint does not wait.** The first cut, layout and paint run as before; held images are drawn when the batch closes. On a slow network a page's images can appear up to 2 s later than before (one that answers after the batch closed is greedy, as before).
-- **Held bodies count.** While held, their encoded bytes are alive: they come off every room (the ledger's, the decodes') and off the cut's budget for the layout.
+- **Held bodies count.** While held, their encoded bytes are alive: they come off every room (the ledger's, the decodes'), and the cut keeps them in its image reserve beside the held images' rasters and largest decode, within the reserve's cap so text wins. Counted outside the reserve, they cost `heap-cap-photo-prose` 53 of its 154 KB of text and `bigpage` its last 2 KB.
 - **Order:** request order, which for a parsed page is document order (Blitz requests images as it parses), not the order the answers arrive in. Images a script inserts come in the order it inserted them.
 - **The plan, by levels** (`plan_batch`, `engine/load.rs`):
   - each image's choices come from the same function as a single image's (`choices`: 1/8, 1/4, 1/2 or full size within the caps, the pixel cap and no more detail than the panel needs);
