@@ -229,6 +229,38 @@ pub(crate) fn photo_page() -> PathBuf {
     path
 }
 
+/// Pictures between paragraphs, cut short: 40 JPEGs of 640 x 360 (1.8 MB each at 8 B per
+/// pixel), each before 4 KB of text. Images compete with text near the budget, where the
+/// measured check's credit for what the estimate over-charges matters (ADR 0030, amendment
+/// 2026-12-28): a change to the image charge must not cut such a page earlier.
+pub(crate) fn photo_prose_page() -> PathBuf {
+    use image::ImageEncoder;
+    let dir = PathBuf::from("target/heap-cap-photo-prose");
+    std::fs::create_dir_all(&dir).expect("photo dir");
+    let line =
+        "The quick brown fox jumps over the lazy dog while the farmer waves from the field. ";
+    let para: String = line.chars().cycle().take(4096).collect();
+    let mut html = format!("<!doctype html><title>photo prose</title><body>{KB_INPUT}");
+    for i in 0..40 {
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80)
+            .write_image(
+                &photo_pixels(640, 360, 100 + i),
+                640,
+                360,
+                image::ExtendedColorType::Rgb8,
+            )
+            .expect("encode jpeg");
+        std::fs::write(dir.join(format!("p{i}.jpg")), out).expect("write jpeg");
+        html.push_str(&format!(
+            "<p><img src='heap-cap-photo-prose/p{i}.jpg'></p><p>{para}</p>"
+        ));
+    }
+    let path = PathBuf::from("target/heap-cap-photo-prose.html");
+    std::fs::write(&path, html).expect("write the photo prose page");
+    path
+}
+
 /// A page of big photos, over the pixel cap and the ledger before scaled decoding
 /// (docs/m1/streaming-and-images.md, B1b): a 1280 x 853 progressive JPEG (1.09 MP, just over the
 /// P4's 1 MP; a fixture Pillow made once, since `image`'s encoder is baseline only) and a
