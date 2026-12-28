@@ -27,9 +27,10 @@ pub(crate) struct Header {
 }
 
 /// The decoder's fixed heap besides the frame (LZW tables, palettes), measured with the
-/// counting allocator at about 9 KB (`image_tests`); it also holds about 8 B per frame column
-/// (37 KB on a 3000 px wide frame).
-const FIXED: u64 = 16 << 10;
+/// counting allocator at 37 KB beside the frame while it reads (`gif` 0.14, 300 x 200 and
+/// 100 x 80 frames, `real_decode_peaks_stay_within_their_planned_peak_and_room`; an earlier
+/// count gave 9 KB); it also holds about 8 B per frame column (37 KB on a 3000 px wide frame).
+const FIXED: u64 = 40 << 10;
 
 impl Header {
     pub fn pixels(&self) -> u64 {
