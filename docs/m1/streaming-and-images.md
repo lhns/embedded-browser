@@ -562,7 +562,7 @@ Roadmap node `eng-image-fair-share`. Greedy order let one photo take the room an
   Equal images end at most one scale apart.
 - **Fit.** For each shown image, the rasters of the shown ones before it, its own peak and the encoded bodies of every later image (still waiting) must be within the room. Decodes run one after another, so this is the exact need.
 - **Unchanged:** images requested after the batch closed (scripts, lazy loading, responsive re-selection) are greedy; a single image gets the scale `plan` gives it for every room (test `a_single_held_image_is_planned_as_alone`).
-- **heap-cap** (wasm32, P4 config, caps 12 / 18 MB; before is this change's base, the decode-peak change): `heap-cap-photo` 6 + 11 shown + grey at 9.21 MB to 17 + 0 at 5.90 MB; `heap-cap-webp` 6 + 16 at 8.79 MB to 19 + 3 at 5.98 MB (its three grey are pictures decoded whole that fit at no scale beside the rest). The hero is shown smaller and the engine peak falls: the room goes to many small rasters instead of one large one. S3 column: `heap-cap-photo` 1.96 to 1.84 MB, `heap-cap-webp` 1.65 MB both. Every other row identical.
+- **heap-cap** (wasm32, P4 config, caps 12 / 18 MB; before is this change's base, the decode-peak change): `heap-cap-photo` 6 + 11 shown + grey at 9.21 MB to 17 + 0 at 5.90 MB; `heap-cap-webp` 6 + 16 at 8.79 MB to 19 + 3 at 5.98 MB (three still fit at no scale beside the rest; not broken down, likely the lossless and animated pictures, whose whole-frame decode does not shrink with the scale). The hero is shown smaller and the engine peak falls: the room goes to many small rasters instead of one large one. S3 column: `heap-cap-photo` 1.96 to 1.84 MB, `heap-cap-webp` 1.65 MB both. Every other row identical.
 
 ## Reproduce
 
