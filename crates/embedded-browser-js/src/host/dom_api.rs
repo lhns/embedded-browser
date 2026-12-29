@@ -1018,10 +1018,16 @@ pub(crate) fn get_attribute_ns<'js>(
     };
     // Matched exactly: the name is not lowercased, unlike getAttribute's on HTML elements.
     let local = args.string(1)?;
-    let prefix = views::FOREIGN
-        .iter()
-        .find(|(_, u)| *u == ns)
-        .map_or(String::new(), |(p, _)| format!("{p}:"));
+    // No namespace: the plain name. A namespace the facade keeps no attributes in: none.
+    let prefix = match views::FOREIGN.iter().find(|(_, u)| *u == ns) {
+        Some((p, _)) => format!("{p}:"),
+        None if ns.is_empty() => String::new(),
+        None => return Ok(Value::new_null(ctx.clone())),
+    };
+    // A qualified name is not a local name.
+    if local.contains(':') {
+        return Ok(Value::new_null(ctx.clone()));
+    }
     let v = bind::on_node(ctx, this, |d, n| d.attr(n, &format!("{prefix}{local}")))?.flatten();
     match v {
         Some(v) => table::string(ctx, &v),

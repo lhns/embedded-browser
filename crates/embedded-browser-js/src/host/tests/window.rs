@@ -835,9 +835,17 @@ fn get_attribute_ns_matches_the_local_name_exactly() {
         "const $ = id => document.getElementById(id), xl = 'http://www.w3.org/1999/xlink';
          console.log($('s').getAttributeNS(null, 'viewBox'), $('s').getAttributeNS(null, 'viewbox'),
                      $('p').getAttributeNS(null, 'data-x'), $('p').getAttributeNS(null, 'DATA-X'),
-                     $('a').getAttributeNS(xl, 'href'), $('a').getAttributeNS(xl, 'HREF'))",
+                     $('a').getAttributeNS(xl, 'href'), $('a').getAttributeNS(xl, 'HREF'));
+         // A namespace no attribute is in, and a qualified name, find nothing.
+         console.log($('p').getAttributeNS('urn:x', 'data-x'), $('a').getAttributeNS('urn:x', 'href'),
+                     $('a').getAttributeNS(null, 'xlink:href'), $('p').getAttributeNS('', 'data-x'))",
     );
-    assert_eq!(got, ["0 0 1 1 null 1 null x null"], "{:?}", p.lines());
+    assert_eq!(
+        got,
+        ["0 0 1 1 null 1 null x null", "null null null 1"],
+        "{:?}",
+        p.lines()
+    );
 }
 
 #[test]
@@ -978,4 +986,27 @@ fn named_node_map_indices_length_and_writes() {
         "{:?}",
         p.lines()
     );
+}
+
+#[test]
+fn attrs_count_their_strings_on_the_meter_while_they_live() {
+    use embedded_browser::ScriptHost;
+    let mut p = Page::open("<p id=p>x</p><script>0</script>");
+    p.run("document.getElementById('p').setAttribute('data-long', 'v'.repeat(4000))");
+    let held = |p: &Page| {
+        let host = p.b.host();
+        host.meter().expect("a page").used() - host.heap_bytes().expect("a page")
+    };
+    let used0 = held(&p);
+    p.run(
+        "const a = document.getElementById('p').attributes;
+         window.kept = []; for (let i = 0; i < 200; i++) kept.push(a[1]);",
+    );
+    let used1 = held(&p);
+    assert!(used1 >= used0 + 200 * 4000, "{used0} {used1}");
+    p.run("window.kept = null");
+    p.b.host_mut().gc();
+    p.advance(10_001);
+    let used2 = held(&p);
+    assert!(used2 + 200 * 4000 <= used1, "{used0} {used1} {used2}");
 }

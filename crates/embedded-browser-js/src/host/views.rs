@@ -497,6 +497,39 @@ pub(crate) struct AttrNode<'js> {
     node: NodeHandle,
     name: String,
     value: RefCell<String>,
+    /// The bytes outside the JS heap (this cell and its strings), counted on `meter` while the
+    /// `Attr` lives.
+    meter: JsMeter,
+    charged: Cell<usize>,
+}
+
+impl AttrNode<'_> {
+    fn bytes(name: &str, value: &str) -> usize {
+        std::mem::size_of::<AttrNode>() + name.len() + value.len()
+    }
+
+    /// Keeps `v` as the last value, its bytes counted (refused past the meter's room: the
+    /// old value stays).
+    fn keep_value(&self, v: &str) -> Result<()> {
+        if *self.value.borrow() == v {
+            return Ok(());
+        }
+        let (old, new) = (self.charged.get(), Self::bytes(&self.name, v));
+        if new > old && !self.meter.fits(new - old) {
+            return Err(rquickjs::Error::Allocation);
+        }
+        self.meter.add(new);
+        self.meter.sub(old);
+        self.charged.set(new);
+        self.value.replace(v.to_owned());
+        Ok(())
+    }
+}
+
+impl Drop for AttrNode<'_> {
+    fn drop(&mut self) {
+        self.meter.sub(self.charged.get());
+    }
 }
 
 // SAFETY: the only lifetime is 'js, and it is replaced as a whole.
@@ -527,11 +560,19 @@ fn attr_object<'js>(
 ) -> Result<Value<'js>> {
     let proto = kept_object(ctx, Keep::AttrProto)?
         .ok_or_else(|| Exception::throw_internal(ctx, "no Attr prototype"))?;
+    let meter = shared(ctx)?.meter.clone();
+    let bytes = AttrNode::bytes(name, value);
+    if !meter.fits(bytes) {
+        return Err(rquickjs::Error::Allocation);
+    }
+    meter.add(bytes);
     let attr = AttrNode {
         owner: Wrapper::from_value(&bind::wrap_node(ctx, Some(owner))?)?,
         node: owner,
         name: name.to_owned(),
         value: RefCell::new(value.to_owned()),
+        meter,
+        charged: Cell::new(bytes),
     };
     Ok(Class::instance_proto(attr, proto)?.into_value())
 }
@@ -589,7 +630,8 @@ pub(crate) fn attr_value<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value
     let a = attr_of(ctx, this)?;
     let a = a.borrow();
     if let Some(v) = bind::dom(ctx, |cx| cx.dom.attr(a.node, &a.name))? {
-        a.value.replace(v);
+        a.keep_value(&v)?;
+        return string(ctx, &v);
     }
     string(ctx, &a.value.borrow())
 }
@@ -602,7 +644,7 @@ pub(crate) fn set_attr_value<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'j
         (a.node, a.name.clone())
     };
     let text = to_string(v)?;
-    a.borrow().value.replace(text.clone());
+    a.borrow().keep_value(&text)?;
     if bind::dom(ctx, |cx| cx.dom.attr(owner, &name).is_some())? {
         let s = shared(ctx)?;
         let w = wc::watch(ctx, &s, Some(owner), &name)?;
