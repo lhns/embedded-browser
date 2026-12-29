@@ -301,7 +301,6 @@ flowchart TB
 | Measure garbage-collection pauses on P4 | ⛔ blocked | Time how long the script engine pauses to clean up a large heap on the real P4, and limit how much memory scripts may take only if that pause is too long. |
 | Accept the page-script design | ✔ done · n/a | The owner accepted the design for running page scripts on the device, with scripts on for every site by default. |
 | Script hook in the core | ✔ done · successful ⚠ | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. |
-| Noscript text shows when scripts run | ⚠ open | A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off. |
 | QuickJS script host and size probe | ✔ done · mixed | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. |
 | P4 script speed and soak | ⛔ blocked | On a real P4, check that a tap shows its result fast enough and that script pages run a day without leaking. |
 | Scripts for small dashboard pages | ⛔ blocked | Give scripts a small DOM and the web calls small dashboards use. |
@@ -319,7 +318,6 @@ flowchart TB
 | Native Intl in the engine | ✔ done · unrated | Date, number, list and time-zone formatting (Intl) now comes from native code, English first, instead of a script polyfill that costs about 18 MB of memory on Home Assistant; merged. |
 | Script stack overflow on host build | ⚠ open | The 256 KB script stack overflowed while running Home Assistant's frontend on the host build, so the P4 may need a bigger one. |
 | Replayed Home Assistant yardstick | ✔ done · unrated | A repeatable way to measure Home Assistant's memory on the panel: its frontend is recorded once and replayed in the real browser under a counting allocator, then each memory-saving method is priced alone and combined. |
-| Date uses the board time zone | ○ next | Make a script's Date use the board's configured time zone for local time, so it agrees with Intl; the board wiring is in, the host and a device check are not. |
 | Trim the native Intl flash size | ○ next | Cut the native Intl's firmware size if the 12 MiB flash budget needs the room. |
 | Native Intl on the ESP32-S3 | ○ next | Turn on native Intl on the S3 board too, which has an opt-in feature that was never compiled. |
 | Element getAnimations for scripts | ○ next | Give elements the getAnimations call that UI libraries use to wait for animations to finish. |
@@ -336,7 +334,6 @@ flowchart TB
 | Remaining object memory designs | ⏸ parked | Four further ways to shrink object memory were ranked and parked because each saves little or costs speed. |
 | React hydration on real sites | ✔ done · unrated | React-built sites keep their server-rendered page instead of throwing it away and drawing it again. |
 | React hydration time on the P4 | ⛔ blocked | Measure how long a React news page takes to start up on the P4 and how much script stack it needs. |
-| Time zone, languages, Attr checks | ⚠ open | Small script gaps found while fixing React: the time zone, the language list and a spoofable attribute check. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 | Faster self-hosted CI runner | ⏸ parked | Make the self-hosted runner as fast as GitHub's so the repository variable can be flipped. |
 | Flaky HTTPS check in P4 emulator | ⚠ open | One check in the P4 emulator sometimes fails to fetch an HTTPS page, then passes on rerun, which slows every merge. |
@@ -348,11 +345,9 @@ flowchart TB
 <!-- BEGIN GENERATED: ready-now -->
 **host**
 
-- `js-defect-noscript-shown`: Noscript text shows when scripts run
 - `eng-select-and-range-inputs`: Touch-operable selects and sliders
 - `eng-lazy-text-layout`: Lay out text near the screen
 - `js-defect-p4-js-stack`: Script stack overflow on host build
-- `js-date-local-time`: Date uses the board time zone
 - `js-intl-flash-trim`: Trim the native Intl flash size
 - `js-get-animations`: Element getAnimations for scripts
 - `eng-ha-layout-gaps`: Home Assistant layout gaps
@@ -364,7 +359,6 @@ flowchart TB
 - `eng-exp-password-double-tap`: Double tap in a password field
 - `doc-cleanup-pr96-116`: Cleanup pass over #96 to #116
 - `plat-write-cache-background`: Write cache in the background
-- `js-small-gaps-after-hydration`: Time zone, languages, Attr checks
 
 **docker**
 
@@ -402,13 +396,13 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-28.
+Generated on 2026-12-29.
 <!-- END GENERATED: timeline -->
 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 124 done, 7 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 127 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -559,6 +553,9 @@ Generated on 2026-12-28.
 - `js-defect-s3-gcc-mismatch`: Mixed GCC releases on the ESP32-S3 (✔ fixed). On the ESP32-S3, QuickJS's C code is compiled with a newer GCC (15.2, from rustup's esp toolchain) than the one ESP-IDF is built and linked with (14.2).
 - `js-j2-on-device`: Scripts in the board firmware (✔ done · unrated). Build the script support into the P4 and S3 firmware, with live connections on the device, and run the corpus in both emulators.
 - `js-react-hydration`: React hydration on real sites (✔ done · unrated). React-built sites keep their server-rendered page instead of throwing it away and drawing it again.
+- `js-date-local-time`: Date uses the board time zone (✔ done · unrated). Make a script's Date use the board's configured time zone for local time, so it agrees with Intl; the board wiring is in, the host and a device check are not.
+- `js-defect-noscript-shown`: Noscript text shows when scripts run (✔ fixed). A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off.
+- `js-small-gaps-after-hydration`: Time zone, languages, Attr checks (✔ fixed). Small script gaps found while fixing React: the time zone, the language list and a spoofable attribute check.
 
 </details>
 
@@ -640,7 +637,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 90 nodes (74 done, 1 in progress, 7 next, 7 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 45 nodes (28 done, 4 next, 11 blocked, 2 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 96 nodes (62 done, 1 in progress, 12 next, 8 blocked, 2 parked, 11 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 96 nodes (65 done, 1 in progress, 9 next, 8 blocked, 2 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 14 nodes (12 done, 1 next, 1 parked)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (5 done, 1 next)
 <!-- END GENERATED: tracks -->
