@@ -719,7 +719,7 @@ pub(crate) fn remove_attribute_node<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let attr = args.get(0);
-    let Some((owner, name)) = views::attr_target(ctx, &attr)? else {
+    let Some((owner, name)) = views::attr_target(&attr) else {
         return Err(Exception::throw_type(
             ctx,
             "parameter 1 is not of type 'Attr'",
@@ -1016,7 +1016,8 @@ pub(crate) fn get_attribute_ns<'js>(
     } else {
         table::to_string(ns)?
     };
-    let local = args.string(1)?.to_ascii_lowercase();
+    // Matched exactly: the name is not lowercased, unlike getAttribute's on HTML elements.
+    let local = args.string(1)?;
     let prefix = views::FOREIGN
         .iter()
         .find(|(_, u)| *u == ns)
