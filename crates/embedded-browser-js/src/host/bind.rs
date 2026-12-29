@@ -11,7 +11,6 @@
 use std::any::Any;
 use std::ffi::c_int;
 use std::rc::Rc;
-use std::time::Instant;
 
 use embedded_browser::{Dom, DomError, HostCx, NodeHandle, NodeKind};
 use rquickjs::{
@@ -1601,11 +1600,7 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
             // the indexes and `length`.
             o.set_prototype(None)?;
             // An array's iterator reads `length` and the indexes, which the view serves.
-            let iterator: Value = ctx.eval("Array.prototype[Symbol.iterator]")?;
-            let symbol: Object = g.get("Symbol")?;
-            let key: Value = symbol.get("iterator")?;
-            let atom = rquickjs::Atom::from_value(ctx.clone(), &key)?;
-            o.prop(atom, rquickjs::object::Property::from(iterator))?;
+            array_iterator(ctx, &o)?;
         }
         keep(ctx, shared, k, o.into_value());
     }
@@ -1744,6 +1739,15 @@ pub(crate) fn undefined<'js>(ctx: &Ctx<'js>) -> Result<Value<'js>> {
     Ok(Value::new_undefined(ctx.clone()))
 }
 
+/// Gives `o` the iterator of arrays, which reads `length` and the indexes.
+pub(crate) fn array_iterator<'js>(ctx: &Ctx<'js>, o: &Object<'js>) -> Result<()> {
+    let iterator: Value = ctx.eval("Array.prototype[Symbol.iterator]")?;
+    let symbol: Object = ctx.globals().get("Symbol")?;
+    let key: Value = symbol.get("iterator")?;
+    let atom = rquickjs::Atom::from_value(ctx.clone(), &key)?;
+    o.prop(atom, rquickjs::object::Property::from(iterator))
+}
+
 /// Sweeps from inside a binding (after a collection there).
 pub(crate) fn sweep_now(ctx: &Ctx) {
     if let Ok(s) = shared(ctx) {
@@ -1770,11 +1774,4 @@ fn document<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
     let s = shared(ctx)?;
     let doc = cx(ctx, &s, |cx| cx.dom.document())?;
     wrap(ctx, &s, Some(doc))
-}
-
-impl Shared {
-    /// Whether the current entry's time is up (everything further would be interrupted).
-    pub(crate) fn past_deadline(&self) -> bool {
-        self.deadline.get().is_some_and(|d| Instant::now() > d)
-    }
 }

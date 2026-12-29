@@ -554,3 +554,30 @@ fn an_attached_text_flood_is_refused_before_its_layout_passes_the_budget() {
     assert!(!p.has("uncaught"), "{:?}", p.lines());
     assert!(p.b.host().is_running());
 }
+
+#[test]
+fn class_list_add_and_remove_rewrite_the_attribute() {
+    // The update steps always run: `class="a a"` becomes `a`, and an observer sees it.
+    let p = Page::open(
+        "<p id=p class='a a'>x</p><script>
+           const p = document.getElementById('p');
+           const seen = [];
+           new MutationObserver(rs => seen.push(...rs.map(r => r.attributeName))).observe(p, { attributes: true });
+           p.classList.add('a');
+           console.log(p.getAttribute('class'));
+           p.setAttribute('class', 'b  b');
+           p.classList.remove('x');
+           console.log(p.getAttribute('class'));
+           const q = document.createElement('i');
+           q.classList.add(); q.classList.remove('x');
+           console.log(q.hasAttribute('class'));
+           Promise.resolve().then(() => console.log(seen.join()));
+         </script>",
+    );
+    assert_eq!(
+        p.info(),
+        ["a", "b", "false", "class,class,class"],
+        "{:?}",
+        p.lines()
+    );
+}

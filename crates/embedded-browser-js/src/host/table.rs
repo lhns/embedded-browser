@@ -394,6 +394,15 @@ impl<'a, 'js> Argv<'a, 'js> {
         self.get(i).get::<Coerced<f64>>().map(|n| Some(n.0))
     }
 
+    /// Argument `i` as a WebIDL `unsigned long` (`None` when missing): `ToNumber`, NaN and
+    /// the infinities are 0, truncated, modulo 2^32 (so -1 is 4294967295).
+    pub(crate) fn unsigned_long(&self, i: usize) -> Result<Option<u32>> {
+        Ok(self.number(i)?.map(|n| match n.is_finite() {
+            true => n.trunc().rem_euclid(4_294_967_296.0) as u32,
+            false => 0,
+        }))
+    }
+
     /// Argument `i` as a function; `None` when missing, `undefined` or `null`, a TypeError
     /// for anything else.
     #[allow(dead_code)]
