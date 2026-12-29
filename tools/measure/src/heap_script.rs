@@ -175,6 +175,7 @@ fn settle<H: ScriptHost>(b: &mut Browser<FileNet, embedded_browser::NoStore, H>)
             return;
         }
     }
+    panic!("page did not settle");
 }
 
 pub fn page(args: &[String]) {

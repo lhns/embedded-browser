@@ -7,6 +7,7 @@ use std::collections::{HashMap, VecDeque};
 use embedded_graphics_core::prelude::Point;
 
 use crate::cache::parse_http_date;
+use crate::test_support::settle;
 use crate::*;
 
 /// Unix seconds in 2021, past the "clock is set" threshold.
@@ -166,16 +167,6 @@ fn browser(config: Config, net: TestNet, store: MemStore) -> B {
     let mut b = Browser::with_store(config, net, store);
     b.cache.now = now;
     b
-}
-
-fn settle(b: &mut B) {
-    for _ in 0..1000 {
-        b.tick();
-        if b.is_idle() {
-            return;
-        }
-    }
-    panic!("page did not settle");
 }
 
 fn load(b: &mut B, url: &str) {

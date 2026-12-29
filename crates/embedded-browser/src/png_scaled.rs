@@ -12,7 +12,7 @@
 
 use std::io::Cursor;
 
-use crate::shrink::Shrink;
+use crate::shrink::{Shrink, scaled};
 
 /// What the chunks before the image data say, enough to bound the decode's memory.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,7 +52,7 @@ impl Header {
 
     /// The output size at 1/`div`, rounded up.
     pub fn scaled(&self, div: u32) -> (u32, u32) {
-        (self.width.div_ceil(div), self.height.div_ceil(div))
+        scaled(self.width, self.height, div)
     }
 
     /// Bytes per pixel of the decoder's output with `png`'s `EXPAND` (as `image` sets it):

@@ -14,7 +14,7 @@
 
 use std::io::Cursor;
 
-use crate::shrink::Shrink;
+use crate::shrink::{Shrink, scaled};
 use crate::webp_lossless;
 
 /// What the chunks say, enough to bound the decode's memory.
@@ -51,7 +51,7 @@ impl Header {
 
     /// The output size at 1/`div` (1, 2, 4 or 8), rounded up as JPEG's.
     pub fn scaled(&self, div: u32) -> (u32, u32) {
-        (self.width.div_ceil(div), self.height.div_ceil(div))
+        scaled(self.width, self.height, div)
     }
 
     /// A still lossy image decodes row by row (`decode_scaled`); anything else whole.
@@ -412,36 +412,41 @@ pub(crate) fn header_within(bytes: &[u8], max_pixels: u64) -> Option<Header> {
 }
 
 /// Decode at 1/`div` into RGBA8. A still lossy image streams: its rows go through the box
-/// filter as the decoder finishes them. Anything else decodes whole, then shrinks.
-pub(crate) fn decode_scaled(bytes: &[u8], header: &Header, div: u32) -> Result<Vec<u8>, String> {
+/// filter as the decoder finishes them. Anything else decodes whole, then shrinks. The output
+/// size is `header.scaled(div)`.
+pub(crate) fn decode_scaled(
+    bytes: &[u8],
+    header: &Header,
+    div: u32,
+) -> Result<((u32, u32), Vec<u8>), String> {
     if !header.streams() {
         let full = decode(bytes, header)?;
         if div == 1 {
-            return Ok(full);
+            return Ok(((header.width, header.height), full));
         }
-        let mut shrink =
-            Shrink::new(header.width, header.height, div).map_err(|e| format!("WebP: {e}"))?;
+        let mut shrink = shrinker(header, div)?;
         full.chunks_exact(4 * header.width as usize)
             .for_each(|row| push(&mut shrink, row, 4));
-        return shrink
-            .finish()
-            .map(|(_, rgba)| rgba)
-            .map_err(|e| format!("WebP: {e}"));
+        return finish(shrink);
     }
     let mut decoder = decoder(bytes, header)?;
     let bpp = if header.alpha { 4 } else { 3 };
-    let mut shrink =
-        Shrink::new(header.width, header.height, div).map_err(|e| format!("WebP: {e}"))?;
+    let mut shrink = shrinker(header, div)?;
     decoder
         .read_image_rows(|_, rows| {
             rows.chunks_exact(bpp * header.width as usize)
                 .for_each(|row| push(&mut shrink, row, bpp));
         })
         .map_err(|e| format!("WebP: {e}"))?;
-    shrink
-        .finish()
-        .map(|(_, rgba)| rgba)
-        .map_err(|_| "WebP: rows missing".into())
+    finish(shrink)
+}
+
+fn shrinker(header: &Header, div: u32) -> Result<Shrink, String> {
+    Shrink::new(header.width, header.height, div).map_err(|e| format!("WebP: {e}"))
+}
+
+fn finish(shrink: Shrink) -> Result<((u32, u32), Vec<u8>), String> {
+    shrink.finish().map_err(|e| format!("WebP: {e}"))
 }
 
 /// One row of RGB (`bpp` 3) or RGBA (4) pixels into the box filter.

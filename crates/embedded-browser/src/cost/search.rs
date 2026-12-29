@@ -87,7 +87,7 @@ pub(crate) fn find_cut_in(
         // the text of its block before it.
         let room = budget.saturating_sub(total(&before));
         // The text before it, with where it sits.
-        let (seen, blocks, at) = walk_text(doc, Some(id), None, |_, _| true);
+        let (seen, blocks, at) = walk_text(doc, Some(id), None);
         let (longest, lines) = (blocks.longest, blocks.lines);
         // The node's new glyphs, all of them whatever is kept: an upper bound.
         let glyphs = blocks.fonts.get(at.font as usize).map_or(0, |g| {

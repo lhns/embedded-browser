@@ -11,7 +11,7 @@ use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, Sourc
 
 use super::cut::PageCut;
 use super::damage::Bounds;
-use super::{Engine, Pending, QueueNav, QueueNet, lock};
+use super::{Engine, Held, Pending, QueueNav, QueueNet, lock};
 use crate::cost::{self, IMAGE_PIXEL, RULE_COST, count_rules};
 use crate::dom;
 use crate::net::{EngineNet, Method, Net, NetError, Request, Response};
@@ -340,6 +340,22 @@ impl Engine {
         delivered
     }
 
+    /// The room for a decode or an SVG parse: `page_heap` less the ledger, the reserves and the
+    /// bodies alive beside it (held for the batch, `held_waiting`; held by the net and the
+    /// store, `held_elsewhere`). Not used where terms differ on purpose: the batch hold check
+    /// in `deliver` (the cut resets the ledger), the CSS check in `deliver` (its own reserve
+    /// is what it spends), and `drop_held_over_room` and `close_image_batch` in cut.rs (the
+    /// bodies they plan are not counted as waiting).
+    pub(super) fn decode_room(&self) -> usize {
+        (self.config.limits.page_heap).saturating_sub(
+            self.ledger
+                + self.held_waiting
+                + self.css_reserve
+                + self.js_held()
+                + self.measured.held_elsewhere(),
+        )
+    }
+
     /// Pass a subresource to Blitz, applying the size caps. Images over a cap become a
     /// grey placeholder; anything else over its cap is dropped.
     pub(super) fn deliver(
@@ -380,9 +396,7 @@ impl Engine {
         #[cfg(feature = "svg")]
         if !is_image(&body) {
             use crate::svg_check::{File, file, file_limits};
-            let room = (limits.page_heap).saturating_sub(
-                self.ledger + self.held_waiting + self.css_reserve + self.js_held(),
-            );
+            let room = self.decode_room();
             match file(body, limits, room) {
                 File::NotSvg(b) => body = b,
                 File::Refused => {
@@ -414,19 +428,21 @@ impl Engine {
         if is_image(&body) && self.image_batch && forced.is_none() {
             // Held until the batch closes (`close_image_batch`): the cut decides how much is
             // left for images, and the batch shares it. Their encoded bytes are live meanwhile.
+            // The check leaves out css_reserve, js_held and held_elsewhere: the cut resets the
+            // ledger, and the later plan applies the full room.
             if self.ledger + self.held_waiting + body.len() > limits.page_heap {
                 self.image_counts.1 += 1;
                 return handler.bytes(response.url, Bytes::from(placeholder_image()));
             }
             self.held_waiting += body.len();
             let guard = self.measured.held.hold(body.len());
-            self.held.push((
-                url.to_owned(),
+            self.held.push(Held {
+                url: url.to_owned(),
                 handler,
-                Response { body, ..response },
+                response: Response { body, ..response },
                 guard,
                 order,
-            ));
+            });
         } else if is_image(&body) {
             let planned = match forced {
                 // Planned with the batch (`close_image_batch`): its divisor and the room its
@@ -442,15 +458,7 @@ impl Engine {
                     ))
                 }),
                 None => {
-                    // Alive beside the decode and off the ledger: held images' bodies
-                    // (`held_waiting`), and the bodies the net and the store hold.
-                    let room = (limits.page_heap).saturating_sub(
-                        self.ledger
-                            + self.css_reserve
-                            + self.js_held()
-                            + self.held_waiting
-                            + self.measured.held_elsewhere(),
-                    );
+                    let room = self.decode_room();
                     plan(&body, limits, room, self.config.width)
                         .map(|(h, div, peak, held)| (h, div, peak, held, room))
                 }
@@ -460,19 +468,17 @@ impl Engine {
                 return handler.bytes(response.url, Bytes::from(placeholder_image()));
             };
             // JPEGs (ADR 0014) and WebPs (ADR 0029, 0031) are decoded here, at 1/div. Blitz
-            // decodes PNG and GIF at full size; smaller, they are decoded here.
-            let natural = (header.scaled(1).0, header.scaled(1).1);
+            // decodes PNG and GIF at full size; they are decoded here when `decoded_here`.
+            let natural = header.scaled(1);
             #[cfg(test)]
             let (mark, encoded) = (crate::testalloc::mark(), body.len());
             let decoded = match header {
                 Header::Jpeg(h) => Some(jpeg::decode_scaled(&body, &h, div)),
-                Header::Webp(h) => {
-                    Some(webp::decode_scaled(&body, &h, div).map(|rgba| (h.scaled(div), rgba)))
-                }
+                Header::Webp(h) => Some(webp::decode_scaled(&body, &h, div)),
                 Header::Png(h) if h.decoded_here(div) => {
                     Some(png_scaled::decode_scaled(&body, &h, div))
                 }
-                Header::Gif(h) if div > 1 || h.screen_from_frame => {
+                Header::Gif(h) if h.decoded_here(div) => {
                     Some(gif_scaled::decode_scaled(&body, &h, div))
                 }
                 Header::Png(_) | Header::Gif(_) => None,
@@ -524,9 +530,7 @@ impl Engine {
                 // Blitz, within the room left.
                 #[cfg(feature = "svg")]
                 {
-                    let room = (limits.page_heap).saturating_sub(
-                        self.ledger + self.held_waiting + self.css_reserve + self.js_held(),
-                    );
+                    let room = self.decode_room();
                     let svg = crate::svg_check::file_limits(room, limits, None);
                     blitz_dom::util::with_svg_limits(svg, || {
                         handler.bytes(response.url, Bytes::from(body))

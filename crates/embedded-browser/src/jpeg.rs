@@ -1,6 +1,8 @@
 //! JPEG in the core (ADR 0014): the header for the caps and the charge, and the decode to the
 //! RGBA pixels Blitz takes through `NetHandler::pixels`. `image` has no JPEG codec here.
 
+use crate::shrink::scaled;
+
 /// What the frame header says, enough to bound the decode's memory.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Header {
@@ -21,7 +23,7 @@ impl Header {
 
     /// The output size at 1/`div` (1, 2, 4 or 8): DCT scaling rounds up.
     pub fn scaled(&self, div: u32) -> (u32, u32) {
-        (self.width.div_ceil(div), self.height.div_ceil(div))
+        scaled(self.width, self.height, div)
     }
 
     /// Heap the decode peaks at, besides the encoded bytes: the decoded component planes (1 B

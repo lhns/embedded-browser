@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use embedded_graphics_core::prelude::Point;
 
+use crate::test_support::settle;
 use crate::*;
 
 const W: usize = 1024;
@@ -19,16 +20,6 @@ fn page_url(name: &str) -> String {
     url::Url::from_file_path(std::path::absolute(path).unwrap())
         .unwrap()
         .to_string()
-}
-
-fn settle<N: Net>(b: &mut Browser<N>) {
-    for _ in 0..1000 {
-        b.tick();
-        if b.is_idle() {
-            return;
-        }
-    }
-    panic!("page did not settle");
 }
 
 fn open_file(name: &str) -> Browser<FileNet> {

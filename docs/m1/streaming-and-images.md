@@ -372,7 +372,7 @@ Roadmap node `eng-image-b1a-jpeg-decoder`. The core decodes every JPEG with jpeg
 
 ## B1b results (2026-12-02)
 
-Roadmap node `eng-image-b1b-scaled-decode`. JPEGs that would be a grey placeholder are decoded at 1/2, 1/4 or 1/8 (`jpeg::decode_scaled`, jpeg-decoder's `scale()`; `image_plan` in `engine/load.rs`). PNG and GIF are unchanged: no reduced decode, as before (the chunk table's PNG rows and GIF first frame stay a follow-up).
+Roadmap node `eng-image-b1b-scaled-decode`. JPEGs that would be a grey placeholder are decoded at 1/2, 1/4 or 1/8 (`jpeg::decode_scaled`, jpeg-decoder's `scale()`; the rule is `plan`/`choices` in `engine/load.rs`). PNG and GIF are unchanged: no reduced decode, as before (the chunk table's PNG rows and GIF first frame stay a follow-up).
 
 - **Rule:** a JPEG that fits at full size (pixel cap, encoded cap, ledger room) is decoded in full, byte for byte as in B1a: goldens unchanged. Otherwise the largest of 1/2, 1/4 and 1/8 whose output is under `image_pixels` and whose cost fits the room; then no larger than the panel needs, that is the largest divisor whose width is still at least `Config::width` (the CSS box is unknown in `deliver`), when that is smaller. None fits: the placeholder.
 - **Charge** from the header, as in B1a, at the scaled size: the larger of the raster (8 B per output pixel) and the encoded bytes plus the decode peak (planes 64 B per block over div squared, the output, and its RGBA expansion); a progressive frame's coefficients (128 B per block, about 3 B per source pixel) are charged at every scale. The cut's reserve for held images uses the smallest scale under the pixel cap.
@@ -423,7 +423,7 @@ Roadmap node `eng-webp-shrink-decode`, ADR [0031](../adr/0031-image-webp-fork-ro
 - **Memory:** the output, one row of the filter's sums, a 16-row strip, two macroblock rows of Y, U and V, and the partitions. A 4000 x 3000 photo (`testpages/webp/large-lossy.webp`, 42 KB) at 1/8 (500 x 375) peaks at about the 750 KB output plus 0.5 MB on the host. The whole decode needed over 60 MB.
 - **Not streamed:** lossless (back-references reach any earlier pixel) and animated WebPs decode whole, shrink, and free the full-size image at once. Their charge is the full-size peak, and their full size must be within `image_pixels`. A lossy WebP with alpha streams its colour, but its alpha plane is decoded first, at full size (a compressed ALPH goes through the lossless decoder). So it keeps the full-size charge and cap too.
 - **Exactness:** the fork's rows are `read_image`'s bytes (fork test). The scaled output equals the full-size decode put through the same filter (test `scaled_webps_are_the_whole_picture_shrunk`). The filter weights colour by alpha, so transparent pixels lend no colour.
-- **CPU bound:** a scaled decode still decodes every source pixel. So a WebP or JPEG over 16 Mi source pixels is a placeholder at any scale (`load::SCALED_SOURCE_PIXELS`). A 4000 x 4000 photo passes.
+- **CPU bound:** a scaled decode still decodes every source pixel. So a WebP, JPEG, PNG or GIF over 16 Mi source pixels is a placeholder at any scale (`load::SCALED_SOURCE_PIXELS`). A 4000 x 4000 photo passes.
 - **Cache:** unchanged. Only encoded responses are stored, so no reduced picture can be served for another.
 
 ## Responsive images (2026-12-09)
@@ -514,7 +514,7 @@ No reduced or alternate image may be served as another, and no change of a selec
 
 ## PNG and GIF at display size (2026-12-26)
 
-Roadmap node `eng-image-png-gif-scaled`. PNGs and GIFs over the pixel cap or the ledger were grey placeholders; they are now decoded in the core at the largest of 1/2, 1/4 and 1/8 that fits (`image_plan`'s rule, as for JPEG) and handed to Blitz as pixels. One that fits whole still goes to Blitz's `image` decode, unchanged (goldens unchanged).
+Roadmap node `eng-image-png-gif-scaled`. PNGs and GIFs over the pixel cap or the ledger were grey placeholders; they are now decoded in the core at the largest of 1/2, 1/4 and 1/8 that fits (the `plan`/`choices` rule, as for JPEG) and handed to Blitz as pixels. One that fits whole still goes to Blitz's `image` decode, unchanged (goldens unchanged).
 
 - **Non-interlaced PNG** (`src/png_scaled.rs`): `png`'s reader row by row (`read_row`, `EXPAND`), each row into a box filter (`src/shrink.rs`, shared with WebP's scaled decode: alpha-weighted averages of div x div cells, partial cells at the edges). The heap holds the RGBA output, one expanded row, 16 B of sums per output column and the decoder's window.
 - **Interlaced PNG and GIF** need the whole frame: the PNG frame in the decoder's own layout (1-8 B per pixel), the GIF's first frame as palette indices (1 B per pixel), shrunk and freed before Blitz gets the pixels. The charge holds the frame. GIF: the first frame only, placed on the logical screen as `image` places it (transparent around it and at the transparent index, an index past the palette transparent black).

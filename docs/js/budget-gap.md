@@ -270,7 +270,7 @@ Three passes each claimed "never below the bytes" and were refuted by new shapes
 
 ### The two layers
 
-- **The estimate** (`cost.rs`, the facade's charges): what the next layout will add, from counts. It sets where a page is cut and what a script write may take, deterministically. Its known gaps stay listed here and are still worth closing.
+- **The estimate** (`cost/`, the facade's charges): what the next layout will add, from counts. It sets where a page is cut and what a script write may take, deterministically. Its known gaps stay listed here and are still worth closing.
 - **The measured bytes**: superseded by [ADR 0030](../adr/0030-measured-check-on-the-engines-own-bytes.md) (design: [measured-redesign.md](measured-redesign.md)). The reading is `Config::heap`, the engine's own Rust bytes from a counting allocator, not ESP-IDF's total; the page's bytes are that reading less what holders report, less the base taken when the document started; `under` is what they hold beyond what the estimate made, rises only at a settled reading, and comes off the cut's budget and the scripts' room; a paint waits while the page and its own peak do not fit; the board's alarm (`Config::heap_alarm`) and `Limits::connection_bytes` cover what the count cannot see. Checked before each layout, after it, before each script call and before each paint. The text below is ADR 0026's, kept as history: its `cut_at` rule and its "other tasks' bytes count as the page's" gap are gone.
   - before each layout: the page's bytes, plus what the estimate says this layout adds to what it charged, plus headroom, within `page_heap`;
   - right after each layout, before anything is painted;

@@ -4,7 +4,7 @@ use blitz_dom::BaseDocument;
 
 use super::damage::Bounds;
 use super::measured::PageBudget;
-use super::{Engine, lock};
+use super::{Engine, Held, lock};
 use crate::cost;
 use crate::dom::{self};
 use crate::phase::{Phase, timed};
@@ -318,15 +318,21 @@ impl Engine {
             self.ledger + self.css_reserve + self.js_held() + self.measured.held_elsewhere(),
         );
         let mut held = std::mem::take(&mut self.held);
-        held.sort_by_key(|h| h.4);
+        held.sort_by_key(|h| h.order);
         let mut kept = 0usize;
         for h in held {
-            let cheapest = super::load::cheapest_peak(&h.2.body, &limits, self.config.width);
+            let cheapest = super::load::cheapest_peak(&h.response.body, &limits, self.config.width);
             if cheapest.is_some_and(|peak| kept.saturating_add(peak) <= room) {
-                kept += h.2.body.len();
+                kept += h.response.body.len();
                 self.held.push(h);
             } else {
-                let (url, handler, response, guard, order) = h;
+                let Held {
+                    url,
+                    handler,
+                    response,
+                    guard,
+                    order,
+                } = h;
                 self.held_waiting -= response.body.len();
                 self.deliver_as(&url, handler, Ok(response), Some((None, room)), order);
                 drop(guard);
@@ -351,11 +357,11 @@ impl Engine {
     pub(super) fn close_image_batch(&mut self) {
         self.image_batch = false;
         let mut held = std::mem::take(&mut self.held);
-        held.sort_by_key(|h| h.4);
+        held.sort_by_key(|h| h.order);
         let rest = held.split_off(held.len().min(BATCH));
         let limits = &self.config.limits;
         // The plan counts its own bodies still waiting; the rest's wait beside every decode.
-        let rest_bodies: usize = rest.iter().map(|h| h.2.body.len()).sum();
+        let rest_bodies: usize = rest.iter().map(|h| h.response.body.len()).sum();
         let room = (limits.page_heap).saturating_sub(
             self.ledger
                 + self.css_reserve
@@ -363,14 +369,31 @@ impl Engine {
                 + self.measured.held_elsewhere()
                 + rest_bodies,
         );
-        let bodies: Vec<&[u8]> = held.iter().map(|h| &h.2.body[..]).collect();
+        let bodies: Vec<&[u8]> = held.iter().map(|h| &h.response.body[..]).collect();
         let plan = super::load::plan_batch(&bodies, limits, room, self.config.width);
-        for ((url, handler, response, guard, order), planned) in held.into_iter().zip(plan) {
+        for (
+            Held {
+                url,
+                handler,
+                response,
+                guard,
+                order,
+            },
+            planned,
+        ) in held.into_iter().zip(plan)
+        {
             self.held_waiting -= response.body.len();
             self.deliver_as(&url, handler, Ok(response), Some(planned), order);
             drop(guard);
         }
-        for (url, handler, response, guard, order) in rest {
+        for Held {
+            url,
+            handler,
+            response,
+            guard,
+            order,
+        } in rest
+        {
             self.held_waiting -= response.body.len();
             self.deliver(&url, handler, Ok(response), order);
             drop(guard);

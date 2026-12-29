@@ -1,5 +1,8 @@
 //! Helpers the test modules share: pages written to a temp dir, and settling and counting them.
 
+use std::cell::RefCell;
+use std::path::PathBuf;
+
 use crate::*;
 
 pub(crate) fn page(name: &str, rows: usize) -> String {
@@ -13,18 +16,50 @@ pub(crate) fn page(name: &str, rows: usize) -> String {
 }
 
 pub(crate) fn write_page(name: &str, html: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("eb-measured-{}-{name}", std::process::id()));
+    write_site(name, &[("index.html", html.as_bytes().to_vec())])
+}
+
+thread_local! {
+    /// The directories this test's thread wrote, removed when it ends.
+    static DIRS: Dirs = const { Dirs(RefCell::new(Vec::new())) };
+}
+
+struct Dirs(RefCell<Vec<PathBuf>>);
+
+impl Drop for Dirs {
+    fn drop(&mut self) {
+        for dir in self.0.take() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+/// Writes `files` into a directory of its own (removed at the end of the test) and returns the
+/// URL of the first.
+pub(crate) fn write_site(name: &str, files: &[(&str, Vec<u8>)]) -> String {
+    let dir = std::env::temp_dir().join(format!("eb-test-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("index.html"), html).unwrap();
-    url::Url::from_file_path(dir.join("index.html"))
+    for (file, bytes) in files {
+        std::fs::write(dir.join(file), bytes).unwrap();
+    }
+    DIRS.with(|d| d.0.borrow_mut().push(dir.clone()));
+    url::Url::from_file_path(dir.join(files[0].0))
         .unwrap()
         .to_string()
 }
 
 pub(crate) fn settle<N: Net, S: BlobStore, H: ScriptHost>(b: &mut Browser<N, S, H>) {
+    settle_until(b, |_| true);
+}
+
+/// `settle`, also waiting for `idle` (for state `is_idle` does not cover, such as a net's queue).
+pub(crate) fn settle_until<N: Net, S: BlobStore, H: ScriptHost>(
+    b: &mut Browser<N, S, H>,
+    mut idle: impl FnMut(&mut Browser<N, S, H>) -> bool,
+) {
     for _ in 0..1000 {
         b.tick();
-        if b.is_idle() {
+        if b.is_idle() && idle(b) {
             return;
         }
     }
