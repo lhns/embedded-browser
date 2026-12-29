@@ -763,20 +763,20 @@
   title: "Noscript text shows when scripts run"
   track: js
   kind: defect
-  state: next
+  state: "done"
   outcome: unrated
-  evidence: ["docs/js/j2-design.md"]
+  evidence: ["PR #211", "docs/js/j2-design.md"]
   verdict_quote: ""
   headline: ""
   depends_on: [js-j2-script-hook]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-29
+  end: 2026-12-29
   folded: []
   overview: false
   plain: "A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off."
-  notes: "Recorded as open in docs/js/j2-design.md section 11: a parser setting (scripting_enabled). Fix: parse with scripting on for pages whose scripts will run."
+  notes: "Recorded as open in docs/js/j2-design.md section 11: a parser setting (scripting_enabled). Fix: parse with scripting on for pages whose scripts will run. Fixed in PR #211: the Blitz fork's DocumentConfig::scripting parses noscript as raw text where the page's scripts run, hidden by a user-origin sheet that author !important rules cannot override; with scripts off it stays markup and shows. A page whose scripts a later cut turns off keeps noscript hidden (ADR 0032)."
 
 - id: js-shared-budget
   title: "Page and scripts share one budget"
@@ -3290,20 +3290,20 @@
   title: "Date uses the board time zone"
   track: "js"
   kind: "feature"
-  state: next
+  state: "done"
   outcome: "unrated"
-  evidence: ["PR #108", "docs/js/intl.md"]
+  evidence: ["PR #211", "PR #108", "docs/js/intl.md"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-intl-native"]
   replaced_by: []
   lane: host
-  start: ""
-  end: ""
+  start: 2026-12-29
+  end: 2026-12-29
   folded: []
   overview: false
   plain: "Make a script's Date use the board's configured time zone for local time, so it agrees with Intl; the board wiring is in, the host and a device check are not."
-  notes: "PR #108 wired the tz NVS key into Config::time_zone and, on the P4 (js-intl), libc TZ and tzset from posix_tz(name). Compile-only: no board has run it, and newlib's reading of <+03>3-style names is unverified. Not wired: the host/simulator (Date keeps libc TZ there) and the S3 (UTC). Done when: new Date().getHours() and toString follow Config::time_zone on the host and the boards, with tests, and a P4 board run confirms newlib parses the posix_tz names."
+  notes: "PR #108 wired the tz NVS key into Config::time_zone and, on the P4 (js-intl), libc TZ and tzset from posix_tz(name). Compile-only: no board has run it, and newlib's reading of <+03>3-style names is unverified. Not wired: the host/simulator (Date keeps libc TZ there) and the S3 (UTC). Done when: new Date().getHours() and toString follow Config::time_zone on the host and the boards, with tests, and a P4 board run confirms newlib parses the posix_tz names. Merged in PR #211 (ADR 0032): Config::time_zone drives Date and Intl through one resolver, an IANA name or offset with the zone table (P4) or a POSIX TZ rule without it (S3), else UTC; a QuickJS-ng hook (JS_SetTimezoneOffsetFunc) answers Date's offsets, resolved once per page; local times follow the spec's UTC(t). Boards read the NVS key tz and warn when it is not a zone; the desktop uses the OS zone; the libc TZ path is gone. Old dates use the current rules (documented)."
 
 - id: js-intl-flash-trim
   title: "Trim the native Intl flash size"
@@ -4604,20 +4604,20 @@
   title: "Time zone, languages, Attr checks"
   track: "js"
   kind: "defect"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: ["PR #201"]
+  evidence: ["PR #211", "PR #201"]
   verdict_quote: ""
   headline: ""
   depends_on: ["js-react-hydration"]
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
+  start: 2026-12-29
+  end: 2026-12-29
   folded: []
   overview: false
   plain: "Small script gaps found while fixing React: the time zone, the language list and a spoofable attribute check."
-  notes: "From PR #201 and its review: Intl reports UTC while getTimezoneOffset says -60; navigator.languages is missing; removeAttributeNode trusts the Attr's writable ownerElement/name and a spread copy carries the host symbol; getAttributeNS lowercases the local name; delete attributes[0] returns true; NamedNodeMap index writes don't throw in strict code (rquickjs drops the strict flag). Done when: each is fixed with a test or documented."
+  notes: "From PR #201 and its review: Intl reports UTC while getTimezoneOffset says -60; navigator.languages is missing; removeAttributeNode trusts the Attr's writable ownerElement/name and a spread copy carries the host symbol; getAttributeNS lowercases the local name; delete attributes[0] returns true; NamedNodeMap index writes don't throw in strict code (rquickjs drops the strict flag). Done when: each is fixed with a test or documented. Fixed in PR #211: Intl and Date share the zone; navigator.languages is a frozen ['en']; Attr is a host class (owner and name private, charged to the JS meter); getAttributeNS matches exactly and returns null for unknown namespaces; delete attributes[i] is false; strict-mode writes to NamedNodeMap throw (QuickJS-ng patch applying the throw flags when an exotic set fails)."
 
 - id: "js-real-mutation-observer"
   title: "Real MutationObserver"

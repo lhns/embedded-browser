@@ -78,11 +78,13 @@ flowchart TB
     js_react_hydration["✔ React hydration on<br/>real sites"]
     js_defect_s3_gcc_mismatch>"✔ Mixed GCC releases<br/>on the ESP32-S3"]
     js_j2_on_device["✔ Scripts in the board<br/>firmware"]
+    js_defect_noscript_shown>"✔ Noscript text shows<br/>when scripts run"]
+    js_date_local_time["✔ Date uses the board<br/>time zone"]
+    js_small_gaps_after_hydration>"✔ Time zone,<br/>languages, Attr checks"]
     js_j1_quickjs_on_p4[/"⛔ QuickJS on the P4<br/>board"/]
     js_j2_bytecode_cache["↷ Cache compiled<br/>scripts on storage"]
     js_store["✔ Compiled scripts in<br/>the store"]
     js_gc_pause_on_p4[/"⛔ Measure garbage-<br/>collection pauses on<br/>P4"/]
-    js_defect_noscript_shown>"⚠ Noscript text shows<br/>when scripts run"]
     js_j2_hardware_targets[/"⛔ P4 script speed and<br/>soak"/]
     js_j2_minimal_dom_apis["⛔ Scripts for small<br/>dashboard pages"]
     js_j4_auto_mode["↷ Automatic local or<br/>remote mode"]
@@ -93,7 +95,6 @@ flowchart TB
     js_store_hw_time[/"⛔ Store load times on<br/>the P4"/]
     js_lazy_p4_time[/"○ Lazy loading time on<br/>the P4"/]
     js_defect_p4_js_stack>"⚠ Script stack<br/>overflow on host build"]
-    js_date_local_time["○ Date uses the board<br/>time zone"]
     js_intl_flash_trim["○ Trim the native Intl<br/>flash size"]
     js_intl_s3["○ Native Intl on the<br/>ESP32-S3"]
     js_get_animations["○ Element<br/>getAnimations for<br/>scripts"]
@@ -104,7 +105,6 @@ flowchart TB
     js_sweep_old_code["⏸ Sweep old compiled<br/>code at start"]
     js_object_memory_remaining[/"⏸ Remaining object<br/>memory designs"/]
     js_react_hydration_p4_budget[/"⛔ React hydration time<br/>on the P4"/]
-    js_small_gaps_after_hydration>"⚠ Time zone,<br/>languages, Attr checks"]
     js_no_js_in_v1 ~~~ js_j3_remote_mode
     js_host_spike ~~~ js_rust_engine_boa
     js_host_spike ~~~ js_rust_engine_nova
@@ -186,16 +186,18 @@ flowchart TB
     js_inert_create_html_document ~~~ js_react_hydration
     js_readable_stream ~~~ js_defect_s3_gcc_mismatch
     js_cssom_sheet ~~~ js_j2_on_device
-    js_react_hydration ~~~ js_j1_quickjs_on_p4
-    js_defect_s3_gcc_mismatch ~~~ js_j1_quickjs_on_p4
-    js_j2_on_device ~~~ js_j1_quickjs_on_p4
+    js_react_hydration ~~~ js_defect_noscript_shown
+    js_defect_s3_gcc_mismatch ~~~ js_date_local_time
+    js_j2_on_device ~~~ js_small_gaps_after_hydration
+    js_defect_noscript_shown ~~~ js_j1_quickjs_on_p4
+    js_date_local_time ~~~ js_j1_quickjs_on_p4
+    js_small_gaps_after_hydration ~~~ js_j1_quickjs_on_p4
     js_j1_quickjs_on_p4 ~~~ js_j2_bytecode_cache
     js_j2_bytecode_cache ~~~ js_store
     js_j2_bytecode_cache ~~~ js_gc_pause_on_p4
-    js_j2_bytecode_cache ~~~ js_defect_noscript_shown
-    js_store ~~~ js_j2_hardware_targets
-    js_gc_pause_on_p4 ~~~ js_j2_hardware_targets
-    js_defect_noscript_shown ~~~ js_j2_hardware_targets
+    js_j2_bytecode_cache ~~~ js_j2_hardware_targets
+    js_store ~~~ js_j2_minimal_dom_apis
+    js_gc_pause_on_p4 ~~~ js_j2_minimal_dom_apis
     js_j2_hardware_targets ~~~ js_j2_minimal_dom_apis
     js_j2_minimal_dom_apis ~~~ js_j4_auto_mode
     js_j4_auto_mode ~~~ js_decide_ha_general_features
@@ -205,10 +207,9 @@ flowchart TB
     js_ha_real_fit ~~~ js_store_hw_time
     js_esphome_p4_handler_time ~~~ js_lazy_p4_time
     js_store_sd_board ~~~ js_defect_p4_js_stack
-    js_store_hw_time ~~~ js_date_local_time
-    js_lazy_p4_time ~~~ js_intl_flash_trim
-    js_defect_p4_js_stack ~~~ js_intl_s3
-    js_date_local_time ~~~ js_get_animations
+    js_store_hw_time ~~~ js_intl_flash_trim
+    js_lazy_p4_time ~~~ js_intl_s3
+    js_defect_p4_js_stack ~~~ js_get_animations
     js_intl_flash_trim ~~~ js_defect_meter_tlsf_undercount
     js_intl_s3 ~~~ js_shadow_ledger_refit
     js_get_animations ~~~ js_intl_listformat_parts
@@ -216,7 +217,8 @@ flowchart TB
     js_shadow_ledger_refit ~~~ js_sweep_old_code
     js_intl_listformat_parts ~~~ js_object_memory_remaining
     js_intl_capped_number_precision ~~~ js_react_hydration_p4_budget
-    js_sweep_old_code ~~~ js_small_gaps_after_hydration
+    js_sweep_old_code ~~~ js_react_hydration_p4_budget
+    js_object_memory_remaining ~~~ js_react_hydration_p4_budget
     js_host_spike --> js_j3_remote_mode
     js_j3_remote_mode -.-> js_decide_ha_general_features
     js_host_spike --> js_rust_engine_boa
@@ -295,6 +297,9 @@ flowchart TB
     js_missing_web_apis --> js_react_hydration
     js_quickjs_emulated --> js_defect_s3_gcc_mismatch
     js_j2_corpus_soak --> js_j2_on_device
+    js_j2_script_hook --> js_defect_noscript_shown
+    js_intl_native --> js_date_local_time
+    js_react_hydration --> js_small_gaps_after_hydration
     js_quickjs_emulated --> js_j1_quickjs_on_p4
     js_j2_corpus_soak --> js_j2_bytecode_cache
     js_j1_quickjs_on_p4 --> js_j2_bytecode_cache
@@ -302,7 +307,6 @@ flowchart TB
     js_lazy_functions --> js_store
     js_modules --> js_store
     js_j1_quickjs_on_p4 --> js_gc_pause_on_p4
-    js_j2_script_hook --> js_defect_noscript_shown
     js_j2_on_device --> js_j2_hardware_targets
     js_j1_quickjs_on_p4 --> js_j2_hardware_targets
     js_j2_hardware_targets --> js_j2_minimal_dom_apis
@@ -317,7 +321,6 @@ flowchart TB
     js_j2_on_device --> js_esphome_p4_handler_time
     js_store --> js_store_hw_time
     js_lazy_functions --> js_lazy_p4_time
-    js_intl_native --> js_date_local_time
     js_intl_native --> js_intl_flash_trim
     js_intl_native --> js_intl_s3
     js_web_components --> js_get_animations
@@ -325,8 +328,7 @@ flowchart TB
     js_intl_native --> js_intl_capped_number_precision
     js_runtime_objects --> js_object_memory_remaining
     js_react_hydration --> js_react_hydration_p4_budget
-    js_react_hydration --> js_small_gaps_after_hydration
-    linkStyle 128,139,179 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 130,141,181 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -344,13 +346,13 @@ flowchart TB
     class js_no_js_in_v1,js_engine_quickjs_ng,js_on_device_s3,js_decide_j2_design,js_decide_j2_s3_flash,js_decide_j2_s3_fonts,js_decide_slow_big_sites,js_decide_user_agent,js_decide_time_zone_rules,js_decide_memory_margin,js_decide_store_sd_else_flash,js_decide_one_storage_layer,js_decide_generic_code_eviction,js_decide_names_in_record,js_decide_ha_general_features decided
     class js_host_spike,js_engine_bakeoff,js_j2_quickjs_host,js_evict_by_pins mixed
     class js_j3_remote_mode,js_rust_engine_boa,js_rust_engine_nova,js_rust_engine_brimstone,js_rust_engine_viperjs,js_lazy_header_trim,js_lazy_atoms,js_code_constants_flash,js_arena_block_placement,js_j2_bytecode_cache,js_j4_auto_mode dead
-    class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review,js_defect_esphome_log_stop,js_defect_node_flood_slab,js_defect_long_name_atom_leak,js_defect_stub_computed_style,js_defect_s3_gcc_mismatch succ
-    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_code_census_measured,js_shadow_dom_memory_cost,js_code_to_store_design,js_function_record,js_script_text_budget,js_fix_memory_under_counts,js_runtime_strings,js_runtime_objects,js_observers,js_real_get_computed_style,js_real_mutation_observer,js_inert_create_html_document,js_readable_stream,js_cssom_sheet,js_react_hydration,js_j2_on_device,js_store unrated
+    class js_quickjs_emulated,js_j2_script_hook,js_defect_j2_hook_review,js_defect_esphome_log_stop,js_defect_node_flood_slab,js_defect_long_name_atom_leak,js_defect_stub_computed_style,js_defect_s3_gcc_mismatch,js_defect_noscript_shown,js_small_gaps_after_hydration succ
+    class js_j2_net_streams,js_shared_budget,js_lean_bindings,js_j2_dom_bindings,js_j2_network_apis,js_j2_corpus_soak,js_ha_real_measure,js_web_components,js_modules,js_lazy_functions,js_time_limits_per_board,js_user_agent,js_ha_fit_yardstick,js_ha_real_census,js_intl_native,js_quickjs_arena,js_code_census_measured,js_shadow_dom_memory_cost,js_code_to_store_design,js_function_record,js_script_text_budget,js_fix_memory_under_counts,js_runtime_strings,js_runtime_objects,js_observers,js_real_get_computed_style,js_real_mutation_observer,js_inert_create_html_document,js_readable_stream,js_cssom_sheet,js_react_hydration,js_j2_on_device,js_date_local_time,js_store unrated
     class js_template_raw_share,js_missing_web_apis vsucc
     class js_j1_quickjs_on_p4,js_gc_pause_on_p4,js_j2_hardware_targets,js_j2_minimal_dom_apis,js_esphome_p4_handler_time,js_store_sd_board,js_store_hw_time,js_react_hydration_p4_budget blocked
-    class js_defect_noscript_shown,js_defect_p4_js_stack,js_defect_meter_tlsf_undercount,js_small_gaps_after_hydration finding
     class js_ha_real_fit inprog
-    class js_lazy_p4_time,js_date_local_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_shadow_ledger_refit,js_intl_listformat_parts,js_intl_capped_number_precision next
+    class js_lazy_p4_time,js_intl_flash_trim,js_intl_s3,js_get_animations,js_shadow_ledger_refit,js_intl_listformat_parts,js_intl_capped_number_precision next
+    class js_defect_p4_js_stack,js_defect_meter_tlsf_undercount finding
     class js_sweep_old_code,js_object_memory_remaining parked
 ```
 <!-- END GENERATED: track-js -->
@@ -377,7 +379,7 @@ flowchart TB
 | `js-j2-script-hook` | Script hook in the core | feature | host | done | successful | 2026-12-01 | 2026-12-01 | js-decide-j2-design |  | js-defect-j2-hook-review | Scripts collected after the cut and handed to a host with a DOM facade; pages without a host unchanged | docs/js/j2-design.md; docs/adr/0003-core-api-single-dom-thread.md; crates/embedded-browser/src/script.rs; crates/embedded-browser/src/dom.rs; crates/embedded-browser/src/script_tests.rs; PR #40 |
 | `js-j2-net-streams` | Streaming connections on the network seam | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | js-decide-j2-design |  |  |  | docs/js/j2-design.md; crates/embedded-browser/src/net.rs; crates/embedded-browser/src/wire.rs; crates/embedded-browser/src/fixture.rs; crates/embedded-browser-sim/src/net.rs |
 | `js-defect-j2-hook-review` | Script hook review gaps | defect | host | done | unrated | 2026-12-01 | 2026-12-01 | js-j2-script-hook |  |  | Scripts could write past the page heap (30 MB on a 2 MB budget), detached fragments loaded images, template content could be freed under its template | docs/js/j2-design.md; crates/embedded-browser/src/dom.rs; crates/embedded-browser/src/script_tests.rs |
-| `js-defect-noscript-shown` | Noscript text shows when scripts run | defect | host | next | unrated |  |  | js-j2-script-hook |  |  |  | docs/js/j2-design.md |
+| `js-defect-noscript-shown` | Noscript text shows when scripts run | defect | host | done | unrated | 2026-12-29 | 2026-12-29 | js-j2-script-hook |  |  |  | PR #211; docs/js/j2-design.md |
 | `js-shared-budget` | Page and scripts share one budget | feature | host | done | unrated | 2026-12-01 | 2026-12-01 | js-j2-script-hook |  |  | Page ledger plus live JS bytes within page_heap; the first cut keeps the js_heap hold-back, released at start | PR #50; docs/adr/0011-script-host-on-the-dom-thread.md; docs/js/j2-design.md; crates/embedded-browser/src/script_tests.rs; tools/measure/src/heap_script.rs |
 | `js-j2-quickjs-host` | QuickJS script host and size probe | feature | host | done | mixed | 2026-12-01 | 2026-12-01 | js-j2-script-hook |  |  | Scripts run in QuickJS on the DOM thread; the S3 probe shows the rest of J2 does not fit 8 MiB as designed | docs/js/j2-design.md; crates/embedded-browser-js/src/host.rs; crates/embedded-browser-js/src/host/bind.rs; crates/embedded-browser-js/src/host/tests.rs; testpages/js/stack-probe.html; PR #44 |
 | `js-decide-j2-s3-flash` | Make room for scripts on S3 | owner-decision | owner | done | n/a | 2026-12-01 | 2026-12-01 | js-j2-quickjs-host |  |  |  | docs/js/j2-design.md |
@@ -420,7 +422,7 @@ flowchart TB
 | `js-decide-memory-margin` | Build both memory savings | owner-decision | owner | done | n/a | 2026-12-03 | 2026-12-03 | js-ha-fit-yardstick |  |  |  | owner decision 2026-12-03; PR #109; docs/js/ha-fit.md |
 | `js-quickjs-arena` | Smaller QuickJS memory blocks | feature | host | done | unrated | 2026-12-03 | 2026-12-04 | js-lazy-functions, js-decide-memory-margin |  |  | about 1.3 MB saved on the Home Assistant yardstick, on the real espressif TLSF | PR #109; docs/adr/0022-compact-arenas.md; docs/js/compact-arenas.md |
 | `js-code-constants-flash` | Code constants read from flash | feature | host | abandoned | superseded | 2026-12-04 | 2026-12-04 | js-decide-memory-margin, js-ha-fit-yardstick, js-code-census-measured | js-function-record |  |  | PR #106; PR #107; PR #115; PR #116; docs/js/flash-code.md; docs/js/ha-fit.md; PR #125; docs/js/code-to-store.md; docs/adr/0025-function-stub-and-record.md |
-| `js-date-local-time` | Date uses the board time zone | feature | host | next | unrated |  |  | js-intl-native |  |  |  | PR #108; docs/js/intl.md |
+| `js-date-local-time` | Date uses the board time zone | feature | host | done | unrated | 2026-12-29 | 2026-12-29 | js-intl-native |  |  |  | PR #211; PR #108; docs/js/intl.md |
 | `js-intl-flash-trim` | Trim the native Intl flash size | feature | host | next | unrated |  |  | js-intl-native |  |  |  | PR #108 |
 | `js-intl-s3` | Native Intl on the ESP32-S3 | feature | docker | next | unrated |  |  | js-intl-native |  |  |  | PR #108 |
 | `js-get-animations` | Element getAnimations for scripts | feature | host | next | unrated |  |  | js-web-components |  |  |  | PR #108 |
@@ -451,7 +453,7 @@ flowchart TB
 | `js-real-get-computed-style` | Real getComputedStyle | feature | host | done | unrated | 2026-12-14 | 2026-12-21 | js-missing-web-apis |  |  |  | PR #175 |
 | `js-react-hydration` | React hydration on real sites | feature | host | done | unrated | 2026-12-27 | 2026-12-28 | js-missing-web-apis |  |  |  | PR #201 |
 | `js-react-hydration-p4-budget` | React hydration time on the P4 | experiment | hardware | blocked | unrated |  |  | js-react-hydration, plat-h1-p4-gate |  |  |  | PR #201 |
-| `js-small-gaps-after-hydration` | Time zone, languages, Attr checks | defect | host | next | unrated |  |  | js-react-hydration |  |  |  | PR #201 |
+| `js-small-gaps-after-hydration` | Time zone, languages, Attr checks | defect | host | done | unrated | 2026-12-29 | 2026-12-29 | js-react-hydration |  |  |  | PR #211; PR #201 |
 | `js-real-mutation-observer` | Real MutationObserver | feature | host | done | unrated | 2026-12-26 | 2026-12-27 | js-missing-web-apis |  |  |  | PR #195 |
 | `js-inert-create-html-document` | Inert documents from createHTMLDocument | feature | host | done | unrated | 2026-12-26 | 2026-12-27 | js-missing-web-apis |  |  |  | PR #197 |
 | `js-readable-stream` | ReadableStream for scripts | feature | host | done | unrated | 2026-12-26 | 2026-12-27 | js-missing-web-apis |  |  |  | PR #192 |
@@ -478,7 +480,7 @@ flowchart TB
 | `js-j2-script-hook` | Script hook in the core | J2 chunk 1 (`js-j2-script-hook`), built as designed in docs/js/j2-design.md (ADR 0011). | Scripts collected after the cut and handed to a host with a DOM facade; pages without a host unchanged | Give the engine a place to plug a script engine in: it hands scripts to it in order and lets it read and change the page. | Done when: the Config::scripts policy (All by default, file: included; Origins and Off restrict it), ScriptHost, NoScripts, HostCx and the Dom facade over DocumentMutator exist (no Blitz or engine types in the API), HtmlProvider is set, scripts of the kept tree are collected in order with defer/async/module handling, a page whose cut or parse stop dropped a script runs none and is cut without the reservation, script fetches do not hold the first cut's subresource wait, every facade mutation leaves relayout damage that layout_may_change sees, js_heap is reserved on allowed script pages, detached nodes and script-written bytes are charged, fit_page no longer assumes slab slots follow parse order (marks, data-shown, slab_cost), script requests are same-origin only, next_wake exists, submit and change are synthesised, and mock-host tests cover all of it (docs/js/j2-design.md sections 0-3). Can run in parallel with js-j2-net-streams. Built 2026-12-01 (design section 11): the hook, policy, facade (50 methods), charge, slab fix and synthesised submit/change/load, with 32 mock-host tests; goldens and heap-cap unchanged. Calls recorded there: HtmlProvider used by the facade, not set on the document (iframes); HostNet::fetch returns a Result; the store through cx.net; on_stream left to js-j2-net-streams. Open: a page the cut filled leaves scripts no room for nodes. | 2026-12-01 |  |  |  |
 | `js-j2-net-streams` | Streaming connections on the network seam |  |  | Let the network seam keep a connection open, for live updates over WebSocket and EventSource, and support more HTTP methods. | Done when: Net has defaulted open/send/close/poll_stream, Method is #[non_exhaustive] (it is not today) with Put, Delete, Patch, Head and Options, the cookie layer covers streams, SimNet implements WebSocket (tungstenite) and streaming GET, and a fixture Net replays corpus fixtures for tests (docs/js/j2-design.md section 6). Can run in parallel with js-j2-script-hook. |  |  |  |  |
 | `js-defect-j2-hook-review` | Script hook review gaps |  | Scripts could write past the page heap (30 MB on a 2 MB budget), detached fragments loaded images, template content could be freed under its template | A review of the script hook found ways for page scripts to use more memory than the page is allowed, and a few rules that were only half enforced. | Found 2026-12-01 by an independent review of #40 with probe tests. Fixed: connected text, comment text and inline style charged and room-checked; written bytes per node so detaching parsed attributes no longer undercounts; parses bounded up front (10 000 nodes, depth 256, worst-case charge) with failed parses' slots counted; loads queued by a detached parse ended at once; template content charged, not releasable alone, dropped with its template, own copy per deep clone; set_text on an element all or nothing; a script cut before start turns scripts off; run_tasks gets the tick's remaining JS budget; the charge room leaves space for the cut note. Each fix has a test that failed before it (design section 11). |  |  |  |  |
-| `js-defect-noscript-shown` | Noscript text shows when scripts run |  |  | A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off. | Recorded as open in docs/js/j2-design.md section 11: a parser setting (scripting_enabled). Fix: parse with scripting on for pages whose scripts will run. |  |  |  |  |
+| `js-defect-noscript-shown` | Noscript text shows when scripts run |  |  | A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off. | Recorded as open in docs/js/j2-design.md section 11: a parser setting (scripting_enabled). Fix: parse with scripting on for pages whose scripts will run. Fixed in PR #211: the Blitz fork's DocumentConfig::scripting parses noscript as raw text where the page's scripts run, hidden by a user-origin sheet that author !important rules cannot override; with scripts off it stays markup and shows. A page whose scripts a later cut turns off keeps noscript hidden (ADR 0032). |  |  |  |  |
 | `js-shared-budget` | Page and scripts share one budget |  | Page ledger plus live JS bytes within page_heap; the first cut keeps the js_heap hold-back, released at start | Let the page and its scripts draw on one memory budget, instead of holding a fixed 1.5 MB back for scripts once the page has been cut to fit. | Built in PR #50 (owner decision 2026-12-01; ADR 0011 amendment, design section 4). JsMeter shared by host and core; the QuickJS allocator refuses past its limit; DOM writes checked against the live JS bytes and retried once after a GC; the cut asks for a GC before cutting for JS bytes. Checks: both sides in one turn never pass the room (mock-host tests); QuickJS count / allocator 1.000 at 5 MB (x86_64, wasm32); heap-cap script-fill rows pass (wasm32: Rust filler 9.87/11.06 MB, QuickJS row in CI); GC of a 5 MB heap 2-8 ms on the host, an estimated 25-100 ms on the P4, so a ceiling on the JS share is open. |  |  |  |  |
 | `js-j2-quickjs-host` | QuickJS script host and size probe | Refitted, the rest of J2 needs 285–365 KB against 117 KB left. **It does not fit as designed.** | Scripts run in QuickJS on the DOM thread; the S3 probe shows the rest of J2 does not fit 8 MiB as designed | Run page scripts in QuickJS through the new hook, with timers and limits, and measure what bindings cost in S3 flash and how much stack the engine thread needs. | Done when: QuickJsHost creates a runtime per document, enters JS with JS_UpdateStackTop and time budgets (2 s per script, 5 s per page load, 200 ms per callback), runs timers, console and microtasks, stops a page's scripts on OOM, three interrupts or the load budget, a size probe (innerHTML, querySelector, one event) measures the S3 image delta and refits the flash table in docs/js/j2-design.md section 8 (one docker run), and the engine thread's stack high-water mark on both QEMUs sets ENGINE_STACK (planned 768 KB). Built 2026-12-01 (design section 12): host, timers, console, stop policy and 15 probe members, with host tests through the real Browser. S3 production js image: +102 KB fixed (the whole Dom facade links once a host is wired), then 1.35-1.4 KB per bound member; 117 KB left, against 285-365 KB refitted for the rest of J2. js-bench no longer fits the S3, so the S3 CI gate moved to the js image now. Stack: 456 KB (P4) and 468 KB (S3) worst case (a 200-deep tree serialised at the JS limit), 54 KB without JS, so ENGINE_STACK is 768 KB on both boards. Options for the owner in section 12 (Latin-1 fonts on the S3 about -370 KB, table-driven bindings, codecs). | 2026-12-01 |  |  |  |
 | `js-decide-j2-s3-flash` | Make room for scripts on S3 |  |  | Decide what makes room on the S3 for the page-script features, since they do not fit its 8 MiB as designed. | Decided 2026-12-01: make the bindings leaner first, with no visible loss; come back with font options only if that is not enough; budget.toml stays. Built in js-lean-bindings: not enough with the 64 KB margin, so the font choice is js-decide-j2-s3-fonts. |  |  |  |  |
@@ -521,7 +523,7 @@ flowchart TB
 | `js-decide-memory-margin` | Build both memory savings |  |  | The owner decided to build both remaining memory savings, for every site, to get a real margin under about 24 MB for Home Assistant. | Decided 2026-12-03, paraphrased: build code constants from flash and the leaner arena layout (js-code-constants-flash, js-quickjs-arena). Finding recorded with it: no ESP32-P4 board has more than 32 MB of PSRAM, so more memory cannot be bought. |  |  |  |  |
 | `js-quickjs-arena` | Smaller QuickJS memory blocks |  | about 1.3 MB saved on the Home Assistant yardstick, on the real espressif TLSF | QuickJS's small blocks lose their 8-byte header each, which saves memory on every page: about 1.3 MB on Home Assistant. | Merged as PR #109 (ADR 0022): arenas become 4 KB pages found by address mask, with a page map; the GC fields move back into the objects. Pages are carved from 16 KB chunks (one 4 KB-aligned allocation each, freed with its last page), so TLSF leaves one alignment gap per chunk; pages aligned one by one needed 39.4 MB. Fork commits in lhns/quickjs-ng and lhns/rquickjs (ADR 0009). Replayed through ESP-IDF's tlsf.c: 125 entities 28.17 / 28.64 -> 26.90 / 27.37 MB (at rest / peak), 500 entities 29.40 / 29.93 -> 28.07 / 28.60 MB; smallest passing page_heap 31.5 -> 30.5 and 33 -> 31.5 MB. J2 corpus peaks -5 KB (dashboard), +15 KB (Tasmota), -9 KB (ESPHome), -58 KB (htmx); Tasmota ends 106 KB higher (see js-arena-block-placement). Speed: P4 QEMU compile -1.1 to -1.3 %, event phases +1.3 to +1.7 %; x86_64 -2.1 % to +0.4 %; P4 flash +2.5 KB. QuickJS tests and test262 match stock, plain and under ASan. |  |  |  |  |
 | `js-code-constants-flash` | Code constants read from flash | Code to the store: measured bounds for what evicted code keeps in RAM (supersedes flash-code design C) |  | Keep the constants of compiled code (strings, atoms, numbers) in flash instead of memory, the second saving the owner approved. | Was blocked on an owner decision (kill design B, or build A or C). PR #125 superseded design C with the function record design (js-code-to-store-design), built as js-function-record; docs/js/flash-code.md now says so. Census (PR #116), peak at 125 / 500 entities: A (lean headers) 0.59-0.79 MB, which became chunk 1; B (mapped headers and bytecode) 1.92 / 1.96 MB, under the 3 MB kill threshold; C 3.12-4.04 MB, but built on B. Original upper bound 4.2 MB (PR #106). |  |  |  |  |
-| `js-date-local-time` | Date uses the board time zone |  |  | Make a script's Date use the board's configured time zone for local time, so it agrees with Intl; the board wiring is in, the host and a device check are not. | PR #108 wired the tz NVS key into Config::time_zone and, on the P4 (js-intl), libc TZ and tzset from posix_tz(name). Compile-only: no board has run it, and newlib's reading of <+03>3-style names is unverified. Not wired: the host/simulator (Date keeps libc TZ there) and the S3 (UTC). Done when: new Date().getHours() and toString follow Config::time_zone on the host and the boards, with tests, and a P4 board run confirms newlib parses the posix_tz names. |  |  |  |  |
+| `js-date-local-time` | Date uses the board time zone |  |  | Make a script's Date use the board's configured time zone for local time, so it agrees with Intl; the board wiring is in, the host and a device check are not. | PR #108 wired the tz NVS key into Config::time_zone and, on the P4 (js-intl), libc TZ and tzset from posix_tz(name). Compile-only: no board has run it, and newlib's reading of <+03>3-style names is unverified. Not wired: the host/simulator (Date keeps libc TZ there) and the S3 (UTC). Done when: new Date().getHours() and toString follow Config::time_zone on the host and the boards, with tests, and a P4 board run confirms newlib parses the posix_tz names. Merged in PR #211 (ADR 0032): Config::time_zone drives Date and Intl through one resolver, an IANA name or offset with the zone table (P4) or a POSIX TZ rule without it (S3), else UTC; a QuickJS-ng hook (JS_SetTimezoneOffsetFunc) answers Date's offsets, resolved once per page; local times follow the spec's UTC(t). Boards read the NVS key tz and warn when it is not a zone; the desktop uses the OS zone; the libc TZ path is gone. Old dates use the current rules (documented). |  |  |  |  |
 | `js-intl-flash-trim` | Trim the native Intl flash size |  |  | Cut the native Intl's firmware size if the 12 MiB flash budget needs the room. | Intl adds 357,152 B to the P4 real image (8.60 of 12 MiB). ADR 0021 lists cuts: 3-letter language names (about 28 KB), the likely-subtags table, the zone-alias table, per-zone long names. Done when: the cuts needed are made and the size gate passes. |  |  |  |  |
 | `js-intl-s3` | Native Intl on the ESP32-S3 |  |  | Turn on native Intl on the S3 board too, which has an opt-in feature that was never compiled. | Done when: the S3 feature compiles, its flash cost is measured against the S3 budget and an Intl call runs in the S3 and P4 emulators (no QEMU step calls Intl on riscv32 yet). |  |  |  |  |
 | `js-get-animations` | Element getAnimations for scripts |  |  | Give elements the getAnimations call that UI libraries use to wait for animations to finish. | Listed as an open item for Home Assistant's frontend. Done when: getAnimations returns an empty list (or real animations) with a test and the HA frontend no longer logs it as missing. |  |  |  |  |
@@ -552,7 +554,7 @@ flowchart TB
 | `js-real-get-computed-style` | Real getComputedStyle |  |  | getComputedStyle returns the styles the engine really computed, instead of a stub, so layout code in pages sees true values. | PR #175, after two review rounds. Resolved values from Stylo: standard and custom properties, shorthands, rgb() colours, transform as matrix(), ::before/::after (initial values with content none when missing), display:none descendants styled on demand; style flushed on read, layout not forced (used sizes from the last layout); a live read-only object per call with a per-object cascade cache charged to the JS meter. HA floors 24.0 MB (125 entities) and 25.0 MB (500), down from 24.5 / 25.5 on main; census: no site regressed, six sites no longer hit the stub. Flash +52 KiB (P4) / +55 KiB (S3). Gaps: insets stay computed values, a px size written in the same call ignores max-width or flex clamping, the missing-pseudo style borrows the element's ::placeholder style, and the cascade charge is an estimate. |  |  |  |  |
 | `js-react-hydration` | React hydration on real sites |  |  | React-built sites keep their server-rendered page instead of throwing it away and drawing it again. | PR #201. Root cause: Node.nodeValue was missing, so React saw every server text as a mismatch, discarded the server HTML and client-rendered the root (react.dev's error 418, BBC's over-budget hydration and 9 to 20 MB heap, nextjs's cleared document). Also: link/anchor href, rel, media, type and as reflected; a live NamedNodeMap with removeAttributeNode and getElementsByName (React 19 empties html/body with it); the core facade keeps qualified attribute names (xlink:href) and lowercases only on HTML elements. Stack overflows were per-frame cost (about 3.6 KB per QuickJS frame with MSVC), not depth. Desktop only: JS stack 4 MB, callback budget 3 s. Census 9 to 10 of 21 (nextjs works). BBC hydrates but redirects to its UK edition (its location check is cross-origin, refused by ADR 0011). HA floors unchanged (24.5 / 25.5 MB). |  |  |  |  |
 | `js-react-hydration-p4-budget` | React hydration time on the P4 |  |  | Measure how long a React news page takes to start up on the P4 and how much script stack it needs. | BBC-class React 18 hydration is one unsliced task of about 1 s on a desktop; the P4 is very roughly 20-40x slower (estimate), against the large-sites preset's 2 s callback budget, and nextjs needs about 1.1-1.5 MB of stack on the MSVC desktop build (P4 frames are smaller). Done when: measured on a P4, and the board budgets are set or the gap is documented. |  |  |  |  |
-| `js-small-gaps-after-hydration` | Time zone, languages, Attr checks |  |  | Small script gaps found while fixing React: the time zone, the language list and a spoofable attribute check. | From PR #201 and its review: Intl reports UTC while getTimezoneOffset says -60; navigator.languages is missing; removeAttributeNode trusts the Attr's writable ownerElement/name and a spread copy carries the host symbol; getAttributeNS lowercases the local name; delete attributes[0] returns true; NamedNodeMap index writes don't throw in strict code (rquickjs drops the strict flag). Done when: each is fixed with a test or documented. |  |  |  |  |
+| `js-small-gaps-after-hydration` | Time zone, languages, Attr checks |  |  | Small script gaps found while fixing React: the time zone, the language list and a spoofable attribute check. | From PR #201 and its review: Intl reports UTC while getTimezoneOffset says -60; navigator.languages is missing; removeAttributeNode trusts the Attr's writable ownerElement/name and a spread copy carries the host symbol; getAttributeNS lowercases the local name; delete attributes[0] returns true; NamedNodeMap index writes don't throw in strict code (rquickjs drops the strict flag). Done when: each is fixed with a test or documented. Fixed in PR #211: Intl and Date share the zone; navigator.languages is a frozen ['en']; Attr is a host class (owner and name private, charged to the JS meter); getAttributeNS matches exactly and returns null for unknown namespaces; delete attributes[i] is false; strict-mode writes to NamedNodeMap throw (QuickJS-ng patch applying the throw flags when an exotic set fails). |  |  |  |  |
 | `js-real-mutation-observer` | Real MutationObserver |  |  | Scripts get real change records for DOM writes, as UI libraries expect; today the observer never reports. | Follow-up named in docs/js/web-apis.md: records from every DOM write, estimated at about a week. Done when: observed changes reach callbacks, with tests and a charge to the JS meter. Merged in PR #195 after two review rounds: the core logs mutations, the host delivers them batched per observer in a microtask; childList, attributes (filter, oldValue), characterData, subtree, takeRecords, disconnect. Observers hang on their targets and are rooted only while records are queued, so removed targets are freed; caps of 1024 registrations, 1024 records and 16 384 nodes per observer apply while records are built, with a deadline. Gaps: no transient registrations, append(...nodes) makes one record per node, engine-side changes are not recorded. |  |  |  |  |
 | `js-inert-create-html-document` | Inert documents from createHTMLDocument |  |  | A document made by script becomes a real second document, not a detached part of the page's tree. | docs/js/web-apis.md: createHTMLDocument is not inert today; its tree shares the page's budget and node limits. Needs a second document in the core. Done when: a created document is separate and inert, with tests. Merged in PR #197: made documents are inert roots in the page arena (no second document, so no style engine cost); head, body, title, scoped lookups, kept <html> attributes; other DOMParser types parse as HTML with a warning. Fixed on the way: a detached <style> styled the page and fetched fonts. |  |  |  |  |
 | `js-readable-stream` | ReadableStream for scripts |  |  | Next.js App Router pages need ReadableStream for their flight data; it is missing. | Blocks nextjs.org in the census (docs/js/web-apis.md). Done when: ReadableStream exists with tests and nextjs.org moves past it. Merged in PR #192: a native ReadableStream (start/pull/cancel, reader, async iteration); Response.body is a lazy 64 KiB-chunk stream over the held bytes, released when read out or cancelled. nextjs.org now gets past it and React attaches. Not done: tee, pipeTo, BYOB, true network streaming. |  |  |  |  |
