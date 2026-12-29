@@ -9,6 +9,7 @@
 //! and class-list views in `views.rs`, the stub-and-log table in `stubs.rs`.
 
 use std::any::Any;
+use std::ffi::c_int;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -107,10 +108,10 @@ pub(crate) enum Keep {
     Stub,
     ClassListMethods,
     AttributesMethods,
-    /// The prototype of `Attr` objects, which marks them as ours.
+    /// The prototype of `Attr` objects (`views::AttrNode`).
     AttrProto,
-    /// The symbol an `Attr` keeps its last value under.
-    AttrValue,
+    /// `navigator.languages`, made on first use: one frozen list.
+    Languages,
     /// `Object.prototype`, for the names a `NamedNodeMap` inherits.
     ObjectProto,
     StyleMethods,
@@ -968,6 +969,20 @@ pub(crate) const MEMBERS: &[Member] = &[
         views::attrs_get_named_item,
     ),
     // ---- Attr ----
+    Member::get(On::AttrProto, c"name", Read::Js(views::attr_name)),
+    Member::get(
+        On::AttrProto,
+        c"localName",
+        Read::Js(views::attr_local_name),
+    ),
+    Member::get(On::AttrProto, c"prefix", Read::Js(views::attr_prefix)),
+    Member::get(
+        On::AttrProto,
+        c"namespaceURI",
+        Read::Js(views::attr_namespace),
+    ),
+    Member::get(On::AttrProto, c"specified", Read::Js(views::attr_specified)),
+    Member::get(On::AttrProto, c"ownerElement", Read::Js(views::attr_owner)),
     Member::prop(
         On::AttrProto,
         c"value",
@@ -1453,10 +1468,54 @@ pub(crate) enum If {
 
 const _: () = assert!(IFACES.len() == If::NodeList as usize + 1);
 
+unsafe extern "C" {
+    /// Our QuickJS-ng fork's `Date` zone hook (`quickjs.h`, ADR 0032); rquickjs-sys's
+    /// pre-generated bindings predate it.
+    fn JS_SetTimezoneOffsetFunc(rt: *mut rquickjs::qjs::JSRuntime, func: Option<TimezoneOffset>);
+}
+
+type TimezoneOffset =
+    unsafe extern "C" fn(ctx: *mut rquickjs::qjs::JSContext, ms: i64, is_local: bool) -> c_int;
+
+/// `Date`'s local time: UTC minus local time in minutes at `ms` (a UTC time, or with `is_local`
+/// a local one), in `Config::time_zone`, the zone `Intl` defaults to (`crate::zone`). The zone
+/// is resolved once per name and kept on the page; outside a host call (which runs no page JS)
+/// the last one answers, UTC before any.
+unsafe extern "C" fn timezone_offset(
+    ctx: *mut rquickjs::qjs::JSContext,
+    ms: i64,
+    is_local: bool,
+) -> c_int {
+    let Some(raw) = std::ptr::NonNull::new(ctx) else {
+        return 0;
+    };
+    // SAFETY: QuickJS calls this from a `Date` method, on this thread, with its live context.
+    let ctx = unsafe { Ctx::from_raw(raw) };
+    let Some(s) = ctx.userdata::<HostData>().map(|d| d.0.clone()) else {
+        return 0;
+    };
+    let Ok(mut zone) = s.zone.try_borrow_mut() else {
+        return 0;
+    };
+    s.with_cx(|cx| {
+        if zone.as_ref().is_none_or(|z| z.name() != cx.time_zone) {
+            *zone = Some(crate::zone::ZoneCache::new(cx.time_zone));
+        }
+    });
+    zone.as_ref().map_or(0, |z| z.minutes_behind(ms, is_local))
+}
+
 /// Defines the globals: `window`, `document`, the interfaces, timers, `console`.
 pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     if ctx.store_userdata(HostData(shared.clone())).is_err() {
         return Err(Exception::throw_internal(ctx, "host data"));
+    }
+    // SAFETY: the context's runtime; the hook is a plain function.
+    unsafe {
+        JS_SetTimezoneOffsetFunc(
+            rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr()),
+            Some(timezone_offset),
+        );
     }
     let g = ctx.globals();
     // Before any member is installed: the traps of the CSSOM's prototypes see those writes.
@@ -1550,7 +1609,6 @@ pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
         }
         keep(ctx, shared, k, o.into_value());
     }
-    keep(ctx, shared, Keep::AttrValue, ctx.eval("Symbol('attr')")?);
     keep(
         ctx,
         shared,

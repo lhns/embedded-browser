@@ -719,7 +719,7 @@ pub(crate) fn remove_attribute_node<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let attr = args.get(0);
-    let Some((owner, name)) = views::attr_target(ctx, &attr)? else {
+    let Some((owner, name)) = views::attr_target(&attr) else {
         return Err(Exception::throw_type(
             ctx,
             "parameter 1 is not of type 'Attr'",
@@ -1016,11 +1016,18 @@ pub(crate) fn get_attribute_ns<'js>(
     } else {
         table::to_string(ns)?
     };
-    let local = args.string(1)?.to_ascii_lowercase();
-    let prefix = views::FOREIGN
-        .iter()
-        .find(|(_, u)| *u == ns)
-        .map_or(String::new(), |(p, _)| format!("{p}:"));
+    // Matched exactly: the name is not lowercased, unlike getAttribute's on HTML elements.
+    let local = args.string(1)?;
+    // No namespace: the plain name. A namespace the facade keeps no attributes in: none.
+    let prefix = match views::FOREIGN.iter().find(|(_, u)| *u == ns) {
+        Some((p, _)) => format!("{p}:"),
+        None if ns.is_empty() => String::new(),
+        None => return Ok(Value::new_null(ctx.clone())),
+    };
+    // A qualified name is not a local name.
+    if local.contains(':') {
+        return Ok(Value::new_null(ctx.clone()));
+    }
     let v = bind::on_node(ctx, this, |d, n| d.attr(n, &format!("{prefix}{local}")))?.flatten();
     match v {
         Some(v) => table::string(ctx, &v),

@@ -390,6 +390,8 @@ pub(crate) struct Shared {
     mutations: RefCell<mutation::Mutations>,
     /// Entries into JS so far, to tell whether any ran since a point.
     entries: Cell<u32>,
+    /// `Config::time_zone` as resolved for `Date` (`bind::timezone_offset`), made on first use.
+    pub(crate) zone: RefCell<Option<crate::zone::ZoneCache>>,
     /// The engine's lazy reader, for compiles through the store (`compile_page`).
     #[cfg(feature = "js-lazy-functions")]
     lazy: crate::lazy::Lazy,
@@ -544,6 +546,7 @@ impl Page {
             observers: RefCell::default(),
             mutations: RefCell::default(),
             entries: Cell::new(0),
+            zone: RefCell::new(None),
             #[cfg(feature = "js-lazy-functions")]
             lazy: engine.lazy().clone(),
         });

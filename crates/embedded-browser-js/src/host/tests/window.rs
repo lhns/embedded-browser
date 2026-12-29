@@ -827,6 +827,121 @@ fn svg_attributes_keep_their_case_and_their_namespaces() {
 }
 
 #[test]
+fn get_attribute_ns_matches_the_local_name_exactly() {
+    let mut p = Page::open(
+        "<p id=p data-x=1></p><svg id=s viewBox='0 0 1 1'><a id=a xlink:href=x></a></svg><script>0</script>",
+    );
+    let got = p.run(
+        "const $ = id => document.getElementById(id), xl = 'http://www.w3.org/1999/xlink';
+         console.log($('s').getAttributeNS(null, 'viewBox'), $('s').getAttributeNS(null, 'viewbox'),
+                     $('p').getAttributeNS(null, 'data-x'), $('p').getAttributeNS(null, 'DATA-X'),
+                     $('a').getAttributeNS(xl, 'href'), $('a').getAttributeNS(xl, 'HREF'));
+         // A namespace no attribute is in, and a qualified name, find nothing.
+         console.log($('p').getAttributeNS('urn:x', 'data-x'), $('a').getAttributeNS('urn:x', 'href'),
+                     $('a').getAttributeNS(null, 'xlink:href'), $('p').getAttributeNS('', 'data-x'))",
+    );
+    assert_eq!(
+        got,
+        ["0 0 1 1 null 1 null x null", "null null null 1"],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn an_attr_is_known_by_its_host_slot_not_its_properties() {
+    // A copy or a forgery carries the same visible properties but is not an `Attr` of ours.
+    let mut p = Page::open("<p id=p class=c title=t>x</p><script>0</script>");
+    let got = p.run(
+        "const p = document.getElementById('p'), at = p.attributes[1];
+         const t = (f) => { try { f(); return 'no throw'; }
+                            catch (e) { return e.name; } };
+         const copy = { ...at }, forged = Object.create(Object.getPrototypeOf(at));
+         Object.defineProperty(forged, 'ownerElement', { value: p });
+         Object.defineProperty(forged, 'name', { value: 'class' });
+         console.log(Object.getOwnPropertyNames(at).length, Object.getOwnPropertySymbols(at).length,
+                     Object.keys(copy).length);
+         console.log(t(() => p.removeAttributeNode(copy)), t(() => p.removeAttributeNode(forged)),
+                     t(() => p.removeAttributeNode(Object.create(at))), p.getAttribute('class'));
+         console.log(at.name, at.localName, at.prefix, at.namespaceURI, at.specified,
+                     at.ownerElement === p, at.value, at.nodeValue);
+         at.value = 'd';
+         console.log(p.className, t(() => forged.value), p.removeAttributeNode(at) === at,
+                     p.hasAttribute('class'), at.value)",
+    );
+    assert_eq!(
+        got,
+        [
+            "0 0 0",
+            "TypeError TypeError TypeError c",
+            "class class null null true true c c",
+            "d TypeError true false d"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn named_node_map_items_are_read_only_and_not_deletable() {
+    let mut p = Page::open("<p id=p class=c>x</p><script>0</script>");
+    let got = p.run(
+        "const a = document.getElementById('p').attributes;
+         const t = (f) => { try { return String(f()); } catch (e) { return e.name; } };
+         console.log(delete a[0], delete a[5], a.length, a[0].name);
+         console.log(t(() => { 'use strict'; return delete a[0]; }),
+                     t(() => { 'use strict'; a[0] = 'z'; }), t(() => { 'use strict'; a.length = 0; }),
+                     t(() => { 'use strict'; a[7] = 1; }), a.length, a[0].name);
+         console.log(t(() => { a[0] = 'z'; return a[0].name; }), Reflect.set(a, 0, 1))",
+    );
+    assert_eq!(
+        got,
+        [
+            "false true 2 id",
+            "TypeError TypeError TypeError TypeError 2 id",
+            "id false"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn navigator_languages_is_one_frozen_list_starting_with_the_language() {
+    let mut p = Page::open("<script>0</script>");
+    let got = p.run(
+        "const l = navigator.languages;
+         console.log(Array.isArray(l), l.join(), l[0] === navigator.language, Object.isFrozen(l),
+                     l === navigator.languages, 'languages' in navigator)",
+    );
+    assert_eq!(got, ["true en true true true true"], "{:?}", p.lines());
+}
+
+#[test]
+fn noscript_holds_its_markup_as_text_when_scripts_run() {
+    let mut p = Page::open(
+        "<noscript><p id=n>Turn on <b>scripts</b> &amp; reload</p></noscript><div id=d></div><script>0</script>",
+    );
+    let got = p.run(
+        "const ns = document.querySelector('noscript'), d = document.getElementById('d');
+         console.log(document.getElementById('n'), ns.childNodes.length, ns.firstChild.nodeType);
+         console.log(ns.textContent, '|', ns.innerHTML);
+         d.innerHTML = '<noscript><i id=i>x</i></noscript>';
+         console.log(document.getElementById('i'), d.innerHTML)",
+    );
+    assert_eq!(
+        got,
+        [
+            "null 1 3",
+            "<p id=n>Turn on <b>scripts</b> &amp; reload</p> | <p id=n>Turn on <b>scripts</b> &amp; reload</p>",
+            "null <noscript><i id=i>x</i></noscript>"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
 fn attr_values_are_live() {
     let mut p = Page::open("<p id=p class=c>x</p><script>0</script>");
     let got = p.run(
@@ -848,8 +963,8 @@ fn named_node_map_indices_length_and_writes() {
          console.log(a.item(undefined).name, a.hasOwnProperty('0'), String(a).length > 0,
                      'toString' in a, a.length);
          a.length = 5; a[0] = 1; a[7] = 1; console.log(a.length, a[0].name, a[7]);
-         // Browsers throw in strict code; rquickjs's set hook gets no strictness flag, so the
-         // writes are ignored in both.
+         // Ignored, and a TypeError in strict code (the QuickJS fork applies the throw flags to
+         // an exotic refusal).
          for (const f of [() => { 'use strict'; a.length = 0; }, () => { 'use strict'; a[0] = 1; },
                           () => { 'use strict'; a[9] = 1; }]) {
            try { f(); console.log('no throw'); } catch (e) { console.log(e.name); }
@@ -863,12 +978,35 @@ fn named_node_map_indices_length_and_writes() {
             "TypeError",
             "id false true true 2",
             "2 id undefined",
-            "no throw",
-            "no throw",
-            "no throw",
+            "TypeError",
+            "TypeError",
+            "TypeError",
             "2"
         ],
         "{:?}",
         p.lines()
     );
+}
+
+#[test]
+fn attrs_count_their_strings_on_the_meter_while_they_live() {
+    use embedded_browser::ScriptHost;
+    let mut p = Page::open("<p id=p>x</p><script>0</script>");
+    p.run("document.getElementById('p').setAttribute('data-long', 'v'.repeat(4000))");
+    let held = |p: &Page| {
+        let host = p.b.host();
+        host.meter().expect("a page").used() - host.heap_bytes().expect("a page")
+    };
+    let used0 = held(&p);
+    p.run(
+        "const a = document.getElementById('p').attributes;
+         window.kept = []; for (let i = 0; i < 200; i++) kept.push(a[1]);",
+    );
+    let used1 = held(&p);
+    assert!(used1 >= used0 + 200 * 4000, "{used0} {used1}");
+    p.run("window.kept = null");
+    p.b.host_mut().gc();
+    p.advance(10_001);
+    let used2 = held(&p);
+    assert!(used2 + 200 * 4000 <= used1, "{used0} {used1} {used2}");
 }

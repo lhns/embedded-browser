@@ -33,3 +33,4 @@ Accepted ADRs are never edited, only superseded by a new one.
 | [0029](0029-webp-in-the-core.md) | WebP decoded in the core with image-webp (amended 2026-12-26: all WebPs scale, lossy ones while they decode; ADR 0031) | Proposed |
 | [0030](0030-measured-check-on-the-engines-own-bytes.md) | The measured check on the engine's own bytes (supersedes 0026's reading and `cut_at`; design: [docs/js/measured-redesign.md](../js/measured-redesign.md)) | Proposed |
 | [0031](0031-image-webp-fork-row-wise-decode.md) | An image-webp fork for a row-wise lossy decode: large WebPs shrink while they decode | Proposed |
+| [0032](0032-date-local-time-from-config.md) | Date's local time from `Config::time_zone`, through a QuickJS hook (one zone for `Date` and `Intl`) | Proposed |

@@ -803,6 +803,7 @@ mod streams;
 mod wc;
 mod web;
 mod window;
+mod zone;
 
 /// Without `js-intl` there is no `Intl`, and the built-ins keep QuickJS's own members (the
 /// default image does not change).

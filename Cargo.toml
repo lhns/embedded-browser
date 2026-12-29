@@ -32,12 +32,12 @@ opt-level = 3
 # Our Blitz fork (ADR 0009): table captions, input placeholders, input size, text heap. Every
 # crate we use from the Blitz repo is patched, so none is built twice (e.g. two blitz-traits).
 [patch.crates-io]
-blitz-dom = { git = "https://github.com/lhns/blitz", rev = "6ec34bac4dbc486b610c94fa6254d56c3a6c612c" }
-debug_timer = { git = "https://github.com/lhns/blitz", rev = "6ec34bac4dbc486b610c94fa6254d56c3a6c612c" }
-blitz-html = { git = "https://github.com/lhns/blitz", rev = "6ec34bac4dbc486b610c94fa6254d56c3a6c612c" }
-blitz-paint = { git = "https://github.com/lhns/blitz", rev = "6ec34bac4dbc486b610c94fa6254d56c3a6c612c" }
-blitz-traits = { git = "https://github.com/lhns/blitz", rev = "6ec34bac4dbc486b610c94fa6254d56c3a6c612c" }
-stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "6ec34bac4dbc486b610c94fa6254d56c3a6c612c" }
+blitz-dom = { git = "https://github.com/lhns/blitz", rev = "76eb9cb0a89797c875c8f58e652eef6503debed9" }
+debug_timer = { git = "https://github.com/lhns/blitz", rev = "76eb9cb0a89797c875c8f58e652eef6503debed9" }
+blitz-html = { git = "https://github.com/lhns/blitz", rev = "76eb9cb0a89797c875c8f58e652eef6503debed9" }
+blitz-paint = { git = "https://github.com/lhns/blitz", rev = "76eb9cb0a89797c875c8f58e652eef6503debed9" }
+blitz-traits = { git = "https://github.com/lhns/blitz", rev = "76eb9cb0a89797c875c8f58e652eef6503debed9" }
+stylo_taffy = { git = "https://github.com/lhns/blitz", rev = "76eb9cb0a89797c875c8f58e652eef6503debed9" }
 
 # Our Parley fork (ADR 0009): Layout::shrink_to_fit for the Blitz fork. The crates of the
 # Parley repo we use, except parlance (the published one, as the release resolves it).
@@ -71,4 +71,4 @@ image_filters_types = { git = "https://github.com/lhns/anyrender", rev = "95638e
 # property, the memory report counts closure variables and Map/Set records, and an object the
 # engine makes is whole or not made when memory runs out, and a short JSON or host string equal
 # to an atom is that atom's string (amendments 2026-12-07 and -08).
-rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "a8af244baa621e3bd16a8c027dfd6c65cfe86ce8" }
+rquickjs-sys = { git = "https://github.com/lhns/rquickjs", rev = "8f7629292f2dcb3a6c565ee1cc4460e41b901216" }

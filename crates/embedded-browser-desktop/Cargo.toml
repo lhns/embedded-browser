@@ -20,6 +20,7 @@ path = "src/main.rs"
 # unification); the packages are built with it.
 js = [
     "dep:embedded-browser-js",
+    "dep:iana-time-zone",
     "embedded-browser-js/js-lazy-functions",
     "embedded-browser-js/js-lazy-record-atoms",
     "embedded-browser-js/js-intl",
@@ -39,6 +40,8 @@ report = ["embedded-browser/alloc-tag"]
 embedded-browser = { path = "../embedded-browser", features = ["store-folder"] }
 embedded-browser-sim = { path = "../embedded-browser-sim" }
 embedded-browser-js = { path = "../embedded-browser-js", optional = true }
+# The computer's time zone as an IANA name, for `Config::time_zone` (Date and Intl; ADR 0032).
+iana-time-zone = { version = "0.1.65", optional = true }
 # The OS window with its native title bar and frame; CPU pixels into it (no GPU context).
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
 softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }

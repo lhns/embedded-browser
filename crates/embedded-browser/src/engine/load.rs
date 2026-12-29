@@ -594,7 +594,10 @@ impl Engine {
         let (page_heap, dom_nodes) = (self.config.limits.page_heap, self.config.limits.dom_nodes);
         let (mut cost, mut reserve, mut rules) = (0, 0, 0);
         let (mut marks, mut nodes) = (Vec::new(), 0);
-        let (doc, parsed) = self.parse_until(url, &html, |p| {
+        // The HTML spec's scripting flag, known before the parse: `<noscript>` is raw text and
+        // hidden where scripts may run. A cut that turns them off later keeps it.
+        let scripting = self.scripts_on && self.config.scripts.allows(url);
+        let (doc, parsed) = self.parse_until(url, &html, scripting, |p| {
             marks.push((p.nodes as u32, p.input_bytes as u32));
             nodes = p.nodes;
             // Stop before a chunk like the last one would pass the budget, not after.
@@ -631,7 +634,7 @@ impl Engine {
         // Scripts may run here (docs/js/j2-design.md, section 0). A parse that stopped before
         // a `<script` runs none: the rest of the bytes are scanned while they are in memory.
         // A body cut by the download counts as a dropped script: the rest is not known.
-        if self.scripts_on && self.config.scripts.allows(url) {
+        if scripting {
             let dropped =
                 truncated || parsed.is_some_and(|p| dom::has_script_tag(&html.as_bytes()[p..]));
             self.js.url = url.to_owned();
@@ -669,7 +672,7 @@ impl Engine {
             escape(message),
             escape(url)
         );
-        let (doc, _) = self.parse_until(url, &html, |_| false);
+        let (doc, _) = self.parse_until(url, &html, false, |_| false);
         self.ledger = 0;
         self.css_reserve = 0;
         self.rules = 0;
@@ -679,11 +682,13 @@ impl Engine {
         self.install(url, doc);
     }
 
-    /// Parse until `stop` says so. Returns the input bytes parsed if it stopped early.
+    /// Parse until `stop` says so, with the document's scripting flag as given. Returns the
+    /// input bytes parsed if it stopped early.
     fn parse_until(
         &mut self,
         url: &str,
         html: &str,
+        scripting: bool,
         mut stop: impl FnMut(&blitz_html::ParseProgress) -> bool,
     ) -> (BaseDocument, Option<usize>) {
         // Requests queued by an earlier document are stale.
@@ -703,6 +708,7 @@ impl Engine {
             ua_stylesheets: ua_sheets(self.config.paint_quality),
             image_pixel_ratio: Some(self.config.device_pixel_ratio),
             image_types: Some(image_type),
+            scripting,
             ..Default::default()
         };
         let mut parsed = 0;

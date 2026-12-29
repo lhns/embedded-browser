@@ -3601,6 +3601,67 @@ fn a_rect_query_after_hiding_a_subtree_of_script_made_nodes_does_not_panic() {
     }
 }
 
+// ---- <noscript> (the HTML spec's scripting flag) ----
+
+/// Where scripts may run, `<noscript>` is raw text and not rendered, and what it holds is not
+/// fetched; where they may not (policy `Off`, an origin not listed), it is markup and shown.
+#[test]
+fn noscript_is_raw_hidden_text_when_scripts_may_run_and_markup_when_not() {
+    let page = "<head><noscript><link rel=stylesheet href=/ns.css></noscript></head>\
+                <body style=margin:0><noscript><p id=n style=margin:0>Turn on scripts</p></noscript>\
+                <p id=after style=margin:0>after</p><script>one</script></body>";
+    let policies = [
+        (ScriptPolicy::All, true),
+        (ScriptPolicy::Off, false),
+        (ScriptPolicy::Origins(vec!["http://other".into()]), false),
+    ];
+    for (scripts, on) in policies {
+        let net = SiteNet::default()
+            .page(URL, page)
+            .page("http://t/ns.css", "p { color: red }");
+        let config = Config {
+            scripts: scripts.clone(),
+            ..Config::default()
+        };
+        let b = open(config, net, Mock::default(), URL);
+        let doc = b.engine.doc().unwrap();
+        assert_eq!(b.element_by_id("n").is_none(), on, "{scripts:?}");
+        let noscript = doc.query_selector("body noscript").unwrap().unwrap();
+        let ns = doc.get_node(noscript).unwrap();
+        let want = match on {
+            true => "<p id=n style=margin:0>Turn on scripts</p>",
+            false => "Turn on scripts",
+        };
+        assert_eq!(ns.text_content(), want, "{scripts:?}");
+        let after = doc.get_element_by_id("after").unwrap();
+        let y = doc.get_node(after).unwrap().final_layout().location.y;
+        assert_eq!(y == 0.0, on, "{scripts:?}: #after at {y}");
+        let css = b.net().urls().iter().any(|u| u.ends_with("/ns.css"));
+        assert_eq!(css, !on, "{scripts:?}");
+    }
+}
+
+/// The page's own CSS cannot show `<noscript>` where scripts run: an `!important` rule and an
+/// `!important` inline style both lose to the hiding rule (a user-origin `!important`, which
+/// only the UA's own `!important` rules outrank).
+#[test]
+fn page_css_cannot_show_noscript_where_scripts_run() {
+    let page = "<head><style>noscript { display: block !important; height: 40px }</style></head>\
+                <body style=margin:0><noscript>sheet</noscript>\
+                <noscript style='display: block !important; height: 40px'>inline</noscript>\
+                <p id=after style=margin:0>after</p><script>one</script></body>";
+    let b = open(
+        Config::default(),
+        SiteNet::default().page(URL, page),
+        Mock::default(),
+        URL,
+    );
+    let doc = b.engine.doc().unwrap();
+    let after = doc.get_element_by_id("after").unwrap();
+    let y = doc.get_node(after).unwrap().final_layout().location.y;
+    assert_eq!(y, 0.0, "a noscript was laid out");
+}
+
 // ---- shadow DOM (feature `shadow-dom`; docs/js/shadow-dom.md) ----
 
 #[cfg(feature = "shadow-dom")]

@@ -680,8 +680,29 @@ fn zero<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
     Ok(Value::new_int(ctx.clone(), 0))
 }
 
+/// `navigator.language`, and the default locale of `Intl` (docs/js/intl.md).
+const LANGUAGE: &str = "en";
+
 fn language<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
-    string(ctx, "en")
+    string(ctx, LANGUAGE)
+}
+
+/// `navigator.languages`: `[navigator.language]`, frozen, the same object on each read until
+/// the list changes (it does not).
+fn languages<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
+    let s = shared(ctx)?;
+    if let Some(v) = bind::kept(ctx, &s, Keep::Languages)? {
+        return Ok(v);
+    }
+    let list = rquickjs::Array::new(ctx.clone())?;
+    list.set(0, LANGUAGE)?;
+    let list = list.into_value();
+    // SAFETY: a live array of this context (JS_FreezeObject does not take it).
+    if unsafe { rquickjs::qjs::JS_FreezeObject(ctx.as_raw().as_ptr(), list.as_raw()) } < 0 {
+        return Err(rquickjs::Error::Exception);
+    }
+    bind::keep(ctx, &s, Keep::Languages, list.clone());
+    Ok(list)
 }
 
 fn on_line<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
@@ -1020,6 +1041,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(On::Navigator, c"platform", Read::Js(platform)),
     Member::get(On::Navigator, c"userAgentData", Read::Js(user_agent_data)),
     Member::get(On::Navigator, c"language", Read::Js(language)),
+    Member::get(On::Navigator, c"languages", Read::Js(languages)),
     Member::get(On::Navigator, c"onLine", Read::Js(on_line)),
     // ---- crypto ----
     Member::call(On::Crypto, c"getRandomValues", 1, get_random_values),

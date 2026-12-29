@@ -144,7 +144,15 @@ impl<'js> JsClass<'js> for View<'js> {
                     cx.dom.remove_style_property(node, &css_name(&name))
                 })?;
             }
-            Kind::ClassList | Kind::Attributes => {}
+            // A present item has no deleter: false, a TypeError in strict code.
+            Kind::Attributes => {
+                if let Some(i) = array_index(&name)
+                    && bind::dom(ctx, |cx| i < cx.dom.attr_count(node))?
+                {
+                    return Ok(false);
+                }
+            }
+            Kind::ClassList => {}
         }
         Ok(true)
     }
@@ -480,89 +488,166 @@ fn split_name(name: &str) -> (Option<&'static str>, Option<&'static str>, &str) 
     (None, None, name)
 }
 
-/// An own, read-only, enumerable property.
-fn read_only_prop<'js>(o: &rquickjs::Object<'js>, key: &str, v: Value<'js>) -> Result<()> {
-    o.prop(key, rquickjs::object::Property::from(v).enumerable())
+/// An `Attr`, new on each read: its element and qualified name are in this host slot, so a
+/// copy or a forgery of its properties is not one. Its value is live while the attribute is on
+/// the element, and the last one read or written after.
+pub(crate) struct AttrNode<'js> {
+    /// The element, kept alive while the `Attr` is.
+    owner: Wrapper<'js>,
+    node: NodeHandle,
+    name: String,
+    value: RefCell<String>,
+    /// The bytes outside the JS heap (this cell and its strings), counted on `meter` while the
+    /// `Attr` lives.
+    meter: JsMeter,
+    charged: Cell<usize>,
 }
 
-fn attr_symbol<'js>(ctx: &Ctx<'js>) -> Result<Atom<'js>> {
-    let sym = bind::kept(ctx, &*shared(ctx)?, Keep::AttrValue)?
-        .ok_or_else(|| Exception::throw_internal(ctx, "no attr symbol"))?;
-    Atom::from_value(ctx.clone(), &sym)
+impl AttrNode<'_> {
+    fn bytes(name: &str, value: &str) -> usize {
+        std::mem::size_of::<AttrNode>() + name.len() + value.len()
+    }
+
+    /// Keeps `v` as the last value, its bytes counted (refused past the meter's room: the
+    /// old value stays).
+    fn keep_value(&self, v: &str) -> Result<()> {
+        if *self.value.borrow() == v {
+            return Ok(());
+        }
+        let (old, new) = (self.charged.get(), Self::bytes(&self.name, v));
+        if new > old && !self.meter.fits(new - old) {
+            return Err(rquickjs::Error::Allocation);
+        }
+        self.meter.add(new);
+        self.meter.sub(old);
+        self.charged.set(new);
+        self.value.replace(v.to_owned());
+        Ok(())
+    }
 }
 
-/// An `Attr`: a plain object of the kept `Attr` prototype, new on each read. Its value is
-/// live while the attribute is on the element, and its last one after.
+impl Drop for AttrNode<'_> {
+    fn drop(&mut self) {
+        self.meter.sub(self.charged.get());
+    }
+}
+
+// SAFETY: the only lifetime is 'js, and it is replaced as a whole.
+unsafe impl<'js> rquickjs::JsLifetime<'js> for AttrNode<'js> {
+    type Changed<'to> = AttrNode<'to>;
+}
+
+impl<'js> Trace<'js> for AttrNode<'js> {
+    fn trace<'a>(&self, tracer: Tracer<'a, 'js>) {
+        self.owner.trace(tracer);
+    }
+}
+
+impl<'js> JsClass<'js> for AttrNode<'js> {
+    const NAME: &'static str = "Attr";
+    type Mutable = Readable;
+
+    fn constructor(_ctx: &Ctx<'js>) -> Result<Option<Constructor<'js>>> {
+        Ok(None)
+    }
+}
+
 fn attr_object<'js>(
     ctx: &Ctx<'js>,
     owner: NodeHandle,
     name: &str,
     value: &str,
 ) -> Result<Value<'js>> {
-    let o = rquickjs::Object::new(ctx.clone())?;
-    if let Some(p) = kept_object(ctx, Keep::AttrProto)? {
-        o.set_prototype(Some(&p))?;
+    let proto = kept_object(ctx, Keep::AttrProto)?
+        .ok_or_else(|| Exception::throw_internal(ctx, "no Attr prototype"))?;
+    let meter = shared(ctx)?.meter.clone();
+    let bytes = AttrNode::bytes(name, value);
+    if !meter.fits(bytes) {
+        return Err(rquickjs::Error::Allocation);
     }
-    let (prefix, ns, local) = split_name(name);
-    let opt = |v: Option<&str>| match v {
-        Some(v) => string(ctx, v),
-        None => Ok(Value::new_null(ctx.clone())),
+    // The owner's wrapper first: if making it fails, nothing is charged yet (the charge is
+    // returned by `Drop`, which only an `AttrNode` that exists runs).
+    let owner_wrapper = Wrapper::from_value(&bind::wrap_node(ctx, Some(owner))?)?;
+    meter.add(bytes);
+    let attr = AttrNode {
+        owner: owner_wrapper,
+        node: owner,
+        name: name.to_owned(),
+        value: RefCell::new(value.to_owned()),
+        meter,
+        charged: Cell::new(bytes),
     };
-    read_only_prop(&o, "name", string(ctx, name)?)?;
-    read_only_prop(&o, "localName", string(ctx, local)?)?;
-    read_only_prop(&o, "prefix", opt(prefix)?)?;
-    read_only_prop(&o, "namespaceURI", opt(ns)?)?;
-    read_only_prop(&o, "specified", Value::new_bool(ctx.clone(), true))?;
-    read_only_prop(&o, "ownerElement", bind::wrap_node(ctx, Some(owner))?)?;
-    o.prop(
-        attr_symbol(ctx)?,
-        rquickjs::object::Property::from(string(ctx, value)?).writable(),
-    )?;
-    Ok(o.into_value())
+    Ok(Class::instance_proto(attr, proto)?.into_value())
 }
 
 /// The owner and qualified name of an `Attr` this host made; `None` for anything else.
-pub(crate) fn attr_target<'js>(
-    ctx: &Ctx<'js>,
-    v: &Value<'js>,
-) -> Result<Option<(NodeHandle, String)>> {
-    let Some(o) = v.as_object() else {
-        return Ok(None);
-    };
-    if !o.contains_key(attr_symbol(ctx)?)? {
-        return Ok(None);
-    }
-    let owner: Value = o.get("ownerElement")?;
-    let name: Value = o.get("name")?;
-    match bind::node_of(&owner) {
-        Ok(Some(n)) => Ok(Some((n, to_string(name)?))),
-        _ => Ok(None),
-    }
+pub(crate) fn attr_target(v: &Value) -> Option<(NodeHandle, String)> {
+    let a = Class::<AttrNode>::from_value(v).ok()?;
+    let a = a.borrow();
+    Some((a.node, a.name.clone()))
 }
 
 fn illegal(ctx: &Ctx) -> rquickjs::Error {
     Exception::throw_type(ctx, "Illegal invocation")
 }
 
+fn attr_of<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Class<'js, AttrNode<'js>>> {
+    Class::<AttrNode>::from_value(this).map_err(|_| illegal(ctx))
+}
+
+fn optional<'js>(ctx: &Ctx<'js>, v: Option<&str>) -> Result<Value<'js>> {
+    match v {
+        Some(v) => string(ctx, v),
+        None => Ok(Value::new_null(ctx.clone())),
+    }
+}
+
+pub(crate) fn attr_name<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    string(ctx, &attr_of(ctx, this)?.borrow().name)
+}
+
+pub(crate) fn attr_local_name<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    string(ctx, split_name(&attr_of(ctx, this)?.borrow().name).2)
+}
+
+pub(crate) fn attr_prefix<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    optional(ctx, split_name(&attr_of(ctx, this)?.borrow().name).0)
+}
+
+pub(crate) fn attr_namespace<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    optional(ctx, split_name(&attr_of(ctx, this)?.borrow().name).1)
+}
+
+pub(crate) fn attr_specified<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    attr_of(ctx, this)?;
+    Ok(Value::new_bool(ctx.clone(), true))
+}
+
+pub(crate) fn attr_owner<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
+    Ok(attr_of(ctx, this)?.borrow().owner.clone().into_value())
+}
+
 /// `attr.value`: the attribute's value while it is on its element, else the last one read
 /// or written.
 pub(crate) fn attr_value<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let (owner, name) = attr_target(ctx, this)?.ok_or_else(|| illegal(ctx))?;
-    let o = this.as_object().ok_or_else(|| illegal(ctx))?;
-    let sym = attr_symbol(ctx)?;
-    if let Some(v) = bind::dom(ctx, |cx| cx.dom.attr(owner, &name))? {
-        o.set(sym, string(ctx, &v)?)?;
+    let a = attr_of(ctx, this)?;
+    let a = a.borrow();
+    if let Some(v) = bind::dom(ctx, |cx| cx.dom.attr(a.node, &a.name))? {
+        a.keep_value(&v)?;
         return string(ctx, &v);
     }
-    o.get(sym)
+    string(ctx, &a.value.borrow())
 }
 
 /// `attr.value = v`: writes the attribute too while it is on its element.
 pub(crate) fn set_attr_value<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
-    let (owner, name) = attr_target(ctx, this)?.ok_or_else(|| illegal(ctx))?;
-    let o = this.as_object().ok_or_else(|| illegal(ctx))?;
+    let a = attr_of(ctx, this)?;
+    let (owner, name) = {
+        let a = a.borrow();
+        (a.node, a.name.clone())
+    };
     let text = to_string(v)?;
-    o.set(attr_symbol(ctx)?, string(ctx, &text)?)?;
+    a.borrow().keep_value(&text)?;
     if bind::dom(ctx, |cx| cx.dom.attr(owner, &name).is_some())? {
         let s = shared(ctx)?;
         let w = wc::watch(ctx, &s, Some(owner), &name)?;
