@@ -1470,8 +1470,8 @@ fn join(parts: &[Part]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::zone::{days_from_civil, days_in_month};
     use crate::intl::fixtures::{Kv, rows};
+    use crate::zone::{days_from_civil, days_in_month};
 
     #[test]
     fn civil_round_trip() {
