@@ -358,6 +358,19 @@ fn layout_reads_focus_and_the_small_globals() {
 }
 
 #[test]
+fn animation_frame_callbacks_get_the_frame_time() {
+    let mut p = Page::open("<p>x</p><script>0</script>");
+    p.run(
+        "const before = performance.now();
+         requestAnimationFrame(t => console.log(typeof t, t >= before, t <= performance.now()));
+         setTimeout((a, b) => console.log('args', a, b), 0, 1, 2);",
+    );
+    p.advance(20);
+    assert!(p.has("number true true"), "{:?}", p.lines());
+    assert!(p.has("args 1 2"), "{:?}", p.lines());
+}
+
+#[test]
 fn node_type_constants_exist() {
     let mut p = Page::open("<p>x</p><script>0</script>");
     let got = p.run(

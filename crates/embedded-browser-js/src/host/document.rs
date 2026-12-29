@@ -1,7 +1,7 @@
 //! The document's and the elements' extras (docs/js/web-apis.md), as rows of the window's
 //! table: `cookie`, `currentScript`, `getElementsByTagName` and `getElementsByClassName`,
-//! `implementation` and the documents `createHTMLDocument` makes, `baseURI`, `namespaceURI`,
-//! `createElementNS`, `isEqualNode`, and an element's geometry (`offset*`, `client*`,
+//! `implementation` and the documents `createHTMLDocument` makes, `baseURI`, `href`, `nodeValue`,
+//! `namespaceURI`, `createElementNS`, `isEqualNode`, and an element's geometry (`offset*`, `client*`,
 //! `scroll*`) from the last layout.
 
 use std::rc::Rc;

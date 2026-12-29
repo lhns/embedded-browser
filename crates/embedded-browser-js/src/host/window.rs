@@ -673,7 +673,7 @@ pub(crate) fn fire_changes(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     Ok(())
 }
 
-// ---- window.name, baseURI ----
+// ---- window.name ----
 
 fn window_name<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
     match bind::kept(ctx, &*shared(ctx)?, bind::Keep::WindowName)? {
