@@ -680,7 +680,7 @@ impl Engine {
         let peers: Vec<NodeId> = self
             .touched
             .iter()
-            .flat_map(|&id| radio_peers(doc, id))
+            .flat_map(|&id| dom::radio_peers(doc, id))
             .collect();
         self.touched.extend(peers);
         if let Some((form, submitter)) = implicit {
@@ -694,17 +694,13 @@ impl Engine {
                 None => (blockers(doc, form) <= 1).then_some(form),
             };
             if let Some(submitter) = submitter.filter(|_| !key_prevented)
-                && !(scripts && self.synth_submit(net, host, form, button))
+                && !(scripts && self.synth(net, host, EventKind::Submit, form, true, button))
                 && let Some(doc) = self.doc.as_mut()
             {
                 doc.submit_form(form, submitter);
             }
         }
-        let queued = lock(&self.nav).take();
-        if let Some((options, scripted)) = queued {
-            let page = scripted.then(|| self.js.url.clone());
-            self.navigate(net, host, options, page.as_deref());
-        }
+        self.navigate_queued(net, host);
     }
 }
 
@@ -1001,29 +997,6 @@ pub(super) fn is_control(doc: &BaseDocument, id: NodeId) -> bool {
             ]
             .contains(&el.name.local)
         })
-}
-
-/// The other radio buttons of `id`'s group when `id` is a named radio button: toggling one
-/// repaints them all.
-fn radio_peers(doc: &BaseDocument, id: NodeId) -> Vec<NodeId> {
-    let radio = |node: &Node| {
-        let el = node.element_data()?;
-        let is_radio = el.name.local == blitz_dom::local_name!("input")
-            && el.attr(blitz_dom::local_name!("type")) == Some("radio");
-        let name = el.attr(blitz_dom::local_name!("name"))?;
-        is_radio.then(|| name.to_owned())
-    };
-    let Some(group) = doc.get_node(id).and_then(radio) else {
-        return Vec::new();
-    };
-    // A group lives in one tree.
-    let scope = dom::scope_of(doc, id);
-    doc.tree()
-        .iter()
-        .filter(|(_, n)| radio(n).is_some_and(|g| g == group))
-        .map(|(i, _)| i)
-        .filter(|&i| dom::scope_of(doc, i) == scope)
-        .collect()
 }
 
 /// The form and the button Enter in the focused text field submits through (the form's

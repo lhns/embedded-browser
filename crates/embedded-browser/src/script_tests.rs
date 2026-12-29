@@ -308,6 +308,7 @@ fn file_pages_run_scripts_by_default() {
     let mut b = Browser::new(Config::default(), FileNet::default()).with_scripts(Mock::default());
     b.load(&url);
     settle(&mut b);
+    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(b.host().calls.borrow().started[0][0].source, "local()");
 }
 
@@ -1479,6 +1480,7 @@ fn a_file_pages_requests_reach_nothing() {
     let mut b = Browser::new(Config::default(), FileNet::default()).with_scripts(host);
     b.load(&url);
     settle(&mut b);
+    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(*res.borrow(), [false, false]);
 }
 

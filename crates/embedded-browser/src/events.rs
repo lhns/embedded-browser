@@ -140,7 +140,8 @@ pub enum EventKind {
     Focus,
     Blur,
     /// A form is submitted (cancelable). Synthesised for script hosts only: on a click of a
-    /// submit button or an Enter that submits, at the form.
+    /// submit button, an Enter that submits, or `form.requestSubmit()` (no submitter), at the
+    /// form.
     Submit,
     /// A checkbox or radio button was toggled, or a text field lost focus with a changed
     /// value. Synthesised for script hosts only.

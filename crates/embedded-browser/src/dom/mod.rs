@@ -118,6 +118,28 @@ pub(crate) fn scope_of(doc: &BaseDocument, id: NodeId) -> Option<NodeId> {
     }
 }
 
+/// The radio buttons of `id`'s group (`id` included) when `id` is a named radio button, else
+/// none. A group lives in one tree: a shadow root's own, or the document's.
+pub(crate) fn radio_peers(doc: &BaseDocument, id: NodeId) -> Vec<NodeId> {
+    let radio = |node: &Node| {
+        let el = node.element_data()?;
+        let is_radio =
+            el.name.local == local_name!("input") && el.attr(local_name!("type")) == Some("radio");
+        let name = el.attr(local_name!("name"))?;
+        is_radio.then(|| name.to_owned())
+    };
+    let Some(group) = doc.get_node(id).and_then(radio) else {
+        return Vec::new();
+    };
+    let scope = scope_of(doc, id);
+    doc.tree()
+        .iter()
+        .filter(|(_, n)| radio(n).is_some_and(|g| g == group))
+        .map(|(i, _)| i)
+        .filter(|&i| scope_of(doc, i) == scope)
+        .collect()
+}
+
 /// The element with id `name` in the tree `scope` names (a shadow root, or the document).
 pub(crate) fn element_in(doc: &BaseDocument, scope: Option<NodeId>, name: &str) -> Option<NodeId> {
     #[cfg(feature = "shadow-dom")]
