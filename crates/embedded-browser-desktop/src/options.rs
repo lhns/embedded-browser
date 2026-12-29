@@ -166,6 +166,11 @@ impl Options {
         if let Some(ua) = &self.user_agent {
             config.user_agent.clone_from(ua);
         }
+        // Date and Intl keep the computer's zone (UTC when it has no IANA name).
+        #[cfg(feature = "js")]
+        if let Ok(zone) = iana_time_zone::get_timezone() {
+            config.time_zone = zone;
+        }
         config
     }
 

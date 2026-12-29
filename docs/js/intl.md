@@ -18,7 +18,20 @@ with the board feature `js-intl`. Without the feature there is no `Intl` and the
 - formatjs's own `should-polyfill` functions (`src/host/tests/formatjs_should_polyfill.js`) all
   answer "no polyfill needed" for no locale, `en`, `en-US`, `en-GB` and `de`.
 - The default time zone is `Config::time_zone` (IANA name, `UTC` by default, `UTC` for an
-  unknown name); `navigator.language` and the default locale are `en`.
+  unknown name); `navigator.language`, `navigator.languages` (`['en']`) and the default locale
+  are `en`.
+
+## Time zone (ADR 0032)
+`Date`'s local time (`getHours`, `getTimezoneOffset`, `toString`, `new Date(y, m, d)`) uses the
+same zone as `Intl`: the host answers our QuickJS-ng fork's `JS_SetTimezoneOffsetFunc` from
+`Config::time_zone`, through one resolver (`src/zone.rs`), whatever the machine's zone. With the
+zone table (`js-intl`) the zone is an IANA name or a UTC offset (`+05:30`), as `Intl` takes it;
+without it (the S3) a POSIX TZ rule (`CET-1CEST,M3.5.0,M10.5.0/3`). Anything else is UTC for
+both. A local time is converted as the spec's UTC(t): a time that occurs twice is its first
+instant, a skipped one takes the offset from before the change. Who sets the zone: the real
+boards from the NVS key `tz` (`boards/shared-real/app.rs`; a name on the P4, a rule on the S3),
+the desktop from the computer's zone (`iana-time-zone`); the simulator and the yardsticks keep
+`UTC`. `toString` shows the offset (`GMT+0100`), not a zone name.
 
 ## Deviations
 - English data for every locale. Data exists for `en` (US) and `en-GB`; any other well-formed tag
@@ -28,13 +41,7 @@ with the board feature `js-intl`. Without the feature there is no `Intl` and the
   rule). Dates before a zone's last rule change use today's rules. Zones whose TZif lists
   transitions beyond the table's date (Cuba, Gaza, Hebron) also keep those from one year before
   to 15 years after it, explicitly (`tz.bin` v2), and follow the footer rule after that (Gaza and
-  Hebron's Ramadan-driven changes past 2041 are approximated by the footer). `Date`'s own local time (`getHours`, `toString`) comes from libc's
-  `TZ`, not `Config::time_zone`: the real boards (`boards/shared-real/app.rs`) read the NVS key
-  `tz` (an IANA name, default `UTC`) into `Config::time_zone` and, with the zone table
-  (`js-intl`, the P4), give libc `TZ` and `tzset` from `embedded_browser_js::posix_tz(name)`, the
-  zone's POSIX rule. On the S3 (no `js-intl`) `posix_tz` is `None`, `TZ` stays unset and `Date`
-  is UTC. Compile-only: no board has run it; newlib's handling of `<+03>3`-style names is
-  unverified.
+  Hebron's Ramadan-driven changes past 2041 are approximated by the footer).
 - `supportedValuesOf("timeZone")` lists the 345 primary identifiers (452 names with links).
 - `Collator` approximates the UCA: NFKD folding of the Latin letters (Latin-1 to Latin Extended Additional), punctuation before digits
   before letters, accents, then case. No other scripts, no tailorings.

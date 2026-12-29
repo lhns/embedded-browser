@@ -17,8 +17,8 @@
 //!   logic (`Locale::new(tag, options)`, accessors, `maximize`, `minimize`, `get_*`).
 //! - `date`: DateTimeFormat (`DateTimeFormat::new(locales, options, default_zone)`, `format`,
 //!   `format_to_parts`, `format_range`, `format_range_to_parts`, `resolved`), the
-//!   `toLocale*String` entry (`DateTimeFormat::for_to_locale(kind, ..)`), and the civil-date
-//!   helpers (`days_from_civil`, `civil_from_days`, `time_clip`).
+//!   `toLocale*String` entry (`DateTimeFormat::for_to_locale(kind, ..)`), and
+//!   `time_clip` (the civil-date math is in `crate::zone`).
 //! - `data`: generated English tables (`tools/intl/gen_cldr.mjs`; CLDR via Node's ICU).
 //! - Fixtures (`fixtures/*.tsv`, tests only): `tools/intl/gen_fixtures.mjs`, line format in
 //!   `tools/intl/fixture_io.mjs`; [`fixtures`] below parses them.

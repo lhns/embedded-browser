@@ -4,7 +4,7 @@
 //! lists transitions beyond the table's date (Cuba, Gaza, Hebron), the explicit list up to its
 //! end and the rule from then on.
 
-use super::date::{civil_from_days, days_from_civil, days_in_month, weekday_of_days};
+use crate::zone::Rule;
 
 static TZ: &[u8] = include_bytes!("tz.bin");
 
@@ -187,16 +187,8 @@ fn digits(d: &[u8; 2]) -> Option<u32> {
         .then(|| u32::from(d[0] - b'0') * 10 + u32::from(d[1] - b'0'))
 }
 
-/// The offset in force at an instant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ZoneOffset {
-    /// Seconds east of UTC.
-    pub secs: i32,
-    /// Daylight time: the offset is the larger of the rule's two.
-    pub dst: bool,
-    /// The rule's abbreviation without `<>` (`CET`, `+0530`); empty for offset zones.
-    pub abbr: &'static str,
-}
+/// The offset in force at an instant (an abbreviation of the table).
+pub(crate) type ZoneOffset = crate::zone::Offset<'static>;
 
 /// The offset of `tz` at `utc_ms` (milliseconds since the epoch).
 pub(crate) fn offset_at(tz: TimeZone, utc_ms: f64) -> ZoneOffset {
@@ -255,227 +247,6 @@ fn explicit_at(z: Zone, t: i64) -> Option<ZoneOffset> {
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Day {
-    /// `Mm.w.d`
-    Month(u8, u8, u8),
-    /// `Jn`: 1..=365, February 29 never counted.
-    Julian(u16),
-    /// `n`: 0..=365, February 29 counted.
-    Zero(u16),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Change {
-    day: Day,
-    /// Seconds after local midnight (may be negative or beyond a day).
-    time: i32,
-}
-
-impl Change {
-    /// Local wall-clock seconds since the epoch of this change in `year`.
-    fn local(self, year: i64) -> i64 {
-        let jan1 = days_from_civil(year, 1, 1);
-        let leap = days_in_month(year, 2) == 29;
-        let days = match self.day {
-            Day::Julian(n) => jan1 + i64::from(n) - 1 + i64::from(leap && n >= 60),
-            Day::Zero(n) => jan1 + i64::from(n),
-            Day::Month(m, w, d) => {
-                let first = days_from_civil(year, i64::from(m), 1);
-                let skew = (i64::from(d) - weekday_of_days(first) + 7) % 7;
-                let mut day = first + skew + 7 * (i64::from(w) - 1);
-                if day >= first + days_in_month(year, i64::from(m)) {
-                    day -= 7;
-                }
-                day
-            }
-        };
-        days * 86400 + i64::from(self.time)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Dst {
-    abbr: &'static str,
-    /// Seconds east of UTC.
-    secs: i32,
-    start: Change,
-    end: Change,
-}
-
-/// A parsed POSIX TZ string.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Rule {
-    abbr: &'static str,
-    secs: i32,
-    dst: Option<Dst>,
-}
-
-struct Cursor(&'static str);
-
-impl Cursor {
-    fn peek(&self) -> Option<u8> {
-        self.0.as_bytes().first().copied()
-    }
-
-    fn eat(&mut self, c: u8) -> bool {
-        let hit = self.peek() == Some(c);
-        if hit {
-            self.0 = &self.0[1..];
-        }
-        hit
-    }
-
-    fn name(&mut self) -> Option<&'static str> {
-        let s = self.0;
-        if self.eat(b'<') {
-            let end = self.0.find('>')?;
-            let n = &self.0[..end];
-            self.0 = &self.0[end + 1..];
-            return (!n.is_empty()).then_some(n);
-        }
-        let end = s
-            .bytes()
-            .position(|b| !b.is_ascii_alphabetic())
-            .unwrap_or(s.len());
-        self.0 = &s[end..];
-        (end >= 3).then(|| &s[..end])
-    }
-
-    fn number(&mut self) -> Option<i32> {
-        let end = self
-            .0
-            .bytes()
-            .position(|b| !b.is_ascii_digit())
-            .unwrap_or(self.0.len());
-        let n = self.0[..end].parse().ok();
-        self.0 = &self.0[end..];
-        n
-    }
-
-    /// `[+-]hh[:mm[:ss]]` in seconds.
-    fn hms(&mut self) -> Option<i32> {
-        let neg = if self.eat(b'-') {
-            true
-        } else {
-            self.eat(b'+');
-            false
-        };
-        let mut secs = self.number()? * 3600;
-        if self.eat(b':') {
-            secs += self.number()? * 60;
-            if self.eat(b':') {
-                secs += self.number()?;
-            }
-        }
-        Some(if neg { -secs } else { secs })
-    }
-
-    fn change(&mut self) -> Option<Change> {
-        let day = if self.eat(b'M') {
-            let m = self.number()?;
-            let w = if self.eat(b'.') {
-                self.number()?
-            } else {
-                return None;
-            };
-            let d = if self.eat(b'.') {
-                self.number()?
-            } else {
-                return None;
-            };
-            if !(1..=12).contains(&m) || !(1..=5).contains(&w) || !(0..=6).contains(&d) {
-                return None;
-            }
-            Day::Month(m as u8, w as u8, d as u8)
-        } else if self.eat(b'J') {
-            let n = self.number()?;
-            if !(1..=365).contains(&n) {
-                return None;
-            }
-            Day::Julian(n as u16)
-        } else {
-            let n = self.number()?;
-            if !(0..=365).contains(&n) {
-                return None;
-            }
-            Day::Zero(n as u16)
-        };
-        let time = if self.eat(b'/') { self.hms()? } else { 7200 };
-        (time.abs() <= 167 * 3600).then_some(Change { day, time })
-    }
-}
-
-impl Rule {
-    fn parse(s: &'static str) -> Option<Rule> {
-        let mut c = Cursor(s);
-        let abbr = c.name()?;
-        let secs = -c.hms()?;
-        if c.peek().is_none() {
-            return Some(Rule {
-                abbr,
-                secs,
-                dst: None,
-            });
-        }
-        let dabbr = c.name()?;
-        let dsecs = match c.peek() {
-            Some(b',') | None => secs + 3600,
-            _ => -c.hms()?,
-        };
-        if !c.eat(b',') {
-            return None;
-        }
-        let start = c.change()?;
-        if !c.eat(b',') {
-            return None;
-        }
-        let end = c.change()?;
-        if c.peek().is_some() {
-            return None;
-        }
-        Some(Rule {
-            abbr,
-            secs,
-            dst: Some(Dst {
-                abbr: dabbr,
-                secs: dsecs,
-                start,
-                end,
-            }),
-        })
-    }
-
-    fn at(&self, t: i64) -> ZoneOffset {
-        let Some(d) = self.dst else {
-            return ZoneOffset {
-                secs: self.secs,
-                dst: false,
-                abbr: self.abbr,
-            };
-        };
-        let year = civil_from_days((t + i64::from(self.secs)).div_euclid(86400)).0;
-        // Start is wall time in standard time, end wall time in daylight time.
-        let start = d.start.local(year) - i64::from(self.secs);
-        let end = d.end.local(year) - i64::from(d.secs);
-        let in_dst = if start < end {
-            start <= t && t < end
-        } else {
-            !(end <= t && t < start)
-        };
-        let (secs, abbr) = if in_dst {
-            (d.secs, d.abbr)
-        } else {
-            (self.secs, self.abbr)
-        };
-        ZoneOffset {
-            secs,
-            dst: secs > self.secs.min(d.secs),
-            abbr,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -509,47 +280,6 @@ mod tests {
             assert!(Rule::parse(s).is_some(), "{s}");
         }
         assert_eq!(rules, 94);
-    }
-
-    #[test]
-    fn rule_syntax_edge_cases() {
-        let r = Rule::parse("<+0530>-5:30").unwrap();
-        assert_eq!((r.secs, r.abbr, r.dst), (19800, "+0530", None));
-        assert_eq!(Rule::parse("<-03>3").unwrap().secs, -10800);
-        assert_eq!(
-            Rule::parse("CET-1CEST,M3.5.0,M10.5.0/3")
-                .unwrap()
-                .dst
-                .unwrap()
-                .secs,
-            7200
-        );
-        let g = Rule::parse("<-02>2<-01>,M3.5.0/-1,M10.5.0/0").unwrap();
-        assert_eq!(g.dst.unwrap().start.time, -3600);
-        let j = Rule::parse("EST5EDT,J60/24,300/-1:30:15")
-            .unwrap()
-            .dst
-            .unwrap();
-        assert_eq!(j.start.day, Day::Julian(60));
-        assert_eq!(j.start.time, 86400);
-        assert_eq!(j.end.day, Day::Zero(300));
-        assert_eq!(j.end.time, -5415);
-        let s = Rule::parse("IST-2IDT,M3.4.4/26,M10.5.0")
-            .unwrap()
-            .dst
-            .unwrap();
-        assert_eq!(s.start.time, 26 * 3600);
-        // Bad: no offset, bad month, trailing junk, unterminated name.
-        for bad in [
-            "CET",
-            "EST5EDT,M13.1.0,M11.1.0",
-            "CET-1CEST,M3.5.0,M10.5.0x",
-            "<CET-1",
-            "",
-            "A1",
-        ] {
-            assert!(Rule::parse(bad).is_none(), "{bad}");
-        }
     }
 
     #[test]

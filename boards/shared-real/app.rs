@@ -89,6 +89,7 @@ pub fn run(mut board: Board) -> ! {
         .map_err(|e| println!("eb: store secret: {e}"))
         .ok();
     let mounted = mount_store(Some(SD), "storage");
+    // The zone of Date and Intl (ADR 0032): the host answers QuickJS from it, not libc's TZ.
     board.config.time_zone = settings.time_zone.clone();
     // The page budget is also checked against the engine's bytes (ADR 0030), and the board's
     // free sizes by capability.
@@ -96,7 +97,6 @@ pub fn run(mut board: Board) -> ! {
     board.config.heap_alarm = Some(embedded_browser_esp::heap_alarm);
     board.config.limits.block_cost = embedded_browser_esp::BLOCK_COST;
     board.config.limits.connection_bytes = embedded_browser_esp::CONNECTION_BYTES;
-    set_libc_time_zone(&settings.time_zone);
     // Kept for the whole run: dropping it stops Wi-Fi.
     let _wifi = match &settings.wifi {
         Some((ssid, pass)) => wifi(board.modem, sysloop, nvs, ssid, pass)
@@ -175,25 +175,9 @@ fn engine(
     }
 }
 
-/// Gives libc the POSIX rule of the zone, so that `Date`'s local time (QuickJS: `localtime_r`)
-/// agrees with `Config::time_zone`. Without the zone table (no `js-intl`: the S3) or for an
-/// unknown name `TZ` stays unset and `Date` is UTC. Runs before Wi-Fi and the engine thread start.
-fn set_libc_time_zone(zone: &str) {
-    unsafe extern "C" {
-        fn tzset();
-    }
-    let Some(rule) = embedded_browser_js::posix_tz(zone) else {
-        return;
-    };
-    // SAFETY: before Wi-Fi and the engine thread start, nothing else reads the environment; `tzset` reads TZ.
-    unsafe {
-        std::env::set_var("TZ", rule);
-        tzset();
-    }
-}
-
-/// Provisioned settings in NVS (namespace `eb`): `ssid`, `pass`, `url`, `tz` (an IANA zone name,
-/// `UTC` when absent).
+/// Provisioned settings in NVS (namespace `eb`): `ssid`, `pass`, `url`, `tz` (`Config::time_zone`:
+/// an IANA zone name where the board has the zone table (`js-intl`, the P4), else a POSIX TZ rule
+/// such as `CET-1CEST,M3.5.0,M10.5.0/3`; `UTC` when absent).
 struct Settings {
     wifi: Option<(String, String)>,
     url: String,
