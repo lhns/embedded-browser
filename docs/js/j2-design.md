@@ -651,7 +651,7 @@ The core side of sections 0–4, built with a mock host (`src/script_tests.rs`).
 11. **Nodes inserted since the last cut check stay charged at the detached weight** (`fresh`) until the next check counts them as laid out. A create-and-append loop is bounded within one JS turn.
 12. **The room for the charge is what the ledger leaves.** That is `page_heap` less the reserves and the rest of the ledger, as the text says. Consequence: **on a page the cut filled, scripts can create almost nothing** The corpus pages are not cut. *Settled by the one-budget amendment (section 4): the hold-back is the scripts' once they start (`the_hold_back_goes_once_scripts_start`).*
 13. **`set_value` writes the `value` attribute.** It is Blitz's only path to a text field's editor, so the default value changes too.
-14. **`is_idle` ignores the host's requests,** as it ignores timers and streams; `src` scripts in flight and a pending `load` count. **`<noscript>` subtrees are skipped** when collecting: they are parsed as markup (the parser runs with scripting off), so a script inside one would otherwise run.
+14. **`is_idle` ignores the host's requests,** as it ignores timers and streams; `src` scripts in flight and a pending `load` count. **`<noscript>` subtrees are skipped** when collecting. Where scripts may run they hold only text (below); where they may not, nothing in them runs anyway.
 
 **Fixed after review (`js-defect-j2-hook-review`, 2026-12-01).** An independent review of #40 found writes the charge missed and gaps in the rules above. Each fix has a test that failed before it (`script_tests.rs`, "fixes after review"):
 - **Every write is charged and room-checked:** connected text (as fresh until the next cut check), comment text, inline style (by its serialised length, so rewriting a property does not add up), attributes. The probes had reached 30 MB and 10 MB on a 2 MB page heap.
@@ -667,7 +667,7 @@ The core side of sections 0–4, built with a mock host (`src/script_tests.rs`).
 **Open:**
 - ~~The room for script-created nodes on cut pages (point 12)~~: settled by the one-budget amendment (section 4).
 - `change` for selects and ranges waits for `eng-select-and-range-inputs`.
-- `<noscript>` content still shows on pages whose scripts run, a parser setting (`scripting_enabled`).
+- ~~`<noscript>` content still shows on pages whose scripts run~~: fixed (`js-defect-noscript-shown`). The document's scripting flag (the Blitz fork's `DocumentConfig::scripting`) is set when the host runs scripts and the policy allows the page, decided before the parse as the HTML spec has it: `<noscript>` is then raw text (its `textContent` and `innerHTML` are its markup, nothing in it is fetched) and is not rendered. Otherwise it is markup and shown. A page whose scripts the cut turns off afterwards (a dropped script) keeps the flag, so it shows neither its scripts' work nor its `<noscript>` text.
 
 ## 12. Chunk 3 as built (`js-j2-quickjs-host`, 2026-12-01)
 

@@ -61,8 +61,8 @@ fn has_handler(node: &Node) -> bool {
     })
 }
 
-/// The document in tree order, skipping `<noscript>` (parsed as markup, but never script
-/// content when scripts run). `f` returns false to stop.
+/// The document in tree order, skipping `<noscript>` (only text where scripts may run, and
+/// markup that never runs where they may not). `f` returns false to stop.
 fn walk(doc: &BaseDocument, mut f: impl FnMut(&Node) -> bool) {
     let mut stack = vec![doc.root_node().id];
     while let Some(id) = stack.pop() {
