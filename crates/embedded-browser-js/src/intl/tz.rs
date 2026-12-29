@@ -215,6 +215,12 @@ pub(crate) fn offset_at(tz: TimeZone, utc_ms: f64) -> ZoneOffset {
     }
 }
 
+/// Whether the zone lists explicit transitions (Cuba, Gaza, Hebron; `explicit_at`).
+pub(crate) fn has_listed_transitions(z: Zone) -> bool {
+    let l = layout();
+    (0..l.nl).any(|i| u16_at(l.lists + 6 * i) == z.0 as usize)
+}
+
 /// The offset from the zone's explicit transition list (format: `tools/intl/gen_tz.py`), when
 /// it has one and `t` (UTC seconds) is before its end.
 fn explicit_at(z: Zone, t: i64) -> Option<ZoneOffset> {

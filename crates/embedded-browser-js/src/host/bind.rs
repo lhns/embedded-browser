@@ -1478,8 +1478,9 @@ type TimezoneOffset =
     unsafe extern "C" fn(ctx: *mut rquickjs::qjs::JSContext, ms: i64, is_local: bool) -> c_int;
 
 /// `Date`'s local time: UTC minus local time in minutes at `ms` (a UTC time, or with `is_local`
-/// a local one), in `Config::time_zone`, the zone `Intl` defaults to (`crate::zone`). UTC
-/// outside a host call, which does not run page JS.
+/// a local one), in `Config::time_zone`, the zone `Intl` defaults to (`crate::zone`). The zone
+/// is resolved once per name and kept on the page; outside a host call (which runs no page JS)
+/// the last one answers, UTC before any.
 unsafe extern "C" fn timezone_offset(
     ctx: *mut rquickjs::qjs::JSContext,
     ms: i64,
@@ -1493,8 +1494,15 @@ unsafe extern "C" fn timezone_offset(
     let Some(s) = ctx.userdata::<HostData>().map(|d| d.0.clone()) else {
         return 0;
     };
-    s.with_cx(|cx| crate::zone::minutes_behind(cx.time_zone, ms, is_local))
-        .unwrap_or(0)
+    let Ok(mut zone) = s.zone.try_borrow_mut() else {
+        return 0;
+    };
+    s.with_cx(|cx| {
+        if zone.as_ref().is_none_or(|z| z.name() != cx.time_zone) {
+            *zone = Some(crate::zone::ZoneCache::new(cx.time_zone));
+        }
+    });
+    zone.as_ref().map_or(0, |z| z.minutes_behind(ms, is_local))
 }
 
 /// Defines the globals: `window`, `document`, the interfaces, timers, `console`.

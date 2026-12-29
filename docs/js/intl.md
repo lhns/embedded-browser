@@ -31,7 +31,9 @@ both. A local time is converted as the spec's UTC(t): a time that occurs twice i
 instant, a skipped one takes the offset from before the change. Who sets the zone: the real
 boards from the NVS key `tz` (`boards/shared-real/app.rs`; a name on the P4, a rule on the S3),
 the desktop from the computer's zone (`iana-time-zone`); the simulator and the yardsticks keep
-`UTC`. `toString` shows the offset (`GMT+0100`), not a zone name.
+`UTC`. The page resolves the zone once. A POSIX rule with daylight time needs its change dates
+(`EST5EDT` alone is UTC); the boards warn once when `tz` is not a zone. `toString` shows the
+offset (`GMT+0100`), not a zone name.
 
 ## Deviations
 - English data for every locale. Data exists for `en` (US) and `en-GB`; any other well-formed tag

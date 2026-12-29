@@ -112,3 +112,11 @@ pub trait Engine: Sized {
     fn heap(&self) -> Heap;
     fn reset_peak(&self);
 }
+
+/// Whether `zone` is a time zone for `Date` and `Intl` (ADR 0032), which use UTC otherwise:
+/// with feature `js-intl` an IANA name or a UTC offset, without it a POSIX TZ rule (one with
+/// daylight time needs its rule: `EST5EDT` alone is not a zone) or `UTC`. For an embedder to
+/// warn about a misconfigured zone.
+pub fn time_zone_known(zone: &str) -> bool {
+    zone::known(zone)
+}

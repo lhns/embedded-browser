@@ -91,6 +91,12 @@ pub fn run(mut board: Board) -> ! {
     let mounted = mount_store(Some(SD), "storage");
     // The zone of Date and Intl (ADR 0032): the host answers QuickJS from it, not libc's TZ.
     board.config.time_zone = settings.time_zone.clone();
+    if !embedded_browser_js::time_zone_known(&settings.time_zone) {
+        println!(
+            "eb: tz {:?} is not a zone on this board (Date and Intl use UTC)",
+            settings.time_zone
+        );
+    }
     // The page budget is also checked against the engine's bytes (ADR 0030), and the board's
     // free sizes by capability.
     board.config.heap = Some(heap_hooks());

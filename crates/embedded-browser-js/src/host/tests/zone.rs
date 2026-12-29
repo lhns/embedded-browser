@@ -128,3 +128,37 @@ fn date_follows_a_posix_rule_without_the_zone_table() {
     let got = p.run("console.log(new Date(Date.UTC(2027, 6, 15, 12)).getTimezoneOffset())");
     assert_eq!(got, ["0"], "{:?}", p.lines());
 }
+
+/// The zone is resolved once for the page, not on every `Date` call.
+#[test]
+fn a_page_resolves_its_zone_once_for_many_dates() {
+    #[cfg(feature = "js-intl")]
+    let zone = "Europe/Berlin";
+    #[cfg(not(feature = "js-intl"))]
+    let zone = "CET-1CEST,M3.5.0,M10.5.0/3";
+    let mut p = page_in(zone);
+    let resolved = || crate::zone::RESOLVED.with(std::cell::Cell::get);
+    let before = resolved();
+    let got = p.run(
+        "let s = 0;
+         for (let i = 0; i < 10000; i++) s += new Date(2027, i % 12, 1 + i % 28, 12).getHours();
+         console.log(s)",
+    );
+    assert_eq!(got, ["120000"], "{:?}", p.lines());
+    let n = resolved() - before;
+    assert!(n <= 1, "the zone was resolved {n} times");
+}
+
+/// Dates before the zone's last rule change use today's rules (docs/js/intl.md): New York in
+/// April 1969 is in daylight time here (tzdata: standard time until April 27), for `Date` and
+/// `Intl` alike.
+#[cfg(feature = "js-intl")]
+#[test]
+fn old_dates_use_the_current_rules() {
+    let mut p = page_in("America/New_York");
+    let got = p.run(
+        "const d = new Date(Date.UTC(1969, 3, 10, 12));
+         console.log(d.getTimezoneOffset(), d.getHours(), d.toLocaleTimeString('en-US'))",
+    );
+    assert_eq!(got, ["240 8 8:00:00 AM"], "{:?}", p.lines());
+}
