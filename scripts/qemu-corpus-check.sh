@@ -9,7 +9,7 @@
 #
 # The run needs `eb: corpus: done` with 0 failed and the committed items (dashboard, htmx,
 # petite-vue) passed; Tasmota and ESPHome too whenever their scripts were fetched
-# (tools/js-spike/fetch_corpus.py; never in CI). Expects the testpages at /src/testpages.
+# (tools/js-spike/fetch_corpus.py, as CI does). Expects the testpages at /src/testpages.
 corpus_check() {
   local log=$1 label=$2 lines item items rc=0
   lines=$(tr -d '\r' < "$log" | grep -E '^eb: corpus' || true)
@@ -26,7 +26,7 @@ corpus_check() {
 
 corpus_server_wait() {
   local pid=$1 log=$2 i
-  for ((i = 0; i < 100; i++)); do
+  for ((i = 0; i < 300; i++)); do
     grep -qx ready "$log" 2>/dev/null && return 0
     kill -0 "$pid" 2>/dev/null || break
     sleep 0.1
