@@ -565,9 +565,12 @@ fn attr_object<'js>(
     if !meter.fits(bytes) {
         return Err(rquickjs::Error::Allocation);
     }
+    // The owner's wrapper first: if making it fails, nothing is charged yet (the charge is
+    // returned by `Drop`, which only an `AttrNode` that exists runs).
+    let owner_wrapper = Wrapper::from_value(&bind::wrap_node(ctx, Some(owner))?)?;
     meter.add(bytes);
     let attr = AttrNode {
-        owner: Wrapper::from_value(&bind::wrap_node(ctx, Some(owner))?)?,
+        owner: owner_wrapper,
         node: owner,
         name: name.to_owned(),
         value: RefCell::new(value.to_owned()),
