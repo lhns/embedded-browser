@@ -136,6 +136,7 @@ jobs:
               - 'tools/js-spike/**'
               - 'testpages/js/**'
               - 'testpages/*.html'
+              - 'testpages/webp/**'
               - 'Cargo.toml'
               - 'boards/p4-*/**'
               - 'boards/patches/**'
@@ -161,7 +162,10 @@ jobs:
               - 'testpages/**'
               - 'tools/measure/**'
               - 'tools/js-spike/fetch_corpus.py'
+              - 'Cargo.toml'
               - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+              - '.github/actions/rust-linux/**'
               - '.github/workflows/ci.yml'
             s3:
               - 'crates/embedded-browser/**'

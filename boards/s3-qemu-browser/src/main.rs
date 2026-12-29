@@ -16,9 +16,6 @@ use embedded_browser::{
     Request, Response, ScriptHost, StreamEvent, StreamKind,
 };
 use embedded_browser_esp::{EspLcdPanel, EspNet, EspNetConfig, HeapReport, spawn_psram};
-use esp_idf_svc::eth::{BlockingEth, EspEth, EthDriver};
-use esp_idf_svc::eventloop::EspSystemEventLoop;
-use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::sys;
 
 /// The S3 7" panel size; QEMU's RGB panel allows up to 800x600.
@@ -49,7 +46,9 @@ fn main() {
     js::run(ENGINE_STACK);
 
     // Kept alive for the whole run: dropping it stops the interface.
-    let eth = ethernet().map_err(|e| println!("eb: ethernet: {e}")).ok();
+    let eth = eth::ethernet()
+        .map_err(|e| println!("eb: ethernet: {e}"))
+        .ok();
     let eth_up = eth.is_some();
     let panel = EspLcdPanel::qemu_rgb(WIDTH, HEIGHT, 16).expect("QEMU RGB panel");
 
@@ -227,17 +226,10 @@ fn config() -> Config {
         band_height: 32,
         strip_margin: s3_budget::STRIP_MARGIN,
         limits: Limits {
-            document_bytes: s3_budget::DOCUMENT_BYTES,
-            subresource_bytes: s3_budget::SUBRESOURCE_BYTES,
-            image_bytes: s3_budget::IMAGE_BYTES,
             image_pixels: u64::from(WIDTH) * u64::from(HEIGHT),
-            subresources: s3_budget::SUBRESOURCES,
-            dom_nodes: s3_budget::DOM_NODES,
-            page_heap: s3_budget::PAGE_HEAP,
-            js_heap: s3_budget::JS_HEAP,
             block_cost: embedded_browser_esp::BLOCK_COST,
             connection_bytes: embedded_browser_esp::CONNECTION_BYTES,
-            ..Limits::default()
+            ..s3_budget::limits()
         },
         // The page budget is also checked against the engine's bytes (ADR 0030), and the
         // board's free sizes by capability.
@@ -336,23 +328,9 @@ impl Net for FlashNet {
     }
 }
 
-/// QEMU's OpenCores Ethernet MAC, DHCP from QEMU's user-mode network.
-fn ethernet() -> Result<BlockingEth<EspEth<'static, esp_idf_svc::eth::OpenEth>>, sys::EspError> {
-    let peripherals = Peripherals::take()?;
-    let sysloop = EspSystemEventLoop::take()?;
-    let driver = EthDriver::new_openeth(peripherals.mac, &Default::default(), sysloop.clone())?;
-    let mut eth = BlockingEth::wrap(EspEth::wrap(driver)?, sysloop)?;
-    let t = Instant::now();
-    eth.start()?;
-    eth.wait_netif_up()?;
-    let ip = eth.eth().netif().get_ip_info()?;
-    println!(
-        "eb: ethernet up in {} ms, ip {}",
-        t.elapsed().as_millis(),
-        ip.ip
-    );
-    Ok(eth)
-}
+/// QEMU's Ethernet (shared with boards/p4-qemu-browser).
+#[path = "../../shared-qemu/eth.rs"]
+mod eth;
 
 /// The HTTPS test's measurements (shared with boards/p4-qemu-browser).
 #[cfg(feature = "https-test")]

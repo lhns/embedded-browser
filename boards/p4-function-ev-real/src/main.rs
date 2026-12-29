@@ -7,7 +7,7 @@ mod app;
 #[path = "../../shared-real/p4_budget.rs"]
 mod p4_budget;
 
-use embedded_browser::{Config, Limits, ScriptPolicy};
+use embedded_browser::{Config, ScriptPolicy};
 use embedded_browser_esp::touch::Gt911;
 use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
 use esp_idf_svc::hal::peripherals::Peripherals;
@@ -32,13 +32,7 @@ fn main() {
             width: 1024,
             height: 600,
             strip_margin: p4_budget::STRIP_MARGIN,
-            limits: Limits {
-                page_heap: p4_budget::PAGE_HEAP,
-                script_bytes: p4_budget::SCRIPT_BYTES,
-                subresource_bytes: p4_budget::SUBRESOURCE_BYTES,
-                subresources: p4_budget::SUBRESOURCES,
-                ..Limits::default()
-            },
+            limits: p4_budget::limits(),
             // The owner's default (docs/js/j2-design.md section 0); a board may restrict it.
             scripts: ScriptPolicy::All,
             ..Config::default()

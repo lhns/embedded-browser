@@ -46,7 +46,8 @@ Verdict ("works", all must hold):
      log has no line naming the document's own URL together with `failed`, `HTTP 4xx/5xx` or
      `status 4xx/5xx`. The element count (3) is the real backstop for an error page.
   Stub lines (`is not supported (stub)`) and `api-census: missing` lines are listed, but do
-  not decide: a stub is a missing feature the page tolerated.
+  not decide `works`: a stub is a missing feature the page tolerated. `compare` still counts a
+  new error or stub line as a regression (a new missing line is only shown).
 Sites drift; the verdict is mechanical, so a manual judgement (the doc's) can differ.
 """
 import json

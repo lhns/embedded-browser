@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use embedded_browser::{Config, Limits, StoreSecret};
 
 #[path = "../../../boards/shared-real/p4_budget.rs"]
-#[allow(dead_code)]
 mod p4_budget;
 
 pub const USAGE: &str = "\
@@ -155,13 +154,7 @@ impl Options {
         if self.p4 {
             // As boards/p4-function-ev-real configures the core.
             config.strip_margin = p4_budget::STRIP_MARGIN;
-            config.limits = Limits {
-                page_heap: p4_budget::PAGE_HEAP,
-                script_bytes: p4_budget::SCRIPT_BYTES,
-                subresource_bytes: p4_budget::SUBRESOURCE_BYTES,
-                subresources: p4_budget::SUBRESOURCES,
-                ..Limits::default()
-            };
+            config.limits = p4_budget::limits();
         }
         if let Some(ua) = &self.user_agent {
             config.user_agent.clone_from(ua);

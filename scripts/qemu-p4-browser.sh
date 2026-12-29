@@ -45,6 +45,9 @@ python3 /src/scripts/qemu-tls-servers.py /src/testpages /tls/server.pem /tls/ser
 SPID=$!
 python3 /src/scripts/qemu-corpus-server.py /src/testpages >/out/corpus-server.log 2>&1 &
 CPID=$!
+source /src/scripts/qemu-corpus-check.sh
+trap 'kill $HPID $SPID $CPID 2>/dev/null || true' EXIT
+corpus_server_wait $CPID /out/corpus-server.log || exit 1
 rm -f /out/serial.log
 qemu-system-riscv32 -machine esp32p4 ${ICOUNT:+-icount shift=$ICOUNT} -drive file=/out/flash.bin,if=mtd,format=raw \
   -nic user,model=open_eth -nographic -serial file:/out/serial.log -monitor none &
@@ -70,14 +73,5 @@ tr -d '\r' < /out/serial.log | grep -qE '^eb: render .* ([2-9]|[1-9][0-9]+) dist
 # testpages/webp.html: nine WebP files (one also a CSS background), decoded by the core on the P4.
 tr -d '\r' < /out/serial.log | grep -qE '^eb: images https://10.0.2.2:8443/webp.html: 9 shown, 0 grey' \
   || { echo "p4 https: the WebP page's images were not all shown"; status=1; }
-tr -d '\r' < /out/serial.log | grep -qE '^eb: corpus: done, [0-9]+ passed, 0 failed' \
-  || { echo "p4 corpus: not done, or an item failed"; status=1; }
-# Tasmota and ESPHome are required whenever their scripts were fetched.
-items="dashboard htmx petite-vue"
-[[ -f /src/testpages/fetched/tasmota/root.js ]] && items="$items tasmota"
-[[ -f /src/testpages/fetched/esphome-v1/www.js ]] && items="$items esphome-v1"
-for item in $items; do
-  tr -d '\r' < /out/serial.log | grep -q "^eb: corpus $item: ok," \
-    || { echo "p4 corpus: $item did not pass"; status=1; }
-done
+corpus_check /out/serial.log "p4 corpus" || status=1
 exit $status

@@ -267,9 +267,14 @@ def main():
             print(f"skipping {name}: no {path}", flush=True)
             continue
         handler = make_handler(name, port, root, Fixtures(path))
-        server = Server((bind, port), handler)
+        try:
+            server = Server((bind, port), handler)
+        except OSError as e:
+            sys.exit(f"cannot listen on {bind}:{port} for {name}: {e}")
         threading.Thread(target=server.serve_forever, daemon=True).start()
         print(f"{name}: http://{bind}:{port}/", flush=True)
+    # The scripts that start QEMU wait for this line (corpus_server_wait).
+    print("ready", flush=True)
     while True:
         time.sleep(3600)
 

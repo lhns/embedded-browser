@@ -29,3 +29,18 @@ pub const PAGE_HEAP: usize = 2 << 20;
 /// `Limits::js_heap` on the S3: half of `PAGE_HEAP`, as the 1.5 MB default was of the 3 MB
 /// before.
 pub const JS_HEAP: usize = 1 << 20;
+
+/// The S3's limits: the core's defaults with the caps above. `image_pixels` (the panel's) and
+/// the device allocator's costs are the board's.
+pub fn limits() -> embedded_browser::Limits {
+    embedded_browser::Limits {
+        document_bytes: DOCUMENT_BYTES,
+        subresource_bytes: SUBRESOURCE_BYTES,
+        image_bytes: IMAGE_BYTES,
+        subresources: SUBRESOURCES,
+        dom_nodes: DOM_NODES,
+        page_heap: PAGE_HEAP,
+        js_heap: JS_HEAP,
+        ..embedded_browser::Limits::default()
+    }
+}

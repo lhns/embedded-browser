@@ -46,15 +46,8 @@ fn config() -> Config {
         band_height: 32,
         strip_margin: s3_budget::STRIP_MARGIN,
         limits: Limits {
-            document_bytes: s3_budget::DOCUMENT_BYTES,
-            subresource_bytes: s3_budget::SUBRESOURCE_BYTES,
-            image_bytes: s3_budget::IMAGE_BYTES,
             image_pixels: u64::from(WIDTH) * u64::from(HEIGHT),
-            subresources: s3_budget::SUBRESOURCES,
-            dom_nodes: s3_budget::DOM_NODES,
-            page_heap: s3_budget::PAGE_HEAP,
-            js_heap: s3_budget::JS_HEAP,
-            ..Limits::default()
+            ..s3_budget::limits()
         },
         // The owner's default (docs/js/j2-design.md section 0); a board may restrict it.
         scripts: ScriptPolicy::All,
