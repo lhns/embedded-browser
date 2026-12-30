@@ -10,7 +10,7 @@
 #          certificate bundle (sdkconfig.defaults.tls-test), the firmware logs the heap during
 #          the handshake and tries eb-test.local through an mDNS responder
 #   corpus (FEATURES=js-corpus) the JS corpus through the real script host against live HTTP,
-#          WebSocket and EventSource from scripts/qemu-corpus-server.py (ports 8101-8105); the
+#          WebSocket and EventSource from scripts/qemu-corpus-server.py (ports: testpages/js/qemu-corpus.txt); the
 #          run needs "eb: corpus: done" with 0 failed and the committed items (dashboard, htmx,
 #          petite-vue) passed. Tasmota and esphome are skipped unless fetched
 #          (tools/js-spike/fetch_corpus.py). No screenshot.

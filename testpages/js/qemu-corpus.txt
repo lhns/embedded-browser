@@ -1,0 +1,8 @@
+# item        port  fetched script (- = committed); read by boards/shared-qemu/corpus.rs,
+#                   scripts/qemu-corpus-server.py and scripts/qemu-corpus-check.sh
+#                   (the third-party scripts: tools/js-spike/fetch_corpus.py)
+dashboard     8101  -
+htmx          8102  -
+petite-vue    8103  -
+esphome-v1    8104  testpages/fetched/esphome-v1/www.js
+tasmota       8105  testpages/fetched/tasmota/root.js

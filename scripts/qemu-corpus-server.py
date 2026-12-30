@@ -3,7 +3,8 @@
 
 One TCP port per item; each replays the item's fixtures.json exactly as
 crates/embedded-browser-js/src/replay.rs does, but over HTTP, WebSocket (RFC 6455) and
-Server-Sent Events. The firmware hard-codes the same ports (boards/shared-qemu/corpus.rs).
+Server-Sent Events. The items and ports are in testpages/js/qemu-corpus.txt, which the firmware
+(boards/shared-qemu/corpus.rs) reads too.
 
   qemu-corpus-server.py [testpages-dir]     default: testpages next to scripts/
 
@@ -25,14 +26,7 @@ import threading
 import time
 from urllib.parse import unquote, urlsplit
 
-# Item directory under testpages/js and its port (the firmware's table).
-ITEMS = [
-    ("dashboard", 8101),
-    ("htmx", 8102),
-    ("petite-vue", 8103),
-    ("esphome-v1", 8104),
-    ("tasmota", 8105),
-]
+MANIFEST = "qemu-corpus.txt"  # under testpages/js
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 TYPES = {
     ".html": "text/html",
@@ -43,6 +37,17 @@ TYPES = {
     ".png": "image/png",
 }
 LOG = threading.Lock()
+
+
+def read_items(root):
+    """The manifest's (item directory under testpages/js, port) rows."""
+    items = []
+    with open(os.path.join(root, "js", MANIFEST), encoding="utf-8") as f:
+        for line in f:
+            fields = line.split("#")[0].split()
+            if fields:
+                items.append((fields[0], int(fields[1])))
+    return items
 
 
 def log(port, text):
@@ -261,7 +266,7 @@ def main():
     root = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "..", "testpages")
     root = os.path.abspath(root)
     bind = os.environ.get("BIND", "127.0.0.1")
-    for name, port in ITEMS:
+    for name, port in read_items(root):
         path = os.path.join(root, "js", name, "fixtures.json")
         if not os.path.isfile(path):
             print(f"skipping {name}: no {path}", flush=True)
