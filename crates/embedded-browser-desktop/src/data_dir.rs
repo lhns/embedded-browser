@@ -116,7 +116,16 @@ mod tests {
         assert_ne!(first.0, [0; 32]);
         assert!(DataDir::open(&dir).is_none(), "the lock is held");
         drop(a);
-        let b = DataDir::open(&dir).unwrap();
+        // Retried briefly: a process another test thread forks at this moment inherits the
+        // lock's descriptor until it execs, and `flock` counts it as a holder.
+        let b = (0..50)
+            .find_map(|_| {
+                DataDir::open(&dir).or_else(|| {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    None
+                })
+            })
+            .expect("the lock is free once the holder is gone");
         assert_eq!(b.secret().unwrap().0, first.0);
         assert_eq!(b.store(), dir.join("store"));
         #[cfg(unix)]
