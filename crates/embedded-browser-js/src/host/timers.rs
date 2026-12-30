@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use embedded_browser::LogLevel;
 use rquickjs::function::Args;
-use rquickjs::{Array, Ctx, Function, Persistent, Result, Value};
+use rquickjs::{Array, Ctx, Exception, Function, Object, Persistent, Result, Value};
 
 use super::Shared;
 use super::bind::{shared, undefined};
@@ -208,6 +208,30 @@ pub(crate) fn request_frame<'js>(
     // `call_timer` passes the frame's time to a frame entry.
     entry.as_object().set("frame", true)?;
     schedule(ctx, &*shared(ctx)?, entry, 16.0, false)
+}
+
+/// `requestIdleCallback(callback)`: a 1 ms timer that calls `callback` with a deadline whose
+/// `timeRemaining()` is what is left of a 50 ms idle period (the spec's most), by the host's
+/// clock, so a page that replaces `performance.now` cannot move it.
+pub(super) fn request_idle<'js>(
+    ctx: &Ctx<'js>,
+    _this: &Value<'js>,
+    args: &Argv<'_, 'js>,
+) -> Result<Value<'js>> {
+    let Some(f) = args.function(0)? else {
+        return Err(Exception::throw_type(ctx, "not a function"));
+    };
+    let end = perf_now(ctx)? + 50.0;
+    let deadline = Object::new(ctx.clone())?;
+    table::put(&deadline, "didTimeout", Value::new_bool(ctx.clone(), false))?;
+    let remaining = Function::new(ctx.clone(), move |ctx: Ctx<'js>| -> Result<f64> {
+        Ok((end - perf_now(&ctx)?).max(0.0))
+    })?;
+    table::put(&deadline, "timeRemaining", remaining.into_value())?;
+    let entry = rquickjs::Array::new(ctx.clone())?;
+    table::put_item(&entry, 0, f.into_value())?;
+    table::put_item(&entry, 1, deadline.into_value())?;
+    schedule(ctx, &*shared(ctx)?, entry, 1.0, false)
 }
 
 pub(crate) fn schedule<'js>(

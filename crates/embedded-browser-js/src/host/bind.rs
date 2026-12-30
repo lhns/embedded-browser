@@ -9,7 +9,6 @@
 //! and class-list views in `views.rs`, the stub-and-log table in `stubs.rs`.
 
 use std::any::Any;
-use std::ffi::c_int;
 use std::rc::Rc;
 
 use embedded_browser::{Dom, DomError, HostCx, NodeHandle, NodeKind};
@@ -24,15 +23,15 @@ use super::form;
 use super::node::{self, NodeObj, Wrapper};
 use super::stubs;
 use super::table::{self, Iface, Member, Method, Read, Stub, Write};
-pub(crate) use super::timers::{call_timer, clear_timer, request_frame, schedule};
+pub(crate) use super::timers::{call_timer, clear_timer, request_frame};
 use super::timers::{set_interval, set_timeout};
-use super::views;
 use super::web::{self, console_debug, console_error, console_info, console_warn};
+use super::{attr, computed, date, views};
 
 pub(crate) use super::node::DomState;
 
 /// The host's state in the runtime, for the bindings.
-struct HostData(Rc<Shared>);
+pub(super) struct HostData(pub(super) Rc<Shared>);
 
 // SAFETY: no JS lifetime inside.
 unsafe impl<'js> JsLifetime<'js> for HostData {
@@ -107,7 +106,7 @@ pub(crate) enum Keep {
     Stub,
     ClassListMethods,
     AttributesMethods,
-    /// The prototype of `Attr` objects (`views::AttrNode`).
+    /// The prototype of `Attr` objects (`attr::AttrNode`).
     AttrProto,
     /// `navigator.languages`, made on first use: one frozen list.
     Languages,
@@ -450,7 +449,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::Global, c"setInterval", 1, set_interval),
     Member::call(On::Global, c"clearTimeout", 0, clear_timer),
     Member::call(On::Global, c"clearInterval", 0, clear_timer),
-    Member::call(On::Global, c"getComputedStyle", 1, views::computed_style),
+    Member::call(On::Global, c"getComputedStyle", 1, computed::computed_style),
     Member::method(
         On::Global,
         c"scrollTo",
@@ -505,7 +504,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::get(
         On::Node,
         c"isConnected",
-        Read::Js(super::document::is_connected),
+        Read::Js(super::node::is_connected),
     ),
     Member::get(On::Node, c"children", Read::List(api::element_children)),
     Member::get(
@@ -960,39 +959,35 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::call(On::ClassListMethods, c"toggle", 1, views::class_toggle),
     Member::call(On::ClassListMethods, c"contains", 1, views::class_contains),
     // ---- NamedNodeMap methods ----
-    Member::call(On::AttributesMethods, c"item", 1, views::attrs_item),
+    Member::call(On::AttributesMethods, c"item", 1, attr::attrs_item),
     Member::call(
         On::AttributesMethods,
         c"getNamedItem",
         1,
-        views::attrs_get_named_item,
+        attr::attrs_get_named_item,
     ),
     // ---- Attr ----
-    Member::get(On::AttrProto, c"name", Read::Js(views::attr_name)),
-    Member::get(
-        On::AttrProto,
-        c"localName",
-        Read::Js(views::attr_local_name),
-    ),
-    Member::get(On::AttrProto, c"prefix", Read::Js(views::attr_prefix)),
+    Member::get(On::AttrProto, c"name", Read::Js(attr::attr_name)),
+    Member::get(On::AttrProto, c"localName", Read::Js(attr::attr_local_name)),
+    Member::get(On::AttrProto, c"prefix", Read::Js(attr::attr_prefix)),
     Member::get(
         On::AttrProto,
         c"namespaceURI",
-        Read::Js(views::attr_namespace),
+        Read::Js(attr::attr_namespace),
     ),
-    Member::get(On::AttrProto, c"specified", Read::Js(views::attr_specified)),
-    Member::get(On::AttrProto, c"ownerElement", Read::Js(views::attr_owner)),
+    Member::get(On::AttrProto, c"specified", Read::Js(attr::attr_specified)),
+    Member::get(On::AttrProto, c"ownerElement", Read::Js(attr::attr_owner)),
     Member::prop(
         On::AttrProto,
         c"value",
-        Read::Js(views::attr_value),
-        Write::Js(views::set_attr_value),
+        Read::Js(attr::attr_value),
+        Write::Js(attr::set_attr_value),
     ),
     Member::prop(
         On::AttrProto,
         c"nodeValue",
-        Read::Js(views::attr_value),
-        Write::Js(views::set_attr_value),
+        Read::Js(attr::attr_value),
+        Write::Js(attr::set_attr_value),
     ),
     // ---- CSSStyleDeclaration methods ----
     Member::call(
@@ -1018,38 +1013,43 @@ pub(crate) const MEMBERS: &[Member] = &[
         On::ComputedMethods,
         c"getPropertyValue",
         1,
-        views::computed_get_property,
+        computed::computed_get_property,
     ),
-    Member::call(On::ComputedMethods, c"item", 1, views::computed_item_method),
+    Member::call(
+        On::ComputedMethods,
+        c"item",
+        1,
+        computed::computed_item_method,
+    ),
     Member::call(
         On::ComputedMethods,
         c"hasOwnProperty",
         1,
-        views::computed_has_own_property,
+        computed::computed_has_own_property,
     ),
     Member::call(
         On::ComputedMethods,
         c"getPropertyPriority",
         1,
-        views::computed_priority,
+        computed::computed_priority,
     ),
     Member::call(
         On::ComputedMethods,
         c"setProperty",
         2,
-        views::computed_write,
+        computed::computed_write,
     ),
     Member::call(
         On::ComputedMethods,
         c"removeProperty",
         1,
-        views::computed_write,
+        computed::computed_write,
     ),
     Member::call(
         On::ComputedMethods,
         c"toString",
         0,
-        views::computed_to_string,
+        computed::computed_to_string,
     ),
 ];
 
@@ -1061,7 +1061,7 @@ pub(crate) const IFACES: &[Iface] = &[
         c"EventTarget",
         None,
         Some(On::EventTarget),
-        Some(super::window::new_target),
+        Some(super::node::new_target),
     ),
     iface(c"Node", Some(If::EventTarget), Some(On::Node), None),
     iface(c"Element", Some(If::Node), Some(On::Element), None),
@@ -1467,55 +1467,12 @@ pub(crate) enum If {
 
 const _: () = assert!(IFACES.len() == If::NodeList as usize + 1);
 
-unsafe extern "C" {
-    /// Our QuickJS-ng fork's `Date` zone hook (`quickjs.h`, ADR 0032); rquickjs-sys's
-    /// pre-generated bindings predate it.
-    fn JS_SetTimezoneOffsetFunc(rt: *mut rquickjs::qjs::JSRuntime, func: Option<TimezoneOffset>);
-}
-
-type TimezoneOffset =
-    unsafe extern "C" fn(ctx: *mut rquickjs::qjs::JSContext, ms: i64, is_local: bool) -> c_int;
-
-/// `Date`'s local time: UTC minus local time in minutes at `ms` (a UTC time, or with `is_local`
-/// a local one), in `Config::time_zone`, the zone `Intl` defaults to (`crate::zone`). The zone
-/// is resolved once per name and kept on the page; outside a host call (which runs no page JS)
-/// the last one answers, UTC before any.
-unsafe extern "C" fn timezone_offset(
-    ctx: *mut rquickjs::qjs::JSContext,
-    ms: i64,
-    is_local: bool,
-) -> c_int {
-    let Some(raw) = std::ptr::NonNull::new(ctx) else {
-        return 0;
-    };
-    // SAFETY: QuickJS calls this from a `Date` method, on this thread, with its live context.
-    let ctx = unsafe { Ctx::from_raw(raw) };
-    let Some(s) = ctx.userdata::<HostData>().map(|d| d.0.clone()) else {
-        return 0;
-    };
-    let Ok(mut zone) = s.zone.try_borrow_mut() else {
-        return 0;
-    };
-    s.with_cx(|cx| {
-        if zone.as_ref().is_none_or(|z| z.name() != cx.time_zone) {
-            *zone = Some(crate::zone::ZoneCache::new(cx.time_zone));
-        }
-    });
-    zone.as_ref().map_or(0, |z| z.minutes_behind(ms, is_local))
-}
-
 /// Defines the globals: `window`, `document`, the interfaces, timers, `console`.
 pub(crate) fn install(ctx: &Ctx, shared: &Rc<Shared>) -> Result<()> {
     if ctx.store_userdata(HostData(shared.clone())).is_err() {
         return Err(Exception::throw_internal(ctx, "host data"));
     }
-    // SAFETY: the context's runtime; the hook is a plain function.
-    unsafe {
-        JS_SetTimezoneOffsetFunc(
-            rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr()),
-            Some(timezone_offset),
-        );
-    }
+    date::install_timezone_hook(ctx);
     let g = ctx.globals();
     // Before any member is installed: the traps of the CSSOM's prototypes see those writes.
     let reflect: Object = g.get("Reflect")?;
