@@ -65,6 +65,16 @@ fn well_formed(name: &str, value: &str) -> bool {
 }
 
 impl HostIo<'_> {
+    /// Refuse a request past the cap on those in flight.
+    fn room_for_request(&self) -> Result<(), NetError> {
+        if self.net.host_requests() >= MAX_HOST_REQUESTS {
+            return Err(NetError::Unsupported(format!(
+                "more than {MAX_HOST_REQUESTS} requests in flight"
+            )));
+        }
+        Ok(())
+    }
+
     /// The request as a script may make it: resolved against the page, same origin only, the
     /// body capped, malformed headers refused and the forbidden ones removed, and marked as
     /// the page's (network safety, `wire.rs`).
@@ -141,11 +151,7 @@ fn script_url(page: &str, url: &str) -> Option<url::Url> {
 
 impl HostNet for HostIo<'_> {
     fn fetch(&mut self, request: Request) -> Result<ReqId, NetError> {
-        if self.net.host_requests() >= MAX_HOST_REQUESTS {
-            return Err(NetError::Unsupported(format!(
-                "more than {MAX_HOST_REQUESTS} requests in flight"
-            )));
-        }
+        self.room_for_request()?;
         let request = self.prepare(request)?;
 
         Ok(self.net.fetch_host(request))
@@ -156,7 +162,7 @@ impl HostNet for HostIo<'_> {
     }
 
     fn open(&mut self, request: Request, kind: StreamKind) -> Result<ReqId, NetError> {
-        if self.streams.0.len() >= MAX_HOST_STREAMS {
+        if self.streams.len() >= MAX_HOST_STREAMS {
             return Err(NetError::Unsupported(format!(
                 "more than {MAX_HOST_STREAMS} streams open"
             )));
@@ -229,16 +235,12 @@ impl HostNet for HostIo<'_> {
 
     #[cfg(feature = "js-modules")]
     fn can_fetch(&self) -> bool {
-        self.net.host_requests() < MAX_HOST_REQUESTS
+        self.room_for_request().is_ok()
     }
 
     #[cfg(feature = "js-modules")]
     fn fetch_script(&mut self, url: &str) -> Result<ReqId, NetError> {
-        if self.net.host_requests() >= MAX_HOST_REQUESTS {
-            return Err(NetError::Unsupported(format!(
-                "more than {MAX_HOST_REQUESTS} requests in flight"
-            )));
-        }
+        self.room_for_request()?;
         let url = url::Url::parse(self.page)
             .and_then(|p| p.join(url))
             .map_err(|e| NetError::Failed(e.to_string()))?;
@@ -255,7 +257,7 @@ impl HostNet for HostIo<'_> {
 }
 
 /// Whether a script on `page` may reach `target`: the same host and port, `http`/`ws` on an
-/// `http` page and `https`/`wss` on an `https` page; `file:` pages reach `file:` URLs only.
+/// `http` page and `https`/`wss` on an `https` page; a `file:` page reaches nothing.
 pub(crate) fn same_origin(page: &url::Url, target: &url::Url) -> bool {
     // A `file:` document is an opaque origin of its own: its scripts read no other file (a
     // downloaded page must not `fetch` the user's files and send them out). Its subresources

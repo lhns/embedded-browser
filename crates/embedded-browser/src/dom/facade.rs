@@ -46,7 +46,6 @@ fn kind_of(node: &Node) -> Option<NodeKind> {
     })
 }
 
-/// The facade over one document, for one host call.
 /// Most nodes one `innerHTML` or fragment parse may make, counted as `<` in the input (each
 /// opens at most one element, and text nodes lie between them).
 const PARSE_NODES: usize = 10_000;
@@ -61,6 +60,36 @@ const FLAT: [&str; 26] = [
     "track", "wbr", "p", "li", "dt", "dd", "tr", "td", "th", "option", "optgroup", "tbody",
     "thead", "tfoot",
 ];
+
+/// What `quiet_detached` does for the sheets, over the whole document: whatever turned a
+/// detached owner's sheet back on (the CSSOM's `disabled`), it is off again before the
+/// next restyle. A sheet is only ever on while its owner is in the page.
+pub(crate) fn disable_detached_sheets(doc: &mut BaseDocument) {
+    let on = |doc: &BaseDocument, i: NodeId| {
+        doc.get_node(i).is_some_and(|n| !n.flags.is_in_document()) && !doc.stylesheet_disabled(i)
+    };
+    if !doc.stylesheet_owner_nodes().any(|i| on(doc, i)) {
+        return;
+    }
+    let ids: Vec<NodeId> = doc
+        .stylesheet_owner_nodes()
+        .filter(|&i| on(doc, i))
+        .collect();
+    for i in ids {
+        doc.set_stylesheet_disabled(i, true);
+    }
+}
+
+/// The bytes of the style declaration at `path` in sheet `id`, 0 when there is none.
+fn style_text_len(doc: &BaseDocument, id: NodeId, path: &[usize]) -> usize {
+    doc.stylesheet_rule_style_css_text(id, path)
+        .map_or(0, |t| t.len())
+}
+
+/// Whether `n` does not part the text around it: a comment, or an element not shown.
+fn is_quiet(n: &Node) -> bool {
+    matches!(n.data, NodeData::Comment { .. }) || (n.is_element() && cost::not_shown(n))
+}
 
 /// An upper bound on the nodes `html` parses to (2 per `<`, plus one), and the nesting depth
 /// its tags open, counting end tags and self-closing tags.
@@ -99,6 +128,7 @@ fn parse_bounds(html: &str) -> (usize, usize) {
     (2 * lt + 1, max)
 }
 
+/// The facade over one document, for one host call.
 pub(crate) struct DomFacade<'a> {
     pub doc: &'a mut BaseDocument,
     pub st: &'a mut DomState,
@@ -132,7 +162,7 @@ impl DomFacade<'_> {
             return;
         }
         self.st.style_stale = false;
-        Self::disable_detached_sheets(self.doc);
+        disable_detached_sheets(self.doc);
         let now = self.st.now_ms as f64 / 1000.0;
         timed(phase::Phase::Style, || self.doc.resolve_stylist(now));
     }
@@ -397,16 +427,15 @@ impl DomFacade<'_> {
         }
         let (was, cost, written) = self.measure(id);
         let old_parent = node.parent.filter(|_| !was);
-        let queued = lock(self.loads).len();
         // Text on both sides becomes adjacent: the next check charges the second.
         let gap = self.gap_unit(id);
         if let Some(p) = node.parent.filter(|_| self.connected(id)) {
             self.st.bound.remove(self.doc, p, id);
         }
-        self.doc.mutate().remove_node(id);
-        if let Some(p) = old_parent {
-            self.quiet_detached(&[p], queued);
-        }
+        self.quietly(|s| {
+            s.doc.mutate().remove_node(id);
+            ((), old_parent.into_iter().collect())
+        });
         self.st.fresh += gap;
         // `moved` adds it when it was connected.
         if !was {
@@ -431,11 +460,7 @@ impl DomFacade<'_> {
         let at = before.and_then(|b| p.children.iter().position(|&c| c == b));
         let text_of = |id: NodeId| self.doc.get_node(id).and_then(|n| n.text_data());
         // Comments and elements not shown do not part text.
-        let is_comment = |id: NodeId| {
-            (self.doc.get_node(id)).is_some_and(|n| {
-                matches!(n.data, NodeData::Comment { .. }) || (n.is_element() && cost::not_shown(n))
-            })
-        };
+        let is_comment = |id: NodeId| self.doc.get_node(id).is_some_and(is_quiet);
         // Whether text precedes the insertion point (the moving nodes leave their places).
         let mut after_text = p.children[..at.unwrap_or(p.children.len())]
             .iter()
@@ -539,9 +564,7 @@ impl DomFacade<'_> {
         sides
             .find_map(|&c| {
                 let n = self.doc.get_node(c)?;
-                let quiet = matches!(n.data, NodeData::Comment { .. })
-                    || (n.is_element() && cost::not_shown(n));
-                (!quiet).then_some(n)
+                (!is_quiet(n)).then_some(n)
             })?
             .text_data()
             .map(|t| t.content.as_str())
@@ -698,30 +721,32 @@ impl DomFacade<'_> {
         }
         self.room_for_nodes(nodes, nodes * cost::detached_unit() + 2 * html.len())?;
         let detached = !self.connected(id);
-        let queued = lock(self.loads).len();
         let before = self.doc.get_node(id).map_or(0, |n| n.children.len());
-        {
-            let mut m = self.doc.mutate();
-            blitz_html::DocumentHtmlParser::parse_inner_html_into_mutator(&mut m, id, html);
-        }
-        self.st.tree += 1;
-        let new: Vec<NodeId> = self
-            .doc
-            .get_node(id)
-            .map(|n| n.children[before..].to_vec())
-            .unwrap_or_default();
-        let mut ids = Vec::new();
-        for &c in &new {
-            subtree_ids(self.doc, c, &mut ids);
-        }
-        if detached {
+        let (new, ids) = self.quietly(|s| {
+            {
+                let mut m = s.doc.mutate();
+                blitz_html::DocumentHtmlParser::parse_inner_html_into_mutator(&mut m, id, html);
+            }
+            s.st.tree += 1;
+            let new: Vec<NodeId> = s
+                .doc
+                .get_node(id)
+                .map(|n| n.children[before..].to_vec())
+                .unwrap_or_default();
+            let mut ids = Vec::new();
+            for &c in &new {
+                subtree_ids(s.doc, c, &mut ids);
+            }
             // Blitz parses a fragment under the document, so it queued the loads of what it
             // parsed; detached nodes load nothing (their handlers end in an error), and their
             // `<style>`s style nothing.
-            ids.push(id);
-            self.quiet_detached(&ids, queued);
-            ids.pop();
-        }
+            let touched = if detached {
+                [&ids[..], &[id]].concat()
+            } else {
+                Vec::new()
+            };
+            ((new, ids), touched)
+        });
         for &i in &ids {
             self.st.note_slot(i);
         }
@@ -799,6 +824,17 @@ impl DomFacade<'_> {
         }
     }
 
+    /// Run a write, which returns its result and the detached nodes it touched (none when its
+    /// target is connected, whose loads are real), then `quiet_detached` them.
+    fn quietly<R>(&mut self, write: impl FnOnce(&mut Self) -> (R, Vec<NodeId>)) -> R {
+        let queued = lock(self.loads).len();
+        let (r, touched) = write(self);
+        if !touched.is_empty() {
+            self.quiet_detached(&touched, queued);
+        }
+        r
+    }
+
     /// The sheet half of `quiet_detached`, for a change whose queued loads are not all
     /// detached ones (a node moves out of a detached `<style>` into the page).
     fn disable_detached_style_sheets(&mut self, touched: &[NodeId]) {
@@ -812,26 +848,6 @@ impl DomFacade<'_> {
             if style && !n.flags.is_in_document() && self.doc.node_has_stylesheet(i) {
                 self.doc.set_stylesheet_disabled(i, true);
             }
-        }
-    }
-
-    /// What `quiet_detached` does for the sheets, over the whole document: whatever turned a
-    /// detached owner's sheet back on (the CSSOM's `disabled`), it is off again before the
-    /// next restyle. A sheet is only ever on while its owner is in the page.
-    pub(crate) fn disable_detached_sheets(doc: &mut BaseDocument) {
-        let on = |doc: &BaseDocument, i: NodeId| {
-            doc.get_node(i).is_some_and(|n| !n.flags.is_in_document())
-                && !doc.stylesheet_disabled(i)
-        };
-        if !doc.stylesheet_owner_nodes().any(|i| on(doc, i)) {
-            return;
-        }
-        let ids: Vec<NodeId> = doc
-            .stylesheet_owner_nodes()
-            .filter(|&i| on(doc, i))
-            .collect();
-        for i in ids {
-            doc.set_stylesheet_disabled(i, true);
         }
     }
 
@@ -849,11 +865,12 @@ impl DomFacade<'_> {
             else {
                 continue;
             };
-            let queued = lock(self.loads).len();
-            let copy = self.doc.mutate().deep_clone_node(shared);
-            let mut copied = Vec::new();
-            subtree_ids(self.doc, copy, &mut copied);
-            self.quiet_detached(&copied, queued);
+            let copy = self.quietly(|s| {
+                let copy = s.doc.mutate().deep_clone_node(shared);
+                let mut copied = Vec::new();
+                subtree_ids(s.doc, copy, &mut copied);
+                (copy, copied)
+            });
             self.created(copy);
             self.st.contents.insert(copy, id);
             self.own_contents(copy);
@@ -1128,26 +1145,8 @@ impl DomFacade<'_> {
 
     /// Mark the radio buttons of `id`'s group other than `id` unchecked.
     fn uncheck_group(&mut self, id: NodeId) {
-        let radio = |node: &Node| {
-            let el = node.element_data()?;
-            (el.name.local == local_name!("input") && el.attr(local_name!("type")) == Some("radio"))
-                .then(|| el.attr(local_name!("name")).map(str::to_owned))
-                .flatten()
-        };
-        let Some(group) = self.doc.get_node(id).and_then(radio) else {
-            return;
-        };
-        // A group lives in one tree: a shadow root's own, or the document's.
-        let scope = scope_of(self.doc, id);
-        let peers: Vec<NodeId> = self
-            .doc
-            .tree()
-            .iter()
-            .filter(|(i, n)| *i != id && radio(n).is_some_and(|g| g == group))
-            .map(|(i, _)| i)
-            .filter(|&i| scope_of(self.doc, i) == scope)
-            .collect();
-        for p in peers {
+        let peers = radio_peers(self.doc, id);
+        for p in peers.into_iter().filter(|&p| p != id) {
             if let Some(c) = self
                 .doc
                 .get_node_mut(p)
@@ -1445,35 +1444,36 @@ impl Dom for DomFacade<'_> {
             (cost::detached_cost(n), 1)
         };
         self.room_for_nodes(nodes, cost)?;
-        let n = self.doc.get_node(id).expect("checked above");
-        let queued = lock(self.loads).len();
-        let new = match (&n.data, deep) {
-            (_, true) => self.doc.mutate().deep_clone_node(id),
-            (NodeData::Element(e), false) => {
-                let (name, attrs) = (e.name.clone(), e.attrs().to_vec());
-                self.doc.mutate().create_element(name, attrs)
+        // Blitz registers a cloned `<style>` as it builds it.
+        let new = self.quietly(|s| {
+            let n = s.doc.get_node(id).expect("checked above");
+            let new = match (&n.data, deep) {
+                (_, true) => s.doc.mutate().deep_clone_node(id),
+                (NodeData::Element(e), false) => {
+                    let (name, attrs) = (e.name.clone(), e.attrs().to_vec());
+                    s.doc.mutate().create_element(name, attrs)
+                }
+                (NodeData::Text(t), false) => {
+                    let text = t.content.clone();
+                    s.doc.mutate().create_text_node(&text)
+                }
+                (NodeData::Comment { contents }, false) => {
+                    let text = contents.clone();
+                    s.doc.mutate().create_comment_node(&text)
+                }
+                _ => return (Err(DomError::Hierarchy), Vec::new()),
+            };
+            // A deep clone copies the flags too; the clone is detached.
+            let mut ids = Vec::new();
+            subtree_ids(s.doc, new, &mut ids);
+            for &i in &ids {
+                if let Some(n) = s.doc.get_node_mut(i) {
+                    n.flags
+                        .set(blitz_dom::node::NodeFlags::IS_IN_DOCUMENT, false);
+                }
             }
-            (NodeData::Text(t), false) => {
-                let text = t.content.clone();
-                self.doc.mutate().create_text_node(&text)
-            }
-            (NodeData::Comment { contents }, false) => {
-                let text = contents.clone();
-                self.doc.mutate().create_comment_node(&text)
-            }
-            _ => return Err(DomError::Hierarchy),
-        };
-        // A deep clone copies the flags too; the clone is detached.
-        let mut ids = Vec::new();
-        subtree_ids(self.doc, new, &mut ids);
-        for &i in &ids {
-            if let Some(n) = self.doc.get_node_mut(i) {
-                n.flags
-                    .set(blitz_dom::node::NodeFlags::IS_IN_DOCUMENT, false);
-            }
-        }
-        // Blitz registered a cloned `<style>` as it built it.
-        self.quiet_detached(&ids, queued);
+            (Ok(new), ids)
+        })?;
         if let Some(n) = self.doc.get_node_mut(new) {
             n.parent = None;
         }
@@ -1515,10 +1515,7 @@ impl Dom for DomFacade<'_> {
         // Into detached content: a `<style>` that gains or loses children there styles nothing.
         let mut touched = vec![id_of(parent)];
         touched.extend(self.node(node).and_then(|n| n.parent));
-        let queued = lock(self.loads).len();
-        let r = self.insert_before_in(parent, node, before);
-        self.quiet_detached(&touched, queued);
-        r
+        self.quietly(|s| (s.insert_before_in(parent, node, before), touched))
     }
 
     fn detach(&mut self, node: NodeHandle) {
@@ -1539,13 +1536,11 @@ impl Dom for DomFacade<'_> {
         let target = self
             .node(node)
             .map(|n| (n.parent, n.flags.is_in_document()));
-        let queued = lock(self.loads).len();
-        let r = self.set_text_in(node, text);
-        if let Some((parent, false)) = target {
-            let touched: Vec<NodeId> = [Some(id_of(node)), parent].into_iter().flatten().collect();
-            self.quiet_detached(&touched, queued);
-        }
-        r
+        let touched: Vec<NodeId> = match target {
+            Some((parent, false)) => [Some(id_of(node)), parent].into_iter().flatten().collect(),
+            _ => Vec::new(),
+        };
+        self.quietly(|s| (s.set_text_in(node, text), touched))
     }
 
     fn inner_html(&self, node: NodeHandle) -> String {
@@ -1599,11 +1594,11 @@ impl Dom for DomFacade<'_> {
             self.detach_id(c);
         }
         if let Err(e) = self.parse_into(id, html) {
-            let queued = lock(self.loads).len();
-            self.doc.mutate().append_children(id, &old);
-            if !self.connected(id) {
-                self.quiet_detached(&[id], queued);
-            }
+            let touched = if self.connected(id) { vec![] } else { vec![id] };
+            self.quietly(|s| {
+                s.doc.mutate().append_children(id, &old);
+                ((), touched)
+            });
             if self.st.settled_at == settled {
                 (self.st.detached, self.st.written_connected, self.st.fresh) = before;
                 self.sync();
@@ -2152,10 +2147,7 @@ impl Dom for DomFacade<'_> {
         let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
         self.st.cssom_check(self.doc, id);
         self.room_for(2 * (property.len() + value.len()) + cssom::entry_bytes(path.len()))?;
-        let before = self
-            .doc
-            .stylesheet_rule_style_css_text(id, path)
-            .map_or(0, |t| t.len());
+        let before = style_text_len(self.doc, id, path);
         self.doc
             .stylesheet_rule_style_set_property(id, path, property, value, important)
             .map_err(cssom_error)?;
@@ -2173,10 +2165,7 @@ impl Dom for DomFacade<'_> {
         let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
         self.st.cssom_check(self.doc, id);
         self.room_for(2 * css.len() + cssom::entry_bytes(path.len()))?;
-        let before = self
-            .doc
-            .stylesheet_rule_style_css_text(id, path)
-            .map_or(0, |t| t.len());
+        let before = style_text_len(self.doc, id, path);
         self.doc
             .stylesheet_rule_style_set_css_text(id, path, css)
             .map_err(cssom_error)?;
@@ -2196,10 +2185,7 @@ impl Dom for DomFacade<'_> {
     ) -> Result<String, DomError> {
         let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
         self.st.cssom_check(self.doc, id);
-        let before = self
-            .doc
-            .stylesheet_rule_style_css_text(id, path)
-            .map_or(0, |t| t.len());
+        let before = style_text_len(self.doc, id, path);
         let old = self
             .doc
             .stylesheet_rule_style_remove_property(id, path, property)
@@ -2504,10 +2490,7 @@ impl DomFacade<'_> {
     /// Charge a declaration change by the serialised block's growth (a shrink gives back),
     /// against `before` bytes; its room was checked against the written text.
     fn cssom_account_style(&mut self, id: NodeId, path: &[usize], before: usize) {
-        let after = self
-            .doc
-            .stylesheet_rule_style_css_text(id, path)
-            .map_or(0, |t| t.len());
+        let after = style_text_len(self.doc, id, path);
         self.st.cssom_grew(self.doc, id, path, before, after);
         self.st.touch();
         self.sync();

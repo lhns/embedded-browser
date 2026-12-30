@@ -274,11 +274,12 @@ pub struct HostCx<'a> {
 
 /// The network as scripts see it (docs/js/j2-design.md, section 6).
 pub trait HostNet {
-    /// Start a request. Only the page's own origin is allowed (a `file:` page may request
-    /// `file:` URLs only); a relative URL is resolved against the page. The core caps the
-    /// body at [`Limits::script_bytes`](crate::Limits::script_bytes), removes the headers
-    /// JS may not set (`Cookie`, `Host`, `Accept-Encoding`, `Content-Length`, `Connection`,
-    /// `Origin`) and never answers with a stale stored copy. A refused request returns the
+    /// Start a request. Only the page's own origin is allowed (a `file:` page reaches
+    /// nothing); a relative URL is resolved against the page. The core caps the request body
+    /// at 64 KB (`MAX_REQUEST_BODY`) and the response at
+    /// [`Limits::script_bytes`](crate::Limits::script_bytes), removes the forbidden request
+    /// headers (`FORBIDDEN`: `Cookie`, `Host`, `Origin`, `Proxy-*`, `Sec-*` and more) and
+    /// never answers with a stale stored copy. A refused request returns the
     /// error at once; otherwise the response comes through [`ScriptHost::on_response`],
     /// also when it fails (a redirect to another origin fails it).
     fn fetch(&mut self, request: Request) -> Result<ReqId, NetError>;

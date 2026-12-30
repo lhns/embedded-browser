@@ -190,8 +190,8 @@ impl Engine {
         }
     }
 
-    /// Dispatch an event the core makes (`submit`, `change`, `load`) to the host. Returns
-    /// whether it was prevented.
+    /// Dispatch an event the core makes (`submit`, `change`, `load`) to the host, `submitter`
+    /// being a `submit`'s button. Returns whether it was prevented.
     pub(super) fn synth<H: ScriptHost>(
         &mut self,
         net: &mut dyn EngineNet,
@@ -199,34 +199,35 @@ impl Engine {
         kind: EventKind,
         target: NodeId,
         cancelable: bool,
+        submitter: Option<NodeId>,
     ) -> bool {
         let Some(doc) = self.doc.as_ref() else {
             return false;
         };
         let path = path_of(doc, target);
-        let ev = synthetic(kind, target, cancelable);
+        let ev = DomEvent {
+            submitter: submitter.map(dom::handle),
+            ..synthetic(kind, target, cancelable)
+        };
         self.call_host(net, host, |h, cx| h.dispatch(cx, &ev, &path))
             .is_some_and(|o| o.default_prevented && cancelable)
     }
 
-    /// `submit` at `form`, with `button` as its submitter. Returns whether it was prevented.
-    pub(super) fn synth_submit<H: ScriptHost>(
+    /// Navigate as the page asked (`location.href = ...`, `form.submit()`, a click), if it
+    /// queued a navigation. Returns whether it did.
+    pub(super) fn navigate_queued<H: ScriptHost>(
         &mut self,
         net: &mut dyn EngineNet,
         host: &mut H,
-        form: NodeId,
-        button: Option<NodeId>,
     ) -> bool {
-        let Some(doc) = self.doc.as_ref() else {
+        let queued = lock(&self.nav).take();
+        let Some((options, scripted)) = queued else {
             return false;
         };
-        let path = path_of(doc, form);
-        let ev = DomEvent {
-            submitter: button.map(dom::handle),
-            ..synthetic(EventKind::Submit, form, true)
-        };
-        self.call_host(net, host, |h, cx| h.dispatch(cx, &ev, &path))
-            .is_some_and(|o| o.default_prevented)
+        // A script's navigation has the page as its initiator (private targets, SameSite).
+        let page = scripted.then(|| self.js.url.clone());
+        self.navigate(net, host, options, page.as_deref());
+        true
     }
 
     /// `change` for the checkboxes and radio buttons a click toggled.
@@ -245,7 +246,7 @@ impl Engine {
                 && checked != before
                 && (checked || !radio)
             {
-                self.synth(net, host, EventKind::Change, id, false);
+                self.synth(net, host, EventKind::Change, id, false, None);
             }
         }
     }
@@ -397,7 +398,7 @@ impl Engine {
         if self.js.phase == dom::Phase::Started && !started && quiet {
             self.js.phase = dom::Phase::Loaded;
             if let Some(root) = self.doc.as_ref().map(|d| d.root_node().id) {
-                self.synth(net, host, EventKind::Load, root, false);
+                self.synth(net, host, EventKind::Load, root, false, None);
             }
         }
         if self.dirty {
@@ -407,11 +408,7 @@ impl Engine {
         // A navigation the page asked for (`location.href = ...`, `form.submit()`), after the
         // entry that did: the newest of them (the queue holds one; `history.back()` empties
         // it and a later one replaces `back`).
-        let queued = lock(&self.nav).take();
-        if let Some((options, scripted)) = queued {
-            // A script's navigation has the page as its initiator (private targets, SameSite).
-            let page = scripted.then(|| self.js.url.clone());
-            self.navigate(net, host, options, page.as_deref());
+        if self.navigate_queued(net, host) {
             return;
         }
         if std::mem::take(&mut self.js.back) {
