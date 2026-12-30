@@ -250,7 +250,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/lhns/blitz?rev=79696dd879895402f93329b50c7a9bcf0566b3e0#79696dd879895402f93329b50c7a9bcf0566b3e0"
+source = "git+https://github.com/lhns/blitz?rev=ac58987be787d7062387cdf8b3f917ba733d2e9a#ac58987be787d7062387cdf8b3f917ba733d2e9a"
 dependencies = [
  "app_units",
  "atomic_refcell",
@@ -297,7 +297,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/lhns/blitz?rev=79696dd879895402f93329b50c7a9bcf0566b3e0#79696dd879895402f93329b50c7a9bcf0566b3e0"
+source = "git+https://github.com/lhns/blitz?rev=ac58987be787d7062387cdf8b3f917ba733d2e9a#ac58987be787d7062387cdf8b3f917ba733d2e9a"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -308,7 +308,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/lhns/blitz?rev=79696dd879895402f93329b50c7a9bcf0566b3e0#79696dd879895402f93329b50c7a9bcf0566b3e0"
+source = "git+https://github.com/lhns/blitz?rev=ac58987be787d7062387cdf8b3f917ba733d2e9a#ac58987be787d7062387cdf8b3f917ba733d2e9a"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -328,7 +328,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/lhns/blitz?rev=79696dd879895402f93329b50c7a9bcf0566b3e0#79696dd879895402f93329b50c7a9bcf0566b3e0"
+source = "git+https://github.com/lhns/blitz?rev=ac58987be787d7062387cdf8b3f917ba733d2e9a#ac58987be787d7062387cdf8b3f917ba733d2e9a"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -722,7 +722,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://github.com/lhns/blitz?rev=79696dd879895402f93329b50c7a9bcf0566b3e0#79696dd879895402f93329b50c7a9bcf0566b3e0"
+source = "git+https://github.com/lhns/blitz?rev=ac58987be787d7062387cdf8b3f917ba733d2e9a#ac58987be787d7062387cdf8b3f917ba733d2e9a"
 
 [[package]]
 name = "derive_more"
@@ -3490,7 +3490,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/lhns/blitz?rev=79696dd879895402f93329b50c7a9bcf0566b3e0#79696dd879895402f93329b50c7a9bcf0566b3e0"
+source = "git+https://github.com/lhns/blitz?rev=ac58987be787d7062387cdf8b3f917ba733d2e9a#ac58987be787d7062387cdf8b3f917ba733d2e9a"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",
