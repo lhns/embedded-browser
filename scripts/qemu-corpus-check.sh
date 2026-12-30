@@ -11,14 +11,17 @@
 # ones too whenever their scripts were fetched (tools/js-spike/fetch_corpus.py, as CI does).
 # The items are in testpages/js/qemu-corpus.txt. Expects the testpages at /src/testpages.
 corpus_check() {
-  local log=$1 label=$2 lines item port script rc=0
+  local log=$1 label=$2 lines item port script rc=0 checked=0
   lines=$(tr -d '\r' < "$log" | grep -E '^eb: corpus' || true)
   grep -qE '^eb: corpus: done, [0-9]+ passed, 0 failed' <<< "$lines" \
     || { echo "$label: not done, or an item failed"; rc=1; }
   while read -r item port script; do
     [[ $script == - || -f /src/$script ]] || continue
+    checked=$((checked + 1))
     grep -q "^eb: corpus $item: ok," <<< "$lines" || { echo "$label: $item did not pass"; rc=1; }
   done < <(sed 's/#.*//' /src/testpages/js/qemu-corpus.txt)
+  # An empty or unreadable manifest must not pass on the done line alone.
+  ((checked > 0)) || { echo "$label: no corpus items to check"; rc=1; }
   return $rc
 }
 
