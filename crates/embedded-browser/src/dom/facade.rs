@@ -80,12 +80,6 @@ pub(crate) fn disable_detached_sheets(doc: &mut BaseDocument) {
     }
 }
 
-/// The bytes of the style declaration at `path` in sheet `id`, 0 when there is none.
-fn style_text_len(doc: &BaseDocument, id: NodeId, path: &[usize]) -> usize {
-    doc.stylesheet_rule_style_css_text(id, path)
-        .map_or(0, |t| t.len())
-}
-
 /// Whether `n` does not part the text around it: a comment, or an element not shown.
 fn is_quiet(n: &Node) -> bool {
     matches!(n.data, NodeData::Comment { .. }) || (n.is_element() && cost::not_shown(n))
@@ -146,7 +140,7 @@ impl DomFacade<'_> {
             .map_or_else(|| qual(name), |a| a.name.clone())
     }
 
-    fn node(&self, h: NodeHandle) -> Option<&Node> {
+    pub(super) fn node(&self, h: NodeHandle) -> Option<&Node> {
         let node = self.doc.get_node(id_of(h))?;
         kind_of(node).map(|_| node)
     }
@@ -168,148 +162,20 @@ impl DomFacade<'_> {
     }
 
     /// An element: a shadow root is a fragment, not an element.
-    fn element(&self, h: NodeHandle) -> Option<&Node> {
+    pub(super) fn element(&self, h: NodeHandle) -> Option<&Node> {
         self.node(h)
             .filter(|n| n.is_element() && !n.is_shadow_root())
     }
 
-    fn connected(&self, id: NodeId) -> bool {
+    pub(super) fn connected(&self, id: NodeId) -> bool {
         self.doc
             .get_node(id)
             .is_some_and(|n| n.flags.is_in_document())
     }
 
-    /// Fail unless `extra` more bytes of charge fit beside the live JS bytes and their slack;
-    /// recount the page first if they do not.
-    fn room_for(&mut self, extra: usize) -> Result<(), DomError> {
-        self.room_for_in_tree(extra, false).map(|_| ())
-    }
-
-    /// `room_for` for `extra` bytes of nodes already in the tree (`in_tree`): a recount counts
-    /// them itself, and then only it has to fit. Returns whether a recount counted them.
-    fn room_for_in_tree(&mut self, extra: usize, in_tree: bool) -> Result<bool, DomError> {
-        if self.st.fits(extra) {
-            return Ok(false);
-        }
-        let recounted = self.settle_with(if in_tree { extra } else { 0 });
-        if in_tree && recounted && self.st.fits(0) {
-            Ok(true)
-        } else if self.st.fits(extra) {
-            Ok(false)
-        } else {
-            #[allow(unused_mut)]
-            let mut detail = format!(
-                "page heap exhausted: {extra} B more needed, charge {} B, JS live {} B, room {} B",
-                self.st.charge(),
-                self.st.meter.used(),
-                self.st.room()
-            );
-            // The claim's terms, for measurement tools.
-            #[cfg(feature = "alloc-tag")]
-            detail.push_str(&format!(
-                " (laid {} B, detached {} B, written {} B, fresh {} B, slack {} B, crossing {} B)",
-                self.st.laid,
-                self.st.detached,
-                self.st.written_connected,
-                self.st.fresh,
-                js_slack(self.st.meter.used()),
-                self.st.crossing.get()
-            ));
-            Err(self.refuse(Refusal::Heap, detail))
-        }
-    }
-
-    /// `room_for` for a create of up to `nodes` nodes and `extra` bytes: the slots they would
-    /// take past the free ones count against `Limits::dom_nodes`, and a slab buffer they would
-    /// grow needs room for the new buffer (allocated while the old one is still alive).
-    fn room_for_nodes(&mut self, nodes: usize, extra: usize) -> Result<(), DomError> {
-        let top = self.st.top as usize;
-        let vacant = top.saturating_sub(self.doc.tree().len());
-        let new = nodes.saturating_sub(vacant);
-        if new == 0 {
-            return self.room_for(extra);
-        }
-        if top + new > self.st.dom_nodes {
-            return Err(self.refuse(
-                Refusal::Slots,
-                format!(
-                    "node slots exhausted: {top} in use, {new} more needed, cap {}",
-                    self.st.dom_nodes
-                ),
-            ));
-        }
-        // Slot 0 is the slab's sentinel.
-        let len = top + 1;
-        let growth = if len + new > cost::slab_capacity(len) {
-            cost::slab_capacity(len + new) * cost::SLOT
-        } else {
-            0
-        };
-        self.room_for(extra + growth)
-    }
-
-    /// Recount the charge and the page's terms from the tree, if they changed since the last
-    /// recount: what `fresh` and the ledger kept of nodes that left the page goes. Only ever
-    /// lowers the total (the running count is an upper bound, and lowering the page's terms
-    /// under JS bytes already taken would pass the budget).
-    /// Returns whether the recount was taken.
-    pub(crate) fn settle(&mut self) -> bool {
-        self.settle_with(0)
-    }
-
-    /// `settle`, where the tree holds `pending` bytes of charge more than the running count
-    /// (nodes just parsed in, about to be charged): a recount up to that much higher is taken.
-    fn settle_with(&mut self, pending: usize) -> bool {
-        if self.st.settled_at == self.st.changes {
-            return false;
-        }
-        self.recount_with(pending)
-    }
-
-    /// The recount before a keystroke is refused: typing changes no script count, so it is taken
-    /// whatever `changes` says, with the `typed` bytes the bound held for it (the recount now
-    /// counts the field's text). Returns whether it was taken.
-    pub(crate) fn settle_typed(&mut self, typed: usize) -> bool {
-        self.recount_with(typed)
-    }
-
-    fn recount_with(&mut self, pending: usize) -> bool {
-        if self.st.room == usize::MAX {
-            return false;
-        }
-        #[cfg(test)]
-        RECOUNTS.with(|r| r.set(r.get() + 1));
-        let st = &mut *self.st;
-        let before = (
-            st.detached,
-            st.written_connected,
-            st.fresh,
-            st.laid,
-            st.laid_glyphs,
-        );
-        let total = st.charge() + st.laid;
-        st.recount(self.doc);
-        let (laid, glyphs) = cost::settled_cost(self.doc, &mut st.bound);
-        st.laid = laid + cost::slab_cost(st.parsed + st.slab_extra, st.parsed, self.doc);
-        st.laid_glyphs = glyphs;
-        let taken = st.charge() + st.laid <= total.saturating_add(pending);
-        if !taken {
-            (
-                st.detached,
-                st.written_connected,
-                st.fresh,
-                st.laid,
-                st.laid_glyphs,
-            ) = before;
-        }
-        st.sync();
-        st.settled_at = st.changes;
-        taken
-    }
-
     /// `DomState::sync`, recounting first when the JS limit would fall below what the scripts
     /// hold and their slack.
-    fn sync(&mut self) {
+    pub(super) fn sync(&mut self) {
         #[cfg(feature = "shadow-dom")]
         self.sync_shadow_styles();
         self.st.sync();
@@ -319,7 +185,7 @@ impl DomFacade<'_> {
     }
 
     /// Log a refused write, the first of its kind on this page, and give the error.
-    fn refuse(&self, kind: Refusal, detail: String) -> DomError {
+    pub(super) fn refuse(&self, kind: Refusal, detail: String) -> DomError {
         let mut r = self.st.refusals.borrow_mut();
         r.last = None;
         if r.seen & kind as u8 == 0 {
@@ -336,7 +202,7 @@ impl DomFacade<'_> {
     /// A refusal that logs nothing: a retry that then succeeds must not withdraw an earlier
     /// refusal's line.
     #[cfg(feature = "shadow-dom")]
-    fn exhausted(&self) -> DomError {
+    pub(super) fn exhausted(&self) -> DomError {
         self.st.refusals.borrow_mut().last = None;
         DomError::HeapExhausted
     }
@@ -350,7 +216,7 @@ impl DomFacade<'_> {
         )
     }
 
-    fn check_len(&self, s: &str) -> Result<(), DomError> {
+    pub(super) fn check_len(&self, s: &str) -> Result<(), DomError> {
         self.st.crossed(s.len());
         if s.len() > self.st.script_bytes {
             Err(self.refuse(
@@ -364,57 +230,6 @@ impl DomFacade<'_> {
         } else {
             Ok(())
         }
-    }
-
-    /// A node the facade made: charge it as detached, note its slots, and count its
-    /// attributes and comment text as written by the script.
-    fn created(&mut self, id: NodeId) {
-        let mut ids = Vec::new();
-        subtree_ids(self.doc, id, &mut ids);
-        for &i in &ids {
-            self.st.note_slot(i);
-            if let Some(n) = self.doc.get_node(i) {
-                let w = written_of(n);
-                if w > 0 {
-                    self.st.written.insert(i, w);
-                }
-            }
-        }
-        self.st.detached += subtree_cost(self.doc, id);
-        self.st.roots.push(id);
-        self.st.touch();
-        self.sync();
-    }
-
-    /// Move a subtree's charge for leaving or joining the document. `cost` and `written` were
-    /// measured before the move. Joining is charge-neutral: what was detached becomes fresh
-    /// (laid out at the next cut check) and written.
-    fn moved(&mut self, id: NodeId, was_connected: bool, cost: usize, written: usize) {
-        self.st.tree += 1;
-        let now = self.connected(id);
-        match (was_connected, now) {
-            (false, true) => {
-                self.st.detached = self.st.detached.saturating_sub(cost);
-                self.st.fresh += cost.saturating_sub(2 * written);
-                self.st.written_connected += written;
-            }
-            (true, false) => {
-                self.st.detached += cost;
-                self.st.written_connected = self.st.written_connected.saturating_sub(written);
-                self.st.roots.push(id);
-            }
-            _ => {}
-        }
-        self.sync();
-    }
-
-    /// Measure a subtree before a move.
-    fn measure(&self, id: NodeId) -> (bool, usize, usize) {
-        (
-            self.connected(id),
-            subtree_cost(self.doc, id),
-            self.st.subtree_written(self.doc, id),
-        )
     }
 
     /// Detach `id` from its parent, moving its charge.
@@ -629,65 +444,6 @@ impl DomFacade<'_> {
             self.st.scripts_new.swap_remove(i);
             self.st.scripts_ready.push(id);
         }
-    }
-
-    /// The bound (`cost::WriteBound::field`) on what setting attribute `name` of connected
-    /// element `id` to `value` makes its text field lay out: Blitz lays a field's `value` out
-    /// as it is set, inside the script's call; the placeholder and a `type` that makes a text
-    /// field are laid out after the next check.
-    /// `value` is `None` for a removal (which a `type` makes a text field too).
-    fn field_bound(&mut self, id: NodeId, name: &str, value: Option<&str>) -> usize {
-        let Some(node) = self.doc.get_node(id) else {
-            return 0;
-        };
-        let Some(e) = node.element_data() else {
-            return 0;
-        };
-        let field = cost::is_editor(node);
-        let bound = &mut self.st.bound;
-        match name {
-            "value" if field => {
-                let (old, _, multiline) = cost::editor_texts(node);
-                // A textarea shows its text until its editor exists; then `value` is its text.
-                if multiline && e.text_input_data().is_none() {
-                    return 0;
-                }
-                let value = value.unwrap_or("");
-                bound.field(self.doc, id, value, (old.len(), value.len()), false)
-            }
-            "placeholder" if field => {
-                let old = e.attr(local_name!("placeholder")).map_or(0, str::len);
-                let value = value.unwrap_or("");
-                bound.field(self.doc, id, value, (old, value.len()), true)
-            }
-            "type"
-                if !field && e.name.local == local_name!("input") && cost::is_text_type(value) =>
-            {
-                let (v, p, _) = cost::editor_texts(node);
-                bound.field(self.doc, id, &v, (0, v.len()), false)
-                    + bound.field(self.doc, id, p, (0, p.len()), true)
-            }
-            _ => 0,
-        }
-    }
-
-    /// Charge `new` written bytes of a node in place of `old`: room-checked when they grow.
-    fn charge_written(&mut self, id: NodeId, old: usize, new: usize) -> Result<(), DomError> {
-        if new > old {
-            self.room_for(2 * (new - old))?;
-        }
-        let connected = self.connected(id);
-        let w = self.st.written.entry(id).or_default();
-        let before = *w;
-        *w = (*w + new).saturating_sub(old);
-        let after = *w;
-        if connected {
-            self.st.written_connected = (self.st.written_connected + after).saturating_sub(before);
-        } else {
-            self.st.detached = (self.st.detached + 2 * new).saturating_sub(2 * old);
-        }
-        self.sync();
-        Ok(())
     }
 
     fn is_ancestor_or_self(&self, a: NodeId, mut n: NodeId) -> bool {
@@ -1948,76 +1704,27 @@ impl Dom for DomFacade<'_> {
     }
 
     fn cssom_sheets(&self) -> Vec<NodeHandle> {
-        // The owners change with the engine's sheet generation (a sheet added or removed) and
-        // with the facade's structural writes (a tree holding an owner moves without either
-        // side seeing a sheet come or go), so the list is made once per such state.
-        let key = (self.doc.stylesheet_generation(), self.st.tree);
-        if let Some((g, t, list)) = &*self.st.cssom_sheets.borrow()
-            && (*g, *t) == key
-        {
-            return list.clone();
-        }
-        // Tree order: by the child indexes from the root (node ids follow creation order).
-        let mut owners: Vec<(Vec<usize>, NodeId)> = self
-            .doc
-            .stylesheet_owner_nodes()
-            .filter(|&id| self.connected(id))
-            .map(|id| {
-                let mut path = Vec::new();
-                let mut n = id;
-                while let Some(p) = self.doc.get_node(n).and_then(|x| x.parent) {
-                    let at = self
-                        .doc
-                        .get_node(p)
-                        .and_then(|x| x.children.iter().position(|&c| c == n));
-                    path.push(at.unwrap_or(0));
-                    n = p;
-                }
-                path.reverse();
-                (path, id)
-            })
-            .collect();
-        owners.sort();
-        let list: Vec<NodeHandle> = owners.into_iter().map(|(_, id)| handle(id)).collect();
-        *self.st.cssom_sheets.borrow_mut() = Some((key.0, key.1, list.clone()));
-        list
+        self.cssom_sheets()
     }
 
     fn cssom_has_sheet(&self, owner: NodeHandle) -> bool {
-        self.cssom_owner(owner).is_some()
+        self.cssom_has_sheet(owner)
     }
 
     fn cssom_disabled(&self, owner: NodeHandle) -> bool {
-        self.cssom_owner(owner)
-            .is_some_and(|id| self.doc.stylesheet_disabled(id))
+        self.cssom_disabled(owner)
     }
 
     fn cssom_set_disabled(&mut self, owner: NodeHandle, disabled: bool) {
-        if let Some(id) = self.cssom_owner(owner)
-            && self.doc.stylesheet_disabled(id) != disabled
-        {
-            self.doc.set_stylesheet_disabled(id, disabled);
-            self.st.touch();
-        }
+        self.cssom_set_disabled(owner, disabled)
     }
 
     fn cssom_rule_count(&self, owner: NodeHandle, path: &[usize]) -> Option<usize> {
-        self.doc
-            .stylesheet_rule_count(self.cssom_owner(owner)?, path)
+        self.cssom_rule_count(owner, path)
     }
 
     fn cssom_rule(&self, owner: NodeHandle, path: &[usize]) -> Option<CssRule> {
-        let r = self
-            .doc
-            .stylesheet_rule_info(self.cssom_owner(owner)?, path)?;
-        Some(CssRule {
-            interface: r.interface,
-            rule_type: r.rule_type,
-            css_text: r.css_text,
-            has_rules: r.has_child_rules,
-            has_style: r.has_style,
-            attributes: r.attributes,
-        })
+        self.cssom_rule(owner, path)
     }
 
     fn cssom_rule_id(
@@ -2025,29 +1732,11 @@ impl Dom for DomFacade<'_> {
         owner: NodeHandle,
         path: &[usize],
     ) -> Result<Option<u64>, DomError> {
-        let Some(id) = self.cssom_owner(owner) else {
-            return Ok(None);
-        };
-        let Some((index, parent)) = path.split_last() else {
-            return Ok(None);
-        };
-        if self.doc.stylesheet_rule_count(id, parent).unwrap_or(0) <= *index {
-            return Ok(None);
-        }
-        self.st.cssom_check(self.doc, id);
-        if let Some(rule) = self.st.cssom_find(id, path) {
-            return Ok(Some(rule));
-        }
-        // A read makes an entry, which the budget pays for like any other growth.
-        self.room_for(cssom::entry_bytes(path.len()))?;
-        let rule = self.st.cssom_track(self.doc, id, path);
-        self.sync();
-        Ok(rule)
+        self.cssom_rule_id(owner, path)
     }
 
     fn cssom_rule_path(&mut self, owner: NodeHandle, rule: u64) -> Option<Vec<usize>> {
-        let id = self.cssom_owner(owner)?;
-        self.st.cssom_path(self.doc, id, rule)
+        self.cssom_rule_path(owner, rule)
     }
 
     fn cssom_insert_rule(
@@ -2057,35 +1746,7 @@ impl Dom for DomFacade<'_> {
         rule: &str,
         index: usize,
     ) -> Result<usize, DomError> {
-        self.check_len(rule)?;
-        let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
-        self.st.cssom_check(self.doc, id);
-        if path.is_empty()
-            && self.doc.stylesheet_rule_count(id, path).unwrap_or(0) >= CSSOM_MAX_RULES
-        {
-            return Err(self.refuse(
-                Refusal::Styles,
-                format!("style sheet past {CSSOM_MAX_RULES} rules"),
-            ));
-        }
-        // The input's cost is checked; what is kept is the serialised rule's (as the delete
-        // gives back), so a rule that normalises smaller or larger leaves nothing over.
-        let input = cost::cssom_rule_cost(rule);
-        self.room_for(input + cssom::entry_bytes(path.len() + 1))?;
-        let at = self
-            .doc
-            .stylesheet_insert_rule(id, path, rule, index)
-            .map_err(cssom_error)?;
-        let mut full = path.to_vec();
-        full.push(at);
-        let kept = self
-            .doc
-            .stylesheet_rule_info(id, &full)
-            .map_or(input, |r| cost::cssom_rule_cost(&r.css_text));
-        self.st.cssom_inserted(self.doc, id, path, at, kept);
-        self.st.touch();
-        self.sync();
-        Ok(at)
+        self.cssom_insert_rule(owner, path, rule, index)
     }
 
     fn cssom_delete_rule(
@@ -2094,25 +1755,15 @@ impl Dom for DomFacade<'_> {
         path: &[usize],
         index: usize,
     ) -> Result<(), DomError> {
-        let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
-        self.st.cssom_check(self.doc, id);
-        self.doc
-            .stylesheet_delete_rule(id, path, index)
-            .map_err(cssom_error)?;
-        self.st.cssom_deleted(self.doc, id, path, index);
-        self.st.touch();
-        self.sync();
-        Ok(())
+        self.cssom_delete_rule(owner, path, index)
     }
 
     fn cssom_style_text(&self, owner: NodeHandle, path: &[usize]) -> Option<String> {
-        self.doc
-            .stylesheet_rule_style_css_text(self.cssom_owner(owner)?, path)
+        self.cssom_style_text(owner, path)
     }
 
     fn cssom_style_names(&self, owner: NodeHandle, path: &[usize]) -> Option<Vec<String>> {
-        self.doc
-            .stylesheet_rule_style_property_names(self.cssom_owner(owner)?, path)
+        self.cssom_style_names(owner, path)
     }
 
     fn cssom_style_get(
@@ -2121,8 +1772,7 @@ impl Dom for DomFacade<'_> {
         path: &[usize],
         property: &str,
     ) -> Option<(String, bool)> {
-        self.doc
-            .stylesheet_rule_style_get_property(self.cssom_owner(owner)?, path, property)
+        self.cssom_style_get(owner, path, property)
     }
 
     fn cssom_style_set(
@@ -2133,17 +1783,7 @@ impl Dom for DomFacade<'_> {
         value: &str,
         important: bool,
     ) -> Result<(), DomError> {
-        self.check_len(property)?;
-        self.check_len(value)?;
-        let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
-        self.st.cssom_check(self.doc, id);
-        self.room_for(2 * (property.len() + value.len()) + cssom::entry_bytes(path.len()))?;
-        let before = style_text_len(self.doc, id, path);
-        self.doc
-            .stylesheet_rule_style_set_property(id, path, property, value, important)
-            .map_err(cssom_error)?;
-        self.cssom_account_style(id, path, before);
-        Ok(())
+        self.cssom_style_set(owner, path, property, value, important)
     }
 
     fn cssom_style_set_text(
@@ -2152,20 +1792,11 @@ impl Dom for DomFacade<'_> {
         path: &[usize],
         css: &str,
     ) -> Result<(), DomError> {
-        self.check_len(css)?;
-        let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
-        self.st.cssom_check(self.doc, id);
-        self.room_for(2 * css.len() + cssom::entry_bytes(path.len()))?;
-        let before = style_text_len(self.doc, id, path);
-        self.doc
-            .stylesheet_rule_style_set_css_text(id, path, css)
-            .map_err(cssom_error)?;
-        self.cssom_account_style(id, path, before);
-        Ok(())
+        self.cssom_style_set_text(owner, path, css)
     }
 
     fn cssom_property_known(&self, property: &str) -> bool {
-        style::properties::PropertyId::parse_enabled_for_all_content(property).is_ok()
+        self.cssom_property_known(property)
     }
 
     fn cssom_style_remove(
@@ -2174,242 +1805,77 @@ impl Dom for DomFacade<'_> {
         path: &[usize],
         property: &str,
     ) -> Result<String, DomError> {
-        let id = self.cssom_owner(owner).ok_or(DomError::NotFound)?;
-        self.st.cssom_check(self.doc, id);
-        let before = style_text_len(self.doc, id, path);
-        let old = self
-            .doc
-            .stylesheet_rule_style_remove_property(id, path, property)
-            .map_err(cssom_error)?;
-        self.cssom_account_style(id, path, before);
-        Ok(old)
+        self.cssom_style_remove(owner, path, property)
     }
 
     #[cfg(feature = "shadow-dom")]
     fn attach_shadow(&mut self, host: NodeHandle, open: bool) -> Result<NodeHandle, DomError> {
-        use blitz_dom::shadow::{ShadowError, ShadowRootMode};
-        if self.node(host).is_none() {
-            return Err(DomError::NotFound);
-        }
-        let id = id_of(host);
-        // The root is a node and carries its out-of-line state: charged like a created node.
-        self.room_for_nodes(1, cost::detached_unit() + cost::SHADOW_ROOT_UNIT)?;
-        let before = self.doc.get_node(id).map_or(0, cost::detached_cost);
-        let mode = if open {
-            ShadowRootMode::Open
-        } else {
-            ShadowRootMode::Closed
-        };
-        let attached = self.doc.mutate().attach_shadow(id, mode);
-        let root = match attached {
-            Ok(root) => root,
-            Err(ShadowError::TooManySheets) => return Err(self.exhausted()),
-            Err(_) => return Err(DomError::Hierarchy),
-        };
-        self.st.note_slot(root);
-        // The host's out-of-line state and the root, in the tree of the host: counted as
-        // detached with it, or as fresh once it is connected.
-        let after = self.doc.get_node(id).map_or(0, cost::detached_cost);
-        let added =
-            after.saturating_sub(before) + self.doc.get_node(root).map_or(0, cost::detached_cost);
-        if self.connected(id) {
-            self.st.fresh += added;
-        } else {
-            self.st.detached += added;
-        }
-        self.st.touch();
-        self.sync();
-        Ok(handle(root))
+        self.attach_shadow(host, open)
     }
 
     #[cfg(feature = "shadow-dom")]
     fn shadow_root(&self, host: NodeHandle) -> Option<NodeHandle> {
-        self.node(host)?;
-        self.doc.shadow_root_of(id_of(host)).map(handle)
+        self.shadow_root(host)
     }
 
     #[cfg(feature = "shadow-dom")]
     fn shadow_host(&self, root: NodeHandle) -> Option<NodeHandle> {
-        self.node(root)?;
-        self.doc.shadow_host_of(id_of(root)).map(handle)
+        self.shadow_host(root)
     }
 
     #[cfg(feature = "shadow-dom")]
     fn composed_parent(&mut self, node: NodeHandle) -> Option<NodeHandle> {
-        self.node(node)?;
-        self.doc.flush_shadow_state();
-        self.doc.composed_parent(id_of(node)).map(handle)
+        self.composed_parent(node)
     }
 
     #[cfg(feature = "shadow-dom")]
     fn assigned_nodes(&mut self, slot: NodeHandle, flatten: bool) -> Vec<NodeHandle> {
-        if self.node(slot).is_none() {
-            return Vec::new();
-        }
-        self.doc.flush_shadow_state();
-        let nodes = self.doc.assigned_nodes(id_of(slot), flatten);
-        nodes.into_iter().map(handle).collect()
+        self.assigned_nodes(slot, flatten)
     }
 
     #[cfg(feature = "shadow-dom")]
     fn assigned_slot(&mut self, node: NodeHandle) -> Option<NodeHandle> {
-        self.node(node)?;
-        self.doc.flush_shadow_state();
-        self.doc.assigned_slot(id_of(node)).map(handle)
+        self.assigned_slot(node)
     }
 
     #[cfg(feature = "shadow-dom")]
     fn take_slot_changes(&mut self) -> Vec<NodeHandle> {
-        self.doc.flush_shadow_state();
-        let slots = self.doc.take_slot_changes();
-        slots
-            .into_iter()
-            .filter(|&s| self.doc.get_node(s).is_some())
-            .map(handle)
-            .collect()
+        self.take_slot_changes()
     }
 
     #[cfg(feature = "shadow-dom")]
     fn sheet_new(&mut self) -> Result<SheetHandle, DomError> {
-        self.st.reconcile_sheets(self.doc);
-        self.room_for(cost::sheet_cost(0))?;
-        let created = self.doc.mutate().create_sheet();
-        let id = created.map_err(|_| self.exhausted())?;
-        let handle = self.st.next_sheet;
-        self.st.next_sheet += 1;
-        let charge = cost::sheet_cost(0);
-        self.st.sheets.push(SheetEntry {
-            handle,
-            id,
-            charge,
-            released: false,
-        });
-        self.st.sheet_bytes += charge;
-        self.sync();
-        Ok(SheetHandle::from_raw(handle))
+        self.sheet_new()
     }
 
     #[cfg(feature = "shadow-dom")]
     fn sheet_replace(&mut self, sheet: SheetHandle, css: &str) -> Result<(), DomError> {
-        self.check_len(css)?;
-        let Some(at) = self.sheet_at(sheet) else {
-            return Err(DomError::NotFound);
-        };
-        let (id, old) = (self.st.sheets[at].id, self.st.sheets[at].charge);
-        let selectors = cost::count_selectors(css.as_bytes());
-        let new = cost::sheet_cost(selectors);
-        // Every distinct list holding the sheet rebuilds its cascade data with the new rules.
-        self.doc.flush_shadow_styles();
-        self.sync_shadow_styles();
-        let (uses, before) = self.doc.shadow_cascade_uses_of_sheet(id);
-        let rebuilt = uses * cost::CASCADE_SELECTOR * selectors.saturating_sub(before);
-        if new + rebuilt > old {
-            self.room_for(new + rebuilt - old)?;
-        }
-        self.doc
-            .mutate()
-            .replace_sheet(id, css)
-            .map_err(|_| DomError::NotFound)?;
-        self.st.sheets[at].charge = new;
-        self.st.sheet_bytes = (self.st.sheet_bytes + new).saturating_sub(old);
-        self.st.touch();
-        self.sync();
-        Ok(())
+        self.sheet_replace(sheet, css)
     }
 
     #[cfg(feature = "shadow-dom")]
     fn sheet_rules(&mut self, sheet: SheetHandle) -> Result<Vec<String>, DomError> {
-        let at = self.sheet_at(sheet).ok_or(DomError::NotFound)?;
-        self.doc
-            .sheet_rule_texts(self.st.sheets[at].id)
-            .ok_or(DomError::NotFound)
+        self.sheet_rules(sheet)
     }
 
     #[cfg(feature = "shadow-dom")]
     fn sheet_release(&mut self, sheet: SheetHandle) {
-        let Some(at) = self.sheet_at(sheet) else {
-            return;
-        };
-        self.st.invalidate_style();
-        self.doc.mutate().release_sheet(self.st.sheets[at].id);
-        self.st.sheets[at].released = true;
-        self.st.reconcile_sheets(self.doc);
-        self.sync();
+        self.sheet_release(sheet)
     }
 
     #[cfg(feature = "shadow-dom")]
     fn adopt_sheets(&mut self, scope: NodeHandle, sheets: &[SheetHandle]) -> Result<(), DomError> {
-        use blitz_dom::shadow::SheetScope;
-        let Some(n) = self.node(scope) else {
-            return Err(DomError::NotFound);
-        };
-        let scope = match (&n.data, n.is_shadow_root()) {
-            (NodeData::Document(_), _) => SheetScope::Document,
-            (_, true) => SheetScope::ShadowRoot(id_of(scope)),
-            _ => return Err(DomError::Hierarchy),
-        };
-        if sheets.len() > blitz_dom::shadow::MAX_ADOPTED_SHEETS {
-            return Err(self.exhausted());
-        }
-        let mut ids = Vec::with_capacity(sheets.len());
-        for &s in sheets {
-            let at = self.sheet_at(s).ok_or(DomError::NotFound)?;
-            if self.st.sheets[at].released {
-                return Err(DomError::NotFound);
-            }
-            ids.push(self.st.sheets[at].id);
-        }
-        // A list no root built yet gets cascade data of its own: charged, and refused past the
-        // room (the engine's count is exact once pending lists are built).
-        if let SheetScope::ShadowRoot(root) = scope {
-            self.doc.flush_shadow_styles();
-            self.sync_shadow_styles();
-            let selectors = self.doc.shadow_cascade_cost_of_adoption(root, &ids);
-            if selectors > 0 {
-                self.room_for(cost::cascade_cost(1, selectors))?;
-            }
-        }
-        self.doc
-            .mutate()
-            .set_adopted_sheets(scope, &ids)
-            .map_err(|_| DomError::NotFound)?;
-        // Sheets the old list held alone may be gone now.
-        self.st.reconcile_sheets(self.doc);
-        self.st.touch();
-        self.sync();
-        Ok(())
+        self.adopt_sheets(scope, sheets)
     }
 
     #[cfg(feature = "shadow-dom")]
     fn set_defined(&mut self, node: NodeHandle, defined: bool) {
-        if self.element(node).is_some() {
-            self.doc.mutate().set_defined(id_of(node), defined);
-            self.st.touch();
-        }
+        self.set_defined(node, defined)
     }
 
     #[cfg(feature = "shadow-dom")]
     fn set_custom_state(&mut self, node: NodeHandle, name: &str, on: bool) {
-        if self.element(node).is_none() || name.is_empty() || self.check_len(name).is_err() {
-            return;
-        }
-        let id = id_of(node);
-        let had = self.doc.has_custom_state(id, name);
-        if had == on {
-            return;
-        }
-        // The state's atom and its slot in the list, as written bytes.
-        let weight = name.len() + 8;
-        let charged = if on {
-            self.charge_written(id, 0, weight)
-        } else {
-            self.charge_written(id, weight, 0)
-        };
-        if charged.is_err() {
-            return;
-        }
-        self.doc.mutate().set_custom_state(id, name, on);
-        self.st.touch();
+        self.set_custom_state(node, name, on)
     }
 
     fn record_mutations(&mut self, on: bool) -> bool {
@@ -2425,74 +1891,40 @@ impl Dom for DomFacade<'_> {
     }
 }
 
-#[cfg(feature = "shadow-dom")]
-impl DomFacade<'_> {
-    /// Read the engine's shadow style charge, and bound the cascade data it may build at its
-    /// next flush (a `<style>` with new text in a shadow tree, a list no root built yet) to
-    /// what the room leaves: past it the engine leaves a root's sheets out.
-    fn sync_shadow_styles(&mut self) {
-        let st = &mut *self.st;
-        st.shadow_styles = cost::shadow_styles_cost(self.doc);
-        let stats = self.doc.shadow_cascade_stats();
-        let limit = (st.room != usize::MAX).then(|| {
-            let free = (st.room()).saturating_sub(st.charge() + st.claim(st.meter.used()));
-            stats.selectors + free / cost::CASCADE_SELECTOR
-        });
-        self.doc.set_shadow_cascade_limit(limit);
-        if stats.refused > st.cascade_refused {
-            st.cascade_refused = stats.refused;
-            let _ = self.refuse(
-                Refusal::Styles,
-                format!(
-                    "shadow styles past the room: {} sheet lists left out",
-                    stats.refused
-                ),
-            );
-        }
-    }
-
-    /// The entry of a sheet handle the host still holds.
-    fn sheet_at(&self, sheet: SheetHandle) -> Option<usize> {
-        self.st.sheets.iter().position(|s| s.handle == sheet.raw())
-    }
+/// A media query list against the document's device, as Stylo evaluates `@media`.
+fn media_matches(doc: &mut BaseDocument, query: &str) -> bool {
+    use style::context::QuirksMode;
+    use style::media_queries::MediaList;
+    use style::parser::ParserContext;
+    use style::stylesheets::{CssRuleType, Origin, UrlExtraData};
+    use style_traits::ParsingMode;
+    let Ok(blank) = url::Url::parse("about:blank") else {
+        return false;
+    };
+    let url = UrlExtraData(style::servo_arc::Arc::new(blank));
+    let mut context = ParserContext::new(
+        Origin::Author,
+        &url,
+        Some(CssRuleType::Media),
+        ParsingMode::DEFAULT,
+        QuirksMode::NoQuirks,
+        Default::default(),
+        None,
+        None,
+        Default::default(),
+    );
+    let list = MediaList::parse(&mut context, &mut cssparser::Parser::new(query));
+    list.evaluate(
+        doc.stylist_device(),
+        QuirksMode::NoQuirks,
+        &mut style::stylesheets::CustomMediaEvaluator::none(),
+    )
 }
 
 #[cfg(test)]
 thread_local! {
     /// Recounts taken on this thread, for tests.
     pub(crate) static RECOUNTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Most rules a `<style>` or `<link>` sheet holds at the top level (`insertRule` past it is
-/// refused): the budget alone would let a desktop page grow one to millions.
-const CSSOM_MAX_RULES: usize = 16_384;
-
-fn cssom_error(e: blitz_dom::CssomError) -> DomError {
-    use blitz_dom::CssomError as E;
-    match e {
-        E::NotFound => DomError::NotFound,
-        E::Syntax => DomError::Syntax("invalid rule".into()),
-        E::HierarchyRequest => DomError::Hierarchy,
-        other => DomError::Cssom(other.dom_exception_name()),
-    }
-}
-
-impl DomFacade<'_> {
-    /// Charge a declaration change by the serialised block's growth (a shrink gives back),
-    /// against `before` bytes; its room was checked against the written text.
-    fn cssom_account_style(&mut self, id: NodeId, path: &[usize], before: usize) {
-        let after = style_text_len(self.doc, id, path);
-        self.st.cssom_grew(self.doc, id, path, before, after);
-        self.st.touch();
-        self.sync();
-    }
-
-    /// The node of `owner` if it holds a sheet of the document: connected, and not a sheet of
-    /// a shadow tree (`stylesheet_owner_nodes` has the document's only).
-    fn cssom_owner(&self, owner: NodeHandle) -> Option<NodeId> {
-        let id = id_of(owner);
-        (self.connected(id) && self.doc.node_has_stylesheet(id)).then_some(id)
-    }
 }
 
 impl DomFacade<'_> {
@@ -2544,31 +1976,5 @@ impl DomFacade<'_> {
                     .is_some_and(|e| &*e.name.local == tag)
             })
             .map(handle)
-    }
-}
-
-/// Free a detached subtree and its charge.
-pub(crate) fn release_now(doc: &mut BaseDocument, st: &mut DomState, id: NodeId) {
-    let Some(n) = doc.get_node(id) else { return };
-    if n.parent.is_some() || n.flags.is_in_document() {
-        return;
-    }
-    // Templates in the subtree take their content with them.
-    let mut ids = Vec::new();
-    subtree_ids(doc, id, &mut ids);
-    let contents: Vec<NodeId> = ids
-        .iter()
-        .filter_map(|&i| doc.get_node(i)?.element_data()?.template_contents)
-        .collect();
-    let cost = subtree_cost(doc, id);
-    #[cfg(feature = "js-modules")]
-    st.scripts_new.retain(|s| !ids.contains(s));
-    doc.mutate().remove_and_drop_node(id);
-    st.detached = st.detached.saturating_sub(cost);
-    st.roots.retain(|&r| r != id);
-    st.sync();
-    for c in contents {
-        st.contents.remove(&c);
-        release_now(doc, st, c);
     }
 }

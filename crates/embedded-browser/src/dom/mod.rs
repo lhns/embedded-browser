@@ -18,14 +18,18 @@
 //!   tight, the facade recounts the page from the tree (`settle`) before it decides.
 //! - **The JS share:** a write must leave the scripts their live bytes and a slack more
 //!   (`DomState::claim`), so the page's own writes never leave the JS heap out of memory.
+mod charge;
 mod cssom;
 mod facade;
 mod hostio;
 mod scan;
+#[cfg(feature = "shadow-dom")]
+mod shadow;
 mod state;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use charge::*;
 pub(crate) use cssom::Owner;
 pub(crate) use facade::*;
 pub(crate) use hostio::*;

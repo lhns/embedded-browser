@@ -111,36 +111,6 @@ impl HostIo<'_> {
     }
 }
 
-/// A media query list against the document's device, as Stylo evaluates `@media`.
-pub(super) fn media_matches(doc: &mut BaseDocument, query: &str) -> bool {
-    use style::context::QuirksMode;
-    use style::media_queries::MediaList;
-    use style::parser::ParserContext;
-    use style::stylesheets::{CssRuleType, Origin, UrlExtraData};
-    use style_traits::ParsingMode;
-    let Ok(blank) = url::Url::parse("about:blank") else {
-        return false;
-    };
-    let url = UrlExtraData(style::servo_arc::Arc::new(blank));
-    let mut context = ParserContext::new(
-        Origin::Author,
-        &url,
-        Some(CssRuleType::Media),
-        ParsingMode::DEFAULT,
-        QuirksMode::NoQuirks,
-        Default::default(),
-        None,
-        None,
-        Default::default(),
-    );
-    let list = MediaList::parse(&mut context, &mut cssparser::Parser::new(query));
-    list.evaluate(
-        doc.stylist_device(),
-        QuirksMode::NoQuirks,
-        &mut style::stylesheets::CustomMediaEvaluator::none(),
-    )
-}
-
 /// The URL a script's `document.cookie` is for: `url` (the document's now) if it is `http` or
 /// `https` and of the page's origin.
 fn script_url(page: &str, url: &str) -> Option<url::Url> {
