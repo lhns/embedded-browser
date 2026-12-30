@@ -583,6 +583,9 @@ pub trait Dom {
     fn style_property(&self, node: NodeHandle, name: &str) -> Option<String>;
     /// `important` is CSSOM's priority; a write that changes nothing changes nothing.
     fn set_style_property(&mut self, node: NodeHandle, name: &str, value: &str, important: bool);
+    /// A declaration for the host's own elements (the shadow shim's root): in the block only,
+    /// not in the `style` attribute, so the page's markup does not show it.
+    fn set_internal_style_property(&mut self, node: NodeHandle, name: &str, value: &str);
     fn remove_style_property(&mut self, node: NodeHandle, name: &str);
     /// `style.cssText`: the inline declarations, serialised.
     fn style_text(&self, node: NodeHandle) -> String;

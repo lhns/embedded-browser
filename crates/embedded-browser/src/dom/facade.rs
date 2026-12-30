@@ -1719,6 +1719,15 @@ impl Dom for DomFacade<'_> {
         self.style_written(node, &before, was);
     }
 
+    fn set_internal_style_property(&mut self, node: NodeHandle, name: &str, value: &str) {
+        if self.element(node).is_some() {
+            self.doc
+                .mutate()
+                .set_style_property(id_of(node), name, value);
+            self.st.touch();
+        }
+    }
+
     fn remove_style_property(&mut self, node: NodeHandle, name: &str) {
         if self.element(node).is_none() {
             return;
