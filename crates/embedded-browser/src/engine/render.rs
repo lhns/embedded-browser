@@ -354,8 +354,7 @@ impl Engine {
         // Each placement of an SVG image records its whole tree in the band's scene: the
         // SVG images one band draws may cost the room left (docs/m1/svg-icons.md).
         #[cfg(feature = "svg")]
-        let svg_room = (self.config.limits.page_heap)
-            .saturating_sub(self.ledger + self.held_waiting + self.css_reserve + self.js_held());
+        let svg_room = self.decode_room();
         let Some(doc) = self.doc.as_mut() else {
             return Ok(out);
         };

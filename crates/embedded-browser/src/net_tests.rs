@@ -7,6 +7,7 @@ use std::rc::Rc;
 use embedded_graphics_core::prelude::Point;
 use miniz_oxide::deflate::{compress_to_vec, compress_to_vec_zlib};
 
+use crate::test_support::settle;
 use crate::*;
 
 /// Unix seconds in 2021, past the "clock is set" threshold.
@@ -106,16 +107,6 @@ fn browser_with(config: Config, net: TestNet, store: Mem) -> B {
 
 fn browser(net: TestNet) -> B {
     browser_with(Config::default(), net, Mem::default())
-}
-
-fn settle(b: &mut B) {
-    for _ in 0..1000 {
-        b.tick();
-        if b.is_idle() {
-            return;
-        }
-    }
-    panic!("page did not settle");
 }
 
 fn load(b: &mut B, url: &str) {

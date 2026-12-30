@@ -11,7 +11,7 @@
 
 use std::io::Cursor;
 
-use crate::shrink::Shrink;
+use crate::shrink::{Shrink, scaled};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Header {
@@ -34,6 +34,12 @@ pub(crate) struct Header {
 const FIXED: u64 = 48 << 10;
 
 impl Header {
+    /// Whether the core decodes it at 1/`div` rather than Blitz's `image`: when it shrinks, or
+    /// when `image` would give an empty picture (`screen_from_frame`).
+    pub fn decoded_here(&self, div: u32) -> bool {
+        div > 1 || self.screen_from_frame
+    }
+
     pub fn pixels(&self) -> u64 {
         u64::from(self.width) * u64::from(self.height)
     }
@@ -44,20 +50,20 @@ impl Header {
 
     /// The output size at 1/`div`, rounded up.
     pub fn scaled(&self, div: u32) -> (u32, u32) {
-        (self.width.div_ceil(div), self.height.div_ceil(div))
+        scaled(self.width, self.height, div)
     }
 
     /// Heap the decode peaks at, besides the encoded bytes, at 1/`div`.
     ///
-    /// At 1 (Blitz's decode through `image`): the screen as RGBA, the frame's indices (the
-    /// decoder's buffer for its RGBA output), and the frame as RGBA too when it does not span
-    /// the screen's width from its left edge.
+    /// Not `decoded_here` (Blitz's decode through `image`): the screen as RGBA, the frame's
+    /// indices (the decoder's buffer for its RGBA output), and the frame as RGBA too when it
+    /// does not span the screen's width from its left edge.
     ///
-    /// Smaller (ours): the frame's indices, the RGBA output, the filter's sums and the decoder's
-    /// own parts (left out at 1, as for PNG: transient, and small).
+    /// Decoded here (ours): the frame's indices, the RGBA output, the filter's sums and the
+    /// decoder's own parts (left out at 1, as for PNG: transient, and small).
     pub fn decode_peak(&self, div: u32) -> usize {
         let [left, top, fw, fh] = self.frame;
-        let total = if div == 1 {
+        let total = if !self.decoded_here(div) {
             let spans = left == 0 && fw == self.width && top + fh <= self.height;
             let frame = if spans { 0 } else { 4 * self.frame_pixels() };
             (4 * self.pixels()).saturating_add(frame) + self.frame_pixels()

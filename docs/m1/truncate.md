@@ -1,12 +1,12 @@
 # M1: cut a too-large page short instead of rejecting it
 
-## Current behaviour (as of 2026-12-01; constants from `crates/embedded-browser/src/cost/` and `Limits::default()`)
+## Current behaviour (as of 2026-12-29; constants from `crates/embedded-browser/src/cost/` and `Limits::default()`)
 
 A page that would not fit the engine heap is cut short, not rejected, and ends with a note ("Page cut short ... showing the first N KB of M KB").
 
 - **Budget:** `Limits::page_heap` is 9 MB (12 MB engine heap = 2.0 MB fixed + 9 MB + 1 MB margin). The fixed part measured 0.42 MB on 2026-12-28 (the document's own part and the renderer's band buffers); the paint's scratch is inside `page_heap` (ADR 0030, amendment 2026-12-28), so the rest of the 3 MB is margin. `Limits::dom_nodes` (20 000) is a backstop stop. `Limits::js_heap` (1.5 MB) is held back from `page_heap` on pages whose scripts run.
 - **Parse:** html5ever runs in chunks (Blitz fork `from_html_until`) and stops when a cheap bound on the parsed and styled tree reaches the budget: 770 B per node, 2 B per text byte, 790 B per inline CSS rule, plus the larger of the document's bytes and the stylesheet reserve (1.25 MB); or when `dom_nodes` is reached.
-- **Cut:** at the first resolve, once linked stylesheets (and other subresources, or 2 s) are in, Stylo styles the tree and `cost.rs` walks it in document order. It cuts at the block that holds the first node over the budget, drops the rest, appends the note and lays out once. Every later resolve checks again.
+- **Cut:** at the first resolve, once linked stylesheets (and other subresources, or 2 s) are in, Stylo styles the tree and `cost/` walks it in document order. It cuts at the block that holds the first node over the budget, drops the rest, appends the note and lays out once. Every later resolve checks again.
 - **Styled bound weights (bytes):** node that makes nothing 380 (900 more for an element that is itself `display: none`); shown inline element 1610; shown box 2910; `::before`/`::after` 1260; whitespace-only text node 280; a text node right after another text node (comments and hidden elements between do not count) 400 more, 150 if only whitespace; an anonymous block around a run of inline content (each run of text in a flex or grid container, each run of inline content between block-level or hidden children of a block container that has a block-level child) 3000; a text field (`input` of a text type, `textarea`) 2700 more; a list item (`li`, `summary`) 400 more; shown text byte 41; per byte of the longest block's text 48; per byte of the 48 longest unbreakable lines over 256 B 80; per distinct glyph (font, size, character) 2600, plus 96 KB once for any and 6 per shown text byte up to 256 KB (docs/js/budget-gap.md); CSS rule 790; decoded image pixel 4. Reserves: images 1 MB, stylesheets 1.25 MB. Text that scripts write is charged a bound on these text terms when it is written, until the next check counts it (docs/js/budget-gap.md, "Third pass").
 - **Measured bytes (since 2026-12-08, ADR 0026; the reading rebuilt on the engine's own bytes by ADR 0030):** with the board's counting allocator (`Config::heap`), the page's real bytes are checked too, before and after each layout and before each script call. The estimate above still predicts what a layout adds; when the page's bytes pass the budget, the page is cut the same way (block boundary, note) or script writes are refused. See [Measured bytes](#measured-bytes-2026-12-08).
 - **Text wins:** stylesheets and images that would pass the budget are dropped or get the grey placeholder.
@@ -388,8 +388,9 @@ The cut moves from the parse to the styled tree. Both steps count things, never 
   - Test: `the_cut_ends_on_a_block_boundary`.
 - **Head and body:** only body content is cut. With a budget smaller than the head, the body is emptied (test `a_budget_smaller_than_the_head_keeps_the_head`).
 - **Images:**
-  - Images that arrive before the cut are held, with their encoded bytes charged, and delivered after it.
-  - With every subresource in, the cut holds back only what the held images decode to, up to the 1 MB image reserve, and no stylesheet reserve.
+  - Images that arrive before the cut are held, with their encoded bytes charged (`held_waiting`, off every room), until the page is cut once and every request is answered, or 2 s.
+  - The batch is then planned together (`plan_batch`), so the first images share the room fairly instead of the first taking it all.
+  - With every subresource in, the cut holds back only what the held images decode to, up to the 1 MB image reserve: the sum of their rasters plus the largest peak's excess (`held_reserve`), and no stylesheet reserve.
   - Text still wins: past the budget, images get the grey placeholder as before.
 - **Long text:** layout keeps scratch sized to the longest block it laid out.
   - Earlier builds' buffers doubled in steps: charged linearly per byte, a 68 KB `<pre>` cut to fit 9 MB peaked at 11.94 MB, just past the 64 KB step. That term (87 B a byte past 16 KB, rounded up to a power of two) was charged per text node, then per block.

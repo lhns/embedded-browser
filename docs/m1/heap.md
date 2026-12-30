@@ -422,7 +422,7 @@ Changes 1 and 2 are done (2026-11-29, ADR 0009 amendment); change 3 is a separat
    - Rebuild it on demand in paint, hit testing and selection for blocks within about one screen of the viewport, and drop it when the block scrolls out.
    - The Taffy measure function must answer from the cached height when the width is unchanged.
 
-## What was implemented
+## What was implemented (history: it names the old `engine.rs`, `estimate_nodes` and `compact_text`)
 
 - **`crates/embedded-browser/src/engine.rs`**, both levers measured above:
   - `compact_text` ran right after every `doc.resolve()` (2026-11-28). It was removed on 2026-11-29: the fork shrinks layouts as they are built (lever 5).

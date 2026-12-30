@@ -1,5 +1,5 @@
 //! The measured-bytes check (ADR 0030, which supersedes ADR 0026's reading): the page budget
-//! against the bytes the engine really holds, beside the estimate (`cost.rs`).
+//! against the bytes the engine really holds, beside the estimate (`cost/`).
 //!
 //! The reading is the engine's own Rust bytes ([`Config::heap`](crate::Config::heap), a counting
 //! allocator), less what holders report that is not the page's, less the base taken when the
@@ -26,7 +26,9 @@ use crate::dom;
 
 /// Bytes outside `page_heap` that the reading includes and the estimate leaves out: the new
 /// document's own fixed part (its user-agent styles and font context; 0.40 MB for an empty page
-/// on wasm32, `measure page-gap`), part of the 2 MB the design sets aside beside the budget.
+/// on wasm32, `measure page-gap`). With the renderer's band buffers (about 0.20 MB, from the
+/// first render) an empty document holds 0.42 MB, within this; the rest of the 3 MB beside
+/// `page_heap` is margin (ADR 0030, amendment 2026-12-28).
 pub(crate) const DOC_FIXED: usize = 512 << 10;
 
 /// The least room kept for the paint (what a render allocates beyond its start and end) and for
@@ -399,7 +401,8 @@ impl Engine {
             // that wait meanwhile: within the image reserve, so text wins (a page of many held
             // pictures must not lose its text to their encoded bytes).
             let held = held_reserve(
-                (self.held.iter()).filter_map(|h| image_cost(&h.2.body, &self.config.limits)),
+                (self.held.iter())
+                    .filter_map(|h| image_cost(&h.response.body, &self.config.limits)),
             );
             (held.saturating_add(self.held_waiting))
                 .min(cost::image_reserve(self.config.limits.page_heap))
@@ -433,7 +436,7 @@ impl Engine {
         let spare = cost::slab_spare(slots, cut.nodes);
         // The measured check (ADR 0030): the layout must fit beside what the page holds besides
         // it (its bytes, `under` as of the last settled reading) and the room for its paint,
-        // within `page_heap` (`measured_budget`). Bytes against bytes: the estimate's reserves
+        // within `page_heap`. Bytes against bytes: the estimate's reserves
         // and slack bind its own budget above, and are not taken a second time here. The live
         // JS bytes count whether or not the scripts started, as in `made`: bytes the runtime
         // holds before then are in the reading too.

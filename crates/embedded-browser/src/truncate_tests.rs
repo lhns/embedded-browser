@@ -1,7 +1,6 @@
 //! Pages too big for the heap are cut short, not rejected (docs/m1/truncate.md).
 
-use std::path::PathBuf;
-
+use crate::test_support::{settle, settle_until, write_site};
 use crate::*;
 
 const W: usize = 1024;
@@ -9,27 +8,14 @@ const H: usize = 600;
 
 /// Write `files` into a directory of its own and return the URL of the first.
 fn site(name: &str, files: &[(&str, Vec<u8>)]) -> String {
-    let dir: PathBuf =
-        std::env::temp_dir().join(format!("eb-truncate-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    for (file, bytes) in files {
-        std::fs::write(dir.join(file), bytes).unwrap();
-    }
-    url::Url::from_file_path(dir.join(files[0].0))
-        .unwrap()
-        .to_string()
+    write_site(&format!("truncate-{name}"), files)
 }
 
 fn open(url: &str, config: Config) -> Browser<FileNet> {
     let mut b = Browser::new(config, FileNet::default());
     b.load(url);
-    for _ in 0..1000 {
-        b.tick();
-        if b.is_idle() {
-            return b;
-        }
-    }
-    panic!("page did not settle");
+    settle(&mut b);
+    b
 }
 
 fn text(b: &mut Browser<FileNet>) -> String {
@@ -459,14 +445,8 @@ fn slow_with(config: Config, late: Vec<(&'static str, u32)>) -> Browser<SlowNet>
     b
 }
 
-fn settle(b: &mut Browser<SlowNet>) {
-    for _ in 0..1000 {
-        b.tick();
-        if b.is_idle() && b.net_mut().queue.is_empty() {
-            return;
-        }
-    }
-    panic!("page did not settle");
+fn settle_slow(b: &mut Browser<SlowNet>) {
+    settle_until(b, |b| b.net_mut().queue.is_empty());
 }
 
 /// A page cut short at the default budget, with an image and a stylesheet in its body, and
@@ -510,7 +490,7 @@ fn late_subresources_do_not_shrink_the_cut() {
         ] {
             let mut b = slow(late);
             b.load(&url);
-            settle(&mut b);
+            settle_slow(&mut b);
             shown.push(shown_bytes(&b).expect("cut"));
         }
         assert!(shown.iter().all(|&s| s == shown[0]), "{head}: {shown:?}");
@@ -522,7 +502,7 @@ fn the_cut_waits_for_subresources_up_to_a_timeout() {
     let url = late_site("late-timeout", true);
     let mut instant = slow(vec![]);
     instant.load(&url);
-    settle(&mut instant);
+    settle_slow(&mut instant);
     let all = shown_bytes(&instant).unwrap();
 
     let mut b = slow(vec![("a.png", u32::MAX)]);
@@ -682,7 +662,7 @@ fn the_reserves_scale_down_with_the_page_heap() {
     let url = late_site("late-s3", false);
     let mut idle = slow_with(config.clone(), vec![]);
     idle.load(&url);
-    settle(&mut idle);
+    settle_slow(&mut idle);
     let all = shown_bytes(&idle).expect("cut");
     let mut b = slow_with(config, vec![("a.png", u32::MAX), ("b.css", u32::MAX)]);
     b.load(&url);
@@ -1124,7 +1104,7 @@ fn held_pair(heap: usize) -> (usize, Vec<(u32, u32)>) {
     config.limits.dom_nodes = 30;
     let mut b = slow_with(config, vec![("a.png", 2), ("b.png", 2), ("b.css", 5)]);
     b.load(&url);
-    settle(&mut b);
+    settle_slow(&mut b);
     let doc = b.engine.doc_mut();
     let sizes = (doc.tree().iter())
         .filter(|(_, n)| {
@@ -1212,7 +1192,7 @@ fn images_held_for_their_batch_do_not_hold_the_first_paint() {
     b.invalidate();
     let mut fb = vec![0u16; W * H];
     assert!(!b.render_raw(&mut fb, W).is_empty());
-    settle(&mut b);
+    settle_slow(&mut b);
     assert_eq!(b.engine.image_counts(), (2, 0));
     assert_eq!(b.engine.held_by_the_engine(), 0);
 }
@@ -1242,7 +1222,7 @@ fn an_image_after_the_batch_closed_is_delivered_at_once() {
     b.tick();
     assert_eq!(b.engine.image_counts(), (1, 0));
     // b.png comes later: not held (nothing waits for it), shown when it arrives.
-    settle(&mut b);
+    settle_slow(&mut b);
     assert_eq!(b.engine.image_counts(), (2, 0));
     assert_eq!(b.engine.held_by_the_engine(), 0);
 }
@@ -1263,7 +1243,7 @@ fn navigating_away_drops_the_held_images() {
     );
     b.load(&next);
     assert_eq!(b.engine.held_by_the_engine(), 0);
-    settle(&mut b);
+    settle_slow(&mut b);
     assert_eq!(b.engine.image_counts(), (1, 0));
     assert_eq!(b.engine.held_by_the_engine(), 0);
 }
@@ -1301,7 +1281,7 @@ fn a_cut_while_images_are_held_keeps_them_held_and_then_shows_them() {
         b.engine.held_by_the_engine() > 0,
         "a.png held through the cut"
     );
-    settle(&mut b);
+    settle_slow(&mut b);
     assert_eq!(b.engine.image_counts().0 + b.engine.image_counts().1, 2);
     assert_eq!(b.engine.held_by_the_engine(), 0);
 }
@@ -1324,7 +1304,7 @@ fn data_images_join_the_batch() {
     // The data: images are in at once, and held until a.png answers.
     assert_eq!(b.engine.image_counts(), (0, 0));
     assert!(b.engine.held_by_the_engine() > 0);
-    settle(&mut b);
+    settle_slow(&mut b);
     assert_eq!(b.engine.image_counts(), (3, 0));
 }
 
@@ -1342,7 +1322,7 @@ fn ten_thousand_data_images_plan_with_bounded_work() {
     FITS.with(|f| f.set(0));
     let mut b = slow_with(Config::default(), vec![]);
     b.load(&url);
-    settle(&mut b);
+    settle_slow(&mut b);
     // As many as the parse kept (it stops at the budget), each shown or grey.
     let doc = b.engine.doc_mut();
     let imgs = (doc.tree().iter())

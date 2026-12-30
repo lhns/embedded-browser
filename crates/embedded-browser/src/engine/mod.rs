@@ -215,9 +215,16 @@ enum Pending {
     Resource(String, Box<dyn NetHandler>, u64),
 }
 
-/// An image held for the batch: its URL, handler, response, the holder's claim on its bytes
-/// and the order it was requested in.
-type Held = (String, Box<dyn NetHandler>, Response, measured::Guard, u64);
+/// An image held for the batch.
+struct Held {
+    url: String,
+    handler: Box<dyn NetHandler>,
+    response: Response,
+    /// The holder's claim on the body's bytes.
+    guard: measured::Guard,
+    /// The order it was requested in.
+    order: u64,
+}
 
 /// A rectangle in page coordinates (CSS px), half-open.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -512,7 +519,8 @@ impl Engine {
         let est = if self.cut.as_ref().is_some_and(|c| !c.styled) {
             self.ledger
         } else {
-            self.rules + self.images + self.js.dom.laid + self.js.dom.charge()
+            // `made` less the meter: the model reads the meter's bytes itself.
+            self.made() - self.meter.used()
         };
         crate::scenario_tests::model::refresh(self.doc.as_ref(), est, self.measured.outside());
     }

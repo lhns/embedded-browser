@@ -2,6 +2,11 @@
 //! and WebP decodes over the pixel cap or the ledger (roadmap `eng-image-png-gif-scaled`,
 //! ADR 0031). It holds the output and one row of sums, never the source image.
 
+/// The output size of `width` x `height` at 1/`div`, rounded up (as JPEG's DCT scaling does).
+pub(crate) fn scaled(width: u32, height: u32, div: u32) -> (u32, u32) {
+    (width.div_ceil(div), height.div_ceil(div))
+}
+
 /// Shrinks a `width` x `height` RGBA8 image by `div` on both axes, rounding the output size up
 /// as JPEG's DCT scaling does: each output pixel averages a `div` x `div` cell (fewer pixels at
 /// the right and bottom edges). Colours are weighted by alpha, so transparent pixels do not
@@ -21,7 +26,8 @@ impl Shrink {
     /// Allocates the output and the sums, or fails without aborting when the heap cannot give
     /// them (the caller shows the placeholder).
     pub fn new(width: u32, height: u32, div: u32) -> Result<Self, String> {
-        let (ow, oh) = (width.div_ceil(div) as usize, height.div_ceil(div) as usize);
+        let (ow, oh) = scaled(width, height, div);
+        let (ow, oh) = (ow as usize, oh as usize);
         let no_memory = |_| format!("no memory for {ow} x {oh} pixels");
         let mut out = Vec::new();
         // Exact: Blitz holds the buffer for the page's life.
@@ -45,10 +51,7 @@ impl Shrink {
 
     /// The output size.
     pub fn size(&self) -> (u32, u32) {
-        (
-            self.width.div_ceil(self.div) as u32,
-            self.height.div_ceil(self.div) as u32,
-        )
+        scaled(self.width as u32, self.height as u32, self.div as u32)
     }
 
     /// Adds the next source row, whose pixel `x` is `pixel(x)`. Rows past the height are

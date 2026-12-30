@@ -1230,10 +1230,9 @@ impl TextCosts {
     }
 }
 
-/// The DOM in document order, counting the text terms: `f` gets each node and the counts up to
-/// and including it, and returns whether to go on. Returns the counts.
-fn walk(doc: &BaseDocument, f: impl FnMut(&Node, &PageCounts) -> bool) -> PageCounts {
-    walk_text(doc, None, None, f).0
+/// The DOM in document order, counting the text terms. Returns the counts.
+fn walk(doc: &BaseDocument) -> PageCounts {
+    walk_text(doc, None, None).0
 }
 
 /// `walk`, stopping before `before` if given, recording the text terms after each node into
@@ -1243,14 +1242,13 @@ pub(super) fn walk_text(
     doc: &BaseDocument,
     before: Option<NodeId>,
     record: Option<&mut Vec<u32>>,
-    f: impl FnMut(&Node, &PageCounts) -> bool,
 ) -> (PageCounts, Blocks, At) {
     // A page whose nodes never had shadow state walks without a single shadow check (the cut
     // runs this walk over every node, several times per load).
     if has_shadow_state(doc) {
-        walk_in::<true, true>(doc, before, record, f)
+        walk_in::<true, true>(doc, before, record, |_, _| true)
     } else {
-        walk_in::<false, true>(doc, before, record, f)
+        walk_in::<false, true>(doc, before, record, |_, _| true)
     }
 }
 
@@ -1390,13 +1388,13 @@ pub(super) fn ua_hidden(node: &Node) -> bool {
 
 /// Bound on the laid-out page, from the styled tree (rules and images excluded).
 pub(crate) fn layout_cost(doc: &BaseDocument) -> usize {
-    cost_of(&walk(doc, |_, _| true))
+    cost_of(&walk(doc))
 }
 
 /// `layout_cost`, and the text terms along the walk for `find_cut` and `last_block`.
 pub(crate) fn layout_text(doc: &BaseDocument) -> (usize, TextCosts) {
     let mut r = Vec::with_capacity(doc.tree().len() + 1);
-    let (c, blocks, _) = walk_text(doc, None, Some(&mut r), |_, _| true);
+    let (c, blocks, _) = walk_text(doc, None, Some(&mut r));
     let glyphs = c.glyphs > 0;
     let fonts = blocks.font_glyphs();
     (
@@ -1411,7 +1409,7 @@ pub(crate) fn layout_text(doc: &BaseDocument) -> (usize, TextCosts) {
 
 #[cfg(feature = "alloc-tag")]
 pub(crate) fn page_counts(doc: &BaseDocument) -> PageCounts {
-    let mut c = walk(doc, |_, _| true);
+    let mut c = walk(doc);
     // Anonymous blocks hold text layouts too, so these come from the whole slab.
     for (_, node) in doc.tree().iter() {
         if let Some(t) = node

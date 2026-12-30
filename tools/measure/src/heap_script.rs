@@ -26,6 +26,9 @@ const BLOCK: usize = 64 << 10;
 thread_local! {
     /// The QuickJS row's collections and run time (ms), for the report.
     static GC: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+    /// Settles that gave up with the page still busy (a polling script never goes idle); the
+    /// page is measured as it stands.
+    static UNSETTLED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Allocates blocks while the meter lets it, at start and at every tick: the script keeps
@@ -175,6 +178,7 @@ fn settle<H: ScriptHost>(b: &mut Browser<FileNet, embedded_browser::NoStore, H>)
             return;
         }
     }
+    UNSETTLED.set(UNSETTLED.get() + 1);
 }
 
 pub fn page(args: &[String]) {
@@ -242,7 +246,7 @@ pub fn page(args: &[String]) {
     let rel = |v: isize| v - base.total;
     println!(
         "page=script-fill{}{} engine_peak={} total_peak={} js_filled={filled} refused={refused} \
-         cut={cut} settled_live={} gcs={} run_ms={}",
+         cut={cut} settled_live={} gcs={} run_ms={} unsettled={}",
         if quickjs { "-quickjs" } else { "" },
         if s3 { "-s3" } else { "" },
         rel(settled.engine_peak),
@@ -250,6 +254,7 @@ pub fn page(args: &[String]) {
         rel(settled.total),
         GC.get().0,
         GC.get().1,
+        UNSETTLED.get(),
     );
 }
 
