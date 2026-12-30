@@ -1082,17 +1082,20 @@ fn release<'js>(ctx: &Ctx<'js>, reader: &Value<'js>) -> Result<()> {
     let Some(c) = held(&r) else {
         return Ok(());
     };
-    // `closed` stays the same promise: a pending one rejects below, a settled one stays.
+    // While the stream is readable, `closed` keeps its identity and rejects below; once the
+    // stream ended, `closed` becomes a new rejected promise (the getter makes it).
     let (rej_closed, readable) = {
         let mut b = r.borrow_mut();
         let Data::Reader(rd) = &mut b.data else {
             return Err(Error::Unknown);
         };
         rd.stream = Value::new_undefined(ctx.clone());
-        (
-            rd.closed.as_ref().map(|(_, _, rej)| rej.clone()),
-            with(&c, |s| s.state == READABLE)?,
-        )
+        let readable = with(&c, |s| s.state == READABLE)?;
+        let closed = match readable {
+            true => rd.closed.clone(),
+            false => rd.closed.take(),
+        };
+        (closed.map(|(_, _, rej)| rej), readable)
     };
     let fresh = Fifo::new(ctx)?;
     let reads = with(&c, |s| {

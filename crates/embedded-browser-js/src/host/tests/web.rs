@@ -371,6 +371,22 @@ fn animation_frame_callbacks_get_the_frame_time() {
 }
 
 #[test]
+fn cancel_animation_frame_still_cancels() {
+    let mut p = Page::open("<p>x</p><script>0</script>");
+    p.run(
+        "const id = requestAnimationFrame(() => console.log('cancelled ran'));
+         cancelAnimationFrame(id);
+         requestAnimationFrame(() => console.log('kept ran'));",
+    );
+    p.advance(20);
+    assert!(
+        p.has("kept ran") && !p.has("cancelled ran"),
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
 fn node_type_constants_exist() {
     let mut p = Page::open("<p>x</p><script>0</script>");
     let got = p.run(

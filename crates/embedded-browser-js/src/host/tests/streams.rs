@@ -358,7 +358,7 @@ fn cancel_on_a_locked_or_invalid_stream_rejects_and_never_throws() {
 }
 
 #[test]
-fn closed_stays_the_same_promise_after_release_lock() {
+fn closed_keeps_its_promise_after_release_only_while_readable() {
     let got = go("let c0;
          const s = new ReadableStream({ start(c) { c0 = c } });
          const r = s.getReader(); const p = r.closed;
@@ -368,8 +368,8 @@ fn closed_stays_the_same_promise_after_release_lock() {
          const done = new ReadableStream({ start(c) { c.close() } });
          const r2 = done.getReader(); const p2 = r2.closed;
          r2.releaseLock();
-         console.log(r2.closed === p2, await p2.then(() => 'resolved', e => e.name));");
-    assert_eq!(got, ["true TypeError", "true resolved"]);
+         console.log(r2.closed === p2, await r2.closed.then(() => 'resolved', e => e.name));");
+    assert_eq!(got, ["true TypeError", "false TypeError"]);
 }
 
 #[test]
