@@ -299,15 +299,6 @@ fn twin<'js>(ctx: &Ctx<'js>, s: &Rc<Shared>, kind: Kind, i: If) -> Result<Value<
     make(ctx, s, kind, i)
 }
 
-/// A WebIDL `unsigned long` index from an argument (missing is 0; negative or past 2^32 wraps,
-/// so it is out of range for any list).
-fn index(v: Option<f64>) -> usize {
-    match v {
-        Some(n) if n.is_finite() => (n.trunc().rem_euclid(4_294_967_296.0)) as usize,
-        _ => 0,
-    }
-}
-
 // ---- the elements and the document ----
 
 /// `style.sheet`, `link.sheet`: null without a sheet; the same object while there is one.
@@ -504,17 +495,18 @@ fn insert_at<'js>(
     append: bool,
 ) -> Result<Value<'js>> {
     let rule = args.string(0)?;
+    // `None` appends: not a sentinel index, which -1 reaches where `usize` is 32 bits.
     let at = match append {
-        true => usize::MAX,
-        false => index(args.number(1)?),
+        true => None,
+        false => Some(args.unsigned_long(1)?.unwrap_or(0) as usize),
     };
     let path = list_path(ctx, owner, list)?;
     let s = shared(ctx)?;
     let r = table::retrying(ctx, || {
         cx(ctx, &s, |cx| {
             let at = match at {
-                usize::MAX => cx.dom.cssom_rule_count(owner, &path).unwrap_or(0),
-                at => at,
+                None => cx.dom.cssom_rule_count(owner, &path).unwrap_or(0),
+                Some(at) => at,
             };
             cx.dom.cssom_insert_rule(owner, &path, &rule, at)
         })
@@ -534,7 +526,7 @@ fn delete_at<'js>(
     list: u64,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let at = index(args.number(0)?);
+    let at = args.unsigned_long(0)?.unwrap_or(0) as usize;
     let path = list_path(ctx, owner, list)?;
     bind::dom(ctx, |cx| cx.dom.cssom_delete_rule(owner, &path, at))?
         .map_err(|e| bind::dom_error(ctx, e))?;
@@ -587,9 +579,9 @@ fn nth<'js>(ctx: &Ctx<'js>, kind: &Kind, i: usize) -> Result<Value<'js>> {
 
 fn list_item<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
     let kind = kind_of(ctx, this)?;
-    match args.number(0)? {
-        Some(n) if n >= 0.0 && n.is_finite() => nth(ctx, &kind, n as usize),
-        _ => null(ctx, this),
+    match args.unsigned_long(0)? {
+        Some(i) => nth(ctx, &kind, i as usize),
+        None => null(ctx, this),
     }
 }
 
@@ -630,9 +622,9 @@ fn media_length<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
 
 fn media_item<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
     let q = media_queries(ctx, this)?;
-    match args.number(0)? {
-        Some(n) if n >= 0.0 && (n as usize) < q.len() => string(ctx, &q[n as usize]),
-        _ => null(ctx, this),
+    match args.unsigned_long(0)?.and_then(|i| q.get(i as usize)) {
+        Some(q) => string(ctx, q),
+        None => null(ctx, this),
     }
 }
 
@@ -888,10 +880,7 @@ fn decl_length<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
 
 fn decl_item<'js>(ctx: &Ctx<'js>, this: &Value<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> {
     let names = names(ctx, this)?;
-    let n = match args.number(0)? {
-        Some(n) if n >= 0.0 && n.is_finite() => names.get(n as usize),
-        _ => None,
-    };
+    let n = args.unsigned_long(0)?.and_then(|i| names.get(i as usize));
     string(ctx, n.map_or("", String::as_str))
 }
 
@@ -1047,7 +1036,7 @@ fn assign_trap<'js>(
     _this: &Value<'js>,
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
-    let (target, key, value, receiver) = (args.get(0), args.get(1), args.get(2), args.get(3));
+    let (key, value, receiver) = (args.get(1), args.get(2), args.get(3));
     if let (Some(name), Some(Kind::Style(..))) = (
         key.as_string().and_then(|k| k.to_string().ok()),
         css_kind(&receiver),
@@ -1073,7 +1062,6 @@ fn assign_trap<'js>(
                 .enumerable(),
         )
         .is_ok();
-    let _ = target;
     Ok(Value::new_bool(ctx.clone(), ok))
 }
 
@@ -1097,15 +1085,8 @@ pub(crate) fn access<'js>(ctx: &Ctx<'js>) -> Result<Object<'js>> {
 /// reads `length` and the indexes).
 pub(crate) fn install(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
     table::install(ctx, &node::proto(ctx, s, If::Document)?, On::CssDoc)?;
-    let iterator: Value = ctx.eval("Array.prototype[Symbol.iterator]")?;
-    let symbol: Object = ctx.globals().get("Symbol")?;
-    let key: Value = symbol.get("iterator")?;
-    let atom = rquickjs::Atom::from_value(ctx.clone(), &key)?;
     for i in [If::CSSRuleList, If::StyleSheetList] {
-        node::proto(ctx, s, i)?.prop(
-            atom.clone(),
-            rquickjs::object::Property::from(iterator.clone()),
-        )?;
+        bind::array_iterator(ctx, &node::proto(ctx, s, i)?)?;
     }
     Ok(())
 }

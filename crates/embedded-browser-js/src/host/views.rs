@@ -4,10 +4,13 @@
 //! They are one exotic class: any property name reaches [`View`]'s `get`/`set`, which is what
 //! `style.opacity = '0.5'` and `dataset.entity` need. QuickJS ends a lookup at an exotic
 //! object, so the views' methods come from a methods object (`bind::Keep`), not a prototype.
+//!
+//! The same file holds `el.attributes` (a `NamedNodeMap` view), the `Attr` objects and
+//! `getComputedStyle`.
 
 use std::cell::{Cell, RefCell};
 
-use embedded_browser::{Dom, HostCx, JsMeter, NodeHandle, NodeKind, Pseudo, StyleCache};
+use embedded_browser::{Dom, DomError, HostCx, JsMeter, NodeHandle, NodeKind, Pseudo, StyleCache};
 use rquickjs::atom::Atom;
 use rquickjs::class::{ClassKind, JsCell, JsClass, Readable, Trace, Tracer};
 use rquickjs::{Class, Constructor, Ctx, Exception, Result, Value};
@@ -116,8 +119,7 @@ impl<'js> JsClass<'js> for View<'js> {
         {
             return Ok(false);
         }
-        set(ctx, node, kind, &atom, value)?;
-        Ok(true)
+        reacting(ctx, || set(ctx, node, kind, &atom, value).map(|()| true))
     }
 
     /// `delete dataset.x` removes `data-x`; `delete style.x` clears the property.
@@ -130,31 +132,32 @@ impl<'js> JsClass<'js> for View<'js> {
         let Some(name) = name_of(&atom)? else {
             return Ok(true);
         };
-        match kind {
-            Kind::Computed => return Err(read_only(ctx)),
-            Kind::Dataset => {
-                let s = shared(ctx)?;
-                let attr = data_name(&name);
-                let w = wc::watch(ctx, &s, Some(node), &attr)?;
-                bind::dom(ctx, |cx| cx.dom.remove_attr(node, &attr))?;
-                wc::changed(ctx, &s, w)?;
-            }
-            Kind::Style => {
-                bind::dom(ctx, |cx| {
-                    cx.dom.remove_style_property(node, &css_name(&name))
-                })?;
-            }
-            // A present item has no deleter: false, a TypeError in strict code.
-            Kind::Attributes => {
-                if let Some(i) = array_index(&name)
-                    && bind::dom(ctx, |cx| i < cx.dom.attr_count(node))?
-                {
-                    return Ok(false);
+        reacting(ctx, || {
+            match kind {
+                Kind::Computed => return Err(read_only(ctx)),
+                Kind::Dataset => {
+                    let s = shared(ctx)?;
+                    let attr = data_name(&name);
+                    let w = wc::watch(ctx, &s, Some(node), &attr)?;
+                    bind::dom(ctx, |cx| cx.dom.remove_attr(node, &attr))?;
+                    wc::changed(ctx, &s, w)?;
                 }
+                Kind::Style => style_write(ctx, &mut |d| {
+                    d.remove_style_property(node, &css_name(&name));
+                    Ok(())
+                })?,
+                // A present item has no deleter: false, a TypeError in strict code.
+                Kind::Attributes => {
+                    if let Some(i) = array_index(&name)
+                        && bind::dom(ctx, |cx| i < cx.dom.attr_count(node))?
+                    {
+                        return Ok(false);
+                    }
+                }
+                Kind::ClassList => {}
             }
-            Kind::ClassList => {}
-        }
-        Ok(true)
+            Ok(true)
+        })
     }
 
     /// `'x' in dataset`: whether `data-x` is there. Nothing is `in` the other views.
@@ -377,15 +380,19 @@ fn set<'js>(
     let v = table::nullish_string(value)?;
     match kind {
         Kind::Style if name == "cssText" => {
-            mutate(ctx, &s, &mut |d| {
-                d.set_attr(node, "style", &v).map(|_| None)
-            })?;
+            // The attribute itself: the reaction sees it.
+            let w = wc::watch(ctx, &s, Some(node), "style")?;
+            style_write(ctx, &mut |d| d.set_attr(node, "style", &v))?;
+            wc::changed(ctx, &s, w)?;
         }
         Kind::Style => {
             let css = css_name(&name);
-            bind::dom(ctx, |cx| match v.is_empty() {
-                true => cx.dom.remove_style_property(node, &css),
-                false => cx.dom.set_style_property(node, &css, &v),
+            style_write(ctx, &mut |d| {
+                match v.is_empty() {
+                    true => d.remove_style_property(node, &css),
+                    false => d.set_style_property(node, &css, &v),
+                }
+                Ok(())
             })?;
         }
         Kind::Dataset => {
@@ -404,6 +411,26 @@ fn set<'js>(
         Kind::ClassList | Kind::Attributes | Kind::Computed => {}
     }
     Ok(())
+}
+
+/// A change to the inline style through the property API, run through `mutate` like any attribute
+/// write (the style setters cannot report a refused budget, so nothing is retried). No custom-element reaction: the core keeps these declarations apart from the `style`
+/// attribute until it is read as text, so `attributeChangedCallback` could only see a stale value.
+pub(crate) fn style_write(
+    ctx: &Ctx,
+    f: &mut dyn FnMut(&mut dyn Dom) -> std::result::Result<(), DomError>,
+) -> Result<()> {
+    let s = shared(ctx)?;
+    mutate(ctx, &s, &mut |d| f(d).map(|()| None))?;
+    Ok(())
+}
+
+/// Runs a write of a view like a bound call: the reactions and the observers' records follow
+/// it, as the trampolines do (the exotic hooks bypass them).
+fn reacting<'js>(ctx: &Ctx<'js>, f: impl FnOnce() -> Result<bool>) -> Result<bool> {
+    let mark = wc::mark();
+    let r = f().map(|b| Value::new_bool(ctx.clone(), b));
+    wc::reactions(ctx, mark, r).map(|v| v.as_bool().unwrap_or(false))
 }
 
 /// The view of `kind` for the element `this`, made on first use and kept on its wrapper.
@@ -854,9 +881,7 @@ pub(crate) fn computed_item_method<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let c = Class::<View>::from_value(this)?;
-    // WebIDL `unsigned long`: NaN, undefined and non-numbers are 0, the rest wraps modulo 2^32.
-    let n = args.number(0)?.filter(|n| n.is_finite()).unwrap_or(0.0);
-    let i = (n.trunc().rem_euclid(4_294_967_296.0)) as usize;
+    let i = args.unsigned_long(0)?.unwrap_or(0) as usize;
     let v = computed_item(ctx, &c.borrow(), i)?;
     // Past the end the method gives `""` (an indexed read gives `undefined`).
     match v.is_undefined() {
@@ -966,7 +991,13 @@ fn class_op<'js>(
             }
         }
     }
-    if cl.len() != before {
+    // DOM "update steps" (run by `add` and `remove` even when nothing changed, and by a
+    // `toggle` that changed the set): nothing is written when the element has no `class`
+    // attribute and the set is empty; otherwise the attribute becomes the serialised set.
+    let rewrite = cl.len() != before
+        || (matches!(op, Op::Add | Op::Remove)
+            && bind::dom(ctx, |cx| cx.dom.attr(n, "class").is_some())?);
+    if rewrite {
         let s = shared(ctx)?;
         let v = cl.join(" ");
         let w = wc::watch(ctx, &s, Some(n), "class")?;
@@ -990,15 +1021,13 @@ pub(crate) fn attrs_item<'js>(
 ) -> Result<Value<'js>> {
     let node = view_node(this)?;
     // WebIDL: the index is required, an `unsigned long`.
-    let Some(n) = args.number(0)? else {
+    let Some(i) = args.unsigned_long(0)? else {
         return Err(Exception::throw_type(
             ctx,
             "1 argument required, but only 0 present",
         ));
     };
-    let n = if n.is_finite() { n } else { 0.0 };
-    let i = (n.trunc().rem_euclid(4_294_967_296.0)) as usize;
-    match bind::dom(ctx, |cx| cx.dom.attr_at(node, i))? {
+    match bind::dom(ctx, |cx| cx.dom.attr_at(node, i as usize))? {
         Some((n, v)) => attr_object(ctx, node, &n, &v),
         None => Ok(Value::new_null(ctx.clone())),
     }
@@ -1057,9 +1086,12 @@ pub(crate) fn style_set_property<'js>(
     if v.len() > MAX_STYLE_VALUE {
         return undefined(ctx);
     }
-    bind::dom(ctx, |cx| match v.is_empty() {
-        true => cx.dom.remove_style_property(node, &name),
-        false => cx.dom.set_style_property(node, &name, &v),
+    style_write(ctx, &mut |d| {
+        match v.is_empty() {
+            true => d.remove_style_property(node, &name),
+            false => d.set_style_property(node, &name, &v),
+        }
+        Ok(())
     })?;
     undefined(ctx)
 }
@@ -1096,10 +1128,11 @@ pub(crate) fn style_remove_property<'js>(
     let Some(name) = style_name(&args.string(0)?) else {
         return string(ctx, "");
     };
-    let old = bind::dom(ctx, |cx| {
-        let old = cx.dom.style_property(node, &name).unwrap_or_default();
-        cx.dom.remove_style_property(node, &name);
-        old
+    let mut old = String::new();
+    style_write(ctx, &mut |d| {
+        old = d.style_property(node, &name).unwrap_or_default();
+        d.remove_style_property(node, &name);
+        Ok(())
     })?;
     string(ctx, &old)
 }

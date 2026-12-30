@@ -235,8 +235,8 @@ unloaded; they are real now too (below).
   `HTMLAnchorElement` `href`, `target` and `rel`. `element.attributes` is a live
   `NamedNodeMap` (one per element: `length`, canonical indexes, `item`, `getNamedItem`,
   iterable, read-only: writes to `length` and the indexes are ignored, also in strict code,
-  as the engine's set hook gets no strictness flag; an `Attr` is a plain object of a kept
-  prototype, new on each read, with `name` (qualified, so `xlink:href` is not `href`),
+  as the engine's set hook gets no strictness flag; an `Attr` is the host class `AttrNode`
+  (it holds its owner element and name), new on each read, with `name` (qualified, so `xlink:href` is not `href`),
   `localName`, `prefix`, `namespaceURI`, `specified`, `ownerElement`, and a live
   `value`/`nodeValue`: writes go to the attribute while it is on the element), since React 19 empties `<html>` and `<body>` with
   `for (a = el.attributes; a.length;) el.removeAttributeNode(a[0])` (a snapshot never

@@ -64,7 +64,7 @@ const OBSERVER_BYTES: usize = 2 * std::mem::size_of::<Observer>();
 const RECORD_BYTES: usize = 2 * std::mem::size_of::<Queued>() + 64 + 10 * 16;
 const NODE_REF_BYTES: usize = 16;
 /// The ids of mutation observers have this bit, so a layout observer's is not taken for one.
-const ID_BIT: u32 = 1 << 31;
+pub(crate) const ID_BIT: u32 = 1 << 31;
 
 thread_local! {
     /// Pages on this thread with a registration: with none, [`checkpoint`] is one load.
@@ -89,6 +89,8 @@ pub(crate) struct Mutations {
     charged: usize,
     delivered: u64,
     dropped: u64,
+    /// Records of the batch the running [`drain`] took from the core, for [`drain_failed`].
+    taken: u64,
 }
 
 struct Observer {
@@ -180,7 +182,7 @@ pub(crate) fn new_mutation<'js>(
 
 /// The observer's id, a TypeError for anything else.
 fn id_of<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<u32> {
-    let (_, id) = observe::data_of(ctx, this)?;
+    let (_, id) = observe::any_data_of(ctx, this)?;
     match id & ID_BIT != 0 {
         true => Ok(id),
         false => Err(Exception::throw_type(ctx, "not a MutationObserver")),
@@ -593,7 +595,7 @@ fn checkpoint_slow<'js>(ctx: &Ctx<'js>, r: Result<Value<'js>>) -> Result<Value<'
         if matches!(e, Error::Exception) {
             let _ = ctx.catch();
         }
-        lost(&s);
+        drain_failed(&s);
     }
     match pending {
         Some(e) => Err(ctx.throw(e)),
@@ -605,15 +607,21 @@ fn checkpoint_slow<'js>(ctx: &Ctx<'js>, r: Result<Value<'js>>) -> Result<Value<'
 pub(crate) fn settle(ctx: &Ctx, s: &Rc<Shared>) {
     if ACTIVE.with(Cell::get) > 0 && drain(ctx, s).is_err() {
         super::report(ctx, s);
-        lost(s);
+        drain_failed(s);
     }
 }
 
-/// A batch of records that could not be made (out of memory): counted, and logged once.
-fn lost(s: &Shared) {
+/// A failed [`drain`]: the records it had taken from the core are lost.
+fn drain_failed(s: &Shared) {
+    let taken = std::mem::take(&mut s.mutations.borrow_mut().taken);
+    lost(s, taken);
+}
+
+/// `count` records that could not be made or delivered (out of memory): counted, and logged once.
+fn lost(s: &Shared, count: u64) {
     let first = {
         let mut m = s.mutations.borrow_mut();
-        m.dropped += 1;
+        m.dropped += count;
         !std::mem::replace(&mut m.flooded, true)
     };
     if first {
@@ -636,6 +644,7 @@ pub(crate) fn drain(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
         return Err(Error::Allocation);
     }
     let batch = bind::cx(ctx, s, |cx| cx.dom.take_mutations())?;
+    s.mutations.borrow_mut().taken = batch.records.len() as u64;
     if batch.dropped > 0 {
         let first = {
             let mut m = s.mutations.borrow_mut();
@@ -978,16 +987,39 @@ fn deliver(ctx: &Ctx) -> Result<()> {
         let Some(this) = this else {
             continue;
         };
-        let this = this.restore(ctx)?;
-        let Ok(w) = Wrapper::from_value(&this) else {
-            continue;
+        let count = queue.len() as u64;
+        // The queue is taken: a failure here loses its records, but not the other observers'.
+        let made = (|| -> Result<Option<(Value, Function, Value)>> {
+            #[cfg(test)]
+            if FAIL_DELIVER.with(|f| f.replace(false)) {
+                return Err(Error::Allocation);
+            }
+            let this = this.restore(ctx)?;
+            let Ok(w) = Wrapper::from_value(&this) else {
+                return Ok(None);
+            };
+            let Some(f) = table::prop(&events::data(ctx, &w)?, "c")?.into_function() else {
+                return Ok(None);
+            };
+            Ok(Some((this, f, records_array(ctx, queue)?)))
+        })();
+        let (this, f, records) = match made {
+            Ok(Some(call)) => call,
+            Ok(None) => continue,
+            Err(e) => {
+                if matches!(e, Error::Exception) {
+                    let _ = ctx.catch();
+                }
+                lost(&s, count);
+                retire(&s, id);
+                if s.out_of_memory.get() || s.past_deadline() {
+                    abandon(&s);
+                    return Ok(());
+                }
+                continue;
+            }
         };
-        let f = table::prop(&events::data(ctx, &w)?, "c")?;
-        let Some(f) = f.as_function() else {
-            continue;
-        };
-        s.mutations.borrow_mut().delivered += queue.len() as u64;
-        let records = records_array(ctx, queue)?;
+        s.mutations.borrow_mut().delivered += count;
         let r: Result<Value> = f.call((This(this.clone()), records, this));
         retire(&s, id);
         if r.is_err() {
@@ -1103,6 +1135,13 @@ pub(crate) fn active() -> u32 {
 #[cfg(test)]
 thread_local! {
     static FAIL_DRAIN: Cell<bool> = const { Cell::new(false) };
+    static FAIL_DELIVER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Makes the next observer's delivery fail as if out of memory (tests).
+#[cfg(test)]
+pub(crate) fn fail_next_delivery() {
+    FAIL_DELIVER.with(|f| f.set(true));
 }
 
 /// Makes the next drain fail as if out of memory (tests).

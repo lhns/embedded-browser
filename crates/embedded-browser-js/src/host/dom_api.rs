@@ -704,10 +704,15 @@ pub(crate) fn remove_attribute<'js>(
     let name = args.string(0)?;
     let name =
         bind::on_node(ctx, this, |d, n| super::document::attr_key(d, n, &name))?.unwrap_or(name);
-    let w = wc::watch_this(ctx, this, &name)?;
-    bind::on_node_mut(ctx, this, |d, n| d.remove_attr(n, &name))?;
-    wc::changed_this(ctx, w)?;
+    remove_watched(ctx, this, &name)?;
     undefined(ctx)
+}
+
+/// Removes attribute `name` (as stored) of the element `this`, with its custom-element reaction.
+fn remove_watched(ctx: &Ctx, this: &Value, name: &str) -> Result<()> {
+    let w = wc::watch_this(ctx, this, name)?;
+    bind::on_node_mut(ctx, this, |d, n| d.remove_attr(n, name))?;
+    wc::changed_this(ctx, w)
 }
 
 /// `removeAttributeNode(attr)`: removes the attribute `attr` stands for, by its qualified name
@@ -734,9 +739,7 @@ pub(crate) fn remove_attribute_node<'js>(
             "the attribute is not on this element",
         ));
     }
-    let w = wc::watch_this(ctx, this, &name)?;
-    bind::on_node_mut(ctx, this, |d, n| d.remove_attr(n, &name))?;
-    wc::changed_this(ctx, w)?;
+    remove_watched(ctx, this, &name)?;
     Ok(attr)
 }
 
@@ -996,9 +999,9 @@ pub(crate) fn list_item<'js>(
     let Some(a) = this.as_array() else {
         return Err(Exception::throw_type(ctx, "Illegal invocation"));
     };
-    let i = args.get(0).as_number().unwrap_or(0.0);
-    if i >= 0.0 && (i as usize) < a.len() {
-        return table::item(a, i as usize);
+    let i = args.unsigned_long(0)?.unwrap_or(0) as usize;
+    if i < a.len() {
+        return table::item(a, i);
     }
     Ok(Value::new_null(ctx.clone()))
 }

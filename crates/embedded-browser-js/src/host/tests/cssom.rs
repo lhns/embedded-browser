@@ -758,3 +758,23 @@ fn holding_the_rules_of_a_big_sheet_is_charged_and_the_page_lives() {
     let lines = p.run("console.log(document.getElementById('p').textContent)");
     assert_eq!(lines, ["x"], "{:?}", p.lines());
 }
+
+#[test]
+fn insert_rule_indexes_wrap_modulo_2_32_and_never_append() {
+    // -1 and 4294967295 are both 2^32 - 1: out of range, not "append" (where usize is 32 bits
+    // they once were; this passes on a 64-bit host before the fix too).
+    let mut p = open("<style id=s>p { color: red }</style>");
+    let lines = p.run(
+        "const sh = document.getElementById('s').sheet;
+         const t = f => { try { f(); return 'ok'; } catch (e) { return e.name; } };
+         console.log(t(() => sh.insertRule('p { }', -1)), t(() => sh.insertRule('p { }', 4294967295)),
+                     t(() => sh.insertRule('p { }', 4294967296)), sh.cssRules.length,
+                     sh.cssRules.item(NaN) !== null, sh.cssRules.item(4294967296) !== null);",
+    );
+    assert_eq!(
+        lines,
+        ["IndexSizeError IndexSizeError ok 2 true true"],
+        "{:?}",
+        p.lines()
+    );
+}

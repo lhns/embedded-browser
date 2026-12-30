@@ -398,6 +398,11 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
+    /// Whether the current entry's time is up (everything further would be interrupted).
+    pub(crate) fn past_deadline(&self) -> bool {
+        self.deadline.get().is_some_and(|d| Instant::now() > d)
+    }
+
     /// The core's context, for the length of `f`. Only inside an entry (always, since JS
     /// runs nowhere else); outside, `None`.
     pub(crate) fn with_cx<R>(&self, f: impl FnOnce(&mut HostCx) -> R) -> Option<R> {

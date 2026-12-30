@@ -949,3 +949,88 @@ fn an_observer_nothing_references_is_dropped_from_the_list_with_its_charge() {
     let (held, _) = charges(&mut p);
     assert_eq!(held, 0, "{:?}", p.lines());
 }
+
+#[test]
+fn a_view_write_is_recorded_before_the_node_leaves() {
+    // `style`, `dataset` and `classList` are exotic objects: their writes must reach the
+    // observers like any other attribute write, even when the node is removed right after.
+    for write in [
+        "c.style.color = 'red'",
+        "c.style.cssText = 'color: red'",
+        "c.dataset.x = '1'",
+        "c.classList.value = 'k'",
+    ] {
+        let got = seen(
+            "{ attributes: true, subtree: true }",
+            &format!("const c = $('c'); {write}; c.remove();"),
+        );
+        assert!(got.starts_with("A c "), "{write}: {got}");
+    }
+    let got = seen(
+        "{ attributes: true, subtree: true }",
+        "const c = $('c'); c.dataset.x = '1'; delete c.dataset.x; c.remove();",
+    );
+    assert_eq!(got.matches("A c data-x").count(), 2, "{got}");
+}
+
+#[test]
+fn a_view_write_in_a_promise_job_is_delivered_in_the_same_entry() {
+    let mut p = page();
+    let got = p.run(
+        "new MutationObserver(rs => console.log('got ' + rs.length)).observe($('c'), { attributes: true });
+         Promise.resolve().then(() => { $('c').style.color = 'red'; });",
+    );
+    assert_eq!(got, ["got 1"], "{:?}", p.lines());
+}
+
+#[test]
+fn a_failed_delivery_loses_its_records_but_not_the_other_observers() {
+    let mut p = page();
+    p.run(
+        "globalThis.o1 = new MutationObserver(() => console.log('first'));
+         globalThis.o2 = new MutationObserver(() => console.log('second'));
+         o1.observe($('a'), { childList: true }); o2.observe($('a'), { childList: true });",
+    );
+    super::super::mutation::fail_next_delivery();
+    let got = p.run("$('a').appendChild(el('x'));");
+    assert_eq!(got, ["second"], "{:?}", p.lines());
+    assert!(p.has("records lost"), "{:?}", p.lines());
+    // The page's observers still work.
+    let got = p.run("$('a').appendChild(el('y'));");
+    assert_eq!(got, ["first", "second"], "{:?}", p.lines());
+}
+
+#[test]
+fn a_mutation_observer_is_not_a_layout_observer() {
+    let mut p = page();
+    let got = p.run(
+        "try { IntersectionObserver.prototype.observe.call(new MutationObserver(() => {}), $('a')); console.log('no throw'); }
+         catch (e) { console.log(e.name); }",
+    );
+    assert_eq!(got, ["TypeError"], "{:?}", p.lines());
+}
+
+#[test]
+fn a_failed_delivery_counts_every_record_it_loses() {
+    let mut p = page();
+    p.run(
+        "globalThis.o = new MutationObserver(rs => console.log('got ' + rs.length));
+         o.observe($('a'), { childList: true });",
+    );
+    super::super::mutation::fail_next_delivery();
+    let got = p.run(
+        "$('a').appendChild(el('x')); $('a').appendChild(el('y')); $('a').appendChild(el('z'));",
+    );
+    assert!(got.is_empty(), "{got:?}");
+    let page = p.b.host().page.as_ref().unwrap();
+    assert!(
+        page.shared
+            .mutations
+            .borrow()
+            .summary()
+            .ends_with("records dropped 3")
+    );
+    // The observer is still registered and nothing is left queued.
+    let got = p.run("$('a').appendChild(el('w'));");
+    assert_eq!(got, ["got 1"], "{:?}", p.lines());
+}

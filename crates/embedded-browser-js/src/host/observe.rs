@@ -286,8 +286,17 @@ fn margin_text(m: &[Len; 4]) -> String {
 
 // ---- methods ----
 
-/// The observer's data and id, from `this`.
-pub(crate) fn data_of<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<(Object<'js>, u32)> {
+/// The observer's data and id, from `this`: a layout observer (not a `MutationObserver`).
+fn data_of<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<(Object<'js>, u32)> {
+    let (data, id) = any_data_of(ctx, this)?;
+    match id & super::mutation::ID_BIT == 0 {
+        true => Ok((data, id)),
+        false => Err(Exception::throw_type(ctx, "not an observer")),
+    }
+}
+
+/// [`data_of`] for either kind of observer.
+pub(crate) fn any_data_of<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<(Object<'js>, u32)> {
     let not = || Exception::throw_type(ctx, "not an observer");
     let w = Wrapper::from_value(this).map_err(|_| not())?;
     let data = events::data(ctx, &w)?;
@@ -619,7 +628,7 @@ pub(crate) fn deliver(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
         }
     }
     let view = bind::dom(ctx, |cx| cx.dom.viewport())?.unwrap_or_default();
-    let now = super::window::perf_now(ctx)?;
+    let now = super::perf::perf_now(ctx)?;
     let mut batches: Vec<(u32, Array)> = Vec::new();
     for (r, target) in work {
         let e = entry(ctx, s, &r, target.restore(ctx)?, view, now)?;

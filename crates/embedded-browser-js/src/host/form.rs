@@ -1,6 +1,6 @@
-//! `form.submit()` and `form.requestSubmit()`. Interactive constraint validation is not
-//! modelled (`checkValidity` is a stub that says true), so `requestSubmit` never stops on an
-//! invalid control.
+//! `form.submit()`, `form.requestSubmit()` and `el.click()` (with `is_disabled`). Interactive
+//! constraint validation is not modelled (`checkValidity` is a stub that says true), so
+//! `requestSubmit` never stops on an invalid control.
 //! <https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-algorithm>
 
 use std::rc::Rc;

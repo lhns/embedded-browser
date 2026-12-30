@@ -802,6 +802,26 @@ mod review {
     }
 
     #[test]
+    fn css_text_reaches_attribute_changed_callback() {
+        let (_, lines) = run("<script>
+          class S extends HTMLElement { static get observedAttributes() { return ['style']; }
+            attributeChangedCallback(n, o, v) { console.log('cb', n, o, v); } }
+          customElements.define('x-s', S);
+          const e = document.createElement('x-s'); document.body.appendChild(e);
+          e.style.cssText = 'height: 2px';
+          e.style.cssText = 'width: 1px';
+        </script>");
+        // Writes of single properties do not react: the attribute is stale until read as text.
+        assert_eq!(
+            lines,
+            [
+                "cb style null height: 2px",
+                "cb style height: 2px width: 1px"
+            ]
+        );
+    }
+
+    #[test]
     fn a_name_with_a_dot_upgrades_only_its_own_elements() {
         let (_, lines) = run("<x-a class=b></x-a><script>
           customElements.define('x-a.b', class extends HTMLElement { constructor() { super(); console.log('ctor', this.localName); } });
