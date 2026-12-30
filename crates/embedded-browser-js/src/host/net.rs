@@ -615,6 +615,13 @@ pub(crate) fn settled<'js>(ctx: &Ctx<'js>, r: Result<Value<'js>>) -> Result<Valu
     Ok(p.into_value())
 }
 
+/// A promise already rejected with `e`.
+pub(crate) fn rejected<'js>(ctx: &Ctx<'js>, e: Value<'js>) -> Result<Value<'js>> {
+    let (p, _, rej) = Promise::new(ctx)?;
+    call(ctx, &rej, undefined(ctx)?, &[e])?;
+    Ok(p.into_value())
+}
+
 /// A JS `ArrayBuffer` with a copy of `bytes`.
 pub(crate) fn buffer<'js>(ctx: &Ctx<'js>, bytes: &[u8]) -> Result<Value<'js>> {
     Ok(ArrayBuffer::new_copy(ctx.clone(), bytes)?.into_value())

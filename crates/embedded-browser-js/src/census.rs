@@ -73,7 +73,14 @@ impl CodeCensus {
         let h = self.func_count * self.header_size;
         let hdr = |n: i64| n * self.atom_header_size;
         format!(
-            "func_count={} func_loaded={} header_size={} header_bytes={h} closure_vars={}              closure_var_bytes={} vardefs={} vardef_bytes={} cpool_slots={} cpool_bytes={}              cpool_strs={} cpool_str_bytes={} cpool_templates={} cpool_template_bytes={} code_bytes={} pc2line_bytes={} source_bytes={}              body_bytes={} body_peak={} blobs={} blob_atom_entries={} blob_table_bytes={}              atom_table_bytes={} atoms_builtin={} atoms_builtin_bytes={} atoms_code={}              atoms_code_header_bytes={} atoms_code_char_bytes={} atoms_other={}              atoms_other_header_bytes={} atoms_other_char_bytes={} marks_failed={}",
+            "\
+            func_count={} func_loaded={} header_size={} header_bytes={h} closure_vars={} \
+            closure_var_bytes={} vardefs={} vardef_bytes={} cpool_slots={} cpool_bytes={} \
+            cpool_strs={} cpool_str_bytes={} cpool_templates={} cpool_template_bytes={} code_bytes={} pc2line_bytes={} source_bytes={} \
+            body_bytes={} body_peak={} blobs={} blob_atom_entries={} blob_table_bytes={} \
+            atom_table_bytes={} atoms_builtin={} atoms_builtin_bytes={} atoms_code={} \
+            atoms_code_header_bytes={} atoms_code_char_bytes={} atoms_other={} \
+            atoms_other_header_bytes={} atoms_other_char_bytes={} marks_failed={}",
             self.func_count,
             self.func_loaded,
             self.header_size,

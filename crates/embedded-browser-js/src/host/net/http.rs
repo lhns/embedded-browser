@@ -12,7 +12,7 @@ use super::pairs::{self, Kind};
 use super::readable;
 use super::{
     Data, Inbound, Native, Pending, Proto, What, buffer, bytes_of, call, error_value, fire, make,
-    me, null, resolve, settled, undefined,
+    me, null, rejected, resolve, settled, undefined,
 };
 
 /// A response body, counted in the JS heap's meter while it lives (it is kept as bytes, outside
@@ -293,7 +293,7 @@ fn start_fetch<'js>(ctx: &Ctx<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> 
             me!(ctx, &p.signal, Signal(sig));
             sig.reason.clone()
         };
-        return reject_with(ctx, reason);
+        return rejected(ctx, reason);
     }
     let url: String = resolve(ctx, &s, &p.url)?.into();
     let request = request_of(p, url);
@@ -320,12 +320,6 @@ fn start_fetch<'js>(ctx: &Ctx<'js>, args: &Argv<'_, 'js>) -> Result<Value<'js>> 
             call(ctx, &rej, undefined(ctx)?, &[err])?;
         }
     }
-    Ok(promise.into_value())
-}
-
-fn reject_with<'js>(ctx: &Ctx<'js>, err: Value<'js>) -> Result<Value<'js>> {
-    let (promise, _, rej) = Promise::new(ctx)?;
-    call(ctx, &rej, undefined(ctx)?, &[err])?;
     Ok(promise.into_value())
 }
 

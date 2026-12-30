@@ -19,7 +19,7 @@ use rquickjs::{Array, Class, Ctx, Error, Exception, Function, Object, Promise, R
 
 use super::super::bind::{Keep, On, kept};
 use super::super::table::{Argv, Member, Read, call_fn, item, prop, put, put_item, to_string};
-use super::{Data, Native, Proto, Tag, call, expect, make, shared, undefined};
+use super::{Data, Native, Proto, Tag, call, expect, make, rejected, shared, undefined};
 
 const READABLE: u8 = 0;
 const CLOSED: u8 = 1;
@@ -266,12 +266,6 @@ fn resolved<'js>(ctx: &Ctx<'js>, v: Value<'js>) -> Result<Value<'js>> {
     super::settled(ctx, Ok(v))
 }
 
-fn rejected<'js>(ctx: &Ctx<'js>, e: Value<'js>) -> Result<Value<'js>> {
-    let (p, _, rej) = Promise::new(ctx)?;
-    call(ctx, &rej, undefined(ctx)?, &[e])?;
-    Ok(p.into_value())
-}
-
 fn result<'js>(ctx: &Ctx<'js>, value: Value<'js>, done: bool) -> Result<Value<'js>> {
     let o = Object::new(ctx.clone())?;
     put(&o, "value", value)?;
@@ -368,48 +362,51 @@ fn settle_closed<'js>(ctx: &Ctx<'js>, c: &Cell<'js>, err: Option<Value<'js>>) ->
     Ok(())
 }
 
-fn finish_close<'js>(ctx: &Ctx<'js>, c: &Cell<'js>) -> Result<()> {
+/// Ends a readable stream: closed (`Ok`: waiting reads see `done`) or errored with the value
+/// (they reject). Drops the queue and settles `closed`.
+fn end<'js>(ctx: &Ctx<'js>, c: &Cell<'js>, how: std::result::Result<(), Value<'js>>) -> Result<()> {
     if with(c, |s| s.state != READABLE)? {
         return Ok(());
     }
     let (q, r) = (Fifo::new(ctx)?, Fifo::new(ctx)?);
     let reads = with(c, |s| {
-        s.state = CLOSED;
+        match &how {
+            Ok(()) => s.state = CLOSED,
+            Err(e) => {
+                s.state = ERRORED;
+                s.error = e.clone();
+            }
+        }
         s.total = 0.0;
         s.queue = q;
         std::mem::replace(&mut s.reads, r)
     })?;
     release_body(c)?;
-    for (res, _) in pairs(reads.items()?) {
-        if let Some(f) = res.as_function() {
-            let v = result(ctx, Value::new_undefined(ctx.clone()), true)?;
-            call(ctx, f, undefined(ctx)?, &[v])?;
+    for (res, rej) in pairs(reads.items()?) {
+        match &how {
+            Ok(()) => {
+                if let Some(f) = res.as_function() {
+                    let v = result(ctx, Value::new_undefined(ctx.clone()), true)?;
+                    call(ctx, f, undefined(ctx)?, &[v])?;
+                }
+            }
+            Err(e) => {
+                if let Some(f) = rej.as_function() {
+                    call(ctx, f, undefined(ctx)?, std::slice::from_ref(e))?;
+                }
+            }
         }
     }
-    settle_closed(ctx, c, None)?;
+    settle_closed(ctx, c, how.err())?;
     auto_release(ctx, c)
 }
 
+fn finish_close<'js>(ctx: &Ctx<'js>, c: &Cell<'js>) -> Result<()> {
+    end(ctx, c, Ok(()))
+}
+
 pub(crate) fn error<'js>(ctx: &Ctx<'js>, c: &Cell<'js>, e: Value<'js>) -> Result<()> {
-    if with(c, |s| s.state != READABLE)? {
-        return Ok(());
-    }
-    let (q, r) = (Fifo::new(ctx)?, Fifo::new(ctx)?);
-    let reads = with(c, |s| {
-        s.state = ERRORED;
-        s.error = e.clone();
-        s.total = 0.0;
-        s.queue = q;
-        std::mem::replace(&mut s.reads, r)
-    })?;
-    release_body(c)?;
-    for (_, rej) in pairs(reads.items()?) {
-        if let Some(f) = rej.as_function() {
-            call(ctx, f, undefined(ctx)?, std::slice::from_ref(&e))?;
-        }
-    }
-    settle_closed(ctx, c, Some(e))?;
-    auto_release(ctx, c)
+    end(ctx, c, Err(e))
 }
 
 /// A `Response.body` stream that ended (read out, cancelled, errored) lets go of the response's
@@ -1085,13 +1082,20 @@ fn release<'js>(ctx: &Ctx<'js>, reader: &Value<'js>) -> Result<()> {
     let Some(c) = held(&r) else {
         return Ok(());
     };
-    let (mut rd_closed, readable) = {
+    // While the stream is readable, `closed` keeps its identity and rejects below; once the
+    // stream ended, `closed` becomes a new rejected promise (the getter makes it).
+    let (rej_closed, readable) = {
         let mut b = r.borrow_mut();
         let Data::Reader(rd) = &mut b.data else {
             return Err(Error::Unknown);
         };
         rd.stream = Value::new_undefined(ctx.clone());
-        (rd.closed.take(), with(&c, |s| s.state == READABLE)?)
+        let readable = with(&c, |s| s.state == READABLE)?;
+        let closed = match readable {
+            true => rd.closed.clone(),
+            false => rd.closed.take(),
+        };
+        (closed.map(|(_, _, rej)| rej), readable)
     };
     let fresh = Fifo::new(ctx)?;
     let reads = with(&c, |s| {
@@ -1104,7 +1108,7 @@ fn release<'js>(ctx: &Ctx<'js>, reader: &Value<'js>) -> Result<()> {
             call(ctx, f, undefined(ctx)?, std::slice::from_ref(&err))?;
         }
     }
-    if let (true, Some((_, _, rej))) = (readable, rd_closed.take())
+    if let (true, Some(rej)) = (readable, rej_closed)
         && let Some(f) = rej.as_function()
     {
         call(ctx, f, undefined(ctx)?, &[err])?;

@@ -358,6 +358,21 @@ fn cancel_on_a_locked_or_invalid_stream_rejects_and_never_throws() {
 }
 
 #[test]
+fn closed_keeps_its_promise_after_release_only_while_readable() {
+    let got = go("let c0;
+         const s = new ReadableStream({ start(c) { c0 = c } });
+         const r = s.getReader(); const p = r.closed;
+         const seen = p.then(() => 'resolved', e => e.name);
+         r.releaseLock();
+         console.log(r.closed === p, await seen);
+         const done = new ReadableStream({ start(c) { c.close() } });
+         const r2 = done.getReader(); const p2 = r2.closed;
+         r2.releaseLock();
+         console.log(r2.closed === p2, await r2.closed.then(() => 'resolved', e => e.name));");
+    assert_eq!(got, ["true TypeError", "false TypeError"]);
+}
+
+#[test]
 fn the_caps_say_what_happened() {
     let got = go("let c0;
          new ReadableStream({ start(c) { c0 = c } }, { highWaterMark: 1e9 });

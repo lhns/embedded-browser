@@ -1,7 +1,7 @@
 //! Script timers on the engine clock (docs/js/j2-design.md, section 6): [`Timers`] is
 //! engine-free, so a Rust engine would keep it; the bindings of `setTimeout` and the others
-//! at the end of the file are QuickJS's. At most [`MAX_TIMERS`]; a linear scan finds the next one, which
-//! at that size is cheaper than a heap with tombstones for cleared timers.
+//! at the end of the file are QuickJS's. At most [`MAX_TIMERS`]; a linear scan finds the next
+//! one, which at that size is cheaper than a heap with tombstones for cleared timers.
 
 use std::collections::HashMap;
 
@@ -11,6 +11,7 @@ use rquickjs::{Array, Ctx, Function, Persistent, Result, Value};
 
 use super::Shared;
 use super::bind::{shared, undefined};
+use super::perf::perf_now;
 use super::table::{self, Argv};
 
 /// Timers per page; past it `setTimeout` returns 0 (section 4).
@@ -204,6 +205,8 @@ pub(crate) fn request_frame<'js>(
 ) -> Result<Value<'js>> {
     let entry = Array::new(ctx.clone())?;
     table::put_item(&entry, 0, args.get(0))?;
+    // `call_timer` passes the frame's time to a frame entry.
+    entry.as_object().set("frame", true)?;
     schedule(ctx, &*shared(ctx)?, entry, 16.0, false)
 }
 
@@ -224,19 +227,27 @@ pub(crate) fn schedule<'js>(
     let id = id.unwrap_or_else(|| {
         s.log(
             LogLevel::Warn,
-            format!("js: timer refused: {} already", super::timers::MAX_TIMERS),
+            format!("js: timer refused: {} already", MAX_TIMERS),
         );
         0
     });
     Ok(Value::new_number(ctx.clone(), id.into()))
 }
 
-/// Runs a timer's `[callback, ...arguments]` with the window as `this`.
+/// Runs a timer's `[callback, ...arguments]` with the window as `this`; an animation frame's
+/// callback gets the time it fires (`performance.now()`).
 pub(crate) fn call_timer(ctx: &Ctx, entry: Persistent<Array<'static>>) -> Result<()> {
     let entry = entry.restore(ctx)?;
     let f: Function = entry.get(0)?;
-    let mut args = Args::new(ctx.clone(), entry.len().saturating_sub(1));
+    let frame = entry.as_object().get::<_, bool>("frame").unwrap_or(false);
+    let mut args = Args::new(
+        ctx.clone(),
+        entry.len().saturating_sub(1) + usize::from(frame),
+    );
     args.this(ctx.globals())?;
+    if frame {
+        args.push_arg(perf_now(ctx)?)?;
+    }
     for i in 1..entry.len() {
         args.push_arg(entry.get::<Value>(i)?)?;
     }

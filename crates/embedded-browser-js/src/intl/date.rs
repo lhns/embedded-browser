@@ -1,8 +1,10 @@
-//! Civil-date math and `Intl.DateTimeFormat` for `en` and `en-GB`.
+//! `Intl.DateTimeFormat` for `en` and `en-GB` (civil-date math lives in `crate::zone`).
 //!
 //! A format is a pattern: a list of [`Item`]s (CLDR-style letters parsed from a pattern string).
 //! Date field sets map to patterns through `data::DATE_PATTERNS` (read off Node), time fields are
 //! composed by [`time_pattern`], `dateStyle`/`timeStyle` use the small tables below.
+
+use crate::zone::{civil_from_days, weekday_of_days};
 
 use super::data;
 use super::locale::{self, DataLocale};
@@ -11,10 +13,6 @@ use super::{
     IntlError, OptionsSource, Part, ResolvedValue, Result, default_number, get_bool, get_enum,
     get_string,
 };
-
-// ---- civil dates ----
-
-use crate::zone::{civil_from_days, weekday_of_days};
 
 /// TimeClip: `None` for NaN or beyond +-8.64e15 ms; the value is truncated to whole ms.
 pub(crate) fn time_clip(ms: f64) -> Option<f64> {
