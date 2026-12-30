@@ -852,10 +852,11 @@ mod review {
     #[test]
     fn a_shadow_hosts_markup_does_not_show_the_shims_inline_style() {
         let (_, lines) = run("<div id=h>a</div><script>
+          const w = 'style=' + String.fromCharCode(34);
           const h = document.getElementById('h');
           h.attachShadow({ mode: 'open' }).innerHTML = '<b>x</b>';
-          console.log(h.innerHTML.includes('display'), h.outerHTML.includes('display'),
-                      document.body.innerHTML.includes('display'), h.innerHTML);
+          console.log(h.innerHTML.includes(w), h.outerHTML.includes(w),
+                      document.body.innerHTML.includes(w), h.innerHTML);
         </script>");
         assert_eq!(lines, ["false false false a"]);
     }
