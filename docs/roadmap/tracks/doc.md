@@ -14,7 +14,7 @@ flowchart TB
     doc_corpus_choice{{"✔ Choose the test page<br/>corpus"}}
     doc_repo_cleanup_2026_12["✔ Repo cleanup, first<br/>pass"]
     doc_decide_english_first{{"✔ English first"}}
-    doc_cleanup_pr96_116["○ Cleanup pass over<br/>#35;96 to #35;116"]
+    doc_cleanup_pr96_116["✔ Cleanup pass over<br/>#35;96 to #35;116"]
     doc_name_embedded_browser ~~~ doc_repo_cleanup_2026_12
     doc_public_repo ~~~ doc_decide_english_first
     doc_corpus_choice ~~~ doc_cleanup_pr96_116
@@ -33,8 +33,7 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class doc_name_embedded_browser,doc_public_repo,doc_corpus_choice,doc_decide_english_first decided
-    class doc_repo_cleanup_2026_12 unrated
-    class doc_cleanup_pr96_116 next
+    class doc_repo_cleanup_2026_12,doc_cleanup_pr96_116 unrated
 ```
 <!-- END GENERATED: track-doc -->
 
@@ -48,7 +47,7 @@ flowchart TB
 | `doc-corpus-choice` | Choose the test page corpus | owner-decision | owner | done | n/a | 2026-11-27 | 2026-11-27 |  |  |  |  | docs/adr/0005-licensing.md |
 | `doc-repo-cleanup-2026-12` | Repo cleanup, first pass | tooling | host | done | unrated | 2026-12-01 | 2026-12-01 |  |  |  | Docs current, ESP net unsafe audited, cancel and redirect-stale bugs fixed, Wokwi draft removed | docs/api.md; README.md; crates/embedded-browser-esp/src/jobs.rs |
 | `doc-decide-english-first` | English first | owner-decision | owner | done | n/a | 2026-12-03 | 2026-12-03 |  |  |  |  | owner decision 2026-12-03 |
-| `doc-cleanup-pr96-116` | Cleanup pass over #96 to #116 | tooling | host | next | unrated |  |  |  |  |  |  |  |
+| `doc-cleanup-pr96-116` | Cleanup pass over #96 to #116 | tooling | host | done | unrated | 2026-12-29 | 2026-12-30 |  |  |  |  | PR #213; PR #214; PR #215; PR #216; PR #217 |
 
 ### Details per node
 
@@ -59,5 +58,5 @@ flowchart TB
 | `doc-corpus-choice` | Choose the test page corpus |  |  | Test pages are Home Assistant-like, server-rendered sites and a simple custom dashboard. |  |  |  |  |  |
 | `doc-repo-cleanup-2026-12` | Repo cleanup, first pass |  | Docs current, ESP net unsafe audited, cancel and redirect-stale bugs fixed, Wokwi draft removed | A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed. | Done 2026-12-01 in #45 (hygiene: .cache ignored, s3 path filter watches scripts/size-*), #46 (README status, ADR index, current-first heap/truncate docs, ADR 0003 changelog moved to docs/api.md) and #49 (EspNet unsafe audit: user_data lifetime, 64 KB header cap, no body for HEAD/204/304, short bodies are errors; NetError::Redirect so the cache no longer serves a stale copy for the core's own redirect errors; CacheNet and SimNet cancel fixes; shared header/clock helpers; sim stream and measure modules split; wokwi/ removed, owner decision: QEMU only). Planned next: the engine.rs split into load, cut, input, render and host modules as pure moves. |  |  |  |  |
 | `doc-decide-english-first` | English first |  |  | The owner chose English first for dates, numbers and texts: the browser's own formatting and texts are English, and other languages come later. | Decided 2026-12-03, paraphrased from the owner's call. It shapes native Intl (js-intl-native): English only, every other locale falls back to it. |  |  |  |  |
-| `doc-cleanup-pr96-116` | Cleanup pass over #96 to #116 |  |  | A review-and-fix pass over the last batch of Home Assistant memory work, before the next release. | Review the diff of PRs #96 to #116 for bugs, duplication, dead code and stale comments or docs, behaviour unchanged apart from bug fixes. Done when: the fixes are merged before the next release. |  |  |  |  |
+| `doc-cleanup-pr96-116` | Cleanup pass over #96 to #116 |  |  | A review-and-fix pass over the last batch of Home Assistant memory work, before the next release. | Review the diff of PRs #96 to #116 for bugs, duplication, dead code and stale comments or docs, behaviour unchanged apart from bug fixes. Done when: the fixes are merged before the next release. Folded into the cleanup of #182-#212 (PRs #213-#217): what still applied from #96-#116 (duplicated board Limits, heap_script settle not asserting, the census line, the engine-stack doc) is fixed. That pass also fixed a GIF empty-screen under-charge, SVG rooms ignoring net-held bodies, MutationObserver records lost from style/dataset/classList writes, a missing requestAnimationFrame timestamp, insertRule(-1) appending on 32-bit, reader.closed after releaseLock, and CI filter gaps. |  |  |  |  |
 <!-- END GENERATED: table-doc -->

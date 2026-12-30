@@ -3651,20 +3651,20 @@
   title: "Cleanup pass over #96 to #116"
   track: "doc"
   kind: "tooling"
-  state: "next"
+  state: "done"
   outcome: "unrated"
-  evidence: []
+  evidence: ["PR #213", "PR #214", "PR #215", "PR #216", "PR #217"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: "host"
-  start: ""
-  end: ""
+  start: 2026-12-29
+  end: 2026-12-30
   folded: []
   overview: false
   plain: "A review-and-fix pass over the last batch of Home Assistant memory work, before the next release."
-  notes: "Review the diff of PRs #96 to #116 for bugs, duplication, dead code and stale comments or docs, behaviour unchanged apart from bug fixes. Done when: the fixes are merged before the next release."
+  notes: "Review the diff of PRs #96 to #116 for bugs, duplication, dead code and stale comments or docs, behaviour unchanged apart from bug fixes. Done when: the fixes are merged before the next release. Folded into the cleanup of #182-#212 (PRs #213-#217): what still applied from #96-#116 (duplicated board Limits, heap_script settle not asserting, the census line, the engine-stack doc) is fixed. That pass also fixed a GIF empty-screen under-charge, SVG rooms ignoring net-held bodies, MutationObserver records lost from style/dataset/classList writes, a missing requestAnimationFrame timestamp, insertRule(-1) appending on 32-bit, reader.closed after releaseLock, and CI filter gaps."
 
 - id: "plat-one-storage-layer"
   title: "One storage layer, SD then flash"
@@ -4618,6 +4618,25 @@
   overview: false
   plain: "Small script gaps found while fixing React: the time zone, the language list and a spoofable attribute check."
   notes: "From PR #201 and its review: Intl reports UTC while getTimezoneOffset says -60; navigator.languages is missing; removeAttributeNode trusts the Attr's writable ownerElement/name and a spread copy carries the host symbol; getAttributeNS lowercases the local name; delete attributes[0] returns true; NamedNodeMap index writes don't throw in strict code (rquickjs drops the strict flag). Done when: each is fixed with a test or documented. Fixed in PR #211: Intl and Date share the zone; navigator.languages is a frozen ['en']; Attr is a host class (owner and name private, charged to the JS meter); getAttributeNS matches exactly and returns null for unknown namespaces; delete attributes[i] is false; strict-mode writes to NamedNodeMap throw (QuickJS-ng patch applying the throw flags when an exotic set fails)."
+
+- id: "js-defect-style-attribute-stale"
+  title: "Style attribute stale after style writes"
+  track: "js"
+  kind: "defect"
+  state: "in-progress"
+  outcome: "unrated"
+  evidence: ["PR #217"]
+  verdict_quote: ""
+  headline: ""
+  depends_on: []
+  replaced_by: []
+  lane: "host"
+  start: 2026-12-30
+  end: ""
+  folded: []
+  overview: false
+  plain: "After a script sets el.style.color, the element's style attribute still shows the old text."
+  notes: "Found in the cleanup of #182-#212: the Blitz fork updates only the element's declaration block on el.style writes, never its style attribute, so getAttribute('style'), attributes, serialization and the attribute reaction show the old value, and single-property style writes don't reach attributeChangedCallback. The facade's style_attr() builds the text from the block. Done when: the attribute reflects style writes, with tests."
 
 - id: "js-real-mutation-observer"
   title: "Real MutationObserver"
