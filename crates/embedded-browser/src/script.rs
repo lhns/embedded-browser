@@ -581,7 +581,8 @@ pub trait Dom {
 
     // ---- inline style ----
     fn style_property(&self, node: NodeHandle, name: &str) -> Option<String>;
-    fn set_style_property(&mut self, node: NodeHandle, name: &str, value: &str);
+    /// `important` is CSSOM's priority; a write that changes nothing changes nothing.
+    fn set_style_property(&mut self, node: NodeHandle, name: &str, value: &str, important: bool);
     fn remove_style_property(&mut self, node: NodeHandle, name: &str);
     /// `style.cssText`: the inline declarations, serialised.
     fn style_text(&self, node: NodeHandle) -> String;

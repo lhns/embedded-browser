@@ -195,7 +195,7 @@ pub(crate) fn attach_shadow<'js>(
         .ok_or_else(|| Exception::throw_internal(ctx, "no root"))?;
     note_root(s, n);
     cx(ctx, s, |cx| {
-        cx.dom.set_style_property(n, "display", "contents")
+        cx.dom.set_style_property(n, "display", "contents", false)
     })?;
     let root = node::wrapper(ctx, s, n, None, node::proto(ctx, s, If::ShadowRoot)?, false)?;
     let data = events::data(ctx, &root)?;

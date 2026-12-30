@@ -615,3 +615,85 @@ fn style_writes_update_the_style_attribute_everywhere_it_is_read() {
         p.lines()
     );
 }
+
+#[test]
+fn style_writes_restyle_by_attribute_selectors() {
+    // The attribute follows the declarations with the invalidation of an attribute write.
+    let mut p = Page::open(
+        "<style>
+           p { background-color: rgb(1, 2, 3) }
+           p[style] { background-color: rgb(10, 10, 10) }
+           p[style*=\"color\"] { background-color: rgb(255, 255, 0) }
+           p:not([style]) { margin-top: 5px }
+         </style><p id=p>x</p><script>0</script>",
+    );
+    let got = p.run(
+        "const p = document.getElementById('p');
+         const bg = () => getComputedStyle(p).backgroundColor + '/' + getComputedStyle(p).marginTop;
+         console.log(bg());
+         p.style.width = '10px';
+         console.log(bg());
+         p.style.color = 'red';
+         console.log(bg());
+         p.style.removeProperty('color');
+         console.log(bg());
+         p.style.removeProperty('width');
+         console.log(bg());",
+    );
+    assert_eq!(
+        got,
+        [
+            "rgb(1, 2, 3)/5px",
+            "rgb(10, 10, 10)/0px",
+            "rgb(255, 255, 0)/0px",
+            "rgb(10, 10, 10)/0px",
+            "rgb(10, 10, 10)/0px",
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn style_set_property_takes_a_priority_and_no_ops_stay_no_ops() {
+    let p = Page::open(
+        "<p id=p>x</p><script>
+           const p = document.getElementById('p');
+           const seen = [];
+           new MutationObserver(rs => seen.push(rs.length)).observe(p, { attributes: true });
+           p.style.setProperty('color', 'red', 'important');
+           console.log(p.getAttribute('style'));
+           p.style.setProperty('color', 'blue');
+           console.log(p.getAttribute('style'));
+           p.style.setProperty('color', 'blue');
+           p.style.setProperty('color', 'green', 'bogus');
+           p.style.width = '1px'; p.style.height = '2px'; p.style.width = '3px';
+           console.log(p.getAttribute('style'));
+           Promise.resolve().then(() => console.log('records', seen.join()));
+         </script>",
+    );
+    assert_eq!(
+        p.info(),
+        [
+            "color: red !important;",
+            "color: blue;",
+            "color: blue; width: 3px; height: 2px;",
+            "records 5"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn a_shadow_hosts_markup_does_not_show_the_shims_inline_style() {
+    let p = Page::open(
+        "<div id=h>a</div><script>
+           const h = document.getElementById('h');
+           h.attachShadow({ mode: 'open' }).innerHTML = '<b>x</b>';
+           console.log(h.innerHTML.includes('display'), h.outerHTML.includes('display'),
+                       document.body.innerHTML.includes('display'));
+         </script>",
+    );
+    assert_eq!(p.info(), ["false false false"], "{:?}", p.lines());
+}

@@ -1703,7 +1703,7 @@ impl Dom for DomFacade<'_> {
         .filter(|s| !s.is_empty())
     }
 
-    fn set_style_property(&mut self, node: NodeHandle, name: &str, value: &str) {
+    fn set_style_property(&mut self, node: NodeHandle, name: &str, value: &str, important: bool) {
         let bytes = name.len() + value.len();
         if self.element(node).is_none()
             || bytes > self.st.script_bytes
@@ -1715,7 +1715,7 @@ impl Dom for DomFacade<'_> {
         let was = self.st.recording.then(|| self.attr(node, "style"));
         self.doc
             .mutate()
-            .set_style_property(id_of(node), name, value);
+            .set_style_property_with_priority(id_of(node), name, value, important);
         self.style_written(node, &before, was);
     }
 
@@ -2497,14 +2497,13 @@ impl DomFacade<'_> {
         let id = id_of(node);
         let changed = after != before;
         if changed {
-            let q = self.attr_qual(node, "style");
             let growth = match self.attr(node, "style") {
                 None if !self.connected(id) => self.node(node).map_or(0, cost::attr_growth),
                 _ => 0,
             };
-            if let Some(e) = self.doc.get_node_mut(id).and_then(|n| n.element_data_mut()) {
-                e.attrs.set(q, &after);
-            }
+            // The block has the declarations: the engine sets only the attribute's text, with
+            // the invalidation of an attribute write (`[style*=..]` rules).
+            self.doc.mutate().set_style_attribute_text(id, &after);
             if growth > 0 {
                 self.st.detached += growth;
                 self.sync();

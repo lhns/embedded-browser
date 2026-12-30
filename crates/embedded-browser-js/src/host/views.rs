@@ -392,7 +392,7 @@ fn set<'js>(
             style_write(ctx, node, &mut |d| {
                 match v.is_empty() {
                     true => d.remove_style_property(node, &css),
-                    false => d.set_style_property(node, &css, &v),
+                    false => d.set_style_property(node, &css, &v, false),
                 }
                 Ok(())
             })?;
@@ -1078,7 +1078,7 @@ fn style_name(name: &str) -> Option<String> {
 }
 
 /// `style.setProperty(name, value)`: the CSS name as given (custom properties included); an
-/// empty value removes it. The priority argument is ignored.
+/// empty value removes it. The priority is `""` or `"important"` (any case); another is ignored.
 pub(crate) fn style_set_property<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
@@ -1093,10 +1093,16 @@ pub(crate) fn style_set_property<'js>(
     if v.len() > MAX_STYLE_VALUE {
         return undefined(ctx);
     }
+    let priority = table::nullish_string(args.get(2))?;
+    let important = match priority.to_ascii_lowercase().as_str() {
+        "" => false,
+        "important" => true,
+        _ => return undefined(ctx),
+    };
     style_write(ctx, node, &mut |d| {
         match v.is_empty() {
             true => d.remove_style_property(node, &name),
-            false => d.set_style_property(node, &name, &v),
+            false => d.set_style_property(node, &name, &v, important),
         }
         Ok(())
     })?;

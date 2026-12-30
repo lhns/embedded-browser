@@ -832,7 +832,7 @@ mod review {
           e.style.backgroundColor = 'blue';
           e.style.removeProperty('width');
           e.style.removeProperty('width');
-          e.style.color = 'red'; // re-declared: moves last
+          e.style.color = 'red';
           delete e.style.color;
           e.style.removeProperty('background-color');
         </script>");
@@ -843,8 +843,7 @@ mod review {
                 "cb style color: red; color: red; width: 1px;",
                 "cb style color: red; width: 1px; color: red; width: 1px; background-color: blue;",
                 "cb style color: red; width: 1px; background-color: blue; color: red; background-color: blue;",
-                "cb style color: red; background-color: blue; background-color: blue; color: red;",
-                "cb style background-color: blue; color: red; background-color: blue;",
+                "cb style color: red; background-color: blue; background-color: blue;",
                 "cb style background-color: blue; ",
             ]
         );
