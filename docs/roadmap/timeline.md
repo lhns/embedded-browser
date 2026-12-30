@@ -195,7 +195,7 @@ gantt
     Real getComputedStyle :js_real_get_computed_style, 2026-12-14, 2026-12-21
     React hydration on real sites :js_react_hydration, 2026-12-27, 2026-12-28
     Time zone, languages, Attr checks :js_small_gaps_after_hydration, 2026-12-29, 2026-12-29
-    Style attribute stale after style writes :active, js_defect_style_attribute_stale, 2026-12-30, 2026-12-30
+    Style attribute stale after style writes :js_defect_style_attribute_stale, 2026-12-30, 2026-12-30
     Real MutationObserver :js_real_mutation_observer, 2026-12-26, 2026-12-27
     Inert documents from createHTMLDocument :js_inert_create_html_document, 2026-12-26, 2026-12-27
     ReadableStream for scripts :js_readable_stream, 2026-12-26, 2026-12-27
