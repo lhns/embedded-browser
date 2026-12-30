@@ -1009,3 +1009,28 @@ fn a_mutation_observer_is_not_a_layout_observer() {
     );
     assert_eq!(got, ["TypeError"], "{:?}", p.lines());
 }
+
+#[test]
+fn a_failed_delivery_counts_every_record_it_loses() {
+    let mut p = page();
+    p.run(
+        "globalThis.o = new MutationObserver(rs => console.log('got ' + rs.length));
+         o.observe($('a'), { childList: true });",
+    );
+    super::super::mutation::fail_next_delivery();
+    let got = p.run(
+        "$('a').appendChild(el('x')); $('a').appendChild(el('y')); $('a').appendChild(el('z'));",
+    );
+    assert!(got.is_empty(), "{got:?}");
+    let page = p.b.host().page.as_ref().unwrap();
+    assert!(
+        page.shared
+            .mutations
+            .borrow()
+            .summary()
+            .ends_with("records dropped 3")
+    );
+    // The observer is still registered and nothing is left queued.
+    let got = p.run("$('a').appendChild(el('w'));");
+    assert_eq!(got, ["got 1"], "{:?}", p.lines());
+}

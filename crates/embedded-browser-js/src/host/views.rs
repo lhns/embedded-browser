@@ -413,8 +413,8 @@ fn set<'js>(
     Ok(())
 }
 
-/// A change to the inline style through the property API, retried past a collection like any
-/// write. No custom-element reaction: the core keeps these declarations apart from the `style`
+/// A change to the inline style through the property API, run through `mutate` like any attribute
+/// write (the style setters cannot report a refused budget, so nothing is retried). No custom-element reaction: the core keeps these declarations apart from the `style`
 /// attribute until it is read as text, so `attributeChangedCallback` could only see a stale value.
 pub(crate) fn style_write(
     ctx: &Ctx,
@@ -991,8 +991,9 @@ fn class_op<'js>(
             }
         }
     }
-    // `add` and `remove` always run the update steps (the attribute is rewritten normalised),
-    // unless there is no attribute to rewrite.
+    // DOM "update steps" (run by `add` and `remove` even when nothing changed, and by a
+    // `toggle` that changed the set): nothing is written when the element has no `class`
+    // attribute and the set is empty; otherwise the attribute becomes the serialised set.
     let rewrite = cl.len() != before
         || (matches!(op, Op::Add | Op::Remove)
             && bind::dom(ctx, |cx| cx.dom.attr(n, "class").is_some())?);

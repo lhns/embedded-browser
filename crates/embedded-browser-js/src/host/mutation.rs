@@ -89,6 +89,8 @@ pub(crate) struct Mutations {
     charged: usize,
     delivered: u64,
     dropped: u64,
+    /// Records of the batch the running [`drain`] took from the core, for [`drain_failed`].
+    taken: u64,
 }
 
 struct Observer {
@@ -593,7 +595,7 @@ fn checkpoint_slow<'js>(ctx: &Ctx<'js>, r: Result<Value<'js>>) -> Result<Value<'
         if matches!(e, Error::Exception) {
             let _ = ctx.catch();
         }
-        lost(&s);
+        drain_failed(&s);
     }
     match pending {
         Some(e) => Err(ctx.throw(e)),
@@ -605,15 +607,21 @@ fn checkpoint_slow<'js>(ctx: &Ctx<'js>, r: Result<Value<'js>>) -> Result<Value<'
 pub(crate) fn settle(ctx: &Ctx, s: &Rc<Shared>) {
     if ACTIVE.with(Cell::get) > 0 && drain(ctx, s).is_err() {
         super::report(ctx, s);
-        lost(s);
+        drain_failed(s);
     }
 }
 
-/// A batch of records that could not be made (out of memory): counted, and logged once.
-fn lost(s: &Shared) {
+/// A failed [`drain`]: the records it had taken from the core are lost.
+fn drain_failed(s: &Shared) {
+    let taken = std::mem::take(&mut s.mutations.borrow_mut().taken);
+    lost(s, taken);
+}
+
+/// `count` records that could not be made or delivered (out of memory): counted, and logged once.
+fn lost(s: &Shared, count: u64) {
     let first = {
         let mut m = s.mutations.borrow_mut();
-        m.dropped += 1;
+        m.dropped += count;
         !std::mem::replace(&mut m.flooded, true)
     };
     if first {
@@ -636,6 +644,7 @@ pub(crate) fn drain(ctx: &Ctx, s: &Rc<Shared>) -> Result<()> {
         return Err(Error::Allocation);
     }
     let batch = bind::cx(ctx, s, |cx| cx.dom.take_mutations())?;
+    s.mutations.borrow_mut().taken = batch.records.len() as u64;
     if batch.dropped > 0 {
         let first = {
             let mut m = s.mutations.borrow_mut();
@@ -1001,7 +1010,7 @@ fn deliver(ctx: &Ctx) -> Result<()> {
                 if matches!(e, Error::Exception) {
                     let _ = ctx.catch();
                 }
-                lost(&s);
+                lost(&s, count);
                 retire(&s, id);
                 if s.out_of_memory.get() || s.past_deadline() {
                     abandon(&s);
