@@ -589,7 +589,7 @@ fn style_writes_update_the_style_attribute_everywhere_it_is_read() {
            const p = document.getElementById('p'), d = document.getElementById('d');
            console.log(p.getAttribute('style'), p.hasAttribute('style'));
            p.style.color = 'red';
-           console.log(p.getAttribute('style'), p.attributes.length, p.attributes[0].name, p.attributes.style.value);
+           console.log(p.getAttribute('style'), p.attributes.length, p.attributes[1].name, p.attributes.getNamedItem('style').value);
            p.style.backgroundColor = 'blue';
            p.style.setProperty('width', '1px');
            console.log(p.getAttribute('style'));
@@ -604,7 +604,7 @@ fn style_writes_update_the_style_attribute_everywhere_it_is_read() {
         p.info(),
         [
             "null false",
-            "color: red; 1 style color: red;",
+            "color: red; 2 style color: red;",
             "color: red; background-color: blue; width: 1px;",
             "<p id=\"p\" style=\"color: red; background-color: blue; width: 1px;\">x</p> | <p id=\"p\" style=\"color: red; background-color: blue; width: 1px;\">x</p>",
             "color: red; background-color: blue; width: 1px; id,style",
