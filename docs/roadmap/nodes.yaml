@@ -4623,20 +4623,20 @@
   title: "Style attribute stale after style writes"
   track: "js"
   kind: "defect"
-  state: "in-progress"
+  state: "done"
   outcome: "unrated"
-  evidence: ["PR #217"]
+  evidence: ["PR #219", "PR #217"]
   verdict_quote: ""
   headline: ""
   depends_on: []
   replaced_by: []
   lane: "host"
   start: 2026-12-30
-  end: ""
+  end: 2026-12-30
   folded: []
   overview: false
   plain: "After a script sets el.style.color, the element's style attribute still shows the old text."
-  notes: "Found in the cleanup of #182-#212: the Blitz fork updates only the element's declaration block on el.style writes, never its style attribute, so getAttribute('style'), attributes, serialization and the attribute reaction show the old value, and single-property style writes don't reach attributeChangedCallback. The facade's style_attr() builds the text from the block. Done when: the attribute reflects style writes, with tests."
+  notes: "Found in the cleanup of #182-#212: the Blitz fork updates only the element's declaration block on el.style writes, never its style attribute, so getAttribute('style'), attributes, serialization and the attribute reaction show the old value, and single-property style writes don't reach attributeChangedCallback. The facade's style_attr() builds the text from the block. Done when: the attribute reflects style writes, with tests. Fixed in PR #219 after two review rounds: style writes update the style attribute through a Blitz fork API that snapshots and invalidates like an attribute change (so [style*=] rules follow), no-op writes change nothing and fire nothing, a changed declaration keeps its position (as Gecko), setProperty takes a priority, and the shadow shim keeps its internal style out of the markup. Open: getPropertyPriority, cssText stored as written."
 
 - id: "js-real-mutation-observer"
   title: "Real MutationObserver"

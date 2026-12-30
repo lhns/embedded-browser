@@ -334,7 +334,6 @@ flowchart TB
 | Remaining object memory designs | ⏸ parked | Four further ways to shrink object memory were ranked and parked because each saves little or costs speed. |
 | React hydration on real sites | ✔ done · unrated | React-built sites keep their server-rendered page instead of throwing it away and drawing it again. |
 | React hydration time on the P4 | ⛔ blocked | Measure how long a React news page takes to start up on the P4 and how much script stack it needs. |
-| Style attribute stale after style writes | ⚠ open | After a script sets el.style.color, the element's style attribute still shows the old text. |
 | Gate engine heap and device total | ✔ done · unrated | The memory check now reports two numbers per page: the engine alone, and the whole device including the scroll cache after scrolling and opening a second page, each with its own limit. |
 | Faster self-hosted CI runner | ⏸ parked | Make the self-hosted runner as fast as GitHub's so the repository variable can be flipped. |
 | Flaky HTTPS check in P4 emulator | ⚠ open | One check in the P4 emulator sometimes fails to fetch an HTTPS page, then passes on rerun, which slows every merge. |
@@ -401,7 +400,7 @@ Generated on 2026-12-30.
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 128 done, 7 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 129 done, 7 abandoned</summary>
 
 - `doc-repo-cleanup-2026-12`: Repo cleanup, first pass (✔ done · unrated). A review-and-fix pass over the repo: unused files checked, docs brought up to date, the ESP network code's unsafe parts audited and several network bugs fixed.
 - `eng-cookie-psl-table`: Compact public suffix table (✔ done · unrated). A site can no longer set a cookie for a whole registry such as co.uk or github.io, on every board, at a flash cost the S3 with JS can afford.
@@ -556,6 +555,7 @@ Generated on 2026-12-30.
 - `js-defect-noscript-shown`: Noscript text shows when scripts run (✔ fixed). A page's <noscript> fallback text is meant to disappear once its scripts run, but it still shows, because the parser always treats scripts as off.
 - `js-small-gaps-after-hydration`: Time zone, languages, Attr checks (✔ fixed). Small script gaps found while fixing React: the time zone, the language list and a spoofable attribute check.
 - `doc-cleanup-pr96-116`: Cleanup pass over #96 to #116 (✔ done · unrated). A review-and-fix pass over the last batch of Home Assistant memory work, before the next release.
+- `js-defect-style-attribute-stale`: Style attribute stale after style writes (✔ fixed). After a script sets el.style.color, the element's style attribute still shows the old text.
 
 </details>
 
@@ -637,7 +637,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [eng - engine](roadmap/tracks/eng.md): 90 nodes (74 done, 1 in progress, 7 next, 7 parked, 1 abandoned)
 - [plat - platform](roadmap/tracks/plat.md): 45 nodes (28 done, 4 next, 11 blocked, 2 parked)
-- [js - JavaScript](roadmap/tracks/js.md): 97 nodes (65 done, 2 in progress, 9 next, 8 blocked, 2 parked, 11 abandoned)
+- [js - JavaScript](roadmap/tracks/js.md): 97 nodes (66 done, 1 in progress, 9 next, 8 blocked, 2 parked, 11 abandoned)
 - [ci - build and test](roadmap/tracks/ci.md): 14 nodes (12 done, 1 next, 1 parked)
 - [doc - documentation](roadmap/tracks/doc.md): 6 nodes (6 done)
 <!-- END GENERATED: tracks -->
