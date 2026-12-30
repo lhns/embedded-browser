@@ -238,7 +238,23 @@ pub(crate) fn changed_this(ctx: &Ctx, w: Watch) -> Result<()> {
 pub(crate) fn changed(ctx: &Ctx, s: &std::rc::Rc<super::Shared>, w: Watch) -> Result<()> {
     #[cfg(feature = "js-custom-elements")]
     if let Some(note) = w.0 {
-        return super::custom::changed(ctx, s, note);
+        return super::custom::changed(ctx, s, note, false);
+    }
+    Ok(())
+}
+
+/// [`changed`] for a write that may change nothing (an inline style property): no reaction
+/// for the same value.
+#[inline(always)]
+#[allow(unused_variables)]
+pub(crate) fn changed_if_different(
+    ctx: &Ctx,
+    s: &std::rc::Rc<super::Shared>,
+    w: Watch,
+) -> Result<()> {
+    #[cfg(feature = "js-custom-elements")]
+    if let Some(note) = w.0 {
+        return super::custom::changed(ctx, s, note, true);
     }
     Ok(())
 }

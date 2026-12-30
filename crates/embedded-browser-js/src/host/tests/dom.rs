@@ -581,3 +581,106 @@ fn class_list_add_and_remove_rewrite_the_attribute() {
         p.lines()
     );
 }
+
+#[test]
+fn style_writes_update_the_style_attribute_everywhere_it_is_read() {
+    let p = Page::open(
+        "<div id=d><p id=p>x</p></div><script>
+           const p = document.getElementById('p'), d = document.getElementById('d');
+           console.log(p.getAttribute('style'), p.hasAttribute('style'));
+           p.style.color = 'red';
+           console.log(p.getAttribute('style'), p.attributes.length, p.attributes[1].name, p.attributes.getNamedItem('style').value);
+           p.style.backgroundColor = 'blue';
+           p.style.setProperty('width', '1px');
+           console.log(p.getAttribute('style'));
+           console.log(d.innerHTML, '|', p.outerHTML);
+           console.log(p.cloneNode().getAttribute('style'), Array.from(p.attributes).map(a => a.name).join());
+           console.log(document.querySelector('[style*=\"width\"]') === p);
+           p.style.removeProperty('width'); p.style.removeProperty('background-color'); p.style.removeProperty('color');
+           console.log(JSON.stringify(p.getAttribute('style')), p.hasAttribute('style'), d.innerHTML);
+         </script>",
+    );
+    assert_eq!(
+        p.info(),
+        [
+            "null false",
+            "color: red; 2 style color: red;",
+            "color: red; background-color: blue; width: 1px;",
+            "<p id=\"p\" style=\"color: red; background-color: blue; width: 1px;\">x</p> | <p id=\"p\" style=\"color: red; background-color: blue; width: 1px;\">x</p>",
+            "color: red; background-color: blue; width: 1px; id,style",
+            "true",
+            "\"\" true <p id=\"p\" style=\"\">x</p>",
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn style_writes_restyle_by_attribute_selectors() {
+    // The attribute follows the declarations with the invalidation of an attribute write.
+    let mut p = Page::open(
+        "<style>
+           p { background-color: rgb(1, 2, 3) }
+           p[style] { background-color: rgb(10, 10, 10) }
+           p[style*=\"color\"] { background-color: rgb(255, 255, 0) }
+           p:not([style]) { margin-top: 5px }
+         </style><p id=p>x</p><script>0</script>",
+    );
+    let got = p.run(
+        "const p = document.getElementById('p');
+         const bg = () => getComputedStyle(p).backgroundColor + '/' + getComputedStyle(p).marginTop;
+         console.log(bg());
+         p.style.width = '10px';
+         console.log(bg());
+         p.style.color = 'red';
+         console.log(bg());
+         p.style.removeProperty('color');
+         console.log(bg());
+         p.style.removeProperty('width');
+         console.log(bg());",
+    );
+    assert_eq!(
+        got,
+        [
+            "rgb(1, 2, 3)/5px",
+            "rgb(10, 10, 10)/16px",
+            "rgb(255, 255, 0)/16px",
+            "rgb(10, 10, 10)/16px",
+            "rgb(10, 10, 10)/16px",
+        ],
+        "{:?}",
+        p.lines()
+    );
+}
+
+#[test]
+fn style_set_property_takes_a_priority_and_no_ops_stay_no_ops() {
+    let p = Page::open(
+        "<p id=p>x</p><script>
+           const p = document.getElementById('p');
+           const seen = [];
+           new MutationObserver(rs => seen.push(rs.length)).observe(p, { attributes: true });
+           p.style.setProperty('color', 'red', 'important');
+           console.log(p.getAttribute('style'));
+           p.style.setProperty('color', 'blue');
+           console.log(p.getAttribute('style'));
+           p.style.setProperty('color', 'blue');
+           p.style.setProperty('color', 'green', 'bogus');
+           p.style.width = '1px'; p.style.height = '2px'; p.style.width = '3px';
+           console.log(p.getAttribute('style'));
+           Promise.resolve().then(() => console.log('records', seen.join()));
+         </script>",
+    );
+    assert_eq!(
+        p.info(),
+        [
+            "color: red !important;",
+            "color: blue;",
+            "color: blue; width: 3px; height: 2px;",
+            "records 5"
+        ],
+        "{:?}",
+        p.lines()
+    );
+}

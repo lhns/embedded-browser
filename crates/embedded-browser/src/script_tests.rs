@@ -696,8 +696,8 @@ fn the_facade_reads_and_changes_the_tree() {
             d.set_inner_html(items[1], "<b>bold</b> text").unwrap();
             assert_eq!(d.inner_html(items[1]), "<b>bold</b> text");
             assert_eq!(d.outer_html(items[1]), "<li><b>bold</b> text</li>");
-            // Inline style.
-            d.set_style_property(li, "color", "red");
+            // Inline style: the attribute follows the block.
+            d.set_style_property(li, "color", "red", false);
             assert_eq!(d.style_property(li, "color").as_deref(), Some("red"));
             assert!(d.style_text(li).contains("color: red"));
             o.push(d.inner_html(list));
@@ -706,7 +706,7 @@ fn the_facade_reads_and_changes_the_tree() {
     assert_eq!(b.host().calls.borrow().started.len(), 1);
     let html = out.borrow()[0].clone();
     assert!(
-        html.starts_with("<li>three</li><li class=\"a\">one</li>"),
+        html.starts_with("<li style=\"color: red;\">three</li><li class=\"a\">one</li>"),
         "{html}"
     );
     // The change is on the page.
@@ -1254,7 +1254,7 @@ fn every_kind_of_mutation_reaches_the_cut_check() {
         }),
         ("inline style", |d| {
             let b = by_id(d, "box");
-            d.set_style_property(b, "width", "600px");
+            d.set_style_property(b, "width", "600px", false);
         }),
         ("innerHTML", |d| {
             let l = by_id(d, "list");
@@ -1928,7 +1928,7 @@ fn connected_text_comments_and_inline_style_are_charged() {
     let style = on_small("<p id=p>x</p><script>s</script>", move |d| {
         let p = d.element_by_id("p").unwrap();
         for i in 0..20 {
-            d.set_style_property(p, &format!("--v{i}"), &big);
+            d.set_style_property(p, &format!("--v{i}"), &big, false);
         }
         d.style_text(p).len()
     });
@@ -1941,7 +1941,7 @@ fn rewriting_a_style_or_an_attribute_does_not_add_up() {
     let ok = on_small("<p id=p>x</p><script>s</script>", |d| {
         let p = d.element_by_id("p").unwrap();
         (0..20_000).all(|i| {
-            d.set_style_property(p, "width", &format!("{}px", i % 500));
+            d.set_style_property(p, "width", &format!("{}px", i % 500), false);
             d.set_attr(p, "data-v", &i.to_string()).is_ok()
         }) && d.style_property(p, "width").is_some()
     });

@@ -241,9 +241,9 @@ fn data_attribute_and_style_writes_keep_the_old_value() {
             ]
         );
         // The inline style: the text before, and no record for a change that is none.
-        d.set_style_property(a, "color", "red");
-        d.set_style_property(a, "color", "blue");
-        d.set_style_property(a, "color", "blue");
+        d.set_style_property(a, "color", "red", false);
+        d.set_style_property(a, "color", "blue", false);
+        d.set_style_property(a, "color", "blue", false);
         d.remove_style_property(a, "width");
         d.remove_style_property(a, "color");
         assert_eq!(
@@ -256,6 +256,74 @@ fn data_attribute_and_style_writes_keep_the_old_value() {
         );
         // `value` is not the attribute.
         d.set_value(a, "v").unwrap();
+        assert_eq!(d.take_mutations().records, []);
+    });
+}
+
+#[test]
+fn inline_style_writes_update_the_style_attribute() {
+    recording("<p id=a></p><p id=b style='width:1px'></p>", |d| {
+        let a = d.element_by_id("a").unwrap();
+        let b = d.element_by_id("b").unwrap();
+        assert_eq!(d.attr(a, "style"), None);
+        d.set_style_property(a, "color", "red", false);
+        assert_eq!(d.attr(a, "style").as_deref(), Some("color: red;"));
+        assert_eq!(
+            d.attrs(a)[1],
+            ("style".to_owned(), "color: red;".to_owned())
+        );
+        assert_eq!(d.attr_count(a), 2);
+        assert_eq!(d.attr_at(a, 1).unwrap().1, "color: red;");
+        assert_eq!(d.outer_html(a), "<p id=\"a\" style=\"color: red;\" />");
+        // The attribute the parser made stays as written until the block changes.
+        assert_eq!(d.attr(b, "style").as_deref(), Some("width:1px"));
+        d.set_style_property(b, "color", "red", false);
+        assert_eq!(
+            d.attr(b, "style").as_deref(),
+            Some("width: 1px; color: red;")
+        );
+        // Removing the last property leaves an empty attribute; a no-op leaves it alone.
+        d.remove_style_property(a, "width");
+        assert_eq!(d.attr(a, "style").as_deref(), Some("color: red;"));
+        d.remove_style_property(a, "color");
+        assert_eq!(d.attr(a, "style").as_deref(), Some(""));
+        assert_eq!(d.attr_count(a), 2);
+        // A clone carries the current text.
+        d.set_style_property(a, "color", "blue", false);
+        let c = d.clone_node(a, false).unwrap();
+        assert_eq!(d.attr(c, "style").as_deref(), Some("color: blue;"));
+    });
+}
+
+#[test]
+fn inline_style_writes_follow_cssom_update_rules() {
+    recording("<p id=a></p>", |d| {
+        let a = d.element_by_id("a").unwrap();
+        d.record_mutations(true);
+        d.set_style_property(a, "width", "1px", false);
+        d.set_style_property(a, "height", "2px", false);
+        // The same value changes nothing; a changed one keeps its position.
+        d.set_style_property(a, "width", "1px", false);
+        assert_eq!(d.take_mutations().records.len(), 2);
+        d.set_style_property(a, "width", "3px", false);
+        assert_eq!(
+            d.attr(a, "style").as_deref(),
+            Some("width: 3px; height: 2px;")
+        );
+        assert_eq!(d.take_mutations().records.len(), 1);
+        // Priority: set with it, and a normal write replaces it.
+        d.set_style_property(a, "color", "red", true);
+        assert_eq!(
+            d.attr(a, "style").as_deref(),
+            Some("width: 3px; height: 2px; color: red !important;")
+        );
+        d.set_style_property(a, "color", "blue", false);
+        assert_eq!(
+            d.attr(a, "style").as_deref(),
+            Some("width: 3px; height: 2px; color: blue;")
+        );
+        d.take_mutations();
+        d.set_style_property(a, "color", "blue", false);
         assert_eq!(d.take_mutations().records, []);
     });
 }

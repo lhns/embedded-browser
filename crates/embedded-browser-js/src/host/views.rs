@@ -142,7 +142,7 @@ impl<'js> JsClass<'js> for View<'js> {
                     bind::dom(ctx, |cx| cx.dom.remove_attr(node, &attr))?;
                     wc::changed(ctx, &s, w)?;
                 }
-                Kind::Style => style_write(ctx, &mut |d| {
+                Kind::Style => style_write(ctx, node, &mut |d| {
                     d.remove_style_property(node, &css_name(&name));
                     Ok(())
                 })?,
@@ -382,15 +382,17 @@ fn set<'js>(
         Kind::Style if name == "cssText" => {
             // The attribute itself: the reaction sees it.
             let w = wc::watch(ctx, &s, Some(node), "style")?;
-            style_write(ctx, &mut |d| d.set_attr(node, "style", &v))?;
+            mutate(ctx, &s, &mut |d| {
+                d.set_attr(node, "style", &v).map(|_| None)
+            })?;
             wc::changed(ctx, &s, w)?;
         }
         Kind::Style => {
             let css = css_name(&name);
-            style_write(ctx, &mut |d| {
+            style_write(ctx, node, &mut |d| {
                 match v.is_empty() {
                     true => d.remove_style_property(node, &css),
-                    false => d.set_style_property(node, &css, &v),
+                    false => d.set_style_property(node, &css, &v, false),
                 }
                 Ok(())
             })?;
@@ -414,15 +416,18 @@ fn set<'js>(
 }
 
 /// A change to the inline style through the property API, run through `mutate` like any attribute
-/// write (the style setters cannot report a refused budget, so nothing is retried). No custom-element reaction: the core keeps these declarations apart from the `style`
-/// attribute until it is read as text, so `attributeChangedCallback` could only see a stale value.
-pub(crate) fn style_write(
+/// write (the style setters cannot report a refused budget, so nothing is retried). The core
+/// updates the `style` attribute with a change, so a custom element that observes `style` gets
+/// its reaction, but only for a write that changed the declarations.
+fn style_write(
     ctx: &Ctx,
+    node: NodeHandle,
     f: &mut dyn FnMut(&mut dyn Dom) -> std::result::Result<(), DomError>,
 ) -> Result<()> {
     let s = shared(ctx)?;
+    let w = wc::watch(ctx, &s, Some(node), "style")?;
     mutate(ctx, &s, &mut |d| f(d).map(|()| None))?;
-    Ok(())
+    wc::changed_if_different(ctx, &s, w)
 }
 
 /// Runs a write of a view like a bound call: the reactions and the observers' records follow
@@ -478,9 +483,11 @@ pub(crate) fn set_style<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -
     let s = shared(ctx)?;
     let text = to_string(v)?;
     if let Some(n) = bind::node_of(this)? {
+        let w = wc::watch(ctx, &s, Some(n), "style")?;
         mutate(ctx, &s, &mut |d| {
             d.set_attr(n, "style", &text).map(|_| None)
         })?;
+        wc::changed(ctx, &s, w)?;
     }
     Ok(())
 }
@@ -1071,7 +1078,7 @@ fn style_name(name: &str) -> Option<String> {
 }
 
 /// `style.setProperty(name, value)`: the CSS name as given (custom properties included); an
-/// empty value removes it. The priority argument is ignored.
+/// empty value removes it. The priority is `""` or `"important"` (any case); another is ignored.
 pub(crate) fn style_set_property<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
@@ -1086,10 +1093,16 @@ pub(crate) fn style_set_property<'js>(
     if v.len() > MAX_STYLE_VALUE {
         return undefined(ctx);
     }
-    style_write(ctx, &mut |d| {
+    let priority = table::nullish_string(args.get(2))?;
+    let important = match priority.to_ascii_lowercase().as_str() {
+        "" => false,
+        "important" => true,
+        _ => return undefined(ctx),
+    };
+    style_write(ctx, node, &mut |d| {
         match v.is_empty() {
             true => d.remove_style_property(node, &name),
-            false => d.set_style_property(node, &name, &v),
+            false => d.set_style_property(node, &name, &v, important),
         }
         Ok(())
     })?;
@@ -1129,7 +1142,7 @@ pub(crate) fn style_remove_property<'js>(
         return string(ctx, "");
     };
     let mut old = String::new();
-    style_write(ctx, &mut |d| {
+    style_write(ctx, node, &mut |d| {
         old = d.style_property(node, &name).unwrap_or_default();
         d.remove_style_property(node, &name);
         Ok(())
