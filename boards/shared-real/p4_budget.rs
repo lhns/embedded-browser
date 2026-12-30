@@ -58,3 +58,14 @@ pub const SUBRESOURCES: usize = 384;
 /// goes. Owner decision (2026-12-08): kept at 0; raise it if scrolling judders on the real
 /// board, and lower `PAGE_HEAP` by the bands it adds (docs/plat/firmware-size.md).
 pub const STRIP_MARGIN: u16 = 0;
+
+/// The P4's limits: the core's defaults with the four above.
+pub fn limits() -> embedded_browser::Limits {
+    embedded_browser::Limits {
+        page_heap: PAGE_HEAP,
+        script_bytes: SCRIPT_BYTES,
+        subresource_bytes: SUBRESOURCE_BYTES,
+        subresources: SUBRESOURCES,
+        ..embedded_browser::Limits::default()
+    }
+}

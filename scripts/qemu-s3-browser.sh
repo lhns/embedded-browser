@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build boards/s3-qemu-browser (the engine on the S3, software-atomics target) in Docker, scan it
 # for stack realignment, boot it in Espressif's QEMU and compare the panel screendump with the
-# golden. Runs QEMU once per mode:
+# golden. Runs QEMU once per mode (MODES: flash, http, https, corpus):
 #   flash  no HTTP server: the firmware renders the copy of testpages/dashboard.html in flash
 #   http   the script serves testpages/ on the container's port 8000; the firmware fetches the
 #          page over QEMU's user network (OpenCores Ethernet) and renders that
@@ -16,14 +16,14 @@
 #          (tools/js-spike/fetch_corpus.py). No screenshot.
 # The others must match the same golden.
 #
-#   scripts/qemu-s3-browser.sh                  build, run both modes, compare
+#   scripts/qemu-s3-browser.sh                  build, run the MODES (default flash and http), compare
 #   scripts/qemu-s3-browser.sh --update-golden  write the golden from the flash run
 #
 # Env: EB_S3_IMAGE (default eb-s3:dev; built from docker/s3.Dockerfile if missing),
 #      EB_S3_CACHE (volume or host dir for target dir, ESP-IDF tools, cargo registry; default eb-s3-cache),
 #      OUT_DIR (default out/qemu-s3-browser), MODES (default "flash http"), FUZZ (per-channel %, default 2),
 #      MAX_DIFF_PX (default 0.1% of pixels), READY_TIMEOUT (s, default 900),
-#      FEATURES (cargo features of the board, e.g. js, js-bench or https-test; default none). With js the
+#      FEATURES (cargo features of the board, e.g. js, js-bench, https-test or js-corpus; default none). With js the
 #      firmware runs the stack probe page's scripts first, and the run needs its log line; with
 #      js-bench it also runs the JS measurements before that, and the run needs "js: done". With
 #      store-fat the browser's store is mounted (the flash partition: QEMU has no SD slot) and the
@@ -130,6 +130,8 @@ python3 /src/scripts/qemu-patch-adc.py "$TOOLS/xtensa-esp32s3-elf-nm" "$ELF" /ou
 espflash save-image --chip esp32s3 --merge --flash-size 16mb \
   --bootloader "$REL/bootloader.bin" --partition-table partitions.csv /out/firmware.qemu.elf /out/flash.bin
 
+. /src/scripts/qemu-corpus-check.sh
+
 # Headless: -display none stalls the RGB panel driver, so use SDL with the dummy video driver.
 export SDL_VIDEODRIVER=dummy
 status=0
@@ -150,6 +152,7 @@ for mode in $MODES; do
   elif [[ $mode == corpus ]]; then
     python3 /src/scripts/qemu-corpus-server.py /src/testpages >$out/corpus-server.log 2>&1 &
     SPID=$!
+    corpus_server_wait $SPID $out/corpus-server.log || { kill $SPID 2>/dev/null; status=1; continue; }
     expect="eb: loading flash:///dashboard.html"
   else
     expect="eb: loading flash:///dashboard.html"
@@ -194,15 +197,7 @@ PY
     grep -q '^READY' $out/serial.log || { echo "corpus: no READY after the corpus"; status=1; }
     ! grep -qE 'Guru Meditation|panicked at|abort\(\) was called' $out/serial.log \
       || { echo "corpus: the firmware crashed"; status=1; }
-    grep -q '^eb: corpus: done, [0-9]* passed, 0 failed' $out/corpus.txt \
-      || { echo "corpus: not done, or an item failed"; status=1; }
-    # Tasmota and ESPHome are required whenever their scripts were fetched.
-    items="dashboard htmx petite-vue"
-    [[ -f /src/testpages/fetched/tasmota/root.js ]] && items="$items tasmota"
-    [[ -f /src/testpages/fetched/esphome-v1/www.js ]] && items="$items esphome-v1"
-    for item in $items; do
-      grep -q "^eb: corpus $item: ok," $out/corpus.txt || { echo "corpus: $item did not pass"; status=1; }
-    done
+    corpus_check $out/serial.log corpus || status=1
     continue
   fi
   if [[ ! -f $out/screen.ppm ]]; then echo "$mode: no READY"; status=1; continue; fi

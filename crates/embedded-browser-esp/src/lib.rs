@@ -31,7 +31,7 @@ pub use panel::EspLcdPanel;
 use esp_idf_svc::sys;
 
 /// Spawn a thread whose stack is allocated in PSRAM. Internal RAM is too small for the
-/// engine's stack (512 KB in the boards) next to DMA buffers and lwIP.
+/// engine's stack (768 KB in the boards) next to DMA buffers and lwIP.
 pub fn spawn_psram<F, T>(
     name: &str,
     stack_size: usize,

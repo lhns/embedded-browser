@@ -11,9 +11,6 @@ use std::time::{Duration, Instant};
 use embedded_browser::{Browser, Config, Limits, LoadStatus};
 use embedded_browser_esp::{EspNet, EspNetConfig, HeapReport, spawn_psram};
 use embedded_browser_js::{HostOptions, QuickJsHost};
-use esp_idf_svc::eth::{BlockingEth, EspEth, EthDriver};
-use esp_idf_svc::eventloop::EspSystemEventLoop;
-use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::sys;
 
 #[path = "../../shared-real/p4_budget.rs"]
@@ -26,10 +23,12 @@ embedded_browser::counting_allocator!(
     std::alloc::System,
     sys::CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL as usize
 );
-#[path = "../../shared-qemu/tls.rs"]
-mod tls;
 #[path = "../../shared-qemu/corpus.rs"]
 mod corpus;
+#[path = "../../shared-qemu/eth.rs"]
+mod eth;
+#[path = "../../shared-qemu/tls.rs"]
+mod tls;
 
 const WIDTH: u16 = 1024;
 const HEIGHT: u16 = 600;
@@ -43,7 +42,7 @@ fn main() {
     println!("eb: p4-qemu-browser {WIDTH}x{HEIGHT}");
     println!("eb: heap boot: {}", HeapReport::now());
     // Kept alive for the whole run: dropping it stops the interface.
-    let eth = ethernet().expect("ethernet");
+    let eth = eth::ethernet().expect("ethernet");
     spawn_psram("engine", ENGINE_STACK, run)
         .expect("spawn engine thread")
         .join()
@@ -63,13 +62,9 @@ fn run() {
         height: HEIGHT,
         strip_margin: p4_budget::STRIP_MARGIN,
         limits: Limits {
-            page_heap: p4_budget::PAGE_HEAP,
-            script_bytes: p4_budget::SCRIPT_BYTES,
-            subresource_bytes: p4_budget::SUBRESOURCE_BYTES,
-            subresources: p4_budget::SUBRESOURCES,
             block_cost: embedded_browser_esp::BLOCK_COST,
             connection_bytes: embedded_browser_esp::CONNECTION_BYTES,
-            ..Limits::default()
+            ..p4_budget::limits()
         },
         // The page budget is also checked against the engine's bytes (ADR 0030), and the
         // board's free sizes by capability.
@@ -138,24 +133,6 @@ fn run() {
         !b.render_raw(&mut fb, usize::from(WIDTH)).is_empty()
     };
     corpus::run(&mut browser, &mut render);
-}
-
-/// QEMU's OpenCores Ethernet MAC, DHCP from QEMU's user-mode network.
-fn ethernet() -> Result<BlockingEth<EspEth<'static, esp_idf_svc::eth::OpenEth>>, sys::EspError> {
-    let peripherals = Peripherals::take()?;
-    let sysloop = EspSystemEventLoop::take()?;
-    let driver = EthDriver::new_openeth(peripherals.mac, &Default::default(), sysloop.clone())?;
-    let mut eth = BlockingEth::wrap(EspEth::wrap(driver)?, sysloop)?;
-    let t = Instant::now();
-    eth.start()?;
-    eth.wait_netif_up()?;
-    let ip = eth.eth().netif().get_ip_info()?;
-    println!(
-        "eb: ethernet up in {} ms, ip {}",
-        t.elapsed().as_millis(),
-        ip.ip
-    );
-    Ok(eth)
 }
 
 /// QEMU's esp32p4 has a plain-RAM PSRAM window at 0x48000000 but fails the chip probe, so
