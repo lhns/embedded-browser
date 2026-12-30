@@ -8,9 +8,11 @@
 //! `display: none` and what makes a box) reaches the budget, before anything is laid out.
 
 mod estimate;
+mod script;
 mod search;
 mod write;
 
 pub use estimate::*;
+pub(crate) use script::*;
 pub(crate) use search::*;
 pub(crate) use write::*;

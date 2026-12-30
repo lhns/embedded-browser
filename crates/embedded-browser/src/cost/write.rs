@@ -1,6 +1,7 @@
 //! The script-write charge: `WriteBound`, and the settled cost that resets it.
 
 use super::estimate::*;
+use super::script::*;
 use blitz_dom::{BaseDocument, NodeData, NodeId};
 
 /// A bound on what the next check counts for text that scripts write into the document

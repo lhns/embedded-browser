@@ -1121,7 +1121,7 @@ fn held_pair(heap: usize) -> (usize, Vec<(u32, u32)>) {
 
 #[test]
 fn held_images_still_to_decode_are_alive_while_one_decodes() {
-    use crate::engine::load::image_figures;
+    use crate::engine::images::image_figures;
     let png = crate::image_tests::grey_noise_png(800, 600);
     let (peak, _) = image_figures(&png, &Limits::default(), 2).unwrap();
     let (base, sizes) = held_pair(64 << 20);
@@ -1317,7 +1317,7 @@ fn ten_thousand_data_images_plan_with_bounded_work() {
         html += &format!("<img src='{gif}#{i}'>");
     }
     let url = site("batch-10k", &[("index.html", html.into_bytes())]);
-    use crate::engine::load::{FITS, PLANNED};
+    use crate::engine::images::{FITS, PLANNED};
     PLANNED.with(|p| p.set(0));
     FITS.with(|f| f.set(0));
     let mut b = slow_with(Config::default(), vec![]);

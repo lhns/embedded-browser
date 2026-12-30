@@ -97,6 +97,8 @@ mod cut_doc_tests;
 #[cfg(test)]
 mod desktop_tests;
 #[cfg(test)]
+mod image_plan_tests;
+#[cfg(test)]
 mod image_tests;
 #[cfg(test)]
 mod input_tests;
@@ -118,6 +120,8 @@ mod script_tests;
 mod scroll_tests;
 #[cfg(test)]
 mod stream_tests;
+#[cfg(all(test, feature = "svg"))]
+mod svg_image_tests;
 #[cfg(all(test, feature = "svg-path", not(feature = "svg")))]
 mod svg_path_tests;
 #[cfg(test)]

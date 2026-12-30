@@ -372,7 +372,7 @@ Roadmap node `eng-image-b1a-jpeg-decoder`. The core decodes every JPEG with jpeg
 
 ## B1b results (2026-12-02)
 
-Roadmap node `eng-image-b1b-scaled-decode`. JPEGs that would be a grey placeholder are decoded at 1/2, 1/4 or 1/8 (`jpeg::decode_scaled`, jpeg-decoder's `scale()`; the rule is `plan`/`choices` in `engine/load.rs`). PNG and GIF are unchanged: no reduced decode, as before (the chunk table's PNG rows and GIF first frame stay a follow-up).
+Roadmap node `eng-image-b1b-scaled-decode`. JPEGs that would be a grey placeholder are decoded at 1/2, 1/4 or 1/8 (`jpeg::decode_scaled`, jpeg-decoder's `scale()`; the rule is `plan`/`choices` in `engine/images.rs`). PNG and GIF are unchanged: no reduced decode, as before (the chunk table's PNG rows and GIF first frame stay a follow-up).
 
 - **Rule:** a JPEG that fits at full size (pixel cap, encoded cap, ledger room) is decoded in full, byte for byte as in B1a: goldens unchanged. Otherwise the largest of 1/2, 1/4 and 1/8 whose output is under `image_pixels` and whose cost fits the room; then no larger than the panel needs, that is the largest divisor whose width is still at least `Config::width` (the CSS box is unknown in `deliver`), when that is smaller. None fits: the placeholder.
 - **Charge** from the header, as in B1a, at the scaled size: the larger of the raster (8 B per output pixel) and the encoded bytes plus the decode peak (planes 64 B per block over div squared, the output, and its RGBA expansion); a progressive frame's coefficients (128 B per block, about 3 B per source pixel) are charged at every scale. The cut's reserve for held images uses the smallest scale under the pixel cap.
@@ -423,7 +423,7 @@ Roadmap node `eng-webp-shrink-decode`, ADR [0031](../adr/0031-image-webp-fork-ro
 - **Memory:** the output, one row of the filter's sums, a 16-row strip, two macroblock rows of Y, U and V, and the partitions. A 4000 x 3000 photo (`testpages/webp/large-lossy.webp`, 42 KB) at 1/8 (500 x 375) peaks at about the 750 KB output plus 0.5 MB on the host. The whole decode needed over 60 MB.
 - **Not streamed:** lossless (back-references reach any earlier pixel) and animated WebPs decode whole, shrink, and free the full-size image at once. Their charge is the full-size peak, and their full size must be within `image_pixels`. A lossy WebP with alpha streams its colour, but its alpha plane is decoded first, at full size (a compressed ALPH goes through the lossless decoder). So it keeps the full-size charge and cap too.
 - **Exactness:** the fork's rows are `read_image`'s bytes (fork test). The scaled output equals the full-size decode put through the same filter (test `scaled_webps_are_the_whole_picture_shrunk`). The filter weights colour by alpha, so transparent pixels lend no colour.
-- **CPU bound:** a scaled decode still decodes every source pixel. So a WebP, JPEG, PNG or GIF over 16 Mi source pixels is a placeholder at any scale (`load::SCALED_SOURCE_PIXELS`). A 4000 x 4000 photo passes.
+- **CPU bound:** a scaled decode still decodes every source pixel. So a WebP, JPEG, PNG or GIF over 16 Mi source pixels is a placeholder at any scale (`images::SCALED_SOURCE_PIXELS`). A 4000 x 4000 photo passes.
 - **Cache:** unchanged. Only encoded responses are stored, so no reduced picture can be served for another.
 
 ## Responsive images (2026-12-09)
@@ -432,7 +432,7 @@ Roadmap node `eng-webp-shrink-decode`, ADR [0031](../adr/0031-image-webp-fork-ro
 
 - **Where:** in the Blitz fork's `load_image` (`responsive.rs`, ADR 0009 amendment 2026-12-09). Only it knows which node asks for which URL, and it sees every DOM change that should re-select (attributes, `<picture>` children, script-built pictures). The core's request path sees URLs only.
 - **Selection, per the HTML spec:**
-  - The first `<source>` of a `<picture>` whose `media` matches the viewport (stylo's `MediaList`), whose `type` the engine decodes (`load::image_type`: JPEG, WebP, PNG, GIF, SVG with feature `svg`) and whose `srcset` has a candidate. Else the `<img>`'s own `srcset`, plus `src` as `1x` unless the set has a `1x` or uses widths.
+  - The first `<source>` of a `<picture>` whose `media` matches the viewport (stylo's `MediaList`), whose `type` the engine decodes (`images::image_type`: JPEG, WebP, PNG, GIF, SVG with feature `svg`) and whose `srcset` has a candidate. Else the `<img>`'s own `srcset`, plus `src` as `1x` unless the set has a `1x` or uses widths.
   - Width descriptors become densities through `sizes` (stylo's `SourceSizeList`, `100vw` when absent).
   - The smallest density that reaches `Config::device_pixel_ratio` (1 on the boards and on the desktop, which paints at scale 1: docs/desktop.md), else the densest.
   - The image is laid out at its natural size over its density, so a `2x` file fills the box `1x` would.
@@ -559,7 +559,7 @@ Roadmap node `eng-image-fair-share`. Greedy order let one photo take the room an
 - **Paint does not wait.** The first cut, layout and paint run as before; held images are drawn when the batch closes. On a slow network a page's images can appear up to 2 s later than before (one that answers after the batch closed is greedy, as before).
 - **Held bodies count.** While held, their encoded bytes are alive: they come off every room (the ledger's, the decodes'), and the cut keeps them in its image reserve beside the held images' rasters and largest decode, within the reserve's cap so text wins. Counted outside the reserve, they cost `heap-cap-photo-prose` 53 of its 154 KB of text and `bigpage` its last 2 KB.
 - **Order:** request order, which for a parsed page is document order (Blitz requests images as it parses), not the order the answers arrive in. Images a script inserts come in the order it inserted them.
-- **The plan, by levels** (`plan_batch`, `engine/load.rs`):
+- **The plan, by levels** (`plan_batch`, `engine/images.rs`):
   - each image's choices come from the same function as a single image's (`choices`: 1/8, 1/4, 1/2 or full size within the caps, the pixel cap and no more detail than the panel needs);
   - every image first gets its cheapest choice by peak, in order, while the whole still fits; one that fits at no choice gets the placeholder;
   - then rounds walk the images in the same order, each moving to its next sharper choice that keeps the whole fitting, until a round moves nothing.
