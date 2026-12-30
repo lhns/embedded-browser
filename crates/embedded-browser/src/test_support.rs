@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::*;
 
@@ -37,7 +38,17 @@ impl Drop for Dirs {
 /// Writes `files` into a directory of its own (removed at the end of the test) and returns the
 /// URL of the first.
 pub(crate) fn write_site(name: &str, files: &[(&str, Vec<u8>)]) -> String {
-    let dir = std::env::temp_dir().join(format!("eb-test-{}-{name}", std::process::id()));
+    // Unique per call, so no two tests share (and delete) a directory.
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let thread = std::thread::current()
+        .name()
+        .unwrap_or("main")
+        .replace(':', "-");
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "eb-test-{}-{thread}-{n}-{name}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     for (file, bytes) in files {
         std::fs::write(dir.join(file), bytes).unwrap();

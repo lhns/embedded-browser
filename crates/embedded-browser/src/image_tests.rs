@@ -3122,6 +3122,34 @@ fn a_decode_room_leaves_out_the_bodies_the_net_holds() {
     assert_eq!(open(base + peak + held), [(400, 300)]);
 }
 
+#[cfg(feature = "svg")]
+#[test]
+fn an_svg_room_leaves_out_the_bodies_the_net_holds() {
+    let svg = icon();
+    let counts = |heap: usize, held: usize| {
+        let mut config = Config::default();
+        config.limits.page_heap = heap;
+        // The net's figure is sampled with the board's reading on.
+        config.heap = Some(crate::scenario_tests::model::hooks());
+        let b = open_imgs_on(&[&svg], "svg", config, HoldingNet(FileNet::default(), held));
+        b.engine.image_counts()
+    };
+    // The least heap that takes the SVG with nothing held.
+    let (mut lo, mut hi) = (0, 64 << 20);
+    assert_eq!(counts(hi, 0), (1, 0));
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if counts(mid, 0) == (1, 0) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let held = 300_000;
+    assert_eq!(counts(hi + held - 1, held), (0, 1));
+    assert_eq!(counts(hi + held, held), (1, 0));
+}
+
 #[test]
 fn real_decode_peaks_stay_within_their_planned_peak_and_room() {
     use crate::engine::load::DECODES;
