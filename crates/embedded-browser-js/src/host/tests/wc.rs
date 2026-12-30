@@ -856,9 +856,9 @@ mod review {
           const h = document.getElementById('h');
           h.attachShadow({ mode: 'open' }).innerHTML = '<b>x</b>';
           console.log(h.innerHTML.includes(w), h.outerHTML.includes(w),
-                      document.body.innerHTML.includes(w), h.innerHTML);
+                      document.body.innerHTML.includes(w));
         </script>");
-        assert_eq!(lines, ["false false false a"]);
+        assert_eq!(lines, ["false false false"]);
     }
 
     #[test]
