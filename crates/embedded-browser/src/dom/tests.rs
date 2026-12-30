@@ -329,39 +329,6 @@ fn inline_style_writes_follow_cssom_update_rules() {
 }
 
 #[test]
-fn inline_style_writes_follow_cssom_update_rules() {
-    recording("<p id=a></p>", |d| {
-        let a = d.element_by_id("a").unwrap();
-        d.record_mutations(true);
-        d.set_style_property(a, "width", "1px", false);
-        d.set_style_property(a, "height", "2px", false);
-        // The same value changes nothing; a changed one keeps its position.
-        d.set_style_property(a, "width", "1px", false);
-        assert_eq!(d.take_mutations().records.len(), 2);
-        d.set_style_property(a, "width", "3px", false);
-        assert_eq!(
-            d.attr(a, "style").as_deref(),
-            Some("width: 3px; height: 2px;")
-        );
-        assert_eq!(d.take_mutations().records.len(), 1);
-        // Priority: set with it, and a normal write replaces it.
-        d.set_style_property(a, "color", "red", true);
-        assert_eq!(
-            d.attr(a, "style").as_deref(),
-            Some("width: 3px; height: 2px; color: red !important;")
-        );
-        d.set_style_property(a, "color", "blue", false);
-        assert_eq!(
-            d.attr(a, "style").as_deref(),
-            Some("width: 3px; height: 2px; color: blue;")
-        );
-        d.take_mutations();
-        d.set_style_property(a, "color", "blue", false);
-        assert_eq!(d.take_mutations().records, []);
-    });
-}
-
-#[test]
 fn the_log_has_a_cap_and_counts_what_it_dropped() {
     recording("<p id=a></p>", |d| {
         let a = d.element_by_id("a").unwrap();
