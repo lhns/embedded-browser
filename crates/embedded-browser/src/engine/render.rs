@@ -165,14 +165,25 @@ fn note_skipped(logs: &mut Vec<LogLine>, logged: &mut bool) {
     }
 }
 
+/// After a paint allocation failure: ticks to wait before the next try, the failures in a
+/// row (the wait doubles up to 64), the bands whose damage waits for the end of the wait
+/// and whether the fixed boxes do.
+#[derive(Default)]
+pub(super) struct PaintWait {
+    backoff: u32,
+    streak: u32,
+    parked_bands: Vec<u32>,
+    parked_fixed: bool,
+}
+
 impl Engine {
     /// A paint allocation failed for `bands` (and the fixed boxes): their damage waits, and
     /// so does every try, twice as long each time in a row, so a heap that stays short is not
     /// asked at every tick.
     fn park(&mut self, bands: &[u32], fixed: bool) {
-        let h = &mut self.measured;
-        h.alloc_streak = (h.alloc_streak + 1).min(6);
-        h.alloc_backoff = 1 << h.alloc_streak;
+        let h = &mut self.measured.paint_wait;
+        h.streak = (h.streak + 1).min(6);
+        h.backoff = 1 << h.streak;
         for &b in bands {
             if !h.parked_bands.contains(&b) {
                 h.parked_bands.push(b);
@@ -184,27 +195,27 @@ impl Engine {
     /// The parked damage is due again.
     fn release_parked(&mut self) {
         let bh = usize::from(self.config.band_height.max(1));
-        for b in std::mem::take(&mut self.measured.parked_bands) {
+        for b in std::mem::take(&mut self.measured.paint_wait.parked_bands) {
             self.damage.push(band_rect(self.config.width, bh, b));
         }
-        self.fixed_dirty |= std::mem::take(&mut self.measured.parked_fixed);
+        self.fixed_dirty |= std::mem::take(&mut self.measured.paint_wait.parked_fixed);
     }
 
     /// End the wait at once: memory was there (a raster went through) or the user is
     /// scrolling and will not wait.
     pub(super) fn cancel_wait(&mut self) {
-        self.measured.alloc_backoff = 0;
-        self.measured.alloc_streak = 0;
+        self.measured.paint_wait.backoff = 0;
+        self.measured.paint_wait.streak = 0;
         self.release_parked();
     }
 
     /// One tick of the wait; at its end the parked damage is due again.
     pub(super) fn unpark(&mut self) {
-        if self.measured.alloc_backoff == 0 {
+        if self.measured.paint_wait.backoff == 0 {
             return;
         }
-        self.measured.alloc_backoff -= 1;
-        if self.measured.alloc_backoff == 0 {
+        self.measured.paint_wait.backoff -= 1;
+        if self.measured.paint_wait.backoff == 0 {
             self.release_parked();
         }
     }
@@ -217,7 +228,7 @@ impl Engine {
 
     /// Whether the paint waits for a retry of an allocation.
     pub(super) fn alloc_waiting(&self) -> bool {
-        self.measured.alloc_backoff > 0
+        self.measured.paint_wait.backoff > 0
     }
 
     /// Below PSRAM's block line the strip cache goes first, once an episode: its strips are
@@ -245,7 +256,7 @@ impl Engine {
         if self.dirty
             || self.animating
             || self.full
-            || self.measured.alloc_backoff > 0
+            || self.measured.paint_wait.backoff > 0
             || doc.has_pending_critical_resources()
         {
             return;

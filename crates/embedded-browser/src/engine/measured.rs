@@ -18,7 +18,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use super::alarm::Frag;
-use super::load::{held_reserve, image_cost};
+use super::images::{held_reserve, image_cost};
+use super::render::PaintWait;
 use super::{Engine, lock};
 use crate::alloc::HeapAlarm;
 use crate::cost;
@@ -179,13 +180,8 @@ pub(super) struct Measured {
     pub frag_logged: bool,
     /// A paint allocation failure was logged (once per page).
     pub alloc_logged: bool,
-    /// After a paint allocation failure: ticks to wait before the next try, the failures in a
-    /// row (the wait doubles up to 64), the bands whose damage waits for the end of the wait
-    /// and whether the fixed boxes do.
-    pub alloc_backoff: u32,
-    pub alloc_streak: u32,
-    pub parked_bands: Vec<u32>,
-    pub parked_fixed: bool,
+    /// The wait after a paint allocation failure.
+    pub paint_wait: PaintWait,
     /// Touch or a fling was on at the last tick (the wait is cancelled once per gesture).
     pub input_active: bool,
     /// A fixed box's old rect was left over a strip that was not filled yet during a scroll.

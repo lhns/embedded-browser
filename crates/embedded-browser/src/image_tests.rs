@@ -1,6 +1,7 @@
 //! Images decoded in the core and handed to Blitz as pixels: JPEG (ADR 0014), WebP, and PNG and
 //! GIF that must shrink; and the fork's natural size: pixels smaller than the image keep its
-//! layout and paint scaled up. The SVG tests (`svg` feature) are further down.
+//! layout and paint scaled up. The SVG tests are in `svg_image_tests.rs`, the plan tests in
+//! `image_plan_tests.rs`.
 
 use std::path::Path;
 
@@ -9,10 +10,10 @@ use blitz_dom::LocalName;
 use crate::*;
 use crate::{jpeg, webp};
 
-const W: usize = 1024;
-const H: usize = 600;
+pub(crate) const W: usize = 1024;
+pub(crate) const H: usize = 600;
 
-fn file(name: &str) -> std::path::PathBuf {
+pub(crate) fn file(name: &str) -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testpages")
         .join(name)
@@ -24,11 +25,11 @@ fn file_url(name: &str) -> String {
         .to_string()
 }
 
-fn open_img(name: &str) -> Browser<FileNet> {
+pub(crate) fn open_img(name: &str) -> Browser<FileNet> {
     open_img_with(name, Config::default())
 }
 
-fn open_img_with(name: &str, config: Config) -> Browser<FileNet> {
+pub(crate) fn open_img_with(name: &str, config: Config) -> Browser<FileNet> {
     // A `file:` page: only those may load `file:` images (network safety, `wire.rs`).
     let html = format!(
         "<body style='margin:0'><img style='display:block' src='{}'>",
@@ -53,7 +54,7 @@ fn open_img_with(name: &str, config: Config) -> Browser<FileNet> {
 }
 
 /// The `<img>`'s laid-out size and its pixels' size and natural size.
-fn img(b: &mut Browser<FileNet>) -> ((f32, f32), (u32, u32), (u32, u32)) {
+pub(crate) fn img(b: &mut Browser<FileNet>) -> ((f32, f32), (u32, u32), (u32, u32)) {
     let doc = b.engine.doc_mut();
     let (_, node) = (doc.tree().iter())
         .find(|(_, n)| n.data.is_element_with_tag_name(&LocalName::from("img")))
@@ -68,12 +69,12 @@ fn img(b: &mut Browser<FileNet>) -> ((f32, f32), (u32, u32), (u32, u32)) {
 }
 
 /// RGB565 to 8-bit channels.
-fn rgb(px: u16) -> (u8, u8, u8) {
+pub(crate) fn rgb(px: u16) -> (u8, u8, u8) {
     let (r, g, b) = (px >> 11, (px >> 5) & 63, px & 31);
     ((r << 3) as u8, (g << 2) as u8, (b << 3) as u8)
 }
 
-fn frame(b: &mut Browser<FileNet>) -> Vec<u16> {
+pub(crate) fn frame(b: &mut Browser<FileNet>) -> Vec<u16> {
     b.invalidate();
     let mut fb = vec![0u16; W * H];
     b.render_raw(&mut fb, W);
@@ -134,7 +135,7 @@ fn fewer_pixels_keep_the_natural_size() {
 
 #[test]
 fn scale_follows_the_ledger_and_the_panel() {
-    use crate::engine::load::image_plan;
+    use crate::engine::images::image_plan;
     let jpg = std::fs::read(file("jpeg/split.jpg")).unwrap();
     let limits = Limits::default();
     let h = jpeg::header(&jpg).unwrap();
@@ -261,7 +262,7 @@ fn webp_rgba(bytes: &[u8], header: &webp::Header, div: u32) -> Result<Vec<u8>, S
     webp::decode_scaled(bytes, header, div).map(|(_, rgba)| rgba)
 }
 
-fn webp_file(name: &str) -> Vec<u8> {
+pub(crate) fn webp_file(name: &str) -> Vec<u8> {
     std::fs::read(file(&format!("webp/{name}"))).unwrap()
 }
 
@@ -358,7 +359,7 @@ fn webps_are_shown() {
 
 #[test]
 fn webps_scale_like_jpegs() {
-    use crate::engine::load::image_plan;
+    use crate::engine::images::image_plan;
     let bytes = webp_file("photo-lossy.webp");
     let h = webp::header(&bytes).unwrap();
     let limits = Limits::default();
@@ -431,7 +432,7 @@ fn a_large_lossy_webp_decodes_within_its_output_and_a_strip() {
         image_pixels: 1 << 20,
         ..Limits::default()
     };
-    let (div, cost) = crate::engine::load::image_plan(&bytes, &limits, 16 << 20, 800).unwrap();
+    let (div, cost) = crate::engine::images::image_plan(&bytes, &limits, 16 << 20, 800).unwrap();
     assert_eq!(div, 4);
     assert!(cost < 8 << 20, "{cost}");
 }
@@ -642,7 +643,7 @@ fn a_large_lossy_alpha_webp_is_charged_its_alpha_and_rows() {
 
 #[test]
 fn scaled_decodes_have_a_source_pixel_cap() {
-    use crate::engine::load::{SCALED_SOURCE_PIXELS, image_plan};
+    use crate::engine::images::{SCALED_SOURCE_PIXELS, image_plan};
     let limits = Limits::default();
     // 4096 x 4096 is the cap exactly; one row more is a placeholder, at any room.
     assert_eq!(4096 * 4096, SCALED_SOURCE_PIXELS);
@@ -842,7 +843,7 @@ fn vp8(w: u16, h: u16) -> Vec<u8> {
 
 #[test]
 fn webp_headers_that_lie_are_refused() {
-    use crate::engine::load::image_plan;
+    use crate::engine::images::image_plan;
     let limits = Limits::default();
     // A small canvas over a large VP8 frame: the decoder would size its planes from the frame.
     let lie = riff(&[(b"VP8X", vp8x(0, 16, 16)), (b"VP8 ", vp8(16_000, 16_000))]);
@@ -1155,108 +1156,7 @@ fn reading_a_header_allocates_little() {
     }
 }
 
-/// SVG files through Blitz's usvg (feature `svg`): shown, charged from their size, and a
-/// placeholder over `image_bytes`.
-#[cfg(feature = "svg")]
-#[test]
-fn svg_files_are_shown_and_charged() {
-    // The menu icon: three #36c bars across its 20 x 20 box, the first at y 3-4.
-    let bar = |(r, g, b): (u8, u8, u8)| r < 90 && (80..130).contains(&g) && b > 180;
-    let mut b = open_img("svg/icon-menu.svg");
-    let fb = frame(&mut b);
-    assert!(bar(rgb(fb[4 * W + 10])), "{:?}", rgb(fb[4 * W + 10]));
-    assert_eq!(fb[7 * W + 10], 0xffff);
-    let len = std::fs::metadata(file("svg/icon-menu.svg")).unwrap().len() as usize;
-    // What usvg built: two nodes and their path data.
-    assert!(
-        (400..16 << 10).contains(&b.engine.image_bytes()),
-        "{}",
-        b.engine.image_bytes()
-    );
-    let mut config = Config::default();
-    config.limits.image_bytes = len - 1;
-    let mut b = open_img_with("svg/icon-menu.svg", config);
-    let fb = frame(&mut b);
-    assert!(!bar(rgb(fb[4 * W + 10])));
-    assert_eq!(b.engine.image_bytes(), 0);
-}
-
-// Review findings on PR 162: SVG that escaped its charge, or built far more than charged.
-
-/// A page with one `<img src=a.svg>` over a `FixtureNet`: the reply's headers and body.
-#[cfg(feature = "svg")]
-fn svg_page(
-    headers: &[(&str, &str)],
-    body: &[u8],
-    config: Config,
-) -> Browser<crate::fixture::FixtureNet> {
-    let mut net = crate::fixture::FixtureNet::new();
-    net.page(
-        "http://t/",
-        200,
-        &[("content-type", "text/html")],
-        b"<body style='margin:0'><img style='display:block' src='/a.svg'>",
-    );
-    net.page("http://t/a.svg", 200, headers, body);
-    let mut b = Browser::new(config, net);
-    b.load("http://t/");
-    for _ in 0..1000 {
-        b.tick();
-        if b.is_idle() {
-            return b;
-        }
-    }
-    panic!("page did not settle");
-}
-
-#[cfg(feature = "svg")]
-fn icon() -> Vec<u8> {
-    std::fs::read(file("svg/icon-menu.svg")).unwrap()
-}
-
-#[cfg(feature = "svg")]
-#[test]
-fn svg_found_past_a_comment_or_compressed_is_charged() {
-    // 4 KB of comment before `<svg>`, no type: it was taken for a stylesheet, uncharged.
-    let icon = icon();
-    let decl = icon.windows(2).position(|w| w == b"?>").unwrap() + 2;
-    let padded = [&icon[..decl], b"<!--", &[b'x'; 4096], b"-->", &icon[decl..]].concat();
-    let b = svg_page(&[], &padded, Config::default());
-    let icon_bytes = b.engine.image_bytes();
-    assert!(icon_bytes > 0);
-    assert_eq!(b.engine.image_counts(), (1, 0));
-    // SVGZ: handed to Blitz decompressed, and charged what usvg built from it.
-    let gz = gzip(&padded);
-    let b = svg_page(&[], &gz, Config::default());
-    assert_eq!(b.engine.image_counts(), (1, 0));
-    assert_eq!(b.engine.image_bytes(), icon_bytes);
-    // Its XML tree must fit in the room while it is parsed.
-    let mut config = Config::default();
-    config.limits.page_heap = crate::svg_check::xml_bytes(std::str::from_utf8(&padded).unwrap());
-    let b = svg_page(&[], &gz, config);
-    assert_eq!(b.engine.image_counts(), (0, 1));
-
-    // Decompressing past `image_bytes`: refused, not inflated.
-    let mut config = Config::default();
-    config.limits.image_bytes = 64 << 10;
-    let bomb = gzip(&[icon.as_slice(), &vec![b' '; 4 << 20]].concat());
-    assert!(bomb.len() < 64 << 10);
-    let b = svg_page(&[], &bomb, config);
-    assert_eq!(b.engine.image_counts(), (0, 1));
-}
-
-#[cfg(feature = "svg")]
-fn gzip(data: &[u8]) -> Vec<u8> {
-    let deflated = miniz_oxide::deflate::compress_to_vec(data, 6);
-    let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
-    out.extend(deflated);
-    let crc = crc32(data);
-    out.extend(crc.to_le_bytes());
-    out.extend((data.len() as u32).to_le_bytes());
-    out
-}
-
-fn crc32(data: &[u8]) -> u32 {
+pub(crate) fn crc32(data: &[u8]) -> u32 {
     let mut c = !0u32;
     for &b in data {
         c ^= u32::from(b);
@@ -1269,784 +1169,6 @@ fn crc32(data: &[u8]) -> u32 {
         }
     }
     !c
-}
-
-#[cfg(feature = "svg")]
-#[test]
-fn svg_patterns_and_data_images_are_bounded() {
-    let svg = |inner: &str| {
-        format!("<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='20' height='20'>{inner}</svg>")
-            .into_bytes()
-    };
-    // A pattern (its tile is rendered at its size), also inside SVG data: refused.
-    let pattern = "<pattern id='p' width='4000' height='4000' patternUnits='userSpaceOnUse'><rect width='9' height='9'/></pattern><rect width='9' height='9' fill='url(#p)'/>";
-    let nested = format!("data:image/svg+xml;base64,{}", base64(&svg(pattern)));
-    for inner in [
-        pattern.to_owned(),
-        format!("<image width='9' height='9' href='{nested}'/>"),
-    ] {
-        let b = svg_page(&[], &svg(&inner), Config::default());
-        assert_eq!(b.engine.image_counts(), (0, 1), "{inner}");
-    }
-    // A `<use>` cycle: usvg follows it to its depth limit and fails, so the placeholder.
-    let cycle = "<g id='a'><use href='#b'/></g><g id='b'><use xlink:href='#a'/></g>";
-    let b = svg_page(&[], &svg(cycle), Config::default());
-    assert_eq!(b.engine.image_counts(), (0, 1));
-    // A data raster: charged its pixels, as it is decoded at every paint.
-    let png = std::fs::read(file("jpeg/split.jpg")).unwrap();
-    let href = format!("data:image/jpeg;base64,{}", base64(&png));
-    let body = svg(&format!("<image width='9' height='9' href='{href}'/>"));
-    let b = svg_page(&[], &body, Config::default());
-    assert_eq!(b.engine.image_counts(), (1, 0));
-    assert!(b.engine.image_bytes() >= 8 * 64 * 32);
-    // Over the pixel cap: refused.
-    let mut config = Config::default();
-    config.limits.image_pixels = 64;
-    let b = svg_page(&[], &body, config);
-    assert_eq!(b.engine.image_counts(), (0, 1));
-}
-
-#[cfg(feature = "svg")]
-fn base64(data: &[u8]) -> String {
-    const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for c in data.chunks(3) {
-        let n = u32::from(c[0]) << 16
-            | u32::from(*c.get(1).unwrap_or(&0)) << 8
-            | u32::from(*c.get(2).unwrap_or(&0));
-        for i in 0..4 {
-            out.push(if i <= c.len() {
-                A[(n >> (18 - 6 * i) & 63) as usize] as char
-            } else {
-                '='
-            });
-        }
-    }
-    out
-}
-
-#[cfg(feature = "svg")]
-#[test]
-fn an_svg_type_on_a_raster_keeps_the_raster_caps() {
-    // A JPEG served as image/svg+xml went down the SVG path, past the pixel cap.
-    let jpg = std::fs::read(file("jpeg/split.jpg")).unwrap();
-    let mut config = Config::default();
-    config.limits.image_pixels = 16;
-    let b = svg_page(&[("content-type", "image/svg+xml")], &jpg, config);
-    assert_eq!(b.engine.image_counts(), (0, 1));
-}
-
-#[cfg(feature = "svg")]
-#[test]
-fn an_inline_icon_is_charged_its_budget_and_drawn() {
-    // Inline `<svg>` goes to usvg too, within the budget the cut's walk charges for it.
-    let mut net = crate::fixture::FixtureNet::new();
-    let html = format!("<body>{}", String::from_utf8(icon()).unwrap());
-    net.page(
-        "http://t/",
-        200,
-        &[("content-type", "text/html")],
-        html.as_bytes(),
-    );
-    let mut b = Browser::new(Config::default(), net);
-    b.load("http://t/");
-    for _ in 0..1000 {
-        b.tick();
-        if b.is_idle() {
-            break;
-        }
-    }
-    let doc = &*b.engine.doc_mut();
-    let (_, svg) = (doc.tree().iter())
-        .find(|(_, n)| n.data.is_element_with_tag_name(&LocalName::from("svg")))
-        .unwrap();
-    assert!(svg.element_data().unwrap().svg_data().is_some());
-    let (held, xml) = crate::svg_check::inline_charge(doc, svg);
-    assert!((2 << 10..16 << 10).contains(&held), "{held}");
-    assert!(xml < 8 << 10, "{xml}");
-}
-
-// Second review of PR 162: a count beside usvg diverged from what usvg builds (an id used
-// twice, two hrefs, markers at each vertex: 106-488 MB from 2 KB). usvg now builds within a
-// budget instead (docs/m1/svg-icons.md, "SVG files").
-
-/// Crafted SVGs that make usvg build far more than their size.
-#[cfg(feature = "svg")]
-const BOMBS: [&str; 8] = [
-    "use-1e5",
-    "use-1e6",
-    "use-big",
-    "nested",
-    "rr-dup-id",
-    "rr-two-href",
-    "rr-nested-two-href",
-    "rr-marker",
-];
-
-#[cfg(feature = "svg")]
-#[test]
-fn svg_file_bombs_stay_within_the_budget() {
-    for name in BOMBS {
-        let body = std::fs::read(file(&format!("svg/crafted/{name}.svg"))).unwrap();
-        let (mut b, peak) = crate::testalloc::peak(|| svg_page(&[], &body, Config::default()));
-        assert_eq!(b.engine.image_counts(), (0, 1), "{name}");
-        assert_eq!(b.engine.image_bytes(), 0, "{name}");
-        assert!(peak < 16 << 20, "{name}: {peak}");
-        // The grey placeholder, as for other refused images: 1 x 1 at the top left.
-        b.invalidate();
-        let mut fb = vec![0u16; W * H];
-        b.render_raw(&mut fb, W);
-        let (r, g, bl) = rgb(fb[0]);
-        assert!(
-            (190..225).contains(&r) && (190..225).contains(&g) && (190..225).contains(&bl),
-            "{name}: {:?}",
-            (r, g, bl)
-        );
-        assert_eq!(fb[1], 0xffff, "{name}");
-    }
-}
-
-#[cfg(feature = "svg")]
-#[test]
-fn inline_svg_bombs_stay_within_the_budget() {
-    for name in BOMBS {
-        let bomb = std::fs::read_to_string(file(&format!("svg/crafted/{name}.svg"))).unwrap();
-        let mut net = crate::fixture::FixtureNet::new();
-        let html = format!("<body><p>before</p>{bomb}<p>after</p>");
-        net.page(
-            "http://t/",
-            200,
-            &[("content-type", "text/html")],
-            html.as_bytes(),
-        );
-        let mut b = Browser::new(Config::default(), net);
-        let (_, peak) = crate::testalloc::peak(|| {
-            b.load("http://t/");
-            for _ in 0..1000 {
-                b.tick();
-                if b.is_idle() {
-                    break;
-                }
-            }
-        });
-        // Not drawn: cut before it, or usvg stopped at its budget.
-        let doc = b.engine.doc_mut();
-        let drawn = (doc.tree().iter())
-            .filter_map(|(_, n)| n.element_data())
-            .any(|e| e.svg_data().is_some());
-        assert!(!drawn, "{name}");
-        assert!(peak < 16 << 20, "{name}: {peak}");
-    }
-}
-
-#[cfg(feature = "svg")]
-#[test]
-fn an_svg_over_image_bytes_is_refused_before_it_is_parsed() {
-    use crate::svg_check::{File, file};
-    let limits = Config::default().limits;
-    let body = format!("<svg>{}</svg>", "<g/>".repeat(limits.image_bytes / 4 + 1)).into_bytes();
-    assert!(body.len() > limits.image_bytes);
-    let (f, peak) = crate::testalloc::peak(|| file(body, &limits, usize::MAX));
-    assert!(matches!(f, File::Refused));
-    // Parsing it would build a tree of nodes up to the XML node limit.
-    assert!(peak < 1 << 20, "{peak}");
-}
-
-#[cfg(feature = "svg")]
-#[test]
-fn an_svg_xml_tree_is_charged_before_it_is_parsed() {
-    // roxmltree reserves a node per `<` and an attribute per `=`, even in a comment: 72 MB
-    // for 1 MB, before usvg sees it. As a file, inline, and served as a stylesheet would be.
-    for c in ["=", "<"] {
-        let bomb = format!(
-            "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><!--{}--></svg>",
-            c.repeat(1 << 20)
-        );
-        let (b, peak) =
-            crate::testalloc::peak(|| svg_page(&[], bomb.as_bytes(), Config::default()));
-        assert_eq!(b.engine.image_counts(), (0, 1), "{c}");
-        assert!(peak < 16 << 20, "{c}: {peak}");
-        let not_svg = format!("<html><!--{}-->", c.repeat(1 << 20));
-        let (_, peak) =
-            crate::testalloc::peak(|| svg_page(&[], not_svg.as_bytes(), Config::default()));
-        assert!(peak < 16 << 20, "{c}: {peak}");
-    }
-    let value = "=".repeat(1 << 20);
-    let mut net = crate::fixture::FixtureNet::new();
-    let html = format!(
-        "<body><svg width='9' height='9' data-x='{value}'><rect width='9' height='9'/></svg>"
-    );
-    net.page(
-        "http://t/",
-        200,
-        &[("content-type", "text/html")],
-        html.as_bytes(),
-    );
-    let mut b = Browser::new(Config::default(), net);
-    let (_, peak) = crate::testalloc::peak(|| {
-        b.load("http://t/");
-        for _ in 0..1000 {
-            b.tick();
-            if b.is_idle() {
-                break;
-            }
-        }
-    });
-    assert!(peak < 24 << 20, "inline: {peak}");
-}
-
-#[cfg(feature = "svg")]
-#[test]
-fn inline_svg_takes_the_configured_pixel_cap() {
-    // A 64 x 32 JPEG in an inline `<svg>`: drawn under the default cap, left out (and the
-    // `<svg>` with it) under a cap of 1024 pixels.
-    let jpg = std::fs::read(file("jpeg/split.jpg")).unwrap();
-    let html = format!(
-        "<body><svg xmlns='http://www.w3.org/2000/svg' width='64' height='32'><image width='64' height='32' href='data:image/jpeg;base64,{}'/></svg>",
-        base64(&jpg)
-    );
-    let drawn = |config: Config| {
-        let mut net = crate::fixture::FixtureNet::new();
-        net.page(
-            "http://t/",
-            200,
-            &[("content-type", "text/html")],
-            html.as_bytes(),
-        );
-        let mut b = Browser::new(config, net);
-        b.load("http://t/");
-        for _ in 0..1000 {
-            b.tick();
-            if b.is_idle() {
-                break;
-            }
-        }
-        let doc = b.engine.doc_mut();
-        (doc.tree().iter())
-            .filter_map(|(_, n)| n.element_data())
-            .any(|e| e.svg_data().is_some())
-    };
-    assert!(drawn(Config::default()));
-    let mut config = Config::default();
-    config.limits.image_pixels = 1024;
-    assert!(!drawn(config));
-}
-
-// Re-review of PR 162: DTD entities expanded before any budget applied (11 KB to 200 MB),
-// and 900 nested opacity groups painted 17-21 MB against a 231 KB charge.
-
-#[cfg(feature = "svg")]
-#[test]
-fn svg_entity_bombs_are_refused_before_they_expand() {
-    for name in ["e2-text", "e2-attr", "e2-nodes", "e2-nodes-190k"] {
-        let body = std::fs::read(file(&format!("svg/crafted/{name}.svg"))).unwrap();
-        let (b, peak) = crate::testalloc::peak(|| svg_page(&[], &body, Config::default()));
-        assert_eq!(b.engine.image_counts(), (0, 1), "{name}");
-        assert!(peak < 8 << 20, "{name}: {peak}");
-    }
-    // Illustrator's namespace entities are small: shown.
-    let body = b"<?xml version='1.0'?><!DOCTYPE svg [<!ENTITY ns_svg 'http://www.w3.org/2000/svg'><!ENTITY ns_flows 'http://ns.adobe.com/Flows/1.0/'>]><svg xmlns='&ns_svg;' width='20' height='20'><rect width='9' height='9'/></svg>";
-    let b = svg_page(&[], body, Config::default());
-    assert_eq!(b.engine.image_counts(), (1, 0));
-}
-
-#[cfg(feature = "svg")]
-#[test]
-fn deeply_nested_svg_layers_are_refused() {
-    // usvg recurses per level of nesting, with large frames in debug builds: run as the
-    // desktop runs the engine, on a thread with a large stack (a default 2 MB one overflowed).
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(deeply_nested_svg_layers_are_refused_on_a_large_stack)
-        .unwrap()
-        .join()
-        .unwrap();
-}
-
-#[cfg(feature = "svg")]
-fn deeply_nested_svg_layers_are_refused_on_a_large_stack() {
-    let body = std::fs::read(file("svg/crafted/p-opacity.svg")).unwrap();
-    let mut b = svg_page(&[], &body, Config::default());
-    assert_eq!(b.engine.image_counts(), (0, 1));
-    let (_, peak) = crate::testalloc::peak(|| {
-        b.invalidate();
-        let mut fb = vec![0u16; W * H];
-        b.render_raw(&mut fb, W);
-    });
-    assert!(peak < 8 << 20, "{peak}");
-}
-
-// Re-review of PR 162: each placement of an SVG image records its whole tree in the band's
-// scene. 100 placements of a 1.5 KB file charged 1.2 MB painted at 47.5 MB on one row.
-
-/// `n` placements of `many-12.svg` (12 levels of `<use>`, 1.2 MB charged), as `<img>` or as a
-/// CSS background, all on one row of 10 px boxes or one per row: the frame, and the paint peak.
-#[cfg(feature = "svg")]
-fn svg_placements(background: bool, one_per_row: bool, n: usize) -> (Vec<u16>, usize) {
-    let body = std::fs::read(file("svg/crafted/many-12.svg")).unwrap();
-    let display = if one_per_row { "block" } else { "inline-block" };
-    let one = if background {
-        format!(
-            "<div style='display:{display};width:10px;height:10px;background:url(/a.svg)'></div>"
-        )
-    } else {
-        format!("<img src='/a.svg' style='display:{display};width:10px;height:10px'>")
-    };
-    let html = format!("<body style='margin:0;line-height:0'>{}", one.repeat(n));
-    let mut net = crate::fixture::FixtureNet::new();
-    net.page(
-        "http://t/",
-        200,
-        &[("content-type", "text/html")],
-        html.as_bytes(),
-    );
-    net.page("http://t/a.svg", 200, &[], &body);
-    let mut b = Browser::new(Config::default(), net);
-    b.load("http://t/");
-    for _ in 0..1000 {
-        b.tick();
-        if b.is_idle() {
-            break;
-        }
-    }
-    assert_eq!(b.engine.image_counts(), (1, 0));
-    let mut fb = vec![0u16; W * H];
-    let (_, peak) = crate::testalloc::peak(|| {
-        b.invalidate();
-        b.render_raw(&mut fb, W);
-    });
-    (fb, peak)
-}
-
-/// The grey placeholder's pixels in `fb`.
-#[cfg(feature = "svg")]
-fn grey_pixels(fb: &[u16]) -> usize {
-    fb.iter()
-        .filter(|&&p| {
-            let (r, g, b) = rgb(p);
-            (195..220).contains(&r) && (195..220).contains(&g) && (195..220).contains(&b)
-        })
-        .count()
-}
-
-#[cfg(feature = "svg")]
-#[test]
-fn svg_placements_in_a_band_stay_within_the_paint_allowance() {
-    for background in [false, true] {
-        for n in [100, 400] {
-            let (fb, peak) = svg_placements(background, false, n);
-            // Within the allowance, the rest grey.
-            assert!(peak < 16 << 20, "{background} {n}: {peak}");
-            assert!(grey_pixels(&fb) > 0, "{background} {n}");
-        }
-        // One per row: a few per band, all drawn (20 of them, well within the frame's time
-        // budget even in a debug build on a busy runner; a frame of 100 such heavy images can
-        // reach it, docs/m1/svg-icons.md).
-        let (fb, peak) = svg_placements(background, true, 20);
-        assert!(peak < 16 << 20, "{background}: {peak}");
-        assert_eq!(grey_pixels(&fb), 0, "{background}");
-    }
-}
-
-// Third review of PR 162: a decoy DOCTYPE in the prolog hid an entity bomb (11 KB, 200 MB),
-// and paint work multiplied outside the tree's charge: a clip path or mask drawn again for each
-// of its users (158-160 MB), text in a clip path (114 MB), dashes of a tiny period (354 MB, and
-// a CPU hang of minutes).
-
-#[cfg(feature = "svg")]
-const SVG_HEAD: &str = "<svg xmlns='http://www.w3.org/2000/svg' width='1000' height='600'>";
-
-/// The re-review's repros, generated (the shared ones are 150-220 KB as files).
-#[cfg(feature = "svg")]
-fn paint_bombs() -> Vec<(&'static str, String)> {
-    let zigzag: String = (0..3000)
-        .map(|i| {
-            format!(
-                " L{:.2} {:.2}",
-                900.0 - i as f64 * 0.03,
-                300.0 + 250.0 * (i as f64 * 0.7).sin()
-            )
-        })
-        .collect();
-    let users =
-        |attr: &str| format!("<rect width='1000' height='600' fill='red' {attr}/>").repeat(3000);
-    let bombs = vec![
-        (
-            "clip-share",
-            format!(
-                "{SVG_HEAD}<clipPath id='c'><path d='M0 0{zigzag}'/></clipPath>{}</svg>",
-                users("clip-path='url(#c)'")
-            ),
-        ),
-        (
-            "mask-share",
-            format!(
-                "{SVG_HEAD}<mask id='m' maskUnits='userSpaceOnUse' x='0' y='0' width='1000' height='600'><path d='M0 0{zigzag}' fill='white'/></mask>{}</svg>",
-                users("mask='url(#m)'")
-            ),
-        ),
-        (
-            "clip-text",
-            format!(
-                "{SVG_HEAD}<clipPath id='t'><text y='300' font-size='40'>{}</text></clipPath>{}</svg>",
-                "MW".repeat(100),
-                users("clip-path='url(#t)'")
-            ),
-        ),
-        (
-            "filter-many",
-            format!(
-                "{SVG_HEAD}<filter id='f' x='-1' y='-1' width='3' height='3'><feGaussianBlur stdDeviation='50'/></filter>{}</svg>",
-                "<rect width='1000' height='600' fill='red' filter='url(#f)'/>".repeat(2000)
-            ),
-        ),
-        (
-            "dash",
-            format!(
-                "{SVG_HEAD}<path d='M0 300H1000' stroke='black' stroke-width='2' stroke-dasharray='0.0001'/></svg>"
-            ),
-        ),
-        (
-            "dash-many",
-            format!(
-                "{SVG_HEAD}{}</svg>",
-                (0..100)
-                    .map(|i| format!(
-                        "<path d='M0 {}H1000' stroke='black' stroke-dasharray='0.001'/>",
-                        6 * i
-                    ))
-                    .collect::<String>()
-            ),
-        ),
-    ];
-    bombs
-}
-
-#[cfg(feature = "svg")]
-#[test]
-fn svg_paint_work_is_bounded() {
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| {
-            for (name, body) in paint_bombs() {
-                let mut b = svg_page(&[], body.as_bytes(), Config::default());
-                let t = std::time::Instant::now();
-                let mut fb = vec![0u16; W * H];
-                let (_, peak) = crate::testalloc::peak(|| {
-                    b.invalidate();
-                    b.render_raw(&mut fb, W);
-                });
-                let time = t.elapsed();
-                assert!(peak < 24 << 20, "{name}: {peak}");
-                assert!(
-                    time < std::time::Duration::from_secs(20),
-                    "{name}: {time:?}"
-                );
-            }
-        })
-        .unwrap()
-        .join()
-        .unwrap();
-}
-
-#[cfg(feature = "svg")]
-#[test]
-fn a_decoy_doctype_does_not_hide_entities() {
-    let a0 = "A".repeat(10_000);
-    let a1 = "&a0;".repeat(100);
-    let dtd = format!("<!DOCTYPE svg [<!ENTITY a0 \"{a0}\"><!ENTITY a1 \"{a1}\">]>");
-    let body = format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><desc>{}</desc></svg>",
-        "&a1;".repeat(100)
-    );
-    for prolog in ["<!-- <!DOCTYPE x> -->", "<?foo <!DOCTYPE x>?>"] {
-        let file = format!("{prolog}{dtd}{body}");
-        let (b, peak) =
-            crate::testalloc::peak(|| svg_page(&[], file.as_bytes(), Config::default()));
-        assert_eq!(b.engine.image_counts(), (0, 1), "{prolog}");
-        assert!(peak < 8 << 20, "{prolog}: {peak}");
-    }
-}
-
-// Fourth review of PR 162: gradient copies per node at load (203 MB), and frame time: a draw
-// walked whole past its limit, fills and blends counted by their segments, not their area.
-
-/// The fourth review's paint repros, generated.
-#[cfg(feature = "svg")]
-fn time_bombs() -> Vec<(&'static str, String)> {
-    let head = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='1024' height='600'>";
-    let uses = |n: usize, item: &str| {
-        format!(
-            "<g id='g1'>{}</g></defs>{}",
-            format!("<use xlink:href='#{item}'/>").repeat(n),
-            "<use xlink:href='#g1'/>".repeat(n)
-        )
-    };
-    let stops: String = (0..1000)
-        .map(|i| {
-            format!(
-                "<stop offset='{}' stop-color='#{:06x}'/>",
-                i as f64 / 1000.0,
-                i * 9781 % 0xffffff
-            )
-        })
-        .collect();
-    // The final review's v-bigpath, v-bigfill (70,000 segments, 786 KB) and v-text.
-    let long: String = (0..70_000)
-        .map(|i| format!(" L{} {}", (i * 7) % 1024, (i * 13) % 600))
-        .collect();
-    let zigzag: String = (0..2000)
-        .map(|i| format!(" L{} {}", (i * 37) % 1000, (i * 53) % 600))
-        .collect();
-    vec![
-        (
-            "bigpath",
-            format!("{head}<path d='M0 0{long}' fill='none' stroke='#000' stroke-width='0.5'/></svg>"),
-        ),
-        (
-            "bigfill",
-            format!("{head}<path d='M0 0{long}Z' fill='#f00' fill-opacity='0.5'/></svg>"),
-        ),
-        (
-            "text",
-            format!(
-                "{head}<text y='500' font-size='900' fill-opacity='0.2'>{}</text></svg>",
-                "W".repeat(1500)
-            ),
-        ),
-        (
-            "area-4k",
-            format!("{head}<defs><rect id='r' width='1024' height='600' fill='#f00' fill-opacity='0.01'/>{}</svg>", uses(64, "r")),
-        ),
-        (
-            "blend",
-            format!("{head}{}</svg>", "<g style='mix-blend-mode:multiply'><rect width='1024' height='600' fill='#888'/></g>".repeat(90)),
-        ),
-        (
-            "blur",
-            format!(
-                "{head}<filter id='f' x='-1' y='-1' width='3' height='3'><feGaussianBlur stdDeviation='300'/></filter>{}</svg>",
-                "<rect width='1024' height='600' filter='url(#f)'/>".repeat(11)
-            ),
-        ),
-        (
-            "deco",
-            format!(
-                "{head}{}</svg>",
-                "<text y='300' font-size='600' text-decoration='underline overline line-through' fill-opacity='0.3'>W</text>".repeat(300)
-            ),
-        ),
-        (
-            "grad-1k",
-            format!(
-                "{head}<defs><radialGradient id='rg'>{stops}</radialGradient><rect id='r' width='1024' height='600' fill='url(#rg)' fill-opacity='0.5'/>{}</svg>",
-                uses(32, "r")
-            ),
-        ),
-        (
-            "wide-stroke",
-            format!(
-                "{head}<path d='M0 0{zigzag}' fill='none' stroke='#f00' stroke-opacity='0.5' stroke-width='400' stroke-linejoin='round' stroke-linecap='round'/></svg>"
-            ),
-        ),
-    ]
-}
-
-/// Paints `b` and returns the time and the peak.
-#[cfg(feature = "svg")]
-fn timed_paint<N: crate::net::Net>(b: &mut Browser<N>) -> (std::time::Duration, usize) {
-    let mut fb = vec![0u16; W * H];
-    let t = std::time::Instant::now();
-    let (_, peak) = crate::testalloc::peak(|| {
-        b.invalidate();
-        b.render_raw(&mut fb, W);
-    });
-    (t.elapsed(), peak)
-}
-
-#[cfg(feature = "svg")]
-#[test]
-fn svg_frame_time_is_bounded() {
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| {
-            // Generous for a debug build on a CI runner: each band's SVG draws stop at 1 s
-            // there (50 ms in release), so a frame of 19 bands stays well under a minute.
-            let frame = std::time::Duration::from_secs(40);
-            for (name, body) in time_bombs() {
-                let mut b = svg_page(&[], body.as_bytes(), Config::default());
-                let (time, peak) = timed_paint(&mut b);
-                assert!(peak < 24 << 20, "{name}: {peak}");
-                // Stroked segments weigh what their outlines hold: 62 MB before.
-                if name == "bigpath" {
-                    assert!(peak < 10 << 20, "{name}: {peak}");
-                }
-                assert!(time < frame, "{name}: {time:?}");
-                // A second frame: what was over its limit is not walked again.
-                let (again, _) = timed_paint(&mut b);
-                assert!(again < frame, "{name}: {again:?}");
-            }
-            // 20 placements of a clip path of text: drawn once per band at most.
-            let clip_text = format!(
-                "{SVG_HEAD}<clipPath id='t'><text y='300' font-size='40'>{}</text></clipPath>{}</svg>",
-                "MW".repeat(100),
-                "<rect width='1000' height='600' clip-path='url(#t)'/>".repeat(3000)
-            );
-            let mut net = crate::fixture::FixtureNet::new();
-            let html = format!("<body style='margin:0;line-height:0'>{}", "<img src='/a.svg' style='width:50px;height:30px'>".repeat(20));
-            net.page("http://t/", 200, &[("content-type", "text/html")], html.as_bytes());
-            net.page("http://t/a.svg", 200, &[], clip_text.as_bytes());
-            let mut b = Browser::new(Config::default(), net);
-            b.load("http://t/");
-            for _ in 0..1000 {
-                b.tick();
-                if b.is_idle() {
-                    break;
-                }
-            }
-            for _ in 0..2 {
-                let (time, peak) = timed_paint(&mut b);
-                assert!(peak < 24 << 20, "clip text x20: {peak}");
-                assert!(time < frame, "clip text x20: {time:?}");
-            }
-        })
-        .unwrap()
-        .join()
-        .unwrap();
-}
-
-#[cfg(feature = "svg")]
-#[test]
-fn gradient_copies_and_escaped_entities_stay_within_the_budget() {
-    // 4,000 stops on 4,096 nodes: a copy each, 203 MB at load.
-    let stops: String = (0..4000)
-        .map(|i| {
-            format!(
-                "<stop offset='{}' stop-color='#{:06x}'/>",
-                i as f64 / 4000.0,
-                i * 9781 % 0xffffff
-            )
-        })
-        .collect();
-    let grad = format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='1024' height='600'><defs><radialGradient id='rg'>{stops}</radialGradient><rect id='r' width='10' height='10' fill='url(#rg)'/><g id='g1'>{}</g></defs>{}</svg>",
-        "<use xlink:href='#r'/>".repeat(64),
-        "<use xlink:href='#g1'/>".repeat(64)
-    );
-    let (b, peak) = crate::testalloc::peak(|| svg_page(&[], grad.as_bytes(), Config::default()));
-    assert_eq!(b.engine.image_counts(), (0, 1));
-    assert!(peak < 24 << 20, "{peak}");
-    // Entity bombs the strict DOCTYPE read must see through.
-    let a0 = "AA".repeat(5000);
-    let refs = |r: &str| r.repeat(100);
-    let body = |inner: &str| {
-        format!("<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'>{inner}</svg>")
-    };
-    let desc = body(&format!("<desc>{}</desc>", refs("&a1;")));
-    for (name, file) in [
-        (
-            "amp38",
-            format!(
-                "<!DOCTYPE svg [<!ENTITY a0 \"{a0}\"><!ENTITY a1 \"{}\">]>{desc}",
-                refs("&#38;a0;")
-            ),
-        ),
-        (
-            "amp26",
-            format!(
-                "<!DOCTYPE svg [<!ENTITY a0 \"{a0}\"><!ENTITY a1 \"{}\">]>{desc}",
-                refs("&#x26;a0;")
-            ),
-        ),
-        (
-            "attr-amp",
-            format!(
-                "<!DOCTYPE svg [<!ENTITY a0 \"{a0}\"><!ENTITY a1 \"{}\">]>{}",
-                refs("&#38;a0;"),
-                body(&format!(
-                    "<rect width='9' height='9' class='{}'/>",
-                    refs("&a1;")
-                ))
-            ),
-        ),
-        (
-            "bom",
-            format!(
-                "\u{feff}<!-- c --><?x y?><!DOCTYPE svg [<!ENTITY a0 \"{a0}\"><!ENTITY a1 \"{}\">]>{desc}",
-                refs("&a0;")
-            ),
-        ),
-        (
-            "bracket",
-            format!(
-                "<!DOCTYPE svg [<!ENTITY a0 \"]>{a0}\"><!ENTITY a1 \"{}\">]>{desc}",
-                refs("&a0;")
-            ),
-        ),
-        (
-            "cr",
-            format!(
-                "\r\n\r\n<!--x-->\r\n<!DOCTYPE svg [<!ENTITY a0 \"{a0}\"><!ENTITY a1 \"{}\">]>{desc}",
-                refs("&a0;")
-            ),
-        ),
-        (
-            "quote",
-            format!(
-                "<!DOCTYPE svg [<!ENTITY a0 'A\"{a0}'><!ENTITY a1 \"{}\">]>{desc}",
-                refs("&a0;")
-            ),
-        ),
-        (
-            "tab",
-            format!(
-                "<!DOCTYPE svg [<!ENTITY\ta0\t\"{a0}\"><!ENTITY\ta1\t\"{}\">]>{desc}",
-                refs("&a0;")
-            ),
-        ),
-    ] {
-        let (b, peak) =
-            crate::testalloc::peak(|| svg_page(&[], file.as_bytes(), Config::default()));
-        assert_ne!(b.engine.image_counts().0, 1, "{name}");
-        assert!(peak < 8 << 20, "{name}: {peak}");
-    }
-}
-
-/// `<feImage>` renders into a scene of its own, outside the paint bound: refused, as a file,
-/// inline, and inside SVG data.
-#[cfg(feature = "svg")]
-#[test]
-fn svg_fe_image_is_refused() {
-    let fe = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><filter id='f'><feImage href='#r'/></filter><rect id='r' width='9' height='9'/><rect width='20' height='20' filter='url(#f)'/></svg>";
-    let b = svg_page(&[], fe.as_bytes(), Config::default());
-    assert_eq!(b.engine.image_counts(), (0, 1));
-    let nested = format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><image width='20' height='20' href='data:image/svg+xml;base64,{}'/></svg>",
-        base64(fe.as_bytes())
-    );
-    let b = svg_page(&[], nested.as_bytes(), Config::default());
-    assert_eq!(b.engine.image_counts(), (0, 1));
-    let mut net = crate::fixture::FixtureNet::new();
-    let html = format!("<body>{fe}");
-    net.page(
-        "http://t/",
-        200,
-        &[("content-type", "text/html")],
-        html.as_bytes(),
-    );
-    let mut b = Browser::new(Config::default(), net);
-    b.load("http://t/");
-    for _ in 0..1000 {
-        b.tick();
-        if b.is_idle() {
-            break;
-        }
-    }
-    let doc = b.engine.doc_mut();
-    let drawn = (doc.tree().iter())
-        .filter_map(|(_, n)| n.element_data())
-        .any(|e| e.svg_data().is_some());
-    assert!(!drawn);
 }
 
 // PNG and GIF over the pixel cap or the ledger, shrunk while or after decoding (roadmap
@@ -2066,7 +1188,13 @@ fn open_bytes(bytes: &[u8], ext: &str, config: Config) -> Browser<FileNet> {
 }
 
 /// A PNG of `pixels` (`channels` per pixel, 8 or 16 bits) through `png`'s encoder.
-fn encode_png(w: u32, h: u32, color: png::ColorType, depth: png::BitDepth, data: &[u8]) -> Vec<u8> {
+pub(crate) fn encode_png(
+    w: u32,
+    h: u32,
+    color: png::ColorType,
+    depth: png::BitDepth,
+    data: &[u8],
+) -> Vec<u8> {
     encode_png_with(w, h, color, depth, data, |_| {})
 }
 
@@ -2104,7 +1232,7 @@ fn noise(n: usize, seed: u32) -> Vec<u8> {
 }
 
 /// An RGB8 picture that compresses well: smooth bands, red left, blue right.
-fn big_rgb(w: u32, h: u32) -> Vec<u8> {
+pub(crate) fn big_rgb(w: u32, h: u32) -> Vec<u8> {
     let mut rgb = Vec::with_capacity((w * h * 3) as usize);
     for y in 0..h {
         for x in 0..w {
@@ -2368,7 +1496,7 @@ fn sixteen_bit_pngs_cost_more_than_8_bytes_a_pixel_at_full_size() {
     assert!(header.decode_peak(1) >= full);
     // The plan: in a room of 8 B per pixel and the encoded bytes, a full-size decode no longer
     // fits, so it is decoded at 1/2 by rows instead.
-    use crate::engine::load::image_plan;
+    use crate::engine::images::image_plan;
     let room = 8 * px + bytes.len() + (64 << 10);
     let (div, cost) = image_plan(&bytes, &Limits::default(), room, 1024).unwrap();
     assert_eq!(div, 2);
@@ -2548,7 +1676,7 @@ fn gif_frames_larger_than_their_screen_are_charged() {
     // A 10 x 10 screen whose first frame is 3000 x 3000: `image` allocates the frame (36 MB as
     // RGBA) to place it, and main charged the screen's 100 pixels. The frame is charged now: at
     // full size its RGBA copy, smaller its 9 M indices, which decide the fit.
-    use crate::engine::load::image_plan;
+    use crate::engine::images::image_plan;
     let bytes = encode_gif(10, 10, [0, 0, 3000, 3000], false);
     let limits = Limits {
         image_bytes: 4 << 20,
@@ -2695,7 +1823,7 @@ fn png_exif_is_charged() {
     // `png` buffers and clones an eXIf before the image data (it cannot skip one): three times
     // its size is charged, at every scale, and the decode stays within the charge. Too little
     // room for that: the placeholder, as for any cost.
-    use crate::engine::load::image_plan;
+    use crate::engine::images::image_plan;
     let exif = noise(300 << 10, 5);
     let bytes = png_with_chunks(1200, 1000, &[(b"eXIf", exif)]);
     let header = png_scaled::header(&bytes).unwrap();
@@ -2747,7 +1875,7 @@ fn pngs_with_large_icc_profiles_or_text_are_shown() {
 
 #[test]
 fn png_header_bombs_are_refused_before_allocation() {
-    use crate::engine::load::image_plan;
+    use crate::engine::images::image_plan;
     let ihdr = |w: u32, h: u32, depth: u8, color: u8| {
         let mut data = Vec::new();
         data.extend(w.to_be_bytes());
@@ -2776,7 +1904,7 @@ fn png_header_bombs_are_refused_before_allocation() {
     for (depth, color) in [(16, 6), (8, 2), (1, 0), (8, 3)] {
         let bomb = ihdr(max, max, depth, color);
         assert_eq!(image_plan(&bomb, &limits, usize::MAX, 1024), None);
-        assert!(crate::engine::load::image_cost(&bomb, &limits).is_some());
+        assert!(crate::engine::images::image_cost(&bomb, &limits).is_some());
     }
     // 8 000 000 x 1 RGBA16: at 1/8 the output fits the pixel cap, but its 64 MB rows do not
     // fit the room.
@@ -2810,14 +1938,14 @@ fn png_header_bombs_are_refused_before_allocation() {
 // held raster, 8 B per output pixel, once the decode returns.
 
 /// A page of `<img>`s, one per file, with `heap` for the page.
-fn open_imgs(files: &[&[u8]], ext: &str, heap: usize) -> Browser<FileNet> {
+pub(crate) fn open_imgs(files: &[&[u8]], ext: &str, heap: usize) -> Browser<FileNet> {
     let mut config = Config::default();
     config.limits.page_heap = heap;
     open_imgs_on(files, ext, config, FileNet::default())
 }
 
 /// As `open_imgs`, with a config and a net of the test's.
-fn open_imgs_on<N: crate::net::Net>(
+pub(crate) fn open_imgs_on<N: crate::net::Net>(
     files: &[&[u8]],
     ext: &str,
     config: Config,
@@ -2852,7 +1980,7 @@ fn open_imgs_on<N: crate::net::Net>(
 }
 
 /// Each `<img>`'s picture size, in document order.
-fn img_sizes<N: crate::net::Net>(b: &mut Browser<N>) -> Vec<(u32, u32)> {
+pub(crate) fn img_sizes<N: crate::net::Net>(b: &mut Browser<N>) -> Vec<(u32, u32)> {
     let doc = b.engine.doc_mut();
     (doc.tree().iter())
         .filter(|(_, n)| n.data.is_element_with_tag_name(&LocalName::from("img")))
@@ -2875,14 +2003,14 @@ pub(crate) fn grey_noise_png(w: u32, h: u32) -> Vec<u8> {
 }
 
 /// The ledger of a page of `files` less its images: what the room is measured from.
-fn page_base(files: &[&[u8]], ext: &str) -> usize {
+pub(crate) fn page_base(files: &[&[u8]], ext: &str) -> usize {
     let b = open_imgs(files, ext, 64 << 20);
     b.engine.ledger() - b.engine.image_bytes()
 }
 
 #[test]
 fn a_scaled_png_keeps_only_its_raster_on_the_ledger() {
-    use crate::engine::load::image_figures;
+    use crate::engine::images::image_figures;
     let bytes = grey_noise_png(800, 600);
     let limits = Limits::default();
     let (peak, held) = image_figures(&bytes, &limits, 2).unwrap();
@@ -2906,7 +2034,7 @@ fn a_jpeg_over_8_bytes_a_pixel_keeps_8_bytes_a_pixel() {
 
 #[test]
 fn a_later_decode_fits_its_peak_against_the_room_then() {
-    use crate::engine::load::image_figures;
+    use crate::engine::images::image_figures;
     let bytes = grey_noise_png(800, 600);
     let (peak, held) = image_figures(&bytes, &Limits::default(), 2).unwrap();
     let files: [&[u8]; 2] = [&bytes, &bytes];
@@ -2922,171 +2050,8 @@ fn a_later_decode_fits_its_peak_against_the_room_then() {
     assert_eq!(img_sizes(&mut b), [(400, 300), (200, 150)]);
 }
 
-#[test]
-fn the_reserve_for_held_images_is_their_rasters_and_the_largest_excess() {
-    use crate::engine::load::held_reserve;
-    assert_eq!(held_reserve([]), 0);
-    // Sequential decodes: 4 + 5 + 7 kept, and the worst peak over its raster is 20 - 5.
-    assert_eq!(held_reserve([(10, 4), (20, 5), (7, 7)]), 16 + 15);
-    // A cost of usize::MAX saturates.
-    assert_eq!(held_reserve([(usize::MAX, 0), (9, 9)]), usize::MAX);
-}
-
-// Held images share the room (`plan_batch`, docs/m1/streaming-and-images.md, "Fair share").
-
-/// Rooms that straddle every cost of `bytes`, for sweeps.
-fn edge_rooms(bytes: &[u8], limits: &Limits) -> Vec<usize> {
-    use crate::engine::load::image_figures;
-    let mut rooms = vec![0, usize::MAX];
-    for div in [1, 2, 4, 8] {
-        if let Some((peak, _)) = image_figures(bytes, limits, div) {
-            rooms.extend([peak.saturating_sub(1), peak, peak + 1]);
-        }
-    }
-    rooms
-}
-
-#[test]
-fn a_single_held_image_is_planned_as_alone() {
-    use crate::engine::load::{image_plan, plan_batch};
-    let limits = Limits::default();
-    let png = |w, h| {
-        encode_png(
-            w,
-            h,
-            png::ColorType::Rgb,
-            png::BitDepth::Eight,
-            &big_rgb(w, h),
-        )
-    };
-    let fixtures = [
-        std::fs::read(file("jpeg/split.jpg")).unwrap(),
-        png(2000, 1000),
-        grey_noise_png(40, 30),
-        grey_noise_png(800, 600),
-        webp_file("photo-lossy.webp"),
-        webp_file("split-lossless.webp"),
-    ];
-    for bytes in &fixtures {
-        for width in [8, 800, 1024] {
-            for room in edge_rooms(bytes, &limits) {
-                assert_eq!(
-                    divs(plan_batch(&[bytes], &limits, room, width)),
-                    [image_plan(bytes, &limits, room, width).map(|p| p.0)],
-                    "room {room}, panel {width}"
-                );
-            }
-        }
-    }
-}
-
-/// The divisors of a batch plan.
-pub(crate) fn divs(plan: Vec<(Option<u32>, usize)>) -> Vec<Option<u32>> {
-    plan.into_iter().map(|p| p.0).collect()
-}
-
-/// Whether `divs` fit `room` for `bodies`, written plainly: each shown image's peak, with the
-/// rasters before it and every later body, within the room.
-fn batch_fits(bodies: &[&[u8]], divs: &[Option<u32>], room: usize) -> bool {
-    use crate::engine::load::image_figures;
-    let limits = Limits::default();
-    let mut held = 0;
-    for (k, div) in divs.iter().enumerate() {
-        let Some(div) = div else { continue };
-        let (peak, raster) = image_figures(bodies[k], &limits, *div).unwrap();
-        let later: usize = bodies[k + 1..].iter().map(|b| b.len()).sum();
-        if held + peak + later > room {
-            return false;
-        }
-        held += raster;
-    }
-    true
-}
-
-#[test]
-fn a_batch_plan_always_fits_the_room_with_the_waiting_bodies() {
-    use crate::engine::load::plan_batch;
-    let limits = Limits::default();
-    let a = grey_noise_png(800, 600);
-    let b = grey_noise_png(300, 200);
-    let c = std::fs::read(file("jpeg/split.jpg")).unwrap();
-    let bodies: [&[u8]; 3] = [&a, &b, &c];
-    let mut shown = std::collections::BTreeSet::new();
-    for body in bodies {
-        for room in edge_rooms(body, &limits) {
-            // The other bodies shift each edge by their sizes.
-            for extra in [0, b.len(), a.len() + b.len() + c.len()] {
-                let room = room.saturating_add(extra);
-                let divs = divs(plan_batch(&bodies, &limits, room, 1024));
-                assert!(batch_fits(&bodies, &divs, room), "room {room}: {divs:?}");
-                shown.insert(divs.iter().flatten().count());
-            }
-        }
-    }
-    // The sweep covers rooms for none, some and all of them.
-    assert!(shown.contains(&0) && shown.contains(&3), "{shown:?}");
-}
-
-#[test]
-fn equal_held_images_share_the_room_level_by_level() {
-    use crate::engine::load::plan_batch;
-    let limits = Limits::default();
-    // Small bodies (they compress): the bodies still waiting barely bear on the plan.
-    let a = encode_png(
-        800,
-        600,
-        png::ColorType::Rgb,
-        png::BitDepth::Eight,
-        &big_rgb(800, 600),
-    );
-    let bodies: [&[u8]; 3] = [&a, &a, &a];
-    let mut uneven = false;
-    for room in (0..60).map(|i| i * 150_000) {
-        let divs = divs(plan_batch(&bodies, &limits, room, 1024));
-        assert_eq!(
-            divs,
-            crate::image_tests::divs(plan_batch(&bodies, &limits, room, 1024)),
-            "deterministic"
-        );
-        // Shared level by level: shown, equal images are at most one scale apart (a later one
-        // may be the sharper: fewer bodies wait behind its decode).
-        let sharp: Vec<u32> = divs.iter().flatten().copied().collect();
-        let (lo, hi) = (sharp.iter().min(), sharp.iter().max());
-        assert!(
-            sharp.len() < 3 || hi.unwrap() / lo.unwrap() <= 2,
-            "{room}: {divs:?}"
-        );
-        uneven |= sharp.len() == 3 && lo != hi;
-    }
-    assert!(uneven, "no room split the images");
-}
-
-#[test]
-fn a_hero_and_small_images_all_show() {
-    use crate::engine::load::image_figures;
-    let limits = Limits::default();
-    let hero = encode_png(
-        1000,
-        1000,
-        png::ColorType::Rgb,
-        png::BitDepth::Eight,
-        &big_rgb(1000, 1000),
-    );
-    let small = grey_noise_png(200, 150);
-    let mut files: Vec<&[u8]> = vec![&hero];
-    files.extend([&small[..]; 5]);
-    let base = page_base(&files, "png");
-    // Room for the hero whole and the small bodies, not for their rasters beside it.
-    let (peak, _) = image_figures(&hero, &limits, 1).unwrap();
-    let mut b = open_imgs(&files, "png", base + peak + 5 * small.len());
-    assert_eq!(b.engine.image_counts(), (6, 0));
-    let sizes = img_sizes(&mut b);
-    assert!(sizes[0].0 < 1000, "{sizes:?}");
-    assert_eq!(sizes[1..], [(200, 150); 5]);
-}
-
 /// A `FileNet` that reports `held` bytes of bodies it holds (`Net::held_bytes`).
-struct HoldingNet(FileNet, usize);
+pub(crate) struct HoldingNet(pub(crate) FileNet, pub(crate) usize);
 
 impl crate::net::Net for HoldingNet {
     fn fetch(&mut self, request: crate::net::Request) -> crate::net::ReqId {
@@ -3104,7 +2069,7 @@ impl crate::net::Net for HoldingNet {
 
 #[test]
 fn a_decode_room_leaves_out_the_bodies_the_net_holds() {
-    use crate::engine::load::image_figures;
+    use crate::engine::images::image_figures;
     let png = grey_noise_png(800, 600);
     let (peak, _) = image_figures(&png, &Limits::default(), 2).unwrap();
     let held = 300_000;
@@ -3122,37 +2087,9 @@ fn a_decode_room_leaves_out_the_bodies_the_net_holds() {
     assert_eq!(open(base + peak + held), [(400, 300)]);
 }
 
-#[cfg(feature = "svg")]
-#[test]
-fn an_svg_room_leaves_out_the_bodies_the_net_holds() {
-    let svg = icon();
-    let counts = |heap: usize, held: usize| {
-        let mut config = Config::default();
-        config.limits.page_heap = heap;
-        // The net's figure is sampled with the board's reading on.
-        config.heap = Some(crate::scenario_tests::model::hooks());
-        let b = open_imgs_on(&[&svg], "svg", config, HoldingNet(FileNet::default(), held));
-        b.engine.image_counts()
-    };
-    // The least heap that takes the SVG with nothing held.
-    let (mut lo, mut hi) = (0, 64 << 20);
-    assert_eq!(counts(hi, 0), (1, 0));
-    while hi - lo > 1 {
-        let mid = lo + (hi - lo) / 2;
-        if counts(mid, 0) == (1, 0) {
-            hi = mid;
-        } else {
-            lo = mid;
-        }
-    }
-    let held = 300_000;
-    assert_eq!(counts(hi + held - 1, held), (0, 1));
-    assert_eq!(counts(hi + held, held), (1, 0));
-}
-
 #[test]
 fn real_decode_peaks_stay_within_their_planned_peak_and_room() {
-    use crate::engine::load::DECODES;
+    use crate::engine::images::DECODES;
     let read = |name: &str| std::fs::read(file(name)).unwrap();
     let files: Vec<Vec<u8>> = vec![
         read("jpeg/split.jpg"),

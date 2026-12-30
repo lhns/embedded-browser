@@ -33,10 +33,11 @@ use embedded_graphics_core::prelude::Point;
 
 use self::cut::PageCut;
 use self::damage::Bounds;
+use self::images::Held;
 use self::input::{Fling, Touch};
 use crate::dom::{self, JsPage};
 use crate::events::NodeHandle;
-use crate::net::{EngineNet, ReqId, Response};
+use crate::net::{EngineNet, ReqId};
 use crate::phase::{Phase, timed};
 use crate::pixel::PanelPixel;
 use crate::script::{JsMeter, LogLine, ScriptHost};
@@ -50,6 +51,7 @@ mod alarm;
 mod cut;
 mod damage;
 mod host;
+pub(crate) mod images;
 mod input;
 pub(crate) mod load;
 mod measured;
@@ -213,17 +215,6 @@ enum Pending {
     Document { push_from: Option<String> },
     /// A subresource, with the order it was requested in (`Engine::next_order`).
     Resource(String, Box<dyn NetHandler>, u64),
-}
-
-/// An image held for the batch.
-struct Held {
-    url: String,
-    handler: Box<dyn NetHandler>,
-    response: Response,
-    /// The holder's claim on the body's bytes.
-    guard: measured::Guard,
-    /// The order it was requested in.
-    order: u64,
 }
 
 /// A rectangle in page coordinates (CSS px), half-open.
