@@ -8,10 +8,10 @@ use embedded_browser::{Dom, DomError, NodeHandle, NodeKind};
 use rquickjs::{Ctx, Exception, Object, Result, Value};
 
 use super::Shared;
+use super::attr;
 use super::bind::{self, If, cx, dom_error, shared, undefined};
 use super::node::{self, Wrapper, note_root, tree_root};
 use super::table::{self, Argv, string, to_string};
-use super::views;
 use super::wc;
 
 type DomResult<T> = std::result::Result<T, DomError>;
@@ -724,7 +724,7 @@ pub(crate) fn remove_attribute_node<'js>(
     args: &Argv<'_, 'js>,
 ) -> Result<Value<'js>> {
     let attr = args.get(0);
-    let Some((owner, name)) = views::attr_target(&attr) else {
+    let Some((owner, name)) = attr::attr_target(&attr) else {
         return Err(Exception::throw_type(
             ctx,
             "parameter 1 is not of type 'Attr'",
@@ -1022,7 +1022,7 @@ pub(crate) fn get_attribute_ns<'js>(
     // Matched exactly: the name is not lowercased, unlike getAttribute's on HTML elements.
     let local = args.string(1)?;
     // No namespace: the plain name. A namespace the facade keeps no attributes in: none.
-    let prefix = match views::FOREIGN.iter().find(|(_, u)| *u == ns) {
+    let prefix = match attr::FOREIGN.iter().find(|(_, u)| *u == ns) {
         Some((p, _)) => format!("{p}:"),
         None if ns.is_empty() => String::new(),
         None => return Ok(Value::new_null(ctx.clone())),

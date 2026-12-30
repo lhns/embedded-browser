@@ -14,8 +14,8 @@
 
 use std::rc::Rc;
 
-use embedded_browser::{Dom, DomRect, JsMeter, NodeHandle, NodeKind};
-use rquickjs::{Class, Ctx, Exception, Function, Object, Persistent, Value};
+use embedded_browser::{Dom, DomRect, JsMeter};
+use rquickjs::{Class, Ctx, Exception, Object, Persistent, Value};
 
 type Result<T, E = rquickjs::Error> = std::result::Result<T, E>;
 
@@ -24,17 +24,16 @@ use super::bind::{self, If, On, cx, shared, undefined};
 pub(crate) use super::document::with_script;
 use super::document::{
     base_uri, by_class, by_tag, cookie, create_element_ns, create_html_document, current_script,
-    geom, href, implementation, is_equal_node, made_body, made_by_id, made_head, made_title,
-    namespace, no_scroll, node_value, offset_parent, owner_document, set_cookie, set_node_value,
-    set_title_of_made,
+    geom, implementation, is_equal_node, made_body, made_by_id, made_head, made_title, namespace,
+    no_scroll, offset_parent, set_cookie, set_title_of_made,
 };
 use super::events;
-use super::node::{self, NodeObj, Wrapper};
-pub(crate) use super::perf::perf_now;
+use super::node::{self, NodeObj, Wrapper, href, node_value, owner_document, set_node_value};
 use super::perf::{
     clear_marks, clear_measures, entries, entries_by_name, entries_by_type, mark, measure,
 };
 use super::table::{self, Argv, Member, Method, Read, Stub, Write, string, to_string, truthy};
+use super::timers::request_idle;
 
 /// `MediaQueryList`s the page keeps for `change` events.
 pub(crate) const MAX_WATCHED: usize = 32;
@@ -208,7 +207,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     ),
     // ---- Node ----
     Member::get(On::WinNode, c"baseURI", Read::Js(base_uri)),
-    Member::get(On::WinNode, c"nodeName", Read::Str(node_name)),
+    Member::get(On::WinNode, c"nodeName", Read::Str(node::node_name)),
     Member::call(On::WinNode, c"isEqualNode", 1, is_equal_node),
     Member::get(On::WinNode, c"ownerDocument", Read::Js(owner_document)),
     // React's hydration compares a text's `nodeValue` with its own and commits text by
@@ -487,17 +486,6 @@ fn empty_path<'js>(
     Ok(rquickjs::Array::new(ctx.clone())?.into_value())
 }
 
-fn node_name(d: &dyn Dom, n: NodeHandle) -> String {
-    match d.kind(n) {
-        Some(NodeKind::Element) => d.tag(n).unwrap_or_default().to_ascii_uppercase(),
-        Some(NodeKind::Text) => "#text".into(),
-        Some(NodeKind::Comment) => "#comment".into(),
-        Some(NodeKind::Document) => "#document".into(),
-        Some(NodeKind::Fragment) => "#document-fragment".into(),
-        _ => String::new(),
-    }
-}
-
 fn null<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
     Ok(Value::new_null(ctx.clone()))
 }
@@ -512,41 +500,6 @@ fn visible<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
 
 fn no<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<'js>> {
     Ok(Value::new_bool(ctx.clone(), false))
-}
-
-/// `requestIdleCallback(callback)`: a 1 ms timer that calls `callback` with a deadline whose
-/// `timeRemaining()` is what is left of a 50 ms idle period (the spec's most), by the host's
-/// clock, so a page that replaces `performance.now` cannot move it.
-fn request_idle<'js>(
-    ctx: &Ctx<'js>,
-    _this: &Value<'js>,
-    args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let Some(f) = args.function(0)? else {
-        return Err(Exception::throw_type(ctx, "not a function"));
-    };
-    let end = perf_now(ctx)? + 50.0;
-    let deadline = Object::new(ctx.clone())?;
-    table::put(&deadline, "didTimeout", Value::new_bool(ctx.clone(), false))?;
-    let remaining = Function::new(ctx.clone(), move |ctx: Ctx<'js>| -> Result<f64> {
-        Ok((end - perf_now(&ctx)?).max(0.0))
-    })?;
-    table::put(&deadline, "timeRemaining", remaining.into_value())?;
-    let entry = rquickjs::Array::new(ctx.clone())?;
-    table::put_item(&entry, 0, f.into_value())?;
-    table::put_item(&entry, 1, deadline.into_value())?;
-    bind::schedule(ctx, &*shared(ctx)?, entry, 1.0, false)
-}
-
-/// `new EventTarget()`, and `super()` of a class that extends it: a target without a node.
-pub(crate) fn new_target<'js>(
-    ctx: &Ctx<'js>,
-    target: &Value<'js>,
-    _args: &Argv<'_, 'js>,
-) -> Result<Value<'js>> {
-    let s = shared(ctx)?;
-    let proto = node::new_target_proto(ctx, &s, target, If::EventTarget)?;
-    Ok(Class::instance_proto(NodeObj::window(), proto)?.into_value())
 }
 
 // ---- matchMedia ----

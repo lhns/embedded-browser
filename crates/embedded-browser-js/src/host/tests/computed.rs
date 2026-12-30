@@ -1,4 +1,4 @@
-//! `getComputedStyle`: resolved values from the style flush and the last layout (views.rs,
+//! `getComputedStyle`: resolved values from the style flush and the last layout (host/computed.rs,
 //! and `computed.rs` in the core).
 
 use super::Page;

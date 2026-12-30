@@ -1,6 +1,6 @@
 //! The document's and the elements' extras (docs/js/web-apis.md), as rows of the window's
 //! table: `cookie`, `currentScript`, `getElementsByTagName` and `getElementsByClassName`,
-//! `implementation` and the documents `createHTMLDocument` makes, `baseURI`, `href`, `nodeValue`,
+//! `implementation` and the documents `createHTMLDocument` makes, `baseURI`,
 //! `namespaceURI`, `createElementNS`, `isEqualNode`, and an element's geometry (`offset*`, `client*`,
 //! `scroll*`) from the last layout.
 
@@ -216,27 +216,6 @@ fn copy_attrs(d: &mut dyn Dom, target: NodeHandle, attrs: &str) -> Result<(), Do
     set
 }
 
-/// `isConnected`: in the page's document, or in a made document's tree.
-pub(super) fn is_connected<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let s = shared(ctx)?;
-    let Some(n) = bind::node_of(this)? else {
-        return Ok(Value::new_bool(ctx.clone(), false));
-    };
-    // In the page: no walk to the root (the common case, read in tight loops).
-    let root = bind::cx(ctx, &s, |cx| {
-        let d = &*cx.dom;
-        (!d.is_connected(n)).then(|| node::tree_root(d, n))
-    })?;
-    let Some(root) = root else {
-        return Ok(Value::new_bool(ctx.clone(), true));
-    };
-    let made = match node::known(ctx, &s, root) {
-        Some(w) => node::is_made_document(ctx, &s, &w)?,
-        None => false,
-    };
-    Ok(Value::new_bool(ctx.clone(), made))
-}
-
 /// The `<html>` of a made document.
 pub(super) fn root_element(d: &dyn Dom, doc: NodeHandle) -> Option<NodeHandle> {
     d.children(doc)
@@ -308,32 +287,6 @@ pub(super) fn made_by_id(
     }
 }
 
-/// `ownerDocument`: the made document whose tree holds the node, else the page's document.
-/// A node made by a made document's `createElement` reports the page's until it is inserted;
-/// one taken out of its tree reports the page's too.
-pub(super) fn owner_document<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let s = shared(ctx)?;
-    let Some(n) = bind::node_of(this)? else {
-        return Ok(Value::new_null(ctx.clone()));
-    };
-    let (root, kind, doc) = bind::cx(ctx, &s, |cx| {
-        let d = &*cx.dom;
-        (node::local_root(d, n), d.kind(n), d.document())
-    })?;
-    if kind == Some(NodeKind::Document) {
-        return Ok(Value::new_null(ctx.clone()));
-    }
-    if let Some(w) = node::known(ctx, &s, root)
-        && node::is_made_document(ctx, &s, &w)?
-    {
-        return Ok(match root == n {
-            true => Value::new_null(ctx.clone()),
-            false => w.into_value(),
-        });
-    }
-    wrap(ctx, &s, Some(doc))
-}
-
 pub(super) fn child_tag(d: &dyn Dom, n: NodeHandle, tag: &str) -> Option<NodeHandle> {
     d.children(n)
         .into_iter()
@@ -346,7 +299,7 @@ pub(super) fn base_uri<'js>(ctx: &Ctx<'js>, _this: &Value<'js>) -> Result<Value<
 }
 
 /// The document's base URL: the first `<base href>` against the page's URL.
-fn document_base(ctx: &Ctx) -> Result<String> {
+pub(super) fn document_base(ctx: &Ctx) -> Result<String> {
     bind::dom(ctx, |cx| {
         let page = cx.net.page_url().to_owned();
         let d = &*cx.dom;
@@ -360,47 +313,6 @@ fn document_base(ctx: &Ctx) -> Result<String> {
             _ => page,
         }
     })
-}
-
-/// `href` of `<a>` and `<link>`: the attribute resolved against the document's base URL; as
-/// written when it does not parse, `""` when absent.
-pub(super) fn href<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let Some(raw) = bind::on_node(ctx, this, |d, n| d.attr(n, "href"))?.flatten() else {
-        return string(ctx, "");
-    };
-    let joined = url::Url::parse(&document_base(ctx)?)
-        .and_then(|b| b.join(raw.trim()))
-        .map(String::from);
-    string(ctx, joined.as_deref().unwrap_or(&raw))
-}
-
-/// `nodeValue`: the data of a text or comment, `null` for any other node.
-pub(super) fn node_value<'js>(ctx: &Ctx<'js>, this: &Value<'js>) -> Result<Value<'js>> {
-    let data = bind::on_node(ctx, this, |d, n| {
-        matches!(d.kind(n), Some(NodeKind::Text | NodeKind::Comment)).then(|| d.text(n))
-    })?
-    .flatten();
-    match data {
-        Some(t) => string(ctx, &t),
-        None => Ok(Value::new_null(ctx.clone())),
-    }
-}
-
-/// Setting `nodeValue` sets a text's or comment's data (`null` as `""`) and does nothing on
-/// other nodes.
-pub(super) fn set_node_value<'js>(ctx: &Ctx<'js>, this: &Value<'js>, v: Value<'js>) -> Result<()> {
-    let s = if v.is_null() {
-        String::new()
-    } else {
-        to_string(v)?
-    };
-    let r = table::retrying(ctx, || {
-        bind::on_node_mut(ctx, this, |d, n| match d.kind(n) {
-            Some(NodeKind::Text | NodeKind::Comment) => d.set_text(n, &s),
-            _ => Ok(()),
-        })
-    })?;
-    r.transpose().map_err(|e| bind::dom_error(ctx, e)).map(drop)
 }
 
 // ---- element geometry ----

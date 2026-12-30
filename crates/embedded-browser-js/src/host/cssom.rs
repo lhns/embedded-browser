@@ -110,7 +110,7 @@ pub(crate) const MEMBERS: &[Member] = &[
     Member::prop(
         On::LinkEl,
         c"href",
-        Read::Js(super::document::href),
+        Read::Js(super::node::href),
         Write::Attr("href"),
     ),
     Member::reflect(On::LinkEl, c"rel", "rel"),

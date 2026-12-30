@@ -20,10 +20,13 @@ use rquickjs::{Array, Ctx, Persistent, Value, qjs};
 use crate::quickjs::QuickJs;
 use crate::{Engine, Limits};
 
+mod attr;
 mod bind;
+mod computed;
 mod cssom;
 #[cfg(feature = "js-custom-elements")]
 mod custom;
+mod date;
 mod document;
 mod dom_api;
 mod encoding;

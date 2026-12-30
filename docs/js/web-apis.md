@@ -100,7 +100,7 @@ unloaded; they are real now too (below).
   Ancestors' clipping is not modelled: an element scrolled out of an `overflow` box still
   counts as visible. `ResizeObserver` compares and reports the content box (`borderBoxSize`
   is the border box), so copying `contentRect.width` back settles.
-- **`getComputedStyle(el, pseudo?)`** (`host/views.rs`, `computed.rs` in the core): a new live
+- **`getComputedStyle(el, pseudo?)`** (`host/computed.rs`, `computed.rs` in the core): a new live
   read-only declaration per call that resolves each read. Styles are flushed first (Stylo
   `resolve_stylist`, once per host call and after each write; the restyle damage stays for the
   next frame), layout is not run. Values are Stylo's resolved values (colors as `rgb()`,

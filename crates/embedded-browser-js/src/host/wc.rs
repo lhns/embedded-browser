@@ -1,5 +1,5 @@
 //! The seams between the DOM bodies and the web-component features (docs/js/j2-design.md
-//! section 18): the hooks `dom_api.rs`, `table.rs` and `views.rs` call around tree and attribute
+//! section 18): the hooks `dom_api.rs`, `table.rs`, `views.rs` and `attr.rs` call around tree and attribute
 //! changes, and the features' row lists. Without the features every hook is an empty inline
 //! function and every list is empty, so the default image does not change.
 //!
