@@ -594,7 +594,7 @@ fn style_writes_update_the_style_attribute_everywhere_it_is_read() {
            p.style.setProperty('width', '1px');
            console.log(p.getAttribute('style'));
            console.log(d.innerHTML, '|', p.outerHTML);
-           console.log(p.cloneNode().getAttribute('style'), p.getAttributeNames().join());
+           console.log(p.cloneNode().getAttribute('style'), Array.from(p.attributes).map(a => a.name).join());
            console.log(document.querySelector('[style*=\"width\"]') === p);
            p.style.removeProperty('width'); p.style.removeProperty('background-color'); p.style.removeProperty('color');
            console.log(JSON.stringify(p.getAttribute('style')), p.hasAttribute('style'), d.innerHTML);
