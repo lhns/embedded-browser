@@ -8,6 +8,7 @@
 mod address;
 mod chrome;
 mod clipboard;
+mod data_dir;
 mod heap;
 mod input;
 mod net;
@@ -165,7 +166,7 @@ struct App<P: WindowPixel> {
     /// When the document of the load in progress arrived.
     document_at: Option<Instant>,
     /// The data folder, locked while this process uses its store.
-    data_lock: Option<options::DataDir>,
+    data_lock: Option<data_dir::DataDir>,
     /// `--screenshot` wrote its file: quit.
     screenshot_taken: bool,
     exit_code: i32,
@@ -241,7 +242,7 @@ impl<P: WindowPixel> App<P> {
         } else {
             self.opts.data_dir()
         };
-        let store = match data.as_deref().and_then(options::DataDir::open) {
+        let store = match data.as_deref().and_then(data_dir::DataDir::open) {
             Some(dir) => {
                 config.store_secret = dir.secret();
                 // One file per entry (ADR 0024's SD tier on a PC disk).

@@ -5,7 +5,7 @@
 # Ethernet, serve testpages/ over HTTP (8000) and HTTPS (8443) with an mDNS responder for
 # eb-test.local in the container, and require that the dashboard loaded over HTTPS and rendered,
 # and that the WebP page showed all its images. Then the firmware runs the JS corpus through the
-# script host against scripts/qemu-corpus-server.py (ports 8101-8105); the run needs 0 failed
+# script host against scripts/qemu-corpus-server.py (ports: testpages/js/qemu-corpus.txt); the run needs 0 failed
 # and the committed items (dashboard, htmx, petite-vue) passed. Tasmota and esphome are skipped
 # unless fetched (tools/js-spike/fetch_corpus.py).
 #

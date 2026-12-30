@@ -7,20 +7,18 @@
 #                                    port), so QEMU is not started against a missing server
 #   corpus_check SERIAL_LOG LABEL    prints what failed, prefixed with LABEL; returns 1 on a failure
 #
-# The run needs `eb: corpus: done` with 0 failed and the committed items (dashboard, htmx,
-# petite-vue) passed; Tasmota and ESPHome too whenever their scripts were fetched
-# (tools/js-spike/fetch_corpus.py, as CI does). Expects the testpages at /src/testpages.
+# The run needs `eb: corpus: done` with 0 failed and the committed items passed; the fetched
+# ones too whenever their scripts were fetched (tools/js-spike/fetch_corpus.py, as CI does).
+# The items are in testpages/js/qemu-corpus.txt. Expects the testpages at /src/testpages.
 corpus_check() {
-  local log=$1 label=$2 lines item items rc=0
+  local log=$1 label=$2 lines item port script rc=0
   lines=$(tr -d '\r' < "$log" | grep -E '^eb: corpus' || true)
   grep -qE '^eb: corpus: done, [0-9]+ passed, 0 failed' <<< "$lines" \
     || { echo "$label: not done, or an item failed"; rc=1; }
-  items="dashboard htmx petite-vue"
-  [[ -f /src/testpages/fetched/tasmota/root.js ]] && items="$items tasmota"
-  [[ -f /src/testpages/fetched/esphome-v1/www.js ]] && items="$items esphome-v1"
-  for item in $items; do
+  while read -r item port script; do
+    [[ $script == - || -f /src/$script ]] || continue
     grep -q "^eb: corpus $item: ok," <<< "$lines" || { echo "$label: $item did not pass"; rc=1; }
-  done
+  done < <(sed 's/#.*//' /src/testpages/js/qemu-corpus.txt)
   return $rc
 }
 

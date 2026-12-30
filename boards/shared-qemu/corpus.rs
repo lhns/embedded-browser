@@ -40,22 +40,47 @@ enum Step {
 
 struct Item {
     name: &'static str,
-    /// The port of scripts/qemu-corpus-server.py.
-    port: u16,
-    /// Its script is fetched, not committed (tools/js-spike/fetch_corpus.py): skipped when the
-    /// server answers it 404. Anything else that keeps an item from loading fails it.
-    fetched: bool,
     steps: &'static [Step],
 }
 
 use Step::{Tap, Wait};
 use Want::{Has, Is};
 
+/// Each item's port and fetched script, shared with scripts/qemu-corpus-server.py and
+/// scripts/qemu-corpus-check.sh.
+const MANIFEST: &str = include_str!("../../testpages/js/qemu-corpus.txt");
+
+/// The manifest's rows as whitespace-separated fields; `#` starts a comment.
+fn rows() -> impl Iterator<Item = Vec<&'static str>> {
+    MANIFEST
+        .lines()
+        .map(|line| {
+            line.split('#')
+                .next()
+                .unwrap_or_default()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+        })
+        .filter(|fields| !fields.is_empty())
+}
+
+/// An item's port (of scripts/qemu-corpus-server.py) and whether its script is fetched, not
+/// committed (tools/js-spike/fetch_corpus.py): then it is skipped when the server answers it
+/// 404. Anything else that keeps an item from loading fails it.
+fn entry(name: &str) -> (u16, bool) {
+    let fields = rows()
+        .find(|fields| fields[0] == name)
+        .unwrap_or_else(|| panic!("corpus item {name} is not in testpages/js/qemu-corpus.txt"));
+    let port = fields
+        .get(1)
+        .and_then(|p| p.parse().ok())
+        .unwrap_or_else(|| panic!("corpus item {name}: no port in testpages/js/qemu-corpus.txt"));
+    (port, fields.get(2).is_some_and(|script| *script != "-"))
+}
+
 const ITEMS: &[Item] = &[
     Item {
         name: "dashboard",
-        port: 8101,
-        fetched: false,
         steps: &[
             // The REST states, then the socket's auth and a pushed event (five cards).
             Wait("document.getElementById('conn').textContent", Is("online")),
@@ -67,8 +92,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "htmx",
-        port: 8102,
-        fetched: false,
         steps: &[
             Wait(
                 "document.getElementById('status').textContent",
@@ -83,8 +106,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "petite-vue",
-        port: 8103,
-        fetched: false,
         steps: &[
             Wait(
                 "document.querySelector('p').textContent.trim()",
@@ -99,8 +120,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "esphome-v1",
-        port: 8104,
-        fetched: true,
         steps: &[
             Wait(
                 "document.querySelector('#sensor-temperature').children[1].textContent",
@@ -116,8 +135,6 @@ const ITEMS: &[Item] = &[
     },
     Item {
         name: "tasmota",
-        port: 8105,
-        fetched: true,
         steps: &[
             Wait("document.querySelectorAll('#l1 tr').length", Is("4")),
             Wait(
@@ -171,6 +188,13 @@ pub fn run<N: Net, S: BlobStore>(
         busy: Duration::ZERO,
         deadline: Instant::now(),
     };
+    for fields in rows() {
+        assert!(
+            ITEMS.iter().any(|item| item.name == fields[0]),
+            "corpus item {} has no steps",
+            fields[0]
+        );
+    }
     for item in ITEMS {
         match run.item(item) {
             Outcome::Ok => passed += 1,
@@ -197,7 +221,8 @@ fn js_str(s: &str) -> String {
 impl<N: Net, S: BlobStore> Run<'_, N, S> {
     fn item(&mut self, item: &Item) -> Outcome {
         self.log.borrow_mut().clear();
-        let url = format!("{HOST}:{}/", item.port);
+        let (port, fetched) = entry(item.name);
+        let url = format!("{HOST}:{port}/");
         self.busy = Duration::ZERO;
 
         // Load: until idle, then the first render.
@@ -234,7 +259,7 @@ impl<N: Net, S: BlobStore> Run<'_, N, S> {
                 }
             }
             // The third-party script was not fetched: the server's 404.
-            script_missing = item.fetched
+            script_missing = fetched
                 && self
                     .log
                     .borrow()
