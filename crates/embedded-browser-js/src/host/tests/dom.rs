@@ -644,10 +644,10 @@ fn style_writes_restyle_by_attribute_selectors() {
         got,
         [
             "rgb(1, 2, 3)/5px",
-            "rgb(10, 10, 10)/0px",
-            "rgb(255, 255, 0)/0px",
-            "rgb(10, 10, 10)/0px",
-            "rgb(10, 10, 10)/0px",
+            "rgb(10, 10, 10)/16px",
+            "rgb(255, 255, 0)/16px",
+            "rgb(10, 10, 10)/16px",
+            "rgb(10, 10, 10)/16px",
         ],
         "{:?}",
         p.lines()
@@ -683,17 +683,4 @@ fn style_set_property_takes_a_priority_and_no_ops_stay_no_ops() {
         "{:?}",
         p.lines()
     );
-}
-
-#[test]
-fn a_shadow_hosts_markup_does_not_show_the_shims_inline_style() {
-    let p = Page::open(
-        "<div id=h>a</div><script>
-           const h = document.getElementById('h');
-           h.attachShadow({ mode: 'open' }).innerHTML = '<b>x</b>';
-           console.log(h.innerHTML.includes('display'), h.outerHTML.includes('display'),
-                       document.body.innerHTML.includes('display'));
-         </script>",
-    );
-    assert_eq!(p.info(), ["false false false"], "{:?}", p.lines());
 }

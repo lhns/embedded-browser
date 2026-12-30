@@ -850,6 +850,17 @@ mod review {
     }
 
     #[test]
+    fn a_shadow_hosts_markup_does_not_show_the_shims_inline_style() {
+        let (_, lines) = run("<div id=h>a</div><script>
+          const h = document.getElementById('h');
+          h.attachShadow({ mode: 'open' }).innerHTML = '<b>x</b>';
+          console.log(h.innerHTML.includes('display'), h.outerHTML.includes('display'),
+                      document.body.innerHTML.includes('display'), h.innerHTML);
+        </script>");
+        assert_eq!(lines, ["false false false a"]);
+    }
+
+    #[test]
     fn a_name_with_a_dot_upgrades_only_its_own_elements() {
         let (_, lines) = run("<x-a class=b></x-a><script>
           customElements.define('x-a.b', class extends HTMLElement { constructor() { super(); console.log('ctor', this.localName); } });
