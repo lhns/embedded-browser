@@ -696,7 +696,7 @@ fn the_facade_reads_and_changes_the_tree() {
             d.set_inner_html(items[1], "<b>bold</b> text").unwrap();
             assert_eq!(d.inner_html(items[1]), "<b>bold</b> text");
             assert_eq!(d.outer_html(items[1]), "<li><b>bold</b> text</li>");
-            // Inline style.
+            // Inline style: the attribute follows the block.
             d.set_style_property(li, "color", "red");
             assert_eq!(d.style_property(li, "color").as_deref(), Some("red"));
             assert!(d.style_text(li).contains("color: red"));
@@ -706,7 +706,7 @@ fn the_facade_reads_and_changes_the_tree() {
     assert_eq!(b.host().calls.borrow().started.len(), 1);
     let html = out.borrow()[0].clone();
     assert!(
-        html.starts_with("<li>three</li><li class=\"a\">one</li>"),
+        html.starts_with("<li style=\"color: red;\">three</li><li class=\"a\">one</li>"),
         "{html}"
     );
     // The change is on the page.
