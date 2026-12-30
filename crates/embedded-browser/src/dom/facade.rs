@@ -2502,11 +2502,7 @@ impl DomFacade<'_> {
                 None if !self.connected(id) => self.node(node).map_or(0, cost::attr_growth),
                 _ => 0,
             };
-            if let Some(e) = self
-                .doc
-                .get_node_mut(id)
-                .and_then(|n| n.element_data_mut())
-            {
+            if let Some(e) = self.doc.get_node_mut(id).and_then(|n| n.element_data_mut()) {
                 e.attrs.set(q, &after);
             }
             if growth > 0 {

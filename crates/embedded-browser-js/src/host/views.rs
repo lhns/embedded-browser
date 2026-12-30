@@ -382,7 +382,9 @@ fn set<'js>(
         Kind::Style if name == "cssText" => {
             // The attribute itself: the reaction sees it.
             let w = wc::watch(ctx, &s, Some(node), "style")?;
-            mutate(ctx, &s, &mut |d| d.set_attr(node, "style", &v).map(|_| None))?;
+            mutate(ctx, &s, &mut |d| {
+                d.set_attr(node, "style", &v).map(|_| None)
+            })?;
             wc::changed(ctx, &s, w)?;
         }
         Kind::Style => {
